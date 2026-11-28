@@ -162,6 +162,17 @@ structures fit on the gate shoulders. Include the base roles in the WorldSpec
 before calling `world.skeleton`, so the scheme and archive share the same
 footprints and access.
 
+Agria and Redstone campaign landscapes place base scenery during
+`world.build`. Terran stores and service equipment fit beside production
+buildings, with checkpoints on open ramp shoulders. Agria Zerg sites place
+woodland shelters and rocky forest edges. Redstone distinguishes volcanic
+outposts, fractured stronghold rims and brood sites that have taken over
+abandoned equipment. The generator checks measured actor bounds against
+dry ground, unit reservations, ramp approaches, roads and mineral lanes.
+A complete group is placed only if its members can all fit. Base scenery
+shares the existing map decoration budget, and the build receipt lists
+the placed groups as `regionalBaseScenes`.
+
 Set `zergGarrison: true` on a fortified Agria or Redstone Zerg zone in
 `world.plan_intent` or `world.plan` for a military site. It has no local mineral
 line, workers or geyser. Gate-side Zerglings screen a role-specific reserve of

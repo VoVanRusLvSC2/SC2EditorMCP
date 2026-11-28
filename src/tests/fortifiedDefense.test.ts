@@ -20,6 +20,9 @@ import { planRegionalRanges, planRegionalUplands, planValleyWall } from "../modu
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { fitShoreRoad } from "../modules/world/shoreRoad.js";
+import { placeRegionalBaseScenes } from "../modules/world/regionalBaseScenes.js";
+import { structureLayout } from "../modules/world/structures.js";
+import type { DecorModel } from "../modules/placement/decorPalette.js";
 
 const set: TerrainSet = {
   id: "MarSara",
@@ -166,6 +169,35 @@ test("Redstone joins base decks to natural rock and carves the main road between
   const surface = compileWorldSurface(spec, layout, sets, styles);
   assert.ok(surface.ridges.length >= 2);
   assert.equal(verifyDefenseGround(surface.defense!, parseState(surface.files)).ramps, 3);
+
+  const state = parseState(surface.files);
+  const structures = structureLayout(spec, layout);
+  const sites = surface.defense!.bases;
+  const palette = { resolve: async ({ id }: { id: string }) => {
+    if (id === "RedstoneRockSpiresNoBase") throw Error("DECOR_SELECTOR_NOT_UNIQUE_OR_AVAILABLE: " + id);
+    return { actor: { id }, measured: { measurement: {
+      bounds: { min: [-.5, -.5, 0], max: [.5, .5, 1] },
+    } } } as DecorModel;
+  } };
+  const occupied = sites.flatMap(site => [
+    { ...site.center, radius: 4.2 }, ...site.support.map(({ position }) => ({ ...position, radius: 2.5 })),
+  ]);
+  const buildScenes = (reserved = occupied) =>
+    placeRegionalBaseScenes(sites, spec, layout, state, structures, palette, reserved);
+  const placed = await buildScenes();
+  assert.deepEqual(placed, await buildScenes());
+  assert.ok(placed.scenes.some(scene => scene.base === "Fort" && scene.role === "loading_bay"));
+  assert.ok(placed.scenes.some(scene => scene.base === "Escape" && scene.role === "volcanic_spur" &&
+    scene.members.some(member => member.catalogId === "RockLarge")));
+  for (const scene of placed.scenes) {
+    const site = sites.find(base => base.id === scene.base)!;
+    for (const { position } of scene.members) {
+      assert.ok(layout.routes.every(route => routeEdgeDistance(position, route) > .65));
+      assert.ok(site.minerals.every(mineral => segmentDistance(position, mineral, site.center) > 1.3));
+    }
+  }
+  const blocked = await buildScenes([...occupied, { ...sites[0].center, radius: 17 }]);
+  assert.deepEqual(blocked.scenes, placed.scenes.filter(scene => scene.base !== "Fort"));
 });
 
 test("Regional ranges join separate high ground without spanning a reserved road", () => {

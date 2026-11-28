@@ -46,6 +46,7 @@ import type { NativeMinimapWorkspace } from "../map/nativeMinimap.js";
 import { worldTerrainMinimap } from "./minimap.js";
 import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
 import { regionalBaseProps } from "./regionalBases.js";
+import { placeRegionalBaseScenes } from "./regionalBaseScenes.js";
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
@@ -542,7 +543,7 @@ export class WorldWorkspace {
         return addGroundUnit(catalogId, 0, position);
       });
       const outposts: { zone: string; position: { x: number; y: number } }[] = [];
-      const { assembled, decoration, gates, relays } = await browse.withSnapshot(async () => {
+      const { assembled, decoration, gates, relays, baseScenes } = await browse.withSnapshot(async () => {
         const assembled = await structureObjects(
           structures,
           palette,
@@ -626,6 +627,18 @@ export class WorldWorkspace {
           const reinforcementUnits = placeRoster(relay.reinforcements, 0);
           return { ...relay, ...(guards ? { guards } : {}), ...(reinforcementUnits ? { reinforcementUnits } : {}) };
         });
+        const baseScenes = resources.campaign && surface.defense
+          ? await placeRegionalBaseScenes(surface.defense.bases, spec, layout, state, structures,
+            palette, [...assembled.reserved, ...defenseReserved])
+          : undefined;
+        if (baseScenes) {
+          for (const scene of baseScenes.scenes) {
+            for (const { catalogId, position, rotation, scale, variation } of scene.members)
+              assembled.objects.push({ kind: "Doodad", catalogId, position: pointOnGround(position), rotation,
+                scale: { x: scale, y: scale, z: scale }, variation, flags: { HeightAbsolute: "1" } });
+          }
+          defenseReserved.push(...baseScenes.reservations);
+        }
         objects.addMany(assembled.objects);
         const gates = assembled.doors.map((p) => ({
           position: p,
@@ -657,7 +670,7 @@ export class WorldWorkspace {
           resources.coverage,
           surface.ridges,
         );
-        return { assembled, decoration, gates, relays };
+        return { assembled, decoration, gates, relays, baseScenes };
       });
       const decor = decoration.placements;
       objects.addMany(decor);
@@ -764,6 +777,7 @@ export class WorldWorkspace {
         ...(surface.valleyWall ? { valleyWall: surface.valleyWall } : {}),
         textureBanks: surface.textureBanks,
         ...(outposts.length ? { outposts } : {}),
+        ...(baseScenes?.scenes.length ? { regionalBaseScenes: baseScenes.scenes } : {}),
         ...(relays ? { campaignRelays: relays } : {}),
         ...(surface.defense ? { fortifiedBases: surface.defense.bases.map(
           ({ id, townHall, zergBase, zergGarrison, center, gates, minerals, support, garrison }) =>

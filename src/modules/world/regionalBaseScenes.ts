@@ -1,0 +1,247 @@
+import type { DecorModel, DecorPalette } from "../placement/decorPalette.js";
+import { measuredFootprintsIntersect } from "../placement/groupClearance.js";
+import { segmentDistance } from "../terrain/geometry.js";
+import type { TerrainState } from "../terrain/operations.js";
+import type { Point2 } from "../terrain/types.js";
+import type { planDefenseLayout } from "./defenseLayout.js";
+import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
+import { riverDepth, type Structures } from "./structures.js";
+
+type Base = ReturnType<typeof planDefenseLayout>["bases"][number];
+type Reservation = Point2 & { radius: number };
+type Recipe = { role: string; slots: readonly (readonly string[])[]; scale: number; loose?: boolean };
+type Request = Recipe & { near: Point2; heading: number; ramp?: boolean };
+
+const unavailableActorErrors = new Set([
+  "DECOR_SELECTOR_NOT_UNIQUE_OR_AVAILABLE",
+  "DECOR_NOT_PLACEABLE_DOODAD",
+  "DECOR_MODEL_FILE_UNRESOLVED",
+  "DECOR_MODEL_ASSET_NOT_FOUND",
+  "DECOR_VARIATION_OUT_OF_RANGE",
+  "DECOR_RANDOM_MODEL_SCALE_REQUIRES_EXPLICIT_FIXED_MODEL",
+]);
+
+const fieldStores = {
+  role: "field_stores", scale: .94, slots: [["BraxisAlphaBarrels", "WaterTankTall"],
+    ["Crate"], ["Crate"], ["Floodlight", "LandingLights"]],
+};
+const irrigation = {
+  role: "irrigation_service", scale: .92, slots: [["PipesStack", "PipesSmallLong"],
+    ["Crate", "BraxisAlphaBarrels"], ["WaterTankTall", "BraxisAlphaBarrels"]],
+};
+const loadingBay = {
+  role: "loading_bay", scale: .96, slots: [["BraxisAlphaBarrels", "SupplyTanks"],
+    ["Crate"], ["Crate"], ["SpacePlatformCautionLights"]],
+};
+const pipeService = {
+  role: "pipe_service", scale: .95, slots: [["PipesSmallLong", "PipesStack"],
+    ["BraxisAlphaBarrels", "Crate"], ["SupplyTanks", "WaterTankTall"]],
+};
+const checkpoint = {
+  role: "ramp_checkpoint", scale: .91, slots: [["SpacePlatformBarrier", "NewFolsomSandbags"],
+    ["SpacePlatformCautionLights", "LandingLights"], ["BraxisAlphaBarrels", "Crate"]],
+};
+const shelter = {
+  role: "wooded_shelter", scale: .87, loose: true, slots: [["AgriaUnderbrush", "AgriaTree"],
+    ["AgriaFoliage", "Vines"], ["Rock", "RockLarge"]],
+};
+const forestRim = {
+  role: "forest_rim", scale: .92, loose: true, slots: [["RockLarge", "Rock"],
+    ["AgriaUnderbrush", "AgriaFoliage"], ["Vines", "AgriaFoliage"]],
+};
+const volcanicSpur = {
+  role: "volcanic_spur", scale: .87, loose: true, slots: [["RedstoneRockSpiresNoBase", "RockLarge"],
+    ["RedstonePlant", "CharBlisterEgg"], ["Rock", "BrokenGroundEdging"]],
+};
+const fracturedRim = {
+  role: "fractured_rim", scale: .94, loose: true, slots: [["BrokenGroundEdging", "RockLarge"],
+    ["RedstoneRockSpiresNoBase", "Rock"], ["RedstonePlant", "CharBlisterEgg"]],
+};
+const overtakenMachinery = {
+  role: "overtaken_machinery", scale: .91, loose: true, slots: [["RooftopACCreeped", "MiningBotWrecked"],
+    ["BrokenGroundEdging", "Rock"], ["RedstonePlant", "CharBlisterEgg"]],
+};
+
+function facing(from: Point2, to: Point2) {
+  return Math.atan2(to.y - from.y, to.x - from.x);
+}
+
+function requests(site: Base, agria: boolean, seed: number): Request[] {
+  if (site.faction === "terran") {
+    const buildings = site.support.flatMap(({ id, position }) => {
+      const recipe = id === "Barracks" ? (agria ? fieldStores : loadingBay) :
+        id === "EngineeringBay" ? (agria ? irrigation : pipeService) : undefined;
+      return recipe ? [{ ...recipe, near: position, heading: facing(site.center, position) }] : [];
+    });
+    return [...buildings, ...site.gates.map(gate => ({
+      ...(agria ? { ...checkpoint, slots: [["NewFolsomSandbags"], ["LandingLights"], ["Crate"]] } : checkpoint),
+      near: gate.top, heading: facing(gate.top, gate.landing) + Math.PI / 2, ramp: true,
+    }))];
+  }
+  const dominant = site.zergBase === "stronghold" || site.zergBase === "relay";
+  const industry = !agria && site.zergBase === "brood";
+  const production = industry && site.support.find(unit => unit.id === "RoachWarren")?.position;
+  const heading = facing(site.center, site.gates[0].top) + Math.PI + (seed & 1 ? .4 : -.4);
+  const primary = agria ? (dominant ? forestRim : shelter) : industry ? overtakenMachinery :
+    dominant ? fracturedRim : volcanicSpur;
+  return [
+    { ...primary, near: production || site.center, heading },
+    ...(dominant ? [{ ...(agria ? shelter : volcanicSpur), near: site.center, heading: heading + Math.PI / 2 }] : []),
+  ];
+}
+
+function worldPoint(origin: Point2, angle: number, x: number, y: number): Point2 {
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  return { x: origin.x + x * cos - y * sin, y: origin.y + x * sin + y * cos };
+}
+
+async function resolveRecipe(recipe: Recipe, resolve: (id: string) => Promise<DecorModel | null>) {
+  const members = [];
+  for (const candidates of recipe.slots) {
+    for (const id of candidates) {
+      const model = await resolve(id);
+      if (!model) continue;
+      const { min, max } = model.measured.measurement.bounds;
+      const span = Math.min(max[0] - min[0], max[1] - min[1]);
+      if (!Number.isFinite(span) || span <= .01) continue;
+      members.push({ id: model.actor.id, min, max });
+      break;
+    }
+  }
+  return members.length >= 3 ? members : [];
+}
+
+type Measured = Awaited<ReturnType<typeof resolveRecipe>>;
+
+function placeMembers(models: Measured, request: Request, anchor: Point2, angle: number, seed: number,
+  scale: number, compact: boolean,
+) {
+  const gap = request.loose ? .56 : .3;
+  const widths = models.map(({ min, max }) => (max[0] - min[0]) * scale);
+  const depths = models.map(({ min, max }) => (max[1] - min[1]) * scale);
+  const rows = compact ? [[0, 1], models.slice(2).map((_, i) => i + 2)] : [models.map((_, i) => i)];
+  const rowDepths = rows.map(row => Math.max(...row.map(i => depths[i])));
+  let y = -(rowDepths.reduce((sum, depth) => sum + depth, 0) + gap * (rows.length - 1)) / 2;
+  return rows.flatMap((row, rowIndex) => {
+    const rowDepth = rowDepths[rowIndex], across = y + rowDepth / 2;
+    y += rowDepth + gap;
+    let x = -(row.reduce((sum, i) => sum + widths[i], 0) + gap * (row.length - 1)) / 2;
+    return row.map(index => {
+      const { id, min, max } = models[index];
+      const jitter = ((seed >>> (index * 5)) & 31) / 31 - .5;
+      const center = worldPoint(anchor, angle, x + widths[index] / 2, across + (request.loose ? jitter * 1.3 : 0));
+      x += widths[index] + gap;
+      const rotation = angle + (request.loose ? jitter * .38 : 0);
+      const minX = min[0] * scale, maxX = max[0] * scale, minY = min[1] * scale, maxY = max[1] * scale;
+      const position = worldPoint(center, rotation, -(minX + maxX) / 2, -(minY + maxY) / 2);
+      const corners = [minX, maxX].flatMap(x => [minY, maxY].map(y => worldPoint(position, rotation, x, y)));
+      return { catalogId: id, scale, variation: 0, position, rotation, center, corners,
+        halfWidth: widths[index] / 2, halfDepth: depths[index] / 2 };
+    });
+  });
+}
+
+type Candidate = ReturnType<typeof placeMembers>[number];
+
+function hitsReserved(member: Candidate, other: Reservation) {
+  const { x, y } = worldPoint({ x: 0, y: 0 }, -member.rotation, other.x - member.center.x, other.y - member.center.y);
+  return Math.hypot(Math.max(0, Math.abs(x) - member.halfWidth),
+    Math.max(0, Math.abs(y) - member.halfDepth)) < other.radius + .2;
+}
+
+function terrainSamples(member: Candidate) {
+  const { center, rotation, halfWidth, halfDepth } = member;
+  const columns = Math.max(1, Math.ceil(halfWidth * 2)), rows = Math.max(1, Math.ceil(halfDepth * 2));
+  const points = [member.position, center];
+  for (let row = 0; row <= rows; row++) {
+    for (let col = 0; col <= columns; col++) {
+      points.push(worldPoint(center, rotation, halfWidth * (2 * col / columns - 1),
+        halfDepth * (2 * row / rows - 1)));
+    }
+  }
+  return points;
+}
+
+export async function placeRegionalBaseScenes(
+  bases: Base[], spec: WorldSpec, layout: WorldLayout,
+  state: TerrainState, structures: Structures, palette: Pick<DecorPalette, "resolve">, reserved: Reservation[],
+) {
+  const cache = new Map<string, Promise<DecorModel | null>>();
+  const resolve = (id: string) => {
+    let pending = cache.get(id);
+    if (!pending) {
+      pending = palette.resolve({ id, variation: 0, preview: false }).catch((error: unknown) => {
+        const code = error instanceof Error ? error.message.split(":", 1)[0] : "";
+        if (unavailableActorErrors.has(code)) return null;
+        throw error;
+      });
+      cache.set(id, pending);
+    }
+    return pending;
+  };
+  const scenes = [];
+  const occupied = [...reserved];
+  const reservations: Reservation[] = [];
+  const bounds = spec.playableBounds ?? { left: 0, bottom: 0, right: spec.width, top: spec.height };
+  const clearGround = (p: Point2, site: Base, height: number, loose: boolean) => {
+    if (p.x < bounds.left + .8 || p.x > bounds.right - .8 ||
+        p.y < bounds.bottom + .8 || p.y > bounds.top - .8) return false;
+    const flags = state.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0;
+    if (flags & 5) return false;
+    const cell = state.heights.sample(p);
+    if (!cell.mask || cell.slope > (loose ? .42 : .24) || Math.abs(cell.height - height) > (loose ? 1.2 : .65) ||
+        riverDepth(p.x, p.y, structures) > .08) return false;
+    return layout.routes.every(route => routeEdgeDistance(p, route) > .65) &&
+      site.gates.every(gate => segmentDistance(p, gate.landing, gate.top) > 3.5 &&
+        segmentDistance(p, gate.top, site.center) > 2.3) &&
+      site.minerals.every(mineral => segmentDistance(p, mineral, site.center) > 1.3);
+  };
+  for (const site of bases) {
+    const zone = layout.zones.find(zone => zone.id === site.id);
+    if (zone?.biome !== "natural" || (zone.tileSet !== "Agria" && zone.tileSet !== "Redstone")) continue;
+    const seed = seedFor(spec.seed, site.id + "/base-scenes");
+    for (const [index, request] of requests(site, zone.tileSet === "Agria", seed).entries()) {
+      const models = await resolveRecipe(request, resolve);
+      if (!models.length) continue;
+      const distances = request.ramp ? [5.75, 7, 9, 11] :
+        request.near === site.center ? [7.5, 9.5, 11.5, 13.5] : [4.5, 5.75, 7, 8.5, 10];
+      const turn = seedFor(seed, request.role + "/" + index) & 1 ? 1 : -1;
+      const headings = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8];
+      const anchors = distances.flatMap(distance => headings.map(step => {
+        const heading = request.heading + step * turn * Math.PI / 8;
+        return { point: worldPoint(request.near, heading, distance, 0), heading };
+      }));
+      const height = state.heights.sample(site.center).height;
+      let placed: Candidate[] | undefined;
+      const formations = request.ramp
+        ? [{ scale: 1, compact: false }, { scale: .86, compact: false }]
+        : [{ scale: 1, compact: false }, { scale: .93, compact: true }, { scale: .78, compact: true }];
+      for (const { scale, compact } of formations) {
+        for (const anchor of anchors) {
+          const angle = request.ramp ? request.heading + Math.PI / 2 : anchor.heading + Math.PI / 2;
+          const members = placeMembers(models, request, anchor.point, angle, seed + index * 97,
+            request.scale * scale, compact);
+          if (members.every((member, i) =>
+            Math.hypot(member.center.x - site.center.x, member.center.y - site.center.y) <= 15.5 &&
+            occupied.every(other => !hitsReserved(member, other)) &&
+            members.slice(0, i).every(other => !measuredFootprintsIntersect(member.corners, other.corners)) &&
+            terrainSamples(member).every(point => clearGround(point, site, height, request.loose ?? false)))) {
+            placed = members;
+            break;
+          }
+        }
+        if (placed) break;
+      }
+      if (!placed) continue;
+      const spaces = placed.map(member => ({
+        ...member.center, radius: Math.hypot(member.halfWidth, member.halfDepth) + .25,
+      }));
+      occupied.push(...spaces);
+      reservations.push(...spaces);
+      scenes.push({ base: site.id, role: request.role,
+        members: placed.map(({ catalogId, position, rotation, scale, variation }) =>
+          ({ catalogId, position, rotation, scale, variation })) });
+    }
+  }
+  return { scenes, reservations };
+}
