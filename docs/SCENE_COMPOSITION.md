@@ -52,6 +52,26 @@ For an open Editor use the supported current-document/same-file workflow.
 Offline plan/save is not direct in-memory application. Do not write the archive
 behind an open document or claim this recipe adds a new live Terrain backend.
 
+## Fit a decor group into an existing site
+
+Use `terrain.decor_group.plan` to add a loading group, workshop or equipment bay
+to an existing map. Survey the site and provide the available area, route
+centerlines and their full reserved widths. Give each position a role, native
+rotation in radians, scale and an ordered list of candidate Actors and variations.
+A role can also set a maximum model span.
+
+The planner resolves each exact M3 through the declared map dependencies and
+checks the rotated, scaled bounds against the site, routes, exclusions and other
+members. It samples the ground at the pivot and corners and records rejected
+models with their measured dimensions when available. Keep the default scale
+unless the design calls for a deliberate change. If a role cannot fit any
+candidate, revise the slot or choose more candidates. The tool issues a
+placement plan only after all roles fit.
+
+Apply the returned `planId` with `placement.apply` and export with `map.export`.
+The receipt verifies mesh clearance of the declared routes. Confirm gameplay
+navigation and lighting in the game when they are part of acceptance.
+
 ## Review with a bounded cost
 
 The default output includes one cached schematic PNG with measured model bounds,

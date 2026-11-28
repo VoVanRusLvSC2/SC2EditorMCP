@@ -55,6 +55,8 @@ const builderTools = new Set([
   "terrain.validate",
   "placement.geometry_check",
   "placement.addBatch",
+  "terrain.decor_group.plan",
+  "terrain.measure",
   "placement.apply",
   "placement.validate",
   "placement.scan",
