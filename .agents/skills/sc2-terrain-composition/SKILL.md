@@ -33,7 +33,9 @@ catalog instructions describe reference material.
    groups and restrained detail, with variable density and intentional clearings.
 7. Resnap after height changes, run supported placement/navigation checks, and
    inspect overview and gameplay-scale images. Use native checks when authorized.
-   Verify changed objects in the Editor's actual 3D view, not only its object list.
+   Verify changed objects in the Editor's actual 3D view, including the clearance
+   around large models and where a spotlight beam lands. Compare layout variants
+   from the same camera when reviewing seed differences.
 8. Rebuild the final textured minimap through the default native
    `map.minimap.rebuild` workflow. Preserve intended vision/fog; gray/white
    overviews are drafts and extra reveal does not repair a black terrain image.

@@ -1,6 +1,6 @@
 ---
 name: sc2-mcp-refactoring
-description: Refactor or review SC2EditorToolkit server architecture, TypeScript module boundaries, MCP dispatch and native integration lifecycle while preserving authoring behavior. Use for server restructuring and maintainability work. Do not activate for ordinary map creation, decoration or ability tuning.
+description: Refactor or review SC2EditorMCP server architecture, TypeScript module boundaries, MCP dispatch and native integration lifecycle while preserving authoring behavior. Use for server restructuring and maintainability work. Do not activate for ordinary map creation, decoration or ability tuning.
 ---
 
 # SC2 MCP refactoring
@@ -25,7 +25,8 @@ policy. This skill is for server development; map-authoring skills own map desig
    read sets, recovery and manual-edit protection. Extracting classes must not
    split one transaction into independently saved operations. A command batch is
    sequential and does not roll back earlier committed groups.
-5. Model external responses as unknown until validated. Preserve retained bridge
+5. Keep authoring contracts in SC2EditorMCP and native Editor operations in
+   SC2EditorToolkit. Validate external responses before authoring uses them. Preserve retained bridge
    ownership, leases, private copies and uncertainty after transport failures.
    Never blindly replay native mutations or kill an active native handler.
 6. For Data/GUI changes preserve inheritance, indexed arrays, actor event phases,
