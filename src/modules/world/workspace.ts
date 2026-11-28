@@ -90,7 +90,7 @@ export class WorldWorkspace {
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense, ridges, regionalRanges, regionalUplands, regionalHills, hillTerraces } =
+    const { files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills, hillTerraces } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const { heights, visibility } = parseState(files);
     const { width, height } = spec;
@@ -155,6 +155,7 @@ export class WorldWorkspace {
     const rendered = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey) + "\n"), true);
     return { ...rendered, planId, zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
+      ...(valleyWall ? { valleyWall } : {}),
       ...(ridges.length ? { regionalRidges: ridges.map(({ rows, ...ridge }) => ridge) } : {}),
       ...(regionalRanges.length ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) } : {}),
       ...(regionalUplands.length ? { regionalUplands: regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
@@ -223,7 +224,7 @@ export class WorldWorkspace {
     return {
       sets,
       ...(shared ? { zonePalettes: shared.logical, sharedCatalog } : {}),
-      generatorVersion: 86,
+      generatorVersion: 87,
       ...(structures.facility.spaces.some(
         ({ roomComposition }) => roomComposition && "activity" in roomComposition,
       )
@@ -760,6 +761,7 @@ export class WorldWorkspace {
         ...(stages ? { missionStages: stages } : {}),
         geometrySha256: geometrySha(surface.files),
         ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
+        ...(surface.valleyWall ? { valleyWall: surface.valleyWall } : {}),
         textureBanks: surface.textureBanks,
         ...(outposts.length ? { outposts } : {}),
         ...(relays ? { campaignRelays: relays } : {}),

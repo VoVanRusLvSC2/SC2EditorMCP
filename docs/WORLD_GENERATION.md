@@ -547,6 +547,11 @@ checks before the existing dispersed fallback is used.
   its widest point, one stretch can bend along it while keeping junctions and
   native ramp approaches in place. Plan, skeleton and build receipts identify
   the selected road and report the length within the bank's dry approach.
+  Where a basin borders a road and the opposite shoulder has enough room, the
+  surface generator fits a continuous cliff there. It prefers to join existing
+  high ground and uses the native cliff grid to keep the lane, base approaches
+  and other roads open. The skeleton and build receipts report the dry passage,
+  water-side sample, crest and cliff footprint.
   Ground folds near liquid tile boundaries stay above the waterline outside the
   carved bed. Agria groups understory plants along dry banks and filters foreign vegetation from
   its automatic decor candidates. Authored actor selections retain priority.

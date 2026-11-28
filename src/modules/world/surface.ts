@@ -12,7 +12,7 @@ import { basinWaterHeight, poolMaterial, poolWaterAreas } from "./campaignPools.
 import { planDefenseLayout, worldDefenseBrief } from "./defenseLayout.js";
 import { redstoneRidges } from "./redstoneRidges.js";
 import { regionalRelief } from "./regionalRelief.js";
-import { planRegionalRanges, planRegionalUplands } from "./regionalRanges.js";
+import { planRegionalRanges, planRegionalUplands, planValleyWall } from "./regionalRanges.js";
 import { marsaraRoadPatina } from "./marsaraArt.js";
 import type { TerrainOperation } from "../terrain/types.js";
 
@@ -414,6 +414,11 @@ export function compileWorldSurface(
           state.sync!.delta(x, y, state.heights.setZ(x, y, old + fold) - old);
         }
   }
+  const valleyWall = regionalHills && spec.shoreRoads && !spec.stages && hillCliff >= 0 ?
+    planValleyWall(plan.routes, structures.pools, regionalHills.rangeClearance,
+      (x, y) => state.heights.mask(x, y) & 255, seedFor(spec.seed, "valley walls")) : undefined;
+  for (const area of valleyWall?.rows ?? [])
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
   if (defense) {
     for (const op of [...defense.cliffs,...defense.ramps]) editNativeGeometry(state,op);
     verifyDefenseGround(defense,state);
@@ -439,7 +444,8 @@ export function compileWorldSurface(
   let transitionTexels = 0;
   let regionalGroundTexels = 0;
   const crackSlot = volcanic ? sets[0].textures.indexOf("RedstoneLavaCracks") : -1;
-  const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands].flatMap(ridge => ridge.rows);
+  const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands].flatMap(ridge => ridge.rows)
+    .concat(valleyWall?.rows ?? []);
   const ridgeSlot = ridgeRows.length ?
     sets[0].textures.indexOf(volcanic ? "RedstoneRock" : "AgriaRock") : -1;
   const hillSlot = regionalHills ? sets[0].textures.indexOf(volcanic ? "RedstoneFossils" : "AgriaDirtRough") : -1;
@@ -809,7 +815,7 @@ export function compileWorldSurface(
     textureBanks.flatMap(({ layers }) => layers.filter((l) => l.maskWeight > 0).map((l) => l.id)),
   );
   return {
-    files, defense, ridges, regionalRanges, regionalUplands, regionalHills: regionalHills?.features,
+    files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills: regionalHills?.features,
     hillTerraces: hillTerraces.map(({ center, level, cap }) => ({ center, level, upperTier: cap.length > 0 })),
     paintedTextures: [...used].sort(), textureBanks,
     ...(spec.blendNaturalBoundaries ? { transitionTexels } : {}),

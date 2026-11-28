@@ -1,5 +1,7 @@
-import { cliffRowsFromCells, polylineDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, cliffRowsFromCells, polylineDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
+import type { CampaignPool } from "./campaignPools.js";
+import type { WorldLayout } from "./plan.js";
 
 type Row = Extract<TerrainArea, { type: "rectangle" }>;
 type Plateau = { center: Point2; rows: Row[] };
@@ -208,4 +210,88 @@ export function planRegionalUplands(
     uplands.push({ anchor: range.from, cells: accepted.length, rows: cliffRowsFromCells(accepted), interior });
   }
   return uplands;
+}
+
+export function planValleyWall(
+  roads: WorldLayout["routes"], pools: CampaignPool[], clearance: (point: Point2) => number,
+  levelAt: (x: number, y: number) => number, seed: number,
+) {
+  const wet = pools.flatMap((pool, index) => pool.outline ? [{ outline: pool.outline, index }] : []);
+  if (!wet.length) return;
+  const available = new Map<string, number>();
+  function terrain(p: Point2) {
+    const id = key(p);
+    if (!available.has(id)) {
+      const levels = clearance(p) >= 2.6 ? cornerLevels(p, levelAt) : [];
+      const value = !levels.length || levels.some(level => level < 1) ? 0 :
+        levels.every(level => level >= 2) ? 2 : levels.some(level => level > 2) ? 0 : 1;
+      available.set(id, value);
+    }
+    return available.get(id)!;
+  }
+
+  let best: { from: string; to: string; basin: number; passage: Point2; bank: Point2;
+    crest: Point2; cells: number; span: number; joined: boolean; rows: Row[] } | undefined;
+  let bestScore = -Infinity;
+  for (const road of roads) {
+    if (road.kind !== "road" || road.length < 24) continue;
+    function at(along: number) {
+      const { from, dx, dy, length, offset } = road.segments.find(segment =>
+        segment.offset + segment.length >= along)!;
+      return { x: from.x + dx * (along - offset) / length, y: from.y + dy * (along - offset) / length };
+    }
+    for (let along = 11; along <= road.length - 10; along += 3) {
+      const passage = at(along);
+      if (levelAt(Math.round(passage.x), Math.round(passage.y)) !== 1) continue;
+      const a = at(along - 5), b = at(along + 5);
+      const length = distance(a, b);
+      if (length < 5) continue;
+      const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length;
+      for (const side of [-1, 1]) {
+        const nx = -side * uy, ny = side * ux;
+        let water: { bank: Point2; basin: number; reach: number } | undefined;
+        for (let reach = 5; reach <= 17 && !water; reach++) {
+          const p = { x: passage.x - nx * reach, y: passage.y - ny * reach };
+          const liquid = wet.find(pool => areaDistance(pool.outline, p) >= 1);
+          if (liquid) water = { bank: p, basin: liquid.index, reach };
+        }
+        if (!water) continue;
+        for (const offset of [7.5, 10, 12.5]) for (const [halfLength, halfWidth] of [[15, 4], [11, 4.7], [17, 3.1]]) {
+          const origin = { x: passage.x + nx * offset, y: passage.y + ny * offset };
+          const size = halfLength + halfWidth;
+          const footprint = new Map<string, Point2>();
+          for (let y = odd(origin.y - size); y <= origin.y + size; y += 2)
+            for (let x = odd(origin.x - size); x <= origin.x + size; x += 2) {
+              const dx = x - origin.x, dy = y - origin.y;
+              const t = (dx * ux + dy * uy) / halfLength;
+              if (Math.abs(t) >= 1) continue;
+              const wave = .8 * Math.sin(t * 4 + .8) + .45 * t;
+              const edge = Math.sqrt(1 - t * t) * halfWidth *
+                (.91 + .34 * valueNoise(x / 6, y / 6, seed));
+              const p = { x, y };
+              if (Math.abs(dx * nx + dy * ny - wave) <= edge && terrain(p)) footprint.set(key(p), p);
+            }
+          const throat = [...footprint.values()].filter(p => terrain(p) === 1 &&
+            Math.abs((p.x - passage.x) * ux + (p.y - passage.y) * uy) <= 3 &&
+            (p.x - passage.x) * nx + (p.y - passage.y) * ny <= offset + 2);
+          for (const crest of throat) {
+            const connected = [...floodCells(crest, footprint)].map(id => footprint.get(id)!);
+            const added = connected.filter(p => terrain(p) === 1);
+            const joined = connected.length >= added.length + 5;
+            if (added.length < (joined ? 10 : 20)) continue;
+            const projected = connected.map(p => (p.x - origin.x) * ux + (p.y - origin.y) * uy);
+            const span = Math.max(...projected) - Math.min(...projected) + 2;
+            if (span < 14) continue;
+            const score = added.length + span * .7 + (joined ? 12 : 0) -
+              .52 * (water.reach + distance(passage, crest));
+            if (score <= bestScore) continue;
+            bestScore = score;
+            best = { from: road.from, to: road.to, basin: water.basin, passage,
+              bank: water.bank, crest, cells: added.length, span, joined, rows: cliffRowsFromCells(added) };
+          }
+        }
+      }
+    }
+  }
+  return best;
 }

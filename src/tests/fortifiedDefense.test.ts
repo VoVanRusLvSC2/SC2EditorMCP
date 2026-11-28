@@ -16,7 +16,7 @@ import { routeViaCrossing, accessComposition } from "../modules/world/fortifiedA
 import { assignMinerals, campaignSiteObjective, miningInitialization } from "../modules/world/gameplay.js";
 import { planWorld, resolveWorldSpec, routeEdgeDistance } from "../modules/world/plan.js";
 import { redstoneRidges } from "../modules/world/redstoneRidges.js";
-import { planRegionalRanges, planRegionalUplands } from "../modules/world/regionalRanges.js";
+import { planRegionalRanges, planRegionalUplands, planValleyWall } from "../modules/world/regionalRanges.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { fitShoreRoad } from "../modules/world/shoreRoad.js";
@@ -97,6 +97,33 @@ test("The road keeps both crossing banks and routes out of the rock clearance", 
   assert.ok(art.props.some(prop => prop.catalogId === "PipesStack"));
   assert.ok(art.props.some(prop => prop.catalogId === "NewFolsomSandbags"));
   assert.deepEqual(art.rescue.map(u => u.catalogId), ["Marine", "Marine", "Medic"]);
+});
+
+test("A basin and a native cliff can frame one road with an open passage between them", () => {
+  const layout = planWorld(resolveWorldSpec({
+    version: 1, name: "Wetland pass", mode: "mission", width: 96, height: 96, seed: 91,
+    starts: ["West"], objective: "East",
+    zones: [p(.19, .58), p(.81, .58)].map((anchor, i) => ({
+      id: i ? "East" : "West", anchor, biome: "natural", tileSet: "Agria",
+    })),
+    connections: [{ from: "West", to: "East", kind: "road", width: 6 }],
+  }));
+  const road = layout.routes[0], y = road.points[0].y;
+  const pool = campaignPoolShape({ outline: [p(29, y - 19), p(65, y - 17), p(66, y - 8), p(32, y - 7)], bankWidth: 3 }, 16);
+  const room = (point: { x: number; y: number }) => Math.min(
+    point.x - 5, 91 - point.x, point.y - 5, 91 - point.y, routeEdgeDistance(point, road),
+    -areaDistance(pool.outline!, point) - 3,
+  );
+  const wall = planValleyWall(layout.routes, [pool], room, () => 1, 42);
+  assert.ok(wall && wall.cells >= 20 && wall.span >= 14);
+  assert.deepEqual(wall, planValleyWall(layout.routes, [pool], room, () => 1, 42));
+  assert.ok(wall.crest.y > wall.passage.y && wall.passage.y > wall.bank.y);
+  for (const row of wall.rows)
+    for (let x = row.minX; x <= row.maxX; x += 2)
+      for (const at of [p(x, row.minY), p(x, row.maxY)])
+        assert.ok(room(at) > 1);
+  assert.equal(planValleyWall(layout.routes, [pool], point => Math.min(room(point), y + 5 - point.y),
+    () => 1, 42), undefined);
 });
 
 test("Redstone joins base decks to natural rock and carves the main road between ridges", async () => {
