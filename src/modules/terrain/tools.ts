@@ -267,7 +267,7 @@ export function registerTerrainTools(
     "terrain.apply",
     {
       description:
-        "Apply an existing validated terrain or combined-location plan with stale-source checks, byte backups and grouped staging. Dry-run defaults to true.",
+        "Apply an existing validated terrain or combined-location plan with stale-source checks and grouped staging. Dry-run defaults to true. Read outcome and changed before reporting success. Height plans report requested, changed, on-target and skipped vertices.",
       inputSchema: terrainApplySchema,
     },
     async ({ planId, ...options }) =>

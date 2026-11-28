@@ -18,6 +18,7 @@ import {
 } from "../placement/document.js";
 import type {
   Point2,
+  HeightSetResult,
   TerrainArea,
   TerrainIssue,
   TerrainPlanRequest,
@@ -77,12 +78,12 @@ export class TerrainWorkspace {
   private file(directory: string, name: string): string {
     return this.workspace.binary.key(path.join(directory, name));
   }
-  private async load(directory = "") {
+  private async load(directory = "", actualNames?: ReadonlyMap<string, string>) {
     const sources = new Map<string, Buffer>();
     const sourceSha256: Record<string, string> = {},
       diskSha256: Record<string, string> = {};
     for (const name of TERRAIN_COMPONENTS) {
-      const file = this.file(directory, name),
+      const file = this.file(directory, actualNames?.get(name.toLowerCase()) ?? name),
         {current:raw,disk} = await this.workspace.binary.readPair(file);
       sources.set(name, raw.bytes);
       sourceSha256[file] = bytesHash(raw.bytes);
@@ -97,11 +98,11 @@ export class TerrainWorkspace {
     }
     return parseState((await this.load(directory)).sources);
   }
-  async inspect(directory = "") {
-    const data = await this.load(directory);
+  async inspect(directory = "", actualNames?: ReadonlyMap<string, string>) {
+    const data = await this.load(directory, actualNames);
     const components = [...data.sources].map(([name, bytes]) => ({
       name,
-      file: this.file(directory, name),
+      file: this.file(directory, actualNames?.get(name.toLowerCase()) ?? name),
       exists: bytes.length > 0,
       bytes: bytes.length,
       sha256: bytesHash(bytes),
@@ -466,7 +467,9 @@ export class TerrainWorkspace {
       throw new Error(`TERRAIN_XML_WRITER_VERSION_UNSUPPORTED: ${initial.descriptor.version}`);
     const dependencyHashes: Record<string, string> = {};
     let issues: TerrainIssue[] = [];
-    let result = { changedVertices: 0, changedTexturePixels: 0 };
+    let result: Pick<TerrainPlanSummary, 'changedVertices' | 'changedTexturePixels' | 'heightResults'> = {
+      changedVertices: 0, changedTexturePixels: 0,
+    };
     const stamps = request.operations.filter((o) => o.op === "stamp.apply");
     if (stamps.length) {
       if (request.operations.length !== 1) throw new Error("WHOLE_MAP_STAMP_MUST_BE_STANDALONE");
@@ -588,6 +591,7 @@ export class TerrainWorkspace {
       issues,
       result.changedVertices,
       result.changedTexturePixels,
+      result.heightResults,
     );
     if (
       this.browse &&
@@ -609,6 +613,7 @@ export class TerrainWorkspace {
     issues: TerrainIssue[],
     changedVertices: number,
     changedTexturePixels: number,
+    heightResults?: HeightSetResult[],
   ): TerrainPlanSummary {
     const files = [...next].map(([file, bytes]) => {
       const old = before.get(file) ?? Buffer.alloc(0);
@@ -634,6 +639,7 @@ export class TerrainWorkspace {
       valid: !issues.some((i) => i.severity === "error"),
       changedVertices,
       changedTexturePixels,
+      ...(heightResults?.length ? { heightResults } : {}),
       changedVisibilityCells: (() => {
         const file = this.file(directory, "t3CellFlags"), old = before.get(file), current = next.get(file);
         if (!old || !current || old.length !== current.length) return 0;
@@ -753,15 +759,20 @@ export class TerrainWorkspace {
   }
   async apply(id: string, options: ByteOptions = {}) {
     const p = await this.checked(id);
+    const changed = p.summary.files.some((file) => file.changedBytes > 0);
+    const report = { changed, changedVertices: p.summary.changedVertices, heightResults: p.summary.heightResults };
     if (p.applied)
       return {
-        accepted: true,
+        ...report,
+        changed: false,
+        accepted: !p.summary.heightResults || changed,
+        outcome: changed ? "already_applied" : "no_change",
         alreadyApplied: true,
         planId: id,
+        transaction: undefined,
         transactionId: p.transactionId,
       };
-    if (!p.summary.valid)
-      return { accepted: false, planId: id, issues: p.summary.issues };
+    if (!p.summary.valid) return { ...report, changed: false, accepted: false, outcome: "invalid_plan", planId: id, transaction: undefined, transactionId: undefined, issues: p.summary.issues };
     const transaction = await this.workspace.binary.apply(
       [...p.next.keys()],
       (sources) => {
@@ -782,12 +793,16 @@ export class TerrainWorkspace {
         },
       },
     );
-    if (!(options.dryRun ?? true)) {
+    if (transaction.accepted && !(options.dryRun ?? true)) {
       p.applied = true;
       p.transactionId = transaction.transactionId;
     }
     return {
-      accepted: true,
+      ...report,
+      changed: transaction.accepted && changed,
+      accepted: transaction.accepted && (!p.summary.heightResults || changed),
+      outcome: !transaction.accepted ? "rejected" : !changed ? "no_change" :
+        transaction.dryRun ? "preview" : transaction.staged ? "staged" : "applied",
       planId: id,
       transactionId: transaction.transactionId,
       transaction,

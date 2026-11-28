@@ -8,7 +8,8 @@ import { bytesHash, type ByteOptions } from "../../core/binaryTransactions.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import { archiveBackendAvailable, archiveMetadataFile, directoryManifest, extractArchive, inspectArchive, packArchive, safeArchivePath, type DirectoryEntry } from "../../archive/archiveAdapter.js";
 import { TerrainWorkspace } from "../terrain/workspace.js";
-import { MapInfoDocument, type MapInfoPatch } from "./mapInfo.js";
+import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
+import { legacyMapInfoPrefix, MapInfoDocument, type MapInfoPatch } from "./mapInfo.js";
 import { PlacementDocument } from "../placement/document.js";
 import { terrainPlanSchema } from "../terrain/schemas.js";
 import type { TerrainOperation } from "../terrain/types.js";
@@ -38,6 +39,7 @@ export class MapWorkspace {
   capabilities() {
     return { module:"map",archiveBackendAvailable:archiveBackendAvailable(),
       import:true,export:true,fullNativeClone:true,metadataVersion:39,
+      legacyExport: { mapInfoVersions: [31, 38], opaqueSyncTextureVersion: 100 },
       metadataEditing:["playableBounds","fogMaskStyle","minimapResolution"],
       arbitraryResize:false,cleanMapCreation:false,blueprints:[],
       creationFromRegisteredNativeTemplate:true,blueprintContentGuards:true,
@@ -54,11 +56,14 @@ export class MapWorkspace {
     }
   }
   async inspect(directory = "") {
-    const root = this.root(directory), files = await directoryManifest(root), filenames = new Set(files.map(f => f.file));
+    const root = this.root(directory), files = await directoryManifest(root);
+    const filenames = new Map(files.map(f => [f.file.toLowerCase(), f.file]));
     const issues: Array<{ severity:"error"|"warning";code:string;message:string }> = [];
-    const read = async (name: string) => (await this.workspace.binary.read(path.join(directory,name))).bytes;
+    const read = async (name: string) => (await this.workspace.binary.read(path.join(directory, filenames.get(name.toLowerCase()) ?? name))).bytes;
     let mapInfo: ReturnType<MapInfoDocument["inspect"]> | undefined;
-    try { mapInfo = new MapInfoDocument(await read("MapInfo")).inspect(); }
+    const mapInfoBytes = await read("MapInfo");
+    const legacyMapInfo = legacyMapInfoPrefix(mapInfoBytes);
+    try { mapInfo = new MapInfoDocument(mapInfoBytes).inspect(); }
     catch(e) { issues.push({ severity:"error",code:"MAPINFO_INVALID",message:String(e) }); }
     const components: Array<{ type:string;root:string;locale?:string }> = [];
     for(const name of ["ComponentList.SC2Components","DocumentInfo","DocumentHeader"]) {
@@ -78,24 +83,42 @@ export class MapWorkspace {
             // The native Editor also stores the terrain's logical root without
             // its .xml suffix. Keep that declaration; do not guess extensions
             // for arbitrary component types or root names.
-            const nativeTerrainRoot=c.type==='terr'&&c.root==='t3Terrain'&&filenames.has('t3Terrain.xml');
-            if(!filenames.has(c.root)&&!nativeTerrainRoot) issues.push({ severity:"error",code:"DECLARED_COMPONENT_MISSING",message:`${c.type}: ${c.root}` });
+            const nativeTerrainRoot=c.type==='terr'&&c.root.toLowerCase()==='t3terrain'&&filenames.has('t3terrain.xml');
+            if(!filenames.has(c.root.toLowerCase())&&!nativeTerrainRoot) issues.push({ severity:"error",code:"DECLARED_COMPONENT_MISSING",message:`${c.type}: ${c.root}` });
           }
           for(const c of components.filter(c => !["info","mapi","terr"].includes(c.type))) {
-            if(!filenames.has(c.root)) issues.push({ severity:"warning",code:"LOGICAL_COMPONENT_ROOT_UNRESOLVED",message:`${c.type}: ${c.root}; logical/optimized roots are preserved without guessing a direct file binding` });
+            if(!filenames.has(c.root.toLowerCase())) issues.push({ severity:"warning",code:"LOGICAL_COMPONENT_ROOT_UNRESOLVED",message:`${c.type}: ${c.root}; logical/optimized roots are preserved without guessing a direct file binding` });
           }
         }
       } catch(e) { issues.push({ severity:"error",code:"MAP_DOCUMENT_XML_INVALID",message:`${name}: ${String(e)}` }); }
     }
-    const terrain = await this.terrain.inspect(directory);
+    const terrain = await this.terrain.inspect(directory, filenames);
     if("error" in terrain && terrain.error) issues.push({ severity:"error",code:"TERRAIN_INVALID",message:terrain.error });
     if("nativeIntegrity" in terrain && terrain.nativeIntegrity) issues.push(...terrain.nativeIntegrity.issues);
     if("nativeLoad" in terrain && terrain.nativeLoad) issues.push(...terrain.nativeLoad.issues);
-    if(mapInfo && terrain.dimensions?.vertices) {
-      if(terrain.dimensions.vertices[0] !== mapInfo.cells[0]+1 || terrain.dimensions.vertices[1] !== mapInfo.cells[1]+1) issues.push({ severity:"error",code:"MAP_TERRAIN_DIMENSION_MISMATCH",message:"MapInfo cells and height-map vertices disagree" });
+    const cells = (mapInfo ?? legacyMapInfo)?.cells;
+    let terrainVertices = terrain.dimensions?.vertices;
+    if (legacyMapInfo && "error" in terrain && terrain.error === "UNSUPPORTED_RTXT_VERSION: 100") {
+      try {
+        const descriptor = new TerrainDescriptor(decodeUtf8(await read("t3Terrain.xml"), "t3Terrain.xml"));
+        const heights = new HeightMap(await read("t3HeightMap"), descriptor);
+        const syncTextures = await read("t3SyncTextureInfo");
+        const width = heights.width - 1, height = heights.height - 1;
+        if (syncTextures.length !== 139 + width * height * 4 ||
+            syncTextures.toString("ascii", 0, 4) !== "RTXT" ||
+            syncTextures.readUInt32LE(4) !== 100 ||
+            syncTextures.readUInt32LE(8) !== width || syncTextures.readUInt32LE(12) !== height)
+          throw Error("RTXT_V100_DIMENSIONS_OR_LENGTH_MISMATCH");
+        terrainVertices = [heights.width, heights.height];
+      } catch (error) {
+        issues.push({ severity: "error", code: "LEGACY_TERRAIN_INVALID", message: String(error) });
+      }
+    }
+    if(cells && terrainVertices) {
+      if(terrainVertices[0] !== cells[0]+1 || terrainVertices[1] !== cells[1]+1) issues.push({ severity:"error",code:"MAP_TERRAIN_DIMENSION_MISMATCH",message:"MapInfo cells and height-map vertices disagree" });
     }
     issues.push({ severity:"warning",code:"OFFLINE_VALIDATION_ONLY",message:"DocumentHeader payload, player/variant semantics and engine acceptance remain unverified" });
-    return { directory,files,mapInfo,components,terrain,issues,
+    return { directory,files,mapInfo,legacyMapInfo,components,terrain,terrainVertices,issues,
       valid:!issues.some(i => i.severity === "error"),stagedFiles:[...this.workspace.draftFiles(),...this.workspace.binary.draftFiles()],
       validationScope:"Known MapInfo core prefix, required document roots, terrain parsers and file manifest; not complete engine semantics",
       editorValidation:"NOT_EXECUTED",runtimeValidation:"NOT_EXECUTED" };
@@ -282,37 +305,47 @@ export class MapWorkspace {
     this.assertNoDrafts(directory);
     const kind = /\.SC2Mod$/i.test(target) ? "mod" : "map";
     if(kind === "map") {
-      const header = await readSnapshot(path.join(source,"DocumentHeader"));
+      const entries = await fs.readdir(source);
+      const headerName = entries.find((name) => name.toLowerCase() === "documentheader");
+      const header = await readSnapshot(path.join(source, headerName ?? "DocumentHeader"));
       if(header.bytes.length >= 28 && header.bytes.toString("ascii",0,4) === "H2CS" && header.bytes.readUInt32LE(24) === 2)
         throw new Error("DOCUMENT_EXPORT_KIND_MISMATCH: a mod requires .SC2Mod");
     }
-    const inspection = kind === "mod" ? await inspectModExport(source,await directoryManifest(source)) : await this.inspect(directory);
+    const mapInspection = kind === "map" ? await this.inspect(directory) : undefined;
+    const inspection = mapInspection ?? await inspectModExport(source, await directoryManifest(source));
     let preservedFoundation: ReturnType<typeof preserveOpaqueFoundation> | undefined;
+    const legacyMapInfo = mapInspection?.terrainVertices &&
+      mapInspection.issues.every((issue) => issue.severity !== "error" || issue.code === "MAPINFO_INVALID" ||
+        (issue.code === "TERRAIN_INVALID" && issue.message === "UNSUPPORTED_RTXT_VERSION: 100"))
+      ? mapInspection.legacyMapInfo : undefined;
     if(!inspection.valid) {
-      if(kind === 'map' && preserveUnsupportedFoundation && 'issues' in inspection)
-        preservedFoundation = preserveOpaqueFoundation(inspection.files, (inspection as Awaited<ReturnType<MapWorkspace['inspect']>>).issues, preserveUnsupportedFoundation);
-      else throw new Error("INVALID_MAP_FOUNDATION: " + JSON.stringify("issues" in inspection ? inspection.issues : []));
+      if (mapInspection && preserveUnsupportedFoundation)
+        preservedFoundation = preserveOpaqueFoundation(mapInspection.files, mapInspection.issues, preserveUnsupportedFoundation);
+      else if (!legacyMapInfo)
+        throw new Error("INVALID_MAP_FOUNDATION: " + JSON.stringify("issues" in inspection ? inspection.issues : []));
     } else if(preserveUnsupportedFoundation) throw Error('OPAQUE_FOUNDATION_NOT_REQUIRED');
+    const actualNames = new Map(inspection.files.map((file) => [file.file.toLowerCase(), file.file]));
+    const componentName = (name: string) => actualNames.get(name.toLowerCase()) ?? name;
     const prepareLoad = async (root: string) => {
       if(kind === "mod") return { changed:[] as string[],objects:0,addedPreloads:0,rendering:"NOT_APPLICABLE_MOD",next:new Map<string,Buffer>() };
-      if(preservedFoundation) return { changed:[] as string[],objects:0,addedPreloads:0,rendering:"NOT_VERIFIED_LEGACY_LOAD_COMPONENTS_PRESERVED",next:new Map<string,Buffer>() };
-      const inputs = new Map(await Promise.all(editorLoadFiles.map(async file => [file,await fs.readFile(path.join(root,file)).catch(e => { if(e.code !== "ENOENT") throw e; return Buffer.alloc(0); })] as const)));
+      if(preservedFoundation || legacyMapInfo) return { changed:[] as string[],objects:0,addedPreloads:0,rendering:"NOT_VERIFIED_LEGACY_LOAD_COMPONENTS_PRESERVED",next:new Map<string,Buffer>() };
+      const inputs = new Map(await Promise.all(editorLoadFiles.map(async file => [file,await fs.readFile(path.join(root,componentName(file))).catch(e => { if(e.code !== "ENOENT") throw e; return Buffer.alloc(0); })] as const)));
       return prepareEditorLoad(inputs);
     };
-    if(dryRun){const load=await prepareLoad(source);return {dryRun:true,directory,archive,kind,entryCount:inspection.files.length,validation:inspection.validationScope,preservedFoundation,editorLoad:{changed:load.changed,objects:load.objects,addedPreloads:load.addedPreloads,rendering:load.rendering}};}
+    if(dryRun){const load=await prepareLoad(source);return {dryRun:true,directory,archive,kind,entryCount:inspection.files.length,validation:inspection.validationScope,preservedFoundation,legacyMapInfo,editorLoad:{changed:load.changed,objects:load.objects,addedPreloads:load.addedPreloads,rendering:load.rendering}};}
     return this.workspace.transactions.run(async () => {
       this.assertNoDrafts(directory);
       const staging = await fs.mkdtemp(path.join(os.tmpdir(),"sc2mcp-map-export-"));
       try {
         const meta = await this.snapshotCopy(directory,staging,inspection.files);
         const load=await prepareLoad(staging);
-        for(const file of load.changed)await fs.writeFile(path.join(staging,file),load.next.get(file)!);
+        for(const file of load.changed)await fs.writeFile(path.join(staging,componentName(file)),load.next.get(file)!);
         const result = await packArchive(staging,target,{ backup,beforePublish:async () => {
           this.assertNoDrafts(directory);
           if(JSON.stringify(await directoryManifest(source)) !== JSON.stringify(inspection.files)) throw new Error("STALE_MAP_EXPORT");
           await assertSnapshots(file => file,new Map([[path.join(source,archiveMetadataFile),meta]]));
         } });
-        return { ...result,componentDirectory:source,dryRun:false,kind,validation:inspection.validationScope,preservedFoundation,editorLoad:{changed:load.changed,objects:load.objects,addedPreloads:load.addedPreloads,rendering:load.rendering},editorValidation:"NOT_EXECUTED",runtimeValidation:"NOT_EXECUTED" };
+        return { ...result,componentDirectory:source,dryRun:false,kind,validation:inspection.validationScope,preservedFoundation,legacyMapInfo,editorLoad:{changed:load.changed,objects:load.objects,addedPreloads:load.addedPreloads,rendering:load.rendering},editorValidation:"NOT_EXECUTED",runtimeValidation:"NOT_EXECUTED" };
       } finally { await fs.rm(staging,{ recursive:true,force:true }); }
     });
   }

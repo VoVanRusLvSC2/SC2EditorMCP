@@ -56,6 +56,20 @@ plan identity for both apply and save, including repeat/no-change operations.
 
 ## Operation batch
 
+For `height.set` or `height.flatten`, the default `heightMode: "preserveCliffs"`
+respects existing cliff, ramp and hole protection. Use `heightMode: "absolute"`
+with a numeric height for an exact assignment across those boundaries. It
+writes both native height grids to their nearest representable values and
+leaves cliff, visibility and pathing components intact. Review navigation and
+appearance separately after crossing native geometry. Absolute mode requires
+full strength and a hard brush edge. Explicit author-protected areas still apply.
+
+Each height-set operation reports `requested`, `changed`, `reachedTarget`,
+`skipped` and up to 100 skipped coordinates with reasons. Use the `outcome`
+returned by `terrain.apply` to distinguish applied, staged, preview, no change,
+rejected and previously applied plans. A height plan with no changed bytes
+returns `accepted: false` and `outcome: "no_change"`.
+
 Supported operations: `surface.hide/show` (cell/area, native LFCT v102 hidden bit 0x04); `height.raise/lower/set/flatten/noise/slope/smooth`; `texture.paint/blend/replace/smooth/paint_rules`; `palette.update`; standalone `stamp.apply`. `water.create/update/remove` support only flat v110 grid rectangles; `water.material` edits CWater settings and links its catalog via Includes/Components in the same byte group. Complex body sections stay read-only. Areas support rectangle, circle, polygon and corridor; texture.blend defaults to strength 0.5; brushes allow strength, edgeBlend and protectedAreas. `maxSlope` is a sampled geometric constraint, not a pathing proof.
 
 ```json

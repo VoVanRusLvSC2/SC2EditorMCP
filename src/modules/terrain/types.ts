@@ -67,6 +67,7 @@ export type TerrainOperation =
       op: "height.set" | "height.flatten";
       area: TerrainArea;
       height: number | "currentMedian";
+      heightMode?: "preserveCliffs" | "absolute";
     } & Brush)
   | ({
       op: "height.smooth";
@@ -153,6 +154,16 @@ export interface TerrainPlanRequest {
   operations: TerrainOperation[];
   maxSlope?: number;
 }
+export interface HeightSetResult {
+  operation: number;
+  mode: "preserveCliffs" | "absolute";
+  target?: number;
+  requested: number;
+  changed: number;
+  reachedTarget: number;
+  skipped: number;
+  sampleSkipped: Array<Point2 & { reason: "protected_area" | "native_geometry" }>;
+}
 export interface TerrainPlanSummary {
   id: string;
   directory: string;
@@ -168,6 +179,7 @@ export interface TerrainPlanSummary {
   issues: TerrainIssue[];
   valid: boolean;
   changedVertices: number;
+  heightResults?: HeightSetResult[];
   changedTexturePixels: number;
   changedVisibilityCells: number;
   evidence: string[];

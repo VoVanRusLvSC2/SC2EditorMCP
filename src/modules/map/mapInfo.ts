@@ -1,6 +1,15 @@
 import { createHash } from "node:crypto";
 
 export interface MapBounds { left: number; bottom: number; right: number; top: number }
+/** The fixed prefix is shared by native v31/v38 campaign and v39 map documents. */
+export function legacyMapInfoPrefix(bytes: Buffer) {
+  if (bytes.length < 28 || bytes.readUInt32LE(0) !== 0x4d617049) return undefined;
+  const version = bytes.readUInt32LE(4);
+  if (version !== 31 && version !== 38) return undefined;
+  const width = bytes.readUInt32LE(16), height = bytes.readUInt32LE(20);
+  if (width < 1 || width > 256 || height < 1 || height > 256) return undefined;
+  return { version, cells: [width, height] };
+}
 export interface MapInfoPatch { playableBounds?: MapBounds; baseHeightFixed?: number; fogMaskStyle?: string; minimapResolution?: number }
 /** v39 sequential core prefix. Everything after game_options_flags stays opaque.
  * Layout source: sc2-arcade-watcher/sc2-file-format-docs/mapinfo.md;

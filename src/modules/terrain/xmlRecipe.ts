@@ -199,7 +199,7 @@ export function parseTerrainRecipe(xml: string) {
         ...(n.tag === "Raise" || n.tag === "Lower"
           ? ["amount"]
           : n.tag === "Flatten" || n.tag === "SetHeight"
-            ? ["height"]
+            ? ["height", "heightMode"]
             : n.tag === "Noise"
               ? ["amplitude", "wavelength", "seed"]
               : n.tag === "Smooth"
@@ -224,6 +224,7 @@ export function parseTerrainRecipe(xml: string) {
           op: n.tag === "Flatten" ? "height.flatten" : "height.set",
           height:
             a.height === "currentMedian" ? "currentMedian" : numeric(a.height)!,
+          heightMode: a.heightMode as "preserveCliffs" | "absolute" | undefined,
           ...common,
         });
       else if (n.tag === "Noise")

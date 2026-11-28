@@ -1,7 +1,7 @@
 import {editNativeGeometry,type NativeGeometryCoverage} from './nativeGeometry.js';
 import { TerrainVisibility } from "./visibility.js";
 import {repairLegacyTerrainLoadContract} from './loadContract.js';
-import type { TerrainArea, TerrainIssue, TerrainOperation } from "./types.js";
+import type { HeightSetResult, TerrainArea, TerrainIssue, TerrainOperation } from "./types.js";
 import { componentListWithGameData, gameDataIndexWithCatalog } from "../data/catalogRegistration.js";
 import { LightingCatalog } from "./lighting.js";
 import { WaterCatalog } from "./waterCatalog.js";
@@ -198,6 +198,8 @@ export function applyOperations(
     textureTouched = false,
     nativeGeometryTouched = false;
   let protectedCount = 0;
+  let absoluteAcrossGeometry = 0;
+  const heightResults: HeightSetResult[] = [];
   let heightBounds: GridBounds | undefined,
     textureBounds: GridBounds | undefined;
   const protection = new Uint8Array(state.heights.width * state.heights.height);
@@ -222,7 +224,7 @@ export function applyOperations(
     pendingHeightBaseline = undefined;
     pendingHeightBounds = undefined;
   };
-  for (const op of operations) {
+  for (const [operationIndex, op] of operations.entries()) {
   if (op.op === "load.repair") {
     if (operations.length !== 1) throw Error("TERRAIN_LOAD_REPAIR_MUST_BE_STANDALONE");
     const repair = repairLegacyTerrainLoadContract(state);
@@ -430,11 +432,19 @@ export function applyOperations(
     const operation = op as Extract<TerrainOperation, { op: `height.${string}` }>,
       hm = state.heights;
     if (!state.sync) throw new Error("SYNC_HEIGHT_COMPONENT_REQUIRED");
-    pendingHeightBaseline ??= new HeightMap(Buffer.from(state.heights.bytes), state.descriptor);
+    const set = operation.op === "height.set" || operation.op === "height.flatten" ? operation : undefined;
+    const absolute = set?.heightMode === "absolute";
+    if (absolute) {
+      if (typeof set.height !== "number" || (set.strength ?? 1) !== 1 || (set.edgeBlend ?? 0) !== 0)
+        throw Error("ABSOLUTE_HEIGHT_REQUIRES_NUMERIC_TARGET_AND_FULL_STRENGTH");
+      flushHeightSync();
+    } else {
+      pendingHeightBaseline ??= new HeightMap(Buffer.from(state.heights.bytes), state.descriptor);
+    }
     heightTouched = true;
     const bounds = brushBounds(operation.area, state);
     heightBounds = unionBounds(heightBounds, bounds);
-    pendingHeightBounds = unionBounds(pendingHeightBounds, bounds);
+    if (!absolute) pendingHeightBounds = unionBounds(pendingHeightBounds, bounds);
     // Only the brush and its sampling halo are read. Smooth iterations change
     // the brush itself; the surrounding halo stays fixed, so one radius is
     // sufficient even for multiple iterations and protected cells.
@@ -462,21 +472,48 @@ export function applyOperations(
           ? median(values)
           : operation.height
         : undefined;
+    const report: HeightSetResult | undefined = set ? {
+      operation: operationIndex,
+      mode: set.heightMode ?? "preserveCliffs",
+      ...(Number.isFinite(target) ? { target } : {}),
+      requested: 0, changed: 0, reachedTarget: 0, skipped: 0, sampleSkipped: [],
+    } : undefined;
+    if (report) heightResults.push(report);
+    const tolerance = Math.abs(state.descriptor.quantizeScale * state.descriptor.scale[2]) / 2 + 1e-10;
     const iterations = operation.op === "height.smooth" ? (operation.iterations ?? 1) : 1;
     let input = read;
     for (let iteration = 0; iteration < iterations; iteration++) {
       const output = Float64Array.from(input);
       for (let y = bounds.minY; y <= bounds.maxY; y++)
         for (let x = bounds.minX; x <= bounds.maxX; x++) {
-          const p = hm.point(x, y),
-            w = operationWeight(operation, p);
-          if (!w) continue;
-          if (isProtected(x, y)) {
-            protectedCount++;
+          const p = hm.point(x, y);
+          const w = operationWeight(operation, p);
+          const blockedByArea = !w && !!set?.protectedAreas?.length &&
+            operationWeight({ ...set, protectedAreas: undefined }, p) > 0;
+          if (!w && !blockedByArea) continue;
+          if (report) report.requested++;
+          const nativeProtection = isProtected(x, y);
+          const i = y * readWidth + x - readOffset;
+          const old = input[i];
+          if (blockedByArea || (!absolute && nativeProtection)) {
+            if (nativeProtection && !blockedByArea) protectedCount++;
+            if (report) {
+              report.skipped++;
+              if (report.sampleSkipped.length < 100)
+                report.sampleSkipped.push({ x, y, reason: blockedByArea ? "protected_area" : "native_geometry" });
+              if (target !== undefined && Math.abs(old - target) <= tolerance) report.reachedTarget++;
+            }
             continue;
           }
-          const i = y * readWidth + x - readOffset,
-            old = input[i];
+          if (absolute) {
+            const actual = hm.setZ(x, y, target!, true);
+            state.sync.setZ(x, y, actual);
+            if (nativeProtection) absoluteAcrossGeometry++;
+            if (actual !== old) report!.changed++;
+            if (Math.abs(actual - target!) <= tolerance) report!.reachedTarget++;
+            touches?.height(x, y);
+            continue;
+          }
           touches?.height(x, y);
           let next = old;
           if (operation.op === "height.raise" || operation.op === "height.lower")
@@ -538,6 +575,11 @@ export function applyOperations(
       for (let x = bounds.minX; x <= bounds.maxX; x++) {
         const i = y * readWidth + x - readOffset;
         if (input[i] !== read[i]) hm.setZ(x, y, input[i]);
+        if (report && !absolute && operationWeight(operation, hm.point(x, y)) > 0 && !isProtected(x, y)) {
+          const actual = hm.z(x, y);
+          if (actual !== read[i]) report.changed++;
+          if (target !== undefined && Math.abs(actual - target) <= tolerance) report.reachedTarget++;
+        }
       }
     continue;
   }
@@ -707,7 +749,14 @@ export function applyOperations(
       code: "PROTECTED_NATIVE_GEOMETRY",
       message: `Skipped ${protectedCount} brush visits near holes, cliff boundaries or ramps.`,
     });
-  if (heightTouched)
+  if (absoluteAcrossGeometry)
+    issues.push({
+      severity: "warning",
+      code: "ABSOLUTE_HEIGHT_NATIVE_GEOMETRY",
+      message: `Wrote absolute heights at ${absoluteAcrossGeometry} vertices near cliff boundaries, holes or ramps. Cliff levels, visibility and pathing were retained. Verify the resulting geometry in the Editor and route behavior in the game.`,
+    });
+  if (heightTouched && operations.some((op) => op.op.startsWith("height.") &&
+    (!("heightMode" in op) || op.heightMode !== "absolute")))
     issues.push({
       severity: "warning",
       code: "SYNC_DELTA_REFERENCE_SUPPORTED",
@@ -723,5 +772,5 @@ export function applyOperations(
     });
   // The caller owns this isolated buffer map. Reparse all supported serialized output.
   parseState(state.sources);
-  return { issues, changedVertices, changedTexturePixels };
+  return { issues, changedVertices, changedTexturePixels, heightResults };
 }

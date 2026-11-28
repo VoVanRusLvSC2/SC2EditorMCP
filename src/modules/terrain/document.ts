@@ -194,13 +194,19 @@ export class HeightMap {
     const a = endpoint(0), b = endpoint(65535);
     return { min: Math.min(a, b), max: Math.max(a, b) };
   }
-  setZ(x: number, y: number, z: number): number {
+  setZ(x: number, y: number, z: number, allowRebalance = false): number {
     const i = 32 + (y * this.width + x) * 6;
     const d = this.descriptor;
-    const fine = Math.round(
-      ((z - d.offset[2]) / d.scale[2] + 2 * d.quantizeBias) / d.quantizeScale -
-        this.bytes.readUInt16LE(i + 2),
-    );
+    const combined = ((z - d.offset[2]) / d.scale[2] + 2 * d.quantizeBias) / d.quantizeScale;
+    let fine = Math.round(combined - this.bytes.readUInt16LE(i + 2));
+    if (allowRebalance && (fine < 0 || fine > 65535)) {
+      const bounded = Math.min(65535, Math.max(0, fine));
+      const base = Math.round(combined - bounded);
+      if (base >= 0 && base <= 65535) {
+        this.bytes.writeUInt16LE(base, i + 2);
+        fine = bounded;
+      }
+    }
     if (fine < 0 || fine > 65535)
       throw new Error(
         `HEIGHT_QUANTIZATION_RANGE: (${x},${y}); editable range ${JSON.stringify(this.editableRange(x, y))}; choose a smaller height change or an Editor-generated donor stamp`,
@@ -272,6 +278,12 @@ export class SyncHeightMap {
       bytes.length !== 64 + this.width * this.height * 4
     )
       throw new Error("SYNC_HEIGHTMAP_SIZE_MISMATCH");
+  }
+  setZ(x: number, y: number, z: number): void {
+    const value = Math.round(z * 256);
+    if (value < -32768 || value > 32767)
+      throw new Error(`SYNC_HEIGHT_OVERFLOW: (${x},${y})`);
+    this.bytes.writeInt16LE(value, 64 + (y * this.width + x) * 4);
   }
   delta(x: number, y: number, delta: number): void {
     const i = 64 + (y * this.width + x) * 4;

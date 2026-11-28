@@ -438,7 +438,7 @@ export function registerPlacementTools(server: McpServer, context: PlacementTool
     "placement.apply",
     {
       description:
-        "Apply one validated placement plan through the shared lossless atomic transaction layer. Defaults to dry-run; supports staging, backup, reparse and in-session idempotency.",
+        "Apply one validated placement plan. Defaults to dry-run and staging. For a staged result, pass its transactionId to map.save. Use dryRun:false and stage:false on the first apply to commit immediately. Repeating apply does not save a staged transaction.",
       inputSchema: z.object({
         planId: z.string().min(1),
         dryRun: z.boolean().default(true),

@@ -37,6 +37,13 @@ Neither backend changes fog, unit visibility, custom minimap paths or HUD
 settings. Verify terrain appearance and dot/camera mapping in game separately.
 Existing backups and transaction temporary files do not enter source snapshots.
 
+`map.export` also preserves campaign MapInfo v31 and v38 as opaque bytes when
+the document roots exist and the map dimensions agree with its height grid.
+Legacy RTXT v100 can round-trip after header, dimensions and length checks.
+Component lookup accepts the original case used in the extracted archive.
+The normal export verifies the staged archive's entry hashes before publishing.
+MapInfo metadata edits still require the v39 writer.
+
 ## Creation from a template
 
 Use `map.blueprint.inspect`, then `map.blueprint.register` with `dryRun:false`. `map.create` requires a blueprintId and a new destinationDirectory. It preserves all native scenario objects, scripts, data, dependencies and unknown components. Creation from a registered template is implemented; clean native serialization from nothing remains unsupported. Registered templates reference their source directory, so keep it available and unchanged. Changed templates need a new registration ID. Root templates create only under `.sc2mcp-output/`; generated output is excluded from the parent project index.

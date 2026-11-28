@@ -88,6 +88,8 @@ export const terrainOperationSchema = z.discriminatedUnion("op", [
       op: z.enum(["height.set", "height.flatten"]),
       ...brush,
       height: z.union([number, z.literal("currentMedian")]),
+      heightMode: z.enum(["preserveCliffs", "absolute"]).optional()
+        .describe("Default preserveCliffs skips native geometry boundaries. Absolute sets numeric height in both native grids. Review resulting geometry and pathing after use."),
     })
     .strict(),
   z
