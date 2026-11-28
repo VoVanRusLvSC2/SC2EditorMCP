@@ -115,7 +115,7 @@ export function registerAuthoringTools(
       "terrain.decor_group.plan",
       {
         description:
-          "Plan a compact decor group on an existing map, especially loading bays, equipment groups and rooms beside traffic lanes. Survey the map and specify a worksite, reserved route strips with their full width, and slots with ordered Actor alternatives. Measures each exact M3 variation at placement scale and rotation. Rejects unmeasured assets, models that extend outside the site or over the route, unsuitable ground and intersecting group members. Tries the next candidate for that slot. If any role lacks a fit, returns diagnostics and no plan. Use placement.apply (dryRun:false, stage:false) and map.export.",
+          "Plan a compact decor group on an existing map, especially loading bays, equipment groups and rooms beside traffic lanes. Survey the map and specify a worksite, reserved route strips with their full width, and slots with ordered Actor alternatives. Measures each exact M3 variation at placement scale and rotation. Rejects unmeasured assets, models that extend outside the site or over the route, unsuitable ground and intersecting group members. Use aimLight with a target point and a move allowance for spotlights; their native beam axes drive placement and rotation. Tries the next candidate for that slot. If any role lacks a fit, returns diagnostics and no plan. Use placement.apply (dryRun:false, stage:false) and map.export.",
         inputSchema: decorFitSchema,
       },
       async (input) => result(await planDecorGroup(input, project.terrain, palette, project.placement)),

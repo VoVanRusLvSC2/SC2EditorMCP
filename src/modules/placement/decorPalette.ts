@@ -81,7 +81,7 @@ export class DecorPalette {
   const chosen=variation??0,selected=variants.find(file=>{const n=file.match(/_(\d+)\.m3$/i);return n&&Number(n[1])===chosen;})??(variants.length===1&&chosen===0?variants[0]:undefined);if(!selected)throw new Error('DECOR_VARIATION_OUT_OF_RANGE: '+variants.length);
   return {actor,model,variants,selected};
  }
- async resolve(input:z.input<typeof decorMeasureSchema>):Promise<DecorModel>{
+ async resolve(input:z.input<typeof decorMeasureSchema>, measureLight = false):Promise<DecorModel>{
   const a=decorMeasureSchema.parse(input);let selector=a.key??a.id,placement:Vec3=[1,1,1],rotation=a.rotation,variation=a.variation;
   if(a.objectId!==undefined){const raw=await this.measurements.workspace.readRaw('Objects'),o=new PlacementDocument(raw.text).list().find(o=>o.id===a.objectId);if(!o||o.kind!=='ObjectDoodad'||!o.catalogId)throw new Error('DECOR_PLACED_DOODAD_NOT_FOUND');if(selector&&selector!==o.catalogId)throw new Error('DECOR_OBJECT_SELECTOR_CONFLICT');selector=o.catalogId;placement=catalogScale(o.scale);rotation+=Number(o.rotation??0);variation??=o.variation===undefined?undefined:Number(o.variation);}
   if(!selector)throw new Error('DECOR_ID_KEY_OR_OBJECT_REQUIRED');
@@ -89,7 +89,7 @@ export class DecorPalette {
   const min=catalogScale(value(model,'ScaleMin')),max=catalogScale(value(model,'ScaleMax')??value(model,'ScaleMin'));
   if(min.some((v,i)=>v!==max[i]))throw new Error('DECOR_RANDOM_MODEL_SCALE_REQUIRES_EXPLICIT_FIXED_MODEL: '+model.id);
   const actorScale=catalogScale(value(actor,'Scale')),combined=min.map((v,i)=>v*actorScale[i]*placement[i]*a.scale) as Vec3;
-  const measured=await this.measurements.load(selected,{scale:combined,rotation}),warnings=['Rest geometry only; actor events, animated scale, visibility, deformation and engine default/layer merges are not simulated.'];
+  const measured=await this.measurements.load(selected,{scale:combined,rotation},measureLight),warnings=['Rest geometry only; actor events, animated scale, visibility, deformation and engine default/layer merges are not simulated.'];
   if(!value(model,'ScaleMin')||!value(actor,'Scale'))warnings.push('Undeclared Model/Actor scale uses identity; this is an explicit assumption.');
   if(variants.length>1)warnings.push('Variation selects the numeric _NN.m3 suffix. Its engine fallback behavior still requires SC2 review.');
   const footprint=Object.values(fields(actor)).filter(f=>/footprint/i.test(f.path)).map(f=>f.value??f.link??'').filter(Boolean);

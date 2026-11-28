@@ -6,6 +6,7 @@ import { measuredObjects } from "./measuredGroups.js";
 import { exclusion } from "./locationSchemas.js";
 import type { DecorPalette } from "./decorPalette.js";
 import type { PlacementWorkspace } from "./workspace.js";
+import { aimedLightPoses } from "./aimDecorLight.js";
 
 const candidateSchema = z
   .object({
@@ -36,7 +37,21 @@ export const decorFitSchema = z
           .object({
             role: z.string().min(1).max(80),
             position: terrainPointSchema,
-            rotation: z.number().finite().default(0).describe("Native rotation in radians."),
+            rotation: z
+              .number()
+              .finite()
+              .default(0)
+              .describe("Native rotation in radians. Ignored when aiming a light."),
+            aimLight: z
+              .object({
+                target: terrainPointSchema,
+                maxShift: z.number().nonnegative().max(12).default(3),
+              })
+              .strict()
+              .optional()
+              .describe(
+                "Aim an M3 spotlight onto the ground at the target. The lamp may move up to maxShift from the suggested position.",
+              ),
             scale: z.number().positive().max(3).default(1),
             maxSpan: z
               .number()
@@ -72,6 +87,8 @@ export async function selectDecor(
     dimensions: { width: number; depth: number; height: number };
     corners: Array<{ x: number; y: number }>;
     position: { x: number; y: number; z: number };
+    rotation: number;
+    aimLight?: { target: { x: number; y: number }; evidence: string };
   }> = [];
   const rejected: Array<{
     role: string;
@@ -86,15 +103,18 @@ export async function selectDecor(
     for (const candidate of slot.candidates) {
       let scaled: (typeof selected)[number]["dimensions"] | undefined;
       try {
-        const id = JSON.stringify(candidate);
+        const id = JSON.stringify([candidate, !!slot.aimLight]);
         let promise = measurements.get(id);
         if (!promise) {
-          promise = resolve({
-            key: candidate.actor.startsWith("Actor:") ? candidate.actor : undefined,
-            id: candidate.actor.startsWith("Actor:") ? undefined : candidate.actor,
-            variation: candidate.variation,
-            preview: false,
-          });
+          promise = resolve(
+            {
+              key: candidate.actor.startsWith("Actor:") ? candidate.actor : undefined,
+              id: candidate.actor.startsWith("Actor:") ? undefined : candidate.actor,
+              variation: candidate.variation,
+              preview: false,
+            },
+            !!slot.aimLight,
+          );
           measurements.set(id, promise);
         }
         const model = await promise;
@@ -104,56 +124,87 @@ export async function selectDecor(
           depth: dimensions.depth * slot.scale,
           height: dimensions.height * slot.scale,
         };
-        let corners: Array<{ x: number; y: number }> = [];
-        const sample = measuredObjects(
-          {
-            anchor: slot.position,
-            angle: 0,
-            maxSlope: request.maxSlope,
-            members: [
-              {
-                id: model.actor.id,
-                key: model.actor.key,
-                heightOffset: 0,
-                variation: candidate.variation,
-                rotation: slot.rotation,
-                scale: slot.scale,
-                boundsFrame: "member",
-                offset: { x: 0, y: 0 },
-                horizontalBounds: {
-                  minX: bounds.min[0],
-                  maxX: bounds.max[0],
-                  minY: bounds.min[1],
-                  maxY: bounds.max[1],
-                },
-              },
-            ],
-          },
-          surface,
-          (geometry) => {
-            checkGroupClearance(geometry, request.area, request.routes, request.exclusions);
-            if (Math.max(scaled!.width, scaled!.depth) > (slot.maxSpan ?? Infinity))
-              throw Error("DECOR_TOO_LARGE_FOR_ROLE");
-            if (
-              selected.some(({ corners }) => measuredFootprintsIntersect(corners, geometry.corners))
+        const poses = slot.aimLight
+          ? aimedLightPoses(
+              slot.aimLight,
+              slot.position,
+              model.measured.spotBeams ?? [],
+              model.scales.combined.map(
+                (scale) => scale * slot.scale,
+              ) as import("../assets/transform.js").Vec3,
+              surface,
             )
-              throw Error("DECOR_INTERSECTS_PLANNED_MEMBER");
-            corners = geometry.corners;
-          },
-        );
-        const [object] = sample;
-        objects.push(object);
-        selected.push({
-          role: slot.role,
-          actor: model.actor.id,
-          variation: candidate.variation,
-          asset: model.measured.file,
-          sha256: model.measured.sha256,
-          dimensions: scaled,
-          position: object.position,
-          corners,
-        });
-        placed = true;
+          : [slot];
+        let lastError: unknown;
+        for (const pose of poses) {
+          try {
+            let corners: Array<{ x: number; y: number }> = [];
+            const sample = measuredObjects(
+              {
+                anchor: pose.position,
+                angle: 0,
+                maxSlope: request.maxSlope,
+                members: [
+                  {
+                    id: model.actor.id,
+                    key: model.actor.key,
+                    heightOffset: 0,
+                    variation: candidate.variation,
+                    rotation: pose.rotation,
+                    scale: slot.scale,
+                    boundsFrame: "member",
+                    offset: { x: 0, y: 0 },
+                    horizontalBounds: {
+                      minX: bounds.min[0],
+                      maxX: bounds.max[0],
+                      minY: bounds.min[1],
+                      maxY: bounds.max[1],
+                    },
+                  },
+                ],
+              },
+              surface,
+              (geometry) => {
+                checkGroupClearance(geometry, request.area, request.routes, request.exclusions);
+                if (Math.max(scaled!.width, scaled!.depth) > (slot.maxSpan ?? Infinity))
+                  throw Error("DECOR_TOO_LARGE_FOR_ROLE");
+                if (
+                  selected.some(({ corners }) =>
+                    measuredFootprintsIntersect(corners, geometry.corners),
+                  )
+                )
+                  throw Error("DECOR_INTERSECTS_PLANNED_MEMBER");
+                corners = geometry.corners;
+              },
+            );
+            const [object] = sample;
+            objects.push(object);
+            selected.push({
+              role: slot.role,
+              actor: model.actor.id,
+              variation: candidate.variation,
+              asset: model.measured.file,
+              sha256: model.measured.sha256,
+              dimensions: scaled,
+              position: object.position,
+              rotation: pose.rotation,
+              ...(slot.aimLight
+                ? {
+                    aimLight: {
+                      target: slot.aimLight.target,
+                      evidence: "M3 LITE opaque spot rays from inverse bind pose",
+                    },
+                  }
+                : {}),
+              corners,
+            });
+            placed = true;
+            break;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        if (!placed) throw lastError;
         break;
       } catch (error) {
         rejected.push({

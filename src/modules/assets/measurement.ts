@@ -9,6 +9,7 @@ import { readM3Metadata } from "../cutscene/assets.js";
 import { attachmentMeasurements } from "./attachmentMeasurements.js";
 import { PreparedValueCache } from "../../core/preparedValues.js";
 import { VerifiedArtifactCache } from "../../core/verifiedArtifacts.js";
+import { readM3SpotBeams, type SpotBeam } from "./spotBeams.js";
 
 import { transformPoint, type Transform } from "./transform.js";
 export { transformPoint, type Transform, type Vec3 } from "./transform.js";
@@ -64,6 +65,7 @@ export interface MeasuredModel {
   transform: Transform;
   measurement: Measurement;
   attachmentNames: string[];
+  spotBeams?: SpotBeam[];
   attachments?: ReturnType<typeof attachmentMeasurements>;
   cacheHit: boolean;
 }
@@ -113,7 +115,7 @@ export class ModelMeasurements {
     this.attachments.set(identity, value, Buffer.byteLength(JSON.stringify(value)));
     return value;
   }
-  async load(file: string, transform: Transform = {}): Promise<MeasuredModel> {
+  async load(file: string, transform: Transform = {}, measureLight = false): Promise<MeasuredModel> {
     file = safeCascPath(file);
     if (!file.endsWith(".m3")) throw new Error("MEASURE_M3_REQUIRED");
     const read = await this.casc.read(file),
@@ -129,6 +131,7 @@ export class ModelMeasurements {
       transform,
       measurement,
       attachmentNames: metadata.valid ? metadata.attachmentPoints : [],
+      ...(measureLight ? { spotBeams: readM3SpotBeams(read.bytes) } : {}),
       attachments: this.prepareAttachments(read.bytes, key, transform),
       cacheHit,
     };

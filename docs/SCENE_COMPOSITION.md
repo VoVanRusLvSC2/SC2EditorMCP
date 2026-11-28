@@ -68,6 +68,14 @@ unless the design calls for a deliberate change. If a role cannot fit any
 candidate, revise the slot or choose more candidates. The tool issues a
 placement plan only after all roles fit.
 
+For a work light, set `aimLight: { target: { x, y }, maxShift }` on its slot.
+The planner reads opaque spot rays from the exact M3 variant's LITE v7 and bind
+bones. It rotates the fixture and accounts for the ray's distance to the ground.
+The fixture can move within `maxShift` while its footprint still respects the
+site and route. Unsupported lights fall through to the next candidate. The
+calculation uses the bind pose and the target's terrain height. Dynamic light or
+animation events need visual review.
+
 Apply the returned `planId` with `placement.apply` and export with `map.export`.
 The receipt verifies mesh clearance of the declared routes. Confirm gameplay
 navigation and lighting in the game when they are part of acceptance.
