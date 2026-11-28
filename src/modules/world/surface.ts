@@ -14,6 +14,7 @@ import { redstoneRidges } from "./redstoneRidges.js";
 import { regionalRelief } from "./regionalRelief.js";
 import { planRegionalRanges, planRegionalUplands, planValleyWall } from "./regionalRanges.js";
 import { marsaraRoadPatina } from "./marsaraArt.js";
+import { planNaturalEscarpments } from "./naturalEscarpments.js";
 import type { TerrainOperation } from "../terrain/types.js";
 
 interface TerrainPaintRoles {
@@ -419,6 +420,15 @@ export function compileWorldSurface(
       (x, y) => state.heights.mask(x, y) & 255, seedFor(spec.seed, "valley walls")) : undefined;
   for (const area of valleyWall?.rows ?? [])
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
+  const escarpments = regionalHills && hillCliff >= 0 ? planNaturalEscarpments(width, height,
+    (x, y) => state.heights.mask(x, y) & 255, p => Math.min(regionalHills.rangeClearance(p),
+      ...(valleyWall?.rows.map(row => -areaDistance(row, p) - 2) ?? [])),
+    seedFor(spec.seed, "natural escarpments")) : undefined;
+  for (const { area, level } of escarpments?.edits ?? [])
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level, cliffSet: hillCliff } });
+  for (const summit of escarpments?.summits ?? [])
+    for (const area of summit.rows)
+      editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: hillCliff } });
   if (defense) {
     for (const op of [...defense.cliffs,...defense.ramps]) editNativeGeometry(state,op);
     verifyDefenseGround(defense,state);
@@ -445,6 +455,8 @@ export function compileWorldSurface(
   let regionalGroundTexels = 0;
   const crackSlot = volcanic ? sets[0].textures.indexOf("RedstoneLavaCracks") : -1;
   const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands].flatMap(ridge => ridge.rows)
+    .concat(escarpments?.summits.flatMap(summit => summit.rows) ?? [],
+      escarpments?.edits.filter(edit => edit.level === 2).map(edit => edit.area) ?? [])
     .concat(valleyWall?.rows ?? []);
   const ridgeSlot = ridgeRows.length ?
     sets[0].textures.indexOf(volcanic ? "RedstoneRock" : "AgriaRock") : -1;
@@ -816,6 +828,10 @@ export function compileWorldSurface(
   );
   return {
     files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills: regionalHills?.features,
+    naturalEscarpments: escarpments && {
+      before: escarpments.before, after: escarpments.after, edits: escarpments.edits,
+      summits: escarpments.summits.map(({ center, cells }) => ({ center, cells })),
+    },
     hillTerraces: hillTerraces.map(({ center, level, cap }) => ({ center, level, upperTier: cap.length > 0 })),
     paintedTextures: [...used].sort(), textureBanks,
     ...(spec.blendNaturalBoundaries ? { transitionTexels } : {}),

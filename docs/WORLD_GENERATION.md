@@ -182,6 +182,13 @@ understory and Redstone broods can retain weathered panels beneath reclaimed
 machinery. The pass retains the terrain heights and native ramps and reports
 its changed texels, material weights and placed markings in `regionalBaseYards`.
 
+Open regional landscapes shape the native cliff outline before placing the
+base decks and ramps. Long natural walls get seeded recesses and spurs
+where the terrain has room for a continuous shoulder. Broad shelves can
+also carry an optional higher summit. The planner reserves roads, bases,
+farms, basins and the valley passage. Skeleton and archive receipts expose
+the changed contours and summit locations in `naturalEscarpments`.
+
 Set `zergGarrison: true` on a fortified Agria or Redstone Zerg zone in
 `world.plan_intent` or `world.plan` for a military site. It has no local mineral
 line, workers or geyser. Gate-side Zerglings screen a role-specific reserve of

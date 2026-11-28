@@ -17,6 +17,7 @@ import { assignMinerals, campaignSiteObjective, miningInitialization } from "../
 import { planWorld, resolveWorldSpec, routeEdgeDistance } from "../modules/world/plan.js";
 import { redstoneRidges } from "../modules/world/redstoneRidges.js";
 import { planRegionalRanges, planRegionalUplands, planValleyWall } from "../modules/world/regionalRanges.js";
+import { planNaturalEscarpments } from "../modules/world/naturalEscarpments.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { fitShoreRoad } from "../modules/world/shoreRoad.js";
@@ -216,6 +217,34 @@ test("Redstone joins base decks to natural rock and carves the main road between
   assert.equal(surface.textureBanks[0].layers.reduce((sum, layer) => sum + layer.maskWeight, 0), maskTotals);
   assert.notDeepEqual(state.masks!.bytes, maskBefore);
   assert.deepEqual(surface.files.get("t3HeightMap"), heightBefore);
+});
+
+test("Natural escarpments break long walls and keep summit shoulders clear of a road", () => {
+  const edge = (x: number, y: number) => x >= 14 && x <= 76 && y >= 16 && y <= 64 ? 2 : 1;
+  const clearance = ({ x, y }: { x: number; y: number }) =>
+    Math.min(x - 3, 93 - x, y - 3, 93 - y, Math.abs(x - 53) - 1);
+  const plan = planNaturalEscarpments(96, 96, edge, clearance, 53);
+  assert.deepEqual(plan, planNaturalEscarpments(96, 96, edge, clearance, 53));
+  assert.ok(plan.after.longest < plan.before.longest / 2);
+  assert.ok(plan.after.longRuns < plan.before.longRuns || plan.after.longest < 14);
+  assert.ok(plan.edits.some(edit => edit.kind === "notch") && plan.edits.some(edit => edit.kind === "spur"));
+  const previous = new Map<string, number>();
+  const levelAt = (x: number, y: number) => previous.get(x + "/" + y) ?? edge(x, y);
+  for (const { area, level } of plan.edits)
+    for (let y = area.minY; y <= area.maxY; y += 2)
+      for (let x = area.minX; x <= area.maxX; x += 2) {
+        assert.ok(clearance({ x, y }) >= 1.65);
+        previous.set(x + "/" + y, level);
+      }
+  assert.ok(plan.summits.length > 0);
+  for (const summit of plan.summits) {
+    for (const area of summit.rows)
+      for (let y = area.minY - 2; y <= area.maxY + 2; y += 2)
+        for (let x = area.minX - 2; x <= area.maxX + 2; x += 2) {
+          assert.equal(levelAt(x, y), 2);
+          assert.ok(clearance({ x, y }) >= 1.65);
+        }
+  }
 });
 
 test("Regional ranges join separate high ground without spanning a reserved road", () => {
