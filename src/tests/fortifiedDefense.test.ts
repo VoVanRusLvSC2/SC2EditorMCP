@@ -21,6 +21,8 @@ import { compileWorldSurface } from "../modules/world/surface.js";
 import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { fitShoreRoad } from "../modules/world/shoreRoad.js";
 import { placeRegionalBaseScenes } from "../modules/world/regionalBaseScenes.js";
+import { paintRegionalBaseYards } from "../modules/world/regionalYards.js";
+import { dominantMaterial } from "../modules/world/linkedDecor.js";
 import { structureLayout } from "../modules/world/structures.js";
 import type { DecorModel } from "../modules/placement/decorPalette.js";
 
@@ -163,7 +165,7 @@ test("Redstone joins base decks to natural rock and carves the main road between
     }
   const sets: TerrainSet[] = [{
     id: "Redstone", cliffs: ["RedstoneOrganicCliff"], sourcePaths: [],
-    textures: ["RedstoneDirt", "RedstoneRock", "RedstoneLavaCracks"],
+    textures: ["RedstoneDirt", "RedstoneRock", "RedstoneLavaCracks", "RedstonePanels", "RedstoneRough", "RedstoneRockyDirt"],
   }];
   const styles = await loadCampaignLandscape(spec, layout, sets);
   const surface = compileWorldSurface(spec, layout, sets, styles);
@@ -198,6 +200,22 @@ test("Redstone joins base decks to natural rock and carves the main road between
   }
   const blocked = await buildScenes([...occupied, { ...sites[0].center, radius: 17 }]);
   assert.deepEqual(blocked.scenes, placed.scenes.filter(scene => scene.base !== "Fort"));
+
+  const heightBefore = Buffer.from(surface.files.get("t3HeightMap")!);
+  const maskBefore = Buffer.from(state.masks!.bytes);
+  const gate = sites[0].gates[0];
+  const gateWeights = state.masks!.weights(gate.center.x * 8, gate.center.y * 8);
+  const maskTotals = surface.textureBanks[0].layers.reduce((sum, layer) => sum + layer.maskWeight, 0);
+  const yards = paintRegionalBaseYards(sites, placed.scenes, spec, layout, state, structures, surface.textureBanks);
+  const apron = yards.find(yard => yard.base === "Fort");
+  assert.ok(apron && apron.texels > 1024 && apron.panelIncrease > 0 && apron.shoulderIncrease > 0);
+  assert.ok(apron.attachedScenes.includes("loading_bay"));
+  assert.ok(yards.some(yard => yard.base === "Escape" && yard.finish === "RedstoneRockyDirt"));
+  assert.equal(dominantMaterial(state, sites[0].center.x, sites[0].center.y), "RedstonePanels");
+  assert.deepEqual(state.masks!.weights(gate.center.x * 8, gate.center.y * 8), gateWeights);
+  assert.equal(surface.textureBanks[0].layers.reduce((sum, layer) => sum + layer.maskWeight, 0), maskTotals);
+  assert.notDeepEqual(state.masks!.bytes, maskBefore);
+  assert.deepEqual(surface.files.get("t3HeightMap"), heightBefore);
 });
 
 test("Regional ranges join separate high ground without spanning a reserved road", () => {

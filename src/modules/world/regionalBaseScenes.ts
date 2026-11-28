@@ -238,7 +238,8 @@ export async function placeRegionalBaseScenes(
       }));
       occupied.push(...spaces);
       reservations.push(...spaces);
-      scenes.push({ base: site.id, role: request.role,
+      scenes.push({ base: site.id, role: request.role, anchor: request.near,
+        footprint: placed.flatMap(member => member.corners),
         members: placed.map(({ catalogId, position, rotation, scale, variation }) =>
           ({ catalogId, position, rotation, scale, variation })) });
     }

@@ -36,6 +36,7 @@ export async function worldDecor(
   reserved: { x: number; y: number; radius: number }[] = [],
   coverage?: DecorCoverage,
   ridges: RedstoneRidge[] = [],
+  regionalPavedYards = false,
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
@@ -116,6 +117,8 @@ export async function worldDecor(
           points.some(p => p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1 ||
             ((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & (TERRAIN_CLIFF_HOLE_BIT | TERRAIN_HIDDEN_BIT)) !== 0 ||
             riverDepth(p.x, p.y, structures) > .1)) continue;
+      if (regionalPavedYards && (agria || redstone) &&
+          ["AgriaConcrete", "RedstonePanels"].includes(dominantMaterial(surface, x, y) ?? "")) continue;
       const ground = surface.heights.sample(prop);
       if (ground.slope > .33 || points.some(p => Math.abs(surface.heights.sample(p).height - ground.height) > .62)) continue;
       const { scale } = prop;

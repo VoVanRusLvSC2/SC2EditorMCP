@@ -173,6 +173,15 @@ A complete group is placed only if its members can all fit. Base scenery
 shares the existing map decoration budget, and the build receipt lists
 the placed groups as `regionalBaseScenes`.
 
+The same build paints a Terran service apron from the command and production
+footprints and connects it to the fitted stores. Rough ground weathers the
+edge and the approach to mineral fields. Redstone panels can carry rows of
+stock warning decals where the clear portion of the apron is long enough.
+Agria uses rough earth at its concrete edge. Zerg cover follows the rocks or
+understory and Redstone broods can retain weathered panels beneath reclaimed
+machinery. The pass retains the terrain heights and native ramps and reports
+its changed texels, material weights and placed markings in `regionalBaseYards`.
+
 Set `zergGarrison: true` on a fortified Agria or Redstone Zerg zone in
 `world.plan_intent` or `world.plan` for a military site. It has no local mineral
 line, workers or geyser. Gate-side Zerglings screen a role-specific reserve of

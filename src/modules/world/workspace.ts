@@ -47,6 +47,7 @@ import { worldTerrainMinimap } from "./minimap.js";
 import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
 import { regionalBaseProps } from "./regionalBases.js";
 import { placeRegionalBaseScenes } from "./regionalBaseScenes.js";
+import { paintRegionalBaseYards, placeRegionalYardMarkings } from "./regionalYards.js";
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
@@ -543,7 +544,7 @@ export class WorldWorkspace {
         return addGroundUnit(catalogId, 0, position);
       });
       const outposts: { zone: string; position: { x: number; y: number } }[] = [];
-      const { assembled, decoration, gates, relays, baseScenes } = await browse.withSnapshot(async () => {
+      const { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings } = await browse.withSnapshot(async () => {
         const assembled = await structureObjects(
           structures,
           palette,
@@ -639,6 +640,17 @@ export class WorldWorkspace {
           }
           defenseReserved.push(...baseScenes.reservations);
         }
+        const baseYards = resources.campaign && surface.defense
+          ? paintRegionalBaseYards(surface.defense.bases, baseScenes?.scenes ?? [], spec, layout, state,
+            structures, surface.textureBanks)
+          : [];
+        const yardMarkings = await placeRegionalYardMarkings(baseYards, state, palette,
+          [...assembled.reserved, ...defenseReserved]);
+        if (baseYards.length) {
+          for (const key of ["t3TextureMasks", "t3SyncTextureInfo"])
+            await fs.writeFile(path.join(dir, key), state.sources.get(key)!);
+        }
+        assembled.objects.push(...yardMarkings.map(mark => mark.object));
         objects.addMany(assembled.objects);
         const gates = assembled.doors.map((p) => ({
           position: p,
@@ -669,8 +681,9 @@ export class WorldWorkspace {
           [...assembled.reserved,...defenseReserved],
           resources.coverage,
           surface.ridges,
+          baseYards.length > 0,
         );
-        return { assembled, decoration, gates, relays, baseScenes };
+        return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings };
       });
       const decor = decoration.placements;
       objects.addMany(decor);
@@ -770,7 +783,8 @@ export class WorldWorkspace {
         archive: this.key(archive),
         mode: spec.mode,
         minimap,
-        paintedTextures: surface.paintedTextures,
+        paintedTextures: baseYards.length ? [...new Set(surface.textureBanks.flatMap(bank =>
+          bank.layers.filter(layer => layer.maskWeight > 0).map(layer => layer.id)))].sort() : surface.paintedTextures,
         ...(stages ? { missionStages: stages } : {}),
         geometrySha256: geometrySha(surface.files),
         ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
@@ -778,6 +792,9 @@ export class WorldWorkspace {
         textureBanks: surface.textureBanks,
         ...(outposts.length ? { outposts } : {}),
         ...(baseScenes?.scenes.length ? { regionalBaseScenes: baseScenes.scenes } : {}),
+        ...(baseYards.length ? { regionalBaseYards: baseYards.map(yard => ({
+          ...yard, markings: yardMarkings.filter(mark => mark.base === yard.base).map(mark => mark.object),
+        })) } : {}),
         ...(relays ? { campaignRelays: relays } : {}),
         ...(surface.defense ? { fortifiedBases: surface.defense.bases.map(
           ({ id, townHall, zergBase, zergGarrison, center, gates, minerals, support, garrison }) =>
