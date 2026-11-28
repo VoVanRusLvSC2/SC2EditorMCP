@@ -1,9 +1,12 @@
+import { renderReferenceScheme, type ReferenceSchemeInput } from "./referenceScheme.js";
+import { renderTacticalScheme, renderTacticalSurvey, type TacticalSchemeInput } from "./tacticalScheme.js";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Workspace } from "../../core/workspace.js";
 import type { DependencyResolution } from "../document/dependencies.js";
+import { componentListWithGameData, gameDataIndexWithCatalog } from "../data/catalogRegistration.js";
 import type { MissionBuildProviders } from "../mission/buildMap.js";
 import { prepareMissionCatalog } from "../mission/appearance.js";
 import { ModelMeasurements } from "../assets/measurement.js";
@@ -14,8 +17,9 @@ import type { SettingsOperation } from "../settings/schemas.js";
 import { TriggerWorkspace } from "../trigger/workspace.js";
 import { parseState } from "../terrain/operations.js";
 import { compileWorldIntent, type WorldIntent } from "./intent.js";
-import { planWorld, resolveWorldSpec, worldDependencies, type WorldSpec } from "./plan.js";
-import { loadCampaignLandscape } from "./missionLandscape.js";
+import { resolveSharedPalette, sharedTerrainCatalog, worldTerrainSets } from "./palettes.js";
+import { planWorld, resolveWorldSpec, routeEdgeDistance, worldDependencies, type WorldSpec } from "./plan.js";
+import { campaignLandscapeEnabled, loadCampaignLandscape } from "./missionLandscape.js";
 import { compileWorldSurface } from "./surface.js";
 import { traceFacilityFloorJoints } from "./floorJoints.js";
 import { worldDecor } from "./decor.js";
@@ -25,6 +29,7 @@ import { DecorPalette } from "../placement/decorPalette.js";
 import { TerrainWorkspace } from "../terrain/workspace.js";
 import {
   structureLayout,
+  riverDepth,
   type Structures,
   worldPathing,
   structureObjects,
@@ -34,9 +39,18 @@ import {
 import { loadMissionPlugin } from "./plugin.js";
 import { mergeWorldComponents } from "./rebuild.js";
 import { defineMissionPack, type MissionPack } from "../../mission-sdk.js";
-import { stageTriggers, worldTriggers } from "./gameplay.js";
+import { planDefenseLayout, type defenseBrief } from "./defenseLayout.js";
+import type * as z from "zod/v4";
+import { MapInfoDocument } from "../map/mapInfo.js";
+import type { NativeMinimapWorkspace } from "../map/nativeMinimap.js";
+import { worldTerrainMinimap } from "./minimap.js";
+import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
+import { regionalBaseProps } from "./regionalBases.js";
+import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
+const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
   minimum: coverage.minimum,
   zones: coverage.zones.map(({ id, reference, trainingSources, composition }) => ({
@@ -50,7 +64,93 @@ export class WorldWorkspace {
   constructor(
     private workspace: Workspace,
     private providers: () => MissionBuildProviders,
+    private nativeMinimap?: () => NativeMinimapWorkspace | undefined,
   ) {}
+  async defenseLayout(directory: string, brief: z.output<typeof defenseBrief>) {
+    const [xml,bytes,mapInfo]=await Promise.all(["t3Terrain.xml","t3HeightMap","MapInfo"].map(file=>
+      fs.readFile(this.workspace.resolveUserPath(path.join(directory,file)))));
+    const descriptor=new TerrainDescriptor(xml.toString("utf8"));
+    const heights=new HeightMap(bytes,descriptor);
+    if(heights.width!==brief.width+1 || heights.height!==brief.height+1) throw Error("WORLD_DEFENSE_GRID_MISMATCH");
+    return planDefenseLayout({...brief,playable:new MapInfoDocument(mapInfo).playableBounds},(x,y)=>heights.mask(x,y)&255);
+  }
+  referenceScheme(request: ReferenceSchemeInput) {
+    return renderReferenceScheme(this.workspace, request);
+  }
+  tacticalScheme(request: TacticalSchemeInput) {
+    return renderTacticalScheme(this.workspace, request);
+  }
+  async skeleton(planId: string) {
+    if (!/^[a-f0-9]{64}$/.test(planId)) throw Error("WORLD_INVALID_PLAN_ID");
+    const payload = await fs.readFile(path.join(this.root(), planId, "plan.json"), "utf8");
+    if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
+    const saved = JSON.parse(payload) as { spec: unknown; resources: Awaited<ReturnType<WorldWorkspace["resources"]>> };
+    const spec = resolveWorldSpec(saved.spec);
+    const layout = planWorld(spec);
+    const structures = structureLayout(spec, layout);
+    const { sets, campaign, zonePalettes } = saved.resources;
+    if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
+    const { files, defense } = compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
+    const { heights, visibility } = parseState(files);
+    const { width, height } = spec;
+    const grid = (w: number, h: number, sample: (x: number, y: number) => number) =>
+      Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => sample(x, y)));
+    const relays = new Map(layout.campaignRelays?.map(relay => [relay.id, relay]));
+    const priorities = new Set([...spec.starts, spec.objective, ...relays.keys()]);
+    const baseIds = new Set(defense?.bases.map(base => base.id));
+    const rank = (id: string) => priorities.has(id) ? 0 : baseIds.has(id) ? 1 : 2;
+    const zones = [...layout.zones].sort((a, b) => rank(a.id) - rank(b.id));
+    const features = zones.map(zone => {
+      const deck=defense?.bases.find(b=>b.id===zone.id);
+      if (deck) {
+        const rows=deck.strokes.filter(s=>s.parameters.level===2).map(s=>s.area);
+        const outline=[...rows.flatMap(r=>[[r.minX,r.minY],[r.minX,r.maxY]]),
+          ...rows.slice().reverse().flatMap(r=>[[r.maxX,r.maxY],[r.maxX,r.minY]])];
+        const title = deck.zergBase ? zone.id + " / " + deck.townHall : zone.id;
+        return {title:title.slice(0,60),xy:[zone.center.x,zone.center.y],outline};
+      }
+      const terrace = structures.facility.terraces.find(deck => deck.zone === zone.id)?.area;
+      const relay = relays.get(zone.id);
+      const title = relay ? zone.id + (relay.holdSeconds ? " / hold " + relay.holdSeconds + "s"
+        : relay.defenders?.length ? " / guarded relay"
+          : relay.reinforcements?.length ? " / aid post" : " / relay") : zone.id;
+      return { title: title.slice(0, 60), xy: [zone.center.x, zone.center.y], ...(terrace ? { outline: [
+        [terrace.minX, terrace.minY], [terrace.maxX, terrace.minY], [terrace.maxX, terrace.maxY], [terrace.minX, terrace.maxY],
+      ] } : {}) };
+    });
+    const liquid = spec.zones[0].tileSet === "Redstone" ? "Lava" : "Wetland";
+    const shorelines = structures.pools.flatMap((pool, index) => pool.outline ? [{
+      title: liquid + " " + (index + 1), xy: [pool.x, pool.y], outline: pool.outline.points.map(p => [p.x, p.y]),
+    }] : []);
+    features.splice(spec.starts.length + (spec.objective ? 1 : 0), 0, ...shorelines);
+    for (const b of defense?.bases ?? []) for(const [i,g] of b.gates.entries())
+      features.push({title:b.id.slice(0,45)+" / ramp "+(i+1),xy:[g.center.x,g.center.y]});
+    for (const terrace of structures.facility.terraces) {
+      for (const [i, stair] of terrace.stairs.entries()) {
+        features.push({ title: terrace.id.slice(0, 48) + " / ramp " + (i + 1), xy: [stair.center.x, stair.center.y] });
+      }
+    }
+    const cropPlots = [
+      ...(layout.farmPlots ?? []),
+      ...layout.zones.flatMap(zone => zone.composition?.pockets.filter(p => p.material === "AgriaCrops") ?? []),
+    ];
+    const survey = {
+      version: 1, name: spec.name.slice(0, 64), source: { gridOrigin: "southwest", planId }, width, height,
+      heightRows: grid(width + 1, height + 1, (x, y) => heights.z(x, y)),
+      cliffLevels: grid(width + 1, height + 1, (x, y) => heights.mask(x, y)),
+      cliffMeshCells: grid(width, height, (x, y) => (visibility?.raw(x, y) ?? 0) & 1),
+      ...(cropPlots.length ? { cropPlots: cropPlots.map(({ center, radius }) => ({ center: [center.x, center.y], radius })) } : {}),
+      ...(defense ? { placements: defense.bases.flatMap(base => [
+        { kind: "Unit", id: base.townHall, ...base.center },
+        ...base.minerals.map(point => ({ kind: "Unit", id: "MineralField", ...point })),
+        ...base.support.map(({ id, position }) => ({ kind: "Unit", id, ...position })),
+      ]) } : {}),
+      roads: Object.fromEntries(layout.routes.map((route, i) => [route.from + "-" + route.to + "-" + i,
+        route.points.map(p => [p.x, p.y])])), features: features.slice(0, 12),
+    };
+    const rendered = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey) + "\n"), true);
+    return { ...rendered, planId, zoneCount: layout.zones.length, geometrySha256: geometrySha(files), phase: "before-build" };
+  }
   private root() {
     return this.workspace.resolveUserPath(".sc2mcp-output/world");
   }
@@ -65,20 +165,16 @@ export class WorldWorkspace {
   ) {
     const resolution =
       resolved ?? (await this.providers().document.dependencies.resolve(spec.dependencies, true));
-    const sets = layout.sets.map((id) => {
-      const set = resolution.terrainSets.find((s) => s.id === id);
-      if (
-        !set ||
-        set.generic ||
-        set.unsupported?.length ||
-        !set.textures.length ||
-        set.textures.length > 8
-      )
-        throw Error("WORLD_PALETTE_UNAVAILABLE: " + id + " " + JSON.stringify(set?.unsupported));
-      return set;
-    });
+    const sourceSets = worldTerrainSets(layout.zones.map((zone) => zone.tileSet), resolution.terrainSets);
+    const shared = spec.sharedPalette ? resolveSharedPalette(sourceSets, spec.sharedPalette) : undefined;
+    const sets = shared?.physical ?? sourceSets;
+    const sharedCatalog = shared ? sharedTerrainCatalog(sets[0], sourceSets[0]) : undefined;
+    if (shared && resolution.terrainSets.some((set) => set.id === sets[0].id))
+      throw Error("WORLD_SHARED_TERRAIN_ID_CONFLICT: " + sets[0].id);
     for (const zone of layout.zones) {
       const materials = zone.materials;
+      if (zone.landform && (!campaignLandscapeEnabled(spec) || zone.biome !== "natural"))
+        throw Error("WORLD_LANDFORM_REQUIRES_NATURAL_CAMPAIGN_ZONE: " + zone.id);
       if (zone.room && zone.biome !== "engineered")
         throw Error("WORLD_ROOM_REQUIRES_ENGINEERED_ZONE: " + zone.id);
       const required = [
@@ -86,9 +182,12 @@ export class WorldWorkspace {
         materials?.road,
         materials?.roadEdge,
         materials?.trim,
+        zone.composition?.pavingTexture,
+        ...(zone.composition?.pockets.flatMap(pocket => pocket.paint ? [pocket.material] : []) ?? []),
         ...(materials?.scatter ?? []),
         zone.room?.floor,
         zone.room?.trim,
+        ...(zone.decorGroups?.map(group => group.material) ?? []),
         ...(zone.facility?.spaces.flatMap((part) => [
           part.floor,
           part.trim,
@@ -105,7 +204,7 @@ export class WorldWorkspace {
         if (id && !sets[zone.bank].textures.includes(id))
           throw Error("WORLD_MATERIAL_UNAVAILABLE: " + zone.id + "/" + id);
     }
-    const campaign = await loadCampaignLandscape(spec, layout, sets, structures);
+    const campaign = await loadCampaignLandscape(spec, layout, sets, structures, shared?.logical);
     if (spec.decorBudget && spec.decorReference)
       throw Error("WORLD_DECOR_BUDGET_REFERENCE_CONFLICT");
     const reference = spec.decorReference ?? (campaign && !spec.decorBudget ? "auto" : undefined);
@@ -114,7 +213,8 @@ export class WorldWorkspace {
       coverage.minimum = Math.max(coverage.minimum, campaign.decorBudget.min);
     return {
       sets,
-      generatorVersion: 40,
+      ...(shared ? { zonePalettes: shared.logical, sharedCatalog } : {}),
+      generatorVersion: 73,
       ...(structures.facility.spaces.some(
         ({ roomComposition }) => roomComposition && "activity" in roomComposition,
       )
@@ -217,6 +317,7 @@ export class WorldWorkspace {
     return {
       planId,
       mode: spec.mode,
+      ...(spec.referenceDensity ? { referenceDensity: spec.referenceDensity, decorTarget: spec.decorTarget } : {}),
       zones: layout.zones.map((z, i) => ({
         id: z.id,
         center: z.center,
@@ -226,6 +327,8 @@ export class WorldWorkspace {
       })),
       routes: layout.routes,
       ...(spec.stages ? { stages: spec.stages } : {}),
+      ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
+      ...(layout.decorGroups.length ? { decorGroups: layout.decorGroups } : {}),
       structures,
       ...(resources.campaign
         ? {
@@ -238,11 +341,22 @@ export class WorldWorkspace {
                 materials,
                 requiredRoles: roles.map((r) => r.label),
               })),
-              cliffs: resources.campaign.features.map(({ strokes, ...feature }) => feature),
+              cliffs: resources.campaign.features.filter(f => f.strokes.length)
+                .map(({ strokes, peak, rotation, ...feature }) => feature),
+              ...(layout.zones.some(zone => zone.landform) ? {
+                landforms: [
+                  ...layout.zones.filter(zone => zone.landform === "plain")
+                    .map(zone => ({ zone: zone.id, form: zone.landform })),
+                  ...resources.campaign.features.filter(feature => feature.form)
+                    .map(({ strokes, peak, rotation, ...feature }) => feature),
+                ],
+              } : {}),
             },
           }
         : {}),
       palettes: resources.sets.map((s) => ({ id: s.id, textures: s.textures })),
+      ...(spec.sharedPalette ? { sharedPalette: spec.sharedPalette } : {}),
+      ...(spec.blendNaturalBoundaries ? { blendNaturalBoundaries: true } : {}),
       ...(resources.coverage ? { decorCoverage: summarizeCoverage(resources.coverage) } : {}),
       gameBuild: resources.build,
     };
@@ -253,7 +367,7 @@ export class WorldWorkspace {
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
     return planWorld(resolveWorldSpec(JSON.parse(payload).spec));
   }
-  async build(planId: string) {
+  async build(planId: string, minimapMode: "terrain" | "native" = "terrain", signal?: AbortSignal) {
     const elapsedMs: Record<string, number> = {};
     let started = performance.now();
     const finishStage = (stage: string) => {
@@ -262,6 +376,10 @@ export class WorldWorkspace {
       started = now;
     };
     if (!/^[a-f0-9]{64}$/.test(planId)) throw Error("WORLD_INVALID_PLAN_ID");
+    signal?.throwIfAborted();
+    const nativeMinimap = minimapMode === "native" ? this.nativeMinimap?.() : undefined;
+    if (minimapMode === "native" && !nativeMinimap?.editor.configuration().available)
+      throw Error("WORLD_NATIVE_MINIMAP_EDITOR_UNAVAILABLE");
     const parent = path.join(this.root(), planId);
     const payload = await fs.readFile(path.join(parent, "plan.json"), "utf8");
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
@@ -284,7 +402,7 @@ export class WorldWorkspace {
         destination: this.key(dir),
         dependencies: spec.dependencies,
         map: { width: spec.width, height: spec.height },
-        terrain: { enabled: true, tileSet: layout.sets[0], baseHeight: 4 },
+        terrain: { enabled: true, tileSet: spec.zones[0].tileSet, baseHeight: 4 },
       });
       await providers.document.create(foundation.id, false);
       finishStage("document");
@@ -294,8 +412,19 @@ export class WorldWorkspace {
         resources.sets,
         resources.campaign,
         structures,
+        resources.zonePalettes,
       );
       for (const [name, bytes] of surface.files) await fs.writeFile(path.join(dir, name), bytes);
+      if (resources.sharedCatalog) {
+        const catalogPath = "GameData/TerrainData.xml";
+        const catalog = path.join(dir, "Base.SC2Data", catalogPath);
+        const index = path.join(dir, "Base.SC2Data/GameData.xml");
+        const components = path.join(dir, "ComponentList.SC2Components");
+        await fs.mkdir(path.dirname(catalog), { recursive: true });
+        await fs.writeFile(catalog, resources.sharedCatalog, { flag: "wx" });
+        await fs.writeFile(index, gameDataIndexWithCatalog(await fs.readFile(index, "utf8"), catalogPath));
+        await fs.writeFile(components, componentListWithGameData(await fs.readFile(components, "utf8")));
+      }
       const copy = new Workspace(dir),
         state = parseState(surface.files);
       finishStage("surface");
@@ -354,17 +483,127 @@ export class WorldWorkspace {
                 y = site.y + offset[1] * sign;
               addGroundUnit(offset[1] < 0 ? "VespeneGeyser" : "MineralField", 0, { x, y });
             }
-        } else roster.push(addGroundUnit("Marine", i + 1, p));
+        } else {
+          const g=surface.defense?.bases.find(b=>b.id===start)?.gates[0];
+          roster.push(addGroundUnit("Marine",i+1,g?.top ?? p));
+        }
+      }
+      const miningOrders: ReturnType<typeof assignMinerals> = [];
+      const defenseReserved: {x:number;y:number;radius:number}[]=[];
+      let regionalHeadquarters: number | undefined;
+      const regionalMission = !!surface.defense && spec.zones[0].tileSet !== "MarSara";
+      for (const b of surface.defense?.bases ?? []) {
+        const terran = b.faction === "terran";
+        const owner = terran ? Math.max(1, spec.starts.indexOf(b.id) + 1) :
+          regionalMission ? 15 : starts.length + 1;
+        const townHall = addGroundUnit(b.townHall, owner, b.center);
+        if (terran && owner === 1 && spec.zones[0].tileSet !== "MarSara") regionalHeadquarters = townHall;
+        defenseReserved.push({...b.center,radius:4.2});
+        const fields = b.minerals.map(p => ({ ...p, id: addGroundUnit("MineralField", 0, p) }));
+        for (const p of fields) {
+          defenseReserved.push({...p,radius:1.6},{x:(p.x+b.center.x)/2,y:(p.y+b.center.y)/2,radius:2.0});
+        }
+        for (const g of b.gates) defenseReserved.push({...g.center,radius:4},{...g.landing,radius:3},{...g.top,radius:3});
+        for (const s of b.support) {
+          addGroundUnit(s.id,s.neutral ? 0 : owner,s.position);
+          defenseReserved.push({...s.position,radius:2.5});
+        }
+        const workers = b.workers.map(p => ({ ...p, id: addGroundUnit(terran ? "SCV" : "Drone", owner, p) }));
+        if (terran || spec.zones[0].tileSet !== "MarSara")
+          miningOrders.push(...assignMinerals(workers, fields));
       }
       const measurements = new ModelMeasurements(copy, providers.casc);
       const palette = new DecorPalette(browse, measurements, undefined, true);
-      const { assembled, decoration, gates } = await browse.withSnapshot(async () => {
+      const access = surface.defense?.access;
+      const rescueUnits = access?.rescue.map(({ catalogId, position }) => {
+        defenseReserved.push({ ...position, radius: 2 });
+        return addGroundUnit(catalogId, 0, position);
+      });
+      const outposts: { zone: string; position: { x: number; y: number } }[] = [];
+      const { assembled, decoration, gates, relays } = await browse.withSnapshot(async () => {
         const assembled = await structureObjects(
           structures,
           palette,
           pointOnGround,
           traceFacilityFloorJoints(structures, state),
         );
+        if (access) {
+          for (const prop of access.props) {
+            await palette.resolve({ id: prop.catalogId, variation: 0, preview: false });
+            const { position, rotation, scale, catalogId } = prop;
+            assembled.objects.push({ kind: "Doodad", catalogId,
+              position: pointOnGround(position), rotation, scale: { x: scale, y: scale, z: scale }, variation: 0 });
+            defenseReserved.push({ ...position, radius: 1.5 });
+          }
+        }
+        const tileSet = spec.zones[0].tileSet;
+        if (surface.defense && (tileSet === "Agria" || tileSet === "Redstone")) {
+          for (const prop of regionalBaseProps(tileSet, surface.defense.bases)) {
+            const { position, catalogId, rotation, scale } = prop;
+            const cell = state.heights.sample(position);
+            if (!cell.mask || cell.slope > .32 ||
+                layout.routes.some(route => routeEdgeDistance(position, route) < 1.1)) continue;
+            const actor = await palette.resolve({ id: catalogId, variation: 0, preview: false });
+            const { width, depth } = actor.measured.measurement.dimensions;
+            const radius = Math.max(.55, Math.hypot(width, depth) * scale * .38);
+            if ([...assembled.reserved, ...defenseReserved].some(p =>
+              Math.hypot(position.x - p.x, position.y - p.y) < radius + p.radius)) continue;
+            assembled.objects.push({ kind: "Doodad", catalogId, position: pointOnGround(position),
+              rotation, scale: { x: scale, y: scale, z: scale }, variation: 0 });
+            defenseReserved.push({ ...position, radius });
+          }
+        }
+        for (const zone of layout.zones.filter(zone => zone.defensePost)) {
+          const candidates = [5.75, 7.75, 9.75].flatMap(distance => Array.from({ length: 16 }, (_, i) => {
+            const angle = i * Math.PI / 8;
+            const snap = (v: number) => Math.floor(v) + .5;
+            return { x: snap(zone.center.x + Math.cos(angle) * distance),
+              y: snap(zone.center.y + Math.sin(angle) * distance) };
+          }));
+          const bounds = spec.playableBounds ?? { left: 0, bottom: 0, right: spec.width, top: spec.height };
+          const occupied = [...assembled.reserved, ...defenseReserved];
+          const position = candidates.find(p => {
+            if (p.x < bounds.left + 4 || p.x > bounds.right - 4 || p.y < bounds.bottom + 4 || p.y > bounds.top - 4)
+              return false;
+            const cell = state.heights.sample(p);
+            return cell.mask && cell.slope < .23 && riverDepth(p.x, p.y, structures) < .1 &&
+              layout.routes.every(route => routeEdgeDistance(p, route) > 2.4) &&
+              occupied.every(q => Math.hypot(p.x - q.x, p.y - q.y) >= q.radius + 2.5);
+          });
+          if (!position) throw Error("WORLD_DEFENSE_POST_NO_FOOTING: " + zone.id);
+          addGroundUnit("Bunker", 1, position);
+          defenseReserved.push({ ...position, radius: 2.7 });
+          outposts.push({ zone: zone.id, position });
+        }
+        const bounds = spec.playableBounds ?? { left: 0, bottom: 0, right: spec.width, top: spec.height };
+        const startCenter = layout.zones.find(zone => zone.id === spec.starts[0])!.center;
+        const relays = layout.campaignRelays?.map(relay => {
+          const { x, y } = relay.position;
+          const facing = Math.atan2(startCenter.y - y, startCenter.x - x);
+          const candidates = [4.5, 6, 7.5].flatMap(distance => Array.from({ length: 16 }, (_, i) => {
+            const side = i % 2 ? -(i + 1) / 2 : i / 2;
+            const angle = facing + side * Math.PI / 8;
+            return { x: x + distance * Math.cos(angle), y: y + distance * Math.sin(angle) };
+          }));
+          const placeRoster = (roster: string[] | undefined, player: number) => roster?.map(catalogId => {
+            const position = candidates.find(point => {
+              if (point.x < bounds.left + 1 || point.x > bounds.right - 1 ||
+                point.y < bounds.bottom + 1 || point.y > bounds.top - 1) return false;
+              const cell = state.heights.sample(point);
+              const flags = state.visibility?.raw(Math.floor(point.x), Math.floor(point.y)) ?? 0;
+              return cell.mask && !(flags & 5) && cell.slope <= .34 &&
+                riverDepth(point.x, point.y, structures) < .1 &&
+                [...assembled.reserved, ...defenseReserved].every(other =>
+                  Math.hypot(point.x - other.x, point.y - other.y) >= other.radius + 1.1);
+            });
+            if (!position) throw Error("WORLD_RELAY_UNIT_NO_FOOTING: " + relay.id + "/" + catalogId);
+            defenseReserved.push({ ...position, radius: 1.1 });
+            return { objectId: addGroundUnit(catalogId, player, position), catalogId, position };
+          });
+          const guards = placeRoster(relay.defenders, 15);
+          const reinforcementUnits = placeRoster(relay.reinforcements, 0);
+          return { ...relay, ...(guards ? { guards } : {}), ...(reinforcementUnits ? { reinforcementUnits } : {}) };
+        });
         objects.addMany(assembled.objects);
         const gates = assembled.doors.map((p) => ({
           position: p,
@@ -392,10 +631,10 @@ export class WorldWorkspace {
           state,
           resources.campaign,
           assembled.objects.map((o) => o.catalogId),
-          assembled.reserved,
+          [...assembled.reserved,...defenseReserved],
           resources.coverage,
         );
-        return { assembled, decoration, gates };
+        return { assembled, decoration, gates, relays };
       });
       const decor = decoration.placements;
       objects.addMany(decor);
@@ -423,8 +662,9 @@ export class WorldWorkspace {
       finishStage("decoration");
       const settings = new SettingsWorkspace(copy);
       const operations: SettingsOperation[] = [
-        { op: "player.slots", count: starts.length, disableComputerPlayers: false },
+        { op: "player.slots", count: starts.length + (surface.defense && !regionalMission ? 1 : 0), disableComputerPlayers: false },
         { op: "starts.register", objectIds: starts },
+        ...(surface.defense && !regionalMission ? [{op:"player.set" as const,playerId:starts.length+1,patch:{control:"Computer" as const}}] : []),
         ...starts.map((id, i) => ({
           op: "player.set" as const,
           playerId: i + 1,
@@ -440,12 +680,23 @@ export class WorldWorkspace {
         point: layout.zones.find((z) => z.id === stage.zone)!.center,
       }));
       const gui = await triggers.planBatch([
-        ...(stages ? stageTriggers(roster[0], stages) : worldTriggers(spec.mode, roster, goal)),
+        ...(stages
+          ? stageTriggers(roster[0], stages)
+          : regionalHeadquarters && goal
+            ? campaignSiteObjective(1, goal, regionalHeadquarters, relays)
+            : worldTriggers(spec.mode, roster, goal)),
+        ...miningInitialization(miningOrders),
+        ...(access && rescueUnits ? rescueMission(1, access.rescuePoint, rescueUnits) : []),
         ...gateRequests(gates, roster),
       ]);
       await triggers.applyPlan(gui.planId, false, true);
       await triggers.generateRuntime(false, true);
       await copy.save("Triggers", { backup: false });
+      if (spec.playableBounds) {
+        const file = path.join(dir, "MapInfo");
+        const metadata = new MapInfoDocument(await fs.readFile(file));
+        await fs.writeFile(file, metadata.patch({ playableBounds: spec.playableBounds }));
+      }
       finishStage("settingsAndTriggers");
       const previews: Record<string, string> = {};
       const previewTerrain = new TerrainWorkspace(copy, browse);
@@ -456,6 +707,17 @@ export class WorldWorkspace {
         previews[mode] = this.key(target);
       }
       finishStage("preview");
+      signal?.throwIfAborted();
+      const minimapSize = 256;
+      const minimapFile = path.join(dir, "Minimap.tga");
+      const minimapBytes = nativeMinimap
+        ? await nativeMinimap.renderFinished(this.key(dir), minimapSize, signal)
+        : worldTerrainMinimap(state, structures, spec.zones[0].tileSet === "Redstone", minimapSize);
+      await fs.writeFile(minimapFile, minimapBytes);
+      const minimap = { backend: minimapMode, width: minimapSize, height: minimapSize,
+        sha256: digest(await fs.readFile(minimapFile)) };
+      finishStage("minimap");
+      signal?.throwIfAborted();
       const packed = await providers.map.export(this.key(dir), this.key(archive), false, false);
       finishStage("packAndReopen");
       if (
@@ -471,8 +733,17 @@ export class WorldWorkspace {
         revision,
         archive: this.key(archive),
         mode: spec.mode,
+        minimap,
         paintedTextures: surface.paintedTextures,
         ...(stages ? { missionStages: stages } : {}),
+        geometrySha256: geometrySha(surface.files),
+        textureBanks: surface.textureBanks,
+        ...(outposts.length ? { outposts } : {}),
+        ...(relays ? { campaignRelays: relays } : {}),
+        ...(surface.defense ? { fortifiedBases: surface.defense.bases.map(({id,townHall,zergBase,center,gates,minerals,support})=>({id,townHall,zergBase,center,gates,minerals,support})),canyonSpurs:surface.defense.spurs.length } : {}),
+        ...(surface.transitionTexels !== undefined ? { transitionTexels: surface.transitionTexels } : {}),
+        ...(surface.agriaGroundTexels !== undefined ? { agriaGroundTexels: surface.agriaGroundTexels } : {}),
+        ...(surface.redstoneGroundTexels !== undefined ? { redstoneGroundTexels: surface.redstoneGroundTexels } : {}),
         ...(assembled.edgeObjects.length ? { edgeObjects: assembled.edgeObjects } : {}),
         ...(assembled.floorJointObjects.length
           ? { facilityFloorJoints: assembled.floorJointObjects }
@@ -494,20 +765,31 @@ export class WorldWorkspace {
           : {}),
         previews,
         elapsedMs,
-        zones: layout.zones.map((zone, i) => ({
-          id: zone.id,
-          distinctActors: new Set(
-            decor
-              .filter(
-                (d) =>
-                  layout.blocks[
-                    (Math.floor(d.position.y / 8) * spec.width) / 8 + Math.floor(d.position.x / 8)
-                  ] === i,
-              )
-              .map((d) => d.catalogId),
-          ).size,
-        })),
+        zones: layout.zones.map((zone, i) => {
+          const placed = decor.filter(d =>
+            layout.blocks[
+              (Math.floor(d.position.y / 8) * spec.width) / 8 + Math.floor(d.position.x / 8)
+            ] === i,
+          );
+          return {
+            id: zone.id,
+            distinctActors: new Set(placed.map(d => d.catalogId)).size,
+            ...(zone.decorTints ? {
+              decorTintCounts: Object.fromEntries(Object.keys(zone.decorTints).map(actor => [
+                actor, placed.filter(d => d.catalogId === actor && d.tint !== undefined).length,
+              ])),
+            } : {}),
+          };
+        }),
         decorTypes: [...new Set(decor.map((d) => d.catalogId))],
+        ...(Object.keys(decoration.marsaraDetails).length ? { marsaraDetails: decoration.marsaraDetails } : {}),
+        ...(Object.keys(decoration.agriaDetails).length ? { agriaDetails: decoration.agriaDetails } : {}),
+        ...(decoration.farmPlots ? { farmPlots: decoration.farmPlots } : {}),
+        ...(Object.keys(decoration.redstoneDetails).length ? { redstoneDetails: decoration.redstoneDetails } : {}),
+        ...(spec.decorTarget === undefined ? {} : { decorTarget: spec.decorTarget,
+          doodads: objects.list().filter(row => row.kind === "ObjectDoodad").length }),
+        ...(decoration.markings.length ? { markings: decoration.markings } : {}),
+        ...(decoration.decorGroups.length ? { decorGroups: decoration.decorGroups } : {}),
         ...(resources.coverage
           ? {
               decorCoverage: {
@@ -526,9 +808,8 @@ export class WorldWorkspace {
                 requiredDecor: decoration.requiredDecor,
                 nativeCliffCells: state.descriptor.parsed.nodes.filter((n) => n.tag === "cc")
                   .length,
-                nativeCliffFeatures: resources.campaign.features.map(
-                  ({ strokes, ...feature }) => feature,
-                ),
+                nativeCliffFeatures: resources.campaign.features.filter(f => f.strokes.length)
+                  .map(({ strokes, peak, rotation, ...feature }) => feature),
               },
             }
           : {}),

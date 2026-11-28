@@ -13,6 +13,7 @@ import {
   stylePlanSchema,
 } from "../modules/placement/compositions.js";
 import { projectPreflight } from "./preflight.js";
+import { projectToolkitAudit, toolkitAuditSchema } from "./toolkitAudit.js";
 import { promises as fs } from "node:fs";
 import {
   DecorPalette,
@@ -33,6 +34,15 @@ export function registerAuthoringTools(
   enabled: { script: boolean; terrain: boolean },
 ) {
   if (enabled.script) {
+    server.registerTool(
+      "project.toolkit.audit",
+      {
+        description: "Compare offline Galaxy and layout diagnostics, and inspect local Trigger, Data, Text and Mod metadata including staged sources. Optional exact ID/name/key queries. Literal link matches are advisory. No native execution or writes.",
+        inputSchema: toolkitAuditSchema,
+        annotations: { readOnlyHint: true },
+      },
+      async (request) => result(await projectToolkitAudit(project, request)),
+    );
     server.registerTool(
       "project.organize",
       {

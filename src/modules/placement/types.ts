@@ -48,6 +48,16 @@ export interface LocationRoute {
   edgeBlend?:number;
 }
 
+export interface DoodadTint {
+  rgb: [number, number, number] | null;
+  hdrMultiplier: number;
+}
+
+export interface TintAssignment {
+  objectId: number;
+  tint: DoodadTint | null;
+}
+
 export interface PlacementObject {
   objectId?: number;
   kind: "Unit" | "Doodad";
@@ -58,6 +68,7 @@ export interface PlacementObject {
   scale?: Scale3;
   owner?: number;
   variation?: number;
+  tint?: DoodadTint;
   flags?: Record<string, string>;
   customAttributes?: Record<string, string>;
 }
@@ -68,6 +79,7 @@ export type PlacementMutation =
   | { op: "rotate"; objectId: number; rotation: number }
   | { op: "scale"; objectId: number; scale: Scale3 }
   | { op: "variation"; objectId: number; variation: number }
+  | ({ op: "tint" } & TintAssignment)
   | { op: "setHeightAbsolute"; objectId: number; value: boolean }
   | { op: "remove"; objectId: number };
 

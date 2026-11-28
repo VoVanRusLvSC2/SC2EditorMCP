@@ -4,17 +4,61 @@ import { createHash } from "node:crypto";
 import * as z from "zod/v4";
 import { dependencySchema } from "../document/schemas.js";
 import { valueNoise } from "../terrain/geometry.js";
+import { campaignPool, campaignPoolShape } from "./campaignPools.js";
+import { fortifiedAccessSchema } from "./fortifiedAccess.js";
+import { planDefenseSkeleton, worldDefenseBrief, zergBaseRole } from "./defenseLayout.js";
+import { marsaraSiteRole } from "./marsaraArt.js";
 import { worldFacility } from "./facility.js";
+import { doodadTintSchema } from "../placement/decorationSchemas.js";
+import { sharedTerrainId } from "./palettes.js";
+import { planAgriaPlots } from "./agriaPlanting.js";
 
 export const worldId = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 export const worldSize = z.number().int().min(64).max(256).multipleOf(8);
 const id = worldId;
+const campaignRelay = z.union([
+  id,
+  z.object({
+    id,
+    holdSeconds: z.number().int().min(1).max(90).optional(),
+    defenders: z.array(z.enum(["Zergling", "Roach", "Hydralisk"])).min(1).max(8).optional(),
+    reinforcements: z.array(z.enum(["Marine", "Medic", "Firebat"])).min(1).max(8).optional(),
+  }).strict(),
+]);
 const mapPoint = z
   .object({
     x: z.number().int().min(4).max(252),
     y: z.number().int().min(4).max(252),
   })
   .strict();
+const decorGroup = z.object({
+  id,
+  placement: z.discriminatedUnion("kind", [
+    z.object({
+      kind: z.literal("anchor"),
+      offset: z.object({ x: z.number().min(-32).max(32), y: z.number().min(-32).max(32) }).strict()
+        .default({ x: 0, y: 0 }),
+      heading: z.number().min(-360).max(360).default(0),
+    }).strict(),
+    z.object({
+      kind: z.literal("relative"),
+      target: id,
+      side: z.enum(["front", "back", "left", "right"]),
+      distance: z.number().min(1).max(48),
+      facing: z.enum(["match", "toward", "away"]).default("match"),
+    }).strict(),
+  ]),
+  formation: z.enum(["row", "grid"]).default("row"),
+  material: id.optional(),
+  gap: z.number().min(0.25).max(6).default(0.5),
+  tolerance: z.number().min(0).max(8).default(2),
+  members: z.array(z.object({
+    actor: id,
+    variation: z.number().int().min(0).max(127).default(0),
+    count: z.number().int().min(1).max(12).default(1),
+    rotationOffset: z.number().min(-360).max(360).default(0),
+  }).strict()).min(1).max(8),
+}).strict();
 const edgeRun = z
   .object({
     points: z.array(mapPoint).min(2).max(12),
@@ -32,6 +76,9 @@ const zoneSpec = z
     biome: z.enum(["natural", "engineered"]),
     tileSet: id,
     style: id.optional(),
+    artRole: marsaraSiteRole.optional(),
+    zergBase: zergBaseRole.optional(),
+    defensePost: z.literal(true).optional(),
     anchor: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict(),
     areaBlocks: z
       .object({ min: z.number().int().positive(), max: z.number().int().positive() })
@@ -39,6 +86,8 @@ const zoneSpec = z
       .optional(),
     influence: z.number().min(0.5).max(2).default(1),
     relief: z.number().min(0).max(1.5).default(0.6),
+    landform: z.enum(["plain", "hill", "basin", "ravine", "massif"]).optional(),
+    terrainOnly: z.literal(true).optional(),
     materials: z
       .object({
         ground: id.optional(),
@@ -46,6 +95,7 @@ const zoneSpec = z
         roadEdge: id.optional(),
         trim: id.optional(),
         scatter: z.array(id).min(1).max(8).optional(),
+        continuousGround: z.literal(true).optional(),
       })
       .strict()
       .optional(),
@@ -62,6 +112,9 @@ const zoneSpec = z
       .optional(),
     wallActor: id.optional(),
     facility: worldFacility.optional(),
+    farmPlot: z.object({
+      radius: z.number().int().min(6).max(12),
+    }).strict().optional(),
     composition: z
       .object({
         edges: z.array(edgeRun).max(16).default([]),
@@ -71,12 +124,18 @@ const zoneSpec = z
               .object({
                 center: mapPoint,
                 radius: z.number().min(4).max(24),
+                actors: z.array(id).min(1).max(32).optional(),
+                material: id.optional(),
+                paint: z.literal(true).optional(),
+                facing: z.number().min(-360).max(360).optional(),
               })
-              .strict(),
+              .strict()
+              .refine(pocket => !pocket.paint || pocket.material, "Painted pockets require a material"),
           )
           .min(1)
           .max(12),
         pavingRadius: z.number().min(5).max(22).optional(),
+        pavingTexture: id.optional(),
       })
       .strict()
       .optional(),
@@ -92,6 +151,8 @@ const zoneSpec = z
       .strict()
       .optional(),
     actors: z.array(id).max(128).default([]),
+    decorTints: z.record(id, doodadTintSchema).refine(value => Object.keys(value).length <= 128).optional(),
+    decorGroups: z.array(decorGroup).min(1).max(16).optional(),
     distinctActors: z.number().int().min(0).max(64).default(0),
     density: z.number().min(0).max(1).default(0.3),
   })
@@ -128,12 +189,29 @@ const edge = z
       .max(10)
       .optional(),
     waypoints: z.array(mapPoint).max(8).optional(),
+    markings: z.array(z.object({
+      variation: z.number().int().min(0).max(127),
+      material: id,
+      spacing: z.number().min(2).max(12),
+      offset: z.number().min(-5).max(5).default(0),
+      start: z.number().min(0.01).max(0.98),
+      end: z.number().min(0.02).max(0.99),
+      rotationOffset: z.number().min(-360).max(360).default(0),
+    }).strict().refine(run => run.start < run.end, "Markings require an increasing interval")).min(1).max(4).optional(),
     from: id,
     to: id,
-    kind: z.enum(["road", "door", "bridge"]),
+    central:z.literal(true).optional(),
+    kind: z.enum(["road", "door", "bridge", "passage"]),
     width: z.number().min(3).max(12).default(5),
   })
   .strict();
+const decorTargetSchema = z.number().int().min(100).max(5000);
+const referenceDensitySchema = z.object({
+  width: z.number().int().min(1).max(256),
+  height: z.number().int().min(1).max(256),
+  doodads: z.number().int().positive(),
+}).strict();
+
 export const worldSpec = z
   .object({
     version: z.literal(1),
@@ -142,10 +220,23 @@ export const worldSpec = z
     seed: z.number().int().nonnegative().max(0x7fffffff),
     width: worldSize,
     height: worldSize,
+    fortifiedBases: z.boolean().optional(),
+    fortifiedAccess: fortifiedAccessSchema.optional(),
     landscape: z.enum(["campaign", "custom"]).optional(),
+    pools: z.array(campaignPool).min(1).max(9).optional(),
+    decorTarget: decorTargetSchema.optional(),
+    referenceDensity: referenceDensitySchema.optional(),
+    playableBounds: z.object({
+      left: z.number().int().min(0), bottom: z.number().int().min(0),
+      right: z.number().int().positive(), top: z.number().int().positive(),
+    }).strict().optional(),
+    sharedPalette: z.array(z.object({id, tileSet: id}).strict()).min(1).max(8)
+      .refine((slots) => new Set(slots.map((slot) => slot.id)).size === slots.length, "Duplicate terrain textures")
+      .optional(),
+    blendNaturalBoundaries: z.literal(true).optional(),
     decorReference: id.optional(),
     decorBudget: z
-      .object({ min: z.number().int().min(45).max(65), max: z.number().int().min(45).max(65) })
+      .object({ min: z.number().int().min(38).max(65), max: z.number().int().min(38).max(65) })
       .strict()
       .refine((b) => b.min <= b.max)
       .optional(),
@@ -155,6 +246,7 @@ export const worldSpec = z
     stages: z.array(missionStageSchema).min(1).max(24).optional(),
     starts: z.array(id).min(1).max(2),
     objective: id.optional(),
+    campaignRelays: z.array(campaignRelay).min(2).max(4).optional(),
     dependencies: dependencySchema.optional(),
   })
   .strict();
@@ -171,7 +263,60 @@ export function worldDependencies(
 }
 export function resolveWorldSpec(input: unknown) {
   const spec = worldSpec.parse(input);
-  return { ...spec, dependencies: worldDependencies(spec.mode, spec.dependencies) };
+  const marsaraMission = spec.mode === "mission" && spec.landscape !== "custom" &&
+    spec.zones.every(zone => zone.tileSet === "MarSara");
+  const agriaMission = spec.mode === "mission" && spec.landscape === "campaign" &&
+    spec.zones.every(zone => zone.tileSet === "Agria");
+  const redstoneMission = spec.mode === "mission" && spec.landscape === "campaign" &&
+    spec.zones.every(zone => zone.tileSet === "Redstone");
+  if (spec.pools && !agriaMission && !redstoneMission) throw Error("WORLD_POOLS_REQUIRE_SINGLE_CAMPAIGN_TILESET");
+  if ((spec.decorTarget !== undefined || spec.referenceDensity) && !marsaraMission && !agriaMission && !redstoneMission)
+    throw Error("WORLD_DECOR_TARGET_REQUIRES_REGIONAL_CAMPAIGN");
+  const viewport = spec.playableBounds;
+  if (viewport && (viewport.right > spec.width || viewport.top > spec.height ||
+    viewport.right - viewport.left < 30 || viewport.top - viewport.bottom < 30))
+    throw Error("WORLD_INVALID_PLAYABLE_BOUNDS");
+  const denseMission = marsaraMission && Math.min(spec.width, spec.height) >= 96 &&
+    Math.max(spec.width, spec.height) <= 160 && spec.width * spec.height >= 10240 &&
+    spec.zones.some(zone => zone.artRole) && spec.zones.every(zone => zone.density > 0);
+  const hasBases = spec.zones.some(z=>z.artRole==="terran") && spec.zones.some(z=>z.artRole==="zerg");
+  const openGround = spec.zones.every(z=>!z.facility && !z.composition && !z.room) && spec.connections.every(c=>c.kind==="road");
+  const supportedCampaignGround = (agriaMission || redstoneMission) &&
+    spec.zones.every(z => !z.facility && !z.room && !z.composition?.edges.some(edge => edge.ledge)) &&
+    spec.connections.every(c => c.kind === "road");
+  if (spec.fortifiedBases && !((marsaraMission && openGround || supportedCampaignGround) && hasBases))
+    throw Error("WORLD_FORTIFIED_BASES_REQUIRE_OPEN_CAMPAIGN_MISSION");
+  if (spec.fortifiedAccess && !marsaraMission) throw Error("WORLD_FORTIFIED_ACCESS_REQUIRES_MARSARA");
+  const fortifiedBases = spec.fortifiedBases ?? (marsaraMission && hasBases && openGround ? true : undefined);
+  if (spec.zones.some(zone => zone.defensePost) && !(fortifiedBases && supportedCampaignGround))
+    throw Error("WORLD_DEFENSE_POST_REQUIRES_REGIONAL_CAMPAIGN");
+  if (spec.zones.some(zone => zone.zergBase && !(zone.artRole === "zerg" && fortifiedBases && supportedCampaignGround)))
+    throw Error("WORLD_ZERG_BASE_PROFILE_REQUIRES_REGIONAL_FORTIFIED_ZONE");
+  if (spec.fortifiedAccess && !fortifiedBases) throw Error("WORLD_ACCESS_REQUIRES_FORTIFIED_BASES");
+  if (spec.campaignRelays && !(fortifiedBases && supportedCampaignGround))
+    throw Error("WORLD_RELAYS_REQUIRE_REGIONAL_FORTIFIED_MISSION");
+  let decorTarget = spec.decorTarget;
+  if (spec.referenceDensity) {
+    const { width, height, doodads } = spec.referenceDensity;
+    const scaled = Math.round(doodads * ((spec.width * spec.height) / (width * height)));
+    if (!decorTargetSchema.safeParse(scaled).success) throw Error("WORLD_REFERENCE_DECOR_TARGET_OUT_OF_RANGE");
+    if (decorTarget !== undefined && decorTarget !== scaled) throw Error("WORLD_REFERENCE_DECOR_TARGET_CONFLICT");
+    decorTarget = scaled;
+  }
+  decorTarget ??= denseMission ? 1000 : undefined;
+  if (spec.zones.some(zone => zone.farmPlot)) {
+    if (!agriaMission || !decorTarget ||
+      (spec.sharedPalette && !spec.sharedPalette.some(slot => slot.id === "AgriaCrops")))
+      throw Error("WORLD_FARM_PLOTS_REQUIRE_AGRIA_CAMPAIGN");
+    for (const zone of spec.zones)
+      if (zone.farmPlot && (zone.biome !== "natural" || zone.landform !== "plain" || !zone.density ||
+          zone.terrainOnly || zone.artRole || zone.room || zone.facility))
+        throw Error("WORLD_FARM_PLOTS_REQUIRE_CLEAR_PLAIN: " + zone.id);
+  }
+  // Keep the schema's property order for content-addressed plans and readback.
+  const resolved = decorTarget === spec.decorTarget && fortifiedBases === spec.fortifiedBases ? spec : worldSpec.parse({ ...spec, decorTarget, fortifiedBases });
+  return { ...resolved,
+    dependencies: worldDependencies(spec.mode, spec.dependencies) };
 }
 export type WorldSpec = ReturnType<typeof resolveWorldSpec>;
 
@@ -219,7 +364,22 @@ export function seedFor(seed: number, key: string) {
     .digest()
     .readInt32LE();
 }
+type TerrainZoneDistance = Pick<z.output<typeof zoneSpec>, "biome" | "influence"> & {
+  center: { x: number; y: number };
+  terrainSeed: number;
+};
+
+export function zoneTerrainDistance(zone: TerrainZoneDistance, x: number, y: number) {
+  const dx = x - zone.center.x, dy = y - zone.center.y;
+  const distance = zone.biome === "natural"
+    ? Math.hypot(dx, dy) + 5 * valueNoise(x / 16, y / 16, zone.terrainSeed)
+    : Math.max(Math.abs(dx), Math.abs(dy));
+  return distance / zone.influence;
+}
+
 export function planWorld(spec: WorldSpec) {
+  if (spec.blendNaturalBoundaries && (!spec.sharedPalette || spec.mode !== "mission"))
+    throw Error("WORLD_NATURAL_TRANSITIONS_REQUIRE_SHARED_MISSION");
   const ids = new Set(spec.zones.map((z) => z.id));
   if (ids.size !== spec.zones.length) throw Error("WORLD_DUPLICATE_ZONE");
   const centers = new Map(
@@ -231,7 +391,9 @@ export function planWorld(spec: WorldSpec) {
       },
     ]),
   );
-  const sets = [...new Set(spec.zones.map((z) => z.tileSet))];
+  const sets = spec.sharedPalette
+    ? [sharedTerrainId(spec.zones[0].tileSet, spec.sharedPalette)]
+    : [...new Set(spec.zones.map((z) => z.tileSet))];
   if (sets.length > 8) throw Error("WORLD_TEXTURE_SET_BUDGET");
   const requiredStarts = spec.mode === "mission" ? 1 : 2;
   if (
@@ -246,6 +408,28 @@ export function planWorld(spec: WorldSpec) {
   )
     throw Error("WORLD_OBJECTIVE_ZONE");
   if (spec.objective && !ids.has(spec.objective)) throw Error("WORLD_UNKNOWN_OBJECTIVE");
+  const campaignRelays = spec.campaignRelays?.map(choice => {
+    const relay = typeof choice === "string" ? { id: choice } : choice;
+    const zone = spec.zones.find(z => z.id === relay.id);
+    const position = centers.get(relay.id);
+    if (!position || zone?.terrainOnly || spec.starts.includes(relay.id) || relay.id === spec.objective)
+      throw Error("WORLD_INVALID_CAMPAIGN_RELAY: " + relay.id);
+    return { ...relay, position, radius: 5 };
+  });
+  if (campaignRelays) {
+    if (spec.mode !== "mission" || spec.stages) throw Error("WORLD_RELAYS_REQUIRE_REGION_MISSION");
+    if (new Set(campaignRelays.map(relay => relay.id)).size !== campaignRelays.length)
+      throw Error("WORLD_DUPLICATE_CAMPAIGN_RELAY");
+    if (!spec.zones.some(zone => zone.id === spec.starts[0] && zone.artRole === "terran"))
+      throw Error("WORLD_RELAYS_REQUIRE_TERRAN_START");
+    const goal = centers.get(spec.objective!)!;
+    for (const [i, relay] of campaignRelays.entries()) {
+      const { x, y } = relay.position;
+      if ([goal, ...campaignRelays.slice(0, i).map(site => site.position)].some(p =>
+        Math.hypot(p.x - x, p.y - y) <= relay.radius * 2))
+        throw Error("WORLD_CAMPAIGN_RELAY_OVERLAP: " + relay.id);
+    }
+  }
   const inBounds = (p: { x: number; y: number }) => p.x <= spec.width - 4 && p.y <= spec.height - 4;
   const routes = bindMissionStages(
     spec.mode,
@@ -255,6 +439,10 @@ export function planWorld(spec: WorldSpec) {
     spec.missionPack,
     spec.stages,
   ).map((e) => {
+    if (e.kind === "passage" && (spec.mode !== "mission" || e.trail))
+      throw Error("WORLD_PASSAGE_REQUIRES_UNPAINTED_MISSION_ROUTE");
+    if (e.markings && (spec.mode !== "mission" || e.kind !== "road"))
+      throw Error("WORLD_MARKINGS_REQUIRE_MISSION_ROAD");
     const from = centers.get(e.from),
       to = centers.get(e.to);
     if (!from || !to || from === to)
@@ -274,7 +462,9 @@ export function planWorld(spec: WorldSpec) {
       throw Error("WORLD_ROUTE_WAYPOINT_OUT_OF_BOUNDS");
     if (
       e.shoreline &&
-      (spec.mode !== "mission" || e.kind !== "bridge" || !e.bankBoundary || e.raisedBank)
+      (spec.mode !== "mission" || e.kind !== "bridge" || e.raisedBank ||
+        (!e.bankBoundary && !spec.sharedPalette &&
+          spec.zones.find(z => z.id === e.from)?.tileSet !== spec.zones.find(z => z.id === e.to)?.tileSet))
     )
       throw Error("WORLD_INVALID_SHORELINE");
     if (
@@ -305,6 +495,15 @@ export function planWorld(spec: WorldSpec) {
   });
   const keys = routes.map((r) => [r.from, r.to].sort().join("/"));
   if (new Set(keys).size !== keys.length) throw Error("WORLD_DUPLICATE_CONNECTION");
+  const terrainOnly = new Set(spec.zones.filter(zone => zone.terrainOnly).map(zone => {
+    if (spec.mode !== "mission" || zone.biome !== "natural" || !zone.landform || zone.landform === "plain" ||
+      zone.artRole || zone.defensePost || zone.facility || zone.room || spec.starts.includes(zone.id) ||
+      spec.objective === zone.id)
+      throw Error("WORLD_TERRAIN_ONLY_REQUIRES_NATURAL_LANDFORM: " + zone.id);
+    return zone.id;
+  }));
+  if (routes.some(r => terrainOnly.has(r.from) || terrainOnly.has(r.to)))
+    throw Error("WORLD_TERRAIN_ONLY_CANNOT_END_ROUTE");
   const connected = new Set([spec.starts[0]]);
   for (let i = 0; i < ids.size; i++)
     for (const e of routes) {
@@ -313,18 +512,20 @@ export function planWorld(spec: WorldSpec) {
         connected.add(e.to);
       }
     }
-  if (connected.size !== ids.size) throw Error("WORLD_DISCONNECTED_ZONES");
+  if (connected.size !== ids.size - terrainOnly.size) throw Error("WORLD_DISCONNECTED_ZONES");
   const zones = spec.zones.map((zone) => ({
     ...zone,
     center: centers.get(zone.id)!,
-    bank: sets.indexOf(zone.tileSet),
+    bank: spec.sharedPalette ? 0 : sets.indexOf(zone.tileSet),
     terrainSeed: seedFor(spec.seed, zone.id + "/terrain"),
     decorSeed: seedFor(spec.seed, zone.id + "/decor"),
   }));
   for (const zone of zones) {
     if (zone.composition) {
-      if (spec.mode !== "mission" || zone.biome !== "engineered")
-        throw Error("WORLD_COMPOSITION_REQUIRES_ENGINEERED_MISSION_ZONE: " + zone.id);
+      if (spec.mode !== "mission" || (zone.biome === "natural" && zone.composition.pavingRadius))
+        throw Error("WORLD_COMPOSITION_REQUIRES_COMPATIBLE_MISSION_ZONE: " + zone.id);
+      if (zone.composition.pavingTexture && !zone.composition.pavingRadius)
+        throw Error("WORLD_COMPOSITION_PAVING_REQUIRES_RADIUS: " + zone.id);
       for (const pocket of zone.composition.pockets)
         if (!inBounds(pocket.center))
           throw Error("WORLD_COMPOSITION_POCKET_OUT_OF_BOUNDS: " + zone.id);
@@ -388,14 +589,9 @@ export function planWorld(spec: WorldSpec) {
           )
         )
           continue;
-        const dx = x - zone.center.x,
-          dy = y - zone.center.y;
-        const distance =
-          zone.biome === "natural"
-            ? Math.hypot(dx, dy) + 5 * valueNoise(x / 16, y / 16, zone.terrainSeed)
-            : Math.max(Math.abs(dx), Math.abs(dy));
-        if (distance / zone.influence < best) {
-          best = distance / zone.influence;
+        const distance = zoneTerrainDistance(zone, x, y);
+        if (distance < best) {
+          best = distance;
           owner = i;
         }
       }
@@ -482,6 +678,48 @@ export function planWorld(spec: WorldSpec) {
   for (const [i, z] of zones.entries())
     if (z.areaBlocks && (counts[i] < z.areaBlocks.min || counts[i] > z.areaBlocks.max))
       throw Error("WORLD_ZONE_AREA_UNSATISFIED: " + z.id + " blocks=" + counts[i]);
-  return { zones, sets, blocks, routes, counts, expansions };
+  const groups = zones.flatMap(zone => (zone.decorGroups ?? []).map(group => ({ ...group, zone: zone.id })));
+  if (groups.length && spec.mode !== "mission") throw Error("WORLD_DECOR_GROUPS_REQUIRE_MISSION");
+  if (groups.reduce((sum, group) => sum + group.members.reduce((n, member) => n + member.count, 0), 0) > 768)
+    throw Error("WORLD_DECOR_GROUP_OBJECT_BUDGET");
+  const groupById = new Map(groups.map(group => [group.id, group]));
+  if (groupById.size !== groups.length) throw Error("WORLD_DUPLICATE_DECOR_GROUP");
+  const decorGroups: typeof groups = [];
+  const visiting = new Set<string>();
+  const complete = new Set<string>();
+  function orderGroup(group: (typeof groups)[number]) {
+    if (complete.has(group.id)) return;
+    if (visiting.has(group.id)) throw Error("WORLD_DECOR_GROUP_CYCLE: " + group.id);
+    visiting.add(group.id);
+    if (group.placement.kind === "relative") {
+      const parent = groupById.get(group.placement.target);
+      if (!parent) throw Error("WORLD_UNKNOWN_DECOR_GROUP_TARGET: " + group.placement.target);
+      orderGroup(parent);
+    }
+    visiting.delete(group.id);
+    complete.add(group.id);
+    decorGroups.push(group);
+  }
+  for (const group of groups) orderGroup(group);
+  const defenseInput = worldDefenseBrief(spec, { zones, routes });
+  const pools = spec.pools?.map((pool, i) => campaignPoolShape(pool, seedFor(spec.seed, "pool/" + i))) ?? [];
+  const defense = defenseInput && planDefenseSkeleton(defenseInput, pools);
+  const resolvedRoutes = defense ? routes.map((route,i) => {
+    const points=defense.roads[i].points;
+    let length=0;
+    const segments=points.slice(1).map((to,j)=>{
+      const from=points[j], dx=to.x-from.x, dy=to.y-from.y;
+      const segment={from,dx,dy,length:Math.hypot(dx,dy),offset:length};
+      length+=segment.length;
+      return segment;
+    });
+    return { ...route, points, segments, length, paintWidth: defense.roads[i].paintWidth,
+      ...(i === defense.central ? { central: true as const } : {}) };
+  }) : routes;
+  const farmPlots = zones.some(zone => zone.farmPlot)
+    ? planAgriaPlots(spec, zones, blocks, resolvedRoutes, pools, defense?.bases.map(base => base.bounds) ?? [])
+    : undefined;
+  return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(farmPlots ? { farmPlots } : {}),
+    ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}) };
 }
 export type WorldLayout = ReturnType<typeof planWorld>;

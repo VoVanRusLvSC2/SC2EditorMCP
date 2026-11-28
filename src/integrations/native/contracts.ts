@@ -6,9 +6,13 @@ import {nativeQueuedMethods} from './background.js';
 const text=z.string().min(1),number=z.number().finite(),boolean=z.boolean();
 export const terrainCameraSchema=z.object({x:number.min(-100000).max(100000),y:number.min(-100000).max(100000),z:number.min(-100000).max(100000),pitch:number.min(-90).max(90),yaw:number.min(-360).max(360),roll:number.min(-360).max(360),distance:number.min(.1).max(100000),fov:number.min(1).max(179)}).strict();
 export type NativeTerrainCamera=z.infer<typeof terrainCameraSchema>;
+const heightSlider=z.number().int().min(0).max(100).optional();
+export const cliffDeltaSchema=z.number().int().min(-15).max(15);
+export const nativeHeightRandomSchema=z.object({strength:heightSlider,variability:heightSlider}).strict();
 const fields:Record<string,z.ZodType>={
  editor_path:text,template:text,map:text,startup_module:z.enum(['triggers','terrain','default']),render_backend:z.enum(['auto','legacy','vulkan']),
  scope:text,context_label:text,locale:text,triggers_xml:text,triggers_file:text,trigger_strings:text,game_strings:text,marker:z.string(),expect_text:z.array(z.string()).max(100),compile:boolean,
+ delta:cliffDeltaSchema,base_height:number,retain_existing_heights:boolean,random_height:nativeHeightRandomSchema,
  output:text,overwrite:boolean,scene:text,camera:text,map_camera_id:text,terrain_camera:terrainCameraSchema,time_ms:number.min(0).max(600000),allow_empty:boolean,
  size:z.union([z.literal(512),z.literal(1024),z.literal(2048),z.literal(4096)]),include_units:boolean,include_doodads:boolean,query:z.string().max(256),kinds:z.array(z.enum(['unit','doodad','point','camera','other'])).min(1).max(100000),owner:z.number().int().min(0).max(255),offset:z.number().int().min(0).max(500000),limit:z.number().int().min(1).max(500),
  bounds:z.object({left:number,bottom:number,right:number,top:number}).strict(),baseline_template:text,include_diffs:boolean,
@@ -23,6 +27,9 @@ const definitions:Record<string,[string,string?]>={
  sc2_convert_xml:[startup+' '+context+' startup_module triggers_xml triggers_file trigger_strings game_strings marker expect_text compile','template'],
  sc2_compile_all:[context],sc2_export_galaxy:['output overwrite'],sc2_diagnostics:[''],
  sc2_validate_document:[startup+' baseline_template'],sc2_save_reopen:[startup+' baseline_template include_diffs output overwrite'],sc2_check_map:[startup+' '+context+' baseline_template save_reopen include_diffs'],
+ sc2_bake_static_shadows:['map editor_path render_backend output overwrite','map'],
+ sc2_modify_height_field:['map editor_path render_backend base_height retain_existing_heights random_height output overwrite','map'],
+ sc2_adjust_cliff_level:['map editor_path render_backend delta output overwrite','map delta'],
  sc2_audit_data:[startup+' limit'],sc2_read_data:[startup+' catalog object_id field_offset field_limit include_xml','catalog object_id'],sc2_data_links:[startup+' catalog object_id','catalog object_id'],sc2_check_resources:[startup+' catalog object_id','catalog object_id'],
  sc2_cutscene_open:[startup+' scene'],sc2_cutscene_seek:['camera time_ms'],sc2_capture_frame:['camera time_ms output overwrite allow_empty'],sc2_capture_terrain:[startup+' map_camera_id terrain_camera output overwrite allow_empty'],
  sc2_export_map_image:[startup+' size include_units include_doodads output overwrite'],sc2_capture_map_region:[startup+' bounds size include_units include_doodads output overwrite','bounds'],

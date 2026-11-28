@@ -34,6 +34,9 @@ $env:SC2_MCP_PROFILE = "workflow"
 node dist/index.js
 ```
 
+For optional headless Galaxy and UI diagnostics, plus Trigger, Data, Text and
+dependency inspection, see [Galaxy Toolkit validation](docs/GALAXY_TOOLKIT.md).
+
 For offline component edits, point `SC2_UI_ROOT` at an unpacked map or mod. Use `map.import` to unpack an existing archive. For packed mission projects, point it at the workspace containing the map. Configure your MCP client with the same entry point and environment variables. The server uses stdout for MCP messages.
 
 Choose a focused profile such as `landscape`, `data`, `map-builder` or `editor-live`. Use `modkit.capabilities` to see which modules and runtimes are available in your session. `SC2_MCP_MODULES` overrides profile selection.

@@ -403,15 +403,15 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
     floorJoints?: z.infer<typeof floorJointStyle>;
   }[] = [];
   const width = spec.width / 8;
-  const ownerBank = (p: Point2) =>
-    layout.zones[layout.blocks[Math.floor(p.y / 8) * width + Math.floor(p.x / 8)]]?.bank;
-  const assertSurface = (p: Point2, bank: number, label: string) => {
+  const ownerTileSet = (p: Point2) =>
+    layout.zones[layout.blocks[Math.floor(p.y / 8) * width + Math.floor(p.x / 8)]]?.tileSet;
+  const assertSurface = (p: Point2, tileSet: string, label: string) => {
     if (
       p.x < 2 ||
       p.y < 2 ||
       p.x > spec.width - 2 ||
       p.y > spec.height - 2 ||
-      ownerBank(p) !== bank
+      ownerTileSet(p) !== tileSet
     )
       throw Error("WORLD_FACILITY_OUTSIDE_PALETTE: " + label);
   };
@@ -448,7 +448,7 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
         throw Error("WORLD_FACILITY_TERRACE_GRID_OR_CLEARANCE: " + t.id);
       for (let y = area.minY - 2; y <= area.maxY + 2; y += 2)
         for (let x = area.minX - 2; x <= area.maxX + 2; x += 2)
-          assertSurface({ x, y }, zone.bank, t.id);
+          assertSurface({ x, y }, zone.tileSet, t.id);
       const stairs: Stair[] = [];
       for (const stair of t.stairs) {
         const face = terraceFace(area, stair.side);
@@ -473,7 +473,7 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
             x: center.x + 4 * facilitySides[stair.side].x,
             y: center.y + 4 * facilitySides[stair.side].y,
           },
-          zone.bank,
+          zone.tileSet,
           t.id,
         );
         stairs.push(resolved);
@@ -502,7 +502,7 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
       };
       for (let y = area.minY; y <= area.maxY; y++)
         for (let x = area.minX; x <= area.maxX; x++)
-          assertSurface({ x, y }, zone.bank, zone.id + "/grounds");
+          assertSurface({ x, y }, zone.tileSet, zone.id + "/grounds");
       if (
         grounds.some(
           (other) =>
@@ -592,7 +592,7 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
       for (let y = part.center.y - part.height / 2; y <= part.center.y + part.height / 2; y++)
         for (let x = part.center.x - part.width / 2; x <= part.center.x + part.width / 2; x++)
           if (facilitySpaceDistance(space, { x, y }) >= 0)
-            assertSurface({ x, y }, zone.bank, space.id);
+            assertSurface({ x, y }, zone.tileSet, space.id);
       byId.set(space.id, space);
       spaces.push(space);
     }
@@ -651,7 +651,7 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
         for (let y = area.minY; y <= area.maxY; y += 0.5)
           for (let x = area.minX; x <= area.maxX; x += 0.5) {
             const p = { x, y };
-            assertSurface(p, zone.bank, link.id);
+            assertSurface(p, zone.tileSet, link.id);
             for (const space of spaces)
               if (facilitySpaceDistance(space, p) > 0)
                 throw Error("WORLD_FACILITY_PASSAGE_CROSSES_SPACE: " + link.id + "/" + space.id);

@@ -63,7 +63,7 @@ interface FacilityInput {
 
 export function planIntentFacility(args: FacilityInput) {
   const { zone, kind, layout, width, height, set, materials, seed, arrival, compactSide } = args;
-  const { center, bank } = layout.zones.find((z) => z.id === zone.id)!;
+  const { center } = layout.zones.find((z) => z.id === zone.id)!;
   const rotation = sides.indexOf(compactSide ?? arrival?.side ?? "south");
   const face = (direction: Side) => sides[(sides.indexOf(direction) + rotation) % 4];
   const local = (u: number, v: number): Point2 => {
@@ -88,8 +88,8 @@ export function planIntentFacility(args: FacilityInput) {
     p.x <= width - 4 &&
     p.y >= 4 &&
     p.y <= height - 4 &&
-    layout.zones[layout.blocks[Math.floor(p.y / 8) * (width / 8) + Math.floor(p.x / 8)]]?.bank ===
-      bank;
+    layout.zones[layout.blocks[Math.floor(p.y / 8) * (width / 8) + Math.floor(p.x / 8)]]?.tileSet ===
+      zone.tileSet;
   const landLimit = arrival
     ? rotation % 2 === 0
       ? Math.abs(arrival.bank - center.y)

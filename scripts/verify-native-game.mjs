@@ -6,6 +6,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
+import {testRoot} from './test-storage.mjs';
 const project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const value=name=>{const i=process.argv.indexOf(name);return i>=0?process.argv[i+1]:undefined;};
 const live=process.argv.includes('--live'),map=value('--map'),root=path.resolve(value('--workspace')??project);
@@ -13,7 +14,7 @@ const nativeUi=process.argv.includes('--native-ui'),extended=process.argv.includ
 if((nativeUi||extended)&&!live)throw Error('--native-ui/--extended require explicit --live');
 if(live&&!map)throw Error('--live requires --map');
 if(!process.env.SC2_GAME_TOOLKIT_HOME)throw Error('SC2_GAME_TOOLKIT_HOME is required');
-const directory=path.join(project,'work','native-game-verification',randomUUID());await fs.mkdir(directory,{recursive:true});
+const directory=path.join(testRoot??path.join(project,'work'),'native-game-verification',randomUUID());await fs.mkdir(directory,{recursive:true});
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const source=live?path.resolve(root,map):undefined,before=source?hash(await fs.readFile(source)):null;
 const child=spawn(process.execPath,[path.join(project,'dist/index.js')],{cwd:project,windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...process.env,SC2_UI_ROOT:root,SC2_MCP_PROFILE:'game',SC2_GAME_ALLOW_LAUNCH:live?'1':'0'}});

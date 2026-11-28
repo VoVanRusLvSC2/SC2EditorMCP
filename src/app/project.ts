@@ -22,6 +22,8 @@ import { MissionWorkspace } from "../modules/mission/workspace.js";
 import { SettingsWorkspace } from "../modules/settings/workspace.js";
 import { CascWorkspace } from "../modules/casc/workspace.js";
 import { ScriptWorkspace } from "../modules/script/workspace.js";
+import { galaxyDependencySources } from "../modules/script/dependencySources.js";
+import { GalaxyToolkitRuntime } from "../integrations/galaxyToolkit/runtime.js";
 import { TriggerWorkspace } from "../modules/trigger/workspace.js";
 import { Workspace } from "../core/workspace.js";
 import { SchemaRegistry } from "../schema/schemaRegistry.js";
@@ -45,6 +47,7 @@ import { LiveWorkspace } from "../modules/live/workspace.js";
 import { resolveModuleSelection, type ModuleSelection } from "./moduleSelection.js";
 
 interface ProjectServices {
+  galaxyToolkit: GalaxyToolkitRuntime;
   live: LiveWorkspace;
   nativeGate: NativeWorkflowGate;
   testing: ProjectTestWorkspace;
@@ -221,12 +224,14 @@ export async function createProject(
     settings: () => new SettingsWorkspace(workspace),
     document: () => new DocumentWorkspace(workspace, services.casc),
     mission: () => new MissionWorkspace(workspace, worldProviders),
-    world: () => new WorldWorkspace(workspace, worldProviders),
+    world: () => new WorldWorkspace(workspace, worldProviders, () => services.mapPreview.nativeMinimap),
     ai: () => new AiWorkspace(workspace, aiSchema, services.data, services.browse),
     text: () => new TextWorkspace(workspace, textSchema),
     cutscene: () => new CutsceneWorkspace(workspace, cutsceneSchema),
     cutsceneAssets: () => new CutsceneAssetIndex(workspace.root),
-    script: () => new ScriptWorkspace(workspace),
+    galaxyToolkit: () => new GalaxyToolkitRuntime(),
+    script: () => new ScriptWorkspace(workspace, undefined, services.galaxyToolkit,
+      (sources, entry) => galaxyDependencySources(workspace, services.casc, sources, entry)),
     trigger: () => {
       const trigger = new TriggerWorkspace(
         workspace,

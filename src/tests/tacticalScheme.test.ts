@@ -1,0 +1,43 @@
+import assert from "node:assert/strict";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import sharp from "sharp";
+import { compactResult } from "../app/toolResults.js";
+import { Workspace } from "../core/workspace.js";
+import { renderTacticalScheme } from "../modules/world/tacticalScheme.js";
+
+test("tactical briefing preserves southwest coordinates and reports its reproducible artifacts", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "tactical-scheme-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const workspace = new Workspace(root);
+  const survey = {
+    name: "Tactical test", version: 1, width: 12, height: 8, source: { gridOrigin: "southwest" },
+    heightRows: Array.from({ length: 9 }, () => Array(13).fill(0)),
+    cliffLevels: Array.from({ length: 9 }, () => Array(13).fill(0)),
+    cliffMeshCells: Array.from({ length: 8 }, () => Array(12).fill(false)),
+    placements: [{ kind: "Unit", id: "Hatchery", x: 3, y: 7 }],
+  };
+  const file = path.join(root, "terrain.json");
+  await fs.writeFile(file, JSON.stringify(survey));
+  const input = { survey: "terrain.json" };
+  const result = await renderTacticalScheme(workspace, input);
+  assert.equal(result.previewSha256, (await renderTacticalScheme(workspace, input)).previewSha256);
+  assert.equal(result.symbolCount, 1);
+  assert.deepEqual((compactResult(result) as Record<string, unknown>).preview, result.preview);
+  const png = path.join(root, result.preview);
+  const hasAmber = async (top: number) => {
+    const sample = await sharp(png).extract({ left: 279, top, width: 38, height: 38 })
+      .removeAlpha().raw().toBuffer();
+    for (let i = 0; i < sample.length; i += 3) {
+      if (sample[i] - sample[i + 1] > 24 && sample[i + 1] > 75) return true;
+    }
+    return false;
+  };
+  assert.equal(await hasAmber(344), true);
+  assert.equal(await hasAmber(844), false);
+
+  await fs.writeFile(file, JSON.stringify({ ...survey, heightRows: survey.heightRows.slice(1) }));
+  await assert.rejects(renderTacticalScheme(workspace, input), /WORLD_TACTICAL_GRID_DIMENSIONS/);
+});

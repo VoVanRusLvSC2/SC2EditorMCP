@@ -48,6 +48,16 @@ test('missing native renderer never silently substitutes an overview',async t=>{
   assert.deepEqual(f.counters(),{exports:0,captures:0,artifactReads:0});
 });
 
+test('a world build receives verified native minimap bytes without editing the source',async t=>{
+  const f=await fixture(t);
+  const bytes=await f.native.renderFinished('Map',256);
+  assert.deepEqual(f.counters(),{exports:1,captures:1,artifactReads:1});
+  assert.equal(await fs.readFile(path.join(f.root,'Map','Minimap.tga'),'utf8'),'old');
+  assert.equal(bytes.readUInt16LE(12),256);
+  assert.equal(bytes.readUInt16LE(14),256);
+  assert.deepEqual([...bytes.subarray(18,21)],[90,70,30]);
+});
+
 test('unowned, incomplete and mismatched native captures cannot supply minimap pixels',async t=>{
   const f=await fixture(t);
   await assert.rejects(f.native.rebuild({...f.request,jobId:f.job.id}),/OWNED_REBUILD_JOB/);

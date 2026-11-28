@@ -11,6 +11,10 @@ import { compileWorldIntent, worldIntent } from "../modules/world/intent.js";
 import { StyleCatalog } from "../modules/placement/styleCatalog.js";
 import { selectDecorCoverage } from "../modules/world/decorCoverage.js";
 import { segmentDistance } from "../modules/terrain/geometry.js";
+import { resolveSharedPalette } from "../modules/world/palettes.js";
+import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
+import { compileWorldSurface } from "../modules/world/surface.js";
+import { parseState } from "../modules/terrain/operations.js";
 
 const palettes: TerrainSet[] = ["BelShir", "UmojaEx3", "Korhal"].map((id) => ({
   id,
@@ -32,6 +36,36 @@ const mission = worldIntent.parse({
   starts: ["Forest"],
   objective: "Lab",
   textureBudget: 16,
+});
+
+test("a regional brief fits a seeded basin between roads and preserves its base role and density", async () => {
+  const draft = worldIntent.parse({
+    version: 1, name: "Flood board", mode: "mission", width: 160, height: 144,
+    fortifiedBases: true, starts: ["Depot"], objective: "Beacon",
+    playableBounds: { left: 8, bottom: 8, right: 152, top: 136 },
+    referenceDensity: { width: 160, height: 144, doodads: 1180 },
+    basins: [{ sector: "southeast", radiusX: 10, radiusY: 8 }],
+    zones: [
+      { id: "Depot", sector: "southwest", artRole: "terran" },
+      { id: "Fields", sector: "west", farmPlot: { radius: 7 }, landform: "plain" },
+      { id: "Nest", sector: "northwest", artRole: "zerg", zergBase: "satellite" },
+      { id: "Beacon", sector: "northeast" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Agria" })),
+    links: [
+      { from: "Depot", to: "Fields" }, { from: "Fields", to: "Nest" },
+      { from: "Fields", to: "Beacon" },
+    ],
+  });
+  const set = { id: "Agria", cliffs: [], sourcePaths: [], textures: ["AgriaDirt", "AgriaRock"] };
+  const { spec, layout, structures } = await compileWorldIntent(draft, 315, [set]);
+  assert.equal(spec.decorTarget, 1180);
+  assert.equal(layout.defense?.bases.find(base => base.id === "Nest")?.zergBase, "satellite");
+  assert.equal(layout.farmPlots?.[0]?.zone, "Fields");
+  assert.equal(structures.pools.length, 1);
+  const pool = structures.pools[0];
+  assert.ok(pool.outline && pool.outline.points.length === 16);
+  assert.ok(pool.x > 100 && pool.y < 65);
+  assert.deepEqual((await compileWorldIntent(draft, 315, [set])).spec.pools, spec.pools);
 });
 
 test("stock decor covers missions and training and guides automatic references", async () => {
@@ -72,6 +106,50 @@ test("stock decor covers missions and training and guides automatic references",
     selectDecorCoverage(layout, "zstorylab"),
     /WORLD_DECOR_REFERENCE_UNAVAILABLE/,
   );
+});
+
+test("an intent keeps its material and markings as the route changes across seeds", async () => {
+  const markings = [{ variation: 3, material: "BelShir_2", spacing: 5, start: 0.1, end: 0.9 }];
+  const intent = worldIntent.parse({
+    ...mission,
+    zones: [
+      { ...mission.zones[0], materials: { road: "BelShir_2" } },
+      { id: "Clearing", biome: "natural", tileSet: "BelShir", sector: "north" },
+    ],
+    objective: "Clearing",
+    links: [{ from: "Forest", to: "Clearing", kind: "route", markings }],
+  });
+  const plans = await Promise.all([197, 317, 911].map(seed => compileWorldIntent(intent, seed, palettes)));
+  assert.equal(new Set(plans.map(({ layout }) => JSON.stringify(layout.routes[0].points))).size, 3);
+  for (const { layout } of plans) {
+    assert.deepEqual(layout.routes[0].markings, [{ ...markings[0], offset: 0, rotationOffset: 0 }]);
+    assert.equal(layout.zones[0].materials?.road, "BelShir_2");
+  }
+  assert.equal(worldIntent.safeParse({ ...intent, links: [{ ...intent.links[0], kind: "bridge" }] }).success, false);
+});
+
+test("mission intent carries group relationships and unpainted travel into the world plan", async () => {
+  const intent = worldIntent.parse({
+    ...mission,
+    zones: [mission.zones[0], { id: "Clearing", biome: "natural", tileSet: "BelShir", sector: "north",
+      decorGroups: [
+        { id: "Bench", placement: { kind: "relative", target: "Camp", side: "left", distance: 7 },
+          members: [{ actor: "BenchProp", count: 2 }] },
+        { id: "Camp", placement: { kind: "anchor", offset: { x: 7, y: 6 }, heading: 90 },
+          members: [{ actor: "CampProp" }] },
+      ],
+    }],
+    objective: "Clearing",
+    links: [{ from: "Forest", to: "Clearing", kind: "passage" }],
+  });
+  const plans = await Promise.all([197, 911].map(seed => compileWorldIntent(intent, seed, palettes)));
+  for (const { layout } of plans) {
+    assert.deepEqual(layout.decorGroups.map(group => group.id), ["Camp", "Bench"]);
+    assert.equal(layout.routes[0].kind, "passage");
+    assert.equal(layout.routes[0].trail, undefined);
+  }
+  assert.notDeepEqual(plans[0].layout.zones[1].center, plans[1].layout.zones[1].center);
+  assert.deepEqual(plans[0].layout.decorGroups, plans[1].layout.decorGroups);
 });
 
 test("one mission brief produces repeatable and distinct routes, crossings and interiors", async () => {
@@ -119,6 +197,92 @@ test("one mission brief produces repeatable and distinct routes, crossings and i
     compileWorldIntent({ ...mission, textureBudget: 8 }, 197, palettes),
     /WORLD_INTENT_TEXTURE_BUDGET/,
   );
+});
+
+test("a shared palette keeps forest materials on the forest side and lab floors on the lab side", async () => {
+  const sets = palettes.slice(0, 2).map((set) => ({
+    ...set,
+    cliffs: [set.id === "BelShir" ? "BelShirCliff0" : "LabCliff1"],
+    textures: set.id === "BelShir"
+      ? ["BelShirGrassDark", "BelShirGrassLight", "BelShirDirtDark", "BelShirDirtLight", "BelShirBrush"]
+      : set.textures,
+  }));
+  const request = worldIntent.parse({ ...mission, texturePolicy: "shared", textureBudget: 8 });
+  const { spec, layout, structures } = await compileWorldIntent(request, 317, sets);
+  assert.equal(spec.sharedPalette?.length, 8);
+  assert.equal(new Set(spec.sharedPalette?.map(({ tileSet }) => tileSet)).size, 2);
+  assert.equal(layout.sets.length, 1);
+  assert.ok(layout.zones.every((zone) => zone.bank === 0));
+  assert.equal(layout.zones.find((z) => z.id === "Lab")!.tileSet, "UmojaEx3");
+  const { physical, logical } = resolveSharedPalette(sets, spec.sharedPalette!);
+  const campaign = await loadCampaignLandscape(spec, layout, physical, structures, logical);
+  const surface = compileWorldSurface(spec, layout, physical, campaign, structures, logical);
+  assert.equal(surface.textureBanks[0].blockCount, (spec.width * spec.height) / 64);
+  assert.ok(surface.textureBanks[0].layers.every(({ maskWeight }) => maskWeight > 0));
+  const state = parseState(surface.files);
+  const forest = layout.zones[0].center;
+  const weights = state.masks!.weights(forest.x * 8 + 4, forest.y * 8 + 4);
+  assert.ok(weights.some((weight) => weight > 0));
+  for (const layer of surface.textureBanks[0].layers) {
+    if (layer.sourceTileSet === "UmojaEx3") assert.equal(weights[layer.slot], 0, layer.id);
+  }
+  await assert.rejects(
+    compileWorldIntent({ ...request, textureBudget: 3 }, 317, sets),
+    /WORLD_SHARED_PALETTE_BUDGET: UmojaEx3\/path/,
+  );
+  const short = sets.map((set) => ({ ...set, textures: ["Common"] }));
+  const overlapping = await compileWorldIntent({ ...request, textureBudget: 1 }, 317, short);
+  assert.equal(overlapping.spec.sharedPalette?.length, 1);
+  assert.equal(resolveSharedPalette(short, overlapping.spec.sharedPalette!).logical.length, 2);
+  assert.throws(() => resolveSharedPalette(sets, [{ id: "Missing", tileSet: "UmojaEx3" }]),
+    /WORLD_SHARED_TEXTURE_UNAVAILABLE/);
+});
+
+test("dry natural boundaries feather both source palettes and retain the reserved trail height", async () => {
+  const sets: TerrainSet[] = [
+    { id: "BelShir", textures: ["BelShirGrassDark", "BelShirDirtDark", "BelShirBrush"], cliffs: [], sourcePaths: [] },
+    { id: "Char", textures: ["CharRock", "CharDirtLight", "CharDirt"], cliffs: [], sourcePaths: [] },
+  ];
+  const brief = worldIntent.parse({
+    version: 1, name: "Dry border", mode: "mission", width: 64, height: 64,
+    zones: [
+      { id: "Forest", tileSet: "BelShir", biome: "natural", sector: "west" },
+      { id: "Ash", tileSet: "Char", biome: "natural", sector: "east" },
+    ],
+    starts: ["Forest"], objective: "Ash",
+    links: [{ from: "Forest", to: "Ash", kind: "route" }],
+    texturePolicy: "shared",
+  });
+  const { spec, layout, structures } = await compileWorldIntent(brief, 317, sets);
+  assert.equal(spec.blendNaturalBoundaries, true);
+  const { physical, logical } = resolveSharedPalette(sets, spec.sharedPalette!);
+  const soft = compileWorldSurface(spec, layout, physical, undefined, structures, logical);
+  const plain = compileWorldSurface({ ...spec, blendNaturalBoundaries: undefined }, layout, physical, undefined, structures, logical);
+  const masks = parseState(soft.files).masks!;
+  const control = parseState(plain.files).masks!;
+  assert.ok((soft.transitionTexels ?? 0) > 6000);
+  const forest = spec.sharedPalette!.flatMap((slot, i) => slot.tileSet === "BelShir" ? [i] : []);
+  let overlapped = 0;
+  const centerLines = new Set<number>();
+  for (let y = 8; y < 56; y++) {
+    for (let x = 8; x < 56; x++) {
+      const weights = masks.weights(x * 8 + 4, y * 8 + 4);
+      const total = weights.reduce((a, b) => a + b, 0);
+      assert.equal(total, 15);
+      const forestWeight = forest.reduce((sum, slot) => sum + weights[slot], 0);
+      if (forestWeight > 0 && forestWeight < 15) overlapped++;
+      if (forestWeight === 7 || forestWeight === 8) centerLines.add(x);
+      const unblended = forest.reduce((sum, slot) => sum + control.get(x * 8 + 4, y * 8 + 4, slot), 0);
+      assert.ok(unblended === 0 || unblended === 15);
+    }
+  }
+  assert.ok(overlapped > 100);
+  assert.ok(centerLines.size > 2);
+  const state = parseState(soft.files);
+  for (const point of layout.routes[0].points) {
+    assert.ok(Math.abs(state.heights.z(point.x, point.y) - 4) < 0.002);
+  }
+  assert.deepEqual(compileWorldSurface(spec, layout, physical, undefined, structures, logical).files, soft.files);
 });
 
 test("city defaults reserve a main street and distinct uses of adjoining blocks", async () => {

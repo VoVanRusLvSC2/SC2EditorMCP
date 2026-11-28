@@ -4,7 +4,7 @@ import {parseTerrainXml} from './surface/format/terrain-params.js';
 import type {TerrainState} from './operations.js';
 import type {TerrainOperation} from './types.js';
 import {CARDINAL_RAMP_VERTICES,CARDINAL_RAMP_CELLS} from './rampProfile.js';
-import {nativeCliffSyncLevels,nativeCliffFineLevels,nativeCliffFineSyncLevels} from './cliffProfile.js';
+import {MAX_NATIVE_CLIFF_LEVEL,nativeCliffSyncLevels,nativeCliffFineLevels,nativeCliffFineSyncLevels} from './cliffProfile.js';
 
 export interface NativeGeometryReport {walls:number;ramps:number;changedVertices:number;changedCells:number;profile:string;engineValidated:false}
 export interface NativeGeometryCoverage {vertices:ReadonlySet<number>;cells:ReadonlySet<number>}
@@ -38,25 +38,46 @@ function requireProfile(s:TerrainState){const w=s.heights.width-1,h=s.heights.he
 /** One-time preparation is separate from regional ownership. Preserve world
  * heights within quantization precision and retain SMAP residuals. Existing
  * registered topology is never globally requantized by this helper. */
-export function prepareNativeGeometryFoundation(s:TerrainState,minimumBias=0){
+export function prepareNativeGeometryFoundation(s:TerrainState,minimumBias=0,requestedLevel=3){
  if(!Number.isFinite(minimumBias)||minimumBias<0||minimumBias>128)throw Error('NATIVE_FOUNDATION_BIAS_RANGE');
  requireGeometryListContents(s.descriptor.source);
  const p=requireProfile(s),before=Buffer.from(s.heights.bytes),xmlBefore=s.descriptor.source;
  const original=new HeightMap(before,s.descriptor),vertices=new Set<number>();
  if(!p.parsed.cliffCells?.length&&!p.parsed.ramps?.length){
-  let needed=minimumBias;
-  for(let y=0;y<=p.h;y++)for(let x=0;x<=p.w;x++){
-   const level=s.heights.mask(x,y)&255;if(level>3)throw Error('NATIVE_GEOMETRY_UNSUPPORTED_VERTEX_LEVEL');
-   needed=Math.max(needed,Math.abs(s.heights.z(x,y)-offsetFor(level))+.5);
+  const d=s.descriptor,standard=Number(d.vert.attrs.standardHeight??8);
+  const encode=(value:number)=>Math.round((value+d.quantizeBias)/d.quantizeScale);
+  const fitsLane=(raw:number)=>raw>=0&&raw<=65535;
+  let upperProfile=requestedLevel>3;
+  let needed=minimumBias,maxAdjustment=0,expandForLanes=false;
+  if(upperProfile){
+   const adjustment=offsetFor(requestedLevel);
+   needed=Math.max(needed,Math.abs(standard)+.5);
+   maxAdjustment=Math.abs(adjustment);
+   expandForLanes=!fitsLane(encode(standard))||!fitsLane(encode(adjustment));
   }
-  if(needed>s.descriptor.quantizeBias)patchQuantization(s,Math.ceil(needed));
-  const d=s.descriptor,b=s.heights.bytes;
+  for(let y=0;y<=p.h;y++)for(let x=0;x<=p.w;x++){
+   const level=s.heights.mask(x,y)&255;
+   if(level>MAX_NATIVE_CLIFF_LEVEL)throw Error('NATIVE_GEOMETRY_UNSUPPORTED_VERTEX_LEVEL');
+   upperProfile ||= level>3;
+   const adjustment=offsetFor(level),z=s.heights.z(x,y),qa=encode(adjustment);
+   const qb=encode(z+d.quantizeBias)-qa;
+   needed=Math.max(needed,Math.abs(z-adjustment)+.5);
+   maxAdjustment=Math.max(maxAdjustment,Math.abs(adjustment));
+   expandForLanes ||= !fitsLane(qb)||!fitsLane(qa);
+  }
+  // High stock terrain can use a negative bias. Keep its encoding when both
+  // lanes can already hold the original heights and planned cliff adjustment.
+  const needsWiderRange=upperProfile
+   ? expandForLanes || (minimumBias>0&&minimumBias>d.quantizeBias)
+   : needed>d.quantizeBias;
+  if(needsWiderRange)patchQuantization(s,Math.ceil(upperProfile?Math.max(needed,maxAdjustment+.5):needed));
+  const target=s.descriptor,b=s.heights.bytes;
   for(let y=0;y<=p.h;y++)for(let x=0;x<=p.w;x++){
    const at=32+(y*(p.w+1)+x)*6,level=b.readUInt16LE(at+4)&255,z=original.z(x,y);
-   const adj=offsetFor(level),qa=Math.round((adj+d.quantizeBias)/d.quantizeScale);
+   const adj=offsetFor(level),qa=Math.round((adj+target.quantizeBias)/target.quantizeScale);
    // Quantize the sum once. Independently rounding both lanes at a half-integer
    // bias drifts one quantum on every supposedly unchanged preparation.
-   const qb=Math.round((z+2*d.quantizeBias)/d.quantizeScale)-qa;
+   const qb=Math.round((z+2*target.quantizeBias)/target.quantizeScale)-qa;
    if(Math.min(qb,qa)<0||Math.max(qb,qa)>65535)throw Error('NATIVE_GEOMETRY_QUANTIZATION_RANGE');
    b.writeUInt16LE(qb,at);b.writeUInt16LE(qa,at+2);
    if(!b.subarray(at,at+6).equals(before.subarray(at,at+6)))vertices.add(y*(p.w+1)+x);
@@ -72,7 +93,7 @@ export function prepareNativeGeometryFoundation(s:TerrainState,minimumBias=0){
  return {changed:vertices.size>0||xmlBefore!==s.descriptor.source,vertices,maxWorldDelta};
 }
 /** Writes native geometry components, not doodads or blocker units. Supported profile is explicit. */
-export function editNativeGeometry(s:TerrainState,operation:Extract<TerrainOperation,{op:'cliff.paint'|'cliff.repair'|'ramp.create'|'ramp.remove'|'ramp.repair'|'pathing.paint'}>,coverage?:(value:NativeGeometryCoverage)=>void):NativeGeometryReport{
+export function editNativeGeometry(s:TerrainState,operation:Extract<TerrainOperation,{op:'cliff.paint'|'cliff.repair'|'ramp.create'|'ramp.remove'|'ramp.repair'|'pathing.paint'}>,coverage?:(value:NativeGeometryCoverage)=>void,requestedLevel=3):NativeGeometryReport{
  requireGeometryListContents(s.descriptor.source);
  const p=requireProfile(s),b=s.heights.bytes,initial=s.descriptor,dirty=new Set<number>(),dirtyCells=new Set<number>(),cliffSyncOffsets=new Map<number,number>(),rampOwned=new Map<number,number>(),cells=new Map((p.parsed.cliffCells??[]).map(c=>[c.index,c])),ramps=[...(p.parsed.ramps??[])];const at=(x:number,y:number)=>32+(y*(p.w+1)+x)*6;
  const adjustment=(x:number,y:number)=>b.readUInt16LE(at(x,y)+2)*s.descriptor.quantizeScale-s.descriptor.quantizeBias;
@@ -81,10 +102,10 @@ export function editNativeGeometry(s:TerrainState,operation:Extract<TerrainOpera
  const standard=Number(initial.vert.attrs.standardHeight??8),params=operation.parameters;
  // Existing procedural edits used the adjustment lane. Migrate only a flat document,
  // retaining every world height and all native geometry in already-authored documents.
- if(!['cliff.repair','ramp.repair'].includes(operation.op)&&!cells.size&&!ramps.length){const prepared=prepareNativeGeometryFoundation(s);if(coverage&&prepared.changed)throw Error('LANDSCAPE_NATIVE_PREPARATION_REQUIRED');for(const v of prepared.vertices)dirty.add(v);}
+ if(!['cliff.repair','ramp.repair'].includes(operation.op)&&!cells.size&&!ramps.length){const prepared=prepareNativeGeometryFoundation(s,0,requestedLevel);if(coverage&&prepared.changed)throw Error('LANDSCAPE_NATIVE_PREPARATION_REQUIRED');for(const v of prepared.vertices)dirty.add(v);}
  const touchesExisting=(minX:number,minY:number,maxX:number,maxY:number)=>ramps.some(r=>{const mid=r.frames.mid;if(!mid)return true;const c=mid.center,rx=Math.abs(mid.up[0])*2+Math.abs(mid.right[0])*3,ry=Math.abs(mid.up[1])*2+Math.abs(mid.right[1])*3;return c[0]+rx>=minX&&c[0]-rx<=maxX&&c[1]+ry>=minY&&c[1]-ry<=maxY;});
  if(operation.op==='cliff.paint'){
-  if(operation.area?.type!=='rectangle')throw new Error('NATIVE_CLIFF_REQUIRES_RECTANGLE');const a=operation.area,lo=integer(params.level,'level',0,3),cid=integer(params.cliffSet??0,'cliffSet',0,63),variation=integer(params.variation??0,'variation',0,3);if(!s.descriptor.cliffSets.some(c=>Number(c.i)===cid))throw new Error('NATIVE_CLIFF_SET_UNAVAILABLE');for(const n of [a.minX,a.minY,a.maxX,a.maxY])if(!Number.isInteger(n)||n%2)throw new Error('NATIVE_CLIFF_REQUIRES_TWO_CELL_GRID');if(a.minX<2||a.minY<2||a.maxX>p.w-2||a.maxY>p.h-2)throw new Error('NATIVE_CLIFF_REQUIRES_TWO_CELL_MARGIN');if(touchesExisting(a.minX-2,a.minY-2,a.maxX+2,a.maxY+2))throw new Error('NATIVE_CLIFF_TOUCHES_EXISTING_RAMP');
+  if(operation.area?.type!=='rectangle')throw new Error('NATIVE_CLIFF_REQUIRES_RECTANGLE');const a=operation.area,lo=integer(params.level,'level',0,MAX_NATIVE_CLIFF_LEVEL),cid=integer(params.cliffSet??0,'cliffSet',0,63),variation=integer(params.variation??0,'variation',0,3);if(!s.descriptor.cliffSets.some(c=>Number(c.i)===cid))throw new Error('NATIVE_CLIFF_SET_UNAVAILABLE');for(const n of [a.minX,a.minY,a.maxX,a.maxY])if(!Number.isInteger(n)||n%2)throw new Error('NATIVE_CLIFF_REQUIRES_TWO_CELL_GRID');if(a.minX<2||a.minY<2||a.maxX>p.w-2||a.maxY>p.h-2)throw new Error('NATIVE_CLIFF_REQUIRES_TWO_CELL_MARGIN');if(touchesExisting(a.minX-2,a.minY-2,a.maxX+2,a.maxY+2))throw new Error('NATIVE_CLIFF_TOUCHES_EXISTING_RAMP');
   for(let y=a.minY;y<=a.maxY;y++)for(let x=a.minX;x<=a.maxX;x++)setVertex(x,y,standard,offsetFor(lo),lo);
   // The synchronization halo closes joins; it must not flatten authored hills
   // outside the requested stroke while registering the affected vertices.
@@ -123,7 +144,7 @@ export function editNativeGeometry(s:TerrainState,operation:Extract<TerrainOpera
   const xml=initial.source.slice(0,span.valueStart)+nativeDirections[q]+initial.source.slice(span.valueEnd);s.sources.set('t3Terrain.xml',Buffer.from(xml));s.descriptor=new TerrainDescriptor(xml);
   return {walls:[...cells.values()].filter(c=>c.flags===1).length,ramps:ramps.length,changedVertices:0,changedCells:0,profile:'native-v115-cardinal-width4-p-98310',engineValidated:false};
  }else if(operation.op==='ramp.create'){
-  const center=params.center as {x:number;y:number}|undefined;if(!center)throw new Error('NATIVE_RAMP_CENTER_REQUIRED');const cx=integer(center.x,'center.x',4,p.w-4),cy=integer(center.y,'center.y',4,p.h-4),q=rotations[String(params.direction)];if(q===undefined)throw new Error('NATIVE_RAMP_CARDINAL_DIRECTION_REQUIRED');const lower=integer(params.lowerLevel??1,'lowerLevel',1,2),cid=integer(params.cliffSet??0,'cliffSet',0,63);if(params.width!==undefined&&params.width!==4)throw new Error('NATIVE_RAMP_PROFILE_WIDTH_IS_4');if(!s.descriptor.cliffSets.some(c=>Number(c.i)===cid))throw new Error('NATIVE_CLIFF_SET_UNAVAILABLE');if((q%2===0&&(cx%2!==0||cy%2!==1))||(q%2===1&&(cx%2!==1||cy%2!==0)))throw new Error('NATIVE_RAMP_LATTICE_ALIGNMENT');
+  const center=params.center as {x:number;y:number}|undefined;if(!center)throw new Error('NATIVE_RAMP_CENTER_REQUIRED');const cx=integer(center.x,'center.x',4,p.w-4),cy=integer(center.y,'center.y',4,p.h-4),q=rotations[String(params.direction)];if(q===undefined)throw new Error('NATIVE_RAMP_CARDINAL_DIRECTION_REQUIRED');const lower=integer(params.lowerLevel??1,'lowerLevel',1,MAX_NATIVE_CLIFF_LEVEL-1),cid=integer(params.cliffSet??0,'cliffSet',0,63);if(params.width!==undefined&&params.width!==4)throw new Error('NATIVE_RAMP_PROFILE_WIDTH_IS_4');if(!s.descriptor.cliffSets.some(c=>Number(c.i)===cid))throw new Error('NATIVE_CLIFF_SET_UNAVAILABLE');if((q%2===0&&(cx%2!==0||cy%2!==1))||(q%2===1&&(cx%2!==1||cy%2!==0)))throw new Error('NATIVE_RAMP_LATTICE_ALIGNMENT');
   const u=rotate(-1,0,q),r=rotate(0,1,q),high={x:cx+u[0]*2,y:cy+u[1]*2},low={x:cx-u[0]*2,y:cy-u[1]*2};if(level(high.x,high.y)!==lower+1||level(low.x,low.y)!==lower)throw new Error('NATIVE_RAMP_REQUIRES_ADJACENT_ONE_LEVEL_STEP');if(touchesExisting(cx-2,cy-2,cx+2,cy+2))throw new Error('NATIVE_RAMP_OVERLAP');
   // A single high/low center pair is insufficient on an organic cliff: the
   // side rails can end in different cliff levels and create black cap seams.

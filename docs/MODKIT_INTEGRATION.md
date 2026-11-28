@@ -94,7 +94,7 @@ The missing public format/navigation APIs of the same fixed version of ModKit ar
 
 | Opportunity | Command/Operation | Real boundaries |
 |---|---|---|
-| Prohibition of passage, construction ban, clear-path override | `terrain.pathing.paint`, `terrain.pathing.fill` | `CellAttribute_Pnp/Pnb/Pcl` masks, rectangle/circle/polygon/corridor brushes. `block=255`, `erase=0`. Filling bypasses neighboring cells with the same paint byte; the cliff alone does not limit this filling |
+| Raw no-pathing, no-building and cliff-blocking masks | `terrain.pathing.paint`, `terrain.pathing.fill` | `CellAttribute_Pnp/Pnb/Pcl` masks. `block=255`, `erase=0`. `clearPathing` is the historical selector for the `Pcl` Cliff Blocking mask. The raw writer edits one selected layer. Use `terrain.pathing.brush` for Editor-style bit replacement across all competing movement types. |
 | Missing CellAttribute mask | Parameter `template` in the brush or `templates` in terms | The verified native header of the donor is copied; the grid of the target card begins empty. Header is not guessed, someone else's passability is not tolerated. |
 | Static navigation and PNG | `terrain.navigation.preview` | Terrain, cliff/ramp, painted masks and footprint of hosted objects. Data/CASC, inheritance, local directory changes and dependencies read ModContext. `catalog=false` disables this download |
 | Raw paint layers | `painted.set` in `terrain.modkit.plan_file` | Two byte channels `PaintedPathingLayer`/`PaintedCreepLayer`, native grid 512×512. |

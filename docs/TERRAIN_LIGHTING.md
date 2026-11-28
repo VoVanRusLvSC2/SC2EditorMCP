@@ -1,6 +1,4 @@
-# Terrain: Lighting and Landscape - alpha.14
-
-3 MCP commands were added, total Terrain 30, project 144 tools in 9 modules.
+# Terrain lighting and landscape
 
 - `terrain.lighting.inspect`: active tileset, local CTerrain/Lighting, CLight and its states. These dependencies are shown separately: localBinding is not the complete result of inheritance.
 - `terrain.lighting.plan`: preset assignment and lighting settings with one plan.
@@ -29,7 +27,68 @@ XML DSL:
 </TerrainRecipe>
 ```
 
-Directional settings are available through JSON; XML supports background/HDR. In the GUI, you can assign an existing preset or specify it for Generate style. The rest of the settings are available through MCP.
+Directional settings are available through JSON. The XML recipe supports background and HDR settings. In the GUI, assign an existing preset or specify it for Generate style.
+
+## Regional lighting
+
+Original campaign maps including Lab01, Lab02, Zerus03 and Nova02 store
+`LightingMap.tga` alongside the terrain components. The local CASC build
+5.0.17.98745 provided 17 examples. Their mask is a top-left-origin BGRA TGA
+with four samples per terrain cell on each axis. Coverage uses RGBA weights
+for slots 0–3. A fresh mask starts on slot 0. Existing samples outside the
+painted selection are preserved. The separate `CLight.LightingRegionMap`
+asset reference can point to a shared DDS, as in the stock Space02 and Zerus03
+presets.
+
+Use the normal terrain transaction to change the preset and paint a region
+in one plan:
+
+```json
+{
+  "operations": [
+    {
+      "op": "lighting.preset",
+      "id": "CodexNight",
+      "parent": "Agria",
+      "regions": [{
+        "index": 1,
+        "useDefault": false,
+        "ambientColor": [0.16, 0.28, 0.42],
+        "directional": [{"index": "Key", "color": [0.45, 0.64, 0.95], "intensity": 0.75}]
+      }]
+    },
+    {"op": "lighting.assign", "id": "CodexNight"},
+    {
+      "op": "lighting.region_paint",
+      "region": 1,
+      "area": {"type": "circle", "center": {"x": 40, "y": 52}, "radius": 18},
+      "blend": 4
+    }
+  ]
+}
+```
+
+`blend` is the inward feather width in world cells. `strength` defaults to
+1 and can be reduced for partial weight. Paint slot 0 to restore base
+coverage. Set slot 0 to `useDefault: true` if it should inherit the map-wide
+light. Use the actual `CLight` ID as the preset parent. For example,
+`CTerrain BelShirEx1` references `CLight BelShir`. Rectangles, polygons and
+corridors use the same area geometry as
+terrain. `terrain.lighting.inspect` lists the mask dimensions, count of
+samples with nonzero weight per slot and local region settings. Counts may
+overlap along feathered transitions. Painting a stock-format mask does not
+edit referenced DDS assets. Regional paint and regional preset settings
+are currently authored through JSON.
+
+Editor 5.0.17.98745 preserved the mask and lighting catalogs through a native
+save and disk reopen. A Vulkan viewport comparison with a valid inherited
+`BelShir` preset rendered all four color slots on a control texture. A
+separate MCP-generated mask rendered feathered circle, rectangle and corridor
+boundaries from the same camera as its global-light control. The first
+comparison used the tileset ID as the light parent and returned identical
+frames. Correcting the parent resolved the difference with the same render
+backend and view settings. Game runtime and additional render profiles remain
+outside this qualification.
 
 ## Confirmation and boundaries
 

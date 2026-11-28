@@ -1,5 +1,7 @@
 import { APP_VERSION } from "./version.js";
 import type { Project } from "./project.js";
+import { compareToolkitLayouts } from "../integrations/galaxyToolkit/layout.js";
+import { projectToolkitAudit } from "./toolkitAudit.js";
 interface Check {
   name: string;
   status: "PASS" | "FAIL" | "NOT_APPLICABLE";
@@ -15,6 +17,7 @@ interface Report {
 }
 /** Offline prerequisites for testing a component directory, never engine acceptance. */
 export async function projectPreflight(project: Project) {
+  let galaxy: Awaited<ReturnType<Project["script"]["validate"]>>["toolkit"];
   const checks: Check[] = [];
   const check = async (name: string, run: () => Promise<Report | undefined>) => {
     try {
@@ -103,8 +106,27 @@ export async function projectPreflight(project: Project) {
   });
   await check("script", async () => {
     const info = await project.script.inspect();
-    return info.files.length ? project.script.validate() : undefined;
+    if (!info.files.length) return undefined;
+    const report = await project.script.validate();
+    galaxy = report.toolkit;
+    return report;
   });
+  const advisory = await projectToolkitAudit(project, { locale: "enUS", limit: 12 }, false);
+  const toolkit =
+    advisory.status === "available"
+      ? {
+          ...advisory,
+          script: galaxy,
+          layouts: await compareToolkitLayouts(
+            project.galaxyToolkit,
+            project.workspace,
+            undefined,
+            12,
+          ),
+        }
+      : advisory.status === "unavailable"
+        ? advisory
+        : undefined;
   const pendingFiles = [
     ...new Set([...project.workspace.draftFiles(), ...project.workspace.binary.draftFiles()]),
   ].sort();
@@ -115,6 +137,7 @@ export async function projectPreflight(project: Project) {
     standardFunctionCoverage: "PARTIAL",
     checks,
     pendingFiles,
+    ...(toolkit ? { toolkit } : {}),
     targetChecks: {
       windowsLauncher: "NOT_EXECUTED",
       editorSaveReopen: "NOT_EXECUTED",

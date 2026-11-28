@@ -10,7 +10,9 @@ import {
   loadCampaignLandscape,
 } from "../modules/world/missionLandscape.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
+import { worldDecor } from "../modules/world/decor.js";
 import { traceFacilityFloorJoints } from "../modules/world/floorJoints.js";
+import { worldTerrainMinimap } from "../modules/world/minimap.js";
 import { parseState } from "../modules/terrain/operations.js";
 import {
   worldPathing,
@@ -48,6 +50,144 @@ const banks = zones.map((z) => ({
   textures: Array.from({ length: 8 }, (_, i) => z.tileSet + "_" + i),
 }));
 
+test("regional decor density scales by full terrain area and survives plan readback", () => {
+  const input = {
+    ...spec,
+    width: 96,
+    height: 112,
+    landscape: "campaign",
+    zones: spec.zones.map((zone) => ({ ...zone, tileSet: "Agria" })),
+    referenceDensity: { width: 152, height: 200, doodads: 2504 },
+    playableBounds: { left: 8, bottom: 8, right: 88, top: 104 },
+  };
+  const resolved = resolveWorldSpec(input);
+  assert.equal(resolved.decorTarget, 886);
+  const serialized = JSON.stringify(resolved);
+  assert.equal(JSON.stringify(resolveWorldSpec(JSON.parse(serialized))), serialized);
+  assert.equal(resolveWorldSpec({ ...input, width: 152, height: 200 }).decorTarget, 2504);
+  assert.throws(() => resolveWorldSpec({ ...input, decorTarget: 887 }), /WORLD_REFERENCE_DECOR_TARGET_CONFLICT/);
+  assert.throws(() => resolveWorldSpec({ ...input, referenceDensity: { ...input.referenceDensity, doodads: 1 } }),
+    /WORLD_REFERENCE_DECOR_TARGET_OUT_OF_RANGE/);
+  assert.throws(() => resolveWorldSpec({ ...input, zones: spec.zones }), /WORLD_DECOR_TARGET_REQUIRES_REGIONAL_CAMPAIGN/);
+});
+
+test("Agria farms fit playable land beside the reserved road and keep their heading", () => {
+  const input = resolveWorldSpec({
+    version: 1, name: "Harvest road", mode: "mission", landscape: "campaign",
+    width: 128, height: 96, seed: 46, decorTarget: 600,
+    playableBounds: { left: 10, bottom: 10, right: 118, top: 86 },
+    zones: [
+      { id: "Start", anchor: { x: .15, y: .5 } },
+      { id: "Harvest", anchor: { x: .5, y: .5 }, farmPlot: { radius: 8 } },
+      { id: "Goal", anchor: { x: .85, y: .5 } },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Agria", landform: "plain" })),
+    starts: ["Start"], objective: "Goal",
+    connections: [
+      { from: "Start", to: "Harvest", kind: "road", width: 6 },
+      { from: "Harvest", to: "Goal", kind: "road", width: 6 },
+    ],
+  });
+  const layout = planWorld(input);
+  const plots = layout.farmPlots!;
+  assert.equal(plots.length, 1);
+  const [{ center, radius, facing, zone }] = plots;
+  assert.equal(zone, "Harvest");
+  assert.equal(facing, 0);
+  assert.ok(Math.min(...layout.routes.map(route => routeEdgeDistance(center, route))) >= radius + 2);
+  assert.ok(center.x - radius >= 10 && center.x + radius <= 118);
+  assert.ok(center.y - radius >= 10 && center.y + radius <= 86);
+  assert.deepEqual(planWorld(input).farmPlots, plots);
+  const cramped = { ...input, playableBounds: { left: 10, bottom: 32, right: 118, top: 62 } };
+  assert.throws(() => planWorld(cramped), /WORLD_AGRIA_CROP_PLOTS_NO_CLEAR_LAND/);
+});
+
+test("Agria ground and trail paint cross natural ownership boundaries continuously", () => {
+  const input = resolveWorldSpec({
+    version: 1, name: "Grass transition", mode: "mission", landscape: "campaign",
+    width: 96, height: 64, seed: 31, starts: ["West"], objective: "East",
+    zones: [
+      { id: "West", anchor: { x: .2, y: .5 },
+        materials: { ground: "AgriaGrassGreen", road: "AgriaDirt", scatter: ["AgriaGrassGreen"] } },
+      { id: "East", anchor: { x: .8, y: .5 },
+        materials: { ground: "AgriaGrassYellow", road: "AgriaDirtRough", scatter: ["AgriaGrassYellow"] } },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Agria", landform: "plain" })),
+    connections: [{ from: "West", to: "East", kind: "road", width: 6 }],
+  });
+  const layout = planWorld(input);
+  const agria = { id: "Agria", cliffs: [], sourcePaths: [],
+    textures: ["AgriaGrassGreen", "AgriaGrassYellow", "AgriaDirt", "AgriaDirtRough"] };
+  const soft = compileWorldSurface(input, layout, [agria]);
+  const hard = compileWorldSurface({ ...input, landscape: "custom" }, layout, [agria]);
+  const masks = parseState(soft.files).masks!;
+  const control = parseState(hard.files).masks!;
+  const boundaryX = layout.blocks.slice(3 * 12, 4 * 12).findIndex(zone => zone === 1) * 64;
+  assert.ok(boundaryX > 0);
+  const seam = (field: typeof masks, y: number) => {
+    const a = field.weights(boundaryX - 1, y), b = field.weights(boundaryX, y);
+    assert.equal(b.reduce((sum, weight) => sum + weight, 0), 15);
+    return a.reduce((sum, weight, slot) => sum + Math.abs(weight - b[slot]), 0);
+  };
+  assert.equal(seam(control, 24 * 8 + 4), 30);
+  assert.ok(seam(masks, 24 * 8 + 4) <= 2);
+  assert.ok(seam(masks, 32 * 8 + 4) <= 2);
+  const road = masks.weights(boundaryX, 32 * 8 + 4);
+  assert.equal(road[2] + road[3], 15);
+  for (const file of ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"])
+    assert.deepEqual(soft.files.get(file), hard.files.get(file));
+});
+
+test("Redstone blends outdoor materials and keeps an authored industrial pad local", () => {
+  const input = resolveWorldSpec({
+    version: 1, name: "Canyon yard", mode: "mission", landscape: "campaign",
+    width: 96, height: 64, seed: 31, starts: ["West"], objective: "East",
+    zones: [
+      { id: "West", anchor: { x: .2, y: .5 },
+        materials: { ground: "RedstoneRockyDirt", road: "RedstoneDirt", scatter: ["RedstoneRockyDirt"] } },
+      { id: "East", anchor: { x: .8, y: .5 },
+        materials: { ground: "RedstoneRock", road: "RedstoneDirt", scatter: ["RedstoneRock"] },
+        composition: { pockets: [{ center: { x: 71, y: 45 }, radius: 6, paint: true, material: "RedstonePanels" }] } },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Redstone", landform: "plain" })),
+    connections: [{ from: "West", to: "East", kind: "road", width: 6 }],
+  });
+  const layout = planWorld(input);
+  const set = { id: "Redstone", cliffs: [], sourcePaths: [],
+    textures: ["RedstoneRockyDirt", "RedstoneRock", "RedstoneDirt", "RedstonePanels"] };
+  const { files, redstoneGroundTexels } = compileWorldSurface(input, layout, [set]);
+  assert.equal(redstoneGroundTexels, input.width * input.height * 64);
+  const masks = parseState(files).masks!;
+  const boundary = layout.blocks.slice(3 * 12, 4 * 12).findIndex(zone => zone === 1) * 64;
+  assert.ok(boundary > 0);
+  const y = 24 * 8 + 4;
+  assert.ok(Math.abs(masks.get(boundary - 1, y, 0) - masks.get(boundary, y, 0)) <= 1);
+  assert.equal(masks.get(71 * 8, 45 * 8, 3), 14);
+  assert.equal(masks.get(71 * 8, 37 * 8, 3), 0);
+  assert.equal(masks.get(71 * 8, 32 * 8, 2), 15);
+});
+
+test("world minimap letterboxes terrain and marks the northern lava basin without unit markers", () => {
+  const mini = resolveWorldSpec({
+    version: 1, name: "Northern lava", width: 64, height: 96, seed: 3,
+    mode: "mission", landscape: "campaign", starts: ["Start"], objective: "Goal",
+    zones: [
+      { id: "Start", anchor: { x: .3, y: .24 } },
+      { id: "Goal", anchor: { x: .7, y: .26 } },
+    ].map(zone => ({ ...zone, tileSet: "Redstone", biome: "natural", landform: "plain" })),
+    connections: [{ from: "Start", to: "Goal", kind: "road" }],
+    pools: [{ x: 30, y: 70, radiusX: 7, radiusY: 8 }],
+  });
+  const plan = planWorld(mini);
+  const terrain = { id: "Redstone", cliffs: [], sourcePaths: [], textures: ["RedstoneDirt"] };
+  const structures = structureLayout(mini, plan);
+  const state = parseState(compileWorldSurface(mini, plan, [terrain], undefined, structures).files);
+  const tga = worldTerrainMinimap(state, structures, true, 96);
+  const pixel = (x: number, y: number) => [...tga.subarray(18 + (y * 96 + x) * 3, 21 + (y * 96 + x) * 3)];
+  assert.equal(tga.readUInt16LE(12), 96);
+  assert.deepEqual(pixel(2, 43), [0, 0, 0]);
+  assert.deepEqual(pixel(46, 25), [38, 104, 225]);
+  assert.notDeepEqual(pixel(46, 70), pixel(46, 25));
+  assert.deepEqual(worldTerrainMinimap(state, structures, true, 96), tga);
+});
+
 test("all 64 materials are painted; native RTXT stores local layer and bank separately", () => {
   const layout = planWorld(spec);
   const first = compileWorldSurface(spec, layout, banks);
@@ -55,12 +195,19 @@ test("all 64 materials are painted; native RTXT stores local layer and bank sepa
   const state = parseState(first.files),
     sync = state.syncTextures!;
   const used = new Set<string>();
+  const observed = banks.map((set) => set.textures.map(() => 0));
+  const blockCounts = banks.map(() => 0);
   for (let y = 0; y < 64; y++)
     for (let x = 0; x < 64; x++) {
       const off = sync.dataOffset + (y * 64 + x) * 8;
       const bank = sync.bytes.readUInt32LE(off + 4),
         layer = sync.bytes.readUInt32LE(off);
       assert.equal(bank, state.descriptor.blockSet(x, y));
+      if (x % 8 === 0 && y % 8 === 0) blockCounts[bank]++;
+      for (let dy = 0; dy < 8; dy++)
+        for (let dx = 0; dx < 8; dx++)
+          for (let slot = 0; slot < 8; slot++)
+            observed[bank][slot] += state.masks!.get(x * 8 + dx, y * 8 + dy, slot);
       assert.ok(layer < 8);
       const weights = state.masks!.weights(x * 8 + 4, y * 8 + 4);
       assert.equal(
@@ -72,6 +219,15 @@ test("all 64 materials are painted; native RTXT stores local layer and bank sepa
       });
     }
   assert.equal(used.size, 64);
+  assert.deepEqual(
+    first.textureBanks,
+    banks.map((set, bank) => ({
+      bank,
+      tileSet: set.id,
+      blockCount: blockCounts[bank],
+      layers: set.textures.map((id, slot) => ({ slot, id, maskWeight: observed[bank][slot] })),
+    })),
+  );
   assert.deepEqual(first.files, compileWorldSurface(spec, layout, banks).files);
   sync.set(0, 0, 63);
   assert.equal(sync.bytes.readUInt32LE(sync.dataOffset), 7);
@@ -93,6 +249,36 @@ test("route reservations, budgets and invalid disconnected plans", () => {
   const changes = spec.zones.map((z) => ({ ...z, density: 0.99 }));
   assert.deepEqual(planWorld(spec).blocks, planWorld({ ...spec, zones: changes }).blocks);
 });
+test("authored natural landforms preserve the route and choose the correct native levels", async () => {
+  const set = { ...banks[0], id: "BelShir", cliffs: ["BelShirCliff0"] };
+  for (const form of ["plain", "hill", "basin", "ravine", "massif"] as const) {
+    const request = resolveWorldSpec({
+      version: 1, name: form, width: 64, height: 64, mode: "mission", seed: 2017,
+      landscape: "campaign",
+      zones: [
+        { id: "Land", biome: "natural", tileSet: set.id, anchor: { x: 0.5, y: 0.1 }, landform: form, relief: 0 },
+        { id: "Arrival", biome: "natural", tileSet: set.id, anchor: { x: 0.5, y: 0.9 }, landform: "plain" },
+      ],
+      connections: [{ from: "Arrival", to: "Land", kind: "road", width: 5 }],
+      starts: ["Arrival"], objective: "Land",
+    });
+    const layout = planWorld(request);
+    const campaign = (await loadCampaignLandscape(request, layout, [set]))!;
+    const state = parseState(compileWorldSurface(request, layout, [set], campaign).files);
+    const feature = campaign.features[0];
+    assert.ok(Math.abs(state.heights.z(32, 32) - 4) < 0.001, form);
+    if (form === "plain") {
+      assert.equal(campaign.features.length, 0);
+      assert.equal(state.descriptor.parsed.nodes.filter(node => node.tag === "cc").length, 0);
+      continue;
+    }
+    assert.equal(feature.form, form);
+    const level = state.heights.mask(feature.x, feature.y) & 255;
+    assert.equal(level, form === "ravine" ? 0 : form === "massif" ? 3 : 1);
+    if (form === "hill") assert.ok(state.heights.z(feature.x, feature.y) > 6);
+    if (form === "basin") assert.ok(state.heights.z(feature.x, feature.y) < 2);
+  }
+});
 test("mission landmarks resolve separately from rooms and reject anchors outside the map", () => {
   const enriched = resolveWorldSpec({
     ...spec,
@@ -112,6 +298,145 @@ test("mission landmarks resolve separately from rooms and reject anchors outside
   };
   assert.throws(() => planWorld(unsafe), /WORLD_MISSION_LANDMARK_OUT_OF_BOUNDS/);
 });
+test("a continuous ground field carries a trail across a yard zone and keeps the pad distinct", () => {
+  const set = banks[0];
+  const [ground, road, scatter, pad] = set.textures;
+  const materials = { ground, road, scatter: [scatter], continuousGround: true as const };
+  const request = resolveWorldSpec({
+    version: 1, name: "Wash and yard", mode: "mission", width: 64, height: 64, seed: 800,
+    zones: [
+      { id: "Wash", biome: "natural", tileSet: set.id, anchor: { x: 0.5, y: 0.1 }, materials },
+      { id: "Yard", biome: "engineered", tileSet: set.id, anchor: { x: 0.5, y: 0.9 }, materials,
+        composition: { pockets: [{ center: { x: 40, y: 53 }, radius: 4 }],
+          pavingRadius: 10, pavingTexture: pad } },
+    ],
+    connections: [{ from: "Wash", to: "Yard", kind: "road", width: 5 }],
+    starts: ["Wash"], objective: "Yard",
+  });
+  const layout = planWorld(request);
+  const { masks } = parseState(compileWorldSurface(request, layout, [set]).files);
+  for (let y = 25; y < 48; ++y)
+    assert.equal(masks!.get(32 * 8, y * 8, 1), 15, `trail at y=${y}`);
+  assert.equal(masks!.get(37 * 8, 52 * 8, 3), 15);
+});
+test("route markings follow each turn, the authored material and the final surface", async () => {
+  const set = banks[0];
+  const request = resolveWorldSpec({
+    version: 1, name: "Marked turn", mode: "mission", width: 64, height: 64, seed: 4,
+    zones: [
+      { id: "Entry", biome: "natural", tileSet: set.id, anchor: { x: 0, y: 0 },
+        relief: 0, materials: { ground: set.textures[0], road: set.textures[1] } },
+      { id: "Yard", biome: "natural", tileSet: set.id, anchor: { x: 0.5, y: 0.5 },
+        relief: 0, materials: { ground: set.textures[0], road: set.textures[1] } },
+    ],
+    starts: ["Entry"], objective: "Yard",
+    connections: [{ from: "Entry", to: "Yard", kind: "road", waypoints: [{ x: 32, y: 10 }],
+      markings: [{ variation: 3, material: set.textures[1], start: 0.1, end: 0.88, spacing: 5 }] }],
+  });
+  const layout = planWorld(request);
+  const surface = parseState(compileWorldSurface(request, layout, [set]).files);
+  const palette = {
+    resolveAsset: async (id: string) => ({ actor: { id } }),
+  } as unknown as DecorPalette;
+  const result = await worldDecor(request, layout, structureLayout(request, layout), palette, surface);
+  assert.ok(result.placements.some(o => o.rotation === 0));
+  assert.ok(result.placements.some(o => Math.abs(o.rotation! - Math.PI / 2) < 1e-9));
+  assert.ok(result.placements.every(o => o.kind === "Doodad" && o.variation === 3 &&
+    Math.abs(o.position.z - 4.015) < 0.001));
+  layout.routes[0].markings![0].material = set.textures[7];
+  await assert.rejects(worldDecor(request, layout, structureLayout(request, layout), palette, surface),
+    /WORLD_MARKING_RUN_HAS_NO_SUPPORT/);
+});
+test("decor pockets use the requested material and common heading", async () => {
+  const set = banks[0];
+  const pocket = {
+    center: { x: 16, y: 25 }, radius: 5, actors: ["TestProp"],
+    material: set.textures[0], facing: 135,
+  };
+  const request = resolveWorldSpec({
+    version: 1, name: "Service pocket", mode: "mission", width: 64, height: 64, seed: 4,
+    zones: [
+      { id: "Entry", biome: "natural", tileSet: set.id, anchor: { x: 0, y: 0 },
+        relief: 0, distinctActors: 1, materials: { ground: set.textures[0], continuousGround: true },
+        composition: { pockets: [pocket] } },
+      { id: "Yard", biome: "natural", tileSet: set.id, anchor: { x: 1, y: 1 }, relief: 0 },
+    ],
+    starts: ["Entry"], objective: "Yard",
+    connections: [{ from: "Entry", to: "Yard", kind: "road", waypoints: [{ x: 36, y: 10 }] }],
+  });
+  const layout = planWorld(request);
+  const surface = parseState(compileWorldSurface(request, layout, [set]).files);
+  const palette = {
+    resolve: async ({ id }: { id: string }) => ({
+      actor: { id }, variants: [], measured: { measurement: {
+        dimensions: { width: 1, depth: 1, height: 1 },
+        bounds: { min: [-0.5, -0.5, 0], max: [0.5, 0.5, 1] },
+      } },
+    }),
+  } as unknown as DecorPalette;
+  const structures = structureLayout(request, layout);
+  const result = await worldDecor(request, layout, structures, palette, surface);
+  assert.ok(result.placements.length > 0);
+  for (const placement of result.placements) {
+    assert.ok(Math.abs(placement.rotation! - Math.PI * 0.75) < 1e-9);
+    const weights = surface.masks!.weights(Math.floor(placement.position.x * 8), Math.floor(placement.position.y * 8));
+    assert.equal(weights.indexOf(Math.max(...weights)), 0);
+  }
+  layout.zones[0].composition!.pockets[0].material = "AbsentMaterial";
+  await assert.rejects(worldDecor(request, layout, structures, palette, surface), /WORLD_DECOR_QUOTA/);
+});
+test("linked decor groups keep their ordered relationships beside an unpainted passage", async () => {
+  const set = banks[0];
+  const group = (id: string, target: string, side: "front" | "left", distance: number, count = 1) => ({
+    id, formation: "grid", material: set.textures[0],
+    placement: { kind: "relative", target, side, distance, facing: "toward" },
+    members: [{ actor: id + "Prop", count }], tolerance: 0,
+  });
+  const request = resolveWorldSpec({
+    version: 1, name: "Ore apron", mode: "mission", width: 64, height: 64, seed: 12,
+    zones: [
+      { id: "Entry", biome: "natural", tileSet: set.id, anchor: { x: 0, y: 0 }, relief: 0,
+        materials: { ground: set.textures[0], road: set.textures[1], scatter: [set.textures[0]], continuousGround: true } },
+      { id: "Yard", biome: "natural", tileSet: set.id, anchor: { x: 38 / 44, y: 38 / 44 }, relief: 0,
+        materials: { ground: set.textures[0], road: set.textures[1], scatter: [set.textures[0]], continuousGround: true },
+        decorGroups: [
+          group("Cargo", "Loading", "left", 7, 4), group("Loading", "Crane", "front", 10),
+          { id: "Crane", placement: { kind: "anchor", heading: 0, offset: { x: -19, y: 1 } },
+            members: [{ actor: "CraneProp" }], tolerance: 0 },
+        ] },
+    ],
+    starts: ["Entry"], objective: "Yard",
+    connections: [{ from: "Entry", to: "Yard", kind: "passage", width: 4,
+      waypoints: [{ x: 53, y: 10 }, { x: 53, y: 42 }] }],
+  });
+  const layout = planWorld(request);
+  const compiled = compileWorldSurface(request, layout, [set]);
+  assert.ok(!compiled.paintedTextures.includes(set.textures[1]));
+  assert.ok(routeEdgeDistance({ x: 32, y: 10 }, layout.routes[0]) < 0);
+  const surface = parseState(compiled.files);
+  const palette = { resolve: async ({ id }: { id: string }) => ({
+    actor: { id }, variants: [], measured: { measurement: {
+      dimensions: { width: 1, depth: 1, height: 1 },
+      bounds: { min: [-0.5, -0.5, 0], max: [0.5, 0.5, 1] },
+    } },
+  }) } as unknown as DecorPalette;
+  const structures = structureLayout(request, layout);
+  const result = await worldDecor(request, layout, structures, palette, surface);
+  assert.deepEqual(result.decorGroups.map(({ id, count }) => [id, count]), [["Crane", 1], ["Loading", 1], ["Cargo", 4]]);
+  assert.deepEqual(result.decorGroups.map(({ center }) => [Math.round(center.x), Math.round(center.y)]),
+    [[29, 49], [39, 49], [39, 42]]);
+  assert.equal(result.decorGroups[1].heading, 180);
+  assert.equal(result.decorGroups[2].relation?.actualDistance, 7);
+  assert.ok(result.placements.every(o => Math.abs(o.position.z - 4) < 0.001));
+  await assert.rejects(worldDecor(request, layout, structures, palette, surface, undefined, [],
+    [{ x: 29, y: 49, radius: 1 }]), /WORLD_DECOR_GROUP_NO_CLEARANCE: Crane/);
+  const reversed = structuredClone(request);
+  const groups = reversed.zones[1].decorGroups!;
+  assert.equal(groups[1].placement.kind, "relative");
+  if (groups[1].placement.kind === "relative") groups[1].placement.target = "Cargo";
+  assert.throws(() => planWorld(reversed), /WORLD_DECOR_GROUP_CYCLE/);
+});
+
 test("mission art plans vary trail width, blend both shores and keep a gap between cliff runs", () => {
   const mission = resolveWorldSpec({
     ...spec,

@@ -1,5 +1,19 @@
 # Reusable map tests through MCP
 
+## Local test storage
+
+Set `SC2_MCP_TEST_ROOT` or create a git-ignored `.sc2mcp-test-root` file at the
+repository root containing one absolute directory path. `npm test` and
+`npm run ai-button:test` use its `scratch` directory for Node and subprocess
+temporary files. For a focused run use
+`node --import ./scripts/test-storage.mjs --test dist/tests/<name>.test.js`.
+The native verification scripts also save their reports under the configured
+directory. With no setting, the scripts use their usual locations.
+
+Map suite artifacts follow the workspace passed to `project:test-map`. Use a
+workspace on the test volume. Private game and Editor bridges also accept
+`SC2_GAME_WORK_ROOT` and `SC2_NATIVE_WORK_ROOT` for their own external storage.
+
 ## Combat, timed presentation and visual correction
 
 `project.test.combat.plan` plans ordinary fixture combat with compact Unit IDs,
@@ -798,3 +812,38 @@ The [2026-10-30 presentation workflow record](verification/presentation-workflow
 retains the failed edge-camera request and its camera-only correction, one native
 projectile action, a review contact sheet and image-bound agent notes. The first
 run's camera failure is not relabeled passed by the later independent view.
+
+
+## Derived unit workflow
+
+`scripts/verify-unit-workflow.py` imports a saved map into a fresh test
+directory, derives units and actor presentation with `recipe.unitCopy`, exports
+the result, and runs a scenario in one private game session. Set
+`SC2_EDITOR_MCP_ROOT`, `SC2_GAME_TOOLKIT_HOME`, and `SC2_GAME_EXE`, or supply
+the equivalent command-line options. Build the MCP server and install the
+compatible game toolkit before invoking the script.
+
+Run `python scripts/verify-unit-workflow.py scenario.json`. The output follows
+`SC2_MCP_TEST_ROOT` when configured and can also be specified with `--output`.
+Supply a saved source map relative to the scenario file and adapt the unit IDs
+and checks to that map.
+
+```json
+{
+  "sourceMap": "TestMap.SC2Map",
+  "copies": [{ "from": "SourceUnit", "id": "DerivedUnit" }],
+  "steps": [
+    {
+      "id": "startupUnit",
+      "method": "game.units.find",
+      "arguments": { "type": "SourceUnit", "owner": 1 },
+      "expect": { "units.0.type": "SourceUnit" }
+    }
+  ]
+}
+```
+
+The test report records source and output hashes, static catalog checks, game
+assertions and cleanup status. To exercise the derivative at runtime, add steps
+that place or create `DerivedUnit` and check its behavior. Include
+`game.capture` when the appearance needs review.

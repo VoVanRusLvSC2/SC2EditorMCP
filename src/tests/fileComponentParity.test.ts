@@ -16,8 +16,10 @@ async function fixture(t: TestContext) {
   const project = await createProject(root, {
     selection: resolveModuleSelection({ SC2_MCP_MODULES: "document,map,script,terrain,settings" }),
   });
-  const tools = projectToolRegistry(createProjectServer(project)).batchTools;
+  const server = createProjectServer(project);
+  const tools = projectToolRegistry(server).batchTools;
   t.after(async () => {
+    await server.close();
     await project.close();
     await fs.rm(root, { recursive: true, force: true });
   });

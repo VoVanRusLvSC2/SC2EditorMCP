@@ -17,7 +17,10 @@ On October 19, the missing public ModKit tools are connected: patency masks and 
 | Hide the soil with cages or areas | `terrain.hide` |
 | Restore the soil | `terrain.show` |
 | See the hidden cells. | `terrain.visibility.inspect`, `terrain.preview` with `mode:"visibility"` |
-| Draw/erase the prohibition of passage or construction | `terrain.pathing.paint`, `terrain.pathing.fill` |
+| Paint, remove or copy the seven native pathing types | `terrain.pathing.brush`, `terrain.pathing.fill_region`, `terrain.pathing.copy_region` |
+| Copy or reflect flat water in a selected area | `terrain.water.copy_region` |
+| Copy a complete cliff, ramp and surrounding ground | `terrain.geometry.copy_region` |
+| Inspect growth permissions, paint where foliage can grow, or regenerate it by seed and density | `terrain.foliage.inspect`, `terrain.foliage.paint`, `terrain.foliage.generate` |
 | Check static permeability and get PNG | `terrain.navigation.preview` |
 | Scatter the decor on the filters / tie objects to the relief | `terrain.decorate`, `terrain.objects.snap` |
 | Select and transfer the native ramp from the donor | `terrain.ramp.fit`, operation `ramp.template` in `terrain.modkit.plan_file` |
@@ -38,6 +41,20 @@ These are holes/black patches on the map. The `p.SC2Map` provided from Editor 5.
 Once hidden, ground sampling shows `hidden:true`; scatter and snap do not place objects on hidden ground. Cliff models and objects remain separate geometries. The passability and navigation mesh are not recalculated with this brush.
 
 2026-10-11: The user visually checked and confirmed the operation of two MCP-authored packed copies of `p.SC2Map`: repair 24 cells and add 16 hidden cells.This is a user visual verification of this scenario, not an automatic proof of the entire Editor/runtime. MPQ reopen checks each; ten regressions include real MCP paint/blend/height-noise/hide/show → entry stage/save.
+
+### Terrain foliage
+
+`terrain.foliage.paint` accepts `mode: "allow"` or `mode: "disallow"` with exact cell indices or a world-space area. It changes LFCT v102 bit `0x02`. Existing generated positions are preserved until regeneration. Keep this flag off on authored routes and platform floors where foliage would interrupt the composition.
+
+`terrain.foliage.generate` replaces the entire DLFT v103 candidate layer from a seed and density per cell (0–10). It places positions in allowed cells and selects a layer using the painted weights in the cell's active bank. DLFT stores the layer within that bank as a byte from 0 to 7. A density of zero clears the candidate layer. Generation supports v115 identity terrain up to 256×256 cells with up to eight banks, consistent XML and RTXT assignments, and an existing DLFT v103 component. The Editor and game decide which candidates render as plants using terrain texture and foliage assets. Automatic placement by world plans remains open.
+
+The operations `foliage.paint` and `foliage.generate` can share a single `terrain.plan` with the texture brush. Apply with `dryRun:false, stage:true`, then save. Use `terrain.foliage.inspect` on the source map or with the new plan ID to see permission flags and stored candidate counts.
+
+### Copying geometry
+
+`terrain.geometry.copy_region` accepts two origins and a size in native cells. Use even coordinates and dimensions. Supply `donorDirectory` for a second component directory, or omit it to copy within the current map. Include a two-cell strip of surrounding ground with each cliff and the entire ramp footprint. The tool checks that the boundary heights and sync samples match. A conflicting seam reports the exact destination coordinate.
+
+The copy transfers height vertices, cliff cells, ramp frames, geometry cutouts and the measured cliff and ramp color layers. It maps cliff sets by their catalog IDs and converts height quantization where the destination can represent the donor heights. Use the separate texture, water and painted pathing operations in the same Terrain plan when needed. The current geometry profile uses v115 identity maps. Navigation through the copied area needs a game check.
 
 ## What is it?
 
@@ -72,7 +89,7 @@ flowchart LR
 | Height. | Existing world-space tools and selected raw HMAP base/adjustment/mask samples |
 | Textures | Direct paint/blend commands, palette and brushes; raw MASK returns eight weights 0..15 |
 | relief | Raise/lower/set/flatten/noise/smooth, limited seeded styles and feature recipes |
-| Water. | Existing flat v110 rectangles on a grid of 8 cells and CWater states; complex bodies are saved without editing |
+| Water | Flat v110 rectangles on a four-cell grid, regional transfer and CWater states |
 | Light | Existing binding CTerrain and supported CLight fields |
 | Placement | Scatter, ground binding and joint surface/object plan |
 | Native analysis | Cliff/ramp metadata, HRDT/VTCL/envelope inspection and raw bytes with obvious unknowns |

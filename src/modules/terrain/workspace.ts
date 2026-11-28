@@ -4,6 +4,7 @@ import {landscapeZonePlanSchema,landscapeInspectSchema,editLandscapeZone,inspect
 import type {LightingWorkspace,LightingResolveOptions} from '../lighting/workspace.js';
 import {resolveGlobalLighting} from '../lighting/catalog.js';
 import { LightingCatalog } from "./lighting.js";
+import { inspectLightingMap, lightingMapFile } from "./lightingMap.js";
 
 import path from "node:path";
 import { Workspace } from "../../core/workspace.js";
@@ -49,6 +50,13 @@ import { areaWeight,areaDistance,areaBounds,corridorWithinArea } from "./geometr
 import { inspectNativeIntegrity } from "./nativeIntegrity.js";
 import {inspectTerrainLoadContract} from './loadContract.js';
 import {modkitAvailable} from '../../integrations/modkit/runtime.js';
+import {creepFiles, inspectPaintedCreep, inspectPaintedPathing, inspectPaintedVision, pathingFiles, supportsPaintedCreep, supportsPaintedPathing, supportsPaintedVision, visionFiles} from "./paintedCellMasks.js";
+import {inspectFoliage, supportsFoliageBrush, supportsFoliageGeneration} from "./foliage.js";
+import {supportsWaterCopy, waterCopyBounds} from "./waterCopy.js";
+import {geometryCopyComponents, supportsGeometryCopy} from "./geometryCopy.js";
+import { supportsTerrainTextures } from "./textureCopy.js";
+import {anchorTerrainObjects} from "./objectAnchors.js";
+import { readDocumentHeader } from "../document/codecs/metadata.js";
 import {landscapeIntentSchema,landscapeStateSchema,landscapeOrder,landscapeClosure,landscapeAncestors,landscapeHash,landscapeContext,objectFingerprints,restoreLandscapePatch,LandscapeTouches,LANDSCAPE_RECIPE_REVISION,type LandscapeState} from './landscapeOwnership.js';
 import {prepareNativeGeometryFoundation} from './nativeGeometry.js';
 import {restoreTopologyPatch,topologyConflicts} from './nativeTopologyOwnership.js';
@@ -128,6 +136,8 @@ export class TerrainWorkspace {
         transform: { offset: d.offset, scale: d.scale },
         quantization: { bias: d.quantizeBias, scale: d.quantizeScale },
         textures: d.textures,
+        syncTextureVersion: state.syncTextures?.version,
+        textureBankCount: state.syncTextures?.setCount,
         tileSets: d.tileSets,
         cliffSets: d.cliffSets,
         ramps: d.ramps.length,
@@ -150,24 +160,27 @@ export class TerrainWorkspace {
     }
   }
   private support(state: TerrainState) {
+    const textureEditing = supportsTerrainTextures(state);
     return {
       read: true,
       heightBrush:
         !!state.sync &&
         state.descriptor.scale.every((v) => v === 1) &&
         [114, 115].includes(state.descriptor.version),
-      textureBrush:
-        !!state.masks &&
-        !!state.syncTextures &&
-        state.descriptor.scale.every((v) => v === 1) &&
-        [114, 115].includes(state.descriptor.version),
-      paletteUpdate: !!state.syncTextures,
+      textureBrush: textureEditing,
+      textureRegionCopy: textureEditing,
+      paletteUpdate: !!state.syncTextures && ([114, 115].includes(state.descriptor.version) || textureEditing),
       hideTerrain: !!state.visibility && state.descriptor.scale.every(v => v === 1) && [114, 115].includes(state.descriptor.version),
       showTerrain: !!state.visibility && state.descriptor.scale.every(v => v === 1) && [114, 115].includes(state.descriptor.version),
+      paintedVisionEditing: supportsPaintedVision(state),
+      paintedCreepEditing: supportsPaintedCreep(state),
+      foliagePermissionEditing: supportsFoliageBrush(state),
+      foliageGeneration: supportsFoliageGeneration(state),
       waterTableRead: state.water?.simple ?? false,
       waterEntries: state.water?.coverageKnown ?? false,
       waterBodyEditing: false,
       flatWaterRectangleEditing: state.water?.coverageKnown ?? false,
+      waterRegionCopy: supportsWaterCopy(state),
       waterMaterialEditing: true,
       lightingPresetAssignment: true,
       lightingAmbientHDRDirectionalEditing: true,
@@ -177,12 +190,13 @@ export class TerrainWorkspace {
       proceduralStyles: Object.keys(TERRAIN_STYLES),
       wholeMapStamp: true,
       structuralCliffEditing: state.descriptor.version===115 && !!state.sync && !!state.visibility,
-      nativeGeometryProfile: "v115 identity; rectangular two-cell lattice; adjacent cliff levels 0..3, including measured level 0/1 non-saddle edges and corners; saddles supported at levels 1..3; cardinal width-4 ramps",
+      geometryRegionCopy: supportsGeometryCopy(state),
+      nativeGeometryProfile: "v115 identity; rectangular two-cell lattice; adjacent cliff levels 0..15, including measured level 0/1 non-saddle edges and corners; saddles at positive levels; cardinal width-4 ramps from 1/2 through 14/15",
       nativeRampEditing: state.descriptor.version===115 && !!state.sync && !!state.visibility,
       nativeSyncLevelLabels: 'SMAP low-byte levels follow HMAP; saddle height correction is independent; upper SMAP bits are preserved',
-      pathingPainting: modkitAvailable()&&!!state.sources.get('CellAttribute_Pnp')?.length,
+      pathingPainting: supportsPaintedPathing(state),
       modkitTerrainToolsAvailable:modkitAvailable(),
-      pathingPaintingTool:'terrain.pathing.paint/fill; native CellAttribute masks; missing headers need an explicit template',
+      pathingPaintingTool:'terrain.pathing.brush/fill_region/copy_region; native CellAttribute masks. terrain.pathing.paint/fill remain raw ModKit tools.',
       nativeScalarColorEditingTool:'terrain.modkit.plan vertexColor.set; existing stroke bytes, not arbitrary RGBA',
       arbitraryWaterLevel: true,
       vertexColorPainting: false,
@@ -357,6 +371,22 @@ export class TerrainWorkspace {
     if (!state.visibility) throw new Error("VISIBILITY_COMPONENT_UNSUPPORTED: requires LFCT v102");
     return { directory, ...state.visibility.inspect(cells), nativeEditorVerified: false };
   }
+  async paintedVision(directory = "", cells: Point2[] = [], planId?: string) {
+    const state = await this.state(directory, planId);
+    return {directory, ...inspectPaintedVision(state, cells)};
+  }
+  async paintedCreep(directory = "", cells: Point2[] = [], planId?: string) {
+    const state = await this.state(directory, planId);
+    return {directory, ...inspectPaintedCreep(state, cells)};
+  }
+  async paintedPathing(directory = "", cells: Point2[] = [], planId?: string) {
+    const state = await this.state(directory, planId);
+    return {directory, ...inspectPaintedPathing(state, cells)};
+  }
+  async foliage(directory = "", cells: Point2[] = [], planId?: string) {
+    const state = await this.state(directory, planId);
+    return {directory, ...inspectFoliage(state, cells)};
+  }
   async visibilityPlan(hidden: boolean, request: TerrainVisibilityRequest) {
     const parsed = terrainVisibilitySchema.parse(request);
     return this.plan({ directory: parsed.directory, operations: [{ op: hidden ? "surface.hide" : "surface.show", ...(parsed.area ? { area: parsed.area } : { cells: parsed.cells }) }] });
@@ -463,9 +493,20 @@ export class TerrainWorkspace {
       initial.descriptor.scale.some((v) => v !== 1)
     )
       throw new Error("NONUNIT_TERRAIN_WRITE_TRANSFORM_UNVERIFIED");
-    if (![114, 115].includes(initial.descriptor.version))
+    const legacyTextureOnly = initial.descriptor.version === 113 && supportsTerrainTextures(initial) &&
+      request.operations.every(op => op.op.startsWith("texture.") || op.op === "palette.update");
+    if (![114, 115].includes(initial.descriptor.version) && !legacyTextureOnly)
       throw new Error(`TERRAIN_XML_WRITER_VERSION_UNSUPPORTED: ${initial.descriptor.version}`);
     const dependencyHashes: Record<string, string> = {};
+    if (request.operations.some(op => op.op === "cliff_doodad.place")) {
+      const file = this.file(directory, "DocumentHeader");
+      const { bytes } = await this.workspace.binary.read(file);
+      const { dependencies } = readDocumentHeader(bytes);
+      if (!dependencies.some(value =>
+        /(?:^|,)\s*file:campaigns[\\/]liberty\.sc2campaign$/i.test(value.trim())))
+        throw Error("CLIFF_DOODAD_REQUIRES_LIBERTY_CAMPAIGN");
+      dependencyHashes[file] = bytesHash(bytes);
+    }
     let issues: TerrainIssue[] = [];
     let result: Pick<TerrainPlanSummary, 'changedVertices' | 'changedTexturePixels' | 'heightResults'> = {
       changedVertices: 0, changedTexturePixels: 0,
@@ -531,7 +572,7 @@ export class TerrainWorkspace {
           for (const r of op.replacements) await this.readyTexture(r.texture, initial);
       const lightReady = new Set<string>();
       const lightSource = initial.sources.get("Base.SC2Data/GameData/LightData.xml");
-      const lights = request.operations.some((o) => o.op.startsWith("lighting."))
+      const lights = request.operations.some((o) => o.op === "lighting.assign" || o.op === "lighting.preset")
         ? new LightingCatalog(
             lightSource?.length ? lightSource.toString("utf8") : "<Catalog/>",
             "CLight",
@@ -567,7 +608,39 @@ export class TerrainWorkspace {
         } else if ((op.op === "water.create" || op.op === "water.update") && op.template)
           await this.readyWater(op.template, initial, ready);
       }
-      const applied = applyOperations(initial, request.operations, request.maxSlope, touches);
+      const donorFiles = new Map<string, Set<string>>();
+      for (const op of request.operations) {
+        if ((op.op !== "texture.copy_region" && op.op !== "vision.copy_region" &&
+             op.op !== "creep.copy_region" && op.op !== "pathing.copy_region" &&
+             op.op !== "water.copy_region" && op.op !== "geometry.copy_region") || !op.donorDirectory) continue;
+        const names = donorFiles.get(op.donorDirectory) ?? new Set(["t3Terrain.xml"]);
+        const files = {
+          "texture.copy_region": ["t3TextureMasks", "t3SyncTextureInfo"],
+          "vision.copy_region": Object.values(visionFiles),
+          "creep.copy_region": Object.values(creepFiles),
+          "pathing.copy_region": Object.values(pathingFiles),
+          "water.copy_region": ["t3Water"],
+          "geometry.copy_region": geometryCopyComponents,
+        }[op.op];
+        for (const name of files) names.add(name);
+        donorFiles.set(op.donorDirectory, names);
+      }
+      const regionDonors = new Map<string, TerrainState>();
+      for (const [directory, names] of donorFiles) {
+        const donor = await this.load(directory);
+        regionDonors.set(directory, parseState(donor.sources));
+        for (const name of names) {
+          const file = this.file(directory, name);
+          dependencyHashes[file] = donor.sourceSha256[file];
+        }
+      }
+      for (const op of request.operations) {
+        if (op.op !== "water.copy_region" || !op.donorDirectory) continue;
+        const donor = regionDonors.get(op.donorDirectory)!;
+        const selection = waterCopyBounds(donor, op.source, op.width, op.height);
+        for (const template of donor.water!.templatesWithin(selection)) await this.readyWater(template, initial, ready);
+      }
+      const applied = applyOperations(initial, request.operations, request.maxSlope, touches, regionDonors);
       issues = applied.issues;
       result = applied;
     }
@@ -580,6 +653,19 @@ export class TerrainWorkspace {
       ? await this.waterDependencySnapshot(directory)
       : undefined;
     const next = new Map([...sources].map(([n, b]) => [this.file(directory, n), Buffer.from(b)]));
+    let objectAnchors: TerrainPlanSummary['objectAnchors'];
+    if (request.objectAnchors) {
+      const file = this.file(directory, 'Objects');
+      const {current, disk} = await this.workspace.binary.readPair(file);
+      const document = new PlacementDocument(current.bytes.toString('utf8'), file);
+      objectAnchors = anchorTerrainObjects(
+        document, request.objectAnchors.objectIds, parseState(data.sources), parseState(sources),
+      );
+      before.set(file, Buffer.from(current.bytes));
+      next.set(file, Buffer.from(document.source));
+      data.sourceSha256[file] = bytesHash(current.bytes);
+      data.diskSha256[file] = bytesHash(disk.bytes);
+    }
     const summary = this.remember(
       directory,
       request.operations,
@@ -592,6 +678,7 @@ export class TerrainWorkspace {
       result.changedVertices,
       result.changedTexturePixels,
       result.heightResults,
+      objectAnchors,
     );
     if (
       this.browse &&
@@ -614,6 +701,7 @@ export class TerrainWorkspace {
     changedVertices: number,
     changedTexturePixels: number,
     heightResults?: HeightSetResult[],
+    objectAnchors?: TerrainPlanSummary['objectAnchors'],
   ): TerrainPlanSummary {
     const files = [...next].map(([file, bytes]) => {
       const old = before.get(file) ?? Buffer.alloc(0);
@@ -629,7 +717,12 @@ export class TerrainWorkspace {
         afterBytes: bytes.length,
       };
     });
-    const id = `terrain_${bytesHash(Buffer.from(JSON.stringify({ directory, operations, sourceSha256, after: files.map((f) => f.afterSha256) }))).slice(0, 24)}`;
+    const identity = {
+      directory, operations, sourceSha256, after: files.map((f) => f.afterSha256),
+      ...(objectAnchors ? {objectAnchors} : {}),
+      ...(Object.keys(dependencyHashes).length ? {dependencyHashes} : {}),
+    };
+    const id = `terrain_${bytesHash(Buffer.from(JSON.stringify(identity))).slice(0, 24)}`;
     const summary: TerrainPlanSummary = {
       id,
       directory,
@@ -640,6 +733,7 @@ export class TerrainWorkspace {
       changedVertices,
       changedTexturePixels,
       ...(heightResults?.length ? { heightResults } : {}),
+      ...(objectAnchors ? {objectAnchors} : {}),
       changedVisibilityCells: (() => {
         const file = this.file(directory, "t3CellFlags"), old = before.get(file), current = next.get(file);
         if (!old || !current || old.length !== current.length) return 0;
@@ -835,7 +929,12 @@ export class TerrainWorkspace {
     const state=await this.state(directory);
     const read=(file:string,tag:"CLight"|"CTerrain")=>new LightingCatalog(state.sources.get(`Base.SC2Data/GameData/${file}`)?.toString("utf8") || "<Catalog/>",tag).list();
     const tileSet=state.descriptor.heightMap.attrs.tileSet;
-    return {tileSet,localBinding:read("TerrainData.xml","CTerrain").find(t=>t.id===tileSet),presets:read("LightData.xml","CLight"),dependencyBinding:await this.browse?.resolve({id:tileSet,catalogType:"Terrain"}).catch(()=>undefined),editorVerified:false};
+    const map = state.sources.get(lightingMapFile);
+    const regionMap = (() => {
+      try { return inspectLightingMap(state.descriptor, map); }
+      catch (error) { return { present: !!map?.length, error: (error as Error).message }; }
+    })();
+    return {tileSet,localBinding:read("TerrainData.xml","CTerrain").find(t=>t.id===tileSet),presets:read("LightData.xml","CLight"),dependencyBinding:await this.browse?.resolve({id:tileSet,catalogType:"Terrain"}).catch(()=>undefined),regionMap,editorVerified:false};
   }
   async landscape(args: Omit<GenerateArgs,"area"> & {area?:GenerateArgs["area"];lighting?:string}) {
     args=terrainLandscapeSchema.parse(args);
@@ -917,7 +1016,8 @@ export class TerrainWorkspace {
       if(rebuild.size&&zones.some(z=>z.config.terrain.topology&&(z.config.terrain.topology.cliffs.length||z.config.terrain.topology.ramps.length))){
         const foundation=parseState(sources),standard=Number(foundation.descriptor.vert.attrs.standardHeight??8);
         const relief=Math.max(0,...zones.map(z=>z.config.terrain.heightMode==='preserve'?0:z.config.terrain.relief??TERRAIN_STYLES[z.config.terrain.style].relief));
-        const prepared=prepareNativeGeometryFoundation(foundation,old.zones.length?0:Math.min(128,Math.ceil(Math.abs(standard)+relief+3)));
+        const requestedLevel=Math.max(3,...zones.flatMap(({config})=>[...config.terrain.topology?.cliffs.map(cliff=>cliff.level)??[],...config.terrain.topology?.ramps.map(ramp=>ramp.lowerLevel+1)??[]]));
+        const prepared=prepareNativeGeometryFoundation(foundation,old.zones.length?0:Math.min(128,Math.ceil(Math.abs(standard)+relief+3)),requestedLevel);
         if(prepared.changed&&old.zones.length)throw Error('LANDSCAPE_NATIVE_FOUNDATION_MIGRATION_REQUIRED: existing region preimages cannot be silently requantized');
         outputContext=landscapeContext(foundation);
         foundationPreparation={changed:prepared.changed,changedVertices:prepared.vertices.size,maxWorldDelta:prepared.maxWorldDelta};

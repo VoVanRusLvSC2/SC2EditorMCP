@@ -1,11 +1,24 @@
 import { createFlatTerrain, type TerrainSet } from "../document/codecs/flatTerrainFactory.js";
-import { parseState } from "../terrain/operations.js";
+import { applyOperations, parseState } from "../terrain/operations.js";
 import { riverDepth, roomDistance, shorelineWeight, structureLayout } from "./structures.js";
 import { areaDistance, valueNoise } from "../terrain/geometry.js";
 import { editNativeGeometry } from "../terrain/nativeGeometry.js";
 import type { CampaignLandscape } from "./missionLandscape.js";
 import { facilityPassageDistance, facilitySpaceDistance } from "./facility.js";
-import { routeEdgeDistance, smoothstep, type WorldSpec, type WorldLayout } from "./plan.js";
+import { routeEdgeDistance, seedFor, smoothstep, zoneTerrainDistance, type WorldSpec, type WorldLayout } from "./plan.js";
+import { naturalBoundarySampler } from "./naturalTransitions.js";
+import { verifyDefenseGround } from "./defenseCheck.js";
+import { poolMaterial } from "./campaignPools.js";
+import { planDefenseLayout, worldDefenseBrief } from "./defenseLayout.js";
+import { marsaraRoadPatina } from "./marsaraArt.js";
+import type { TerrainOperation } from "../terrain/types.js";
+
+interface TerrainPaintRoles {
+  base?: number;
+  slots: number[];
+  road: number;
+  featheredForest?: boolean;
+}
 
 export function compileWorldSurface(
   spec: WorldSpec,
@@ -13,6 +26,7 @@ export function compileWorldSurface(
   sets: TerrainSet[],
   campaign?: CampaignLandscape,
   structures = structureLayout(spec, plan),
+  zonePalettes?: TerrainSet[],
 ) {
   if (
     sets.length !== plan.sets.length ||
@@ -20,6 +34,8 @@ export function compileWorldSurface(
   )
     throw Error("WORLD_UNRESOLVED_PALETTE");
   const { width, height } = spec;
+  const weatherMarSara = spec.mode === "mission" && spec.landscape !== "custom" &&
+    spec.zones.every(zone => zone.tileSet === "MarSara") && !plan.routes.some(route => route.markings?.length);
   const facilityMaterials = (bank: number, floor: string, trim: string | undefined) => {
     const floorSlot = sets[bank].textures.indexOf(floor);
     const trimSlot = trim ? sets[bank].textures.indexOf(trim) : floorSlot;
@@ -55,8 +71,10 @@ export function compileWorldSurface(
   const state = parseState(files);
   const masks = state.masks!,
     sync = state.syncTextures!;
+  const sourceTileSets = new Map(plan.zones.map((zone) => [zone.id, zone.tileSet]));
   const paletteRoles = plan.zones.map((zone, i) => {
     const textures = sets[zone.bank].textures;
+    const localTextures = zonePalettes?.find((palette) => palette.id === zone.tileSet)?.textures ?? textures;
     const slot = (id: string) => {
       const n = textures.indexOf(id);
       if (n < 0) throw Error("WORLD_MATERIAL_UNAVAILABLE: " + zone.id + "/" + id);
@@ -68,7 +86,7 @@ export function compileWorldSurface(
       styled?.style === "hard_zones" || (styled?.style !== "blend" && zone.biome === "engineered");
     const accents = styled?.materials.accent.map(slot) ?? [];
     const mixed = styled?.style === "mixed";
-    const slots = preferred?.scatter?.map(slot) ?? textures.map((_, i) => i);
+    const slots = (preferred?.scatter ?? localTextures).map(slot);
     if (preferred?.ground) {
       const base = slot(preferred.ground);
       return {
@@ -81,8 +99,8 @@ export function compileWorldSurface(
         mixed,
         accents,
         roadEdge: zone.materials?.roadEdge ? slot(zone.materials.roadEdge) : undefined,
-        road: slot(preferred.road ?? textures[Math.min(1, textures.length - 1)]),
-        trim: slot(preferred.trim ?? textures.at(-1)!),
+        road: slot(preferred.road ?? localTextures[Math.min(1, localTextures.length - 1)]),
+        trim: slot(preferred.trim ?? localTextures.at(-1)!),
       };
     }
     return {
@@ -92,8 +110,8 @@ export function compileWorldSurface(
       mixed,
       accents,
       roadEdge: zone.materials?.roadEdge ? slot(zone.materials.roadEdge) : undefined,
-      road: slot(preferred?.road ?? textures[Math.min(1, textures.length - 1)]),
-      trim: slot(preferred?.trim ?? textures.at(-1)!),
+      road: slot(preferred?.road ?? localTextures[Math.min(1, localTextures.length - 1)]),
+      trim: slot(preferred?.trim ?? localTextures.at(-1)!),
     };
   });
   const shorelines = structures.crossings.filter((b) => b.route.shoreline);
@@ -118,7 +136,16 @@ export function compileWorldSurface(
       return slot;
     }),
   );
-  const used = new Set<string>();
+  const textureBanks = sets.map((set, bank) => ({
+    bank,
+    tileSet: set.id,
+    blockCount: 0,
+    layers: set.textures.map((id, slot) => ({
+      slot, id, maskWeight: 0,
+      ...(spec.sharedPalette ? { sourceTileSet: spec.sharedPalette[slot].tileSet } : {}),
+    })),
+  }));
+  for (const bank of blocks) textureBanks[bank].blockCount++;
   const zoneAt = (x: number, y: number) =>
     plan.zones[
       plan.blocks[
@@ -144,9 +171,48 @@ export function compileWorldSurface(
       height,
     });
   }
-  function distanceToRoad(x: number, y: number) {
+  const naturalBoundary = naturalBoundarySampler(spec, plan, structures.crossings);
+  const region = plan.zones[0].tileSet;
+  const volcanic = region === "Redstone";
+  const panels = volcanic ? sets[0].textures.indexOf("RedstonePanels") : -1;
+  const regionalGround = spec.landscape === "campaign" && spec.mode === "mission" &&
+    (region === "Agria" || volcanic) && !structures.crossings.length &&
+    plan.zones.every(zone => zone.tileSet === region && zone.biome === "natural") &&
+    paletteRoles.every(({ base, road, slots }) =>
+      base !== undefined && base !== panels && road !== panels && !slots.includes(panels))
+    ? regionalGroundPainter(spec, plan, paletteRoles) : undefined;
+  const groundFields = new Map(plan.zones
+    .filter(zone => zone.biome === "natural" && zone.materials?.continuousGround)
+    .map(zone => [zone.tileSet, { seed: seedFor(spec.seed, zone.tileSet + "/ground"), relief: zone.relief }]));
+  const reliefAt = (zone: WorldLayout["zones"][number], x: number, y: number) => {
+    const field = groundFields.get(zone.tileSet);
+    if (field && zone.materials?.continuousGround) {
+      const pad = zone.composition?.pavingRadius;
+      const offset = Math.max(Math.abs(x - zone.center.x), Math.abs(y - zone.center.y));
+      const fade = pad === undefined ? 1 : smoothstep((offset - pad) / 4);
+      return fade * field.relief * valueNoise(x / 10, y / 10, field.seed);
+    }
+    return zone.biome === "natural" && zone.landform !== "plain"
+      ? zone.relief * valueNoise(x / 10, y / 10, zone.terrainSeed)
+      : 0;
+  };
+  const sculpted = (campaign?.features ?? []).filter(f => f.form === "hill" || f.form === "basin");
+  const foothills = (campaign?.features ?? []).filter(f => f.form === "massif");
+  const sculptedWeight = (f: (typeof sculpted)[number], x: number, y: number) => {
+    const dx = (x - f.x) / f.rx, dy = (y - f.y) / f.ry;
+    const irregular = 1 + 0.11 * Math.sin(3 * Math.atan2(dy, dx) + f.rotation!);
+    return smoothstep(1 - Math.hypot(dx, dy) / irregular);
+  };
+  const paintedRoutes = plan.routes.filter(route => route.kind !== "passage").map(route => {
+    if (!("paintWidth" in route) || typeof route.paintWidth !== "number" || route.paintWidth === route.width)
+      return route;
+    const scale = route.paintWidth / route.width;
+    return { ...route, width: route.paintWidth,
+      trail: route.trail?.map(knot => ({ ...knot, width: scale * knot.width })) };
+  });
+  function distanceToRoutes(x: number, y: number, routes = paintedRoutes) {
     let distance = Infinity;
-    for (const route of plan.routes)
+    for (const route of routes)
       distance = Math.min(distance, routeEdgeDistance({ x, y }, route));
     return distance;
   }
@@ -157,9 +223,17 @@ export function compileWorldSurface(
       const sx = mirror ? width - x : x,
         sy = mirror ? height - y : y;
       const zone = zoneAt(sx, sy);
-      const relief =
-        zone.biome === "natural" ? zone.relief * valueNoise(sx / 10, sy / 10, zone.terrainSeed) : 0;
-      const road = distanceToRoad(sx, sy);
+      let relief = reliefAt(zone, sx, sy);
+      const boundary = naturalBoundary?.(plan.zones.indexOf(zone), sx, sy);
+      if (boundary)
+        relief += boundary.weight(sx, sy) * (reliefAt(plan.zones[boundary.neighbor], sx, sy) - relief);
+      for (const f of sculpted)
+        if (f.zone === zone.id)
+          relief += (f.form === "hill" ? 3.2 : -2.75) * sculptedWeight(f, sx, sy);
+      for (const f of foothills)
+        if (f.zone === zone.id)
+          relief += 1.6 * sculptedWeight(f, sx, sy);
+      const road = distanceToRoutes(sx, sy, plan.routes);
       const blend = Math.max(
         0,
         Math.min(
@@ -196,7 +270,14 @@ export function compileWorldSurface(
       editNativeGeometry(state, {
         op: "cliff.paint",
         area,
-        parameters: { level: 2, cliffSet: feature.cliffSet },
+        parameters: { level: feature.form === "ravine" ? 0 : 2, cliffSet: feature.cliffSet },
+      });
+  for (const feature of campaign?.features ?? [])
+    for (const area of feature.peak ?? [])
+      editNativeGeometry(state, {
+        op: "cliff.paint",
+        area,
+        parameters: { level: 3, cliffSet: feature.cliffSet },
       });
   for (const edge of structures.edges) {
     if (!edge.area) continue;
@@ -268,6 +349,12 @@ export function compileWorldSurface(
           cliffSet: t.cliffSet,
         },
       });
+  const brief = worldDefenseBrief(spec, plan);
+  const defense = brief && planDefenseLayout(brief,(x,y)=>state.heights.mask(x,y)&255,plan.defense);
+  if (defense) {
+    for (const op of [...defense.cliffs,...defense.ramps]) editNativeGeometry(state,op);
+    verifyDefenseGround(defense,state);
+  }
   const rooms = structures.chambers.flatMap((room) => {
     if (!room.room) return [];
     const textures = sets[room.bank].textures;
@@ -276,31 +363,40 @@ export function compileWorldSurface(
     if (floor < 0 || trim < 0) throw Error("WORLD_ROOM_MATERIAL_UNAVAILABLE: " + room.id);
     return [{ ...room, floor, trim }];
   });
-  const featureDistance = (x: number, y: number, id: string) => {
+  const featureDistance = (x: number, y: number, id?: string) => {
     let closest = Infinity;
     for (const f of campaign?.features ?? []) {
-      if (f.zone !== id) continue;
+      if (id !== undefined && f.zone !== id) continue;
       const distance = (Math.hypot((x - f.x) / f.rx, (y - f.y) / f.ry) - 1) * Math.min(f.rx, f.ry);
       if (Math.abs(distance) < Math.abs(closest)) closest = distance;
     }
     return closest;
   };
-  const weights = new Int16Array(8);
+  const weights = new Int16Array(8), neighborWeights = new Int16Array(8);
+  let transitionTexels = 0;
+  let regionalGroundTexels = 0;
+  const crackSlot = volcanic ? sets[0].textures.indexOf("RedstoneLavaCracks") : -1;
+  const crackSeed = seedFor(spec.seed, "Redstone/ridge-material");
+  const writeWeights = (x: number, y: number, totals: Uint16Array) => {
+    for (let l = 0; l < 8; l++) totals[l] += weights[l];
+    masks.setQuantizedWeights(x, y, weights);
+  };
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const reflect = spec.mode === "ladder" && y >= height / 2;
-      const zone = zoneAt(reflect ? width - 1 - x : x, reflect ? height - 1 - y : y),
-        textures = sets[zone.bank].textures;
+      const zone = zoneAt(reflect ? width - 1 - x : x, reflect ? height - 1 - y : y);
       const zoneIndex = plan.zones.indexOf(zone);
       const roles = paletteRoles[zoneIndex];
+      const sameSurface = (id: string) => sourceTileSets.get(id) === zone.tileSet;
       const cell = { x: x + 0.5, y: y + 0.5 };
+      const boundary = naturalBoundary?.(zoneIndex, cell.x, cell.y);
       const terraceSlot = terraceMaterials.find(
-        (terrace) => terrace.bank === zone.bank && areaDistance(terrace.area, cell) >= 0,
+        (terrace) => sameSurface(terrace.zone) && areaDistance(terrace.area, cell) >= 0,
       )?.slot;
       let groundDist = -Infinity;
-      const ground = facilityGrounds.find((g) => g.bank === zone.bank);
+      const ground = facilityGrounds.find((g) => sameSurface(g.zone));
       const localGround = facilityGrounds.reduce((closest, g) => {
-        if (g.bank !== zone.bank) return closest;
+        if (!sameSurface(g.zone)) return closest;
         const d = areaDistance(g.area, cell);
         if (d <= groundDist) return closest;
         groundDist = d;
@@ -308,10 +404,10 @@ export function compileWorldSurface(
       }, ground);
       const hardGround = localGround?.floorJoints && groundDist >= 0;
       const localSpaces = facilitySpaces.filter(
-        (f) => f.space.bank === zone.bank && facilitySpaceDistance(f.space, cell) >= -1,
+        (f) => sameSurface(f.space.zone) && facilitySpaceDistance(f.space, cell) >= -1,
       );
       const localPasses = facilityPassages.filter(
-        (p) => p.pass.bank === zone.bank && facilityPassageDistance(p.pass, cell) <= 1,
+        (p) => sameSurface(p.pass.zone) && facilityPassageDistance(p.pass, cell) <= 1,
       );
       let shoreSlot = -1,
         shoreBlend = 0;
@@ -322,8 +418,9 @@ export function compileWorldSurface(
         shoreBlend = weight;
       }
       const room = rooms.find((entry) => roomDistance(entry, x + 0.5, y + 0.5) < 0);
-      const constructed = rooms.some((entry) => entry.bank === zone.bank);
-      const paving = zone.composition?.pavingRadius;
+      const constructed = rooms.some((entry) => sameSurface(entry.id));
+      const engineeredComposition = zone.biome === "engineered" ? zone.composition : undefined;
+      const paving = engineeredComposition?.pavingRadius;
       const onPad =
         room !== undefined ||
         (!zone.facility &&
@@ -334,23 +431,36 @@ export function compileWorldSurface(
               (!roles.mixed ||
                 Math.max(Math.abs(x + 0.5 - zone.center.x), Math.abs(y + 0.5 - zone.center.y)) <
                   12)));
-      const cellRoadEdge = distanceToRoad(x + 0.5, y + 0.5);
+      const redstoneShoulder = !!plan.defense && zone.tileSet === "Redstone" &&
+        zone.biome === "natural" && !onPad && sets[zone.bank].textures[roles.road] !== "RedstonePanels";
+      const cellRoadEdge = distanceToRoutes(x + 0.5, y + 0.5);
+      const groundField = zone.materials?.continuousGround ? groundFields.get(zone.tileSet) : undefined;
       const refineEdge =
         roles.base !== undefined &&
         (roles.featheredForest
           ? Math.abs(cellRoadEdge) < 6
-          : cellRoadEdge > -0.75 && cellRoadEdge < 3);
+          : cellRoadEdge > (redstoneShoulder ? -1.5 : -0.75) && cellRoadEdge < 3);
       const totals = new Uint16Array(8);
       const ridgeEdge = roles.accents.length
         ? featureDistance(x + 0.5, y + 0.5, zone.id)
         : Infinity;
+      const basin = sculpted.find(f => f.form === "basin" && f.zone === zone.id);
+      const basinWeight = basin && cellRoadEdge > 2.25 && !onPad
+        ? Math.round(11 * sculptedWeight(basin, cell.x, cell.y))
+        : 0;
+      const basinSlot = roles.accents[0] ?? roles.slots.find(slot => slot !== roles.base) ?? roles.road;
+      const volcanicRim = regionalGround && crackSlot >= 0 && cellRoadEdge > 2
+        ? featureDistance(cell.x, cell.y) : Infinity;
       for (let dy = 0; dy < 8; dy++)
         for (let dx = 0; dx < 8; dx++) {
           const rawX = x + (dx + 0.5) / 8,
             rawY = y + (dy + 0.5) / 8;
           const px = reflect ? width - rawX : rawX,
             py = reflect ? height - rawY : rawY;
-          const roadEdge = refineEdge ? distanceToRoad(rawX, rawY) : cellRoadEdge;
+          const roadEdge = refineEdge || (boundary && Math.abs(cellRoadEdge) < 7) ||
+            (regionalGround && cellRoadEdge > -2 && cellRoadEdge < 4)
+            ? distanceToRoutes(rawX, rawY)
+            : cellRoadEdge;
           const point = { x: rawX, y: rawY };
           let facilitySpace: (typeof localSpaces)[number] | undefined;
           let padEdge = Infinity;
@@ -397,6 +507,36 @@ export function compileWorldSurface(
             totals[slot] += 15;
             continue;
           }
+          if (regionalGround && !onPad && terraceSlot === undefined && !localGround && !facilitySpace &&
+              shoreSlot < 0 && (volcanic || (!basinWeight && !(ridgeEdge >= 0 && ridgeEdge < 5)))) {
+            regionalGround(weights, px, py, roadEdge);
+            const weather = volcanicRim > -1 && volcanicRim < 6
+              ? .28 * smoothstep((volcanicRim + 1) / 2.5) * (1 - smoothstep(volcanicRim / 6)) *
+                smoothstep(.65 + valueNoise(px / 4.5, py / 4.5, crackSeed)) *
+                smoothstep((roadEdge - 2) / 3)
+              : 0;
+            if (basinWeight || weather) {
+              neighborWeights.fill(0);
+              neighborWeights[basinWeight ? basinSlot : crackSlot] = 15;
+              blendTerrainWeights(weights, neighborWeights, basinWeight ? basinWeight / 15 : weather);
+            }
+            writeWeights(x * 8 + dx, y * 8 + dy, totals);
+            regionalGroundTexels++;
+            continue;
+          }
+          const crossWeight = boundary && !room && terraceSlot === undefined && !localGround &&
+            !facilitySpace && shoreSlot < 0 ? boundary.weight(px, py) : 0;
+          if (crossWeight > 0 && boundary) {
+            fillNaturalWeights(weights, roles, px, py, roadEdge, zone.terrainSeed);
+            fillNaturalWeights(
+              neighborWeights, paletteRoles[boundary.neighbor], px, py, roadEdge,
+              plan.zones[boundary.neighbor].terrainSeed,
+            );
+            blendTerrainWeights(weights, neighborWeights, crossWeight);
+            writeWeights(x * 8 + dx, y * 8 + dy, totals);
+            if (crossWeight < 1) transitionTexels++;
+            continue;
+          }
           let index: number,
             mix = 0,
             next: number | undefined;
@@ -414,28 +554,46 @@ export function compileWorldSurface(
                   : yardEdge < 0.95
                     ? localGround.trimSlot
                     : localGround.floorSlot;
-          } else if (roles.featheredForest && roles.base !== undefined && !facilitySpace) {
-            paintForestTexel(
-              masks,
-              totals,
+          } else if ((roles.featheredForest || (groundField && !onPad)) &&
+                     roles.base !== undefined && !facilitySpace) {
+            fillForestWeights(
               weights,
-              x * 8 + dx,
-              y * 8 + dy,
               px,
               py,
               roadEdge,
               roles.base,
               roles.slots,
               roles.road,
-              zone.terrainSeed,
+              groundField?.seed ?? zone.terrainSeed,
               shoreSlot,
               shoreBlend * (0.78 + 0.18 * valueNoise(px / 4, py / 4, zone.terrainSeed + 4)),
             );
+            if (basinWeight) {
+              neighborWeights.fill(0);
+              neighborWeights[basinSlot] = 15;
+              blendTerrainWeights(weights, neighborWeights, basinWeight / 15);
+            }
+            writeWeights(x * 8 + dx, y * 8 + dy, totals);
             continue;
-          } else if (roadEdge <= 0 && (!zone.composition || onPad))
+          } else if (redstoneShoulder && roadEdge > -1 && roadEdge < 2.6) {
+            [index] = groundScatter(roles, px, py, zone.terrainSeed);
+            next = roles.road;
+            const edgeNoise = .22 * valueNoise(px / 4, py / 4, zone.terrainSeed);
+            mix = Math.round(15 * (1 - smoothstep((roadEdge + .78 + edgeNoise) / 3.15)));
+          } else if (roadEdge <= 0 && (!engineeredComposition || onPad)) {
             index = onPad && roadEdge >= -0.56 ? (roles.roadEdge ?? roles.road) : roles.road;
-          else if (constructed && onPad) index = roles.base ?? roles.slots[0];
-          else if (onPad) {
+            if (weatherMarSara && !onPad && !zone.materials?.road && shoreSlot < 0) {
+              const sand = sets[zone.bank].textures.indexOf("MarSaraDarkSand");
+              if (sand !== -1) {
+                next = sand;
+                mix = marsaraRoadPatina(px, py, roadEdge, zone.terrainSeed);
+              }
+            }
+          } else if (constructed && onPad) index = roles.base ?? roles.slots[0];
+          else if (onPad && paving !== undefined && engineeredComposition?.pavingTexture) {
+            const inset = paving - Math.max(Math.abs(px - zone.center.x), Math.abs(py - zone.center.y));
+            index = inset < 0.7 ? roles.trim : sets[zone.bank].textures.indexOf(engineeredComposition.pavingTexture);
+          } else if (onPad) {
             const panelWidth = 5 + ((zone.terrainSeed >>> 0) % 4);
             const panelHeight = 6 + ((zone.terrainSeed >>> 4) % 4);
             const u = px - zone.center.x + width,
@@ -454,22 +612,8 @@ export function compileWorldSurface(
                 : seam
                   ? roles.trim
                   : accent;
-          } else if (roles.base !== undefined) {
-            const broad = valueNoise(px / 13, py / 13, zone.terrainSeed);
-            const detail = valueNoise(px / 3, py / 3, zone.terrainSeed + 1);
-            const field = (broad + 1) * 0.5 * roles.slots.length;
-            index = roles.base;
-            next = roles.slots[Math.min(roles.slots.length - 1, Math.floor(field))];
-            mix = Math.round(
-              15 * Math.min(0.7, Math.max(0, 0.27 + Math.abs(broad) * 0.47 + detail * 0.19)),
-            );
           } else {
-            const field =
-              (valueNoise(px / 6, py / 6, zone.terrainSeed) + 1) * 0.5 * (roles.slots.length - 1);
-            const layer = Math.floor(field);
-            index = roles.slots[layer];
-            next = roles.slots[Math.min(layer + 1, roles.slots.length - 1)];
-            mix = Math.round((field - layer) * 15);
+            [index, next, mix] = groundScatter(roles, px, py, zone.terrainSeed);
           }
           if (
             !onPad &&
@@ -487,21 +631,32 @@ export function compileWorldSurface(
               mix = Math.round(12 * Math.min(1, (1 - ridgeEdge / 5) * (0.55 + heat)));
             }
           }
+          if (basinWeight) {
+            next = basinSlot;
+            mix = basinWeight;
+          }
+          if (zone.artRole === "zerg" && zone.tileSet === "MarSara" && !onPad && roadEdge > 1.25 && !hardGround) {
+            const rock = sets[zone.bank].textures.indexOf("MarSaraBlackenedRock");
+            const growth = valueNoise(px / 4, py / 4, zone.terrainSeed);
+            const edge = (11 - Math.hypot(px - zone.center.x, py - zone.center.y) + 2 * growth) / 5;
+            if (rock >= 0 && edge > 0) {
+              next = rock;
+              mix = Math.max(mix, Math.round(11 * smoothstep(Math.min(1, edge))));
+            }
+          }
           if (
             roles.base !== undefined &&
             !hardGround &&
             !onPad &&
+            !redstoneShoulder &&
             roadEdge > 0 &&
             roadEdge < 2.25 &&
-            !zone.composition
+            !engineeredComposition
           ) {
-            const edgeNoise = valueNoise(px / 2.8, py / 2.8, zone.terrainSeed);
             next = roles.road;
-            mix = Math.round(
-              15 * Math.min(0.95, Math.max(0, 1 - roadEdge / 2.25 + 0.18 * edgeNoise)),
-            );
+            mix = trailShoulder(roadEdge, px, py, zone.terrainSeed);
           }
-          if (zone.composition && !hardGround && !onPad && roadEdge < 2.2) {
+          if (engineeredComposition && !hardGround && !onPad && roadEdge < 2.2) {
             next = roles.road;
             mix = Math.round(Math.max(mix * 0.45, 9 * smoothstep((2.2 - roadEdge) / 3)));
           }
@@ -526,19 +681,169 @@ export function compileWorldSurface(
         }
       const dominant = totals.indexOf(Math.max(...totals));
       sync.set(x, y, zone.bank * 8 + dominant);
-      textures.forEach((id, layer) => {
-        if (totals[layer]) used.add(id);
-      });
+      for (const layer of textureBanks[zone.bank].layers) layer.maskWeight += totals[layer.slot];
     }
-  return { files, paintedTextures: [...used].sort() };
+  const pocketPaint = plan.zones.flatMap(zone => zone.composition?.pockets.flatMap(
+    ({ center, radius, material, paint }): TerrainOperation[] => paint && material ? [{
+      op: "texture.blend",
+      area: { type: "circle", center, radius },
+      texture: material,
+      strength: .92,
+      edgeBlend: Math.min(2, radius / 3),
+    }] : [],
+  ) ?? []);
+  for (const { center, radius } of plan.farmPlots ?? [])
+    pocketPaint.push({ op: "texture.blend", area: { type: "circle", center, radius },
+      texture: "AgriaCrops", strength: .92, edgeBlend: 2.5 });
+  if (defense || structures.pools.length || pocketPaint.length) {
+    const available = new Set(sets[0].textures);
+    const supported = (op: TerrainOperation) => "texture" in op && available.has(op.texture);
+    const bed = spec.zones[0].tileSet === "Redstone" ? "RedstoneLavaCracks" : "AgriaRock";
+    applyOperations(state, [
+      ...(defense?.materials ?? []).filter(supported),
+      ...pocketPaint,
+      ...poolMaterial(structures.pools, bed).filter(supported),
+    ]);
+    // Material strokes modify the final masks. Report totals from those same bytes.
+    for (const bank of textureBanks) for(const layer of bank.layers) layer.maskWeight=0;
+    for(let y=0;y<masks.height;y++) for(let x=0;x<masks.width;x++) {
+      const bank=textureBanks[blocks[Math.floor(y/64)*(width/8)+Math.floor(x/64)]];
+      for(let i=0;i<bank.layers.length;i++) bank.layers[i].maskWeight+=masks.get(x,y,i);
+    }
+  }
+  const used = new Set(
+    textureBanks.flatMap(({ layers }) => layers.filter((l) => l.maskWeight > 0).map((l) => l.id)),
+  );
+  return {
+    files, defense, paintedTextures: [...used].sort(), textureBanks,
+    ...(spec.blendNaturalBoundaries ? { transitionTexels } : {}),
+    ...(regionalGround && volcanic ? { redstoneGroundTexels: regionalGroundTexels } : {}),
+    ...(regionalGround && !volcanic ? { agriaGroundTexels: regionalGroundTexels } : {}),
+  };
 }
 
-function paintForestTexel(
-  masks: NonNullable<ReturnType<typeof parseState>["masks"]>,
-  totals: Uint16Array,
+/** Sample continuous regional influence at terrain vertices, independent of the ownership grid. */
+function regionalGroundPainter(spec: WorldSpec, layout: WorldLayout, roles: TerrainPaintRoles[]) {
+  const columns = spec.width + 1;
+  const soil = new Float32Array(columns * (spec.height + 1) * 8);
+  const road = new Float32Array(soil.length);
+  const tileSet = layout.zones[0].tileSet;
+  const volcanic = tileSet === "Redstone";
+  const seed = seedFor(spec.seed, tileSet + "/ground");
+  const distances = new Float64Array(roles.length);
+  for (let y = 0; y <= spec.height; y++)
+    for (let x = 0; x <= spec.width; x++) {
+      let nearest = Infinity;
+      for (const [i, zone] of layout.zones.entries()) {
+        const distance = zoneTerrainDistance(zone, x, y);
+        distances[i] = distance;
+        nearest = Math.min(nearest, distance);
+      }
+      const blendWidth = 11 + 3 * valueNoise(x / 18, y / 18, seed);
+      const broad = valueNoise(x / 13, y / 13, seed + 1);
+      const detail = valueNoise(x / 3, y / 3, seed + 2);
+      const scatter = volcanic
+        ? Math.max(.09, Math.min(.7, .40 + .23 * broad + .20 * detail))
+        : Math.max(.08, Math.min(.58, .28 + .20 * broad + .18 * detail));
+      const offset = 8 * (y * columns + x);
+      let total = 0;
+      for (const [i, local] of roles.entries()) {
+        const share = smoothstep(1 - (distances[i] - nearest) / blendWidth);
+        if (!share) continue;
+        const accent = (broad + 1) * .5 * (local.slots.length - 1);
+        const lower = Math.floor(accent), upper = Math.min(lower + 1, local.slots.length - 1);
+        const fraction = accent - lower;
+        soil[offset + local.base!] += share * (1 - scatter);
+        soil[offset + local.slots[lower]] += share * scatter * (1 - fraction);
+        soil[offset + local.slots[upper]] += share * scatter * fraction;
+        road[offset + local.road] += share;
+        total += share;
+      }
+      for (let i = offset; i < offset + 8; i++) {
+        soil[i] /= total;
+        road[i] /= total;
+      }
+    }
+  return (weights: Int16Array, x: number, y: number, edge: number) => {
+    const left = Math.floor(x), bottom = Math.floor(y);
+    const u = x - left, v = y - bottom;
+    const offset = 8 * (bottom * columns + left);
+    const sample = (layer: Float32Array, i: number) => {
+      const a = offset + i, b = a + 8 * columns;
+      return (1 - v) * ((1 - u) * layer[a] + u * layer[a + 8]) +
+        v * ((1 - u) * layer[b] + u * layer[b + 8]);
+    };
+    const shoulder = edge > -2 && edge < 4
+      ? (volcanic ? .33 : .48) * valueNoise(x / 3.8, y / 3.8, seed + 3) : 0;
+    const cover = 1 - smoothstep(volcanic ? (edge + .78 + shoulder) / 3.15 : (edge + .35 + shoulder) / 3.1);
+    let emitted = 0, cumulative = 0;
+    for (let i = 0; i < 8; i++) {
+      cumulative += cover * sample(road, i) + (1 - cover) * sample(soil, i);
+      const next = Math.round(15 * cumulative);
+      weights[i] = next - emitted;
+      emitted = next;
+    }
+  };
+}
+
+function groundScatter(roles: TerrainPaintRoles, x: number, y: number, seed: number): [number, number, number] {
+  if (roles.base !== undefined) {
+    const broad = valueNoise(x / 13, y / 13, seed);
+    const detail = valueNoise(x / 3, y / 3, seed + 1);
+    const field = (broad + 1) * 0.5 * roles.slots.length;
+    return [
+      roles.base,
+      roles.slots[Math.min(roles.slots.length - 1, Math.floor(field))],
+      Math.round(15 * Math.min(0.7, Math.max(0, 0.27 + Math.abs(broad) * 0.47 + detail * 0.19))),
+    ];
+  }
+  const field = (valueNoise(x / 6, y / 6, seed) + 1) * 0.5 * (roles.slots.length - 1);
+  const layer = Math.floor(field);
+  return [
+    roles.slots[layer], roles.slots[Math.min(layer + 1, roles.slots.length - 1)],
+    Math.round((field - layer) * 15),
+  ];
+}
+
+function trailShoulder(edge: number, x: number, y: number, seed: number) {
+  const noise = valueNoise(x / 2.8, y / 2.8, seed);
+  return Math.round(15 * Math.min(0.95, Math.max(0, 1 - edge / 2.25 + 0.18 * noise)));
+}
+
+function fillNaturalWeights(
+  weights: Int16Array, roles: TerrainPaintRoles, x: number, y: number, edge: number, seed: number,
+) {
+  if (roles.featheredForest && roles.base !== undefined) {
+    fillForestWeights(weights, x, y, edge, roles.base, roles.slots, roles.road, seed, -1, 0);
+    return;
+  }
+  weights.fill(0);
+  if (edge <= 0) {
+    weights[roles.road] = 15;
+    return;
+  }
+  let [base, other, mix] = groundScatter(roles, x, y, seed);
+  if (roles.base !== undefined && edge < 2.25) {
+    other = roles.road;
+    mix = trailShoulder(edge, x, y, seed);
+  }
+  weights[base] = 15 - mix;
+  weights[other] += mix;
+}
+
+/** Round the cumulative share so the eight native weights always sum to 15. */
+function blendTerrainWeights(weights: Int16Array, other: Int16Array, share: number) {
+  let accumulated = 0, emitted = 0;
+  for (let l = 0; l < weights.length; l++) {
+    accumulated += weights[l] * (1 - share) + other[l] * share;
+    const next = Math.round(accumulated);
+    weights[l] = next - emitted;
+    emitted = next;
+  }
+}
+
+function fillForestWeights(
   weights: Int16Array,
-  tx: number,
-  ty: number,
   x: number,
   y: number,
   roadEdge: number,
@@ -563,14 +868,11 @@ function paintForestTexel(
   const a = scatter[slot],
     b = scatter[Math.min(slot + 1, scatter.length - 1)];
   for (let l = 0; l < 8; l++) {
-    const weight =
+    weights[l] =
       (l === road ? trailWeight : 0) +
       (l === shoreSlot ? rockWeight : 0) +
       (l === base ? grassWeight - scatterWeight : 0) +
       (l === a ? scatterWeight - adjacentWeight : 0) +
       (l === b ? adjacentWeight : 0);
-    weights[l] = weight;
-    totals[l] += weight;
   }
-  masks.setQuantizedWeights(tx, ty, weights);
 }

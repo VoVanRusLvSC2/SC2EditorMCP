@@ -63,8 +63,28 @@ test('level zero cliff profiles match the twelve measured Steps of the Rite orie
  }
 });
 
-test('unmeasured level zero saddles and multi-level joins fail',()=>{
- for(const corners of [[1,3,3,1],[0,2,2,0],[0,1,0,1],[1,0,1,0]])assert.throws(()=>nativeCliffSyncLevels(corners),/UNSUPPORTED/);
+test('measured steep cliffs, three-height joins and level-zero saddles match original labels',()=>{
+ // Stock terrain outside ramp footprints. The two numbers locate the native 2x2 cell.
+ const samples = [
+  ['traynor02 94,4', [0,3,3,0], '033033033', [0,192,0,192]],
+  ['traynor02 134,34', [1,3,3,1], '133133133', [64,192,64,192]],
+  ['traynor02 96,80', [1,2,3,2], '122223233', [64,128,128,192]],
+  ['traynor02 72,46', [2,0,2,1], '220222122', [128,128,128,128]],
+  ['traynor02 112,114', [2,1,3,1], '221213133', [128,64,64,192]],
+  ['traynor02 108,40', [0,1,0,1], '011101110', [64,64,64,64]],
+  ['protosspsionics 74,56', [1,0,1,0], '110101011', [64,64,64,64]],
+ ] as const;
+ for(const [source, corners, fine, syncCliff] of samples){
+  assert.deepEqual(nativeCliffSyncLevels(corners), syncCliff, source);
+  assert.deepEqual(nativeCliffFineLevels(corners), [...fine].map(Number), source);
+  const expectedSync = [...fine].map(Number);
+  if (corners[0] === corners[2] && corners[1] === corners[3]) expectedSync[4] = 1;
+  assert.deepEqual(nativeCliffFineSyncLevels(corners), expectedSync, source);
+ }
+});
+
+test('unmeasured high drops and four-height joins fail',()=>{
+ for(const corners of [[2,4,4,2],[12,14,14,12],[0,1,2,3],[0,4,1,3]])assert.throws(()=>nativeCliffSyncLevels(corners),/UNSUPPORTED/);
  assert.deepEqual(nativeCliffSyncLevels([0,0,0,0]),[0,0,0,0]);
  assert.deepEqual(nativeCliffSyncLevels([1,1,1,1]),[64,64,64,64]);
  assert.deepEqual(nativeCliffSyncLevels([1,2,2,2]),[128,128,128,128]);

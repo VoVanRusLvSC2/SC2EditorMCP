@@ -1216,6 +1216,18 @@
       ],
       "facade": [
         {
+          "id": "KorhalSkyScrapersSmall",
+          "scale": 0.9
+        },
+        {
+          "id": "KorhalSkyScrapersMedium",
+          "scale": 0.78
+        },
+        {
+          "id": "KorhalBuilding",
+          "scale": 0.83
+        },
+        {
           "id": "PortCity_BuildingRound",
           "scale": 0.7
         },

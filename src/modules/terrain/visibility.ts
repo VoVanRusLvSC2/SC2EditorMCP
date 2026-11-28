@@ -5,6 +5,9 @@ import type { Point2 } from "./types.js";
  * Preserve all other bits. This is a visual surface flag, not a pathability certificate.
  */
 export const TERRAIN_HIDDEN_BIT = 0x04;
+export const TERRAIN_CLIFF_HOLE_BIT = 0x01;
+/** Editor 5.0.17.98745 Allow/Disallow Foliage changes only this bit. */
+export const TERRAIN_FOLIAGE_BIT = 0x02;
 export class TerrainVisibility {
   readonly width: number;
   readonly height: number;
@@ -25,8 +28,18 @@ export class TerrainVisibility {
   raw(x: number, y: number) { return this.bytes[this.index(x, y)]; }
   hidden(x: number, y: number) { return (this.raw(x, y) & TERRAIN_HIDDEN_BIT) !== 0; }
   setHidden(x: number, y: number, hidden: boolean) {
+    return this.setBit(x, y, TERRAIN_HIDDEN_BIT, hidden);
+  }
+  setCliffHole(x: number, y: number) {
+    return this.setBit(x, y, TERRAIN_CLIFF_HOLE_BIT, true);
+  }
+  foliageAllowed(x: number, y: number) { return (this.raw(x, y) & TERRAIN_FOLIAGE_BIT) !== 0; }
+  setFoliageAllowed(x: number, y: number, allowed: boolean) {
+    return this.setBit(x, y, TERRAIN_FOLIAGE_BIT, allowed);
+  }
+  private setBit(x: number, y: number, bit: number, enabled: boolean) {
     const index = this.index(x, y), before = this.bytes[index];
-    this.bytes[index] = hidden ? before | TERRAIN_HIDDEN_BIT : before & ~TERRAIN_HIDDEN_BIT;
+    this.bytes[index] = enabled ? before | bit : before & ~bit;
     return before !== this.bytes[index];
   }
   atGrid(x: number, y: number) {

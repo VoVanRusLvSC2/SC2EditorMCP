@@ -2,6 +2,8 @@ import {resolveModuleSelection,type ModuleSelection} from '../app/moduleSelectio
 import {formatUiXml} from '../core/uiXmlFormat.js';
 import {registerUiAssetTools} from './uiAssetContracts.js';
 import {createToolServer} from '../app/toolServer.js';
+import type { GalaxyToolkitRuntime } from "../integrations/galaxyToolkit/runtime.js";
+import { compareToolkitLayouts } from "../integrations/galaxyToolkit/layout.js";
 import { APP_TITLE, APP_VERSION } from "../app/version.js";
 import { registerTerrainTools, type TerrainToolContext } from "../modules/terrain/tools.js";
 import { McpServer } from "@modelcontextprotocol/server";
@@ -183,7 +185,7 @@ const layoutOperationSchema = z.discriminatedUnion("op", [
   }),
 ]);
 
-export function createUiServer(workspace: Workspace, schema: SchemaRegistry, cutscene?: CutsceneToolContext, text?: TextToolContext, data?: DataToolContext, browse?: BrowseToolContext, placement?: PlacementToolContext, ai?: AiToolContext, terrain?: TerrainToolContext, includeUi = true, selection: ModuleSelection = resolveModuleSelection()): McpServer {
+export function createUiServer(workspace: Workspace, schema: SchemaRegistry, cutscene?: CutsceneToolContext, text?: TextToolContext, data?: DataToolContext, browse?: BrowseToolContext, placement?: PlacementToolContext, ai?: AiToolContext, terrain?: TerrainToolContext, includeUi = true, selection: ModuleSelection = resolveModuleSelection(), toolkitRuntime?: GalaxyToolkitRuntime): McpServer {
   const server = createToolServer(new McpServer({ name: "sc2editor-mcp", title: APP_TITLE, version: APP_VERSION }), workspace.root, selection);
   if(includeUi)registerUiAssetTools(server,workspace);
 
@@ -776,7 +778,13 @@ export function createUiServer(workspace: Workspace, schema: SchemaRegistry, cut
   server.registerTool("ui.validate", {
     description: "Validate XML, schema types/properties, anchors, states, animations and cross-file references. For image tinting, SC2 uses ColorAdjustMode=Colorize plus AdjustmentColor and a supported BlendMode such as Add; ColorAdjustment and BlendMode=Colorize are invalid.",
     inputSchema: z.object({ file: z.string().min(1) }),
-  }, async ({ file }) => textResult({ file, ...(await workspace.validate(file)) }));
+  }, async ({ file }) => {
+    const [baseline, toolkit] = await Promise.all([
+      workspace.validate(file),
+      toolkitRuntime ? compareToolkitLayouts(toolkitRuntime, workspace, file) : undefined,
+    ]);
+    return textResult({ file, ...baseline, ...(toolkit ? { toolkit } : {}) });
+  });
 
   server.registerTool("ui.diff", {
     description: "Show the current staged minimal diff without writing.",

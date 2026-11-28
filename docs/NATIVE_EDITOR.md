@@ -406,6 +406,23 @@ image, with the Toolkit's experimental coordinate flag. The paused
 custom cutscene renderer is unchanged. Gameplay uses the separate GameToolkit;
 complete ability/presentation acceptance remains open.
 
+Editor 5.0.17.98745 has a dedicated map-export filter profile in local Toolkit
+`1.2.0-rc.1+map-export-filters` (native protocol 16). Set both
+`SC2_NATIVE_MCP_PATH` to that local build and `SC2_NATIVE_TOOLKIT_VERSION`
+to its exact version. The adapter matches the Editor executable SHA-256 and
+checks the original dialog's flag model before use. This is an export-only
+profile. Data Audit is qualified separately.
+On the Bel'Shir/Char test map, the local build verified all four filter
+combinations and produced 1024×896 native PNGs. A region crop retained the
+parent export's filter confirmation. The filter readback verifies model
+visibility, while the region's world-to-image coordinate calibration is
+tracked separately.
+
+Local Toolkit `1.2.0-rc.1+map-export-batch` prioritizes compact regions during
+native map-export model lookup. Select its local executable and exact version
+through the same two environment variables. The adapter still requires the
+exact executable profile, original dialog ownership and matching readback.
+
 Capture results include `contentAssessment`: small pixel statistics flag nearly
 black or uniform images as `needs_review`. `content_detected` still leaves visual
 acceptance unchecked. The heuristic does not infer object identity or certify

@@ -64,3 +64,13 @@ kept local pending a separate publication decision.
 
 License references: [GPLv2](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html),
 [GNU GPL FAQ on additional restrictions](https://www.gnu.org/licenses/gpl-faq.en.html).
+
+## Optional Galaxy Toolkit checkout
+
+The headless adapter loads a separately built
+[Galaxy Toolkit checkout](https://github.com/sc2-arcade-watcher/sc2-galaxy-toolkit/tree/95d1ff82b8e89fb0078c4b8e5e6622271b927b94)
+at the pinned revision. The MCP source contains the adapter and setup script.
+The upstream packages, schema sources, generated schema cache, game data and
+local receipt remain outside the MCP distribution. The source checkout retains
+its upstream notices, including the Talv MIT notice in the
+[VS Code package](https://github.com/sc2-arcade-watcher/sc2-galaxy-toolkit/blob/95d1ff82b8e89fb0078c4b8e5e6622271b927b94/packages/vscode-sc2-galaxy/LICENSE).

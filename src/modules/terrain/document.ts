@@ -1,7 +1,7 @@
 import { scanXml } from "../../core/xmlScanner.js";
 import type { XmlNode } from "../../core/types.js";
 import { waterName } from "./waterCatalog.js";
-import type { Point2, TerrainArea } from "./types.js";
+import type { Point2, TerrainArea, WaterCopyTransform } from "./types.js";
 
 function gridSize(w: number, h: number): number {
   if (
@@ -384,37 +384,53 @@ export class TextureMasks {
 export class SyncTextureInfo {
   readonly width: number;
   readonly height: number;
+  readonly version: number;
   readonly setCount: number;
   readonly names: string[] = [];
   readonly dataOffset: number;
+  private readonly namesOffset: number;
+  private readonly cellStride: number;
   constructor(readonly bytes: Buffer) {
-    header(bytes, "RTXT", 101, 20);
+    if (bytes.length < 16 || bytes.toString("ascii", 0, 4) !== "RTXT")
+      throw new Error("INVALID_RTXT_HEADER");
+    this.version = bytes.readUInt32LE(4);
+    if (this.version !== 100 && this.version !== 101)
+      throw new Error(`UNSUPPORTED_RTXT_VERSION: ${this.version}`);
+
+    const hasBanks = this.version === 101;
+    this.namesOffset = hasBanks ? 20 : 16;
+    this.cellStride = hasBanks ? 8 : 4;
+    if (bytes.length < this.namesOffset) throw new Error("INVALID_RTXT_HEADER");
     this.width = bytes.readUInt32LE(8);
     this.height = bytes.readUInt32LE(12);
-    gridSize(this.width, this.height);
-    this.setCount = bytes.readUInt32LE(16);
+    const cells = gridSize(this.width, this.height);
+    this.setCount = hasBanks ? bytes.readUInt32LE(16) : 1;
     if (this.setCount < 1 || this.setCount > 8)
       throw new Error("SYNC_TEXTURE_SET_COUNT");
-    let off = 20;
-    for (let i = 0; i < this.setCount * 8; i++) {
-      const end = bytes.indexOf(0, off);
-      if (end < 0 || end - off > 4096) throw new Error("SYNC_TEXTURE_NAME");
-      this.names.push(bytes.toString("utf8", off, end));
-      off = end + 1;
+
+    let offset = this.namesOffset;
+    for (let slot = 0; slot < this.setCount * 8; slot++) {
+      const end = bytes.subarray(offset, offset + 4097).indexOf(0);
+      if (end < 0) throw new Error("SYNC_TEXTURE_NAME");
+      this.names.push(bytes.toString("utf8", offset, offset + end));
+      offset += end + 1;
     }
-    this.dataOffset = off;
-    if (bytes.length !== off + this.width * this.height * 8)
+    this.dataOffset = offset;
+    if (bytes.length !== offset + cells * this.cellStride)
       throw new Error("SYNC_TEXTURE_SIZE_MISMATCH");
+  }
+  cellOffset(x: number, y: number) {
+    return this.dataOffset + (y * this.width + x) * this.cellStride;
+  }
+  bankAt(x: number, y: number) {
+    return this.version === 100 ? 0 : this.bytes.readUInt8(this.cellOffset(x, y) + 4);
   }
   set(x: number, y: number, index: number) {
     if (!Number.isInteger(index) || index < 0 || index >= this.names.length)
       throw new Error("SYNC_TEXTURE_INDEX");
-    const off = this.dataOffset + (y * this.width + x) * 8;
-    this.bytes.writeUInt32LE(
-      ((this.bytes.readUInt32LE(off) & 0xffffff00) | (index % 8)) >>> 0,
-      off,
-    );
-    this.bytes.writeUInt8(Math.floor(index / 8), off + 4);
+    const off = this.cellOffset(x, y);
+    this.bytes.writeUInt8(index % 8, off);
+    if (this.version === 101) this.bytes.writeUInt8(Math.floor(index / 8), off + 4);
   }
   rename(replacements: Array<{ slot: number; texture: string }>): Buffer {
     const names = [...this.names];
@@ -423,12 +439,22 @@ export class SyncTextureInfo {
       names[r.slot] = r.texture;
     }
     return Buffer.concat([
-      this.bytes.subarray(0, 20),
+      this.bytes.subarray(0, this.namesOffset),
       ...names.map((n) => Buffer.from(n + "\0")),
       this.bytes.subarray(this.dataOffset),
     ]);
   }
 }
+/** Original Editor 5.0.17.98745 water brush writes 4×4 blocks. */
+export const WATER_CELL_SIZE = 4;
+type WaterRectangle = Extract<TerrainArea, {type: "rectangle"}>;
+
+function waterIntersection(first: WaterRectangle, second: WaterRectangle): WaterRectangle | undefined {
+  const minX = Math.max(first.minX, second.minX), minY = Math.max(first.minY, second.minY);
+  const maxX = Math.min(first.maxX, second.maxX), maxY = Math.min(first.maxY, second.maxY);
+  if (minX < maxX && minY < maxY) return {type: "rectangle", minX, minY, maxX, maxY};
+}
+
 export class WaterEntries {
   readonly version: number;
   readonly count: number;
@@ -455,7 +481,7 @@ export class WaterEntries {
     // Only the flat v110 table profile is editable; nonzero native body sections stay opaque.
     this.coverageKnown = this.simple && this.records().every(r =>
       r.rawFloats.every(Number.isFinite) && r.rawFloats[2] > r.rawFloats[0] && r.rawFloats[3] > r.rawFloats[1] &&
-      r.rawFloats.every(v => Number.isInteger(v / 8)));
+      r.rawFloats.every(v => Number.isInteger(v / WATER_CELL_SIZE)));
   }
   private records() {
     return Array.from({ length: this.simple ? this.count : 0 }, (_, index) => {
@@ -489,12 +515,80 @@ export class WaterEntries {
       version: this.version,
     };
   }
+  private coverage(area: WaterRectangle) {
+    if (!this.coverageKnown) throw new Error("WATER_BODY_WRITER_UNAVAILABLE: unsupported native body or flat table profile");
+    const width = (area.maxX - area.minX) / WATER_CELL_SIZE;
+    const height = (area.maxY - area.minY) / WATER_CELL_SIZE;
+    const tiles = new Array<string | undefined>(width * height).fill(undefined);
+    const entries = this.list().entries.flatMap(record => {
+      const clipped = waterIntersection(record.area!, area);
+      if (!clipped) return [];
+      for (let y = clipped.minY; y < clipped.maxY; y += WATER_CELL_SIZE)
+        for (let x = clipped.minX; x < clipped.maxX; x += WATER_CELL_SIZE) {
+          const index = ((y - area.minY) / WATER_CELL_SIZE) * width + (x - area.minX) / WATER_CELL_SIZE;
+          if (tiles[index] !== undefined) throw new Error("WATER_COPY_AMBIGUOUS_OVERLAP");
+          tiles[index] = record.template;
+        }
+      return [{...record, area: record.area!, clipped}];
+    });
+    return {tiles, entries, width, height};
+  }
+  templatesWithin(area: WaterRectangle) {
+    return new Set(this.coverage(area).entries.map(record => record.template));
+  }
+  copyRegion(donor: WaterEntries, source: WaterRectangle, destination: WaterRectangle, transform: WaterCopyTransform) {
+    const from = donor.coverage(source), into = this.coverage(destination);
+    const flipX = transform === "flip_x", flipY = transform === "flip_y";
+    if (from.tiles.every((template, index) => {
+      const row = Math.floor(index / from.width), column = index % from.width;
+      const y = flipY ? from.height - 1 - row : row;
+      const x = flipX ? from.width - 1 - column : column;
+      return template === into.tiles[y * from.width + x];
+    })) return this.bytes;
+
+    const row = (table: WaterEntries, index: number) => table.bytes.subarray(32 + index * 56, 88 + index * 56);
+    const cropped = (bytes: Buffer, area: WaterRectangle) => {
+      const result = Buffer.from(bytes);
+      [area.minX, area.minY, area.maxX, area.maxY].forEach((value, axis) => result.writeFloatLE(value, 40 + 4 * axis));
+      return result;
+    };
+    const cuts = new Map(into.entries.map(record => [record.index, record]));
+    const rows: Buffer[] = [];
+    for (let index = 0; index < this.count; index++) {
+      const bytes = row(this, index), cut = cuts.get(index);
+      if (!cut) {
+        rows.push(bytes);
+        continue;
+      }
+      const a = cut.area, c = cut.clipped;
+      function retain(minX: number, minY: number, maxX: number, maxY: number) {
+        if (minX < maxX && minY < maxY) rows.push(cropped(bytes, {type: "rectangle", minX, minY, maxX, maxY}));
+      }
+      retain(a.minX, a.minY, a.maxX, c.minY);
+      retain(a.minX, c.maxY, a.maxX, a.maxY);
+      retain(a.minX, c.minY, c.minX, c.maxY);
+      retain(c.maxX, c.minY, a.maxX, c.maxY);
+    }
+    const x = (value: number) => flipX ? destination.minX + source.maxX - value : destination.minX + value - source.minX;
+    const y = (value: number) => flipY ? destination.minY + source.maxY - value : destination.minY + value - source.minY;
+    for (const {index, clipped} of from.entries) rows.push(cropped(row(donor, index), {
+      type: "rectangle",
+      minX: x(flipX ? clipped.maxX : clipped.minX),
+      minY: y(flipY ? clipped.maxY : clipped.minY),
+      maxX: x(flipX ? clipped.minX : clipped.maxX),
+      maxY: y(flipY ? clipped.minY : clipped.maxY),
+    }));
+    if (rows.length > 100000) throw new Error("WATER_ENTRY_LIMIT");
+    const header = Buffer.from(this.bytes.subarray(0, 32));
+    header.writeUInt32LE(rows.length, 8);
+    return Buffer.concat([header, ...rows]);
+  }
   edit(kind: "create" | "update" | "remove", index: number, area?: Extract<TerrainArea, { type: "rectangle" }>, template?: string): Buffer {
     if (!this.coverageKnown) throw new Error("WATER_BODY_WRITER_UNAVAILABLE: unsupported native body or flat table profile");
     if (!Number.isInteger(index) || index < 0 || (kind !== "create" || !template) && index >= this.count)
       throw new Error("WATER_INDEX_OUT_OF_RANGE");
-    if (area && (![area.minX,area.minY,area.maxX,area.maxY].every(v => Number.isFinite(v) && Number.isInteger(v/8)) || area.maxX <= area.minX || area.maxY <= area.minY))
-      throw new Error("WATER_RECTANGLE_REQUIRES_8_CELL_GRID");
+    if (area && (![area.minX,area.minY,area.maxX,area.maxY].every(v => Number.isInteger(v / WATER_CELL_SIZE)) || area.maxX <= area.minX || area.maxY <= area.minY))
+      throw new Error("WATER_RECTANGLE_REQUIRES_4_CELL_GRID");
     if (kind !== "remove" && !area) throw new Error("WATER_RECTANGLE_REQUIRED");
     if(kind !== "remove" && area && this.records().some(r => (kind === "create" || r.index !== index) &&
       area.minX < r.rawFloats[2] && area.maxX > r.rawFloats[0] && area.minY < r.rawFloats[3] && area.maxY > r.rawFloats[1]))

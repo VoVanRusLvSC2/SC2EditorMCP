@@ -76,7 +76,11 @@ test("legacy export recognizes lowercase components and checks RTXT and MapInfo 
   mapInfo.writeUInt32LE(38, 4);
   mapInfo.writeUInt32LE(size - 1, 16);
   mapInfo.writeUInt32LE(size - 1, 20);
-  const rtxt = Buffer.alloc(139 + (size - 1) ** 2 * 4);
+  const textureNames = Buffer.from(
+    Array.from({ length: 8 }, (_, index) => "SyntheticTexture" + index).join("\0") + "\0",
+  );
+  const rtxt = Buffer.alloc(16 + textureNames.length + (size - 1) ** 2 * 4);
+  textureNames.copy(rtxt, 16);
   rtxt.write("RTXT", "ascii");
   rtxt.writeUInt32LE(100, 4);
   rtxt.writeUInt32LE(size - 1, 8);

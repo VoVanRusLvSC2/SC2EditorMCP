@@ -3,6 +3,7 @@ import {spawn} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
+import './test-storage.mjs';
 const project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const value=name=>{const i=process.argv.indexOf(name);return i<0?undefined:process.argv[i+1];};
 const manifests=process.argv.flatMap((arg,i)=>arg==='--manifest'?[process.argv[i+1]]:[]);

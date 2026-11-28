@@ -1,6 +1,20 @@
 import { scanXml } from "../../core/xmlScanner.js";
 import type { XmlNode } from "../../core/types.js";
+import type { LightingRegionIndex } from "./lightingMap.js";
 const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll("'", "&apos;");
+type LightColor = [number, number, number];
+export interface LightingRegionPatch {
+    index: LightingRegionIndex;
+    useDefault?: boolean;
+    ambientColor?: LightColor;
+    specularColor?: LightColor;
+    specularMultiplier?: number;
+    directional?: Array<{
+        index: "Key" | "Fill" | "Back";
+        color?: LightColor;
+        intensity?: number;
+    }>;
+}
 export interface LightingPatch {
     timePerDay?: string;
     timePerLoop?: string;
@@ -20,6 +34,7 @@ export interface LightingPatch {
     ];
     exposure?: number;
     whitePoint?: number;
+    regions?: LightingRegionPatch[];
     directional?: Array<{
         index: "Key" | "Fill" | "Back";
         color?: [
@@ -65,10 +80,16 @@ export class LightingCatalog {
     list() {
         return this.objects().filter(n => n.attrs.id).map(n => ({ id: n.attrs.id, parent: n.attrs.parent,
             lighting: this.values(n).Lighting,
+            regionMap: this.values(n).LightingRegionMap,
             cycle: { timePerDay: this.values(n).TimePerDay, timePerLoop: this.values(n).TimePerLoop, timeStart: this.values(n).TimeStart, events: this.parsed.nodes.filter(e => e.parentId === n.id && e.tag === "TimeEventArray").map(e => this.values(e)) },
             states: this.parsed.nodes.filter(c => c.parentId === n.id && c.tag === "ToDInfoArray").map((c, i) => ({ ...this.values(c), AmbientColor: this.values(c).AmbientColor, index: c.attrs.index ?? String(i),
                 parameters: this.parsed.nodes.filter(p => p.parentId === c.id && p.tag === "Param").map(p => ({ ...p.attrs })),
-                directional: this.parsed.nodes.filter(p => p.parentId === c.id && p.tag === "DirectionalLight").map(p => this.values(p))
+                directional: this.parsed.nodes.filter(p => p.parentId === c.id && p.tag === "DirectionalLight").map(p => this.values(p)),
+                regions: this.parsed.nodes.filter(p => p.parentId === c.id && p.tag === "LightRegions").map((region, index) => ({
+                    ...this.values(region), index: region.attrs.index ?? String(index),
+                    diffuse: this.parsed.nodes.filter(p => p.parentId === region.id && (p.tag === "DiffuseColor" || p.tag === "DiffuseMultiplier"))
+                        .map(p => ({ field: p.tag, ...this.values(p) })),
+                })),
             })) }));
     }
     private insert(n: XmlNode, text: string) { return n.selfClosing ? this.source.slice(0, n.startTagEnd - 2) + `>${text}</${n.tag}>` + this.source.slice(n.end) : this.source.slice(0, n.endTagStart) + text + this.source.slice(n.endTagStart); }
@@ -80,6 +101,51 @@ export class LightingCatalog {
         throw new Error("LIGHTING_REPARENT_UNSUPPORTED"); return n ? this.source : this.insert(this.root, `<${this.tag} id="${esc(id)}"${parent ? ` parent="${esc(parent)}"` : ""}/>`); }
     bind(id: string, light: string) { const c = new LightingCatalog(this.ensure(id), "CTerrain"), n = c.objects().find(n => n.attrs.id === id)!; const fields = c.parsed.nodes.filter(f => f.parentId === n.id && f.tag === "Lighting"); if (fields.length > 1 || (fields.length && n.attrs.Lighting !== undefined))
         throw new Error("AMBIGUOUS_TERRAIN_LIGHTING"); const result = fields.length ? c.attr(fields[0], "value", light) : n.attrs.Lighting !== undefined ? c.attr(n, "Lighting", light) : c.insert(n, `<Lighting value="${esc(light)}"/>`); return [...result].some(ch => ch.charCodeAt(0) > 127) ? result.replace(/encoding=("|')us-ascii\1/i, 'encoding="utf-8"') : result; }
+    private uniqueChild(parent: XmlNode, tag: string, index: string, fallback?: string) {
+        const children = this.parsed.nodes.filter(n => n.parentId === parent.id && n.tag === tag);
+        const matches = children.filter((n, ordinal) => (n.attrs.index ?? fallback ?? String(ordinal)) === index);
+        if (matches.length > 1) throw Error(`AMBIGUOUS_LIGHTING_INDEX: ${tag}[${index}]`);
+        return matches[0];
+    }
+    private patchRegions(id: string, stateIndex: number, patches: LightingRegionPatch[]) {
+        let source = this.source;
+        const find = () => {
+            const catalog = new LightingCatalog(source, "CLight");
+            const light = catalog.objects().find(n => n.attrs.id === id)!;
+            return { catalog, light, state: catalog.uniqueChild(light, "ToDInfoArray", String(stateIndex), "0") };
+        };
+        let current = find();
+        if (!current.state) source = current.catalog.insert(current.light, `<ToDInfoArray index="${stateIndex}"/>`);
+        for (const region of patches) {
+            const index = String(region.index);
+            current = find();
+            if (!current.catalog.uniqueChild(current.state, "LightRegions", index))
+                source = current.catalog.insert(current.state, `<LightRegions index="${index}"/>`);
+            for (const [field, value] of Object.entries({
+                UseDefault: region.useDefault === undefined ? undefined : region.useDefault ? "1" : "0",
+                AmbientColor: region.ambientColor?.join(","),
+                SpecularColor: region.specularColor?.join(","),
+                SpecularMultiplier: region.specularMultiplier?.toString(),
+            })) {
+                if (value === undefined) continue;
+                const { catalog, state } = find();
+                source = catalog.field(catalog.uniqueChild(state, "LightRegions", index), field, value);
+            }
+            for (const light of region.directional ?? []) for (const [field, value] of Object.entries({
+                DiffuseColor: light.color?.join(","),
+                DiffuseMultiplier: light.intensity?.toString(),
+            })) {
+                if (value === undefined) continue;
+                const { catalog, state } = find();
+                const node = catalog.uniqueChild(state, "LightRegions", index);
+                const child = catalog.uniqueChild(node, field, light.index);
+                source = child
+                    ? catalog.attr(child, "value", value)
+                    : catalog.insert(node, `<${field} index="${light.index}" value="${esc(value)}"/>`);
+            }
+        }
+        return source;
+    }
     patch(p: LightingPatch) {
         let result = this.ensure(p.id, p.parent);
         for (const [key, value] of Object.entries({ TimePerDay: p.timePerDay, TimePerLoop: p.timePerLoop, TimeStart: p.timeStart })) {
@@ -153,6 +219,8 @@ export class LightingCatalog {
                 result = c.field(node, key, value);
             }
         }
+        if (p.regions?.length)
+            result = new LightingCatalog(result, "CLight").patchRegions(p.id, p.stateIndex ?? 0, p.regions);
         if ([...result].some(c => c.charCodeAt(0) > 127))
             result = result.replace(/encoding=("|')us-ascii\1/i, 'encoding="utf-8"');
         new LightingCatalog(result, "CLight");

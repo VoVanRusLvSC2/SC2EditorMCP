@@ -8,7 +8,7 @@ import { bytesHash, type ByteOptions } from "../../core/binaryTransactions.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import { archiveBackendAvailable, archiveMetadataFile, directoryManifest, extractArchive, inspectArchive, packArchive, safeArchivePath, type DirectoryEntry } from "../../archive/archiveAdapter.js";
 import { TerrainWorkspace } from "../terrain/workspace.js";
-import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
+import { SyncTextureInfo } from "../terrain/document.js";
 import { legacyMapInfoPrefix, MapInfoDocument, type MapInfoPatch } from "./mapInfo.js";
 import { PlacementDocument } from "../placement/document.js";
 import { terrainPlanSchema } from "../terrain/schemas.js";
@@ -97,21 +97,18 @@ export class MapWorkspace {
     if("nativeIntegrity" in terrain && terrain.nativeIntegrity) issues.push(...terrain.nativeIntegrity.issues);
     if("nativeLoad" in terrain && terrain.nativeLoad) issues.push(...terrain.nativeLoad.issues);
     const cells = (mapInfo ?? legacyMapInfo)?.cells;
-    let terrainVertices = terrain.dimensions?.vertices;
-    if (legacyMapInfo && "error" in terrain && terrain.error === "UNSUPPORTED_RTXT_VERSION: 100") {
-      try {
-        const descriptor = new TerrainDescriptor(decodeUtf8(await read("t3Terrain.xml"), "t3Terrain.xml"));
-        const heights = new HeightMap(await read("t3HeightMap"), descriptor);
-        const syncTextures = await read("t3SyncTextureInfo");
-        const width = heights.width - 1, height = heights.height - 1;
-        if (syncTextures.length !== 139 + width * height * 4 ||
-            syncTextures.toString("ascii", 0, 4) !== "RTXT" ||
-            syncTextures.readUInt32LE(4) !== 100 ||
-            syncTextures.readUInt32LE(8) !== width || syncTextures.readUInt32LE(12) !== height)
-          throw Error("RTXT_V100_DIMENSIONS_OR_LENGTH_MISMATCH");
-        terrainVertices = [heights.width, heights.height];
-      } catch (error) {
-        issues.push({ severity: "error", code: "LEGACY_TERRAIN_INVALID", message: String(error) });
+    const terrainVertices = terrain.dimensions?.vertices;
+    if (legacyMapInfo) {
+      const bytes = await read("t3SyncTextureInfo");
+      if (bytes.length >= 8 && bytes.toString("ascii", 0, 4) === "RTXT" &&
+          bytes.readUInt32LE(4) === 100) {
+        try {
+          const textures = new SyncTextureInfo(bytes);
+          if (textures.width !== legacyMapInfo.cells[0] || textures.height !== legacyMapInfo.cells[1])
+            throw Error("Legacy texture grid disagrees with MapInfo");
+        } catch {
+          issues.push({ severity: "error", code: "LEGACY_TERRAIN_INVALID", message: "RTXT_V100_DIMENSIONS_OR_LENGTH_MISMATCH" });
+        }
       }
     }
     if(cells && terrainVertices) {
@@ -119,8 +116,7 @@ export class MapWorkspace {
     }
     issues.push({ severity:"warning",code:"OFFLINE_VALIDATION_ONLY",message:"DocumentHeader payload, player/variant semantics and engine acceptance remain unverified" });
     const legacyExportReady = !!legacyMapInfo && !!terrainVertices && issues.every((issue) =>
-      issue.severity !== "error" || issue.code === "MAPINFO_INVALID" ||
-      (issue.code === "TERRAIN_INVALID" && issue.message === "UNSUPPORTED_RTXT_VERSION: 100"));
+      issue.severity !== "error" || issue.code === "MAPINFO_INVALID");
     return { directory,files,mapInfo,legacyMapInfo,legacyExportReady,components,terrain,issues,
       valid:!issues.some(i => i.severity === "error"),stagedFiles:[...this.workspace.draftFiles(),...this.workspace.binary.draftFiles()],
       validationScope:"Known MapInfo core prefix, required document roots, terrain parsers and file manifest; not complete engine semantics",

@@ -1,12 +1,20 @@
 import {editNativeGeometry,type NativeGeometryCoverage} from './nativeGeometry.js';
-import { TerrainVisibility } from "./visibility.js";
+import {MAX_NATIVE_CLIFF_LEVEL} from './cliffProfile.js';
+import { TERRAIN_CLIFF_HOLE_BIT, TerrainVisibility } from "./visibility.js";
 import {repairLegacyTerrainLoadContract} from './loadContract.js';
 import type { HeightSetResult, TerrainArea, TerrainIssue, TerrainOperation } from "./types.js";
 import { componentListWithGameData, gameDataIndexWithCatalog } from "../data/catalogRegistration.js";
 import { LightingCatalog } from "./lighting.js";
+import { lightingMapFile, paintLightingMap } from "./lightingMap.js";
 import { WaterCatalog } from "./waterCatalog.js";
 import { areaBounds, areaWeight, valueNoise } from "./geometry.js";
 import { materialPatternWeight, selectTerrainMaterial } from "./materialPattern.js";
+import { copyTextureRegion } from "./textureCopy.js";
+import { generateFoliage, paintFoliage } from "./foliage.js";
+import { copyWaterRegion } from "./waterCopy.js";
+import { copyGeometryRegion } from "./geometryCopy.js";
+import { placeDigSite } from "./cliffDoodad.js";
+import {copyCellMasks, editPaintedCreep, editPaintedVision, editPaintedPathing, creepFiles, visionFiles, pathingFiles} from "./paintedCellMasks.js";
 import {
   HeightMap,
   SyncHeightMap,
@@ -28,6 +36,7 @@ export const TERRAIN_COMPONENTS = [
   "t3Water",
   "Base.SC2Data/GameData/WaterData.xml",
   "Base.SC2Data/GameData/LightData.xml",
+  lightingMapFile,
   "Base.SC2Data/GameData/TerrainData.xml",
   "Base.SC2Data/GameData.xml",
   "ComponentList.SC2Components",
@@ -35,10 +44,9 @@ export const TERRAIN_COMPONENTS = [
   "t3FluffDoodad",
   "PaintedPathingLayer",
   "PaintedCreepLayer",
-  "CellAttribute_Pnp",
-  "CellAttribute_Pnb",
-  "CellAttribute_Pcl",
-  "CellAttribute_Pgr",
+  ...Object.values(pathingFiles),
+  ...Object.values(visionFiles),
+  ...Object.values(creepFiles),
   "t3SyncPathingInfo",
   "Terrain",
 ] as const;
@@ -117,6 +125,11 @@ function bounded(area: TerrainArea, state: TerrainState): void {
   )
     throw new Error("TERRAIN_AREA_OUT_OF_BOUNDS");
 }
+function registerWaterCatalog(sources: Map<string, Buffer>) {
+  const index = "Base.SC2Data/GameData.xml", manifest = "ComponentList.SC2Components";
+  sources.set(index, Buffer.from(gameDataIndexWithCatalog(sources.get(index)?.toString("utf8") ?? "", "GameData/WaterData.xml")));
+  sources.set(manifest, Buffer.from(componentListWithGameData(sources.get(manifest)?.toString("utf8") ?? "")));
+}
 interface GridBounds {
   minX: number;
   minY: number;
@@ -187,9 +200,17 @@ export function applyOperations(
   operations: TerrainOperation[],
   maxSlope?: number,
   touches?:TerrainTouches,
+  regionDonors?: ReadonlyMap<string, TerrainState>,
 ) {
   const initial = Buffer.from(state.heights.bytes);
   const originalHeights = new HeightMap(initial, state.descriptor);
+  let requestedCliffLevel = 3;
+  for (const op of operations) {
+    const level = op.op === 'cliff.paint' ? op.parameters.level : op.op === 'ramp.create' ? Number(op.parameters.lowerLevel ?? 1) + 1 : undefined;
+    if (typeof level === 'number' && Number.isInteger(level) && level <= MAX_NATIVE_CLIFF_LEVEL) {
+      requestedCliffLevel = Math.max(requestedCliffLevel, level);
+    }
+  }
   const originalMasks = state.masks
     ? Buffer.from(state.masks.bytes)
     : undefined;
@@ -238,6 +259,37 @@ export function applyOperations(
     continue;
   }
   if ("area" in op && op.area) bounded(op.area, state);
+  if (op.op === "vision.paint" || op.op === "vision.fill") {
+    editPaintedVision(state, op);
+    continue;
+  }
+  if (op.op === "creep.paint" || op.op === "creep.fill") {
+    editPaintedCreep(state, op);
+    continue;
+  }
+  if (op.op === "pathing.brush" || op.op === "pathing.fill_region") {
+    editPaintedPathing(state, op);
+    continue;
+  }
+  if (op.op === "foliage.paint") {
+    paintFoliage(state, op);
+    continue;
+  }
+  if (op.op === "foliage.generate") {
+    generateFoliage(state, op);
+    continue;
+  }
+  if (op.op === "vision.copy_region" || op.op === "creep.copy_region" || op.op === "pathing.copy_region") {
+    const donor = op.donorDirectory === undefined ? state : regionDonors?.get(op.donorDirectory);
+    const [kind, files] = ({
+      "vision.copy_region": ["VISION", visionFiles],
+      "creep.copy_region": ["CREEP", creepFiles],
+      "pathing.copy_region": ["PATHING", pathingFiles],
+    } as const)[op.op];
+    if (!donor) throw new Error(`${kind}_COPY_DONOR_REQUIRED`);
+    copyCellMasks(state, donor, op, files, kind);
+    continue;
+  }
   if (op.op === "surface.hide" || op.op === "surface.show") {
     const visibility = state.visibility;
     if (!visibility)
@@ -265,7 +317,15 @@ export function applyOperations(
     continue;
   }
   if (op.op === "stamp.apply") throw new Error("STAMP_REQUIRES_WORKSPACE_RESOLUTION");
+  if (op.op === "cliff_doodad.place") {
+    if (operations.length !== 1) throw Error("CLIFF_DOODAD_PLACEMENT_MUST_BE_STANDALONE");
+    if (placeDigSite(state, op.center))
+      issues.push({severity: "warning", code: "NATIVE_NAVIGATION_NOT_REBUILT",
+        message: "The shaft and cutout are saved together. Engine navigation requires separate verification."});
+    continue;
+  }
   if (
+    op.op === "geometry.copy_region" ||
     op.op === "cliff.paint" ||
     op.op === "cliff.repair" ||
     op.op === "ramp.create" ||
@@ -273,7 +333,11 @@ export function applyOperations(
     op.op === "ramp.repair"
   ) {
     flushHeightSync();
-    editNativeGeometry(state, op, touches?.nativeGeometry?.bind(touches));
+    if (op.op === "geometry.copy_region") {
+      const donor = op.donorDirectory === undefined ? state : regionDonors?.get(op.donorDirectory);
+      if (!donor) throw new Error("GEOMETRY_COPY_DONOR_REQUIRED");
+      if (!copyGeometryRegion(state, donor, op)) continue;
+    } else editNativeGeometry(state, op, touches?.nativeGeometry?.bind(touches), requestedCliffLevel);
     nativeGeometryTouched = true;
     if (!issues.some((i) => i.code === "NATIVE_NAVIGATION_NOT_REBUILT"))
       issues.push({
@@ -287,7 +351,7 @@ export function applyOperations(
   }
   if (op.op === "pathing.paint")
     throw new Error(
-      "NATIVE_TERRAIN_OPERATION_UNAVAILABLE: use terrain.pathing.paint or terrain.modkit.plan for CellAttribute masks",
+      "NATIVE_TERRAIN_OPERATION_UNAVAILABLE: use pathing.brush in a terrain plan, or terrain.modkit.plan for raw CellAttribute masks",
     );
   if (op.op === "palette.update") {
     if (!state.syncTextures) throw new Error("SYNC_TEXTURE_COMPONENT_REQUIRED");
@@ -297,6 +361,11 @@ export function applyOperations(
     state.descriptor = new TerrainDescriptor(source);
     state.heights = new HeightMap(state.heights.bytes, state.descriptor);
     state.syncTextures = new SyncTextureInfo(state.sources.get("t3SyncTextureInfo")!);
+    continue;
+  }
+  if (op.op === "lighting.region_paint") {
+    const next = paintLightingMap(state.descriptor, state.sources.get(lightingMapFile), op.area, op.region, op.blend, op.strength);
+    if (next) state.sources.set(lightingMapFile, next);
     continue;
   }
   if (op.op === "lighting.assign" || op.op === "lighting.preset") {
@@ -358,28 +427,19 @@ export function applyOperations(
     const next = new WaterCatalog(source).patch(op, true);
     state.waterCatalog = new WaterCatalog(next);
     state.sources.set("Base.SC2Data/GameData/WaterData.xml", Buffer.from(next));
-    state.sources.set(
-      "Base.SC2Data/GameData.xml",
-      Buffer.from(
-        gameDataIndexWithCatalog(
-          state.sources.get("Base.SC2Data/GameData.xml")?.toString("utf8") ?? "",
-          "GameData/WaterData.xml",
-        ),
-      ),
-    );
-    state.sources.set(
-      "ComponentList.SC2Components",
-      Buffer.from(
-        componentListWithGameData(
-          state.sources.get("ComponentList.SC2Components")?.toString("utf8") ?? "",
-        ),
-      ),
-    );
+    registerWaterCatalog(state.sources);
     issues.push({
       severity: "warning",
       code: "WATER_MATERIAL_SHARED",
       message: `CWater ${op.id} settings affect all rectangles using this template; use a new id with parent for isolated settings.`,
     });
+    continue;
+  }
+  if (op.op === "water.copy_region") {
+    const donor = op.donorDirectory === undefined ? state : regionDonors?.get(op.donorDirectory);
+    if (!donor) throw new Error("WATER_COPY_DONOR_REQUIRED");
+    if (copyWaterRegion(state, donor, op) && op.donorDirectory !== undefined && state.waterCatalog)
+      registerWaterCatalog(state.sources);
     continue;
   }
   if (op.op === "water.create" || op.op === "water.update" || op.op === "water.remove") {
@@ -398,28 +458,7 @@ export function applyOperations(
           : state.water.edit("update", op.index, op.area, op.template);
     state.sources.set("t3Water", bytes);
     state.water = new WaterEntries(bytes);
-    if (
-      op.op !== "water.remove" &&
-      state.sources.get("Base.SC2Data/GameData/WaterData.xml")?.length
-    ) {
-      state.sources.set(
-        "Base.SC2Data/GameData.xml",
-        Buffer.from(
-          gameDataIndexWithCatalog(
-            state.sources.get("Base.SC2Data/GameData.xml")?.toString("utf8") ?? "",
-            "GameData/WaterData.xml",
-          ),
-        ),
-      );
-      state.sources.set(
-        "ComponentList.SC2Components",
-        Buffer.from(
-          componentListWithGameData(
-            state.sources.get("ComponentList.SC2Components")?.toString("utf8") ?? "",
-          ),
-        ),
-      );
-    }
+    if (op.op !== "water.remove" && state.waterCatalog) registerWaterCatalog(state.sources);
     issues.push({
       severity: "warning",
       code: "WATER_TEMPLATE_LEVEL",
@@ -583,8 +622,15 @@ export function applyOperations(
       }
     continue;
   }
+  if (op.op === "texture.copy_region") {
+    const donor = op.donorDirectory === undefined ? state : regionDonors?.get(op.donorDirectory);
+    if (!donor) throw new Error("TEXTURE_COPY_DONOR_REQUIRED");
+    textureBounds = unionBounds(textureBounds, copyTextureRegion(state, donor, op, touches));
+    textureTouched = true;
+    continue;
+  }
   if (op.op.startsWith("texture.")) {
-    const operation = op as Extract<TerrainOperation, { op: `texture.${string}` }>;
+    const operation = op as Extract<TerrainOperation, { op: `texture.${string}`; area: TerrainArea }>;
     const masks = state.masks;
     if (!masks || !state.syncTextures) throw new Error("TEXTURE_COMPONENTS_REQUIRED");
     textureTouched = true;
@@ -597,6 +643,12 @@ export function applyOperations(
     );
     const previous =
       operation.op === "texture.smooth" ? new TextureMasks(Buffer.from(masks.bytes)) : undefined;
+    const flags = state.visibility;
+    const cliffGrid = state.sources.get("t3SyncCliffLevel");
+    const canPaintLevelZero = !!flags && state.descriptor.version === 115 &&
+      cliffGrid?.length === 32 + flags.width * flags.height * 2 &&
+      cliffGrid.toString("ascii", 0, 4) === "CLIF" && cliffGrid.readUInt32LE(4) === 100 &&
+      cliffGrid.readUInt32LE(8) === flags.width && cliffGrid.readUInt32LE(12) === flags.height;
     for (let y = bounds.minY; y <= bounds.maxY; y++)
       for (let x = bounds.minX; x <= bounds.maxX; x++) {
         const gx = (x + 0.5) / 8,
@@ -615,14 +667,26 @@ export function applyOperations(
           weight *= materialPatternWeight(p, operation.pattern);
         if (!weight) continue;
         const sample = state.heights.sample(p);
-        if (
-          sample.mask === 0 ||
-          state.visibility?.atGrid(
-            (p.x - state.descriptor.offset[0]) / state.descriptor.scale[0],
-            (p.y - state.descriptor.offset[1]) / state.descriptor.scale[1],
-          )
-        )
-          continue;
+        const cellX = Math.floor(gx), cellY = Math.floor(gy);
+        if (flags?.hidden(cellX, cellY)) continue;
+        if (sample.mask === 0) {
+          if (!canPaintLevelZero) continue;
+          const cliffHole = !!(flags.raw(cellX, cellY) & TERRAIN_CLIFF_HOLE_BIT);
+          if (cliffHole) {
+            // The native 2x2 cliff mesh replaces the height-map surface but
+            // samples its textures along the lower skirt. Keep the authored
+            // color continuous across mixed level-zero tiles.
+            const tileX = cellX & ~1, tileY = cellY & ~1;
+            if (tileX + 2 >= state.heights.width || tileY + 2 >= state.heights.height) continue;
+            const levels = [
+              state.heights.mask(tileX, tileY), state.heights.mask(tileX + 2, tileY),
+              state.heights.mask(tileX, tileY + 2), state.heights.mask(tileX + 2, tileY + 2),
+            ];
+            if (!levels.includes(0) || levels.every(level => level === 0)) continue;
+          } else if (cliffGrid.readUInt16LE(32 + (cellY * flags.width + cellX) * 2) !== 0) {
+            continue;
+          }
+        }
         touches?.texture(x, y);
         const set = state.descriptor.blockSet(gx, gy);
         if (!Number.isInteger(set) || set < 0 || set >= state.syncTextures.setCount)
@@ -674,6 +738,20 @@ export function applyOperations(
   }
 }
   flushHeightSync();
+  if (state.sources.get("PaintedCreepLayer")?.length && operations.some(op => op.op.startsWith("creep."))) {
+    issues.push({
+      severity: "warning",
+      code: "LEGACY_PAINTED_CREEP_PRESERVED",
+      message: "The archive also contains a legacy PaintedCreepLayer. This plan edits the two current CellAttribute masks. Check the combined result in the Editor.",
+    });
+  }
+  if (state.sources.get("PaintedPathingLayer")?.length && operations.some(op => op.op.startsWith("pathing."))) {
+    issues.push({
+      severity: "warning",
+      code: "LEGACY_PAINTED_PATHING_PRESERVED",
+      message: "The archive also contains a legacy PaintedPathingLayer. This plan edits the current CellAttribute masks. Check the combined result in the Editor.",
+    });
+  }
   let changedVertices = 0,
     changedTexturePixels = 0;
   if (heightTouched || nativeGeometryTouched) {

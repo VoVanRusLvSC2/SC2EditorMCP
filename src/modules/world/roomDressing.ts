@@ -1049,6 +1049,16 @@ export function createRoomDresser(
         );
         await fit(key, index, clearGround, roomShape, "secondary", choices);
       }
+      const facades = paletteSlots.facade;
+      if (facades?.length && ["frontage", "sorting", "power"].includes(passport.activity)) {
+        const entry = new Set(space.openings.map(({ side }) => side));
+        const rear = clearGround.filter(({ side }) => !entry.has(side));
+        for (let i = 0; i < (passport.activity === "frontage" ? 2 : 1); i++) {
+          const used = new Set(fitted.filter(({ slot }) => slot === "facade").map(({ actor }) => actor));
+          const options = [...facades].sort((a, b) => Number(used.has(a.id)) - Number(used.has(b.id)));
+          await fit("facade", i + 1, rear, roomShape, "secondary", options, true);
+        }
+      }
     }
     const clearWallRuns = (side: Side) => {
       const span = (facilitySides[side].x ? space.height : space.width) / 2;

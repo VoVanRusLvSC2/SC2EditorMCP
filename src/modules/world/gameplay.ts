@@ -4,6 +4,7 @@ import type { Point2 } from "../terrain/types.js";
 
 const int = (value: number): GuiValue => ({ kind: "literal", type: "int", value });
 const fixed = (value: number): GuiValue => ({ kind: "literal", type: "fixed", value });
+const bool = (value: boolean): GuiValue => ({ kind: "literal", type: "bool", value });
 const preset = (name: string): GuiValue => ({ kind: "preset", name });
 const variable = (name: string): GuiValue => ({ kind: "variable", name });
 const call = (name: string, args: Record<string, GuiValue>): GuiValue => ({
@@ -26,6 +27,19 @@ const comparison = (val1: GuiValue, op: string, val2: GuiValue): GuiCall => ({
   function: "Comparison",
   args: { val1, op: preset(op), val2 },
 });
+function transferSurvivor(player: number, objectId: number): GuiCall {
+  const u: GuiValue = { kind: "unit", objectId };
+  return {
+    kind: "Action",
+    function: "IfThenElse",
+    args: {},
+    children: [
+      { role: "if", call: comparison(call("UnitIsAlive", { u }), "eq", bool(true)) },
+      { role: "then", call: action("UnitSetOwner", { u, p: int(player), cc: preset("change") }) },
+    ],
+  };
+}
+
 const finish = (player: number, win: boolean) =>
   action("GameOver", {
     player: int(player),
@@ -138,6 +152,263 @@ export function stageTriggers(id: number, stages: StageBinding[]): GuiRequest[] 
       ],
     },
   );
+  return requests;
+}
+
+type PlacedUnit = Point2 & { id: number };
+type MiningOrder = { worker: number; mineral: number };
+
+export function assignMinerals(workers: PlacedUnit[], minerals: PlacedUnit[]): MiningOrder[] {
+  if (!minerals.length) return [];
+  const assigned = new Map<number, number>();
+  return workers.map((worker) => {
+    const rank = (field: PlacedUnit) => assigned.get(field.id) ?? 0;
+    const distance = (field: PlacedUnit) => Math.hypot(field.x - worker.x, field.y - worker.y);
+    const field = minerals.reduce((a, b) =>
+      rank(b) < rank(a) || (rank(b) === rank(a) && distance(b) < distance(a)) ? b : a,
+    );
+    assigned.set(field.id, rank(field) + 1);
+    return { worker: worker.id, mineral: field.id };
+  });
+}
+
+export function miningInitialization(orders: MiningOrder[]): GuiRequest[] {
+  if (!orders.length) return [];
+  const unit = (objectId: number): GuiValue => ({ kind: "unit", objectId });
+  return [
+    {
+      create: { identifier: "WorldStartMining" },
+      calls: [
+        event("TriggerAddEventMapInit"),
+        ...orders.map(({ worker, mineral }) =>
+          action("UnitIssueOrder", {
+            u: unit(worker),
+            ord: call("OrderTargetingUnit", { abilCmd: preset("SmartCommand"), u: unit(mineral) }),
+            queue: preset("replace"),
+          }),
+        ),
+      ],
+    },
+  ];
+}
+
+export function rescueMission(player: number, point: Point2, squad: number[]): GuiRequest[] {
+  const objective = variable("WorldRescueObjective");
+  const resolved = variable("WorldRescueResolved");
+  const text = (value: string): GuiValue => ({ kind: "text", value });
+  const unit = (objectId: number): GuiValue => ({ kind: "unit", objectId });
+  const playerGroup = call("PlayerGroupSingle", { p: int(player) });
+  const count = call("UnitGroupCount", {
+    g: call("UnitGroup", {
+      type: preset("any"),
+      player: int(player),
+      count: preset("anyamount"),
+      unitFilter: preset("NoUnitFilter"),
+      reg: call("RegionCircle", {
+        c: call("Point", { x: fixed(point.x), y: fixed(point.y) }),
+        r: fixed(3.1),
+      }),
+    }),
+    type: preset("Alive"),
+  });
+  const alive = (objectId: number, expected: boolean) =>
+    comparison(call("UnitIsAlive", { u: unit(objectId) }), "eq", bool(expected));
+  const unresolved = comparison(resolved, "eq", bool(false));
+  const finish = (success: boolean): GuiCall[] => [
+    action("SetVariable", { var: resolved, val: bool(true) }),
+    action("ObjectiveSetName", {
+      objective, text: text(success ? "Survey team recovered" : "Survey team lost"),
+    }),
+    action("UIDisplayMessage", {
+      players: playerGroup,
+      messageArea: preset("Warning"),
+      message: text(
+        success
+          ? "Survey team secured. Survivors have joined your forces."
+          : "The survey team has been lost.",
+      ),
+    }),
+  ];
+  const tick = event("TriggerAddEventTimePeriodic", { dur: fixed(0.5), timeType: preset("game") });
+  return [
+    {
+      create: { identifier: "WorldRescueBriefing" },
+      variables: [
+        { name: "WorldRescueObjective", type: "objective" },
+        { name: "WorldRescueResolved", type: "bool", initial: bool(false) },
+      ],
+      calls: [
+        event("TriggerAddEventMapInit"),
+        action("ObjectiveCreate", {
+          name: text("Recover the survey team"),
+          description: text("Reach the stranded survey team beyond the eastern approach."),
+          state: preset("Active"),
+          primary: preset("secondary"),
+        }),
+        action("SetVariable", { var: objective, val: call("ObjectiveLastCreated", {}) }),
+        action("MinimapPing", {
+          players: playerGroup, pos: call("Point", { x: fixed(point.x), y: fixed(point.y) }),
+          dur: fixed(9), color: call("Color", { r: fixed(80), g: fixed(85), b: fixed(32) }),
+        }),
+      ],
+    },
+    {
+      create: { identifier: "WorldRescueSquad" },
+      calls: [
+        tick,
+        unresolved,
+        comparison(count, "gt", int(0)),
+        ...squad.map(id => transferSurvivor(player, id)),
+        ...finish(true),
+      ],
+    },
+    {
+      create: { identifier: "WorldRescueLost" },
+      calls: [tick, unresolved, ...squad.map((id) => alive(id, false)), ...finish(false)],
+    },
+  ];
+}
+
+type CampaignRelay = {
+  id: string;
+  position: Point2;
+  radius: number;
+  holdSeconds?: number;
+  guards?: { objectId: number }[];
+  reinforcementUnits?: { objectId: number }[];
+};
+
+export function campaignSiteObjective(
+  player: number, location: Point2, headquarters?: number, relays: CampaignRelay[] = [],
+): GuiRequest[] {
+  const point = (p: Point2) => call("Point", { x: fixed(p.x), y: fixed(p.y) });
+  const marineCount = (center: Point2, radius: number) => call("UnitGroupCount", {
+    g: call("UnitGroup", {
+      type: { kind: "gamelink", domain: "Unit", id: "Marine" },
+      player: int(player),
+      reg: call("RegionCircle", { c: point(center), r: fixed(radius) }),
+      unitFilter: preset("NoUnitFilter"), count: preset("anyamount"),
+    }),
+    type: preset("Alive"),
+  });
+  const label = (value: string): GuiValue => ({ kind: "text", value });
+  const objective = variable("CampaignSitePrimary");
+  const relayOnline = variable("CampaignRelayOnline");
+  const holdName = (index: number) => "CampaignRelayHold" + (index + 1);
+  const relayLabel = (id: string) => id.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
+  const hints = relays.flatMap(relay => [
+    ...(relay.guards?.length ? ["Clear the defenders at " + relayLabel(relay.id) + "."] : []),
+    ...(relay.holdSeconds ? ["Hold " + relayLabel(relay.id) + " for " + relay.holdSeconds + " seconds."] : []),
+    ...(relay.reinforcementUnits?.length ? ["Rally the relief squad at " + relayLabel(relay.id) + "."] : []),
+  ]);
+  const hasRelays = relays.length > 0;
+  const tick = event("TriggerAddEventTimePeriodic", { dur: fixed(.5), timeType: preset("game") });
+  const players = call("PlayerGroupSingle", { p: int(player) });
+  const mark = (center: Point2) => action("MinimapPing", {
+    players, pos: point(center), dur: fixed(10),
+    color: call("Color", { r: fixed(85), g: fixed(88), b: fixed(42) }),
+  });
+  const hostile = (from: number, to: number) => action("PlayerSetAlliance", {
+    inSourcePlayer: int(from), inAllianceId: preset("Passive"), inTargetPlayer: int(to), ally: preset("Off"),
+  });
+  const requests: GuiRequest[] = [
+    {
+      create: { identifier: "CampaignSiteBriefing" },
+      variables: [
+        { name: "CampaignSitePrimary", type: "objective" },
+        ...(hasRelays ? [{ name: "CampaignRelayOnline", type: "bool" as const, initial: bool(false) }] : []),
+        ...relays.flatMap((relay, index) => relay.holdSeconds
+          ? [{ name: holdName(index), type: "int" as const, initial: int(0) }] : []),
+      ],
+      calls: [
+        event("TriggerAddEventMapInit"),
+        hostile(player, 15), hostile(15, player),
+        action("ObjectiveCreate", {
+          name: label(hasRelays ? "Activate a field relay" : "Secure the command relay"),
+          description: label(hasRelays
+            ? ["Activate one marked relay, then reach the uplink. Keep the command center operational.", ...hints].join(" ")
+            : "Send a Marine to the marked relay. Keep the command center operational."),
+          state: preset("Active"), primary: preset("primary"),
+        }),
+        action("SetVariable", { var: objective, val: call("ObjectiveLastCreated", {}) }),
+        ...(hasRelays ? relays.map(relay => mark(relay.position)) : [mark(location)]),
+      ],
+    },
+    ...relays.flatMap((relay, index): GuiRequest[] => {
+      const identifier = "CampaignRelay" + (index + 1);
+      const pending = comparison(relayOnline, "eq", bool(false));
+      const present = marineCount(relay.position, relay.radius);
+      const conditions = [
+        tick,
+        pending,
+        comparison(present, "gt", int(0)),
+        ...(relay.guards ?? []).map(({ objectId }) => comparison(
+          call("UnitIsAlive", { u: { kind: "unit", objectId } }), "eq", bool(false),
+        )),
+      ];
+      const activate = [
+        action("SetVariable", { var: relayOnline, val: bool(true) }),
+        ...(relay.reinforcementUnits ?? []).map(({ objectId }) => transferSurvivor(player, objectId)),
+        action("ObjectiveSetName", { objective, text: label("Reach the uplink") }),
+        action("UIDisplayMessage", {
+          players, messageArea: preset("Warning"),
+          message: label(relayLabel(relay.id) + " relay online. Reach the marked uplink."),
+        }),
+        mark(location),
+      ];
+      if (!relay.holdSeconds) return [{ create: { identifier }, calls: [...conditions, ...activate] }];
+      const hold = variable(holdName(index));
+      return [
+        {
+          create: { identifier },
+          calls: [
+            ...conditions,
+            action("SetVariable", {
+              var: hold, val: call("ArithmeticInt", { val1: hold, op: preset("plus"), val2: int(1) }),
+            }),
+            {
+              kind: "Action", function: "IfThenElse", args: {},
+              children: [
+                // The first observed tick starts the hold time.
+                { role: "if", call: comparison(hold, "gt", int(2 * relay.holdSeconds)) },
+                ...activate.map(call => ({ role: "then" as const, call })),
+              ],
+            },
+          ],
+        },
+        {
+          create: { identifier: identifier + "Reset" },
+          calls: [
+            tick,
+            pending,
+            comparison(present, "eq", int(0)),
+            comparison(hold, "gt", int(0)),
+            action("SetVariable", { var: hold, val: int(0) }),
+            action("UIDisplayMessage", {
+              players, messageArea: preset("Warning"),
+              message: label(relayLabel(relay.id) + " hold interrupted. Return to restart the relay."),
+            }),
+          ],
+        },
+      ];
+    }),
+    {
+      create: { identifier: "CampaignSiteReached" },
+      calls: [
+        tick,
+        ...(hasRelays ? [comparison(relayOnline, "eq", bool(true))] : []),
+        comparison(marineCount(location, 5), "gt", int(0)),
+        action("ObjectiveSetState", { objective, state: preset("Completed") }),
+        finish(player, true),
+      ],
+    },
+  ];
+  if (headquarters)
+    requests.push({
+      create: { identifier: "CampaignHeadquartersLost" },
+      calls: [event("TriggerAddEventUnitDied", { u: { kind: "unit", objectId: headquarters } }),
+        finish(player, false)],
+    });
   return requests;
 }
 

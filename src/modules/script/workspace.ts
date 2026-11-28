@@ -6,6 +6,9 @@ import { Workspace } from '../../core/workspace.js';
 import { projectPath } from '../../app/paths.js';
 import { GalaxyDocument, decodeGalaxyString, editSpans } from './document.js';
 import {checkGalaxyTypes} from './typecheck.js';
+import { analyzeGalaxyToolkit, galaxyNativeFile, type GalaxyFocus, type GalaxySource } from '../../integrations/galaxyToolkit/galaxy.js';
+import type { GalaxyToolkitRuntime } from '../../integrations/galaxyToolkit/runtime.js';
+import { galaxyResourceReferences } from './resourceReferences.js';
 const reserved = new Set('if else for while do switch case default break continue return include native static const struct typedef void int fixed bool string true false null'.split(' '));
 const identifier = z.string().regex(/^[A-Za-z_][A-Za-z_0-9]*$/).max(256).refine(v => !reserved.has(v), 'Reserved Galaxy identifier');
 const file = z.string().min(1).max(1024).refine(v => /\.galaxy$/i.test(v), 'Galaxy file required');
@@ -83,7 +86,10 @@ export class ScriptWorkspace {
         fingerprint: string;
         files: string[];
     }>();
-    constructor(readonly workspace: Workspace,private readonly apiFile=projectPath('generated/galaxy-native-api.json')) { }
+    constructor(readonly workspace: Workspace,private readonly apiFile=projectPath('generated/galaxy-native-api.json'),
+      private readonly toolkit?: GalaxyToolkitRuntime,
+      private readonly dependencySources?: (sources: ReadonlyMap<string,string>, entry: string) => Promise<{files: GalaxySource[]; native?: GalaxySource; issues: string[]}>,
+    ) { }
     private api() { return nativeApi(this.apiFile); }
     private key(file: string) { if (!/\.galaxy$/i.test(file))
         throw new Error('GALAXY_FILE_REQUIRED'); return path.relative(this.workspace.root, this.workspace.resolveUserPath(file)).replaceAll('\\', '/'); }
@@ -124,11 +130,19 @@ export class ScriptWorkspace {
         offset?: number;
         limit?: number;
     } = {}) { const s = await this.snapshot(); const all = [...s.docs].flatMap(([file, d]) => d.symbols.map(x => ({ file, ...x }))).filter(x => (!args.file || x.file === this.key(args.file)) && (!args.query || x.name.toLowerCase().includes(args.query.toLowerCase()))); const offset = args.offset ?? 0, limit = args.limit ?? 50; return { fingerprint: s.fingerprint, total: all.length, offset, items: all.slice(offset, offset + limit), nextOffset: offset + limit < all.length ? offset + limit : null }; }
-    async references(name: string, limit = 100) { const s = await this.snapshot(); const all = [...s.docs].flatMap(([file, d]) => (d.referencesByName.get(name)??[]).map(({token:t,index:i})=>({file,offset:t.start,kind:t.kind==='string'?'stringCandidate':d.tokens[i+1]?.value==='('?'callOrDeclaration':'identifier',member:t.kind==='identifier'&&d.tokens[i-1]?.value==='.'}))); return { fingerprint: s.fingerprint, total: all.length, items: all.slice(0, limit), truncated: all.length > limit, bindingsVerified: false }; }
+    async references(name: string, limit = 100, scope?: { file?: string; offset?: number; entryFile?: string }) {
+      const snap = await this.snapshot();
+      const all = [...snap.docs].flatMap(([file, d]) => (d.referencesByName.get(name)??[]).map(({token:t,index:i})=>({file,offset:t.start,kind:t.kind==='string'?'stringCandidate':d.tokens[i+1]?.value==='('?'callOrDeclaration':'identifier',member:t.kind==='identifier'&&d.tokens[i-1]?.value==='.'})));
+      const toolkit = scope ? await this.compareToolkit(snap, scope.entryFile, { name, file: scope.file && this.key(scope.file), offset: scope.offset }, limit) : undefined;
+      return { fingerprint: snap.fingerprint, total: all.length, items: all.slice(0, limit), truncated: all.length > limit, bindingsVerified: false,
+        ...(toolkit ? { toolkit: { status: toolkit.status, ...("symbols" in toolkit ? { symbols: toolkit.symbols } : {}),
+          ...("reason" in toolkit ? { reason: toolkit.reason } : {}) } } : {}) };
+    }
     async context(args: {
         file: string;
         name: string;
         maxChars?: number;
+        entryFile?: string;
     }) { const s = await this.snapshot(), key = this.key(args.file), d = s.docs.get(key); if (!d)
         throw new Error('SCRIPT_FILE_NOT_FOUND'); const fn = d.function(args.name), api = await this.api(), calls = [...new Set(d.calls().filter(c => c.offset >= fn.start && c.offset < fn.end).map(c => c.name))]; const callSet = new Set(calls); const local = [...s.docs].flatMap(([file, d]) => d.symbols.filter(x => callSet.has(x.name)).map(x => ({ file, name: x.name, signature: x.signature }))); const native = calls.flatMap(name => { const fn = api.byName.get(name); return fn ? [fn] : []; }); const nativeNames = new Set(native.map(x => x.name)); const localNames = new Set(local.map(x => x.name)); const budget = z.number().int().min(1000).max(64000).parse(args.maxChars ?? 8000); const metadata = { file: key, name: fn.name, sha256: hash(d.source), includes: d.includes, dependencies: local, nativeSignatures: native, unresolvedCalls: calls.filter(name => !localNames.has(name) && !nativeNames.has(name)), semanticCoverage: 'PARTIAL', compiler: 'NOT_EXECUTED', source: '', sourceTruncated: true, fullSourceChars: fn.end - fn.start, maxChars: budget, dependencyMetadataTruncated: false }; if (JSON.stringify(metadata).length > budget) {
         metadata.dependencies = [];
@@ -136,7 +150,16 @@ export class ScriptWorkspace {
         metadata.unresolvedCalls = [];
         metadata.includes = [];
         metadata.dependencyMetadataTruncated = true;
-    } if (JSON.stringify(metadata).length > budget)
+    }
+    if (args.entryFile) {
+        const token = d.tokens.find(t => t.start >= fn.start && t.end <= (fn.bodyStart ?? fn.end) && t.value === fn.name);
+        const toolkit = await this.compareToolkit(s, args.entryFile, { name: fn.name, file: key, offset: token?.start }, 12);
+        if (toolkit && "symbols" in toolkit) {
+          const expanded = { ...metadata, toolkit: { status: toolkit.status, symbols: toolkit.symbols } };
+          if (JSON.stringify(expanded).length <= budget) Object.assign(metadata, expanded);
+        }
+    }
+    if (JSON.stringify(metadata).length > budget)
         throw new Error('CONTEXT_METADATA_EXCEEDS_BUDGET'); const source = d.source.slice(fn.start, fn.end); let lo = 0, hi = source.length; while (lo < hi) {
         const mid = Math.ceil((lo + hi) / 2);
         metadata.source = source.slice(0, mid);
@@ -208,7 +231,39 @@ export class ScriptWorkspace {
         return { valid: !diagnostics.some(x => x.severity === 'error'), validationScope: 'LEXICAL_STRUCTURAL_AND_BOUNDED_TYPECHECK', semanticCoverage: 'PARTIAL', diagnostics, typecheck:{status:typed.some(x=>x.status==='REJECTED')?'REJECTED':typed.some(x=>x.status==='INCOMPLETE')?'INCOMPLETE':'VERIFIED_SUBSET',files:typed.map(x=>({file:x.file,status:x.status,checked:x.checked,unknown:x.unknown})),scope:typed[0]?.scope??'No Galaxy files'}, includes, callSummary: { total: calls.length, unresolved: calls.filter(x => x.resolution === 'UNRESOLVED').length }, unresolvedCalls: calls.filter(x => x.resolution === 'UNRESOLVED').slice(0, 100), unresolvedRules: ['Complex expression and assignment type checking', 'Native runtime/target-build compatibility', 'Include activation, local scope binding and external library resolution', 'Dynamic string function references and map resource links'], compiler: 'NOT_EXECUTED' };
     }
     async validateSource(source:string){const api=await this.api(),doc=new GalaxyDocument(source),typecheck=checkGalaxyTypes(doc,api.byName);const diagnostics=[...doc.diagnostics,...typecheck.diagnostics];return {valid:!diagnostics.some(d=>d.severity==='error'),diagnostics,typecheck,compiler:'NOT_EXECUTED'};}
-    async validate() { return this.validation(await this.snapshot()); }
+    private async compareToolkit(s: Snapshot, requested?: string, focus?: GalaxyFocus, limit?: number) {
+      if (!this.toolkit || !s.sources.size) return undefined;
+      try {
+        if (!await this.toolkit.config()) return undefined;
+        const files = [...s.sources.keys()];
+        const matchFile = (file: string) => {
+          if (s.sources.has(file)) return file;
+          const candidates = files.filter(candidate => candidate.toLowerCase() === file.toLowerCase());
+          return candidates.length === 1 ? candidates[0] : undefined;
+        };
+        const roots = files.filter(file => /(?:^|\/)MapScript\.galaxy$/i.test(file));
+        const entry = requested ? matchFile(this.key(requested)) : roots.length === 1 ? roots[0] : files.length === 1 ? files[0] : undefined;
+        if (!entry || !s.sources.has(entry)) return { status: "incomplete", reason: "Select an existing entryFile to check one Galaxy include chain" };
+        const dependencies = await this.dependencySources?.(s.sources, entry);
+        const api = await this.api();
+        const native = dependencies?.native ?? { file: galaxyNativeFile, layer: "bundled-native-signatures", text: api.functions.map(fn => fn.signature + ";").join("\n") };
+        const sources = [...s.sources].map(([file, text]) => ({ file, text }));
+        const selection = focus?.file ? { ...focus, file: matchFile(focus.file) ?? focus.file } : focus;
+        return await analyzeGalaxyToolkit(this.toolkit, [...sources, ...(dependencies?.files ?? [])], entry, native, selection, limit, dependencies?.issues);
+      } catch (error) {
+        return { status: "unavailable", reason: error instanceof Error ? error.message : String(error) };
+      }
+    }
+    async validate(entryFile?: string) {
+      const snap = await this.snapshot();
+      const baseline = await this.validation(snap);
+      const toolkit = await this.compareToolkit(snap, entryFile);
+      return { ...baseline, ...(toolkit ? { toolkit } : {}) };
+    }
+    async resourceReferences(limit: number) {
+      const snapshot = await this.snapshot();
+      return galaxyResourceReferences(snapshot.docs, limit);
+    }
     async planFile(file: string) {
         const raw = await this.workspace.readRaw(file);
         if (!raw.exists && !raw.staged) throw new Error('SCRIPT_PLAN_FILE_MISSING');

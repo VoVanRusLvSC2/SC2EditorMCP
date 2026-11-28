@@ -8,6 +8,7 @@ import {
   type WorldLayout,
   type WorldSpec,
 } from "./plan.js";
+import { campaignPoolShape, poolDepth, poolOverlaps, poolWater } from "./campaignPools.js";
 import type { PlacementObject, Position3 } from "../placement/types.js";
 import type { GuiRequest, GuiValue } from "../trigger/authoring.js";
 import type { Point2, TerrainOperation } from "../terrain/types.js";
@@ -36,6 +37,28 @@ const riverHeight = 3.2;
 
 export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
   const facility = planFacilities(spec, layout);
+  const pools = (spec.pools ?? []).map((pool, i) => campaignPoolShape(pool, seedFor(spec.seed, "pool/" + i)));
+  for (const pool of pools) {
+    const bounds = pool.bounds;
+    if (bounds.minX < 2 || bounds.minY < 2 || bounds.maxX > spec.width - 2 || bounds.maxY > spec.height - 2)
+      throw Error("WORLD_POOL_OUTSIDE_PLAYABLE_TERRAIN");
+    const overlaps = (p: Point2, margin: number) => poolOverlaps(pool, p, margin);
+    for (const route of layout.routes)
+      for (const segment of route.segments)
+        for (let n = 0; n <= Math.ceil(segment.length); n++) {
+          const t = n / Math.ceil(segment.length);
+          if (overlaps({ x: segment.from.x + t * segment.dx, y: segment.from.y + t * segment.dy }, route.width / 2 + .8))
+            throw Error("WORLD_POOL_OVERLAPS_ROUTE: " + route.from + "/" + route.to);
+        }
+    for (const base of layout.defense?.bases ?? []) {
+      const { minX, maxX, minY, maxY } = base.bounds;
+      if (bounds.maxX < minX - 1 || bounds.minX > maxX + 1 || bounds.maxY < minY - 1 || bounds.minY > maxY + 1)
+        continue;
+      for (let y = minY; y <= maxY; y++)
+        for (let x = minX; x <= maxX; x++)
+          if (overlaps({ x, y }, 1)) throw Error("WORLD_POOL_OVERLAPS_BASE: " + base.id);
+    }
+  }
   const perimeter = facility.grounds.flatMap((ground) =>
     ground.perimeter
       ? facilityPerimeter(ground.area, ground.perimeter, [
@@ -136,6 +159,7 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
         throw Error("WORLD_ROOM_OVERLAP: " + room.id + "/" + other.id);
     }
     if (!room.room) continue;
+    const tileSet = layout.zones.find((zone) => zone.id === room.id)!.tileSet;
     for (
       let y = Math.floor((room.c.y - room.hy) / 8);
       y <= Math.floor((room.c.y + room.hy) / 8);
@@ -146,7 +170,7 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
         x <= Math.floor((room.c.x + room.hx) / 8);
         x++
       )
-        if (layout.zones[layout.blocks[y * columns + x]].bank !== room.bank)
+        if (layout.zones[layout.blocks[y * columns + x]].tileSet !== tileSet)
           throw Error("WORLD_ROOM_PALETTE_BOUNDARY: " + room.id);
   }
   for (const r of layout.routes.filter((r) => r.kind === "door"))
@@ -390,6 +414,7 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
   }
   return {
     crossings,
+    pools,
     chambers,
     embankments,
     landmarks,
@@ -428,6 +453,7 @@ export function roomDistance(room: Structures["chambers"][number], x: number, y:
 }
 export function riverDepth(x: number, y: number, structures: Structures) {
   let depth = 0;
+  for (const pool of structures.pools) depth = Math.max(depth, poolDepth(x, y, pool));
   for (const b of structures.crossings) {
     const axis = b.alongY ? y : x;
     const half = shorelineWidth(b, b.alongY ? x : y);
@@ -1308,8 +1334,10 @@ function fittedPanel(
 }
 
 export function waterOperations(spec: WorldSpec, structures: Structures): TerrainOperation[] {
-  if (!structures.crossings.length) return [];
+  const basins = poolWater(structures.pools, spec.zones[0].tileSet === "Redstone" ? "Redstone" : "Agria", spec.width, spec.height);
+  if (!structures.crossings.length) return basins;
   return [
+    ...basins,
     { op: "water.material", id: "WorldRiverWater", parent: "Agria", height: riverHeight },
     ...structures.crossings.map((b) => {
       const margin = b.route.shoreline ? 8 : 0;

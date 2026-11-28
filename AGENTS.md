@@ -5,6 +5,11 @@ Explicit user requirements override project defaults. Maintained documentation,
 agent instructions and tool descriptions are English. Preserve requested map
 localization, resource IDs and original catalog source annotations.
 
+Use the configured test-storage directory for temporary files and reports.
+`npm test` loads the storage setup. For a focused run use
+`node --import ./scripts/test-storage.mjs --test <test-file>`. Keep map test
+workspaces on the configured volume. See [project tests](docs/PROJECT_TESTS.md).
+
 ## Working defaults
 
 - Visible-editor authoring defaults to the current open document.

@@ -52,6 +52,7 @@ export function createProjectServer(project: Project) {
     enabled("terrain") ? { workspace: project.terrain } : undefined,
     enabled("ui"),
     selection,
+    enabled("ui") ? project.galaxyToolkit : undefined,
   );
   if (enabled("document")) registerDocumentTools(server, project.document);
   if (enabled("settings")) registerSettingsTools(server, project.settings);

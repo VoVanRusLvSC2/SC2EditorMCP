@@ -1,0 +1,667 @@
+import * as z from "zod/v4";
+import { segmentDistance, valueNoise } from "../terrain/geometry.js";
+import type { Point2 } from "../terrain/types.js";
+import type { TerrainOperation } from "../terrain/types.js";
+import { selectCentralRoad, shapeCentralRoad, reclaimCentralRoad, roundRoadTurns } from "./centralRoad.js";
+import { poolOverlaps, type CampaignPool } from "./campaignPools.js";
+import { accessComposition, fortifiedAccessSchema, routeViaCrossing } from "./fortifiedAccess.js";
+import { marsaraRoadPaint } from "./marsaraArt.js";
+import type { WorldSpec } from "./plan.js";
+import { baseGateCount, zergBaseProfiles, type ZergBaseRole } from "./regionalBases.js";
+
+export const zergBaseRole = z.enum(["stronghold", "brood", "satellite", "relay"]);
+
+const point = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
+const base = z
+  .object({
+    id: z.string().min(1).max(64),
+    center: point,
+    faction: z.enum(["terran", "zerg"]),
+    zergBase: zergBaseRole.optional(),
+    // Approach points lie outside the base and may come from an authored road.
+    approaches: z.array(point).max(8).default([]),
+    halfWidth: z.number().int().min(8).max(22).default(12),
+    halfHeight: z.number().int().min(8).max(22).default(10),
+    minerals: z.number().int().min(4).max(10).default(8),
+  })
+  .strict();
+export const defenseBrief = z
+  .object({
+    width: z.number().int().min(32).max(256),
+    height: z.number().int().min(32).max(256),
+    playable: z
+      .object({ left: z.number(), right: z.number(), bottom: z.number(), top: z.number() })
+      .strict()
+      .optional(),
+    seed: z.number().int().nonnegative().max(0x7fffffff),
+    tileSet: z.enum(["MarSara", "Agria", "Redstone"]).default("MarSara"),
+    bases: z.array(base).min(1).max(8),
+    access: fortifiedAccessSchema.optional(),
+    roads: z
+      .array(
+        z
+          .object({ points: z.array(point).min(2).max(100), width: z.number().min(2).max(16), central:z.literal(true).optional(), kind:z.enum(["road","passage","door","bridge"]).optional() })
+          .strict(),
+      )
+      .max(48),
+    obstacles: z
+      .array(
+        point
+          .extend({
+            radius: z.number().positive().max(12),
+            type: z.string().max(64).optional(),
+            objectId: z.number().int().positive().optional(),
+            relocatable: z.literal(true).optional(),
+          })
+          .refine((o) => !o.relocatable || o.objectId !== undefined),
+      )
+      .max(512)
+      .default([]),
+  })
+  .strict();
+type Brief = z.output<typeof defenseBrief>;
+const normals = {
+  east: { x: 1, y: 0 },
+  west: { x: -1, y: 0 },
+  north: { x: 0, y: 1 },
+  south: { x: 0, y: -1 },
+};
+const opposite = { east: "west", west: "east", north: "south", south: "north" } as const;
+const sides = Object.keys(normals) as (keyof typeof normals)[];
+const even = (n: number) => 2 * Math.round(n / 2);
+const odd = (n: number) => 2 * Math.round((n - 1) / 2) + 1;
+const dist = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.y - b.y);
+const rect = (minX: number, minY: number, maxX: number, maxY: number) => ({
+  type: "rectangle" as const,
+  minX,
+  minY,
+  maxX,
+  maxY,
+});
+const stroke = (area: ReturnType<typeof rect>, level: number) => ({
+  op: "cliff.paint" as const,
+  area,
+  parameters: { level, cliffSet: 0 },
+});
+type Stroke = ReturnType<typeof stroke>;
+const inside = (p: Point2, a: ReturnType<typeof rect>, margin = 0) =>
+  p.x >= a.minX - margin &&
+  p.x <= a.maxX + margin &&
+  p.y >= a.minY - margin &&
+  p.y <= a.maxY + margin;
+
+function baseLayout(site: Brief["bases"][number], brief: Brief) {
+  const { center: c } = site;
+  const playable = brief.playable ?? {
+    left: 8,
+    bottom: 8,
+    right: brief.width - 8,
+    top: brief.height - 8,
+  };
+  const usable = (p: Point2, margin: number) =>
+    p.x >= playable.left + margin &&
+    p.x < playable.right - margin &&
+    p.y >= playable.bottom + margin &&
+    p.y < playable.top - margin;
+  if (!usable(c, 2.5)) throw Error("WORLD_DEFENSE_TOWNHALL_OUTSIDE_PLAYABLE: " + site.id);
+  const bounds = rect(
+    Math.max(2, even(c.x - site.halfWidth)),
+    Math.max(2, even(c.y - site.halfHeight)),
+    Math.min(brief.width - 2, even(c.x + site.halfWidth)),
+    Math.min(brief.height - 2, even(c.y + site.halfHeight)),
+  );
+  if (!inside(c, bounds, -5)) throw Error("WORLD_DEFENSE_BASE_MARGIN: " + site.id);
+  const strokes: Stroke[] = [];
+  const normalOf = (p: Point2) => {
+    const dx = (p.x - c.x) / site.halfWidth,
+      dy = (p.y - c.y) / site.halfHeight;
+    return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "east" : "west") : dy > 0 ? "north" : "south";
+  };
+  const approaches = site.approaches.length
+    ? site.approaches
+    : brief.roads.flatMap((road) => {
+        const pts =
+          dist(road.points[0], c) < dist(road.points.at(-1)!, c)
+            ? road.points
+            : [...road.points].reverse();
+        if (!inside(pts[0], bounds, 2)) return [];
+        const exit = pts.find((p) => !inside(p, bounds, 2));
+        return exit ? [exit] : [];
+      });
+  const preferred = [...new Set(approaches.map(normalOf))];
+  const ordered = [
+    ...new Set([
+      ...preferred,
+      ...sides.slice().sort((a, b) => {
+        const focus = approaches[0] ?? { x: brief.width / 2, y: brief.height / 2 };
+        return (
+          (normals[b].x - normals[a].x) * (focus.x - c.x) +
+          (normals[b].y - normals[a].y) * (focus.y - c.y)
+        );
+      }),
+    ]),
+  ];
+  const gates = ordered
+    .flatMap((side) => {
+      const n = normals[side],
+        horizontal = n.y !== 0;
+      const face =
+        side === "east"
+          ? bounds.maxX
+          : side === "west"
+            ? bounds.minX
+            : side === "north"
+              ? bounds.maxY
+              : bounds.minY;
+      const entry = approaches.find((p) => normalOf(p) === side) ?? c;
+      const low = horizontal ? bounds.minX : bounds.minY,
+        high = horizontal ? bounds.maxX : bounds.maxY;
+      const across = odd(Math.min(high - 5, Math.max(low + 5, horizontal ? entry.x : entry.y)));
+      const at = horizontal ? { x: across, y: face + 2 * n.y } : { x: face + 2 * n.x, y: across };
+      const landing = { x: at.x + n.x * 4, y: at.y + n.y * 4 };
+      const top = { x: at.x - n.x * 4, y: at.y - n.y * 4 };
+      if (
+        !usable(landing, 1) ||
+        landing.x < 4 ||
+        landing.y < 4 ||
+        landing.x > brief.width - 4 ||
+        landing.y > brief.height - 4
+      )
+        return [];
+      return [{ center: at, direction: opposite[side], landing, top }];
+    })
+    .slice(0, baseGateCount(site.faction, site.zergBase));
+  if (gates.length !== baseGateCount(site.faction, site.zergBase))
+    throw Error("WORLD_DEFENSE_GATE_CLEARANCE: " + site.id);
+  for (const g of gates) {
+    const p = g.landing;
+    strokes.push(stroke(rect(even(p.x - 4), even(p.y - 4), even(p.x + 4), even(p.y + 4)), 1));
+  }
+  const naturalDeck = site.faction === "zerg" && brief.tileSet !== "MarSara";
+  const halfX = (bounds.maxX - bounds.minX) / 2;
+  const halfY = (bounds.maxY - bounds.minY) / 2;
+  for (let y = bounds.minY; y < bounds.maxY; y += 2) {
+    const edge = Math.min(y - bounds.minY, bounds.maxY - y - 2);
+    let left = bounds.minX + (edge === 0 ? 4 : edge === 2 ? 2 : 0);
+    let right = bounds.maxX - (edge < 2 ? 4 : 0);
+    if (naturalDeck) {
+      const t = (y + 1 - bounds.minY - halfY) / halfY;
+      const inset = halfX * (1 - Math.sqrt(1 - t * t));
+      const profile = (side: number) => Math.max(0, Math.min(2 * Math.floor((halfX - 4) / 2), even(
+        inset + 1 + 3 * valueNoise(c.x / 11 + side * 9, (y + 1) / 6, brief.seed),
+      )));
+      left = bounds.minX + profile(-1);
+      right = bounds.maxX - profile(1);
+      // The native ramp rails require a straight cliff face across the entrance.
+      for (const gate of gates) {
+        if (gate.direction === "east" && Math.abs(gate.center.y - y - 1) <= 4) left = bounds.minX;
+        if (gate.direction === "west" && Math.abs(gate.center.y - y - 1) <= 4) right = bounds.maxX;
+        if (gate.top.x === gate.landing.x && Math.abs(gate.top.y - y - 1) <= 6) {
+          left = Math.max(bounds.minX, Math.min(left, even(gate.center.x - 5)));
+          right = Math.min(bounds.maxX, Math.max(right, even(gate.center.x + 5)));
+        }
+      }
+    }
+    const area = rect(left, y, right, y + 2);
+    const prev = strokes.at(-1);
+    if (
+      prev?.parameters.level === 2 &&
+      prev.area.minX === area.minX &&
+      prev.area.maxX === area.maxX
+    )
+      prev.area.maxY = y + 2;
+    else strokes.push(stroke(area, 2));
+  }
+  const deck = strokes.filter(s => s.parameters.level === 2);
+  const onDeck = (p: Point2, radius: number) =>
+    [p.y - radius, p.y, p.y + radius].every(y =>
+      deck.some(({ area }) => y >= area.minY && y <= area.maxY &&
+        p.x - radius >= area.minX && p.x + radius <= area.maxX),
+    );
+  // A fan at the back of the town hall, fitted as one economic unit.
+  let best: Point2[] = [],
+    score = -Infinity;
+  const conflicts = (p: Point2, q: Brief["obstacles"][number]) =>
+    dist(q, p) < q.radius + 0.9 || segmentDistance(q, c, p) < q.radius + 0.4;
+  for (const span of [2.42, 2.18, 1.87, 1.65, 1.46])
+    for (const radius of [7, 7.6, 6.6, 8.2])
+      for (let turn = 0; turn < 144; turn++) {
+        const angle = (turn * Math.PI) / 72;
+        const field = Array.from({ length: site.minerals }, (_, i) => {
+          const theta = angle + (i / (site.minerals - 1) - 0.5) * span;
+          const r = radius + (i % 2 ? 0.85 : -0.45);
+          return {
+            x: Math.round(c.x + r * Math.cos(theta)),
+            y: Math.floor(c.y + r * Math.sin(theta)) + 0.5,
+          };
+        });
+        if (
+          field.some(
+            (p, i) =>
+              !usable(p, 0.5) ||
+              !inside(p, bounds, -2) ||
+              (naturalDeck && !onDeck(p, 1.25)) ||
+              gates.some((g) => segmentDistance(p, g.top, c) < 2.6) ||
+              field.slice(0, i).some((q) => Math.abs(q.x - p.x) < 2 && Math.abs(q.y - p.y) < 1) ||
+              brief.obstacles.some((q) => !q.relocatable && conflicts(p, q)),
+          )
+        )
+          continue;
+        // Quantization can turn a mathematically curved fan into one straight row.
+        // Measure visible depth against the chord in the snapped native positions.
+        const middle = field.slice(Math.floor(field.length / 3), Math.ceil((2 * field.length) / 3));
+        const depth =
+          middle.reduce((n, p) => n + segmentDistance(p, field[0], field.at(-1)!), 0) /
+          middle.length;
+        if (depth < (site.faction === "terran" ? 1.8 : 1.25)) continue;
+        const back = gates.reduce(
+          (s, g) =>
+            s +
+            (Math.cos(angle) * (c.x - g.center.x) + Math.sin(angle) * (c.y - g.center.y)) /
+              dist(c, g.center),
+          0,
+        );
+        const moves = brief.obstacles.filter(
+          (q) => q.relocatable && field.some((p) => conflicts(p, q)),
+        ).length;
+        const clearance =
+          Math.min(...gates.flatMap((g) => field.map((p) => dist(p, g.top)))) +
+          back * 4 +
+          span * 4 +
+          Math.min(3, depth) * 3 -
+          moves * 0.8 -
+          Math.abs(radius - 7) * 0.5;
+        if (clearance > score) {
+          best = field;
+          score = clearance;
+        }
+      }
+  if (!best.length) throw Error("WORLD_DEFENSE_NO_MINERAL_SECTOR: " + site.id);
+  const moving = brief.obstacles.filter((q) => q.relocatable && best.some((p) => conflicts(p, q)));
+  const fixed = brief.obstacles.filter((q) => !moving.includes(q));
+  const taken = [...fixed, { ...c, radius: 3 }];
+  const relocations: { objectId: number; position: Point2 }[] = [];
+  const support: { id: string; position: Point2; neutral: boolean }[] = [];
+  function slot(radius: number, target: Point2) {
+    let found: Point2 | undefined,
+      nearest = Infinity;
+    for (let y = bounds.minY + 3.5; y <= bounds.maxY - 3.5; y++)
+      for (let x = bounds.minX + 3.5; x <= bounds.maxX - 3.5; x++) {
+        const p = { x, y },
+          distance = dist(p, target);
+        if (
+          distance >= nearest ||
+          !usable(p, radius) ||
+          taken.some((q) => dist(q, p) < q.radius + radius + 0.25) ||
+          best.some((q) => dist(q, p) < radius + 1.2 || segmentDistance(p, q, c) < radius + 0.7) ||
+          gates.some((g) => segmentDistance(p, g.center, c) < radius + 1.8) ||
+          !(naturalDeck ? onDeck(p, radius + .5) : deck.some((s) => inside(p, s.area)))
+        )
+          continue;
+        found = p;
+        nearest = distance;
+      }
+    if (found) taken.push({ ...found, radius });
+    return found;
+  }
+  for (const q of moving) {
+    const g = gates.reduce((a, b) => (dist(a.top, q) < dist(b.top, q) ? a : b));
+    const position = slot(q.radius, g.top);
+    if (!position) throw Error("WORLD_DEFENSE_RELOCATION_CLEARANCE: " + site.id + "/" + q.objectId);
+    relocations.push({ objectId: q.objectId!, position });
+  }
+  const regional = brief.tileSet !== "MarSara";
+  const brood = site.zergBase === "brood";
+  const templates = brood
+    ? ([["SpineCrawler", 1.15], ["RoachWarren", 1.55], ["SporeCrawler", 1.15], ["Roach", .65]] as const)
+    : site.faction === "terran"
+      ? ([
+          ["Barracks", 2.4],
+          ["Bunker", 1.6],
+          ["VespeneGeyser", 1.5],
+          ...(regional ? [["SupplyDepot", 1.3], ["EngineeringBay", 2.1]] as const : []),
+        ] as const)
+      : site.zergBase === "satellite" || site.zergBase === "relay"
+        ? ([["SpineCrawler", 1.15]] as const)
+        : ([
+            ["SpawningPool", 1.7],
+            ["SpineCrawler", 1.15],
+            ["VespeneGeyser", 1.5],
+            ...(site.zergBase === "stronghold" ? [["EvolutionChamber", 1.7]] as const : []),
+          ] as const);
+  for (const [id, radius] of templates) {
+    const existing = brief.obstacles.filter((o) => o.type === id && inside(o, bounds)).length;
+    const targets =
+      id === "Bunker" || id === "SpineCrawler" ? gates.map((g) => g.top) : [c];
+    for (const target of targets.slice(existing)) {
+      const position = slot(radius, target);
+      if (position) support.push({ id, position, neutral: id === "VespeneGeyser" });
+      else if (brood) throw Error("WORLD_BROOD_SUPPORT_CLEARANCE: " + site.id + "/" + id);
+    }
+  }
+  const workers = best
+    .filter((_, i) => i % 2 === 0)
+    .map((p) => {
+      const d = dist(p, c);
+      return { x: c.x + ((p.x - c.x) * 4) / d, y: c.y + ((p.y - c.y) * 4) / d };
+    });
+  return {
+    id: site.id,
+    faction: site.faction,
+    zergBase: site.zergBase,
+    townHall: site.faction === "terran" ? "CommandCenter" : site.zergBase ? zergBaseProfiles[site.zergBase].townHall : "Hatchery",
+    center: c,
+    bounds,
+    gates,
+    minerals: best,
+    workers,
+    support,
+    relocations,
+    strokes,
+  };
+}
+
+export function planDefenseSkeleton(brief: Brief, pools: CampaignPool[] = []) {
+  const valid = (p: Point2) => p.x >= 0 && p.y >= 0 && p.x <= brief.width && p.y <= brief.height;
+  if (
+    new Set(brief.bases.map((b) => b.id)).size !== brief.bases.length ||
+    brief.roads.some((r) => r.points.some((p) => !valid(p))) ||
+    brief.bases.some((b) => !valid(b.center) || b.approaches.some((p) => !valid(p)) ||
+      (b.zergBase && (b.faction !== "zerg" || brief.tileSet === "MarSara")))
+  )
+    throw Error("WORLD_DEFENSE_INVALID_SKELETON");
+  const bases = brief.bases.map((site) => baseLayout(site, brief));
+  for (const [i, b] of bases.entries())
+    for (const other of bases.slice(0, i)) {
+      const a = b.bounds,
+        c = other.bounds;
+      if (
+        Math.min(a.maxX, c.maxX) + 4 >= Math.max(a.minX, c.minX) &&
+        Math.min(a.maxY, c.maxY) + 4 >= Math.max(a.minY, c.minY)
+      )
+        throw Error("WORLD_DEFENSE_BASE_OVERLAP: " + b.id + "/" + other.id);
+    }
+  const central = selectCentralRoad(brief.roads, brief.width, brief.height);
+  const access = brief.access;
+  let accessPlan;
+  if (access) {
+    const site = bases.find(b => b.faction === "terran" && (!access.terranBase || b.id === access.terranBase));
+    const south = site?.gates.find(g => g.direction === "north");
+    const east = site?.gates.find(g => g.direction === "west");
+    if (central < 0 || !site || !south || !east) throw Error("WORLD_ACCESS_REQUIRES_CENTRAL_ROAD_AND_SOUTH_EAST_GATES");
+    if ([access.rock, access.crossing.from, access.crossing.to, access.rescue].some(p =>
+      p.x < 5 || p.y < 5 || p.x > brief.width-5 || p.y > brief.height-5) ||
+      bases.some(b => inside(access.rescue, b.bounds, 4) || inside(access.crossing.from, b.bounds, 4) ||
+        inside(access.crossing.to, b.bounds, 4))) throw Error("WORLD_ACCESS_REQUIRES_ROOM_OUTSIDE_BASES");
+    accessPlan = accessComposition(access, south, east);
+  }
+  const roads = brief.roads.map((road,index) => {
+    let points = [...road.points];
+    for (const reverse of [false, true]) {
+      if (reverse) points.reverse();
+      const b = bases.find((site) => inside(points[0], site.bounds, 1));
+      if (b) {
+        const exit = points.findIndex((p) => !inside(p, b.bounds, 5));
+        if (exit >= 1) {
+          const outside = points[exit];
+          const gate = b.gates.reduce((a, g) =>
+            dist(g.landing, outside) < dist(a.landing, outside) ? g : a,
+          );
+          // Turn outside the foot of the ramp before crossing the face perpendicular to the cliff.
+          const via =
+            gate.landing.x === gate.top.x
+              ? { x: outside.x, y: gate.landing.y }
+              : { x: gate.landing.x, y: outside.y };
+          const endpoint =
+            b.faction === "zerg" && dist(points[0], b.center) > 2 ? gate.top : points[0];
+          points = [endpoint, gate.top, gate.center, gate.landing, via, ...points.slice(exit)];
+        }
+      }
+      if (reverse) points.reverse();
+    }
+    if (access && index === central) points = routeViaCrossing(points, access, road.width);
+    points = points.filter((p, i) => !i || dist(p, points[i - 1]) > .05);
+    if (points.length < 2) throw Error("WORLD_DEFENSE_ROAD_REQUIRES_LENGTH");
+    // Native terrain corridors allow 100 vertices, including the inserted gate axes.
+    if (points.length > 100) {
+      const anchors = bases.flatMap(b => b.gates.flatMap(g => [g.top, g.center, g.landing]));
+      if (access && index === central) anchors.push(access.crossing.from, access.crossing.to);
+      const fixed = new Set(anchors);
+      while (points.length > 100) {
+        let least = Infinity, remove = -1;
+        for (let i = 1; i < points.length - 1; i++) {
+          if (fixed.has(points[i])) continue;
+          const error = segmentDistance(points[i], points[i-1], points[i+1]);
+          if (error < least) { least = error; remove = i; }
+        }
+        if (remove < 0) throw Error("WORLD_DEFENSE_ROAD_GATE_LIMIT");
+        points.splice(remove, 1);
+      }
+    }
+    const routed = { ...road, points };
+    const obstacles = access ? [...brief.obstacles, { ...access.rock, radius: access.rock.radius + 2 }] : brief.obstacles;
+    const shaped = index === central
+      ? shapeCentralRoad(routed,bases,brief.width,brief.height,obstacles,brief.seed,access?.crossing)
+      : { ...routed, paintWidth: brief.tileSet === "MarSara" ? routed.width : routed.width * .8 };
+    if (brief.tileSet !== "Redstone") return shaped;
+    const fixed = new Set(bases.flatMap(b => b.gates.flatMap(g => [g.top, g.center, g.landing])));
+    const margin = road.width / 2;
+    const playable = brief.playable ?? {left: 2, right: brief.width - 2, bottom: 2, top: brief.height - 2};
+    const clear = (p: Point2) =>
+      p.x >= playable.left + 1 && p.x <= playable.right - 1 &&
+      p.y >= playable.bottom + 1 && p.y <= playable.top - 1 &&
+      !bases.some(b => inside(p, b.bounds, Math.max(.5, margin - .25))) &&
+      !obstacles.some(o => dist(p, o) < o.radius + margin) &&
+      !pools.some(pool => poolOverlaps(pool, p, margin + .8));
+    return { ...shaped, points: roundRoadTurns(shaped.points, fixed, clear) };
+  });
+  for (const base of bases.filter(site => site.zergBase === "relay" || site.zergBase === "brood")) {
+    const unused = base.gates.filter(gate => !roads.some(road => road.points.includes(gate.center)));
+    if (unused.length)
+      throw Error((base.zergBase === "relay" ? "WORLD_ZERG_RELAY_REQUIRES_ROADS_ON_BOTH_GATES: "
+        : "WORLD_ZERG_BROOD_REQUIRES_ROADS_ON_BOTH_GATES: ") + base.id + " " + unused.map(gate =>
+        gate.direction + " @" + gate.center.x + "," + gate.center.y,
+      ).join(", "));
+  }
+  return { bases, roads, central, access: accessPlan };
+}
+
+export function planDefenseLayout(
+  brief: Brief,
+  levelAt: (x: number, y: number) => number,
+  skeleton = planDefenseSkeleton(brief),
+) {
+  const { bases, roads, access } = skeleton;
+  const candidates: {
+    center: Point2;
+    area: ReturnType<typeof rect>;
+    level: number;
+    rank: number;
+  }[] = [];
+  for (let y = 8; y <= brief.height - 8; y += 2)
+    for (let x = 8; x <= brief.width - 8; x += 2) {
+      const level = levelAt(x, y);
+      if (level < 1 || level > 3) continue;
+      for (const [i, n] of Object.values(normals).entries()) {
+        const depth = valueNoise(x, y, brief.seed + i) > 0.1 ? 4 : 2;
+        if (
+          levelAt(x - 2 * n.x, y - 2 * n.y) !== level ||
+          levelAt(x + 2 * n.x, y + 2 * n.y) !== level - 1 ||
+          levelAt(x + (depth + 2) * n.x, y + (depth + 2) * n.y) !== level - 1
+        )
+          continue;
+        const tip = { x: x + depth * n.x, y: y + depth * n.y };
+        const area = rect(
+          Math.min(x, tip.x) - 2 * Math.abs(n.y),
+          Math.min(y, tip.y) - 2 * Math.abs(n.x),
+          Math.max(x, tip.x) + 2 * Math.abs(n.y),
+          Math.max(y, tip.y) + 2 * Math.abs(n.x),
+        );
+        if (
+          bases.some((b) => inside(tip, b.bounds, 9)) ||
+          brief.obstacles.some((p) => dist(tip, p) < p.radius + 5) ||
+          roads.some((r) =>
+            r.points
+              .slice(1)
+              .some((p, j) => segmentDistance(tip, r.points[j], p) < r.width / 2 + 4),
+          )
+        )
+          continue;
+        candidates.push({
+          center: tip,
+          area,
+          level,
+          rank: valueNoise(x / 3, y / 3, brief.seed + 71 + i),
+        });
+      }
+    }
+  const spurs: typeof candidates = [];
+  for (const c of candidates.sort((a, b) => b.rank - a.rank)) {
+    if (spurs.every((s) => dist(s.center, c.center) >= 9)) spurs.push(c);
+    if (spurs.length >= Math.ceil((brief.width * brief.height) / 390)) break;
+  }
+  // Repair only the low approach footprint. The deck and its native crossings are painted afterwards.
+  const approaches: Stroke[] = [];
+  const accessGround: Stroke[] = [];
+  const road = roads[skeleton.central];
+  const accessCorridor = (p: Point2) => access && (
+    road.points.slice(1).some((q, i) => segmentDistance(p, q, road.points[i]) <= road.width / 2 + 1.3) ||
+    access.rescueApproach.slice(1).some((q, i) => segmentDistance(p, q, access.rescueApproach[i]) <= 2.95)
+  );
+  for (let y = 2; y <= brief.height - 4; y += 2) {
+    for (let x = 2; x <= brief.width - 4; x += 2) {
+      const p = { x: x + 1, y: y + 1 };
+      if (
+        bases.some((b) => inside(p, b.bounds, -1)) ||
+        !accessCorridor(p) && !roads.some((r) =>
+          r.points.slice(1).some((q, i) => segmentDistance(p, q, r.points[i]) <= r.width / 2 + 1.3),
+        )
+      )
+        continue;
+      if (
+        [levelAt(x, y), levelAt(x + 2, y), levelAt(x, y + 2), levelAt(x + 2, y + 2)].every(
+          (level) => level === 1,
+        )
+      )
+        continue;
+      if (accessCorridor(p)) {
+        const last = accessGround.at(-1);
+        if (last?.area.minY === y && last.area.maxX === x) last.area.maxX += 2;
+        else accessGround.push(stroke(rect(x, y, x + 2, y + 2), 1));
+      }
+      const last = approaches.at(-1);
+      if (last?.area.minY === y && last.area.maxX === x) last.area.maxX += 2;
+      else approaches.push(stroke(rect(x, y, x + 2, y + 2), 1));
+    }
+  }
+  const rockStrokes: Stroke[] = [];
+  if (access && levelAt(Math.round(access.rock.x), Math.round(access.rock.y)) < 2) {
+    const { rock } = access;
+    for (let y = Math.max(2, even(rock.y - rock.radius)); y <= Math.min(brief.height - 4, rock.y + rock.radius); y += 2)
+      for (let x = Math.max(2, even(rock.x - rock.radius)); x <= Math.min(brief.width - 4, rock.x + rock.radius); x += 2) {
+        const p = { x: x + 1, y: y + 1 };
+        if (dist(p, rock) <= rock.radius + .65 * valueNoise(x, y, brief.seed) && !accessCorridor(p)
+          && !bases.some(b => inside(p, b.bounds, 3)))
+          rockStrokes.push(stroke(rect(x, y, x+2, y+2), 2));
+      }
+  }
+  const cliffs = [
+    ...approaches,
+    ...rockStrokes,
+    ...spurs.map((s) => stroke(s.area, s.level)),
+    // Grade all landings first so an approach cannot carve a notch into a neighboring deck.
+    ...bases.flatMap((b) => b.strokes).sort((a, b) => a.parameters.level - b.parameters.level),
+  ];
+  const ramps = bases.flatMap((b) =>
+    b.gates.map((g) => ({
+      op: "ramp.create" as const,
+      parameters: {
+        center: g.center,
+        direction: g.direction,
+        lowerLevel: 1,
+        cliffSet: 0,
+        width: 4,
+      },
+    })),
+  );
+  const rock = brief.tileSet === "Agria" ? "AgriaRock" :
+    brief.tileSet === "Redstone" ? "RedstoneRock" : "MarSaraRocky";
+  const accent = brief.tileSet === "Agria" ? "AgriaDirtRough" :
+    brief.tileSet === "Redstone" ? "RedstoneFossils" : "MarSaraDirtCracked";
+  const materials: TerrainOperation[] = spurs.flatMap((s) => [
+    {
+      op: "texture.blend",
+      area: { type: "circle", center: s.center, radius: 3.1 },
+      texture: rock,
+      strength: 0.63,
+      edgeBlend: 1.5,
+    },
+    {
+      op: "texture.blend",
+      area: { type: "circle", center: s.center, radius: 2.1 },
+      texture: accent,
+      strength: 0.36,
+      edgeBlend: 1,
+    },
+  ]);
+  for (const b of bases)
+    if (b.faction === "zerg")
+      materials.push({
+        op: "texture.blend",
+        area: {
+          type: "circle",
+          center: b.center,
+          radius: Math.min(9, (b.bounds.maxY - b.bounds.minY) / 2),
+        },
+        texture: brief.tileSet === "MarSara" ? "MarSaraBlackenedRock" : accent,
+        strength: 0.77,
+        edgeBlend: 3,
+      });
+  if (brief.tileSet === "MarSara") materials.push(...marsaraRoadPaint(roads, brief.seed));
+  else for (const b of bases.filter(b => b.faction === "terran")) {
+    const pad = brief.tileSet === "Agria" ? "AgriaConcrete" : "RedstonePanels";
+    materials.push({
+      op: "texture.blend", texture: pad, strength: .80, edgeBlend: 2.3,
+      area: { type: "circle", center: b.center, radius: 6.4 },
+    });
+    for (const gate of b.gates) {
+      materials.push({
+        op: "texture.blend", texture: accent, strength: .68, edgeBlend: 1.2,
+        area: { type: "corridor", points: [gate.landing, gate.top], width: 4.25 },
+      });
+    }
+    for (const support of b.support.filter(s => !s.neutral && s.id !== "Bunker")) {
+      materials.push({
+        op: "texture.blend", texture: pad, strength: .74, edgeBlend: 1.3,
+        area: { type: "circle", center: support.position, radius: 2.9 },
+      });
+    }
+  }
+  materials.push(...(access?.materials ?? []));
+  return { bases, roads, spurs, cliffs, ramps, materials, access: access && { ...access, ground: [...accessGround, ...rockStrokes] },
+    reclaimMaterials:brief.tileSet === "MarSara" && skeleton.central>=0 ? reclaimCentralRoad(brief.roads[skeleton.central],bases,brief.seed) : [] };
+}
+
+export function worldDefenseBrief(
+  spec: WorldSpec,
+  layout: { zones: { id: string; center: Point2; artRole?: string; zergBase?: ZergBaseRole }[]; routes: Brief["roads"] },
+) {
+  if (!spec.fortifiedBases) return;
+  return defenseBrief.parse({
+    width: spec.width,
+    height: spec.height,
+    seed: spec.seed,
+    playable: spec.playableBounds,
+    tileSet: spec.zones[0].tileSet,
+    access: spec.fortifiedAccess,
+    roads: layout.routes.map((r) => ({ points: r.points, width: r.width, central:r.central, kind:r.kind })),
+    bases: layout.zones.flatMap(({ id, center, artRole, zergBase }) => {
+      if (artRole !== "terran" && artRole !== "zerg") return [];
+      const footprint = zergBase && zergBaseProfiles[zergBase];
+      return [{
+        id, center, faction: artRole, zergBase,
+        ...(footprint && { halfWidth: footprint.halfWidth, halfHeight: footprint.halfHeight, minerals: footprint.minerals }),
+      }];
+    }),
+  });
+}

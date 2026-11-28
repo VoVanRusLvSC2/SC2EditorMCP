@@ -26,8 +26,11 @@ test('release1.1 RC pin uses the exact published archive and actual BUILD metada
  assert.equal(nativeReleaseAssets(pin).name,'SC2EditorToolkit-v1.1.0-rc.1-win64.zip');assert.equal(nativeBuildMetadata(pin,{version:'1.1.0-rc.1',nativeProtocol:16,sourceCommit:'d06739cb75a3e89bbdcaf072fcccaade01e25850'}).sourceCommit,'d06739cb75a3e89bbdcaf072fcccaade01e25850');
  assert.throws(()=>nativeBuildMetadata(pin,{version:'1.0.0',nativeProtocol:15}));
 });
-test('all31 public v1 method fields and requirements match independent tagged upstream schemas',()=>{
- assert.equal(upstream.tools.length,31);assert.deepEqual(new Set(nativeOperations),new Set(upstream.tools.map((t:any)=>t.name)));assert.equal(nativeJobOperations.length,26);
+test('all 31 tagged public v1 methods retain their fields and requirements alongside local extensions',()=>{
+ const localExtensions=['sc2_bake_static_shadows','sc2_modify_height_field','sc2_adjust_cliff_level'];
+ assert.equal(upstream.tools.length,31);
+ assert.deepEqual(new Set(nativeOperations),new Set([...upstream.tools.map((t:any)=>t.name),...localExtensions]));
+ assert.equal(nativeJobOperations.length,26+localExtensions.length);
  for(const tool of upstream.tools){const generated=z.toJSONSchema(nativeArgumentSchemas[tool.name]);assert.equal(generated.additionalProperties,false);assert.deepEqual(Object.keys(generated.properties!).sort(),Object.keys(tool.inputSchema.properties).sort(),tool.name);assert.deepEqual([...(generated.required??[])].sort(),[...tool.inputSchema.required].sort(),tool.name);}
  assert.deepEqual(new Set(Object.values(nativeQueuedMethods)),new Set(nativeJobOperations));
 });

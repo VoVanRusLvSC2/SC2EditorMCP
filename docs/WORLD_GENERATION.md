@@ -2,6 +2,52 @@
 
 The MCP client turns the user's description into a versioned world specification. The server resolves installed palettes and compiles the layout, materials, structures, objects, lobby and triggers into a packed SC2Map. Use a profile with the mission module enabled.
 
+## Reference photo and detailed monochrome scheme
+
+Use editor.capture in map mode to obtain a full-map Editor PNG. Keep its
+completed editor.job receipt alongside the PNG. Call world.reference_scheme
+with photo, receipt, and title. The generator verifies the photo hash and
+renders its monochrome view at the native image resolution. The output PNG
+retains visible rock edges, roads, buildings, and shadows. Scheme.json
+records source provenance underneath .sc2mcp-output/reference-schemes.
+
+Optional reviewed zones and links are kept in JSON for analysis. Each zone
+has id, title, kind, column and row. Rows run north to south.
+Supported kinds are fort, approach, crossing, ravine, infestation and yard.
+Links contain from and to zone IDs. Map construction is a separate operation.
+
+## Construction drawings for authored maps
+
+Generate an engineering drawing after exporting and reopening an owned map.
+Read physical heights and cliff levels from its saved terrain, and draw the
+route axes, platform boundaries, and key placements from the authored plan.
+Show the axis scale, elevation datum, separate cliff and contour lines, and
+two sections through the important relief. Keep the numerical terrain grid
+and object coordinates alongside the drawing so the author can reuse them.
+
+### Green tactical briefing
+
+Call `world.tactical_scheme` with `survey` set to the workspace path of the
+authored map's terrain survey JSON. Use `version: 1`, `name`, `width`, `height`,
+and `source.gridOrigin: "southwest"`. Give `heightRows` and `cliffLevels` one
+sample per vertex (`height + 1` rows by `width + 1` columns). Give
+`cliffMeshCells` one flag per cell (`height` by `width`). Optional `roads`
+map route IDs to `[x, y]` polylines. Optional `features` supply a `title`
+and `xy` or `outline`. Optional `placements` supply `kind`, `id`,
+`x`, `y`, and available `rotation` (radians) and `scale`.
+
+The renderer derives hillshade, contours and cliff edges from the terrain
+samples and adds map markers using the authored coordinates. It returns a PNG
+and JSON receipt under `.sc2mcp-output/tactical-schemes`. Review the overview
+before delivery and edit the source plan if a route or marker needs moving.
+
+The installed Nova Covert Ops visual references can be located through CASC.
+Search `ui_nova_storymode_briefing_01_map.dds` and
+`ui_nova_storymode_briefing_06_map_quadrant_01.dds` under
+`mods/novastoryassets.sc2mod/base.sc2assets/assets/textures/`. Use the hierarchy
+of dark shaded relief, edges, routes and landmarks as reference for original
+schematics. Generate the preview from the authored map's survey.
+
 ## Generate from one brief
 
 The MCP client translates the user's description once into the input for
@@ -10,6 +56,234 @@ biomes and tilesets, the links between zones, and start/objective roles. For
 a constructed site, describe its purpose and the rooms it needs. The developer
 tool schema accepts that design directly. The client makes the plan and build
 calls in the same workflow and returns the build receipt and previews.
+
+### Build from a tactical skeleton
+
+Use `world.plan` for a skeleton with authored zone anchors, route `waypoints`,
+landform roles and engineered terraces. Use `world.plan_intent` when the brief
+specifies relative directions. Pass the returned `planId` to `world.skeleton`
+to draw the green tactical preview before packing a map. Its survey contains
+the compiled heights, native cliff grid, route axes and highlighted sites.
+The twelve preview markers prioritize starts and the objective. The survey
+preserves all route polylines.
+
+Call `world.build` with the same `planId` to add materials, gameplay and measured
+scenery to that design. Compare `geometrySha256` in the preview and build
+receipts. It pins the saved height, cliff and cell-flag bytes. For an as-built
+briefing with object positions, sample the exported map and call
+`world.tactical_scheme` on that survey.
+
+The packed candidate includes a 256×256 minimap. The default terrain
+overview uses the texture masks, relief and basins of the compiled world.
+Pass `minimap: "native"` to `world.build` to use a verified full-map export
+from the configured SC2 Editor. The build waits for the owned capture before
+packing, and its receipt records the minimap backend, size and SHA-256.
+
+### Mar Sara defense and evacuation maps
+
+Assign `artRole` in `world.plan_intent` or `world.plan` for relevant Mar Sara
+zones. Use `terran` for supply and defensive fixtures, `zerg` for infestation
+scenery and dark organic ground, `industrial` for pumps and freight yards, and
+`grove` for clustered trees, understory and scree. A Mar Sara mission intent
+assigns its start zone the `terran` art role by default. These labels describe
+the scene. In open Mar Sara campaign layouts containing both Terran and Zerg
+roles and only road connections, the world generator enables `fortifiedBases`.
+It raises the town halls together with their economy, fits two native Terran
+ramps and one per Zerg site, bends the roads through their landings and reserves
+worker lanes. A bounded solver fits a snapped mineral fan within the playable
+bounds. The renderer and builder use the same sites, gates and mineral positions.
+The builder preplaces the town halls, resources, workers and supporting units.
+Other mission forces and objectives can be authored through Placement and Triggers.
+Use `fortifiedBases: false` for an open art-only encounter with these roles.
+Agria and Redstone fortified missions can list two to four zone IDs in
+`campaignRelays`. A Marine must enter any listed relay zone before the final
+objective can finish. The briefing pings every choice, and the uplink is
+marked when the first relay comes online. A string is a relay activated on
+arrival. An object with `id` may also set `holdSeconds` or list mobile Zerg
+`defenders`. A timed hold starts over if every Marine leaves. Guarded relays
+require all their placed defenders to be defeated. Set `reinforcements` to a
+list of Terran infantry types for a nearby relief squad. When that relay
+comes online, its surviving infantry joins the player. Relay and objective regions
+must be separate. Omit the field for a mission with a single destination.
+
+Agria and Redstone campaign worlds can opt into `fortifiedBases: true` with
+Terran and Zerg art roles. Their headquarters use the same native ramp and
+mineral-fan planner, with tileset-specific gate lighting, ground textures and
+support structures. Road edges and mineral lanes reserve space from scenery. Redstone road turns
+round where there is enough clearance from cliffs, landings and lava. Natural
+Redstone roads blend into the shoulder at subcell resolution. Set
+`paint: true` and `material` on a composition pocket to paint a bounded
+pad under its scenery. The generator fits listed actors on painted pads before
+filling the area's scenery budget. A panel pocket beside a dirt route keeps the industrial
+surface within the yard.
+In those worlds, give a Zerg zone `zergBase: "stronghold"` for a Lair on a
+larger deck with two ramps and defensive structures. Connect it to roads
+coming from different sides so both ramps serve the layout. Use
+`zergBase: "satellite"` for a compact Hatchery with one ramp, five mineral
+fields and a Spine Crawler. An unspecified Zerg role keeps the default
+Hatchery and eight mineral fields. Use `zergBase: "relay"` for a medium
+Hatchery with six mineral fields and Spine Crawlers by two entrances. Route
+roads through both entrances so squads can cross the plateau on a loop.
+Use `zergBase: "brood"` for a mid-sized Lair with two road approaches,
+with a Roach Warren, a Roach, a Spore Crawler and Spine Crawlers guarding the
+ramps. The planner fits the garrison outside the gate and mining lanes and
+reports the units on the tactical scheme before building the archive.
+Regional Zerg decks get seeded asymmetric
+cliff edges. The terrain solver keeps straight native ramp faces and checks
+unit footprints against the resulting plateau. Include the base roles in the WorldSpec
+before calling `world.skeleton`, so the scheme and archive share the same
+footprints and access.
+
+Set `pools` on an Agria or Redstone campaign spec to carve seeded basins. Each
+entry takes absolute `x`, `y`, `radiusX` and `radiusY` in cells or an
+ordered, non-self-intersecting `outline` of absolute points with a `bankWidth`.
+Use concave outlines for channels that wrap around land. Set `defensePost: true`
+on a regional campaign zone to place a bunker on a level road shoulder. The bank
+gently blends into the adjacent terrain. Agria basins render water and Redstone
+basins use native lava. The compiler rejects basins across planned roads or
+base decks and blocks ground pathing through the submerged area. On a natural
+mission zone, set `terrainOnly: true` with a landform for a ridge or basin
+between routes. Give connections to the gameplay zones around the landform.
+For an imported mission, `world.defense_layout` consumes its terrain plus a brief
+with base centers, incoming roads and optional fixed or relocatable footprints.
+Apply its cliff operations before its ramps, then use its positions and routes.
+A fortified mission selects the road with the greatest center-weighted length.
+Set `central: true` on one road to select it explicitly. The seeded centerline
+bends between fixed ramp approaches. Use `width` for formation clearance and
+`paintWidth` for the visible track. For an already painted Mar Sara import, apply
+`reclaimMaterials` before `materials` to blend the former track into the shoulder.
+Generated Terran workers start gathering from distinct nearby fields on map initialization.
+
+Set `fortifiedAccess` on a Mar Sara world spec, or `access` on the imported-map
+defense brief, to add a crossing and a rescue objective. Use two aligned bank
+points in `crossing.from` and `crossing.to`, an outcrop `rock` with its center
+and radius, and a `rescue` point outside the base near the east approach.
+The central road keeps the banks on its centerline and routes around the rock
+with room for the formation. A south gate receives a quarry approach, and the
+east gate receives concrete and barriers. The optional secondary objective adds
+two Marines and a Medic. Approaching with a player unit transfers surviving
+members once using native GUI triggers.
+Small spurs grow from surveyed canyon walls away from the protected corridors.
+The terrain check floods the ground grid and verifies the native ramp records,
+both landings, the ramp axes and the mineral positions. Runtime orders and
+mining still need an in-game test.
+
+Mar Sara missions with art roles default to `decorTarget: 1000` from 10,240
+terrain cells, with both dimensions between 96 and 160 and positive scene
+density. Set `decorTarget` explicitly to change the count or use it on a smaller
+map. The generator reserves gameplay terrain first, then fills the remaining
+amount with smaller scenic groups on stable ground. The receipt reports the
+actual Doodad count separately from units. A shortfall is reported if the
+footprints cannot fit within the existing reservations.
+
+Campaign worlds using Agria or Redstone can opt into `decorTarget`. Set
+`playableBounds` when the intended play area is smaller than the terrain grid.
+Both sizes are preserved in the exported MapInfo. Targets allow up to 5000
+decorative objects. Redstone density follows exposed slopes and basin shores.
+
+To match the decor density of a studied map in Mar Sara, Agria or Redstone,
+provide `referenceDensity` with its full terrain grid `width`, `height` and
+total `doodads`. The planner scales that count by the ratio of terrain areas
+and rounds to the nearest object. At the same size, the target equals the
+reference count. Supply the new map's zones and connections as usual. The plan
+reports `decorTarget`, and the build receipt reports the actual count separately.
+The derived target must be between 100 and 5000 and agree with any explicit
+`decorTarget`.
+
+For Agria, the generator plants
+crop rows in composition pockets with the `AgriaCrops` material. It clusters
+tree canopies and places understory on stable ground outside roads, buildings
+and the river. In small campaign missions, explicitly requested landforms fit
+the available zone scale.
+
+For agricultural stretches without hand-placed fields, set
+`farmPlot: { radius: 8 }` on a natural `plain` zone in an Agria
+campaign plan with a decor target. The planner fits the plots to the zone,
+outside reserved roads, base platforms, wetland banks and authored pockets.
+The plots appear in the tactical scheme before the build. The builder aligns
+the crop rows with the nearest road, blends the cultivated ground and
+reports how many crops fit in each plot.
+
+The normal build weathers unmarked routes outside the engineered pads, draws
+natural shelf rims on the two-cell cliff grid, and fits groups in gaps between
+the reserved routes, zone centers, facilities and occupied spaces. The build
+receipt reports actual accepted groups by role in `marsaraDetails`. Verify the
+overview and a defense-scale view. Look for planted groups in the ravines,
+clear route shoulders, distinct silhouettes at the two factions' sites, and
+paving that ends at a work pad or a deliberate joint.
+
+For a defended high-ground site, plan the ramp landings and connections before
+the cliff stroke. Use an accessible `facility.terraces` platform in `world.plan`
+when the full base needs a raised deck. Put the approach bends outside the ramp
+rails. Give each important enemy approach a distinct origin. A forward
+infestation can use the `zerg` art role on a smaller site while the main nests
+use separate markers and gameplay rosters.
+
+For an authored map, `world.marsara_art_plan` accepts physical route polylines,
+site centers and optional relief shapes. It produces terrain brush operations
+and deterministic prop candidates. Use `paved` only for short engineered
+segments, such as crossings and entries. Sample prop pivots and footprints
+against the final terrain before applying them. Regenerate the tactical survey
+from the reopened archive after publishing terrain and placement together.
+
+### Design and generation responsibilities
+
+The LLM designs the map from the brief and the available reference evidence.
+It chooses what each zone is for, what the player sees first, which approach
+connects the zones, where the player can pause and which materials and props
+belong together. A style supplies compatible assets and compositional defaults.
+The LLM can select a different layout or override individual defaults when the
+brief calls for it. For a reference-led scene, consult the original composition
+and carry its spatial relationships into an original plan.
+
+Use `world.plan_intent` when the brief gives relative positions and room or
+route roles. Use `world.plan` for authored terrain features, landmark offsets,
+group boundaries, supporting materials and road details. A decor pocket can
+contain a list of Actor IDs, a dominant `material` at their pivots and a common
+`facing` in degrees. A mission road can contain `markings` bound to the final
+course and a painted material. A `world.plan_intent` road link accepts the same
+marking rule before route coordinates are known. These options describe spatial
+relationships before placement. They remain available independently of the
+style preset.
+
+The generator resolves the installed assets, calculates routes, reserves
+passages, paints the terrain, and fits the specified objects. It checks ground
+height, dominant materials, clearances and decor budgets. The client builds the
+plan and evaluates native frames. When a scene lacks visual hierarchy or feels
+empty, the LLM revises the plan for the affected area and the generator rebuilds
+it. A seed provides repeatability and variation inside one design. A different
+layout or visual hierarchy can be expressed by revising the design itself.
+
+### Linked decor groups
+
+In mission mode, `world.plan` and `world.plan_intent` accept `decorGroups` on
+each zone. Use one `anchor` group for the focal equipment and name related
+groups through `relative` placement. IDs are unique within a map. A link can
+reference a group in another zone when there is room for its own members to
+fit inside their zone. Relative placement uses the target group's heading to
+interpret `front`, `back`, `left` and `right`.
+
+For example, give `Crane` an anchor offset of `{ "x": 8, "y": 10 }`
+and a `heading` of 270 degrees. Set
+`Loading` to `{ "kind": "relative", "target": "Crane", "side": "front",
+"distance": 10 }`. A `Cargo` group can target `Loading` on its `left` side.
+`members` specifies Actor IDs, variants and counts. A member can apply a
+model-specific `rotationOffset`. `formation` selects a row or grid,
+`facing` selects whether the group matches, faces toward, or faces away from
+its target, and `material` specifies the required dominant floor texture at
+each object pivot. The anchor offset uses map tiles relative to its zone center.
+
+The generator resolves targets before dependents. Each group fits as a whole
+using measured model bounds, occupied space, supported surfaces, and a bounded
+search around the requested location. A missing asset, cycle or group that
+cannot fit fails the build explicitly. The receipt records measured placement
+as group centers, headings, member counts and actual target distances.
+
+Use a `passage` connection when a hillside gap, natural clearing or yard needs
+an accessible route without a painted road. It reserves clear travel width and
+keeps the original surface palette. Cliff shapes, terrace elevations and yard
+surfaces remain independent of the decor links. The same group chain can run
+along a canyon rim, fit onto a broad apron or turn around a basin.
 
 For example, request a medium campaign mission with a dense Bel'Shir forest
 in the south, a trail across a river, and an active Umojan laboratory in the
@@ -228,9 +502,11 @@ checks before the existing dispersed fallback is used.
   irregular bowl. Water surfaces use eight-cell bounds, with the waterline
   shaped by the terrain. Check the full footprint and adjacent routes for
   unintended flooding. Audit placed objects against the sampled waterline.
-  Scenic basin placement is available to authored plans. The standard
-  `world.plan_intent` pipeline still needs an explicit basin-placement policy
-  to pick one from a map brief.
+  On an open Agria or Redstone mission, `world.plan_intent` accepts
+  `basins: [{ sector: "southeast", radiusX: 10, radiusY: 8 }]`. The planner
+  fits the shoreline near that sector, outside roads, base decks and farms.
+  Briefs also accept diagonal sectors, regional base roles, farm plots,
+  playable bounds and reference decor density.
 - Change route shape, landform position or arrangement of functional spaces
   across variants. Repeat fixture families within a facility where a common
   function calls for them. Keep focal points legible from the editor overview,
@@ -241,6 +517,21 @@ checks before the existing dispersed fallback is used.
 Automatic missions with both dimensions from 128 to 160 cells use campaign composition by default. Set `landscape: "campaign"` to select it explicitly on other supported sizes. Set `landscape: "custom"` for the existing terrain and decor controls. Specs with explicit `actors` or `distinctActors` keep custom composition unless opted in.
 
 The campaign registry maps each tileset to a landscape profile. A zone can select another profile with `style`, such as `lava`, `forest`, `interior` or `zerg`. The plan reports material roles, reserved connections, native cliff features and required decor roles. Natural profiles blend ground and use tapered cliff strokes on the native two-cell grid. Engineered profiles use defined floor seams. Mixed profiles combine pads with blended exterior material. Decorative shelves stay outside the required ground route, room entrances and water crossings.
+
+A natural campaign zone can choose a `landform` in either the brief or the
+world specification. `plain` keeps the ground level. `hill` and `basin`
+sculpt rounded terrain, with a blended accent at the basin floor. `ravine`
+cuts to native cliff level 0 and `massif` builds a level 2 shoulder with a
+level 3 crest. Plans reserve the full footprint away from routes and buildings
+and fail when the requested form cannot fit. An omitted choice uses the tileset
+profile.
+Zone-level `materials` overrides select ground, road, trim and scatter from the
+resolved bank. Use them to limit a natural scene to soil and rock when the bank
+also contains metal panels or pavement.
+Set `materials.continuousGround: true` on adjoining zones with the same
+tileset and ground palette to carry soil, relief and trail shoulders across the
+zone boundary. A built pad can use `composition.pavingTexture` with
+`pavingRadius` for a uniform floor and a narrow trim edge.
 
 ### Reference decor coverage
 
@@ -272,7 +563,7 @@ archive. A build that cannot meet the minimum returns
 `WORLD_DECOR_REFERENCE_SHORTFALL` with its reference and actual count.
 
 Use `decorReference: "zevolutionroach"` to compare explicitly with the roach
-evolution mission. To use a fixed campaign range within 45–65 instead, specify
+evolution mission. To set a fixed range of 38–65 for a compact showcase, specify
 `decorBudget` without `decorReference`. Detailed custom specs keep explicit
 palette and quota controls. Replan after changing the generator or its reference
 data. See [the decor inventory and composition rules](DECOR_VISUAL_WORKFLOW.md#stock-mission-decor).
@@ -476,13 +767,16 @@ along the route. Width is measured in terrain cells. The compiler interpolates
 widths and uses the resulting edge for painting, relief and decor clearance.
 A bridge retains its declared `width` through the physical crossing.
 
-A mission bridge with `bankBoundary: true` can use a sculpted `shoreline` with
+A mission bridge can use a sculpted `shoreline` on one tileset or a shared texture
+bank. Use `bankBoundary: true` when the bridge also marks a palette boundary. Set
 `reach`, `naturalRock`, `builtRock` and `rockActors`. The two material IDs
 resolve in their respective texture banks. The compiler varies and grades the
 bank, blends its texture weights and fits repeated rock models on both shores.
 
-An engineered mission zone can specify `composition` with `edges`, decor
-`pockets` and an optional `pavingRadius`. Each edge specifies `points`, an
+A mission zone can specify `composition` with `edges` and decor `pockets`.
+Engineered zones can also set `pavingRadius`. A pocket with an `actors` list
+reserves its space for those exact installed Actor IDs. Use separate groups
+for cargo, machinery and natural scenery. Each edge specifies `points`, an
 installed `actor` and its target `spacing`, `height` and `depth`. Add a signed
 `ledge` to an axis-aligned run on the native two-cell grid to raise the terrain
 on that side. The compiler checks route clearance, fits measured models along
@@ -519,7 +813,64 @@ segment. The separate decor budget counts unique types across the map.
 
 Up to eight installed tilesets contribute up to eight layers each. One block selects one bank. Neighboring blocks can use different palettes. Inspect `paintedTextures` for the number of distinct materials actually used. Shared IDs and short palettes reduce that number.
 
+Native qualification on Editor 5.0.17.98745 used a 64×64 map built by `world.plan` and `world.build`. The eight stock banks had 64 distinct texture IDs, each with positive mask weight. The Editor saved and reopened the map with identical `t3Terrain.xml`, `t3TextureMasks`, and `t3SyncTextureInfo`. A native Terrain frame showed the generated sample panels. The test covered independent banks across the map. Composing one shared palette from two source packs has a separate acceptance case.
+
+New build receipts also include `textureBanks`. Each bank lists its assigned block count and the quantized paint weight of each declared layer. A zero weight identifies a slot that contributed no paint. The [terrain generation roadmap](TERRAIN_GENERATION_ROADMAP.txt) tracks pack coverage, mixed eight-slot palettes, native verification and composition goals.
+
+Set `texturePolicy: "shared"` on a `world.plan_intent` brief to use one
+bank with up to `min(textureBudget, 8)` distinct materials. The planner
+resolves each zone's tileset from the declared dependencies, reserves a
+ground and path material per source, then fills the remaining slots with
+style preferences. A source with one material can reuse it for both
+roles. Shared material IDs occupy one slot. A shortfall reports the
+source and role it could not fit. The normal separate-bank policy is the
+default.
+
+The resolved `sharedPalette` records the exact slot order as
+`[{ id, tileSet }]`, where `tileSet` identifies each material's source.
+You can supply those entries directly in `world.plan`. Zones keep their
+own style, terrain and decor IDs. In a shared bank, the painter still
+resolves forest blends, facility floors and their fitted borders against
+the corresponding zone palette. Build receipts include `sourceTileSet`
+for each shared slot.
+The map registers a local `CTerrain` with the same indexed
+`BlendTextures` as its terrain bank. The local terrain inherits its
+base settings from the first zone's tileset and retains references
+to the selected dependency assets.
+
+The 144×144 Bel'Shir and Umoja qualification at seed 317 used four materials
+from each pack. All eight contributed positive mask weight, and each of the
+324 blocks selected the same bank. Original Editor save and reopen preserved
+the slot names, paint masks and sync texture data. The native Vulkan viewport
+rendered blended forest trail shoulders and the sharply bounded Umoja
+floor beside the same crossing. A separate-bank control used the same
+route and room positions at the same seed.
+
+For a mission with a shared bank, a dry route between adjacent natural zones
+from different source tilesets enables `blendNaturalBoundaries`. The painter
+samples a seeded transition strip at texture resolution and mixes both local
+ground and trail palettes there. Height noise blends over the same strip,
+with existing route flattening and shoreline reservations. Tall trees thin
+towards the neighboring biome. Fixed zone ownership still controls structure
+and scenery placement. `world.plan` can set this explicitly for a shared
+mission. `world.build` reports `transitionTexels` when the policy is enabled.
+
+Agria and Redstone campaign missions with natural zones and no bridge
+shoreline blend ground and trails in world coordinates within each tileset's
+bank. Redstone uses a rockier mix and traces cracked rock along volcanic rims.
+Painted pads, dedicated panel materials and lava beds retain their own
+painting rules. Build receipts report background sample counts as
+`agriaGroundTexels` or `redstoneGroundTexels`.
+
 Natural zones blend material weights and vary elevation with seeded noise. Engineered zones paint floor panels with straight seams. Zone material overrides accept palette texture IDs for `ground`, `road`, `trim` and `scatter`. Set `ground` for a dominant material with local accents. Natural zones blend this material into trail shoulders. Engineered zones use `trim` for panel seams and selected `scatter` textures for accent panels. For decoration, give the generator an explicit `actors` list or let it search the installed style and catalog. `distinctActors` sets the required number of different actors. A build fails if it cannot fit that quota. Density controls additional instances. Mission forests cluster repeated canopy and understory actors and keep routes clear. Mission laboratory props align with the architecture and leave clearance along the walls and at gates.
+
+A zone in `world.plan` or `world.plan_intent` can supply
+`decorTints: { "BelShirTree": { "rgb": [240, 75, 35], "hdrMultiplier": 1.5 } }`.
+Matching scenery in that zone receives an instance tint. The placement
+algorithm retains its normal actor selection, geometry and density.
+`world.build` reports `decorTintCounts` by actor in each configured zone.
+A zero count means the selected scene contains no matching placement. RGB can
+be null to apply HDR alone. Set the scene lighting separately.
 
 A bridge connection carves a straight water channel with a passable crossing and a fitted bridge model. In a mission, set `bankBoundary: true` on a bridge between two biomes to align the palette boundary with the far bank. Engineered rooms can have walls, openings and proximity-operated depot gates. Use `wallActor` to select an installed, measurable doodad for a room perimeter. Segments follow that perimeter and leave space for the planned openings. Both walls and riverbanks contribute to the ground pathing mask. Ground units use the Editor default height with a terrain-relative offset of zero. Doodads use the sampled surface height in absolute mode.
 

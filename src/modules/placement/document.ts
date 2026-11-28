@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { scanXml } from "../../core/xmlScanner.js";
 import type { XmlNode } from "../../core/types.js";
 import type {
+  DoodadTint,
   PlacementMutation,
+  TintAssignment,
   PlacementObject,
   PlacementValidationIssue,
 } from "./types.js";
@@ -24,6 +26,16 @@ function numberText(value: number): string {
     ? String(normalized)
     : String(Number(normalized.toFixed(6)));
 }
+function tintText({ rgb, hdrMultiplier }: DoodadTint): string {
+  if (rgb !== null && (
+    !Array.isArray(rgb) || rgb.length !== 3 ||
+    rgb.some(channel => !Number.isInteger(channel) || channel < 0 || channel > 255)
+  )) throw Error("DOODAD_TINT_REQUIRES_RGB_BYTES");
+  if (!Number.isFinite(hdrMultiplier) || hdrMultiplier < 0 || !Number.isFinite(Math.fround(hdrMultiplier)))
+    throw Error("DOODAD_TINT_REQUIRES_NONNEGATIVE_FLOAT32_HDR");
+  return (rgb?.join(",") ?? "NULL") + " " + hdrMultiplier.toFixed(6);
+}
+
 function positionText(position: PlacementObject["position"]): string {
   return `${numberText(position.x)},${numberText(position.y)},${numberText(position.z)}`;
 }
@@ -70,6 +82,9 @@ export class PlacementDocument {
   get sha256(): string {
     return createHash("sha256").update(this.source, "utf8").digest("hex");
   }
+  get version(): string | undefined {
+    return this.root().attrs.Version;
+  }
   get diagnostics() {
     return this.parsed.diagnostics;
   }
@@ -80,6 +95,19 @@ export class PlacementDocument {
     this.source = this.source.slice(0, start) + text + this.source.slice(end);
     this.reparse();
   }
+  private replaceSpans(edits: Array<{start: number; end: number; text: string}>): void {
+    if (!edits.length) return;
+    let cursor = 0;
+    const parts: string[] = [];
+    for (const edit of edits) {
+      parts.push(this.source.slice(cursor, edit.start), edit.text);
+      cursor = edit.end;
+    }
+    parts.push(this.source.slice(cursor));
+    this.source = parts.join("");
+    this.reparse();
+  }
+
   private root(): XmlNode {
     const root = this.parsed.rootIds
       .map((id) => this.parsed.nodes[id])
@@ -203,6 +231,10 @@ export class PlacementDocument {
     attrs.push(
       `${object.kind === "Unit" ? "UnitType" : "Type"}="${escapeXml(object.catalogId)}"`,
     );
+    if (object.tint !== undefined) {
+      if (object.kind !== "Doodad") throw Error("DOODAD_TINT_REQUIRES_DOODAD");
+      attrs.push(`TintColor="${tintText(object.tint)}"`);
+    }
     if (object.kind === "Unit" && object.owner !== undefined)
       attrs.push(`Player="${escapeXml(numberText(object.owner))}"`);
     for (const [name, value] of Object.entries(object.customAttributes ?? {})) {
@@ -389,6 +421,69 @@ export class PlacementDocument {
     if(edits.length){const parts:string[]=[];let cursor=0;for(const edit of edits.sort((a,b)=>a.start-b.start)){parts.push(this.source.slice(cursor,edit.start),edit.text);cursor=edit.end;}parts.push(this.source.slice(cursor));this.source=parts.join('');this.reparse();}
   }
 
+  setTints(assignments: TintAssignment[]): void {
+    const pending = new Map<number, string | null>();
+    for (const {objectId, tint} of assignments) {
+      if (!Number.isSafeInteger(objectId) || objectId < 1) throw Error("INVALID_TINT_OBJECT_ID");
+      if (pending.has(objectId)) throw Error("DUPLICATE_TINT_OBJECT: " + objectId);
+      pending.set(objectId, tint === null ? null : tintText(tint));
+    }
+    if (!pending.size) return;
+    const edits: Array<{start: number; end: number; text: string}> = [];
+    const seen = new Set<number>();
+    for (const node of this.children(this.root())) {
+      if (!/^\d+$/.test(node.attrs.Id ?? "")) continue;
+      const id = Number(node.attrs.Id);
+      const value = pending.get(id);
+      if (value === undefined) continue;
+      if (seen.has(id)) throw Error("DUPLICATE_PLACEMENT_ID: " + id);
+      seen.add(id);
+      if (node.tag !== "ObjectDoodad") throw Error("DOODAD_TINT_REQUIRES_DOODAD: " + id);
+      const span = node.attrSpans.find(attribute => attribute.name === "TintColor");
+      if (value === null) {
+        if (span) {
+          let start = span.start;
+          while (/[ \t]/.test(this.source[start - 1] ?? "")) start--;
+          edits.push({start, end: span.end, text: ""});
+        }
+      } else if (span) {
+        if (this.source.slice(span.valueStart, span.valueEnd) !== value)
+          edits.push({start: span.valueStart, end: span.valueEnd, text: value});
+      } else {
+        const offset = node.startTagEnd - (node.selfClosing ? 2 : 1);
+        edits.push({start: offset, end: offset, text: ` TintColor="${value}"`});
+      }
+    }
+    for (const id of pending.keys())
+      if (!seen.has(id)) throw Error("TINT_OBJECT_MISSING: " + id);
+    this.replaceSpans(edits);
+  }
+
+  setPositionsZ(elevations: ReadonlyMap<number, number>): void {
+    if (!elevations.size) return;
+    const edits: Array<{start: number; end: number; text: string}> = [];
+    const seen = new Set<number>();
+    for (const node of this.children(this.root())) {
+      if (!/^\d+$/.test(node.attrs.Id ?? "")) continue;
+      const id = Number(node.attrs.Id);
+      const z = elevations.get(id);
+      if (z === undefined) continue;
+      if (seen.has(id)) throw Error("DUPLICATE_PLACEMENT_ID: " + id);
+      seen.add(id);
+      const span = node.attrSpans.find(attribute => attribute.name === "Position");
+      if (!span || node.tag !== "ObjectDoodad") throw Error("DOODAD_POSITION_REQUIRED: " + id);
+      if (this.children(node).filter(child => child.tag === "Flag" && child.attrs.Index === "HeightAbsolute").length > 1)
+        throw Error("DUPLICATE_DOODAD_HEIGHT_ABSOLUTE: " + id);
+      const raw = this.source.slice(span.valueStart, span.valueEnd);
+      const suffix = raw.match(/^[^,]+,[^,]+,(\s*)(\S+?)(\s*)$/);
+      if (!suffix || !Number.isFinite(Number(suffix[2]))) throw Error("INVALID_DOODAD_POSITION: " + id);
+      const start = span.valueEnd - suffix[2].length - suffix[3].length;
+      edits.push({start, end: start + suffix[2].length, text: numberText(z)});
+    }
+    if (seen.size !== elevations.size) throw Error("DOODAD_POSITION_TARGET_MISSING");
+    this.replaceSpans(edits);
+  }
+
   remove(id: number): void {
     const node = this.objectNode(id);
     const newline = newlineOf(this.source);
@@ -440,6 +535,18 @@ export class PlacementDocument {
       }
       if(operation.op==='variation'){
         const start=index,assignments:Array<Extract<PlacementMutation,{op:'variation'}>>=[];while(index<operations.length&&operations[index].op==='variation')assignments.push(operations[index++] as Extract<PlacementMutation,{op:'variation'}>);this.setVariations(assignments);for(const [offset,a]of assignments.entries())result.push({index:start+offset,op:'variation',objectId:a.objectId});continue;
+      }
+      if (operation.op === "tint") {
+        const start = index;
+        const assignments: TintAssignment[] = [];
+        while (operations[index]?.op === "tint") {
+          assignments.push(operations[index] as Extract<PlacementMutation, {op: "tint"}>);
+          index++;
+        }
+        this.setTints(assignments);
+        for (const [offset, assignment] of assignments.entries())
+          result.push({index: start + offset, op: "tint", objectId: assignment.objectId});
+        continue;
       }
       switch (operation.op) {
         case "rotate":

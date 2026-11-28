@@ -78,7 +78,8 @@ test('compact native storage leaves room for upstream Windows extraction paths',
 });
 test('all native operations are discoverable and generic calls use guarded private inputs and owned outputs',async t=>{
  const f=await fixture(t);await fs.writeFile(path.join(f.root,'Triggers'),'<TriggerData><Root/></TriggerData>');
- const tools=await f.bridge.tools();assert.ok(Array.isArray(tools));assert.equal(tools.length,31);
+ const tools=await f.bridge.tools();assert.ok(Array.isArray(tools));assert.equal(tools.length,nativeOperations.length);
+ assert.equal(tools.find(t=>t.name==='sc2_bake_static_shadows')?.available,true);
  assert.deepEqual((await f.bridge.tools('sc2_export_video') as any).inputSchema,{type:'object'});
  const job=await finished(f.bridge,(await f.bridge.call('sc2_convert_xml',{template:'Test.SC2Map',triggers_file:'Triggers'})).id);
  assert.equal(job.state,'completed');assert.equal(job.result?.sourceUnchanged,true);
@@ -88,6 +89,21 @@ test('all native operations are discoverable and generic calls use guarded priva
  await assert.rejects(f.bridge.details(job.id,'/native/__proto__'),/PATH_MISSING/);
  const exported=await finished(f.bridge,(await f.bridge.call('sc2_export_galaxy',{})).id);assert.equal(exported.state,'completed');assert.match(String(f.calls.at(-1)?.args.output),/Native\.galaxy$/);
  await assert.rejects(f.bridge.call('sc2_export_galaxy',{output:'../../leak.galaxy'}),/OUTPUT_OWNED/);
+ const bake=await finished(f.bridge,(await f.bridge.call('sc2_bake_static_shadows',{map:'Test.SC2Map'})).id);
+ assert.equal(bake.state,'completed');
+ assert.notEqual(f.calls.at(-1)?.args.map,path.join(f.root,'Test.SC2Map'));
+ assert.match(String(f.calls.at(-1)?.args.output),/StaticShadows\.SC2Map$/);
+ const height=await finished(f.bridge,(await f.bridge.call('sc2_modify_height_field',{map:'Test.SC2Map',retain_existing_heights:true,random_height:{strength:55}})).id);
+ assert.equal(height.state,'completed');
+ assert.notEqual(f.calls.at(-1)?.args.map,path.join(f.root,'Test.SC2Map'));
+ assert.deepEqual(f.calls.at(-1)?.args.random_height,{strength:55});
+ assert.match(String(f.calls.at(-1)?.args.output),/HeightField\.SC2Map$/);
+ const cliff=await finished(f.bridge,(await f.bridge.call('sc2_adjust_cliff_level',{map:'Test.SC2Map',delta:-1})).id);
+ assert.equal(cliff.state,'completed');
+ assert.equal(f.calls.at(-1)?.args.delta,-1);
+ assert.notEqual(f.calls.at(-1)?.args.map,path.join(f.root,'Test.SC2Map'));
+ assert.match(String(f.calls.at(-1)?.args.output),/CliffLevel\.SC2Map$/);
+ assert.equal((await f.bridge.status()).ownedDocument,null);
  await assert.rejects(f.bridge.call('arbitrary' as any,{}),/OPERATION_NOT_ALLOWED/);
 });
 test('generic native operations cannot use an unowned document or keep stale state after failure',async t=>{
@@ -151,10 +167,19 @@ test('queued source changes and workspace escapes fail before native access; act
   assert.equal(next.state,'failed');assert.match(next.error??'',/SOURCE_CHANGED_WHILE_QUEUED/);assert.equal(calls.length,1);
   assert.match(await fs.readFile(next.report,'utf8'),/SOURCE_CHANGED_WHILE_QUEUED/);
 });
-test('native tool schemas expose ten tools and reject invalid regions and camera modes',async t=>{
+test('native tool schemas expose the editor operations and reject invalid maps, regions and camera modes',async t=>{
   const {bridge}=await fixture(t),tools=new Map<string,any>();
   registerNativeEditorTools({registerTool:(name:string,config:unknown,callback:unknown)=>tools.set(name,{config,callback})} as unknown as McpServer,bridge);
-  assert.equal(tools.size,10);
+  assert.equal(tools.size,13);
+  const cliff=tools.get('editor.adjust_cliff_level').config.inputSchema;
+  assert.equal(cliff.parse({archive:'Test.SC2Map',delta:-1}).delta,-1);
+  assert.throws(()=>cliff.parse({archive:'Test.SC2Map',delta:16}));
+  assert.throws(()=>cliff.parse({archive:'Test.SC2Map',delta:0.5}));
+  const height=tools.get('editor.modify_height_field').config.inputSchema;
+  assert.throws(()=>height.parse({archive:'Test.SC2Mod'}));
+  assert.throws(()=>height.parse({archive:'Test.SC2Map',randomHeight:{strength:101}}));
+  assert.equal(height.parse({archive:'Test.SC2Map',randomHeight:{}}).retainExistingHeights,false);
+  assert.throws(()=>tools.get('editor.bake_static_shadows').config.inputSchema.parse({archive:'Test.SC2Mod'}));
   assert.throws(()=>tools.get('editor.capture').config.inputSchema.parse({archive:'Test.SC2Map',mode:'region',bounds:{left:5,right:1,bottom:0,top:1}}));
   assert.throws(()=>tools.get('editor.capture').config.inputSchema.parse({archive:'Test.SC2Map',mode:'map',cameraId:'1'}));
   assert.throws(()=>tools.get('editor.capture').config.inputSchema.parse({archive:'Test.SC2Map',mode:'viewport',includeUnits:false}));

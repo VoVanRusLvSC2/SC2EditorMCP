@@ -7,8 +7,9 @@ import {bytesHash} from '../../core/binaryTransactions.js';
 import {modkitTerrainPlanSchema,modkitRampPlaceSchema,type ModkitTerrainPlan,type ModkitRampPlace} from './modkitSchemas.js';
 import {componentListWithGameData,gameDataIndexWithCatalog} from '../data/catalogRegistration.js';
 import {scanXml} from '../../core/xmlScanner.js';
+import {pathingFiles} from './paintedCellMasks.js';
 
-export const MODKIT_TERRAIN_COMPONENTS=['t3Terrain.xml','t3HeightMap','t3SyncHeightMap','t3SyncCliffLevel','t3CellFlags','t3TextureMasks','t3SyncTextureInfo','t3Water','t3FluffDoodad','t3VertCol','t3HardTile','t3SyncPathingInfo','PaintedPathingLayer','PaintedCreepLayer','CellAttribute_Pnp','CellAttribute_Pnb','CellAttribute_Pcl','CellAttribute_Pgr','Terrain'] as const;
+export const MODKIT_TERRAIN_COMPONENTS=['t3Terrain.xml','t3HeightMap','t3SyncHeightMap','t3SyncCliffLevel','t3CellFlags','t3TextureMasks','t3SyncTextureInfo','t3Water','t3FluffDoodad','t3VertCol','t3HardTile','t3SyncPathingInfo','PaintedPathingLayer','PaintedCreepLayer',...Object.values(pathingFiles),'Terrain'] as const;
 const guards=['MapInfo','Objects','ComponentList.SC2Components','Base.SC2Data/GameData/TerrainData.xml','Base.SC2Data/GameData/TerrainTexData.xml','Base.SC2Data/GameData.xml'];
 const outputComponents=[...MODKIT_TERRAIN_COMPONENTS,...guards.filter(f=>f!=='MapInfo'&&f!=='Objects')];
 interface HeldPlan {directory:string;next:Map<string,Buffer>;source:Record<string,string>;disk:Record<string,string>;summary:Record<string,any>;applied?:boolean}
@@ -40,7 +41,7 @@ export class ModkitTerrainWorkspace {
     const loaded=await this.load(directory);
     return {authoring:terrainCapabilityManifest,backend:'ModKit',available:(await this.integration.provenance()).available,directory,
       components:MODKIT_TERRAIN_COMPONENTS.map(name=>({name,exists:loaded.files.has(name),bytes:loaded.files.get(name)?.length??0})),
-      added:['CellAttribute no-path/no-building/clear-path paint and flood fill','raw PaintedPathing/PaintedCreep channels','vertex-color stroke values','fluff doodad add/update/remove','native HRDT group replacement/duplicate-key repair','PATH hint values','static terrain navigation and route preview','native palette and block texture-set authoring','native ramp template transfer with SMAP100/102 and LFCT cutouts; qualified diagonal widening','joined ramp placement with measured closed-land preparation or adjoining-level verification'],
+      added:['Raw CellAttribute no-path/no-building/cliff-blocking paint and flood fill','raw PaintedPathing/PaintedCreep channels','vertex-color stroke values','fluff doodad add/update/remove','native HRDT group replacement/duplicate-key repair','PATH hint values','static terrain navigation and route preview','native palette and block texture-set authoring','native ramp template transfer with SMAP100/102 and LFCT cutouts; qualified diagonal widening','joined ramp placement with measured closed-land preparation or adjoining-level verification'],
       retained:['terrain height/texture/water/cliff/ramp writers','placement.scatterDoodads/snapToTerrain','shared guarded transactions'],
       engineValidated:false,limitations:['Existing decoded components required; optional CellAttribute templates copy a native header and initialize empty target cells','Native pathing caches/paint are distinct from effective engine navigation','Original low-level formats do not promise every Editor brush, arbitrary RGBA or inferred road splines']};
   }

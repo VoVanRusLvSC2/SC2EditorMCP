@@ -1,3 +1,7 @@
+import { defenseBrief } from "./defenseLayout.js";
+import { referenceSchemeInput } from "./referenceScheme.js";
+import { tacticalSchemeInput } from "./tacticalScheme.js";
+import { marsaraArtInput, planMarsaraArt } from "./marsaraArt.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { ProjectTestWorkspace } from "../testing/workspace.js";
@@ -23,10 +27,46 @@ export function registerWorldTools(
   tests: () => ProjectTestWorkspace,
 ) {
   server.registerTool(
+    "world.reference_scheme",
+    {
+      description: "Make a full-resolution monochrome map study from a verified full-map SC2 Editor PNG. Validates the receipt and image hash. Writes a detailed PNG and JSON with source provenance and optional reviewed zone labels.",
+      inputSchema: referenceSchemeInput,
+    },
+    (a) => response(world.referenceScheme(a)),
+  );
+  server.registerTool(
+    "world.tactical_scheme",
+    {
+      description: "Render an original green top-down briefing from a version-1 terrain survey JSON. Uses its saved heights, cliff levels, optional route axes, zone markers and placement coordinates. Writes a PNG and source hash receipt without changing the map.",
+      inputSchema: tacticalSchemeInput,
+    },
+    (a) => response(world.tacticalScheme(a)),
+  );
+  server.registerTool(
+    "world.skeleton",
+    {
+      description: "Draw the tactical skeleton of an immutable world plan before building its SC2Map. Outputs a PNG, exact terrain survey, route axes, key sites and geometry hash. Build the same planId to preserve this layout.",
+      inputSchema: z.object({ planId: hash }).strict(),
+    },
+    (a) => response(world.skeleton(a.planId)),
+  );
+  server.registerTool("world.defense_layout", {
+    description: "Fit raised faction bases, two Terran ramps, mineral fans and attached canyon spurs to an existing terrain skeleton. Returns ordered native cliff and ramp operations, resource positions and routed lanes. Does not edit the source.",
+    inputSchema:z.object({directory:z.string().max(512).default(""),brief:defenseBrief}).strict(),
+  }, a=>response(world.defenseLayout(a.directory,a.brief)));
+  server.registerTool(
+    "world.marsara_art_plan",
+    {
+      description: "Plan shared Mar Sara campaign art for authored routes and sites. Produces weathered road texture strokes, irregular two-cell cliff rows, and role-based dressing candidates for the terrain and placement tools. Does not edit the map.",
+      inputSchema: marsaraArtInput,
+    },
+    (a) => response(Promise.resolve().then(() => planMarsaraArt(a))),
+  );
+  server.registerTool(
     "world.plan",
     {
       description:
-        "Plan a seeded world with zones and reserved connections. Missions support trail profiles, sculpted shores, facilities with closed perimeters and route gates, double-sided walls, terraces and stairways. Campaign missions resolve biome styles and decor budgets. Anchors run west to east and south to north.",
+        "Plan a seeded world with zones and reserved connections. Missions support linked decor, unpainted passages, road markings, sculpted shores, facilities and decor budgets from measured references. Anchors run west to east and south to north.",
       inputSchema: z.object({ spec: worldSpec, packFile, plugin }).strict(),
     },
     (a) => response(world.plan(a.spec, a.packFile, a.plugin)),
@@ -35,7 +75,7 @@ export function registerWorldTools(
     "world.plan_intent",
     {
       description:
-        "Generate a seeded SC2 layout from a map brief: relative sectors, biomes, styles, links and room roles. Converts intent into a standard world plan for world.build. Use mirrored zone pairs and links for ladder. Mission supports laboratories, street districts, and architectural bases with role-based dressing and floor joints.",
+        "Generate a seeded SC2 layout from a brief with sectors, biomes, links and room roles. Missions accept sector basins, base and farm roles, decor densities, linked decor, shared natural palettes and unpainted passages. Use mirrored zones and links for ladder.",
       inputSchema: z.object({ intent: worldIntent, seed: intentSeed, packFile, plugin }).strict(),
     },
     (a) => response(world.planIntent(a.intent, a.seed, a.packFile, a.plugin)),
@@ -44,10 +84,10 @@ export function registerWorldTools(
     "world.build",
     {
       description:
-        "Build a packed candidate from the exact resolved world plan. Returns archive path, revision, actual painted textures and placed decor.",
-      inputSchema: z.object({ planId: hash }).strict(),
+        "Build a packed candidate from the exact resolved world plan with a 256px minimap. Use minimap=native for original Editor pixels from the generated map, or terrain for a terrain overview without opening the Editor.",
+      inputSchema: z.object({ planId: hash, minimap: z.enum(["terrain", "native"]).default("terrain") }).strict(),
     },
-    (a) => response(world.build(a.planId)),
+    (a, context) => response(world.build(a.planId, a.minimap, context.mcpReq.signal)),
   );
   server.registerTool(
     "world.rebuild",

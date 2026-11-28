@@ -32,8 +32,12 @@ async function fixture(t:test.TestContext){
 }
 
 test('all synchronous SDK work has an explicit matching native queued operation',()=>{
- assert.equal(Object.keys(nativeQueuedMethods).length,26);assert.deepEqual(new Set(Object.values(nativeQueuedMethods)),new Set(nativeJobOperations));
+ assert.equal(Object.keys(nativeQueuedMethods).length,nativeJobOperations.length);
+ assert.deepEqual(new Set(Object.values(nativeQueuedMethods)),new Set(nativeJobOperations));
  assert.equal(nativeQueuedMethods.sc2_convert_xml,'execute');assert.equal(nativeQueuedMethods.sc2_compile_all,'compile_current');assert.equal(nativeQueuedMethods.sc2_check_map,'check_document');assert.equal(nativeQueuedMethods.sc2_audit_data,'audit_data');
+ assert.equal(nativeQueuedMethods.sc2_bake_static_shadows,'bake_static_shadows');
+ assert.equal(nativeQueuedMethods.sc2_modify_height_field,'modify_height_field');
+ assert.equal(nativeQueuedMethods.sc2_adjust_cliff_level,'adjust_cliff_level');
 });
 
 test('queued transport preserves results and lets control pass a sequential legacy stdio handler',async t=>{

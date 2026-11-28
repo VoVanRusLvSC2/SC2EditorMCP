@@ -31,7 +31,7 @@ interface DataDocument {source:Source;snapshot:Source;jobId:string}
 const dataInspectionMethods=new Set(['sc2_read_data','sc2_data_links','sc2_check_resources']);
 const dataInspectionKeys=new Set(['map','template','catalog','object_id','field_offset','field_limit','include_xml','query','offset','limit']);
 interface Options {client?:NativeClient;home?:string;env?:NodeJS.ProcessEnv}
-export const nativeOperations=['sc2_modules','sc2_editor_start','sc2_open_document','sc2_convert_xml','sc2_compile_all','sc2_export_galaxy','sc2_diagnostics','sc2_cutscene_open','sc2_cutscene_seek','sc2_capture_frame','sc2_capture_terrain','sc2_list_map_cameras','sc2_export_map_image','sc2_export_video','sc2_search_objects','sc2_capture_map_region','sc2_validate_document','sc2_save_reopen','sc2_submit_job','sc2_job_status','sc2_job_wait','sc2_job_cancel','sc2_check_map','sc2_read_data','sc2_data_links','sc2_check_resources','sc2_audit_data','sc2_doctor','sc2_query_audit','sc2_find_object_uses','sc2_compare_audits'] as const;
+export const nativeOperations=['sc2_modules','sc2_editor_start','sc2_open_document','sc2_convert_xml','sc2_compile_all','sc2_export_galaxy','sc2_diagnostics','sc2_cutscene_open','sc2_cutscene_seek','sc2_capture_frame','sc2_capture_terrain','sc2_list_map_cameras','sc2_export_map_image','sc2_export_video','sc2_search_objects','sc2_capture_map_region','sc2_validate_document','sc2_save_reopen','sc2_bake_static_shadows','sc2_modify_height_field','sc2_adjust_cliff_level','sc2_submit_job','sc2_job_status','sc2_job_wait','sc2_job_cancel','sc2_check_map','sc2_read_data','sc2_data_links','sc2_check_resources','sc2_audit_data','sc2_doctor','sc2_query_audit','sc2_find_object_uses','sc2_compare_audits'] as const;
 
 /** Optional native oracle. All map authoring remains in the existing modules. */
 export class NativeEditorBridge {
@@ -59,8 +59,8 @@ export class NativeEditorBridge {
   constructor(readonly workspace:Workspace,options:Options={}){
     this.client=options.client;this.env={...(options.env??process.env)};this.home=options.home??nativeHome(this.env);
     this.expectedVersion=this.env.SC2_NATIVE_TOOLKIT_VERSION??nativeRelease.version;
-    if(this.expectedVersion!==nativeRelease.version&&(!this.env.SC2_NATIVE_MCP_PATH||this.expectedVersion!=='1.2.0-rc.1'))
-      throw Error('NATIVE_TOOLKIT_LOCAL_VERSION_NOT_SUPPORTED: use SC2_NATIVE_MCP_PATH with verified Toolkit 1.2.0-rc.1');
+    if(this.expectedVersion!==nativeRelease.version&&(!this.env.SC2_NATIVE_MCP_PATH||!['1.2.0-rc.1','1.2.0-rc.1+static-shadows','1.2.0-rc.1+terrain-tools','1.2.0-rc.1+terrain-cliffs','1.2.0-rc.1+map-export-filters','1.2.0-rc.1+map-export-batch'].includes(this.expectedVersion)))
+      throw Error('NATIVE_TOOLKIT_LOCAL_VERSION_NOT_SUPPORTED: use SC2_NATIVE_MCP_PATH with a supported local Toolkit build');
     // The upstream Windows archive extractor still has MAX_PATH-bound operations.
     // Keep the owned prefix compact; preserve the full UUID entropy and guards.
     this.storage=new NativeStorage(workspace.root,this.env.SC2_NATIVE_MCP_PATH?path.dirname(path.resolve(this.env.SC2_NATIVE_MCP_PATH)):this.home,this.workerId,this.env.SC2_NATIVE_WORK_ROOT||undefined);
@@ -137,7 +137,7 @@ export class NativeEditorBridge {
         // Reuse the proven current document, never a cached field/result page.
         delete input.map;delete input.template;
       }
-      const outputs:Record<string,string>={sc2_export_galaxy:'Native.galaxy',sc2_capture_frame:'Frame.png',sc2_capture_terrain:'Terrain.png',sc2_export_map_image:'Map.png',sc2_capture_map_region:'Region.png',sc2_export_video:'Cutscene.mp4',sc2_save_reopen:'NativeSaved.SC2Map'};
+      const outputs:Record<string,string>={sc2_export_galaxy:'Native.galaxy',sc2_capture_frame:'Frame.png',sc2_capture_terrain:'Terrain.png',sc2_export_map_image:'Map.png',sc2_capture_map_region:'Region.png',sc2_export_video:'Cutscene.mp4',sc2_save_reopen:'NativeSaved.SC2Map',sc2_bake_static_shadows:'StaticShadows.SC2Map',sc2_modify_height_field:'HeightField.SC2Map',sc2_adjust_cliff_level:'CliffLevel.SC2Map'};
       if(method==='sc2_search_objects'){
         if(input.limit!==undefined&&(!Number.isInteger(input.limit)||Number(input.limit)<1||Number(input.limit)>500))throw Error('NATIVE_OBJECT_LIMIT_INVALID');
         input.limit=Math.min(Number(input.limit??100),100);
@@ -165,7 +165,8 @@ export class NativeEditorBridge {
         }
         }catch(error){this.ownedDocument=undefined;this.guiEvidence.delete(job.id);throw error;}
       }
-      if((failed||incomplete)&&!readOnly)this.ownedDocument=undefined;else if(source&&!readOnly)this.ownedDocument=source;
+      const editsTerrain=['sc2_bake_static_shadows','sc2_modify_height_field','sc2_adjust_cliff_level'].includes(method);
+      if((failed||incomplete||editsTerrain)&&!readOnly)this.ownedDocument=undefined;else if(source&&!readOnly)this.ownedDocument=source;
       if(dataInspection&&!failed&&!incomplete&&documentSource&&dataSnapshot&&dataSnapshotUnchanged&&nativeDataSourceMatched&&value.complete===true&&value.catalog===args.catalog&&value.objectId===args.object_id&&this.dataDocumentVersion===dataDocumentVersion&&!pendingNativeWork()){
         this.loadedDataDocument={source:documentSource,snapshot:dataSnapshot,jobId:reuseDataDocument?rememberedDataDocument!.jobId:job.id};
       }
@@ -203,7 +204,7 @@ export class NativeEditorBridge {
         if(!await this.unchanged(this.ownedDocument))throw Error('NATIVE_OWNED_SOURCE_CHANGED: reopen the saved archive');
         bound.push(this.ownedDocument);
       }
-      const outputs:Record<string,string>={export_galaxy:'Native.galaxy',capture_frame:'Frame.png',capture_terrain:'Terrain.png',export_map_image:'Map.png',capture_map_region:'Region.png',export_video:'Cutscene.mp4',save_reopen_document:'NativeSaved.SC2Map'};
+      const outputs:Record<string,string>={export_galaxy:'Native.galaxy',capture_frame:'Frame.png',capture_terrain:'Terrain.png',export_map_image:'Map.png',capture_map_region:'Region.png',export_video:'Cutscene.mp4',save_reopen_document:'NativeSaved.SC2Map',bake_static_shadows:'StaticShadows.SC2Map',modify_height_field:'HeightField.SC2Map',adjust_cliff_level:'CliffLevel.SC2Map'};
       if(outputs[request.operation])input.output=path.join(directory,outputs[request.operation]);
       if(mutatesEditor){this.ownedDocument=undefined;this.loadedCaptureSource=undefined;}
       let value:Record<string,any>;
@@ -326,7 +327,7 @@ export class NativeEditorBridge {
   }
   private summary(value:Record<string,any>){
     const selected=['outcome','status','error','nativeConfirmed','nativeLoadVerified','nativeDataModuleLoaded','nativeSaveVerified','nativeReopenVerified','componentComparisonVerified','nativeValidationPassed',
-      'nativeGenerationVerified','nativeCompilePassed','sourceSha256','sourceUnchanged','componentComparison','desktopObservation','evidenceDirectory','artifact','savedArchive','componentDiffArtifact',
+      'nativeGenerationVerified','nativeCompilePassed','nativeShadowCommandVerified','staticShadows','nativeHeightFieldCommandVerified','heightField','nativeCliffAdjustmentVerified','cliffAdjustment','sourceSha256','sourceUnchanged','componentComparison','desktopObservation','evidenceDirectory','artifact','savedArchive','componentDiffArtifact',
       'requestedTerrainFrameVerified','wholeMapVerified','objectFiltersVerified','coordinateMappingValidated','preview','width','height',
       'failureKind','failureStage','failureEvidence','failureNative','ownedWorkerReset','automaticRetry',
       'mapCamera','terrainCamera','cameraReadback','nativeCameraVerified','nativeLoad','controllerExitCode','failure','handlerCompletionKnown','renderBackend','transportJob'];

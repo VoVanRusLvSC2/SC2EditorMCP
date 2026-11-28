@@ -1,4 +1,6 @@
 import {nativeTerrainTools} from './capabilities.js';
+import {MAX_NATIVE_CLIFF_LEVEL} from './cliffProfile.js';
+import {digSiteId} from './cliffDoodad.js';
 import {landscapeInspectSchema,landscapeZonePlanSchema} from './landscapeEditing.js';
 import {readJsonPlanFile} from '../../core/jsonPlanFile.js';
 import {landscapePlanSchema} from './landscapeOwnership.js';
@@ -18,6 +20,11 @@ import {
   terrainGenerateSchema,
   terrainFeatureSchema,
   terrainApplySchema, terrainVisibilitySchema, terrainTextureBrushSchema,
+  terrainRegionCopyFields, terrainVisionPaintFields, terrainVisionFillFields, nativeCellSchema, visibilityTargetValid,
+  terrainCreepPaintFields, terrainCreepFillFields,
+  terrainPathingBrushFields, terrainPathingFillFields,
+  terrainFoliagePaintFields, terrainFoliageGenerateFields,
+  waterRegionCopyFields,
 } from "./schemas.js";
 const textResult = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
@@ -35,11 +42,19 @@ export function registerTerrainTools(
 
   registerTerrainSurfaceTools(server, context);
   const nativeDirectory={directory:z.string().default('')};
+  server.registerTool(nativeTerrainTools.cliffDoodadPlace, {
+    description: "Plan the unrotated TRaynor02DigSite surface object and its 16×16 native cutout. Requires a level MarSara v115 footprint, an even center and the Wings of Liberty campaign dependency. Apply/save via terrain; map.export registers the TerrainObject preload. Place the lift separately.",
+    inputSchema: z.object({...nativeDirectory, id: z.literal(digSiteId),
+      center: z.object({x: z.number().int(), y: z.number().int()}).strict()}).strict(),
+    annotations: {readOnlyHint: true, destructiveHint: false, openWorldHint: false},
+  }, async ({directory, ...placement}) => textResult(await terrain.plan({
+    directory, operations: [{op: "cliff_doodad.place", ...placement}],
+  })));
   server.registerTool('terrain.load.inspect',{description:'Check native allocation declarations and SMAP Q12 geometry on aligned identity v114/v115 terrain. Other transforms are explicitly unverified. This is load-structure validation, not navigation or engine execution.',inputSchema:z.object(nativeDirectory).strict()},async a=>textResult(inspectTerrainLoadContract((await terrain.state(a.directory)).sources)));
   server.registerTool('terrain.load.repair',{description:'Plan only the diagnosed old v115 level-one generator repair: restore an all-zero SMAP scale to Q12 identity and add a missing empty cliff allocation. Preserve all heights, masks, textures, cliff levels, hidden flags, objects and scripts. Existing topology, partial transforms and other missing fields reject. No writes until terrain.apply/save.',inputSchema:z.object(nativeDirectory).strict()},async a=>textResult(await terrain.plan({directory:a.directory,operations:[{op:'load.repair'}]})));
-  server.registerTool('terrain.cliff.repair',{description:'Plan canonical fine-vertex and companion-grid repair inside registered native cliff cells. Preserves coarse corners, authored base heights and hidden flags. Restricted v115 adjacent-level profile; unsupported joins and ramp contact reject before mutation. Apply the returned guarded plan; engine closure/navigation need native checks.',inputSchema:z.object({...nativeDirectory,area:z.object({type:z.literal('rectangle'),minX:z.number().int(),minY:z.number().int(),maxX:z.number().int(),maxY:z.number().int()}).strict()}).strict()},async a=>textResult(await terrain.plan({directory:a.directory,operations:[{op:'cliff.repair',area:a.area,parameters:{}}]})));
-  server.registerTool(nativeTerrainTools.cliffPaint,{description:'Plan native HMAP/CLIF/SMAP/LFCT and cliffCellList edits. v115 identity, rectangular 2-cell lattice; supports adjacent levels 0..3, including observed level 0/1 edges and corners. Multi-level joins and level 0 saddles are rejected. All companions are one guarded transaction. Engine validation separate.',inputSchema:z.object({...nativeDirectory,area:z.object({type:z.literal('rectangle'),minX:z.number().int(),minY:z.number().int(),maxX:z.number().int(),maxY:z.number().int()}).strict(),level:z.number().int().min(0).max(3),cliffSet:z.number().int().min(0).max(63).default(0),variation:z.number().int().min(0).max(3).default(0)}).strict()},async a=>textResult(await terrain.plan({directory:a.directory,operations:[{op:'cliff.paint',area:a.area,parameters:{level:a.level,cliffSet:a.cliffSet,variation:a.variation}}]})));
-  server.registerTool(nativeTerrainTools.rampCreate,{description:'Plan a native cardinal width-4 ramp on an existing one-level cliff boundary. Measured p.SC2Map profile, no Editor invocation; supports the explicit v115 identity format.',inputSchema:z.object({...nativeDirectory,center:z.object({x:z.number().int(),y:z.number().int()}).strict(),direction:z.enum(['west','east','north','south']),lowerLevel:z.number().int().min(1).max(2).default(1),cliffSet:z.number().int().min(0).max(63).default(0)}).strict()},async a=>textResult(await terrain.plan({directory:a.directory,operations:[{op:'ramp.create',parameters:{center:a.center,direction:a.direction,lowerLevel:a.lowerLevel,cliffSet:a.cliffSet,width:4}}]})));
+  server.registerTool('terrain.cliff.repair',{description:'Plan canonical fine-vertex and companion-grid repair inside registered native cliff cells. Preserves coarse corners, authored base heights and hidden flags. Uses the same v115 corner profiles as cliff painting. Unsupported joins and ramp contact reject before mutation. Apply the returned guarded plan. Mesh closure and navigation require native verification.',inputSchema:z.object({...nativeDirectory,area:z.object({type:z.literal('rectangle'),minX:z.number().int(),minY:z.number().int(),maxX:z.number().int(),maxY:z.number().int()}).strict()}).strict()},async a=>textResult(await terrain.plan({directory:a.directory,operations:[{op:'cliff.repair',area:a.area,parameters:{}}]})));
+  server.registerTool(nativeTerrainTools.cliffPaint,{description:'Plan native HMAP/CLIF/SMAP/LFCT and cliffCellList edits on the v115 identity two-cell lattice. Supports two and three distinct corner heights within levels 0..3, including level-zero saddles. Above level 3, use adjacent terraces through 15. Four-height cells reject. All companions are one guarded transaction. Mesh closure and navigation require native verification.',inputSchema:z.object({...nativeDirectory,area:z.object({type:z.literal('rectangle'),minX:z.number().int(),minY:z.number().int(),maxX:z.number().int(),maxY:z.number().int()}).strict(),level:z.number().int().min(0).max(MAX_NATIVE_CLIFF_LEVEL),cliffSet:z.number().int().min(0).max(63).default(0),variation:z.number().int().min(0).max(3).default(0)}).strict()},async a=>textResult(await terrain.plan({directory:a.directory,operations:[{op:'cliff.paint',area:a.area,parameters:{level:a.level,cliffSet:a.cliffSet,variation:a.variation}}]})));
+  server.registerTool(nativeTerrainTools.rampCreate,{description:'Plan a native cardinal width-4 ramp on an existing one-level cliff boundary, from 1/2 through 14/15. Measured p.SC2Map profile, no Editor invocation; supports the explicit v115 identity format.',inputSchema:z.object({...nativeDirectory,center:z.object({x:z.number().int(),y:z.number().int()}).strict(),direction:z.enum(['west','east','north','south']),lowerLevel:z.number().int().min(1).max(MAX_NATIVE_CLIFF_LEVEL-1).default(1),cliffSet:z.number().int().min(0).max(63).default(0)}).strict()},async a=>textResult(await terrain.plan({directory:a.directory,operations:[{op:'ramp.create',parameters:{center:a.center,direction:a.direction,lowerLevel:a.lowerLevel,cliffSet:a.cliffSet,width:4}}]})));
   server.registerTool(nativeTerrainTools.rampRemove,{description:'Plan removal of one supported native cardinal ramp, rebuilding its step and companion grids. Unknown hard-tile handles are rejected.',inputSchema:z.object({...nativeDirectory,index:z.number().int().min(0)}).strict()},async a=>textResult(await terrain.plan({directory:a.directory,operations:[{op:'ramp.remove',parameters:{index:a.index}}]})));
   server.registerTool('terrain.ramp.repair',{description:'Plan repair of the diagnosed legacy generator direction enum. Requires matching measured width-4 frames and all HMAP/CLIF/SMAP/LFCT channels. Changes only the ramp dir attribute; rejects other or edited profiles. Apply the returned guarded plan. Native render/navigation validation remains separate.',inputSchema:z.object({...nativeDirectory,index:z.number().int().min(0)}).strict()},async a=>textResult(await terrain.plan({directory:a.directory,operations:[{op:'ramp.repair',parameters:{index:a.index}}]})));
 
@@ -49,6 +64,96 @@ export function registerTerrainTools(
     inputSchema: terrainTextureBrushSchema,
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   }, async ({ directory, ...brush }) => textResult(await terrain.plan({ directory, operations: [{ op: blend ? "texture.blend" : "texture.paint", ...brush }] })));
+  server.registerTool(nativeTerrainTools.textureRegionCopy, {
+    description: "Plan copying a rectangle of terrain texture weights, with material IDs mapped to existing destination banks. Source and destination are minimum native cell coordinates; width and height are in cells. Omit donorDirectory to copy within the current plan. Stage and save through terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainRegionCopyFields}).strict(),
+    annotations: {readOnlyHint: true, destructiveHint: false, openWorldHint: false},
+  }, async ({directory, ...selection}) => textResult(await terrain.plan({
+    directory,
+    operations: [{op: "texture.copy_region", ...selection}],
+  })));
+  const maskPlanAnnotations = {readOnlyHint: true, destructiveHint: false, openWorldHint: false};
+  server.registerTool(nativeTerrainTools.geometryRegionCopy, {
+    description: "Plan a two-cell aligned rectangular copy of saved v115 heights, cliffs and complete ramps, cliff cutouts and mesh color records. Source and destination need matching boundary samples and available cliff set IDs. Omit donorDirectory for a same-map copy. Stage/save through terrain.apply/save. Test movement in the game separately.",
+    inputSchema: z.object({...nativeDirectory, ...terrainRegionCopyFields}).strict(),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...selection}) => textResult(await terrain.plan({directory, operations: [{op: "geometry.copy_region", ...selection}]})));
+  const maskInspectSchema = z.object({...nativeDirectory, cells: z.array(nativeCellSchema).max(256).optional(), planId: z.string().min(1).optional()}).strict();
+  server.registerTool(nativeTerrainTools.foliageInspect, {
+    description: "Read native foliage permissions and the stored v103 candidate count. Accepts integer cell samples or a planId. The candidate count differs from the rendered plant count.",
+    inputSchema: maskInspectSchema,
+    annotations: maskPlanAnnotations,
+  }, async ({directory, cells, planId}) => textResult(await terrain.foliage(directory, cells, planId)));
+  server.registerTool(nativeTerrainTools.foliagePaint, {
+    description: "Plan Allow or Disallow Foliage for exact native cells or a world-space area. Preserves generated candidates until regeneration. Stage/save through terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainFoliagePaintFields}).strict().refine(visibilityTargetValid, "Specify exactly one area or cells"),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...stroke}) => textResult(await terrain.plan({directory, operations: [{op: "foliage.paint", ...stroke}]})));
+  server.registerTool(nativeTerrainTools.foliageGenerate, {
+    description: "Plan whole-map replacement of native foliage candidates using seed, density per cell (0–10), permissions and painted weights in each cell's active texture bank. Density 0 clears the layer. Requires v115 identity terrain with DLFT v103 and consistent XML and RTXT bank assignments. Stage/save through terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainFoliageGenerateFields}).strict(),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...generation}) => textResult(await terrain.plan({directory, operations: [{op: "foliage.generate", ...generation}]})));
+  server.registerTool(nativeTerrainTools.visionInspect, {
+    description: "Inspect the native Block Vision, Shrub Vision and Unrevealable cell masks, optionally from a staged plan. Samples use integer native cell coordinates.",
+    inputSchema: maskInspectSchema,
+    annotations: maskPlanAnnotations,
+  }, async ({directory, cells, planId}) => textResult(await terrain.paintedVision(directory, cells, planId)));
+  server.registerTool(nativeTerrainTools.visionPaint, {
+    description: "Plan Block Vision, Shrub Vision, or Unrevealable painting without replacing the other masks. Clear removes all three in the selection. Use a world-space area or integer cells. Stage/save with terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainVisionPaintFields}).strict().refine(visibilityTargetValid, "Specify exactly one area or cells"),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...brush}) => textResult(await terrain.plan({directory, operations: [{op: "vision.paint", ...brush}]})));
+  server.registerTool(nativeTerrainTools.visionFill, {
+    description: "Plan a four-neighbor fill from an integer seed over cells with the same saved cliff, vision or creep mask value. Optional world-space area contains the fill. Stage/save with terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainVisionFillFields}).strict(),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...fill}) => textResult(await terrain.plan({directory, operations: [{op: "vision.fill", ...fill}]})));
+  server.registerTool(nativeTerrainTools.visionRegionCopy, {
+    description: "Plan rectangular copy of all three native vision masks, including blank cells. Use minimum native cell coordinates and dimensions in cells. Omit donorDirectory for a same-map copy. Stage/save with terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainRegionCopyFields}).strict(),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...selection}) => textResult(await terrain.plan({directory, operations: [{op: "vision.copy_region", ...selection}]})));
+  server.registerTool(nativeTerrainTools.creepInspect, {
+    description: "Inspect native permanent and growth-disallowed creep masks, optionally from a staged plan. Reports legacy PaintedCreepLayer presence separately. Samples use integer native cell coordinates.",
+    inputSchema: maskInspectSchema,
+    annotations: maskPlanAnnotations,
+  }, async ({directory, cells, planId}) => textResult(await terrain.paintedCreep(directory, cells, planId)));
+  server.registerTool(nativeTerrainTools.creepPaint, {
+    description: "Plan Add/Remove Creep or Allow/Disallow Creep. Add/remove edits permanent creep. Allow/disallow edits the growth restriction. Use a world-space area or integer cells. Stage/save with terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainCreepPaintFields}).strict().refine(visibilityTargetValid, "Specify exactly one area or cells"),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...brush}) => textResult(await terrain.plan({directory, operations: [{op: "creep.paint", ...brush}]})));
+  server.registerTool(nativeTerrainTools.creepFill, {
+    description: "Plan Fill Creep or Fill Disallow Creep. Four-neighbor fill matches a saved cliff, vision or creep mask value at an integer seed. Optional world-space area contains the fill. Stage/save with terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainCreepFillFields}).strict(),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...fill}) => textResult(await terrain.plan({directory, operations: [{op: "creep.fill", ...fill}]})));
+  server.registerTool(nativeTerrainTools.creepRegionCopy, {
+    description: "Plan rectangular copy of native permanent and growth-disallowed creep, including blank cells. Use minimum native cell coordinates and dimensions in cells. Omit donorDirectory for a same-map copy. Stage/save with terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainRegionCopyFields}).strict(),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...selection}) => textResult(await terrain.plan({directory, operations: [{op: "creep.copy_region", ...selection}]})));
+  server.registerTool(nativeTerrainTools.pathingInspect, {
+    description: "Inspect seven native pathing masks. Each sampled value is a coverage bitmask from 0 to 255. Optional planId reads the planned state. Samples use integer native cell coordinates.",
+    inputSchema: maskInspectSchema,
+    annotations: maskPlanAnnotations,
+  }, async ({directory, cells, planId}) => textResult(await terrain.paintedPathing(directory, cells, planId)));
+  server.registerTool(nativeTerrainTools.pathingBrush, {
+    description: "Plan a native pathing brush stroke. Add replaces competing movement types only at covered bits. No Building and No Burrowing are independent. Remove clears only its selected layer. An area covers whole cells; use cells with optional mask for exact bits. Stage/save through terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainPathingBrushFields}).strict().refine(visibilityTargetValid, "Specify exactly one area or cells"),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...stroke}) => textResult(await terrain.plan({directory, operations: [{op: "pathing.brush", ...stroke}]})));
+  server.registerTool(nativeTerrainTools.pathingFillRegion, {
+    description: "Plan a four-neighbor, whole-cell pathing fill from an integer seed. Match the selected saved cliff, pathing, vision or creep mask value. Optionally bound the fill with an area. Stage/save through terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainPathingFillFields}).strict(),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...fill}) => textResult(await terrain.plan({directory, operations: [{op: "pathing.fill_region", ...fill}]})));
+  server.registerTool(nativeTerrainTools.pathingRegionCopy, {
+    description: "Plan rectangular transfer of all seven native pathing masks, including zeroes and partial coverage. Coordinates and sizes are in integer native cells. Omit donorDirectory for a same-map copy. Stage/save through terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...terrainRegionCopyFields}).strict(),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...selection}) => textResult(await terrain.plan({directory, operations: [{op: "pathing.copy_region", ...selection}]})));
   for (const hidden of [true, false]) server.registerTool(hidden ? "terrain.hide" : "terrain.show", {
     description: `${hidden ? "Hide" : "Restore"} terrain ground by exact native cells or a world-space area. Returns a Terrain plan; persist with terrain.apply/save. Changes only LFCT v102 hidden bit 0x04, preserving heights, textures, cliffs and other flags. Pathing is not regenerated.`,
     inputSchema: terrainVisibilitySchema,
@@ -78,8 +183,8 @@ export function registerTerrainTools(
     },
     async (a) => textResult(await terrain.capabilities(a.directory)),
   );
-  server.registerTool("terrain.lighting.inspect",{description:"Inspect active tileset lighting binding and local native CLight states; dependency binding is returned separately, Editor validation not run.",inputSchema:directory},async a=>textResult(await terrain.lighting(a.directory)));
-  server.registerTool("terrain.lighting.plan",{description:"Plan native CTerrain lighting assignment and CLight ambient/HDR settings. Use a new preset id with parent to isolate edits. Stage/save through Terrain transactions.",inputSchema:terrainPlanSchema},async a=> {if(!a.operations.every(o=>o.op.startsWith("lighting.")))throw new Error("LIGHTING_OPERATIONS_ONLY");return textResult(await terrain.plan(a as import("./types.js").TerrainPlanRequest));});
+  server.registerTool("terrain.lighting.inspect",{description:"Inspect tileset lighting binding, local CLight states and regional settings, and LightingMap.tga coverage. Dependency binding is returned separately.",inputSchema:directory},async a=>textResult(await terrain.lighting(a.directory)));
+  server.registerTool("terrain.lighting.plan",{description:"Plan CTerrain lighting assignment, CLight settings and regional lights, or paint LightingMap.tga regional weights. Stage/save through Terrain transactions.",inputSchema:terrainPlanSchema},async a=> {if(!a.operations.every(o=>o.op.startsWith("lighting.")))throw new Error("LIGHTING_OPERATIONS_ONLY");return textResult(await terrain.plan(a as import("./types.js").TerrainPlanRequest));});
   server.registerTool('terrain.landscape.inspect',{description:'Read bounded owned-zone summaries and request hashes without preimages. Select zone and a typed config field (including terrain.*); array fields are paged and byte bounded. For measured members use field=groups and group=id. Truncated/omitted values are not complete replacement definitions. Includes retained route/pad provenance and selected dependency closure; no native startup or validation.',inputSchema:landscapeInspectSchema,annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},async a=>textResult(await terrain.inspectLandscape(a)));
   server.registerTool('terrain.landscape.zone.plan',{description:'Refine one existing owned zone using its expectedRequestHash. Merges only changes.config and config.terrain; all nested objects/arrays replace whole fields. Explicit unset removes optional config or terrain fields. Reuses the current owned-landscape generator, inherited route/pad sources, dependency rebuilds and all manual/stale/atomic guards. Returns a Terrain plan for ordinary apply/save; no native worker or art-quality claim.',inputSchema:landscapeZonePlanSchema},async a=>textResult(await terrain.landscapeZonePlan(a)));
   server.registerTool("terrain.landscape.plan",{description:"Plan a legacy landscape recipe/lighting, or named locations owning terrain, measured groups and supported native topology. Optional intent.routeSource {file,clearWidth} reserves positive test-suite routes/formation lanes without painting; blocked crossings stay separate. Optional intent.padSource {file,pads:[{id,clearWidth,clearHeight}]} reserves explicit rectangles around selected exact game.pads checks for scatter/measured groups. Candidate/blocked selections reject. Bindings are inherited unless explicitly null, pinned through save, and unselected owned conflicts reject. Width is authored, not inferred from test tolerances; unowned/engine collision checks remain separate. Native topology supports two-cell rectangular cliff strokes and cardinal width-four ramps with complete in-zone halos. Manual/native rows and regional preimages are guarded. Set heightMode/textureMode preserve for decor-only work. Changed zones, dependants and ancestor resnaps share one transaction. Native navigation is not rebuilt; use terrain.apply/save after review.",inputSchema:landscapePlanSchema},async a=>textResult('intent' in a?await terrain.ownedLandscape(a.intent):await terrain.landscape(a)));
@@ -87,8 +192,13 @@ export function registerTerrainTools(
   server.registerTool("terrain.water.inspect", {
     description:"Inspect flat v110 water rectangles, opaque body-section status and local CWater states. Rectangle extents are conservative exclusions, not wet-ground/pathing proof.",inputSchema:directory,
   },async a => { const state = await terrain.state(a.directory);return textResult({water:state.water?.list(),materials:state.waterCatalog?.list(),editor:"not run"}); });
+  server.registerTool(nativeTerrainTools.waterRegionCopy, {
+    description: "Plan replacement of a flat v110 water region with the donor selection, including dry cells. Translate or reflect the selection along x or y. Both origins and dimensions align to four native cells. Omit donorDirectory for a same-map copy. Cross-map copies resolve existing CWater IDs in the destination. Stage/save through terrain.apply/save.",
+    inputSchema: z.object({...nativeDirectory, ...waterRegionCopyFields}).strict(),
+    annotations: maskPlanAnnotations,
+  }, async ({directory, ...selection}) => textResult(await terrain.plan({directory, operations: [{op: "water.copy_region", ...selection}]})));
   server.registerTool("terrain.water.plan", {
-    description:"Plan flat v110 water create/update/remove and CWater material/state settings together. Rectangle edges require the observed 8-cell grid; native body sections stay read-only. Use terrain.apply/save for committing.",
+    description:"Plan flat v110 water create/update/remove and CWater material/state settings together. Rectangle edges align to the native four-cell grid. Use terrain.apply/save for committing.",
     inputSchema:z.object({directory:z.string().default(""),operations:z.array(terrainOperationSchema).min(1).max(100).refine(ops => ops.every(op => op.op.startsWith("water.")),"Water operations only")}).strict(),
   },async a => textResult(await terrain.plan(a as import("./types.js").TerrainPlanRequest)));
   server.registerTool(
@@ -161,7 +271,7 @@ export function registerTerrainTools(
     "terrain.plan",
     {
       description:
-        "Compile a bounded operation batch into an isolated byte-preserving plan. Height/texture sync rules are reference-supported; unsupported native operations fail explicitly.",
+        "Compile a bounded terrain operation batch. Optional objectAnchors preserves selected world-height Doodad clearance in the same transaction. Selected Units retain their serialized Z.",
       inputSchema: terrainPlanSchema,
     },
     async (a) =>
@@ -198,7 +308,7 @@ export function registerTerrainTools(
     server.registerTool(
       `terrain.${name}`,
       {
-        description: `Plan a ${name} feature using bounded height/texture operations. River/lake carve ground only; flat water rectangles require the 8-cell grid; native body-section and cliff/ramp operations are unsupported.`,
+        description: `Plan a ${name} feature using bounded height/texture operations. River/lake carve ground only; flat water rectangles align to the four-cell grid.`,
         inputSchema: terrainFeatureSchema,
       },
       async (a) => textResult(await terrain.feature(name, a)),

@@ -18,6 +18,7 @@ import {
   type SnapObjectsArgs,
 } from "./decorationSchemas.js";
 import type {
+  DoodadTint,
   ExclusionZone,
   LocationType,
   PlacementArea,
@@ -29,6 +30,7 @@ import type {
   PlacementValidationReport,
   Position3,
   Scale3,
+  TintAssignment,
 } from "./types.js";
 
 const LOCATION_TERMS: Record<LocationType, string[]> = {
@@ -65,6 +67,7 @@ interface PlanObjectArgs {
   scale?: number | Scale3;
   owner?: number;
   variation?: number;
+  tint?: DoodadTint;
   flags?: Record<string, string>;
   count?: number;
   layout?: PlacementLayout;
@@ -272,6 +275,7 @@ export class PlacementWorkspace {
           ? { owner: args.owner }
           : {}),
         ...(args.variation !== undefined ? { variation: args.variation } : {}),
+        ...(args.tint !== undefined ? { tint: args.tint } : {}),
         ...(args.snapToTerrain && kind === "Doodad"
           ? { flags: { ...args.flags, HeightAbsolute: "1" } }
           : args.flags
@@ -380,6 +384,7 @@ export class PlacementWorkspace {
           ...(normalizedScale(object.scale) ? { scale: normalizedScale(object.scale)! } : {}),
           ...(object.kind === "Unit" && object.owner !== undefined ? { owner: object.owner } : {}),
           ...(object.variation !== undefined ? { variation: object.variation } : {}),
+          ...(object.tint !== undefined ? { tint: object.tint } : {}),
           ...(object.flags ? { flags: object.flags } : {}),
         },
       });
@@ -777,6 +782,30 @@ export class PlacementWorkspace {
     document.setVariations(args.assignments);
     const plan=await this.remember({request:args,objectFile:file,componentListFile:args.componentListFile??'ComponentList.SC2Components',operations:args.assignments.map(a=>({op:'variation' as const,...a})),candidates:[],evidence:['PROVEN_BY_REAL_MAP'],warnings:['Variation is an observed Unit/Doodad attribute. Available model variants, changed visual bounds and native playback require separate measurement/review; this plan does not infer them. Existing IDs and references are preserved. Editing an owned composition intentionally becomes a manual change guarded against later regeneration.']});
     if(!plan.applied&&plan.sourceSha256[raw.file]!==textHash(raw.text))throw Error('OBJECTS_CHANGED_DURING_PLANNING');
+    return plan;
+  }
+
+  async setTints(args: {
+    assignments: TintAssignment[];
+    objectFile?: string;
+    componentListFile?: string;
+  }) {
+    if (!args.assignments.length || args.assignments.length > 5000) throw Error("INVALID_TINT_BATCH");
+    const file = args.objectFile ?? "Objects";
+    const raw = await this.workspace.readRaw(file);
+    const document = new PlacementDocument(raw.text, file);
+    document.setTints(args.assignments);
+    const plan = await this.remember({
+      request: {type: "setTints", ...args},
+      objectFile: file,
+      componentListFile: args.componentListFile ?? "ComponentList.SC2Components",
+      operations: args.assignments.map(assignment => ({op: "tint", ...assignment})),
+      candidates: [],
+      evidence: ["PROVEN_BY_REAL_MAP"],
+      warnings: [],
+    });
+    if (!plan.applied && plan.sourceSha256[raw.file] !== textHash(raw.text))
+      throw Error("OBJECTS_CHANGED_DURING_PLANNING");
     return plan;
   }
 

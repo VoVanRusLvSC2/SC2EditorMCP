@@ -8,6 +8,7 @@ import { PlacementWorkspace } from "./workspace.js";
 import {position, bounds, area, exclusion, commonFiles, location, createLocationSchema} from "./locationSchemas.js";
 export {createLocationSchema} from "./locationSchemas.js";
 import {
+  doodadTintSchema,
   scatterDoodadsSchema,
   snapObjectsSchema,
 } from "./decorationSchemas.js";
@@ -228,8 +229,8 @@ export function registerPlacementTools(server: McpServer, context: PlacementTool
     "placement.addDoodad",
     {
       description:
-        "Resolve one real dependency-ready Doodad through browse.*, then create a safe previewable placement plan. Does not guess a Type id.",
-      inputSchema: z.object(addCommon),
+        "Resolve one real dependency-ready Doodad through browse.*, then create a safe previewable placement plan with optional instance RGB and HDR tint.",
+      inputSchema: z.object({...addCommon,tint:doodadTintSchema.optional()}),
     },
     async (args) =>
       textResult(
@@ -263,6 +264,7 @@ export function registerPlacementTools(server: McpServer, context: PlacementTool
               scale: scale.optional(),
               owner: z.number().int().min(0).max(15).optional(),
               variation: z.number().int().nonnegative().optional(),
+              tint: doodadTintSchema.optional(),
               flags: z.record(z.string(), z.string()).optional(),
             }),
           )
@@ -375,6 +377,20 @@ export function registerPlacementTools(server: McpServer, context: PlacementTool
         .strict(),
     },
     async (args) => textResult(compactPlacementPlan(await placement.setVariations(args))),
+  );
+  server.registerTool(
+    "placement.setTints",
+    {
+      description: "Plan instance tint changes on existing Doodad IDs. An RGB byte tuple sets the custom color. RGB null applies HDR alone. Tint null removes the override. The plan changes only TintColor in Objects.",
+      inputSchema: z.object({
+        ...commonFiles,
+        assignments: z.array(z.object({
+          objectId: z.number().int().positive(),
+          tint: doodadTintSchema.nullable(),
+        }).strict()).min(1).max(5000),
+      }).strict(),
+    },
+    async (args) => textResult(compactPlacementPlan(await placement.setTints(args))),
   );
   server.registerTool(
     "placement.decorate",

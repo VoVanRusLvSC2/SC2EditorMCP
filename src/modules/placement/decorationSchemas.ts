@@ -1,5 +1,10 @@
 import * as z from "zod/v4";
 const finite = z.number().finite();
+const colorChannel = z.number().int().min(0).max(255);
+export const doodadTintSchema = z.object({
+  rgb: z.tuple([colorChannel, colorChannel, colorChannel]).nullable(),
+  hdrMultiplier: finite.min(0).max(3.4028234663852886e38).default(1),
+}).strict();
 const point = z.object({ x: finite, y: finite, z: finite }).strict();
 const rectangle = { minX: finite, minY: finite, maxX: finite, maxY: finite };
 const positiveRectangle = (v: {

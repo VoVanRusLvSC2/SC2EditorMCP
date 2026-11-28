@@ -454,6 +454,11 @@ function compactGeneralResult(value: unknown) {
     };
   }
   for (const key of keys) if (v[key] !== undefined) out[key] = v[key];
+  if (v.kind === "tactical-scheme") {
+    for (const key of ["preview", "scheme", "survey", "previewSha256", "surveySha256", "sourcePlanId", "geometrySha256", "width", "height",
+      "routeCount", "featureCount", "placementCount", "symbolCount"])
+      if (v[key] !== undefined) out[key] = v[key];
+  }
   if (v.nativeCatalogVerified === true && Array.isArray(v.references))
     out.references = v.references.slice(0, 32).map((value) => {
       const r = value as Record<string, unknown>;

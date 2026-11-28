@@ -1,0 +1,150 @@
+import * as z from "zod/v4";
+import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
+
+const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
+export const campaignPool = z.union([
+  pointSchema.extend({
+    radiusX: z.number().min(5).max(26),
+    radiusY: z.number().min(5).max(26),
+  }),
+  z.object({
+    outline: z.array(pointSchema).min(4).max(36),
+    bankWidth: z.number().min(1.25).max(6).default(3.25),
+  }).strict(),
+]);
+type PoolInput = z.infer<typeof campaignPool>;
+type Bounds = Extract<TerrainArea, { type: "rectangle" }>;
+type Outline = Extract<TerrainArea, { type: "polygon" }>;
+export type CampaignPool = {
+  x: number; y: number; radiusX: number; radiusY: number; seed: number;
+  bounds: Bounds;
+  outline?: Outline;
+  bankWidth?: number;
+};
+
+export function campaignPoolShape(input: PoolInput, seed: number): CampaignPool {
+  if ("outline" in input) {
+    const points = input.outline;
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i], b = points[(i + 1) % points.length];
+      if (Math.hypot(a.x - b.x, a.y - b.y) < .5) throw Error("WORLD_POOL_OUTLINE_SHORT_EDGE");
+      for (let j = i + 2; j < points.length; j++) {
+        if (i === 0 && j === points.length - 1) continue;
+        const c = points[j], d = points[(j + 1) % points.length];
+        const aabb = Math.max(Math.min(a.x, b.x), Math.min(c.x, d.x)) <=
+          Math.min(Math.max(a.x, b.x), Math.max(c.x, d.x)) &&
+          Math.max(Math.min(a.y, b.y), Math.min(c.y, d.y)) <=
+          Math.min(Math.max(a.y, b.y), Math.max(c.y, d.y));
+        const side = (p: Point2, q: Point2, s: Point2) =>
+          (q.x - p.x) * (s.y - p.y) - (q.y - p.y) * (s.x - p.x);
+        if (aabb && side(a,b,c)*side(a,b,d) <= 0 && side(c,d,a)*side(c,d,b) <= 0)
+          throw Error("WORLD_POOL_OUTLINE_SELF_INTERSECTION");
+      }
+    }
+    const minX = Math.min(...points.map(p => p.x)), maxX = Math.max(...points.map(p => p.x));
+    const minY = Math.min(...points.map(p => p.y)), maxY = Math.max(...points.map(p => p.y));
+    if (maxX - minX < 5 || maxY - minY < 5) throw Error("WORLD_POOL_OUTLINE_TOO_SMALL");
+    return {
+      x: (minX + maxX) / 2, y: (minY + maxY) / 2, radiusX: (maxX - minX) / 2, radiusY: (maxY - minY) / 2,
+      seed, bounds: { type: "rectangle", minX, minY, maxX, maxY },
+      outline: { type: "polygon", points }, bankWidth: input.bankWidth,
+    };
+  }
+  return {
+    ...input, seed,
+    bounds: {
+      type: "rectangle",
+      minX: input.x - input.radiusX * 1.15, maxX: input.x + input.radiusX * 1.15,
+      minY: input.y - input.radiusY * 1.15, maxY: input.y + input.radiusY * 1.15,
+    },
+  };
+}
+
+export function poolOverlaps(pool: CampaignPool, p: Point2, margin: number) {
+  if (pool.outline) {
+    const { minX, minY, maxX, maxY } = pool.bounds;
+    return p.x >= minX - margin && p.x <= maxX + margin && p.y >= minY - margin && p.y <= maxY + margin
+      && areaDistance(pool.outline, p) > -margin;
+  }
+  return Math.hypot((p.x-pool.x)/(pool.radiusX*1.15+margin), (p.y-pool.y)/(pool.radiusY*1.15+margin)) < 1;
+}
+
+export function poolDepth(x: number, y: number, pool: CampaignPool) {
+  const { minX, minY, maxX, maxY } = pool.bounds;
+  if (x < minX || x > maxX || y < minY || y > maxY) return 0;
+  const rho = Math.hypot((x-pool.x)/pool.radiusX, (y-pool.y)/pool.radiusY);
+  const depth = pool.outline
+    ? areaDistance(pool.outline, { x, y }) / pool.bankWidth!
+    : (1 - rho / (1 + .12 * valueNoise(x / 5, y / 5, pool.seed))) * 3;
+  const edge = Math.max(0, Math.min(1, depth));
+  return 2.6 * edge * edge * (3 - 2 * edge);
+}
+
+export function nearPoolShore(pool: CampaignPool, x: number, y: number) {
+  const { minX, minY, maxX, maxY } = pool.bounds;
+  if (x < minX-6 || x > maxX+6 || y < minY-6 || y > maxY+6) return false;
+  if (pool.outline) {
+    const edge = areaDistance(pool.outline, { x, y });
+    return edge < .4 && edge > -5;
+  }
+  const radius = Math.hypot((x - pool.x) / pool.radiusX, (y - pool.y) / pool.radiusY);
+  return radius > .97 && radius < 1.38;
+}
+
+export function poolMaterial(pools: CampaignPool[], texture: string): TerrainOperation[] {
+  return pools.map(pool => ({
+    op: "texture.blend",
+    area: pool.outline ?? {
+      type: "polygon",
+      points: Array.from({ length: 24 }, (_, index): Point2 => {
+        const theta = Math.PI * index / 12;
+        const x = pool.x + pool.radiusX * Math.cos(theta), y = pool.y + pool.radiusY * Math.sin(theta);
+        const irregular = 1.03 + .12 * valueNoise(x / 5, y / 5, pool.seed);
+        return { x: pool.x + (x - pool.x) * irregular, y: pool.y + (y - pool.y) * irregular };
+      }),
+    },
+    texture,
+    strength: .81,
+    edgeBlend: 2.7,
+  }));
+}
+
+export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone", width: number, height: number): TerrainOperation[] {
+  if (!pools.length) return [];
+  const id = "WorldBasinLiquid";
+  const fill = (area: Bounds): TerrainOperation => ({ op: "water.create", template: id, area });
+  const ops: TerrainOperation[] = [{ op: "water.material", id, parent: tileSet, height: 3.18 }];
+  for (const pool of pools) {
+    const a = pool.bounds;
+    const bounds = {
+      type: "rectangle" as const,
+      minX: Math.max(0, Math.floor((a.minX - .5) / 8) * 8),
+      minY: Math.max(0, Math.floor((a.minY - .5) / 8) * 8),
+      maxX: Math.min(width, Math.ceil((a.maxX + .5) / 8) * 8),
+      maxY: Math.min(height, Math.ceil((a.maxY + .5) / 8) * 8),
+    };
+    if (!pool.outline) {
+      ops.push(fill({
+        type: "rectangle",
+        minX: Math.max(0, Math.floor((pool.x - pool.radiusX * 1.2) / 8) * 8),
+        minY: Math.max(0, Math.floor((pool.y - pool.radiusY * 1.2) / 8) * 8),
+        maxX: Math.min(width, Math.ceil((pool.x + pool.radiusX * 1.2) / 8) * 8),
+        maxY: Math.min(height, Math.ceil((pool.y + pool.radiusY * 1.2) / 8) * 8),
+      }));
+      continue;
+    }
+    for (let y = bounds.minY; y < bounds.maxY; y += 8) {
+      let from: number | undefined;
+      for (let x = bounds.minX; x <= bounds.maxX; x += 8) {
+        const wet = x < bounds.maxX && poolOverlaps(pool, { x: x+4, y: y+4 }, 5.7);
+        if (wet) from ??= x;
+        else if (from !== undefined) {
+          ops.push(fill({ type: "rectangle", minX: from, minY: y, maxX: x, maxY: y + 8 }));
+          from = undefined;
+        }
+      }
+    }
+  }
+  return ops;
+}

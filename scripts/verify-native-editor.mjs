@@ -9,6 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {setTimeout} from 'node:timers';
+import {testRoot} from './test-storage.mjs';
 
 const project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const args=process.argv.slice(2),values={},cameraIds=[];let live=false;
@@ -23,7 +24,7 @@ const workspace=path.resolve(values['--workspace']??process.env.SC2_UI_ROOT??pro
 const archive=values['--archive'],input=archive?path.resolve(workspace,archive):undefined;
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const before=input?sha(await fs.readFile(input)):undefined;
-const output=path.join(project,'work/native-verification',randomUUID());await fs.mkdir(output,{recursive:true});
+const output=path.join(testRoot??path.join(project,'work'),'native-verification',randomUUID());await fs.mkdir(output,{recursive:true});
 const env={...process.env,SC2_UI_ROOT:workspace,SC2_MCP_PROFILE:'editor'};delete env.SC2_MCP_MODULES;
 const child=spawn(process.execPath,[path.join(project,'dist/index.js')],{cwd:project,env,windowsHide:true,stdio:['pipe','pipe','pipe']});
 const pending=new Map(),transcript=[],jobs=[];let sequence=0,buffer='',stderr='',stopped=false;

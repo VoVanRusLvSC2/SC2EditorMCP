@@ -34,12 +34,16 @@ For the new scoped `terrain.surface.*` inspection tools, see the [complete modul
 | `terrain.palette.get`, `terrain.assets` | Actual palette/block sets and Browse catalog searches |
 | `terrain.styles.list` | Ten deterministic recipe presets |
 | `terrain.scene.plan` | Whole outpost/woodland composition: measured hierarchy, reserved routes/plaza, materials, optional existing lighting and one schematic; [workflow](SCENE_COMPOSITION.md) |
-| `terrain.plan` | Isolated plan from 1–100 validated operations |
+| `editor.bake_static_shadows` | Queue the original Editor bake on a private saved `.SC2Map` and return a separate reopened archive. Use the `editor` or `all` profile and discover `sc2_bake_static_shadows` with `editor.tools`. The local Toolkit builds `1.2.0-rc.1+static-shadows`, `1.2.0-rc.1+terrain-tools`, and `1.2.0-rc.1+terrain-cliffs` require explicit `SC2_NATIVE_MCP_PATH` and `SC2_NATIVE_TOOLKIT_VERSION`. |
+| `editor.modify_height_field` | Run the original whole-map Modify Height Field dialog on a private saved `.SC2Map`. Supports `baseHeight`, `retainExistingHeights`, and optional `randomHeight` with `strength` and `variability` in 0–100. Each slider defaults to 50. Poll `editor.job` for the component report and reopened archive. Requires local Toolkit `1.2.0-rc.1+terrain-tools` or `1.2.0-rc.1+terrain-cliffs`. |
+| `editor.adjust_cliff_level` | Run the original whole-map Adjust Cliff Level dialog on a private `.SC2Map`. `delta` is an integer from −15 to +15. The Editor can rebuild or remove ramps and can clamp levels to 0 or 15. Poll `editor.job` for the reopened archive, changed components, and measured ramp counts when available. Requires local Toolkit `1.2.0-rc.1+terrain-cliffs`. |
+| `terrain.plan` | Isolated terrain plan with optional `objectAnchors.objectIds` for selected Doodads |
 | `terrain.paint`, `terrain.blend` | Real texture brush plans; blend defaults to strength 0.5 |
 | `terrain.cliff.repair`, `terrain.ramp.repair` | Bounded supported cliff normalization or diagnosed legacy direction repair; guarded plan, no automatic save |
+| `terrain.cliff_doodad.place` | Plan `TRaynor02DigSite` at an even `center` on a level MarSara v115 surface with the Liberty campaign dependency. Apply and save the terrain plan to commit the unrotated object and its 16×16 cutout together. Map export registers the TerrainObject preload. Place `TRaynor02MineLift` separately at the same XY and the local ground height. |
 | `terrain.hide`, `terrain.show`, `terrain.visibility.inspect` | LFCT v102 ground-hidden cell/area plans and bounded samples |
 | `terrain.generate` | Area-based relief and painting recipe with seed/materials |
-| `terrain.road`, `terrain.river`, `terrain.lake` | Corridor flattening/channel carving/lake basin; optional flat v110 water rectangles on the 8-cell grid |
+| `terrain.road`, `terrain.river`, `terrain.lake` | Corridor flattening, channel carving and lake basins with optional flat v110 water rectangles on the four-cell grid |
 | `terrain.mountain`, `terrain.valley`, `terrain.plateau`, `terrain.crater`, `terrain.coast`, `terrain.transition` | Geometric height/texture brush recipes |
 | `terrain.recipe.plan` | Compile XML into a plan in one call |
 | `terrain.recipe.parse` | XML DSL → request for `terrain.plan`; never writes |
@@ -69,6 +73,19 @@ Each height-set operation reports `requested`, `changed`, `reachedTarget`,
 returned by `terrain.apply` to distinguish applied, staged, preview, no change,
 rejected and previously applied plans. A height plan with no changed bytes
 returns `accepted: false` and `outcome: "no_change"`.
+
+For terrain edits that should move existing scenery with the ground, pass
+`objectAnchors: {objectIds: [21, 23]}` to `terrain.plan`. The plan adds the
+measured local ground delta to the stored Z of each selected world-height Doodad.
+This preserves its previous clearance. On current v27 Objects, this also covers
+ordinary Doodads with no `HeightAbsolute` flag or value `0`, as observed in
+Editor 5.0.17.98745. Explicit HeightOffset Doodads retain their stored Z.
+Selected Units retain their terrain-relative offsets or authored custom Z.
+Only the last coordinate token changes. The Objects edit and terrain components
+apply/save as one transaction with one source revision check. Anchor samples inside
+holes, at protected cliffs or ramps, or outside the map require a separate placement
+decision. Use `terrain.objects.snap` to explicitly replace clearance with a new
+ground offset.
 
 Supported operations: `surface.hide/show` (cell/area, native LFCT v102 hidden bit 0x04); `height.raise/lower/set/flatten/noise/slope/smooth`; `texture.paint/blend/replace/smooth/paint_rules`; `palette.update`; standalone `stamp.apply`. `water.create/update/remove` support only flat v110 grid rectangles; `water.material` edits CWater settings and links its catalog via Includes/Components in the same byte group. Complex body sections stay read-only. Areas support rectangle, circle, polygon and corridor; texture.blend defaults to strength 0.5; brushes allow strength, edgeBlend and protectedAreas. `maxSlope` is a sampled geometric constraint, not a pathing proof.
 
@@ -147,11 +164,11 @@ Use `terrain.recipe.plan` directly, or parse with `terrain.recipe.parse` and pas
 | t3SyncHeightMap | SMAP 102, 64-byte header, interleaved int16 height + int16 secondary records |
 | t3TextureMasks | MASK 102, eight tiled 64×64 four-bit layers |
 | t3SyncTextureInfo | RTXT 101, preserved opaque secondary fields |
-| t3Water | WATR 104–110 preserved; flat v110 8-cell rectangles reference-supported; body/wave sections opaque |
+| t3Water | WATR 104–110 preserved. Flat v110 rectangles use a four-cell grid. Body and wave sections are opaque. |
 
 Height writes require supported sync data and unit scale. Existing base/mask fields remain intact. Holes, neighboring mask-level boundaries and conservative native ramp regions are protected. Sync height preserves the native residual and adds the quantized height delta; sync texture selects the dominant layer over affected cell pixels. These strategies have reference/corpus evidence, **not proven SC2Editor equivalence**. Bilinear sampling is a diagnostic approximation near native geometry.
 
-Flat-table rectangle authoring is bounded to the observed 8-cell grid and rejects overlap. Catalog height/color/UV/lava settings support isolated parent-based materials. Extents conservatively exclude placement; actual wet ground, clipping and rendering remain unverified. Whole-map stamps require matching dimensions/transform/tileset/cliff sets, available textures, matching water table names and stale-donor checks. Existing Objects/triggers are retained and may require repositioning.
+Flat-table rectangle authoring uses the native four-cell grid and rejects overlap. Regional copy translates or reflects water and dry cells together, and cross-map copies require the destination to resolve each material ID. Catalog height, color, UV and lava settings support isolated parent-based materials. Extents are conservative placement exclusions. Whole-map stamps require matching dimensions/transform/tileset/cliff sets, available textures, matching water table names and stale-donor checks. Existing Objects/triggers are retained and may require repositioning.
 
 Native cliff/ramp edits support the explicit v115 identity profile: rectangular
 two-cell cliff strokes and measured cardinal width-four ramps. Nonflat cliff
@@ -271,7 +288,7 @@ point predicates still require their own exact-map evidence.
 
 | Operation/profile | Supported authoring scope | Refusal or preservation boundary |
 | --- | --- | --- |
-| Native cliff strokes | Qualified v115 identity transform, two-cell grid, adjacent levels 0..3. Level 0/1 edges and corners use profiles measured in Steps of the Rite. | Multi-level joins and level 0 saddles reject. Coarse outline, base heights and independent mask bits are retained. |
+| Native cliff strokes | v115 identity transform and two-cell grid. Within levels 0..3, accepts steep two-height drops, three distinct corner heights, and level-zero diagonal saddles. Adjacent terraces are supported through level 15. | Four distinct corner heights and jumps above level 3 reject. Existing authored terrain must accommodate the requested height lanes. Save/reopen confirmed the terrain data. Some three-height joins and level-zero diagonal saddles show square seams in the native viewport. Runtime navigation needs a separate check. |
 | Cardinal ramp creation | Measured width-four frames, native directions0..3, coherent adjacent one-level landings | Missing boundary, uneven side rails, unmeasured widths/frames and protected ramp intersections reject. |
 | Registered cliff repair | Existing registered f=1 cells using the measured fine-height/sync profile | Unregistered freeform depressions remain unchanged. Ramp contact rejects; this operation cannot infer that an intentional hole should be filled. |
 | Legacy ramp repair | Exact measured legacy frame/channel signature with the diagnosed direction mismatch | Edited or unknown channels reject; the accepted change is the direction attribute, not a guessed new mesh. |
@@ -296,4 +313,4 @@ Validation summary: [test report](../generated/terrain-test-report.json), [porta
 
 Terrain also supports [terrain-aware Doodad scatter and existing-object snapping](TERRAIN_DOODADS.md), bounded traversal and compact plan responses. Current validation: [Doodad report](../generated/terrain-doodads-test-report.json). Prior reports are historical evidence.
 
-Water commands: `terrain.water.inspect` and `terrain.water.plan`. See [water guide and XML example](TERRAIN_WATER.md). The current Terrain tool schemas, including `terrain.surface.*`, are generated by `npm run terrain:schemas`. See the [complete module guide](TERRAIN.md).
+Water commands include `terrain.water.inspect`, `terrain.water.plan` and `terrain.water.copy_region`. See the [water guide and XML example](TERRAIN_WATER.md). The current Terrain tool schemas, including `terrain.surface.*`, are generated by `npm run terrain:schemas`. See the [complete module guide](TERRAIN.md).

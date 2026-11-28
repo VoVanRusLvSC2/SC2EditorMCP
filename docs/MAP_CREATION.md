@@ -63,7 +63,7 @@ Save full transaction groups → `ui.test_readiness` → disassemble diagnostics
 | Relief/noise/smoothing/texture/palette | Supported operations and 10 styles implemented |
 | Breaks / ramps of the existing workpiece | Native data is saved; no new topology is generated |
 | PaintedPathingLayer/SyncPathingInfo | Retained; writers and engine path checking missing |
-| Water. | Flat WATR v110 rectangles on 8-cell grid and CWater; complex bodies/shoreline opaque |
+| Water | Flat WATR v110 rectangles on a four-cell grid, regional transfer and CWater materials |
 | Lighting | CTerrain binding and basic CLight/cycle fields; full fog/sky/postprocess not completed |
 | Card size/players/variants | Inheritable; arbitrary resize and complete parameter editor are not implemented |
 | Clean native map with no source files | Not implemented |

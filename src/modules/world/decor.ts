@@ -15,8 +15,14 @@ import {
 } from "./facility.js";
 import { routeEdgeDistance, seedFor, type WorldSpec, type WorldLayout } from "./plan.js";
 
+import { redstoneDressing } from "./redstoneDressing.js";
+import { agriaPlanting } from "./agriaPlanting.js";
 import { isCargoProp } from "./cargo.js";
 import { companionPoint } from "./composition.js";
+import { naturalBoundarySampler } from "./naturalTransitions.js";
+import { dominantMaterial, placeLinkedDecor } from "./linkedDecor.js";
+import { marsaraDensityCandidates, marsaraDressing, marsaraRouteClearance, type MarsaraArtInput, type MarsaraProp } from "./marsaraArt.js";
+import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
 
 export async function worldDecor(
   spec: WorldSpec,
@@ -33,11 +39,13 @@ export async function worldDecor(
   const placements: PlacementObject[] = [];
   const used = [...reserved];
   const scenicTypes = new Set(structureActors);
-  const evidence = coverage ? await readDecorEvidence() : undefined;
+  const evidence = coverage || campaign ? await readDecorEvidence() : undefined;
   const qualifying = new Set(
-    evidence ? structureActors.filter((id) => scenicActor(evidence, id)) : [],
+    coverage && evidence ? structureActors.filter((id) => scenicActor(evidence, id)) : [],
   );
   const backfill: (() => Promise<void>)[] = [];
+  const naturalBoundary = naturalBoundarySampler(spec, plan, structures.crossings);
+  const sourceTileSets = new Map(plan.zones.map((zone) => [zone.id, zone.tileSet]));
   const edgeActors = new Set(structures.edges.map((edge) => edge.actor));
   const requiredDecor: { zone: string; role: string; actor: string }[] = [];
   const descriptions = campaign ? await readDoodadDescriptions() : undefined;
@@ -58,6 +66,116 @@ export async function worldDecor(
     }
     return measured.get(key);
   }
+  const linked = await placeLinkedDecor(spec, plan, structures, surface, measuredActor, used);
+  placements.push(...linked.objects);
+  const linkedTypes = new Set(linked.objects.map(object => object.catalogId));
+  for (const id of linkedTypes) {
+    scenicTypes.add(id);
+    if (evidence && scenicActor(evidence, id)) qualifying.add(id);
+  }
+  const marsaraDetails: Record<string, number> = {};
+  const agriaDetails: Record<string, number> = {};
+  const redstoneDetails: Record<string, number> = {};
+  const routes = plan.routes.map(route => ({ points: route.points, width: route.width }));
+  const sites: MarsaraArtInput["sites"] = [];
+  const marsaraInput = { width: spec.width, height: spec.height, seed: spec.seed, routes, sites };
+  const inFarmPlot = (x: number, y: number, margin: number) =>
+    plan.farmPlots?.some(plot => Math.hypot(x - plot.center.x, y - plot.center.y) < plot.radius + margin);
+  const appendLandscape = async (props: (Omit<MarsaraProp, "role"> & {role: string})[], limit: number) => {
+    let placed = 0;
+    for (const prop of props) {
+      if (placed >= limit) break;
+      if (campaign && !scenicTypes.has(prop.actor) && scenicTypes.size >= campaign.decorBudget.max) continue;
+      if (prop.role === "grove" && ["MarSaraConcrete", "MarSaraPanels"].includes(dominantMaterial(surface, prop.x, prop.y) ?? "")) continue;
+      if (prop.actor === "RedstoneTree" && (redstoneDetails["tree"] ?? 0) >= (spec.decorTarget ?? 0) * .11) continue;
+      if (prop.role === "agria-canopy" && (agriaDetails[prop.role] ?? 0) >= (spec.decorTarget ?? 0) * .67) continue;
+      const model = await measuredActor(prop.actor, 0);
+      if (!model) continue;
+      const { width, depth } = model.measured.measurement.dimensions;
+      const agria = prop.role.startsWith("agria-");
+      const redstone = prop.role.startsWith("redstone-");
+      const plants = prop.actor === "RedstonePlant" || prop.actor === "RedstoneTree";
+      const softPlants = prop.role === "agria-understory" && !prop.actor.startsWith("Rock") || redstone && plants;
+      const plantingFootprint = prop.role === "agria-canopy" ? .15 :
+        prop.role === "agria-crop" ? .28 : softPlants ? .31 : .5;
+      const radius = Math.max(agria ? .48 : .52, prop.scale * Math.hypot(width, depth) * plantingFootprint);
+      const { x, y } = prop;
+      if (prop.role !== "agria-crop" && inFarmPlot(x, y, radius)) continue;
+      const points = [{ x, y }, { x: x + radius, y }, { x: x - radius, y }, { x, y: y + radius }, { x, y: y - radius }];
+      if (marsaraRouteClearance(prop, routes) < radius + .48 ||
+          plan.zones.some(z => Math.hypot(z.center.x - x, z.center.y - y) < radius + 3.5) ||
+          used.some(p => Math.hypot(p.x - x, p.y - y) < p.radius + radius) ||
+          structures.facility.spaces.some(space => facilitySpaceDistance(space, prop) > -radius) ||
+          structures.facility.passages.some(pass => facilityPassageDistance(pass, prop) < radius) ||
+          structures.perimeter.some(edge => perimeterBlocks(edge, prop, radius)) ||
+          structures.facility.grounds.some(ground => areaDistance(ground.area, prop) > -radius) ||
+          structures.chambers.some(room => roomDistance(room, x, y) < radius) ||
+          points.some(p => p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1 ||
+            ((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & (TERRAIN_CLIFF_HOLE_BIT | TERRAIN_HIDDEN_BIT)) !== 0 ||
+            riverDepth(p.x, p.y, structures) > .1)) continue;
+      const ground = surface.heights.sample(prop);
+      if (ground.slope > .33 || points.some(p => Math.abs(surface.heights.sample(p).height - ground.height) > .62)) continue;
+      const { scale } = prop;
+      placements.push({ kind: "Doodad", catalogId: model.actor.id, variation: model.variation ?? 0,
+        position: { x, y, z: ground.height }, rotation: prop.rotation % (Math.PI * 2),
+        flags: { HeightAbsolute: "1" }, scale: { x: scale, y: scale, z: scale } });
+      used.push({ x, y, radius });
+      scenicTypes.add(model.actor.id);
+      if (evidence && scenicActor(evidence, model.actor.id)) qualifying.add(model.actor.id);
+      const details = agria ? agriaDetails : redstone ? redstoneDetails : marsaraDetails;
+      details[prop.role] = (details[prop.role] ?? 0) + 1;
+      if (redstone && prop.actor === "RedstoneTree") details.tree = (details.tree ?? 0) + 1;
+      placed++;
+    }
+  };
+  if (campaign && plan.zones.every(zone => zone.tileSet === "MarSara")) {
+    for (const [index, zone] of plan.zones.entries()) {
+      if (zone.density <= 0) continue;
+      const role = zone.artRole ?? (spec.starts.includes(zone.id) ? "terran" : undefined);
+      if (role) sites.push({ role, center: zone.center, radius: role === "terran" ? 12 : 9 });
+      if (zone.biome !== "natural" || role === "zerg") continue;
+      const candidates = plan.blocks.flatMap((owner, i) => {
+        if (owner !== index) return [];
+        const columns = spec.width / 8;
+        const center = { x: (i % columns) * 8 + 4, y: Math.floor(i / columns) * 8 + 4 };
+        return marsaraRouteClearance(center, routes) > 4 && Math.hypot(center.x - zone.center.x, center.y - zone.center.y) > 10
+          ? [{ center, rank: seedFor(zone.decorSeed, String(i)) }] : [];
+      }).sort((a, b) => a.rank - b.rank);
+      for (const { center } of candidates.slice(0, role === "grove" ? 3 : 2)) sites.push({ role: "grove", center, radius: 8 });
+    }
+    await appendLandscape(marsaraDressing(marsaraInput), Infinity);
+  }
+  const markings = [];
+  for (const route of plan.routes) {
+    for (const run of route.markings ?? []) {
+      const { actor } = await palette.resolveAsset("Decal", run.variation);
+      const first = placements.length;
+      for (let distance = route.length * run.start; distance <= route.length * run.end; distance += run.spacing) {
+        const segment = route.segments.find(s => distance < s.offset + s.length)!;
+        const { dx, dy, length, from, offset } = segment;
+        const along = (distance - offset) / length;
+        const x = from.x + along * dx - run.offset * dy / length;
+        const y = from.y + along * dy + run.offset * dx / length;
+        const cellX = Math.floor(x), cellY = Math.floor(y);
+        if (cellX < 0 || cellY < 0 || cellX >= spec.width || cellY >= spec.height) continue;
+        if (dominantMaterial(surface, x, y) !== run.material) continue;
+        const floor = surface.heights.sample({ x, y });
+        if (surface.visibility?.hidden(cellX, cellY) || riverDepth(x, y, structures) > 0.1 ||
+            floor.slope > 0.28 || used.some(p => Math.hypot(x - p.x, y - p.y) < p.radius))
+          continue;
+        placements.push({
+          kind: "Doodad", catalogId: actor.id, variation: run.variation,
+          position: { x, y, z: floor.height + 0.015 }, flags: { HeightAbsolute: "1" },
+          rotation: (Math.atan2(dy, dx) + run.rotationOffset * Math.PI / 180 + Math.PI * 4) % (Math.PI * 2),
+        });
+      }
+      const count = placements.length - first;
+      if (!count) throw Error("WORLD_MARKING_RUN_HAS_NO_SUPPORT: " + route.from + "/" + route.to + "/" + run.material);
+      scenicTypes.add(actor.id);
+      if (evidence && scenicActor(evidence, actor.id)) qualifying.add(actor.id);
+      markings.push({ from: route.from, to: route.to, material: run.material, variation: run.variation, count });
+    }
+  }
   for (const [index, zone] of plan.zones.entries()) {
     const styled = campaign?.zones[index];
     const reference = coverage?.zones[index];
@@ -73,7 +191,9 @@ export async function worldDecor(
           )
         : -1;
     if (mirror >= 0 && mirror < index) continue;
-    let candidates = [...new Set(zone.actors)];
+    const pockets = zone.composition?.pockets;
+    const assignedActors = pockets?.flatMap(pocket => pocket.actors ?? []) ?? [];
+    let candidates = [...new Set([...zone.actors, ...assignedActors])];
     if (styled && !candidates.length) {
       const reference = await catalog.pack(zone.tileSet).catch(() => undefined);
       const roles = reference?.sections ?? {};
@@ -97,9 +217,19 @@ export async function worldDecor(
             ).flatMap((r) => r.results.map((r) => r.id))
           : [];
       const preferred = new Set(styled.preferredActors);
+      const stock = evidence
+        ? Object.values(evidence.missions)
+          .filter(mission => mission?.tileset === zone.tileSet && mission.mapRole !== "test")
+          .flatMap(mission => Object.keys(mission?.actors ?? {}))
+          .filter(id => scenicActor(evidence, id) && (
+            evidence.actors[id]?.kind === (natural ? "natural" : "built") ||
+            styled.style === "mixed"
+          ))
+        : [];
+      const observed = new Set(stock);
       const engineered =
         styled.style === "hard_zones" || (styled.style === "by_intent" && !natural);
-      candidates = [...new Set([...preferred, ...styled.actors, ...explicit, ...extra])].filter(
+      candidates = [...new Set([...preferred, ...styled.actors, ...explicit, ...stock, ...extra])].filter(
         (id) => {
           const d = descriptions?.get(id)?.description;
           return (
@@ -122,7 +252,7 @@ export async function worldDecor(
           return (
             8 * Number(forest && /canopy|tree/i.test(id) && !/log|stump|roots/i.test(id)) +
             4 * Number(preferred.has(id)) +
-            2 * Number(explicit.includes(id)) +
+              2 * Number(explicit.includes(id) || observed.has(id)) +
             Number(tags.some((tag) => styled.tags.includes(tag)))
           );
         };
@@ -212,8 +342,9 @@ export async function worldDecor(
         .filter(isCargoProp),
     );
     const room = structures.chambers.find((c) => c.id === zone.id);
-    const pockets = zone.composition?.pockets;
-    const grounds = structures.facility.grounds.filter((ground) => ground.bank === zone.bank);
+    const grounds = structures.facility.grounds.filter((ground) =>
+      sourceTileSets.get(ground.zone) === zone.tileSet,
+    );
     const localGround = grounds.find((ground) => ground.zone === zone.id);
     const compactGround =
       spec.width === 64 &&
@@ -235,15 +366,20 @@ export async function worldDecor(
       : 1 / remaining;
     const share = styled || reference ? Math.max(0, Math.ceil((target - before) * shareWeight)) : 0;
     const existingRole = new Set<string>();
+    const linkedInZone = new Set(linked.groups.filter(group => group.zone === zone.id).flatMap(group => group.actors));
     const localRoutes = plan.routes.filter(({ from, to }) => from === zone.id || to === zone.id);
     const segments = localRoutes.flatMap(({ points }) =>
       points.slice(1).map((to, i) => ({ from: points[i], to })),
     );
     let monument: { x: number; y: number } | undefined;
     const landscapeAnchors: { point: { x: number; y: number }; radius: number }[] = [];
-    const place = async (id: string, role?: string, supplement?: number) => {
-      if (actors.has(id) || (!natural && isCargoProp(id))) return false;
-      const automatic = reference && !zone.actors.length && !role;
+    const place = async (id: string, role?: string, supplement?: number, fitScale?: number) => {
+      const authored = pockets?.filter(pocket => pocket.actors?.includes(id));
+      const localPockets = authored?.length ? authored : pockets?.filter(pocket => !pocket.actors);
+      if (actors.has(id) || (linkedTypes.has(id) && !authored?.length && !zone.actors.includes(id)) ||
+          (pockets && !localPockets?.length) ||
+          (!natural && isCargoProp(id) && !authored?.length)) return false;
+      const automatic = reference && !zone.actors.length && !role && !authored?.some(pocket => pocket.paint);
       const placementRole = automatic ? evidence?.actors[id]?.role : undefined;
       const companions =
         natural && placementRole && ["understory", "ground_detail"].includes(placementRole)
@@ -275,11 +411,11 @@ export async function worldDecor(
       const ceremonial = /Temple|Altar|Inlay|Brazier|Statue|Banner|Pillar/i.test(id);
       const vegetated = /Tree|Moss|GroundCover|Plant|Vines|Overgrowth/i.test(id);
       if (supplement && (size.height > 5 || Math.max(size.width, size.depth) > 6)) return false;
-      const scale = supplement
+      const scale = fitScale ?? (supplement
         ? supplement
         : composed && natural
           ? (canopy ? 1.07 : 0.88) + 0.14 * valueNoise(candidateIndex, 0, zone.decorSeed)
-          : 1;
+          : 1);
       const bounds = model.measured.measurement.bounds;
       const radius = Math.max(
         0.5,
@@ -320,7 +456,7 @@ export async function worldDecor(
         const ordinal = i + candidateIndex * 263;
         const noise = (channel: number) => (1 + valueNoise(ordinal, channel, zone.decorSeed)) / 2;
         const block = blocks[Math.min(blocks.length - 1, Math.floor(noise(1) * blocks.length))];
-        const pocket = pockets?.[(i + candidateIndex) % pockets.length];
+        const pocket = localPockets?.[(i + candidateIndex) % localPockets.length];
         const angle = noise(2) * Math.PI * 2;
         const spread = pocket ? Math.sqrt(noise(3)) * (pocket.radius - Math.min(radius, 3)) : 0;
         const interior =
@@ -361,6 +497,12 @@ export async function worldDecor(
         if (x < 0 || y < 0 || x >= spec.width || y >= spec.height) continue;
         const owner = plan.blocks[Math.floor(y / 8) * (spec.width / 8) + Math.floor(x / 8)];
         if (owner !== index && (!interior || !room.room)) continue;
+        if (pocket?.material && dominantMaterial(surface, x, y) !== pocket.material) continue;
+        if (inFarmPlot(x, y, radius)) continue;
+        if (canopy && /Tree|Canopy|Palm/i.test(id)) {
+          const boundary = naturalBoundary?.(index, x, y);
+          if (boundary && noise(17) < Math.min(0.92, 1.35 * boundary.weight(x, y))) continue;
+        }
         const wallDistance = room ? roomDistance(room, x, y) : Infinity;
         const point = { x, y };
         const routeDistance = Math.min(
@@ -474,8 +616,11 @@ export async function worldDecor(
           ) ||
           Math.min(x, y, spec.width - x, spec.height - y) < radius + 2 ||
           plan.zones.some(
-            (z) =>
-              Math.hypot(x - z.center.x, y - z.center.y) < radius + (composed && !natural ? 4 : 9),
+            (z) => {
+              const authoredYard = pocket?.paint && z === zone;
+              return Math.hypot(x - z.center.x, y - z.center.y) <
+                radius + (authoredYard || composed && !natural ? 4 : 9);
+            },
           ) ||
           plan.expansions.some((p) => Math.hypot(x - p.x, y - p.y) < radius + 10) ||
           (!pocket &&
@@ -541,15 +686,20 @@ export async function worldDecor(
         const angleToRoute =
           align && segments.length ? facingNearestRoute(point, segments) : undefined;
         const facing =
-          angleToRoute ??
+          (pocket?.facing === undefined ? angleToRoute : pocket.facing * Math.PI / 180) ??
           (composed && !natural ? Math.floor(noise(4) * 4) / 4 : noise(4)) * Math.PI * 2;
         if (styled?.spatial === "temple" && role === "landmark" && !monument) monument = point;
         for (const [side, position] of positions.entries()) {
+          const owner = side === 0 ? zone : plan.zones[mirror];
+          const tint = owner.decorTints && Object.hasOwn(owner.decorTints, model.actor.id)
+            ? owner.decorTints[model.actor.id]
+            : undefined;
           placements.push({
             kind: "Doodad",
             catalogId: model.actor.id,
             variation: model.variation ?? 0,
             flags: { HeightAbsolute: "1" },
+            ...(tint ? { tint } : {}),
             position: { ...position, z: surface.heights.sample(position).height },
             rotation: (((facing + side * Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2),
             ...(scale === 1 ? {} : { scale: { x: scale, y: scale, z: scale } }),
@@ -574,6 +724,12 @@ export async function worldDecor(
       return placed > 0;
     };
     for (const rule of styled?.roles ?? []) {
+      const linkedActor = rule.actors.find(id => linkedInZone.has(id) && !existingRole.has(id));
+      if (linkedActor) {
+        requiredDecor.push({ zone: zone.id, role: rule.label, actor: linkedActor });
+        existingRole.add(linkedActor);
+        continue;
+      }
       if (zone.composition && rule.role === "landmark" && zone.landmark) {
         requiredDecor.push({ zone: zone.id, role: rule.label, actor: zone.landmark.actor });
         continue;
@@ -609,7 +765,9 @@ export async function worldDecor(
       );
       let found = false;
       for (const id of candidatesBySeed) {
-        if (!edgeActors.has(id) && !existingRole.has(id) && (await place(id, rule.role))) {
+        const compactSite = spec.fortifiedBases && zone.tileSet !== "MarSara";
+        if (!edgeActors.has(id) && !existingRole.has(id) &&
+            (await place(id, rule.role) || compactSite && await place(id, rule.role, undefined, .62))) {
           requiredDecor.push({ zone: zone.id, role: rule.label, actor: id });
           existingRole.add(id);
           found = true;
@@ -625,6 +783,10 @@ export async function worldDecor(
             " " +
             rule.actors.join(", "),
         );
+    }
+    const padActors = new Set(pockets?.flatMap(pocket => pocket.paint ? pocket.actors ?? [] : []) ?? []);
+    for (const id of padActors) {
+      if (!edgeActors.has(id) && !(await place(id))) await place(id, undefined, undefined, .72);
     }
     let candidateCursor = 0;
     for (; candidateCursor < candidates.length; candidateCursor++) {
@@ -674,15 +836,51 @@ export async function worldDecor(
       );
   }
   for (const fill of backfill) await fill();
+  if (spec.decorTarget !== undefined) {
+    const tileSet = plan.zones[0].tileSet;
+    if (tileSet === "Agria") {
+      // Reserve canopy and crop rows before low ground cover uses their footprint.
+      for (let pass = 0; pass < 3; pass++) {
+        const seed = pass ? seedFor(spec.seed, "planting/" + pass) >>> 1 : spec.seed;
+        const candidates = agriaPlanting(spec, plan, seed);
+        await appendLandscape(candidates.filter(prop => prop.role !== "agria-understory"),
+          Math.max(0, spec.decorTarget - structureActors.length - placements.length));
+      }
+    }
+    for (let pass=0;pass<3;pass++) {
+      const missing=spec.decorTarget-structureActors.length-placements.length;
+      if (missing<=0) break;
+      const input=pass ? {...marsaraInput,seed:seedFor(spec.seed,"density-reserve/"+pass)>>>1} : marsaraInput;
+      // Explore beyond crowded clusters when a protected economy takes up their space.
+      const plants = tileSet === "Agria" ? agriaPlanting(spec, plan, input.seed).filter(prop => prop.role === "agria-understory") :
+        tileSet === "Redstone" ? redstoneDressing(spec, structures.pools, input.seed) :
+          marsaraDensityCandidates(input, Math.max(missing, pass ? 256 : 1));
+      await appendLandscape(plants,missing);
+    }
+    const count = structureActors.length + placements.length;
+    if (count < spec.decorTarget) throw Error(`WORLD_DECOR_TARGET_SHORTFALL: placed ${count} of ${spec.decorTarget}`);
+  }
   const qualifyingByRole: Record<string, number> = {};
+  const farmPlots = plan.farmPlots?.map(plot => {
+    const crops = placements.filter(prop => prop.catalogId === "AgriaCrops" &&
+      Math.hypot(prop.position.x - plot.center.x, prop.position.y - plot.center.y) <= plot.radius).length;
+    if (!crops) throw Error("WORLD_FARM_PLOT_HAS_NO_CROPS: " + plot.zone);
+    return { ...plot, crops };
+  });
   for (const id of qualifying) {
     const role = evidence!.actors[id]!.role;
     qualifyingByRole[role] = 1 + (qualifyingByRole[role] ?? 0);
   }
   return {
     placements,
+    ...(farmPlots ? { farmPlots } : {}),
+    marsaraDetails,
+    agriaDetails,
+    redstoneDetails,
+    decorGroups: linked.groups,
     scenicTypes: [...scenicTypes],
     requiredDecor,
+    markings,
     qualifyingTypes: [...qualifying],
     qualifyingByRole,
   };

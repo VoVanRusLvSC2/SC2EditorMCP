@@ -13,6 +13,7 @@ generated/*.log
 *.tsbuildinfo
 *.log
 /coverage/
+/.sc2mcp-test-root
 
 # Verified local game bytes and semantic caches
 .sc2mcp-casc-cache/

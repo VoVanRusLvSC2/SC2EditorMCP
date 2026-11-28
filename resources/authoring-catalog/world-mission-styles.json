@@ -495,6 +495,10 @@
           "role": "landmark",
           "label": "Большой архитектурный акцент",
           "actors": [
+            "Aiur_Pyramid_Tower_Medium_Abandoned",
+            "Aiur_Temple_Statue_ZealotBust_Crumbled",
+            "Aiur_Statue_Arched_Abandoned",
+            "Aiur_Guardian_City_Statue_Destroyed",
             "Aiur_CityBuilding_Spire_Abandoned",
             "Aiur_CityBuilding_Temple_Destroyed",
             "Aiur_CityBuilding_Tower_Abandoned"
@@ -504,6 +508,8 @@
           "role": "support",
           "label": "Архитектурная граница",
           "actors": [
+            "Aiur_Temple_Bigwalls",
+            "Aiur_CliffRocks",
             "Aiur_City_Floating_Platform_Disk_Abandoned",
             "Aiur_City_Pillar_Destroyed",
             "Aiur_CliffBuilding_A_Destroyed"
@@ -3334,6 +3340,14 @@
       },
       "spatial": "streets",
       "preferredActors": [
+        "Streetlight",
+        "TrafficSignalBroken",
+        "SecurityFenceStraight",
+        "MilitaryFenceStraightShort",
+        "MilitaryFenceCorner",
+        "BraxisAlphaFloodLights",
+        "Searchlight",
+        "Floodlight",
         "KorhalBuilding",
         "KorhalSkyScrapersMedium",
         "Korhal_CorporateSignage",
@@ -3789,8 +3803,10 @@
           "role": "detail",
           "label": "Редкая биомная деталь",
           "actors": [
-            "DustStorms",
-            "CharWeed"
+            "MarSaraCactus",
+            "MarSaraGroundProps",
+            "MarSaraBones",
+            "Brambles"
           ]
         }
       ],
@@ -3849,8 +3865,10 @@
           "role": "detail",
           "label": "Редкая биомная деталь",
           "actors": [
-            "DustStorms",
-            "CharWeed"
+            "MarSaraCactus",
+            "MarSaraFoliage",
+            "CharGlowingPods",
+            "ZergBonePileSmall"
           ]
         }
       ],
@@ -4911,6 +4929,13 @@
           "RedstoneRockyDirt",
           "RedstoneRough"
         ],
+        "scatter": [
+          "RedstoneRough",
+          "RedstoneRock",
+          "RedstoneRockyDirt",
+          "RedstoneFossils",
+          "RedstoneMud"
+        ],
         "accent": [
           "RedstoneLavaCracks",
           "RedstoneDirt",
@@ -5135,6 +5160,9 @@
           "role": "landmark",
           "label": "Большой архитектурный акцент",
           "actors": [
+            "Shakuras_TempleArchway",
+            "Shakuras_Temple_Statue",
+            "Shakuras_Statues_Small",
             "Shakuras_CityBuilding_FloatingTemple",
             "Shakuras_CityBuilding_Large_Temple",
             "Shakuras_CityBuilding_Large_Temple_Debris"
@@ -5153,6 +5181,7 @@
           "role": "detail",
           "label": "Энергетический акцент",
           "actors": [
+            "Shakuras_City_Light",
             "Shakuras_GroundConsole",
             "Shakuras_GroundConsole_Destroyed",
             "LightOmniCyanLarge"
@@ -5770,9 +5799,10 @@
           "role": "detail",
           "label": "Навигационные огни",
           "actors": [
-            "ActorLightSpot",
-            "LightOmniBlue",
-            "LightOmniBlueLarge"
+            "StarshipWallLights",
+            "ProtossBaseLights",
+            "THorner05SStrobeLight",
+            "LandingLights"
           ]
         }
       ],
@@ -5813,6 +5843,7 @@
           "role": "landmark",
           "label": "Фасад или башня",
           "actors": [
+            "TarsonisStation",
             "KorhalBuilding",
             "KorhalBuildingWrecked",
             "PortZionTower"
@@ -5822,16 +5853,19 @@
           "role": "support",
           "label": "Маршрут",
           "actors": [
-            "Tarsonis_Bridge_Diagonal",
-            "Tarsonis_Bridge_DiagonalAlt"
+            "TarsonisWall",
+            "SpacePlatformBarrier",
+            "Floodlight",
+            "ChainLinkFenceStraight"
           ]
         },
         {
           "role": "detail",
           "label": "Площадь",
           "actors": [
-            "Tarsonis_Banner",
-            "Tarsonis_Garden_Topiary_Plant"
+            "TarsonisArrow",
+            "TarsonisCharger",
+            "PortZionGroundMix"
           ]
         }
       ],
@@ -6380,8 +6414,8 @@
           "role": "landmark",
           "label": "Большой архитектурный акцент",
           "actors": [
-            "RockArch",
-            "RockTower",
+            "XelNagaTowerSmall",
+            "XelNagaTurret",
             "XelNagaCliffWallSpires"
           ]
         },
@@ -6389,6 +6423,7 @@
           "role": "support",
           "label": "Архитектурная граница",
           "actors": [
+            "XelNagaHullPlate",
             "XelNagaHullCliffWalls",
             "XelNagaHullWalls"
           ]
@@ -6397,6 +6432,7 @@
           "role": "detail",
           "label": "Энергетический акцент",
           "actors": [
+            "XelNagaHullReactorConduit",
             "Floodlight",
             "LandingLights",
             "LightOmniWhiteLarge"
@@ -6411,7 +6447,7 @@
         "RockSmall",
         "RockWaterfall",
         "BrokenGroundEdgingWide",
-        "TaurenFlyingOutHouse"
+        "XelNagaTornPlates"
       ],
       "materials": {
         "ground": [
@@ -6487,6 +6523,8 @@
           "role": "landmark",
           "label": "Большой архитектурный акцент",
           "actors": [
+            "XelNaga_Temple_Small",
+            "XelNaga_CliffPillar_1High",
             "XelNaga_Vision_Temple",
             "XelNaga_Archpost",
             "XelNaga_Archpost_Broken"
@@ -6505,6 +6543,8 @@
           "role": "detail",
           "label": "Энергетический акцент",
           "actors": [
+            "XelNaga_Lantern",
+            "XelNaga_SmallProps",
             "ActorLightSpot",
             "Aiur_PortLight",
             "LightOmniCyan"
@@ -6539,6 +6579,8 @@
           "role": "support",
           "label": "Обломки",
           "actors": [
+            "XelNaga_WallChunks",
+            "XelNagaDebris",
             "Shakuras_City_Debris_Splat"
           ]
         },
@@ -6570,6 +6612,9 @@
           "role": "landmark",
           "label": "Большой архитектурный акцент",
           "actors": [
+            "XelNaga_Temple_Small",
+            "XelNaga_Tall_Pillar",
+            "XelNaga_Sarcophagus",
             "XelNaga_Archpost_Broken",
             "XelNaga_LargeCrates_Temple_Cliff",
             "XelNaga_Pyramid_Temple"
@@ -6579,6 +6624,9 @@
           "role": "support",
           "label": "Архитектурная граница",
           "actors": [
+            "XelNaga_Trim_Curb",
+            "XelNaga_CliffPillar_1High",
+            "XelNaga_OlderWall",
             "XelNagaHullCliffWalls",
             "XelNaga_SurfaceCliff_Inner",
             "Shakuras_XelNaga_PyramidWalls"
@@ -6588,6 +6636,7 @@
           "role": "detail",
           "label": "Энергетический акцент",
           "actors": [
+            "XelNaga_Lantern",
             "XelNaga_EnergyStreaks"
           ]
         }
@@ -6931,8 +6980,9 @@
           "role": "detail",
           "label": "Локальный акцент",
           "actors": [
-            "LightOmniGreen",
-            "LightOmniGreenLarge"
+            "XelNaga_Caverns_Cave_Light",
+            "XelNaga_Caverns_Lantern",
+            "XelNaga_Caverns_Vespene_Piece"
           ]
         }
       ],

@@ -15,6 +15,41 @@ test('native cliff sync preserves the high side at right/top edges and convex ca
 });
 const area={type:'rectangle' as const,minX:4,minY:4,maxX:20,maxY:28};
 
+test('one terrain transaction can ascend to level 15, create and remove the 14/15 ramp',async t=>{
+ const {createFlatTerrain}=await import('../modules/document/codecs/flatTerrainFactory.js');
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-native-upper-cliff-'));
+ t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const components=createFlatTerrain(128,128,{id:'Agria',textures:['AgriaDirt'],cliffs:['AgriaCliff0'],sourcePaths:[]},'AgriaDirt',8);
+ for(const [name,bytes]of components)await fs.writeFile(path.join(root,name),bytes);
+ const tr=new TerrainWorkspace(new Workspace(root));
+ const operations:Parameters<TerrainWorkspace['plan']>[0]['operations']=Array.from({length:14},(_,index)=>({
+  op:'cliff.paint',area:{type:'rectangle',minX:4+index*4,minY:4+index*4,maxX:124-index*4,maxY:124-index*4},
+  parameters:{level:index+2},
+ }));
+ operations.push({op:'ramp.create',parameters:{center:{x:74,y:65},direction:'west',lowerLevel:14}});
+ const plan=await tr.plan({operations});
+ assert.equal(plan.valid,true);
+ await tr.apply(plan.id,{dryRun:false,stage:false,backup:false});
+ const state=await tr.state(),parsed=parseTerrainXml(state.descriptor.source);
+ assert.equal(parsed.ramps?.length,1);
+ assert.equal(parsed.ramps?.[0].lo,14);
+ assert.equal(parsed.ramps?.[0].hi,15);
+ assert.equal(state.heights.mask(64,64)&255,15);
+ assert.ok(Math.abs(state.heights.z(64,64)-36)<.002);
+ assert.ok(Math.abs(state.heights.z(74,65)-35)<.002);
+ assert.ok(Math.abs(state.heights.z(90,65)-26)<.002);
+ assert.ok(Math.abs(state.heights.z(0,0)-8)<.002);
+ const before=state.heights.bytes;
+ await assert.rejects(tr.plan({operations:[{op:'cliff.paint',area:{type:'rectangle',minX:4,minY:4,maxX:10,maxY:10},parameters:{level:16}}]}),/NATIVE_GEOMETRY_PARAMETER/);
+ assert.deepEqual((await tr.state()).heights.bytes,before);
+ const remove=await tr.plan({operations:[{op:'ramp.remove',parameters:{index:0}}]});
+ await tr.apply(remove.id,{dryRun:false,stage:false,backup:false});
+ const restored=await tr.state();
+ assert.equal(parseTerrainXml(restored.descriptor.source).ramps?.length??0,0);
+ assert.equal(restored.heights.mask(72,65)&255,15);
+ assert.equal(restored.heights.mask(76,65)&255,14);
+});
+
 test('native cliff and ramp SMAP level labels follow HMAP while retaining independent upper bits',async t=>{
  const f=await fixture(t),file=path.join(f.root,'t3SyncHeightMap'),bytes=await fs.readFile(file),width=bytes.readUInt32LE(8),height=bytes.readUInt32LE(12);
  for(let i=0;i<width*height;i++)bytes.writeUInt16LE((bytes.readUInt16LE(64+i*4+2)&255)|0xab00,64+i*4+2);

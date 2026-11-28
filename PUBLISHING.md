@@ -75,7 +75,20 @@ In third-party sources, text files within third-party source
 They are stored with them so as not to lose notices and build inputs.
 The `*.txt` cannot be built by one rule; for example, the `CMakeLists.txt` is used for assembly.
 
-## What's stopping a full public push now
+## Reviewed source changes on the existing public branch
+
+For the procedural world update, the reviewed Git range contains original
+authoring code, synthetic tests, instructions, and authored style rules that
+reference catalog IDs. RTXT and foliage support live in the original terrain
+modules. The range excludes changes to the imported Surface Toolkit, the
+vendored GPL renderer, and detailed campaign inventories from installed maps.
+The existing license and component notices still apply.
+
+The holds below apply to the full source package and combined distribution.
+This source update does not clear them or authorize publishing a new combined
+renderer bundle, portable release, game assets, or imported data.
+
+## Holds on the full source package and combined releases
 
 Mandatory mention in the project is an additional condition, so
 The license is no longer called BSD-2-Clause.

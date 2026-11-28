@@ -335,7 +335,51 @@ plan ID with `world.build`. Keep the same intent when comparing seeds.
 Use the detailed `world.plan` when the design specifies exact geometry.
 See [procedural world generation](WORLD_GENERATION.md#generate-from-one-brief).
 
+Choose the area's purpose, focal point, approach and decor relationships before
+the first build. Turn a reference-derived rule into a plan field when the
+generator can enforce it. Use [linked decor groups](WORLD_GENERATION.md#linked-decor-groups)
+to connect equipment and storage. Use an unpainted passage where the terrain
+itself defines the approach. Review the generated frame and revise the design
+when the focal point, circulation or prop grouping needs more work.
+
 For generated missions, apply the [landscape composition rules](WORLD_GENERATION.md#landscape-composition-rules).
+In generation briefs, identify natural land as `biome: natural`. Use the
+campaign landscape and ask the generator for a `ravine` or `massif` where
+rock walls should shape the scene. Describe the region and reserved approach
+and let the seeded planner draw the cliff contour. Use straight edges where
+they serve engineered pads, roads or retaining walls. Include the material
+transition, shore or valley-floor detail, and functional decor clusters in
+the first generation brief. Use broad blends on natural ground and thin
+physical edges at engineered material changes. When a scene includes an
+important cliff, inspect its base and adjacent floor in a close original
+Editor frame before delivering the first version.
+
+For a campaign-style facility, choose the stock biome lighting and review
+mission-local fog overrides before painting the first pass. Give dirt, concrete,
+and metal distinct roles. Feather natural materials and break up broad bare
+ground with terrain-appropriate wear, such as MarSaraDirtCracked on dry ground.
+Give manufactured pads a narrow, deliberate edge. Follow that edge with
+white lane decals, a curb, or low functional props where the reference supports
+them. On Mar Sara, the stock Decal Actor variation 3 is the white stripe.
+Its long axis is local Y. Align it with the edge before placing a run.
+Leave a deliberate gap at the gate and align the approach marks with travel.
+Lay pipes out as connected runs with fittings and keep them clear of entrances.
+Review the material seam, gate, and pipe junctions in the native close-up.
+
+For a Mar Sara holdout, define a new circulation diagram and reserve both
+crossings before carving channels. Vary cliff widths along their course and
+inset upper shelves. Group rock, scree and vegetation at bends. Lay a readable
+worn road through the exterior yards and separate the fort into service pads
+with trim, light and low equipment. Block out infestation and abandoned yards
+as distinct pockets. Include the whole-map view and a close defensive view in
+the first delivery. Sample the roads on the exported map. Retain the terrain
+profiles, road control points, fog and random seed as reusable recipe inputs.
+
+For early Wings of Liberty scenery, choose a focal structure and recurring decor
+families before setting the unique Actor budget. Group industrial props by use:
+put loading equipment beside cargo, utility props beside machinery, and defense
+props by access lanes. Resolve compatible Actors through the installed game and
+use the [world generation guide](WORLD_GENERATION.md) to define those relationships.
 
 Describe tileset/biome, zone function, architecture, condition and gameplay
 constraints separately. Operational, abandoned, damaged, destroyed and absent
@@ -373,6 +417,27 @@ Keep functional roads and pads readable. Long solid strips and overlapping
 canopy masks need a visual review even when their counts and spacing are valid.
 
 Use `terrain.catalog` to inspect tileset sections and source location candidates.
+Use `terrain.texture.copy_region` to plan a texture-only rectangular transfer.
+Pass the minimum native cell coordinates and dimensions in cells. The target
+bank must already define all used material IDs. Leave `donorDirectory` out to
+copy within the current plan, including earlier brush edits in that plan.
+Explicit donor directories are checked again before apply and save.
+Use `terrain.vision.inspect/paint/fill/copy_region` for authored line-of-sight
+and unrevealable masks. Paint one mode or clear all three in a selection.
+Use `terrain.creep.inspect/paint/fill/copy_region` for the permanent and
+growth-disallowed masks. Add/remove edits permanent creep. Allow/disallow
+edits growth restrictions and preserves permanent creep beneath them.
+Use `terrain.pathing.brush` to add or remove one of the seven Editor pathing
+types. An area covers whole cells. Use `cells[].mask` for exact native coverage
+bits. Movement types replace each other at the painted bits. No Building and
+No Burrowing can coexist with them. `terrain.pathing.inspect` samples masks,
+`terrain.pathing.fill_region` fills a connected area, and `terrain.pathing.copy_region`
+copies all seven masks. The raw ModKit tools keep the old `clearPathing` spelling
+for the `Pcl` mask, which the Editor names Cliff Blocking.
+Mask fills follow four-connected cells with the same saved cliff, pathing,
+vision or creep value. A regional copy includes zeroes and preserves other
+components. Legacy painted-layer files stay byte-identical. Geometry hiding
+uses `terrain.hide/show`.
 Use `terrain.style` to retrieve one profile and a bounded Actor shortlist checked
 against the target catalog. Actor, Model, TerrainObject and TerrainTex are separate
 namespaces; a foliage Model cannot be placed as an Actor doodad.

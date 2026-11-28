@@ -53,7 +53,8 @@ All 25 tools below have executable implementations and generated JSON input sche
 | browse.validate | Duplicate-layer and unresolved-link diagnostics | Not runtime validation |
 | placement.scan | List ObjectUnit/ObjectDoodad and generic nodes | Plain XML PlacedObjects; Version 27 fixture |
 | placement.addUnit | Browse-resolved Unit plan | UnitType, position, rotation, scale, player, variation |
-| placement.addDoodad | Browse-resolved CActorDoodad plan | Type, position, rotation, scale, variation |
+| placement.addDoodad | Browse-resolved CActorDoodad plan | Type, position, rotation, scale, variation, optional instance tint |
+| placement.setTints | Tint plans for existing Doodad IDs | RGB channels, HDR modifier, reset |
 | placement.addBatch | Mixed Unit/Doodad plan | 1..5000 objects |
 | placement.move | Minimal Position edit | Numeric placed-object Id |
 | placement.rotate | Minimal Rotation edit | Numeric radians convention is INFERRED |
@@ -99,6 +100,15 @@ Idempotency covers repeated creation/apply of the exact same request within the 
 Only observed `HeightAbsolute` flag values 0/1 may be newly emitted. Arbitrary flags, tint, custom names/attributes and unknown binary formats are not invented. Rotation is supplied in the inferred radian convention. Z is written literally; terrain-relative/absolute semantics and editor defaults remain unproven. Bounds must be supplied explicitly when reliable map dimensions are unavailable. Minimum distance checks concern planned object centers, not model footprints or existing map objects.
 
 Rollback discards both staged components, or restores available Objects/ComponentList backups. It does not remove a newly created component that has no pre-existing backup and it is not a general multi-level undo system. Inspect the returned file list.
+
+## Doodad tint
+
+`placement.setTints` plans an edit to `TintColor` on each selected Doodad.
+Pass `tint: {rgb: [240, 75, 35], hdrMultiplier: 1.5}` for custom color and
+brightness, `rgb: null` for HDR alone, or `tint: null` to clear the override.
+Use `placement.apply` to apply the plan. Doodad and mixed batch creation accept
+the same optional tint. Existing actor definitions, positions, object IDs and
+height flags stay independent of the tint override.
 
 ## createLocation
 

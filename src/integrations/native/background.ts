@@ -1,10 +1,11 @@
 import {nativeReportPage} from './details.js';
 
-export const nativeJobOperations=['start','open_document','execute','compile_current','export_galaxy','diagnostics','validate_document','save_reopen_document','cutscene_open','cutscene_seek','capture_frame','capture_terrain','export_map_image','capture_map_region','list_map_cameras','search_objects','export_video','check_document','read_data','data_links','check_resources','audit_data','doctor','query_audit','find_object_uses','compare_audits'] as const;
+export const nativeJobOperations=['start','open_document','execute','compile_current','export_galaxy','diagnostics','validate_document','save_reopen_document','bake_static_shadows','modify_height_field','adjust_cliff_level','cutscene_open','cutscene_seek','capture_frame','capture_terrain','export_map_image','capture_map_region','list_map_cameras','search_objects','export_video','check_document','read_data','data_links','check_resources','audit_data','doctor','query_audit','find_object_uses','compare_audits'] as const;
 export type NativeJobOperation=typeof nativeJobOperations[number];
 export const nativeQueuedMethods:Readonly<Record<string,NativeJobOperation>>={
  sc2_editor_start:'start',sc2_open_document:'open_document',sc2_convert_xml:'execute',sc2_compile_all:'compile_current',
  sc2_export_galaxy:'export_galaxy',sc2_diagnostics:'diagnostics',sc2_validate_document:'validate_document',sc2_save_reopen:'save_reopen_document',
+ sc2_bake_static_shadows:'bake_static_shadows',sc2_modify_height_field:'modify_height_field',sc2_adjust_cliff_level:'adjust_cliff_level',
  sc2_cutscene_open:'cutscene_open',sc2_cutscene_seek:'cutscene_seek',sc2_capture_frame:'capture_frame',sc2_capture_terrain:'capture_terrain',
  sc2_export_map_image:'export_map_image',sc2_capture_map_region:'capture_map_region',sc2_list_map_cameras:'list_map_cameras',
  sc2_search_objects:'search_objects',sc2_export_video:'export_video',sc2_check_map:'check_document',sc2_read_data:'read_data',

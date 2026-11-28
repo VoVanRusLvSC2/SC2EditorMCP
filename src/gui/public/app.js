@@ -286,8 +286,9 @@ async function terrainPreview() {
 function bindTerrainEvents() {
   $("terrainAction").addEventListener("change", () => $("terrainWaterControls").classList.toggle("hidden", !$("terrainAction").value.startsWith("water.")));
   $("terrainWaterAlign").addEventListener("click", () => {
-    for(const id of ["terrainMinX","terrainMinY"]) $(id).value = Math.ceil(Number($(id).value)/8)*8;
-    for(const id of ["terrainMaxX","terrainMaxY"]) $(id).value = Math.floor(Number($(id).value)/8)*8;
+    const waterCellSize = 4;
+    for(const id of ["terrainMinX","terrainMinY"]) $(id).value = Math.ceil(Number($(id).value)/waterCellSize)*waterCellSize;
+    for(const id of ["terrainMaxX","terrainMaxY"]) $(id).value = Math.floor(Number($(id).value)/waterCellSize)*waterCellSize;
   });
   $("terrainDoodadPlanButton").addEventListener("click", async () => { try {
     if (state.terrainTransactionId) throw new Error("Save or discard Terrain changes before planning Doodads.");

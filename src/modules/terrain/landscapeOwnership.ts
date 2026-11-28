@@ -64,7 +64,7 @@ export class LandscapeTouches implements TerrainTouches {
  constructor(readonly state:TerrainState){}
  private mark(file:string,offset:number,length:number,bits=255){const source=this.state.sources.get(file);if(!source||offset<0||offset+length>source.length)throw Error('LANDSCAPE_TOUCH_OUTSIDE_COMPONENT');let mask=this.masks.get(file);if(!mask){mask=Buffer.alloc(source.length);this.masks.set(file,mask);}for(let i=offset;i<offset+length;i++)mask[i]|=bits;}
  height(x:number,y:number){const i=y*this.state.heights.width+x;this.mark('t3HeightMap',32+i*6,6);this.mark('t3SyncHeightMap',64+i*4,4);}
- texture(x:number,y:number){const masks=this.state.masks!,sync=this.state.syncTextures!;for(let layer=0;layer<8;layer++)this.mark('t3TextureMasks',masks.byteIndex(x,y,layer),1,x%2?15:240);this.mark('t3SyncTextureInfo',sync.dataOffset+(Math.floor(y/8)*sync.width+Math.floor(x/8))*8,1);}
+ texture(x:number,y:number){const masks=this.state.masks!,sync=this.state.syncTextures!;for(let layer=0;layer<8;layer++)this.mark('t3TextureMasks',masks.byteIndex(x,y,layer),1,x%2?15:240);this.mark('t3SyncTextureInfo',sync.cellOffset(Math.floor(x/8),Math.floor(y/8)),1);}
  nativeGeometry(coverage:NativeGeometryCoverage){
   this.nativeTouched=true;
   for(const i of coverage.vertices){this.mark('t3HeightMap',32+i*6,5);this.mark('t3SyncHeightMap',64+i*4,3);}
