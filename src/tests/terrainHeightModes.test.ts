@@ -90,9 +90,11 @@ test("legacy export recognizes lowercase components and checks RTXT and MapInfo 
   ]);
   const map = new MapWorkspace(new Workspace(root));
   const archive = ".sc2mcp-output/campaign.SC2Map";
+  assert.equal((await map.inspect()).legacyExportReady, true);
   const draft = await map.export("", archive);
   assert.deepEqual(draft.legacyMapInfo, { version: 38, cells: [4, 4] });
   rtxt.writeUInt32LE(42, 8);
   await fs.writeFile(path.join(root, "t3synctextureinfo"), rtxt);
+  assert.equal((await map.inspect()).legacyExportReady, false);
   await assert.rejects(map.export("", archive), /RTXT_V100_DIMENSIONS_OR_LENGTH_MISMATCH/);
 });

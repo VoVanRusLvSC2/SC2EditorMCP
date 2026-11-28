@@ -118,7 +118,10 @@ export class MapWorkspace {
       if(terrainVertices[0] !== cells[0]+1 || terrainVertices[1] !== cells[1]+1) issues.push({ severity:"error",code:"MAP_TERRAIN_DIMENSION_MISMATCH",message:"MapInfo cells and height-map vertices disagree" });
     }
     issues.push({ severity:"warning",code:"OFFLINE_VALIDATION_ONLY",message:"DocumentHeader payload, player/variant semantics and engine acceptance remain unverified" });
-    return { directory,files,mapInfo,legacyMapInfo,components,terrain,terrainVertices,issues,
+    const legacyExportReady = !!legacyMapInfo && !!terrainVertices && issues.every((issue) =>
+      issue.severity !== "error" || issue.code === "MAPINFO_INVALID" ||
+      (issue.code === "TERRAIN_INVALID" && issue.message === "UNSUPPORTED_RTXT_VERSION: 100"));
+    return { directory,files,mapInfo,legacyMapInfo,legacyExportReady,components,terrain,issues,
       valid:!issues.some(i => i.severity === "error"),stagedFiles:[...this.workspace.draftFiles(),...this.workspace.binary.draftFiles()],
       validationScope:"Known MapInfo core prefix, required document roots, terrain parsers and file manifest; not complete engine semantics",
       editorValidation:"NOT_EXECUTED",runtimeValidation:"NOT_EXECUTED" };
@@ -314,10 +317,7 @@ export class MapWorkspace {
     const mapInspection = kind === "map" ? await this.inspect(directory) : undefined;
     const inspection = mapInspection ?? await inspectModExport(source, await directoryManifest(source));
     let preservedFoundation: ReturnType<typeof preserveOpaqueFoundation> | undefined;
-    const legacyMapInfo = mapInspection?.terrainVertices &&
-      mapInspection.issues.every((issue) => issue.severity !== "error" || issue.code === "MAPINFO_INVALID" ||
-        (issue.code === "TERRAIN_INVALID" && issue.message === "UNSUPPORTED_RTXT_VERSION: 100"))
-      ? mapInspection.legacyMapInfo : undefined;
+    const legacyMapInfo = mapInspection?.legacyExportReady ? mapInspection.legacyMapInfo : undefined;
     if(!inspection.valid) {
       if (mapInspection && preserveUnsupportedFoundation)
         preservedFoundation = preserveOpaqueFoundation(mapInspection.files, mapInspection.issues, preserveUnsupportedFoundation);
