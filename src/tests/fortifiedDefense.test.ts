@@ -8,13 +8,18 @@ import {
 } from "../modules/document/codecs/flatTerrainFactory.js";
 import { editNativeGeometry } from "../modules/terrain/nativeGeometry.js";
 import { parseState } from "../modules/terrain/operations.js";
-import { segmentDistance } from "../modules/terrain/geometry.js";
+import { areaDistance, segmentDistance } from "../modules/terrain/geometry.js";
 
 import { roundRoadTurns, selectCentralRoad, shapeCentralRoad } from "../modules/world/centralRoad.js";
 import { campaignPoolShape, poolDepth, poolOverlaps } from "../modules/world/campaignPools.js";
 import { routeViaCrossing, accessComposition } from "../modules/world/fortifiedAccess.js";
 import { assignMinerals, campaignSiteObjective, miningInitialization } from "../modules/world/gameplay.js";
-import { planWorld, resolveWorldSpec } from "../modules/world/plan.js";
+import { planWorld, resolveWorldSpec, routeEdgeDistance } from "../modules/world/plan.js";
+import { redstoneRidges } from "../modules/world/redstoneRidges.js";
+import { planRegionalRanges, planRegionalUplands } from "../modules/world/regionalRanges.js";
+import { compileWorldSurface } from "../modules/world/surface.js";
+import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
+import { fitShoreRoad } from "../modules/world/shoreRoad.js";
 
 const set: TerrainSet = {
   id: "MarSara",
@@ -64,6 +69,21 @@ test("An authored concave shoreline keeps its dry notch available for routes", (
     /WORLD_POOL_OUTLINE_SELF_INTERSECTION/);
 });
 
+test("A shore road follows a dry bank without moving its junctions or encroaching on a base", () => {
+  const ends = [p(10, 30), p(74, 30)];
+  const road = { points: ends, width: 4, kind: "road" };
+  const pool = campaignPoolShape({ outline: [p(25,45), p(60,45), p(66,59), p(23,60)], bankWidth: 2.5 }, 12);
+  const playable = { type: "rectangle" as const, minX: 2, minY: 2, maxX: 90, maxY: 90 };
+  const fit = fitShoreRoad([road], [pool], playable, [], ends);
+  assert.ok(fit && fit.after - fit.before > 12);
+  assert.equal(fit.points[0], ends[0]);
+  assert.equal(fit.points.at(-1), ends[1]);
+  assert.ok(fit.points.every(point => !poolOverlaps(pool, point, 3.6)));
+  const enclosure = { type: "rectangle" as const, minX: 30, minY: 32, maxX: 57, maxY: 44 };
+  assert.equal(fitShoreRoad([road], [pool], playable, [enclosure], ends), undefined);
+  assert.equal(fitShoreRoad([{ ...road, kind: "bridge" }], [pool], playable, [], ends), undefined);
+});
+
 test("The road keeps both crossing banks and routes out of the rock clearance", () => {
   const bankA = p(46, 39), bankB = p(60, 39);
   const access = { crossing: { from: bankA, to: bankB }, rock: { ...p(30, 36), radius: 5 },
@@ -77,6 +97,85 @@ test("The road keeps both crossing banks and routes out of the rock clearance", 
   assert.ok(art.props.some(prop => prop.catalogId === "PipesStack"));
   assert.ok(art.props.some(prop => prop.catalogId === "NewFolsomSandbags"));
   assert.deepEqual(art.rescue.map(u => u.catalogId), ["Marine", "Marine", "Medic"]);
+});
+
+test("Redstone joins base decks to natural rock and carves the main road between ridges", async () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Volcanic corridor", mode: "mission", landscape: "campaign", fortifiedBases: true,
+    seed: 27, width: 128, height: 96, starts: ["Fort"], objective: "Escape",
+    zones: [
+      { id: "Fort", anchor: p(.2, .53), artRole: "terran" },
+      { id: "Escape", anchor: p(.8, .53), artRole: "zerg", zergBase: "satellite", zergGarrison: true },
+    ].map(zone => ({ tileSet: "Redstone", biome: "natural", landform: "plain", ...zone })),
+    connections: [{ from: "Fort", to: "Escape", kind: "road", width: 6, central: true }],
+  });
+  const layout = planWorld(spec);
+  const bases = layout.defense!.bases;
+  const pools = [campaignPoolShape({ x: 65, y: 27, radiusX: 7, radiusY: 6 }, spec.seed)];
+  const outline = redstoneRidges(spec, layout, pools, () => 1);
+  assert.deepEqual(outline, redstoneRidges(spec, layout, pools, () => 1));
+  assert.ok(outline.some(ridge => ridge.role === "canyon"));
+  const arm = outline.find(ridge => ridge.base === "Fort");
+  assert.ok(arm);
+  assert.ok(arm.rows.some(row => bases[0].strokes.some(({ area, parameters }) =>
+    parameters.level === 2 && (
+      ((row.maxX === area.minX || row.minX === area.maxX) &&
+        Math.min(row.maxY, area.maxY) > Math.max(row.minY, area.minY)) ||
+      ((row.maxY === area.minY || row.minY === area.maxY) &&
+        Math.min(row.maxX, area.maxX) > Math.max(row.minX, area.minX))
+    ))));
+  for (const { rows } of outline) for (const row of rows)
+    for (let x = row.minX + 1; x < row.maxX; x += 2) {
+      const center = p(x, row.minY + 1);
+      assert.ok(bases.every(base => areaDistance(base.bounds, center) < 0));
+      assert.ok(layout.routes.every(route => routeEdgeDistance(center, route) >= 2.6));
+      assert.ok(!pools.some(pool => poolOverlaps(pool, center, 3)));
+    }
+  const sets: TerrainSet[] = [{
+    id: "Redstone", cliffs: ["RedstoneOrganicCliff"], sourcePaths: [],
+    textures: ["RedstoneDirt", "RedstoneRock", "RedstoneLavaCracks"],
+  }];
+  const styles = await loadCampaignLandscape(spec, layout, sets);
+  const surface = compileWorldSurface(spec, layout, sets, styles);
+  assert.ok(surface.ridges.length >= 2);
+  assert.equal(verifyDefenseGround(surface.defense!, parseState(surface.files)).ramps, 3);
+});
+
+test("Regional ranges join separate high ground without spanning a reserved road", () => {
+  const plateaus = [
+    { center: p(19, 31), rows: [{ type: "rectangle" as const, minX: 14, maxX: 24, minY: 26, maxY: 36 }] },
+    { center: p(57, 35), rows: [{ type: "rectangle" as const, minX: 52, maxX: 62, minY: 30, maxY: 40 }] },
+  ];
+  const terrain = (x: number, y: number) => plateaus.some(site =>
+    site.rows.some(row => areaDistance(row, p(x, y)) >= 0)) ? 2 : 1;
+  const room = ({ x, y }: { x: number; y: number }) => Math.min(x - 4, 76 - x, y - 4, 56 - y);
+  const ranges = planRegionalRanges(plateaus, room, terrain, 73, 2);
+  assert.equal(ranges.length, 1);
+  assert.deepEqual(ranges, planRegionalRanges(plateaus, room, terrain, 73, 2));
+  assert.ok(ranges[0].length >= 38 && ranges[0].cells >= 32);
+  assert.deepEqual(ranges[0].from, plateaus[0].center);
+  assert.deepEqual(ranges[0].to, plateaus[1].center);
+  const withShoulders = (x: number, y: number) => x % 2 && y % 2 &&
+    plateaus.some(site => site.rows.some(row => areaDistance(row, p(x, y)) > -2.5))
+    ? 2 : terrain(x, y);
+  assert.deepEqual(planRegionalRanges(plateaus, room, withShoulders, 73, 2), ranges);
+  const acrossRoad = (point: { x: number; y: number }) => Math.min(room(point), Math.abs(point.x - 38) - 4);
+  assert.deepEqual(planRegionalRanges(plateaus, acrossRoad, terrain, 73, 2), []);
+
+  const joined = (x: number, y: number) =>
+    x >= 41 && x <= 45 && y >= 17 && y <= 23 ? 0 :
+      ranges[0].rows.some(row => areaDistance(row, p(x, y)) >= 0) ? 2 : terrain(x, y);
+  const valley = (point: { x: number; y: number }) => Math.min(room(point), Math.abs(point.y - 46) - 3);
+  const uplands = planRegionalUplands(ranges, 112, 96, valley, joined, 984);
+  assert.deepEqual(uplands, planRegionalUplands(ranges, 112, 96, valley, joined, 984));
+  assert.equal(uplands.length, 1);
+  assert.ok(uplands[0].cells >= 40 && uplands[0].interior.length > uplands[0].cells / 2);
+  for (const row of uplands[0].rows)
+    for (let x = row.minX; x <= row.maxX; x += 2)
+      for (const y of [row.minY, row.maxY]) {
+        assert.ok(valley(p(x, y)) > 1);
+        assert.notEqual(joined(x, y), 0);
+      }
 });
 
 test("Starting workers get one native order each and spread over distinct mineral fields", () => {
@@ -159,6 +258,28 @@ test("Guarded and timed objectives use independent native conditions", () => {
     { kind: "literal", type: "int", value: 0 });
 });
 
+test("Capture relays use only their own placed garrisons and share a single unlock", () => {
+  const sites = [
+    { id: "WestPost", position: p(20, 30), radius: 5, captureGarrison: true as const,
+      guards: [{ objectId: 21 }, { objectId: 22 }] },
+    { id: "EastPost", position: p(28, 42), radius: 5, captureGarrison: true as const,
+      guards: [{ objectId: 39 }], holdSeconds: 8 },
+  ];
+  const requests = campaignSiteObjective(1, p(45, 55), 100, sites);
+  for (const [index, site] of sites.entries()) {
+    const calls = requests.find(r => r.create?.identifier === "CampaignRelay" + (index + 1))!.calls!;
+    const guardConditions = calls.slice(3, 3 + site.guards.length);
+    assert.deepEqual(guardConditions.map(condition => condition.args?.val1),
+      site.guards.map(({ objectId }) => ({
+        kind: "call", function: "UnitIsAlive", args: { u: { kind: "unit", objectId } },
+      })));
+    assert.ok(guardConditions.every(condition => condition.args?.val2 &&
+      "value" in condition.args.val2 && condition.args.val2.value === false));
+  }
+  assert.throws(() => campaignSiteObjective(1, p(45, 55), 100, [{ ...sites[0], guards: [] }]),
+    /WORLD_RELAY_GARRISON_DEFENDERS_MISSING/);
+});
+
 test("A relay can transfer its surviving relief squad on activation", () => {
   const requests = campaignSiteObjective(1, p(45, 55), 100, [
     { id: "LowFlats", position: p(20, 30), radius: 5, reinforcementUnits: [{ objectId: 21 }] },
@@ -196,7 +317,7 @@ test("A Zerg brood adds a mature garrison to a two-road footprint", () => {
   const relay = planDefenseSkeleton(defenseBrief.parse({ ...brief, bases: [{ ...site, zergBase: "relay" }], roads }));
   const brood = planDefenseSkeleton(defenseBrief.parse({ ...brief, bases: [{ ...site, zergBase: "brood" }], roads }));
   assert.deepEqual(brood.roads, relay.roads);
-  assert.deepEqual(brood.bases[0].strokes, relay.bases[0].strokes);
+  assert.notDeepEqual(brood.bases[0].strokes, relay.bases[0].strokes);
   assert.deepEqual(brood.bases[0].minerals, relay.bases[0].minerals);
   assert.equal(brood.bases[0].townHall, "Lair");
   assert.deepEqual(brood.bases[0].support.map(unit => unit.id),

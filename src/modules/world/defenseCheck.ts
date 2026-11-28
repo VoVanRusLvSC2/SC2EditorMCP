@@ -11,6 +11,7 @@ export interface FortifiedGround {
     zergBase?: ZergBaseRole;
     center: Point2;
     minerals: Point2[];
+    garrison?: { id: string; position: Point2 }[];
     gates: { center: Point2; top: Point2; landing: Point2 }[];
   }[];
 }
@@ -97,6 +98,7 @@ export function verifyDefenseGround(layout: FortifiedGround, state: TerrainState
       }
     }
     for (const p of base.minerals) requirePoint(p, 2, base.id + "/mineral");
+    for (const unit of base.garrison ?? []) requirePoint(unit.position, 2, base.id + "/" + unit.id);
   }
   return {
     bases: layout.bases.length,

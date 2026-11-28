@@ -7,7 +7,7 @@ import { poolOverlaps, type CampaignPool } from "./campaignPools.js";
 import { accessComposition, fortifiedAccessSchema, routeViaCrossing } from "./fortifiedAccess.js";
 import { marsaraRoadPaint } from "./marsaraArt.js";
 import type { WorldSpec } from "./plan.js";
-import { baseGateCount, zergBaseProfiles, type ZergBaseRole } from "./regionalBases.js";
+import { baseGateCount, regionalDeckRows, regionalGarrisonTargets, regionalSupportTargets, zergBaseProfiles, type ZergBaseRole } from "./regionalBases.js";
 
 export const zergBaseRole = z.enum(["stronghold", "brood", "satellite", "relay"]);
 
@@ -18,6 +18,7 @@ const base = z
     center: point,
     faction: z.enum(["terran", "zerg"]),
     zergBase: zergBaseRole.optional(),
+    zergGarrison: z.literal(true).optional(),
     // Approach points lie outside the base and may come from an authored road.
     approaches: z.array(point).max(8).default([]),
     halfWidth: z.number().int().min(8).max(22).default(12),
@@ -223,7 +224,7 @@ function baseLayout(site: Brief["bases"][number], brief: Brief) {
     score = -Infinity;
   const conflicts = (p: Point2, q: Brief["obstacles"][number]) =>
     dist(q, p) < q.radius + 0.9 || segmentDistance(q, c, p) < q.radius + 0.4;
-  for (const span of [2.42, 2.18, 1.87, 1.65, 1.46])
+  for (const span of site.zergGarrison ? [] : [2.42, 2.18, 1.87, 1.65, 1.46])
     for (const radius of [7, 7.6, 6.6, 8.2])
       for (let turn = 0; turn < 144; turn++) {
         const angle = (turn * Math.PI) / 72;
@@ -276,7 +277,7 @@ function baseLayout(site: Brief["bases"][number], brief: Brief) {
           score = clearance;
         }
       }
-  if (!best.length) throw Error("WORLD_DEFENSE_NO_MINERAL_SECTOR: " + site.id);
+  if (!site.zergGarrison && !best.length) throw Error("WORLD_DEFENSE_NO_MINERAL_SECTOR: " + site.id);
   const moving = brief.obstacles.filter((q) => q.relocatable && best.some((p) => conflicts(p, q)));
   const fixed = brief.obstacles.filter((q) => !moving.includes(q));
   const taken = [...fixed, { ...c, radius: 3 }];
@@ -311,8 +312,9 @@ function baseLayout(site: Brief["bases"][number], brief: Brief) {
     relocations.push({ objectId: q.objectId!, position });
   }
   const regional = brief.tileSet !== "MarSara";
+  const targetsFor = regional ? regionalSupportTargets(c, gates, best, site.zergBase) : undefined;
   const brood = site.zergBase === "brood";
-  const templates = brood
+  const baseTemplates = brood
     ? ([["SpineCrawler", 1.15], ["RoachWarren", 1.55], ["SporeCrawler", 1.15], ["Roach", .65]] as const)
     : site.faction === "terran"
       ? ([
@@ -329,26 +331,67 @@ function baseLayout(site: Brief["bases"][number], brief: Brief) {
             ["VespeneGeyser", 1.5],
             ...(site.zergBase === "stronghold" ? [["EvolutionChamber", 1.7]] as const : []),
           ] as const);
-  for (const [id, radius] of templates) {
+  const templates = site.zergGarrison ? [
+    ...baseTemplates.filter(([id]) => id !== "VespeneGeyser" && id !== "Roach"),
+    ...(!brood ? [["SporeCrawler", 1.15]] as const : []),
+    ...(site.zergBase === "stronghold" ? [["HydraliskDen", 1.7]] as const : []),
+  ] : baseTemplates;
+  const requests = templates.flatMap(([id, radius]) => {
     const existing = brief.obstacles.filter((o) => o.type === id && inside(o, bounds)).length;
-    const targets =
-      id === "Bunker" || id === "SpineCrawler" ? gates.map((g) => g.top) : [c];
-    for (const target of targets.slice(existing)) {
-      const position = slot(radius, target);
-      if (position) support.push({ id, position, neutral: id === "VespeneGeyser" });
-      else if (brood) throw Error("WORLD_BROOD_SUPPORT_CLEARANCE: " + site.id + "/" + id);
+    const legacy = id === "Bunker" || id === "SpineCrawler" ? gates.map(g => g.top) : [c];
+    const preferred = targetsFor?.(id) ?? legacy;
+    return legacy.flatMap((target, i) => i < existing ? [] : [{ id, radius, target, preferred: preferred[i] }]);
+  });
+  const fixedSlots = taken.length;
+  const indices = requests.map((_, i) => i);
+  function fitSupport(order: number[], oriented: boolean) {
+    taken.length = fixedSlots;
+    const positions = new Map<number, Point2>();
+    for (const i of order) {
+      const { preferred, target, radius } = requests[i];
+      const position = slot(radius, oriented ? preferred : target);
+      if (position) positions.set(i, position);
+    }
+    return { positions, footprints: taken.slice(fixedSlots) };
+  }
+  let fit = fitSupport(indices, regional);
+  if (regional && fit.positions.size < requests.length) {
+    const largeFirst = indices.slice().sort((a, b) => requests[b].radius - requests[a].radius);
+    const rebalanced = fitSupport(largeFirst, true);
+    if (rebalanced.positions.size >= fit.positions.size) fit = rebalanced;
+    if (fit.positions.size < requests.length) {
+      const prior = fitSupport(indices, false);
+      if (prior.positions.size >= fit.positions.size) fit = prior;
     }
   }
+  taken.splice(fixedSlots, taken.length - fixedSlots, ...fit.footprints);
+  for (const [i, { id }] of requests.entries()) {
+    const position = fit.positions.get(i);
+    if (position) support.push({ id, position, neutral: id === "VespeneGeyser" });
+    else if (brood) throw Error("WORLD_BROOD_SUPPORT_CLEARANCE: " + site.id + "/" + id);
+  }
+  const garrison = site.zergGarrison ? regionalGarrisonTargets(c, gates, site.zergBase)
+    .flatMap(({ id, radius, target }) => {
+      const position = slot(radius, target);
+      return position ? [{ id, position, radius }] : [];
+    }) : [];
+  if (site.zergGarrison && !garrison.length) throw Error("WORLD_ZERG_GARRISON_CLEARANCE: " + site.id);
   const workers = best
     .filter((_, i) => i % 2 === 0)
     .map((p) => {
       const d = dist(p, c);
       return { x: c.x + ((p.x - c.x) * 4) / d, y: c.y + ((p.y - c.y) * 4) / d };
     });
+  if (regional && site.zergBase) {
+    const production = support.find(unit => unit.id === "RoachWarren" || unit.id === "SpawningPool")?.position;
+    const rows = regionalDeckRows(site.zergBase, bounds, c, gates, best, taken, production, brief.seed);
+    strokes.splice(strokes.length - deck.length, deck.length, ...rows.map(area => stroke(area, 2)));
+  }
   return {
     id: site.id,
     faction: site.faction,
     zergBase: site.zergBase,
+    ...(site.zergGarrison ? { zergGarrison: true as const, garrison } : {}),
     townHall: site.faction === "terran" ? "CommandCenter" : site.zergBase ? zergBaseProfiles[site.zergBase].townHall : "Hatchery",
     center: c,
     bounds,
@@ -367,7 +410,7 @@ export function planDefenseSkeleton(brief: Brief, pools: CampaignPool[] = []) {
     new Set(brief.bases.map((b) => b.id)).size !== brief.bases.length ||
     brief.roads.some((r) => r.points.some((p) => !valid(p))) ||
     brief.bases.some((b) => !valid(b.center) || b.approaches.some((p) => !valid(p)) ||
-      (b.zergBase && (b.faction !== "zerg" || brief.tileSet === "MarSara")))
+      ((b.zergBase || b.zergGarrison) && (b.faction !== "zerg" || brief.tileSet === "MarSara")))
   )
     throw Error("WORLD_DEFENSE_INVALID_SKELETON");
   const bases = brief.bases.map((site) => baseLayout(site, brief));
@@ -630,7 +673,15 @@ export function planDefenseLayout(
         area: { type: "corridor", points: [gate.landing, gate.top], width: 4.25 },
       });
     }
-    for (const support of b.support.filter(s => !s.neutral && s.id !== "Bunker")) {
+    const yard = b.support.filter(s => s.id === "EngineeringBay" || s.id === "Barracks" || s.id === "SupplyDepot");
+    if (yard.length >= 2)
+      materials.push({
+        op: "texture.blend", texture: pad, strength: .84, edgeBlend: 2.1,
+        area: { type: "corridor", points: yard.slice().sort((a, b) =>
+          ["SupplyDepot", "Barracks", "EngineeringBay"].indexOf(a.id) -
+          ["SupplyDepot", "Barracks", "EngineeringBay"].indexOf(b.id)).map(s => s.position), width: 5.7 },
+      });
+    for (const support of yard) {
       materials.push({
         op: "texture.blend", texture: pad, strength: .74, edgeBlend: 1.3,
         area: { type: "circle", center: support.position, radius: 2.9 },
@@ -644,7 +695,7 @@ export function planDefenseLayout(
 
 export function worldDefenseBrief(
   spec: WorldSpec,
-  layout: { zones: { id: string; center: Point2; artRole?: string; zergBase?: ZergBaseRole }[]; routes: Brief["roads"] },
+  layout: { zones: { id: string; center: Point2; artRole?: string; zergBase?: ZergBaseRole; zergGarrison?: true }[]; routes: Brief["roads"] },
 ) {
   if (!spec.fortifiedBases) return;
   return defenseBrief.parse({
@@ -655,11 +706,12 @@ export function worldDefenseBrief(
     tileSet: spec.zones[0].tileSet,
     access: spec.fortifiedAccess,
     roads: layout.routes.map((r) => ({ points: r.points, width: r.width, central:r.central, kind:r.kind })),
-    bases: layout.zones.flatMap(({ id, center, artRole, zergBase }) => {
+    bases: layout.zones.flatMap(({ id, center, artRole, zergBase, zergGarrison }) => {
       if (artRole !== "terran" && artRole !== "zerg") return [];
       const footprint = zergBase && zergBaseProfiles[zergBase];
       return [{
         id, center, faction: artRole, zergBase,
+        ...(zergGarrison ? { zergGarrison } : {}),
         ...(footprint && { halfWidth: footprint.halfWidth, halfHeight: footprint.halfHeight, minerals: footprint.minerals }),
       }];
     }),

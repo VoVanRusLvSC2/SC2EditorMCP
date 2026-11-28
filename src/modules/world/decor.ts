@@ -6,7 +6,7 @@ import { riverDepth, roomDistance, type Structures } from "./structures.js";
 import { readDoodadDescriptions } from "../browse/doodadDescriptions.js";
 import type { CampaignLandscape } from "./missionLandscape.js";
 import { readDecorEvidence, scenicActor } from "../placement/decorEvidence.js";
-import { acceptsAutomaticDecor, type DecorCoverage } from "./decorCoverage.js";
+import { acceptsAutomaticDecor, fitsAgriaHabitat, type DecorCoverage } from "./decorCoverage.js";
 import {
   facilityPassageDistance,
   facilitySpaceDistance,
@@ -15,8 +15,9 @@ import {
 } from "./facility.js";
 import { routeEdgeDistance, seedFor, type WorldSpec, type WorldLayout } from "./plan.js";
 
-import { redstoneDressing } from "./redstoneDressing.js";
-import { agriaPlanting } from "./agriaPlanting.js";
+import { redstoneDressing, redstoneRidgeDressing } from "./redstoneDressing.js";
+import type { RedstoneRidge } from "./redstoneRidges.js";
+import { agriaBankPlanting, agriaPlanting } from "./agriaPlanting.js";
 import { isCargoProp } from "./cargo.js";
 import { companionPoint } from "./composition.js";
 import { naturalBoundarySampler } from "./naturalTransitions.js";
@@ -34,6 +35,7 @@ export async function worldDecor(
   structureActors: string[] = [],
   reserved: { x: number; y: number; radius: number }[] = [],
   coverage?: DecorCoverage,
+  ridges: RedstoneRidge[] = [],
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
@@ -95,7 +97,8 @@ export async function worldDecor(
       const agria = prop.role.startsWith("agria-");
       const redstone = prop.role.startsWith("redstone-");
       const plants = prop.actor === "RedstonePlant" || prop.actor === "RedstoneTree";
-      const softPlants = prop.role === "agria-understory" && !prop.actor.startsWith("Rock") || redstone && plants;
+      const softPlants = prop.role === "agria-bank" ||
+        prop.role === "agria-understory" && !prop.actor.startsWith("Rock") || redstone && plants;
       const plantingFootprint = prop.role === "agria-canopy" ? .15 :
         prop.role === "agria-crop" ? .28 : softPlants ? .31 : .5;
       const radius = Math.max(agria ? .48 : .52, prop.scale * Math.hypot(width, depth) * plantingFootprint);
@@ -329,6 +332,11 @@ export async function worldDecor(
       candidates = Array.from({ length: Math.max(0, ...rows.map((row) => row.length)) }, (_, i) =>
         rows.flatMap((row) => (row[i] === undefined ? [] : [row[i]])),
       ).flat();
+    }
+    if (zone.tileSet === "Agria" && natural && evidence) {
+      const authored = new Set([...zone.actors, ...assignedActors]);
+      const native = new Set(reference?.nativeActors);
+      candidates = candidates.filter(id => authored.has(id) || fitsAgriaHabitat(evidence, id, native));
     }
     const actors = new Set<string>();
     const failures: string[] = [];
@@ -839,6 +847,11 @@ export async function worldDecor(
   if (spec.decorTarget !== undefined) {
     const tileSet = plan.zones[0].tileSet;
     if (tileSet === "Agria") {
+      for (const pool of structures.pools) {
+        const remaining = spec.decorTarget - structureActors.length - placements.length;
+        if (remaining <= 0) break;
+        await appendLandscape(agriaBankPlanting(pool, spec.seed), Math.min(28, remaining));
+      }
       // Reserve canopy and crop rows before low ground cover uses their footprint.
       for (let pass = 0; pass < 3; pass++) {
         const seed = pass ? seedFor(spec.seed, "planting/" + pass) >>> 1 : spec.seed;
@@ -846,6 +859,11 @@ export async function worldDecor(
         await appendLandscape(candidates.filter(prop => prop.role !== "agria-understory"),
           Math.max(0, spec.decorTarget - structureActors.length - placements.length));
       }
+    }
+    for (const ridge of ridges) {
+      const remaining = spec.decorTarget - structureActors.length - placements.length;
+      if (remaining <= 0) break;
+      await appendLandscape(redstoneRidgeDressing(ridge, spec.seed), Math.min(remaining, 9));
     }
     for (let pass=0;pass<3;pass++) {
       const missing=spec.decorTarget-structureActors.length-placements.length;
