@@ -1,5 +1,6 @@
 import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
-import type { Point2 } from "../terrain/types.js";
+import type { Point2, TerrainArea } from "../terrain/types.js";
+import type { TerrainState } from "../terrain/operations.js";
 import { routeEdgeDistance, seedFor, smoothstep, type WorldLayout, type WorldSpec } from "./plan.js";
 import type { Structures } from "./structures.js";
 import { marsaraCliffRows } from "./marsaraArt.js";
@@ -141,4 +142,45 @@ export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures:
       return (hill + hollow + folds) * protection;
     },
   };
+}
+
+type DryPocket = { center: Point2; rows: Extract<TerrainArea, { type: "rectangle" }>[] };
+
+export function sculptRegionalDryFloors(state: TerrainState, hollows: DryPocket[],
+  clearance: (p: Point2) => number, seed: number,
+) {
+  const { heights, sync, visibility } = state;
+  const ground = new Float32Array(heights.width * heights.height);
+  const pockets = [];
+  const levelAt = (x: number, y: number) => heights.mask(x, y) & 255;
+  for (const { center, rows } of hollows) {
+    const left = Math.max(2, Math.min(...rows.map(row => row.minX)) - 4);
+    const bottom = Math.max(2, Math.min(...rows.map(row => row.minY)) - 4);
+    const right = Math.min(heights.width - 3, Math.max(...rows.map(row => row.maxX)) + 4);
+    const top = Math.min(heights.height - 3, Math.max(...rows.map(row => row.maxY)) + 4);
+    let vertices = 0, min = Infinity, maxLowering = 0;
+    for (let y = bottom; y <= top; y++) for (let x = left; x <= right; x++) {
+      if (levelAt(x, y) !== 1) continue;
+      const p = { x, y };
+      const protection = smoothstep((clearance(p) - 1.1) / 2.1);
+      const edge = Math.max(...rows.map(row => areaDistance(row, p)));
+      const reach = 1 - smoothstep(Math.max(0, -edge) / 3.6);
+      if (!protection || !reach) continue;
+      if (visibility && [-1, 0].some(dx => [-1, 0].some(dy => visibility.raw(x + dx, y + dy) & 5)))
+        continue;
+      const cliffFoot = [-2, 0, 2].some(dx => [-2, 0, 2].some(dy => levelAt(x + dx, y + dy) !== 1));
+      const prior = heights.z(x, y);
+      const bed = 1.18 + .22 * valueNoise(x / 3.8, y / 3.8, seed);
+      const lowering = Math.max(0, Math.min(2.95, prior - bed)) * protection * reach * (cliffFoot ? .48 : 1);
+      if (lowering < .025) continue;
+      const result = heights.setZ(x, y, prior - lowering);
+      sync?.delta(x, y, result - prior);
+      ground[y * heights.width + x] = Math.max(ground[y * heights.width + x], protection * reach);
+      min = Math.min(min, result);
+      maxLowering = Math.max(maxLowering, prior - result);
+      vertices++;
+    }
+    if (vertices) pockets.push({ center, vertices, minimumHeight: min, maxLowering });
+  }
+  return { ground, pockets };
 }

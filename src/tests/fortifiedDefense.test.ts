@@ -18,6 +18,7 @@ import { planWorld, resolveWorldSpec, routeEdgeDistance } from "../modules/world
 import { redstoneRidges } from "../modules/world/redstoneRidges.js";
 import { planRegionalRanges, planRegionalUplands, planValleyWall } from "../modules/world/regionalRanges.js";
 import { planNaturalEscarpments } from "../modules/world/naturalEscarpments.js";
+import { sculptRegionalDryFloors } from "../modules/world/regionalRelief.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { fitShoreRoad } from "../modules/world/shoreRoad.js";
@@ -217,6 +218,24 @@ test("Redstone joins base decks to natural rock and carves the main road between
   assert.equal(surface.textureBanks[0].layers.reduce((sum, layer) => sum + layer.maskWeight, 0), maskTotals);
   assert.notDeepEqual(state.masks!.bytes, maskBefore);
   assert.deepEqual(surface.files.get("t3HeightMap"), heightBefore);
+});
+
+test("Dry regional depressions sculpt a continuous bed without changing the reserved ground", () => {
+  const files = createFlatTerrain(64, 64, set, "MarSaraDirt", 4);
+  const state = parseState(files);
+  const area = { type: "rectangle" as const, minX: 20, minY: 20, maxX: 30, maxY: 30 };
+  const reserved = { ...area, minX: 33, maxX: 42 };
+  const mask = Buffer.from(files.get("t3SyncCliffLevel")!);
+  const flags = Buffer.from(files.get("t3CellFlags")!);
+  const center = p(25, 25);
+  const dry = sculptRegionalDryFloors(state, [{ center, rows: [area] }], p => -areaDistance(reserved, p), 31);
+  assert.equal(dry.pockets.length, 1);
+  assert.equal(state.heights.mask(center.x, center.y) & 255, 1);
+  assert.ok(state.heights.z(center.x, center.y) > .8 && state.heights.z(center.x, center.y) < 1.7);
+  assert.equal(dry.ground[center.y * state.heights.width + center.x], 1);
+  assert.ok(state.heights.z(33, 25) > 3.9);
+  assert.deepEqual(files.get("t3SyncCliffLevel"), mask);
+  assert.deepEqual(files.get("t3CellFlags"), flags);
 });
 
 test("Natural escarpments break long walls and keep summit shoulders clear of a road", () => {

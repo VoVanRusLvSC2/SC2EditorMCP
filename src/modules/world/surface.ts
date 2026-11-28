@@ -11,7 +11,7 @@ import { verifyDefenseGround } from "./defenseCheck.js";
 import { basinWaterHeight, poolMaterial, poolWaterAreas } from "./campaignPools.js";
 import { planDefenseLayout, worldDefenseBrief } from "./defenseLayout.js";
 import { redstoneRidges } from "./redstoneRidges.js";
-import { regionalRelief } from "./regionalRelief.js";
+import { regionalRelief, sculptRegionalDryFloors } from "./regionalRelief.js";
 import { planRegionalRanges, planRegionalUplands, planValleyWall } from "./regionalRanges.js";
 import { marsaraRoadPatina } from "./marsaraArt.js";
 import { planNaturalEscarpments } from "./naturalEscarpments.js";
@@ -301,10 +301,17 @@ export function compileWorldSurface(
   const hillCliff = campaign?.zones[0].cliffSet ?? -1;
   const hillTerraces = hillCliff >= 0 ?
     regionalHills?.terraces((x, y) => state.heights.mask(x, y) & 255) ?? [] : [];
-  for (const terrace of hillTerraces)
+  const hollows = hillTerraces.filter(terrace => terrace.level === 0);
+  const raisedTerraces = hillTerraces.filter(terrace => terrace.level === 2);
+  const dryFootprints = hollows.flatMap(terrace => terrace.rows);
+  // Reserve dry hollows while fitting surrounding ridges without creating
+  // a native level-zero void in the heightfield.
+  const regionalLevel = (x: number, y: number) => dryFootprints.some(row =>
+    x >= row.minX && x <= row.maxX && y >= row.minY && y <= row.maxY) ? 0 : state.heights.mask(x, y) & 255;
+  for (const terrace of raisedTerraces)
     for (const area of terrace.rows)
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: terrace.level, cliffSet: hillCliff } });
-  for (const terrace of hillTerraces)
+  for (const terrace of raisedTerraces)
     for (const area of terrace.cap)
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: hillCliff } });
   for (const edge of structures.edges) {
@@ -383,22 +390,22 @@ export function compileWorldSurface(
     plan.zones.every(z => z.tileSet === "Redstone" && z.biome === "natural" && !z.composition) &&
     !structures.crossings.length && !structures.chambers.length && !structures.edges.length &&
     !structures.facility.grounds.length && !structures.facility.spaces.length && !defense?.access
-    ? redstoneRidges(spec, plan, structures.pools, (x, y) => state.heights.mask(x, y) & 255) : [];
+    ? redstoneRidges(spec, plan, structures.pools, regionalLevel) : [];
   for (const ridge of ridges) for (const area of ridge.rows)
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
   const regionalRanges = regionalHills && hillCliff >= 0 ? planRegionalRanges([
-    ...hillTerraces.filter(terrace => terrace.level === 2),
+    ...raisedTerraces,
     ...(campaign?.features ?? []).filter(feature => feature.form !== "ravine" && feature.strokes.length)
       .map(feature => ({ center: { x: feature.x, y: feature.y }, rows: feature.strokes })),
     ...ridges,
-  ], regionalHills.rangeClearance, (x, y) => state.heights.mask(x, y) & 255,
+  ], regionalHills.rangeClearance, regionalLevel,
     seedFor(spec.seed, "regional ridges"), Math.min(width, height) < 120 ? 1 : 3,
     regionalHills.features.filter(feature => feature.amplitude > 0).map(feature => feature.center)) : [];
   for (const range of regionalRanges) for (const area of range.rows)
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
   const uplandSeed = seedFor(spec.seed, "regional uplands");
   const regionalUplands = regionalHills ? planRegionalUplands(regionalRanges, width, height,
-    regionalHills.rangeClearance, (x, y) => state.heights.mask(x, y) & 255, uplandSeed) : [];
+    regionalHills.rangeClearance, regionalLevel, uplandSeed) : [];
   for (const upland of regionalUplands) {
     for (const area of upland.rows)
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
@@ -417,11 +424,11 @@ export function compileWorldSurface(
   }
   const valleyWall = regionalHills && spec.shoreRoads && !spec.stages && hillCliff >= 0 ?
     planValleyWall(plan.routes, structures.pools, regionalHills.rangeClearance,
-      (x, y) => state.heights.mask(x, y) & 255, seedFor(spec.seed, "valley walls")) : undefined;
+      regionalLevel, seedFor(spec.seed, "valley walls")) : undefined;
   for (const area of valleyWall?.rows ?? [])
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
   const escarpments = regionalHills && hillCliff >= 0 ? planNaturalEscarpments(width, height,
-    (x, y) => state.heights.mask(x, y) & 255, p => Math.min(regionalHills.rangeClearance(p),
+    regionalLevel, p => Math.min(regionalHills.rangeClearance(p),
       ...(valleyWall?.rows.map(row => -areaDistance(row, p) - 2) ?? [])),
     seedFor(spec.seed, "natural escarpments")) : undefined;
   for (const { area, level } of escarpments?.edits ?? [])
@@ -433,6 +440,10 @@ export function compileWorldSurface(
     for (const op of [...defense.cliffs,...defense.ramps]) editNativeGeometry(state,op);
     verifyDefenseGround(defense,state);
   }
+  const dryFloors = regionalHills && hollows.length
+    ? sculptRegionalDryFloors(state, hollows, regionalHills.rangeClearance, seedFor(spec.seed, "regional dry floor"))
+    : undefined;
+  const dryFloorSlot = sets[0].textures.indexOf(volcanic ? "RedstoneRough" : "AgriaRock");
   const rooms = structures.chambers.flatMap((room) => {
     if (!room.room) return [];
     const textures = sets[room.bank].textures;
@@ -630,6 +641,18 @@ export function compileWorldSurface(
                 neighborWeights.fill(0);
                 neighborWeights[hillSlot] = 15;
                 blendTerrainWeights(weights, neighborWeights, weathered);
+              }
+            }
+            if (dryFloors && dryFloorSlot >= 0) {
+              const vertex = y * (width + 1) + x;
+              const u = (dx + .5) / 8, v = (dy + .5) / 8;
+              const field = dryFloors.ground;
+              const bed = (1 - v) * (field[vertex] * (1 - u) + field[vertex + 1] * u) +
+                v * (field[vertex + width + 1] * (1 - u) + field[vertex + width + 2] * u);
+              if (bed) {
+                neighborWeights.fill(0);
+                neighborWeights[dryFloorSlot] = 15;
+                blendTerrainWeights(weights, neighborWeights, bed * (.77 + .13 * valueNoise(px / 3, py / 3, crackSeed)));
               }
             }
             writeWeights(x * 8 + dx, y * 8 + dy, totals);
@@ -832,7 +855,8 @@ export function compileWorldSurface(
       before: escarpments.before, after: escarpments.after, edits: escarpments.edits,
       summits: escarpments.summits.map(({ center, cells }) => ({ center, cells })),
     },
-    hillTerraces: hillTerraces.map(({ center, level, cap }) => ({ center, level, upperTier: cap.length > 0 })),
+    hillTerraces: raisedTerraces.map(({ center, level, cap }) => ({ center, level, upperTier: cap.length > 0 })),
+    regionalDryFloors: dryFloors?.pockets ?? [],
     paintedTextures: [...used].sort(), textureBanks,
     ...(spec.blendNaturalBoundaries ? { transitionTexels } : {}),
     ...(regionalGround && volcanic ? { redstoneGroundTexels: regionalGroundTexels } : {}),

@@ -189,6 +189,16 @@ also carry an optional higher summit. The planner reserves roads, bases,
 farms, basins and the valley passage. Skeleton and archive receipts expose
 the changed contours and summit locations in `naturalEscarpments`.
 
+Automatically placed dry regional hollows reserve their footprint while
+nearby ridges are fitted. The terrain then sculpts a rocky bed on continuous
+ground, feathered into the nearby cliff feet. Explicit ravines and water or
+lava basins follow their own terrain and liquid rules. The skeleton and
+archive report `regionalDryFloors`.
+Natural planting in Agria and Redstone selects stock model variants by
+seed and location. Clearance is checked with the selected model's
+measured bounds. The archive receipt lists the placed variants in
+`landscapeVariants`.
+
 Set `zergGarrison: true` on a fortified Agria or Redstone Zerg zone in
 `world.plan_intent` or `world.plan` for a military site. It has no local mineral
 line, workers or geyser. Gate-side Zerglings screen a role-specific reserve of

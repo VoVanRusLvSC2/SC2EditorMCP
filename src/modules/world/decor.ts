@@ -25,6 +25,11 @@ import { dominantMaterial, placeLinkedDecor } from "./linkedDecor.js";
 import { marsaraDensityCandidates, marsaraDressing, marsaraRouteClearance, type MarsaraArtInput, type MarsaraProp } from "./marsaraArt.js";
 import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
 
+function modelVariationIndices(files: readonly string[]) {
+  return [...new Set(files.map(file => Number(file.match(/_(\d+)\.m3$/i)?.[1])).filter(Number.isFinite))]
+    .sort((a, b) => a - b);
+}
+
 export async function worldDecor(
   spec: WorldSpec,
   plan: WorldLayout,
@@ -79,6 +84,8 @@ export async function worldDecor(
   const marsaraDetails: Record<string, number> = {};
   const agriaDetails: Record<string, number> = {};
   const redstoneDetails: Record<string, number> = {};
+  const landscapeVariants: Record<string, Record<number, number>> = {};
+  const availableVariants = new Map<string, number[]>();
   const routes = plan.routes.map(route => ({ points: route.points, width: route.width }));
   const sites: MarsaraArtInput["sites"] = [];
   const marsaraInput = { width: spec.width, height: spec.height, seed: spec.seed, routes, sites };
@@ -92,11 +99,23 @@ export async function worldDecor(
       if (prop.role === "grove" && ["MarSaraConcrete", "MarSaraPanels"].includes(dominantMaterial(surface, prop.x, prop.y) ?? "")) continue;
       if (prop.actor === "RedstoneTree" && (redstoneDetails["tree"] ?? 0) >= (spec.decorTarget ?? 0) * .11) continue;
       if (prop.role === "agria-canopy" && (agriaDetails[prop.role] ?? 0) >= (spec.decorTarget ?? 0) * .67) continue;
-      const model = await measuredActor(prop.actor, 0);
+      let model = await measuredActor(prop.actor, 0);
       if (!model) continue;
-      const { width, depth } = model.measured.measurement.dimensions;
       const agria = prop.role.startsWith("agria-");
       const redstone = prop.role.startsWith("redstone-");
+      const natural = redstone || (agria && prop.role !== "agria-crop");
+      if (natural) {
+        let variants = availableVariants.get(prop.actor);
+        if (!variants) {
+          variants = modelVariationIndices(model.variants);
+          availableVariants.set(prop.actor, variants);
+        }
+        if (variants.length > 1) {
+          const rank = seedFor(spec.seed, prop.actor + "/" + Math.round(prop.x * 8) + "/" + Math.round(prop.y * 8)) >>> 0;
+          model = (await measuredActor(prop.actor, variants[rank % variants.length])) ?? model;
+        }
+      }
+      const { width, depth } = model.measured.measurement.dimensions;
       const plants = prop.actor === "RedstonePlant" || prop.actor === "RedstoneTree";
       const softPlants = prop.role === "agria-bank" ||
         prop.role === "agria-understory" && !prop.actor.startsWith("Rock") || redstone && plants;
@@ -126,6 +145,11 @@ export async function worldDecor(
         position: { x, y, z: ground.height }, rotation: prop.rotation % (Math.PI * 2),
         flags: { HeightAbsolute: "1" }, scale: { x: scale, y: scale, z: scale } });
       used.push({ x, y, radius });
+      if (natural) {
+        const counts = landscapeVariants[model.actor.id] ??= {};
+        const variant = model.variation ?? 0;
+        counts[variant] = (counts[variant] ?? 0) + 1;
+      }
       scenicTypes.add(model.actor.id);
       if (evidence && scenicActor(evidence, model.actor.id)) qualifying.add(model.actor.id);
       const details = agria ? agriaDetails : redstone ? redstoneDetails : marsaraDetails;
@@ -404,9 +428,7 @@ export async function worldDecor(
         return false;
       }
       if ((styled || reference) && model.variants.length > 1) {
-        const variants = model.variants
-          .map((file) => Number(file.match(/_(\d+)\.m3$/i)?.[1]))
-          .filter((v) => Number.isFinite(v) && v > 0);
+        const variants = modelVariationIndices(model.variants).filter(v => v > 0);
         if (variants.length)
           model = (await measuredActor(id, variants[candidateIndex % variants.length])) ?? model;
       }
@@ -898,6 +920,7 @@ export async function worldDecor(
     marsaraDetails,
     agriaDetails,
     redstoneDetails,
+    landscapeVariants,
     decorGroups: linked.groups,
     scenicTypes: [...scenicTypes],
     requiredDecor,

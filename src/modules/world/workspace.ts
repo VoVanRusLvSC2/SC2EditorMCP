@@ -92,7 +92,7 @@ export class WorldWorkspace {
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills, hillTerraces, naturalEscarpments } =
+    const { files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const { heights, visibility } = parseState(files);
     const { width, height } = spec;
@@ -159,6 +159,7 @@ export class WorldWorkspace {
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
       ...(valleyWall ? { valleyWall } : {}),
       ...(naturalEscarpments ? { naturalEscarpments } : {}),
+      ...(regionalDryFloors.length ? { regionalDryFloors } : {}),
       ...(ridges.length ? { regionalRidges: ridges.map(({ rows, ...ridge }) => ridge) } : {}),
       ...(regionalRanges.length ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) } : {}),
       ...(regionalUplands.length ? { regionalUplands: regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
@@ -791,6 +792,7 @@ export class WorldWorkspace {
         ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
         ...(surface.valleyWall ? { valleyWall: surface.valleyWall } : {}),
         ...(surface.naturalEscarpments ? { naturalEscarpments: surface.naturalEscarpments } : {}),
+        ...(surface.regionalDryFloors.length ? { regionalDryFloors: surface.regionalDryFloors } : {}),
         textureBanks: surface.textureBanks,
         ...(outposts.length ? { outposts } : {}),
         ...(baseScenes?.scenes.length ? { regionalBaseScenes: baseScenes.scenes } : {}),
@@ -852,6 +854,7 @@ export class WorldWorkspace {
         ...(Object.keys(decoration.agriaDetails).length ? { agriaDetails: decoration.agriaDetails } : {}),
         ...(decoration.farmPlots ? { farmPlots: decoration.farmPlots } : {}),
         ...(Object.keys(decoration.redstoneDetails).length ? { redstoneDetails: decoration.redstoneDetails } : {}),
+        ...(Object.keys(decoration.landscapeVariants).length ? { landscapeVariants: decoration.landscapeVariants } : {}),
         ...(spec.decorTarget === undefined ? {} : { decorTarget: spec.decorTarget,
           doodads: objects.list().filter(row => row.kind === "ObjectDoodad").length }),
         ...(decoration.markings.length ? { markings: decoration.markings } : {}),
