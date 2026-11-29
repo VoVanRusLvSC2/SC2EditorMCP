@@ -16,6 +16,8 @@ import { resolveSharedPalette } from "../modules/world/palettes.js";
 import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { parseState } from "../modules/terrain/operations.js";
+import { placeRegionalBaseScenes } from "../modules/world/regionalBaseScenes.js";
+import type { DecorModel } from "../modules/placement/decorPalette.js";
 
 const palettes: TerrainSet[] = ["BelShir", "UmojaEx3", "Korhal"].map((id) => ({
   id,
@@ -92,6 +94,7 @@ test("a compact mission fits narrow basins without moving its high-ground bases 
   const draft = worldIntent.parse({
     version: 1, name: "Mill country", mode: "mission", width: 120, height: 120,
     fortifiedBases: true, starts: ["Depot"], objective: "Granary",
+    campaignRelays: ["HillNest", "Rookery"],
     playableBounds: { left: 8, bottom: 8, right: 112, top: 112 },
     basins: [
       { sector: "south", radiusX: 11, radiusY: 5 },
@@ -113,9 +116,11 @@ test("a compact mission fits narrow basins without moving its high-ground bases 
       { from: "HillNest", to: "Granary", character: "service" },
     ],
   });
-  const sets = [{ id: "Agria", cliffs: [], sourcePaths: [], textures: ["AgriaDirt", "AgriaRock"] }];
+  const sets = [{ id: "Agria", cliffs: ["AgriaCliff0", "AgriaCliff1"], sourcePaths: [],
+    textures: ["AgriaDirt", "AgriaDirtRough", "AgriaRock", "AgriaGrassYellow", "AgriaGrassGreen",
+      "AgriaFoliage", "AgriaCrops", "AgriaConcrete"] }];
   const dry = await compileWorldIntent({ ...draft, basins: undefined }, 18472, sets);
-  const { layout, structures } = await compileWorldIntent(draft, 18472, sets);
+  const { layout, structures, spec } = await compileWorldIntent(draft, 18472, sets);
   assert.deepEqual(layout.zones.map(zone => zone.center), dry.layout.zones.map(zone => zone.center));
   assert.deepEqual(layout.defense?.bases.map(base => base.gates), dry.layout.defense?.bases.map(base => base.gates));
   assert.deepEqual(layout.defense?.bases.map(base => base.gates.length), [2, 2, 1]);
@@ -130,6 +135,25 @@ test("a compact mission fits narrow basins without moving its high-ground bases 
     assert.ok(pool.radiusX >= 9 && pool.radiusY >= 4 && pool.radiusX > 1.7 * pool.radiusY);
     assert.ok(pool.outline?.points.every(point => layout.routes.every(route => routeEdgeDistance(point, route) >= 3)));
   }
+  const campaign = await loadCampaignLandscape(spec, layout, sets);
+  const surface = compileWorldSurface(spec, layout, sets, campaign);
+  const state = parseState(surface.files);
+  const palette = { resolve: async ({ id }: { id: string }) => {
+    const scale = id === "WindTurbine" ? 2 : .6;
+    return { actor: { id }, measured: { measurement: {
+      bounds: { min: [-scale, -scale, 0], max: [scale, scale, scale * 2] },
+    } } } as DecorModel;
+  } };
+  const result = await placeRegionalBaseScenes(surface.defense!.bases, spec, layout, state, structures, palette, []);
+  const { objective } = result;
+  assert.equal(objective?.status, "placed");
+  assert.equal(objective.members[0].catalogId, "WindTurbine");
+  const goal = layout.zones.find(({ id }) => id === spec.objective)!.center;
+  for (const point of objective.footprint) {
+    assert.ok(Math.hypot(point.x - goal.x, point.y - goal.y) >= 5.5);
+    assert.ok(layout.routes.every(route => routeEdgeDistance(point, route) > .8));
+  }
+  assert.ok(objective.reservations.every(reservation => result.reservations.includes(reservation)));
 });
 
 test("Agria reference dressing favors local vegetation and grounded generic details", async () => {

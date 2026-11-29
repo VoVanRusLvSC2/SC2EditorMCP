@@ -5,6 +5,7 @@ import { routeEdgeDistance, seedFor, smoothstep, type WorldLayout, type WorldSpe
 import type { Structures } from "./structures.js";
 import { marsaraCliffRows } from "./marsaraArt.js";
 import { farmClearance } from "./agriaPlanting.js";
+import type { regionalObjectivePad } from "./regionalObjective.js";
 
 type ReliefFeature = {
   center: Point2;
@@ -17,7 +18,9 @@ type ReliefFeature = {
   score: number;
 };
 
-export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures: Structures) {
+export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures: Structures,
+  objectivePad?: ReturnType<typeof regionalObjectivePad>,
+) {
   const terrain = layout.zones[0].tileSet;
   const volcanic = terrain === "Redstone";
   if (!layout.defense || (!volcanic && terrain !== "Agria") ||
@@ -40,6 +43,7 @@ export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures:
     p.x - left, right - p.x, p.y - bottom, top - p.y,
     ...bases.map(base => -areaDistance(base.bounds, p) - 2),
     ...sites.map(site => distance(site.center, p) - 6.5),
+    objectivePad ? distance(objectivePad.center, p) - objectivePad.radius - 1.2 : Infinity,
     ...(layout.farmPlots ?? []).map(plot => farmClearance(plot, p) - 1.7),
     poolClearance(p),
   );

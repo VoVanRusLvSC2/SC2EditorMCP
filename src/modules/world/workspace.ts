@@ -52,6 +52,7 @@ import { paintRegionalBaseYards, placeRegionalYardMarkings } from "./regionalYar
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+const generatorVersion = 88;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -88,12 +89,13 @@ export class WorldWorkspace {
     const payload = await fs.readFile(path.join(this.root(), planId, "plan.json"), "utf8");
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
     const saved = JSON.parse(payload) as { spec: unknown; resources: Awaited<ReturnType<WorldWorkspace["resources"]>> };
+    if (saved.resources.generatorVersion !== generatorVersion) throw Error("WORLD_PLAN_INPUTS_CHANGED");
     const spec = resolveWorldSpec(saved.spec);
     const layout = planWorld(spec);
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands } =
+    const { files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, objectivePad } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const { heights, visibility } = parseState(files);
     const { width, height } = spec;
@@ -115,6 +117,15 @@ export class WorldWorkspace {
           deck.garrison ? zone.id + " / " + deck.garrison.length + " defenders" :
           deck.zergBase ? zone.id + " / " + deck.townHall : zone.id;
         return {title:title.slice(0,60),xy:[zone.center.x,zone.center.y],outline};
+      }
+      if (objectivePad && zone.id === spec.objective) {
+        const { center, radius } = objectivePad;
+        const outline = Array.from({ length: 16 }, (_, i) => [
+          center.x + radius * Math.cos(i * Math.PI / 8),
+          center.y + radius * Math.sin(i * Math.PI / 8),
+        ]);
+        return { title: (zone.id + " / service yard").slice(0, 60),
+          xy: [zone.center.x, zone.center.y], outline };
       }
       const terrace = structures.facility.terraces.find(deck => deck.zone === zone.id)?.area;
       const title = relay ? zone.id + (relay.holdSeconds ? " / hold " + relay.holdSeconds + "s"
@@ -157,6 +168,7 @@ export class WorldWorkspace {
     };
     const rendered = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey) + "\n"), true);
     return { ...rendered, planId, zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
+      ...(objectivePad ? { regionalObjectivePad: objectivePad } : {}),
       ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
       ...(valleyWall ? { valleyWall } : {}),
@@ -231,7 +243,7 @@ export class WorldWorkspace {
     return {
       sets,
       ...(shared ? { zonePalettes: shared.logical, sharedCatalog } : {}),
-      generatorVersion: 87,
+      generatorVersion,
       ...(structures.facility.spaces.some(
         ({ roomComposition }) => roomComposition && "activity" in roomComposition,
       )
@@ -640,7 +652,9 @@ export class WorldWorkspace {
             palette, [...assembled.reserved, ...defenseReserved])
           : undefined;
         if (baseScenes) {
-          for (const scene of baseScenes.scenes) {
+          const objective = baseScenes.objective;
+          const scenes = objective?.status === "placed" ? [...baseScenes.scenes, objective] : baseScenes.scenes;
+          for (const scene of scenes) {
             for (const { catalogId, position, rotation, scale, variation } of scene.members)
               assembled.objects.push({ kind: "Doodad", catalogId, position: pointOnGround(position), rotation,
                 scale: { x: scale, y: scale, z: scale }, variation, flags: { HeightAbsolute: "1" } });
@@ -806,6 +820,8 @@ export class WorldWorkspace {
         ...(lighting ? { terrainLighting: { preset: lighting.id, parent: lighting.parent } } : {}),
         ...(outposts.length ? { outposts } : {}),
         ...(baseScenes?.scenes.length ? { regionalBaseScenes: baseScenes.scenes } : {}),
+        ...(baseScenes?.objective ? { regionalObjectiveLandmark: baseScenes.objective } : {}),
+        ...(surface.objectivePad ? { regionalObjectivePad: surface.objectivePad } : {}),
         ...(baseYards.length ? { regionalBaseYards: baseYards.map(yard => ({
           ...yard, markings: yardMarkings.filter(mark => mark.base === yard.base).map(mark => mark.object),
         })) } : {}),

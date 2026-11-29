@@ -5,6 +5,7 @@ import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibilit
 import { poolWaterAreas } from "./campaignPools.js";
 import { routeEdgeDistance, seedFor, smoothstep, type WorldLayout, type WorldSpec } from "./plan.js";
 import type { Structures } from "./structures.js";
+import type { regionalObjectivePad } from "./regionalObjective.js";
 
 interface LowlandPassage {
   from: string;
@@ -18,6 +19,7 @@ interface LowlandPassage {
 export function sculptVolcanicLowlands(
   state: TerrainState, spec: WorldSpec, layout: WorldLayout, structures: Structures,
   valley: LowlandPassage | undefined,
+  objectivePad?: ReturnType<typeof regionalObjectivePad>,
 ) {
   const { heights, sync, visibility } = state;
   const { width, height } = heights;
@@ -39,6 +41,7 @@ export function sculptVolcanicLowlands(
     bases.some(base => areaDistance(base.bounds, p) >= -1.25) ||
     gates.some(gate => segmentDistance(p, gate.top, gate.landing) <= 4) ||
     sites.some(site => Math.hypot(p.x - site.center.x, p.y - site.center.y) <= 7) ||
+    !!(objectivePad && Math.hypot(p.x - objectivePad.center.x, p.y - objectivePad.center.y) <= objectivePad.radius) ||
     liquid.some(area => areaDistance(area, p) >= -1.5) ||
     markers.some(point => Math.hypot(p.x - point.x, p.y - point.y) <= 5) ||
     !!(passageRoad && valley && Math.hypot(p.x - valley.passage.x, p.y - valley.passage.y) <= 18 &&

@@ -19,6 +19,7 @@ import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
 import { agriaHabitat, type AgriaHabitat } from "./agriaHabitat.js";
 import { farmBed, farmClearance } from "./agriaPlanting.js";
 import { regionalRoadSurface, type RegionalRoadFootprint } from "./regionalRoadSurface.js";
+import { regionalObjectivePad } from "./regionalObjective.js";
 import type { TerrainOperation } from "../terrain/types.js";
 
 interface TerrainPaintRoles {
@@ -240,7 +241,8 @@ export function compileWorldSurface(
     }
     return distance;
   }
-  const regionalHills = campaign ? regionalRelief(spec, plan, structures) : undefined;
+  const objectivePad = campaign ? regionalObjectivePad(spec, plan, structures) : undefined;
+  const regionalHills = campaign ? regionalRelief(spec, plan, structures, objectivePad) : undefined;
   const fields = (plan.farmPlots ?? []).filter(plot => plot.access);
   const hillSamples = regionalHills ? new Float32Array((width + 1) * (height + 1)) : undefined;
   // Liquid is placed on eight-cell tiles. Keep other shallow folds above its
@@ -294,6 +296,11 @@ export function compileWorldSurface(
       const depth = riverDepth(x, y, structures);
       let heightAtPoint = Math.max(4 + relief * blend + ambient + bankRelief,
         liquidFloor?.[y * (width + 1) + x] ?? -Infinity) - depth;
+      if (regionalHills && objectivePad && depth < .08) {
+        const distance = Math.hypot(x - objectivePad.center.x, y - objectivePad.center.y);
+        const weight = 1 - smoothstep((distance - objectivePad.radius) / 3);
+        heightAtPoint += weight * (4 - heightAtPoint);
+      }
       for (const field of fields) {
         const weight = 1 - smoothstep(farmClearance(field, { x: sx, y: sy }) / 4);
         heightAtPoint += weight * (4 - heightAtPoint);
@@ -415,7 +422,7 @@ export function compileWorldSurface(
     plan.zones.every(z => z.tileSet === "Redstone" && z.biome === "natural" && !z.composition) &&
     !structures.crossings.length && !structures.chambers.length && !structures.edges.length &&
     !structures.facility.grounds.length && !structures.facility.spaces.length && !defense?.access
-    ? redstoneRidges(spec, plan, structures.pools, regionalLevel) : [];
+    ? redstoneRidges(spec, plan, structures.pools, regionalLevel, objectivePad) : [];
   for (const ridge of ridges) for (const area of ridge.rows)
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
   const regionalRanges = regionalHills && hillCliff >= 0 ? planRegionalRanges([
@@ -467,7 +474,7 @@ export function compileWorldSurface(
     ? sculptRegionalDryFloors(state, hollows, regionalHills.rangeClearance, seedFor(spec.seed, "regional dry floor"))
     : undefined;
   const lowlands = volcanic && regionalHills && regionalGround && !spec.stages
-    ? sculptVolcanicLowlands(state, spec, plan, structures, valleyWall) : undefined;
+    ? sculptVolcanicLowlands(state, spec, plan, structures, valleyWall, objectivePad) : undefined;
   if (defense) verifyDefenseGround(defense,state);
   const dryFloorSlot = sets[0].textures.indexOf(volcanic ? "RedstoneRough" : "AgriaRock");
   const rooms = structures.chambers.flatMap((room) => {
@@ -904,6 +911,7 @@ export function compileWorldSurface(
   );
   return {
     files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills: regionalHills?.features,
+    objectivePad: regionalHills ? objectivePad : undefined,
     naturalEscarpments: escarpments && {
       before: escarpments.before, after: escarpments.after, edits: escarpments.edits,
       summits: escarpments.summits.map(({ center, cells }) => ({ center, cells })),

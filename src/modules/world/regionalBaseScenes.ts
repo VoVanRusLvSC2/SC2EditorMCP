@@ -6,10 +6,11 @@ import type { Point2 } from "../terrain/types.js";
 import type { planDefenseLayout } from "./defenseLayout.js";
 import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
 import { riverDepth, type Structures } from "./structures.js";
+import { regionalObjectivePad, regionalObjectiveSite } from "./regionalObjective.js";
 
 type Base = ReturnType<typeof planDefenseLayout>["bases"][number];
 type Reservation = Point2 & { radius: number };
-type Recipe = { role: string; slots: readonly (readonly string[])[]; scale: number; loose?: boolean };
+type Recipe = { role: string; slots: readonly (readonly string[])[]; scale: number; loose?: boolean; focal?: boolean };
 type Request = Recipe & { near: Point2; heading: number; ramp?: boolean };
 
 const unavailableActorErrors = new Set([
@@ -61,6 +62,18 @@ const overtakenMachinery = {
   role: "overtaken_machinery", scale: .91, loose: true, slots: [["RooftopACCreeped", "MiningBotWrecked"],
     ["BrokenGroundEdging", "Rock"], ["RedstonePlant", "CharBlisterEgg"]],
 };
+const farmService = {
+  role: "farm_service", scale: 1, focal: true, slots: [
+    ["WindTurbine", "WaterTankTall"], ["WaterTankTall", "WaterTank"],
+    ["PipesSmallLong", "PipesStack"], ["ColonistSupplies", "Crate"],
+  ],
+};
+const pressureWorks = {
+  role: "pressure_works", scale: 1, focal: true, slots: [
+    ["SpacePlatformSignTowerLarge", "SupplyTanks"], ["SupplyTanks", "WaterTank"],
+    ["PipesSmallLong", "PipesStack"], ["SpacePlatformCautionLights", "LandingLights"],
+  ],
+};
 
 function facing(from: Point2, to: Point2) {
   return Math.atan2(to.y - from.y, to.x - from.x);
@@ -97,16 +110,17 @@ function worldPoint(origin: Point2, angle: number, x: number, y: number): Point2
 
 async function resolveRecipe(recipe: Recipe, resolve: (id: string) => Promise<DecorModel | null>) {
   const members = [];
-  for (const candidates of recipe.slots) {
+  for (const [index, candidates] of recipe.slots.entries()) {
     for (const id of candidates) {
       const model = await resolve(id);
-      if (!model) continue;
+      if (!model || (recipe.focal && members[0]?.id === model.actor.id)) continue;
       const { min, max } = model.measured.measurement.bounds;
       const span = Math.min(max[0] - min[0], max[1] - min[1]);
       if (!Number.isFinite(span) || span <= .01) continue;
       members.push({ id: model.actor.id, min, max });
       break;
     }
+    if (index === 0 && recipe.focal && !members.length) return [];
   }
   return members.length >= 3 ? members : [];
 }
@@ -119,7 +133,9 @@ function placeMembers(models: Measured, request: Request, anchor: Point2, angle:
   const gap = request.loose ? .56 : .3;
   const widths = models.map(({ min, max }) => (max[0] - min[0]) * scale);
   const depths = models.map(({ min, max }) => (max[1] - min[1]) * scale);
-  const rows = compact ? [[0, 1], models.slice(2).map((_, i) => i + 2)] : [models.map((_, i) => i)];
+  const rows = request.focal
+    ? compact ? [[0], [1], models.slice(2).map((_, i) => i + 2)] : [[0], models.slice(1).map((_, i) => i + 1)] :
+    compact ? [[0, 1], models.slice(2).map((_, i) => i + 2)] : [models.map((_, i) => i)];
   const rowDepths = rows.map(row => Math.max(...row.map(i => depths[i])));
   let y = -(rowDepths.reduce((sum, depth) => sum + depth, 0) + gap * (rows.length - 1)) / 2;
   return rows.flatMap((row, rowIndex) => {
@@ -160,6 +176,70 @@ function terrainSamples(member: Candidate) {
     }
   }
   return points;
+}
+
+const placementOf = ({ catalogId, position, rotation, scale, variation }: Candidate) =>
+  ({ catalogId, position, rotation, scale, variation });
+
+const reservationOf = (member: Candidate) =>
+  ({ ...member.center, radius: Math.hypot(member.halfWidth, member.halfDepth) + .25 });
+
+async function placeObjectiveLandmark(
+  spec: WorldSpec, layout: WorldLayout, state: TerrainState, structures: Structures,
+  resolve: (id: string) => Promise<DecorModel | null>, occupied: Reservation[],
+) {
+  const site = regionalObjectiveSite(spec, layout);
+  if (!site) return;
+  const { goal, start } = site;
+  const recipe = goal.tileSet === "Agria" ? farmService : pressureWorks;
+  const models = await resolveRecipe(recipe, resolve);
+  const info = { zone: goal.id, role: recipe.role };
+  if (!models.length) return { ...info, status: "catalog_unavailable" as const };
+  const pad = regionalObjectivePad(spec, layout, structures);
+  const seed = seedFor(spec.seed, goal.id + "/landmark");
+  const heading = facing(start.center, goal.center);
+  const request = { ...recipe, near: goal.center, heading };
+  const level = state.heights.sample(goal.center);
+  const bounds = spec.playableBounds ?? { left: 0, bottom: 0, right: spec.width, top: spec.height };
+  const onClearing = (point: Point2) => {
+    if (point.x <= bounds.left + 1.2 || point.x >= bounds.right - 1.2 ||
+        point.y <= bounds.bottom + 1.2 || point.y >= bounds.top - 1.2 ||
+        Math.hypot(point.x - goal.center.x, point.y - goal.center.y) < 5.5) return false;
+    const flags = state.visibility?.raw(Math.floor(point.x), Math.floor(point.y)) ?? 0;
+    const cell = state.heights.sample(point);
+    return !(flags & 5) && !!cell.mask && cell.mask === level.mask && cell.slope <= .38 &&
+      Math.abs(cell.height - level.height) <= 1.05 &&
+      riverDepth(point.x, point.y, structures) < .08 &&
+      layout.routes.every(road => routeEdgeDistance(point, road) > .8) &&
+      (layout.campaignRelays ?? []).every(relay =>
+        Math.hypot(point.x - relay.position.x, point.y - relay.position.y) >= relay.radius + .8) &&
+      (layout.farmPlots ?? []).every(plot =>
+        Math.hypot(point.x - plot.center.x, point.y - plot.center.y) >= plot.radius + .6);
+  };
+  const turn = seed & 1 ? 1 : -1;
+  const bearings = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8];
+  const anchors = [8.5, 10, 12, 14].flatMap(distance => bearings.map(step => {
+    const direction = heading + step * turn * Math.PI / 8;
+    return { anchor: worldPoint(goal.center, direction, distance, 0), direction };
+  }));
+  if (pad) anchors.unshift({ anchor: pad.center, direction: pad.bearing });
+  const formations = [
+    { scale: 1, compact: false }, { scale: 1, compact: true },
+    { scale: .86, compact: false }, { scale: .86, compact: true },
+  ];
+  for (const { scale, compact } of formations) {
+    for (const { anchor, direction } of anchors) {
+      const group = placeMembers(models, request, anchor, direction - Math.PI / 2, seed, scale, compact);
+      if (group.some((member, i) =>
+        occupied.some(other => hitsReserved(member, other)) ||
+        group.slice(0, i).some(other => measuredFootprintsIntersect(member.corners, other.corners)) ||
+        !terrainSamples(member).every(onClearing))) continue;
+      return { ...info, status: "placed" as const, anchor,
+        footprint: group.flatMap(member => member.corners),
+        members: group.map(placementOf), reservations: group.map(reservationOf) };
+    }
+  }
+  return { ...info, status: "no_clear_ground" as const };
 }
 
 export async function placeRegionalBaseScenes(
@@ -233,16 +313,15 @@ export async function placeRegionalBaseScenes(
         if (placed) break;
       }
       if (!placed) continue;
-      const spaces = placed.map(member => ({
-        ...member.center, radius: Math.hypot(member.halfWidth, member.halfDepth) + .25,
-      }));
+      const spaces = placed.map(reservationOf);
       occupied.push(...spaces);
       reservations.push(...spaces);
       scenes.push({ base: site.id, role: request.role, anchor: request.near,
         footprint: placed.flatMap(member => member.corners),
-        members: placed.map(({ catalogId, position, rotation, scale, variation }) =>
-          ({ catalogId, position, rotation, scale, variation })) });
+        members: placed.map(placementOf) });
     }
   }
-  return { scenes, reservations };
+  const objective = await placeObjectiveLandmark(spec, layout, state, structures, resolve, occupied);
+  if (objective?.status === "placed") reservations.push(...objective.reservations);
+  return { scenes, reservations, objective };
 }

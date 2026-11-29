@@ -176,6 +176,16 @@ A complete group is placed only if its members can all fit. Base scenery
 shares the existing map decoration budget, and the build receipt lists
 the placed groups as `regionalBaseScenes`.
 
+Regional campaigns with capture relays fit a landmark at the edge of an
+unassigned natural objective clearing. Agria places farm service equipment;
+Redstone places an industrial pressure station. The surface planner looks for
+a side yard clear of roads, base approaches, crop plots and water, then
+preserves it while grading hills and lowlands. A measured focal model sits
+ahead of its support props. The group reserves its full footprint before
+general scenery and leaves the objective radius and every road open.
+`regionalObjectiveLandmark` reports the fitted group, missing catalog assets,
+or insufficient clear ground.
+
 The same build paints a Terran service apron from the command and production
 footprints and connects it to the fitted stores. Rough ground weathers the
 edge and the approach to mineral fields. Redstone panels can carry rows of

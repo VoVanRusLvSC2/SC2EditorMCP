@@ -2,6 +2,7 @@ import { areaDistance, cliffRowsFromCells, segmentDistance, valueNoise } from ".
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { poolOverlaps, type CampaignPool } from "./campaignPools.js";
 import { routeEdgeDistance, type WorldLayout, type WorldSpec } from "./plan.js";
+import type { regionalObjectivePad } from "./regionalObjective.js";
 
 type Row = Extract<TerrainArea, { type: "rectangle" }>;
 type Base = NonNullable<WorldLayout["defense"]>["bases"][number];
@@ -37,6 +38,7 @@ function connected(start: Point2, cells: Map<string, Point2>) {
 export function redstoneRidges(
   spec: WorldSpec, layout: WorldLayout, pools: CampaignPool[],
   levelAt: (x: number, y: number) => number,
+  objectivePad?: ReturnType<typeof regionalObjectivePad>,
 ): RedstoneRidge[] {
   const { bases, central } = layout.defense!;
   const { left, right, bottom, top } = spec.playableBounds ??
@@ -52,6 +54,7 @@ export function redstoneRidges(
         [-1, 1].every(dx => [-1, 1].every(dy => levelAt(p.x + dx, p.y + dy) === 1)) &&
         bases.every(b => areaDistance(b.bounds, p) < 0) &&
         pads.every(z => distance(z.center, p) >= (z.landform === "plain" ? 9 : 7)) &&
+        (!objectivePad || distance(objectivePad.center, p) >= objectivePad.radius + 1.5) &&
         layout.routes.every(road => routeEdgeDistance(p, road) >= 2.6) &&
         gates.every(g => segmentDistance(p, g.top, g.landing) >= 5.5) &&
         pools.every(pool => !poolOverlaps(pool, p, 3)));
