@@ -5,7 +5,7 @@ import { areaDistance, valueNoise } from "../terrain/geometry.js";
 import { editNativeGeometry } from "../terrain/nativeGeometry.js";
 import type { CampaignLandscape } from "./missionLandscape.js";
 import { facilityPassageDistance, facilitySpaceDistance } from "./facility.js";
-import { routeEdgeDistance, seedFor, smoothstep, zoneTerrainDistance, type WorldSpec, type WorldLayout } from "./plan.js";
+import { routeEdgeDistance, seedFor, smoothstep, zoneTerrainDistance, type RouteFootprint, type WorldSpec, type WorldLayout } from "./plan.js";
 import { naturalBoundarySampler } from "./naturalTransitions.js";
 import { verifyDefenseGround } from "./defenseCheck.js";
 import { basinWaterHeight, poolMaterial, poolWaterAreas } from "./campaignPools.js";
@@ -18,6 +18,7 @@ import { planNaturalEscarpments } from "./naturalEscarpments.js";
 import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
 import { agriaHabitat, type AgriaHabitat } from "./agriaHabitat.js";
 import { farmBed, farmClearance } from "./agriaPlanting.js";
+import { regionalRoadSurface, type RegionalRoadFootprint } from "./regionalRoadSurface.js";
 import type { TerrainOperation } from "../terrain/types.js";
 
 interface TerrainPaintRoles {
@@ -189,6 +190,9 @@ export function compileWorldSurface(
       base !== undefined && base !== panels && road !== panels && !slots.includes(panels))
     ? regionalGroundPainter(spec, plan, paletteRoles, sets[0].textures, agriaHabitat(spec, plan, structures))
     : undefined;
+  const roadSurface = regionalGround ? regionalRoadSurface(spec, sets[0].textures) : undefined;
+  const projection: RouteFootprint = { halfWidth: 0, along: 0 };
+  const roadFootprint: RegionalRoadFootprint = { halfWidth: 0, along: 0, through: false, fromJunction: 0 };
   const groundFields = new Map(plan.zones
     .filter(zone => zone.biome === "natural" && zone.materials?.continuousGround)
     .map(zone => [zone.tileSet, { seed: seedFor(spec.seed, zone.tileSet + "/ground"), relief: zone.relief }]));
@@ -218,10 +222,22 @@ export function compileWorldSurface(
     return { ...route, width: route.paintWidth,
       trail: route.trail?.map(knot => ({ ...knot, width: scale * knot.width })) };
   });
-  function distanceToRoutes(x: number, y: number, routes = paintedRoutes) {
+  function distanceToRoutes(
+    x: number, y: number, routes = paintedRoutes, appearance?: RegionalRoadFootprint,
+  ) {
     let distance = Infinity;
-    for (const route of routes)
-      distance = Math.min(distance, routeEdgeDistance({ x, y }, route));
+    const point = { x, y };
+    for (const route of routes) {
+      const edge = routeEdgeDistance(point, route, appearance ? projection : undefined);
+      if (edge >= distance) continue;
+      distance = edge;
+      if (appearance) {
+        appearance.halfWidth = projection.halfWidth;
+        appearance.along = projection.along;
+        appearance.through = route.central === true || route.width >= 3.5;
+        appearance.fromJunction = Math.min(projection.along, route.length - projection.along);
+      }
+    }
     return distance;
   }
   const regionalHills = campaign ? regionalRelief(spec, plan, structures) : undefined;
@@ -548,6 +564,8 @@ export function compileWorldSurface(
       const redstoneShoulder = !!plan.defense && zone.tileSet === "Redstone" &&
         zone.biome === "natural" && !onPad && sets[zone.bank].textures[roles.road] !== "RedstonePanels";
       const cellRoadEdge = distanceToRoutes(x + 0.5, y + 0.5);
+      const roadDetail = roadSurface && !onPad && terraceSlot === undefined && !localGround &&
+        shoreSlot < 0 && cellRoadEdge < 3.05 && !((state.visibility?.raw(x, y) ?? 0) & 5);
       const groundField = zone.materials?.continuousGround ? groundFields.get(zone.tileSet) : undefined;
       const refineEdge =
         roles.base !== undefined &&
@@ -575,7 +593,8 @@ export function compileWorldSurface(
             rawY = y + (dy + 0.5) / 8;
           const px = reflect ? width - rawX : rawX,
             py = reflect ? height - rawY : rawY;
-          const roadEdge = refineEdge || (boundary && Math.abs(cellRoadEdge) < 7) ||
+          const roadEdge = roadDetail ? distanceToRoutes(rawX, rawY, paintedRoutes, roadFootprint) :
+            refineEdge || (boundary && Math.abs(cellRoadEdge) < 7) ||
             (regionalGround && cellRoadEdge > -2 && cellRoadEdge < 4)
             ? distanceToRoutes(rawX, rawY)
             : cellRoadEdge;
@@ -669,6 +688,20 @@ export function compileWorldSurface(
                 neighborWeights.fill(0);
                 neighborWeights[crackSlot] = 15;
                 blendTerrainWeights(weights, neighborWeights, bed * pattern * track);
+              }
+            }
+            if (roadDetail && roadEdge < 2.95) {
+              const { worn, body, shoulder } = roadSurface.sample(px, py, roadEdge, roadFootprint);
+              if (body > 0) {
+                neighborWeights.fill(0);
+                neighborWeights[roadSurface.wear] = Math.round(worn * 15);
+                neighborWeights[roadSurface.compacted] = 15 - neighborWeights[roadSurface.wear];
+                blendTerrainWeights(weights, neighborWeights, body);
+              }
+              if (shoulder > 0) {
+                neighborWeights.fill(0);
+                neighborWeights[roadSurface.verge] = 15;
+                blendTerrainWeights(weights, neighborWeights, shoulder);
               }
             }
             writeWeights(x * 8 + dx, y * 8 + dy, totals);

@@ -216,6 +216,13 @@ track and verge space for farm supplies. Field reservations guide the
 terrain, texture and decoration passes. Explicit farm plots retain their
 configured radius, and the skeleton and archive list the fitted plots.
 
+Open fortified Agria and Redstone roads use their fitted centerline and
+variable widths to paint worn tracks, compacted ground and a broken
+shoulder. Secondary routes have a narrower shoulder. The Redstone
+travel surface wears over the background fractures. Yards, water,
+explicit material recipes and the underlying route geometry keep
+their own rules.
+
 Natural planting in Agria and Redstone selects stock model variants by
 seed and location. Clearance is checked with the selected model's
 measured bounds. The archive receipt lists the placed variants in

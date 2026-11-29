@@ -343,9 +343,15 @@ function measureRoute(points: Point2[]) {
   return { points, segments, length };
 }
 
+export interface RouteFootprint {
+  halfWidth: number;
+  along: number;
+}
+
 export function routeEdgeDistance(
   point: { x: number; y: number },
   route: WorldLayout["routes"][number],
+  footprint?: RouteFootprint,
 ) {
   let distance = Infinity;
   let along = 0;
@@ -358,15 +364,18 @@ export function routeEdgeDistance(
     distance = current;
     along = offset + t;
   }
-  if (!route.trail) return distance - route.width / 2;
-  const at = along / route.length;
-  const index = Math.max(
-    1,
-    route.trail.findIndex((knot) => knot.at >= at),
-  );
-  const a = route.trail[index - 1],
-    b = route.trail[index];
-  return distance - (a.width + (b.width - a.width) * smoothstep((at - a.at) / (b.at - a.at))) / 2;
+  let halfWidth = route.width / 2;
+  if (route.trail) {
+    const at = along / route.length;
+    const index = Math.max(1, route.trail.findIndex(knot => knot.at >= at));
+    const a = route.trail[index - 1], b = route.trail[index];
+    halfWidth = (a.width + (b.width - a.width) * smoothstep((at - a.at) / (b.at - a.at))) / 2;
+  }
+  if (footprint) {
+    footprint.halfWidth = halfWidth;
+    footprint.along = along;
+  }
+  return distance - halfWidth;
 }
 
 export function bridgeAxis(points: { x: number; y: number }[], bankStart?: number) {

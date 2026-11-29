@@ -12,6 +12,7 @@ import {
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { worldDecor } from "../modules/world/decor.js";
 import { agriaPlanting, farmBed } from "../modules/world/agriaPlanting.js";
+import { regionalRoadSurface } from "../modules/world/regionalRoadSurface.js";
 import { areaDistance } from "../modules/terrain/geometry.js";
 import { traceFacilityFloorJoints } from "../modules/world/floorJoints.js";
 import { worldTerrainMinimap } from "../modules/world/minimap.js";
@@ -168,6 +169,29 @@ test("Agria ground and trail paint cross natural ownership boundaries continuous
   assert.equal(road[2] + road[3], 15);
   for (const file of ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"])
     assert.deepEqual(soft.files.get(file), hard.files.get(file));
+});
+
+test("Regional road wear follows the route and fades before junctions and beyond the shoulder", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Worn road", mode: "mission", landscape: "campaign", fortifiedBases: true,
+    width: 128, height: 96, seed: 8, starts: ["Depot"], objective: "Nest",
+    zones: [
+      { id: "Depot", anchor: { x: .2, y: .5 }, artRole: "terran" },
+      { id: "Nest", anchor: { x: .8, y: .5 }, artRole: "zerg" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Agria", landform: "plain" })),
+    connections: [{ from: "Depot", to: "Nest", kind: "road" }],
+  });
+  const paint = regionalRoadSurface(spec, ["AgriaDirt", "AgriaRock", "AgriaGrassYellow"])!;
+  const route = { halfWidth: 2, along: 24, through: true, fromJunction: 24 };
+  const track = paint.sample(40, 36, -1.08, route);
+  const center = paint.sample(40, 36, -2, route);
+  assert.ok(track.worn > center.worn + .2);
+  assert.equal(paint.sample(40, 36, -1.08, { ...route, fromJunction: 0 }).worn, center.worn);
+  assert.ok(paint.sample(40, 36, 1.7, route).shoulder >
+    paint.sample(40, 36, 1.7, { ...route, through: false }).shoulder);
+  const beyond = paint.sample(40, 36, 4, route);
+  assert.equal(beyond.shoulder, 0);
+  assert.equal(beyond.body, 0);
 });
 
 test("Redstone blends outdoor materials and keeps an authored industrial pad local", () => {
