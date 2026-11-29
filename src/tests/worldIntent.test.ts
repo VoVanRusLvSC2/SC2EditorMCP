@@ -290,7 +290,7 @@ test("Agria reference dressing favors local vegetation and grounded generic deta
   const evidence = await readDecorEvidence();
   const seen = new Set(["AgriaTree", "Rock"]);
   for (const id of ["AgriaTree", "HavenFoliage", "Rock"]) assert.ok(fitsAgriaHabitat(evidence, id, seen));
-  for (const id of ["ZerusLargeTree", "ZerusBrambles", "Purifier_Trees_Giant"])
+  for (const id of ["ZerusLargeTree", "ZerusBrambles", "Purifier_Trees_Giant", "CharCrystalLarge", "CharCrystalHuge"])
     assert.ok(!fitsAgriaHabitat(evidence, id, seen));
 });
 

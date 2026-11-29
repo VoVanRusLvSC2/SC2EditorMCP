@@ -64,6 +64,9 @@ export async function worldDecor(
   const edgeActors = new Set(structures.edges.map((edge) => edge.actor));
   const requiredDecor: { zone: string; role: string; actor: string }[] = [];
   const descriptions = campaign ? await readDoodadDescriptions() : undefined;
+  const habitat = agriaHabitat(spec, plan, structures);
+  const focusWoodland = habitat && plan.defense && spec.shoreRoads &&
+    spec.decorTarget !== undefined && Math.max(spec.width, spec.height) <= 120;
   const target = coverage
     ? Math.max(campaign ? 55 : 12, coverage.minimum)
     : campaign
@@ -343,10 +346,10 @@ export async function worldDecor(
       ];
     }
     const referenceActors = new Set(reference?.observedActors);
+    const nativeActors = new Set(reference?.nativeActors);
     const priorityActors = new Set(styled?.preferredActors ?? reference?.preferredActors);
     if (reference && evidence && !zone.actors.length) {
       const groups = new Map<string, string[]>();
-      const native = new Set(reference.nativeActors);
       const canopyNeedsEvidence =
         reference.profile && evidence.nativeCanopyProfiles.includes(reference.profile);
       const prefixes = styled?.candidatePrefixes ?? reference.candidatePrefixes;
@@ -360,7 +363,7 @@ export async function worldDecor(
         )
           continue;
         const key = evidence.actors[id]!.role;
-        if (canopyNeedsEvidence && key === "canopy" && !native.has(id)) continue;
+        if (canopyNeedsEvidence && key === "canopy" && !nativeActors.has(id)) continue;
         const group = groups.get(key) ?? [];
         if (!groups.has(key)) groups.set(key, group);
         group.push(id);
@@ -383,8 +386,9 @@ export async function worldDecor(
     }
     if (zone.tileSet === "Agria" && natural && evidence) {
       const authored = new Set([...zone.actors, ...assignedActors]);
-      const native = new Set(reference?.nativeActors);
-      candidates = candidates.filter(id => authored.has(id) || fitsAgriaHabitat(evidence, id, native));
+      candidates = candidates.filter(id => authored.has(id) ||
+        (fitsAgriaHabitat(evidence, id, nativeActors) &&
+          (!focusWoodland || evidence.actors[id]?.size !== "large" || referenceActors.has(id))));
     }
     const actors = new Set<string>();
     const failures: string[] = [];
@@ -503,7 +507,9 @@ export async function worldDecor(
           : styled?.spatial === "temple" && role === "landmark"
             ? 1
             : automatic && !pockets
-              ? Math.min(repetitions, natural ? (canopy ? 4 : 3) : 2)
+              ? focusWoodland
+                ? Math.min(repetitions, nativeActors.has(id) ? 2 : 1)
+                : Math.min(repetitions, natural ? (canopy ? 4 : 3) : 2)
               : repetitions;
       let placed = 0;
       for (let i = 0; i < 256 && placed < count; i++) {
@@ -894,8 +900,6 @@ export async function worldDecor(
   for (const fill of backfill) await fill();
   if (spec.decorTarget !== undefined) {
     const tileSet = plan.zones[0].tileSet;
-    const habitat = tileSet === "Agria" ? agriaHabitat(spec, plan, structures) : undefined;
-    const focusWoodland = habitat && plan.defense && spec.shoreRoads && Math.max(spec.width, spec.height) <= 120;
     const woodlandBounds = focusWoodland && (spec.playableBounds ??
       { left: 3, bottom: 3, right: spec.width - 3, top: spec.height - 3 });
     const fringe: ReturnType<typeof agriaPlanting> = [];
