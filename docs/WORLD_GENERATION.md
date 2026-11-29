@@ -246,6 +246,10 @@ there is room. Shaping keeps the footprint connected and respects the road,
 base and water reservations.
 When a forest shoulder recedes, the upper shelf can follow it. The fit
 retains the connected crown and the lower collar supporting its cliff mesh.
+Compact Agria fronts, upper shelves and base shoulders also measure long
+runs on the native vertices covered by the brush rows. A recess or spur
+must break those runs on the painted terrain and respect the same ground
+clearance and support checks.
 
 Compact Agria woodland fits more canopy trees into established groves with
 varied crown sizes. Compact fortified valleys with fitted shore roads use
@@ -263,8 +267,10 @@ reshape the outer part of a fitted massif
 around the beds and their entrances. The massif must retain a connected
 center and sufficient area. Where measured space permits,
 a water tank or irrigation fixture marks the edge of the field
-access. Compact Redstone scenes
-fit broken rock edging and patches of talus against native cliff feet.
+access. Compact Redstone scenes fit broadened canyon shoulders where the
+terrain can support an upper summit with a complete lower collar. These
+summits stay outside lava and route reservations. Broken rock edging
+and talus follow the finished native cliff feet.
 Each talus patch uses the same location for its textured fan and nearby
 stone and plant decor. Placement checks slopes and reserves road shoulders,
 liquid, base yards and the objective. Skeleton and build receipts report

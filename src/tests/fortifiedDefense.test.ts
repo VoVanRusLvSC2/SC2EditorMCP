@@ -172,6 +172,17 @@ test("Redstone joins base decks to natural rock and carves the main road between
       assert.ok(layout.routes.every(route => routeEdgeDistance(center, route) >= 2.6));
       assert.ok(!pools.some(pool => poolOverlaps(pool, center, 3)));
     }
+  const compact = { ...spec, width: 120, shoreRoads: true as const };
+  const smaller = planWorld(compact);
+  const withSummits = redstoneRidges(compact, smaller, pools, () => 1);
+  const higher = withSummits.filter(ridge => ridge.crown);
+  assert.ok(higher.length > 0);
+  for (const ridge of higher) for (const row of ridge.crown!.rows)
+    for (let x = row.minX + 1; x < row.maxX; x += 2) {
+      const y = row.minY + 1;
+      for (const dx of [-2, 0, 2]) for (const dy of [-2, 0, 2])
+        assert.ok(ridge.rows.some(shoulder => areaDistance(shoulder, { x: x + dx, y: y + dy }) > 0));
+    }
   const sets: TerrainSet[] = [{
     id: "Redstone", cliffs: ["RedstoneOrganicCliff"], sourcePaths: [],
     textures: ["RedstoneDirt", "RedstoneRock", "RedstoneLavaCracks", "RedstonePanels", "RedstoneRough", "RedstoneRockyDirt"],
@@ -381,6 +392,20 @@ test("Cliff recesses break broad terrain footprints without dividing the floor",
   });
   assert.ok(footprint.every(point => shoulders.includes(point)));
   assert.ok(shoulders.some(point => point.y === 29));
+
+  const refined = shapeCliffFootprint(footprint, 319, { maxStraightRun: 10 });
+  assert.equal(connectedCliffCells(refined).length, 1);
+  assert.ok(refined.length >= footprint.length * .86);
+  const nativeRun = (points: { x: number; y: number }[]) => {
+    const edge = new Set(points.filter(p => p.y === 27).flatMap(p => [p.x - 1, p.x + 1]));
+    let longest = 0, run = 0;
+    for (let x = 8; x <= 48; x += 2) {
+      run = edge.has(x) ? run + 2 : 0;
+      longest = Math.max(longest, run);
+    }
+    return longest;
+  };
+  assert.ok(nativeRun(refined) < nativeRun(footprint) / 2);
 });
 
 test("Natural escarpments break long walls and keep summit shoulders clear of a road", () => {

@@ -10,9 +10,12 @@ type CliffFootprintLimits = {
   canGrow?: (point: Point2) => boolean;
   allowsRecess?: (points: readonly Point2[]) => boolean;
   toward?: Point2;
+  maxStraightRun?: number;
 };
 
-function longEdges(cells: ReadonlyMap<string, Point2>) {
+const edgeLength = ({ start, end }: Edge) => end - start + 2;
+
+function longEdges(cells: ReadonlyMap<string, Point2>, minimum = 14) {
   const edges: Edge[] = [];
   for (const normal of normals) {
     const [dx, dy] = normal;
@@ -31,23 +34,89 @@ function longEdges(cells: ReadonlyMap<string, Point2>) {
       for (const along of line.slice(1)) {
         if (along === end + 2) end = along;
         else {
-          if (end - start >= 12) edges.push({ normal, fixed, start, end });
+          if (end - start + 2 >= minimum) edges.push({ normal, fixed, start, end });
           start = end = along;
         }
       }
-      if (end - start >= 12) edges.push({ normal, fixed, start, end });
+      if (end - start + 2 >= minimum) edges.push({ normal, fixed, start, end });
     }
   }
   return edges.sort((a, b) => (b.end - b.start) - (a.end - a.start));
 }
 
+function refineEdges(initial: Map<string, Point2>, seed: number, minimum: number, maxRun: number,
+  { keep, canGrow, allowsRecess, toward }: CliffFootprintLimits,
+) {
+  const excess = (cells: Map<string, Point2>) => {
+    // A native brush raises all four corners. Adjacent rows can fill a
+    // one-cell gap, so score the union of their painted vertices.
+    const vertices = new Map<string, Point2>();
+    for (const { x, y } of cells.values()) for (const dx of [-1, 1]) for (const dy of [-1, 1])
+      vertices.set(key(x + dx, y + dy), { x: x + dx, y: y + dy });
+    return longEdges(vertices, maxRun + 2).reduce((total, edge) => total + (edgeLength(edge) - maxRun) ** 2, 0);
+  };
+  let cells = initial;
+  for (let remaining = Math.min(30, Math.ceil(initial.size / 12)); remaining > 0; remaining--) {
+    const before = excess(cells);
+    if (!before) break;
+    const edges = longEdges(cells, maxRun);
+    let next: Map<string, Point2> | undefined;
+    for (const { normal: [dx, dy], fixed, start, end } of edges) {
+      if (toward && dx * toward.x + dy * toward.y < Math.hypot(toward.x, toward.y)) continue;
+      const middle = (start + end) / 2;
+      const variation = valueNoise(fixed * .53, middle * .41, seed);
+      const target = middle + 1.8 * variation;
+      const at = (along: number, depth: number) => dx
+        ? { x: fixed - dx * depth, y: along }
+        : { x: along, y: fixed - dy * depth };
+      const id = (point: Point2) => key(point.x, point.y);
+      const starts = Array.from({ length: (end - start) / 2 - 1 }, (_, i) => start + 2 + i * 2)
+        .sort((a, b) => Math.abs(a - target) - Math.abs(b - target));
+      for (const along of starts) {
+        const widths = along + 4 < end && end - start >= 16 && variation > -.12 ? [3, 2, 1] :
+          along + 2 < end ? [2, 1] : [1];
+        for (const width of widths) {
+          const span = Array.from({ length: width }, (_, i) => along + 2 * i);
+          const removed = span.map(position => id(at(position, 0)));
+          const recess = cells.size - width >= minimum &&
+            removed.every(cell => !keep?.has(cells.get(cell)!));
+          // Leave empty cells beside a spur so its lip meets the lower ground
+          // without a diagonal-only contact in the native cliff mesh.
+          const spur = span.map(position => at(position, -1));
+          const grows = canGrow && spur.every(canGrow) &&
+            [-1, -2].every(depth => !cells.has(id(at(along - 2, depth))) &&
+              !cells.has(id(at(along + 2 * width, depth))));
+          for (const cut of variation < 0 ? [false, true] : [true, false]) {
+            if (cut ? !recess : !grows) continue;
+            const attempt = new Map(cells);
+            if (cut) for (const cell of removed) attempt.delete(cell);
+            else for (const point of spur) attempt.set(id(point), point);
+            if (excess(attempt) >= before || cut &&
+                (connectedCliffCells(attempt.values()).length !== 1 ||
+                 allowsRecess && !allowsRecess([...attempt.values()]))) continue;
+            next = attempt;
+            break;
+          }
+          if (next) break;
+        }
+        if (next) break;
+      }
+      if (next) break;
+    }
+    if (!next) break;
+    cells = next;
+  }
+  return cells;
+}
+
 /** Break long grid-aligned sides with tapered recesses while the destination
  * is still a connected footprint of native two-unit cells. */
-export function shapeCliffFootprint(points: Point2[], seed: number,
-  { keep, canGrow, allowsRecess, toward }: CliffFootprintLimits = {},
-) {
+export function shapeCliffFootprint(points: Point2[], seed: number, limits: CliffFootprintLimits = {}) {
+  const { keep, canGrow, allowsRecess, toward, maxStraightRun } = limits;
   let cells = new Map(points.map(point => [key(point.x, point.y), point]));
   const minimum = Math.max(12, Math.ceil(points.length * .86));
+  if (maxStraightRun !== undefined)
+    return [...refineEdges(cells, seed + 17, minimum, maxStraightRun, limits).values()];
   const budget = Math.min(14, Math.ceil(points.length / 30));
   for (let i = 0; i < budget; i++) {
     let accepted: typeof cells | undefined;

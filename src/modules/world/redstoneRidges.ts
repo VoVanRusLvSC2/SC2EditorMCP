@@ -1,4 +1,4 @@
-import { areaDistance, cliffRowsFromCells, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, cliffRowsFromCells, connectedCliffCells, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { poolOverlaps, type CampaignPool } from "./campaignPools.js";
 import { routeEdgeDistance, type WorldLayout, type WorldSpec } from "./plan.js";
@@ -13,6 +13,7 @@ export type RedstoneRidge = {
   center: Point2;
   rows: Row[];
   cells: number;
+  crown?: { rows: Row[]; cells: number };
 };
 
 const axes = [{ x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }];
@@ -82,6 +83,13 @@ export function redstoneRidges(
     reserved.push(...cells);
     return { role, ...(base ? { base: base.id } : {}), center, rows: cliffRowsFromCells(cells), cells: cells.length };
   }
+  function crown(cells: Point2[]) {
+    const ground = new Set(cells.map(({ x, y }) => x + "/" + y));
+    const core = cells.filter(({ x, y }) => [-2, 0, 2].every(dx => [-2, 0, 2].every(dy =>
+      ground.has((x + dx) + "/" + (y + dy)))));
+    const largest = connectedCliffCells(core).sort((a, b) => b.length - a.length)[0];
+    return largest && largest.length >= 6 ? largest : [];
+  }
   function at(road: Route, t: number) {
     const length = t * road.length;
     const segment = road.segments.find(s => s.offset + s.length >= length)!;
@@ -93,25 +101,35 @@ export function redstoneRidges(
   const centralRoad = layout.routes[central];
   if (centralRoad && centralRoad.length >= 20) {
     const size = Math.max(.72, Math.min(1.27, Math.min(spec.width, spec.height) / 144));
+    const compact = spec.shoreRoads && Math.max(spec.width, spec.height) <= 120;
     for (const side of [-1, 1]) {
       let best: Point2[] = [], bestScore = -Infinity;
+      let bestCrown: Point2[] = [];
       for (const t of [.26, .39, .52, .65, .78]) {
         const from = at(centralRoad, t - .12), to = at(centralRoad, t + .12);
         const length = distance(from, to);
         if (length < 1) continue;
         const direction = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
         const cross = at(centralRoad, t);
-        for (const offset of [12, 17, 22]) {
+        for (const offset of compact ? [12, 17, 22, 26] : [12, 17, 22]) {
           const anchor = { x: grid(cross.x - side * offset * direction.y),
             y: grid(cross.y + side * offset * direction.x) };
-          const cells = shape(anchor, anchor, direction, 12 * size, 4.6 * size);
-          const score = cells.length - 8 * Math.abs(t - .5) - .18 * offset;
-          if (cells.length < 10 || score <= bestScore) continue;
-          best = cells;
-          bestScore = score;
+          for (const width of compact ? [4.6, 7.8] : [4.6]) {
+            const cells = shape(anchor, anchor, direction, (width > 5 ? 15 : 12) * size, width * size);
+            const high = compact ? crown(cells) : [];
+            // Give the summit a full lower shoulder. A broad two-tier
+            // profile fits only where both tiers clear the approaches.
+            if (width > 5 && !high.length) continue;
+            const score = cells.length + 1.8 * high.length - 8 * Math.abs(t - .5) - .18 * offset;
+            if (cells.length < 10 || score <= bestScore) continue;
+            best = cells;
+            bestCrown = high;
+            bestScore = score;
+          }
         }
       }
-      if (best.length) result.push(record(best, "canyon"));
+      if (best.length) result.push({ ...record(best, "canyon"),
+        ...(bestCrown.length ? { crown: { rows: cliffRowsFromCells(bestCrown), cells: bestCrown.length } } : {}) });
     }
   }
 

@@ -96,10 +96,14 @@ export function planAgriaForestCrests(spec: WorldSpec, layout: WorldLayout, stru
     const front = shapeCliffFootprint(raw, seed + 8, {
       allowsRecess: points => fitForestShelves(points, crowns) !== undefined,
       canGrow: p => fitShoulder.has(key(p.x, p.y)),
+      maxStraightRun: 10,
     });
+    const support = new Set(front.map(p => key(p.x, p.y)));
     const canopy = fitForestShelves(front, crowns)!;
-    crests.push({ cells: front.length, canopyCells: canopy.length,
-      rows: cliffRowsFromCells(front), crown: cliffRowsFromCells(canopy) });
+    const shapedCanopy = connectedCliffCells(canopy).flatMap(shelf =>
+      shapeCliffFootprint(shelf, seed + 31, { maxStraightRun: 10, canGrow: p => supportedCrown(p, support) }));
+    crests.push({ cells: front.length, canopyCells: shapedCanopy.length,
+      rows: cliffRowsFromCells(front), crown: cliffRowsFromCells(shapedCanopy) });
   }
   return crests;
 }

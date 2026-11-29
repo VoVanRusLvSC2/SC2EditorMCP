@@ -461,6 +461,8 @@ export function compileWorldSurface(
     ? redstoneRidges(spec, plan, structures.pools, regionalLevel, objectivePad) : [];
   for (const ridge of ridges) for (const area of ridge.rows)
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
+  for (const ridge of ridges) for (const area of ridge.crown?.rows ?? [])
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: 0 } });
   const regionalRanges = regionalHills && hillCliff >= 0 ? planRegionalRanges([
     ...raisedTerraces,
     ...(campaign?.features ?? []).filter(feature => feature.form !== "ravine" && feature.strokes.length)

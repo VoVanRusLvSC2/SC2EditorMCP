@@ -41,6 +41,7 @@ export function planRegionalBaseContours(
     // outside face by attaching shelves wherever the low ground has room.
     const expanded = shapeCliffFootprint(deck, seedFor(spec.seed, base.id + "/base contour"), {
       keep: original, canGrow,
+      ...(layout.zones[0].tileSet === "Agria" ? { maxStraightRun: 10 } : {}),
     }).filter(p => !original.has(p));
     return expanded.length ? [{ base: base.id, cells: expanded.length, rows: cliffRowsFromCells(expanded) }] : [];
   });
