@@ -22,6 +22,8 @@ export function sculptVolcanicLowlands(
   const { heights, sync, visibility } = state;
   const { width, height } = heights;
   const { bases } = layout.defense!;
+  const { left, right, bottom, top } = spec.playableBounds ??
+    { left: 2, right: width - 3, bottom: 2, top: height - 3 };
   const seed = seedFor(spec.seed, "volcanic lowlands");
   const liquid = poolWaterAreas(structures.pools, width - 1, height - 1);
   const sites = layout.zones.filter(zone => !zone.terrainOnly && !bases.some(base => base.id === zone.id));
@@ -70,11 +72,11 @@ export function sculptVolcanicLowlands(
     // terrain trends high, and let trails descend along with the land.
     const basin = valueNoise(x / 39, y / 39, seed);
     const folds = valueNoise(x / 16, y / 16, seed + 1);
-    const exposure = smoothstep((basin + .27 * folds + 1.03) / .75);
-    const weight = exposure * smoothstep(distance[i] / 4.8);
-    const bed = 1.15 + .62 * basin + .37 * folds + .16 * valueNoise(x / 6, y / 6, seed + 2) +
-      .22 * Math.max(0, prior[i] - 4);
-    proposed[i] = prior[i] - weight * Math.max(0, prior[i] - Math.max(1.02, bed));
+    const exposure = smoothstep((basin + .20 * folds + 1.20) / .60);
+    const weight = exposure * smoothstep(distance[i] / 4.6);
+    const bed = .19 + .20 * basin + .22 * folds + .11 * valueNoise(x / 6, y / 6, seed + 2) +
+      .16 * Math.max(0, prior[i] - 4);
+    proposed[i] = prior[i] - weight * Math.max(0, prior[i] - Math.max(.12, bed));
     ground[i] = weight;
   }
 
@@ -97,14 +99,21 @@ export function sculptVolcanicLowlands(
   for (let y = 2; y < height - 2; y++) for (let x = 2; x < width - 2; x++) {
     const i = y * width + x;
     const drop = prior[i] - proposed[i];
-    if (!ground[i] || drop < .04) {
+    if (!ground[i] || drop <= 0) {
       ground[i] = 0;
       continue;
     }
     const old = heights.z(x, y);
     const next = heights.setZ(x, y, proposed[i]);
+    if (old === next) {
+      ground[i] = 0;
+      continue;
+    }
     sync?.delta(x, y, next - old);
-    ground[i] *= smoothstep(drop / 1.4);
+    // Fade the bright fractures into the background at the playable rim.
+    const rim = Math.min(x - left, right - x, y - bottom, top - y);
+    const fadeWidth = 10 + 3 * valueNoise(x / 10, y / 10, seed + 3);
+    ground[i] *= smoothstep((old - next) / 1.4) * smoothstep(rim / fadeWidth);
     gradedVertices++;
     maximumDrop = Math.max(maximumDrop, old - next);
   }

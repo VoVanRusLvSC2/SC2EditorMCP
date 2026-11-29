@@ -197,9 +197,11 @@ archive report `regionalDryFloors`.
 
 Open Redstone campaigns also grade broad volcanic lowlands through the
 native level-one heightfield. Roads descend with the surrounding ground and
-cracked volcanic soil gains weight on the lowered floor. Base decks, ramp
-landings, cliff feet, objectives and the registered lava tiles are protected.
-Skeleton and archive receipts report `volcanicLowlands`.
+cracked volcanic soil gains weight in the deepest parts of the dry basins.
+The fracture material fades inside the playable boundary, leaving the graded
+landform continuous. Base decks, ramp landings, cliff feet, objectives and
+the registered lava tiles are protected. Skeleton and archive receipts report
+`volcanicLowlands`.
 Natural planting in Agria and Redstone selects stock model variants by
 seed and location. Clearance is checked with the selected model's
 measured bounds. The archive receipt lists the placed variants in

@@ -225,6 +225,7 @@ test("Volcanic lowlands descend gradually around fixed bases, ramp landings and 
   const spec = resolveWorldSpec({
     version: 1, name: "Lowland route", mode: "mission", landscape: "campaign", fortifiedBases: true,
     seed: 73, width: 128, height: 96, starts: ["Home"], objective: "Cliff",
+    playableBounds: { left: 10, bottom: 8, right: 118, top: 88 },
     zones: [
       { id: "Home", anchor: p(.17, .65), artRole: "terran" },
       { id: "Cliff", anchor: p(.82, .65), artRole: "zerg" },
@@ -245,7 +246,10 @@ test("Volcanic lowlands descend gradually around fixed bases, ramp landings and 
   const protectedPoints = [head.center, ...head.gates.map(g => g.landing)];
   const result = sculptVolcanicLowlands(state, spec, layout, structures, undefined);
   assert.ok(result.report.gradedVertices > 4500);
-  assert.ok(state.heights.z(76, 46) < 2.5);
+  assert.ok(state.heights.z(76, 46) < .7);
+  assert.ok(state.heights.z(10, 45) < 2.5);
+  assert.equal(result.ground[45 * 129 + 10], 0);
+  assert.ok(result.ground[45 * 129 + 15] < result.ground[45 * 129 + 24]);
   assert.equal(state.heights.z(65, 22), untouched);
   assert.equal(state.heights.z(pool.minX + 1, pool.maxY - 1), untouched);
   assert.ok(protectedPoints.every(({ x, y }) => state.heights.z(x, y) === untouched));
