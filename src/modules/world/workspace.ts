@@ -52,7 +52,7 @@ import { paintRegionalBaseYards, placeRegionalYardMarkings } from "./regionalYar
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 90;
+const generatorVersion = 91;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({

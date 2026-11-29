@@ -213,6 +213,11 @@ roads, ramps, basins, crop plots and objective yards clear. The outcrops share
 the existing rock-to-ground material transition and appear in skeleton and
 build receipts as `regionalOutcrops`.
 
+Compact Agria woodland fits more canopy trees into established groves with
+varied crown sizes. Compact Redstone scenes fit broken rock edging along
+suitable cliff feet before filling the remaining decor budget. Placement
+uses the existing surface, footprint and access checks.
+
 Automatically placed dry regional hollows reserve their footprint while
 nearby ridges are fitted. The terrain then sculpts a rocky bed on continuous
 ground, feathered into the nearby cliff feet. Explicit ravines and water or

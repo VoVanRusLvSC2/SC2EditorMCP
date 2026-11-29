@@ -16,6 +16,7 @@ import { routeViaCrossing, accessComposition } from "../modules/world/fortifiedA
 import { assignMinerals, campaignSiteObjective, miningInitialization } from "../modules/world/gameplay.js";
 import { planWorld, resolveWorldSpec, routeEdgeDistance } from "../modules/world/plan.js";
 import { redstoneRidges } from "../modules/world/redstoneRidges.js";
+import { redstoneCliffDressing } from "../modules/world/redstoneDressing.js";
 import { planRegionalOutcrops, planRegionalRanges, planRegionalUplands, planValleyWall } from "../modules/world/regionalRanges.js";
 import { planNaturalEscarpments } from "../modules/world/naturalEscarpments.js";
 import { sculptRegionalDryFloors } from "../modules/world/regionalRelief.js";
@@ -440,6 +441,19 @@ test("Compact uplands widen a natural terrace when a reserved valley prevents a 
       if (affected.delete(next.x + "/" + next.y)) frontier.push(next);
   assert.equal(affected.size, 0);
   assert.deepEqual(planRegionalUplands([], 96, 96, clearance, () => 1, 495), []);
+});
+
+test("Redstone cliff edging follows the foot of a native one-tier face", () => {
+  const cliff = (x: number) => x < 50 ? 1 : 2;
+  const props = redstoneCliffDressing(96, 96, cliff, 24);
+  assert.ok(props.length >= 32);
+  assert.deepEqual(props, redstoneCliffDressing(96, 96, cliff, 24));
+  for (const prop of props) {
+    assert.ok(prop.x > 44.7 && prop.x < 46.8);
+    assert.ok(Math.abs(prop.rotation - Math.PI * 1.5) <= .22);
+    assert.equal(prop.actor, "BrokenGroundEdging");
+  }
+  assert.deepEqual(redstoneCliffDressing(96, 96, x => x < 50 ? 0 : 2, 24), []);
 });
 
 test("Starting workers get one native order each and spread over distinct mineral fields", () => {

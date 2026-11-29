@@ -15,7 +15,7 @@ import {
 } from "./facility.js";
 import { routeEdgeDistance, seedFor, type WorldSpec, type WorldLayout } from "./plan.js";
 
-import { redstoneDressing, redstoneRidgeDressing } from "./redstoneDressing.js";
+import { redstoneCliffDressing, redstoneDressing, redstoneRidgeDressing } from "./redstoneDressing.js";
 import type { RedstoneRidge } from "./redstoneRidges.js";
 import { agriaBankPlanting, agriaFarmSupplies, agriaPlanting, farmBed, farmClearance } from "./agriaPlanting.js";
 import { agriaHabitat } from "./agriaHabitat.js";
@@ -893,6 +893,14 @@ export async function worldDecor(
       const remaining = spec.decorTarget - structureActors.length - placements.length;
       if (remaining <= 0) break;
       await appendLandscape(redstoneRidgeDressing(ridge, spec.seed), Math.min(remaining, 9));
+    }
+    if (tileSet === "Redstone" && plan.defense && Math.max(spec.width, spec.height) <= 120) {
+      const remaining = spec.decorTarget - structureActors.length - placements.length;
+      if (remaining > 0) {
+        const edging = redstoneCliffDressing(spec.width, spec.height,
+          (x, y) => surface.heights.mask(x, y) & 255, seedFor(spec.seed, "redstone cliff dressing"));
+        await appendLandscape(edging, Math.min(remaining, Math.round(spec.decorTarget * .065)));
+      }
     }
     for (let pass=0;pass<3;pass++) {
       const missing=spec.decorTarget-structureActors.length-placements.length;

@@ -224,7 +224,8 @@ export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number, 
   function land(x: number, y: number) {
     return plan.zones[plan.blocks[Math.floor(y / 8) * (spec.width / 8) + Math.floor(x / 8)]];
   }
-  const canopySpacing = spec.width * spec.height > 18000 ? 1.5 : 1.75;
+  const compactWoodland = habitat && plan.defense && Math.max(spec.width, spec.height) <= 120;
+  const canopySpacing = compactWoodland ? 1.24 : spec.width * spec.height > 18000 ? 1.5 : 1.75;
   for (let y = 4; y < spec.height - 4; y += canopySpacing)
     for (let x = 4; x < spec.width - 4; x += canopySpacing) {
       const zone = land(x, y);
@@ -245,7 +246,9 @@ export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number, 
           x: placedX,
           y: placedY,
           actor: "AgriaTree",
-          scale: 1.03 + 0.29 * (jitter + 1),
+          scale: compactWoodland
+            ? .84 + .26 * (valueNoise(x / 2.3, y / 2.3, seed + 23) + 1) + .23 * Math.max(0, grove)
+            : 1.03 + .29 * (jitter + 1),
           rotation: Math.PI * (jitter + 1),
           role: "agria-canopy",
         },

@@ -3,6 +3,41 @@ import { nearPoolShore, type CampaignPool } from "./campaignPools.js";
 import type { WorldSpec } from "./plan.js";
 import type { RedstoneRidge } from "./redstoneRidges.js";
 
+export function redstoneCliffDressing(width: number, height: number,
+  levelAt: (x: number, y: number) => number, seed: number,
+) {
+  const level = (x: number, y: number) => [
+    levelAt(x - 1, y - 1), levelAt(x + 1, y - 1),
+    levelAt(x - 1, y + 1), levelAt(x + 1, y + 1),
+  ];
+  const sites = [];
+  for (let y = 5; y < height - 5; y += 2) for (let x = 5; x < width - 5; x += 2) {
+    const corners = level(x, y);
+    const low = Math.min(...corners);
+    if (corners.filter(entry => entry === low + 1).length < 2 ||
+        corners.some(entry => entry > low + 1)) continue;
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      // Dress the level floor beside the face. A full neighboring cell and
+      // the placement sampler leave room for the model beyond the skirt.
+      if (level(x + 2 * dx, y + 2 * dy).some(entry => entry !== low)) continue;
+      const seam = valueNoise(x / 7, y / 7, seed);
+      const detail = valueNoise(x / 3, y / 3, seed + 5);
+      const lateral = detail * .45;
+      for (const offset of [0, 1.2]) {
+        const setback = 2.25 + .4 * (1 + seam) + offset;
+        sites.push({ rank: seam + .4 * detail - .36 * offset, prop: {
+          x: x + dx * setback - dy * lateral,
+          y: y + dy * setback + dx * lateral,
+          actor: "BrokenGroundEdging", scale: .65 + .17 * (1 + detail),
+          rotation: Math.atan2(dy, dx) + Math.PI / 2 + .22 * detail,
+          role: "redstone-cliff-edge",
+        } });
+      }
+    }
+  }
+  return sites.sort((a, b) => b.rank - a.rank).map(site => site.prop);
+}
+
 export function redstoneRidgeDressing(ridge: RedstoneRidge, seed: number) {
   const sites = ridge.rows.flatMap(row => {
     const sites = [];
