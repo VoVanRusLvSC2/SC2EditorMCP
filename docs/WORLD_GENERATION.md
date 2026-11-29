@@ -223,6 +223,13 @@ travel surface wears over the background fractures. Yards, water,
 explicit material recipes and the underlying route geometry keep
 their own rules.
 
+Open fortified Agria and Redstone missions build a map-local light
+derived from their installed terrain preset. Agria uses softer daylight
+on wooded approaches. Redstone uses a warmer fill to expose the base
+and dark gullies, with additional HDR highlight headroom for lava.
+The archive receipt reports the local preset and its parent in
+`terrainLighting`.
+
 Natural planting in Agria and Redstone selects stock model variants by
 seed and location. Clearance is checked with the selected model's
 measured bounds. The archive receipt lists the placed variants in

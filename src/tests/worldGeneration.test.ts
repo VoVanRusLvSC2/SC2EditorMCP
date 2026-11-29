@@ -13,6 +13,7 @@ import { compileWorldSurface } from "../modules/world/surface.js";
 import { worldDecor } from "../modules/world/decor.js";
 import { agriaPlanting, farmBed } from "../modules/world/agriaPlanting.js";
 import { regionalRoadSurface } from "../modules/world/regionalRoadSurface.js";
+import { regionalLighting } from "../modules/world/regionalLighting.js";
 import { areaDistance } from "../modules/terrain/geometry.js";
 import { traceFacilityFloorJoints } from "../modules/world/floorJoints.js";
 import { worldTerrainMinimap } from "../modules/world/minimap.js";
@@ -192,6 +193,28 @@ test("Regional road wear follows the route and fades before junctions and beyond
   const beyond = paint.sample(40, 36, 4, route);
   assert.equal(beyond.shoulder, 0);
   assert.equal(beyond.body, 0);
+});
+
+test("Fortified woodland and volcanic campaigns choose distinct map-local light presets", () => {
+  const make = (tileSet: string) => resolveWorldSpec({
+    version: 1, name: "Regional lighting", mode: "mission", landscape: "campaign", fortifiedBases: true,
+    width: 128, height: 96, seed: 15, starts: ["Depot"], objective: "Nest",
+    zones: [
+      { id: "Depot", anchor: { x: .2, y: .5 }, artRole: "terran" },
+      { id: "Nest", anchor: { x: .8, y: .5 }, artRole: "zerg" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet, landform: "plain" })),
+    connections: [{ from: "Depot", to: "Nest", kind: "road" }],
+  });
+  const agria = make("Agria");
+  const redstone = make("Redstone");
+  const daylight = regionalLighting(agria)!;
+  const volcanic = regionalLighting(redstone)!;
+  assert.equal(daylight.parent, "Agria");
+  assert.equal(volcanic.parent, "Redstone");
+  assert.notEqual(daylight.id, volcanic.id);
+  assert.ok(volcanic.whitePoint! > daylight.whitePoint!);
+  assert.equal(regionalLighting({ ...agria, fortifiedBases: undefined }), undefined);
+  assert.equal(regionalLighting({ ...redstone, landscape: "custom" }), undefined);
 });
 
 test("Redstone blends outdoor materials and keeps an authored industrial pad local", () => {

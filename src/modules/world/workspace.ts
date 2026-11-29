@@ -42,6 +42,7 @@ import { defineMissionPack, type MissionPack } from "../../mission-sdk.js";
 import { planDefenseLayout, type defenseBrief } from "./defenseLayout.js";
 import type * as z from "zod/v4";
 import { MapInfoDocument } from "../map/mapInfo.js";
+import { regionalLighting } from "./regionalLighting.js";
 import type { NativeMinimapWorkspace } from "../map/nativeMinimap.js";
 import { worldTerrainMinimap } from "./minimap.js";
 import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
@@ -445,7 +446,9 @@ export class WorldWorkspace {
       const copy = new Workspace(dir),
         state = parseState(surface.files);
       finishStage("surface");
+      const lighting = regionalLighting(spec);
       const nativeCatalogs = new Set(await providers.catalogFiles());
+      if (lighting) nativeCatalogs.add("lightdata.xml");
       // These stock catalogs are loaded implicitly from declared Blizzard packages.
       for (const file of [
         "actordata.xml",
@@ -662,16 +665,19 @@ export class WorldWorkspace {
         }));
         await fs.writeFile(path.join(dir, "CellAttribute_Pnp"), worldPathing(spec, structures));
         const water = waterOperations(spec, structures);
-        if (water.length) {
+        if (water.length || lighting) {
           const terrain = new TerrainWorkspace(copy, browse);
-          const planned = await terrain.plan({ operations: water });
-          if (!planned.valid) throw Error("WORLD_WATER_INVALID: " + JSON.stringify(planned.issues));
+          const planned = await terrain.plan({ operations: [
+            ...water,
+            ...(lighting ? [lighting, { op: "lighting.assign" as const, id: lighting.id }] : []),
+          ] });
+          if (!planned.valid) throw Error((lighting ? "WORLD_LANDSCAPE_INVALID: " : "WORLD_WATER_INVALID: ") + JSON.stringify(planned.issues));
           const result = await terrain.apply(planned.id, {
             dryRun: false,
             stage: false,
             backup: false,
           });
-          if (!result.accepted) throw Error("WORLD_WATER_APPLY_FAILED");
+          if (!result.accepted) throw Error(lighting ? "WORLD_LANDSCAPE_APPLY_FAILED" : "WORLD_WATER_APPLY_FAILED");
         }
         finishStage("structuresAndWater");
         const decoration = await worldDecor(
@@ -797,6 +803,7 @@ export class WorldWorkspace {
         ...(surface.regionalDryFloors.length ? { regionalDryFloors: surface.regionalDryFloors } : {}),
         ...(surface.volcanicLowlands ? { volcanicLowlands: surface.volcanicLowlands } : {}),
         textureBanks: surface.textureBanks,
+        ...(lighting ? { terrainLighting: { preset: lighting.id, parent: lighting.parent } } : {}),
         ...(outposts.length ? { outposts } : {}),
         ...(baseScenes?.scenes.length ? { regionalBaseScenes: baseScenes.scenes } : {}),
         ...(baseYards.length ? { regionalBaseYards: baseYards.map(yard => ({
