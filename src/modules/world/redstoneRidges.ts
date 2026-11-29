@@ -1,4 +1,5 @@
 import { areaDistance, cliffRowsFromCells, connectedCliffCells, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { rampFrameOverlaps } from "../terrain/rampProfile.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { poolOverlaps, type CampaignPool } from "./campaignPools.js";
 import { routeEdgeDistance, type WorldLayout, type WorldSpec } from "./plan.js";
@@ -8,7 +9,7 @@ type Row = Extract<TerrainArea, { type: "rectangle" }>;
 type Base = NonNullable<WorldLayout["defense"]>["bases"][number];
 type Route = WorldLayout["routes"][number];
 export type RedstoneRidge = {
-  role: "canyon" | "buttress";
+  role: "canyon" | "buttress" | "mesa";
   base?: string;
   center: Point2;
   rows: Row[];
@@ -40,6 +41,7 @@ export function redstoneRidges(
   spec: WorldSpec, layout: WorldLayout, pools: CampaignPool[],
   levelAt: (x: number, y: number) => number,
   objectivePad?: ReturnType<typeof regionalObjectivePad>,
+  existingRidges?: readonly RedstoneRidge[],
 ): RedstoneRidge[] {
   const { bases, central } = layout.defense!;
   const { left, right, bottom, top } = spec.playableBounds ??
@@ -48,20 +50,22 @@ export function redstoneRidges(
   const clearance = new Map<string, boolean>();
   const gates = bases.flatMap(b => b.gates);
   const pads = layout.zones.filter(z => !z.terrainOnly && !bases.some(b => b.id === z.id));
-  function free(p: Point2) {
+  function free(p: Point2, margin = 3) {
+    if (p.x < left + margin || p.x > right - margin || p.y < bottom + margin || p.y > top - margin ||
+        (margin < 0 && (p.x < 5 || p.x > spec.width - 5 || p.y < 5 || p.y > spec.height - 5))) return false;
     const id = p.x + "/" + p.y;
     if (!clearance.has(id))
-      clearance.set(id, p.x >= left + 3 && p.x <= right - 3 && p.y >= bottom + 3 && p.y <= top - 3 &&
-        [-1, 1].every(dx => [-1, 1].every(dy => levelAt(p.x + dx, p.y + dy) === 1)) &&
+      clearance.set(id, [-1, 1].every(dx => [-1, 1].every(dy => levelAt(p.x + dx, p.y + dy) === 1)) &&
         bases.every(b => areaDistance(b.bounds, p) < 0) &&
         pads.every(z => distance(z.center, p) >= (z.landform === "plain" ? 9 : 7)) &&
         (!objectivePad || distance(objectivePad.center, p) >= objectivePad.radius + 1.5) &&
         layout.routes.every(road => routeEdgeDistance(p, road) >= 2.6) &&
         gates.every(g => segmentDistance(p, g.top, g.landing) >= 5.5) &&
         pools.every(pool => !poolOverlaps(pool, p, 3)));
-    return clearance.get(id) && reserved.every(q => distance(p, q) >= 4);
+    return clearance.get(id) === true && reserved.every(q => distance(p, q) >= 4);
   }
-  function shape(anchor: Point2, origin: Point2, direction: Point2, halfLength: number, halfWidth: number) {
+  function shape(anchor: Point2, origin: Point2, direction: Point2,
+    halfLength: number, halfWidth: number, fits: (p: Point2) => boolean = free) {
     const span = Math.ceil(halfLength + halfWidth);
     const cells = new Map<string, Point2>();
     for (let y = grid(origin.y - span); y <= origin.y + span; y += 2)
@@ -73,7 +77,7 @@ export function redstoneRidges(
         const across = (dy * direction.x - dx * direction.y) / halfWidth;
         if (Math.abs(across - .16 * Math.sin(along * 4 + 1)) >
             Math.sqrt(1 - along * along) * (.88 + .22 * tear)) continue;
-        if (free({ x, y })) cells.set(x + "/" + y, { x, y });
+        if (fits({ x, y })) cells.set(x + "/" + y, { x, y });
       }
     return connected(anchor, cells);
   }
@@ -83,12 +87,17 @@ export function redstoneRidges(
     reserved.push(...cells);
     return { role, ...(base ? { base: base.id } : {}), center, rows: cliffRowsFromCells(cells), cells: cells.length };
   }
-  function crown(cells: Point2[]) {
+  function supportedCrown(cells: Point2[]) {
     const ground = new Set(cells.map(({ x, y }) => x + "/" + y));
-    const core = cells.filter(({ x, y }) => [-2, 0, 2].every(dx => [-2, 0, 2].every(dy =>
+    return cells.filter(({ x, y }) => [-2, 0, 2].every(dx => [-2, 0, 2].every(dy =>
       ground.has((x + dx) + "/" + (y + dy)))));
+  }
+  function crown(cells: Point2[], minimum = 6, inside = false) {
+    const supported = supportedCrown(cells);
+    const core = inside ? supported.filter(({ x, y }) =>
+      x >= left + 1 && x <= right - 1 && y >= bottom + 1 && y <= top - 1) : supported;
     const largest = connectedCliffCells(core).sort((a, b) => b.length - a.length)[0];
-    return largest && largest.length >= 6 ? largest : [];
+    return largest && largest.length >= minimum ? largest : [];
   }
   function at(road: Route, t: number) {
     const length = t * road.length;
@@ -97,8 +106,10 @@ export function redstoneRidges(
     return { x: segment.from.x + segment.dx * k, y: segment.from.y + segment.dy * k };
   }
 
-  const result: RedstoneRidge[] = [];
   const centralRoad = layout.routes[central];
+  if (existingRidges) return fitCompactRidges(existingRidges);
+
+  const result: RedstoneRidge[] = [];
   if (centralRoad && centralRoad.length >= 20) {
     const size = Math.max(.72, Math.min(1.27, Math.min(spec.width, spec.height) / 144));
     const compact = spec.shoreRoads && Math.max(spec.width, spec.height) <= 120;
@@ -155,4 +166,101 @@ export function redstoneRidges(
     if (best.length) result.push(record(best, "buttress", base));
   }
   return result;
+
+  // These additions fit against the finished heightfield, after the main
+  // valley and its graded road approaches have been decided.
+  function fitCompactRidges(existing: readonly RedstoneRidge[]) {
+    const additions: RedstoneRidge[] = [];
+    for (const ridge of existing) for (const row of ridge.rows)
+      for (let x = row.minX + 1; x < row.maxX; x += 2) reserved.push({ x, y: row.minY + 1 });
+    const rampFrames = gates.map(({ center, top, landing }) => {
+      const length = distance(top, landing);
+      const up = [(top.x - landing.x) / length, (top.y - landing.y) / length];
+      return { center: [center.x, center.y], up, right: [up[1], -up[0]] };
+    });
+    const roadSkirts = new Map<string, boolean>();
+    const fits = (p: Point2, margin = 3) => {
+      if (!free(p, margin)) return false;
+      const id = p.x + "/" + p.y;
+      // The lower cliff mesh reaches beyond the painted two-cell square.
+      if (!roadSkirts.has(id)) {
+        const clear = layout.routes.every(road => routeEdgeDistance(p, road) >= 4.25) &&
+          rampFrames.every(({ center, up, right }) =>
+            !rampFrameOverlaps(center, up, right, p.x - 3, p.y - 3, p.x + 3, p.y + 3));
+        roadSkirts.set(id, clear);
+      }
+      return roadSkirts.get(id) === true;
+    };
+    const candidates = (margin: number) => {
+      const cells: Point2[] = [];
+      for (let y = grid(bottom + margin); y <= top - margin; y += 2)
+        for (let x = grid(left + margin); x <= right - margin; x += 2)
+          if (fits({ x, y }, margin)) cells.push({ x, y });
+      return cells;
+    };
+    const fitMesa = (margin: number) => {
+      let best: { cells: Point2[]; high: Point2[]; score: number } | undefined;
+      for (const anchor of supportedCrown(candidates(margin))) {
+        const variance = valueNoise(anchor.x / 7, anchor.y / 7, spec.seed);
+        for (let heading = 0; heading < 4; heading++) {
+          const angle = heading * Math.PI / 4 + .27 * variance;
+          const direction = { x: Math.cos(angle), y: Math.sin(angle) };
+          const cells = shape(anchor, anchor, direction, 10.8, 5.7, p => fits(p, margin));
+          const high = crown(cells, 3, true);
+          if (!high.length) continue;
+          const outside = cells.filter(p => p.x < left || p.x > right || p.y < bottom || p.y > top).length;
+          const score = cells.length + 3.4 * high.length - outside * 1.7 + 1.3 * variance;
+          if (!best || score > best.score) best = { cells, high, score };
+        }
+      }
+      return best;
+    };
+    if (!existing.some(ridge => ridge.crown)) {
+      // Both tiers stay on native cells. If the playable strip is too narrow,
+      // the lower talus may extend to the unused side of the boundary.
+      const interior = fitMesa(3);
+      const mesa = interior && interior.high.length >= 6 ? interior : fitMesa(-3) ?? interior;
+      if (mesa) additions.push({ ...record(mesa.cells, "mesa"),
+        crown: { rows: cliffRowsFromCells(mesa.high), cells: mesa.high.length } });
+    }
+
+    // On a tight map the sampled axes above can miss the wedge between roads.
+    // Align smaller shoulders to the nearest real road segment in those gaps.
+    const roads = layout.routes.filter(route => route.kind === "road");
+    const shoulders = existing.filter(ridge => ridge.role === "canyon");
+    while (shoulders.length < 2) {
+      let best: Point2[] = [], bestScore = -Infinity;
+      for (const anchor of candidates(3)) {
+        if (shoulders.some(ridge => distance(ridge.center, anchor) < 13)) continue;
+        let nearest: Route | undefined, edge = Infinity;
+        for (const road of roads) {
+          const clearance = routeEdgeDistance(anchor, road);
+          if (clearance >= edge) continue;
+          nearest = road;
+          edge = clearance;
+        }
+        if (!nearest || edge > 9) continue;
+        let direction: Point2 | undefined, nearestSegment = Infinity;
+        for (const segment of nearest.segments) {
+          const { from, dx, dy, length } = segment;
+          const d = segmentDistance(anchor, from, { x: from.x + dx, y: from.y + dy });
+          if (d >= nearestSegment) continue;
+          nearestSegment = d;
+          direction = { x: dx / length, y: dy / length };
+        }
+        if (!direction) continue;
+        const cells = shape(anchor, anchor, direction, 6.6, 3.35, fits);
+        const mainEdge = centralRoad ? routeEdgeDistance(anchor, centralRoad) : edge;
+        const score = cells.length - .24 * edge - .1 * mainEdge + valueNoise(anchor.x / 5, anchor.y / 5, spec.seed);
+        if (cells.length < 5 || score <= bestScore) continue;
+        best = cells;
+        bestScore = score;
+      }
+      if (!best.length) break;
+      const shoulder = record(best, "canyon");
+      shoulders.push(shoulder);
+      additions.push(shoulder);
+    }
+    return additions;
+  }
 }

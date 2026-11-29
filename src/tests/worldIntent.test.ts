@@ -306,6 +306,20 @@ async function verifyCompactShore(draft: ReturnType<typeof worldIntent.parse>, s
   const surface = compileWorldSurface(spec, layout, sets, landscape, structures);
   const state = parseState(surface.files);
   assert.ok(surface.defense && state.visibility);
+  if (spec.zones[0].tileSet === "Redstone") {
+    const mesa = surface.ridges.find(ridge => ridge.role === "mesa");
+    assert.ok(mesa?.crown && mesa.crown.cells >= 3);
+    assert.ok(surface.ridges.some(ridge => ridge.role === "canyon"));
+    for (const row of mesa.rows)
+      for (let x = row.minX + 1; x < row.maxX; x += 2) {
+        const center = { x, y: row.minY + 1 };
+        assert.ok(layout.routes.every(route => routeEdgeDistance(center, route) >= 4.25));
+        assert.ok(pools.every(pool => !poolOverlaps(pool, center, 3)));
+      }
+    for (const row of mesa.crown.rows)
+      for (let x = row.minX + 1; x < row.maxX; x += 2)
+        assert.equal(state.heights.mask(x, row.minY + 1) & 255, 3);
+  }
   assert.deepEqual(surface.defense.bases.map(base => base.gates.length), [2, 2, 1]);
   for (const base of surface.defense.bases) for (const { landing, top } of base.gates) {
     assert.equal(state.heights.mask(landing.x, landing.y) & 255, 1);

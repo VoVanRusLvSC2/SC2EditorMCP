@@ -454,11 +454,12 @@ export function compileWorldSurface(
   const brief = worldDefenseBrief(spec, plan);
   const defense = brief && planDefenseLayout(brief, terrainLevel, plan.defense,
     fields.length ? point => fields.some(field => farmClearance(field, point) < 1.5) : undefined);
-  const ridges = campaign && volcanic && plan.defense &&
+  const naturalVolcanicRidges = campaign && volcanic && plan.defense &&
     plan.zones.every(z => z.tileSet === "Redstone" && z.biome === "natural" && !z.composition) &&
     !structures.crossings.length && !structures.chambers.length && !structures.edges.length &&
-    !structures.facility.grounds.length && !structures.facility.spaces.length && !defense?.access
-    ? redstoneRidges(spec, plan, structures.pools, regionalLevel, objectivePad) : [];
+    !structures.facility.grounds.length && !structures.facility.spaces.length && !defense?.access;
+  const ridges = naturalVolcanicRidges ?
+    redstoneRidges(spec, plan, structures.pools, regionalLevel, objectivePad) : [];
   for (const ridge of ridges) for (const area of ridge.rows)
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
   for (const ridge of ridges) for (const area of ridge.crown?.rows ?? [])
@@ -529,6 +530,16 @@ export function compileWorldSurface(
     : undefined;
   const lowlands = volcanic && regionalHills && regionalGround && !spec.stages
     ? sculptVolcanicLowlands(state, spec, plan, structures, valleyWall, objectivePad) : undefined;
+  if (naturalVolcanicRidges && spec.shoreRoads && Math.max(width, height) <= 96) {
+    const compactRidges = redstoneRidges(spec, plan, structures.pools, regionalLevel, objectivePad, ridges);
+    for (const ridge of compactRidges) {
+      for (const area of ridge.rows)
+        editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
+      for (const area of ridge.crown?.rows ?? [])
+        editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: 0 } });
+    }
+    ridges.push(...compactRidges);
+  }
   const redstoneTalus = volcanic && regionalHills && regionalGround && Math.max(width, height) <= 120
     ? planRedstoneTalus(state, spec, plan, structures.pools, objectivePad) : [];
   if (defense) verifyDefenseGround(defense,state);
