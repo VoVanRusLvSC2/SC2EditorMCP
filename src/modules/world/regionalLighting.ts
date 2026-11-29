@@ -1,7 +1,12 @@
 import type { TerrainOperation } from "../terrain/types.js";
+import type { TerrainDepthFog } from "../terrain/lighting.js";
 import type { WorldSpec } from "./plan.js";
 
 type Preset = Extract<TerrainOperation, { op: "lighting.preset" }>;
+
+export const redstoneCanyonFog: TerrainDepthFog = {
+  color: [255, 45, 38, 42], density: .018, falloff: .13, startHeight: -1.85,
+};
 
 /** Local overlays on the installed terrain lighting. The parent keeps the native sky and HDR setup. */
 export function regionalLighting(spec: WorldSpec): Preset | undefined {

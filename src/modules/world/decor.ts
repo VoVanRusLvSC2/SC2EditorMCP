@@ -18,6 +18,7 @@ import { routeEdgeDistance, seedFor, type WorldSpec, type WorldLayout } from "./
 import { redstoneCliffDressing, redstoneDressing, redstoneRidgeDressing, redstoneTalusProps,
   type planRedstoneTalus } from "./redstoneDressing.js";
 import type { RedstoneRidge } from "./redstoneRidges.js";
+import { redstoneCanyonProps, type planRedstoneCanyons } from "./redstoneCanyons.js";
 import { agriaBankPlanting, agriaFarmStations, agriaFarmSupplies, agriaPlanting, farmBed, farmClearance } from "./agriaPlanting.js";
 import { agriaHabitat } from "./agriaHabitat.js";
 import { isCargoProp } from "./cargo.js";
@@ -45,6 +46,7 @@ export async function worldDecor(
   ridges: RedstoneRidge[] = [],
   regionalPavedYards = false,
   talus: ReturnType<typeof planRedstoneTalus> = [],
+  canyons: ReturnType<typeof planRedstoneCanyons>["cuts"] = [],
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
@@ -161,9 +163,10 @@ export async function worldDecor(
       placed++;
     }
   };
-  if (talus.length && spec.decorTarget !== undefined) {
+  if ((talus.length || canyons.length) && spec.decorTarget !== undefined) {
     const remaining = spec.decorTarget - structureActors.length - placements.length;
-    if (remaining > 0) await appendLandscape(redstoneTalusProps(talus), remaining);
+    if (remaining > 0) await appendLandscape(
+      [...redstoneCanyonProps(canyons, spec.seed), ...redstoneTalusProps(talus)], remaining);
   }
   if (plan.zones[0].tileSet === "Agria" && Math.max(spec.width, spec.height) <= 120 && spec.decorTarget !== undefined)
     for (const station of agriaFarmStations(plan.farmPlots ?? [])) {

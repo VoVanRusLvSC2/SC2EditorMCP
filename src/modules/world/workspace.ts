@@ -42,7 +42,8 @@ import { defineMissionPack, type MissionPack } from "../../mission-sdk.js";
 import { planDefenseLayout, type defenseBrief } from "./defenseLayout.js";
 import type * as z from "zod/v4";
 import { MapInfoDocument } from "../map/mapInfo.js";
-import { regionalLighting } from "./regionalLighting.js";
+import { regionalLighting, redstoneCanyonFog } from "./regionalLighting.js";
+import { LightingCatalog } from "../terrain/lighting.js";
 import type { NativeMinimapWorkspace } from "../map/nativeMinimap.js";
 import { worldTerrainMinimap } from "./minimap.js";
 import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
@@ -52,7 +53,7 @@ import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkin
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 100;
+const generatorVersion = 103;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -95,7 +96,7 @@ export class WorldWorkspace {
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense, ridges, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, objectivePad, redstoneTalus } =
+    const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, objectivePad, redstoneTalus, redstoneCanyons } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const { heights, visibility } = parseState(files);
     const { width, height } = spec;
@@ -171,12 +172,13 @@ export class WorldWorkspace {
       ...(objectivePad ? { regionalObjectivePad: objectivePad } : {}),
       ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
-      ...(layout.regionalMassif ? { regionalMassif: layout.regionalMassif } : {}),
+      ...(regionalMassif ? { regionalMassif } : {}),
       ...(valleyWall ? { valleyWall } : {}),
       ...(naturalEscarpments ? { naturalEscarpments } : {}),
       ...(regionalDryFloors.length ? { regionalDryFloors } : {}),
       ...(volcanicLowlands ? { volcanicLowlands } : {}),
       ...(redstoneTalus.length ? { redstoneTalus } : {}),
+      ...(redstoneCanyons.length ? { redstoneCanyons } : {}),
       ...(ridges.length ? { regionalRidges: ridges.map(({ rows, ...ridge }) => ridge) } : {}),
       ...(regionalRanges.length ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) } : {}),
       ...(regionalUplands.length ? { regionalUplands: regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
@@ -463,6 +465,7 @@ export class WorldWorkspace {
         state = parseState(surface.files);
       finishStage("surface");
       const lighting = regionalLighting(spec);
+      const canyonFog = lighting && surface.redstoneCanyons.length ? redstoneCanyonFog : undefined;
       const nativeCatalogs = new Set(await providers.catalogFiles());
       if (lighting) nativeCatalogs.add("lightdata.xml");
       // These stock catalogs are loaded implicitly from declared Blizzard packages.
@@ -704,6 +707,11 @@ export class WorldWorkspace {
             backup: false,
           });
           if (!result.accepted) throw Error(lighting ? "WORLD_LANDSCAPE_APPLY_FAILED" : "WORLD_WATER_APPLY_FAILED");
+          if (canyonFog) {
+            const terrainData = path.join(dir, "Base.SC2Data/GameData/TerrainData.xml");
+            const catalog = new LightingCatalog(await fs.readFile(terrainData, "utf8"), "CTerrain");
+            await fs.writeFile(terrainData, catalog.depthFog(spec.zones[0].tileSet, canyonFog), "utf8");
+          }
         }
         finishStage("structuresAndWater");
         const decoration = await worldDecor(
@@ -719,6 +727,7 @@ export class WorldWorkspace {
           surface.ridges,
           baseYards.length > 0,
           surface.redstoneTalus,
+          surface.redstoneCanyons,
         );
         return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard };
       });
@@ -825,14 +834,16 @@ export class WorldWorkspace {
         ...(stages ? { missionStages: stages } : {}),
         geometrySha256: geometrySha(surface.files),
         ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
-        ...(layout.regionalMassif ? { regionalMassif: layout.regionalMassif } : {}),
+        ...(surface.regionalMassif ? { regionalMassif: surface.regionalMassif } : {}),
         ...(surface.valleyWall ? { valleyWall: surface.valleyWall } : {}),
         ...(surface.naturalEscarpments ? { naturalEscarpments: surface.naturalEscarpments } : {}),
         ...(surface.regionalDryFloors.length ? { regionalDryFloors: surface.regionalDryFloors } : {}),
         ...(surface.volcanicLowlands ? { volcanicLowlands: surface.volcanicLowlands } : {}),
         ...(surface.redstoneTalus.length ? { redstoneTalus: surface.redstoneTalus } : {}),
+        ...(surface.redstoneCanyons.length ? { redstoneCanyons: surface.redstoneCanyons } : {}),
         textureBanks: surface.textureBanks,
-        ...(lighting ? { terrainLighting: { preset: lighting.id, parent: lighting.parent } } : {}),
+        ...(lighting ? { terrainLighting: { preset: lighting.id, parent: lighting.parent,
+          ...(canyonFog ? { depthFog: canyonFog } : {}) } } : {}),
         ...(outposts.length ? { outposts } : {}),
         ...(baseScenes?.scenes.length ? { regionalBaseScenes: baseScenes.scenes } : {}),
         ...(baseScenes?.objective ? { regionalObjectiveLandmark: baseScenes.objective } : {}),

@@ -22,6 +22,7 @@ import { planRegionalOutcrops, planRegionalRanges, planRegionalUplands, planVall
 import { planNaturalEscarpments } from "../modules/world/naturalEscarpments.js";
 import { sculptRegionalDryFloors } from "../modules/world/regionalRelief.js";
 import { sculptVolcanicLowlands } from "../modules/world/volcanicLowlands.js";
+import { planRedstoneCanyons } from "../modules/world/redstoneCanyons.js";
 import { agriaHabitat } from "../modules/world/agriaHabitat.js";
 import { agriaPlanting } from "../modules/world/agriaPlanting.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
@@ -325,6 +326,34 @@ test("Dry regional hollows keep land above the liquid plane on neighboring nativ
   assert.ok(state.heights.z(28, 25) < 1.6);
   assert.ok(result.ground[25 * state.heights.width + 24] < .4);
   assert.equal(result.ground[25 * state.heights.width + 28], 1);
+});
+
+test("Redstone canyon floors stamp a separate native layer beyond roads and whole liquid tiles", () => {
+  const width = 88, height = 80;
+  const files = createFlatTerrain(width, height, set, "MarSaraDirt", 4);
+  const state = parseState(files);
+  const pool = campaignPoolShape({ x: 26, y: 24, radiusX: 10, radiusY: 7 }, 22);
+  const road = 45;
+  const clearance = ({ x, y }: { x: number; y: number }) =>
+    Math.min(x - 5, width - 5 - x, y - 5, height - 5 - y, Math.abs(y - road) - 2.4);
+  const level = (x: number, y: number) => state.heights.mask(x, y) & 255;
+  const plan = planRedstoneCanyons({ width, height, seed: 318 }, [pool], clearance, level);
+  const liquid = poolWaterAreas([pool], width, height);
+  assert.ok(plan.cuts.length >= 2);
+  for (const cut of plan.cuts) {
+    for (const row of cut.rows) {
+      const point = { x: row.minX + 1, y: row.minY + 1 };
+      assert.ok(clearance(point) > 2);
+      editNativeGeometry(state, { op: "cliff.paint", area: row, parameters: { level: 0 } });
+    }
+    assert.equal(level(cut.center.x, cut.center.y), 0);
+    assert.ok(state.heights.z(cut.center.x, cut.center.y) < .1);
+  }
+  assert.ok(state.descriptor.source.includes("<cc "));
+  for (let y = 0; y <= height; y++) for (let x = 0; x <= width; x++) {
+    if (Math.abs(y - road) < 3 || liquid.some(area => areaDistance(area, { x, y }) >= 0))
+      assert.equal(level(x, y), 1);
+  }
 });
 
 test("Natural escarpments break long walls and keep summit shoulders clear of a road", () => {

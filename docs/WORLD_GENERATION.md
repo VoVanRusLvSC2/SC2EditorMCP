@@ -257,6 +257,16 @@ landform continuous. Base decks, ramp landings, cliff feet, objectives and
 the registered lava tiles are protected. Skeleton and archive receipts report
 `volcanicLowlands`.
 
+Compact open Redstone briefs can also fit connected dry canyon floors on
+native cliff level zero. The planner reserves roads, base approaches and
+whole native lava tiles before cutting the canyon, then leaves a collar
+of the surrounding level between the cut and higher ridges. Rough basalt,
+fractures and measured debris dress the exposed floor. If the main road
+detour leaves enough room for a deep canyon, Redstone uses that reserved
+land for the principal cut. The tactical survey and archive receipts
+report the painted rows in `redstoneCanyons`. A map-local depth haze
+keeps the exposed basalt visible in the new cuts.
+
 Open Agria campaigns share a seeded habitat field between ground materials
 and supplemental planting. The same openings select bare and rough soil,
 thin the tree canopy and favor small rocks. Ribbons of vegetation follow

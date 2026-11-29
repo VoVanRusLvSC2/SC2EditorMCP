@@ -17,11 +17,12 @@ import { planRedstoneTalus, redstoneTalusPaint } from "./redstoneDressing.js";
 import { marsaraRoadPatina } from "./marsaraArt.js";
 import { planNaturalEscarpments } from "./naturalEscarpments.js";
 import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
+import { planRedstoneCanyons } from "./redstoneCanyons.js";
 import { agriaHabitat, type AgriaHabitat } from "./agriaHabitat.js";
 import { farmBed, farmClearance } from "./agriaPlanting.js";
 import { regionalRoadSurface, type RegionalRoadFootprint } from "./regionalRoadSurface.js";
 import { regionalObjectivePad } from "./regionalObjective.js";
-import type { TerrainOperation } from "../terrain/types.js";
+import type { Point2, TerrainOperation } from "../terrain/types.js";
 
 interface TerrainPaintRoles {
   base?: number;
@@ -332,18 +333,31 @@ export function compileWorldSurface(
         parameters: { level: 3, cliffSet: feature.cliffSet },
       });
   const hillCliff = campaign?.zones[0].cliffSet ?? -1;
-  const massifRows = hillCliff < 0 ? [] : plan.regionalMassif?.rows ?? [];
+  const terrainLevel = (x: number, y: number) => state.heights.mask(x, y) & 255;
+  const fitCanyons = () => volcanic && regionalHills && hillCliff >= 0 && spec.shoreRoads && !spec.stages &&
+    Math.max(width, height) <= 120
+    ? planRedstoneCanyons(spec, structures.pools, regionalHills.rangeClearance, terrainLevel, plan.regionalMassif)
+    : undefined;
+  let canyons = fitCanyons();
+  const regionalMassif = hillCliff >= 0 && !canyons?.cuts.some(cut => cut.principal) ? plan.regionalMassif : undefined;
+  const massifRows = regionalMassif?.rows ?? [];
   for (const area of massifRows)
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
+  if (massifRows.length && canyons) canyons = fitCanyons();
+  for (const cut of canyons?.cuts ?? []) for (const area of cut.rows)
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 0, cliffSet: hillCliff } });
+  const rangeClearance = (p: Point2) => Math.min(regionalHills?.rangeClearance(p) ?? Infinity,
+    canyons?.clearOfRim(p) ?? Infinity);
+  const rangeLevel = (x: number, y: number) => canyons && canyons.clearOfRim({ x, y }) <= 0 ? 0 : terrainLevel(x, y);
   const hillTerraces = hillCliff >= 0 ?
-    regionalHills?.terraces((x, y) => state.heights.mask(x, y) & 255) ?? [] : [];
+    regionalHills?.terraces(rangeLevel) ?? [] : [];
   const hollows = hillTerraces.filter(terrace => terrace.level === 0);
   const raisedTerraces = hillTerraces.filter(terrace => terrace.level === 2);
   const dryFootprints = hollows.flatMap(terrace => terrace.rows);
   // Reserve dry hollows while fitting surrounding ridges without creating
   // a native level-zero void in the heightfield.
   const regionalLevel = (x: number, y: number) => dryFootprints.some(row =>
-    x >= row.minX && x <= row.maxX && y >= row.minY && y <= row.maxY) ? 0 : state.heights.mask(x, y) & 255;
+    x >= row.minX && x <= row.maxX && y >= row.minY && y <= row.maxY) ? 0 : rangeLevel(x, y);
   for (const terrace of raisedTerraces)
     for (const area of terrace.rows)
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: terrace.level, cliffSet: hillCliff } });
@@ -434,14 +448,14 @@ export function compileWorldSurface(
     ...(campaign?.features ?? []).filter(feature => feature.form !== "ravine" && feature.strokes.length)
       .map(feature => ({ center: { x: feature.x, y: feature.y }, rows: feature.strokes })),
     ...ridges,
-  ], regionalHills.rangeClearance, regionalLevel,
+  ], rangeClearance, regionalLevel,
     seedFor(spec.seed, "regional ridges"), Math.min(width, height) < 120 ? 1 : 3,
     regionalHills.features.filter(feature => feature.amplitude > 0).map(feature => feature.center)) : [];
   for (const range of regionalRanges) for (const area of range.rows)
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
   const uplandSeed = seedFor(spec.seed, "regional uplands");
   const regionalUplands = regionalHills && hillCliff >= 0 ? planRegionalUplands(regionalRanges, width, height,
-    regionalHills.rangeClearance, regionalLevel, uplandSeed) : [];
+    rangeClearance, regionalLevel, uplandSeed) : [];
   for (const upland of regionalUplands) {
     for (const area of upland.rows)
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
@@ -459,12 +473,12 @@ export function compileWorldSurface(
         }
   }
   const valleyWall = regionalHills && spec.shoreRoads && !spec.stages && hillCliff >= 0 ?
-    planValleyWall(plan.routes, structures.pools, regionalHills.rangeClearance,
+    planValleyWall(plan.routes, structures.pools, rangeClearance,
       regionalLevel, seedFor(spec.seed, "valley walls")) : undefined;
   for (const area of valleyWall?.rows ?? [])
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
   const escarpments = regionalHills && hillCliff >= 0 ? planNaturalEscarpments(width, height,
-    regionalLevel, p => Math.min(regionalHills.rangeClearance(p),
+    regionalLevel, p => Math.min(rangeClearance(p),
       ...(valleyWall?.rows.map(row => -areaDistance(row, p) - 2) ?? [])),
     seedFor(spec.seed, "natural escarpments")) : undefined;
   for (const { area, level } of escarpments?.edits ?? [])
@@ -473,7 +487,7 @@ export function compileWorldSurface(
     for (const area of summit.rows)
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: hillCliff } });
   const regionalOutcrops = regionalHills && hillCliff >= 0 && Math.max(width, height) <= 120
-    ? planRegionalOutcrops(width, height, p => Math.min(regionalHills.rangeClearance(p),
+    ? planRegionalOutcrops(width, height, p => Math.min(rangeClearance(p),
       ...(valleyWall?.rows.map(row => -areaDistance(row, p) - 2) ?? [])),
       regionalLevel, seedFor(spec.seed, "regional outcrops")) : [];
   for (const outcrop of regionalOutcrops)
@@ -607,6 +621,9 @@ export function compileWorldSurface(
         ? featureDistance(cell.x, cell.y) : Infinity;
       // Treat the cliff rows as one footprint so material never fades along an internal row edge.
       const ridgeGround = cellRoadEdge > 1 ? ridgeShoulders?.[y * width + x] ?? 0 : 0;
+      const canyonFloor = canyons && !((state.visibility?.raw(x, y) ?? 0) & 5) &&
+        [terrainLevel(x, y), terrainLevel(x + 1, y), terrainLevel(x, y + 1), terrainLevel(x + 1, y + 1)]
+          .every(level => level === 0);
       const lift = hillSamples && hillSlot >= 0 && cellRoadEdge > 1.1
         ? hillSamples[y * (width + 1) + x] : 0;
       for (let dy = 0; dy < 8; dy++)
@@ -711,6 +728,13 @@ export function compileWorldSurface(
                 neighborWeights[crackSlot] = 15;
                 blendTerrainWeights(weights, neighborWeights, bed * pattern * track);
               }
+            }
+            if (canyonFloor && dryFloorSlot >= 0 && crackSlot >= 0) {
+              const fractures = Math.round(9 * smoothstep((valueNoise(px / 6.1, py / 6.1, crackSeed + 8) + .15) / .85));
+              neighborWeights.fill(0);
+              neighborWeights[crackSlot] = fractures;
+              neighborWeights[dryFloorSlot] = 15 - fractures;
+              blendTerrainWeights(weights, neighborWeights, .71);
             }
             if (roadDetail && roadEdge < 2.95) {
               const { worn, body, shoulder } = roadSurface.sample(px, py, roadEdge, roadFootprint);
@@ -926,7 +950,7 @@ export function compileWorldSurface(
     textureBanks.flatMap(({ layers }) => layers.filter((l) => l.maskWeight > 0).map((l) => l.id)),
   );
   return {
-    files, defense, ridges, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, redstoneTalus,
+    files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, redstoneTalus,
     regionalHills: regionalHills?.features,
     objectivePad: regionalHills ? objectivePad : undefined,
     naturalEscarpments: escarpments && {
@@ -935,6 +959,7 @@ export function compileWorldSurface(
     },
     hillTerraces: raisedTerraces.map(({ center, level, cap }) => ({ center, level, upperTier: cap.length > 0 })),
     regionalDryFloors: dryFloors?.pockets ?? [],
+    redstoneCanyons: canyons?.cuts ?? [],
     volcanicLowlands: lowlands?.report,
     paintedTextures: [...used].sort(), textureBanks,
     ...(spec.blendNaturalBoundaries ? { transitionTexels } : {}),
