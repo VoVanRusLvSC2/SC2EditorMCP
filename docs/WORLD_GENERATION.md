@@ -120,7 +120,11 @@ Redstone roads blend into the shoulder at subcell resolution. On open fortified
 campaign maps, the generator fits broken ridges along the main road and extends
 clear sides of raised base decks into connected natural rock. It reserves ramp
 axes, road shoulders, liquid basins and objective clearings. The skeleton and
-build receipts list the ridges, and local rock dressing counts toward the
+build receipts list the ridges. Compact missions with fitted shore roads
+can add small rocky shelves to exposed base edges. The original deck,
+landing axes and economy stay clear, and the shelves are listed under
+`regionalBaseContours`. Broken contours also follow the fitted valley walls
+without reducing the reserved road width. Local rock dressing counts toward the
 existing decor budget. Set
 `paint: true` and `material` on a composition pocket to paint a bounded
 pad under its scenery. The generator fits listed actors on painted pads before

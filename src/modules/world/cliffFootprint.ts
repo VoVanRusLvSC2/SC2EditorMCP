@@ -5,7 +5,7 @@ const key = (x: number, y: number) => x + "/" + y;
 const normals = [[-2, 0], [2, 0], [0, -2], [0, 2]] as const;
 
 type Edge = { normal: typeof normals[number]; fixed: number; start: number; end: number };
-type CliffFootprintLimits = { keep?: ReadonlySet<Point2>; canGrow?: (point: Point2) => boolean };
+type CliffFootprintLimits = { keep?: ReadonlySet<Point2>; canGrow?: (point: Point2) => boolean; toward?: Point2 };
 
 function longEdges(cells: ReadonlyMap<string, Point2>) {
   const edges: Edge[] = [];
@@ -38,13 +38,14 @@ function longEdges(cells: ReadonlyMap<string, Point2>) {
 
 /** Break long grid-aligned sides with tapered recesses while the destination
  * is still a connected footprint of native two-unit cells. */
-export function shapeCliffFootprint(points: Point2[], seed: number, { keep, canGrow }: CliffFootprintLimits = {}) {
+export function shapeCliffFootprint(points: Point2[], seed: number, { keep, canGrow, toward }: CliffFootprintLimits = {}) {
   let cells = new Map(points.map(point => [key(point.x, point.y), point]));
   const minimum = Math.max(12, Math.ceil(points.length * .86));
   const budget = Math.min(14, Math.ceil(points.length / 30));
   for (let i = 0; i < budget; i++) {
     let accepted: typeof cells | undefined;
     for (const { normal: [dx, dy], fixed, start, end } of longEdges(cells)) {
+      if (toward && dx * toward.x + dy * toward.y < Math.hypot(toward.x, toward.y)) continue;
       const mid = (start + end) / 2;
       const jitter = valueNoise(fixed * .29, mid * .37, seed);
       const target = mid + 2.8 * jitter;

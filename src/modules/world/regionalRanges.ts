@@ -2,6 +2,7 @@ import { areaDistance, cliffRowsFromCells, polylineDistance, segmentDistance, va
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { CampaignPool } from "./campaignPools.js";
 import type { WorldLayout } from "./plan.js";
+import { shapeCliffFootprint } from "./cliffFootprint.js";
 
 type Row = Extract<TerrainArea, { type: "rectangle" }>;
 type Plateau = { center: Point2; rows: Row[] };
@@ -400,6 +401,7 @@ export function planValleyWall(
 
   let best: { from: string; to: string; basin: number; passage: Point2; bank: Point2;
     crest: Point2; cells: number; span: number; joined: boolean; rows: Row[] } | undefined;
+  let fit: { cells: Point2[]; direction: Point2 } | undefined;
   let bestScore = -Infinity;
   for (const road of roads) {
     if (road.kind !== "road" || road.length < 24) continue;
@@ -454,6 +456,7 @@ export function planValleyWall(
               .52 * (water.reach + distance(passage, crest));
             if (score <= bestScore) continue;
             bestScore = score;
+            fit = { cells: connected, direction: { x: ux, y: uy } };
             best = { from: road.from, to: road.to, basin: water.basin, passage,
               bank: water.bank, crest, cells: added.length, span, joined, rows: cliffRowsFromCells(added) };
           }
@@ -461,5 +464,18 @@ export function planValleyWall(
       }
     }
   }
-  return best;
+  if (!best || !fit) return best;
+  const { crest, passage, joined } = best;
+  const toward = { x: passage.x - crest.x, y: passage.y - crest.y };
+  const length = Math.hypot(toward.x, toward.y);
+  const anchor = fit.cells.find(p => terrain(p) === 1 && distance(p, crest) <= 2.9 &&
+    (crest.x - p.x) * toward.x + (crest.y - p.y) * toward.y >= 1.6 * length) ?? crest;
+  const keep = new Set(fit.cells.filter(p => terrain(p) === 2 || p === anchor));
+  const shaped = shapeCliffFootprint(fit.cells, seed + 5, { keep, toward });
+  const added = shaped.filter(p => terrain(p) === 1);
+  const projection = shaped.map(p => p.x * fit.direction.x + p.y * fit.direction.y);
+  const span = Math.max(...projection) - Math.min(...projection) + 2;
+  if (added.length < (joined ? 10 : 20) || span < 14) return best;
+  const fittedCrest = shaped.includes(crest) ? crest : anchor;
+  return { ...best, crest: fittedCrest, cells: added.length, span, rows: cliffRowsFromCells(added) };
 }

@@ -20,6 +20,7 @@ import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
 import { planRedstoneCanyons } from "./redstoneCanyons.js";
 import { agriaHabitat, type AgriaHabitat } from "./agriaHabitat.js";
 import { planAgriaForestCrests } from "./agriaForestCrests.js";
+import { planRegionalBaseContours } from "./regionalBaseContours.js";
 import { farmBed, farmClearance } from "./agriaPlanting.js";
 import { regionalRoadSurface, type RegionalRoadFootprint } from "./regionalRoadSurface.js";
 import { regionalObjectivePad } from "./regionalObjective.js";
@@ -509,8 +510,15 @@ export function compileWorldSurface(
   for (const outcrop of regionalOutcrops)
     for (const area of outcrop.rows)
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
-  if (defense)
-    for (const op of [...defense.cliffs,...defense.ramps]) editNativeGeometry(state,op);
+  const regionalBaseContours = defense && regionalHills && regionalGround && spec.shoreRoads &&
+    !spec.stages && Math.max(width, height) <= 120
+    ? planRegionalBaseContours(spec, plan, structures, defense.bases, terrainLevel, objectivePad) : [];
+  if (defense) {
+    for (const op of defense.cliffs) editNativeGeometry(state, op);
+    for (const contour of regionalBaseContours) for (const area of contour.rows)
+      editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
+    for (const op of defense.ramps) editNativeGeometry(state, op);
+  }
   const dryFloors = regionalHills && hollows.length
     ? sculptRegionalDryFloors(state, hollows, regionalHills.rangeClearance,
       seedFor(spec.seed, "regional dry floor"),
@@ -546,7 +554,7 @@ export function compileWorldSurface(
   const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands, ...regionalOutcrops].flatMap(ridge => ridge.rows)
     .concat(escarpments?.summits.flatMap(summit => summit.rows) ?? [],
       escarpments?.edits.filter(edit => edit.level === 2).map(edit => edit.area) ?? [])
-    .concat(valleyWall?.rows ?? [], massifRows);
+    .concat(valleyWall?.rows ?? [], massifRows, regionalBaseContours.flatMap(contour => contour.rows));
   const ridgeSlot = ridgeRows.length ?
     sets[0].textures.indexOf(volcanic ? "RedstoneRock" : "AgriaRock") : -1;
   const hillSlot = regionalHills ? sets[0].textures.indexOf(volcanic ? "RedstoneFossils" : "AgriaDirtRough") : -1;
@@ -996,6 +1004,7 @@ export function compileWorldSurface(
     regionalDryFloors: dryFloors?.pockets ?? [],
     redstoneCanyons: canyons?.cuts ?? [],
     agriaForestCrests,
+    regionalBaseContours,
     volcanicLowlands: lowlands?.report,
     paintedTextures: [...used].sort(), textureBanks,
     ...(spec.blendNaturalBoundaries ? { transitionTexels } : {}),

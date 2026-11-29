@@ -142,6 +142,15 @@ test("a compact mission lengthens narrow basins without moving its high-ground b
   const campaign = await loadCampaignLandscape(spec, layout, sets);
   const surface = compileWorldSurface(spec, layout, sets, campaign);
   const state = parseState(surface.files);
+  assert.ok(surface.regionalBaseContours.length > 0);
+  for (const { rows } of surface.regionalBaseContours) {
+    for (const row of rows) for (let x = row.minX + 1; x < row.maxX; x += 2) {
+      const point = { x, y: row.minY + 1 };
+      assert.equal(state.heights.mask(point.x, point.y) & 255, 2);
+      assert.ok(layout.routes.every(road => routeEdgeDistance(point, road) >= 2.6));
+      assert.ok(structures.pools.every(pool => !poolOverlaps(pool, point, 4.2)));
+    }
+  }
   assert.ok(surface.agriaForestCrests.length > 0);
   for (const crest of surface.agriaForestCrests) {
     assert.ok(crest.cells > crest.canopyCells && crest.canopyCells > 0);
