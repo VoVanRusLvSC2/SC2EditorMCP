@@ -20,6 +20,7 @@ import { planRedstoneTalus, redstoneCliffDressing, redstoneTalusPaint, redstoneT
 import { fitRegionalMassif } from "../modules/world/regionalMassif.js";
 import { planRegionalOutcrops, planRegionalRanges, planRegionalUplands, planValleyWall } from "../modules/world/regionalRanges.js";
 import { planNaturalEscarpments } from "../modules/world/naturalEscarpments.js";
+import { finishRedstoneCliffs } from "../modules/world/redstoneCliffFinish.js";
 import { sculptRegionalDryFloors } from "../modules/world/regionalRelief.js";
 import { sculptVolcanicLowlands } from "../modules/world/volcanicLowlands.js";
 import { planRedstoneCanyons } from "../modules/world/redstoneCanyons.js";
@@ -468,6 +469,20 @@ test("Short rim cuts break shallow natural cliffs without touching a nearby road
       for (let x = area.minX - 2; x <= area.maxX + 2; x += 2)
         assert.ok(clearance({ x, y }) >= 1.65);
   }
+});
+
+test("Redstone finish breaks long canyon and terrace faces around protected ground", () => {
+  const level = (x: number, y: number) =>
+    x >= 16 && x <= 70 && y >= 43 && y <= 65 ? 2 :
+      x >= 10 && x <= 80 && y >= 22 && y <= 75 ? 1 : 0;
+  const clearance = (p: { x: number; y: number }) => Math.abs(p.x - 43) - 2.5;
+  const result = finishRedstoneCliffs(96, 96, level, clearance);
+  assert.deepEqual(result, finishRedstoneCliffs(96, 96, level, clearance));
+  assert.ok(result.after.longest <= 12, JSON.stringify(result.after));
+  for (const { area } of result.edits)
+    for (let y = area.minY; y <= area.maxY; y += 2)
+      for (let x = area.minX; x <= area.maxX; x += 2)
+        assert.ok(clearance({ x, y }) >= 1);
 });
 
 test("Compact outcrops fit dry strips with a continuous, one-level cliff skirt", () => {

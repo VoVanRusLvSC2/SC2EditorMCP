@@ -49,12 +49,13 @@ import type { NativeMinimapWorkspace } from "../map/nativeMinimap.js";
 import { worldTerrainMinimap } from "./minimap.js";
 import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
 import { regionalBaseProps } from "./regionalBases.js";
+import { redstoneWaysideAisles } from "./redstoneWaysides.js";
 import { placeRegionalBaseScenes } from "./regionalBaseScenes.js";
 import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkings } from "./regionalYards.js";
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 121;
+const generatorVersion = 124;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -97,7 +98,7 @@ export class WorldWorkspace {
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, volcanicRims, objectivePad, redstoneTalus, redstoneCanyons, agriaForestCrests, regionalBaseContours } =
+    const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, volcanicRims, objectivePad, redstoneTalus, redstoneWaysides, redstoneCliffFinish, redstoneCanyons, agriaForestCrests, regionalBaseContours, reliefSelection } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const { heights, visibility } = parseState(files);
     const { width, height } = spec;
@@ -173,7 +174,7 @@ export class WorldWorkspace {
         route.points.map(p => [p.x, p.y])])), features: features.slice(0, 12),
     };
     const rendered = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey) + "\n"), true);
-    return { ...rendered, planId, zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
+    return { ...rendered, planId, ...(reliefSelection ? { reliefSelection } : {}), zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
       ...(objectivePad ? { regionalObjectivePad: objectivePad } : {}),
       ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
@@ -184,6 +185,8 @@ export class WorldWorkspace {
       ...(volcanicLowlands ? { volcanicLowlands } : {}),
       ...(volcanicRims ? { volcanicRims } : {}),
       ...(redstoneTalus.length ? { redstoneTalus } : {}),
+      ...(redstoneWaysides.length ? { redstoneWaysides } : {}),
+      ...(redstoneCliffFinish ? { redstoneCliffFinish } : {}),
       ...(redstoneCanyons.length ? { redstoneCanyons } : {}),
       ...(agriaForestCrests.length ? { agriaForestCrests } : {}),
       ...(regionalBaseContours.length ? { regionalBaseContours } : {}),
@@ -668,7 +671,7 @@ export class WorldWorkspace {
         });
         const baseScenes = resources.campaign && surface.defense
           ? await placeRegionalBaseScenes(surface.defense.bases, spec, layout, state, structures,
-            palette, [...assembled.reserved, ...defenseReserved])
+            palette, [...assembled.reserved, ...defenseReserved, ...redstoneWaysideAisles(surface.redstoneWaysides)])
           : undefined;
         if (baseScenes) {
           const objective = baseScenes.objective;
@@ -737,6 +740,7 @@ export class WorldWorkspace {
           surface.redstoneTalus,
           surface.redstoneCanyons,
           surface.agriaForestCrests,
+          surface.redstoneWaysides,
         );
         return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard };
       });
@@ -842,6 +846,7 @@ export class WorldWorkspace {
           bank.layers.filter(layer => layer.maskWeight > 0).map(layer => layer.id)))].sort() : surface.paintedTextures,
         ...(stages ? { missionStages: stages } : {}),
         geometrySha256: geometrySha(surface.files),
+        ...(surface.reliefSelection ? { reliefSelection: surface.reliefSelection } : {}),
         ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
         ...(surface.regionalMassif ? { regionalMassif: surface.regionalMassif } : {}),
         ...(surface.valleyWall ? { valleyWall: surface.valleyWall } : {}),
@@ -850,6 +855,9 @@ export class WorldWorkspace {
         ...(surface.volcanicLowlands ? { volcanicLowlands: surface.volcanicLowlands } : {}),
         ...(surface.volcanicRims ? { volcanicRims: surface.volcanicRims } : {}),
         ...(surface.redstoneTalus.length ? { redstoneTalus: surface.redstoneTalus } : {}),
+        ...(surface.redstoneCliffFinish ? { redstoneCliffFinish: surface.redstoneCliffFinish } : {}),
+        ...(surface.redstoneWaysides.length ? { redstoneWaysides: surface.redstoneWaysides,
+          redstoneWaysideDecor: decoration.redstoneWaysideDecor } : {}),
         ...(surface.redstoneCanyons.length ? { redstoneCanyons: surface.redstoneCanyons } : {}),
         ...(surface.agriaForestCrests.length ? { agriaForestCrests: surface.agriaForestCrests } : {}),
         ...(surface.regionalBaseContours.length ? { regionalBaseContours: surface.regionalBaseContours } : {}),

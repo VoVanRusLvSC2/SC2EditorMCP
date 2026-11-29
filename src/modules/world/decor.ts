@@ -15,6 +15,7 @@ import {
 } from "./facility.js";
 import { routeEdgeDistance, seedFor, type WorldSpec, type WorldLayout } from "./plan.js";
 
+import { redstoneWaysideAisles, redstoneWaysideProps, type planRedstoneWaysides } from "./redstoneWaysides.js";
 import { redstoneCliffDressing, redstoneDressing, redstoneRidgeDressing, redstoneTalusProps,
   type planRedstoneTalus } from "./redstoneDressing.js";
 import type { RedstoneRidge } from "./redstoneRidges.js";
@@ -49,6 +50,7 @@ export async function worldDecor(
   talus: ReturnType<typeof planRedstoneTalus> = [],
   canyons: ReturnType<typeof planRedstoneCanyons>["cuts"] = [],
   forestCrests: ReturnType<typeof planAgriaForestCrests> = [],
+  waysides: ReturnType<typeof planRedstoneWaysides> = [],
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
@@ -150,7 +152,7 @@ export async function worldDecor(
           points.some(p => p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1 ||
             ((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & (TERRAIN_CLIFF_HOLE_BIT | TERRAIN_HIDDEN_BIT)) !== 0 ||
             riverDepth(p.x, p.y, structures) > .1)) continue;
-      if (regionalPavedYards && (agria || redstone) &&
+      if (regionalPavedYards && (agria || redstone && prop.role !== "redstone-work-yard") &&
           ["AgriaConcrete", "RedstonePanels"].includes(dominantMaterial(surface, x, y) ?? "")) continue;
       const ground = surface.heights.sample(prop);
       if (ground.slope > .33 || points.some(p => Math.abs(surface.heights.sample(p).height - ground.height) > .62)) continue;
@@ -172,10 +174,18 @@ export async function worldDecor(
       placed++;
     }
   };
+  used.push(...redstoneWaysideAisles(waysides));
+  const redstoneWaysideDecor = [];
+  for (const scene of waysides) {
+    const before = placements.length;
+    await appendLandscape(redstoneWaysideProps(scene),
+      Math.max(0, (spec.decorTarget ?? Infinity) - structureActors.length - before));
+    redstoneWaysideDecor.push({ kind: scene.kind, center: scene.center, placed: placements.length - before });
+  }
   if ((talus.length || canyons.length) && spec.decorTarget !== undefined) {
     const remaining = spec.decorTarget - structureActors.length - placements.length;
     if (remaining > 0) await appendLandscape(
-      [...redstoneCanyonProps(canyons, spec.seed), ...redstoneTalusProps(talus)], remaining);
+      [...redstoneCanyonProps(canyons, spec.seed), ...redstoneTalusProps(talus, true)], remaining);
   }
   if (plan.zones[0].tileSet === "Agria" && Math.max(spec.width, spec.height) <= 120 && spec.decorTarget !== undefined)
     for (const station of agriaFarmStations(plan.farmPlots ?? [])) {
@@ -431,6 +441,21 @@ export async function worldDecor(
     const segments = localRoutes.flatMap(({ points }) =>
       points.slice(1).map((to, i) => ({ from: points[i], to })),
     );
+    const regionalGroups = natural && !pockets && plan.defense && spec.landscape === "campaign" &&
+      !spec.stages && ["Agria", "Redstone"].includes(zone.tileSet)
+      ? blocks.map(block => {
+          const x = (block % (spec.width / 8) + .5) * 8;
+          const y = (Math.floor(block / (spec.width / 8)) + .5) * 8;
+          const point = { x, y };
+          return { point, rank: valueNoise(x / 11, y / 11, zone.decorSeed) };
+        }).filter(({ point }) =>
+          Math.min(...localRoutes.map(route => routeEdgeDistance(point, route))) > 4 &&
+          !inFarmPlot(point.x, point.y, 2) && riverDepth(point.x, point.y, structures) <= .1)
+        .sort((a, b) => b.rank - a.rank)
+        .filter(({ point }, index, sorted) => !sorted.slice(0, index).some(other =>
+          Math.hypot(point.x - other.point.x, point.y - other.point.y) < 10))
+        .slice(0, Math.max(1, Math.ceil(blocks.length / 7)))
+      : [];
     let monument: { x: number; y: number } | undefined;
     const landscapeAnchors: { point: { x: number; y: number }; radius: number }[] = [];
     const place = async (id: string, role?: string, supplement?: number, fitScale?: number) => {
@@ -541,6 +566,9 @@ export async function worldDecor(
           landscapeAnchors.length
             ? landscapeAnchors[(candidateIndex + Math.floor(i / 8)) % landscapeAnchors.length]
             : undefined;
+        const group = !role && !interior && i < 136 && regionalGroups.length
+          ? regionalGroups[(Math.floor(candidateIndex / 3) + Math.floor(i / 32)) % regionalGroups.length]
+          : undefined;
         const { x, y } = pocket
           ? companionPoint(pocket.center, angle, spread)
           : interior
@@ -550,7 +578,9 @@ export async function worldDecor(
               }
             : anchor
               ? companionPoint(anchor.point, angle, anchor.radius + radius + 0.45 + noise(3) * 3.5)
-              : {
+              : group
+                ? companionPoint(group.point, angle, Math.sqrt(noise(3)) * (canopy ? 5.5 : 4.5))
+                : {
                   x: ((block % (spec.width / 8)) + noise(2)) * 8,
                   y: (Math.floor(block / (spec.width / 8)) + noise(3)) * 8,
                 };
@@ -963,10 +993,43 @@ export async function worldDecor(
       const input=pass ? {...marsaraInput,seed:seedFor(spec.seed,"density-reserve/"+pass)>>>1} : marsaraInput;
       // Explore beyond crowded clusters when a protected economy takes up their space.
       const plants = tileSet === "Agria" ? agriaPlanting(spec, plan, input.seed, habitat).filter(prop => prop.role === "agria-understory") :
-        tileSet === "Redstone" ? redstoneDressing(spec, structures.pools, input.seed) :
+        tileSet === "Redstone" ? redstoneDressing(spec, plan, structures.pools, input.seed) :
           marsaraDensityCandidates(input, Math.max(missing, pass ? 256 : 1));
       if (tileSet === "Agria") await appendWoodland(plants, missing);
-      else await appendLandscape(plants,missing);
+      else if (tileSet === "Redstone" && plan.defense && pass === 0) {
+        const columns = spec.width / 8;
+        const block = (p: { x: number; y: number }) => Math.floor(p.y / 8) * columns + Math.floor(p.x / 8);
+        const occupied = new Set(placements.map(prop => block(prop.position)));
+        const open = new Map<number, (typeof plants)[number][]>();
+        for (const prop of plants) {
+          const id = block(prop);
+          const x = (id % columns) * 8, y = Math.floor(id / columns) * 8;
+          if (occupied.has(id) || x === 0 || y === 0 || x >= spec.width - 8 || y >= spec.height - 8) continue;
+          const group = open.get(id);
+          if (group) group.push(prop);
+          else open.set(id, [prop]);
+        }
+        for (let row = 1; row < spec.height / 8 - 1; row++) for (let col = 1; col < columns - 1; col++) {
+          const id = row * columns + col;
+          if (occupied.has(id)) continue;
+          const x = col * 8, y = row * 8;
+          const sites = [];
+          for (let dy = 1; dy < 8; dy += 2) for (let dx = 1; dx < 8; dx += 2) {
+            const point = { x: x + dx, y: y + dy };
+            if ((surface.heights.mask(point.x, point.y) & 255) &&
+                riverDepth(point.x, point.y, structures) < .08) sites.push(point);
+          }
+          const remaining = spec.decorTarget - structureActors.length - placements.length;
+          if (sites.length < 12 || remaining <= 0) continue;
+          const lowProps = sites.map(point => {
+            const grain = valueNoise(point.x, point.y, spec.seed);
+            return { ...point, actor: grain > -.12 ? "RedstonePlant" : "RockSmall",
+              scale: .49 + .10 * grain, rotation: Math.PI * (grain + 1), role: "redstone-dry-pocket" };
+          });
+          await appendLandscape([...(open.get(id) ?? []), ...lowProps], Math.min(2, remaining));
+        }
+        await appendLandscape(plants, spec.decorTarget - structureActors.length - placements.length);
+      } else await appendLandscape(plants, missing);
     }
     if (fringe.length)
       await appendLandscape(fringe, spec.decorTarget - structureActors.length - placements.length);
@@ -991,6 +1054,7 @@ export async function worldDecor(
     marsaraDetails,
     agriaDetails,
     redstoneDetails,
+    redstoneWaysideDecor,
     landscapeVariants,
     decorGroups: linked.groups,
     scenicTypes: [...scenicTypes],

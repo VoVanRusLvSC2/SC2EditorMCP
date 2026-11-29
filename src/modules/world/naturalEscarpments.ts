@@ -64,7 +64,7 @@ export function planNaturalEscarpments(width: number, height: number,
     return true;
   };
 
-  function candidate(run: Run, start: number, span: number, notch: boolean): Cut | undefined {
+  function candidate(run: Run, start: number, span: number, notch: boolean, deep: boolean): Cut | undefined {
     const { line, highSide } = run;
     const high = line + (highSide === 1 ? 1 : 0);
     const highStrip = (along: number, normal: number) => {
@@ -80,16 +80,16 @@ export function planNaturalEscarpments(width: number, height: number,
     for (let distance = start - 1; distance <= start + span + 1; distance++) {
       if (!highStrip(distance, high + highSide) || !highStrip(distance, high) ||
           !lowStrip(distance, high - highSide)) return;
-      if (shortRims) continue;
+      if (!deep) continue;
       if (notch ? !highStrip(distance, high + 2 * highSide) || !highStrip(distance, high + 3 * highSide) :
           !lowStrip(distance, high - 2 * highSide) || !lowStrip(distance, high - 3 * highSide)) return;
     }
     const inner = shortRims || notch ? high : high - highSide;
-    const outer = shortRims ? high - highSide : notch ? high + highSide : high - 2 * highSide;
+    const outer = shortRims ? high - highSide : deep ? (notch ? high + highSide : high - 2 * highSide) : inner;
     const area = rectangle(pointAt(run, start, inner), pointAt(run, start + span, outer));
     const level = notch ? 1 : 2;
     // Don't cut a ledge under a third-tier crown, or join a zero-level cut.
-    if (!fits(area, (x, y) => !shortRims || at(x, y) === 1 || at(x, y) === 2, 2)) return;
+    if (!fits(area, (x, y) => at(x, y) === 1 || at(x, y) === 2, shortRims ? 2 : 0)) return;
     const painted = (x: number, y: number) =>
       x * 2 >= area.minX && x * 2 <= area.maxX && y * 2 >= area.minY && y * 2 <= area.maxY;
     const next = (x: number, y: number) => painted(x, y) ? level : at(x, y);
@@ -105,35 +105,39 @@ export function planNaturalEscarpments(width: number, height: number,
 
   const edits: Cut[] = [];
   const before = summary(scan());
-  const budget = shortRims ? 4 : Math.min(36, Math.ceil(width * height / 810));
+  const budget = shortRims ? 8 : Math.min(36, Math.ceil(width * height / 730));
   const rimPenalty = (runs: Run[]) => runs.reduce((sum, run) => sum + Math.max(0, length(run) - 10) ** 2, 0);
   while (edits.length < budget) {
     let chosen: Cut | undefined;
     const current = scan();
     const runs = current.filter(run => length(run) >= 14).sort((a, b) => length(b) - length(a));
-    const penalty = shortRims ? rimPenalty(current) : 0;
+    const penalty = rimPenalty(current);
     for (const run of runs) {
       const { from, to, line } = run;
       const midpoint = (from + to) / 2;
       const shift = valueNoise(line * .57, midpoint * .84, seed);
       const target = midpoint + shift * Math.min(2.5, (to - from) / 5);
       const preferNotch = valueNoise(line * 1.41, midpoint * .61, seed + 1) > -.18;
-      const span = Math.abs(shift) > .37 && to - from >= 8 ? 2 : 1;
-      const starts = Array.from({ length: to - from - span - 3 }, (_, i) => from + 2 + i)
-        .sort((a, b) => Math.abs(a + span / 2 - target) - Math.abs(b + span / 2 - target));
-      for (const start of starts) {
-        for (const notch of [preferNotch, !preferNotch]) {
-          const edit = candidate(run, start, span, notch);
-          if (!edit) continue;
-          if (shortRims) {
+      const spans = to - from >= 10 ? [3, 2, 1] : Math.abs(shift) > .37 ? [2, 1] : [1, 2];
+      for (const span of spans) {
+        const starts = Array.from({ length: Math.max(0, to - from - span - 2) }, (_, i) => from + 2 + i)
+          .sort((a, b) => Math.abs(a + span / 2 - target) - Math.abs(b + span / 2 - target));
+        for (const start of starts) {
+          for (const [notch, deep] of [
+            [preferNotch, !shortRims], [!preferNotch, !shortRims],
+            ...(shortRims ? [] : [[preferNotch, false], [!preferNotch, false]]),
+          ]) {
+            const edit = candidate(run, start, span, notch, deep);
+            if (!edit) continue;
             const { area, level } = edit;
             const projected = straightRuns(columns, rows, (x, y) =>
               x * 2 >= area.minX && x * 2 <= area.maxX && y * 2 >= area.minY && y * 2 <= area.maxY
                 ? level : at(x, y));
             if (rimPenalty(projected) >= penalty) continue;
+            chosen = edit;
+            break;
           }
-          chosen = edit;
-          break;
+          if (chosen) break;
         }
         if (chosen) break;
       }

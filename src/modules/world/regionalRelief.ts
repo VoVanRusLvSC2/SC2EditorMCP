@@ -28,7 +28,7 @@ export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures:
       structures.crossings.length || structures.edges.length || structures.chambers.length ||
       structures.facility.grounds.length || spec.fortifiedAccess) return;
 
-  const seed = seedFor(spec.seed, terrain + "/rolling terrain");
+  const initialSeed = seedFor(spec.seed, terrain + "/rolling terrain");
   const { left, right, bottom, top } = spec.playableBounds ??
     { left: 2, right: spec.width - 2, bottom: 2, top: spec.height - 2 };
   const bases = layout.defense.bases;
@@ -47,35 +47,49 @@ export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures:
     ...(layout.farmPlots ?? []).map(plot => farmClearance(plot, p) - 1.7),
     poolClearance(p),
   );
-  const candidates: ReliefFeature[] = [];
-  for (let y = bottom + 7; y < top - 7; y += 7)
-    for (let x = left + 7; x < right - 7; x += 7) {
-      const p = { x: x + 3 * valueNoise(x, y, seed), y: y + 3 * valueNoise(x, y, seed + 1) };
-      const edge = Math.min(clearance(p), ...layout.routes.map(route => routeEdgeDistance(p, route) - 1));
-      if (edge < 4.5) continue;
-      const scale = (1 + valueNoise(x, y, seed + 2)) / 2;
-      const long = (1 + valueNoise(x, y, seed + 3)) / 2;
-      const hollow = valueNoise(x, y, seed + 4) < -.43;
-      const amplitude = hollow ? -(1.02 + .65 * scale) : .92 + 2.18 * scale;
-      const angle = Math.PI * (1 + valueNoise(x / 8, y / 8, seed + 5));
-      candidates.push({
-        center: p, amplitude, angle, cos: Math.cos(angle), sin: Math.sin(angle),
-        rx: Math.min(6 + 13 * scale, 2 * edge), ry: Math.min(4.1 + 7.8 * long, 1.2 * edge),
-        score: valueNoise(x, y, seed + 6) + .017 * Math.min(edge, 28),
-      });
-    }
-  const features: typeof candidates = [];
   const budget = Math.max(5, Math.round(((right - left) * (top - bottom)) / (volcanic ? 1060 : 890)));
-  for (const feature of candidates.sort((a, b) => b.score - a.score)) {
-    if (features.some(other => distance(other.center, feature.center) <
-      4 + .45 * (other.ry + feature.ry))) continue;
-    features.push(feature);
-    if (features.length >= budget) break;
+  function propose(seed: number) {
+    const candidates: ReliefFeature[] = [];
+    for (let y = bottom + 7; y < top - 7; y += 7)
+      for (let x = left + 7; x < right - 7; x += 7) {
+        const p = { x: x + 3 * valueNoise(x, y, seed), y: y + 3 * valueNoise(x, y, seed + 1) };
+        const edge = Math.min(clearance(p), ...layout.routes.map(route => routeEdgeDistance(p, route) - 1));
+        if (edge < 4.5) continue;
+        const scale = (1 + valueNoise(x, y, seed + 2)) / 2;
+        const long = (1 + valueNoise(x, y, seed + 3)) / 2;
+        const hollow = valueNoise(x, y, seed + 4) < -.43;
+        const amplitude = hollow ? -(1.02 + .65 * scale) : .92 + 2.18 * scale;
+        const angle = Math.PI * (1 + valueNoise(x / 8, y / 8, seed + 5));
+        candidates.push({
+          center: p, amplitude, angle, cos: Math.cos(angle), sin: Math.sin(angle),
+          rx: Math.min(6 + 13 * scale, 2 * edge), ry: Math.min(4.1 + 7.8 * long, 1.2 * edge),
+          score: valueNoise(x, y, seed + 6) + .017 * Math.min(edge, 28),
+        });
+      }
+    const features: ReliefFeature[] = [];
+    for (const feature of candidates.sort((a, b) => b.score - a.score)) {
+      if (features.some(other => distance(other.center, feature.center) <
+        4 + .45 * (other.ry + feature.ry))) continue;
+      features.push(feature);
+      if (features.length >= budget) break;
+    }
+    const largest = Math.max(0, ...features.filter(f => f.amplitude > 0).map(f => f.rx * f.ry));
+    const occupied = new Set(features.map(f =>
+      (f.center.x > (left + right) / 2 ? 1 : 0) + (f.center.y > (bottom + top) / 2 ? 2 : 0)));
+    const hollows = features.filter(f => f.amplitude < 0).length;
+    const score = 5 * features.length + 6 * occupied.size + Math.min(largest, 165) / 12 +
+      (hollows > 0 && hollows < features.length / 2 ? 5 : 0);
+    return { seed, candidates, features, score };
   }
+  const variants = [initialSeed, seedFor(initialSeed, "relief alternate 1"),
+    seedFor(initialSeed, "relief alternate 2")].map(propose);
+  const selected = variants.reduce((best, option) => option.score > best.score ? option : best);
+  const { seed, candidates, features } = selected;
   const summary = features.map(({ center, amplitude, angle, rx, ry }) => ({ center, amplitude, angle, rx, ry }));
   const gates = bases.flatMap(base => base.gates);
   return {
     features: summary,
+    selection: { selected: variants.indexOf(selected), scores: variants.map(option => option.score) },
     rangeClearance(p: Point2) {
       return Math.min(clearance(p), p.x - 2, p.y - 2, spec.width - p.x - 2, spec.height - p.y - 2,
         ...layout.routes.map(route => routeEdgeDistance(p, route)),

@@ -64,7 +64,7 @@ export function planRedstoneTalus(state: TerrainState, spec: WorldSpec, layout: 
     for (const distance of [3.45, 4.4, 5.2, 6.15]) {
       const center = { x: x + dx * distance, y: y + dy * distance };
       const edge = roadEdge(center);
-      if (edge < 3.7 || edge > 17 || center.x < left + 7 || center.x > right - 7 ||
+      if (edge < 3.7 || edge > 23 || center.x < left + 7 || center.x > right - 7 ||
           center.y < bottom + 7 || center.y > top - 7 ||
           pools.some(pool => poolOverlaps(pool, center, 6)) ||
           layout.defense?.bases.some(base => areaDistance(base.bounds, center) > -6) ||
@@ -79,7 +79,7 @@ export function planRedstoneTalus(state: TerrainState, spec: WorldSpec, layout: 
         const next = outline[(i + 1) % outline.length];
         return roadEdge(point) < 2.3 || roadEdge({ x: (point.x + next.x) / 2, y: (point.y + next.y) / 2 }) < 2.3;
       })) continue;
-      const stable = redstoneTalusProps([patch]).filter(prop => {
+      const stable = redstoneTalusProps([patch], true).filter(prop => {
         const { slope, height } = state.heights.sample(prop);
         return slope <= .33 && [[-.7, 0], [.7, 0], [0, -.7], [0, .7]].every(([x, y]) =>
           Math.abs(state.heights.sample({ x: prop.x + x, y: prop.y + y }).height - height) < .55);
@@ -90,7 +90,7 @@ export function planRedstoneTalus(state: TerrainState, spec: WorldSpec, layout: 
     }
   }
   const patches: TalusPatch[] = [];
-  const budget = Math.min(9, Math.ceil((spec.decorTarget ?? 0) / 80));
+  const budget = Math.min(12, Math.ceil((spec.decorTarget ?? 0) / 53));
   for (const { patch } of candidates.sort((a, b) => b.rank - a.rank)) {
     if (patches.length >= budget) break;
     if (patches.some(({ center }) => Math.hypot(center.x - patch.center.x, center.y - patch.center.y) < 10.5)) continue;
@@ -106,14 +106,16 @@ export function redstoneTalusPaint(patches: TalusPatch[]): TerrainOperation[] {
   }));
 }
 
-export function redstoneTalusProps(patches: TalusPatch[]) {
+export function redstoneTalusProps(patches: TalusPatch[], extended = false) {
   const stones = [
     { actor: "Rock", scale: .76, down: 0, across: 0 },
     { actor: "RockSmall", scale: .82, down: .1, across: -1.8 },
     { actor: "RockSmall", scale: .6, down: 1.65, across: 1.6 },
     { actor: "RedstonePlant", scale: .70, down: 2.5, across: -.8 },
+    { actor: "BrokenGroundEdging", scale: .67, down: .6, across: 2.35 },
+    { actor: "Rock", scale: .46, down: 2.85, across: 1.7 },
   ];
-  return patches.flatMap(patch => stones.map(({ actor, scale, down, across }, i) => ({
+  return patches.flatMap(patch => (extended ? stones : stones.slice(0, 4)).map(({ actor, scale, down, across }, i) => ({
     ...offsetTalus(patch, down * patch.scale, across * patch.scale),
     actor, scale: scale * patch.scale, role: "redstone-cliff-talus",
     rotation: Math.atan2(patch.direction.y, patch.direction.x) + .59 * i,
@@ -140,7 +142,7 @@ export function redstoneRidgeDressing(ridge: RedstoneRidge, seed: number) {
   return sites.sort((a, b) => b.rank - a.rank).map(site => site.prop);
 }
 
-export function redstoneDressing(spec: WorldSpec, pools: CampaignPool[], seed: number) {
+export function redstoneDressing(spec: WorldSpec, layout: WorldLayout, pools: CampaignPool[], seed: number) {
   const sites = [];
   for (let y = 4; y < spec.height - 4; y += 1.85)
     for (let x = 4; x < spec.width - 4; x += 1.85) {
@@ -148,17 +150,27 @@ export function redstoneDressing(spec: WorldSpec, pools: CampaignPool[], seed: n
       const jitter = valueNoise(x, y, seed + 11);
       const basinBand = pools.some(pool => nearPoolShore(pool, x, y));
       if (!basinBand && rock < -.41) continue;
-      const actor = basinBand ? (jitter > .45 ? "RedstoneRockSpiresNoBase" : "RockSmall") :
-        rock > .48 ? "BrokenGroundEdging" :
-        jitter > .31 ? "RedstonePlant" : jitter < -.45 ? "RedstoneTree" : "RockSmall";
+      const columns = spec.width / 8;
+      const owner = layout.blocks[Math.floor(y / 8) * columns + Math.floor(x / 8)];
+      const district = valueNoise(x / 16, y / 16, seed + owner + 17);
+      const palette = basinBand
+        ? ["RedstoneRockSpiresNoBase", "BrokenGroundEdging", "RockSmall", "RedstoneRockSpiresNoBase", "Rock"]
+        : district > .06
+          ? ["RockLarge", "Rock", "BrokenGroundEdging", "RockSmall", "RedstonePlant"]
+          : ["RedstoneTree", "RedstonePlant", "RedstonePlant", "Rock", "RockSmall"];
+      const actor = palette[Math.min(palette.length - 1, Math.floor((jitter + 1) * .5 * palette.length))];
       const scale = .62 + .30 * (jitter + 1);
       sites.push({
+        owner,
         rank: .60 * rock + .37 * jitter + (basinBand ? .55 : 0),
         prop: { x: x + .76 * jitter, y: y + .76 * rock,
           actor, scale, rotation: Math.PI * (rock + 1), role: basinBand ? "redstone-shore" : "redstone-talus" },
       });
     }
-  const ordered = sites.sort((a, b) => b.rank - a.rank).map(site => site.prop);
-  return [...ordered.filter(prop => prop.actor === "RedstoneTree"),
-    ...ordered.filter(prop => prop.actor !== "RedstoneTree")];
+  const ordered = sites.sort((a, b) => b.rank - a.rank);
+  const groups = layout.zones.map((_, index) => ordered.filter(site => site.owner === index));
+  const props: typeof ordered[number]["prop"][] = [];
+  for (let offset = 0; groups.some(group => offset < group.length); offset += 4)
+    for (const group of groups) props.push(...group.slice(offset, offset + 4).map(site => site.prop));
+  return props;
 }

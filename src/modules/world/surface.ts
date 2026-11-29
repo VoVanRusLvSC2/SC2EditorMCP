@@ -13,6 +13,8 @@ import { planDefenseLayout, worldDefenseBrief } from "./defenseLayout.js";
 import { redstoneRidges, type RedstoneRidge } from "./redstoneRidges.js";
 import { regionalRelief, sculptRegionalDryFloors } from "./regionalRelief.js";
 import { planRegionalOutcrops, planRegionalRanges, planRegionalUplands, planValleyWall } from "./regionalRanges.js";
+import { finishRedstoneCliffs } from "./redstoneCliffFinish.js";
+import { planRedstoneWaysides, redstoneWaysidePaint } from "./redstoneWaysides.js";
 import { planRedstoneTalus, redstoneTalusPaint } from "./redstoneDressing.js";
 import { marsaraRoadPatina } from "./marsaraArt.js";
 import { planNaturalEscarpments } from "./naturalEscarpments.js";
@@ -544,7 +546,10 @@ export function compileWorldSurface(
       { stage: "finish", ridges, nativeLevel: terrainLevel });
     paintVolcanicRidges(compactRidges);
     ridges.push(...compactRidges);
-    const bases = plan.defense!.bases;
+  }
+  if (volcanic && regionalHills && regionalGround && plan.defense && hillCliff >= 0 &&
+      spec.shoreRoads && !spec.stages && Math.max(width, height) <= 120) {
+    const bases = plan.defense.bases;
     const gates = bases.flatMap(base => base.gates);
     const rimClearance = (p: Point2) => Math.min(
       p.x - 3, width - 3 - p.x, p.y - 3, height - 3 - p.y,
@@ -588,6 +593,25 @@ export function compileWorldSurface(
   }
   const redstoneTalus = volcanic && regionalHills && regionalGround && Math.max(width, height) <= 120
     ? planRedstoneTalus(state, spec, plan, structures.pools, objectivePad) : [];
+  const redstoneWaysides = volcanic && regionalHills && regionalGround && defense &&
+    spec.shoreRoads && !spec.stages && Math.max(width, height) <= 120
+    ? planRedstoneWaysides(state, spec, plan, structures, objectivePad) : [];
+  const redstoneCliffFinish = volcanic && regionalHills && regionalGround && defense &&
+    spec.shoreRoads && !spec.stages && Math.max(width, height) <= 120
+    ? finishRedstoneCliffs(width, height, terrainLevel, p => Math.min(
+        ...plan.routes.map(route => routeEdgeDistance(p, route) - 1.65),
+        ...defense.bases.map(base => -areaDistance(base.bounds, p)),
+        ...defense.bases.flatMap(base => base.gates.map(gate => segmentDistance(p, gate.top, gate.landing) - 3.3)),
+        ...structures.pools.map(pool => -areaDistance(pool.outline ?? pool.bounds, p) - 3),
+        ...redstoneTalus.map(patch => Math.hypot(p.x - patch.center.x, p.y - patch.center.y) - 3.8),
+        ...redstoneWaysides.map(site => Math.min(
+          Math.hypot(p.x - site.center.x, p.y - site.center.y) - 4.2,
+          segmentDistance(p, site.join, site.center) - 2.3)),
+        objectivePad ? Math.hypot(p.x - objectivePad.center.x, p.y - objectivePad.center.y) - objectivePad.radius - 1
+          : Infinity,
+      )) : undefined;
+  for (const { area, level } of redstoneCliffFinish?.edits ?? [])
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level, cliffSet: hillCliff } });
   if (defense) verifyDefenseGround(defense,state);
   const dryFloorSlot = sets[0].textures.indexOf(volcanic ? "RedstoneRough" : "AgriaRock");
   const rooms = structures.chambers.flatMap((room) => {
@@ -1042,6 +1066,7 @@ export function compileWorldSurface(
       ...(defense?.materials ?? []).filter(supported),
       ...pocketPaint,
       ...redstoneTalusPaint(redstoneTalus).filter(supported),
+      ...redstoneWaysidePaint(redstoneWaysides).filter(supported),
       ...poolMaterial(structures.pools, bed).filter(supported),
     ]);
     // Material strokes modify the final masks. Report totals from those same bytes.
@@ -1055,8 +1080,9 @@ export function compileWorldSurface(
     textureBanks.flatMap(({ layers }) => layers.filter((l) => l.maskWeight > 0).map((l) => l.id)),
   );
   return {
-    files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, redstoneTalus,
+    files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, redstoneTalus, redstoneWaysides, redstoneCliffFinish,
     regionalHills: regionalHills?.features,
+    reliefSelection: regionalHills?.selection,
     objectivePad: regionalHills ? objectivePad : undefined,
     naturalEscarpments: escarpments && {
       before: escarpments.before, after: escarpments.after, edits: escarpments.edits,
