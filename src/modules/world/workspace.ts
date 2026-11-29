@@ -38,6 +38,7 @@ import {
   waterOperations,
 } from "./structures.js";
 import { loadMissionPlugin } from "./plugin.js";
+import { compareWorldArchives } from "./archiveReplay.js";
 import { mergeWorldComponents } from "./rebuild.js";
 import { defineMissionPack, type MissionPack } from "../../mission-sdk.js";
 import { planDefenseLayout, type defenseBrief } from "./defenseLayout.js";
@@ -1031,6 +1032,55 @@ export class WorldWorkspace {
     } catch (error) {
       await fs.rm(attempt, { recursive: true, force: true });
       throw error;
+    }
+  }
+  async replayArchive(archive: string, signal?: AbortSignal) {
+    if (!/\.sc2map$/i.test(archive)) throw Error("WORLD_REPLAY_EXPECTED_MAP");
+    const source = this.workspace.resolveUserPath(archive);
+    const bytes = await fs.readFile(source);
+    const sourceRevision = digest(bytes);
+    const root = this.root();
+    const plans = await fs.readdir(root, { withFileTypes: true }).catch((error) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    let planId: string | undefined;
+    for (const entry of plans) {
+      if (!entry.isDirectory() || !/^[a-f0-9]{64}$/.test(entry.name)) continue;
+      signal?.throwIfAborted();
+      const receipt = await this.verify(entry.name, sourceRevision).catch((error) => {
+        if (error.message === "WORLD_REVISION_NOT_FOUND") return undefined;
+        throw error;
+      });
+      if (!receipt || receipt.rebuild) continue;
+      planId = entry.name;
+      break;
+    }
+    if (!planId) throw Error("WORLD_REPLAY_GENERATOR_RECEIPT_NOT_FOUND");
+    const built = await this.build(planId, "terrain", signal);
+    const scratch = await fs.mkdtemp(path.join(root, "replay-"));
+    try {
+      const baseline = path.join(scratch, "source.SC2Map");
+      await fs.writeFile(baseline, bytes);
+      const { map } = this.providers();
+      const sourceDir = path.join(scratch, "source");
+      const builtDir = path.join(scratch, "generated");
+      await map.import(this.key(baseline), this.key(sourceDir), false);
+      await map.import(built.archive, this.key(builtDir), false);
+      const comparison = await compareWorldArchives(sourceDir, builtDir);
+      if (digest(await fs.readFile(source)) !== sourceRevision)
+        throw Error("WORLD_REPLAY_SOURCE_CHANGED");
+      return {
+        planId,
+        source: this.key(source),
+        sourceRevision,
+        archive: built.archive,
+        revision: built.revision,
+        archiveBytesEqual: sourceRevision === built.revision,
+        ...comparison,
+      };
+    } finally {
+      await fs.rm(scratch, { recursive: true, force: true });
     }
   }
   async rebuild(args: {

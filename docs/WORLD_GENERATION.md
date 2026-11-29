@@ -73,6 +73,16 @@ receipts. It pins the saved height, cliff and cell-flag bytes. For an as-built
 briefing with object positions, sample the exported map and call
 `world.tactical_scheme` on that survey.
 
+To test a generated map directly from an archive, call
+`world.replay_archive` with `{"archive":"MyMap.SC2Map"}`. It looks up the
+archive SHA-256 in the workspace's generated build receipts and reruns the
+saved plan. Keep the original build receipt and plan in the same workspace.
+The result compares the packed height and cliff data, ramps, texture slots
+and masks, and placed doodads. It reports archive-byte equality separately
+and leaves the input archive intact. Replay requires a matching generated
+build receipt and a plan compatible with the current generator and installed
+inputs.
+
 The packed candidate includes a 256×256 minimap. The default terrain
 overview uses the texture masks, relief and basins of the compiled world.
 Pass `minimap: "native"` to `world.build` to use a verified full-map export

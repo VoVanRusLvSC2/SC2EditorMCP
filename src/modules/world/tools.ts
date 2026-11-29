@@ -90,6 +90,15 @@ export function registerWorldTools(
     (a, context) => response(world.build(a.planId, a.minimap, context.mcpReq.signal)),
   );
   server.registerTool(
+    "world.replay_archive",
+    {
+      description:
+        "Resolve a previously generated SC2Map by its saved workspace receipt, rerun its world plan, and compare packed terrain, ramps, textures and doodads. Returns a new archive and leaves the source unchanged.",
+      inputSchema: z.object({ archive: z.string().min(1).max(512) }).strict(),
+    },
+    (a, context) => response(world.replayArchive(a.archive, context.mcpReq.signal)),
+  );
+  server.registerTool(
     "world.rebuild",
     {
       description:
