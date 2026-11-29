@@ -2,6 +2,7 @@ import { areaDistance, cliffRowsFromCells, connectedCliffCells, segmentDistance,
 import type { Point2 } from "../terrain/types.js";
 import { poolOverlaps } from "./campaignPools.js";
 import { farmClearance } from "./agriaPlanting.js";
+import { shapeCliffFootprint } from "./cliffFootprint.js";
 import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
 import type { regionalObjectivePad } from "./regionalObjective.js";
 import type { Structures } from "./structures.js";
@@ -41,16 +42,10 @@ export function planAgriaForestCrests(spec: WorldSpec, layout: WorldLayout, stru
   const bases = layout.defense?.bases ?? [];
   const gates = bases.flatMap(base => base.gates);
   const available: Point2[] = [];
-  for (let y = 5; y < height - 4; y += 2) for (let x = 5; x < width - 4; x += 2) {
+  const fitShoulder = new Set<string>();
+  for (let y = 3; y < height - 2; y += 2) for (let x = 3; x < width - 2; x += 2) {
     const p = { x, y };
-    const edge = 1 + .31 * valueNoise(x / 9.5, y / 9.5, seed + 1) + .17 * valueNoise(x / 3.9, y / 3.9, seed + 2);
-    const wooded = headlands.some(({ origin, alongY, at, across, reach, breadth, shear }) => {
-      const along = (alongY ? y - origin.y : x - origin.x) - at;
-      const cross = (alongY ? x - origin.x : y - origin.y) - across - along * shear;
-      return Math.hypot(along / reach, cross / breadth) < edge;
-    });
-    if (!wooded ||
-        layout.routes.some(road => routeEdgeDistance(p, road) < 4.1) ||
+    if (layout.routes.some(road => routeEdgeDistance(p, road) < 4.1) ||
         bases.some(base => areaDistance(base.bounds, p) > -4.4) ||
         gates.some(gate => segmentDistance(p, gate.top, gate.landing) < 6.2) ||
         structures.pools.some(pool => poolOverlaps(pool, p, 3.7)) ||
@@ -61,18 +56,28 @@ export function planAgriaForestCrests(spec: WorldSpec, layout: WorldLayout, stru
       const level = levelAt(x + dx, y + dy);
       return level !== 1 && level !== 2;
     }))) continue;
-    available.push(p);
+    fitShoulder.add(key(x, y));
+    if (x < 5 || y < 5 || x >= width - 4 || y >= height - 4) continue;
+    const edge = 1 + .31 * valueNoise(x / 9.5, y / 9.5, seed + 1) + .17 * valueNoise(x / 3.9, y / 3.9, seed + 2);
+    if (headlands.some(({ origin, alongY, at, across, reach, breadth, shear }) => {
+      const along = (alongY ? y - origin.y : x - origin.x) - at;
+      const cross = (alongY ? x - origin.x : y - origin.y) - across - along * shear;
+      return Math.hypot(along / reach, cross / breadth) < edge;
+    })) available.push(p);
   }
-  const foothills = new Set(available.map(p => key(p.x, p.y)));
   const fronts = connectedCliffCells(available).filter(points => points.length >= 32)
     .sort((a, b) => b.length - a.length);
   const crests = [];
-  for (const front of fronts.slice(0, 4)) {
-    const crown = front.filter(({ x, y }) => gridRing.every(dx => gridRing.every(dy => foothills.has(key(x + dx, y + dy)))));
+  for (const raw of fronts.slice(0, 4)) {
+    const foothills = new Map(raw.map(p => [key(p.x, p.y), p]));
+    const crown = raw.filter(({ x, y }) => gridRing.every(dx => gridRing.every(dy => foothills.has(key(x + dx, y + dy)))));
     const shelves = connectedCliffCells(crown).filter(points => points.length >= 13)
       .sort((a, b) => b.length - a.length);
     if (!shelves.length) continue;
-    const canopy = shelves.slice(0, 3).flat();
+    const canopy = shelves.slice(0, 3).flatMap(shelf => shapeCliffFootprint(shelf, seed + 13));
+    const shoulder = new Set(canopy.flatMap(({ x, y }) =>
+      gridRing.flatMap(dx => gridRing.map(dy => foothills.get(key(x + dx, y + dy))!))));
+    const front = shapeCliffFootprint(raw, seed + 8, { keep: shoulder, canGrow: p => fitShoulder.has(key(p.x, p.y)) });
     crests.push({ cells: front.length, canopyCells: canopy.length,
       rows: cliffRowsFromCells(front), crown: cliffRowsFromCells(canopy) });
   }

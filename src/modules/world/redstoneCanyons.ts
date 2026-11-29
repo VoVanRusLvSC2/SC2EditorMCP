@@ -1,6 +1,7 @@
 import { areaDistance, cliffRowsFromCells, connectedCliffCells, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { poolWaterAreas, type CampaignPool } from "./campaignPools.js";
+import { shapeCliffFootprint } from "./cliffFootprint.js";
 import { seedFor, type WorldSpec } from "./plan.js";
 
 const axes = [[-2, 0], [2, 0], [0, -2], [0, 2]] as const;
@@ -35,7 +36,8 @@ export function planRedstoneCanyons(
       field.filter(p => reserve.rows.some(row => areaDistance(row, p) > 0)).length >= Math.max(34, reserve.cells * .42),
   }));
   fields.sort((a, b) => Number(b.carriesMainCanyon) - Number(a.carriesMainCanyon) || b.field.length - a.field.length);
-  const cuts = fields.slice(0, 4).map(({ field, carriesMainCanyon }) => {
+  const cuts = fields.slice(0, 4).map(({ field: raw, carriesMainCanyon }) => {
+    const field = shapeCliffFootprint(raw, seed + 2);
     const centroid = field.reduce((point, p) => ({
       x: point.x + p.x / field.length, y: point.y + p.y / field.length,
     }), { x: 0, y: 0 });

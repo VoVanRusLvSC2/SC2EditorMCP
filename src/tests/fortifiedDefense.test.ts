@@ -8,7 +8,7 @@ import {
 } from "../modules/document/codecs/flatTerrainFactory.js";
 import { editNativeGeometry } from "../modules/terrain/nativeGeometry.js";
 import { parseState } from "../modules/terrain/operations.js";
-import { areaDistance, polylineDistance, segmentDistance } from "../modules/terrain/geometry.js";
+import { areaDistance, connectedCliffCells, polylineDistance, segmentDistance } from "../modules/terrain/geometry.js";
 
 import { roundRoadTurns, selectCentralRoad, shapeCentralRoad } from "../modules/world/centralRoad.js";
 import { campaignPoolShape, poolDepth, poolOverlaps, poolWaterAreas } from "../modules/world/campaignPools.js";
@@ -23,6 +23,7 @@ import { planNaturalEscarpments } from "../modules/world/naturalEscarpments.js";
 import { sculptRegionalDryFloors } from "../modules/world/regionalRelief.js";
 import { sculptVolcanicLowlands } from "../modules/world/volcanicLowlands.js";
 import { planRedstoneCanyons } from "../modules/world/redstoneCanyons.js";
+import { shapeCliffFootprint } from "../modules/world/cliffFootprint.js";
 import { agriaHabitat } from "../modules/world/agriaHabitat.js";
 import { agriaPlanting } from "../modules/world/agriaPlanting.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
@@ -354,6 +355,32 @@ test("Redstone canyon floors stamp a separate native layer beyond roads and whol
     if (Math.abs(y - road) < 3 || liquid.some(area => areaDistance(area, { x, y }) >= 0))
       assert.equal(level(x, y), 1);
   }
+});
+
+test("Cliff recesses break broad terrain footprints without dividing the floor", () => {
+  const footprint = Array.from({ length: 200 }, (_, i) => ({
+    x: 9 + 2 * (i % 20), y: 9 + 2 * Math.floor(i / 20),
+  }));
+  const shaped = shapeCliffFootprint(footprint, 319);
+  assert.deepEqual(shaped, shapeCliffFootprint(footprint, 319));
+  assert.equal(connectedCliffCells(shaped).length, 1);
+  assert.ok(shaped.length >= footprint.length * .86 && shaped.length < footprint.length);
+  const north = new Set(shaped.filter(point => point.y === 27).map(point => point.x));
+  assert.ok(north.has(9) && north.has(47));
+  let run = 0;
+  for (let x = 9; x <= 47; x += 2) {
+    run = north.has(x) ? run + 2 : 0;
+    assert.ok(run < 18);
+  }
+  const spine = footprint.filter(point => point.y <= 11);
+  const narrow = shapeCliffFootprint(spine, 319);
+  assert.equal(connectedCliffCells(narrow).length, 1);
+  assert.ok(narrow.length < spine.length);
+  const shoulders = shapeCliffFootprint(footprint, 319, {
+    keep: new Set(footprint), canGrow: point => point.y === 29,
+  });
+  assert.ok(footprint.every(point => shoulders.includes(point)));
+  assert.ok(shoulders.some(point => point.y === 29));
 });
 
 test("Natural escarpments break long walls and keep summit shoulders clear of a road", () => {
