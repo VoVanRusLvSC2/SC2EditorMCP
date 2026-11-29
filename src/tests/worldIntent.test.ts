@@ -11,7 +11,7 @@ import { compileWorldIntent, worldIntent } from "../modules/world/intent.js";
 import { StyleCatalog } from "../modules/placement/styleCatalog.js";
 import { fitsAgriaHabitat, selectDecorCoverage } from "../modules/world/decorCoverage.js";
 import { readDecorEvidence } from "../modules/placement/decorEvidence.js";
-import { segmentDistance } from "../modules/terrain/geometry.js";
+import { areaDistance, segmentDistance } from "../modules/terrain/geometry.js";
 import { resolveSharedPalette } from "../modules/world/palettes.js";
 import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
@@ -157,6 +157,8 @@ test("a compact mission lengthens narrow basins without moving its high-ground b
     for (const row of crest.crown) for (let x = row.minX + 1; x < row.maxX; x += 2) {
       const point = { x, y: row.minY + 1 };
       assert.equal(state.heights.mask(point.x, point.y) & 255, 3);
+      for (const dx of [-2, 0, 2]) for (const dy of [-2, 0, 2])
+        assert.ok(crest.rows.some(shoulder => areaDistance(shoulder, { x: point.x + dx, y: point.y + dy }) > 0));
       assert.ok(layout.routes.every(route => routeEdgeDistance(point, route) > 3));
       assert.ok(structures.pools.every(pool => !poolOverlaps(pool, point, 3)));
     }

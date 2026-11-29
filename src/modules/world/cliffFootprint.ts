@@ -5,7 +5,12 @@ const key = (x: number, y: number) => x + "/" + y;
 const normals = [[-2, 0], [2, 0], [0, -2], [0, 2]] as const;
 
 type Edge = { normal: typeof normals[number]; fixed: number; start: number; end: number };
-type CliffFootprintLimits = { keep?: ReadonlySet<Point2>; canGrow?: (point: Point2) => boolean; toward?: Point2 };
+type CliffFootprintLimits = {
+  keep?: ReadonlySet<Point2>;
+  canGrow?: (point: Point2) => boolean;
+  allowsRecess?: (points: readonly Point2[]) => boolean;
+  toward?: Point2;
+};
 
 function longEdges(cells: ReadonlyMap<string, Point2>) {
   const edges: Edge[] = [];
@@ -38,7 +43,9 @@ function longEdges(cells: ReadonlyMap<string, Point2>) {
 
 /** Break long grid-aligned sides with tapered recesses while the destination
  * is still a connected footprint of native two-unit cells. */
-export function shapeCliffFootprint(points: Point2[], seed: number, { keep, canGrow, toward }: CliffFootprintLimits = {}) {
+export function shapeCliffFootprint(points: Point2[], seed: number,
+  { keep, canGrow, allowsRecess, toward }: CliffFootprintLimits = {},
+) {
   let cells = new Map(points.map(point => [key(point.x, point.y), point]));
   const minimum = Math.max(12, Math.ceil(points.length * .86));
   const budget = Math.min(14, Math.ceil(points.length / 30));
@@ -68,7 +75,8 @@ export function shapeCliffFootprint(points: Point2[], seed: number, { keep, canG
         if (back.every(along => cells.has(inward(along, 1))) && !removed.some(id => keep?.has(cells.get(id)!))) {
           const next = new Map(cells);
           for (const id of removed) next.delete(id);
-          if (next.size >= minimum && connectedCliffCells(next.values()).length === 1) {
+          if (next.size >= minimum && connectedCliffCells(next.values()).length === 1 &&
+              (!allowsRecess || allowsRecess([...next.values()]))) {
             accepted = next;
             break;
           }

@@ -243,6 +243,8 @@ The forest shelves and compact Redstone canyon beds break long straight
 edges with seeded recesses. Forest shoulders can also grow small spurs where
 there is room. Shaping keeps the footprint connected and respects the road,
 base and water reservations.
+When a forest shoulder recedes, the upper shelf can follow it. The fit
+retains the connected crown and the lower collar supporting its cliff mesh.
 
 Compact Agria woodland fits more canopy trees into established groves with
 varied crown sizes. Narrow clearings can carry smaller crop parcels with

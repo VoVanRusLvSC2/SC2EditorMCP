@@ -10,6 +10,22 @@ import type { Structures } from "./structures.js";
 const key = (x: number, y: number) => x + "/" + y;
 const gridRing = [-2, 0, 2];
 
+function supportedCrown({ x, y }: Point2, foothills: ReadonlySet<string>) {
+  return gridRing.every(dx => gridRing.every(dy => foothills.has(key(x + dx, y + dy))));
+}
+
+function fitForestShelves(foothills: readonly Point2[], crowns: Point2[][]) {
+  const support = new Set(foothills.map(p => key(p.x, p.y)));
+  const fitted: Point2[] = [];
+  for (const crown of crowns) {
+    const supported = crown.filter(p => supportedCrown(p, support));
+    if (supported.length < Math.max(13, Math.ceil(crown.length * .87)) ||
+        connectedCliffCells(supported).length !== 1) return;
+    fitted.push(...supported);
+  }
+  return fitted;
+}
+
 function forestHeadlands(bounds: NonNullable<WorldSpec["playableBounds"]>, seed: number) {
   const { left, right, bottom, top } = bounds;
   const edges = [
@@ -69,15 +85,19 @@ export function planAgriaForestCrests(spec: WorldSpec, layout: WorldLayout, stru
     .sort((a, b) => b.length - a.length);
   const crests = [];
   for (const raw of fronts.slice(0, 4)) {
-    const foothills = new Map(raw.map(p => [key(p.x, p.y), p]));
-    const crown = raw.filter(({ x, y }) => gridRing.every(dx => gridRing.every(dy => foothills.has(key(x + dx, y + dy)))));
+    const foothills = new Set(raw.map(p => key(p.x, p.y)));
+    const crown = raw.filter(p => supportedCrown(p, foothills));
     const shelves = connectedCliffCells(crown).filter(points => points.length >= 13)
       .sort((a, b) => b.length - a.length);
     if (!shelves.length) continue;
-    const canopy = shelves.slice(0, 3).flatMap(shelf => shapeCliffFootprint(shelf, seed + 13));
-    const shoulder = new Set(canopy.flatMap(({ x, y }) =>
-      gridRing.flatMap(dx => gridRing.map(dy => foothills.get(key(x + dx, y + dy))!))));
-    const front = shapeCliffFootprint(raw, seed + 8, { keep: shoulder, canGrow: p => fitShoulder.has(key(p.x, p.y)) });
+    const crowns = shelves.slice(0, 3).map(shelf => shapeCliffFootprint(shelf, seed + 13));
+    // Set the upper lip back as needed when the lower face recedes. Each
+    // surviving shelf retains a connected crown and a complete native collar.
+    const front = shapeCliffFootprint(raw, seed + 8, {
+      allowsRecess: points => fitForestShelves(points, crowns) !== undefined,
+      canGrow: p => fitShoulder.has(key(p.x, p.y)),
+    });
+    const canopy = fitForestShelves(front, crowns)!;
     crests.push({ cells: front.length, canopyCells: canopy.length,
       rows: cliffRowsFromCells(front), crown: cliffRowsFromCells(canopy) });
   }
