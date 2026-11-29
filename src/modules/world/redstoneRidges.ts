@@ -12,11 +12,16 @@ type Route = WorldLayout["routes"][number];
 export type RedstoneRidge = {
   role: "canyon" | "buttress" | "mesa" | "summit";
   base?: string;
+  reserved?: true;
   center: Point2;
   rows: Row[];
   cells: number;
   crown?: { rows: Row[]; cells: number };
 };
+
+type CompactRidgeStep =
+  | { stage: "reserve" }
+  | { stage: "finish"; ridges: readonly RedstoneRidge[]; nativeLevel: (x: number, y: number) => number };
 
 const axes = [{ x: -1, y: 0 }, { x: 1, y: 0 }, { x: 0, y: -1 }, { x: 0, y: 1 }];
 const distance = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -42,7 +47,7 @@ export function redstoneRidges(
   spec: WorldSpec, layout: WorldLayout, pools: CampaignPool[],
   levelAt: (x: number, y: number) => number,
   objectivePad?: ReturnType<typeof regionalObjectivePad>,
-  compact?: { ridges: readonly RedstoneRidge[]; nativeLevel: (x: number, y: number) => number },
+  compact?: CompactRidgeStep,
 ): RedstoneRidge[] {
   const { bases, central } = layout.defense!;
   const { left, right, bottom, top } = spec.playableBounds ??
@@ -118,7 +123,7 @@ export function redstoneRidges(
   }
 
   const centralRoad = layout.routes[central];
-  if (compact) return fitCompactRidges(compact.ridges, compact.nativeLevel);
+  if (compact) return fitCompactRidges(compact);
 
   const result: RedstoneRidge[] = [];
   if (centralRoad && centralRoad.length >= 20) {
@@ -178,9 +183,9 @@ export function redstoneRidges(
   }
   return result;
 
-  // These additions fit against the finished heightfield, after the main
-  // valley and its graded road approaches have been decided.
-  function fitCompactRidges(existing: readonly RedstoneRidge[], nativeLevel: (x: number, y: number) => number) {
+  function fitCompactRidges(step: CompactRidgeStep) {
+    const existing = step.stage === "finish" ? step.ridges : [];
+    const nativeLevel = step.stage === "finish" ? step.nativeLevel : levelAt;
     const additions: RedstoneRidge[] = [];
     for (const ridge of existing) for (const row of ridge.rows)
       for (let x = row.minX + 1; x < row.maxX; x += 2) reserved.push({ x, y: row.minY + 1 });
@@ -243,13 +248,47 @@ export function redstoneRidges(
         keep, maxStraightRun: 12, canGrow: accepts,
       }) };
     };
+    const clearPads = (p: Point2) =>
+      (!objectivePad || distance(p, objectivePad.center) >= objectivePad.radius + 3) &&
+      bases.every(base => areaDistance(base.bounds, p) < -2.5 &&
+        base.minerals.every(mineral => distance(p, mineral) >= 4.5));
+    const solidShoulder = (p: Point2, tier: number) =>
+      p.x >= 3 && p.x <= spec.width - 3 && p.y >= 3 && p.y <= spec.height - 3 &&
+      [-3, -1, 1, 3].every(dx => [-3, -1, 1, 3].every(dy => nativeLevel(p.x + dx, p.y + dy) === tier));
+    const crownedMesa = ({ cells, high }: NonNullable<ReturnType<typeof fitMesa>>): RedstoneRidge => ({
+      ...record(cells, "mesa"), crown: { rows: cliffRowsFromCells(high), cells: high.length },
+    });
+    const fitClearMesa = (accepts: (p: Point2) => boolean, interiorMinimum = 6) => {
+      const search = (margin: number) => fitMesa(margin, p =>
+        fits(p, margin) && clearPads(p) && solidShoulder(p, 1) && accepts(p), true);
+      const interior = search(0);
+      // An outer row of the lower collar may use the non-playable margin.
+      const edge = !interior || interior.high.length < interiorMinimum ? search(-1) : undefined;
+      return edge && (!interior || edge.high.length > interior.high.length) ? edge : interior;
+    };
+    if (step.stage === "reserve") {
+      // Commit the two-tier landforms before smaller hollows and terraces
+      // divide the remaining ground.
+      // These forms are installed after graded ground. Leave the full
+      // native synchronization halo outside the defended and objective pads.
+      const clearReserve = (p: Point2) =>
+        (!objectivePad || distance(p, objectivePad.center) >= objectivePad.radius + 4.5) &&
+        bases.every(base => areaDistance(base.bounds, p) < -4.5) &&
+        (layout.regionalMassif?.rows ?? []).every(row => areaDistance(row, p) < -2);
+      const first = fitClearMesa(clearReserve, 8);
+      if (!first || first.high.length < 7) return additions;
+      const lead = crownedMesa(first);
+      additions.push({ ...lead, reserved: true });
+      const companion = fitClearMesa(p => distance(p, lead.center) >= 18 && clearReserve(p));
+      if (companion && companion.high.length >= 6) additions.push({ ...crownedMesa(companion), reserved: true });
+      return additions;
+    }
     if (!existing.some(ridge => ridge.crown)) {
       // Both tiers stay on native cells. If the playable strip is too narrow,
       // the lower talus may extend to the unused side of the boundary.
       const interior = fitMesa(3);
       const mesa = interior && interior.high.length >= 6 ? interior : fitMesa(-3) ?? interior;
-      if (mesa) additions.push({ ...record(mesa.cells, "mesa"),
-        crown: { rows: cliffRowsFromCells(mesa.high), cells: mesa.high.length } });
+      if (mesa) additions.push(crownedMesa(mesa));
     }
 
     // On a tight map the sampled axes above can miss the wedge between roads.
@@ -291,29 +330,12 @@ export function redstoneRidges(
     }
     const peaks = [...existing, ...additions].filter(ridge => ridge.crown).map(ridge => ridge.center);
     const nearPeak = (p: Point2) => peaks.some(peak => distance(peak, p) < 15);
-    const clearPads = (p: Point2) =>
-      (!objectivePad || distance(p, objectivePad.center) >= objectivePad.radius + 3) &&
-      bases.every(base => areaDistance(base.bounds, p) < -2.5 &&
-        base.minerals.every(mineral => distance(p, mineral) >= 4.5));
-    const solidShoulder = (p: Point2, tier: number) =>
-      p.x >= 3 && p.x <= spec.width - 3 && p.y >= 3 && p.y <= spec.height - 3 &&
-      [-3, -1, 1, 3].every(dx => [-3, -1, 1, 3].every(dy => nativeLevel(p.x + dx, p.y + dy) === tier));
-
-    // Fit a separate mesa in an open strip where there is room for both
-    // cliff tiers and the lower mesh joins. Keep it away from the main peak.
-    const fitSeparateMesa = (margin: number) =>
-      fitMesa(margin, p => fits(p, margin) && !nearPeak(p) && clearPads(p) && solidShoulder(p, 1), true);
-    const interiorMesa = fitSeparateMesa(0);
-    // The outermost lower cells can use the unused side of the view
-    // boundary when the summit and its approaches still fit inside.
-    const edgeMesa = !interiorMesa || interiorMesa.high.length < 6 ? fitSeparateMesa(-1) : undefined;
-    const secondMesa = edgeMesa && (!interiorMesa || edgeMesa.high.length > interiorMesa.high.length)
-      ? edgeMesa : interiorMesa;
-    if (secondMesa && secondMesa.high.length >= 4) {
-      const ridge = record(secondMesa.cells, "mesa");
-      additions.push({ ...ridge, crown: {
-        rows: cliffRowsFromCells(secondMesa.high), cells: secondMesa.high.length,
-      } });
+    // A finishing pass can use gaps that remain after the reserved ridges,
+    // existing foothills and playable approaches have been shaped.
+    const gapMesa = fitClearMesa(p => !nearPeak(p));
+    if (gapMesa && gapMesa.high.length >= 4) {
+      const ridge = crownedMesa(gapMesa);
+      additions.push(ridge);
       peaks.push(ridge.center);
     }
 

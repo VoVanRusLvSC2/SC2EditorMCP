@@ -270,12 +270,15 @@ around the beds and their entrances. The massif must retain a connected
 center and sufficient area. Where measured space permits,
 a water tank or irrigation fixture marks the edge of the field
 access. Compact Redstone scenes fit broadened canyon shoulders where the
-terrain can support an upper summit with a complete lower collar. On maps
-up to 96 cells with fitted shore roads, the finished terrain can support a
-separate shorter mesa or an upper crown on an existing rock shoulder. The
-planner leaves space between peaks and rejects upper footprints with long
-straight faces. Full cliff skirts stay clear of routes, ramps, lava, mineral
-lines and defended or objective pads.
+terrain can support an upper summit with a complete lower collar. On 80- to
+96-cell maps with fitted shore roads, the surface reserves up to two separated
+two-tier mesas after the main canyons and before smaller terraces and hollow
+floors. It uses the fitted routes, gates, lava, mineral lines and objective
+pads as constraints. After grading and shaping the other ridges, it installs
+the reserved mesas whose full cliff skirts still clear the canyon floors and
+existing crowns. The finishing pass can also fit a shorter mesa or an upper
+crown on an existing rock shoulder. The planner rejects upper footprints
+with long straight faces.
 Broken rock edging and talus follow the finished native cliff feet.
 On smaller fortified Redstone sites, the landmark recipe can fall back to
 smaller local rock models when the usual volcanic formation exceeds the

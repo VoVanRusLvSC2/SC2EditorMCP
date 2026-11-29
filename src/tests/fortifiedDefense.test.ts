@@ -178,7 +178,7 @@ test("Redstone joins base decks to natural rock and carves the main road between
   const fullViewport = { ...compact, playableBounds: { left: 0, right: compact.width,
     bottom: 0, top: compact.height } };
   redstoneRidges(fullViewport, smaller, pools, () => 1, undefined, {
-    ridges: [],
+    stage: "finish", ridges: [],
     nativeLevel(x, y) {
       assert.ok(x >= 0 && x <= compact.width && y >= 0 && y <= compact.height, "native collar stays on the map");
       return 1;

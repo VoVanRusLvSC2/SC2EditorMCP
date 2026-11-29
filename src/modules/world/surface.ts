@@ -10,7 +10,7 @@ import { naturalBoundarySampler } from "./naturalTransitions.js";
 import { verifyDefenseGround } from "./defenseCheck.js";
 import { basinWaterHeight, poolMaterial, poolWaterAreas } from "./campaignPools.js";
 import { planDefenseLayout, worldDefenseBrief } from "./defenseLayout.js";
-import { redstoneRidges } from "./redstoneRidges.js";
+import { redstoneRidges, type RedstoneRidge } from "./redstoneRidges.js";
 import { regionalRelief, sculptRegionalDryFloors } from "./regionalRelief.js";
 import { planRegionalOutcrops, planRegionalRanges, planRegionalUplands, planValleyWall } from "./regionalRanges.js";
 import { planRedstoneTalus, redstoneTalusPaint } from "./redstoneDressing.js";
@@ -336,6 +336,14 @@ export function compileWorldSurface(
       });
   const hillCliff = campaign?.zones[0].cliffSet ?? -1;
   const terrainLevel = (x: number, y: number) => state.heights.mask(x, y) & 255;
+  const paintVolcanicRidges = (ridges: readonly RedstoneRidge[]) => {
+    for (const ridge of ridges) {
+      for (const area of ridge.rows)
+        editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
+      for (const area of ridge.crown?.rows ?? [])
+        editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: 0 } });
+    }
+  };
   const fitCanyons = () => volcanic && regionalHills && hillCliff >= 0 && spec.shoreRoads && !spec.stages &&
     Math.max(width, height) <= 120
     ? planRedstoneCanyons(spec, structures.pools, regionalHills.rangeClearance, terrainLevel, plan.regionalMassif)
@@ -348,6 +356,9 @@ export function compileWorldSurface(
   if (massifRows.length && canyons) canyons = fitCanyons();
   for (const cut of canyons?.cuts ?? []) for (const area of cut.rows)
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 0, cliffSet: hillCliff } });
+  const reservedRidges = volcanic && regionalHills && regionalGround && hillCliff >= 0 && spec.shoreRoads &&
+    !spec.stages && Math.min(width, height) >= 80 && Math.max(width, height) <= 96
+    ? redstoneRidges(spec, plan, structures.pools, terrainLevel, objectivePad, { stage: "reserve" }) : [];
   const agriaForestCrests = region === "Agria" && regionalHills && regionalGround && hillCliff >= 0 &&
     spec.shoreRoads && !spec.stages && Math.max(width, height) <= 120
     ? planAgriaForestCrests(spec, plan, structures, terrainLevel, objectivePad) : [];
@@ -460,10 +471,7 @@ export function compileWorldSurface(
     !structures.facility.grounds.length && !structures.facility.spaces.length && !defense?.access;
   const ridges = naturalVolcanicRidges ?
     redstoneRidges(spec, plan, structures.pools, regionalLevel, objectivePad) : [];
-  for (const ridge of ridges) for (const area of ridge.rows)
-    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
-  for (const ridge of ridges) for (const area of ridge.crown?.rows ?? [])
-    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: 0 } });
+  paintVolcanicRidges(ridges);
   const regionalRanges = regionalHills && hillCliff >= 0 ? planRegionalRanges([
     ...raisedTerraces,
     ...(campaign?.features ?? []).filter(feature => feature.form !== "ravine" && feature.strokes.length)
@@ -533,13 +541,8 @@ export function compileWorldSurface(
   let volcanicRims;
   if (naturalVolcanicRidges && spec.shoreRoads && Math.max(width, height) <= 96) {
     const compactRidges = redstoneRidges(spec, plan, structures.pools, regionalLevel, objectivePad,
-      { ridges, nativeLevel: terrainLevel });
-    for (const ridge of compactRidges) {
-      for (const area of ridge.rows)
-        editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
-      for (const area of ridge.crown?.rows ?? [])
-        editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: 0 } });
-    }
+      { stage: "finish", ridges, nativeLevel: terrainLevel });
+    paintVolcanicRidges(compactRidges);
     ridges.push(...compactRidges);
     const bases = plan.defense!.bases;
     const gates = bases.flatMap(base => base.gates);
@@ -559,6 +562,22 @@ export function compileWorldSurface(
     for (const { area, level } of volcanicRims.edits)
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level, cliffSet: 0 } });
   }
+  const fittedReserves = reservedRidges.filter(ridge => {
+    if (ridges.some(other => other.crown &&
+        Math.hypot(other.center.x - ridge.center.x, other.center.y - ridge.center.y) < 16)) return false;
+    // Recheck the full lower skirt against the finished native ground.
+    // A mixed level-one and level-two shoulder can support the mesa,
+    // provided it joins neither a canyon floor nor an existing upper crown.
+    for (const row of ridge.rows)
+      for (let y = row.minY - 2; y <= row.maxY + 2; y += 2)
+        for (let x = row.minX - 2; x <= row.maxX + 2; x += 2) {
+          const level = terrainLevel(x, y);
+          if (level !== 1 && level !== 2) return false;
+        }
+    return true;
+  });
+  paintVolcanicRidges(fittedReserves);
+  ridges.unshift(...fittedReserves);
   const redstoneTalus = volcanic && regionalHills && regionalGround && Math.max(width, height) <= 120
     ? planRedstoneTalus(state, spec, plan, structures.pools, objectivePad) : [];
   if (defense) verifyDefenseGround(defense,state);

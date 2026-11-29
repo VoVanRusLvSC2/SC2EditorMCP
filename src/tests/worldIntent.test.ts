@@ -281,7 +281,12 @@ test("80- and 88-cell volcanic missions keep both basins and all five ramp landi
     const state = parseState(surface.files);
     assert.ok(state.visibility);
     const peaks = surface.ridges.flatMap(ridge => ridge.crown ? [ridge.crown] : []);
-    assert.ok(peaks.length >= (seed === 419027 ? 2 : 1), "volcanic relief should use separated crowns where they fit");
+    const reservedRidges = surface.ridges.filter(ridge => ridge.reserved);
+    assert.ok(reservedRidges.some(ridge => ridge.crown!.cells >= 10), "reserve a broad native summit beside the canyons");
+    assert.ok(peaks.length >= 2);
+    for (const ridge of reservedRidges)
+      assert.ok(surface.ridges.every(other => other === ridge || !other.crown ||
+        Math.hypot(ridge.center.x - other.center.x, ridge.center.y - other.center.y) >= 16));
     for (const { role, crown } of surface.ridges) {
       if (role !== "summit" || !crown) continue;
       const dx = Math.max(...crown.rows.map(row => row.maxX)) - Math.min(...crown.rows.map(row => row.minX));
