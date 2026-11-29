@@ -121,7 +121,7 @@ export function redstoneTalusProps(patches: TalusPatch[]) {
 }
 
 export function redstoneRidgeDressing(ridge: RedstoneRidge, seed: number) {
-  const sites = ridge.rows.flatMap(row => {
+  const sites = (ridge.role === "summit" ? ridge.crown?.rows ?? [] : ridge.rows).flatMap(row => {
     const sites = [];
     const y = row.minY + .9;
     for (let x = row.minX + .9; x < row.maxX; x += 2.1) {

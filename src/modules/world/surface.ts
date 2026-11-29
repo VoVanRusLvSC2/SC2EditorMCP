@@ -532,7 +532,8 @@ export function compileWorldSurface(
     ? sculptVolcanicLowlands(state, spec, plan, structures, valleyWall, objectivePad) : undefined;
   let volcanicRims;
   if (naturalVolcanicRidges && spec.shoreRoads && Math.max(width, height) <= 96) {
-    const compactRidges = redstoneRidges(spec, plan, structures.pools, regionalLevel, objectivePad, ridges);
+    const compactRidges = redstoneRidges(spec, plan, structures.pools, regionalLevel, objectivePad,
+      { ridges, nativeLevel: terrainLevel });
     for (const ridge of compactRidges) {
       for (const area of ridge.rows)
         editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
@@ -584,7 +585,8 @@ export function compileWorldSurface(
   let regionalGroundTexels = 0;
   const crackSlot = volcanic ? sets[0].textures.indexOf("RedstoneLavaCracks") : -1;
   const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands, ...regionalOutcrops].flatMap(ridge => ridge.rows)
-    .concat(escarpments?.summits.flatMap(summit => summit.rows) ?? [],
+    .concat(ridges.filter(ridge => ridge.role === "summit").flatMap(ridge => ridge.crown?.rows ?? []),
+      escarpments?.summits.flatMap(summit => summit.rows) ?? [],
       escarpments?.edits.filter(edit => edit.level === 2).map(edit => edit.area) ?? [],
       volcanicRims?.edits.filter(edit => edit.level === 2).map(edit => edit.area) ?? [])
     .concat(valleyWall?.rows ?? [], massifRows, regionalBaseContours.flatMap(contour => contour.rows));

@@ -280,6 +280,23 @@ test("80- and 88-cell volcanic missions keep both basins and all five ramp landi
     const surface = compileWorldSurface(spec, layout, sets, landscape, structures);
     const state = parseState(surface.files);
     assert.ok(state.visibility);
+    const peaks = surface.ridges.flatMap(ridge => ridge.crown ? [ridge.crown] : []);
+    assert.ok(peaks.length >= (seed === 419027 ? 2 : 1), "volcanic relief should use separated crowns where they fit");
+    for (const { role, crown } of surface.ridges) {
+      if (role !== "summit" || !crown) continue;
+      const dx = Math.max(...crown.rows.map(row => row.maxX)) - Math.min(...crown.rows.map(row => row.minX));
+      const dy = Math.max(...crown.rows.map(row => row.maxY)) - Math.min(...crown.rows.map(row => row.minY));
+      if (dx > 2 && dy > 2) assert.ok(4 * crown.cells < dx * dy, "crowns avoid rectangular pedestals");
+    }
+    for (const { rows } of peaks) for (const row of rows)
+      for (let x = row.minX + 1; x < row.maxX; x += 2) {
+        const y = row.minY + 1;
+        assert.equal(state.heights.mask(x, y) & 255, 3);
+        assert.ok(layout.routes.every(route => routeEdgeDistance({ x, y }, route) >= 4.25));
+        assert.ok(structures.pools.every(pool => !poolOverlaps(pool, { x, y }, 3)));
+        for (const dx of [-2, 0, 2]) for (const dy of [-2, 0, 2])
+          assert.ok((state.heights.mask(x + dx, y + dy) & 255) >= 2, "upper cliff keeps its lower collar");
+      }
     for (const base of surface.defense!.bases) for (const gate of base.gates) {
       assert.equal(state.heights.mask(gate.landing.x, gate.landing.y) & 255, 1);
       assert.equal(state.visibility.raw(gate.landing.x, gate.landing.y) & 5, 0);

@@ -270,9 +270,13 @@ around the beds and their entrances. The massif must retain a connected
 center and sufficient area. Where measured space permits,
 a water tank or irrigation fixture marks the edge of the field
 access. Compact Redstone scenes fit broadened canyon shoulders where the
-terrain can support an upper summit with a complete lower collar. These
-summits stay outside lava and route reservations. Broken rock edging
-and talus follow the finished native cliff feet.
+terrain can support an upper summit with a complete lower collar. On maps
+up to 96 cells with fitted shore roads, the finished terrain can support a
+separate shorter mesa or an upper crown on an existing rock shoulder. The
+planner leaves space between peaks and rejects upper footprints with long
+straight faces. Full cliff skirts stay clear of routes, ramps, lava, mineral
+lines and defended or objective pads.
+Broken rock edging and talus follow the finished native cliff feet.
 On smaller fortified Redstone sites, the landmark recipe can fall back to
 smaller local rock models when the usual volcanic formation exceeds the
 measured clear ground. Each alternative follows the same placement checks.

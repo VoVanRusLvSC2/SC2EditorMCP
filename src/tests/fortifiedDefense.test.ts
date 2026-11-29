@@ -175,6 +175,15 @@ test("Redstone joins base decks to natural rock and carves the main road between
   const compact = { ...spec, width: 120, shoreRoads: true as const };
   const smaller = planWorld(compact);
   const withSummits = redstoneRidges(compact, smaller, pools, () => 1);
+  const fullViewport = { ...compact, playableBounds: { left: 0, right: compact.width,
+    bottom: 0, top: compact.height } };
+  redstoneRidges(fullViewport, smaller, pools, () => 1, undefined, {
+    ridges: [],
+    nativeLevel(x, y) {
+      assert.ok(x >= 0 && x <= compact.width && y >= 0 && y <= compact.height, "native collar stays on the map");
+      return 1;
+    },
+  });
   const higher = withSummits.filter(ridge => ridge.crown);
   assert.ok(higher.length > 0);
   for (const ridge of higher) for (const row of ridge.crown!.rows)
