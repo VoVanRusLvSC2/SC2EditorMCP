@@ -92,6 +92,12 @@ const oreTransfer: Recipe[] = [
   { role: "ore_transfer", scale: 1.1, focal: true,
     slots: [["WaterTank"], ["MiningBot", "MiningBotWrecked"], ["PipesStack"], ["SpacePlatformCautionLights", "Crate"]] },
 ];
+const compactOreTransfer: Recipe[] = [
+  { role: "ore_transfer", scale: .9, focal: true,
+    slots: [["MiningBotWrecked", "MiningBot"], ["Crate", "BraxisAlphaBarrels"], ["LandingLights", "SpacePlatformCautionLights"]] },
+  { role: "ore_transfer", scale: .88, focal: true,
+    slots: [["PipesStack", "PipesSmallLong"], ["Crate", "BraxisAlphaBarrels"], ["LandingLights", "SpacePlatformCautionLights"]] },
+];
 
 function facing(from: Point2, to: Point2) {
   return Math.atan2(to.y - from.y, to.x - from.x);
@@ -339,7 +345,9 @@ async function placeRouteLandmark(
   const seed = seedFor(spec.seed, hub.id + "/route-landmark");
   const forms = [[1, true], [1, false], [.88, true], [.88, false], [.78, true], [.78, false]] as const;
   const turns = [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4];
-  for (const recipe of theme === "Agria" ? fieldWorkshop : oreTransfer) {
+  const recipes = theme === "Agria" ? fieldWorkshop :
+    Math.max(spec.width, spec.height) <= 104 ? [...oreTransfer, ...compactOreTransfer] : oreTransfer;
+  for (const recipe of recipes) {
     const models = await resolveRecipe(recipe, resolve);
     if (!models.length) continue;
     for (const turn of turns) for (const { anchor, road, heading, join, sample, access } of anchors) {

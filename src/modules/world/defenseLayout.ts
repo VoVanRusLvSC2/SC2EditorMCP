@@ -1,5 +1,6 @@
 import * as z from "zod/v4";
 import { segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { RAMP_INSERTION_RADIUS, rampFrameOverlaps } from "../terrain/rampProfile.js";
 import type { Point2 } from "../terrain/types.js";
 import type { TerrainOperation } from "../terrain/types.js";
 import { selectCentralRoad, shapeCentralRoad, reclaimCentralRoad, roundRoadTurns } from "./centralRoad.js";
@@ -91,7 +92,16 @@ const inside = (p: Point2, a: ReturnType<typeof rect>, margin = 0) =>
   p.y >= a.minY - margin &&
   p.y <= a.maxY + margin;
 
-function baseLayout(site: Brief["bases"][number], brief: Brief) {
+type RampFrame = { center: Point2; direction: keyof typeof normals };
+function rampInsertionOverlaps(prior: RampFrame, { x, y }: Point2) {
+  const { x: px, y: py } = prior.center;
+  const heading = normals[prior.direction];
+  const radius = RAMP_INSERTION_RADIUS;
+  return rampFrameOverlaps([px, py], [heading.x, heading.y], [heading.y, -heading.x],
+    x - radius, y - radius, x + radius, y + radius);
+}
+
+function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: RampFrame[]) {
   const { center: c } = site;
   const playable = brief.playable ?? {
     left: 8,
@@ -158,7 +168,22 @@ function baseLayout(site: Brief["bases"][number], brief: Brief) {
       const low = horizontal ? bounds.minX : bounds.minY,
         high = horizontal ? bounds.maxX : bounds.maxY;
       const across = odd(Math.min(high - 5, Math.max(low + 5, horizontal ? entry.x : entry.y)));
-      const at = horizontal ? { x: across, y: face + 2 * n.y } : { x: face + 2 * n.x, y: across };
+      const rampCenter = (along: number) =>
+        horizontal ? { x: along, y: face + 2 * n.y } : { x: face + 2 * n.x, y: along };
+      let at = rampCenter(across);
+      if (brief.tileSet !== "MarSara" && Math.max(brief.width, brief.height) <= 104 &&
+          reservedRamps.some(prior => rampInsertionOverlaps(prior, at))) {
+        // Keep the same deck face and move along it on the native lattice.
+        // This lets opposite ramps share a narrow valley at separate points.
+        const center = horizontal ? brief.width / 2 : brief.height / 2;
+        const offsets = Array.from({ length: Math.max(0, (high - low - 8) / 2) },
+          (_, i) => low + 5 + i * 2).sort((a, b) =>
+          Math.abs(a - across) - Math.abs(b - across) || Math.abs(a - center) - Math.abs(b - center));
+        const clear = offsets.map(rampCenter).find(candidate =>
+          !reservedRamps.some(prior => rampInsertionOverlaps(prior, candidate)) &&
+          usable({ x: candidate.x + n.x * 4, y: candidate.y + n.y * 4 }, 1));
+        if (clear) at = clear;
+      }
       const landing = { x: at.x + n.x * 4, y: at.y + n.y * 4 };
       const top = { x: at.x - n.x * 4, y: at.y - n.y * 4 };
       if (
@@ -415,7 +440,13 @@ export function planDefenseSkeleton(brief: Brief, pools: CampaignPool[] = []) {
       ((b.zergBase || b.zergGarrison) && (b.faction !== "zerg" || brief.tileSet === "MarSara")))
   )
     throw Error("WORLD_DEFENSE_INVALID_SKELETON");
-  const bases = brief.bases.map((site) => baseLayout(site, brief));
+  const bases: ReturnType<typeof baseLayout>[] = [];
+  const reservedRamps: RampFrame[] = [];
+  for (const site of brief.bases) {
+    const base = baseLayout(site, brief, reservedRamps);
+    bases.push(base);
+    reservedRamps.push(...base.gates);
+  }
   for (const [i, b] of bases.entries())
     for (const other of bases.slice(0, i)) {
       const a = b.bounds,
@@ -426,6 +457,24 @@ export function planDefenseSkeleton(brief: Brief, pools: CampaignPool[] = []) {
       )
         throw Error("WORLD_DEFENSE_BASE_OVERLAP: " + b.id + "/" + other.id);
     }
+  const gates = bases.flatMap(base => base.gates.map(gate => ({ gate, base: base.id })));
+  for (const [i, { gate, base }] of gates.entries()) {
+    for (const prior of gates.slice(0, i)) {
+      if (rampInsertionOverlaps(prior.gate, gate.center))
+        throw Error("WORLD_DEFENSE_RAMP_OVERLAP: " + prior.base + "/" + base);
+    }
+  }
+  if (brief.tileSet !== "MarSara" && Math.max(brief.width, brief.height) <= 104) {
+    for (const { gate, base } of gates) {
+      const x = 2 * Math.floor(gate.landing.x / 2), y = 2 * Math.floor(gate.landing.y / 2);
+      const corners = [{ x, y }, { x: x + 2, y }, { x, y: y + 2 }, { x: x + 2, y: y + 2 }];
+      for (const other of bases) {
+        if (other.id !== base && other.strokes.some(stroke => stroke.parameters.level === 2 &&
+            corners.some(corner => inside(corner, stroke.area))))
+          throw Error("WORLD_DEFENSE_LANDING_OVERLAP: " + base + "/" + other.id);
+      }
+    }
+  }
   const central = selectCentralRoad(brief.roads, brief.width, brief.height);
   const access = brief.access;
   let accessPlan;
@@ -719,10 +768,13 @@ export function worldDefenseBrief(
     bases: layout.zones.flatMap(({ id, center, artRole, zergBase, zergGarrison }) => {
       if (artRole !== "terran" && artRole !== "zerg") return [];
       const footprint = zergBase && zergBaseProfiles[zergBase];
+      const compactBrood = spec.landscape === "campaign" && zergBase === "brood" &&
+        Math.max(spec.width, spec.height) <= 88;
       return [{
         id, center, faction: artRole, zergBase,
         ...(zergGarrison ? { zergGarrison } : {}),
-        ...(footprint && { halfWidth: footprint.halfWidth, halfHeight: footprint.halfHeight, minerals: footprint.minerals }),
+        ...(footprint && { halfWidth: footprint.halfWidth,
+          halfHeight: footprint.halfHeight - (compactBrood ? 2 : 0), minerals: footprint.minerals }),
       }];
     }),
   });

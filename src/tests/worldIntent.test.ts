@@ -242,6 +242,50 @@ test("a compact mission lengthens narrow basins without moving its high-ground b
   }
 });
 
+test("an 88-cell volcanic mission keeps both basins and all five ramp landings", async () => {
+  const draft = worldIntent.parse({
+    version: 1, name: "Narrow volcanic valley", mode: "mission", width: 88, height: 88,
+    fortifiedBases: true, decorTarget: 297, starts: ["Command"], objective: "PressureStation",
+    campaignRelays: ["CinderPicket", "CinderBrood"],
+    playableBounds: { left: 8, bottom: 8, right: 80, top: 80 },
+    basins: [
+      { sector: "south", radiusX: 11, radiusY: 5 },
+      { sector: "north", radiusX: 11, radiusY: 5 },
+    ],
+    zones: [
+      { id: "Command", sector: "southwest", artRole: "terran" },
+      { id: "CinderBrood", sector: "northwest", artRole: "zerg", zergBase: "brood", zergGarrison: true },
+      { id: "CinderPicket", sector: "southeast", artRole: "zerg", zergBase: "satellite", zergGarrison: true },
+      { id: "PressureStation", sector: "northeast", landform: "plain" },
+      { id: "Crucible", sector: "center", landform: "plain" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Redstone" })),
+    links: [
+      { from: "Command", to: "Crucible", character: "main" },
+      { from: "Crucible", to: "PressureStation", character: "main" },
+      { from: "Command", to: "CinderBrood", character: "service" },
+      { from: "CinderBrood", to: "PressureStation", character: "service" },
+      { from: "Command", to: "CinderPicket", character: "service" },
+      { from: "CinderPicket", to: "PressureStation", character: "service" },
+    ],
+  });
+  const sets: TerrainSet[] = [{ id: "Redstone", cliffs: ["RedstoneOrganicCliff"], sourcePaths: [],
+    textures: ["RedstoneDirt", "RedstoneRock", "RedstoneLavaCracks", "RedstonePanels", "RedstoneRough",
+      "RedstoneRockyDirt", "RedstoneFossils", "RedstoneMud"] }];
+  for (const seed of [419027, 419028]) {
+    const { layout, spec, structures } = await compileWorldIntent(draft, seed, sets);
+    assert.equal(structures.pools.length, 2);
+    assert.deepEqual(layout.defense?.bases.map(base => base.gates.length), [2, 2, 1]);
+    const landscape = await loadCampaignLandscape(spec, layout, sets, structures);
+    const surface = compileWorldSurface(spec, layout, sets, landscape, structures);
+    const state = parseState(surface.files);
+    assert.ok(state.visibility);
+    for (const base of surface.defense!.bases) for (const gate of base.gates) {
+      assert.equal(state.heights.mask(gate.landing.x, gate.landing.y) & 255, 1);
+      assert.equal(state.visibility.raw(gate.landing.x, gate.landing.y) & 5, 0);
+    }
+  }
+});
+
 test("Agria reference dressing favors local vegetation and grounded generic details", async () => {
   const evidence = await readDecorEvidence();
   const seen = new Set(["AgriaTree", "Rock"]);

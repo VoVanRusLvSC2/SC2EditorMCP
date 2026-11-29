@@ -219,6 +219,8 @@ approach joins the yard to the road
 where its full width clears the cliff rim and existing scenery. The archive
 receipt records the group and its painted ground in `regionalRouteLandmark`
 and `regionalRouteYard`.
+Compact Redstone corridors can use a smaller ore-transfer group on the same
+measured roadside approach when the conveyor and its full yard cannot fit.
 
 Open regional landscapes shape the native cliff outline before placing the
 base decks and ramps. Long natural walls get seeded recesses and spurs
@@ -723,6 +725,12 @@ checks before the existing dispersed fallback is used.
   When the ordinary compact fortified layouts exhaust the shore clearance,
   the planner can move the sites on the affected side inward and fit the
   original basin requests against the resulting ramp and road layout.
+  The route planner checks ramp frame clearance before committing the
+  layout, using the same footprint test as native insertion.
+  In tight valleys, ramps can slide along their deck faces to separate the
+  native frames. The layout also reserves their low landing cells beyond
+  neighboring deck skirts. At 88 cells across or less, procedural brood
+  decks leave an extra two cells of room on their north and south faces.
   Compact fortified briefs with elongated basins can rotate and extend these
   outlines within the reserved terrain. Agria favors wide bends and wetland
   coves. Redstone uses narrower throats between wider lava lobes. The planner
