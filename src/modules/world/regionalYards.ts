@@ -5,12 +5,14 @@ import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { planDefenseLayout } from "./defenseLayout.js";
 import { dominantMaterial } from "./linkedDecor.js";
+import { farmClearance } from "./agriaPlanting.js";
 import { routeEdgeDistance, seedFor, smoothstep, type WorldLayout, type WorldSpec } from "./plan.js";
 import type { placeRegionalBaseScenes } from "./regionalBaseScenes.js";
 import { riverDepth, type Structures } from "./structures.js";
 
 type Base = ReturnType<typeof planDefenseLayout>["bases"][number];
 type Scene = Awaited<ReturnType<typeof placeRegionalBaseScenes>>["scenes"][number];
+type RouteLandmark = NonNullable<Awaited<ReturnType<typeof placeRegionalBaseScenes>>["routeLandmark"]>;
 type Polygon = Extract<TerrainArea, { type: "polygon" }>;
 type PaintBanks = { bank: number; layers: { slot: number; id: string; maskWeight: number }[] }[];
 type Reservation = Point2 & { radius: number };
@@ -175,6 +177,67 @@ export function paintRegionalBaseYards(
   }
   refreshCellDominants(surface, cells);
   return results;
+}
+
+export function paintRegionalRouteYard(
+  scene: RouteLandmark, spec: WorldSpec, layout: WorldLayout, surface: TerrainState,
+  structures: Structures, banks: PaintBanks,
+) {
+  const { masks, syncTextures: sync } = surface;
+  if (!masks || !sync) return;
+  const zone = layout.zones.find(({ id }) => id === scene.zone);
+  if (!zone) return;
+  const agria = zone.tileSet === "Agria";
+  const finish = agria ? "AgriaConcrete" : "RedstonePanels";
+  const shoulder = agria ? "AgriaDirtRough" : "RedstoneRough";
+  const [finishSlot, shoulderSlot] = [finish, shoulder].map(id => sync.names.indexOf(id, zone.bank * 8) - zone.bank * 8);
+  if ([finishSlot, shoulderSlot].some(slot => slot < 0 || slot >= 8)) return;
+  const apron = convexApron(scene.footprint);
+  const { minX, minY, maxX, maxY } = areaBounds(apron);
+  const { left, right, bottom, top } = spec.playableBounds ??
+    { left: 0, bottom: 0, right: spec.width, top: spec.height };
+  const startX = Math.max(left * 8, Math.floor((minX - 2) * 8));
+  const startY = Math.max(bottom * 8, Math.floor((minY - 2) * 8));
+  const endX = Math.min(masks.width, right * 8, Math.ceil((maxX + 2) * 8));
+  const endY = Math.min(masks.height, top * 8, Math.ceil((maxY + 2) * 8));
+  const grade = surface.heights.sample(scene.anchor);
+  const seed = seedFor(spec.seed, scene.zone + "/route-yard-wear");
+  const cells = new Set<number>();
+  const report = { zone: scene.zone, apron, finish, shoulder, texels: 0, finishIncrease: 0, shoulderIncrease: 0 };
+  for (let y = startY; y < endY; y++) for (let x = startX; x < endX; x++) {
+    const cx = Math.floor(x / 8), cy = Math.floor(y / 8);
+    if (sync.bankAt(cx, cy) !== zone.bank || (surface.visibility?.raw(cx, cy) ?? 0) & 5) continue;
+    const p = { x: (x + .5) / 8, y: (y + .5) / 8 };
+    const distance = areaDistance(apron, p);
+    if (distance < -2 || riverDepth(p.x, p.y, structures) > .08) continue;
+    const cell = surface.heights.sample(p);
+    if (cell.mask !== grade.mask || cell.slope >= .39 || Math.abs(cell.height - grade.height) >= .82) continue;
+    const roadClear = Math.min(...layout.routes.map(road => routeEdgeDistance(p, road)));
+    const farmClear = Math.min(...(layout.farmPlots ?? []).map(plot => farmClearance(plot, p)));
+    const safe = smoothstep((roadClear - .4) / 1.35) * smoothstep(farmClear / 1.3) *
+      smoothstep((.39 - cell.slope) / .17) * smoothstep((.82 - Math.abs(cell.height - grade.height)) / .5);
+    if (safe <= 0) continue;
+    const grain = valueNoise(p.x / 2.4, p.y / 2.4, seed);
+    const core = safe * smoothstep((distance + .22 + .24 * grain) / .9) * (agria ? .75 : .88);
+    const worn = safe * smoothstep((distance + 1.8 + .24 * grain) / 1.7) * .66;
+    const coat = Math.max(core, worn);
+    if (coat < .055) continue;
+    const initial = masks.weights(x, y);
+    const next = initial.map(weight => weight * (1 - coat));
+    next[finishSlot] += core * 15;
+    next[shoulderSlot] += (coat - core) * 15;
+    masks.setWeights(x, y, next);
+    const changed = masks.weights(x, y);
+    if (changed.every((weight, slot) => weight === initial[slot])) continue;
+    report.texels++;
+    report.finishIncrease += changed[finishSlot] - initial[finishSlot];
+    report.shoulderIncrease += changed[shoulderSlot] - initial[shoulderSlot];
+    cells.add(cy * sync.width + cx);
+    for (const layer of banks[zone.bank].layers)
+      layer.maskWeight += changed[layer.slot] - initial[layer.slot];
+  }
+  refreshCellDominants(surface, cells);
+  if (report.texels) return report;
 }
 
 type Yard = ReturnType<typeof paintRegionalBaseYards>[number];

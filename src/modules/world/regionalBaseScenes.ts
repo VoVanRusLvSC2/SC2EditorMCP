@@ -1,12 +1,14 @@
 import type { DecorModel, DecorPalette } from "../placement/decorPalette.js";
 import { measuredFootprintsIntersect } from "../placement/groupClearance.js";
-import { segmentDistance } from "../terrain/geometry.js";
+import { areaDistance, segmentDistance } from "../terrain/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2 } from "../terrain/types.js";
 import type { planDefenseLayout } from "./defenseLayout.js";
 import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
 import { riverDepth, type Structures } from "./structures.js";
 import { regionalObjectivePad, regionalObjectiveSite } from "./regionalObjective.js";
+import { farmClearance } from "./agriaPlanting.js";
+import { poolOverlaps } from "./campaignPools.js";
 
 type Base = ReturnType<typeof planDefenseLayout>["bases"][number];
 type Reservation = Point2 & { radius: number };
@@ -74,6 +76,20 @@ const pressureWorks = {
     ["PipesSmallLong", "PipesStack"], ["SpacePlatformCautionLights", "LandingLights"],
   ],
 };
+const fieldWorkshop: Recipe[] = [
+  { role: "field_workshop", scale: 1, focal: true,
+    slots: [["Garage"], ["WaterTankTall"], ["ColonistSupplies", "Crate"], ["ChainLinkFenceStraight", "PipesSmallLong"]] },
+  { role: "field_workshop", scale: 1.14, focal: true,
+    slots: [["WindTurbine"], ["WaterTankTall"], ["ColonistSupplies", "Crate"]] },
+];
+const oreTransfer: Recipe[] = [
+  { role: "ore_transfer", scale: 1, focal: true,
+    slots: [["MarSaraConveyorBelt"], ["MiningBot", "MiningBotWrecked"], ["Crate"], ["SpacePlatformCautionLights"]] },
+  { role: "ore_transfer", scale: 1.06, focal: true,
+    slots: [["MiningBot", "MiningBotWrecked"], ["SupplyTanks", "PipesSmallLong"], ["SpacePlatformCautionLights", "Crate"]] },
+  { role: "ore_transfer", scale: 1.1, focal: true,
+    slots: [["WaterTank"], ["MiningBot", "MiningBotWrecked"], ["PipesStack"], ["SpacePlatformCautionLights", "Crate"]] },
+];
 
 function facing(from: Point2, to: Point2) {
   return Math.atan2(to.y - from.y, to.x - from.x);
@@ -242,6 +258,87 @@ async function placeObjectiveLandmark(
   return { ...info, status: "no_clear_ground" as const };
 }
 
+async function placeRouteLandmark(
+  bases: Base[], spec: WorldSpec, layout: WorldLayout, state: TerrainState, structures: Structures,
+  resolve: (id: string) => Promise<DecorModel | null>, occupied: Reservation[],
+) {
+  const site = regionalObjectiveSite(spec, layout);
+  const theme = site?.goal.tileSet;
+  if (!site || spec.decorTarget === undefined || Math.max(spec.width, spec.height) > 120 ||
+      !layout.zones.every(zone => zone.tileSet === theme && zone.biome === "natural" && !zone.composition) ||
+      structures.crossings.length || structures.facility.grounds.length) return;
+  const roads = layout.routes.filter(route => route.kind === "road");
+  const { goal } = site;
+  const { left, right, bottom, top } = spec.playableBounds ??
+    { left: 2, right: spec.width - 2, bottom: 2, top: spec.height - 2 };
+  const center = { x: (left + right) / 2, y: (bottom + top) / 2 };
+  const distance = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.y - b.y);
+  const hub = layout.zones.filter(zone => zone.id !== goal.id && !zone.artRole && !zone.terrainOnly &&
+    !spec.starts.includes(zone.id) && roads.filter(road => road.to === zone.id || road.from === zone.id).length >= 2)
+    .sort((a, b) => distance(a.center, center) - distance(b.center, center))[0];
+  if (!hub) return;
+  const approaches = roads.filter(route => route.from === hub.id || route.to === hub.id);
+  const gates = bases.flatMap(base => base.gates);
+  const farms = layout.farmPlots ?? [];
+  const dryGround = (p: Point2) => {
+    if (p.x < left + 1.5 || p.x > right - 1.5 || p.y < bottom + 1.5 || p.y > top - 1.5 ||
+        distance(p, goal.center) < 11 || bases.some(base => areaDistance(base.bounds, p) > -2.2) ||
+        gates.some(gate => segmentDistance(p, gate.top, gate.landing) < 2.7) ||
+        (layout.campaignRelays ?? []).some(relay => distance(p, relay.position) < relay.radius + 2) ||
+        farms.some(plot => farmClearance(plot, p) < 1) ||
+        riverDepth(p.x, p.y, structures) > .08 || structures.pools.some(pool => poolOverlaps(pool, p, 1.15)) ||
+        roads.some(road => routeEdgeDistance(p, road) < 1.15)) return false;
+    return !((state.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & 5);
+  };
+  const anchors = approaches.flatMap(road => {
+    // Equal distances keep the candidates independent of how densely the road is sampled.
+    const anchors = [];
+    for (let along = 5; along < road.length - 5; along += 3) {
+      const segment = road.segments.find(s => s.offset + s.length >= along)!;
+      const heading = Math.atan2(segment.dy, segment.dx);
+      const join = worldPoint(segment.from, heading, along - segment.offset, 0);
+      if (distance(join, hub.center) > 21) continue;
+      for (const lateral of [5.8, -5.8, 7.4, -7.4, 9, -9, 11, -11, 13, -13]) {
+        const anchor = worldPoint(join, heading, 0, lateral);
+        if (!dryGround(anchor) || occupied.some(p => distance(p, anchor) < p.radius + 1.1)) continue;
+        const sample = state.heights.sample(anchor);
+        if (!sample.mask || sample.slope > .30) continue;
+        const field = Math.min(12, ...farms.map(plot => distance(plot.center, anchor) - plot.radius));
+        const rank = distance(anchor, hub.center) + .35 * Math.abs(Math.abs(lateral) - 8.5) +
+          6 * sample.slope + (theme === "Agria" ? .28 * Math.abs(field - 4) : 0);
+        anchors.push({ anchor, road, heading, join, sample, rank });
+      }
+    }
+    return anchors;
+  }).sort((a, b) => a.rank - b.rank);
+  const seed = seedFor(spec.seed, hub.id + "/route-landmark");
+  const forms = [[1, true], [1, false], [.88, true]] as const;
+  const turns = [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4];
+  for (const recipe of theme === "Agria" ? fieldWorkshop : oreTransfer) {
+    const models = await resolveRecipe(recipe, resolve);
+    if (!models.length) continue;
+    for (const turn of turns) for (const { anchor, road, heading, join, sample } of anchors) {
+      for (const [scale, compact] of forms) {
+        const angle = heading + turn;
+        const request = { ...recipe, near: anchor, heading: angle };
+        const members = placeMembers(models, request, anchor, angle, seed, recipe.scale * scale, compact);
+        const clears = (p: Point2) => {
+          if (!dryGround(p)) return false;
+          const ground = state.heights.sample(p);
+          return ground.mask === sample.mask && ground.slope <= .39 &&
+            Math.abs(sample.height - ground.height) <= .82;
+        };
+        if (members.some((member, index) => occupied.some(other => hitsReserved(member, other)) ||
+            members.slice(0, index).some(other => measuredFootprintsIntersect(member.corners, other.corners)) ||
+            !terrainSamples(member).every(clears))) continue;
+        return { zone: hub.id, role: recipe.role, anchor, join, road: { from: road.from, to: road.to },
+          footprint: members.flatMap(member => member.corners),
+          reservations: members.map(reservationOf), members: members.map(placementOf) };
+      }
+    }
+  }
+}
+
 export async function placeRegionalBaseScenes(
   bases: Base[], spec: WorldSpec, layout: WorldLayout,
   state: TerrainState, structures: Structures, palette: Pick<DecorPalette, "resolve">, reserved: Reservation[],
@@ -322,6 +419,11 @@ export async function placeRegionalBaseScenes(
     }
   }
   const objective = await placeObjectiveLandmark(spec, layout, state, structures, resolve, occupied);
-  if (objective?.status === "placed") reservations.push(...objective.reservations);
-  return { scenes, reservations, objective };
+  if (objective?.status === "placed") {
+    reservations.push(...objective.reservations);
+    occupied.push(...objective.reservations);
+  }
+  const routeLandmark = await placeRouteLandmark(bases, spec, layout, state, structures, resolve, occupied);
+  if (routeLandmark) reservations.push(...routeLandmark.reservations);
+  return { scenes, reservations, objective, routeLandmark };
 }

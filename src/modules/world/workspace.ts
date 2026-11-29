@@ -48,11 +48,11 @@ import { worldTerrainMinimap } from "./minimap.js";
 import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
 import { regionalBaseProps } from "./regionalBases.js";
 import { placeRegionalBaseScenes } from "./regionalBaseScenes.js";
-import { paintRegionalBaseYards, placeRegionalYardMarkings } from "./regionalYards.js";
+import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkings } from "./regionalYards.js";
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 94;
+const generatorVersion = 95;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -567,7 +567,7 @@ export class WorldWorkspace {
         return addGroundUnit(catalogId, 0, position);
       });
       const outposts: { zone: string; position: { x: number; y: number } }[] = [];
-      const { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings } = await browse.withSnapshot(async () => {
+      const { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard } = await browse.withSnapshot(async () => {
         const assembled = await structureObjects(
           structures,
           palette,
@@ -657,8 +657,9 @@ export class WorldWorkspace {
           : undefined;
         if (baseScenes) {
           const objective = baseScenes.objective;
-          const scenes = objective?.status === "placed" ? [...baseScenes.scenes, objective] : baseScenes.scenes;
-          for (const scene of scenes) {
+          for (const scene of [...baseScenes.scenes,
+            objective?.status === "placed" ? objective : undefined, baseScenes.routeLandmark]) {
+            if (!scene) continue;
             for (const { catalogId, position, rotation, scale, variation } of scene.members)
               assembled.objects.push({ kind: "Doodad", catalogId, position: pointOnGround(position), rotation,
                 scale: { x: scale, y: scale, z: scale }, variation, flags: { HeightAbsolute: "1" } });
@@ -671,7 +672,10 @@ export class WorldWorkspace {
           : [];
         const yardMarkings = await placeRegionalYardMarkings(baseYards, state, palette,
           [...assembled.reserved, ...defenseReserved]);
-        if (baseYards.length) {
+        const routeYard = baseScenes?.routeLandmark
+          ? paintRegionalRouteYard(baseScenes.routeLandmark, spec, layout, state, structures, surface.textureBanks)
+          : undefined;
+        if (baseYards.length || routeYard) {
           for (const key of ["t3TextureMasks", "t3SyncTextureInfo"])
             await fs.writeFile(path.join(dir, key), state.sources.get(key)!);
         }
@@ -712,7 +716,7 @@ export class WorldWorkspace {
           baseYards.length > 0,
           surface.redstoneTalus,
         );
-        return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings };
+        return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard };
       });
       const decor = decoration.placements;
       objects.addMany(decor);
@@ -812,7 +816,7 @@ export class WorldWorkspace {
         archive: this.key(archive),
         mode: spec.mode,
         minimap,
-        paintedTextures: baseYards.length ? [...new Set(surface.textureBanks.flatMap(bank =>
+        paintedTextures: baseYards.length || routeYard ? [...new Set(surface.textureBanks.flatMap(bank =>
           bank.layers.filter(layer => layer.maskWeight > 0).map(layer => layer.id)))].sort() : surface.paintedTextures,
         ...(stages ? { missionStages: stages } : {}),
         geometrySha256: geometrySha(surface.files),
@@ -828,6 +832,8 @@ export class WorldWorkspace {
         ...(outposts.length ? { outposts } : {}),
         ...(baseScenes?.scenes.length ? { regionalBaseScenes: baseScenes.scenes } : {}),
         ...(baseScenes?.objective ? { regionalObjectiveLandmark: baseScenes.objective } : {}),
+        ...(baseScenes?.routeLandmark ? { regionalRouteLandmark: baseScenes.routeLandmark } : {}),
+        ...(routeYard ? { regionalRouteYard: routeYard } : {}),
         ...(surface.objectivePad ? { regionalObjectivePad: surface.objectivePad } : {}),
         ...(baseYards.length ? { regionalBaseYards: baseYards.map(yard => ({
           ...yard, markings: yardMarkings.filter(mark => mark.base === yard.base).map(mark => mark.object),

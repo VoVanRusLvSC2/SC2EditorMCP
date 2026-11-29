@@ -17,6 +17,7 @@ import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { parseState } from "../modules/terrain/operations.js";
 import { placeRegionalBaseScenes } from "../modules/world/regionalBaseScenes.js";
+import { paintRegionalRouteYard } from "../modules/world/regionalYards.js";
 import type { DecorModel } from "../modules/placement/decorPalette.js";
 
 const palettes: TerrainSet[] = ["BelShir", "UmojaEx3", "Korhal"].map((id) => ({
@@ -93,6 +94,7 @@ test("a regional brief fits a seeded basin between roads and preserves its base 
 test("a compact mission fits narrow basins without moving its high-ground bases or flooding routes", async () => {
   const draft = worldIntent.parse({
     version: 1, name: "Mill country", mode: "mission", width: 120, height: 120,
+    decorTarget: 600,
     fortifiedBases: true, starts: ["Depot"], objective: "Granary",
     campaignRelays: ["HillNest", "Rookery"],
     playableBounds: { left: 8, bottom: 8, right: 112, top: 112 },
@@ -139,7 +141,7 @@ test("a compact mission fits narrow basins without moving its high-ground bases 
   const surface = compileWorldSurface(spec, layout, sets, campaign);
   const state = parseState(surface.files);
   const palette = { resolve: async ({ id }: { id: string }) => {
-    const scale = id === "WindTurbine" ? 2 : .6;
+    const scale = id === "WindTurbine" ? 2 : id === "Garage" ? 1.4 : .6;
     return { actor: { id }, measured: { measurement: {
       bounds: { min: [-scale, -scale, 0], max: [scale, scale, scale * 2] },
     } } } as DecorModel;
@@ -154,6 +156,18 @@ test("a compact mission fits narrow basins without moving its high-ground bases 
     assert.ok(layout.routes.every(route => routeEdgeDistance(point, route) > .8));
   }
   assert.ok(objective.reservations.every(reservation => result.reservations.includes(reservation)));
+  const { routeLandmark } = result;
+  assert.ok(routeLandmark);
+  assert.equal(routeLandmark.zone, "MillCrossing");
+  assert.equal(routeLandmark.members[0].catalogId, "Garage");
+  assert.ok(routeLandmark.footprint.every(point =>
+    layout.routes.filter(route => route.kind === "road").every(route => routeEdgeDistance(point, route) >= 1.15)));
+  assert.ok(routeLandmark.reservations.every(reservation => result.reservations.includes(reservation)));
+  const heightBefore = Buffer.from(state.sources.get("t3HeightMap")!);
+  const yard = paintRegionalRouteYard(routeLandmark, spec, layout, state, structures, surface.textureBanks);
+  assert.equal(yard?.finish, "AgriaConcrete");
+  assert.ok(yard.texels > 0 && yard.finishIncrease > 0);
+  assert.deepEqual(state.sources.get("t3HeightMap"), heightBefore);
 });
 
 test("Agria reference dressing favors local vegetation and grounded generic details", async () => {

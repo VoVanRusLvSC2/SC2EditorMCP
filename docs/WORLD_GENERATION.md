@@ -205,6 +205,13 @@ understory and Redstone broods can retain weathered panels beneath reclaimed
 machinery. The pass retains the terrain heights and native ramps and reports
 its changed texels, material weights and placed markings in `regionalBaseYards`.
 
+Compact Agria and Redstone briefs can also fit a rural workshop or an ore
+transfer station beside a central road junction. The build tests measured
+model footprints against the roads, cliff levels, ramps, pools, farm plots,
+and mission sites. The surface under the fitted group follows its footprint
+with a weathered shoulder. The archive receipt records the group and its
+painted ground in `regionalRouteLandmark` and `regionalRouteYard`.
+
 Open regional landscapes shape the native cliff outline before placing the
 base decks and ramps. Long natural walls get seeded recesses and spurs
 where the terrain has room for a continuous shoulder. Broad shelves can
