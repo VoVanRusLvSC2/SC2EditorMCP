@@ -6,6 +6,7 @@ import type { WorldLayout } from "./plan.js";
 type Row = Extract<TerrainArea, { type: "rectangle" }>;
 type Plateau = { center: Point2; rows: Row[] };
 type Range = { from: Point2; to: Point2; centerline: Point2[]; length: number; cells: number; rows: Row[] };
+type Outcrop = { center: Point2; cells: number; addedCells: number; attached: boolean; rows: Row[] };
 const distance = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.y - b.y);
 const key = ({ x, y }: Point2) => x + "/" + y;
 const axes = [[-2, 0], [2, 0], [0, -2], [0, 2]] as const;
@@ -30,6 +31,82 @@ function floodCells(start: Point2, cells: ReadonlyMap<string, Point2>) {
       work.push(next);
     }
   return seen;
+}
+
+export function planRegionalOutcrops(width: number, height: number,
+  clearance: (point: Point2) => number, levelAt: (x: number, y: number) => number, seed: number,
+): Outcrop[] {
+  const available = new Map<string, { point: Point2; raised: boolean }>();
+  for (let y = 3; y < height - 2; y += 2) for (let x = 3; x < width - 2; x += 2) {
+    const corners = [-1, 1].flatMap(dy => [-1, 1].map(dx => ({ x: x + dx, y: y + dy })));
+    const levels = corners.map(p => levelAt(p.x, p.y));
+    if (levels.some(level => level < 1 || level > 2) || corners.some(p => clearance(p) < 2.75)) continue;
+    available.set(key({ x, y }), { point: { x, y }, raised: levels.includes(2) });
+  }
+
+  const candidates: { center: Point2; cells: Map<string, Point2>; addedCells: number; score: number }[] = [];
+  for (const { point: center, raised } of available.values()) {
+    if (raised || (center.x - 3) % 4 || (center.y - 3) % 4) continue;
+    const { x, y } = center;
+    const grain = valueNoise(x / 9, y / 9, seed);
+    const long = 6.1 + 2.3 * grain;
+    const wide = 3.75 + .95 * valueNoise(x / 7, y / 11, seed + 1);
+    const angle = Math.PI * valueNoise(x / 11, y / 8, seed + 2);
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const cells = new Map<string, Point2>();
+    let addedCells = 0;
+    for (let dy = -10; dy <= 10; dy += 2) for (let dx = -10; dx <= 10; dx += 2) {
+      const cell = available.get(key({ x: x + dx, y: y + dy }));
+      if (!cell) continue;
+      const u = (dx * cos + dy * sin) / long;
+      const curl = 1.25 * (u * u - .35) * grain;
+      const v = (dy * cos - dx * sin - curl) / (wide * (1 + .19 * Math.max(-1, Math.min(1, u))));
+      const rim = 1 + .15 * valueNoise((x + dx) / 3.2, (y + dy) / 3.2, seed + 3);
+      if (Math.hypot(u, v) > rim) continue;
+      cells.set(key(cell.point), cell.point);
+      if (!cell.raised) addedCells++;
+    }
+    if (addedCells < 6 || addedCells < cells.size * .65 || floodCells(center, cells).size !== cells.size) continue;
+    if (addedCells === cells.size) {
+      const points = [...cells.values()];
+      const xs = points.map(p => p.x), ys = points.map(p => p.y);
+      const box = (Math.max(...xs) - Math.min(...xs) + 2) * (Math.max(...ys) - Math.min(...ys) + 2);
+      if (cells.size * 4 > box * .86) continue;
+    }
+    const score = Math.min(addedCells, 16) * .36 + grain * 3.4 + (addedCells < cells.size ? 1.8 : 0);
+    candidates.push({ center, cells, addedCells, score });
+  }
+
+  // Check the full mesh skirt, including cells outside the stroke. This also
+  // covers the union of every previously accepted outcrop on the same grid.
+  const painted = new Set<number>();
+  const id = (x: number, y: number) => y * (width + 1) + x;
+  const outcrops: Outcrop[] = [];
+  const budget = Math.min(7, Math.ceil(width * height / 2200));
+  for (const { center, cells, addedCells } of candidates.sort((a, b) => b.score - a.score)) {
+    if (outcrops.length >= budget) break;
+    if (outcrops.some(outcrop => distance(center, outcrop.center) < 16)) continue;
+    const vertices = new Set<number>();
+    const points = [...cells.values()];
+    for (const p of points) for (const dx of [-1, 1]) for (const dy of [-1, 1])
+      vertices.add(id(p.x + dx, p.y + dy));
+    if ([...vertices].some(vertex => painted.has(vertex))) continue;
+    const level = (x: number, y: number) => vertices.has(id(x, y)) || painted.has(id(x, y)) ? 2 : levelAt(x, y);
+    const halo = new Map<string, Point2>();
+    for (const p of points) for (const dx of [-2, 0, 2]) for (const dy of [-2, 0, 2]) {
+      const edge = { x: p.x + dx, y: p.y + dy };
+      halo.set(key(edge), edge);
+    }
+    if ([...halo.values()].some(p => {
+      const [a, b, c, d] = cornerLevels(p, level);
+      return Math.max(a, b, c, d) - Math.min(a, b, c, d) > 1 ||
+        (a === d && b === c && a !== b);
+    })) continue;
+    for (const vertex of vertices) painted.add(vertex);
+    outcrops.push({ center, addedCells, cells: cells.size,
+      attached: addedCells < cells.size, rows: cliffRowsFromCells(points) });
+  }
+  return outcrops;
 }
 
 export function planRegionalRanges(

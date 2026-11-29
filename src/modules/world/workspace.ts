@@ -52,7 +52,7 @@ import { paintRegionalBaseYards, placeRegionalYardMarkings } from "./regionalYar
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 88;
+const generatorVersion = 89;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -95,7 +95,7 @@ export class WorldWorkspace {
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, objectivePad } =
+    const { files, defense, ridges, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, objectivePad } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const { heights, visibility } = parseState(files);
     const { width, height } = spec;
@@ -178,6 +178,7 @@ export class WorldWorkspace {
       ...(ridges.length ? { regionalRidges: ridges.map(({ rows, ...ridge }) => ridge) } : {}),
       ...(regionalRanges.length ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) } : {}),
       ...(regionalUplands.length ? { regionalUplands: regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
+      ...(regionalOutcrops.length ? { regionalOutcrops: regionalOutcrops.map(({ rows, ...form }) => form) } : {}),
       ...(regionalHills?.length ? { regionalHills, hillTerraces } : {}), phase: "before-build" };
   }
   private root() {
@@ -834,6 +835,7 @@ export class WorldWorkspace {
         ...(surface.ridges.length ? { regionalRidges: surface.ridges.map(({ rows, ...ridge }) => ridge) } : {}),
         ...(surface.regionalRanges.length ? { regionalRanges: surface.regionalRanges.map(({ rows, ...range }) => range) } : {}),
         ...(surface.regionalUplands.length ? { regionalUplands: surface.regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
+        ...(surface.regionalOutcrops.length ? { regionalOutcrops: surface.regionalOutcrops.map(({ rows, ...form }) => form) } : {}),
         ...(surface.regionalHills?.length ? { regionalHills: surface.regionalHills, hillTerraces: surface.hillTerraces } : {}),
         ...(surface.transitionTexels !== undefined ? { transitionTexels: surface.transitionTexels } : {}),
         ...(surface.agriaGroundTexels !== undefined ? { agriaGroundTexels: surface.agriaGroundTexels } : {}),

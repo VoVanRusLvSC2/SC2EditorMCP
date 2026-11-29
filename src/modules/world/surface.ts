@@ -12,7 +12,7 @@ import { basinWaterHeight, poolMaterial, poolWaterAreas } from "./campaignPools.
 import { planDefenseLayout, worldDefenseBrief } from "./defenseLayout.js";
 import { redstoneRidges } from "./redstoneRidges.js";
 import { regionalRelief, sculptRegionalDryFloors } from "./regionalRelief.js";
-import { planRegionalRanges, planRegionalUplands, planValleyWall } from "./regionalRanges.js";
+import { planRegionalOutcrops, planRegionalRanges, planRegionalUplands, planValleyWall } from "./regionalRanges.js";
 import { marsaraRoadPatina } from "./marsaraArt.js";
 import { planNaturalEscarpments } from "./naturalEscarpments.js";
 import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
@@ -468,6 +468,13 @@ export function compileWorldSurface(
   for (const summit of escarpments?.summits ?? [])
     for (const area of summit.rows)
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: hillCliff } });
+  const regionalOutcrops = regionalHills && hillCliff >= 0 && Math.max(width, height) <= 120
+    ? planRegionalOutcrops(width, height, p => Math.min(regionalHills.rangeClearance(p),
+      ...(valleyWall?.rows.map(row => -areaDistance(row, p) - 2) ?? [])),
+      regionalLevel, seedFor(spec.seed, "regional outcrops")) : [];
+  for (const outcrop of regionalOutcrops)
+    for (const area of outcrop.rows)
+      editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
   if (defense)
     for (const op of [...defense.cliffs,...defense.ramps]) editNativeGeometry(state,op);
   const dryFloors = regionalHills && hollows.length
@@ -498,7 +505,7 @@ export function compileWorldSurface(
   let transitionTexels = 0;
   let regionalGroundTexels = 0;
   const crackSlot = volcanic ? sets[0].textures.indexOf("RedstoneLavaCracks") : -1;
-  const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands].flatMap(ridge => ridge.rows)
+  const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands, ...regionalOutcrops].flatMap(ridge => ridge.rows)
     .concat(escarpments?.summits.flatMap(summit => summit.rows) ?? [],
       escarpments?.edits.filter(edit => edit.level === 2).map(edit => edit.area) ?? [])
     .concat(valleyWall?.rows ?? []);
@@ -910,7 +917,7 @@ export function compileWorldSurface(
     textureBanks.flatMap(({ layers }) => layers.filter((l) => l.maskWeight > 0).map((l) => l.id)),
   );
   return {
-    files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills: regionalHills?.features,
+    files, defense, ridges, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills: regionalHills?.features,
     objectivePad: regionalHills ? objectivePad : undefined,
     naturalEscarpments: escarpments && {
       before: escarpments.before, after: escarpments.after, edits: escarpments.edits,

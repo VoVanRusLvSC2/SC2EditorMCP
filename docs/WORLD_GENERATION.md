@@ -202,6 +202,14 @@ also carry an optional higher summit. The planner reserves roads, bases,
 farms, basins and the valley passage. Skeleton and archive receipts expose
 the changed contours and summit locations in `naturalEscarpments`.
 
+On compact fortified maps up to 120 cells per side, short outcrops occupy
+suitable strips between larger terrain forms. Their contours vary by seed,
+and freestanding shapes retain clipped corners and uneven edges.
+The planner checks the full two-cell cliff skirt for safe joins and leaves
+roads, ramps, basins, crop plots and objective yards clear. The outcrops share
+the existing rock-to-ground material transition and appear in skeleton and
+build receipts as `regionalOutcrops`.
+
 Automatically placed dry regional hollows reserve their footprint while
 nearby ridges are fitted. The terrain then sculpts a rocky bed on continuous
 ground, feathered into the nearby cliff feet. Explicit ravines and water or

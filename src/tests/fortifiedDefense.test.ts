@@ -16,7 +16,7 @@ import { routeViaCrossing, accessComposition } from "../modules/world/fortifiedA
 import { assignMinerals, campaignSiteObjective, miningInitialization } from "../modules/world/gameplay.js";
 import { planWorld, resolveWorldSpec, routeEdgeDistance } from "../modules/world/plan.js";
 import { redstoneRidges } from "../modules/world/redstoneRidges.js";
-import { planRegionalRanges, planRegionalUplands, planValleyWall } from "../modules/world/regionalRanges.js";
+import { planRegionalOutcrops, planRegionalRanges, planRegionalUplands, planValleyWall } from "../modules/world/regionalRanges.js";
 import { planNaturalEscarpments } from "../modules/world/naturalEscarpments.js";
 import { sculptRegionalDryFloors } from "../modules/world/regionalRelief.js";
 import { sculptVolcanicLowlands } from "../modules/world/volcanicLowlands.js";
@@ -336,6 +336,36 @@ test("Natural escarpments break long walls and keep summit shoulders clear of a 
           assert.equal(levelAt(x, y), 2);
           assert.ok(clearance({ x, y }) >= 1.65);
         }
+  }
+});
+
+test("Compact outcrops fit dry strips with a continuous, one-level cliff skirt", () => {
+  const levelAt = (x: number, y: number) => x >= 18 && x <= 30 && y >= 12 && y <= 32 ? 2 :
+    x >= 68 && x <= 76 && y >= 58 && y <= 70 ? 0 : 1;
+  const clearance = ({ x, y }: { x: number; y: number }) =>
+    Math.min(x - 5, 91 - x, y - 5, 91 - y, Math.abs(y - 46) - 3, Math.hypot(x - 76, y - 24) - 8);
+  const result = planRegionalOutcrops(96, 96, clearance, levelAt, 62);
+  assert.deepEqual(result, planRegionalOutcrops(96, 96, clearance, levelAt, 62));
+  assert.notDeepEqual(result, planRegionalOutcrops(96, 96, clearance, levelAt, 61));
+  assert.ok(result.length >= 3);
+  assert.ok(result.some(outcrop => outcrop.rows.length > 2));
+  for (const { rows, cells } of result.filter(outcrop => !outcrop.attached)) {
+    const x = Math.max(...rows.map(row => row.maxX)) - Math.min(...rows.map(row => row.minX));
+    const y = Math.max(...rows.map(row => row.maxY)) - Math.min(...rows.map(row => row.minY));
+    assert.ok(cells * 4 <= x * y * .86);
+  }
+  const raised = new Set<string>();
+  for (const { rows } of result) for (const row of rows)
+    for (let y = row.minY; y <= row.maxY; y += 2)
+      for (let x = row.minX; x <= row.maxX; x += 2) {
+        assert.ok(clearance({ x, y }) >= 2.75);
+        raised.add(x + "/" + y);
+      }
+  const after = (x: number, y: number) => raised.has(x + "/" + y) ? 2 : levelAt(x, y);
+  for (let y = 0; y < 96; y += 2) for (let x = 0; x < 96; x += 2) {
+    const [a, b, c, d] = [after(x, y), after(x + 2, y), after(x, y + 2), after(x + 2, y + 2)];
+    assert.ok(Math.max(a, b, c, d) - Math.min(a, b, c, d) <= 1);
+    assert.ok(a !== d || b !== c || a === b);
   }
 });
 
