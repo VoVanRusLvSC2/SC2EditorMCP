@@ -1,3 +1,6 @@
+import type { TerrainArea } from "../terrain/types.js";
+import { fitRuralMeander } from "./ruralMeanders.js";
+import { ruralWoodlandPalette } from "./woodlandPalette.js";
 import { missionPackSchema, missionStageSchema } from "../../mission-sdk.js";
 import { bindMissionStages } from "./stages.js";
 import { createHash } from "node:crypto";
@@ -83,6 +86,7 @@ const zoneSpec = z
     artRole: marsaraSiteRole.optional(),
     zergBase: zergBaseRole.optional(),
     zergGarrison: z.literal(true).optional(),
+    zergEconomy: z.literal(true).optional(),
     defensePost: z.literal(true).optional(),
     anchor: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict(),
     areaBlocks: z
@@ -206,6 +210,7 @@ const edge = z
     from: id,
     to: id,
     central:z.literal(true).optional(),
+    surfaceClass: z.enum(["main", "service", "trail"]).optional(),
     kind: z.enum(["road", "door", "bridge", "passage"]),
     width: z.number().min(3).max(12).default(5),
   })
@@ -296,6 +301,8 @@ export function resolveWorldSpec(input: unknown) {
   const fortifiedBases = spec.fortifiedBases ?? (marsaraMission && hasBases && openGround ? true : undefined);
   if (spec.zones.some(zone => zone.defensePost) && !(fortifiedBases && supportedCampaignGround))
     throw Error("WORLD_DEFENSE_POST_REQUIRES_REGIONAL_CAMPAIGN");
+  if (spec.zones.some(zone => zone.zergEconomy && !zone.zergBase))
+    throw Error("WORLD_ZERG_ECONOMY_REQUIRES_BASE_ROLE");
   if (spec.zones.some(zone => zone.zergBase && !(zone.artRole === "zerg" && fortifiedBases && supportedCampaignGround)))
     throw Error("WORLD_ZERG_BASE_PROFILE_REQUIRES_REGIONAL_FORTIFIED_ZONE");
   if (spec.zones.some(zone => zone.zergGarrison && !(zone.artRole === "zerg" && fortifiedBases && supportedCampaignGround)))
@@ -751,15 +758,17 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
     zones.every(zone => zone.tileSet === "Agria" && zone.biome === "natural" && !zone.composition) &&
     resolvedRoutes.every(route => route.kind === "road" || route.kind === "passage");
   const baseAreas = defense?.bases.map(base => base.bounds) ?? [];
+  const requiredFields: FarmPlot[] = regionalFields && zones.some(zone => zone.farmPlot)
+    ? planAgriaPlots(spec, zones, blocks, resolvedRoutes, pools, baseAreas) : [];
   const massifFit = fitRegionalTerrain && defense && spec.shoreRoads &&
     !spec.stages && !spec.sharedPalette && !spec.fortifiedAccess && Math.max(spec.width, spec.height) <= 120 &&
     ["Agria", "Redstone"].includes(zones[0].tileSet) &&
     zones.every(zone => zone.tileSet === zones[0].tileSet && zone.biome === "natural" &&
-      !zone.composition && !zone.terrainOnly && !zone.farmPlot && (!zone.landform || zone.landform === "plain")) &&
+      !zone.composition && !zone.terrainOnly && (!zone.landform || zone.landform === "plain")) &&
     resolvedRoutes.every(route => route.kind === "road") &&
     fitRegionalMassif(resolvedRoutes, pools, { type: "rectangle", minX: bounds.left, minY: bounds.bottom,
       maxX: bounds.right, maxY: bounds.top }, defense.bases, zones.map(zone => zone.center),
-      seedFor(spec.seed, "regional massif"), shore ? shore.road : undefined);
+      seedFor(spec.seed, "regional massif"), shore ? shore.road : undefined, requiredFields);
   let regionalMassif;
   let farmPlots: FarmPlot[] | undefined;
   if (massifFit && defense) {
@@ -769,11 +778,11 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
     const bent = measureRoute(points);
     if (regionalFields) {
       const fieldRoads = resolvedRoutes.map((route, index) => index === road ? { ...route, ...bent } : route);
-      farmPlots = planAgriaPlots(spec, zones, blocks, fieldRoads, pools, [...baseAreas, ...fit.rows], true);
+      farmPlots = planAgriaPlots(spec, zones, blocks, fieldRoads, pools, [...baseAreas, ...fit.rows], true, undefined, requiredFields);
       if (farmPlots.length < agriaFarmTarget(spec)) {
         const adapt = (fields: readonly FarmPlot[]) => fitMassifAroundFields(fit, approach, fields);
         const fittedFields = planAgriaPlots(spec, zones, blocks, fieldRoads, pools, baseAreas, true,
-          fields => adapt(fields) !== undefined);
+          fields => adapt(fields) !== undefined, requiredFields);
         const adjusted = fittedFields.length > farmPlots.length && adapt(fittedFields);
         if (adjusted) {
           Object.assign(fit, adjusted);
@@ -789,9 +798,28 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
   }
   if (!farmPlots && (regionalFields || zones.some(zone => zone.farmPlot)))
     farmPlots = planAgriaPlots(spec, zones, blocks, resolvedRoutes, pools,
-      [...baseAreas, ...(regionalMassif?.rows ?? [])], regionalFields);
+      [...baseAreas, ...(regionalMassif?.rows ?? [])], regionalFields, undefined, requiredFields);
+  const ruralMeanders = [];
+  if (fitRegionalTerrain && ruralWoodlandPalette(spec) && Math.min(spec.width, spec.height) >= 80 &&
+      Math.max(spec.width, spec.height) <= 160) {
+    const protectedAreas: TerrainArea[] = [
+      ...baseAreas, ...(regionalMassif?.rows ?? []), ...pools.map(pool => pool.outline ?? pool.bounds),
+      ...(defense?.bases ?? []).flatMap(base => base.gates.map(gate => ({
+        type: "corridor" as const, width: 10, points: [gate.top, gate.landing],
+      }))),
+    ];
+    for (const [i, route] of resolvedRoutes.entries()) {
+      if (defense?.bases.some(b => b.id === route.from || b.id === route.to)) continue;
+      const bend = fitRuralMeander(route, resolvedRoutes, bounds, protectedAreas, farmPlots ?? [], spec.seed);
+      if (!bend) continue;
+      Object.assign(route, measureRoute(bend.points));
+      if (defense) defense.roads[i].points = bend.points;
+      ruralMeanders.push({ from: route.from, to: route.to, displacement: bend.displacement });
+    }
+  }
   return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(farmPlots?.length ? { farmPlots } : {}),
     ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}), ...(shoreRoad ? { shoreRoad } : {}),
-    ...(regionalMassif ? { regionalMassif } : {}) };
+    ...(regionalMassif ? { regionalMassif } : {}),
+    ...(ruralMeanders.length ? { ruralMeanders, ...(zones[0].tileSet === "Agria" ? { agriaMeanders: ruralMeanders } : {}) } : {}) };
 }
 export type WorldLayout = ReturnType<typeof planWorld>;

@@ -93,6 +93,36 @@ test("a regional brief fits a seeded basin between roads and preserves its base 
   assert.deepEqual((await compileWorldIntent(draft, 315, [set])).spec.pools, spec.pools);
 });
 
+test("Haven uses the shared winding roads and wooded junction with its native palette", async () => {
+  const draft = worldIntent.parse({
+    version: 1, name: "Woodland crossroads", mode: "mission", width: 112, height: 112,
+    starts: ["Camp"], objective: "Lookout",
+    zones: [
+      { id: "Camp", sector: "south" }, { id: "Fork", sector: "center" },
+      { id: "Lookout", sector: "north" }, { id: "WestFarm", sector: "west" },
+      { id: "EastGrove", sector: "east" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Haven" })),
+    links: [
+      { from: "Camp", to: "Fork", character: "main" },
+      { from: "Fork", to: "Lookout", character: "main" },
+      { from: "WestFarm", to: "Fork", character: "service" },
+      { from: "Fork", to: "EastGrove", character: "service" },
+    ],
+  });
+  const sets = [{ id: "Haven", cliffs: ["HavenCliff0"], sourcePaths: [],
+    textures: ["HavenDirt", "HavenLeaves", "HavenGrassDark", "HavenGrass", "HavenGrassLight",
+      "HavenGrassRocky", "HavenRockSmooth", "HavenRockRough"] }];
+  const { spec, layout, structures } = await compileWorldIntent(draft, 812641, sets);
+  assert.equal(layout.routes[0].surfaceClass, "main");
+  assert.equal(layout.routes[2].surfaceClass, "service");
+  assert.ok(layout.ruralMeanders?.length);
+  const campaign = await loadCampaignLandscape(spec, layout, sets, structures);
+  const surface = compileWorldSurface(spec, layout, sets, campaign, structures);
+  assert.ok(surface.ruralWoodland.some(belt => belt.junction === "Fork" && belt.westShoulder));
+  const leaves = surface.textureBanks[0].layers.find(layer => layer.id === "HavenLeaves");
+  assert.ok(leaves && leaves.maskWeight > 0);
+});
+
 test("a compact mission lengthens narrow basins without moving its high-ground bases or flooding routes", async () => {
   const draft = worldIntent.parse({
     version: 1, name: "Mill country", mode: "mission", width: 120, height: 120,

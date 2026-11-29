@@ -11,6 +11,7 @@ import { areaDistance, valueNoise } from "../terrain/geometry.js";
 import { roomPassport } from "./workstations.js";
 import { resolveSharedPalette, selectSharedPalette, worldTerrainSets } from "./palettes.js";
 import { campaignPoolShape, poolDepth, poolOverlaps, type CampaignPool } from "./campaignPools.js";
+import { woodlandPalette } from "./woodlandPalette.js";
 import { fitRegionalBasin } from "./regionalBasins.js";
 
 const cardinalSector = z.enum(["north", "south", "east", "west"]);
@@ -42,6 +43,7 @@ const zone = z
     artRole: worldSpec.shape.zones.element.shape.artRole,
     zergBase: worldSpec.shape.zones.element.shape.zergBase,
     zergGarrison: worldSpec.shape.zones.element.shape.zergGarrison,
+    zergEconomy: worldSpec.shape.zones.element.shape.zergEconomy,
     defensePost: worldSpec.shape.zones.element.shape.defensePost,
     farmPlot: worldSpec.shape.zones.element.shape.farmPlot,
     layout: z.enum(["open", "lab", "city", "base"]).optional(),
@@ -142,7 +144,7 @@ export async function compileWorldIntent(intent: WorldIntent, seed: number, sets
 
   const attempts = intent.fortifiedBases && intent.basins && Math.max(intent.width, intent.height) <= 88 ? 24 : 12;
   const retryable =
-    /^WORLD_(INTENT_(ZONE|CROSSING|SITE|ROOM|TERRACE|BASIN)_CLEARANCE|ZONE_HAS_NO_CENTER_BLOCK|BANK_BOUNDARY_ZONE_CONFLICT|FACILITY_(TERRACE_BLOCKS_ROUTE|ORTHOGONAL_PASSAGE|PASSAGE_CROSSES_SPACE|SPACE_OVERLAP|OUTSIDE_PALETTE|BAD_GATE)|DEFENSE_(BASE_OVERLAP|GATE_CLEARANCE|NO_MINERAL_SECTOR|RAMP_OVERLAP|LANDING_OVERLAP)|ZERG_((RELAY|BROOD)_REQUIRES_ROADS_ON_BOTH_GATES|GARRISON_CLEARANCE)|BROOD_SUPPORT_CLEARANCE|AGRIA_CROP_PLOTS_NO_CLEAR_LAND|POOL_OVERLAPS_(ROUTE|BASE)|CAMPAIGN_RELAY_OVERLAP):/;
+    /^WORLD_(INTENT_(ZONE|CROSSING|SITE|ROOM|TERRACE|BASIN)_CLEARANCE|ZONE_HAS_NO_CENTER_BLOCK|BANK_BOUNDARY_ZONE_CONFLICT|FACILITY_(TERRACE_BLOCKS_ROUTE|ORTHOGONAL_PASSAGE|PASSAGE_CROSSES_SPACE|SPACE_OVERLAP|OUTSIDE_PALETTE|BAD_GATE)|DEFENSE_(BASE_OVERLAP|GATE_CLEARANCE|NO_MINERAL_SECTOR|RAMP_OVERLAP|LANDING_OVERLAP|SUPPORT_CLEARANCE)|ZERG_((RELAY|BROOD)_REQUIRES_ROADS_ON_BOTH_GATES|GARRISON_CLEARANCE)|BROOD_SUPPORT_CLEARANCE|AGRIA_CROP_PLOTS_NO_CLEAR_LAND|POOL_OVERLAPS_(ROUTE|BASE)|CAMPAIGN_RELAY_OVERLAP):/;
   const failures = new Set<string>();
   const fit = (shore?: ShoreReservation, useShoreMargin = false) => {
     for (let attempt = 0; attempt < attempts; attempt++) {
@@ -368,6 +370,7 @@ function resolveIntentLayout(
   }
 
   const campaign = mode === "mission" && intent.zones.every((z) => styleOf(z));
+  const rural = campaign && woodlandPalette(intent.zones);
   const compositionBudget =
     campaign &&
     !intent.decorReference &&
@@ -421,6 +424,7 @@ function resolveIntentLayout(
           artRole: peer.artRole ?? (mode === "mission" && peer.tileSet === "MarSara" && intent.starts.includes(z.id) ? "terran" as const : undefined),
           zergBase: peer.zergBase,
           ...(peer.zergGarrison ? { zergGarrison: true as const } : {}),
+          ...(peer.zergEconomy ? { zergEconomy: true as const } : {}),
           defensePost: peer.defensePost,
           farmPlot: peer.farmPlot,
           density: peer.density ?? (peer.biome === "natural" ? 0.42 : 0.22),
@@ -471,6 +475,7 @@ function resolveIntentLayout(
           to: link.to,
           kind: link.kind === "route" ? "road" : link.kind,
           width: link.character === "service" ? 4 : trail ? 5 : 8,
+          ...(rural && link.kind === "route" && link.character ? { surfaceClass: link.character } : {}),
           ...(link.markings ? { markings: link.markings } : {}),
           ...(trail && link.kind !== "bridge"
             ? { waypoints: [mid], trail: trailProfile(seed, link.from + "/" + link.to) }

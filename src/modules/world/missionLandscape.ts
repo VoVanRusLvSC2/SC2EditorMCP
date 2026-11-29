@@ -6,6 +6,7 @@ import type { TerrainArea } from "../terrain/types.js";
 import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
 import { roomDistance, structureLayout, riverDepth } from "./structures.js";
 import { facilityPassageDistance, facilitySpaceDistance } from "./facility.js";
+import { ruralWoodlandPalette } from "./woodlandPalette.js";
 import { farmClearance } from "./agriaPlanting.js";
 import { marsaraCliffRows } from "./marsaraArt.js";
 
@@ -281,6 +282,7 @@ export function planCampaignLandscape(
     !structures.facility.spaces.length &&
     !structures.edges.some((edge) => edge.area) &&
     zones.some((z, i) => z.cliffSet >= 0 && z.shape !== "none" && layout.zones[i].landform !== "plain") &&
+    !ruralWoodlandPalette(spec) &&
     !layout.zones.every(zone => zone.tileSet === "MarSara")
   )
     throw Error(

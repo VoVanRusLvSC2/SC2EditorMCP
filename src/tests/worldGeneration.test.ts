@@ -13,7 +13,7 @@ import { compileWorldSurface } from "../modules/world/surface.js";
 import { worldDecor } from "../modules/world/decor.js";
 import { agriaFarmStations, agriaPlanting, farmBed, planAgriaPlots } from "../modules/world/agriaPlanting.js";
 import { regionalRoadSurface } from "../modules/world/regionalRoadSurface.js";
-import { regionalLighting } from "../modules/world/regionalLighting.js";
+import { regionalDepthFog, regionalLighting } from "../modules/world/regionalLighting.js";
 import { areaDistance } from "../modules/terrain/geometry.js";
 import { traceFacilityFloorJoints } from "../modules/world/floorJoints.js";
 import { worldTerrainMinimap } from "../modules/world/minimap.js";
@@ -275,6 +275,12 @@ test("Fortified woodland and volcanic campaigns choose distinct map-local light 
   assert.equal(volcanic.parent, "Redstone");
   assert.notEqual(daylight.id, volcanic.id);
   assert.ok(volcanic.whitePoint! > daylight.whitePoint!);
+  assert.deepEqual(regionalDepthFog(daylight.parent!), {
+    color: [255, 22, 43, 47], density: .06, falloff: .17, startHeight: -.9,
+  });
+  assert.deepEqual(regionalDepthFog(volcanic.parent!), {
+    color: [255, 170, 21, 0], density: .044, falloff: .22, startHeight: -1.05,
+  });
   assert.equal(regionalLighting({ ...agria, fortifiedBases: undefined }), undefined);
   assert.equal(regionalLighting({ ...redstone, landscape: "custom" }), undefined);
 });

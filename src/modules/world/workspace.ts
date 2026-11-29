@@ -43,19 +43,21 @@ import { defineMissionPack, type MissionPack } from "../../mission-sdk.js";
 import { planDefenseLayout, type defenseBrief } from "./defenseLayout.js";
 import type * as z from "zod/v4";
 import { MapInfoDocument } from "../map/mapInfo.js";
-import { regionalLighting, redstoneCanyonFog } from "./regionalLighting.js";
+import { regionalDepthFog, regionalLighting } from "./regionalLighting.js";
 import { LightingCatalog } from "../terrain/lighting.js";
 import type { NativeMinimapWorkspace } from "../map/nativeMinimap.js";
 import { worldTerrainMinimap } from "./minimap.js";
 import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
 import { regionalBaseProps } from "./regionalBases.js";
 import { redstoneWaysideAisles } from "./redstoneWaysides.js";
+import { roadsideAisles } from "./roadside.js";
+import { planCanyonLava } from "./redstoneLava.js";
 import { placeRegionalBaseScenes } from "./regionalBaseScenes.js";
 import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkings } from "./regionalYards.js";
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 124;
+const generatorVersion = 149;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -98,7 +100,7 @@ export class WorldWorkspace {
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, volcanicRims, objectivePad, redstoneTalus, redstoneWaysides, redstoneCliffFinish, redstoneCanyons, agriaForestCrests, regionalBaseContours, reliefSelection } =
+    const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, volcanicRims, objectivePad, redstoneTalus, redstoneWaysides, redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards, redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, reliefSelection } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const { heights, visibility } = parseState(files);
     const { width, height } = spec;
@@ -189,6 +191,19 @@ export class WorldWorkspace {
       ...(redstoneCliffFinish ? { redstoneCliffFinish } : {}),
       ...(redstoneCanyons.length ? { redstoneCanyons } : {}),
       ...(agriaForestCrests.length ? { agriaForestCrests } : {}),
+      ...(ruralWoodland.length ? { ruralWoodland,
+        ...(spec.zones[0].tileSet === "Agria" ? { agriaCenter: ruralWoodland } : {}),
+      } : {}),
+      ...(roadsideYards.length ? { roadsideYards } : {}),
+      ...(layout.ruralMeanders ? { ruralMeanders: layout.ruralMeanders } : {}),
+      ...(layout.agriaMeanders ? { agriaMeanders: layout.agriaMeanders } : {}),
+      ...(redstoneDrainage ? { redstoneDrainage } : {}),
+      ...(redstoneCauseway ? { redstoneCauseway } : {}),
+      ...(redstoneLavaArms ? { redstoneLavaArms: {
+        arms: redstoneLavaArms.arms, centralCells: redstoneLavaArms.centralCells,
+        islands: redstoneLavaArms.shoreline.islands, bankVertices: redstoneLavaArms.shoreline.bankVertices,
+        sharpBanks: redstoneLavaArms.sharpBanks,
+      } } : {}),
       ...(regionalBaseContours.length ? { regionalBaseContours } : {}),
       ...(ridges.length ? { regionalRidges: ridges.map(({ rows, ...ridge }) => ridge) } : {}),
       ...(regionalRanges.length ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) } : {}),
@@ -476,7 +491,7 @@ export class WorldWorkspace {
         state = parseState(surface.files);
       finishStage("surface");
       const lighting = regionalLighting(spec);
-      const canyonFog = lighting && surface.redstoneCanyons.length ? redstoneCanyonFog : undefined;
+      const depthFog = lighting && regionalDepthFog(spec.zones[0].tileSet);
       const nativeCatalogs = new Set(await providers.catalogFiles());
       if (lighting) nativeCatalogs.add("lightdata.xml");
       // These stock catalogs are loaded implicitly from declared Blizzard packages.
@@ -540,6 +555,21 @@ export class WorldWorkspace {
       }
       const miningOrders: ReturnType<typeof assignMinerals> = [];
       const defenseReserved: { x: number; y: number; radius: number; passage?: true }[] = [];
+      if (surface.redstoneCauseway) {
+        const { approach } = surface.redstoneCauseway;
+        for (const [i, b] of approach.slice(1).entries()) {
+          const a = approach[i];
+          const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
+          for (let step = 0; step <= steps; step++) {
+            const t = step / steps;
+            defenseReserved.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
+              radius: 1.6, passage: true });
+          }
+        }
+      }
+      for (const arm of surface.redstoneLavaArms?.arms ?? []) {
+        defenseReserved.push(...arm.crossing.deck.map(p => ({ ...p, radius: 1.8, passage: true as const })));
+      }
       const captureSites = new Set(layout.campaignRelays?.filter(relay => relay.captureGarrison).map(relay => relay.id));
       const garrisonDefenders = new Map<string, { objectId: number; catalogId: string; position: Point2 }[]>();
       let regionalHeadquarters: number | undefined;
@@ -566,6 +596,10 @@ export class WorldWorkspace {
           if (captureSites.has(b.id) && (s.id === "SpineCrawler" || s.id === "SporeCrawler"))
             guards.push({ objectId, catalogId: s.id, position: s.position });
           defenseReserved.push({...s.position,radius:2.5});
+          if (s.id === "VespeneGeyser") {
+            defenseReserved.push({ x: (s.position.x + b.center.x) / 2, y: (s.position.y + b.center.y) / 2,
+              radius: 1.5, passage: true });
+          }
         }
         for (const unit of b.garrison ?? []) {
           const objectId = addGroundUnit(unit.id, owner, unit.position);
@@ -585,7 +619,7 @@ export class WorldWorkspace {
         return addGroundUnit(catalogId, 0, position);
       });
       const outposts: { zone: string; position: { x: number; y: number } }[] = [];
-      const { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard } = await browse.withSnapshot(async () => {
+      const { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava } = await browse.withSnapshot(async () => {
         const assembled = await structureObjects(
           structures,
           palette,
@@ -671,7 +705,8 @@ export class WorldWorkspace {
         });
         const baseScenes = resources.campaign && surface.defense
           ? await placeRegionalBaseScenes(surface.defense.bases, spec, layout, state, structures,
-            palette, [...assembled.reserved, ...defenseReserved, ...redstoneWaysideAisles(surface.redstoneWaysides)])
+            palette, [...assembled.reserved, ...defenseReserved, ...redstoneWaysideAisles(surface.redstoneWaysides),
+              ...roadsideAisles(surface.roadsideYards, surface.redstoneDrainage).map(p => ({ ...p, passage: true as const }))], true)
           : undefined;
         if (baseScenes) {
           const objective = baseScenes.objective;
@@ -703,8 +738,13 @@ export class WorldWorkspace {
           position: p,
           id: addGroundUnit("SupplyDepot", 1, p),
         }));
-        await fs.writeFile(path.join(dir, "CellAttribute_Pnp"), worldPathing(spec, structures));
-        const water = waterOperations(spec, structures);
+        const arms = surface.redstoneLavaArms;
+        const canyonLava = planCanyonLava(spec, layout, state, structures, surface.redstoneWaysides, arms?.covers);
+        const liquid = arms || canyonLava
+          ? (x: number, y: number) => arms?.contains(x, y) === true || canyonLava?.contains(x, y) === true
+          : undefined;
+        await fs.writeFile(path.join(dir, "CellAttribute_Pnp"), worldPathing(spec, structures, liquid));
+        const water = [...waterOperations(spec, structures), ...(arms?.operations ?? []), ...(canyonLava?.operations ?? [])];
         if (water.length || lighting) {
           const terrain = new TerrainWorkspace(copy, browse);
           const planned = await terrain.plan({ operations: [
@@ -718,10 +758,10 @@ export class WorldWorkspace {
             backup: false,
           });
           if (!result.accepted) throw Error(lighting ? "WORLD_LANDSCAPE_APPLY_FAILED" : "WORLD_WATER_APPLY_FAILED");
-          if (canyonFog) {
+          if (depthFog) {
             const terrainData = path.join(dir, "Base.SC2Data/GameData/TerrainData.xml");
             const catalog = new LightingCatalog(await fs.readFile(terrainData, "utf8"), "CTerrain");
-            await fs.writeFile(terrainData, catalog.depthFog(spec.zones[0].tileSet, canyonFog), "utf8");
+            await fs.writeFile(terrainData, catalog.depthFog(spec.zones[0].tileSet, depthFog), "utf8");
           }
         }
         finishStage("structuresAndWater");
@@ -741,8 +781,13 @@ export class WorldWorkspace {
           surface.redstoneCanyons,
           surface.agriaForestCrests,
           surface.redstoneWaysides,
+          surface.ruralWoodland,
+          surface.roadsideYards,
+          surface.redstoneDrainage,
+          liquid,
+          arms?.shoreline,
         );
-        return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard };
+        return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava };
       });
       const decor = decoration.placements;
       objects.addMany(decor);
@@ -860,10 +905,29 @@ export class WorldWorkspace {
           redstoneWaysideDecor: decoration.redstoneWaysideDecor } : {}),
         ...(surface.redstoneCanyons.length ? { redstoneCanyons: surface.redstoneCanyons } : {}),
         ...(surface.agriaForestCrests.length ? { agriaForestCrests: surface.agriaForestCrests } : {}),
+        ...(surface.ruralWoodland.length ? { ruralWoodland: surface.ruralWoodland, woodlandDecor: decoration.woodlandDecor,
+          ...(spec.zones[0].tileSet === "Agria" ? { agriaCenter: surface.ruralWoodland } : {}),
+        } : {}),
+        ...(surface.roadsideYards.length ? { roadsideYards: surface.roadsideYards } : {}),
+        ...(layout.ruralMeanders ? { ruralMeanders: layout.ruralMeanders } : {}),
+        ...(layout.agriaMeanders ? { agriaMeanders: layout.agriaMeanders } : {}),
+        ...(surface.redstoneCauseway ? { redstoneCauseway: surface.redstoneCauseway } : {}),
+        ...(surface.redstoneLavaArms ? { redstoneLavaArms: {
+          arms: surface.redstoneLavaArms.arms, centralCells: surface.redstoneLavaArms.centralCells,
+          islands: surface.redstoneLavaArms.shoreline.islands,
+          bankVertices: surface.redstoneLavaArms.shoreline.bankVertices,
+          sharpBanks: surface.redstoneLavaArms.sharpBanks,
+        } } : {}),
+        ...(surface.redstoneDrainage ? { redstoneDrainage: surface.redstoneDrainage } : {}),
+        ...(canyonLava ? { redstoneCanyonLava: {
+          blocks: canyonLava.blocks, level: canyonLava.level, floodedCells: canyonLava.floodedCells,
+          centralCells: canyonLava.centralCells,
+        } } : {}),
+        ...(decoration.roadsideDecor.length ? { roadsideDecor: decoration.roadsideDecor } : {}),
         ...(surface.regionalBaseContours.length ? { regionalBaseContours: surface.regionalBaseContours } : {}),
         textureBanks: surface.textureBanks,
         ...(lighting ? { terrainLighting: { preset: lighting.id, parent: lighting.parent,
-          ...(canyonFog ? { depthFog: canyonFog } : {}) } } : {}),
+          ...(depthFog ? { depthFog } : {}) } } : {}),
         ...(outposts.length ? { outposts } : {}),
         ...(baseScenes?.scenes.length ? { regionalBaseScenes: baseScenes.scenes } : {}),
         ...(baseScenes?.objective ? { regionalObjectiveLandmark: baseScenes.objective } : {}),

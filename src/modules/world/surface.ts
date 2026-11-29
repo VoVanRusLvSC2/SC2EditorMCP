@@ -1,3 +1,5 @@
+import { shapeRedstoneLavaArms } from "./redstoneLavaArms.js";
+import { gradeRedstoneCauseway, planRedstoneCauseway, redstoneCausewayPaint } from "./redstoneCauseway.js";
 import { createFlatTerrain, type TerrainSet } from "../document/codecs/flatTerrainFactory.js";
 import { applyOperations, parseState } from "../terrain/operations.js";
 import { riverDepth, roomDistance, shorelineWeight, structureLayout } from "./structures.js";
@@ -21,6 +23,9 @@ import { planNaturalEscarpments } from "./naturalEscarpments.js";
 import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
 import { fitRedstoneSideCanyon, planRedstoneCanyons } from "./redstoneCanyons.js";
 import { agriaHabitat, type AgriaHabitat } from "./agriaHabitat.js";
+import { findRuralJunction, ruralRouteProfile, ruralWoodlandPaint, shapeRuralWoodland } from "./ruralWoodland.js";
+import { ruralWoodlandPalette } from "./woodlandPalette.js";
+import { planAgriaRoadside, roadsidePaint, shapeRedstoneDrainage } from "./roadside.js";
 import { planAgriaForestCrests } from "./agriaForestCrests.js";
 import { planRegionalBaseContours } from "./regionalBaseContours.js";
 import { farmBed, farmClearance } from "./agriaPlanting.js";
@@ -189,9 +194,10 @@ export function compileWorldSurface(
   const naturalBoundary = naturalBoundarySampler(spec, plan, structures.crossings);
   const region = plan.zones[0].tileSet;
   const volcanic = region === "Redstone";
+  const woodland = ruralWoodlandPalette(spec);
   const panels = volcanic ? sets[0].textures.indexOf("RedstonePanels") : -1;
   const regionalGround = spec.landscape === "campaign" && spec.mode === "mission" &&
-    (region === "Agria" || volcanic) && !structures.crossings.length &&
+    (woodland || region === "Agria" || volcanic) && !structures.crossings.length &&
     plan.zones.every(zone => zone.tileSet === region && zone.biome === "natural") &&
     paletteRoles.every(({ base, road, slots }) =>
       base !== undefined && base !== panels && road !== panels && !slots.includes(panels))
@@ -199,6 +205,7 @@ export function compileWorldSurface(
     : undefined;
   const roadSurface = regionalGround ? regionalRoadSurface(spec, sets[0].textures) : undefined;
   const projection: RouteFootprint = { halfWidth: 0, along: 0 };
+  const ruralRoads = !!woodland;
   const roadFootprint: RegionalRoadFootprint = { halfWidth: 0, along: 0, through: false, fromJunction: 0 };
   const groundFields = new Map(plan.zones
     .filter(zone => zone.biome === "natural" && zone.materials?.continuousGround)
@@ -222,7 +229,10 @@ export function compileWorldSurface(
     const irregular = 1 + 0.11 * Math.sin(3 * Math.atan2(dy, dx) + f.rotation!);
     return smoothstep(1 - Math.hypot(dx, dy) / irregular);
   };
+  const fitWoodland = woodland && regionalGround && Math.min(width, height) >= 80 && Math.max(width, height) <= 160;
+  const ruralJunction = fitWoodland ? findRuralJunction(spec, plan)?.zone.id : undefined;
   const paintedRoutes = plan.routes.filter(route => route.kind !== "passage").map(route => {
+    if (woodland && route.surfaceClass) return ruralRouteProfile(route, ruralJunction);
     if (!("paintWidth" in route) || typeof route.paintWidth !== "number" || route.paintWidth === route.width)
       return route;
     const scale = route.paintWidth / route.width;
@@ -239,9 +249,11 @@ export function compileWorldSurface(
       if (edge >= distance) continue;
       distance = edge;
       if (appearance) {
+        appearance.rural = !!woodland && route.surfaceClass !== undefined;
         appearance.halfWidth = projection.halfWidth;
         appearance.along = projection.along;
-        appearance.through = route.central === true || route.width >= 3.5;
+        appearance.through = route.surfaceClass ? route.surfaceClass === "main" :
+          route.central === true || route.width >= 3.5;
         appearance.fromJunction = Math.min(projection.along, route.length - projection.along);
       }
     }
@@ -583,35 +595,64 @@ export function compileWorldSurface(
   });
   paintVolcanicRidges(fittedReserves);
   ridges.unshift(...fittedReserves);
-  if (canyons && plan.defense && Math.min(width, height) >= 80 && Math.max(width, height) <= 96) {
-    const sideCanyon = fitRedstoneSideCanyon(spec, plan, structures.pools, terrainLevel, canyons.cuts, objectivePad);
-    if (sideCanyon) {
+  if (canyons && plan.defense && Math.min(width, height) >= 80 && Math.max(width, height) <= 120) {
+    const runs = Math.max(width, height) > 96 ? 6 : 1;
+    for (let index = 0; index < runs; index++) {
+      const sideCanyon = fitRedstoneSideCanyon(spec, plan, structures.pools, terrainLevel, canyons.cuts, objectivePad, index >= 3);
+      if (!sideCanyon) break;
       for (const area of sideCanyon.rows)
         editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 0, cliffSet: hillCliff } });
       canyons.cuts.push(sideCanyon);
     }
   }
-  const redstoneTalus = volcanic && regionalHills && regionalGround && Math.max(width, height) <= 120
-    ? planRedstoneTalus(state, spec, plan, structures.pools, objectivePad) : [];
-  const redstoneWaysides = volcanic && regionalHills && regionalGround && defense &&
-    spec.shoreRoads && !spec.stages && Math.max(width, height) <= 120
-    ? planRedstoneWaysides(state, spec, plan, structures, objectivePad) : [];
+  let redstoneCauseway = volcanic && regionalHills && regionalGround && defense && spec.shoreRoads &&
+    !spec.stages && Math.max(width, height) <= 120
+    ? planRedstoneCauseway(spec, plan, state, structures, objectivePad) : undefined;
+  if (!redstoneCauseway && canyons && plan.defense && Math.max(width, height) > 96) {
+    const interior = fitRedstoneSideCanyon(spec, plan, structures.pools, terrainLevel, canyons.cuts, objectivePad,
+      false, true);
+    if (interior) {
+      for (const area of interior.rows)
+        editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 0, cliffSet: hillCliff } });
+      canyons.cuts.push(interior);
+      redstoneCauseway = planRedstoneCauseway(spec, plan, state, structures, objectivePad);
+    }
+  }
+  if (redstoneCauseway) {
+    for (const area of redstoneCauseway.rows)
+      editNativeGeometry(state, { op: "cliff.paint", area,
+        parameters: { level: 1, cliffSet: hillCliff } });
+    gradeRedstoneCauseway(state, redstoneCauseway);
+  }
   const redstoneCliffFinish = volcanic && regionalHills && regionalGround && defense &&
     spec.shoreRoads && !spec.stages && Math.max(width, height) <= 120
     ? finishRedstoneCliffs(width, height, terrainLevel, p => Math.min(
         ...plan.routes.map(route => routeEdgeDistance(p, route) - 1.65),
         ...defense.bases.map(base => -areaDistance(base.bounds, p)),
-        ...defense.bases.flatMap(base => base.gates.map(gate => segmentDistance(p, gate.top, gate.landing) - 3.3)),
+        redstoneCauseway ? -areaDistance(redstoneCauseway.area, p) - 2 : Infinity,
+        ...defense.bases.flatMap(base => base.gates.map(gate => segmentDistance(p, gate.top, gate.landing) - 5.2)),
         ...structures.pools.map(pool => -areaDistance(pool.outline ?? pool.bounds, p) - 3),
-        ...redstoneTalus.map(patch => Math.hypot(p.x - patch.center.x, p.y - patch.center.y) - 3.8),
-        ...redstoneWaysides.map(site => Math.min(
-          Math.hypot(p.x - site.center.x, p.y - site.center.y) - 4.2,
-          segmentDistance(p, site.join, site.center) - 2.3)),
         objectivePad ? Math.hypot(p.x - objectivePad.center.x, p.y - objectivePad.center.y) - objectivePad.radius - 1
           : Infinity,
       )) : undefined;
   for (const { area, level } of redstoneCliffFinish?.edits ?? [])
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level, cliffSet: hillCliff } });
+  const redstoneTalus = volcanic && regionalHills && regionalGround && Math.max(width, height) <= 120
+    ? planRedstoneTalus(state, spec, plan, structures.pools, objectivePad) : [];
+  const redstoneWaysides = volcanic && regionalHills && regionalGround && defense &&
+    spec.shoreRoads && !spec.stages && Math.max(width, height) <= 120
+    ? planRedstoneWaysides(state, spec, plan, structures, objectivePad) : [];
+  const campaignRoadside = regionalHills && regionalGround && defense &&
+    spec.shoreRoads && !spec.stages && Math.max(width, height) <= 120;
+  const ruralWoodland = fitWoodland ? shapeRuralWoodland(state, spec, plan, structures, objectivePad) : [];
+  const roadsideYards = region === "Agria" && campaignRoadside
+    ? planAgriaRoadside(state, spec, plan, structures, objectivePad) : [];
+  const redstoneDrainage = volcanic && campaignRoadside
+    ? shapeRedstoneDrainage(state, spec, plan, structures, objectivePad, redstoneWaysides) : undefined;
+  const redstoneLavaArms = volcanic && campaignRoadside && !spec.fortifiedAccess && !spec.sharedPalette &&
+    plan.zones.every(zone => zone.tileSet === "Redstone" && zone.biome === "natural" && !zone.composition)
+    ? shapeRedstoneLavaArms(state, spec, plan, structures, redstoneWaysides,
+      redstoneCauseway?.approach, objectivePad, hillCliff) : undefined;
   if (defense) verifyDefenseGround(defense,state);
   const dryFloorSlot = sets[0].textures.indexOf(volcanic ? "RedstoneRough" : "AgriaRock");
   const rooms = structures.chambers.flatMap((room) => {
@@ -634,6 +675,7 @@ export function compileWorldSurface(
   const weights = new Int16Array(8), neighborWeights = new Int16Array(8);
   let transitionTexels = 0;
   let regionalGroundTexels = 0;
+  const volcanicStone = volcanic ? sets[0].textures.indexOf("RedstoneRock") : -1;
   const crackSlot = volcanic ? sets[0].textures.indexOf("RedstoneLavaCracks") : -1;
   const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands, ...regionalOutcrops].flatMap(ridge => ridge.rows)
     .concat(ridges.filter(ridge => ridge.role === "summit").flatMap(ridge => ridge.crown?.rows ?? []),
@@ -642,8 +684,8 @@ export function compileWorldSurface(
       volcanicRims?.edits.filter(edit => edit.level === 2).map(edit => edit.area) ?? [])
     .concat(valleyWall?.rows ?? [], massifRows, regionalBaseContours.flatMap(contour => contour.rows));
   const ridgeSlot = ridgeRows.length ?
-    sets[0].textures.indexOf(volcanic ? "RedstoneRock" : "AgriaRock") : -1;
-  const hillSlot = regionalHills ? sets[0].textures.indexOf(volcanic ? "RedstoneFossils" : "AgriaDirtRough") : -1;
+    sets[0].textures.indexOf(woodland?.stone ?? (volcanic ? "RedstoneRock" : "AgriaRock")) : -1;
+  const hillSlot = regionalHills ? sets[0].textures.indexOf(woodland?.soil ?? (volcanic ? "RedstoneFossils" : "AgriaDirtRough")) : -1;
   const ridgeShoulders = regionalGround && ridgeSlot >= 0 ? new Float32Array(width * height) : undefined;
   if (ridgeShoulders) for (const row of ridgeRows)
     for (let y = Math.max(0, row.minY - 2); y < Math.min(height, row.maxY + 2); y++)
@@ -653,6 +695,14 @@ export function compileWorldSurface(
         ridgeShoulders[index] = Math.max(ridgeShoulders[index], weight);
       }
   const foliageSlot = crestTops.length ? sets[0].textures.indexOf("AgriaFoliage") : -1;
+  const fieldVergeSlot = region === "Agria" && campaignRoadside ? sets[0].textures.indexOf("AgriaFoliage") : -1;
+  const fieldBeds = fieldVergeSlot < 0 ? [] : fields.map(plot => ({ plot, area: farmBed(plot) }));
+  const fieldVergeSeed = seedFor(spec.seed, "field verge");
+  const landformMarginSlot = campaignRoadside
+    ? sets[0].textures.indexOf(volcanic ? "RedstoneRough" : "AgriaFoliage") : -1;
+  const landformMarginSeed = seedFor(spec.seed, "landforms along roads");
+
+
   const crestSeed = seedFor(spec.seed, "Agria crest foliage");
   const crestCover = foliageSlot >= 0 ? new Float32Array((width + 1) * (height + 1)) : undefined;
   if (crestCover) for (const row of crestTops)
@@ -720,8 +770,18 @@ export function compileWorldSurface(
       const redstoneShoulder = !!plan.defense && zone.tileSet === "Redstone" &&
         zone.biome === "natural" && !onPad && sets[zone.bank].textures[roles.road] !== "RedstonePanels";
       const cellRoadEdge = distanceToRoutes(x + 0.5, y + 0.5);
+      const fieldVerge = cellRoadEdge > .35 && !((state.visibility?.raw(x, y) ?? 0) & 5)
+        ? fieldBeds.filter(({ area }) => {
+          const distance = areaDistance(area, { x: x + .5, y: y + .5 });
+          return distance < .25 && distance > -4.3;
+        }) : [];
+
+      const rimAtRoute = landformMarginSlot >= 0 && x > 3 && y > 3 && x < width - 4 && y < height - 4 &&
+        cellRoadEdge > .5 && cellRoadEdge < 8.25 && !((state.visibility?.raw(x, y) ?? 0) & 5) &&
+        [terrainLevel(x-3,y), terrainLevel(x+3,y), terrainLevel(x,y-3), terrainLevel(x,y+3)]
+          .some(level => level !== terrainLevel(x,y));
       const roadDetail = roadSurface && !onPad && terraceSlot === undefined && !localGround &&
-        shoreSlot < 0 && cellRoadEdge < 3.05 && !((state.visibility?.raw(x, y) ?? 0) & 5);
+        shoreSlot < 0 && cellRoadEdge < (ruralRoads ? 4.62 : 3.05) && !((state.visibility?.raw(x, y) ?? 0) & 5);
       const groundField = zone.materials?.continuousGround ? groundFields.get(zone.tileSet) : undefined;
       const refineEdge =
         roles.base !== undefined &&
@@ -849,6 +909,22 @@ export function compileWorldSurface(
                 blendTerrainWeights(weights, neighborWeights, bed * pattern * track);
               }
             }
+            if (redstoneLavaArms && crackSlot >= 0) {
+              const scorch = redstoneLavaArms.scorch(x, y) * (.64 + .16 * valueNoise(px / 3, py / 3, crackSeed));
+              if (scorch) {
+                neighborWeights.fill(0);
+                neighborWeights[crackSlot] = 15;
+                blendTerrainWeights(weights, neighborWeights, scorch);
+              }
+            }
+            if (redstoneLavaArms && volcanicStone >= 0) {
+              const stone = redstoneLavaArms.shoreline.stone(x, y);
+              if (stone) {
+                neighborWeights.fill(0);
+                neighborWeights[volcanicStone] = 15;
+                blendTerrainWeights(weights, neighborWeights, stone * .91);
+              }
+            }
             if (canyonFloor && dryFloorSlot >= 0 && crackSlot >= 0) {
               const fractures = Math.round(9 * smoothstep((valueNoise(px / 6.1, py / 6.1, crackSeed + 8) + .15) / .85));
               neighborWeights.fill(0);
@@ -865,8 +941,27 @@ export function compileWorldSurface(
                   (.6 + .18 * valueNoise(px / 4.8, py / 4.8, crestSeed)) * smoothstep((roadEdge - 2) / 2.5));
               }
             }
-            if (roadDetail && roadEdge < 2.95) {
-              const { worn, body, shoulder } = roadSurface.sample(px, py, roadEdge, roadFootprint);
+            if (rimAtRoute && roadEdge > .65) {
+              const grain = valueNoise(rawX / 5, rawY / 5, landformMarginSeed);
+              const skirt = smoothstep((roadEdge - .65) / 2.15) * (1 - smoothstep((roadEdge - 5.6) / 2.6));
+              neighborWeights.fill(0);
+              neighborWeights[landformMarginSlot] = 15;
+              blendTerrainWeights(weights, neighborWeights, skirt * (.24 + .14 * grain));
+            }
+            if (fieldVerge.length && roadEdge > .15) {
+              const grain = valueNoise(rawX / 4, rawY / 4, fieldVergeSeed);
+              const cover = Math.max(...fieldVerge.map(({ plot, area }) => {
+                const distance = -areaDistance(area, point);
+                const access = plot.access
+                  ? smoothstep((segmentDistance(point, plot.access.from, plot.access.entrance) - 1.5) / 1.6) : 1;
+                return smoothstep(distance / .8) * (1 - smoothstep((distance - 1) / (2.5 + .6 * grain))) * access;
+              }));
+              neighborWeights.fill(0);
+              neighborWeights[fieldVergeSlot] = 15;
+              blendTerrainWeights(weights, neighborWeights, cover * (.49 + .20 * grain) * smoothstep(roadEdge));
+            }
+            if (roadDetail && roadEdge < (roadFootprint.rural ? 4.45 : 2.95)) {
+              const { worn, body, shoulder, vegetation } = roadSurface.sample(px, py, roadEdge, roadFootprint);
               if (body > 0) {
                 neighborWeights.fill(0);
                 neighborWeights[roadSurface.wear] = Math.round(worn * 15);
@@ -877,6 +972,11 @@ export function compileWorldSurface(
                 neighborWeights.fill(0);
                 neighborWeights[roadSurface.verge] = 15;
                 blendTerrainWeights(weights, neighborWeights, shoulder);
+              }
+              if (vegetation > 0) {
+                neighborWeights.fill(0);
+                neighborWeights[roadSurface.grass] = 15;
+                blendTerrainWeights(weights, neighborWeights, vegetation);
               }
             }
             writeWeights(x * 8 + dx, y * 8 + dy, totals);
@@ -1058,15 +1158,18 @@ export function compileWorldSurface(
     pocketPaint.push({ op: "texture.blend", area: farmBed(plot), texture: "AgriaCrops",
       strength: .92, edgeBlend: plot.rows ? Math.min(1.55, plot.rows.halfWidth * .49) : 2.5 });
   }
-  if (defense || structures.pools.length || pocketPaint.length) {
+  if (defense || structures.pools.length || pocketPaint.length || ruralWoodland.length) {
     const available = new Set(sets[0].textures);
     const supported = (op: TerrainOperation) => "texture" in op && available.has(op.texture);
     const bed = spec.zones[0].tileSet === "Redstone" ? "RedstoneLavaCracks" : "AgriaRock";
     applyOperations(state, [
       ...(defense?.materials ?? []).filter(supported),
       ...pocketPaint,
+      ...(woodland ? ruralWoodlandPaint(ruralWoodland, woodland.floor).filter(supported) : []),
       ...redstoneTalusPaint(redstoneTalus).filter(supported),
       ...redstoneWaysidePaint(redstoneWaysides).filter(supported),
+      ...roadsidePaint(roadsideYards, redstoneDrainage).filter(supported),
+      ...redstoneCausewayPaint(redstoneCauseway).filter(supported),
       ...poolMaterial(structures.pools, bed).filter(supported),
     ]);
     // Material strokes modify the final masks. Report totals from those same bytes.
@@ -1091,7 +1194,7 @@ export function compileWorldSurface(
     hillTerraces: raisedTerraces.map(({ center, level, cap }) => ({ center, level, upperTier: cap.length > 0 })),
     regionalDryFloors: dryFloors?.pockets ?? [],
     redstoneCanyons: canyons?.cuts ?? [],
-    agriaForestCrests,
+    agriaForestCrests, ruralWoodland, roadsideYards, redstoneDrainage, redstoneCauseway, redstoneLavaArms,
     regionalBaseContours,
     volcanicLowlands: lowlands?.report,
     volcanicRims: volcanicRims?.edits.length ? {
@@ -1100,7 +1203,7 @@ export function compileWorldSurface(
     paintedTextures: [...used].sort(), textureBanks,
     ...(spec.blendNaturalBoundaries ? { transitionTexels } : {}),
     ...(regionalGround && volcanic ? { redstoneGroundTexels: regionalGroundTexels } : {}),
-    ...(regionalGround && !volcanic ? { agriaGroundTexels: regionalGroundTexels } : {}),
+    ...(regionalGround && region === "Agria" ? { agriaGroundTexels: regionalGroundTexels } : {}),
   };
 }
 

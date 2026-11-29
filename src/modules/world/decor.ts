@@ -1,3 +1,4 @@
+import { agriaRoadWoodland, farmMarginDetails, regionalFronts } from "./regionalFronts.js";
 import type { DecorPalette } from "../placement/decorPalette.js";
 import type { PlacementObject } from "../placement/types.js";
 import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
@@ -22,6 +23,11 @@ import type { RedstoneRidge } from "./redstoneRidges.js";
 import { redstoneCanyonProps, type planRedstoneCanyons } from "./redstoneCanyons.js";
 import { agriaBankPlanting, agriaFarmStations, agriaFarmSupplies, agriaPlanting, farmBed, farmClearance } from "./agriaPlanting.js";
 import { agriaHabitat } from "./agriaHabitat.js";
+import { redstoneIslandProps, type shapeRedstoneShore } from "./redstoneShore.js";
+import { ruralRouteProfile, ruralWoodlandProps, ruralWoodlandUnderstory, type shapeRuralWoodland } from "./ruralWoodland.js";
+import { ruralWoodlandPalette } from "./woodlandPalette.js";
+import { drainageMarkerOptions, homesteadFenceOptions, roadsideAisles, roadsideProps,
+  type planAgriaRoadside, type shapeRedstoneDrainage } from "./roadside.js";
 import { agriaCrestProps, type planAgriaForestCrests } from "./agriaForestCrests.js";
 import { isCargoProp } from "./cargo.js";
 import { companionPoint } from "./composition.js";
@@ -51,6 +57,11 @@ export async function worldDecor(
   canyons: ReturnType<typeof planRedstoneCanyons>["cuts"] = [],
   forestCrests: ReturnType<typeof planAgriaForestCrests> = [],
   waysides: ReturnType<typeof planRedstoneWaysides> = [],
+  ruralWoodland: ReturnType<typeof shapeRuralWoodland> = [],
+  roadsideYards: ReturnType<typeof planAgriaRoadside> = [],
+  redstoneDrainage?: ReturnType<typeof shapeRedstoneDrainage>,
+  canyonLiquid?: (x: number, y: number) => boolean,
+  lavaShore?: ReturnType<typeof shapeRedstoneShore>,
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
@@ -103,6 +114,10 @@ export async function worldDecor(
   const marsaraInput = { width: spec.width, height: spec.height, seed: spec.seed, routes, sites };
   const inFarmPlot = (x: number, y: number, margin: number) =>
     plan.farmPlots?.some(plot => farmClearance(plot, { x, y }) < margin);
+  const woodlandPalette = ruralWoodlandPalette(spec);
+  const junction = ruralWoodland.find(belt => belt.junction)?.junction;
+  const junctionRoads = junction && plan.routes.map(road => road.from === junction || road.to === junction
+    ? ruralRouteProfile(road, junction) : road);
   const crestBudget = Math.round((spec.decorTarget ?? 0) * .16);
   const appendLandscape = async (props: (Omit<MarsaraProp, "role"> & {role: string})[], limit: number) => {
     let placed = 0;
@@ -117,7 +132,8 @@ export async function worldDecor(
       if (!model) continue;
       const agria = prop.role.startsWith("agria-");
       const redstone = prop.role.startsWith("redstone-");
-      const natural = redstone || (agria && prop.role !== "agria-crop");
+      const woodland = prop.role.startsWith("woodland-");
+      const natural = woodland || redstone || (agria && prop.role !== "agria-crop");
       if (natural) {
         let variants = availableVariants.get(prop.actor);
         if (!variants) {
@@ -131,17 +147,27 @@ export async function worldDecor(
       }
       const { width, depth } = model.measured.measurement.dimensions;
       const plants = prop.actor === "RedstonePlant" || prop.actor === "RedstoneTree";
-      const softPlants = prop.role === "agria-bank" ||
-        prop.role === "agria-crest-grove" && prop.actor === "AgriaUnderbrush" ||
+      const junctionGrove = prop.role === "woodland-junction-grove";
+      const junctionUnderstory = prop.role === "woodland-junction-understory";
+      const islandRock = prop.role === "redstone-lava-island";
+      const woodlandTree = woodland && prop.actor === woodlandPalette?.tree;
+      const softPlants = woodland && !woodlandTree || prop.role === "agria-bank" ||
+        ["agria-crest-grove", "agria-slope-belt"].includes(prop.role) && prop.actor === "AgriaUnderbrush" ||
         prop.role === "agria-understory" && !prop.actor.startsWith("Rock") || redstone && plants;
-      const plantingFootprint = prop.role === "agria-canopy" ||
-        prop.role === "agria-crest-grove" && prop.actor === "AgriaTree" ? .15 :
+      const plantingFootprint = woodlandTree || prop.role === "agria-canopy" ||
+        ["agria-crest-grove", "agria-slope-belt", "agria-road-woodland"].includes(prop.role) && prop.actor === "AgriaTree" ? .15 :
         prop.role === "agria-crop" ? .28 : softPlants ? .31 : .5;
-      const radius = Math.max(agria ? .48 : .52, prop.scale * Math.hypot(width, depth) * plantingFootprint);
+      const shorelineDetail = prop.role === "redstone-dry-reserve";
+      const radius = Math.max(agria || woodland ? .48 : shorelineDetail ? .43 : .52,
+        prop.scale * Math.hypot(width, depth) * (junctionGrove ? .10 : islandRock ? .31 : plantingFootprint));
       const { x, y } = prop;
       if (prop.role !== "agria-crop" && inFarmPlot(x, y, radius)) continue;
       const points = [{ x, y }, { x: x + radius, y }, { x: x - radius, y }, { x, y: y + radius }, { x, y: y - radius }];
-      if (marsaraRouteClearance(prop, routes) < radius + .48 ||
+      const clearance = (junctionGrove || junctionUnderstory) && junctionRoads
+        ? Math.min(...junctionRoads.map(route => routeEdgeDistance(prop, route)))
+        : prop.role === "agria-homestead" || prop.role === "redstone-drainage" || shorelineDetail
+        ? Math.min(...plan.routes.map(route => routeEdgeDistance(prop, route))) : marsaraRouteClearance(prop, routes);
+      if (clearance < radius + .48 ||
           plan.zones.some(z => Math.hypot(z.center.x - x, z.center.y - y) < radius + 3.5) ||
           used.some(p => Math.hypot(p.x - x, p.y - y) < p.radius + radius) ||
           structures.facility.spaces.some(space => facilitySpaceDistance(space, prop) > -radius) ||
@@ -151,11 +177,19 @@ export async function worldDecor(
           structures.chambers.some(room => roomDistance(room, x, y) < radius) ||
           points.some(p => p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1 ||
             ((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & (TERRAIN_CLIFF_HOLE_BIT | TERRAIN_HIDDEN_BIT)) !== 0 ||
-            riverDepth(p.x, p.y, structures) > .1)) continue;
+            (islandRock ? !lavaShore?.dryIsland(p.x, p.y) : riverDepth(p.x, p.y, structures) > .1) ||
+            canyonLiquid?.(p.x, p.y))) continue;
       if (regionalPavedYards && (agria || redstone && prop.role !== "redstone-work-yard") &&
           ["AgriaConcrete", "RedstonePanels"].includes(dominantMaterial(surface, x, y) ?? "")) continue;
       const ground = surface.heights.sample(prop);
-      if (ground.slope > .33 || points.some(p => Math.abs(surface.heights.sample(p).height - ground.height) > .62)) continue;
+      const rootedTree = woodlandTree || prop.actor === "AgriaTree" &&
+        ["agria-slope-belt", "agria-crest-grove", "agria-road-woodland"].includes(prop.role);
+      const maxSlope = rootedTree ? .53 : shorelineDetail ? .47 : .33;
+      if (ground.slope > maxSlope || points.some(p => {
+        const sample = surface.heights.sample(p);
+        return Math.abs(sample.height - ground.height) > (rootedTree ? .8 : shorelineDetail ? .72 : .62) ||
+          rootedTree && (sample.mask & 255) !== (ground.mask & 255);
+      })) continue;
       const { scale } = prop;
       placements.push({ kind: "Doodad", catalogId: model.actor.id, variation: model.variation ?? 0,
         position: { x, y, z: ground.height }, rotation: prop.rotation % (Math.PI * 2),
@@ -174,7 +208,51 @@ export async function worldDecor(
       placed++;
     }
   };
-  used.push(...redstoneWaysideAisles(waysides));
+  used.push(...redstoneWaysideAisles(waysides), ...roadsideAisles(roadsideYards, redstoneDrainage));
+  const roadsideDecor = [];
+  const roadsideBudget = () => Math.max(0, (spec.decorTarget ?? Infinity) - structureActors.length - placements.length);
+  const addedActors = (first: number) => placements.slice(first).map(({ catalogId }) => catalogId);
+  const woodlandDecor = [];
+  if (woodlandPalette) for (const [i, belt] of ruralWoodland.entries()) {
+    const first = placements.length;
+    const limit = belt.junction ? belt.cells.length * (belt.westShoulder ? .69 : .49) : belt.length * belt.width * .58;
+    await appendLandscape(ruralWoodlandProps(belt, seedFor(spec.seed, "central belt/" + i), woodlandPalette),
+      Math.min(roadsideBudget(), Math.ceil(limit)));
+    if (belt.westShoulder) await appendLandscape(
+      ruralWoodlandUnderstory(belt, seedFor(spec.seed, "western understory"), woodlandPalette),
+      Math.min(roadsideBudget(), Math.ceil(belt.cells.length * .25)));
+    woodlandDecor.push({ center: belt.center, junction: belt.junction, side: belt.side,
+      westShoulder: belt.westShoulder, actors: addedActors(first) });
+  }
+  if (lavaShore) for (const island of lavaShore.islands)
+    await appendLandscape(redstoneIslandProps([island]), Math.min(2, roadsideBudget()));
+  for (const [index, props] of roadsideProps(roadsideYards).entries()) {
+    const first = placements.length;
+    await appendLandscape(props, roadsideBudget());
+    if (!addedActors(first).includes("ChainLinkFenceStraight"))
+      await appendLandscape(homesteadFenceOptions(roadsideYards[index]), Math.min(2, roadsideBudget()));
+    roadsideDecor.push(addedActors(first));
+  }
+  if (redstoneDrainage) {
+    for (const exit of drainageMarkerOptions(surface, spec, plan, structures, redstoneDrainage, waysides)) {
+      const first = placements.length;
+      for (const side of exit) await appendLandscape(side, Math.min(1, roadsideBudget()));
+      roadsideDecor.push(addedActors(first));
+    }
+  }
+  const theme = spec.zones[0].tileSet;
+  if (spec.decorTarget !== undefined && spec.shoreRoads && plan.defense && !spec.stages &&
+      Math.max(spec.width, spec.height) <= 120 && ["Agria", "Redstone"].includes(theme)) {
+    if (theme === "Agria") for (const field of farmMarginDetails(spec, plan, surface))
+      for (const candidates of field) await appendLandscape(candidates, Math.min(1, roadsideBudget()));
+    const fronts = regionalFronts(spec, plan, surface, structures, canyonLiquid);
+    const count = spec.decorTarget;
+    if (theme === "Agria") await appendLandscape(agriaRoadWoodland(spec, plan, surface),
+      Math.min(Math.round(count * .07), roadsideBudget()));
+    await appendLandscape(fronts.edge, Math.min(Math.round(count * (canyonLiquid ? .137 : .095)), roadsideBudget()));
+    await appendLandscape(fronts.mass, Math.min(Math.round(count * (theme === "Agria" ? .29 : .075)), roadsideBudget()));
+    await appendLandscape(fronts.accents, Math.min(Math.round(count * .045), roadsideBudget()));
+  }
   const redstoneWaysideDecor = [];
   for (const scene of waysides) {
     const before = placements.length;
@@ -224,7 +302,7 @@ export async function worldDecor(
         if (cellX < 0 || cellY < 0 || cellX >= spec.width || cellY >= spec.height) continue;
         if (dominantMaterial(surface, x, y) !== run.material) continue;
         const floor = surface.heights.sample({ x, y });
-        if (surface.visibility?.hidden(cellX, cellY) || riverDepth(x, y, structures) > 0.1 ||
+        if (surface.visibility?.hidden(cellX, cellY) || riverDepth(x, y, structures) > .1 || canyonLiquid?.(x, y) ||
             floor.slope > 0.28 || used.some(p => Math.hypot(x - p.x, y - p.y) < p.radius))
           continue;
         placements.push({
@@ -450,7 +528,8 @@ export async function worldDecor(
           return { point, rank: valueNoise(x / 11, y / 11, zone.decorSeed) };
         }).filter(({ point }) =>
           Math.min(...localRoutes.map(route => routeEdgeDistance(point, route))) > 4 &&
-          !inFarmPlot(point.x, point.y, 2) && riverDepth(point.x, point.y, structures) <= .1)
+          !inFarmPlot(point.x, point.y, 2) && riverDepth(point.x, point.y, structures) <= .1 &&
+          !canyonLiquid?.(point.x, point.y))
         .sort((a, b) => b.rank - a.rank)
         .filter(({ point }, index, sorted) => !sorted.slice(0, index).some(other =>
           Math.hypot(point.x - other.point.x, point.y - other.point.y) < 10))
@@ -739,7 +818,7 @@ export async function worldDecor(
         )
           continue;
         const sample = surface.heights.sample({ x, y });
-        if (sample.slope > 0.34 || riverDepth(x, y, structures) > 0.1) continue;
+        if (sample.slope > .34 || riverDepth(x, y, structures) > .1 || canyonLiquid?.(x, y)) continue;
         if (
           (styled || reference) &&
           [
@@ -860,6 +939,15 @@ export async function worldDecor(
       for (const id of [...candidatesBySeed, ...compactActors]) {
         if (!edgeActors.has(id) && !existingRole.has(id) &&
             (await place(id, rule.role) || compactSite && await place(id, rule.role, undefined, .62))) {
+          requiredDecor.push({ zone: zone.id, role: rule.label, actor: id });
+          existingRole.add(id);
+          found = true;
+          break;
+        }
+      }
+      if (!found && canyonLiquid && compactSite && natural && zone.tileSet === "Redstone") {
+        for (const id of compactActors) {
+          if (edgeActors.has(id) || existingRole.has(id) || !await place(id, rule.role, undefined, .44)) continue;
           requiredDecor.push({ zone: zone.id, role: rule.label, actor: id });
           existingRole.add(id);
           found = true;
@@ -1033,6 +1121,24 @@ export async function worldDecor(
     }
     if (fringe.length)
       await appendLandscape(fringe, spec.decorTarget - structureActors.length - placements.length);
+    if (tileSet === "Redstone" && canyonLiquid && roadsideBudget() > 0) {
+      const bounds = spec.playableBounds ?? { left: 3, bottom: 3, right: spec.width - 3, top: spec.height - 3 };
+      const dryGround = [];
+      const seed = seedFor(spec.seed, "dry canyon reserve");
+      for (let y = Math.max(3, bounds.bottom - 3); y <= Math.min(spec.height - 3, bounds.top + 3); y += .93) {
+        for (let x = Math.max(3, bounds.left - 3); x <= Math.min(spec.width - 3, bounds.right + 3); x += .93) {
+          const grain = valueNoise(x / 4, y / 4, seed);
+          const point = { x: x + .36 * grain, y: y + .31 * valueNoise(x, y, seed + 5) };
+          if (canyonLiquid(point.x, point.y) || !(surface.heights.sample(point).mask & 255)) continue;
+          dryGround.push({ ...point, actor: grain > .3 ? "RedstonePlant" : "RockSmall",
+            scale: .41 + .11 * grain, rotation: Math.PI * (grain + 1), role: "redstone-dry-reserve",
+            grain: grain + .3 * Number(canyonLiquid(point.x + 2.4, point.y) ||
+              canyonLiquid(point.x - 2.4, point.y) || canyonLiquid(point.x, point.y + 2.4)) });
+        }
+      }
+      dryGround.sort((a, b) => b.grain - a.grain);
+      await appendLandscape(dryGround, roadsideBudget());
+    }
     const count = structureActors.length + placements.length;
     if (count < spec.decorTarget) throw Error(`WORLD_DECOR_TARGET_SHORTFALL: placed ${count} of ${spec.decorTarget}`);
   }
@@ -1054,7 +1160,7 @@ export async function worldDecor(
     marsaraDetails,
     agriaDetails,
     redstoneDetails,
-    redstoneWaysideDecor,
+    redstoneWaysideDecor, roadsideDecor, woodlandDecor,
     landscapeVariants,
     decorGroups: linked.groups,
     scenicTypes: [...scenicTypes],

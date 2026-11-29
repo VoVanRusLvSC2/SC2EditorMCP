@@ -4915,6 +4915,12 @@
             "RedstoneFlameGeyser",
             "TTosh01FlameGeyser",
             "RedstoneLavafall"
+          ],
+          "compactActors": [
+            "TTosh01Lavafall",
+            "RedstoneRockSpiresNoBase",
+            "RockSmall",
+            "RedstonePlant"
           ]
         }
       ],

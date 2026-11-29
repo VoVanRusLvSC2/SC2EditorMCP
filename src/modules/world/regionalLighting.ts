@@ -4,9 +4,16 @@ import type { WorldSpec } from "./plan.js";
 
 type Preset = Extract<TerrainOperation, { op: "lighting.preset" }>;
 
-export const redstoneCanyonFog: TerrainDepthFog = {
-  color: [255, 45, 38, 42], density: .018, falloff: .13, startHeight: -1.85,
+const campaignFog: Readonly<Record<string, TerrainDepthFog>> = {
+  Agria: { color: [255, 22, 43, 47], density: .06, falloff: .17, startHeight: -.9 },
+  // The regional surface sits lower than the stock volcanic mesas.
+  Redstone: { color: [255, 170, 21, 0], density: .044, falloff: .22, startHeight: -1.05 },
 };
+
+/** Regional fog uses the WoL mission tints and the generated terrain's elevation. */
+export function regionalDepthFog(theme: string): TerrainDepthFog | undefined {
+  return Object.hasOwn(campaignFog, theme) ? campaignFog[theme] : undefined;
+}
 
 /** Local overlays on the installed terrain lighting. The parent keeps the native sky and HDR setup. */
 export function regionalLighting(spec: WorldSpec): Preset | undefined {

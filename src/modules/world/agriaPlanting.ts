@@ -34,6 +34,7 @@ export function planAgriaPlots(
   spec: WorldSpec, zones: FarmZone[], blocks: number[], roads: Road[],
   pools: CampaignPool[], bases: TerrainArea[], reserveFields = false,
   canReserve?: (plots: readonly FarmPlot[]) => boolean,
+  reservedPlots: readonly FarmPlot[] = [],
 ): FarmPlot[] {
   const { left, bottom, right, top } = spec.playableBounds ??
     { left: 0, bottom: 0, right: spec.width, top: spec.height };
@@ -41,10 +42,11 @@ export function planAgriaPlots(
     const halfWidth = Math.max(road.width, road.paintWidth ?? 0, ...(road.trail?.map(knot => knot.width) ?? [])) / 2;
     return road.points.slice(1).map((to, i) => ({ from: road.points[i], to, halfWidth, road }));
   });
-  const plots: FarmPlot[] = [];
-  const occupied = zones.flatMap(zone => zone.composition?.pockets ?? []);
+  const plots: FarmPlot[] = [...reservedPlots];
+  const pending: FarmZone[] = [];
+  const occupied = [...zones.flatMap(zone => zone.composition?.pockets ?? []), ...reservedPlots];
   for (const [owner, zone] of zones.entries()) {
-    if (!zone.farmPlot) continue;
+    if (!zone.farmPlot || reservedPlots.some(plot => plot.zone === zone.id)) continue;
     const { radius } = zone.farmPlot;
     const margin = radius + 2;
     let best: FarmPlot | undefined;
@@ -72,11 +74,14 @@ export function planAgriaPlots(
           bestRank = rank;
         }
       }
-    if (!best) throw Error("WORLD_AGRIA_CROP_PLOTS_NO_CLEAR_LAND: " + zone.id);
-    plots.push(best);
-    occupied.push(best);
+    if (best) {
+      plots.push(best);
+      occupied.push(best);
+    } else {
+      pending.push(zone);
+    }
   }
-  if (!reserveFields) return plots;
+  if (!reserveFields && !pending.length) return plots;
 
   const habitat = agriaHabitatSampler(spec, pools);
   const compact = Math.max(spec.width, spec.height) <= 120;
@@ -153,6 +158,25 @@ export function planAgriaPlots(
       }
     return candidates.sort((a, b) => b.rank - a.rank);
   };
+  for (const zone of pending) {
+    const valid = (plot: FarmPlot) => {
+      const distance = Math.hypot(plot.center.x - zone.center.x, plot.center.y - zone.center.y);
+      return distance <= 32 && !!plot.access &&
+        (plot.zone === zone.id || plot.access.road.includes(zone.id)) &&
+        !plots.some(other => fieldConflict(plot, other, 2)) &&
+        (!canReserve || canReserve([...plots, { ...plot, zone: zone.id }]));
+    };
+    let fallback: FarmPlot | undefined;
+    for (const scale of spec.fortifiedBases ? [1.12, .92, .78, .65, .55] : []) {
+      fallback = findFields(scale, 1.4, 0, true).find(({ plot }) => valid(plot))?.plot;
+      if (fallback) break;
+    }
+    if (!fallback) throw Error("WORLD_AGRIA_CROP_PLOTS_NO_CLEAR_LAND: " + zone.id);
+    const plot = { ...fallback, zone: zone.id };
+    plots.push(plot);
+    occupied.push(plot);
+  }
+  if (!reserveFields) return plots;
   const reserve = (candidates: ReturnType<typeof findFields>, separation: number) => {
     for (const { plot } of candidates) {
       if (plots.length >= count) break;

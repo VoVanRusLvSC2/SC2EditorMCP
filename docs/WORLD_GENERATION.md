@@ -346,6 +346,12 @@ and dark gullies, with additional HDR highlight headroom for lava.
 The archive receipt reports the local preset and its parent in
 `terrainLighting`.
 
+The terrain catalog stores depth fog separately from the light preset.
+Agria uses the effective WoL fog after Liberty inheritance. Redstone keeps
+the mission tint and uses a lower, lighter haze on the generator's lower
+terrain so cliff shoulders and crossings remain readable. The archive
+contains both the active light binding and the explicit fog fields.
+
 Natural planting in Agria and Redstone selects stock model variants by
 seed and location. Clearance is checked with the selected model's
 measured bounds. The archive receipt lists the placed variants in
@@ -356,7 +362,11 @@ Set `zergGarrison: true` on a fortified Agria or Redstone Zerg zone in
 line, workers or geyser. Gate-side Zerglings screen a role-specific reserve of
 Roaches and Hydralisks. They start on the raised ground as placed hostile units.
 The base retains its ramp count and protects circulation between both entrances.
-Garrisons and mining bases can be mixed in one mission.
+Garrisons and mining bases can be mixed in one mission. With `zergEconomy: true`,
+a regional Zerg base also reserves an arc of mineral patches, workers and a
+neutral Vespene geyser on its deck. The fitter may use four patches in a tight
+site and preserves the gate corridor and the mineral approaches. This option
+can be combined with `zergGarrison: true`.
 
 Set `pools` on an Agria or Redstone campaign spec to carve seeded basins. Each
 entry takes absolute `x`, `y`, `radiusX` and `radiusY` in cells or an
@@ -1116,6 +1126,83 @@ bank. Redstone uses a rockier mix and traces cracked rock along volcanic rims.
 Painted pads, dedicated panel materials and lava beds retain their own
 painting rules. Build receipts report background sample counts as
 `agriaGroundTexels` or `redstoneGroundTexels`.
+
+Open natural missions on Agria and Haven use the shared woodland planner
+when the brief labels a main route. It fits meanders, tapers the road at
+junctions, reserves the field and base approaches that exist in the brief,
+and plants the surrounding slopes. The woodland palette supplies local
+materials and actors, including Haven leaves, trees and underbrush. Other
+woodland tilesets can use this planner by resolving those roles in their
+terrain catalog.
+
+Agria mission intents distinguish main roads from local lanes with separate
+width profiles. Grass defines the shoulders through bare clearings and may
+return between the wheel tracks of local lanes. Road-fed homesteads fit beside
+junctions where terrain and field clearances permit. The fence search looks
+along the sides of the yard and keeps the drive open. Compact fortified Redstone
+missions can add two dry bowls connected by a depression, with graded gravel
+approaches back to the road. The drainage planner checks the finished grade
+across the route and reserves it during dressing. Markers seek dry shelves at
+each approach. The receipt records the drainage centerline, realized depth and
+actual actors at each site.
+
+With a shoreline in a compact regional mission, the builder first looks for a
+road-fed composition beside the water or lava. It fits a large landmark and
+its supporting buildings and equipment as a group. The search measures each
+model, checks the native footprint against routes and working clearances, and
+reserves the group's approach. If a group cannot fit, the regular roadside
+landmark remains available. The route-landmark receipt includes the members
+and the extent of the group that was placed.
+
+The compact shoreline layouts reserve part of the decor budget for the native
+terrain contours. On Agria the builder fits trees along wooded slopes and adds
+station equipment, fence sections and utility poles beside crop beds. The
+green verge follows the crop outline and fades at its access. On Redstone the
+builder fits extra dry canyon branches before breaking up long cliff runs.
+Wider compact Redstone maps can also widen existing dry floors where the
+new section joins the old one and the native approach clearances allow it.
+Wide compact Redstone maps can fill portions of the outer floor with shallow
+lava. Candidate water tiles must leave the upper ground, roads, and dry yards
+clear. The builder marks submerged cells as blocked and keeps ambient props
+off the liquid. Wider compact layouts can also fill central lowland cells.
+Where opposite dry banks can be joined on one native tier, the builder fits
+a causeway, paints its deck, and reserves the crossing from decor. On Agria,
+main links bend between reserved farm beds, base approaches and shorelines;
+the finalized road shape guides subsequent terrain and planting. Main road
+bends reserve planting slots on the dry, sloped ground along the road. The
+central junction tapers the road surface locally and fits opposing wooded
+shoulders as a pair. It reserves the two sides before picking any extra
+wooded ridge. The same road profile protects the drive during planting, and
+the fitter also keeps field driveways and base approaches clear. The western
+shoulder grows a connected grove into available verge cells and places trees
+and understory before general scatter.
+On Redstone, an interior basin can feed channels across suitable road
+sections. The same terrain pass grades the dry deck and shapes the wet beds
+on either side. The archive uses the basin's liquid material, reserves the
+crossings from props and blocks submerged cells. Seeded cuts and rock shelves
+follow the liquid line. The island fitter tests a full ring of submerged
+ground and rejects footprints that touch a road, deck, or shore. It prefers a
+pair with different silhouettes before placing a third island. The profiles
+include a tall spine, a wide shelf and a curved spur. On dry ground the
+builder fits angular native cliff shelves beside the lava. It keeps their
+cliff skirts clear of the crossings, ramps and island channels.
+Causeways consider shaped branches and use the same centerline for grade,
+finish, and decor clearance. On volcanic maps, edging candidates test both
+sides of a cliff and prioritize the dry upper rim where lava covers the foot.
+The rules use the generated geometry and the tileset's model palette, so a
+new seed can fit either feature at a different site. Reserve required fields
+before considering a roadside massif. An orchard without room for a full
+circular clearing can use a compact, surveyed bed beside its road, with
+the approach tested separately from the planted footprint. The road margin
+shares the material of the adjacent landform and decor placement gives
+priority to contours along the route. If a volcanic layout has no usable
+central crossing, it can fit an interior branch before reconsidering a dry
+causeway. Fortified briefs can contain multiple authored Zerg camps with
+separate town halls, entrances, and garrisons.
+Talus and roadside sites fit the resulting contour. Large rock, edging and
+signage get space near the cliffs before the general density fill. Agria's
+interior woodland ridges use curved footprints and can plant trees on sloped
+ground where the root footprint stays within one native tier.
 
 Natural zones blend material weights and vary elevation with seeded noise. Engineered zones paint floor panels with straight seams. Zone material overrides accept palette texture IDs for `ground`, `road`, `trim` and `scatter`. Set `ground` for a dominant material with local accents. Natural zones blend this material into trail shoulders. Engineered zones use `trim` for panel seams and selected `scatter` textures for accent panels. For decoration, give the generator an explicit `actors` list or let it search the installed style and catalog. `distinctActors` sets the required number of different actors. A build fails if it cannot fit that quota. Density controls additional instances. Mission forests cluster repeated canopy and understory actors and keep routes clear. Mission laboratory props align with the architecture and leave clearance along the walls and at gates.
 

@@ -20,6 +20,7 @@ const base = z
     faction: z.enum(["terran", "zerg"]),
     zergBase: zergBaseRole.optional(),
     zergGarrison: z.literal(true).optional(),
+    zergEconomy: z.literal(true).optional(),
     // Approach points lie outside the base and may come from an authored road.
     approaches: z.array(point).max(8).default([]),
     halfWidth: z.number().int().min(8).max(22).default(12),
@@ -251,60 +252,67 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
     score = -Infinity;
   const conflicts = (p: Point2, q: Brief["obstacles"][number]) =>
     dist(q, p) < q.radius + 0.9 || segmentDistance(q, c, p) < q.radius + 0.4;
-  for (const span of site.zergGarrison ? [] : [2.42, 2.18, 1.87, 1.65, 1.46])
-    for (const radius of [7, 7.6, 6.6, 8.2])
-      for (let turn = 0; turn < 144; turn++) {
-        const angle = (turn * Math.PI) / 72;
-        const field = Array.from({ length: site.minerals }, (_, i) => {
-          const theta = angle + (i / (site.minerals - 1) - 0.5) * span;
-          const r = radius + (i % 2 ? 0.85 : -0.45);
-          return {
-            x: Math.round(c.x + r * Math.cos(theta)),
-            y: Math.floor(c.y + r * Math.sin(theta)) + 0.5,
-          };
-        });
-        if (
-          field.some(
-            (p, i) =>
-              !usable(p, 0.5) ||
-              !inside(p, bounds, -2) ||
-              (naturalDeck && !onDeck(p, 1.25)) ||
-              gates.some((g) => segmentDistance(p, g.top, c) < 2.6) ||
-              field.slice(0, i).some((q) => Math.abs(q.x - p.x) < 2 && Math.abs(q.y - p.y) < 1) ||
-              brief.obstacles.some((q) => !q.relocatable && conflicts(p, q)),
+  const needsMinerals = !site.zergGarrison || site.zergEconomy;
+  const fanSpans = site.zergEconomy ? [2.72, 2.42, 2.18, 1.87, 1.65, 1.46] : [2.42, 2.18, 1.87, 1.65, 1.46];
+  const fanRadii = site.zergEconomy ? [7, 7.6, 6.6, 6, 5.65] : [7, 7.6, 6.6, 8.2];
+  const mineralCounts = site.zergEconomy && site.minerals > 4 ? [site.minerals, 4] : [site.minerals];
+  for (const count of needsMinerals ? mineralCounts : []) {
+    if (best.length) break;
+    for (const span of fanSpans)
+      for (const radius of fanRadii)
+        for (let turn = 0; turn < 144; turn++) {
+          const angle = (turn * Math.PI) / 72;
+          const field = Array.from({ length: count }, (_, i) => {
+            const theta = angle + (i / (count - 1) - 0.5) * span;
+            const r = radius + (i % 2 ? 0.85 : -0.45);
+            return {
+              x: Math.round(c.x + r * Math.cos(theta)),
+              y: Math.floor(c.y + r * Math.sin(theta)) + 0.5,
+            };
+          });
+          if (
+            field.some(
+              (p, i) =>
+                !usable(p, 0.5) ||
+                !inside(p, bounds, site.zergEconomy ? -1.75 : -2) ||
+                (naturalDeck && !onDeck(p, 1.25)) ||
+                gates.some((g) => segmentDistance(p, g.top, c) < 2.6) ||
+                field.slice(0, i).some((q) => Math.abs(q.x - p.x) < 2 && Math.abs(q.y - p.y) < 1) ||
+                brief.obstacles.some((q) => !q.relocatable && conflicts(p, q)),
+            )
           )
-        )
-          continue;
-        // Quantization can turn a mathematically curved fan into one straight row.
-        // Measure visible depth against the chord in the snapped native positions.
-        const middle = field.slice(Math.floor(field.length / 3), Math.ceil((2 * field.length) / 3));
-        const depth =
-          middle.reduce((n, p) => n + segmentDistance(p, field[0], field.at(-1)!), 0) /
-          middle.length;
-        if (depth < (site.faction === "terran" ? 1.8 : 1.25)) continue;
-        const back = gates.reduce(
-          (s, g) =>
-            s +
-            (Math.cos(angle) * (c.x - g.center.x) + Math.sin(angle) * (c.y - g.center.y)) /
-              dist(c, g.center),
-          0,
-        );
-        const moves = brief.obstacles.filter(
-          (q) => q.relocatable && field.some((p) => conflicts(p, q)),
-        ).length;
-        const clearance =
-          Math.min(...gates.flatMap((g) => field.map((p) => dist(p, g.top)))) +
-          back * 4 +
-          span * 4 +
-          Math.min(3, depth) * 3 -
-          moves * 0.8 -
-          Math.abs(radius - 7) * 0.5;
-        if (clearance > score) {
-          best = field;
-          score = clearance;
+            continue;
+          // Quantization can turn a mathematically curved fan into one straight row.
+          // Measure visible depth against the chord in the snapped native positions.
+          const middle = field.slice(Math.floor(field.length / 3), Math.ceil((2 * field.length) / 3));
+          const depth =
+            middle.reduce((n, p) => n + segmentDistance(p, field[0], field.at(-1)!), 0) /
+            middle.length;
+          if (depth < (site.faction === "terran" ? 1.8 : count < site.minerals ? .85 : 1.25)) continue;
+          const back = gates.reduce(
+            (s, g) =>
+              s +
+              (Math.cos(angle) * (c.x - g.center.x) + Math.sin(angle) * (c.y - g.center.y)) /
+                dist(c, g.center),
+            0,
+          );
+          const moves = brief.obstacles.filter(
+            (q) => q.relocatable && field.some((p) => conflicts(p, q)),
+          ).length;
+          const clearance =
+            Math.min(...gates.flatMap((g) => field.map((p) => dist(p, g.top)))) +
+            back * 4 +
+            span * 4 +
+            Math.min(3, depth) * 3 -
+            moves * 0.8 -
+            Math.abs(radius - 7) * 0.5;
+          if (clearance > score) {
+            best = field;
+            score = clearance;
+          }
         }
-      }
-  if (!site.zergGarrison && !best.length) throw Error("WORLD_DEFENSE_NO_MINERAL_SECTOR: " + site.id);
+  }
+  if (needsMinerals && !best.length) throw Error("WORLD_DEFENSE_NO_MINERAL_SECTOR: " + site.id);
   const moving = brief.obstacles.filter((q) => q.relocatable && best.some((p) => conflicts(p, q)));
   const fixed = brief.obstacles.filter((q) => !moving.includes(q));
   const taken = [...fixed, { ...c, radius: 3 }];
@@ -358,11 +366,13 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
             ["VespeneGeyser", 1.5],
             ...(site.zergBase === "stronghold" ? [["EvolutionChamber", 1.7]] as const : []),
           ] as const);
-  const templates = site.zergGarrison ? [
+  const combatTemplates = site.zergGarrison ? [
     ...baseTemplates.filter(([id]) => id !== "VespeneGeyser" && id !== "Roach"),
     ...(!brood ? [["SporeCrawler", 1.15]] as const : []),
     ...(site.zergBase === "stronghold" ? [["HydraliskDen", 1.7]] as const : []),
   ] : baseTemplates;
+  const templates = site.zergEconomy && !combatTemplates.some(([id]) => id === "VespeneGeyser")
+    ? [...combatTemplates, ["VespeneGeyser", 1.5] as const] : combatTemplates;
   const requests = templates.flatMap(([id, radius]) => {
     const existing = brief.obstacles.filter((o) => o.type === id && inside(o, bounds)).length;
     const legacy = id === "Bunker" || id === "SpineCrawler" ? gates.map(g => g.top) : [c];
@@ -396,6 +406,13 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
     const position = fit.positions.get(i);
     if (position) support.push({ id, position, neutral: id === "VespeneGeyser" });
     else if (brood) throw Error("WORLD_BROOD_SUPPORT_CLEARANCE: " + site.id + "/" + id);
+    else if (site.zergEconomy && id === "VespeneGeyser")
+      throw Error("WORLD_DEFENSE_SUPPORT_CLEARANCE: " + site.id + "/" + id);
+  }
+  if (regional && site.faction === "terran" && support.some(building => building.id === "SupplyDepot")) {
+    const existing = brief.obstacles.some(o => o.type === "SupplyDepot" && inside(o, bounds));
+    const position = existing ? undefined : slot(1.3, targetsFor?.("SupplyDepot")?.[0] ?? c);
+    if (position) support.push({ id: "SupplyDepot", position, neutral: false });
   }
   const garrison = site.zergGarrison ? regionalGarrisonTargets(c, gates, site.zergBase)
     .flatMap(({ id, radius, target }) => {
@@ -437,7 +454,8 @@ export function planDefenseSkeleton(brief: Brief, pools: CampaignPool[] = []) {
     new Set(brief.bases.map((b) => b.id)).size !== brief.bases.length ||
     brief.roads.some((r) => r.points.some((p) => !valid(p))) ||
     brief.bases.some((b) => !valid(b.center) || b.approaches.some((p) => !valid(p)) ||
-      ((b.zergBase || b.zergGarrison) && (b.faction !== "zerg" || brief.tileSet === "MarSara")))
+      ((b.zergBase || b.zergGarrison) && (b.faction !== "zerg" || brief.tileSet === "MarSara")) ||
+      (b.zergEconomy && !b.zergBase))
   )
     throw Error("WORLD_DEFENSE_INVALID_SKELETON");
   const bases: ReturnType<typeof baseLayout>[] = [];
@@ -754,7 +772,7 @@ export function planDefenseLayout(
 
 export function worldDefenseBrief(
   spec: WorldSpec,
-  layout: { zones: { id: string; center: Point2; artRole?: string; zergBase?: ZergBaseRole; zergGarrison?: true }[]; routes: Brief["roads"] },
+  layout: { zones: { id: string; center: Point2; artRole?: string; zergBase?: ZergBaseRole; zergGarrison?: true; zergEconomy?: true }[]; routes: Brief["roads"] },
 ) {
   if (!spec.fortifiedBases) return;
   return defenseBrief.parse({
@@ -765,7 +783,7 @@ export function worldDefenseBrief(
     tileSet: spec.zones[0].tileSet,
     access: spec.fortifiedAccess,
     roads: layout.routes.map((r) => ({ points: r.points, width: r.width, central:r.central, kind:r.kind })),
-    bases: layout.zones.flatMap(({ id, center, artRole, zergBase, zergGarrison }) => {
+    bases: layout.zones.flatMap(({ id, center, artRole, zergBase, zergGarrison, zergEconomy }) => {
       if (artRole !== "terran" && artRole !== "zerg") return [];
       const footprint = zergBase && zergBaseProfiles[zergBase];
       const compactBrood = spec.landscape === "campaign" && zergBase === "brood" &&
@@ -773,6 +791,7 @@ export function worldDefenseBrief(
       return [{
         id, center, faction: artRole, zergBase,
         ...(zergGarrison ? { zergGarrison } : {}),
+        ...(zergEconomy ? { zergEconomy } : {}),
         ...(footprint && { halfWidth: footprint.halfWidth,
           halfHeight: footprint.halfHeight - (compactBrood ? 2 : 0), minerals: footprint.minerals }),
       }];

@@ -380,9 +380,174 @@ async function placeRouteLandmark(
   }
 }
 
+
+type CompositionPart = { ids: string[]; offset: [number, number]; scale: number; turn?: number };
+type CompositionSite = { anchor: Point2; join: Point2; heading: number; access: Point2[];
+  road: WorldLayout["routes"][number]; rank: number };
+
+const millCourt: CompositionPart[] = [
+  { ids: ["WindTurbine"], offset: [0, 0], scale: 1.75 },
+  { ids: ["Garage", "ColonistHutDoodad"], offset: [-3.8, 2.3], scale: 1.04 },
+  { ids: ["ColonistHutDoodad"], offset: [3.55, 1.75], scale: .99 },
+  { ids: ["WaterTankTall"], offset: [-2.7, -2.55], scale: 1.16 },
+  { ids: ["WindTurbine", "WaterTank"], offset: [4.5, -1.4], scale: 1.18 },
+  { ids: ["ChainLinkFenceStraight"], offset: [-4.85, -1.3], scale: 1, turn: Math.PI / 2 },
+  { ids: ["ChainLinkFenceStraight"], offset: [4.9, 2.9], scale: .94 },
+  { ids: ["Crate", "ColonistSupplies"], offset: [.35, 2.7], scale: .9 },
+  { ids: ["Crate", "WaterTank"], offset: [2.7, -3.05], scale: .82 },
+];
+
+const basaltWorks: CompositionPart[] = [
+  { ids: ["SpacePlatformSignTowerLarge", "SupplyTanks"], offset: [0, 0], scale: 1.52 },
+  { ids: ["MarSaraConveyorBelt", "PipesLong", "PipesSmallLong"], offset: [2.1, -2.65], scale: 1.04 },
+  { ids: ["SupplyTanks", "WaterTankTall"], offset: [-4.2, 1.6], scale: 1.27 },
+  { ids: ["MiningBot", "MiningBotWrecked"], offset: [3.6, 2.3], scale: 1.09 },
+  { ids: ["PipesSmallLong", "PipesStack"], offset: [-4.25, -1.6], scale: 1.05 },
+  { ids: ["WaterTankTall"], offset: [-2.2, -3.1], scale: 1.13 },
+  { ids: ["SpacePlatformCautionLights"], offset: [-1.7, 3.25], scale: 1.03 },
+  { ids: ["SpacePlatformCautionLights", "LandingLights"], offset: [4.2, .1], scale: 1.02 },
+  { ids: ["Crate", "BraxisAlphaBarrels"], offset: [1.2, 3.15], scale: 1 },
+  { ids: ["SpacePlatformBarrier"], offset: [4.25, -3], scale: 1.01, turn: Math.PI / 2 },
+];
+
+async function placeWatersideComposition(
+  bases: Base[], spec: WorldSpec, layout: WorldLayout, state: TerrainState, structures: Structures,
+  resolve: (id: string) => Promise<DecorModel | null>, occupied: Reservation[],
+) {
+  const theme = spec.zones[0].tileSet;
+  if (!spec.shoreRoads || spec.stages || spec.sharedPalette || !structures.pools.length ||
+      !["Agria", "Redstone"].includes(theme) || Math.max(spec.width, spec.height) > 120 ||
+      layout.zones.some(z => z.tileSet !== theme || z.biome !== "natural" || z.composition || z.materials) ||
+      structures.crossings.length || structures.chambers.length || structures.facility.spaces.length ||
+      structures.facility.grounds.length) return;
+  const agria = theme === "Agria";
+  const bounds = spec.playableBounds ?? { left: 2, right: spec.width - 2, bottom: 2, top: spec.height - 2 };
+  const farms = layout.farmPlots ?? [];
+  const roads = layout.routes.filter(r => r.kind === "road");
+  const distance = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.y - b.y);
+  const objective = regionalObjectivePad(spec, layout, structures);
+  const dry = (p: Point2, minRoad: number) => {
+    if (p.x < bounds.left + 1.5 || p.x > bounds.right - 1.5 || p.y < bounds.bottom + 1.5 || p.y > bounds.top - 1.5 ||
+        ((state.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & 5) ||
+        riverDepth(p.x, p.y, structures) > .05 ||
+        structures.pools.some(pool => poolOverlaps(pool, p, .65)) ||
+        bases.some(base => areaDistance(base.bounds, p) > -1.5 ||
+          base.gates.some(gate => segmentDistance(p, gate.landing, gate.top) < 3.1)) ||
+        farms.some(plot => farmClearance(plot, p) < .65) ||
+        (layout.campaignRelays ?? []).some(relay => distance(p, relay.position) < relay.radius + 1.3) ||
+        (objective && distance(p, objective.center) < objective.radius + .9)) return false;
+    return roads.every(road => routeEdgeDistance(p, road) >= minRoad);
+  };
+  const sites: CompositionSite[] = [];
+  for (const road of roads) for (let along = 5; along < road.length - 4; along += 2.1) {
+    const segment = road.segments.find(s => s.length > 0 && s.offset + s.length >= along);
+    if (!segment) continue;
+    const yaw = Math.atan2(segment.dy, segment.dx);
+    const join = worldPoint(segment.from, yaw, along - segment.offset, 0);
+    for (const side of [-1, 1]) for (const reach of [7.3, 9.4, 11.6, 14, 16.6]) {
+      const heading = yaw + (side === 1 ? 0 : Math.PI);
+      const anchor = worldPoint(join, heading, 0, reach);
+      if (!dry(anchor, 2.4)) continue;
+      const grade = state.heights.sample(anchor);
+      if ((grade.mask & 255) !== 1 || grade.slope > .4) continue;
+      const shore = Math.min(...structures.pools.map(pool => -areaDistance(pool.outline ?? pool.bounds, anchor)));
+      if (shore > 23 || shore < 2) continue;
+      const access = Array.from({ length: Math.ceil(reach * 2) }, (_, i) =>
+        worldPoint(join, heading, 0, i * reach / Math.ceil(reach * 2)));
+      let clear = 0;
+      for (const point of access) {
+        if (![-.8, 0, .8].every(width => {
+          const p = worldPoint(point, heading, width, 0);
+          if (!dry(p, -Infinity)) return false;
+          const sample = state.heights.sample(p);
+          return (sample.mask & 255) === 1 && sample.slope <= .65;
+        })) break;
+        clear++;
+      }
+      if (clear < access.length - 4) continue;
+      const core = { x: (bounds.left + bounds.right) / 2, y: (bounds.bottom + bounds.top) / 2 };
+      const field = Math.min(18, ...farms.map(plot => Math.max(0, farmClearance(plot, anchor))));
+      const rank = .42 * Math.abs(shore - 5) + grade.slope * 6 + .16 * distance(anchor, core) +
+        (agria ? .15 * Math.abs(field - 5) : 0);
+      sites.push({ anchor, join, heading, access: access.slice(0, clear), road, rank });
+    }
+  }
+  if (!sites.length) return;
+  const parts = agria ? millCourt : basaltWorks;
+  const models = await Promise.all(parts.map(async part => ({
+    part, models: (await Promise.all(part.ids.map(resolve))).filter((model): model is DecorModel => !!model),
+  })));
+  if (!models[0].models.length) return;
+  let best;
+  for (const site of sites.sort((a, b) => a.rank - b.rank).slice(0, 46)) {
+    for (const spread of [1, .78]) for (const lean of [0, .4, -.4]) {
+      const angle = site.heading + lean;
+      const selected: Candidate[] = [];
+      const drive = site.access.filter(p => distance(p, site.anchor) >= 2.9);
+      const entrances = drive.filter(p => routeEdgeDistance(p, site.road) >= .8);
+      const driveway = drive.map(p => ({ ...p, radius: .9, passage: true as const }));
+      if (!entrances.length || driveway.some(p => occupied.some(q => !q.passage && distance(p,q) < p.radius + q.radius)))
+        continue;
+      for (const [i, { part, models: alternatives }] of models.entries()) {
+        const rotation = angle + (part.turn ?? 0);
+        let member;
+        for (const model of alternatives) {
+          const { min, max } = model.measured.measurement.bounds;
+          for (const [dx, dy] of [[0, 0], [-.9, 0], [.9, 0], [0, 1], [-1.35, -.8], [1.35, -.8]]) {
+            const center = worldPoint(site.anchor, angle, part.offset[0] * spread + dx, part.offset[1] * spread + dy);
+            if (!dry(center, .9)) continue;
+            const sample = state.heights.sample(center);
+            if ((sample.mask & 255) !== 1 || sample.slope > .44) continue;
+            const scale = part.scale * (spread === 1 ? 1 : .83);
+            const halfWidth = (max[0] - min[0]) * scale / 2, halfDepth = (max[1] - min[1]) * scale / 2;
+            if (halfWidth <= .01 || halfDepth <= .01) continue;
+            const position = worldPoint(center, rotation, -(min[0] + max[0]) * scale / 2, -(min[1] + max[1]) * scale / 2);
+            const corners = [-halfWidth, halfWidth].flatMap(x =>
+              [-halfDepth, halfDepth].map(y => worldPoint(center, rotation, x, y)));
+            const found = model.footprint?.map(id => /^FootprintDoodad(\d{1,2})x(\d{1,2})$/i.exec(id))
+              .find(match => match && Number(match[1]) > 0 && Number(match[2]) > 0);
+            const pathing = found ? { x: Number(found[1]) / 2, y: Number(found[2]) / 2 } : undefined;
+            const candidate = { catalogId: model.actor.id, scale, variation: 0, position, rotation, center, corners,
+              halfWidth, halfDepth, pathing };
+            const footprints = [candidate, ...(fixedPathingShape(candidate) ? [fixedPathingShape(candidate)!] : [])];
+            if (footprints.some(shape => occupied.some(other => hitsReserved(shape, other)) ||
+                driveway.some(p => hitsReserved(shape, p)) ||
+                !terrainSamples(shape).every(p => {
+                  if (!dry(p, .78)) return false;
+                  const ground = state.heights.sample(p);
+                  return (ground.mask & 255) === 1 && ground.slope <= .58 &&
+                    Math.abs(ground.height - sample.height) < .78;
+                })) || selected.some(other => measuredFootprintsIntersect(candidate.corners, other.corners))) continue;
+            member = candidate;
+            break;
+          }
+          if (member) break;
+        }
+        if (member) selected.push(member);
+        else if (i === 0) break;
+      }
+      if (selected.length < 4) continue;
+      const score = selected.length * 3.2 + (spread === 1 ? 2 : 0) - site.rank * .44 +
+        (agria ? 0 : selected.some(p => p.catalogId === "MarSaraConveyorBelt") ? 3.4 : 0);
+      if (best && best.score >= score) continue;
+      const zone = layout.zones.filter(z => !z.terrainOnly).reduce((a, b) =>
+        distance(a.center, site.anchor) < distance(b.center, site.anchor) ? a : b);
+      best = { score, composition: { zone: zone.id, role: agria ? "waterside_mill_court" : "basalt_transfer_works",
+        anchor: site.anchor, join: site.join, entrance: entrances.at(-1)!,
+        road: { from: site.road.from, to: site.road.to },
+        footprint: selected.flatMap(member => member.corners),
+        reservations: [...selected.map(reservationOf), ...driveway],
+        members: selected.map(placementOf) } };
+    }
+  }
+  return best?.composition;
+}
+
+
 export async function placeRegionalBaseScenes(
   bases: Base[], spec: WorldSpec, layout: WorldLayout,
   state: TerrainState, structures: Structures, palette: Pick<DecorPalette, "resolve">, reserved: Reservation[],
+  watersideComposition = false,
 ) {
   const cache = new Map<string, Promise<DecorModel | null>>();
   const resolve = (id: string) => {
@@ -464,7 +629,9 @@ export async function placeRegionalBaseScenes(
     reservations.push(...objective.reservations);
     occupied.push(...objective.reservations);
   }
-  const routeLandmark = await placeRouteLandmark(bases, spec, layout, state, structures, resolve, occupied);
+  const composition = watersideComposition
+    ? await placeWatersideComposition(bases, spec, layout, state, structures, resolve, occupied) : undefined;
+  const routeLandmark = composition ?? await placeRouteLandmark(bases, spec, layout, state, structures, resolve, occupied);
   if (routeLandmark) reservations.push(...routeLandmark.reservations);
   return { scenes, reservations, objective, routeLandmark };
 }

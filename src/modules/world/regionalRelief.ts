@@ -4,6 +4,7 @@ import type { TerrainState } from "../terrain/operations.js";
 import { routeEdgeDistance, seedFor, smoothstep, type WorldLayout, type WorldSpec } from "./plan.js";
 import type { Structures } from "./structures.js";
 import { marsaraCliffRows } from "./marsaraArt.js";
+import { ruralWoodlandPalette } from "./woodlandPalette.js";
 import { farmClearance } from "./agriaPlanting.js";
 import type { regionalObjectivePad } from "./regionalObjective.js";
 
@@ -23,7 +24,8 @@ export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures:
 ) {
   const terrain = layout.zones[0].tileSet;
   const volcanic = terrain === "Redstone";
-  if (!layout.defense || (!volcanic && terrain !== "Agria") ||
+  const fortifiedTerrain = layout.defense && (volcanic || terrain === "Agria");
+  if ((!fortifiedTerrain && !ruralWoodlandPalette(spec)) ||
       layout.zones.some(zone => zone.tileSet !== terrain || zone.biome !== "natural" || zone.composition) ||
       structures.crossings.length || structures.edges.length || structures.chambers.length ||
       structures.facility.grounds.length || spec.fortifiedAccess) return;
@@ -31,7 +33,7 @@ export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures:
   const initialSeed = seedFor(spec.seed, terrain + "/rolling terrain");
   const { left, right, bottom, top } = spec.playableBounds ??
     { left: 2, right: spec.width - 2, bottom: 2, top: spec.height - 2 };
-  const bases = layout.defense.bases;
+  const bases = layout.defense?.bases ?? [];
   const sites = layout.zones.filter(zone => !zone.terrainOnly && !bases.some(base => base.id === zone.id));
   const distance = (p: Point2, q: Point2) => Math.hypot(p.x - q.x, p.y - q.y);
   const poolClearance = (p: Point2) => Math.min(Infinity, ...structures.pools.map(pool => (

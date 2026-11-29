@@ -64,7 +64,7 @@ export function fitMassifAroundFields(massif: { center: Point2; cells: number; r
 }
 
 export function fitRegionalMassif(roads: Road[], pools: CampaignPool[], playable: Bounds,
-  bases: Base[], sites: Point2[], seed: number, shoreIndex?: number,
+  bases: Base[], sites: Point2[], seed: number, shoreIndex?: number, fields: readonly FarmPlot[] = [],
 ) {
   const size = Math.min(playable.maxX - playable.minX, playable.maxY - playable.minY);
   const widths = roads.map(lane);
@@ -74,6 +74,7 @@ export function fitRegionalMassif(roads: Road[], pools: CampaignPool[], playable
     ...bases.map(base => -areaDistance(base.bounds, p) - 3),
     ...gates.map(gate => gap(gate, p) - 4),
     ...sites.map(site => gap(site, p) - 8),
+    ...fields.map(field => farmClearance(field, p) - 1.4),
   );
   const ground: { p: Point2; gaps: number[] }[] = [];
   for (let y = 2 * Math.ceil(playable.minY / 2) + 3; y < playable.maxY - 2; y += 2)
@@ -100,7 +101,7 @@ export function fitRegionalMassif(roads: Road[], pools: CampaignPool[], playable
     ) => {
       const span = gap(a, b), along = { x: (b.x - a.x) / span, y: (b.y - a.y) / span };
       const length = Math.min(size * .32, span * .88), width = size * .235;
-      const margin = Math.max(105, size * 1.45);
+      const margin = fields.length ? Math.max(72, size * .95) : Math.max(105, size * 1.45);
       for (const setback of [0, 7, 14, 21]) {
         const bearing = direction * setback;
         const center = { x: (a.x + b.x) / 2 - along.y * bearing, y: (a.y + b.y) / 2 + along.x * bearing };
@@ -118,7 +119,7 @@ export function fitRegionalMassif(roads: Road[], pools: CampaignPool[], playable
         const cells = connectedPlateau(grown.map(cell => cell.p));
         const recovered = new Set(grown.filter(cell => cell.recovered).map(cell => key(cell.p)));
         const gained = cells.filter(p => recovered.has(key(p))).length;
-        if (cells.length < margin || gained < 24) continue;
+        if (cells.length < margin || gained < (fields.length ? 16 : 24)) continue;
         const score = cells.length + gained * 1.2 - (after - before) * 4;
         if (score <= bestScore) continue;
         bestScore = score;

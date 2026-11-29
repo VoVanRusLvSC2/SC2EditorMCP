@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { shapeRedstoneShore } from "../modules/world/redstoneShore.js";
 import { defenseBrief, planDefenseLayout, planDefenseSkeleton, worldDefenseBrief } from "../modules/world/defenseLayout.js";
 import { verifyDefenseGround } from "../modules/world/defenseCheck.js";
 import {
@@ -348,6 +349,33 @@ test("Dry regional hollows keep land above the liquid plane on neighboring nativ
   assert.ok(state.heights.z(28, 25) < 1.6);
   assert.ok(result.ground[25 * state.heights.width + 24] < .4);
   assert.equal(result.ground[25 * state.heights.width + 28], 1);
+});
+
+test("Redstone roughens enclosed shores and fits rock islands without altering a reserved crossing", () => {
+  const spec = resolveWorldSpec({
+    version: 1, mode: "mission", name: "Rock islands", seed: 37, width: 64, height: 64,
+    landscape: "campaign", starts: ["Home"], objective: "Goal",
+    zones: ["Home", "Goal"].map((id, index) => ({
+      id, anchor: p(.25 + .5 * index, .5), biome: "natural", tileSet: "Redstone",
+    })),
+    connections: [{ from: "Home", to: "Goal", kind: "road" }],
+  });
+  const state = parseState(createFlatTerrain(64, 64, set, "MarSaraDirt", 4));
+  const center = p(32, 32);
+  for (let y = 6; y < 59; y++) for (let x = 6; x < 59; x++) {
+    if (Math.abs(x - 32) <= 3) continue;
+    const edge = Math.hypot((x - 32) / 23, (y - 32) / 19);
+    state.heights.setZ(x, y, Math.min(4, 1.65 + 1.55 * edge ** 3));
+  }
+  const covers = (x: number, y: number) => x >= 6 && x < 59 && y >= 6 && y < 59;
+  const crossingRows = Array.from({ length: 46 }, (_, index) => 9 + index);
+  const crossingBefore = crossingRows.map(y => state.heights.z(32, y));
+  const shore = shapeRedstoneShore(state, spec, center, covers, q => Math.abs(q.x - center.x) - 3.5);
+  assert.ok(shore.bankVertices > 20);
+  assert.ok(shore.islands.length >= 2);
+  assert.ok(new Set(shore.islands.map(island => island.shape)).size >= 2);
+  assert.ok(shore.islands.every(({ center }) => shore.dryIsland(center.x, center.y)));
+  assert.deepEqual(crossingRows.map(y => state.heights.z(32, y)), crossingBefore);
 });
 
 test("Redstone canyon floors stamp a separate native layer beyond roads and whole liquid tiles", () => {
@@ -808,6 +836,28 @@ test("A Zerg relay reserves its two native gates for separate road approaches", 
   assert.ok(layout.roads[0].points.includes(layout.bases[0].gates[0].center));
   assert.ok(layout.roads[1].points.includes(layout.bases[0].gates[1].center));
   assert.throws(() => planDefenseSkeleton(makeBrief([west])), /WORLD_ZERG_RELAY_REQUIRES_ROADS_ON_BOTH_GATES/);
+});
+
+test("A regional Zerg garrison can keep its gate and have an economy", () => {
+  const center = p(44, 48);
+  const base = {
+    id: "Nest", center, faction: "zerg", zergBase: "satellite", zergGarrison: true,
+    halfWidth: 10, halfHeight: 9, minerals: 5,
+  };
+  const brief = {
+    width: 104, height: 96, seed: 17, tileSet: "Redstone",
+    roads: [{ points: [p(15, 48), center], width: 4 }],
+  };
+  const camp = planDefenseSkeleton(defenseBrief.parse({ ...brief, bases: [base] })).bases[0];
+  const mining = planDefenseSkeleton(defenseBrief.parse({
+    ...brief, bases: [{ ...base, zergEconomy: true }],
+  })).bases[0];
+  assert.deepEqual(mining.gates, camp.gates);
+  assert.equal(camp.minerals.length, 0);
+  assert.ok(mining.minerals.length >= 4);
+  assert.ok(mining.workers.length >= 2);
+  assert.ok(mining.garrison?.length);
+  assert.equal(mining.support.filter(unit => unit.id === "VespeneGeyser" && unit.neutral).length, 1);
 });
 
 test("A Zerg brood adds a mature garrison to a two-road footprint", () => {

@@ -469,14 +469,14 @@ export function riverDepth(x: number, y: number, structures: Structures) {
   }
   return depth;
 }
-export function worldPathing(spec: WorldSpec, structures: Structures) {
+export function worldPathing(spec: WorldSpec, structures: Structures, liquid?: (x: number, y: number) => boolean) {
   const bytes = Buffer.alloc(4 + spec.width * spec.height);
   bytes.writeUInt32LE(spec.width * spec.height * 8);
   for (let y = 0; y < spec.height; y++)
     for (let x = 0; x < spec.width; x++) {
       const px = x + 0.5,
         py = y + 0.5;
-      let blocked = riverDepth(px, py, structures) > 0.4;
+      let blocked = riverDepth(px, py, structures) > .4 || liquid?.(px, py) === true;
       if (structures.perimeter.some((edge) => perimeterBlocks(edge, { x: px, y: py })))
         blocked = true;
       if (structures.facility.terraces.some((t) => facilityTerraceBlocks(t, { x: px, y: py })))

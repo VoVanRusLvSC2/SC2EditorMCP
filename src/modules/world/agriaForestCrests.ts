@@ -42,8 +42,8 @@ function forestHeadlands(bounds: NonNullable<WorldSpec["playableBounds"]>, seed:
       shear: .23 * valueNoise(edge * 1.8, depth, seed + 3),
     });
     return [
-      ridge(main, 7 + 3 * valueNoise(edge * 1.2, 4, seed), .25 + .045 * valueNoise(edge * 1.3, 7, seed), 14),
-      ridge(spur, 4 + 3 * valueNoise(edge * 1.8, 6, seed), .15, 10),
+      ridge(main, 9 + 5 * valueNoise(edge * 1.2, 4, seed), .28 + .065 * valueNoise(edge * 1.3, 7, seed), 16),
+      ridge(spur, 5 + 3 * valueNoise(edge * 1.8, 6, seed), .18, 11),
     ];
   });
 }

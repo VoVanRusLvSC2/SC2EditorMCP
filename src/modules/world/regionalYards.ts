@@ -188,11 +188,17 @@ export function paintRegionalRouteYard(
   const zone = layout.zones.find(({ id }) => id === scene.zone);
   if (!zone) return;
   const agria = zone.tileSet === "Agria";
+  const millCourt = scene.role === "waterside_mill_court";
+  const transferWorks = scene.role === "basalt_transfer_works";
   const finish = agria ? "AgriaConcrete" : "RedstonePanels";
-  const shoulder = agria ? "AgriaDirtRough" : "RedstoneRough";
+  const shoulder = agria ? "AgriaDirtRough" : transferWorks ? "RedstoneRockyDirt" : "RedstoneRough";
   const [finishSlot, shoulderSlot] = [finish, shoulder].map(id => sync.names.indexOf(id, zone.bank * 8) - zone.bank * 8);
   if ([finishSlot, shoulderSlot].some(slot => slot < 0 || slot >= 8)) return;
   const apron = convexApron(scene.footprint);
+  const foundations = (millCourt || transferWorks) ? scene.members.flatMap(({ catalogId }, index) => {
+    if (/fence|barrier|lights|crate/i.test(catalogId)) return [];
+    return [convexApron(scene.footprint.slice(index * 4, (index + 1) * 4))];
+  }) : [];
   const { minX, minY, maxX, maxY } = areaBounds({ type: "polygon",
     points: [...apron.points, scene.join, scene.entrance] });
   const { left, right, bottom, top } = spec.playableBounds ??
@@ -221,9 +227,16 @@ export function paintRegionalRouteYard(
       smoothstep((.39 - cell.slope) / .17) * smoothstep((.82 - Math.abs(cell.height - grade.height)) / .5);
     if (safe <= 0) continue;
     const grain = valueNoise(p.x / 2.4, p.y / 2.4, seed);
-    const core = safe * smoothstep((distance + .22 + .24 * grain) / .9) * (agria ? .75 : .88);
+    const foundation = foundations.length ? Math.max(...foundations.map(area => areaDistance(area, p))) : distance;
+    const finishEdge = foundations.length ? .12 : .22;
+    const core = safe * smoothstep((foundation + finishEdge + .24 * grain) / (foundations.length ? .92 : .9)) *
+      (millCourt ? .57 : agria ? .75 : .88);
     const approach = smoothstep((1.5 + .15 * grain - approachEdge) / .92);
-    const worn = safe * Math.max(approach, smoothstep((distance + 1.8 + .24 * grain) / 1.7)) * .66;
+    const apronWear = millCourt
+      ? (.32 + .29 * smoothstep((foundation + 2.15 + .32 * grain) / 1.8)) *
+        smoothstep((distance + 1.1 + .36 * grain) / 1.55)
+      : (transferWorks ? .78 : .66) * smoothstep((distance + 1.8 + .24 * grain) / 1.7);
+    const worn = safe * Math.max(approach * (transferWorks ? .83 : .66), apronWear);
     const coat = Math.max(core, worn);
     if (coat < .055) continue;
     const initial = masks.weights(x, y);
