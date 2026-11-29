@@ -92,7 +92,7 @@ export class WorldWorkspace {
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors } =
+    const { files, defense, ridges, regionalRanges, regionalUplands, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const { heights, visibility } = parseState(files);
     const { width, height } = spec;
@@ -160,6 +160,7 @@ export class WorldWorkspace {
       ...(valleyWall ? { valleyWall } : {}),
       ...(naturalEscarpments ? { naturalEscarpments } : {}),
       ...(regionalDryFloors.length ? { regionalDryFloors } : {}),
+      ...(volcanicLowlands ? { volcanicLowlands } : {}),
       ...(ridges.length ? { regionalRidges: ridges.map(({ rows, ...ridge }) => ridge) } : {}),
       ...(regionalRanges.length ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) } : {}),
       ...(regionalUplands.length ? { regionalUplands: regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
@@ -793,6 +794,7 @@ export class WorldWorkspace {
         ...(surface.valleyWall ? { valleyWall: surface.valleyWall } : {}),
         ...(surface.naturalEscarpments ? { naturalEscarpments: surface.naturalEscarpments } : {}),
         ...(surface.regionalDryFloors.length ? { regionalDryFloors: surface.regionalDryFloors } : {}),
+        ...(surface.volcanicLowlands ? { volcanicLowlands: surface.volcanicLowlands } : {}),
         textureBanks: surface.textureBanks,
         ...(outposts.length ? { outposts } : {}),
         ...(baseScenes?.scenes.length ? { regionalBaseScenes: baseScenes.scenes } : {}),

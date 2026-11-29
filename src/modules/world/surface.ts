@@ -15,6 +15,7 @@ import { regionalRelief, sculptRegionalDryFloors } from "./regionalRelief.js";
 import { planRegionalRanges, planRegionalUplands, planValleyWall } from "./regionalRanges.js";
 import { marsaraRoadPatina } from "./marsaraArt.js";
 import { planNaturalEscarpments } from "./naturalEscarpments.js";
+import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
 import type { TerrainOperation } from "../terrain/types.js";
 
 interface TerrainPaintRoles {
@@ -436,13 +437,14 @@ export function compileWorldSurface(
   for (const summit of escarpments?.summits ?? [])
     for (const area of summit.rows)
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: hillCliff } });
-  if (defense) {
+  if (defense)
     for (const op of [...defense.cliffs,...defense.ramps]) editNativeGeometry(state,op);
-    verifyDefenseGround(defense,state);
-  }
   const dryFloors = regionalHills && hollows.length
     ? sculptRegionalDryFloors(state, hollows, regionalHills.rangeClearance, seedFor(spec.seed, "regional dry floor"))
     : undefined;
+  const lowlands = volcanic && regionalHills && regionalGround && !spec.stages
+    ? sculptVolcanicLowlands(state, spec, plan, structures, valleyWall) : undefined;
+  if (defense) verifyDefenseGround(defense,state);
   const dryFloorSlot = sets[0].textures.indexOf(volcanic ? "RedstoneRough" : "AgriaRock");
   const rooms = structures.chambers.flatMap((room) => {
     if (!room.room) return [];
@@ -644,15 +646,21 @@ export function compileWorldSurface(
               }
             }
             if (dryFloors && dryFloorSlot >= 0) {
-              const vertex = y * (width + 1) + x;
-              const u = (dx + .5) / 8, v = (dy + .5) / 8;
-              const field = dryFloors.ground;
-              const bed = (1 - v) * (field[vertex] * (1 - u) + field[vertex + 1] * u) +
-                v * (field[vertex + width + 1] * (1 - u) + field[vertex + width + 2] * u);
+              const bed = sampleGroundField(dryFloors.ground, width + 1, x, y, dx, dy);
               if (bed) {
                 neighborWeights.fill(0);
                 neighborWeights[dryFloorSlot] = 15;
                 blendTerrainWeights(weights, neighborWeights, bed * (.77 + .13 * valueNoise(px / 3, py / 3, crackSeed)));
+              }
+            }
+            if (lowlands && crackSlot >= 0) {
+              const bed = sampleGroundField(lowlands.ground, width + 1, x, y, dx, dy);
+              if (bed) {
+                const track = .46 + .54 * smoothstep((roadEdge + .8) / 3.5);
+                const pattern = .70 + .15 * valueNoise(px / 6.4, py / 6.4, crackSeed + 3);
+                neighborWeights.fill(0);
+                neighborWeights[crackSlot] = 15;
+                blendTerrainWeights(weights, neighborWeights, bed * pattern * track);
               }
             }
             writeWeights(x * 8 + dx, y * 8 + dy, totals);
@@ -857,11 +865,19 @@ export function compileWorldSurface(
     },
     hillTerraces: raisedTerraces.map(({ center, level, cap }) => ({ center, level, upperTier: cap.length > 0 })),
     regionalDryFloors: dryFloors?.pockets ?? [],
+    volcanicLowlands: lowlands?.report,
     paintedTextures: [...used].sort(), textureBanks,
     ...(spec.blendNaturalBoundaries ? { transitionTexels } : {}),
     ...(regionalGround && volcanic ? { redstoneGroundTexels: regionalGroundTexels } : {}),
     ...(regionalGround && !volcanic ? { agriaGroundTexels: regionalGroundTexels } : {}),
   };
+}
+
+function sampleGroundField(field: Float32Array, stride: number, x: number, y: number, dx: number, dy: number) {
+  const vertex = y * stride + x;
+  const u = (dx + .5) / 8, v = (dy + .5) / 8;
+  return (1 - v) * (field[vertex] * (1 - u) + field[vertex + 1] * u) +
+    v * (field[vertex + stride] * (1 - u) + field[vertex + stride + 1] * u);
 }
 
 /** Sample continuous regional influence at terrain vertices, independent of the ownership grid. */

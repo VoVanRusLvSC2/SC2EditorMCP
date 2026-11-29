@@ -194,6 +194,12 @@ nearby ridges are fitted. The terrain then sculpts a rocky bed on continuous
 ground, feathered into the nearby cliff feet. Explicit ravines and water or
 lava basins follow their own terrain and liquid rules. The skeleton and
 archive report `regionalDryFloors`.
+
+Open Redstone campaigns also grade broad volcanic lowlands through the
+native level-one heightfield. Roads descend with the surrounding ground and
+cracked volcanic soil gains weight on the lowered floor. Base decks, ramp
+landings, cliff feet, objectives and the registered lava tiles are protected.
+Skeleton and archive receipts report `volcanicLowlands`.
 Natural planting in Agria and Redstone selects stock model variants by
 seed and location. Clearance is checked with the selected model's
 measured bounds. The archive receipt lists the placed variants in

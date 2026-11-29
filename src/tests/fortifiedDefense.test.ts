@@ -11,7 +11,7 @@ import { parseState } from "../modules/terrain/operations.js";
 import { areaDistance, segmentDistance } from "../modules/terrain/geometry.js";
 
 import { roundRoadTurns, selectCentralRoad, shapeCentralRoad } from "../modules/world/centralRoad.js";
-import { campaignPoolShape, poolDepth, poolOverlaps } from "../modules/world/campaignPools.js";
+import { campaignPoolShape, poolDepth, poolOverlaps, poolWaterAreas } from "../modules/world/campaignPools.js";
 import { routeViaCrossing, accessComposition } from "../modules/world/fortifiedAccess.js";
 import { assignMinerals, campaignSiteObjective, miningInitialization } from "../modules/world/gameplay.js";
 import { planWorld, resolveWorldSpec, routeEdgeDistance } from "../modules/world/plan.js";
@@ -19,6 +19,7 @@ import { redstoneRidges } from "../modules/world/redstoneRidges.js";
 import { planRegionalRanges, planRegionalUplands, planValleyWall } from "../modules/world/regionalRanges.js";
 import { planNaturalEscarpments } from "../modules/world/naturalEscarpments.js";
 import { sculptRegionalDryFloors } from "../modules/world/regionalRelief.js";
+import { sculptVolcanicLowlands } from "../modules/world/volcanicLowlands.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { fitShoreRoad } from "../modules/world/shoreRoad.js";
@@ -218,6 +219,45 @@ test("Redstone joins base decks to natural rock and carves the main road between
   assert.equal(surface.textureBanks[0].layers.reduce((sum, layer) => sum + layer.maskWeight, 0), maskTotals);
   assert.notDeepEqual(state.masks!.bytes, maskBefore);
   assert.deepEqual(surface.files.get("t3HeightMap"), heightBefore);
+});
+
+test("Volcanic lowlands descend gradually around fixed bases, ramp landings and liquid tiles", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Lowland route", mode: "mission", landscape: "campaign", fortifiedBases: true,
+    seed: 73, width: 128, height: 96, starts: ["Home"], objective: "Cliff",
+    zones: [
+      { id: "Home", anchor: p(.17, .65), artRole: "terran" },
+      { id: "Cliff", anchor: p(.82, .65), artRole: "zerg" },
+    ].map(zone => ({ ...zone, tileSet: "Redstone", biome: "natural" })),
+    connections: [{ from: "Home", to: "Cliff", kind: "road", width: 5 }],
+    pools: [{ x: 65, y: 22, radiusX: 8, radiusY: 6 }],
+  });
+  const layout = planWorld(spec), structures = structureLayout(spec, layout);
+  const files = createFlatTerrain(128, 96, set, "MarSaraDirt", 4);
+  const state = parseState(files);
+  const cliff = { type: "rectangle" as const, minX: 56, minY: 70, maxX: 72, maxY: 82 };
+  editNativeGeometry(state, { op: "cliff.paint", area: cliff, parameters: { level: 2 } });
+  const flags = Buffer.from(files.get("t3CellFlags")!), cliffLevels = Buffer.from(files.get("t3SyncCliffLevel")!);
+  const plateau = state.heights.z(64, 76);
+  const untouched = state.heights.z(65, 22);
+  const pool = poolWaterAreas(structures.pools, 128, 96)[0];
+  const head = layout.defense!.bases[0];
+  const protectedPoints = [head.center, ...head.gates.map(g => g.landing)];
+  const result = sculptVolcanicLowlands(state, spec, layout, structures, undefined);
+  assert.ok(result.report.gradedVertices > 4500);
+  assert.ok(state.heights.z(76, 46) < 2.5);
+  assert.equal(state.heights.z(65, 22), untouched);
+  assert.equal(state.heights.z(pool.minX + 1, pool.maxY - 1), untouched);
+  assert.ok(protectedPoints.every(({ x, y }) => state.heights.z(x, y) === untouched));
+  assert.equal(state.heights.z(64, 76), plateau);
+  assert.deepEqual(files.get("t3CellFlags"), flags);
+  assert.deepEqual(files.get("t3SyncCliffLevel"), cliffLevels);
+  for (let y = 0; y < 96; y++) for (let x = 0; x < 128; x++) {
+    if (![p(x,y),p(x+1,y),p(x,y+1)].every(q => (state.heights.mask(q.x,q.y) & 255) === 1)) continue;
+    const z = state.heights.z(x, y);
+    assert.ok(Math.abs(z - state.heights.z(x + 1, y)) <= .491);
+    assert.ok(Math.abs(z - state.heights.z(x, y + 1)) <= .491);
+  }
 });
 
 test("Dry regional depressions sculpt a continuous bed without changing the reserved ground", () => {
