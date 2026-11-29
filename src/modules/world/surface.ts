@@ -481,7 +481,9 @@ export function compileWorldSurface(
   if (defense)
     for (const op of [...defense.cliffs,...defense.ramps]) editNativeGeometry(state,op);
   const dryFloors = regionalHills && hollows.length
-    ? sculptRegionalDryFloors(state, hollows, regionalHills.rangeClearance, seedFor(spec.seed, "regional dry floor"))
+    ? sculptRegionalDryFloors(state, hollows, regionalHills.rangeClearance,
+      seedFor(spec.seed, "regional dry floor"),
+      liquidFloor && ((x, y) => liquidFloor[y * (width + 1) + x]))
     : undefined;
   const lowlands = volcanic && regionalHills && regionalGround && !spec.stages
     ? sculptVolcanicLowlands(state, spec, plan, structures, valleyWall, objectivePad) : undefined;

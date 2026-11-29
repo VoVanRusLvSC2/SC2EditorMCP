@@ -313,6 +313,20 @@ test("Dry regional depressions sculpt a continuous bed without changing the rese
   assert.deepEqual(files.get("t3CellFlags"), flags);
 });
 
+test("Dry regional hollows keep land above the liquid plane on neighboring native tiles", () => {
+  const state = parseState(createFlatTerrain(64, 64, set, "MarSaraDirt", 4));
+  const area = { type: "rectangle" as const, minX: 20, minY: 20, maxX: 32, maxY: 30 };
+  state.heights.setZ(22, 25, 2);
+  const prior = state.heights.z(22, 25);
+  const result = sculptRegionalDryFloors(state, [{ center: p(26, 25), rows: [area] }], () => 5, 31,
+    x => x <= 24 ? 3.3 : 0);
+  assert.equal(state.heights.z(22, 25), prior);
+  assert.ok(state.heights.z(24, 25) > 3.18);
+  assert.ok(state.heights.z(28, 25) < 1.6);
+  assert.ok(result.ground[25 * state.heights.width + 24] < .4);
+  assert.equal(result.ground[25 * state.heights.width + 28], 1);
+});
+
 test("Natural escarpments break long walls and keep summit shoulders clear of a road", () => {
   const edge = (x: number, y: number) => x >= 14 && x <= 76 && y >= 16 && y <= 64 ? 2 : 1;
   const clearance = ({ x, y }: { x: number; y: number }) =>

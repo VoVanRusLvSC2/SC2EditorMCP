@@ -228,7 +228,9 @@ uses the existing surface, footprint and access checks.
 Automatically placed dry regional hollows reserve their footprint while
 nearby ridges are fitted. The terrain then sculpts a rocky bed on continuous
 ground, feathered into the nearby cliff feet. Explicit ravines and water or
-lava basins follow their own terrain and liquid rules. The skeleton and
+lava basins follow their own terrain and liquid rules. Dry hollows respect
+the native liquid-tile height floor, including the corners beyond the
+visible shoreline. The skeleton and
 archive report `regionalDryFloors`.
 
 Open Redstone campaigns also grade broad volcanic lowlands through the

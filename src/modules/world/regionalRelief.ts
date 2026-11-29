@@ -152,7 +152,7 @@ export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures:
 type DryPocket = { center: Point2; rows: Extract<TerrainArea, { type: "rectangle" }>[] };
 
 export function sculptRegionalDryFloors(state: TerrainState, hollows: DryPocket[],
-  clearance: (p: Point2) => number, seed: number,
+  clearance: (p: Point2) => number, seed: number, minimumHeight?: (x: number, y: number) => number,
 ) {
   const { heights, sync, visibility } = state;
   const ground = new Float32Array(heights.width * heights.height);
@@ -177,10 +177,15 @@ export function sculptRegionalDryFloors(state: TerrainState, hollows: DryPocket[
       const prior = heights.z(x, y);
       const bed = 1.18 + .22 * valueNoise(x / 3.8, y / 3.8, seed);
       const lowering = Math.max(0, Math.min(2.95, prior - bed)) * protection * reach * (cliffFoot ? .48 : 1);
-      if (lowering < .025) continue;
-      const result = heights.setZ(x, y, prior - lowering);
+      const floor = Math.min(prior, minimumHeight?.(x, y) ?? -Infinity);
+      const desired = prior - lowering;
+      const target = Math.max(desired, floor);
+      if (prior - target < .025) continue;
+      const result = heights.setZ(x, y, target);
       sync?.delta(x, y, result - prior);
-      ground[y * heights.width + x] = Math.max(ground[y * heights.width + x], protection * reach);
+      const index = y * heights.width + x;
+      const exposure = target === desired ? 1 : (prior - target) / lowering;
+      ground[index] = Math.max(ground[index], protection * reach * exposure);
       min = Math.min(min, result);
       maxLowering = Math.max(maxLowering, prior - result);
       vertices++;
