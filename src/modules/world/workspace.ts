@@ -52,7 +52,7 @@ import { paintRegionalBaseYards, placeRegionalYardMarkings } from "./regionalYar
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 93;
+const generatorVersion = 94;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -95,7 +95,7 @@ export class WorldWorkspace {
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense, ridges, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, objectivePad } =
+    const { files, defense, ridges, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, objectivePad, redstoneTalus } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const { heights, visibility } = parseState(files);
     const { width, height } = spec;
@@ -176,6 +176,7 @@ export class WorldWorkspace {
       ...(naturalEscarpments ? { naturalEscarpments } : {}),
       ...(regionalDryFloors.length ? { regionalDryFloors } : {}),
       ...(volcanicLowlands ? { volcanicLowlands } : {}),
+      ...(redstoneTalus.length ? { redstoneTalus } : {}),
       ...(ridges.length ? { regionalRidges: ridges.map(({ rows, ...ridge }) => ridge) } : {}),
       ...(regionalRanges.length ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) } : {}),
       ...(regionalUplands.length ? { regionalUplands: regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
@@ -709,6 +710,7 @@ export class WorldWorkspace {
           resources.coverage,
           surface.ridges,
           baseYards.length > 0,
+          surface.redstoneTalus,
         );
         return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings };
       });
@@ -820,6 +822,7 @@ export class WorldWorkspace {
         ...(surface.naturalEscarpments ? { naturalEscarpments: surface.naturalEscarpments } : {}),
         ...(surface.regionalDryFloors.length ? { regionalDryFloors: surface.regionalDryFloors } : {}),
         ...(surface.volcanicLowlands ? { volcanicLowlands: surface.volcanicLowlands } : {}),
+        ...(surface.redstoneTalus.length ? { redstoneTalus: surface.redstoneTalus } : {}),
         textureBanks: surface.textureBanks,
         ...(lighting ? { terrainLighting: { preset: lighting.id, parent: lighting.parent } } : {}),
         ...(outposts.length ? { outposts } : {}),

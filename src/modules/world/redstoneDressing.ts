@@ -1,41 +1,123 @@
-import { valueNoise } from "../terrain/geometry.js";
-import { nearPoolShore, type CampaignPool } from "./campaignPools.js";
-import type { WorldSpec } from "./plan.js";
+import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import type { TerrainState } from "../terrain/operations.js";
+import type { Point2, TerrainOperation } from "../terrain/types.js";
+import { nearPoolShore, poolOverlaps, type CampaignPool } from "./campaignPools.js";
+import { routeEdgeDistance, type WorldSpec, type WorldLayout } from "./plan.js";
 import type { RedstoneRidge } from "./redstoneRidges.js";
 
-export function redstoneCliffDressing(width: number, height: number,
-  levelAt: (x: number, y: number) => number, seed: number,
+function* cliffFeet(width: number, height: number, levelAt: (x: number, y: number) => number,
 ) {
   const level = (x: number, y: number) => [
     levelAt(x - 1, y - 1), levelAt(x + 1, y - 1),
     levelAt(x - 1, y + 1), levelAt(x + 1, y + 1),
   ];
-  const sites = [];
   for (let y = 5; y < height - 5; y += 2) for (let x = 5; x < width - 5; x += 2) {
     const corners = level(x, y);
     const low = Math.min(...corners);
     if (corners.filter(entry => entry === low + 1).length < 2 ||
         corners.some(entry => entry > low + 1)) continue;
     for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-      // Dress the level floor beside the face. A full neighboring cell and
-      // the placement sampler leave room for the model beyond the skirt.
-      if (level(x + 2 * dx, y + 2 * dy).some(entry => entry !== low)) continue;
-      const seam = valueNoise(x / 7, y / 7, seed);
-      const detail = valueNoise(x / 3, y / 3, seed + 5);
-      const lateral = detail * .45;
-      for (const offset of [0, 1.2]) {
-        const setback = 2.25 + .4 * (1 + seam) + offset;
-        sites.push({ rank: seam + .4 * detail - .36 * offset, prop: {
-          x: x + dx * setback - dy * lateral,
-          y: y + dy * setback + dx * lateral,
-          actor: "BrokenGroundEdging", scale: .65 + .17 * (1 + detail),
-          rotation: Math.atan2(dy, dx) + Math.PI / 2 + .22 * detail,
-          role: "redstone-cliff-edge",
-        } });
-      }
+      if (level(x + 2 * dx, y + 2 * dy).every(entry => entry === low)) yield { x, y, dx, dy, low };
+    }
+  }
+}
+
+export function redstoneCliffDressing(width: number, height: number,
+  levelAt: (x: number, y: number) => number, seed: number,
+) {
+  const sites = [];
+  for (const { x, y, dx, dy } of cliffFeet(width, height, levelAt)) {
+    const seam = valueNoise(x / 7, y / 7, seed);
+    const detail = valueNoise(x / 3, y / 3, seed + 5);
+    const lateral = detail * .45;
+    for (const offset of [0, 1.2]) {
+      const setback = 2.25 + .4 * (1 + seam) + offset;
+      sites.push({ rank: seam + .4 * detail - .36 * offset, prop: {
+        x: x + dx * setback - dy * lateral,
+        y: y + dy * setback + dx * lateral,
+        actor: "BrokenGroundEdging", scale: .65 + .17 * (1 + detail),
+        rotation: Math.atan2(dy, dx) + Math.PI / 2 + .22 * detail,
+        role: "redstone-cliff-edge",
+      } });
     }
   }
   return sites.sort((a, b) => b.rank - a.rank).map(site => site.prop);
+}
+
+type TalusPatch = { center: Point2; direction: Point2; cliff: Point2; scale: number };
+const offsetTalus = ({ center, direction }: TalusPatch, down: number, across: number): Point2 =>
+  ({ x: center.x + direction.x * down - direction.y * across,
+    y: center.y + direction.y * down + direction.x * across });
+const talusOutline = (patch: TalusPatch) => [[-2.25, -1.7], [.4, -2.55], [2.65, -2.0],
+  [3.05, .65], [1.1, 2.4], [-2.1, 1.35]]
+  .map(([down, across]) => offsetTalus(patch, down * patch.scale, across * patch.scale));
+
+export function planRedstoneTalus(state: TerrainState, spec: WorldSpec, layout: WorldLayout,
+  pools: CampaignPool[], objective?: { center: Point2; radius: number },
+) {
+  const { width, height, seed } = spec;
+  const { left, right, bottom, top } = spec.playableBounds ?? { left: 2, right: width - 2, bottom: 2, top: height - 2 };
+  const levelAt = (x: number, y: number) => state.heights.mask(x, y) & 255;
+  const roadEdge = (point: Point2) => Math.min(...layout.routes.map(route => routeEdgeDistance(point, route)));
+  const candidates: { patch: TalusPatch; rank: number }[] = [];
+  for (const { x, y, dx, dy, low } of cliffFeet(width, height, levelAt)) {
+    for (const distance of [3.45, 4.4, 5.2, 6.15]) {
+      const center = { x: x + dx * distance, y: y + dy * distance };
+      const edge = roadEdge(center);
+      if (edge < 3.7 || edge > 17 || center.x < left + 7 || center.x > right - 7 ||
+          center.y < bottom + 7 || center.y > top - 7 ||
+          pools.some(pool => poolOverlaps(pool, center, 6)) ||
+          layout.defense?.bases.some(base => areaDistance(base.bounds, center) > -6) ||
+          layout.zones.some(zone => Math.hypot(zone.center.x - center.x, zone.center.y - center.y) < 9) ||
+          objective && Math.hypot(objective.center.x - center.x, objective.center.y - center.y) < objective.radius + 6)
+        continue;
+      if (levelAt(Math.round(center.x), Math.round(center.y)) !== low || state.heights.sample(center).slope > .36) continue;
+      const grain = valueNoise(x / 11, y / 11, seed);
+      const patch = { center, cliff: { x, y }, direction: { x: dx, y: dy }, scale: .83 + .14 * (1 + grain) };
+      const outline = talusOutline(patch);
+      if (outline.some((point, i) => {
+        const next = outline[(i + 1) % outline.length];
+        return roadEdge(point) < 2.3 || roadEdge({ x: (point.x + next.x) / 2, y: (point.y + next.y) / 2 }) < 2.3;
+      })) continue;
+      const stable = redstoneTalusProps([patch]).filter(prop => {
+        const { slope, height } = state.heights.sample(prop);
+        return slope <= .33 && [[-.7, 0], [.7, 0], [0, -.7], [0, .7]].every(([x, y]) =>
+          Math.abs(state.heights.sample({ x: prop.x + x, y: prop.y + y }).height - height) < .55);
+      }).length;
+      if (stable < 3) continue;
+      candidates.push({ patch, rank: grain + .16 * stable - .055 * Math.abs(edge - 8.5) - .1 * (distance - 3.45) });
+      break;
+    }
+  }
+  const patches: TalusPatch[] = [];
+  const budget = Math.min(9, Math.ceil((spec.decorTarget ?? 0) / 80));
+  for (const { patch } of candidates.sort((a, b) => b.rank - a.rank)) {
+    if (patches.length >= budget) break;
+    if (patches.some(({ center }) => Math.hypot(center.x - patch.center.x, center.y - patch.center.y) < 10.5)) continue;
+    patches.push(patch);
+  }
+  return patches;
+}
+
+export function redstoneTalusPaint(patches: TalusPatch[]): TerrainOperation[] {
+  return patches.map(patch => ({
+    op: "texture.blend", texture: "RedstoneRough", strength: .68, edgeBlend: 1.45,
+    area: { type: "polygon", points: talusOutline(patch) },
+  }));
+}
+
+export function redstoneTalusProps(patches: TalusPatch[]) {
+  const stones = [
+    { actor: "Rock", scale: .76, down: 0, across: 0 },
+    { actor: "RockSmall", scale: .82, down: .1, across: -1.8 },
+    { actor: "RockSmall", scale: .6, down: 1.65, across: 1.6 },
+    { actor: "RedstonePlant", scale: .70, down: 2.5, across: -.8 },
+  ];
+  return patches.flatMap(patch => stones.map(({ actor, scale, down, across }, i) => ({
+    ...offsetTalus(patch, down * patch.scale, across * patch.scale),
+    actor, scale: scale * patch.scale, role: "redstone-cliff-talus",
+    rotation: Math.atan2(patch.direction.y, patch.direction.x) + .59 * i,
+  })));
 }
 
 export function redstoneRidgeDressing(ridge: RedstoneRidge, seed: number) {

@@ -71,59 +71,71 @@ export function planAgriaPlots(
   const habitat = agriaHabitatSampler(spec, pools);
   const count = Math.min(7, Math.round((right - left) * (top - bottom) / 3500),
     Math.floor((spec.decorTarget ?? 0) / 230));
-  const candidates: { plot: FarmPlot; rank: number }[] = [];
-  for (let y = bottom + 10; y < top - 10; y += 3)
-    for (let x = left + 10; x < right - 10; x += 3) {
-      const center = { x, y };
-      const { clearing, roughness } = habitat(x, y);
-      if (clearing < .55) continue;
-      const halfLength = 4.7 + .9 * roughness, halfWidth = 3.1 + .9 * (1 - roughness);
-      const radius = Math.hypot(halfLength, halfWidth);
-      const clear = (p: Point2, margin: number) =>
-        !zones.some(zone => Math.hypot(p.x - zone.center.x, p.y - zone.center.y) < margin + 5) &&
-        !pools.some(pool => poolOverlaps(pool, p, margin + 2)) &&
-        !bases.some(base => areaDistance(base, p) >= -margin - 2) &&
-        !occupied.some(plot => Math.hypot(p.x - plot.center.x, p.y - plot.center.y) < margin + plot.radius + 2);
-      if (!clear(center, radius)) continue;
-      let closest: (typeof segments)[number] | undefined;
-      let edge = Infinity;
-      for (const segment of segments) {
-        const distance = segmentDistance(center, segment.from, segment.to) - segment.halfWidth;
-        if (distance >= edge) continue;
-        closest = segment;
-        edge = distance;
+  const compact = Math.max(spec.width, spec.height) <= 120;
+  const findFields = (scale: number, step: number, minimumClearing: number) => {
+    const candidates: { plot: FarmPlot; rank: number }[] = [];
+    const inset = scale === 1 ? 10 : 8;
+    for (let y = bottom + inset; y < top - inset; y += step)
+      for (let x = left + inset; x < right - inset; x += step) {
+        const center = { x, y };
+        const { clearing, roughness } = habitat(x, y);
+        if (clearing < minimumClearing) continue;
+        const halfLength = scale * (4.7 + .9 * roughness);
+        const halfWidth = scale * (3.1 + .9 * (1 - roughness));
+        const radius = Math.hypot(halfLength, halfWidth);
+        const clear = (p: Point2, margin: number) =>
+          !zones.some(zone => Math.hypot(p.x - zone.center.x, p.y - zone.center.y) < margin + 5) &&
+          !pools.some(pool => poolOverlaps(pool, p, margin + 2)) &&
+          !bases.some(base => areaDistance(base, p) >= -margin - 2) &&
+          !occupied.some(plot => Math.hypot(p.x - plot.center.x, p.y - plot.center.y) < margin + plot.radius + 2);
+        if (!clear(center, radius)) continue;
+        let closest: (typeof segments)[number] | undefined;
+        let edge = Infinity;
+        for (const segment of segments) {
+          const distance = segmentDistance(center, segment.from, segment.to) - segment.halfWidth;
+          if (distance >= edge) continue;
+          closest = segment;
+          edge = distance;
+        }
+        if (!closest || closest.road.kind !== "road" || edge < radius + 2 || edge > radius + 9) continue;
+        const { from, to, road } = closest;
+        const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy);
+        if (length < 2) continue;
+        const t = ((x - from.x) * dx + (y - from.y) * dy) / (length * length);
+        if (t < 0 || t > 1) continue;
+        const join = { x: from.x + t * dx, y: from.y + t * dy };
+        const distance = Math.hypot(x - join.x, y - join.y);
+        const reach = distance - halfWidth + .35;
+        const entrance = { x: join.x + (x - join.x) * reach / distance, y: join.y + (y - join.y) * reach / distance };
+        if (Array.from({ length: Math.ceil(reach) + 1 }, (_, i) => {
+          const u = i / Math.ceil(reach);
+          return { x: join.x + (entrance.x - join.x) * u, y: join.y + (entrance.y - join.y) * u };
+        }).some(point => !clear(point, 1.5))) continue;
+        const owner = blocks[Math.floor(y / 8) * (spec.width / 8) + Math.floor(x / 8)];
+        const zone = zones[owner];
+        candidates.push({
+          plot: { zone: zone.id, center, radius, facing: Math.atan2(dy, dx) * 180 / Math.PI,
+            rows: { halfLength, halfWidth }, access: { road: [road.from, road.to], from: join, entrance } },
+          rank: clearing - .04 * Math.abs(edge - radius - 4) + .11 * valueNoise(x / 7, y / 7, spec.seed),
+        });
       }
-      if (!closest || closest.road.kind !== "road" || edge < radius + 2 || edge > radius + 9) continue;
-      const { from, to, road } = closest;
-      const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy);
-      if (length < 2) continue;
-      const t = ((x - from.x) * dx + (y - from.y) * dy) / (length * length);
-      if (t < 0 || t > 1) continue;
-      const join = { x: from.x + t * dx, y: from.y + t * dy };
-      const distance = Math.hypot(x - join.x, y - join.y);
-      const reach = distance - halfWidth + .35;
-      const entrance = { x: join.x + (x - join.x) * reach / distance, y: join.y + (y - join.y) * reach / distance };
-      if (Array.from({ length: Math.ceil(reach) + 1 }, (_, i) => {
-        const u = i / Math.ceil(reach);
-        return { x: join.x + (entrance.x - join.x) * u, y: join.y + (entrance.y - join.y) * u };
-      }).some(point => !clear(point, 1.5))) continue;
-      const owner = blocks[Math.floor(y / 8) * (spec.width / 8) + Math.floor(x / 8)];
-      const zone = zones[owner];
-      candidates.push({
-        plot: { zone: zone.id, center, radius, facing: Math.atan2(dy, dx) * 180 / Math.PI,
-          rows: { halfLength, halfWidth }, access: { road: [road.from, road.to], from: join, entrance } },
-        rank: clearing - .04 * Math.abs(edge - radius - 4) + .11 * valueNoise(x / 7, y / 7, spec.seed),
-      });
+    return candidates.sort((a, b) => b.rank - a.rank);
+  };
+  const reserve = (candidates: ReturnType<typeof findFields>, separation: number) => {
+    for (const { plot } of candidates) {
+      if (plots.length >= count) break;
+      if (plots.some(other => Math.hypot(plot.center.x - other.center.x, plot.center.y - other.center.y) <
+        plot.radius + other.radius + separation)) continue;
+      if (plots.some(other =>
+        farmClearance(other, plot.center) < plot.radius + 2 ||
+        farmClearance(plot, other.center) < other.radius + 2)) continue;
+      plots.push(plot);
     }
-  for (const { plot } of candidates.sort((a, b) => b.rank - a.rank)) {
-    if (plots.length >= count) break;
-    if (plots.some(other => Math.hypot(plot.center.x - other.center.x, plot.center.y - other.center.y) <
-      plot.radius + other.radius + 8)) continue;
-    if (plots.some(other =>
-      farmClearance(other, plot.center) < plot.radius + 2 ||
-      farmClearance(plot, other.center) < other.radius + 2)) continue;
-    plots.push(plot);
-  }
+  };
+  reserve(findFields(1, 3, .55), 8);
+  // Keep a full field where it fits, then use narrower kitchen plots in
+  // the shorter openings between road shoulders and territorial relief.
+  if (compact && plots.length < count) reserve(findFields(.69, 2, .44), 6);
   return plots;
 }
 
@@ -170,6 +182,27 @@ export function agriaFarmSupplies(plots: FarmPlot[]): Planting[] {
         y: from.y + (dy * along + dx * across) / distance,
         actor, scale: .65, rotation, role: "agria-farm-supply",
       }));
+  });
+}
+
+export function agriaFarmStations(plots: FarmPlot[]): Planting[][] {
+  return plots.filter(plot => plot.access).map((plot, index) => {
+    const { from } = plot.access!;
+    const dx = plot.center.x - from.x, dy = plot.center.y - from.y;
+    const distance = Math.hypot(dx, dy);
+    const rotation = Math.atan2(dy, dx);
+    const actors = index % 2 ? ["PipesSmallLong", "WaterTankTall"] : ["WaterTankTall", "WaterTank"];
+    const side = index % 2 ? -1 : 1;
+    return actors.flatMap(actor => [-2.3, -.7, .9].flatMap(inset =>
+      [4.15 * side, -4.15 * side, 5.45 * side, -5.45 * side].map(across => {
+        const along = distance - plot.radius + inset;
+        return {
+          x: from.x + (dx * along - dy * across) / distance,
+          y: from.y + (dy * along + dx * across) / distance,
+          actor, rotation: rotation + Math.PI / 2,
+          scale: plot.radius > 5 ? .93 : .78, role: "agria-farm-station",
+        };
+      })));
   });
 }
 

@@ -16,7 +16,7 @@ import { routeViaCrossing, accessComposition } from "../modules/world/fortifiedA
 import { assignMinerals, campaignSiteObjective, miningInitialization } from "../modules/world/gameplay.js";
 import { planWorld, resolveWorldSpec, routeEdgeDistance } from "../modules/world/plan.js";
 import { redstoneRidges } from "../modules/world/redstoneRidges.js";
-import { redstoneCliffDressing } from "../modules/world/redstoneDressing.js";
+import { planRedstoneTalus, redstoneCliffDressing, redstoneTalusPaint, redstoneTalusProps } from "../modules/world/redstoneDressing.js";
 import { fitRegionalMassif } from "../modules/world/regionalMassif.js";
 import { planRegionalOutcrops, planRegionalRanges, planRegionalUplands, planValleyWall } from "../modules/world/regionalRanges.js";
 import { planNaturalEscarpments } from "../modules/world/naturalEscarpments.js";
@@ -469,6 +469,35 @@ test("Redstone cliff edging follows the foot of a native one-tier face", () => {
     assert.equal(prop.actor, "BrokenGroundEdging");
   }
   assert.deepEqual(redstoneCliffDressing(96, 96, x => x < 50 ? 0 : 2, 24), []);
+});
+
+test("Redstone talus follows native cliff feet with the paint and debris clear of the road", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Native cliff talus", mode: "mission", landscape: "campaign", width: 112, height: 112,
+    seed: 23, decorTarget: 600, starts: ["Camp"], objective: "Station",
+    zones: ["Camp", "Station"].map((id, index) => ({
+      id, biome: "natural", tileSet: "Redstone", anchor: { x: .29, y: .12 + .76 * index },
+    })),
+    connections: [{ from: "Camp", to: "Station", kind: "road", width: 5 }],
+  });
+  const layout = planWorld(spec), road = layout.routes[0];
+  const state = parseState(createFlatTerrain(112, 112, set, "MarSaraDirt", 4));
+  editNativeGeometry(state, { op: "cliff.paint", parameters: { level: 2, cliffSet: 0 },
+    area: { type: "rectangle", minX: 50, minY: 24, maxX: 90, maxY: 88 } });
+  const patches = planRedstoneTalus(state, spec, layout, []);
+  assert.ok(patches.length >= 3);
+  assert.ok(patches.some(patch => patch.center.x < patch.cliff.x && patch.direction.x === -1));
+  for (const patch of patches) {
+    assert.equal(state.heights.mask(Math.round(patch.center.x), Math.round(patch.center.y)) & 255, 1);
+    assert.ok(routeEdgeDistance(patch.center, road) >= 3.7);
+  }
+  for (const paint of redstoneTalusPaint(patches)) {
+    assert.ok(paint.op === "texture.blend" && paint.area.type === "polygon");
+    assert.ok(paint.area.points.every(point => routeEdgeDistance(point, road) > paint.edgeBlend!));
+  }
+  const stones = redstoneTalusProps(patches);
+  assert.equal(stones.length, patches.length * 4);
+  assert.ok(stones.every(stone => routeEdgeDistance(stone, road) > 2));
 });
 
 test("Regional road fitting reserves a contiguous massif and keeps the native gate axis", () => {

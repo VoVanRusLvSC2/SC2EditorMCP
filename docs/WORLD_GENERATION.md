@@ -221,9 +221,15 @@ the existing rock-to-ground material transition and appear in skeleton and
 build receipts as `regionalOutcrops`.
 
 Compact Agria woodland fits more canopy trees into established groves with
-varied crown sizes. Compact Redstone scenes fit broken rock edging along
-suitable cliff feet before filling the remaining decor budget. Placement
-uses the existing surface, footprint and access checks.
+varied crown sizes. Narrow clearings can carry smaller crop parcels with
+their own road access and a feathered crop bed. Where measured space
+permits, a water tank or irrigation fixture marks the edge of the field
+access. Compact Redstone scenes
+fit broken rock edging and patches of talus against native cliff feet.
+Each talus patch uses the same location for its textured fan and nearby
+stone and plant decor. Placement checks slopes and reserves road shoulders,
+liquid, base yards and the objective. Skeleton and build receipts report
+the fitted patches as `redstoneTalus`.
 
 Automatically placed dry regional hollows reserve their footprint while
 nearby ridges are fitted. The terrain then sculpts a rocky bed on continuous

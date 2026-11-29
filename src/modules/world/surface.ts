@@ -13,6 +13,7 @@ import { planDefenseLayout, worldDefenseBrief } from "./defenseLayout.js";
 import { redstoneRidges } from "./redstoneRidges.js";
 import { regionalRelief, sculptRegionalDryFloors } from "./regionalRelief.js";
 import { planRegionalOutcrops, planRegionalRanges, planRegionalUplands, planValleyWall } from "./regionalRanges.js";
+import { planRedstoneTalus, redstoneTalusPaint } from "./redstoneDressing.js";
 import { marsaraRoadPatina } from "./marsaraArt.js";
 import { planNaturalEscarpments } from "./naturalEscarpments.js";
 import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
@@ -487,6 +488,8 @@ export function compileWorldSurface(
     : undefined;
   const lowlands = volcanic && regionalHills && regionalGround && !spec.stages
     ? sculptVolcanicLowlands(state, spec, plan, structures, valleyWall, objectivePad) : undefined;
+  const redstoneTalus = volcanic && regionalHills && regionalGround && Math.max(width, height) <= 120
+    ? planRedstoneTalus(state, spec, plan, structures.pools, objectivePad) : [];
   if (defense) verifyDefenseGround(defense,state);
   const dryFloorSlot = sets[0].textures.indexOf(volcanic ? "RedstoneRough" : "AgriaRock");
   const rooms = structures.chambers.flatMap((room) => {
@@ -900,7 +903,7 @@ export function compileWorldSurface(
       pocketPaint.push({ op: "texture.blend", area: { type: "corridor", width: 2.4,
         points: [plot.access.from, plot.access.entrance] }, texture: "AgriaDirt", strength: .74, edgeBlend: .9 });
     pocketPaint.push({ op: "texture.blend", area: farmBed(plot), texture: "AgriaCrops",
-      strength: .92, edgeBlend: plot.rows ? 1.55 : 2.5 });
+      strength: .92, edgeBlend: plot.rows ? Math.min(1.55, plot.rows.halfWidth * .49) : 2.5 });
   }
   if (defense || structures.pools.length || pocketPaint.length) {
     const available = new Set(sets[0].textures);
@@ -909,6 +912,7 @@ export function compileWorldSurface(
     applyOperations(state, [
       ...(defense?.materials ?? []).filter(supported),
       ...pocketPaint,
+      ...redstoneTalusPaint(redstoneTalus).filter(supported),
       ...poolMaterial(structures.pools, bed).filter(supported),
     ]);
     // Material strokes modify the final masks. Report totals from those same bytes.
@@ -922,7 +926,8 @@ export function compileWorldSurface(
     textureBanks.flatMap(({ layers }) => layers.filter((l) => l.maskWeight > 0).map((l) => l.id)),
   );
   return {
-    files, defense, ridges, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills: regionalHills?.features,
+    files, defense, ridges, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, redstoneTalus,
+    regionalHills: regionalHills?.features,
     objectivePad: regionalHills ? objectivePad : undefined,
     naturalEscarpments: escarpments && {
       before: escarpments.before, after: escarpments.after, edits: escarpments.edits,

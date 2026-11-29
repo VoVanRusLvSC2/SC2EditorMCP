@@ -11,7 +11,7 @@ import {
 } from "../modules/world/missionLandscape.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { worldDecor } from "../modules/world/decor.js";
-import { agriaPlanting, farmBed } from "../modules/world/agriaPlanting.js";
+import { agriaFarmStations, agriaPlanting, farmBed, planAgriaPlots } from "../modules/world/agriaPlanting.js";
 import { regionalRoadSurface } from "../modules/world/regionalRoadSurface.js";
 import { regionalLighting } from "../modules/world/regionalLighting.js";
 import { areaDistance } from "../modules/terrain/geometry.js";
@@ -135,6 +135,37 @@ test("Fortified Agria reserves several road-fed fields and keeps the crop rows i
     assert.ok(crops.filter(plant => areaDistance(farmBed(field), plant) >= 0).length >= 20);
   }
   assert.ok(crops.every(plant => fields.some(field => areaDistance(farmBed(field), plant) >= 0)));
+});
+
+test("Compact Agria fits small crop parcels where full fields would fill the road shoulder", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Narrow farmland", mode: "mission", landscape: "campaign", width: 112, height: 112,
+    seed: 1, decorTarget: 1186, starts: ["Farm"], objective: "Mill",
+    playableBounds: { left: 8, bottom: 8, right: 104, top: 104 },
+    zones: ["Farm", "Mill"].map((id, index) => ({
+      id, biome: "natural", tileSet: "Agria", anchor: { x: .5, y: .15 + index * .7 },
+    })),
+    connections: [{ from: "Farm", to: "Mill", kind: "road", width: 5 }],
+  });
+  const layout = planWorld(spec);
+  const road = layout.routes[0];
+  const barriers = [49,75].map((edge, index) => ({
+    type: "rectangle" as const, minX: index ? edge : 0, minY: 0,
+    maxX: index ? 112 : edge, maxY: 112,
+  }));
+  const fields = planAgriaPlots(spec, layout.zones, layout.blocks, layout.routes, [], barriers, true);
+  assert.ok(fields.length >= 2);
+  for (const field of fields) {
+    assert.ok(field.rows && field.radius < 5 && field.center.x > 60);
+    assert.ok(routeEdgeDistance(field.center, road) >= field.radius + 2);
+    assert.ok(field.access && routeEdgeDistance(field.access.from, road) < 0);
+    assert.ok(areaDistance(farmBed(field), field.access.entrance) > 0);
+  }
+  const stations = agriaFarmStations(fields);
+  assert.equal(stations.length, fields.length);
+  for (const [index, placements] of stations.entries())
+    assert.ok(placements.some(point => routeEdgeDistance(point, road) > 2 &&
+      areaDistance(farmBed(fields[index]), point) < -1));
 });
 
 test("Agria ground and trail paint cross natural ownership boundaries continuously", () => {

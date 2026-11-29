@@ -15,9 +15,10 @@ import {
 } from "./facility.js";
 import { routeEdgeDistance, seedFor, type WorldSpec, type WorldLayout } from "./plan.js";
 
-import { redstoneCliffDressing, redstoneDressing, redstoneRidgeDressing } from "./redstoneDressing.js";
+import { redstoneCliffDressing, redstoneDressing, redstoneRidgeDressing, redstoneTalusProps,
+  type planRedstoneTalus } from "./redstoneDressing.js";
 import type { RedstoneRidge } from "./redstoneRidges.js";
-import { agriaBankPlanting, agriaFarmSupplies, agriaPlanting, farmBed, farmClearance } from "./agriaPlanting.js";
+import { agriaBankPlanting, agriaFarmStations, agriaFarmSupplies, agriaPlanting, farmBed, farmClearance } from "./agriaPlanting.js";
 import { agriaHabitat } from "./agriaHabitat.js";
 import { isCargoProp } from "./cargo.js";
 import { companionPoint } from "./composition.js";
@@ -43,6 +44,7 @@ export async function worldDecor(
   coverage?: DecorCoverage,
   ridges: RedstoneRidge[] = [],
   regionalPavedYards = false,
+  talus: ReturnType<typeof planRedstoneTalus> = [],
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
@@ -159,6 +161,15 @@ export async function worldDecor(
       placed++;
     }
   };
+  if (talus.length && spec.decorTarget !== undefined) {
+    const remaining = spec.decorTarget - structureActors.length - placements.length;
+    if (remaining > 0) await appendLandscape(redstoneTalusProps(talus), remaining);
+  }
+  if (plan.zones[0].tileSet === "Agria" && Math.max(spec.width, spec.height) <= 120 && spec.decorTarget !== undefined)
+    for (const station of agriaFarmStations(plan.farmPlots ?? [])) {
+      if (structureActors.length + placements.length >= spec.decorTarget) break;
+      await appendLandscape(station, 1);
+    }
   if (campaign && plan.zones.every(zone => zone.tileSet === "MarSara")) {
     for (const [index, zone] of plan.zones.entries()) {
       if (zone.density <= 0) continue;
