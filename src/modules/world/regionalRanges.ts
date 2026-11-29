@@ -7,6 +7,7 @@ type Row = Extract<TerrainArea, { type: "rectangle" }>;
 type Plateau = { center: Point2; rows: Row[] };
 type Range = { from: Point2; to: Point2; centerline: Point2[]; length: number; cells: number; rows: Row[] };
 type Outcrop = { center: Point2; cells: number; addedCells: number; attached: boolean; rows: Row[] };
+type Upland = { anchor: Point2; cells: number; rows: Row[]; interior: Point2[] };
 const distance = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.y - b.y);
 const key = ({ x, y }: Point2) => x + "/" + y;
 const axes = [[-2, 0], [2, 0], [0, -2], [0, 2]] as const;
@@ -17,6 +18,12 @@ function cornerLevels(p: Point2, levelAt: (x: number, y: number) => number) {
     levelAt(p.x - 1, p.y - 1), levelAt(p.x + 1, p.y - 1),
     levelAt(p.x - 1, p.y + 1), levelAt(p.x + 1, p.y + 1),
   ];
+}
+
+function supportedSkirt(p: Point2, levelAt: (x: number, y: number) => number) {
+  const [a, b, c, d] = cornerLevels(p, levelAt);
+  return Math.max(a, b, c, d) - Math.min(a, b, c, d) <= 1 &&
+    (a !== d || b !== c || a === b);
 }
 
 function floodCells(start: Point2, cells: ReadonlyMap<string, Point2>) {
@@ -97,11 +104,7 @@ export function planRegionalOutcrops(width: number, height: number,
       const edge = { x: p.x + dx, y: p.y + dy };
       halo.set(key(edge), edge);
     }
-    if ([...halo.values()].some(p => {
-      const [a, b, c, d] = cornerLevels(p, level);
-      return Math.max(a, b, c, d) - Math.min(a, b, c, d) > 1 ||
-        (a === d && b === c && a !== b);
-    })) continue;
+    if ([...halo.values()].some(p => !supportedSkirt(p, level))) continue;
     for (const vertex of vertices) painted.add(vertex);
     outcrops.push({ center, addedCells, cells: cells.size,
       attached: addedCells < cells.size, rows: cliffRowsFromCells(points) });
@@ -223,8 +226,9 @@ export function planRegionalRanges(
 export function planRegionalUplands(
   ranges: Range[], width: number, height: number, clearance: (point: Point2) => number,
   levelAt: (x: number, y: number) => number, seed: number,
-) {
-  if (!ranges.length || Math.min(width, height) < 96) return [];
+): Upland[] {
+  if (Math.min(width, height) < 96 || !ranges.length)
+    return Math.max(width, height) <= 120 ? growRegionalTerraces(width, height, clearance, levelAt, seed) : [];
   const raised = new Map<string, Point2>();
   const available: Point2[] = [];
   for (let y = 3; y < height - 2; y += 2)
@@ -259,7 +263,7 @@ export function planRegionalUplands(
     });
     return { range, candidates };
   }).sort((a, b) => b.candidates.length - a.candidates.length);
-  const uplands: { anchor: Point2; cells: number; rows: Row[]; interior: Point2[] }[] = [];
+  const uplands: Upland[] = [];
   const claimed = new Set<string>();
   for (const { range, candidates } of footprints) {
     if (claimed.has(key(range.from))) continue;
@@ -285,6 +289,93 @@ export function planRegionalUplands(
     const interior = [...retained].map(id => raised.get(id)!).filter(p =>
       axes.every(([dx, dy]) => retained.has(key({ x: p.x + dx, y: p.y + dy }))));
     uplands.push({ anchor: range.from, cells: accepted.length, rows: cliffRowsFromCells(accepted), interior });
+  }
+  return uplands.length || Math.max(width, height) > 120
+    ? uplands : growRegionalTerraces(width, height, clearance, levelAt, seed);
+}
+
+function growRegionalTerraces(width: number, height: number, clearance: (p: Point2) => number,
+  levelAt: (x: number, y: number) => number, seed: number,
+): Upland[] {
+  const room = new Map<string, Point2>();
+  const raised = new Map<string, Point2>();
+  const contours = new Map<string, number>();
+  for (let y = 3; y < height - 2; y += 2) for (let x = 3; x < width - 2; x += 2) {
+    const p = { x, y };
+    const levels = cornerLevels(p, levelAt);
+    if (levels.some(level => level < 1 || level > 2)) continue;
+    const margin = Math.min(...[-1, 1].flatMap(dy => [-1, 1].map(dx => clearance({ x: x + dx, y: y + dy }))));
+    if (margin < 1.85) continue;
+    const id = key(p);
+    room.set(id, p);
+    contours.set(id, Math.min(margin, 8) * .32 +
+      2.8 * valueNoise(x / 12, y / 10, seed) + 1.2 * valueNoise(x / 4, y / 5, seed + 1));
+    if (levels.every(level => level === 2)) raised.set(id, p);
+  }
+  const unseen = new Map(room);
+  const pockets: { cells: Set<string>; nucleus: Set<string>; lowCells: number }[] = [];
+  for (const p of unseen.values()) {
+    const cells = floodCells(p, room);
+    const high = new Map<string, Point2>();
+    for (const id of cells) {
+      unseen.delete(id);
+      const terrace = raised.get(id);
+      if (terrace) high.set(id, terrace);
+    }
+    const lowCells = cells.size - high.size;
+    if (lowCells < 24) continue;
+    let nucleus = new Set<string>();
+    for (const start of high.values()) {
+      const shelf = floodCells(start, high);
+      for (const id of shelf) high.delete(id);
+      if (shelf.size > nucleus.size) nucleus = shelf;
+    }
+    if (nucleus.size >= 4) pockets.push({ cells, nucleus, lowCells });
+  }
+  pockets.sort((a, b) => b.lowCells + b.nucleus.size * .6 - a.lowCells - a.nucleus.size * .6);
+  const uplands: Upland[] = [];
+  const painted = new Set<number>();
+  const vertex = (x: number, y: number) => y * (width + 1) + x;
+  for (const { cells, nucleus, lowCells } of pockets) {
+    if (uplands.length === 2) break;
+    const budget = Math.min(Math.floor(lowCells * .76),
+      Math.round(width * height * (uplands.length ? .008 : .011)));
+    const anchor = room.get(nucleus.values().next().value!)!;
+    const grown = new Set(nucleus);
+    const accepted: Point2[] = [];
+    const patch = new Set<number>();
+    const frontier = new Map<string, number>();
+    const expose = (p: Point2, step: number) => {
+      for (const [dx, dy] of axes) {
+        const id = key({ x: p.x + dx, y: p.y + dy });
+        if (cells.has(id) && !grown.has(id) && step < (frontier.get(id) ?? Infinity)) frontier.set(id, step);
+      }
+    };
+    for (const id of nucleus) expose(room.get(id)!, 1);
+    while (accepted.length < budget && frontier.size) {
+      const ordered = [...frontier].sort(([a, aStep], [b, bStep]) =>
+        aStep - contours.get(a)! - (bStep - contours.get(b)!));
+      const next = ordered.find(([id]) => {
+        const { x, y } = room.get(id)!;
+        const level = (vx: number, vy: number) => Math.abs(vx - x) === 1 && Math.abs(vy - y) === 1 ||
+          patch.has(vertex(vx, vy)) || painted.has(vertex(vx, vy)) ? 2 : levelAt(vx, vy);
+        return [-2, 0, 2].every(dx => [-2, 0, 2].every(dy => supportedSkirt({ x: x + dx, y: y + dy }, level)));
+      });
+      if (!next) break;
+      const [id, step] = next;
+      const p = room.get(id)!;
+      frontier.delete(id);
+      grown.add(id);
+      expose(p, step + 1);
+      if (raised.has(id)) continue;
+      for (const dx of [-1, 1]) for (const dy of [-1, 1]) patch.add(vertex(p.x + dx, p.y + dy));
+      accepted.push(p);
+    }
+    if (accepted.length < 24) continue;
+    for (const id of patch) painted.add(id);
+    const interior = [...grown].map(id => room.get(id)!).filter(p =>
+      axes.every(([dx, dy]) => grown.has(key({ x: p.x + dx, y: p.y + dy }))));
+    uplands.push({ anchor, cells: accepted.length, rows: cliffRowsFromCells(accepted), interior });
   }
   return uplands;
 }

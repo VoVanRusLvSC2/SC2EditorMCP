@@ -436,7 +436,7 @@ export function compileWorldSurface(
   for (const range of regionalRanges) for (const area of range.rows)
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
   const uplandSeed = seedFor(spec.seed, "regional uplands");
-  const regionalUplands = regionalHills ? planRegionalUplands(regionalRanges, width, height,
+  const regionalUplands = regionalHills && hillCliff >= 0 ? planRegionalUplands(regionalRanges, width, height,
     regionalHills.rangeClearance, regionalLevel, uplandSeed) : [];
   for (const upland of regionalUplands) {
     for (const area of upland.rows)

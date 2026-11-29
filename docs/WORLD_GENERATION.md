@@ -141,7 +141,10 @@ On larger maps, connected ranges also grow uneven flanks into safer adjacent
 ground. The widest available ridge becomes the main upland, with room left
 for lower valleys and secondary hills. Growth stays connected on the native
 cliff grid, the plateau interior keeps shallow folds, and both receipts
-report the uplands' anchors and cliff brush cell counts.
+report the uplands' anchors and cliff brush cell counts. On compact maps
+without a suitable range, the largest open terrain pockets can grow around
+existing natural terraces. The generator fits broad, irregular flanks,
+reserves space for open ground and checks the native cliff skirt as it grows.
 Regional base decks keep a straight cliff shoulder beyond each native ramp
 cap before the deck turns or bevels. This preserves the visible ground beside
 the ramp and keeps the entrance at its planned location.

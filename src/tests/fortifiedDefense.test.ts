@@ -406,6 +406,42 @@ test("Regional ranges join separate high ground without spanning a reserved road
       }
 });
 
+test("Compact uplands widen a natural terrace when a reserved valley prevents a range", () => {
+  const clearance = ({ x, y }: { x: number; y: number }) =>
+    Math.min(x - 6, 90 - x, y - 6, 90 - y, Math.abs(x - 49) - 4, Math.hypot(x - 24, y - 27) - 7);
+  const terrain = (x: number, y: number) =>
+    x >= 16 && x <= 28 && y >= 56 && y <= 68 ? 2 :
+      Math.hypot(x - 24, y - 27) <= 6 ? 0 : 1;
+  const uplands = planRegionalUplands([], 96, 96, clearance, terrain, 495);
+  assert.deepEqual(uplands, planRegionalUplands([], 96, 96, clearance, terrain, 495));
+  assert.notDeepEqual(uplands, planRegionalUplands([], 96, 96, clearance, terrain, 496));
+  assert.equal(uplands.length, 1);
+  assert.ok(uplands[0].cells >= 60 && uplands[0].interior.length >= 40);
+  assert.equal(terrain(uplands[0].anchor.x, uplands[0].anchor.y), 2);
+  const painted = new Set<string>();
+  for (const row of uplands[0].rows)
+    for (let y = row.minY; y <= row.maxY; y += 2)
+      for (let x = row.minX; x <= row.maxX; x += 2) {
+        assert.ok(clearance(p(x, y)) >= 1.85 && x < 49);
+        painted.add(x + "/" + y);
+      }
+  const level = (x: number, y: number) => painted.has(x + "/" + y) ? 2 : terrain(x, y);
+  const affected = new Set<string>();
+  for (let y = 0; y < 96; y += 2) for (let x = 0; x < 96; x += 2) {
+    const [a, b, c, d] = [level(x, y), level(x + 2, y), level(x, y + 2), level(x + 2, y + 2)];
+    assert.ok(Math.max(a, b, c, d) - Math.min(a, b, c, d) <= 1);
+    assert.ok(a !== d || b !== c || a === b);
+    if (a === 2 && b === 2 && c === 2 && d === 2) affected.add(x + 1 + "/" + (y + 1));
+  }
+  const frontier = [uplands[0].anchor];
+  affected.delete(uplands[0].anchor.x + "/" + uplands[0].anchor.y);
+  for (const { x, y } of frontier)
+    for (const next of [p(x - 2, y), p(x + 2, y), p(x, y - 2), p(x, y + 2)])
+      if (affected.delete(next.x + "/" + next.y)) frontier.push(next);
+  assert.equal(affected.size, 0);
+  assert.deepEqual(planRegionalUplands([], 96, 96, clearance, () => 1, 495), []);
+});
+
 test("Starting workers get one native order each and spread over distinct mineral fields", () => {
   const placed = (id: number, x: number) => ({ id, x, y: 0 });
   const workers = [placed(1, 0), placed(2, 1), placed(3, 0)];
