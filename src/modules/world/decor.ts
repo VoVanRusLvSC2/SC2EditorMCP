@@ -817,9 +817,11 @@ export async function worldDecor(
       const candidatesBySeed = [...rule.actors].sort(
         (a, b) => seedFor(zone.decorSeed, a) - seedFor(zone.decorSeed, b),
       );
+      const compactSite = spec.fortifiedBases && zone.tileSet !== "MarSara";
+      const compactActors = compactSite && natural && Math.max(spec.width, spec.height) <= 104
+        ? rule.compactActors ?? [] : [];
       let found = false;
-      for (const id of candidatesBySeed) {
-        const compactSite = spec.fortifiedBases && zone.tileSet !== "MarSara";
+      for (const id of [...candidatesBySeed, ...compactActors]) {
         if (!edgeActors.has(id) && !existingRole.has(id) &&
             (await place(id, rule.role) || compactSite && await place(id, rule.role, undefined, .62))) {
           requiredDecor.push({ zone: zone.id, role: rule.label, actor: id });
@@ -835,7 +837,7 @@ export async function worldDecor(
             "/" +
             rule.label +
             " " +
-            rule.actors.join(", "),
+            [...rule.actors, ...compactActors].join(", "),
         );
     }
     const padActors = new Set(pockets?.flatMap(pocket => pocket.paint ? pocket.actors ?? [] : []) ?? []);

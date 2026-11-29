@@ -271,6 +271,9 @@ access. Compact Redstone scenes fit broadened canyon shoulders where the
 terrain can support an upper summit with a complete lower collar. These
 summits stay outside lava and route reservations. Broken rock edging
 and talus follow the finished native cliff feet.
+On smaller fortified Redstone sites, the landmark recipe can fall back to
+smaller local rock models when the usual volcanic formation exceeds the
+measured clear ground. Each alternative follows the same placement checks.
 Each talus patch uses the same location for its textured fan and nearby
 stone and plant decor. Placement checks slopes and reserves road shoulders,
 liquid, base yards and the objective. Skeleton and build receipts report
@@ -717,6 +720,9 @@ checks before the existing dispersed fallback is used.
   across the shorter side, an elongated basin can fit a tight site by checking
   its actual shoreline and interior with a dry margin around them. The fitted
   outline controls the bed, liquid and shore dressing.
+  When the ordinary compact fortified layouts exhaust the shore clearance,
+  the planner can move the sites on the affected side inward and fit the
+  original basin requests against the resulting ramp and road layout.
   Compact fortified briefs with elongated basins can rotate and extend these
   outlines within the reserved terrain. Agria favors wide bends and wetland
   coves. Redstone uses narrower throats between wider lava lobes. The planner

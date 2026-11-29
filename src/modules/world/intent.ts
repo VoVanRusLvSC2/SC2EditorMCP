@@ -120,6 +120,8 @@ const sectors = {
   southwest: [0.23, 0.23],
   center: [0.5, 0.5],
 } as const;
+type Sector = keyof typeof sectors;
+type ShoreReservation = { sectors: Sector[]; inset: number };
 
 export function intentChoice(seed: number, key: string, count: number) {
   return (seedFor(seed, key) >>> 0) % count;
@@ -142,20 +144,40 @@ export async function compileWorldIntent(intent: WorldIntent, seed: number, sets
   const retryable =
     /^WORLD_(INTENT_(ZONE|CROSSING|SITE|ROOM|TERRACE|BASIN)_CLEARANCE|ZONE_HAS_NO_CENTER_BLOCK|BANK_BOUNDARY_ZONE_CONFLICT|FACILITY_(TERRACE_BLOCKS_ROUTE|ORTHOGONAL_PASSAGE|PASSAGE_CROSSES_SPACE|SPACE_OVERLAP|OUTSIDE_PALETTE|BAD_GATE)|DEFENSE_(BASE_OVERLAP|GATE_CLEARANCE|NO_MINERAL_SECTOR)|ZERG_((RELAY|BROOD)_REQUIRES_ROADS_ON_BOTH_GATES|GARRISON_CLEARANCE)|BROOD_SUPPORT_CLEARANCE|AGRIA_CROP_PLOTS_NO_CLEAR_LAND|POOL_OVERLAPS_(ROUTE|BASE)|CAMPAIGN_RELAY_OVERLAP):/;
   const failures = new Set<string>();
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    try {
-      return resolveIntentLayout(
-        intent,
-        seed,
-        attempt ? seedFor(seed, "layout/" + attempt) : seed,
-        zones,
-        logical,
-        registry,
-        shared,
-      );
-    } catch (error) {
-      if (!(error instanceof Error) || !retryable.test(error.message)) throw error;
-      failures.add(error.message);
+  const fit = (shore?: ShoreReservation) => {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        return resolveIntentLayout(
+          intent,
+          seed,
+          attempt ? seedFor(seed, "layout/" + attempt) : seed,
+          zones,
+          logical,
+          registry,
+          shared,
+          shore,
+        );
+      } catch (error) {
+        if (!(error instanceof Error) || !retryable.test(error.message)) throw error;
+        failures.add(error.message);
+      }
+    }
+  };
+  const standard = fit();
+  if (standard) return standard;
+
+  // A compact base and its service road can occupy the entire shore strip.
+  // Reserve that strip before fitting the same base, ramps and route roles.
+  if (intent.fortifiedBases && intent.basins && Math.max(intent.width, intent.height) <= 120) {
+    const shores = [...new Set(intent.basins.map(basin => basin.sector))].filter(sector => sector !== "center");
+    const blocked = shores.filter(sector => failures.has("WORLD_INTENT_BASIN_CLEARANCE: " + sector));
+    if (blocked.length) {
+      const reservations = blocked.map(sector => [sector]);
+      if (shores.length > 1) reservations.push(shores);
+      for (const sides of reservations) for (const inset of [4, 6, 8, 10]) {
+        const reserved = fit({ sectors: sides, inset });
+        if (reserved) return reserved;
+      }
     }
   }
   throw Error("WORLD_INTENT_NO_LAYOUT: " + [...failures].join("; "));
@@ -169,11 +191,14 @@ function resolveIntentLayout(
   selectedSets: TerrainSet[],
   registry: Awaited<ReturnType<typeof readWorldStyles>>,
   shared?: ReturnType<typeof selectSharedPalette>,
+  shore?: ShoreReservation,
 ) {
   const { width, height, mode } = intent;
   const locations = new Map<string, Point2>();
   const reserved = new Set<string>();
   const toAnchor = (p: Point2) => ({ x: (p.x - 10) / (width - 20), y: (p.y - 10) / (height - 20) });
+  const sideOf = (fraction: number) => Math.sign(fraction - .5);
+  const shoreAxes = shore?.sectors.map(name => sectors[name].map(sideOf));
   for (const [index, z] of intent.zones.entries()) {
     if (z.mirrorOf) continue;
     const [x, y] = z.sector
@@ -188,6 +213,10 @@ function resolveIntentLayout(
       mode === "ladder" && z.sector === "center"
         ? { x: width / 2, y: height / 2 }
         : { x: next("x", width, x), y: next("y", height, y) };
+    if (shore && shoreAxes) {
+      if (shoreAxes.some(([horizontal]) => horizontal === sideOf(x))) point.x -= shore.inset * sideOf(x);
+      if (shoreAxes.some(([, vertical]) => vertical === sideOf(y))) point.y -= shore.inset * sideOf(y);
+    }
     // Advance by terrain blocks when two requests compete for the same sector.
     for (let n = 0; n < 15 && reserved.has(blockKey(point)); n++) {
       point.x = 10 + ((point.x - 10 + 8) % (width - 19));

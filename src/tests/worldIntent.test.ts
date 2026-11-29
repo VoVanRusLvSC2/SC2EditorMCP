@@ -140,6 +140,16 @@ test("a compact mission lengthens narrow basins without moving its high-ground b
     assert.ok(pool.outline?.points.every(point => layout.routes.every(route => routeEdgeDistance(point, route) >= 3)));
   }
   assert.ok(structures.pools.every(pool => pool.outline?.points.length === 32 && pool.radiusX >= 14));
+  const tight = await compileWorldIntent({ ...draft, width: 96, height: 96, decorTarget: 759,
+    playableBounds: { left: 8, bottom: 8, right: 88, top: 88 } }, 18473, sets);
+  assert.deepEqual(tight.layout.defense?.bases.map(base => base.gates.length), [2, 2, 1]);
+  assert.equal(tight.structures.pools.length, 2);
+  assert.ok(tight.structures.pools[0].y < 48 && tight.structures.pools[1].y > 48);
+  for (const pool of tight.structures.pools) {
+    assert.ok(pool.radiusX >= 9 && pool.radiusY >= 4);
+    assert.ok(pool.outline?.points.every(point =>
+      tight.layout.routes.every(road => routeEdgeDistance(point, road) >= 3)));
+  }
   const campaign = await loadCampaignLandscape(spec, layout, sets);
   const surface = compileWorldSurface(spec, layout, sets, campaign);
   const state = parseState(surface.files);

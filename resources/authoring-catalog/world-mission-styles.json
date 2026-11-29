@@ -4892,6 +4892,11 @@
           "label": "Крупный ориентир",
           "actors": [
             "RockVolcanicGiant"
+          ],
+          "compactActors": [
+            "RockTower",
+            "RockArch",
+            "RockLarge"
           ]
         },
         {

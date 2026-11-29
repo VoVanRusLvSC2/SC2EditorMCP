@@ -16,6 +16,7 @@ export interface DecorRole {
   role: string;
   label: string;
   actors: string[];
+  compactActors?: string[];
 }
 interface StyleEntry {
   profile: string;
