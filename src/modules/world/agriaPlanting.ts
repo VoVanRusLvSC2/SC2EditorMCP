@@ -2,6 +2,7 @@ import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.j
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
 import { nearPoolShore, poolOverlaps, type CampaignPool } from "./campaignPools.js";
+import type { AgriaHabitat } from "./agriaHabitat.js";
 
 type CropPlot = { center: Point2; radius: number; facing?: number };
 type FarmZone = {
@@ -87,7 +88,7 @@ export function agriaBankPlanting(pool: CampaignPool, seed: number): Planting[] 
   return bank.sort((a, b) => b.rank - a.rank).map(({ prop }) => prop);
 }
 
-export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number): Planting[] {
+export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number, habitat?: AgriaHabitat): Planting[] {
   const crops: Planting[] = [];
   const crowns: { prop: Planting; rank: number }[] = [];
   const detail: { prop: Planting; rank: number }[] = [];
@@ -121,13 +122,18 @@ export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number):
       const grove = valueNoise(x / 10, y / 10, seed);
       const jitter = valueNoise(x, y, seed + 17);
       const woods = zone.actors.includes("AgriaTree");
-      const rank = grove + 0.55 * jitter + (woods ? 0.38 : 0.17) * zone.density;
+      const placedX = x + .85 * jitter;
+      const placedY = y + .85 * valueNoise(x, y, seed + 19);
+      const clearing = habitat?.(placedX, placedY).clearing;
+      if (clearing !== undefined && clearing >= .93) continue;
+      const rank = grove + 0.55 * jitter + (woods ? 0.38 : 0.17) * zone.density +
+        (clearing === undefined ? 0 : .36 - .95 * clearing);
       if (rank < 0.1) continue;
       crowns.push({
         rank,
         prop: {
-          x: x + 0.85 * jitter,
-          y: y + 0.85 * valueNoise(x, y, seed + 19),
+          x: placedX,
+          y: placedY,
           actor: "AgriaTree",
           scale: 1.03 + 0.29 * (jitter + 1),
           rotation: Math.PI * (jitter + 1),
@@ -142,10 +148,12 @@ export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number):
         continue;
       const cover = valueNoise(x / 6, y / 6, seed + 5);
       const jitter = valueNoise(x, y, seed + 11);
-      const rank = 0.78 * cover + 0.57 * jitter + 0.2 * zone.density;
+      const clearing = habitat?.(x, y).clearing;
+      const rank = 0.78 * cover + 0.57 * jitter + 0.2 * zone.density +
+        (clearing === undefined ? 0 : .19 - .48 * clearing);
       if (rank < -0.42) continue;
       const actor =
-        jitter < -0.5
+        jitter < (clearing !== undefined && clearing > .72 ? .12 : -.5)
           ? "RockSmall"
           : cover > 0.35
             ? "AgriaFoliage"

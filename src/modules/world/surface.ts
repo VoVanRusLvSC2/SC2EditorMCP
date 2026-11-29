@@ -16,6 +16,7 @@ import { planRegionalRanges, planRegionalUplands, planValleyWall } from "./regio
 import { marsaraRoadPatina } from "./marsaraArt.js";
 import { planNaturalEscarpments } from "./naturalEscarpments.js";
 import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
+import { agriaHabitat, type AgriaHabitat } from "./agriaHabitat.js";
 import type { TerrainOperation } from "../terrain/types.js";
 
 interface TerrainPaintRoles {
@@ -185,7 +186,8 @@ export function compileWorldSurface(
     plan.zones.every(zone => zone.tileSet === region && zone.biome === "natural") &&
     paletteRoles.every(({ base, road, slots }) =>
       base !== undefined && base !== panels && road !== panels && !slots.includes(panels))
-    ? regionalGroundPainter(spec, plan, paletteRoles) : undefined;
+    ? regionalGroundPainter(spec, plan, paletteRoles, sets[0].textures, agriaHabitat(spec, plan, structures))
+    : undefined;
   const groundFields = new Map(plan.zones
     .filter(zone => zone.biome === "natural" && zone.materials?.continuousGround)
     .map(zone => [zone.tileSet, { seed: seedFor(spec.seed, zone.tileSet + "/ground"), relief: zone.relief }]));
@@ -881,13 +883,17 @@ function sampleGroundField(field: Float32Array, stride: number, x: number, y: nu
 }
 
 /** Sample continuous regional influence at terrain vertices, independent of the ownership grid. */
-function regionalGroundPainter(spec: WorldSpec, layout: WorldLayout, roles: TerrainPaintRoles[]) {
+function regionalGroundPainter(
+  spec: WorldSpec, layout: WorldLayout, roles: TerrainPaintRoles[], textures: string[], habitat?: AgriaHabitat,
+) {
   const columns = spec.width + 1;
   const soil = new Float32Array(columns * (spec.height + 1) * 8);
   const road = new Float32Array(soil.length);
   const tileSet = layout.zones[0].tileSet;
   const volcanic = tileSet === "Redstone";
   const seed = seedFor(spec.seed, tileSet + "/ground");
+  const dirt = habitat ? textures.indexOf("AgriaDirt") : -1;
+  const roughDirt = habitat ? textures.indexOf("AgriaDirtRough") : -1;
   const distances = new Float64Array(roles.length);
   for (let y = 0; y <= spec.height; y++)
     for (let x = 0; x <= spec.width; x++) {
@@ -916,6 +922,12 @@ function regionalGroundPainter(spec: WorldSpec, layout: WorldLayout, roles: Terr
         soil[offset + local.slots[upper]] += share * scatter * fraction;
         road[offset + local.road] += share;
         total += share;
+      }
+      if (habitat && dirt >= 0 && roughDirt >= 0) {
+        const { clearing, roughness } = habitat(x, y);
+        for (let i = offset; i < offset + 8; i++) soil[i] *= 1 - clearing;
+        soil[offset + dirt] += total * clearing * (1 - roughness);
+        soil[offset + roughDirt] += total * clearing * roughness;
       }
       for (let i = offset; i < offset + 8; i++) {
         soil[i] /= total;

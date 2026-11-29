@@ -20,6 +20,8 @@ import { planRegionalRanges, planRegionalUplands, planValleyWall } from "../modu
 import { planNaturalEscarpments } from "../modules/world/naturalEscarpments.js";
 import { sculptRegionalDryFloors } from "../modules/world/regionalRelief.js";
 import { sculptVolcanicLowlands } from "../modules/world/volcanicLowlands.js";
+import { agriaHabitat } from "../modules/world/agriaHabitat.js";
+import { agriaPlanting } from "../modules/world/agriaPlanting.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { fitShoreRoad } from "../modules/world/shoreRoad.js";
@@ -262,6 +264,33 @@ test("Volcanic lowlands descend gradually around fixed bases, ramp landings and 
     assert.ok(Math.abs(z - state.heights.z(x + 1, y)) <= .491);
     assert.ok(Math.abs(z - state.heights.z(x, y + 1)) <= .491);
   }
+});
+
+test("Agria keeps the damp bank green and the bare clearing free of supplemental canopy", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Habitat test", mode: "mission", landscape: "campaign", seed: 89,
+    width: 96, height: 96, starts: ["Orchard"], objective: "Storehouse",
+    zones: [
+      { id: "Orchard", anchor: p(.22, .65), biome: "natural", tileSet: "Agria" },
+      { id: "Storehouse", anchor: p(.78, .65), biome: "natural", tileSet: "Agria" },
+    ],
+    connections: [{ from: "Orchard", to: "Storehouse", kind: "road" }],
+    pools: [{ x: 46, y: 24, radiusX: 9, radiusY: 7 }],
+  });
+  const plan = planWorld(spec), structures = structureLayout(spec, plan);
+  const habitat = agriaHabitat(spec, plan, structures)!;
+  const dryHabitat = agriaHabitat(spec, plan, { ...structures, pools: [] })!;
+  const shoreline = Array.from({ length: 16 }, (_, i) => {
+    const angle = i * Math.PI / 8;
+    return p(46 + 10 * Math.cos(angle), 24 + 8 * Math.sin(angle));
+  });
+  assert.ok(shoreline.some(q => dryHabitat(q.x, q.y).clearing - habitat(q.x, q.y).clearing > .4));
+  const canopy = (field?: typeof habitat) =>
+    agriaPlanting(spec, plan, spec.seed, field).filter(prop => prop.role === "agria-canopy");
+  const inClearing = (q: { x: number; y: number }) => habitat(q.x, q.y).clearing >= .93;
+  assert.ok(canopy().some(inClearing));
+  assert.ok(canopy(habitat).length > 500);
+  assert.ok(!canopy(habitat).some(inClearing));
 });
 
 test("Dry regional depressions sculpt a continuous bed without changing the reserved ground", () => {

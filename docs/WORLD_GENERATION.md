@@ -202,6 +202,13 @@ The fracture material fades inside the playable boundary, leaving the graded
 landform continuous. Base decks, ramp landings, cliff feet, objectives and
 the registered lava tiles are protected. Skeleton and archive receipts report
 `volcanicLowlands`.
+
+Open Agria campaigns share a seeded habitat field between ground materials
+and supplemental planting. The same openings select bare and rough soil,
+thin the tree canopy and favor small rocks. Ribbons of vegetation follow
+wet basin shores. The regional blend feeds into road painting, so existing
+yards, crop plots and paths retain their own material rules.
+
 Natural planting in Agria and Redstone selects stock model variants by
 seed and location. Clearance is checked with the selected model's
 measured bounds. The archive receipt lists the placed variants in

@@ -18,6 +18,7 @@ import { routeEdgeDistance, seedFor, type WorldSpec, type WorldLayout } from "./
 import { redstoneDressing, redstoneRidgeDressing } from "./redstoneDressing.js";
 import type { RedstoneRidge } from "./redstoneRidges.js";
 import { agriaBankPlanting, agriaPlanting } from "./agriaPlanting.js";
+import { agriaHabitat } from "./agriaHabitat.js";
 import { isCargoProp } from "./cargo.js";
 import { companionPoint } from "./composition.js";
 import { naturalBoundarySampler } from "./naturalTransitions.js";
@@ -871,6 +872,7 @@ export async function worldDecor(
   for (const fill of backfill) await fill();
   if (spec.decorTarget !== undefined) {
     const tileSet = plan.zones[0].tileSet;
+    const habitat = tileSet === "Agria" ? agriaHabitat(spec, plan, structures) : undefined;
     if (tileSet === "Agria") {
       for (const pool of structures.pools) {
         const remaining = spec.decorTarget - structureActors.length - placements.length;
@@ -880,7 +882,7 @@ export async function worldDecor(
       // Reserve canopy and crop rows before low ground cover uses their footprint.
       for (let pass = 0; pass < 3; pass++) {
         const seed = pass ? seedFor(spec.seed, "planting/" + pass) >>> 1 : spec.seed;
-        const candidates = agriaPlanting(spec, plan, seed);
+        const candidates = agriaPlanting(spec, plan, seed, habitat);
         await appendLandscape(candidates.filter(prop => prop.role !== "agria-understory"),
           Math.max(0, spec.decorTarget - structureActors.length - placements.length));
       }
@@ -895,7 +897,7 @@ export async function worldDecor(
       if (missing<=0) break;
       const input=pass ? {...marsaraInput,seed:seedFor(spec.seed,"density-reserve/"+pass)>>>1} : marsaraInput;
       // Explore beyond crowded clusters when a protected economy takes up their space.
-      const plants = tileSet === "Agria" ? agriaPlanting(spec, plan, input.seed).filter(prop => prop.role === "agria-understory") :
+      const plants = tileSet === "Agria" ? agriaPlanting(spec, plan, input.seed, habitat).filter(prop => prop.role === "agria-understory") :
         tileSet === "Redstone" ? redstoneDressing(spec, structures.pools, input.seed) :
           marsaraDensityCandidates(input, Math.max(missing, pass ? 256 : 1));
       await appendLandscape(plants,missing);
