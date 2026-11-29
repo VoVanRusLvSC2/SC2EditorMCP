@@ -1,29 +1,10 @@
-import { areaDistance, cliffRowsFromCells, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, cliffRowsFromCells, connectedCliffCells, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { poolWaterAreas, type CampaignPool } from "./campaignPools.js";
 import { seedFor, type WorldSpec } from "./plan.js";
 
 const axes = [[-2, 0], [2, 0], [0, -2], [0, 2]] as const;
 const key = (x: number, y: number) => x + "/" + y;
-function connectedCells(cells: Map<string, Point2>) {
-  const fields: Point2[][] = [];
-  while (cells.size) {
-    const [id, first] = cells.entries().next().value!;
-    const field = [first];
-    cells.delete(id);
-    for (const { x, y } of field) {
-      for (const [dx, dy] of axes) {
-        const neighbor = key(x + dx, y + dy);
-        const cell = cells.get(neighbor);
-        if (!cell) continue;
-        field.push(cell);
-        cells.delete(neighbor);
-      }
-    }
-    fields.push(field);
-  }
-  return fields;
-}
 
 /** Fit dry canyon floors before the secondary ridges compete for their banks. */
 export function planRedstoneCanyons(
@@ -49,7 +30,7 @@ export function planRedstoneCanyons(
   // Remove single-cell tails before picking the connected valleys.
   const trimmed = new Map([...available].filter(([, { x, y }]) =>
     axes.filter(([dx, dy]) => available.has(key(x + dx, y + dy))).length >= 2));
-  const fields = connectedCells(trimmed).filter(field => field.length >= 17).map(field => ({
+  const fields = connectedCliffCells(trimmed.values()).filter(field => field.length >= 17).map(field => ({
     field, carriesMainCanyon: !!reserve &&
       field.filter(p => reserve.rows.some(row => areaDistance(row, p) > 0)).length >= Math.max(34, reserve.cells * .42),
   }));

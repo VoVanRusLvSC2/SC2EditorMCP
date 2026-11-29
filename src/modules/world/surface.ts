@@ -19,6 +19,7 @@ import { planNaturalEscarpments } from "./naturalEscarpments.js";
 import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
 import { planRedstoneCanyons } from "./redstoneCanyons.js";
 import { agriaHabitat, type AgriaHabitat } from "./agriaHabitat.js";
+import { planAgriaForestCrests } from "./agriaForestCrests.js";
 import { farmBed, farmClearance } from "./agriaPlanting.js";
 import { regionalRoadSurface, type RegionalRoadFootprint } from "./regionalRoadSurface.js";
 import { regionalObjectivePad } from "./regionalObjective.js";
@@ -346,9 +347,24 @@ export function compileWorldSurface(
   if (massifRows.length && canyons) canyons = fitCanyons();
   for (const cut of canyons?.cuts ?? []) for (const area of cut.rows)
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 0, cliffSet: hillCliff } });
+  const agriaForestCrests = region === "Agria" && regionalHills && regionalGround && hillCliff >= 0 &&
+    spec.shoreRoads && !spec.stages && Math.max(width, height) <= 120
+    ? planAgriaForestCrests(spec, plan, structures, terrainLevel, objectivePad) : [];
+  const crestRows = agriaForestCrests.flatMap(crest => crest.rows);
+  const crestTops = agriaForestCrests.flatMap(crest => crest.crown);
+  for (const area of crestRows)
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
+  for (const area of crestTops)
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: hillCliff } });
+  const crestClearance = (p: Point2) => {
+    let clearance = Infinity;
+    for (const row of crestRows) clearance = Math.min(clearance, -areaDistance(row, p) - 2);
+    return clearance;
+  };
   const rangeClearance = (p: Point2) => Math.min(regionalHills?.rangeClearance(p) ?? Infinity,
-    canyons?.clearOfRim(p) ?? Infinity);
-  const rangeLevel = (x: number, y: number) => canyons && canyons.clearOfRim({ x, y }) <= 0 ? 0 : terrainLevel(x, y);
+    canyons?.clearOfRim(p) ?? Infinity, crestClearance(p));
+  const rangeLevel = (x: number, y: number) =>
+    (canyons && canyons.clearOfRim({ x, y }) <= 0) || crestClearance({ x, y }) <= 0 ? 0 : terrainLevel(x, y);
   const hillTerraces = hillCliff >= 0 ?
     regionalHills?.terraces(rangeLevel) ?? [] : [];
   const hollows = hillTerraces.filter(terrace => terrace.level === 0);
@@ -541,6 +557,16 @@ export function compileWorldSurface(
         const index = y * width + x;
         const weight = smoothstep((2 + areaDistance(row, { x: x + .5, y: y + .5 })) / 2);
         ridgeShoulders[index] = Math.max(ridgeShoulders[index], weight);
+      }
+  const foliageSlot = crestTops.length ? sets[0].textures.indexOf("AgriaFoliage") : -1;
+  const crestSeed = seedFor(spec.seed, "Agria crest foliage");
+  const crestCover = foliageSlot >= 0 ? new Float32Array((width + 1) * (height + 1)) : undefined;
+  if (crestCover) for (const row of crestTops)
+    for (let y = Math.max(0, row.minY - 4); y <= Math.min(height, row.maxY + 4); y++)
+      for (let x = Math.max(0, row.minX - 4); x <= Math.min(width, row.maxX + 4); x++) {
+        const index = y * (width + 1) + x;
+        const weight = smoothstep((4 + areaDistance(row, { x, y })) / 4);
+        crestCover[index] = Math.max(crestCover[index], weight);
       }
   const crackSeed = seedFor(spec.seed, "Redstone/ridge-material");
   const writeWeights = (x: number, y: number, totals: Uint16Array) => {
@@ -735,6 +761,15 @@ export function compileWorldSurface(
               neighborWeights[crackSlot] = fractures;
               neighborWeights[dryFloorSlot] = 15 - fractures;
               blendTerrainWeights(weights, neighborWeights, .71);
+            }
+            if (crestCover && roadEdge > 2) {
+              const cover = sampleGroundField(crestCover, width + 1, x, y, dx, dy);
+              if (cover) {
+                neighborWeights.fill(0);
+                neighborWeights[foliageSlot] = 15;
+                blendTerrainWeights(weights, neighborWeights, cover *
+                  (.6 + .18 * valueNoise(px / 4.8, py / 4.8, crestSeed)) * smoothstep((roadEdge - 2) / 2.5));
+              }
             }
             if (roadDetail && roadEdge < 2.95) {
               const { worn, body, shoulder } = roadSurface.sample(px, py, roadEdge, roadFootprint);
@@ -960,6 +995,7 @@ export function compileWorldSurface(
     hillTerraces: raisedTerraces.map(({ center, level, cap }) => ({ center, level, upperTier: cap.length > 0 })),
     regionalDryFloors: dryFloors?.pockets ?? [],
     redstoneCanyons: canyons?.cuts ?? [],
+    agriaForestCrests,
     volcanicLowlands: lowlands?.report,
     paintedTextures: [...used].sort(), textureBanks,
     ...(spec.blendNaturalBoundaries ? { transitionTexels } : {}),

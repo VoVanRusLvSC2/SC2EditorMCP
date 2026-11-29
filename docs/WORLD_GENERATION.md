@@ -230,6 +230,12 @@ roads, ramps, basins, crop plots and objective yards clear. The outcrops share
 the existing rock-to-ground material transition and appear in skeleton and
 build receipts as `regionalOutcrops`.
 
+Compact Agria missions with fitted shore roads can grow seeded wooded crests
+around the playable valley on two native cliff tiers. Lower shoulders support
+the upper groves and keep the crests clear of ramps, roads, basins and fields.
+Foliage masks merge the groves into the surrounding ground. Skeleton and build
+receipts report the fitted landforms as `agriaForestCrests`.
+
 Compact Agria woodland fits more canopy trees into established groves with
 varied crown sizes. Narrow clearings can carry smaller crop parcels with
 their own road access and a feathered crop bed. Where measured space

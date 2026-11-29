@@ -1,0 +1,94 @@
+import { areaDistance, cliffRowsFromCells, connectedCliffCells, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import type { Point2 } from "../terrain/types.js";
+import { poolOverlaps } from "./campaignPools.js";
+import { farmClearance } from "./agriaPlanting.js";
+import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
+import type { regionalObjectivePad } from "./regionalObjective.js";
+import type { Structures } from "./structures.js";
+
+const key = (x: number, y: number) => x + "/" + y;
+const gridRing = [-2, 0, 2];
+
+function forestHeadlands(bounds: NonNullable<WorldSpec["playableBounds"]>, seed: number) {
+  const { left, right, bottom, top } = bounds;
+  const edges = [
+    { origin: { x: left, y: bottom }, length: top - bottom, alongY: true, inward: 1 },
+    { origin: { x: right, y: bottom }, length: top - bottom, alongY: true, inward: -1 },
+    { origin: { x: left, y: bottom }, length: right - left, alongY: false, inward: 1 },
+    { origin: { x: left, y: top }, length: right - left, alongY: false, inward: -1 },
+  ];
+  return edges.flatMap(({ origin, length, alongY, inward }, edge) => {
+    const main = .48 + .17 * valueNoise(edge * 2.3, .5, seed);
+    const spur = main > .5 ? main - .22 : main + .22;
+    const ridge = (fraction: number, depth: number, reach: number, breadth: number) => ({
+      origin, alongY, at: length * fraction, across: inward * depth, reach: reach * length, breadth,
+      shear: .23 * valueNoise(edge * 1.8, depth, seed + 3),
+    });
+    return [
+      ridge(main, 7 + 3 * valueNoise(edge * 1.2, 4, seed), .25 + .045 * valueNoise(edge * 1.3, 7, seed), 14),
+      ridge(spur, 4 + 3 * valueNoise(edge * 1.8, 6, seed), .15, 10),
+    ];
+  });
+}
+
+export function planAgriaForestCrests(spec: WorldSpec, layout: WorldLayout, structures: Structures,
+  levelAt: (x: number, y: number) => number, objective?: ReturnType<typeof regionalObjectivePad>,
+) {
+  const { width, height } = spec;
+  const seed = seedFor(spec.seed, "Agria forest headlands");
+  const bounds = spec.playableBounds ?? { left: 5, right: width - 5, bottom: 5, top: height - 5 };
+  const headlands = forestHeadlands(bounds, seed);
+  const bases = layout.defense?.bases ?? [];
+  const gates = bases.flatMap(base => base.gates);
+  const available: Point2[] = [];
+  for (let y = 5; y < height - 4; y += 2) for (let x = 5; x < width - 4; x += 2) {
+    const p = { x, y };
+    const edge = 1 + .31 * valueNoise(x / 9.5, y / 9.5, seed + 1) + .17 * valueNoise(x / 3.9, y / 3.9, seed + 2);
+    const wooded = headlands.some(({ origin, alongY, at, across, reach, breadth, shear }) => {
+      const along = (alongY ? y - origin.y : x - origin.x) - at;
+      const cross = (alongY ? x - origin.x : y - origin.y) - across - along * shear;
+      return Math.hypot(along / reach, cross / breadth) < edge;
+    });
+    if (!wooded ||
+        layout.routes.some(road => routeEdgeDistance(p, road) < 4.1) ||
+        bases.some(base => areaDistance(base.bounds, p) > -4.4) ||
+        gates.some(gate => segmentDistance(p, gate.top, gate.landing) < 6.2) ||
+        structures.pools.some(pool => poolOverlaps(pool, p, 3.7)) ||
+        (layout.farmPlots ?? []).some(plot => farmClearance(plot, p) < 3) ||
+        layout.zones.some(zone => !zone.terrainOnly && Math.hypot(zone.center.x - x, zone.center.y - y) < 7.75) ||
+        (objective && Math.hypot(objective.center.x - x, objective.center.y - y) < objective.radius + 3.2)) continue;
+    if ([-3, -1, 1, 3].some(dx => [-3, -1, 1, 3].some(dy => {
+      const level = levelAt(x + dx, y + dy);
+      return level !== 1 && level !== 2;
+    }))) continue;
+    available.push(p);
+  }
+  const foothills = new Set(available.map(p => key(p.x, p.y)));
+  const fronts = connectedCliffCells(available).filter(points => points.length >= 32)
+    .sort((a, b) => b.length - a.length);
+  const crests = [];
+  for (const front of fronts.slice(0, 4)) {
+    const crown = front.filter(({ x, y }) => gridRing.every(dx => gridRing.every(dy => foothills.has(key(x + dx, y + dy)))));
+    const shelves = connectedCliffCells(crown).filter(points => points.length >= 13)
+      .sort((a, b) => b.length - a.length);
+    if (!shelves.length) continue;
+    const canopy = shelves.slice(0, 3).flat();
+    crests.push({ cells: front.length, canopyCells: canopy.length,
+      rows: cliffRowsFromCells(front), crown: cliffRowsFromCells(canopy) });
+  }
+  return crests;
+}
+
+type ForestCrest = ReturnType<typeof planAgriaForestCrests>[number];
+
+export function agriaCrestProps(crests: ForestCrest[], seed: number) {
+  return crests.flatMap(crest => crest.crown.flatMap(row =>
+    Array.from({ length: (row.maxX - row.minX) / 2 }, (_, index) => {
+      const x = row.minX + 2 * index + 1, y = row.minY + 1;
+      const spacing = valueNoise(x / 6.7, y / 6.7, seed);
+      return { x: x + .36 * spacing, y: y + .36 * valueNoise(x, y, seed + 5),
+        actor: spacing < -.34 ? "AgriaUnderbrush" : "AgriaTree",
+        scale: 1.02 + .26 * (1 + valueNoise(x, y, seed + 8)),
+        rotation: Math.PI * (spacing + 1), role: "agria-crest-grove" };
+    }))).sort((a, b) => valueNoise(b.x / 2.7, b.y / 2.7, seed) - valueNoise(a.x / 2.7, a.y / 2.7, seed));
+}

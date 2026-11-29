@@ -17,6 +17,7 @@ import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { parseState } from "../modules/terrain/operations.js";
 import { placeRegionalBaseScenes } from "../modules/world/regionalBaseScenes.js";
+import { poolOverlaps } from "../modules/world/campaignPools.js";
 import { paintRegionalRouteYard } from "../modules/world/regionalYards.js";
 import type { DecorModel } from "../modules/placement/decorPalette.js";
 
@@ -141,6 +142,16 @@ test("a compact mission lengthens narrow basins without moving its high-ground b
   const campaign = await loadCampaignLandscape(spec, layout, sets);
   const surface = compileWorldSurface(spec, layout, sets, campaign);
   const state = parseState(surface.files);
+  assert.ok(surface.agriaForestCrests.length > 0);
+  for (const crest of surface.agriaForestCrests) {
+    assert.ok(crest.cells > crest.canopyCells && crest.canopyCells > 0);
+    for (const row of crest.crown) for (let x = row.minX + 1; x < row.maxX; x += 2) {
+      const point = { x, y: row.minY + 1 };
+      assert.equal(state.heights.mask(point.x, point.y) & 255, 3);
+      assert.ok(layout.routes.every(route => routeEdgeDistance(point, route) > 3));
+      assert.ok(structures.pools.every(pool => !poolOverlaps(pool, point, 3)));
+    }
+  }
   const palette = { resolve: async ({ id }: { id: string }) => {
     const scale = id === "WindTurbine" ? 2 : id === "Garage" ? 1.4 : .6;
     return { actor: { id }, footprint: id === "Garage" ? ["FootprintDoodad3x3"] : [], measured: { measurement: {

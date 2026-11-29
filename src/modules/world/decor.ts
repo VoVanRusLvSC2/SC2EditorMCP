@@ -21,6 +21,7 @@ import type { RedstoneRidge } from "./redstoneRidges.js";
 import { redstoneCanyonProps, type planRedstoneCanyons } from "./redstoneCanyons.js";
 import { agriaBankPlanting, agriaFarmStations, agriaFarmSupplies, agriaPlanting, farmBed, farmClearance } from "./agriaPlanting.js";
 import { agriaHabitat } from "./agriaHabitat.js";
+import { agriaCrestProps, type planAgriaForestCrests } from "./agriaForestCrests.js";
 import { isCargoProp } from "./cargo.js";
 import { companionPoint } from "./composition.js";
 import { naturalBoundarySampler } from "./naturalTransitions.js";
@@ -47,6 +48,7 @@ export async function worldDecor(
   regionalPavedYards = false,
   talus: ReturnType<typeof planRedstoneTalus> = [],
   canyons: ReturnType<typeof planRedstoneCanyons>["cuts"] = [],
+  forestCrests: ReturnType<typeof planAgriaForestCrests> = [],
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
@@ -123,8 +125,10 @@ export async function worldDecor(
       const { width, depth } = model.measured.measurement.dimensions;
       const plants = prop.actor === "RedstonePlant" || prop.actor === "RedstoneTree";
       const softPlants = prop.role === "agria-bank" ||
+        prop.role === "agria-crest-grove" && prop.actor === "AgriaUnderbrush" ||
         prop.role === "agria-understory" && !prop.actor.startsWith("Rock") || redstone && plants;
-      const plantingFootprint = prop.role === "agria-canopy" ? .15 :
+      const plantingFootprint = prop.role === "agria-canopy" ||
+        prop.role === "agria-crest-grove" && prop.actor === "AgriaTree" ? .15 :
         prop.role === "agria-crop" ? .28 : softPlants ? .31 : .5;
       const radius = Math.max(agria ? .48 : .52, prop.scale * Math.hypot(width, depth) * plantingFootprint);
       const { x, y } = prop;
@@ -894,6 +898,11 @@ export async function worldDecor(
         const remaining = spec.decorTarget - structureActors.length - placements.length;
         if (remaining <= 0) break;
         await appendLandscape(agriaBankPlanting(pool, spec.seed), Math.min(28, remaining));
+      }
+      if (forestCrests.length) {
+        const remaining = spec.decorTarget - structureActors.length - placements.length;
+        await appendLandscape(agriaCrestProps(forestCrests, spec.seed),
+          Math.min(remaining, Math.round(spec.decorTarget * .16)));
       }
       // Reserve canopy and crop rows before low ground cover uses their footprint.
       for (let pass = 0; pass < 3; pass++) {
