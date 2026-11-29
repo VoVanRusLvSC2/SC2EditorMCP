@@ -436,6 +436,31 @@ test("Natural escarpments break long walls and keep summit shoulders clear of a 
   }
 });
 
+test("Short rim cuts break shallow natural cliffs without touching a nearby road", () => {
+  const level = (x: number, y: number) => x >= 12 && x <= 68 && y >= 50 && y <= 54 ? 2 : 1;
+  const clearance = ({ x, y }: { x: number; y: number }) =>
+    Math.min(x - 3, 77 - x, y - 3, 77 - y, Math.abs(y - 44) - 2);
+  const plan = planNaturalEscarpments(80, 80, level, clearance, 107, true);
+  assert.deepEqual(plan, planNaturalEscarpments(80, 80, level, clearance, 107, true));
+  assert.ok(plan.edits.length > 0);
+  assert.deepEqual(plan.summits, []);
+  const after = (x: number, y: number) => plan.edits.reduce((previous, { area, level }) =>
+    areaDistance(area, { x, y }) >= 0 ? level : previous, level(x, y));
+  let run = 0, longest = 0;
+  for (let x = 12; x <= 68; x += 2) {
+    assert.equal(after(x, 50) - after(x, 48), 1);
+    run = after(x, 54) - after(x, 56) === 1 ? run + 2 : 0;
+    longest = Math.max(longest, run);
+  }
+  assert.ok(longest < 58);
+  for (const { area } of plan.edits) {
+    assert.equal(Math.min(area.maxX - area.minX, area.maxY - area.minY), 2);
+    for (let y = area.minY - 2; y <= area.maxY + 2; y += 2)
+      for (let x = area.minX - 2; x <= area.maxX + 2; x += 2)
+        assert.ok(clearance({ x, y }) >= 1.65);
+  }
+});
+
 test("Compact outcrops fit dry strips with a continuous, one-level cliff skirt", () => {
   const levelAt = (x: number, y: number) => x >= 18 && x <= 30 && y >= 12 && y <= 32 ? 2 :
     x >= 68 && x <= 76 && y >= 58 && y <= 70 ? 0 : 1;

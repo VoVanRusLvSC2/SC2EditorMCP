@@ -1,7 +1,7 @@
 import { createFlatTerrain, type TerrainSet } from "../document/codecs/flatTerrainFactory.js";
 import { applyOperations, parseState } from "../terrain/operations.js";
 import { riverDepth, roomDistance, shorelineWeight, structureLayout } from "./structures.js";
-import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import { editNativeGeometry } from "../terrain/nativeGeometry.js";
 import type { CampaignLandscape } from "./missionLandscape.js";
 import { facilityPassageDistance, facilitySpaceDistance } from "./facility.js";
@@ -530,6 +530,7 @@ export function compileWorldSurface(
     : undefined;
   const lowlands = volcanic && regionalHills && regionalGround && !spec.stages
     ? sculptVolcanicLowlands(state, spec, plan, structures, valleyWall, objectivePad) : undefined;
+  let volcanicRims;
   if (naturalVolcanicRidges && spec.shoreRoads && Math.max(width, height) <= 96) {
     const compactRidges = redstoneRidges(spec, plan, structures.pools, regionalLevel, objectivePad, ridges);
     for (const ridge of compactRidges) {
@@ -539,6 +540,23 @@ export function compileWorldSurface(
         editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: 0 } });
     }
     ridges.push(...compactRidges);
+    const bases = plan.defense!.bases;
+    const gates = bases.flatMap(base => base.gates);
+    const rimClearance = (p: Point2) => Math.min(
+      p.x - 3, width - 3 - p.x, p.y - 3, height - 3 - p.y,
+      ...plan.routes.map(route => routeEdgeDistance(p, route) - .85),
+      ...bases.map(base => -areaDistance(base.bounds, p) - 1.5),
+      ...gates.map(gate => segmentDistance(p, gate.top, gate.landing) - 4.25),
+      ...structures.pools.map(pool => pool.outline
+        ? -areaDistance(pool.outline, p) - 2.5
+        : -areaDistance(pool.bounds, p) - 2.5),
+      objectivePad ? Math.hypot(p.x - objectivePad.center.x, p.y - objectivePad.center.y) - objectivePad.radius - 1
+        : Infinity,
+    );
+    volcanicRims = planNaturalEscarpments(width, height, terrainLevel, rimClearance,
+      seedFor(spec.seed, "volcanic cliff rims"), true);
+    for (const { area, level } of volcanicRims.edits)
+      editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level, cliffSet: 0 } });
   }
   const redstoneTalus = volcanic && regionalHills && regionalGround && Math.max(width, height) <= 120
     ? planRedstoneTalus(state, spec, plan, structures.pools, objectivePad) : [];
@@ -567,7 +585,8 @@ export function compileWorldSurface(
   const crackSlot = volcanic ? sets[0].textures.indexOf("RedstoneLavaCracks") : -1;
   const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands, ...regionalOutcrops].flatMap(ridge => ridge.rows)
     .concat(escarpments?.summits.flatMap(summit => summit.rows) ?? [],
-      escarpments?.edits.filter(edit => edit.level === 2).map(edit => edit.area) ?? [])
+      escarpments?.edits.filter(edit => edit.level === 2).map(edit => edit.area) ?? [],
+      volcanicRims?.edits.filter(edit => edit.level === 2).map(edit => edit.area) ?? [])
     .concat(valleyWall?.rows ?? [], massifRows, regionalBaseContours.flatMap(contour => contour.rows));
   const ridgeSlot = ridgeRows.length ?
     sets[0].textures.indexOf(volcanic ? "RedstoneRock" : "AgriaRock") : -1;
@@ -1020,6 +1039,9 @@ export function compileWorldSurface(
     agriaForestCrests,
     regionalBaseContours,
     volcanicLowlands: lowlands?.report,
+    volcanicRims: volcanicRims?.edits.length ? {
+      before: volcanicRims.before, after: volcanicRims.after, edits: volcanicRims.edits,
+    } : undefined,
     paintedTextures: [...used].sort(), textureBanks,
     ...(spec.blendNaturalBoundaries ? { transitionTexels } : {}),
     ...(regionalGround && volcanic ? { redstoneGroundTexels: regionalGroundTexels } : {}),

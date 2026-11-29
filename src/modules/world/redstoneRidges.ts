@@ -2,6 +2,7 @@ import { areaDistance, cliffRowsFromCells, connectedCliffCells, segmentDistance,
 import { rampFrameOverlaps } from "../terrain/rampProfile.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { poolOverlaps, type CampaignPool } from "./campaignPools.js";
+import { cliffFacePenalty, shapeCliffFootprint } from "./cliffFootprint.js";
 import { routeEdgeDistance, type WorldLayout, type WorldSpec } from "./plan.js";
 import type { regionalObjectivePad } from "./regionalObjective.js";
 
@@ -199,21 +200,35 @@ export function redstoneRidges(
       return cells;
     };
     const fitMesa = (margin: number) => {
-      let best: { cells: Point2[]; high: Point2[]; score: number } | undefined;
-      for (const anchor of supportedCrown(candidates(margin))) {
-        const variance = valueNoise(anchor.x / 7, anchor.y / 7, spec.seed);
-        for (let heading = 0; heading < 4; heading++) {
-          const angle = heading * Math.PI / 4 + .27 * variance;
-          const direction = { x: Math.cos(angle), y: Math.sin(angle) };
-          const cells = shape(anchor, anchor, direction, 10.8, 5.7, p => fits(p, margin));
-          const high = crown(cells, 3, true);
-          if (!high.length) continue;
-          const outside = cells.filter(p => p.x < left || p.x > right || p.y < bottom || p.y > top).length;
-          const score = cells.length + 3.4 * high.length - outside * 1.7 + 1.3 * variance;
-          if (!best || score > best.score) best = { cells, high, score };
+      const anchors = supportedCrown(candidates(margin));
+      const fitProfile = (long: number, wide: number) => {
+        let best: { cells: Point2[]; high: Point2[]; score: number } | undefined;
+        for (const anchor of anchors) {
+          const variance = valueNoise(anchor.x / 7, anchor.y / 7, spec.seed);
+          for (let heading = 0; heading < 8; heading++) {
+            const angle = heading * Math.PI / 8 + .27 * variance;
+            const direction = { x: Math.cos(angle), y: Math.sin(angle) };
+            const cells = shape(anchor, anchor, direction, long, wide, p => fits(p, margin));
+            const high = crown(cells, 3, true);
+            if (!high.length) continue;
+            const outside = cells.filter(p => p.x < left || p.x > right || p.y < bottom || p.y > top).length;
+            const score = cells.length + 5 * high.length - outside * 1.7 + 1.3 * variance -
+              cliffFacePenalty(cells, 12) - 1.5 * cliffFacePenalty(high, 12);
+            if (!best || score > best.score) best = { cells, high, score };
+          }
         }
-      }
-      return best;
+        return best;
+      };
+      const narrow = fitProfile(10.8, 5.7);
+      const broad = fitProfile(11.8, 6.85);
+      const best = broad && (!narrow || broad.high.length > narrow.high.length && broad.score >= narrow.score)
+        ? broad : narrow;
+      if (!best) return;
+      const { cells, high } = best;
+      const keep = new Set(cells.filter(p => high.some(q => Math.abs(p.x - q.x) <= 2 && Math.abs(p.y - q.y) <= 2)));
+      return { high, cells: shapeCliffFootprint(cells, spec.seed, {
+        keep, maxStraightRun: 12, canGrow: p => fits(p, margin),
+      }) };
     };
     if (!existing.some(ridge => ridge.crown)) {
       // Both tiers stay on native cells. If the playable strip is too narrow,

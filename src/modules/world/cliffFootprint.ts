@@ -44,20 +44,21 @@ function longEdges(cells: ReadonlyMap<string, Point2>, minimum = 14) {
   return edges.sort((a, b) => (b.end - b.start) - (a.end - a.start));
 }
 
+export function cliffFacePenalty(cells: Iterable<Point2>, maxRun: number) {
+  // A native brush raises all four corners. Adjacent rows can fill a
+  // one-cell gap, so score the union of their painted vertices.
+  const vertices = new Map<string, Point2>();
+  for (const { x, y } of cells) for (const dx of [-1, 1]) for (const dy of [-1, 1])
+    vertices.set(key(x + dx, y + dy), { x: x + dx, y: y + dy });
+  return longEdges(vertices, maxRun + 2).reduce((total, edge) => total + (edgeLength(edge) - maxRun) ** 2, 0);
+}
+
 function refineEdges(initial: Map<string, Point2>, seed: number, minimum: number, maxRun: number,
   { keep, canGrow, allowsRecess, toward }: CliffFootprintLimits,
 ) {
-  const excess = (cells: Map<string, Point2>) => {
-    // A native brush raises all four corners. Adjacent rows can fill a
-    // one-cell gap, so score the union of their painted vertices.
-    const vertices = new Map<string, Point2>();
-    for (const { x, y } of cells.values()) for (const dx of [-1, 1]) for (const dy of [-1, 1])
-      vertices.set(key(x + dx, y + dy), { x: x + dx, y: y + dy });
-    return longEdges(vertices, maxRun + 2).reduce((total, edge) => total + (edgeLength(edge) - maxRun) ** 2, 0);
-  };
   let cells = initial;
   for (let remaining = Math.min(30, Math.ceil(initial.size / 12)); remaining > 0; remaining--) {
-    const before = excess(cells);
+    const before = cliffFacePenalty(cells.values(), maxRun);
     if (!before) break;
     const edges = longEdges(cells, maxRun);
     let next: Map<string, Point2> | undefined;
@@ -91,7 +92,7 @@ function refineEdges(initial: Map<string, Point2>, seed: number, minimum: number
             const attempt = new Map(cells);
             if (cut) for (const cell of removed) attempt.delete(cell);
             else for (const point of spur) attempt.set(id(point), point);
-            if (excess(attempt) >= before || cut &&
+            if (cliffFacePenalty(attempt.values(), maxRun) >= before || cut &&
                 (connectedCliffCells(attempt.values()).length !== 1 ||
                  allowsRecess && !allowsRecess([...attempt.values()]))) continue;
             next = attempt;

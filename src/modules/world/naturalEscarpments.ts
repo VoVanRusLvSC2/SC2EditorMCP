@@ -39,6 +39,7 @@ const rectangle = (a: Point2, b: Point2): Rect => ({
 
 export function planNaturalEscarpments(width: number, height: number,
   levelAt: (x: number, y: number) => number, clearance: (point: Point2) => number, seed: number,
+  shortRims = false,
 ) {
   const columns = width / 2 + 1, rows = height / 2 + 1;
   const levels = new Uint8Array(columns * rows);
@@ -79,14 +80,16 @@ export function planNaturalEscarpments(width: number, height: number,
     for (let distance = start - 1; distance <= start + span + 1; distance++) {
       if (!highStrip(distance, high + highSide) || !highStrip(distance, high) ||
           !lowStrip(distance, high - highSide)) return;
+      if (shortRims) continue;
       if (notch ? !highStrip(distance, high + 2 * highSide) || !highStrip(distance, high + 3 * highSide) :
           !lowStrip(distance, high - 2 * highSide) || !lowStrip(distance, high - 3 * highSide)) return;
     }
-    const inner = notch ? high : high - highSide;
-    const outer = notch ? high + highSide : high - 2 * highSide;
+    const inner = shortRims || notch ? high : high - highSide;
+    const outer = shortRims ? high - highSide : notch ? high + highSide : high - 2 * highSide;
     const area = rectangle(pointAt(run, start, inner), pointAt(run, start + span, outer));
     const level = notch ? 1 : 2;
-    if (!fits(area, () => true, 2)) return;
+    // Don't cut a ledge under a third-tier crown, or join a zero-level cut.
+    if (!fits(area, (x, y) => !shortRims || at(x, y) === 1 || at(x, y) === 2, 2)) return;
     const painted = (x: number, y: number) =>
       x * 2 >= area.minX && x * 2 <= area.maxX && y * 2 >= area.minY && y * 2 <= area.maxY;
     const next = (x: number, y: number) => painted(x, y) ? level : at(x, y);
@@ -102,10 +105,13 @@ export function planNaturalEscarpments(width: number, height: number,
 
   const edits: Cut[] = [];
   const before = summary(scan());
-  const budget = Math.min(36, Math.ceil(width * height / 810));
+  const budget = shortRims ? 4 : Math.min(36, Math.ceil(width * height / 810));
+  const rimPenalty = (runs: Run[]) => runs.reduce((sum, run) => sum + Math.max(0, length(run) - 10) ** 2, 0);
   while (edits.length < budget) {
     let chosen: Cut | undefined;
-    const runs = scan().filter(run => length(run) >= 14).sort((a, b) => length(b) - length(a));
+    const current = scan();
+    const runs = current.filter(run => length(run) >= 14).sort((a, b) => length(b) - length(a));
+    const penalty = shortRims ? rimPenalty(current) : 0;
     for (const run of runs) {
       const { from, to, line } = run;
       const midpoint = (from + to) / 2;
@@ -116,7 +122,19 @@ export function planNaturalEscarpments(width: number, height: number,
       const starts = Array.from({ length: to - from - span - 3 }, (_, i) => from + 2 + i)
         .sort((a, b) => Math.abs(a + span / 2 - target) - Math.abs(b + span / 2 - target));
       for (const start of starts) {
-        chosen = candidate(run, start, span, preferNotch) ?? candidate(run, start, span, !preferNotch);
+        for (const notch of [preferNotch, !preferNotch]) {
+          const edit = candidate(run, start, span, notch);
+          if (!edit) continue;
+          if (shortRims) {
+            const { area, level } = edit;
+            const projected = straightRuns(columns, rows, (x, y) =>
+              x * 2 >= area.minX && x * 2 <= area.maxX && y * 2 >= area.minY && y * 2 <= area.maxY
+                ? level : at(x, y));
+            if (rimPenalty(projected) >= penalty) continue;
+          }
+          chosen = edit;
+          break;
+        }
         if (chosen) break;
       }
       if (chosen) break;
@@ -130,6 +148,7 @@ export function planNaturalEscarpments(width: number, height: number,
   }
 
   const after = summary(scan());
+  if (shortRims) return { edits, before, after, summits: [] };
   const crownCandidates: { center: Point2; rows: Rect[]; cells: number; score: number }[] = [];
   const ridgeCells = new Map<number, Point2>();
   const cellId = (x: number, y: number) => y * width + x;
