@@ -193,7 +193,9 @@ function baseLayout(site: Brief["bases"][number], brief: Brief) {
       )));
       left = bounds.minX + profile(-1);
       right = bounds.maxX - profile(1);
-      // The native ramp rails require a straight cliff face across the entrance.
+    }
+    if (brief.tileSet !== "MarSara") {
+      // Keep a straight cliff shoulder past each side cap before beveling the deck.
       for (const gate of gates) {
         if (gate.direction === "east" && Math.abs(gate.center.y - y - 1) <= 4) left = bounds.minX;
         if (gate.direction === "west" && Math.abs(gate.center.y - y - 1) <= 4) right = bounds.maxX;

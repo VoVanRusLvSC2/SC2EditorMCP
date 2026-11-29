@@ -119,6 +119,12 @@ test("a compact mission fits narrow basins without moving its high-ground bases 
   assert.deepEqual(layout.zones.map(zone => zone.center), dry.layout.zones.map(zone => zone.center));
   assert.deepEqual(layout.defense?.bases.map(base => base.gates), dry.layout.defense?.bases.map(base => base.gates));
   assert.deepEqual(layout.defense?.bases.map(base => base.gates.length), [2, 2, 1]);
+  const depot = layout.defense!.bases[0];
+  const verticalRoute = depot.gates.find(gate => gate.top.x === gate.landing.x)!;
+  const deckY = verticalRoute.center.y + (verticalRoute.top.y - verticalRoute.center.y) * .75;
+  for (const x of [verticalRoute.center.x - 4, verticalRoute.center.x + 4])
+    assert.ok(depot.strokes.some(({ area, parameters }) => parameters.level === 2 &&
+      deckY >= area.minY && deckY <= area.maxY && x >= area.minX && x <= area.maxX));
   assert.equal(structures.pools.length, 2);
   for (const pool of structures.pools) {
     assert.ok(pool.radiusX >= 9 && pool.radiusY >= 4 && pool.radiusX > 1.7 * pool.radiusY);

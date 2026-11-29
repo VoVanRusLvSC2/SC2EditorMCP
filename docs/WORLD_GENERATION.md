@@ -142,6 +142,9 @@ ground. The widest available ridge becomes the main upland, with room left
 for lower valleys and secondary hills. Growth stays connected on the native
 cliff grid, the plateau interior keeps shallow folds, and both receipts
 report the uplands' anchors and cliff brush cell counts.
+Regional base decks keep a straight cliff shoulder beyond each native ramp
+cap before the deck turns or bevels. This preserves the visible ground beside
+the ramp and keeps the entrance at its planned location.
 In those worlds, give a Zerg zone `zergBase: "stronghold"` for a Lair on a
 larger deck with two ramps and defensive structures. Connect it to roads
 coming from different sides so both ramps serve the layout. Use
