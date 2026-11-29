@@ -98,6 +98,7 @@ export async function worldDecor(
   const marsaraInput = { width: spec.width, height: spec.height, seed: spec.seed, routes, sites };
   const inFarmPlot = (x: number, y: number, margin: number) =>
     plan.farmPlots?.some(plot => farmClearance(plot, { x, y }) < margin);
+  const crestBudget = Math.round((spec.decorTarget ?? 0) * .16);
   const appendLandscape = async (props: (Omit<MarsaraProp, "role"> & {role: string})[], limit: number) => {
     let placed = 0;
     for (const prop of props) {
@@ -106,6 +107,7 @@ export async function worldDecor(
       if (prop.role === "grove" && ["MarSaraConcrete", "MarSaraPanels"].includes(dominantMaterial(surface, prop.x, prop.y) ?? "")) continue;
       if (prop.actor === "RedstoneTree" && (redstoneDetails["tree"] ?? 0) >= (spec.decorTarget ?? 0) * .11) continue;
       if (prop.role === "agria-canopy" && (agriaDetails[prop.role] ?? 0) >= (spec.decorTarget ?? 0) * .67) continue;
+      if (prop.role === "agria-crest-grove" && (agriaDetails[prop.role] ?? 0) >= crestBudget) continue;
       let model = await measuredActor(prop.actor, 0);
       if (!model) continue;
       const agria = prop.role.startsWith("agria-");
@@ -891,6 +893,21 @@ export async function worldDecor(
   if (spec.decorTarget !== undefined) {
     const tileSet = plan.zones[0].tileSet;
     const habitat = tileSet === "Agria" ? agriaHabitat(spec, plan, structures) : undefined;
+    const focusWoodland = habitat && plan.defense && spec.shoreRoads && Math.max(spec.width, spec.height) <= 120;
+    const woodlandBounds = focusWoodland && (spec.playableBounds ??
+      { left: 3, bottom: 3, right: spec.width - 3, top: spec.height - 3 });
+    const fringe: ReturnType<typeof agriaPlanting> = [];
+    const appendWoodland = async (plants: ReturnType<typeof agriaPlanting>, limit: number) => {
+      if (!woodlandBounds) return appendLandscape(plants, limit);
+      const { left, bottom, right, top } = woodlandBounds;
+      const interior = plants.filter(prop => {
+        if (prop.role === "agria-crop" ||
+            prop.x >= left + 1.5 && prop.x <= right - 1.5 && prop.y >= bottom + 1.5 && prop.y <= top - 1.5) return true;
+        fringe.push(prop);
+        return false;
+      });
+      return appendLandscape(interior, limit);
+    };
     if (tileSet === "Agria") {
       const remaining = spec.decorTarget - structureActors.length - placements.length;
       await appendLandscape(agriaFarmSupplies(plan.farmPlots ?? []), Math.max(0, remaining));
@@ -901,15 +918,24 @@ export async function worldDecor(
       }
       if (forestCrests.length) {
         const remaining = spec.decorTarget - structureActors.length - placements.length;
-        await appendLandscape(agriaCrestProps(forestCrests, spec.seed),
-          Math.min(remaining, Math.round(spec.decorTarget * .16)));
+        await appendWoodland(agriaCrestProps(forestCrests, spec.seed), Math.min(remaining, crestBudget));
       }
       // Reserve canopy and crop rows before low ground cover uses their footprint.
       for (let pass = 0; pass < 3; pass++) {
         const seed = pass ? seedFor(spec.seed, "planting/" + pass) >>> 1 : spec.seed;
         const candidates = agriaPlanting(spec, plan, seed, habitat);
-        await appendLandscape(candidates.filter(prop => prop.role !== "agria-understory"),
+        await appendWoodland(candidates.filter(prop => prop.role !== "agria-understory"),
           Math.max(0, spec.decorTarget - structureActors.length - placements.length));
+      }
+      if (woodlandBounds) for (let pass = 0; pass < 3; pass++) {
+        const remaining = spec.decorTarget - structureActors.length - placements.length -
+          Math.round(spec.decorTarget * .055);
+        if (remaining <= 0) break;
+        const rooted = placements.filter(item => item.catalogId === "AgriaTree").map(item => item.position);
+        const seed = seedFor(spec.seed, "woodland infill/" + pass) >>> 1;
+        const infill = agriaPlanting(spec, plan, seed, habitat, true).filter(prop =>
+          rooted.some(tree => Math.hypot(tree.x - prop.x, tree.y - prop.y) <= 4.4));
+        await appendWoodland(infill, remaining);
       }
     }
     for (const ridge of ridges) {
@@ -933,8 +959,11 @@ export async function worldDecor(
       const plants = tileSet === "Agria" ? agriaPlanting(spec, plan, input.seed, habitat).filter(prop => prop.role === "agria-understory") :
         tileSet === "Redstone" ? redstoneDressing(spec, structures.pools, input.seed) :
           marsaraDensityCandidates(input, Math.max(missing, pass ? 256 : 1));
-      await appendLandscape(plants,missing);
+      if (tileSet === "Agria") await appendWoodland(plants, missing);
+      else await appendLandscape(plants,missing);
     }
+    if (fringe.length)
+      await appendLandscape(fringe, spec.decorTarget - structureActors.length - placements.length);
     const count = structureActors.length + placements.length;
     if (count < spec.decorTarget) throw Error(`WORLD_DECOR_TARGET_SHORTFALL: placed ${count} of ${spec.decorTarget}`);
   }

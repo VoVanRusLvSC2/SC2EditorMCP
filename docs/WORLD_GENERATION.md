@@ -247,7 +247,13 @@ When a forest shoulder recedes, the upper shelf can follow it. The fit
 retains the connected crown and the lower collar supporting its cliff mesh.
 
 Compact Agria woodland fits more canopy trees into established groves with
-varied crown sizes. Narrow clearings can carry smaller crop parcels with
+varied crown sizes. Compact fortified valleys with fitted shore roads use
+seeded woodland belts across the playable interior. Planting passes fill
+those belts before using the outer scenery, with the existing budget and
+clearance checks for roads, ramps, fields and liquid. A second canopy pass
+extends established stands with smaller trees before adding ground cover.
+Narrow clearings can
+carry smaller crop parcels with
 their own road access and a feathered crop bed. The fitted valley style
 reserves more clearings for cultivation and plants closer rows within
 those beds while retaining the full road and base reservations. The tactical

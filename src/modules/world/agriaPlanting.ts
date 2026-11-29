@@ -1,6 +1,6 @@
 import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
-import type { WorldLayout, WorldSpec } from "./plan.js";
+import { seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
 import { nearPoolShore, poolOverlaps, type CampaignPool } from "./campaignPools.js";
 import { agriaHabitatSampler, type AgriaHabitat } from "./agriaHabitat.js";
 
@@ -225,7 +225,9 @@ export function agriaBankPlanting(pool: CampaignPool, seed: number): Planting[] 
   return bank.sort((a, b) => b.rank - a.rank).map(({ prop }) => prop);
 }
 
-export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number, habitat?: AgriaHabitat): Planting[] {
+export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number, habitat?: AgriaHabitat,
+  infill = false,
+): Planting[] {
   const crops: Planting[] = [];
   const crowns: { prop: Planting; rank: number }[] = [];
   const detail: { prop: Planting; rank: number }[] = [];
@@ -263,21 +265,31 @@ export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number, 
     return plan.zones[plan.blocks[Math.floor(y / 8) * (spec.width / 8) + Math.floor(x / 8)]];
   }
   const compactWoodland = habitat && plan.defense && Math.max(spec.width, spec.height) <= 120;
-  const canopySpacing = compactWoodland ? 1.24 : spec.width * spec.height > 18000 ? 1.5 : 1.75;
+  const woodlandValley = compactWoodland && spec.shoreRoads;
+  const fillGroveEdges = woodlandValley && infill;
+  const woodlandSeed = seedFor(spec.seed, "Agria woodland belts");
+  const tilt = Math.PI * valueNoise(2, 1, woodlandSeed);
+  const cos = Math.cos(tilt), sin = Math.sin(tilt);
+  const canopySpacing = woodlandValley ? 1.14 : compactWoodland ? 1.24 : spec.width * spec.height > 18000 ? 1.5 : 1.75;
+  const spread = woodlandValley ? .61 : .85;
   for (let y = 4; y < spec.height - 4; y += canopySpacing)
     for (let x = 4; x < spec.width - 4; x += canopySpacing) {
       const zone = land(x, y);
       if (zone.biome !== "natural" || zone.composition || zone.density === 0) continue;
-      const grove = valueNoise(x / 10, y / 10, seed);
+      const grove = woodlandValley ?
+        .77 * valueNoise((x * cos + y * sin) / 16, (y * cos - x * sin) / 9.2, woodlandSeed) +
+          .23 * valueNoise(x / 5.6, y / 5.6, woodlandSeed + 3) :
+        valueNoise(x / 10, y / 10, seed);
       const jitter = valueNoise(x, y, seed + 17);
       const woods = zone.actors.includes("AgriaTree");
-      const placedX = x + .85 * jitter;
-      const placedY = y + .85 * valueNoise(x, y, seed + 19);
+      const placedX = x + spread * jitter;
+      const placedY = y + spread * valueNoise(x, y, seed + 19);
       const clearing = habitat?.(placedX, placedY).clearing;
-      if (clearing !== undefined && clearing >= .93) continue;
+      const openGlade = fillGroveEdges ? grove < -.34 : !woodlandValley || grove < .28;
+      if (clearing !== undefined && clearing >= .93 && openGlade) continue;
       const rank = grove + 0.55 * jitter + (woods ? 0.38 : 0.17) * zone.density +
         (clearing === undefined ? 0 : .36 - .95 * clearing);
-      if (rank < 0.1) continue;
+      if (rank < (fillGroveEdges ? -.48 : .1)) continue;
       crowns.push({
         rank,
         prop: {
@@ -285,13 +297,15 @@ export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number, 
           y: placedY,
           actor: "AgriaTree",
           scale: compactWoodland
-            ? .84 + .26 * (valueNoise(x / 2.3, y / 2.3, seed + 23) + 1) + .23 * Math.max(0, grove)
+            ? (fillGroveEdges ? .86 : 1) *
+              (.84 + .26 * (valueNoise(x / 2.3, y / 2.3, seed + 23) + 1) + .23 * Math.max(0, grove))
             : 1.03 + .29 * (jitter + 1),
           rotation: Math.PI * (jitter + 1),
           role: "agria-canopy",
         },
       });
     }
+  if (fillGroveEdges) return crowns.sort((a, b) => b.rank - a.rank).map(row => row.prop);
   for (let y = 4; y < spec.height - 4; y += 1.65)
     for (let x = 4; x < spec.width - 4; x += 1.65) {
       const zone = land(x, y);
