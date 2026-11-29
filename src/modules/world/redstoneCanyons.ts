@@ -1,11 +1,21 @@
-import { areaDistance, cliffRowsFromCells, connectedCliffCells, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, cliffRowsFromCells, connectedCliffCells, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
-import { poolWaterAreas, type CampaignPool } from "./campaignPools.js";
+import { poolOverlaps, poolWaterAreas, type CampaignPool } from "./campaignPools.js";
 import { shapeCliffFootprint } from "./cliffFootprint.js";
-import { seedFor, type WorldSpec } from "./plan.js";
+import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
+import { rampFrameOverlaps } from "../terrain/rampProfile.js";
+import type { regionalObjectivePad } from "./regionalObjective.js";
 
 const axes = [[-2, 0], [2, 0], [0, -2], [0, 2]] as const;
 const key = (x: number, y: number) => x + "/" + y;
+
+type Canyon = {
+  center: Point2;
+  area: number;
+  rows: ReturnType<typeof cliffRowsFromCells>;
+  principal?: true;
+  sideCut?: { playableCells: number; adjoiningCells: number };
+};
 
 /** Fit dry canyon floors before the secondary ridges compete for their banks. */
 export function planRedstoneCanyons(
@@ -36,7 +46,7 @@ export function planRedstoneCanyons(
       field.filter(p => reserve.rows.some(row => areaDistance(row, p) > 0)).length >= Math.max(34, reserve.cells * .42),
   }));
   fields.sort((a, b) => Number(b.carriesMainCanyon) - Number(a.carriesMainCanyon) || b.field.length - a.field.length);
-  const cuts = fields.slice(0, 4).map(({ field: raw, carriesMainCanyon }) => {
+  const cuts: Canyon[] = fields.slice(0, 4).map(({ field: raw, carriesMainCanyon }) => {
     const field = shapeCliffFootprint(raw, seed + 2);
     const centroid = field.reduce((point, p) => ({
       x: point.x + p.x / field.length, y: point.y + p.y / field.length,
@@ -51,7 +61,87 @@ export function planRedstoneCanyons(
   return { cuts, clearOfRim: (p: Point2) => Math.min(Infinity, ...rows.map(row => -areaDistance(row, p) - 2.25)) };
 }
 
-type Canyon = ReturnType<typeof planRedstoneCanyons>["cuts"][number];
+/** Fit one dry side canyon once the larger cliffs and playable ground are set. */
+export function fitRedstoneSideCanyon(
+  spec: WorldSpec, layout: WorldLayout, pools: CampaignPool[], levelAt: (x: number, y: number) => number,
+  existing: readonly Canyon[], objectivePad?: ReturnType<typeof regionalObjectivePad>,
+): Canyon | undefined {
+  const { width, height } = spec;
+  const { left, right, bottom, top } = spec.playableBounds ?? { left: 4, right: width - 4, bottom: 4, top: height - 4 };
+  const playable = (p: Point2) => p.x >= left && p.x <= right && p.y >= bottom && p.y <= top;
+  const bases = layout.defense!.bases;
+  const sites = layout.zones.filter(zone => !zone.terrainOnly && !bases.some(base => base.id === zone.id));
+  const distance = (p: Point2, q: Point2) => Math.hypot(p.x - q.x, p.y - q.y);
+  const frames = bases.flatMap(base => base.gates).map(gate => {
+    const span = distance(gate.top, gate.landing);
+    const up = [(gate.top.x - gate.landing.x) / span, (gate.top.y - gate.landing.y) / span];
+    return { gate, up, right: [up[1], -up[0]] };
+  });
+  const liquid = poolWaterAreas(pools, width, height);
+  const oldRows = existing.flatMap(cut => cut.rows);
+  const alreadyCut = (p: Point2) => oldRows.some(row => areaDistance(row, p) >= 0);
+  const seed = seedFor(spec.seed, "side canyons");
+  const cells = new Map<string, Point2>();
+
+  // Use up to four units of the margin for the foot of the canyon, then
+  // require a useful section of its floor to stay inside the playable area.
+  for (let y = Math.max(5, bottom - 4) | 1; y <= Math.min(height - 5, top + 4); y += 2)
+    for (let x = Math.max(5, left - 4) | 1; x <= Math.min(width - 5, right + 4); x += 2) {
+      const p = { x, y };
+      if (bases.some(base => areaDistance(base.bounds, p) >= -4.5 ||
+          base.minerals.some(mineral => distance(mineral, p) < 4.5)) ||
+          sites.some(site => distance(site.center, p) < 8.75) ||
+          (objectivePad && distance(objectivePad.center, p) < objectivePad.radius + 4.5) ||
+          layout.routes.some(route => routeEdgeDistance(p, route) < 4.25) ||
+          frames.some(({ gate, up, right }) => segmentDistance(p, gate.top, gate.landing) < 5.75 ||
+            rampFrameOverlaps([gate.center.x, gate.center.y], up, right, x - 3, y - 3, x + 3, y + 3)) ||
+          pools.some(pool => poolOverlaps(pool, p, 5.15)) ||
+          liquid.some(area => areaDistance(area, p) > -2.15)) continue;
+      // The native cliff skirt may join an existing floor and lower bank.
+      if ([-3, -1, 1, 3].some(dx => [-3, -1, 1, 3].some(dy => levelAt(x + dx, y + dy) > 1))) continue;
+      cells.set(key(x, y), p);
+    }
+
+  const trimmed = [...cells.values()].filter(p =>
+    axes.filter(([dx, dy]) => cells.has(key(p.x + dx, p.y + dy))).length >= 2);
+  const regions = connectedCliffCells(trimmed).filter(region => region.length >= 12);
+  let best: { cells: Point2[]; score: number } | undefined;
+  for (const region of regions) for (const anchor of region) {
+    if (!playable(anchor)) continue;
+    const variation = valueNoise(anchor.x / 6, anchor.y / 6, seed);
+    for (let heading = 0; heading < 6; heading++) {
+      const angle = heading * Math.PI / 6 + .18 * variation;
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      for (const length of [12, 17]) {
+        const reach = region.filter(p => {
+          const x = p.x - anchor.x, y = p.y - anchor.y;
+          const along = (x * cos + y * sin) / length;
+          const across = (-x * sin + y * cos) / (5.4 + .65 * variation);
+          return Math.hypot(along, across + .24 * along * along) <=
+            1 + .12 * valueNoise(p.x / 4.3, p.y / 4.3, seed + 1);
+        });
+        const section = connectedCliffCells(reach).find(part => part.includes(anchor));
+        if (!section || !section.some(p => p.x !== anchor.x) || !section.some(p => p.y !== anchor.y)) continue;
+        const fresh = section.filter(p => !alreadyCut(p));
+        const playableCells = fresh.filter(playable).length;
+        if (fresh.length < 13 || playableCells < Math.max(7, fresh.length * .24)) continue;
+        const score = 3 * playableCells + .33 * fresh.length + .24 * (section.length - fresh.length) + variation;
+        if (!best || score > best.score) best = { cells: section, score };
+      }
+    }
+  }
+  if (!best) return;
+  const adjoining = new Set(best.cells.filter(alreadyCut));
+  const shaped = shapeCliffFootprint(best.cells, seed, { keep: adjoining, maxStraightRun: 12 });
+  const added = shaped.filter(p => !adjoining.has(p));
+  const playableCells = added.filter(playable).length;
+  if (added.length < 12 || playableCells < Math.max(7, added.length * .24)) return;
+  const center = shaped.reduce((point, p) => ({
+    x: point.x + p.x / shaped.length, y: point.y + p.y / shaped.length,
+  }), { x: 0, y: 0 });
+  return { center, rows: cliffRowsFromCells(added), area: 4 * added.length,
+    sideCut: { playableCells, adjoiningCells: adjoining.size } };
+}
 
 export function redstoneCanyonProps(canyons: Canyon[], seed: number) {
   return canyons.flatMap(canyon => {

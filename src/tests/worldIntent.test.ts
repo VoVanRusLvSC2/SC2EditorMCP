@@ -280,6 +280,15 @@ test("80- and 88-cell volcanic missions keep both basins and all five ramp landi
     const surface = compileWorldSurface(spec, layout, sets, landscape, structures);
     const state = parseState(surface.files);
     assert.ok(state.visibility);
+    const side = surface.redstoneCanyons.find(canyon => canyon.sideCut);
+    assert.ok(side?.sideCut && side.sideCut.playableCells >= 7, "side canyon opens into the playable ground");
+    if (seed === 419028) assert.ok(side.sideCut.adjoiningCells > 0, "extend the established canyon floor");
+    for (const row of side.rows) for (let x = row.minX + 1; x < row.maxX; x += 2) {
+      const point = { x, y: row.minY + 1 };
+      assert.equal(state.heights.mask(point.x, point.y) & 255, 0);
+      assert.ok(layout.routes.every(route => routeEdgeDistance(point, route) >= 4.25));
+      assert.ok(structures.pools.every(pool => !poolOverlaps(pool, point, 5.15)));
+    }
     const peaks = surface.ridges.flatMap(ridge => ridge.crown ? [ridge.crown] : []);
     const reservedRidges = surface.ridges.filter(ridge => ridge.reserved);
     assert.ok(reservedRidges.some(ridge => ridge.crown!.cells >= 10), "reserve a broad native summit beside the canyons");

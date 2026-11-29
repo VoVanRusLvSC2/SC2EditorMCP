@@ -310,9 +310,14 @@ whole native lava tiles before cutting the canyon, then leaves a collar
 of the surrounding level between the cut and higher ridges. Rough basalt,
 fractures and measured debris dress the exposed floor. If the main road
 detour leaves enough room for a deep canyon, Redstone uses that reserved
-land for the principal cut. The tactical survey and archive receipts
-report the painted rows in `redstoneCanyons`. A map-local depth haze
-keeps the exposed basalt visible in the new cuts.
+land for the principal cut. On 80- to 96-cell maps the finishing pass can
+fit a dry side canyon or extend an existing floor. The lower skirt can use
+the land beyond the playable boundary while enough of the new floor stays
+in play. This pass runs after the other cliffs and grades are set, so it
+keeps their footholds and the native lava footprint. The tactical survey
+and archive receipts report the painted rows in `redstoneCanyons`,
+including the playable and adjoining cells of a side cut. A map-local
+depth haze keeps the exposed basalt visible.
 
 Open Agria campaigns share a seeded habitat field between ground materials
 and supplemental planting. The same openings select bare and rough soil,

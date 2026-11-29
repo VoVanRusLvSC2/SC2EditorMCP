@@ -17,7 +17,7 @@ import { planRedstoneTalus, redstoneTalusPaint } from "./redstoneDressing.js";
 import { marsaraRoadPatina } from "./marsaraArt.js";
 import { planNaturalEscarpments } from "./naturalEscarpments.js";
 import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
-import { planRedstoneCanyons } from "./redstoneCanyons.js";
+import { fitRedstoneSideCanyon, planRedstoneCanyons } from "./redstoneCanyons.js";
 import { agriaHabitat, type AgriaHabitat } from "./agriaHabitat.js";
 import { planAgriaForestCrests } from "./agriaForestCrests.js";
 import { planRegionalBaseContours } from "./regionalBaseContours.js";
@@ -578,6 +578,14 @@ export function compileWorldSurface(
   });
   paintVolcanicRidges(fittedReserves);
   ridges.unshift(...fittedReserves);
+  if (canyons && plan.defense && Math.min(width, height) >= 80 && Math.max(width, height) <= 96) {
+    const sideCanyon = fitRedstoneSideCanyon(spec, plan, structures.pools, terrainLevel, canyons.cuts, objectivePad);
+    if (sideCanyon) {
+      for (const area of sideCanyon.rows)
+        editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 0, cliffSet: hillCliff } });
+      canyons.cuts.push(sideCanyon);
+    }
+  }
   const redstoneTalus = volcanic && regionalHills && regionalGround && Math.max(width, height) <= 120
     ? planRedstoneTalus(state, spec, plan, structures.pools, objectivePad) : [];
   if (defense) verifyDefenseGround(defense,state);
