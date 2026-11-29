@@ -209,8 +209,10 @@ Compact Agria and Redstone briefs can also fit a rural workshop or an ore
 transfer station beside a central road junction. The build tests measured
 model footprints against the roads, cliff levels, ramps, pools, farm plots,
 and mission sites. The surface under the fitted group follows its footprint
-with a weathered shoulder. The archive receipt records the group and its
-painted ground in `regionalRouteLandmark` and `regionalRouteYard`.
+with a weathered shoulder. A level approach joins the yard to the road
+where its full width clears the cliff rim and existing scenery. The archive
+receipt records the group and its painted ground in `regionalRouteLandmark`
+and `regionalRouteYard`.
 
 Open regional landscapes shape the native cliff outline before placing the
 base decks and ramps. Long natural walls get seeded recesses and spurs

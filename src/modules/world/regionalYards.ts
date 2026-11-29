@@ -193,7 +193,8 @@ export function paintRegionalRouteYard(
   const [finishSlot, shoulderSlot] = [finish, shoulder].map(id => sync.names.indexOf(id, zone.bank * 8) - zone.bank * 8);
   if ([finishSlot, shoulderSlot].some(slot => slot < 0 || slot >= 8)) return;
   const apron = convexApron(scene.footprint);
-  const { minX, minY, maxX, maxY } = areaBounds(apron);
+  const { minX, minY, maxX, maxY } = areaBounds({ type: "polygon",
+    points: [...apron.points, scene.join, scene.entrance] });
   const { left, right, bottom, top } = spec.playableBounds ??
     { left: 0, bottom: 0, right: spec.width, top: spec.height };
   const startX = Math.max(left * 8, Math.floor((minX - 2) * 8));
@@ -203,13 +204,15 @@ export function paintRegionalRouteYard(
   const grade = surface.heights.sample(scene.anchor);
   const seed = seedFor(spec.seed, scene.zone + "/route-yard-wear");
   const cells = new Set<number>();
-  const report = { zone: scene.zone, apron, finish, shoulder, texels: 0, finishIncrease: 0, shoulderIncrease: 0 };
+  const report = { zone: scene.zone, apron, finish, shoulder, texels: 0, approachTexels: 0,
+    finishIncrease: 0, shoulderIncrease: 0 };
   for (let y = startY; y < endY; y++) for (let x = startX; x < endX; x++) {
     const cx = Math.floor(x / 8), cy = Math.floor(y / 8);
     if (sync.bankAt(cx, cy) !== zone.bank || (surface.visibility?.raw(cx, cy) ?? 0) & 5) continue;
     const p = { x: (x + .5) / 8, y: (y + .5) / 8 };
     const distance = areaDistance(apron, p);
-    if (distance < -2 || riverDepth(p.x, p.y, structures) > .08) continue;
+    const approachEdge = segmentDistance(p, scene.join, scene.entrance);
+    if ((distance < -2 && approachEdge > 1.65) || riverDepth(p.x, p.y, structures) > .08) continue;
     const cell = surface.heights.sample(p);
     if (cell.mask !== grade.mask || cell.slope >= .39 || Math.abs(cell.height - grade.height) >= .82) continue;
     const roadClear = Math.min(...layout.routes.map(road => routeEdgeDistance(p, road)));
@@ -219,7 +222,8 @@ export function paintRegionalRouteYard(
     if (safe <= 0) continue;
     const grain = valueNoise(p.x / 2.4, p.y / 2.4, seed);
     const core = safe * smoothstep((distance + .22 + .24 * grain) / .9) * (agria ? .75 : .88);
-    const worn = safe * smoothstep((distance + 1.8 + .24 * grain) / 1.7) * .66;
+    const approach = smoothstep((1.5 + .15 * grain - approachEdge) / .92);
+    const worn = safe * Math.max(approach, smoothstep((distance + 1.8 + .24 * grain) / 1.7)) * .66;
     const coat = Math.max(core, worn);
     if (coat < .055) continue;
     const initial = masks.weights(x, y);
@@ -230,6 +234,7 @@ export function paintRegionalRouteYard(
     const changed = masks.weights(x, y);
     if (changed.every((weight, slot) => weight === initial[slot])) continue;
     report.texels++;
+    if (approach > 0 && distance < 0) report.approachTexels++;
     report.finishIncrease += changed[finishSlot] - initial[finishSlot];
     report.shoulderIncrease += changed[shoulderSlot] - initial[shoulderSlot];
     cells.add(cy * sync.width + cx);

@@ -162,11 +162,13 @@ test("a compact mission fits narrow basins without moving its high-ground bases 
   assert.equal(routeLandmark.members[0].catalogId, "Garage");
   assert.ok(routeLandmark.footprint.every(point =>
     layout.routes.filter(route => route.kind === "road").every(route => routeEdgeDistance(point, route) >= 1.15)));
+  assert.ok(Math.abs(state.heights.sample(routeLandmark.entrance).height -
+    state.heights.sample(routeLandmark.join).height) < .68);
   assert.ok(routeLandmark.reservations.every(reservation => result.reservations.includes(reservation)));
   const heightBefore = Buffer.from(state.sources.get("t3HeightMap")!);
   const yard = paintRegionalRouteYard(routeLandmark, spec, layout, state, structures, surface.textureBanks);
   assert.equal(yard?.finish, "AgriaConcrete");
-  assert.ok(yard.texels > 0 && yard.finishIncrease > 0);
+  assert.ok(yard.texels > 0 && yard.finishIncrease > 0 && yard.approachTexels > 0);
   assert.deepEqual(state.sources.get("t3HeightMap"), heightBefore);
 });
 

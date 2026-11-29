@@ -266,7 +266,8 @@ async function placeRouteLandmark(
   const theme = site?.goal.tileSet;
   if (!site || spec.decorTarget === undefined || Math.max(spec.width, spec.height) > 120 ||
       !layout.zones.every(zone => zone.tileSet === theme && zone.biome === "natural" && !zone.composition) ||
-      structures.crossings.length || structures.facility.grounds.length) return;
+      structures.crossings.length || structures.chambers.length || structures.facility.spaces.length ||
+      structures.facility.grounds.length) return;
   const roads = layout.routes.filter(route => route.kind === "road");
   const { goal } = site;
   const { left, right, bottom, top } = spec.playableBounds ??
@@ -277,7 +278,7 @@ async function placeRouteLandmark(
     !spec.starts.includes(zone.id) && roads.filter(road => road.to === zone.id || road.from === zone.id).length >= 2)
     .sort((a, b) => distance(a.center, center) - distance(b.center, center))[0];
   if (!hub) return;
-  const approaches = roads.filter(route => route.from === hub.id || route.to === hub.id);
+  const nearHub = (road: typeof roads[number]) => road.from === hub.id || road.to === hub.id;
   const gates = bases.flatMap(base => base.gates);
   const farms = layout.farmPlots ?? [];
   const dryGround = (p: Point2) => {
@@ -287,37 +288,46 @@ async function placeRouteLandmark(
         (layout.campaignRelays ?? []).some(relay => distance(p, relay.position) < relay.radius + 2) ||
         farms.some(plot => farmClearance(plot, p) < 1) ||
         riverDepth(p.x, p.y, structures) > .08 || structures.pools.some(pool => poolOverlaps(pool, p, 1.15)) ||
-        roads.some(road => routeEdgeDistance(p, road) < 1.15)) return false;
+        layout.routes.some(road => routeEdgeDistance(p, road) < 1.15)) return false;
     return !((state.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & 5);
   };
-  const anchors = approaches.flatMap(road => {
+  const anchors = roads.flatMap(road => {
     // Equal distances keep the candidates independent of how densely the road is sampled.
     const anchors = [];
-    for (let along = 5; along < road.length - 5; along += 3) {
+    for (let along = 5; along < road.length - 5; along += 2) {
       const segment = road.segments.find(s => s.offset + s.length >= along)!;
       const heading = Math.atan2(segment.dy, segment.dx);
       const join = worldPoint(segment.from, heading, along - segment.offset, 0);
-      if (distance(join, hub.center) > 21) continue;
-      for (const lateral of [5.8, -5.8, 7.4, -7.4, 9, -9, 11, -11, 13, -13]) {
+      if (distance(join, hub.center) > 31) continue;
+      for (const lateral of [5.2, -5.2, 6.2, -6.2, 7.3, -7.3, 8.5, -8.5, 10, -10, 11.5, -11.5, 13, -13, 15, -15]) {
         const anchor = worldPoint(join, heading, 0, lateral);
         if (!dryGround(anchor) || occupied.some(p => distance(p, anchor) < p.radius + 1.1)) continue;
         const sample = state.heights.sample(anchor);
         if (!sample.mask || sample.slope > .30) continue;
+        const steps = Math.ceil(Math.abs(lateral));
+        const access = Array.from({ length: steps + 1 }, (_, i) => worldPoint(join, heading, 0, lateral * i / steps));
+        if (access.some(p => [-.7, 0, .7].some(offset => {
+          const edge = worldPoint(p, heading, offset, 0);
+          const grade = state.heights.sample(edge);
+          return !grade.mask || grade.slope > .39 || Math.abs(grade.height - sample.height) > .68 ||
+            riverDepth(edge.x, edge.y, structures) > .08 ||
+            farms.some(plot => farmClearance(plot, edge) < 0);
+        }))) continue;
         const field = Math.min(12, ...farms.map(plot => distance(plot.center, anchor) - plot.radius));
-        const rank = distance(anchor, hub.center) + .35 * Math.abs(Math.abs(lateral) - 8.5) +
+        const rank = distance(anchor, hub.center) + (nearHub(road) ? 0 : 6) + .35 * Math.abs(Math.abs(lateral) - 8.5) +
           6 * sample.slope + (theme === "Agria" ? .28 * Math.abs(field - 4) : 0);
-        anchors.push({ anchor, road, heading, join, sample, rank });
+        anchors.push({ anchor, road, heading, join, sample, rank, access });
       }
     }
     return anchors;
   }).sort((a, b) => a.rank - b.rank);
   const seed = seedFor(spec.seed, hub.id + "/route-landmark");
-  const forms = [[1, true], [1, false], [.88, true]] as const;
+  const forms = [[1, true], [1, false], [.88, true], [.88, false], [.78, true], [.78, false]] as const;
   const turns = [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4];
   for (const recipe of theme === "Agria" ? fieldWorkshop : oreTransfer) {
     const models = await resolveRecipe(recipe, resolve);
     if (!models.length) continue;
-    for (const turn of turns) for (const { anchor, road, heading, join, sample } of anchors) {
+    for (const turn of turns) for (const { anchor, road, heading, join, sample, access } of anchors) {
       for (const [scale, compact] of forms) {
         const angle = heading + turn;
         const request = { ...recipe, near: anchor, heading: angle };
@@ -331,9 +341,15 @@ async function placeRouteLandmark(
         if (members.some((member, index) => occupied.some(other => hitsReserved(member, other)) ||
             members.slice(0, index).some(other => measuredFootprintsIntersect(member.corners, other.corners)) ||
             !terrainSamples(member).every(clears))) continue;
-        return { zone: hub.id, role: recipe.role, anchor, join, road: { from: road.from, to: road.to },
+        const obstacle = access.findIndex(p => members.some(member => hitsReserved(member, { ...p, radius: .7 })));
+        const driveway = obstacle < 0 ? access : access.slice(0, obstacle);
+        const entrance = driveway.at(-1);
+        if (!entrance || routeEdgeDistance(entrance, road) < .6 ||
+            driveway.some(p => occupied.some(other => distance(p, other) < other.radius + .7))) continue;
+        const verge = driveway.filter(p => routeEdgeDistance(p, road) > .5).map(p => ({ ...p, radius: .9 }));
+        return { zone: hub.id, role: recipe.role, anchor, join, entrance, road: { from: road.from, to: road.to },
           footprint: members.flatMap(member => member.corners),
-          reservations: members.map(reservationOf), members: members.map(placementOf) };
+          reservations: [...members.map(reservationOf), ...verge], members: members.map(placementOf) };
       }
     }
   }
