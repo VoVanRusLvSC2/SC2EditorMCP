@@ -6,6 +6,7 @@ import type { TerrainArea } from "../terrain/types.js";
 import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
 import { roomDistance, structureLayout, riverDepth } from "./structures.js";
 import { facilityPassageDistance, facilitySpaceDistance } from "./facility.js";
+import { farmClearance } from "./agriaPlanting.js";
 import { marsaraCliffRows } from "./marsaraArt.js";
 
 type PaintMode = "blend" | "hard_zones" | "mixed" | "by_intent";
@@ -229,6 +230,7 @@ export function planCampaignLandscape(
                 Math.hypot(p.x - z.center.x, p.y - z.center.y) < (compact ? 8 : 11),
               ) ||
               layout.routes.some((r) => routeEdgeDistance(p, r) < (regionalRock ? 1.5 : compact ? 3 : 5)) ||
+              layout.farmPlots?.some(plot => plot.access && farmClearance(plot, p) < 2) ||
               structures.facility.grounds.some((ground) => areaDistance(ground.area, p) >= -3) ||
               structures.facility.terraces.some((t) => areaDistance(t.area, p) >= -5) ||
               structures.facility.spaces.some((space) => facilitySpaceDistance(space, p) >= -3) ||

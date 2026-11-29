@@ -2,27 +2,34 @@ import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.j
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
 import { nearPoolShore, poolOverlaps, type CampaignPool } from "./campaignPools.js";
-import type { AgriaHabitat } from "./agriaHabitat.js";
+import { agriaHabitatSampler, type AgriaHabitat } from "./agriaHabitat.js";
 
-type CropPlot = { center: Point2; radius: number; facing?: number };
+type CropPlot = {
+  center: Point2; radius: number; facing?: number;
+  rows?: { halfLength: number; halfWidth: number };
+};
 type FarmZone = {
   id: string;
   center: Point2;
   farmPlot?: { radius: number };
   composition?: { pockets: CropPlot[] };
 };
-type Road = { points: Point2[]; width: number; trail?: { width: number }[]; paintWidth?: number };
-type FarmPlot = CropPlot & { zone: string };
+type Road = { from: string; to: string; kind: string; points: Point2[]; width: number;
+  trail?: { width: number }[]; paintWidth?: number };
+export type FarmPlot = CropPlot & {
+  zone: string;
+  access?: { road: [string, string]; from: Point2; entrance: Point2 };
+};
 
 export function planAgriaPlots(
   spec: WorldSpec, zones: FarmZone[], blocks: number[], roads: Road[],
-  pools: CampaignPool[], bases: TerrainArea[],
+  pools: CampaignPool[], bases: TerrainArea[], reserveFields = false,
 ): FarmPlot[] {
   const { left, bottom, right, top } = spec.playableBounds ??
     { left: 0, bottom: 0, right: spec.width, top: spec.height };
   const segments = roads.flatMap(road => {
     const halfWidth = Math.max(road.width, road.paintWidth ?? 0, ...(road.trail?.map(knot => knot.width) ?? [])) / 2;
-    return road.points.slice(1).map((to, i) => ({ from: road.points[i], to, halfWidth }));
+    return road.points.slice(1).map((to, i) => ({ from: road.points[i], to, halfWidth, road }));
   });
   const plots: FarmPlot[] = [];
   const occupied = zones.flatMap(zone => zone.composition?.pockets ?? []);
@@ -59,7 +66,86 @@ export function planAgriaPlots(
     plots.push(best);
     occupied.push(best);
   }
+  if (!reserveFields) return plots;
+
+  const habitat = agriaHabitatSampler(spec, pools);
+  const count = Math.min(7, Math.round((right - left) * (top - bottom) / 3500),
+    Math.floor((spec.decorTarget ?? 0) / 230));
+  const candidates: { plot: FarmPlot; rank: number }[] = [];
+  for (let y = bottom + 10; y < top - 10; y += 3)
+    for (let x = left + 10; x < right - 10; x += 3) {
+      const center = { x, y };
+      const { clearing, roughness } = habitat(x, y);
+      if (clearing < .55) continue;
+      const halfLength = 4.7 + .9 * roughness, halfWidth = 3.1 + .9 * (1 - roughness);
+      const radius = Math.hypot(halfLength, halfWidth);
+      const clear = (p: Point2, margin: number) =>
+        !zones.some(zone => Math.hypot(p.x - zone.center.x, p.y - zone.center.y) < margin + 5) &&
+        !pools.some(pool => poolOverlaps(pool, p, margin + 2)) &&
+        !bases.some(base => areaDistance(base, p) >= -margin - 2) &&
+        !occupied.some(plot => Math.hypot(p.x - plot.center.x, p.y - plot.center.y) < margin + plot.radius + 2);
+      if (!clear(center, radius)) continue;
+      let closest: (typeof segments)[number] | undefined;
+      let edge = Infinity;
+      for (const segment of segments) {
+        const distance = segmentDistance(center, segment.from, segment.to) - segment.halfWidth;
+        if (distance >= edge) continue;
+        closest = segment;
+        edge = distance;
+      }
+      if (!closest || closest.road.kind !== "road" || edge < radius + 2 || edge > radius + 9) continue;
+      const { from, to, road } = closest;
+      const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy);
+      if (length < 2) continue;
+      const t = ((x - from.x) * dx + (y - from.y) * dy) / (length * length);
+      if (t < 0 || t > 1) continue;
+      const join = { x: from.x + t * dx, y: from.y + t * dy };
+      const distance = Math.hypot(x - join.x, y - join.y);
+      const reach = distance - halfWidth + .35;
+      const entrance = { x: join.x + (x - join.x) * reach / distance, y: join.y + (y - join.y) * reach / distance };
+      if (Array.from({ length: Math.ceil(reach) + 1 }, (_, i) => {
+        const u = i / Math.ceil(reach);
+        return { x: join.x + (entrance.x - join.x) * u, y: join.y + (entrance.y - join.y) * u };
+      }).some(point => !clear(point, 1.5))) continue;
+      const owner = blocks[Math.floor(y / 8) * (spec.width / 8) + Math.floor(x / 8)];
+      const zone = zones[owner];
+      candidates.push({
+        plot: { zone: zone.id, center, radius, facing: Math.atan2(dy, dx) * 180 / Math.PI,
+          rows: { halfLength, halfWidth }, access: { road: [road.from, road.to], from: join, entrance } },
+        rank: clearing - .04 * Math.abs(edge - radius - 4) + .11 * valueNoise(x / 7, y / 7, spec.seed),
+      });
+    }
+  for (const { plot } of candidates.sort((a, b) => b.rank - a.rank)) {
+    if (plots.length >= count) break;
+    if (plots.some(other => Math.hypot(plot.center.x - other.center.x, plot.center.y - other.center.y) <
+      plot.radius + other.radius + 8)) continue;
+    if (plots.some(other =>
+      farmClearance(other, plot.center) < plot.radius + 2 ||
+      farmClearance(plot, other.center) < other.radius + 2)) continue;
+    plots.push(plot);
+  }
   return plots;
+}
+
+export function farmClearance(plot: FarmPlot, point: Point2) {
+  const bed = Math.hypot(plot.center.x - point.x, plot.center.y - point.y) - plot.radius;
+  return plot.access ? Math.min(bed, segmentDistance(point, plot.access.from, plot.access.entrance) - 1.5) : bed;
+}
+
+function farmPoint(plot: CropPlot, along: number, across: number) {
+  const angle = (plot.facing ?? 0) * Math.PI / 180;
+  return { x: plot.center.x + along * Math.cos(angle) - across * Math.sin(angle),
+    y: plot.center.y + along * Math.sin(angle) + across * Math.cos(angle) };
+}
+
+export function farmBed(plot: FarmPlot): TerrainArea {
+  if (!plot.rows) return { type: "circle", center: plot.center, radius: plot.radius };
+  const { halfLength: l, halfWidth: w } = plot.rows;
+  const corner = .8;
+  return { type: "polygon", points: [
+    [-l + corner, -w], [l - corner, -w], [l, -w + corner], [l, w - corner],
+    [l - corner, w], [-l + corner, w], [-l, w - corner], [-l, -w + corner],
+  ].map(([along, across]) => farmPoint(plot, along, across)) };
 }
 
 type Planting = {
@@ -70,6 +156,22 @@ type Planting = {
   rotation: number;
   role: string;
 };
+
+export function agriaFarmSupplies(plots: FarmPlot[]): Planting[] {
+  return plots.flatMap(plot => {
+    if (!plot.access) return [];
+    const { from } = plot.access;
+    const dx = plot.center.x - from.x, dy = plot.center.y - from.y;
+    const distance = Math.hypot(dx, dy), along = distance - plot.radius - 1.2;
+    const rotation = Math.atan2(dy, dx);
+    return [{ across: 2.65, actor: "Crate" }, { across: -2.65, actor: "BraxisAlphaBarrels" }]
+      .map(({ across, actor }) => ({
+        x: from.x + (dx * along - dy * across) / distance,
+        y: from.y + (dy * along + dx * across) / distance,
+        actor, scale: .65, rotation, role: "agria-farm-supply",
+      }));
+  });
+}
 
 export function agriaBankPlanting(pool: CampaignPool, seed: number): Planting[] {
   const { minX, minY, maxX, maxY } = pool.bounds;
@@ -92,12 +194,20 @@ export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number, 
   const crops: Planting[] = [];
   const crowns: { prop: Planting; rank: number }[] = [];
   const detail: { prop: Planting; rank: number }[] = [];
-  const cropPlots = [
+  const cropPlots: CropPlot[] = [
     ...(plan.farmPlots ?? []),
     ...plan.zones.flatMap(zone => zone.composition?.pockets.filter(p => p.material === "AgriaCrops") ?? []),
   ];
   for (const plot of cropPlots) {
     const rotation = ((plot.facing ?? 0) * Math.PI) / 180;
+    if (plot.rows) {
+      const { halfLength, halfWidth } = plot.rows;
+      for (let row = -halfWidth + .65; row <= halfWidth - .6; row += 1.48)
+        for (let col = -halfLength + .72; col <= halfLength - .65; col += 1.43)
+          crops.push({ ...farmPoint(plot, col, row), actor: "AgriaCrops",
+            scale: .78 + .15 * valueNoise(row, col, seed), rotation, role: "agria-crop" });
+      continue;
+    }
     for (let row = -plot.radius + 1.5; row < plot.radius - 0.8; row += 1.85)
       for (let col = -plot.radius + 1; col < plot.radius - 0.8; col += 1.50) {
         if (Math.hypot(row, col) > plot.radius - 0.8) continue;

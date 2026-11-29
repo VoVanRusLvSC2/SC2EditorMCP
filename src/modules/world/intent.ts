@@ -444,7 +444,7 @@ function resolveIntentLayout(
   };
   specInput.landscape = campaign ? "campaign" : "custom";
 
-  const base = planWorld(resolveWorldSpec(specInput));
+  const base = planWorld(resolveWorldSpec(specInput), false);
   if (intent.basins) {
     const theme = intent.zones[0].tileSet;
     if (mode !== "mission" || !campaign || !["Agria", "Redstone"].includes(theme) ||

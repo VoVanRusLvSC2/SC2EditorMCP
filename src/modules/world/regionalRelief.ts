@@ -4,6 +4,7 @@ import type { TerrainState } from "../terrain/operations.js";
 import { routeEdgeDistance, seedFor, smoothstep, type WorldLayout, type WorldSpec } from "./plan.js";
 import type { Structures } from "./structures.js";
 import { marsaraCliffRows } from "./marsaraArt.js";
+import { farmClearance } from "./agriaPlanting.js";
 
 type ReliefFeature = {
   center: Point2;
@@ -39,7 +40,7 @@ export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures:
     p.x - left, right - p.x, p.y - bottom, top - p.y,
     ...bases.map(base => -areaDistance(base.bounds, p) - 2),
     ...sites.map(site => distance(site.center, p) - 6.5),
-    ...(layout.farmPlots ?? []).map(plot => distance(plot.center, p) - plot.radius - 1.7),
+    ...(layout.farmPlots ?? []).map(plot => farmClearance(plot, p) - 1.7),
     poolClearance(p),
   );
   const candidates: ReliefFeature[] = [];

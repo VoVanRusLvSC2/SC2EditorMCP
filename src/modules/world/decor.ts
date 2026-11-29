@@ -17,7 +17,7 @@ import { routeEdgeDistance, seedFor, type WorldSpec, type WorldLayout } from "./
 
 import { redstoneDressing, redstoneRidgeDressing } from "./redstoneDressing.js";
 import type { RedstoneRidge } from "./redstoneRidges.js";
-import { agriaBankPlanting, agriaPlanting } from "./agriaPlanting.js";
+import { agriaBankPlanting, agriaFarmSupplies, agriaPlanting, farmBed, farmClearance } from "./agriaPlanting.js";
 import { agriaHabitat } from "./agriaHabitat.js";
 import { isCargoProp } from "./cargo.js";
 import { companionPoint } from "./composition.js";
@@ -91,7 +91,7 @@ export async function worldDecor(
   const sites: MarsaraArtInput["sites"] = [];
   const marsaraInput = { width: spec.width, height: spec.height, seed: spec.seed, routes, sites };
   const inFarmPlot = (x: number, y: number, margin: number) =>
-    plan.farmPlots?.some(plot => Math.hypot(x - plot.center.x, y - plot.center.y) < plot.radius + margin);
+    plan.farmPlots?.some(plot => farmClearance(plot, { x, y }) < margin);
   const appendLandscape = async (props: (Omit<MarsaraProp, "role"> & {role: string})[], limit: number) => {
     let placed = 0;
     for (const prop of props) {
@@ -874,6 +874,8 @@ export async function worldDecor(
     const tileSet = plan.zones[0].tileSet;
     const habitat = tileSet === "Agria" ? agriaHabitat(spec, plan, structures) : undefined;
     if (tileSet === "Agria") {
+      const remaining = spec.decorTarget - structureActors.length - placements.length;
+      await appendLandscape(agriaFarmSupplies(plan.farmPlots ?? []), Math.max(0, remaining));
       for (const pool of structures.pools) {
         const remaining = spec.decorTarget - structureActors.length - placements.length;
         if (remaining <= 0) break;
@@ -907,8 +909,9 @@ export async function worldDecor(
   }
   const qualifyingByRole: Record<string, number> = {};
   const farmPlots = plan.farmPlots?.map(plot => {
+    const bed = farmBed(plot);
     const crops = placements.filter(prop => prop.catalogId === "AgriaCrops" &&
-      Math.hypot(prop.position.x - plot.center.x, prop.position.y - plot.center.y) <= plot.radius).length;
+      areaDistance(bed, prop.position) >= 0).length;
     if (!crops) throw Error("WORLD_FARM_PLOT_HAS_NO_CROPS: " + plot.zone);
     return { ...plot, crops };
   });

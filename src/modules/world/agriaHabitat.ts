@@ -1,5 +1,6 @@
 import { areaDistance, valueNoise } from "../terrain/geometry.js";
 import { seedFor, smoothstep, type WorldLayout, type WorldSpec } from "./plan.js";
+import type { CampaignPool } from "./campaignPools.js";
 import type { Structures } from "./structures.js";
 
 export function agriaHabitat(spec: WorldSpec, plan: WorldLayout, structures: Structures) {
@@ -7,8 +8,11 @@ export function agriaHabitat(spec: WorldSpec, plan: WorldLayout, structures: Str
       structures.crossings.length || spec.zones.some(zone => zone.materials) ||
       plan.zones.some(zone => zone.tileSet !== "Agria" || zone.biome !== "natural" || zone.composition)) return;
 
+  return agriaHabitatSampler(spec, structures.pools);
+}
+
+export function agriaHabitatSampler(spec: WorldSpec, pools: CampaignPool[]) {
   const seed = seedFor(spec.seed, "Agria/ground");
-  const pools = structures.pools;
   const dampBankWidth = 14;
   return (x: number, y: number) => {
     let moisture = 0;

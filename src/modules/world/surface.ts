@@ -17,6 +17,7 @@ import { marsaraRoadPatina } from "./marsaraArt.js";
 import { planNaturalEscarpments } from "./naturalEscarpments.js";
 import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
 import { agriaHabitat, type AgriaHabitat } from "./agriaHabitat.js";
+import { farmBed, farmClearance } from "./agriaPlanting.js";
 import type { TerrainOperation } from "../terrain/types.js";
 
 interface TerrainPaintRoles {
@@ -224,6 +225,7 @@ export function compileWorldSurface(
     return distance;
   }
   const regionalHills = campaign ? regionalRelief(spec, plan, structures) : undefined;
+  const fields = (plan.farmPlots ?? []).filter(plot => plot.access);
   const hillSamples = regionalHills ? new Float32Array((width + 1) * (height + 1)) : undefined;
   // Liquid is placed on eight-cell tiles. Keep other shallow folds above its
   // surface within those tiles, and fade the height floor over adjacent land.
@@ -276,6 +278,10 @@ export function compileWorldSurface(
       const depth = riverDepth(x, y, structures);
       let heightAtPoint = Math.max(4 + relief * blend + ambient + bankRelief,
         liquidFloor?.[y * (width + 1) + x] ?? -Infinity) - depth;
+      for (const field of fields) {
+        const weight = 1 - smoothstep(farmClearance(field, { x: sx, y: sy }) / 4);
+        heightAtPoint += weight * (4 - heightAtPoint);
+      }
       let influenced = false;
       for (const [id, pad] of pads) {
         const distance = Math.hypot(x - pad.center.x, y - pad.center.y);
@@ -837,9 +843,13 @@ export function compileWorldSurface(
       edgeBlend: Math.min(2, radius / 3),
     }] : [],
   ) ?? []);
-  for (const { center, radius } of plan.farmPlots ?? [])
-    pocketPaint.push({ op: "texture.blend", area: { type: "circle", center, radius },
-      texture: "AgriaCrops", strength: .92, edgeBlend: 2.5 });
+  for (const plot of plan.farmPlots ?? []) {
+    if (plot.access)
+      pocketPaint.push({ op: "texture.blend", area: { type: "corridor", width: 2.4,
+        points: [plot.access.from, plot.access.entrance] }, texture: "AgriaDirt", strength: .74, edgeBlend: .9 });
+    pocketPaint.push({ op: "texture.blend", area: farmBed(plot), texture: "AgriaCrops",
+      strength: .92, edgeBlend: plot.rows ? 1.55 : 2.5 });
+  }
   if (defense || structures.pools.length || pocketPaint.length) {
     const available = new Set(sets[0].textures);
     const supported = (op: TerrainOperation) => "texture" in op && available.has(op.texture);

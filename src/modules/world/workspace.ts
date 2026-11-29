@@ -156,6 +156,7 @@ export class WorldWorkspace {
     };
     const rendered = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey) + "\n"), true);
     return { ...rendered, planId, zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
+      ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
       ...(valleyWall ? { valleyWall } : {}),
       ...(naturalEscarpments ? { naturalEscarpments } : {}),

@@ -11,6 +11,8 @@ import {
 } from "../modules/world/missionLandscape.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { worldDecor } from "../modules/world/decor.js";
+import { agriaPlanting, farmBed } from "../modules/world/agriaPlanting.js";
+import { areaDistance } from "../modules/terrain/geometry.js";
 import { traceFacilityFloorJoints } from "../modules/world/floorJoints.js";
 import { worldTerrainMinimap } from "../modules/world/minimap.js";
 import { parseState } from "../modules/terrain/operations.js";
@@ -99,6 +101,38 @@ test("Agria farms fit playable land beside the reserved road and keep their head
   assert.deepEqual(planWorld(input).farmPlots, plots);
   const cramped = { ...input, playableBounds: { left: 10, bottom: 32, right: 118, top: 62 } };
   assert.throws(() => planWorld(cramped), /WORLD_AGRIA_CROP_PLOTS_NO_CLEAR_LAND/);
+});
+
+test("Fortified Agria reserves several road-fed fields and keeps the crop rows inside the beds", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Regional fields", mode: "mission", landscape: "campaign", fortifiedBases: true,
+    width: 160, height: 144, seed: 224, decorTarget: 1600,
+    starts: ["Depot"], objective: "Barn",
+    zones: [
+      { id: "Depot", anchor: { x: .18, y: .35 }, artRole: "terran" },
+      { id: "Orchard", anchor: { x: .45, y: .65 } },
+      { id: "Barn", anchor: { x: .82, y: .52 }, artRole: "zerg", zergBase: "satellite" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Agria", landform: "plain" })),
+    connections: [
+      { from: "Depot", to: "Orchard", kind: "road", width: 5 },
+      { from: "Orchard", to: "Barn", kind: "road", width: 5 },
+    ],
+    pools: [{ x: 95, y: 32, radiusX: 8, radiusY: 6 }],
+  });
+  const layout = planWorld(spec);
+  const fields = layout.farmPlots ?? [];
+  assert.ok(fields.length >= 3);
+  assert.deepEqual(planWorld(spec).farmPlots, fields);
+  assert.equal(planWorld(spec, false).farmPlots, undefined);
+  const crops = agriaPlanting(spec, layout, spec.seed).filter(plant => plant.role === "agria-crop");
+  for (const field of fields) {
+    const road = layout.routes.find(r => field.access?.road[0] === r.from && field.access.road[1] === r.to)!;
+    assert.ok(routeEdgeDistance(field.center, road) > field.radius + 1.5);
+    assert.ok(routeEdgeDistance(field.access!.from, road) < 0);
+    assert.ok(areaDistance(farmBed(field), field.access!.entrance) >= 0);
+    assert.ok(crops.filter(plant => areaDistance(farmBed(field), plant) >= 0).length >= 20);
+  }
+  assert.ok(crops.every(plant => fields.some(field => areaDistance(farmBed(field), plant) >= 0)));
 });
 
 test("Agria ground and trail paint cross natural ownership boundaries continuously", () => {

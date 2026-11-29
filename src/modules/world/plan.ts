@@ -395,7 +395,7 @@ export function zoneTerrainDistance(zone: TerrainZoneDistance, x: number, y: num
   return distance / zone.influence;
 }
 
-export function planWorld(spec: WorldSpec) {
+export function planWorld(spec: WorldSpec, reserveRegionalFields = true) {
   if (spec.blendNaturalBoundaries && (!spec.sharedPalette || spec.mode !== "mission"))
     throw Error("WORLD_NATURAL_TRANSITIONS_REQUIRE_SHARED_MISSION");
   const ids = new Set(spec.zones.map((z) => z.id));
@@ -736,10 +736,14 @@ export function planWorld(spec: WorldSpec) {
     if (defense) defense.roads[road].points = points;
     shoreRoad = { from, to, basin, before, after, offset };
   }
-  const farmPlots = zones.some(zone => zone.farmPlot)
-    ? planAgriaPlots(spec, zones, blocks, resolvedRoutes, pools, defense?.bases.map(base => base.bounds) ?? [])
+  const regionalFields = reserveRegionalFields && !!defense && spec.landscape === "campaign" &&
+    !spec.stages && !spec.sharedPalette && !spec.fortifiedAccess && (spec.decorTarget ?? 0) >= 460 &&
+    zones.every(zone => zone.tileSet === "Agria" && zone.biome === "natural" && !zone.composition) &&
+    resolvedRoutes.every(route => route.kind === "road" || route.kind === "passage");
+  const farmPlots = (regionalFields || zones.some(zone => zone.farmPlot))
+    ? planAgriaPlots(spec, zones, blocks, resolvedRoutes, pools, defense?.bases.map(base => base.bounds) ?? [], regionalFields)
     : undefined;
-  return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(farmPlots ? { farmPlots } : {}),
+  return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(farmPlots?.length ? { farmPlots } : {}),
     ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}), ...(shoreRoad ? { shoreRoad } : {}) };
 }
 export type WorldLayout = ReturnType<typeof planWorld>;

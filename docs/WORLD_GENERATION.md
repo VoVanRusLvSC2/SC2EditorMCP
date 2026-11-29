@@ -209,6 +209,13 @@ thin the tree canopy and favor small rocks. Ribbons of vegetation follow
 wet basin shores. The regional blend feeds into road painting, so existing
 yards, crop plots and paths retain their own material rules.
 
+Fortified Agria campaigns with a regional decor budget can reserve additional
+fields during layout planning. Individual fields fit the dry openings and
+follow nearby road headings. Each new bed has planted rows, a short dirt
+track and verge space for farm supplies. Field reservations guide the
+terrain, texture and decoration passes. Explicit farm plots retain their
+configured radius, and the skeleton and archive list the fitted plots.
+
 Natural planting in Agria and Redstone selects stock model variants by
 seed and location. Clearance is checked with the selected model's
 measured bounds. The archive receipt lists the placed variants in
