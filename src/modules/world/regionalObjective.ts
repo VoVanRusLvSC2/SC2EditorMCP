@@ -30,6 +30,7 @@ export function regionalObjectivePad(spec: WorldSpec, layout: WorldLayout, struc
     ...(layout.campaignRelays ?? []).map(relay =>
       Math.hypot(p.x - relay.position.x, p.y - relay.position.y) - relay.radius),
     ...(layout.farmPlots ?? []).map(plot => farmClearance(plot, p)),
+    ...(layout.regionalMassif?.rows ?? []).map(row => -areaDistance(row, p)),
   );
   for (const radius of [6.5, 5.5]) {
     for (const distance of [10, 12, 14]) {

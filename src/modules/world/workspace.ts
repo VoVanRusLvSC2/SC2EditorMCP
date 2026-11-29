@@ -52,7 +52,7 @@ import { paintRegionalBaseYards, placeRegionalYardMarkings } from "./regionalYar
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 91;
+const generatorVersion = 92;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -171,6 +171,7 @@ export class WorldWorkspace {
       ...(objectivePad ? { regionalObjectivePad: objectivePad } : {}),
       ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
+      ...(layout.regionalMassif ? { regionalMassif: layout.regionalMassif } : {}),
       ...(valleyWall ? { valleyWall } : {}),
       ...(naturalEscarpments ? { naturalEscarpments } : {}),
       ...(regionalDryFloors.length ? { regionalDryFloors } : {}),
@@ -358,6 +359,7 @@ export class WorldWorkspace {
       routes: layout.routes,
       ...(spec.stages ? { stages: spec.stages } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
+      ...(layout.regionalMassif ? { regionalMassif: layout.regionalMassif } : {}),
       ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
       ...(layout.decorGroups.length ? { decorGroups: layout.decorGroups } : {}),
       structures,
@@ -813,6 +815,7 @@ export class WorldWorkspace {
         ...(stages ? { missionStages: stages } : {}),
         geometrySha256: geometrySha(surface.files),
         ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
+        ...(layout.regionalMassif ? { regionalMassif: layout.regionalMassif } : {}),
         ...(surface.valleyWall ? { valleyWall: surface.valleyWall } : {}),
         ...(surface.naturalEscarpments ? { naturalEscarpments: surface.naturalEscarpments } : {}),
         ...(surface.regionalDryFloors.length ? { regionalDryFloors: surface.regionalDryFloors } : {}),

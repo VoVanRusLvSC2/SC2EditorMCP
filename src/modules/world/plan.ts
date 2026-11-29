@@ -13,6 +13,7 @@ import { doodadTintSchema } from "../placement/decorationSchemas.js";
 import { sharedTerrainId } from "./palettes.js";
 import { planAgriaPlots } from "./agriaPlanting.js";
 import { fitShoreRoad } from "./shoreRoad.js";
+import { fitRegionalMassif } from "./regionalMassif.js";
 import type { Point2 } from "../terrain/types.js";
 
 export const worldId = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
@@ -404,7 +405,7 @@ export function zoneTerrainDistance(zone: TerrainZoneDistance, x: number, y: num
   return distance / zone.influence;
 }
 
-export function planWorld(spec: WorldSpec, reserveRegionalFields = true) {
+export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
   if (spec.blendNaturalBoundaries && (!spec.sharedPalette || spec.mode !== "mission"))
     throw Error("WORLD_NATURAL_TRANSITIONS_REQUIRE_SHARED_MISSION");
   const ids = new Set(spec.zones.map((z) => z.id));
@@ -745,14 +746,35 @@ export function planWorld(spec: WorldSpec, reserveRegionalFields = true) {
     if (defense) defense.roads[road].points = points;
     shoreRoad = { from, to, basin, before, after, offset };
   }
-  const regionalFields = reserveRegionalFields && !!defense && spec.landscape === "campaign" &&
+  const massifFit = fitRegionalTerrain && defense && spec.shoreRoads &&
+    !spec.stages && !spec.sharedPalette && !spec.fortifiedAccess && Math.max(spec.width, spec.height) <= 120 &&
+    ["Agria", "Redstone"].includes(zones[0].tileSet) &&
+    zones.every(zone => zone.tileSet === zones[0].tileSet && zone.biome === "natural" &&
+      !zone.composition && !zone.terrainOnly && !zone.farmPlot && (!zone.landform || zone.landform === "plain")) &&
+    resolvedRoutes.every(route => route.kind === "road") &&
+    fitRegionalMassif(resolvedRoutes, pools, { type: "rectangle", minX: bounds.left, minY: bounds.bottom,
+      maxX: bounds.right, maxY: bounds.top }, defense.bases, zones.map(zone => zone.center),
+      seedFor(spec.seed, "regional massif"), shore ? shore.road : undefined);
+  let regionalMassif;
+  if (massifFit && defense) {
+    const { road, points, junction, ...fit } = massifFit;
+    const { from, to } = resolvedRoutes[road];
+    Object.assign(resolvedRoutes[road], measureRoute(points));
+    defense.roads[road].points = points;
+    const shared = junction && resolvedRoutes[junction.road];
+    regionalMassif = { from, to, ...fit,
+      ...(junction && shared ? { junction: { at: junction.at, from: shared.from, to: shared.to } } : {}) };
+  }
+  const regionalFields = fitRegionalTerrain && !!defense && spec.landscape === "campaign" &&
     !spec.stages && !spec.sharedPalette && !spec.fortifiedAccess && (spec.decorTarget ?? 0) >= 460 &&
     zones.every(zone => zone.tileSet === "Agria" && zone.biome === "natural" && !zone.composition) &&
     resolvedRoutes.every(route => route.kind === "road" || route.kind === "passage");
   const farmPlots = (regionalFields || zones.some(zone => zone.farmPlot))
-    ? planAgriaPlots(spec, zones, blocks, resolvedRoutes, pools, defense?.bases.map(base => base.bounds) ?? [], regionalFields)
+    ? planAgriaPlots(spec, zones, blocks, resolvedRoutes, pools,
+      [...(defense?.bases.map(base => base.bounds) ?? []), ...(regionalMassif?.rows ?? [])], regionalFields)
     : undefined;
   return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(farmPlots?.length ? { farmPlots } : {}),
-    ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}), ...(shoreRoad ? { shoreRoad } : {}) };
+    ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}), ...(shoreRoad ? { shoreRoad } : {}),
+    ...(regionalMassif ? { regionalMassif } : {}) };
 }
 export type WorldLayout = ReturnType<typeof planWorld>;

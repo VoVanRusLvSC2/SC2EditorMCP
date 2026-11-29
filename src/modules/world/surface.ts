@@ -331,6 +331,9 @@ export function compileWorldSurface(
         parameters: { level: 3, cliffSet: feature.cliffSet },
       });
   const hillCliff = campaign?.zones[0].cliffSet ?? -1;
+  const massifRows = hillCliff < 0 ? [] : plan.regionalMassif?.rows ?? [];
+  for (const area of massifRows)
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
   const hillTerraces = hillCliff >= 0 ?
     regionalHills?.terraces((x, y) => state.heights.mask(x, y) & 255) ?? [] : [];
   const hollows = hillTerraces.filter(terrace => terrace.level === 0);
@@ -508,7 +511,7 @@ export function compileWorldSurface(
   const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands, ...regionalOutcrops].flatMap(ridge => ridge.rows)
     .concat(escarpments?.summits.flatMap(summit => summit.rows) ?? [],
       escarpments?.edits.filter(edit => edit.level === 2).map(edit => edit.area) ?? [])
-    .concat(valleyWall?.rows ?? []);
+    .concat(valleyWall?.rows ?? [], massifRows);
   const ridgeSlot = ridgeRows.length ?
     sets[0].textures.indexOf(volcanic ? "RedstoneRock" : "AgriaRock") : -1;
   const hillSlot = regionalHills ? sets[0].textures.indexOf(volcanic ? "RedstoneFossils" : "AgriaDirtRough") : -1;

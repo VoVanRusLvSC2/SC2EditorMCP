@@ -145,6 +145,13 @@ report the uplands' anchors and cliff brush cell counts. On compact maps
 without a suitable range, the largest open terrain pockets can grow around
 existing natural terraces. The generator fits broad, irregular flanks,
 reserves space for open ground and checks the native cliff skirt as it grows.
+In compact fortified regional briefs with basin routing, the road planner
+can bend one open stretch to make room for a principal massif. It holds the
+base approaches and any fitted shoreline road, limits the detour, and
+reserves the connected native cliff footprint before placing crop plots and
+objective yards. Roads bound for the same open site can meet outside it and
+share the final stretch. The skeleton and build receipts record the road,
+any junction, and the plateau brush rows as `regionalMassif`.
 Regional base decks keep a straight cliff shoulder beyond each native ramp
 cap before the deck turns or bevels. This preserves the visible ground beside
 the ramp and keeps the entrance at its planned location.

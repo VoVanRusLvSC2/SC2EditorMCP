@@ -8,7 +8,7 @@ import {
 } from "../modules/document/codecs/flatTerrainFactory.js";
 import { editNativeGeometry } from "../modules/terrain/nativeGeometry.js";
 import { parseState } from "../modules/terrain/operations.js";
-import { areaDistance, segmentDistance } from "../modules/terrain/geometry.js";
+import { areaDistance, polylineDistance, segmentDistance } from "../modules/terrain/geometry.js";
 
 import { roundRoadTurns, selectCentralRoad, shapeCentralRoad } from "../modules/world/centralRoad.js";
 import { campaignPoolShape, poolDepth, poolOverlaps, poolWaterAreas } from "../modules/world/campaignPools.js";
@@ -17,6 +17,7 @@ import { assignMinerals, campaignSiteObjective, miningInitialization } from "../
 import { planWorld, resolveWorldSpec, routeEdgeDistance } from "../modules/world/plan.js";
 import { redstoneRidges } from "../modules/world/redstoneRidges.js";
 import { redstoneCliffDressing } from "../modules/world/redstoneDressing.js";
+import { fitRegionalMassif } from "../modules/world/regionalMassif.js";
 import { planRegionalOutcrops, planRegionalRanges, planRegionalUplands, planValleyWall } from "../modules/world/regionalRanges.js";
 import { planNaturalEscarpments } from "../modules/world/naturalEscarpments.js";
 import { sculptRegionalDryFloors } from "../modules/world/regionalRelief.js";
@@ -454,6 +455,57 @@ test("Redstone cliff edging follows the foot of a native one-tier face", () => {
     assert.equal(prop.actor, "BrokenGroundEdging");
   }
   assert.deepEqual(redstoneCliffDressing(96, 96, x => x < 50 ? 0 : 2, 24), []);
+});
+
+test("Regional road fitting reserves a contiguous massif and keeps the native gate axis", () => {
+  const gate = { top: p(13, 61), center: p(17, 61), landing: p(21, 61) };
+  const roads = [{ kind: "road", width: 5, points: [
+    p(9, 61), gate.top, gate.center, gate.landing, p(33, 61), p(78, 61), p(103, 61),
+  ] }];
+  const playable = { type: "rectangle" as const, minX: 4, minY: 4, maxX: 112, maxY: 112 };
+  const bases = [{ bounds: { ...playable, maxX: 15, minY: 54, maxY: 68 }, gates: [gate] }];
+  const sites = [roads[0].points.at(-1)!];
+  const fit = fitRegionalMassif(roads, [], playable, bases, sites, 952);
+  assert.ok(fit && fit.cells >= 160 && fit.gained >= 24);
+  assert.deepEqual(fit, fitRegionalMassif(roads, [], playable, bases, sites, 952));
+  assert.equal(fitRegionalMassif(roads, [], playable, bases, sites, 952, 0), undefined);
+  assert.deepEqual(fit.points.slice(0, 4), roads[0].points.slice(0, 4));
+  assert.deepEqual(fit.points.at(-1), roads[0].points.at(-1));
+  assert.ok(fit.after <= fit.before * 1.25);
+  const cells = new Set<string>();
+  for (const row of fit.rows) {
+    for (let y = row.minY + 1; y < row.maxY; y += 2)
+      for (let x = row.minX + 1; x < row.maxX; x += 2) {
+        cells.add(x + "/" + y);
+        for (const [dx, dy] of [[-1,-1],[-1,1],[1,-1],[1,1]])
+          assert.ok(polylineDistance(p(x + dx, y + dy), fit.points) >= roads[0].width / 2 + 2);
+      }
+  }
+  const queue = [fit.center];
+  assert.ok(cells.delete(fit.center.x + "/" + fit.center.y));
+  for (const { x, y } of queue)
+    for (const next of [p(x - 2,y),p(x + 2,y),p(x,y - 2),p(x,y + 2)])
+      if (cells.delete(next.x + "/" + next.y)) queue.push(next);
+  assert.equal(queue.length, fit.cells);
+  assert.equal(cells.size, 0);
+});
+
+test("Regional roads can share the final approach while keeping separate base exits", () => {
+  const goal = p(94,88), gate = { top: p(84,31), center: p(80,31), landing: p(76,31) };
+  const base = { x: 91, y: 27 };
+  const roads = [
+    { width: 5, kind: "road", points: [p(58,54),p(72,66),p(74,70),p(81,74),p(84,78),p(88,85),goal] },
+    { width: 4, kind: "road", points: [base,gate.top,gate.center,gate.landing,p(76,58),p(93,58),goal] },
+  ];
+  const bounds = { type: "rectangle" as const, minX: 8, maxX: 112, minY: 8, maxY: 112 };
+  const bases = [{ bounds: { type: "rectangle" as const, minX: 82, maxX: 102, minY: 18, maxY: 36 }, gates: [gate] }];
+  const fit = fitRegionalMassif(roads, [], bounds, bases, [roads[0].points[0], goal, base], 99, 0);
+  assert.ok(fit?.junction && fit.road === 1 && fit.junction.road === 0);
+  assert.ok(fit.gained >= 75 && fit.cells >= 200);
+  const tail = roads[0].points.slice(roads[0].points.indexOf(fit.junction.at));
+  assert.ok(tail.length >= 3);
+  assert.deepEqual(fit.points.slice(-tail.length), tail);
+  assert.deepEqual(fit.points.slice(0,4), roads[1].points.slice(0,4));
 });
 
 test("Starting workers get one native order each and spread over distinct mineral fields", () => {
