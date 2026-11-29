@@ -238,8 +238,11 @@ receipts report the fitted landforms as `agriaForestCrests`.
 
 Compact Agria woodland fits more canopy trees into established groves with
 varied crown sizes. Narrow clearings can carry smaller crop parcels with
-their own road access and a feathered crop bed. Where measured space
-permits, a water tank or irrigation fixture marks the edge of the field
+their own road access and a feathered crop bed. The fitted valley style
+reserves more clearings for cultivation and plants closer rows within
+those beds while retaining the full road and base reservations. The tactical
+scheme draws the fitted crop-bed outlines. Where measured space permits,
+a water tank or irrigation fixture marks the edge of the field
 access. Compact Redstone scenes
 fit broken rock edging and patches of talus against native cliff feet.
 Each talus patch uses the same location for its textured fan and nearby

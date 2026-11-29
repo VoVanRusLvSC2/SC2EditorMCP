@@ -69,9 +69,11 @@ export function planAgriaPlots(
   if (!reserveFields) return plots;
 
   const habitat = agriaHabitatSampler(spec, pools);
-  const count = Math.min(7, Math.round((right - left) * (top - bottom) / 3500),
-    Math.floor((spec.decorTarget ?? 0) / 230));
   const compact = Math.max(spec.width, spec.height) <= 120;
+  const cultivatedValley = compact && spec.shoreRoads;
+  const areaPerField = cultivatedValley ? 2700 : 3500;
+  const count = Math.min(7, Math.round((right - left) * (top - bottom) / areaPerField),
+    Math.floor((spec.decorTarget ?? 0) / 230));
   const findFields = (scale: number, step: number, minimumClearing: number) => {
     const candidates: { plot: FarmPlot; rank: number }[] = [];
     const inset = scale === 1 ? 10 : 8;
@@ -150,7 +152,7 @@ function farmPoint(plot: CropPlot, along: number, across: number) {
     y: plot.center.y + along * Math.sin(angle) + across * Math.cos(angle) };
 }
 
-export function farmBed(plot: FarmPlot): TerrainArea {
+export function farmBed(plot: CropPlot): TerrainArea {
   if (!plot.rows) return { type: "circle", center: plot.center, radius: plot.radius };
   const { halfLength: l, halfWidth: w } = plot.rows;
   const corner = .8;
@@ -231,12 +233,15 @@ export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number, 
     ...(plan.farmPlots ?? []),
     ...plan.zones.flatMap(zone => zone.composition?.pockets.filter(p => p.material === "AgriaCrops") ?? []),
   ];
+  const cultivatedValley = spec.shoreRoads && Math.max(spec.width, spec.height) <= 120;
   for (const plot of cropPlots) {
     const rotation = ((plot.facing ?? 0) * Math.PI) / 180;
     if (plot.rows) {
       const { halfLength, halfWidth } = plot.rows;
-      for (let row = -halfWidth + .65; row <= halfWidth - .6; row += 1.48)
-        for (let col = -halfLength + .72; col <= halfLength - .65; col += 1.43)
+      const rowSpacing = cultivatedValley ? 1.27 : 1.48;
+      const plantSpacing = cultivatedValley ? 1.24 : 1.43;
+      for (let row = -halfWidth + .65; row <= halfWidth - .6; row += rowSpacing)
+        for (let col = -halfLength + .72; col <= halfLength - .65; col += plantSpacing)
           crops.push({ ...farmPoint(plot, col, row), actor: "AgriaCrops",
             scale: .78 + .15 * valueNoise(row, col, seed), rotation, role: "agria-crop" });
       continue;

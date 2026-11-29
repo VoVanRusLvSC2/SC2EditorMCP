@@ -21,6 +21,7 @@ import { resolveSharedPalette, sharedTerrainCatalog, worldTerrainSets } from "./
 import { planWorld, resolveWorldSpec, routeEdgeDistance, worldDependencies, type WorldSpec } from "./plan.js";
 import { campaignLandscapeEnabled, loadCampaignLandscape } from "./missionLandscape.js";
 import { compileWorldSurface } from "./surface.js";
+import { farmBed } from "./agriaPlanting.js";
 import { traceFacilityFloorJoints } from "./floorJoints.js";
 import { worldDecor } from "./decor.js";
 import { selectDecorCoverage, type DecorCoverage } from "./decorCoverage.js";
@@ -53,7 +54,7 @@ import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkin
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 104;
+const generatorVersion = 105;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -157,7 +158,11 @@ export class WorldWorkspace {
       heightRows: grid(width + 1, height + 1, (x, y) => heights.z(x, y)),
       cliffLevels: grid(width + 1, height + 1, (x, y) => heights.mask(x, y)),
       cliffMeshCells: grid(width, height, (x, y) => (visibility?.raw(x, y) ?? 0) & 1),
-      ...(cropPlots.length ? { cropPlots: cropPlots.map(({ center, radius }) => ({ center: [center.x, center.y], radius })) } : {}),
+      ...(cropPlots.length ? { cropPlots: cropPlots.map(plot => {
+        const bed = farmBed(plot);
+        return { center: [plot.center.x, plot.center.y], radius: plot.radius,
+          ...(bed.type === "polygon" ? { outline: bed.points.map(({ x, y }) => [x, y]) } : {}) };
+      }) } : {}),
       ...(defense ? { placements: defense.bases.flatMap(base => [
         { kind: "Unit", id: base.townHall, ...base.center },
         ...base.minerals.map(point => ({ kind: "Unit", id: "MineralField", ...point })),
