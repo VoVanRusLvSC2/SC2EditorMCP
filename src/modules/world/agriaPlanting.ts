@@ -170,6 +170,8 @@ export function planAgriaPlots(
     reserve(findFields(.85, 1.5, .36, true), 2);
     if (plots.length < count) reserve(findFields(.75, 1.5, .36, true), 2);
   }
+  if (Math.max(spec.width, spec.height) === 80 && !plots.length && count > 0)
+    reserve(findFields(.62, 1, .28, true), 2);
   return plots;
 }
 

@@ -17,7 +17,7 @@ import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { parseState } from "../modules/terrain/operations.js";
 import { placeRegionalBaseScenes } from "../modules/world/regionalBaseScenes.js";
-import { poolOverlaps } from "../modules/world/campaignPools.js";
+import { basinWaterHeight, poolOverlaps, poolWaterAreas } from "../modules/world/campaignPools.js";
 import { farmClearance } from "../modules/world/agriaPlanting.js";
 import { paintRegionalRouteYard } from "../modules/world/regionalYards.js";
 import type { DecorModel } from "../modules/placement/decorPalette.js";
@@ -240,9 +240,10 @@ test("a compact mission lengthens narrow basins without moving its high-ground b
       }
     }
   }
+  await verifyCompactShore(draft, 18473, sets, 527);
 });
 
-test("an 88-cell volcanic mission keeps both basins and all five ramp landings", async () => {
+test("80- and 88-cell volcanic missions keep both basins and all five ramp landings", async () => {
   const draft = worldIntent.parse({
     version: 1, name: "Narrow volcanic valley", mode: "mission", width: 88, height: 88,
     fortifiedBases: true, decorTarget: 297, starts: ["Command"], objective: "PressureStation",
@@ -284,7 +285,45 @@ test("an 88-cell volcanic mission keeps both basins and all five ramp landings",
       assert.equal(state.visibility.raw(gate.landing.x, gate.landing.y) & 5, 0);
     }
   }
+  await verifyCompactShore(draft, 419027, sets, 245);
 });
+
+async function verifyCompactShore(draft: ReturnType<typeof worldIntent.parse>, seed: number, sets: TerrainSet[],
+  decorTarget: number) {
+  const playableBounds = { left: 8, bottom: 8, right: 72, top: 72 };
+  const { layout, spec, structures } = await compileWorldIntent({
+    ...draft, width: 80, height: 80, playableBounds, decorTarget,
+  }, seed, sets);
+  assert.deepEqual(spec.playableBounds, playableBounds);
+  const { pools } = structures;
+  assert.equal(pools.length, 2);
+  if (spec.zones[0].tileSet === "Agria")
+    assert.ok(layout.farmPlots?.some(plot => plot.bed && plot.access));
+  assert.ok(pools[0].bounds.minY < playableBounds.bottom || pools[1].bounds.maxY > playableBounds.top);
+  assert.ok(pools.every(({ bounds }) => bounds.minX >= 5 && bounds.minY >= 5 &&
+    bounds.maxX <= 75 && bounds.maxY <= 75));
+  const landscape = await loadCampaignLandscape(spec, layout, sets, structures);
+  const surface = compileWorldSurface(spec, layout, sets, landscape, structures);
+  const state = parseState(surface.files);
+  assert.ok(surface.defense && state.visibility);
+  assert.deepEqual(surface.defense.bases.map(base => base.gates.length), [2, 2, 1]);
+  for (const base of surface.defense.bases) for (const { landing, top } of base.gates) {
+    assert.equal(state.heights.mask(landing.x, landing.y) & 255, 1);
+    assert.equal(state.heights.mask(top.x, top.y) & 255, 2);
+    assert.equal(state.visibility.raw(landing.x, landing.y) & 5, 0);
+  }
+  const tiles = poolWaterAreas(pools, spec.width, spec.height);
+  const wet = [0, 0];
+  for (let y = playableBounds.bottom; y <= playableBounds.top; y++)
+    for (let x = playableBounds.left; x <= playableBounds.right; x++) {
+      const point = { x, y };
+      if (state.heights.z(x, y) >= basinWaterHeight || !tiles.some(tile => areaDistance(tile, point) >= 0)) continue;
+      assert.ok(layout.routes.every(route => routeEdgeDistance(point, route) >= 0));
+      const index = pools.findIndex(pool => areaDistance(pool.outline!, point) >= 0);
+      if (index >= 0) wet[index]++;
+    }
+  assert.ok(wet.every(count => count >= 32));
+}
 
 test("Agria reference dressing favors local vegetation and grounded generic details", async () => {
   const evidence = await readDecorEvidence();

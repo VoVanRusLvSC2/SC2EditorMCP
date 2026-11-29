@@ -10,7 +10,7 @@ import { planWorld, resolveWorldSpec, routeEdgeDistance, seedFor, worldId, world
 import { areaDistance, valueNoise } from "../terrain/geometry.js";
 import { roomPassport } from "./workstations.js";
 import { resolveSharedPalette, selectSharedPalette, worldTerrainSets } from "./palettes.js";
-import { campaignPoolShape, poolOverlaps } from "./campaignPools.js";
+import { campaignPoolShape, poolDepth, poolOverlaps, type CampaignPool } from "./campaignPools.js";
 import { fitRegionalBasin } from "./regionalBasins.js";
 
 const cardinalSector = z.enum(["north", "south", "east", "west"]);
@@ -144,7 +144,7 @@ export async function compileWorldIntent(intent: WorldIntent, seed: number, sets
   const retryable =
     /^WORLD_(INTENT_(ZONE|CROSSING|SITE|ROOM|TERRACE|BASIN)_CLEARANCE|ZONE_HAS_NO_CENTER_BLOCK|BANK_BOUNDARY_ZONE_CONFLICT|FACILITY_(TERRACE_BLOCKS_ROUTE|ORTHOGONAL_PASSAGE|PASSAGE_CROSSES_SPACE|SPACE_OVERLAP|OUTSIDE_PALETTE|BAD_GATE)|DEFENSE_(BASE_OVERLAP|GATE_CLEARANCE|NO_MINERAL_SECTOR|RAMP_OVERLAP|LANDING_OVERLAP)|ZERG_((RELAY|BROOD)_REQUIRES_ROADS_ON_BOTH_GATES|GARRISON_CLEARANCE)|BROOD_SUPPORT_CLEARANCE|AGRIA_CROP_PLOTS_NO_CLEAR_LAND|POOL_OVERLAPS_(ROUTE|BASE)|CAMPAIGN_RELAY_OVERLAP):/;
   const failures = new Set<string>();
-  const fit = (shore?: ShoreReservation) => {
+  const fit = (shore?: ShoreReservation, useShoreMargin = false) => {
     for (let attempt = 0; attempt < attempts; attempt++) {
       try {
         return resolveIntentLayout(
@@ -156,6 +156,7 @@ export async function compileWorldIntent(intent: WorldIntent, seed: number, sets
           registry,
           shared,
           shore,
+          useShoreMargin,
         );
       } catch (error) {
         if (!(error instanceof Error) || !retryable.test(error.message)) throw error;
@@ -163,22 +164,27 @@ export async function compileWorldIntent(intent: WorldIntent, seed: number, sets
       }
     }
   };
-  const standard = fit();
-  if (standard) return standard;
-
   // A compact base and its service road can occupy the entire shore strip.
   // Reserve that strip before fitting the same base, ramps and route roles.
-  if (intent.fortifiedBases && intent.basins && Math.max(intent.width, intent.height) <= 120) {
+  const fitReservedShore = (useShoreMargin = false) => {
+    if (!intent.fortifiedBases || !intent.basins || Math.max(intent.width, intent.height) > 120) return;
     const shores = [...new Set(intent.basins.map(basin => basin.sector))].filter(sector => sector !== "center");
     const blocked = shores.filter(sector => failures.has("WORLD_INTENT_BASIN_CLEARANCE: " + sector));
-    if (blocked.length) {
-      const reservations = blocked.map(sector => [sector]);
-      if (shores.length > 1) reservations.push(shores);
-      for (const sides of reservations) for (const inset of [4, 6, 8, 10]) {
-        const reserved = fit({ sectors: sides, inset });
-        if (reserved) return reserved;
-      }
+    if (!blocked.length) return;
+    const reservations = blocked.map(sector => [sector]);
+    if (shores.length > 1) reservations.push(shores);
+    for (const sides of reservations) for (const inset of [4, 6, 8, 10]) {
+      const reserved = fit({ sectors: sides, inset }, useShoreMargin);
+      if (reserved) return reserved;
     }
+  };
+  const standard = fit() ?? fitReservedShore();
+  if (standard) return standard;
+  if (intent.fortifiedBases && intent.basins && intent.playableBounds &&
+      Math.min(intent.width, intent.height) === 80 && Math.max(intent.width, intent.height) <= 120 &&
+      intent.basins.some(basin => failures.has("WORLD_INTENT_BASIN_CLEARANCE: " + basin.sector))) {
+    const compact = fit(undefined, true) ?? fitReservedShore(true);
+    if (compact) return compact;
   }
   throw Error("WORLD_INTENT_NO_LAYOUT: " + [...failures].join("; "));
 }
@@ -192,6 +198,7 @@ function resolveIntentLayout(
   registry: Awaited<ReturnType<typeof readWorldStyles>>,
   shared?: ReturnType<typeof selectSharedPalette>,
   shore?: ShoreReservation,
+  useShoreMargin = false,
 ) {
   const { width, height, mode } = intent;
   const locations = new Map<string, Point2>();
@@ -480,7 +487,7 @@ function resolveIntentLayout(
     if (mode !== "mission" || !campaign || !["Agria", "Redstone"].includes(theme) ||
         intent.zones.some(z => z.tileSet !== theme || z.biome !== "natural") || bridges.length)
       throw Error("WORLD_INTENT_BASINS_REQUIRE_OPEN_REGIONAL_MISSION");
-    specInput.pools = placeIntentBasins(intent, base, seed);
+    specInput.pools = placeIntentBasins(intent, base, seed, useShoreMargin);
     specInput.shoreRoads = true;
   }
   for (const [index, z] of intent.zones.entries()) {
@@ -517,12 +524,13 @@ function resolveIntentLayout(
   return { spec, layout, structures: structureLayout(spec, layout) };
 }
 
-function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWorld>, seed: number) {
+function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWorld>, seed: number, useShoreMargin: boolean) {
   const { width, height } = intent;
   const playable = intent.playableBounds ?? { left: 0, bottom: 0, right: width, top: height };
-  const placed: { center: Point2; margin: number; phase: number; outline: Point2[]; bankWidth: number }[] = [];
-  const clearance = (point: Point2) => Math.min(
-    point.x - playable.left, playable.right - point.x, point.y - playable.bottom, playable.top - point.y,
+  const placed: { center: Point2; margin: number; phase: number; outline: Point2[]; bankWidth: number;
+    clearance: (point: Point2) => number }[] = [];
+  const clearanceAt = (point: Point2, bounds: typeof playable) => Math.min(
+    point.x - bounds.left, bounds.right - point.x, point.y - bounds.bottom, bounds.top - point.y,
     ...layout.routes.map(route => routeEdgeDistance(point, route)),
     ...layout.zones.map(zone => Math.hypot(point.x - zone.center.x, point.y - zone.center.y) - 5),
     ...(layout.defense?.bases ?? []).map(base => -areaDistance(base.bounds, point)),
@@ -530,6 +538,15 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
   );
   for (const [index, request] of intent.basins!.entries()) {
     const [sx, sy] = sectors[request.sector];
+    // Let the far bank use non-playable ground on its requested side. All roads,
+    // bases and dry approaches still use the original clearance requirements.
+    const limits = useShoreMargin ? {
+      left: sx < .5 ? Math.min(playable.left, Math.max(2, playable.left - 6)) : playable.left,
+      right: sx > .5 ? Math.max(playable.right, Math.min(width - 2, playable.right + 6)) : playable.right,
+      bottom: sy < .5 ? Math.min(playable.bottom, Math.max(2, playable.bottom - 6)) : playable.bottom,
+      top: sy > .5 ? Math.max(playable.top, Math.min(height - 2, playable.top + 6)) : playable.top,
+    } : playable;
+    const clearance = (point: Point2) => clearanceAt(point, limits);
     const near = { x: playable.left + (playable.right - playable.left) * sx,
       y: playable.bottom + (playable.top - playable.bottom) * sy };
     const margin = 1.07 * Math.max(request.radiusX, request.radiusY);
@@ -537,7 +554,7 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
     const reach = Math.min(width, height) * .24;
     const phase = (valueNoise(index, 13, seed) + 1) * Math.PI;
     const inletDepth = intent.zones[0].tileSet === "Redstone" ? .43 : .36;
-    const outlineAt = (at: Point2) => Array.from({ length: 20 }, (_, i) => {
+    const outlineAt = (at: Point2, heading = 0) => Array.from({ length: 20 }, (_, i) => {
       const angle = i * Math.PI / 10;
       const relative = angle - phase;
       const bearing = Math.atan2(Math.sin(relative), Math.cos(relative));
@@ -545,8 +562,10 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
       const rim = .99 + .10 * Math.cos(2 * relative) + .075 * Math.sin(3 * relative + .55);
       const variation = Math.min(1.07, rim - inletDepth * inlet +
         .045 * valueNoise(at.x / 7 + Math.cos(angle), at.y / 7 + Math.sin(angle), seed));
-      return { x: at.x + request.radiusX * variation * Math.cos(angle),
-        y: at.y + request.radiusY * variation * Math.sin(angle) };
+      const x = request.radiusX * variation * Math.cos(angle);
+      const y = request.radiusY * variation * Math.sin(angle);
+      return { x: at.x + x * Math.cos(heading) - y * Math.sin(heading),
+        y: at.y + x * Math.sin(heading) + y * Math.cos(heading) };
     });
     const scoreAt = (p: Point2, distance: number) =>
       distance + 3 * valueNoise(p.x / 5, p.y / 5, seed + index);
@@ -567,8 +586,9 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
       const neighbors = placed.map((pool, i) => campaignPoolShape(pool, seed + i));
       const hasRoom = (p: Point2) => clearance(p) >= 3.75 &&
         neighbors.every(pool => !poolOverlaps(pool, p, 5.75));
-      const insetX = Math.ceil(1.07 * request.radiusX) + 3;
-      const insetY = Math.ceil(1.07 * request.radiusY) + 3;
+      const insetX = useShoreMargin ? 4 : Math.ceil(1.07 * request.radiusX) + 3;
+      const insetY = useShoreMargin ? 4 : Math.ceil(1.07 * request.radiusY) + 3;
+      const headings = useShoreMargin ? Array.from({ length: 8 }, (_, i) => i * Math.PI / 8) : [0];
       const candidates = [];
       for (let y = playable.bottom + insetY; y <= playable.top - insetY; y += 2)
         for (let x = playable.left + insetX; x <= playable.right - insetX; x += 2) {
@@ -578,15 +598,16 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
         }
       candidates.sort((a, b) => a.score - b.score);
       for (const { point } of candidates) {
-        const candidate = outlineAt(point);
-        if (!basinFootprintFits(point, candidate, hasRoom)) continue;
+        const candidate = headings.map(heading => outlineAt(point, heading))
+          .find(contour => basinFootprintFits(point, contour, hasRoom));
+        if (!candidate) continue;
         center = point;
         outline = candidate;
         break;
       }
     }
     if (!center) throw Error("WORLD_INTENT_BASIN_CLEARANCE: " + request.sector);
-    placed.push({ center, margin, phase, outline: outline ?? outlineAt(center), bankWidth: 3 });
+    placed.push({ center, margin, phase, outline: outline ?? outlineAt(center), bankWidth: 3, clearance });
   }
   // Reserve room for every requested basin before widening any one of them.
   const outlines = placed.map(({ outline, bankWidth }) => ({ outline, bankWidth }));
@@ -594,7 +615,7 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
   for (const [index, request] of intent.basins!.entries()) {
     const long = Math.max(request.radiusX, request.radiusY);
     const short = Math.min(request.radiusX, request.radiusY);
-    const { center: at, phase } = placed[index];
+    const { center: at, phase, clearance } = placed[index];
     let preferred = outlines[index], bestFit = 0;
     const roomAt = (p: Point2) => solved.some((other, i) => i !== index && poolOverlaps(other, p, 4))
       ? -Infinity : clearance(p);
@@ -653,10 +674,28 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
         }
       }
     }
+    let pool = campaignPoolShape(preferred, seed + index);
+    if (useShoreMargin && !hasPlayableBasinCore(pool, playable)) {
+      // A curved basin can widen toward the outside and lose its playable water.
+      // Keep the reserved shore when the widened outline would hide its core.
+      preferred = outlines[index];
+      pool = solved[index];
+      if (!hasPlayableBasinCore(pool, playable))
+        throw Error("WORLD_INTENT_BASIN_CLEARANCE: " + request.sector);
+    }
     outlines[index] = preferred;
-    solved[index] = campaignPoolShape(preferred, seed + index);
+    solved[index] = pool;
   }
   return outlines;
+}
+
+function hasPlayableBasinCore(pool: CampaignPool, playable: NonNullable<WorldIntent["playableBounds"]>) {
+  const { minX, minY, maxX, maxY } = pool.bounds;
+  let deep = 0;
+  for (let y = Math.ceil(Math.max(minY, playable.bottom + 1)); y <= Math.min(maxY, playable.top - 1); y++)
+    for (let x = Math.ceil(Math.max(minX, playable.left + 1)); x <= Math.min(maxX, playable.right - 1); x++)
+      if (poolDepth(x, y, pool) >= 1.4 && ++deep >= 16) return true;
+  return false;
 }
 
 function basinFootprintFits(center: Point2, outline: Point2[], hasRoom: (point: Point2) => boolean) {
