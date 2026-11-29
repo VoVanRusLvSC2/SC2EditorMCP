@@ -91,7 +91,7 @@ test("a regional brief fits a seeded basin between roads and preserves its base 
   assert.deepEqual((await compileWorldIntent(draft, 315, [set])).spec.pools, spec.pools);
 });
 
-test("a compact mission fits narrow basins without moving its high-ground bases or flooding routes", async () => {
+test("a compact mission lengthens narrow basins without moving its high-ground bases or flooding routes", async () => {
   const draft = worldIntent.parse({
     version: 1, name: "Mill country", mode: "mission", width: 120, height: 120,
     decorTarget: 600,
@@ -137,12 +137,13 @@ test("a compact mission fits narrow basins without moving its high-ground bases 
     assert.ok(pool.radiusX >= 9 && pool.radiusY >= 4 && pool.radiusX > 1.7 * pool.radiusY);
     assert.ok(pool.outline?.points.every(point => layout.routes.every(route => routeEdgeDistance(point, route) >= 3)));
   }
+  assert.ok(structures.pools.every(pool => pool.outline?.points.length === 32 && pool.radiusX >= 14));
   const campaign = await loadCampaignLandscape(spec, layout, sets);
   const surface = compileWorldSurface(spec, layout, sets, campaign);
   const state = parseState(surface.files);
   const palette = { resolve: async ({ id }: { id: string }) => {
     const scale = id === "WindTurbine" ? 2 : id === "Garage" ? 1.4 : .6;
-    return { actor: { id }, measured: { measurement: {
+    return { actor: { id }, footprint: id === "Garage" ? ["FootprintDoodad3x3"] : [], measured: { measurement: {
       bounds: { min: [-scale, -scale, 0], max: [scale, scale, scale * 2] },
     } } } as DecorModel;
   } };
@@ -165,6 +166,16 @@ test("a compact mission fits narrow basins without moving its high-ground bases 
   assert.ok(Math.abs(state.heights.sample(routeLandmark.entrance).height -
     state.heights.sample(routeLandmark.join).height) < .68);
   assert.ok(routeLandmark.reservations.every(reservation => result.reservations.includes(reservation)));
+  const sameApproach = await placeRegionalBaseScenes(surface.defense!.bases, spec, layout, state, structures, palette,
+    [{ ...routeLandmark.join, radius: 2, passage: true }]);
+  assert.deepEqual(sameApproach.routeLandmark?.entrance, routeLandmark.entrance);
+  const wideFootprint = await placeRegionalBaseScenes(surface.defense!.bases, spec, layout, state, structures, {
+    async resolve(request) {
+      const model = await palette.resolve({ id: request.id! });
+      return request.id === "Garage" ? { ...model, footprint: ["FootprintDoodad32x4"] } : model;
+    },
+  }, []);
+  assert.equal(wideFootprint.routeLandmark?.members[0].catalogId, "WindTurbine");
   const heightBefore = Buffer.from(state.sources.get("t3HeightMap")!);
   const yard = paintRegionalRouteYard(routeLandmark, spec, layout, state, structures, surface.textureBanks);
   assert.equal(yard?.finish, "AgriaConcrete");

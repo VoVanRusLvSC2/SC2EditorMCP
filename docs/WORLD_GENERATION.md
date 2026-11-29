@@ -207,9 +207,10 @@ its changed texels, material weights and placed markings in `regionalBaseYards`.
 
 Compact Agria and Redstone briefs can also fit a rural workshop or an ore
 transfer station beside a central road junction. The build tests measured
-model footprints against the roads, cliff levels, ramps, pools, farm plots,
-and mission sites. The surface under the fitted group follows its footprint
-with a weathered shoulder. A level approach joins the yard to the road
+model bounds and stock rectangular pathing footprints against the roads,
+cliff levels, ramps, pools, farm plots and mission sites. The surface under
+the fitted group follows its footprint with a weathered shoulder. A level
+approach joins the yard to the road
 where its full width clears the cliff rim and existing scenery. The archive
 receipt records the group and its painted ground in `regionalRouteLandmark`
 and `regionalRouteYard`.
@@ -671,6 +672,11 @@ checks before the existing dispersed fallback is used.
   across the shorter side, an elongated basin can fit a tight site by checking
   its actual shoreline and interior with a dry margin around them. The fitted
   outline controls the bed, liquid and shore dressing.
+  Compact fortified briefs with elongated basins can rotate and extend these
+  outlines within the reserved terrain. Agria favors wide bends and wetland
+  coves. Redstone uses narrower throats between wider lava lobes. The planner
+  tests the full outline and interior against the roads, bases and adjacent
+  basins before accepting either profile.
   The intent also enables `shoreRoads`. When the bank has room for the road at
   its widest point, one stretch can bend along it while keeping junctions and
   native ramp approaches in place. Plan, skeleton and build receipts identify

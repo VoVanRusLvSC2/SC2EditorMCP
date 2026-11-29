@@ -11,7 +11,7 @@ import { farmClearance } from "./agriaPlanting.js";
 import { poolOverlaps } from "./campaignPools.js";
 
 type Base = ReturnType<typeof planDefenseLayout>["bases"][number];
-type Reservation = Point2 & { radius: number };
+type Reservation = Point2 & { radius: number; passage?: true };
 type Recipe = { role: string; slots: readonly (readonly string[])[]; scale: number; loose?: boolean; focal?: boolean };
 type Request = Recipe & { near: Point2; heading: number; ramp?: boolean };
 
@@ -85,6 +85,8 @@ const fieldWorkshop: Recipe[] = [
 const oreTransfer: Recipe[] = [
   { role: "ore_transfer", scale: 1, focal: true,
     slots: [["MarSaraConveyorBelt"], ["MiningBot", "MiningBotWrecked"], ["Crate"], ["SpacePlatformCautionLights"]] },
+  { role: "ore_transfer", scale: 1, focal: true,
+    slots: [["MarSaraConveyorBelt"], ["Crate"], ["SpacePlatformCautionLights"]] },
   { role: "ore_transfer", scale: 1.06, focal: true,
     slots: [["MiningBot", "MiningBotWrecked"], ["SupplyTanks", "PipesSmallLong"], ["SpacePlatformCautionLights", "Crate"]] },
   { role: "ore_transfer", scale: 1.1, focal: true,
@@ -133,7 +135,10 @@ async function resolveRecipe(recipe: Recipe, resolve: (id: string) => Promise<De
       const { min, max } = model.measured.measurement.bounds;
       const span = Math.min(max[0] - min[0], max[1] - min[1]);
       if (!Number.isFinite(span) || span <= .01) continue;
-      members.push({ id: model.actor.id, min, max });
+      const fixedFootprint = model.footprint?.map(id => /^FootprintDoodad(\d{1,2})x(\d{1,2})$/i.exec(id))
+        .find(match => match && Number(match[1]) > 0 && Number(match[2]) > 0);
+      const pathing = fixedFootprint && { x: Number(fixedFootprint[1]) / 2, y: Number(fixedFootprint[2]) / 2 };
+      members.push({ id: model.actor.id, min, max, pathing });
       break;
     }
     if (index === 0 && recipe.focal && !members.length) return [];
@@ -159,7 +164,7 @@ function placeMembers(models: Measured, request: Request, anchor: Point2, angle:
     y += rowDepth + gap;
     let x = -(row.reduce((sum, i) => sum + widths[i], 0) + gap * (row.length - 1)) / 2;
     return row.map(index => {
-      const { id, min, max } = models[index];
+      const { id, min, max, pathing } = models[index];
       const jitter = ((seed >>> (index * 5)) & 31) / 31 - .5;
       const center = worldPoint(anchor, angle, x + widths[index] / 2, across + (request.loose ? jitter * 1.3 : 0));
       x += widths[index] + gap;
@@ -168,20 +173,20 @@ function placeMembers(models: Measured, request: Request, anchor: Point2, angle:
       const position = worldPoint(center, rotation, -(minX + maxX) / 2, -(minY + maxY) / 2);
       const corners = [minX, maxX].flatMap(x => [minY, maxY].map(y => worldPoint(position, rotation, x, y)));
       return { catalogId: id, scale, variation: 0, position, rotation, center, corners,
-        halfWidth: widths[index] / 2, halfDepth: depths[index] / 2 };
+        halfWidth: widths[index] / 2, halfDepth: depths[index] / 2, pathing };
     });
   });
 }
 
 type Candidate = ReturnType<typeof placeMembers>[number];
 
-function hitsReserved(member: Candidate, other: Reservation) {
+function hitsReserved(member: Pick<Candidate, "center" | "rotation" | "halfWidth" | "halfDepth">, other: Reservation) {
   const { x, y } = worldPoint({ x: 0, y: 0 }, -member.rotation, other.x - member.center.x, other.y - member.center.y);
   return Math.hypot(Math.max(0, Math.abs(x) - member.halfWidth),
     Math.max(0, Math.abs(y) - member.halfDepth)) < other.radius + .2;
 }
 
-function terrainSamples(member: Candidate) {
+function terrainSamples(member: Pick<Candidate, "center" | "rotation" | "halfWidth" | "halfDepth" | "position">) {
   const { center, rotation, halfWidth, halfDepth } = member;
   const columns = Math.max(1, Math.ceil(halfWidth * 2)), rows = Math.max(1, Math.ceil(halfDepth * 2));
   const points = [member.position, center];
@@ -192,6 +197,14 @@ function terrainSamples(member: Candidate) {
     }
   }
   return points;
+}
+
+function fixedPathingShape(member: Candidate) {
+  if (!member.pathing) return;
+  // The campaign conveyor's stock footprint remains aligned to the world grid
+  // in game when its visible model is scaled or rotated.
+  return { center: member.position, position: member.position, rotation: 0,
+    halfWidth: member.pathing.x + .25, halfDepth: member.pathing.y + .25 };
 }
 
 const placementOf = ({ catalogId, position, rotation, scale, variation }: Candidate) =>
@@ -279,6 +292,7 @@ async function placeRouteLandmark(
     .sort((a, b) => distance(a.center, center) - distance(b.center, center))[0];
   if (!hub) return;
   const nearHub = (road: typeof roads[number]) => road.from === hub.id || road.to === hub.id;
+  const searchRadius = theme === "Redstone" ? .48 * Math.min(spec.width, spec.height) : 31;
   const gates = bases.flatMap(base => base.gates);
   const farms = layout.farmPlots ?? [];
   const dryGround = (p: Point2) => {
@@ -298,7 +312,7 @@ async function placeRouteLandmark(
       const segment = road.segments.find(s => s.offset + s.length >= along)!;
       const heading = Math.atan2(segment.dy, segment.dx);
       const join = worldPoint(segment.from, heading, along - segment.offset, 0);
-      if (distance(join, hub.center) > 31) continue;
+      if (distance(join, hub.center) > searchRadius) continue;
       for (const lateral of [5.2, -5.2, 6.2, -6.2, 7.3, -7.3, 8.5, -8.5, 10, -10, 11.5, -11.5, 13, -13, 15, -15]) {
         const anchor = worldPoint(join, heading, 0, lateral);
         if (!dryGround(anchor) || occupied.some(p => distance(p, anchor) < p.radius + 1.1)) continue;
@@ -310,6 +324,7 @@ async function placeRouteLandmark(
           const edge = worldPoint(p, heading, offset, 0);
           const grade = state.heights.sample(edge);
           return !grade.mask || grade.slope > .39 || Math.abs(grade.height - sample.height) > .68 ||
+            ((state.visibility?.raw(Math.floor(edge.x), Math.floor(edge.y)) ?? 0) & 5) !== 0 ||
             riverDepth(edge.x, edge.y, structures) > .08 ||
             farms.some(plot => farmClearance(plot, edge) < 0);
         }))) continue;
@@ -338,14 +353,16 @@ async function placeRouteLandmark(
           return ground.mask === sample.mask && ground.slope <= .39 &&
             Math.abs(sample.height - ground.height) <= .82;
         };
-        if (members.some((member, index) => occupied.some(other => hitsReserved(member, other)) ||
-            members.slice(0, index).some(other => measuredFootprintsIntersect(member.corners, other.corners)) ||
-            !terrainSamples(member).every(clears))) continue;
-        const obstacle = access.findIndex(p => members.some(member => hitsReserved(member, { ...p, radius: .7 })));
+        const clearance = [...members, ...members.flatMap(member => fixedPathingShape(member) ?? [])];
+        if (clearance.some(member => occupied.some(other => hitsReserved(member, other)) ||
+            !terrainSamples(member).every(clears)) ||
+            members.some((member, index) =>
+              members.slice(0, index).some(other => measuredFootprintsIntersect(member.corners, other.corners)))) continue;
+        const obstacle = access.findIndex(p => clearance.some(member => hitsReserved(member, { ...p, radius: .7 })));
         const driveway = obstacle < 0 ? access : access.slice(0, obstacle);
         const entrance = driveway.at(-1);
         if (!entrance || routeEdgeDistance(entrance, road) < .6 ||
-            driveway.some(p => occupied.some(other => distance(p, other) < other.radius + .7))) continue;
+            driveway.some(p => occupied.some(other => !other.passage && distance(p, other) < other.radius + .7))) continue;
         const verge = driveway.filter(p => routeEdgeDistance(p, road) > .5).map(p => ({ ...p, radius: .9 }));
         return { zone: hub.id, role: recipe.role, anchor, join, entrance, road: { from: road.from, to: road.to },
           footprint: members.flatMap(member => member.corners),

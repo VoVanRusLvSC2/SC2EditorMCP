@@ -11,6 +11,7 @@ import { areaDistance, valueNoise } from "../terrain/geometry.js";
 import { roomPassport } from "./workstations.js";
 import { resolveSharedPalette, selectSharedPalette, worldTerrainSets } from "./palettes.js";
 import { campaignPoolShape, poolOverlaps } from "./campaignPools.js";
+import { fitRegionalBasin } from "./regionalBasins.js";
 
 const cardinalSector = z.enum(["north", "south", "east", "west"]);
 const sector = z.enum([...cardinalSector.options, "northeast", "northwest", "southeast", "southwest", "center"]);
@@ -566,11 +567,17 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
     const short = Math.min(request.radiusX, request.radiusY);
     const { center: at, phase } = placed[index];
     let preferred = outlines[index], bestFit = 0;
-    if (short >= 6 && Math.min(width, height) >= 96) {
+    const roomAt = (p: Point2) => solved.some((other, i) => i !== index && poolOverlaps(other, p, 4))
+      ? -Infinity : clearance(p);
+    const theme = intent.zones[0].tileSet === "Redstone" ? "Redstone" : "Agria";
+    const regional = intent.fortifiedBases && Math.max(width, height) <= 120 && Math.min(width, height) >= 80 &&
+      long / short >= 1.6 && short <= 7.5 &&
+      fitRegionalBasin(theme, at, roomAt, long, short, phase, seed, index);
+    if (regional) {
+      preferred = regional;
+    } else if (short >= 6 && Math.min(width, height) >= 96) {
       const longitudinal = index % 2 === 0;
       const count = long >= 11 ? 32 : 24;
-      const roomAt = (p: Point2) => solved.some((other, i) => i !== index && poolOverlaps(other, p, 4))
-        ? -Infinity : clearance(p);
       for (let direction = 0; direction < 12; direction++) {
         const angle = phase + direction * Math.PI / 6;
         const dx = Math.cos(angle), dy = Math.sin(angle);

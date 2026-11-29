@@ -52,7 +52,7 @@ import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkin
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 96;
+const generatorVersion = 100;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -525,7 +525,7 @@ export class WorldWorkspace {
         }
       }
       const miningOrders: ReturnType<typeof assignMinerals> = [];
-      const defenseReserved: {x:number;y:number;radius:number}[]=[];
+      const defenseReserved: { x: number; y: number; radius: number; passage?: true }[] = [];
       const captureSites = new Set(layout.campaignRelays?.filter(relay => relay.captureGarrison).map(relay => relay.id));
       const garrisonDefenders = new Map<string, { objectId: number; catalogId: string; position: Point2 }[]>();
       let regionalHeadquarters: number | undefined;
@@ -541,7 +541,11 @@ export class WorldWorkspace {
         for (const p of fields) {
           defenseReserved.push({...p,radius:1.6},{x:(p.x+b.center.x)/2,y:(p.y+b.center.y)/2,radius:2.0});
         }
-        for (const g of b.gates) defenseReserved.push({...g.center,radius:4},{...g.landing,radius:3},{...g.top,radius:3});
+        for (const gate of b.gates) defenseReserved.push(
+          { ...gate.center, radius: 4, passage: true },
+          { ...gate.landing, radius: 3, passage: true },
+          { ...gate.top, radius: 3, passage: true },
+        );
         const guards: { objectId: number; catalogId: string; position: Point2 }[] = [];
         for (const s of b.support) {
           const objectId = addGroundUnit(s.id, s.neutral ? 0 : owner, s.position);
