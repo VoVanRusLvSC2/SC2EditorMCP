@@ -11,9 +11,9 @@ import { marsaraSiteRole } from "./marsaraArt.js";
 import { worldFacility } from "./facility.js";
 import { doodadTintSchema } from "../placement/decorationSchemas.js";
 import { sharedTerrainId } from "./palettes.js";
-import { planAgriaPlots } from "./agriaPlanting.js";
+import { agriaFarmTarget, planAgriaPlots, type FarmPlot } from "./agriaPlanting.js";
 import { fitShoreRoad } from "./shoreRoad.js";
-import { fitRegionalMassif } from "./regionalMassif.js";
+import { fitMassifAroundFields, fitRegionalMassif } from "./regionalMassif.js";
 import type { Point2 } from "../terrain/types.js";
 
 export const worldId = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
@@ -746,6 +746,11 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
     if (defense) defense.roads[road].points = points;
     shoreRoad = { from, to, basin, before, after, offset };
   }
+  const regionalFields = fitRegionalTerrain && !!defense && spec.landscape === "campaign" &&
+    !spec.stages && !spec.sharedPalette && !spec.fortifiedAccess && (spec.decorTarget ?? 0) >= 460 &&
+    zones.every(zone => zone.tileSet === "Agria" && zone.biome === "natural" && !zone.composition) &&
+    resolvedRoutes.every(route => route.kind === "road" || route.kind === "passage");
+  const baseAreas = defense?.bases.map(base => base.bounds) ?? [];
   const massifFit = fitRegionalTerrain && defense && spec.shoreRoads &&
     !spec.stages && !spec.sharedPalette && !spec.fortifiedAccess && Math.max(spec.width, spec.height) <= 120 &&
     ["Agria", "Redstone"].includes(zones[0].tileSet) &&
@@ -756,23 +761,35 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
       maxX: bounds.right, maxY: bounds.top }, defense.bases, zones.map(zone => zone.center),
       seedFor(spec.seed, "regional massif"), shore ? shore.road : undefined);
   let regionalMassif;
+  let farmPlots: FarmPlot[] | undefined;
   if (massifFit && defense) {
     const { road, points, junction, ...fit } = massifFit;
-    const { from, to } = resolvedRoutes[road];
-    Object.assign(resolvedRoutes[road], measureRoute(points));
+    const approach = resolvedRoutes[road];
+    const { from, to } = approach;
+    const bent = measureRoute(points);
+    if (regionalFields) {
+      const fieldRoads = resolvedRoutes.map((route, index) => index === road ? { ...route, ...bent } : route);
+      farmPlots = planAgriaPlots(spec, zones, blocks, fieldRoads, pools, [...baseAreas, ...fit.rows], true);
+      if (farmPlots.length < agriaFarmTarget(spec)) {
+        const adapt = (fields: readonly FarmPlot[]) => fitMassifAroundFields(fit, approach, fields);
+        const fittedFields = planAgriaPlots(spec, zones, blocks, fieldRoads, pools, baseAreas, true,
+          fields => adapt(fields) !== undefined);
+        const adjusted = fittedFields.length > farmPlots.length && adapt(fittedFields);
+        if (adjusted) {
+          Object.assign(fit, adjusted);
+          farmPlots = fittedFields;
+        }
+      }
+    }
+    Object.assign(approach, bent);
     defense.roads[road].points = points;
     const shared = junction && resolvedRoutes[junction.road];
     regionalMassif = { from, to, ...fit,
       ...(junction && shared ? { junction: { at: junction.at, from: shared.from, to: shared.to } } : {}) };
   }
-  const regionalFields = fitRegionalTerrain && !!defense && spec.landscape === "campaign" &&
-    !spec.stages && !spec.sharedPalette && !spec.fortifiedAccess && (spec.decorTarget ?? 0) >= 460 &&
-    zones.every(zone => zone.tileSet === "Agria" && zone.biome === "natural" && !zone.composition) &&
-    resolvedRoutes.every(route => route.kind === "road" || route.kind === "passage");
-  const farmPlots = (regionalFields || zones.some(zone => zone.farmPlot))
-    ? planAgriaPlots(spec, zones, blocks, resolvedRoutes, pools,
-      [...(defense?.bases.map(base => base.bounds) ?? []), ...(regionalMassif?.rows ?? [])], regionalFields)
-    : undefined;
+  if (!farmPlots && (regionalFields || zones.some(zone => zone.farmPlot)))
+    farmPlots = planAgriaPlots(spec, zones, blocks, resolvedRoutes, pools,
+      [...baseAreas, ...(regionalMassif?.rows ?? [])], regionalFields);
   return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(farmPlots?.length ? { farmPlots } : {}),
     ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}), ...(shoreRoad ? { shoreRoad } : {}),
     ...(regionalMassif ? { regionalMassif } : {}) };

@@ -1,6 +1,7 @@
 import { areaDistance, cliffRowsFromCells, polylineDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { poolOverlaps, type CampaignPool } from "./campaignPools.js";
+import { farmClearance, type FarmPlot } from "./agriaPlanting.js";
 
 type Bounds = Extract<TerrainArea, { type: "rectangle" }>;
 type Road = { kind: string; points: Point2[]; width: number; trail?: { width: number }[] };
@@ -41,6 +42,25 @@ function connectedPlateau(cells: Point2[]) {
     if (tier.length > largest.length) largest = tier;
   }
   return largest;
+}
+
+export function fitMassifAroundFields(massif: { center: Point2; cells: number; rows: Bounds[] },
+  approach: Road, fields: readonly FarmPlot[],
+) {
+  const allowed: Point2[] = [];
+  for (const row of massif.rows) {
+    for (let y = row.minY + 1; y < row.maxY; y += 2) for (let x = row.minX + 1; x < row.maxX; x += 2) {
+      const p = { x, y };
+      if (fields.every(field => farmClearance(field, p) >= 2.45)) allowed.push(p);
+      else if (gap(p, massif.center) < 5.5) return;
+    }
+  }
+  const plateau = connectedPlateau(allowed);
+  if (plateau.length < Math.max(105, Math.ceil(massif.cells * .74)) ||
+      !plateau.some(p => gap(p, massif.center) < 1)) return;
+  const gained = plateau.filter(p => polylineDistance(p, approach.points) - lane(approach) < 3.5).length;
+  if (gained < 24) return;
+  return { cells: plateau.length, gained, rows: cliffRowsFromCells(plateau) };
 }
 
 export function fitRegionalMassif(roads: Road[], pools: CampaignPool[], playable: Bounds,

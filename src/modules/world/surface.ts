@@ -452,7 +452,8 @@ export function compileWorldSurface(
         },
       });
   const brief = worldDefenseBrief(spec, plan);
-  const defense = brief && planDefenseLayout(brief,(x,y)=>state.heights.mask(x,y)&255,plan.defense);
+  const defense = brief && planDefenseLayout(brief, terrainLevel, plan.defense,
+    fields.length ? point => fields.some(field => farmClearance(field, point) < 1.5) : undefined);
   const ridges = campaign && volcanic && plan.defense &&
     plan.zones.every(z => z.tileSet === "Redstone" && z.biome === "natural" && !z.composition) &&
     !structures.crossings.length && !structures.chambers.length && !structures.edges.length &&

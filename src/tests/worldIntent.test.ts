@@ -18,6 +18,7 @@ import { compileWorldSurface } from "../modules/world/surface.js";
 import { parseState } from "../modules/terrain/operations.js";
 import { placeRegionalBaseScenes } from "../modules/world/regionalBaseScenes.js";
 import { poolOverlaps } from "../modules/world/campaignPools.js";
+import { farmClearance } from "../modules/world/agriaPlanting.js";
 import { paintRegionalRouteYard } from "../modules/world/regionalYards.js";
 import type { DecorModel } from "../modules/placement/decorPalette.js";
 
@@ -203,6 +204,32 @@ test("a compact mission lengthens narrow basins without moving its high-ground b
   assert.equal(yard?.finish, "AgriaConcrete");
   assert.ok(yard.texels > 0 && yard.finishIncrease > 0 && yard.approachTexels > 0);
   assert.deepEqual(state.sources.get("t3HeightMap"), heightBefore);
+
+  const farmBrief = { ...draft, decorTarget: 1186 };
+  for (const [seed, minimumFields] of [[18473, 2], [18474, 4]]) {
+    const generated = await compileWorldIntent(farmBrief, seed, sets);
+    const farms = generated.layout.farmPlots ?? [];
+    assert.ok(farms.length >= minimumFields, "farm sites across seed " + seed);
+    const massif = generated.layout.regionalMassif;
+    assert.ok(massif && massif.cells >= 105);
+    for (const row of massif.rows) for (let x = row.minX + 1; x < row.maxX; x += 2)
+      for (const farm of farms)
+        assert.ok(farmClearance(farm, { x, y: row.minY + 1 }) >= 2.45);
+    const landscape = await loadCampaignLandscape(generated.spec, generated.layout, sets, generated.structures);
+    const terrain = parseState(compileWorldSurface(generated.spec, generated.layout, sets, landscape).files);
+    assert.ok(terrain.visibility);
+    for (const farm of farms) {
+      assert.ok(farm.access);
+      const { from, entrance } = farm.access;
+      const run = Math.ceil(Math.hypot(entrance.x - from.x, entrance.y - from.y));
+      for (let i = 0; i <= run; i++) {
+        const x = from.x + (entrance.x - from.x) * i / run;
+        const y = from.y + (entrance.y - from.y) * i / run;
+        assert.equal(terrain.heights.mask(Math.round(x), Math.round(y)) & 255, 1, "field access tier");
+        assert.equal(terrain.visibility.raw(Math.floor(x), Math.floor(y)) & 5, 0, "field access cliff flags");
+      }
+    }
+  }
 });
 
 test("Agria reference dressing favors local vegetation and grounded generic details", async () => {

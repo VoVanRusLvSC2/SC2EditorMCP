@@ -21,9 +21,18 @@ export type FarmPlot = CropPlot & {
   access?: { road: [string, string]; from: Point2; entrance: Point2 };
 };
 
+export function agriaFarmTarget(spec: WorldSpec) {
+  const { left, bottom, right, top } = spec.playableBounds ??
+    { left: 0, bottom: 0, right: spec.width, top: spec.height };
+  const areaPerField = spec.shoreRoads && Math.max(spec.width, spec.height) <= 120 ? 2700 : 3500;
+  return Math.min(7, Math.round((right - left) * (top - bottom) / areaPerField),
+    Math.floor((spec.decorTarget ?? 0) / 230));
+}
+
 export function planAgriaPlots(
   spec: WorldSpec, zones: FarmZone[], blocks: number[], roads: Road[],
   pools: CampaignPool[], bases: TerrainArea[], reserveFields = false,
+  canReserve?: (plots: readonly FarmPlot[]) => boolean,
 ): FarmPlot[] {
   const { left, bottom, right, top } = spec.playableBounds ??
     { left: 0, bottom: 0, right: spec.width, top: spec.height };
@@ -70,10 +79,7 @@ export function planAgriaPlots(
 
   const habitat = agriaHabitatSampler(spec, pools);
   const compact = Math.max(spec.width, spec.height) <= 120;
-  const cultivatedValley = compact && spec.shoreRoads;
-  const areaPerField = cultivatedValley ? 2700 : 3500;
-  const count = Math.min(7, Math.round((right - left) * (top - bottom) / areaPerField),
-    Math.floor((spec.decorTarget ?? 0) / 230));
+  const count = agriaFarmTarget(spec);
   const findFields = (scale: number, step: number, minimumClearing: number) => {
     const candidates: { plot: FarmPlot; rank: number }[] = [];
     const inset = scale === 1 ? 10 : 8;
@@ -131,6 +137,7 @@ export function planAgriaPlots(
       if (plots.some(other =>
         farmClearance(other, plot.center) < plot.radius + 2 ||
         farmClearance(plot, other.center) < other.radius + 2)) continue;
+      if (canReserve && !canReserve([...plots, plot])) continue;
       plots.push(plot);
     }
   };

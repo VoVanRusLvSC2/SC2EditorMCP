@@ -515,6 +515,7 @@ export function planDefenseLayout(
   brief: Brief,
   levelAt: (x: number, y: number) => number,
   skeleton = planDefenseSkeleton(brief),
+  protectedGround?: (point: Point2) => boolean,
 ) {
   const { bases, roads, access } = skeleton;
   const candidates: {
@@ -552,6 +553,13 @@ export function planDefenseLayout(
           )
         )
           continue;
+        if (protectedGround) {
+          let overlap = false;
+          for (let yy = area.minY - 1; yy <= area.maxY + 1 && !overlap; yy += 2)
+            for (let xx = area.minX - 1; xx <= area.maxX + 1 && !overlap; xx += 2)
+              overlap = protectedGround({ x: xx, y: yy });
+          if (overlap) continue;
+        }
         candidates.push({
           center: tip,
           area,

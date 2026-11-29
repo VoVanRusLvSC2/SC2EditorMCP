@@ -155,7 +155,8 @@ base approaches and any fitted shoreline road, limits the detour, and
 reserves the connected native cliff footprint before placing crop plots and
 objective yards. Roads bound for the same open site can meet outside it and
 share the final stretch. The skeleton and build receipts record the road,
-any junction, and the plateau brush rows as `regionalMassif`.
+any junction, and the plateau brush rows as `regionalMassif`. Late cliff
+spurs also leave the field beds and access lanes clear.
 Regional base decks keep a straight cliff shoulder beyond each native ramp
 cap before the deck turns or bevels. This preserves the visible ground beside
 the ramp and keeps the entrance at its planned location.
@@ -257,7 +258,10 @@ carry smaller crop parcels with
 their own road access and a feathered crop bed. The fitted valley style
 reserves more clearings for cultivation and plants closer rows within
 those beds while retaining the full road and base reservations. The tactical
-scheme draws the fitted crop-bed outlines. Where measured space permits,
+scheme draws the fitted crop-bed outlines. A shortage of farm sites can
+reshape the outer part of a fitted massif
+around the beds and their entrances. The massif must retain a connected
+center and sufficient area. Where measured space permits,
 a water tank or irrigation fixture marks the edge of the field
 access. Compact Redstone scenes
 fit broken rock edging and patches of talus against native cliff feet.
