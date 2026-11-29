@@ -1,12 +1,13 @@
 import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
-import { seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
+import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
 import { nearPoolShore, poolOverlaps, type CampaignPool } from "./campaignPools.js";
 import { agriaHabitatSampler, type AgriaHabitat } from "./agriaHabitat.js";
 
 type CropPlot = {
   center: Point2; radius: number; facing?: number;
   rows?: { halfLength: number; halfWidth: number };
+  bed?: FarmBed;
 };
 type FarmZone = {
   id: string;
@@ -14,8 +15,8 @@ type FarmZone = {
   farmPlot?: { radius: number };
   composition?: { pockets: CropPlot[] };
 };
-type Road = { from: string; to: string; kind: string; points: Point2[]; width: number;
-  trail?: { width: number }[]; paintWidth?: number };
+type Road = WorldLayout["routes"][number] & { paintWidth?: number };
+type FarmBed = Extract<TerrainArea, { type: "polygon" }>;
 export type FarmPlot = CropPlot & {
   zone: string;
   access?: { road: [string, string]; from: Point2; entrance: Point2 };
@@ -80,9 +81,9 @@ export function planAgriaPlots(
   const habitat = agriaHabitatSampler(spec, pools);
   const compact = Math.max(spec.width, spec.height) <= 120;
   const count = agriaFarmTarget(spec);
-  const findFields = (scale: number, step: number, minimumClearing: number) => {
+  const findFields = (scale: number, step: number, minimumClearing: number, fitBed = false) => {
     const candidates: { plot: FarmPlot; rank: number }[] = [];
-    const inset = scale === 1 ? 10 : 8;
+    const inset = fitBed ? 6 : scale === 1 ? 10 : 8;
     for (let y = bottom + inset; y < top - inset; y += step)
       for (let x = left + inset; x < right - inset; x += step) {
         const center = { x, y };
@@ -96,16 +97,32 @@ export function planAgriaPlots(
           !pools.some(pool => poolOverlaps(pool, p, margin + 2)) &&
           !bases.some(base => areaDistance(base, p) >= -margin - 2) &&
           !occupied.some(plot => Math.hypot(p.x - plot.center.x, p.y - plot.center.y) < margin + plot.radius + 2);
-        if (!clear(center, radius)) continue;
+        if (!clear(center, fitBed ? 1.5 : radius)) continue;
+        let nearestRoad: Road | undefined;
+        let roadEdge = Infinity;
+        if (fitBed) {
+          for (const road of roads) {
+            const edge = routeEdgeDistance(center, road);
+            if (edge >= roadEdge) continue;
+            nearestRoad = road;
+            roadEdge = edge;
+          }
+          if (nearestRoad?.kind !== "road") continue;
+        }
         let closest: (typeof segments)[number] | undefined;
         let edge = Infinity;
         for (const segment of segments) {
-          const distance = segmentDistance(center, segment.from, segment.to) - segment.halfWidth;
+          if (nearestRoad && segment.road !== nearestRoad) continue;
+          const distance = segmentDistance(center, segment.from, segment.to) - (fitBed ? 0 : segment.halfWidth);
           if (distance >= edge) continue;
           closest = segment;
           edge = distance;
         }
-        if (!closest || closest.road.kind !== "road" || edge < radius + 2 || edge > radius + 9) continue;
+        if (fitBed) edge = roadEdge;
+        const extent = fitBed ? halfWidth : radius;
+        const roadMargin = fitBed ? 1.5 : 2;
+        if (!closest || closest.road.kind !== "road" || edge < extent + roadMargin ||
+            edge > extent + (fitBed ? 7 : 9)) continue;
         const { from, to, road } = closest;
         const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy);
         if (length < 2) continue;
@@ -115,16 +132,23 @@ export function planAgriaPlots(
         const distance = Math.hypot(x - join.x, y - join.y);
         const reach = distance - halfWidth + .35;
         const entrance = { x: join.x + (x - join.x) * reach / distance, y: join.y + (y - join.y) * reach / distance };
-        if (Array.from({ length: Math.ceil(reach) + 1 }, (_, i) => {
-          const u = i / Math.ceil(reach);
-          return { x: join.x + (entrance.x - join.x) * u, y: join.y + (entrance.y - join.y) * u };
-        }).some(point => !clear(point, 1.5))) continue;
+        if (sampleLine(join, entrance).some(point => !clear(point, 1.5))) continue;
         const owner = blocks[Math.floor(y / 8) * (spec.width / 8) + Math.floor(x / 8)];
         const zone = zones[owner];
+        const rows = { halfLength, halfWidth };
+        const plot: FarmPlot = { zone: zone.id, center, radius, facing: Math.atan2(dy, dx) * 180 / Math.PI,
+          rows, access: { road: [road.from, road.to], from: join, entrance } };
+        if (fitBed) {
+          const bed = rowBed(plot, rows);
+          if (sampleBed(bed).some(point =>
+            point.x < left + 2 || point.x > right - 2 || point.y < bottom + 2 || point.y > top - 2 ||
+            !clear(point, 1.5) || roads.some(route => routeEdgeDistance(point, route) < roadMargin))) continue;
+          plot.bed = bed;
+        }
         candidates.push({
-          plot: { zone: zone.id, center, radius, facing: Math.atan2(dy, dx) * 180 / Math.PI,
-            rows: { halfLength, halfWidth }, access: { road: [road.from, road.to], from: join, entrance } },
-          rank: clearing - .04 * Math.abs(edge - radius - 4) + .11 * valueNoise(x / 7, y / 7, spec.seed),
+          plot,
+          rank: clearing - .04 * Math.abs(edge - extent - (fitBed ? 3 : 4)) +
+            .11 * valueNoise(x / 7, y / 7, spec.seed),
         });
       }
     return candidates.sort((a, b) => b.rank - a.rank);
@@ -132,11 +156,7 @@ export function planAgriaPlots(
   const reserve = (candidates: ReturnType<typeof findFields>, separation: number) => {
     for (const { plot } of candidates) {
       if (plots.length >= count) break;
-      if (plots.some(other => Math.hypot(plot.center.x - other.center.x, plot.center.y - other.center.y) <
-        plot.radius + other.radius + separation)) continue;
-      if (plots.some(other =>
-        farmClearance(other, plot.center) < plot.radius + 2 ||
-        farmClearance(plot, other.center) < other.radius + 2)) continue;
+      if (plots.some(other => fieldConflict(plot, other, separation))) continue;
       if (canReserve && !canReserve([...plots, plot])) continue;
       plots.push(plot);
     }
@@ -145,11 +165,40 @@ export function planAgriaPlots(
   // Keep a full field where it fits, then use narrower kitchen plots in
   // the shorter openings between road shoulders and territorial relief.
   if (compact && plots.length < count) reserve(findFields(.69, 2, .44), 6);
+  if (Math.max(spec.width, spec.height) <= 88 && plots.length < count) {
+    // Use the oriented bed on narrow verges where its enclosing circle won't fit.
+    reserve(findFields(.85, 1.5, .36, true), 2);
+    if (plots.length < count) reserve(findFields(.75, 1.5, .36, true), 2);
+  }
   return plots;
 }
 
+function sampleLine(from: Point2, to: Point2): Point2[] {
+  const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y)));
+  return Array.from({ length: steps + 1 }, (_, i) =>
+    ({ x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps }));
+}
+
+function sampleBed(bed: FarmBed) {
+  return bed.points.flatMap((from, i, points) => sampleLine(from, points[(i + 1) % points.length]).slice(0, -1));
+}
+
+function fieldConflict(plot: FarmPlot, other: FarmPlot, separation: number) {
+  if (!plot.bed && !other.bed &&
+      Math.hypot(plot.center.x - other.center.x, plot.center.y - other.center.y) <
+      plot.radius + other.radius + separation) return true;
+  const overlaps = (a: FarmPlot, b: FarmPlot) => {
+    if (!a.bed) return farmClearance(b, a.center) < a.radius + 2;
+    const drive = a.access ? sampleLine(a.access.from, a.access.entrance) : [];
+    return [a.center, ...sampleBed(a.bed)].some(point => farmClearance(b, point) < 2) ||
+      drive.some(point => farmClearance(b, point) < 2.5);
+  };
+  return overlaps(plot, other) || overlaps(other, plot);
+}
+
 export function farmClearance(plot: FarmPlot, point: Point2) {
-  const bed = Math.hypot(plot.center.x - point.x, plot.center.y - point.y) - plot.radius;
+  const bed = plot.bed ? -areaDistance(plot.bed, point) :
+    Math.hypot(plot.center.x - point.x, plot.center.y - point.y) - plot.radius;
   return plot.access ? Math.min(bed, segmentDistance(point, plot.access.from, plot.access.entrance) - 1.5) : bed;
 }
 
@@ -160,8 +209,10 @@ function farmPoint(plot: CropPlot, along: number, across: number) {
 }
 
 export function farmBed(plot: CropPlot): TerrainArea {
-  if (!plot.rows) return { type: "circle", center: plot.center, radius: plot.radius };
-  const { halfLength: l, halfWidth: w } = plot.rows;
+  return plot.bed ?? (plot.rows ? rowBed(plot, plot.rows) : { type: "circle", center: plot.center, radius: plot.radius });
+}
+
+function rowBed(plot: CropPlot, { halfLength: l, halfWidth: w }: NonNullable<CropPlot["rows"]>): FarmBed {
   const corner = .8;
   return { type: "polygon", points: [
     [-l + corner, -w], [l - corner, -w], [l, -w + corner], [l, w - corner],

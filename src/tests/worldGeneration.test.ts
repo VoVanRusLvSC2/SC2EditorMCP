@@ -168,6 +168,37 @@ test("Compact Agria fits small crop parcels where full fields would fill the roa
       areaDistance(farmBed(fields[index]), point) < -1));
 });
 
+test("Agria uses the row footprint on narrow 88-wide farm verges", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Farm verge", mode: "mission", landscape: "campaign",
+    width: 88, height: 88, seed: 1, decorTarget: 638, starts: ["Depot"], objective: "Mill",
+    playableBounds: { left: 8, bottom: 8, right: 80, top: 80 },
+    zones: ["Depot", "Mill"].map((id, index) => ({
+      id, biome: "natural", tileSet: "Agria", anchor: { x: .5, y: .15 + index * .7 },
+    })),
+    connections: [{ from: "Depot", to: "Mill", kind: "road", width: 5 }],
+  });
+  const layout = planWorld(spec);
+  const road = layout.routes[0];
+  const barriers = [
+    { type: "rectangle" as const, minX: 0, maxX: 39, minY: 0, maxY: 88 },
+    { type: "rectangle" as const, minX: 58, maxX: 88, minY: 0, maxY: 88 },
+  ];
+  const planFields = () => planAgriaPlots(spec, layout.zones, layout.blocks, layout.routes, [], barriers, true);
+  const fields = planFields();
+  assert.ok(fields.length > 0);
+  assert.deepEqual(planFields(), fields);
+  for (const field of fields) {
+    const { bed, access } = field;
+    assert.ok(bed && access);
+    assert.ok(routeEdgeDistance(field.center, road) < field.radius + 2);
+    assert.ok(routeEdgeDistance(access.from, road) < 0);
+    assert.ok(areaDistance(bed, access.entrance) > 0);
+    assert.ok(bed.points.every(point => routeEdgeDistance(point, road) >= 1.5 &&
+      barriers.every(barrier => areaDistance(barrier, point) < -3.5)));
+  }
+});
+
 test("Agria ground and trail paint cross natural ownership boundaries continuously", () => {
   const input = resolveWorldSpec({
     version: 1, name: "Grass transition", mode: "mission", landscape: "campaign",
