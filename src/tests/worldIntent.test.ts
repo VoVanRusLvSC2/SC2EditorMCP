@@ -5,7 +5,7 @@ import { isCargoProp } from "../modules/world/cargo.js";
 import { worldDecor } from "../modules/world/decor.js";
 import type { DecorPalette } from "../modules/placement/decorPalette.js";
 import type { TerrainState } from "../modules/terrain/operations.js";
-import { planWorld, resolveWorldSpec } from "../modules/world/plan.js";
+import { planWorld, resolveWorldSpec, routeEdgeDistance } from "../modules/world/plan.js";
 import { structureLayout, structureObjects } from "../modules/world/structures.js";
 import { compileWorldIntent, worldIntent } from "../modules/world/intent.js";
 import { StyleCatalog } from "../modules/placement/styleCatalog.js";
@@ -86,6 +86,44 @@ test("a regional brief fits a seeded basin between roads and preserves its base 
   }));
   assert.ok(pool.x > 100 && pool.y < 65);
   assert.deepEqual((await compileWorldIntent(draft, 315, [set])).spec.pools, spec.pools);
+});
+
+test("a compact mission fits narrow basins without moving its high-ground bases or flooding routes", async () => {
+  const draft = worldIntent.parse({
+    version: 1, name: "Mill country", mode: "mission", width: 120, height: 120,
+    fortifiedBases: true, starts: ["Depot"], objective: "Granary",
+    playableBounds: { left: 8, bottom: 8, right: 112, top: 112 },
+    basins: [
+      { sector: "south", radiusX: 11, radiusY: 5 },
+      { sector: "north", radiusX: 11, radiusY: 5 },
+    ],
+    zones: [
+      { id: "Depot", sector: "southwest", artRole: "terran" },
+      { id: "Rookery", sector: "northwest", artRole: "zerg", zergBase: "brood", zergGarrison: true },
+      { id: "HillNest", sector: "southeast", artRole: "zerg", zergBase: "satellite", zergGarrison: true },
+      { id: "Granary", sector: "northeast", landform: "plain" },
+      { id: "MillCrossing", sector: "center", landform: "plain" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Agria" })),
+    links: [
+      { from: "Depot", to: "MillCrossing", character: "main" },
+      { from: "MillCrossing", to: "Granary", character: "main" },
+      { from: "Depot", to: "Rookery", character: "service" },
+      { from: "Rookery", to: "Granary", character: "service" },
+      { from: "Depot", to: "HillNest", character: "service" },
+      { from: "HillNest", to: "Granary", character: "service" },
+    ],
+  });
+  const sets = [{ id: "Agria", cliffs: [], sourcePaths: [], textures: ["AgriaDirt", "AgriaRock"] }];
+  const dry = await compileWorldIntent({ ...draft, basins: undefined }, 18472, sets);
+  const { layout, structures } = await compileWorldIntent(draft, 18472, sets);
+  assert.deepEqual(layout.zones.map(zone => zone.center), dry.layout.zones.map(zone => zone.center));
+  assert.deepEqual(layout.defense?.bases.map(base => base.gates), dry.layout.defense?.bases.map(base => base.gates));
+  assert.deepEqual(layout.defense?.bases.map(base => base.gates.length), [2, 2, 1]);
+  assert.equal(structures.pools.length, 2);
+  for (const pool of structures.pools) {
+    assert.ok(pool.radiusX >= 9 && pool.radiusY >= 4 && pool.radiusX > 1.7 * pool.radiusY);
+    assert.ok(pool.outline?.points.every(point => layout.routes.every(route => routeEdgeDistance(point, route) >= 3)));
+  }
 });
 
 test("Agria reference dressing favors local vegetation and grounded generic details", async () => {

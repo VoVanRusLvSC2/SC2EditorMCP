@@ -614,8 +614,10 @@ checks before the existing dispersed fallback is used.
   `basins: [{ sector: "southeast", radiusX: 10, radiusY: 8 }]`. The planner
   reserves all basin sites near their sectors before growing curved shorelines.
   On larger maps it fits long channels and shorter inlets into the space between
-  roads, base decks, farms and neighboring basins. Tighter sites retain the
-  compact outline. The fitted outline controls the bed, liquid and shore dressing.
+  roads, base decks, farms and neighboring basins. On maps up to 120 cells
+  across the shorter side, an elongated basin can fit a tight site by checking
+  its actual shoreline and interior with a dry margin around them. The fitted
+  outline controls the bed, liquid and shore dressing.
   The intent also enables `shoreRoads`. When the bank has room for the road at
   its widest point, one stretch can bend along it while keeping junctions and
   native ramp approaches in place. Plan, skeleton and build receipts identify

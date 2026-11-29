@@ -504,29 +504,13 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
       y: playable.bottom + (playable.top - playable.bottom) * sy };
     const margin = 1.07 * Math.max(request.radiusX, request.radiusY);
     const inset = Math.ceil(margin) + 3;
-    let center: Point2 | undefined, best = Infinity;
-    for (let y = playable.bottom + inset; y <= playable.top - inset; y += 3)
-      for (let x = playable.left + inset; x <= playable.right - inset; x += 3) {
-        const point = { x, y };
-        const distance = Math.hypot(x - near.x, y - near.y);
-        const score = distance + 3 * valueNoise(x / 5, y / 5, seed + index);
-        if (score >= best || distance > Math.min(width, height) * .24 ||
-            clearance(point) < margin + 3 ||
-            placed.some(other => Math.hypot(x - other.center.x, y - other.center.y) < margin + other.margin + 5))
-          continue;
-        center = point;
-        best = score;
-      }
-    if (!center) throw Error("WORLD_INTENT_BASIN_CLEARANCE: " + request.sector);
-    const at = center;
+    const reach = Math.min(width, height) * .24;
     const phase = (valueNoise(index, 13, seed) + 1) * Math.PI;
     const inletDepth = intent.zones[0].tileSet === "Redstone" ? .43 : .36;
-    const compact = Array.from({ length: 20 }, (_, i) => {
+    const outlineAt = (at: Point2) => Array.from({ length: 20 }, (_, i) => {
       const angle = i * Math.PI / 10;
       const relative = angle - phase;
       const bearing = Math.atan2(Math.sin(relative), Math.cos(relative));
-      // A sheltered inlet and uneven shoulders give the basin a visible shoreline
-      // silhouette while keeping the radius inside the reserved clearance.
       const inlet = Math.max(0, 1 - Math.abs(bearing) / .91);
       const rim = .99 + .10 * Math.cos(2 * relative) + .075 * Math.sin(3 * relative + .55);
       const variation = Math.min(1.07, rim - inletDepth * inlet +
@@ -534,7 +518,45 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
       return { x: at.x + request.radiusX * variation * Math.cos(angle),
         y: at.y + request.radiusY * variation * Math.sin(angle) };
     });
-    placed.push({ center: at, margin, phase, outline: compact, bankWidth: 3 });
+    const scoreAt = (p: Point2, distance: number) =>
+      distance + 3 * valueNoise(p.x / 5, p.y / 5, seed + index);
+    let center: Point2 | undefined, outline: Point2[] | undefined, best = Infinity;
+    for (let y = playable.bottom + inset; y <= playable.top - inset; y += 3)
+      for (let x = playable.left + inset; x <= playable.right - inset; x += 3) {
+        const point = { x, y };
+        const distance = Math.hypot(x - near.x, y - near.y);
+        const score = scoreAt(point, distance);
+        if (score >= best || distance > reach ||
+            clearance(point) < margin + 3 ||
+            placed.some(other => Math.hypot(x - other.center.x, y - other.center.y) < margin + other.margin + 5))
+          continue;
+        center = point;
+        best = score;
+      }
+    if (!center && Math.min(width, height) <= 120 && request.radiusX !== request.radiusY) {
+      const neighbors = placed.map((pool, i) => campaignPoolShape(pool, seed + i));
+      const hasRoom = (p: Point2) => clearance(p) >= 3.75 &&
+        neighbors.every(pool => !poolOverlaps(pool, p, 5.75));
+      const insetX = Math.ceil(1.07 * request.radiusX) + 3;
+      const insetY = Math.ceil(1.07 * request.radiusY) + 3;
+      const candidates = [];
+      for (let y = playable.bottom + insetY; y <= playable.top - insetY; y += 2)
+        for (let x = playable.left + insetX; x <= playable.right - insetX; x += 2) {
+          const point = { x, y };
+          const distance = Math.hypot(x - near.x, y - near.y);
+          if (distance <= reach && hasRoom(point)) candidates.push({ point, score: scoreAt(point, distance) });
+        }
+      candidates.sort((a, b) => a.score - b.score);
+      for (const { point } of candidates) {
+        const candidate = outlineAt(point);
+        if (!basinFootprintFits(point, candidate, hasRoom)) continue;
+        center = point;
+        outline = candidate;
+        break;
+      }
+    }
+    if (!center) throw Error("WORLD_INTENT_BASIN_CLEARANCE: " + request.sector);
+    placed.push({ center, margin, phase, outline: outline ?? outlineAt(center), bankWidth: 3 });
   }
   // Reserve room for every requested basin before widening any one of them.
   const outlines = placed.map(({ outline, bankWidth }) => ({ outline, bankWidth }));
@@ -599,6 +621,24 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
     solved[index] = campaignPoolShape(preferred, seed + index);
   }
   return outlines;
+}
+
+function basinFootprintFits(center: Point2, outline: Point2[], hasRoom: (point: Point2) => boolean) {
+  // Sample the interior as well as the shore, so a route between two banks cannot be flooded.
+  return outline.every((p, i) => {
+    const next = outline[(i + 1) % outline.length];
+    const shoreSteps = Math.ceil(Math.hypot(next.x - p.x, next.y - p.y));
+    const radialSteps = Math.ceil(Math.max(Math.hypot(p.x - center.x, p.y - center.y),
+      Math.hypot(next.x - center.x, next.y - center.y)));
+    for (let s = 0; s < shoreSteps; s++) {
+      const shoreX = p.x + (next.x - p.x) * s / shoreSteps;
+      const shoreY = p.y + (next.y - p.y) * s / shoreSteps;
+      for (let r = radialSteps; r > 0; r--)
+        if (!hasRoom({ x: center.x + (shoreX - center.x) * r / radialSteps,
+          y: center.y + (shoreY - center.y) * r / radialSteps })) return false;
+    }
+    return true;
+  });
 }
 
 function blockKey(p: Point2) {
