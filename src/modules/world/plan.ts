@@ -84,6 +84,11 @@ const zoneSpec = z
     tileSet: id,
     style: id.optional(),
     artRole: marsaraSiteRole.optional(),
+    jungleSite: z.enum(["expedition", "ruins", "sanctuary", "garrison"]).optional(),
+    jungleBaseSize: z.object({
+      width: z.number().int().min(24).max(48).multipleOf(4),
+      depth: z.number().int().min(24).max(48).multipleOf(4),
+    }).strict().optional(),
     zergBase: zergBaseRole.optional(),
     zergGarrison: z.literal(true).optional(),
     zergEconomy: z.literal(true).optional(),
@@ -211,6 +216,7 @@ const edge = z
     to: id,
     central:z.literal(true).optional(),
     surfaceClass: z.enum(["main", "service", "trail"]).optional(),
+    stoneRoad: z.literal(true).optional(),
     kind: z.enum(["road", "door", "bridge", "passage"]),
     width: z.number().min(3).max(12).default(5),
   })
@@ -258,6 +264,22 @@ export const worldSpec = z
     starts: z.array(id).min(1).max(2),
     objective: id.optional(),
     campaignRelays: z.array(campaignRelay).min(2).max(4).optional(),
+    templeAssault: z.object({
+      targets: z.array(id).min(2).max(4),
+      reserve: id.optional(),
+      rescue: id.optional(),
+      terrazineCache: id.optional(),
+      precinct: z.literal(true).optional(),
+      outposts: z.array(z.object({ from: id, to: id }).strict()).min(2).max(4).optional(),
+      gateRelays: z.object({
+        refuge: id,
+        guarded: z.object({ from: id, to: id }).strict(),
+        seconds: z.number().int().min(5).max(30).default(8),
+      }).strict().optional(),
+      holdSeconds: z.number().int().min(20).max(180).default(45),
+      waveSeconds: z.number().int().min(25).max(180).default(55),
+      waveCount: z.number().int().min(1).max(12).default(7),
+    }).strict().optional(),
     dependencies: dependencySchema.optional(),
   })
   .strict();
@@ -280,8 +302,47 @@ export function resolveWorldSpec(input: unknown) {
     spec.zones.every(zone => zone.tileSet === "Agria");
   const redstoneMission = spec.mode === "mission" && spec.landscape === "campaign" &&
     spec.zones.every(zone => zone.tileSet === "Redstone");
-  if (spec.pools && !agriaMission && !redstoneMission) throw Error("WORLD_POOLS_REQUIRE_SINGLE_CAMPAIGN_TILESET");
-  if ((spec.decorTarget !== undefined || spec.referenceDensity) && !marsaraMission && !agriaMission && !redstoneMission)
+  const jungleMission = spec.mode === "mission" && spec.landscape === "campaign" &&
+    spec.zones.every(zone => zone.tileSet === "BelShir" && zone.biome === "natural");
+  if (spec.pools && !agriaMission && !redstoneMission && !jungleMission) throw Error("WORLD_POOLS_REQUIRE_SINGLE_CAMPAIGN_TILESET");
+  if (!jungleMission && spec.pools?.some(pool => "shape" in pool &&
+      (pool.shape === "terraced" || pool.shape === "temple")))
+    throw Error("WORLD_TERRACED_POOL_REQUIRES_BELSHIR_MISSION");
+  if (spec.templeAssault) {
+    const { targets, reserve, rescue, terrazineCache, precinct, outposts, gateRelays } = spec.templeAssault;
+    const zones = new Map(spec.zones.map(zone => [zone.id, zone]));
+    const start = zones.get(spec.starts[0]);
+    if (!jungleMission || spec.stages || spec.campaignRelays ||
+        start?.jungleSite !== "expedition" || !start.jungleBaseSize ||
+        spec.pools?.filter(pool => "shape" in pool && pool.shape === "temple").length !== 1)
+      throw Error("WORLD_TEMPLE_ASSAULT_REQUIRES_EXPEDITION_AND_TEMPLE");
+    const forts = reserve ? [...targets, reserve] : targets;
+    if (new Set(forts).size !== forts.length || forts.some(id => {
+      const fort = zones.get(id);
+      return fort?.jungleSite !== "garrison" || !fort.jungleBaseSize;
+    })) throw Error("WORLD_TEMPLE_ASSAULT_REQUIRES_DISTINCT_GARRISONS");
+    if (outposts) {
+      const pairs = outposts.map(({ from, to }) => [from, to].sort().join("/"));
+      if (!precinct || new Set(pairs).size !== pairs.length || outposts.some(({ from, to }) =>
+        !spec.connections.some(road => road.kind === "road" &&
+          ((road.from === from && road.to === to) || (road.from === to && road.to === from)))))
+        throw Error("WORLD_TEMPLE_OUTPOST_REQUIRES_DISTINCT_ROADS");
+    }
+    if (gateRelays) {
+      const { refuge, guarded } = gateRelays;
+      if (zones.get(refuge)?.jungleSite !== "ruins" ||
+          !outposts?.some(({ from, to }) => (from === guarded.from && to === guarded.to) ||
+            (from === guarded.to && to === guarded.from)))
+        throw Error("WORLD_TEMPLE_ACCESS_REQUIRES_REFUGE_AND_GUARDED_OUTPOST");
+      if (!spec.connections.some(road => road.kind === "road" &&
+          ((road.from === spec.starts[0] && road.to === refuge) ||
+            (road.to === spec.starts[0] && road.from === refuge))))
+        throw Error("WORLD_TEMPLE_REFUGE_REQUIRES_DIRECT_FRIENDLY_ROAD");
+    }
+    if (rescue && zones.get(rescue)?.jungleSite !== "ruins") throw Error("WORLD_TEMPLE_ASSAULT_RESCUE_NEEDS_RUINS");
+    if (terrazineCache && zones.get(terrazineCache)?.jungleSite !== "ruins") throw Error("WORLD_TERRAZINE_CACHE_NEEDS_RUINS");
+  }
+  if ((spec.decorTarget !== undefined || spec.referenceDensity) && !marsaraMission && !agriaMission && !redstoneMission && !jungleMission)
     throw Error("WORLD_DECOR_TARGET_REQUIRES_REGIONAL_CAMPAIGN");
   const viewport = spec.playableBounds;
   if (viewport && (viewport.right > spec.width || viewport.top > spec.height ||
@@ -412,6 +473,11 @@ export function zoneTerrainDistance(zone: TerrainZoneDistance, x: number, y: num
   return distance / zone.influence;
 }
 
+export function insidePlayableBounds(bounds: WorldSpec["playableBounds"], point: { x: number; y: number }) {
+  return !bounds || (point.x >= bounds.left && point.x < bounds.right &&
+    point.y >= bounds.bottom && point.y < bounds.top);
+}
+
 export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
   if (spec.blendNaturalBoundaries && (!spec.sharedPalette || spec.mode !== "mission"))
     throw Error("WORLD_NATURAL_TRANSITIONS_REQUIRE_SHARED_MISSION");
@@ -426,6 +492,9 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
       },
     ]),
   );
+  const outside = spec.zones.find(zone => !zone.terrainOnly &&
+    !insidePlayableBounds(spec.playableBounds, centers.get(zone.id)!));
+  if (outside) throw Error("WORLD_PLAYABLE_ZONE_OUT_OF_BOUNDS: " + outside.id);
   const sets = spec.sharedPalette
     ? [sharedTerrainId(spec.zones[0].tileSet, spec.sharedPalette)]
     : [...new Set(spec.zones.map((z) => z.tileSet))];
@@ -482,6 +551,9 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
       throw Error("WORLD_PASSAGE_REQUIRES_UNPAINTED_MISSION_ROUTE");
     if (e.markings && (spec.mode !== "mission" || e.kind !== "road"))
       throw Error("WORLD_MARKINGS_REQUIRE_MISSION_ROAD");
+    if (e.stoneRoad && (e.kind !== "road" || spec.mode !== "mission" || spec.landscape !== "campaign" ||
+        spec.sharedPalette || spec.zones.some(zone => zone.tileSet !== "BelShir" || zone.biome !== "natural")))
+      throw Error("WORLD_STONE_ROAD_REQUIRES_BELSHIR_MISSION");
     const from = centers.get(e.from),
       to = centers.get(e.to);
     if (!from || !to || from === to)
@@ -551,6 +623,11 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
     decorSeed: seedFor(spec.seed, zone.id + "/decor"),
   }));
   for (const zone of zones) {
+    if (zone.jungleBaseSize && zone.jungleSite !== "expedition" && zone.jungleSite !== "garrison")
+      throw Error("WORLD_JUNGLE_BASE_SIZE_REQUIRES_BASE: " + zone.id);
+    if (zone.jungleSite && (spec.mode !== "mission" || spec.landscape !== "campaign" || spec.sharedPalette ||
+        spec.stages || zones.some(peer => peer.biome !== "natural" || peer.tileSet !== "BelShir")))
+      throw Error("WORLD_JUNGLE_SITE_REQUIRES_BELSHIR_MISSION: " + zone.id);
     if (zone.composition) {
       if (spec.mode !== "mission" || (zone.biome === "natural" && zone.composition.pavingRadius))
         throw Error("WORLD_COMPOSITION_REQUIRES_COMPATIBLE_MISSION_ZONE: " + zone.id);
@@ -740,7 +817,7 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
   })) : routes;
   const bounds = spec.playableBounds ?? { left: 2, right: spec.width - 2, bottom: 2, top: spec.height - 2 };
   const shore = spec.shoreRoads && spec.mode === "mission" && spec.landscape === "campaign" &&
-    !spec.fortifiedAccess && !spec.stages && ["Agria", "Redstone"].includes(zones[0].tileSet) &&
+    !spec.fortifiedAccess && !spec.stages && ["Agria", "Redstone", "BelShir"].includes(zones[0].tileSet) &&
     zones.every(zone => zone.tileSet === zones[0].tileSet && zone.biome === "natural") &&
     resolvedRoutes.every(route => route.kind === "road" || route.kind === "passage") &&
     fitShoreRoad(resolvedRoutes, pools, { type: "rectangle", minX: bounds.left, minY: bounds.bottom,
@@ -816,6 +893,11 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
       if (defense) defense.roads[i].points = bend.points;
       ruralMeanders.push({ from: route.from, to: route.to, displacement: bend.displacement });
     }
+  }
+  if (spec.playableBounds) for (const route of resolvedRoutes) {
+    const outside = route.segments.some(({ from, dx, dy }) => !insidePlayableBounds(spec.playableBounds, from) ||
+      !insidePlayableBounds(spec.playableBounds, { x: from.x + dx, y: from.y + dy }));
+    if (outside) throw Error("WORLD_PLAYABLE_ROUTE_OUT_OF_BOUNDS: " + route.from + "/" + route.to);
   }
   return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(farmPlots?.length ? { farmPlots } : {}),
     ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}), ...(shoreRoad ? { shoreRoad } : {}),

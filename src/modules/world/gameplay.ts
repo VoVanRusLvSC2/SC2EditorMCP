@@ -192,7 +192,9 @@ export function miningInitialization(orders: MiningOrder[]): GuiRequest[] {
   ];
 }
 
-export function rescueMission(player: number, point: Point2, squad: number[]): GuiRequest[] {
+export function rescueMission(player: number, point: Point2, squad: number[],
+  description = "Reach the stranded survey team beyond the eastern approach.",
+): GuiRequest[] {
   const objective = variable("WorldRescueObjective");
   const resolved = variable("WorldRescueResolved");
   const text = (value: string): GuiValue => ({ kind: "text", value });
@@ -241,7 +243,7 @@ export function rescueMission(player: number, point: Point2, squad: number[]): G
         event("TriggerAddEventMapInit"),
         action("ObjectiveCreate", {
           name: text("Recover the survey team"),
-          description: text("Reach the stranded survey team beyond the eastern approach."),
+          description: text(description),
           state: preset("Active"),
           primary: preset("secondary"),
         }),
@@ -419,6 +421,379 @@ export function campaignSiteObjective(
   return requests;
 }
 
+export type TempleAssaultBinding = {
+  headquarters: Point2 & { id: number };
+  temple: Point2;
+  forts: (Point2 & { id: number; zone: string; rally: Point2; reserve: boolean })[];
+  holdSeconds: number;
+  waveSeconds: number;
+  waveCount: number;
+  approach?: { road: Point2; gate: Point2; reinforcements: Point2 };
+  outposts?: (Point2 & { id: number })[];
+  accessRelays?: { seconds: number; sites: { position: Point2; radius: number; pylon?: number }[] };
+};
+
+export function templeAssaultTriggers(mission: TempleAssaultBinding): GuiRequest[] {
+  const { headquarters, temple, forts, holdSeconds, waveSeconds, waveCount, approach, outposts = [], accessRelays } = mission;
+  const phase = variable("TemplePhase");
+  const time = variable("TempleHoldTime");
+  const waves = variable("TempleWaveCount");
+  const primary = variable("TemplePrimary");
+  const bonus = variable("TempleReserve");
+  const outpostObjective = variable("TempleOutposts");
+  const templeMarker = variable("TempleMarker");
+  const access = variable("TempleAccessReady");
+  const accessObjective = variable("TempleAccess");
+  const relayMarker = (i: number) => "TempleRelayMarker" + (i + 1);
+  const relayClock = (i: number) => "TempleRelayTime" + (i + 1);
+  const outpostMarker = (i: number) => "TemplePostMarker" + (i + 1);
+  const fortMarker = (i: number) => "TempleFortMarker" + (i + 1);
+  const unit = (objectId: number): GuiValue => ({ kind: "unit", objectId });
+  const point = ({ x, y }: Point2) => call("Point", { x: fixed(x), y: fixed(y) });
+  const label = (value: string, russian?: string): GuiValue =>
+    ({ kind: "text", value, ...(russian ? { translations: { ruRU: russian } } : {}) });
+  const assign = (v: GuiValue, val: GuiValue) => action("SetVariable", { var: v, val });
+  const increment = (v: GuiValue) => assign(v, call("ArithmeticInt", {
+    val1: v, op: preset("plus"), val2: int(1),
+  }));
+  const alive = (id: number, expected: boolean) =>
+    comparison(call("UnitIsAlive", { u: unit(id) }), "eq", bool(expected));
+  const periodic = (seconds: number) =>
+    event("TriggerAddEventTimePeriodic", { dur: fixed(seconds), timeType: preset("game") });
+  const step = (index: number) => comparison(phase, "eq", int(index));
+  const active = comparison(phase, "lt", int(2));
+  const players = call("PlayerGroupSingle", { p: int(1) });
+  const message = (s: string) => action("UIDisplayMessage", {
+    players, messageArea: preset("Warning"), message: label(s),
+  });
+  const mark = (p: Point2) => action("MinimapPing", {
+    players, pos: point(p), dur: fixed(10),
+    color: call("Color", { r: fixed(85), g: fixed(88), b: fixed(42) }),
+  });
+  const mapMarker = (p: Point2, name: GuiValue, v: GuiValue, red: number, green: number, blue: number) => [
+    action("PingCreate", {
+      players, model: { kind: "gamelink", domain: "Model", id: "PingObjective" }, position: point(p),
+      color: call("Color", { r: fixed(red), g: fixed(green), b: fixed(blue) }), duration: fixed(7200),
+    }),
+    assign(v, call("PingLastCreated", {})),
+    action("PingSetTooltip", { ping: v, tooltip: name }),
+    action("PingSetUsePlayerVision", { ping: v, usePlayerVision: bool(false) }),
+  ];
+  const clearMarker = (ping: GuiValue) => action("PingDestroy", { ping });
+  const objective = (name: GuiValue, description: GuiValue, priority: string, v: GuiValue) => [
+    action("ObjectiveCreate", {
+      name, description,
+      state: preset("Active"), primary: preset(priority),
+    }),
+    assign(v, call("ObjectiveLastCreated", {})),
+  ];
+  const complete = (objective: GuiValue) =>
+    action("ObjectiveSetState", { objective, state: preset("Completed") });
+  const condition = (when: GuiCall[], then: GuiCall[], otherwise: GuiCall[] = []): GuiCall => ({
+    kind: "Action", function: "IfThenElse", args: {},
+    children: [
+      ...when.map(call => ({ role: "if" as const, call })),
+      ...then.map(call => ({ role: "then" as const, call })),
+      ...otherwise.map(call => ({ role: "else" as const, call })),
+    ],
+  });
+  const hostile = (from: number, to: number) => action("PlayerSetAlliance", {
+    inSourcePlayer: int(from), inTargetPlayer: int(to), inAllianceId: preset("Passive"), ally: preset("Off"),
+  });
+  const unitsNear = (position: Point2, radius: number, player: number, op: string, n: number) =>
+    comparison(call("UnitGroupCount", {
+    g: call("UnitGroup", {
+      type: preset("any"), player: int(player), reg: call("RegionCircle", { c: point(position), r: fixed(radius) }),
+      unitFilter: preset("NoUnitFilter"), count: preset("anyamount"),
+    }),
+    type: preset("Alive"),
+  }), op, int(n));
+  const required = forts.filter(fort => !fort.reserve);
+  const reserve = forts.find(fort => fort.reserve);
+  const attack = (p: Point2, queue = "replace") => action("UnitIssueOrder", {
+    u: call("UnitLastCreated", {}), queue: preset(queue),
+    ord: call("OrderTargetingPoint", {
+      abilCmd: call("AbilityCommand", {
+        ability: { kind: "gamelink", domain: "Abil", id: "attack" }, command: int(0),
+      }),
+      p: point(p),
+    }),
+  });
+  const createUnit = (id: string, owner: number, at: Point2) => action("UnitCreate", {
+    count: int(1), type: { kind: "gamelink", domain: "Unit", id }, flags: preset("Birth"),
+    player: int(owner), pos: point(at), angle: fixed(0),
+  });
+  const holdName = label("Hold the temple lock", "Удерживайте храмовый шлюз");
+  const score = () => action("ObjectiveSetName", {
+    objective: primary,
+    text: call("CombineText", {
+      text1: label("Hold the lock: ", "Удержание шлюза: "),
+      text2: call("CombineText", { text1: call("IntToText", { val: time }), text2: label(" / " + holdSeconds) }),
+    }),
+  });
+  return [
+    {
+      create: { identifier: "TempleBriefing", folder: "MAIN" },
+      variables: [
+        { name: "TemplePhase", type: "int", initial: int(0) },
+        { name: "TempleHoldTime", type: "int", initial: int(0) },
+        { name: "TempleWaveCount", type: "int", initial: int(0) },
+        { name: "TemplePrimary", type: "objective" },
+        ...(reserve ? [{ name: "TempleReserve", type: "objective" as const }] : []),
+        ...(accessRelays ? [
+          { name: "TempleAccessReady", type: "bool" as const, initial: bool(false) },
+          { name: "TempleAccess", type: "objective" as const },
+          ...accessRelays.sites.flatMap((_, i) => [
+            { name: relayMarker(i), type: "ping" as const },
+            { name: relayClock(i), type: "int" as const, initial: int(0) },
+          ]),
+        ] : []),
+        ...(approach ? [
+          { name: "TempleMarker", type: "ping" as const },
+          ...forts.map((_, i) => ({ name: fortMarker(i), type: "ping" as const })),
+        ] : []),
+        ...(outposts.length ? [
+          { name: "TempleOutposts", type: "objective" as const },
+          { name: "TempleOutpostsCleared", type: "bool" as const, initial: bool(false) },
+          ...outposts.map((_, i) => ({ name: outpostMarker(i), type: "ping" as const })),
+        ] : []),
+      ],
+      calls: [
+        event("TriggerAddEventMapInit"),
+        hostile(1, 2), hostile(2, 1),
+        action("PlayerSetRace", { player: int(1), race: { kind: "gamelink", domain: "Race", id: "Terr" } }),
+        action("PlayerSetRace", { player: int(2), race: { kind: "gamelink", domain: "Race", id: "Prot" } }),
+        action("CameraPan", { player: int(1), p: point(headquarters), duration: fixed(0) }),
+        action("PlayerModifyPropertyInt", {
+          p: int(1), prop: preset("Minerals"), operation: preset("Add"), val: int(450),
+        }),
+        action("PlayerModifyPropertyInt", {
+          p: int(1), prop: preset("Vespene"), operation: preset("Add"), val: int(225),
+        }),
+        ...objective(label("Break the Protoss defense", "Прорвите оборону протоссов"),
+          label("Destroy the " + required.length + " marked Nexus structures. Protect your command center.",
+            "Уничтожьте отмеченные Нексусы (" + required.length + ") и защитите командный центр."), "primary", primary),
+        ...(accessRelays ? [
+          ...objective(label("Restore sluice control", "Восстановите управление шлюзом"),
+            label("Hold either marked relay for " + accessRelays.seconds +
+              " seconds. Reach the ruined refuge by the western trail or disable the pylon at the guarded post.",
+              "Удерживайте любую из двух отмеченных станций " + accessRelays.seconds +
+              " секунд. К руинам ведёт западная тропа. На охраняемом форпосте сначала уничтожьте пилон."),
+            "primary", accessObjective),
+          ...accessRelays.sites.flatMap((site, i) => mapMarker(site.position,
+            site.pylon ? label("Guarded crossing relay", "Станция у охраняемого форпоста") :
+              label("Refuge relay", "Станция в нейтральных руинах"),
+            variable(relayMarker(i)), 36, 88, 100)),
+        ] : []),
+        ...(reserve ? objective(label("Cut off Protoss reserves", "Отрежьте резервы протоссов"),
+          label("Destroy the reserve Nexus to stop its raids.",
+            "Уничтожьте резервный Нексус, чтобы остановить налёты из его гарнизона."), "secondary", bonus) : []),
+        ...(outposts.length ? objective(label("Disable the road outposts", "Обесточьте дорожные форпосты"),
+          label("Destroy the marked outpost pylons to call in four reinforcements.",
+            "Уничтожьте отмеченные пилоны форпостов, чтобы вызвать четырёх бойцов подкрепления."),
+          "secondary", outpostObjective) : []),
+        ...(approach ? forts.flatMap((fort, i) => mapMarker(fort,
+          fort.reserve ? label("Reserve Nexus", "Резервный Нексус") : label("Target Nexus", "Цель: Нексус"),
+          variable(fortMarker(i)), 98, fort.reserve ? 64 : 32, 22)) : required.map(mark)),
+        ...outposts.flatMap((post, i) =>
+          mapMarker(post, label("Outpost pylon", "Пилон форпоста"), variable(outpostMarker(i)), 96, 68, 23)),
+        message("Build up your expedition, then attack the Protoss forts guarding the lock."),
+      ],
+    },
+    ...(accessRelays?.sites.map((site, i): GuiRequest => {
+      const progress = variable(relayClock(i));
+      return {
+        create: { identifier: "TempleAccessRelay" + (i + 1), folder: "OBJECTIVES" },
+        calls: [
+          periodic(1), step(0), comparison(access, "eq", bool(false)),
+          condition([
+            ...(site.pylon ? [alive(site.pylon, false)] : []),
+            unitsNear(site.position, site.radius, 1, "gt", 0),
+            unitsNear(site.position, site.radius, 2, "eq", 0),
+          ], [
+            increment(progress),
+            condition([comparison(progress, "gt", int(accessRelays.seconds))], [
+              assign(access, bool(true)), complete(accessObjective),
+              ...accessRelays.sites.map((_, j) => clearMarker(variable(relayMarker(j)))),
+              action("UIDisplayMessage", {
+                players, messageArea: preset("Warning"),
+                message: label("Sluice controls restored. Clear the remaining marked Nexus structures.",
+                  "Управление шлюзом восстановлено. Уничтожьте оставшиеся отмеченные Нексусы."),
+              }),
+            ]),
+          ], [assign(progress, int(0))]),
+        ],
+      };
+    }) ?? []),
+    {
+      create: { identifier: "TempleFortsCleared", folder: "OBJECTIVES" },
+      calls: [
+        periodic(1), step(0), ...required.map(fort => alive(fort.id, false)),
+        ...(accessRelays ? [comparison(access, "eq", bool(true))] : []),
+        complete(primary),
+        ...objective(holdName, label(
+          "Keep at least two Terran units at the lock without Protoss units for " + holdSeconds +
+            " seconds. The hold restarts if the lock is contested.",
+          "Удерживайте шлюз " + holdSeconds +
+            " секунд двумя бойцами или больше. Появление протоссов сбрасывает прогресс."), "primary", primary),
+        assign(phase, int(1)),
+        ...(approach ? mapMarker(temple, holdName, templeMarker, 32, 92, 94) : [mark(temple)]),
+        message("The temple approach is open. Hold the lock against any remaining Protoss."),
+      ],
+    },
+    {
+      create: { identifier: "TempleHold", folder: "OBJECTIVES" },
+      calls: [
+        periodic(1), step(1),
+        condition([unitsNear(temple, 5.5, 1, "gt", 1), unitsNear(temple, 5.5, 2, "eq", 0)], [
+          increment(time),
+          condition([comparison(time, "gt", int(holdSeconds))],
+            [assign(phase, int(2)), complete(primary), ...(approach ? [clearMarker(templeMarker)] : []), finish(1, true)], [score()]),
+        ], [condition([comparison(time, "gt", int(0))], [
+          assign(time, int(0)), score(),
+          message("Temple control interrupted. Clear the court and regroup."),
+        ])]),
+      ],
+    },
+    ...(reserve ? [{
+      create: { identifier: "TempleReserveEliminated", folder: "OBJECTIVES" },
+      calls: [
+        event("TriggerAddEventUnitDied", { u: unit(reserve.id) }), active, complete(bonus),
+        message("Protoss reserves disabled."),
+      ],
+    }] : []),
+    ...(approach ? forts.map((fort, i) => ({
+      create: { identifier: "TempleFortMarkerCleared" + (i + 1), folder: "OBJECTIVES" },
+      calls: [event("TriggerAddEventUnitDied", { u: unit(fort.id) }), clearMarker(variable(fortMarker(i)))],
+    })) : []),
+    ...outposts.map((post, i) => ({
+      create: { identifier: "TempleOutpostCleared" + (i + 1), folder: "OBJECTIVES" },
+      calls: [event("TriggerAddEventUnitDied", { u: unit(post.id) }), clearMarker(variable(outpostMarker(i)))],
+    })),
+    ...(outposts.length && approach ? [{
+      create: { identifier: "TempleOutpostReinforcements", folder: "OBJECTIVES" },
+      calls: [
+        periodic(1), active, comparison(variable("TempleOutpostsCleared"), "eq", bool(false)),
+        ...outposts.map(post => alive(post.id, false)),
+        assign(variable("TempleOutpostsCleared"), bool(true)), complete(outpostObjective),
+        ...["Marauder", "Marauder", "Marine", "Marine"].map(id => createUnit(id, 1, approach.reinforcements)),
+        message("The road outposts are down. Reinforcements have reached your base."),
+      ],
+    }] : []),
+    {
+      create: { identifier: "TempleRaids", folder: "GAMEPLAY" },
+      calls: [
+        periodic(waveSeconds), active, comparison(waves, "lt", int(waveCount)), increment(waves),
+        ...forts.map(fort => condition([alive(fort.id, true)],
+          (fort.reserve ? ["Zealot", "Stalker", "Stalker"] : ["Zealot", "Stalker"]).flatMap(id => [
+            createUnit(id, 2, fort.rally),
+            condition([step(0)], [attack(headquarters)], approach
+              ? [attack(approach.road), attack(approach.gate, "end"), attack(temple, "end")]
+              : [attack(temple)]),
+          ]))),
+      ],
+    },
+    {
+      create: { identifier: "TempleHeadquartersLost", folder: "OBJECTIVES" },
+      calls: [
+        event("TriggerAddEventUnitDied", { u: unit(headquarters.id) }), active,
+        assign(phase, int(2)), finish(1, false),
+      ],
+    },
+  ];
+}
+
+function arcadeControl(units: number[], goal: Point2): GuiRequest[] {
+  if (units.length !== 2) throw Error("WORLD_ARCADE_REQUIRES_TWO_SCOUTS");
+  const label = (value: string): GuiValue => ({ kind: "text", value });
+  const tick = event("TriggerAddEventTimePeriodic", { dur: fixed(1), timeType: preset("game") });
+  const ended = variable("WorldControlOver");
+  const active = comparison(ended, "eq", bool(false));
+  const assign = (varRef: GuiValue, val: GuiValue) => action("SetVariable", { var: varRef, val });
+  const increment = (v: GuiValue) =>
+    assign(v, call("ArithmeticInt", { val1: v, op: preset("plus"), val2: int(1) }));
+  const scoutName = (player: number) => "WorldControlScout" + player;
+  const entryName = (player: number) => "WorldControlEntry" + player;
+  const count = (player: number) => call("UnitGroupCount", {
+    g: call("UnitGroup", {
+      type: preset("any"), player: int(player), unitFilter: preset("NoUnitFilter"), count: preset("anyamount"),
+      reg: call("RegionCircle", {
+        c: call("Point", { x: fixed(goal.x), y: fixed(goal.y) }), r: fixed(5),
+      }),
+    }),
+    type: preset("Alive"),
+  });
+  return [{
+    create: { identifier: "WorldControlSetup", folder: "MAIN" },
+    variables: [
+      { name: "WorldControlOver", type: "bool", initial: bool(false) },
+      ...units.flatMap((_, index) => [
+        { name: scoutName(index + 1), type: "unit" as const },
+        { name: entryName(index + 1), type: "point" as const },
+      ]),
+    ],
+    calls: [
+      event("TriggerAddEventMapInit"),
+      ...units.flatMap((objectId, index) => {
+        const scout = variable(scoutName(index + 1));
+        return [
+          assign(scout, { kind: "unit", objectId }),
+          assign(variable(entryName(index + 1)), call("UnitGetPosition", { u: scout })),
+        ];
+      }),
+      action("ObjectiveCreate", {
+        name: label("Control the relay"), description: label(
+          "Hold the relay uncontested for a total of 30 seconds. Lost scouts return after five seconds.",
+        ),
+        state: preset("Active"), primary: preset("primary"),
+      }),
+    ],
+  }, ...units.flatMap((_, index): GuiRequest[] => {
+    const player = index + 1;
+    const opponent = 2 - index;
+    const scoreName = "WorldControlScore" + player;
+    const respawnName = "WorldControlRespawn" + player;
+    const score = variable(scoreName);
+    const wait = variable(respawnName);
+    const scout = variable(scoutName(player));
+    return [{
+      create: { identifier: "WorldControl" + player, folder: "OBJECTIVES" },
+      variables: [{ name: scoreName, type: "int", initial: int(0) }],
+      calls: [
+        tick, active, comparison(count(player), "gt", int(0)), comparison(count(opponent), "eq", int(0)),
+        increment(score),
+        {
+          kind: "Action", function: "IfThenElse", args: {},
+          children: [
+            { role: "if", call: comparison(score, "gt", int(29)) },
+            { role: "then", call: assign(ended, bool(true)) },
+            { role: "then", call: finish(player, true) },
+            { role: "then", call: finish(opponent, false) },
+          ],
+        },
+      ],
+    }, {
+      create: { identifier: "WorldScoutRespawn" + player, folder: "GAMEPLAY" },
+      variables: [{ name: respawnName, type: "int", initial: int(0) }],
+      calls: [
+        tick, active, comparison(call("UnitIsAlive", { u: scout }), "eq", bool(false)), increment(wait),
+        {
+          kind: "Action", function: "IfThenElse", args: {},
+          children: [
+            { role: "if", call: comparison(wait, "gt", int(4)) },
+            { role: "then", call: action("UnitCreate", {
+              count: int(1), type: { kind: "gamelink", domain: "Unit", id: "Marine" },
+              flags: preset("Birth"), player: int(player), pos: variable(entryName(player)), angle: fixed(0),
+            }) },
+            { role: "then", call: assign(scout, call("UnitLastCreated", {})) },
+            { role: "then", call: assign(wait, int(0)) },
+          ],
+        },
+      ],
+    }];
+  })];
+}
+
 export function worldTriggers(
   mode: WorldSpec["mode"],
   units: number[],
@@ -437,43 +812,17 @@ export function worldTriggers(
       },
     ];
   if (!goal || !units.length) throw Error("WORLD_GAMEPLAY_BINDINGS");
+  if (mode === "arcade") return arcadeControl(units, goal);
   const point = call("Point", { x: fixed(goal.x), y: fixed(goal.y) });
-  const tick = event("TriggerAddEventTimePeriodic", { dur: fixed(1), timeType: preset("game") });
-  const distance = (id: number) =>
-    call("DistanceBetweenPoints", {
-      p1: call("UnitGetPosition", { u: { kind: "unit", objectId: id } }),
-      p2: point,
-    });
-  return units.map((id, i) => {
-    const player = i + 1,
-      opponent = units[1 - i],
-      score = "WorldControlScore" + player;
-    const calls: GuiCall[] = [tick, comparison(distance(id), "lt", fixed(5))];
-    if (mode === "mission") {
-      calls.push(finish(player, true));
-      return { create: { identifier: "WorldReachObjective" }, calls };
-    }
-    calls.push(
-      comparison(distance(opponent), "gt", fixed(5)),
-      action("SetVariable", {
-        var: variable(score),
-        val: call("ArithmeticInt", { val1: variable(score), op: preset("plus"), val2: int(1) }),
-      }),
-      {
-        kind: "Action",
-        function: "IfThenElse",
-        args: {},
-        children: [
-          { role: "if", call: comparison(variable(score), "gt", int(29)) },
-          { role: "then", call: finish(player, true) },
-          { role: "then", call: finish(2 - i, false) },
-        ],
-      },
-    );
-    return {
-      create: { identifier: "WorldControl" + player },
-      variables: [{ name: score, type: "int", initial: int(0) }],
-      calls,
-    };
-  });
+  return units.map((id, index) => ({
+    create: { identifier: "WorldReachObjective" },
+    calls: [
+      event("TriggerAddEventTimePeriodic", { dur: fixed(1), timeType: preset("game") }),
+      comparison(call("DistanceBetweenPoints", {
+        p1: call("UnitGetPosition", { u: { kind: "unit", objectId: id } }),
+        p2: point,
+      }), "lt", fixed(5)),
+      finish(index + 1, true),
+    ],
+  }));
 }

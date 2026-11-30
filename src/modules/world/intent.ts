@@ -10,9 +10,10 @@ import { planWorld, resolveWorldSpec, routeEdgeDistance, seedFor, worldId, world
 import { areaDistance, valueNoise } from "../terrain/geometry.js";
 import { roomPassport } from "./workstations.js";
 import { resolveSharedPalette, selectSharedPalette, worldTerrainSets } from "./palettes.js";
-import { campaignPoolShape, poolDepth, poolOverlaps, type CampaignPool } from "./campaignPools.js";
+import { campaignPoolShape, poolDepth, poolOverlaps, poolShape, type CampaignPool } from "./campaignPools.js";
 import { woodlandPalette } from "./woodlandPalette.js";
 import { fitRegionalBasin } from "./regionalBasins.js";
+import { fitJungleSites } from "./jungleSites.js";
 
 const cardinalSector = z.enum(["north", "south", "east", "west"]);
 const sector = z.enum([...cardinalSector.options, "northeast", "northwest", "southeast", "southwest", "center"]);
@@ -20,6 +21,7 @@ const basin = z.object({
   sector,
   radiusX: z.number().min(5).max(26),
   radiusY: z.number().min(5).max(26),
+  shape: poolShape.optional(),
 }).strict();
 const roomRole = facilityRole.exclude(["landing"]);
 const roomBrief = roomPassport
@@ -41,6 +43,8 @@ const zone = z
     sector: sector.optional(),
     style: worldId.optional(),
     artRole: worldSpec.shape.zones.element.shape.artRole,
+    jungleSite: worldSpec.shape.zones.element.shape.jungleSite,
+    jungleBaseSize: worldSpec.shape.zones.element.shape.jungleBaseSize,
     zergBase: worldSpec.shape.zones.element.shape.zergBase,
     zergGarrison: worldSpec.shape.zones.element.shape.zergGarrison,
     zergEconomy: worldSpec.shape.zones.element.shape.zergEconomy,
@@ -56,6 +60,7 @@ const zone = z
     raised: z.boolean().default(false),
     relief: z.number().min(0).max(1.5).optional(),
     landform: worldSpec.shape.zones.element.shape.landform,
+    terrainOnly: worldSpec.shape.zones.element.shape.terrainOnly,
     materials: worldSpec.shape.zones.element.shape.materials,
     density: z.number().min(0).max(1).optional(),
     distinctActors: worldSpec.shape.zones.element.shape.distinctActors,
@@ -64,6 +69,25 @@ const zone = z
     mirrorOf: worldId.optional(),
   })
   .strict();
+
+const links = z.array(
+  z.object({
+    from: worldId,
+    to: worldId,
+    kind: z.enum(["route", "bridge", "passage"]).default("route"),
+    character: z.enum(["main", "service", "trail"]).optional(),
+    stoneRoad: worldSpec.shape.connections.element.shape.stoneRoad,
+    markings: worldSpec.shape.connections.element.shape.markings,
+  }).strict().refine(link => !link.markings || link.kind === "route", "Markings require a road link"),
+).min(1).max(48);
+const basins = z.array(basin).min(1).max(9);
+const layoutVariant = z.object({
+  id: worldId,
+  sectors: z.record(worldId, sector).optional(),
+  links: links.optional(),
+  basins: z.array(basin).max(9).optional(),
+}).strict().refine(variant => Object.keys(variant.sectors ?? {}).length > 0 ||
+  variant.links !== undefined || variant.basins !== undefined, "A variant must change the layout");
 
 export const worldIntent = z
   .object({
@@ -74,28 +98,16 @@ export const worldIntent = z
     decorTarget: worldSpec.shape.decorTarget,
     referenceDensity: worldSpec.shape.referenceDensity,
     playableBounds: worldSpec.shape.playableBounds,
-    basins: z.array(basin).min(1).max(9).optional(),
+    basins: basins.optional(),
     width: worldSize,
     height: worldSize,
     zones: z.array(zone).min(2).max(16),
-    links: z
-      .array(
-        z
-          .object({
-            from: worldId,
-            to: worldId,
-            kind: z.enum(["route", "bridge", "passage"]).default("route"),
-            character: z.enum(["main", "service", "trail"]).optional(),
-            markings: worldSpec.shape.connections.element.shape.markings,
-          })
-          .strict()
-          .refine(link => !link.markings || link.kind === "route", "Markings require a road link"),
-      )
-      .min(1)
-      .max(48),
+    links,
+    layoutVariants: z.array(layoutVariant).min(1).max(4).optional(),
     starts: z.array(worldId).min(1).max(2),
     objective: worldId.optional(),
     campaignRelays: worldSpec.shape.campaignRelays,
+    templeAssault: worldSpec.shape.templeAssault,
     dependencies: dependencySchema.optional(),
     missionPack: worldSpec.shape.missionPack,
     stages: worldSpec.shape.stages,
@@ -104,7 +116,40 @@ export const worldIntent = z
     decorBudget: worldSpec.shape.decorBudget,
     decorReference: worldSpec.shape.decorReference,
   })
-  .strict();
+  .strict()
+  .superRefine((intent, context) => {
+    if (!intent.layoutVariants) return;
+    const zones = new Map(intent.zones.map(zone => [zone.id, zone]));
+    const names = new Set(["base"]);
+    for (const [index, variant] of intent.layoutVariants.entries()) {
+      const issue = (field: string, message: string) =>
+        context.addIssue({ code: "custom", path: ["layoutVariants", index, field], message });
+      if (names.has(variant.id)) issue("id", "Layout IDs must be unique. The default layout uses base.");
+      names.add(variant.id);
+      for (const id of Object.keys(variant.sectors ?? {})) {
+        const zone = zones.get(id);
+        if (!zone || zone.mirrorOf) issue("sectors", "Expected a declared, independent zone: " + id);
+      }
+      const graph = new Map([...zones.keys()].map(id => [id, [] as string[]]));
+      for (const link of variant.links ?? intent.links) {
+        const from = graph.get(link.from), to = graph.get(link.to);
+        if (!from || !to || link.from === link.to) {
+          issue("links", "Invalid route: " + link.from + "/" + link.to);
+          continue;
+        }
+        from.push(link.to);
+        to.push(link.from);
+      }
+      const reachable = new Set([intent.starts[0]]);
+      const pending = [intent.starts[0]];
+      for (const id of pending) for (const next of graph.get(id) ?? []) {
+        if (reachable.has(next)) continue;
+        reachable.add(next);
+        pending.push(next);
+      }
+      if ([...zones.keys()].some(id => !reachable.has(id))) issue("links", "Every zone must be reachable from the start.");
+    }
+  });
 
 export const intentSeed = z.number().int().nonnegative().max(0x7fffffff);
 export type WorldIntent = z.output<typeof worldIntent>;
@@ -130,6 +175,37 @@ export function intentChoice(seed: number, key: string, count: number) {
 }
 
 export async function compileWorldIntent(intent: WorldIntent, seed: number, sets: TerrainSet[]) {
+  const { layoutVariants, ...base } = intent;
+  if (!layoutVariants) return { ...(await fitWorldIntent(base, seed, sets)), layoutVariant: undefined };
+
+  const choices = [undefined, ...layoutVariants];
+  const first = intentChoice(seed, "layout-variant", choices.length);
+  const failures: string[] = [];
+  for (let offset = 0; offset < choices.length; offset++) {
+    const variant = choices[(first + offset) % choices.length];
+    const id = variant?.id ?? "base";
+    const sectors = new Map(Object.entries(variant?.sectors ?? {}));
+    const basins = variant?.basins ?? base.basins;
+    const layout = variant ? {
+      ...base,
+      zones: base.zones.map(zone => {
+        const sector = sectors.get(zone.id);
+        return sector ? { ...zone, sector } : zone;
+      }),
+      links: variant.links ?? base.links,
+      basins: basins?.length ? basins : undefined,
+    } : base;
+    try {
+      return { ...(await fitWorldIntent(layout, seed, sets)), layoutVariant: id };
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.startsWith("WORLD_INTENT_NO_LAYOUT:")) throw error;
+      failures.push(id + ": " + error.message);
+    }
+  }
+  throw Error("WORLD_INTENT_VARIANTS_NO_LAYOUT: " + failures.join(" | "));
+}
+
+async function fitWorldIntent(intent: Omit<WorldIntent, "layoutVariants">, seed: number, sets: TerrainSet[]) {
   const registry = await readWorldStyles();
   const zones = new Map(intent.zones.map((z) => [z.id, z]));
   if (zones.size !== intent.zones.length) throw Error("WORLD_INTENT_DUPLICATE_ZONE");
@@ -144,7 +220,7 @@ export async function compileWorldIntent(intent: WorldIntent, seed: number, sets
 
   const attempts = intent.fortifiedBases && intent.basins && Math.max(intent.width, intent.height) <= 88 ? 24 : 12;
   const retryable =
-    /^WORLD_(INTENT_(ZONE|CROSSING|SITE|ROOM|TERRACE|BASIN)_CLEARANCE|ZONE_HAS_NO_CENTER_BLOCK|BANK_BOUNDARY_ZONE_CONFLICT|FACILITY_(TERRACE_BLOCKS_ROUTE|ORTHOGONAL_PASSAGE|PASSAGE_CROSSES_SPACE|SPACE_OVERLAP|OUTSIDE_PALETTE|BAD_GATE)|DEFENSE_(BASE_OVERLAP|GATE_CLEARANCE|NO_MINERAL_SECTOR|RAMP_OVERLAP|LANDING_OVERLAP|SUPPORT_CLEARANCE)|ZERG_((RELAY|BROOD)_REQUIRES_ROADS_ON_BOTH_GATES|GARRISON_CLEARANCE)|BROOD_SUPPORT_CLEARANCE|AGRIA_CROP_PLOTS_NO_CLEAR_LAND|POOL_OVERLAPS_(ROUTE|BASE)|CAMPAIGN_RELAY_OVERLAP):/;
+    /^WORLD_(INTENT_(ZONE|CROSSING|SITE|ROOM|TERRACE|BASIN)_CLEARANCE|ZONE_HAS_NO_CENTER_BLOCK|BANK_BOUNDARY_ZONE_CONFLICT|FACILITY_(TERRACE_BLOCKS_ROUTE|ORTHOGONAL_PASSAGE|PASSAGE_CROSSES_SPACE|SPACE_OVERLAP|OUTSIDE_PALETTE|BAD_GATE)|DEFENSE_(BASE_OVERLAP|GATE_CLEARANCE|NO_MINERAL_SECTOR|RAMP_OVERLAP|LANDING_OVERLAP|SUPPORT_CLEARANCE)|ZERG_((RELAY|BROOD)_REQUIRES_ROADS_ON_BOTH_GATES|GARRISON_CLEARANCE)|BROOD_SUPPORT_CLEARANCE|AGRIA_CROP_PLOTS_NO_CLEAR_LAND|POOL_OVERLAPS_(ROUTE|BASE)|PLAYABLE_(ZONE|ROUTE)_OUT_OF_BOUNDS|CAMPAIGN_RELAY_OVERLAP):/;
   const failures = new Set<string>();
   const fit = (shore?: ShoreReservation, useShoreMargin = false) => {
     for (let attempt = 0; attempt < attempts; attempt++) {
@@ -161,7 +237,7 @@ export async function compileWorldIntent(intent: WorldIntent, seed: number, sets
           useShoreMargin,
         );
       } catch (error) {
-        if (!(error instanceof Error) || !retryable.test(error.message)) throw error;
+        if (!(error instanceof Error) || !retryable.test(error.message) && !error.message.startsWith("WORLD_JUNGLE_SITE_CLEARANCE:")) throw error;
         failures.add(error.message);
       }
     }
@@ -422,6 +498,8 @@ function resolveIntentLayout(
           anchor: toAnchor(locations.get(z.id)!),
           style: campaign ? profile : undefined,
           artRole: peer.artRole ?? (mode === "mission" && peer.tileSet === "MarSara" && intent.starts.includes(z.id) ? "terran" as const : undefined),
+          jungleSite: peer.jungleSite,
+          jungleBaseSize: peer.jungleBaseSize,
           zergBase: peer.zergBase,
           ...(peer.zergGarrison ? { zergGarrison: true as const } : {}),
           ...(peer.zergEconomy ? { zergEconomy: true as const } : {}),
@@ -436,6 +514,7 @@ function resolveIntentLayout(
             : { materials: peer.materials }),
           relief: peer.relief ?? (peer.biome === "natural" ? 0.8 : 0.15),
           landform: peer.landform,
+          terrainOnly: peer.terrainOnly,
         };
       }),
       ...approaches.map((approach) => ({
@@ -476,6 +555,7 @@ function resolveIntentLayout(
           kind: link.kind === "route" ? "road" : link.kind,
           width: link.character === "service" ? 4 : trail ? 5 : 8,
           ...(rural && link.kind === "route" && link.character ? { surfaceClass: link.character } : {}),
+          ...(link.stoneRoad ? { stoneRoad: true as const } : {}),
           ...(link.markings ? { markings: link.markings } : {}),
           ...(trail && link.kind !== "bridge"
             ? { waypoints: [mid], trail: trailProfile(seed, link.from + "/" + link.to) }
@@ -489,7 +569,7 @@ function resolveIntentLayout(
   const base = planWorld(resolveWorldSpec(specInput), false);
   if (intent.basins) {
     const theme = intent.zones[0].tileSet;
-    if (mode !== "mission" || !campaign || !["Agria", "Redstone"].includes(theme) ||
+    if (mode !== "mission" || !campaign || !["Agria", "Redstone", "BelShir"].includes(theme) ||
         intent.zones.some(z => z.tileSet !== theme || z.biome !== "natural") || bridges.length)
       throw Error("WORLD_INTENT_BASINS_REQUIRE_OPEN_REGIONAL_MISSION");
     specInput.pools = placeIntentBasins(intent, base, seed, useShoreMargin);
@@ -524,15 +604,18 @@ function resolveIntentLayout(
     });
     Object.assign(specInput.zones[index], facility);
   }
-  const spec = resolveWorldSpec(specInput);
+  const spec = resolveWorldSpec({ ...specInput, templeAssault: intent.templeAssault });
   const layout = planWorld(spec);
-  return { spec, layout, structures: structureLayout(spec, layout) };
+  const structures = structureLayout(spec, layout);
+  fitJungleSites(spec, layout, structures);
+  return { spec, layout, structures };
 }
 
 function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWorld>, seed: number, useShoreMargin: boolean) {
   const { width, height } = intent;
   const playable = intent.playableBounds ?? { left: 0, bottom: 0, right: width, top: height };
   const placed: { center: Point2; margin: number; phase: number; outline: Point2[]; bankWidth: number;
+    shape?: CampaignPool["shape"];
     clearance: (point: Point2) => number }[] = [];
   const clearanceAt = (point: Point2, bounds: typeof playable) => Math.min(
     point.x - bounds.left, bounds.right - point.x, point.y - bounds.bottom, bounds.top - point.y,
@@ -559,7 +642,7 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
     const reach = Math.min(width, height) * .24;
     const phase = (valueNoise(index, 13, seed) + 1) * Math.PI;
     const inletDepth = intent.zones[0].tileSet === "Redstone" ? .43 : .36;
-    const outlineAt = (at: Point2, heading = 0) => Array.from({ length: 20 }, (_, i) => {
+    const naturalOutlineAt = (at: Point2, heading = 0) => Array.from({ length: 20 }, (_, i) => {
       const angle = i * Math.PI / 10;
       const relative = angle - phase;
       const bearing = Math.atan2(Math.sin(relative), Math.cos(relative));
@@ -572,6 +655,12 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
       return { x: at.x + x * Math.cos(heading) - y * Math.sin(heading),
         y: at.y + x * Math.sin(heading) + y * Math.cos(heading) };
     });
+    const engineeredOutline = request.shape === "terraced" || request.shape === "temple"
+      ? [[-.7, -1], [.65, -1], [1, -.58], [1, .66], [.68, 1], [-.62, 1], [-1, .52], [-1, -.62]]
+      : request.shape === "reservoir" ? [[-1, -1], [1, -1], [1, 1], [-1, 1]] : undefined;
+    const outlineAt = (at: Point2, heading = 0) => engineeredOutline?.map(([x, y]) => ({
+      x: at.x + x * request.radiusX, y: at.y + y * request.radiusY,
+    })) ?? naturalOutlineAt(at, heading);
     const scoreAt = (p: Point2, distance: number) =>
       distance + 3 * valueNoise(p.x / 5, p.y / 5, seed + index);
     let center: Point2 | undefined, outline: Point2[] | undefined, best = Infinity;
@@ -582,6 +671,7 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
         const score = scoreAt(point, distance);
         if (score >= best || distance > reach ||
             clearance(point) < margin + 3 ||
+            engineeredOutline && !basinFootprintFits(point, outlineAt(point), p => clearance(p) >= 4) ||
             placed.some(other => Math.hypot(x - other.center.x, y - other.center.y) < margin + other.margin + 5))
           continue;
         center = point;
@@ -612,12 +702,15 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
       }
     }
     if (!center) throw Error("WORLD_INTENT_BASIN_CLEARANCE: " + request.sector);
-    placed.push({ center, margin, phase, outline: outline ?? outlineAt(center), bankWidth: 3, clearance });
+    placed.push({ center, margin, phase, outline: outline ?? outlineAt(center),
+      bankWidth: request.shape === "temple" || request.shape === "terraced" ? 1.55 : request.shape === "reservoir" ? 1.35 : 3,
+      ...(request.shape ? { shape: request.shape } : {}), clearance });
   }
   // Reserve room for every requested basin before widening any one of them.
-  const outlines = placed.map(({ outline, bankWidth }) => ({ outline, bankWidth }));
+  const outlines = placed.map(({ outline, bankWidth, shape }) => ({ outline, bankWidth, ...(shape ? { shape } : {}) }));
   const solved = outlines.map((pool, index) => campaignPoolShape(pool, seed + index));
   for (const [index, request] of intent.basins!.entries()) {
+    if (request.shape) continue;
     const long = Math.max(request.radiusX, request.radiusY);
     const short = Math.min(request.radiusX, request.radiusY);
     const { center: at, phase, clearance } = placed[index];

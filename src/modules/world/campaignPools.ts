@@ -3,6 +3,7 @@ import { areaDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 
 const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
+export const poolShape = z.enum(["reservoir", "terraced", "temple"]);
 export const campaignPool = z.union([
   pointSchema.extend({
     radiusX: z.number().min(5).max(26),
@@ -11,6 +12,7 @@ export const campaignPool = z.union([
   z.object({
     outline: z.array(pointSchema).min(4).max(36),
     bankWidth: z.number().min(1.25).max(6).default(3.25),
+    shape: poolShape.optional(),
   }).strict(),
 ]);
 type PoolInput = z.infer<typeof campaignPool>;
@@ -22,6 +24,7 @@ export type CampaignPool = {
   bounds: Bounds;
   outline?: Outline;
   bankWidth?: number;
+  shape?: z.infer<typeof poolShape>;
 };
 
 export function campaignPoolShape(input: PoolInput, seed: number): CampaignPool {
@@ -46,10 +49,14 @@ export function campaignPoolShape(input: PoolInput, seed: number): CampaignPool 
     const minX = Math.min(...points.map(p => p.x)), maxX = Math.max(...points.map(p => p.x));
     const minY = Math.min(...points.map(p => p.y)), maxY = Math.max(...points.map(p => p.y));
     if (maxX - minX < 5 || maxY - minY < 5) throw Error("WORLD_POOL_OUTLINE_TOO_SMALL");
+    if (input.shape === "reservoir" && (points.length !== 4 ||
+        points.some(p => ![minX, maxX].includes(p.x) || ![minY, maxY].includes(p.y))))
+      throw Error("WORLD_RESERVOIR_REQUIRES_RECTANGULAR_OUTLINE");
     return {
       x: (minX + maxX) / 2, y: (minY + maxY) / 2, radiusX: (maxX - minX) / 2, radiusY: (maxY - minY) / 2,
       seed, bounds: { type: "rectangle", minX, minY, maxX, maxY },
       outline: { type: "polygon", points }, bankWidth: input.bankWidth,
+      ...(input.shape ? { shape: input.shape } : {}),
     };
   }
   return {
@@ -147,11 +154,13 @@ export function poolWaterAreas(pools: CampaignPool[], width: number, height: num
   return areas;
 }
 
-export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone", width: number, height: number): TerrainOperation[] {
+export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone" | "BelShir", width: number, height: number): TerrainOperation[] {
   if (!pools.length) return [];
   const id = "WorldBasinLiquid";
   return [
-    { op: "water.material", id, parent: tileSet, height: basinWaterHeight },
+    { op: "water.material", id, parent: tileSet, height: basinWaterHeight,
+      ...(tileSet === "BelShir" ? { color: [0, .231373, .239216, .337],
+        uvRate: [-.000031, -.001, 0, 0], reflectionDistortion: .184, refractionDistortion: .01 } : {}) },
     ...poolWaterAreas(pools, width, height).map((area): TerrainOperation =>
       ({ op: "water.create", template: id, area })),
   ];

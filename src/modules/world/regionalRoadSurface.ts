@@ -7,8 +7,9 @@ export type RegionalRoadFootprint = RouteFootprint & { through: boolean; fromJun
 
 export function regionalRoadSurface(spec: WorldSpec, textures: string[]) {
   const woodland = ruralWoodlandPalette(spec);
+  const jungle = spec.zones[0].tileSet === "BelShir";
   if ((!spec.fortifiedBases && !woodland) || spec.stages || spec.sharedPalette ||
-      spec.zones.some(zone => zone.materials || zone.composition)) return;
+      spec.zones.some(zone => zone.composition || (zone.materials && (!jungle || zone.materials.road)))) return;
   const volcanic = spec.zones[0].tileSet === "Redstone";
   const compacted = textures.indexOf(woodland?.track ?? (volcanic ? "RedstoneRockyDirt" : "AgriaDirt"));
   const wear = textures.indexOf(woodland?.wear ?? (volcanic ? "RedstoneDirt" : "AgriaRock"));
@@ -28,7 +29,9 @@ export function regionalRoadSurface(spec: WorldSpec, textures: string[]) {
       const worn = (volcanic ? .17 : .22) +
         (road.through ? .25 : .13) * tread * smoothstep(road.fromJunction / 5) + .07 * detail;
       const lane = volcanic || road.through;
-      const body = (lane ? .92 + .04 * change : .67 + .08 * change) *
+      const fade = jungle ? smoothstep(.68 + .52 * valueNoise(x / 7, y / 7, seed + 3)) : 1;
+      const body = (jungle ? (lane ? .54 + .33 * fade : .18 + .24 * fade) :
+        lane ? .92 + .04 * change : .67 + .08 * change) *
         (1 - smoothstep((edge + .36 + .23 * change) / (lane ? 1.55 : 1.2)));
       // Loose material collects alongside the compacted surface. Noise breaks up
       // the rim before it meets the unmodified surrounding ground.
@@ -36,7 +39,7 @@ export function regionalRoadSurface(spec: WorldSpec, textures: string[]) {
       const bank = smoothstep((edge + .76) / 1.18) * (1 - smoothstep((edge - .4) / spread));
       const shoulder = bank * ((volcanic ? .48 : .49) + .15 * change + .08 * detail);
       const vegetation = road.rural && grass >= 0
-        ? ruralVerge(edge, lateral, road, change, detail) : 0;
+        ? Math.min(1, (jungle && !lane ? 1.35 : 1) * ruralVerge(edge, lateral, road, change, detail)) : 0;
       return { worn, body, shoulder, vegetation };
     },
   };

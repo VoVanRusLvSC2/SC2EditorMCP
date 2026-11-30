@@ -3,7 +3,7 @@ import type { DecorPalette } from "../placement/decorPalette.js";
 import type { PlacementObject } from "../placement/types.js";
 import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
-import { riverDepth, roomDistance, type Structures } from "./structures.js";
+import { fittedPanel, riverDepth, roomDistance, type Structures } from "./structures.js";
 import { readDoodadDescriptions } from "../browse/doodadDescriptions.js";
 import type { CampaignLandscape } from "./missionLandscape.js";
 import { readDecorEvidence, scenicActor } from "../placement/decorEvidence.js";
@@ -14,7 +14,7 @@ import {
   onFacilityStair,
   perimeterBlocks,
 } from "./facility.js";
-import { routeEdgeDistance, seedFor, type WorldSpec, type WorldLayout } from "./plan.js";
+import { insidePlayableBounds, routeEdgeDistance, seedFor, type WorldSpec, type WorldLayout } from "./plan.js";
 
 import { redstoneWaysideAisles, redstoneWaysideProps, type planRedstoneWaysides } from "./redstoneWaysides.js";
 import { redstoneCliffDressing, redstoneDressing, redstoneRidgeDressing, redstoneTalusProps,
@@ -25,12 +25,18 @@ import { agriaBankPlanting, agriaFarmStations, agriaFarmSupplies, agriaPlanting,
 import { agriaHabitat } from "./agriaHabitat.js";
 import { redstoneIslandProps, type shapeRedstoneShore } from "./redstoneShore.js";
 import { ruralRouteProfile, ruralWoodlandProps, ruralWoodlandUnderstory, type shapeRuralWoodland } from "./ruralWoodland.js";
+import { jungleDressing } from "./jungleDressing.js";
+import { jungleRampPoint, jungleReservoirProps, jungleSiteClearance, jungleSiteProps, type fitJungleSites } from "./jungleSites.js";
+import { stoneworkClearance, type planJungleStonework } from "./jungleStonework.js";
+import { waterworksClearance, type planJungleWaterworks } from "./jungleWaterworks.js";
+import type { planJungleExpedition } from "./jungleExpedition.js";
 import { ruralWoodlandPalette } from "./woodlandPalette.js";
 import { drainageMarkerOptions, homesteadFenceOptions, roadsideAisles, roadsideProps,
   type planAgriaRoadside, type shapeRedstoneDrainage } from "./roadside.js";
 import { agriaCrestProps, type planAgriaForestCrests } from "./agriaForestCrests.js";
 import { isCargoProp } from "./cargo.js";
-import { companionPoint } from "./composition.js";
+import { companionPoint, wallCourseHeight, wallSections } from "./composition.js";
+import { templeWallWidth } from "./jungleTempleComplex.js";
 import { naturalBoundarySampler } from "./naturalTransitions.js";
 import { dominantMaterial, placeLinkedDecor } from "./linkedDecor.js";
 import { marsaraDensityCandidates, marsaraDressing, marsaraRouteClearance, type MarsaraArtInput, type MarsaraProp } from "./marsaraArt.js";
@@ -62,6 +68,10 @@ export async function worldDecor(
   redstoneDrainage?: ReturnType<typeof shapeRedstoneDrainage>,
   canyonLiquid?: (x: number, y: number) => boolean,
   lavaShore?: ReturnType<typeof shapeRedstoneShore>,
+  jungleSites: ReturnType<typeof fitJungleSites> = [],
+  jungleStonework?: ReturnType<typeof planJungleStonework>,
+  jungleWaterworks?: ReturnType<typeof planJungleWaterworks>,
+  jungleExpedition?: ReturnType<typeof planJungleExpedition>,
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
@@ -107,6 +117,7 @@ export async function worldDecor(
   const marsaraDetails: Record<string, number> = {};
   const agriaDetails: Record<string, number> = {};
   const redstoneDetails: Record<string, number> = {};
+  const jungleDetails: Record<string, number> = {};
   const landscapeVariants: Record<string, Record<number, number>> = {};
   const availableVariants = new Map<string, number[]>();
   const routes = plan.routes.map(route => ({ points: route.points, width: route.width }));
@@ -133,7 +144,12 @@ export async function worldDecor(
       const agria = prop.role.startsWith("agria-");
       const redstone = prop.role.startsWith("redstone-");
       const woodland = prop.role.startsWith("woodland-");
-      const natural = woodland || redstone || (agria && prop.role !== "agria-crop");
+      const jungle = prop.role.startsWith("jungle-");
+      const poolIslet = prop.role === "jungle-pool-islet";
+      const jungleScene = poolIslet || ["jungle-site", "jungle-stonework", "jungle-waterworks", "jungle-temple",
+        "jungle-terrazine", "jungle-base-service", "jungle-service-stop", "jungle-wayside-ruin"].includes(prop.role);
+      const jungleCanopy = prop.role.startsWith("jungle-canopy");
+      const natural = (jungle && !jungleScene) || woodland || redstone || (agria && prop.role !== "agria-crop");
       if (natural) {
         let variants = availableVariants.get(prop.actor);
         if (!variants) {
@@ -151,23 +167,26 @@ export async function worldDecor(
       const junctionUnderstory = prop.role === "woodland-junction-understory";
       const islandRock = prop.role === "redstone-lava-island";
       const woodlandTree = woodland && prop.actor === woodlandPalette?.tree;
-      const softPlants = woodland && !woodlandTree || prop.role === "agria-bank" ||
+      const softPlants = jungle && !jungleCanopy && !jungleScene || woodland && !woodlandTree || prop.role === "agria-bank" ||
         ["agria-crest-grove", "agria-slope-belt"].includes(prop.role) && prop.actor === "AgriaUnderbrush" ||
         prop.role === "agria-understory" && !prop.actor.startsWith("Rock") || redstone && plants;
-      const plantingFootprint = woodlandTree || prop.role === "agria-canopy" ||
+      const plantingFootprint = jungleCanopy ? .092 : woodlandTree || prop.role === "agria-canopy" ||
         ["agria-crest-grove", "agria-slope-belt", "agria-road-woodland"].includes(prop.role) && prop.actor === "AgriaTree" ? .15 :
         prop.role === "agria-crop" ? .28 : softPlants ? .31 : .5;
       const shorelineDetail = prop.role === "redstone-dry-reserve";
-      const radius = Math.max(agria || woodland ? .48 : shorelineDetail ? .43 : .52,
+      const radius = Math.max(jungle || agria || woodland ? .48 : shorelineDetail ? .43 : .52,
         prop.scale * Math.hypot(width, depth) * (junctionGrove ? .10 : islandRock ? .31 : plantingFootprint));
       const { x, y } = prop;
       if (prop.role !== "agria-crop" && inFarmPlot(x, y, radius)) continue;
       const points = [{ x, y }, { x: x + radius, y }, { x: x - radius, y }, { x, y: y + radius }, { x, y: y - radius }];
       const clearance = (junctionGrove || junctionUnderstory) && junctionRoads
         ? Math.min(...junctionRoads.map(route => routeEdgeDistance(prop, route)))
-        : prop.role === "agria-homestead" || prop.role === "redstone-drainage" || shorelineDetail
+        : jungle || prop.role === "agria-homestead" || prop.role === "redstone-drainage" || shorelineDetail
         ? Math.min(...plan.routes.map(route => routeEdgeDistance(prop, route))) : marsaraRouteClearance(prop, routes);
       if (clearance < radius + .48 ||
+          !jungleScene && jungleSiteClearance(jungleSites, prop) < radius ||
+          !jungleScene && jungleStonework && stoneworkClearance(jungleStonework, prop) < radius ||
+          !jungleScene && jungleWaterworks && waterworksClearance(jungleWaterworks, prop) < radius ||
           plan.zones.some(z => Math.hypot(z.center.x - x, z.center.y - y) < radius + 3.5) ||
           used.some(p => Math.hypot(p.x - x, p.y - y) < p.radius + radius) ||
           structures.facility.spaces.some(space => facilitySpaceDistance(space, prop) > -radius) ||
@@ -177,12 +196,13 @@ export async function worldDecor(
           structures.chambers.some(room => roomDistance(room, x, y) < radius) ||
           points.some(p => p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1 ||
             ((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & (TERRAIN_CLIFF_HOLE_BIT | TERRAIN_HIDDEN_BIT)) !== 0 ||
-            (islandRock ? !lavaShore?.dryIsland(p.x, p.y) : riverDepth(p.x, p.y, structures) > .1) ||
+            (poolIslet ? (surface.heights.sample(p).mask & 255) !== 2 :
+              islandRock ? !lavaShore?.dryIsland(p.x, p.y) : riverDepth(p.x, p.y, structures) > .1) ||
             canyonLiquid?.(p.x, p.y))) continue;
       if (regionalPavedYards && (agria || redstone && prop.role !== "redstone-work-yard") &&
           ["AgriaConcrete", "RedstonePanels"].includes(dominantMaterial(surface, x, y) ?? "")) continue;
       const ground = surface.heights.sample(prop);
-      const rootedTree = woodlandTree || prop.actor === "AgriaTree" &&
+      const rootedTree = jungleCanopy || woodlandTree || prop.actor === "AgriaTree" &&
         ["agria-slope-belt", "agria-crest-grove", "agria-road-woodland"].includes(prop.role);
       const maxSlope = rootedTree ? .53 : shorelineDetail ? .47 : .33;
       if (ground.slope > maxSlope || points.some(p => {
@@ -202,7 +222,7 @@ export async function worldDecor(
       }
       scenicTypes.add(model.actor.id);
       if (evidence && scenicActor(evidence, model.actor.id)) qualifying.add(model.actor.id);
-      const details = agria ? agriaDetails : redstone ? redstoneDetails : marsaraDetails;
+      const details = agria ? agriaDetails : redstone ? redstoneDetails : jungle ? jungleDetails : marsaraDetails;
       details[prop.role] = (details[prop.role] ?? 0) + 1;
       if (redstone && prop.actor === "RedstoneTree") details.tree = (details.tree ?? 0) + 1;
       placed++;
@@ -213,6 +233,118 @@ export async function worldDecor(
   const roadsideBudget = () => Math.max(0, (spec.decorTarget ?? Infinity) - structureActors.length - placements.length);
   const addedActors = (first: number) => placements.slice(first).map(({ catalogId }) => catalogId);
   const woodlandDecor = [];
+  if (jungleExpedition) {
+    for (const path of jungleExpedition.passages) for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y)));
+      for (let j = 0; j <= steps; j++) used.push({
+        x: a.x + (b.x - a.x) * j / steps, y: a.y + (b.y - a.y) * j / steps, radius: .96,
+      });
+    }
+    for (const group of jungleExpedition.groups)
+      await appendLandscape(group, Math.min(1, roadsideBudget()));
+  }
+  const cache = jungleSites.find(site => site.zone === spec.templeAssault?.terrazineCache);
+  if (cache) {
+    const tanks = [-7.35, 7.35, -5.9, 5.9, -9.3, 9.3].flatMap(side => [-3.6, -.35, 3.2].map(along => ({
+      ...jungleRampPoint({ entrance: cache.center, forward: cache.forward }, along, side),
+      actor: "TerrazineTankDoodad", scale: .88, rotation: Math.atan2(cache.forward.y, cache.forward.x) + Math.PI / 2,
+      role: "jungle-terrazine",
+    }))).filter(point => [-1.6, 1.6].every(inset =>
+      insidePlayableBounds(spec.playableBounds, { x: point.x + inset, y: point.y + inset })));
+    await appendLandscape(tanks, Math.min(2, roadsideBudget()));
+  }
+  if (jungleSites.some(site => site.elevated)) {
+    const stone = await measuredActor("TempleWall90", 0);
+    if (stone) {
+      const spanOf = (model: typeof stone) =>
+        Math.max(model.measured.measurement.dimensions.width, model.measured.measurement.dimensions.depth);
+      const clearGround = (p: { x: number; y: number }) =>
+        !((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & (TERRAIN_CLIFF_HOLE_BIT | TERRAIN_HIDDEN_BIT)) &&
+        riverDepth(p.x, p.y, structures) < .1;
+      const add = (model: typeof stone, p: { x: number; y: number; z: number }, angle: number,
+        span: number, height: number, depth: number, key: string, reverse = false) => {
+        placements.push(fittedPanel(model, p, false, span, spanOf(model), { height, depth, reverse }, angle));
+        scenicTypes.add(model.actor.id);
+        if (evidence && scenicActor(evidence, model.actor.id)) qualifying.add(model.actor.id);
+        jungleDetails[key] = (jungleDetails[key] ?? 0) + 1;
+      };
+      for (const site of jungleSites.filter(site => site.elevated)) {
+        const heading = Math.atan2(site.forward.y, site.forward.x);
+        const earthworks = site.role === "expedition";
+        const parapet = earthworks ? (await measuredActor("SpacePlatformBarrier", 0) ?? stone) : stone;
+        // The native ramp carries movement. The treads follow its surface and carry no footprint.
+        for (const along of [-1.6, -.8, 0, .8, 1.6]) {
+          if (!roadsideBudget() || ![-.9, 0, .9].every(side => clearGround(jungleRampPoint(site, along, side)))) continue;
+          const p = jungleRampPoint(site, along);
+          const ground = surface.heights.sample(p);
+          add(stone, { ...p, z: ground.height - .06 }, heading + Math.PI / 2, 2.4, .18, .66, "jungle-ramp-treads");
+        }
+        for (const side of [-1, 1]) for (const { along, level } of [{ along: -4.15, level: 1 }, { along: 4.45, level: 2 }]) {
+          if (!roadsideBudget()) continue;
+          for (const gap of [3.45, 4.2, 5.05]) {
+            const p = jungleRampPoint(site, along, side * gap);
+            const ground = surface.heights.sample(p);
+            const probes = [-1.12, 0, 1.12].flatMap(delta => [-.52, .52].map(inset =>
+              jungleRampPoint(site, along + delta, side * (gap + inset))));
+            if (used.some(other => Math.hypot(p.x - other.x, p.y - other.y) < other.radius + 1.15) ||
+                probes.some(q => {
+                  if (!clearGround(q)) return true;
+                  const terrain = surface.heights.sample(q);
+                  return (terrain.mask & 255) !== level || Math.abs(terrain.height - ground.height) > .40;
+                })) continue;
+            add(parapet, { ...p, z: ground.height - .08 }, heading, 2.35,
+              earthworks ? .88 : site.role === "sanctuary" ? 1.55 : 1.27, 1.02, "jungle-ramp-walls", side < 0);
+            used.push({ ...p, radius: 1.15 });
+            break;
+          }
+        }
+      }
+    }
+  }
+  await appendLandscape(jungleSiteProps(jungleSites), roadsideBudget());
+  if (jungleWaterworks?.complexes.length) {
+    const wall = await measuredActor("TempleWall90", 0);
+    if (!wall) throw Error("WORLD_TEMPLE_WALL_UNAVAILABLE");
+    const { width, depth, height } = wall.measured.measurement.dimensions;
+    const span = Math.max(width, depth);
+    if (span < .25 || !Number.isFinite(span)) throw Error("WORLD_TEMPLE_WALL_DIMENSIONS");
+    const before = placements.length;
+    for (const { walls } of jungleWaterworks.complexes) for (const { from, to, height: liningHeight } of walls) {
+      const dx = to.x - from.x, dy = to.y - from.y;
+      const length = Math.hypot(dx, dy);
+      const at = (t: number) => ({ x: from.x + dx * t / length, y: from.y + dy * t / length });
+      const sections = wallSections(0, length, 1.08 * span);
+      if (sections.length > roadsideBudget()) throw Error("WORLD_TEMPLE_WALL_BUDGET");
+      const elev = wallCourseHeight(sections.flatMap(part =>
+        [part.from, part.center, part.to].map(t => surface.heights.sample(at(t)).height)), .34);
+      if (elev === undefined) throw Error("WORLD_TEMPLE_WALL_GRADE");
+      for (const section of sections) {
+        const center = at(section.center);
+        placements.push(fittedPanel(wall, { ...center, z: elev }, false, section.span + .04, span,
+          { height: liningHeight ?? Math.max(2.4, Math.min(4.0, height)), depth: templeWallWidth, reverse: false }, Math.atan2(dy, dx)));
+        used.push({ ...center, radius: Math.max(templeWallWidth / 2, section.span / 2) });
+      }
+    }
+    scenicTypes.add(wall.actor.id);
+    if (evidence && scenicActor(evidence, wall.actor.id)) qualifying.add(wall.actor.id);
+    jungleDetails["temple-wall-sections"] = placements.length - before;
+  }
+  if (jungleWaterworks) await appendLandscape(jungleWaterworks.props, roadsideBudget());
+  if (jungleStonework) await appendLandscape(jungleStonework.props, roadsideBudget());
+  if (woodlandPalette?.tree === "BelShirTree")
+    await appendLandscape(jungleReservoirProps(structures), roadsideBudget());
+  const jungleLayer = spec.decorTarget && plan.zones.every(zone => zone.tileSet === "BelShir" && zone.biome === "natural")
+    ? jungleDressing(spec, plan, surface, structures, reserved) : undefined;
+  if (jungleLayer && spec.decorTarget) {
+    await appendLandscape(jungleLayer.ruins, Math.min(roadsideBudget(), Math.round(spec.decorTarget * .023)));
+    await appendLandscape(jungleLayer.ledges, Math.min(roadsideBudget(), Math.round(spec.decorTarget * .033)));
+    await appendLandscape(jungleLayer.shore, Math.min(roadsideBudget(), Math.round(spec.decorTarget * .045)));
+    const budget = Math.min(roadsideBudget(), Math.round(spec.decorTarget * .47));
+    const before = placements.length;
+    await appendLandscape(jungleLayer.fringe, Math.round(budget * .63));
+    await appendLandscape(jungleLayer.canopy, budget - (placements.length - before));
+  }
   if (woodlandPalette) for (const [i, belt] of ruralWoodland.entries()) {
     const first = placements.length;
     const limit = belt.junction ? belt.cells.length * (belt.westShoulder ? .69 : .49) : belt.length * belt.width * .58;
@@ -1062,6 +1194,7 @@ export async function worldDecor(
         await appendWoodland(infill, remaining);
       }
     }
+    if (jungleLayer) await appendLandscape(jungleLayer.undergrowth, roadsideBudget());
     for (const ridge of ridges) {
       const remaining = spec.decorTarget - structureActors.length - placements.length;
       if (remaining <= 0) break;
@@ -1082,6 +1215,7 @@ export async function worldDecor(
       // Explore beyond crowded clusters when a protected economy takes up their space.
       const plants = tileSet === "Agria" ? agriaPlanting(spec, plan, input.seed, habitat).filter(prop => prop.role === "agria-understory") :
         tileSet === "Redstone" ? redstoneDressing(spec, plan, structures.pools, input.seed) :
+        tileSet === "BelShir" ? jungleDressing(spec, plan, surface, structures, reserved, pass + 1).undergrowth :
           marsaraDensityCandidates(input, Math.max(missing, pass ? 256 : 1));
       if (tileSet === "Agria") await appendWoodland(plants, missing);
       else if (tileSet === "Redstone" && plan.defense && pass === 0) {
@@ -1160,6 +1294,7 @@ export async function worldDecor(
     marsaraDetails,
     agriaDetails,
     redstoneDetails,
+    jungleDetails,
     redstoneWaysideDecor, roadsideDecor, woodlandDecor,
     landscapeVariants,
     decorGroups: linked.groups,

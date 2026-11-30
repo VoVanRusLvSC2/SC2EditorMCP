@@ -2,6 +2,7 @@ import { modelRotation } from "../../mission-sdk.js";
 import { measuredFacing } from "./facings.js";
 import {
   bridgeAxis,
+  insidePlayableBounds,
   routeEdgeDistance,
   seedFor,
   smoothstep,
@@ -476,7 +477,8 @@ export function worldPathing(spec: WorldSpec, structures: Structures, liquid?: (
     for (let x = 0; x < spec.width; x++) {
       const px = x + 0.5,
         py = y + 0.5;
-      let blocked = riverDepth(px, py, structures) > .4 || liquid?.(px, py) === true;
+      let blocked = !insidePlayableBounds(spec.playableBounds, { x: px, y: py }) ||
+        riverDepth(px, py, structures) > .4 || liquid?.(px, py) === true;
       if (structures.perimeter.some((edge) => perimeterBlocks(edge, { x: px, y: py })))
         blocked = true;
       if (structures.facility.terraces.some((t) => facilityTerraceBlocks(t, { x: px, y: py })))
@@ -1300,7 +1302,7 @@ function wallPanels(
   });
 }
 
-function fittedPanel(
+export function fittedPanel(
   model: Panel,
   position: Position3,
   vertical: boolean,
@@ -1334,7 +1336,9 @@ function fittedPanel(
 }
 
 export function waterOperations(spec: WorldSpec, structures: Structures): TerrainOperation[] {
-  const basins = poolWater(structures.pools, spec.zones[0].tileSet === "Redstone" ? "Redstone" : "Agria", spec.width, spec.height);
+  const tileSet = spec.zones[0].tileSet;
+  const parent = tileSet === "Redstone" || tileSet === "BelShir" ? tileSet : "Agria";
+  const basins = poolWater(structures.pools, parent, spec.width, spec.height);
   if (!structures.crossings.length) return basins;
   return [
     ...basins,

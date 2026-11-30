@@ -21,6 +21,7 @@ type ReliefFeature = {
 
 export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures: Structures,
   objectivePad?: ReturnType<typeof regionalObjectivePad>,
+  siteClearance?: (point: Point2) => number,
 ) {
   const terrain = layout.zones[0].tileSet;
   const volcanic = terrain === "Redstone";
@@ -47,6 +48,7 @@ export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures:
     ...sites.map(site => distance(site.center, p) - 6.5),
     objectivePad ? distance(objectivePad.center, p) - objectivePad.radius - 1.2 : Infinity,
     ...(layout.farmPlots ?? []).map(plot => farmClearance(plot, p) - 1.7),
+    siteClearance?.(p) ?? Infinity,
     poolClearance(p),
   );
   const budget = Math.max(5, Math.round(((right - left) * (top - bottom)) / (volcanic ? 1060 : 890)));
@@ -61,7 +63,18 @@ export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures:
         const long = (1 + valueNoise(x, y, seed + 3)) / 2;
         const hollow = valueNoise(x, y, seed + 4) < -.43;
         const amplitude = hollow ? -(1.02 + .65 * scale) : .92 + 2.18 * scale;
-        const angle = Math.PI * (1 + valueNoise(x / 8, y / 8, seed + 5));
+        let angle = Math.PI * (1 + valueNoise(x / 8, y / 8, seed + 5));
+        if (terrain === "BelShir") {
+          // The low routes form valleys: the adjacent slopes follow the travel axis.
+          let nearest = 12;
+          for (const route of layout.routes) for (let i = 1; i < route.points.length; i++) {
+            const a = route.points[i - 1], b = route.points[i];
+            const d = segmentDistance(p, a, b);
+            if (d >= nearest || (a.x === b.x && a.y === b.y)) continue;
+            nearest = d;
+            angle = Math.atan2(b.y - a.y, b.x - a.x) + .22 * valueNoise(x / 8, y / 8, seed + 5);
+          }
+        }
         candidates.push({
           center: p, amplitude, angle, cos: Math.cos(angle), sin: Math.sin(angle),
           rx: Math.min(6 + 13 * scale, 2 * edge), ry: Math.min(4.1 + 7.8 * long, 1.2 * edge),
@@ -107,7 +120,7 @@ export function regionalRelief(spec: WorldSpec, layout: WorldLayout, structures:
       for (const feature of options) {
         const level = feature.amplitude < 0 ? 0 : 2;
         const count = terraces.filter(t => t.level === level).length;
-        if (count >= (level === 2 ? volcanic ? 3 : 5 : 2) ||
+        if (count >= (level === 2 ? volcanic || terrain === "BelShir" ? 3 : 5 : 2) ||
             terraces.some(t => distance(feature.center, t.center) < 19)) continue;
         const { x, y } = feature.center;
         const center = { x: 2 * Math.round(x / 2), y: 2 * Math.round(y / 2) };

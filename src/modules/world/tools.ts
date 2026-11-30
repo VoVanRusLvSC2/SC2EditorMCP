@@ -75,7 +75,7 @@ export function registerWorldTools(
     "world.plan_intent",
     {
       description:
-        "Generate a seeded SC2 layout from a brief with sectors, biomes, links and room roles. Missions accept sector basins, base and farm roles, decor densities, linked decor, shared natural palettes and unpainted passages. Use mirrored zones and links for ladder.",
+        "Generate a seeded SC2 layout from a brief with sectors, biomes, links and room roles. Optional layoutVariants change the sectors, links or pools selected by the seed. Missions accept sector basins, base and farm roles, decor densities, linked decor, shared natural palettes and unpainted passages. Use mirrored zones and links for ladder.",
       inputSchema: z.object({ intent: worldIntent, seed: intentSeed, packFile, plugin }).strict(),
     },
     (a) => response(world.planIntent(a.intent, a.seed, a.packFile, a.plugin)),

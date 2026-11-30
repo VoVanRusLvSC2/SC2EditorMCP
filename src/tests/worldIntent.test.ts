@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TerrainSet } from "../modules/document/codecs/flatTerrainFactory.js";
+import { createFlatTerrain } from "../modules/document/codecs/flatTerrainFactory.js";
 import { isCargoProp } from "../modules/world/cargo.js";
 import { worldDecor } from "../modules/world/decor.js";
 import type { DecorPalette } from "../modules/placement/decorPalette.js";
 import type { TerrainState } from "../modules/terrain/operations.js";
 import { planWorld, resolveWorldSpec, routeEdgeDistance } from "../modules/world/plan.js";
-import { structureLayout, structureObjects } from "../modules/world/structures.js";
-import { compileWorldIntent, worldIntent } from "../modules/world/intent.js";
+import { structureLayout, structureObjects, worldPathing } from "../modules/world/structures.js";
+import { compileWorldIntent, intentChoice, worldIntent } from "../modules/world/intent.js";
 import { StyleCatalog } from "../modules/placement/styleCatalog.js";
 import { fitsAgriaHabitat, selectDecorCoverage } from "../modules/world/decorCoverage.js";
 import { readDecorEvidence } from "../modules/placement/decorEvidence.js";
@@ -15,10 +16,15 @@ import { areaDistance, segmentDistance } from "../modules/terrain/geometry.js";
 import { resolveSharedPalette } from "../modules/world/palettes.js";
 import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
-import { parseState } from "../modules/terrain/operations.js";
+import { applyOperations, parseState } from "../modules/terrain/operations.js";
 import { placeRegionalBaseScenes } from "../modules/world/regionalBaseScenes.js";
-import { basinWaterHeight, poolOverlaps, poolWaterAreas } from "../modules/world/campaignPools.js";
+import { basinWaterHeight, poolDepth, poolOverlaps, poolWater, poolWaterAreas } from "../modules/world/campaignPools.js";
 import { farmClearance } from "../modules/world/agriaPlanting.js";
+import { fitJungleSites, jungleSiteUnits, sculptJungleSites } from "../modules/world/jungleSites.js";
+import { gradeJungleStonework, planJungleStonework } from "../modules/world/jungleStonework.js";
+import { planJungleWaterworks } from "../modules/world/jungleWaterworks.js";
+import { templeWallBlocks } from "../modules/world/jungleTempleComplex.js";
+import { regionalDepthFog, regionalLighting } from "../modules/world/regionalLighting.js";
 import { paintRegionalRouteYard } from "../modules/world/regionalYards.js";
 import type { DecorModel } from "../modules/placement/decorPalette.js";
 
@@ -42,6 +48,255 @@ const mission = worldIntent.parse({
   starts: ["Forest"],
   objective: "Lab",
   textureBudget: 16,
+});
+
+test("seeded layout variants change the route graph and retain a repeatable resolved plan", async () => {
+  const intent = worldIntent.parse({
+    version: 1, name: "Branching world", mode: "mission", width: 104, height: 104,
+    starts: ["Camp"], objective: "Gate",
+    zones: [
+      { id: "Camp", sector: "southwest" }, { id: "Fork", sector: "center" },
+      { id: "Tower", sector: "east" }, { id: "Gate", sector: "north" },
+    ].map(zone => ({ ...zone, tileSet: "BelShir", biome: "natural" })),
+    links: [{ from: "Camp", to: "Fork" }, { from: "Fork", to: "Gate" }, { from: "Fork", to: "Tower" }],
+    layoutVariants: [{
+      id: "OuterRing", sectors: { Camp: "south", Fork: "west", Tower: "southeast" },
+      links: [{ from: "Camp", to: "Fork" }, { from: "Fork", to: "Gate" },
+        { from: "Camp", to: "Tower" }, { from: "Tower", to: "Gate" }],
+    }],
+  });
+  const seedForVariant = (variant: number) => Array.from({ length: 20 }, (_, i) => i)
+    .find(seed => intentChoice(seed, "layout-variant", 2) === variant)!;
+  const base = await compileWorldIntent(intent, seedForVariant(0), palettes);
+  const outer = await compileWorldIntent(intent, seedForVariant(1), palettes);
+  const repeated = await compileWorldIntent(intent, seedForVariant(1), palettes);
+  assert.equal(base.layoutVariant, "base");
+  assert.equal(outer.layoutVariant, "OuterRing");
+  assert.deepEqual(repeated.spec, outer.spec);
+  assert.equal(base.layout.routes.length, 3);
+  assert.equal(outer.layout.routes.length, 4);
+  assert.ok(outer.layout.routes.some(route => route.from === "Tower" && route.to === "Gate"));
+  assert.notDeepEqual(base.layout.zones[0].center, outer.layout.zones[0].center);
+
+  const impossible = worldIntent.parse({
+    ...intent,
+    layoutVariants: [{ id: "Flooded", basins: [{ sector: "center", radiusX: 26, radiusY: 26 }] }],
+  });
+  const fallback = await compileWorldIntent(impossible, seedForVariant(1), palettes);
+  assert.equal(fallback.layoutVariant, "base");
+  assert.equal(fallback.structures.pools.length, 0);
+  assert.equal(worldIntent.safeParse({ ...intent,
+    layoutVariants: [{ id: "Broken", links: [{ from: "Camp", to: "Gate" }] }],
+  }).success, false);
+});
+
+test("BelShir sites keep a dry connection and use the native ramp lattice", async () => {
+  const palette: TerrainSet = { id: "BelShir", cliffs: ["BelShirCliff0"], sourcePaths: [],
+    textures: ["BelShirDirtLight", "BelShirDirtDark", "BelShirBrush", "BelShirGrassLight",
+      "BelShirGrassDark", "BelShirSmallTiles", "BelShirBricksSmall", "BelShirBricksLarge"] };
+  const intent = worldIntent.parse({
+    version: 1, name: "Jungle geometry", mode: "mission", width: 112, height: 112,
+    starts: ["Camp"], objective: "Sanctuary",
+    zones: [
+      { id: "Camp", sector: "southwest", jungleSite: "expedition" },
+      { id: "Terrace", sector: "center" },
+      { id: "Sanctuary", sector: "northeast", jungleSite: "sanctuary" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "BelShir" })),
+    links: [{ from: "Camp", to: "Terrace", character: "main" }, { from: "Terrace", to: "Sanctuary", character: "main" }],
+    basins: [{ sector: "southeast", radiusX: 7, radiusY: 5, shape: "reservoir" }],
+  });
+  for (const seed of [315, 1161]) {
+    const { spec, layout, structures } = await compileWorldIntent(intent, seed, [palette]);
+    const pool = structures.pools[0];
+    assert.equal(pool.outline?.points.length, 4);
+    assert.ok(pool.outline!.points.every(({ x, y }) =>
+      [pool.bounds.minX, pool.bounds.maxX].includes(x) && [pool.bounds.minY, pool.bounds.maxY].includes(y)));
+    const sites = fitJungleSites(spec, layout, structures);
+    assert.equal(sites.length, 2);
+    assert.ok(sites.every(site => !poolOverlaps(pool, site.apron, 3)));
+    assert.ok(jungleSiteUnits(sites).some(unit => unit.catalogId === "CommandCenter"));
+    const state = parseState(createFlatTerrain(112, 112, palette, palette.textures[0], 4));
+    sculptJungleSites(state, spec, layout, sites, 0);
+    assert.equal(state.descriptor.parsed.nodes.filter(node => node.tag === "ramp").length, 2);
+    const sanctuary = sites.find(site => site.role === "sanctuary")!;
+    assert.equal(state.heights.sample(sanctuary.center).mask & 255, 2);
+    assert.equal(state.heights.sample(sanctuary.apron).mask & 255, 1);
+  }
+});
+
+test("BelShir keeps requested base sizes and fits a full economy outside the gate", async () => {
+  const palette: TerrainSet = { id: "BelShir", cliffs: ["BelShirCliff0", "BelShirCliff1"], sourcePaths: [],
+    textures: ["BelShirDirtLight", "BelShirDirtDark", "BelShirBrush", "BelShirGrassLight",
+      "BelShirGrassDark", "BelShirSmallTiles", "BelShirBricksSmall", "BelShirBricksLarge"] };
+  const intent = worldIntent.parse({
+    version: 1, name: "Full-scale jungle", mode: "mission", width: 144, height: 168,
+    starts: ["Camp"], objective: "Temple",
+    zones: [
+      { id: "Camp", sector: "southwest", jungleSite: "expedition", jungleBaseSize: { width: 32, depth: 28 } },
+      { id: "Fort", sector: "east", jungleSite: "garrison", jungleBaseSize: { width: 36, depth: 36 } },
+      { id: "Temple", sector: "northwest" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "BelShir" })),
+    links: [{ from: "Camp", to: "Fort", character: "main" }, { from: "Fort", to: "Temple", character: "main" }],
+  });
+  const { spec, layout, structures } = await compileWorldIntent(intent, 734119, [palette]);
+  const sites = fitJungleSites(spec, layout, structures);
+  assert.deepEqual(sites.map(site => [2 * site.halfWidth, 2 * site.halfDepth]), [[32, 28], [36, 36]]);
+  assert.ok(sites.every(site => site.deck.length >= 7));
+  assert.ok(sites.every(site => site.forecourt && areaDistance(site.forecourt.area, site.apron) > 0));
+  const units = jungleSiteUnits(sites);
+  assert.equal(units.filter(unit => unit.catalogId === "MineralField").length, 16);
+  assert.equal(units.filter(unit => ["VespeneGeyser", "Refinery", "Assimilator"].includes(unit.catalogId)).length, 4);
+  assert.equal(units.filter(unit => unit.catalogId === "Stargate").length, 4);
+  const fort = sites.find(site => site.zone === "Fort")!;
+  const interior = fort.interior!;
+  assert.ok(interior && fort.deck.length > 9);
+  assert.ok(fort.economy!.filter(unit => unit.catalogId !== "Probe").every(unit =>
+    Math.abs(unit.x - interior.center.x) >= interior.halfLength + unit.radius ||
+    Math.abs(unit.y - interior.center.y) >= interior.halfWidth + unit.radius));
+  for (const [i, unit] of units.entries())
+    assert.ok(units.slice(i + 1).every(other =>
+      Math.hypot(unit.x - other.x, unit.y - other.y) > unit.radius + other.radius));
+  const state = parseState(createFlatTerrain(144, 168, palette, palette.textures[0], 4));
+  sculptJungleSites(state, spec, layout, sites, 0);
+  assert.deepEqual(state.descriptor.parsed.nodes.filter(node => node.tag === "ramp").map(node => node.attrs.cid), ["0", "1"]);
+  assert.ok(units.every(unit => Math.abs(state.heights.sample(unit).height - 6) < .01));
+
+  const compact = resolveWorldSpec({ ...spec, zones: spec.zones.map(zone => zone.id === "Fort"
+    ? { ...zone, jungleBaseSize: { width: 28, depth: 28 } } : zone) });
+  const compactLayout = planWorld(compact);
+  const compactSites = fitJungleSites(compact, compactLayout, structureLayout(compact, compactLayout));
+  const compactState = parseState(createFlatTerrain(144, 168, palette, palette.textures[0], 4));
+  sculptJungleSites(compactState, compact, compactLayout, compactSites, 0);
+  assert.deepEqual(compactSites.map(site => site.cliff?.id), ["BelShirCliff0", "BelShirCliff1"]);
+  assert.deepEqual(compactState.descriptor.parsed.nodes.filter(node => node.tag === "ramp").map(node => node.attrs.cid), ["0", "1"]);
+});
+
+test("BelShir joins marked stone roads with a paved junction and keeps scenery beside the route", async () => {
+  const palette: TerrainSet = { id: "BelShir", cliffs: ["BelShirCliff0"], sourcePaths: [],
+    textures: ["BelShirDirtLight", "BelShirDirtDark", "BelShirBrush", "BelShirGrassLight",
+      "BelShirGrassDark", "BelShirSmallTiles", "BelShirBricksSmall", "BelShirBricksLarge"] };
+  const input = worldIntent.parse({
+    version: 1, name: "Connected courtyards", mode: "mission", width: 104, height: 104,
+    starts: ["West"], objective: "East",
+    zones: [
+      { id: "West", sector: "west" }, { id: "Court", sector: "center" }, { id: "East", sector: "east" },
+    ].map(zone => ({ ...zone, tileSet: "BelShir", biome: "natural" })),
+    links: [
+      { from: "West", to: "Court", character: "main", stoneRoad: true },
+      { from: "Court", to: "East", character: "service", stoneRoad: true },
+    ],
+  });
+  const { spec, layout, structures } = await compileWorldIntent(input, 517, [palette]);
+  const state = parseState(createFlatTerrain(spec.width, spec.height, palette, palette.textures[0], 4));
+  const stonework = planJungleStonework(spec, layout, state, structures, () => Infinity);
+  assert.equal(stonework.roads.length, 2);
+  const junction = stonework.pads.find(pad => pad.kind === "junction");
+  assert.ok(junction);
+  assert.ok(stonework.props.length > 0);
+  assert.ok(stonework.props.every(prop => layout.routes.every(route => routeEdgeDistance(prop, route) > 1)));
+  gradeJungleStonework(state, stonework);
+  applyOperations(state, stonework.paint);
+  assert.ok(state.masks!.get(junction.center.x * 8, junction.center.y * 8, 5) > 0);
+  assert.equal(state.heights.sample(junction.center).mask & 255, 1);
+});
+
+test("BelShir water courts stay dry and join the stone road using the native starting light", () => {
+  const palette: TerrainSet = { id: "BelShir", cliffs: ["BelShirCliff0"], sourcePaths: [],
+    textures: ["BelShirDirtLight", "BelShirDirtDark", "BelShirBrush", "BelShirGrassLight",
+      "BelShirGrassDark", "BelShirSmallTiles", "BelShirBricksSmall", "BelShirBricksLarge"] };
+  const spec = resolveWorldSpec({
+    version: 1, name: "Water court", mode: "mission", landscape: "campaign", width: 104, height: 104, seed: 517,
+    starts: ["West"], objective: "East",
+    playableBounds: { left: 6, bottom: 8, right: 98, top: 96 },
+    zones: [{ id: "West", anchor: { x: .2, y: .5 } }, { id: "East", anchor: { x: .8, y: .5 } }]
+      .map(zone => ({ ...zone, tileSet: "BelShir", biome: "natural" })),
+    connections: [{ from: "West", to: "East", kind: "road", surfaceClass: "main", stoneRoad: true, width: 4 }],
+    pools: [{ shape: "terraced", bankWidth: 1.55, outline: [
+      { x: 42, y: 28 }, { x: 46, y: 25 }, { x: 59, y: 25 }, { x: 63, y: 29 },
+      { x: 63, y: 37 }, { x: 60, y: 40 }, { x: 45, y: 40 }, { x: 42, y: 37 },
+    ] }],
+  });
+  const layout = planWorld(spec);
+  const structures = structureLayout(spec, layout);
+  const state = parseState(createFlatTerrain(104, 104, palette, palette.textures[0], 4));
+  const works = planJungleWaterworks(spec, layout, state, structures, () => Infinity);
+  assert.ok(works.banks.some(bank => bank.kind === "court"));
+  assert.ok(works.approaches.some(({ to }) => routeEdgeDistance(to, layout.routes[0]) < 0));
+  assert.ok(works.props.some(prop => prop.actor === "TempleSpout"));
+  assert.ok(works.props.every(prop => !poolOverlaps(structures.pools[0], prop, .42) &&
+    routeEdgeDistance(prop, layout.routes[0]) >= .75));
+  assert.deepEqual(regionalLighting(spec), { op: "lighting.assign", id: "BelShir" });
+  assert.deepEqual(regionalDepthFog("BelShir"), {
+    color: [255, 22, 33, 61], density: .07, falloff: .15, startHeight: 0,
+  });
+  const material = poolWater(structures.pools, "BelShir", spec.width, spec.height)[0];
+  assert.equal(material.op, "water.material");
+  assert.deepEqual(material.color, [0, .231373, .239216, .337]);
+  assert.equal(material.height, basinWaterHeight);
+  const pathing = worldPathing(spec, structures);
+  const flags = (x: number, y: number) => pathing[4 + y * spec.width + x];
+  assert.equal(flags(5, 52), 255);
+  assert.equal(flags(52, 96), 255);
+  assert.equal(flags(52, 52), 0);
+});
+
+test("a temple basin shares waterfront paving, two courts and a gated wall footprint", () => {
+  const terrain: TerrainSet = { id: "BelShir", cliffs: ["BelShirCliff0"], sourcePaths: [],
+    textures: ["BelShirDirtLight", "BelShirDirtDark", "BelShirBrush", "BelShirGrassLight",
+      "BelShirGrassDark", "BelShirSmallTiles", "BelShirBricksSmall", "BelShirBricksLarge"] };
+  const spec = resolveWorldSpec({
+    version: 1, name: "Temple waterfront", mode: "mission", landscape: "campaign",
+    width: 104, height: 104, seed: 517, starts: ["West"], objective: "East",
+    zones: [{ id: "West", anchor: { x: .2, y: .65 } }, { id: "East", anchor: { x: .8, y: .65 } }]
+      .map(zone => ({ ...zone, tileSet: "BelShir", biome: "natural" })),
+    connections: [{ from: "West", to: "East", kind: "road", stoneRoad: true, width: 4 }],
+    pools: [{ shape: "temple", bankWidth: 1.55, outline: [
+      { x: 40, y: 26 }, { x: 45, y: 23 }, { x: 60, y: 23 }, { x: 65, y: 27 },
+      { x: 65, y: 38 }, { x: 60, y: 41 }, { x: 45, y: 41 }, { x: 40, y: 38 },
+    ] }],
+  });
+  const layout = planWorld(spec), structures = structureLayout(spec, layout);
+  const state = parseState(createFlatTerrain(104, 104, terrain, terrain.textures[0], 4));
+  const [pool] = structures.pools;
+  for (let y = pool.bounds.minY; y <= pool.bounds.maxY; y++)
+    for (let x = pool.bounds.minX; x <= pool.bounds.maxX; x++)
+      state.sync!.delta(x, y, state.heights.setZ(x, y, 4 - poolDepth(x, y, pool)) - 4);
+  const works = planJungleWaterworks(spec, layout, state, structures, () => Infinity);
+  assert.equal(works.islets.length, 1);
+  const [islet] = works.islets;
+  const crest = state.heights.sample(islet.center);
+  assert.equal(crest.mask & 255, 2);
+  assert.ok(crest.height > basinWaterHeight);
+  const path = worldPathing(spec, structures);
+  assert.equal(path[4 + islet.center.y * spec.width + islet.center.x], 255);
+  assert.ok(islet.rows.every(row => routeEdgeDistance({ x: row.minX, y: row.minY }, layout.routes[0]) > 2));
+  const [complex] = works.complexes;
+  assert.ok(complex);
+  assert.equal(complex.courts.length, 2);
+  assert.equal(complex.walls.length, 6);
+  assert.deepEqual(complex.walls[0].to, complex.walls[1].from);
+  assert.deepEqual(complex.walls[2].to, complex.walls[3].from);
+  assert.deepEqual(complex.walls[0].from, complex.walls[4].from);
+  assert.deepEqual(complex.walls[3].to, complex.walls[5].to);
+  assert.ok(complex.courts.every(court => court.points.every(p => areaDistance(complex.area, p) > 0)));
+  assert.ok(complex.quay.every(p => !poolOverlaps(structures.pools[0], p, .44)));
+  assert.ok(routeEdgeDistance(complex.entrance.to, layout.routes[0]) < 0);
+  const { from, to } = complex.walls[0];
+  const wallMiddle = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+  assert.equal(templeWallBlocks(wallMiddle, complex.walls), true);
+  assert.ok(complex.walk.every(p => !templeWallBlocks(p, complex.walls)));
+  applyOperations(state, works.paint);
+  const [edge] = complex.quay;
+  assert.ok(state.masks!.get(Math.floor(edge.x * 8), Math.floor(edge.y * 8), 5) > 0);
+
+  const uneven = parseState(createFlatTerrain(104, 104, terrain, terrain.textures[0], 4));
+  for (let y = 44; y <= 53; y++) for (let x = 39; x <= 66; x++)
+    uneven.sync!.delta(x, y, uneven.heights.setZ(x, y, 2.1) - 4);
+  const [graded] = planJungleWaterworks(spec, layout, uneven, structures, () => Infinity).complexes;
+  assert.ok(graded.gradeCourt);
+  assert.ok(uneven.heights.sample(graded.walk[0]).height > basinWaterHeight);
+  assert.ok(Math.abs(uneven.heights.sample(graded.entrance.to).height - graded.roadHeight) < .02);
+  assert.ok(graded.walk.every(point => !templeWallBlocks(point, graded.walls)));
 });
 
 test("a regional brief fits a seeded basin between roads and preserves its base role and density", async () => {

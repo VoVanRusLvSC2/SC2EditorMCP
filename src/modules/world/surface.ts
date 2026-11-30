@@ -24,13 +24,17 @@ import { sculptVolcanicLowlands } from "./volcanicLowlands.js";
 import { fitRedstoneSideCanyon, planRedstoneCanyons } from "./redstoneCanyons.js";
 import { agriaHabitat, type AgriaHabitat } from "./agriaHabitat.js";
 import { findRuralJunction, ruralRouteProfile, ruralWoodlandPaint, shapeRuralWoodland } from "./ruralWoodland.js";
-import { ruralWoodlandPalette } from "./woodlandPalette.js";
+import { jungleBackdropLift, jungleFringeCover, jungleGroveCover, ruralWoodlandPalette } from "./woodlandPalette.js";
 import { planAgriaRoadside, roadsidePaint, shapeRedstoneDrainage } from "./roadside.js";
 import { planAgriaForestCrests } from "./agriaForestCrests.js";
 import { planRegionalBaseContours } from "./regionalBaseContours.js";
 import { farmBed, farmClearance } from "./agriaPlanting.js";
 import { regionalRoadSurface, type RegionalRoadFootprint } from "./regionalRoadSurface.js";
 import { regionalObjectivePad } from "./regionalObjective.js";
+import { fitJungleSites, jungleReservoirs, jungleSiteClearance, jungleSitePaint, sculptJungleSites } from "./jungleSites.js";
+import { gradeJungleStonework, planJungleStonework } from "./jungleStonework.js";
+import { gradeJungleWaterworks, planJungleWaterworks, waterworksClearance } from "./jungleWaterworks.js";
+import { planJungleExpedition } from "./jungleExpedition.js";
 import type { Point2, TerrainOperation } from "../terrain/types.js";
 
 interface TerrainPaintRoles {
@@ -232,7 +236,12 @@ export function compileWorldSurface(
   const fitWoodland = woodland && regionalGround && Math.min(width, height) >= 80 && Math.max(width, height) <= 160;
   const ruralJunction = fitWoodland ? findRuralJunction(spec, plan)?.zone.id : undefined;
   const paintedRoutes = plan.routes.filter(route => route.kind !== "passage").map(route => {
-    if (woodland && route.surfaceClass) return ruralRouteProfile(route, ruralJunction);
+    if (woodland && route.surfaceClass) {
+      const road = ruralRouteProfile(route, ruralJunction);
+      if (region !== "BelShir") return road;
+      const scale = route.surfaceClass === "main" ? .87 : route.surfaceClass === "service" ? .68 : .57;
+      return { ...road, width: road.width * scale, trail: road.trail.map(knot => ({ ...knot, width: knot.width * scale })) };
+    }
     if (!("paintWidth" in route) || typeof route.paintWidth !== "number" || route.paintWidth === route.width)
       return route;
     const scale = route.paintWidth / route.width;
@@ -260,9 +269,13 @@ export function compileWorldSurface(
     return distance;
   }
   const objectivePad = campaign ? regionalObjectivePad(spec, plan, structures) : undefined;
-  const regionalHills = campaign ? regionalRelief(spec, plan, structures, objectivePad) : undefined;
+  const jungleSites = fitJungleSites(spec, plan, structures);
+  const regionalHills = campaign ? regionalRelief(spec, plan, structures, objectivePad,
+    jungleSites.length ? p => jungleSiteClearance(jungleSites, p) - 2 : undefined) : undefined;
   const fields = (plan.farmPlots ?? []).filter(plot => plot.access);
   const hillSamples = regionalHills ? new Float32Array((width + 1) * (height + 1)) : undefined;
+  const forestBackdrop = region === "BelShir" && regionalGround ? spec.playableBounds : undefined;
+  const backdropSeed = seedFor(spec.seed, "jungle backdrop");
   // Liquid is placed on eight-cell tiles. Keep other shallow folds above its
   // surface within those tiles, and fade the height floor over adjacent land.
   const liquidFloor = structures.pools.length ? new Float32Array((width + 1) * (height + 1)) : undefined;
@@ -312,8 +325,9 @@ export function compileWorldSurface(
         );
       }, 0);
       const depth = riverDepth(x, y, structures);
+      const backdrop = forestBackdrop && depth < .08 ? jungleBackdropLift(x, y, forestBackdrop, backdropSeed) : 0;
       let heightAtPoint = Math.max(4 + relief * blend + ambient + bankRelief,
-        liquidFloor?.[y * (width + 1) + x] ?? -Infinity) - depth;
+        liquidFloor?.[y * (width + 1) + x] ?? -Infinity) + backdrop - depth;
       if (regionalHills && objectivePad && depth < .08) {
         const distance = Math.hypot(x - objectivePad.center.x, y - objectivePad.center.y);
         const weight = 1 - smoothstep((distance - objectivePad.radius) / 3);
@@ -388,6 +402,7 @@ export function compileWorldSurface(
     return clearance;
   };
   const rangeClearance = (p: Point2) => Math.min(regionalHills?.rangeClearance(p) ?? Infinity,
+    jungleSiteClearance(jungleSites, p),
     canyons?.clearOfRim(p) ?? Infinity, crestClearance(p));
   const rangeLevel = (x: number, y: number) =>
     (canyons && canyons.clearOfRim({ x, y }) <= 0) || crestClearance({ x, y }) <= 0 ? 0 : terrainLevel(x, y);
@@ -673,6 +688,15 @@ export function compileWorldSurface(
     return closest;
   };
   const weights = new Int16Array(8), neighborWeights = new Int16Array(8);
+  if (jungleSites.length) sculptJungleSites(state, spec, plan, jungleSites, hillCliff);
+  const jungleStonework = plan.routes.some(route => route.stoneRoad) ?
+    planJungleStonework(spec, plan, state, structures, point => jungleSiteClearance(jungleSites, point)) : undefined;
+  if (jungleStonework) gradeJungleStonework(state, jungleStonework);
+  const jungleWaterworks = structures.pools.some(pool => pool.shape === "terraced" || pool.shape === "temple") ?
+    planJungleWaterworks(spec, plan, state, structures, point => jungleSiteClearance(jungleSites, point)) : undefined;
+  if (jungleWaterworks) gradeJungleWaterworks(state, jungleWaterworks);
+  const jungleExpedition = planJungleExpedition(spec, plan, state, structures, jungleSites,
+    point => waterworksClearance(jungleWaterworks, point));
   let transitionTexels = 0;
   let regionalGroundTexels = 0;
   const volcanicStone = volcanic ? sets[0].textures.indexOf("RedstoneRock") : -1;
@@ -1151,6 +1175,16 @@ export function compileWorldSurface(
       edgeBlend: Math.min(2, radius / 3),
     }] : [],
   ) ?? []);
+  const waterworksPaint = jungleWaterworks?.paint ?? [];
+  const stoneworkPaint = jungleStonework?.paint ?? [];
+  pocketPaint.push(...(spec.templeAssault?.gateRelays ? [...stoneworkPaint, ...waterworksPaint] :
+    [...waterworksPaint, ...stoneworkPaint]), ...jungleSitePaint(plan, jungleSites), ...(jungleExpedition?.paint ?? []));
+  if (region === "BelShir") for (const pool of jungleReservoirs(structures)) {
+    const { minX, minY, maxX, maxY } = pool.bounds;
+    pocketPaint.push({ op: "texture.blend", area: { type: "rectangle",
+      minX: minX - 1.45, minY: minY - 1.45, maxX: maxX + 1.45, maxY: maxY + 1.45 },
+      texture: "BelShirBricksSmall", strength: .94, edgeBlend: .92 });
+  }
   for (const plot of plan.farmPlots ?? []) {
     if (plot.access)
       pocketPaint.push({ op: "texture.blend", area: { type: "corridor", width: 2.4,
@@ -1161,7 +1195,7 @@ export function compileWorldSurface(
   if (defense || structures.pools.length || pocketPaint.length || ruralWoodland.length) {
     const available = new Set(sets[0].textures);
     const supported = (op: TerrainOperation) => "texture" in op && available.has(op.texture);
-    const bed = spec.zones[0].tileSet === "Redstone" ? "RedstoneLavaCracks" : "AgriaRock";
+    const bed = volcanic ? "RedstoneLavaCracks" : region === "BelShir" ? "BelShirBrush" : "AgriaRock";
     applyOperations(state, [
       ...(defense?.materials ?? []).filter(supported),
       ...pocketPaint,
@@ -1170,7 +1204,8 @@ export function compileWorldSurface(
       ...redstoneWaysidePaint(redstoneWaysides).filter(supported),
       ...roadsidePaint(roadsideYards, redstoneDrainage).filter(supported),
       ...redstoneCausewayPaint(redstoneCauseway).filter(supported),
-      ...poolMaterial(structures.pools, bed).filter(supported),
+      ...poolMaterial(structures.pools.filter(pool => pool.shape !== "temple"), bed).filter(supported),
+      ...poolMaterial(structures.pools.filter(pool => pool.shape === "temple"), "BelShirBricksLarge").filter(supported),
     ]);
     // Material strokes modify the final masks. Report totals from those same bytes.
     for (const bank of textureBanks) for(const layer of bank.layers) layer.maskWeight=0;
@@ -1195,7 +1230,7 @@ export function compileWorldSurface(
     regionalDryFloors: dryFloors?.pockets ?? [],
     redstoneCanyons: canyons?.cuts ?? [],
     agriaForestCrests, ruralWoodland, roadsideYards, redstoneDrainage, redstoneCauseway, redstoneLavaArms,
-    regionalBaseContours,
+    regionalBaseContours, jungleSites, jungleStonework, jungleWaterworks, jungleExpedition,
     volcanicLowlands: lowlands?.report,
     volcanicRims: volcanicRims?.edits.length ? {
       before: volcanicRims.before, after: volcanicRims.after, edits: volcanicRims.edits,
@@ -1223,9 +1258,15 @@ function regionalGroundPainter(
   const road = new Float32Array(soil.length);
   const tileSet = layout.zones[0].tileSet;
   const volcanic = tileSet === "Redstone";
+  const jungle = tileSet === "BelShir";
   const seed = seedFor(spec.seed, tileSet + "/ground");
   const dirt = habitat ? textures.indexOf("AgriaDirt") : -1;
   const roughDirt = habitat ? textures.indexOf("AgriaDirtRough") : -1;
+  const jungleClay = jungle ? textures.indexOf("BelShirDirtLight") : -1;
+  const jungleLitter = jungle ? textures.indexOf("BelShirBrush") : -1;
+  const groveFloor = jungle ? textures.indexOf("BelShirGrassDark") : -1;
+  const gladeFloor = jungle ? textures.indexOf("BelShirGrassLight") : -1;
+  const groveSeed = seedFor(spec.seed, "rainforest masses");
   const distances = new Float64Array(roles.length);
   for (let y = 0; y <= spec.height; y++)
     for (let x = 0; x <= spec.width; x++) {
@@ -1242,7 +1283,7 @@ function regionalGroundPainter(
         ? Math.max(.09, Math.min(.7, .40 + .23 * broad + .20 * detail))
         : Math.max(.08, Math.min(.58, .28 + .20 * broad + .18 * detail));
       const offset = 8 * (y * columns + x);
-      let total = 0;
+      let total = 0, openGround = 0, forest = 0;
       for (const [i, local] of roles.entries()) {
         const share = smoothstep(1 - (distances[i] - nearest) / blendWidth);
         if (!share) continue;
@@ -1254,12 +1295,39 @@ function regionalGroundPainter(
         soil[offset + local.slots[upper]] += share * scatter * fraction;
         road[offset + local.road] += share;
         total += share;
+        if (jungle) {
+          const density = layout.zones[i].density;
+          openGround += share * Math.max(0, .47 - density);
+          forest += share * smoothstep((density - .20) / .38);
+        }
       }
       if (habitat && dirt >= 0 && roughDirt >= 0) {
         const { clearing, roughness } = habitat(x, y);
         for (let i = offset; i < offset + 8; i++) soil[i] *= 1 - clearing;
         soil[offset + dirt] += total * clearing * (1 - roughness);
         soil[offset + roughDirt] += total * clearing * roughness;
+      }
+      if (openGround > 0 && jungleClay >= 0 && jungleLitter >= 0) {
+        const opening = smoothstep(.52 + .65 * broad + .12 * detail);
+        const weight = Math.min(.75, (1.15 + 1.85 * opening) * openGround / total);
+        for (let i = offset; i < offset + 8; i++) soil[i] *= 1 - weight;
+        soil[offset + jungleClay] += total * weight * (.28 + .42 * opening);
+        soil[offset + jungleLitter] += total * weight * (.72 - .42 * opening);
+      }
+      if (forest > 0 && groveFloor >= 0 && gladeFloor >= 0) {
+        const grove = jungleGroveCover(x, y, groveSeed);
+        const shade = .63 * smoothstep((grove - .35) / .57);
+        const glade = .45 * (1 - smoothstep(grove / .50)) * smoothstep(.58 + .64 * broad);
+        const cover = (shade + glade) * forest / total;
+        for (let i = offset; i < offset + 8; i++) soil[i] *= 1 - cover;
+        soil[offset + groveFloor] += forest * shade;
+        soil[offset + gladeFloor] += forest * glade;
+      }
+      if (groveFloor >= 0 && jungleLitter >= 0) {
+        const fringe = .78 * jungleFringeCover(x, y, spec.playableBounds, groveSeed);
+        for (let i = offset; i < offset + 8; i++) soil[i] *= 1 - fringe;
+        soil[offset + groveFloor] += total * fringe * .78;
+        soil[offset + jungleLitter] += total * fringe * .22;
       }
       for (let i = offset; i < offset + 8; i++) {
         soil[i] /= total;
@@ -1277,7 +1345,9 @@ function regionalGroundPainter(
     };
     const shoulder = edge > -2 && edge < 4
       ? (volcanic ? .33 : .48) * valueNoise(x / 3.8, y / 3.8, seed + 3) : 0;
-    const cover = 1 - smoothstep(volcanic ? (edge + .78 + shoulder) / 3.15 : (edge + .35 + shoulder) / 3.1);
+    const edgeSmudge = jungle ? .55 * valueNoise(x / 5, y / 5, seed + 4) : 0;
+    const cover = (jungle ? .61 + .15 * valueNoise(x / 8.5, y / 8.5, seed + 5) : 1) *
+      (1 - smoothstep(volcanic ? (edge + .78 + shoulder) / 3.15 : (edge + .35 + shoulder + edgeSmudge) / 3.1));
     let emitted = 0, cumulative = 0;
     for (let i = 0; i < 8; i++) {
       cumulative += cover * sample(road, i) + (1 - cover) * sample(soil, i);

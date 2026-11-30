@@ -50,6 +50,16 @@ schematics. Generate the preview from the authored map's survey.
 
 ## Generate from one brief
 
+For seeded alternatives to the entire composition, add `layoutVariants` to a
+`world.plan_intent` brief. The existing zones and links define the `base`
+layout. Each named variant can move independent zones to new `sectors` and
+replace the `links` or `basins`. An empty variant basin list removes the base
+basins. Keep the same zone IDs and roles so objectives and actors follow the
+chosen layout. The planner uses the seed to order the choices, tries the next
+layout if the preferred one cannot fit, and returns `layoutVariant` with the
+plan ID. Several seeds can choose the same layout. Build the returned plan ID
+to use the exact terrain shown by `world.skeleton`.
+
 The MCP client translates the user's description once into the input for
 `world.plan_intent`. Describe map size and mode, relative zone positions,
 biomes and tilesets, the links between zones, and start/objective roles. For
@@ -88,6 +98,58 @@ overview uses the texture masks, relief and basins of the compiled world.
 Pass `minimap: "native"` to `world.build` to use a verified full-map export
 from the configured SC2 Editor. The build waits for the owned capture before
 packing, and its receipt records the minimap backend, size and SHA-256.
+
+### Bel'Shir jungle missions
+
+Use a uniform natural BelShir campaign palette. Main paths keep readable
+treads, while service and trail links have subdued, interrupted shoulders.
+For a mission with distinct destinations, set the optional jungleSite field
+to expedition, garrison, ruins or sanctuary. The generator fits each
+destination and its approach against the surrounding roads, pools and other
+sites. Expedition and garrison yards sit on elevated ground with one native
+ramp each. The land opens from the entrance into a working yard with a
+separate resource flank. A campaign can contain multiple garrisons.
+For a full-size base, set jungleBaseSize on an expedition or garrison
+zone. Width and depth are in terrain cells and must be multiples of four
+from 24 to 48. The planner requires those dimensions, fits the production
+buildings and economy to the raised ground, and keeps the gate lane open.
+Where the surrounding terrain has room, it fits a lower forecourt to the
+entry ramp. The materials distinguish the approach, workshops and mineral
+arc using the placed buildings and resources.
+Large Protoss garrisons use staggered outer shelves, a narrow gate and a
+reserve for a paved interior gallery and shrine court. The economy fitter
+keeps the shrine and passage clear of production structures and defenses.
+Provide zone anchors and connections with world.plan when a large base
+needs a specific approach.
+Set stoneRoad to true on a BelShir campaign road to lay connected masonry,
+fit wall courts along dry shoulders, and widen junctions where multiple
+stone roads meet. The existing route remains the reserved travel lane.
+Ruins group masonry, vegetation and a Xel’Naga watchtower. A sanctuary builds
+a stepped stone deck with a native four-cell ramp and a paved approach.
+Mark the sanctuary zone as the objective to put arrival on its upper landing.
+Use the reservoir shape for four straight banks or the terraced shape for
+polygonal water courts. Terraced banks fit masonry promenades and landmark
+groups onto dry ground. A broad court joins a nearby stone road when there
+is a clear, level approach. Use the default shape for a natural shore.
+Use `shape: "temple"` for a single BelShir compound with two courts sharing a
+paved quay. The compiler fits it to a long dry bank, reserves an entrance on a
+nearby `stoneRoad`, and packs measured wall sections with painted ground pathing
+along their footprints. The chosen bank needs room for the whole compound and
+its approach. The build reports the actual courts, wall courses and entrance.
+Uniform BelShir campaign worlds with a main road use the installed BelShir light
+and the starting fog settings of Welcome to the Jungle. The rain-driven light
+transition is a mission event. Zone density controls where the canopy fills in. Natural ground
+uses the same seeded grove patches as the canopy, with darker grass below
+dense crowns and lighter grass in the glades. Use a passage for a route through
+a clearing that should leave the existing ground visible. A site can specify
+its own ground material, and painted roads retain their authored materials.
+Author playableBounds with room for the landings. Natural BelShir missions
+paint ground movement outside those bounds closed and plant an irregular forest
+margin across the boundary. The canopy reservation keeps roads and fitted courts open.
+
+Review these worlds using the full overhead Editor export at 4096 pixels plus
+a closer native Terrain viewport for each focal area. Full-map export renders
+the entire terrain independently from the viewport's boundary overlays.
 
 ### Mar Sara defense and evacuation maps
 
@@ -422,8 +484,13 @@ footprints cannot fit within the existing reservations.
 
 Campaign worlds using Agria or Redstone can opt into `decorTarget`. Set
 `playableBounds` when the intended play area is smaller than the terrain grid.
-Both sizes are preserved in the exported MapInfo. Targets allow up to 5000
-decorative objects. Redstone density follows exposed slopes and basin shores.
+Both sizes are preserved in the exported MapInfo. The exported ground-pathing
+mask also blocks the terrain outside explicit `playableBounds` for any
+tileset. Keep gameplay zones and road centerlines inside those bounds.
+Terrain-only landforms, background water and scenery can extend beyond them.
+The generator reserves the actual start, mineral footprints and objective
+sites before scenery placement. Targets allow up to 5000 decorative objects.
+Redstone density follows exposed slopes and basin shores.
 
 To match the decor density of a studied map in Mar Sara, Agria or Redstone,
 provide `referenceDensity` with its full terrain grid `width`, `height` and
@@ -1230,8 +1297,72 @@ A bridge connection carves a straight water channel with a passable crossing and
 
 | Mode | Required zones | Generated rules |
 | --- | --- | --- |
-| mission | One start and a separate objective | Move the starting Marine to the objective to win. |
+| mission | One start and a separate objective | Default reach-the-objective rule, authored stages, or a campaign recipe such as the Bel’Shir temple assault. |
 | ladder | Two rotationally symmetric starts and matching zones and routes | Melee initialization, starting bases, a natural expansion per side, minerals and geysers. Use roads or bridge crossings. Competitive balance requires playtesting. |
-| arcade | Two starts and a separate control point | Each side has a Marine. The first side to accumulate 30 game seconds of exclusive control wins. |
+| arcade | Two starts and a separate control point | Each side has a Marine. Destroyed scouts return to their own start after five seconds. The first side to accumulate 30 game seconds of exclusive control wins. |
+
+A natural Bel’Shir campaign mission can specify `templeAssault` in the brief.
+Give its start an expedition site with a full `jungleBaseSize`, place two to four
+required garrison sites with full bases, and designate a single `temple` basin.
+Set `targets` to the required garrison zone IDs. Optionally designate a separate
+garrison with `reserve` and a ruin with `rescue`. The generated expedition starts
+with functional workers, production and an assault force. The player destroys the
+required Nexus structures, then holds the temple court. Surviving forts send
+raids and losing the Terran headquarters ends the mission. `holdSeconds`,
+`waveSeconds` and `waveCount` configure the objective and counterattacks. The
+detailed `world.plan` route first fits the court to the requested terrain. An
+otherwise clear bank with low or uneven ground can receive a graded foundation
+and a graded connection to the existing road on the same seed. The grading
+feathers out before the road, protects the basin and cliff meshes and keeps the
+site footprint clear of adjacent bases. The build records a graded foundation
+with its two join elevations. If the court or connection still cannot fit, the
+planner can try a nearby terrain seed. Its `templeTerrainSelection` records
+rejected seeds, and `seed` is the terrain seed of the saved plan.
+Set `precinct: true` to extend the temple entrance into a paved forecourt and
+connect it to the start and garrison approaches through the road graph. Optional
+`outposts: [{from, to}, ...]` selects two to four distinct connected roads.
+The generator fits a dry courtyard, a passable approach, fitted retaining walls
+and a Protoss pylon and cannon to each selected road. The mission marks the
+pylons individually and awards reinforcements once when all selected pylons
+are destroyed. Nexus markers disappear on destruction. The hold objective
+displays uninterrupted control seconds, and surviving raids approach it
+through the fitted gate. The build receipt includes the selected roads, plazas,
+outpost coordinates and objective bindings. Raised Protoss garrisons and
+sanctuaries use the Bel’Shir masonry cliff set for both edges and ramps.
+Terran expeditions use the natural terrain cliff set. The choice follows the
+site role across base sizes, and each generated elevated site reports its
+resolved cliff ID and index.
+
+Use `gateRelays` to add a choice of approaches. The named refuge must be a
+neutral ruin with a direct road from the expedition. The guarded station uses
+an existing outpost courtyard and its pylon. Holding either station clear for
+the configured time restores the sluice controls. The final hold becomes
+available once those controls are active and the required Nexus structures
+have fallen. Roads out of the expedition use dirt. Frontier roads gain
+masonry toward Protoss forts, and their inner roads retain masonry.
+
+Bel’Shir's forest follows the playable boundary. Canopy placement shares the
+fringe between short sections on all four sides. The center keeps its separate
+groves and approach clearings. Low, smoothly blended hills give the forested
+backdrop a broken silhouette outside the playable boundary. Dress actual cliff faces with rock clusters and
+roots, use broken masonry near ruins and forts, and put the local mixture of
+stones, vines and wet plants on the dry side of each shore. Place these groups
+before filling the remaining decoration target with ground cover. Large temple
+pools can fit up to two stepped native rock islets. Each fit needs water on
+every side and clearance from the roads and sites. The islets remain outside
+the ground route network and are listed in the build receipt.
+
+Bel’Shir sites frame their native ramps with a clear four-cell lane, decorative
+treads, contrasting landing strips and fitted side walls on stable ground.
+The expedition uses a darker earth apron. The sanctuaries and garrisons use a
+stone apron with heavier parapets. Set `terrazineCache` inside `templeAssault`
+to name a neutral ruin where the generator can fit up to two decorative
+terrazine tanks outside the route and objective area.
+
+A temple assault with an expedition and a main road gives the expedition deck a
+vehicle lane and a paved production yard. The generator fits a service stop to
+one main-road verge and a smaller ruin near the central junction. If the main
+verge cannot fit the ruin, it searches the junction's connected approaches.
+It samples connected dry ground and keeps the central lanes clear of placed props.
 
 The three modes provide starting rules for further editing in the Editor or through the trigger tools. Width and height are multiples of eight from 64 to 256. Plans and build attempts are stored under `.sc2mcp-output/world` inside the configured workspace.

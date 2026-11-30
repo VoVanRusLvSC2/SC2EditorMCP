@@ -26,7 +26,7 @@ import {
   shorelineWeight,
   waterOperations,
 } from "../modules/world/structures.js";
-import { worldTriggers } from "../modules/world/gameplay.js";
+import { templeAssaultTriggers, worldTriggers } from "../modules/world/gameplay.js";
 import type { DecorPalette } from "../modules/placement/decorPalette.js";
 
 const zones = Array.from({ length: 8 }, (_, i) => ({
@@ -271,6 +271,8 @@ test("Fortified woodland and volcanic campaigns choose distinct map-local light 
   const redstone = make("Redstone");
   const daylight = regionalLighting(agria)!;
   const volcanic = regionalLighting(redstone)!;
+  assert.equal(daylight.op, "lighting.preset");
+  assert.equal(volcanic.op, "lighting.preset");
   assert.equal(daylight.parent, "Agria");
   assert.equal(volcanic.parent, "Redstone");
   assert.notEqual(daylight.id, volcanic.id);
@@ -674,6 +676,33 @@ test("mission art plans vary trail width, blend both shores and keep a gap betwe
   reversed.connections[0].trail!.reverse();
   assert.throws(() => planWorld(reversed), /INVALID_TRAIL_PROFILE/);
 });
+test("playable bounds exclude background ground from movement and gameplay routes", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Scenic frame", width: 64, height: 64, mode: "mission", seed: 5,
+    playableBounds: { left: 12, bottom: 12, right: 52, top: 52 },
+    zones: [
+      { id: "Start", anchor: { x: .2, y: .5 } },
+      { id: "Goal", anchor: { x: .8, y: .5 } },
+      { id: "Backdrop", anchor: { x: 0, y: .8 }, terrainOnly: true, landform: "hill" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Agria" })),
+    starts: ["Start"], objective: "Goal",
+    connections: [{ from: "Start", to: "Goal", kind: "road" }],
+  });
+  const layout = planWorld(spec);
+  assert.equal(layout.zones.find(zone => zone.id === "Backdrop")!.center.x, 10);
+  const pathing = worldPathing(spec, structureLayout(spec, layout));
+  const surface = (x: number, y: number) => pathing[4 + 64 * y + x];
+  assert.equal(surface(11, 32), 255);
+  assert.equal(surface(52, 32), 255);
+  assert.equal(surface(12, 32), 0);
+  assert.equal(surface(51, 32), 0);
+  assert.throws(() => planWorld({ ...spec, connections: [
+    { ...spec.connections[0], waypoints: [{ x: 30, y: 10 }] },
+  ] }), /WORLD_PLAYABLE_ROUTE_OUT_OF_BOUNDS: Start\/Goal/);
+  assert.throws(() => planWorld({ ...spec, zones: spec.zones.map(zone => zone.id === "Goal"
+    ? { ...zone, anchor: { x: 1, y: .5 } } : zone) }), /WORLD_PLAYABLE_ZONE_OUT_OF_BOUNDS: Goal/);
+});
+
 test("river has a dry crossing and blocked adjacent cells", () => {
   const example = resolveWorldSpec({
     version: 1,
@@ -970,6 +999,41 @@ test("ladder produces mirrored banks and expansions with melee initialization", 
     JSON.stringify(worldTriggers("arcade", [1, 2], { x: 32, y: 32 })),
     /WorldControlScore2/,
   );
+});
+
+test("temple orders bind both required Nexus structures and keep the reserve optional", () => {
+  const runs = templeAssaultTriggers({
+    headquarters: { id: 4, x: 32, y: 43 },
+    temple: { x: 55, y: 60 },
+    forts: [
+      { id: 12, x: 80, y: 25, zone: "East", rally: { x: 74, y: 30 }, reserve: false },
+      { id: 18, x: 32, y: 85, zone: "Hill", rally: { x: 43, y: 74 }, reserve: false },
+      { id: 24, x: 74, y: 79, zone: "Reserve", rally: { x: 68, y: 72 }, reserve: true },
+    ],
+    holdSeconds: 45, waveSeconds: 55, waveCount: 7,
+    approach: { road: { x: 65, y: 55 }, gate: { x: 58, y: 58 }, reinforcements: { x: 30, y: 39 } },
+    outposts: [{ id: 28, x: 51, y: 43 }, { id: 31, x: 66, y: 29 }],
+    accessRelays: { seconds: 8, sites: [
+      { position: { x: 23, y: 51 }, radius: 4.5 },
+      { position: { x: 51, y: 43 }, radius: 4.5, pylon: 28 },
+    ] },
+  });
+  const trigger = (name: string) => JSON.stringify(runs.find(run => run.create?.identifier === name));
+  assert.match(trigger("TempleFortsCleared"), /"objectId":12.*"objectId":18/);
+  assert.doesNotMatch(trigger("TempleFortsCleared"), /"objectId":24/);
+  assert.match(trigger("TempleReserveEliminated"), /"objectId":24/);
+  assert.match(trigger("TempleHeadquartersLost"), /"objectId":4/);
+  assert.match(trigger("TempleHold"), /UnitGroupCount.*"role":"else"/);
+  assert.match(trigger("TempleRaids"), /"objectId":12.*"objectId":18.*"objectId":24/);
+  assert.match(trigger("TempleRaids"), /"name":"end"/);
+  assert.match(trigger("TempleBriefing"), /PingObjective.*PingSetTooltip/);
+  assert.match(trigger("TempleHold"), /CombineText/);
+  assert.match(trigger("TempleOutpostReinforcements"), /"objectId":28.*"objectId":31.*UnitCreate/);
+  assert.doesNotMatch(trigger("TempleFortsCleared"), /"objectId":28|"objectId":31/);
+  assert.match(trigger("TempleFortsCleared"), /TempleAccessReady/);
+  assert.doesNotMatch(trigger("TempleAccessRelay1"), /"objectId":28/);
+  assert.match(trigger("TempleAccessRelay2"), /"objectId":28.*TempleAccessReady/);
+  assert.match(trigger("TempleAccessRelay2"), /TempleRelayTime2.*"role":"else"/);
 });
 
 test("arcade gates open for either scout and only close when both leave", () => {
