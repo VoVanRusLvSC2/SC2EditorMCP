@@ -19,7 +19,14 @@ import {
   readCompiledAttestation,
   writeCompiledAttestation,
 } from "./refreshProject.js";
-import { prepareRefreshPackage, ensureRefreshRollback } from "./refreshPackage.js";
+import {
+  prepareRefreshPackage,
+  ensureRefreshRollback,
+  refreshManifestDigest,
+  stageRefreshCandidate,
+} from "./refreshPackage.js";
+import { confirmRefreshRevision, loadRefreshRevision, matchingRefreshRevisions, refreshDirectory, refreshHistoryActionSchema,
+  refreshHistoryTargetSchema, retainRefreshRevision } from "./refreshHistory.js";
 import { prepareRefreshResources, refreshResourcesSchema } from "./refreshResources.js";
 import { commitFiles, decodeUtf8, readSnapshot } from "../../core/fileTransactions.js";
 
@@ -38,12 +45,17 @@ const pendingSchema = z
     candidate: location,
     rollback: location,
     opening: location,
+    retainedRevision: z.uuid().optional(),
+    historyDirection: z.enum(["undo", "redo"]).optional(),
   })
   .strict();
 export const refreshPrepareSchema = documentTargetSchema
   .extend({ mode: z.literal("same_file_refresh") })
   .strict();
 export const refreshSessionSchema = z.object({ sessionId: z.string().uuid() }).strict();
+export const refreshApplySchema = refreshSessionSchema
+  .extend({ expectedPreparedSha256: digest.optional() })
+  .strict();
 export const refreshChangesSchema = refreshSessionSchema
   .extend({
     offset: z.number().int().nonnegative().default(0),
@@ -57,7 +69,7 @@ export const refreshCallSchema = refreshSessionSchema
   .extend({ tool: z.string().min(1).max(120), args: z.record(z.string(), z.unknown()) })
   .strict();
 export const refreshAuthorSchema = refreshSessionSchema
-  .extend({ script: z.string().min(1).max(131072) })
+  .extend({ script: z.string().min(1).max(131072), mode: z.enum(["plan", "save"]).optional() })
   .strict();
 export const refreshRecoverSchema = documentTargetSchema
   .extend({ pendingId: z.string().uuid() })
@@ -133,7 +145,9 @@ export class LiveRefresh {
         "live.refresh.compile_finish",
         "live.refresh.compile_apply",
         "live.refresh.apply",
+        "live.refresh.pending",
         "live.refresh.recover",
+        "live.refresh.history",
         "live.refresh.release",
       ],
       scope:
@@ -358,7 +372,7 @@ export class LiveRefresh {
       const args = refreshAuthorSchema.parse(input),
         s = this.session(args.sessionId);
       if (!s.runtime.author) throw Error("LIVE_REFRESH_COMPILER_UNAVAILABLE");
-      return s.runtime.author(args.script);
+      return s.runtime.author(args.script, args.mode);
     });
   }
   async resources(input: z.infer<typeof refreshResourcesSchema>) {
@@ -373,9 +387,8 @@ export class LiveRefresh {
       const { sessionId, offset, limit } = refreshChangesSchema.parse(input);
       const s = this.session(sessionId),
         workspace = s.runtime.workspace;
-      const saved = new Map(
-        (await directoryManifest(workspace.root)).map((entry) => [entry.file, entry.sha256]),
-      );
+      const manifest = await directoryManifest(workspace.root);
+      const saved = new Map(manifest.map((entry) => [entry.file, entry.sha256]));
       const drafts = new Set([...workspace.draftFiles(), ...workspace.binary.draftFiles()]);
       const changes = [...new Set([...s.baseline.keys(), ...saved.keys(), ...drafts])]
         .sort()
@@ -393,6 +406,7 @@ export class LiveRefresh {
         archiveSha256: archive.sha256,
         preparedFromSha256: s.sourceSha256,
         archiveChanged: archive.sha256 !== s.sourceSha256,
+        preparedSha256: refreshManifestDigest(manifest),
         count: changes.length,
         draftCount: drafts.size,
         changes: changes.slice(offset, offset + limit),
@@ -512,9 +526,9 @@ export class LiveRefresh {
   async isCompiledCurrent(sessionId: string): Promise<boolean> {
     return this.run(async () => this.compiledCurrent(this.session(sessionId)));
   }
-  async apply(input: z.infer<typeof refreshSessionSchema>) {
+  async apply(input: z.infer<typeof refreshApplySchema>) {
     return this.run(async () => {
-      const { sessionId } = refreshSessionSchema.parse(input),
+      const { sessionId, expectedPreparedSha256 } = refreshApplySchema.parse(input),
         s = this.session(sessionId);
       if (s.compiledAttestation && !(await this.compiledCurrent(s)))
         throw Error(
@@ -525,6 +539,7 @@ export class LiveRefresh {
         s.baseline,
         s.target.archive,
         s.directory,
+        { expectedPreparedSha256 },
       );
       if (!packed) {
         // Applying an empty package completes the session just like a published
@@ -550,7 +565,7 @@ export class LiveRefresh {
           throw Error("LIVE_REFRESH_STALE_DOCUMENT");
         const pendingId = randomUUID(),
           rollback = path.join(s.directory, "OriginalArchive.rollback"),
-          record = {
+          transfer = {
             id: pendingId,
             ...s.target,
             processId: w.processId,
@@ -562,7 +577,8 @@ export class LiveRefresh {
             rollback,
             opening: path.join(s.directory, "Opening.json"),
           };
-        await ensureRefreshRollback(s.target.archive, rollback, s.sourceSha256);
+        const retainedRevision = await retainRefreshRevision(transfer);
+        const record = { ...transfer, retainedRevision };
         await this.pending.reserve(w, record);
         this.sessions.delete(sessionId); // No replay, including after a lost native close reply.
         return this.consumed(s, async () => {
@@ -570,11 +586,11 @@ export class LiveRefresh {
             await this.transfer.release(w, state.refreshFingerprint, record);
             await this.transfer.publish(record);
             const result = await this.transfer.recover(record);
-            if (["refreshed", "not_published"].includes(result.status))
-              await this.pending.release(w, s.target.archive, pendingId);
+            await this.finishTransfer(w, record, result.status);
             return {
               ...result,
               pendingId,
+              ...(result.status === "refreshed" && { revisionId: retainedRevision }),
               changed: packed.changed,
               ...(packed.changed.includes("Triggers") && {
                 triggerRuntime: "changed_runtime_not_semantically_verified",
@@ -608,40 +624,147 @@ export class LiveRefresh {
       });
     });
   }
-  async recover(input: z.infer<typeof refreshRecoverSchema>) {
+  private async finishTransfer(w: EditorWindow, record: z.infer<typeof pendingSchema>, status: string) {
+    if (status === "refreshed" && record.retainedRevision) {
+      if (record.retainedRevision !== path.basename(record.directory)) throw Error("LIVE_REFRESH_REVISION_CONTEXT_CHANGED");
+      await confirmRefreshRevision(record.directory, record.archive, record.sourceSha256, record.candidateSha256);
+    }
+    if (status === "refreshed" || status === "not_published")
+      await this.pending.release(w, record.archive, record.id);
+  }
+
+  async history(input: z.infer<typeof refreshHistoryTargetSchema>) {
+    const args = refreshHistoryTargetSchema.parse(input);
     return this.run(async () => {
-      const args = refreshRecoverSchema.parse(input),
-        archive = await currentArchive(this.workspace.root, args.archive),
-        w = this.desktop.window
-          ? await this.desktop.window(args.windowId)
-          : (await this.desktop.windows()).find((w) => w.windowId === args.windowId);
-      if (!w) throw Error("LIVE_REFRESH_PROCESS_OR_FRAME_CHANGED");
-      return withEditorLease(w, async () => {
-        const record = await this.pending.read(w, archive.archive);
-        if (!record || record.id !== args.pendingId || record.windowId !== args.windowId)
-          throw Error("LIVE_REFRESH_PENDING_ID_CHANGED");
-        // Journal paths were generated under this workspace; never follow a substituted path.
-        const expected = path.join(this.workspace.root, ".sc2mcp-output/editor-live/refresh");
+      const current = await currentArchive(this.workspace.root, args.archive);
+      const target = { archive: current.archive, windowId: args.windowId };
+      const window = await currentModuleWindow(this.desktop, target, "Terrain");
+      return withEditorLease(window, async () => {
+        const pending = await this.pending.read(window, target.archive);
+        if (pending) throw Error("LIVE_REFRESH_RECOVERY_REQUIRED: " + pending.id);
+        const revisions = args.revisionId ? [await loadRefreshRevision(this.workspace.root, args.revisionId, target.archive)]
+          : await matchingRefreshRevisions(this.workspace.root, target.archive, current.sha256);
+        const readiness = refreshReadinessError(window, await this.transfer.inspect(window));
+        if ((await currentArchive(this.workspace.root, target.archive)).sha256 !== current.sha256)
+          throw Error("LIVE_REFRESH_REVISION_STALE");
+        const status = { ...target, sha256: current.sha256, ...(readiness && { readiness }), mutation: false };
+        const matches = revisions.map(revision => ({ revisionId: revision.id, beforeSha256: revision.beforeSha256,
+          afterSha256: revision.afterSha256, canUndo: !readiness && current.sha256 === revision.afterSha256,
+          canRedo: !readiness && current.sha256 === revision.beforeSha256 }));
+        if (args.revisionId) return { ...status, ...matches[0] };
+        return { ...status, revisions: matches, canUndo: matches.some(match => match.canUndo),
+          canRedo: matches.some(match => match.canRedo) };
+      });
+    });
+  }
+
+  async stepHistory(direction: "undo" | "redo", input: z.infer<typeof refreshHistoryActionSchema>) {
+    const args = refreshHistoryActionSchema.parse(input);
+    return this.run(async () => {
+      const archive = await currentArchive(this.workspace.root, args.archive);
+      const target = { archive: archive.archive, windowId: args.windowId };
+      const window = await currentModuleWindow(this.desktop, target, "Terrain");
+      return withEditorLease(window, async () => {
+        const w = await currentModuleWindow(this.desktop, target, "Terrain", window);
+        const pending = await this.pending.read(w, target.archive);
+        if (pending) throw Error("LIVE_REFRESH_RECOVERY_REQUIRED: " + pending.id);
+        const revision = await loadRefreshRevision(this.workspace.root, args.revisionId, target.archive);
+        const source = direction === "undo" ? revision.afterSha256 : revision.beforeSha256;
+        const destination = direction === "undo" ? revision.beforeSha256 : revision.afterSha256;
+        if ((await currentArchive(this.workspace.root, target.archive)).sha256 !== source)
+          throw Error("LIVE_REFRESH_REVISION_STALE");
+        const state = await this.transfer.inspect(w);
+        const blocked = refreshReadinessError(w, state);
+        if (blocked) throw Error(blocked);
+        const id = randomUUID();
+        const directory = path.join(refreshDirectory(this.workspace.root), id);
+        await fs.mkdir(directory);
+        const packed = path.join(directory, "HistoryCandidate" + path.extname(target.archive));
+        const rollback = path.join(directory, "OriginalArchive.rollback");
+        await ensureRefreshRollback(direction === "undo" ? revision.before : revision.after, packed, destination);
+        await ensureRefreshRollback(target.archive, rollback, source);
+        const candidate = await stageRefreshCandidate(packed, target.archive, destination, directory);
+        const record = { id, ...target, processId: w.processId, processStart: w.processStart, directory, candidate, rollback,
+          sourceSha256: source, candidateSha256: destination, opening: path.join(directory, "Opening.json"), historyDirection: direction };
+        await this.pending.reserve(w, record);
+        const receipt = { ...target, revisionId: revision.id, pendingId: id, direction, mode: "same_file_refresh",
+          reopensSamePath: true, newWorkingMapCopies: 0, resetsNativeUndo: true, retryMutation: false };
+        try {
+          await this.transfer.release(w, state.refreshFingerprint, record);
+          await this.transfer.publish(record);
+          const result = await this.transfer.recover(record);
+          await this.finishTransfer(w, record, result.status);
+          return { ...result, ...receipt, status: result.status === "refreshed" ? (direction === "undo" ? "undone" : "redone") : result.status };
+        } catch (error) {
+          return { ...receipt, status: "recovery_required", error: String(error) };
+        }
+      });
+    });
+  }
+
+  private async withPending<T>(
+    args: z.infer<typeof documentTargetSchema>,
+    work: (record: z.infer<typeof pendingSchema> | undefined, window: EditorWindow) => Promise<T>,
+  ) {
+    const archive = await currentArchive(this.workspace.root, args.archive);
+    const window = this.desktop.window
+      ? await this.desktop.window(args.windowId)
+      : (await this.desktop.windows()).find((w) => w.windowId === args.windowId);
+    if (!window) throw Error("LIVE_REFRESH_PROCESS_OR_FRAME_CHANGED");
+    return withEditorLease(window, async () => {
+      const current = await this.transfer.window(window);
+      const record = await this.pending.read(current, archive.archive);
+      if (record && record.windowId !== current.windowId)
+        throw Error("LIVE_REFRESH_PROCESS_OR_FRAME_CHANGED");
+      if (record) {
+        // The journal must reference a prepared project within this workspace.
+        const expected = refreshDirectory(this.workspace.root);
         if (
-          !path.resolve(record.directory).startsWith(path.resolve(expected) + path.sep) ||
-          (await fs.realpath(record.directory)).toLowerCase() !==
-            path.resolve(record.directory).toLowerCase() ||
+          path.dirname(record.directory) !== expected ||
+          !z.string().uuid().safeParse(path.basename(record.directory)).success ||
+          (await fs.realpath(record.directory)).toLowerCase() !== record.directory.toLowerCase() ||
           record.opening !== path.join(record.directory, "Opening.json")
         )
           throw Error("LIVE_REFRESH_RECOVERY_PATH_INVALID");
+      }
+      return work(record, current);
+    });
+  }
+  async pendingStatus(input: z.infer<typeof documentTargetSchema>) {
+    const args = documentTargetSchema.parse(input);
+    return this.run(() =>
+      this.withPending(args, async (record) => {
+        if (!record) return { status: "no_pending" as const, mutation: false };
+        return {
+          ...(await this.transfer.publication(record)),
+          status: "pending" as const,
+          pendingId: record.id,
+          archive: record.archive,
+          windowId: record.windowId,
+          mutation: false,
+        };
+      }),
+    );
+  }
+  async recover(input: z.infer<typeof refreshRecoverSchema>) {
+    const args = refreshRecoverSchema.parse(input);
+    return this.run(() =>
+      this.withPending(args, async (record, w) => {
+        if (!record || record.id !== args.pendingId) throw Error("LIVE_REFRESH_PENDING_ID_CHANGED");
         const result = await this.transfer.recover(record);
-        if (["refreshed", "not_published"].includes(result.status))
-          await this.pending.release(w, record.archive, record.id);
+        await this.finishTransfer(w, record, result.status);
         return {
           ...result,
           pendingId: record.id,
+          ...(record.retainedRevision && result.status === "refreshed" && { revisionId: record.retainedRevision }),
+          ...(record.historyDirection && { historyDirection: record.historyDirection }),
           archive: record.archive,
           newWorkingMapCopies: 0,
           nativeModelVerified: false,
           visualVerified: false,
         };
-      });
-    });
+      }),
+    );
   }
   async release(id: string) {
     return this.run(async () => {

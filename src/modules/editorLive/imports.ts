@@ -8,6 +8,7 @@ import { currentArchive, currentModuleWindow, liveDigest } from "./identity.js";
 import { documentDirty, type EditorWindow } from "./desktop.js";
 import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import { withEditorLease } from "./editorLease.js";
+import { resolveEditorModuleContext } from "./triggerContext.js";
 import { PendingComponent } from "./pendingComponent.js";
 import { stageImport, ImportTransfer, type StagedImport } from "./importTransfer.js";
 import { ComponentTransferError } from "./componentTransfer.js";
@@ -145,7 +146,12 @@ export class LiveImports {
       this.busy = false;
     }
   }
-  private window(target: { archive: string; windowId: string }, before?: EditorWindow) {
+  private async window(target: { archive: string; windowId: string }, before?: EditorWindow) {
+    if (!before) {
+      const current = await resolveEditorModuleContext(this.desktop, target, this.pause, "Import");
+      target.windowId = current.windowId;
+      return current;
+    }
     return currentModuleWindow(this.desktop, target, "Import", before);
   }
   private async tree(w: EditorWindow) {

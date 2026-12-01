@@ -11,6 +11,7 @@ export interface MemoryDesktop extends DocumentIdentityReader {
   temporaryDirectory?(window: EditorWindow): Promise<string>;
   componentDirectory?(window: EditorWindow): Promise<string>;
   documentState?(window: EditorWindow): Promise<unknown>;
+  refreshDocumentModule?(window: EditorWindow): Promise<boolean>;
   command(
     window: EditorWindow,
     operation: number,
@@ -170,6 +171,9 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
   }
   documentState(window: EditorWindow) {
     return this.command(window, 25);
+  }
+  async refreshDocumentModule(window: EditorWindow) {
+    return z.object({ activated: z.boolean() }).parse(await this.command(window, 109, { field: "state" })).activated;
   }
   async close() {
     this.child?.stdin.end();

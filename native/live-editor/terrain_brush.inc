@@ -1,6 +1,6 @@
 // Original terrain controls only. Pointer status is not a requested-point world pick.
-static bool TerrainLayerActive(HWND root) {
-  for(HWND h:Children(root))if(IsWindowVisible(h)&&Class(h)==L"Static"&&Text(h)==L"Layer: Terrain")return true;
+static bool TerrainLayerActive(HWND root,const wchar_t* expected=L"Layer: Terrain") {
+  for(HWND h:Children(root))if(IsWindowVisible(h)&&Class(h)==L"Static"&&Text(h)==expected)return true;
   return false;
 }
 static void TerrainBrushExecute(LiveDataRequest *b,HWND root) {

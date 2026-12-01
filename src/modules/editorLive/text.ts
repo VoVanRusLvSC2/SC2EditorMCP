@@ -12,6 +12,7 @@ import { documentDirty } from "./desktop.js";
 import { PendingText } from "./pendingText.js";
 import type { LiveRuntimeFactory } from "./runtime.js";
 import { withEditorLease } from "./editorLease.js";
+import { resolveEditorModuleContext } from "./triggerContext.js";
 import {
   parseNativeLocale,
   nativeLocaleSignature,
@@ -94,7 +95,12 @@ export class LiveText {
       this.busy = false;
     }
   }
-  private window(target: Pick<Target, "archive" | "windowId">, previous?: EditorWindow) {
+  private async window(target: Pick<Target, "archive" | "windowId">, previous?: EditorWindow) {
+    if (!previous) {
+      const current = await resolveEditorModuleContext(this.desktop, target, this.pause, "Text");
+      target.windowId = current.windowId;
+      return current;
+    }
     return currentModuleWindow(this.desktop, target, "Text", previous);
   }
   private async capture(window: EditorWindow, locale: string) {

@@ -37,11 +37,38 @@ test("editor-live profile exposes current-document tools without checkpoint impo
       "live.windows",
       "live.capabilities",
       "live.document.save",
+      "live.document.history_pending",
+      "live.document.history_recover",
+      "live.history",
+      "live.undo",
+      "live.redo",
+      "live.terrain.inspect",
+      "live.terrain.select_layer",
+      "live.terrain.point",
+      "live.terrain.world_point",
+      "live.terrain.raise_at",
+      "live.terrain.seed_plan",
+      "live.terrain.seed_generate",
+      "live.terrain.raise_batch",
+      "live.terrain.paint_at",
+      "live.terrain.cliff_at",
+      "live.terrain.vision_at",
+      "live.terrain.water_at",
+      "live.terrain.pathing_at",
+      "live.terrain.visibility_at",
       "live.data.author",
+      "live.data.create_unit",
+      "live.data.create_damage_effect",
       "live.placement.move",
       "live.placement.delete",
       "live.placement.catalog",
       "live.placement.create",
+      "live.placement.region_circle",
+      "live.placement.region_diamond",
+      "live.placement.regions",
+      "live.placement.region_create",
+      "live.placement.region_shapes",
+      "live.placement.region_rename",
       "live.trigger.prepare",
       "live.trigger.create",
       "live.trigger.income",
@@ -54,6 +81,7 @@ test("editor-live profile exposes current-document tools without checkpoint impo
       "live.import.prepare",
       "live.import.apply",
       "live.import.verify",
+      "live.settings.options",
       "live.trigger.configure",
       "live.trigger.append_condition",
       "live.trigger.bind",
@@ -79,6 +107,7 @@ test("editor-live profile exposes current-document tools without checkpoint impo
       "live.refresh.compile_finish",
       "live.refresh.compile_apply",
       "live.refresh.apply",
+      "live.refresh.pending",
       "live.refresh.recover",
     ])
       assert.ok(tools.has(name), name);
@@ -108,7 +137,7 @@ test("editor-live profile exposes current-document tools without checkpoint impo
     assert.equal(compact.apiVersion, cap.apiVersion);
     assert.ok(
       compact.unsupported.includes(
-        "Direct regional terrain brush and general terrain component application",
+        "General terrain component replacement and unqualified brush families",
       ),
     );
     assert.equal(compact.refresh.backend, "same_file_refresh");
@@ -121,7 +150,7 @@ test("editor-live profile exposes current-document tools without checkpoint impo
     assert.equal(workflowCompact.apiVersion, cap.apiVersion);
     assert.ok(
       workflowCompact.unsupported.includes(
-        "Direct regional terrain brush and general terrain component application",
+        "General terrain component replacement and unqualified brush families",
       ),
     );
     assert.equal(workflowCompact.refresh.backend, "same_file_refresh");

@@ -102,6 +102,9 @@ static std::wstring PlacementKey(HWND list, int row) {
   auto id = SendMessageW(list, LVM_MAPINDEXTOID, row, 0);
   return id < 0 ? L"" : std::to_wstring(static_cast<unsigned long long>(id));
 }
+static bool PointPlacementList(HWND list) { return list && GetDlgCtrlID(list) == 741; }
+static std::wstring PlacementType(HWND list, int row) { return Cell(list, row, PointPlacementList(list) ? 1 : 0); }
+static std::wstring PlacementName(HWND list, int row) { return Cell(list, row, PointPlacementList(list) ? 0 : 1); }
 static HWND PlacementList(HWND root) {
   HWND found = nullptr;
   for (HWND h : Children(root))
@@ -113,13 +116,47 @@ static HWND PlacementList(HWND root) {
       item.pszText = label;
       item.cchTextMax = 64;
       SendMessageW(header, HDM_GETITEMW, 0, reinterpret_cast<LPARAM>(&item));
-      if (std::wstring(label) == L"Type") {
+      bool matches = std::wstring(label) == L"Type";
+      if (PointPlacementList(h) && std::wstring(label) == L"Name" &&
+          SendMessageW(header, HDM_GETITEMCOUNT, 0, 0) == 4) {
+        label[0] = 0;
+        matches = SendMessageW(header, HDM_GETITEMW, 1, reinterpret_cast<LPARAM>(&item)) &&
+            std::wstring(label) == L"Type";
+      }
+      if (matches) {
         if (found)
           return nullptr;
         found = h;
       }
     }
   return found;
+}
+static bool PlacementSelectListRow(HWND list, int row) {
+  LVITEMW state{};
+  state.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+  SendMessageW(list, LVM_SETITEMSTATE, WPARAM(-1), reinterpret_cast<LPARAM>(&state));
+  state.state = LVIS_SELECTED | LVIS_FOCUSED;
+  return SendMessageW(list, LVM_SETITEMSTATE, row, reinterpret_cast<LPARAM>(&state)) &&
+         SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) == 1 &&
+         SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED) == row;
+}
+static bool SelectPlacementMode(HWND root) {
+  HMENU main = GetMenu(root);
+  for (int i = 0; i < GetMenuItemCount(main); i++) {
+    wchar_t name[128]{};
+    GetMenuStringW(main, i, name, 128, MF_BYPOSITION);
+    if (Clean(name) != L"Tools") continue;
+    HMENU tools = GetSubMenu(main, i);
+    for (int j = 0; j < GetMenuItemCount(tools); j++) {
+      wchar_t label[128]{};
+      GetMenuStringW(tools, j, label, 128, MF_BYPOSITION);
+      if (!GetSubMenu(tools, j) && Clean(label) == L"Selection Mode") {
+        SendMessageW(root, WM_COMMAND, GetMenuItemID(tools, j), 0);
+        return true;
+      }
+    }
+  }
+  return false;
 }
 static std::wstring PlacementLayer(HWND root) {
   std::wstring layer;
@@ -129,6 +166,8 @@ static std::wstring PlacementLayer(HWND root) {
         layer = L"Doodads";
       if (Text(h) == L"Layer: Units")
         layer = L"Units";
+      if (Text(h) == L"Layer: Points")
+        layer = L"Points";
     }
   return layer;
 }
@@ -137,9 +176,11 @@ static std::wstring PlacementSceneHash(HWND list) {
   std::wstring text;
   if (!list || count < 0 || count > 8192)
     return L"";
-  for (int i = 0; i < count; i++)
-    text +=
-        PlacementKey(list, i) + L"\x1f" + Cell(list, i, 0) + L"\x1f" + Cell(list, i, 1) + L"\x1e";
+  for (int i = 0; i < count; i++) {
+    text += PlacementKey(list, i) + L"\x1f" + PlacementType(list, i) + L"\x1f" + PlacementName(list, i);
+    if (PointPlacementList(list)) text += L"\x1f" + Cell(list, i, 2) + L"\x1f" + Cell(list, i, 3);
+    text += L"\x1e";
+  }
   return PlacementHash(text);
 }
 static std::wstring PlacementPropertiesHash(HWND dialog) {
@@ -174,7 +215,8 @@ static HWND PlacementDialog(HWND root) {
   return found;
 }
 static bool PlacementPropertiesValid(HWND dialog) {
-  return dialog && Text(dialog) == L"Object Properties" && Control(dialog, 34, L"Edit") &&
+  const auto title = PlacementLayer(placementRoot) == L"Points" ? L"Point Properties" : L"Object Properties";
+  return dialog && Text(dialog) == title && Control(dialog, 34, L"Edit") &&
          Control(dialog, 36, L"Edit") && Control(dialog, 14, L"RichEdit20W") &&
          Text(GetDlgItem(dialog, 12)) == L"Cancel" && Clean(Text(GetDlgItem(dialog, 11))) == L"OK";
 }
@@ -200,7 +242,7 @@ static void CALLBACK PlacementInitial(HWND root, UINT, UINT_PTR timer, DWORD) {
   KillTimer(root, timer);
   placementTimer = 0;
 }
-static void PlacementExecute(LiveDataRequest *b, HWND root) {
+static void PlacementExecute(LiveDataRequest *b, HWND root, bool currentTerrain = false) {
   bool ownModal = (b->operation == 30 || b->operation == 36 || b->operation == 38) && b->token[0] &&
                   placementRoot == root && placementDialogToken == b->token &&
                   PlacementDialog(root);
@@ -214,6 +256,10 @@ static void PlacementExecute(LiveDataRequest *b, HWND root) {
     HWND list = PlacementList(root);
     int count = int(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0));
     auto layer = PlacementLayer(root);
+    if (layer == L"Points" && (!currentTerrain || !PointPlacementList(list))) {
+      Fail(b, L"LIVE_PLACEMENT_POINT_SCENE_UNAVAILABLE");
+      return;
+    }
     std::wstring preview;
     for (HWND h : Children(root))
       if (Class(h) == L"Static" && Text(h).rfind(L"Pasting: ", 0) == 0)
@@ -261,7 +307,7 @@ static void PlacementExecute(LiveDataRequest *b, HWND root) {
     int emitted = 0;
     for (int i = offset; i < count; i++) {
       auto row = L"{\"row\":" + std::to_wstring(i) + L",\"key\":" + Quote(PlacementKey(list, i)) +
-                 L",\"type\":" + Quote(Cell(list, i, 0)) + L",\"name\":" + Quote(Cell(list, i, 1)) +
+                 L",\"type\":" + Quote(PlacementType(list, i)) + L",\"name\":" + Quote(PlacementName(list, i)) +
                  L"}";
       if (paged && (emitted >= 128 || out.size() + row.size() > 24000))
         break;
@@ -387,24 +433,8 @@ static void PlacementExecute(LiveDataRequest *b, HWND root) {
       return;
     }
     if (std::wstring(b->field) == L"selection") {
-      HMENU main = GetMenu(root);
-      for (int i = 0; i < GetMenuItemCount(main); i++) {
-        wchar_t name[128]{};
-        GetMenuStringW(main, i, name, 128, MF_BYPOSITION);
-        if (Clean(name) != L"Tools")
-          continue;
-        HMENU tools = GetSubMenu(main, i);
-        for (int j = 0; j < GetMenuItemCount(tools); j++) {
-          wchar_t label[128]{};
-          GetMenuStringW(tools, j, label, 128, MF_BYPOSITION);
-          if (!GetSubMenu(tools, j) && Clean(label) == L"Selection Mode") {
-            SendMessageW(root, WM_COMMAND, GetMenuItemID(tools, j), 0);
-            Result(b, L"{\"selectionModeRequested\":true}");
-            return;
-          }
-        }
-      }
-      Fail(b, L"LIVE_PLACEMENT_SELECTION_MODE_UNAVAILABLE");
+      if (SelectPlacementMode(root)) Result(b, L"{\"selectionModeRequested\":true}");
+      else Fail(b, L"LIVE_PLACEMENT_SELECTION_MODE_UNAVAILABLE");
       return;
     }
     HMENU layer = nullptr, menu = GetMenu(root);
@@ -419,7 +449,8 @@ static void PlacementExecute(LiveDataRequest *b, HWND root) {
       wchar_t label[128]{};
       GetMenuStringW(layer, i, label, 128, MF_BYPOSITION);
       if (!GetSubMenu(layer, i) && Clean(label) == b->unit &&
-          (Clean(label) == L"Doodads" || Clean(label) == L"Units" || Clean(label) == L"Terrain"))
+          (Clean(label) == L"Doodads" || Clean(label) == L"Units" || Clean(label) == L"Terrain" ||
+           (currentTerrain && Clean(label) == L"Points")))
         id = GetMenuItemID(layer, i);
     }
     if (!id) {
@@ -432,29 +463,11 @@ static void PlacementExecute(LiveDataRequest *b, HWND root) {
   }
   if (b->operation == 32) {
     SetActiveWindow(root);
-    HWND list = nullptr;
-    for (HWND h : Children(root)) {
-      if (!IsWindowVisible(h) || Class(h) != L"SysListView32")
-        continue;
-      HWND header = reinterpret_cast<HWND>(SendMessageW(h, LVM_GETHEADER, 0, 0));
-      wchar_t name[64]{};
-      HDITEMW x{};
-      x.mask = HDI_TEXT;
-      x.pszText = name;
-      x.cchTextMax = 64;
-      SendMessageW(header, HDM_GETITEMW, 0, reinterpret_cast<LPARAM>(&x));
-      if (std::wstring(name) == L"Type") {
-        if (list) {
-          Fail(b, L"LIVE_TERRAIN_AMBIGUOUS_OBJECT_LIST");
-          return;
-        }
-        list = h;
-      }
-    }
+    HWND list = PlacementList(root);
     wchar_t *end = nullptr;
     long row = wcstol(b->unit, &end, 10);
     if (!list || !b->unit[0] || !end || *end || row < 0 ||
-        row >= SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) || Cell(list, row, 0) != b->expected ||
+        row >= SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) || PlacementType(list, row) != b->expected ||
         PlacementKey(list, row) != b->field) {
       Fail(b, L"LIVE_TERRAIN_ROW_CHANGED");
       return;
@@ -467,6 +480,16 @@ static void PlacementExecute(LiveDataRequest *b, HWND root) {
       return;
     }
     SetFocus(list);
+    if (currentTerrain) {
+      if (!PlacementSelectListRow(list, row)) {
+        Fail(b, L"LIVE_PLACEMENT_SELECTION_UNCONFIRMED");
+        return;
+      }
+      Result(b, L"{\"selectedRow\":" + std::to_wstring(row) + L",\"selection\":" +
+                    std::to_wstring(row) + L",\"type\":" + Quote(PlacementType(list, row)) +
+                    L",\"mapMutation\":false}");
+      return;
+    }
     LPARAM point = MAKELPARAM(rect.left + 4, (rect.top + rect.bottom) / 2);
     // Let the original control produce its complete native notification sequence.
     // A synchronous down would block in DragDetect before its up could be sent.
@@ -475,7 +498,7 @@ static void PlacementExecute(LiveDataRequest *b, HWND root) {
     PostMessageW(list, WM_LBUTTONUP, 0, point);
     Result(b, L"{\"selectedRow\":" + std::to_wstring(row) + L",\"selection\":" +
                   std::to_wstring(SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED)) +
-                  L",\"type\":" + Quote(Cell(list, row, 0)) + L",\"mapMutation\":false}");
+                  L",\"type\":" + Quote(PlacementType(list, row)) + L",\"mapMutation\":false}");
     return;
   }
   if (b->operation == 39) {
@@ -483,8 +506,8 @@ static void PlacementExecute(LiveDataRequest *b, HWND root) {
     int row = list ? int(SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED)) : -1;
     const auto layer = PlacementLayer(root);
     if (!list || row < 0 || SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) != 1 ||
-        PlacementKey(list, row) != b->unit || Cell(list, row, 0) != b->field ||
-        Cell(list, row, 1) != b->value || layer.empty() ||
+        PlacementKey(list, row) != b->unit || PlacementType(list, row) != b->field ||
+        PlacementName(list, row) != b->value || layer.empty() || layer == L"Points" ||
         PlacementHash(layer + L":" + PlacementSceneHash(list)) != b->expected) {
       Fail(b, L"LIVE_PLACEMENT_DELETE_SELECTION_CHANGED");
       return;
@@ -565,7 +588,7 @@ static void PlacementExecute(LiveDataRequest *b, HWND root) {
     HWND list = PlacementList(root);
     int row = int(SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED));
     if (!b->token[0] || !list || row < 0 || SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) != 1 ||
-        PlacementKey(list, row) != b->unit || Cell(list, row, 0) != b->expected) {
+        PlacementKey(list, row) != b->unit || PlacementType(list, row) != b->expected) {
       Fail(b, L"LIVE_PLACEMENT_OWNED_DIALOG_REQUIRED");
       return;
     }

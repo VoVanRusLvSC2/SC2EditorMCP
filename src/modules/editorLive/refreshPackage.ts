@@ -6,6 +6,10 @@ import { editorLoadFiles, prepareEditorLoad } from "../map/editorLoad.js";
 import { currentArchive, liveDigest, liveFileDigest } from "./identity.js";
 import type { LiveRuntime } from "./runtime.js";
 
+export function refreshManifestDigest(manifest: readonly DirectoryEntry[]) {
+  return liveDigest(Buffer.from(JSON.stringify(manifest)));
+}
+
 /** Pin every prepared component to the reopened package. Map export can add
  * its established load prerequisites; independently derive those exact bytes. */
 async function assertPreparedContents(
@@ -57,12 +61,17 @@ export async function prepareRefreshPackage(
   baseline: ReadonlyMap<string, string>,
   archive: string,
   directory: string,
-  options: { compileSnapshot?: boolean } = {},
+  options: { compileSnapshot?: boolean; expectedPreparedSha256?: string } = {},
 ) {
   if (runtime.workspace.draftFiles().length || runtime.workspace.binary.draftFiles().length)
     throw Error("LIVE_REFRESH_SAVE_COMPLETE_COMPONENT_GROUPS_FIRST");
   const manifest = await directoryManifest(runtime.workspace.root),
     after = new Map(manifest.map((f) => [f.file, f.sha256]));
+  if (
+    options.expectedPreparedSha256 !== undefined &&
+    refreshManifestDigest(manifest) !== options.expectedPreparedSha256
+  )
+    throw Error("LIVE_REFRESH_REVIEW_STALE: review the current prepared components before applying");
   // A GUI graph is only the source: the game executes MapScript.galaxy.
   // Publishing a changed graph with the old runtime silently loses behavior.
   // Keep the prepared session intact so the caller can generate a compatible

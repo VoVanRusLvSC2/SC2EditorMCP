@@ -6,7 +6,9 @@ export function refreshAuthoringAllowed(name: string, args?: Record<string, unkn
     )
   )
     return true;
-  if (["modkit.save", "modkit.discard", "modkit.author_help"].includes(name)) return true;
+  if (["modkit.save", "modkit.discard", "modkit.author_help", "world.route_current", "world.outpost_mission"].includes(name))
+    return true;
+  if (["project.history", "project.undo", "project.redo"].includes(name)) return true;
   if (/^document\.(components|metadata)\.(inspect|apply)$/.test(name)) return true;
   if (
     !name.startsWith("map.") ||

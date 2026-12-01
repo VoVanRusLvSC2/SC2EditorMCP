@@ -1,4 +1,4 @@
-// The portable refresh path uses window/menu messages on one qualified Editor
+// Portable document commands use window/menu messages on one qualified Editor
 // build. It never loads the memory adapter or silently confirms native dialogs.
 using System;
 using System.Collections.Generic;
@@ -30,6 +30,7 @@ internal static partial class LiveEditor {
 
   private sealed class PortableRefreshState {
     public bool refreshReady, documentDirty, pendingInput;
+    public bool nativeStateComplete = true;
     public bool mapMutation = false;
     public int openDocuments, pendingXmlBuffers;
     public string refreshFingerprint, backend = "portable_window_messages_98745";
@@ -123,6 +124,7 @@ internal static partial class LiveEditor {
       var info=new GuiThreadInfo {size=(uint)Marshal.SizeOf(typeof(GuiThreadInfo))};
       if (thread==0 || !GetGUIThreadInfo(thread,ref info)) {
         state.refreshReady=false;
+        state.nativeStateComplete=false;
         continue;
       }
       EnumChildWindows(frame, delegate(IntPtr child,IntPtr arg) {
@@ -131,13 +133,17 @@ internal static partial class LiveEditor {
         if (kind=="Scintilla") {
           if (!PortableMessage(child,2159,out modified) || !PortableMessage(child,2140,out readOnly)) {
             state.refreshReady=false;
+            state.nativeStateComplete=false;
             return true;
           }
           fingerprint.Append("|xml:").Append(child.ToInt64()).Append(':').Append(modified).Append(':').Append(readOnly);
           if (modified!=0 && readOnly==0) ++state.pendingXmlBuffers;
         } else if (child==info.focus && (kind=="Edit"||kind=="RichEdit20W")) {
           var editable=(GetWindowLongPtr(child,-16).ToInt64()&0x800)==0;
-          if (!PortableMessage(child,0x00B8,out modified)) state.refreshReady=false;
+          if (!PortableMessage(child,0x00B8,out modified)) {
+            state.refreshReady=false;
+            state.nativeStateComplete=false;
+          }
           var parentId=GetWindowLongPtr(child,-12).ToInt64();
           if (editable && (modified!=0 || parentId==65535)) state.pendingInput=true;
           fingerprint.Append("|input:").Append(child.ToInt64()).Append(':').Append(modified);
@@ -152,25 +158,39 @@ internal static partial class LiveEditor {
     return state;
   }
 
-  private static object PortableRefreshCommand(IntPtr hwnd, Window window, uint operation, string expected, string token) {
-    var inspected=PortableInspect(hwnd,window);
-    if (operation==25) return inspected;
-    if (String.IsNullOrWhiteSpace(token) || !inspected.refreshReady || expected!=inspected.refreshFingerprint)
-      throw new Exception("LIVE_DOCUMENT_REFRESH_NOT_CLEAN");
+  private static void PortablePostFileCommand(IntPtr hwnd, Window window, string label, string error) {
     var file=PortableMenu(hwnd,"File");
     uint id=UInt32.MaxValue;
     for (var i=0; i<GetMenuItemCount(file); ++i) {
-      if (MenuLabel(file,i)!="Close") continue;
+      if (MenuLabel(file,i)!=label) continue;
       var candidate=GetMenuItemID(file,i);
       if (id!=UInt32.MaxValue || candidate==0 || candidate>65535 || (GetMenuState(file,(uint)i,0x400)&3)!=0)
-        throw new Exception("LIVE_DOCUMENT_CLOSE_UNAVAILABLE");
+        throw new Exception(error);
       id=candidate;
     }
     var fresh=Read(hwnd);
     if (id==UInt32.MaxValue || fresh==null || !fresh.enabled || fresh.title!=window.title ||
         fresh.processId!=window.processId || fresh.processStart!=window.processStart ||
         !PostMessage(hwnd,0x0111,new IntPtr(id),IntPtr.Zero))
-      throw new Exception("LIVE_DOCUMENT_CLOSE_UNAVAILABLE");
+      throw new Exception(error);
+  }
+
+  private static object PortableDocumentCommand(IntPtr hwnd, Window window, uint operation, string expected, string token) {
+    var inspected=PortableInspect(hwnd,window);
+    if (operation==25) return inspected;
+    if (operation==24) {
+      if (inspected.dialogs.Count>0) throw new Exception("LIVE_DOCUMENT_USER_DIALOG_PRESENT");
+      if (inspected.pendingInput) throw new Exception("LIVE_DOCUMENT_PENDING_INLINE_INPUT");
+      if (!inspected.nativeStateComplete) throw new Exception("LIVE_DOCUMENT_STATE_UNAVAILABLE");
+      if (!inspected.documentDirty && inspected.pendingXmlBuffers==0)
+        return new {status="already_clean",saveRequested=false};
+      PortablePostFileCommand(hwnd,window,"Save","LIVE_DOCUMENT_SAVE_UNAVAILABLE");
+      return new {saveRequested=true,retryMutation=false,backend=inspected.backend,
+        verification="disk_and_document_readback_required"};
+    }
+    if (String.IsNullOrWhiteSpace(token) || !inspected.refreshReady || expected!=inspected.refreshFingerprint)
+      throw new Exception("LIVE_DOCUMENT_REFRESH_NOT_CLEAN");
+    PortablePostFileCommand(hwnd,window,"Close","LIVE_DOCUMENT_CLOSE_UNAVAILABLE");
     return new {closeRequested=true,retryMutation=false,backend=inspected.backend,
       verification="same_process_empty_frame_and_released_file_required"};
   }

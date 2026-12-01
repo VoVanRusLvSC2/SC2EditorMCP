@@ -1,6 +1,8 @@
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
+import { readArchiveEntry } from "../../archive/archiveAdapter.js";
+import { MapInfoDocument } from "../map/mapInfo.js";
 import { LiveDocument, documentTargetSchema } from "./document.js";
 import { documentDirty, type EditorWindow } from "./desktop.js";
 import { withEditorLease } from "./editorLease.js";
@@ -59,7 +61,7 @@ export const placementDeleteSchema = placementWriteSchema
   .pick({ snapshotId: true, objectKey: true })
   .strict();
 export const placementPrepareSchema = documentTargetSchema
-  .extend({ layer: z.enum(["Doodads", "Units"]).default("Doodads") })
+  .extend({ layer: sceneSchema.shape.layer })
   .strict();
 export const placementCatalogSchema = z
   .object({
@@ -78,10 +80,16 @@ export const placementCreateSchema = placementWriteSchema
     expectedId: z.string().min(1).max(120).optional(),
   })
   .strict();
+export const placementPointCreateSchema = documentTargetSchema.extend({
+  x: placementWriteSchema.shape.x, y: placementWriteSchema.shape.y,
+  name: placementNameSchema.refine(value => value.trim().length > 0),
+  expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
 const catalogSchema = z.object({
   layer: z.enum(["Doodads", "Units"]),
   catalogHash: z.string().regex(/^\d+$/),
   brush: z.string(),
+  directWorldPlacement: z.boolean().optional(),
   total: z.number().int().min(0).max(10000),
   matches: z.number().int().nonnegative(),
   offset: z.number().int().nonnegative(),
@@ -117,13 +125,23 @@ export class LivePlacement {
     return {
       backend: "original_terrain_controls",
       scope:
-        "Create Doodads/Units from the original palette; duplicate or move existing instances in the open document",
+        "Create and move supported objects, and edit composite regions, region names and camera properties on 98745",
       tools: [
         "live.placement.prepare",
         "live.placement.inspect",
         "live.placement.inspect_object",
         "live.placement.catalog",
         "live.placement.create",
+        "live.placement.create_point",
+        "live.placement.region_rectangle",
+        "live.placement.region_circle",
+        "live.placement.region_diamond",
+        "live.placement.regions",
+        "live.placement.region_create",
+        "live.placement.region_shapes",
+        "live.placement.region_rename",
+        "live.placement.cameras",
+        "live.placement.camera",
         "live.placement.create_group",
         "live.placement.job_start",
         "live.placement.job_status",
@@ -136,10 +154,15 @@ export class LivePlacement {
       reopensMap: false,
       requiresConnect: false,
       requires:
-        "Editor 5.0.17.98310 x64; English Terrain controls; Doodads or Units layer; at most 8192 listed objects and 64 matching instances including a new duplicate; half-unit coordinates",
+        "Editor x64 with English Terrain controls; at most 8192 listed objects and 64 matching instances including a new object; half-unit coordinates",
+      editorBuilds: {
+        "5.0.17.98310": "Original bounded placement provider with clipboard duplication",
+        "5.0.17.98745": "Original layer, scene, properties, object movement, explicit-world palette placement, Normal Points, regions and cameras",
+      },
       unsupported: [
         "Types absent from the current filtered palette",
         "Deletion in layers with more than 32 objects",
+        "Clipboard instance duplication on 98745",
         "Terrain",
         "GUI triggers",
       ],
@@ -379,7 +402,7 @@ export class LivePlacement {
   private async waitForCountChange(s: Snapshot, beforeCount: number) {
     for (let i = 0; i < 100; i++) {
       const current = z
-        .object({ layer: z.enum(["Doodads", "Units"]), count: z.number().int().min(0).max(8192) })
+        .object({ layer: sceneSchema.shape.layer, count: z.number().int().min(0).max(8192) })
         .parse(await this.command(s, 37, { field: "count" }));
       if (current.layer !== s.scene.layer) throw Error("LIVE_PLACEMENT_LAYER_CHANGED");
       if (current.count !== beforeCount) break;
@@ -389,17 +412,18 @@ export class LivePlacement {
     // guarded scene once before identifying or editing the new instance.
     return this.scene(s);
   }
-  private async position(s: Snapshot, object: Item, input: Write) {
+  private async position(s: Snapshot, object: Item, input: Pick<Write, "x" | "y" | "name">, preservePointName = false) {
     const before = await this.properties(s, object);
+    const unchanged = preservePointName && Number(before.x) === input.x && Number(before.y) === input.y;
     await this.command(
       s,
-      36,
+      unchanged ? 38 : 36,
       {
         token: before.token,
         expected: before.fingerprint,
         unit: String(input.x),
         field: String(input.y),
-        value: input.name === "" ? "\u001f" : (input.name ?? ""),
+        value: preservePointName ? "" : input.name === "" ? "\u001f" : (input.name ?? ""),
       },
       true,
     );
@@ -438,6 +462,7 @@ export class LivePlacement {
       Number(after.x) === input.x && Number(after.y) === input.y && after.name === input.name;
     return {
       verified,
+      ...(unchanged ? { unchanged: true as const } : {}),
       before: { x: Number(before.x), y: Number(before.y), name: before.name },
       after: {
         x: Number(after.x),
@@ -464,6 +489,7 @@ export class LivePlacement {
     return this.run(async () => {
       const args = placementDeleteSchema.parse(input),
         { s, object } = this.consume(args);
+      if (s.scene.layer === "Points") throw Error("LIVE_POINT_DELETE_UNQUALIFIED");
       return withEditorLease(await this.guard(s), async () => {
         const before = await this.scene(s);
         if (before.sceneHash !== s.scene.sceneHash) throw Error("LIVE_PLACEMENT_SCENE_CHANGED");
@@ -636,6 +662,7 @@ export class LivePlacement {
     return this.run(async () => {
       const args = placementCreateSchema.parse(input),
         s = this.snapshot(args.snapshotId, true);
+      if (s.scene.layer === "Points") throw Error("LIVE_POINT_CREATION_REQUIRES_CREATE_POINT");
       if (s.scene.layer === "Units" && args.owner === undefined)
         throw Error("LIVE_PLACEMENT_UNIT_OWNER_REQUIRED");
       if (s.scene.layer === "Doodads" && args.owner !== undefined)
@@ -687,40 +714,25 @@ export class LivePlacement {
           throw Error("LIVE_PALETTE_CATALOG_ID_MISMATCH");
         let createdKey: string | undefined;
         try {
-          // Submitted once. A lost acknowledgement never causes another click.
+          // Submitted once. A lost acknowledgement never replays placement.
           await this.command(s, 45, {
             unit: catalog.brush,
             expected: before.sceneHash,
             field: args.catalogHash,
-            value: String(args.catalogRow),
+            value: catalog.directWorldPlacement
+              ? `${args.catalogRow}|${args.x}|${args.y}`
+              : String(args.catalogRow),
             token: args.owner === undefined ? "" : String(args.owner),
           });
           const placed = await this.waitForCountChange(s, before.count);
           if (placed.count !== before.count + 1) throw Error("LIVE_PLACEMENT_CREATION_UNCONFIRMED");
           await this.command(s, 31, { field: "selection" });
-          const after = await this.captureType(s, placed, args.type);
-          const counts = new Map<string, number>();
-          for (const o of originals)
-            counts.set(o.fingerprint, (counts.get(o.fingerprint) ?? 0) + 1);
-          const extras: typeof after = [];
-          for (const o of after) {
-            const left = counts.get(o.fingerprint) ?? 0;
-            if (left) counts.set(o.fingerprint, left - 1);
-            else extras.push(o);
-          }
-          if (
-            extras.length !== 1 ||
-            [...counts.values()].some(Boolean) ||
-            after.filter((o) => o.fingerprint === extras[0].fingerprint).length !== 1
-          )
-            throw Error("LIVE_PLACEMENT_NEW_INSTANCE_AMBIGUOUS");
-          const item = extras[0].object;
+          const created = await this.identifyNewInstance(s, placed, args.type, originals);
+          const item = created.object;
           createdKey = item.key;
-          if (args.owner !== undefined && extras[0].owner !== args.owner)
+          if (args.owner !== undefined && created.owner !== args.owner)
             throw Error("LIVE_PLACEMENT_CREATED_OWNER_MISMATCH");
           const result = await this.position(s, item, {
-            snapshotId: args.snapshotId,
-            objectKey: item.key,
             x: args.x,
             y: args.y,
             name,
@@ -759,13 +771,96 @@ export class LivePlacement {
       });
     });
   }
+  private async identifyNewInstance(s: Snapshot, scene: Scene, type: string, originals: Array<{ fingerprint: string }>) {
+    const after = await this.captureType(s, scene, type);
+    const counts = new Map<string, number>();
+    for (const record of originals) counts.set(record.fingerprint, (counts.get(record.fingerprint) ?? 0) + 1);
+    const extras: typeof after = [];
+    for (const record of after) {
+      const count = counts.get(record.fingerprint) ?? 0;
+      if (count) counts.set(record.fingerprint, count - 1);
+      else extras.push(record);
+    }
+    if (extras.length !== 1 || [...counts.values()].some(Boolean) ||
+        after.filter(record => record.fingerprint === extras[0].fingerprint).length !== 1)
+      throw Error("LIVE_PLACEMENT_NEW_INSTANCE_AMBIGUOUS");
+    return extras[0];
+  }
+  async createPoint(input: z.infer<typeof placementPointCreateSchema>) {
+    const args = placementPointCreateSchema.parse(input);
+    return this.run(async () => {
+      const source = await this.document.status({ archive: args.archive, windowId: args.windowId });
+      if (source.sha256 !== args.expectedSha256) throw Error("LIVE_PLACEMENT_ARCHIVE_CHANGED");
+      const target = { archive: source.archive, windowId: source.windowId };
+      const window = await this.window(target);
+      const s: Snapshot = { target, window, sha256: source.sha256, scene: undefined as unknown as Scene, expires: 0 };
+      return withEditorLease(window, async () => {
+        const status = await this.document.status(target);
+        if (status.sha256 !== source.sha256 || status.processId !== source.processId || status.processStart !== source.processStart)
+          throw Error("LIVE_PLACEMENT_ARCHIVE_CHANGED");
+        if (status.dialogPresent || status.pendingInput || status.pendingXmlBuffers)
+          throw Error("LIVE_POINT_PLACEMENT_REQUIRES_READY_DOCUMENT");
+        await this.command(s, 31, { unit: "Points" });
+        await this.command(s, 31, { field: "selection" });
+        const before = await this.scene(s);
+        s.scene = before;
+        if (before.layer !== "Points" || before.preview || before.count >= 8192)
+          throw Error("LIVE_POINT_PLACEMENT_SCENE_UNAVAILABLE");
+        const originals = await this.captureType(s, before, "Normal");
+        const named = before.objects.filter(point => point.name === args.name);
+        if (named.length) {
+          const point = named.length === 1 && originals.find(record => record.object.key === named[0].key);
+          if (point && point.x === args.x && point.y === args.y)
+            return { status: "unchanged" as const, ...target, point: { x: point.x, y: point.y, name: point.name },
+              objectKey: point.object.key, mapMutation: false, copiesCreated: 0, reopensMap: false };
+          throw Error("LIVE_POINT_NAME_CONFLICT");
+        }
+        if (originals.length >= templateGroupLimit) throw Error("LIVE_PLACEMENT_TEMPLATE_GROUP_BOUND");
+        const brush = "Brush: Point (Normal)";
+        const nativeTarget = { field: "normal_point", unit: brush, expected: before.sceneHash };
+        z.object({ paletteSelectionRequested: z.literal(true) }).parse(await this.command(s, 44, nativeTarget));
+        let ready = false;
+        for (let attempt = 0; attempt < 12; ++attempt) {
+          const current = z.object({ brush: z.string() }).parse(await this.command(s, 43, nativeTarget));
+          if (current.brush === brush) { ready = true; break; }
+          await this.pause(80);
+        }
+        if (!ready) throw Error("LIVE_POINT_BRUSH_UNCONFIRMED");
+        let objectKey: string | undefined;
+        try {
+          const native = await this.command(s, 45, { ...nativeTarget, value: `${args.x}|${args.y}` });
+          z.object({ placementRequested: z.literal(true) }).parse(native);
+          const placed = await this.waitForCountChange(s, before.count);
+          if (placed.count !== before.count + 1) throw Error("LIVE_PLACEMENT_CREATION_UNCONFIRMED");
+          await this.command(s, 31, { field: "selection" });
+          const added = await this.identifyNewInstance(s, placed, "Normal", originals);
+          objectKey = added.object.key;
+          const result = await this.position(s, added.object, args);
+          return { status: result.verified ? "applied" as const : "verification_failed" as const,
+            ...target, ...result, type: "Normal" as const, countBefore: before.count, countAfter: result.scene.count,
+            documentDirty: documentDirty(await this.guard(s)), copiesCreated: 0, reopensMap: false, retryMutation: false };
+        } catch (error) {
+          return { status: objectKey ? "partial" as const : "unknown" as const, ...target, objectKey,
+            error: String(error), copiesCreated: 0, reopensMap: false, retryMutation: false };
+        }
+      });
+    });
+  }
   private async write(input: Write, duplicate: boolean) {
     return this.run(async () => {
       const { s, object } = this.consume(input);
+      const point = s.scene.layer === "Points";
+      if (point && (duplicate || object.type !== "Normal" || !object.name ||
+          (input.name !== undefined && input.name !== object.name)))
+        throw Error("LIVE_POINT_MOVE_REQUIRES_EXISTING_NAMED_NORMAL_POINT");
       return withEditorLease(await this.guard(s), async () => {
         const before = await this.scene(s);
         if (before.sceneHash !== s.scene.sceneHash) throw Error("LIVE_PLACEMENT_SCENE_CHANGED");
         if (before.preview) throw Error("LIVE_PLACEMENT_EXISTING_PASTE_PREVIEW");
+        if (point) {
+          const map = new MapInfoDocument(await readArchiveEntry(s.target.archive, "MapInfo"));
+          if (input.x >= map.width || input.y >= map.height) throw Error("LIVE_POINT_OUTSIDE_MAP");
+        }
         input = {
           ...input,
           name:
@@ -841,10 +936,10 @@ export class LivePlacement {
             createdKey = item.key;
           }
           changed = true;
-          const result = await this.position(s, item, input);
+          const result = await this.position(s, item, input, point);
           const final = await this.guard(s);
           return {
-            status: result.verified ? "applied" : "verification_failed",
+            status: !result.verified ? "verification_failed" : result.unchanged ? "unchanged" : "applied",
             ...result,
             created: duplicate,
             layer: s.scene.layer,

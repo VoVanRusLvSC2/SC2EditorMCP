@@ -1,4 +1,6 @@
 // Original catalog palette selection and one native brush placement.
+static void CurrentPalettePlacement(LiveDataRequest* request, HWND root, const std::wstring& type,
+                                    const wchar_t* coordinates);
 static HWND PaletteList(HWND root) {
   auto layer=PlacementLayer(root);
   return Control(root,layer==L"Units"?337:537,L"SysListView32");
@@ -38,10 +40,39 @@ static bool PaletteOwner(HWND root,const std::wstring &requested,bool set) {
   SendMessageW(GetParent(combo),WM_COMMAND,MAKEWPARAM(326,CBN_SELCHANGE),reinterpret_cast<LPARAM>(combo));
   return PaletteOwner(root,requested,false);
 }
-static void PaletteExecute(LiveDataRequest *b,HWND root) {
+static void PaletteExecute(LiveDataRequest *b,HWND root,bool currentTerrain=false) {
   if(b->pid!=GetCurrentProcessId()||!IsWindow(root)||!IsWindowEnabled(root)||
      Text(root).rfind(L"Terrain - [",0)!=0||PlacementTitle(Text(root))!=PlacementTitle(b->title)||PlacementLayer(root).empty()) {
     Fail(b,L"LIVE_PALETTE_CONTEXT_CHANGED");return;
+  }
+  if(PlacementLayer(root)==L"Points") {
+    HWND points=PlacementList(root), add=nullptr;
+    const auto brush=L"Brush: Point (Normal)";
+    auto matches=[&] {
+      return PointPlacementList(points)&&PlacementHash(L"Points:"+PlacementSceneHash(points))==b->expected;
+    };
+    if(!currentTerrain||std::wstring(b->field)!=L"normal_point"||
+       std::wstring(b->unit)!=brush||b->token[0]) {
+      Fail(b,L"LIVE_POINT_PLACEMENT_CONTEXT_CHANGED");return;
+    }
+    if(!matches()) {Fail(b,L"LIVE_POINT_PLACEMENT_SCENE_CHANGED");return;}
+    if(b->operation==43) {
+      Result(b,L"{\"brush\":"+Quote(PaletteBrush(root))+L",\"mapMutation\":false}");return;
+    }
+    if(b->operation==44) {
+      for(HWND h:Children(root)) if(GetDlgCtrlID(h)==724&&IsWindowVisible(h)&&IsWindowEnabled(h)&&
+                                      Class(h)==L"Button"&&Class(GetParent(h))==L"Container") {
+        if(add) {Fail(b,L"LIVE_POINT_BRUSH_AMBIGUOUS");return;}
+        add=h;
+      }
+      if(!add) {Fail(b,L"LIVE_POINT_BRUSH_UNAVAILABLE");return;}
+      if(PaletteBrush(root)!=brush) SendMessageW(add,BM_CLICK,0,0);
+      Result(b,L"{\"paletteSelectionRequested\":true,\"mapMutation\":false}");return;
+    }
+    if(b->operation!=45||PaletteBrush(root)!=brush) {
+      Fail(b,L"LIVE_POINT_BRUSH_UNCONFIRMED");return;
+    }
+    CurrentPalettePlacement(b,root,L"Normal",b->value);return;
   }
   if(b->operation==43&&std::wstring(b->field)==L"list") {
     SetActiveWindow(root);
@@ -74,7 +105,7 @@ static void PaletteExecute(LiveDataRequest *b,HWND root) {
       if(swscanf_s(label,L"(%d)",&id)!=1||id<0||id>16)continue;
       if(ownersShown++)owners+=L",";owners+=L"{\"id\":"+std::to_wstring(id)+L",\"label\":"+Quote(label)+L"}";
     }
-    Result(b,L"{\"layer\":"+Quote(PlacementLayer(root))+L",\"catalogHash\":"+Quote(hash)+L",\"brush\":"+Quote(PaletteBrush(root))+L",\"total\":"+std::to_wstring(count)+L",\"matches\":"+std::to_wstring(matches)+L",\"offset\":"+std::to_wstring(offset)+L",\"owners\":"+owners+L"],\"rows\":"+rows+L"],\"mapMutation\":false}");return;
+    Result(b,L"{\"layer\":"+Quote(PlacementLayer(root))+L",\"catalogHash\":"+Quote(hash)+L",\"brush\":"+Quote(PaletteBrush(root))+L",\"total\":"+std::to_wstring(count)+L",\"matches\":"+std::to_wstring(matches)+L",\"offset\":"+std::to_wstring(offset)+L",\"owners\":"+owners+L"],\"rows\":"+rows+L"],\"mapMutation\":false"+(currentTerrain?L",\"directWorldPlacement\":true":L"")+L"}");return;
   }
   if(b->operation==44) {
     wchar_t *end=nullptr;long row=wcstol(b->unit,&end,10);
@@ -84,7 +115,12 @@ static void PaletteExecute(LiveDataRequest *b,HWND root) {
     if(!PaletteOwner(root,b->value,true)){Fail(b,L"LIVE_PALETTE_OWNER_UNAVAILABLE");return;}
     SendMessageW(list,LVM_ENSUREVISIBLE,row,FALSE);RECT rect{};rect.left=LVIR_LABEL;
     if(!SendMessageW(list,LVM_GETITEMRECT,row,reinterpret_cast<LPARAM>(&rect))){Fail(b,L"LIVE_PALETTE_ROW_NOT_VISIBLE");return;}
-    SetActiveWindow(root);SetFocus(list);auto point=MAKELPARAM(rect.left+4,(rect.top+rect.bottom)/2);
+    SetActiveWindow(root);SetFocus(list);
+    if(currentTerrain) {
+      if(!PlacementSelectListRow(list,row)){Fail(b,L"LIVE_PALETTE_SELECTION_UNCONFIRMED");return;}
+      Result(b,L"{\"paletteSelectionRequested\":true,\"mapMutation\":false}");return;
+    }
+    auto point=MAKELPARAM(rect.left+4,(rect.top+rect.bottom)/2);
     PostMessageW(list,WM_MOUSEMOVE,0,point);PostMessageW(list,WM_LBUTTONDOWN,MK_LBUTTON,point);PostMessageW(list,WM_LBUTTONUP,0,point);
     Result(b,L"{\"paletteSelectionRequested\":true,\"mapMutation\":false}");return;
   }
@@ -92,9 +128,10 @@ static void PaletteExecute(LiveDataRequest *b,HWND root) {
     wchar_t *end=nullptr;long row=wcstol(b->value,&end,10);
     int selected=int(SendMessageW(list,LVM_GETNEXTITEM,WPARAM(-1),LVNI_SELECTED));
     auto sceneHash=PlacementHash(PlacementLayer(root)+L":"+PlacementSceneHash(PlacementList(root)));
-    if(!b->value[0]||!end||*end||row!=selected||hash!=b->field||sceneHash!=b->expected||PaletteBrush(root)!=b->unit||std::wstring(b->unit).rfind(L"Brush: ",0)!=0||!PaletteOwner(root,b->token,false)) {
+    if(!b->value[0]||!end||end==b->value||(currentTerrain?*end!=L'|':*end!=0)||row<0||row!=selected||hash!=b->field||sceneHash!=b->expected||PaletteBrush(root)!=b->unit||std::wstring(b->unit).rfind(L"Brush: ",0)!=0||!PaletteOwner(root,b->token,false)) {
       Fail(b,L"LIVE_PALETTE_BRUSH_CHANGED");return;
     }
+    if(currentTerrain) {CurrentPalettePlacement(b,root,Cell(list,static_cast<int>(row),0),end+1);return;}
     HWND surface=Control(root,19,L"GfxViewClass");RECT area{};
     if(!surface||!GetClientRect(surface,&area)||area.right<100||area.bottom<100){Fail(b,L"LIVE_PALETTE_VIEWPORT_UNAVAILABLE");return;}
     SetFocus(surface);auto point=MAKELPARAM(area.right/2,area.bottom/2);

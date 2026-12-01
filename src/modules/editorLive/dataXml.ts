@@ -14,18 +14,24 @@ import { type EditorWindow } from "./desktop.js";
 import { withEditorLease } from "./editorLease.js";
 import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import type { LiveRuntime, LiveRuntimeFactory } from "./runtime.js";
+import { resolveEditorModuleContext } from "./triggerContext.js";
 
 const file = "Base.SC2Data/GameData/LiveData.xml";
 const limit = 1024 * 1024;
 const digest = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 const resultSchema = z.record(z.string(), z.unknown());
-export const dataReadSchema = z
+const dataTarget = z
   .object({
     archive: z.string().min(1).max(4096),
     windowId: z.string().regex(/^\d+$/),
-    unit: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,126}$/),
   })
   .strict();
+const anchorId = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,126}$/);
+export const liveDataAnchorDomain = z.enum(["Unit", "Weapon", "Effect"]);
+export const dataReadSchema = z.union([
+  dataTarget.extend({ unit: anchorId }).strict(),
+  dataTarget.extend({ object: anchorId, domain: liveDataAnchorDomain }).strict(),
+]);
 export const dataAuthorSchema = z
   .object({
     snapshotId: z.string().uuid(),
@@ -40,7 +46,7 @@ export const dataAppendXmlSchema = z
     apply: z.boolean().default(false),
   })
   .strict();
-type Target = z.infer<typeof dataReadSchema>;
+type Target = z.infer<typeof dataTarget> & { object: string; domain: z.infer<typeof liveDataAnchorDomain> };
 interface Snapshot {
   target: Target;
   window: EditorWindow;
@@ -157,7 +163,7 @@ export class LiveDataXml {
   capabilities() {
     return {
       backend: "original_data_xml_commit",
-      scope: "One current map-local XML dataspace, anchored by an existing local Unit",
+      scope: "One current map-local XML dataspace, anchored by an existing Unit, Weapon or Effect",
       tools: ["live.data.read", "live.data.author", "live.data.append_xml", "live.data.release"],
       nativeCommit: true,
       archiveCopiesCreated: 0,
@@ -165,7 +171,7 @@ export class LiveDataXml {
       savesMap: false,
       limits: "1 MiB native XML; 4 snapshots; 10-minute snapshots; one catalog output per batch",
       requires:
-        "Existing Data window, Editor 5.0.17.98310 English x64; verified installed metadata for inherited recipes",
+        "Original English x64 Data window. Unit on 5.0.17.98310 or 5.0.17.98745; Weapon and Effect on 5.0.17.98745. Inherited recipes use verified installed metadata.",
       unsupported: [
         "Other XML dataspaces in the same batch",
         "Localized text/import changes",
@@ -234,9 +240,9 @@ export class LiveDataXml {
       id + (candidate ? ".candidate.xml" : ".xml"),
     );
   }
-  private async capture(w: EditorWindow, unit: string) {
+  private async capture(w: EditorWindow, target: Target) {
     const id = randomUUID();
-    const result = await this.command(w, 40, { unit, token: id });
+    const result = await this.command(w, 40, { unit: target.object, value: target.domain, token: id });
     if (result.snapshotExported !== true || typeof result.fingerprint !== "string")
       throw Error("LIVE_DATA_SNAPSHOT_UNCONFIRMED");
     const location = await this.transfer(w, id),
@@ -248,42 +254,46 @@ export class LiveDataXml {
     const parsed = scanXml(source);
     if (
       !parsed.nodes.some(
-        (n) => n.parentId === parsed.rootIds[0] && n.tag === "CUnit" && n.attrs.id === unit,
+        (n) => n.parentId === parsed.rootIds[0] && dataDomainFromType(n.tag) === target.domain && n.attrs.id === target.object,
       )
     )
       throw Error("LIVE_DATA_LOCAL_ANCHOR_MISSING");
     return { source, fingerprint: result.fingerprint, bufferModified: result.bufferModified };
   }
-  async read(input: Target) {
+  async read(input: z.input<typeof dataReadSchema>) {
     return this.run(async () => {
       if (this.snapshots.size >= 4)
         throw Error("LIVE_DATA_SNAPSHOT_LIMIT: release completed snapshots");
-      const target = dataReadSchema.parse(input),
-        archive = await this.archive(target.archive);
-      target.archive = archive.archive;
-      const w = await this.window(target);
+      const request = dataReadSchema.parse(input);
+      const archive = await this.archive(request.archive);
+      const anchor = "unit" in request ? { object: request.unit, domain: "Unit" as const }
+        : { object: request.object, domain: request.domain };
+      const source = { archive: archive.archive, windowId: request.windowId };
+      const w = await resolveEditorModuleContext(this.desktop, source, this.pause, "Data");
+      const target: Target = { archive: archive.archive, windowId: w.windowId, ...anchor };
+      const nativeAnchor = { unit: target.object, value: target.domain };
       return withEditorLease(w, async () => {
-        const state = await this.command(w, 40, { unit: target.unit, field: "status" });
+        const state = await this.command(w, 40, { ...nativeAnchor, field: "status" });
         if (!(state.xmlControl && state.selected && state.mapLocal)) {
           if (state.modified === 1) throw Error("LIVE_DATA_PRESERVE_UNSELECTED_XML_BUFFER");
-          await this.command(w, 1, { unit: target.unit, field: "LifeMax" });
+          await this.command(w, 1, { ...nativeAnchor, ...(target.domain === "Unit" ? { field: "LifeMax" } : {}) });
           let ready = false;
           for (let i = 0; i < 20; i++) {
-            if ((await this.command(w, 0, { unit: target.unit })).unitReady === true) {
+            if ((await this.command(w, 0, nativeAnchor)).unitReady === true) {
               ready = true;
               break;
             }
             await this.pause(150);
           }
           if (!ready) throw Error("LIVE_DATA_ANCHOR_NOT_READY");
-          const selected = await this.command(w, 2, { unit: target.unit });
+          const selected = await this.command(w, 2, nativeAnchor);
           if (selected.source !== path.basename(target.archive))
             throw Error("LIVE_DATA_LOCAL_ANCHOR_REQUIRED");
           // Selection is posted to the original control. Observe completion
           // before changing view; a fixed delay can lose that queued selection.
           let selectionReady = false;
           for (let i = 0; i < 20; i++) {
-            const current = await this.command(w, 40, { unit: target.unit, field: "status" });
+            const current = await this.command(w, 40, { ...nativeAnchor, field: "status" });
             if (current.modified === 1) throw Error("LIVE_DATA_PRESERVE_UNSELECTED_XML_BUFFER");
             if (current.selected && current.mapLocal) {
               selectionReady = true;
@@ -296,7 +306,7 @@ export class LiveDataXml {
           let xmlReady = false,
             reselected = false;
           for (let i = 0; i < 30; i++) {
-            const current = await this.command(w, 40, { unit: target.unit, field: "status" });
+            const current = await this.command(w, 40, { ...nativeAnchor, field: "status" });
             if (
               current.xmlControl &&
               current.selected &&
@@ -310,7 +320,7 @@ export class LiveDataXml {
             // Original XML View can clear the list selection. Re-select only
             // the same local anchor, once, after proving no manual buffer exists.
             if (current.xmlControl && current.mapLocal && !current.selected && !reselected) {
-              await this.command(w, 2, { unit: target.unit });
+              await this.command(w, 2, nativeAnchor);
               reselected = true;
             }
             await this.pause(100);
@@ -318,7 +328,7 @@ export class LiveDataXml {
           if (!xmlReady) throw Error("LIVE_DATA_XML_VIEW_NOT_READY");
         }
         const fresh = await this.window(target, w),
-          captured = await this.capture(fresh, target.unit);
+          captured = await this.capture(fresh, target);
         if ((await this.archive(target.archive)).sha256 !== archive.sha256)
           throw Error("LIVE_DATA_ARCHIVE_CHANGED");
         const id = randomUUID();
@@ -336,6 +346,8 @@ export class LiveDataXml {
           bufferModified: captured.bufferModified,
           archive: target.archive,
           windowId: w.windowId,
+          sourceWindowId: request.windowId,
+          anchor,
           file,
           application: "current_document",
           copiesCreated: 0,
@@ -387,8 +399,8 @@ export class LiveDataXml {
           !catalog.nodes.some(
             (n) =>
               n.parentId === catalog.rootIds[0] &&
-              n.tag === "CUnit" &&
-              n.attrs.id === s.target.unit,
+              dataDomainFromType(n.tag) === s.target.domain &&
+              n.attrs.id === s.target.object,
           )
         )
           throw Error("LIVE_DATA_ANCHOR_REMOVAL_UNSUPPORTED");
@@ -440,7 +452,7 @@ export class LiveDataXml {
     return withEditorLease(w, async () => {
       if ((await this.archive(s.target.archive)).sha256 !== s.archiveSha256)
         throw Error("LIVE_DATA_ARCHIVE_CHANGED");
-      const current = await this.capture(w, s.target.unit);
+      const current = await this.capture(w, s.target);
       if (current.fingerprint !== s.fingerprint || current.source !== s.source)
         throw Error("LIVE_DATA_STALE_BUFFER");
       const token = randomUUID();
@@ -449,13 +461,14 @@ export class LiveDataXml {
       try {
         submitted = true;
         const native = await this.command(w, 41, {
-          unit: s.target.unit,
+          unit: s.target.object,
+          value: s.target.domain,
           token,
           expected: s.fingerprint,
         });
         await this.pause(150);
         const fresh = await this.window(s.target, w),
-          readback = await this.capture(fresh, s.target.unit);
+          readback = await this.capture(fresh, s.target);
         const verified = dataXmlSignature(readback.source) === signature;
         const diagnostics = await this.command(fresh, 40, { field: "messages" });
         const archiveUnchanged = (await this.archive(s.target.archive)).sha256 === s.archiveSha256;

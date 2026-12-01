@@ -5,14 +5,62 @@ import path from "node:path";
 import os from "node:os";
 import { currentArchive, liveDigest, liveFileDigest } from "../modules/editorLive/identity.js";
 import { Workspace } from "../core/workspace.js";
+import { archiveBackendAvailable, directoryManifest, extractArchive, packArchive } from "../archive/archiveAdapter.js";
 import { versionMarker } from "../modules/document/codecs/metadata.js";
 import { prepareEditorLoad } from "../modules/map/editorLoad.js";
+import { PlacementDocument } from "../modules/placement/document.js";
+import { ownedFixture, ownedZone } from "./support/ownedZoneFixture.js";
 import type { LiveRuntime } from "../modules/editorLive/runtime.js";
 import {
   ensureRefreshRollback,
   prepareRefreshPackage,
+  refreshManifestDigest,
   stageRefreshCandidate,
 } from "../modules/editorLive/refreshPackage.js";
+
+test("same-file staging packs a generated zone and its ownership for the next refresh", async (t) => {
+  if (!archiveBackendAvailable()) return t.skip("Archive adapter unavailable");
+  const fixture = await ownedFixture(t);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-live-landscape-package-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const archive = path.join(root, "Current.SC2Map");
+  const objects = path.join(fixture.root, "Objects");
+  const originalObjects = new PlacementDocument(await fs.readFile(objects, "utf8")).list();
+  const baseline = new Map((await directoryManifest(fixture.root)).map((entry) => [entry.file, entry.sha256]));
+  await packArchive(fixture.root, archive, { backup: false });
+  const sourceHash = await liveFileDigest(archive);
+  const zone = ownedZone();
+  await fixture.apply({ zones: [zone] });
+  const runtime: LiveRuntime = {
+    workspace: fixture.workspace,
+    call: async () => ({}),
+    close: async () => {},
+    export: async (candidate) => {
+      // packArchive takes its component root and archive destination separately.
+      const staging = path.join(root, "Packed.SC2Map");
+      const result = await packArchive(fixture.root, staging, { backup: false });
+      await fs.mkdir(path.dirname(candidate), { recursive: true });
+      await fs.rename(staging, candidate);
+      return result;
+    },
+  };
+  const packed = await prepareRefreshPackage(runtime, baseline, archive, root, {
+    expectedPreparedSha256: refreshManifestDigest(await directoryManifest(fixture.root)),
+  });
+  assert.ok(packed);
+  assert.ok(packed.changed.includes(".sc2mcp/locations.json"));
+  assert.ok(packed.changed.includes("Objects"));
+  assert.equal(await liveFileDigest(archive), sourceHash);
+  const reopened = path.join(root, "Reopened");
+  await extractArchive(packed.candidate, reopened);
+  assert.deepEqual(
+    await fs.readFile(path.join(reopened, ".sc2mcp/locations.json")),
+    await fs.readFile(path.join(fixture.root, ".sc2mcp/locations.json")),
+  );
+  const actual = new PlacementDocument(await fs.readFile(path.join(reopened, "Objects"), "utf8")).list();
+  assert.deepEqual(actual.slice(0, originalObjects.length), originalObjects);
+  assert.equal(actual.length, originalObjects.length + zone.config.objectCount);
+});
 
 test("only the exact native-load normalization may differ from prepared component bytes", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-refresh-normalization-")),

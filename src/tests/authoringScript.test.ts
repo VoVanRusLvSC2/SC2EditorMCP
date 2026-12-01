@@ -4,6 +4,7 @@ import {compileAuthorScript} from '../app/authoringScript.js';
 import {compactResult,runMcpBatch,type BatchTool} from '../app/mcpBatch.js';
 import {refreshBeginSchema} from '../modules/editorLive/refreshBegin.js';
 import {refreshResourcesSchema} from '../modules/editorLive/refreshResources.js';
+import {documentCreateDamageEffectSchema,documentCreateDataUnitSchema,documentRegionCircleSchema,documentRegionCreateSchema,documentRegionShapesSchema} from '../modules/editorLive/document.js';
 
 test('compact object removal uses exact component IDs and guarded plan/apply/save',()=>{
  const steps=compileAuthorScript('objects remove ids=101,102','save');
@@ -54,6 +55,84 @@ test('compact current GUI commands preserve window identity and never imply chec
  assert.equal(steps[0].args.windowId,'199256');
  assert.deepEqual(compileAuthorScript('live.trigger.inspect archive=Current.SC2Map windowId=199256','plan').map(s=>s.tool),['live.trigger.inspect']);
  assert.throws(()=>compileAuthorScript('live.trigger.apply planId=one','plan'),/AUTHOR_LIVE_REQUIRES_STAGE/);
+});
+
+test("compact live settings and history distinguish inspection from mutations", () => {
+  const target = "archive=Current.SC2Map windowId=123";
+  const player = `live settings.player ${target} playerId=2`;
+  const options = `live settings.options ${target}`;
+  const sha256 = "2".repeat(64);
+  assert.equal(compileAuthorScript(player, "plan")[0].tool, "live.settings.player");
+  assert.equal(compileAuthorScript(options, "plan")[0].tool, "live.settings.options");
+  assert.equal(compileAuthorScript(`live document.history_pending ${target}`, "plan")[0].tool, "live.document.history_pending");
+  assert.equal(compileAuthorScript(`live refresh.history ${target}`, "plan")[0].tool, "live.refresh.history");
+  const patch = `${player} patch.control=Computer expectedSha256=${sha256}`;
+  assert.throws(() => compileAuthorScript(patch, "plan"), /AUTHOR_LIVE_REQUIRES_STAGE/);
+  assert.throws(() => compileAuthorScript(`${options} patch.disableReplay=true`, "plan"), /AUTHOR_LIVE_REQUIRES_STAGE/);
+  assert.equal(compileAuthorScript(patch, "stage")[0].args.expectedSha256, sha256);
+  assert.equal((compileAuthorScript(patch, "stage")[0].args.patch as { control: string }).control, "Computer");
+  assert.equal(compileAuthorScript(`live terrain.seed_generate ${target}`, "stage")[0].tool, "live.terrain.seed_generate");
+});
+
+test("compact live circle inspection is read-only and writes require a pinned half-unit radius", () => {
+  const command = 'live placement.region_circle archive=Current.SC2Map windowId=123 name="Lookout"';
+  const read = compileAuthorScript(command, "plan")[0];
+  assert.equal(read.tool, "live.placement.region_circle");
+  assert.equal(documentRegionCircleSchema.parse(read.args).patch, undefined);
+  const patch = `${command} patch.geometry.x=32.5 patch.geometry.y=24 patch.geometry.radius=3.5`;
+  assert.throws(() => compileAuthorScript(patch, "plan"), /AUTHOR_LIVE_REQUIRES_STAGE/);
+  const edit = compileAuthorScript(patch, "stage")[0];
+  assert.equal(documentRegionCircleSchema.safeParse(edit.args).success, false);
+  const guarded = { ...edit.args, expectedSha256: "1".repeat(64) };
+  assert.deepEqual(documentRegionCircleSchema.parse(guarded).patch?.geometry, { x: 32.5, y: 24, radius: 3.5 });
+  assert.equal(documentRegionCircleSchema.safeParse({
+    ...guarded, patch: { geometry: { x: 32.5, y: 24, radius: 3.25 } },
+  }).success, false);
+});
+
+test("native region creation requires the observed list fingerprint and a supported positive shape", () => {
+  const command = 'live placement.region_create archive=Current.SC2Map windowId=123';
+  const mutation = `${command} expectedSha256=${"1".repeat(64)} expectedFingerprint=123 shape.type=diamond shape.x=32.5 shape.y=24 shape.width=6 shape.height=4.5`;
+  assert.throws(() => compileAuthorScript(mutation, "plan"), /AUTHOR_LIVE_REQUIRES_STAGE/);
+  const step = compileAuthorScript(mutation, "stage")[0];
+  assert.deepEqual(documentRegionCreateSchema.parse(step.args).shape, { type: "diamond", x: 32.5, y: 24, width: 6, height: 4.5 });
+  assert.equal(documentRegionCreateSchema.safeParse({ ...step.args, expectedFingerprint: undefined }).success, false);
+  assert.equal(documentRegionCreateSchema.safeParse({
+    ...step.args, shape: { type: "rectangle", minX: 11, minY: 11, maxX: 11, maxY: 12 },
+  }).success, false);
+});
+
+test("native Unit creation is staged and requires an exact archive guard", () => {
+  const command = 'live data.create_unit archive=Current.SC2Map windowId=123 unit.id=LocalScout unit.name="Local Scout" unit.race=Terran';
+  assert.throws(() => compileAuthorScript(command, "plan"), /AUTHOR_LIVE_REQUIRES_STAGE/);
+  const step = compileAuthorScript(command, "stage")[0];
+  assert.equal(documentCreateDataUnitSchema.safeParse(step.args).success, false);
+  const target = { ...step.args, expectedSha256: "1".repeat(64) };
+  assert.deepEqual(documentCreateDataUnitSchema.parse(target).unit, { id: "LocalScout", name: "Local Scout", race: "Terran" });
+  assert.equal(documentCreateDataUnitSchema.safeParse({
+    ...target, unit: { id: "Local Scout", name: "Local Scout", race: "Terran" },
+  }).success, false);
+});
+
+test("native Damage Effect creation uses an exact archive guard and a staged command", () => {
+  const command = 'live data.create_damage_effect archive=Current.SC2Map windowId=123 effect.id=LocalImpact effect.name="Local Impact"';
+  assert.throws(() => compileAuthorScript(command, "plan"), /AUTHOR_LIVE_REQUIRES_STAGE/);
+  const step = compileAuthorScript(command, "stage")[0];
+  assert.equal(documentCreateDamageEffectSchema.safeParse(step.args).success, false);
+  const args = { ...step.args, expectedSha256: "1".repeat(64) };
+  assert.deepEqual(documentCreateDamageEffectSchema.parse(args).effect, { id: "LocalImpact", name: "Local Impact" });
+});
+
+test("composite region edits pin the ordered shape list and can change polarity alone", () => {
+  const command = 'live placement.region_shapes archive=Current.SC2Map windowId=123 name="Region 001"';
+  assert.equal(compileAuthorScript(command, "plan")[0].tool, "live.placement.region_shapes");
+  const mutation = `${command} expectedSha256=${"1".repeat(64)} patch.action=update patch.index=2 patch.negative=true patch.expectedFingerprint=123`;
+  assert.throws(() => compileAuthorScript(mutation, "plan"), /AUTHOR_LIVE_REQUIRES_STAGE/);
+  const args = compileAuthorScript(mutation, "stage")[0].args;
+  const patch = documentRegionShapesSchema.parse(args).patch;
+  assert.deepEqual(patch, { action: "update", index: 2, negative: true, expectedFingerprint: "123" });
+  assert.equal(documentRegionShapesSchema.safeParse({ ...args, patch: { action: "add", negative: true, expectedFingerprint: "123" } }).success, false);
+  assert.equal(documentRegionShapesSchema.safeParse({ ...args, expectedSha256: undefined, patch }).success, false);
 });
 
 test("empty document save uses the guarded planner/materializer and player.set preserves omitted fields", () => {

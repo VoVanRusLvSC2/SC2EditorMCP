@@ -16,7 +16,7 @@ try {
     "Microsoft.NET/Framework64/v4.0.30319/csc.exe",
   );
   const base = path.join(root, "native/bin/windows-x64"),
-    names = ["Program.cs", "MemoryData.cs", "ArchiveIdentity.cs", "DesktopContext.cs", "PortableDocumentRefresh.cs"];
+    names = ["Program.cs", "MemoryData.cs", "ArchiveIdentity.cs", "DesktopContext.cs", "PortableDocumentRefresh.cs", "PortableTerrain.cs", "PortableHistory.cs"];
   const sources = new Map(
     names.map((name) => [name, readFileSync(path.join(root, "native/live-editor", name))]),
   );

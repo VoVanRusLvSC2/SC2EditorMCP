@@ -1,7 +1,21 @@
 // Transfer the original Data XML buffer, then use its native Commit XML Changes.
 // No map archive writes, engine offsets, private Toolkit or replacement document.
 constexpr size_t kDataXmlLimit = kLiveXmlLimit;
-static std::map<HWND, std::pair<std::wstring, std::wstring>> liveCommittedXml;
+struct DataXmlCommit {
+  std::wstring title, fingerprint, unit, domain;
+};
+static std::map<HWND, DataXmlCommit> liveCommittedXml;
+
+static bool DataXmlDomainSelected(HWND root, const std::wstring &domain) {
+  return Text(Control(root, 21, L"ComboBox")) == domain;
+}
+static const wchar_t* DataXmlDomainMenu(const std::wstring &domain, bool currentEditor) {
+  if (domain == L"Unit") return L"Units";
+  if (!currentEditor) return nullptr;
+  if (domain == L"Weapon") return L"Weapons";
+  if (domain == L"Effect") return L"Effects";
+  return nullptr;
+}
 
 static HWND DataXmlControl(HWND root) {
   HWND found = nullptr;
@@ -23,18 +37,19 @@ static bool DataXmlPendingManual(HWND root) {
   if (!edit || !SendMessageW(edit, 2159, 0, 0))
     return false;
   const auto known = liveCommittedXml.find(root);
-  if (known == liveCommittedXml.end() || known->second.first != PlacementTitle(Text(root)))
+  if (known == liveCommittedXml.end() || known->second.title != PlacementTitle(Text(root)) ||
+      !DataXmlDomainSelected(root, known->second.domain))
     return true;
   std::string bytes;
   std::wstring text;
-  return !DataXmlText(edit, bytes, text) || PlacementHash(text) != known->second.second;
+  return !DataXmlText(edit, bytes, text) || PlacementHash(text) != known->second.fingerprint;
 }
 
 static std::wstring DataXmlTransfer(const wchar_t *token, bool candidate) {
   return LiveXmlTransfer(token, L"data", candidate);
 }
 
-static void DataXmlExecute(LiveDataRequest *b, HWND root) {
+static void DataXmlExecute(LiveDataRequest *b, HWND root, bool currentEditor) {
   if (b->pid != GetCurrentProcessId() || !IsWindow(root) ||
       PlacementTitle(Text(root)) != PlacementTitle(b->title) ||
       Text(root).rfind(L"Data - [", 0) != 0 || !IsWindowEnabled(root)) {
@@ -83,16 +98,52 @@ static void DataXmlExecute(LiveDataRequest *b, HWND root) {
             L"],\"sourceCoverage\":\"visible_original_Messages_window_only\",\"mapMutation\":false}");
     return;
   }
+  const std::wstring domain = b->value[0] ? b->value : L"Unit";
+  if (!DataXmlDomainMenu(domain, currentEditor)) {
+    Fail(b, L"LIVE_DATA_XML_DOMAIN_UNSUPPORTED");
+    return;
+  }
   if (b->operation == 40 && std::wstring(b->field) == L"status") {
     Result(b, L"{\"xmlControl\":" + std::wstring(edit ? L"true" : L"false") + L",\"modified\":" +
                   std::to_wstring(edit ? SendMessageW(edit, 2159, 0, 0) : -1) + L",\"readOnly\":" +
                   std::to_wstring(edit ? SendMessageW(edit, 2140, 0, 0) : -1) + L",\"selected\":" +
-                  std::wstring(Selected(root, b->unit) ? L"true" : L"false") + L",\"mapLocal\":" +
-                  std::wstring(LocalSource(root, b->unit) ? L"true" : L"false") +
+                  std::wstring(DataXmlDomainSelected(root, domain) && Selected(root, b->unit) ? L"true" : L"false") + L",\"mapLocal\":" +
+                  std::wstring(DataXmlDomainSelected(root, domain) && LocalSource(root, b->unit) ? L"true" : L"false") +
                   L",\"mapMutation\":false}");
     return;
   }
-  if (!edit || SendMessageW(edit, 2140, 0, 0) || !Selected(root, b->unit) ||
+  const std::wstring action = b->field;
+  if (b->operation == 40 && (action == L"persisted_status" || action == L"mark_persisted")) {
+    const auto committed = liveCommittedXml.find(root);
+    std::string bytes;
+    std::wstring text;
+    const bool exact = committed != liveCommittedXml.end() && edit &&
+        Text(root) == committed->second.title && !SendMessageW(edit, 2140, 0, 0) &&
+        DataXmlDomainSelected(root, committed->second.domain) &&
+        SendMessageW(edit, 2159, 0, 0) && Selected(root, committed->second.unit.c_str()) &&
+        LocalSource(root, committed->second.unit.c_str()) && DataXmlText(edit, bytes, text) &&
+        PlacementHash(text) == committed->second.fingerprint;
+    if (action == L"persisted_status") {
+      Result(b, L"{\"unit\":" + Quote(exact ? committed->second.unit : L"") +
+                    L",\"domain\":" + Quote(exact ? committed->second.domain : L"Unit") + L"}");
+      return;
+    }
+    if (!exact || committed->second.unit != b->unit || committed->second.domain != domain ||
+        committed->second.fingerprint != b->expected) {
+      Fail(b, L"LIVE_DATA_PERSISTED_BUFFER_CHANGED");
+      return;
+    }
+    // The full buffer was compared against the stable saved catalog.
+    SendMessageW(edit, 2014, 0, 0); // SCI_SETSAVEPOINT
+    if (SendMessageW(edit, 2159, 0, 0)) {
+      Fail(b, L"LIVE_DATA_PERSISTED_BUFFER_UNCONFIRMED");
+      return;
+    }
+    liveCommittedXml.erase(committed);
+    Result(b, L"{\"persistedBufferAcknowledged\":true,\"mapMutation\":false}");
+    return;
+  }
+  if (!edit || SendMessageW(edit, 2140, 0, 0) || !DataXmlDomainSelected(root, domain) || !Selected(root, b->unit) ||
       !LocalSource(root, b->unit)) {
     Fail(b, L"LIVE_DATA_XML_COMMITTED_LOCAL_SOURCE_REQUIRED");
     return;
@@ -175,7 +226,7 @@ static void DataXmlExecute(LiveDataRequest *b, HWND root) {
   std::string committedBytes;
   std::wstring committedText;
   if (DataXmlText(edit, committedBytes, committedText))
-    liveCommittedXml[root] = {PlacementTitle(Text(root)), PlacementHash(committedText)};
+    liveCommittedXml[root] = {PlacementTitle(Text(root)), PlacementHash(committedText), b->unit, domain};
   Result(
       b,
       L"{\"commitRequested\":true,\"retryMutation\":false,\"verification\":\"fresh_native_xml_required\"}");

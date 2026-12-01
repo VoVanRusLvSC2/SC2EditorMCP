@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,6 +11,8 @@ import { withEditorLease } from "../modules/live/editorLease.js";
 import type { EditorWindow } from "../modules/live/desktop.js";
 import { compileAuthorScript } from "../app/authoringScript.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
+import { LiveTerrain } from "../modules/editorLive/terrain.js";
+import { loadRefreshRevision } from "../modules/editorLive/refreshHistory.js";
 
 let processId = 920000;
 async function fixture(t: test.TestContext) {
@@ -63,7 +68,198 @@ async function fixture(t: test.TestContext) {
   };
 }
 
-test("native save writes the selected current file without creating or reopening copies", async (t) => {
+test("lighting waits for the original dirty notification without replaying the color edit", async (t) => {
+  const f = await fixture(t);
+  f.state.window.title = f.state.window.title.replace("*]", "]");
+  let submissions = 0;
+  let observations = 0;
+  const document = new LiveDocument(f.root, {
+    ...f.desktop,
+    documentState: async () => ({ documentDirty: submissions > 0 && ++observations >= 3,
+      pendingXmlBuffers: 0, pendingInput: false, dialogs: [] }),
+    command: async (_window, operation, args) => {
+      assert.equal(operation, 110);
+      if (args?.field === "inspect") return { status: "inspected", fingerprint: "732", rgb: [66, 63, 102] };
+      assert.equal(args?.field, "set");
+      assert.equal(args?.expected, "732");
+      assert.equal(args?.value, "00:00:00|87,128,171");
+      submissions++;
+      return { status: "applied", rgb: [87, 128, 171] };
+    },
+  }, undefined, async () => {});
+  t.after(() => document.close());
+  const edited = await document.lightingAmbient({ ...f.input, preset: "LiveRelayDusk", patch: { rgb: [87, 128, 171] } });
+  assert.equal(edited.status, "applied");
+  assert.ok("documentDirty" in edited && edited.documentDirty);
+  assert.equal(submissions, 1);
+  assert.equal(observations, 3);
+  assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
+});
+
+test("terrain inspection reads the original brush controls and refuses a changed window", async (t) => {
+  const f = await fixture(t);
+  const panel = {
+    viewport: { width: 900, height: 600 },
+    controls: [{ id: 8, type: "SysTabControl32", text: "", selected: 0, tabs: ["Height"] }],
+    mapMutation: false,
+    worldPickingQualified: false,
+    mutationAvailable: false,
+    coordinateSource: "Original pointer status",
+  };
+  let changeWindow = false;
+  const terrain = new LiveTerrain(f.root, {
+    ...f.desktop,
+    command: async (_window, operation) => {
+      assert.equal(operation, 63);
+      if (changeWindow) f.state.window.title = "Terrain - [Other.SC2Map]";
+      return panel;
+    },
+  });
+  t.after(() => terrain.close());
+  const receipt = await terrain.inspect(f.target);
+  assert.equal(receipt.status, "inspected");
+  assert.equal(receipt.sha256, f.input.expectedSha256);
+  assert.deepEqual(receipt.controls, panel.controls);
+  assert.equal(receipt.mutationAvailable, false);
+  changeWindow = true;
+  await assert.rejects(terrain.inspect(f.target), /LIVE_TERRAIN_INSPECTION_STALE/);
+  assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
+});
+
+test("terrain point returns an original pixel observation and rejects a replaced archive", async (t) => {
+  const f = await fixture(t);
+  let replaceArchive = false;
+  const terrain = new LiveTerrain(f.root, {
+    ...f.desktop,
+    command: async (_window, operation, args) => {
+      assert.equal(operation, 95);
+      assert.deepEqual(args, { unit: "356", field: "241" });
+      if (replaceArchive) await fs.writeFile(f.target.archive, "changed during pick");
+      return { hit: true, world: { x: 25.25, y: 47.5, z: 8 }, width: 900, height: 600 };
+    },
+  });
+  t.after(() => terrain.close());
+  const request = { ...f.target, x: 356, y: 241 };
+  const receipt = await terrain.point(request);
+  assert.equal(receipt.status, "sampled");
+  assert.deepEqual(receipt.world, { x: 25.25, y: 47.5, z: 8 });
+  assert.deepEqual(receipt.viewport, { width: 900, height: 600 });
+  assert.equal(receipt.mutation, false);
+  replaceArchive = true;
+  await assert.rejects(terrain.point(request), /LIVE_TERRAIN_INSPECTION_STALE/);
+});
+
+test("the native Raise stroke checks ownership bounds and leaves the same document dirty", async (t) => {
+  const f = await fixture(t);
+  f.state.window.title = f.state.window.title.replace("*]", "]");
+  let submitted = 0;
+  let stalePoint = false;
+  const expectedWorld = { x: 25.25, y: 47.5, z: 8 };
+  const terrain = new LiveTerrain(f.root, {
+    ...f.desktop,
+    command: async (_window, operation, args) => {
+      assert.equal(operation, 96);
+      assert.deepEqual(args, { unit: "356", field: "241", expected: "25.25,47.5,8" });
+      if (stalePoint) throw Error('{"error":"LIVE_TERRAIN_RAISE_STALE_POINT"}');
+      ++submitted;
+      f.state.window.title = f.state.window.title.replace(".SC2Map]", ".SC2Map*]");
+      return { status: "raised", before: expectedWorld, after: { ...expectedWorld, z: 8.17 }, undoAvailable: true };
+    },
+  });
+  t.after(() => terrain.close());
+  const request = {
+    ...f.input, x: 356, y: 241, expectedWorld,
+    editableArea: { minX: 20, minY: 41, maxX: 31, maxY: 53 },
+    protectedAreas: [],
+  };
+  await assert.rejects(terrain.raiseAt({ ...request, expectedSha256: "0".repeat(64) }), /STALE_ARCHIVE/);
+  await assert.rejects(terrain.raiseAt({ ...request, protectedAreas: [{ minX: 29, minY: 45, maxX: 30, maxY: 46 }] }), /OUTSIDE_EDITABLE_AREA/);
+  stalePoint = true;
+  await assert.rejects(terrain.raiseAt(request), /STALE_POINT/);
+  stalePoint = false;
+  assert.equal(submitted, 0);
+  const stroke = await terrain.raiseAt(request);
+  assert.equal(stroke.status, "raised");
+  assert.equal(stroke.saved, false);
+  assert.equal(stroke.reopensMap, false);
+  assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
+  await assert.rejects(terrain.raiseAt(request), /REQUIRES_CLEAN_DOCUMENT/);
+  assert.equal(submitted, 1);
+});
+
+test("the native Add Texture stroke distinguishes palette refusal and an already satisfied stroke", async (t) => {
+  const f = await fixture(t);
+  f.state.window.title = f.state.window.title.replace("*]", "]");
+  const point = { x: 25.25, y: 47.5, z: 8 };
+  const texture = { set: "Mar Sara", slot: 6, name: "Mar Sara Concrete" };
+  let paletteChanged = true;
+  const terrain = new LiveTerrain(f.root, {
+    ...f.desktop,
+    command: async (_window, operation, args) => {
+      assert.equal(operation, 100);
+      assert.deepEqual(args, { unit: "356", field: "241", expected: "25.25,47.5,8", value: "Mar Sara|Mar Sara Concrete", token: "6" });
+      if (paletteChanged) throw Error('{"error":"LIVE_TERRAIN_PAINT_PALETTE_CHANGED"}');
+      return { status: "unchanged", before: point, after: point, undoAvailable: false };
+    },
+  });
+  t.after(() => terrain.close());
+  const request = { ...f.input, x: 356, y: 241, expectedWorld: point,
+    editableArea: { minX: 20, minY: 41, maxX: 31, maxY: 53 }, protectedAreas: [], texture };
+  await assert.rejects(terrain.paintAt(request), /PALETTE_CHANGED/);
+  paletteChanged = false;
+  const result = await terrain.paintAt(request);
+  assert.equal(result.status, "unchanged");
+  assert.deepEqual(result.texture, texture);
+  assert.equal(result.saved, false);
+  assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
+});
+
+test("native history uses one fresh observation for one undo or redo, with no Save", async (t) => {
+  const f = await fixture(t);
+  const undo = { label: "Undo Terrain Brush", id: 75, enabled: true };
+  const redo = { label: "Redo Terrain Brush", id: 76, enabled: true };
+  let undone = false;
+  let captionChanging = false;
+  let busyAfterCommand = false;
+  const requests: number[] = [];
+  const document = new LiveDocument(f.root, {
+    ...f.desktop,
+    command: async (_window, operation, args) => {
+      if (operation === 97) {
+        if (captionChanging) {
+          captionChanging = false;
+          throw Error("LIVE_HISTORY_WINDOW_CHANGED");
+        }
+        const blocked = busyAfterCommand;
+        busyAfterCommand = false;
+        return { undo: undone ? null : undo, redo: undone ? redo : null, blocked,
+          documentDirty: !undone, fingerprint: (undone ? "b" : "a").repeat(64) };
+      }
+      assert.equal(operation, undone ? 99 : 98);
+      assert.equal(args?.expected, (undone ? "b" : "a").repeat(64));
+      requests.push(operation);
+      undone = !undone;
+      captionChanging = true;
+      busyAfterCommand = true;
+      return { submitted: true, responded: true, action: undone ? undo.label : redo.label };
+    },
+  });
+  t.after(() => document.close());
+  const start = await document.history(f.target);
+  assert.deepEqual(start.undo, undo);
+  const request = { ...f.target, historyId: start.historyId };
+  assert.equal((await document.stepHistory("undo", request)).status, "undone");
+  await assert.rejects(document.stepHistory("undo", request), /INSPECT_REQUIRED/);
+  const next = await document.history(f.target);
+  assert.equal((await document.stepHistory("redo", { ...f.target, historyId: next.historyId })).status, "redone");
+  const stale = await document.history(f.target);
+  undone = true;
+  await assert.rejects(document.stepHistory("redo", { ...f.target, historyId: stale.historyId }), /HISTORY_STALE/);
+  assert.deepEqual(requests, [98, 99]);
+  assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
+});
+
+test("native Save retains the before and after revision without opening a working copy", async (t) => {
   const f = await fixture(t);
   const result = await f.document.save(f.input);
   assert.equal(result.status, "saved");
@@ -74,7 +270,15 @@ test("native save writes the selected current file without creating or reopening
     await fs.readFile(f.target.archive, "utf8"),
     "native saved current unsaved document",
   );
-  assert.deepEqual(await fs.readdir(f.root), ["Current.SC2Map"]);
+  const revisionId = "revisionId" in result ? result.revisionId : undefined;
+  assert.ok(revisionId);
+  const revision = await loadRefreshRevision(f.root, revisionId, f.target.archive);
+  assert.equal(revision.beforeSha256, f.input.expectedSha256);
+  assert.ok("sha256" in result);
+  assert.equal(revision.afterSha256, result.sha256);
+  assert.equal(await fs.readFile(revision.before, "utf8"), "original");
+  assert.equal(await fs.readFile(revision.after, "utf8"), "native saved current unsaved document");
+  assert.deepEqual((await fs.readdir(f.root)).filter((name) => name.endsWith(".SC2Map")), ["Current.SC2Map"]);
 });
 test("save waits through an in-progress disk read without resubmitting Save", async (t) => {
   const f = await fixture(t);
@@ -116,6 +320,34 @@ test("external archive changes refuse before Save", async (t) => {
   await assert.rejects(f.document.save(f.input), /ARCHIVE_CHANGED/);
   assert.equal(f.state.calls, 0);
 });
+test("native Save refreshes a stale related caption only after writing the archive", async (t) => {
+  const f = await fixture(t);
+  f.state.remainDirty = true;
+  const related = { ...f.state.window, windowId: "124", title: f.state.window.title.replace("Terrain", "Triggers") };
+  const foreign = { ...related, windowId: "125", title: related.title.replace("Current.SC2Map", "Other.SC2Map") };
+  f.state.relatedFrames.push(related, foreign);
+  const save = f.desktop.command;
+  f.desktop.command = async (...args) => {
+    const result = await save(...args);
+    f.state.window.title = f.state.window.title.replace("*]", "]");
+    return result;
+  };
+  const refreshed: string[] = [];
+  f.desktop.refreshDocumentModule = async (window) => {
+    assert.equal(f.state.calls, 1);
+    assert.equal(await fs.readFile(f.target.archive, "utf8"), "native saved current unsaved document");
+    assert.equal(window.windowId, related.windowId);
+    related.title = related.title.replace("*]", "]");
+    refreshed.push(window.windowId);
+    return true;
+  };
+  const receipt = await f.document.save(f.input);
+  assert.equal(receipt.status, "saved");
+  assert.deepEqual(refreshed, [related.windowId]);
+  assert.deepEqual(receipt.refreshedModuleCaptions, refreshed);
+  assert.equal(f.state.calls, 1);
+  assert.match(foreign.title, /\*\]/);
+});
 test("status retains bounded native compiler error details without acknowledging a dialog", async (t) => {
   const f = await fixture(t);
   const dialogs = [
@@ -147,12 +379,26 @@ test("existing dialogs and checkpoint work prevent native saving", async (t) => 
   await assert.rejects(f.document.save(f.input), /WORKFLOW_BUSY/);
   assert.equal(f.state.calls, 0);
 });
-test("lost Save acknowledgement is unknown and never replayed", async (t) => {
+test("lost Save acknowledgement retains recoverable undo and redo archives without replay", async (t) => {
   const f = await fixture(t);
   f.state.loseReply = true;
   const result = await f.document.save(f.input);
   assert.equal(result.status, "unknown");
   assert.equal(result.retryMutation, false);
+  assert.ok("pendingRevisionId" in result && result.pendingRevisionId);
+  const replacement = new LiveDocument(f.root, f.desktop);
+  t.after(() => replacement.close());
+  const current = await replacement.historyPending(f.target);
+  assert.deepEqual(current.pending, [{ revisionId: result.pendingRevisionId, beforeSha256: f.input.expectedSha256 }]);
+  const recovered = await replacement.recoverHistory({
+    ...f.target, revisionId: current.pending[0]!.revisionId, expectedSha256: current.sha256,
+  });
+  assert.equal(recovered.status, "revision_recovered");
+  assert.equal(recovered.mutation, false);
+  const revision = await loadRefreshRevision(f.root, recovered.revisionId, f.target.archive);
+  assert.equal(revision.beforeSha256, f.input.expectedSha256);
+  assert.equal(revision.afterSha256, current.sha256);
+  assert.deepEqual((await replacement.historyPending(f.target)).pending, []);
   assert.equal(f.state.calls, 1);
 });
 test("native Save may temporarily release a short-caption archive lock; only observations retry", async (t) => {
@@ -197,6 +443,55 @@ test("clean documents do not invoke Save and scalar clients share the native lea
   f.state.window.title = f.state.window.title.replace("*]", "]");
   assert.equal((await f.document.save(f.input)).status, "already_clean");
   assert.equal(f.state.calls, 0);
+});
+test("another MCP process can acquire the editor lease after the owner crashes", { timeout: 15000 }, async (t) => {
+  const f = await fixture(t);
+  f.state.window.processStart = BigInt(`0x${randomUUID().replaceAll("-", "")}`).toString();
+  const moduleUrl = new URL("../modules/editorLive/editorLease.js", import.meta.url).href;
+  const script = `
+    import { withEditorLease } from ${JSON.stringify(moduleUrl)};
+    await withEditorLease(${JSON.stringify(f.state.window)}, async () => {
+      process.stdout.write("held\\n");
+      await new Promise(() => setInterval(() => {}, 1000));
+    });
+  `;
+  const child = spawn(process.execPath, ["--input-type=module", "--eval", script], {
+    stdio: ["ignore", "pipe", "inherit"],
+    windowsHide: true,
+  });
+  const closed = once(child, "close");
+  t.after(async () => {
+    child.kill("SIGKILL");
+    await closed;
+  });
+  const ready = once(child.stdout, "data");
+  const first = await Promise.race([
+    ready.then(([data]) => String(data)),
+    closed.then(([code]) => `exited ${code}`),
+  ]);
+  assert.equal(first, "held\n");
+  await assert.rejects(f.document.save(f.input), /LIVE_MEMORY_EDITOR_LEASE_BUSY/);
+  assert.equal(f.state.calls, 0);
+  assert.equal(child.kill("SIGKILL"), true);
+  await closed;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let acquired = 0;
+  const contend = () => withEditorLease(f.state.window, async () => {
+    acquired++;
+    if (acquired === 2) throw Error("Concurrent ownership");
+    await held;
+  });
+  const contenders = [contend(), contend()];
+  try {
+    await assert.rejects(Promise.race(contenders), /LIVE_MEMORY_EDITOR_LEASE_BUSY/);
+    assert.equal(acquired, 1);
+  } finally {
+    release();
+    await Promise.allSettled(contenders);
+  }
+  assert.equal((await f.document.save(f.input)).status, "saved");
+  assert.equal(f.state.calls, 1);
 });
 test("compact Save is an explicit mutation; plan mode only permits status", () => {
   assert.throws(

@@ -13,14 +13,21 @@ import {
 } from "./triggerDeclaration.js";
 import { createPlacementGroup, placementGroupSchema } from "./placementGroup.js";
 import { placementJobStartSchema } from "./placementJobs.js";
-import { liveTerrainFlattenSchema } from "./terrain.js";
-import { documentTargetSchema, documentSaveSchema } from "./document.js";
+import {
+  liveTerrainCliffSchema, liveTerrainFlattenSchema, liveTerrainLayerSchema, liveTerrainPaintSchema, liveTerrainPathingSchema,
+  liveTerrainPointSchema, liveTerrainRaiseBatchSchema, liveTerrainRaiseSchema, liveTerrainSeedGenerateSchema, liveTerrainSeedPlanSchema,
+  liveTerrainVisibilitySchema, liveTerrainVisionSchema, liveTerrainWaterSchema,
+  liveTerrainWorldPointSchema,
+} from "./terrain.js";
+import { documentCreateDamageEffectSchema, documentCreateDataUnitSchema, documentHistoryActionSchema, documentLightingAmbientSchema, documentMapCameraSchema, documentMapCamerasSchema, documentMapOptionsSchema, documentMapPlayerSchema, documentMapVariantsSchema, documentRegionCircleSchema, documentRegionCreateSchema, documentRegionDiamondSchema, documentRegionListSchema, documentRegionRectangleSchema, documentRegionRenameSchema, documentRegionShapesSchema, documentTargetSchema, documentSaveRecoverySchema, documentSaveSchema } from "./document.js";
+import { refreshHistoryActionSchema, refreshHistoryTargetSchema } from "./refreshHistory.js";
 import {
   placementWriteSchema,
   placementInspectSchema,
   placementPrepareSchema,
   placementCatalogSchema,
   placementCreateSchema,
+  placementPointCreateSchema,
   placementDeleteSchema,
 } from "./placement.js";
 import { dataReadSchema, dataAuthorSchema, dataAppendXmlSchema } from "./dataXml.js";
@@ -65,6 +72,7 @@ import {
   refreshChangesSchema,
   refreshAdoptSchema,
   refreshAuthorSchema,
+  refreshApplySchema,
   refreshCallSchema,
   refreshRecoverSchema,
   refreshResumeSchema,
@@ -88,7 +96,7 @@ export function registerEditorLiveTools(
     "live.data.append_xml",
     {
       description:
-        "Add 1–64 new Catalog XML entries to one live.data.read snapshot and optionally commit through the same native XML path. Requires an existing local Unit anchor. Duplicate domain/ID entries, replacements, changed/manual buffers and changed archives refuse. Does not overwrite existing declarations or save the map. XML syntax/native readback do not establish linked Data validity, models or gameplay; prefer existing recipes for common mechanics.",
+        "Add 1–64 new Catalog XML entries to one live.data.read snapshot and optionally commit through the same native XML path. Requires an existing local anchor from a supported catalog. Duplicate domain/ID entries, replacements, changed/manual buffers and changed archives refuse. Does not overwrite existing declarations or save the map. XML syntax/native readback do not establish linked Data validity, models or gameplay; prefer existing recipes for common mechanics.",
       inputSchema: dataAppendXmlSchema,
     },
     async (a) => result(await live.data.appendXml(a)),
@@ -389,6 +397,126 @@ export function registerEditorLiveTools(
     async (a) => result(await live.triggers.setPeriodic(a)),
   );
   server.registerTool(
+    "live.terrain.inspect",
+    {
+      description:
+        "Read the original Terrain viewport and visible brush controls in the exact current map. Requires the active Terrain layer. Returns a read-only panel snapshot.",
+      inputSchema: documentTargetSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.terrain.inspect(a)),
+  );
+  server.registerTool(
+    "live.terrain.select_layer",
+    {
+      description: "Select the original Terrain or Pathing layer in the identified current Editor window on 5.0.17.98745, then read the selected layer back. This changes the editor toolbar and preserves the map and archive.",
+      inputSchema: liveTerrainLayerSchema,
+      annotations: { idempotentHint: true },
+    },
+    async (a) => result(await live.terrain.selectLayer(a)),
+  );
+  server.registerTool(
+    "live.terrain.point",
+    {
+      description:
+        "Resolve a client pixel in the current Terrain viewport to the original Editor's ground intersection. Pixel coordinates start at the upper left of the viewport returned by live.terrain.inspect. Requires the active Terrain or Pathing layer on qualified Editor 5.0.17.98745. Returns hit=false when the ray misses the terrain. Read-only and keeps the current camera and document.",
+      inputSchema: liveTerrainPointSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.terrain.point(a)),
+  );
+  server.registerTool(
+    "live.terrain.world_point",
+    {
+      description: "Read original terrain height at exact world coordinates on qualified Editor 5.0.17.98745. Works inside the loaded map even when the point is off screen. Returns hit=false outside native map bounds. Regional strokes accept coordinateSpace=world and the sampled expectedWorld.",
+      inputSchema: liveTerrainWorldPointSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.terrain.worldPoint(a)),
+  );
+  server.registerTool(
+    "live.terrain.raise_at",
+    {
+      description:
+        "Apply one original Height > Raise stroke in a clean current map on qualified Editor 5.0.17.98745. Carry the archive SHA-256 and expectedWorld from live.terrain.point for a viewport pixel or live.terrain.world_point with coordinateSpace=world. Provide editable world-space bounds and five world units of clearance from protected areas. The stock brush uses Size 4.50 and Falloff 19. Save separately.",
+      inputSchema: liveTerrainRaiseSchema,
+    },
+    async (a) => result(await live.terrain.raiseAt(a)),
+  );
+  server.registerTool(
+    "live.terrain.seed_plan",
+    {
+      description: "Plan a local seeded ridge in the open terrain model. The same seed and bounds select the same four world positions. Returns ready arguments for live.terrain.raise_batch. For a known previous generation, pass its intentSha256, durable Save revisionId and the four native after points to recognize an exact repeat or prepare a seed replacement.",
+      inputSchema: liveTerrainSeedPlanSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.terrain.planSeed(a)),
+  );
+  server.registerTool(
+    "live.terrain.seed_generate",
+    {
+      description: "Generate a seeded local ridge using four grouped original Raise strokes in the current 98745 map. Supply the saved archive SHA-256, editable bounds and protected areas. With save=true, retain a native saved revision and the generation receipt for an exact repeat check. A different seed on that revision requires restoring its baseline separately. A reported unknown is never replayed.",
+      inputSchema: liveTerrainSeedGenerateSchema,
+    },
+    async (a) => result(await live.terrain.generateSeed(a)),
+  );
+  server.registerTool(
+    "live.terrain.raise_batch",
+    {
+      description: "Apply two to four original Raise strokes at exact world samples in one native Terrain Brush Undo group on qualified Editor 5.0.17.98745. Provide the common current archive SHA-256, editable bounds and protected areas. Every point is validated before the group applies. Save separately.",
+      inputSchema: liveTerrainRaiseBatchSchema,
+    },
+    async (a) => result(await live.terrain.raiseBatch(a)),
+  );
+  server.registerTool(
+    "live.terrain.paint_at",
+    {
+      description: "Blend one texture into a small region of the clean open Terrain document using the original Add Texture brush on qualified Editor 5.0.17.98745. Carry the pixel, world point and saved SHA from live.terrain.point. Select the current original texture set by its display name and provide an exact zero-based slot and material name. Requires stock Size 4.50, Increment 250 and Falloff 19, with five world units inside the supplied editable bounds and clear of protected areas. Returns the native Undo action and ground readback. Save separately to verify persisted texture weights.",
+      inputSchema: liveTerrainPaintSchema,
+    },
+    async (a) => result(await live.terrain.paintAt(a)),
+  );
+  server.registerTool(
+    "live.terrain.cliff_at",
+    {
+      description: "Apply one original Cliff brush operation in the clean current Terrain document on qualified Editor 5.0.17.98745. Supports Raise Cliff, Lower Cliff, Add Ramp and Remove Ramp at a guarded viewport point. Provide the exact displayed cliffType, stock Size 4.50 and editable bounds with five world units of clearance from protected areas. Returns original ground and native Undo readback. Save separately to verify terrain topology and native navigation.",
+      inputSchema: liveTerrainCliffSchema,
+    },
+    async (a) => result(await live.terrain.cliffAt(a)),
+  );
+  server.registerTool(
+    "live.terrain.vision_at",
+    {
+      description: "Apply one original local Vision brush operation in the clean current Terrain document on qualified Editor 5.0.17.98745. Use block, shrub, unrevealable or clear at a guarded viewport point. Requires the stock Size 4.50 preset and five world units inside editable bounds and clear of protected areas. Returns original ground and native Undo readback. Save separately to verify the persisted vision masks.",
+      inputSchema: liveTerrainVisionSchema,
+    },
+    async (a) => result(await live.terrain.visionAt(a)),
+  );
+  server.registerTool(
+    "live.terrain.water_at",
+    {
+      description: "Add or remove water planes in a small region of the clean open Terrain document using the original Water brush on Editor 5.0.17.98745. Add uses the exact selected material name and height label in the original panel. Carry the expected native world point and saved SHA from live.terrain.point. The stroke requires seven world units of editable clearance to cover the brush and water grid alignment. Save separately to verify the water archive.",
+      inputSchema: liveTerrainWaterSchema,
+    },
+    async (a) => result(await live.terrain.waterAt(a)),
+  );
+  server.registerTool(
+    "live.terrain.pathing_at",
+    {
+      description: "Use the original Painted Pathing Add or Remove brush in the active Pathing layer on Editor 5.0.17.98745. Select a pathing type, pass the point and saved SHA from live.terrain.point, and supply editable and protected bounds. Uses stock Size 1.00 and Native Undo. Save separately to verify the painted movement mask.",
+      inputSchema: liveTerrainPathingSchema,
+    },
+    async (a) => result(await live.terrain.pathingAt(a)),
+  );
+  server.registerTool(
+    "live.terrain.visibility_at",
+    {
+      description: "Use the original Hide Terrain Cells or Show Terrain Cells brush in the active Terrain layer on Editor 5.0.17.98745. Provide the expected world point, current saved SHA, editable bounds and any protected areas. Uses stock Size 4.50 and native history. Save separately to verify the visual terrain-cell flag.",
+      inputSchema: liveTerrainVisibilitySchema,
+    },
+    async (a) => result(await live.terrain.visibilityAt(a)),
+  );
+  server.registerTool(
     "live.terrain.flatten_all",
     {
       description:
@@ -428,7 +556,7 @@ export function registerEditorLiveTools(
     "live.refresh.author",
     {
       description:
-        "Run existing compact authoring commands in a prepared same-file refresh session. Commands commit complete component groups in its private component workspace; the visible document stays unchanged until apply. Supports existing Data, Terrain, placements, GUI, Text, UI and settings generators; native test workers, nested sessions and archive handoffs refuse.",
+        "Run compact authoring commands in the prepared same-file refresh workspace. Use mode=plan to preview without committing component groups, or mode=save (default) to commit complete groups in the private workspace. The visible document changes only on refresh.apply.",
       inputSchema: refreshAuthorSchema,
     },
     async (a) => result(await live.refresh.author(a)),
@@ -437,7 +565,7 @@ export function registerEditorLiveTools(
     "live.refresh.changes",
     {
       description:
-        "Read the prepared component diff and staged groups while the currently open map stays available. Reports a changed original archive revision without publishing.",
+        "Read the prepared component diff and staged groups while the current map stays open. Reports original archive drift and the committed preparedSha256 for a guarded refresh.apply.",
       inputSchema: refreshChangesSchema,
       annotations: { readOnlyHint: true },
     },
@@ -483,10 +611,19 @@ export function registerEditorLiveTools(
     "live.refresh.apply",
     {
       description:
-        "Validate/pack all prepared edits before any native close; guard source hash, process, clean buffers and frame fingerprint. Changed GUI Triggers with unchanged MapScript.galaxy are refused: regenerate and save the runtime in the prepared session first. Changed runtime bytes alone do not prove semantic equivalence. Preserve a recovery journal and internal rollback archive, release the current document through original Close, atomically publish to the same file and load that same path in the same Editor. No new working map. Resets native Undo. Unknown close/publication/open never replay; use recover with pendingId. Native load/persistence is distinct from component-model, rendered and gameplay acceptance.",
-      inputSchema: refreshSessionSchema,
+        "Validate and pack prepared edits before native Close. Optionally pin the reviewed package with expectedPreparedSha256 from refresh.changes. Guard the source revision, process, clean buffers and frame. A changed GUI graph requires an updated runtime. Retain recovery and rollback, atomically publish to the same file, and reopen it in the same Editor. Resets native Undo. Recover an uncertain submission by pendingId. Native loading establishes persistence only.",
+      inputSchema: refreshApplySchema,
     },
     async (a) => result(await live.refresh.apply(a)),
+  );
+  server.registerTool(
+    "live.refresh.pending",
+    {
+      description:
+        "Read the pending same-file recovery ID and archive revision for the exact original Terrain frame after an interrupted connection. Works while the frame is empty. Does not close, publish, open or clear the journal.",
+      inputSchema: documentTargetSchema,
+    },
+    async (a) => result(await live.refresh.pendingStatus(a)),
   );
   server.registerTool(
     "live.refresh.recover",
@@ -677,6 +814,62 @@ export function registerEditorLiveTools(
     async (a) => result(await live.placement.create(a)),
   );
   server.registerTool(
+    "live.placement.create_point",
+    {
+      description: "Create one named Normal Point in the original current 98745 map at a half-unit position. Selects the Points layer, verifies native count, type, name and coordinates, and preserves an existing exact match. Use the current archive SHA-256. Save separately for a durable archive revision. An uncertain addition is never replayed.",
+      inputSchema: placementPointCreateSchema,
+    },
+    async (a) => result(await live.placement.createPoint(a)),
+  );
+  server.registerTool(
+    "live.placement.region_rectangle",
+    {
+      description: "Inspect one uniquely named map region with a single positive rectangle in original 98745 Region Properties. Apply patch.bounds with half-unit coordinates and the current clean archive SHA-256. Verifies the complete native rectangle before OK. Save separately for exact saved-revision Undo and Redo.",
+      inputSchema: documentRegionRectangleSchema,
+    },
+    async (a) => result(await live.document.regionRectangle(a)),
+  );
+  server.registerTool("live.placement.region_circle", {
+    description: "Inspect one uniquely named map region with a single positive circle in original 98745 Region Properties. Apply patch.geometry with half-unit x, y and radius and the current clean archive SHA-256. Verifies the original center and diameter before OK. Save separately for exact saved-revision Undo and Redo.",
+    inputSchema: documentRegionCircleSchema,
+  }, async (a) => result(await live.document.regionCircle(a)));
+  server.registerTool("live.placement.region_diamond", {
+    description: "Inspect one uniquely named map region with a single positive diamond in original 98745 Region Properties. Apply patch.geometry with half-unit x, y, width and height and the current clean archive SHA-256. Save separately.",
+    inputSchema: documentRegionDiamondSchema,
+  }, async (a) => result(await live.document.regionDiamond(a)));
+  server.registerTool("live.placement.regions", {
+    description: "Inspect the current 98745 Regions palette. Returns its names, visibility, archive SHA-256 and list fingerprint for a guarded native region creation.",
+    inputSchema: documentRegionListSchema, annotations: { readOnlyHint: true },
+  }, async (a) => result(await live.document.listRegions(a)));
+  server.registerTool("live.placement.region_create", {
+    description: "Create one positive circle, rectangle or diamond directly in the current 98745 document. Supply the archive hash and expectedFingerprint from live.placement.regions. The Editor chooses the name. The tool verifies a single addition and exact native geometry. The original Add and geometry edit can be two native history steps. Save separately for a single exact archived revision. Never replay an uncertain addition.",
+    inputSchema: documentRegionCreateSchema,
+  }, async (a) => result(await live.document.createRegion(a)));
+  server.registerTool("live.placement.region_shapes", {
+    description: "Inspect the ordered shapes and polarity of a uniquely named region in original 98745 Region Properties. To add or update one shape, provide the current archive SHA-256, patch.expectedFingerprint from the latest inspection and patch.negative. Add requires a half-unit circle, rectangle or diamond. Update selects a one-based index and can change polarity alone or supply geometry of the same type. The original Editor places added shapes in its own order. The original OK commits the verified draft once. Save separately.",
+    inputSchema: documentRegionShapesSchema,
+  }, async (a) => result(await live.document.regionShapes(a)));
+  server.registerTool("live.placement.region_rename", {
+    description: "Rename one uniquely named region through the original 98745 Region Properties General tab. Provide the current archive SHA-256, the fingerprint from live.placement.regions, the exact old name and the new name. Rejects duplicates and verifies the updated palette. Save separately.",
+    inputSchema: documentRegionRenameSchema,
+  }, async (a) => result(await live.document.renameRegion(a)));
+  server.registerTool("live.data.create_unit", {
+    description: "Create a regular map-local CUnit through original 98745 Data Add Unit. Supply a new ID, display name, playable race or Neutral and the clean current archive SHA-256. Checks All Data for a duplicate and verifies the new entry's native local source. Save separately. Never replay an uncertain addition.",
+    inputSchema: documentCreateDataUnitSchema,
+  }, async (a) => result(await live.document.addDataUnit(a)));
+  server.registerTool("live.data.create_damage_effect", {
+    description: "Create a map-local CEffectDamage through original 98745 Data Add Effect. Supply a new ID, display name and the clean current archive SHA-256. Checks All Data for a duplicate and verifies the new entry's native local source. Save separately. Never replay an uncertain addition.",
+    inputSchema: documentCreateDamageEffectSchema,
+  }, async (a) => result(await live.document.addDamageEffect(a)));
+  server.registerTool("live.placement.cameras", {
+    description: "List cameras from the current 98745 map's original Cameras palette. Capture the current native view as one camera with patch.captureView=true, the returned expectedFingerprint and the archive SHA-256. Checks the complete palette before the original Create Camera action. Save separately.",
+    inputSchema: documentMapCamerasSchema,
+  }, async (a) => result(await live.document.mapCameras(a)));
+  server.registerTool("live.placement.camera", {
+    description: "Read one uniquely named camera's original 98745 target x/y, distance, pitch and yaw. Set includeOptics=true to also read field of view, roll, clipping, target Z offset, depth-of-field values and Bokeh controls. Patch any supported field using the current archive SHA-256. Save separately for exact saved-revision history.",
+    inputSchema: documentMapCameraSchema,
+  }, async (a) => result(await live.document.mapCamera(a)));
+  server.registerTool(
     "live.placement.create_group",
     {
       description:
@@ -717,7 +910,7 @@ export function registerEditorLiveTools(
     "live.data.read",
     {
       description:
-        "Snapshot one map-local XML dataspace from the current Data window, anchored by an existing local Unit. Can select that Unit and the original XML view; includes pending typed XML instead of reading stale archive data. No map copy/save/reopen. Native XML is transferred privately and returned as a token, not a large payload. Requires English Editor 5.0.17.98310 x64.",
+        "Snapshot one map-local XML dataspace in the current document. Accepts its Terrain or Data window and resolves the original Data module. Use unit for an existing local Unit, or domain and object for a Unit, Weapon or Effect anchor. Preserves pending typed XML. Unit works on English x64 Editor 5.0.17.98310 and 5.0.17.98745; Weapon and Effect use 5.0.17.98745. Leaves the map open.",
       inputSchema: dataReadSchema,
     },
     async (a) => result(await live.data.read(a)),
@@ -744,7 +937,7 @@ export function registerEditorLiveTools(
     "live.placement.prepare",
     {
       description:
-        "Select the original Terrain Doodads (default) or Units layer in the exact current document before placement inspection. Changes the active UI layer only, with no map content change, copy, save or reopen. Existing user dialogs are preserved.",
+        "Select the original Terrain Doodads (default), Units or qualified 98745 Points layer in the exact current document before placement inspection. Changes only the active UI layer. Existing user dialogs are preserved.",
       inputSchema: placementPrepareSchema,
     },
     async (a) => result(await live.placement.prepare(a)),
@@ -782,7 +975,7 @@ export function registerEditorLiveTools(
     "live.placement.duplicate",
     {
       description:
-        "Add one Doodad or Unit directly to the current open map by duplicating an existing instance from a fresh live.placement.inspect snapshot, then set exact half-unit x/y and optional name in original properties. Preserves existing native properties including Unit owner. Native instance/count/coordinate readback required; no map copy/reopen/save. Uses the Editor clipboard. Unknown or partial creation never replays. Existing templates only, not arbitrary catalog insertion.",
+        "On Editor 98310, duplicate one Doodad or Unit from a fresh live.placement.inspect snapshot using the original clipboard, then set exact half-unit x/y and optional name. Native instance/count/coordinate readback is required. Save separately. Unknown or partial creation never replays.",
       inputSchema: placementWriteSchema,
     },
     async (a) => result(await live.placement.duplicate(a)),
@@ -791,10 +984,44 @@ export function registerEditorLiveTools(
     "live.placement.move",
     {
       description:
-        "Move/rename one existing Doodad or Unit in the current open Terrain document using a fresh live.placement.inspect snapshot and instance key. Exact native half-unit coordinate readback; preserves unrelated object properties. No archive write/reopen/copy. Manual dialog edits are preserved; unknown commits never replay.",
+        "Move one existing Doodad, Unit or named Normal Point in the current open Terrain document using a fresh live.placement.inspect snapshot and instance key. A Point keeps its name; Doodads and Units accept an optional new name. Exact native half-unit coordinate readback. No archive write/reopen/copy. Manual dialog edits are preserved; unknown commits never replay.",
       inputSchema: placementWriteSchema,
     },
     async (a) => result(await live.placement.move(a)),
+  );
+  server.registerTool(
+    "live.history",
+    {
+      description: "Inspect the original Edit menu in the selected current document and module on Editor 5.0.17.98745. Returns its enabled Undo and Redo actions and a fresh one-use historyId. Use that ID with live.undo or live.redo. Read-only map inspection.",
+      inputSchema: documentTargetSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.document.history(a)),
+  );
+  server.registerTool(
+    "live.refresh.history",
+    {
+      description: "Inspect a confirmed same-file revisionId, or omit it to discover every retained revision matching the current saved archive. Reports which exact revisions can be undone or redone on the clean open map. Read-only.",
+      inputSchema: refreshHistoryTargetSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.refresh.history(a)),
+  );
+  server.registerTool(
+    "live.undo",
+    {
+      description: "Undo one change. For native Edit > Undo (Ctrl+Z), supply a fresh historyId from live.history. The native stack can include the user's own edits and leaves Save separate. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId. This restores the exact earlier archive and reopens its same path in the same Editor. The current file and clean document are checked before Close.",
+      inputSchema: z.union([documentHistoryActionSchema, refreshHistoryActionSchema]),
+    },
+    async (a) => result(await ("revisionId" in a ? live.refresh.stepHistory("undo", a) : live.document.stepHistory("undo", a))),
+  );
+  server.registerTool(
+    "live.redo",
+    {
+      description: "Redo one change. For native Edit > Redo (Ctrl+Y), supply a fresh historyId from live.history. Save stays separate. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId. This restores the exact published archive on its original path and reopens it after checking the current clean document and baseline hash.",
+      inputSchema: z.union([documentHistoryActionSchema, refreshHistoryActionSchema]),
+    },
+    async (a) => result(await ("revisionId" in a ? live.refresh.stepHistory("redo", a) : live.document.stepHistory("redo", a))),
   );
   server.registerTool(
     "live.document.status",
@@ -807,13 +1034,62 @@ export function registerEditorLiveTools(
     async (a) => result(await live.document.status(a)),
   );
   server.registerTool(
+    "live.settings.options",
+    {
+      description: "Read or apply the original Game Options in the current 98745 map's Map Properties dialog. Omit patch to inspect. Apply a supported boolean patch with the current archive SHA-256 and a clean map. The original options model supplies the readback. Save by separate request.",
+      inputSchema: documentMapOptionsSchema,
+    },
+    async (a) => result(await live.document.mapOptions(a)),
+  );
+  server.registerTool(
+    "live.settings.player",
+    {
+      description: "Read one player slot's displayed properties from the current 98745 map's original Player Properties. Omit patch to inspect. Apply a supported User/Computer control change to slots 1 through 14 with the current archive SHA-256 and a clean map. Verifies the complete player table in the original dialog. Save by separate request.",
+      inputSchema: documentMapPlayerSchema,
+    },
+    async (a) => result(await live.document.mapPlayer(a)),
+  );
+  server.registerTool(
+    "live.settings.variants",
+    {
+      description: "Read original Game Variants from the current 98745 map. Omit patch to inspect. With patch.addCustom=true, add the first stock Other - Custom variant with the original defaults when the map has no custom variants and uses the Other genre with default variants disabled. Use the clean current archive SHA-256 and Save separately.",
+      inputSchema: documentMapVariantsSchema,
+    },
+    async (a) => result(await live.document.mapVariants(a)),
+  );
+  server.registerTool(
+    "live.lighting.ambient",
+    {
+      description: "Read or update the ambient RGB color of one existing map-local Lighting preset and time of day through the original 98745 Lighting tool. Select the current Terrain frame and exact preset ID. Values are original 0–255 RGB. Omit patch to inspect. Apply with the current archive SHA-256 and a clean map. Separate native Save preserves a durable archive revision.",
+      inputSchema: documentLightingAmbientSchema,
+    },
+    async (a) => result(await live.document.lightingAmbient(a)),
+  );
+  server.registerTool(
     "live.document.save",
     {
       description:
-        "Save the explicitly selected current open map with native File > Save, never Save As or checkpoint export. Requires a fresh same-archive SHA-256 from live.document.status. Includes current unsaved user edits. Verifies unchanged document identity, clean title and stable same-file disk readback. Dialogs and unknown outcomes are never dismissed or retried. Does not add objects or expand memory editing scope.",
+        "Save the selected open map through native File > Save. Requires the current SHA-256 from live.document.status and includes all pending edits. A verified changed archive returns a durable revisionId usable with live.refresh.history and live.undo/live.redo in same_file_refresh mode. The save keeps the same working map open.",
       inputSchema: documentSaveSchema,
     },
     async (a) => result(await live.document.save(a)),
+  );
+  server.registerTool(
+    "live.document.history_pending",
+    {
+      description: "Find interrupted native Save revisions for this current map and Editor process after reconnecting without a Save reply. Reports the current archive hash and pending IDs. Read-only.",
+      inputSchema: documentTargetSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.document.historyPending(a)),
+  );
+  server.registerTool(
+    "live.document.history_recover",
+    {
+      description: "Confirm the retained revision for an interrupted native Save. Supply its pendingRevisionId as revisionId and the inspected SHA-256 of the current clean archive. The operation reads the original process, frame and saved archive to recover the undo/redo revision.",
+      inputSchema: documentSaveRecoverySchema,
+    },
+    async (a) => result(await live.document.recoverHistory(a)),
   );
   server.registerTool(
     "live.capabilities",

@@ -5,6 +5,7 @@
 #include <tlhelp32.h>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <cstdio>
 #include "desktop_context.h"
 #pragma comment(lib, "version.lib")
@@ -38,7 +39,9 @@ static bool Remote(HANDLE process, uintptr_t address, void *value, DWORD &result
   return ok;
 }
 int wmain(int argc, wchar_t **argv) {
-  if (argc != 4)
+  const bool regionalTerrain = argc == 5 && std::wstring_view(argv[4]) == L"terrain-98745";
+  const bool moduleControls = argc == 5 && std::wstring_view(argv[4]) == L"controls-98745";
+  if (argc != 4 && !regionalTerrain && !moduleControls)
     return 2;
   int desktop=AttachOwnedSdkDesktop();
   if(desktop) {
@@ -77,7 +80,7 @@ int wmain(int argc, wchar_t **argv) {
   if (!size || !GetFileVersionInfoW(image, 0, size, bytes.data()) ||
       !VerQueryValueW(bytes.data(), L"\\", reinterpret_cast<void **>(&version), &count) ||
       count < sizeof(*version) || version->dwFileVersionMS != MAKELONG(0, 5) ||
-      version->dwFileVersionLS != MAKELONG(98310, 17)) {
+      version->dwFileVersionLS != MAKELONG(regionalTerrain || moduleControls ? 98745 : 98310, 17)) {
     CloseHandle(process);
     return 6;
   }
@@ -89,7 +92,8 @@ int wmain(int argc, wchar_t **argv) {
     CloseHandle(process);
     return 7;
   }
-  auto start = GetProcAddress(local, "LiveDataStart");
+  auto start = GetProcAddress(local, regionalTerrain ? "LiveTerrainStart" :
+      moduleControls ? "LiveControlsStart" : "LiveDataStart");
   if (!start) {
     FreeLibrary(local);
     CloseHandle(process);

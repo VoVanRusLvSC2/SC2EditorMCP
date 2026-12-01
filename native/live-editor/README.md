@@ -4,19 +4,48 @@ These are original project-owned optional adapters. They do not contain private
 SC2GameToolkit/SC2EditorToolkit sources or replace the hidden acceptance bridge.
 
 - `Program.cs`: exact visible Editor inventory and ordinary file-drop handoff.
+  The qualified 98745 adapter can submit the same handoff from the Editor
+  GUI thread after the document is released and the frame is empty.
   `npm run live:build` uses the installed .NET Framework compiler.
 - `PortableDocumentRefresh.cs`: operations 25/26 use original window and menu
   messages for refresh readiness and File > Close on the verified 5.0.17.98745
   executable. It checks native dialogs, open documents, pending XML and focused
   input, and revalidates the clean frame before submitting Close.
+- `PortableHistory.cs`: operations 97–99 observe and invoke the selected
+  module's original Edit history menu on Editor 98745. The helper rechecks the
+  exact frame, menu state and pending input before Win32 command dispatch.
 - `MemoryData.cs`: bounded named-mapping IPC. Only explicit `memory-*` commands
   outside the portable refresh provider load the separate Data plugin.
 - `memory_loader.cpp`: exact x64 Editor PID/start/build validation and loading of
   the immutable sibling plugin. No arbitrary DLL path or game process target.
-- `memory.cpp`: GUI-thread dispatch through a chained Data-window procedure and
-  the original Modify Value/inline editor. No SC2 address offsets or archive I/O.
+- `memory.cpp`: GUI-thread dispatch through chained Editor-window procedures.
+  The original Modify Value/inline editor remains on the 98310 adapter.
+- `region_create.inc`: operation 111 observes the original Regions list and
+  invokes the original 98745 Add Region brush. The native command guards the
+  named layer, palette, list fingerprint and original undo record.
+- `region_shapes.inc`: original 98745 Region Properties drafts add and edit
+  shapes inside an existing region. The adapter dispatches the original shape
+  list's Add command, verifies geometry and polarity and guards the neighboring
+  shapes before original OK registers the change in Edit history.
+- `region_properties.inc`: original 98745 Region Properties tabs and native
+  General Name field. Renaming verifies the original list fingerprint and a
+  unique destination name before committing through the original dialog.
+- `terrain_region.inc`: 98745 native terrain operations, isolated from the
+  98310 adapter. The provider verifies the executable digest, and the plugin
+  verifies the original code signatures and exact viewport binding. Pixel
+  projection uses the current camera and needs no mouse movement.
+- `placement_current.inc`: the original 98745 Unit/Doodad brush uses verified
+  world coordinates, exact palette identity and native history registration.
+- `module_inspection.inc` and `data_xml.inc`: verified 98745 Trigger tree and
+  rename operations, exact catalog identity and map-local Data XML edits.
+  The original 98310 operations retain their existing handling.
+- `file_dialog.inc`: original 98745 Add Unit and Add Effect create a standard
+  `CUnit` or `CEffectDamage` in the open map. These operations check the
+  filtered catalog before opening the dialog and again before original OK.
+  The original 98745 Configure Condition dialog can also append the stock
+  Comparison to a guarded trigger or Conditions branch.
 - `document.inc`: native Terrain File > Save on the same selected document.
-  The adapter does not implement Save As, archive replacement or object placement.
+  The document command guards same-file Save separately from placement.
 - `memory_protocol.h`: fixed versioned request layout. Operations 0–6 are inspect,
   prepare view, select field, open owned edit, read owned edit, commit, cancel.
   Operation 24 requests native File > Save; pending requests are observed, never
@@ -25,7 +54,8 @@ SC2GameToolkit/SC2EditorToolkit sources or replace the hidden acceptance bridge.
 `npm run live:memory:build` requires Visual Studio 2022 C++ tools and CMake. The
 source fingerprint selects an immutable output directory. The ignored manifest
 contains exact binary SHA-256 values; the helper verifies them before loading.
-The Data plugin's tested Editor version is 5.0.17.98310 with English Data controls.
+Scalar inline Data is qualified on 5.0.17.98310. The current-document paths
+above are qualified separately on 5.0.17.98745 with English Data controls.
 
 Use the public `live.memory.read/set` and `live.document.status/save` MCP tools, not raw native commands, for
 authoring. TypeScript owns archive/document identity, snapshots, cross-client

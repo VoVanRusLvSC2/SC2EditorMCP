@@ -81,13 +81,36 @@ internal static class MemoryData {
       return Path.Combine(home, file);
     }
   }
+  static string RuntimeDirectory() {
+    var directory = new DirectoryInfo(Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory));
+    if (directory.Parent != null && directory.Parent.Name == "live-bridge" && directory.Parent.Parent != null)
+      return directory.Parent.Parent.FullName;
+    return directory.FullName;
+  }
+  static Dictionary<string, object> ReadConfiguration(string directory) {
+    return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
+        File.ReadAllText(Path.Combine(directory, "sc2-mcp-live-memory.json")));
+  }
+  public static bool SupportsFeature(string feature) {
+    string directory = RuntimeDirectory();
+    if (!File.Exists(Path.Combine(directory, "sc2-mcp-live-memory.json"))) return false;
+    object supported;
+    return ReadConfiguration(directory).TryGetValue(feature, out supported) && supported is bool && (bool)supported;
+  }
   public static object Call(IntPtr hwnd, uint operation, string unit = "", string field = "",
-                            string expected = "", string value = "", string token = "") {
+                            string expected = "", string value = "", string token = "",
+                            bool currentEditor = false, string payload = "") {
     uint pid;
     uint thread = GetWindowThreadProcessId(hwnd, out pid);
     var title = new StringBuilder(1024);
     GetWindowText(hwnd, title, 1024);
-    if ((operation > 6 && (operation<91||operation>93) && (operation<24||operation>26) && operation!=63 && operation!=64 && operation!=65 && operation!=66 && operation!=67 && operation!=68 && operation!=69 && (operation < 60 || operation > 62) && (operation < 50 || operation > 59) && (operation < 30 || operation > 39) && (operation < 40 || operation > 45)) || title.Length >= 1023 || unit.Length >= 128 || field.Length >= 128 ||
+    bool regionalTerrain=operation==95||operation==96||(operation>=100&&operation<=104)||operation==106||operation==107;
+    bool guiOpen = operation == 108 && currentEditor && title.ToString() == "Terrain - StarCraft II Editor";
+    bool historyMenu = operation == 109 && currentEditor;
+    bool lighting = operation == 110 && currentEditor;
+    bool regionCreate = operation == 111 && currentEditor;
+    if ((guiOpen ? payload.Length == 0 || payload.Length > 4096 : payload.Length != 0) ||
+        (!guiOpen && !historyMenu && !lighting && !regionCreate && !regionalTerrain && operation > 6 && (operation<91||operation>93) && (operation<24||operation>26) && operation!=63 && operation!=64 && operation!=65 && operation!=66 && operation!=67 && operation!=68 && operation!=69 && (operation < 60 || operation > 62) && (operation < 50 || operation > 59) && (operation < 30 || operation > 39) && (operation < 40 || operation > 45)) || title.Length >= 1023 || unit.Length >= 128 || field.Length >= 128 ||
         expected.Length >= 128 || value.Length >= 128 || token.Length >= 64)
       throw new Exception("LIVE_MEMORY_REQUEST_INVALID");
     var request =
@@ -99,14 +122,11 @@ internal static class MemoryData {
                       field = field,
                       expected = expected,
                       value = value,
+                      result = payload,
                       token = operation == 3 && token.Length == 0 ? Guid.NewGuid().ToString("N")
                                                                   : token };
-    string baseDir = Path.GetFullPath(AppDomain.CurrentDomain.BaseDirectory);
-    var runtimeDirectory=new DirectoryInfo(baseDir);
-    if(runtimeDirectory.Parent!=null&&runtimeDirectory.Parent.Name=="live-bridge"&&runtimeDirectory.Parent.Parent!=null)
-      baseDir=runtimeDirectory.Parent.Parent.FullName;
-    var config = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
-        File.ReadAllText(Path.Combine(baseDir, "sc2-mcp-live-memory.json")));
+    string baseDir = RuntimeDirectory();
+    var config = ReadConfiguration(baseDir);
     string home = Path.GetFullPath(Path.Combine(baseDir, (string)config["home"]));
     if (!home.StartsWith(Path.Combine(baseDir, "live-memory") + Path.DirectorySeparatorChar,
                          StringComparison.OrdinalIgnoreCase))
@@ -117,8 +137,11 @@ internal static class MemoryData {
     string loader =
         Verify(home, "sc2-mcp-live-loader.exe", (string)files["sc2-mcp-live-loader.exe"]);
     if (GetProp(hwnd, message) != new IntPtr(1)) {
+      string profile = "";
+      if (regionalTerrain || currentEditor)
+        profile = request.title.StartsWith("Terrain - ", StringComparison.Ordinal) ? " terrain-98745" : " controls-98745";
       string args = pid + " " + Process.GetProcessById((int)pid).StartTime.ToUniversalTime().Ticks +
-                    " " + hwnd.ToInt64();
+                    " " + hwnd.ToInt64() + profile;
       using (var process = Process.Start(new ProcessStartInfo(loader, args) {
         UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden,
         RedirectStandardOutput = true
