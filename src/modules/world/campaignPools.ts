@@ -154,7 +154,7 @@ export function poolWaterAreas(pools: CampaignPool[], width: number, height: num
   return areas;
 }
 
-export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone" | "BelShir", width: number, height: number): TerrainOperation[] {
+export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone" | "BelShir" | "Tarsonis", width: number, height: number): TerrainOperation[] {
   if (!pools.length) return [];
   const id = "WorldBasinLiquid";
   return [

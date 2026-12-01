@@ -21,6 +21,10 @@ import { resolveSharedPalette, sharedTerrainCatalog, worldTerrainSets } from "./
 import { insidePlayableBounds, planWorld, resolveWorldSpec, routeEdgeDistance, worldDependencies, type WorldSpec } from "./plan.js";
 import { campaignLandscapeEnabled, loadCampaignLandscape } from "./missionLandscape.js";
 import { compileWorldSurface } from "./surface.js";
+import { railClearWidth, railDistance } from "./railways.js";
+import { interchangeActor, railInterchangeScene } from "./railInterchanges.js";
+import { railTrafficTriggers } from "./railTraffic.js";
+import { tarsonisRailTerminals } from "./tarsonisDressing.js";
 import { farmBed } from "./agriaPlanting.js";
 import { traceFacilityFloorJoints } from "./floorJoints.js";
 import { worldDecor } from "./decor.js";
@@ -186,6 +190,7 @@ export class WorldWorkspace {
       ]) } : {}),
       roads: Object.fromEntries([
         ...layout.routes.map((route, i) => [route.from + "-" + route.to + "-" + i, route.points.map(p => [p.x, p.y])]),
+        ...(layout.railways ?? []).map(rail => [rail.id, rail.knots.map(p => [p.x, p.y])]),
         ...jungleSites.map(site => [site.zone + "-approach", [
           layout.zones.find(zone => zone.id === site.zone)!.center, site.apron, site.entrance, site.center,
         ].map(p => [p.x, p.y])]),
@@ -330,7 +335,7 @@ export class WorldWorkspace {
     if (packFile)
       intent = { ...intent, missionPack: await this.loadPack(packFile, intent.missionPack) };
     const resolution = await this.providers().document.dependencies.resolve(
-      worldDependencies(intent.mode, intent.dependencies),
+      worldDependencies(intent.mode, intent.dependencies, intent.railTraffic),
       true,
     );
     const { spec, layout, structures, layoutVariant } = await compileWorldIntent(
@@ -433,6 +438,7 @@ export class WorldWorkspace {
         ...(z.composition ? { composition: z.composition } : {}),
       })),
       routes: layout.routes,
+      ...(layout.railways ? { railways: layout.railways.map(({ id, knots, length }) => ({ id, knots, length })) } : {}),
       ...(spec.stages ? { stages: spec.stages } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
       ...(layout.regionalMassif ? { regionalMassif: layout.regionalMassif } : {}),
@@ -554,9 +560,15 @@ export class WorldWorkspace {
       const browse = await prepareMissionCatalog(copy, providers.casc, foundation, nativeCatalogs);
       finishStage("catalog");
       const objects = PlacementDocument.create();
-      const defenseReserved: { x: number; y: number; radius: number; passage?: true }[] = [];
+      const railSegments = layout.railways?.flatMap(route => route.segments) ?? [];
+      const defenseReserved: { x: number; y: number; radius: number; passage?: true }[] =
+        (layout.railways ?? []).flatMap(route => route.knots.map(({ x, y }) =>
+          ({ x, y, radius: railClearWidth, passage: true })));
+
       const addGroundUnit = (catalogId: string, owner: number, point: Point2) => {
         const { x, y } = point;
+        if (railDistance(point, railSegments) < railClearWidth)
+          throw Error("WORLD_UNIT_ON_RAILWAY: " + catalogId + " " + x + "," + y);
         if (!insidePlayableBounds(spec.playableBounds, point))
           throw Error("WORLD_PLAYABLE_UNIT_OUT_OF_BOUNDS: " + catalogId + " " + x + "," + y);
         const terrain = state.heights.sample(point);
@@ -570,6 +582,8 @@ export class WorldWorkspace {
         y,
         z: state.heights.sample({ x, y }).height,
       });
+      for (const terminal of tarsonisRailTerminals(layout))
+        objects.addPoint({ name: terminal.route + "_" + terminal.end, position: pointOnGround(terminal.point) });
       const starts = spec.starts.map((name) => {
         const zone = layout.zones.find(zone => zone.id === name)!;
         const base = spec.templeAssault && surface.jungleSites.find(site => site.zone === name);
@@ -755,7 +769,8 @@ export class WorldWorkspace {
         const owner = terran ? Math.max(1, spec.starts.indexOf(b.id) + 1) :
           regionalMission ? 15 : starts.length + 1;
         const townHall = addGroundUnit(b.townHall, owner, b.center);
-        if (terran && owner === 1 && spec.zones[0].tileSet !== "MarSara") regionalHeadquarters = townHall;
+        if (terran && owner === 1 && spec.zones[0].tileSet !== "MarSara" &&
+            (spec.zones[0].tileSet !== "Tarsonis" || b.id === spec.starts[0])) regionalHeadquarters = townHall;
         defenseReserved.push({...b.center,radius:4.2});
         const fields = b.minerals.map(p => ({ ...p, id: addGroundUnit("MineralField", 0, p) }));
         for (const p of fields) {
@@ -909,6 +924,16 @@ export class WorldWorkspace {
             await fs.writeFile(path.join(dir, key), state.sources.get(key)!);
         }
         assembled.objects.push(...yardMarkings.map(mark => mark.object));
+        const onRailway = assembled.objects.find(({ position }) => railDistance(position, railSegments) < railClearWidth);
+        if (onRailway) throw Error("WORLD_STRUCTURE_ON_RAILWAY: " + onRailway.catalogId);
+        if (layout.interchanges?.length) {
+          await palette.resolve({ id: interchangeActor, variation: 0, preview: false });
+          for (const interchange of layout.interchanges) {
+            const scene = railInterchangeScene(interchange, pointOnGround);
+            assembled.objects.push(scene.object);
+            assembled.reserved.push(...scene.reserved);
+          }
+        }
         objects.addMany(assembled.objects);
         const gates = assembled.doors.map((p) => ({
           position: p,
@@ -1025,6 +1050,7 @@ export class WorldWorkspace {
           : regionalHeadquarters && goal
             ? campaignSiteObjective(1, goal, regionalHeadquarters, relays)
             : worldTriggers(spec.mode, roster, goal)),
+        ...(spec.railTraffic ? railTrafficTriggers(layout.railways!, !!layout.interchanges?.length) : []),
         ...miningInitialization(miningOrders),
         ...(templeRescue ? rescueMission(1, templeRescue.point, templeRescue.ids,
           "Reach the stranded survey team in the marked ruins.") : []),
@@ -1081,6 +1107,14 @@ export class WorldWorkspace {
           bank.layers.filter(layer => layer.maskWeight > 0).map(layer => layer.id)))].sort() : surface.paintedTextures,
         ...(stages ? { missionStages: stages } : {}),
         geometrySha256: geometrySha(surface.files),
+        ...(layout.interchanges ? { railInterchanges: layout.interchanges,
+          tarsonisQuarters: { lots: decoration.tarsonisQuarters, banks: decoration.tarsonisBanks,
+            blocks: decoration.tarsonisBlocks, pools: structures.pools.map(({ x, y, outline }) =>
+            ({ x, y, outline })) } } : {}),
+        ...(layout.railways ? { tarsonisRuins: decoration.tarsonisRuins, tarsonisSites: decoration.tarsonisSites, railways: {
+          sha256: digest(surface.files.get("t3HardTile")!),
+          routes: layout.railways.map(({ id, length, knots }) => ({ id, length, placements: knots.length })),
+        } } : {}),
         ...(surface.reliefSelection ? { reliefSelection: surface.reliefSelection } : {}),
         ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
         ...(surface.regionalMassif ? { regionalMassif: surface.regionalMassif } : {}),

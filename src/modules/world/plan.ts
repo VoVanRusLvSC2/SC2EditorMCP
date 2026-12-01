@@ -18,6 +18,8 @@ import { agriaFarmTarget, planAgriaPlots, type FarmPlot } from "./agriaPlanting.
 import { fitShoreRoad } from "./shoreRoad.js";
 import { fitMassifAroundFields, fitRegionalMassif } from "./regionalMassif.js";
 import type { Point2 } from "../terrain/types.js";
+import { planRailInterchanges } from "./railInterchanges.js";
+import { planRailways, railDistance, railClearWidth } from "./railways.js";
 
 export const worldId = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 export const worldSize = z.number().int().min(64).max(256).multipleOf(8);
@@ -228,6 +230,11 @@ const referenceDensitySchema = z.object({
   doodads: z.number().int().positive(),
 }).strict();
 
+export const railwaySchema = z.object({
+  id,
+  points: z.array(z.object({ x: z.number().min(2).max(254), y: z.number().min(2).max(254) }).strict()).min(2).max(24),
+}).strict();
+
 export const worldSpec = z
   .object({
     version: z.literal(1),
@@ -259,6 +266,9 @@ export const worldSpec = z
       .optional(),
     zones: z.array(zoneSpec).min(1).max(32),
     connections: z.array(edge).max(96),
+    railways: z.array(railwaySchema).min(1).max(8).optional(),
+    railTraffic: z.literal(true).optional(),
+    railInterchanges: z.literal(true).optional(),
     missionPack: missionPackSchema.optional(),
     stages: z.array(missionStageSchema).min(1).max(24).optional(),
     starts: z.array(id).min(1).max(2),
@@ -286,16 +296,28 @@ export const worldSpec = z
 export function worldDependencies(
   mode: z.input<typeof worldSpec>["mode"],
   request?: z.output<typeof dependencySchema>,
+  railTraffic = false,
 ) {
   return (
     request ??
-    (mode === "ladder"
+    (railTraffic
+      ? { mode: "standard" as const, expansion: "liberty" as const, campaign: true }
+      : mode === "ladder"
       ? { mode: "custom" as const, entries: [{ file: "Mods/VoidMulti.SC2Mod" }] }
       : { mode: "standard" as const, expansion: "void" as const, campaign: false })
   );
 }
 export function resolveWorldSpec(input: unknown) {
-  const spec = worldSpec.parse(input);
+  const parsed = worldSpec.parse(input);
+  const spec = parsed.railTraffic && parsed.landscape === undefined
+    ? worldSpec.parse({ ...parsed, landscape: "campaign" }) : parsed;
+  if (spec.railways && (spec.mode === "ladder" || spec.sharedPalette || spec.zones.some(zone => zone.tileSet !== "Tarsonis")))
+    throw Error("WORLD_RAILWAY_REQUIRES_TARSONIS");
+  if (spec.railTraffic && (!spec.railways || spec.mode !== "mission"))
+    throw Error("WORLD_TRAIN_SERVICE_REQUIRES_MISSION_RAILWAYS");
+  if (spec.railInterchanges && !spec.railTraffic) throw Error("WORLD_RAIL_INTERCHANGES_REQUIRE_TRAFFIC");
+  const tarsonisMission = spec.mode === "mission" && spec.landscape === "campaign" &&
+    spec.zones.every(zone => zone.tileSet === "Tarsonis");
   const marsaraMission = spec.mode === "mission" && spec.landscape !== "custom" &&
     spec.zones.every(zone => zone.tileSet === "MarSara");
   const agriaMission = spec.mode === "mission" && spec.landscape === "campaign" &&
@@ -342,7 +364,7 @@ export function resolveWorldSpec(input: unknown) {
     if (rescue && zones.get(rescue)?.jungleSite !== "ruins") throw Error("WORLD_TEMPLE_ASSAULT_RESCUE_NEEDS_RUINS");
     if (terrazineCache && zones.get(terrazineCache)?.jungleSite !== "ruins") throw Error("WORLD_TERRAZINE_CACHE_NEEDS_RUINS");
   }
-  if ((spec.decorTarget !== undefined || spec.referenceDensity) && !marsaraMission && !agriaMission && !redstoneMission && !jungleMission)
+  if ((spec.decorTarget !== undefined || spec.referenceDensity) && !marsaraMission && !agriaMission && !redstoneMission && !jungleMission && !tarsonisMission)
     throw Error("WORLD_DECOR_TARGET_REQUIRES_REGIONAL_CAMPAIGN");
   const viewport = spec.playableBounds;
   if (viewport && (viewport.right > spec.width || viewport.top > spec.height ||
@@ -351,12 +373,16 @@ export function resolveWorldSpec(input: unknown) {
   const denseMission = marsaraMission && Math.min(spec.width, spec.height) >= 96 &&
     Math.max(spec.width, spec.height) <= 160 && spec.width * spec.height >= 10240 &&
     spec.zones.some(zone => zone.artRole) && spec.zones.every(zone => zone.density > 0);
-  const hasBases = spec.zones.some(z=>z.artRole==="terran") && spec.zones.some(z=>z.artRole==="zerg");
+  const hasBases = spec.zones.some(z=>z.artRole==="terran") &&
+    (spec.zones.some(z=>z.artRole==="zerg") || tarsonisMission && spec.zones.filter(z=>z.artRole==="terran").length >= 2);
   const openGround = spec.zones.every(z=>!z.facility && !z.composition && !z.room) && spec.connections.every(c=>c.kind==="road");
   const supportedCampaignGround = (agriaMission || redstoneMission) &&
     spec.zones.every(z => !z.facility && !z.room && !z.composition?.edges.some(edge => edge.ledge)) &&
     spec.connections.every(c => c.kind === "road");
-  if (spec.fortifiedBases && !((marsaraMission && openGround || supportedCampaignGround) && hasBases))
+  const supportedRailGround = tarsonisMission &&
+    spec.zones.every(z => !z.facility && !z.room && !z.composition?.edges.some(edge => edge.ledge)) &&
+    spec.connections.every(c => c.kind === "road");
+  if (spec.fortifiedBases && !((marsaraMission && openGround || supportedRailGround || supportedCampaignGround) && hasBases))
     throw Error("WORLD_FORTIFIED_BASES_REQUIRE_OPEN_CAMPAIGN_MISSION");
   if (spec.fortifiedAccess && !marsaraMission) throw Error("WORLD_FORTIFIED_ACCESS_REQUIRES_MARSARA");
   const fortifiedBases = spec.fortifiedBases ?? (marsaraMission && hasBases && openGround ? true : undefined);
@@ -392,7 +418,7 @@ export function resolveWorldSpec(input: unknown) {
   // Keep the schema's property order for content-addressed plans and readback.
   const resolved = decorTarget === spec.decorTarget && fortifiedBases === spec.fortifiedBases ? spec : worldSpec.parse({ ...spec, decorTarget, fortifiedBases });
   return { ...resolved,
-    dependencies: worldDependencies(spec.mode, spec.dependencies) };
+    dependencies: worldDependencies(spec.mode, spec.dependencies, spec.railTraffic) };
 }
 export type WorldSpec = ReturnType<typeof resolveWorldSpec>;
 
@@ -417,9 +443,16 @@ export interface RouteFootprint {
   along: number;
 }
 
+export interface MeasuredWorldRoute {
+  width: number;
+  length: number;
+  segments: ReturnType<typeof measureRoute>["segments"];
+  trail?: { at: number; width: number }[];
+}
+
 export function routeEdgeDistance(
   point: { x: number; y: number },
-  route: WorldLayout["routes"][number],
+  route: MeasuredWorldRoute,
   footprint?: RouteFootprint,
 ) {
   let distance = Infinity;
@@ -481,6 +514,7 @@ export function insidePlayableBounds(bounds: WorldSpec["playableBounds"], point:
 export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
   if (spec.blendNaturalBoundaries && (!spec.sharedPalette || spec.mode !== "mission"))
     throw Error("WORLD_NATURAL_TRANSITIONS_REQUIRE_SHARED_MISSION");
+  const railways = spec.railways && planRailways(spec.railways, spec.width, spec.height);
   const ids = new Set(spec.zones.map((z) => z.id));
   if (ids.size !== spec.zones.length) throw Error("WORLD_DUPLICATE_ZONE");
   const centers = new Map(
@@ -811,6 +845,12 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
   const defenseInput = worldDefenseBrief(spec, { zones, routes });
   const pools = spec.pools?.map((pool, i) => campaignPoolShape(pool, seedFor(spec.seed, "pool/" + i))) ?? [];
   const defense = defenseInput && planDefenseSkeleton(defenseInput, pools);
+  if (railways && defense) for (const base of defense.bases) {
+    const { minX, minY, maxX, maxY } = base.bounds;
+    for (let y = minY; y <= maxY; y++) for (let x = minX; x <= maxX; x++)
+      if (railways.some(rail => railDistance({ x, y }, rail.segments) < railClearWidth + 2))
+        throw Error("WORLD_RAILWAY_BASE_OVERLAP: " + base.id);
+  }
   const resolvedRoutes = defense ? routes.map((route, i) => ({
     ...route, ...measureRoute(defense.roads[i].points), paintWidth: defense.roads[i].paintWidth,
     ...(i === defense.central ? { central: true as const } : {}),
@@ -899,7 +939,9 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
       !insidePlayableBounds(spec.playableBounds, { x: from.x + dx, y: from.y + dy }));
     if (outside) throw Error("WORLD_PLAYABLE_ROUTE_OUT_OF_BOUNDS: " + route.from + "/" + route.to);
   }
-  return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(farmPlots?.length ? { farmPlots } : {}),
+  const interchanges = spec.railInterchanges ? planRailInterchanges(spec, railways!, { routes: resolvedRoutes, defense }) : undefined;
+  return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(railways ? { railways } : {}),
+    ...(interchanges ? { interchanges } : {}), ...(farmPlots?.length ? { farmPlots } : {}),
     ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}), ...(shoreRoad ? { shoreRoad } : {}),
     ...(regionalMassif ? { regionalMassif } : {}),
     ...(ruralMeanders.length ? { ruralMeanders, ...(zones[0].tileSet === "Agria" ? { agriaMeanders: ruralMeanders } : {}) } : {}) };

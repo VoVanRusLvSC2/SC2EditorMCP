@@ -34,11 +34,14 @@ import {
   terraceFace,
 } from "./facility.js";
 
+import { planTarsonisQuarters, tarsonisRunoffPools } from "./tarsonisDressing.js";
+
 const riverHeight = 3.2;
 
 export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
   const facility = planFacilities(spec, layout);
-  const pools = (spec.pools ?? []).map((pool, i) => campaignPoolShape(pool, seedFor(spec.seed, "pool/" + i)));
+  const pools = spec.pools?.map((pool, i) => campaignPoolShape(pool, seedFor(spec.seed, "pool/" + i))) ??
+    (spec.railInterchanges && layout.zones.every(zone => zone.tileSet === "Tarsonis") ? tarsonisRunoffPools(spec, layout) : []);
   for (const pool of pools) {
     const bounds = pool.bounds;
     if (bounds.minX < 2 || bounds.minY < 2 || bounds.maxX > spec.width - 2 || bounds.maxY > spec.height - 2)
@@ -413,9 +416,13 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
         }
       }
   }
+  const tarsonis = planTarsonisQuarters(spec, layout, pools);
   return {
     crossings,
     pools,
+    tarsonisQuarters: tarsonis.lots,
+    tarsonisBanks: tarsonis.banks,
+    tarsonisBlocks: tarsonis.blocks,
     chambers,
     embankments,
     landmarks,
@@ -1337,7 +1344,7 @@ export function fittedPanel(
 
 export function waterOperations(spec: WorldSpec, structures: Structures): TerrainOperation[] {
   const tileSet = spec.zones[0].tileSet;
-  const parent = tileSet === "Redstone" || tileSet === "BelShir" ? tileSet : "Agria";
+  const parent = tileSet === "Redstone" || tileSet === "BelShir" || tileSet === "Tarsonis" ? tileSet : "Agria";
   const basins = poolWater(structures.pools, parent, spec.width, spec.height);
   if (!structures.crossings.length) return basins;
   return [

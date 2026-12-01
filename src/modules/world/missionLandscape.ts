@@ -9,6 +9,7 @@ import { facilityPassageDistance, facilitySpaceDistance } from "./facility.js";
 import { ruralWoodlandPalette } from "./woodlandPalette.js";
 import { farmClearance } from "./agriaPlanting.js";
 import { marsaraCliffRows } from "./marsaraArt.js";
+import { railClearWidth, railDistance } from "./railways.js";
 
 type PaintMode = "blend" | "hard_zones" | "mixed" | "by_intent";
 type CliffShape = "ellipse" | "volcanic" | "ridge" | "terrace" | "scarp" | "none";
@@ -146,7 +147,8 @@ export function planCampaignLandscape(
     const regionalRock = layout.zones[index].tileSet === "Redstone" && !!layout.defense &&
       layout.zones[index].biome === "natural" && !soft;
     const playable = spec.playableBounds;
-    const compact = Math.min(spec.width, spec.height) <= 80 || shortMarSara ||
+    const railDistrict = !!layout.railways && layout.zones[index].biome === "natural";
+    const compact = Math.min(spec.width, spec.height) <= 80 || shortMarSara || railDistrict ||
       ((!!form || !!layout.defense) && Math.max(spec.width, spec.height) <= 120);
     const count = shape === "volcanic" && blocks.length >= (regionalRock ? 56 : 80) ? 2 : 1;
     for (let slot = 0; slot < count; slot++)
@@ -161,7 +163,7 @@ export function planCampaignLandscape(
           : Math.floor(block / columns) * 8 + 4 + offset(n + 4);
         const size = (radius: number) => {
           const fitted = compact ? Math.max(4, 2 * Math.floor(radius / 3)) : radius;
-          if (regionalRock && attempt >= 28) {
+          if ((regionalRock || railDistrict) && attempt >= 28) {
             // Narrow strips between lava, roads and decks can still hold meaningful rock formations.
             const limit = attempt >= 72 ? 6 : attempt >= 50 ? 8 : 12;
             return Math.min(fitted, limit);
@@ -232,6 +234,8 @@ export function planCampaignLandscape(
                 Math.hypot(p.x - z.center.x, p.y - z.center.y) < (compact ? 8 : 11),
               ) ||
               layout.routes.some((r) => routeEdgeDistance(p, r) < (regionalRock ? 1.5 : compact ? 3 : 5)) ||
+              layout.railways?.some(rail => railDistance(p, rail.segments) < railClearWidth + 2) ||
+              (layout.railways && layout.defense?.bases.some(({ bounds }) => areaDistance(bounds, p) > -2)) ||
               layout.farmPlots?.some(plot => plot.access && farmClearance(plot, p) < 2) ||
               structures.facility.grounds.some((ground) => areaDistance(ground.area, p) >= -3) ||
               structures.facility.terraces.some((t) => areaDistance(t.area, p) >= -5) ||

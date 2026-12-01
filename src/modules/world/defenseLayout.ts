@@ -37,7 +37,7 @@ export const defenseBrief = z
       .strict()
       .optional(),
     seed: z.number().int().nonnegative().max(0x7fffffff),
-    tileSet: z.enum(["MarSara", "Agria", "Redstone"]).default("MarSara"),
+    tileSet: z.enum(["MarSara", "Agria", "Redstone", "Tarsonis"]).default("MarSara"),
     bases: z.array(base).min(1).max(8),
     access: fortifiedAccessSchema.optional(),
     roads: z
@@ -705,9 +705,9 @@ export function planDefenseLayout(
     })),
   );
   const rock = brief.tileSet === "Agria" ? "AgriaRock" :
-    brief.tileSet === "Redstone" ? "RedstoneRock" : "MarSaraRocky";
+    brief.tileSet === "Redstone" ? "RedstoneRock" : brief.tileSet === "Tarsonis" ? "TarsonisRubble" : "MarSaraRocky";
   const accent = brief.tileSet === "Agria" ? "AgriaDirtRough" :
-    brief.tileSet === "Redstone" ? "RedstoneFossils" : "MarSaraDirtCracked";
+    brief.tileSet === "Redstone" ? "RedstoneFossils" : brief.tileSet === "Tarsonis" ? "TarsonisCracks" : "MarSaraDirtCracked";
   const materials: TerrainOperation[] = spurs.flatMap((s) => [
     {
       op: "texture.blend",
@@ -739,7 +739,7 @@ export function planDefenseLayout(
       });
   if (brief.tileSet === "MarSara") materials.push(...marsaraRoadPaint(roads, brief.seed));
   else for (const b of bases.filter(b => b.faction === "terran")) {
-    const pad = brief.tileSet === "Agria" ? "AgriaConcrete" : "RedstonePanels";
+    const pad = brief.tileSet === "Agria" ? "AgriaConcrete" : brief.tileSet === "Tarsonis" ? "TarsonisConcrete" : "RedstonePanels";
     materials.push({
       op: "texture.blend", texture: pad, strength: .80, edgeBlend: 2.3,
       area: { type: "circle", center: b.center, radius: 6.4 },

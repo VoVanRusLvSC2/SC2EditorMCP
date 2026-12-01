@@ -1,3 +1,4 @@
+import { compileRailways, railClearWidth, railDistance, railSegmentsNear } from "./railways.js";
 import { shapeRedstoneLavaArms } from "./redstoneLavaArms.js";
 import { gradeRedstoneCauseway, planRedstoneCauseway, redstoneCausewayPaint } from "./redstoneCauseway.js";
 import { createFlatTerrain, type TerrainSet } from "../document/codecs/flatTerrainFactory.js";
@@ -58,6 +59,11 @@ export function compileWorldSurface(
   )
     throw Error("WORLD_UNRESOLVED_PALETTE");
   const { width, height } = spec;
+  const railSegments = plan.railways?.flatMap(rail => rail.segments) ?? [];
+  const railDistanceAt = (x: number, y: number, radius: number) => {
+    const point = { x, y };
+    return railDistance(point, railSegmentsNear(point, railSegments, radius));
+  };
   const weatherMarSara = spec.mode === "mission" && spec.landscape !== "custom" &&
     spec.zones.every(zone => zone.tileSet === "MarSara") && !plan.routes.some(route => route.markings?.length);
   const facilityMaterials = (bank: number, floor: string, trim: string | undefined) => {
@@ -207,6 +213,9 @@ export function compileWorldSurface(
       base !== undefined && base !== panels && road !== panels && !slots.includes(panels))
     ? regionalGroundPainter(spec, plan, paletteRoles, sets[0].textures, agriaHabitat(spec, plan, structures))
     : undefined;
+  const railDistrictGround = plan.railways && campaign && paletteRoles.every(roles => roles.base !== undefined)
+    ? regionalGroundPainter(spec, plan, paletteRoles, sets[0].textures, undefined)
+    : undefined;
   const roadSurface = regionalGround ? regionalRoadSurface(spec, sets[0].textures) : undefined;
   const projection: RouteFootprint = { halfWidth: 0, along: 0 };
   const ruralRoads = !!woodland;
@@ -303,7 +312,8 @@ export function compileWorldSurface(
       for (const f of foothills)
         if (f.zone === zone.id)
           relief += 1.6 * sculptedWeight(f, sx, sy);
-      const road = distanceToRoutes(sx, sy, plan.routes);
+      const road = Math.min(distanceToRoutes(sx, sy, plan.routes),
+        railDistanceAt(sx, sy, railClearWidth + 4) - railClearWidth);
       const ambient = regionalHills?.at({ x: sx, y: sy }, road) ?? 0;
       if (hillSamples) hillSamples[y * (width + 1) + x] = ambient;
       const blend = Math.max(
@@ -328,6 +338,18 @@ export function compileWorldSurface(
       const backdrop = forestBackdrop && depth < .08 ? jungleBackdropLift(x, y, forestBackdrop, backdropSeed) : 0;
       let heightAtPoint = Math.max(4 + relief * blend + ambient + bankRelief,
         liquidFloor?.[y * (width + 1) + x] ?? -Infinity) + backdrop - depth;
+      if (!depth) for (const lot of structures.tarsonisQuarters) {
+        const distance = areaDistance(lot.area, { x, y });
+        if (distance < -2.35) continue;
+        const terrace = 4.68 + (lot.shore ? .34 : 0);
+        const weight = smoothstep((distance + 2.35) / 2.8) * smoothstep((road - 1.15) / 2.2);
+        heightAtPoint += weight * (terrace - heightAtPoint);
+      }
+      if (!depth) for (const bank of structures.tarsonisBanks) {
+        const weight = smoothstep((areaDistance(bank.area, { x, y }) + 1.25) / 2.25) *
+          smoothstep((road - 1.15) / 2.2);
+        heightAtPoint += weight * (4.72 - heightAtPoint);
+      }
       if (regionalHills && objectivePad && depth < .08) {
         const distance = Math.hypot(x - objectivePad.center.x, y - objectivePad.center.y);
         const weight = 1 - smoothstep((distance - objectivePad.radius) / 3);
@@ -345,6 +367,10 @@ export function compileWorldSurface(
         if (depth > 0 || influenced) throw Error("WORLD_STAGE_PAD_OVERLAP: " + id);
         influenced = true;
         heightAtPoint += weight * (pad.height - heightAtPoint);
+      }
+      if (railSegments.length) {
+        const keepRelief = smoothstep((railDistanceAt(sx, sy, railClearWidth + 4) - railClearWidth) / 4);
+        heightAtPoint = 4 + keepRelief * (heightAtPoint - 4);
       }
       state.sync!.delta(x, y, state.heights.setZ(x, y, heightAtPoint) - old);
     }
@@ -493,7 +519,9 @@ export function compileWorldSurface(
       });
   const brief = worldDefenseBrief(spec, plan);
   const defense = brief && planDefenseLayout(brief, terrainLevel, plan.defense,
-    fields.length ? point => fields.some(field => farmClearance(field, point) < 1.5) : undefined);
+    fields.length || railSegments.length ? point =>
+      fields.some(field => farmClearance(field, point) < 1.5) ||
+      railDistanceAt(point.x, point.y, railClearWidth + 1.5) < railClearWidth + 1.5 : undefined);
   const naturalVolcanicRidges = campaign && volcanic && plan.defense &&
     plan.zones.every(z => z.tileSet === "Redstone" && z.biome === "natural" && !z.composition) &&
     !structures.crossings.length && !structures.chambers.length && !structures.edges.length &&
@@ -560,6 +588,11 @@ export function compileWorldSurface(
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
     for (const op of defense.ramps) editNativeGeometry(state, op);
   }
+  const interchangeDecks = plan.interchanges?.flatMap(junction => junction.decks) ?? [];
+  for (const area of interchangeDecks)
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: {
+      level: 2, cliffSet: Math.max(0, mainSet.cliffs.indexOf("TarsonisCliff1")),
+    } });
   const dryFloors = regionalHills && hollows.length
     ? sculptRegionalDryFloors(state, hollows, regionalHills.rangeClearance,
       seedFor(spec.seed, "regional dry floor"),
@@ -737,7 +770,22 @@ export function compileWorldSurface(
         crestCover[index] = Math.max(crestCover[index], weight);
       }
   const crackSeed = seedFor(spec.seed, "Redstone/ridge-material");
+  const railBed = new Int16Array(8);
+  let railCell: typeof railSegments = [];
+  if (railSegments.length) {
+    const gravel = sets[0].textures.indexOf("TarsonisRubble"), wear = sets[0].textures.indexOf("TarsonisDetail");
+    if (gravel < 0 || wear < 0) throw Error("WORLD_RAILWAY_BALLAST_UNAVAILABLE");
+    railBed[gravel] = 9;
+    railBed[wear] = 6;
+  }
   const writeWeights = (x: number, y: number, totals: Uint16Array) => {
+    if (railCell.length) {
+      const px = (x + .5) / 8, py = (y + .5) / 8;
+      const edge = railDistance({ x: px, y: py }, railCell);
+      const wear = valueNoise(px / 4, py / 4, spec.seed);
+      const share = .77 * (1 - smoothstep((edge - 1.25 + .35 * wear) / 2.85));
+      if (share > 0) blendTerrainWeights(weights, railBed, share);
+    }
     for (let l = 0; l < 8; l++) totals[l] += weights[l];
     masks.setQuantizedWeights(x, y, weights);
   };
@@ -749,6 +797,7 @@ export function compileWorldSurface(
       const roles = paletteRoles[zoneIndex];
       const sameSurface = (id: string) => sourceTileSets.get(id) === zone.tileSet;
       const cell = { x: x + 0.5, y: y + 0.5 };
+      if (railSegments.length) railCell = railSegmentsNear(cell, railSegments, 5);
       const boundary = naturalBoundary?.(zoneIndex, cell.x, cell.y);
       const terraceSlot = terraceMaterials.find(
         (terrace) => sameSurface(terrace.zone) && areaDistance(terrace.area, cell) >= 0,
@@ -885,6 +934,13 @@ export function compileWorldSurface(
             weights[slot] = 15;
             masks.setQuantizedWeights(x * 8 + dx, y * 8 + dy, weights);
             totals[slot] += 15;
+            continue;
+          }
+          if (railDistrictGround && !room && terraceSlot === undefined && !localGround &&
+              !facilitySpace && shoreSlot < 0) {
+            const edge = Math.abs(cellRoadEdge) < 4 ? distanceToRoutes(rawX, rawY) : cellRoadEdge;
+            railDistrictGround(weights, px, py, edge);
+            writeWeights(x * 8 + dx, y * 8 + dy, totals);
             continue;
           }
           if (regionalGround && !onPad && terraceSlot === undefined && !localGround && !facilitySpace &&
@@ -1158,9 +1214,8 @@ export function compileWorldSurface(
               (l === shoreSlot ? blendedShore : 0) +
               (l === facilitySlot ? facilityWeight : 0);
             weights[l] = weight;
-            totals[l] += weight;
           }
-          masks.setQuantizedWeights(x * 8 + dx, y * 8 + dy, weights);
+          writeWeights(x * 8 + dx, y * 8 + dy, totals);
         }
       const dominant = totals.indexOf(Math.max(...totals));
       sync.set(x, y, zone.bank * 8 + dominant);
@@ -1175,6 +1230,18 @@ export function compileWorldSurface(
       edgeBlend: Math.min(2, radius / 3),
     }] : [],
   ) ?? []);
+  for (const area of interchangeDecks)
+    pocketPaint.push({ op: "texture.blend", area, texture: "TarsonisConcrete", strength: .88, edgeBlend: 1.4 });
+  for (const lot of structures.tarsonisQuarters) {
+    pocketPaint.push({ op: "texture.blend", area: lot.area, texture: "TarsonisConcrete", strength: .84, edgeBlend: 1.65 });
+    pocketPaint.push({ op: "texture.blend", area: {
+      type: "corridor", width: 3.4, points: [lot.center, {
+        x: lot.center.x + 3.1 * Math.cos(lot.facing), y: lot.center.y + 3.1 * Math.sin(lot.facing),
+      }],
+    }, texture: lot.outpost === undefined ? "TarsonisRubble" : "TarsonisPlating", strength: .74, edgeBlend: .95 });
+  }
+  for (const bank of structures.tarsonisBanks)
+    pocketPaint.push({ op: "texture.blend", area: bank.area, texture: "TarsonisPlating", strength: .88, edgeBlend: .8 });
   const waterworksPaint = jungleWaterworks?.paint ?? [];
   const stoneworkPaint = jungleStonework?.paint ?? [];
   pocketPaint.push(...(spec.templeAssault?.gateRelays ? [...stoneworkPaint, ...waterworksPaint] :
@@ -1195,7 +1262,8 @@ export function compileWorldSurface(
   if (defense || structures.pools.length || pocketPaint.length || ruralWoodland.length) {
     const available = new Set(sets[0].textures);
     const supported = (op: TerrainOperation) => "texture" in op && available.has(op.texture);
-    const bed = volcanic ? "RedstoneLavaCracks" : region === "BelShir" ? "BelShirBrush" : "AgriaRock";
+    const bed = volcanic ? "RedstoneLavaCracks" : region === "BelShir" ? "BelShirBrush" :
+      region === "Tarsonis" ? "TarsonisRubble" : "AgriaRock";
     applyOperations(state, [
       ...(defense?.materials ?? []).filter(supported),
       ...pocketPaint,
@@ -1214,6 +1282,7 @@ export function compileWorldSurface(
       for(let i=0;i<bank.layers.length;i++) bank.layers[i].maskWeight+=masks.get(x,y,i);
     }
   }
+  if (plan.railways) files.set("t3HardTile", compileRailways(state, plan.railways));
   const used = new Set(
     textureBanks.flatMap(({ layers }) => layers.filter((l) => l.maskWeight > 0).map((l) => l.id)),
   );

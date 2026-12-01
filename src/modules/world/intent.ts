@@ -103,6 +103,9 @@ export const worldIntent = z
     height: worldSize,
     zones: z.array(zone).min(2).max(16),
     links,
+    railways: worldSpec.shape.railways,
+    railTraffic: worldSpec.shape.railTraffic,
+    railInterchanges: worldSpec.shape.railInterchanges,
     layoutVariants: z.array(layoutVariant).min(1).max(4).optional(),
     starts: z.array(worldId).min(1).max(2),
     objective: worldId.optional(),
@@ -479,6 +482,9 @@ function resolveIntentLayout(
     decorTarget: intent.decorTarget,
     referenceDensity: intent.referenceDensity,
     playableBounds: intent.playableBounds,
+    railways: intent.railways,
+    railTraffic: intent.railTraffic,
+    railInterchanges: intent.railInterchanges,
     decorReference:
       intent.decorReference ??
       (!decorBudget && intent.zones.every((zone) => !zone.distinctActors) ? "auto" : undefined),

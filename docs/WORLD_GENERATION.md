@@ -99,6 +99,45 @@ Pass `minimap: "native"` to `world.build` to use a verified full-map export
 from the configured SC2 Editor. The build waits for the owned capture before
 packing, and its receipt records the minimap backend, size and SHA-256.
 
+### Tarsonis railways
+
+Set `railways` on a Tarsonis `world.plan` specification or `world.plan_intent`
+brief. Each entry has an `id` and an ordered array of two or more `{x, y}` map
+waypoints. Keep the waypoints clear of base decks and native cliff transitions.
+Crossing service roads can share the level rail corridor.
+
+The generator fits each curve, grades and paints the rail bed, and reserves
+the corridor during decor placement. Each curve becomes one
+native `TarsonisRail` group in `t3HardTile`. The tactical skeleton shows the
+route axes, and the build receipt records group lengths, placement counts and
+the component hash. Ruin groups reserve measured space along the map rim and
+rail shoulders before small decor is filled in. The build records the minimum
+clearance of each group from rail and road corridors. Each rail has named Entry
+and Exit points and fitted portal scenery. Defended sites dress ramp shoulders
+using the same reservations.
+
+For a Tarsonis campaign mission, enable `railTraffic` to run a repeating native GUI
+timetable with a locomotive, freight car and caboose on each supplied route.
+The vehicles share player vision and track the generated centerline, which
+keeps them independent of ground-unit route shortcuts. Enable `railInterchanges`
+with traffic to place the native multi-level train portals at perimeter ends
+and fit high concrete approach decks where ground clearance permits. Rail traffic
+defaults to the Wings of Liberty campaign dependencies.
+Portal approaches use the Tarsonis dock, utility lighting, yard markings and
+grouped damaged buildings. Staggered ruined frontages fill the outer districts
+before ground clutter. The generator fits flooded service cuts in the remaining
+spaces, with native Tarsonis water and dry access to bases, roads and rail beds.
+It reserves explicitly requested landforms before fitting these cuts.
+On wider maps, the same city plan reserves stepped parcels beside the basins,
+raises and paints their dry foundations, and fits quay walls and damaged
+buildings against the actual shore. Each parcel uses measured model extents
+and keeps the rail and road reservations open. Up to six abandoned installations
+use separate anchor and support palettes. The build lists the fitted lots,
+bank objects and basin outlines for review.
+The lighting pass binds the stock Tarsonis CLight and
+the campaign fog color, density and falloff. The fog origin follows the rail
+bed elevation. Verify live motion and the portal animation in SC2.
+
 ### Bel'Shir jungle missions
 
 Use a uniform natural BelShir campaign palette. Main paths keep readable

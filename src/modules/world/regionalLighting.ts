@@ -6,6 +6,9 @@ type Preset = Extract<TerrainOperation, { op: "lighting.preset" }>;
 type Binding = Extract<TerrainOperation, { op: "lighting.assign" }> & { parent?: never };
 
 const campaignFog: Readonly<Record<string, TerrainDepthFog>> = {
+  // The reference rail bed is at Z 8 and the generated rail bed is at Z 4.
+  // Translate the fog height with the ground so the stock falloff reads alike.
+  Tarsonis: { color: [255, 52, 87, 105], density: .09, falloff: .12, startHeight: -4 },
   Agria: { color: [255, 22, 43, 47], density: .06, falloff: .17, startHeight: -.9 },
   BelShir: { color: [255, 22, 33, 61], density: .07, falloff: .15, startHeight: 0 },
   // The regional surface sits lower than the stock volcanic mesas.
@@ -22,6 +25,7 @@ export function regionalLighting(spec: WorldSpec): Preset | Binding | undefined 
   if (spec.mode !== "mission" || spec.landscape !== "campaign" ||
       spec.stages || spec.sharedPalette) return;
   const theme = spec.zones[0].tileSet;
+  if (theme === "Tarsonis" && spec.railTraffic) return { op: "lighting.assign", id: "Tarsonis" };
   if (spec.zones.some(zone => zone.tileSet !== theme || zone.biome !== "natural" ||
       zone.composition || zone.room || zone.facility)) return;
   if (theme === "BelShir" && spec.connections.some(road => road.surfaceClass === "main")) return {
