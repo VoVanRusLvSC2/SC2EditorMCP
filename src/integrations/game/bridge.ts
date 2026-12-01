@@ -103,10 +103,21 @@ export class NativeGameBridge {
     if(this.workspace.draftFiles().length)throw Error('GAME_PENDING_DRAFTS');
     const real=await fs.realpath(this.workspace.resolveUserPath(file));this.workspace.resolveUserPath(real);
     if(!/\.sc2map$/i.test(real)||!(await fs.stat(real)).isFile())throw Error('GAME_SAVED_MAP_REQUIRED');
+    let executable: string | undefined;
+    const configuredExecutable = this.env.SC2_GAME_EXE;
+    if (configuredExecutable !== undefined) {
+      if (!path.isAbsolute(configuredExecutable) || !/\.exe$/i.test(configuredExecutable))
+        throw Error("GAME_EXE_INVALID: SC2_GAME_EXE requires an absolute .exe path");
+      executable = await fs.realpath(configuredExecutable);
+      if (!/\.exe$/i.test(executable) || !(await fs.stat(executable)).isFile())
+        throw Error("GAME_EXE_INVALID: SC2_GAME_EXE must resolve to an executable file");
+    }
     const before=sha(await fs.readFile(real));await this.connect();
     this.source={file:real,sha256:before};
     this.eventContinuation=undefined;
-    const result=await this.invoke('game.attach',{map:real,timeout,render_backend:renderBackend});
+    const result=await this.invoke('game.attach',{
+      map:real,timeout,render_backend:renderBackend,...(executable ? { exe: executable } : {}),
+    });
     const unchanged=sha(await fs.readFile(real))===before;
     return {...result,isError:result.isError||!unchanged,content:[...result.content,{type:'text' as const,text:JSON.stringify({sourceUnchanged:unchanged,sourceSha256:before})}]};
   });}

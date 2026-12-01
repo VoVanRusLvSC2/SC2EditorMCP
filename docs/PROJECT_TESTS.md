@@ -30,6 +30,14 @@ bounded to six real seconds. Source-bound post-order events and immutable PNG/MP
 artifacts establish observation, not visual or audible quality. Output-volume
 budgets include native frames, selected copies and videos.
 
+An optional `eventTimings` array asserts elapsed game time between two named
+Galaxy events from that same recording. Each row has an `id`, event IDs
+`from` and `to`, plus `minGameSeconds` and `maxGameSeconds`. The report
+includes the two matched events and the observed interval. Missing, duplicate
+or overlapping event matches make the timing inconclusive. An observed
+interval outside its bounds fails. Engine actor events can still be matched
+as presentation evidence while the interval uses a single Galaxy clock.
+
 Inspect `project.test.review`, then use `project.test.observe` for image-bound
 findings and concrete corrections. After normal authoring and an affected-case
 retest, `project.test.compare` takes `baselineJobId` and `candidateJobId`. Historical
@@ -843,7 +851,8 @@ and checks to that map.
 }
 ```
 
-The test report records source and output hashes, static catalog checks, game
-assertions and cleanup status. To exercise the derivative at runtime, add steps
+The test report records source and output hashes, static catalog checks, packed
+MapInfo validation, game assertions and cleanup status. To exercise the
+derivative at runtime, add steps
 that place or create `DerivedUnit` and check its behavior. Include
 `game.capture` when the appearance needs review.

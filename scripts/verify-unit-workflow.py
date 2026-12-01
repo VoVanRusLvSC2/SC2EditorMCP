@@ -195,6 +195,9 @@ def run(manifest, config, server, toolkit, game_exe, environment, output, report
         report["copies"] = presentation_for(map_dir, config["copies"])
         packed = ".sc2mcp-output/Workflow.SC2Map"
         mcp.call("map.export", {"archive": packed, "dryRun": False})
+        report["packedMapInfo"] = mcp.call("map.archive.inspect", {"archive": packed}).get("mapInfo")
+        if (report["packedMapInfo"] or {}).get("status") not in {"checked", "partial"}:
+            raise WorkflowError("Packed MapInfo failed validation; inspect packedMapInfo in report.json")
 
     game = game_command(
         mcp_root, toolkit,

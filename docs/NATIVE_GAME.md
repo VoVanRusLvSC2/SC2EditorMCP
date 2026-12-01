@@ -34,6 +34,9 @@ SC2_UI_ROOT=<workspace containing saved test maps>
 starting SC2EditorToolkit does not start Python or SC2. Missing runtime configuration
 is reported explicitly. Without `SC2_GAME_ALLOW_LAUNCH=1`, attach is refused.
 `SC2_GAME_BINARIES` optionally selects an external native binary directory.
+`SC2_GAME_EXE` optionally selects the absolute path to the installed SC2
+executable for owned test sessions. A manifest can require its observed build
+with `expectedGameBuild`.
 `SC2_GAME_WORK_ROOT` optionally selects a dedicated absolute local artifact
 directory outside the map workspace and private Toolkit installation. Each bridge
 creates its own UUID child and retains that child across sequential map tests.

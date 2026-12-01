@@ -38,6 +38,7 @@ function fixture(
     uncertain?: boolean;
     staleMedia?: boolean;
     missingAccepted?: boolean;
+    duplicateHit?: boolean;
   } = {},
 ) {
   let submissions = 0;
@@ -81,7 +82,7 @@ function fixture(
               hasMore: false,
               events: [
                 ...(!options.missingHit
-                  ? [
+                  ? Array.from({ length: options.duplicateHit ? 2 : 1 }, () => (
                       {
                         kind: "damage",
                         source: "galaxy",
@@ -89,8 +90,8 @@ function fixture(
                         unit: "target",
                         amount: 30,
                         gameTime: 1.2,
-                      },
-                    ]
+                      }
+                    ))
                   : []),
                 {
                   kind: "ability",
@@ -117,6 +118,28 @@ function fixture(
     },
   };
 }
+
+test("presentation measures one distinct Galaxy interval and reports range failures and ambiguity", async () => {
+  const timed = presentationSchema.parse({
+    ...input,
+    events: [
+      ...input.events,
+      { id: "cast", match: { kind: "ability", source: "galaxy", stageName: "complete" } },
+    ],
+    eventTimings: [{ id: "impactDelay", from: "cast", to: "damage", minGameSeconds: 0.05, maxGameSeconds: 0.15 }],
+  });
+  const measured = await runPresentationCheck(timed, fixture().hooks);
+  const interval = (result: typeof measured) => result.checks.find(c => c.id.endsWith(":timing:impactDelay"));
+  assert.equal(interval(measured)?.status, "passed");
+  assert.ok(Math.abs(Number(interval(measured)?.evidence?.observedGameSeconds) - 0.1) < 1e-10);
+  const strict = { ...timed, eventTimings: timed.eventTimings.map(timing => ({ ...timing, maxGameSeconds: 0.09 })) };
+  const failed = await runPresentationCheck(strict, fixture().hooks);
+  assert.equal(interval(failed)?.status, "failed");
+  assert.equal(failed.continueSuite, false);
+  const ambiguous = await runPresentationCheck(timed, fixture({ duplicateHit: true }).hooks);
+  assert.equal(interval(ambiguous)?.status, "inconclusive");
+  assert.equal(interval(ambiguous)?.evidence?.observedGameSeconds, null);
+});
 
 test("presentation records exactly one action, correlates events, saves selected real-frame metadata and requires visual review", async () => {
   const f = fixture(),

@@ -1,6 +1,6 @@
 import type {GameResult} from '../../integrations/game/transport.js';
 import type {TestCheck,CheckState} from './schemas.js';
-import {decodePadChannel,decodePathingChannel,type PadChannel} from './padQueries.js';
+import {decodePadChannel,decodePathingChannel,describePathingQuery,type PadChannel} from './padQueries.js';
 interface Host{call:(method:string,args:Record<string,unknown>)=>Promise<GameResult>;body:(result:GameResult)=>Record<string,any>;state:(result:GameResult)=>CheckState;record:(name:string,value:unknown)=>Promise<string>;checkCancel:()=>void;pollMs?:number}
 /** The Game host is a separate query-only pass; no carriers survive into routes. */
 export async function observePadQueries(channel:PadChannel,h:Host){
@@ -25,5 +25,11 @@ export async function observePadQueries(channel:PadChannel,h:Host){
    await new Promise(r=>setTimeout(r,h.pollMs??250));
   }while(Date.now()<deadline);
  }catch(error){if(String(error).includes('TEST_CANCEL_REQUESTED'))throw error;reason=String(error).slice(0,640);}
- return {complete:false,checks:[...channel.pads.map(p=>({id:'pad:'+p.id,required:p.required})),...(channel.pathing??[]).map(p=>({id:'pathing:'+p.id,required:p.required}))].map(p=>({...p,status:state,reason,evidence:{reports,channelVersion:channel.version,probeUnitType:channel.unitType,observedSlotsExpected:channel.slots,observationMs:Date.now()-start}} as TestCheck))};
+ const evidence = {reports,channelVersion:channel.version,probeUnitType:channel.unitType,observedSlotsExpected:channel.slots,observationMs:Date.now()-start};
+ const checks: TestCheck[] = [
+  ...channel.pads.map(p=>({id:'pad:'+p.id,required:p.required,status:state,reason,evidence})),
+  ...(channel.pathing??[]).map(p=>({id:'pathing:'+p.id,required:p.required,status:state,reason,
+   evidence:{...evidence,...describePathingQuery(p,channel.points),observed:null}})),
+ ];
+ return {complete:false,checks};
 }

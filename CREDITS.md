@@ -16,6 +16,11 @@ retained in [Surface Toolkit NOTICE](src/modules/terrain/surface/NOTICE.md).
 Author attribution does not establish redistribution terms; the supplied
 notice does not contain an explicit redistribution license.
 
+**Talv and contributors to `sc2-ida-mcp-setup`.** This work drew in part on
+their MapInfo and terrain format research and on their game-time experiments
+with missile, damage and movement events. The MCP implementation and acceptance
+scenarios were written here using the existing archive and game toolkits.
+
 Third-party implementations keep their own authorship and licenses:
 
 - ModKit contributors: static texture filtering adapted from `@modkit/scene`;

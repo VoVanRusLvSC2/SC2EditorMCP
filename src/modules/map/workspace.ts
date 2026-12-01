@@ -6,7 +6,7 @@ import { Workspace } from "../../core/workspace.js";
 import { decodeUtf8, readSnapshot, assertSnapshots } from "../../core/fileTransactions.js";
 import { bytesHash, type ByteOptions } from "../../core/binaryTransactions.js";
 import { scanXml } from "../../core/xmlScanner.js";
-import { archiveBackendAvailable, archiveMetadataFile, directoryManifest, extractArchive, inspectArchive, packArchive, safeArchivePath, type DirectoryEntry } from "../../archive/archiveAdapter.js";
+import { archiveBackendAvailable, archiveMetadataFile, directoryManifest, extractArchive, inspectArchive, packArchive, readArchiveEntry, safeArchivePath, type DirectoryEntry } from "../../archive/archiveAdapter.js";
 import { TerrainWorkspace } from "../terrain/workspace.js";
 import { SyncTextureInfo } from "../terrain/document.js";
 import { legacyMapInfoPrefix, MapInfoDocument, type MapInfoPatch } from "./mapInfo.js";
@@ -18,6 +18,7 @@ import { commitFiles } from "../../core/fileTransactions.js";
 import {editorLoadFiles,prepareEditorLoad} from './editorLoad.js';
 import { inspectModExport } from "./modExport.js";
 import { preserveOpaqueFoundation, type PreservedFoundation } from './opaqueFoundation.js';
+import { inspectPackedMapInfo } from "./packedMapInfo.js";
 
 const blueprintRegistry = ".sc2mcp-blueprints.json";
 const blueprintTerrainFiles = ["t3Terrain.xml", "t3HeightMap", "t3TextureMasks", "t3SyncHeightMap", "t3SyncCliffLevel", "t3SyncTextureInfo", "t3CellFlags", "t3HardTile", "t3FluffDoodad", "t3VertCol", "t3Water"];
@@ -278,7 +279,20 @@ export class MapWorkspace {
   }
   save(transactionId: string, options: Omit<ByteOptions,"stage"> = {}) { return this.workspace.binary.save(transactionId,options); }
   discard(transactionId: string, dryRun = true) { return this.workspace.binary.discard(transactionId,dryRun); }
-  async inspectPacked(archive: string) { return inspectArchive(this.root(archive)); }
+  async inspectPacked(archive: string) {
+    const source = this.root(archive);
+    const before = await fs.lstat(source, { bigint: true });
+    const manifest = await inspectArchive(source);
+    const entry = manifest.entries.find(row => row.locale === 0 && row.name.toLowerCase() === "mapinfo");
+    const bytes = entry && await readArchiveEntry(source, entry.name).catch(() => undefined);
+    const mapInfo = bytes ? inspectPackedMapInfo(bytes)
+      : entry ? { status: "unavailable" as const, reason: "NEUTRAL_MAPINFO_READ_FAILED" }
+      : { status: "absent" as const, reason: "NO_NEUTRAL_MAPINFO" };
+    const after = await fs.lstat(source, { bigint: true });
+    if (before.ino !== after.ino || before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs)
+      throw new Error("PACKED_MAP_CHANGED_DURING_INSPECTION");
+    return { ...manifest, mapInfo };
+  }
   async import(archive: string, directory: string, dryRun = true) {
     const source = this.root(archive), destination = this.root(directory);
     const manifest = await inspectArchive(source);

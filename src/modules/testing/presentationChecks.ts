@@ -17,6 +17,13 @@ export const presentationSchema = z
     after: actionCheckSchema.shape.after,
     action: actionCheckSchema.shape.action,
     events: actionCheckSchema.shape.events,
+    eventTimings: z.array(z.object({
+      id: actionCheckSchema.shape.id,
+      from: actionCheckSchema.shape.id,
+      to: actionCheckSchema.shape.id,
+      minGameSeconds: z.number().min(0).max(120),
+      maxGameSeconds: z.number().min(0).max(120),
+    }).strict()).max(16).default([]),
     waitForComplete: z.boolean().default(true),
     viewId: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/),
     beforeSeconds: z.number().min(0).max(2).default(0.5),
@@ -43,6 +50,15 @@ export const presentationSchema = z
         c.addIssue({ code: "custom", message: issue.message });
     if (v.beforeSeconds + v.afterSeconds > 6)
       c.addIssue({ code: "custom", message: "Presentation recording exceeds six real seconds" });
+    const galaxyEvents = new Set(v.events.filter(e => e.match.source === "galaxy").map(e => e.id));
+    const timingIds = new Set<string>();
+    for (const timing of v.eventTimings) {
+      if (timingIds.has(timing.id) || timing.from === timing.to ||
+          !galaxyEvents.has(timing.from) || !galaxyEvents.has(timing.to) ||
+          timing.minGameSeconds > timing.maxGameSeconds)
+        c.addIssue({ code: "custom", message: "Timing needs a unique ID, two distinct declared Galaxy events and ordered bounds: " + timing.id });
+      timingIds.add(timing.id);
+    }
   });
 export type PresentationSpec = z.infer<typeof presentationSchema>;
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
@@ -164,7 +180,7 @@ export async function runPresentationCheck(input: PresentationSpec, h: Hooks) {
       !stream ||
       stream.status !== "ok" ||
       stream.dropped !== false ||
-      stream.hasMore ||
+      stream.hasMore !== false ||
       !Array.isArray(stream.events)
     )
       throw Error("PRESENTATION_ACTION_OR_EVENTS_UNCONFIRMED");
@@ -201,17 +217,23 @@ export async function runPresentationCheck(input: PresentationSpec, h: Hooks) {
           stageName: "complete",
         },
       });
-    const matches = targets.map((target) => ({
-      id: target.id,
-      event: stream.events.find(
-        (e: any) =>
-          Number.isFinite(e?.gameTime) &&
-          e.gameTime >= accepted.gameTime &&
-          Object.entries(target.match).every(
-            ([key, value]) => Object.hasOwn(e, key) && e[key] === value,
-          ),
-      ),
-    }));
+    const timedIds = new Set(args.eventTimings.flatMap(timing => [timing.from, timing.to]));
+    const matches = targets.map((target) => {
+      const eventMatches = (e: any) =>
+        Number.isFinite(e?.gameTime) &&
+        e.gameTime >= accepted.gameTime &&
+        Object.entries(target.match).every(
+          ([key, value]) => Object.hasOwn(e, key) && e[key] === value,
+        );
+      const index = stream.events.findIndex(eventMatches);
+      return {
+        id: target.id,
+        event: stream.events[index],
+        index,
+        ambiguous: timedIds.has(target.id) && index >= 0 &&
+          stream.events.some((event: unknown, i: number) => i > index && eventMatches(event)),
+      };
+    });
     const matched = matches.every((row) => row.event);
     values.set("observation", {
       actionSubmitted: true,
@@ -265,6 +287,24 @@ export async function runPresentationCheck(input: PresentationSpec, h: Hooks) {
       });
     }
     const video = await h.media(body.video.path, body.video.sha256, "mp4", "Video.mp4");
+    const timingChecks = args.eventTimings.map((timing): TestCheck => {
+      const from = matches.find(row => row.id === timing.from)!;
+      const to = matches.find(row => row.id === timing.to)!;
+      const confirmed = from.event && to.event && !from.ambiguous && !to.ambiguous && from.index !== to.index;
+      const observed = confirmed ? to.event.gameTime - from.event.gameTime : null;
+      const roundingSlack = confirmed ? Number.EPSILON * Math.max(1, from.event.gameTime, to.event.gameTime) : 0;
+      const inRange = observed !== null &&
+        observed >= timing.minGameSeconds - roundingSlack &&
+        observed <= timing.maxGameSeconds + roundingSlack;
+      return {
+        id: prefix + ":timing:" + timing.id,
+        required: args.required,
+        status: observed === null ? "inconclusive" : inRange ? "passed" : "failed",
+        reason: observed === null ? "Two distinct, unambiguous timed events were not observed"
+          : inRange ? undefined : "Observed game-time interval is outside the declared range",
+        evidence: { ...timing, observedGameSeconds: observed, fromEvent: from.event, toEvent: to.event },
+      };
+    });
     await h.record("timeline", {
       frames: frames.map((f: any) => ({
         elapsedRealSeconds: f.elapsedRealSeconds,
@@ -273,12 +313,14 @@ export async function runPresentationCheck(input: PresentationSpec, h: Hooks) {
       })),
       actionGameTime: accepted.gameTime,
       matches,
+      timingChecks,
       audio: body.audio,
       video,
     });
     for (const after of args.after) await query(after, "after");
     status = matched ? "passed" : "inconclusive";
     reason = matched ? undefined : "PRESENTATION_EXPECTED_EVENTS_NOT_OBSERVED";
+    checks.push(...timingChecks);
     checks.push({
       id: prefix + ":video",
       status: "passed",

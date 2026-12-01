@@ -10,7 +10,7 @@
 | map.create | Create a new component directory with optional landscape/terrain/MapInfo edits before publication; real private dry-run |
 | map.capabilities | Backend availability, MapInfo writer scope, explicit creation/resize gaps |
 | map.inspect / map.validate | Complete eligible file manifest, known document roots, MapInfo integrity, Terrain dimension agreement |
-| map.archive.inspect | Native archive enumeration: names, locales/platforms, flags, sizes and times |
+| map.archive.inspect | Native archive enumeration and offline MapInfo diagnostics for the packed document |
 | map.import | Extract into a new directory, preserve entry metadata |
 | map.export | Export a committed map or authored local mod with the matching archive extension; reopen and compare every user entry name/locale/hash before publishing |
 | map.clone | Full native scenario copy into a new sibling directory; not a clean-map generator |
@@ -20,6 +20,15 @@
 | map.save / map.discard | Save/discard the complete staged byte group |
 
 All file paths stay inside SC2_UI_ROOT. Using a parent workspace containing separate `input`, `maps` and `output` directories allows import, clone and export without path escapes.
+
+`map.archive.inspect` returns the existing archive entry manifest alongside
+`mapInfo`. A `checked` v39 result includes the verified integrity hash, map
+dimensions, playable bounds, stored camera type and rectangle, player slots,
+start location IDs and serialized team information. A zero camera rectangle is
+the stored value. Legacy v31/v38 return `partial` with the fixed prefix.
+Other versions return `unsupported`. Damaged v39 metadata reports `invalid`.
+A missing neutral entry reports `absent`. A failed entry read reports
+`unavailable`. This is a read-only structural check of the archive on disk.
 
 After changing the landscape, `map.minimap.rebuild` replaces the default
 `Minimap.tga` through the same byte transaction coordinator. It defaults to a

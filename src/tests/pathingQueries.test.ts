@@ -35,6 +35,9 @@ test('native pathing observers preserve mismatches and missing/late evidence as 
  const good=await observePadQueries(c,host);assert.equal(good.complete,true);assert.deepEqual(good.checks.map(c=>c.id),['pathing:clear','pathing:occupied','pathing:connectedOccupied']);assert.ok(good.checks.every(c=>c.status==='passed'));
  p.units[1].life=3;const bad=await observePadQueries(c,host);assert.equal(bad.checks[0].status,'failed');assert.equal(bad.checks[1].status,'passed');
  const unsupported=await observePadQueries(c,{...host,state:()=> 'unsupported' as const});assert.equal(unsupported.complete,false);assert.ok(unsupported.checks.every(c=>c.status==='unsupported'));
+ assert.deepEqual(unsupported.checks[1].evidence?.points,{at:{x:10.5,y:35}});
+ assert.equal(unsupported.checks[1].evidence?.expected,false);
+ assert.equal(unsupported.checks[1].evidence?.observed,null);
  c.probe.timeout=1;const late=await observePadQueries(c,{...host,call:async()=>{await new Promise(r=>setTimeout(r,1050));return {content:[],structuredContent:p};}});assert.equal(late.complete,false);assert.ok(late.checks.every(c=>c.status==='inconclusive'));
 });
 

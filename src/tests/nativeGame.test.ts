@@ -74,6 +74,19 @@ test('new renderer and native UI arguments reach the retained upstream without b
  await f.bridge.call('game.ui.inspect',args);assert.deepEqual(f.calls[1].args,args);
 });
 
+test("hidden game tests accept an operator-configured installed executable", async (t) => {
+  const env: NodeJS.ProcessEnv = { SC2_GAME_ALLOW_LAUNCH: "1", SC2_GAME_EXE: "SC2_x64.exe" };
+  const fixtureGame = await fixture(t, env);
+  await assert.rejects(fixtureGame.bridge.attach("Map.SC2Map"), /GAME_EXE_INVALID/);
+  assert.equal(fixtureGame.calls.length, 0);
+  const binary = path.join(fixtureGame.root, "SC2_x64.exe");
+  await fs.writeFile(binary, "test fixture");
+  env.SC2_GAME_EXE = binary;
+  const configured = await fixture(t, env);
+  await configured.bridge.attach("Map.SC2Map");
+  assert.equal(configured.calls[0].args.exe, await fs.realpath(binary));
+});
+
 test('pinned private runtime checks complete manifest, code additions and binary overrides before launch',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-game-pin-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  const digest=(b:string)=>createHash('sha256').update(b).digest('hex');

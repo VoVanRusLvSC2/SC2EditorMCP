@@ -112,14 +112,22 @@ export function decodePadChannel(channel:PadChannel,body:Record<string,any>){
  });
 }
 
+export function describePathingQuery(query: PathingSpec, points: Record<string, PadPoint>) {
+  const { id, kind, expected } = query;
+  return {
+    id, kind, expected,
+    points: kind === 'passable' ? { at: points[query.at] } : { from: points[query.from], to: points[query.to] },
+    nativeFunction: kind === 'passable' ? 'PointPathingPassable' : 'PointPathingIsConnected',
+  };
+}
+
 /** Raw ground-point predicates, without inferring unit-footprint arrival or a cause. */
 export function decodePathingChannel(channel:PadChannel,body:Record<string,any>){
  const slots=decodeProbeSlots(channel,body);
  return (channel.pathing??[]).map((query,i)=>{
   const slot=1+channel.pads.length*2+i,carrier=slots.get(slot)!,observed=carrier.life===slot*2+2;
-  return {id:query.id,kind:query.kind,expected:query.expected,observed,matched:observed===query.expected,
-   points:query.kind==='passable'?{at:channel.points[query.at]}:{from:channel.points[query.from],to:channel.points[query.to]},
-   nativeFunction:query.kind==='passable'?'PointPathingPassable':'PointPathingIsConnected',carrier:{id:carrier.id,life:carrier.life},
+  return {...describePathingQuery(query,channel.points),observed,matched:observed===query.expected,
+   carrier:{id:carrier.id,life:carrier.life},
    scope:'Native ground-point predicate at one declared elapsed-game-time callback. Not a unit-footprint/facing test, movement arrival, full navigation rebuild, obstacle cause or a predicate on a later separate Game pass.'};
  });
 }
