@@ -6,6 +6,7 @@ struct ComponentDialogState {
   HWND active = nullptr, parent = nullptr;
   std::wstring token, mode, path, chosenPath, locale, initial, importPrefix, placementName;
   std::wstring regionListFingerprint, renameTarget;
+  std::wstring conditionSelection, conditionSnapshot;
   std::vector<std::wstring> importNames;
   std::vector<HANDLE> importSources;
   std::vector<HWND> before;
@@ -14,6 +15,7 @@ struct ComponentDialogState {
   bool manual = false;
   bool settingsConfigured = false;
   bool literalBinding = false;
+  bool presetBinding = false;
   int playerRow = -1;
   int regionShapeRow = -1;
   unsigned regionReadyPolls = 0;
@@ -57,8 +59,16 @@ struct ComponentCommand {
 static bool TriggerPickerMode(const std::wstring &mode) {
   return mode == L"trigger.action" || mode == L"trigger.event" || mode == L"trigger.condition";
 }
+static std::wstring SelectedCondition(HWND dialog) {
+  HWND list = Control(dialog, 147, L"SysListView32");
+  if (!list || SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) != 1) return L"";
+  int row = int(SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED));
+  if (row < 0) return L"";
+  return Cell(list, row, 0) + L"\x1e" + Cell(list, row, 1) + L"\x1e" + Cell(list, row, 2);
+}
 static bool CurrentTriggerAuthoringMode(const std::wstring &mode) {
-  return TriggerPickerMode(mode) || mode == L"trigger.real" || mode == L"trigger.choice_literal";
+  return TriggerPickerMode(mode) || mode == L"trigger.real" || mode == L"trigger.choice_literal" ||
+         mode == L"trigger.choice_preset";
 }
 static bool RegionSettingsMode(const std::wstring &mode) {
   return mode == L"settings.region" || mode == L"settings.region_shapes" || mode == L"settings.region_name";
@@ -553,6 +563,9 @@ static void ComponentFinish() {
   componentDialog.importPrefix.clear();
   componentDialog.deferred = false;
   componentDialog.literalBinding = false;
+  componentDialog.presetBinding = false;
+  componentDialog.conditionSelection.clear();
+  componentDialog.conditionSnapshot.clear();
   componentDialog.heightCommitSubmitted = false;
   componentDialog.active = nullptr;
   componentDialog.parent = nullptr;
@@ -745,7 +758,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       ComponentDialogWindow())
     ComponentInitial(root, 0, 0, 0);
   if (currentEditor && b->operation == 52 && (DataAddMode(componentDialog.mode) ||
-      componentDialog.mode == L"settings.region_shapes" || componentDialog.mode == L"settings.region_name" || componentDialog.literalBinding) &&
+      componentDialog.mode == L"settings.region_shapes" || componentDialog.mode == L"settings.region_name" ||
+      componentDialog.literalBinding || componentDialog.presetBinding) &&
       componentDialog.root == root && componentDialog.token == b->token && !componentDialog.opened &&
       GetTickCount64() <= componentDialog.expires && ComponentDialogWindow())
     ComponentInitial(root, 0, 0, 0);
@@ -760,7 +774,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
                    componentDialog.transition != 0);
   std::wstring mode = b->operation == 51 ? b->field : componentDialog.mode;
   const bool literalBinding = mode == L"trigger.choice_literal";
-  if (literalBinding) mode = L"trigger.choice";
+  const bool presetBinding = mode == L"trigger.choice_preset";
+  if (literalBinding || presetBinding) mode = L"trigger.choice";
   const auto spec = ComponentCommandFor(mode);
   if (!spec) {
     Fail(b, L"LIVE_COMPONENT_OPERATION_UNSUPPORTED");
@@ -1037,6 +1052,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.fileSubmitted = false;
     componentDialog.settingsConfigured = false;
     componentDialog.literalBinding = currentEditor && literalBinding;
+    componentDialog.presetBinding = currentEditor && presetBinding;
     componentDialog.playerRow = playerRow;
     componentDialog.regionShapeRow = regionShapeRow;
     componentDialog.regionListFingerprint = mode == L"settings.region_name" ? b->value : L"";
@@ -1047,7 +1063,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.opened = false;
     // The original Import dialog may enumerate its current directory before becoming visible.
     componentDialog.expires = GetTickCount64() + (mode == L"import.files" || DataAddMode(mode) ||
-        mode == L"settings.region_shapes" || mode == L"settings.region_name" || literalBinding ? 30000 : 5000);
+        mode == L"settings.region_shapes" || mode == L"settings.region_name" ||
+        literalBinding || presetBinding ? 30000 : 5000);
     componentDialog.input =
         SetWindowsHookExW(WH_GETMESSAGE, ComponentInput, nullptr, GetCurrentThreadId());
     componentDialog.timer = SetTimer(root, 0, 50, ComponentInitial);
@@ -1123,6 +1140,27 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     return;
   }
   auto fingerprint = ComponentDialogFingerprint(dialog);
+  if (!componentDialog.conditionSelection.empty()) {
+    if (b->operation == 58) {
+      Fail(b, L"LIVE_COMPONENT_DIALOG_NOT_READY");
+      return;
+    }
+    if (b->operation == 52 && !componentDialog.manual) {
+      if (SelectedCondition(dialog) != componentDialog.conditionSelection) {
+        Fail(b, L"LIVE_TRIGGER_CONDITION_SELECTION_CHANGED");
+        return;
+      }
+      // The selected row rebuilds the native parameter buttons asynchronously.
+      if (componentDialog.conditionSnapshot != fingerprint) {
+        componentDialog.conditionSnapshot = fingerprint;
+        Fail(b, L"LIVE_COMPONENT_DIALOG_NOT_READY");
+        return;
+      }
+      componentDialog.initial = fingerprint;
+      componentDialog.conditionSelection.clear();
+      componentDialog.conditionSnapshot.clear();
+    }
+  }
   if (b->operation == 52) {
     std::wstring out =
         L"{\"title\":" + Quote(Text(dialog)) + L",\"fingerprint\":" + Quote(fingerprint) +
@@ -1178,6 +1216,16 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
         ((field == L"source" && value == L"value") || (field == L"type" && value == L"Integer"));
     if (field != L"binding_value" && !configure) {
       Fail(b, L"LIVE_TRIGGER_LITERAL_BINDING_REQUIRED");
+      return;
+    }
+  }
+  if (componentDialog.presetBinding && (b->operation == 58 || b->operation == 59)) {
+    const std::wstring field = b->field, value = b->value;
+    const bool configure = b->operation == 59 &&
+        ((field == L"source" && value == L"preset") || (field == L"choices" && value == L"preset") ||
+         field == L"type");
+    if (field != L"preset" && !configure) {
+      Fail(b, L"LIVE_TRIGGER_PRESET_BINDING_REQUIRED");
       return;
     }
   }
@@ -1658,44 +1706,23 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     Result(b, L"{\"submitted\":true,\"retryMutation\":false,\"mapMutation\":\"unconfirmed\"}");
     return;
   }
-  if (mode == L"trigger.condition" && (b->operation == 59 || b->operation == 58)) {
-    // New Condition opens a configured Comparison directly, unlike the
-    // action/event catalog picker. Accept only the observed native default;
-    // arbitrary boolean functions need their own source/type selection flow.
-    HWND accept = Control(dialog, 11, L"Button");
-    if (componentDialog.parent || componentDialog.transition ||
-        Text(dialog) != L"Configure Condition" || std::wstring(b->field) != L"Comparison" ||
-        (b->value[0] && std::wstring(b->value) != L"General") ||
-        !Control(dialog, 455, L"SysTreeView32") || Text(Control(dialog, 152, L"Button")) != L"(" ||
-        Text(Control(dialog, 154, L"Button")) != L"Triggering unit" ||
-        Text(Control(dialog, 156, L"Button")) != L"==" ||
-        Text(Control(dialog, 158, L"Button")) != L"1" || !accept || Clean(Text(accept)) != L"OK" ||
-        !IsWindowEnabled(accept)) {
-      Fail(b, L"LIVE_TRIGGER_COMPARISON_DEFAULT_REQUIRED");
-      return;
-    }
-    if (b->operation == 59) {
-      Result(b, L"{\"optionsSet\":true,\"category\":\"General\",\"mapMutation\":false}");
-      return;
-    }
-    PostMessageW(accept, BM_CLICK, 0, 0);
-    Result(b, L"{\"submitted\":true,\"retryMutation\":false,\"mapMutation\":\"unconfirmed\"}");
-    return;
-  }
   if (TriggerPickerMode(mode) && b->operation == 59) {
     if (componentDialog.parent || componentDialog.transition ||
         Text(dialog) != TriggerPickerTitle(mode) || !b->field[0]) {
       Fail(b, L"LIVE_TRIGGER_ACTION_DIALOG_REQUIRED");
       return;
     }
-    HWND list = Control(dialog, 20, L"SysListView32");
+    const bool condition = mode == L"trigger.condition";
+    HWND list = Control(dialog, condition ? 147 : 20, L"SysListView32");
+    const auto category = condition && std::wstring(b->field) == L"Comparison" && std::wstring(b->value) == L"General"
+      ? L"Logic" : std::wstring(b->value);
     int count = list ? int(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0)) : -1, match = -1;
     if (count < 0 || count > 10000) {
       Fail(b, L"LIVE_TRIGGER_ACTION_LIST_UNAVAILABLE");
       return;
     }
     for (int row = 0; row < count; row++)
-      if (Cell(list, row, 0) == b->field && (!b->value[0] || Cell(list, row, 1) == b->value) &&
+      if (Cell(list, row, 0) == b->field && (category.empty() || Cell(list, row, 1) == category) &&
           Cell(list, row, 2) == (b->unit[0] ? std::wstring(b->unit) : L"Built-In")) {
         if (match >= 0) {
           Fail(b, L"LIVE_TRIGGER_ACTION_AMBIGUOUS");
@@ -1719,6 +1746,10 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       Fail(b, L"LIVE_TRIGGER_ACTION_SELECTION_UNCONFIRMED");
       return;
     }
+    if (condition) {
+      componentDialog.conditionSelection = SelectedCondition(dialog);
+      componentDialog.conditionSnapshot.clear();
+    }
     componentDialog.initial = ComponentDialogFingerprint(dialog);
     Result(b, L"{\"optionsSet\":true,\"category\":" + Quote(Cell(list, match, 1)) +
                   L",\"fingerprint\":" + Quote(componentDialog.initial) +
@@ -1735,7 +1766,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       Fail(b, L"LIVE_TRIGGER_ACTION_UNSUPPORTED");
       return;
     }
-    HWND list = Control(dialog, 20, L"SysListView32"), accept = GetDlgItem(dialog, 11);
+    HWND list = Control(dialog, mode == L"trigger.condition" ? 147 : 20, L"SysListView32"),
+         accept = GetDlgItem(dialog, 11);
     int selected = list ? int(SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED)) : -1;
     if (selected < 0 || SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) != 1 ||
         Cell(list, selected, 0) != b->field || Cell(list, selected, 1) != b->value ||

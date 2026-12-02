@@ -1,0 +1,138 @@
+[
+  {
+    "create": { "identifier": "RelayTimer" },
+    "variables": [
+      { "name": "RelayCount", "type": "int", "initial": { "kind": "literal", "type": "int", "value": 0 } }
+    ],
+    "functions": [
+      {
+        "name": "RelayInterval",
+        "kind": "Function",
+        "returnType": { "type": "fixed" },
+        "calls": [],
+        "returns": { "kind": "literal", "type": "fixed", "value": 3 }
+      },
+      {
+        "name": "OnRelayPeriod",
+        "kind": "Event",
+        "parameters": [{ "name": "seconds", "type": "fixed" }],
+        "calls": [
+          {
+            "kind": "Event",
+            "function": "TriggerAddEventTimePeriodic",
+            "args": {
+              "dur": { "kind": "parameter", "name": "seconds" },
+              "timeType": { "kind": "preset", "name": "game" }
+            }
+          }
+        ]
+      },
+      {
+        "name": "HasRelayBudget",
+        "kind": "Condition",
+        "parameters": [{ "name": "sent", "type": "int" }],
+        "calls": [],
+        "returns": {
+          "kind": "call",
+          "function": "Comparison",
+          "args": {
+            "val1": { "kind": "parameter", "name": "sent" },
+            "op": { "kind": "preset", "name": "lt" },
+            "val2": { "kind": "literal", "type": "int", "value": 3 }
+          }
+        }
+      },
+      {
+        "name": "SendRelaySignal",
+        "kind": "Action",
+        "parameters": [{ "name": "signalName", "type": "string" }],
+        "calls": [
+          {
+            "kind": "Action",
+            "function": "TriggerSendEvent",
+            "args": { "eventName": { "kind": "parameter", "name": "signalName" } }
+          }
+        ]
+      }
+    ],
+    "calls": [
+      {
+        "kind": "Event",
+        "function": "custom:OnRelayPeriod",
+        "args": { "seconds": { "kind": "call", "function": "custom:RelayInterval", "args": {} } }
+      },
+      {
+        "kind": "Condition",
+        "function": "custom:HasRelayBudget",
+        "args": { "sent": { "kind": "variable", "name": "RelayCount" } }
+      },
+      {
+        "kind": "Action",
+        "function": "SetVariable",
+        "args": {
+          "var": { "kind": "variable", "name": "RelayCount" },
+          "val": {
+            "kind": "call",
+            "function": "ArithmeticInt",
+            "args": {
+              "val1": { "kind": "variable", "name": "RelayCount" },
+              "op": { "kind": "preset", "name": "plus" },
+              "val2": { "kind": "literal", "type": "int", "value": 1 }
+            }
+          }
+        }
+      },
+      {
+        "kind": "Action",
+        "function": "custom:SendRelaySignal",
+        "args": { "signalName": { "kind": "literal", "type": "string", "value": "LiveRelayPulse" } }
+      }
+    ]
+  },
+  {
+    "create": { "identifier": "RelayReceiver" },
+    "functions": [
+      {
+        "name": "OnRelaySignal",
+        "kind": "Event",
+        "parameters": [{ "name": "signalName", "type": "string" }],
+        "calls": [
+          {
+            "kind": "Event",
+            "function": "TriggerAddEventGeneric",
+            "args": { "eventName": { "kind": "parameter", "name": "signalName" } }
+          }
+        ]
+      },
+      {
+        "name": "GrantRelayReward",
+        "kind": "Action",
+        "parameters": [{ "name": "amount", "type": "int" }],
+        "calls": [
+          {
+            "kind": "Action",
+            "function": "PlayerModifyPropertyInt",
+            "args": {
+              "p": { "kind": "literal", "type": "int", "value": 1 },
+              "prop": { "kind": "preset", "name": "Vespene" },
+              "operation": { "kind": "preset", "name": "Add" },
+              "val": { "kind": "parameter", "name": "amount" }
+            }
+          }
+        ]
+      }
+    ],
+    "calls": [
+      {
+        "kind": "Event",
+        "function": "custom:OnRelaySignal",
+        "args": { "signalName": { "kind": "literal", "type": "string", "value": "LiveRelayPulse" } }
+      },
+      {
+        "kind": "Action",
+        "function": "custom:GrantRelayReward",
+        "args": { "amount": { "kind": "literal", "type": "int", "value": 15 } }
+      }
+    ]
+  }
+]

@@ -56,8 +56,8 @@ workspaces on the configured volume. See [project tests](docs/PROJECT_TESTS.md).
   one-based `groupPath` selectors; `parameterPath` reaches existing expression
   containers for literal-leaf edits. Preserve both selectors through wrappers.
   Native condition commits can rebuild tree handles: compare graph structure,
-  order and labels, not handle persistence. `append_condition` currently creates
-  only the native default Comparison and returns `needs_parameters`. Configure
+  order and labels, not handle persistence. `append_condition` selects an exact
+  displayed built-in condition and returns `needs_parameters` for its defaults. Configure
   it with `live.trigger.bind`: compatible variable/function/preset/value sources
   come from `binding_options`. Exact origins disambiguate identical names.
   An enabled original type chooser can change type with `allowTypeReset=true`;
@@ -91,7 +91,9 @@ workspaces on the configured volume. See [project tests](docs/PROJECT_TESTS.md).
   edits finish, but prohibit automatic Save. A pending patch uses `patch_recover`,
   never another start. A distinct nativePendingId belongs to the underlying
   native recovery tool. Completed step cursors never replay; acknowledged append
-  adoption requires the exact observed insertion. No atomic Undo is claimed.
+  adoption requires the exact observed insertion. `groupHistory=true` enables
+  grouped Ctrl+Z/Ctrl+Y for condition-only patches in the current MCP session.
+  `live.trigger.patch_history` reports the last verified cursor.
   See `docs/LIVE_TRIGGER_PATCH.md`.
   Current map-local UI layouts use `live.ui.create/read/author` in the exact UI
   window. Existing compact `ui frame/property/anchor/remove/template` commands

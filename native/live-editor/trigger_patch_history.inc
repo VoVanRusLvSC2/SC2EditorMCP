@@ -1,0 +1,166 @@
+// Track a Trigger Editor patch from before its first native insertion.
+struct TriggerPatchHistoryLease {
+  HWND root = nullptr;
+  std::wstring title, token;
+  HHOOK input = nullptr, commands = nullptr;
+  ULONGLONG deadline = 0;
+  wchar_t direction = 0, queued = 0, held = 0;
+  bool armed = false, moving = false, dispatched = false;
+  std::wstring invalid;
+};
+static thread_local TriggerPatchHistoryLease triggerPatchHistory;
+
+static void DropTriggerPatchHistory() {
+  if (triggerPatchHistory.input) UnhookWindowsHookEx(triggerPatchHistory.input);
+  if (triggerPatchHistory.commands) UnhookWindowsHookEx(triggerPatchHistory.commands);
+  triggerPatchHistory = {};
+}
+
+static bool TriggerPatchHistoryCurrent() {
+  const auto &lease = triggerPatchHistory;
+  return lease.root && lease.invalid.empty() && GetTickCount64() < lease.deadline &&
+         IsWindow(lease.root) && PlacementTitle(Text(lease.root)) == lease.title;
+}
+
+static LRESULT CALLBACK TriggerPatchHistoryInput(int code, WPARAM remove, LPARAM pointer) {
+  auto &lease = triggerPatchHistory;
+  if (code == HC_ACTION && remove == PM_REMOVE && lease.root && TriggerPatchHistoryCurrent()) {
+    auto &message = *reinterpret_cast<MSG *>(pointer);
+    auto key = message.wParam;
+    if (message.message == WM_KEYUP && key == lease.held) lease.held = 0;
+    if (message.message == WM_KEYDOWN && (key == 'Z' || key == 'Y') &&
+        lease.armed && GetActiveWindow() == lease.root &&
+        GetAncestor(message.hwnd, GA_ROOT) == lease.root &&
+        IsWindowEnabled(lease.root) && !GetCapture() && !TriggerPendingUserInput(lease.root) &&
+        (GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_SHIFT) & 0x8000) &&
+        !(GetKeyState(VK_MENU) & 0x8000) && !(GetKeyState(VK_LWIN) & 0x8000) &&
+        !(GetKeyState(VK_RWIN) & 0x8000)) {
+      const auto focusClass = Class(GetFocus());
+      const bool textInput = focusClass == L"Edit" || focusClass == L"ComboBox" ||
+                             focusClass == L"ComboBoxEx32" || focusClass == L"Scintilla" ||
+                             focusClass == L"RichEdit20W" || focusClass == L"RICHEDIT50W";
+      if (!textInput && (key == lease.direction || key == lease.held || lease.moving || lease.queued)) {
+        if (!(message.lParam & 0x40000000)) {
+          if (!lease.moving && !lease.queued) lease.queued = static_cast<wchar_t>(key);
+          lease.held = static_cast<wchar_t>(key);
+        }
+        message.message = WM_NULL;
+        message.wParam = message.lParam = 0;
+        return CallNextHookEx(nullptr, code, remove, pointer);
+      }
+    }
+    // Outside text inputs retain the original behavior if a user interacts with
+    // the editor between commands. Identical menu labels cannot identify edits.
+    const bool keyInput = message.message == WM_KEYDOWN &&
+        key != VK_CONTROL && key != VK_SHIFT && key != VK_MENU &&
+        key != VK_LCONTROL && key != VK_RCONTROL && key != VK_LSHIFT && key != VK_RSHIFT;
+    if (keyInput || message.message == WM_SYSKEYDOWN || message.message == WM_LBUTTONDOWN ||
+        message.message == WM_RBUTTONDOWN || message.message == WM_MBUTTONDOWN ||
+        message.message == WM_NCLBUTTONDOWN || message.message == WM_NCRBUTTONDOWN)
+      lease.invalid = L"input_" + std::to_wstring(message.message);
+  }
+  return CallNextHookEx(nullptr, code, remove, pointer);
+}
+
+static LRESULT CALLBACK TriggerPatchHistoryCommands(int code, WPARAM sent, LPARAM pointer) {
+  auto &lease = triggerPatchHistory;
+  if (code == HC_ACTION && lease.armed && !lease.dispatched && lease.invalid.empty()) {
+    const auto &message = *reinterpret_cast<CWPSTRUCT *>(pointer);
+    // Control notifications are also sent by read-only tree selection. User
+    // input and other adapter operations are guarded at their entry points.
+    if (message.message == WM_COMMAND && !message.lParam)
+      lease.invalid = L"menu_" + std::to_wstring(LOWORD(message.wParam));
+  }
+  return CallNextHookEx(nullptr, code, sent, pointer);
+}
+
+static void ObserveTriggerPatchHistoryOperation(const LiveDataRequest *request) {
+  auto &lease = triggerPatchHistory;
+  if (!lease.armed || lease.dispatched || !lease.invalid.empty()) return;
+  const auto op = request->operation;
+  const std::wstring field = request->field;
+  if ((op == 50 && field != L"module") || op == 55 ||
+      (op == 69 && (field == L"preflight" || field == L"read")) ||
+      (op == kLiveHistoryMenu && field == L"inspect")) return;
+  lease.invalid = L"operation_" + std::to_wstring(op);
+}
+
+static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool currentEditor) {
+  const std::wstring action = request->field, token = request->token, value = request->value;
+  const auto title = PlacementTitle(Text(root));
+  auto &lease = triggerPatchHistory;
+  if (!currentEditor || request->pid != GetCurrentProcessId() || token.size() != 36 ||
+      title.rfind(L"Triggers - [", 0) != 0 || !IsWindow(root) ||
+      title != PlacementTitle(request->title) || request->unit[0] || request->expected[0]) {
+    Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_CONTEXT_CHANGED");
+    return;
+  }
+  if (action == L"track") {
+    if (TriggerPatchHistoryCurrent()) {
+      Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_LEASE_BUSY");
+      return;
+    }
+    DropTriggerPatchHistory();
+    if (!value.empty() || !IsWindowEnabled(root) || TriggerPendingUserInput(root)) {
+      Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_INPUT_PRESENT");
+      return;
+    }
+    lease.root = root;
+    lease.title = title;
+    lease.token = token;
+    lease.deadline = GetTickCount64() + 120000;
+    lease.input = SetWindowsHookExW(WH_GETMESSAGE, TriggerPatchHistoryInput, nullptr, GetCurrentThreadId());
+    lease.commands = SetWindowsHookExW(WH_CALLWNDPROC, TriggerPatchHistoryCommands, nullptr, GetCurrentThreadId());
+    if (!lease.input || !lease.commands) {
+      DropTriggerPatchHistory();
+      Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_HOOK_UNAVAILABLE");
+      return;
+    }
+    Result(request, L"{\"status\":\"tracking\"}");
+    return;
+  }
+  if (lease.root != root || lease.token != token) {
+    Result(request, L"{\"status\":\"inactive\"}");
+    return;
+  }
+  if (action == L"release") {
+    DropTriggerPatchHistory();
+    Result(request, L"{\"status\":\"inactive\"}");
+    return;
+  }
+  if (!TriggerPatchHistoryCurrent()) {
+    std::wstring code = L"LIVE_TRIGGER_PATCH_HISTORY_INPUT_CHANGED";
+    if (!lease.invalid.empty()) code += L": " + lease.invalid;
+    DropTriggerPatchHistory();
+    Fail(request, code.c_str());
+    return;
+  }
+  if (action == L"arm" && (value == L"undo" || value == L"redo")) {
+    lease.armed = true;
+    lease.moving = false;
+    lease.queued = 0;
+    lease.direction = value == L"undo" ? 'Z' : 'Y';
+    lease.deadline = GetTickCount64() + 6000;
+    Result(request, L"{\"status\":\"armed\"}");
+  } else if (action == L"poll" && value.empty()) {
+    const auto key = lease.queued;
+    lease.queued = 0;
+    if (key) lease.moving = true;
+    lease.deadline = GetTickCount64() + (lease.armed && !lease.moving ? 6000 : 120000);
+    Result(request, key == 'Z' ? L"{\"status\":\"armed\",\"action\":\"undo\"}" :
+                    key == 'Y' ? L"{\"status\":\"armed\",\"action\":\"redo\"}" :
+                    lease.armed ? L"{\"status\":\"armed\"}" : L"{\"status\":\"tracking\"}");
+  } else if (action == L"step" && lease.moving && IsWindowEnabled(root) &&
+             !TriggerPendingUserInput(root) && !GetCapture() &&
+             value == (lease.direction == 'Z' ? L"undo" : L"redo")) {
+    lease.dispatched = true;
+    const auto label = lease.direction == 'Z' ? L"Undo New Condition" : L"Redo New Condition";
+    bool submitted = Invoke(root, label);
+    lease.dispatched = false;
+    if (!submitted) {
+      Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");
+      return;
+    }
+    Result(request, L"{\"status\":\"submitted\"}");
+  } else Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_REQUEST_INVALID");
+}

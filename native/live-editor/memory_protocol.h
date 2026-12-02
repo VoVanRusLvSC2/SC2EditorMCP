@@ -17,6 +17,7 @@ constexpr unsigned kLiveHistoryMenu = 109;
 constexpr unsigned kLiveLightingAmbient = 110;
 constexpr unsigned kLiveRegionCreate = 111;
 constexpr unsigned kLiveDataShortcuts = 112;
+constexpr unsigned kLiveTriggerPatchHistory = 113;
 #ifndef SC2_LIVE_BUILD_TAG
 #define SC2_LIVE_BUILD_TAG "dev"
 #endif

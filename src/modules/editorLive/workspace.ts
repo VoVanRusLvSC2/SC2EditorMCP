@@ -180,10 +180,11 @@ export class EditorLiveWorkspace {
       } },
       triggers: this.triggers.capabilities(),
       triggerPatches: {
-        tools: ["live.trigger.patch", "live.trigger.patch_recover"],
+        tools: ["live.trigger.patch", "live.trigger.patch_history", "live.trigger.patch_recover"],
         scope:
           "Journalled compact native command sequences with one process lease; same-file Save only without pending validation",
         atomicUndo: false,
+        groupedShortcuts: "Opt-in, unsaved native condition insertions in the active MCP session",
         inflightReplay: false,
       },
       ui: this.ui.capabilities(),

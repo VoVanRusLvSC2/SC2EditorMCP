@@ -83,6 +83,12 @@ internal static partial class LiveEditor {
            !PortableRefreshEditor(w)) throw new Exception("LIVE_DATA_SHORTCUT_CONTEXT_CHANGED");
         return MemoryData.Call(hwnd,operation,args[6],args[7],args[8],args[9],args[10],currentEditor:true);
       }
+      if(operation==113) {
+        if(w==null||w.processId.ToString()!=args[2]||w.processStart!=args[3]||
+           w.title.Replace("*]","]")!=args[4].Replace("*]","]")||!w.title.StartsWith("Triggers - [")||
+           !PortableRefreshEditor(w)) throw new Exception("LIVE_TRIGGER_PATCH_HISTORY_CONTEXT_CHANGED");
+        return MemoryData.Call(hwnd,operation,args[6],args[7],args[8],args[9],args[10],currentEditor:true);
+      }
       bool regionalTerrain=operation==95||operation==96||operation==100||operation==101||operation==102||
                            operation==104||operation==106||operation==107;
       bool lighting=operation==110;
@@ -110,7 +116,8 @@ internal static partial class LiveEditor {
       if(regionCreate&&!PortableRefreshEditor(w)) throw new Exception("LIVE_REGION_BUILD_UNSUPPORTED");
       bool currentPlacement=(operation>=30&&operation<=39&&operation!=33&&operation!=34)||(operation>=43&&operation<=45);
       bool currentTrigger=operation==50||(w.title.StartsWith("Triggers - [")&&
-          ((operation>=51&&operation<=55)||operation==58||operation==59||operation==64||operation==66));
+          ((operation>=51&&operation<=55)||operation==58||operation==59||operation==64||operation==66||
+           (operation==69&&(args[7]=="preflight"||args[7]=="read"||args[7]=="create"||args[7]=="type"))));
       bool currentData=w.title.StartsWith("Data - [")&&(operation<=2||(operation>=40&&operation<=42)||operation==64||(operation>=91&&operation<=93));
       bool currentUi=w.title.StartsWith("UI - [")&&((operation>=51&&operation<=56)||(operation>=60&&operation<=62)||operation==64||operation==65);
       bool currentFiles=(w.title.StartsWith("Text - [")||w.title.StartsWith("Import - ["))&&

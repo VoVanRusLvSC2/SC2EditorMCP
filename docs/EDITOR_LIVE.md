@@ -423,13 +423,28 @@ The verifier compares structure, labels and sibling order; the Editor may
 rebuild/recycle all tree handles after creating a condition. Existing sibling
 changes and insertion in another branch still fail verification.
 
-`append_condition conditionName=Comparison useDefaults=true` creates the
-observed native default comparison through Configure Condition. It accepts
-`section=conditions`, or `section=actions groupPath=...` pointing to an existing
-If/Conditions group. It returns `needs_parameters`: the default comparison
-(Owner of Triggering unit == 1) is not the requested gameplay condition by
-itself. Other boolean functions and source/type selection are not implemented.
-Never repeat a successful or uncertain insertion just to configure it.
+`append_condition` selects the exact built-in name in the original Configure
+Condition dialog. Supply `conditionName`, `useDefaults=true` and an optional
+category. Use `section=conditions`, or use `section=actions` with `groupPath`
+for an existing If/Conditions branch. For the Conditions branch inside And,
+pass its guarded `groupPath`. The operation returns
+`needs_parameters` for native defaults. Use `live.trigger.binding_options`
+and `live.trigger.bind` to configure the inserted node. New self-contained
+libraries can include custom Boolean conditions and their callers. See the
+[timer and signal example](../examples/triggers/custom-gui-functions.json).
+
+On 98745, an owned open map accepted And, Not and Within Bounds as separate
+native insertions and Or inside And's Conditions branch. A single
+`live.trigger.patch` also inserted And, its nested Or, and Not in the same
+open map. It returned `needs_validation` for their defaults. With
+`groupHistory=true`, one Ctrl+Z removed all three insertions and one Ctrl+Y
+restored all three, including Or inside And. The adapter verified three native
+history steps in each direction without saving or reopening the archive.
+See [grouped keyboard history](LIVE_TRIGGER_PATCH.md#grouped-keyboard-history-for-condition-insertions).
+
+The same build set an Integer operand, listed compatible operator presets and
+changed `==` to `!=` in an existing Comparison. Native Save retained `1 != 0`
+in the generated Galaxy of the same archive.
 
 `parameters` accepts the same `groupPath` plus an optional `parameterPath`
 relative to the selected item's parameter root. This walks an existing nested

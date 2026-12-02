@@ -42,7 +42,10 @@ __pycache__/
 # Source publication: private inputs and compiled native helpers stay local
 /native/bin/
 /native/build-*/
-/examples/
+/examples/*
+!/examples/triggers/
+/examples/triggers/*
+!/examples/triggers/custom-gui-functions.json
 /src/tests/fixtures/
 /tests/terrain-surface/fixtures/
 

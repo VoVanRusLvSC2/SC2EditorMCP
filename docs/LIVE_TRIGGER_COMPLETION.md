@@ -41,7 +41,10 @@ complete the goal.
    Command patches now retain a shared cursor, stop on changed watched graphs,
    resume after acknowledged steps and can adopt a positively acknowledged append
    after proving its exact current insertion. Unknown commits/Saves never replay;
-   generic unknown-operation resolution and an atomic native Undo group remain open.
+   generic unknown-operation resolution remains open. On 98745 a single Ctrl+Z
+   and a single Ctrl+Y were verified for a condition-only patch, including a
+   nested insertion. The adapter checks each original action against the recorded
+   graph. Grouped shortcuts for mixed commands remain open.
 5. **Concise authoring:** common complex systems use high-level commands which
    produce ordinary editable GUI, rather than requiring many low-level calls.
    Existing typed library creation/income recipes remain. Rich variable/function
@@ -75,6 +78,18 @@ called function, then passed same-file Save/reopen/original compile. Saved
 `Triggers` bytes were identical; only the three existing name values changed
 in the English TriggerStrings, retaining their resource keys. This establishes
 reference identity for this fixture, not comprehensive use analysis of all maps.
+
+On 98745, `new_declaration` created a Trigger and Function in an existing folder
+of the same open map. `declaration_set` changed the function's return type to
+Integer, `append_action` added the stock Return node, and `bind` assigned 37 to
+its previously unset value. The native body displayed `General -Return 37`.
+The new declaration also released the previous condition package's keyboard
+binding before any grouped Undo could cross the new history entry.
+In a separate private fixture, the new trigger registered Map Initialization
+and waited 0.25 game seconds. Original Save retained that trigger and the
+function in the same archive, and a native compile of those saved sources
+reported zero compiler errors. All four archived Data files matched the fixture
+before the edits byte for byte.
 
 The 98745 relay fixture imported six reusable typed definitions directly in the
 current map, with a periodic custom Event and a named-signal Event. Original

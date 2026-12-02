@@ -71,7 +71,7 @@ export async function editParameterBinding(c: BindingRequest) {
         unit: randomUUID(),
         field: "declaration" in c ? "trigger.declaration"
           : c.source === "value" && typeof c.value === "number" && (!c.type || c.type === "Integer")
-            ? "trigger.choice_literal" : "trigger.choice",
+            ? "trigger.choice_literal" : c.source === "preset" ? "trigger.choice_preset" : "trigger.choice",
         token,
         expected:
           "declaration" in c

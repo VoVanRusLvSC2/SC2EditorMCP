@@ -33,6 +33,7 @@ try {
     "trigger_declaration.inc",
     "data_xml.inc",
     "data_shortcuts.inc",
+    "trigger_patch_history.inc",
     "catalog.inc",
     "memory_protocol.h",
     "memory_loader.cpp",

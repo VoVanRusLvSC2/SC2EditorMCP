@@ -278,6 +278,7 @@ const directCommands = new Set([
   "live.trigger.declaration_set",
   "live.trigger.new_declaration",
   "live.trigger.patch",
+  "live.trigger.patch_history",
   "live.trigger.patch_recover",
   "live.trigger.declaration_rename",
   "live.trigger.member_create",

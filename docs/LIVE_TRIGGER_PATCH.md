@@ -74,8 +74,22 @@ The process lease excludes other MCP clients during the sequence. Pending manual
 input is preserved; changes to watched graphs between steps stop the sequence.
 This does not claim a native whole-document revision ID or visibility into every
 unselected model reference. Signature changes can legitimately update callers
-and remain unvalidated. Native Undo remains per original handler: there is no
-atomic Undo group or automatic rollback of arbitrary user work.
+and remain unvalidated. Each original handler still owns its native history entry.
+
+## Grouped keyboard history for condition insertions
+
+Set `groupHistory=true` on a patch made entirely of `append_condition` commands
+with `saveOnComplete=false`. Once `groupedHistory.status` is `armed`, use Ctrl+Z
+in the Trigger Editor for the whole patch and Ctrl+Y to restore it. The adapter
+steps the original Editor's history, verifying the watched graph after each
+native action. A group can include conditions in multiple existing branches.
+`live.trigger.patch_history` reports the verified cursor and last result.
+
+The binding lives in the same MCP session and document. Other editor input or
+an intervening command can release it. Keep focus in the Trigger Editor's tree
+when using the shortcuts. After a mismatch, inspect the reported cursor and
+current graph. A native step may already have run before an unsuccessful
+readback. `action=stop` restores the ordinary keyboard behavior.
 
 ## Bounded native acceptance
 

@@ -5,6 +5,7 @@ import type { EditorLiveWorkspace } from "./workspace.js";
 import { registerMemoryTools } from "./memoryTools.js";
 import { triggerMemberCreateSchema, triggerMemberVerifySchema } from "./triggerMembers.js";
 import { triggerPatchSchema, triggerPatchRecoverSchema } from "./triggerPatch.js";
+import { triggerPatchHistorySchema } from "./triggerPatchHistory.js";
 import {
   triggerDeclarationSchema,
   triggerDeclarationSetSchema,
@@ -171,7 +172,7 @@ export function registerEditorLiveTools(
     "live.trigger.append_condition",
     {
       description:
-        "Append the native default Comparison through original New Condition / Configure Condition; conditionName=Comparison and useDefaults=true are required. This creation command supplies the native Comparison only; configure compatible variable/function/preset/value sources afterward with live.trigger.bind. Default section=conditions; use section=actions and groupPath for the If/Conditions branch of a nested control-flow action. groupPath accepts one-based child indexes or a compact path such as 1/1 and requires expectedDetailHash. Re-reads the complete affected tree, preserves existing order and accepts only one appended subtree. Returns needs_parameters for unverified defaults. Inspect/configure that same condition without repeating insertion. No save, copy, reopen, compilation or gameplay claim.",
+        "Append an exact built-in GUI condition displayed by the original Configure Condition dialog, such as Comparison, And, Or, Not or Within Bounds. Supply conditionName and useDefaults=true, with optional category to disambiguate. Use live.trigger.bind for compatible variable, function, preset and value sources. Default section=conditions; use section=actions and groupPath for an existing If/Conditions branch. groupPath accepts one-based child indexes or a compact path such as 1/1 and requires expectedDetailHash. Verifies a single appended subtree and preserves existing order; returns needs_parameters for native defaults. Save and compilation are separate.",
       inputSchema: triggerAppendConditionSchema,
     },
     async (a) => result(await live.triggers.appendCondition(a)),
@@ -207,10 +208,19 @@ export function registerEditorLiveTools(
     "live.trigger.patch",
     {
       description:
-        "Apply 1–64 compact native GUI edit commands to existing systems in the current document. Supply archive/windowId, default path, script and optional saveOnComplete. Lines use bind/set_integer/set_real/set_wait/set_periodic/append_action/append_event/append_condition/edit/move/declaration_set/declaration_rename/new_declaration/member_create with existing arguments; omit archive/windowId and all expected hashes inside the script. The adapter obtains fresh guards, keeps one process lease and journals each step before submission. Append aliases use as=Name, then itemIndex=@Name; itemIndex/actionIndex/eventIndex=last selects the last current sibling. All static tool arguments preflight before mutation; native targets and choices are checked against each evolving state. Defaults/type/signature changes retain needs_validation and prevent automatic Save. Other verified edits can save once to the same file. No map copy/reopen or atomic Undo guarantee. Keep patchId/pendingId; recover an interrupted sequence instead of repeating it.",
+        "Apply 1–64 compact native GUI edit commands to existing systems in the current document. Supply archive/windowId, default path, script and optional saveOnComplete. Lines use bind/set_integer/set_real/set_wait/set_periodic/append_action/append_event/append_condition/edit/move/declaration_set/declaration_rename/new_declaration/member_create with existing arguments; omit archive/windowId and all expected hashes inside the script. The adapter obtains fresh guards, keeps one process lease and journals each step before submission. Append aliases use as=Name, then itemIndex=@Name; itemIndex/actionIndex/eventIndex=last selects the last current sibling. All static tool arguments preflight before mutation; native targets and choices are checked against each evolving state. Defaults/type/signature changes retain needs_validation and prevent automatic Save. Other verified edits can save once to the same file. With groupHistory=true, a patch of unsaved condition insertions can use Ctrl+Z/Ctrl+Y for the verified sequence in the Trigger Editor for this MCP session. Keep patchId/pendingId; recover an interrupted sequence instead of repeating it.",
       inputSchema: triggerPatchSchema,
     },
     async (a) => result(await live.triggerPatches.start(a)),
+  );
+  server.registerTool(
+    "live.trigger.patch_history",
+    {
+      description:
+        "Inspect or stop the current MCP session's grouped native Trigger Editor shortcuts. Status includes the verified cursor and the last shortcut result. The binding ends on intervening editor input or an unverified native state.",
+      inputSchema: triggerPatchHistorySchema,
+    },
+    async (a) => result(await live.triggerPatches.configureHistory(a)),
   );
   server.registerTool(
     "live.trigger.patch_recover",

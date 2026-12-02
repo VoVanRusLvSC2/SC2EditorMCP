@@ -254,12 +254,16 @@ test("an insertion under another branch is not accepted or replayed", async (t) 
   assert.deepEqual(f.calls(), { calls: 1, commits: 1 });
 });
 
-test("conditions use original New Condition for both root and nested condition groups", async (t) => {
-  for (const nested of [false, true]) {
+test("exact built-in conditions use original New Condition in root and nested branches", async (t) => {
+  for (const [conditionName, nested] of [
+    ["Comparison", false],
+    ["And", true],
+    ["Within Bounds", false],
+  ] as const) {
     const f = await fixture(t);
     const result = await f.live.appendCondition({
       ...f.target,
-      conditionName: "Comparison",
+      conditionName,
       useDefaults: true,
       ...(nested
         ? ({ section: "actions", groupPath: "1/1", expectedDetailHash: "40" } as const)
@@ -268,6 +272,7 @@ test("conditions use original New Condition for both root and nested condition g
     assert.equal(result.status, "needs_parameters");
     assert.equal(f.mode(), "trigger.condition");
     assert.equal("createdCondition" in result && result.createdCondition, true);
+    assert.equal("conditionName" in result && result.conditionName, conditionName);
   }
 });
 

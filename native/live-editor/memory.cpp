@@ -392,6 +392,7 @@ static bool UnitAbilityListChange(const std::wstring &current, const std::wstrin
   return requested.size() < 4096;
 }
 #include "data_shortcuts.inc"
+#include "trigger_patch_history.inc"
 #include "ui_xml.inc"
 #include "catalog.inc"
 #include "terrain_region.inc"
@@ -609,11 +610,16 @@ static void CurrentHistoryMenu(LiveDataRequest* request, HWND root) {
 static void Execute(LiveDataRequest *b, HWND root) {
   const bool currentEditor = GetPropW(root, kLiveTerrainProfile) != nullptr;
   const unsigned operation = b->operation;
+  if (operation != kLiveTriggerPatchHistory) ObserveTriggerPatchHistoryOperation(b);
   if (currentEditor && operation == kLiveHistoryMenu) {
     CurrentHistoryMenu(b, root);
     return;
   }
   const auto currentTitle = currentEditor ? Text(root) : L"";
+  if (operation == kLiveTriggerPatchHistory) {
+    TriggerPatchHistoryCommand(b, root, currentEditor);
+    return;
+  }
   if (operation == kLiveDataShortcuts) {
     DataShortcutCommand(b, root, currentTitle.rfind(L"Data - [", 0) == 0);
     return;
@@ -633,7 +639,7 @@ static void Execute(LiveDataRequest *b, HWND root) {
        (componentDialog.mode == L"library.import" || componentDialog.mode == L"library.export")));
   const bool currentGui = currentTrigger &&
       ((operation == 51 && CurrentTriggerAuthoringMode(b->field)) ||
-       ((CurrentTriggerAuthoringMode(componentDialog.mode) || componentDialog.literalBinding) &&
+       ((CurrentTriggerAuthoringMode(componentDialog.mode) || componentDialog.literalBinding || componentDialog.presetBinding) &&
         ((operation >= 52 && operation <= 54) || operation == 58 || operation == 59)));
   const bool currentFiles = (currentTitle.rfind(L"Text - [", 0) == 0 || currentTitle.rfind(L"Import - [", 0) == 0) &&
       ((operation >= 50 && operation <= 54) || (operation >= 57 && operation <= 59) || operation == 64);
@@ -647,7 +653,9 @@ static void Execute(LiveDataRequest *b, HWND root) {
     if (operation == kLiveArchiveOpen && currentTitle == L"Terrain - StarCraft II Editor")
       CurrentArchiveOpen(b, root);
     else if ((operation == 50 && field == L"module") || (terrain && operation == 31 && field == L"module") ||
-        (currentTrigger && (operation == 50 || operation == 55 || operation == 66)))
+        (currentTrigger && (operation == 50 || operation == 55 || operation == 66 ||
+                            (operation == 69 && (field == L"preflight" || field == L"read" ||
+                                                 field == L"create" || field == L"type")))))
       ModuleInspectExecute(b, root);
     else if (!terrain)
       Fail(b, L"LIVE_MODULE_BUILD_OPERATION_UNSUPPORTED");

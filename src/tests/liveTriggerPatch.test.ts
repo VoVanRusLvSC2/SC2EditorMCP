@@ -58,6 +58,21 @@ test("one authoring block carries a GUI patch without JSON or explicit hashes", 
   );
 });
 
+test("grouped shortcuts preflight rejects saves and commands without a qualified history step", () => {
+  const [block] = compileAuthorScript(
+    "live trigger.patch archive=Current.SC2Map windowId=1 path=MAIN/Start groupHistory=true <<EDITS\nappend_condition conditionName=And useDefaults=true\nEDITS",
+    "stage",
+  );
+  assert.equal(block.args.groupHistory, true);
+  const script = String(block.args.script);
+  assert.equal(compileTriggerPatch({ ...base, groupHistory: true, script }).steps.length, 1);
+  assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true, script, saveOnComplete: true }),
+    /GROUP_HISTORY_REQUIRES_UNSAVED_CONDITION_INSERTIONS/);
+  assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true,
+    script: script + "\nappend_action action=wait seconds=1" }),
+    /GROUP_HISTORY_REQUIRES_UNSAVED_CONDITION_INSERTIONS/);
+});
+
 test("insertion adoption requires an exact finite duration and retained native flags", () => {
   const items = [
     { parent: -1, depth: 0, text: "Start", stateImage: 0 },

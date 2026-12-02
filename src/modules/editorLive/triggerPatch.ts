@@ -15,6 +15,7 @@ import {
   type Args,
 } from "./triggerPatchPlan.js";
 import { journal, history, readHistory, type PatchRecord } from "./triggerPatchJournal.js";
+import { TriggerPatchHistory, triggerPatchHistorySchema } from "./triggerPatchHistory.js";
 import {
   verifyUnrelated,
   observeAcknowledgedInsertion,
@@ -77,13 +78,16 @@ export class LiveTriggerPatches {
   busy = false;
   private closed = false;
   private active?: Promise<unknown>;
+  private readonly patchHistory: TriggerPatchHistory;
   constructor(
     private readonly root: string,
     private readonly triggers: LiveTriggers,
     private readonly document: Pick<LiveDocument, "status" | "save">,
     private readonly enter: <T>(fn: () => Promise<T>) => Promise<T>,
     private readonly blocked: () => boolean,
-  ) {}
+  ) {
+    this.patchHistory = new TriggerPatchHistory(triggers, (work) => this.run(work));
+  }
   private async run<T>(fn: () => Promise<T>) {
     if (this.closed || this.busy || this.blocked()) throw Error("LIVE_TRIGGER_PATCH_BUSY");
     this.busy = true;
@@ -120,6 +124,7 @@ export class LiveTriggerPatches {
     const a = triggerPatchSchema.parse(input),
       plan = compileTriggerPatch(a);
     return this.run(async () => {
+      await this.patchHistory.stop();
       const target = this.target(a),
         before = await this.triggers.snapshot({ ...target, paths: plan.paths });
       return withEditorSequenceLease(before.window, async () => {
@@ -147,8 +152,21 @@ export class LiveTriggerPatches {
           validation: [],
           status: "prepared",
         };
-        await journal.reserve(fresh.window, r);
-        return this.execute(target, r, fresh.window);
+        try {
+          if (a.groupHistory) await this.patchHistory.begin(r.id, target, r.paths, fresh);
+          await journal.reserve(fresh.window, r);
+          const result = await this.execute(target, r, fresh.window, a.groupHistory);
+          if (a.groupHistory && r.next === r.steps.length && !r.inflight &&
+              (r.status === "applied" || r.status === "needs_validation")) {
+            const groupedHistory = await this.patchHistory.finish(r.id, r.steps.length);
+            return { ...result, groupedHistory };
+          }
+          if (a.groupHistory) await this.patchHistory.stop();
+          return result;
+        } catch (error) {
+          if (a.groupHistory) await this.patchHistory.stop();
+          throw error;
+        }
       });
     });
   }
@@ -222,6 +240,7 @@ export class LiveTriggerPatches {
     target: { archive: string; windowId: string },
     r: PatchRecord,
     w: EditorWindow,
+    groupHistory = false,
   ) {
     try {
       for (; r.next < r.steps.length;) {
@@ -270,6 +289,9 @@ export class LiveTriggerPatches {
         r.next++;
         r.inflight = undefined;
         await this.checkpoint(r, w);
+        if (groupHistory) await this.patchHistory.record(r.id, r.graph,
+          receipt.status === "needs_parameters" && receipt.createdCondition === true &&
+          receipt.nativeTreeVerified === true);
       }
       if (r.validation.length) {
         r.status = "needs_validation";
@@ -377,6 +399,11 @@ export class LiveTriggerPatches {
   }
   async close() {
     this.closed = true;
-    await this.active;
+    try { await this.active; }
+    finally { await this.patchHistory.close(); }
+  }
+  configureHistory(input: z.input<typeof triggerPatchHistorySchema>) {
+    const a = triggerPatchHistorySchema.parse(input);
+    return this.patchHistory.configure(this.target(a), a.action);
   }
 }

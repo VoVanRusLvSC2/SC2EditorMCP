@@ -110,8 +110,9 @@ internal static class MemoryData {
     bool lighting = operation == 110 && currentEditor;
     bool regionCreate = operation == 111 && currentEditor;
     bool dataShortcuts = operation == 112 && currentEditor;
+    bool triggerPatchHistory = operation == 113 && currentEditor;
     if ((guiOpen ? payload.Length == 0 || payload.Length > 4096 : payload.Length != 0) ||
-        (!guiOpen && !historyMenu && !lighting && !regionCreate && !dataShortcuts && !regionalTerrain && operation > 6 && (operation<91||operation>93) && (operation<24||operation>26) && operation!=63 && operation!=64 && operation!=65 && operation!=66 && operation!=67 && operation!=68 && operation!=69 && (operation < 60 || operation > 62) && (operation < 50 || operation > 59) && (operation < 30 || operation > 39) && (operation < 40 || operation > 45)) || title.Length >= 1023 || unit.Length >= 128 || field.Length >= 128 ||
+        (!guiOpen && !historyMenu && !lighting && !regionCreate && !dataShortcuts && !triggerPatchHistory && !regionalTerrain && operation > 6 && (operation<91||operation>93) && (operation<24||operation>26) && operation!=63 && operation!=64 && operation!=65 && operation!=66 && operation!=67 && operation!=68 && operation!=69 && (operation < 60 || operation > 62) && (operation < 50 || operation > 59) && (operation < 30 || operation > 39) && (operation < 40 || operation > 45)) || title.Length >= 1023 || unit.Length >= 128 || field.Length >= 128 ||
         expected.Length >= 128 || value.Length >= 128 || token.Length >= 64)
       throw new Exception("LIVE_MEMORY_REQUEST_INVALID");
     var request =

@@ -28,6 +28,7 @@ export const triggerPatchSchema = triggerTargetSchema
     path: z.string().min(1).max(1024),
     script: z.string().min(1).max(16384),
     saveOnComplete: z.boolean().default(false),
+    groupHistory: z.boolean().default(false),
   })
   .strict();
 export const triggerPatchRecoverSchema = triggerTargetSchema
@@ -243,5 +244,7 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
     steps.push(step);
   }
   if (paths.size > 16) throw Error("LIVE_TRIGGER_PATCH_OWNER_BOUND");
+  if (a.groupHistory && (a.saveOnComplete || steps.some((step) => step.command !== "append_condition")))
+    throw Error("LIVE_TRIGGER_PATCH_GROUP_HISTORY_REQUIRES_UNSAVED_CONDITION_INSERTIONS");
   return { steps, paths: [...paths].sort(), future: [...future] };
 }

@@ -20,7 +20,7 @@ its fresh detail fingerprint. `groupPath=3/1/1/2` selects a nested action/body;
 `parameterPath=2/3` selects an existing expression's parameter container.
 Preserve both selectors through parameter discovery, configure and literal
 setters. Compound action insertion creates a subtree, not necessarily one row.
-`append_condition` currently creates only the native default Comparison and
+`append_condition` selects an exact built-in condition in the native chooser and
 returns `needs_parameters`; configure its native parameters afterward.
 Use `binding_options` then `bind` to select an exact compatible variable,
 function or preset name/origin, or a numeric value. Type changes require an
@@ -53,6 +53,8 @@ guards and retains a shared cursor. `saveOnComplete=true` saves the same file on
 without pending validation. Recover a pending patch by patchId, preserving any
 distinct nativePendingId for its own recovery tool. Never repeat a whole script
 because a reply or observation was lost. See `docs/LIVE_TRIGGER_PATCH.md`.
+For an unsaved condition-only patch, `groupHistory=true` enables Ctrl+Z and Ctrl+Y
+for the group in the same MCP session. Observe the cursor with `patch_history`.
 Inspect the returned native graph verification and preserve uncertain results
 without repeating import. Unit/Actor inspection and conversion guides below are
 only relevant when the request actually involves those systems or conversion.

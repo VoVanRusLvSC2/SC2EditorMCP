@@ -211,8 +211,8 @@ export const triggerAppendConditionSchema = triggerTargetSchema
     section: z.enum(["actions", "conditions"]).default("conditions"),
     groupPath: triggerChildPath.optional(),
     expectedDetailHash: z.string().regex(/^\d+$/).optional(),
-    conditionName: z.literal("Comparison"),
-    category: z.literal("General").optional(),
+    conditionName: z.string().trim().min(1).max(120),
+    category: z.string().trim().min(1).max(100).optional(),
     useDefaults: z.literal(true),
   })
   .strict()
@@ -1746,6 +1746,17 @@ export class LiveTriggers {
               manualInput: z.boolean(),
             })
             .parse(await this.desktop.command(w, 52, { token }));
+        const waitDialog = async () => {
+          for (let i = 0; i < 100; i++) {
+            try {
+              return await readDialog();
+            } catch (error) {
+              if (!String(error).includes("DIALOG_NOT_READY")) throw error;
+            }
+            await this.pause(100);
+          }
+          throw Error("LIVE_TRIGGER_ACTION_DIALOG_NOT_READY");
+        };
         try {
           z.object({ status: z.literal("pending") }).parse(
             await this.desktop.command(w, 51, {
@@ -1760,17 +1771,8 @@ export class LiveTriggers {
               token,
             }),
           );
-          let dialog: Awaited<ReturnType<typeof readDialog>> | undefined;
-          for (let i = 0; i < 100; i++) {
-            try {
-              dialog = await readDialog();
-              break;
-            } catch (error) {
-              if (!String(error).includes("DIALOG_NOT_READY")) throw error;
-            }
-            await this.pause(100);
-          }
-          if (!dialog || dialog.manualInput || dialog.fingerprint !== dialog.initial)
+          let dialog = await waitDialog();
+          if (dialog.manualInput || dialog.fingerprint !== dialog.initial)
             throw Error("LIVE_TRIGGER_ACTION_DIALOG_CHANGED");
           const selection = z.object({ optionsSet: z.literal(true), category: z.string() }).parse(
             await this.desktop.command(w, 59, {
@@ -1781,7 +1783,7 @@ export class LiveTriggers {
               ...(actionArgs?.origin ? { unit: actionArgs.origin } : {}),
             }),
           );
-          dialog = await readDialog();
+          dialog = conditionArgs ? await waitDialog() : await readDialog();
           if (dialog.manualInput || dialog.fingerprint !== dialog.initial)
             throw Error("LIVE_TRIGGER_ACTION_DIALOG_CHANGED");
           if ((await this.archive(target.archive)).sha256 !== archive.sha256)
