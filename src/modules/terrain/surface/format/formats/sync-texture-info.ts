@@ -3,7 +3,7 @@
  * NUL string profile is corroborated by the target MCP source, not by a native run here.
  */
 import { Cursor, Writer } from '../binary.js'
-import { gridCount, integer, countBytes, inputSize } from '../guards.js'
+import { gridCount, integer, inputSize } from '../guards.js'
 export const SYNC_TEXTURE_INFO_MAGIC = 'RTXT'
 export function readSyncTextureLayout(buf: Uint8Array) {
   inputSize(buf)

@@ -926,11 +926,10 @@ function fillNaturalWeights(
     weights[roles.road] = 15;
     return;
   }
-  let [base, other, mix] = groundScatter(roles, x, y, seed);
-  if (roles.base !== undefined && edge < 2.25) {
-    other = roles.road;
-    mix = trailShoulder(edge, x, y, seed);
-  }
+  const [base, scatterSlot, scatterWeight] = groundScatter(roles, x, y, seed);
+  const [other, mix] = roles.base !== undefined && edge < 2.25
+    ? [roles.road, trailShoulder(edge, x, y, seed)]
+    : [scatterSlot, scatterWeight];
   weights[base] = 15 - mix;
   weights[other] += mix;
 }

@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
+import console from "node:console";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import process from "node:process";
+import { fileURLToPath, URL } from "node:url";
 
 const revision = "95d1ff82b8e89fb0078c4b8e5e6622271b927b94";
 const checkout = process.argv[2];

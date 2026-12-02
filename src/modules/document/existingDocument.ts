@@ -100,6 +100,7 @@ const dependency = z
       .string()
       .min(1)
       .max(260)
+      // eslint-disable-next-line no-control-regex -- reject control characters in user input
       .regex(/^[^,\u0000-\u001f]+$/)
       .optional(),
   })
@@ -120,6 +121,7 @@ export const metadataApplySchema = z
               value: z
                 .string()
                 .max(2048)
+                // eslint-disable-next-line no-control-regex -- reject control characters in user input
                 .regex(/^[^\u0000-\u001f]*$/),
             })
             .strict(),

@@ -28,7 +28,7 @@ function fixture(
     stuckFlag?: boolean;
   } = {},
 ) {
-  let rows = [
+  const rows = [
     row("1", "0", 0, "MAIN"),
     row("2", "1", 1, "Budget = 0 <Integer>"),
     row("3", "1", 1, "Other"),

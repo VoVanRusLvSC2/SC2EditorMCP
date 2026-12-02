@@ -195,7 +195,7 @@ export function composeScene(
     );
   } catch (error) {
     if (!String(error).includes("IN_EXCLUSION")) throw error;
-    throw Error("SCENE_PLAZA_IN_EXCLUSION: move the scene bounds or use explicit landscape zones");
+    throw Error("SCENE_PLAZA_IN_EXCLUSION: move the scene bounds or use explicit landscape zones", { cause: error });
   }
   if (
     a.topology?.cliffs.some((c) =>

@@ -265,7 +265,9 @@ async function fixture(
           patchId: id,
           action: "release",
         });
-      } catch {}
+      } catch {
+        // The script may have already released the patch.
+      }
       await fs
         .unlink(
           path.join(

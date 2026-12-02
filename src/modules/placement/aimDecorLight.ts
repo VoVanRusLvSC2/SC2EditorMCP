@@ -38,10 +38,9 @@ export function aimedLightPoses(
     const fullTurn = 2 * Math.PI;
     const rotation = (((first + (sample * Math.PI) / 36) % fullTurn) + fullTurn) % fullTurn;
     let hit = level;
-    let position = near;
     for (let iteration = 0; iteration < 3; iteration++) {
       const [x, y] = transformPoint([hit.x, hit.y, 0], { rotation });
-      position = { x: aim.target.x - x, y: aim.target.y - y };
+      const position = { x: aim.target.x - x, y: aim.target.y - y };
       const bounds = surface.bounds;
       if (
         bounds &&

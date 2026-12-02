@@ -39,7 +39,7 @@ try {
   if (error.code !== "ENOENT") throw error;
   try {
     await fs.access(output);
-    throw Error("AI_BUTTON_OUTPUT_ALREADY_EXISTS");
+    throw Error("AI_BUTTON_OUTPUT_ALREADY_EXISTS", { cause: error });
   } catch (missing) {
     if (missing.code !== "ENOENT") throw missing;
   }

@@ -99,6 +99,7 @@ const mapOptions = [
 ] as const;
 export const liveCreateUnitData = z.object({
   id: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,47}$/),
+  // eslint-disable-next-line no-control-regex -- reject control characters in user input
   name: z.string().min(1).max(48).refine(name => name.trim().length > 0 && !/[|\u0000-\u001f]/.test(name)),
   race: z.enum(["Terran", "Protoss", "Zerg", "Neutral"]),
 }).strict();

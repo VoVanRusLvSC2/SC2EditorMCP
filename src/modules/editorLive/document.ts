@@ -41,6 +41,7 @@ export const documentMapVariantsSchema = documentTargetSchema.extend({
 }).strict().refine((value) => !value.patch || !!value.expectedSha256, "Adding a variant requires the current archive SHA-256");
 export const documentRegionRectangleSchema = documentTargetSchema.extend({
   archive: documentTargetSchema.shape.archive.refine(value => /\.SC2Map$/i.test(value), "Regions require the current map archive"),
+  // eslint-disable-next-line no-control-regex -- reject control characters in user input
   name: z.string().min(1).max(80).refine(name => name.trim().length > 0 && !/[\x00-\x1f]/.test(name)),
   expectedSha256: documentSaveSchema.shape.expectedSha256.optional(),
   patch: z.object({ bounds: liveRectangleBounds }).strict().optional(),

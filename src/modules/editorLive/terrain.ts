@@ -449,7 +449,7 @@ export class LiveTerrain {
         } catch (error) {
           const code = nativeTerrainError(error);
           if (code.startsWith(prefix) && /^(CONTEXT_CHANGED|INPUT_PRESENT|PROFILE_MISMATCH|STALE_POINT|HISTORY_BUSY|BRUSH_PRESET_UNAVAILABLE|BRUSH_PROFILE_MISMATCH|HISTORY_UNAVAILABLE|PALETTE_INVALID|PALETTE_CHANGED|OPERATION_INVALID|CLIFF_TYPE_CHANGED|LEVEL_UNAVAILABLE|SYMMETRY_ACTIVE|MATERIAL_CHANGED|TYPE_CHANGED)$/.test(code.slice(prefix.length)))
-            throw Error(code);
+            throw Error(code, { cause: error });
           return { ...target, status: "unknown" as const, error: code, saved: false, copiesCreated: 0,
             reopensMap: false, retryMutation: false, recovery: "Inspect the current document and native Edit history before issuing another stroke." };
         }

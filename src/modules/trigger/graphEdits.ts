@@ -8,6 +8,7 @@ const label = z
   .trim()
   .min(1)
   .max(160)
+  // eslint-disable-next-line no-control-regex -- reject control characters in user input
   .regex(/^[^\x00-\x1f]+$/);
 export const triggerGraphEditSchema = z
   .object({

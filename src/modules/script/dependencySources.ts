@@ -120,7 +120,7 @@ export async function galaxyDependencySources(
           if (manifestPath) {
             const read = await casc.readLimited(manifestPath, 256 * 1024);
             if (read.metadata.buildKey !== build.buildKey)
-              throw Error("GALAXY_TOOLKIT_CASC_BUILD_CHANGED");
+              throw Error("GALAXY_TOOLKIT_CASC_BUILD_CHANGED", { cause: error });
             for (const dependency of readDocumentInfo(read.bytes).dependencies)
               await addDeclaredLayer(dependency);
           } else {

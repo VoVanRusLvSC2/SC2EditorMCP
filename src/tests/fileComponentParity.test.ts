@@ -103,7 +103,7 @@ test("manifest entries change by source span and staged payload removals block s
   assert.match(saved, /\uFEFF<\?xml/);
   assert.match(
     saved,
-    /<!-- keep -->\r\n    <DataComponent Type="info" Extension="custom">DocumentInfo<\/DataComponent>/,
+    /<!-- keep -->\r\n {4}<DataComponent Type="info" Extension="custom">DocumentInfo<\/DataComponent>/,
   );
   assert.doesNotMatch(saved, /regi/);
   assert.equal((await f.read("Regions")).toString(), "<Regions/>");
