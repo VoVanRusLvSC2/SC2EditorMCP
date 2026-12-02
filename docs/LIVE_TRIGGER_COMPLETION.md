@@ -160,6 +160,15 @@ original dialogs. Native Save generated `return true` in the condition, a
 call inside the trigger's condition guard and a call to the custom event
 from the trigger initialization function. All four archived Data files
 matched the input fixture byte for byte.
+An original native compile of the saved map with those calls and the later
+Wait and Periodic Event timings reported zero compiler errors.
+
+The picker reader on 98745 found the exact `Global` origins of the custom
+condition and event. It also read built-in Wait and Comparison, paged a native
+Event list containing 109 entries, and inspected the Conditions group inside
+an If Then Else action. Original picker cancellation preserved the graph and
+the archive. Ordinary action, event and nested condition insertion still
+passed through the shared picker workflow.
 
 The 98745 relay fixture imported six reusable typed definitions directly in the
 current map, with a periodic custom Event and a named-signal Event. Original

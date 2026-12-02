@@ -43,6 +43,7 @@ import {
   triggerAppendActionSchema,
   triggerAppendEventSchema,
   triggerAppendConditionSchema,
+  triggerPickerSchema,
   triggerBindSchema,
   triggerBindingOptionsSchema,
   triggerGraphEditSchema,
@@ -176,6 +177,15 @@ export function registerEditorLiveTools(
       inputSchema: triggerAppendConditionSchema,
     },
     async (a) => result(await live.triggers.appendCondition(a)),
+  );
+  server.registerTool(
+    "live.trigger.picker_choices",
+    {
+      description:
+        "Read native choices available for an action, event or condition on an exact trigger path in the current document. Returns each displayed name, category and origin. Filter by query and page with nextOffset. Use groupPath and expectedDetailHash from live.trigger.details for a nested body; set section=actions for an If/Conditions branch. Opens and cancels the original chooser without selecting a row or editing the map. Opening the chooser is an Editor interaction and can release a previously armed patch shortcut.",
+      inputSchema: triggerPickerSchema,
+    },
+    async (a) => result(await live.triggers.pickerChoices(a)),
   );
   server.registerTool(
     "live.trigger.append_numeric",

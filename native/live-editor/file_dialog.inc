@@ -114,6 +114,46 @@ static const wchar_t *TriggerPickerTitle(const std::wstring &mode) {
          : mode == L"trigger.event"   ? L"Event"
                                       : L"Action";
 }
+static HWND TriggerPickerList(HWND dialog, const std::wstring &mode) {
+  return Control(dialog, mode == L"trigger.condition" ? 147 : 20, L"SysListView32");
+}
+static void ReadTriggerPickerChoices(LiveDataRequest *request, HWND list) {
+  wchar_t *end = nullptr;
+  const long offset = wcstol(request->unit, &end, 10);
+  if (!request->unit[0] || !end || *end || offset < 0 || offset > 10000) {
+    Fail(request, L"LIVE_TRIGGER_PICKER_OFFSET_INVALID"); return;
+  }
+  const int count = list ? int(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0)) : -1;
+  HWND header = list ? reinterpret_cast<HWND>(SendMessageW(list, LVM_GETHEADER, 0, 0)) : nullptr;
+  if (count < 0 || count > 10000 || !header || SendMessageW(header, HDM_GETITEMCOUNT, 0, 0) < 3) {
+    Fail(request, L"LIVE_TRIGGER_ACTION_LIST_UNAVAILABLE"); return;
+  }
+  const auto lower = [](std::wstring text) {
+    for (auto &character : text) character = towlower(character);
+    return text;
+  };
+  const auto query = lower(request->value);
+  const auto matches = [&](const std::wstring &text) { return lower(text).find(query) != std::wstring::npos; };
+  std::wstring rows;
+  int total = 0, returned = 0;
+  bool pageFull = false;
+  for (int row = 0; row < count; ++row) {
+    const auto name = Cell(list, row, 0), category = Cell(list, row, 1), origin = Cell(list, row, 2);
+    if (!query.empty() && !matches(name) && !matches(category) && !matches(origin)) continue;
+    if (total++ < offset || pageFull) continue;
+    const auto entry = L"{\"name\":" + Quote(name) + L",\"category\":" + Quote(category) +
+                       L",\"origin\":" + Quote(origin) + L"}";
+    if (rows.size() + entry.size() > 24000 || returned == 32) {
+      if (!returned) { Fail(request, L"LIVE_TRIGGER_PICKER_ENTRY_TOO_LARGE"); return; }
+      pageFull = true;
+      continue;
+    }
+    if (returned++) rows += L",";
+    rows += entry;
+  }
+  Result(request, L"{\"items\":[" + rows + L"],\"total\":" + std::to_wstring(total) +
+                 L",\"nextOffset\":" + (offset + returned < total ? std::to_wstring(offset + returned) : L"null") + L"}");
+}
 static const ComponentCommand *ComponentCommandFor(const std::wstring &mode) {
   static const ComponentCommand commands[] = {
       {L"library.export", L"Triggers", L"Export Library...", false},
@@ -1173,6 +1213,15 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       componentDialog.conditionSnapshot.clear();
     }
   }
+  if (b->operation == 52 && std::wstring(b->field) == L"picker_choices") {
+    if (!TriggerPickerMode(mode) || componentDialog.parent || componentDialog.transition ||
+        Text(dialog) != TriggerPickerTitle(mode) || componentDialog.manual ||
+        fingerprint != componentDialog.initial || fingerprint != b->expected) {
+      Fail(b, L"LIVE_TRIGGER_PICKER_DIALOG_CHANGED"); return;
+    }
+    ReadTriggerPickerChoices(b, TriggerPickerList(dialog, mode));
+    return;
+  }
   if (b->operation == 52) {
     std::wstring out =
         L"{\"title\":" + Quote(Text(dialog)) + L",\"fingerprint\":" + Quote(fingerprint) +
@@ -1725,7 +1774,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       return;
     }
     const bool condition = mode == L"trigger.condition";
-    HWND list = Control(dialog, condition ? 147 : 20, L"SysListView32");
+    HWND list = TriggerPickerList(dialog, mode);
     const auto category = condition && std::wstring(b->field) == L"Comparison" && std::wstring(b->value) == L"General"
       ? L"Logic" : std::wstring(b->value);
     int count = list ? int(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0)) : -1, match = -1;

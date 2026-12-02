@@ -425,6 +425,11 @@ changes and insertion in another branch still fail verification.
 
 `append_condition` selects the exact name in the original Configure Condition
 dialog. Supply `conditionName`, `useDefaults=true` and an optional category.
+Use `live.trigger.picker_choices` with `kind=action`, `event` or `condition` to
+read names, categories and origins available at the selected insertion point.
+`query` filters those three columns. Pass `nextOffset` as `offset` for the
+next page. For an existing nested group, pass `groupPath` and the current
+`expectedDetailHash`. The tool closes its own native picker after reading it.
 For a custom condition, add the exact `origin` shown by the picker. To attach
 a custom event, use `append_event event=definition_default` with its exact
 `eventName`, `origin` and `useDefaults=true`. Global definitions appeared as

@@ -226,6 +226,32 @@ export const triggerAppendConditionSchema = triggerTargetSchema
     if (value.groupPath?.length && !value.expectedDetailHash)
       ctx.addIssue({ code: "custom", message: "Nested insertion requires expectedDetailHash" });
   });
+const triggerPickerTitle = { action: "Action", event: "Event", condition: "Configure Condition" } as const;
+type TriggerPickerKind = keyof typeof triggerPickerTitle;
+export const triggerPickerSchema = triggerTargetSchema
+  .extend({
+    path: triggerRenameSchema.shape.path,
+    kind: z.enum(["action", "event", "condition"]),
+    section: triggerAppendConditionSchema.shape.section.unwrap().optional(),
+    groupPath: triggerChildPath.optional(),
+    expectedDetailHash: triggerAppendConditionSchema.shape.expectedDetailHash,
+    offset: z.number().int().min(0).max(10000).default(0),
+    query: z.string().trim().max(120).refine((value) => [...value].every((c) => c.charCodeAt(0) >= 32)).default(""),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.groupPath?.length && !value.expectedDetailHash)
+      ctx.addIssue({ code: "custom", message: "Nested picker inspection requires expectedDetailHash" });
+    if ((value.kind !== "condition" && value.section !== undefined) ||
+        (value.kind === "condition" && value.section === "actions" && !value.groupPath?.length) ||
+        (value.kind === "event" && value.groupPath?.length))
+      ctx.addIssue({ code: "custom", message: "Picker kind and target group must match" });
+  });
+const triggerPickerPage = z.object({
+  items: z.array(z.object({ name: z.string(), category: z.string(), origin: z.string() })).max(32),
+  total: z.number().int().min(0).max(10000),
+  nextOffset: z.number().int().min(1).max(10000).nullable(),
+});
 export const triggerSetPeriodicSchema = triggerTargetSchema
   .extend({
     path: triggerRenameSchema.shape.path,
@@ -477,6 +503,7 @@ export class LiveTriggers {
         "live.trigger.set_wait",
         "live.trigger.append_event",
         "live.trigger.append_condition",
+        "live.trigger.picker_choices",
         "live.trigger.binding_options",
         "live.trigger.bind",
         "live.trigger.edit",
@@ -1685,6 +1712,89 @@ export class LiveTriggers {
       args: triggerAppendConditionSchema.parse(input),
     });
   }
+  private async prepareTriggerPicker(w: EditorWindow, archive: { archive: string; sha256: string }, args: {
+    path: string;
+    kind: TriggerPickerKind;
+    section?: "actions" | "conditions";
+    groupPath?: number[];
+    expectedDetailHash?: string;
+  }) {
+    const section = args.kind === "condition" ? args.section ?? "conditions" : args.kind === "event" ? "events" : "actions";
+    const { left, trigger, detail, group } = await this.selectTrigger(
+      w, args.path, triggerSectionLabel[section], args.groupPath, args.expectedDetailHash,
+    );
+    assertTriggerContainer(group, !!args.groupPath?.length);
+    if (args.groupPath?.length && (["Conditions", "If"].includes(group.text) !== (args.kind === "condition")))
+      throw Error("LIVE_TRIGGER_CHILD_CONTAINER_KIND_MISMATCH");
+    const insertion = detail.items.filter((item) => item.parent === group.handle).at(-1) ?? group;
+    z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(w, 55, {
+      unit: "134", field: insertion.handle, expected: detail.fingerprint,
+    }));
+    if ((await this.archive(archive.archive)).sha256 !== archive.sha256)
+      throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
+    const token = randomUUID();
+    const dialog = z.object({
+      title: z.literal(triggerPickerTitle[args.kind]), fingerprint: z.string(),
+      initial: z.string(), manualInput: z.boolean(),
+    });
+    const read = async () => dialog.parse(await this.desktop.command(w, 52, { token }));
+    const wait = async () => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        try { return await read(); }
+        catch (error) {
+          if (!String(error).includes("DIALOG_NOT_READY")) throw error;
+        }
+        await this.pause(100);
+      }
+      throw Error("LIVE_TRIGGER_ACTION_DIALOG_NOT_READY");
+    };
+    const open = async () => {
+      z.object({ status: z.literal("pending") }).parse(await this.desktop.command(w, 51, {
+        unit: randomUUID(), field: `trigger.${args.kind}`, token,
+        expected: left.fingerprint + ":" + detail.fingerprint,
+        value: trigger.handle + ":" + insertion.handle,
+      }));
+      return wait();
+    };
+    const cancel = async () => {
+      const current = await read();
+      if (current.manualInput || current.fingerprint !== current.initial)
+        throw Error("LIVE_TRIGGER_ACTION_DIALOG_CHANGED");
+      z.object({ cancelRequested: z.literal(true) }).parse(await this.desktop.command(w, 54, {
+        token, expected: current.fingerprint,
+      }));
+    };
+    return { trigger, detail, group, token, open, read, wait, cancel };
+  }
+  async pickerChoices(input: z.input<typeof triggerPickerSchema>) {
+    return this.run(async () => {
+      const args = triggerPickerSchema.parse(input), archive = await this.archive(args.archive);
+      const target = { archive: archive.archive, windowId: args.windowId }, w = await this.window(target);
+      return withEditorLease(w, async () => {
+        const picker = await this.prepareTriggerPicker(w, archive, args);
+        let cancelRequested = false;
+        try {
+          const dialog = await picker.open();
+          if (dialog.manualInput || dialog.fingerprint !== dialog.initial)
+            throw Error("LIVE_TRIGGER_ACTION_DIALOG_CHANGED");
+          const page = triggerPickerPage.parse(await this.desktop.command(w, 52, {
+            token: picker.token, field: "picker_choices", value: args.query,
+            unit: String(args.offset), expected: dialog.fingerprint,
+          }));
+          cancelRequested = true;
+          await picker.cancel();
+          await this.window(target, w);
+          if ((await this.archive(target.archive)).sha256 !== archive.sha256)
+            throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
+          return { ...page, path: args.path, kind: args.kind, offset: args.offset,
+            detailFingerprint: picker.detail.fingerprint, mapMutation: false as const };
+        } catch (error) {
+          if (!cancelRequested) await picker.cancel().catch(() => undefined);
+          throw error;
+        }
+      });
+    });
+  }
   private async appendGuiItem(
     input:
       | { kind: "action"; args: z.infer<typeof triggerAppendActionSchema> }
@@ -1726,78 +1836,18 @@ export class LiveTriggers {
         : eventArgs
           ? eventArgs.event
           : actionArgs!.action;
-      const dialogTitle = conditionArgs ? "Configure Condition" : isEvent ? "Event" : "Action";
       const target = { archive: archive.archive, windowId: args.windowId },
         w = await this.window(target);
       return withEditorLease(w, async () => {
-        const { left, trigger, detail, group } = await this.selectTrigger(
-          w,
-          args.path,
-          conditionArgs
-            ? triggerSectionLabel[conditionArgs.section]
-            : isEvent
-              ? "Events"
-              : "Actions",
-          nesting?.groupPath,
-          nesting?.expectedDetailHash,
-        );
-        assertTriggerContainer(group, !!nesting?.groupPath?.length);
-        if (
-          nesting?.groupPath?.length &&
-          (conditionArgs
-            ? !["Conditions", "If"].includes(group.text)
-            : ["Conditions", "If"].includes(group.text))
-        )
-          throw Error("LIVE_TRIGGER_CHILD_CONTAINER_KIND_MISMATCH");
-        const insertion =
-          detail.items.filter((item) => item.parent === group.handle).at(-1) ?? group;
-        z.object({ selectionRequested: z.literal(true) }).parse(
-          await this.desktop.command(w, 55, {
-            unit: "134",
-            field: insertion.handle,
-            expected: detail.fingerprint,
-          }),
-        );
-        if ((await this.archive(target.archive)).sha256 !== archive.sha256)
-          throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
-        const token = randomUUID();
+        const { trigger, detail, group, token, open, read, wait, cancel } =
+          await this.prepareTriggerPicker(w, archive, {
+            path: args.path, kind: input.kind, section: conditionArgs?.section,
+            groupPath: nesting?.groupPath, expectedDetailHash: nesting?.expectedDetailHash,
+          });
         let commitAttempted = false,
           actionVerified = false;
-        const readDialog = async () =>
-          z
-            .object({
-              title: z.literal(dialogTitle),
-              fingerprint: z.string(),
-              initial: z.string(),
-              manualInput: z.boolean(),
-            })
-            .parse(await this.desktop.command(w, 52, { token }));
-        const waitDialog = async () => {
-          for (let i = 0; i < 100; i++) {
-            try {
-              return await readDialog();
-            } catch (error) {
-              if (!String(error).includes("DIALOG_NOT_READY")) throw error;
-            }
-            await this.pause(100);
-          }
-          throw Error("LIVE_TRIGGER_ACTION_DIALOG_NOT_READY");
-        };
         try {
-          z.object({ status: z.literal("pending") }).parse(
-            await this.desktop.command(w, 51, {
-              unit: randomUUID(),
-              field: conditionArgs
-                ? "trigger.condition"
-                : isEvent
-                  ? "trigger.event"
-                  : "trigger.action",
-              expected: left.fingerprint + ":" + detail.fingerprint,
-              value: trigger.handle + ":" + insertion.handle,
-              token,
-            }),
-          );
-          let dialog = await waitDialog();
+          let dialog = await open();
           if (dialog.manualInput || dialog.fingerprint !== dialog.initial)
             throw Error("LIVE_TRIGGER_ACTION_DIALOG_CHANGED");
           const selection = z.object({ optionsSet: z.literal(true), category: z.string() }).parse(
@@ -1809,7 +1859,7 @@ export class LiveTriggers {
               ...(origin ? { unit: origin } : {}),
             }),
           );
-          dialog = conditionArgs ? await waitDialog() : await readDialog();
+          dialog = conditionArgs ? await wait() : await read();
           if (dialog.manualInput || dialog.fingerprint !== dialog.initial)
             throw Error("LIVE_TRIGGER_ACTION_DIALOG_CHANGED");
           if ((await this.archive(target.archive)).sha256 !== archive.sha256)
@@ -1952,9 +2002,7 @@ export class LiveTriggers {
         } catch (error) {
           if (!commitAttempted) {
             try {
-              const dialog = await readDialog();
-              if (!dialog.manualInput && dialog.fingerprint === dialog.initial)
-                await this.desktop.command(w, 54, { token, expected: dialog.fingerprint });
+              await cancel();
             } catch {
               /* Leave manually edited and unrecognised dialogs untouched. */
             }

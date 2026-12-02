@@ -8,6 +8,7 @@ import {
 import {
   triggerAppendActionSchema,
   triggerAppendEventSchema,
+  triggerPickerSchema,
 } from "../modules/editorLive/triggers.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 
@@ -184,4 +185,13 @@ test("periodic events require a positive interval and generic events require exp
       .success,
     true,
   );
+});
+
+test("native picker inspection requires a guarded nested group and compatible kind", () => {
+  const base = { archive: "Current.SC2Map", windowId: "123", path: "MAIN/Start" };
+  assert.equal(triggerPickerSchema.parse({ ...base, kind: "event" }).offset, 0);
+  const nested = { ...base, kind: "condition", section: "actions", groupPath: "1/1" };
+  assert.equal(triggerPickerSchema.safeParse(nested).success, false);
+  assert.deepEqual(triggerPickerSchema.parse({ ...nested, expectedDetailHash: "5" }).groupPath, [1, 1]);
+  assert.equal(triggerPickerSchema.safeParse({ ...nested, kind: "event", expectedDetailHash: "5" }).success, false);
 });
