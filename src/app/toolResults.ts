@@ -354,13 +354,15 @@ export function compactResult(value: unknown) {
         issueCount: issues.length,
         issues: issues.slice(0, 8),
         ...(v.ownership ? { ownership: v.ownership } : {}),
-        ...(v.route ? {
-          route: v.route,
-          ...(v.outpost ? { outpost: v.outpost } : {}),
-          playableBounds: v.playableBounds,
-          dependencies: v.dependencies,
-          protectedObjects: v.protectedObjects,
-        } : {}),
+        ...(v.route
+          ? {
+              route: v.route,
+              ...(v.outpost ? { outpost: v.outpost } : {}),
+              playableBounds: v.playableBounds,
+              dependencies: v.dependencies,
+              protectedObjects: v.protectedObjects,
+            }
+          : {}),
         ...(v.atomicComponents ? { atomicComponents: v.atomicComponents } : {}),
         sourceIdentity:
           "Retained by the guarded plan; full hashes available from the detailed tool",
@@ -467,8 +469,21 @@ function compactGeneralResult(value: unknown) {
   }
   for (const key of keys) if (v[key] !== undefined) out[key] = v[key];
   if (v.kind === "tactical-scheme") {
-    for (const key of ["preview", "scheme", "survey", "previewSha256", "surveySha256", "sourcePlanId", "geometrySha256", "width", "height",
-      "routeCount", "featureCount", "placementCount", "symbolCount"])
+    for (const key of [
+      "preview",
+      "scheme",
+      "survey",
+      "previewSha256",
+      "surveySha256",
+      "sourcePlanId",
+      "geometrySha256",
+      "width",
+      "height",
+      "routeCount",
+      "featureCount",
+      "placementCount",
+      "symbolCount",
+    ])
       if (v[key] !== undefined) out[key] = v[key];
   }
   if (v.nativeCatalogVerified === true && Array.isArray(v.references))

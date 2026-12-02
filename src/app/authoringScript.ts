@@ -593,8 +593,13 @@ function argumentsOf(tokens: string[], tool = ""): Args {
       if (!/^@s[1-9]\d{0,3}\.sessionId$/.test(value))
         throw Error("AUTHOR_REFRESH_SESSION_REFERENCE_INVALID: " + value);
       parsed = { $from: value.slice(1) };
-    } else if ((tool === "live.undo" || tool === "live.redo") && key === "historyId" && value.startsWith("@")) {
-      if (!/^@s[1-9]\d{0,3}\.historyId$/.test(value)) throw Error("AUTHOR_LIVE_HISTORY_REFERENCE_INVALID: " + value);
+    } else if (
+      (tool === "live.undo" || tool === "live.redo") &&
+      key === "historyId" &&
+      value.startsWith("@")
+    ) {
+      if (!/^@s[1-9]\d{0,3}\.historyId$/.test(value))
+        throw Error("AUTHOR_LIVE_HISTORY_REFERENCE_INVALID: " + value);
       parsed = { $from: value.slice(1) };
     } else
       parsed =
@@ -1118,11 +1123,20 @@ function lifecycle(
   }
   if (command.tool === "data.card.check") return [first];
   if (mode === "plan") {
-    const inspectCurrentComponent = ["live.settings.options", "live.settings.player", "live.settings.variants",
-      "live.placement.region_rectangle", "live.placement.region_circle", "live.placement.region_diamond",
-      "live.placement.region_shapes",
-      "live.placement.regions", "live.placement.cameras", "live.placement.camera", "live.lighting.ambient"].includes(command.tool) &&
-      command.args.patch === undefined;
+    const inspectCurrentComponent =
+      [
+        "live.settings.options",
+        "live.settings.player",
+        "live.settings.variants",
+        "live.placement.region_rectangle",
+        "live.placement.region_circle",
+        "live.placement.region_diamond",
+        "live.placement.region_shapes",
+        "live.placement.regions",
+        "live.placement.cameras",
+        "live.placement.camera",
+        "live.lighting.ambient",
+      ].includes(command.tool) && command.args.patch === undefined;
     if (
       command.tool.startsWith("live.") &&
       !inspectCurrentComponent &&
@@ -1158,7 +1172,9 @@ function lifecycle(
     if (command.tool === "project.test.run" || command.tool === "project.test.cancel")
       throw new Error("AUTHOR_LIVE_REQUIRES_STAGE: test run/cancel is explicit; use stage mode");
     if (command.tool === "project.undo" || command.tool === "project.redo")
-      throw new Error("AUTHOR_HISTORY_REQUIRES_STAGE: use stage or save mode for history mutations");
+      throw new Error(
+        "AUTHOR_HISTORY_REQUIRES_STAGE: use stage or save mode for history mutations",
+      );
     if (command.args.dryRun === false) throw new Error("AUTHOR_PLAN_REQUIRES_DRY_RUN");
     return [first];
   }

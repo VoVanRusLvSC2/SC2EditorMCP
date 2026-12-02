@@ -71,13 +71,13 @@ export function registerCommandTools(
         section === "live"
           ? authoringGuide.liveQuickStart
           : section === "data"
-          ? {
-              format: authoringGuide.format,
-              modes: authoringGuide.modes,
-              ...authoringGuide.dataQuickStart,
-              examples: authoringGuide.examples.filter((e) => /^data (unit |spell )/.test(e)),
-            }
-          : authoringGuide,
+            ? {
+                format: authoringGuide.format,
+                modes: authoringGuide.modes,
+                ...authoringGuide.dataQuickStart,
+                examples: authoringGuide.examples.filter((e) => /^data (unit |spell )/.test(e)),
+              }
+            : authoringGuide,
       ),
   );
   server.registerTool(

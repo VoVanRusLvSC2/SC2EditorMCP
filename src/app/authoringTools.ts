@@ -22,7 +22,11 @@ import {
 } from "../modules/placement/decorPalette.js";
 import { DecorPrefabs, prefabSchema, assembleSchema } from "../modules/placement/decorPrefabs.js";
 import { siteSchema, siteZone } from "../modules/placement/sitePlanner.js";
-import { sceneSchema, designScene, protectSceneObjects } from "../modules/placement/scenePlanner.js";
+import {
+  sceneSchema,
+  designScene,
+  protectSceneObjects,
+} from "../modules/placement/scenePlanner.js";
 import { scenePng, sceneSurfaceReview } from "../modules/placement/sceneReview.js";
 import { decorFitSchema, planDecorGroup } from "../modules/placement/decorFit.js";
 import { PlacementDocument } from "../modules/placement/document.js";
@@ -34,29 +38,53 @@ export function registerAuthoringTools(
   project: Project,
   enabled: { script: boolean; terrain: boolean },
 ) {
-  server.registerTool("project.history", {
-    description: "List durable component revisions in this workspace. Use mode=draft to inspect the next Undo and Redo for unsaved text and binary groups in this MCP session. The revisionId identifies an entire group. Read-only.",
-    inputSchema: z.union([
-      z.object({ mode: z.literal("draft") }).strict(),
-      z.object({ mode: z.literal("saved").optional(), offset: z.number().int().nonnegative().default(0),
-        limit: z.number().int().min(1).max(100).default(20) }).strict(),
-    ]),
-    annotations: { readOnlyHint: true },
-  }, async (args) => result(args.mode === "draft" ? await project.workspace.draftHistory.inspect()
-    : await project.workspace.history.list(args.offset, args.limit)));
+  server.registerTool(
+    "project.history",
+    {
+      description:
+        "List durable component revisions in this workspace. Use mode=draft to inspect the next Undo and Redo for unsaved text and binary groups in this MCP session. The revisionId identifies an entire group. Read-only.",
+      inputSchema: z.union([
+        z.object({ mode: z.literal("draft") }).strict(),
+        z
+          .object({
+            mode: z.literal("saved").optional(),
+            offset: z.number().int().nonnegative().default(0),
+            limit: z.number().int().min(1).max(100).default(20),
+          })
+          .strict(),
+      ]),
+      annotations: { readOnlyHint: true },
+    },
+    async (args) =>
+      result(
+        args.mode === "draft"
+          ? await project.workspace.draftHistory.inspect()
+          : await project.workspace.history.list(args.offset, args.limit),
+      ),
+  );
   for (const direction of ["undo", "redo"] as const) {
-    server.registerTool(`project.${direction}`, {
-      description: `${direction === "undo" ? "Undo" : "Redo"} one complete workspace revision from project.history. The default restores committed component bytes. Use mode=draft with the current draft revisionId to restore staged content without writing files. Open SC2 archives use the live document workflow.`,
-      inputSchema: z.object({ revisionId: z.uuid(), mode: z.enum(["saved", "draft"]).optional() }).strict(),
-    }, async ({ revisionId, mode }) => result(mode === "draft"
-      ? await project.workspace.draftHistory.step(direction, revisionId)
-      : await project.workspace.history.step(direction, revisionId)));
+    server.registerTool(
+      `project.${direction}`,
+      {
+        description: `${direction === "undo" ? "Undo" : "Redo"} one complete workspace revision from project.history. The default restores committed component bytes. Use mode=draft with the current draft revisionId to restore staged content without writing files. Open SC2 archives use the live document workflow.`,
+        inputSchema: z
+          .object({ revisionId: z.uuid(), mode: z.enum(["saved", "draft"]).optional() })
+          .strict(),
+      },
+      async ({ revisionId, mode }) =>
+        result(
+          mode === "draft"
+            ? await project.workspace.draftHistory.step(direction, revisionId)
+            : await project.workspace.history.step(direction, revisionId),
+        ),
+    );
   }
   if (enabled.script) {
     server.registerTool(
       "project.toolkit.audit",
       {
-        description: "Compare offline Galaxy and layout diagnostics, and inspect local Trigger, Data, Text and Mod metadata including staged sources. Optional exact ID/name/key queries. Literal link matches are advisory. No native execution or writes.",
+        description:
+          "Compare offline Galaxy and layout diagnostics, and inspect local Trigger, Data, Text and Mod metadata including staged sources. Optional exact ID/name/key queries. Literal link matches are advisory. No native execution or writes.",
         inputSchema: toolkitAuditSchema,
         annotations: { readOnlyHint: true },
       },
@@ -147,7 +175,8 @@ export function registerAuthoringTools(
           "Plan a compact decor group on an existing map, especially loading bays, equipment groups and rooms beside traffic lanes. Survey the map and specify a worksite, reserved route strips with their full width, and slots with ordered Actor alternatives. Measures each exact M3 variation at placement scale and rotation. Rejects unmeasured assets, models that extend outside the site or over the route, unsuitable ground and intersecting group members. Use aimLight with a target point and a move allowance for spotlights; their native beam axes drive placement and rotation. Tries the next candidate for that slot. If any role lacks a fit, returns diagnostics and no plan. Use placement.apply (dryRun:false, stage:false) and map.export.",
         inputSchema: decorFitSchema,
       },
-      async (input) => result(await planDecorGroup(input, project.terrain, palette, project.placement)),
+      async (input) =>
+        result(await planDecorGroup(input, project.terrain, palette, project.placement)),
     );
     server.registerTool(
       "terrain.palette_preview",

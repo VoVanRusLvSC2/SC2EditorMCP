@@ -74,8 +74,13 @@ export function createProjectServer(project: Project) {
   }
   if (enabled("map")) registerMapTools(server, project.map);
   if (enabled("mission")) {
-    registerWorldTools(server, project.world, () => project.testing,
-      () => project.terrain, () => project.trigger);
+    registerWorldTools(
+      server,
+      project.world,
+      () => project.testing,
+      () => project.terrain,
+      () => project.trigger,
+    );
     registerMissionTools(server, project.mission, {
       tests: () => project.testing,
       editor: () => project.nativeGate.protect(project.nativeEditor),

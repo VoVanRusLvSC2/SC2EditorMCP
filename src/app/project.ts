@@ -109,7 +109,9 @@ export async function createProject(
         if (!(error instanceof Error) || error.message !== "CASC_INSTALL_BUILD_INFO_UNAVAILABLE")
           throw error;
       }
-      const catalogFiles = modkitAvailable() ? await (await services.modkit.port()).catalogFiles() : [];
+      const catalogFiles = modkitAvailable()
+        ? await (await services.modkit.port()).catalogFiles()
+        : [];
       services.data.nativeCatalogFiles = new Set([...implicitSc2CatalogFiles, ...catalogFiles]);
     })().then(
       () => {
@@ -223,14 +225,17 @@ export async function createProject(
     settings: () => new SettingsWorkspace(workspace),
     document: () => new DocumentWorkspace(workspace, services.casc),
     mission: () => new MissionWorkspace(workspace, worldProviders),
-    world: () => new WorldWorkspace(workspace, worldProviders, () => services.mapPreview.nativeMinimap),
+    world: () =>
+      new WorldWorkspace(workspace, worldProviders, () => services.mapPreview.nativeMinimap),
     ai: () => new AiWorkspace(workspace, aiSchema, services.data, services.browse),
     text: () => new TextWorkspace(workspace, textSchema),
     cutscene: () => new CutsceneWorkspace(workspace, cutsceneSchema),
     cutsceneAssets: () => new CutsceneAssetIndex(workspace.root),
     galaxyToolkit: () => new GalaxyToolkitRuntime(),
-    script: () => new ScriptWorkspace(workspace, undefined, services.galaxyToolkit,
-      (sources, entry) => galaxyDependencySources(workspace, services.casc, sources, entry)),
+    script: () =>
+      new ScriptWorkspace(workspace, undefined, services.galaxyToolkit, (sources, entry) =>
+        galaxyDependencySources(workspace, services.casc, sources, entry),
+      ),
     trigger: () => {
       const trigger = new TriggerWorkspace(
         workspace,
