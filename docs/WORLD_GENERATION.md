@@ -40,9 +40,17 @@ the route layout.
 The same footprint grades and paints the court and its drive, excludes cliff
 strokes and keeps unrelated decoration out of the approach. Required props use
 the reserved positions and are checked against resolved model geometry.
-`freightArchitecture` reports the fit and the placed groups. Archive
-verification checks the four props, the native base ramps and the drive width
-against native height and painted pathing before returning the map.
+`freightArchitecture` reports the fit and the placed groups.
+
+Ruined street blocks use a paved frontage, measured building slots and a
+native cliff at the back or shoulder. A short loading apron meets the turning
+verge, with a wreck or rubble on the upper level where the native crest fits
+the model. A compact block fits the center when a
+full street front would cover a route. The repair and transfer sectors expand
+along the yard's own street or through a shared junction. Relief, paving and
+decoration all use the same block outline. Archive verification checks required
+props, raised cliff cells, native base ramps and drive clearance before
+returning the map.
 
 ## Reference photo and detailed monochrome scheme
 

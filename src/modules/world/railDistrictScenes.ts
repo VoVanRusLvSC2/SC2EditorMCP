@@ -167,11 +167,7 @@ export function railDistrictScenes(
         const axis = { x: seg.from.x + along * seg.dx, y: seg.from.y + along * seg.dy };
         for (const offset of [-14, 14, -10, 10]) {
           const center = local(axis, heading, 0, offset);
-          const floor = footprint(center, heading, 7, 4.2);
-          if (
-            !floor ||
-            Math.min(center.x, center.y, spec.width - center.x, spec.height - center.y) < 12
-          )
+          if (Math.min(center.x, center.y, spec.width - center.x, spec.height - center.y) < 12)
             continue;
           if (
             (spec.cityRidges ?? []).some(
@@ -184,20 +180,27 @@ export function railDistrictScenes(
             ...selected.map((s) => Math.hypot(s.center.x - center.x, s.center.y - center.y)),
           );
           if (clearance < 16) continue;
-          yards.push({
-            center,
-            heading,
-            floor,
-            street: road.from + "/" + road.to,
-            score:
-              clearance +
-              0.2 * Math.min(40, center.x, center.y, spec.width - center.x, spec.height - center.y),
-          });
+          for (const [length, width] of [[7, 4.2], [6.15, 3.65], [5.4, 3.4]]) {
+            const floor = footprint(center, heading, length, width);
+            if (!floor) continue;
+            yards.push({
+              center,
+              heading,
+              floor,
+              length,
+              width,
+              street: road.from + "/" + road.to,
+              score: clearance + 0.2 * Math.min(40, center.x, center.y, spec.width - center.x, spec.height - center.y)
+                - 8 * (7 - length),
+            });
+            break;
+          }
         }
       }
   }
   let added = 0;
-  for (const yard of yards.sort((a, b) => b.score - a.score)) {
+  const fullCourts = yards.filter(yard => yard.length === 7);
+  for (const yard of (fullCourts.length ? fullCourts : yards).sort((a, b) => b.score - a.score)) {
     if (
       selected.some(
         (s) =>
@@ -218,8 +221,6 @@ export function railDistrictScenes(
     selected.push({
       ...yard,
       kind: added % 2 === 0 ? "workshop" : "freight",
-      length: 7,
-      width: 4.2,
       route: nearest.route,
       atCrossing: false,
       neutralStation: added === 0,

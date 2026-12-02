@@ -1,5 +1,5 @@
 import { buildFreightTerraces } from "./freightTerraces.js";
-import { freightSiteClearance } from "./freightArchitecture.js";
+import { freightPlanClearance } from "./freightArchitecture.js";
 import { writeTerrainShade } from "../terrain/surface/format/formats/vertex-color.js";
 import { compileRailways, railClearWidth, railDistance, railSegmentsNear } from "./railways.js";
 import { shapeRedstoneLavaArms } from "./redstoneLavaArms.js";
@@ -63,6 +63,7 @@ export function compileWorldSurface(
     throw Error("WORLD_UNRESOLVED_PALETTE");
   const { width, height } = spec;
   const freightYards = plan.freightArchitecture?.yards ?? [];
+  const freightBlocks = plan.freightArchitecture?.blocks ?? [];
   const railSegments = plan.railways?.flatMap(rail => rail.segments) ?? [];
   const railDistanceAt = (x: number, y: number, radius: number) => {
     const point = { x, y };
@@ -408,6 +409,10 @@ export function compileWorldSurface(
         heightAtPoint += laneWeight * (4 + .32 * smoothstep(share) - heightAtPoint);
         heightAtPoint += yardWeight * (4.32 - heightAtPoint);
       }
+      for (const block of freightBlocks) {
+        const weight = smoothstep((areaDistance(block.floor, { x, y }) + 1.8) / 1.8);
+        heightAtPoint += weight * (4.29 - heightAtPoint);
+      }
       if (railSegments.length) {
         const keepRelief = smoothstep((railDistanceAt(sx, sy, railClearWidth + 4) - railClearWidth) / 4);
         heightAtPoint = 4 + keepRelief * (heightAtPoint - 4);
@@ -638,7 +643,7 @@ export function compileWorldSurface(
     for (let y = 3; y < height - 3; y += 2) for (let x = 3; x < width - 3; x += 2) {
       const p = { x, y };
       if (areaDistance(area, p) < 0 || terrainLevel(x,y) !== 1 ||
-          freightSiteClearance(freightYards, p) < 3.2 ||
+          freightPlanClearance(plan.freightArchitecture, p) < 3.2 ||
           railDistanceAt(x,y,9) < 9 || distanceToRoutes(x,y,plan.routes) < 4 ||
           plan.zones.some(zone => Math.hypot(x-zone.center.x,y-zone.center.y) < 8) ||
           plan.defense?.bases.some(base => areaDistance(base.bounds,p) > -2 ||
@@ -649,6 +654,9 @@ export function compileWorldSurface(
       parameters:{level:2,cliffSet:Math.max(0,mainSet.cliffs.indexOf("TarsonisCliff1"))}});
   }
   const interchangeDecks = plan.interchanges?.flatMap(junction => junction.decks) ?? [];
+  for (const block of freightBlocks)
+    editNativeGeometry(state, { op: "cliff.paint", area: block.ledge,
+      parameters: { level:2, cliffSet:Math.max(0, mainSet.cliffs.indexOf("TarsonisCliff1")) } });
   for (const area of interchangeDecks)
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: {
       level: 2, cliffSet: Math.max(0, mainSet.cliffs.indexOf("TarsonisCliff1")),
@@ -1376,6 +1384,17 @@ export function compileWorldSurface(
     pocketPaint.push({ op: "texture.blend",
       area: { type: "circle", center: equipment, radius: 1.75 },
       texture: "TarsonisPlating", strength: .66, edgeBlend: .65 });
+  }
+  for (const block of freightBlocks) {
+    const midpoint = ([a, b]: Point2[]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    const front = midpoint(block.floor.points);
+    pocketPaint.push(
+      { op: "texture.blend", area: block.verge, texture: "TarsonisCracks", strength: .88, edgeBlend: .72 },
+      { op: "texture.blend", area: block.floor, texture: "TarsonisConcrete", strength: .98, edgeBlend: .85 },
+      { op: "texture.blend", area: block.ledge, texture: "TarsonisRubble", strength: .82, edgeBlend: 1.2 },
+      { op: "texture.blend", texture: "TarsonisPlating", strength: .78, edgeBlend: .65,
+        area: { type: "corridor", width: 3.2, points: [midpoint(block.verge.points), midpoint([front, block.center])] } },
+    );
   }
   // Finish the whole occupied deck, including the space between buildings and minerals.
   // Clip to the actual cliff outline so the yard does not spill onto the lower rubble.

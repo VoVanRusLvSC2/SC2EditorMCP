@@ -4,7 +4,7 @@ import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { fitTarsonisCanal } from "./tarsonisCanals.js";
 import { railClearWidth, railDistance } from "./railways.js";
-import { freightSiteClearance } from "./freightArchitecture.js";
+import { freightPlanClearance } from "./freightArchitecture.js";
 
 import { railDistrictScenes } from "./railDistrictScenes.js";
 
@@ -194,7 +194,7 @@ export function planTarsonisQuarters(spec: WorldSpec, layout: WorldLayout, pools
   const rails = layout.railways?.flatMap(rail => rail.segments) ?? [];
   const seed = seedFor(spec.seed, "flooded city blocks");
   const keepOut = (p: Point2) => railDistance(p, rails) < railClearWidth + 1.9 ||
-    freightSiteClearance(layout.freightArchitecture?.yards ?? [], p) < 1.9 ||
+    freightPlanClearance(layout.freightArchitecture, p) < 1.9 ||
     layout.routes.some(route => routeEdgeDistance(p, route) < 1.7) ||
     layout.zones.some(zone => Math.hypot(p.x - zone.center.x, p.y - zone.center.y) <
       (zone.landform && zone.landform !== "plain" ? 8 : zone.artRole ? 10 : 2.5)) ||

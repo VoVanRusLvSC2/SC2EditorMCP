@@ -132,3 +132,22 @@ test("dry cuts leave room for all three rail lines and both courts without chang
     assert.equal(structureLayout(spec, layout).dryCuts?.length, 3);
   }
 });
+
+test("the two Ashswitch layouts fit a central ruin and two blocks tied to the yards' streets", () => {
+  for (const seed of [812941, 812947]) {
+    const spec = resolveWorldSpec({ ...brief, seed });
+    const layout = planWorld(spec);
+    const { blocks, yards } = layout.freightArchitecture!;
+    assert.deepEqual(blocks.map(block => block.role), ["exchange", "repair", "transfer"]);
+    assert.ok(Math.hypot(blocks[0].center.x - spec.width / 2, blocks[0].center.y - spec.height / 2) < 33);
+    for (const block of blocks) {
+      assert.equal(block.props[0].actor, "KorhalBuildingWrecked");
+      assert.ok(block.ledge.points.every(point =>
+        layout.routes.every(street => routeEdgeDistance(point, street) >= 2.19) &&
+        layout.railways!.every(rail => railDistance(point, rail.segments) >= railClearWidth + 2.64)
+      ));
+      const yard = yards.find(site => site.role === block.role);
+      if (yard) assert.ok(block.street.split("/").some(node => yard.street.split("/").includes(node)));
+    }
+  }
+});

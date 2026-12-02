@@ -3,6 +3,7 @@ import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { planDefenseSkeleton } from "./defenseLayout.js";
 import type { MeasuredWorldRoute, WorldSpec } from "./plan.js";
 import { railClearWidth, railDistance, type RailRoute } from "./railways.js";
+import { freightBlockClearance, planFreightBlocks, type FreightBlock } from "./freightBlocks.js";
 
 type Road = MeasuredWorldRoute & { from: string; to: string; points: Point2[] };
 type Area<T extends TerrainArea["type"]> = Extract<TerrainArea, { type: T }>;
@@ -179,6 +180,7 @@ export function planFreightArchitecture(
   if (!winner) throw Error("WORLD_FREIGHT_ARCHITECTURE_NO_LAYOUT");
   return {
     yards: winner,
+    blocks: planFreightBlocks(spec, roads, rails, bases, obstacles, markers, winner),
     candidates: { repair: candidates.repair.length, transfer: candidates.transfer.length },
     bases: baseAccess.map(base => ({
       ...base, gates: base.gates.map(({top,landing,street}) => ({ top, landing, street: street!.from + "/" + street!.to })),
@@ -189,4 +191,8 @@ export function planFreightArchitecture(
 /** Unifies the terrain, landmark and incidental dressers' protected site boundaries. */
 export function freightSiteClearance(yards: readonly FreightYard[], point: Point2) {
   return Math.min(...yards.map(yard => -Math.max(areaDistance(yard.floor, point), areaDistance(yard.approach, point))));
+}
+
+export function freightPlanClearance(plan: { yards: FreightYard[]; blocks: FreightBlock[] } | undefined, point: Point2) {
+  return plan ? Math.min(freightSiteClearance(plan.yards, point), freightBlockClearance(plan.blocks, point)) : Infinity;
 }

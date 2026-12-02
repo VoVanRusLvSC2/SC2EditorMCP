@@ -6,7 +6,7 @@ import { insidePlayableBounds, routeEdgeDistance } from "./plan.js";
 import type { Structures } from "./structures.js";
 import { tarsonisOpenCrossings } from "./tarsonisDressing.js";
 import { railDistance } from "./railways.js";
-import { freightSiteClearance } from "./freightArchitecture.js";
+import { freightPlanClearance } from "./freightArchitecture.js";
 
 type State = Parameters<typeof editNativeGeometry>[0];
 const directions = { north: [0, 1], east: [1, 0], south: [0, -1], west: [-1, 0] } as const;
@@ -101,7 +101,7 @@ export function buildFreightTerraces(
             b.gates.some((g) => Math.hypot(p.x - g.center.x, p.y - g.center.y) < 9),
         ) &&
         !layout.interchanges?.some((j) => j.decks.some((a) => areaDistance(a, p) > -3)) &&
-        freightSiteClearance(layout.freightArchitecture?.yards ?? [], p) > 2.8 &&
+        freightPlanClearance(layout.freightArchitecture, p) > 2.8 &&
         !structures.pools.some((c) => areaDistance(c.outline ?? c.bounds, p) > -1) &&
         !structures.railScenes.some((s) => s.neutralStation && areaDistance(s.floor, p) > -2) &&
         !result.some((s) => Math.hypot(s.ramp.x - p.x, s.ramp.y - p.y) < 15);

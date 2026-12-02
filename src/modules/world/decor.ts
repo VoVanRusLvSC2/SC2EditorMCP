@@ -1,11 +1,11 @@
 import { railDistrictEnsemble } from "./railDistrictScenes.js";
-import { freightSiteClearance, type FreightYard } from "./freightArchitecture.js";
+import { freightPlanClearance, type FreightYard } from "./freightArchitecture.js";
 import { tarsonisDressing, tarsonisRuinGroups, tarsonisRuinedFrontages, tarsonisRailTerminals, tarsonisBaseApproaches, tarsonisQuarterProps, tarsonisBankProps, tarsonisCornerBlockProps, tarsonisOpenCrossings } from "./tarsonisDressing.js";
 import { railClearWidth, railDistance } from "./railways.js";
 import { agriaRoadWoodland, farmMarginDetails, regionalFronts } from "./regionalFronts.js";
 import type { DecorPalette } from "../placement/decorPalette.js";
 import type { PlacementObject } from "../placement/types.js";
-import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, gridAreaRows, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import { fittedPanel, riverDepth, roomDistance, type Structures } from "./structures.js";
 import { readDoodadDescriptions } from "../browse/doodadDescriptions.js";
@@ -81,6 +81,7 @@ export async function worldDecor(
   const placements: PlacementObject[] = [];
   const tarsonisClearings = spec.railInterchanges ? tarsonisOpenCrossings(plan) : [];
   const freightYards = plan.freightArchitecture?.yards ?? [];
+  const freightBlocks = plan.freightArchitecture?.blocks ?? [];
   const used = [...reserved, ...tarsonisClearings];
   const railSegments = plan.railways?.flatMap(route => route.segments) ?? [];
   const railBlocks = (point: { x: number; y: number }, radius: number) =>
@@ -139,10 +140,13 @@ export async function worldDecor(
   const junctionRoads = junction && plan.routes.map(road => road.from === junction || road.to === junction
     ? ruralRouteProfile(road, junction) : road);
   const crestBudget = Math.round((spec.decorTarget ?? 0) * .16);
-  const appendLandscape = async (props: (Omit<MarsaraProp, "role"> & {role: string})[], limit: number, yard?: FreightYard) => {
+  let sitingRejection = "";
+  const appendLandscape = async (props: (Omit<MarsaraProp, "role"> & {role: string})[], limit: number,
+                                  site?: Pick<FreightYard, "floor"> & Partial<Pick<FreightYard, "approach">>) => {
     let placed = 0;
     for (const prop of props) {
       if (placed >= limit) break;
+      sitingRejection = "actor unavailable or outside decor budget";
       if (campaign && !scenicTypes.has(prop.actor) && scenicTypes.size >= campaign.decorBudget.max) continue;
       if (prop.role === "grove" && ["MarSaraConcrete", "MarSaraPanels"].includes(dominantMaterial(surface, prop.x, prop.y) ?? "")) continue;
       if (prop.actor === "RedstoneTree" && (redstoneDetails["tree"] ?? 0) >= (spec.decorTarget ?? 0) * .11) continue;
@@ -160,12 +164,12 @@ export async function worldDecor(
       const jungleCanopy = prop.role.startsWith("jungle-canopy");
       const frontage = prop.role === "tarsonis-frontage";
       const cityWoodland = prop.role === "tarsonis-rim-woodland";
-      const quarter = !!yard || prop.role === "tarsonis-quarter" || prop.role === "tarsonis-corner-block";
+      const quarter = !!site || prop.role === "tarsonis-quarter" || prop.role === "tarsonis-corner-block";
       const orientedFootprint = frontage || quarter;
       const ruin = prop.role === "tarsonis-ruin";
       const tarsonisStructure = orientedFootprint || ruin || prop.role === "tarsonis-portal" || prop.role === "tarsonis-approach";
       const natural = tarsonisStructure || cityWoodland || prop.role === "tarsonis-district" || (jungle && !jungleScene) || woodland || redstone || (agria && prop.role !== "agria-crop");
-      if (natural && !yard) {
+      if (natural && !site) {
         let variants = availableVariants.get(prop.actor);
         if (!variants) {
           variants = modelVariationIndices(model.variants);
@@ -197,13 +201,14 @@ export async function worldDecor(
         : Math.max(jungle || agria || woodland ? .48 : shorelineDetail ? .43 : .52,
           prop.scale * Math.hypot(width, depth) * (junctionGrove ? .10 : islandRock ? .31 : plantingFootprint));
       const { x, y } = prop;
-      if (!yard && freightSiteClearance(freightYards, prop) < radius + .5) continue;
+      if (!site && freightPlanClearance(plan.freightArchitecture, prop) < radius + .5) continue;
       if (prop.role !== "agria-crop" && inFarmPlot(x, y, radius)) continue;
       const points = [{ x, y }, { x: x + radius, y }, { x: x - radius, y }, { x, y: y + radius }, { x, y: y - radius }];
       const clearance = (junctionGrove || junctionUnderstory) && junctionRoads
         ? Math.min(...junctionRoads.map(route => routeEdgeDistance(prop, route)))
         : tarsonisStructure || jungle || prop.role === "agria-homestead" || prop.role === "redstone-drainage" || shorelineDetail
         ? Math.min(...plan.routes.map(route => routeEdgeDistance(prop, route))) : marsaraRouteClearance(prop, routes);
+      sitingRejection = "footprint";
       if (orientedFootprint) {
         const footprint = [];
         const cos = Math.cos(prop.rotation), sin = Math.sin(prop.rotation);
@@ -215,20 +220,22 @@ export async function worldDecor(
             footprint.push(point);
         }
         if (footprint.some(p => railBlocks(p, 1.2) ||
-            yard && (areaDistance(yard.floor, p) < 0 || areaDistance(yard.approach, p) >= 0) ||
-            !yard && freightSiteClearance(freightYards, p) < .35 ||
+            site && (areaDistance(site.floor, p) < 0 || site.approach && areaDistance(site.approach, p) >= 0) ||
+            !site && freightPlanClearance(plan.freightArchitecture, p) < .35 ||
             quarter && (p.x < 1 || p.y < 1 || p.x > spec.width - 1 || p.y > spec.height - 1 ||
               riverDepth(p.x, p.y, structures) > .12) ||
             plan.routes.some(route => routeEdgeDistance(p, route) < 1.35) ||
             plan.defense?.bases.some(base => areaDistance(base.bounds, p) > -2.5))) continue;
       }
+      const overlap = used.find(p => Math.hypot(p.x - x, p.y - y) < p.radius + radius);
+      sitingRejection = overlap ? "occupied near " + JSON.stringify(overlap) : "clearance or hidden terrain";
       if ((!orientedFootprint && (clearance < radius + .48 || railBlocks(prop, radius))) ||
           ruin && plan.defense?.bases.some(base => areaDistance(base.bounds, prop) > -radius - 2) ||
           !jungleScene && jungleSiteClearance(jungleSites, prop) < radius ||
           !jungleScene && jungleStonework && stoneworkClearance(jungleStonework, prop) < radius ||
           !jungleScene && jungleWaterworks && waterworksClearance(jungleWaterworks, prop) < radius ||
           plan.zones.some(z => Math.hypot(z.center.x - x, z.center.y - y) < radius + 3.5) ||
-          used.some(p => Math.hypot(p.x - x, p.y - y) < p.radius + radius) ||
+          overlap ||
           structures.facility.spaces.some(space => facilitySpaceDistance(space, prop) > -radius) ||
           structures.facility.passages.some(pass => facilityPassageDistance(pass, prop) < radius) ||
           structures.perimeter.some(edge => perimeterBlocks(edge, prop, radius)) ||
@@ -248,6 +255,7 @@ export async function worldDecor(
       const rootedTree = cityWoodland || jungleCanopy || woodlandTree || prop.actor === "AgriaTree" &&
         ["agria-slope-belt", "agria-crest-grove", "agria-road-woodland"].includes(prop.role);
       const maxSlope = rootedTree || orientedFootprint ? .53 : shorelineDetail ? .47 : ruin ? .44 : .33;
+      sitingRejection = "slope or elevation change";
       if (ground.slope > maxSlope || points.some(p => {
         if (frontage && (p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1))
           return false;
@@ -282,6 +290,39 @@ export async function worldDecor(
       if (placements.length === before) throw Error("WORLD_FREIGHT_YARD_MEMBER_REJECTED: " + yard.role + "/" + prop.actor);
     }
     builtFreightYards.push({ role: yard.role, center: yard.center, street: yard.street, base: yard.base,
+      members: placements.slice(first).map(({ catalogId, position, rotation, variation }) => ({ catalogId, position, rotation, variation })) });
+  }
+  const builtFreightBlocks = [];
+  for (const block of freightBlocks) {
+    const first = placements.length;
+    for (const prop of block.props) {
+      const before = placements.length;
+      await appendLandscape([{ ...prop, role: "tarsonis-street-block" }], 1, block);
+      if (placements.length === before)
+        throw Error("WORLD_FREIGHT_BLOCK_MEMBER_REJECTED: " + block.role + "/" + prop.actor + " (" + sitingRejection + ")");
+    }
+    const edges = block.floor.points.map(point => ({
+      x: .72 * point.x + .28 * block.center.x, y: .72 * point.y + .28 * block.center.y,
+    }));
+    await appendLandscape(edges.map((point, index) => ({ ...point, role: "tarsonis-street-block",
+      actor: ["BraxisAlphaBarrels", "RubbleWallCorner", "Rubble", "Floodlight"][index % 4],
+      scale: index % 4 === 3 ? .8 : .75, rotation: block.props[0].rotation,
+    })), 3, block);
+    const upperSlots = gridAreaRows(block.ledge, 2).flatMap(row =>
+      Array.from({ length: (row.maxX - row.minX) * 2 }, (_, i) =>
+        [0.25, 0.75, 1.25, 1.75].map(inset => ({ x: row.minX + .25 + .5 * i, y: row.minY + inset }))).flat())
+      .filter(point => (surface.heights.sample(point).mask & 255) === 2);
+    const upperStart = placements.length;
+    await appendLandscape([
+      { actor: "Garage", scale: .76 },
+      { actor: "WreckedMule", scale: .82 },
+      { actor: "RubbleWallCorner", scale: 1.28 },
+      { actor: "Crate", scale: 1.3 },
+    ].flatMap(entry => upperSlots.map(point => ({ ...entry, ...point, role: "tarsonis-ledge-ruin",
+      rotation: block.props[0].rotation,
+    }))), 1, { floor: block.ledge });
+    builtFreightBlocks.push({ role: block.role, center: block.center, street: block.street,
+      upperRuins: placements.length - upperStart,
       members: placements.slice(first).map(({ catalogId, position, rotation, variation }) => ({ catalogId, position, rotation, variation })) });
   }
   used.push(...redstoneWaysideAisles(waysides), ...roadsideAisles(roadsideYards, redstoneDrainage));
@@ -1436,7 +1477,7 @@ export async function worldDecor(
     decorGroups: linked.groups,
     tarsonisRuins,
     tarsonisSites,
-    railScenes, tarsonisQuarters, builtFreightYards,
+    railScenes, tarsonisQuarters, builtFreightYards, builtFreightBlocks,
     tarsonisBanks,
     tarsonisBlocks,
     tarsonisClearings,

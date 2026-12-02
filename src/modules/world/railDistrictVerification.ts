@@ -5,6 +5,7 @@ import { readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { PlacementDocument } from "../placement/document.js";
 import { PlayersDocument } from "../settings/players.js";
 import { readWater } from "../terrain/surface/format/formats/water.js";
+import { gridAreaRows } from "../terrain/geometry.js";
 import type { planFreightArchitecture } from "./freightArchitecture.js";
 
 // Active units of the freight-dispatch scenario. Ambient wildlife, resources
@@ -113,6 +114,7 @@ export async function verifyRailDistrict(
   const signals = neutral.filter(u => u.catalogId === "SensorTower");
   let approachSamples = 0;
   let baseRamps = 0;
+  let cliffCells = 0;
   const terrain = terraces || architecture
     ? await Promise.all(["t3Terrain.xml", "t3HeightMap"].map(name => readArchiveEntry(archive, name)))
     : undefined;
@@ -129,13 +131,22 @@ export async function verifyRailDistrict(
         throw Error("WORLD_DISTRICT_BASE_RAMP_READBACK: " + base.id);
       baseRamps++;
     }
-    for (const yard of architecture.yards) {
-      for (const prop of yard.props) {
+    for (const site of [...architecture.yards, ...architecture.blocks]) {
+      for (const prop of site.props) {
         if (!objects.some(object => object.kind === "ObjectDoodad" && object.catalogId === prop.actor &&
           Math.hypot(xy(object)[0] - prop.x, xy(object)[1] - prop.y) < .02 &&
           Math.cos(Number(object.attributes.Rotation ?? 0) - prop.rotation) > .9999))
-          throw Error("WORLD_DISTRICT_YARD_ASSET_READBACK: " + yard.role + "/" + prop.actor);
+          throw Error("WORLD_DISTRICT_ARCHITECTURE_ASSET_READBACK: " + site.role + "/" + prop.actor);
       }
+    }
+    for (const block of architecture.blocks) {
+      let raised = 0;
+      for (const row of gridAreaRows(block.ledge, 2)) for (let x = row.minX; x < row.maxX; x += 2)
+        if ((ground!.mask(x + 1, row.minY + 1) & 255) === 2) raised++;
+      if (!raised) throw Error("WORLD_DISTRICT_BLOCK_CLIFF_READBACK: " + block.role);
+      cliffCells += raised;
+    }
+    for (const yard of architecture.yards) {
       const [from, to] = yard.approach.points;
       const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy), steps = Math.ceil(2 * length);
       for (let i = 0; i <= steps; i++) for (const side of [-1, 0, 1]) {
@@ -173,7 +184,8 @@ export async function verifyRailDistrict(
     throw Error("WORLD_DISTRICT_BASE_READBACK");
   return {
     drainage,
-    ...(architecture ? { architecture: { yards: architecture.yards.length, approachSamples, baseRamps } } : {}),
+    ...(architecture ? { architecture: { yards: architecture.yards.length, blocks: architecture.blocks.length,
+      approachSamples, baseRamps, cliffCells } } : {}),
     neutralStation: {
       owner: 0,
       depots: depots.length,

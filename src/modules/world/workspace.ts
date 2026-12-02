@@ -28,7 +28,8 @@ import { verifyRailDistrict } from "./railDistrictVerification.js";
 import { interceptionAccess } from "./interceptionAccess.js";
 import { railTrafficTriggers } from "./railTraffic.js";
 import { fitNeutralRailStation } from "./railDistrictScenes.js";
-import { freightSiteClearance } from "./freightArchitecture.js";
+import { freightPlanClearance } from "./freightArchitecture.js";
+import { freightBlockClearance } from "./freightBlocks.js";
 import { tarsonisForwardPosts, tarsonisRailTerminals } from "./tarsonisDressing.js";
 import { farmBed } from "./agriaPlanting.js";
 import { traceFacilityFloorJoints } from "./floorJoints.js";
@@ -569,6 +570,7 @@ export class WorldWorkspace {
       const objects = PlacementDocument.create();
       const railSegments = layout.railways?.flatMap(route => route.segments) ?? [];
       const freightYards = layout.freightArchitecture?.yards ?? [];
+      const freightBlocks = layout.freightArchitecture?.blocks ?? [];
       const defenseReserved: { x: number; y: number; radius: number; passage?: true }[] =
         (layout.railways ?? []).flatMap(route => route.knots.map(({ x, y }) =>
           ({ x, y, radius: railClearWidth, passage: true })));
@@ -838,7 +840,8 @@ export class WorldWorkspace {
           const samples = [point, { x: point.x + radius, y: point.y + radius },
             { x: point.x - radius, y: point.y - radius }, { x: point.x - radius, y: point.y + radius },
             { x: point.x + radius, y: point.y - radius }];
-          return ground.slope < .32 && samples.every(p => insidePlayableBounds(spec.playableBounds, p) &&
+          return ground.slope < .32 && freightBlockClearance(freightBlocks, point) > radius + .5 &&
+            samples.every(p => insidePlayableBounds(spec.playableBounds, p) &&
             riverDepth(p.x, p.y, structures) < .08 && (state.heights.sample(p).mask & 255) === (ground.mask & 255) &&
             Math.abs(state.heights.sample(p).height - ground.height) < .58) &&
             defenseReserved.every(p => Math.hypot(p.x - point.x, p.y - point.y) >= p.radius + radius);
@@ -863,7 +866,7 @@ export class WorldWorkspace {
           .sort((a,b)=>Number(!!b.neutralStation)-Number(!!a.neutralStation));
         for (const pad of pads) {
           const crew=fitNeutralRailStation(pad,(p,r)=>{
-            if (railDistance(p,railSegments)<railClearWidth+r+1 || freightSiteClearance(freightYards,p) < r + 1 ||
+            if (railDistance(p,railSegments)<railClearWidth+r+1 || freightPlanClearance(layout.freightArchitecture,p) < r + 1 ||
               layout.routes.some(road=>routeEdgeDistance(p,road)<r+1) ||
               defenseReserved.some(q=>Math.hypot(q.x-p.x,q.y-p.y)<q.radius+r+.5)) return false;
             const center=state.heights.sample(p);
@@ -896,6 +899,7 @@ export class WorldWorkspace {
           const radius=catalogId==="Diamondback" ? 1.65 : .85;
           const spot=spaces.find(p=>insidePlayableBounds(spec.playableBounds,p) && (state.heights.sample(p).mask & 255)===1 &&
               state.heights.sample(p).slope<.26 && riverDepth(p.x,p.y,structures)<.05 &&
+              freightBlockClearance(freightBlocks, p)>radius+.5 &&
               !((state.visibility?.raw(Math.floor(p.x),Math.floor(p.y)) ?? 0) & 5) &&
               defenseReserved.every(q=>Math.hypot(p.x-q.x,p.y-q.y)>q.radius+radius+.5));
           if (!spot) throw Error("WORLD_DISTRICT_STARTING_FORCE_CLEARANCE");
@@ -983,6 +987,7 @@ export class WorldWorkspace {
               const cell = state.heights.sample(point);
               const flags = state.visibility?.raw(Math.floor(point.x), Math.floor(point.y)) ?? 0;
               return cell.mask && !(flags & 5) && cell.slope <= .34 &&
+                freightBlockClearance(freightBlocks, point) > 1.6 &&
                 riverDepth(point.x, point.y, structures) < .1 &&
                 [...assembled.reserved, ...defenseReserved].every(other =>
                   Math.hypot(point.x - other.x, point.y - other.y) >= other.radius + 1.1);
@@ -1209,7 +1214,7 @@ export class WorldWorkspace {
         archive: this.key(archive),
         ...(districtVerification ? {districtVerification} : {}),
         ...(layout.freightArchitecture ? { freightArchitecture: {
-          ...layout.freightArchitecture, builtYards: decoration.builtFreightYards,
+          ...layout.freightArchitecture, builtYards: decoration.builtFreightYards, builtBlocks: decoration.builtFreightBlocks,
         } } : {}),
         mode: spec.mode,
         ...(spec.playableBounds ? { playableBounds: spec.playableBounds } : {}),
