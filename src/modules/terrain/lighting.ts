@@ -21,7 +21,13 @@ export interface LightingRegionPatch {
         intensity?: number;
     }>;
 }
+export const terrainLightParameters = [
+    "TerrainSpecularExp", "TerrainHDRSpecular", "CreepSpecularExp", "CreepHDRSpecMultiplier",
+    "ColorizationContrast", "ColorizationHue", "ColorizationBlend", "AONoOcclusion",
+] as const;
 export interface LightingPatch {
+    colorize?: boolean;
+    parameters?: Partial<Record<typeof terrainLightParameters[number], number>>;
     timePerDay?: string;
     timePerLoop?: string;
     timeStart?: string;
@@ -203,7 +209,10 @@ export class LightingCatalog {
                 result = c.field(node, key, value);
             }
         }
-        for (const [key, value] of Object.entries({ AmbientColor: p.ambientColor?.join(","), HDRExposure: p.exposure?.toString(), HDRWhitePoint: p.whitePoint?.toString() })) {
+        for (const [key, value] of Object.entries({ AmbientColor: p.ambientColor?.join(","), HDRExposure: p.exposure?.toString(), HDRWhitePoint: p.whitePoint?.toString(),
+            Colorize: p.colorize === undefined ? undefined : p.colorize ? "1" : "0",
+            ...Object.fromEntries(terrainLightParameters.filter(key => p.parameters?.[key] !== undefined)
+                .map(key => [key, String(p.parameters![key])])) })) {
             if (value === undefined)
                 continue;
             let c = new LightingCatalog(result, "CLight"), n = c.objects().find(n => n.attrs.id === p.id)!;
@@ -217,7 +226,7 @@ export class LightingCatalog {
                 states = c.parsed.nodes.filter(s => s.parentId === n.id && s.tag === "ToDInfoArray" && Number(s.attrs.index ?? 0) === (p.stateIndex ?? 0));
             }
             const state = states[0];
-            if (key === "AmbientColor")
+            if (key === "AmbientColor" || key === "Colorize")
                 result = c.field(state, key, value);
             else {
                 const params = c.parsed.nodes.filter(f => f.parentId === state.id && f.tag === "Param" && f.attrs.index === key);

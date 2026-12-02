@@ -8,6 +8,19 @@ import {Workspace} from "../core/workspace.js";
 import {TerrainWorkspace} from "../modules/terrain/workspace.js";
 import {LightingCatalog} from "../modules/terrain/lighting.js";
 
+test("freight lighting preserves native color grading and updates authored shader parameters in place", () => {
+    const source = '<Catalog><CLight id="District"><ToDInfoArray Colorize="0">' +
+        '<Param index="ColorizationContrast" value="0.5"/><Param index="Untouched" value="4"/>' +
+        '</ToDInfoArray></CLight></Catalog>';
+    const patch = { id: "District", colorize: true, parameters: { ColorizationContrast: 1.066, TerrainHDRSpecular: 3.75 } };
+    const output = new LightingCatalog(source, "CLight").patch(patch);
+    assert.match(output, /Colorize="1"/);
+    assert.match(output, /index="ColorizationContrast" value="1.066"/);
+    assert.match(output, /index="TerrainHDRSpecular" value="3.75"/);
+    assert.match(output, /index="Untouched" value="4"/);
+    assert.equal(new LightingCatalog(output, "CLight").patch(patch), output);
+});
+
 test("Local terrain depth haze preserves the lighting binding and neighboring tilesets", () => {
     const source = '<Catalog><CTerrain id="Redstone" FogColor="255,3,65,114"><Lighting value="WorldRedstoneRim"/><FogDensity value="0.05"/></CTerrain>' +
         '<CTerrain id="Agria" FogEnabled="0"/></Catalog>';

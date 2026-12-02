@@ -814,6 +814,15 @@ export function compileWorldSurface(
         crestCover[index] = Math.max(crestCover[index], weight);
       }
   const crackSeed = seedFor(spec.seed, "Redstone/ridge-material");
+  // Dry freight districts have broad patches of worn grass and dirt between paved compounds.
+  const freightSoil = spec.districtDrainage === "dry" ? {
+    grass: sets[0].textures.indexOf("TarsonisGrass"), dirt: sets[0].textures.indexOf("TarsonisDirt"),
+    concrete: sets[0].textures.indexOf("TarsonisConcrete"), detail: sets[0].textures.indexOf("TarsonisDetail"),
+    weights: new Int16Array(8), seed: seedFor(spec.seed, "freight wasteland"),
+  } : undefined;
+  if (freightSoil && [freightSoil.grass, freightSoil.dirt, freightSoil.concrete, freightSoil.detail].some(slot => slot < 0))
+    throw Error("WORLD_DISTRICT_GROUND_UNAVAILABLE");
+  let vergeShare = 0;
   const railBed = new Int16Array(8);
   let railCell: typeof railSegments = [];
   if (railSegments.length) {
@@ -823,12 +832,28 @@ export function compileWorldSurface(
     railBed[wear] = 6;
   }
   const writeWeights = (x: number, y: number, totals: Uint16Array) => {
+    if (freightSoil && vergeShare > 0) {
+      const px = (x + .5) / 8, py = (y + .5) / 8;
+      const broad = valueNoise(px / 15, py / 12, freightSoil.seed);
+      const broken = valueNoise(px / 4.8, py / 4.8, freightSoil.seed + 1);
+      const grass = Math.round(15 * smoothstep(.60 + .99 * broad + .39 * broken));
+      freightSoil.weights[freightSoil.grass] = grass;
+      freightSoil.weights[freightSoil.dirt] = 15 - grass;
+      blendTerrainWeights(weights, freightSoil.weights, vergeShare);
+    }
     if (railCell.length) {
       const px = (x + .5) / 8, py = (y + .5) / 8;
       const edge = railDistance({ x: px, y: py }, railCell);
       const wear = valueNoise(px / 4, py / 4, spec.seed);
       const share = .77 * (1 - smoothstep((edge - 1.25 + .35 * wear) / 2.85));
       if (share > 0) blendTerrainWeights(weights, railBed, share);
+    }
+    // Exposed concrete survives in large patches beneath the dust of streets and yards.
+    if (freightSoil && weights[freightSoil.detail]) {
+      const patch = valueNoise((x + .5) / 74, (y + .5) / 74, freightSoil.seed + 2);
+      const paving = Math.round(weights[freightSoil.detail] * (.63 + .28 * patch));
+      weights[freightSoil.detail] -= paving;
+      weights[freightSoil.concrete] += paving;
     }
     for (let l = 0; l < 8; l++) totals[l] += weights[l];
     masks.setQuantizedWeights(x, y, weights);
@@ -887,6 +912,11 @@ export function compileWorldSurface(
       const redstoneShoulder = !!plan.defense && zone.tileSet === "Redstone" &&
         zone.biome === "natural" && !onPad && sets[zone.bank].textures[roles.road] !== "RedstonePanels";
       const cellRoadEdge = distanceToRoutes(x + 0.5, y + 0.5);
+      if (freightSoil) {
+        const baseMargin = Math.min(...(plan.defense?.bases ?? []).map(b => -areaDistance(b.bounds, cell)));
+        const shoulder = smoothstep((cellRoadEdge + 1.1) / 4.6);
+        vergeShare = .82 * shoulder * smoothstep((baseMargin + 1) / 4);
+      }
       const fieldVerge = cellRoadEdge > .35 && !((state.visibility?.raw(x, y) ?? 0) & 5)
         ? fieldBeds.filter(({ area }) => {
           const distance = areaDistance(area, { x: x + .5, y: y + .5 });
@@ -1279,7 +1309,7 @@ export function compileWorldSurface(
     const points=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([along,across])=>({
       x:Math.max(0,Math.min(width,x+along*dx-.74*across*dy)),
       y:Math.max(0,Math.min(height,y+along*dy+.74*across*dx))}));
-    pocketPaint.push({op:"texture.blend",area:{type:"polygon",points},texture:"TarsonisDetail",strength:.86,edgeBlend:2.4});
+    pocketPaint.push({op:"texture.blend",area:{type:"polygon",points},texture:"TarsonisDetail",strength:freightSoil ? .53 : .86,edgeBlend:2.4});
   }
   for (const points of spec.cityRidges ?? []) {
     pocketPaint.push({op:"texture.blend",area:{type:"polygon",points},texture:"TarsonisRubble",strength:.72,edgeBlend:3});

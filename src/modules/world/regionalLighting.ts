@@ -25,6 +25,17 @@ export function regionalLighting(spec: WorldSpec): Preset | Binding | undefined 
   if (spec.mode !== "mission" || spec.landscape !== "campaign" ||
       spec.stages || spec.sharedPalette) return;
   const theme = spec.zones[0].tileSet;
+  if (theme === "Tarsonis" && spec.districtDrainage) return {
+    op: "lighting.preset", id: "FreightDistrictDaylight", parent: "Tarsonis",
+    ambientColor: [.450980, .427451, .388235], colorize: true, exposure: 1.5, whitePoint: 1.85,
+    parameters: { TerrainSpecularExp: 11.21, TerrainHDRSpecular: 3.75, CreepSpecularExp: 30,
+      CreepHDRSpecMultiplier: 3, ColorizationContrast: 1.066, ColorizationHue: .001,
+      ColorizationBlend: .3, AONoOcclusion: 3 },
+    directional: [
+      { index: "Key", color: [1, 1, .854902] },
+      { index: "Fill", color: [.258824, .349020, .466667] },
+    ],
+  };
   if (theme === "Tarsonis" && spec.railTraffic) return { op: "lighting.assign", id: "Tarsonis" };
   if (spec.zones.some(zone => zone.tileSet !== theme || zone.biome !== "natural" ||
       zone.composition || zone.room || zone.facility)) return;
