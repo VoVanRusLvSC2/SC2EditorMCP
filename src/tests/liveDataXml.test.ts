@@ -1077,6 +1077,21 @@ test("native Save may serialize a uniform Actor scale as one number", () => {
   assert.notEqual(scale("1.25,1.25,1.26"), scale("1.250000"));
   assert.notEqual(scale("1.25,1.25,1.25", "CModel"), scale("1.250000", "CModel"));
 });
+test("native Save may omit zero indices from a single-slot Unit command card", () => {
+  const layout = '<CardLayouts index="0"><LayoutButtons index="0" Face="Strike" Type="AbilCmd" AbilCmd="Strike,Execute" Row="0" Column="0"/></CardLayouts>';
+  const xml = (card: string) => '<Catalog><CUnit id="Hero">' + card + '</CUnit></Catalog>';
+  const saved = layout.replaceAll(' index="0"', "");
+  const fingerprint = (card: string) => dataXmlSignature(xml(card), { implicitCommandCardIndex: true });
+
+  assert.notEqual(dataXmlSignature(xml(layout)), dataXmlSignature(xml(saved)));
+  assert.equal(fingerprint(layout), fingerprint(saved));
+  assert.notEqual(fingerprint(layout), fingerprint(saved.replace('Face="Strike"', 'Face="Other"')));
+  assert.notEqual(fingerprint(layout.replace('LayoutButtons index="0"', 'LayoutButtons index="1"')), fingerprint(saved));
+  const multipleLayouts = layout + '<CardLayouts index="1"/>';
+  assert.notEqual(fingerprint(multipleLayouts), fingerprint(multipleLayouts.replace(' index="0"', "")));
+  const multipleButtons = layout.replace("</CardLayouts>", '<LayoutButtons index="1"/></CardLayouts>');
+  assert.notEqual(fingerprint(multipleButtons), fingerprint(multipleButtons.replace(' index="0"', "")));
+});
 test("native catalog regrouping is equivalent without reordering fields or repeated entries", () => {
   const a =
     '<Catalog><CUnit id="A"><Flags value="1"/><Flags value="2"/></CUnit><CEffectDamage id="B"/></Catalog>';

@@ -1149,6 +1149,13 @@ Ctrl+Y moved all four records before Save. The next group changed the Weapon
 range from 6 to 7 and replaced the Button icon. Undo, Redo and a second native
 Save retained the edited values and links in the same original document.
 
+The same build also applied `CardLayouts[0].LayoutButtons[0]` to a new native
+Unit with a linked Ability. The command card retained its Button face and
+Ability command through MCP Undo and Redo. Native Save writes the first
+layout and button without their explicit zero indices. MCP recognizes that
+form when confirming Save or recovering its receipt, with other card values
+and catalog content checked against the saved archive.
+
 `apply=false` prepares every candidate. `apply=true` applies the verified
 edits through the original XML controls while holding one process lease.
 Use the returned Data window for `live.history`, `live.undo` and `live.redo`.

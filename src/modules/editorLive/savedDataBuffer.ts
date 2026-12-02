@@ -50,7 +50,8 @@ export async function acknowledgeSavedDataBuffers(
       const absent = catalog && isEmptyDataCatalog(source) && !(await inspectArchive(archive)).entries.some(entry =>
         !entry.internal && entry.locale === 0 && entry.name.replaceAll("\\", "/").toLowerCase() === component.toLowerCase());
       const saved = absent ? "<Catalog/>" : (await readArchiveEntry(archive, component)).toString("utf8");
-      if (dataXmlSignature(source) !== dataXmlSignature(saved)) {
+      const options = { implicitCommandCardIndex: grouped && domain === "Unit" };
+      if (dataXmlSignature(source, options) !== dataXmlSignature(saved, options)) {
         results.push({ unit, status: "preserved_unmatched_saved_catalog" });
         continue;
       }

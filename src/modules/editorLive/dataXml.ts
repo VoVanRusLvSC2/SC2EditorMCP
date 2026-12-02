@@ -185,7 +185,7 @@ function uniformActorScale(value: string) {
 /** Conservative full-buffer comparison, including Actor token processing instructions.
  * Field/array order and non-whitespace content remain significant. The native
  * serializer may regroup uniquely identified catalog entries by domain. */
-export function dataXmlSignature(source: string) {
+export function dataXmlSignature(source: string, { implicitCommandCardIndex = false } = {}) {
   if (Buffer.byteLength(source) > limit) throw Error("LIVE_DATA_XML_BUFFER_BOUND");
   const parsed = scanXml(source);
   const root = parsed.nodes[parsed.rootIds[0]];
@@ -227,8 +227,18 @@ export function dataXmlSignature(source: string) {
         content.splice(0, content.length, ...metadata, ...entries);
       }
     }
-    const attrs = Object.entries(node.attrs).sort(([a], [b]) => a.localeCompare(b));
     const parent = node.parentId === null ? undefined : parsed.nodes[node.parentId];
+    const layout = node.tag === "CardLayouts" ? node : parent;
+    const unit = layout?.parentId == null ? undefined : parsed.nodes[layout.parentId];
+    // The original Save can omit both explicit zero indices in a single-slot Unit card.
+    const omitIndex = implicitCommandCardIndex && node.attrs.index === "0" &&
+      layout?.tag === "CardLayouts" && unit?.tag === "CUnit" && unit.parentId === root.id &&
+      unit.childIds.filter(id => parsed.nodes[id].tag === "CardLayouts").length === 1 &&
+      (layout.attrs.index === undefined || layout.attrs.index === "0") &&
+      layout.childIds.length === 1 && parsed.nodes[layout.childIds[0]].tag === "LayoutButtons" &&
+      (node === layout || (node.tag === "LayoutButtons" && node.attrs.Type === "AbilCmd"));
+    const attrs = Object.entries(node.attrs).filter(([name]) => !omitIndex || name !== "index")
+      .sort(([a], [b]) => a.localeCompare(b));
     // The original archive serializer writes a uniform Actor scale as a
     // scalar, even when the XML buffer uses all three equal coordinates.
     if (node.tag === "Scale" && parent?.parentId === root.id &&
@@ -271,6 +281,9 @@ function savedCommandCardEdit(layout: XmlNode, button: XmlNode | undefined, save
 
 /** Identify supported original Save rewrites while keeping the live XML comparison exact. */
 function savedCatalogNormalization(source: string, saved: string, savedSignature: string) {
+  const options = { implicitCommandCardIndex: true };
+  if (dataXmlSignature(source, options) === dataXmlSignature(saved, options))
+    return { scalarOmissions: false, commandCardLayout: true };
   const expected = scanXml(source), actual = scanXml(saved);
   const entries = (catalog: typeof expected) => catalog.nodes[catalog.rootIds[0]].childIds.map(id => catalog.nodes[id]);
   const savedFields = new Map<string, XmlNode[]>();
