@@ -164,6 +164,9 @@ test("Wait requires seconds and skip_remaining rejects them", () => {
 
 test("periodic events require a positive interval and generic events require explicit defaults", () => {
   const base = { archive: "Current.SC2Map", windowId: "123", path: "MAIN/Start" };
+  const definition = { ...base, event: "definition_default", eventName: "Custom Event", useDefaults: true };
+  assert.equal(triggerAppendEventSchema.safeParse(definition).success, false);
+  assert.equal(triggerAppendEventSchema.safeParse({ ...definition, origin: "Global" }).success, true);
   assert.equal(
     triggerAppendEventSchema.safeParse({ ...base, event: "periodic", seconds: 0 }).success,
     false,

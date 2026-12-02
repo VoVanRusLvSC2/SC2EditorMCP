@@ -423,9 +423,13 @@ The verifier compares structure, labels and sibling order; the Editor may
 rebuild/recycle all tree handles after creating a condition. Existing sibling
 changes and insertion in another branch still fail verification.
 
-`append_condition` selects the exact built-in name in the original Configure
-Condition dialog. Supply `conditionName`, `useDefaults=true` and an optional
-category. Use `section=conditions`, or use `section=actions` with `groupPath`
+`append_condition` selects the exact name in the original Configure Condition
+dialog. Supply `conditionName`, `useDefaults=true` and an optional category.
+For a custom condition, add the exact `origin` shown by the picker. To attach
+a custom event, use `append_event event=definition_default` with its exact
+`eventName`, `origin` and `useDefaults=true`. Global definitions appeared as
+`Global` in the tested English editor. Use `section=conditions`, or use
+`section=actions` with `groupPath`
 for an existing If/Conditions branch. For the Conditions branch inside And,
 pass its guarded `groupPath`. The operation returns
 `needs_parameters` for native defaults. Use `live.trigger.binding_options`

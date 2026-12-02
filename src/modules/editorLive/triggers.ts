@@ -182,9 +182,10 @@ export const triggerSetWaitSchema = triggerTargetSchema
 export const triggerAppendEventSchema = triggerTargetSchema
   .extend({
     path: triggerRenameSchema.shape.path,
-    event: z.enum(["periodic", "builtin_default"]).default("builtin_default"),
+    event: z.enum(["periodic", "builtin_default", "definition_default"]).default("builtin_default"),
     eventName: z.string().trim().min(1).max(100).optional(),
     category: z.string().trim().max(100).optional(),
+    origin: triggerAppendActionSchema.shape.origin,
     useDefaults: z.boolean().optional(),
     seconds: z.number().min(0.01).max(3600).multipleOf(0.01).optional(),
   })
@@ -195,17 +196,19 @@ export const triggerAppendEventSchema = triggerTargetSchema
         value.seconds === undefined ||
         value.eventName !== undefined ||
         value.category !== undefined ||
+        value.origin !== undefined ||
         value.useDefaults !== undefined
       )
         ctx.addIssue({
           code: "custom",
           message: "periodic requires seconds and does not accept default-event fields",
         });
-    } else if (!value.eventName || value.useDefaults !== true || value.seconds !== undefined)
-      ctx.addIssue({
-        code: "custom",
-        message: "builtin_default requires eventName and useDefaults=true and omits seconds",
-      });
+    } else {
+      if (!value.eventName || value.useDefaults !== true || value.seconds !== undefined)
+        ctx.addIssue({ code: "custom", message: "Default event insertion requires eventName and useDefaults=true and omits seconds" });
+      if ((value.event === "definition_default") !== (value.origin !== undefined))
+        ctx.addIssue({ code: "custom", message: "definition_default requires the exact native origin; builtin_default uses Built-In" });
+    }
   });
 export const triggerAppendConditionSchema = triggerTargetSchema
   .extend({
@@ -215,6 +218,7 @@ export const triggerAppendConditionSchema = triggerTargetSchema
     expectedDetailHash: z.string().regex(/^\d+$/).optional(),
     conditionName: z.string().trim().min(1).max(120),
     category: z.string().trim().min(1).max(100).optional(),
+    origin: triggerAppendActionSchema.shape.origin,
     useDefaults: z.literal(true),
   })
   .strict()
@@ -1694,6 +1698,7 @@ export class LiveTriggers {
       const actionArgs = input.kind === "action" ? input.args : undefined;
       const eventArgs = input.kind === "event" ? input.args : undefined;
       const conditionArgs = input.kind === "condition" ? input.args : undefined;
+      const origin = conditionArgs?.origin ?? eventArgs?.origin ?? actionArgs?.origin;
       const nesting = conditionArgs ?? actionArgs;
       const periodic = eventArgs?.event === "periodic";
       const nativeAction = conditionArgs
@@ -1717,7 +1722,7 @@ export class LiveTriggers {
             ? (actionArgs!.category ?? "")
             : "General";
       const kind = conditionArgs
-        ? "builtin_default"
+        ? origin ? "definition_default" : "builtin_default"
         : eventArgs
           ? eventArgs.event
           : actionArgs!.action;
@@ -1801,7 +1806,7 @@ export class LiveTriggers {
               expected: dialog.fingerprint,
               field: nativeAction,
               value: category,
-              ...(actionArgs?.origin ? { unit: actionArgs.origin } : {}),
+              ...(origin ? { unit: origin } : {}),
             }),
           );
           dialog = conditionArgs ? await waitDialog() : await readDialog();
@@ -1816,7 +1821,7 @@ export class LiveTriggers {
               expected: dialog.fingerprint,
               field: nativeAction,
               value: selection.category,
-              ...(actionArgs?.origin ? { unit: actionArgs.origin } : {}),
+              ...(origin ? { unit: origin } : {}),
             }),
           );
           let current: EditorWindow | undefined;
@@ -1923,7 +1928,7 @@ export class LiveTriggers {
                           actionName: nativeAction,
                         }),
                   category: selection.category,
-                  ...(actionArgs?.origin ? { origin: actionArgs.origin } : {}),
+                  ...(origin ? { origin } : {}),
                   nativeLabel: addedRoot?.text,
                   itemIndex: verified ? groupChildren.length : undefined,
                   detailFingerprint: verified ? after.fingerprint : undefined,

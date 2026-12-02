@@ -26,9 +26,10 @@ complete the goal.
    desired-graph reconciliation remains open. `live.trigger.patch` now supplies
    a journalled compact command sequence, fresh guards, one process lease and
    optional same-file Save. Custom function
-   bodies now use the same nested action/binding operations; named custom action
-   definitions can be called by exact native origin. Not all event/condition
-   definition kinds are covered by these direct operations.
+   bodies now use the same nested action/binding operations. Named custom action,
+   event and condition definitions can be attached by exact native origin.
+   Runtime event registration in an existing custom event body remains to be
+   verified for direct editing.
 3. **Text and localization:** names, descriptions, grammar and localized text
    references without lost keys or locales. The separate current-document Text
    provider exists; complete GUI text integration and library import coverage
@@ -141,6 +142,13 @@ An editing patch selected the second preset value as the default, changed a
 record field to Real with initializer 2.5 and renamed a preset value and record
 field. Native Save retained the preset default flag, the generated Real field,
 and the original member IDs. All four archived Data files remained identical.
+
+A follow-up 98745 test created a custom condition with a Boolean Return,
+created a custom event, and added both calls to an ordinary trigger via the
+original dialogs. Native Save generated `return true` in the condition, a
+call inside the trigger's condition guard and a call to the custom event
+from the trigger initialization function. All four archived Data files
+matched the input fixture byte for byte.
 
 The 98745 relay fixture imported six reusable typed definitions directly in the
 current map, with a periodic custom Event and a named-signal Event. Original

@@ -163,7 +163,7 @@ export function registerEditorLiveTools(
     "live.trigger.append_event",
     {
       description:
-        "Append a built-in GUI event to an existing trigger through the original Event dialog. event=periodic requires seconds 0.01–3600 in 0.01 increments and verifies the Game Time interval; event=builtin_default (default) requires exact eventName and useDefaults=true, with optional category to disambiguate. Generic default parameters may be incomplete or invalid: successful insertion returns needs_parameters and stops a batch before Save. Inspect/configure the existing event without appending it again. Exact slash-separated path, guarded tree and insertion position; no save, copy or reopen. Compile/runtime behavior remain unverified.",
+        "Append a built-in or named custom GUI event to an existing trigger through the original Event dialog. event=periodic requires seconds 0.01–3600 in 0.01 increments and verifies the Game Time interval; event=builtin_default (default) requires exact eventName and useDefaults=true, with optional category to disambiguate. event=definition_default also requires the exact native origin. Generic defaults return needs_parameters and prevent automatic Save. Inspect/configure the inserted event without appending it again. Exact slash-separated path, guarded tree and insertion position; no save, copy or reopen. Compile/runtime behavior require separate verification.",
       inputSchema: triggerAppendEventSchema,
     },
     async (a) => result(await live.triggers.appendEvent(a)),
@@ -172,7 +172,7 @@ export function registerEditorLiveTools(
     "live.trigger.append_condition",
     {
       description:
-        "Append an exact built-in GUI condition displayed by the original Configure Condition dialog, such as Comparison, And, Or, Not or Within Bounds. Supply conditionName and useDefaults=true, with optional category to disambiguate. Use live.trigger.bind for compatible variable, function, preset and value sources. Default section=conditions; use section=actions and groupPath for an existing If/Conditions branch. groupPath accepts one-based child indexes or a compact path such as 1/1 and requires expectedDetailHash. Verifies a single appended subtree and preserves existing order; returns needs_parameters for native defaults. Save and compilation are separate.",
+        "Append an exact built-in or named custom GUI condition displayed by the original Configure Condition dialog. Supply conditionName and useDefaults=true, with optional category to disambiguate. Supply the exact native origin for a custom definition. Use live.trigger.bind for compatible variable, function, preset and value sources. Default section=conditions; use section=actions and groupPath for an existing If/Conditions branch. groupPath accepts one-based child indexes or a compact path such as 1/1 and requires expectedDetailHash. Verifies a single appended subtree and preserves existing order; returns needs_parameters for native defaults. Save and compilation are separate.",
       inputSchema: triggerAppendConditionSchema,
     },
     async (a) => result(await live.triggers.appendCondition(a)),
