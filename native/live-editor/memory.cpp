@@ -662,7 +662,8 @@ static void Execute(LiveDataRequest *b, HWND root) {
     else if ((operation == 50 && field == L"module") || (terrain && operation == 31 && field == L"module") ||
         (currentTrigger && (operation == 50 || operation == 55 || (operation >= 66 && operation <= 68) ||
                             (operation == 69 && (field == L"preflight" || field == L"read" ||
-                                                 field == L"create" || field == L"type")))))
+                                                 field == L"create" || field == L"type" ||
+                                                 field == L"array" || field == L"dimensions" || field == L"size")))))
       ModuleInspectExecute(b, root);
     else if (!terrain)
       Fail(b, L"LIVE_MODULE_BUILD_OPERATION_UNSUPPORTED");

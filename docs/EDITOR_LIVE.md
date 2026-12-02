@@ -455,6 +455,11 @@ Else with clipboard restoration.
 Native member creation, numeric global/local initializers, and binding the new
 function parameter in a Return action also passed on 98745. Original Save retained
 those declarations and the parameter reference in the same archive.
+`declaration_set` also supports the native `array`, `dimensions` and `size`
+controls when enabled, with `allowShapeChange=true`. Read a fresh declaration
+fingerprint after each shape change. `size` selects its one-based `dimension`.
+On 98745 original Save generated the expected one-past-highest-index capacities
+for a four-dimensional global Integer array and a two-dimensional local array.
 
 `parameters` accepts the same `groupPath` plus an optional `parameterPath`
 relative to the selected item's parameter root. This walks an existing nested

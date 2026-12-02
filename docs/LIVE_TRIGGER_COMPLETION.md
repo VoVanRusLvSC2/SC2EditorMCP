@@ -105,8 +105,16 @@ Another 98745 fixture verified native creation of a function parameter and
 local, plus numeric initializers on a new global and the local. The Return
 action selected the new Integer parameter as its source. The original Save
 retained the parameter in the generated signature, the local initializer and
-the Return reference. The global initializer also persisted. All four archived
-Data files matched the original test fixture byte for byte.
+the Return reference. The global initializer also persisted. Original native
+compilation of these saved sources reported zero compiler errors. All four
+archived Data files matched the original test fixture byte for byte.
+
+On 98745, native global and local Integer arrays passed the Array toggle,
+one-dimensional size editing and independent size edits after expanding to two
+dimensions. The global also accepted three and four dimensions. After native
+Save in the same archive, the global and local declarations were
+`int[6][8][3][4]` and `int[6][8]`. The displayed sizes were highest indices.
+All four archived Data files matched the original fixture byte for byte.
 
 The 98745 relay fixture imported six reusable typed definitions directly in the
 current map, with a periodic custom Event and a named-signal Event. Original
