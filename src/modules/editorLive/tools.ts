@@ -235,7 +235,7 @@ export function registerEditorLiveTools(
     "live.trigger.declaration",
     {
       description:
-        "Read a GUI declaration in the current document: view=variable for a global, return_type for a function, or local/parameter with member=<name> and path=<owning trigger/function>. Returns native choices, flags and declarationFingerprint. Exact labels or unique declaration names are accepted. Pending manual input is preserved; no Save/copy/reopen.",
+        "Read a GUI declaration in the current document: view=variable for a global, return_type for a function, or local/parameter/preset_value/record_field with the member name and owning declaration path. Returns native choices, flags and declarationFingerprint. Exact labels or unique declaration names are accepted. Pending manual input is preserved; no Save/copy/reopen.",
       inputSchema: triggerDeclarationSchema,
       annotations: { readOnlyHint: true },
     },
@@ -245,7 +245,7 @@ export function registerEditorLiveTools(
     "live.trigger.declaration_set",
     {
       description:
-        "Change an existing GUI declaration through original controls. Supply fresh expectedDeclarationHash, field/value and view=variable|return_type|local|parameter; local/parameter also require member and the owning path. Type/subtype changes require allowTypeReset=true; array/dimensions/size require allowShapeChange=true. dimension=1..4 selects a native array bound. initial supports numeric/Boolean values; parameter default_enabled controls whether its default is enabled; field=option requires an exact native option label and Boolean value. Option readback does not certify generated reference semantics. Type/shape/constant/default flag edits return needs_validation: inspect uses and compile before Save. Unknown outcomes never replay; no Save/copy/reopen.",
+        "Change an existing GUI declaration through original controls. Supply fresh expectedDeclarationHash, field/value and the declaration view. Local, parameter, preset_value and record_field also require member and its owner path. Type/subtype changes require allowTypeReset=true; array/dimensions/size require allowShapeChange=true. dimension=1..4 selects a native array bound. initial supports numeric/Boolean values; default_enabled controls the native default for a parameter or preset value; field=option requires an exact native option label and Boolean value. Option readback does not certify generated reference semantics. Type/shape/constant/default flag edits return needs_validation: inspect uses and compile before Save. Unknown outcomes never replay; no Save/copy/reopen.",
       inputSchema: triggerDeclarationSetSchema,
     },
     async (a) => result(await live.triggers.declarationSet(a)),
@@ -263,7 +263,7 @@ export function registerEditorLiveTools(
     "live.trigger.declaration_rename",
     {
       description:
-        "Rename an existing global/local/parameter declaration or function through original Rename, retaining the native object instead of recreating it. Uses declaration scope/member and a fresh expectedDeclarationHash; rejects same-scope name collisions and manual input. Verifies the new decorated label and topology/state images and reports changed display labels. Returns needs_validation: inspect affected uses and native compilation; GUI readback alone does not certify complete reference identity. Unknown outcomes never replay. No Save/copy/reopen.",
+        "Rename a global, local, parameter, function, preset value or record field through original Rename while retaining its native identity. Uses declaration scope/member and a fresh expectedDeclarationHash; rejects same-scope name collisions and manual input. Verifies the new decorated label and topology/state images and reports changed display labels. Returns needs_validation: inspect affected uses and native compilation; GUI readback alone does not certify complete reference identity. Unknown outcomes never replay. No Save/copy/reopen.",
       inputSchema: triggerDeclarationRenameSchema,
     },
     async (a) => result(await live.triggers.declarationRename(a)),

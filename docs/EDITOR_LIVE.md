@@ -468,6 +468,10 @@ for subsequent configuration.
 detail fingerprint. `member_create` uses that fingerprint to invoke New in the
 original pane, and `live.trigger.patch` can create both kinds in one command
 sequence. Native Save retained the generated preset constants and record fields.
+`declaration_set view=preset_value field=default_enabled` selects the native
+default for a preset member. `view=record_field` can change its type and numeric
+or Boolean initializer through the usual declaration controls. Rename accepts
+both views and keeps the original native member IDs.
 
 `parameters` accepts the same `groupPath` plus an optional `parameterPath`
 relative to the selected item's parameter root. This walks an existing nested

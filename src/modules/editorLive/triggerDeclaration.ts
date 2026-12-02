@@ -16,9 +16,16 @@ const target = z.object({
   windowId: z.string().regex(/^\d+$/),
   path: z.string().min(1).max(2048),
 });
+const declarationView = z.enum(["variable", "return_type", "local", "parameter", "preset_value", "record_field"]);
+export const triggerMemberPanes = {
+  local: { id: 134, group: "Local Variables" },
+  parameter: { id: 134, group: "Parameters" },
+  preset_value: { id: 234, group: "Values" },
+  record_field: { id: 274, group: "Variables" },
+} as const;
 export const triggerDeclarationSchema = target
   .extend({
-    view: z.enum(["variable", "return_type", "local", "parameter"]).default("variable"),
+    view: declarationView.default("variable"),
     member: display.optional(),
   })
   .strict();
@@ -55,8 +62,10 @@ export const triggerDeclarationSetSchema = triggerDeclarationSchema
       typeof a.value !== "boolean"
     )
       fail("Boolean value required.");
-    if (a.field === "default_enabled" && a.view !== "parameter")
-      fail("default_enabled belongs to parameter declarations.");
+    if (a.field === "default_enabled" && a.view !== "parameter" && a.view !== "preset_value")
+      fail("default_enabled belongs to parameter or preset value declarations.");
+    if (a.view === "preset_value" && a.field !== "default_enabled")
+      fail("Only the native default flag is available for preset values.");
     if (a.field === "option" ? a.view !== "parameter" || !a.option : a.option !== undefined)
       fail("option requires parameter scope and an exact native option label.");
     if (["array", "dimensions", "size"].includes(a.field) && !a.allowShapeChange)
@@ -93,7 +102,7 @@ export const triggerDeclarationRenameSchema = triggerDeclarationSchema
   })
   .strict();
 const nativePanel = z.object({
-  kind: z.enum(["variable", "return_type", "local", "parameter"]),
+  kind: declarationView,
   fingerprint: z.string().regex(/^\d+$/),
   treeFingerprint: z.string().regex(/^\d+$/),
   controls: z.array(
@@ -161,7 +170,8 @@ async function select(
   view: z.infer<typeof triggerDeclarationSchema>["view"],
   member?: string,
 ) {
-  if ((view === "local" || view === "parameter") !== (member !== undefined))
+  const memberPane = view === "variable" || view === "return_type" ? undefined : triggerMemberPanes[view];
+  if (!!memberPane !== (member !== undefined))
     throw Error("LIVE_TRIGGER_DECLARATION_MEMBER_SCOPE_REQUIRED");
   const tree = await readTriggerTreePages(c.desktop, c.window, 28),
     item = declarationPath(tree.items, path);
@@ -192,8 +202,8 @@ async function select(
   }
   let detail: Awaited<ReturnType<typeof readTriggerTreePages>> | undefined,
     selectedMember: TriggerTreeItem | undefined;
-  if (view === "local" || view === "parameter") {
-    detail = await readTriggerTreePages(c.desktop, c.window, 134);
+  if (memberPane) {
+    detail = await readTriggerTreePages(c.desktop, c.window, memberPane.id);
     const roots = detail.items.filter(
       (x) => x.parent === "0" && nameOf(x.text) === nameOf(item.text),
     );
@@ -201,7 +211,7 @@ async function select(
       (x) =>
         roots.length === 1 &&
         x.parent === roots[0].handle &&
-        x.text === (view === "local" ? "Local Variables" : "Parameters"),
+        x.text === memberPane.group,
     );
     const matches = detail.items.filter(
       (x) =>
@@ -237,36 +247,21 @@ function fieldControl(panel: Panel, field: string, dimension = 1) {
   const base =
     panel.kind === "variable"
       ? 320
-      : panel.kind === "local"
+      : panel.kind === "local" || panel.kind === "record_field"
         ? 600
         : panel.kind === "parameter"
           ? 500
           : 615;
-  const v = panel.kind === "variable";
-  const id =
-    field === "type"
-      ? base
-      : field === "subtype"
-        ? base + 1
-        : field === "constant"
-          ? base + 5
-          : field === "array"
-            ? base + 6
-            : field === "dimensions"
-              ? base + 8
-              : field === "default_enabled" && panel.kind === "parameter"
-                ? 531
-                : field === "option" && panel.kind === "parameter"
-                  ? 526
-                  : field === "initial"
-                    ? panel.kind === "parameter"
-                      ? 534
-                      : panel.kind === "local"
-                        ? 625
-                        : v
-                          ? 345
-                          : 0
-                    : 0;
+  const ids: Record<string, number> = {
+    type: base,
+    subtype: base + 1,
+    constant: base + 5,
+    array: base + 6,
+    dimensions: base + 8,
+    default_enabled: panel.kind === "preset_value" ? 538 : panel.kind === "parameter" ? 531 : 0,
+    option: panel.kind === "parameter" ? 526 : 0,
+    initial: panel.kind === "parameter" ? 534 : base === 320 || base === 600 ? base + 25 : 0,
+  };
   if (field === "size") {
     const count = Number(panel.controls.find((x) => x.id === base + 8)?.text);
     if (dimension > count) throw Error("LIVE_TRIGGER_ARRAY_DIMENSION_MISSING");
@@ -282,7 +277,7 @@ function fieldControl(panel: Panel, field: string, dimension = 1) {
   }
   const matches = panel.controls.filter(
     (x) =>
-      x.id === id &&
+      x.id === ids[field] &&
       (field !== "constant" || x.text === "Constant") &&
       (field !== "array" || x.text === "Array"),
   );

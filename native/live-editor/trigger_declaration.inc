@@ -1,9 +1,13 @@
 // Original declaration controls. No serialized graph replacement or model offsets.
 struct TriggerDeclarationLayout {
   const wchar_t *kind = L"";
-  int type = 0, first = 0, last = 0, initial = 0;
+  int type = 0, first = 0, last = 0, initial = 0, detail = 134;
 };
 static TriggerDeclarationLayout TriggerDeclarationControls(HWND root) {
+  HWND preset = Control(root, 536, L"Edit"), defaultValue = Control(root, 538, L"Button");
+  if (IsWindowVisible(TriggerControlTree(root, 234)) && IsWindowVisible(preset) &&
+      IsWindowVisible(defaultValue) && Clean(Text(defaultValue)) == L"Use As Default Value")
+    return {L"preset_value", 536, 534, 540, 0, 234};
   TriggerDeclarationLayout result;
   for (const auto &candidate : std::vector<TriggerDeclarationLayout>{
         {L"variable", 320, 316, 345, 345}, {L"local", 600, 596, 625, 625},
@@ -12,6 +16,10 @@ static TriggerDeclarationLayout TriggerDeclarationControls(HWND root) {
     if (control && IsWindowVisible(control)) {
       if (result.type) return {};
       result = candidate;
+      if (candidate.type == 600 && IsWindowVisible(TriggerControlTree(root, 274))) {
+        result.kind = L"record_field";
+        result.detail = 274;
+      }
     }
   }
   return result;
@@ -62,7 +70,7 @@ static std::wstring TriggerDeclarationSnapshot(HWND root, bool json) {
     }
     values += L"}";
   }
-  HWND detail = TriggerControlTree(root, 134);
+  HWND detail = TriggerControlTree(root, layout.detail);
   if (kind != L"variable") {
     const auto snapshot = detail ? ModuleTree(detail) : ModuleTreeView{};
     if (snapshot.hash.empty()) return L"";
@@ -71,7 +79,11 @@ static std::wstring TriggerDeclarationSnapshot(HWND root, bool json) {
     auto found = std::find_if(rows.begin(), rows.end(), [&](const TriggerGraphRow &r) { return r.handle == item; });
     if (found == rows.end()) return L"";
     if (kind == L"return_type") { if (found->text.rfind(L"Return Type:", 0) != 0) return L""; }
-    else if (found->parent < 0 || rows[found->parent].text != (kind == L"local" ? L"Local Variables" : L"Parameters")) return L"";
+    else {
+      const auto group = kind == L"local" ? L"Local Variables" : kind == L"record_field" ? L"Variables"
+                         : kind == L"preset_value" ? L"Values" : L"Parameters";
+      if (found->parent < 0 || rows[found->parent].text != group) return L"";
+    }
     hash += L":" + snapshot.hash + L":" + std::to_wstring(reinterpret_cast<uintptr_t>(item));
   }
   const auto fingerprint = PlacementHash(hash);
@@ -172,6 +184,7 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   const auto layout = TriggerDeclarationControls(root);
+  const bool presetValue = std::wstring(layout.kind) == L"preset_value";
   if (field == L"option") {
     HWND options = std::wstring(layout.kind) == L"parameter" ? Control(root, 526, L"SysTreeView32") : nullptr;
     const auto rows = options ? TriggerGraphRows(options) : std::vector<TriggerGraphRow>{};
@@ -192,8 +205,8 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
   int offset = field == L"type" ? 0 : field == L"subtype" ? 1 : field == L"constant" ? 5
               : field == L"array" ? 6 : field == L"dimensions" ? 8 : field == L"size" ? 12
               : field == L"default_enabled" && std::wstring(layout.kind) == L"parameter" ? 31 : -1;
-  int id = offset < 0 ? 0 : layout.type + offset;
-  HWND control = id ? GetDlgItem(GetParent(Control(root, layout.type, L"ComboBox")), id) : nullptr;
+  int id = presetValue ? (field == L"default_enabled" ? 538 : 0) : offset < 0 ? 0 : layout.type + offset;
+  HWND control = id ? GetDlgItem(GetParent(Control(root, layout.type, presetValue ? L"Edit" : L"ComboBox")), id) : nullptr;
   // Resolve through the bounded module rather than trusting a caller's HWND.
   if (!control || !IsWindowVisible(control) || !IsWindowEnabled(control)) {
     Fail(b, L"LIVE_TRIGGER_DECLARATION_FIELD_UNAVAILABLE"); return;

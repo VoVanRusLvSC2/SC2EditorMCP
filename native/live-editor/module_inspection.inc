@@ -214,7 +214,7 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     }
     if (rename) {
       auto name = std::wstring(b->value);
-      const bool member = id == 134 || id == 154;
+      const bool member = id == 134 || id == 154 || id == 234 || id == 274;
       if ((id != 28 && !member) || name.empty() || name.size() > (member ? 63 : 80) ||
           std::any_of(name.begin(), name.end(), [](wchar_t c) { return c < 32 || c == L'*' || c == L'/'; }) ||
           SendMessageW(tree, TVM_GETEDITCONTROL, 0, 0)) {
@@ -234,8 +234,9 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
       if (member) {
         const auto rows = TriggerGraphRows(tree);
         auto row = std::find_if(rows.begin(), rows.end(), [&](const TriggerGraphRow &r) { return r.handle == target; });
-        if (row == rows.end() || row->parent < 0 ||
-            (rows[row->parent].text != L"Local Variables" && rows[row->parent].text != L"Parameters")) {
+        const auto group = row != rows.end() && row->parent >= 0 ? rows[row->parent].text : L"";
+        if (!(id == 234 ? group == L"Values" : id == 274 ? group == L"Variables"
+               : group == L"Local Variables" || group == L"Parameters")) {
           Fail(b, L"LIVE_TRIGGER_RENAME_DECLARATION_REQUIRED"); return;
         }
       }

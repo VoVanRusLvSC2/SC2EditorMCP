@@ -4,7 +4,7 @@ import path from "node:path";
 import { PendingComponent } from "./pendingComponent.js";
 import { readTriggerTreePages } from "./triggerTreePages.js";
 import { structuralTree, verifyTriggerInsertion } from "./triggerPaths.js";
-import { declarationPath, type DeclarationContext } from "./triggerDeclaration.js";
+import { declarationPath, triggerMemberPanes as panes, type DeclarationContext } from "./triggerDeclaration.js";
 import { liveFileDigest } from "./identity.js";
 
 const target = z.object({
@@ -19,12 +19,6 @@ const name = z
   .refine((v) => [...v].every((c) => c.charCodeAt(0) >= 32 && c !== "/" && c !== "*"));
 const memberKind = z.enum(["local", "parameter", "preset_value", "record_field"]);
 type MemberKind = z.infer<typeof memberKind>;
-const panes: Record<MemberKind, { id: number; group: string }> = {
-  local: { id: 134, group: "Local Variables" },
-  parameter: { id: 134, group: "Parameters" },
-  preset_value: { id: 234, group: "Values" },
-  record_field: { id: 274, group: "Variables" },
-};
 
 export const triggerMemberListSchema = target
   .extend({

@@ -137,6 +137,10 @@ preset values and record fields individually and in one command patch using
 their original member panes. Same-file Save retained both preset members with
 generated integer values 0 and 1 and both named Integer record fields. The
 four archived Data files matched the original test fixture byte for byte.
+An editing patch selected the second preset value as the default, changed a
+record field to Real with initializer 2.5 and renamed a preset value and record
+field. Native Save retained the preset default flag, the generated Real field,
+and the original member IDs. All four archived Data files remained identical.
 
 The 98745 relay fixture imported six reusable typed definitions directly in the
 current map, with a periodic custom Event and a named-signal Event. Original

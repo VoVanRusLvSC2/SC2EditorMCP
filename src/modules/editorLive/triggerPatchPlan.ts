@@ -164,7 +164,7 @@ export function supportsTriggerGroupHistory(step: Step) {
       (step.args.source === "preset" || step.args.source === "value"));
 }
 const owner = (s: Step) =>
-  commands[s.command].owner || ["local", "parameter", "return_type"].includes(String(s.args.view));
+  commands[s.command].owner || ["local", "parameter", "return_type", "preset_value", "record_field"].includes(String(s.args.view));
 
 /** The existing compact lexer supplies quoting/scalars; every native schema is checked before mutation. */
 export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): {
