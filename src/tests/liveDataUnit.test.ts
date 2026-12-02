@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { stockGroupedUnitSide } from "../modules/editorLive/dataXml.js";
 import { ComponentTransfer } from "../modules/editorLive/componentTransfer.js";
 import type { EditorWindow } from "../modules/editorLive/desktop.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
@@ -8,6 +9,18 @@ const window: EditorWindow = {
   windowId: "12", processId: 456, processStart: "789", enabled: true, acceptsFiles: true,
   title: "Data - [Current.SC2Map] - StarCraft II Editor",
 };
+
+test("grouped Unit removal accepts only the stock record and the group's own link", () => {
+  const unit = { id: "LocalScout", name: "Local Scout", race: "Protoss" } as const;
+  const catalog = (fields: string) => `<Catalog><CUnit id="LocalScout">${fields}</CUnit></Catalog>`;
+  const defaults = '<Race value="Prot"/><EditorCategories value=""/>';
+  assert.equal(stockGroupedUnitSide(catalog(defaults), unit, "Strike"), "created");
+  assert.equal(stockGroupedUnitSide(catalog(defaults + '<AbilArray Link="Strike"/>'), unit, "Strike"), "after");
+  for (const extra of ['<LifeMax value="105"/>', '<AbilArray Link="Move"/>', '<!--manual override-->']) {
+    assert.throws(() => stockGroupedUnitSide(catalog(defaults + extra), unit, "Strike"), /CREATED_UNIT_CHANGED/);
+  }
+  assert.throws(() => stockGroupedUnitSide(catalog(defaults.replace('"Prot"', '"Terr"')), unit, "Strike"), /CREATED_UNIT_CHANGED/);
+});
 
 test("native Unit removal requires a local row and submits at most one removal", async t => {
   for (const outcome of ["removed", "inherited", "lost"] as const) {

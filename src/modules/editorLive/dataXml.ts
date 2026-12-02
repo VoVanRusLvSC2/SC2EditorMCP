@@ -16,12 +16,12 @@ import { NativeMemoryTimeout, WindowsMemoryDesktop, type MemoryDesktop } from ".
 import type { LiveRuntime, LiveRuntimeFactory } from "./runtime.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
 import { confirmedNativeSave } from "./refreshHistory.js";
-import { ComponentTransfer } from "./componentTransfer.js";
-import { findLiveCatalogEntry, liveCatalogReferenceLimit, liveCatalogReferences } from "./triggerCatalog.js";
+import { ComponentTransfer, liveCreateUnitData } from "./componentTransfer.js";
+import { findLiveCatalogEntry, findLiveCatalogRow, liveCatalogReferenceLimit, liveCatalogReferences } from "./triggerCatalog.js";
 import type { GuiCatalogIdentity, GuiCatalogReference } from "../trigger/catalogContext.js";
 import {
   dataComponent, dataGroupJournal, dataGroupSide, liveDataAnchorDomain, liveDataFirstEntryDomain,
-  liveDataAnchorId as anchorId, finishDataGroup, nativeDataAnchorType, timelineCatalogs, transitionGroup,
+  liveDataAnchorId as anchorId, finishDataGroup, nativeDataAnchorType, rememberNativeDataAnchor, timelineCatalogs, transitionGroup,
   type DataGroup, type DataGroupEntry, type DataGroupSide, type DataGroupTimeline, type DataGroupTransition,
 } from "./dataGroupJournal.js";
 export { liveDataAnchorDomain } from "./dataGroupJournal.js";
@@ -67,8 +67,10 @@ export const dataGroupSchema = dataTarget.extend({
     emptyCatalogEdit,
   ])).min(1).max(4),
   unitAbility: z.object({ unit: anchorId, ability: anchorId }).strict().optional(),
+  createUnit: liveCreateUnitData.optional(),
   apply: z.boolean().default(false),
-}).strict();
+}).strict().refine(value => !value.createUnit || value.unitAbility?.unit === value.createUnit.id,
+  "createUnit requires unitAbility with the same Unit ID");
 export const dataGroupRecoverSchema = dataTarget.extend({ groupId: z.uuid(), restore: dataGroupSide }).strict();
 const dataGroupStepSchema = dataTarget.extend({ historyId: z.uuid() }).strict();
 type Target = z.infer<typeof dataTarget> & { object: string; domain: z.infer<typeof liveDataAnchorDomain>; catalog?: true };
@@ -83,6 +85,7 @@ interface Snapshot {
 type DataModelChange = GuiCatalogReference & { operation: "create" | "update" | "remove" };
 const groupScope = { mode: "data_group", copiesCreated: 0, reopensMap: false, saved: false, retryMutation: false };
 type DataGroupContext = DataGroup & Pick<DataGroupTimeline, "archive" | "windowId" | "sha256">;
+type GroupUnitAbilitySide = DataGroupSide | "created";
 const unitAbilityIdsOnSide = (link: NonNullable<DataGroup["unitAbility"]>, side: DataGroupSide) =>
   side === "before" ? link.before : [...link.before, link.ability];
 const groupTarget = (group: Pick<DataGroupTimeline, "archive" | "windowId">, entry: DataGroupEntry): Target => ({
@@ -106,6 +109,33 @@ function catalogEntries(source: string) {
     const node = parsed.nodes[id];
     return { domain: dataDomainFromType(node.tag), object: node.attrs.id, type: node.tag };
   });
+}
+
+export function stockGroupedUnitSide(source: string, unit: NonNullable<DataGroup["createUnit"]>, ability: string) {
+  const parsed = scanXml(source);
+  const units = parsed.nodes[parsed.rootIds[0]].childIds.map(id => parsed.nodes[id])
+    .filter(node => node.tag === "CUnit" && node.attrs.id === unit.id);
+  const changed = () => Error("LIVE_DATA_GROUP_CREATED_UNIT_CHANGED: " + unit.id);
+  const record = units[0];
+  if (units.length !== 1 || Object.keys(record.attrs).length !== 1) throw changed();
+  const race = { Terran: "Terr", Protoss: "Prot", Zerg: "Zerg", Neutral: undefined }[unit.race];
+  const required = new Map([["EditorCategories", ""]]);
+  if (race) required.set("Race", race);
+  let attached = false;
+  let cursor = record.startTagEnd;
+  for (const id of record.childIds) {
+    const node = parsed.nodes[id];
+    if (source.slice(cursor, node.start).trim() || !node.selfClosing || Object.keys(node.attrs).length !== 1)
+      throw changed();
+    cursor = node.end;
+    if (node.tag === "AbilArray" && node.attrs.Link === ability && !attached) {
+      attached = true;
+    } else if (required.has(node.tag) && node.attrs.value === required.get(node.tag)) {
+      required.delete(node.tag);
+    } else throw changed();
+  }
+  if (required.size || source.slice(cursor, record.endTagStart).trim()) throw changed();
+  return attached ? "after" : "created";
 }
 
 const unitFileIdentityError = "LIVE_DATA_UNIT_FILE_IDENTITY_CHANGE_UNAVAILABLE";
@@ -386,6 +416,7 @@ export class LiveDataXml {
       anchorCatalogs: liveDataAnchorDomain.options,
       firstEntryCatalogs: liveDataFirstEntryDomain.options,
       unitAbilityGroup: { field: "unitAbility", source: "Ability created in the group", target: dataComponent("Unit") },
+      createUnitInGroup: { field: "createUnit", provider: "original Add and Remove Unit", requires: "unitAbility" },
       tools: ["live.data.read", "live.data.author", "live.data.append_xml", "live.data.author_group", "live.data.group_recover", "live.data.release"],
       nativeCommit: true,
       archiveCopiesCreated: 0,
@@ -432,13 +463,13 @@ export class LiveDataXml {
       throw Error("LIVE_DATA_LOCAL_ARCHIVE_REQUIRED");
     return { archive, sha256: await liveFileDigest(archive) };
   }
-  private async window(target: Target, previous?: EditorWindow) {
+  private async window(target: Target, previous?: EditorWindow, allowOwnedDialog = false) {
     const w = this.desktop.window
       ? await this.desktop.window(target.windowId)
       : (await this.desktop.windows()).find((w) => w.windowId === target.windowId);
     if (
       !w ||
-      !w.enabled ||
+      (!w.enabled && !allowOwnedDialog) ||
       !w.title.startsWith("Data - [") ||
       !(await currentDocumentMatches(this.desktop, w, target.archive)) ||
       (previous && (w.processId !== previous.processId || w.processStart !== previous.processStart))
@@ -795,18 +826,34 @@ export class LiveDataXml {
     }
     return states;
   }
-  private groupUnitAbilityContext(w: EditorWindow, group: Pick<DataGroupContext, "archive" | "windowId" | "sha256">, unit: string) {
+  private groupUnitAbilityContext(w: EditorWindow, group: Pick<DataGroupContext, "archive" | "windowId" | "sha256">,
+    unit: string, allowOwnedDialog = false) {
     const target: Target = { archive: group.archive, windowId: group.windowId, domain: "Unit", object: unit };
     const guard = async () => {
-      await this.window(target, w);
+      await this.window(target, w, allowOwnedDialog);
       if ((await this.archive(group.archive)).sha256 !== group.sha256) throw Error("LIVE_DATA_ARCHIVE_CHANGED");
     };
     return { transfer: new ComponentTransfer(this.desktop, this.pause), source: path.basename(group.archive), guard };
   }
-  private async groupUnitAbilitySide(w: EditorWindow, group: DataGroupContext): Promise<DataGroupSide | undefined> {
+  private async groupUnitAbilitySide(w: EditorWindow, group: DataGroupContext): Promise<GroupUnitAbilitySide | undefined> {
     const link = group.unitAbility;
     if (!link) return undefined;
     const { transfer, source, guard } = this.groupUnitAbilityContext(w, group, link.unit);
+    const created = group.createUnit;
+    if (created) {
+      const current = await findLiveCatalogRow(this.desktop, w, { domain: "Unit", id: created.id }, this.pause);
+      if (!current) return "before";
+      const label = created.id + " (" + created.name + ")";
+      if (current.source !== source || (current.label !== label && (created.id !== created.name || current.label !== created.id)))
+        throw Error("LIVE_DATA_GROUP_CREATED_UNIT_IDENTITY_CHANGED: " + created.id);
+      const target: Target = { archive: group.archive, windowId: group.windowId, domain: "Unit", object: created.id };
+      const local = await this.groupSnapshot(w, target, group.sha256);
+      const side = stockGroupedUnitSide(local.source, created, link.ability);
+      const abilities = await transfer.inspectUnitAbilities(w, source, guard, link.unit);
+      if (abilities.join("|") !== (side === "after" ? link.ability : ""))
+        throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_LIST_CHANGED: " + link.unit);
+      return side;
+    }
     const current = (await transfer.inspectUnitAbilities(w, source, guard, link.unit)).join("|");
     if (current === unitAbilityIdsOnSide(link, "before").join("|")) return "before";
     if (current === unitAbilityIdsOnSide(link, "after").join("|")) return "after";
@@ -863,25 +910,46 @@ export class LiveDataXml {
       const error = unitXmlTransitionError(entry.domain, entry[from], entry[desired]);
       if (error) throw Error(error);
     }
-    const abilitySide = await this.groupUnitAbilitySide(w, group);
-    if (abilitySide === desired && status !== "recovered") throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_LIST_CHANGED");
+    let abilitySide = await this.groupUnitAbilitySide(w, group);
+    if (status !== "recovered" && (abilitySide === desired || abilitySide === "created"))
+      throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_LIST_CHANGED");
     const pending = await this.beginDataGroup(w, history, movement);
     const entries = desired === "before" ? [...group.entries].reverse() : group.entries;
     const receipts: Array<{ component: string; status: string; phase?: string }> = [];
     let failureComponent: string | undefined;
     let failurePhase = "preflight";
     let nativeTimeout: NativeMemoryTimeout["diagnostic"] | undefined;
+    const moveCreatedUnit = async (direction: "add" | "remove") => {
+      const unit = group.createUnit;
+      const from = direction === "add" ? "before" : "created";
+      if (!unit || abilitySide !== from) return;
+      failureComponent = dataComponent("Unit");
+      failurePhase = direction === "add" ? "native_unit_create" : "native_unit_remove";
+      if (await this.groupUnitAbilitySide(w, group) !== from)
+        throw Error("LIVE_DATA_GROUP_CREATED_UNIT_CHANGED: " + unit.id);
+      // The original Add temporarily disables its owning Data frame. The
+      // component provider separately checks its token-bound modal dialog.
+      const { transfer, source, guard } = this.groupUnitAbilityContext(w, group, unit.id, direction === "add");
+      const result = direction === "add" ? await transfer.addDataUnit(w, source, guard, unit)
+        : await transfer.removeDataUnit(w, source, guard, unit.id);
+      receipts.push({ component: failureComponent, status: result.status, phase: failurePhase });
+      const to = direction === "add" ? "created" : "before";
+      if (result.status !== "applied" || await this.groupUnitAbilitySide(w, group) !== to)
+        throw Error("LIVE_DATA_GROUP_CREATED_UNIT_UNCONFIRMED" + ("error" in result ? ": " + result.error : ""));
+      abilitySide = to;
+    };
     const moveUnitAbility = async () => {
       const link = group.unitAbility;
-      if (!link || !abilitySide || abilitySide === desired) return;
+      if (!link || !abilitySide || abilitySide === desired || (desired === "before" && abilitySide === "created")) return;
       failureComponent = dataComponent("Unit");
       failurePhase = "native_unit_ability";
       const { transfer, source, guard } = this.groupUnitAbilityContext(w, group, link.unit);
       const result = await transfer.changeUnitAbility(w, source, guard, link.unit, link.ability,
-        desired === "after" ? "attach" : "detach", unitAbilityIdsOnSide(link, abilitySide));
+        desired === "after" ? "attach" : "detach", unitAbilityIdsOnSide(link, abilitySide === "after" ? "after" : "before"));
       receipts.push({ component: failureComponent, status: result.status, phase: failurePhase });
       if (result.status !== "applied" || result.abilities.join("|") !== unitAbilityIdsOnSide(link, desired).join("|"))
         throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_UNCONFIRMED" + ("error" in result ? ": " + result.error : ""));
+      abilitySide = desired === "before" && group.createUnit ? "created" : desired;
     };
     try {
       for (const entry of [...entries].reverse()) {
@@ -896,6 +964,7 @@ export class LiveDataXml {
           desired === "after" ? entry.references : [], true);
       }
       if (desired === "before") await moveUnitAbility();
+      else await moveCreatedUnit("add");
       for (const entry of entries) {
         const from = states.get(entry)!;
         if (from === desired) continue;
@@ -917,6 +986,7 @@ export class LiveDataXml {
         }
       }
       if (desired === "after") await moveUnitAbility();
+      else await moveCreatedUnit("remove");
       failureComponent = undefined;
       failurePhase = "group_readback";
       const updated = await this.groupStates(w, group, desired);
@@ -924,6 +994,8 @@ export class LiveDataXml {
       if (group.unitAbility && await this.groupUnitAbilitySide(w, group) !== desired)
         throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_READBACK_MISMATCH");
       failurePhase = "history_registration";
+      if (group.createUnit && desired === "after")
+        await rememberNativeDataAnchor(w, group.archive, group.sha256, { object: group.createUnit.id, type: "CUnit" });
       const completed = finishDataGroup(pending, movement, randomUUID());
       if (completed.groups.length) await dataGroupJournal.update(w, completed);
       else await dataGroupJournal.release(w, completed.archive, completed.id);
@@ -931,6 +1003,7 @@ export class LiveDataXml {
         components: entries.map((entry) => entry.component), receipts, nativeXmlVerified: true, nativeModelVerified: true,
         ...(group.unitAbility && { unitAbility: { unit: group.unitAbility.unit, ability: group.unitAbility.ability,
           abilities: unitAbilityIdsOnSide(group.unitAbility, desired) } }),
+        ...(group.createUnit && { createUnit: { ...group.createUnit, present: desired === "after" } }),
         nativeMutationAttempted: receipts.length > 0, undoDepth: completed.cursor,
         redoDepth: completed.groups.length - completed.cursor, ...groupScope };
     } catch (error) {
@@ -1023,22 +1096,30 @@ export class LiveDataXml {
           const { unit, ability } = args.unitAbility;
           if (!createsLinkedAbility) throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_CREATION_REQUIRED: " + ability);
           if (entries.some(entry => entry.domain === "Unit")) throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_DATASPACE_OVERLAP");
-          const target: Target = { archive: archive.archive, windowId: w.windowId, domain: "Unit", object: unit, catalog: true };
-          const local = await this.groupSnapshot(w, target, archive.sha256);
-          if (!includesAnchor(local.source, target)) throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_LOCAL_UNIT_REQUIRED: " + unit);
-          const { transfer, source, guard } = this.groupUnitAbilityContext(w, { ...archive, windowId: w.windowId }, unit);
-          const before = await transfer.inspectUnitAbilities(w, source, guard, unit);
-          if (before.includes(ability)) throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_ALREADY_ATTACHED: " + ability);
-          unitAbility = { unit, ability, before };
+          if (args.createUnit) {
+            if (changedIds.has("Unit:" + unit) || await findLiveCatalogEntry(this.desktop, w, { domain: "Unit", id: unit }, this.pause))
+              throw Error("LIVE_DATA_GROUP_CREATED_UNIT_ALREADY_EXISTS: " + unit);
+            unitAbility = { unit, ability, before: [] };
+          } else {
+            const target: Target = { archive: archive.archive, windowId: w.windowId, domain: "Unit", object: unit, catalog: true };
+            const local = await this.groupSnapshot(w, target, archive.sha256);
+            if (!includesAnchor(local.source, target)) throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_LOCAL_UNIT_REQUIRED: " + unit);
+            const { transfer, source, guard } = this.groupUnitAbilityContext(w, { ...archive, windowId: w.windowId }, unit);
+            const before = await transfer.inspectUnitAbilities(w, source, guard, unit);
+            if (before.includes(ability)) throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_ALREADY_ATTACHED: " + ability);
+            unitAbility = { unit, ability, before };
+          }
         }
-        const group = { ...history, id: randomUUID(), entries, unitAbility };
+        const createdGroup = { id: randomUUID(), entries, unitAbility, createUnit: args.createUnit };
+        const group = { ...history, ...createdGroup };
         const states = await this.groupStates(w, group, "after");
         if ([...states.values()].some((side) => side !== "before")) throw Error("LIVE_DATA_GROUP_STALE");
         if (!args.apply)
           return { status: "prepared", archive: group.archive, windowId: w.windowId,
             components: entries.map(({ component }) => component), ...(unitAbility && { unitAbility }),
+            ...(group.createUnit && { createUnit: group.createUnit }),
             nativeMutationAttempted: false, ...groupScope };
-        return this.moveGroup(w, history, { kind: "new", group: { id: group.id, entries, unitAbility }, desired: "after" }, states, "applied");
+        return this.moveGroup(w, history, { kind: "new", group: createdGroup, desired: "after" }, states, "applied");
       });
     });
   }

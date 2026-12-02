@@ -2,6 +2,7 @@ import * as z from "zod/v4";
 import { randomUUID } from "node:crypto";
 import { PendingComponent } from "./pendingComponent.js";
 import type { EditorWindow } from "./desktop.js";
+import { liveCreateUnitData } from "./componentTransfer.js";
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const dataGroupSide = z.enum(["before", "after"]);
@@ -26,7 +27,7 @@ const identity = {
   processStart: z.string(),
   windowId: z.string().regex(/^\d+$/),
 };
-const group = z.object({
+const groupRecord = z.object({
   id: z.uuid(),
   entries: z.array(entry).min(1).max(4),
   unitAbility: z.object({
@@ -34,7 +35,10 @@ const group = z.object({
     ability: liveDataAnchorId,
     before: z.array(liveDataAnchorId).max(2047),
   }).strict().refine(value => !value.before.includes(value.ability)).optional(),
+  createUnit: liveCreateUnitData.optional(),
 }).strict();
+const group = groupRecord.refine(value => !value.createUnit ||
+  (value.unitAbility?.unit === value.createUnit.id && value.unitAbility.before.length === 0));
 export const dataGroupHistoryLimit = 32;
 const transition = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("new"), group, desired: dataGroupSide }).strict(),
@@ -54,7 +58,7 @@ const timeline = z.object({
     value.pending.index < value.groups.length &&
     (value.pending.index === value.cursor || value.pending.index + 1 === value.cursor)
   )));
-const legacyRecord = group.omit({ unitAbility: true }).extend({
+const legacyRecord = groupRecord.omit({ unitAbility: true, createUnit: true }).extend({
   ...identity,
   side: dataGroupSide,
   pending: dataGroupSide.nullable(),

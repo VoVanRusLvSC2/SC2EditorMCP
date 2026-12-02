@@ -1098,6 +1098,20 @@ before removing the catalog entries. Redo restores the entries before attaching
 the link. MCP verifies the complete ordered Unit ability list at each step.
 Native Add Unit can supply the Unit before the first Save. Use a separate
 operation for XML edits to `UnitData.xml`.
+To create the Unit in the group as well, supply `createUnit` with `id`, `name`
+and `race`. Its `id` must match `unitAbility.unit`. The group creates the Unit
+through native Add Unit before applying XML, then attaches the Ability last.
+Undo detaches the Ability, reverts the catalog changes and removes the stock
+Unit through native Remove Unit. Redo recreates the same ID, name and race.
+MCP verifies the local record, display name and ordered ability list before
+removing a group-created Unit. An independent change to that Unit must be
+undone before reversing its creation group.
+In 98745, `Ctrl+Z` removed the new Unit, Ability, Effect and Actor before
+Save, and `Ctrl+Y` recreated them. The original Save persisted the Unit's
+name, race and link as well as all three catalogs. The same open document
+also passed the Undo and Redo tools after Save. Recovery after an interrupted
+verification observed the previously created Unit and finished the group
+without submitting Add Unit again.
 In 98745, one group created the three absent catalog files and attached the
 new Ability to an unsaved Unit. The Undo and Redo tools moved the entire group
 before and after native Save. The Data window's `Ctrl+Z` and `Ctrl+Y` also

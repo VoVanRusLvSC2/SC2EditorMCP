@@ -42,6 +42,16 @@ export async function findLiveCatalogEntry(
   ref: GuiCatalogReference,
   pause: (ms: number) => Promise<void>,
 ): Promise<GuiCatalogIdentity | undefined> {
+  const found = await findLiveCatalogRow(desktop, window, ref, pause);
+  return found && { domain: found.domain, id: found.id, source: found.source };
+}
+
+export async function findLiveCatalogRow(
+  desktop: MemoryDesktop,
+  window: EditorWindow,
+  ref: GuiCatalogReference,
+  pause: (ms: number) => Promise<void>,
+) {
   const token = randomUUID();
   let restore = false;
   let lookupFailed = false;
@@ -56,9 +66,9 @@ export async function findLiveCatalogEntry(
       const value = await desktop.command(window, 92, { token });
       const parsed = row.safeParse(value);
       if (parsed.success) {
-        const { domain, id, source } = parsed.data;
+        const { domain, id } = parsed.data;
         if (domain !== ref.domain || id !== ref.id) throw Error("LIVE_CATALOG_IDENTITY_MISMATCH");
-        return { domain, id, source };
+        return parsed.data;
       }
       if (!z.object({ ready: z.literal(false) }).safeParse(value).success)
         throw Error("LIVE_CATALOG_LOOKUP_UNCONFIRMED");
