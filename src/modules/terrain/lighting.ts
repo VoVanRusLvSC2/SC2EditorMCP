@@ -3,6 +3,12 @@ import type { XmlNode } from "../../core/types.js";
 import type { LightingRegionIndex } from "./lightingMap.js";
 const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll("'", "&apos;");
 type LightColor = [number, number, number];
+export interface TerrainDepthFog {
+    color: [number, number, number, number];
+    density: number;
+    falloff: number;
+    startHeight: number;
+}
 export interface LightingRegionPatch {
     index: LightingRegionIndex;
     useDefault?: boolean;
@@ -101,6 +107,33 @@ export class LightingCatalog {
         throw new Error("LIGHTING_REPARENT_UNSUPPORTED"); return n ? this.source : this.insert(this.root, `<${this.tag} id="${esc(id)}"${parent ? ` parent="${esc(parent)}"` : ""}/>`); }
     bind(id: string, light: string) { const c = new LightingCatalog(this.ensure(id), "CTerrain"), n = c.objects().find(n => n.attrs.id === id)!; const fields = c.parsed.nodes.filter(f => f.parentId === n.id && f.tag === "Lighting"); if (fields.length > 1 || (fields.length && n.attrs.Lighting !== undefined))
         throw new Error("AMBIGUOUS_TERRAIN_LIGHTING"); const result = fields.length ? c.attr(fields[0], "value", light) : n.attrs.Lighting !== undefined ? c.attr(n, "Lighting", light) : c.insert(n, `<Lighting value="${esc(light)}"/>`); return [...result].some(ch => ch.charCodeAt(0) > 127) ? result.replace(/encoding=("|')us-ascii\1/i, 'encoding="utf-8"') : result; }
+    depthFog(id: string, fog: TerrainDepthFog) {
+        if (this.tag !== "CTerrain" || fog.color.some(channel => !Number.isInteger(channel) || channel < 0 || channel > 255) ||
+            ![fog.density, fog.falloff, fog.startHeight].every(Number.isFinite) || fog.density < 0 || fog.falloff < 0)
+            throw Error("INVALID_TERRAIN_DEPTH_FOG");
+        let source = this.ensure(id);
+        for (const [field, value] of Object.entries({
+            FogEnabled: "1", FogColor: fog.color.join(","), FogDensity: String(fog.density),
+            FogFalloff: String(fog.falloff), FogStartingHeight: String(fog.startHeight),
+        })) {
+            const catalog = new LightingCatalog(source, "CTerrain");
+            const terrain = catalog.objects().find(node => node.attrs.id === id)!;
+            const children = catalog.parsed.nodes.filter(node => node.parentId === terrain.id && node.tag === field);
+            if (children.length > 1 || (children.length && terrain.attrs[field] !== undefined))
+                throw Error("AMBIGUOUS_TERRAIN_DEPTH_FOG");
+            if (children.length) {
+                source = catalog.attr(children[0], "value", value);
+            } else {
+                // The native terrain renderer reads these overrides from child elements.
+                const old = terrain.attrSpans.find(span => span.name === field);
+                if (old)
+                    source = source.slice(0, old.start) + source.slice(old.end);
+                const next = new LightingCatalog(source, "CTerrain");
+                source = next.insert(next.objects().find(node => node.attrs.id === id)!, `<${field} value="${esc(value)}"/>`);
+            }
+        }
+        return source;
+    }
     private uniqueChild(parent: XmlNode, tag: string, index: string, fallback?: string) {
         const children = this.parsed.nodes.filter(n => n.parentId === parent.id && n.tag === tag);
         const matches = children.filter((n, ordinal) => (n.attrs.index ?? fallback ?? String(ordinal)) === index);

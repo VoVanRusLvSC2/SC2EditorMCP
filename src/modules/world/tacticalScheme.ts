@@ -25,7 +25,9 @@ const surveySchema = z.object({
   cliffLevels: z.array(z.array(z.number().int().min(0).max(15)).max(257)).max(257),
   cliffMeshCells: z.array(z.array(z.union([z.boolean(), z.literal(0), z.literal(1)])).max(256)).max(256),
   roads: z.record(z.string(), z.array(point).min(2).max(512)).default({}),
-  cropPlots: z.array(z.object({ center: point, radius: z.number().positive().max(24) }).strict()).max(384).optional(),
+  cropPlots: z.array(z.object({ center: point, radius: z.number().positive().max(24),
+    outline: z.array(point).min(3).max(32).optional(),
+  }).strict()).max(384).optional(),
   features: z.array(feature).max(12).default([]),
   placements: z.array(z.object({
     kind: z.enum(["Unit", "Doodad"]), id: z.string().max(128), x: z.number(), y: z.number(),
@@ -48,7 +50,7 @@ function validateGeometry(survey: Survey) {
   const within = ([x, y]: Point) => x >= 0 && x <= width && y >= 0 && y <= height;
   if (Object.keys(roads).length > 96 || Object.values(roads).some(road => !road.every(within)) ||
       features.some(({ xy, outline }) => (xy && !within(xy)) || (outline && !outline.every(within))) ||
-      cropPlots?.some(({ center }) => !within(center)) ||
+      cropPlots?.some(({ center, outline }) => !within(center) || outline && !outline.every(within)) ||
       placements.some(({ x, y }) => !within([x, y]))) throw Error("WORLD_TACTICAL_INVALID_GEOMETRY");
 }
 
@@ -208,8 +210,10 @@ function tacticalSvg(survey: Survey, base: Buffer) {
       ${line(cliff, "#151f1a", 5, .74)}
       ${line(cliff, "#a2c4a4", 1.1, .61)}
       ${landscape.join("")}
-      ${(cropPlots ?? []).map(({ center: [x, y], radius }) =>
-        `<circle cx="${px(x)}" cy="${py(y)}" r="${radius * w / width}" fill="#d1b57d" fill-opacity=".1" stroke="#d1b57d" stroke-opacity=".75" stroke-dasharray="4 3" />`).join("")}
+      ${(cropPlots ?? []).map(({ center: [x, y], radius, outline }) => {
+        const shape = outline ? `path d="${poly(outline)}Z"` : `circle cx="${px(x)}" cy="${py(y)}" r="${radius * unit}"`;
+        return `<${shape} fill="#d1b57d" fill-opacity=".1" stroke="#d1b57d" stroke-opacity=".75" stroke-dasharray="4 3" />`;
+      }).join("")}
       ${routeLines.map(d => line(d, "#0b1e16", 12, .84)).join("")}
       ${routeLines.map(d => line(d, "#759b87", 7, .52)).join("")}
       ${routeLines.map(d => line(d, "#b2d0bc", 1.15, .63, "6 7")).join("")}

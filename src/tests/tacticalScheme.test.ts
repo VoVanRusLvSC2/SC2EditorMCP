@@ -18,6 +18,7 @@ test("tactical briefing preserves southwest coordinates and reports its reproduc
     cliffLevels: Array.from({ length: 9 }, () => Array(13).fill(0)),
     cliffMeshCells: Array.from({ length: 8 }, () => Array(12).fill(false)),
     placements: [{ kind: "Unit", id: "Hatchery", x: 3, y: 7 }],
+    cropPlots: [{ center: [7, 4], radius: 2, outline: [[6, 3], [8, 3], [8, 5], [6, 5]] }],
   };
   const file = path.join(root, "terrain.json");
   await fs.writeFile(file, JSON.stringify(survey));
@@ -37,6 +38,10 @@ test("tactical briefing preserves southwest coordinates and reports its reproduc
   };
   assert.equal(await hasAmber(344), true);
   assert.equal(await hasAmber(844), false);
+  await fs.writeFile(file, JSON.stringify({ ...survey, cropPlots: [
+    { ...survey.cropPlots[0], outline: [[6, 3], [13, 3], [8, 5], [6, 5]] },
+  ] }));
+  await assert.rejects(renderTacticalScheme(workspace, input), /WORLD_TACTICAL_INVALID_GEOMETRY/);
 
   await fs.writeFile(file, JSON.stringify({ ...survey, heightRows: survey.heightRows.slice(1) }));
   await assert.rejects(renderTacticalScheme(workspace, input), /WORLD_TACTICAL_GRID_DIMENSIONS/);

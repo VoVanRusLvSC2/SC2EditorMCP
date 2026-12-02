@@ -6,6 +6,7 @@ const missionTools = [
   "world.route_current",
   "world.outpost_mission",
   "world.build",
+  "world.replay_archive",
   "world.rebuild",
   "world.verify",
   "mission.contract",

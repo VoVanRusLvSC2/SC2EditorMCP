@@ -1,5 +1,6 @@
 import * as z from "zod/v4";
 import { segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { RAMP_INSERTION_RADIUS, rampFrameOverlaps } from "../terrain/rampProfile.js";
 import type { Point2 } from "../terrain/types.js";
 import type { TerrainOperation } from "../terrain/types.js";
 import { selectCentralRoad, shapeCentralRoad, reclaimCentralRoad, roundRoadTurns } from "./centralRoad.js";
@@ -19,6 +20,7 @@ const base = z
     faction: z.enum(["terran", "zerg"]),
     zergBase: zergBaseRole.optional(),
     zergGarrison: z.literal(true).optional(),
+    zergEconomy: z.literal(true).optional(),
     // Approach points lie outside the base and may come from an authored road.
     approaches: z.array(point).max(8).default([]),
     halfWidth: z.number().int().min(8).max(22).default(12),
@@ -35,7 +37,7 @@ export const defenseBrief = z
       .strict()
       .optional(),
     seed: z.number().int().nonnegative().max(0x7fffffff),
-    tileSet: z.enum(["MarSara", "Agria", "Redstone"]).default("MarSara"),
+    tileSet: z.enum(["MarSara", "Agria", "Redstone", "Tarsonis"]).default("MarSara"),
     bases: z.array(base).min(1).max(8),
     access: fortifiedAccessSchema.optional(),
     roads: z
@@ -91,7 +93,16 @@ const inside = (p: Point2, a: ReturnType<typeof rect>, margin = 0) =>
   p.y >= a.minY - margin &&
   p.y <= a.maxY + margin;
 
-function baseLayout(site: Brief["bases"][number], brief: Brief) {
+type RampFrame = { center: Point2; direction: keyof typeof normals };
+function rampInsertionOverlaps(prior: RampFrame, { x, y }: Point2) {
+  const { x: px, y: py } = prior.center;
+  const heading = normals[prior.direction];
+  const radius = RAMP_INSERTION_RADIUS;
+  return rampFrameOverlaps([px, py], [heading.x, heading.y], [heading.y, -heading.x],
+    x - radius, y - radius, x + radius, y + radius);
+}
+
+function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: RampFrame[]) {
   const { center: c } = site;
   const playable = brief.playable ?? {
     left: 8,
@@ -158,7 +169,22 @@ function baseLayout(site: Brief["bases"][number], brief: Brief) {
       const low = horizontal ? bounds.minX : bounds.minY,
         high = horizontal ? bounds.maxX : bounds.maxY;
       const across = odd(Math.min(high - 5, Math.max(low + 5, horizontal ? entry.x : entry.y)));
-      const at = horizontal ? { x: across, y: face + 2 * n.y } : { x: face + 2 * n.x, y: across };
+      const rampCenter = (along: number) =>
+        horizontal ? { x: along, y: face + 2 * n.y } : { x: face + 2 * n.x, y: along };
+      let at = rampCenter(across);
+      if (brief.tileSet !== "MarSara" && Math.max(brief.width, brief.height) <= 104 &&
+          reservedRamps.some(prior => rampInsertionOverlaps(prior, at))) {
+        // Keep the same deck face and move along it on the native lattice.
+        // This lets opposite ramps share a narrow valley at separate points.
+        const center = horizontal ? brief.width / 2 : brief.height / 2;
+        const offsets = Array.from({ length: Math.max(0, (high - low - 8) / 2) },
+          (_, i) => low + 5 + i * 2).sort((a, b) =>
+          Math.abs(a - across) - Math.abs(b - across) || Math.abs(a - center) - Math.abs(b - center));
+        const clear = offsets.map(rampCenter).find(candidate =>
+          !reservedRamps.some(prior => rampInsertionOverlaps(prior, candidate)) &&
+          usable({ x: candidate.x + n.x * 4, y: candidate.y + n.y * 4 }, 1));
+        if (clear) at = clear;
+      }
       const landing = { x: at.x + n.x * 4, y: at.y + n.y * 4 };
       const top = { x: at.x - n.x * 4, y: at.y - n.y * 4 };
       if (
@@ -193,7 +219,9 @@ function baseLayout(site: Brief["bases"][number], brief: Brief) {
       )));
       left = bounds.minX + profile(-1);
       right = bounds.maxX - profile(1);
-      // The native ramp rails require a straight cliff face across the entrance.
+    }
+    if (brief.tileSet !== "MarSara") {
+      // Keep a straight cliff shoulder past each side cap before beveling the deck.
       for (const gate of gates) {
         if (gate.direction === "east" && Math.abs(gate.center.y - y - 1) <= 4) left = bounds.minX;
         if (gate.direction === "west" && Math.abs(gate.center.y - y - 1) <= 4) right = bounds.maxX;
@@ -224,60 +252,67 @@ function baseLayout(site: Brief["bases"][number], brief: Brief) {
     score = -Infinity;
   const conflicts = (p: Point2, q: Brief["obstacles"][number]) =>
     dist(q, p) < q.radius + 0.9 || segmentDistance(q, c, p) < q.radius + 0.4;
-  for (const span of site.zergGarrison ? [] : [2.42, 2.18, 1.87, 1.65, 1.46])
-    for (const radius of [7, 7.6, 6.6, 8.2])
-      for (let turn = 0; turn < 144; turn++) {
-        const angle = (turn * Math.PI) / 72;
-        const field = Array.from({ length: site.minerals }, (_, i) => {
-          const theta = angle + (i / (site.minerals - 1) - 0.5) * span;
-          const r = radius + (i % 2 ? 0.85 : -0.45);
-          return {
-            x: Math.round(c.x + r * Math.cos(theta)),
-            y: Math.floor(c.y + r * Math.sin(theta)) + 0.5,
-          };
-        });
-        if (
-          field.some(
-            (p, i) =>
-              !usable(p, 0.5) ||
-              !inside(p, bounds, -2) ||
-              (naturalDeck && !onDeck(p, 1.25)) ||
-              gates.some((g) => segmentDistance(p, g.top, c) < 2.6) ||
-              field.slice(0, i).some((q) => Math.abs(q.x - p.x) < 2 && Math.abs(q.y - p.y) < 1) ||
-              brief.obstacles.some((q) => !q.relocatable && conflicts(p, q)),
+  const needsMinerals = !site.zergGarrison || site.zergEconomy;
+  const fanSpans = site.zergEconomy ? [2.72, 2.42, 2.18, 1.87, 1.65, 1.46] : [2.42, 2.18, 1.87, 1.65, 1.46];
+  const fanRadii = site.zergEconomy ? [7, 7.6, 6.6, 6, 5.65] : [7, 7.6, 6.6, 8.2];
+  const mineralCounts = site.zergEconomy && site.minerals > 4 ? [site.minerals, 4] : [site.minerals];
+  for (const count of needsMinerals ? mineralCounts : []) {
+    if (best.length) break;
+    for (const span of fanSpans)
+      for (const radius of fanRadii)
+        for (let turn = 0; turn < 144; turn++) {
+          const angle = (turn * Math.PI) / 72;
+          const field = Array.from({ length: count }, (_, i) => {
+            const theta = angle + (i / (count - 1) - 0.5) * span;
+            const r = radius + (i % 2 ? 0.85 : -0.45);
+            return {
+              x: Math.round(c.x + r * Math.cos(theta)),
+              y: Math.floor(c.y + r * Math.sin(theta)) + 0.5,
+            };
+          });
+          if (
+            field.some(
+              (p, i) =>
+                !usable(p, 0.5) ||
+                !inside(p, bounds, site.zergEconomy ? -1.75 : -2) ||
+                (naturalDeck && !onDeck(p, 1.25)) ||
+                gates.some((g) => segmentDistance(p, g.top, c) < 2.6) ||
+                field.slice(0, i).some((q) => Math.abs(q.x - p.x) < 2 && Math.abs(q.y - p.y) < 1) ||
+                brief.obstacles.some((q) => !q.relocatable && conflicts(p, q)),
+            )
           )
-        )
-          continue;
-        // Quantization can turn a mathematically curved fan into one straight row.
-        // Measure visible depth against the chord in the snapped native positions.
-        const middle = field.slice(Math.floor(field.length / 3), Math.ceil((2 * field.length) / 3));
-        const depth =
-          middle.reduce((n, p) => n + segmentDistance(p, field[0], field.at(-1)!), 0) /
-          middle.length;
-        if (depth < (site.faction === "terran" ? 1.8 : 1.25)) continue;
-        const back = gates.reduce(
-          (s, g) =>
-            s +
-            (Math.cos(angle) * (c.x - g.center.x) + Math.sin(angle) * (c.y - g.center.y)) /
-              dist(c, g.center),
-          0,
-        );
-        const moves = brief.obstacles.filter(
-          (q) => q.relocatable && field.some((p) => conflicts(p, q)),
-        ).length;
-        const clearance =
-          Math.min(...gates.flatMap((g) => field.map((p) => dist(p, g.top)))) +
-          back * 4 +
-          span * 4 +
-          Math.min(3, depth) * 3 -
-          moves * 0.8 -
-          Math.abs(radius - 7) * 0.5;
-        if (clearance > score) {
-          best = field;
-          score = clearance;
+            continue;
+          // Quantization can turn a mathematically curved fan into one straight row.
+          // Measure visible depth against the chord in the snapped native positions.
+          const middle = field.slice(Math.floor(field.length / 3), Math.ceil((2 * field.length) / 3));
+          const depth =
+            middle.reduce((n, p) => n + segmentDistance(p, field[0], field.at(-1)!), 0) /
+            middle.length;
+          if (depth < (site.faction === "terran" ? 1.8 : count < site.minerals ? .85 : 1.25)) continue;
+          const back = gates.reduce(
+            (s, g) =>
+              s +
+              (Math.cos(angle) * (c.x - g.center.x) + Math.sin(angle) * (c.y - g.center.y)) /
+                dist(c, g.center),
+            0,
+          );
+          const moves = brief.obstacles.filter(
+            (q) => q.relocatable && field.some((p) => conflicts(p, q)),
+          ).length;
+          const clearance =
+            Math.min(...gates.flatMap((g) => field.map((p) => dist(p, g.top)))) +
+            back * 4 +
+            span * 4 +
+            Math.min(3, depth) * 3 -
+            moves * 0.8 -
+            Math.abs(radius - 7) * 0.5;
+          if (clearance > score) {
+            best = field;
+            score = clearance;
+          }
         }
-      }
-  if (!site.zergGarrison && !best.length) throw Error("WORLD_DEFENSE_NO_MINERAL_SECTOR: " + site.id);
+  }
+  if (needsMinerals && !best.length) throw Error("WORLD_DEFENSE_NO_MINERAL_SECTOR: " + site.id);
   const moving = brief.obstacles.filter((q) => q.relocatable && best.some((p) => conflicts(p, q)));
   const fixed = brief.obstacles.filter((q) => !moving.includes(q));
   const taken = [...fixed, { ...c, radius: 3 }];
@@ -331,11 +366,13 @@ function baseLayout(site: Brief["bases"][number], brief: Brief) {
             ["VespeneGeyser", 1.5],
             ...(site.zergBase === "stronghold" ? [["EvolutionChamber", 1.7]] as const : []),
           ] as const);
-  const templates = site.zergGarrison ? [
+  const combatTemplates = site.zergGarrison ? [
     ...baseTemplates.filter(([id]) => id !== "VespeneGeyser" && id !== "Roach"),
     ...(!brood ? [["SporeCrawler", 1.15]] as const : []),
     ...(site.zergBase === "stronghold" ? [["HydraliskDen", 1.7]] as const : []),
   ] : baseTemplates;
+  const templates = site.zergEconomy && !combatTemplates.some(([id]) => id === "VespeneGeyser")
+    ? [...combatTemplates, ["VespeneGeyser", 1.5] as const] : combatTemplates;
   const requests = templates.flatMap(([id, radius]) => {
     const existing = brief.obstacles.filter((o) => o.type === id && inside(o, bounds)).length;
     const legacy = id === "Bunker" || id === "SpineCrawler" ? gates.map(g => g.top) : [c];
@@ -369,6 +406,13 @@ function baseLayout(site: Brief["bases"][number], brief: Brief) {
     const position = fit.positions.get(i);
     if (position) support.push({ id, position, neutral: id === "VespeneGeyser" });
     else if (brood) throw Error("WORLD_BROOD_SUPPORT_CLEARANCE: " + site.id + "/" + id);
+    else if (site.zergEconomy && id === "VespeneGeyser")
+      throw Error("WORLD_DEFENSE_SUPPORT_CLEARANCE: " + site.id + "/" + id);
+  }
+  if (regional && site.faction === "terran" && support.some(building => building.id === "SupplyDepot")) {
+    const existing = brief.obstacles.some(o => o.type === "SupplyDepot" && inside(o, bounds));
+    const position = existing ? undefined : slot(1.3, targetsFor?.("SupplyDepot")?.[0] ?? c);
+    if (position) support.push({ id: "SupplyDepot", position, neutral: false });
   }
   const garrison = site.zergGarrison ? regionalGarrisonTargets(c, gates, site.zergBase)
     .flatMap(({ id, radius, target }) => {
@@ -410,10 +454,17 @@ export function planDefenseSkeleton(brief: Brief, pools: CampaignPool[] = []) {
     new Set(brief.bases.map((b) => b.id)).size !== brief.bases.length ||
     brief.roads.some((r) => r.points.some((p) => !valid(p))) ||
     brief.bases.some((b) => !valid(b.center) || b.approaches.some((p) => !valid(p)) ||
-      ((b.zergBase || b.zergGarrison) && (b.faction !== "zerg" || brief.tileSet === "MarSara")))
+      ((b.zergBase || b.zergGarrison) && (b.faction !== "zerg" || brief.tileSet === "MarSara")) ||
+      (b.zergEconomy && !b.zergBase))
   )
     throw Error("WORLD_DEFENSE_INVALID_SKELETON");
-  const bases = brief.bases.map((site) => baseLayout(site, brief));
+  const bases: ReturnType<typeof baseLayout>[] = [];
+  const reservedRamps: RampFrame[] = [];
+  for (const site of brief.bases) {
+    const base = baseLayout(site, brief, reservedRamps);
+    bases.push(base);
+    reservedRamps.push(...base.gates);
+  }
   for (const [i, b] of bases.entries())
     for (const other of bases.slice(0, i)) {
       const a = b.bounds,
@@ -424,6 +475,24 @@ export function planDefenseSkeleton(brief: Brief, pools: CampaignPool[] = []) {
       )
         throw Error("WORLD_DEFENSE_BASE_OVERLAP: " + b.id + "/" + other.id);
     }
+  const gates = bases.flatMap(base => base.gates.map(gate => ({ gate, base: base.id })));
+  for (const [i, { gate, base }] of gates.entries()) {
+    for (const prior of gates.slice(0, i)) {
+      if (rampInsertionOverlaps(prior.gate, gate.center))
+        throw Error("WORLD_DEFENSE_RAMP_OVERLAP: " + prior.base + "/" + base);
+    }
+  }
+  if (brief.tileSet !== "MarSara" && Math.max(brief.width, brief.height) <= 104) {
+    for (const { gate, base } of gates) {
+      const x = 2 * Math.floor(gate.landing.x / 2), y = 2 * Math.floor(gate.landing.y / 2);
+      const corners = [{ x, y }, { x: x + 2, y }, { x, y: y + 2 }, { x: x + 2, y: y + 2 }];
+      for (const other of bases) {
+        if (other.id !== base && other.strokes.some(stroke => stroke.parameters.level === 2 &&
+            corners.some(corner => inside(corner, stroke.area))))
+          throw Error("WORLD_DEFENSE_LANDING_OVERLAP: " + base + "/" + other.id);
+      }
+    }
+  }
   const central = selectCentralRoad(brief.roads, brief.width, brief.height);
   const access = brief.access;
   let accessPlan;
@@ -513,6 +582,7 @@ export function planDefenseLayout(
   brief: Brief,
   levelAt: (x: number, y: number) => number,
   skeleton = planDefenseSkeleton(brief),
+  protectedGround?: (point: Point2) => boolean,
 ) {
   const { bases, roads, access } = skeleton;
   const candidates: {
@@ -550,6 +620,13 @@ export function planDefenseLayout(
           )
         )
           continue;
+        if (protectedGround) {
+          let overlap = false;
+          for (let yy = area.minY - 1; yy <= area.maxY + 1 && !overlap; yy += 2)
+            for (let xx = area.minX - 1; xx <= area.maxX + 1 && !overlap; xx += 2)
+              overlap = protectedGround({ x: xx, y: yy });
+          if (overlap) continue;
+        }
         candidates.push({
           center: tip,
           area,
@@ -628,9 +705,9 @@ export function planDefenseLayout(
     })),
   );
   const rock = brief.tileSet === "Agria" ? "AgriaRock" :
-    brief.tileSet === "Redstone" ? "RedstoneRock" : "MarSaraRocky";
+    brief.tileSet === "Redstone" ? "RedstoneRock" : brief.tileSet === "Tarsonis" ? "TarsonisRubble" : "MarSaraRocky";
   const accent = brief.tileSet === "Agria" ? "AgriaDirtRough" :
-    brief.tileSet === "Redstone" ? "RedstoneFossils" : "MarSaraDirtCracked";
+    brief.tileSet === "Redstone" ? "RedstoneFossils" : brief.tileSet === "Tarsonis" ? "TarsonisCracks" : "MarSaraDirtCracked";
   const materials: TerrainOperation[] = spurs.flatMap((s) => [
     {
       op: "texture.blend",
@@ -662,7 +739,7 @@ export function planDefenseLayout(
       });
   if (brief.tileSet === "MarSara") materials.push(...marsaraRoadPaint(roads, brief.seed));
   else for (const b of bases.filter(b => b.faction === "terran")) {
-    const pad = brief.tileSet === "Agria" ? "AgriaConcrete" : "RedstonePanels";
+    const pad = brief.tileSet === "Agria" ? "AgriaConcrete" : brief.tileSet === "Tarsonis" ? "TarsonisConcrete" : "RedstonePanels";
     materials.push({
       op: "texture.blend", texture: pad, strength: .80, edgeBlend: 2.3,
       area: { type: "circle", center: b.center, radius: 6.4 },
@@ -695,7 +772,7 @@ export function planDefenseLayout(
 
 export function worldDefenseBrief(
   spec: WorldSpec,
-  layout: { zones: { id: string; center: Point2; artRole?: string; zergBase?: ZergBaseRole; zergGarrison?: true }[]; routes: Brief["roads"] },
+  layout: { zones: { id: string; center: Point2; artRole?: string; zergBase?: ZergBaseRole; zergGarrison?: true; zergEconomy?: true }[]; routes: Brief["roads"] },
 ) {
   if (!spec.fortifiedBases) return;
   return defenseBrief.parse({
@@ -706,13 +783,17 @@ export function worldDefenseBrief(
     tileSet: spec.zones[0].tileSet,
     access: spec.fortifiedAccess,
     roads: layout.routes.map((r) => ({ points: r.points, width: r.width, central:r.central, kind:r.kind })),
-    bases: layout.zones.flatMap(({ id, center, artRole, zergBase, zergGarrison }) => {
+    bases: layout.zones.flatMap(({ id, center, artRole, zergBase, zergGarrison, zergEconomy }) => {
       if (artRole !== "terran" && artRole !== "zerg") return [];
       const footprint = zergBase && zergBaseProfiles[zergBase];
+      const compactBrood = spec.landscape === "campaign" && zergBase === "brood" &&
+        Math.max(spec.width, spec.height) <= 88;
       return [{
         id, center, faction: artRole, zergBase,
         ...(zergGarrison ? { zergGarrison } : {}),
-        ...(footprint && { halfWidth: footprint.halfWidth, halfHeight: footprint.halfHeight, minerals: footprint.minerals }),
+        ...(zergEconomy ? { zergEconomy } : {}),
+        ...(footprint && { halfWidth: footprint.halfWidth,
+          halfHeight: footprint.halfHeight - (compactBrood ? 2 : 0), minerals: footprint.minerals }),
       }];
     }),
   });

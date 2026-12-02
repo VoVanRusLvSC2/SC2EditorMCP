@@ -3,7 +3,7 @@ import {TerrainDescriptor,HeightMap,SyncHeightMap} from './document.js';
 import {parseTerrainXml} from './surface/format/terrain-params.js';
 import type {TerrainState} from './operations.js';
 import type {TerrainOperation} from './types.js';
-import {CARDINAL_RAMP_VERTICES,CARDINAL_RAMP_CELLS} from './rampProfile.js';
+import {CARDINAL_RAMP_VERTICES,CARDINAL_RAMP_CELLS,RAMP_INSERTION_RADIUS,rampFrameOverlaps} from './rampProfile.js';
 import {MAX_NATIVE_CLIFF_LEVEL,nativeCliffSyncLevels,nativeCliffFineLevels,nativeCliffFineSyncLevels} from './cliffProfile.js';
 
 export interface NativeGeometryReport {walls:number;ramps:number;changedVertices:number;changedCells:number;profile:string;engineValidated:false}
@@ -103,7 +103,7 @@ export function editNativeGeometry(s:TerrainState,operation:Extract<TerrainOpera
  // Existing procedural edits used the adjustment lane. Migrate only a flat document,
  // retaining every world height and all native geometry in already-authored documents.
  if(!['cliff.repair','ramp.repair'].includes(operation.op)&&!cells.size&&!ramps.length){const prepared=prepareNativeGeometryFoundation(s,0,requestedLevel);if(coverage&&prepared.changed)throw Error('LANDSCAPE_NATIVE_PREPARATION_REQUIRED');for(const v of prepared.vertices)dirty.add(v);}
- const touchesExisting=(minX:number,minY:number,maxX:number,maxY:number)=>ramps.some(r=>{const mid=r.frames.mid;if(!mid)return true;const c=mid.center,rx=Math.abs(mid.up[0])*2+Math.abs(mid.right[0])*3,ry=Math.abs(mid.up[1])*2+Math.abs(mid.right[1])*3;return c[0]+rx>=minX&&c[0]-rx<=maxX&&c[1]+ry>=minY&&c[1]-ry<=maxY;});
+ const touchesExisting=(minX:number,minY:number,maxX:number,maxY:number)=>ramps.some(r=>{const mid=r.frames.mid;return !mid||rampFrameOverlaps(mid.center,mid.up,mid.right,minX,minY,maxX,maxY);});
  if(operation.op==='cliff.paint'){
   if(operation.area?.type!=='rectangle')throw new Error('NATIVE_CLIFF_REQUIRES_RECTANGLE');const a=operation.area,lo=integer(params.level,'level',0,MAX_NATIVE_CLIFF_LEVEL),cid=integer(params.cliffSet??0,'cliffSet',0,63),variation=integer(params.variation??0,'variation',0,3);if(!s.descriptor.cliffSets.some(c=>Number(c.i)===cid))throw new Error('NATIVE_CLIFF_SET_UNAVAILABLE');for(const n of [a.minX,a.minY,a.maxX,a.maxY])if(!Number.isInteger(n)||n%2)throw new Error('NATIVE_CLIFF_REQUIRES_TWO_CELL_GRID');if(a.minX<2||a.minY<2||a.maxX>p.w-2||a.maxY>p.h-2)throw new Error('NATIVE_CLIFF_REQUIRES_TWO_CELL_MARGIN');if(touchesExisting(a.minX-2,a.minY-2,a.maxX+2,a.maxY+2))throw new Error('NATIVE_CLIFF_TOUCHES_EXISTING_RAMP');
   for(let y=a.minY;y<=a.maxY;y++)for(let x=a.minX;x<=a.maxX;x++)setVertex(x,y,standard,offsetFor(lo),lo);
@@ -145,7 +145,7 @@ export function editNativeGeometry(s:TerrainState,operation:Extract<TerrainOpera
   return {walls:[...cells.values()].filter(c=>c.flags===1).length,ramps:ramps.length,changedVertices:0,changedCells:0,profile:'native-v115-cardinal-width4-p-98310',engineValidated:false};
  }else if(operation.op==='ramp.create'){
   const center=params.center as {x:number;y:number}|undefined;if(!center)throw new Error('NATIVE_RAMP_CENTER_REQUIRED');const cx=integer(center.x,'center.x',4,p.w-4),cy=integer(center.y,'center.y',4,p.h-4),q=rotations[String(params.direction)];if(q===undefined)throw new Error('NATIVE_RAMP_CARDINAL_DIRECTION_REQUIRED');const lower=integer(params.lowerLevel??1,'lowerLevel',1,MAX_NATIVE_CLIFF_LEVEL-1),cid=integer(params.cliffSet??0,'cliffSet',0,63);if(params.width!==undefined&&params.width!==4)throw new Error('NATIVE_RAMP_PROFILE_WIDTH_IS_4');if(!s.descriptor.cliffSets.some(c=>Number(c.i)===cid))throw new Error('NATIVE_CLIFF_SET_UNAVAILABLE');if((q%2===0&&(cx%2!==0||cy%2!==1))||(q%2===1&&(cx%2!==1||cy%2!==0)))throw new Error('NATIVE_RAMP_LATTICE_ALIGNMENT');
-  const u=rotate(-1,0,q),r=rotate(0,1,q),high={x:cx+u[0]*2,y:cy+u[1]*2},low={x:cx-u[0]*2,y:cy-u[1]*2};if(level(high.x,high.y)!==lower+1||level(low.x,low.y)!==lower)throw new Error('NATIVE_RAMP_REQUIRES_ADJACENT_ONE_LEVEL_STEP');if(touchesExisting(cx-2,cy-2,cx+2,cy+2))throw new Error('NATIVE_RAMP_OVERLAP');
+  const u=rotate(-1,0,q),r=rotate(0,1,q),high={x:cx+u[0]*2,y:cy+u[1]*2},low={x:cx-u[0]*2,y:cy-u[1]*2};if(level(high.x,high.y)!==lower+1||level(low.x,low.y)!==lower)throw new Error('NATIVE_RAMP_REQUIRES_ADJACENT_ONE_LEVEL_STEP');const margin=RAMP_INSERTION_RADIUS;if(touchesExisting(cx-margin,cy-margin,cx+margin,cy+margin))throw new Error('NATIVE_RAMP_OVERLAP');
   // A single high/low center pair is insufficient on an organic cliff: the
   // side rails can end in different cliff levels and create black cap seams.
   for(let lateral=-2;lateral<=2;lateral++){

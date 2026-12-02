@@ -7,6 +7,20 @@ import test from "node:test";
 import {Workspace} from "../core/workspace.js";
 import {TerrainWorkspace} from "../modules/terrain/workspace.js";
 import {LightingCatalog} from "../modules/terrain/lighting.js";
+
+test("Local terrain depth haze preserves the lighting binding and neighboring tilesets", () => {
+    const source = '<Catalog><CTerrain id="Redstone" FogColor="255,3,65,114"><Lighting value="WorldRedstoneRim"/><FogDensity value="0.05"/></CTerrain>' +
+        '<CTerrain id="Agria" FogEnabled="0"/></Catalog>';
+    const haze = { color: [255, 45, 38, 42] as [number, number, number, number],
+        density: .018, falloff: .13, startHeight: -1.85 };
+    const updated = new LightingCatalog(source, "CTerrain").depthFog("Redstone", haze);
+    assert.match(updated, /<FogColor value="255,45,38,42"\/>/);
+    assert.doesNotMatch(updated, /FogColor="255,3,65,114"/);
+    assert.match(updated, /<FogDensity value="0.018"\/>/);
+    assert.match(updated, /<Lighting value="WorldRedstoneRim"\/>/);
+    assert.match(updated, /<CTerrain id="Agria" FogEnabled="0"\/>/);
+    assert.equal(new LightingCatalog(updated, "CTerrain").depthFog("Redstone", haze), updated);
+});
 import {parseTerrainRecipe} from "../modules/terrain/xmlRecipe.js";
 import {createFlatTerrain} from "../modules/document/codecs/flatTerrainFactory.js";
 async function fixture(){const root=await fs.mkdtemp(path.join(os.tmpdir(),"sc2-lighting-"));for(const name of await fs.readdir("src/tests/fixtures/terrain-native/nydus"))await fs.writeFile(path.join(root,name.slice(0,-3)),gunzipSync(await fs.readFile(path.join("src/tests/fixtures/terrain-native/nydus",name))));await fs.mkdir(path.join(root,"Base.SC2Data/GameData"),{recursive:true});await fs.writeFile(path.join(root,"Base.SC2Data/GameData/LightData.xml"),'<Catalog><!--retain--><CLight id="Base"><ToDInfoArray AmbientColor="0.2,0.3,0.4"><Param index="HDRExposure" value="1"/><DirectionalLight index="Key"><Color value="1,1,1"/><Unknown value="keep"/></DirectionalLight></ToDInfoArray><ToDInfoArray index="1" AmbientColor="1,0,0"/></CLight></Catalog>');return {root,terrain:new TerrainWorkspace(new Workspace(root)),cleanup:()=>fs.rm(root,{recursive:true,force:true})};}
