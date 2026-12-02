@@ -460,6 +460,10 @@ controls when enabled, with `allowShapeChange=true`. Read a fresh declaration
 fingerprint after each shape change. `size` selects its one-based `dimension`.
 On 98745 original Save generated the expected one-past-highest-index capacities
 for a four-dimensional global Integer array and a two-dimensional local array.
+On 98745, `new_declaration` also created a folder and named condition/event
+definitions, a preset type and a record inside it. The native tree verified the
+parent and sibling identities. The declaration receipts retain native defaults
+for subsequent configuration.
 
 `parameters` accepts the same `groupPath` plus an optional `parameterPath`
 relative to the selected item's parameter root. This walks an existing nested

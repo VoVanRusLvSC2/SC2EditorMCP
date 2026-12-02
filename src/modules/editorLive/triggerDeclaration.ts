@@ -78,7 +78,10 @@ export const triggerDeclarationSetSchema = triggerDeclarationSchema
   });
 export const triggerNewDeclarationSchema = target
   .extend({
-    kind: z.enum(["variable", "function", "action_definition", "trigger"]),
+    kind: z.enum([
+      "variable", "function", "action_definition", "trigger", "folder",
+      "condition_definition", "event_definition", "preset_type", "record",
+    ]),
     name: display.refine((v) => v.length <= 63 && !v.includes("/") && !v.includes("*")),
     expectedTreeHash: z.string().regex(/^\d+$/),
   })
@@ -603,7 +606,7 @@ export async function newDeclaration(
       added &&
       JSON.stringify(structuralTree(tree.items)) === JSON.stringify(structuralTree(remainder));
     return {
-      status: verified ? "needs_parameters" : "verification_failed",
+      status: verified ? (a.kind === "folder" ? "applied" : "needs_parameters") : "verification_failed",
       path: a.path + "/" + a.name,
       kind: a.kind,
       name: a.name,

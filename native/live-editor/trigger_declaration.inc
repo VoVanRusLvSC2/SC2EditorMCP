@@ -120,6 +120,11 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
                             : kind == L"function" ? L"New Function"
                             : kind == L"action_definition" ? L"New Action Definition"
                             : kind == L"trigger" ? L"New Trigger"
+                            : kind == L"folder" ? L"New Folder"
+                            : kind == L"condition_definition" ? L"New Condition Definition"
+                            : kind == L"event_definition" ? L"New Event Definition"
+                            : kind == L"preset_type" ? L"New Preset Type"
+                            : kind == L"record" ? L"New Record"
                             : nullptr;
     const auto name = std::wstring(b->token);
     if (!command || b->expected != snapshot.hash || name.empty() || name.size() > 63 ||

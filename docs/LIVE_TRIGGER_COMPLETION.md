@@ -10,8 +10,9 @@ complete the goal.
    types, arrays, initial values, function parameters and return values. Preserve
    reference identity when renaming; detect uses before destructive changes.
    Current addition: global/local variables, function parameters, native type
-   choices and return types through original controls; native variable/function/
-   action-definition/trigger creation. Literal numeric/Boolean initial values and
+   choices and return types through original controls. Native creation covers
+   folders, variables, functions, triggers, action/condition/event definitions,
+   preset types and records. Literal numeric/Boolean initial values and
    enabled array controls are supported. Comprehensive use checking, safe
    deletion, arbitrary typed initializers, complete callback and
    verified reference signatures remain open.
@@ -128,6 +129,12 @@ both declaration identities.
 One Ctrl+Z and one Ctrl+Y also verified a grouped function rename, parameter
 rename and nested call-argument edit in this saved fixture while it was open.
 The original argument 37 returned on Undo and changed back to 41 on Redo.
+
+A separate 98745 live check created a folder and four named children through the
+original menus: a condition definition, event definition, preset type and record.
+The guarded native tree confirmed their placement. Their default bodies and
+members remain available for subsequent authoring. Preset values and record
+fields use separate native detail panes and are open authoring work.
 
 The 98745 relay fixture imported six reusable typed definitions directly in the
 current map, with a periodic custom Event and a named-signal Event. Original
