@@ -1018,6 +1018,7 @@ static LRESULT CALLBACK LiveDataWindow(HWND window, UINT message, WPARAM wp, LPA
     RemovePropW(window, kLiveTerrainProfile);
     liveCommittedXml.erase(window);
     DropDataShortcutLease(window);
+    DropCatalogView(window);
     boundWindow = nullptr;
     previousProcedure = nullptr;
     windowProcedures.erase(window);

@@ -25,6 +25,15 @@ export interface MemoryDesktop extends DocumentIdentityReader {
   ): Promise<unknown>;
 }
 
+export class NativeMemoryTimeout extends Error {
+  constructor(readonly operation: number, readonly field: string, readonly nativeState: number) {
+    super("LIVE_MEMORY_NATIVE_TIMEOUT");
+  }
+  get diagnostic() {
+    return { operation: this.operation, ...(this.field && { field: this.field }), nativeState: this.nativeState };
+  }
+}
+
 /** Explicit opt-in to our visible Data adapter; never the hidden test bridge. */
 export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDesktop {
   private child?: ChildProcessWithoutNullStreams;
@@ -34,6 +43,7 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
     reject(error: Error): void;
     timer: NodeJS.Timeout;
     nullable: boolean;
+    command?: { operation: number; field: string };
   };
   private uncertain = false;
   private buffer = "";
@@ -90,7 +100,9 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
           const result = JSON.parse(line);
           if (result === null ? !pending.nullable : typeof result !== "object")
             throw Error("LIVE_MEMORY_RESPONSE_INVALID");
-          if (result?.error) pending.reject(Error(String(result.error)));
+          if (result?.error === "LIVE_MEMORY_NATIVE_TIMEOUT" && pending.command && Number.isInteger(result.nativeState))
+            pending.reject(new NativeMemoryTimeout(pending.command.operation, pending.command.field, result.nativeState));
+          else if (result?.error) pending.reject(Error(String(result.error)));
           else pending.resolve(result);
         } catch (error) {
           this.uncertain = true;
@@ -109,7 +121,8 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
         this.uncertain = true;
         reject(Error("LIVE_MEMORY_BRIDGE_TIMEOUT_UNCERTAIN"));
       }, 45000);
-      this.pending = { resolve, reject, timer, nullable: args[0] === "window" };
+      this.pending = { resolve, reject, timer, nullable: args[0] === "window",
+        ...(args[0] === "memory-command" && { command: { operation: Number(args[5]), field: args[7] } }) };
       this.child!.stdin.write(JSON.stringify(args) + "\n", (error) => {
         if (error) {
           this.uncertain = true;

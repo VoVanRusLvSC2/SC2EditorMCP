@@ -779,7 +779,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 
 | Component | Available application | Remaining boundary |
 | --- | --- | --- |
-| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files; guarded Unit scalars; original Add Unit and Add Damage Effect; linked Ability, Effect and Actor creation and history | Additional first-entry types, existing-record deletion across catalogs and additional catalog types remain to be qualified |
+| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files; guarded Unit scalars; original Add Unit and Add Damage Effect; first entries and grouped history for Ability, Effect, Actor, Behavior, Validator and Upgrade | Additional first-entry types, existing-record deletion across catalogs and additional catalog types remain to be qualified |
 | Objects | Native filtered-palette Doodad/Unit creation; duplication, coordinates/names and bounded original Clear | Direct deletion checks visible properties in layers up to 32 objects, but does not inspect GUI, Galaxy or other references; whole-document object serialization preservation remains unresolved |
 | Save | Original File > Save, same archive, related module captions/XML buffers and stable disk checks | Native errors, pending inline edits, dialogs and unknown outcomes must be retained |
 | Terrain | Existing offline authoring remains available | No current-document component application provider |
@@ -896,6 +896,9 @@ accepts up to 32 domain/ID references and an AI/Terrain/Triggers/Data window ID.
 Loaded dependencies and committed unsaved local objects qualify. Pending XML,
 inline edits, changed filters, unavailable native domain views and unresolved IDs
 stop without dismissing input or submitting a trigger import.
+An abandoned lookup expires after 30 seconds without a native lookup read.
+The next lookup in the same frame restores the previous filters when the
+expired request still owns them. Manual filter changes become the new baseline.
 
 `live.trigger.create` binds only these verified identities to the existing typed
 generator, including batch planning. It rechecks the live identities before native
@@ -933,7 +936,8 @@ range and saved it through the native XML commit path. The stable archive
 comparison uses the corresponding catalog component before acknowledging a
 saved buffer.
 
-On 98745, `domain=Abil` and `domain=Actor` also accept exact map-local IDs.
+On 98745, use `domain=Abil`, `Actor`, `Behavior`, `Validator` or `Upgrade`
+with an exact map-local ID in that catalog.
 When the selected domain opens a different XML view, MCP can use a supported
 saved catalog file to locate the owning dataspace. It then verifies the
 requested entry in a fresh native XML read. For this case the response returns
@@ -1052,9 +1056,10 @@ a new Ability or Actor links to it.
 With an existing `object`, `catalog=true` uses the full map-local Data Source
 view for the domain's standard file. MCP verifies the complete live XML against
 the retained history or saved file and checks that it contains the named object.
-For an empty map-local Ability, Effect or Actor catalog use `catalog=true`
-with `domain` and add-only `xml`. Omit `object`. The original XML view is
-bound to the map's own Data Source and must be empty before preparation.
+For an empty map-local Ability, Effect, Actor, Behavior, Validator or Upgrade
+catalog, use `catalog=true` with `domain` and add-only `xml`. Omit `object`.
+The original XML view is bound to the map's own Data Source and must be empty
+before preparation.
 This form records the first creations themselves in the group. Undo can
 restore the empty views and Redo can recreate the entries without Add dialogs.
 The 98745 fixture verified that one Undo removed the first Ability, Effect and
@@ -1062,6 +1067,19 @@ Actor from the original Data catalog lists. One Redo restored all three.
 The archive stayed unchanged until native Save, which wrote all three files.
 The saved ability dealt 13 damage in the game and the engine reported its
 exact impact Actor after a separate group attached the ability to a test Unit.
+
+A four-file 98745 run created the first Damage Effect, Behavior, Validator
+and Upgrade in separate catalogs in the same open map. One Ctrl+Z removed
+all four local IDs and one Ctrl+Y restored them. Native Save wrote the four
+files and retained the Behavior's periodic Effect, the Validator's Behavior
+reference and the Upgrade's reference to the damage amount. `live.data.read`
+then resolved each of the three new catalog anchors in the same Data window.
+The next group edited the Behavior duration, the Validator count and the
+Upgrade's damage increment in those files without reopening. One MCP Undo
+and Redo moved all three edits. The next Save retained the changed values
+and their references. The retained history accepts the original Save's
+omission of the explicit `Target` default for this Validator class.
+
 `apply=false` prepares every candidate. `apply=true` applies the verified
 edits through the original XML controls while holding one process lease.
 Use the returned Data window for `live.history`, `live.undo` and `live.redo`.
@@ -1100,7 +1118,11 @@ If a native acknowledgement is interrupted, `live.history` returns the pending
 group ID. Call `live.data.group_recover` with that ID and `restore=before` or
 `restore=after`. The provider verifies the current XML and catalog identities
 and submits only the changes still needed. Unrecognized or pending manual XML
-blocks recovery. The 98745 fixture verified grouped Undo and Redo for the
+blocks recovery. Interrupted groups report the phase, affected component when
+known, and native operation state when the bridge reports a timeout. State
+`0` means the request was waiting to enter the editor and `1` means it entered
+the native handler. Use recovery to observe the current state before retrying
+any part of the group. The 98745 fixture verified grouped Undo and Redo for the
 Effect and Weapon files before and after original Save. This is MCP history
 over the native commits.
 Another 98745 run created a targeted Ability, a Damage Effect and an impact
@@ -1111,6 +1133,12 @@ their respective files.
 A test Unit later used this saved three-file ability in the game. The target
 went from 400 to 383 life, and the engine reported creation of the exact
 impact Actor. The appearance of that Actor on screen remains unverified.
+
+A separate automated Ctrl+Z and Ctrl+Y run started with all three files
+absent. Undo removed the three exact local identities. Redo restored them
+before the first Save wrote the files in the same editor process and map window.
+The keyboard cycle also passed after Save in the same Data window, with the
+saved archive staying byte-identical throughout both history steps.
 
 The 98745 balance fixture applied two groups to the same Effect and Weapon
 files. After Undo of the second group it saved the intermediate values and

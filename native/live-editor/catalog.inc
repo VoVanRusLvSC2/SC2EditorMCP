@@ -2,12 +2,18 @@
 // unsaved committed local objects. No catalog XML or map content is changed.
 struct LiveCatalogView {
   HWND root = nullptr;
-  std::wstring token, domain, id, originalSearch, expectedType, originalTypeText,
+  std::wstring title, token, domain, id, originalSearch, expectedType, originalTypeText,
       originalSourceText;
+  ULONGLONG deadline = 0;
   bool originalTable = false, originalRaw = false;
   bool lookupTable = false, lookupRaw = false;
 };
 static LiveCatalogView catalogView;
+static constexpr ULONGLONG kCatalogIdleMs = 30000;
+
+static void DropCatalogView(HWND root) {
+  if (catalogView.root == root) catalogView = {};
+}
 static bool CatalogChecked(HWND root, const wchar_t *label) {
   auto menu = GetMenu(root);
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
@@ -28,7 +34,8 @@ static bool CatalogSetView(HWND root, const wchar_t *label, bool checked) {
 static bool CatalogViewOwned(HWND root) {
   // Restore only filters we still own. A manual filter change invalidates the
   // snapshot rather than being overwritten when the lookup finishes.
-  return catalogView.root == root && Text(Control(root, 18, L"Edit")) == catalogView.id &&
+  return catalogView.root == root && PlacementTitle(Text(root)) == catalogView.title &&
+         Text(Control(root, 18, L"Edit")) == catalogView.id &&
          Text(Control(root, 21, L"ComboBox")) == catalogView.expectedType &&
          Text(Control(root, 19, L"ComboBox")) == L"All Data" &&
          CatalogChecked(root, L"Table View") && CatalogChecked(root, L"View Raw Data");
@@ -79,6 +86,24 @@ static void CatalogExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   if (b->operation == 91) {
+    // A disconnected client may have left its view lease behind. Restore it
+    // only in the same frame and only while all of its filters still match.
+    if (catalogView.root == root && catalogView.deadline <= GetTickCount64()) {
+      const auto owned = CatalogViewOwned(root);
+      auto saved = std::move(catalogView);
+      catalogView = {};
+      if (owned && !RestoreCatalogView(root, saved)) {
+        Fail(b, L"LIVE_CATALOG_RESTORE_UNCONFIRMED");
+        return;
+      }
+      type = Control(root, 21, L"ComboBox");
+      source = Control(root, 19, L"ComboBox");
+      search = Control(root, 18, L"Edit");
+      if (!type || !source || !search || Inline(root) || DataXmlPendingManual(root)) {
+        Fail(b, L"LIVE_CATALOG_PENDING_INPUT_OR_VIEW_UNAVAILABLE");
+        return;
+      }
+    }
     if (catalogView.root) {
       Fail(b, L"LIVE_CATALOG_LOOKUP_BUSY");
       return;
@@ -111,6 +136,7 @@ static void CatalogExecute(LiveDataRequest *b, HWND root) {
       return;
     }
     catalogView.root = root;
+    catalogView.title = PlacementTitle(Text(root));
     catalogView.token = b->token;
     catalogView.domain = domain;
     catalogView.id = b->unit;
@@ -151,6 +177,7 @@ static void CatalogExecute(LiveDataRequest *b, HWND root) {
     }
     if (Text(source) != L"All Data") CatalogCombo(source, selectedAll);
     CatalogSearch(search, catalogView.id);
+    catalogView.deadline = GetTickCount64() + kCatalogIdleMs;
     Result(b, L"{\"prepared\":true,\"mapMutation\":false}");
     return;
   }
@@ -173,6 +200,7 @@ static void CatalogExecute(LiveDataRequest *b, HWND root) {
     Result(b, L"{\"viewRestored\":true,\"mapMutation\":false}");
     return;
   }
+  catalogView.deadline = GetTickCount64() + kCatalogIdleMs;
   auto list = Control(root, 1025, L"SysListView32");
   auto header = list ? reinterpret_cast<HWND>(SendMessageW(list, LVM_GETHEADER, 0, 0)) : nullptr;
   wchar_t label[256]{};

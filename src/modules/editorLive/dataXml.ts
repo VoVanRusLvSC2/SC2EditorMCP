@@ -12,14 +12,14 @@ import { dataDomainFromType } from "../data/domains.js";
 import { directoryManifest, inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { type EditorWindow } from "./desktop.js";
 import { withEditorLease, withEditorSequenceLease } from "./editorLease.js";
-import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
+import { NativeMemoryTimeout, WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import type { LiveRuntime, LiveRuntimeFactory } from "./runtime.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
 import { confirmedNativeSave } from "./refreshHistory.js";
 import { findLiveCatalogEntry, liveCatalogReferenceLimit, liveCatalogReferences } from "./triggerCatalog.js";
 import type { GuiCatalogIdentity, GuiCatalogReference } from "../trigger/catalogContext.js";
 import {
-  dataComponent, dataGroupJournal, dataGroupSide, liveDataAnchorDomain,
+  dataComponent, dataGroupJournal, dataGroupSide, liveDataAnchorDomain, liveDataFirstEntryDomain,
   liveDataAnchorId as anchorId, finishDataGroup, nativeDataAnchorType, timelineCatalogs, transitionGroup,
   type DataGroup, type DataGroupEntry, type DataGroupSide, type DataGroupTimeline, type DataGroupTransition,
 } from "./dataGroupJournal.js";
@@ -57,7 +57,7 @@ export const dataAppendXmlSchema = z
   .strict();
 const groupAnchor = z.object({ domain: liveDataAnchorDomain, object: anchorId, catalog: z.literal(true).optional() }).strict();
 const emptyCatalogEdit = z.object({
-  domain: z.enum(["Abil", "Effect", "Actor"]), catalog: z.literal(true), xml: dataAppendXmlSchema.shape.xml,
+  domain: liveDataFirstEntryDomain, catalog: z.literal(true), xml: dataAppendXmlSchema.shape.xml,
 }).strict();
 export const dataGroupSchema = dataTarget.extend({
   edits: z.array(z.union([
@@ -243,8 +243,11 @@ function savedCatalogNormalization(source: string, saved: string, savedSignature
         const edit = savedCommandCardEdit(field, expected.nodes[field.childIds[0]], fields, actual, saved);
         if (edit) { edits.push(edit); commandCardLayout = true; }
       }
+      // 98745 drops this explicit default from the saved Validator catalog.
+      const defaultValidatorTarget = node.tag === "CValidatorUnitCompareBehaviorCount" &&
+        field.tag === "WhichUnit" && field.attrs.Value === "Target";
       if (savedNames.has(field.tag) || repeated.has(field.tag) || !field.selfClosing ||
-          field.attrs.value === undefined || Object.keys(field.attrs).length !== 1) continue;
+          (field.attrs.value === undefined && !defaultValidatorTarget) || Object.keys(field.attrs).length !== 1) continue;
       edits.push({ start: field.start, end: field.end, text: "" });
       scalarOmissions = true;
     }
@@ -355,7 +358,9 @@ export class LiveDataXml {
   capabilities() {
     return {
       backend: "original_data_xml_commit",
-      scope: "Current map-local XML and groups of up to four standard XML dataspaces, including first entries in empty Ability, Effect and Actor catalogs",
+      scope: "Current map-local XML and groups of up to four standard XML dataspaces",
+      anchorCatalogs: liveDataAnchorDomain.options,
+      firstEntryCatalogs: liveDataFirstEntryDomain.options,
       tools: ["live.data.read", "live.data.author", "live.data.append_xml", "live.data.author_group", "live.data.group_recover", "live.data.release"],
       nativeCommit: true,
       archiveCopiesCreated: 0,
@@ -363,7 +368,7 @@ export class LiveDataXml {
       savesMap: false,
       limits: "1 MiB per XML buffer; 4 single-buffer snapshots; 10-minute snapshots; up to 32 retained Data groups on 98745",
       requires:
-        "Original English x64 Data window. Unit on 5.0.17.98310 or 5.0.17.98745; Weapon and Effect on 5.0.17.98745. Inherited recipes use verified installed metadata.",
+        "Original English x64 Data window. Unit on 5.0.17.98310 or 5.0.17.98745. Other catalog anchors use 5.0.17.98745. Inherited recipes use verified installed metadata.",
       unsupported: [
         "First-entry XML creation in other catalog domains",
         "Localized text/import changes",
@@ -817,10 +822,14 @@ export class LiveDataXml {
     const pending = await this.beginDataGroup(w, history, movement);
     const entries = desired === "before" ? [...group.entries].reverse() : group.entries;
     const receipts: Array<{ component: string; status: string; phase?: string }> = [];
+    let failureComponent: string | undefined;
+    let failurePhase = "preflight";
+    let nativeTimeout: NativeMemoryTimeout["diagnostic"] | undefined;
     try {
       for (const entry of [...entries].reverse()) {
         const from = states.get(entry)!;
         if (from === desired) continue;
+        failureComponent = entry.component;
         const target = groupTarget(group, entry);
         const s = await this.groupSnapshot(w, target, group.sha256);
         if (dataXmlSignature(s.source) !== dataXmlSignature(entry[from]))
@@ -831,6 +840,8 @@ export class LiveDataXml {
       for (const entry of entries) {
         const from = states.get(entry)!;
         if (from === desired) continue;
+        failureComponent = entry.component;
+        failurePhase = "before_commit";
         const target = groupTarget(group, entry);
         const s = await this.groupSnapshot(w, target, group.sha256);
         const signature = dataXmlSignature(entry[desired]);
@@ -839,12 +850,18 @@ export class LiveDataXml {
         const result = await this.applyCandidate(undefined, s, entry[desired], signature, {},
           dataModelChanges(s.source, entry[desired]), desired === "after" ? entry.references : [], history.id);
         receipts.push({ component: entry.component, status: result.status, ...("phase" in result && { phase: result.phase }) });
-        if (result.status !== "applied" || !("nativeModelVerified" in result && result.nativeModelVerified))
+        if (result.status !== "applied" || !("nativeModelVerified" in result && result.nativeModelVerified)) {
+          failurePhase = "phase" in result ? result.phase : "verification";
+          nativeTimeout = "nativeTimeout" in result ? result.nativeTimeout : undefined;
           throw Error("LIVE_DATA_GROUP_COMMIT_UNCONFIRMED: " + entry.component +
             ("error" in result ? " " + result.error : ""));
+        }
       }
+      failureComponent = undefined;
+      failurePhase = "group_readback";
       const updated = await this.groupStates(w, group, desired);
       if ([...updated.values()].some((side) => side !== desired)) throw Error("LIVE_DATA_GROUP_READBACK_MISMATCH");
+      failurePhase = "history_registration";
       const completed = finishDataGroup(pending, movement, randomUUID());
       if (completed.groups.length) await dataGroupJournal.update(w, completed);
       else await dataGroupJournal.release(w, completed.archive, completed.id);
@@ -854,7 +871,9 @@ export class LiveDataXml {
         redoDepth: completed.groups.length - completed.cursor, ...groupScope };
     } catch (error) {
       return { status: "unknown", pendingId: group.id, groupId: group.id, archive: group.archive,
-        windowId: group.windowId, receipts, error: String(error), restore: desired, ...groupScope };
+        windowId: group.windowId, receipts, error: String(error), restore: desired, ...groupScope,
+        failurePhase, ...(failureComponent && { failureComponent }),
+        nativeTimeout: error instanceof NativeMemoryTimeout ? error.diagnostic : nativeTimeout };
     }
   }
   async authorGroup(input: z.input<typeof dataGroupSchema>) {
@@ -1212,6 +1231,7 @@ export class LiveDataXml {
           ...receipt,
           phase,
           error: String(error),
+          ...(error instanceof NativeMemoryTimeout && { nativeTimeout: error.diagnostic }),
           retryMutation: false,
           ...historyReceipt,
           ...(historyReceipt ? { pendingId: historyReceipt.groupId, restore: "after" } : {}),

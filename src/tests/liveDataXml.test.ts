@@ -16,6 +16,7 @@ import { archiveBackendAvailable, packArchive } from "../archive/archiveAdapter.
 import { dataComponent, dataGroupJournal, rememberNativeDataAnchor } from "../modules/editorLive/dataGroupJournal.js";
 import { liveFileDigest } from "../modules/editorLive/identity.js";
 import { beginSavedRevision, finishSavedRevision } from "../modules/editorLive/refreshHistory.js";
+import { NativeMemoryTimeout } from "../modules/editorLive/memoryDesktop.js";
 import { scanXml } from "../core/xmlScanner.js";
 import { dataDomainFromType } from "../modules/data/domains.js";
 
@@ -249,7 +250,7 @@ async function fixture(t: test.TestContext, catalogs?: Map<string, string>) {
         }
         if (state.loseCommitIn === state.domain) {
           state.loseCommitIn = "";
-          throw Error("Commit acknowledgement lost");
+          throw new NativeMemoryTimeout(op, args.field ?? "", 1);
         }
         if (state.lost) throw Error("Commit acknowledgement lost");
         return { commitRequested: true };
@@ -293,6 +294,10 @@ test("a cross-file Data group observes a lost commit before recovery and moves b
   });
   assert.equal(group.status, "unknown");
   assert.ok("groupId" in group && group.groupId);
+  assert.ok("failurePhase" in group);
+  assert.equal(group.failurePhase, "commit");
+  assert.equal(group.failureComponent, dataComponent("Effect"));
+  assert.deepEqual(group.nativeTimeout, { operation: 41, nativeState: 1 });
   assert.equal(state.writes, 2);
   const blocked = await live.groupHistory(document);
   assert.equal(blocked?.status, "blocked");
@@ -542,6 +547,41 @@ test("same-process Save can serialize a sparse hero command card while live hist
   assert.equal(state.source, liveXml);
 });
 
+test("same-process Save retains Validator history for omission of the explicit default target", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  for (const unit of ["Target", "Caster"] as const) {
+    await t.test(unit, async (caseTest) => {
+      const validator = `<Catalog><CValidatorUnitCompareBehaviorCount id="Burning"><Value value="1"/><WhichUnit Value="${unit}"/></CValidatorUnitCompareBehaviorCount></Catalog>`;
+      const { root, archive, live, state, target } = await fixture(caseTest, new Map([["Validator", validator]]));
+      state.catalog.set("Validator:Burning", path.basename(archive));
+      const document = { archive, windowId: target.windowId };
+      const sha256 = await liveFileDigest(archive);
+      const group = await live.authorGroup({ ...document, apply: true, edits: [{
+        domain: "Validator", object: "Burning", catalog: true,
+        script: "data set id=CValidatorUnitCompareBehaviorCount:Burning path=Value value=2",
+      }] });
+      assert.equal(group.status, "applied");
+      const revision = await beginSavedRevision(root, archive, sha256, state.window);
+      const components = path.join(root, "Components");
+      const written = state.source.replace(`<WhichUnit Value="${unit}"/>`, "");
+      await fs.writeFile(path.join(components, dataComponent("Validator")), written);
+      await packArchive(components, archive, { backup: false });
+      await finishSavedRevision(revision, await liveFileDigest(archive));
+      const history = await live.groupHistory(document);
+      if (unit === "Caster") {
+        assert.ok(history?.status === "blocked");
+        assert.match(history.error, /LIVE_DATA_GROUP_ARCHIVE_CHANGED/);
+      } else {
+        assert.ok(history?.status === "inspected");
+        assert.deepEqual(history.savedCatalogOmissions, [dataComponent("Validator")]);
+        assert.equal((await live.groupStep("undo", { ...document, historyId: history.historyId }))?.status, "undone");
+        assert.equal(state.source, validator);
+      }
+    });
+  }
+});
+
 test("a grouped edit can address a Unit stored in the Effect dataspace", {
   skip: !archiveBackendAvailable(),
 }, async (t) => {
@@ -629,30 +669,50 @@ test("verified original Add identities support grouped edits before their files 
 test("one grouped history action creates, removes and restores all entries in initially empty catalogs", {
   skip: !archiveBackendAvailable(),
 }, async (t) => {
-  const { archive, live, state, target } = await fixture(t, new Map([["Unit", initial]]));
-  state.modelFromXml = true;
-  const document = { archive, windowId: target.windowId };
-  const before = await fs.readFile(archive);
-  const edits = [
-    { domain: "Effect" as const, catalog: true as const, xml: '<Catalog><CEffectDamage id="Impact"/></Catalog>' },
-    { domain: "Abil" as const, catalog: true as const, xml: '<Catalog><CAbilEffectTarget id="Strike"><Effect index="0" value="Impact"/></CAbilEffectTarget></Catalog>' },
-    { domain: "Actor" as const, catalog: true as const, xml: '<Catalog><CActorModel id="ImpactActor"><On Terms="Effect.Impact.Start" Send="Create"/></CActorModel></Catalog>' },
-  ];
-  await assert.rejects(live.authorGroup({ ...document, edits: [{ ...edits[0], xml: edits[1].xml }] }), /CATALOG_DOMAIN_MISMATCH/);
-  const group = await live.authorGroup({ ...document, edits, apply: true });
-  assert.ok(group.status === "applied" && "groupId" in group);
-  assert.deepEqual([...state.catalog.keys()].sort(), [...linkedIds].sort());
-  assert.equal(state.writes, 3);
-  await assert.rejects(live.authorGroup({ ...document, edits: [edits[0]], apply: true }), /CATALOG_NOT_EMPTY/);
-  assert.equal(state.writes, 3);
-  for (const direction of ["undo", "redo"] as const) {
-    const history = await live.groupHistory(document);
-    assert.ok(history?.status === "inspected");
-    assert.equal(history[direction].groupId, group.groupId);
-    const moved = await live.groupStep(direction, { ...document, historyId: history.historyId });
-    assert.equal(moved?.status, direction === "undo" ? "undone" : "redone");
-    assert.deepEqual([...state.catalog.keys()].sort(), direction === "undo" ? [] : [...linkedIds].sort());
-    assert.deepEqual(await fs.readFile(archive), before);
+  const effect = { domain: "Effect", catalog: true, xml: '<Catalog><CEffectDamage id="Impact"/></Catalog>' } as const;
+  const cases = [
+    {
+      label: "Effect, Ability and Actor",
+      ids: linkedIds,
+      edits: [effect,
+        { domain: "Abil", catalog: true, xml: '<Catalog><CAbilEffectTarget id="Strike"><Effect index="0" value="Impact"/></CAbilEffectTarget></Catalog>' },
+        { domain: "Actor", catalog: true, xml: '<Catalog><CActorModel id="ImpactActor"><On Terms="Effect.Impact.Start" Send="Create"/></CActorModel></Catalog>' },
+      ],
+    },
+    {
+      label: "Effect, Behavior, Validator and Upgrade",
+      ids: ["Effect:Impact", "Behavior:Burn", "Validator:Burning", "Upgrade:BurnUpgrade"],
+      edits: [effect,
+        { domain: "Behavior", catalog: true, xml: '<Catalog><CBehaviorBuff id="Burn"><PeriodicEffect value="Impact"/></CBehaviorBuff></Catalog>' },
+        { domain: "Validator", catalog: true, xml: '<Catalog><CValidatorUnitCompareBehaviorCount id="Burning"><Behavior value="Burn"/></CValidatorUnitCompareBehaviorCount></Catalog>' },
+        { domain: "Upgrade", catalog: true, xml: '<Catalog><CUpgrade id="BurnUpgrade"/></Catalog>' },
+      ],
+    },
+  ] as const;
+  for (const { label, ids, edits } of cases) {
+    await t.test(label, async (caseTest) => {
+      const { archive, live, state, target } = await fixture(caseTest, new Map([["Unit", initial]]));
+      state.modelFromXml = true;
+      const document = { archive, windowId: target.windowId };
+      const before = await fs.readFile(archive);
+      await assert.rejects(live.authorGroup({ ...document, edits: [{ ...edits[0], xml: edits[1].xml }] }), /CATALOG_DOMAIN_MISMATCH/);
+      const group = await live.authorGroup({ ...document, edits: [...edits], apply: true });
+      assert.ok(group.status === "applied" && "components" in group && "groupId" in group);
+      assert.deepEqual([...state.catalog.keys()].sort(), [...ids].sort());
+      assert.deepEqual(group.components, edits.map(edit => dataComponent(edit.domain)));
+      assert.equal(state.writes, edits.length);
+      await assert.rejects(live.authorGroup({ ...document, edits: [edits[0]], apply: true }), /CATALOG_NOT_EMPTY/);
+      assert.equal(state.writes, edits.length);
+      for (const direction of ["undo", "redo"] as const) {
+        const history = await live.groupHistory(document);
+        assert.ok(history?.status === "inspected");
+        assert.equal(history[direction].groupId, group.groupId);
+        const moved = await live.groupStep(direction, { ...document, historyId: history.historyId });
+        assert.equal(moved?.status, direction === "undo" ? "undone" : "redone");
+        assert.deepEqual([...state.catalog.keys()].sort(), direction === "undo" ? [] : [...ids].sort());
+        assert.deepEqual(await fs.readFile(archive), before);
+      }
+    });
   }
 });
 

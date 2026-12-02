@@ -4,7 +4,7 @@ import * as z from "zod/v4";
 import type { LiveDataXml } from "./dataXml.js";
 import type { EditorWindow } from "./desktop.js";
 import { documentTargetSchema } from "./document.js";
-import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
+import { WindowsMemoryDesktop, type MemoryDesktop, type NativeMemoryTimeout } from "./memoryDesktop.js";
 
 export const dataShortcutsSchema = documentTargetSchema.extend({
   action: z.enum(["start", "status", "stop"]),
@@ -36,7 +36,8 @@ type Binding = {
   active: boolean;
   error?: string;
   last?: { status: string; direction: Direction; error?: string; pendingId?: string;
-    components?: string[]; nativeModelVerified?: boolean };
+    components?: string[]; nativeModelVerified?: boolean; failurePhase?: string; failureComponent?: string;
+    nativeTimeout?: NativeMemoryTimeout["diagnostic"] };
   timer?: ReturnType<typeof setTimeout>;
   native?: Promise<void>;
   move?: Promise<void>;
@@ -156,7 +157,9 @@ export class LiveDataShortcuts {
     if (!result) throw Error("LIVE_DATA_SHORTCUT_HISTORY_CHANGED");
     binding.last = { status: result.status, direction, ...("error" in result && { error: result.error }),
       ...("pendingId" in result && { pendingId: result.pendingId }),
-      ...("components" in result && { components: result.components, nativeModelVerified: result.nativeModelVerified }) };
+      ...("components" in result && { components: result.components, nativeModelVerified: result.nativeModelVerified }),
+      ...("failurePhase" in result && { failurePhase: result.failurePhase, failureComponent: result.failureComponent,
+        nativeTimeout: result.nativeTimeout }) };
     binding.next = result.status === (direction === "undo" ? "undone" : "redone") && binding.active
       ? availableActions(await this.data.groupHistory(binding.target)) : {};
   }

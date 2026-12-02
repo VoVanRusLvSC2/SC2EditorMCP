@@ -199,7 +199,7 @@ export class EditorLiveWorkspace {
         "Direct player fields beyond control, general lobby variant editing, and lighting edits beyond existing-preset ambient color",
         "Placement of types absent from the current filtered palette",
         "Deletion beyond 32 active-layer objects; additional marker types, region shapes, cameras and property editing; whole-document object serialization preservation",
-        "First local Data object, additional catalog anchor types, and atomic edits across multiple native dataspaces",
+        "First records in additional Data catalogs and atomic commits across native XML dataspaces",
         "Authoritative native document/revision identity beyond guarded windows and component snapshots",
       ],
       fallback:

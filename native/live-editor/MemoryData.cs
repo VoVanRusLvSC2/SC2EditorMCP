@@ -173,10 +173,11 @@ internal static class MemoryData {
         } else if (!PostMessage(hwnd, RegisterWindowMessage(message), new IntPtr(atom),
                                 IntPtr.Zero))
           throw new Exception("LIVE_MEMORY_SUBMIT_FAILED");
-        // A cold catalog can rebuild its full dependency list when the lookup
-        // switches domains or restores the previous one. Keep the read-only
-        // request alive through that rebuild so its token can be released.
-        int polls = operation == 91 || operation == 93 ? 1200 : 400;
+        // Cold catalogs can rebuild the dependency list when opening a local
+        // XML view or switching and restoring filters. Keep those view-only
+        // requests alive while the editor finishes processing them.
+        int polls = operation == 1 || operation == 2 || operation == 42 ||
+                    (operation >= 91 && operation <= 93) ? 1200 : 400;
         for (int i = 0; i < polls; i++) {
           Thread.Sleep(20);
           view.ReadArray(0, bytes, 0, bytes.Length);

@@ -915,7 +915,7 @@ export function registerEditorLiveTools(
     "live.data.read",
     {
       description:
-        "Snapshot one map-local XML dataspace in the current document. Accepts its Terrain or Data window and resolves the original Data module. Use unit for an existing local Unit, or domain and object for a Unit, Weapon, Effect, Abil or Actor anchor. Preserves pending typed XML. Unit supports English x64 Editor 5.0.17.98310 and 5.0.17.98745. Other domains use 5.0.17.98745. Leaves the map open.",
+        "Snapshot one map-local XML dataspace in the current document. Accepts its Terrain or Data window and resolves the original Data module. Use unit for an existing local Unit, or domain and object for an existing local catalog anchor. See live.capabilities for the available Data domains. Preserves pending typed XML. Unit supports English x64 Editor 5.0.17.98310 and 5.0.17.98745. Other domains use 5.0.17.98745. Leaves the map open.",
       inputSchema: dataReadSchema,
     },
     async (a) => result(await live.data.read(a)),
@@ -930,7 +930,7 @@ export function registerEditorLiveTools(
     async (a) => result(await live.data.author(a)),
   );
   server.registerTool("live.data.author_group", {
-    description: "Prepare or apply a group over one to four distinct native XML dataspaces in the same open map. Supply a local object anchor plus a Data script or add-only Catalog XML. Add catalog=true to use that domain's verified standard file through the map-local catalog view. For an empty Ability, Effect or Actor catalog, use catalog=true and XML with no object. Use a shared XML dataspace for linked heroes or the original Add Unit for a standalone Unit. Adding or removing a Unit ID through UnitData.xml is blocked. One MCP Undo and Redo cover a verified group. Save separately. If interrupted, inspect or recover without repeating an uncertain commit.",
+    description: "Prepare or apply a group over one to four distinct native XML dataspaces in the same open map. Supply a local object anchor plus a Data script or add-only Catalog XML. Add catalog=true to use that domain's verified standard file through the map-local catalog view. For an empty Ability, Effect, Actor, Behavior, Validator or Upgrade catalog, use catalog=true and XML with no object. Use a shared XML dataspace for linked heroes or the original Add Unit for a standalone Unit. Adding or removing a Unit ID through UnitData.xml is blocked. One MCP Undo and Redo cover a verified group. Save separately. If interrupted, inspect or recover without repeating an uncertain commit.",
     inputSchema: dataGroupSchema,
   }, async (a) => result(await live.data.authorGroup(a)));
   server.registerTool("live.data.group_recover", {
