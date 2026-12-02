@@ -14,12 +14,19 @@ try {
     "memory.cpp",
     "document.inc",
     "placement.inc",
+    "placement_current.inc",
     "palette.inc",
     "terrain_brush.inc",
+    "terrain_region.inc",
     "xml_buffer.inc",
     "transfer_paths.inc",
     "ui_xml.inc",
     "file_dialog.inc",
+    "region_properties.inc",
+    "region_shapes.inc",
+    "region_create.inc",
+    "camera_properties.inc",
+    "lighting_current.inc",
     "import_dialog.inc",
     "module_inspection.inc",
     "trigger_graph.inc",
@@ -96,6 +103,8 @@ try {
         .digest("hex");
     const record = {
       protocol: 1,
+      guiArchiveOpen: true,
+      guiHistoryMenu: true,
       sourceSha256,
       sourceFiles: Object.fromEntries(
         [...sourceBytes].map(([file, bytes]) => [file, liveDigest(bytes)]),

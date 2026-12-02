@@ -38,6 +38,7 @@ export interface RefreshRecord {
   candidate: string;
   rollback: string;
   opening: string;
+  historyDirection?: "undo" | "redo";
 }
 
 /** Native release/open state machine. An uncertain close/open is never replayed. */
@@ -60,21 +61,27 @@ export class RefreshTransfer {
   async inspect(w: EditorWindow) {
     return refreshNativeState.parse(await this.desktop.command(w, 25));
   }
+  private async archiveReleased(archive: string) {
+    try {
+      const handle = await fs.open(archive, "r+");
+      await handle.close();
+      return true;
+    } catch (error) {
+      if (["EBUSY", "EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? ""))
+        return false;
+      throw error;
+    }
+  }
   async release(w: EditorWindow, fingerprint: string, record: RefreshRecord) {
     const result = z
       .object({ closeRequested: z.literal(true) })
       .parse(await this.desktop.command(w, 26, { expected: fingerprint, token: record.id }));
+    if (record.historyDirection)
+      await fs.writeFile(path.join(record.directory, "HistoryClose.txt"), record.id, { flag: "wx" });
     for (let i = 0; i < 80; i++) {
       const now = await this.window(record);
       if (this.empty(now)) {
-        try {
-          const handle = await fs.open(record.archive, "r+");
-          await handle.close();
-          return result;
-        } catch (error) {
-          if (!["EBUSY", "EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? ""))
-            throw error;
-        }
+        if (await this.archiveReleased(record.archive)) return result;
       } else if (now.enabled && !(await currentDocumentMatches(this.desktop, now, record.archive)))
         throw Error("LIVE_REFRESH_OTHER_DOCUMENT_ACTIVE");
       await this.pause(100);
@@ -137,7 +144,7 @@ export class RefreshTransfer {
     );
   }
   async recover(record: RefreshRecord) {
-    const current = await this.publication(record),
+    let current = await this.publication(record),
       published = current.publication === "candidate";
     if (current.publication === "conflict")
       return { ...current, status: "conflict", retryMutation: false };
@@ -157,6 +164,21 @@ export class RefreshTransfer {
     const ready = await this.publication(record);
     if (ready.archiveSha256 !== current.archiveSha256)
       return { ...ready, status: "conflict", retryMutation: false };
+    if (!published && record.historyDirection) {
+      const acknowledged = await fs.readFile(path.join(record.directory, "HistoryClose.txt"), "utf8")
+        .catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+          return undefined;
+        });
+      if (acknowledged === record.id) {
+        if (!(await this.archiveReleased(record.archive)))
+          return this.outcome(record, w, "pending_native", current.archiveSha256);
+        await this.publish(record);
+        current = await this.publication(record);
+        published = current.publication === "candidate";
+        if (!published) return { ...current, status: "conflict", retryMutation: false };
+      }
+    }
     let opening = false;
     try {
       const file = await fs.open(record.opening, "wx");
@@ -169,7 +191,23 @@ export class RefreshTransfer {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
-    if (opening) await this.desktop.present(w, record.archive);
+    if (opening) {
+      let request: unknown;
+      try {
+        request = await this.desktop.present(w, record.archive);
+      } catch (error) {
+        if (error instanceof Error && error.message === "LIVE_MEMORY_NATIVE_TIMEOUT")
+          return this.outcome(record, w, "pending_open", current.archiveSha256);
+        throw error;
+      }
+      const waiting = z.object({ status: z.literal("open_waiting"), openSubmitted: z.literal(false) }).safeParse(request);
+      if (waiting.success) {
+        // This provider positively refused before posting. Release only this
+        // reservation so a later recovery can observe the native frame again.
+        await fs.unlink(record.opening);
+        return this.outcome(record, w, "pending_native", current.archiveSha256);
+      }
+    }
     for (let i = 0; i < 240; i++) {
       w = await this.window(record);
       if (await loaded()) return this.loaded(record, w, current.archiveSha256, published);

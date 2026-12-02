@@ -4,13 +4,19 @@
 struct ComponentDialogState {
   HWND root = nullptr;
   HWND active = nullptr, parent = nullptr;
-  std::wstring token, mode, path, chosenPath, locale, initial, importPrefix;
+  std::wstring token, mode, path, chosenPath, locale, initial, importPrefix, placementName;
+  std::wstring regionListFingerprint, renameTarget;
   std::vector<std::wstring> importNames;
   std::vector<HANDLE> importSources;
   std::vector<HWND> before;
   HHOOK input = nullptr;
   UINT_PTR timer = 0;
   bool manual = false;
+  bool settingsConfigured = false;
+  bool literalBinding = false;
+  int playerRow = -1;
+  int regionShapeRow = -1;
+  unsigned regionReadyPolls = 0;
   bool heightCommitSubmitted = false;
   bool deferred = false, opened = false;
   bool fileSubmitted = false;
@@ -51,6 +57,27 @@ struct ComponentCommand {
 static bool TriggerPickerMode(const std::wstring &mode) {
   return mode == L"trigger.action" || mode == L"trigger.event" || mode == L"trigger.condition";
 }
+static bool CurrentTriggerAuthoringMode(const std::wstring &mode) {
+  return TriggerPickerMode(mode) || mode == L"trigger.real" || mode == L"trigger.choice_literal";
+}
+static bool RegionSettingsMode(const std::wstring &mode) {
+  return mode == L"settings.region" || mode == L"settings.region_shapes" || mode == L"settings.region_name";
+}
+static bool DataAddMode(const std::wstring &mode) {
+  return mode == L"data.unit_add" || mode == L"data.effect_add";
+}
+static bool SettingsDialogMode(const std::wstring &mode) {
+  return mode == L"settings.options" || mode == L"settings.player" || mode == L"settings.variants" ||
+         RegionSettingsMode(mode) || mode == L"settings.camera" || DataAddMode(mode);
+}
+static const wchar_t* SettingsDialogTitle(const std::wstring &mode) {
+  return mode == L"settings.player" ? L"Player Properties"
+       : mode == L"settings.variants" ? L"Game Variants"
+       : RegionSettingsMode(mode) ? L"Region Properties"
+       : mode == L"settings.camera" ? L"Camera Properties"
+       : mode == L"data.effect_add" ? L"Effect Properties"
+       : mode == L"data.unit_add" ? L"Unit Properties" : L"Map Properties";
+}
 static const wchar_t *TriggerPickerTitle(const std::wstring &mode) {
   return mode == L"trigger.condition" ? L"Configure Condition"
          : mode == L"trigger.event"   ? L"Event"
@@ -70,6 +97,15 @@ static const ComponentCommand *ComponentCommandFor(const std::wstring &mode) {
       {L"trigger.parameter", L"Triggers", L"New Parameter", true},
       {L"layout.add", L"UI", L"Add Layout...", true},
       {L"terrain.heightfield", L"Terrain", L"Modify Height Field...", true},
+      {L"settings.options", L"Terrain", L"Map Options...", true},
+      {L"settings.player", L"Terrain", L"Player Properties...", true},
+      {L"settings.variants", L"Terrain", L"Game Variants...", true},
+      {L"settings.region", L"Terrain", L"Modify Properties...", true},
+      {L"settings.region_shapes", L"Terrain", L"Modify Properties...", true},
+      {L"settings.region_name", L"Terrain", L"Modify Properties...", true},
+      {L"settings.camera", L"Terrain", L"Modify Properties...", true},
+      {L"data.unit_add", L"Data", L"Add Unit...", true},
+      {L"data.effect_add", L"Data", L"Add Effect...", true},
       {L"import.files", L"Import", L"Import Files...", true},
       {L"locale.export", L"Text", L"Export Locales...", true},
       {L"locale.import", L"Text", L"Import Locales...", true},
@@ -147,6 +183,206 @@ static bool ComponentDescendant(HWND child, HWND parent) {
   return false;
 }
 
+static bool ImportParent(HWND root, HWND dialog) {
+  return Class(dialog) == L"#32770" && Text(dialog) == L"Import Files" &&
+         GetWindow(dialog, GW_OWNER) == root && Control(dialog, 13, L"Edit") &&
+         Control(dialog, 14, L"Button") && Control(dialog, 15, L"SysTreeView32");
+}
+
+static HWND PlayerSettingsList(HWND dialog) {
+  HWND list = Control(dialog, 15, L"SysListView32"), tabs = Control(dialog, 13, L"SysTabControl32");
+  if (Text(dialog) != L"Player Properties" || !list || !tabs ||
+      !IsWindowVisible(list) || SendMessageW(tabs, TCM_GETCURSEL, 0, 0) != 0 ||
+      SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) != 16) return nullptr;
+  return list;
+}
+
+static bool SelectPlayerSettingsRow(HWND dialog, int row) {
+  HWND list = PlayerSettingsList(dialog);
+  if (!list || row < 1 || row > 14) return false;
+  for (int candidate = 0; candidate <= 15; candidate++)
+    if (Cell(list, candidate, 0) != std::to_wstring(candidate)) return false;
+  if (!PlacementSelectListRow(list, row)) return false;
+  NMITEMACTIVATE selection{};
+  selection.hdr = {list, 15, NM_CLICK};
+  selection.iItem = row;
+  selection.uNewState = LVIS_SELECTED | LVIS_FOCUSED;
+  SendMessageW(dialog, WM_NOTIFY, 15, reinterpret_cast<LPARAM>(&selection));
+  return true;
+}
+
+static HWND PlayerSettingsControl(HWND dialog, int row) {
+  HWND list = PlayerSettingsList(dialog), combo = Control(dialog, 19, L"ComboBox");
+  if (!list || !combo || row < 1 || row > 14 || !IsWindowEnabled(combo) || !IsWindowVisible(combo) ||
+      SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) != 1 ||
+      SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED) != row ||
+      Cell(list, row, 0) != std::to_wstring(row)) return nullptr;
+  return combo;
+}
+
+static bool ConfigurePlayerControl(HWND dialog, int row, const std::wstring &value) {
+  HWND combo = PlayerSettingsControl(dialog, row), list = PlayerSettingsList(dialog);
+  if (!combo || (value != L"User" && value != L"Computer")) return false;
+  const auto control = Cell(list, row, 4);
+  if (control == value) return false;
+  const auto entries = SendMessageW(combo, CB_GETCOUNT, 0, 0);
+  if (entries < 2 || entries > 16) return false;
+  const auto current = SendMessageW(combo, CB_GETCURSEL, 0, 0);
+  int choice = -1;
+  bool original = false;
+  for (int entry = 0; entry < entries; ++entry) {
+    wchar_t label[64]{};
+    const auto length = SendMessageW(combo, CB_GETLBTEXTLEN, entry, 0);
+    if (length <= 0 || length >= _countof(label) ||
+        SendMessageW(combo, CB_GETLBTEXT, entry, reinterpret_cast<LPARAM>(label)) != length) return false;
+    if (entry == current) original = control == label;
+    if (value == label) {
+      if (choice >= 0) return false;
+      choice = entry;
+    }
+  }
+  if (!original || choice < 0 || SendMessageW(combo, CB_SETCURSEL, choice, 0) != choice) return false;
+  SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(19, CBN_SELCHANGE), reinterpret_cast<LPARAM>(combo));
+  return SendMessageW(combo, CB_GETCURSEL, 0, 0) == choice && Cell(list, row, 4) == value;
+}
+
+static HWND GameVariantsList(HWND dialog) {
+  HWND list = Control(dialog, 16, L"SysListView32"), tabs = Control(dialog, 13, L"SysTabControl32");
+  HWND defaults = Control(dialog, 21, L"Button");
+  if (Text(dialog) != L"Game Variants" || !list || !tabs || !defaults ||
+      Clean(Text(defaults)) != L"Use Default Variants" || !IsWindowVisible(list) ||
+      SendMessageW(tabs, TCM_GETCURSEL, 0, 0) != 0) return nullptr;
+  const auto count = SendMessageW(list, LVM_GETITEMCOUNT, 0, 0);
+  return count >= 0 && count <= 16 ? list : nullptr;
+}
+
+static bool GameVariantCombo(int id) { return id == 14 || id == 30 || id == 33; }
+
+static std::wstring ComponentComboChoice(HWND combo, bool includeDisabled = false) {
+  if (!combo || !IsWindowVisible(combo) || (!includeDisabled && !IsWindowEnabled(combo))) return L"";
+  const auto selection = SendMessageW(combo, CB_GETCURSEL, 0, 0);
+  if (selection < 0 || selection >= SendMessageW(combo, CB_GETCOUNT, 0, 0)) return L"";
+  wchar_t text[96]{};
+  const auto length = SendMessageW(combo, CB_GETLBTEXTLEN, selection, 0);
+  if (length <= 0 || length >= _countof(text) ||
+      SendMessageW(combo, CB_GETLBTEXT, selection, reinterpret_cast<LPARAM>(text)) != length) return L"";
+  return text;
+}
+
+static bool DataAddDialog(HWND dialog, const std::wstring &mode) {
+  const auto disabled = Control(dialog, 13, L"ComboBox");
+  const auto definesDefaults = Control(dialog, 18, L"Button");
+  const bool effect = mode == L"data.effect_add";
+  if (Text(dialog) != SettingsDialogTitle(mode) || !disabled || IsWindowEnabled(disabled) ||
+      ComponentComboChoice(disabled, true) != (effect ? L"Effect" : L"Unit") ||
+      !definesDefaults || SendMessageW(definesDefaults, BM_GETCHECK, 0, 0) != BST_UNCHECKED ||
+      !Control(dialog, 14, L"RichEdit20W") || !Control(dialog, 15, L"Edit")) return false;
+  const auto type = ComponentComboChoice(Control(dialog, 17, L"ComboBox"));
+  const auto parent = ComponentComboChoice(Control(dialog, 19, L"ComboBox"), true);
+  return effect ? (type == L"CEffectAddTrackedUnit" && parent == L"CEffect") ||
+                  (type == L"CEffectDamage" && parent == L"CEffectDamage")
+                : type == L"CUnit" && parent == L"CUnit";
+}
+
+static bool DataAddListReady(HWND root, const std::wstring &mode, const std::wstring &id) {
+  auto list = Control(root, 1025, L"SysListView32");
+  auto header = list ? ListView_GetHeader(list) : nullptr;
+  wchar_t label[64]{};
+  HDITEMW column{};
+  column.mask = HDI_TEXT;
+  column.pszText = label;
+  column.cchTextMax = _countof(label);
+  const std::wstring domain = mode == L"data.effect_add" ? L"Effect" : L"Unit";
+  if (id.empty() || !header || !SendMessageW(header, HDM_GETITEMW, 0, reinterpret_cast<LPARAM>(&column)) ||
+      label != domain + L" Name" || Text(Control(root, 21, L"ComboBox")) != domain ||
+      Text(Control(root, 19, L"ComboBox")) != L"All Data" || Text(Control(root, 18, L"Edit")) != id)
+    return false;
+  const auto count = SendMessageW(list, LVM_GETITEMCOUNT, 0, 0);
+  if (count < 0 || count > 10000) return false;
+  for (int row = 0; row < count; ++row) {
+    const auto value = Cell(list, row, 0);
+    if (value.size() < id.size()) continue;
+    if (CompareStringOrdinal(value.c_str(), static_cast<int>(id.size()), id.c_str(), static_cast<int>(id.size()), TRUE) == CSTR_EQUAL &&
+        (value.size() == id.size() || value.substr(id.size(), 2) == L" (")) return false;
+  }
+  return true;
+}
+
+static bool DataAddIdentity(const std::wstring &name, const std::wstring &id, const std::wstring &requestedId) {
+  const auto latin = [](wchar_t c) { return (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || c == L'_'; };
+  return !name.empty() && name.size() <= 48 &&
+      std::none_of(name.begin(), name.end(), [](wchar_t c) { return c < L' '; }) &&
+      !id.empty() && id == requestedId && id.size() <= 48 && latin(id[0]) &&
+      std::all_of(id.begin(), id.end(), [&](wchar_t c) { return latin(c) || (c >= L'0' && c <= L'9'); });
+}
+
+static const wchar_t *ConfigureUnitAdd(HWND dialog, const std::wstring &requestedId, const std::wstring &value) {
+  if (!DataAddDialog(dialog, L"data.unit_add")) return L"LIVE_DATA_UNIT_ADD_DIALOG_CHANGED";
+  const auto first = value.find(L'|'), second = first == value.npos ? value.npos : value.find(L'|', first + 1);
+  if (!first || second == value.npos || value.find(L'|', second + 1) != value.npos)
+    return L"LIVE_DATA_UNIT_ADD_ARGUMENT_UNCONFIRMED";
+  const auto name = value.substr(0, first), id = value.substr(first + 1, second - first - 1), race = value.substr(second + 1);
+  if (!DataAddIdentity(name, id, requestedId) ||
+      (race != L"Terran" && race != L"Protoss" && race != L"Zerg" && race != L"Neutral"))
+    return L"LIVE_DATA_UNIT_ADD_ARGUMENT_UNCONFIRMED";
+  const auto nameEdit = Control(dialog, 14, L"RichEdit20W"), idEdit = Control(dialog, 15, L"Edit");
+  const auto combo = Control(dialog, 31, L"ComboBox");
+  const auto raceCode = race == L"Terran" ? L"Terr" : race == L"Protoss" ? L"Prot" : race == L"Neutral" ? L"Neut" : L"Zerg";
+  if (!combo || !IsWindowEnabled(combo) || !IsWindowEnabled(nameEdit) || !IsWindowEnabled(idEdit))
+    return L"LIVE_DATA_UNIT_ADD_CONTROL_UNAVAILABLE";
+  const auto selection = SendMessageW(combo, CB_FINDSTRINGEXACT, WPARAM(-1), reinterpret_cast<LPARAM>(raceCode));
+  if (selection < 0 || SendMessageW(combo, CB_SETCURSEL, selection, 0) != selection)
+    return L"LIVE_DATA_UNIT_ADD_RACE_SELECTION_UNAVAILABLE";
+  SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(31, CBN_SELCHANGE), reinterpret_cast<LPARAM>(combo));
+  SendMessageW(nameEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(name.c_str()));
+  SendMessageW(idEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(id.c_str()));
+  SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(15, EN_CHANGE), reinterpret_cast<LPARAM>(idEdit));
+  if (!DataAddDialog(dialog, L"data.unit_add")) return L"LIVE_DATA_UNIT_ADD_TYPE_CHANGED";
+  if (Text(nameEdit) != name) return L"LIVE_DATA_UNIT_ADD_NAME_READBACK_UNCONFIRMED";
+  if (Text(idEdit) != id) return L"LIVE_DATA_UNIT_ADD_ID_READBACK_UNCONFIRMED";
+  if (ComponentComboChoice(combo) != raceCode) return L"LIVE_DATA_UNIT_ADD_RACE_READBACK_UNCONFIRMED";
+  return nullptr;
+}
+
+static const wchar_t *ConfigureDamageEffectAdd(HWND dialog, const std::wstring &requestedId, const std::wstring &value) {
+  if (!DataAddDialog(dialog, L"data.effect_add")) return L"LIVE_DATA_EFFECT_ADD_DIALOG_CHANGED";
+  const auto separator = value.find(L'|');
+  if (separator == value.npos || value.find(L'|', separator + 1) != value.npos)
+    return L"LIVE_DATA_EFFECT_ADD_ARGUMENT_UNCONFIRMED";
+  const auto name = value.substr(0, separator), id = value.substr(separator + 1);
+  if (!DataAddIdentity(name, id, requestedId)) return L"LIVE_DATA_EFFECT_ADD_ARGUMENT_UNCONFIRMED";
+  const auto type = Control(dialog, 17, L"ComboBox");
+  const auto nameEdit = Control(dialog, 14, L"RichEdit20W"), idEdit = Control(dialog, 15, L"Edit");
+  if (!type || !IsWindowEnabled(type) || !IsWindowEnabled(nameEdit) || !IsWindowEnabled(idEdit))
+    return L"LIVE_DATA_EFFECT_ADD_CONTROL_UNAVAILABLE";
+  const auto selection = SendMessageW(type, CB_FINDSTRINGEXACT, WPARAM(-1), reinterpret_cast<LPARAM>(L"CEffectDamage"));
+  if (selection < 0 || SendMessageW(type, CB_SETCURSEL, selection, 0) != selection)
+    return L"LIVE_DATA_EFFECT_ADD_TYPE_UNAVAILABLE";
+  SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(17, CBN_SELCHANGE), reinterpret_cast<LPARAM>(type));
+  SendMessageW(nameEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(name.c_str()));
+  SendMessageW(idEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(id.c_str()));
+  SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(15, EN_CHANGE), reinterpret_cast<LPARAM>(idEdit));
+  if (!DataAddDialog(dialog, L"data.effect_add") || ComponentComboChoice(type) != L"CEffectDamage")
+    return L"LIVE_DATA_EFFECT_ADD_TYPE_CHANGED";
+  if (Text(nameEdit) != name || Text(idEdit) != id) return L"LIVE_DATA_EFFECT_ADD_READBACK_UNCONFIRMED";
+  return nullptr;
+}
+
+static bool ConfigureFirstCustomVariant(HWND dialog, const std::wstring &value) {
+  HWND list = GameVariantsList(dialog), add = Control(dialog, 17, L"Button");
+  HWND defaults = Control(dialog, 21, L"Button");
+  if (value != L"add_custom" || !list || !add || !defaults ||
+      !IsWindowEnabled(list) || !IsWindowEnabled(add) || Clean(Text(add)) != L"Add" ||
+      SendMessageW(defaults, BM_GETCHECK, 0, 0) != BST_UNCHECKED ||
+      SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) != 0 ||
+      ComponentComboChoice(Control(dialog, 14, L"ComboBox")) != L"Other") return false;
+  SendMessageW(add, BM_CLICK, 0, 0);
+  return IsWindow(dialog) && IsWindowEnabled(dialog) &&
+      SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) == 1 && Cell(list, 0, 0) == L"Other - Custom" &&
+      ComponentComboChoice(Control(dialog, 30, L"ComboBox")) == L"Custom" &&
+      ComponentComboChoice(Control(dialog, 33, L"ComboBox")) == L"12";
+}
+
 static HWND ComponentDialogWindow() {
   if (!componentDialog.input)
     return nullptr;
@@ -162,6 +398,18 @@ static HWND ComponentDialogWindow() {
       if (owner == componentDialog.root)
         ours = true;
     if (ours) {
+      if (componentDialog.mode == L"settings.options" &&
+          (Text(h) != L"Map Properties" || !Control(h, 36, L"SysTreeView32")))
+        continue;
+      if (componentDialog.mode == L"settings.player" && !PlayerSettingsList(h)) continue;
+      if (componentDialog.mode == L"settings.variants" && !GameVariantsList(h)) continue;
+      if (RegionSettingsMode(componentDialog.mode) && !RegionPropertiesDialog(h, componentDialog.placementName) &&
+          !(componentDialog.mode == L"settings.region_name" && h == componentDialog.active && RegionPropertiesDialog(h, componentDialog.renameTarget))) continue;
+      if (componentDialog.mode == L"settings.camera" && !CameraDialogName(h, componentDialog.placementName)) continue;
+      if (DataAddMode(componentDialog.mode) && !DataAddDialog(h, componentDialog.mode)) continue;
+      if (componentDialog.mode == L"import.files" && !componentDialog.active &&
+          !ImportParent(componentDialog.root, h))
+        continue;
       if (componentDialog.mode == L"layout.add" &&
           (Text(h) != L"Enter Layout File Name" || !Control(h, 13, L"Edit") || !GetDlgItem(h, 11) ||
            !GetDlgItem(h, 12)))
@@ -183,7 +431,16 @@ static HWND ComponentDialogWindow() {
   }
   return found;
 }
+static bool ComponentReadsTree(HWND dialog, int id) {
+  if (componentDialog.mode == L"import.files")
+    return id == 15 && componentDialog.fileSubmitted && Text(dialog) == L"Import Files";
+  if (componentDialog.mode == L"settings.options") return id == 36;
+  return id == 14 || id == 15 || (componentDialog.mode == L"trigger.condition" && id == 455);
+}
+
 static std::wstring ComponentDialogFingerprint(HWND dialog) {
+  if (componentDialog.mode == L"settings.region_shapes")
+    return RegionShapesDialogFingerprint(dialog, componentDialog.placementName);
   std::wstring text = Text(dialog);
   for (HWND h : Children(dialog))
     if (IsWindowVisible(h)) {
@@ -203,10 +460,20 @@ static std::wstring ComponentDialogFingerprint(HWND dialog) {
       if (c == L"msctls_trackbar32")
         text += L"\x1e" + std::to_wstring(GetDlgCtrlID(h)) + L":position:" +
                 std::to_wstring(SendMessageW(h, TBM_GETPOS, 0, 0));
-      if (c == L"SysTreeView32" &&
-          (GetDlgCtrlID(h) == 14 || GetDlgCtrlID(h) == 15 ||
-           (componentDialog.mode == L"trigger.condition" && GetDlgCtrlID(h) == 455)))
+      if (c == L"SysTreeView32" && ComponentReadsTree(dialog, GetDlgCtrlID(h)))
         text += L"\x1e" + ModuleTree(h).hash;
+      if (componentDialog.mode == L"settings.player" && c == L"SysListView32" && GetDlgCtrlID(h) == 15)
+        text += L"\x1e" + Table(h, 16);
+      if (componentDialog.mode == L"settings.variants") {
+        const auto id = GetDlgCtrlID(h);
+        if (c == L"SysListView32" && id == 16) text += L"\x1e" + Table(h, 16);
+        if (c == L"ComboBox" && GameVariantCombo(id))
+          text += L"\x1e" + std::to_wstring(id) + L":" + ComponentComboChoice(h);
+      }
+      if (DataAddMode(componentDialog.mode) && c == L"ComboBox")
+        text += L"\x1e" + std::to_wstring(GetDlgCtrlID(h)) + L":" + ComponentComboChoice(h);
+      if (componentDialog.mode == L"settings.region" && c == L"SysListView32" && GetDlgCtrlID(h) == 496)
+        text += L"\x1e" + Table(h, 16);
       if (c == L"SysListView32" &&
           (TriggerPickerMode(componentDialog.mode) || componentDialog.mode == L"trigger.choice")) {
         auto selected = SendMessageW(h, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED);
@@ -224,7 +491,8 @@ static LRESULT CALLBACK ComponentInput(int code, WPARAM wp, LPARAM lp) {
   if (code >= 0 && wp == PM_REMOVE) {
     auto message = reinterpret_cast<MSG *>(lp);
     auto m = message->message;
-    if (m == WM_CHAR || m == WM_KEYDOWN || m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK) {
+    if (m == WM_CHAR || m == WM_KEYDOWN || m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK ||
+        (componentDialog.mode == L"settings.region_shapes" && (m == WM_RBUTTONDOWN || m == WM_MOUSEWHEEL))) {
       HWND dialog = ComponentDialogWindow();
       if (dialog && (message->hwnd == dialog || IsChild(dialog, message->hwnd)))
         componentDialog.manual = true;
@@ -260,6 +528,7 @@ static void ComponentFinish() {
   componentDialog.importNames.clear();
   componentDialog.importPrefix.clear();
   componentDialog.deferred = false;
+  componentDialog.literalBinding = false;
   componentDialog.heightCommitSubmitted = false;
   componentDialog.active = nullptr;
   componentDialog.parent = nullptr;
@@ -309,7 +578,28 @@ static void CALLBACK ComponentInitial(HWND, UINT, UINT_PTR, DWORD) {
   componentDialog.opened = true;
   if (!componentDialog.active) {
     componentDialog.active = dialog;
-    componentDialog.initial = ComponentDialogFingerprint(dialog);
+    if (componentDialog.mode == L"settings.player") {
+      // List activation updates the rest of the original pane after dispatch.
+      if (!componentDialog.manual && !SelectPlayerSettingsRow(dialog, componentDialog.playerRow))
+        componentDialog.manual = true;
+    } else if (componentDialog.mode == L"settings.region") {
+      if (!componentDialog.manual) SelectRegionPropertyTab(dialog, 1);
+      auto shapes = CurrentRegionShape(dialog, componentDialog.placementName);
+      if (!CurrentRegionFieldCount(shapes) || componentDialog.manual || !SelectRegionRow(shapes, 0))
+        componentDialog.initial = ComponentDialogFingerprint(dialog);
+    } else if (componentDialog.mode == L"settings.region_shapes" && componentDialog.regionShapeRow >= 0) {
+      if (!componentDialog.manual) SelectRegionPropertyTab(dialog, 1);
+      auto shapes = CurrentRegionShape(dialog, componentDialog.placementName);
+      const auto count = shapes ? SendMessageW(shapes, LVM_GETITEMCOUNT, 0, 0) : 0;
+      if (componentDialog.regionShapeRow >= count || componentDialog.manual ||
+          !SelectRegionRow(shapes, componentDialog.regionShapeRow))
+        componentDialog.initial = ComponentDialogFingerprint(dialog);
+    } else if (componentDialog.mode == L"settings.region_name") {
+      if (!componentDialog.manual) SelectRegionPropertyTab(dialog, 0);
+    } else {
+      if (componentDialog.mode == L"settings.region_shapes" && !componentDialog.manual) SelectRegionPropertyTab(dialog, 1);
+      componentDialog.initial = ComponentDialogFingerprint(dialog);
+    }
   } else if (componentDialog.active != dialog) {
     if (componentDialog.transition == 1 && ComponentDescendant(dialog, componentDialog.active) &&
         std::find(componentDialog.childBefore.begin(), componentDialog.childBefore.end(), dialog) ==
@@ -323,6 +613,24 @@ static void CALLBACK ComponentInitial(HWND, UINT, UINT_PTR, DWORD) {
     componentDialog.initial = ComponentDialogFingerprint(dialog);
     componentDialog.transition = 0;
   }
+  if (componentDialog.mode == L"settings.player" && componentDialog.initial.empty() &&
+      !componentDialog.manual && PlayerSettingsControl(dialog, componentDialog.playerRow))
+    componentDialog.initial = ComponentDialogFingerprint(dialog);
+  if (componentDialog.mode == L"settings.region" && componentDialog.initial.empty() &&
+      (++componentDialog.regionReadyPolls >= 20 ||
+       !CurrentRegionEdits(dialog, componentDialog.placementName).empty()))
+    componentDialog.initial = ComponentDialogFingerprint(dialog);
+  if (componentDialog.mode == L"settings.region_shapes" && componentDialog.initial.empty()) {
+    auto shapes = CurrentRegionShape(dialog, componentDialog.placementName);
+    const auto row = componentDialog.regionShapeRow;
+    if (++componentDialog.regionReadyPolls >= 20 || componentDialog.manual ||
+        (shapes && row >= 0 && RegionRowSelected(shapes, row) && RegionPolarityControl(dialog) &&
+         !RegionGeometryEdits(dialog, Cell(shapes, row, 0) == L"Circle" ? 3 : 4).empty()))
+      componentDialog.initial = ComponentDialogFingerprint(dialog);
+  }
+  if (componentDialog.mode == L"settings.region_name" && componentDialog.initial.empty() &&
+      (RegionNameEdit(dialog) || componentDialog.manual || ++componentDialog.regionReadyPolls >= 20))
+    componentDialog.initial = ComponentDialogFingerprint(dialog);
   if (!componentDialog.deferred) {
     KillTimer(componentDialog.root, componentDialog.timer);
     componentDialog.timer = 0;
@@ -339,6 +647,9 @@ struct ComponentLocale {
   unsigned checked;
   bool available;
 };
+static bool CurrentLocaleConfigure(HWND dialog, HWND tree, const std::vector<ComponentLocale>& locales,
+                                   const std::wstring& requested);
+static bool CurrentMapOptionsConfigure(HWND dialog, const std::wstring& requested);
 static std::vector<ComponentLocale> ComponentLocales(HWND dialog) {
   HWND tree = Control(dialog, 14, L"SysTreeView32");
   std::vector<ComponentLocale> result;
@@ -373,7 +684,7 @@ static std::vector<ComponentLocale> ComponentLocales(HWND dialog) {
   return result;
 }
 #include "import_dialog.inc"
-static void ComponentExecute(LiveDataRequest *b, HWND root) {
+static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) {
   const auto marker = ComponentMemberMarker(b->token);
   const auto markerState = marker.empty() ? 0 : reinterpret_cast<uintptr_t>(GetPropW(root, marker.c_str()));
   if ((b->operation == 52 && markerState) || (b->operation == 59 && std::wstring(b->field) == L"member_verified")) {
@@ -404,6 +715,16 @@ static void ComponentExecute(LiveDataRequest *b, HWND root) {
                     L",\"name\":" + Quote(receipt.name) + L",\"retryMutation\":false}"); return;
     }
   }
+  if (currentEditor && b->operation == 52 && componentDialog.mode == L"import.files" &&
+      componentDialog.root == root && componentDialog.token == b->token && componentDialog.input &&
+      ((!componentDialog.active && GetTickCount64() <= componentDialog.expires) || componentDialog.transition) &&
+      ComponentDialogWindow())
+    ComponentInitial(root, 0, 0, 0);
+  if (currentEditor && b->operation == 52 && (DataAddMode(componentDialog.mode) ||
+      componentDialog.mode == L"settings.region_shapes" || componentDialog.mode == L"settings.region_name" || componentDialog.literalBinding) &&
+      componentDialog.root == root && componentDialog.token == b->token && !componentDialog.opened &&
+      GetTickCount64() <= componentDialog.expires && ComponentDialogWindow())
+    ComponentInitial(root, 0, 0, 0);
   bool owned = ComponentOwned(b, root);
   // Synchronous library commands enter a nested modal loop too. Its filename
   // dialog may be visible before the initialization timer has observed it.
@@ -414,6 +735,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root) {
                   ((!componentDialog.opened && GetTickCount64() <= componentDialog.expires) ||
                    componentDialog.transition != 0);
   std::wstring mode = b->operation == 51 ? b->field : componentDialog.mode;
+  const bool literalBinding = mode == L"trigger.choice_literal";
+  if (literalBinding) mode = L"trigger.choice";
   const auto spec = ComponentCommandFor(mode);
   if (!spec) {
     Fail(b, L"LIVE_COMPONENT_OPERATION_UNSUPPORTED");
@@ -428,9 +751,77 @@ static void ComponentExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   if (b->operation == 51) {
+    if (SettingsDialogMode(mode) && !currentEditor) {
+      Fail(b, L"LIVE_SETTINGS_BUILD_UNSUPPORTED");
+      return;
+    }
     if (componentDialog.input || ComponentDialogWindow() || !b->token[0]) {
       Fail(b, L"LIVE_COMPONENT_DIALOG_BUSY");
       return;
+    }
+    int playerRow = -1, regionShapeRow = -1;
+    if (DataAddMode(mode) && !DataAddListReady(root, mode, b->unit)) {
+      Fail(b, mode == L"data.unit_add" ? L"LIVE_DATA_UNIT_ADD_ID_OR_VIEW_UNAVAILABLE" : L"LIVE_DATA_EFFECT_ADD_ID_OR_VIEW_UNAVAILABLE"); return;
+    }
+    if (mode == L"settings.player") {
+      for (int row = 1; row <= 14; ++row)
+        if (std::to_wstring(row) == b->unit) playerRow = row;
+      if (playerRow < 1) { Fail(b, L"LIVE_SETTINGS_PLAYER_INVALID"); return; }
+    }
+    if (RegionSettingsMode(mode)) {
+      const auto phase = std::wstring(b->expected);
+      const bool multiple = mode != L"settings.region";
+      if (auto reason = SelectCurrentRegion(root, b->unit, phase == L"select")) { Fail(b, reason); return; }
+      if (phase == L"select") {
+        Result(b, L"{\"selected\":true,\"mapMutation\":false}"); return;
+      }
+      if (phase == L"ready") {
+        Result(b, SelectCurrentRegionShape(root, true, multiple) && TerrainPropertiesCommand(root, false)
+            ? L"{\"ready\":true}" : L"{\"ready\":false}");
+        return;
+      }
+      if (!phase.empty()) { Fail(b, L"LIVE_SETTINGS_REGION_CONTEXT_CHANGED"); return; }
+      if (!SelectCurrentRegionShape(root, false, multiple)) { Fail(b, L"LIVE_SETTINGS_REGION_SELECTION_UNCONFIRMED"); return; }
+      if (mode == L"settings.region_shapes" && b->value[0]) {
+        wchar_t* end = nullptr;
+        const auto row = wcstol(b->value, &end, 10);
+        if (!end || *end || row < 1 || row > kMaxRegionShapes) { Fail(b, L"LIVE_REGION_SHAPES_INVALID_INDEX"); return; }
+        regionShapeRow = static_cast<int>(row - 1);
+      }
+      if (mode == L"settings.region_name" && (!b->value[0] || CurrentRegionListHash(CurrentTerrainList(root, 1142)) != b->value)) {
+        Fail(b, L"LIVE_REGION_RENAME_STALE_LIST"); return;
+      }
+    }
+    if (mode == L"settings.camera") {
+      const auto phase = std::wstring(b->expected);
+      auto list = CurrentCameraList(root);
+      const auto fingerprint = CameraSceneHash(list);
+      if (fingerprint.empty()) { Fail(b, L"LIVE_CAMERA_LIST_UNAVAILABLE"); return; }
+      if (phase == L"list") {
+        Result(b, L"{\"fingerprint\":" + Quote(fingerprint) + L",\"table\":" + Table(list, 128) + L"}");
+        return;
+      }
+      if (phase == L"capture") {
+        auto create = CameraCaptureButton(root);
+        if (!create || fingerprint != b->value || SendMessageW(list, LVM_GETITEMCOUNT, 0, 0) >= 128) {
+          Fail(b, L"LIVE_CAMERA_CAPTURE_CONTEXT_CHANGED"); return;
+        }
+        if (!PostMessageW(root, WM_COMMAND, MAKEWPARAM(921, BN_CLICKED), reinterpret_cast<LPARAM>(create))) {
+          Fail(b, L"LIVE_CAMERA_CAPTURE_UNCONFIRMED"); return;
+        }
+        Result(b, L"{\"captureRequested\":true,\"retryMutation\":false}");
+        return;
+      }
+      if (!SelectCurrentCamera(root, b->unit, phase == L"select")) {
+        Fail(b, L"LIVE_CAMERA_SELECTION_UNCONFIRMED"); return;
+      }
+      if (phase == L"select") {
+        Result(b, L"{\"selected\":true,\"mapMutation\":false}"); return;
+      }
+      if (phase == L"ready") {
+        Result(b, TerrainPropertiesCommand(root, false) ? L"{\"ready\":true}" : L"{\"ready\":false}"); return;
+      }
+      if (!phase.empty()) { Fail(b, L"LIVE_CAMERA_SELECTION_CONTEXT_CHANGED"); return; }
     }
     if (std::wstring(spec->module) == L"Triggers" && TriggerPendingUserInput(root)) {
       Fail(b, L"LIVE_TRIGGER_MANUAL_INLINE_PRESERVED"); return;
@@ -555,13 +946,13 @@ static void ComponentExecute(LiveDataRequest *b, HWND root) {
         return;
       }
     }
-    std::wstring path =
+    std::wstring path = SettingsDialogMode(mode) ? L"" :
         ComponentLibraryPath(b->unit, mode.rfind(L"locale.", 0) == 0 ? L".txt" : L".SC2Lib");
-    if (path.empty()) {
+    if (path.empty() && !SettingsDialogMode(mode)) {
       Fail(b, L"LIVE_COMPONENT_OPERATION_UNSUPPORTED");
       return;
     }
-    DWORD attrs = GetFileAttributesW(LiveFilePath(path).c_str());
+    DWORD attrs = path.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(LiveFilePath(path).c_str());
     bool exporting = mode == L"library.export" || mode == L"locale.export",
          importing = mode == L"library.import" || mode == L"locale.import";
     if ((exporting && attrs != INVALID_FILE_ATTRIBUTES) ||
@@ -607,15 +998,32 @@ static void ComponentExecute(LiveDataRequest *b, HWND root) {
     componentDialog.chosenPath.clear();
     componentDialog.locale = mode == L"locale.import" ? b->value : L"";
     componentDialog.before = Roots();
+    if (currentEditor && mode == L"import.files") {
+      auto& before = componentDialog.before;
+      // Only a previously visible dialog can belong to a prior interaction.
+      before.erase(std::remove_if(before.begin(), before.end(), [](HWND dialog) {
+        return !IsWindowVisible(dialog);
+      }), before.end());
+    }
     componentDialog.initial.clear();
     componentDialog.manual = false;
     componentDialog.active = nullptr;
     componentDialog.parent = nullptr;
     componentDialog.transition = 0;
     componentDialog.fileSubmitted = false;
+    componentDialog.settingsConfigured = false;
+    componentDialog.literalBinding = currentEditor && literalBinding;
+    componentDialog.playerRow = playerRow;
+    componentDialog.regionShapeRow = regionShapeRow;
+    componentDialog.regionListFingerprint = mode == L"settings.region_name" ? b->value : L"";
+    componentDialog.renameTarget.clear();
+    componentDialog.placementName = (RegionSettingsMode(mode) || mode == L"settings.camera" || DataAddMode(mode)) ? b->unit : L"";
+    componentDialog.regionReadyPolls = 0;
     componentDialog.deferred = spec->deferred;
     componentDialog.opened = false;
-    componentDialog.expires = GetTickCount64() + 5000;
+    // The original Import dialog may enumerate its current directory before becoming visible.
+    componentDialog.expires = GetTickCount64() + (mode == L"import.files" || DataAddMode(mode) ||
+        mode == L"settings.region_shapes" || mode == L"settings.region_name" || literalBinding ? 30000 : 5000);
     componentDialog.input =
         SetWindowsHookExW(WH_GETMESSAGE, ComponentInput, nullptr, GetCurrentThreadId());
     componentDialog.timer = SetTimer(root, 0, 50, ComponentInitial);
@@ -648,10 +1056,23 @@ static void ComponentExecute(LiveDataRequest *b, HWND root) {
     } else if (mode == L"trigger.real" || mode == L"trigger.choice") {
       HWND tree = TriggerControlTree(root, 468);
       if (tree && GetFocus() == tree) {
-        invoked = PostMessageW(tree, WM_KEYDOWN, VK_RETURN, 0) &&
-                  PostMessageW(tree, WM_KEYUP, VK_RETURN, 0);
+        if (currentEditor) {
+          HWND parent = GetParent(tree);
+          const auto control = GetDlgCtrlID(tree);
+          if ((parent == root || IsChild(root, parent)) && (control == 468 || control == 774)) {
+            // Ask the original parameter pane to activate its guarded caret.
+            NMHDR activation{tree, UINT_PTR(control), NM_DBLCLK};
+            SendMessageW(parent, WM_NOTIFY, control, reinterpret_cast<LPARAM>(&activation));
+            invoked = true;
+          }
+        } else {
+          invoked = PostMessageW(tree, WM_KEYDOWN, VK_RETURN, 0) &&
+                    PostMessageW(tree, WM_KEYUP, VK_RETURN, 0);
+        }
       }
-    } else
+    } else if (RegionSettingsMode(mode) || mode == L"settings.camera")
+      invoked = TerrainPropertiesCommand(root, true);
+    else
       invoked = Invoke(root, spec->command);
     if (spec->deferred && invoked) {
       Result(b, L"{\"status\":\"pending\",\"token\":" + Quote(componentDialog.token) +
@@ -697,15 +1118,29 @@ static void ComponentExecute(LiveDataRequest *b, HWND root) {
         if (Class(h) == L"msctls_trackbar32")
           out += L",\"position\":" + std::to_wstring(SendMessageW(h, TBM_GETPOS, 0, 0));
         if (Class(h) == L"SysListView32" &&
-            (TriggerPickerMode(componentDialog.mode) || componentDialog.mode == L"trigger.choice"))
-          out += L",\"table\":" + Table(h, 16);
-        if (Class(h) == L"SysTreeView32" &&
-            (GetDlgCtrlID(h) == 14 || GetDlgCtrlID(h) == 15 ||
-             (componentDialog.mode == L"trigger.condition" && GetDlgCtrlID(h) == 455)))
-          out += L",\"tree\":" + ModuleTree(h).json;
+            (TriggerPickerMode(componentDialog.mode) || componentDialog.mode == L"trigger.choice" ||
+             (componentDialog.mode == L"settings.player" && GetDlgCtrlID(h) == 15) ||
+             (componentDialog.mode == L"settings.variants" && GetDlgCtrlID(h) == 16) ||
+             (RegionSettingsMode(componentDialog.mode) && GetDlgCtrlID(h) == 496)))
+          out += L",\"table\":" + Table(h, componentDialog.mode == L"settings.region_shapes" ? kMaxRegionShapes : 16);
+        if (componentDialog.mode == L"settings.variants" && Class(h) == L"ComboBox" && GameVariantCombo(GetDlgCtrlID(h)))
+          out += L",\"selection\":" + Quote(ComponentComboChoice(h));
+        if (DataAddMode(componentDialog.mode) && Class(h) == L"ComboBox")
+          out += L",\"selection\":" + Quote(ComponentComboChoice(h));
+        if (Class(h) == L"SysTreeView32" && ComponentReadsTree(dialog, GetDlgCtrlID(h))) {
+          auto tree = ModuleTree(h);
+          if (tree.json.empty()) {
+            Fail(b, L"LIVE_COMPONENT_TREE_UNAVAILABLE");
+            return;
+          }
+          out += L",\"tree\":" + tree.json;
+        }
         out += L"}";
       }
-    Result(b, out + L"],\"mapMutation\":false}");
+    out += L"]";
+    if (mode == L"settings.region_shapes")
+      out += L",\"shapeFingerprint\":" + Quote(RegionShapeFingerprint(ReadRegionShapeRows(CurrentRegionShape(dialog, componentDialog.placementName))));
+    Result(b, out + L",\"mapMutation\":false}");
     return;
   }
   if (componentDialog.manual || fingerprint != componentDialog.initial ||
@@ -713,8 +1148,94 @@ static void ComponentExecute(LiveDataRequest *b, HWND root) {
     Fail(b, L"LIVE_COMPONENT_MANUAL_DIALOG_CHANGED");
     return;
   }
+  if (componentDialog.literalBinding && (b->operation == 58 || b->operation == 59)) {
+    const std::wstring field = b->field, value = b->value;
+    const bool configure = b->operation == 59 &&
+        ((field == L"source" && value == L"value") || (field == L"type" && value == L"Integer"));
+    if (field != L"binding_value" && !configure) {
+      Fail(b, L"LIVE_TRIGGER_LITERAL_BINDING_REQUIRED");
+      return;
+    }
+  }
   if (mode == L"import.files" && (b->operation == 58 || b->operation == 59)) {
     ImportDialogExecute(b, dialog);
+    return;
+  }
+  if (SettingsDialogMode(mode) && (b->operation == 58 || b->operation == 59)) {
+    auto apply = GetDlgItem(dialog, 11);
+    if (!currentEditor || Text(dialog) != SettingsDialogTitle(mode) ||
+        !apply || Clean(Text(apply)) != L"OK" ||
+        !IsWindowEnabled(apply)) {
+      Fail(b, L"LIVE_SETTINGS_DIALOG_CHANGED");
+      return;
+    }
+    if (b->operation == 59) {
+      if (DataAddMode(mode)) {
+        const auto error = mode == L"data.unit_add" ? ConfigureUnitAdd(dialog, componentDialog.placementName, b->value)
+                                                   : ConfigureDamageEffectAdd(dialog, componentDialog.placementName, b->value);
+        if (error) {
+          if (!componentDialog.manual && ComponentDialogWindow() == dialog)
+            componentDialog.initial = ComponentDialogFingerprint(dialog);
+          Fail(b, error);
+          return;
+        }
+      }
+      if (mode == L"settings.region_shapes") {
+        if (const auto error = ConfigureRegionShapes(dialog, componentDialog.placementName, b->value)) {
+          if (!componentDialog.manual && ComponentDialogWindow() == dialog)
+            componentDialog.initial = ComponentDialogFingerprint(dialog);
+          Fail(b, error);
+          return;
+        }
+      }
+      if (mode == L"settings.region_name") {
+        const auto edit = RegionNameEdit(dialog);
+        if (!edit || Text(edit) != componentDialog.placementName ||
+            !RegionRenameAvailable(root, b->value, componentDialog.regionListFingerprint)) {
+          Fail(b, L"LIVE_REGION_RENAME_UNAVAILABLE"); return;
+        }
+        componentDialog.renameTarget = b->value;
+        SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(b->value));
+        SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(14, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
+        if (Text(edit) != componentDialog.renameTarget) {
+          if (!componentDialog.manual && ComponentDialogWindow() == dialog)
+            componentDialog.initial = ComponentDialogFingerprint(dialog);
+          Fail(b, L"LIVE_REGION_RENAME_READBACK_UNCONFIRMED"); return;
+        }
+      }
+      const bool configured = mode == L"settings.player" ? ConfigurePlayerControl(dialog, componentDialog.playerRow, b->value)
+          : mode == L"settings.variants" ? ConfigureFirstCustomVariant(dialog, b->value)
+          : mode == L"settings.region" ? ConfigureCurrentRegion(dialog, componentDialog.placementName, b->value)
+          : mode == L"settings.camera" ? ConfigureCameraPose(dialog, componentDialog.placementName, b->value)
+          : (DataAddMode(mode) || mode == L"settings.region_shapes" || mode == L"settings.region_name") ? true
+          : CurrentMapOptionsConfigure(dialog, b->value);
+      if (!configured) {
+        if (mode == L"settings.camera" && !componentDialog.manual && ComponentDialogWindow() == dialog)
+          componentDialog.initial = ComponentDialogFingerprint(dialog);
+        Fail(b, L"LIVE_SETTINGS_CONFIGURATION_UNCONFIRMED");
+        return;
+      }
+      componentDialog.settingsConfigured = true;
+      componentDialog.initial = ComponentDialogFingerprint(dialog);
+      Result(b, L"{\"optionsSet\":true,\"fingerprint\":" + Quote(componentDialog.initial) + L"}");
+    } else if (componentDialog.settingsConfigured) {
+      if (DataAddMode(mode) && !DataAddListReady(root, mode, componentDialog.placementName)) {
+        Fail(b, mode == L"data.unit_add" ? L"LIVE_DATA_UNIT_ADD_ID_OR_VIEW_UNAVAILABLE" : L"LIVE_DATA_EFFECT_ADD_ID_OR_VIEW_UNAVAILABLE"); return;
+      }
+      if (mode == L"settings.region_name" &&
+          (!RegionRenameAvailable(root, componentDialog.renameTarget, componentDialog.regionListFingerprint) ||
+           Text(RegionNameEdit(dialog)) != componentDialog.renameTarget)) {
+        Fail(b, L"LIVE_REGION_RENAME_STALE_LIST"); return;
+      }
+      componentDialog.settingsConfigured = false;
+      if (!PostMessageW(dialog, WM_COMMAND, MAKEWPARAM(11, BN_CLICKED), reinterpret_cast<LPARAM>(apply))) {
+        Fail(b, L"LIVE_SETTINGS_CLOSE_UNCONFIRMED");
+        return;
+      }
+      Result(b, L"{\"submitted\":true,\"retryMutation\":false,\"mapMutation\":true}");
+    } else {
+      Fail(b, L"LIVE_SETTINGS_NOT_CONFIGURED");
+    }
     return;
   }
   if (mode == L"trigger.choice" && (b->operation == 58 || b->operation == 59) &&
@@ -1282,17 +1803,23 @@ static void ComponentExecute(LiveDataRequest *b, HWND root) {
       Fail(b, L"LIVE_LOCALE_OPTIONS_UNAVAILABLE");
       return;
     }
-    for (const auto &locale : locales) {
-      unsigned desired = locale.code == b->field ? 2 : 1;
-      if (locale.checked == desired)
-        continue;
-      SendMessageW(tree, TVM_ENSUREVISIBLE, 0, reinterpret_cast<LPARAM>(locale.item));
-      SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, reinterpret_cast<LPARAM>(locale.item));
-      SetActiveWindow(dialog);
-      SetFocus(tree);
-      SendMessageW(tree, WM_KEYDOWN, VK_SPACE, 1);
-      SendMessageW(tree, WM_KEYUP, VK_SPACE, 1);
-    }
+    if (currentEditor) {
+      if (!CurrentLocaleConfigure(dialog, tree, locales, b->field)) {
+        Fail(b, L"LIVE_LOCALE_OPTIONS_UNCONFIRMED");
+        return;
+      }
+    } else
+      for (const auto &locale : locales) {
+        unsigned desired = locale.code == b->field ? 2 : 1;
+        if (locale.checked == desired)
+          continue;
+        SendMessageW(tree, TVM_ENSUREVISIBLE, 0, reinterpret_cast<LPARAM>(locale.item));
+        SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, reinterpret_cast<LPARAM>(locale.item));
+        SetActiveWindow(dialog);
+        SetFocus(tree);
+        SendMessageW(tree, WM_KEYDOWN, VK_SPACE, 1);
+        SendMessageW(tree, WM_KEYUP, VK_SPACE, 1);
+      }
     const bool editor = std::wstring(b->value) == L"editor";
     if ((SendMessageW(include, BM_GETCHECK, 0, 0) == BST_CHECKED) != editor) {
       SetActiveWindow(dialog);

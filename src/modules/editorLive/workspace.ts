@@ -125,6 +125,13 @@ export class EditorLiveWorkspace {
       document: {
         status: "live.document.status",
         save: "live.document.save",
+        history: {
+          inspect: "live.history", undo: "live.undo", redo: "live.redo", nativeEditorBuild: "5.0.17.98745",
+          savedRevision: {
+            inspect: "live.refresh.history", pending: "live.document.history_pending",
+            recover: "live.document.history_recover", mode: "same_file_refresh",
+          },
+        },
         nativeSave: true,
         dirtiness: "Related native module captions and writable XML buffers, not only Terrain",
         pendingInlineInput: "Preserved; commit the existing native input before saving",
@@ -136,6 +143,8 @@ export class EditorLiveWorkspace {
         longFilePaths: true,
         persistedUiBuffer:
           "Native savepoint only after exact stable-archive byte equality; mismatched pending source is preserved",
+        persistedDataBuffer:
+          "A committed local Unit XML buffer is acknowledged only after complete catalog comparison against the stable saved archive",
       },
       documentIdentity: {
         shortMapCaptions:
@@ -148,10 +157,18 @@ export class EditorLiveWorkspace {
       memory: this.memory.capabilities(),
       placement: this.placement.capabilities(),
       terrain: {
-        tools: ["live.terrain.flatten_all"],
+        tools: [
+          "live.terrain.inspect", "live.terrain.select_layer", "live.terrain.point", "live.terrain.world_point", "live.terrain.raise_at",
+          "live.terrain.seed_plan", "live.terrain.seed_generate", "live.terrain.raise_batch", "live.terrain.paint_at",
+          "live.terrain.cliff_at", "live.terrain.vision_at", "live.terrain.water_at", "live.terrain.pathing_at",
+          "live.terrain.visibility_at", "live.terrain.flatten_all",
+        ],
         scope:
-          "Original full height-field dialog; direct current document; exact terrain readback unverified",
-        regionalBrush: false,
+          "Original Terrain panel, pinned Editor 98745 viewport-to-ground projection, and a full height-field dialog in the current document",
+        regionalBrush: {
+          operations: ["Height Raise", "Add Texture", "Cliff", "Vision", "Water", "Painted Pathing", "Terrain Cells"],
+          editorBuild: "5.0.17.98745", undo: "native Edit history",
+        },
       },
       data: this.data.capabilities(),
       triggers: this.triggers.capabilities(),
@@ -165,17 +182,21 @@ export class EditorLiveWorkspace {
       ui: this.ui.capabilities(),
       text: this.text.capabilities(),
       imports: this.imports.capabilities(),
+      settings: { options: "live.settings.options", player: "live.settings.player", variants: "live.settings.variants",
+        editorBuild: "5.0.17.98745",
+        scope: "Original Game Options booleans, User/Computer control of regular player slots, and the first stock Other - Custom variant" },
+      lighting: { ambient: "live.lighting.ambient", editorBuild: "5.0.17.98745", scope: "Ambient RGB for an existing map-local preset and time" },
       refresh: this.refresh.capabilities(),
       unsupportedScope:
         "Direct in-memory mode only; explicit same_file_refresh can prepare these components with existing generators. Native model/rendering acceptance remains per component.",
       unsupported: [
-        "Direct regional terrain brush and general terrain component application",
+        "General terrain component replacement and unqualified brush families",
         "Atomic whole GUI graph replacement, comprehensive signature/reference migration and general localized trigger content",
         "Atomic UI/Data batches with linked localized Text, style and import components",
-        "Map settings and lighting application",
+        "Direct player fields beyond control, general lobby variant editing, and lighting edits beyond existing-preset ambient color",
         "Placement of types absent from the current filtered palette",
-        "Deletion beyond 32 active-layer objects; general point/region/camera/property editing and whole-document object serialization preservation",
-        "First local Data object and multiple catalog dataspace application",
+        "Deletion beyond 32 active-layer objects; additional marker types, region shapes, cameras and property editing; whole-document object serialization preservation",
+        "First local Data object, additional catalog anchor types, and atomic edits across multiple native dataspaces",
         "Authoritative native document/revision identity beyond guarded windows and component snapshots",
       ],
       fallback:

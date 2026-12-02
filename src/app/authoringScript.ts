@@ -13,6 +13,13 @@ export const authoringGuide = {
       "Use one compact command per line with modkit.author; mode=plan previews, while mode=stage performs supported live operations. Obtain the actual sessionId from the begin receipt; @s1.sessionId only references a prior step inside the same author request.",
     examples: [
       "Inspect live.windows and live.capabilities first; do not save or dismiss dialogs just to inspect.",
+      "live history archive=Current.SC2Map windowId=123",
+      "live undo archive=Current.SC2Map windowId=123 historyId=<historyId>",
+      "live refresh.history archive=Current.SC2Map windowId=123",
+      "live redo archive=Current.SC2Map windowId=123 mode=same_file_refresh revisionId=<revisionId>",
+      "live settings.player archive=Current.SC2Map windowId=123 playerId=2",
+      "live lighting.ambient archive=Current.SC2Map windowId=123 preset=LiveRelayDusk",
+      "live terrain.point archive=Current.SC2Map windowId=123 x=648 y=434",
       'live placement.group archive=Current.SC2Map windowId=123 type=Barrels points="26.5,26.5;28.5,26.5"',
       'live placement.start archive=Current.SC2Map windowId=123 type=Barrels points="26.5,26.5;28.5,26.5"',
       "Poll live placement.job_status jobId=<jobId> before any subsequent Save.",
@@ -47,6 +54,7 @@ export const authoringGuide = {
       "Use saveIfDirty=true only when the user requested saving their current edits; otherwise do not overwrite unsaved work.",
       "compile_pending means observe the same job with compile_finish again; compile_stale requires compile_begin after edits. After confirmed compile_failed, fix the issue and call compile_begin retryFailed=true. Unknown submission or adoption requires inspection, never blind retry.",
       "Native compilation is not a visual or gameplay test. Reconnect an outdated MCP; job bindings are process-local.",
+      "Use native history for the selected module. Confirmed same-file publications have durable revision IDs for package-level Undo and Redo.",
     ],
   },
   liveCompilePolicy:
@@ -212,9 +220,35 @@ const directCommands = new Set([
   "live.windows",
   "live.placement.inspect",
   "live.placement.inspect_object",
+  "live.terrain.inspect",
+  "live.terrain.select_layer",
+  "live.terrain.point",
+  "live.terrain.world_point",
+  "live.terrain.raise_at",
+  "live.terrain.seed_plan",
+  "live.terrain.seed_generate",
+  "live.terrain.raise_batch",
+  "live.terrain.paint_at",
+  "live.terrain.cliff_at",
+  "live.terrain.vision_at",
+  "live.terrain.water_at",
+  "live.terrain.pathing_at",
+  "live.terrain.visibility_at",
   "live.terrain.flatten_all",
   "live.placement.catalog",
   "live.placement.create",
+  "live.placement.create_point",
+  "live.placement.region_rectangle",
+  "live.placement.region_circle",
+  "live.placement.region_diamond",
+  "live.placement.regions",
+  "live.placement.region_create",
+  "live.placement.region_shapes",
+  "live.placement.region_rename",
+  "live.data.create_unit",
+  "live.data.create_damage_effect",
+  "live.placement.cameras",
+  "live.placement.camera",
   "live.placement.create_group",
   "live.placement.job_start",
   "live.placement.job_status",
@@ -286,11 +320,22 @@ const directCommands = new Set([
   "live.refresh.compile_finish",
   "live.refresh.compile_apply",
   "live.refresh.apply",
+  "live.refresh.pending",
   "live.refresh.recover",
+  "live.refresh.history",
   "live.refresh.release",
   "ui.apply",
   "live.document.status",
   "live.document.save",
+  "live.document.history_pending",
+  "live.document.history_recover",
+  "live.settings.options",
+  "live.settings.player",
+  "live.settings.variants",
+  "live.lighting.ambient",
+  "live.history",
+  "live.undo",
+  "live.redo",
   "live.memory.capabilities",
   "live.memory.read",
   "live.memory.set",
@@ -543,6 +588,9 @@ function argumentsOf(tokens: string[], tool = ""): Args {
       if (!/^@s[1-9]\d{0,3}\.sessionId$/.test(value))
         throw Error("AUTHOR_REFRESH_SESSION_REFERENCE_INVALID: " + value);
       parsed = { $from: value.slice(1) };
+    } else if ((tool === "live.undo" || tool === "live.redo") && key === "historyId" && value.startsWith("@")) {
+      if (!/^@s[1-9]\d{0,3}\.historyId$/.test(value)) throw Error("AUTHOR_LIVE_HISTORY_REFERENCE_INVALID: " + value);
+      parsed = { $from: value.slice(1) };
     } else
       parsed =
         tool.startsWith("live.") &&
@@ -554,7 +602,9 @@ function argumentsOf(tokens: string[], tool = ""): Args {
           "expectedDetailHash",
           "expectedParameterHash",
           "expectedFingerprint",
+          "patch.expectedFingerprint",
           "expectedSceneHash",
+          "expectedSha256",
         ].includes(key)
           ? value
           : scalar(value);
@@ -1063,15 +1113,29 @@ function lifecycle(
   }
   if (command.tool === "data.card.check") return [first];
   if (mode === "plan") {
+    const inspectCurrentComponent = ["live.settings.options", "live.settings.player", "live.settings.variants",
+      "live.placement.region_rectangle", "live.placement.region_circle", "live.placement.region_diamond",
+      "live.placement.region_shapes",
+      "live.placement.regions", "live.placement.cameras", "live.placement.camera", "live.lighting.ambient"].includes(command.tool) &&
+      command.args.patch === undefined;
     if (
       command.tool.startsWith("live.") &&
+      !inspectCurrentComponent &&
       ![
         "live.windows",
         "live.status",
         "live.document.status",
+        "live.document.history_pending",
+        "live.history",
+        "live.refresh.pending",
+        "live.refresh.history",
         "live.memory.capabilities",
         "live.placement.inspect",
         "live.placement.inspect_object",
+        "live.terrain.inspect",
+        "live.terrain.point",
+        "live.terrain.world_point",
+        "live.terrain.seed_plan",
         "live.placement.job_status",
         "live.trigger.inspect",
         "live.trigger.tree",
@@ -1367,7 +1431,7 @@ export function compileAuthorScript(
       // The real child registry still validates schemas and performs grouping.
       const nested = compileAuthorScript(
         command.args.script,
-        "save",
+        command.args.mode === "plan" ? "plan" : "save",
         undefined,
         undefined,
         undefined,

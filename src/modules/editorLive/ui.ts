@@ -10,6 +10,7 @@ import { currentArchive, currentModuleWindow, liveDigest } from "./identity.js";
 import { layoutXmlSignature, layoutXmlLimit } from "./layoutXml.js";
 import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
+import { resolveEditorModuleContext } from "./triggerContext.js";
 import type { LiveRuntimeFactory } from "./runtime.js";
 import { withEditorLease } from "./editorLease.js";
 
@@ -101,6 +102,11 @@ export class LiveUi {
     return value;
   }
   private async window(target: Target, previous?: EditorWindow) {
+    if (!previous) {
+      const current = await resolveEditorModuleContext(this.desktop, target, this.pause, "UI");
+      target.windowId = current.windowId;
+      return current;
+    }
     return currentModuleWindow(this.desktop, target, "UI", previous);
   }
   private async local(w: EditorWindow, target: Target) {

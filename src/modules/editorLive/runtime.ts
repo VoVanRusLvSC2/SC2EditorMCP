@@ -9,7 +9,7 @@ export interface LiveRuntime {
   authorData?(script: string, file: string): Promise<unknown>;
   authorUi?(script: string, file: string): Promise<unknown>;
   authorText?(script: string, locale: string): Promise<unknown>;
-  author?(script: string): Promise<unknown>;
+  author?(script: string, mode?: "plan" | "save"): Promise<unknown>;
   bindTriggerCatalog?(context: GuiCatalogContext): void;
 }
 export type LiveRuntimeFactory = (root: string) => Promise<LiveRuntime>;

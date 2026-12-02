@@ -7,6 +7,8 @@ legacy `live` profile retains explicitly requested checkpoint collaboration.
 
 Complete current-document coverage is the requested target. The scope below is
 progress toward that target, not acceptance of a permanently limited live mode.
+See [live generation acceptance](LIVE_GENERATION_ACCEPTANCE.md) for the component
+matrix and end-to-end generation checks.
 
 ## Place a small group in the open document
 
@@ -41,8 +43,274 @@ Use the corresponding fresh snapshot and object key with
 name, even when the scene has more than 32 objects. Large-scene inventory and
 one object's verified move were checked on a 406-object fixture; a palette
 creation was verified on a separate 312-object fixture.
+On 98745, the same native scene, palette and property workflow moved a Marine
+in the open Arcade document. Save, `Undo Modify Objects` and `Redo Modify
+Objects` restored the corresponding `Objects` file exactly in each direction.
+Palette creation uses explicit map coordinates on 98745. Native creation and
+the following properties commit create separate Edit history entries. A Marine
+restored exactly after both entries were replayed. A Broken Rocks Doodad
+restored its position and variation but also acquired `HeightAbsolute=1` on
+native Redo. A later exact archive Undo and Redo restored a newly placed
+Broken Rocks Doodad byte-for-byte, including its original height flags.
 Native placement at the viewport centre and exact movement of every object
 type remain unconfirmed; a failed or unknown result must not be replayed.
+
+`live.placement.create_point` places one named Normal Point through the
+original 98745 Points layer. Supply the current archive hash, a unique name
+and half-unit X/Y coordinates. An existing exact match returns `unchanged`.
+The original Point Properties dialog verifies the name and position. Save
+separately to retain an exact archive revision for Undo and Redo.
+`live.placement.move` can also reposition a uniquely named Normal Point from a
+fresh Points-layer snapshot. The point keeps its name and saved ID. Original
+`Undo Modify Points` and `Redo Modify Points` restored both positions while the
+dependent Arcade trigger kept the same saved reference and compiled code.
+
+`live.placement.region_rectangle` reads one uniquely named region containing
+a single positive rectangle through the original 98745 Region Properties.
+Supply `patch.bounds` and the clean current archive SHA-256 to move or resize
+it on half-unit coordinates within the map. The original region and reference
+IDs survive. An exact match returns `unchanged`. Native Undo and Redo restore
+the open geometry, and native Save retains the two complete archive revisions.
+
+`live.placement.region_circle` uses the same original dialog for one named
+region with a single positive circle. Supply `patch.geometry` with `x`, `y`
+and `radius` on half-unit coordinates. The tool converts radius to the native
+diameter, checks the entire circle against map bounds, and reads all three
+values before original OK. Native Save and both kinds of history follow the
+same workflow as the rectangle tool.
+
+`live.placement.region_diamond` reads or changes a single positive diamond's
+center, width and height in the original dialog. To add a new region, call
+`live.placement.regions` and supply its `sourceSha256` as `expectedSha256`
+and `fingerprint` as `expectedFingerprint` to `live.placement.region_create`.
+Choose a single positive circle, rectangle or diamond. The original Editor
+assigns the name and ID. Check the returned final geometry and keep the name.
+The original Add and geometry edit can appear as two Edit history entries.
+One native Save groups the complete change in a single archived revision.
+Use a new list fingerprint for each deliberate addition. An uncertain addition
+requires inspection of the current list and original history before any new
+request.
+
+`live.placement.region_shapes` reads a named region's current composite
+geometry in original 98745 Region Properties. Its `after` array follows the
+native dialog order. Supply the returned `fingerprint` as
+`patch.expectedFingerprint` and the archive hash as `expectedSha256`.
+`patch.action=add` adds a circle, rectangle or diamond and `patch.negative=true`
+turns it into a cutout. `patch.action=update` selects a one-based `patch.index`.
+Omit geometry to change polarity alone. Provide `patch.shape` to change geometry
+of the same type. The original Editor can reorder the affected row. Use the
+returned `shapeIndex` and the latest fingerprint for a subsequent step.
+The original OK commits the verified shape as one Modify Regions history step.
+`live.history`, `live.undo` and `live.redo` restore that step while the map stays
+open. Native Save separately retains the complete saved revisions.
+
+`live.placement.region_rename` changes the name on the General tab of original
+Region Properties. Read `live.placement.regions` first. Supply the exact current
+`name`, the desired `newName`, the archive's `expectedSha256` and the list's
+`expectedFingerprint`. An existing target name or a stale list refuses the
+change. The original Editor records the rename as one Modify Regions edit.
+
+`live.placement.cameras` inspects the original 98745 camera list. Capture the
+current view with `patch.captureView=true`, the observed `expectedFingerprint`
+and the current archive SHA-256. The Editor chooses the name. A changed list
+refuses stale capture. Use `live.placement.camera` with the exact returned name
+to inspect or patch target X/Y, distance, pitch or yaw. The tool leaves the
+viewport in place. Set `includeOptics=true` to also inspect `fieldOfView`,
+`roll`, `farClip`, `nearClip`, `shadowClip`, `heightOffset`,
+`depthOfFieldAmount`, `focalDepth`, `falloffStart`, `falloffEnd`,
+`falloffStartNear`, `falloffEndNear`, `bokehFStop` and `bokehCoCDiameter`.
+These fields can also be supplied directly in a patch. An inverted clip range
+refuses before applying. Original Undo and Redo step through capture and edits
+separately. Save for exact archive history. The native dialog can round
+angles, as when a stored yaw of 179.9863 displays as 179.99.
+
+## Sample original terrain in the open document
+
+`live.terrain.point` samples the active Terrain viewport in the verified Editor
+5.0.17.98745 build. `live.terrain.inspect` supplies the viewport dimensions.
+Pass a client pixel measured from the upper-left corner of that viewport. The
+result carries an original native ground point or `hit=false`, along with the
+exact window, archive revision and camera-dependent pixel. It leaves the map
+and camera open. Re-sample after moving the camera or resizing the viewport.
+
+`live.terrain.raise_at` applies one original Height > Raise stroke in the clean
+current document. Pass the pixel, `expectedWorld` and `expectedSha256` from
+`live.terrain.point`. Supply the editable rectangle as `editableArea` using
+`minX`, `minY`, `maxX` and `maxY` in world coordinates. The center must leave
+five units on each side inside that rectangle and outside any `protectedAreas`.
+The provider selects the original Height and Raise controls and checks Size
+4.50 and Falloff 19. It uses the current original brush amplitude.
+
+A successful call reports the original before and after ground heights and
+the available **Undo Terrain Brush** action. It leaves the map dirty in the
+same frame. Request `live.document.save` separately. After an uncertain reply,
+read the ground point, check the document status and inspect native Edit history
+before applying any further stroke. A changed archive, an unsettled point, or
+an existing dirty document requires a fresh clean baseline.
+
+`live.terrain.world_point` samples the original terrain height at map
+coordinates. Use the resulting point with `coordinateSpace="world"` on
+regional strokes. The test raised an off-screen point while preserving the
+viewport's center readback. `live.terrain.raise_batch` accepts two to four
+native world samples and adds one Undo action for the group. In the Arcade
+fixture, the group changed 60 height vertices and native Undo and Redo
+restored the exact saved terrain in both directions.
+
+`live.terrain.seed_plan` resolves four deterministic native world samples
+inside an editable rectangle and outside the supplied `protectedAreas`.
+Apply the returned `stroke` through `live.terrain.raise_batch`, then save the
+document. Carry the saved `revisionId`, `intentSha256` and observed world points
+as `generation` when repeating the plan. The same seed returns
+`already_current` on the verified revision. A different seed returns
+`replace_baseline_required`. Restore that generation's baseline using the
+verified history entry before applying the replacement. On the Arcade
+fixture, `417 -> 417 -> 902 -> 417` reproduced the first seed's two height
+files exactly and preserved the protected sample and non-height components.
+
+`live.terrain.paint_at` uses the same point, archive and editable-area guards
+with the original Texture > Add Texture brush. Provide `texture.set` as the
+original combo-box label, `texture.slot` as its zero-based terrain slot, and
+`texture.name` as the original material display name. With the Texture brush
+active, `live.terrain.inspect` returns the available set labels from control
+494 and its current selection. The tested Mar Sara example uses
+`{"set":"1 - MarSara","slot":6,"name":"Mar Sara Concrete"}`.
+The provider checks the selected material and the original Size 4.50,
+Increment 250 and Falloff 19 preset before applying the stroke.
+
+On 98745 the stroke changed 1,122 texels within 2.91 world units. Original
+Undo, Redo and same-document Save restored the matching texture weights and
+synchronized texture rows byte-for-byte. The in-memory ground pick stayed
+identical. The native Save introduced a height-encoding difference below
+0.000159 world units on the tested map.
+
+`live.terrain.cliff_at` checks the same archive, point and bounds and the
+displayed Cliff Type. On 98745, `action=raise` and `action=lower` applied the
+original Cliff brush at Size 4.50, using the native level at the selected world
+point. Responses include `levelBefore` and `levelAfter` for changed level
+strokes. The saved 64×64 cliff grid changed in 16 cells for the verified
+raise. Native Undo restored the entire grid byte-for-byte, and Redo
+reproduced the changed grid. Lower passed the same Save and history checks.
+
+For `action=add_ramp`, choose a point on the sloped face of the straight
+cliff edge. On the tested Mar Sara face, the original editor accepted a pick
+at `(34.48, 40.28)` and returned `unchanged` for the adjacent flat
+ground. `action=remove_ramp` accepted a point on the old ramp. Both changes
+were saved and cycled through the original Undo and Redo. A Marine crossed
+the replacement ramp in both directions in the original game.
+
+`live.terrain.vision_at` uses the original local Vision brush. On 98745,
+`block` changed 20 cells and `clear` restored those cells on the same
+open map. Both use the native Edit menu's generic Undo and Redo actions.
+The MCP adapter captures the native mask for Redo and sends the original
+change notifications after history has advanced, so File > Save persists
+either version. The saved mask matched the corresponding revision byte-for-byte.
+
+`live.terrain.water_at` uses the original Water brush with seven world units
+of clearance for the brush and water grid alignment. Add requires the current
+material name and displayed height, such as `MarSara` and `9.00`. Remove uses
+the selected point. The verified 98745 stroke added a 4×4 water plane.
+Native Save, Undo and Redo preserved the exact water bytes in either state.
+
+`live.terrain.select_layer` switches between the original Terrain and Pathing
+toolbars in the same frame. `live.terrain.point` works with either toolbar.
+`live.terrain.pathing_at` uses Add or Remove Painted Pathing at stock Size
+1.00. On the tested No Pathing stroke, the archive had two changed mask bytes
+inside 0.55 world units. Undo and Redo restored the complete mask. In the
+original game, a native point query rejected the painted point, accepted the
+neighbor and confirmed the ramp connection. A Marine crossed that ramp in
+both directions.
+
+`live.terrain.visibility_at` uses the original Hide Terrain Cells or Show
+Terrain Cells brush in the Terrain toolbar. The tested 98745 stroke changed
+only bit 0x04 in 20 cells. Native Undo, Redo and Save restored each mask
+byte-for-byte. The ground projection remained available at the hidden point.
+
+## Undo and redo in the open document
+
+`live.history` reads the original Edit menu in the selected document module.
+On 98745, the adapter can activate that module to refresh its Edit menu when
+another module has focus. Active dialogs and uncommitted input block the handoff.
+Pass the same `archive`, `windowId` and returned `historyId` to `live.undo`
+for Ctrl+Z or `live.redo` for Ctrl+Y. Inspect again before each step. These use
+the selected module's native history, which can include manual edits. Use the
+window for the module that made the change.
+
+On Editor 5.0.17.98745, an MCP Undo/Redo/Undo cycle restored both sampled
+terrain heights in the same frame and kept the saved archive byte-for-byte.
+Action coverage in other modules requires their own native checks. An uncertain
+menu transition returns `unknown`. Readback gives the Editor time to finish a
+brief busy state after the original command. A fresh inspection and content
+readback are required before another action. Native Save is a separate command.
+
+Native `live.document.save` also retains both complete archive revisions when
+the saved bytes change. Its `revisionId` works with `live.refresh.history`
+and with `live.undo` and `live.redo` in `mode="same_file_refresh"`. Omit
+`revisionId` from the inspection to find retained revisions matching the
+current archive. Each match reports whether it can be undone or redone. If
+several revisions share the same starting archive, select the intended one by
+its ID. On an Arcade map, a second MCP process used the ID to restore each exact SHA-256
+in the original Editor window. An interrupted Save returns
+`pendingRevisionId`. `live.document.history_recover` confirms it against
+the inspected hash of the current clean archive and the original frame.
+If the entire reply was lost, `live.document.history_pending` finds the
+pending ID and reads the current archive hash from that same document.
+An Arcade qualification terminated its MCP process after original File > Save
+was dispatched. A new process discovered and confirmed the durable revision and
+restored both exact archive hashes in the original Editor window.
+
+If saved-revision Undo or Redo reports a pending operation, call
+`live.refresh.recover` with its `pendingId`. When the original Close was
+acknowledged, recovery waits for the same empty frame, checks both archive
+hashes and completes the requested revision. If the Close acknowledgement was
+lost, recovery preserves and reopens the current saved revision. Both paths
+retain the original frame and avoid repeating the native Close command.
+If the native Open reply times out, the same pending ID keeps observing that
+one Open request until the original frame finishes loading.
+
+A separate Arcade run activated the original Trigger Editor before every
+terrain history step. One native Raise followed by Undo, Redo and Undo returned
+the exact original world height after each reversal and kept the saved archive.
+
+## Edit game options in the open document
+
+`live.settings.options` reads the stock Map Options page in build 98745.
+Use the Terrain frame and the current archive path. Pass `patch` with the
+desired Boolean options and `expectedSha256` from the last read to apply
+changes. The adapter verifies the stock controls before committing and leaves
+the change open in the current document. Save separately and use the returned
+saved-revision ID for exact archive Undo and Redo. The native page exposes 12
+options.
+
+`live.settings.player` reads one regular slot, IDs 1 through 14, from the
+original Player Properties page. Its supported update is `patch.control` of
+`User` or `Computer`, with `expectedSha256` from the last read. The 98745
+provider checks the entire displayed player table before committing. Save
+separately. An Arcade test changed player 2, verified the East start location
+after reopen, and restored both archived versions through saved history. The
+native serializer removed a supplemental registered-start list from this
+fixture. The assigned IDs and placed start points survived.
+
+`live.settings.variants` inspects the original 98745 Game Variants dialog.
+On an Other-genre map with default variants disabled and an empty custom
+list, `patch.addCustom=true` creates the first stock Other - Custom entry.
+The native model supplies the default maximum team size of 12. Inspect the
+current archive hash before applying and Save separately. Existing custom
+variants, general lobby fields and Battle.net lobby behavior have separate
+qualification requirements.
+
+## Edit ambient lighting in the open document
+
+`live.lighting.ambient` selects a map-local preset in the original Lighting
+tool, using the current Terrain frame. Supply the catalog `preset` and a
+`time` label such as `00:00:00`. Inspect first, then pass the returned
+`sourceSha256` as `expectedSha256` with `patch.rgb` as three integers from
+0 through 255. Native Save is separate. The exact archived revision remains
+available for Undo and Redo.
+
+For a single saved midnight entry, `savedRgb` reports the precise stored color
+when the slider display can be reconciled with it. Native reload can show one
+lower step in channels whose stored float rounds down. Applying the same saved
+color returns `unchanged` and retains the current file.
 
 ## Whole-map height field in the open document
 
@@ -71,6 +339,11 @@ checked after the command, and the map is saved separately when requested.
 For variables, use the name as displayed in the tree, including any type suffix;
 the original inline editor receives only the new name. The native suffix is
 preserved and verified on readback.
+
+On 98745, MCP opened the Trigger Editor for the current Arcade map, renamed an
+existing trigger and verified its native Undo and Redo on that module's frame.
+Native Save preserved the Objects and terrain components. The same saved trigger
+and localization components were reproduced after the Redo.
 For an existing trigger, `live.trigger.append_action` can append the built-in
 `skip_remaining` action or `wait` with an explicit `seconds` value in Game Time.
 It uses the original Action and Real dialogs, checks the new action is last,
@@ -330,6 +603,10 @@ and `dependentParametersUnverified=true`; inspect/configure the remaining
 parameters before Save. A native default Comparison can therefore be converted
 from Owner of Triggering unit == 1 into a typed comparison such as 5.5 > 4.5.
 Changing a declaration or callback signature is outside this parameter operation.
+On 98745, an original Comparison was verified with `source=value`,
+`type=Integer` and `allowTypeReset=true` on a function operand. After binding,
+read both operands and the operator again before saving. Choose operands that
+are valid for the trigger's event. Map Initialization has no triggering unit.
 
 `live.trigger.edit operation=delete|up|down` uses original Clear/Move Up/Move Down
 on one complete action, condition or event subtree. Structural groups themselves
@@ -642,9 +919,38 @@ remained unknown because the semantically committed Data XML still had its nativ
 modified flag; Save was not replayed. Clean-document acknowledgement, native
 compilation and game execution are not claimed by this check.
 
+On 98745, MCP read the local Marine from the exact Data module and committed
+two health fields through the original XML editor. After Save, MCP compared
+the complete committed buffer with the stable saved Unit catalog before
+acknowledging the retained XML modified flag. The saved revision can be used
+with same-file revision history. Native Data `Undo Typing` is XML text history.
+
+`live.data.read` accepts the current Terrain or Data window and resolves the
+original Data module for that same document. Use `unit=Marine` for an existing
+local Unit, or `domain=Weapon` with an exact `object` ID for an existing local
+Weapon on 98745. A qualified Weapon edit changed the original Missile Turret's
+range and saved it through the native XML commit path. The stable archive
+comparison uses the corresponding catalog component before acknowledging a
+saved buffer.
+
+`live.data.create_unit` adds a standard `CUnit` directly through the 98745
+Data Editor. Use the clean current archive SHA-256 and a unique `unit.id`,
+`unit.name`, and `unit.race` (`Terran`, `Protoss`, `Zerg`, or `Neutral`).
+The Data module checks both dependency and map-local IDs before Add and
+confirms the new entry belongs to the current map. Use the separate native
+Save for persistence, then continue with `live.data.read` and `live.data.author`.
+The native Add uses the standard `CUnit` parent. Actor, custom parent, and
+other catalog types require their own authoring steps.
+
+`live.data.create_damage_effect` creates a map-local `CEffectDamage` through
+the original Add Effect dialog. Supply the clean current archive SHA-256,
+`effect.id` and `effect.name`. The Editor checks the ID in All Data and
+selects the standard Damage parent. Save separately. Use the resulting
+map-local ID as an anchor for later field editing with `live.data.author`.
+
 `live.data.append_xml` exposes the existing add-only XML commit path for 1–64 new
 entries in one `live.data.read` snapshot. Replacements/duplicate domain+ID entries
-refuse. It requires an existing local Unit anchor and preserves snapshot, archive
+refuse. It requires an existing local catalog anchor and preserves snapshot, archive
 and pending-input guards. Native XML readback is not complete Data validation;
 use the existing typed recipes for common mechanics and save separately.
 
@@ -667,6 +973,12 @@ an Add Minerals action. It does not save implicitly. For requested same-file
 saving, follow with `live.document.status` and `live.document.save` using the
 returned archive hash. Preserve `planId` and verification status on uncertain
 results; never repeat an import to recover missing acknowledgement.
+
+On 98745, native library import and re-export verified the GUI rows for an
+income event every two seconds and an action adding 25 minerals. The same
+Editor process saved the map with the compiled Galaxy calls. On the exact
+saved archive, original game job `2416ed0d-ff19-4df4-9040-bc79be34a285`
+reported 100 minerals for player 1 at 9.75 seconds.
 
 The separate staged workflow uses the exact current **Triggers** window from
 `live.windows`. `live.trigger.inspect` reads bounded original root labels.
@@ -706,8 +1018,9 @@ graph edits are separate requirements. See the
 
 ## Current UI layout application
 
-Use the exact current **UI** window, archive and layout name with
-`live.ui.create` to add a new local layout through original Add Layout. This
+Use the current archive, layout name and corresponding **UI** or **Terrain**
+window with `live.ui.create`. MCP opens the original UI module for that document
+when necessary, then uses its Add Layout command. This
 native command opens its name dialog asynchronously. Its token/input guard stays
 alive across that deferred opening, protects early manual input, and releases
 only its own hooks after closure. Unknown submissions never replay. Existing
@@ -757,7 +1070,8 @@ remain unsupported in the same batch; native visuals/gameplay remain separate.
 
 ## Current localized Text application
 
-Use the exact **Text** window and existing locale with `live.text.read`. It
+Use the current **Terrain** or **Text** window and an existing locale with
+`live.text.read`. It finds the same document's original Text window and
 exports original local text, including GUI names/hotkeys, without saving the map.
 `live.text.author` runs the existing Text writer in a component workspace. Compact
 `text set key=DocInfo/Name value="Map title"` defaults to the captured locale;
@@ -784,6 +1098,12 @@ and native re-export. Objects, GUI graph and existing UI layout stayed
 byte-equivalent. No application-time map copy or reopen occurred. Unreferenced
 strings absent from native export, visual rendering and gameplay remain outside
 this evidence. See [Text evidence](verification/editor-live-text-2026-11-08.json).
+
+On 98745, MCP changed the English `DocInfo/Name` to `Kestrel Relay Live` and
+verified both native re-export and the saved text table. The saved-history
+Undo and Redo restored the complete exact archive on its original path in the
+same frame. A separate duplicate trigger parameter key was discarded from its
+non-owning table by the original serializer and returned a verification failure.
 
 ## Immutable helper lifecycle
 
@@ -832,6 +1152,13 @@ and three English text tables were byte-equivalent before/after. This is resourc
 persistence evidence, not rendered model, terrain geometry or gameplay evidence.
 No existing fixture is replayed to renew this result. See
 [resource-import evidence](verification/editor-live-imports-2026-11-08.json).
+
+On 98745, MCP selects and verifies the staged folder before reading its file
+tree. In the native resource fixture, Terrain and Import were clean after Save
+while the background Triggers caption still showed a modified marker. After
+the archive was stable, MCP activated the related module and reread the native
+state. The original Editor cleared its own marker and MCP verified the exact
+resource bytes and retained a saved-history revision.
 
 Current limits are 16 flat files, 1 MiB each/8 MiB total, 128 native tree nodes and
 four ten-minute snapshots. Destination prefixes stay under `Assets/<folder>/`.
@@ -888,6 +1215,11 @@ dialogs remain visible; save, dependency and error prompts are never auto-accept
    is created. Commit complete component groups before applying.
    Use `live.refresh.changes` to inspect saved component hashes, staged drafts
    and source archive drift while the selected map stays open.
+   Use `live.refresh.author mode=plan` to run the compact planners without
+   committing component groups. Use `mode=save` (the default) after reviewing
+   the plan. Check the saved diff and pass its `preparedSha256` as
+   `expectedPreparedSha256` to apply. If the prepared files have changed, apply
+   stops before native Close. Pending drafts require a separate save.
 3. Call `live.refresh.apply` once. It validates and packs first, rechecks source,
    process, native frame and pending buffers, retains an internal rollback archive
    and shared recovery journal, then closes the original document, atomically
@@ -895,6 +1227,16 @@ dialogs remain visible; save, dependency and error prompts are never auto-accept
 4. Inspect the returned status, changed components and actual native readback.
    `refreshed` establishes same-file publication and loading, not visual/gameplay
    acceptance of every generator or a promise that the Editor will remain stable.
+
+A confirmed publication returns a `revisionId` and retains exact internal
+before and after archives. `live.refresh.history` checks that revision against
+the clean open map and works after reconnecting. With the same `archive`,
+`windowId`, `revisionId` and `mode="same_file_refresh"`, `live.undo` restores
+the preceding archive and `live.redo` restores the published archive. Both use
+the original Close/Open path and require the expected saved digest plus a clean
+document. A later manual Save with a different digest prevents either operation
+from replacing it. An uncertain reopen uses `live.refresh.pending` and
+`live.refresh.recover` with its returned `pendingId`.
 
 `publication` reports the observed on-disk revision (`original`, `candidate`,
 `conflict`, or `unknown` after a failed inspection). `sourcePublished=true` can
@@ -922,7 +1264,15 @@ it is never opened as a working map. Same-volume workflows avoid this extra copy
 An existing valid rollback from a failed pre-close reservation is reused after
 hash verification; conflicting rollback bytes are retained and refuse application.
 
-After an uncertain native apply, keep `pendingId` and use `live.refresh.recover`.
+After an uncertain native apply, use `live.refresh.recover` with `pendingId`.
+If the apply response was lost, `live.refresh.pending` reads the ID and archive
+revision using the original `archive` and `windowId`. It works while the
+Terrain frame is empty. The per-Editor lease can be reclaimed after the owning
+MCP process exits. An active owner or a legacy lease without an owner PID
+continues to block conflicting operations.
+The [Live generation acceptance](LIVE_GENERATION_ACCEPTANCE.md) fixture
+verified this recovery on a published archive in Editor 5.0.17.98745 after
+deliberately ending the MCP process before its apply reply.
 Recovery never repeats Close or publication. It compares the exact original
 process/frame and archive hashes; a persistent opening marker permits only one
 original file-open request. Conflicting documents, dialogs and manual edits stay

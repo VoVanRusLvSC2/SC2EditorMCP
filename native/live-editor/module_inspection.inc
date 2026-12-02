@@ -117,10 +117,11 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     TriggerDeclarationExecute(b, root);
     return;
   }
-  if (b->operation == 50 && std::wstring(b->field) == L"module") {
+  if ((b->operation == 50 || b->operation == 31) && std::wstring(b->field) == L"module") {
     const auto module = std::wstring(b->unit);
     const auto state = DocumentRefreshInspect(root);
-    if ((module != L"Terrain" && module != L"Triggers" && module != L"Data") ||
+    if ((module != L"Terrain" && module != L"Triggers" && module != L"Data" && module != L"UI" &&
+         module != L"Text" && module != L"Import") ||
         state.pendingInput || state.pendingXml) {
       Fail(b, L"LIVE_MODULE_PENDING_INPUT_OR_UNSUPPORTED"); return;
     }

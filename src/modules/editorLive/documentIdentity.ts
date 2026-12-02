@@ -2,6 +2,11 @@ import path from "node:path";
 import * as z from "zod/v4";
 import { documentMatches, type EditorWindow } from "./desktop.js";
 
+export const documentTargetSchema = z.object({
+  archive: z.string().min(1).max(4096),
+  windowId: z.string().regex(/^\d+$/),
+}).strict();
+
 export interface DocumentIdentityReader {
   documentIdentity?(window: EditorWindow, archive: string): Promise<unknown>;
 }

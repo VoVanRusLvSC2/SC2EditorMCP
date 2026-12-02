@@ -86,3 +86,58 @@ static void DocumentExecute(LiveDataRequest *b, HWND root) {
   }
   Fail(b, L"LIVE_DOCUMENT_OPERATION_UNSUPPORTED");
 }
+
+static void CurrentArchiveOpen(LiveDataRequest* request, HWND root) {
+  const std::wstring archive = request->result;
+  const auto extension = archive.find_last_of(L'.');
+  GUITHREADINFO input{sizeof(GUITHREADINFO)};
+  RECT area{};
+  if (request->pid != GetCurrentProcessId() || Text(root) != request->title ||
+      !(GetWindowLongPtrW(root, GWL_EXSTYLE) & WS_EX_ACCEPTFILES) ||
+      archive.size() < 8 || archive.size() > 4096 || archive[1] != L':' ||
+      (archive[2] != L'\\' && archive[2] != L'/') || extension == std::wstring::npos ||
+      (_wcsicmp(archive.c_str() + extension, L".SC2Map") && _wcsicmp(archive.c_str() + extension, L".SC2Mod"))) {
+    Fail(request, L"LIVE_GUI_FILE_OPEN_CONTEXT_CHANGED");
+    return;
+  }
+  if (!IsWindowEnabled(root) || !GetClientRect(root, &area) || !GetGUIThreadInfo(GetCurrentThreadId(), &input) ||
+      input.hwndCapture || input.hwndMenuOwner || input.hwndMoveSize) {
+    Result(request, L"{\"status\":\"open_waiting\",\"openSubmitted\":false,\"reason\":\"native_editor_busy\"}");
+    return;
+  }
+  const auto attributes = GetFileAttributesW(archive.c_str());
+  if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT))) {
+    Fail(request, L"LIVE_GUI_FILE_OPEN_ARCHIVE_INVALID");
+    return;
+  }
+  for (auto window : Roots()) {
+    if (!IsWindowVisible(window)) continue;
+    const auto title = Text(window);
+    const auto owner = GetWindow(window, GW_OWNER);
+    if ((title.find(L" - [") != std::wstring::npos && title.find(L"] - StarCraft II Editor") != std::wstring::npos) ||
+        (owner && Class(window) == L"#32770" && !IsWindowEnabled(owner))) {
+      Result(request, L"{\"status\":\"open_waiting\",\"openSubmitted\":false,\"reason\":\"native_document_or_dialog_present\"}");
+      return;
+    }
+  }
+  const auto bytes = sizeof(DROPFILES) + (archive.size() + 2) * sizeof(wchar_t);
+  const auto storage = GlobalAlloc(GHND, bytes);
+  auto* drop = storage ? static_cast<DROPFILES*>(GlobalLock(storage)) : nullptr;
+  if (!drop) {
+    if (storage) GlobalFree(storage);
+    Fail(request, L"LIVE_GUI_FILE_OPEN_ALLOCATION_FAILED");
+    return;
+  }
+  drop->pFiles = sizeof(DROPFILES);
+  drop->pt = {area.right / 2, area.bottom / 2};
+  drop->fWide = TRUE;
+  std::memcpy(drop + 1, archive.c_str(), (archive.size() + 1) * sizeof(wchar_t));
+  GlobalUnlock(storage);
+  SetActiveWindow(root);
+  if (!PostMessageW(root, WM_DROPFILES, reinterpret_cast<WPARAM>(storage), 0)) {
+    GlobalFree(storage);
+    Fail(request, L"LIVE_GUI_FILE_OPEN_REQUEST_FAILED");
+    return;
+  }
+  Result(request, L"{\"status\":\"open_requested\",\"backend\":\"original_gui_thread_drop\",\"nativeLoadConfirmed\":false,\"saveDialogsHandled\":false}");
+}

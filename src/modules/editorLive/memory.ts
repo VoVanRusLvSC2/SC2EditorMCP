@@ -92,7 +92,7 @@ export class LiveMemory {
         "No live Terrain, placements, triggers, arbitrary XML or object creation",
         "Field inspection uses the native inline editor and may mark the document dirty even when cancelled",
         "No background continuous synchronization; each completed call applies one guarded field edit",
-        "Native Undo remains Editor-owned; no global undo command is exposed",
+        "Original Undo is Editor-owned. Check support for the selected module with live.history or use its native Edit menu",
       ],
       build: "npm run live:build && npm run live:memory:build",
     };

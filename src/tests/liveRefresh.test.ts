@@ -13,6 +13,7 @@ import {
 } from "../modules/editorLive/refreshProject.js";
 import type { RefreshDesktop } from "../modules/editorLive/refreshTransfer.js";
 import type { LiveRuntimeFactory } from "../modules/editorLive/runtime.js";
+import { beginSavedRevision, finishSavedRevision } from "../modules/editorLive/refreshHistory.js";
 
 function pendingId(value: object) {
   assert.ok("pendingId" in value && typeof value.pendingId === "string");
@@ -60,7 +61,10 @@ async function fixture(t: test.TestContext) {
     closes: 0,
     opens: 0,
     loseClose: false,
+    waitClose: false,
     loseOpen: false,
+    timeOutOpen: false,
+    waitOpen: false,
     exportFailure: false,
     omitExportedComponent: false,
     mutateDuringExport: false,
@@ -89,13 +93,16 @@ async function fixture(t: test.TestContext) {
         w.title = state.otherDocument
           ? "Terrain - [Other.SC2Map] - StarCraft II Editor"
           : "Terrain - StarCraft II Editor";
+        if (state.waitClose) w.enabled = false;
         if (state.loseClose) throw Error("Lost close acknowledgement");
         return { closeRequested: true };
       }
       throw Error("Unexpected native command " + op);
     },
     present: async () => {
+      if (state.waitOpen) return { status: "open_waiting", openSubmitted: false };
       state.opens++;
+      if (state.timeOutOpen) throw Error("LIVE_MEMORY_NATIVE_TIMEOUT");
       if (state.loseOpen) throw Error("Lost open acknowledgement");
       w.title = `Terrain - [${archive}] - StarCraft II Editor`;
       await state.afterOpen?.();
@@ -115,7 +122,8 @@ async function fixture(t: test.TestContext) {
         await fs.writeFile(path.join(components, "Payload.txt"), String(args.value));
         return { saved: true };
       },
-      author: async (script) => {
+      author: async (script, mode) => {
+        if (mode === "plan") return { planned: script };
         await fs.writeFile(path.join(components, "Payload.txt"), script);
         return { ok: true };
       },
@@ -211,10 +219,15 @@ test("component diff tracks staged and saved changes without releasing the open 
   const { sessionId } = await f.prepare();
   const initial = await f.live.changes({ sessionId, limit: 1, offset: 0 });
   assert.equal(initial.count, 0);
+  assert.deepEqual(await f.live.author({ sessionId, script: "preview payload", mode: "plan" }), {
+    planned: "preview payload",
+  });
+  assert.equal((await f.live.changes({ sessionId, limit: 1, offset: 0 })).preparedSha256, initial.preparedSha256);
   f.state.staged = true;
   const draft = await f.live.changes({ sessionId, limit: 1, offset: 0 });
   assert.equal(draft.changes[0]?.staged, true);
   assert.equal(draft.changes[0]?.beforeSha256, draft.changes[0]?.savedSha256);
+  assert.equal(draft.preparedSha256, initial.preparedSha256);
   f.state.staged = false;
   await f.live.author({ sessionId, script: "edited payload" });
   const ready = await f.live.changes({ sessionId, limit: 1, offset: 0 });
@@ -222,11 +235,129 @@ test("component diff tracks staged and saved changes without releasing the open 
   assert.notEqual(ready.changes[0]?.beforeSha256, ready.changes[0]?.savedSha256);
   assert.equal(f.state.closes, 0);
   assert.equal(f.state.opens, 0);
-  const applied = await f.live.apply({ sessionId });
+  assert.notEqual(ready.preparedSha256, initial.preparedSha256);
+  await assert.rejects(
+    f.live.apply({ sessionId, expectedPreparedSha256: initial.preparedSha256 }),
+    /LIVE_REFRESH_REVIEW_STALE/,
+  );
+  assert.equal(f.state.closes, 0);
+  assert.equal(await fs.readFile(f.archive, "utf8"), "original archive");
+  const applied = await f.live.apply({ sessionId, expectedPreparedSha256: ready.preparedSha256 });
   assert.equal(applied.status, "refreshed");
   assert.equal(f.state.closes, 1);
   assert.equal(f.state.opens, 1);
   assert.equal(await fs.readFile(f.archive, "utf8"), "verified package:edited payload");
+});
+
+test("confirmed same-file revisions support undo and redo across MCP connections", async (t) => {
+  const f = await fixture(t);
+  const { sessionId } = await f.prepare();
+  await f.live.author({ sessionId, script: "regenerated payload" });
+  const applied = await f.live.apply({ sessionId });
+  assert.equal(applied.status, "refreshed");
+  assert.ok("revisionId" in applied && applied.revisionId);
+  const revisionId = applied.revisionId;
+  await f.live.close();
+  const other = f.create();
+  t.after(() => other.close());
+  const args = { ...f.target, revisionId, mode: "same_file_refresh" as const };
+  const initial = await other.history({ ...f.target, revisionId });
+  assert.equal(initial.canUndo, true);
+  assert.equal(initial.canRedo, false);
+  const discovered = await other.history(f.target);
+  assert.ok("revisions" in discovered && discovered.revisions);
+  assert.deepEqual(discovered.revisions.map(({ revisionId, canUndo, canRedo }) => ({ revisionId, canUndo, canRedo })),
+    [{ revisionId, canUndo: true, canRedo: false }]);
+  assert.equal((await other.stepHistory("undo", args)).status, "undone");
+  assert.equal(await fs.readFile(f.archive, "utf8"), "original archive");
+  await assert.rejects(other.stepHistory("undo", args), /REVISION_STALE/);
+  assert.equal((await other.history({ ...f.target, revisionId })).canRedo, true);
+  assert.equal((await other.history(f.target)).canRedo, true);
+  f.state.ready = false;
+  assert.equal((await other.history(f.target)).canRedo, false);
+  f.state.ready = true;
+  assert.equal((await other.stepHistory("redo", args)).status, "redone");
+  assert.equal(await fs.readFile(f.archive, "utf8"), "verified package:regenerated payload");
+  assert.equal(f.state.closes, 3);
+  assert.equal(f.state.opens, 3);
+  await fs.writeFile(f.archive, "manual external save");
+  await assert.rejects(other.stepHistory("undo", args), /REVISION_STALE/);
+  const external = await other.history(f.target);
+  assert.ok("revisions" in external);
+  assert.deepEqual(external.revisions, []);
+  assert.equal(f.state.closes, 3);
+  assert.equal(await fs.readFile(f.archive, "utf8"), "manual external save");
+});
+
+test("history recovery completes an acknowledged delayed close across MCP connections", async (t) => {
+  const f = await fixture(t);
+  const { sessionId } = await f.prepare();
+  await f.live.author({ sessionId, script: "regenerated payload" });
+  const applied = await f.live.apply({ sessionId });
+  assert.ok("revisionId" in applied && applied.revisionId);
+  const args = { ...f.target, revisionId: applied.revisionId, mode: "same_file_refresh" as const };
+
+  f.state.waitClose = true;
+  const undo = await f.live.stepHistory("undo", args);
+  assert.equal(undo.status, "recovery_required");
+  assert.equal(await fs.readFile(f.archive, "utf8"), "verified package:regenerated payload");
+  await f.live.close();
+
+  const other = f.create();
+  t.after(() => other.close());
+  const recovery = { ...f.target, pendingId: undo.pendingId };
+  assert.equal((await other.recover(recovery)).status, "pending_native");
+  f.w.enabled = true;
+  f.state.timeOutOpen = true;
+  const opening = await other.recover(recovery);
+  assert.equal(opening.status, "pending_open");
+  assert.equal(opening.sourcePublished, true);
+  assert.equal(await fs.readFile(f.archive, "utf8"), "original archive");
+  assert.equal(f.state.opens, 2);
+  f.w.title = `Terrain - [${f.archive}] - StarCraft II Editor`;
+  f.state.timeOutOpen = false;
+  const recovered = await other.recover(recovery);
+  assert.equal(recovered.status, "refreshed");
+  assert.equal(recovered.sourcePublished, true);
+  assert.equal(await fs.readFile(f.archive, "utf8"), "original archive");
+  assert.equal(f.state.closes, 2);
+  assert.equal(f.state.opens, 2);
+
+  f.state.waitClose = false;
+  f.state.loseClose = true;
+  const redo = await other.stepHistory("redo", args);
+  assert.equal(redo.status, "recovery_required");
+  assert.equal((await other.recover({ ...f.target, pendingId: redo.pendingId })).status, "not_published");
+  assert.equal(await fs.readFile(f.archive, "utf8"), "original archive");
+  assert.equal(f.state.closes, 3);
+  assert.equal(f.state.opens, 3);
+});
+
+test("saved revision discovery preserves branches and ignores unrelated archives", async (t) => {
+  const f = await fixture(t);
+  const baseline = "original archive";
+  const beforeSha256 = liveDigest(baseline);
+  const owner = { windowId: f.target.windowId, processId: 999990, processStart: "123" };
+  const otherArchive = path.join(path.dirname(f.archive), "Other.SC2Map");
+  const save = async (archive: string, value: string) => {
+    await fs.writeFile(archive, baseline);
+    const snapshot = await beginSavedRevision(path.dirname(f.archive), archive, beforeSha256, owner);
+    await fs.writeFile(archive, value);
+    const revisionId = await finishSavedRevision(snapshot, liveDigest(value));
+    assert.ok(revisionId);
+    return revisionId;
+  };
+  const branchA = await save(f.archive, "branch A");
+  const branchB = await save(f.archive, "branch B");
+  await save(otherArchive, "branch C");
+  await fs.writeFile(f.archive, baseline);
+  await beginSavedRevision(path.dirname(f.archive), f.archive, beforeSha256, owner);
+  const current = await f.live.history(f.target);
+  assert.ok("revisions" in current && current.revisions);
+  assert.deepEqual(current.revisions.map(revision => revision.revisionId), [branchA, branchB].sort());
+  assert.ok(current.revisions.every(revision => revision.canRedo && !revision.canUndo));
+  assert.equal(f.state.closes, 0);
+  assert.equal(f.state.opens, 0);
 });
 
 test("changed GUI triggers cannot be published with an unchanged runtime", async (t) => {
@@ -434,8 +565,16 @@ test("a lost close reply survives a new MCP session and restores the original pa
   assert.equal("sourcePublished" in applied && applied.sourcePublished, false);
   const another = f.create();
   try {
-    const recovered = await another.recover({ ...f.target, pendingId: pendingId(applied) });
+    const observed = await another.pendingStatus(f.target);
+    assert.equal(observed.status, "pending");
+    assert.equal(observed.mutation, false);
+    assert.equal(observed.publication, "original");
+    assert.equal(observed.pendingId, pendingId(applied));
+    assert.equal(f.state.closes, 1);
+    assert.equal(f.state.opens, 0);
+    const recovered = await another.recover({ ...f.target, pendingId: observed.pendingId });
     assert.equal(recovered.status, "not_published");
+    assert.equal((await another.pendingStatus(f.target)).status, "no_pending");
     assert.equal(f.state.closes, 1);
     assert.equal(f.state.opens, 1);
     assert.equal(
@@ -470,6 +609,24 @@ test("a lost original Open reply is observed across sessions rather than sent ag
   } finally {
     await another.close();
   }
+});
+
+test("an explicit busy response before Open permits recovery to submit once", async (t) => {
+  const f = await fixture(t);
+  const session = await f.prepare();
+  await f.live.author({ sessionId: session.sessionId, script: "prepared" });
+  f.state.waitOpen = true;
+  const applied = await f.live.apply({ sessionId: session.sessionId });
+  assert.equal(applied.status, "pending_native");
+  assert.equal(f.state.closes, 1);
+  assert.equal(f.state.opens, 0);
+  assert.equal(await fs.readFile(f.archive, "utf8"), "verified package:prepared");
+
+  f.state.waitOpen = false;
+  const result = await f.live.recover({ ...f.target, pendingId: pendingId(applied) });
+  assert.equal(result.status, "refreshed");
+  assert.equal(f.state.closes, 1);
+  assert.equal(f.state.opens, 1);
 });
 
 test("a loaded title with pending native work retains recovery after successful publication", async (t) => {

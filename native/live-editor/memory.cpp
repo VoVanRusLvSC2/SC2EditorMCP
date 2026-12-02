@@ -1,12 +1,14 @@
-// Original Win32 Data controls on the selected Editor GUI thread. No offsets,
-// private Toolkit code, archive changes or hardware input. Explicit opt-in only.
+// Original Editor operations on its selected GUI thread. No private Toolkit
+// code, archive changes or hardware input. Explicit opt-in only.
 #include "memory_protocol.h"
 #include <commctrl.h>
+#include <shlobj.h>
 #include <string>
 #include <vector>
 #include <algorithm>
 #include <cmath>
 #include <cwctype>
+#include <cstring>
 #include <map>
 #include <unordered_set>
 #pragma comment(lib, "user32.lib")
@@ -191,7 +193,11 @@ static bool Fail(LiveDataRequest *b, const wchar_t *code) {
 #include "transfer_paths.inc"
 #include "xml_buffer.inc"
 #include "module_inspection.inc"
+#include "region_properties.inc"
+#include "region_shapes.inc"
+#include "camera_properties.inc"
 #include "file_dialog.inc"
+#include "lighting_current.inc"
 static int UnitRow(HWND root, const wchar_t *unit) {
   auto list = Control(root, 1025, L"SysListView32");
   if (!list)
@@ -315,6 +321,120 @@ static bool LocalSource(HWND root, const wchar_t *unit) {
 #include "data_xml.inc"
 #include "ui_xml.inc"
 #include "catalog.inc"
+#include "terrain_region.inc"
+#include "placement_current.inc"
+#include "region_create.inc"
+static uintptr_t CurrentDialogContext(uintptr_t image, HWND dialog, uintptr_t table) {
+  if (GetWindowThreadProcessId(dialog, nullptr) != GetCurrentThreadId() ||
+      static_cast<uintptr_t>(GetWindowLongPtrW(dialog, DWLP_DLGPROC)) != image + 0x1f25f20 || !TerrainRegionBuild())
+    return 0;
+  const auto find = reinterpret_cast<TerrainLookup>(image + kViewportLookup);
+  const auto widget = reinterpret_cast<uintptr_t>(find(dialog));
+  const auto context = TerrainRead<uintptr_t>(widget, 0x20);
+  return TerrainRead<uintptr_t>(widget, 0) == image + 0x37d0738 &&
+         TerrainRead<uintptr_t>(widget, 0x18) == image + 0x2eecc0 &&
+         TerrainRead<uintptr_t>(context, 0) == image + table &&
+         TerrainRead<uintptr_t>(context, 8) == widget ? context : 0;
+}
+
+struct CurrentCheckItem { HTREEITEM handle; unsigned checked; bool desired; };
+
+static bool CurrentChecklistConfigure(uintptr_t image, HWND tree, uintptr_t list,
+                                      const std::vector<CurrentCheckItem>& requested) {
+  if (!tree || !IsWindowVisible(tree) || !list || requested.empty() || requested.size() > 32 ||
+      !TerrainEntry(image, 0x8b2650, "\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x10\x57\x48\x83\xec\x20\x41\x0f\xb6\xf0\x8b\xfa\x48\x8b\xd9\xe8\x43\xf6\xff\xff") ||
+      !TerrainEntry(image, 0x8b1c20, "\x48\x89\x5c\x24\x08\x44\x8b\x49\x70\x33\xdb\x4c\x8b\xd9\x44\x8b\xc3\x45\x85\xc9\x7e\x22"))
+    return false;
+  const auto lookup = reinterpret_cast<TerrainLookup>(image + kViewportLookup);
+  const auto treeWidget = reinterpret_cast<uintptr_t>(lookup(tree));
+  const auto rows = TerrainRead<uintptr_t>(list, 0x80);
+  if (!treeWidget || TerrainRead<uintptr_t>(list, 0) != image + 0x35c81b0 ||
+      TerrainRead<uintptr_t>(list, 0x20) != treeWidget || !rows ||
+      TerrainRead<unsigned>(list, 0x70) != requested.size())
+    return false;
+
+  std::map<int, bool> desired;
+  const auto checked = reinterpret_cast<bool (__fastcall *)(uintptr_t, int)>(image + 0x8b1c20);
+  for (size_t index = 0; index < requested.size(); ++index) {
+    const auto row = rows + index * 0xc8;
+    const auto handle = TerrainRead<HTREEITEM>(row, 8);
+    const auto id = TerrainRead<int>(row, 0);
+    const auto item = std::find_if(requested.begin(), requested.end(), [&](const CurrentCheckItem& entry) {
+      return entry.handle == handle;
+    });
+    if (item == requested.end() || !handle || id < 0 || id >= 32 || TerrainRead<int>(row, 4) != -1 ||
+        (item->checked != 1 && item->checked != 2) || checked(list, id) != (item->checked == 2) ||
+        !desired.emplace(id, item->desired).second)
+      return false;
+  }
+  const auto setChecked = reinterpret_cast<void (__fastcall *)(uintptr_t, int, bool)>(image + 0x8b2650);
+  for (const auto& entry : desired)
+    if (checked(list, entry.first) != entry.second)
+      setChecked(list, entry.first, entry.second);
+  return std::all_of(desired.begin(), desired.end(), [&](const auto& entry) {
+    return checked(list, entry.first) == entry.second;
+  });
+}
+
+static bool CurrentLocaleConfigure(HWND dialog, HWND tree, const std::vector<ComponentLocale>& locales,
+                                   const std::wstring& requested) {
+  const auto image = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+  const auto context = CurrentDialogContext(image, dialog, 0x35b17e8);
+  const auto accept = GetDlgItem(dialog, 11);
+  if (!context || !accept || !TerrainRead<uintptr_t>(context, 0x140) ||
+      !TerrainEntry(image, 0x79acc0, "\x40\x57\x48\x83\xec\x20\x48\x83\xb9\xd0\x00\x00\x00\x00\x48\x8b\xf9\x74\x6d\x48\x8b\x89\x40\x01\x00\x00"))
+    return false;
+  const auto lookup = reinterpret_cast<TerrainLookup>(image + kViewportLookup);
+  const auto acceptWidget = reinterpret_cast<uintptr_t>(lookup(accept));
+  if (!acceptWidget || TerrainRead<uintptr_t>(context, 0xd0) != acceptWidget) return false;
+  std::vector<CurrentCheckItem> checks;
+  for (const auto& locale : locales)
+    checks.push_back({locale.item, locale.checked, locale.code == requested});
+  if (!CurrentChecklistConfigure(image, tree, TerrainRead<uintptr_t>(context, 0x148), checks)) return false;
+  // The original locale dialog recomputes OK from its own checkbox model.
+  reinterpret_cast<void (__fastcall *)(uintptr_t)>(image + 0x79acc0)(context);
+  return IsWindowEnabled(accept);
+}
+
+static bool CurrentMapOptionsConfigure(HWND dialog, const std::wstring& requested) {
+  static const wchar_t* labels[] = {
+    L"All Units Use Base Height", L"Disable Observers", L"Disable Recover Game", L"Disable Replay Recording",
+    L"Disable Take Command", L"Disable Trigger Preloading", L"Disable View Everyone",
+    L"Hide Errors During Online Games", L"Hide Errors During Test Document", L"Show Game Start Countdown",
+    L"Stagger Periodic Trigger Events", L"Use Horizontal Field Of View",
+  };
+  const auto tree = Control(dialog, 36, L"SysTreeView32");
+  const auto tabs = Control(dialog, 13, L"SysTabControl32");
+  if (!tree || !tabs || !IsWindowVisible(tree) || SendMessageW(tabs, TCM_GETCURSEL, 0, 0) != 1 ||
+      requested.size() != std::size(labels) || SendMessageW(tree, TVM_GETCOUNT, 0, 0) != std::size(labels) ||
+      std::any_of(requested.begin(), requested.end(), [](wchar_t c) { return c != L'-' && c != L'0' && c != L'1'; }))
+    return false;
+  const auto image = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
+  const auto context = CurrentDialogContext(image, dialog, 0x35aa5d8);
+  const auto page = TerrainRead<uintptr_t>(context, 0x168);
+  const auto pageTable = TerrainRead<uintptr_t>(page, 0);
+  if (pageTable != image + 0x35e5ac8 || TerrainRead<uintptr_t>(pageTable, 0x1a8) != image + 0x9d7720)
+    return false;
+  std::vector<CurrentCheckItem> checks;
+  auto row = reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, TVGN_ROOT, 0));
+  for (size_t index = 0; index < std::size(labels); ++index) {
+    wchar_t text[96]{};
+    TVITEMW item{};
+    item.mask = TVIF_TEXT | TVIF_STATE | TVIF_PARAM;
+    item.hItem = row;
+    item.stateMask = TVIS_STATEIMAGEMASK;
+    item.pszText = text;
+    item.cchTextMax = std::size(text);
+    if (!row || !SendMessageW(tree, TVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&item)) ||
+        wcscmp(text, labels[index]) || item.lParam != static_cast<LPARAM>(index))
+      return false;
+    const auto checked = (item.state & TVIS_STATEIMAGEMASK) >> 12;
+    const auto desired = requested[index] == L'-' ? checked == 2 : requested[index] == L'1';
+    checks.push_back({row, checked, desired});
+    row = reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, TVGN_NEXT, reinterpret_cast<LPARAM>(row)));
+  }
+  return !row && CurrentChecklistConfigure(image, tree, TerrainRead<uintptr_t>(page, 0xf8), checks);
+}
 static bool OwnInline() {
   return ownInline && IsWindow(ownInline) && Inline(boundWindow) == ownInline &&
          GetPropW(ownInline, kLiveMemoryMessage) == reinterpret_cast<HANDLE>(inlineGeneration);
@@ -332,7 +452,146 @@ static void CALLBACK EditDeadline(HWND, UINT, UINT_PTR, DWORD) {
     CancelInline();
   }
 }
+static void CurrentHistoryMenu(LiveDataRequest* request, HWND root) {
+  const bool stateOnly = !wcscmp(request->field, L"state");
+  if (request->pid != GetCurrentProcessId() || !IsWindowEnabled(root) || Text(root) != request->title ||
+      request->unit[0] || (!stateOnly && request->field[0]) || request->expected[0] || request->value[0] || request->token[0] ||
+      activeEdit || componentDialog.input || triggerTransfer) {
+    Fail(request, L"LIVE_HISTORY_CONTEXT_CHANGED");
+    return;
+  }
+  GUITHREADINFO input{sizeof(GUITHREADINFO)};
+  if (!GetGUIThreadInfo(GetCurrentThreadId(), &input) || input.hwndCapture || input.hwndMenuOwner || input.hwndMoveSize ||
+      (input.hwndActive && !IsWindowEnabled(input.hwndActive))) {
+    Fail(request, L"LIVE_HISTORY_NATIVE_INPUT_PRESENT");
+    return;
+  }
+  const auto focusClass = Class(input.hwndFocus);
+  if (((focusClass == L"Edit" || focusClass == L"RichEdit20W") &&
+       !(GetWindowLongPtrW(input.hwndFocus, GWL_STYLE) & ES_READONLY) &&
+       (GetDlgCtrlID(input.hwndFocus) == 65535 || SendMessageW(input.hwndFocus, EM_GETMODIFY, 0, 0))) ||
+      (focusClass == L"Scintilla" && !SendMessageW(input.hwndFocus, 2140, 0, 0) &&
+       SendMessageW(input.hwndFocus, 2159, 0, 0))) {
+    Fail(request, L"LIVE_HISTORY_NATIVE_INPUT_PRESENT");
+    return;
+  }
+  if (stateOnly && GetActiveWindow() == root && Text(root).find(L"*]") != std::wstring::npos) {
+    // Saving a newly imported library can leave Triggers active with its old
+    // caption. The original handler refreshes it on the next real activation.
+    const auto caption = PlacementTitle(Text(root));
+    const auto delimiter = caption.find(L" - [");
+    HWND terrain = nullptr;
+    if (delimiter != std::wstring::npos) {
+      const auto terrainCaption = L"Terrain" + caption.substr(delimiter);
+      for (HWND window : Roots())
+        if (window != root && IsWindowVisible(window) && IsWindowEnabled(window) &&
+            GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId() &&
+            Text(window) == terrainCaption) {
+          if (terrain) { Fail(request, L"LIVE_HISTORY_CONTEXT_CHANGED"); return; }
+          terrain = window;
+        }
+    }
+    if (!terrain) { Fail(request, L"LIVE_HISTORY_CONTEXT_CHANGED"); return; }
+    SetActiveWindow(terrain);
+    if (GetActiveWindow() != terrain) { Fail(request, L"LIVE_HISTORY_CONTEXT_CHANGED"); return; }
+  }
+  if (GetActiveWindow() != root) SetActiveWindow(root);
+  if (GetActiveWindow() != root || PlacementTitle(Text(root)) != PlacementTitle(request->title)) {
+    Fail(request, L"LIVE_HISTORY_CONTEXT_CHANGED");
+    return;
+  }
+  if (stateOnly) {
+    Result(request, L"{\"activated\":true}");
+    return;
+  }
+  const auto menu = GetMenu(root);
+  int editIndex = -1;
+  for (int index = 0; index < GetMenuItemCount(menu); ++index) {
+    wchar_t text[128]{};
+    GetMenuStringW(menu, index, text, std::size(text), MF_BYPOSITION);
+    if (Clean(text) != L"Edit") continue;
+    if (editIndex >= 0) {
+      Fail(request, L"LIVE_HISTORY_MENU_AMBIGUOUS");
+      return;
+    }
+    editIndex = index;
+  }
+  const auto edit = editIndex >= 0 ? GetSubMenu(menu, editIndex) : nullptr;
+  if (!edit) {
+    Fail(request, L"LIVE_HISTORY_MENU_UNAVAILABLE");
+    return;
+  }
+  TerrainRegionContext terrain{};
+  if ((Text(root).rfind(L"Terrain - [", 0) == 0 && TerrainRegionBind(root, terrain) &&
+       !TerrainFocusViewport(root, terrain)) || GetActiveWindow() != root ||
+      PlacementTitle(Text(root)) != PlacementTitle(request->title)) {
+    Fail(request, L"LIVE_HISTORY_CONTEXT_CHANGED");
+    return;
+  }
+  SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
+  SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(edit), MAKELPARAM(editIndex, FALSE));
+  Result(request, L"{\"menuRefreshed\":true}");
+}
 static void Execute(LiveDataRequest *b, HWND root) {
+  const bool currentEditor = GetPropW(root, kLiveTerrainProfile) != nullptr;
+  const unsigned operation = b->operation;
+  if (currentEditor && operation == kLiveHistoryMenu) {
+    CurrentHistoryMenu(b, root);
+    return;
+  }
+  const auto currentTitle = currentEditor ? Text(root) : L"";
+  const bool currentData = currentTitle.rfind(L"Data - [", 0) == 0 &&
+      (operation <= 2 || (operation >= 40 && operation <= 42) || operation == 64 ||
+       (operation >= 91 && operation <= 93));
+  const bool currentUi = currentTitle.rfind(L"UI - [", 0) == 0 &&
+      ((operation >= 50 && operation <= 56) || (operation >= 60 && operation <= 62) ||
+       operation == 64 || operation == 65);
+  const bool currentTrigger = currentTitle.rfind(L"Triggers - [", 0) == 0;
+  const bool currentLibrary = currentTrigger && (operation == 64 ||
+      (operation == 51 && (!wcscmp(b->field, L"library.import") || !wcscmp(b->field, L"library.export"))) ||
+      (operation >= 52 && operation <= 54 &&
+       (componentDialog.mode == L"library.import" || componentDialog.mode == L"library.export")));
+  const bool currentGui = currentTrigger &&
+      ((operation == 51 && CurrentTriggerAuthoringMode(b->field)) ||
+       ((CurrentTriggerAuthoringMode(componentDialog.mode) || componentDialog.literalBinding) &&
+        ((operation >= 52 && operation <= 54) || operation == 58 || operation == 59)));
+  const bool currentFiles = (currentTitle.rfind(L"Text - [", 0) == 0 || currentTitle.rfind(L"Import - [", 0) == 0) &&
+      ((operation >= 50 && operation <= 54) || (operation >= 57 && operation <= 59) || operation == 64);
+  const bool currentSettings = (currentTitle.rfind(L"Terrain - [", 0) == 0 || currentTitle.rfind(L"Data - [", 0) == 0) &&
+      ((operation == 51 && SettingsDialogMode(b->field)) ||
+       (SettingsDialogMode(componentDialog.mode) &&
+        ((operation >= 52 && operation <= 54) || operation == 58 || operation == 59)));
+  if (currentEditor && !currentData && !currentUi && !currentLibrary && !currentGui && !currentFiles && !currentSettings) {
+    const std::wstring field = b->field;
+    const bool terrain = currentTitle.rfind(L"Terrain - [", 0) == 0;
+    if (operation == kLiveArchiveOpen && currentTitle == L"Terrain - StarCraft II Editor")
+      CurrentArchiveOpen(b, root);
+    else if ((operation == 50 && field == L"module") || (terrain && operation == 31 && field == L"module") ||
+        (currentTrigger && (operation == 50 || operation == 55 || operation == 66)))
+      ModuleInspectExecute(b, root);
+    else if (!terrain)
+      Fail(b, L"LIVE_MODULE_BUILD_OPERATION_UNSUPPORTED");
+    else if (operation == kLiveLightingAmbient)
+      CurrentLightingExecute(b, root);
+    else if (operation == kLiveRegionCreate)
+      CurrentRegionCreateExecute(b, root);
+    else if (operation == kLiveTerrainPoint)
+      TerrainRegionPoint(b, root);
+    else if (operation == kLiveTerrainRaise || operation == kLiveTerrainPaint ||
+             operation == kLiveTerrainCliff || operation == kLiveTerrainVision ||
+             operation == kLiveTerrainWater || operation == kLiveTerrainPathing || operation == kLiveTerrainVisibility)
+      TerrainRegionStroke(b, root);
+    else if (operation == kLiveTerrainAttributeHistory)
+      TerrainAttributeHistory(b, root);
+    else if ((operation == 31 && (field.empty() || field == L"selection")) ||
+             operation == 30 || operation == 32 || (operation >= 35 && operation <= 39))
+      PlacementExecute(b, root, true);
+    else if (operation >= 43 && operation <= 45)
+      PaletteExecute(b, root, true);
+    else
+      Fail(b, L"LIVE_TERRAIN_BUILD_OPERATION_UNSUPPORTED");
+    return;
+  }
   if (triggerTransfer && b->operation != 68 && b->operation != 50 && b->operation != 55 &&
       b->operation != 64) {
     Fail(b, L"LIVE_TRIGGER_TRANSFER_PENDING");
@@ -369,7 +628,7 @@ static void Execute(LiveDataRequest *b, HWND root) {
       Fail(b, L"LIVE_MEMORY_EDIT_BUSY");
       return;
     }
-    ComponentExecute(b, root);
+    ComponentExecute(b, root, currentEditor);
     return;
   }
   if (b->operation == 50 || b->operation == 55 || b->operation == 66 || b->operation == 67 ||
@@ -402,7 +661,7 @@ static void Execute(LiveDataRequest *b, HWND root) {
       Fail(b, L"LIVE_MEMORY_EDIT_BUSY");
       return;
     }
-    DataXmlExecute(b, root);
+    DataXmlExecute(b, root, currentEditor);
     return;
   }
   if (b->operation >= 30 && b->operation <= 39) {
@@ -436,6 +695,10 @@ static void Execute(LiveDataRequest *b, HWND root) {
   }
   if (activeEdit && b->operation < 4) {
     Fail(b, L"LIVE_MEMORY_EDIT_BUSY");
+    return;
+  }
+  if (currentData && (operation == 1 || operation == 2) && (Inline(root) || DataXmlPendingManual(root))) {
+    Fail(b, L"LIVE_DATA_PENDING_INPUT_PRESERVED");
     return;
   }
   if (b->operation == 0) {
@@ -473,7 +736,10 @@ static void Execute(LiveDataRequest *b, HWND root) {
     SetActiveWindow(root);
     bool refresh = false;
     auto type = Control(root, 21, L"ComboBox");
-    if (((!type || Text(type) != L"Unit") && !Invoke(root, L"Units", false, &refresh)) ||
+    const std::wstring domain = b->value[0] ? b->value : L"Unit";
+    const auto menu = DataXmlDomainMenu(domain, currentData);
+    if (!menu) { Fail(b, L"LIVE_DATA_XML_DOMAIN_UNSUPPORTED"); return; }
+    if (((!type || Text(type) != domain) && !Invoke(root, menu, false, &refresh)) ||
         !Invoke(root, L"Table View", true, &refresh) ||
         !Invoke(root, L"View Raw Data", true, &refresh)) {
       b->error = 3;
@@ -496,6 +762,10 @@ static void Execute(LiveDataRequest *b, HWND root) {
     return;
   }
   if (b->operation == 2) {
+    const std::wstring domain = b->value[0] ? b->value : L"Unit";
+    if (!DataXmlDomainMenu(domain, currentData) || (domain != L"Unit" && !DataXmlDomainSelected(root, domain))) {
+      Fail(b, L"LIVE_DATA_XML_DOMAIN_UNSUPPORTED"); return;
+    }
     auto list = Control(root, 1025, L"SysListView32");
     int row = UnitRow(root, b->unit);
     if (row < 0) {
@@ -504,25 +774,32 @@ static void Execute(LiveDataRequest *b, HWND root) {
     }
     bool refresh = !Selected(root, b->unit) || !FieldsForUnit(root, b->unit);
     if (refresh) {
-      LVITEMW item{};
-      item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
-      SendMessageW(list, LVM_SETITEMSTATE, WPARAM(-1), reinterpret_cast<LPARAM>(&item));
       SendMessageW(list, LVM_ENSUREVISIBLE, row, FALSE);
-      RECT rect{};
-      rect.left = LVIR_LABEL;
-      if (!SendMessageW(list, LVM_GETITEMRECT, row, reinterpret_cast<LPARAM>(&rect))) {
-        Fail(b, L"LIVE_MEMORY_UNIT_ROW_NOT_VISIBLE");
-        return;
-      }
       SetFocus(list);
-      LPARAM point = MAKELPARAM(rect.left + 4, (rect.top + rect.bottom) / 2);
-      PostMessageW(list, WM_MOUSEMOVE, 0, point);
-      PostMessageW(list, WM_LBUTTONDOWN, MK_LBUTTON, point);
-      PostMessageW(list, WM_LBUTTONUP, 0, point);
+      if (currentData) {
+        if (!PlacementSelectListRow(list, row)) {
+          Fail(b, L"LIVE_MEMORY_UNIT_SELECTION_UNCONFIRMED");
+          return;
+        }
+      } else {
+        LVITEMW item{};
+        item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+        SendMessageW(list, LVM_SETITEMSTATE, WPARAM(-1), reinterpret_cast<LPARAM>(&item));
+        RECT rect{};
+        rect.left = LVIR_LABEL;
+        if (!SendMessageW(list, LVM_GETITEMRECT, row, reinterpret_cast<LPARAM>(&rect))) {
+          Fail(b, L"LIVE_MEMORY_UNIT_ROW_NOT_VISIBLE");
+          return;
+        }
+        LPARAM point = MAKELPARAM(rect.left + 4, (rect.top + rect.bottom) / 2);
+        PostMessageW(list, WM_MOUSEMOVE, 0, point);
+        PostMessageW(list, WM_LBUTTONDOWN, MK_LBUTTON, point);
+        PostMessageW(list, WM_LBUTTONUP, 0, point);
+      }
     }
     auto search = Control(root, 2020, L"Edit");
     auto key = std::wstring(L"CUnit_") + b->field;
-    if (search && Text(search) != key) {
+    if (domain == L"Unit" && search && Text(search) != key) {
       refresh = true;
       SendMessageW(search, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(key.c_str()));
       SendMessageW(GetParent(search), WM_COMMAND, MAKEWPARAM(2020, EN_CHANGE),
@@ -733,13 +1010,14 @@ static LRESULT CALLBACK LiveDataWindow(HWND window, UINT message, WPARAM wp, LPA
     if (deadlineTimer)
       KillTimer(window, deadlineTimer);
     RemovePropW(window, kLiveMemoryMessage);
+    RemovePropW(window, kLiveTerrainProfile);
     boundWindow = nullptr;
     previousProcedure = nullptr;
     windowProcedures.erase(window);
   }
   return result;
 }
-extern "C" __declspec(dllexport) DWORD WINAPI LiveDataStart(void *argument) {
+static DWORD StartLiveDispatch(void *argument, bool currentEditor, bool terrainOnly = false) {
   HWND target = static_cast<HWND>(argument);
   DWORD pid = 0;
   GetWindowThreadProcessId(target, &pid);
@@ -747,21 +1025,45 @@ extern "C" __declspec(dllexport) DWORD WINAPI LiveDataStart(void *argument) {
   GetModuleFileNameW(nullptr, path, 32768);
   auto name = wcsrchr(path, L'\\');
   name = name ? name + 1 : path;
+  const auto title = Text(target);
+  const bool emptyTerrain = currentEditor && title == L"Terrain - StarCraft II Editor";
+  if (currentEditor && !TerrainRegionBuild())
+    return ERROR_BAD_EXE_FORMAT;
+  if (terrainOnly && !emptyTerrain && title.rfind(L"Terrain - [", 0) != 0)
+    return ERROR_INVALID_WINDOW_HANDLE;
   if (pid != GetCurrentProcessId() || _wcsicmp(name, L"SC2Editor_x64.exe") ||
-      (Text(target).rfind(L"Data - [", 0) != 0 && Text(target).rfind(L"Terrain - [", 0) != 0 &&
-       Text(target).rfind(L"Triggers - [", 0) != 0 && Text(target).rfind(L"UI - [", 0) != 0 &&
-       Text(target).rfind(L"Import - [", 0) != 0 && Text(target).rfind(L"Text - [", 0) != 0))
+      (!emptyTerrain && title.rfind(L"Data - [", 0) != 0 && title.rfind(L"Terrain - [", 0) != 0 &&
+       title.rfind(L"Triggers - [", 0) != 0 && title.rfind(L"UI - [", 0) != 0 &&
+       title.rfind(L"Import - [", 0) != 0 && title.rfind(L"Text - [", 0) != 0))
     return ERROR_INVALID_PARAMETER;
+  if (windowProcedures.count(target) && currentEditor != (GetPropW(target, kLiveTerrainProfile) != nullptr))
+    return ERROR_INVALID_STATE;
   if (!windowProcedures.count(target)) {
+    if (currentEditor && !SetPropW(target, kLiveTerrainProfile, reinterpret_cast<HANDLE>(1)))
+      return GetLastError();
     boundWindow = target;
     SetLastError(0);
     previousProcedure = reinterpret_cast<WNDPROC>(
         SetWindowLongPtrW(target, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(LiveDataWindow)));
-    if (!previousProcedure)
-      return GetLastError();
+    if (!previousProcedure) {
+      const auto error = GetLastError();
+      if (currentEditor)
+        RemovePropW(target, kLiveTerrainProfile);
+      return error;
+    }
     windowProcedures[target] = previousProcedure;
-    deadlineTimer = SetTimer(target, 0, 1000, EditDeadline);
+    if (!currentEditor)
+      deadlineTimer = SetTimer(target, 0, 1000, EditDeadline);
   }
   SetPropW(target, kLiveMemoryMessage, reinterpret_cast<HANDLE>(1));
   return ERROR_SUCCESS;
+}
+extern "C" __declspec(dllexport) DWORD WINAPI LiveDataStart(void *argument) {
+  return StartLiveDispatch(argument, false);
+}
+extern "C" __declspec(dllexport) DWORD WINAPI LiveTerrainStart(void *argument) {
+  return StartLiveDispatch(argument, true, true);
+}
+extern "C" __declspec(dllexport) DWORD WINAPI LiveControlsStart(void *argument) {
+  return StartLiveDispatch(argument, true);
 }

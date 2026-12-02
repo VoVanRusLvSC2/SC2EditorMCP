@@ -7,7 +7,7 @@ export const placementObjectSchema = z.object({
   name: z.string(),
 });
 export const placementSceneSchema = z.object({
-  layer: z.enum(["Doodads", "Units"]).default("Doodads"),
+  layer: z.enum(["Doodads", "Units", "Points"]).default("Doodads"),
   count: z.number().int().min(0).max(8192),
   selectedKey: z.string(),
   sceneHash: z.string(),

@@ -15,7 +15,7 @@ export async function resolveEditorModuleContext(
   desktop: MemoryDesktop,
   target: { archive: string; windowId: string },
   pause: (ms: number) => Promise<void>,
-  module: "Triggers" | "Data" | "Terrain",
+  module: "Triggers" | "Data" | "Terrain" | "UI" | "Text" | "Import",
 ) {
   let windows = await desktop.windows();
   const source = windows.find((w) => w.windowId === target.windowId);

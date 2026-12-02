@@ -1,0 +1,60 @@
+import { randomUUID } from "node:crypto";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import * as z from "zod/v4";
+import { readArchiveEntry } from "../../archive/archiveAdapter.js";
+import { currentDocumentMatches } from "./documentIdentity.js";
+import { documentDirty, type EditorWindow } from "./desktop.js";
+import { dataXmlSignature, liveDataAnchorDomain } from "./dataXml.js";
+import { liveFileDigest } from "./identity.js";
+import type { MemoryDesktop } from "./memoryDesktop.js";
+import { transferDirectory } from "./transferDirectory.js";
+
+/** Clear a committed XML buffer's dirty flag after full saved-catalog readback. */
+export async function acknowledgeSavedDataBuffers(
+  desktop: MemoryDesktop,
+  terrain: EditorWindow,
+  archive: string,
+  expectedSha256: string,
+) {
+  const results: Array<{ unit: string; status: string }> = [];
+  for (const window of await desktop.windows()) {
+    if (
+      window.processId !== terrain.processId || window.processStart !== terrain.processStart ||
+      !window.enabled || !window.title.startsWith("Data - [") || documentDirty(window) ||
+      !(await currentDocumentMatches(desktop, window, archive))
+    ) continue;
+    const { unit, domain } = z.object({ unit: z.string(), domain: liveDataAnchorDomain.default("Unit") }).parse(
+      await desktop.command(window, 40, { field: "persisted_status" }),
+    );
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,126}$/.test(unit)) continue;
+
+    const token = randomUUID();
+    const snapshot = z.object({
+      snapshotExported: z.literal(true), fingerprint: z.string(), bytes: z.number().int().positive().max(1024 ** 2),
+    }).parse(await desktop.command(window, 40, { unit, value: domain, token }));
+    const file = path.join(await transferDirectory(desktop, window, "data"), token + ".xml");
+    try {
+      const stat = await fs.lstat(file);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== snapshot.bytes)
+        throw Error("LIVE_DATA_SAVED_SNAPSHOT_INVALID");
+      const source = await fs.readFile(file, "utf8");
+      if ((await liveFileDigest(archive)) !== expectedSha256) throw Error("LIVE_DATA_SAVED_ARCHIVE_CHANGED");
+      const saved = await readArchiveEntry(archive, `Base.SC2Data/GameData/${domain}Data.xml`);
+      if (dataXmlSignature(source) !== dataXmlSignature(saved.toString("utf8"))) {
+        results.push({ unit, status: "preserved_unmatched_saved_catalog" });
+        continue;
+      }
+      if ((await liveFileDigest(archive)) !== expectedSha256 ||
+          !(await currentDocumentMatches(desktop, window, archive)))
+        throw Error("LIVE_DATA_SAVED_DOCUMENT_CHANGED");
+      z.object({ persistedBufferAcknowledged: z.literal(true) }).parse(await desktop.command(window, 40, {
+        field: "mark_persisted", unit, value: domain, expected: snapshot.fingerprint,
+      }));
+      results.push({ unit, status: "saved_buffer_acknowledged" });
+    } finally {
+      await fs.unlink(file).catch(() => undefined);
+    }
+  }
+  return results;
+}

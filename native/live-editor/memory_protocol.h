@@ -3,6 +3,19 @@
 #include <windows.h>
 constexpr unsigned kLiveMemoryMagic = 0x5343324c;
 constexpr unsigned kLiveMemoryVersion = 1;
+constexpr unsigned kLiveTerrainPoint = 95;
+constexpr unsigned kLiveTerrainRaise = 96;
+constexpr unsigned kLiveTerrainPaint = 100;
+constexpr unsigned kLiveTerrainCliff = 101;
+constexpr unsigned kLiveTerrainVision = 102;
+constexpr unsigned kLiveTerrainAttributeHistory = 103;
+constexpr unsigned kLiveTerrainWater = 104;
+constexpr unsigned kLiveTerrainPathing = 106;
+constexpr unsigned kLiveTerrainVisibility = 107;
+constexpr unsigned kLiveArchiveOpen = 108;
+constexpr unsigned kLiveHistoryMenu = 109;
+constexpr unsigned kLiveLightingAmbient = 110;
+constexpr unsigned kLiveRegionCreate = 111;
 #ifndef SC2_LIVE_BUILD_TAG
 #define SC2_LIVE_BUILD_TAG "dev"
 #endif
