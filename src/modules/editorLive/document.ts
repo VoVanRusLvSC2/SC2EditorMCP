@@ -85,6 +85,12 @@ export const documentRemoveDataUnitSchema = documentTargetSchema.extend({
   expectedSha256: documentSaveSchema.shape.expectedSha256,
   id: liveDataAnchorId,
 }).strict();
+export const documentAttachUnitAbilitySchema = documentTargetSchema.extend({
+  archive: documentTargetSchema.shape.archive.refine(value => /\.SC2Map$/i.test(value), "Unit ability links require the current map archive"),
+  expectedSha256: documentSaveSchema.shape.expectedSha256,
+  unit: liveDataAnchorId,
+  ability: liveDataAnchorId,
+}).strict();
 export const documentCreateDamageEffectSchema = documentRegionListSchema.extend({
   expectedSha256: documentSaveSchema.shape.expectedSha256,
   effect: liveCreateDamageEffect,
@@ -304,6 +310,13 @@ export class LiveDocument {
     return this.componentEdit({ ...args, patch: args.id }, async (transfer, window, scope) => {
       await this.requireSettledDataHistory(window, scope.archive);
       return transfer.removeDataUnit(window, path.basename(scope.archive), scope.guardArchive, args.id);
+    }, true, "Data");
+  }
+  async attachFirstUnitAbility(input: z.infer<typeof documentAttachUnitAbilitySchema>) {
+    const args = documentAttachUnitAbilitySchema.parse(input);
+    return this.componentEdit({ ...args, patch: args.ability }, async (transfer, window, scope) => {
+      await this.requireSettledDataHistory(window, scope.archive);
+      return transfer.attachFirstUnitAbility(window, path.basename(scope.archive), scope.guardArchive, args.unit, args.ability);
     }, true, "Data");
   }
   private async requireSettledDataHistory(window: EditorWindow, archive: string) {

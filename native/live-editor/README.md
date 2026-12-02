@@ -20,6 +20,8 @@ SC2GameToolkit/SC2EditorToolkit sources or replace the hidden acceptance bridge.
   the immutable sibling plugin. No arbitrary DLL path or game process target.
 - `memory.cpp`: GUI-thread dispatch through chained Editor-window procedures.
   The original Modify Value/inline editor remains on the 98310 adapter.
+  The 98745 adapter uses Modify Value for the first link in a local Unit's
+  empty ability list and verifies the native field after the edit.
 - `region_create.inc`: operation 111 observes the original Regions list and
   invokes the original 98745 Add Region brush. The native command guards the
   named layer, palette, list fingerprint and original undo record.

@@ -59,6 +59,7 @@ test("editor-live profile exposes current-document tools without checkpoint impo
       "live.data.author",
       "live.data.create_unit",
       "live.data.remove_unit",
+      "live.data.attach_unit_ability",
       "live.data.create_damage_effect",
       "live.placement.move",
       "live.placement.delete",

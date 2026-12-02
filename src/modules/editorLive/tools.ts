@@ -19,7 +19,7 @@ import {
   liveTerrainVisibilitySchema, liveTerrainVisionSchema, liveTerrainWaterSchema,
   liveTerrainWorldPointSchema,
 } from "./terrain.js";
-import { documentCreateDamageEffectSchema, documentCreateDataUnitSchema, documentCreateTypedDataSchema, documentHistoryActionSchema, documentLightingAmbientSchema, documentMapCameraSchema, documentMapCamerasSchema, documentMapOptionsSchema, documentMapPlayerSchema, documentMapVariantsSchema, documentRegionCircleSchema, documentRegionCreateSchema, documentRegionDiamondSchema, documentRegionListSchema, documentRegionRectangleSchema, documentRegionRenameSchema, documentRegionShapesSchema, documentRemoveDataUnitSchema, documentTargetSchema, documentSaveRecoverySchema, documentSaveSchema } from "./document.js";
+import { documentAttachUnitAbilitySchema, documentCreateDamageEffectSchema, documentCreateDataUnitSchema, documentCreateTypedDataSchema, documentHistoryActionSchema, documentLightingAmbientSchema, documentMapCameraSchema, documentMapCamerasSchema, documentMapOptionsSchema, documentMapPlayerSchema, documentMapVariantsSchema, documentRegionCircleSchema, documentRegionCreateSchema, documentRegionDiamondSchema, documentRegionListSchema, documentRegionRectangleSchema, documentRegionRenameSchema, documentRegionShapesSchema, documentRemoveDataUnitSchema, documentTargetSchema, documentSaveRecoverySchema, documentSaveSchema } from "./document.js";
 import { refreshHistoryActionSchema, refreshHistoryTargetSchema } from "./refreshHistory.js";
 import {
   placementWriteSchema,
@@ -862,6 +862,10 @@ export function registerEditorLiveTools(
     description: "Remove one exact map-local Unit through original 98745 Remove Unit. Supply the Terrain window ID, Unit ID and current archive SHA-256. Verifies that the local entry was removed. Use the returned dataWindowId with mode=native for the original Edit history. Save separately. Never replay an uncertain removal.",
     inputSchema: documentRemoveDataUnitSchema,
   }, async (a) => result(await live.document.removeDataUnit(a)));
+  server.registerTool("live.data.attach_unit_ability", {
+    description: "Attach the first ability to an exact map-local Unit through original 98745 Modify Value. Supply the Terrain window ID, current archive SHA-256, Unit ID and exact loaded Ability ID. Applies to an empty ability list. Save separately. Use the returned dataWindowId with mode=native for Edit history.",
+    inputSchema: documentAttachUnitAbilitySchema,
+  }, async (a) => result(await live.document.attachFirstUnitAbility(a)));
   server.registerTool("live.data.create_damage_effect", {
     description: "Create a map-local CEffectDamage through original 98745 Data Add Effect. Supply a new ID, display name and the clean current archive SHA-256. Checks All Data for a duplicate and verifies the new entry's native local source. Save separately. Never replay an uncertain addition.",
     inputSchema: documentCreateDamageEffectSchema,

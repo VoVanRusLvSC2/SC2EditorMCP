@@ -361,6 +361,88 @@ export class ComponentTransfer {
     }
     throw Error("LIVE_DATA_UNIT_SELECTION_UNCONFIRMED");
   }
+  async attachFirstUnitAbility(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>, unit: string, ability: string) {
+    await guardArchive();
+    const reference = await findLiveCatalogEntry(this.desktop, w, { domain: "Abil", id: ability }, this.pause);
+    if (!reference) throw Error("LIVE_DATA_UNIT_ABILITY_NOT_FOUND: " + ability);
+    const field = { unit, field: "AbilArray", value: "Unit" };
+    const readInline = async (token: string, proposed: string) => {
+      const prepared = await this.command(w, 1, field);
+      if (prepared.refreshRequired !== false) await this.pause(650);
+      let ready = false;
+      for (let attempt = 0; attempt < 20; ++attempt) {
+        if ((await this.command(w, 0, field)).unitReady === true) { ready = true; break; }
+        await this.pause(150);
+      }
+      if (!ready) throw Error("LIVE_DATA_LOCAL_UNIT_REQUIRED");
+      const selected = await this.command(w, 2, field);
+      if (selected.source !== archiveName) throw Error("LIVE_DATA_LOCAL_UNIT_REQUIRED");
+      if (selected.refreshRequired !== false) await this.pause(650);
+      for (let attempt = 0; attempt < 20; ++attempt) {
+        const status = await this.command(w, 0, field);
+        if (status.fieldOwnerReady && status.fieldReady) {
+          await guardArchive();
+          const opened = await this.command(w, 3, { token, unit, field: field.field, value: proposed, expected: "" });
+          if (opened.editOpened !== true && opened.status !== "pending") throw Error("LIVE_DATA_UNIT_ABILITY_INPUT_UNAVAILABLE");
+          await this.pause(80);
+          const read = await this.command(w, 4, { token });
+          if (read.editor !== "inline" || read.unit !== unit || read.field !== field.field || typeof read.value !== "string")
+            throw Error("LIVE_DATA_UNIT_ABILITY_INPUT_UNCONFIRMED");
+          return read.value;
+        }
+        await this.pause(150);
+      }
+      throw Error("LIVE_DATA_UNIT_ABILITY_FIELD_NOT_READY");
+    };
+    const settle = async () => {
+      const controls = z.array(z.object({ id: z.number(), type: z.string() }));
+      for (let attempt = 0; attempt < 20; ++attempt) {
+        try {
+          const view = await this.command(w, 0, {});
+          if (!controls.parse(view.controls).some(control => control.id === 65535 && control.type === "Edit")) return;
+        } catch (error) {
+          if (!String(error).includes("LIVE_MEMORY_EDIT_BUSY")) throw error;
+        }
+        await this.pause(100);
+      }
+      throw Error("LIVE_DATA_UNIT_ABILITY_INPUT_CLOSE_UNCONFIRMED");
+    };
+    const cancel = async (token: string) => {
+      if ((await this.command(w, 6, { token })).cancelRequested !== true)
+        throw Error("LIVE_DATA_UNIT_ABILITY_CANCEL_UNCONFIRMED");
+      await settle();
+    };
+    const boundary = { unit, ability, source: reference.source, dataWindowId: w.windowId, retryMutation: false };
+    const expected = `(${ability})`;
+    const token = randomUUID();
+    let submitted = false;
+    let cancelling = false;
+    try {
+      const before = await readInline(token, ability);
+      if (before === expected) {
+        cancelling = true;
+        await cancel(token);
+        return { status: "unchanged" as const, ...boundary, mapMutation: false };
+      }
+      if (before !== "") throw Error("LIVE_DATA_UNIT_ABILITIES_NOT_EMPTY");
+      await guardArchive();
+      submitted = true;
+      if ((await this.command(w, 5, { token })).commitRequested !== true)
+        throw Error("LIVE_DATA_UNIT_ABILITY_COMMIT_UNCONFIRMED");
+      await settle();
+      const verify = randomUUID();
+      let after: string;
+      try { after = await readInline(verify, ""); }
+      finally { await cancel(verify); }
+      if (after !== expected) throw Error("LIVE_DATA_UNIT_ABILITY_READBACK_MISMATCH");
+      await guardArchive();
+      return { status: "applied" as const, ...boundary, mapMutation: true };
+    } catch (error) {
+      if (submitted) return { status: "unknown" as const, ...boundary, mapMutation: true, error: String(error) };
+      if (!cancelling) await cancel(token).catch(() => undefined);
+      throw error;
+    }
+  }
   async addDamageEffect(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>, effect: NewDamageEffect) {
     const { name, id } = effect;
     return this.addDataEntry(w, archiveName, guardArchive, "Effect", id,

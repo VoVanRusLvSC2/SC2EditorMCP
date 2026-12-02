@@ -319,6 +319,42 @@ static bool LocalSource(HWND root, const wchar_t *unit) {
   return row >= 0 && Cell(Control(root, 1025, L"SysListView32"), row, 1) == file;
 }
 #include "data_xml.inc"
+
+static void FocusDataFieldCell(HWND root, HWND list, int row, int column) {
+  for (HWND table : {list, Control(root, 2025, L"SysListView32")}) {
+    LVITEMW item{};
+    item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+    SendMessageW(table, LVM_SETITEMSTATE, WPARAM(-1), reinterpret_cast<LPARAM>(&item));
+    item.state = LVIS_SELECTED | LVIS_FOCUSED;
+    SendMessageW(table, LVM_SETITEMSTATE, row, reinterpret_cast<LPARAM>(&item));
+    SendMessageW(table, LVM_SETSELECTIONMARK, 0, row);
+  }
+  NMITEMACTIVATE event{};
+  event.hdr = {list, 2026, NM_CLICK};
+  event.iItem = row;
+  event.iSubItem = column;
+  LVITEMW native{};
+  native.mask = LVIF_PARAM;
+  native.iItem = row;
+  SendMessageW(list, LVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&native));
+  event.lParam = native.lParam;
+  RECT rectangle{};
+  rectangle.top = column;
+  rectangle.left = LVIR_BOUNDS;
+  if (SendMessageW(list, LVM_GETSUBITEMRECT, row, reinterpret_cast<LPARAM>(&rectangle))) {
+    event.ptAction.x = (rectangle.left + rectangle.right) / 2;
+    event.ptAction.y = (rectangle.top + rectangle.bottom) / 2;
+  }
+  SendMessageW(GetParent(list), WM_NOTIFY, 2026, reinterpret_cast<LPARAM>(&event));
+  SetActiveWindow(root);
+  SetFocus(list);
+}
+
+static bool UnitAbilityId(const std::wstring &id) {
+  if (id.empty() || id.size() > 127) return false;
+  auto letter = [](wchar_t c) { return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || c == L'_'; };
+  return letter(id[0]) && std::all_of(id.begin(), id.end(), [&](wchar_t c) { return letter(c) || (c >= L'0' && c <= L'9'); });
+}
 #include "data_shortcuts.inc"
 #include "ui_xml.inc"
 #include "catalog.inc"
@@ -546,8 +582,10 @@ static void Execute(LiveDataRequest *b, HWND root) {
     DataShortcutCommand(b, root, currentTitle.rfind(L"Data - [", 0) == 0);
     return;
   }
+  const bool unitAbilityEdit = currentTitle.rfind(L"Data - [", 0) == 0 && operation >= 3 && operation <= 6 &&
+      (operation == 3 ? !wcscmp(b->field, L"AbilArray") : activeEdit && !wcscmp(activeEdit->field, L"AbilArray"));
   const bool currentData = currentTitle.rfind(L"Data - [", 0) == 0 &&
-      (operation <= 2 || (operation >= 40 && operation <= 42) || operation == 64 ||
+      (operation <= 2 || unitAbilityEdit || (operation >= 40 && operation <= 42) || operation == 64 ||
        (operation >= 91 && operation <= 93));
   const bool currentUi = currentTitle.rfind(L"UI - [", 0) == 0 &&
       ((operation >= 50 && operation <= 56) || (operation >= 60 && operation <= 62) ||
@@ -816,7 +854,7 @@ static void Execute(LiveDataRequest *b, HWND root) {
     return;
   }
   if (b->operation == 3) {
-    if (Inline(root)) {
+    if (Inline(root) || (unitAbilityEdit && (DataXmlPendingManual(root) || !DataXmlDomainSelected(root, L"Unit")))) {
       Fail(b, L"LIVE_MEMORY_EXISTING_INLINE_EDIT");
       return;
     }
@@ -833,14 +871,14 @@ static void Execute(LiveDataRequest *b, HWND root) {
     // Display cells may be clipped. The complete original dialog value is checked before any
     // commit.
     double value = 0;
-    if (!Numeric(b->value, value) || value < 0 || value >= 524288) {
+    if (!unitAbilityEdit && (!Numeric(b->value, value) || value < 0 || value >= 524288)) {
       Fail(b, L"LIVE_MEMORY_SCALAR_INVALID");
       return;
     }
     const std::vector<std::wstring> allowed = {L"LifeMax",      L"LifeStart", L"ShieldsMax",
                                                L"ShieldsStart", L"EnergyMax", L"EnergyStart",
                                                L"Speed",        L"LifeArmor"};
-    if (std::find(allowed.begin(), allowed.end(), b->field) == allowed.end()) {
+    if (!unitAbilityEdit && std::find(allowed.begin(), allowed.end(), b->field) == allowed.end()) {
       Fail(b, L"LIVE_MEMORY_FIELD_UNSUPPORTED");
       return;
     }
@@ -849,36 +887,8 @@ static void Execute(LiveDataRequest *b, HWND root) {
     activeEdit = &editStorage;
     editStarted = GetTickCount64();
     deadlineSent = false;
-    for (HWND table : {list, Control(root, 2025, L"SysListView32")}) {
-      LVITEMW item{};
-      item.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
-      SendMessageW(table, LVM_SETITEMSTATE, WPARAM(-1), reinterpret_cast<LPARAM>(&item));
-      item.state = LVIS_SELECTED | LVIS_FOCUSED;
-      SendMessageW(table, LVM_SETITEMSTATE, row, reinterpret_cast<LPARAM>(&item));
-      SendMessageW(table, LVM_SETSELECTIONMARK, 0, row);
-    }
-    NMITEMACTIVATE event{};
-    event.hdr.hwndFrom = list;
-    event.hdr.idFrom = 2026;
-    event.hdr.code = NM_CLICK;
-    event.iItem = row;
-    event.iSubItem = column;
-    LVITEMW native{};
-    native.mask = LVIF_PARAM;
-    native.iItem = row;
-    SendMessageW(list, LVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&native));
-    event.lParam = native.lParam;
-    RECT rectangle{};
-    rectangle.top = column;
-    rectangle.left = LVIR_BOUNDS;
-    if (SendMessageW(list, LVM_GETSUBITEMRECT, row, reinterpret_cast<LPARAM>(&rectangle))) {
-      event.ptAction.x = (rectangle.left + rectangle.right) / 2;
-      event.ptAction.y = (rectangle.top + rectangle.bottom) / 2;
-    }
-    SendMessageW(GetParent(list), WM_NOTIFY, 2026, reinterpret_cast<LPARAM>(&event));
-    SetActiveWindow(root);
-    SetFocus(list);
-    if (!Invoke(root, L"Modify Value")) {
+    FocusDataFieldCell(root, list, row, column);
+    if ((unitAbilityEdit && GetFocus() != list) || !Invoke(root, L"Modify Value")) {
       activeEdit = nullptr;
       Fail(b, L"LIVE_MEMORY_MODIFY_UNAVAILABLE");
       return;
@@ -916,14 +926,22 @@ static void Execute(LiveDataRequest *b, HWND root) {
       }
       int column = 0;
       double expected = 0, current = 0;
-      if (!Numeric(activeEdit->expected, expected) || !Numeric(Text(ownInline), current) ||
-          current != expected || !Selected(root, activeEdit->unit) ||
+      const auto inlineValue = Text(ownInline);
+      const bool expectedValue = unitAbilityEdit
+          ? inlineInitial.empty() && inlineValue.empty() && !activeEdit->expected[0] && UnitAbilityId(activeEdit->value)
+          : Numeric(activeEdit->expected, expected) && Numeric(inlineValue, current) && current == expected;
+      if (!expectedValue || !Selected(root, activeEdit->unit) ||
           !LocalSource(root, activeEdit->unit) || !FieldsForUnit(root, activeEdit->unit) ||
           FieldRow(root, activeEdit->field, column) < 0) {
         Fail(b, L"LIVE_MEMORY_STALE_INLINE_VALUE");
         return;
       }
-      SendMessageW(ownInline, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(activeEdit->value));
+      const auto requested = unitAbilityEdit ? L"(" + std::wstring(activeEdit->value) + L")" : std::wstring(activeEdit->value);
+      SendMessageW(ownInline, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(requested.c_str()));
+      if (unitAbilityEdit && Text(ownInline) != requested) {
+        Fail(b, L"LIVE_DATA_UNIT_ABILITY_INPUT_UNCONFIRMED");
+        return;
+      }
       PostMessageW(ownInline, WM_KEYDOWN, VK_RETURN, 0);
       PostMessageW(ownInline, WM_KEYUP, VK_RETURN, 0);
       Result(b, L"{\"commitRequested\":true,\"verification\":\"read_back_required\"}");

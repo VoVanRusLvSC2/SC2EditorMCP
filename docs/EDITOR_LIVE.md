@@ -968,6 +968,17 @@ removal of the dependency Marine, then recreated and removed the same local
 ID before the first Save. Save retained neither the deleted Unit nor its name
 key. All operations used the same open map in the original Editor process.
 
+`live.data.attach_unit_ability` assigns one loaded Ability to a map-local
+Unit with an empty ability list through original 98745 Modify Value. Supply
+the Terrain window ID, current archive SHA-256, `unit` ID and `ability` ID.
+The tool checks the original Ability catalog and reads the Unit field again
+after commit. Repeating the same assignment returns `unchanged`. Use the
+returned Data window ID and `mode=native` for Undo and Redo, then Save separately.
+The acceptance map assigned the ability to a Unit added since the last Save.
+Undo cleared the field, Redo restored the link, and Save wrote it to
+`UnitData.xml` in the same editor process. Editing populated ability lists and
+including this native step in grouped Data history remain separate work.
+
 `live.data.create_damage_effect` creates a map-local `CEffectDamage` through
 the original Add Effect dialog. Supply the clean current archive SHA-256,
 `effect.id` and `effect.name`. The Editor checks the ID in All Data and

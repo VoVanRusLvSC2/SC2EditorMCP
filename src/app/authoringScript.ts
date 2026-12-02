@@ -247,6 +247,7 @@ const directCommands = new Set([
   "live.placement.region_rename",
   "live.data.create_unit",
   "live.data.remove_unit",
+  "live.data.attach_unit_ability",
   "live.data.create_damage_effect",
   "live.data.create_entry",
   "live.data.append_xml",

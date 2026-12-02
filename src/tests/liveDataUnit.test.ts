@@ -52,3 +52,45 @@ test("native Unit removal requires a local row and submits at most one removal",
     });
   }
 });
+
+test("native first Unit ability keeps an existing list and never repeats an uncertain commit", async t => {
+  for (const before of ["(Move|Attack)", ""]) {
+    await t.test(before ? "existing list" : "uncertain commit", async () => {
+      const operations: number[] = [];
+      const desktop: MemoryDesktop = {
+        windows: async () => [window],
+        command: async (_window, operation, args) => {
+          operations.push(operation);
+          switch (operation) {
+            case 91: return { prepared: true };
+            case 92: return { ready: true, domain: "Abil", id: "Strike", source: "Current.SC2Map", label: "Strike" };
+            case 93: return { viewRestored: true };
+            case 1: return { refreshRequired: false };
+            case 0: return { unitReady: true, fieldReady: true, fieldOwnerReady: true, controls: [] };
+            case 2: return { source: "Current.SC2Map", refreshRequired: false };
+            case 3:
+              assert.equal(args?.field, "AbilArray");
+              return { editOpened: true };
+            case 4: return { editor: "inline", unit: "LocalScout", field: "AbilArray", value: before };
+            case 5: throw Error("lost native acknowledgement");
+            case 6: return { cancelRequested: true };
+            default: throw Error(`Unexpected operation ${operation}`);
+          }
+        },
+      };
+      const transfer = new ComponentTransfer(desktop, async () => {});
+      const attach = () => transfer.attachFirstUnitAbility(window, "Current.SC2Map", async () => {}, "LocalScout", "Strike");
+      if (before) {
+        await assert.rejects(attach(), /LIVE_DATA_UNIT_ABILITIES_NOT_EMPTY/);
+        assert.ok(!operations.includes(5));
+        assert.equal(operations.filter(operation => operation === 6).length, 1);
+      } else {
+        const result = await attach();
+        assert.equal(result.status, "unknown");
+        assert.equal(result.retryMutation, false);
+        assert.equal(operations.filter(operation => operation === 5).length, 1);
+        assert.ok(!operations.includes(6));
+      }
+    });
+  }
+});
