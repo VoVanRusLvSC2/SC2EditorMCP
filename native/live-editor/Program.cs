@@ -49,8 +49,9 @@ internal static partial class LiveEditor {
         enabled=IsWindowEnabled(hwnd), acceptsFiles=(GetWindowLongPtr(hwnd,-20).ToInt64() & 16)!=0 };
     }
   }
-  private static bool HintWriteRequest(string[] args) {
-    return args.Length==12&&args[0]=="memory-command"&&args[5]=="69"&&args[7]=="trigger_hint_set";
+  private static bool TriggerTextWriteRequest(string[] args) {
+    return args.Length==12&&args[0]=="memory-command"&&args[5]=="69"&&
+        (args[7]=="trigger_hint_set"||args[7]=="trigger_grammar_mode"||args[7]=="trigger_grammar_text");
   }
   private static object Run(string[] args) {
     if(args.Length==2&&args[0]=="window")return Read(new IntPtr(Int64.Parse(args[1])));
@@ -60,7 +61,7 @@ internal static partial class LiveEditor {
         throw new Exception("LIVE_MAP_IDENTITY_WINDOW_CHANGED");
       return ReadArchiveIdentity(hwnd,w,args[5]);
     }
-    if((args.Length==5&&args[0]=="memory-inspect")||(args.Length==11&&args[0]=="memory-command")||HintWriteRequest(args)){
+    if((args.Length==5&&args[0]=="memory-inspect")||(args.Length==11&&args[0]=="memory-command")||TriggerTextWriteRequest(args)){
       uint operation=args.Length==5?0:UInt32.Parse(args[5]);
       IntPtr hwnd=new IntPtr(Int64.Parse(args[1]));Window w=Read(hwnd);
       if(operation==109) {
@@ -121,7 +122,7 @@ internal static partial class LiveEditor {
       bool currentTrigger=operation==50||(w.title.StartsWith("Triggers - [")&&
           ((operation>=51&&operation<=55)||operation==58||operation==59||operation==64||(operation>=66&&operation<=68)||
            (operation==69&&(args[7]=="preflight"||args[7]=="read"||args[7]=="create"||args[7]=="type"||
-                            args[7]=="array"||args[7]=="dimensions"||args[7]=="size"||args[7]=="default_enabled"||HintWriteRequest(args)))));
+                            args[7]=="array"||args[7]=="dimensions"||args[7]=="size"||args[7]=="default_enabled"||TriggerTextWriteRequest(args)))));
       bool currentData=w.title.StartsWith("Data - [")&&(operation<=2||(operation>=40&&operation<=42)||operation==64||(operation>=91&&operation<=93));
       bool currentUi=w.title.StartsWith("UI - [")&&((operation>=51&&operation<=56)||(operation>=60&&operation<=62)||operation==64||operation==65);
       bool currentFiles=(w.title.StartsWith("Text - [")||w.title.StartsWith("Import - ["))&&
@@ -133,8 +134,9 @@ internal static partial class LiveEditor {
                             args[7]=="data.ability_add"||args[7]=="data.actor_add"))||
           (operation>=52&&operation<=54)||operation==58||operation==59);
       bool currentEditor=regionalTerrain||lighting||regionCreate||((currentPlacement||currentTrigger||currentData||currentUi||currentFiles||currentSettings||currentDataAdd)&&PortableRefreshEditor(w));
-      if(operation==69&&args[7]=="trigger_hint_set"&&(!HintWriteRequest(args)||!currentEditor))
-        throw new Exception("LIVE_TRIGGER_HINT_BUILD_UNSUPPORTED");
+      if(operation==69&&(args[7]=="trigger_hint_set"||args[7]=="trigger_grammar_mode"||args[7]=="trigger_grammar_text")&&
+         (!TriggerTextWriteRequest(args)||!currentEditor))
+        throw new Exception(args[7]=="trigger_hint_set"?"LIVE_TRIGGER_HINT_BUILD_UNSUPPORTED":"LIVE_TRIGGER_GRAMMAR_BUILD_UNSUPPORTED");
       return args.Length==5?MemoryData.Inspect(hwnd):MemoryData.Call(hwnd,operation,args[6],args[7],args[8],args[9],args[10],currentEditor,args.Length==12?args[11]:"");
     }
     if (args.Length == 1 && args[0] == "list") {
@@ -179,7 +181,7 @@ internal static partial class LiveEditor {
         try {
           if(line.Length>16384)throw new Exception("LIVE_MEMORY_REQUEST_BOUND");
           var request=Json.Deserialize<string[]>(line);
-          if(request==null||!((request.Length==11&&request[0]=="memory-command")||HintWriteRequest(request)||(request.Length==1&&request[0]=="list")||(request.Length==2&&request[0]=="window")||(request.Length==6&&(request[0]=="archive-owner"||request[0]=="open"))))throw new Exception("LIVE_MEMORY_REQUEST_INVALID");
+          if(request==null||!((request.Length==11&&request[0]=="memory-command")||TriggerTextWriteRequest(request)||(request.Length==1&&request[0]=="list")||(request.Length==2&&request[0]=="window")||(request.Length==6&&(request[0]=="archive-owner"||request[0]=="open"))))throw new Exception("LIVE_MEMORY_REQUEST_INVALID");
           Console.WriteLine(Json.Serialize(Run(request)));
         }catch(Exception error){Console.WriteLine(Json.Serialize(new {error=error.Message}));}
       }

@@ -176,55 +176,82 @@ static std::wstring TriggerHintHistoryState(HWND root) {
   return undo.empty() || redo.empty() ? L"" : undo + L"\n" + redo;
 }
 
-static void TriggerHintText(LiveDataRequest *request, HWND root, bool write) {
+static void TriggerDefinitionText(LiveDataRequest *request, HWND root) {
+  const std::wstring field = request->field;
+  const bool write = request->operation == 69, hint = field == L"trigger_hint_read" || field == L"trigger_hint_set";
+  const int textId = hint ? 654 : 675;
+  const auto prefix = hint ? L"Hint Text:" : L"Grammar Text:";
   HWND left = Control(root, 28, L"SysTreeView32"), detail = Control(root, 154, L"SysTreeView32");
-  HWND edit = Control(root, 654, L"RichEdit20W");
+  HWND edit = Control(root, textId, L"RichEdit20W");
+  HWND flag = hint ? nullptr : Control(root, 674, L"Button");
+  const auto check = flag ? SendMessageW(flag, BM_GETCHECK, 0, 0) : BST_UNCHECKED;
+  if (!hint && (!flag || !IsWindowVisible(flag) || !IsWindowEnabled(flag) ||
+                Text(flag) != L"Use Default Grammar Text" || (check != BST_CHECKED && check != BST_UNCHECKED))) {
+    Fail(request, L"LIVE_TRIGGER_GRAMMAR_PANE_UNAVAILABLE"); return;
+  }
+  const bool defaultGrammar = check == BST_CHECKED;
   if (Text(root).rfind(L"Triggers - [", 0) != 0 || TriggerPendingUserInput(root) ||
       !left || !detail || !edit || !IsWindowVisible(detail) || !IsWindowVisible(edit) ||
       !IsWindowEnabled(edit) || GetFocus() != detail || GetWindowTextLengthW(edit) >= 4095) {
-    Fail(request, L"LIVE_TRIGGER_HINT_PANE_UNAVAILABLE"); return;
+    Fail(request, hint ? L"LIVE_TRIGGER_HINT_PANE_UNAVAILABLE" : L"LIVE_TRIGGER_GRAMMAR_PANE_UNAVAILABLE"); return;
   }
   const auto leftRows = ModuleTree(left), detailRows = ModuleTree(detail);
   const auto owner = SendMessageW(left, TVM_GETNEXTITEM, TVGN_CARET, 0),
-             hint = SendMessageW(detail, TVM_GETNEXTITEM, TVGN_CARET, 0);
+             selectedRow = SendMessageW(detail, TVM_GETNEXTITEM, TVGN_CARET, 0);
   wchar_t caption[512]{};
   TVITEMW item{};
   item.mask = TVIF_TEXT;
-  item.hItem = reinterpret_cast<HTREEITEM>(hint);
+  item.hItem = reinterpret_cast<HTREEITEM>(selectedRow);
   item.pszText = caption;
   item.cchTextMax = std::size(caption);
-  if (leftRows.hash.empty() || detailRows.hash.empty() || !owner || !hint ||
+  if (leftRows.hash.empty() || detailRows.hash.empty() || !owner || !selectedRow ||
       std::to_wstring(static_cast<uintptr_t>(owner)) != request->unit ||
-      std::to_wstring(static_cast<uintptr_t>(hint)) != request->value ||
+      std::to_wstring(static_cast<uintptr_t>(selectedRow)) != request->value ||
       !SendMessageW(detail, TVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&item)) ||
-      std::wstring(caption).rfind(L"Hint Text:", 0) != 0) {
-    Fail(request, L"LIVE_TRIGGER_HINT_SELECTION_CHANGED"); return;
+      std::wstring(caption).rfind(prefix, 0) != 0) {
+    Fail(request, hint ? L"LIVE_TRIGGER_HINT_SELECTION_CHANGED" : L"LIVE_TRIGGER_GRAMMAR_SELECTION_CHANGED"); return;
   }
   const auto text = Text(edit);
   const auto treeHash = leftRows.hash + L":" + detailRows.hash;
-  const auto fingerprint = PlacementHash(treeHash + L":" + request->unit + L":" + request->value + L":" + text);
+  const auto fingerprint = PlacementHash(treeHash + L":" + request->unit + L":" + request->value + L":" + text +
+                                         (hint ? L"" : defaultGrammar ? L":default" : L":custom"));
   if ((write ? fingerprint : treeHash) != request->expected) {
-    Fail(request, L"LIVE_TRIGGER_HINT_CHANGED"); return;
+    Fail(request, hint ? L"LIVE_TRIGGER_HINT_CHANGED" : L"LIVE_TRIGGER_GRAMMAR_CHANGED"); return;
   }
   if (!write) {
-    Result(request, L"{\"text\":" + Quote(text) + L",\"nativeLabel\":" + Quote(caption) +
-                  L",\"hintFingerprint\":" + Quote(fingerprint) + L"}");
+    std::wstring result = L"{\"text\":" + Quote(text) + L",\"nativeLabel\":" + Quote(caption);
+    if (hint) result += L",\"hintFingerprint\":" + Quote(fingerprint);
+    else result += L",\"grammarFingerprint\":" + Quote(fingerprint) +
+                   L",\"useDefault\":" + (defaultGrammar ? L"true" : L"false");
+    Result(request, result + L"}");
     return;
   }
   const auto requested = std::wstring(request->result);
+  if (field == L"trigger_grammar_mode") {
+    if (requested != L"0" && requested != L"1") { Fail(request, L"LIVE_TRIGGER_GRAMMAR_MODE_INVALID"); return; }
+    const auto desired = requested == L"1" ? BST_CHECKED : BST_UNCHECKED;
+    if (check == desired) { Result(request, L"{\"status\":\"unchanged\"}"); return; }
+    SendMessageW(flag, BM_CLICK, 0, 0);
+    if (SendMessageW(flag, BM_GETCHECK, 0, 0) != desired) {
+      Fail(request, L"LIVE_TRIGGER_GRAMMAR_MODE_UNCONFIRMED"); return;
+    }
+    Result(request, L"{\"status\":\"submitted\",\"retryMutation\":false}");
+    return;
+  }
+  if (!hint && defaultGrammar) { Fail(request, L"LIVE_TRIGGER_GRAMMAR_DEFAULT_ENABLED"); return; }
   if (requested.size() > 499 || std::any_of(requested.begin(), requested.end(), [](wchar_t c) {
         return c < 32 || c == 127;
-      })) { Fail(request, L"LIVE_TRIGGER_HINT_TEXT_INVALID"); return; }
+      })) { Fail(request, hint ? L"LIVE_TRIGGER_HINT_TEXT_INVALID" : L"LIVE_TRIGGER_GRAMMAR_TEXT_INVALID"); return; }
   if (requested == text) { Result(request, L"{\"status\":\"unchanged\"}"); return; }
   const bool grouped = request->token[0];
   const auto history = grouped ? TriggerHintHistoryState(root) : L"";
   if (grouped && history.empty()) { Fail(request, L"LIVE_TRIGGER_HINT_HISTORY_UNAVAILABLE"); return; }
   if (!SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(requested.c_str())) || Text(edit) != requested) {
-    Fail(request, L"LIVE_TRIGGER_HINT_CONTROL_WRITE_UNCONFIRMED"); return;
+    Fail(request, hint ? L"LIVE_TRIGGER_HINT_CONTROL_WRITE_UNCONFIRMED" : L"LIVE_TRIGGER_GRAMMAR_CONTROL_WRITE_UNCONFIRMED"); return;
   }
-  SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(654, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
+  SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(textId, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
   if (grouped && history != TriggerHintHistoryState(root)) {
-    Fail(request, L"LIVE_TRIGGER_HINT_NATIVE_HISTORY_CHANGED"); return;
+    Fail(request, hint ? L"LIVE_TRIGGER_HINT_NATIVE_HISTORY_CHANGED" : L"LIVE_TRIGGER_GRAMMAR_NATIVE_HISTORY_CHANGED"); return;
   }
   Result(request, grouped ? L"{\"status\":\"submitted\",\"retryMutation\":false,\"nativeHistoryUnchanged\":true}" :
                             L"{\"status\":\"submitted\",\"retryMutation\":false}");
@@ -239,9 +266,10 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     Fail(b, L"LIVE_MODULE_CONTEXT_CHANGED");
     return;
   }
-  if ((b->operation == 50 && std::wstring(b->field) == L"trigger_hint_read") ||
-      (b->operation == 69 && std::wstring(b->field) == L"trigger_hint_set")) {
-    TriggerHintText(b, root, b->operation == 69);
+  const std::wstring field = b->field;
+  if ((b->operation == 50 && (field == L"trigger_hint_read" || field == L"trigger_grammar_read")) ||
+      (b->operation == 69 && (field == L"trigger_hint_set" || field == L"trigger_grammar_mode" || field == L"trigger_grammar_text"))) {
+    TriggerDefinitionText(b, root);
     return;
   }
   if (b->operation == 69) {

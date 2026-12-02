@@ -42,6 +42,12 @@ Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point
 still apply. A patch accepts 1–64 steps and watches up to 16 owner graphs, with
 8192 nodes per tree and 32768 watched nodes overall.
 
+Use `live.trigger.grammar` and `live.trigger.grammar_set` separately to read
+an existing definition's Grammar Text or switch to the generated grammar.
+A definition without parameters also accepts one line of custom Grammar Text.
+The edit uses the original definition pane. Read the grammar before each edit
+and Save through the current document when ready.
+
 Default parameters and signature/type/shape changes retain `needs_validation`.
 The script can finish its related planned changes, but it will not automatically
 Save while any such validation remains. Original provider validation, reference

@@ -41,7 +41,12 @@ complete the goal.
    in the original definition pane. The 98745 test saved a 166-code-unit hint
    with Cyrillic text to the original localized key and retained the definition
    ID, its caller and all four archived Data files. Grouped Hint Text history
-   also passed in the same open document. Direct grammar editing, locale-wide
+   also passed in the same open document. `live.trigger.grammar` reads the
+   definition's original text and default setting. `live.trigger.grammar_set`
+   restores generated grammar or changes custom grammar for a definition with
+   no parameters. On 98745, the original same-file Save retained the localized
+   grammar, hint, definition ID, caller and all four archived Data files.
+   Custom parameter formatting, grouped grammar history, locale-wide
    acceptance and library text integration remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind

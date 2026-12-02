@@ -39,6 +39,8 @@ import {
   triggerUsageSchema,
   triggerHintSchema,
   triggerHintSetSchema,
+  triggerGrammarSchema,
+  triggerGrammarSetSchema,
   triggerPrepareSchema,
   triggerCreateSchema,
   triggerVerifySchema,
@@ -176,10 +178,27 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.trigger.hint_set",
     {
-      description: "Replace the definition's current Hint Text in the open Trigger Editor. Pass expectedHintHash from live.trigger.hint and one line of text, up to 499 UTF-16 code units. An empty string clears the hint. Verifies the original control and trigger tree. Save is separate. Grouped keyboard history for Hint Text remains open.",
+      description: "Replace the definition's current Hint Text in the open Trigger Editor. Pass expectedHintHash from live.trigger.hint and one line of text, up to 499 UTF-16 code units. An empty string clears the hint. Verifies the original control and trigger tree. Save is separate. Use hint_set inside live.trigger.patch for grouped keyboard history.",
       inputSchema: triggerHintSetSchema,
     },
     async (a) => result(await live.triggers.hintSet(a)),
+  );
+  server.registerTool(
+    "live.trigger.grammar",
+    {
+      description: "Read the exact definition's original Grammar Text and Use Default Grammar Text setting. Returns grammarFingerprint for a guarded edit.",
+      inputSchema: triggerGrammarSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.triggers.grammar(a)),
+  );
+  server.registerTool(
+    "live.trigger.grammar_set",
+    {
+      description: "Change Grammar Text in the originally open Trigger Editor. Provide expectedGrammarHash from live.trigger.grammar. Set useDefault=true for the original generated grammar, or useDefault=false and supply one line of custom text for a definition without parameters. Checks the original pane and leaves Save separate.",
+      inputSchema: triggerGrammarSetSchema,
+    },
+    async (a) => result(await live.triggers.grammarSet(a)),
   );
   server.registerTool(
     "live.trigger.append_action",

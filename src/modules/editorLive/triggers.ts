@@ -143,6 +143,17 @@ export const triggerHintSetSchema = triggerHintSchema.extend({
   expectedHintHash: z.string().regex(/^\d+$/),
   text: z.string().max(499).refine((value) => !/[\x00-\x1f\x7f]/.test(value), "Use one line of Hint Text"),
 }).strict();
+export const triggerGrammarSchema = triggerHintSchema;
+const triggerGrammarSetTarget = triggerGrammarSchema.extend({
+  expectedGrammarHash: z.string().regex(/^\d+$/),
+});
+export const triggerGrammarSetSchema = z.discriminatedUnion("useDefault", [
+  triggerGrammarSetTarget.extend({ useDefault: z.literal(true) }).strict(),
+  triggerGrammarSetTarget.extend({ useDefault: z.literal(false), text: triggerHintSetSchema.shape.text.min(1) }).strict(),
+]);
+const nativeTriggerGrammar = z.object({
+  text: z.string(), nativeLabel: z.string(), grammarFingerprint: z.string().regex(/^\d+$/), useDefault: z.boolean(),
+});
 const nativeTriggerHint = z.object({
   text: z.string(), nativeLabel: z.string(), hintFingerprint: z.string().regex(/^\d+$/),
 });
@@ -529,6 +540,8 @@ export class LiveTriggers {
         "live.trigger.usage",
         "live.trigger.hint",
         "live.trigger.hint_set",
+        "live.trigger.grammar",
+        "live.trigger.grammar_set",
         "live.trigger.rename",
         "live.trigger.append_action",
         "live.trigger.details",
@@ -1291,20 +1304,34 @@ export class LiveTriggers {
       };
     });
   }
-  private async nativeHint(window: EditorWindow, path: string) {
+  private async definitionText(window: EditorWindow, path: string, field: "Hint Text" | "Grammar Text") {
     const selection = await this.selectTrigger(window, path, null);
-    const rows = selection.detail.items.filter((item) => item.depth === 1 && item.text.startsWith("Hint Text:"));
-    if (rows.length !== 1) throw Error("LIVE_TRIGGER_HINT_REQUIRED");
+    const rows = selection.detail.items.filter((item) => item.depth === 1 && item.text.startsWith(field + ":"));
+    if (rows.length !== 1)
+      throw Error(field === "Hint Text" ? "LIVE_TRIGGER_HINT_REQUIRED" : "LIVE_TRIGGER_GRAMMAR_REQUIRED");
     const row = rows[0];
     z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
       unit: "134", field: row.handle, expected: selection.detail.fingerprint,
     }));
     const identity = { unit: selection.trigger.handle, value: row.handle };
+    const expected = selection.left.fingerprint + ":" + selection.detail.fingerprint;
+    return { selection, row, identity, expected };
+  }
+  private async nativeHint(window: EditorWindow, path: string) {
+    const pane = await this.definitionText(window, path, "Hint Text");
     const hint = nativeTriggerHint.parse(await this.desktop.command(window, 50, {
-      ...identity, field: "trigger_hint_read", expected: selection.left.fingerprint + ":" + selection.detail.fingerprint,
+      ...pane.identity, field: "trigger_hint_read", expected: pane.expected,
     }));
-    if (hint.nativeLabel !== row.text) throw Error("LIVE_TRIGGER_HINT_SELECTION_CHANGED");
-    return { selection, hint, row, identity };
+    if (hint.nativeLabel !== pane.row.text) throw Error("LIVE_TRIGGER_HINT_SELECTION_CHANGED");
+    return { ...pane, hint };
+  }
+  private async nativeGrammar(window: EditorWindow, path: string) {
+    const pane = await this.definitionText(window, path, "Grammar Text");
+    const grammar = nativeTriggerGrammar.parse(await this.desktop.command(window, 50, {
+      ...pane.identity, field: "trigger_grammar_read", expected: pane.expected,
+    }));
+    if (grammar.nativeLabel !== pane.row.text) throw Error("LIVE_TRIGGER_GRAMMAR_SELECTION_CHANGED");
+    return { ...pane, grammar };
   }
   hint(input: z.input<typeof triggerHintSchema>) {
     const args = triggerHintSchema.parse(input);
@@ -1343,6 +1370,58 @@ export class LiveTriggers {
         };
       } catch (error) {
         return { ...base, status: "unknown", error: String(error), recovery: "Read the same hint before any further edit." };
+      }
+    });
+  }
+  grammar(input: z.input<typeof triggerGrammarSchema>) {
+    const args = triggerGrammarSchema.parse(input);
+    return this.declarationOperation(args, async (context) => {
+      const { grammar } = await this.nativeGrammar(context.window, args.path);
+      await context.guardArchive();
+      return { path: args.path, ...grammar, mapMutation: false as const };
+    });
+  }
+  grammarSet(input: z.input<typeof triggerGrammarSetSchema>) {
+    const args = triggerGrammarSetSchema.parse(input);
+    return this.declarationOperation(args, async (context) => {
+      const before = await this.nativeGrammar(context.window, args.path);
+      if (before.grammar.grammarFingerprint !== args.expectedGrammarHash) throw Error("LIVE_TRIGGER_GRAMMAR_CHANGED");
+      const base = { path: args.path, previousText: before.grammar.text, previousUseDefault: before.grammar.useDefault,
+        saved: false, retryMutation: false };
+      await context.guardArchive();
+      if (before.grammar.useDefault === args.useDefault && (args.useDefault || before.grammar.text === args.text))
+        return { ...base, ...before.grammar, status: "unchanged", mapMutation: false as const };
+      if (!args.useDefault) {
+        const { items } = before.selection.detail;
+        const parameters = items.filter((item) => item.depth === 1 && item.text === "Parameters");
+        if (parameters.length !== 1 || items.some((item) => item.parent === parameters[0].handle))
+          throw Error("LIVE_TRIGGER_GRAMMAR_PARAMETER_FORMAT_UNSUPPORTED");
+      }
+      try {
+        let current = before;
+        const update = async (field: "trigger_grammar_mode" | "trigger_grammar_text", payload: string) => {
+          const window = await context.currentWindow();
+          z.object({ status: z.literal("submitted") }).parse(await this.desktop.command(window, 69, {
+            ...current.identity, field, expected: current.grammar.grammarFingerprint, payload,
+          }));
+          current = await this.nativeGrammar(await context.currentWindow(), args.path);
+          await context.guardArchive();
+        };
+        if (before.grammar.useDefault !== args.useDefault) {
+          await update("trigger_grammar_mode", args.useDefault ? "1" : "0");
+          if (current.grammar.useDefault !== args.useDefault) throw Error("LIVE_TRIGGER_GRAMMAR_MODE_UNCONFIRMED");
+        }
+        if (!args.useDefault && current.grammar.text !== args.text) await update("trigger_grammar_text", args.text);
+        const withoutGrammar = (state: typeof before) => structuralTree(state.selection.detail.items).map((row, index) =>
+          state.selection.detail.items[index] === state.row ? { ...row, text: "" } : row);
+        const verified = current.grammar.useDefault === args.useDefault &&
+          (args.useDefault || current.grammar.text === args.text) &&
+          current.grammar.nativeLabel === `Grammar Text: ${current.grammar.text}` &&
+          JSON.stringify(withoutGrammar(before)) === JSON.stringify(withoutGrammar(current)) &&
+          JSON.stringify(structuralTree(before.selection.left.items)) === JSON.stringify(structuralTree(current.selection.left.items));
+        return { ...base, ...current.grammar, status: verified ? "applied" : "verification_failed", nativeGrammarVerified: verified };
+      } catch (error) {
+        return { ...base, status: "unknown", error: String(error), recovery: "Read the same grammar before any further edit." };
       }
     });
   }

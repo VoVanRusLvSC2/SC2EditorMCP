@@ -270,6 +270,8 @@ const directCommands = new Set([
   "live.trigger.inspect",
   "live.trigger.hint",
   "live.trigger.hint_set",
+  "live.trigger.grammar",
+  "live.trigger.grammar_set",
   "live.trigger.tree",
   "live.trigger.rename",
   "live.trigger.append_action",
@@ -600,7 +602,7 @@ function argumentsOf(tokens: string[], tool = ""): Args {
     const key = token.slice(0, at),
       value = token.slice(at + 1);
     let parsed: unknown;
-    if (tool === "live.trigger.hint_set" && key === "text") {
+    if ((tool === "live.trigger.hint_set" || tool === "live.trigger.grammar_set") && key === "text") {
       parsed = value;
     } else if (tool.startsWith("live.refresh.") && key === "sessionId" && value.startsWith("@")) {
       if (!/^@s[1-9]\d{0,3}\.sessionId$/.test(value))
@@ -624,6 +626,7 @@ function argumentsOf(tokens: string[], tool = ""): Args {
           "expectedId",
           "expectedDetailHash",
           "expectedHintHash",
+          "expectedGrammarHash",
           "expectedParameterHash",
           "expectedFingerprint",
           "patch.expectedFingerprint",
