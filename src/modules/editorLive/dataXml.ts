@@ -20,7 +20,7 @@ import { ComponentTransfer, liveCreateUnitData } from "./componentTransfer.js";
 import { findLiveCatalogEntry, findLiveCatalogRow, liveCatalogReferenceLimit, liveCatalogReferences } from "./triggerCatalog.js";
 import type { GuiCatalogIdentity, GuiCatalogReference } from "../trigger/catalogContext.js";
 import {
-  dataComponent, dataGroupJournal, dataGroupSide, liveDataAnchorDomain, liveDataFirstEntryDomain,
+  dataComponent, dataGroupJournal, dataGroupSide, liveDataAnchorDomain, liveDataFirstEntryDomain, liveDataGroupCatalogLimit,
   liveDataAnchorId as anchorId, finishDataGroup, nativeDataAnchorType, rememberNativeDataAnchor, timelineCatalogs, transitionGroup,
   type DataGroup, type DataGroupEntry, type DataGroupSide, type DataGroupTimeline, type DataGroupTransition,
 } from "./dataGroupJournal.js";
@@ -65,7 +65,7 @@ export const dataGroupSchema = dataTarget.extend({
     groupAnchor.extend({ script: dataAuthorSchema.shape.script }),
     groupAnchor.extend({ xml: dataAppendXmlSchema.shape.xml }),
     emptyCatalogEdit,
-  ])).min(1).max(4),
+  ])).min(1).max(liveDataGroupCatalogLimit),
   unitAbility: z.object({ unit: anchorId, ability: anchorId }).strict().optional(),
   createUnit: liveCreateUnitData.optional(),
   apply: z.boolean().default(false),
@@ -425,7 +425,7 @@ export class LiveDataXml {
   capabilities() {
     return {
       backend: "original_data_xml_commit",
-      scope: "Current map-local XML and groups of up to four standard XML dataspaces",
+      scope: "Current map-local XML and groups across distinct supported XML dataspaces",
       anchorCatalogs: liveDataAnchorDomain.options,
       firstEntryCatalogs: liveDataFirstEntryDomain.options,
       unitAbilityGroup: { field: "unitAbility", source: "Ability created in the group", target: dataComponent("Unit") },

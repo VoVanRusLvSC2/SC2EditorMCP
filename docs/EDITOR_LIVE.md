@@ -1083,8 +1083,8 @@ range in `WeaponData.xml` with two Live Data calls. Both edits remained
 readable in the same open document before the archive changed, and one native
 Save persisted both files.
 
-Use `live.data.author_group` for one MCP history action across one to four
-distinct standard catalog files. Supply the original open map and window, and one
+Use `live.data.author_group` for one MCP history action across distinct supported
+standard catalog files. Supply the original open map and window, and one
 existing map-local anchor with a compact Data script or add-only `<Catalog>`
 XML for each file. The supplied order allows an Effect to be created before
 a new Ability or Actor links to it.
@@ -1154,6 +1154,11 @@ with a new Damage Effect and an Actor that referenced both. The map initially
 had no local files for those three catalogs. Ctrl+Z removed all three local IDs
 and Ctrl+Y restored them. Native Save retained the Model parent and the Actor
 references, and `live.data.read` resolved the local Model in the same document.
+
+A five-file group created the first Effect, Model, Button, Ability and Actor
+in one MCP operation. Ctrl+Z removed all five local entries and Ctrl+Y restored
+them in the same Data window. Native Save retained the Ability's Effect and
+Button links, the Model parent and the Actor's Model and Effect references.
 
 The same build also applied `CardLayouts[0].LayoutButtons[0]` to a new native
 Unit with a linked Ability. The command card retained its Button face and

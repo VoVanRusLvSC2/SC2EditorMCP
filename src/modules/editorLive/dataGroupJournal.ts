@@ -9,6 +9,7 @@ export const dataGroupSide = z.enum(["before", "after"]);
 export type DataGroupSide = z.infer<typeof dataGroupSide>;
 export const liveDataFirstEntryDomain = z.enum(["Weapon", "Effect", "Abil", "Actor", "Behavior", "Validator", "Upgrade", "Button", "Model"]);
 export const liveDataAnchorDomain = z.enum(["Unit", ...liveDataFirstEntryDomain.options]);
+export const liveDataGroupCatalogLimit = liveDataAnchorDomain.options.length;
 export const liveDataAnchorId = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,126}$/);
 export const dataComponent = (domain: z.infer<typeof liveDataAnchorDomain>) => `Base.SC2Data/GameData/${domain}Data.xml`;
 const entry = z.object({
@@ -29,7 +30,7 @@ const identity = {
 };
 const groupRecord = z.object({
   id: z.uuid(),
-  entries: z.array(entry).min(1).max(4),
+  entries: z.array(entry).min(1).max(liveDataGroupCatalogLimit),
   unitAbility: z.object({
     unit: liveDataAnchorId,
     ability: liveDataAnchorId,
