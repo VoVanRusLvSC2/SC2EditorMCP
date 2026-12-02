@@ -104,7 +104,13 @@ async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema
   await c.guardArchive();
   if ((c.archiveSha256 ?? (await liveFileDigest(record.archive))) !== record.sha256)
     throw Error("LIVE_TRIGGER_MEMBER_ARCHIVE_CHANGED");
-  let completed: { status: "created"; nameSubmitted: boolean; name?: string; initialLabel?: string } | undefined;
+  let completed: {
+    status: "created";
+    nameSubmitted: boolean;
+    name?: string;
+    initialLabel?: string;
+    initialGrammar?: string;
+  } | undefined;
   for (let i = 0; i < 50; i++) {
     try {
       const raw = await c.desktop.command(c.window, 52, { token: record.id });
@@ -114,6 +120,7 @@ async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema
           nameSubmitted: z.boolean(),
           name: z.string().optional(),
           initialLabel: z.string().max(511).optional(),
+          initialGrammar: z.string().max(511).optional(),
         })
         .safeParse(raw);
       if (value.success) {
@@ -154,6 +161,9 @@ async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema
     ? insertedMember(record.detail, detail, record.group, record.kind, record.name)
     : undefined;
   const verified = member !== undefined;
+  const grammar = record.kind === "parameter" && completed.initialGrammar
+    ? detail.items.filter((row) => row.depth === 1 && row.text.startsWith("Grammar Text:"))
+    : [];
   if (verified) {
     await pending.release(c.window, record.archive, record.id);
     try {
@@ -171,6 +181,11 @@ async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema
     detailFingerprint: detail.fingerprint,
     ...(member && completed.initialLabel && { nativeCreation: {
       initialLabel: completed.initialLabel, finalLabel: member.text, detailIndex: detail.items.indexOf(member),
+      ...(completed.initialGrammar && grammar.length === 1 && { grammar: {
+        initialLabel: completed.initialGrammar,
+        finalLabel: grammar[0].text,
+        detailIndex: detail.items.indexOf(grammar[0]),
+      } }),
     } }),
     ...(!verified ? { pendingId: record.id } : {}),
     ...flags,

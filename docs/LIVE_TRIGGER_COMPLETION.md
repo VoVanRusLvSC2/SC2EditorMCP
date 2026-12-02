@@ -79,6 +79,10 @@ complete the goal.
    A separate patch created two preset values and two record fields in their
    original panes. One Ctrl+Z and one Ctrl+Y verified eight native entries in
    each direction and restored the exact names and order of all four members.
+   A function member patch added a local and a parameter and renamed a global,
+   local, preset value and record field. Both shortcuts verified eight native
+   entries and the generated function grammar, including the temporary native
+   parameter name before its rename.
 5. **Concise authoring:** common complex systems use high-level commands which
    produce ordinary editable GUI, rather than requiring many low-level calls.
    Existing typed library creation/income recipes remain. Rich variable/function

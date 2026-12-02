@@ -105,6 +105,9 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   ].join("\n") });
   assert.equal(mixed.steps.length, 4);
   const signature = compileTriggerPatch({ ...base, groupHistory: true, script: [
+    "member_create path=FUNCTIONS/Old kind=parameter name=Amount",
+    "member_create path=FUNCTIONS/Old kind=local name=Buffer",
+    "declaration_rename path=FUNCTIONS/Old view=local member=Buffer name=WorkingValue",
     "declaration_rename path=FUNCTIONS/Old view=parameter member=Amount name=Score",
     "declaration_rename path=FUNCTIONS/Old view=return_type name=New",
     "bind section=conditions itemIndex=1 parameterPath=1 parameterIndex=1 source=value value=41",

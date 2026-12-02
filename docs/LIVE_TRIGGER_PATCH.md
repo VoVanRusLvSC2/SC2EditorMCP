@@ -83,10 +83,11 @@ Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `append_event event=builtin_default|definition_default`, `set_wait`, `set_periodic`,
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
-`member_create` for preset values and record fields,
-`declaration_rename` for a function or its parameter, and `bind` for presets and
-numeric or Boolean literals using the
-parameter's current type. Already-current values use zero native history entries.
+`member_create` for locals, parameters, preset values and record fields,
+`declaration_rename`, and `bind` for presets and numeric or Boolean literals
+using the parameter's current type. Grouped parameter creation verifies the
+native grammar before naming and requires other watched bodies to stay stable.
+Already-current values use zero native history entries.
 These commands can share one patch across multiple existing branches. A grouped function rename
 watches both its old and new paths. Once `groupedHistory.status`
 is `armed`, use Ctrl+Z in the Trigger Editor for the whole patch and Ctrl+Y to

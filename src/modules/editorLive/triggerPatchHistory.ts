@@ -4,7 +4,7 @@ import * as z from "zod/v4";
 import { withEditorSequenceLease } from "./editorLease.js";
 import { WindowsMemoryDesktop } from "./memoryDesktop.js";
 import type { Graph } from "./triggerPatchGraph.js";
-import { isTriggerDurationSet, isTriggerPatchNoOp, supportsTriggerMemberHistory, type Args, type Step } from "./triggerPatchPlan.js";
+import { isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
 import { triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 
 export const triggerPatchHistorySchema = triggerTargetSchema.extend({
@@ -25,7 +25,8 @@ const createdLabels = z.object({
   finalLabel: z.string().min(1).max(511),
 });
 const declarationCreation = createdLabels.extend({ rootIndex: z.number().int().nonnegative() });
-const memberCreation = createdLabels.extend({ detailIndex: z.number().int().nonnegative() });
+const createdDetail = createdLabels.extend({ detailIndex: z.number().int().nonnegative() });
+const memberCreation = createdDetail.extend({ grammar: createdDetail.optional() });
 const declarationHistoryLabel = {
   folder: "New Folder",
   trigger: "New Trigger",
@@ -37,8 +38,15 @@ const declarationHistoryLabel = {
   preset_type: "New Preset Type",
   record: "New Record",
 } as const;
+const memberHistoryLabel = {
+  local: "New Variable",
+  parameter: "New Parameter",
+  preset_value: "New Preset Value",
+  record_field: "New Variable",
+} as const;
 type HistoryLabel = (typeof declarationHistoryLabel)[keyof typeof declarationHistoryLabel] |
-  "Modify Elements" | "New Condition" | "New Event" | "New Action" | "New Preset Value" |
+  (typeof memberHistoryLabel)[keyof typeof memberHistoryLabel] |
+  "Modify Elements" | "New Condition" | "New Event" | "New Action" |
   "Modify Parameters" | "Move Elements" | "Remove Elements" | "Paste Elements";
 
 /** A named declaration has separate native create and name entries. */
@@ -73,16 +81,27 @@ function nativeTransitions(step: Step, before: Graph, after: Graph, receipt: Arg
     const root = after.root.map((item, index) => index === rootIndex ? { ...item, text: initialLabel } : item);
     return [{ label, graph: { ...before, root } }, { label: "Modify Elements", graph: after }];
   }
-  if (step.command === "member_create" && supportsTriggerMemberHistory(step.args.kind) && receipt.nativeTreeVerified === true) {
-    const label = step.args.kind === "preset_value" ? "New Preset Value" : "New Variable";
-    const { initialLabel, finalLabel, detailIndex } = memberCreation.parse(receipt.nativeCreation);
+  if (step.command === "member_create" && receipt.nativeTreeVerified === true) {
+    const label = memberHistoryLabel[step.args.kind as keyof typeof memberHistoryLabel];
+    const { initialLabel, finalLabel, detailIndex, grammar } = memberCreation.parse(receipt.nativeCreation);
     const previous = before.bodies.find((body) => body.path === step.args.path);
     const current = after.bodies.find((body) => body.path === step.args.path);
-    if (!previous || !current || receipt.member !== step.args.name || current.items[detailIndex]?.text !== finalLabel ||
+    if (!label || !previous || !current || receipt.member !== step.args.name || current.items[detailIndex]?.text !== finalLabel ||
         current.items.length !== previous.items.length + 1)
       throw Error("LIVE_TRIGGER_PATCH_HISTORY_MEMBER_CREATION_UNCONFIRMED");
-    if (initialLabel === finalLabel) return [{ label, graph: after }];
-    const items = current.items.map((row, index) => index === detailIndex ? { ...row, text: initialLabel } : row);
+    if (step.args.kind === "parameter") {
+      const peerBodies = (graph: Graph) => graph.bodies.filter((body) => body.path !== step.args.path);
+      if (!grammar || grammar.detailIndex === detailIndex || current.items[grammar.detailIndex]?.text !== grammar.finalLabel ||
+          JSON.stringify(peerBodies(before)) !== JSON.stringify(peerBodies(after)))
+        throw Error("LIVE_TRIGGER_PATCH_HISTORY_PARAMETER_TRANSITION_UNCONFIRMED");
+    }
+    if (initialLabel === finalLabel && (!grammar || grammar.initialLabel === grammar.finalLabel)) return [{ label, graph: after }];
+    const initialText = new Map([[detailIndex, initialLabel]]);
+    if (grammar) initialText.set(grammar.detailIndex, grammar.initialLabel);
+    const items = current.items.map((row, index) => {
+      const text = initialText.get(index);
+      return text === undefined ? row : { ...row, text };
+    });
     const bodies = after.bodies.map((body) => body === current ? { ...body, items } : body);
     return [{ label, graph: { ...after, bodies } }, { label: "Modify Elements", graph: after }];
   }
