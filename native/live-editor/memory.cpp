@@ -641,8 +641,11 @@ static void Execute(LiveDataRequest *b, HWND root) {
       (operation == 51 && (!wcscmp(b->field, L"library.import") || !wcscmp(b->field, L"library.export"))) ||
       (operation >= 52 && operation <= 54 &&
        (componentDialog.mode == L"library.import" || componentDialog.mode == L"library.export")));
+  const bool memberReceiptRequest = operation == 52 || (operation == 59 && !wcscmp(b->field, L"member_verified"));
+  const auto memberMarker = currentTrigger && memberReceiptRequest ? ComponentMemberMarker(b->token) : L"";
+  const bool currentMemberReceipt = !memberMarker.empty() && GetPropW(root, memberMarker.c_str());
   const bool currentGui = currentTrigger &&
-      ((operation == 51 && CurrentTriggerAuthoringMode(b->field)) ||
+      (currentMemberReceipt || (operation == 51 && CurrentTriggerAuthoringMode(b->field)) ||
        ((CurrentTriggerAuthoringMode(componentDialog.mode) || componentDialog.literalBinding || componentDialog.presetBinding) &&
         ((operation >= 52 && operation <= 54) || operation == 58 || operation == 59)));
   const bool currentFiles = (currentTitle.rfind(L"Text - [", 0) == 0 || currentTitle.rfind(L"Import - [", 0) == 0) &&

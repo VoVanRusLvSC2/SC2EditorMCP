@@ -452,6 +452,9 @@ On 98745, the native Function source also bound a newly created Integer
 function to an existing Comparison operand. The same build verified sibling
 reordering and deletion inside If Then Else, and guarded transfer from Then to
 Else with clipboard restoration.
+Native member creation, numeric global/local initializers, and binding the new
+function parameter in a Return action also passed on 98745. Original Save retained
+those declarations and the parameter reference in the same archive.
 
 `parameters` accepts the same `groupPath` plus an optional `parameterPath`
 relative to the selected item's parameter root. This walks an existing nested

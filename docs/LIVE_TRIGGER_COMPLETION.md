@@ -101,6 +101,13 @@ the siblings, moved one Wait to Else and deleted it there. Full graph readback
 and clipboard restoration passed. The archive digest remained unchanged during
 the live check.
 
+Another 98745 fixture verified native creation of a function parameter and
+local, plus numeric initializers on a new global and the local. The Return
+action selected the new Integer parameter as its source. The original Save
+retained the parameter in the generated signature, the local initializer and
+the Return reference. The global initializer also persisted. All four archived
+Data files matched the original test fixture byte for byte.
+
 The 98745 relay fixture imported six reusable typed definitions directly in the
 current map, with a periodic custom Event and a named-signal Event. Original
 re-export, Save, same-file Undo and Redo, original compilation after reopen and
