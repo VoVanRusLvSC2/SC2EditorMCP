@@ -36,8 +36,12 @@ complete the goal.
    in the custom Event definition's Actions group. The live library authoring
    path has a separate runtime registration acceptance test.
 3. **Text and localization:** names, descriptions, grammar and localized text
-   references without lost keys or locales. The separate current-document Text
-   provider exists; complete GUI text integration and library import coverage
+   references without lost keys or locales. `live.trigger.hint` and
+   `live.trigger.hint_set` read, clear and replace a single-line Hint Text value
+   in the original definition pane. The 98745 test saved a 166-code-unit hint
+   with Cyrillic text to the original localized key and retained the definition
+   ID, its caller and all four archived Data files. Grouped Hint Text history,
+   direct grammar editing, locale-wide acceptance and library text integration
    remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind

@@ -664,7 +664,7 @@ static void Execute(LiveDataRequest *b, HWND root) {
                             (operation == 69 && (field == L"preflight" || field == L"read" ||
                                                  field == L"create" || field == L"type" ||
                                                  field == L"array" || field == L"dimensions" || field == L"size" ||
-                                                 field == L"default_enabled")))))
+                                                 field == L"default_enabled" || field == L"trigger_hint_set")))))
       ModuleInspectExecute(b, root);
     else if (!terrain)
       Fail(b, L"LIVE_MODULE_BUILD_OPERATION_UNSUPPORTED");

@@ -433,6 +433,10 @@ next page. For an existing nested group, pass `groupPath` and the current
 `live.trigger.usage` reads the original View Usage list for a declaration path
 in the current map. It returns the displayed State filter and pages its rows.
 Read the current root first if a specific `expectedTreeHash` is required.
+`live.trigger.hint` reads a definition's current Hint Text and fingerprint.
+Pass that fingerprint as `expectedHintHash` to `live.trigger.hint_set` to
+replace a single line of Hint Text. Use the original same-file Save to persist
+the change. Grouped keyboard history for Hint Text remains open.
 For a custom condition, add the exact `origin` shown by the picker. To attach
 a custom event, use `append_event event=definition_default` with its exact
 `eventName`, `origin` and `useDefaults=true`. Global definitions appeared as

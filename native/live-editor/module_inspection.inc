@@ -148,6 +148,52 @@ static void TriggerUsageRead(LiveDataRequest *request, HWND root) {
                   L",\"usageWindowId\":" + Quote(std::to_wstring(reinterpret_cast<uintptr_t>(dialog))) +
                   L",\"mapMutation\":false}");
 }
+static void TriggerHintText(LiveDataRequest *request, HWND root, bool write) {
+  HWND left = Control(root, 28, L"SysTreeView32"), detail = Control(root, 154, L"SysTreeView32");
+  HWND edit = Control(root, 654, L"RichEdit20W");
+  if (Text(root).rfind(L"Triggers - [", 0) != 0 || TriggerPendingUserInput(root) ||
+      !left || !detail || !edit || !IsWindowVisible(detail) || !IsWindowVisible(edit) ||
+      !IsWindowEnabled(edit) || GetFocus() != detail || GetWindowTextLengthW(edit) >= 4095) {
+    Fail(request, L"LIVE_TRIGGER_HINT_PANE_UNAVAILABLE"); return;
+  }
+  const auto leftRows = ModuleTree(left), detailRows = ModuleTree(detail);
+  const auto owner = SendMessageW(left, TVM_GETNEXTITEM, TVGN_CARET, 0),
+             hint = SendMessageW(detail, TVM_GETNEXTITEM, TVGN_CARET, 0);
+  wchar_t caption[512]{};
+  TVITEMW item{};
+  item.mask = TVIF_TEXT;
+  item.hItem = reinterpret_cast<HTREEITEM>(hint);
+  item.pszText = caption;
+  item.cchTextMax = std::size(caption);
+  if (leftRows.hash.empty() || detailRows.hash.empty() || !owner || !hint ||
+      std::to_wstring(static_cast<uintptr_t>(owner)) != request->unit ||
+      std::to_wstring(static_cast<uintptr_t>(hint)) != request->value ||
+      !SendMessageW(detail, TVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&item)) ||
+      std::wstring(caption).rfind(L"Hint Text:", 0) != 0) {
+    Fail(request, L"LIVE_TRIGGER_HINT_SELECTION_CHANGED"); return;
+  }
+  const auto text = Text(edit);
+  const auto treeHash = leftRows.hash + L":" + detailRows.hash;
+  const auto fingerprint = PlacementHash(treeHash + L":" + request->unit + L":" + request->value + L":" + text);
+  if ((write ? fingerprint : treeHash) != request->expected) {
+    Fail(request, L"LIVE_TRIGGER_HINT_CHANGED"); return;
+  }
+  if (!write) {
+    Result(request, L"{\"text\":" + Quote(text) + L",\"nativeLabel\":" + Quote(caption) +
+                  L",\"hintFingerprint\":" + Quote(fingerprint) + L"}");
+    return;
+  }
+  const auto requested = std::wstring(request->result);
+  if (requested.size() > 499 || std::any_of(requested.begin(), requested.end(), [](wchar_t c) {
+        return c < 32 || c == 127;
+      })) { Fail(request, L"LIVE_TRIGGER_HINT_TEXT_INVALID"); return; }
+  if (requested == text) { Result(request, L"{\"status\":\"unchanged\"}"); return; }
+  if (!SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(requested.c_str())) || Text(edit) != requested) {
+    Fail(request, L"LIVE_TRIGGER_HINT_CONTROL_WRITE_UNCONFIRMED"); return;
+  }
+  SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(654, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
+  Result(request, L"{\"status\":\"submitted\",\"retryMutation\":false}");
+}
 static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   if (b->operation == 68) {
     TriggerGraphTransfer(b, root);
@@ -156,6 +202,11 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   if (b->pid != GetCurrentProcessId() || !IsWindow(root) || !IsWindowEnabled(root) ||
       PlacementTitle(Text(root)) != PlacementTitle(b->title)) {
     Fail(b, L"LIVE_MODULE_CONTEXT_CHANGED");
+    return;
+  }
+  if ((b->operation == 50 && std::wstring(b->field) == L"trigger_hint_read") ||
+      (b->operation == 69 && std::wstring(b->field) == L"trigger_hint_set")) {
+    TriggerHintText(b, root, b->operation == 69);
     return;
   }
   if (b->operation == 69) {

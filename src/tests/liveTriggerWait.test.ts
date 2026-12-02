@@ -10,6 +10,7 @@ import {
   triggerAppendEventSchema,
   triggerPickerSchema,
   triggerUsageSchema,
+  triggerHintSetSchema,
 } from "../modules/editorLive/triggers.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 
@@ -202,4 +203,11 @@ test("native usage accepts an exact declaration path and bounded page offsets", 
   assert.equal(triggerUsageSchema.parse(target).offset, 0);
   assert.equal(triggerUsageSchema.safeParse({ ...target, expectedTreeHash: "stale" }).success, false);
   assert.equal(triggerUsageSchema.safeParse({ ...target, offset: -1 }).success, false);
+});
+
+test("native hint write requires a fresh fingerprint and a bounded single line", () => {
+  const target = { archive: "Current.SC2Map", windowId: "123", path: "MAIN/Check" };
+  assert.equal(triggerHintSetSchema.safeParse({ ...target, text: "Description" }).success, false);
+  assert.equal(triggerHintSetSchema.safeParse({ ...target, expectedHintHash: "5", text: "" }).success, true);
+  assert.equal(triggerHintSetSchema.safeParse({ ...target, expectedHintHash: "5", text: "two\nlines" }).success, false);
 });

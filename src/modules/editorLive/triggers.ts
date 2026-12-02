@@ -138,6 +138,14 @@ const nativeTriggerUsage = z.object({
   usageWindowId: z.string().regex(/^\d+$/),
   mapMutation: z.literal(false),
 });
+export const triggerHintSchema = triggerTargetSchema.extend({ path: triggerRenameSchema.shape.path }).strict();
+export const triggerHintSetSchema = triggerHintSchema.extend({
+  expectedHintHash: z.string().regex(/^\d+$/),
+  text: z.string().max(499).refine((value) => !/[\x00-\x1f\x7f]/.test(value), "Use one line of Hint Text"),
+}).strict();
+const nativeTriggerHint = z.object({
+  text: z.string(), nativeLabel: z.string(), hintFingerprint: z.string().regex(/^\d+$/),
+});
 export const triggerAppendActionSchema = triggerTargetSchema
   .extend({
     path: triggerRenameSchema.shape.path,
@@ -519,6 +527,8 @@ export class LiveTriggers {
         "live.trigger.release",
         "live.trigger.tree",
         "live.trigger.usage",
+        "live.trigger.hint",
+        "live.trigger.hint_set",
         "live.trigger.rename",
         "live.trigger.append_action",
         "live.trigger.details",
@@ -1279,6 +1289,56 @@ export class LiveTriggers {
         offset: args.offset, nextOffset: next < native.uses.count ? next : null,
         treeFingerprint: after.fingerprint, mapMutation: native.mapMutation,
       };
+    });
+  }
+  private async nativeHint(window: EditorWindow, path: string) {
+    const selection = await this.selectTrigger(window, path, null);
+    const rows = selection.detail.items.filter((item) => item.depth === 1 && item.text.startsWith("Hint Text:"));
+    if (rows.length !== 1) throw Error("LIVE_TRIGGER_HINT_REQUIRED");
+    const row = rows[0];
+    z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
+      unit: "134", field: row.handle, expected: selection.detail.fingerprint,
+    }));
+    const identity = { unit: selection.trigger.handle, value: row.handle };
+    const hint = nativeTriggerHint.parse(await this.desktop.command(window, 50, {
+      ...identity, field: "trigger_hint_read", expected: selection.left.fingerprint + ":" + selection.detail.fingerprint,
+    }));
+    if (hint.nativeLabel !== row.text) throw Error("LIVE_TRIGGER_HINT_SELECTION_CHANGED");
+    return { selection, hint, row, identity };
+  }
+  hint(input: z.input<typeof triggerHintSchema>) {
+    const args = triggerHintSchema.parse(input);
+    return this.declarationOperation(args, async (context) => {
+      const { hint } = await this.nativeHint(context.window, args.path);
+      await context.guardArchive();
+      return { path: args.path, ...hint, mapMutation: false as const };
+    });
+  }
+  hintSet(input: z.input<typeof triggerHintSetSchema>) {
+    const args = triggerHintSetSchema.parse(input);
+    return this.declarationOperation(args, async (context) => {
+      const before = await this.nativeHint(context.window, args.path);
+      if (before.hint.hintFingerprint !== args.expectedHintHash) throw Error("LIVE_TRIGGER_HINT_CHANGED");
+      const base = { path: args.path, previousText: before.hint.text, saved: false, retryMutation: false };
+      await context.guardArchive();
+      if (before.hint.text === args.text)
+        return { ...base, ...before.hint, status: "unchanged", mapMutation: false as const };
+      try {
+        z.object({ status: z.literal("submitted") }).parse(await this.desktop.command(context.window, 69, {
+          ...before.identity, field: "trigger_hint_set", expected: before.hint.hintFingerprint, payload: args.text,
+        }));
+        const after = await this.nativeHint(await context.currentWindow(), args.path);
+        await context.guardArchive();
+        const withoutHint = (state: typeof before) => structuralTree(state.selection.detail.items).map((row, index) =>
+          state.selection.detail.items[index] === state.row ? { ...row, text: "" } : row);
+        const verified = after.hint.text === args.text &&
+          after.hint.nativeLabel === `Hint Text: ${args.text || "(None)"}` &&
+          JSON.stringify(withoutHint(before)) === JSON.stringify(withoutHint(after)) &&
+          JSON.stringify(structuralTree(before.selection.left.items)) === JSON.stringify(structuralTree(after.selection.left.items));
+        return { ...base, ...after.hint, status: verified ? "applied" : "verification_failed", nativeHintVerified: verified };
+      } catch (error) {
+        return { ...base, status: "unknown", error: String(error), recovery: "Read the same hint before any further edit." };
+      }
     });
   }
   declaration(input: z.input<typeof triggerDeclarationSchema>) {

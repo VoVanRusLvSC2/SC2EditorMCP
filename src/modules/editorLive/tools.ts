@@ -37,6 +37,8 @@ import {
   triggerTargetSchema,
   triggerTreeSchema,
   triggerUsageSchema,
+  triggerHintSchema,
+  triggerHintSetSchema,
   triggerPrepareSchema,
   triggerCreateSchema,
   triggerVerifySchema,
@@ -161,6 +163,23 @@ export function registerEditorLiveTools(
       annotations: { readOnlyHint: true },
     },
     async (a) => result(await live.triggers.usage(a)),
+  );
+  server.registerTool(
+    "live.trigger.hint",
+    {
+      description: "Read the Hint Text of a definition at an exact path in the current Trigger Editor. Return the native text and hintFingerprint for a guarded edit.",
+      inputSchema: triggerHintSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.triggers.hint(a)),
+  );
+  server.registerTool(
+    "live.trigger.hint_set",
+    {
+      description: "Replace the definition's current Hint Text in the open Trigger Editor. Pass expectedHintHash from live.trigger.hint and one line of text, up to 499 UTF-16 code units. An empty string clears the hint. Verifies the original control and trigger tree. Save is separate. Grouped keyboard history for Hint Text remains open.",
+      inputSchema: triggerHintSetSchema,
+    },
+    async (a) => result(await live.triggers.hintSet(a)),
   );
   server.registerTool(
     "live.trigger.append_action",

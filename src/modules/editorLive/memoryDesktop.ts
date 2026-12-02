@@ -21,6 +21,7 @@ export interface MemoryDesktop extends DocumentIdentityReader {
       expected?: string;
       value?: string;
       token?: string;
+      payload?: string;
     },
   ): Promise<unknown>;
 }
@@ -201,6 +202,7 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
       expected?: string;
       value?: string;
       token?: string;
+      payload?: string;
     } = {},
   ) {
     return this.request([
@@ -215,6 +217,7 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
       args.expected ?? "",
       args.value ?? "",
       args.token ?? "",
+      ...(args.payload === undefined ? [] : [args.payload]),
     ]);
   }
 }
