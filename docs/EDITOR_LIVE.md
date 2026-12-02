@@ -1169,6 +1169,10 @@ Requirement Node, Requirement and Ability. The Ability command's
 removed every entry and Ctrl+Y restored all five in the original Data window.
 Native Save retained the link at each step and both requirement catalogs could
 be read again in the original document.
+An owned game fixture derived from that Save added test units and a normal
+Research command. The Ability command was disabled before research and
+the target stayed at 400 life. After research the command became available
+and reduced the target's life to 385, including the Upgrade's damage bonus.
 
 The same build also applied `CardLayouts[0].LayoutButtons[0]` to a new native
 Unit with a linked Ability. The command card retained its Button face and
