@@ -1,6 +1,6 @@
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
-import { valueNoise } from "../terrain/geometry.js";
+import { areaDistance, valueNoise } from "../terrain/geometry.js";
 
 type Kind = "cut" | "freight" | "workshop";
 type Scene = {
@@ -12,6 +12,8 @@ type Scene = {
   width: number;
   floor: Extract<TerrainArea, { type: "polygon" }>;
   atCrossing: boolean;
+  street?: string;
+  neutralStation?: boolean;
 };
 
 function local(center: Point2, heading: number, along: number, across: number) {
@@ -153,7 +155,107 @@ export function railDistrictScenes(
       if (++count === 7) break;
     }
   }
+  // Fill the widest gaps between rail districts with street-facing service yards.
+  const yards = [];
+  for (const road of layout.routes) {
+    for (const seg of road.segments)
+      for (let d = 3; d < seg.length; d += 4) {
+        const along = d / seg.length,
+          heading = Math.atan2(seg.dy, seg.dx);
+        const axis = { x: seg.from.x + along * seg.dx, y: seg.from.y + along * seg.dy };
+        for (const offset of [-14, 14, -10, 10]) {
+          const center = local(axis, heading, 0, offset);
+          const floor = footprint(center, heading, 7, 4.2);
+          if (
+            !floor ||
+            Math.min(center.x, center.y, spec.width - center.x, spec.height - center.y) < 12
+          )
+            continue;
+          if (
+            (spec.cityRidges ?? []).some(
+              (points) => areaDistance({ type: "polygon", points }, center) > -4,
+            )
+          )
+            continue;
+          const clearance = Math.min(
+            48,
+            ...selected.map((s) => Math.hypot(s.center.x - center.x, s.center.y - center.y)),
+          );
+          if (clearance < 16) continue;
+          yards.push({
+            center,
+            heading,
+            floor,
+            street: road.from + "/" + road.to,
+            score:
+              clearance +
+              0.2 * Math.min(40, center.x, center.y, spec.width - center.x, spec.height - center.y),
+          });
+        }
+      }
+  }
+  let added = 0;
+  for (const yard of yards.sort((a, b) => b.score - a.score)) {
+    if (
+      selected.some(
+        (s) =>
+          s.street === yard.street ||
+          Math.hypot(s.center.x - yard.center.x, s.center.y - yard.center.y) < 16,
+      )
+    )
+      continue;
+    const nearest = lines.reduce(
+      (best, line) => {
+        const d = Math.min(
+          ...line.rail.knots.map((p) => Math.hypot(p.x - yard.center.x, p.y - yard.center.y)),
+        );
+        return d < best.d ? { route: line.rail.id, d } : best;
+      },
+      { route: "", d: Infinity },
+    );
+    selected.push({
+      ...yard,
+      kind: added % 2 === 0 ? "workshop" : "freight",
+      length: 7,
+      width: 4.2,
+      route: nearest.route,
+      atCrossing: false,
+      neutralStation: added === 0,
+    });
+    if (++added === 3) break;
+  }
+  if (!added) {
+    const fallback =
+      selected.find((s) => !s.atCrossing && s.kind === "workshop") ??
+      selected.find((s) => !s.atCrossing && s.kind === "freight");
+    if (fallback) fallback.neutralStation = true;
+  }
   return selected;
+}
+
+export function fitNeutralRailStation(scene: Scene, clear: (p: Point2, radius: number) => boolean) {
+  function candidates(along: number, across: number, radius: number) {
+    const target = local(scene.center, scene.heading, along, across);
+    const points = [];
+    for (let y = Math.floor(scene.center.y - 8); y <= scene.center.y + 8; y++)
+      for (let x = Math.floor(scene.center.x - 8); x <= scene.center.x + 8; x++) {
+        const point = { x, y };
+        if (areaDistance(scene.floor, point) >= radius && clear(point, radius))
+          points.push({ point, distance: Math.hypot(x - target.x, y - target.y) });
+      }
+    return points.sort((a, b) => a.distance - b.distance).map((p) => p.point);
+  }
+  const workers = candidates(3, -1, 0.7);
+  for (const depot of candidates(-1, 0, 1.5)) {
+    const crew = workers.filter((p) => Math.hypot(p.x - depot.x, p.y - depot.y) > 3);
+    const first = crew[0];
+    const second = first && crew.find((p) => Math.hypot(p.x - first.x, p.y - first.y) > 1.8);
+    if (second)
+      return [
+        { id: "SupplyDepot", position: depot, radius: 1.6 },
+        ...[first, second].map((position) => ({ id: "SCV", position, radius: 0.8 })),
+      ];
+  }
 }
 
 const ensembles = {

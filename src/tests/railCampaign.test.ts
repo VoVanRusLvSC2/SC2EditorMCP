@@ -42,6 +42,18 @@ test("the dry freight district has two Terran sides, dry cuts and distinct acces
     }
     const sites = interceptionAccess(layout, spec.starts[0]);
     assert.equal(sites.length, 3);
+    const station = structures.railScenes.filter((s) => s.neutralStation);
+    assert.equal(station.length, 1);
+    assert.equal(station[0].atCrossing, false);
+    const yards = structures.railScenes.filter((s) => s.street);
+    assert.ok(yards.length > 0);
+    assert.equal(new Set(yards.map((s) => s.street)).size, yards.length);
+    assert.ok(
+      layout.defense?.bases
+        .find((b) => b.id === spec.starts[0])
+        ?.support.some((s) => s.id === "Factory"),
+    );
+
     const landmarks = structures.railScenes.filter((scene) => scene.atCrossing);
     assert.deepEqual(
       new Set(landmarks.map((scene) => scene.kind)),

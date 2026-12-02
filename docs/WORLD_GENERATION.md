@@ -16,6 +16,8 @@ The default `drainage: "dry"` carves the cuts and paints their beds. Request `"f
 
 Rail districts fit a rock cutting, freight yard and repair site around the three interception approaches. Buildings and industrial debris follow the track frontage. The build receipt lists placed actors in `tarsonisQuarters.railScenes`. Floor arrows are reserved for incoming train terminals, with at most one per entrance. The archive check verifies each placed arrow against its planned position and heading.
 
+In a freight mission the single blue starting base has a Factory. Two Dominion garrisons control the opposing bases. The generator fits a separate neutral service station with a supply depot and two workers beside an open road. Nearby streets can receive additional freight and maintenance yards within the original decor budget. See `tarsonisControl.neutralStation` and `districtVerification.neutralStation` in the build receipt.
+
 ## Reference photo and detailed monochrome scheme
 
 Use editor.capture in map mode to obtain a full-map Editor PNG. Keep its

@@ -19,6 +19,7 @@ const base = z
     center: point,
     faction: z.enum(["terran", "zerg"]),
     zergBase: zergBaseRole.optional(),
+    productionYard: z.literal(true).optional(),
     zergGarrison: z.literal(true).optional(),
     zergEconomy: z.literal(true).optional(),
     // Approach points lie outside the base and may come from an authored road.
@@ -353,10 +354,12 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
     ? ([["SpineCrawler", 1.15], ["RoachWarren", 1.55], ["SporeCrawler", 1.15], ["Roach", .65]] as const)
     : site.faction === "terran"
       ? ([
+          ...(site.productionYard ? [["Factory", 2.4]] as const : []),
           ["Barracks", 2.4],
           ["Bunker", 1.6],
           ["VespeneGeyser", 1.5],
-          ...(regional ? [["SupplyDepot", 1.3], ["EngineeringBay", 2.1]] as const : []),
+          ...(regional ? [["SupplyDepot", 1.3]] as const : []),
+          ...(regional && !site.productionYard ? [["EngineeringBay", 2.1]] as const : []),
         ] as const)
       : site.zergBase === "satellite" || site.zergBase === "relay"
         ? ([["SpineCrawler", 1.15]] as const)
@@ -376,7 +379,7 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
   const requests = templates.flatMap(([id, radius]) => {
     const existing = brief.obstacles.filter((o) => o.type === id && inside(o, bounds)).length;
     const legacy = id === "Bunker" || id === "SpineCrawler" ? gates.map(g => g.top) : [c];
-    const preferred = targetsFor?.(id) ?? legacy;
+    const preferred = targetsFor?.(id === "Factory" ? "EngineeringBay" : id) ?? legacy;
     return legacy.flatMap((target, i) => i < existing ? [] : [{ id, radius, target, preferred: preferred[i] }]);
   });
   const fixedSlots = taken.length;
@@ -405,6 +408,7 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
   for (const [i, { id }] of requests.entries()) {
     const position = fit.positions.get(i);
     if (position) support.push({ id, position, neutral: id === "VespeneGeyser" });
+    else if (site.productionYard && id === "Factory") throw Error("WORLD_DISTRICT_FACTORY_CLEARANCE: " + site.id);
     else if (brood) throw Error("WORLD_BROOD_SUPPORT_CLEARANCE: " + site.id + "/" + id);
     else if (site.zergEconomy && id === "VespeneGeyser")
       throw Error("WORLD_DEFENSE_SUPPORT_CLEARANCE: " + site.id + "/" + id);
@@ -790,6 +794,7 @@ export function worldDefenseBrief(
         Math.max(spec.width, spec.height) <= 88;
       return [{
         id, center, faction: artRole, zergBase,
+        ...(spec.districtDrainage && spec.starts.includes(id) ? {productionYard:true} : {}),
         ...(zergGarrison ? { zergGarrison } : {}),
         ...(zergEconomy ? { zergEconomy } : {}),
         ...(footprint && { halfWidth: footprint.halfWidth,

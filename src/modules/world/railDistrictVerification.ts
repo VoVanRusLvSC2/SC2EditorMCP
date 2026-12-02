@@ -11,6 +11,7 @@ const garrison = new Set([
   "SupplyDepot",
   "Barracks",
   "EngineeringBay",
+  "Factory",
   "Bunker",
   "Marine",
   "Diamondback",
@@ -89,16 +90,27 @@ export async function verifyRailDistrict(
     units.some(
       (u) =>
         !Number(u.attributes.Player ?? 0) &&
-        !["MineralField", "VespeneGeyser"].includes(u.catalogId ?? ""),
+        !["MineralField", "VespeneGeyser", "SCV", "SupplyDepot"].includes(u.catalogId ?? ""),
     )
   )
     throw Error("WORLD_DISTRICT_UNEXPECTED_NEUTRAL_UNIT");
+  const neutral = units.filter((u) => !Number(u.attributes.Player ?? 0));
+  const depots = neutral.filter((u) => u.catalogId === "SupplyDepot");
+  const crew = neutral.filter((u) => u.catalogId === "SCV");
+  const xy = (u: (typeof units)[number]) => (u.position ?? "").split(",").map(Number);
+  if (
+    depots.length !== 1 ||
+    crew.length !== 2 ||
+    crew.some((u) => Math.hypot(xy(u)[0] - xy(depots[0])[0], xy(u)[1] - xy(depots[0])[1]) > 16)
+  )
+    throw Error("WORLD_DISTRICT_NEUTRAL_STATION_READBACK");
   const friendly = counts(1),
     hostile = counts(2);
   if (
     friendly.CommandCenter !== 1 ||
     !friendly.SCV ||
     !friendly.Barracks ||
+    !friendly.Factory ||
     !friendly.Diamondback ||
     !friendly.Marine ||
     !hostile.CommandCenter ||
@@ -107,6 +119,12 @@ export async function verifyRailDistrict(
     throw Error("WORLD_DISTRICT_BASE_READBACK");
   return {
     drainage,
+    neutralStation: {
+      owner: 0,
+      depots: depots.length,
+      workers: crew.length,
+      position: xy(depots[0]).slice(0, 2),
+    },
     directionSigns: directionSigns.length,
     waterRegions: water.entryCount,
     waterBodies: water.bodyCount,

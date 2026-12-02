@@ -465,6 +465,7 @@ export async function worldDecor(
     for (const options of railDistrictEnsemble(scene))
       await appendLandscape(options, Math.min(1, roadsideBudget()));
     railScenes.push({route:scene.route, kind:scene.kind, center:scene.center, atCrossing:scene.atCrossing,
+      ...(scene.street ? {street:scene.street} : {}), ...(scene.neutralStation ? {neutralStation:true} : {}),
       members:addedActors(first)});
   }
   const tarsonisQuarters = [];

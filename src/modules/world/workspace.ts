@@ -27,6 +27,7 @@ import { interchangeActor, railInterchangeScene } from "./railInterchanges.js";
 import { verifyRailDistrict } from "./railDistrictVerification.js";
 import { interceptionAccess } from "./interceptionAccess.js";
 import { railTrafficTriggers } from "./railTraffic.js";
+import { fitNeutralRailStation } from "./railDistrictScenes.js";
 import { tarsonisForwardPosts, tarsonisRailTerminals } from "./tarsonisDressing.js";
 import { farmBed } from "./agriaPlanting.js";
 import { traceFacilityFloorJoints } from "./floorJoints.js";
@@ -67,7 +68,7 @@ import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkin
 import { freightDispatchMission, assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, templeAssaultTriggers, worldTriggers, type TempleAssaultBinding } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 192;
+const generatorVersion = 193;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -835,6 +836,34 @@ export class WorldWorkspace {
         });
         tarsonisPosts.push({ base: post.base, faction: post.faction, owner, gate: position.gate, units });
       }
+      let neutralRailStation;
+      if (spec.districtDrainage) {
+        const pads = structures.railScenes.filter(s=>!s.atCrossing && s.kind!=="cut")
+          .sort((a,b)=>Number(!!b.neutralStation)-Number(!!a.neutralStation));
+        for (const pad of pads) {
+          const crew=fitNeutralRailStation(pad,(p,r)=>{
+            if (railDistance(p,railSegments)<railClearWidth+r+1 ||
+              layout.routes.some(road=>routeEdgeDistance(p,road)<r+1) ||
+              defenseReserved.some(q=>Math.hypot(q.x-p.x,q.y-p.y)<q.radius+r+.5)) return false;
+            const center=state.heights.sample(p);
+            return [-r,0,r].every(dx=>[-r,0,r].every(dy=>{
+              const at={x:p.x+dx,y:p.y+dy},sample=state.heights.sample(at);
+              return insidePlayableBounds(spec.playableBounds,at) && (sample.mask&255)===1 &&
+                Math.abs(sample.height-center.height)<.3 && riverDepth(at.x,at.y,structures)<.05 &&
+                !((state.visibility?.raw(Math.floor(at.x),Math.floor(at.y))??0)&5);
+            }));
+          });
+          if (!crew) continue;
+          for(const s of structures.railScenes) s.neutralStation=s===pad;
+          const units=crew.map(({id,position,radius})=>{
+            defenseReserved.push({...position,radius:radius+.5});
+            return {catalogId:id,position,objectId:addGroundUnit(id,0,position)};
+          });
+          neutralRailStation={center:pad.center,street:pad.street,owner:0,units};
+          break;
+        }
+        if (!neutralRailStation) throw Error("WORLD_DISTRICT_NEUTRAL_STATION_CLEARANCE");
+      }
       if (spec.districtDrainage) {
         const base=surface.defense!.bases.find(b=>b.id===spec.starts[0])!;
         const yard=base.gates[0].landing;
@@ -1169,7 +1198,7 @@ export class WorldWorkspace {
           tarsonisQuarters: { ...(decoration.railScenes.length ? {railScenes:decoration.railScenes}:{}), lots: decoration.tarsonisQuarters, banks: decoration.tarsonisBanks,
             blocks: decoration.tarsonisBlocks, pools: structures.pools.map(({ x, y, outline, channelPoints }) =>
             ({ x, y, outline, ...(channelPoints ? { channelPoints } : {}) })) },
-          tarsonisControl: { posts: tarsonisPosts, clearings: decoration.tarsonisClearings,
+          tarsonisControl: { ...(neutralRailStation ? {neutralStation:neutralRailStation}:{}), posts: tarsonisPosts, clearings: decoration.tarsonisClearings,
             borderWoodland: decoration.marsaraDetails["tarsonis-rim-woodland"] ?? 0,
             borderFrontages: decoration.marsaraDetails["tarsonis-frontage"] ?? 0 } } : {}),
         ...(layout.railways ? { tarsonisRuins: decoration.tarsonisRuins, tarsonisSites: decoration.tarsonisSites, railways: {
