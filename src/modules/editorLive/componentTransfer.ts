@@ -361,12 +361,14 @@ export class ComponentTransfer {
     }
     throw Error("LIVE_DATA_UNIT_SELECTION_UNCONFIRMED");
   }
-  async attachFirstUnitAbility(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>, unit: string, ability: string) {
+  async changeUnitAbility(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>,
+    unit: string, ability: string, action: "attach" | "detach") {
     await guardArchive();
-    const reference = await findLiveCatalogEntry(this.desktop, w, { domain: "Abil", id: ability }, this.pause);
-    if (!reference) throw Error("LIVE_DATA_UNIT_ABILITY_NOT_FOUND: " + ability);
+    const reference = action === "attach" &&
+      await findLiveCatalogEntry(this.desktop, w, { domain: "Abil", id: ability }, this.pause);
+    if (action === "attach" && !reference) throw Error("LIVE_DATA_UNIT_ABILITY_NOT_FOUND: " + ability);
     const field = { unit, field: "AbilArray", value: "Unit" };
-    const readInline = async (token: string, proposed: string) => {
+    const readInline = async (token: string, prepare: boolean) => {
       const prepared = await this.command(w, 1, field);
       if (prepared.refreshRequired !== false) await this.pause(650);
       let ready = false;
@@ -382,13 +384,14 @@ export class ComponentTransfer {
         const status = await this.command(w, 0, field);
         if (status.fieldOwnerReady && status.fieldReady) {
           await guardArchive();
-          const opened = await this.command(w, 3, { token, unit, field: field.field, value: proposed, expected: "" });
+          const opened = await this.command(w, 3, { token, unit, field: field.field,
+            ...(prepare && { value: ability, expected: action }) });
           if (opened.editOpened !== true && opened.status !== "pending") throw Error("LIVE_DATA_UNIT_ABILITY_INPUT_UNAVAILABLE");
           await this.pause(80);
           const read = await this.command(w, 4, { token });
           if (read.editor !== "inline" || read.unit !== unit || read.field !== field.field || typeof read.value !== "string")
             throw Error("LIVE_DATA_UNIT_ABILITY_INPUT_UNCONFIRMED");
-          return read.value;
+          return { value: read.value, requestedValue: read.requestedValue, fingerprint: read.fingerprint };
         }
         await this.pause(150);
       }
@@ -412,31 +415,35 @@ export class ComponentTransfer {
         throw Error("LIVE_DATA_UNIT_ABILITY_CANCEL_UNCONFIRMED");
       await settle();
     };
-    const boundary = { unit, ability, source: reference.source, dataWindowId: w.windowId, retryMutation: false };
-    const expected = `(${ability})`;
+    const boundary = { unit, ability, action, ...(reference && { source: reference.source }),
+      dataWindowId: w.windowId, retryMutation: false };
+    const abilityIds = (value: string) => value.length > 2 ? value.slice(1, -1).split("|") : [];
     const token = randomUUID();
     let submitted = false;
     let cancelling = false;
     try {
-      const before = await readInline(token, ability);
-      if (before === expected) {
+      const { value: before, requestedValue, fingerprint } = await readInline(token, true);
+      if (typeof requestedValue !== "string" || typeof fingerprint !== "string" || !/^\d+$/.test(fingerprint))
+        throw Error("LIVE_DATA_UNIT_ABILITY_PLAN_UNCONFIRMED");
+      if (before === requestedValue) {
         cancelling = true;
         await cancel(token);
-        return { status: "unchanged" as const, ...boundary, mapMutation: false };
+        return { status: "unchanged" as const, ...boundary, abilities: abilityIds(before), mapMutation: false };
       }
-      if (before !== "") throw Error("LIVE_DATA_UNIT_ABILITIES_NOT_EMPTY");
       await guardArchive();
       submitted = true;
-      if ((await this.command(w, 5, { token })).commitRequested !== true)
+      if ((await this.command(w, 5, { token, expected: fingerprint })).commitRequested !== true)
         throw Error("LIVE_DATA_UNIT_ABILITY_COMMIT_UNCONFIRMED");
       await settle();
       const verify = randomUUID();
       let after: string;
-      try { after = await readInline(verify, ""); }
+      try { after = (await readInline(verify, false)).value; }
       finally { await cancel(verify); }
-      if (after !== expected) throw Error("LIVE_DATA_UNIT_ABILITY_READBACK_MISMATCH");
+      if (after !== requestedValue && !(after === "()" && requestedValue === ""))
+        throw Error("LIVE_DATA_UNIT_ABILITY_READBACK_MISMATCH");
       await guardArchive();
-      return { status: "applied" as const, ...boundary, mapMutation: true };
+      return { status: "applied" as const, ...boundary, abilitiesBefore: abilityIds(before),
+        abilities: abilityIds(after), mapMutation: true };
     } catch (error) {
       if (submitted) return { status: "unknown" as const, ...boundary, mapMutation: true, error: String(error) };
       if (!cancelling) await cancel(token).catch(() => undefined);

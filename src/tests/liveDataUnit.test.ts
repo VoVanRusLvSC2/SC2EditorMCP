@@ -53,9 +53,11 @@ test("native Unit removal requires a local row and submits at most one removal",
   }
 });
 
-test("native first Unit ability keeps an existing list and never repeats an uncertain commit", async t => {
-  for (const before of ["(Move|Attack)", ""]) {
-    await t.test(before ? "existing list" : "uncertain commit", async () => {
+test("native Unit ability changes preserve a duplicate and never repeat an uncertain commit", async t => {
+  for (const duplicate of [true, false]) {
+    await t.test(duplicate ? "existing ability" : "uncertain commit", async () => {
+      const before = duplicate ? "(Move|Strike|Attack)" : "(Move|Attack)";
+      const requestedValue = duplicate ? before : "(Move|Attack|Strike)";
       const operations: number[] = [];
       const desktop: MemoryDesktop = {
         windows: async () => [window],
@@ -70,22 +72,26 @@ test("native first Unit ability keeps an existing list and never repeats an unce
             case 2: return { source: "Current.SC2Map", refreshRequired: false };
             case 3:
               assert.equal(args?.field, "AbilArray");
+              assert.equal(args?.expected, "attach");
               return { editOpened: true };
-            case 4: return { editor: "inline", unit: "LocalScout", field: "AbilArray", value: before };
-            case 5: throw Error("lost native acknowledgement");
+            case 4: return { editor: "inline", unit: "LocalScout", field: "AbilArray", value: before, requestedValue, fingerprint: "12345" };
+            case 5:
+              assert.equal(args?.expected, "12345");
+              throw Error("lost native acknowledgement");
             case 6: return { cancelRequested: true };
             default: throw Error(`Unexpected operation ${operation}`);
           }
         },
       };
       const transfer = new ComponentTransfer(desktop, async () => {});
-      const attach = () => transfer.attachFirstUnitAbility(window, "Current.SC2Map", async () => {}, "LocalScout", "Strike");
-      if (before) {
-        await assert.rejects(attach(), /LIVE_DATA_UNIT_ABILITIES_NOT_EMPTY/);
+      const result = await transfer.changeUnitAbility(window, "Current.SC2Map", async () => {}, "LocalScout", "Strike", "attach");
+      if (duplicate) {
+        assert.equal(result.status, "unchanged");
+        assert.ok("abilities" in result);
+        assert.deepEqual(result.abilities, ["Move", "Strike", "Attack"]);
         assert.ok(!operations.includes(5));
         assert.equal(operations.filter(operation => operation === 6).length, 1);
       } else {
-        const result = await attach();
         assert.equal(result.status, "unknown");
         assert.equal(result.retryMutation, false);
         assert.equal(operations.filter(operation => operation === 5).length, 1);

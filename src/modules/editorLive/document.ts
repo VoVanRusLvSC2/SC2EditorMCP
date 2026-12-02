@@ -312,11 +312,11 @@ export class LiveDocument {
       return transfer.removeDataUnit(window, path.basename(scope.archive), scope.guardArchive, args.id);
     }, true, "Data");
   }
-  async attachFirstUnitAbility(input: z.infer<typeof documentAttachUnitAbilitySchema>) {
+  async changeUnitAbility(input: z.infer<typeof documentAttachUnitAbilitySchema>, action: "attach" | "detach") {
     const args = documentAttachUnitAbilitySchema.parse(input);
     return this.componentEdit({ ...args, patch: args.ability }, async (transfer, window, scope) => {
       await this.requireSettledDataHistory(window, scope.archive);
-      return transfer.attachFirstUnitAbility(window, path.basename(scope.archive), scope.guardArchive, args.unit, args.ability);
+      return transfer.changeUnitAbility(window, path.basename(scope.archive), scope.guardArchive, args.unit, args.ability, action);
     }, true, "Data");
   }
   private async requireSettledDataHistory(window: EditorWindow, archive: string) {

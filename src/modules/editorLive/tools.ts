@@ -863,9 +863,13 @@ export function registerEditorLiveTools(
     inputSchema: documentRemoveDataUnitSchema,
   }, async (a) => result(await live.document.removeDataUnit(a)));
   server.registerTool("live.data.attach_unit_ability", {
-    description: "Attach the first ability to an exact map-local Unit through original 98745 Modify Value. Supply the Terrain window ID, current archive SHA-256, Unit ID and exact loaded Ability ID. Applies to an empty ability list. Save separately. Use the returned dataWindowId with mode=native for Edit history.",
+    description: "Append a loaded Ability to an exact map-local Unit's ability list through original 98745 Modify Value. Preserves existing links and their order. Supply the Terrain window ID, current archive SHA-256, Unit ID and Ability ID. Save separately. Use dataWindowId with mode=native for Edit history.",
     inputSchema: documentAttachUnitAbilitySchema,
-  }, async (a) => result(await live.document.attachFirstUnitAbility(a)));
+  }, async (a) => result(await live.document.changeUnitAbility(a, "attach")));
+  server.registerTool("live.data.detach_unit_ability", {
+    description: "Remove a single exact Ability ID from a map-local Unit's ability list through original 98745 Modify Value. Preserves the order of the remaining links. Supply the Terrain window ID, current archive SHA-256, Unit ID and Ability ID. Save separately. Use dataWindowId with mode=native for Edit history.",
+    inputSchema: documentAttachUnitAbilitySchema,
+  }, async (a) => result(await live.document.changeUnitAbility(a, "detach")));
   server.registerTool("live.data.create_damage_effect", {
     description: "Create a map-local CEffectDamage through original 98745 Data Add Effect. Supply a new ID, display name and the clean current archive SHA-256. Checks All Data for a duplicate and verifies the new entry's native local source. Save separately. Never replay an uncertain addition.",
     inputSchema: documentCreateDamageEffectSchema,

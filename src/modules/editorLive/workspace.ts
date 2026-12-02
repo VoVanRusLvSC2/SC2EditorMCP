@@ -175,7 +175,8 @@ export class EditorLiveWorkspace {
       },
       data: { ...this.data.capabilities(), shortcuts: "live.data.shortcuts", nativeUnit: {
         create: "live.data.create_unit", remove: "live.data.remove_unit",
-        attachFirstAbility: "live.data.attach_unit_ability", historyMode: "native",
+        attachFirstAbility: "live.data.attach_unit_ability", attachAbility: "live.data.attach_unit_ability",
+        detachAbility: "live.data.detach_unit_ability", historyMode: "native",
       } },
       triggers: this.triggers.capabilities(),
       triggerPatches: {

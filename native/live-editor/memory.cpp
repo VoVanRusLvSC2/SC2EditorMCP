@@ -355,6 +355,42 @@ static bool UnitAbilityId(const std::wstring &id) {
   auto letter = [](wchar_t c) { return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || c == L'_'; };
   return letter(id[0]) && std::all_of(id.begin(), id.end(), [&](wchar_t c) { return letter(c) || (c >= L'0' && c <= L'9'); });
 }
+
+static bool UnitAbilityListChange(const std::wstring &current, const std::wstring &action,
+                                  const std::wstring &ability, std::wstring &requested) {
+  if ((action != L"attach" && action != L"detach") || !UnitAbilityId(ability)) return false;
+  std::vector<std::wstring> values;
+  if (!current.empty() && current != L"()") {
+    if (current.size() < 3 || current.front() != L'(' || current.back() != L')') return false;
+    size_t start = 1;
+    while (true) {
+      const auto separator = current.find(L'|', start);
+      const auto end = separator == current.npos ? current.size() - 1 : separator;
+      const auto value = current.substr(start, end - start);
+      if (!UnitAbilityId(value)) return false;
+      values.push_back(value);
+      if (separator == current.npos) break;
+      start = separator + 1;
+    }
+  }
+  const auto found = std::find(values.begin(), values.end(), ability);
+  if ((action == L"attach" && found != values.end()) || (action == L"detach" && found == values.end())) {
+    requested = current;
+    return true;
+  }
+  if (action == L"attach") values.push_back(ability);
+  else {
+    if (std::find(found + 1, values.end(), ability) != values.end()) return false;
+    values.erase(found);
+  }
+  requested.clear();
+  for (const auto &value : values) {
+    requested += requested.empty() ? L"(" : L"|";
+    requested += value;
+  }
+  if (!requested.empty()) requested += L")";
+  return requested.size() < 4096;
+}
 #include "data_shortcuts.inc"
 #include "ui_xml.inc"
 #include "catalog.inc"
@@ -912,8 +948,24 @@ static void Execute(LiveDataRequest *b, HWND root) {
     }
     if (OwnInline()) {
       if (b->operation == 4) {
+        const auto value = Text(ownInline);
+        std::wstring requested;
+        std::wstring plan;
+        if (unitAbilityEdit) {
+          if (GetWindowTextLengthW(ownInline) != value.size() || value.size() >= 4095) {
+            Fail(b, L"LIVE_DATA_UNIT_ABILITY_LIST_BOUND");
+            return;
+          }
+          if (activeEdit->expected[0]) {
+            if (value != inlineInitial || !UnitAbilityListChange(value, activeEdit->expected, activeEdit->value, requested)) {
+              Fail(b, L"LIVE_DATA_UNIT_ABILITY_LIST_UNSUPPORTED");
+              return;
+            }
+            plan = L",\"requestedValue\":" + Quote(requested) + L",\"fingerprint\":" + Quote(PlacementHash(value));
+          }
+        }
         Result(b, L"{\"editor\":\"inline\",\"unit\":" + Quote(activeEdit->unit) + L",\"field\":" +
-                      Quote(activeEdit->field) + L",\"value\":" + Quote(Text(ownInline)) + L"}");
+                      Quote(activeEdit->field) + L",\"value\":" + Quote(value) + plan + L"}");
         return;
       }
       if (b->operation == 6) {
@@ -927,8 +979,11 @@ static void Execute(LiveDataRequest *b, HWND root) {
       int column = 0;
       double expected = 0, current = 0;
       const auto inlineValue = Text(ownInline);
+      std::wstring requested = activeEdit->value;
       const bool expectedValue = unitAbilityEdit
-          ? inlineInitial.empty() && inlineValue.empty() && !activeEdit->expected[0] && UnitAbilityId(activeEdit->value)
+          ? inlineValue == inlineInitial && GetWindowTextLengthW(ownInline) == inlineValue.size() &&
+            inlineValue.size() < 4095 && PlacementHash(inlineValue) == b->expected &&
+            UnitAbilityListChange(inlineValue, activeEdit->expected, activeEdit->value, requested) && requested != inlineValue
           : Numeric(activeEdit->expected, expected) && Numeric(inlineValue, current) && current == expected;
       if (!expectedValue || !Selected(root, activeEdit->unit) ||
           !LocalSource(root, activeEdit->unit) || !FieldsForUnit(root, activeEdit->unit) ||
@@ -936,7 +991,6 @@ static void Execute(LiveDataRequest *b, HWND root) {
         Fail(b, L"LIVE_MEMORY_STALE_INLINE_VALUE");
         return;
       }
-      const auto requested = unitAbilityEdit ? L"(" + std::wstring(activeEdit->value) + L")" : std::wstring(activeEdit->value);
       SendMessageW(ownInline, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(requested.c_str()));
       if (unitAbilityEdit && Text(ownInline) != requested) {
         Fail(b, L"LIVE_DATA_UNIT_ABILITY_INPUT_UNCONFIRMED");
