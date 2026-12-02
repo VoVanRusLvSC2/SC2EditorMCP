@@ -607,7 +607,11 @@ export async function newDeclaration(
       name: a.name,
       nativeTreeVerified: !!verified,
       ...(verified && ack.initialLabel && {
-        nativeCreation: { initialLabel: ack.initialLabel, rootIndex: after.items.indexOf(added) },
+        nativeCreation: {
+          initialLabel: ack.initialLabel,
+          finalLabel: added.text,
+          rootIndex: after.items.indexOf(added),
+        },
       }),
       treeFingerprint: after.fingerprint,
       ...flags,

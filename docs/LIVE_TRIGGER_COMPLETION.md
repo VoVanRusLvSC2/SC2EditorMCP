@@ -71,6 +71,11 @@ complete the goal.
    one Paste Elements entry. One Ctrl+Z and one Ctrl+Y each verified the
    two native entries. A move onto its current position contributed zero
    entries. The saved archive was unchanged.
+   A ten-line package created a folder and all eight other supported root
+   declaration kinds inside it, then added an action to the new trigger.
+   One Ctrl+Z and one Ctrl+Y verified 19 native entries per direction,
+   including each native creation and rename. An earlier unsaved declaration
+   and the archive bytes remained unchanged.
 5. **Concise authoring:** common complex systems use high-level commands which
    produce ordinary editable GUI, rather than requiring many low-level calls.
    Existing typed library creation/income recipes remain. Rich variable/function

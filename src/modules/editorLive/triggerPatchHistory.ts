@@ -20,11 +20,27 @@ type Direction = z.infer<typeof directionSchema>;
 type Target = z.infer<typeof triggerTargetSchema>;
 type Snapshot = Awaited<ReturnType<LiveTriggers["snapshot"]>>;
 const fingerprint = (graph: Graph) => createHash("sha256").update(JSON.stringify(graph)).digest("hex");
-const creation = z.object({ initialLabel: z.string().min(1).max(511), rootIndex: z.number().int().nonnegative() });
-type HistoryLabel = "New Function" | "Modify Elements" | "New Condition" | "New Event" | "New Action" |
+const declarationCreation = z.object({
+  initialLabel: z.string().min(1).max(511),
+  finalLabel: z.string().min(1).max(511),
+  rootIndex: z.number().int().nonnegative(),
+});
+const declarationHistoryLabel = {
+  folder: "New Folder",
+  trigger: "New Trigger",
+  variable: "New Variable",
+  function: "New Function",
+  action_definition: "New Function",
+  condition_definition: "New Function",
+  event_definition: "New Function",
+  preset_type: "New Preset Type",
+  record: "New Record",
+} as const;
+type HistoryLabel = (typeof declarationHistoryLabel)[keyof typeof declarationHistoryLabel] |
+  "Modify Elements" | "New Condition" | "New Event" | "New Action" |
   "Modify Parameters" | "Move Elements" | "Remove Elements" | "Paste Elements";
 
-/** Functions have separate native create and name history entries. */
+/** A named declaration has separate native create and name entries. */
 function nativeTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<{label: HistoryLabel; graph: Graph}> {
   if (step.command === "append_condition" && receipt.createdCondition === true && receipt.nativeTreeVerified === true)
     return [{ label: "New Condition", graph: after }];
@@ -45,14 +61,16 @@ function nativeTransitions(step: Step, before: Graph, after: Graph, receipt: Arg
     return [{ label: "Modify Parameters", graph: after }];
   if (step.command === "declaration_rename" && receipt.nativeRenameVerified === true && receipt.topologyPreserved === true)
     return [{ label: "Modify Elements", graph: after }];
-  if (step.command === "new_declaration" && step.args.kind === "function" && receipt.nativeTreeVerified === true) {
-    const { initialLabel, rootIndex } = creation.parse(receipt.nativeCreation);
+  if (step.command === "new_declaration" && receipt.nativeTreeVerified === true) {
+    const label = declarationHistoryLabel[step.args.kind as keyof typeof declarationHistoryLabel];
+    const { initialLabel, finalLabel, rootIndex } = declarationCreation.parse(receipt.nativeCreation);
     const row = after.root[rootIndex];
-    if (!row || row.text !== step.args.name || after.root.length !== before.root.length + 1)
-      throw Error("LIVE_TRIGGER_PATCH_HISTORY_FUNCTION_CREATION_UNCONFIRMED");
-    if (initialLabel === row.text) return [{ label: "New Function", graph: after }];
+    if (!label || receipt.name !== step.args.name || row?.text !== finalLabel ||
+        after.root.length !== before.root.length + 1)
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_CREATION_UNCONFIRMED");
+    if (initialLabel === finalLabel) return [{ label, graph: after }];
     const root = after.root.map((item, index) => index === rootIndex ? { ...item, text: initialLabel } : item);
-    return [{ label: "New Function", graph: { ...before, root } }, { label: "Modify Elements", graph: after }];
+    return [{ label, graph: { ...before, root } }, { label: "Modify Elements", graph: after }];
   }
   throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
 }

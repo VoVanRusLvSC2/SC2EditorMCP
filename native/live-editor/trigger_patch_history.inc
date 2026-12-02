@@ -86,7 +86,9 @@ static void ObserveTriggerPatchHistoryOperation(const LiveDataRequest *request) 
 }
 
 static bool TriggerPatchHistoryLabel(const std::wstring &suffix) {
-  return suffix == L"New Function" || suffix == L"Modify Elements" ||
+  return suffix == L"New Function" || suffix == L"New Folder" || suffix == L"New Trigger" ||
+         suffix == L"New Variable" || suffix == L"New Preset Type" || suffix == L"New Record" ||
+         suffix == L"Modify Elements" ||
          suffix == L"New Condition" || suffix == L"New Event" ||
          suffix == L"New Action" || suffix == L"Modify Parameters" ||
          suffix == L"Move Elements" || suffix == L"Remove Elements" || suffix == L"Paste Elements";

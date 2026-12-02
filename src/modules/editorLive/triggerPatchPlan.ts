@@ -166,7 +166,7 @@ export function supportsTriggerGroupHistory(step: Step) {
     isTriggerDurationSet(step.command) ||
     (step.command === "append_event" && step.args.event !== "periodic") ||
     (step.command === "append_action" && step.args.action !== "wait") ||
-    (step.command === "new_declaration" && step.args.kind === "function") ||
+    step.command === "new_declaration" ||
     (step.command === "declaration_rename" && ["parameter", "return_type"].includes(String(step.args.view))) ||
     (step.command === "bind" && step.args.type === undefined &&
       (step.args.source === "preset" || step.args.source === "value"));
