@@ -71,6 +71,15 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true,
     script: script + "\nappend_action action=wait seconds=1" }),
     /GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS/);
+  assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true,
+    script: script + "\nappend_event event=periodic seconds=1" }),
+    /GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS/);
+  const graph = compileTriggerPatch({ ...base, groupHistory: true, script: [
+    "append_event event=definition_default eventName=Alarm origin=Global useDefaults=true",
+    "append_action action=skip_remaining",
+    script,
+  ].join("\n") });
+  assert.equal(graph.steps.length, 3);
   const mixed = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "new_declaration path=FUNCTIONS kind=function name=Mixed",
     script,

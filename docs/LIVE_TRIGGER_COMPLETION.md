@@ -50,7 +50,11 @@ complete the goal.
    retained a prior unsaved operand. The adapter checks each original action
    against the recorded graph. A separate mixed patch passed both shortcuts for
    a Boolean Return literal and an And in another trigger. Grouping further
-   command kinds remains open.
+   command kinds remains open. On Editor build 98745, one Ctrl+Z and one Ctrl+Y
+   also covered two events, one condition and two actions in five native
+   history entries per direction. The test exercised Map Initialization, a
+   custom event call, And, If Then Else and Skip Remaining Actions. Both
+   shortcuts preserved the earlier unsaved trigger and the archive bytes.
 5. **Concise authoring:** common complex systems use high-level commands which
    produce ordinary editable GUI, rather than requiring many low-level calls.
    Existing typed library creation/income recipes remain. Rich variable/function

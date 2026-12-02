@@ -79,11 +79,12 @@ and remain unvalidated. Each original handler still owns its native history entr
 ## Grouped keyboard history for condition insertions
 
 Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
-`append_condition`, `new_declaration kind=function`, `declaration_rename` for a
-function or its parameter, and `bind` for presets and numeric or Boolean literals
-using the parameter's current type. These commands can share one patch across
-multiple existing branches. A grouped function rename watches both its old and
-new paths. Once `groupedHistory.status`
+`append_condition`, `append_action action=builtin_default|definition_default|skip_remaining`,
+`append_event event=builtin_default|definition_default`, `new_declaration kind=function`,
+`declaration_rename` for a function or its parameter, and `bind` for presets and
+numeric or Boolean literals using the parameter's current type. These commands
+can share one patch across multiple existing branches. A grouped function rename
+watches both its old and new paths. Once `groupedHistory.status`
 is `armed`, use Ctrl+Z in the Trigger Editor for the whole patch and Ctrl+Y to
 restore it. The adapter verifies the watched graph after every native action.
 A named function uses two history entries, creation and naming. The history

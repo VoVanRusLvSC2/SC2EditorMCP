@@ -158,6 +158,8 @@ export const section = (s: Step): string =>
     (s.command === "set_periodic" ? "events" : "actions")) as string;
 export function supportsTriggerGroupHistory(step: Step) {
   return step.command === "append_condition" ||
+    (step.command === "append_event" && step.args.event !== "periodic") ||
+    (step.command === "append_action" && step.args.action !== "wait") ||
     (step.command === "new_declaration" && step.args.kind === "function") ||
     (step.command === "declaration_rename" && ["parameter", "return_type"].includes(String(step.args.view))) ||
     (step.command === "bind" && step.args.type === undefined &&

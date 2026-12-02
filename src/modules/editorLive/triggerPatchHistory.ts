@@ -21,12 +21,17 @@ type Target = z.infer<typeof triggerTargetSchema>;
 type Snapshot = Awaited<ReturnType<LiveTriggers["snapshot"]>>;
 const fingerprint = (graph: Graph) => createHash("sha256").update(JSON.stringify(graph)).digest("hex");
 const creation = z.object({ initialLabel: z.string().min(1).max(511), rootIndex: z.number().int().nonnegative() });
-type HistoryLabel = "New Function" | "Modify Elements" | "New Condition" | "Modify Parameters";
+type HistoryLabel = "New Function" | "Modify Elements" | "New Condition" | "New Event" | "New Action" | "Modify Parameters";
 
 /** Functions have separate native create and name history entries. */
 function nativeTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<{label: HistoryLabel; graph: Graph}> {
   if (step.command === "append_condition" && receipt.createdCondition === true && receipt.nativeTreeVerified === true)
     return [{ label: "New Condition", graph: after }];
+  if (step.command === "append_event" && receipt.createdEvent === true && receipt.nativeTreeVerified === true)
+    return [{ label: "New Event", graph: after }];
+  if (step.command === "append_action" && receipt.nativeTreeVerified === true &&
+      (receipt.createdAction === true || (step.args.action === "skip_remaining" && receipt.status === "applied")))
+    return [{ label: "New Action", graph: after }];
   if (step.command === "bind" && receipt.nativeBindingVerified === true && receipt.parameterGraphVerified === true)
     return [{ label: "Modify Parameters", graph: after }];
   if (step.command === "declaration_rename" && receipt.nativeRenameVerified === true && receipt.topologyPreserved === true)
