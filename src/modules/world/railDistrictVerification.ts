@@ -30,6 +30,8 @@ export async function verifyRailDistrict(
     !script.includes("PlayerSetColorIndex(2, 1, true)")
   )
     throw Error("WORLD_DISTRICT_RUNTIME_COLOR_MISSING");
+  if (![1, 2].every((id) => script.includes('PlayerSetRace(' + id + ', "Terr")')))
+    throw Error("WORLD_DISTRICT_TERRAN_RACE_MISSING");
   const water = readWater(waterBytes);
   const slots = new PlayersDocument(mapInfo).players;
   const player = slots.find((p) => p.id === 1),
@@ -38,8 +40,10 @@ export async function verifyRailDistrict(
     !player ||
     player.control !== "User" ||
     player.color !== 2 ||
+    player.aiName !== "Terr" ||
     !opponent ||
     opponent.control !== "Computer" ||
+    opponent.aiName !== "Terr" ||
     opponent.color !== 1
   )
     throw Error("WORLD_DISTRICT_PLAYER_COLOR_READBACK");

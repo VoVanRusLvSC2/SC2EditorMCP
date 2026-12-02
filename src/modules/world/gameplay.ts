@@ -473,6 +473,9 @@ export function freightDispatchMission(
         event("TriggerAddEventMapInit"),
         hostile(1, 2),
         hostile(2, 1),
+        ...[1, 2].map((player) =>
+          action("PlayerSetRace", { player: int(player), race: { kind: "gamelink", domain: "Race", id: "Terr" } }),
+        ),
         ...[
           [1, 2],
           [2, 1],

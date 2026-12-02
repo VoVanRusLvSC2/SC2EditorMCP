@@ -67,7 +67,7 @@ import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkin
 import { freightDispatchMission, assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, templeAssaultTriggers, worldTriggers, type TempleAssaultBinding } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 185;
+const generatorVersion = 186;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -1078,11 +1078,11 @@ export class WorldWorkspace {
       const operations: SettingsOperation[] = [
         { op: "player.slots", count: starts.length + Number(computer), disableComputerPlayers: false },
         { op: "starts.register", objectIds: starts },
-        ...(computer ? [{op:"player.set" as const,playerId:starts.length+1,patch:{control:"Computer" as const,...(spec.districtDrainage ? {color:1} : {})}}] : []),
+        ...(computer ? [{op:"player.set" as const,playerId:starts.length+1,patch:{control:"Computer" as const,...(spec.districtDrainage ? {color:1, aiName:"Terr"} : {})}}] : []),
         ...starts.map((id, i) => ({
           op: "player.set" as const,
           playerId: i + 1,
-          patch: { startLocation: id, ...(spec.districtDrainage ? {color:2} : {}) },
+          patch: { startLocation: id, ...(spec.districtDrainage ? {color:2, aiName:"Terr"} : {}) },
         })),
       ];
       const settingsPlan = await settings.plan({ operations });
