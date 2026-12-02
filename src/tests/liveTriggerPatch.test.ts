@@ -78,6 +78,13 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
     "bind section=conditions itemIndex=1 parameterIndex=1 source=value value=37",
   ].join("\n") });
   assert.equal(mixed.steps.length, 4);
+  const signature = compileTriggerPatch({ ...base, groupHistory: true, script: [
+    "declaration_rename path=FUNCTIONS/Old view=parameter member=Amount name=Score",
+    "declaration_rename path=FUNCTIONS/Old view=return_type name=New",
+    "bind section=conditions itemIndex=1 parameterPath=1 parameterIndex=1 source=value value=41",
+  ].join("\n") });
+  assert.deepEqual(signature.paths, ["FUNCTIONS/New", "FUNCTIONS/Old", "MAIN/Start"]);
+  assert.deepEqual(signature.future, ["FUNCTIONS/New"]);
 });
 
 test("insertion adoption requires an exact finite duration and retained native flags", () => {

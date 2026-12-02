@@ -29,6 +29,8 @@ function nativeTransitions(step: Step, before: Graph, after: Graph, receipt: Arg
     return [{ label: "New Condition", graph: after }];
   if (step.command === "bind" && receipt.nativeBindingVerified === true && receipt.parameterGraphVerified === true)
     return [{ label: "Modify Parameters", graph: after }];
+  if (step.command === "declaration_rename" && receipt.nativeRenameVerified === true && receipt.topologyPreserved === true)
+    return [{ label: "Modify Elements", graph: after }];
   if (step.command === "new_declaration" && step.args.kind === "function" && receipt.nativeTreeVerified === true) {
     const { initialLabel, rootIndex } = creation.parse(receipt.nativeCreation);
     const row = after.root[rootIndex];

@@ -159,6 +159,7 @@ export const section = (s: Step): string =>
 export function supportsTriggerGroupHistory(step: Step) {
   return step.command === "append_condition" ||
     (step.command === "new_declaration" && step.args.kind === "function") ||
+    (step.command === "declaration_rename" && ["parameter", "return_type"].includes(String(step.args.view))) ||
     (step.command === "bind" && step.args.type === undefined &&
       (step.args.source === "preset" || step.args.source === "value"));
 }
@@ -245,8 +246,11 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
       ["trigger", "function", "action_definition"].includes(String(args.kind))
     )
       future.add(args.path + "/" + args.name);
-    if (command === "declaration_rename" && args.view === "return_type")
-      future.add(String(args.path).split("/").slice(0, -1).concat(String(args.name)).join("/"));
+    if (command === "declaration_rename" && args.view === "return_type") {
+      const renamed = String(args.path).split("/").slice(0, -1).concat(String(args.name)).join("/");
+      future.add(renamed);
+      if (a.groupHistory) paths.add(renamed);
+    }
     steps.push(step);
   }
   if (paths.size > 16) throw Error("LIVE_TRIGGER_PATCH_OWNER_BOUND");

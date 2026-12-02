@@ -118,6 +118,17 @@ Save in the same archive, the global and local declarations were
 `int[6][8][3][4]` and `int[6][8]`. The displayed sizes were highest indices.
 All four archived Data files matched the original fixture byte for byte.
 
+A 98745 signature test bound an existing Comparison to a function and set the
+nested call argument to 37. Native parameter and function renames preserved the
+Return reference, the caller and its argument. Same-file Save generated the
+renamed `Integer` signature, `return lp_score` and the call at `(37)`. Both
+TriggerStrings name keys retained their original IDs. The four Data files
+matched the input fixture byte for byte. This verifies the exercised call and
+both declaration identities.
+One Ctrl+Z and one Ctrl+Y also verified a grouped function rename, parameter
+rename and nested call-argument edit in this saved fixture while it was open.
+The original argument 37 returned on Undo and changed back to 41 on Redo.
+
 The 98745 relay fixture imported six reusable typed definitions directly in the
 current map, with a periodic custom Event and a named-signal Event. Original
 re-export, Save, same-file Undo and Redo, original compilation after reopen and

@@ -53,8 +53,9 @@ guards and retains a shared cursor. `saveOnComplete=true` saves the same file on
 without pending validation. Recover a pending patch by patchId, preserving any
 distinct nativePendingId for its own recovery tool. Never repeat a whole script
 because a reply or observation was lost. See `docs/LIVE_TRIGGER_PATCH.md`.
-For unsaved patches of conditions, function creation and preset, numeric or
-Boolean bindings, `groupHistory=true` enables Ctrl+Z and Ctrl+Y in the same MCP session.
+For unsaved patches of conditions, function creation, function and parameter
+renames, and preset, numeric or Boolean bindings, `groupHistory=true` enables
+Ctrl+Z and Ctrl+Y in the same MCP session.
 Observe the native history cursor with `patch_history`.
 Inspect the returned native graph verification and preserve uncertain results
 without repeating import. Unit/Actor inspection and conversion guides below are

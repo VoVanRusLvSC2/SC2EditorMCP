@@ -79,9 +79,11 @@ and remain unvalidated. Each original handler still owns its native history entr
 ## Grouped keyboard history for condition insertions
 
 Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
-`append_condition`, `new_declaration kind=function`, and `bind` for presets and
-numeric or Boolean literals using the parameter's current type. The same patch can mix these
-commands and target more than one existing branch. Once `groupedHistory.status`
+`append_condition`, `new_declaration kind=function`, `declaration_rename` for a
+function or its parameter, and `bind` for presets and numeric or Boolean literals
+using the parameter's current type. These commands can share one patch across
+multiple existing branches. A grouped function rename watches both its old and
+new paths. Once `groupedHistory.status`
 is `armed`, use Ctrl+Z in the Trigger Editor for the whole patch and Ctrl+Y to
 restore it. The adapter verifies the watched graph after every native action.
 A named function uses two history entries, creation and naming. The history
@@ -105,6 +107,9 @@ verified five native history entries.
 Another 98745 check switched an existing function Return from `True` to `False`
 and appended an And in a different trigger. One Ctrl+Z and one Ctrl+Y verified
 both changes in the open map.
+Another packet renamed an existing function and its parameter, then changed an
+argument inside the function call from 37 to 41. Each shortcut verified all
+three native entries and restored the corresponding labels and argument value.
 
 The binding lives in the same MCP session and document. Other editor input or
 an intervening command can release it. Keep focus in the Trigger Editor's tree
