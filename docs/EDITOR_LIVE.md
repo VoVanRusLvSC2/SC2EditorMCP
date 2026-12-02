@@ -1161,9 +1161,14 @@ Ability command through MCP Undo and Redo. Native Save writes the first
 layout and button without their explicit zero indices. MCP recognizes that
 form when confirming Save or recovering its receipt, with other card values
 and catalog content checked against the saved archive.
-In an owned game run, its visible command cell accepted the native click and
-the command panel switched to target selection. A separate order did not
-produce the expected damage in this fixture.
+For a new Unit that should inherit a working stock configuration, the
+verified group set its parent to `Marine` with `object.setParent`, removed its
+redundant local `Race` with `field.remove`, and suppressed the inherited weapon
+with a removed `WeaponArray[0]` entry. Ctrl+Z and Ctrl+Y moved those Unit edits
+together. Native Save retained the parent, the linked Ability and the command
+card. In the owned game, the visible command cell accepted a native click and
+entered target selection. A separate normal order for the same Ability reduced
+the target's life from 400 to 388.
 
 `apply=false` prepares every candidate. `apply=true` applies the verified
 edits through the original XML controls while holding one process lease.
