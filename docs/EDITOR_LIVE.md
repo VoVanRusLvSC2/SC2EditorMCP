@@ -779,7 +779,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 
 | Component | Available application | Remaining boundary |
 | --- | --- | --- |
-| Data | One current map-local XML dataspace through existing MCP recipes; guarded Unit scalars | First local Unit, additional localized/import components and general scalar selection are not qualified |
+| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files; guarded Unit scalars; original Add Unit and Add Damage Effect; linked Ability, Effect and Actor creation and history | Additional first-entry types, existing-record deletion across catalogs and additional catalog types remain to be qualified |
 | Objects | Native filtered-palette Doodad/Unit creation; duplication, coordinates/names and bounded original Clear | Direct deletion checks visible properties in layers up to 32 objects, but does not inspect GUI, Galaxy or other references; whole-document object serialization preservation remains unresolved |
 | Save | Original File > Save, same archive, related module captions/XML buffers and stable disk checks | Native errors, pending inline edits, dialogs and unknown outcomes must be retained |
 | Terrain | Existing offline authoring remains available | No current-document component application provider |
@@ -933,6 +933,14 @@ range and saved it through the native XML commit path. The stable archive
 comparison uses the corresponding catalog component before acknowledging a
 saved buffer.
 
+On 98745, `domain=Abil` and `domain=Actor` also accept exact map-local IDs.
+When the selected domain opens a different XML view, MCP can use a supported
+saved catalog file to locate the owning dataspace. It then verifies the
+requested entry in a fresh native XML read. For this case the response returns
+the requested object as `requestedAnchor` and the selected local entry as
+`anchor`. This lookup has been exercised after a native Save. Use the existing
+shared anchor for a newly authored group before its first Save.
+
 `live.data.create_unit` adds a standard `CUnit` directly through the 98745
 Data Editor. Use the clean current archive SHA-256 and a unique `unit.id`,
 `unit.name`, and `unit.race` (`Terran`, `Protoss`, `Zerg`, or `Neutral`).
@@ -948,11 +956,190 @@ the original Add Effect dialog. Supply the clean current archive SHA-256,
 selects the standard Damage parent. Save separately. Use the resulting
 map-local ID as an anchor for later field editing with `live.data.author`.
 
-`live.data.append_xml` exposes the existing add-only XML commit path for 1–64 new
-entries in one `live.data.read` snapshot. Replacements/duplicate domain+ID entries
-refuse. It requires an existing local catalog anchor and preserves snapshot, archive
-and pending-input guards. Native XML readback is not complete Data validation;
-use the existing typed recipes for common mechanics and save separately.
+`live.data.create_entry` creates a targeted Ability (`CAbilEffectTarget`) or
+a model Actor (`CActorModel`) through the original 98745 Add dialog. Supply
+the current archive SHA-256 and `entry.type`, `entry.id`, and `entry.name`.
+It checks All Data for a duplicate and confirms the local source after Add.
+Use the returned `dataWindowId` to inspect and invoke native Add Object history.
+The 98745 fixture verified Undo and Redo for each first entry before saving.
+One original Save created `AbilData.xml` and `ActorData.xml` in the same frame.
+An Add receipt with `unsavedAnchor=true` also lets `live.data.author_group`
+use the new local ID in the same Data window before Save, even when its catalog
+file is absent from the archive. This is available for the supported original
+Unit, Damage Effect, Ability and Actor Add commands. The provider verifies
+the exact native class and ID in the current XML. An unconfirmed Add cannot
+supply an unsaved anchor.
+The 98745 fixture started without `AbilData.xml`, `EffectData.xml` and
+`ActorData.xml`. The first Adds, MCP reconnect, linked configuration, Undo
+and Redo all completed before the archive changed. Original Save retained
+the three catalogs and linked fields, and MCP still offered group history.
+In the game the saved ability dealt 13 damage and registered the exact Actor.
+The Add actions and the subsequent configuration group have separate history.
+In that frame a subsequent group wired the first Ability to the first Damage
+Effect and the first Actor to the Effect's Start event. Group Undo and Redo
+passed before Save. The saved files retained the links, damage amount and
+Actor model. Original Save omitted the explicit `Kind=Spell` field while the
+current XML view retained it. In this case MCP verified the same-process
+Save receipt and exact live XML, then Undo and Redo passed after Save.
+Another group attached the Ability to a test Unit in that same open map.
+In the game the saved ability dealt 13 damage and the engine reported the
+exact impact Actor. Its rendered appearance was not tested.
+
+Existing in-memory Data authoring accepts `data apply operations='[...]'`
+with the structured operations of `data.apply`. The selected XML snapshot
+pins the target file. This supports operations such as adding Actor event
+nodes with the normal XML writer.
+
+`live.data.append_xml` adds 1–64 new entries in one `live.data.read` snapshot.
+Start from an existing local catalog anchor. To create a linked group on 98745,
+supply one `<Catalog>` with the new entries and set `verifyModel=true`.
+The original catalog lists check for duplicate IDs before the commit and
+confirm every new local object afterward. An existing modified XML buffer
+blocks this grouped path.
+
+Use the returned Data window for `live.history`, then `live.undo` or
+`live.redo`. One native Undo removes the linked group. For group Redo on
+98745, MCP reapplies the verified XML through the original Commit XML Changes
+command in the same document. Save separately. Gameplay and effects on screen
+require separate checks.
+
+The 98745 acceptance fixture created a targeted Ability, a Damage Effect and
+a model Actor triggered by that Effect. Native catalog readback verified all
+three after creation and Redo and their absence after Undo. The archive hash
+stayed fixed until native Save. After Save, the saved XML retained both
+references, the open document had no pending XML, and the original Editor
+load and full Galaxy compile passed on a private copy of that saved revision.
+An additional live commit attached the ability to a test Unit. In the saved
+test fixture, one native ability order completed and the enemy Supply Depot
+went from 400 to 391 life. The engine reported a data-bound creation event for
+the exact impact Actor ID. Screen visibility of the model was not checked.
+The same grouped creation workflow also verified new Behavior, Upgrade and
+Validator entries. All six records disappeared together after Undo, returned
+together after Redo and were present in the saved catalog. This case verifies
+creation and history for those catalog identities.
+
+Use `live.data.author verifyModel=true` to apply a typed edit to existing
+records in a clean snapshot and group those records in MCP history. The
+receipt lists changed catalog IDs. It verifies the complete native XML and
+local catalog identities before registering the group. For an edit, both MCP
+history directions use the corresponding verified XML and the native Commit
+XML Changes command. The 98745 test changed Ability range, Effect damage and
+Actor scale together and read back all three fields after both directions.
+Only the selected XML dataspace belongs to the group.
+After the edited group was saved, one in-game cast lowered the target from 400
+to 389 life and produced the exact impact Actor creation event again.
+
+When a typed field introduces a reference outside the captured XML, Live Data
+can confirm that exact domain and ID in the open document's original catalog.
+It reports the observed source in `catalogReferences` and checks the same
+source again before Commit. This lookup requires a clean XML buffer. Parent
+class and inheritance checks still require their catalog definitions. The
+98745 fixture replaced the impact Actor's model with `Marauder` from
+`Liberty.SC2Mod`, grouped it with two numeric edits and verified Undo, Redo
+and native Save. The saved ability then dealt 12 damage in the game and
+produced the exact impact Actor creation event.
+
+A separate 98745 test committed Effect damage in `EffectData.xml` and Weapon
+range in `WeaponData.xml` with two Live Data calls. Both edits remained
+readable in the same open document before the archive changed, and one native
+Save persisted both files.
+
+Use `live.data.author_group` for one MCP history action across one to four
+distinct standard catalog files. Supply the original open map and window, and one
+existing map-local anchor with a compact Data script or add-only `<Catalog>`
+XML for each file. The supplied order allows an Effect to be created before
+a new Ability or Actor links to it.
+With an existing `object`, `catalog=true` uses the full map-local Data Source
+view for the domain's standard file. MCP verifies the complete live XML against
+the retained history or saved file and checks that it contains the named object.
+For an empty map-local Ability, Effect or Actor catalog use `catalog=true`
+with `domain` and add-only `xml`. Omit `object`. The original XML view is
+bound to the map's own Data Source and must be empty before preparation.
+This form records the first creations themselves in the group. Undo can
+restore the empty views and Redo can recreate the entries without Add dialogs.
+The 98745 fixture verified that one Undo removed the first Ability, Effect and
+Actor from the original Data catalog lists. One Redo restored all three.
+The archive stayed unchanged until native Save, which wrote all three files.
+The saved ability dealt 13 damage in the game and the engine reported its
+exact impact Actor after a separate group attached the ability to a test Unit.
+`apply=false` prepares every candidate. `apply=true` applies the verified
+edits through the original XML controls while holding one process lease.
+Use the returned Data window for `live.history`, `live.undo` and `live.redo`.
+The history retains up to 32 consecutive Data groups in the same window,
+including across MCP reconnects. A successful new group after Undo replaces
+the redo branch. Rolling back an interrupted new group preserves that branch.
+`live.data.author` and `live.data.append_xml` with `verifyModel=true` join the
+same history when the physical catalog file can be confirmed. They return a
+group ID and the Undo and Redo depths. Commits without model verification use
+the original single-file history.
+Save remains separate. After a Save the history remains available when all
+affected archived files match the verified position in the history. When a
+confirmed Save from the same Editor process rewrites the catalog, history can
+continue if the original live XML still matches exactly and every saved XML
+difference matches a supported rewrite. `savedCatalogOmissions` names files
+with simple scalar omissions. `savedCommandCardNormalizations` names files
+where Save expanded one explicitly indexed command on a Unit's first card
+into unchanged command fields preceded by default empty buttons. These fields
+report how the archive was written. They do not establish reopened values or
+the effective index of an inherited button.
+
+A 98745 fixture verified one history containing a standalone damage change,
+a two-file damage and range group, and a standalone ability addition. Three
+MCP Undo calls and three Redo calls moved the changes in order, through an
+intermediate native Save and MCP reconnect. Switching catalogs for readback
+preserved the history and required exact ownership of the committed buffer.
+
+If a native acknowledgement is interrupted, `live.history` returns the pending
+group ID. Call `live.data.group_recover` with that ID and `restore=before` or
+`restore=after`. The provider verifies the current XML and catalog identities
+and submits only the changes still needed. Unrecognized or pending manual XML
+blocks recovery. The 98745 fixture verified grouped Undo and Redo for the
+Effect and Weapon files before and after original Save. This is MCP history
+over the native commits.
+Another 98745 run created a targeted Ability, a Damage Effect and an impact
+Actor in separate `AbilData.xml`, `EffectData.xml` and `ActorData.xml`
+files in the same open map. One MCP Undo removed all three native identities,
+one Redo restored them, and original Save retained both Effect references in
+their respective files.
+A test Unit later used this saved three-file ability in the game. The target
+went from 400 to 383 life, and the engine reported creation of the exact
+impact Actor. The appearance of that Actor on screen remains unverified.
+
+The 98745 balance fixture applied two groups to the same Effect and Weapon
+files. After Undo of the second group it saved the intermediate values and
+reconnected MCP. The first group could then be undone, and both groups could
+be redone in order. The original Editor window remained open for every step.
+
+A 98745 hero fixture added a Unit, its Actor, a targeted Ability, a timed
+Behavior and its Effects to an existing shared XML dataspace in the current
+map. The original Data model confirmed the new identities. One MCP Undo
+removed the hero and Behavior, one Redo restored the complete group, and
+the original Editor saved it without reopening the map. In the game, the
+saved hero moved and cast the new ability. Its timed Behavior dealt seven
+damage once per game second for three ticks. The engine reported the exact
+impact Actor. The captured frame did not establish its appearance.
+Another run saved the hero first, then used the retained MCP history in the
+same Data window. Undo removed the linked records, and Redo restored their
+original identities. Both steps left the archive unchanged until another
+native Save. The first Save rewrote the button array and omitted two simple
+fields, which were reported in the history receipt.
+
+An isolated 98745 test saved and played the same hero across `UnitData.xml`,
+`AbilData.xml`, `EffectData.xml` and `ActorData.xml`. Repeated tests also
+exposed editor exits when direct XML added, removed or restored the Unit ID.
+MCP rejects those identity changes before any group file changes. Use a
+verified shared XML dataspace for a linked hero, or the original Add Unit
+for standalone creation. Existing Unit fields remain editable.
+
+A grouped edit may name an object by its catalog domain even when a different
+catalog file contains it. For example, `domain=Unit` and `object=LiveFieldWarden`
+select the map's `EffectData.xml` in this fixture. Use a class-qualified script
+selector such as `id=CUnit:LiveFieldWarden` when the actor shares that ID.
+The provider resolves the physical file from the verified current group history
+or the saved catalog, then confirms both identities in the original XML view.
+One group accepts a physical file once, including when two anchors refer to it.
+The 98745 fixture verified a hero LifeMax edit through Undo, Redo and original
+Save. It also created a new Ability and edited its range by ID before any Save.
 
 For new self-contained GUI systems prefer `live.trigger.create` with an inline
 typed `plan` (one existing trigger request or a batch). It accepts the current

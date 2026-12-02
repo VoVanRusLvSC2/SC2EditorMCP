@@ -9,11 +9,12 @@ import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import { withEditorLease } from "./editorLease.js";
 import { acknowledgeSavedUiBuffers } from "./savedUiBuffer.js";
 import { acknowledgeSavedDataBuffers } from "./savedDataBuffer.js";
+import { rememberNativeDataAnchor } from "./dataGroupJournal.js";
 import { savedMidnightRgb } from "./savedLighting.js";
 import { readDocumentState } from "./documentState.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
 import { beginSavedRevision, finishSavedRevision, pendingSavedRevisions, recoverSavedRevision } from "./refreshHistory.js";
-import { ComponentTransfer, liveCameraPosePatch, liveCircleGeometry, liveCreateDamageEffect, liveCreateUnitData, liveDiamondGeometry, liveLightingRgb, liveMapOptionPatch, livePlayerControl, liveRectangleBounds, liveRegionCreateShape, liveRegionShapePatch } from "./componentTransfer.js";
+import { ComponentTransfer, liveCameraPosePatch, liveCircleGeometry, liveCreateDamageEffect, liveCreateTypedData, liveCreateUnitData, liveDiamondGeometry, liveLightingRgb, liveMapOptionPatch, livePlayerControl, liveRectangleBounds, liveRegionCreateShape, liveRegionShapePatch } from "./componentTransfer.js";
 import { readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { MapInfoDocument } from "../map/mapInfo.js";
 
@@ -82,6 +83,10 @@ export const documentCreateDataUnitSchema = documentRegionListSchema.extend({
 export const documentCreateDamageEffectSchema = documentRegionListSchema.extend({
   expectedSha256: documentSaveSchema.shape.expectedSha256,
   effect: liveCreateDamageEffect,
+}).strict();
+export const documentCreateTypedDataSchema = documentRegionListSchema.extend({
+  expectedSha256: documentSaveSchema.shape.expectedSha256,
+  entry: liveCreateTypedData,
 }).strict();
 const cameraDocumentTarget = documentTargetSchema.extend({
   archive: documentTargetSchema.shape.archive.refine(value => /\.SC2Map$/i.test(value), "Cameras require the current map archive"),
@@ -283,13 +288,34 @@ export class LiveDocument {
   }
   async addDataUnit(input: z.infer<typeof documentCreateDataUnitSchema>) {
     const args = documentCreateDataUnitSchema.parse(input);
-    return this.componentEdit({ ...args, patch: args.unit }, (transfer, window, scope) =>
-      transfer.addDataUnit(window, path.basename(scope.archive), scope.guardArchive, args.unit), false, "Data");
+    return this.componentEdit({ ...args, patch: args.unit }, async (transfer, window, scope) =>
+      this.trackDataAdd(await transfer.addDataUnit(window, path.basename(scope.archive), scope.guardArchive, args.unit),
+        window, scope, args.expectedSha256, { object: args.unit.id, type: "CUnit" }), false, "Data");
   }
   async addDamageEffect(input: z.infer<typeof documentCreateDamageEffectSchema>) {
     const args = documentCreateDamageEffectSchema.parse(input);
-    return this.componentEdit({ ...args, patch: args.effect }, (transfer, window, scope) =>
-      transfer.addDamageEffect(window, path.basename(scope.archive), scope.guardArchive, args.effect), false, "Data");
+    return this.componentEdit({ ...args, patch: args.effect }, async (transfer, window, scope) =>
+      this.trackDataAdd(await transfer.addDamageEffect(window, path.basename(scope.archive), scope.guardArchive, args.effect),
+        window, scope, args.expectedSha256, { object: args.effect.id, type: "CEffectDamage" }), false, "Data");
+  }
+  async addTypedData(input: z.infer<typeof documentCreateTypedDataSchema>) {
+    const args = documentCreateTypedDataSchema.parse(input);
+    return this.componentEdit({ ...args, patch: args.entry }, async (transfer, window, scope) =>
+      this.trackDataAdd(await transfer.addTypedData(window, path.basename(scope.archive), scope.guardArchive, args.entry),
+        window, scope, args.expectedSha256, { object: args.entry.id, type: args.entry.type }), true, "Data");
+  }
+  private async trackDataAdd<T extends { status: string }>(result: T, window: EditorWindow,
+    scope: { archive: string; guardArchive: () => Promise<void> }, sha256: string,
+    anchor: Parameters<typeof rememberNativeDataAnchor>[3]) {
+    const receipt = { ...result, dataWindowId: window.windowId };
+    if (result.status !== "applied") return receipt;
+    try {
+      await scope.guardArchive();
+      await rememberNativeDataAnchor(window, scope.archive, sha256, anchor);
+      return { ...receipt, unsavedAnchor: true };
+    } catch (error) {
+      return { ...receipt, unsavedAnchor: false, anchorError: String(error) };
+    }
   }
   private async guardRegionShape(archive: string, shape: z.infer<typeof liveRegionCreateShape>) {
     const map = new MapInfoDocument(await readArchiveEntry(archive, "MapInfo"));
@@ -406,7 +432,7 @@ export class LiveDocument {
       return withEditorLease(window, async () => {
         const latest = await this.window(target, window);
         let state = await readDocumentState(this.desktop, latest, target.archive);
-        if (latest.enabled && !state.documentDirty && !state.dialogPresent && !state.pendingInput && state.pendingXmlBuffers) {
+        if (latest.enabled && !state.dialogPresent && !state.pendingInput && state.pendingXmlBuffers) {
           await this.savedBuffers(latest, target.archive, archive.sha256);
           state = await readDocumentState(this.desktop, latest, target.archive);
         }
@@ -471,7 +497,8 @@ export class LiveDocument {
         const boundary = { ...target, direction, action: action.label, copiesCreated: 0, reopensMap: false,
           saved: false, retryMutation: false };
         try {
-          const submitted = z.object({ submitted: z.literal(true), responded: z.boolean(), action: z.string() }).parse(
+          const submitted = z.object({ submitted: z.literal(true), responded: z.boolean(), action: z.string(),
+            modelXmlVerified: z.boolean().optional() }).parse(
             await this.desktop.command(current, direction === "undo" ? 98 : 99, { expected: before.fingerprint }),
           );
           if (submitted.action !== action.label) throw Error("LIVE_HISTORY_ACTION_UNCERTAIN");
@@ -499,7 +526,8 @@ export class LiveDocument {
                  after.documentDirty !== before.documentDirty)) {
               if ((await this.archive(archive)).sha256 !== sha256) throw Error("LIVE_HISTORY_ARCHIVE_AFTER_SUBMISSION");
               return { ...boundary, before, after, sha256, processId: window.processId,
-                status: direction === "undo" ? "undone" : "redone", verification: "native_menu_transition" };
+                status: direction === "undo" ? "undone" : "redone",
+                verification: submitted.modelXmlVerified ? "native_xml_history_transition" : "native_menu_transition" };
             }
             await this.pause(80);
           }

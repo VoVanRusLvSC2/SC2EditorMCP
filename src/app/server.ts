@@ -132,7 +132,7 @@ export function createProjectServer(project: Project) {
                   throw Error("LIVE_REFRESH_AUTHORING_ONLY");
               return runMcpBatch(steps, tools, {});
             },
-            authorData: async (script, file) => {
+            authorData: async (script, file, resolveReferences) => {
               const tools = new Map(
                 [...registry.batchTools].filter(
                   ([name]) => name.startsWith("data.") || name === "modkit.save",
@@ -147,7 +147,12 @@ export function createProjectServer(project: Project) {
                 if (step.args.file !== undefined && step.args.file !== file)
                   throw Error("LIVE_DATA_SINGLE_DATASPACE_REQUIRED");
               }
-              return runMcpBatch(steps, tools, {});
+              child.data.authoringReferenceResolver = resolveReferences;
+              try {
+                return await runMcpBatch(steps, tools, {});
+              } finally {
+                child.data.authoringReferenceResolver = undefined;
+              }
             },
             authorUi: async (script, file) => {
               const tools = new Map(

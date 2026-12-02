@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import * as z from "zod/v4";
-import { readArchiveEntry } from "../../archive/archiveAdapter.js";
+import { inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { documentDirty, type EditorWindow } from "./desktop.js";
-import { dataXmlSignature, liveDataAnchorDomain } from "./dataXml.js";
+import { dataXmlSignature, isEmptyDataCatalog, liveDataAnchorDomain } from "./dataXml.js";
 import { liveFileDigest } from "./identity.js";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import { transferDirectory } from "./transferDirectory.js";
@@ -21,18 +21,24 @@ export async function acknowledgeSavedDataBuffers(
   for (const window of await desktop.windows()) {
     if (
       window.processId !== terrain.processId || window.processStart !== terrain.processStart ||
-      !window.enabled || !window.title.startsWith("Data - [") || documentDirty(window) ||
+      !window.enabled || !window.title.startsWith("Data - [") ||
       !(await currentDocumentMatches(desktop, window, archive))
     ) continue;
-    const { unit, domain } = z.object({ unit: z.string(), domain: liveDataAnchorDomain.default("Unit") }).parse(
+    const { unit, domain, grouped, catalog } = z.object({
+      unit: z.string(), domain: liveDataAnchorDomain.default("Unit"), grouped: z.boolean().default(false),
+      catalog: z.boolean().default(false),
+    }).parse(
       await desktop.command(window, 40, { field: "persisted_status" }),
     );
-    if (!/^[A-Za-z_][A-Za-z0-9_]{0,126}$/.test(unit)) continue;
+    if (!(catalog ? unit === path.basename(archive) : /^[A-Za-z_][A-Za-z0-9_]{0,126}$/.test(unit)) ||
+        (documentDirty(window) && !grouped)) continue;
 
     const token = randomUUID();
     const snapshot = z.object({
       snapshotExported: z.literal(true), fingerprint: z.string(), bytes: z.number().int().positive().max(1024 ** 2),
-    }).parse(await desktop.command(window, 40, { unit, value: domain, token }));
+    }).parse(await desktop.command(window, 40, {
+      unit, value: domain, token, ...(grouped ? { field: "persisted_export" } : {}),
+    }));
     const file = path.join(await transferDirectory(desktop, window, "data"), token + ".xml");
     try {
       const stat = await fs.lstat(file);
@@ -40,8 +46,11 @@ export async function acknowledgeSavedDataBuffers(
         throw Error("LIVE_DATA_SAVED_SNAPSHOT_INVALID");
       const source = await fs.readFile(file, "utf8");
       if ((await liveFileDigest(archive)) !== expectedSha256) throw Error("LIVE_DATA_SAVED_ARCHIVE_CHANGED");
-      const saved = await readArchiveEntry(archive, `Base.SC2Data/GameData/${domain}Data.xml`);
-      if (dataXmlSignature(source) !== dataXmlSignature(saved.toString("utf8"))) {
+      const component = `Base.SC2Data/GameData/${domain}Data.xml`;
+      const absent = catalog && isEmptyDataCatalog(source) && !(await inspectArchive(archive)).entries.some(entry =>
+        !entry.internal && entry.locale === 0 && entry.name.replaceAll("\\", "/").toLowerCase() === component.toLowerCase());
+      const saved = absent ? "<Catalog/>" : (await readArchiveEntry(archive, component)).toString("utf8");
+      if (dataXmlSignature(source) !== dataXmlSignature(saved)) {
         results.push({ unit, status: "preserved_unmatched_saved_catalog" });
         continue;
       }

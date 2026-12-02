@@ -8,6 +8,10 @@ import {nativeClassInstanceFinding} from './nativeClasses.js';
 import {CatalogObjectIndex} from './catalogIndex.js';
 
 interface RecordView { file:string; layer:'workspace'|'dependency'; engineActive?:boolean; document:DataDocument }
+export interface DataAuthoringReference { domain: string; id: string }
+export type DataAuthoringReferenceResolver = (
+  missing: readonly DataAuthoringReference[],
+) => Promise<readonly DataAuthoringReference[]>;
 export interface DataAuthoringVerdict {
   status:'VERIFIED_STATIC'|'REJECTED'|'INCOMPLETE';
   accepted:boolean;
@@ -20,7 +24,14 @@ export interface DataAuthoringVerdict {
 
 const key=(o:DataObject)=>`${o.ctype}\0${o.id ?? ''}`;
 const pathOf=(o:DataObject,field?:DataField)=>`${o.ctype}:${o.id ?? '<default>'}${field?'.'+field.path:''}`;
-const diagnostic=(code:string,message:string,file:string,path:string,level:DataDiagnostic['level']='L4'):DataDiagnostic=>({code,message,file,path,level,severity:'error'});
+const diagnostic = (
+  code: string,
+  message: string,
+  file: string,
+  path: string,
+  level: DataDiagnostic["level"] = "L4",
+  reference?: DataDiagnostic["reference"],
+): DataDiagnostic => ({ code, message, file, path, level, severity: "error", ...(reference ? { reference } : {}) });
 const fieldIdentity=(field:DataField,index:number)=>`${field.name}\0${field.index ?? ''}\0${field.ordinal ?? index}`;
 const changed=(field:DataField,old?:DataField)=>!old||field.value!==old.value||field.link!==old.link||JSON.stringify(field.attrs)!==JSON.stringify(old.attrs);
 
@@ -124,20 +135,36 @@ export function validateDataAuthoring(file:string,before:DataDocument,after:Data
         const value=object.attrs[name],domain=/^C[A-Za-z]+Link$/.test(type)?dataDomainFromType(type):undefined;
         if(!domain||!value||value===old?.attrs[name])continue;
         if(value.includes('##'))diagnostics.push(diagnostic('DATA_AUTHOR_REFERENCE_DYNAMIC',`Cannot resolve authored token '${name}'`,file,pathOf(object)+'@'+name,'L3'));
-        else if(!external.get(domain)?.has(value)&&!indexed.activeMatches(domain,value).length)diagnostics.push(diagnostic(incomplete?'DATA_AUTHOR_REFERENCE_SCOPE_INCOMPLETE':'DATA_AUTHOR_REFERENCE_MISSING',`Authored ${domain} token '${name}' reference '${value}' does not resolve in the active catalog`,file,pathOf(object)+'@'+name,'L3'));
+        else if (!external.get(domain)?.has(value) && !indexed.activeMatches(domain, value).length) {
+          diagnostics.push(diagnostic(
+            incomplete ? "DATA_AUTHOR_REFERENCE_SCOPE_INCOMPLETE" : "DATA_AUTHOR_REFERENCE_MISSING",
+            `Authored ${domain} token '${name}' reference '${value}' does not resolve in the active catalog`,
+            file, pathOf(object) + "@" + name, "L3", { kind: domain, value },
+          ));
+        }
       }
     }
     validateFields(object.fields,old?.fields??[],object.ctype,file,object,diagnostics);
   }
   const oldRefs=new Set(before.references().map(r=>`${r.object}\0${r.path}\0${r.carrier}\0${r.value}`));
-  const missing:DataReference[]=[];
+  const missing: Array<DataReference & { targetDomain: string }> = [];
   for(const ref of after.references()){
     if(oldRefs.has(`${ref.object}\0${ref.path}\0${ref.carrier}\0${ref.value}`)||!ref.value)continue;
     if(!ref.targetDomain){diagnostics.push(diagnostic('DATA_AUTHOR_REFERENCE_DOMAIN_UNKNOWN',`Authored ${ref.carrier} reference '${ref.value}' has no proven target domain`,file,ref.path,'L3'));continue;}
     if(ref.resolution==='unknown'){diagnostics.push(diagnostic('DATA_AUTHOR_REFERENCE_DYNAMIC',`Cannot resolve authored reference '${ref.rawExpression??ref.value}'`,file,ref.path,'L3'));continue;}
-    if(!external.get(ref.targetDomain)?.has(ref.value)&&!indexed.activeMatches(ref.targetDomain,ref.value).length)missing.push({...ref,file});
+    const confirmedIdentity = ref.carrier !== "parent" && external.get(ref.targetDomain)?.has(ref.value);
+    if (!confirmedIdentity && !indexed.activeMatches(ref.targetDomain, ref.value).length)
+      missing.push({ ...ref, file, targetDomain: ref.targetDomain });
   }
-  for(const ref of missing)diagnostics.push(diagnostic(incomplete?'DATA_AUTHOR_REFERENCE_SCOPE_INCOMPLETE':'DATA_AUTHOR_REFERENCE_MISSING',`Authored ${ref.targetDomain} reference '${ref.value}' does not resolve in the active catalog${incomplete?' (catalog scope incomplete)':''}`,file,ref.path,'L3'));
+  for (const ref of missing) {
+    // Inheritance still needs the actual parent class and its fields.
+    const identity = ref.carrier === "parent" ? undefined : { kind: ref.targetDomain, value: ref.value };
+    diagnostics.push(diagnostic(
+      incomplete ? "DATA_AUTHOR_REFERENCE_SCOPE_INCOMPLETE" : "DATA_AUTHOR_REFERENCE_MISSING",
+      `Authored ${ref.targetDomain} reference '${ref.value}' does not resolve in the active catalog${incomplete ? " (catalog scope incomplete)" : ""}`,
+      file, ref.path, "L3", identity,
+    ));
+  }
   const accepted=diagnostics.length===0;
   return {parse:'PASS',completeness:incomplete?'INCOMPLETE':'COMPLETE',executionPolicy:'STRICT',status:accepted?(incomplete?'INCOMPLETE':'VERIFIED_STATIC'):incomplete&&diagnostics.every(d=>d.code==='DATA_AUTHOR_REFERENCE_SCOPE_INCOMPLETE')?'INCOMPLETE':'REJECTED',accepted,staticValidation:accepted?'PASS':incomplete?'INCOMPLETE':'FAIL',editor:'NOT_RUN',runtime:'NOT_RUN',diagnostics,scope:'XSD declarations and typed references in the active loaded catalog; Editor and runtime not executed'};
 }

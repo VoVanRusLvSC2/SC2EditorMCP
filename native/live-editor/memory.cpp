@@ -471,7 +471,8 @@ static void CurrentHistoryMenu(LiveDataRequest* request, HWND root) {
        !(GetWindowLongPtrW(input.hwndFocus, GWL_STYLE) & ES_READONLY) &&
        (GetDlgCtrlID(input.hwndFocus) == 65535 || SendMessageW(input.hwndFocus, EM_GETMODIFY, 0, 0))) ||
       (focusClass == L"Scintilla" && !SendMessageW(input.hwndFocus, 2140, 0, 0) &&
-       SendMessageW(input.hwndFocus, 2159, 0, 0))) {
+       SendMessageW(input.hwndFocus, 2159, 0, 0) &&
+       (stateOnly || DataXmlOwnedHistorySide(root, input.hwndFocus).empty()))) {
     Fail(request, L"LIVE_HISTORY_NATIVE_INPUT_PRESENT");
     return;
   }
@@ -735,11 +736,10 @@ static void Execute(LiveDataRequest *b, HWND root) {
     // SetForegroundWindow or inject input into the foreground application.
     SetActiveWindow(root);
     bool refresh = false;
-    auto type = Control(root, 21, L"ComboBox");
     const std::wstring domain = b->value[0] ? b->value : L"Unit";
     const auto menu = DataXmlDomainMenu(domain, currentData);
     if (!menu) { Fail(b, L"LIVE_DATA_XML_DOMAIN_UNSUPPORTED"); return; }
-    if (((!type || Text(type) != domain) && !Invoke(root, menu, false, &refresh)) ||
+    if ((!DataXmlDomainSelected(root, domain) && !Invoke(root, menu, false, &refresh)) ||
         !Invoke(root, L"Table View", true, &refresh) ||
         !Invoke(root, L"View Raw Data", true, &refresh)) {
       b->error = 3;
@@ -1011,6 +1011,7 @@ static LRESULT CALLBACK LiveDataWindow(HWND window, UINT message, WPARAM wp, LPA
       KillTimer(window, deadlineTimer);
     RemovePropW(window, kLiveMemoryMessage);
     RemovePropW(window, kLiveTerrainProfile);
+    liveCommittedXml.erase(window);
     boundWindow = nullptr;
     previousProcedure = nullptr;
     windowProcedures.erase(window);

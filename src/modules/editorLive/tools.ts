@@ -19,7 +19,7 @@ import {
   liveTerrainVisibilitySchema, liveTerrainVisionSchema, liveTerrainWaterSchema,
   liveTerrainWorldPointSchema,
 } from "./terrain.js";
-import { documentCreateDamageEffectSchema, documentCreateDataUnitSchema, documentHistoryActionSchema, documentLightingAmbientSchema, documentMapCameraSchema, documentMapCamerasSchema, documentMapOptionsSchema, documentMapPlayerSchema, documentMapVariantsSchema, documentRegionCircleSchema, documentRegionCreateSchema, documentRegionDiamondSchema, documentRegionListSchema, documentRegionRectangleSchema, documentRegionRenameSchema, documentRegionShapesSchema, documentTargetSchema, documentSaveRecoverySchema, documentSaveSchema } from "./document.js";
+import { documentCreateDamageEffectSchema, documentCreateDataUnitSchema, documentCreateTypedDataSchema, documentHistoryActionSchema, documentLightingAmbientSchema, documentMapCameraSchema, documentMapCamerasSchema, documentMapOptionsSchema, documentMapPlayerSchema, documentMapVariantsSchema, documentRegionCircleSchema, documentRegionCreateSchema, documentRegionDiamondSchema, documentRegionListSchema, documentRegionRectangleSchema, documentRegionRenameSchema, documentRegionShapesSchema, documentTargetSchema, documentSaveRecoverySchema, documentSaveSchema } from "./document.js";
 import { refreshHistoryActionSchema, refreshHistoryTargetSchema } from "./refreshHistory.js";
 import {
   placementWriteSchema,
@@ -30,7 +30,7 @@ import {
   placementPointCreateSchema,
   placementDeleteSchema,
 } from "./placement.js";
-import { dataReadSchema, dataAuthorSchema, dataAppendXmlSchema } from "./dataXml.js";
+import { dataReadSchema, dataAuthorSchema, dataAppendXmlSchema, dataGroupSchema, dataGroupRecoverSchema } from "./dataXml.js";
 import {
   triggerTargetSchema,
   triggerTreeSchema,
@@ -96,7 +96,7 @@ export function registerEditorLiveTools(
     "live.data.append_xml",
     {
       description:
-        "Add 1–64 new Catalog XML entries to one live.data.read snapshot and optionally commit through the same native XML path. Requires an existing local anchor from a supported catalog. Duplicate domain/ID entries, replacements, changed/manual buffers and changed archives refuse. Does not overwrite existing declarations or save the map. XML syntax/native readback do not establish linked Data validity, models or gameplay; prefer existing recipes for common mechanics.",
+        "Add 1–64 new Catalog XML entries to one live.data.read snapshot and optionally make one native XML commit. On Editor 98745, verifyModel=true checks native IDs before commit and reads back every new local object. A confirmed catalog file joins MCP Data history together with author and author_group. Uncommitted manual XML is preserved. Supports entries across catalogs, including Ability, Effect and Actor. Save separately. Native checks do not establish gameplay or visual playback.",
       inputSchema: dataAppendXmlSchema,
     },
     async (a) => result(await live.data.appendXml(a)),
@@ -861,6 +861,10 @@ export function registerEditorLiveTools(
     description: "Create a map-local CEffectDamage through original 98745 Data Add Effect. Supply a new ID, display name and the clean current archive SHA-256. Checks All Data for a duplicate and verifies the new entry's native local source. Save separately. Never replay an uncertain addition.",
     inputSchema: documentCreateDamageEffectSchema,
   }, async (a) => result(await live.document.addDamageEffect(a)));
+  server.registerTool("live.data.create_entry", {
+    description: "Use the original 98745 Add dialog to create a map-local CAbilEffectTarget or CActorModel, including the first entry in its catalog. Supply entry.type, entry.id, entry.name and the current archive SHA-256. Checks All Data for a duplicate and verifies the new local entry. Use dataWindowId for native history. unsavedAnchor=true allows author_group to use the new entry before Save.",
+    inputSchema: documentCreateTypedDataSchema,
+  }, async (a) => result(await live.document.addTypedData(a)));
   server.registerTool("live.placement.cameras", {
     description: "List cameras from the current 98745 map's original Cameras palette. Capture the current native view as one camera with patch.captureView=true, the returned expectedFingerprint and the archive SHA-256. Checks the complete palette before the original Create Camera action. Save separately.",
     inputSchema: documentMapCamerasSchema,
@@ -910,7 +914,7 @@ export function registerEditorLiveTools(
     "live.data.read",
     {
       description:
-        "Snapshot one map-local XML dataspace in the current document. Accepts its Terrain or Data window and resolves the original Data module. Use unit for an existing local Unit, or domain and object for a Unit, Weapon or Effect anchor. Preserves pending typed XML. Unit works on English x64 Editor 5.0.17.98310 and 5.0.17.98745; Weapon and Effect use 5.0.17.98745. Leaves the map open.",
+        "Snapshot one map-local XML dataspace in the current document. Accepts its Terrain or Data window and resolves the original Data module. Use unit for an existing local Unit, or domain and object for a Unit, Weapon, Effect, Abil or Actor anchor. Preserves pending typed XML. Unit supports English x64 Editor 5.0.17.98310 and 5.0.17.98745. Other domains use 5.0.17.98745. Leaves the map open.",
       inputSchema: dataReadSchema,
     },
     async (a) => result(await live.data.read(a)),
@@ -919,11 +923,19 @@ export function registerEditorLiveTools(
     "live.data.author",
     {
       description:
-        "Reuse existing compact MCP Data recipes against a live.data.read snapshot. All data commands target its current XML dataspace; omit file=. Stages a validated catalog in an internal component workspace; no map archive copy. apply=false previews, apply=true commits once through original Commit XML Changes and verifies full native XML. Other component changes, anchor removal, stale/manual edits and cross-document writes refuse. No native Save. Native XML verification alone does not prove animation/model playback.",
+        "Reuse existing compact MCP Data recipes against a live.data.read snapshot. All data commands target its current XML dataspace; omit file=. Stages a validated catalog in an internal component workspace; no map archive copy. apply=false previews, apply=true commits once through original Commit XML Changes and verifies full native XML. When a typed link needs native lookup, a clean buffer and the same exact domain, ID and source are required before commit. On 98745, verifyModel=true checks each changed identity and adds a confirmed catalog file to the same MCP Undo and Redo history as author_group. Other component changes, anchor removal, stale buffers and cross-document writes refuse. No native Save. Native XML verification alone does not prove animation/model playback.",
       inputSchema: dataAuthorSchema,
     },
     async (a) => result(await live.data.author(a)),
   );
+  server.registerTool("live.data.author_group", {
+    description: "Prepare or apply a group over one to four distinct native XML dataspaces in the same open map. Supply a local object anchor plus a Data script or add-only Catalog XML. Add catalog=true to use that domain's verified standard file through the map-local catalog view. For an empty Ability, Effect or Actor catalog, use catalog=true and XML with no object. Use a shared XML dataspace for linked heroes or the original Add Unit for a standalone Unit. Adding or removing a Unit ID through UnitData.xml is blocked. One MCP Undo and Redo cover a verified group. Save separately. If interrupted, inspect or recover without repeating an uncertain commit.",
+    inputSchema: dataGroupSchema,
+  }, async (a) => result(await live.data.authorGroup(a)));
+  server.registerTool("live.data.group_recover", {
+    description: "Recover an interrupted Live Data group in the exact original Data window. Supply its groupId and choose restore=before or after. Reads every current XML dataspace before submitting only the verified changes still needed. Unrecognized or pending manual XML refuses.",
+    inputSchema: dataGroupRecoverSchema,
+  }, async (a) => result(await live.data.groupRecover(a)));
   server.registerTool(
     "live.data.release",
     {
@@ -996,7 +1008,7 @@ export function registerEditorLiveTools(
       inputSchema: documentTargetSchema,
       annotations: { readOnlyHint: true },
     },
-    async (a) => result(await live.document.history(a)),
+    async (a) => result(await live.data.groupHistory(a) ?? await live.document.history(a)),
   );
   server.registerTool(
     "live.refresh.history",
@@ -1013,7 +1025,9 @@ export function registerEditorLiveTools(
       description: "Undo one change. For native Edit > Undo (Ctrl+Z), supply a fresh historyId from live.history. The native stack can include the user's own edits and leaves Save separate. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId. This restores the exact earlier archive and reopens its same path in the same Editor. The current file and clean document are checked before Close.",
       inputSchema: z.union([documentHistoryActionSchema, refreshHistoryActionSchema]),
     },
-    async (a) => result(await ("revisionId" in a ? live.refresh.stepHistory("undo", a) : live.document.stepHistory("undo", a))),
+    async (a) => result("revisionId" in a
+      ? await live.refresh.stepHistory("undo", a)
+      : await live.data.groupStep("undo", a) ?? await live.document.stepHistory("undo", a)),
   );
   server.registerTool(
     "live.redo",
@@ -1021,7 +1035,9 @@ export function registerEditorLiveTools(
       description: "Redo one change. For native Edit > Redo (Ctrl+Y), supply a fresh historyId from live.history. Save stays separate. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId. This restores the exact published archive on its original path and reopens it after checking the current clean document and baseline hash.",
       inputSchema: z.union([documentHistoryActionSchema, refreshHistoryActionSchema]),
     },
-    async (a) => result(await ("revisionId" in a ? live.refresh.stepHistory("redo", a) : live.document.stepHistory("redo", a))),
+    async (a) => result("revisionId" in a
+      ? await live.refresh.stepHistory("redo", a)
+      : await live.data.groupStep("redo", a) ?? await live.document.stepHistory("redo", a)),
   );
   server.registerTool(
     "live.document.status",

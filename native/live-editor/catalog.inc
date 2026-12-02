@@ -4,8 +4,8 @@ struct LiveCatalogView {
   HWND root = nullptr;
   std::wstring token, domain, id, originalSearch, expectedType, originalTypeText,
       originalSourceText;
-  int originalType = -1, originalSource = -1;
-  bool tableChanged = false, rawChanged = false;
+  bool originalTable = false, originalRaw = false;
+  bool lookupTable = false, lookupRaw = false;
 };
 static LiveCatalogView catalogView;
 static bool CatalogChecked(HWND root, const wchar_t *label) {
@@ -21,6 +21,9 @@ static std::wstring CatalogMenu(const std::wstring &display) {
   if (display == L"Ability")
     return L"Abilities";
   return display + L"s";
+}
+static bool CatalogSetView(HWND root, const wchar_t *label, bool checked) {
+  return CatalogChecked(root, label) == checked || Invoke(root, label);
 }
 static bool CatalogViewOwned(HWND root) {
   // Restore only filters we still own. A manual filter change invalidates the
@@ -39,6 +42,28 @@ static void CatalogSearch(HWND edit, const std::wstring &text) {
   SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(text.c_str()));
   SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(edit), EN_CHANGE),
                reinterpret_cast<LPARAM>(edit));
+}
+static bool RestoreCatalogView(HWND root, const LiveCatalogView &saved) {
+  bool restored = true;
+  if (Text(Control(root, 21, L"ComboBox")) == saved.expectedType) {
+    restored = CatalogSetView(root, L"View Raw Data", saved.lookupRaw);
+    restored = CatalogSetView(root, L"Table View", saved.lookupTable) && restored;
+  }
+  if (Text(Control(root, 21, L"ComboBox")) != saved.originalTypeText &&
+      !Invoke(root, CatalogMenu(saved.originalTypeText).c_str()))
+    return false;
+  restored = CatalogSetView(root, L"View Raw Data", saved.originalRaw) && restored;
+  restored = CatalogSetView(root, L"Table View", saved.originalTable) && restored;
+  auto type = Control(root, 21, L"ComboBox"), source = Control(root, 19, L"ComboBox"),
+       search = Control(root, 18, L"Edit");
+  if (!type || !source || !search || Text(type) != saved.originalTypeText)
+    return false;
+  const int index = int(SendMessageW(source, CB_FINDSTRINGEXACT, WPARAM(-1),
+                         reinterpret_cast<LPARAM>(saved.originalSourceText.c_str())));
+  if (index < 0) return false;
+  if (Text(source) != saved.originalSourceText) CatalogCombo(source, index);
+  CatalogSearch(search, saved.originalSearch);
+  return restored;
 }
 static void CatalogExecute(LiveDataRequest *b, HWND root) {
   if (b->pid != GetCurrentProcessId() || !IsWindow(root) || !IsWindowEnabled(root) ||
@@ -90,40 +115,41 @@ static void CatalogExecute(LiveDataRequest *b, HWND root) {
     catalogView.domain = domain;
     catalogView.id = b->unit;
     catalogView.originalSearch = Text(search);
-    catalogView.expectedType = display;
     catalogView.originalTypeText = Text(type);
     catalogView.originalSourceText = Text(source);
-    catalogView.originalType = oldType;
-    catalogView.originalSource = oldSource;
+    catalogView.originalTable = CatalogChecked(root, L"Table View");
+    catalogView.originalRaw = CatalogChecked(root, L"View Raw Data");
     // Raw IDs avoid localized-name matches; All Data includes loaded dependency
     // catalogs as well as committed, still-unsaved local objects.
     SetActiveWindow(root);
-    if (!Invoke(root, L"Table View", true, &catalogView.tableChanged) ||
-        !Invoke(root, L"View Raw Data", true, &catalogView.rawChanged)) {
-      if (catalogView.rawChanged)
-        Invoke(root, L"View Raw Data");
-      if (catalogView.tableChanged)
-        Invoke(root, L"Table View");
-      catalogView = {};
-      Fail(b, L"LIVE_CATALOG_NATIVE_VIEW_UNAVAILABLE");
-      return;
-    }
     if (next < 0) {
       std::wstring menu = CatalogMenu(display);
-      if (!Invoke(root, menu.c_str()) || (Text(type) != display && Text(type) != domain)) {
-        if (catalogView.rawChanged)
-          Invoke(root, L"View Raw Data");
-        if (catalogView.tableChanged)
-          Invoke(root, L"Table View");
+      if (!Invoke(root, menu.c_str())) {
         catalogView = {};
         Fail(b, L"LIVE_CATALOG_DOMAIN_UNAVAILABLE");
         return;
       }
     } else if (oldType != next)
       CatalogCombo(type, next);
-    catalogView.expectedType = Text(type);
-    if (oldSource != all)
-      CatalogCombo(source, all);
+    // The target catalog can have different view settings. Apply the read
+    // modes after switching, then reacquire controls rebuilt by that switch.
+    catalogView.expectedType = Text(Control(root, 21, L"ComboBox"));
+    catalogView.lookupTable = CatalogChecked(root, L"Table View");
+    catalogView.lookupRaw = CatalogChecked(root, L"View Raw Data");
+    const bool targetSelected = catalogView.expectedType == display || catalogView.expectedType == domain;
+    const bool viewReady = targetSelected && CatalogSetView(root, L"Table View", true) &&
+        CatalogSetView(root, L"View Raw Data", true);
+    source = Control(root, 19, L"ComboBox");
+    search = Control(root, 18, L"Edit");
+    const int selectedAll = source ? int(SendMessageW(source, CB_FINDSTRINGEXACT, WPARAM(-1),
+                                          reinterpret_cast<LPARAM>(L"All Data"))) : -1;
+    if (!viewReady || !search || selectedAll < 0) {
+      RestoreCatalogView(root, catalogView);
+      catalogView = {};
+      Fail(b, L"LIVE_CATALOG_NATIVE_VIEW_UNAVAILABLE");
+      return;
+    }
+    if (Text(source) != L"All Data") CatalogCombo(source, selectedAll);
     CatalogSearch(search, catalogView.id);
     Result(b, L"{\"prepared\":true,\"mapMutation\":false}");
     return;
@@ -140,28 +166,10 @@ static void CatalogExecute(LiveDataRequest *b, HWND root) {
   if (b->operation == 93) {
     auto saved = catalogView;
     catalogView = {};
-    // The catalog combo may contain only currently opened catalogs. Reopen the
-    // original one through its native menu, then reacquire the rebuilt controls.
-    if (Text(type) != saved.originalTypeText &&
-        !Invoke(root, CatalogMenu(saved.originalTypeText).c_str())) {
+    if (!RestoreCatalogView(root, saved)) {
       Fail(b, L"LIVE_CATALOG_RESTORE_UNCONFIRMED");
       return;
     }
-    type = Control(root, 21, L"ComboBox");
-    source = Control(root, 19, L"ComboBox");
-    search = Control(root, 18, L"Edit");
-    int sourceIndex = int(SendMessageW(source, CB_FINDSTRINGEXACT, WPARAM(-1),
-                                       reinterpret_cast<LPARAM>(saved.originalSourceText.c_str())));
-    if (!type || !source || !search || Text(type) != saved.originalTypeText || sourceIndex < 0) {
-      Fail(b, L"LIVE_CATALOG_RESTORE_UNCONFIRMED");
-      return;
-    }
-    CatalogCombo(source, sourceIndex);
-    CatalogSearch(search, saved.originalSearch);
-    if (saved.rawChanged)
-      Invoke(root, L"View Raw Data");
-    if (saved.tableChanged)
-      Invoke(root, L"Table View");
     Result(b, L"{\"viewRestored\":true,\"mapMutation\":false}");
     return;
   }

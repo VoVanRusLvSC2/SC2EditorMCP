@@ -7,10 +7,12 @@ import {
   type GuiCatalogReference,
 } from "../trigger/catalogContext.js";
 import type { MemoryDesktop } from "./memoryDesktop.js";
+import type { EditorWindow } from "./desktop.js";
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { withEditorLease } from "./editorLease.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
 
+export const liveCatalogReferenceLimit = 32;
 export const liveCatalogReferences = z
   .array(
     z
@@ -25,7 +27,7 @@ export const liveCatalogReferences = z
       .strict(),
   )
   .min(1)
-  .max(32);
+  .max(liveCatalogReferenceLimit);
 const row = z.object({
   ready: z.literal(true),
   domain: z.string(),
@@ -33,6 +35,51 @@ const row = z.object({
   source: z.string().min(1),
   label: z.string(),
 });
+/** Inspect one exact identity while the caller owns the Data-frame lease. */
+export async function findLiveCatalogEntry(
+  desktop: MemoryDesktop,
+  window: EditorWindow,
+  ref: GuiCatalogReference,
+  pause: (ms: number) => Promise<void>,
+): Promise<GuiCatalogIdentity | undefined> {
+  const token = randomUUID();
+  let restore = false;
+  let lookupFailed = false;
+  try {
+    // The original view may already be acquired even if the first response
+    // timed out. Restore only this token, including on an uncertain acquire.
+    const prepared = await desktop.command(window, 91, { token, unit: ref.id, value: ref.domain });
+    restore = true;
+    z.object({ prepared: z.literal(true) }).parse(prepared);
+    // The original catalog finishes refreshing asynchronously after changing its filters.
+    for (let attempt = 0; attempt < 20; ++attempt) {
+      const value = await desktop.command(window, 92, { token });
+      const parsed = row.safeParse(value);
+      if (parsed.success) {
+        const { domain, id, source } = parsed.data;
+        if (domain !== ref.domain || id !== ref.id) throw Error("LIVE_CATALOG_IDENTITY_MISMATCH");
+        return { domain, id, source };
+      }
+      if (!z.object({ ready: z.literal(false) }).safeParse(value).success)
+        throw Error("LIVE_CATALOG_LOOKUP_UNCONFIRMED");
+      await pause(100);
+    }
+    return undefined;
+  } catch (error) {
+    lookupFailed = true;
+    if (error instanceof Error && error.message === "LIVE_MEMORY_NATIVE_TIMEOUT") restore = true;
+    throw error;
+  } finally {
+    if (restore) {
+      try {
+        z.object({ viewRestored: z.literal(true) }).parse(await desktop.command(window, 93, { token }));
+      } catch (error) {
+        if (!lookupFailed) throw error;
+      }
+    }
+  }
+}
+
 /** No archive catalog mirrors: ask the original live Data list for exact raw IDs. */
 export async function captureTriggerCatalog(
   desktop: MemoryDesktop,
@@ -57,41 +104,10 @@ export async function captureTriggerCatalog(
         !(await currentDocumentMatches(desktop, current, target.archive))
       )
         throw Error("LIVE_CATALOG_DOCUMENT_CHANGED");
-      const token = randomUUID();
-      let prepared = false;
-      try {
-        // The token owns a temporary Data view, not a map mutation. The native
-        // adapter refuses restoration if the user has since changed that view.
-        z.object({ prepared: z.literal(true) }).parse(
-          await desktop.command(current, 91, { token, unit: ref.id, value: ref.domain }),
-        );
-        prepared = true;
-        let identity: z.infer<typeof row> | undefined;
-        // Native filter changes finish asynchronously. Poll for a matching row
-        // instead of treating the previous catalog's visible rows as current.
-        for (let i = 0; i < 20; i++) {
-          const value = await desktop.command(current, 92, { token });
-          const parsed = row.safeParse(value);
-          if (parsed.success) {
-            identity = parsed.data;
-            break;
-          }
-          if (!z.object({ ready: z.literal(false) }).safeParse(value).success)
-            throw Error("LIVE_CATALOG_LOOKUP_UNCONFIRMED");
-          await pause(100);
-        }
-        if (!identity)
-          throw Error("LIVE_CATALOG_REFERENCE_UNRESOLVED: " + ref.domain + ":" + ref.id);
-        if (identity.domain !== ref.domain || identity.id !== ref.id)
-          throw Error("LIVE_CATALOG_IDENTITY_MISMATCH");
-        identities.push({ domain: ref.domain, id: ref.id, source: identity.source });
-      } finally {
-        // A refused prepare never acquired the view and must not restore it.
-        if (prepared)
-          z.object({ viewRestored: z.literal(true) }).parse(
-            await desktop.command(current, 93, { token }),
-          );
-      }
+      const identity = await findLiveCatalogEntry(desktop, current, ref, pause);
+      if (!identity)
+        throw Error("LIVE_CATALOG_REFERENCE_UNRESOLVED: " + ref.domain + ":" + ref.id);
+      identities.push(identity);
     }
     const context = bindGuiCatalogContext(identities);
     return {

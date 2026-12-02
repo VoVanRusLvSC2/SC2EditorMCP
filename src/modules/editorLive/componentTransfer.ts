@@ -104,9 +104,13 @@ export const liveCreateUnitData = z.object({
   race: z.enum(["Terran", "Protoss", "Zerg", "Neutral"]),
 }).strict();
 export const liveCreateDamageEffect = liveCreateUnitData.pick({ id: true, name: true });
+export const liveCreateTypedData = liveCreateDamageEffect.extend({
+  type: z.enum(["CAbilEffectTarget", "CActorModel"]),
+}).strict();
 type NewUnitData = z.infer<typeof liveCreateUnitData>;
 type NewDamageEffect = z.infer<typeof liveCreateDamageEffect>;
-type DataAddMode = "data.unit_add" | "data.effect_add";
+type NewTypedData = z.infer<typeof liveCreateTypedData>;
+type DataAddMode = "data.unit_add" | "data.effect_add" | "data.ability_add" | "data.actor_add";
 const unitAddDialog = dialogSchema.extend({
   title: z.literal("Unit Properties"),
   controls: z.array(z.object({ id: z.number(), type: z.string(), text: z.string(), selection: z.string().optional() })),
@@ -120,11 +124,13 @@ function readNewUnit(state: z.infer<typeof unitAddDialog>) {
   return { name, id, race };
 }
 const damageEffectAddDialog = unitAddDialog.extend({ title: z.literal("Effect Properties") });
-function readNewDamageEffect(state: z.infer<typeof damageEffectAddDialog>) {
+const typedDataAddDialog = unitAddDialog.extend({ title: z.enum(["Ability Properties", "Actor Properties"]) });
+function readTypedData(state: z.infer<typeof damageEffectAddDialog> | z.infer<typeof typedDataAddDialog>) {
   const control = (id: number, type: string) => state.controls.find(item => item.id === id && item.type === type);
   const name = control(14, "RichEdit20W")?.text, id = control(15, "Edit")?.text;
   const type = control(17, "ComboBox")?.selection;
-  if (name === undefined || id === undefined || !type) throw Error("LIVE_DATA_EFFECT_ADD_DIALOG_UNCONFIRMED");
+  if (name === undefined || id === undefined || !type)
+    throw Error(state.title === "Effect Properties" ? "LIVE_DATA_EFFECT_ADD_DIALOG_UNCONFIRMED" : "LIVE_DATA_TYPED_ADD_DIALOG_UNCONFIRMED");
   return { name, id, type };
 }
 const mapOptionsDialog = dialogSchema.extend({
@@ -321,17 +327,32 @@ export class ComponentTransfer {
   async addDamageEffect(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>, effect: NewDamageEffect) {
     const { name, id } = effect;
     return this.addDataEntry(w, archiveName, guardArchive, "Effect", id,
-      () => this.settingsDialog(w, "data.effect_add", true, damageEffectAddDialog, readNewDamageEffect, guardArchive,
+      () => this.settingsDialog(w, "data.effect_add", true, damageEffectAddDialog, readTypedData, guardArchive,
         () => ({ after: { name, id, type: "CEffectDamage" }, configuration: [name, id].join("|") }), id));
   }
+  async addTypedData(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>, entry: NewTypedData) {
+    const { name, id, type } = entry;
+    const ability = type === "CAbilEffectTarget";
+    return this.addDataEntry(w, archiveName, guardArchive, ability ? "Abil" : "Actor", id,
+      () => this.settingsDialog(w, ability ? "data.ability_add" : "data.actor_add", true, typedDataAddDialog,
+        readTypedData, guardArchive, () => ({ after: { name, id, type }, configuration: [name, id].join("|") }), id));
+  }
   private async addDataEntry<R extends { status: string }>(
-    w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>, domain: "Unit" | "Effect",
+    w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>, domain: "Unit" | "Effect" | "Abil" | "Actor",
     id: string, add: () => Promise<R>,
   ) {
     const lookup = { token: randomUUID(), unit: id, value: domain };
     const category = domain.toUpperCase();
-    z.object({ prepared: z.literal(true) }).parse(await this.command(w, 91, lookup));
+    let restore = false;
     try {
+      try {
+        const prepared = await this.command(w, 91, lookup);
+        restore = true;
+        z.object({ prepared: z.literal(true) }).parse(prepared);
+      } catch (error) {
+        if (error instanceof Error && error.message === "LIVE_MEMORY_NATIVE_TIMEOUT") restore = true;
+        throw error;
+      }
       await this.pause(200);
       if ((await this.command(w, 92, lookup)).ready === true) throw Error(`LIVE_DATA_${category}_ID_ALREADY_EXISTS`);
       await guardArchive();
@@ -350,7 +371,7 @@ export class ComponentTransfer {
     } finally {
       // The original Cancel is posted. Its Data frame may still be disabled
       // when the modal helper returns.
-      for (let attempt = 0; attempt < 30; ++attempt) {
+      for (let attempt = 0; restore && attempt < 30; ++attempt) {
         const current = await (this.desktop.window ? this.desktop.window(w.windowId) :
           this.desktop.windows().then(windows => windows.find(window => window.windowId === w.windowId))).catch(() => undefined);
         if (!current || current.processId !== w.processId || current.processStart !== w.processStart) break;
@@ -711,7 +732,7 @@ export class ComponentTransfer {
       }
       throw Error("LIVE_SETTINGS_CLOSE_UNCONFIRMED");
     } catch (error) {
-      if (!commitAttempted && !active && (mode === "data.unit_add" || mode === "data.effect_add" || mode === "settings.region_shapes" ||
+      if (!commitAttempted && !active && (mode.startsWith("data.") || mode === "settings.region_shapes" ||
           mode === "settings.region_name" || mode === "settings.camera")) {
         const current = await command(52).then(state => schema.parse(state)).catch(() => undefined);
         if (current && !current.manualInput && current.fingerprint === current.initial) active = current;

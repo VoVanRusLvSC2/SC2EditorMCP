@@ -247,6 +247,10 @@ const directCommands = new Set([
   "live.placement.region_rename",
   "live.data.create_unit",
   "live.data.create_damage_effect",
+  "live.data.create_entry",
+  "live.data.append_xml",
+  "live.data.author_group",
+  "live.data.group_recover",
   "live.placement.cameras",
   "live.placement.camera",
   "live.placement.create_group",
@@ -717,7 +721,7 @@ function shorthand(
     const sessionId = take(args, "sessionId");
     return { tool: "live.refresh.resources", args: { sessionId, changes: [args] } };
   }
-  if (name === "ui.apply")
+  if (name === "ui.apply" || name === "data.apply")
     return { tool: name, args, saveFile: typeof args.file === "string" ? args.file : undefined };
   if (["ui.frame", "ui.property", "ui.anchor", "ui.remove", "ui.template"].includes(name)) {
     const file = take(args, "file"),

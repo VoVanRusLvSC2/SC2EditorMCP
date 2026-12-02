@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -11,13 +12,27 @@ import { registerDataTools } from "../modules/data/tools.js";
 import { compileAuthorScript } from "../app/authoringScript.js";
 import { runMcpBatch, type BatchTool } from "../app/mcpBatch.js";
 import type { LiveRuntimeFactory } from "../modules/live/workspace.js";
+import { archiveBackendAvailable, packArchive } from "../archive/archiveAdapter.js";
+import { dataComponent, dataGroupJournal, rememberNativeDataAnchor } from "../modules/editorLive/dataGroupJournal.js";
+import { liveFileDigest } from "../modules/editorLive/identity.js";
+import { beginSavedRevision, finishSavedRevision } from "../modules/editorLive/refreshHistory.js";
+import { scanXml } from "../core/xmlScanner.js";
+import { dataDomainFromType } from "../modules/data/domains.js";
 
 const initial =
   '<Catalog><CUnit id="Hero"><LifeMax value="100"/><LifeStart value="100"/><UnknownManual value="kept"/></CUnit><CActorUnit id="HeroActor" unitName="Hero"><?token id="unitName" value="Hero"?></CActorUnit></Catalog>';
-async function fixture(t: test.TestContext) {
+const linkedXml = '<Catalog><CEffectDamage id="Impact"/><CAbilEffectTarget id="Strike"><Effect index="0" value="Impact"/></CAbilEffectTarget><CActorModel id="ImpactActor"><On Terms="Effect.Impact.Start" Send="Create"/></CActorModel></Catalog>';
+const linkedIds = ["Effect:Impact", "Abil:Strike", "Actor:ImpactActor"];
+async function fixture(t: test.TestContext, catalogs?: Map<string, string>) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-live-data-test-"));
   const archive = path.join(root, "Current.SC2Map");
-  await fs.writeFile(archive, "original map bytes");
+  if (catalogs) {
+    const components = path.join(root, "Components");
+    const gameData = path.join(components, "Base.SC2Data", "GameData");
+    await fs.mkdir(gameData, { recursive: true });
+    for (const [domain, xml] of catalogs) await fs.writeFile(path.join(gameData, `${domain}Data.xml`), xml);
+    await packArchive(components, archive, { backup: false });
+  } else await fs.writeFile(archive, "original map bytes");
   const window = {
     windowId: "444",
     processId: 999995,
@@ -27,21 +42,36 @@ async function fixture(t: test.TestContext) {
     acceptsFiles: true,
   };
   const state = {
-    source: initial,
+    source: catalogs?.get("Unit") ?? initial,
+    domain: "Unit",
     window,
-    modified: true,
+    modified: !catalogs,
     lost: false,
     extraFile: false,
     closed: 0,
     blocked: false,
     writes: 0,
     preparations: 0,
-    bootstrap: false,
+    bootstrap: !!catalogs,
     xmlControl: true,
     selected: true,
     selectionRequests: 0,
+    loseFirstSelection: false,
     manualAfterView: false,
+    catalog: new Map<string, string>(),
+    lookups: [] as string[],
+    groupHistoryArmed: false,
+    trackNativeOwnership: false,
+    indexedBundle: false,
+    modelFromXml: false,
+    changeReferenceSourceAfterLookup: false,
+    firstCommittedReadError: "",
+    loseCommitIn: "",
+    loseCatalogPrepare: false,
   };
+  let lookup: { domain: string; id: string; token: string } | undefined;
+  let committedToken: string | undefined;
+  let committedSource: string | undefined;
   const transfers: string[] = [];
   const location = (token: string, candidate = false) =>
     path.join(
@@ -86,8 +116,9 @@ async function fixture(t: test.TestContext) {
       close: async () => {
         state.closed++;
       },
-      authorData: async (script, file) => {
+      authorData: async (script, file, resolveReferences) => {
         state.preparations++;
+        data.authoringReferenceResolver = resolveReferences;
         const result = await runMcpBatch(
           compileAuthorScript(script, "save", tools, undefined, { dataFile: file }),
           tools,
@@ -106,22 +137,69 @@ async function fixture(t: test.TestContext) {
       windows: async () => [structuredClone(state.window)],
       window: async () => structuredClone(state.window),
       command: async (_w, op, args = {}) => {
+        if (op === 91) {
+          assert.equal(lookup, undefined);
+          lookup = { domain: args.value!, id: args.unit!, token: args.token! };
+          state.lookups.push(`${lookup.domain}:${lookup.id}`);
+          if (state.loseCatalogPrepare) {
+            state.loseCatalogPrepare = false;
+            throw Error("LIVE_MEMORY_NATIVE_TIMEOUT");
+          }
+          return { prepared: true };
+        }
+        if (op === 92) {
+          assert.equal(lookup?.token, args.token);
+          const current = lookup!;
+          const source = state.catalog.get(`${current.domain}:${current.id}`);
+          return source ? { ...current, source, ready: true, label: current.id } : { ready: false };
+        }
+        if (op === 93) {
+          assert.equal(lookup?.token, args.token);
+          if (state.changeReferenceSourceAfterLookup && lookup!.domain === "Model")
+            state.catalog.set(`Model:${lookup!.id}`, "Changed.SC2Mod");
+          lookup = undefined;
+          return { viewRestored: true };
+        }
+        if (op === 40 && ["arm_model_history", "arm_model_patch_history"].includes(args.field ?? "")) {
+          assert.equal(args.token, committedToken);
+          assert.equal(args.expected, state.source);
+          if (!catalogs) assert.equal(args.unit, "Hero");
+          state.groupHistoryArmed = true;
+          committedSource = state.source;
+          return { modelHistoryArmed: true };
+        }
         if (op === 40 && args.field === "status")
           return {
             xmlControl: state.xmlControl,
-            selected: state.selected,
-            mapLocal: true,
+            selected: state.selected && (!catalogs || state.domain === args.value),
+            mapLocal: !catalogs || state.domain === args.value,
             readOnly: 0,
             modified: state.modified ? 1 : 0,
           };
-        if (state.bootstrap && op === 1) return { prepared: true };
+        if (state.bootstrap && op === 1) {
+          if (catalogs && state.domain !== args.value) {
+            catalogs.set(state.domain, state.source);
+            state.domain = args.value!;
+            state.source = catalogs.get(state.domain)!;
+            state.selected = false;
+            state.xmlControl = false;
+            if (state.trackNativeOwnership) state.modified = false;
+          }
+          return { prepared: true };
+        }
         if (state.bootstrap && op === 0) return { unitReady: true };
         if (state.bootstrap && op === 2) {
           state.selectionRequests++;
-          state.selected = true;
+          if (!state.loseFirstSelection || state.selectionRequests > 1) state.selected = true;
           return { selectionRequested: true, source: path.basename(archive) };
         }
         if (state.bootstrap && op === 42) {
+          if (args.field === "local_catalog" && catalogs && state.domain !== args.value) {
+            assert.equal(args.unit, path.basename(archive));
+            catalogs.set(state.domain, state.source);
+            state.domain = args.value!;
+            state.source = catalogs.get(state.domain) ?? "<Catalog/>";
+          }
           state.xmlControl = true;
           state.selected = false;
           if (state.manualAfterView) {
@@ -132,7 +210,16 @@ async function fixture(t: test.TestContext) {
         }
         if (op === 40 && args.field === "messages")
           return { sourceCoverage: "fake fixture only", windows: [] };
+        if (op === 40 && args.field === "history_ownership")
+          return state.trackNativeOwnership && committedToken && state.source === committedSource
+            ? { side: "after", token: committedToken }
+            : { side: "", token: "" };
         if (op === 40) {
+          if (state.writes && state.firstCommittedReadError) {
+            const error = state.firstCommittedReadError;
+            state.firstCommittedReadError = "";
+            throw Error(error);
+          }
           const file = location(args.token!);
           transfers.push(file);
           await fs.writeFile(file, state.source, { flag: "wx" });
@@ -147,8 +234,23 @@ async function fixture(t: test.TestContext) {
         assert.equal(args.expected, state.source);
         const file = location(args.token!, true);
         transfers.push(file);
+        const catalogIds = (source: string) => {
+          const parsed = scanXml(source);
+          return parsed.nodes[parsed.rootIds[0]].childIds.map(id => parsed.nodes[id])
+            .filter(node => node.attrs.id).map(node => `${dataDomainFromType(node.tag)}:${node.attrs.id}`);
+        };
+        if (state.modelFromXml) for (const id of catalogIds(state.source)) state.catalog.delete(id);
         state.source = await fs.readFile(file, "utf8");
+        if (state.modelFromXml) for (const id of catalogIds(state.source)) state.catalog.set(id, path.basename(archive));
         state.writes++;
+        committedToken = args.token;
+        if (state.indexedBundle) {
+          for (const id of linkedIds) state.catalog.set(id, path.basename(archive));
+        }
+        if (state.loseCommitIn === state.domain) {
+          state.loseCommitIn = "";
+          throw Error("Commit acknowledgement lost");
+        }
         if (state.lost) throw Error("Commit acknowledgement lost");
         return { commitRequested: true };
       },
@@ -158,6 +260,10 @@ async function fixture(t: test.TestContext) {
   );
   t.after(async () => {
     await live.close();
+    if (catalogs) {
+      const journal = await dataGroupJournal.read(window, archive);
+      if (journal) await dataGroupJournal.release(window, archive, journal.id);
+    }
     for (const file of transfers) await fs.unlink(file).catch(() => {});
     assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
     await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
@@ -165,6 +271,556 @@ async function fixture(t: test.TestContext) {
   const target = { archive, windowId: window.windowId, unit: "Hero" };
   return { root, archive, state, live, target };
 }
+
+test("a cross-file Data group observes a lost commit before recovery and moves both files as one", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const catalogs = new Map([
+    ["Unit", initial],
+    ["Effect", '<Catalog><CEffectDamage id="Impact"><Amount value="9"/></CEffectDamage></Catalog>'],
+  ]);
+  const { archive, live, state, target } = await fixture(t, catalogs);
+  state.catalog.set("Unit:Hero", path.basename(archive));
+  state.catalog.set("Effect:Impact", path.basename(archive));
+  state.loseCommitIn = "Effect";
+  const document = { archive, windowId: target.windowId };
+  const saved = await fs.readFile(archive);
+  const group = await live.authorGroup({
+    ...document, apply: true, edits: [
+      { domain: "Unit", object: "Hero", script: "data set id=Hero path=LifeMax value=200" },
+      { domain: "Effect", object: "Impact", script: "data set id=Impact path=Amount value=11" },
+    ],
+  });
+  assert.equal(group.status, "unknown");
+  assert.ok("groupId" in group && group.groupId);
+  assert.equal(state.writes, 2);
+  const blocked = await live.groupHistory(document);
+  assert.equal(blocked?.status, "blocked");
+  assert.equal((await live.groupRecover({ ...document, groupId: group.groupId, restore: "after" })).status, "recovered");
+  assert.equal(state.writes, 2);
+  const undo = await live.groupHistory(document);
+  assert.ok(undo?.status === "inspected");
+  assert.equal((await live.groupStep("undo", { ...document, historyId: undo.historyId }))?.status, "undone");
+  assert.equal(state.writes, 4);
+  assert.match(state.domain === "Unit" ? state.source : catalogs.get("Unit")!, /LifeMax value="100"/);
+  assert.match(state.domain === "Effect" ? state.source : catalogs.get("Effect")!, /Amount value="9"/);
+  const redo = await live.groupHistory(document);
+  assert.ok(redo?.status === "inspected");
+  assert.equal((await live.groupStep("redo", { ...document, historyId: redo.historyId }))?.status, "redone");
+  assert.equal(state.writes, 6);
+  assert.match(state.domain === "Unit" ? state.source : catalogs.get("Unit")!, /LifeMax value="200"/);
+  assert.match(state.domain === "Effect" ? state.source : catalogs.get("Effect")!, /Amount value="11"/);
+  state.modified = true;
+  assert.equal((await live.groupHistory(document))?.status, "blocked");
+  assert.equal(state.writes, 6);
+  assert.deepEqual(await fs.readFile(archive), saved);
+});
+
+test("overlapping groups retain Undo and Redo across a Save at the middle of history", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const catalogs = new Map([
+    ["Unit", initial],
+    ["Effect", '<Catalog><CEffectDamage id="Impact"><Amount value="9"/></CEffectDamage></Catalog>'],
+  ]);
+  const { root, archive, live, state, target } = await fixture(t, catalogs);
+  state.catalog.set("Unit:Hero", path.basename(archive));
+  state.catalog.set("Effect:Impact", path.basename(archive));
+  const document = { archive, windowId: target.windowId };
+  const apply = (life: number, damage: number) => live.authorGroup({
+    ...document, apply: true, edits: [
+      { domain: "Unit", object: "Hero", script: `data set id=Hero path=LifeMax value=${life}` },
+      { domain: "Effect", object: "Impact", script: `data set id=Impact path=Amount value=${damage}` },
+    ],
+  });
+  const step = async (direction: "undo" | "redo") => {
+    const history = await live.groupHistory(document);
+    assert.ok(history?.status === "inspected");
+    const result = await live.groupStep(direction, { ...document, historyId: history.historyId });
+    assert.equal(result?.status, direction === "undo" ? "undone" : "redone");
+    return result?.groupId;
+  };
+  const groupA = await apply(120, 10);
+  const groupB = await apply(140, 11);
+  assert.ok(groupA.status === "applied" && "groupId" in groupA);
+  assert.ok(groupB.status === "applied" && "groupId" in groupB);
+  assert.equal(await step("undo"), groupB.groupId);
+  const components = path.join(root, "Components");
+  for (const [domain, xml] of catalogs) {
+    await fs.writeFile(path.join(components, "Base.SC2Data", "GameData", `${domain}Data.xml`),
+      state.domain === domain ? state.source : xml);
+  }
+  await packArchive(components, archive, { backup: false });
+  const middle = await live.groupHistory(document);
+  assert.ok(middle?.status === "inspected");
+  assert.equal(middle.undo.groupId, groupA.groupId);
+  assert.equal(middle.redo.groupId, groupB.groupId);
+  assert.equal(await step("undo"), groupA.groupId);
+  assert.equal(await step("redo"), groupA.groupId);
+  state.loseCommitIn = "Effect";
+  const failedBranch = await apply(170, 15);
+  assert.ok(failedBranch.status === "unknown" && "groupId" in failedBranch);
+  assert.equal((await live.groupRecover({ ...document, groupId: failedBranch.groupId, restore: "before" })).status, "recovered");
+  assert.equal(await step("redo"), groupB.groupId);
+  assert.match(state.domain === "Unit" ? state.source : catalogs.get("Unit")!, /LifeMax value="140"/);
+  assert.match(state.domain === "Effect" ? state.source : catalogs.get("Effect")!, /Amount value="11"/);
+  const single = await live.authorGroup({
+    ...document, apply: true, edits: [
+      { domain: "Effect", object: "Impact", script: "data set id=Impact path=Amount value=20" },
+    ],
+  });
+  assert.ok(single.status === "applied" && "groupId" in single);
+  assert.equal(await step("undo"), single.groupId);
+  assert.equal(await step("undo"), groupB.groupId);
+  assert.match(state.domain === "Unit" ? state.source : catalogs.get("Unit")!, /LifeMax value="120"/);
+  assert.match(state.domain === "Effect" ? state.source : catalogs.get("Effect")!, /Amount value="10"/);
+});
+
+test("verified snapshot edits share grouped history and a lost commit preserves its earlier steps", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const catalogs = new Map([
+    ["Unit", initial],
+    ["Effect", '<Catalog><CEffectDamage id="EarlierImpact"><Amount value="9"/></CEffectDamage></Catalog>'],
+  ]);
+  const { archive, live, state, target } = await fixture(t, catalogs);
+  for (const id of ["Unit:Hero", "Effect:EarlierImpact"]) state.catalog.set(id, path.basename(archive));
+  const document = { archive, windowId: target.windowId };
+  const effect = { domain: "Effect" as const, object: "EarlierImpact" };
+  const script = (value: number) => `data set id=EarlierImpact path=Amount value=${value}`;
+  const author = async (value: number) => {
+    const { snapshotId } = await live.read({ ...document, ...effect });
+    return live.author({ snapshotId, script: script(value), verifyModel: true, apply: true });
+  };
+  const step = async (direction: "undo" | "redo", groupId: unknown) => {
+    const history = await live.groupHistory(document);
+    assert.ok(history?.status === "inspected");
+    assert.equal(history[direction].groupId, groupId);
+    const result = await live.groupStep(direction, { ...document, historyId: history.historyId });
+    assert.equal(result?.status, direction === "undo" ? "undone" : "redone");
+  };
+  const single = await author(10);
+  assert.ok(single.status === "applied" && "undoDepth" in single && single.undoDepth === 1);
+  const group = await live.authorGroup({ ...document, edits: [
+    { ...effect, script: script(12) },
+    { domain: "Unit", object: "Hero", script: "data set id=Hero path=LifeMax value=180" },
+  ], apply: true });
+  assert.ok(group.status === "applied" && "undoDepth" in group && group.undoDepth === 2);
+  state.loseCommitIn = "Effect";
+  const lost = await author(14);
+  assert.ok(lost.status === "unknown" && "pendingId" in lost && lost.pendingId);
+  assert.equal((await live.groupHistory(document))?.status, "blocked");
+  assert.equal((await live.groupRecover({ ...document, groupId: lost.pendingId, restore: "before" })).status, "recovered");
+  const next = await author(15);
+  assert.ok(next.status === "applied" && "undoDepth" in next && next.undoDepth === 3);
+  await step("undo", next.groupId);
+  await step("undo", group.groupId);
+  await step("undo", single.groupId);
+  assert.match(state.source, /Amount value="9"/);
+  state.trackNativeOwnership = true;
+  state.modified = true;
+  const committed = state.source;
+  state.source += "<!--manual-->";
+  await assert.rejects(live.read(target), /LIVE_DATA_PRESERVE_UNSELECTED_XML_BUFFER/);
+  assert.equal(state.source, committed + "<!--manual-->");
+  state.source = committed;
+  const secondFile = await live.read(target);
+  assert.equal(secondFile.anchor.domain, "Unit");
+  assert.equal(secondFile.bufferModified, false);
+  live.release(secondFile.snapshotId);
+  await step("redo", single.groupId);
+  await step("redo", group.groupId);
+  await step("redo", next.groupId);
+  assert.match(state.source, /Amount value="15"/);
+});
+
+test("only same-process Save omissions with exact retained live XML can rebind grouped history", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const effect = '<Catalog><CEffectDamage id="EarlierImpact"><Amount value="9"/></CEffectDamage></Catalog>';
+  const { root, archive, live, state, target } = await fixture(t, new Map([["Unit", initial], ["Effect", effect]]));
+  state.catalog.set("Effect:EarlierImpact", path.basename(archive));
+  const document = { archive, windowId: target.windowId };
+  const before = await fs.readFile(archive);
+  const sha256 = await liveFileDigest(archive);
+  const group = await live.authorGroup({ ...document, apply: true, edits: [{
+    domain: "Effect", object: "EarlierImpact",
+    script: "data set id=EarlierImpact path=Amount value=10\ndata set id=EarlierImpact path=Kind value=Spell",
+  }] });
+  assert.ok(group.status === "applied" && "groupId" in group);
+  const liveXml = state.source;
+  const serialize = async (source: string, verified: boolean) => {
+    await fs.writeFile(archive, before);
+    const revision = verified && await beginSavedRevision(root, archive, sha256, { ...state.window, windowId: "555" });
+    const components = path.join(root, "Components");
+    await fs.writeFile(path.join(components, "Base.SC2Data", "GameData", "EffectData.xml"), source);
+    await packArchive(components, archive, { backup: false });
+    if (revision) await finishSavedRevision(revision, await liveFileDigest(archive));
+  };
+  const blocked = async (reason: RegExp) => {
+    const history = await live.groupHistory(document);
+    assert.ok(history?.status === "blocked");
+    assert.match(history.error, reason);
+  };
+  const omitted = effect.replace('value="9"', 'value="10"');
+  await serialize(omitted, false);
+  await blocked(/LIVE_DATA_GROUP_ARCHIVE_CHANGED/);
+  await serialize(omitted.replace('value="10"', 'value="99"'), true);
+  await blocked(/LIVE_DATA_GROUP_ARCHIVE_CHANGED/);
+  await serialize(omitted, true);
+  state.source = liveXml.replace('value="10"', 'value="11"');
+  await blocked(/LIVE_DATA_GROUP_XML_CHANGED/);
+  state.source = liveXml;
+  const restored = await live.groupHistory(document);
+  assert.ok(restored?.status === "inspected");
+  assert.deepEqual(restored.savedCatalogOmissions, ["Base.SC2Data/GameData/EffectData.xml"]);
+  assert.equal((await live.groupStep("undo", { ...document, historyId: restored.historyId }))?.status, "undone");
+  assert.match(state.source, /Amount value="9"/);
+  const redo = await live.groupHistory(document);
+  assert.ok(redo?.status === "inspected");
+  assert.equal((await live.groupStep("redo", { ...document, historyId: redo.historyId }))?.status, "redone");
+  assert.equal(state.source, liveXml);
+});
+
+test("same-process Save can serialize a sparse hero command card while live history retains its authored XML", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const effect = '<Catalog><CEffectDamage id="EarlierImpact"/></Catalog>';
+  const { root, archive, live, state, target } = await fixture(t, new Map([["Effect", effect]]));
+  state.modelFromXml = true;
+  state.catalog.set("Effect:EarlierImpact", path.basename(archive));
+  const document = { archive, windowId: target.windowId };
+  const before = await fs.readFile(archive);
+  const sha256 = await liveFileDigest(archive);
+  const command = 'Face="Snipe" Type="AbilCmd" AbilCmd="Strike,Execute" Row="2" Column="4"';
+  const card = `<LayoutButtons index="14" ${command}/>`;
+  const group = await live.authorGroup({ ...document, apply: true, edits: [{
+    domain: "Effect", object: "EarlierImpact",
+    xml: `<Catalog><CUnit id="Warden" parent="Marauder"><CardLayouts index="0">${card}</CardLayouts></CUnit>` +
+      '<CEffectDamage id="StrikeDamage"><Amount value="7"/><Kind value="Spell"/></CEffectDamage></Catalog>',
+  }] });
+  assert.ok(group.status === "applied" && "groupId" in group);
+  const liveXml = state.source;
+  const dense = liveXml.replace(card, '<LayoutButtons Row="0" Column="0"/>'.repeat(6) + `<LayoutButtons ${command}/>`)
+    .replace('<Kind value="Spell"/>', "");
+  const serialize = async (xml: string, verified: boolean) => {
+    await fs.writeFile(archive, before);
+    const revision = verified && await beginSavedRevision(root, archive, sha256, state.window);
+    const components = path.join(root, "Components");
+    await fs.writeFile(path.join(components, "Base.SC2Data", "GameData", "EffectData.xml"), xml);
+    await packArchive(components, archive, { backup: false });
+    if (revision) await finishSavedRevision(revision, await liveFileDigest(archive));
+  };
+  const blocked = async (reason: RegExp) => {
+    const history = await live.groupHistory(document);
+    assert.ok(history?.status === "blocked");
+    assert.match(history.error, reason);
+  };
+  await serialize(dense, false);
+  await blocked(/LIVE_DATA_GROUP_ARCHIVE_CHANGED/);
+  for (const changed of [
+    dense.replace('AbilCmd="Strike,Execute"', 'AbilCmd="Other,Execute"'),
+    dense.replace('<LayoutButtons Row="0" Column="0"/>', '<LayoutButtons Row="1" Column="0"/>'),
+    dense.replace('<LayoutButtons Row="0" Column="0"/>', '<LayoutButtons Row="0" Column="0"/><!--manual-->'),
+  ]) {
+    await serialize(changed, true);
+    await blocked(/LIVE_DATA_GROUP_ARCHIVE_CHANGED/);
+  }
+  await serialize(dense, true);
+  state.source = dense;
+  await blocked(/LIVE_DATA_GROUP_XML_CHANGED/);
+  state.source = liveXml;
+  const history = await live.groupHistory(document);
+  assert.ok(history?.status === "inspected");
+  assert.deepEqual(history.savedCatalogOmissions, [dataComponent("Effect")]);
+  assert.deepEqual(history.savedCommandCardNormalizations, [dataComponent("Effect")]);
+  assert.equal((await live.groupStep("undo", { ...document, historyId: history.historyId }))?.status, "undone");
+  assert.equal(state.source, effect);
+  const redo = await live.groupHistory(document);
+  assert.ok(redo?.status === "inspected");
+  assert.equal((await live.groupStep("redo", { ...document, historyId: redo.historyId }))?.status, "redone");
+  assert.equal(state.source, liveXml);
+});
+
+test("a grouped edit can address a Unit stored in the Effect dataspace", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const catalogs = new Map([
+    ["Unit", initial],
+    ["Effect", '<Catalog><CEffectDamage id="Impact"/><CUnit id="SharedHero"><LifeMax value="100"/></CUnit></Catalog>'],
+  ]);
+  const { archive, live, state, target } = await fixture(t, catalogs);
+  state.catalog.set("Unit:SharedHero", path.basename(archive));
+  const document = { archive, windowId: target.windowId };
+  const hero = { domain: "Unit" as const, object: "SharedHero", script: "data set id=SharedHero path=LifeMax value=180" };
+  await assert.rejects(live.authorGroup({ ...document, edits: [
+    hero, { domain: "Effect", object: "Impact", script: "data set id=Impact path=Amount value=7" },
+  ] }), /LIVE_DATA_GROUP_DUPLICATE_DATASPACE/);
+  assert.equal(state.writes, 0);
+  const applied = await live.authorGroup({ ...document, edits: [hero], apply: true });
+  assert.ok(applied.status === "applied" && "components" in applied);
+  assert.deepEqual(applied.components, ["Base.SC2Data/GameData/EffectData.xml"]);
+  assert.match(state.source, /LifeMax value="180"/);
+  for (const [direction, life] of [["undo", 100], ["redo", 180]] as const) {
+    const history = await live.groupHistory(document);
+    assert.ok(history?.status === "inspected");
+    const result = await live.groupStep(direction, { ...document, historyId: history.historyId });
+    assert.equal(result?.status, direction === "undo" ? "undone" : "redone");
+    assert.match(state.source, new RegExp(`LifeMax value="${life}"`));
+  }
+  assert.equal(catalogs.get("Unit"), initial);
+});
+
+test("a verified group can address an Ability created in another dataspace before Save", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const catalogs = new Map([
+    ["Unit", initial],
+    ["Effect", '<Catalog><CEffectDamage id="EarlierImpact"/></Catalog>'],
+  ]);
+  const { archive, live, state, target } = await fixture(t, catalogs);
+  state.indexedBundle = true;
+  const document = { archive, windowId: target.windowId };
+  const before = await fs.readFile(archive);
+  const create = await live.authorGroup({ ...document, apply: true, edits: [
+    { domain: "Effect", object: "EarlierImpact", xml: linkedXml },
+  ] });
+  assert.equal(create.status, "applied");
+  const update = await live.authorGroup({ ...document, apply: true, edits: [
+    { domain: "Abil", object: "Strike", script: "data set id=CAbilEffectTarget:Strike path=Range value=12" },
+  ] });
+  assert.ok(update.status === "applied" && "undoDepth" in update);
+  assert.deepEqual(update.components, ["Base.SC2Data/GameData/EffectData.xml"]);
+  assert.equal(update.undoDepth, 2);
+  assert.match(state.source, /Range value="12"/);
+  assert.deepEqual(await fs.readFile(archive), before);
+});
+
+test("verified original Add identities support grouped edits before their files exist on disk", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const catalogs = new Map([["Unit", initial]]);
+  const { archive, live, state, target } = await fixture(t, catalogs);
+  const before = await fs.readFile(archive);
+  const document = { archive, windowId: target.windowId };
+  const edits = [
+    { domain: "Effect" as const, object: "FirstImpact", script: "data set id=FirstImpact path=Amount value=13" },
+    { domain: "Abil" as const, object: "FirstAbility", script: "data set id=FirstAbility path=Range value=9" },
+  ];
+  catalogs.set("Effect", '<Catalog><CEffectDamage id="FirstImpact"/></Catalog>');
+  catalogs.set("Abil", '<Catalog><CAbilEffectTarget id="FirstAbility"/></Catalog>');
+  for (const { domain, object } of edits) state.catalog.set(`${domain}:${object}`, path.basename(archive));
+  await assert.rejects(live.authorGroup({ ...document, edits }), /LIVE_DATA_GROUP_COMPONENT_UNCONFIRMED/);
+  const sha256 = await liveFileDigest(archive);
+  await rememberNativeDataAnchor(state.window, archive, sha256, { object: "FirstImpact", type: "CEffectDamage" });
+  await rememberNativeDataAnchor(state.window, archive, sha256, { object: "FirstAbility", type: "CAbilEffectTarget" });
+  const group = await live.authorGroup({ ...document, edits, apply: true });
+  assert.ok(group.status === "applied" && "undoDepth" in group);
+  assert.deepEqual(group.components, ["Base.SC2Data/GameData/EffectData.xml", "Base.SC2Data/GameData/AbilData.xml"]);
+  for (const direction of ["undo", "redo"] as const) {
+    const history = await live.groupHistory(document);
+    assert.ok(history?.status === "inspected");
+    const moved = await live.groupStep(direction, { ...document, historyId: history.historyId });
+    assert.equal(moved?.status, direction === "undo" ? "undone" : "redone");
+    assert.deepEqual(await fs.readFile(archive), before);
+  }
+});
+
+test("one grouped history action creates, removes and restores all entries in initially empty catalogs", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const { archive, live, state, target } = await fixture(t, new Map([["Unit", initial]]));
+  state.modelFromXml = true;
+  const document = { archive, windowId: target.windowId };
+  const before = await fs.readFile(archive);
+  const edits = [
+    { domain: "Effect" as const, catalog: true as const, xml: '<Catalog><CEffectDamage id="Impact"/></Catalog>' },
+    { domain: "Abil" as const, catalog: true as const, xml: '<Catalog><CAbilEffectTarget id="Strike"><Effect index="0" value="Impact"/></CAbilEffectTarget></Catalog>' },
+    { domain: "Actor" as const, catalog: true as const, xml: '<Catalog><CActorModel id="ImpactActor"><On Terms="Effect.Impact.Start" Send="Create"/></CActorModel></Catalog>' },
+  ];
+  await assert.rejects(live.authorGroup({ ...document, edits: [{ ...edits[0], xml: edits[1].xml }] }), /CATALOG_DOMAIN_MISMATCH/);
+  const group = await live.authorGroup({ ...document, edits, apply: true });
+  assert.ok(group.status === "applied" && "groupId" in group);
+  assert.deepEqual([...state.catalog.keys()].sort(), [...linkedIds].sort());
+  assert.equal(state.writes, 3);
+  await assert.rejects(live.authorGroup({ ...document, edits: [edits[0]], apply: true }), /CATALOG_NOT_EMPTY/);
+  assert.equal(state.writes, 3);
+  for (const direction of ["undo", "redo"] as const) {
+    const history = await live.groupHistory(document);
+    assert.ok(history?.status === "inspected");
+    assert.equal(history[direction].groupId, group.groupId);
+    const moved = await live.groupStep(direction, { ...document, historyId: history.historyId });
+    assert.equal(moved?.status, direction === "undo" ? "undone" : "redone");
+    assert.deepEqual([...state.catalog.keys()].sort(), direction === "undo" ? [] : [...linkedIds].sort());
+    assert.deepEqual(await fs.readFile(archive), before);
+  }
+});
+
+test("the original catalog view can edit an existing Unit file with a verified XML baseline", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const { archive, live, state, target } = await fixture(t, new Map([["Unit", initial]]));
+  state.catalog.set("Unit:Hero", path.basename(archive));
+  const document = { archive, windowId: target.windowId };
+  const edits = [{ domain: "Unit" as const, catalog: true as const, object: "Hero", script: "data set id=CUnit:Hero path=LifeMax value=180" }];
+  state.source = initial.replace('LifeMax value="100"', 'LifeMax value="110"');
+  await assert.rejects(live.authorGroup({ ...document, edits, apply: true }), /LIVE_DATA_GROUP_COMPONENT_UNCONFIRMED/);
+  assert.equal(state.writes, 0);
+  state.source = initial;
+  const group = await live.authorGroup({ ...document, edits, apply: true });
+  assert.ok(group.status === "applied" && "components" in group);
+  assert.deepEqual(group.components, ["Base.SC2Data/GameData/UnitData.xml"]);
+  assert.match(state.source, /LifeMax value="180"/);
+});
+
+test("the standalone Unit XML identity guard stops grouped commits and retained history before any native write", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const originalActor = '<Catalog><CActorModel id="ExistingActor"/></Catalog>';
+  const catalogs = new Map([["Unit", initial], ["Actor", originalActor]]);
+  const { archive, live, state, target } = await fixture(t, catalogs);
+  const document = { archive, windowId: target.windowId };
+  const unitNode = '<CUnit id="NewHero"/>';
+  const error = /LIVE_DATA_UNIT_FILE_IDENTITY_CHANGE_UNAVAILABLE/;
+  const edits = [
+    { domain: "Actor", object: "ExistingActor", catalog: true, xml: '<Catalog><CActorUnit id="NewHero" unitName="NewHero"/></Catalog>' },
+    { domain: "Unit", object: "Hero", catalog: true, xml: `<Catalog>${unitNode}</Catalog>` },
+  ] as const;
+  for (const apply of [false, true]) await assert.rejects(live.authorGroup({ ...document, edits: [...edits], apply }), error);
+  const { snapshotId } = await live.read(target);
+  await assert.rejects(live.appendXml({ snapshotId, xml: edits[1].xml, verifyModel: true, apply: true }), error);
+  const originalHash = await liveFileDigest(archive);
+  const { windowId, processId, processStart } = state.window;
+  const journal = { id: randomUUID(), revision: randomUUID(), archive, sha256: originalHash,
+    windowId, processId, processStart, pending: null };
+  const after = initial.replace("</Catalog>", `${unitNode}</Catalog>`);
+  const group = { id: journal.id, entries: [{
+    domain: "Unit" as const, object: "Hero", catalog: true as const, component: dataComponent("Unit"),
+    before: initial, after, references: [],
+  }] };
+  await dataGroupJournal.reserve(state.window, { ...journal, groups: [group], cursor: 0 });
+  for (const direction of ["redo", "undo"] as const) {
+    const cursor = direction === "redo" ? 0 : 1;
+    state.source = cursor === 0 ? initial : after;
+    await dataGroupJournal.update(state.window, { ...journal, groups: [group], cursor });
+    const history = await live.groupHistory(document);
+    assert.ok(history?.status === "inspected");
+    assert.equal(history[direction].enabled, false);
+    assert.match(history[direction].error ?? "", error);
+    await assert.rejects(live.groupStep(direction, { ...document, historyId: history.historyId }), error);
+  }
+  assert.equal(state.writes, 0);
+  assert.equal(await liveFileDigest(archive), originalHash);
+});
+
+test("a linked Data addition checks every native ID before and after one commit", async (t) => {
+  const { live, target, state } = await fixture(t);
+  state.modified = false;
+  state.indexedBundle = true;
+  const { snapshotId } = await live.read(target);
+  const result = await live.appendXml({ snapshotId, xml: linkedXml, verifyModel: true, apply: true });
+  assert.equal(result.status, "applied");
+  assert.equal("nativeModelVerified" in result && result.nativeModelVerified, true);
+  assert.equal(state.writes, 1);
+  assert.deepEqual(state.lookups, [...linkedIds, ...linkedIds]);
+  assert.equal(state.groupHistoryArmed, true);
+});
+
+test("an inherited duplicate outside the XML view refuses the entire linked addition", async (t) => {
+  const { live, target, state } = await fixture(t);
+  state.modified = false;
+  state.catalog.set("Actor:ImpactActor", "Liberty.SC2Mod");
+  const { snapshotId } = await live.read(target);
+  await assert.rejects(live.appendXml({ snapshotId, xml: linkedXml, verifyModel: true, apply: true }),
+    /LIVE_DATA_BUNDLE_DUPLICATE_ID: Actor:ImpactActor/);
+  assert.equal(state.writes, 0);
+  assert.equal(state.groupHistoryArmed, false);
+  assert.deepEqual(state.lookups, linkedIds);
+});
+
+test("a typed edit of two existing Data records verifies only those local IDs and groups the commit", async (t) => {
+  const { archive, live, target, state } = await fixture(t);
+  state.modified = false;
+  state.catalog.set("Unit:Hero", path.basename(archive));
+  state.catalog.set("Effect:Impact", path.basename(archive));
+  state.source = initial.replace("</Catalog>", '<CEffectDamage id="Impact"><Amount value="9"/></CEffectDamage></Catalog>');
+  const { snapshotId } = await live.read(target);
+  const result = await live.author({
+    snapshotId,
+    script: "data set id=Hero path=LifeMax value=200\ndata set id=Impact path=Amount value=11",
+    apply: true,
+    verifyModel: true,
+  });
+  assert.equal(result.status, "applied");
+  assert.equal("nativeModelVerified" in result && result.nativeModelVerified, true);
+  assert.deepEqual(state.lookups, ["Unit:Hero", "Effect:Impact", "Unit:Hero", "Effect:Impact"]);
+  assert.equal(state.writes, 1);
+  assert.equal(state.groupHistoryArmed, true);
+  assert.match(state.source, /LifeMax value="200"/);
+  assert.match(state.source, /Amount value="11"/);
+});
+
+test("typed live Data resolves authored links through the exact current catalog and rechecks their source", async (t) => {
+  const { live, target, state } = await fixture(t);
+  state.modified = false;
+  state.source = initial.replace("</Catalog>", '<CActorModel id="Visual"><Model value="Marine"/></CActorModel></Catalog>');
+  state.catalog.set("Model:ExternalFixtureModel", "Liberty.SC2Mod");
+  const script = "data set id=Visual path=Model value=ExternalFixtureModel";
+  const { snapshotId } = await live.read(target);
+  const result = await live.author({ snapshotId, script, apply: true });
+  assert.equal(result.status, "applied");
+  assert.deepEqual("catalogReferences" in result && result.catalogReferences, [
+    { domain: "Model", id: "ExternalFixtureModel", source: "Liberty.SC2Mod" },
+  ]);
+  assert.deepEqual(state.lookups, ["Model:ExternalFixtureModel", "Model:ExternalFixtureModel"]);
+  assert.match(state.source, /<Model value="ExternalFixtureModel"\/>/);
+  assert.equal(state.writes, 1);
+});
+
+test("a missing or rebound live Data link cannot reach native Commit", async (t) => {
+  const { live, target, state } = await fixture(t);
+  state.modified = false;
+  state.source = initial.replace("</Catalog>", '<CActorModel id="Visual"><Model value="Marine"/></CActorModel></Catalog>');
+  const script = "data set id=Visual path=Model value=ExternalFixtureModel";
+  const missing = await live.read(target);
+  assert.equal((await live.author({ snapshotId: missing.snapshotId, script, apply: true })).status,
+    "preparation_failed");
+  state.catalog.set("Model:ExternalFixtureModel", "Liberty.SC2Mod");
+  state.changeReferenceSourceAfterLookup = true;
+  const changed = await live.read(target);
+  await assert.rejects(live.author({ snapshotId: changed.snapshotId, script, apply: true }),
+    /LIVE_DATA_REFERENCE_SOURCE_CHANGED: Model:ExternalFixtureModel/);
+  assert.equal(state.writes, 0);
+});
+
+test("a lost catalog acquisition restores only its token before a fresh lookup", async (t) => {
+  const { live, target, state } = await fixture(t);
+  state.modified = false;
+  state.source = initial.replace("</Catalog>", '<CActorModel id="Visual"><Model value="Marine"/></CActorModel></Catalog>');
+  state.catalog.set("Model:ExternalFixtureModel", "Liberty.SC2Mod");
+  state.loseCatalogPrepare = true;
+  const { snapshotId } = await live.read(target);
+  const script = "data set id=Visual path=Model value=ExternalFixtureModel";
+  assert.equal((await live.author({ snapshotId, script })).status, "preparation_failed");
+  assert.equal((await live.author({ snapshotId, script })).status, "prepared");
+  assert.deepEqual(state.lookups, ["Model:ExternalFixtureModel", "Model:ExternalFixtureModel"]);
+  assert.equal(state.writes, 0);
+});
+
+test("a transient bridge failure observing a completed native commit retries only the read", async (t) => {
+  for (const error of ["LIVE_MEMORY_NATIVE_TIMEOUT", "LIVE_MEMORY_EXACT_DATA_WINDOW_REQUIRED"]) {
+    await t.test(error, async (caseTest) => {
+      const { live, target, state } = await fixture(caseTest);
+      state.firstCommittedReadError = error;
+      const { snapshotId } = await live.read(target);
+      const result = await live.author({
+        snapshotId, script: "data set id=Hero path=LifeMax value=200", apply: true,
+      });
+      assert.equal(result.status, "applied");
+      assert.equal(state.writes, 1);
+    });
+  }
+});
 
 test("live Data reuses existing recipe compiler and preserves pending manual XML in one native commit", async (t) => {
   const f = await fixture(t),
@@ -205,6 +861,15 @@ test("first XML View restores its cleared local selection before exporting a sna
   assert.equal(f.state.selectionRequests, 2);
   assert.equal(f.state.writes, 0);
   assert.equal(await fs.readFile(f.archive, "utf8"), "original map bytes");
+});
+
+test("Data read retries a missed view selection without a model write", async (t) => {
+  const f = await fixture(t);
+  Object.assign(f.state, { bootstrap: true, xmlControl: false, selected: false, modified: false, loseFirstSelection: true });
+  const result = await f.live.read(f.target);
+  assert.equal(result.bufferModified, false);
+  assert.equal(f.state.selectionRequests, 3);
+  assert.equal(f.state.writes, 0);
 });
 
 test("manual XML appearing during view initialization prevents automatic reselection", async (t) => {
@@ -308,6 +973,13 @@ test("Data signature retains Actor tokens, array order and meaningful content", 
     dataXmlSignature(initial.replace('value="Hero"?>', 'value="Other"?>')),
   );
   assert.throws(() => dataXmlSignature("<Catalog><CUnit></Catalog>"), /INVALID_CATALOG/);
+});
+test("native Save may serialize a uniform Actor scale as one number", () => {
+  const scale = (value: string, type = "CActorModel") =>
+    dataXmlSignature(`<Catalog><${type} id="Visual"><Scale value="${value}"/></${type}></Catalog>`);
+  assert.equal(scale("1.25,1.25,1.25"), scale("1.250000"));
+  assert.notEqual(scale("1.25,1.25,1.26"), scale("1.250000"));
+  assert.notEqual(scale("1.25,1.25,1.25", "CModel"), scale("1.250000", "CModel"));
 });
 test("native catalog regrouping is equivalent without reordering fields or repeated entries", () => {
   const a =

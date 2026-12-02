@@ -4,7 +4,26 @@ import {compileAuthorScript} from '../app/authoringScript.js';
 import {compactResult,runMcpBatch,type BatchTool} from '../app/mcpBatch.js';
 import {refreshBeginSchema} from '../modules/editorLive/refreshBegin.js';
 import {refreshResourcesSchema} from '../modules/editorLive/refreshResources.js';
-import {documentCreateDamageEffectSchema,documentCreateDataUnitSchema,documentRegionCircleSchema,documentRegionCreateSchema,documentRegionShapesSchema} from '../modules/editorLive/document.js';
+import {documentCreateDamageEffectSchema,documentCreateDataUnitSchema,documentCreateTypedDataSchema,documentRegionCircleSchema,documentRegionCreateSchema,documentRegionShapesSchema} from '../modules/editorLive/document.js';
+
+test("typed first catalog entry uses the standard live mutation guard", () => {
+  const command = 'live data.create_entry archive=Current.SC2Map windowId=123 entry.type=CActorModel entry.id=Impact entry.name="Local Impact"';
+  assert.throws(() => compileAuthorScript(command, "plan"), /AUTHOR_LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(`${command} expectedSha256=${"2".repeat(64)}`, "stage");
+  assert.equal(step.tool, "live.data.create_entry");
+  assert.deepEqual(documentCreateTypedDataSchema.parse(step.args).entry, { type: "CActorModel", id: "Impact", name: "Local Impact" });
+});
+
+test("structured Data operations use the current author's pinned catalog file", () => {
+  const file = "Base.SC2Data/GameData/LiveData.xml";
+  const operation = { op: "array.append", object: "CActorModel:Impact", path: "On", attrs: { Terms: "Effect.Hit.Start; At Target", Send: "Create" } };
+  const script = `data apply operations='${JSON.stringify([operation])}'`;
+  const steps = compileAuthorScript(script, "save", undefined, undefined, { dataFile: file });
+  assert.deepEqual(steps.map(step => step.tool), ["data.apply", "modkit.save"]);
+  assert.deepEqual(steps[0].args.operations, [operation]);
+  assert.ok(steps.every(step => step.args.file === file));
+  assert.throws(() => compileAuthorScript(`${script} file=ActorData.xml`, "save", undefined, undefined, { dataFile: file }), /LIVE_DATA_SINGLE_DATASPACE_REQUIRED/);
+});
 
 test('compact object removal uses exact component IDs and guarded plan/apply/save',()=>{
  const steps=compileAuthorScript('objects remove ids=101,102','save');

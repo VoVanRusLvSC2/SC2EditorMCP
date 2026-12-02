@@ -139,6 +139,27 @@ export async function matchingRefreshRevisions(root: string, archive: string, sh
   return matches.sort((left, right) => left.id.localeCompare(right.id));
 }
 
+/** A native Save may originate in a different module of the same editor process. */
+export async function confirmedNativeSave(
+  root: string, archive: string, beforeSha256: string, afterSha256: string,
+  window: Pick<SaveWindow, "processId" | "processStart">,
+) {
+  for await (const retained of revisionDirectories(root)) {
+    const started = await json(retained.started, nativeSaveSchema).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (!started || started.archive !== archive || started.beforeSha256 !== beforeSha256 ||
+        started.processId !== window.processId || started.processStart !== window.processStart) continue;
+    const confirmed = await json(retained.confirmed, revisionSchema).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (started.id !== retained.id || (confirmed && (confirmed.id !== retained.id || confirmed.archive !== archive ||
+        confirmed.beforeSha256 !== beforeSha256))) throw Error("LIVE_REFRESH_REVISION_CONTEXT_CHANGED");
+    if (confirmed?.afterSha256 === afterSha256) return true;
+  }
+  return false;
+}
+
 export async function retainRefreshRevision(input: { directory: string; archive: string; sourceSha256: string;
   candidate: string; candidateSha256: string; rollback: string }) {
   const retained = files(input.directory);

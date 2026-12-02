@@ -64,7 +64,17 @@ static bool RegionSettingsMode(const std::wstring &mode) {
   return mode == L"settings.region" || mode == L"settings.region_shapes" || mode == L"settings.region_name";
 }
 static bool DataAddMode(const std::wstring &mode) {
-  return mode == L"data.unit_add" || mode == L"data.effect_add";
+  return mode == L"data.unit_add" || mode == L"data.effect_add" ||
+         mode == L"data.ability_add" || mode == L"data.actor_add";
+}
+static const wchar_t* DataAddDisplay(const std::wstring &mode) {
+  return mode == L"data.ability_add" ? L"Ability" : mode == L"data.actor_add" ? L"Actor"
+       : mode == L"data.effect_add" ? L"Effect" : L"Unit";
+}
+static const wchar_t* DataAddViewError(const std::wstring &mode) {
+  return mode == L"data.unit_add" ? L"LIVE_DATA_UNIT_ADD_ID_OR_VIEW_UNAVAILABLE"
+       : mode == L"data.effect_add" ? L"LIVE_DATA_EFFECT_ADD_ID_OR_VIEW_UNAVAILABLE"
+       : L"LIVE_DATA_TYPED_ADD_ID_OR_VIEW_UNAVAILABLE";
 }
 static bool SettingsDialogMode(const std::wstring &mode) {
   return mode == L"settings.options" || mode == L"settings.player" || mode == L"settings.variants" ||
@@ -76,6 +86,8 @@ static const wchar_t* SettingsDialogTitle(const std::wstring &mode) {
        : RegionSettingsMode(mode) ? L"Region Properties"
        : mode == L"settings.camera" ? L"Camera Properties"
        : mode == L"data.effect_add" ? L"Effect Properties"
+       : mode == L"data.ability_add" ? L"Ability Properties"
+       : mode == L"data.actor_add" ? L"Actor Properties"
        : mode == L"data.unit_add" ? L"Unit Properties" : L"Map Properties";
 }
 static const wchar_t *TriggerPickerTitle(const std::wstring &mode) {
@@ -106,6 +118,8 @@ static const ComponentCommand *ComponentCommandFor(const std::wstring &mode) {
       {L"settings.camera", L"Terrain", L"Modify Properties...", true},
       {L"data.unit_add", L"Data", L"Add Unit...", true},
       {L"data.effect_add", L"Data", L"Add Effect...", true},
+      {L"data.ability_add", L"Data", L"Add Ability...", true},
+      {L"data.actor_add", L"Data", L"Add Actor...", true},
       {L"import.files", L"Import", L"Import Files...", true},
       {L"locale.export", L"Text", L"Export Locales...", true},
       {L"locale.import", L"Text", L"Import Locales...", true},
@@ -272,16 +286,18 @@ static std::wstring ComponentComboChoice(HWND combo, bool includeDisabled = fals
 static bool DataAddDialog(HWND dialog, const std::wstring &mode) {
   const auto disabled = Control(dialog, 13, L"ComboBox");
   const auto definesDefaults = Control(dialog, 18, L"Button");
-  const bool effect = mode == L"data.effect_add";
   if (Text(dialog) != SettingsDialogTitle(mode) || !disabled || IsWindowEnabled(disabled) ||
-      ComponentComboChoice(disabled, true) != (effect ? L"Effect" : L"Unit") ||
+      ComponentComboChoice(disabled, true) != DataAddDisplay(mode) ||
       !definesDefaults || SendMessageW(definesDefaults, BM_GETCHECK, 0, 0) != BST_UNCHECKED ||
       !Control(dialog, 14, L"RichEdit20W") || !Control(dialog, 15, L"Edit")) return false;
   const auto type = ComponentComboChoice(Control(dialog, 17, L"ComboBox"));
   const auto parent = ComponentComboChoice(Control(dialog, 19, L"ComboBox"), true);
-  return effect ? (type == L"CEffectAddTrackedUnit" && parent == L"CEffect") ||
-                  (type == L"CEffectDamage" && parent == L"CEffectDamage")
-                : type == L"CUnit" && parent == L"CUnit";
+  if (mode == L"data.ability_add") return type.rfind(L"CAbil", 0) == 0 && !parent.empty();
+  if (mode == L"data.actor_add") return type.rfind(L"CActor", 0) == 0 && !parent.empty();
+  if (mode == L"data.effect_add")
+    return (type == L"CEffectAddTrackedUnit" && parent == L"CEffect") ||
+           (type == L"CEffectDamage" && parent == L"CEffectDamage");
+  return type == L"CUnit" && parent == L"CUnit";
 }
 
 static bool DataAddListReady(HWND root, const std::wstring &mode, const std::wstring &id) {
@@ -292,7 +308,7 @@ static bool DataAddListReady(HWND root, const std::wstring &mode, const std::wst
   column.mask = HDI_TEXT;
   column.pszText = label;
   column.cchTextMax = _countof(label);
-  const std::wstring domain = mode == L"data.effect_add" ? L"Effect" : L"Unit";
+  const std::wstring domain = DataAddDisplay(mode);
   if (id.empty() || !header || !SendMessageW(header, HDM_GETITEMW, 0, reinterpret_cast<LPARAM>(&column)) ||
       label != domain + L" Name" || Text(Control(root, 21, L"ComboBox")) != domain ||
       Text(Control(root, 19, L"ComboBox")) != L"All Data" || Text(Control(root, 18, L"Edit")) != id)
@@ -344,27 +360,35 @@ static const wchar_t *ConfigureUnitAdd(HWND dialog, const std::wstring &requeste
   return nullptr;
 }
 
-static const wchar_t *ConfigureDamageEffectAdd(HWND dialog, const std::wstring &requestedId, const std::wstring &value) {
-  if (!DataAddDialog(dialog, L"data.effect_add")) return L"LIVE_DATA_EFFECT_ADD_DIALOG_CHANGED";
+static const wchar_t *ConfigureTypedDataAdd(HWND dialog, const std::wstring &mode,
+                                           const std::wstring &requestedId, const std::wstring &value) {
+  const bool effect = mode == L"data.effect_add";
+  const auto argumentError = effect ? L"LIVE_DATA_EFFECT_ADD_ARGUMENT_UNCONFIRMED" : L"LIVE_DATA_TYPED_ADD_ARGUMENT_UNCONFIRMED";
+  if (!DataAddDialog(dialog, mode)) return effect ? L"LIVE_DATA_EFFECT_ADD_DIALOG_CHANGED" : L"LIVE_DATA_TYPED_ADD_DIALOG_CHANGED";
   const auto separator = value.find(L'|');
   if (separator == value.npos || value.find(L'|', separator + 1) != value.npos)
-    return L"LIVE_DATA_EFFECT_ADD_ARGUMENT_UNCONFIRMED";
+    return argumentError;
   const auto name = value.substr(0, separator), id = value.substr(separator + 1);
-  if (!DataAddIdentity(name, id, requestedId)) return L"LIVE_DATA_EFFECT_ADD_ARGUMENT_UNCONFIRMED";
+  if (!DataAddIdentity(name, id, requestedId)) return argumentError;
+  const wchar_t *className = mode == L"data.ability_add" ? L"CAbilEffectTarget"
+      : mode == L"data.actor_add" ? L"CActorModel" : L"CEffectDamage";
+  const wchar_t *parentName = mode == L"data.actor_add" ? L"ModelAddition" : className;
   const auto type = Control(dialog, 17, L"ComboBox");
   const auto nameEdit = Control(dialog, 14, L"RichEdit20W"), idEdit = Control(dialog, 15, L"Edit");
   if (!type || !IsWindowEnabled(type) || !IsWindowEnabled(nameEdit) || !IsWindowEnabled(idEdit))
-    return L"LIVE_DATA_EFFECT_ADD_CONTROL_UNAVAILABLE";
-  const auto selection = SendMessageW(type, CB_FINDSTRINGEXACT, WPARAM(-1), reinterpret_cast<LPARAM>(L"CEffectDamage"));
+    return effect ? L"LIVE_DATA_EFFECT_ADD_CONTROL_UNAVAILABLE" : L"LIVE_DATA_TYPED_ADD_CONTROL_UNAVAILABLE";
+  const auto selection = SendMessageW(type, CB_FINDSTRINGEXACT, WPARAM(-1), reinterpret_cast<LPARAM>(className));
   if (selection < 0 || SendMessageW(type, CB_SETCURSEL, selection, 0) != selection)
-    return L"LIVE_DATA_EFFECT_ADD_TYPE_UNAVAILABLE";
+    return effect ? L"LIVE_DATA_EFFECT_ADD_TYPE_UNAVAILABLE" : L"LIVE_DATA_TYPED_ADD_TYPE_UNAVAILABLE";
   SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(17, CBN_SELCHANGE), reinterpret_cast<LPARAM>(type));
   SendMessageW(nameEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(name.c_str()));
   SendMessageW(idEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(id.c_str()));
   SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(15, EN_CHANGE), reinterpret_cast<LPARAM>(idEdit));
-  if (!DataAddDialog(dialog, L"data.effect_add") || ComponentComboChoice(type) != L"CEffectDamage")
-    return L"LIVE_DATA_EFFECT_ADD_TYPE_CHANGED";
-  if (Text(nameEdit) != name || Text(idEdit) != id) return L"LIVE_DATA_EFFECT_ADD_READBACK_UNCONFIRMED";
+  if (!DataAddDialog(dialog, mode) || ComponentComboChoice(type) != className ||
+      ComponentComboChoice(Control(dialog, 19, L"ComboBox"), true) != parentName)
+    return effect ? L"LIVE_DATA_EFFECT_ADD_TYPE_CHANGED" : L"LIVE_DATA_TYPED_ADD_TYPE_CHANGED";
+  if (Text(nameEdit) != name || Text(idEdit) != id)
+    return effect ? L"LIVE_DATA_EFFECT_ADD_READBACK_UNCONFIRMED" : L"LIVE_DATA_TYPED_ADD_READBACK_UNCONFIRMED";
   return nullptr;
 }
 
@@ -761,7 +785,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     }
     int playerRow = -1, regionShapeRow = -1;
     if (DataAddMode(mode) && !DataAddListReady(root, mode, b->unit)) {
-      Fail(b, mode == L"data.unit_add" ? L"LIVE_DATA_UNIT_ADD_ID_OR_VIEW_UNAVAILABLE" : L"LIVE_DATA_EFFECT_ADD_ID_OR_VIEW_UNAVAILABLE"); return;
+      Fail(b, DataAddViewError(mode)); return;
     }
     if (mode == L"settings.player") {
       for (int row = 1; row <= 14; ++row)
@@ -1172,7 +1196,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     if (b->operation == 59) {
       if (DataAddMode(mode)) {
         const auto error = mode == L"data.unit_add" ? ConfigureUnitAdd(dialog, componentDialog.placementName, b->value)
-                                                   : ConfigureDamageEffectAdd(dialog, componentDialog.placementName, b->value);
+                                                   : ConfigureTypedDataAdd(dialog, mode, componentDialog.placementName, b->value);
         if (error) {
           if (!componentDialog.manual && ComponentDialogWindow() == dialog)
             componentDialog.initial = ComponentDialogFingerprint(dialog);
@@ -1220,7 +1244,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       Result(b, L"{\"optionsSet\":true,\"fingerprint\":" + Quote(componentDialog.initial) + L"}");
     } else if (componentDialog.settingsConfigured) {
       if (DataAddMode(mode) && !DataAddListReady(root, mode, componentDialog.placementName)) {
-        Fail(b, mode == L"data.unit_add" ? L"LIVE_DATA_UNIT_ADD_ID_OR_VIEW_UNAVAILABLE" : L"LIVE_DATA_EFFECT_ADD_ID_OR_VIEW_UNAVAILABLE"); return;
+        Fail(b, DataAddViewError(mode)); return;
       }
       if (mode == L"settings.region_name" &&
           (!RegionRenameAvailable(root, componentDialog.renameTarget, componentDialog.regionListFingerprint) ||

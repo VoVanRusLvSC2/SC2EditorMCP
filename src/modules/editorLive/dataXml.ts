@@ -7,14 +7,23 @@ import { createHash, randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import { Workspace } from "../../core/workspace.js";
 import { scanXml } from "../../core/xmlScanner.js";
-import type { XmlNode } from "../../core/types.js";
+import type { ParsedXml, XmlNode } from "../../core/types.js";
 import { dataDomainFromType } from "../data/domains.js";
-import { directoryManifest } from "../../archive/archiveAdapter.js";
+import { directoryManifest, inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { type EditorWindow } from "./desktop.js";
-import { withEditorLease } from "./editorLease.js";
+import { withEditorLease, withEditorSequenceLease } from "./editorLease.js";
 import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import type { LiveRuntime, LiveRuntimeFactory } from "./runtime.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
+import { confirmedNativeSave } from "./refreshHistory.js";
+import { findLiveCatalogEntry, liveCatalogReferenceLimit, liveCatalogReferences } from "./triggerCatalog.js";
+import type { GuiCatalogIdentity, GuiCatalogReference } from "../trigger/catalogContext.js";
+import {
+  dataComponent, dataGroupJournal, dataGroupSide, liveDataAnchorDomain,
+  liveDataAnchorId as anchorId, finishDataGroup, nativeDataAnchorType, timelineCatalogs, transitionGroup,
+  type DataGroup, type DataGroupEntry, type DataGroupSide, type DataGroupTimeline, type DataGroupTransition,
+} from "./dataGroupJournal.js";
+export { liveDataAnchorDomain } from "./dataGroupJournal.js";
 
 const file = "Base.SC2Data/GameData/LiveData.xml";
 const limit = 1024 * 1024;
@@ -26,8 +35,6 @@ const dataTarget = z
     windowId: z.string().regex(/^\d+$/),
   })
   .strict();
-const anchorId = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,126}$/);
-export const liveDataAnchorDomain = z.enum(["Unit", "Weapon", "Effect"]);
 export const dataReadSchema = z.union([
   dataTarget.extend({ unit: anchorId }).strict(),
   dataTarget.extend({ object: anchorId, domain: liveDataAnchorDomain }).strict(),
@@ -37,6 +44,7 @@ export const dataAuthorSchema = z
     snapshotId: z.string().uuid(),
     script: z.string().min(1).max(65536),
     apply: z.boolean().default(false),
+    verifyModel: z.boolean().default(false),
   })
   .strict();
 export const dataAppendXmlSchema = z
@@ -44,9 +52,24 @@ export const dataAppendXmlSchema = z
     snapshotId: z.string().uuid(),
     xml: z.string().min(1).max(limit),
     apply: z.boolean().default(false),
+    verifyModel: z.boolean().default(false),
   })
   .strict();
-type Target = z.infer<typeof dataTarget> & { object: string; domain: z.infer<typeof liveDataAnchorDomain> };
+const groupAnchor = z.object({ domain: liveDataAnchorDomain, object: anchorId, catalog: z.literal(true).optional() }).strict();
+const emptyCatalogEdit = z.object({
+  domain: z.enum(["Abil", "Effect", "Actor"]), catalog: z.literal(true), xml: dataAppendXmlSchema.shape.xml,
+}).strict();
+export const dataGroupSchema = dataTarget.extend({
+  edits: z.array(z.union([
+    groupAnchor.extend({ script: dataAuthorSchema.shape.script }),
+    groupAnchor.extend({ xml: dataAppendXmlSchema.shape.xml }),
+    emptyCatalogEdit,
+  ])).min(1).max(4),
+  apply: z.boolean().default(false),
+}).strict();
+export const dataGroupRecoverSchema = dataTarget.extend({ groupId: z.uuid(), restore: dataGroupSide }).strict();
+const dataGroupStepSchema = dataTarget.extend({ historyId: z.uuid() }).strict();
+type Target = z.infer<typeof dataTarget> & { object: string; domain: z.infer<typeof liveDataAnchorDomain>; catalog?: true };
 interface Snapshot {
   target: Target;
   window: EditorWindow;
@@ -54,6 +77,55 @@ interface Snapshot {
   source: string;
   fingerprint: string;
   expires: number;
+}
+type DataModelChange = GuiCatalogReference & { operation: "create" | "update" | "remove" };
+const groupScope = { mode: "data_group", copiesCreated: 0, reopensMap: false, saved: false, retryMutation: false };
+type DataGroupContext = DataGroup & Pick<DataGroupTimeline, "archive" | "windowId" | "sha256">;
+const groupTarget = (group: Pick<DataGroupTimeline, "archive" | "windowId">, entry: DataGroupEntry): Target => ({
+  archive: group.archive, windowId: group.windowId, domain: entry.domain, object: entry.object,
+  ...(entry.catalog && { catalog: entry.catalog }),
+});
+const nativeXmlTarget = (target: Target) => target.catalog
+  ? { unit: path.basename(target.archive), value: target.domain, field: "local_catalog" }
+  : { unit: target.object, value: target.domain };
+const newDataTimeline = (w: EditorWindow, archive: string, sha256: string): DataGroupTimeline => ({
+  id: randomUUID(), archive, sha256, processId: w.processId, processStart: w.processStart,
+  windowId: w.windowId, revision: randomUUID(), groups: [], cursor: 0, pending: null,
+});
+const includesAnchor = (source: string, anchor: Pick<Target, "domain" | "object">, type?: string) =>
+  catalogEntries(source).some((entry) => entry.domain === anchor.domain && entry.object === anchor.object &&
+    (type === undefined || entry.type === type));
+
+function catalogEntries(source: string) {
+  const parsed = scanXml(source);
+  return parsed.nodes[parsed.rootIds[0]].childIds.map((id) => {
+    const node = parsed.nodes[id];
+    return { domain: dataDomainFromType(node.tag), object: node.attrs.id, type: node.tag };
+  });
+}
+
+const unitFileIdentityError = "LIVE_DATA_UNIT_FILE_IDENTITY_CHANGE_UNAVAILABLE";
+function changesUnitIdentityInUnitFile(domain: Target["domain"], before: string, after: string) {
+  if (domain !== "Unit") return false;
+  const units = (source: string) => new Set(catalogEntries(source)
+    .filter(entry => entry.domain === "Unit" && entry.object).map(entry => entry.object));
+  const previous = units(before), candidate = units(after);
+  return previous.size !== candidate.size || [...previous].some(unit => !candidate.has(unit));
+}
+
+function uniformActorScale(value: string) {
+  const parts = value.split(",");
+  if (parts.length !== 1 && parts.length !== 3) return value;
+  const canonical = parts.map((part) => {
+    const decimal = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(part.trim());
+    if (!decimal) return undefined;
+    const integer = decimal[2].replace(/^0+(?=\d)/, "");
+    const fraction = (decimal[3] ?? "").replace(/0+$/, "");
+    const sign = decimal[1] === "-" && (integer !== "0" || fraction) ? "-" : "";
+    return sign + integer + (fraction ? "." + fraction : "");
+  });
+  return canonical[0] !== undefined && canonical.every((part) => part === canonical[0])
+    ? canonical[0] : value;
 }
 
 /** Conservative full-buffer comparison, including Actor token processing instructions.
@@ -101,9 +173,128 @@ export function dataXmlSignature(source: string) {
         content.splice(0, content.length, ...metadata, ...entries);
       }
     }
-    return [node.tag, Object.entries(node.attrs).sort(([a], [b]) => a.localeCompare(b)), content];
+    const attrs = Object.entries(node.attrs).sort(([a], [b]) => a.localeCompare(b));
+    const parent = node.parentId === null ? undefined : parsed.nodes[node.parentId];
+    // The original archive serializer writes a uniform Actor scale as a
+    // scalar, even when the XML buffer uses all three equal coordinates.
+    if (node.tag === "Scale" && parent?.parentId === root.id &&
+        dataDomainFromType(parent.tag) === "Actor" && content.length === 0 &&
+        attrs.length === 1 && attrs[0][0] === "value")
+      attrs[0][1] = uniformActorScale(attrs[0][1]);
+    return [node.tag, attrs, content];
   };
   return digest(JSON.stringify(render(root)));
+}
+
+export const isEmptyDataCatalog = (source: string) => dataXmlSignature(source) === dataXmlSignature("<Catalog/>");
+
+type SavedXmlEdit = Pick<XmlNode, "start" | "end"> & { text: string };
+
+/** Recognize the original serializer's dense form for one sparse command-card entry. */
+function savedCommandCardEdit(layout: XmlNode, button: XmlNode | undefined, savedLayouts: XmlNode[],
+  actual: ParsedXml, saved: string): SavedXmlEdit | undefined {
+  if (layout.tag !== "CardLayouts" || layout.attrs.index !== "0" || layout.childIds.length !== 1 ||
+      button?.tag !== "LayoutButtons" || !button.selfClosing || button.attrs.Type !== "AbilCmd" ||
+      !button.attrs.AbilCmd || !button.attrs.Face || !/^[1-9]\d*$/.test(button.attrs.index ?? "")) return;
+  const { index, ...command } = button.attrs;
+  const slot = Number(index);
+  if (!Number.isSafeInteger(slot) || Object.keys(command).length !== 5 ||
+      !/^[0-2]$/.test(command.Row ?? "") || !/^[0-4]$/.test(command.Column ?? "")) return;
+  const matches = savedLayouts.filter(node => node.tag === layout.tag && node.attrs.index === layout.attrs.index);
+  if (matches.length !== 1) return;
+  const buttons = matches[0].childIds.map(id => actual.nodes[id]);
+  if (buttons.length < 2 || buttons.length - 1 > slot) return;
+  const last = buttons.at(-1)!;
+  if (Object.keys(last.attrs).length !== Object.keys(command).length ||
+      Object.entries(command).some(([field, value]) => last.attrs[field] !== value)) return;
+  for (const [i, node] of buttons.entries()) {
+    if (node.tag !== button.tag || !node.selfClosing) return;
+    if (i > 0 && saved.slice(buttons[i - 1].end, node.start).trim()) return;
+    if (node !== last && (Object.keys(node.attrs).length !== 2 || node.attrs.Row !== "0" || node.attrs.Column !== "0")) return;
+  }
+  return { start: button.start, end: button.end, text: saved.slice(buttons[0].start, last.end) };
+}
+
+/** Identify supported original Save rewrites while keeping the live XML comparison exact. */
+function savedCatalogNormalization(source: string, saved: string, savedSignature: string) {
+  const expected = scanXml(source), actual = scanXml(saved);
+  const entries = (catalog: typeof expected) => catalog.nodes[catalog.rootIds[0]].childIds.map(id => catalog.nodes[id]);
+  const savedFields = new Map<string, XmlNode[]>();
+  for (const node of entries(actual)) {
+    if (!node.attrs.id) continue;
+    const key = `${node.tag}:${node.attrs.id}`;
+    if (savedFields.has(key)) return;
+    savedFields.set(key, node.childIds.map(id => actual.nodes[id]));
+  }
+  const edits: SavedXmlEdit[] = [];
+  let scalarOmissions = false, commandCardLayout = false;
+  for (const node of entries(expected)) {
+    const fields = savedFields.get(`${node.tag}:${node.attrs.id}`);
+    if (!node.attrs.id || !fields) continue;
+    const children = node.childIds.map(id => expected.nodes[id]);
+    const savedNames = new Set(fields.map(field => field.tag));
+    const names = new Set<string>(), repeated = new Set<string>();
+    for (const field of children) {
+      if (names.has(field.tag)) repeated.add(field.tag);
+      names.add(field.tag);
+    }
+    for (const field of children) {
+      if (node.tag === "CUnit" && !repeated.has(field.tag) && field.tag === "CardLayouts") {
+        const edit = savedCommandCardEdit(field, expected.nodes[field.childIds[0]], fields, actual, saved);
+        if (edit) { edits.push(edit); commandCardLayout = true; }
+      }
+      if (savedNames.has(field.tag) || repeated.has(field.tag) || !field.selfClosing ||
+          field.attrs.value === undefined || Object.keys(field.attrs).length !== 1) continue;
+      edits.push({ start: field.start, end: field.end, text: "" });
+      scalarOmissions = true;
+    }
+  }
+  if (!edits.length) return;
+  let retained = "", cursor = 0;
+  for (const edit of edits) {
+    retained += source.slice(cursor, edit.start) + edit.text;
+    cursor = edit.end;
+  }
+  if (dataXmlSignature(retained + source.slice(cursor)) === savedSignature) return { scalarOmissions, commandCardLayout };
+}
+
+function dataModelChanges(before: string, after: string): DataModelChange[] {
+  const index = (source: string) => {
+    const parsed = scanXml(source);
+    const records = new Map<string, { ref: GuiCatalogReference; xml: string }>();
+    const untracked: string[] = [];
+    for (const id of parsed.nodes[parsed.rootIds[0]].childIds) {
+      const node = parsed.nodes[id];
+      const domain = dataDomainFromType(node.tag);
+      const xml = source.slice(node.start, node.end);
+      if (!domain || !anchorId.safeParse(node.attrs.id).success) {
+        untracked.push(xml);
+        continue;
+      }
+      const key = domain + ":" + node.attrs.id;
+      if (records.has(key)) throw Error("LIVE_DATA_BUNDLE_AMBIGUOUS_ID: " + key);
+      records.set(key, { ref: { domain, id: node.attrs.id }, xml });
+    }
+    return { records, untracked };
+  };
+  const previous = index(before);
+  const next = index(after);
+  if (JSON.stringify(previous.untracked) !== JSON.stringify(next.untracked))
+    throw Error("LIVE_DATA_BUNDLE_UNIDENTIFIED_ENTRY_CHANGED");
+  const changes: DataModelChange[] = [];
+  for (const [key, record] of previous.records) {
+    const current = next.records.get(key);
+    if (!current) changes.push({ ...record.ref, operation: "remove" });
+    else if (record.xml !== current.xml &&
+      dataXmlSignature("<Catalog>" + record.xml + "</Catalog>") !==
+      dataXmlSignature("<Catalog>" + current.xml + "</Catalog>"))
+      changes.push({ ...record.ref, operation: "update" });
+  }
+  for (const [key, record] of next.records) {
+    if (!previous.records.has(key)) changes.push({ ...record.ref, operation: "create" });
+  }
+  if (!changes.length || changes.length > 64) throw Error("LIVE_DATA_BUNDLE_CHANGE_BOUND");
+  return changes;
 }
 
 /** Add complete catalog entries without replacing or rewriting existing XML. */
@@ -153,6 +344,7 @@ export class LiveDataXml {
   private closed = false;
   private pending?: Promise<unknown>;
   private snapshots = new Map<string, Snapshot>();
+  private groupTickets = new Map<string, { id: string; revision: string; sha256: string }>();
   constructor(
     private readonly workspace: Workspace,
     private readonly factory: () => LiveRuntimeFactory | undefined,
@@ -163,17 +355,17 @@ export class LiveDataXml {
   capabilities() {
     return {
       backend: "original_data_xml_commit",
-      scope: "One current map-local XML dataspace, anchored by an existing Unit, Weapon or Effect",
-      tools: ["live.data.read", "live.data.author", "live.data.append_xml", "live.data.release"],
+      scope: "Current map-local XML and groups of up to four standard XML dataspaces, including first entries in empty Ability, Effect and Actor catalogs",
+      tools: ["live.data.read", "live.data.author", "live.data.append_xml", "live.data.author_group", "live.data.group_recover", "live.data.release"],
       nativeCommit: true,
       archiveCopiesCreated: 0,
       reopensMap: false,
       savesMap: false,
-      limits: "1 MiB native XML; 4 snapshots; 10-minute snapshots; one catalog output per batch",
+      limits: "1 MiB per XML buffer; 4 single-buffer snapshots; 10-minute snapshots; up to 32 retained Data groups on 98745",
       requires:
         "Original English x64 Data window. Unit on 5.0.17.98310 or 5.0.17.98745; Weapon and Effect on 5.0.17.98745. Inherited recipes use verified installed metadata.",
       unsupported: [
-        "Other XML dataspaces in the same batch",
+        "First-entry XML creation in other catalog domains",
         "Localized text/import changes",
         "Terrain",
         "GUI triggers",
@@ -242,7 +434,7 @@ export class LiveDataXml {
   }
   private async capture(w: EditorWindow, target: Target) {
     const id = randomUUID();
-    const result = await this.command(w, 40, { unit: target.object, value: target.domain, token: id });
+    const result = await this.command(w, 40, { ...nativeXmlTarget(target), token: id });
     if (result.snapshotExported !== true || typeof result.fingerprint !== "string")
       throw Error("LIVE_DATA_SNAPSHOT_UNCONFIRMED");
     const location = await this.transfer(w, id),
@@ -251,14 +443,159 @@ export class LiveDataXml {
       throw Error("LIVE_DATA_SNAPSHOT_INVALID");
     const source = await fs.readFile(location, "utf8");
     dataXmlSignature(source);
-    const parsed = scanXml(source);
-    if (
-      !parsed.nodes.some(
-        (n) => n.parentId === parsed.rootIds[0] && dataDomainFromType(n.tag) === target.domain && n.attrs.id === target.object,
-      )
-    )
+    if (!target.catalog && !includesAnchor(source, target))
       throw Error("LIVE_DATA_LOCAL_ANCHOR_MISSING");
     return { source, fingerprint: result.fingerprint, bufferModified: result.bufferModified };
+  }
+  private async observeCommittedBuffer(window: EditorWindow, target: Target) {
+    for (let attempt = 0; ; ++attempt) {
+      try {
+        return await this.capture(await this.window(target, window), target);
+      } catch (error) {
+        const message = String(error);
+        const transient = /LIVE_(DATA_(EXACT_DATA_WINDOW_REQUIRED|XML_CONTEXT_CHANGED)|MEMORY_(EXACT_DATA_WINDOW_REQUIRED|NATIVE_TIMEOUT))/.test(message) ||
+          (target.catalog && message.includes("LIVE_DATA_XML_COMMITTED_LOCAL_SOURCE_REQUIRED"));
+        if (attempt === 7 || !transient) throw error;
+        // The native commit can briefly disable the exact Data frame.
+        await this.pause(120);
+      }
+    }
+  }
+  private async checkSnapshot(s: Snapshot, w: EditorWindow) {
+    if ((await this.archive(s.target.archive)).sha256 !== s.archiveSha256)
+      throw Error("LIVE_DATA_ARCHIVE_CHANGED");
+    const current = await this.capture(await this.window(s.target, w), s.target);
+    if (current.fingerprint !== s.fingerprint || current.source !== s.source)
+      throw Error("LIVE_DATA_STALE_BUFFER");
+    return current;
+  }
+  private async readAuthoringReferences(s: Snapshot, refs: readonly GuiCatalogReference[]) {
+    const requested = liveCatalogReferences.parse(refs);
+    const w = await this.window(s.target, s.window);
+    return withEditorLease(w, async () => {
+      if ((await this.checkSnapshot(s, w)).bufferModified)
+        throw Error("LIVE_DATA_REFERENCE_LOOKUP_REQUIRES_CLEAN_XML");
+      const verified: GuiCatalogIdentity[] = [];
+      for (const ref of requested) {
+        const found = await findLiveCatalogEntry(this.desktop, await this.window(s.target, w), ref, this.pause);
+        if (found) verified.push(found);
+      }
+      await this.selectAnchorXml(await this.window(s.target, w), s.target);
+      if ((await this.checkSnapshot(s, w)).bufferModified)
+        throw Error("LIVE_DATA_REFERENCE_LOOKUP_REQUIRES_CLEAN_XML");
+      return verified;
+    });
+  }
+  private async ownsNativeXml(w: EditorWindow, target: Target) {
+    const owner = await this.command(await this.window(target, w), 40, { field: "history_ownership" });
+    return (owner.side === "after" || owner.side === "before") && z.uuid().safeParse(owner.token).success;
+  }
+  private async selectAnchorXml(w: EditorWindow, target: Target, allowCommittedSwitch = false) {
+    const nativeAnchor = nativeXmlTarget(target);
+    if (target.catalog) {
+      await this.command(w, 42, nativeAnchor);
+      return;
+    }
+    const preserveManualXml = async (state: Record<string, unknown>) => {
+      if (state.modified === 1 && (!allowCommittedSwitch || !await this.ownsNativeXml(w, target)))
+        throw Error("LIVE_DATA_PRESERVE_UNSELECTED_XML_BUFFER");
+    };
+    const state = await this.command(w, 40, { ...nativeAnchor, field: "status" });
+    if (!(state.xmlControl && state.selected && state.mapLocal)) {
+      await preserveManualXml(state);
+      await this.command(w, 1, { ...nativeAnchor, ...(target.domain === "Unit" ? { field: "LifeMax" } : {}) });
+      let ready = false;
+      for (let i = 0; i < 20; i++) {
+        if ((await this.command(w, 0, nativeAnchor)).unitReady === true) {
+          ready = true;
+          break;
+        }
+        await this.pause(150);
+      }
+      if (!ready) throw Error("LIVE_DATA_ANCHOR_NOT_READY");
+      const selected = await this.command(w, 2, nativeAnchor);
+      if (selected.source !== path.basename(target.archive))
+        throw Error("LIVE_DATA_LOCAL_ANCHOR_REQUIRED");
+      // Selection is posted to the original control. Observe completion
+      // before changing view; a fixed delay can lose that queued selection.
+      let selectionReady = false;
+      for (let i = 0; i < 20; i++) {
+        const current = await this.command(w, 40, { ...nativeAnchor, field: "status" });
+        await preserveManualXml(current);
+        if (current.selected && current.mapLocal) {
+          selectionReady = true;
+          break;
+        }
+        await this.pause(100);
+      }
+      if (!selectionReady) throw Error("LIVE_DATA_SELECTION_NOT_READY");
+      await this.command(w, 42);
+      let xmlReady = false,
+        reselected = false;
+      for (let i = 0; i < 30; i++) {
+        const current = await this.command(w, 40, { ...nativeAnchor, field: "status" });
+        if (
+          current.xmlControl &&
+          current.selected &&
+          current.mapLocal &&
+          current.readOnly !== 1
+        ) {
+          xmlReady = true;
+          break;
+        }
+        await preserveManualXml(current);
+        // Original XML View can clear the list selection. Re-select only
+        // the same local anchor, once, after proving no manual buffer exists.
+        if (current.xmlControl && current.mapLocal && !current.selected && !reselected) {
+          await this.command(w, 2, nativeAnchor);
+          reselected = true;
+        }
+        await this.pause(100);
+      }
+      if (!xmlReady) throw Error("LIVE_DATA_XML_VIEW_NOT_READY");
+    }
+  }
+  private async selectAnchorWithRetry(w: EditorWindow, target: Target, sha256: string, allowCommittedSwitch = false) {
+    try {
+      await this.selectAnchorXml(await this.window(target, w), target, allowCommittedSwitch);
+    } catch (error) {
+      if (!/LIVE_DATA_SELECTION_NOT_READY|LIVE_MEMORY_NATIVE_TIMEOUT/.test(String(error))) throw error;
+      // Only view selection is retried. The archive and process must still match.
+      if ((await this.archive(target.archive)).sha256 !== sha256) throw Error("LIVE_DATA_ARCHIVE_CHANGED");
+      await this.selectAnchorXml(await this.window(target, w), target, allowCommittedSwitch);
+    }
+  }
+  private async savedCatalog(archive: string, domain: Target["domain"], manifest: Awaited<ReturnType<typeof inspectArchive>>, refuseOversized = false) {
+    const expected = dataComponent(domain).toLowerCase();
+    const component = manifest.entries.find((entry) =>
+      !entry.internal && entry.locale === 0 &&
+      entry.name.replaceAll("\\", "/").toLowerCase() === expected);
+    if (!component) return undefined;
+    if (component.size > limit) {
+      if (refuseOversized) throw Error("LIVE_DATA_XML_BUFFER_BOUND");
+      return undefined;
+    }
+    const source = (await readArchiveEntry(archive, component.name)).toString("utf8");
+    dataXmlSignature(source);
+    return source;
+  }
+  private async savedDataspaceAnchor(target: Target, knownManifest?: Awaited<ReturnType<typeof inspectArchive>>): Promise<Target | undefined> {
+    // The archive can guide selection after a Save. The original XML control
+    // still has to return the requested record and the selected local anchor.
+    const manifest = knownManifest ?? await inspectArchive(target.archive).catch(() => undefined);
+    if (!manifest) return undefined;
+    const owners: Array<Target | undefined> = [];
+    for (const domain of liveDataAnchorDomain.options) {
+      if (domain === target.domain) continue;
+      const source = await this.savedCatalog(target.archive, domain, manifest);
+      if (!source) continue;
+      const entries = catalogEntries(source);
+      if (!entries.some((entry) => entry.domain === target.domain && entry.object === target.object))
+        continue;
+      const anchor = entries.find((entry) => entry.domain === domain && anchorId.safeParse(entry.object).success);
+      owners.push(anchor?.object ? { ...target, domain, object: anchor.object } : undefined);
+    }
+    return owners.length === 1 ? owners[0] : undefined;
   }
   async read(input: z.input<typeof dataReadSchema>) {
     return this.run(async () => {
@@ -266,69 +603,29 @@ export class LiveDataXml {
         throw Error("LIVE_DATA_SNAPSHOT_LIMIT: release completed snapshots");
       const request = dataReadSchema.parse(input);
       const archive = await this.archive(request.archive);
-      const anchor = "unit" in request ? { object: request.unit, domain: "Unit" as const }
+      const requestedAnchor = "unit" in request ? { object: request.unit, domain: "Unit" as const }
         : { object: request.object, domain: request.domain };
       const source = { archive: archive.archive, windowId: request.windowId };
       const w = await resolveEditorModuleContext(this.desktop, source, this.pause, "Data");
-      const target: Target = { archive: archive.archive, windowId: w.windowId, ...anchor };
-      const nativeAnchor = { unit: target.object, value: target.domain };
+      let target: Target = { archive: archive.archive, windowId: w.windowId, ...requestedAnchor };
       return withEditorLease(w, async () => {
-        const state = await this.command(w, 40, { ...nativeAnchor, field: "status" });
-        if (!(state.xmlControl && state.selected && state.mapLocal)) {
-          if (state.modified === 1) throw Error("LIVE_DATA_PRESERVE_UNSELECTED_XML_BUFFER");
-          await this.command(w, 1, { ...nativeAnchor, ...(target.domain === "Unit" ? { field: "LifeMax" } : {}) });
-          let ready = false;
-          for (let i = 0; i < 20; i++) {
-            if ((await this.command(w, 0, nativeAnchor)).unitReady === true) {
-              ready = true;
-              break;
-            }
-            await this.pause(150);
-          }
-          if (!ready) throw Error("LIVE_DATA_ANCHOR_NOT_READY");
-          const selected = await this.command(w, 2, nativeAnchor);
-          if (selected.source !== path.basename(target.archive))
-            throw Error("LIVE_DATA_LOCAL_ANCHOR_REQUIRED");
-          // Selection is posted to the original control. Observe completion
-          // before changing view; a fixed delay can lose that queued selection.
-          let selectionReady = false;
-          for (let i = 0; i < 20; i++) {
-            const current = await this.command(w, 40, { ...nativeAnchor, field: "status" });
-            if (current.modified === 1) throw Error("LIVE_DATA_PRESERVE_UNSELECTED_XML_BUFFER");
-            if (current.selected && current.mapLocal) {
-              selectionReady = true;
-              break;
-            }
-            await this.pause(100);
-          }
-          if (!selectionReady) throw Error("LIVE_DATA_SELECTION_NOT_READY");
-          await this.command(w, 42);
-          let xmlReady = false,
-            reselected = false;
-          for (let i = 0; i < 30; i++) {
-            const current = await this.command(w, 40, { ...nativeAnchor, field: "status" });
-            if (
-              current.xmlControl &&
-              current.selected &&
-              current.mapLocal &&
-              current.readOnly !== 1
-            ) {
-              xmlReady = true;
-              break;
-            }
-            if (current.modified === 1) throw Error("LIVE_DATA_PRESERVE_UNSELECTED_XML_BUFFER");
-            // Original XML View can clear the list selection. Re-select only
-            // the same local anchor, once, after proving no manual buffer exists.
-            if (current.xmlControl && current.mapLocal && !current.selected && !reselected) {
-              await this.command(w, 2, nativeAnchor);
-              reselected = true;
-            }
-            await this.pause(100);
-          }
-          if (!xmlReady) throw Error("LIVE_DATA_XML_VIEW_NOT_READY");
-        }
-        const fresh = await this.window(target, w),
-          captured = await this.capture(fresh, target);
+        const history = await dataGroupJournal.read(w, archive.archive);
+        const allowCommittedSwitch = history?.windowId === w.windowId && !history.pending;
+        await this.selectAnchorWithRetry(w, target, archive.sha256, allowCommittedSwitch);
+        let fresh = await this.window(target, w);
+        const captured = await this.capture(fresh, target).catch(async (error: unknown) => {
+          if (!(error instanceof Error) || error.message !== "LIVE_DATA_LOCAL_ANCHOR_MISSING")
+            throw error;
+          const owner = await this.savedDataspaceAnchor(target);
+          if (!owner || (await this.archive(target.archive)).sha256 !== archive.sha256) throw error;
+          await this.selectAnchorWithRetry(fresh, owner, archive.sha256, allowCommittedSwitch);
+          fresh = await this.window(owner, w);
+          const live = await this.capture(fresh, owner);
+          if (!catalogEntries(live.source).some((entry) =>
+            entry.domain === requestedAnchor.domain && entry.object === requestedAnchor.object)) throw error;
+          target = owner;
+          return live;
+        });
         if ((await this.archive(target.archive)).sha256 !== archive.sha256)
           throw Error("LIVE_DATA_ARCHIVE_CHANGED");
         const id = randomUUID();
@@ -347,7 +644,8 @@ export class LiveDataXml {
           archive: target.archive,
           windowId: w.windowId,
           sourceWindowId: request.windowId,
-          anchor,
+          anchor: { domain: target.domain, object: target.object },
+          ...(target.domain !== requestedAnchor.domain && { requestedAnchor }),
           file,
           application: "current_document",
           copiesCreated: 0,
@@ -362,62 +660,375 @@ export class LiveDataXml {
       const args = dataAuthorSchema.parse(input),
         s = this.snapshots.get(args.snapshotId);
       if (!s || s.expires < Date.now()) throw Error("LIVE_DATA_SNAPSHOT_EXPIRED");
-      const factory = this.factory();
-      if (!factory) throw Error("LIVE_DATA_AUTHORING_RUNTIME_UNAVAILABLE");
-      const root = this.workspace.resolveUserPath(
-        path.join(".sc2mcp-output", "live-data", randomUUID()),
-      );
-      await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
-      await fs.writeFile(path.join(root, file), s.source, { flag: "wx" });
-      await fs.writeFile(
-        path.join(root, "Base.SC2Data/GameData.xml"),
-        '<Includes><Catalog path="GameData/LiveData.xml"/></Includes>',
-      );
-      await fs.writeFile(
-        path.join(root, "ComponentList.SC2Components"),
-        '<Components><DataComponent Type="gada">GameData</DataComponent></Components>',
-      );
-      const before = await directoryManifest(root);
-      let runtime: LiveRuntime | undefined;
-      try {
-        runtime = await factory(root);
-        if (!runtime.authorData) throw Error("LIVE_DATA_AUTHORING_COMPILER_UNAVAILABLE");
-        const result = resultSchema.parse(await runtime.authorData(args.script, file));
-        if (result.ok !== true)
-          return { status: "preparation_failed", result, nativeMutationAttempted: false, root };
-        if (runtime.workspace.draftFiles().length || runtime.workspace.binary.draftFiles().length)
-          throw Error("LIVE_DATA_INCOMPLETE_TRANSACTION_GROUP");
-        const after = await directoryManifest(root);
-        const other = before.filter((x) => x.file !== file);
-        const otherAfter = after.filter((x) => x.file !== file);
-        if (JSON.stringify(other) !== JSON.stringify(otherAfter))
-          throw Error("LIVE_DATA_MULTI_COMPONENT_BATCH_UNSUPPORTED");
-        const candidate = await fs.readFile(path.join(root, file), "utf8"),
-          signature = dataXmlSignature(candidate);
-        const catalog = scanXml(candidate);
-        if (
-          !catalog.nodes.some(
-            (n) =>
-              n.parentId === catalog.rootIds[0] &&
-              dataDomainFromType(n.tag) === s.target.domain &&
-              n.attrs.id === s.target.object,
-          )
-        )
-          throw Error("LIVE_DATA_ANCHOR_REMOVAL_UNSUPPORTED");
-        const receipt = {
-          root,
-          file,
-          result,
-          candidateSha256: digest(candidate),
-          copiesCreated: 0,
-          reopensMap: false,
-          saved: false,
-        };
-        if (!args.apply) return { status: "prepared", ...receipt, nativeMutationAttempted: false };
-        return this.applyCandidate(args.snapshotId, s, candidate, signature, receipt);
-      } finally {
-        await runtime?.close();
+      const prepared = await this.prepareAuthor(s, args.script, args.verifyModel);
+      if (prepared.status === "preparation_failed") return prepared;
+      const { candidate, signature, receipt, changes, catalogReferences } = prepared;
+      if (!args.apply) return { status: "prepared", ...receipt, nativeMutationAttempted: false };
+      return this.applyCandidate(args.snapshotId, s, candidate, signature, receipt, changes, catalogReferences);
+    });
+  }
+  private async prepareAuthor(s: Snapshot, script: string, verifyModel: boolean) {
+    const factory = this.factory();
+    if (!factory) throw Error("LIVE_DATA_AUTHORING_RUNTIME_UNAVAILABLE");
+    const root = this.workspace.resolveUserPath(
+      path.join(".sc2mcp-output", "live-data", randomUUID()),
+    );
+    await fs.mkdir(path.dirname(path.join(root, file)), { recursive: true });
+    await fs.writeFile(path.join(root, file), s.source, { flag: "wx" });
+    await fs.writeFile(
+      path.join(root, "Base.SC2Data/GameData.xml"),
+      '<Includes><Catalog path="GameData/LiveData.xml"/></Includes>',
+    );
+    await fs.writeFile(
+      path.join(root, "ComponentList.SC2Components"),
+      '<Components><DataComponent Type="gada">GameData</DataComponent></Components>',
+    );
+    const before = await directoryManifest(root);
+    let runtime: LiveRuntime | undefined;
+    try {
+      runtime = await factory(root);
+      if (!runtime.authorData) throw Error("LIVE_DATA_AUTHORING_COMPILER_UNAVAILABLE");
+      const references = new Map<string, GuiCatalogIdentity>();
+      const result = resultSchema.parse(await runtime.authorData(script, file, async (requested) => {
+        const verified = await this.readAuthoringReferences(s, requested);
+        for (const ref of verified) {
+          const key = JSON.stringify([ref.domain, ref.id]);
+          const prior = references.get(key);
+          if (prior && prior.source !== ref.source)
+            throw Error("LIVE_DATA_REFERENCE_SOURCE_CHANGED: " + ref.domain + ":" + ref.id);
+          references.set(key, ref);
+        }
+        if (references.size > liveCatalogReferenceLimit)
+          throw Error("LIVE_DATA_REFERENCE_LOOKUP_BOUND");
+        return verified;
+      }));
+      if (result.ok !== true)
+        return { status: "preparation_failed" as const, result, nativeMutationAttempted: false, root };
+      if (runtime.workspace.draftFiles().length || runtime.workspace.binary.draftFiles().length)
+        throw Error("LIVE_DATA_INCOMPLETE_TRANSACTION_GROUP");
+      const after = await directoryManifest(root);
+      const other = before.filter((x) => x.file !== file);
+      const otherAfter = after.filter((x) => x.file !== file);
+      if (JSON.stringify(other) !== JSON.stringify(otherAfter))
+        throw Error("LIVE_DATA_MULTI_COMPONENT_BATCH_UNSUPPORTED");
+      const candidate = await fs.readFile(path.join(root, file), "utf8"),
+        signature = dataXmlSignature(candidate);
+      if (!catalogEntries(candidate).some((entry) =>
+        entry.domain === s.target.domain && entry.object === s.target.object))
+        throw Error("LIVE_DATA_ANCHOR_REMOVAL_UNSUPPORTED");
+      const changes = verifyModel ? dataModelChanges(s.source, candidate) : undefined;
+      const catalogReferences = [...references.values()];
+      const receipt = {
+        root,
+        file,
+        result,
+        candidateSha256: digest(candidate),
+        copiesCreated: 0,
+        reopensMap: false,
+        saved: false,
+        ...(changes ? { changes } : {}),
+        ...(catalogReferences.length ? { catalogReferences } : {}),
+      };
+      return { status: "prepared" as const, candidate, signature, receipt, changes, catalogReferences };
+    } finally {
+      await runtime?.close();
+    }
+  }
+  private async groupSnapshot(w: EditorWindow, target: Target, sha256: string): Promise<Snapshot> {
+    await this.selectAnchorWithRetry(w, target, sha256, true);
+    const captured = await this.observeCommittedBuffer(w, target);
+    if (captured.bufferModified && !await this.ownsNativeXml(w, target))
+      throw Error("LIVE_DATA_GROUP_REQUIRES_COMMITTED_XML");
+    if ((await this.archive(target.archive)).sha256 !== sha256) throw Error("LIVE_DATA_ARCHIVE_CHANGED");
+    return { target, window: w, archiveSha256: sha256, ...captured, expires: 0 };
+  }
+  private async groupFrame(input: z.infer<typeof dataTarget>) {
+    const w = this.desktop.window
+      ? await this.desktop.window(input.windowId)
+      : (await this.desktop.windows()).find((window) => window.windowId === input.windowId);
+    if (!w?.enabled || !w.title.startsWith("Data - [")) return undefined;
+    const archive = await this.archive(input.archive);
+    if (!(await currentDocumentMatches(this.desktop, w, archive.archive))) return undefined;
+    return { w, ...archive };
+  }
+  private async groupStates(w: EditorWindow, group: DataGroupContext, desired: DataGroupSide) {
+    const order = desired === "before" ? group.entries : [...group.entries].reverse();
+    const states = new Map<DataGroupEntry, DataGroupSide>();
+    for (const entry of order) {
+      const target = groupTarget(group, entry);
+      const s = await this.groupSnapshot(w, target, group.sha256);
+      const signature = dataXmlSignature(s.source);
+      if (signature === dataXmlSignature(entry.before)) states.set(entry, "before");
+      else if (signature === dataXmlSignature(entry.after)) states.set(entry, "after");
+      else throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + entry.component);
+    }
+    return states;
+  }
+  private async currentTimeline(w: EditorWindow, archive: string, sha256: string) {
+    const history = await dataGroupJournal.read(w, archive);
+    if (!history || history.windowId !== w.windowId) return undefined;
+    if (history.sha256 === sha256) return history;
+    if (history.pending) throw Error("LIVE_DATA_GROUP_ARCHIVE_CHANGED");
+    const savedCatalogOmissions: string[] = [];
+    const savedCommandCardNormalizations: string[] = [];
+    // At an intermediate cursor, the saved state can use different groups'
+    // values across affected files. Check each file's actual side at that cursor.
+    for (const { entry, source } of timelineCatalogs(history).values()) {
+      const signature = dataXmlSignature(source);
+      const saved = entry.catalog && isEmptyDataCatalog(source)
+        ? await this.savedCatalog(archive, entry.domain, await inspectArchive(archive), true) ?? "<Catalog/>"
+        : (await readArchiveEntry(archive, entry.component)).toString("utf8");
+      const savedSignature = dataXmlSignature(saved);
+      if (savedSignature !== signature) {
+        const differences = savedCatalogNormalization(source, saved, savedSignature);
+        if (!differences) throw Error("LIVE_DATA_GROUP_ARCHIVE_CHANGED");
+        if (differences.scalarOmissions) savedCatalogOmissions.push(entry.component);
+        if (differences.commandCardLayout) savedCommandCardNormalizations.push(entry.component);
       }
+      const current = await this.groupSnapshot(w, groupTarget(history, entry), sha256);
+      if (dataXmlSignature(current.source) !== signature)
+        throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + entry.component);
+    }
+    if ((savedCatalogOmissions.length || savedCommandCardNormalizations.length) &&
+        !await confirmedNativeSave(this.workspace.root, archive, history.sha256, sha256, w))
+      throw Error("LIVE_DATA_GROUP_ARCHIVE_CHANGED");
+    if ((await this.archive(archive)).sha256 !== sha256) throw Error("LIVE_DATA_GROUP_ARCHIVE_CHANGED");
+    const rebound = { ...history, sha256, revision: randomUUID(), savedCatalogOmissions, savedCommandCardNormalizations };
+    await dataGroupJournal.update(w, rebound);
+    return rebound;
+  }
+  private async beginDataGroup(w: EditorWindow, history: DataGroupTimeline, movement: DataGroupTransition) {
+    const pending = { ...history, pending: movement, revision: randomUUID() };
+    if (await dataGroupJournal.read(w, history.archive)) await dataGroupJournal.update(w, pending);
+    else await dataGroupJournal.reserve(w, pending);
+    this.groupTickets.delete(w.windowId);
+    return pending;
+  }
+  private async moveGroup(
+    w: EditorWindow, history: DataGroupTimeline, movement: DataGroupTransition,
+    states: ReadonlyMap<DataGroupEntry, DataGroupSide>, status: "applied" | "undone" | "redone" | "recovered",
+  ) {
+    const group = { ...history, ...transitionGroup(history, movement) };
+    const { desired } = movement;
+    // The original UnitData.xml XML commit can terminate the editor when Unit
+    // identities change. This also protects retained history and recovery.
+    if (group.entries.some(entry => changesUnitIdentityInUnitFile(entry.domain, entry[states.get(entry)!], entry[desired])))
+      throw Error(unitFileIdentityError);
+    const pending = await this.beginDataGroup(w, history, movement);
+    const entries = desired === "before" ? [...group.entries].reverse() : group.entries;
+    const receipts: Array<{ component: string; status: string; phase?: string }> = [];
+    try {
+      for (const entry of [...entries].reverse()) {
+        const from = states.get(entry)!;
+        if (from === desired) continue;
+        const target = groupTarget(group, entry);
+        const s = await this.groupSnapshot(w, target, group.sha256);
+        if (dataXmlSignature(s.source) !== dataXmlSignature(entry[from]))
+          throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + entry.component);
+        await this.preflightCandidate(s, w, dataModelChanges(s.source, entry[desired]),
+          desired === "after" ? entry.references : [], true);
+      }
+      for (const entry of entries) {
+        const from = states.get(entry)!;
+        if (from === desired) continue;
+        const target = groupTarget(group, entry);
+        const s = await this.groupSnapshot(w, target, group.sha256);
+        const signature = dataXmlSignature(entry[desired]);
+        if (dataXmlSignature(s.source) !== dataXmlSignature(entry[from]))
+          throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + entry.component);
+        const result = await this.applyCandidate(undefined, s, entry[desired], signature, {},
+          dataModelChanges(s.source, entry[desired]), desired === "after" ? entry.references : [], history.id);
+        receipts.push({ component: entry.component, status: result.status, ...("phase" in result && { phase: result.phase }) });
+        if (result.status !== "applied" || !("nativeModelVerified" in result && result.nativeModelVerified))
+          throw Error("LIVE_DATA_GROUP_COMMIT_UNCONFIRMED: " + entry.component +
+            ("error" in result ? " " + result.error : ""));
+      }
+      const updated = await this.groupStates(w, group, desired);
+      if ([...updated.values()].some((side) => side !== desired)) throw Error("LIVE_DATA_GROUP_READBACK_MISMATCH");
+      const completed = finishDataGroup(pending, movement, randomUUID());
+      if (completed.groups.length) await dataGroupJournal.update(w, completed);
+      else await dataGroupJournal.release(w, completed.archive, completed.id);
+      return { status, groupId: group.id, archive: group.archive, windowId: group.windowId, sha256: group.sha256,
+        components: entries.map((entry) => entry.component), receipts, nativeXmlVerified: true, nativeModelVerified: true,
+        nativeMutationAttempted: receipts.length > 0, undoDepth: completed.cursor,
+        redoDepth: completed.groups.length - completed.cursor, ...groupScope };
+    } catch (error) {
+      return { status: "unknown", pendingId: group.id, groupId: group.id, archive: group.archive,
+        windowId: group.windowId, receipts, error: String(error), restore: desired, ...groupScope };
+    }
+  }
+  async authorGroup(input: z.input<typeof dataGroupSchema>) {
+    return this.run(async () => {
+      const args = dataGroupSchema.parse(input);
+      const archive = await this.archive(args.archive);
+      const w = await resolveEditorModuleContext(this.desktop, { windowId: args.windowId, archive: archive.archive }, this.pause, "Data");
+      return withEditorSequenceLease(w, async () => {
+        const previous = await this.currentTimeline(w, archive.archive, archive.sha256);
+        if (previous?.pending)
+          throw Error("LIVE_DATA_GROUP_RECOVERY_REQUIRED: " + transitionGroup(previous, previous.pending).id);
+        const expected = previous ? timelineCatalogs(previous) : undefined;
+        const entries: DataGroupEntry[] = [];
+        const changedIds = new Set<string>();
+        const manifest = await inspectArchive(archive.archive);
+        for (const edit of args.edits) {
+          const domain = edit.domain;
+          const first = "object" in edit ? undefined : appendDataXml("<Catalog></Catalog>", edit.xml);
+          if (first?.entries.some(entry => entry.domain !== domain)) throw Error("LIVE_DATA_GROUP_CATALOG_DOMAIN_MISMATCH");
+          const object = "object" in edit ? edit.object : first!.entries[0].id;
+          const requested: Target = { archive: archive.archive, windowId: w.windowId, domain, object,
+            ...(edit.catalog && { catalog: edit.catalog }) };
+          const currentOwners = [...(expected?.values() ?? [])].filter(({ source }) => includesAnchor(source, requested));
+          if (currentOwners.length > 1) throw Error(`LIVE_DATA_GROUP_ANCHOR_AMBIGUOUS: ${domain}:${object}`);
+          const currentOwner = currentOwners.at(0);
+          if (requested.catalog && currentOwner && currentOwner.entry.component !== dataComponent(domain))
+            throw Error("LIVE_DATA_GROUP_COMPONENT_UNCONFIRMED: " + dataComponent(domain));
+          let target = requested.catalog ? requested : currentOwner && groupTarget(requested, currentOwner.entry);
+          let unsavedType: string | undefined;
+          if (!target) {
+            const saved = await this.savedCatalog(archive.archive, domain, manifest);
+            target = saved && includesAnchor(saved, requested) ? requested
+              : await this.savedDataspaceAnchor(requested, manifest);
+          }
+          if (!target) {
+            unsavedType = await nativeDataAnchorType(w, archive.archive, archive.sha256, domain, object);
+            if (unsavedType) target = requested;
+          }
+          if (!target) throw Error("LIVE_DATA_GROUP_COMPONENT_UNCONFIRMED: " + dataComponent(domain));
+          const snapshot = await this.groupSnapshot(w, target, archive.sha256);
+          const component = dataComponent(target.domain);
+          const retained = expected?.get(component);
+          if (first) {
+            const saved = await this.savedCatalog(archive.archive, domain, manifest, true);
+            if (!isEmptyDataCatalog(snapshot.source) || (saved && !isEmptyDataCatalog(saved)))
+              throw Error("LIVE_DATA_GROUP_CATALOG_NOT_EMPTY: " + component);
+          } else {
+            if (!includesAnchor(snapshot.source, requested, unsavedType))
+              throw Error("LIVE_DATA_GROUP_COMPONENT_UNCONFIRMED: " + component);
+            if (requested.catalog && !retained) {
+              const saved = await this.savedCatalog(archive.archive, domain, manifest, true);
+              if (!saved || dataXmlSignature(saved) !== dataXmlSignature(snapshot.source))
+                throw Error("LIVE_DATA_GROUP_COMPONENT_UNCONFIRMED: " + component);
+            }
+          }
+          if (retained && dataXmlSignature(retained.source) !== dataXmlSignature(snapshot.source))
+            throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + component);
+          const plan = "xml" in edit
+            ? { status: "prepared" as const, candidate: first?.candidate ?? appendDataXml(snapshot.source, edit.xml).candidate,
+                catalogReferences: [] }
+            : await this.prepareAuthor(snapshot, edit.script, true);
+          if (plan.status === "preparation_failed") return { ...plan, component, ...groupScope };
+          if (changesUnitIdentityInUnitFile(target.domain, snapshot.source, plan.candidate))
+            throw Error(unitFileIdentityError);
+          for (const change of dataModelChanges(snapshot.source, plan.candidate)) {
+            const key = change.domain + ":" + change.id;
+            if (changedIds.has(key)) throw Error("LIVE_DATA_GROUP_DUPLICATE_ID: " + key);
+            changedIds.add(key);
+          }
+          entries.push({ domain: target.domain, object: target.object, component, before: snapshot.source,
+            after: plan.candidate, references: plan.catalogReferences, ...(target.catalog && { catalog: target.catalog }) });
+        }
+        for (const entry of entries)
+          if (entries.some((other) => other !== entry &&
+            (other.component === entry.component || includesAnchor(entry.before, other) || includesAnchor(entry.after, other))))
+            throw Error("LIVE_DATA_GROUP_DUPLICATE_DATASPACE");
+        const history = previous ?? newDataTimeline(w, archive.archive, archive.sha256);
+        const group = { ...history, id: randomUUID(), entries };
+        const states = await this.groupStates(w, group, "after");
+        if ([...states.values()].some((side) => side !== "before")) throw Error("LIVE_DATA_GROUP_STALE");
+        if (!args.apply)
+          return { status: "prepared", archive: group.archive, windowId: w.windowId,
+            components: entries.map(({ component }) => component), nativeMutationAttempted: false, ...groupScope };
+        return this.moveGroup(w, history, { kind: "new", group: { id: group.id, entries }, desired: "after" }, states, "applied");
+      });
+    });
+  }
+  async groupHistory(input: z.infer<typeof dataTarget>) {
+    const frame = await this.groupFrame(input);
+    if (!frame) return undefined;
+    return this.run(async () => withEditorSequenceLease(frame.w, async () => {
+      const raw = await dataGroupJournal.read(frame.w, frame.archive);
+      if (!raw || raw.windowId !== frame.w.windowId) return undefined;
+      const boundary = { mode: groupScope.mode, archive: frame.archive, windowId: frame.w.windowId,
+        processId: frame.w.processId, sha256: frame.sha256, mutation: false };
+      const pending = raw.pending ? transitionGroup(raw, raw.pending) : undefined;
+      try {
+        const history = (await this.currentTimeline(frame.w, frame.archive, frame.sha256))!;
+        if (history.pending) throw Error("LIVE_DATA_GROUP_RECOVERY_REQUIRED");
+        const undo = history.groups[history.cursor - 1], redo = history.groups[history.cursor];
+        const visible = new Set([...(undo?.entries ?? []), ...(redo?.entries ?? [])].map((entry) => entry.component));
+        for (const [component, { entry, source }] of timelineCatalogs(history)) {
+          if (!visible.has(component)) continue;
+          const current = await this.groupSnapshot(frame.w, groupTarget(history, entry), history.sha256);
+          if (dataXmlSignature(current.source) !== dataXmlSignature(source))
+            throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + component);
+        }
+        const historyId = randomUUID();
+        const historyAction = (entry: DataGroup | undefined, direction: "undo" | "redo") => {
+          const unavailable = entry?.entries.some(item => changesUnitIdentityInUnitFile(item.domain, item.before, item.after));
+          return { label: direction === "undo" ? "Undo Data group" : "Redo Data group", enabled: !!entry && !unavailable,
+            ...(entry && { groupId: entry.id }), ...(unavailable && { error: unitFileIdentityError }) };
+        };
+        if (this.groupTickets.size >= 32 && !this.groupTickets.has(frame.w.windowId)) {
+          const oldest = this.groupTickets.keys().next().value;
+          if (oldest !== undefined) this.groupTickets.delete(oldest);
+        }
+        this.groupTickets.set(frame.w.windowId, { id: historyId, revision: history.revision, sha256: frame.sha256 });
+        return { status: "inspected" as const, ...boundary, groupId: (undo ?? redo)?.id, historyId, blocked: false,
+          ...(history.savedCatalogOmissions?.length && { savedCatalogOmissions: history.savedCatalogOmissions }),
+          ...(history.savedCommandCardNormalizations?.length && { savedCommandCardNormalizations: history.savedCommandCardNormalizations }),
+          undoDepth: history.cursor, redoDepth: history.groups.length - history.cursor,
+          undo: historyAction(undo, "undo"), redo: historyAction(redo, "redo") };
+      } catch (error) {
+        this.groupTickets.delete(frame.w.windowId);
+        return { status: "blocked" as const, ...boundary, blocked: true, error: String(error),
+          ...(pending ? { groupId: pending.id, pendingId: pending.id, restore: raw.pending!.desired } : {}) };
+      }
+    }));
+  }
+  async groupStep(direction: "undo" | "redo", input: z.infer<typeof dataGroupStepSchema>) {
+    const args = dataGroupStepSchema.parse(input);
+    const frame = await this.groupFrame(args);
+    if (!frame) return undefined;
+    return this.run(async () => withEditorSequenceLease(frame.w, async () => {
+      const history = await this.currentTimeline(frame.w, frame.archive, frame.sha256);
+      if (!history) return undefined;
+      const ticket = this.groupTickets.get(args.windowId);
+      if (!ticket || ticket.id !== args.historyId || ticket.revision !== history.revision ||
+          ticket.sha256 !== frame.sha256) throw Error("LIVE_DATA_GROUP_INSPECT_REQUIRED");
+      if (history.pending) throw Error("LIVE_DATA_GROUP_RECOVERY_REQUIRED");
+      const desired = direction === "undo" ? "before" : "after";
+      const index = direction === "undo" ? history.cursor - 1 : history.cursor;
+      const item = history.groups[index];
+      if (!item) throw Error("LIVE_DATA_GROUP_ACTION_UNAVAILABLE");
+      const group = { ...history, ...item };
+      const states = await this.groupStates(frame.w, group, desired);
+      if ([...states.values()].some((side) => side === desired)) throw Error("LIVE_DATA_GROUP_XML_CHANGED");
+      return this.moveGroup(frame.w, history, { kind: "step", index, desired }, states, direction === "undo" ? "undone" : "redone");
+    }));
+  }
+  async groupRecover(input: z.infer<typeof dataGroupRecoverSchema>) {
+    return this.run(async () => {
+      const args = dataGroupRecoverSchema.parse(input);
+      const frame = await this.groupFrame(args);
+      if (!frame) throw Error("LIVE_DATA_GROUP_WINDOW_REQUIRED");
+      return withEditorSequenceLease(frame.w, async () => {
+        const history = await this.currentTimeline(frame.w, frame.archive, frame.sha256);
+        if (!history?.pending) throw Error("LIVE_DATA_GROUP_RECOVERY_NOT_FOUND");
+        const group = { ...history, ...transitionGroup(history, history.pending) };
+        if (group.id !== args.groupId) throw Error("LIVE_DATA_GROUP_RECOVERY_NOT_FOUND");
+        const states = await this.groupStates(frame.w, group, args.restore);
+        const source = path.basename(group.archive);
+        for (const [entry, side] of states) {
+          const target = groupTarget(group, entry);
+          for (const ref of dataModelChanges(entry.before, entry.after)) {
+            const found = await findLiveCatalogEntry(this.desktop, await this.window(target, frame.w), ref, this.pause);
+            const expected = ref.operation !== (side === "before" ? "create" : "remove");
+            if ((found?.source === source) !== expected)
+              throw Error("LIVE_DATA_GROUP_MODEL_UNCONFIRMED: " + ref.domain + ":" + ref.id);
+          }
+        }
+        return this.moveGroup(frame.w, history, { ...history.pending, desired: args.restore }, states, "recovered");
+      });
     });
   }
   /** Apply one add-only XML patch through the same guarded native buffer path. */
@@ -436,42 +1047,150 @@ export class LiveDataXml {
         saved: false,
       };
       if (!args.apply) return { status: "prepared", ...receipt, nativeMutationAttempted: false };
-      return this.applyCandidate(args.snapshotId, snapshot, candidate, signature, receipt);
+      return this.applyCandidate(args.snapshotId, snapshot, candidate, signature, receipt,
+        args.verifyModel ? entries.map(({ domain, id }) => ({ domain, id, operation: "create" })) : undefined);
     });
   }
-  private async applyCandidate(
-    id: string,
+  private async preflightCandidate(s: Snapshot, w: EditorWindow, modelChanges: readonly DataModelChange[] | undefined,
+    catalogReferences: readonly GuiCatalogIdentity[], allowCommittedXml = false) {
+    const unsafeBuffer = async (modified: unknown) =>
+      modified && (!allowCommittedXml || !await this.ownsNativeXml(w, s.target));
+    const current = await this.checkSnapshot(s, w);
+    if (modelChanges) {
+      if (await unsafeBuffer(current.bufferModified)) throw Error("LIVE_DATA_BUNDLE_REQUIRES_CLEAN_XML");
+      for (const ref of modelChanges) {
+        const found = await findLiveCatalogEntry(this.desktop, await this.window(s.target, w), ref, this.pause);
+        if (ref.operation === "create" && found)
+          throw Error("LIVE_DATA_BUNDLE_DUPLICATE_ID: " + ref.domain + ":" + ref.id);
+        if (ref.operation !== "create" && found?.source !== path.basename(s.target.archive))
+          throw Error("LIVE_DATA_BUNDLE_LOCAL_ENTRY_UNCONFIRMED: " + ref.domain + ":" + ref.id);
+      }
+    }
+    for (const ref of catalogReferences) {
+      const found = await findLiveCatalogEntry(this.desktop, await this.window(s.target, w), ref, this.pause);
+      if (found?.source !== ref.source)
+        throw Error("LIVE_DATA_REFERENCE_SOURCE_CHANGED: " + ref.domain + ":" + ref.id);
+    }
+    if (modelChanges || catalogReferences.length) {
+      await this.selectAnchorXml(await this.window(s.target, w), s.target, allowCommittedXml);
+      if (await unsafeBuffer((await this.checkSnapshot(s, w)).bufferModified)) throw Error("LIVE_DATA_STALE_BUFFER");
+    }
+  }
+  private async snapshotTimeline(w: EditorWindow, s: Snapshot, previous: DataGroupTimeline | undefined) {
+    const { archive, domain } = s.target;
+    const component = dataComponent(domain);
+    if (previous && previous.windowId !== w.windowId) throw Error("LIVE_DATA_GROUP_WINDOW_REQUIRED");
+    const history = previous && await this.currentTimeline(w, archive, s.archiveSha256);
+    const retained = history && timelineCatalogs(history).get(component);
+    if (retained) {
+      if (dataXmlSignature(retained.source) !== dataXmlSignature(s.source))
+        throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + component);
+    } else {
+      const manifest = await inspectArchive(archive).catch(() => undefined);
+      const saved = manifest && await this.savedCatalog(archive, domain, manifest);
+      if (!saved || !includesAnchor(saved, s.target)) {
+        const type = await nativeDataAnchorType(w, archive, s.archiveSha256, domain, s.target.object);
+        if (!type || !includesAnchor(s.source, s.target, type)) {
+          if (history) throw Error("LIVE_DATA_GROUP_COMPONENT_UNCONFIRMED: " + component);
+          return undefined;
+        }
+      }
+    }
+    if (history && history.sha256 !== previous?.sha256)
+      await this.selectAnchorXml(await this.window(s.target, w), s.target, true);
+    return { component, history: history ?? newDataTimeline(w, archive, s.archiveSha256) };
+  }
+  private async applyCandidate<T extends object>(
+    id: string | undefined,
     s: Snapshot,
     candidate: string,
     signature: string,
-    receipt: object,
+    receipt: T,
+    modelChanges?: readonly DataModelChange[],
+    catalogReferences: readonly GuiCatalogIdentity[] = [],
+    groupId?: string,
   ) {
+    if (changesUnitIdentityInUnitFile(s.target.domain, s.source, candidate)) throw Error(unitFileIdentityError);
     // Consume before crossing the native mutation boundary; unknown commits are never replayed.
-    this.snapshots.delete(id);
+    if (id) this.snapshots.delete(id);
     const w = await this.window(s.target, s.window);
     return withEditorLease(w, async () => {
-      if ((await this.archive(s.target.archive)).sha256 !== s.archiveSha256)
-        throw Error("LIVE_DATA_ARCHIVE_CHANGED");
-      const current = await this.capture(w, s.target);
-      if (current.fingerprint !== s.fingerprint || current.source !== s.source)
-        throw Error("LIVE_DATA_STALE_BUFFER");
+      const journal = await dataGroupJournal.read(w, s.target.archive);
+      if (journal?.pending && journal.id !== groupId)
+        throw Error("LIVE_DATA_GROUP_RECOVERY_REQUIRED: " + transitionGroup(journal, journal.pending).id);
+      // Check the pinned snapshot before rebinding history can change the selection.
+      if (journal && !groupId && modelChanges) await this.checkSnapshot(s, w);
+      const timeline = !groupId && modelChanges ? await this.snapshotTimeline(w, s, journal) : undefined;
+      const durable = !!(groupId || timeline);
+      await this.preflightCandidate(s, w, modelChanges, catalogReferences, durable);
+      const localSource = path.basename(s.target.archive);
       const token = randomUUID();
-      await fs.writeFile(await this.transfer(w, token, true), candidate, { flag: "wx" });
-      let submitted = false;
+      const location = await this.transfer(w, token, true);
+      await fs.writeFile(location, candidate, { flag: "wx" });
+      const movement: DataGroupTransition | undefined = timeline && {
+        kind: "new", desired: "after", group: { id: randomUUID(), entries: [{
+          domain: s.target.domain, object: s.target.object, component: timeline.component,
+          before: s.source, after: candidate, references: [...catalogReferences],
+        }] },
+      };
+      let pending: DataGroupTimeline | undefined;
+      if (movement && timeline) {
+        try { pending = await this.beginDataGroup(w, timeline.history, movement); }
+        catch (error) { await fs.unlink(location).catch(() => {}); throw error; }
+      } else if (journal && !groupId) {
+        await dataGroupJournal.release(w, s.target.archive, journal.id);
+        this.groupTickets.delete(w.windowId);
+      }
+      const historyReceipt = movement?.kind === "new" ? { mode: groupScope.mode, groupId: movement.group.id } : undefined;
+      let phase = "commit";
       try {
-        submitted = true;
         const native = await this.command(w, 41, {
-          unit: s.target.object,
-          value: s.target.domain,
+          ...nativeXmlTarget(s.target),
           token,
           expected: s.fingerprint,
         });
+        phase = "xml_readback";
         await this.pause(150);
-        const fresh = await this.window(s.target, w),
-          readback = await this.capture(fresh, s.target);
+        const readback = await this.observeCommittedBuffer(w, s.target);
         const verified = dataXmlSignature(readback.source) === signature;
-        const diagnostics = await this.command(fresh, 40, { field: "messages" });
+        let nativeHistoryArmed = false;
+        if (verified && modelChanges) {
+          phase = "model_readback";
+          for (const ref of modelChanges) {
+            const found = await findLiveCatalogEntry(this.desktop, await this.window(s.target, w), ref, this.pause);
+            const isLocal = found?.source === localSource;
+            if (isLocal !== (ref.operation !== "remove"))
+              throw Error("LIVE_DATA_BUNDLE_LOCAL_STATE_UNCONFIRMED: " + ref.domain + ":" + ref.id);
+          }
+          phase = "history_registration";
+          try {
+            z.object({ modelHistoryArmed: z.literal(true) }).parse(await this.command(await this.window(s.target, w), 40, {
+              ...nativeXmlTarget(s.target),
+              field: modelChanges.some((change) => change.operation !== "create")
+                ? "arm_model_patch_history" : "arm_model_history",
+              token, expected: readback.fingerprint,
+            }));
+            nativeHistoryArmed = true;
+          } catch (error) {
+            if (!durable || !String(error).includes("LIVE_DATA_MODEL_HISTORY_UNCONFIRMED")) throw error;
+            // Some catalog commits close or clean their native typing buffer.
+            // The multi-file group already owns durable history. Advance it
+            // only when the exact original view presents clean committed XML.
+            await this.selectAnchorXml(await this.window(s.target, w), s.target, true);
+            const settled = await this.observeCommittedBuffer(w, s.target);
+            if (settled.bufferModified || dataXmlSignature(settled.source) !== signature) throw error;
+          }
+        }
+        phase = "diagnostics";
+        const diagnostics = await this.command(await this.window(s.target, w), 40, { field: "messages" });
         const archiveUnchanged = (await this.archive(s.target.archive)).sha256 === s.archiveSha256;
+        let depths: { undoDepth: number; redoDepth: number } | undefined;
+        if (pending && movement && verified && archiveUnchanged) {
+          phase = "history_registration";
+          const completed = finishDataGroup(pending, movement, randomUUID());
+          await dataGroupJournal.update(w, completed);
+          depths = { undoDepth: completed.cursor, redoDepth: completed.groups.length - completed.cursor };
+        }
         return {
           status: verified && archiveUnchanged ? "applied" : "verification_failed",
           ...receipt,
@@ -479,17 +1198,23 @@ export class LiveDataXml {
           nativeXmlVerified: verified,
           archiveUnchanged,
           diagnostics,
-          nativeModelVerified: false,
+          nativeModelVerified: verified && archiveUnchanged && !!modelChanges,
+          ...(modelChanges ? { nativeGroupedHistory: verified && archiveUnchanged && nativeHistoryArmed } : {}),
           visualVerified: false,
           retryMutation: false,
+          ...historyReceipt,
+          ...depths,
+          ...(historyReceipt && !depths ? { pendingId: historyReceipt.groupId, restore: "after" } : {}),
         };
       } catch (error) {
-        if (!submitted) throw error;
         return {
           status: "unknown",
           ...receipt,
+          phase,
           error: String(error),
           retryMutation: false,
+          ...historyReceipt,
+          ...(historyReceipt ? { pendingId: historyReceipt.groupId, restore: "after" } : {}),
           recovery:
             "Inspect the same document and XML buffer; never repeat the native commit or overwrite the map archive",
         };
@@ -504,6 +1229,7 @@ export class LiveDataXml {
     this.closed = true;
     await this.pending;
     this.snapshots.clear();
+    this.groupTickets.clear();
     await this.desktop.close?.();
   }
 }
