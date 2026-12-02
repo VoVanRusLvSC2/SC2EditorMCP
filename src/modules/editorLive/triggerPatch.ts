@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { EditorWindow } from "./desktop.js";
-import type { LiveTriggers } from "./triggers.js";
+import { triggerHintSetSchema, type LiveTriggers } from "./triggers.js";
 import type { LiveDocument } from "./document.js";
 import { withEditorSequenceLease } from "./editorLease.js";
 import {
@@ -171,12 +171,22 @@ export class LiveTriggerPatches {
       });
     });
   }
-  private async arguments(target: { archive: string; windowId: string }, r: PatchRecord, s: Step) {
+  private async arguments(target: { archive: string; windowId: string }, r: PatchRecord, s: Step, groupHistory: boolean) {
     const spec = commands[s.command],
       args: Args = { ...s.args, ...target };
     if (spec.tree) {
       const page = await this.triggers.tree(target);
       args.expectedTreeHash = page.tree.fingerprint;
+    }
+    if (spec.hint) {
+      const hintTarget = { ...target, path: String(args.path) };
+      const current = await this.triggers.hint(hintTarget);
+      args.expectedHintHash = current.hintFingerprint;
+      if (groupHistory && current.text !== args.text) {
+        const canRestore = triggerHintSetSchema.shape.text.safeParse(current.text).success;
+        const sameLabel = (current.text || "(None)") === (args.text || "(None)");
+        if (!canRestore || sameLabel) throw Error("LIVE_TRIGGER_PATCH_HINT_HISTORY_VALUE_UNSUPPORTED");
+      }
     }
     if (spec.declaration) {
       const a = {
@@ -252,13 +262,13 @@ export class LiveTriggerPatches {
         if (current.sha256 !== r.sha256 || !same(current.graph, r.graph))
           throw Error("LIVE_TRIGGER_PATCH_CURRENT_GRAPH_CHANGED");
         const step = r.steps[r.next],
-          args = await this.arguments(target, r, step);
+          args = await this.arguments(target, r, step, groupHistory);
         r.status = "running";
         r.inflight = { index: r.next, args, kind: "mutation" };
         await this.checkpoint(r, w);
-        const result = await (
-          this.triggers[commands[step.command].method] as (a: unknown) => Promise<unknown>
-        ).call(this.triggers, args);
+        const result = step.command === "hint_set" && groupHistory
+          ? await this.triggers.hintSet(triggerHintSetSchema.parse(args), r.id)
+          : await (this.triggers[commands[step.command].method] as (a: unknown) => Promise<unknown>).call(this.triggers, args);
         const receipt = z.object({ status: z.string() }).passthrough().parse(result);
         r.receipts.push({
           step: r.next + 1,

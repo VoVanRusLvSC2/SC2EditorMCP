@@ -610,7 +610,12 @@ static void CurrentHistoryMenu(LiveDataRequest* request, HWND root) {
 static void Execute(LiveDataRequest *b, HWND root) {
   const bool currentEditor = GetPropW(root, kLiveTerrainProfile) != nullptr;
   const unsigned operation = b->operation;
-  if (operation != kLiveTriggerPatchHistory) ObserveTriggerPatchHistoryOperation(b);
+  if (operation == 69 && b->token[0] && !wcscmp(b->field, L"trigger_hint_set")) {
+    if (!currentEditor || !TakeTriggerPatchHistoryHint(b, root)) {
+      Fail(b, L"LIVE_TRIGGER_PATCH_HISTORY_HINT_CONTEXT_CHANGED");
+      return;
+    }
+  } else if (operation != kLiveTriggerPatchHistory) ObserveTriggerPatchHistoryOperation(b);
   if (currentEditor && operation == kLiveHistoryMenu) {
     CurrentHistoryMenu(b, root);
     return;

@@ -40,9 +40,9 @@ complete the goal.
    `live.trigger.hint_set` read, clear and replace a single-line Hint Text value
    in the original definition pane. The 98745 test saved a 166-code-unit hint
    with Cyrillic text to the original localized key and retained the definition
-   ID, its caller and all four archived Data files. Grouped Hint Text history,
-   direct grammar editing, locale-wide acceptance and library text integration
-   remain open.
+   ID, its caller and all four archived Data files. Grouped Hint Text history
+   also passed in the same open document. Direct grammar editing, locale-wide
+   acceptance and library text integration remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete
@@ -90,6 +90,10 @@ complete the goal.
    local, preset value and record field. Both shortcuts verified eight native
    entries and the generated function grammar, including the temporary native
    parameter name before its rename.
+   A four-line patch changed Hint Text to `123`, repeated that value, added
+   Skip Remaining Actions and cleared Hint Text. Ctrl+Z and Ctrl+Y verified
+   three steps each and restored the exact hint and action list. The repeated
+   value contributed zero steps. The saved archive stayed byte-identical.
 5. **Concise authoring:** common complex systems use high-level commands which
    produce ordinary editable GUI, rather than requiring many low-level calls.
    Existing typed library creation/income recipes remain. Rich variable/function

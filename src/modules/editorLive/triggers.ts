@@ -1314,7 +1314,7 @@ export class LiveTriggers {
       return { path: args.path, ...hint, mapMutation: false as const };
     });
   }
-  hintSet(input: z.input<typeof triggerHintSetSchema>) {
+  hintSet(input: z.input<typeof triggerHintSetSchema>, historyToken?: string) {
     const args = triggerHintSetSchema.parse(input);
     return this.declarationOperation(args, async (context) => {
       const before = await this.nativeHint(context.window, args.path);
@@ -1324,18 +1324,23 @@ export class LiveTriggers {
       if (before.hint.text === args.text)
         return { ...base, ...before.hint, status: "unchanged", mapMutation: false as const };
       try {
-        z.object({ status: z.literal("submitted") }).parse(await this.desktop.command(context.window, 69, {
-          ...before.identity, field: "trigger_hint_set", expected: before.hint.hintFingerprint, payload: args.text,
+        const mutation = z.object({
+          status: z.literal("submitted"), nativeHistoryUnchanged: z.literal(true).optional(),
+        }).parse(await this.desktop.command(context.window, 69, {
+          ...before.identity, field: "trigger_hint_set", expected: before.hint.hintFingerprint,
+          payload: args.text, token: historyToken,
         }));
         const after = await this.nativeHint(await context.currentWindow(), args.path);
         await context.guardArchive();
         const withoutHint = (state: typeof before) => structuralTree(state.selection.detail.items).map((row, index) =>
           state.selection.detail.items[index] === state.row ? { ...row, text: "" } : row);
-        const verified = after.hint.text === args.text &&
+        const verified = (!historyToken || mutation.nativeHistoryUnchanged === true) && after.hint.text === args.text &&
           after.hint.nativeLabel === `Hint Text: ${args.text || "(None)"}` &&
           JSON.stringify(withoutHint(before)) === JSON.stringify(withoutHint(after)) &&
           JSON.stringify(structuralTree(before.selection.left.items)) === JSON.stringify(structuralTree(after.selection.left.items));
-        return { ...base, ...after.hint, status: verified ? "applied" : "verification_failed", nativeHintVerified: verified };
+        return {
+          ...base, ...after.hint, ...mutation, status: verified ? "applied" : "verification_failed", nativeHintVerified: verified,
+        };
       } catch (error) {
         return { ...base, status: "unknown", error: String(error), recovery: "Read the same hint before any further edit." };
       }

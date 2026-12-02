@@ -268,6 +268,8 @@ const directCommands = new Set([
   "live.data.author",
   "live.data.release",
   "live.trigger.inspect",
+  "live.trigger.hint",
+  "live.trigger.hint_set",
   "live.trigger.tree",
   "live.trigger.rename",
   "live.trigger.append_action",
@@ -598,7 +600,9 @@ function argumentsOf(tokens: string[], tool = ""): Args {
     const key = token.slice(0, at),
       value = token.slice(at + 1);
     let parsed: unknown;
-    if (tool.startsWith("live.refresh.") && key === "sessionId" && value.startsWith("@")) {
+    if (tool === "live.trigger.hint_set" && key === "text") {
+      parsed = value;
+    } else if (tool.startsWith("live.refresh.") && key === "sessionId" && value.startsWith("@")) {
       if (!/^@s[1-9]\d{0,3}\.sessionId$/.test(value))
         throw Error("AUTHOR_REFRESH_SESSION_REFERENCE_INVALID: " + value);
       parsed = { $from: value.slice(1) };
@@ -619,6 +623,7 @@ function argumentsOf(tokens: string[], tool = ""): Args {
           "catalogHash",
           "expectedId",
           "expectedDetailHash",
+          "expectedHintHash",
           "expectedParameterHash",
           "expectedFingerprint",
           "patch.expectedFingerprint",

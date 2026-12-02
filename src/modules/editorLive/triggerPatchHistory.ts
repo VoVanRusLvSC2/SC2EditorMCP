@@ -5,7 +5,7 @@ import { withEditorSequenceLease } from "./editorLease.js";
 import { WindowsMemoryDesktop } from "./memoryDesktop.js";
 import type { Graph } from "./triggerPatchGraph.js";
 import { isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
-import { triggerTargetSchema, type LiveTriggers } from "./triggers.js";
+import { triggerHintSetSchema, triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 
 export const triggerPatchHistorySchema = triggerTargetSchema.extend({
   action: z.enum(["status", "stop"]).default("status"),
@@ -47,10 +47,22 @@ const memberHistoryLabel = {
 type HistoryLabel = (typeof declarationHistoryLabel)[keyof typeof declarationHistoryLabel] |
   (typeof memberHistoryLabel)[keyof typeof memberHistoryLabel] |
   "Modify Elements" | "New Condition" | "New Event" | "New Action" |
-  "Modify Parameters" | "Move Elements" | "Remove Elements" | "Paste Elements";
+  "Modify Parameters" | "Move Elements" | "Remove Elements" | "Paste Elements" | "Hint Text";
+interface HistoryEntry {
+  label: HistoryLabel;
+  hint?: { path: string; before: string; after: string };
+}
 
 /** A named declaration has separate native create and name entries. */
-function nativeTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<{label: HistoryLabel; graph: Graph}> {
+function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<HistoryEntry & { graph: Graph }> {
+  if (step.command === "hint_set" && receipt.status === "applied" &&
+      receipt.nativeHintVerified === true && receipt.nativeHistoryUnchanged === true &&
+      typeof step.args.path === "string" && receipt.path === step.args.path && receipt.text === step.args.text) {
+    const text = triggerHintSetSchema.shape.text;
+    return [{ label: "Hint Text", graph: after, hint: {
+      path: step.args.path, before: text.parse(receipt.previousText), after: text.parse(receipt.text),
+    } }];
+  }
   if (step.command === "append_condition" && receipt.createdCondition === true && receipt.nativeTreeVerified === true)
     return [{ label: "New Condition", graph: after }];
   if (step.command === "append_event" && receipt.createdEvent === true && receipt.nativeTreeVerified === true)
@@ -115,7 +127,7 @@ interface Binding {
   sha256: string;
   paths: string[];
   states: string[];
-  labels: HistoryLabel[];
+  entries: HistoryEntry[];
   recorded: number;
   cursor: number;
   status: "tracking" | "armed" | "moving" | "inactive";
@@ -143,7 +155,7 @@ export class TriggerPatchHistory {
   async begin(id: string, target: Target, paths: string[], before: Snapshot) {
     const binding: Binding = {
       id, target, paths, window: before.window, sha256: before.sha256,
-      states: [fingerprint(before.graph)], labels: [], recorded: 0, cursor: 0, status: "tracking",
+      states: [fingerprint(before.graph)], entries: [], recorded: 0, cursor: 0, status: "tracking",
     };
     this.binding = binding;
     try {
@@ -167,14 +179,14 @@ export class TriggerPatchHistory {
         binding.recorded++;
         return;
       }
-      const transitions = nativeTransitions(step, before, after, receipt);
+      const transitions = historyTransitions(step, before, after, receipt);
       const latest = transitions[transitions.length - 1];
       if ((await this.command(binding, "check", "undo", latest.label)).status !== "checked")
         throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
-      for (const { graph, label } of transitions) {
+      for (const { graph, ...entry } of transitions) {
         const state = fingerprint(graph);
         if (state === binding.states[binding.cursor]) throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAPH_UNCHANGED");
-        binding.labels.push(label);
+        binding.entries.push(entry);
         binding.states.push(state);
         binding.cursor++;
       }
@@ -190,7 +202,7 @@ export class TriggerPatchHistory {
     if (binding.status === "tracking") {
       try {
         if (binding.recorded !== count) throw Error("LIVE_TRIGGER_PATCH_HISTORY_INCOMPLETE");
-        if (!binding.labels.length) {
+        if (!binding.entries.length) {
           await this.disable(binding);
           return this.status(binding);
         }
@@ -205,7 +217,7 @@ export class TriggerPatchHistory {
 
   private async arm(binding: Binding) {
     const direction = binding.cursor ? "undo" : "redo";
-    const label = binding.labels[binding.cursor ? binding.cursor - 1 : 0];
+    const { label } = binding.entries[binding.cursor ? binding.cursor - 1 : 0];
     if ((await this.command(binding, "arm", direction, label)).status !== "armed")
       throw Error("LIVE_TRIGGER_PATCH_HISTORY_ARM_UNCONFIRMED");
     binding.status = "armed";
@@ -214,7 +226,7 @@ export class TriggerPatchHistory {
   private status(binding: Binding) {
     return {
       status: binding.status, patchId: binding.id, triggerWindowId: binding.window.windowId,
-      cursor: binding.cursor, total: binding.labels.length,
+      cursor: binding.cursor, total: binding.entries.length,
       ...(binding.last && { last: binding.last }), ...(binding.error && { error: binding.error }),
     };
   }
@@ -249,9 +261,21 @@ export class TriggerPatchHistory {
         while (binding.cursor !== destination) {
           if (binding.stopping) throw Error("LIVE_TRIGGER_PATCH_HISTORY_STOPPED");
           const next = binding.cursor + (direction === "undo" ? -1 : 1);
-          const label = binding.labels[Math.min(binding.cursor, next)];
+          const { label, hint } = binding.entries[Math.min(binding.cursor, next)];
+          const hintTarget = hint && { ...binding.target, path: hint.path };
+          const currentHint = hintTarget && await this.triggers.hint(hintTarget);
+          if (hint && currentHint?.text !== (direction === "undo" ? hint.after : hint.before))
+            throw Error("LIVE_TRIGGER_PATCH_HISTORY_HINT_CHANGED");
           if ((await this.command(binding, "step", direction, label)).status !== "submitted")
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_STEP_UNCONFIRMED");
+          if (hint && hintTarget && currentHint) {
+            const restored = await this.triggers.hintSet({
+              ...hintTarget, expectedHintHash: currentHint.hintFingerprint,
+              text: direction === "undo" ? hint.before : hint.after,
+            }, binding.id);
+            if (restored.status !== "applied" || !("nativeHintVerified" in restored) || restored.nativeHintVerified !== true)
+              throw Error("LIVE_TRIGGER_PATCH_HISTORY_HINT_UNVERIFIED");
+          }
           // A read may settle one GUI update. Never submit the native command again.
           if (!await this.observe(binding, next)) {
             await delay(120);

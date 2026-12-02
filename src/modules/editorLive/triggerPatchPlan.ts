@@ -14,6 +14,7 @@ import {
   triggerAppendConditionSchema,
   triggerGraphEditSchema,
   triggerMoveSchema,
+  triggerHintSetSchema,
 } from "./triggers.js";
 import {
   triggerDeclarationSetSchema,
@@ -55,13 +56,15 @@ type Method =
   | "declarationSet"
   | "declarationRename"
   | "newDeclaration"
-  | "memberCreate";
+  | "memberCreate"
+  | "hintSet";
 interface Command {
   schema: z.ZodType;
   method: Method;
   detail?: boolean;
   parameter?: boolean;
   declaration?: boolean;
+  hint?: boolean;
   tree?: boolean;
   append?: string;
   owner?: boolean;
@@ -123,6 +126,7 @@ export const commands: Record<string, Command> = {
     append: "conditions",
     owner: true,
   },
+  hint_set: { schema: triggerHintSetSchema, method: "hintSet", hint: true, owner: true },
   edit: { schema: triggerGraphEditSchema, method: "editGraph", detail: true, owner: true },
   move: { schema: triggerMoveSchema, method: "move", detail: true, owner: true },
   declaration_set: {
@@ -168,7 +172,7 @@ export function supportsTriggerGroupHistory(step: Step) {
     (step.command === "append_action" && step.args.action !== "wait") ||
     step.command === "new_declaration" ||
     step.command === "member_create" ||
-    step.command === "declaration_rename" ||
+    step.command === "declaration_rename" || step.command === "hint_set" ||
     (step.command === "bind" && step.args.type === undefined &&
       (step.args.source === "preset" || step.args.source === "value"));
 }
@@ -243,6 +247,7 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
       ...(spec.parameter ? { expectedParameterHash: "1" } : {}),
       ...(spec.declaration ? { expectedDeclarationHash: "1" } : {}),
       ...(spec.tree ? { expectedTreeHash: "1" } : {}),
+      ...(spec.hint ? { expectedHintHash: "1" } : {}),
     };
     const normalized = spec.schema.parse(placeholder) as Args;
     for (const key of Object.keys(args)) delete args[key];

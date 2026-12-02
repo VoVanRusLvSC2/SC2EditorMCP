@@ -148,6 +148,34 @@ static void TriggerUsageRead(LiveDataRequest *request, HWND root) {
                   L",\"usageWindowId\":" + Quote(std::to_wstring(reinterpret_cast<uintptr_t>(dialog))) +
                   L",\"mapMutation\":false}");
 }
+static std::wstring TriggerHintHistoryState(HWND root) {
+  HMENU menu = GetMenu(root);
+  SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
+  HMENU edit = nullptr;
+  for (int i = 0; i < GetMenuItemCount(menu); ++i) {
+    wchar_t text[128]{};
+    GetMenuStringW(menu, i, text, std::size(text), MF_BYPOSITION);
+    if (Clean(text) != L"Edit") continue;
+    if (edit) return {};
+    edit = GetSubMenu(menu, i);
+    if (!edit) return {};
+    SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(edit), MAKELPARAM(i, FALSE));
+  }
+  std::wstring undo, redo;
+  for (int i = 0; edit && i < GetMenuItemCount(edit); ++i) {
+    wchar_t text[256]{};
+    GetMenuStringW(edit, i, text, std::size(text), MF_BYPOSITION);
+    const auto label = Clean(text);
+    auto *entry = label == L"Undo" || label.rfind(L"Undo ", 0) == 0 ? &undo :
+                  label == L"Redo" || label.rfind(L"Redo ", 0) == 0 ? &redo : nullptr;
+    if (!entry) continue;
+    const auto id = GetMenuItemID(edit, i), state = GetMenuState(edit, i, MF_BYPOSITION);
+    if (!entry->empty() || !id || id > 65535 || state == UINT(-1)) return {};
+    *entry = label + L":" + std::to_wstring(id) + L":" + std::to_wstring(state & (MF_DISABLED | MF_GRAYED));
+  }
+  return undo.empty() || redo.empty() ? L"" : undo + L"\n" + redo;
+}
+
 static void TriggerHintText(LiveDataRequest *request, HWND root, bool write) {
   HWND left = Control(root, 28, L"SysTreeView32"), detail = Control(root, 154, L"SysTreeView32");
   HWND edit = Control(root, 654, L"RichEdit20W");
@@ -188,11 +216,18 @@ static void TriggerHintText(LiveDataRequest *request, HWND root, bool write) {
         return c < 32 || c == 127;
       })) { Fail(request, L"LIVE_TRIGGER_HINT_TEXT_INVALID"); return; }
   if (requested == text) { Result(request, L"{\"status\":\"unchanged\"}"); return; }
+  const bool grouped = request->token[0];
+  const auto history = grouped ? TriggerHintHistoryState(root) : L"";
+  if (grouped && history.empty()) { Fail(request, L"LIVE_TRIGGER_HINT_HISTORY_UNAVAILABLE"); return; }
   if (!SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(requested.c_str())) || Text(edit) != requested) {
     Fail(request, L"LIVE_TRIGGER_HINT_CONTROL_WRITE_UNCONFIRMED"); return;
   }
   SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(654, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
-  Result(request, L"{\"status\":\"submitted\",\"retryMutation\":false}");
+  if (grouped && history != TriggerHintHistoryState(root)) {
+    Fail(request, L"LIVE_TRIGGER_HINT_NATIVE_HISTORY_CHANGED"); return;
+  }
+  Result(request, grouped ? L"{\"status\":\"submitted\",\"retryMutation\":false,\"nativeHistoryUnchanged\":true}" :
+                            L"{\"status\":\"submitted\",\"retryMutation\":false}");
 }
 static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   if (b->operation == 68) {

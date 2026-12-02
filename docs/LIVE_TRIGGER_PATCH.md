@@ -37,8 +37,8 @@ path and are invalidated by reorder/delete/transfer.
 
 Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point`,
 `set_wait`, `set_periodic`, `append_action`, `append_event`, `append_condition`,
-`edit`, `move`, `declaration_set`, `declaration_rename`, `new_declaration` and
-`member_create`. Their original schemas, limits and native refusal conditions
+`edit`, `move`, `declaration_set`, `declaration_rename`, `new_declaration`,
+`member_create` and `hint_set`. Their original schemas, limits and native refusal conditions
 still apply. A patch accepts 1–64 steps and watches up to 16 owner graphs, with
 8192 nodes per tree and 32768 watched nodes overall.
 
@@ -76,7 +76,7 @@ This does not claim a native whole-document revision ID or visibility into every
 unselected model reference. Signature changes can legitimately update callers
 and remain unvalidated. Each original handler still owns its native history entry.
 
-## Grouped keyboard history for condition insertions
+## Grouped keyboard history
 
 Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `append_condition`, `append_action action=builtin_default|definition_default|skip_remaining`,
@@ -84,16 +84,20 @@ Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
 `member_create` for locals, parameters, preset values and record fields,
-`declaration_rename`, and `bind` for presets and numeric or Boolean literals
-using the parameter's current type. Grouped parameter creation verifies the
+`declaration_rename`, `hint_set` for single-line definition hints, and `bind` for
+presets and numeric or Boolean literals using the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
-Already-current values use zero native history entries.
+Already-current values contribute zero history entries.
 These commands can share one patch across multiple existing branches. A grouped function rename
 watches both its old and new paths. Once `groupedHistory.status`
 is `armed`, use Ctrl+Z in the Trigger Editor for the whole patch and Ctrl+Y to
-restore it. The adapter verifies the watched graph after every native action.
-A named declaration or member uses two history entries, creation and naming. The history
-cursor counts native entries, while `patch.completed` counts script lines.
+restore it. The adapter verifies the watched graph after every history step.
+A named declaration or member uses two entries, creation and naming. For Hint
+Text, the adapter checks that the original Undo and Redo menu entries are stable
+and restores the previously verified text through the original pane. Grouped
+hint edits require both values to fit the single-line limit and have distinct
+tree labels. An empty value and the literal `(None)` share a tree label.
+The history cursor counts verified steps, while `patch.completed` counts script lines.
 `live.trigger.patch_history` reports the verified cursor and last result.
 
 ```text
@@ -116,6 +120,10 @@ both changes in the open map.
 Another packet renamed an existing function and its parameter, then changed an
 argument inside the function call from 37 to 41. Each shortcut verified all
 three native entries and restored the corresponding labels and argument value.
+On 98745, a patch changed Hint Text to `123`, appended Skip Remaining Actions
+and cleared the hint. The patch also included an unchanged Hint Text line.
+Each shortcut verified three steps, including both Hint Text changes, and
+preserved the saved archive.
 
 The binding lives in the same MCP session and document. Other editor input or
 an intervening command can release it. Keep focus in the Trigger Editor's tree

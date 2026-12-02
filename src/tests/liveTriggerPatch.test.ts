@@ -116,6 +116,15 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   assert.deepEqual(signature.future, ["FUNCTIONS/New"]);
 });
 
+test("grouped Hint Text keeps numeric, Boolean and empty values as strings and owns its guard", () => {
+  const script = ['hint_set path="FUNCTIONS/Amount" text=123', 'hint_set text=false', 'hint_set text=""'].join("\n");
+  const plan = compileTriggerPatch({ ...base, groupHistory: true, script });
+  assert.deepEqual(plan.paths, ["FUNCTIONS/Amount", base.path]);
+  assert.deepEqual(plan.steps.map((step) => step.args.text), ["123", "false", ""]);
+  assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true, script: 'hint_set text="" expectedHintHash=1' }),
+    /LIVE_TRIGGER_PATCH_OWNS_TARGET_AND_GUARDS/);
+});
+
 test("insertion adoption requires an exact finite duration and retained native flags", () => {
   const items = [
     { parent: -1, depth: 0, text: "Start", stateImage: 0 },

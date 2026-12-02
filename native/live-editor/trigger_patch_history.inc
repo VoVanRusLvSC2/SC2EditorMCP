@@ -5,7 +5,7 @@ struct TriggerPatchHistoryLease {
   HHOOK input = nullptr, commands = nullptr;
   ULONGLONG deadline = 0;
   wchar_t direction = 0, queued = 0, held = 0;
-  bool armed = false, moving = false, dispatched = false;
+  bool armed = false, moving = false, dispatched = false, hintReady = false;
   std::wstring invalid;
 };
 static thread_local TriggerPatchHistoryLease triggerPatchHistory;
@@ -85,6 +85,14 @@ static void ObserveTriggerPatchHistoryOperation(const LiveDataRequest *request) 
   lease.invalid = L"operation_" + std::to_wstring(op);
 }
 
+static bool TakeTriggerPatchHistoryHint(const LiveDataRequest *request, HWND root) {
+  auto &lease = triggerPatchHistory;
+  if (!TriggerPatchHistoryCurrent() || lease.root != root || lease.token != request->token ||
+      (lease.armed && (!lease.moving || !lease.hintReady))) return false;
+  lease.hintReady = false;
+  return true;
+}
+
 static bool TriggerPatchHistoryLabel(const std::wstring &suffix) {
   return suffix == L"New Function" || suffix == L"New Folder" || suffix == L"New Trigger" ||
          suffix == L"New Variable" || suffix == L"New Preset Type" || suffix == L"New Record" ||
@@ -92,7 +100,8 @@ static bool TriggerPatchHistoryLabel(const std::wstring &suffix) {
          suffix == L"Modify Elements" ||
          suffix == L"New Condition" || suffix == L"New Event" ||
          suffix == L"New Action" || suffix == L"Modify Parameters" ||
-         suffix == L"Move Elements" || suffix == L"Remove Elements" || suffix == L"Paste Elements";
+         suffix == L"Move Elements" || suffix == L"Remove Elements" || suffix == L"Paste Elements" ||
+         suffix == L"Hint Text";
 }
 
 static bool TriggerPatchHistoryMenuEnabled(HWND root, const std::wstring &label) {
@@ -159,14 +168,16 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
   }
   const bool directionValid = value == L"undo" || value == L"redo";
   const auto historyLabel = (value == L"undo" ? L"Undo " : L"Redo ") + suffix;
+  const bool hint = suffix == L"Hint Text";
   if (action == L"check" && directionValid && IsWindowEnabled(root) && !TriggerPendingUserInput(root)) {
-    if (!TriggerPatchHistoryMenuEnabled(root, historyLabel)) {
+    if (!hint && !TriggerPatchHistoryMenuEnabled(root, historyLabel)) {
       Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");
       return;
     }
     Result(request, L"{\"status\":\"checked\"}");
   } else if (action == L"arm" && directionValid) {
-    if (!IsWindowEnabled(root) || TriggerPendingUserInput(root) || !TriggerPatchHistoryMenuEnabled(root, historyLabel)) {
+    if (!IsWindowEnabled(root) || TriggerPendingUserInput(root) || lease.hintReady ||
+        (!hint && !TriggerPatchHistoryMenuEnabled(root, historyLabel))) {
       Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");
       return;
     }
@@ -184,15 +195,19 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
     Result(request, key == 'Z' ? L"{\"status\":\"armed\",\"action\":\"undo\"}" :
                     key == 'Y' ? L"{\"status\":\"armed\",\"action\":\"redo\"}" :
                     lease.armed ? L"{\"status\":\"armed\"}" : L"{\"status\":\"tracking\"}");
-  } else if (action == L"step" && lease.moving && IsWindowEnabled(root) &&
+  } else if (action == L"step" && lease.moving && !lease.hintReady && IsWindowEnabled(root) &&
              !TriggerPendingUserInput(root) && !GetCapture() &&
              value == (lease.direction == 'Z' ? L"undo" : L"redo")) {
-    lease.dispatched = true;
-    bool submitted = Invoke(root, historyLabel.c_str());
-    lease.dispatched = false;
-    if (!submitted) {
-      Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");
-      return;
+    if (hint) {
+      lease.hintReady = true;
+    } else {
+      lease.dispatched = true;
+      const bool submitted = Invoke(root, historyLabel.c_str());
+      lease.dispatched = false;
+      if (!submitted) {
+        Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");
+        return;
+      }
     }
     Result(request, L"{\"status\":\"submitted\"}");
   } else Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_REQUEST_INVALID");
