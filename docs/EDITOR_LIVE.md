@@ -779,7 +779,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 
 | Component | Available application | Remaining boundary |
 | --- | --- | --- |
-| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files; guarded Unit scalars; original Add and Remove Unit and Add Damage Effect; first entries and grouped history for Ability, Effect, Actor, Behavior, Validator and Upgrade | Grouped history for standalone Unit identity changes, additional first-entry types and existing-record deletion across other catalogs remain to be qualified |
+| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files. Guarded Unit scalars, native Unit creation, removal and ability links. First entries and grouped history for Ability, Effect, Actor, Behavior, Validator, Upgrade, Button and Weapon | Additional catalog types and arbitrary deletion across catalogs remain to be qualified |
 | Objects | Native filtered-palette Doodad/Unit creation; duplication, coordinates/names and bounded original Clear | Direct deletion checks visible properties in layers up to 32 objects, but does not inspect GUI, Galaxy or other references; whole-document object serialization preservation remains unresolved |
 | Save | Original File > Save, same archive, related module captions/XML buffers and stable disk checks | Native errors, pending inline edits, dialogs and unknown outcomes must be retained |
 | Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog | Broader brush families, additional cliff profiles and direct multi-tile water acceptance remain open. Component plans can author larger contours. |
@@ -936,7 +936,7 @@ range and saved it through the native XML commit path. The stable archive
 comparison uses the corresponding catalog component before acknowledging a
 saved buffer.
 
-On 98745, use `domain=Abil`, `Actor`, `Behavior`, `Validator` or `Upgrade`
+On 98745, use `domain=Abil`, `Actor`, `Behavior`, `Validator`, `Upgrade` or `Button`
 with an exact map-local ID in that catalog.
 When the selected domain opens a different XML view, MCP can use a supported
 saved catalog file to locate the owning dataspace. It then verifies the
@@ -1118,7 +1118,7 @@ before and after native Save. The Data window's `Ctrl+Z` and `Ctrl+Y` also
 moved the entire group after Save in the same process, including the Unit link.
 A subsequent key cycle passed before saving a second group. Undo kept the
 Unit's first ability in place, and Redo appended the new link again.
-For an empty map-local Ability, Effect, Actor, Behavior, Validator or Upgrade
+For an empty map-local Ability, Effect, Actor, Behavior, Validator, Upgrade, Button or Weapon
 catalog, use `catalog=true` with `domain` and add-only `xml`. Omit `object`.
 The original XML view is bound to the map's own Data Source and must be empty
 before preparation.
@@ -1141,6 +1141,13 @@ Upgrade's damage increment in those files without reopening. One MCP Undo
 and Redo moved all three edits. The next Save retained the changed values
 and their references. The retained history accepts the original Save's
 omission of the explicit `Target` default for this Validator class.
+
+A separate 98745 run created the first `CWeaponLegacy` and `CButton` in the
+same group as a Damage Effect and a targeted Ability. The Weapon and Ability
+used the Damage Effect, and the Ability used the new Button face. Ctrl+Z and
+Ctrl+Y moved all four records before Save. The next group changed the Weapon
+range from 6 to 7 and replaced the Button icon. Undo, Redo and a second native
+Save retained the edited values and links in the same original document.
 
 `apply=false` prepares every candidate. `apply=true` applies the verified
 edits through the original XML controls while holding one process lease.

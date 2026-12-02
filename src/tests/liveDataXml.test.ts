@@ -715,6 +715,15 @@ test("one grouped history action creates, removes and restores all entries in in
         { domain: "Upgrade", catalog: true, xml: '<Catalog><CUpgrade id="BurnUpgrade"/></Catalog>' },
       ],
     },
+    {
+      label: "Effect, Weapon, Button and Ability",
+      ids: ["Effect:Impact", "Weapon:Launcher", "Button:StrikeFace", "Abil:Strike"],
+      edits: [effect,
+        { domain: "Weapon", catalog: true, xml: '<Catalog><CWeaponLegacy id="Launcher"><Effect value="Impact"/><Range value="6"/></CWeaponLegacy></Catalog>' },
+        { domain: "Button", catalog: true, xml: '<Catalog><CButton id="StrikeFace"/></Catalog>' },
+        { domain: "Abil", catalog: true, xml: '<Catalog><CAbilEffectTarget id="Strike"><Effect index="0" value="Impact"/><CmdButtonArray index="Execute" DefaultButtonFace="StrikeFace"/></CAbilEffectTarget></Catalog>' },
+      ],
+    },
   ] as const;
   for (const { label, ids, edits } of cases) {
     await t.test(label, async (caseTest) => {
