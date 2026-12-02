@@ -9,7 +9,8 @@ import { planWorld, resolveWorldSpec } from "../modules/world/plan.js";
 import { structureLayout, structureObjects } from "../modules/world/structures.js";
 import { compileWorldIntent, worldIntent } from "../modules/world/intent.js";
 import { StyleCatalog } from "../modules/placement/styleCatalog.js";
-import { selectDecorCoverage } from "../modules/world/decorCoverage.js";
+import { fitsAgriaHabitat, selectDecorCoverage } from "../modules/world/decorCoverage.js";
+import { readDecorEvidence } from "../modules/placement/decorEvidence.js";
 import { segmentDistance } from "../modules/terrain/geometry.js";
 import { resolveSharedPalette } from "../modules/world/palettes.js";
 import { loadCampaignLandscape } from "../modules/world/missionLandscape.js";
@@ -42,13 +43,14 @@ test("a regional brief fits a seeded basin between roads and preserves its base 
   const draft = worldIntent.parse({
     version: 1, name: "Flood board", mode: "mission", width: 160, height: 144,
     fortifiedBases: true, starts: ["Depot"], objective: "Beacon",
+    campaignRelays: [{ id: "Nest", captureGarrison: true, holdSeconds: 8 }, "Fields"],
     playableBounds: { left: 8, bottom: 8, right: 152, top: 136 },
     referenceDensity: { width: 160, height: 144, doodads: 1180 },
     basins: [{ sector: "southeast", radiusX: 10, radiusY: 8 }],
     zones: [
       { id: "Depot", sector: "southwest", artRole: "terran" },
       { id: "Fields", sector: "west", farmPlot: { radius: 7 }, landform: "plain" },
-      { id: "Nest", sector: "northwest", artRole: "zerg", zergBase: "satellite" },
+      { id: "Nest", sector: "northwest", artRole: "zerg", zergBase: "satellite", zergGarrison: true },
       { id: "Beacon", sector: "northeast" },
     ].map(zone => ({ ...zone, biome: "natural", tileSet: "Agria" })),
     links: [
@@ -59,13 +61,39 @@ test("a regional brief fits a seeded basin between roads and preserves its base 
   const set = { id: "Agria", cliffs: [], sourcePaths: [], textures: ["AgriaDirt", "AgriaRock"] };
   const { spec, layout, structures } = await compileWorldIntent(draft, 315, [set]);
   assert.equal(spec.decorTarget, 1180);
-  assert.equal(layout.defense?.bases.find(base => base.id === "Nest")?.zergBase, "satellite");
+  const nest = layout.defense?.bases.find(base => base.id === "Nest");
+  assert.equal(nest?.zergBase, "satellite");
+  assert.equal(nest.zergGarrison, true);
+  assert.deepEqual(nest.minerals, []);
+  assert.deepEqual(nest.workers, []);
+  assert.ok(!nest.support.some(site => site.id === "VespeneGeyser"));
+  assert.deepEqual(nest.garrison?.map(unit => unit.id), ["Zergling", "Zergling", "Zergling", "Roach"]);
+  assert.equal(layout.defense?.bases.find(base => base.id === "Depot")?.minerals.length, 8);
+  assert.equal(layout.campaignRelays?.find(relay => relay.id === "Nest")?.captureGarrison, true);
+  assert.throws(() => planWorld(resolveWorldSpec({
+    ...spec, campaignRelays: [{ id: "Fields", captureGarrison: true }, "Nest"],
+  })), /WORLD_RELAY_CAPTURE_REQUIRES_GARRISON/);
   assert.equal(layout.farmPlots?.[0]?.zone, "Fields");
   assert.equal(structures.pools.length, 1);
   const pool = structures.pools[0];
-  assert.ok(pool.outline && pool.outline.points.length === 16);
+  assert.ok(pool.outline && pool.outline.points.length >= 20);
+  const length = Math.max(...pool.outline.points.flatMap(a =>
+    pool.outline!.points.map(b => Math.hypot(a.x - b.x, a.y - b.y))));
+  assert.ok(length >= 30);
+  assert.ok(pool.outline.points.some((point, i, ring) => {
+    const before = ring[(i + ring.length - 1) % ring.length], after = ring[(i + 1) % ring.length];
+    return (point.x - before.x) * (after.y - point.y) - (point.y - before.y) * (after.x - point.x) < 0;
+  }));
   assert.ok(pool.x > 100 && pool.y < 65);
   assert.deepEqual((await compileWorldIntent(draft, 315, [set])).spec.pools, spec.pools);
+});
+
+test("Agria reference dressing favors local vegetation and grounded generic details", async () => {
+  const evidence = await readDecorEvidence();
+  const seen = new Set(["AgriaTree", "Rock"]);
+  for (const id of ["AgriaTree", "HavenFoliage", "Rock"]) assert.ok(fitsAgriaHabitat(evidence, id, seen));
+  for (const id of ["ZerusLargeTree", "ZerusBrambles", "Purifier_Trees_Giant"])
+    assert.ok(!fitsAgriaHabitat(evidence, id, seen));
 });
 
 test("stock decor covers missions and training and guides automatic references", async () => {

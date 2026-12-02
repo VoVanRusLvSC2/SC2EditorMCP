@@ -13,6 +13,7 @@ import type { BrowseWorkspace } from "../browse/workspace.js";
 import type {PlacementPlan,PlacementMutation,ExclusionZone} from '../placement/types.js';
 import {measuredObjects} from '../placement/measuredGroups.js';
 import {checkGroupClearance} from '../placement/groupClearance.js';
+import { verifyLandscapeUnit } from "./landscapeUnits.js";
 import {
   PlacementDocument,
   componentListWithObjects,
@@ -954,9 +955,28 @@ export class TerrainWorkspace {
     const edit=landscapeZonePlanSchema.parse(input);
     return this.ownedLandscapePlan(old=>({zones:[editLandscapeZone(old,edit)]}));
   }
-  async ownedLandscape(input:z.input<typeof landscapeIntentSchema>){
+  async ownedLandscape(
+    input: z.input<typeof landscapeIntentSchema>,
+    expectedZones?: ReadonlyMap<string, string | null>,
+  ) {
     const intent=landscapeIntentSchema.parse(input);
-    return this.ownedLandscapePlan(()=>intent);
+    return this.ownedLandscapePlan((old) => {
+      for (const zone of intent.zones) {
+        if (!expectedZones?.has(zone.id)) continue;
+        const current = old.zones.find((record) => record.id === zone.id);
+        const expected = expectedZones.get(zone.id);
+        if (current) {
+          const { id, dependsOn, purpose, condition, config, requestHash } = current;
+          if (landscapeHash({ id, dependsOn, purpose, condition, config }) !== requestHash)
+            throw Error("LANDSCAPE_DEFINITION_HASH_MISMATCH: " + id);
+        }
+        if ((current?.requestHash ?? null) === expected) continue;
+        if (expected === null && current?.requestHash === landscapeHash(zone))
+          continue;
+        throw Error("LANDSCAPE_REQUEST_STALE: " + zone.id);
+      }
+      return intent;
+    });
   }
   private async ownedLandscapePlan(selectIntent:(old:LandscapeState)=>z.input<typeof landscapeIntentSchema>){
     if(!this.placement||!this.browse)throw Error('PLACEMENT_CONTEXT_UNAVAILABLE');
@@ -1012,6 +1032,8 @@ export class TerrainWorkspace {
       // Verify requested no-op zones through their overlay dependants as well.
       restore(copy(),document(),landscapeClosure(old.zones,new Set([...intent.zones.map(z=>z.id),...rebuild])));
       const sources=copy(),doc=document();restore(sources,doc,rebuild);
+      const affectedObjects=new Set(old.zones.filter(zone=>rebuild.has(zone.id))
+        .flatMap(zone=>zone.objects.map(object=>object.id)));
       let outputContext=context,foundationPreparation:{changed:boolean;changedVertices:number;maxWorldDelta:number}|undefined;
       if(rebuild.size&&zones.some(z=>z.config.terrain.topology&&(z.config.terrain.topology.cliffs.length||z.config.terrain.topology.ramps.length))){
         const foundation=parseState(sources),standard=Number(foundation.descriptor.vert.attrs.standardHeight??8);
@@ -1030,13 +1052,16 @@ export class TerrainWorkspace {
       const operations:TerrainPlanRequest['operations']=[],issues:TerrainIssue[]=[],rebuilt:Array<{id:string;objects:number;reusedObjectIds:number}>=[];
       const queue:Array<{id:string;area:TerrainArea}>=[];
       let lastTerrainPlanId:string|undefined;
-      let changedVertices=0,changedTexturePixels=0;
+      let changedVertices=0;
       for(const id of order){if(!rebuild.has(id))continue;const zone=definitions.get(id)!,args=zone.config,p= args.area;
         const area:TerrainArea=p.type==='polygon'?{type:'polygon',points:p.points}:p.type==='circle'?{type:'circle',center:{x:p.center.x,y:p.center.y},radius:p.radius}:{type:'rectangle',minX:p.minX,minY:p.minY,maxX:p.maxX,maxY:p.maxY};
         const {routes,topology,...settings}=args.terrain;
         for(const route of routes)if((route.flatten||route.texture)&&!corridorWithinArea(area,route.points,route.width))throw Error('LOCATION_ROUTE_OUTSIDE_AREA: '+id);
         const generation={...settings,area,seed:args.seed??settings.seed},state=parseState(sources),touches=new LandscapeTouches(state);
-        const roads=routes.flatMap(route=>(route.flatten?featureRecipe('road',route):route.texture?[{op:'texture.paint' as const,area:{type:'corridor' as const,points:route.points,width:route.width},texture:route.texture,edgeBlend:route.edgeBlend}]:[]).map(op=>({...op,protectedAreas:settings.protectedAreas})));
+        const roads=routes.flatMap(route=>(route.flatten?featureRecipe('road',route):route.texture?[{op:'texture.paint' as const,area:{type:'corridor' as const,points:route.points,width:route.width},texture:route.texture,edgeBlend:route.edgeBlend}]:[]).map(op=>({
+          ...op,protectedAreas:settings.protectedAreas,
+          ...(settings.protectedEdgeBlend!==undefined&&{protectedEdgeBlend:settings.protectedEdgeBlend}),
+        })));
         const generated=this.generateOperations(generation,state).map(op=>{
           if(!('pattern' in op)||!op.pattern)return op;
           const protectedAreas=[...op.protectedAreas??[],...allRoutes.map(route=>({type:'corridor' as const,points:route.points,width:route.width}))];
@@ -1059,7 +1084,7 @@ export class TerrainWorkspace {
         for(const other of records.values())if(!ancestors.has(other.id)&&(touches.conflicts(other.patches)||topologyConflicts(nativePatch,other.topology)))throw Error(`LANDSCAPE_OWNERSHIP_OVERLAP: ${id} touches ${other.id}; declare the actual overlay dependency`);
         records.set(id,{...zone,requestHash:landscapeHash(zone),browseFingerprint:fingerprint,generatorRevision:LANDSCAPE_RECIPE_REVISION,patches,...nativePatch?{topology:nativePatch}:{},objects:[]});
         sources.clear();for(const [name,bytes]of after)sources.set(name,bytes);
-        issues.push(...terrainPlan.issues);changedVertices+=terrainPlan.changedVertices;changedTexturePixels+=terrainPlan.changedTexturePixels;
+        issues.push(...terrainPlan.issues);
         queue.push({id,area});lastTerrainPlanId=terrainPlan.id;
       }
       // Optional global binding uses the existing dependency-checked lighting
@@ -1077,23 +1102,51 @@ export class TerrainWorkspace {
       const finalState=parseState(sources),surface=lastTerrainPlanId?await this.surface('',lastTerrainPlanId):undefined;
       // Restoration/removal can change the surface even if the new definition
       // emits no height operations. Count the final map delta, not only new writes.
-      changedVertices=0;for(let y=0;y<finalState.heights.height;y++)for(let x=0;x<finalState.heights.width;x++)if(Math.abs(finalState.heights.z(x,y)-initial.heights.z(x,y))>1e-12)changedVertices++;
-      if(queue.some(({id})=>{const c=definitions.get(id)!.config;return c.objectCount!==0||c.groups.length>0;})&&!surface?.waterCoverageKnown)throw Error('LANDSCAPE_WATER_COVERAGE_UNAVAILABLE');
+      for(let y=0;y<finalState.heights.height;y++)for(let x=0;x<finalState.heights.width;x++)if(Math.abs(finalState.heights.z(x,y)-initial.heights.z(x,y))>1e-12)changedVertices++;
+      const changedTexturePixels = initial.masks && finalState.masks
+        ? initial.masks.changedPixels(finalState.masks)
+        : 0;
+      if(queue.some(({id})=>{const c=definitions.get(id)!.config;return c.objectCount!==0||c.groups.length>0||c.units?.length;})&&!surface?.waterCoverageKnown)throw Error('LANDSCAPE_WATER_COVERAGE_UNAVAILABLE');
+      const unitPlans = new Map<string, { plan: PlacementPlan; slots: string[] }>();
+      const unitExclusions: ExclusionZone[] = [];
+      for (const { id, area } of queue) {
+        const config = definitions.get(id)!.config;
+        const units = config.units ?? [];
+        if (!units.length) continue;
+        if (new Set(units.map(({ slot }) => slot)).size !== units.length)
+          throw Error("LANDSCAPE_DUPLICATE_UNIT_SLOT: " + id);
+        for (const unit of units) {
+          unitExclusions.push(verifyLandscapeUnit(
+            unit, surface!, area, allRoutes,
+            [...config.exclusionZones ?? [], ...padAreas, ...unitExclusions],
+            config.maxSlope,
+          ));
+        }
+        const plan = await placement.addBatch({
+          objects: units.map(({ id, owner, position }) => ({
+            kind: "Unit", id, owner, position: { ...position, z: 0 },
+          })),
+          bounds: config.bounds,
+        });
+        unitPlans.set(id, { plan, slots: units.map(({ slot }) => "unit:" + slot) });
+      }
       const plannedGroups=new Map<string,Array<{plan:PlacementPlan;slots:string[]}>>(),groupExclusions:ExclusionZone[]=[];
       for(const {id,area}of queue){const args=definitions.get(id)!.config;
         if(new Set(args.groups.map(g=>g.id)).size!==args.groups.length)throw Error('LANDSCAPE_DUPLICATE_GROUP: '+id);
         if(args.groups.reduce((n,g)=>n+g.members.length,0)>5000)throw Error('LANDSCAPE_ZONE_OBJECT_LIMIT');
         const groupPlans:Array<{plan:PlacementPlan;slots:string[]}>=[];
         for(const group of args.groups){
-          const objects=measuredObjects(group,surface!,(geometry,member)=>{try{groupExclusions.push(checkGroupClearance(geometry,area,allRoutes,[...args.exclusionZones??[],...padAreas]));}catch(e){throw Error(String(e)+' '+id+'/'+group.id+'/'+member.id,{cause:e});}});
+          const objects=measuredObjects(group,surface!,(geometry,member)=>{try{groupExclusions.push(checkGroupClearance(geometry,area,allRoutes,[...args.exclusionZones??[],...padAreas,...unitExclusions]));}catch(e){throw Error(String(e)+' '+id+'/'+group.id+'/'+member.id,{cause:e});}});
           const plan=await placement.addBatch({objects,bounds:args.bounds});groupPlans.push({plan,slots:objects.map((_,i)=>'group:'+group.id+':'+i)});
         }
         plannedGroups.set(id,groupPlans);
       }
       for(const {id}of queue){const args=definitions.get(id)!.config,groupPlans=plannedGroups.get(id)!;
         const batches:Array<{plan:PlacementPlan;slots:string[];grounded:boolean}>=[];
-        if(args.objectCount!==0){const placed=await placement.createLocation({...args,reservedCorridors:allRoutes,exclusionZones:[...args.exclusionZones??[],...padAreas,...groupExclusions]},doc);batches.push({plan:placed.plan,slots:placed.plan.operations.map((_,i)=>'scatter:'+i),grounded:false});}
+        if(args.objectCount!==0){const placed=await placement.createLocation({...args,reservedCorridors:allRoutes,exclusionZones:[...args.exclusionZones??[],...padAreas,...groupExclusions,...unitExclusions]},doc);batches.push({plan:placed.plan,slots:placed.plan.operations.map((_,i)=>'scatter:'+i),grounded:false});}
         batches.push(...groupPlans.map(v=>({...v,grounded:true})));
+        const unitPlan = unitPlans.get(id);
+        if (unitPlan) batches.push({ ...unitPlan, grounded: true });
         if(batches.reduce((n,b)=>n+b.slots.length,0)>5000)throw Error('LANDSCAPE_ZONE_OBJECT_LIMIT');
         const prior=byOld.get(id)?.objects??[],bySlot=new Map<string,number>();for(const o of prior)if(o.slot){if(bySlot.has(o.slot))throw Error('LANDSCAPE_DUPLICATE_SLOT: '+id);bySlot.set(o.slot,o.id);}
         const additions:Array<Extract<PlacementMutation,{op:'add'}>>=[],slots:string[]=[];
@@ -1103,9 +1156,18 @@ export class TerrainWorkspace {
           if(sample.mask===0||finalState.visibility?.atGrid(gx,gy)||finalState.water?.at(op.object.position).length||(!batch.grounded&&args.maxSlope!==undefined&&sample.slope>args.maxSlope))throw Error('LANDSCAPE_OBJECT_UNSUITABLE_GROUND: '+id);
           const slot=batch.slots[i],previousId=bySlot.get(slot)??(slot.startsWith('scatter:')&&prior[i]?.slot===undefined?prior[i]?.id:undefined),objectId=previousId&&!occupied.has(previousId)?(occupied.add(previousId),previousId):allocate();
           if(objectId===previousId)reusedObjectIds++;
-          additions.push({op:'add',object:{...op.object,objectId,position:{...op.object.position,z:batch.grounded?op.object.position.z:sample.height},flags:{...op.object.flags,HeightAbsolute:'1'}}});slots.push(slot);
+          additions.push({
+            op: "add",
+            object: op.object.kind === "Unit" ? { ...op.object, objectId } : {
+              ...op.object, objectId,
+              position: { ...op.object.position, z: batch.grounded ? op.object.position.z : sample.height },
+              flags: { ...op.object.flags, HeightAbsolute: "1" },
+            },
+          });
+          slots.push(slot);
         }batch.plan={...batch.plan,operations:additions.slice(start)};}
         const added=doc.apply(additions).map(v=>v.objectId);for(const batch of batches){const validation=await placement.validateDocument(doc,batch.plan);if(!validation.valid)throw Error('LOCATION_PLACEMENT_VALIDATION_FAILED: '+id+' '+JSON.stringify(validation.issues.filter(i=>i.severity==='error')));}
+        for(const objectId of added)affectedObjects.add(objectId);
         const fingerprints=objectFingerprints(doc);records.set(id,{...records.get(id)!,objects:added.map((id,i)=>({id,slot:slots[i],fingerprint:fingerprints.get(id)!}))});
         rebuilt.push({id,objects:added.length,reusedObjectIds});
       }
@@ -1115,6 +1177,15 @@ export class TerrainWorkspace {
         const current=new Map(doc.list().flatMap(o=>o.id===undefined?[]:[[o.id,o] as const])),fingerprints=objectFingerprints(doc),moves:Array<Extract<PlacementMutation,{op:'move'}>>=[],updates=new Map<string,Set<number>>();
         for(const id of ancestorIds){const record=records.get(id)!,p=record.config.area,area:TerrainArea=p.type==='polygon'?{type:'polygon',points:p.points}:p.type==='circle'?{type:'circle',center:{x:p.center.x,y:p.center.y},radius:p.radius}:{type:'rectangle',minX:p.minX,minY:p.minY,maxX:p.maxX,maxY:p.maxY},groupsToCheck=new Set<string>();
           for(const object of record.objects){const placed=current.get(object.id);if(!placed?.position)continue;const [x,y,z]=placed.position.split(',').map(Number);if(![x,y,z].every(Number.isFinite))throw Error('LANDSCAPE_OWNED_POSITION_INVALID');
+            if (object.slot?.startsWith("unit:")) {
+              const unit = record.config.units?.find(({ slot }) => "unit:" + slot === object.slot);
+              if (!unit || placed.kind !== "ObjectUnit") throw Error("LANDSCAPE_UNIT_SLOT_MISMATCH");
+              if (fingerprints.get(object.id) !== object.fingerprint)
+                throw Error("LANDSCAPE_OWNED_OBJECT_CHANGED: " + id + " " + object.id);
+              verifyLandscapeUnit(unit, surface!, area, allRoutes,
+                [...record.config.exclusionZones ?? [], ...padAreas], record.config.maxSlope);
+              continue;
+            }
             const groupSlot=object.slot?.startsWith('group:')?object.slot.split(':'):undefined,group=groupSlot?record.config.groups.find(g=>g.id===groupSlot[1]):undefined,member=groupSlot?group?.members[Number(groupSlot[2])]:undefined;if(groupSlot&&!member)throw Error('LANDSCAPE_GROUP_SLOT_MISMATCH');
             if(routesChanged){if(group)groupsToCheck.add(group.id);else if(allRoutes.some(route=>areaDistance({type:'corridor',points:route.points,width:route.width},{x,y})>=0))throw Error('LANDSCAPE_ANCESTOR_ROUTE_CONFLICT: include '+id+' in the reviewed request');}
             const sample=surface!.sampleGround({x,y}),desired=sample.height+(member?.heightOffset??0);if(Math.abs(desired-z)<=1e-6)continue;
@@ -1125,14 +1196,21 @@ export class TerrainWorkspace {
           }
           for(const group of record.config.groups.filter(g=>groupsToCheck.has(g.id)))measuredObjects(group,surface!,geometry=>checkGroupClearance(geometry,area,allRoutes,[...record.config.exclusionZones??[],...padAreas]));
         }
-        doc.moveMany(moves);const after=objectFingerprints(doc);for(const [id,ids]of updates){const record=records.get(id)!;records.set(id,{...record,objects:record.objects.map(o=>ids.has(o.id)?{...o,fingerprint:after.get(o.id)!}:o)});resnapped.push({id,objects:ids.size});}
+        doc.moveMany(moves);for(const move of moves)affectedObjects.add(move.objectId);
+        const after=objectFingerprints(doc);for(const [id,ids]of updates){const record=records.get(id)!;records.set(id,{...record,objects:record.objects.map(o=>ids.has(o.id)?{...o,fingerprint:after.get(o.id)!}:o)});resnapped.push({id,objects:ids.size});}
       }
       const before=new Map([...data.sources].map(([name,b])=>[name,Buffer.from(b)])),next=new Map(sources),sourceSha256={...data.sourceSha256},diskSha256={...data.diskSha256};
       for(const [name,text]of [['Objects',objectRaw.text],['ComponentList.SC2Components',componentRaw.text],[file,raw.text]]){before.set(name,Buffer.from(text));sourceSha256[name]=bytesHash(Buffer.from(text));diskSha256[name]=bytesHash((await this.workspace.binary.read(name,false)).bytes);}
       if(routeBinding){sourceSha256[routeBinding.file]=routeBinding.sha256;diskSha256[routeBinding.file]=bytesHash((await this.workspace.binary.read(routeBinding.file,false)).bytes);}
       if(padBinding){sourceSha256[padBinding.file]=padBinding.sha256;diskSha256[padBinding.file]=bytesHash((await this.workspace.binary.read(padBinding.file,false)).bytes);}
       const registeredComponents=sources.get('ComponentList.SC2Components')?.toString('utf8')??componentRaw.text;
-      next.set('Objects',Buffer.from(doc.source));next.set('ComponentList.SC2Components',Buffer.from(rebuild.size?componentListWithObjects(registeredComponents):registeredComponents));
+      const reconciled=affectedObjects.size ? document() : doc;
+      reconciled.reconcileOwnedObjects(doc,affectedObjects);
+      const objectText = objectRaw.text || reconciled.list().length ? reconciled.source : objectRaw.text;
+      next.set("Objects", Buffer.from(objectText));
+      next.set("ComponentList.SC2Components", Buffer.from(
+        objectText !== objectRaw.text ? componentListWithObjects(registeredComponents) : registeredComponents,
+      ));
       const ledger={version:1 as const,context:outputContext,...routeBinding?{routeSource:routeBinding}:{},...padBinding?{padSource:padBinding}:{},zones:order.map(id=>{const record=records.get(id)!,original=originalRecords.get(id);return original&&!rebuild.has(id)?resnapped.some(r=>r.id===id)?{...original,objects:record.objects}:original:record;})};landscapeStateSchema.parse(ledger);
       const text=rebuild.size||routeBindingChanged||padBindingChanged?JSON.stringify(ledger)+'\n':raw.text;
       if(Buffer.byteLength(text)>64*1024*1024)throw Error('LANDSCAPE_STATE_TOO_LARGE');next.set(file,Buffer.from(text));

@@ -24,7 +24,7 @@ export const probeStorage:StorageProbe=async directory=>{
 export async function testStorageChecks(input:{directory:string;gameDirectory?:string;sourceBytes:number;manifest:TestManifest},probe:StorageProbe=probeStorage):Promise<TestCheck[]>{
  if(!Number.isSafeInteger(input.sourceBytes)||input.sourceBytes<0)throw Error('TEST_STORAGE_INVALID_SOURCE_SIZE');
  const game=input.manifest.game;
- const captures=game?game.views.length+(game.capture?1+game.routes.reduce((sum,r)=>sum+(r.bidirectional?2:1),0):0)+game.formations.reduce((sum,f)=>sum+(f.viewId?(f.bidirectional?2:1):0),0)+(game.launchDiagnostics?1:0)+game.scenarios.reduce((sum,s)=>sum+s.steps.filter(s=>s.method==='game.capture').length,0):0;
+ const captures=game?game.views.length+(game.capture?1+game.routes.reduce((sum,r)=>sum+(r.bidirectional?2:1),0):0)+game.formations.reduce((sum,f)=>sum+(f.viewId?(f.bidirectional?2:1):0),0)+(game.launchDiagnostics?1:0)+(game.counterattack?.victoryText?1:0)+game.scenarios.reduce((sum,s)=>sum+s.steps.filter(s=>s.method==='game.capture').length,0):0;
  const combatCaptures=game?.combats.filter(c=>c.viewId).length??0;
  const recordingFrames=game?.presentations.reduce((sum,p)=>sum+Math.ceil((p.beforeSeconds+p.afterSeconds)*p.fps)+2,0)??0,
    selectedFrames=game?.presentations.length?game.presentations.length*8:0,

@@ -9,6 +9,7 @@ import { bytesHash } from "../core/binaryTransactions.js";
 import { TerrainWorkspace } from "../modules/terrain/workspace.js";
 import { parseState } from "../modules/terrain/operations.js";
 import { TextureMasks } from "../modules/terrain/document.js";
+import { createFlatTerrain } from "../modules/document/codecs/flatTerrainFactory.js";
 import { parseTerrainRecipe } from "../modules/terrain/xmlRecipe.js";
 import { BrowseWorkspace } from "../modules/browse/workspace.js";
 import { DataWorkspace } from "../modules/data/workspace.js";
@@ -57,6 +58,38 @@ test('target-height generation shapes an irregular clearing while preserving pro
     await assert.rejects(f.terrain.generate(terrainGenerateSchema.parse({area:polygon,style:'forest',textureMode:'preserve',baseHeight:100000,relief:0})),/HEIGHT_QUANTIZATION_RANGE/);
     assert.deepEqual(f.workspace.binary.draftFiles(),[]);
   }finally{await f.cleanup();}
+});
+
+test("seeded relief and paint feather outside protected ground without touching it", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-protected-edge-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const palette = { id: "PaintTest", textures: ["Dirt", "Sand"], cliffs: ["Cliff"], sourcePaths: [] };
+  for (const [file, bytes] of createFlatTerrain(48, 48, palette, "Dirt", 8))
+    await fs.writeFile(path.join(root, file), bytes);
+  const terrain = new TerrainWorkspace(new Workspace(root));
+  const source = await terrain.state();
+  const mask = source.masks!;
+  const height = source.heights.z(12, 12) - 0.75;
+  const planned = await terrain.generate(terrainGenerateSchema.parse({
+    area,
+    style: "forest",
+    baseHeight: height,
+    relief: 0,
+    edgeBlend: 0,
+    materials: { base: "Sand" },
+    protectedAreas: [{ type: "circle", center: { x: 15, y: 12 }, radius: 2 }],
+    protectedEdgeBlend: 3,
+  }));
+  const after = await terrain.state("", planned.id);
+  assert.equal(after.heights.z(13, 12), source.heights.z(13, 12));
+  assert.equal(after.heights.z(15, 12), source.heights.z(15, 12));
+  assert.ok(Math.abs(after.heights.z(10, 12) - height) < 0.001);
+  const partial = source.heights.z(12, 12) + (height - source.heights.z(12, 12)) * (7 / 27);
+  assert.ok(Math.abs(after.heights.z(12, 12) - partial) < 0.001);
+  assert.deepEqual(after.masks!.weights(15 * 8, 12 * 8), mask.weights(15 * 8, 12 * 8));
+  const mixed = after.masks!.get(96, 96, 1);
+  assert.ok(mixed > 0 && mixed < 15);
+  assert.equal(after.masks!.get(9 * 8, 12 * 8, 1), 15);
 });
 
 test('shared lighting terrain preview samples border normals inside the native map bounds',async()=>{
@@ -354,7 +387,7 @@ test("flat native water table supports grid rectangles and rejects unaligned edi
     assert.equal(state.water?.coverageKnown,true);
     assert.equal(state.water?.at({x:140,y:100}).length,1);
     const caps = await f.terrain.capabilities(); assert.equal("waterEntries" in caps && caps.waterEntries,true);
-    await assert.rejects(f.terrain.plan({operations:[{op:"water.update",index:0,area}]}),/8_CELL_GRID/);
+    await assert.rejects(f.terrain.plan({operations:[{op:"water.update",index:0,area:{...area,minX:area.minX+1}}]}),/4_CELL_GRID/);
     const plan = await f.terrain.plan({operations:[{op:"water.remove",index:0}]});
     assert.equal((await f.terrain.state("",plan.id)).water?.count,5);
     assert.deepEqual(await fs.readFile(path.join(f.root,"t3Water")),source);

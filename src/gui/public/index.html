@@ -374,9 +374,13 @@
         <button class="output-tab" data-output="validation">Validation</button>
         <button class="output-tab" data-output="diff">Diff</button>
       </div>
-      <button id="clearOutputButton" class="text-button">Clear</button>
+      <div class="history-controls" role="group" aria-label="Project history">
+        <button id="undoProjectButton" class="text-button" title="Undo project change (Ctrl+Z)" aria-keyshortcuts="Control+Z">Undo</button>
+        <button id="redoProjectButton" class="text-button" title="Redo project change (Ctrl+Y)" aria-keyshortcuts="Control+Y">Redo</button>
+        <button id="clearOutputButton" class="text-button">Clear</button>
+      </div>
     </div>
-    <pre id="output" class="output">SC2EditorMCP Workbench is ready.</pre>
+    <pre id="output" class="output" aria-live="polite">SC2EditorMCP Workbench is ready.</pre>
   </section>
 
   <div id="toast" class="toast hidden"></div>

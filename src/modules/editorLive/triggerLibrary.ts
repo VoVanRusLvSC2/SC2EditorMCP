@@ -1,10 +1,57 @@
 import { createHash } from "node:crypto";
 import { decodeXmlValue, scanXml } from "../../core/xmlScanner.js";
+import type { XmlNode } from "../../core/types.js";
 import { registry } from "../trigger/authoring.js";
 
 const encode = (value: string) =>
   value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 export const libraryLimit = 1024 * 1024;
+
+/** Custom events compiled from typed plans forward the original implicit trigger. */
+function implicitEventHelper(source: string, nodes: XmlNode[], root: XmlNode, script: XmlNode) {
+  const parent = (node: XmlNode) => node.parentId === null ? undefined : nodes[node.parentId];
+  const parts = (node: XmlNode | undefined) => node?.childIds.map(id => nodes[id]) ?? [];
+  const local = (node: XmlNode, type: string, id?: string) =>
+    node.attrs.Type === type && !!node.attrs.Id && !node.attrs.Library && (id === undefined || node.attrs.Id === id);
+  const element = (node: XmlNode | undefined, type: string): node is XmlNode =>
+    node?.tag === "Element" && node.parentId === root.id && local(node, type);
+  const value = (node: XmlNode) => decodeXmlValue(source.slice(node.startTagEnd, node.endTagStart)).trim();
+  const parameter = parent(script);
+  if (!element(parameter, "Param") || script.childIds.length || value(script) !== "t") return;
+  const children = parts(parameter);
+  const formal = children.find(node => node.tag === "ParameterDef" && local(node, "ParamDef"));
+  if (!formal || children.length !== 3 || !children.some(node => node.tag === "CustomType" && node.attrs.Type === "trigger"))
+    return;
+  const declarations = nodes.filter(node => element(node, "ParamDef") && node.attrs.Id === formal.attrs.Id);
+  if (declarations.length !== 1) return;
+  const declaration = parts(declarations[0]);
+  if (!declaration.some(node => node.tag === "Identifier" && value(node) === "mcpTrigger") ||
+      !parts(declaration.find(node => node.tag === "ParameterType")).some(node => node.tag === "Type" && node.attrs.Value === "trigger"))
+    return;
+  const uses = nodes.filter(node => node.tag !== "Element" && local(node, "Param", parameter.attrs.Id));
+  if (uses.length !== 1 || uses[0].tag !== "Parameter") return;
+  const call = parent(uses[0]);
+  if (!element(call, "FunctionCall") || parts(call).find(node => node.tag === "Parameter") !== uses[0]) return;
+  const owners = nodes.filter(node => node.tag !== "Element" && local(node, "FunctionCall", call.attrs.Id));
+  if (owners.length !== 1 || owners[0].tag !== "FunctionCall") return;
+  const owner = parent(owners[0]);
+  if (!element(owner, "FunctionDef") || !parts(owner).some(node => node.tag === "FlagEvent")) return;
+  const callee = parts(call).find(node => node.tag === "FunctionDef" && local(node, "FunctionDef"));
+  if (!callee || !/^[a-f0-9]{8}$/i.test(callee.attrs.Id)) return;
+  const helper = nodes.filter(node => element(node, "FunctionDef") && node.attrs.Id === callee.attrs.Id);
+  if (helper.length !== 1) return;
+  const signature = parts(helper[0]);
+  const name = signature.find(node => node.tag === "Identifier");
+  const label = signature.find(node => node.tag === "Section");
+  const first = signature.find(node => node.tag === "Parameter");
+  if (!name || !label || value(label) !== "SC2MCPEventRegistration" || !first || !local(first, "ParamDef", formal.attrs.Id) ||
+      !["FlagNative", "FlagAction", "FlagHidden", "FlagNoScriptPrefix"].every(tag => signature.some(node => node.tag === tag)))
+    return;
+  const core = registry();
+  const nativeName = value(name);
+  if ((core.definitions ?? core.functions).some(fn => fn.library === "Ntve" && fn.name === nativeName &&
+    fn.flags.includes("FlagNative") && fn.flags.includes("FlagEvent"))) return { id: callee.attrs.Id, label };
+}
 
 /** Native library transfer embeds display names instead of external TriggerStrings.
  * Only a self-contained map-root graph and the implicit Core library are accepted.
@@ -20,15 +67,17 @@ export function createTriggerLibrary(source: string, strings: string, name: stri
     parsed.diagnostics.some((d) => d.severity === "error")
   )
     throw Error("LIVE_TRIGGER_INVALID_GRAPH");
-  if (
-    parsed.nodes.some(
-      (n) =>
-        ["Library", "Standard", "ScriptCode", "CustomScript", "FlagCustomScript"].includes(n.tag) ||
-        n.attrs.Type === "CustomScript" ||
-        (n.attrs.Library && n.attrs.Library !== "Ntve"),
-    )
-  )
-    throw Error("LIVE_TRIGGER_SELF_CONTAINED_GUI_REQUIRED");
+  const eventHelpers = new Map<string, XmlNode>();
+  for (const node of parsed.nodes) {
+    if (["Library", "Standard", "CustomScript", "FlagCustomScript"].includes(node.tag) ||
+        node.attrs.Type === "CustomScript" || (node.attrs.Library && node.attrs.Library !== "Ntve"))
+      throw Error("LIVE_TRIGGER_SELF_CONTAINED_GUI_REQUIRED");
+    if (node.tag === "ScriptCode") {
+      const helper = implicitEventHelper(source, parsed.nodes, root, node);
+      if (!helper) throw Error("LIVE_TRIGGER_SELF_CONTAINED_GUI_REQUIRED");
+      eventHelpers.set(helper.id, helper.label);
+    }
+  }
   const names = new Map<string, string>();
   for (const line of strings.replace(/^\uFEFF/, "").split(/\r?\n/)) {
     if (!line.trim()) continue;
@@ -48,6 +97,23 @@ export function createTriggerLibrary(source: string, strings: string, name: stri
     end: root.startTagEnd,
     text: "\n<Name>" + encode(name) + "</Name>",
   });
+  if (eventHelpers.size) {
+    const rootList = parsed.nodes.find(node => node.parentId === root.id && node.tag === "Root");
+    if (!rootList) throw Error("LIVE_TRIGGER_EVENT_ROOT_REQUIRED");
+    // The marker is generator metadata. The original library format keeps
+    // the hidden definition only when it has a Root item and omits Section.
+    for (const label of eventHelpers.values()) edits.push({ start: label.start, end: label.end, text: "" });
+    for (const id of rootList.childIds) {
+      const item = parsed.nodes[id];
+      if (item.tag === "Item" && item.attrs.Type === "FunctionDef" && !item.attrs.Library)
+        eventHelpers.delete(item.attrs.Id);
+    }
+    const references = [...eventHelpers.keys()].map(id => `<Item Type="FunctionDef" Id="${id}"/>`).join("");
+    if (references) edits.push(rootList.selfClosing
+      ? { start: rootList.start, end: rootList.end, text:
+        source.slice(rootList.start, rootList.end).replace(/\/\s*>$/, ">") + references + "</Root>" }
+      : { start: rootList.endTagStart, end: rootList.endTagStart, text: references });
+  }
   for (const node of parsed.nodes.filter((n) => n.tag === "Element")) {
     if (node.selfClosing) throw Error("LIVE_TRIGGER_EMPTY_ELEMENT_UNSUPPORTED");
     const key = node.attrs.Type + "/Name/" + node.attrs.Id;
@@ -71,7 +137,7 @@ export function createTriggerLibrary(source: string, strings: string, name: stri
   if (names.size) throw Error("LIVE_TRIGGER_ORPHAN_LOCALIZATION");
   let output = source;
   // Apply insertions backwards so earlier scanner offsets remain valid.
-  for (const edit of edits.sort((a, b) => b.start - a.start))
+  for (const edit of edits.sort((a, b) => b.start - a.start || b.end - a.end))
     output = output.slice(0, edit.start) + edit.text + output.slice(edit.end);
   if (Buffer.byteLength(output) > libraryLimit) throw Error("LIVE_TRIGGER_LIBRARY_BYTE_LIMIT");
   return output;
@@ -149,17 +215,18 @@ export function triggerLibrarySignature(source: string) {
   const render = (id: number): unknown => {
     const node = parsed.nodes[id],
       values: unknown[] = [];
-    if (!node.childIds.length)
+    if (!node.childIds.length) {
+      let value = node.selfClosing ? "" :
+        decodeXmlValue(source.slice(node.startTagEnd, node.endTagStart)).replaceAll("\r\n", "\n");
+      if (node.tag === "ScriptCode" && value.trim() === "t" && node.parentId !== null &&
+          parsed.nodes[node.parentId].childIds.some(child => parsed.nodes[child].tag === "CustomType" && parsed.nodes[child].attrs.Type === "trigger"))
+        value = "t";
       return [
         node.tag,
         attrs(id),
-        node.selfClosing
-          ? ""
-          : decodeXmlValue(source.slice(node.startTagEnd, node.endTagStart)).replaceAll(
-              "\r\n",
-              "\n",
-            ),
+        value,
       ];
+    }
     let children = node.childIds;
     if (node.tag === "TriggerData") {
       const definitions = children.filter((id) => parsed.nodes[id].tag === "Element");
@@ -173,6 +240,18 @@ export function triggerLibrarySignature(source: string) {
     }
     if (node.tag === "Element") {
       const scalarTags = new Set(["Name", "Identifier", "ValueType", "Value"]);
+      if (node.attrs.Type === "Param" && children.some(child => parsed.nodes[child].tag === "CustomType" && parsed.nodes[child].attrs.Type === "trigger")) {
+        scalarTags.add("ParameterDef");
+      }
+      if (node.attrs.Type === "FunctionDef" && children.some(child => ["FlagEvent", "FlagAction"].includes(parsed.nodes[child].tag))) {
+        for (const tag of ["FlagAction", "FlagNative", "FlagHidden", "FlagNoScriptPrefix"]) scalarTags.add(tag);
+        children = children.filter(child => {
+          const item = parsed.nodes[child];
+          if (item.tag !== "ReturnType" || item.childIds.length !== 1 || Object.keys(item.attrs).length) return true;
+          const value = parsed.nodes[item.childIds[0]];
+          return value.tag !== "Type" || value.attrs.Value !== "void" || Object.keys(value.attrs).length !== 1 || !value.selfClosing;
+        });
+      }
       const metadata = children.filter((id) => scalarTags.has(parsed.nodes[id].tag));
       if (new Set(metadata.map((id) => parsed.nodes[id].tag)).size === metadata.length)
         children = [

@@ -101,12 +101,12 @@ const gameOver = (victory: boolean) =>
     showDialog: preset("show"),
     showScore: preset("show"),
   });
-const whenActive = (calls: GuiCall[]): GuiCall => ({
+const whenActive = (calls: GuiCall[], condition = "MissionIsActive"): GuiCall => ({
   kind: "Action",
   function: "IfThenElse",
   args: {},
   children: [
-    { role: "if", call: { kind: "Condition", function: "custom:MissionIsActive", args: {} } },
+    { role: "if", call: { kind: "Condition", function: "custom:" + condition, args: {} } },
     ...calls.map((call) => ({ role: "then", call })),
   ],
 });
@@ -117,12 +117,18 @@ export function gameplayRequests(
   start: Point2,
   goal: Point2,
   spawn: Point2,
+  options: { prefix?: string; followPlacedGuard?: boolean } = {},
 ): GuiRequest[] {
   if (!!spec.bonus !== (units.bonus !== undefined)) throw Error("MISSION_BONUS_BINDING_MISMATCH");
-  const captureId = "MissionCaptureObjective";
-  const holdId = "MissionHoldObjective";
-  const bonusId = "MissionBonusObjective";
-  const running = "MissionRunning";
+  const named = (id: string) => (options.prefix ?? "") + id;
+  const captureId = named("MissionCaptureObjective");
+  const holdId = named("MissionHoldObjective");
+  const bonusId = named("MissionBonusObjective");
+  const running = named("MissionRunning");
+  const condition = named("MissionIsActive");
+  const goalVariable = named("MissionGuardPosition");
+  const active = (calls: GuiCall[]) => whenActive(calls, condition);
+  const waveTarget = options.followPlacedGuard ? variable(goalVariable) : point(goal);
   const announce = (message: string) =>
     action("UIDisplayMessage", {
       players: call("PlayerGroupSingle", { p: integer(player) }),
@@ -148,7 +154,7 @@ export function gameplayRequests(
         queue: preset("replace"),
         ord: call("OrderTargetingPoint", {
           abilCmd: call("AbilityCommand", { ability: link("Abil", "attack"), command: integer(0) }),
-          p: point(goal),
+          p: waveTarget,
         }),
       }),
     );
@@ -158,28 +164,34 @@ export function gameplayRequests(
     {
       variables: [
         { name: running, type: "bool", initial: bool(false) },
+        ...(options.followPlacedGuard ? [{ name: goalVariable, type: "point" as const }] : []),
         ...[captureId, holdId, ...(spec.bonus ? [bonusId] : [])].map((name) => ({
           name,
           type: "objective" as const,
         })),
       ],
       functions: [
-        { name: "MissionIsActive", kind: "Condition", calls: [], returns: variable(running) },
+        { name: condition, kind: "Condition", calls: [], returns: variable(running) },
       ],
       calls: [],
     },
     {
-      create: { identifier: "SetupGameplay", folder: "GAMEPLAY" },
-      calls: [assign(running, bool(true))],
+      create: { identifier: named("SetupGameplay"), folder: "GAMEPLAY" },
+      calls: [
+        ...(options.followPlacedGuard ? [
+          assign(goalVariable, call("UnitGetPosition", { u: { kind: "unit", objectId: units.guard } })),
+        ] : []),
+        assign(running, bool(true)),
+      ],
     },
     {
-      create: { identifier: "SetupCamera", folder: "CINEMATIC" },
+      create: { identifier: named("SetupCamera"), folder: "CINEMATIC" },
       calls: [
         action("CameraPan", { player: integer(player), p: point(start), duration: fixed(0) }),
       ],
     },
     {
-      create: { identifier: "SetupObjectives", folder: "MAIN OBJECTIVES" },
+      create: { identifier: named("SetupObjectives"), folder: "MAIN OBJECTIVES" },
       calls: [
         ...objective(captureId, spec.capture.title, "Active", "primary"),
         ...objective(holdId, spec.wave.title, "Hidden", "primary"),
@@ -187,47 +199,47 @@ export function gameplayRequests(
       ],
     },
     {
-      create: { identifier: "MissionCapture", folder: "MAIN OBJECTIVES" },
+      create: { identifier: named("MissionCapture"), folder: "MAIN OBJECTIVES" },
       calls: [
         dead(units.guard),
-        whenActive([
+        active([
           state(captureId, "Completed"),
           state(holdId, "Active"),
           announce("Objective secured. A counterattack is approaching."),
           wait(spec.wave.delay),
-          whenActive([
+          active([
             ...wave,
             announce("Counterattack has arrived."),
             wait(spec.wave.hold),
-            whenActive([assign(running, bool(false)), state(holdId, "Completed"), gameOver(true)]),
+            active([assign(running, bool(false)), state(holdId, "Completed"), gameOver(true)]),
           ]),
         ]),
       ],
     },
     {
-      create: { identifier: "MissionDefeat", folder: "GAMEPLAY" },
-      calls: [dead(units.scout), whenActive([assign(running, bool(false)), gameOver(false)])],
+      create: { identifier: named("MissionDefeat"), folder: "GAMEPLAY" },
+      calls: [dead(units.scout), active([assign(running, bool(false)), gameOver(false)])],
     },
   ];
   if (units.bonus !== undefined)
     requests.push({
-      create: { identifier: "MissionBonus", folder: "MAIN OBJECTIVES" },
+      create: { identifier: named("MissionBonus"), folder: "MAIN OBJECTIVES" },
       calls: [
         dead(units.bonus),
-        whenActive([state(bonusId, "Completed"), announce("Bonus objective completed.")]),
+        active([state(bonusId, "Completed"), announce("Bonus objective completed.")]),
       ],
     });
   requests.push({
     create: {
-      identifier: "MapInitialization",
+      identifier: named("MapInitialization"),
       folder: "INITIALIZATION",
-      translations: { enUS: "Map Initialization" },
+      translations: { enUS: options.prefix ? options.prefix + " Initialization" : "Map Initialization" },
     },
     calls: [
       event("TriggerAddEventMapInit"),
-      runTrigger("SetupGameplay"),
-      runTrigger("SetupObjectives"),
-      runTrigger("SetupCamera"),
+      runTrigger(named("SetupGameplay")),
+      runTrigger(named("SetupObjectives")),
+      runTrigger(named("SetupCamera")),
     ],
   });
   return requests;

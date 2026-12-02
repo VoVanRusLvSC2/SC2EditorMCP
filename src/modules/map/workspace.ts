@@ -221,7 +221,11 @@ export class MapWorkspace {
         const apply = async (plan: Awaited<ReturnType<TerrainWorkspace["plan"]>>) => {
           if (!plan.valid) throw new Error("INVALID_CREATE_TERRAIN_PLAN: " + JSON.stringify(plan.issues));
           const result = await terrain.apply(plan.id, { dryRun: false, stage: false, backup: false });
-          if (!result.accepted) throw new Error("CREATE_TERRAIN_APPLY_REJECTED");
+          // A template can already satisfy the requested height without any writes.
+          const heightAlreadyMatches = result.outcome === "no_change" &&
+            result.heightResults?.every(({ requested, reachedTarget, skipped }) =>
+              requested > 0 && reachedTarget === requested && skipped === 0);
+          if (!result.accepted && !heightAlreadyMatches) throw new Error("CREATE_TERRAIN_APPLY_REJECTED");
           plan.files.filter(f => f.changedBytes > 0 || f.beforeBytes !== f.afterBytes).forEach(f => changed.add(f.file));
         };
         if (request.landscape) await apply(await terrain.landscape(request.landscape));

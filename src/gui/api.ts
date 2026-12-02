@@ -17,6 +17,7 @@ import { addPlacementSchema, createLocationSchema } from "../modules/placement/t
 import type { AiWorkspace } from "../modules/ai/workspace.js";
 import { aiApplySchema } from "../modules/ai/tools.js";
 import type { AiOperation } from "../modules/ai/types.js";
+import * as z from "zod/v4";
 
 export interface GuiApiRequest {
   method: string;
@@ -31,6 +32,12 @@ export interface GuiApiResponse {
 }
 
 type JsonRecord = Record<string, unknown>;
+const historyPage = z.coerce.number().int().min(0).max(100_000);
+const historyStep = z.union([
+  z.object({ revisionId: z.uuid(), mode: z.literal("draft") }).strict(),
+  z.object({ revisionId: z.uuid(), mode: z.literal("saved").optional(),
+    expectedSnapshot: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
+]);
 
 export interface GuiAuthoringContext {
   projectStatus?: () => unknown;
@@ -224,6 +231,12 @@ export async function dispatchGuiApi(
     if (method === "GET" && request.pathname === "/api/project/status") {
       return authoring?.projectStatus ? { status: 200, body: authoring.projectStatus() } : { status: 503, body: { error: "Full project context is unavailable" } };
     }
+    if (method === "GET" && request.pathname === "/api/history") {
+      const offset = historyPage.parse(query.get("offset") ?? 0);
+      return { status: 200, body: { root: workspace.root, ...await workspace.history.list(offset, 100) } };
+    }
+    if (method === "GET" && request.pathname === "/api/history/drafts")
+      return { status: 200, body: await workspace.draftHistory.inspect() };
     if (method === "GET" && request.pathname === "/api/health") {
       const coverage = schema.auditCoverage();
       return { status: 200, body: {
@@ -351,6 +364,12 @@ export async function dispatchGuiApi(
     if (method !== "POST") return { status: 404, body: { error: "Endpoint not found" } };
 
     const body = asObject(request.body);
+    if (request.pathname === "/api/history/undo" || request.pathname === "/api/history/redo") {
+      const step = historyStep.parse(body);
+      const direction = request.pathname.endsWith("/undo") ? "undo" : "redo";
+      return { status: 200, body: step.mode === "draft" ? await workspace.draftHistory.step(direction, step.revisionId)
+        : await workspace.history.step(direction, step.revisionId, step.expectedSnapshot) };
+    }
     if (request.pathname === "/api/ai/apply") {
       if (!authoring?.ai) throw new Error("A.I. Module context is unavailable");
       const parsed = aiApplySchema.parse(body);

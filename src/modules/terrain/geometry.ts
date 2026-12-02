@@ -13,6 +13,15 @@ export function polylineDistance(point: Point2, points: Point2[]): number {
     distance = Math.min(distance, segmentDistance(point, points[i - 1], points[i]));
   return distance;
 }
+export function cliffRowsFromCells(cells: Point2[]) {
+  const rows: Extract<TerrainArea, { type: "rectangle" }>[] = [];
+  for (const { x, y } of cells.slice().sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const row = rows.at(-1);
+    if (row?.minY === y - 1 && row.maxX === x - 1) row.maxX += 2;
+    else rows.push({ type: "rectangle", minX: x - 1, minY: y - 1, maxX: x + 1, maxY: y + 1 });
+  }
+  return rows;
+}
 /** Whole stroke containment, including round end caps; prevents cross-zone edits. */
 export function corridorWithinArea(area:TerrainArea,points:Point2[],width:number):boolean{
  const radius=width/2;

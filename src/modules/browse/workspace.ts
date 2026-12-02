@@ -239,7 +239,14 @@ export class BrowseWorkspace {
     // Actual source paths remain in the read memo and transaction stale guards.
     const bundled=projectPath('generated/data-xsd-index'),identities=new Map<string,string>();
     for(const {file}of referenceSchema.sources()){const relative=path.relative(bundled,file);if(relative&&!path.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+path.sep))identities.set(file,'@sc2mcp/bundled-data-xsd/'+normalized(relative));}
-    captured.value.fingerprint=createHash('sha256').update(this.workspace.readMemoFingerprint(captured.memo,identities)+JSON.stringify(this.roots)+JSON.stringify([...this.data.nativeCatalogFiles].sort())).digest('hex');
+    const roots = this.roots.map((root) =>
+      root.sourceLayer === "workspace" ? { ...root, path: "@sc2mcp/target/" } : root,
+    );
+    captured.value.fingerprint = createHash("sha256")
+      .update(this.workspace.readMemoFingerprint(captured.memo, identities, true))
+      .update(JSON.stringify(roots))
+      .update(JSON.stringify([...this.data.nativeCatalogFiles].sort()))
+      .digest("hex");
     this.snapshotReads=captured.memo;return captured.value;
   }
   private async buildCapturedIndex(force=false):Promise<BrowseIndexSnapshot>{

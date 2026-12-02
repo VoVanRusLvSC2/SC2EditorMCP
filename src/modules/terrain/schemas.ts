@@ -2,6 +2,7 @@ import * as z from "zod/v4";
 import {pathingBrushLayers} from "./paintedCellMasks.js";
 import {MAX_NATIVE_CLIFF_LEVEL} from "./cliffProfile.js";
 const number = z.number().finite();
+const protectedEdgeBlend = number.nonnegative().max(32).optional();
 export const terrainPointSchema = z.object({ x: number, y: number }).strict();
 export const terrainRectangleSchema = z
   .object({
@@ -74,6 +75,7 @@ export const terrainTextureBrushSchema = z.object({
   strength: number.min(0).max(1).optional(), edgeBlend: number.nonnegative().optional(),
   pattern:terrainTexturePatternSchema.optional(),
   protectedAreas: z.array(terrainAreaSchema).max(50).optional(),
+  protectedEdgeBlend,
 }).strict();
 export const nativeCellSchema = z.object({
   x: z.number().int().min(0).max(255),
@@ -124,6 +126,7 @@ const brush = {
   strength: number.min(0).max(1).optional(),
   edgeBlend: number.nonnegative().optional(),
   protectedAreas: z.array(terrainAreaSchema).max(50).optional(),
+  protectedEdgeBlend,
 };
 export const terrainOperationSchema = z.discriminatedUnion("op", [
   z.object({ op: z.enum(["surface.hide", "surface.show"]), ...terrainVisibilityTarget }).strict()
@@ -348,6 +351,7 @@ export const terrainGenerateOptions = {
     .strict()
     .optional(),
   protectedAreas: z.array(terrainAreaSchema).max(50).optional(),
+  protectedEdgeBlend,
 };
 export const terrainGenerateSchema = z
   .object({ ...terrainGenerateOptions, area: terrainAreaSchema })

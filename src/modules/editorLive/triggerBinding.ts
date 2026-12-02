@@ -69,7 +69,9 @@ export async function editParameterBinding(c: BindingRequest) {
     z.object({ status: z.literal("pending") }).parse(
       await c.desktop.command(c.window, 51, {
         unit: randomUUID(),
-        field: "declaration" in c ? "trigger.declaration" : "trigger.choice",
+        field: "declaration" in c ? "trigger.declaration"
+          : c.source === "value" && typeof c.value === "number" && (!c.type || c.type === "Integer")
+            ? "trigger.choice_literal" : "trigger.choice",
         token,
         expected:
           "declaration" in c

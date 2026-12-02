@@ -8,8 +8,11 @@ import { facilityPassageDistance, facilitySpaceDistance } from "./facility.js";
 import { routeEdgeDistance, seedFor, smoothstep, zoneTerrainDistance, type WorldSpec, type WorldLayout } from "./plan.js";
 import { naturalBoundarySampler } from "./naturalTransitions.js";
 import { verifyDefenseGround } from "./defenseCheck.js";
-import { poolMaterial } from "./campaignPools.js";
+import { basinWaterHeight, poolMaterial, poolWaterAreas } from "./campaignPools.js";
 import { planDefenseLayout, worldDefenseBrief } from "./defenseLayout.js";
+import { redstoneRidges } from "./redstoneRidges.js";
+import { regionalRelief } from "./regionalRelief.js";
+import { planRegionalRanges, planRegionalUplands } from "./regionalRanges.js";
 import { marsaraRoadPatina } from "./marsaraArt.js";
 import type { TerrainOperation } from "../terrain/types.js";
 
@@ -171,6 +174,14 @@ export function compileWorldSurface(
       height,
     });
   }
+  const padBlendWidth = 6;
+  const stagePadClearance = ({ x, y }: { x: number; y: number }) => {
+    let clearance = Infinity;
+    for (const { center, radius } of pads.values()) {
+      clearance = Math.min(clearance, Math.hypot(x - center.x, y - center.y) - radius - padBlendWidth);
+    }
+    return clearance;
+  };
   const naturalBoundary = naturalBoundarySampler(spec, plan, structures.crossings);
   const region = plan.zones[0].tileSet;
   const volcanic = region === "Redstone";
@@ -216,6 +227,18 @@ export function compileWorldSurface(
       distance = Math.min(distance, routeEdgeDistance({ x, y }, route));
     return distance;
   }
+  const regionalHills = campaign ? regionalRelief(spec, plan, structures, stagePadClearance) : undefined;
+  const hillSamples = regionalHills ? new Float32Array((width + 1) * (height + 1)) : undefined;
+  // Liquid is placed on eight-cell tiles. Keep other shallow folds above its
+  // surface within those tiles, and fade the height floor over adjacent land.
+  const liquidFloor = structures.pools.length ? new Float32Array((width + 1) * (height + 1)) : undefined;
+  if (liquidFloor) for (const area of poolWaterAreas(structures.pools, width, height))
+    for (let y = Math.max(0, area.minY - 4); y <= Math.min(height, area.maxY + 4); y++)
+      for (let x = Math.max(0, area.minX - 4); x <= Math.min(width, area.maxX + 4); x++) {
+        const weight = smoothstep(1 + Math.min(0, areaDistance(area, { x, y })) / 4);
+        const vertex = y * (width + 1) + x;
+        liquidFloor[vertex] = Math.max(liquidFloor[vertex], (basinWaterHeight + .12) * weight);
+      }
   for (let y = 0; y <= height; y++)
     for (let x = 0; x <= width; x++) {
       const mirror =
@@ -234,6 +257,8 @@ export function compileWorldSurface(
         if (f.zone === zone.id)
           relief += 1.6 * sculptedWeight(f, sx, sy);
       const road = distanceToRoutes(sx, sy, plan.routes);
+      const ambient = regionalHills?.at({ x: sx, y: sy }, road) ?? 0;
+      if (hillSamples) hillSamples[y * (width + 1) + x] = ambient;
       const blend = Math.max(
         0,
         Math.min(
@@ -253,11 +278,12 @@ export function compileWorldSurface(
         );
       }, 0);
       const depth = riverDepth(x, y, structures);
-      let heightAtPoint = 4 + relief * blend + bankRelief - depth;
+      let heightAtPoint = Math.max(4 + relief * blend + ambient + bankRelief,
+        liquidFloor?.[y * (width + 1) + x] ?? -Infinity) - depth;
       let influenced = false;
       for (const [id, pad] of pads) {
         const distance = Math.hypot(x - pad.center.x, y - pad.center.y);
-        const weight = 1 - smoothstep((distance - pad.radius) / 6);
+        const weight = 1 - smoothstep((distance - pad.radius) / padBlendWidth);
         if (!weight) continue;
         if (depth > 0 || influenced) throw Error("WORLD_STAGE_PAD_OVERLAP: " + id);
         influenced = true;
@@ -279,6 +305,15 @@ export function compileWorldSurface(
         area,
         parameters: { level: 3, cliffSet: feature.cliffSet },
       });
+  const hillCliff = campaign?.zones[0].cliffSet ?? -1;
+  const hillTerraces = hillCliff >= 0 ?
+    regionalHills?.terraces((x, y) => state.heights.mask(x, y) & 255) ?? [] : [];
+  for (const terrace of hillTerraces)
+    for (const area of terrace.rows)
+      editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: terrace.level, cliffSet: hillCliff } });
+  for (const terrace of hillTerraces)
+    for (const area of terrace.cap)
+      editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 3, cliffSet: hillCliff } });
   for (const edge of structures.edges) {
     if (!edge.area) continue;
     const cliffSet = campaign?.zones.find((zone) => zone.id === edge.zone)?.cliffSet ?? -1;
@@ -351,6 +386,42 @@ export function compileWorldSurface(
       });
   const brief = worldDefenseBrief(spec, plan);
   const defense = brief && planDefenseLayout(brief,(x,y)=>state.heights.mask(x,y)&255,plan.defense);
+  const ridges = campaign && volcanic && plan.defense &&
+    plan.zones.every(z => z.tileSet === "Redstone" && z.biome === "natural" && !z.composition) &&
+    !structures.crossings.length && !structures.chambers.length && !structures.edges.length &&
+    !structures.facility.grounds.length && !structures.facility.spaces.length && !defense?.access
+    ? redstoneRidges(spec, plan, structures.pools, (x, y) => state.heights.mask(x, y) & 255, stagePadClearance) : [];
+  for (const ridge of ridges) for (const area of ridge.rows)
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
+  const regionalRanges = regionalHills && hillCliff >= 0 ? planRegionalRanges([
+    ...hillTerraces.filter(terrace => terrace.level === 2),
+    ...(campaign?.features ?? []).filter(feature => feature.form !== "ravine" && feature.strokes.length)
+      .map(feature => ({ center: { x: feature.x, y: feature.y }, rows: feature.strokes })),
+    ...ridges,
+  ], regionalHills.rangeClearance, (x, y) => state.heights.mask(x, y) & 255,
+    seedFor(spec.seed, "regional ridges"), Math.min(width, height) < 120 ? 1 : 3,
+    regionalHills.features.filter(feature => feature.amplitude > 0).map(feature => feature.center)) : [];
+  for (const range of regionalRanges) for (const area of range.rows)
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
+  const uplandSeed = seedFor(spec.seed, "regional uplands");
+  const regionalUplands = regionalHills ? planRegionalUplands(regionalRanges, width, height,
+    regionalHills.rangeClearance, (x, y) => state.heights.mask(x, y) & 255, uplandSeed) : [];
+  for (const upland of regionalUplands) {
+    for (const area of upland.rows)
+      editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: hillCliff } });
+    const adjusted = new Set<number>();
+    for (const cell of upland.interior)
+      for (let y = cell.y - 1; y <= cell.y + 1; y++)
+        for (let x = cell.x - 1; x <= cell.x + 1; x++) {
+          const vertex = y * (width + 1) + x;
+          if (adjusted.has(vertex) || (state.heights.mask(x, y) & 255) !== 2) continue;
+          adjusted.add(vertex);
+          const fold = .62 * valueNoise(x / 13, y / 13, uplandSeed + 4) +
+            .19 * valueNoise(x / 5, y / 5, uplandSeed + 5);
+          const old = state.heights.z(x, y);
+          state.sync!.delta(x, y, state.heights.setZ(x, y, old + fold) - old);
+        }
+  }
   if (defense) {
     for (const op of [...defense.cliffs,...defense.ramps]) editNativeGeometry(state,op);
     verifyDefenseGround(defense,state);
@@ -376,6 +447,18 @@ export function compileWorldSurface(
   let transitionTexels = 0;
   let regionalGroundTexels = 0;
   const crackSlot = volcanic ? sets[0].textures.indexOf("RedstoneLavaCracks") : -1;
+  const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands].flatMap(ridge => ridge.rows);
+  const ridgeSlot = ridgeRows.length ?
+    sets[0].textures.indexOf(volcanic ? "RedstoneRock" : "AgriaRock") : -1;
+  const hillSlot = regionalHills ? sets[0].textures.indexOf(volcanic ? "RedstoneFossils" : "AgriaDirtRough") : -1;
+  const ridgeShoulders = regionalGround && ridgeSlot >= 0 ? new Float32Array(width * height) : undefined;
+  if (ridgeShoulders) for (const row of ridgeRows)
+    for (let y = Math.max(0, row.minY - 2); y < Math.min(height, row.maxY + 2); y++)
+      for (let x = Math.max(0, row.minX - 2); x < Math.min(width, row.maxX + 2); x++) {
+        const index = y * width + x;
+        const weight = smoothstep((2 + areaDistance(row, { x: x + .5, y: y + .5 })) / 2);
+        ridgeShoulders[index] = Math.max(ridgeShoulders[index], weight);
+      }
   const crackSeed = seedFor(spec.seed, "Redstone/ridge-material");
   const writeWeights = (x: number, y: number, totals: Uint16Array) => {
     for (let l = 0; l < 8; l++) totals[l] += weights[l];
@@ -451,6 +534,10 @@ export function compileWorldSurface(
       const basinSlot = roles.accents[0] ?? roles.slots.find(slot => slot !== roles.base) ?? roles.road;
       const volcanicRim = regionalGround && crackSlot >= 0 && cellRoadEdge > 2
         ? featureDistance(cell.x, cell.y) : Infinity;
+      // Treat the cliff rows as one footprint so material never fades along an internal row edge.
+      const ridgeGround = cellRoadEdge > 1 ? ridgeShoulders?.[y * width + x] ?? 0 : 0;
+      const lift = hillSamples && hillSlot >= 0 && cellRoadEdge > 1.1
+        ? hillSamples[y * (width + 1) + x] : 0;
       for (let dy = 0; dy < 8; dy++)
         for (let dx = 0; dx < 8; dx++) {
           const rawX = x + (dx + 0.5) / 8,
@@ -519,6 +606,21 @@ export function compileWorldSurface(
               neighborWeights.fill(0);
               neighborWeights[basinWeight ? basinSlot : crackSlot] = 15;
               blendTerrainWeights(weights, neighborWeights, basinWeight ? basinWeight / 15 : weather);
+            }
+            if (ridgeGround) {
+              const mineral = .48 + .21 * valueNoise(px / 6, py / 6, crackSeed);
+              neighborWeights.fill(0);
+              neighborWeights[ridgeSlot] = 15;
+              blendTerrainWeights(weights, neighborWeights, ridgeGround * mineral * smoothstep((roadEdge - 1) / 2));
+            }
+            if (lift) {
+              const weathered = .37 * smoothstep((Math.abs(lift) - .4) / 1.6) *
+                (.6 + .4 * valueNoise(px / 3.8, py / 3.8, crackSeed)) * smoothstep((roadEdge - 1) / 3);
+              if (weathered) {
+                neighborWeights.fill(0);
+                neighborWeights[hillSlot] = 15;
+                blendTerrainWeights(weights, neighborWeights, weathered);
+              }
             }
             writeWeights(x * 8 + dx, y * 8 + dy, totals);
             regionalGroundTexels++;
@@ -715,7 +817,9 @@ export function compileWorldSurface(
     textureBanks.flatMap(({ layers }) => layers.filter((l) => l.maskWeight > 0).map((l) => l.id)),
   );
   return {
-    files, defense, paintedTextures: [...used].sort(), textureBanks,
+    files, defense, ridges, regionalRanges, regionalUplands, regionalHills: regionalHills?.features,
+    hillTerraces: hillTerraces.map(({ center, level, cap }) => ({ center, level, upperTier: cap.length > 0 })),
+    paintedTextures: [...used].sort(), textureBanks,
     ...(spec.blendNaturalBoundaries ? { transitionTexels } : {}),
     ...(regionalGround && volcanic ? { redstoneGroundTexels: regionalGroundTexels } : {}),
     ...(regionalGround && !volcanic ? { agriaGroundTexels: regionalGroundTexels } : {}),

@@ -5,6 +5,28 @@ import {
   triggerLibrarySignature,
 } from "../modules/editorLive/triggerLibrary.js";
 
+test("native libraries accept only the generated implicit argument of a typed custom event", () => {
+  const xml = `<TriggerData><Root/>
+    <Element Type="FunctionDef" Id="00000100"><FlagEvent/><FunctionCall Type="FunctionCall" Id="00000101"/></Element>
+    <Element Type="FunctionCall" Id="00000101"><FunctionDef Type="FunctionDef" Id="00000102"/><Parameter Type="Param" Id="00000103"/></Element>
+    <Element Type="FunctionDef" Id="00000102"><Identifier>TriggerAddEventTimePeriodic</Identifier>
+      <FlagNative/><FlagAction/><FlagHidden/><FlagNoScriptPrefix/>
+      <Parameter Type="ParamDef" Id="00000104"/><Section>SC2MCPEventRegistration</Section>
+    </Element>
+    <Element Type="Param" Id="00000103"><CustomType Type="trigger"/><ScriptCode>t</ScriptCode><ParameterDef Type="ParamDef" Id="00000104"/></Element>
+    <Element Type="ParamDef" Id="00000104"><Identifier>mcpTrigger</Identifier><ParameterType><Type Value="trigger"/></ParameterType></Element>
+    </TriggerData>`;
+  const library = createTriggerLibrary(xml, "", "Typed Event");
+  assert.match(library, /<ScriptCode>t<\/ScriptCode>/);
+  assert.match(library, /<Root><Item Type="FunctionDef" Id="00000102"\/><\/Root>/);
+  assert.doesNotMatch(library, /SC2MCPEventRegistration/);
+  for (const altered of [xml.replace("<FlagEvent/>", "<FlagAction/>"),
+    xml.replace(">t</ScriptCode>", ">t; x()</ScriptCode>"),
+    xml.replace("TriggerAddEventTimePeriodic", "PlayerModifyPropertyInt"),
+    xml.replace('Id="00000103"/></Element>', 'Id="00000103"/><Parameter Type="Param" Id="00000103"/></Element>')])
+    assert.throws(() => createTriggerLibrary(altered, "", "Typed Event"), /SELF_CONTAINED_GUI_REQUIRED/);
+});
+
 test("native export may omit a redundant GameType only when its owner establishes the same domain", () => {
   const variable =
     '<Element Type="Variable" Id="00000001"><VariableType><Type Value="gamelink"/><GameType Value="Effect"/></VariableType><Value Type="Param" Id="00000002"/></Element>';

@@ -52,7 +52,7 @@ test("native regions create and reshape with stable IDs and grouped stale revisi
       [2, "Hill"],
     ],
   );
-  assert.deepEqual(saved.regions[0].shapes[0].fields, { quad: "10,15,11,19" });
+  assert.deepEqual(saved.regions[0].shapes[0].fields, { quad: "10,11,15,19" });
   assert.equal(readVersion(await fs.readFile(file("Regions.version"))).entryCount, 2);
   assert.match(
     await fs.readFile(file("ComponentList.SC2Components"), "utf8"),

@@ -16,6 +16,7 @@ export const counterattackSchema = z
     goal: point,
     spawn: point,
     approach: point,
+    victoryText: z.string().trim().min(1).max(120).optional(),
   })
   .strict();
 type Counterattack = z.infer<typeof counterattackSchema>;
@@ -24,6 +25,7 @@ type Event = { unit: string; time: number; position?: Point };
 interface Harness {
   call: (method: string, args: Record<string, unknown>) => Promise<GameResult>;
   record: (name: string, evidence: unknown) => Promise<string>;
+  capture?: () => Promise<{ file: string; sha256: string } | undefined>;
   checkCancel: () => void;
   pollMs?: number;
 }
@@ -61,6 +63,22 @@ export async function runCounterattack(spec: Counterattack, h: Harness): Promise
     if (result.isError || body.status !== "ok")
       throw Error(method + " did not return an accepted response. See " + file);
     return body;
+  }
+  const titleText = (value: string) =>
+    value.replace(/<[^>]*>/g, "").trim().replace(/[!.]+$/, "").trim();
+  async function victoryFrame(title: string) {
+    h.checkCancel();
+    const result = await h.call("game.ui.inspect", {
+      scope: "native", text: title, visible_only: true, limit: 32,
+    });
+    const ui = gameBody(result);
+    const readable = !result.isError && ui.status === "ok" && ui.backend === "native" &&
+      ui.snapshotConsistent === true && ui.truncated === false && Array.isArray(ui.controls);
+    const file = await h.record(String(++calls).padStart(3, "0") + "_game_ui_inspect", ui);
+    const frame = readable ? ui.controls.find((frame: { text?: string; path?: string; visible?: boolean }) =>
+      frame.visible === true && typeof frame.path === "string" &&
+      typeof frame.text === "string" && titleText(frame.text) === titleText(title)) : undefined;
+    return { readable, file, frame };
   }
   const waves = new Map<string, Event>();
   let guard: string | undefined;
@@ -149,6 +167,13 @@ export async function runCounterattack(spec: Counterattack, h: Harness): Promise
       initialUnits: baseline.units.length,
     });
     if (checks.at(-1)!.status !== "passed") return checks;
+    const beforeVictory = spec.victoryText ? await victoryFrame(spec.victoryText) : undefined;
+    if (beforeVictory?.frame) {
+      report("victory", "failed", "The result title was already visible before capture", {
+        snapshot: beforeVictory.file,
+      });
+      return checks;
+    }
 
     const attacker = await call("game.fixture", {
       action: "create",
@@ -238,6 +263,30 @@ export async function runCounterattack(spec: Counterattack, h: Harness): Promise
       reached ? undefined : "No live member of the created cohort was observed at the objective",
       { goal: spec.goal, radius: 5, position: reached, unit: reachedUnit },
     );
+    if (spec.victoryText && complete) {
+      const expectedAt = destroyed.time + spec.delay + spec.hold;
+      const deadline = Date.now() + Math.min(270, 25 + spec.hold * 2) * 1000;
+      while (observedThrough < expectedAt - 0.5 && Date.now() < deadline) {
+        observedThrough = (await drain()).gameTime;
+        if (observedThrough < expectedAt - 0.5) await delay(h.pollMs ?? 120);
+      }
+      const readableUntil = Math.min(deadline, Date.now() + 12000);
+      while (beforeVictory?.readable && observedThrough >= expectedAt - 0.5 && Date.now() < readableUntil) {
+        const { frame, file } = await victoryFrame(spec.victoryText);
+        if (frame) {
+          report("victory", "passed", undefined, {
+            expectedAt, observedThrough, text: frame.text, path: frame.path,
+            before: beforeVictory.file, after: file,
+            screenshot: await h.capture?.(),
+          });
+          return checks;
+        }
+        await delay(Math.max(h.pollMs ?? 120, 400));
+      }
+      report("victory", "inconclusive", "The native victory title was not observed after the hold", {
+        expectedAt, observedThrough, before: beforeVictory?.file, screenshot: await h.capture?.(),
+      });
+    }
   } catch (error) {
     if (error instanceof Error && error.message === "TEST_CANCEL_REQUESTED") throw error;
     report("observation", "inconclusive", String(error).slice(0, 700));

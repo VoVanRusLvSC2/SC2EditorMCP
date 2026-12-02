@@ -10,6 +10,7 @@ import { planWorld, resolveWorldSpec, routeEdgeDistance, seedFor, worldId, world
 import { areaDistance, valueNoise } from "../terrain/geometry.js";
 import { roomPassport } from "./workstations.js";
 import { resolveSharedPalette, selectSharedPalette, worldTerrainSets } from "./palettes.js";
+import { campaignPoolShape, poolOverlaps } from "./campaignPools.js";
 
 const cardinalSector = z.enum(["north", "south", "east", "west"]);
 const sector = z.enum([...cardinalSector.options, "northeast", "northwest", "southeast", "southwest", "center"]);
@@ -39,6 +40,7 @@ const zone = z
     style: worldId.optional(),
     artRole: worldSpec.shape.zones.element.shape.artRole,
     zergBase: worldSpec.shape.zones.element.shape.zergBase,
+    zergGarrison: worldSpec.shape.zones.element.shape.zergGarrison,
     defensePost: worldSpec.shape.zones.element.shape.defensePost,
     farmPlot: worldSpec.shape.zones.element.shape.farmPlot,
     layout: z.enum(["open", "lab", "city", "base"]).optional(),
@@ -137,7 +139,7 @@ export async function compileWorldIntent(intent: WorldIntent, seed: number, sets
 
   const attempts = 12;
   const retryable =
-    /^WORLD_(INTENT_(ZONE|CROSSING|SITE|ROOM|TERRACE|BASIN)_CLEARANCE|ZONE_HAS_NO_CENTER_BLOCK|BANK_BOUNDARY_ZONE_CONFLICT|FACILITY_(TERRACE_BLOCKS_ROUTE|ORTHOGONAL_PASSAGE|PASSAGE_CROSSES_SPACE|SPACE_OVERLAP|OUTSIDE_PALETTE|BAD_GATE)|DEFENSE_(BASE_OVERLAP|GATE_CLEARANCE|NO_MINERAL_SECTOR)|ZERG_(RELAY|BROOD)_REQUIRES_ROADS_ON_BOTH_GATES|BROOD_SUPPORT_CLEARANCE|AGRIA_CROP_PLOTS_NO_CLEAR_LAND|POOL_OVERLAPS_(ROUTE|BASE)|CAMPAIGN_RELAY_OVERLAP):/;
+    /^WORLD_(INTENT_(ZONE|CROSSING|SITE|ROOM|TERRACE|BASIN)_CLEARANCE|ZONE_HAS_NO_CENTER_BLOCK|BANK_BOUNDARY_ZONE_CONFLICT|FACILITY_(TERRACE_BLOCKS_ROUTE|ORTHOGONAL_PASSAGE|PASSAGE_CROSSES_SPACE|SPACE_OVERLAP|OUTSIDE_PALETTE|BAD_GATE)|DEFENSE_(BASE_OVERLAP|GATE_CLEARANCE|NO_MINERAL_SECTOR)|ZERG_((RELAY|BROOD)_REQUIRES_ROADS_ON_BOTH_GATES|GARRISON_CLEARANCE)|BROOD_SUPPORT_CLEARANCE|AGRIA_CROP_PLOTS_NO_CLEAR_LAND|POOL_OVERLAPS_(ROUTE|BASE)|CAMPAIGN_RELAY_OVERLAP):/;
   const failures = new Set<string>();
   for (let attempt = 0; attempt < attempts; attempt++) {
     try {
@@ -381,6 +383,7 @@ function resolveIntentLayout(
           style: campaign ? profile : undefined,
           artRole: peer.artRole ?? (mode === "mission" && peer.tileSet === "MarSara" && intent.starts.includes(z.id) ? "terran" as const : undefined),
           zergBase: peer.zergBase,
+          ...(peer.zergGarrison ? { zergGarrison: true as const } : {}),
           defensePost: peer.defensePost,
           farmPlot: peer.farmPlot,
           density: peer.density ?? (peer.biome === "natural" ? 0.42 : 0.22),
@@ -448,6 +451,7 @@ function resolveIntentLayout(
         intent.zones.some(z => z.tileSet !== theme || z.biome !== "natural") || bridges.length)
       throw Error("WORLD_INTENT_BASINS_REQUIRE_OPEN_REGIONAL_MISSION");
     specInput.pools = placeIntentBasins(intent, base, seed);
+    specInput.shoreRoads = true;
   }
   for (const [index, z] of intent.zones.entries()) {
     const kind = layoutOf(z);
@@ -486,7 +490,14 @@ function resolveIntentLayout(
 function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWorld>, seed: number) {
   const { width, height } = intent;
   const playable = intent.playableBounds ?? { left: 0, bottom: 0, right: width, top: height };
-  const placed: { center: Point2; margin: number; outline: Point2[] }[] = [];
+  const placed: { center: Point2; margin: number; phase: number; outline: Point2[]; bankWidth: number }[] = [];
+  const clearance = (point: Point2) => Math.min(
+    point.x - playable.left, playable.right - point.x, point.y - playable.bottom, playable.top - point.y,
+    ...layout.routes.map(route => routeEdgeDistance(point, route)),
+    ...layout.zones.map(zone => Math.hypot(point.x - zone.center.x, point.y - zone.center.y) - 5),
+    ...(layout.defense?.bases ?? []).map(base => -areaDistance(base.bounds, point)),
+    ...(layout.farmPlots ?? []).map(plot => Math.hypot(point.x - plot.center.x, point.y - plot.center.y) - plot.radius),
+  );
   for (const [index, request] of intent.basins!.entries()) {
     const [sx, sy] = sectors[request.sector];
     const near = { x: playable.left + (playable.right - playable.left) * sx,
@@ -500,10 +511,7 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
         const distance = Math.hypot(x - near.x, y - near.y);
         const score = distance + 3 * valueNoise(x / 5, y / 5, seed + index);
         if (score >= best || distance > Math.min(width, height) * .24 ||
-            layout.routes.some(route => routeEdgeDistance(point, route) < margin + 3) ||
-            layout.zones.some(zone => Math.hypot(x - zone.center.x, y - zone.center.y) < margin + 7) ||
-            layout.defense?.bases.some(base => areaDistance(base.bounds, point) > -margin - 3) ||
-            layout.farmPlots?.some(plot => Math.hypot(x - plot.center.x, y - plot.center.y) < margin + plot.radius + 3) ||
+            clearance(point) < margin + 3 ||
             placed.some(other => Math.hypot(x - other.center.x, y - other.center.y) < margin + other.margin + 5))
           continue;
         center = point;
@@ -511,15 +519,86 @@ function placeIntentBasins(intent: WorldIntent, layout: ReturnType<typeof planWo
       }
     if (!center) throw Error("WORLD_INTENT_BASIN_CLEARANCE: " + request.sector);
     const at = center;
-    const outline = Array.from({ length: 16 }, (_, i) => {
-      const angle = i * Math.PI / 8;
-      const variation = .94 + .12 * valueNoise(i / 2, index + 3, seed);
+    const phase = (valueNoise(index, 13, seed) + 1) * Math.PI;
+    const inletDepth = intent.zones[0].tileSet === "Redstone" ? .43 : .36;
+    const compact = Array.from({ length: 20 }, (_, i) => {
+      const angle = i * Math.PI / 10;
+      const relative = angle - phase;
+      const bearing = Math.atan2(Math.sin(relative), Math.cos(relative));
+      // A sheltered inlet and uneven shoulders give the basin a visible shoreline
+      // silhouette while keeping the radius inside the reserved clearance.
+      const inlet = Math.max(0, 1 - Math.abs(bearing) / .91);
+      const rim = .99 + .10 * Math.cos(2 * relative) + .075 * Math.sin(3 * relative + .55);
+      const variation = Math.min(1.07, rim - inletDepth * inlet +
+        .045 * valueNoise(at.x / 7 + Math.cos(angle), at.y / 7 + Math.sin(angle), seed));
       return { x: at.x + request.radiusX * variation * Math.cos(angle),
         y: at.y + request.radiusY * variation * Math.sin(angle) };
     });
-    placed.push({ center, margin, outline });
+    placed.push({ center: at, margin, phase, outline: compact, bankWidth: 3 });
   }
-  return placed.map(({ outline }) => ({ outline, bankWidth: 3 }));
+  // Reserve room for every requested basin before widening any one of them.
+  const outlines = placed.map(({ outline, bankWidth }) => ({ outline, bankWidth }));
+  const solved = outlines.map((pool, index) => campaignPoolShape(pool, seed + index));
+  for (const [index, request] of intent.basins!.entries()) {
+    const long = Math.max(request.radiusX, request.radiusY);
+    const short = Math.min(request.radiusX, request.radiusY);
+    const { center: at, phase } = placed[index];
+    let preferred = outlines[index], bestFit = 0;
+    if (short >= 6 && Math.min(width, height) >= 96) {
+      const longitudinal = index % 2 === 0;
+      const count = long >= 11 ? 32 : 24;
+      const roomAt = (p: Point2) => solved.some((other, i) => i !== index && poolOverlaps(other, p, 4))
+        ? -Infinity : clearance(p);
+      for (let direction = 0; direction < 12; direction++) {
+        const angle = phase + direction * Math.PI / 6;
+        const dx = Math.cos(angle), dy = Math.sin(angle);
+        for (const stretch of longitudinal ? [2.05, 1.8, 1.55] : [1.58, 1.38, 1.21]) {
+          for (const side of [1, -1]) {
+            const outline = Array.from({ length: count }, (_, i) => {
+              const theta = 2 * Math.PI * i / count;
+              const t = Math.cos(theta), across = Math.sin(theta);
+              const bow = side * short * (.62 * (t * t - .32) + .27 * t);
+              const taper = longitudinal ? .84 + .28 * t : .84 + .14 * t;
+              const cove = Math.exp(-((t + (longitudinal ? .12 : .4)) ** 2) * 14);
+              const bite = Math.sign(across) === side ? (longitudinal ? .34 : .43) * cove : .09 * cove;
+              const noise = valueNoise(at.x / 9 + 2 * t, at.y / 9 + 2 * across, seed + index);
+              const normal = bow + across * short * (taper - bite + .11 * noise);
+              const axis = t * long * stretch;
+              return { x: at.x + dx * axis - dy * normal, y: at.y + dy * axis + dx * normal };
+            });
+            let lowest = Infinity;
+            const fits = outline.every((p, i) => {
+              const q = outline[(i + 1) % count];
+              const length = Math.hypot(p.x - q.x, p.y - q.y);
+              if (length < .5) return false;
+              const steps = Math.ceil(length);
+              for (let j = 0; j < steps; j++) {
+                const f = j / steps;
+                const sample = { x: p.x * (1 - f) + q.x * f, y: p.y * (1 - f) + q.y * f };
+                const room = roomAt(sample);
+                if (room < 3.1) return false;
+                lowest = Math.min(lowest, room);
+              }
+              const opposite = outline[(count - i) % count];
+              for (const f of [.25, .5, .75])
+                if (roomAt({ x: p.x * (1 - f) + opposite.x * f, y: p.y * (1 - f) + opposite.y * f }) < 3.1)
+                  return false;
+              return true;
+            });
+            if (!fits) continue;
+            const score = 8 * stretch + Math.min(7, lowest) * .36 +
+              valueNoise(direction, side, seed + index) * .55;
+            if (score <= bestFit) continue;
+            preferred = { outline, bankWidth: longitudinal ? 2.45 : 2.85 };
+            bestFit = score;
+          }
+        }
+      }
+    }
+    outlines[index] = preferred;
+    solved[index] = campaignPoolShape(preferred, seed + index);
+  }
+  return outlines;
 }
 
 function blockKey(p: Point2) {

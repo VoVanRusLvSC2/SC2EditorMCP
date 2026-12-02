@@ -26,6 +26,7 @@ import { galaxyDependencySources } from "../modules/script/dependencySources.js"
 import { GalaxyToolkitRuntime } from "../integrations/galaxyToolkit/runtime.js";
 import { TriggerWorkspace } from "../modules/trigger/workspace.js";
 import { Workspace } from "../core/workspace.js";
+import { implicitSc2CatalogFiles } from "../core/sc2BuiltinDependencies.js";
 import { SchemaRegistry } from "../schema/schemaRegistry.js";
 import { CutsceneSchemaRegistry } from "../modules/cutscene/schemaRegistry.js";
 import { CutsceneWorkspace } from "../modules/cutscene/workspace.js";
@@ -108,10 +109,8 @@ export async function createProject(
         if (!(error instanceof Error) || error.message !== "CASC_INSTALL_BUILD_INFO_UNAVAILABLE")
           throw error;
       }
-      if (modkitAvailable())
-        services.data.nativeCatalogFiles = new Set(
-          await (await services.modkit.port()).catalogFiles(),
-        );
+      const catalogFiles = modkitAvailable() ? await (await services.modkit.port()).catalogFiles() : [];
+      services.data.nativeCatalogFiles = new Set([...implicitSc2CatalogFiles, ...catalogFiles]);
     })().then(
       () => {
         catalogInitialized = true;

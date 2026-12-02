@@ -1,6 +1,27 @@
 import { valueNoise } from "../terrain/geometry.js";
 import { nearPoolShore, type CampaignPool } from "./campaignPools.js";
 import type { WorldSpec } from "./plan.js";
+import type { RedstoneRidge } from "./redstoneRidges.js";
+
+export function redstoneRidgeDressing(ridge: RedstoneRidge, seed: number) {
+  const sites = ridge.rows.flatMap(row => {
+    const sites = [];
+    const y = row.minY + .9;
+    for (let x = row.minX + .9; x < row.maxX; x += 2.1) {
+      const detail = valueNoise(x, y, seed);
+      const pocket = valueNoise(x / 5, y / 5, seed);
+      const position = { x: x + .54 * detail, y: y + .62 * pocket };
+      const actor = detail > .36 ? "RedstoneRockSpiresNoBase" :
+        pocket > .31 ? "BrokenGroundEdging" : "RockSmall";
+      sites.push({ rank: detail + .44 * pocket, prop: {
+        ...position, actor, scale: .72 + .24 * (detail + 1),
+        rotation: Math.PI * (pocket + 1), role: "redstone-ridge",
+      } });
+    }
+    return sites;
+  });
+  return sites.sort((a, b) => b.rank - a.rank).map(site => site.prop);
+}
 
 export function redstoneDressing(spec: WorldSpec, pools: CampaignPool[], seed: number) {
   const sites = [];

@@ -42,7 +42,9 @@ test(
         });
       const manifest = Object.fromEntries([...sources].map(([name, bytes]) => [name, sha(bytes)]));
       assert.equal(sha(JSON.stringify(manifest)), fixture.componentManifestSha256, fixture.id);
-      assert.deepEqual(result, fixture.result, fixture.id);
+      // The reference predates the separate per-operation height reports.
+      const { issues, changedVertices, changedTexturePixels } = result;
+      assert.deepEqual({ issues, changedVertices, changedTexturePixels }, fixture.result, fixture.id);
       assert.equal(visits.length, fixture.visits, fixture.id);
       assert.equal(sha(JSON.stringify(visits)), fixture.visitsSha256, fixture.id);
     }

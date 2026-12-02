@@ -184,6 +184,19 @@ test("live Data reuses existing recipe compiler and preserves pending manual XML
   assert.equal(f.state.closed, 1);
 });
 
+test("live Data validates the named catalog domain before applying the existing writer", async (t) => {
+  const f = await fixture(t);
+  const target = { archive: f.archive, windowId: f.target.windowId, object: "Hero", domain: "Weapon" as const };
+  await assert.rejects(f.live.read(target), /LIVE_DATA_LOCAL_ANCHOR_MISSING/);
+  f.state.source = '<Catalog><CWeaponLegacy id="Hero"><Range value="7"/></CWeaponLegacy></Catalog>';
+  const read = await f.live.read(target);
+  assert.deepEqual(read.anchor, { object: "Hero", domain: "Weapon" });
+  const changed = await f.live.author({ snapshotId: read.snapshotId, script: "data set id=Hero path=Range value=11", apply: true });
+  assert.equal(changed.status, "applied");
+  assert.equal(f.state.writes, 1);
+  assert.match(f.state.source, /Range value="11"/);
+});
+
 test("first XML View restores its cleared local selection before exporting a snapshot", async (t) => {
   const f = await fixture(t);
   Object.assign(f.state, { bootstrap: true, xmlControl: false, selected: false, modified: false });

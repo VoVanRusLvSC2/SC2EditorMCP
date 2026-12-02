@@ -83,7 +83,7 @@ test("AI verifies missing Triggers after staging instead of allowing a new bindi
   await fs.writeFile(path.join(w.root, "CustomAI"), '<AIData><Definition Id="A"/></AIData>');
   await p.ai.apply({ operations: [{ op: "definition.rename", definition: "A", newId: "B" }], ...stage, validate: false });
   await fs.writeFile(path.join(w.root, "Triggers"), '<Triggers><Value Type="aidef" Value="A"/></Triggers>');
-  await assert.rejects(p.workspace.save("CustomAI"), /STALE_FILE_TRANSACTION/);
+  await assert.rejects(p.workspace.save("CustomAI"), /STALE_(?:FILE_TRANSACTION|DIRECTORY_DEPENDENCY)/);
   assert.match(await fs.readFile(path.join(w.root, "CustomAI"), "utf8"), /Id="A"/);
 });
 

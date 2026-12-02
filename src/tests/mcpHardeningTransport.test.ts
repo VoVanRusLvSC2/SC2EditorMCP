@@ -27,14 +27,19 @@ test('M29 M30 real stdio profiles and Data/GUI workflows', {timeout:60000},async
    assert.ok(names.includes('modkit.capabilities'));
    const cap=await tool('modkit.capabilities');assert.equal(cap.error,false);
    const coldMs=performance.now()-begin;
-   if(profile==='minimal')assert.deepEqual(names,['modkit.save','modkit.discard','modkit.capabilities']);
+   if(profile==='minimal')assert.deepEqual(names,['project.history','project.undo','project.redo','modkit.save','modkit.discard','modkit.capabilities']);
    if(profile.startsWith('focused-'))assert.equal(names.some((x:string)=>x.startsWith('ui.')),false);
    if(profile==='focused-authoring'){
     assert.ok(names.includes('trigger.labels')&&names.includes('trigger.label_of'));
     const labels=await tool('trigger.labels',{query:'Debug'});assert.equal(labels.error,false);assert.ok(labels.value.labels.some((label:{id:string})=>label.id==='04C6B670'));
-    const cinematic=await tool('trigger.describe_function',{name:'CinematicMode'});assert.equal(cinematic.error,false);assert.equal(cinematic.value.id,'E92E544E');
+    const cinematic=await tool('trigger.describe_functions',{names:['CinematicMode']});assert.equal(cinematic.error,false,JSON.stringify(cinematic.value));assert.equal(cinematic.value.items[0].id,'E92E544E');
     const rejected=await tool('data.apply',{file:dataFile,operations:[{op:'object.delete',object:'AuditDamage'}]});assert.equal(rejected.error,true);
     const renamed=await tool('data.apply',{file:dataFile,operations:[{op:'object.rename',object:'AuditDamage',newId:'Renamed',updateReferences:true}],dryRun:false});assert.equal(renamed.error,false);
+    const staged=await tool('project.history',{mode:'draft'});assert.equal(staged.error,false);
+    assert.ok(staged.value.undo.files.includes(dataFile));
+    const draft={mode:'draft',revisionId:staged.value.undo.revisionId};
+    assert.equal((await tool('project.undo',draft)).value.status,'undone');
+    assert.equal((await tool('project.redo',draft)).value.status,'redone');
     const refs=await tool('data.references',{id:'Renamed',domain:'Effect',direction:'incoming'});assert.equal(refs.value.total,1);
     assert.equal(await fs.readFile(path.join(root,dataFile),'utf8'),data);
     const invalid=await tool('data.references',{limit:-1});assert.equal(invalid.error,true);

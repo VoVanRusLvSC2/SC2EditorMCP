@@ -24,6 +24,7 @@ the server environment with absolute local paths:
 ```text
 SC2_GAME_TOOLKIT_HOME=<private SC2GameToolkit directory>
 SC2_GAME_PYTHON=<Python 3.11+ executable>
+SC2_GAME_EXE=<optional absolute path to the installed SC2_x64.exe>
 SC2_GAME_ALLOW_LAUNCH=1
 SC2_GAME_REQUIRED_RELEASE=v0.1.0-dev.12
 SC2_MCP_PROFILE=game

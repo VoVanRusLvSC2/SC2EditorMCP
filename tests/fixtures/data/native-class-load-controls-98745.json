@@ -1,0 +1,79 @@
+{
+  "editorBuild": "5.0.17.98745",
+  "editorSha256": "c31f1ac714f237a0190179f5dbb49298c8e2dbcbda30008297a316b1b18394c4",
+  "cases": [
+    {
+      "name": "weapon_ordinary",
+      "catalog": "Base.SC2Data/GameData/WeaponData.xml",
+      "catalogXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Catalog>\r\n    <CWeaponLegacy id=\"RenegadeLongboltMissile\">\r\n        <Range value=\"11\"/>\r\n    </CWeaponLegacy>\r\n\r\n    <CWeapon id=\"LiveReleaseClassWeapon\"><Range value=\"6\"/></CWeapon>\r\n</Catalog>\r\n",
+      "catalogSha256": "78cf64868d309bd366ab3430c8bdf5fd39bc99168acc28bc61badcd353b54c77",
+      "archiveSha256": "81b9d30309cb46e52fd1f3a697356bac69dfaf7e6501a45ecbe1d7f2d8eec763",
+      "projectJobId": "87c4ceab-3d9e-4123-99eb-db7f6e39e3ce",
+      "nativeJobId": "718c7548-36cc-40c1-ac49-e43f0c2e7710",
+      "nativeReportSha256": "c0723364e276fd7f09ade0bf08924e3de3754026106e476fa6232e3d1bc67561",
+      "nativeLoadVerified": true,
+      "nativeValidationPassed": false,
+      "nativeDiagnostic": "Unable to create entry with abstract scope CWeapon"
+    },
+    {
+      "name": "weapon_default",
+      "catalog": "Base.SC2Data/GameData/WeaponData.xml",
+      "catalogXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Catalog>\r\n    <CWeaponLegacy id=\"RenegadeLongboltMissile\">\r\n        <Range value=\"11\"/>\r\n    </CWeaponLegacy>\r\n\r\n    <CWeapon id=\"LiveReleaseClassWeapon\" default=\"1\"><Range value=\"6\"/></CWeapon>\r\n</Catalog>\r\n",
+      "catalogSha256": "36a349fbe2103448abd66f51fbcafafadac117ebe4ee42cc6a0a561079784b4c",
+      "archiveSha256": "61b0a8ab0c6345859eae873e583d3f619ad924f6afa68f163f11b7832b85f084",
+      "projectJobId": "12be2980-94cf-43df-9a03-c13eac778c88",
+      "nativeJobId": "429cbe73-0874-4fd3-8baf-68ec39c9bf9c",
+      "nativeReportSha256": "d6f4ae32db4c31580fa8142074287b857d9d60fbf072d36f9f228086bf262896",
+      "nativeLoadVerified": true,
+      "nativeValidationPassed": true
+    },
+    {
+      "name": "weapon_concrete",
+      "catalog": "Base.SC2Data/GameData/WeaponData.xml",
+      "catalogXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Catalog>\r\n    <CWeaponLegacy id=\"RenegadeLongboltMissile\">\r\n        <Range value=\"11\"/>\r\n    </CWeaponLegacy>\r\n\r\n    <CWeaponLegacy id=\"LiveReleaseClassWeapon\"><Range value=\"6\"/></CWeaponLegacy>\r\n</Catalog>\r\n",
+      "catalogSha256": "84fb78273f06cec31d88bb28810d5f317ea93593fc2356a007055c19cd6f3e7e",
+      "archiveSha256": "1d7774a8121492b4e51ffcdd7a0aabf672814f19a583f43a9c20ab98c72c6075",
+      "projectJobId": "7a3649fa-8ff5-4c5a-9009-19167227ceb6",
+      "nativeJobId": "14eac006-466e-48df-9da4-047bc6a25e00",
+      "nativeReportSha256": "7f52ef7eb1cae403f201619abc282731f1680c53829efc68de898a5a31a9fe78",
+      "nativeLoadVerified": true,
+      "nativeValidationPassed": true
+    },
+    {
+      "name": "effect_ordinary",
+      "catalog": "Base.SC2Data/GameData/EffectData.xml",
+      "catalogXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Catalog>\n    <CEffect id=\"LiveReleaseClassEffect\"/>\n</Catalog>\n",
+      "catalogSha256": "2dc135c85bc9c1ba31146b415f34a96561836ffec0656d4f452e949ce84e0515",
+      "archiveSha256": "3f95583ae151dfad3edee8b12841c532c7fde10894c5348a8317c1f5d81293eb",
+      "projectJobId": "e355ef12-d9bd-4c3e-bd42-c357285dbc9e",
+      "nativeJobId": "160d82d6-696e-4e0e-8581-c8ed9d1715f0",
+      "nativeReportSha256": "46f72f0784de70f81b491b0072cd55b7c519922e583b02764dcfc0fdaf889e35",
+      "nativeLoadVerified": true,
+      "nativeValidationPassed": true
+    },
+    {
+      "name": "effect_default",
+      "catalog": "Base.SC2Data/GameData/EffectData.xml",
+      "catalogXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Catalog>\n    <CEffect id=\"LiveReleaseClassEffect\" default=\"1\"/>\n</Catalog>\n",
+      "catalogSha256": "1a71eec65fe36c63dc025444cf77528e8fa2271fcbf2702dd6bf5e231e2e2360",
+      "archiveSha256": "da076c331f0dd4e17bce31cd96be836ce1cf77041487fcd11396eb3af5e64b4d",
+      "projectJobId": "9ddba743-da67-47a5-827e-65f4df111429",
+      "nativeJobId": "5f5574d1-7bca-4a5f-850f-89de53ed1f9f",
+      "nativeReportSha256": "431a62ea28ebe76969c6720ab645720ff71e131d3f93e8c1d4aa28f42b184da2",
+      "nativeLoadVerified": true,
+      "nativeValidationPassed": true
+    },
+    {
+      "name": "effect_concrete",
+      "catalog": "Base.SC2Data/GameData/EffectData.xml",
+      "catalogXml": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Catalog>\n    <CEffectDamage id=\"LiveReleaseClassEffect\"><Amount value=\"6\"/></CEffectDamage>\n</Catalog>\n",
+      "catalogSha256": "e562e0e73c6dbc4d5e4b08ce3f6e5b6cb47f18373d3af9f0793daf08094a3dcd",
+      "archiveSha256": "c513480060a206efbf1bf6108ce6a06a13ff588f41764f39659989e30f036bbf",
+      "projectJobId": "e46c16f4-850e-48ff-ab3c-d8191e05bd89",
+      "nativeJobId": "a95b027c-670c-46a4-ad26-c239093d3a92",
+      "nativeReportSha256": "125d9df5d6a4abfa8cf6c221b7bb4244220f52684f9fc3833e2ecaa9cdb7cdcb",
+      "nativeLoadVerified": true,
+      "nativeValidationPassed": true
+    }
+  ]
+}

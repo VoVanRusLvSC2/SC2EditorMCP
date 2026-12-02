@@ -11,7 +11,14 @@ import {landscapeRouteSourceSchema,landscapeRouteBindingSchema} from './landscap
 import {landscapePadSourceSchema,landscapePadBindingSchema} from './landscapePadSource.js';
 
 const name=z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
-export const landscapeConfigSchema=createLocationSchema.extend({terrain:terrainLocationSchema,includeUnits:z.literal(false).default(false),objectCount:z.number().int().min(0).max(5000).optional(),groups:z.array(measuredGroupSchema).max(16).default([])}).strict();
+export const landscapeUnitSchema = z.object({
+  slot: name,
+  id: z.string().min(1).max(160),
+  owner: z.number().int().min(0).max(15),
+  position: z.object({ x: z.number().finite(), y: z.number().finite() }).strict(),
+  clearance: z.number().finite().min(0.25).max(8),
+}).strict();
+export const landscapeConfigSchema=createLocationSchema.extend({terrain:terrainLocationSchema,includeUnits:z.literal(false).default(false),objectCount:z.number().int().min(0).max(5000).optional(),groups:z.array(measuredGroupSchema).max(16).default([]),units:z.array(landscapeUnitSchema).max(64).optional()}).strict();
 export const landscapeZoneSchema=z.object({id:name,dependsOn:z.array(name).max(31).default([]),purpose:z.string().max(160).default(''),condition:z.enum(['operational','abandoned','damaged','destroyed']).default('operational'),config:landscapeConfigSchema}).strict();
 export const landscapeIntentSchema=z.object({zones:z.array(landscapeZoneSchema).min(1).max(32),routeSource:landscapeRouteSourceSchema.nullable().optional(),padSource:landscapePadSourceSchema.nullable().optional(),lighting:z.string().min(1).max(255).optional()}).strict();
 export const landscapePlanSchema=z.union([terrainLandscapeSchema,z.object({intent:landscapeIntentSchema}).strict()]);
@@ -19,7 +26,7 @@ export const LANDSCAPE_RECIPE_REVISION=4;
 const hash=z.string().regex(/^[a-f0-9]{64}$/),encoded=z.string().max(2**24);
 const run=z.object({offset:z.number().int().nonnegative(),before:encoded,after:encoded,mask:encoded}).strict();
 const patch=z.object({file:z.enum(['t3HeightMap','t3SyncHeightMap','t3TextureMasks','t3SyncTextureInfo','t3SyncCliffLevel','t3CellFlags']),length:z.number().int().positive().max(2**27),header:encoded.optional(),runs:z.array(run).max(200000)}).strict();
-export const landscapeStateSchema=z.object({version:z.literal(1),context:hash,routeSource:landscapeRouteBindingSchema.optional(),padSource:landscapePadBindingSchema.optional(),zones:z.array(landscapeZoneSchema.extend({requestHash:hash,browseFingerprint:hash,generatorRevision:z.number().int().positive(),patches:z.array(patch).max(6),topology:nativeTopologyPatchSchema.optional(),objects:z.array(z.object({id:z.number().int().positive(),fingerprint:hash,slot:z.string().regex(/^(?:scatter:\d+|group:[A-Za-z][A-Za-z0-9_-]{0,63}:\d+)$/).optional()}).strict()).max(5000)}).strict()).max(32)}).strict();
+export const landscapeStateSchema=z.object({version:z.literal(1),context:hash,routeSource:landscapeRouteBindingSchema.optional(),padSource:landscapePadBindingSchema.optional(),zones:z.array(landscapeZoneSchema.extend({requestHash:hash,browseFingerprint:hash,generatorRevision:z.number().int().positive(),patches:z.array(patch).max(6),topology:nativeTopologyPatchSchema.optional(),objects:z.array(z.object({id:z.number().int().positive(),fingerprint:hash,slot:z.string().regex(/^(?:scatter:\d+|group:[A-Za-z][A-Za-z0-9_-]{0,63}:\d+|unit:[A-Za-z][A-Za-z0-9_-]{0,63})$/).optional()}).strict()).max(5000)}).strict()).max(32)}).strict();
 export type LandscapeZone=z.infer<typeof landscapeZoneSchema>;
 export type LandscapeState=z.infer<typeof landscapeStateSchema>;
 type Patch=z.infer<typeof patch>;

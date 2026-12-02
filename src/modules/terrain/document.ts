@@ -2,6 +2,7 @@ import { scanXml } from "../../core/xmlScanner.js";
 import type { XmlNode } from "../../core/types.js";
 import { waterName } from "./waterCatalog.js";
 import type { Point2, TerrainArea, WaterCopyTransform } from "./types.js";
+import { readSyncTextureLayout } from "./surface/format/formats/sync-texture-info.js";
 
 function gridSize(w: number, h: number): number {
   if (
@@ -325,6 +326,21 @@ export class TextureMasks {
     const v = this.bytes[this.byteIndex(x, y, layer)];
     return x % 2 ? v & 15 : v >>> 4;
   }
+  /** Count texels with any changed layer weight. One byte stores two neighboring texels. */
+  changedPixels(other: TextureMasks): number {
+    if (this.width !== other.width || this.height !== other.height)
+      throw Error("TEXTURE_MASK_SIZE_MISMATCH");
+    if (this.bytes.equals(other.bytes)) return 0;
+    const pairs = this.width * this.height / 2;
+    let changed = 0;
+    for (let pair = 64; pair < 64 + pairs; pair++) {
+      let diff = 0;
+      for (let layer = 0, i = pair; layer < 8 && diff !== 255; layer++, i += pairs)
+        diff |= this.bytes[i] ^ other.bytes[i];
+      changed += Number((diff & 0xf0) !== 0) + Number((diff & 0x0f) !== 0);
+    }
+    return changed;
+  }
   set(x: number, y: number, layer: number, v: number): void {
     const i = this.byteIndex(x, y, layer);
     const n = Math.max(0, Math.min(15, Math.round(v)));
@@ -386,37 +402,22 @@ export class SyncTextureInfo {
   readonly height: number;
   readonly version: number;
   readonly setCount: number;
-  readonly names: string[] = [];
+  readonly names: string[];
   readonly dataOffset: number;
   private readonly namesOffset: number;
   private readonly cellStride: number;
   constructor(readonly bytes: Buffer) {
-    if (bytes.length < 16 || bytes.toString("ascii", 0, 4) !== "RTXT")
-      throw new Error("INVALID_RTXT_HEADER");
-    this.version = bytes.readUInt32LE(4);
-    if (this.version !== 100 && this.version !== 101)
-      throw new Error(`UNSUPPORTED_RTXT_VERSION: ${this.version}`);
-
-    const hasBanks = this.version === 101;
-    this.namesOffset = hasBanks ? 20 : 16;
-    this.cellStride = hasBanks ? 8 : 4;
-    if (bytes.length < this.namesOffset) throw new Error("INVALID_RTXT_HEADER");
-    this.width = bytes.readUInt32LE(8);
-    this.height = bytes.readUInt32LE(12);
-    const cells = gridSize(this.width, this.height);
-    this.setCount = hasBanks ? bytes.readUInt32LE(16) : 1;
-    if (this.setCount < 1 || this.setCount > 8)
-      throw new Error("SYNC_TEXTURE_SET_COUNT");
-
-    let offset = this.namesOffset;
-    for (let slot = 0; slot < this.setCount * 8; slot++) {
-      const end = bytes.subarray(offset, offset + 4097).indexOf(0);
-      if (end < 0) throw new Error("SYNC_TEXTURE_NAME");
-      this.names.push(bytes.toString("utf8", offset, offset + end));
-      offset += end + 1;
-    }
-    this.dataOffset = offset;
-    if (bytes.length !== offset + cells * this.cellStride)
+    const layout = readSyncTextureLayout(bytes);
+    this.width = layout.sizeX;
+    this.height = layout.sizeY;
+    gridSize(this.width, this.height);
+    this.version = layout.version;
+    this.setCount = layout.setCount;
+    this.names = layout.textureNames;
+    this.namesOffset = layout.namesOffset;
+    this.dataOffset = layout.dataOffset;
+    this.cellStride = layout.cellStride;
+    if (bytes.length !== this.dataOffset + layout.cellCount * this.cellStride)
       throw new Error("SYNC_TEXTURE_SIZE_MISMATCH");
   }
   cellOffset(x: number, y: number) {

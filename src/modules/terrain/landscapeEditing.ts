@@ -11,7 +11,7 @@ const terrainEdit=z.object(editShape(terrainLocationSchema.shape)).strict();
 const configEdit=z.object(editShape(landscapeConfigSchema.shape)).extend({terrain:terrainEdit.optional()}).strict();
 const unsetFields=[
  'candidateIds','queries','objectCount','objectBudget','density','clusterCount','clusterRadius','clusterSeparation','scaleRange','rotationRange','exclusionZones','candidateOverrides','excludedObjects','dependency','outsidePlayableReason','bounds','landmarkCount','maxSlope',
- 'terrain.baseHeight','terrain.relief','terrain.wavelength','terrain.edgeBlend','terrain.materials','terrain.protectedAreas','terrain.topology',
+ 'terrain.baseHeight','terrain.relief','terrain.wavelength','terrain.edgeBlend','terrain.materials','terrain.protectedAreas','terrain.protectedEdgeBlend','terrain.topology',
 ] as const;
 export const landscapeZonePlanSchema=z.object({
  zone:landscapeZoneSchema.shape.id,
@@ -26,7 +26,7 @@ export const landscapeInspectSchema=z.object({
  field:z.enum(fieldNames).optional(),group:landscapeZoneSchema.shape.id.optional(),itemOffset:z.number().int().nonnegative().default(0),itemLimit:z.number().int().min(1).max(100).default(20),
 }).strict().refine(v=>!v.field||!!v.zone,'A field requires a zone').refine(v=>!v.group||v.field==='groups','A group requires field=groups');
 
-const definitionHash=(zone:LandscapeZone)=>landscapeHash({id:zone.id,dependsOn:zone.dependsOn,purpose:zone.purpose,condition:zone.condition,config:zone.config});
+export const definitionHash=(zone:LandscapeZone)=>landscapeHash({id:zone.id,dependsOn:zone.dependsOn,purpose:zone.purpose,condition:zone.condition,config:zone.config});
 
 /** Merge only the two named schema boundaries. Objects and arrays are whole replacements. */
 export function editLandscapeZone(state:LandscapeState,input:z.input<typeof landscapeZonePlanSchema>):LandscapeZone{
@@ -52,6 +52,10 @@ export function inspectLandscapeState(state:LandscapeState|undefined,input:z.inp
  const summaries=page.map(zone=>({id:zone.id,requestHash:zone.requestHash,definitionIntegrity:zone.requestHash===definitionHash(zone)?'matched':'mismatch',purpose:zone.purpose,condition:zone.condition,dependsOn:zone.dependsOn,generatorRevision:zone.generatorRevision,
   locationType:zone.config.locationType,style:zone.config.terrain.style,ownedObjects:zone.objects.length,configFields:Object.keys(zone.config),
   groups:zone.config.groups.map(g=>({id:g.id,anchor:g.anchor,angle:g.angle,maxSlope:g.maxSlope,members:g.members.length})),
+  ...(zone.config.units?.length ? {
+   unitSlots: zone.objects.filter(({ slot }) => slot?.startsWith("unit:"))
+    .map(({ id, slot }) => ({ slot: slot!.slice("unit:".length), objectId: id })),
+  } : {}),
   ...(args.zone?{rebuildClosure:[...landscapeClosure(zones,[zone.id])]}:{}),
  }));
  let field:Record<string,unknown>|undefined;

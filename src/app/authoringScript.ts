@@ -347,6 +347,9 @@ const directCommands = new Set([
   "live.pull",
   "live.disconnect",
   "project.quality.plan",
+  "project.history",
+  "project.undo",
+  "project.redo",
   "project.test.plan",
   "project.test.combat.plan",
   "project.test.review",
@@ -367,6 +370,8 @@ const directCommands = new Set([
   "terrain.prefab",
   "terrain.site.plan",
   "terrain.scene.plan",
+  "world.route_current",
+  "world.outpost_mission",
   "terrain.assemble",
   "assets.measure",
   "data.presentation.check",
@@ -1152,6 +1157,8 @@ function lifecycle(
       );
     if (command.tool === "project.test.run" || command.tool === "project.test.cancel")
       throw new Error("AUTHOR_LIVE_REQUIRES_STAGE: test run/cancel is explicit; use stage mode");
+    if (command.tool === "project.undo" || command.tool === "project.redo")
+      throw new Error("AUTHOR_HISTORY_REQUIRES_STAGE: use stage or save mode for history mutations");
     if (command.args.dryRun === false) throw new Error("AUTHOR_PLAN_REQUIRES_DRY_RUN");
     return [first];
   }
@@ -1193,6 +1200,7 @@ function lifecycle(
     command.tool === "trigger.plan_file" ||
     command.tool === "trigger.plan" ||
     command.tool === "trigger.recipe_skirmish" ||
+    command.tool === "world.outpost_mission" ||
     command.tool === "trigger.recipe_hero_select"
   ) {
     apply = {
@@ -1205,6 +1213,7 @@ function lifecycle(
     command.tool === "terrain.plan" ||
     command.tool === "terrain.site.plan" ||
     command.tool === "terrain.scene.plan" ||
+    command.tool === "world.route_current" ||
     command.tool === "terrain.plan_file" ||
     command.tool === "terrain.landscape.plan" ||
     command.tool === "terrain.landscape.plan_file" ||

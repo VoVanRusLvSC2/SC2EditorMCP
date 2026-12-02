@@ -485,24 +485,61 @@ export class PlacementDocument {
   }
 
   remove(id: number): void {
-    const node = this.objectNode(id);
-    const newline = newlineOf(this.source);
-    let start = node.start;
-    let end = node.end;
-    if (this.source.slice(end, end + newline.length) === newline)
-      end += newline.length;
-    else {
-      const lineStart =
-        this.source.lastIndexOf("\n", Math.max(0, start - 1)) + 1;
-      if (/^\s*$/.test(this.source.slice(lineStart, start))) start = lineStart;
-    }
+    const { start, end } = this.removalSpan(this.objectNode(id));
     this.replace(start, end, "");
+  }
+  private removalSpan(node: XmlNode) {
+    const lineStart = this.source.lastIndexOf("\n", node.start - 1) + 1;
+    const lineEnd = this.source.indexOf("\n", node.end);
+    if (lineEnd !== -1 && /^[ \t]*$/.test(this.source.slice(lineStart, node.start)) &&
+        /^[ \t\r]*$/.test(this.source.slice(node.end, lineEnd)))
+      return { start: lineStart, end: lineEnd + 1 };
+    return { start: node.start, end: node.end };
+  }
+  private selectedObjects(ids: ReadonlySet<number>) {
+    const result = new Map<number, XmlNode>();
+    for (const node of this.children(this.root())) {
+      if (!/^\d+$/.test(node.attrs.Id ?? "")) continue;
+      const id = Number(node.attrs.Id);
+      if (!ids.has(id)) continue;
+      if (result.has(id)) throw Error("DUPLICATE_PLACEMENT_ID: " + id);
+      result.set(id, node);
+    }
+    return result;
+  }
+  /** Apply resolved owned rows while preserving original order and untouched XML. */
+  reconcileOwnedObjects(resolved: PlacementDocument, ids: ReadonlySet<number>) {
+    if (!ids.size) return;
+    const before = this.selectedObjects(ids);
+    const after = resolved.selectedObjects(ids);
+    const newline = newlineOf(this.source);
+    const lines = (node: XmlNode) => {
+      const indent = indentAt(resolved.source, node.start);
+      return resolved.source.slice(node.start, node.end).split(/\r?\n/)
+        .map((line, index) => index > 0 && line.startsWith(indent) ? line.slice(indent.length) : line);
+    };
+    const edits: Array<{ start: number; end: number; text: string }> = [];
+    for (const [id, node] of before) {
+      const target = after.get(id);
+      if (!target) {
+        edits.push({ ...this.removalSpan(node), text: "" });
+        continue;
+      }
+      const indent = indentAt(this.source, node.start);
+      const text = lines(target).map((line, index) => index ? indent + line : line).join(newline);
+      if (text !== this.source.slice(node.start, node.end))
+        edits.push({ start: node.start, end: node.end, text });
+    }
+    this.replaceSpans(edits);
+    const additions = [...after].filter(([id]) => !before.has(id))
+      .map(([, node]) => lines(node).join(newline));
+    if (additions.length) this.append(additions.join(newline));
   }
   /** Validate every target before removing a whole owned group with one reparse. */
   removeMany(ids:number[]):void {
     if(!ids.length)return;if(new Set(ids).size!==ids.length)throw Error('DUPLICATE_PLACEMENT_REMOVAL');
     const nodes=new Map<number,XmlNode>();for(const node of this.children(this.root()))if(/^\d+$/.test(node.attrs.Id??'')){const id=Number(node.attrs.Id);if(nodes.has(id))throw Error('DUPLICATE_PLACEMENT_ID: '+id);nodes.set(id,node);}
-    const newline=newlineOf(this.source),ranges=ids.map(id=>{const node=nodes.get(id);if(!node)throw Error('Placement object '+id+' not found');let start=node.start,end=node.end;if(this.source.slice(end,end+newline.length)===newline)end+=newline.length;else{const lineStart=this.source.lastIndexOf('\n',Math.max(0,start-1))+1;if(/^\s*$/.test(this.source.slice(lineStart,start)))start=lineStart;}return {start,end};}).sort((a,b)=>a.start-b.start);
+    const ranges=ids.map(id=>{const node=nodes.get(id);if(!node)throw Error('Placement object '+id+' not found');return this.removalSpan(node);}).sort((a,b)=>a.start-b.start);
     const merged:Array<{start:number;end:number}>=[];for(const r of ranges){const last=merged.at(-1);if(last&&r.start<=last.end)last.end=Math.max(last.end,r.end);else merged.push({...r});}
     const parts:string[]=[];let cursor=0;for(const r of merged){parts.push(this.source.slice(cursor,r.start));cursor=r.end;}parts.push(this.source.slice(cursor));this.source=parts.join('');this.reparse();
   }

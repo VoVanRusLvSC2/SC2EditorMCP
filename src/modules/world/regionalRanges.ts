@@ -1,0 +1,211 @@
+import { cliffRowsFromCells, polylineDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import type { Point2, TerrainArea } from "../terrain/types.js";
+
+type Row = Extract<TerrainArea, { type: "rectangle" }>;
+type Plateau = { center: Point2; rows: Row[] };
+type Range = { from: Point2; to: Point2; centerline: Point2[]; length: number; cells: number; rows: Row[] };
+const distance = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.y - b.y);
+const key = ({ x, y }: Point2) => x + "/" + y;
+const axes = [[-2, 0], [2, 0], [0, -2], [0, 2]] as const;
+const odd = (n: number) => 2 * Math.floor(n / 2) + 1;
+
+function cornerLevels(p: Point2, levelAt: (x: number, y: number) => number) {
+  return [
+    levelAt(p.x - 1, p.y - 1), levelAt(p.x + 1, p.y - 1),
+    levelAt(p.x - 1, p.y + 1), levelAt(p.x + 1, p.y + 1),
+  ];
+}
+
+function floodCells(start: Point2, cells: ReadonlyMap<string, Point2>) {
+  const seen = new Set([key(start)]);
+  const work = [start];
+  for (const p of work)
+    for (const [dx, dy] of axes) {
+      const id = key({ x: p.x + dx, y: p.y + dy });
+      const next = cells.get(id);
+      if (!next || seen.has(id)) continue;
+      seen.add(id);
+      work.push(next);
+    }
+  return seen;
+}
+
+export function planRegionalRanges(
+  plateaus: Plateau[], clearance: (point: Point2) => number,
+  levelAt: (x: number, y: number) => number, seed: number, budget: number,
+  hills: Point2[] = [],
+): Range[] {
+  const corners = (p: Point2) => cornerLevels(p, levelAt);
+  const raised = new Map<string, Point2>();
+  const anchors = plateaus.flatMap(({ center, rows }) => {
+    let anchor: Point2 | undefined, closest = Infinity;
+    for (const { minX, maxX, minY, maxY } of rows)
+      for (let y = minY + 1; y < maxY; y += 2)
+        for (let x = minX + 1; x < maxX; x += 2) {
+          const p = { x, y };
+          if (!corners(p).every(level => level >= 2)) continue;
+          raised.set(key(p), p);
+          const offset = distance(p, center);
+          if (offset < closest && clearance(p) >= 3.7) { anchor = p; closest = offset; }
+        }
+    return anchor ? [anchor] : [];
+  });
+  const pairs = anchors.flatMap((a, i) => anchors.slice(i + 1).flatMap(b => {
+    const gap = distance(a, b);
+    return gap >= 16 && gap <= 65 ? [{ a, b, gap }] : [];
+  })).sort((a, b) => Math.abs(a.gap - 39) - Math.abs(b.gap - 39));
+  const extensions = anchors.flatMap(a => hills.flatMap(hill => {
+    const b = { x: odd(hill.x), y: odd(hill.y) };
+    const gap = distance(a, b);
+    return gap >= 24 && gap <= 52 && clearance(b) >= 5.5 && levelAt(b.x, b.y) === 1 ?
+      [{ a, b, gap }] : [];
+  })).sort((a, b) => Math.abs(a.gap - 36) - Math.abs(b.gap - 36));
+  const reserved = new Set<string>();
+  const clear = new Map<string, number>();
+  function room(p: Point2) {
+    const id = key(p);
+    if (!clear.has(id)) clear.set(id, clearance(p));
+    return clear.get(id)!;
+  }
+  function* routes(a: Point2, b: Point2, gap: number) {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const side = valueNoise(a.x, b.y, seed) >= 0 ? 1 : -1;
+    const steps = Math.ceil(gap / 2);
+    for (const bend of [side * gap * .16, -side * gap * .16, side * gap * .31, -side * gap * .31, 0])
+      yield Array.from({ length: steps + 1 }, (_, i) => {
+        const t = i / steps;
+        const shift = bend * Math.sin(Math.PI * t) * (1 + .32 * Math.cos(2 * Math.PI * t));
+        return { x: a.x + dx * t - dy / gap * shift, y: a.y + dy * t + dx / gap * shift };
+      });
+    // A wide obstacle can require a bend on both sides of the straight segment.
+    const queue = [a];
+    const prior = new Map<string, Point2 | null>([[key(a), null]]);
+    for (const p of queue) {
+      if (key(p) === key(b)) {
+        const path: Point2[] = [];
+        for (let here: Point2 | null = p; here; here = prior.get(key(here))!) path.push(here);
+        if (path.length <= steps * 1.55 + 4) yield path.reverse();
+        return;
+      }
+      for (const [dx, dy] of axes) {
+        const next = { x: p.x + dx, y: p.y + dy };
+        if (prior.has(key(next)) || distance(next, a) + distance(next, b) > gap * 1.42 + 4 ||
+            room(next) < 3.7 || levelAt(next.x, next.y) < 1 || reserved.has(key(next))) continue;
+        prior.set(key(next), p);
+        queue.push(next);
+      }
+    }
+  }
+  const result: Range[] = [];
+  for (const { a, b, gap } of [...pairs, ...extensions]) {
+    if (floodCells(a, raised).has(key(b))) continue;
+    for (const centerline of routes(a, b, gap)) {
+      if (centerline.some(p => clearance(p) < 3.7)) continue;
+      const additions = new Map<string, Point2>();
+      const shoulders = new Map<string, Point2>();
+      const band = 8;
+      const minY = Math.min(...centerline.map(p => p.y)), maxY = Math.max(...centerline.map(p => p.y));
+      const minX = Math.min(...centerline.map(p => p.x)), maxX = Math.max(...centerline.map(p => p.x));
+      for (let y = odd(minY - band); y <= maxY + band; y += 2)
+        for (let x = odd(minX - band); x <= maxX + band; x += 2) {
+          const p = { x, y };
+          const id = key(p);
+          if (raised.has(id) || reserved.has(id) || room(p) < 3.35) continue;
+          const width = 4.25 + 2.4 * valueNoise(x / 6, y / 6, seed);
+          if (!centerline.slice(1).some((end, i) => segmentDistance(p, centerline[i], end) <= width)) continue;
+          // Native cliff shoulders can extend beyond the source operation's rectangle.
+          // Include full high cells and fill mixed level-one/two cells at their seam.
+          const levels = corners(p);
+          if (levels.every(level => level >= 2)) shoulders.set(id, p);
+          else if (levels.every(level => level === 1 || level === 2)) additions.set(id, p);
+        }
+      if (additions.size < Math.max(19, .72 * gap)) continue;
+      const existing = new Map([...raised, ...shoulders]);
+      if (floodCells(a, existing).has(key(b))) continue;
+      const union = new Map([...existing, ...additions]);
+      const connected = floodCells(a, union);
+      if (!connected.has(key(b))) continue;
+      const cells = [...additions].flatMap(([id, p]) => connected.has(id) ? [p] : []);
+      if (cells.length < Math.max(19, .72 * gap)) continue;
+      for (const [id, p] of shoulders) raised.set(id, p);
+      for (const p of cells) raised.set(key(p), p);
+      for (const p of cells) for (const [dx, dy] of axes)
+        reserved.add(key({ x: p.x + dx, y: p.y + dy }));
+      const span = centerline.slice(1).reduce((length, p, i) => length + distance(p, centerline[i]), 0);
+      result.push({ from: a, to: b, centerline, length: Math.round(span), cells: cells.length,
+        rows: cliffRowsFromCells(cells) });
+      break;
+    }
+    if (result.length >= budget) break;
+  }
+  return result;
+}
+
+export function planRegionalUplands(
+  ranges: Range[], width: number, height: number, clearance: (point: Point2) => number,
+  levelAt: (x: number, y: number) => number, seed: number,
+) {
+  if (!ranges.length || Math.min(width, height) < 96) return [];
+  const raised = new Map<string, Point2>();
+  const available: Point2[] = [];
+  for (let y = 3; y < height - 2; y += 2)
+    for (let x = 3; x < width - 2; x += 2) {
+      const p = { x, y };
+      const levels = cornerLevels(p, levelAt);
+      const wave = valueNoise(x / 7, y / 7, seed);
+      const room = clearance(p);
+      if (levels.every(level => level >= 2)) {
+        if (room >= 3.35) raised.set(key(p), p);
+      } else if (room >= 4.15 + 1.35 * wave && levels.every(level => level === 1 || level === 2)) {
+        available.push(p);
+      }
+    }
+  const footprints = ranges.map(range => {
+    const backbone = range.centerline;
+    const direction = {
+      x: (range.to.x - range.from.x) / distance(range.to, range.from),
+      y: (range.to.y - range.from.y) / distance(range.to, range.from),
+    };
+    const midpoint = backbone[Math.floor(backbone.length / 2)];
+    const candidates = available.flatMap(p => {
+      const along = (p.x - midpoint.x) * direction.x + (p.y - midpoint.y) * direction.y;
+      const side = Math.sign((p.y - midpoint.y) * direction.x - (p.x - midpoint.x) * direction.y);
+      // Uneven lobes widen one flank and let the other retreat. The road and
+      // water reserves still clip the footprint before it can touch their banks.
+      const reach = 16 + 5 * valueNoise(along / 13, side * 2, seed + 1) +
+        5 * side * valueNoise(along / 22, 0, seed + 2) + 2.2 * valueNoise(p.x / 5, p.y / 5, seed + 3);
+      if (Math.abs(along) > range.length / 2 + 24) return [];
+      const offset = polylineDistance(p, backbone);
+      return offset <= reach ? [{ p, offset }] : [];
+    });
+    return { range, candidates };
+  }).sort((a, b) => b.candidates.length - a.candidates.length);
+  const uplands: { anchor: Point2; cells: number; rows: Row[]; interior: Point2[] }[] = [];
+  const claimed = new Set<string>();
+  for (const { range, candidates } of footprints) {
+    if (claimed.has(key(range.from))) continue;
+    // Major ranges get deeper flanks. Smaller complexes leave broad open land
+    // available for contrasting lightly sculpted terrain.
+    const limit = uplands.length ? .004 : .01;
+    const budget = Math.round(width * height * limit);
+    const cells = new Map(raised);
+    const growth = candidates.filter(({ p }) => !raised.has(key(p))).sort((a, b) => a.offset - b.offset);
+    for (const { p } of growth) cells.set(key(p), p);
+    if (!raised.has(key(range.from))) continue;
+    const connected = floodCells(range.from, cells);
+    const additions = growth.filter(({ p }) => connected.has(key(p))).slice(0, budget).map(({ p }) => p);
+    if (additions.length < 26) continue;
+    // Budget clipping can sever the tip of an otherwise reachable lobe.
+    const clipped = new Map(raised);
+    for (const p of additions) clipped.set(key(p), p);
+    const retained = floodCells(range.from, clipped);
+    const accepted = additions.filter(p => retained.has(key(p)));
+    if (accepted.length < 26) continue;
+    for (const id of retained) claimed.add(id);
+    for (const p of accepted) raised.set(key(p), p);
+    const interior = [...retained].map(id => raised.get(id)!).filter(p =>
+      axes.every(([dx, dy]) => retained.has(key({ x: p.x + dx, y: p.y + dy }))));
+    uplands.push({ anchor: range.from, cells: accepted.length, rows: cliffRowsFromCells(accepted), interior });
+  }
+  return uplands;
+}

@@ -43,6 +43,7 @@ import { declareVariables } from "./variables.js";
 import { declareGuiTypes } from "./declarations.js";
 import { declareFunctions, populateFunctions } from "./functions.js";
 import { PlacementDocument } from "../placement/document.js";
+import { inspectRegionXml } from "../placement/regions.js";
 import { randomBytes } from "node:crypto";
 import { Workspace } from "../../core/workspace.js";
 import { decodeXmlValue } from "../../core/xmlScanner.js";
@@ -748,6 +749,7 @@ export class TriggerWorkspace {
       stringRevisions: Map<string, string>;
       catalogRevision?: string;
       objectsRevision?: string;
+      regionsRevision?: string;
       libraryRevision?: string;
       needsCatalogs?: boolean;
     }
@@ -1072,6 +1074,15 @@ export class TriggerWorkspace {
       Buffer.byteLength(JSON.stringify(requests)) > 1024 * 1024
     )
       throw new Error("GUI_PLAN_BATCH_LIMIT");
+    const usesCatalog = requests.some((request) =>
+      collectGuiValues(request).some((value) => value.kind === "gamelink"),
+    );
+    if (usesCatalog && !this.guiCatalogContext) {
+      // Resolve the complete dependency view before the virtual planner copies
+      // its roots and native catalog activation. Apply rechecks that same view.
+      await this.libraries.context(registry(this.registryFile), true);
+      await this.data.dependencyRefresh?.();
+    }
     const source = this.workspace;
     class PlanningWorkspace extends Workspace {
       override async readRaw(file: string, includeDraft = true) {
@@ -1091,12 +1102,14 @@ export class TriggerWorkspace {
     }
     let last: NonNullable<ReturnType<typeof planner.plans.get>> | undefined,
       objectsRevision: string | undefined,
+      regionsRevision: string | undefined,
       catalogRevision: string | undefined,
       needsCatalogs = false;
     for (const request of requests) {
       const step = await planner.plan(request);
       const saved = planner.plans.get(step.planId)!;
       objectsRevision ??= saved.objectsRevision;
+      regionsRevision ??= saved.regionsRevision;
       catalogRevision ??= saved.catalogRevision;
       needsCatalogs ||= !!saved.needsCatalogs;
       await planner.applyPlan(step.planId, false, true);
@@ -1121,6 +1134,7 @@ export class TriggerWorkspace {
       strings,
       stringRevisions,
       objectsRevision,
+      regionsRevision,
       catalogRevision,
       needsCatalogs,
       libraryRevision: context.revision,
@@ -1278,20 +1292,29 @@ export class TriggerWorkspace {
       domain: string;
       id: string;
     }>;
-    const unitValues = values.filter((v) => v.kind === "unit") as Array<{
-      kind: "unit";
-      objectId: number;
-    }>;
+    const placed = values.filter(v => v.kind === "unit" || v.kind === "point");
+    const regions = values.filter(v => v.kind === "region");
     let objectsRevision: string | undefined;
-    if (unitValues.length) {
+    let regionsRevision: string | undefined;
+    if (placed.length) {
       const raw = (await this.workspace.readRaw("Objects")).text,
         objects = new PlacementDocument(raw);
       if (objects.validate().some((d) => d.severity === "error"))
         throw new Error("GUI_OBJECTS_INVALID");
-      for (const value of unitValues)
-        if (!objects.list().some((o) => o.kind === "ObjectUnit" && o.id === value.objectId))
-          throw new Error("GUI_PLACED_UNIT_UNRESOLVED: " + value.objectId);
+      const byId = new Map(objects.list().map(object => [object.id, object.kind]));
+      for (const value of placed) {
+        const kind = value.kind === "unit" ? "ObjectUnit" : "ObjectPoint";
+        if (byId.get(value.objectId) !== kind)
+          throw new Error("GUI_PLACED_" + value.kind.toUpperCase() + "_UNRESOLVED: " + value.objectId);
+      }
       objectsRevision = digest(raw);
+    }
+    if (regions.length) {
+      const source = await this.workspace.readRaw("Regions");
+      const ids = new Set(source.exists || source.staged ? inspectRegionXml(source.text).map(region => region.id) : []);
+      for (const region of regions)
+        if (!ids.has(region.regionId)) throw Error("GUI_REGION_UNRESOLVED: " + region.regionId);
+      regionsRevision = digest(source.text);
     }
     const libraryContext = await this.libraries.context(
         registry(this.registryFile),
@@ -1538,6 +1561,7 @@ export class TriggerWorkspace {
       stringRevisions,
       catalogRevision,
       objectsRevision,
+      regionsRevision,
       libraryRevision: libraryContext.revision,
       needsCatalogs: gamelinks.length > 0 && !this.guiCatalogContext,
     });
@@ -1608,6 +1632,11 @@ export class TriggerWorkspace {
           digest((await this.workspace.readRaw("Objects")).text) !== plan.objectsRevision
         )
           throw new Error("GUI_PLAN_OBJECTS_STALE");
+        if (
+          plan.regionsRevision &&
+          digest((await this.workspace.readRaw("Regions")).text) !== plan.regionsRevision
+        )
+          throw new Error("GUI_PLAN_REGIONS_STALE");
         if (plan.catalogRevision && (await this.catalogRevision()) !== plan.catalogRevision)
           throw new Error("GUI_PLAN_DEPENDENCY_STALE");
         const schemaSource = await this.workspace.readDependency(this.registryFile);

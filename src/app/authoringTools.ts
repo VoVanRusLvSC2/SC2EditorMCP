@@ -22,9 +22,10 @@ import {
 } from "../modules/placement/decorPalette.js";
 import { DecorPrefabs, prefabSchema, assembleSchema } from "../modules/placement/decorPrefabs.js";
 import { siteSchema, siteZone } from "../modules/placement/sitePlanner.js";
-import { sceneSchema, designScene } from "../modules/placement/scenePlanner.js";
+import { sceneSchema, designScene, protectSceneObjects } from "../modules/placement/scenePlanner.js";
 import { scenePng, sceneSurfaceReview } from "../modules/placement/sceneReview.js";
 import { decorFitSchema, planDecorGroup } from "../modules/placement/decorFit.js";
+import { PlacementDocument } from "../modules/placement/document.js";
 const result = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value) }],
 });
@@ -33,6 +34,24 @@ export function registerAuthoringTools(
   project: Project,
   enabled: { script: boolean; terrain: boolean },
 ) {
+  server.registerTool("project.history", {
+    description: "List durable component revisions in this workspace. Use mode=draft to inspect the next Undo and Redo for unsaved text and binary groups in this MCP session. The revisionId identifies an entire group. Read-only.",
+    inputSchema: z.union([
+      z.object({ mode: z.literal("draft") }).strict(),
+      z.object({ mode: z.literal("saved").optional(), offset: z.number().int().nonnegative().default(0),
+        limit: z.number().int().min(1).max(100).default(20) }).strict(),
+    ]),
+    annotations: { readOnlyHint: true },
+  }, async (args) => result(args.mode === "draft" ? await project.workspace.draftHistory.inspect()
+    : await project.workspace.history.list(args.offset, args.limit)));
+  for (const direction of ["undo", "redo"] as const) {
+    server.registerTool(`project.${direction}`, {
+      description: `${direction === "undo" ? "Undo" : "Redo"} one complete workspace revision from project.history. The default restores committed component bytes. Use mode=draft with the current draft revisionId to restore staged content without writing files. Open SC2 archives use the live document workflow.`,
+      inputSchema: z.object({ revisionId: z.uuid(), mode: z.enum(["saved", "draft"]).optional() }).strict(),
+    }, async ({ revisionId, mode }) => result(mode === "draft"
+      ? await project.workspace.draftHistory.step(direction, revisionId)
+      : await project.workspace.history.step(direction, revisionId)));
+  }
   if (enabled.script) {
     server.registerTool(
       "project.toolkit.audit",
@@ -143,15 +162,24 @@ export function registerAuthoringTools(
       "terrain.scene.plan",
       {
         description:
-          "Plan a whole outpost or woodland composition from bounds and scalar material/Actor IDs: focal group, open plaza, connected reserved routes, asymmetric measured support groups and coherent materials. Reuses two measured templates without per-group images and the existing owned Terrain transaction; preserves heights by default. Optional topology uses the existing qualified cliff/ramp writer. Density controls group count, never shrinks models or silently drops groups. preview=false skips the single schematic PNG. Returns the usual plan ID for apply/save, sampling diagnostics and native review viewpoints. No automatic art score or engine-pathing verdict; stale/manual changes remain guarded.",
+          "Plan an outpost or woodland with reserved routes and measured scenery. Optional protectObjects binds exclusion circles to current instance IDs in Objects. Heights are preserved by default. Optional topology uses the existing cliff/ramp writer. preview=false skips the schematic PNG. Returns a guarded Terrain plan for apply/save, sampling diagnostics and native review viewpoints.",
         inputSchema: sceneSchema,
       },
       async (args) =>
         result(
           await project.workspace.withReadSet(() =>
             project.browse.withSnapshot(async () => {
+              const source = args.protectObjects
+                ? await project.workspace.readRaw("Objects")
+                : undefined;
+              const sceneArgs = args.protectObjects
+                ? protectSceneObjects(
+                    args,
+                    source?.text ? new PlacementDocument(source.text) : PlacementDocument.create(),
+                  )
+                : args;
               const design = await designScene(
-                  args,
+                  sceneArgs,
                   prefabs,
                   args.topology ? undefined : await project.terrain.surface(),
                 ),

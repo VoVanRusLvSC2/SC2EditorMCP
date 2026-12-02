@@ -167,7 +167,7 @@ export class CascWorkspace {
   }
   private async mountPackages(packages: string[], kinds: CascKind[], locales: string[], maxFiles: number) {
     if (!packages.length || packages.length > 16 || maxFiles < 1 || maxFiles > 2000) throw new Error("CASC_MOUNT_BUDGET");
-    await this.restoreRegisteredMounts();
+    await this.restoreRegisteredMounts(false);
     const build = await this.source(), reports: Array<Record<string, unknown>> = [];
     let selectedCount = 0, totalBytes = 0;
     for (let pkg of packages) {
@@ -221,7 +221,9 @@ export class CascWorkspace {
     return this.serializeMounts(()=>this.ensureRegisteredPackage(pkg,kinds,locales));
   }
   private async ensureRegisteredPackage(pkg:string,kinds:CascKind[],locales:string[]){
-    await this.restoreRegisteredMounts();
+    // A trigger plan can add kinds to several mounted packages in the same
+    // operation. Track the finished views when consumers read them.
+    await this.restoreRegisteredMounts(false);
     pkg=safeCascPath(pkg);const build=await this.source(),file=this.cachePath(`${build.buildKey}/mounts/${sha(pkg)}.json`);
     let record:MountRecord|undefined;try{record=JSON.parse(await fs.readFile(file,'utf8'));}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT'&&!(error instanceof SyntaxError))throw error;}
     if(record&&record.build.buildKey===build.buildKey&&record.root===this.cachePath(`${build.buildKey}/views/${pkg}`)&&kinds.every(k=>record!.kinds?.includes(k))&&(!kinds.includes('strings')||locales.every(l=>record!.locales?.includes(l)))){
@@ -231,12 +233,12 @@ export class CascWorkspace {
     const requestedKinds=[...new Set([...(record?.kinds??[]),...kinds])],requestedLocales=[...new Set([...(record?.locales??[]),...locales])];const mounted=await this.mountPackages([pkg],requestedKinds,requestedLocales,2000),report=mounted.reports[0];if(report?.status!=='MOUNTED')throw new Error('CASC_PACKAGE_NOT_MOUNTED: '+pkg);return {root:String(report.root),cacheHit:false,build};
   }
   restoreMounts() {return this.serializeMounts(()=>this.restoreRegisteredMounts());}
-  private async restoreRegisteredMounts() {
+  private async restoreRegisteredMounts(track = true) {
     const build = await this.source();
     this.syncBuild(build);
     const directory = this.cachePath(`${build.buildKey}/mounts`),
       mounted: string[] = [];
-    const tracking = this.options.trackingWorkspace?.trackingReads
+    const tracking = track && this.options.trackingWorkspace?.trackingReads
       ? this.options.trackingWorkspace
       : undefined;
     const names = await (

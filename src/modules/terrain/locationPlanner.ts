@@ -94,7 +94,11 @@ export async function planTerrainLocation(port: LocationTerrainPort, args: Terra
             },
           ]
         : [];
-    return operations.map((op) => ({ ...op, protectedAreas: settings.protectedAreas }));
+    return operations.map((op) => ({
+      ...op,
+      protectedAreas: settings.protectedAreas,
+      ...(settings.protectedEdgeBlend !== undefined && { protectedEdgeBlend: settings.protectedEdgeBlend }),
+    }));
   });
   const terrainPlan = await port.plan({
     directory: generation.directory,

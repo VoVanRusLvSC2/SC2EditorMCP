@@ -108,6 +108,15 @@ The default host is localhost. Do not expose a writable map/mod directory on a p
 - save only after validation succeeds;
 - backup plus atomic rename.
 
+The review bar exposes **Undo** and **Redo** across the workspace. Ctrl+Z and
+Ctrl+Y use the same commands outside text fields. Undo restores staged
+component groups first without writing project files. Once the draft history
+is exhausted, Undo steps through saved groups. Workbench and MCP share the
+saved revision journal. The tab's saved-history position survives reload.
+A new save after Undo closes that tab's previous redo branch. The current
+file and draft guards refuse stale groups. Open SC2 archives use the native
+document workflow.
+
 ## Local JSON API
 
 Discovery endpoints:
@@ -128,6 +137,8 @@ Discovery endpoints:
 | GET | `/api/capabilities` | Runtime/archive capability truth |
 | GET | `/api/validate?file=...` | Semantic validation |
 | GET | `/api/diff?file=...` | Current staged minimal diff |
+| GET | `/api/history?offset=0` | Saved component revisions and the guarded list snapshot |
+| GET | `/api/history/drafts` | Next available in-session draft Undo and Redo |
 
 Mutation endpoints:
 
@@ -143,6 +154,7 @@ Mutation endpoints:
 | POST | `/api/runtime/probe` | Execute configured SC2 runtime adapter and return captured report |
 | POST | `/api/save` | Atomic save with backup |
 | POST | `/api/discard` | Remove staged draft |
+| POST | `/api/history/undo` or `/api/history/redo` | Restore a draft group by `mode: "draft"` and `revisionId`, or a saved group by `revisionId` and `expectedSnapshot` |
 
 All browser mutations explicitly use:
 

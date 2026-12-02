@@ -9,6 +9,7 @@ import {TriggerWorkspace} from '../modules/trigger/workspace.js';
 import {scanXml} from '../core/xmlScanner.js';
 import {registry,functionSupport,type GuiRequest,type GuiCall,type GuiValue} from '../modules/trigger/authoring.js';
 import {triggerPlanSchema} from '../modules/trigger/schemas.js';
+import {emitGuiGalaxy} from '../modules/trigger/runtime.js';
 async function fixture(t:{after(fn:()=>Promise<unknown>):void}){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-gui-expanded-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  await fs.mkdir(path.join(root,'ruRU.SC2Data/LocalizedData'),{recursive:true});await fs.mkdir(path.join(root,'enUS.SC2Data/LocalizedData'),{recursive:true});
@@ -88,6 +89,32 @@ test('boolean native return expressions can be GUI conditions and placed unit re
  await f.trigger.applyPlan(p.planId,false);assert.ok((await f.ws.readRaw('Triggers')).text.includes('<ValueId Id="100"/>'));await f.trigger.discard();
  await fs.writeFile(path.join(f.root,'Objects'),'<PlacedObjects Version="27"/>');await assert.rejects(f.trigger.applyPlan(p.planId,false),/GUI_PLAN_OBJECTS_STALE/);assert.deepEqual(f.ws.draftFiles(),[]);
  await assert.rejects(f.trigger.plan({create:{identifier:'Missing'},calls:[{kind:'Condition',function:'UnitIsAlive',args:{u:{kind:'unit',objectId:100}}}]}),/PLACED_UNIT_UNRESOLVED/);
+});
+
+test('typed map-marker bindings emit native lookup expressions and pin both components', async t => {
+ const f=await fixture(t), objectFile=path.join(f.root,'Objects'), regionFile=path.join(f.root,'Regions');
+ const objects='<PlacedObjects Version="27"><ObjectPoint Id="42" Type="Normal" Position="12,13,0" Name="Rally"/></PlacedObjects>';
+ const regions='<Regions><region id="8"><name value="Rally Area"/></region></Regions>';
+ await fs.writeFile(objectFile,objects); await fs.writeFile(regionFile,regions);
+ const request:GuiRequest={create:{identifier:'RallyMarkerCheck'},calls:[
+   {kind:'Event',function:'TriggerAddEventMapInit',args:{}},
+   {kind:'Condition',function:'RegionContainsPoint',args:{r:{kind:'region',regionId:8},p:{kind:'point',objectId:42}}},
+   wait,
+ ]};
+ const plan=await f.trigger.plan(request);
+ await fs.writeFile(regionFile,'<Regions/>');
+ await assert.rejects(f.trigger.applyPlan(plan.planId,false),/GUI_PLAN_REGIONS_STALE/);
+ await assert.rejects(f.trigger.plan(request),/GUI_REGION_UNRESOLVED: 8/);
+ await fs.writeFile(regionFile,regions);
+ await fs.writeFile(objectFile,'<PlacedObjects Version="27"/>');
+ await assert.rejects(f.trigger.applyPlan(plan.planId,false),/GUI_PLAN_OBJECTS_STALE/);
+ await assert.rejects(f.trigger.plan(request),/GUI_PLACED_POINT_UNRESOLVED: 42/);
+ await fs.writeFile(objectFile,objects);
+ await f.trigger.applyPlan(plan.planId,false);
+ const staged=(await f.ws.readRaw('Triggers')).text;
+ assert.match(staged,/<ValueType Type="region"\/><ValueId Id="8"\/>/);
+ assert.match(staged,/<ValueType Type="point"\/><ValueId Id="42"\/>/);
+ assert.match(emitGuiGalaxy(staged,registry()).source,/RegionContainsPoint\(RegionFromId\(8\), PointFromId\(42\)\)/);
 });
 
 test('nested gamelinks and initializers validate against the shared catalog and detect source changes',async t=>{

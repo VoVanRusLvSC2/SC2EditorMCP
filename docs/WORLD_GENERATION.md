@@ -105,17 +105,43 @@ require all their placed defenders to be defeated. Set `reinforcements` to a
 list of Terran infantry types for a nearby relief squad. When that relay
 comes online, its surviving infantry joins the player. Relay and objective regions
 must be separate. Omit the field for a mission with a single destination.
+For a relay on a zone with `zergGarrison: true`, set `captureGarrison: true`
+on its relay object. The relay uses the existing troops and defensive
+crawlers on that plateau as its guards. Enter the capture area with a Marine
+after clearing those units. Capture can be combined with a timed hold or
+survivor transfer. Multiple capture relays let the player choose the approach.
 
 Agria and Redstone campaign worlds can opt into `fortifiedBases: true` with
 Terran and Zerg art roles. Their headquarters use the same native ramp and
 mineral-fan planner, with tileset-specific gate lighting, ground textures and
 support structures. Road edges and mineral lanes reserve space from scenery. Redstone road turns
 round where there is enough clearance from cliffs, landings and lava. Natural
-Redstone roads blend into the shoulder at subcell resolution. Set
+Redstone roads blend into the shoulder at subcell resolution. On open fortified
+campaign maps, the generator fits broken ridges along the main road and extends
+clear sides of raised base decks into connected natural rock. It reserves ramp
+axes, road shoulders, liquid basins and objective clearings. The skeleton and
+build receipts list the ridges, and local rock dressing counts toward the
+existing decor budget. Set
 `paint: true` and `material` on a composition pocket to paint a bounded
 pad under its scenery. The generator fits listed actors on painted pads before
 filling the area's scenery budget. A panel pocket beside a dirt route keeps the industrial
 surface within the yard.
+Open fortified Agria and Redstone missions also get seeded hills, folds and
+hollows between sites. Foot slopes taper near roads, yards, farm plots and
+water. Selected hills and dry gullies use native cliff levels when the
+available area fits them, with upper tiers inside wider hilltops. Skeleton
+and build receipts report their centers and sizes.
+Where the ground between two natural hilltops allows it, the generator
+joins them into a broader winding range, or extends an existing terrace
+towards a nearby hill. It leaves the reserved road and
+ramp approaches open and tests each join on the two-cell cliff grid before
+painting native cliffs. The same range footprints shape the material
+transition and appear in both receipts.
+On larger maps, connected ranges also grow uneven flanks into safer adjacent
+ground. The widest available ridge becomes the main upland, with room left
+for lower valleys and secondary hills. Growth stays connected on the native
+cliff grid, the plateau interior keeps shallow folds, and both receipts
+report the uplands' anchors and cliff brush cell counts.
 In those worlds, give a Zerg zone `zergBase: "stronghold"` for a Lair on a
 larger deck with two ramps and defensive structures. Connect it to roads
 coming from different sides so both ramps serve the layout. Use
@@ -128,11 +154,20 @@ Use `zergBase: "brood"` for a mid-sized Lair with two road approaches,
 with a Roach Warren, a Roach, a Spore Crawler and Spine Crawlers guarding the
 ramps. The planner fits the garrison outside the gate and mining lanes and
 reports the units on the tactical scheme before building the archive.
-Regional Zerg decks get seeded asymmetric
-cliff edges. The terrain solver keeps straight native ramp faces and checks
-unit footprints against the resulting plateau. Include the base roles in the WorldSpec
+Regional Zerg decks use separate contours for strongholds, brood sites,
+satellites, and through-routes. The solver first reserves the gate approaches,
+mineral fan and support footprints. It then shapes cliff edges around them.
+Terran production buildings share a paved service apron, and the defensive
+structures fit on the gate shoulders. Include the base roles in the WorldSpec
 before calling `world.skeleton`, so the scheme and archive share the same
 footprints and access.
+
+Set `zergGarrison: true` on a fortified Agria or Redstone Zerg zone in
+`world.plan_intent` or `world.plan` for a military site. It has no local mineral
+line, workers or geyser. Gate-side Zerglings screen a role-specific reserve of
+Roaches and Hydralisks. They start on the raised ground as placed hostile units.
+The base retains its ramp count and protects circulation between both entrances.
+Garrisons and mining bases can be mixed in one mission.
 
 Set `pools` on an Agria or Redstone campaign spec to carve seeded basins. Each
 entry takes absolute `x`, `y`, `radiusX` and `radiusY` in cells or an
@@ -504,7 +539,17 @@ checks before the existing dispersed fallback is used.
   unintended flooding. Audit placed objects against the sampled waterline.
   On an open Agria or Redstone mission, `world.plan_intent` accepts
   `basins: [{ sector: "southeast", radiusX: 10, radiusY: 8 }]`. The planner
-  fits the shoreline near that sector, outside roads, base decks and farms.
+  reserves all basin sites near their sectors before growing curved shorelines.
+  On larger maps it fits long channels and shorter inlets into the space between
+  roads, base decks, farms and neighboring basins. Tighter sites retain the
+  compact outline. The fitted outline controls the bed, liquid and shore dressing.
+  The intent also enables `shoreRoads`. When the bank has room for the road at
+  its widest point, one stretch can bend along it while keeping junctions and
+  native ramp approaches in place. Plan, skeleton and build receipts identify
+  the selected road and report the length within the bank's dry approach.
+  Ground folds near liquid tile boundaries stay above the waterline outside the
+  carved bed. Agria groups understory plants along dry banks and filters foreign vegetation from
+  its automatic decor candidates. Authored actor selections retain priority.
   Briefs also accept diagonal sectors, regional base roles, farm plots,
   playable bounds and reference decor density.
 - Change route shape, landform position or arrangement of functional spaces
@@ -815,7 +860,7 @@ Up to eight installed tilesets contribute up to eight layers each. One block sel
 
 Native qualification on Editor 5.0.17.98745 used a 64×64 map built by `world.plan` and `world.build`. The eight stock banks had 64 distinct texture IDs, each with positive mask weight. The Editor saved and reopened the map with identical `t3Terrain.xml`, `t3TextureMasks`, and `t3SyncTextureInfo`. A native Terrain frame showed the generated sample panels. The test covered independent banks across the map. Composing one shared palette from two source packs has a separate acceptance case.
 
-New build receipts also include `textureBanks`. Each bank lists its assigned block count and the quantized paint weight of each declared layer. A zero weight identifies a slot that contributed no paint. The [terrain generation roadmap](TERRAIN_GENERATION_ROADMAP.txt) tracks pack coverage, mixed eight-slot palettes, native verification and composition goals.
+New build receipts also include `textureBanks`. Each bank lists its assigned block count and the quantized paint weight of each declared layer. A zero weight identifies a slot that contributed no paint. The [terrain generation roadmap](TERRAIN_GENERATION_ROADMAP.md) tracks pack coverage, mixed eight-slot palettes, native verification and composition goals.
 
 Set `texturePolicy: "shared"` on a `world.plan_intent` brief to use one
 bank with up to `min(textureBudget, 8)` distinct materials. The planner

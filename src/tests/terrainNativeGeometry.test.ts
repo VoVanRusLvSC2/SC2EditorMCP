@@ -107,7 +107,8 @@ test('diagonally touching plateaus use the measured low HMAP and high SMAP saddl
  assert.deepEqual([[12,12],[14,12],[14,14],[12,14]].map(([x,y])=>s.heights.mask(x,y)&255),[2,1,2,1]);
  assert.equal(s.heights.mask(13,13)&255,1);assert.ok(Math.abs(s.heights.z(13,13)-8)<.002);
  assert.ok(Math.abs(s.sources.get('t3SyncHeightMap')!.readInt16LE(64+(13*33+13)*4)/256-10)<.005);
- const measured=JSON.parse(await fs.readFile('src/tests/fixtures/terrain-native/cliff-sync-mask-reference.json','utf8')).cases.find((c:{corners:number[]})=>c.corners.join(',')==='2,1,2,1'),masks:number[]=[];
+ const measured=JSON.parse(await fs.readFile('tests/fixtures/terrain-native/cliff-saddle-reference.json','utf8')).cases.find((c:{corners:number[]})=>c.corners.join(',')==='2,1,2,1'),masks:number[]=[];
+ assert.ok(measured,'native diagonal saddle control');
  for(let dy=0;dy<3;dy++)for(let dx=0;dx<3;dx++)masks.push(s.sources.get('t3SyncHeightMap')!.readUInt16LE(64+((12+dy)*33+12+dx)*4+2));
  assert.deepEqual(masks,measured.syncMask,'SMAP height is high at the saddle center, but its level label follows low HMAP');
  const sync=s.sources.get('t3SyncCliffLevel')!;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++)assert.equal(sync.readUInt16LE(32+((12+dy)*32+12+dx)*2),128);

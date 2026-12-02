@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {promises as fs} from 'node:fs';import path from 'node:path';import os from 'node:os';
 import {NativeStdioClient} from '../integrations/native/transport.js';import {nativeRelease} from '../integrations/native/release.js';import {nativeJobOperations,nativeQueuedMethods} from '../integrations/native/background.js';
+import {nativeOperations} from '../integrations/native/bridge.js';
 
 async function fixture(t:test.TestContext){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-queued-transport-'));
@@ -32,7 +33,8 @@ async function fixture(t:test.TestContext){
 }
 
 test('all synchronous SDK work has an explicit matching native queued operation',()=>{
- assert.equal(Object.keys(nativeQueuedMethods).length,nativeJobOperations.length);
+ const control=new Set(['sc2_modules','sc2_submit_job','sc2_job_status','sc2_job_wait','sc2_job_cancel']);
+ assert.deepEqual(new Set(Object.keys(nativeQueuedMethods)),new Set(nativeOperations.filter(name=>!control.has(name))));
  assert.deepEqual(new Set(Object.values(nativeQueuedMethods)),new Set(nativeJobOperations));
  assert.equal(nativeQueuedMethods.sc2_convert_xml,'execute');assert.equal(nativeQueuedMethods.sc2_compile_all,'compile_current');assert.equal(nativeQueuedMethods.sc2_check_map,'check_document');assert.equal(nativeQueuedMethods.sc2_audit_data,'audit_data');
  assert.equal(nativeQueuedMethods.sc2_bake_static_shadows,'bake_static_shadows');

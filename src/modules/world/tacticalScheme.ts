@@ -116,7 +116,8 @@ function contourPath(grid: number[][], levels: number[], project: (x: number, y:
 }
 
 const zergBuildings = new Set(["Hatchery", "Lair", "SpawningPool", "SpineCrawler",
-  "EvolutionChamber", "RoachWarren", "SporeCrawler"]);
+  "EvolutionChamber", "RoachWarren", "SporeCrawler", "HydraliskDen"]);
+const zergDefenders = new Set(["Roach", "Zergling", "Hydralisk"]);
 const buildings = new Set(["CommandCenter", "Barracks", "EngineeringBay", "SupplyDepot", "Bunker",
   "MissileTurret", "SiegeTank", "Factory", "Starport", ...zergBuildings]);
 
@@ -164,7 +165,7 @@ function tacticalSvg(survey: Survey, base: Buffer) {
       const tint = zergBuildings.has(id) ? "#c69568" : "#83c3a3";
       const rotation = -(row.rotation ?? 0) % (2 * Math.PI) * 180 / Math.PI;
       equipment.push(`<rect x="${-size / 2}" y="${-size / 2}" width="${size}" height="${size}" rx="2" fill="${tint}" fill-opacity=".2" stroke="${tint}" stroke-width="1.3" transform="translate(${px(x)} ${py(y)}) rotate(${rotation})"/>`);
-    } else if (kind === "Unit" && id === "Roach") {
+    } else if (kind === "Unit" && zergDefenders.has(id)) {
       equipment.push(`<circle cx="${px(x)}" cy="${py(y)}" r="3.5" fill="#c69568"/>`);
     } else if (/MineralField|VespeneGeyser|CreepTumor/.test(id)) {
       equipment.push(`<circle cx="${px(x)}" cy="${py(y)}" r="${id === "VespeneGeyser" ? 4 : 2.5}" fill="${id === "CreepTumor" ? "#bd8459" : "#9cc9b6"}" opacity=".72"/>`);

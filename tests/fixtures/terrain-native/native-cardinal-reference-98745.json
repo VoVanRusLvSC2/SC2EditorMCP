@@ -1,0 +1,48 @@
+{
+  "editorBuild": "5.0.17.98745",
+  "archiveSha256": "812c7977567c77e785e21389ce9023fc4d501f0a29fff5a76f29a501cb0048c6",
+  "originalGameJobId": "c47cb62d-2db7-489f-a0fd-f36ab1c43f87",
+  "terrainVersion": 115,
+  "syncHeightVersion": 102,
+  "ramp": {
+    "index": 0,
+    "center": [
+      34,
+      29
+    ],
+    "direction": 3,
+    "levels": [
+      1,
+      2
+    ],
+    "vertices": 35,
+    "sideCapCutouts": 16
+  },
+  "components": [
+    {
+      "file": "t3Terrain.xml",
+      "sha256": "32437fe82d18aa5f5cda0959525b330f652003c99caef0506da05faa779a067c",
+      "gzipBase64": "H4sIAAAAAAACCsWaXW/aSBiF7yPlP4zmKtU2MN/GEk6lphe5aLSrpdr7qRkaC2OyxqTd/fUrG0wwGPIeFGm5wsw5nuP3mRkG7PGnX4ucvYRylS2LhMuB4CwU6XKaFT8Svq5mtyP+6e76alyFsvRZsSeVlt9dXzHG2PgpZD+eqkf/zKosD5NQJfzRlxNfes7WL1WWN2eTaiCaF3t9J47ecDbNFgl3ljnLOFvOZqv6fOKcY5X6PDTpm1f4re7j5EEbu4me5tlsNgnV12xVsWK9SLjcb+9oWJZwwVnhF2F3gfd1m+DD/XMO90+631D6xfO5jup2Ns3KhGvOnrKEK87yZa1keZhVX5cJX9/sX8vHXRXqow+svBGd1lvZaU6TGz0w7QfyI9MDuTv6wH4mnTo9JWrvcBPhIasjCCCCOExwrvlnIroJRCdBWQ+z96+CGkT0KjQZ/t8yfPer8B41sJ0axJ0a6G4A2QmwyKbvzyCmM0jr/kU7Kf7y5e7oIWuOjIpN7CIV292gaVVbfoey7gRuJ+r+hy+hrL74yrO/176osn/D58yvtouO1NEmWds2aVckG0UmisOtMJytKl9MfTl9aJbLhI86F7VZVir90C6m3UwLv5qvdqJv4Ve1LsNj/WFXV21aOkva6GileVX1LWqdM/boZat/S6ioQk0VGqrQUoWOKox6heNht+I9LF5BOHOKRB+GL1lZnQzV4bA1THwxPWtQB4Y/l+n8n7MO3ZPpvvTpPJzvyRz6fDl/M549MH3O646KMK1znnW6w6/lZZGWoQpnTdGB6Q9fhHx11jJ6c7DUqpikkoImkzSZosk0TWZoMkuTOZososloECSNgqJRUDQKikZB0SgoGgVFo6BoFBSNgqJRUDQKmkZB0yhoGgVNo6BpFDSNgqZR0DQKmkZB0ygYGgVDo2BoFAyNgqFRMDQKhkbB0CgYGgVDo2BpFCyNgqVRsDQKlkbB0ihYGgVLo2BpFCyNgqNRcDQKjkbB6fN7zMMN5vd8mc6/9ez4ezaaB9rthnP3h404DtbjkLBDwQ4NOwzssLDDwY4IdoxgR4wTvAA6Tl3i2CXOXeLgJU5e4uglzl7i8CVOX+H01QVzHqevcPoKp69w+gqnr3D6CqevcPoap69x+vqCJR+nr3H6Gqevcfoap69x+hqnb3D6BqdvcPrmgm98nL7B6RucvsHpG5y+welbnL7F6VucvsXp2ws2fDh9i9O3OH2L07c4fYfTdzh9h9N3p+mPhz0/b47u3d6HPN+7pyqa/8zWi9/TdP2chWkz749u6KabtT3mbNb8pmlvKKUvm7tEwxOOSMAOCTsU7NCww8AOCzsc7IhAhxESdqDMjd7wUIBDow4DX4czaB/Oog54XJnYoX3EEewYgamsQMeuVegosVrADnS0WydhB3wdMcrcwXPQKZSH03Aqi1bXOTjVCK2ui9FUkZKwA00VWQ07DOywsMPBDri6dgQ74Oo6ATtIzLePmbX7n/ZZvOHuYbz6sb3h9rm9u+ur/wCN/GGy6ycAAA=="
+    },
+    {
+      "file": "t3HeightMap",
+      "sha256": "0e8b15f1697262134130c46330585f50d907b884211e7fb1ec59d6a499819523",
+      "gzipBase64": "H4sIAAAAAAACCu3avUrDUACG4eqkqyg4uXXSpZODKHSTguCikw4OrnoJbjo6egPuOrrXi9ChP6amegPuck6EiCi0wmkyPIU+F/C9OSSB7O61908bjUb76//zN+h3V+dIkiRJkiRJkiRJkiRJ1tZOZz6Rtp10/14ytVChnvb6j3+owiwrFH6sBZvN4MOms1DNWSj2v2oF37edBRVUUKEu94XD9eBlS4Xqn5G6iZ6UVPC+oIIKKqigggoqqKCCCiqooIIKKqigggp18yz7XRVmX2F5VDpNBd8jTefdoPRiGLyPm5+Pgytvwdd/VuCkHr0EF+LOT9HFuPxtrHAT3VEh8f7PceHrPHgyLissjco6xUmxWAqHWbn/Vlz+IFY4zstGhSqkrpDHqz2LbmQ2r6bCd4sr3zIkSZIkSZL19BPbzWBVJmMAAA=="
+    },
+    {
+      "file": "t3SyncHeightMap",
+      "sha256": "fdf3031b5c72cc1f80f821df9dfb92f96f578f132261c6e09568348afaa2e300",
+      "gzipBase64": "H4sIAAAAAAACCu2Zz2pTURDGv+/YJnOuXRR0obgp/sV/KNW1UHGlqBWX7t36CErxNfooLko0BPow7nTXtNPMhaSQ0CSbnJzvwo/DWVy4M/PNnLlnPr/f2/8KYC+YeLbHmPYYhRBCCCGEEEIIIYQQQojiuGJEMsKM2DKiE2t3jn0q3Af+/YdGHOWE45wwiLV/yX0vp/P3h91yfeBxdDvQJAwXXN1/nYJ14Hr2eA4XhM1ID1sF2n7SJTaMuGHE78ylfDAoVAdXjfhpxHYm/uSEkwp14OfAgRHMxEEm/i/oA68H/UJ14Gfbd6/nvi7hg5J1sBk6SJn4kYl/OSE1I5tqqQfeG307468RXzLxK89vf+k68J7G/XAt8uL6+flQVz2Y7BNH/Z7HNDX16KBlI/rktu+rqR6oT5z8XxiM6aDGeiAdjM6E/hI6UD1QPVA9UD1QPVA9KKkepAvUpgO3eceI28HOFD9Y/C+0dweIlZfc+3u9FdQB447knhFPjXgcfkgz5gu9OecK7f5oxeYLHtMm7gSeG/HWiI9GvDTizox88O/vXJgjzbOuiv1+H3LTiIdhs9v+4SzX3xnxZEYurAsM+3eNeBN27xvxzIhHEa91tr/N6QdGvDbiU+TAKyNuxQzFKpgdtz54MZb7bexZyfzcbb0bfrgfsU+V2D6tH2KF9gshhBBCiPXhFKxb+a1EQgAA"
+    },
+    {
+      "file": "t3SyncCliffLevel",
+      "sha256": "c2eb846fb456740db78dc13116ebaa5c25204a6a59d42cecaf3318c65bc8da1c",
+      "gzipBase64": "H4sIAAAAAAACCu3UsQmAMBCG0X+0gCARHMABLBwjo9tY2ZjW5N3j6q85btm39UxSnn1PAQAAfqZ90B+1X3Pk0p+233eBo/f9H319fX39GfsAAP1ueaXmriAgAAA="
+    },
+    {
+      "file": "t3CellFlags",
+      "sha256": "6fb6bf2201429a7255bf819ac14e4a8411748727722c015e9bf6d83d9eff134c",
+      "gzipBase64": "H4sIAAAAAAACCvNxcw5JY8AEDlDMNApGwSgYBaNgkAJmDEBv/fj5tNWP6V766ifsH9rqx4wx+urHDEH66x/I9Deqf1T/QOsf2PJ/FIyCUTBcAQAomBsoIBAAAA=="
+    }
+  ]
+}

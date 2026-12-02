@@ -19,6 +19,7 @@ import {runCombatCheck} from './combatChecks.js';
 import {runPresentationCheck,readOwnedRecordingMedia} from './presentationChecks.js';
 import {runRouteCheck} from './routeChecks.js';
 import {runCounterattack} from './counterattack.js';
+import {inspectVictoryFrames} from './visualVictory.js';
 import {preparePadProbe} from './padPreparation.js';
 import {observePadQueries} from './padChecks.js';
 import {planQuality,qualityPlanSchema} from './qualityPlan.js';
@@ -322,10 +323,36 @@ export class ProjectTestWorkspace {
     if(m.game.capture){this.checkCancel(j);j.phase='capture';const r=await runtime.game.call('game.capture',{include_ui:true});const png=r.content.find(c=>c.type==='image');if(png?.type==='image'){const b=Buffer.from(png.data,'base64');await fs.writeFile(path.join(j.directory,'Game.png'),b);j.checks.push({id:'game.capture',status:responseState(r),required:false,evidence:{file:path.join(j.directory,'Game.png'),sha256:digest(b),visualReview:'not_checked'}});}else j.checks.push({id:'game.capture',status:'inconclusive',required:false,reason:'No native image returned'});}
     if(m.game.counterattack){
      j.phase='counterattack';
-     j.checks.push(...await runCounterattack(m.game.counterattack,{
+     const counterattack=await runCounterattack(m.game.counterattack,{
       call:(method,args)=>runtime!.game.call(method,args),checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,
       record:async(name,result)=>{const stem='counterattack_'+name;await this.record(j,stem,result);return path.join(j.directory,stem+'.json');},
-     }));
+      capture:async()=>{
+       const frame=await runtime!.game.call('game.capture',{include_ui:true}),png=frame.content.find(c=>c.type==='image');
+       const bytes=png?.type==='image'&&png.mimeType==='image/png'?Buffer.from(png.data,'base64'):undefined;
+       if(responseState(frame)!=='passed'||!bytes||bytes.length>6*1024*1024||!bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return;
+       const file=path.join(j.directory,'CounterattackResult.png'),sha256=digest(bytes);
+       await fs.writeFile(file,bytes);
+       j.checks.push({id:'counterattack:result_frame',status:'passed',required:false,evidence:{file,sha256,visualReview:'not_checked'}});
+       return {file,sha256};
+      },
+     });
+     const victory=counterattack.find(check=>check.id==='counterattack:victory'&&check.status==='inconclusive');
+     const before=j.checks.find(check=>check.id==='game.capture'&&check.status==='passed')?.evidence;
+     const after=j.checks.find(check=>check.id==='counterattack:result_frame'&&check.status==='passed')?.evidence;
+     if(victory&&m.game.counterattack.victoryText&&before&&after&&
+      typeof before.file==='string'&&typeof before.sha256==='string'&&
+      typeof after.file==='string'&&typeof after.sha256==='string'){
+      try{
+       const visual=await inspectVictoryFrames(j.directory,m.game.counterattack.victoryText,
+        {file:before.file,sha256:before.sha256},{file:after.file,sha256:after.sha256});
+       if(visual){
+        await this.record(j,'counterattack_victory_visual',visual);
+        victory.evidence={...victory.evidence,visualReceipt:path.join(j.directory,'counterattack_victory_visual.json')};
+        if(visual.confirmed){victory.status='passed';victory.reason=undefined;}
+       }
+      }catch(error){victory.evidence={...victory.evidence,visualError:String(error).slice(0,512)};}
+     }
+     j.checks.push(...counterattack);
     }
    }
   }catch(e){const reason=e instanceof Error?e.message:String(e);if(reason!=='TEST_CANCEL_REQUESTED')j.checks.push({id:j.phase||'runner',status:'failed',required:true,reason});}

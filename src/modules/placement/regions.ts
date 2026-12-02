@@ -158,7 +158,7 @@ function renderShape(input: z.output<typeof shape>, map: MapInfoDocument) {
     throw Error("REGION_INVALID_RECTANGLE_OR_BOUNDS");
   return (
     '<shape type="rect"><quad value="' +
-    [input.minX, input.maxX, input.minY, input.maxY].map(number).join(",") +
+    [input.minX, input.minY, input.maxX, input.maxY].map(number).join(",") +
     '"/></shape>'
   );
 }

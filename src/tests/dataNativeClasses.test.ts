@@ -14,11 +14,26 @@ const file='Base.SC2Data/GameData/WeaponData.xml',code='DATA_NATIVE_CLASS_INSTAN
 const validation=(source:string)=>validateDataDocuments(file,[{file,layer:'workspace',document:new DataDocument(source,file)}]);
 
 test('static class decisions match the exact six original Editor load controls',async()=>{
- const fixture=JSON.parse(await fs.readFile(new URL('../../src/tests/fixtures/native-class-load-controls.json',import.meta.url),'utf8')) as {editorBuild:string;cases:Array<{name:string;catalogXml:string;catalogSha256:string;nativeLoadVerified:boolean;nativeValidationPassed:boolean}>};
- assert.equal(fixture.editorBuild,'5.0.17.98310');assert.equal(fixture.cases.length,6);
+ const fixture=JSON.parse(await fs.readFile(new URL('../../tests/fixtures/data/native-class-load-controls-98745.json',import.meta.url),'utf8')) as {
+  editorBuild:string;
+  editorSha256:string;
+  cases:Array<{name:string;catalog:string;catalogXml:string;catalogSha256:string;nativeReportSha256:string;nativeLoadVerified:boolean;nativeValidationPassed:boolean;nativeDiagnostic?:string}>;
+ };
+ assert.equal(fixture.editorBuild,'5.0.17.98745');
+ assert.match(fixture.editorSha256,/^[a-f0-9]{64}$/);
+ assert.deepEqual(fixture.cases.map(item=>item.name),[
+  'weapon_ordinary','weapon_default','weapon_concrete','effect_ordinary','effect_default','effect_concrete',
+ ]);
  for(const item of fixture.cases){
-  assert.equal(createHash('sha256').update(item.catalogXml).digest('hex'),item.catalogSha256,item.name);assert.equal(item.nativeLoadVerified,true);
-  const checked=validation(item.catalogXml);assert.equal(checked.valid,item.nativeValidationPassed,item.name);
+  const expectedCatalog=item.name.startsWith('weapon_')?file:'Base.SC2Data/GameData/EffectData.xml';
+  assert.equal(item.catalog,expectedCatalog,item.name);
+  assert.equal(createHash('sha256').update(item.catalogXml).digest('hex'),item.catalogSha256,item.name);
+  assert.match(item.nativeReportSha256,/^[a-f0-9]{64}$/,item.name);
+  assert.equal(item.nativeLoadVerified,true,item.name);
+  assert.equal(item.nativeValidationPassed,item.name!=='weapon_ordinary',item.name);
+  if(!item.nativeValidationPassed)assert.equal(item.nativeDiagnostic,'Unable to create entry with abstract scope CWeapon');
+  const checked=validateDataDocuments(item.catalog,[{file:item.catalog,layer:'workspace',document:new DataDocument(item.catalogXml,item.catalog)}]);
+  assert.equal(checked.valid,item.nativeValidationPassed,item.name);
   assert.equal(checked.diagnostics.some(d=>d.code===code),!item.nativeValidationPassed,item.name);
  }
 });

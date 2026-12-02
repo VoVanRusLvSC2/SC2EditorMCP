@@ -2,12 +2,12 @@ import {editNativeGeometry,type NativeGeometryCoverage} from './nativeGeometry.j
 import {MAX_NATIVE_CLIFF_LEVEL} from './cliffProfile.js';
 import { TERRAIN_CLIFF_HOLE_BIT, TerrainVisibility } from "./visibility.js";
 import {repairLegacyTerrainLoadContract} from './loadContract.js';
-import type { HeightSetResult, TerrainArea, TerrainIssue, TerrainOperation } from "./types.js";
+import type { Brush, HeightSetResult, Point2, TerrainArea, TerrainIssue, TerrainOperation } from "./types.js";
 import { componentListWithGameData, gameDataIndexWithCatalog } from "../data/catalogRegistration.js";
 import { LightingCatalog } from "./lighting.js";
 import { lightingMapFile, paintLightingMap } from "./lightingMap.js";
 import { WaterCatalog } from "./waterCatalog.js";
-import { areaBounds, areaWeight, valueNoise } from "./geometry.js";
+import { areaBounds, areaDistance, areaWeight, valueNoise } from "./geometry.js";
 import { materialPatternWeight, selectTerrainMaterial } from "./materialPattern.js";
 import { copyTextureRegion } from "./textureCopy.js";
 import { generateFoliage, paintFoliage } from "./foliage.js";
@@ -178,16 +178,20 @@ function unionBounds(
     : next;
 }
 function operationWeight(
-  op: {
-    area: TerrainArea;
-    strength?: number;
-    edgeBlend?: number;
-    protectedAreas?: TerrainArea[];
-  },
-  p: { x: number; y: number },
+  op: Brush & { area: TerrainArea },
+  p: Point2,
 ): number {
-  if (op.protectedAreas?.some((a) => areaWeight(a, p) > 0)) return 0;
-  return areaWeight(op.area, p, op.edgeBlend ?? 0) * (op.strength ?? 1);
+  const weight = areaWeight(op.area, p, op.edgeBlend ?? 0) * (op.strength ?? 1);
+  if (!weight || !op.protectedAreas?.length) return weight;
+  const blend = op.protectedEdgeBlend ?? 0;
+  let distance = Infinity;
+  for (const area of op.protectedAreas) {
+    distance = Math.min(distance, -areaDistance(area, p));
+    if (distance <= 0) return 0;
+  }
+  if (distance >= blend) return weight;
+  const t = distance / blend;
+  return weight * t * t * (3 - 2 * t);
 }
 function median(values: number[]): number {
   if (!values.length) throw new Error("EMPTY_TERRAIN_AREA");

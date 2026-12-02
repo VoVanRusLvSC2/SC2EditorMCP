@@ -1,4 +1,5 @@
 import type {
+  Brush,
   Point2,
   TerrainArea,
   TerrainOperation,
@@ -74,7 +75,7 @@ export const TERRAIN_STYLES: Record<
       "Level platform surfaces; native holes and boundaries are preserved",
   },
 };
-export interface GenerateArgs {
+export interface GenerateArgs extends Omit<Brush, "strength"> {
   directory?: string;
   area: TerrainArea;
   style: TerrainStyle;
@@ -84,9 +85,7 @@ export interface GenerateArgs {
   seed?: number;
   relief?: number;
   wavelength?: number;
-  edgeBlend?: number;
   materials?: { base?: string; rock?: string;patches?:TerrainMaterialPatch[] };
-  protectedAreas?: TerrainArea[];
 }
 export function generateRecipe(
   args: GenerateArgs,
@@ -97,6 +96,7 @@ export function generateRecipe(
       area: args.area,
       edgeBlend: args.edgeBlend ?? 3,
       protectedAreas: args.protectedAreas,
+      ...(args.protectedEdgeBlend !== undefined && { protectedEdgeBlend: args.protectedEdgeBlend }),
     };
   const operations: TerrainOperation[] = [];
   if(args.heightMode==='preserve'&&args.baseHeight!==undefined)throw Error('TERRAIN_PRESERVE_HEIGHT_BASE_CONFLICT: omit baseHeight when retaining existing heights');

@@ -1,4 +1,4 @@
-/* global document, fetch, clearTimeout, setTimeout, URLSearchParams, Option */
+/* global document, fetch, clearTimeout, setTimeout, URLSearchParams, Option, sessionStorage */
 
 const state = {
   files: [],
@@ -18,7 +18,10 @@ const state = {
   aiReviewed: null,
   terrainPlanId: null,
   terrainTransactionId: null,
+  terrainHistoryGroups: new Set(),
   terrainDoodadPlanId: null,
+  mode: "ui",
+  historyBusy: false,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -269,11 +272,123 @@ function renderBuilderDrafts() {
 }
 
 function switchMode(mode) {
+  state.mode = mode;
   for (const [name, panel, button] of [["ui", "uiWorkspace", "uiModeButton"], ["browse", "browsePlacementWorkspace", "browseModeButton"], ["ai", "aiWorkspace", "aiModeButton"], ["terrain", "terrainWorkspace", "terrainModeButton"]]) {
     $(panel).classList.toggle("hidden", mode !== name);
     $(button).classList.toggle("active", mode === name);
   }
   ["validateButton", "diffButton", "discardButton", "saveButton"].forEach((id) => $(id).classList.toggle("hidden", mode !== "ui"));
+}
+
+const projectHistoryKey = "sc2mcp.projectHistory";
+let projectHistory;
+
+function saveProjectHistory(cursor) {
+  projectHistory = cursor;
+  try { sessionStorage.setItem(projectHistoryKey, JSON.stringify(cursor)); }
+  catch { /* Keep the same cursor in memory for this tab. */ }
+}
+
+function historyCursor(root, snapshot) {
+  if (!projectHistory) {
+    try { projectHistory = JSON.parse(sessionStorage.getItem(projectHistoryKey)); }
+    catch { /* The in-memory cursor also works when storage is disabled. */ }
+  }
+  const previous = projectHistory?.root === root &&
+    Array.isArray(projectHistory.undone) && Array.isArray(projectHistory.abandoned) ? projectHistory : null;
+  if (previous?.snapshot === snapshot) return previous;
+  const cursor = { root, snapshot, undone: [], abandoned: previous ? [...previous.abandoned, ...previous.undone] : [] };
+  saveProjectHistory(cursor);
+  return cursor;
+}
+
+async function restoreHistoryViews(result) {
+  const { files, removedBinaryGroups = [], restoredBinaryGroups = [] } = result;
+  const removedActive = removedBinaryGroups.some(group => group.transactionId === state.terrainTransactionId);
+  if (removedActive) state.terrainTransactionId = null;
+  const restored = restoredBinaryGroups.find(group => state.terrainHistoryGroups.has(group.transactionId));
+  if (restored) state.terrainTransactionId = restored.transactionId;
+  $("terrainSaveButton").disabled = !state.terrainTransactionId;
+  $("terrainRollbackButton").disabled = !state.terrainTransactionId;
+  const file = state.layout?.file;
+  const frame = state.selected?.frame.path;
+  await loadFiles();
+  if (file && files.includes(file)) {
+    if (state.files.includes(file)) {
+      await loadLayout(file);
+      if (frame && state.layout.frames.some((item) => item.path === frame)) await loadFrame(frame);
+    } else {
+      state.layout = null;
+      state.selected = null;
+      $("currentFile").textContent = "No layout selected";
+      $("draftBadge").classList.add("hidden");
+      $("sourceCode").textContent = "";
+      $("attachContainerButton").disabled = true;
+      renderFiles();
+      renderFrames();
+      renderInspector();
+    }
+  }
+  if (!state.terrainTransactionId || removedActive || restored) {
+    state.terrainPlanId = null;
+    state.terrainDoodadPlanId = null;
+    $("terrainStageButton").disabled = true;
+    $("terrainDoodadApplyButton").disabled = true;
+    if (state.mode === "terrain" && !$("terrainPreviewImage").classList.contains("hidden")) await terrainPreview();
+  }
+  if (state.mode === "ai") {
+    state.aiReviewed = null;
+    $("aiApplyButton").disabled = true;
+    await loadAi();
+  }
+}
+
+async function applyProjectHistory(direction, parameters) {
+  const result = await api(`/api/history/${direction}`, { method: "POST", body: JSON.stringify(parameters) });
+  const verb = direction === "undo" ? "Undid" : "Redid";
+  const kind = result.mode === "draft" ? "staged change" : "project save";
+  setOutput("activity", result, "success");
+  showToast(`${verb} ${kind} · ${result.files.length} file${result.files.length === 1 ? "" : "s"}`);
+  return result;
+}
+
+async function stepProjectHistory(direction) {
+  if (state.historyBusy) return;
+  state.historyBusy = true;
+  const buttons = [$("undoProjectButton"), $("redoProjectButton")];
+  for (const button of buttons) button.disabled = true;
+  try {
+    const drafts = await api("/api/history/drafts");
+    if (direction === "undo" && drafts.undo) {
+      await restoreHistoryViews(await applyProjectHistory(direction, { mode: "draft", revisionId: drafts.undo.revisionId }));
+      return;
+    }
+    let page = await api("/api/history");
+    const snapshot = page.snapshot;
+    const cursor = historyCursor(page.root, snapshot);
+    const { undone, abandoned } = cursor;
+    let revisionId = direction === "redo" ? undone.at(-1) : undefined;
+    if (direction === "undo") {
+      const skip = new Set([...undone, ...abandoned]);
+      for (;;) {
+        revisionId = page.revisions.find((row) => !row.archivePaths && !skip.has(row.revisionId))?.revisionId;
+        if (revisionId || page.nextOffset === null) break;
+        page = await api(`/api/history?offset=${page.nextOffset}`);
+        if (page.snapshot !== snapshot) throw new Error("Project history changed. Try again.");
+      }
+    }
+    if (!revisionId && direction === "redo" && drafts.redo) {
+      await restoreHistoryViews(await applyProjectHistory(direction, { mode: "draft", revisionId: drafts.redo.revisionId }));
+      return;
+    }
+    if (!revisionId) return showToast(direction === "undo" ? "No project change to undo" : "No project change to redo");
+    const result = await applyProjectHistory(direction, { revisionId, expectedSnapshot: snapshot });
+    saveProjectHistory({ ...cursor, undone: direction === "undo" ? [...undone, revisionId] : undone.slice(0, -1) });
+    await restoreHistoryViews(result);
+  } finally {
+    state.historyBusy = false;
+    for (const button of buttons) button.disabled = false;
+  }
 }
 
 async function terrainPreview() {
@@ -353,11 +468,17 @@ function bindTerrainEvents() {
   $("terrainStageButton").addEventListener("click", async () => { try {
     const result = await api("/api/terrain/apply", {method:"POST",body:JSON.stringify({planId:state.terrainPlanId,dryRun:false,stage:true})});
     if (!result.accepted) throw new Error("Terrain plan was rejected.");
-    state.terrainTransactionId = result.transaction.transactionId; $("terrainOutput").textContent = JSON.stringify(result,null,2);
+    state.terrainTransactionId = result.transaction.transactionId;
+    if (state.terrainTransactionId) {
+      state.terrainHistoryGroups.add(state.terrainTransactionId);
+      if (state.terrainHistoryGroups.size > 24) state.terrainHistoryGroups.delete(state.terrainHistoryGroups.values().next().value);
+    }
+    $("terrainOutput").textContent = JSON.stringify(result,null,2);
     $("terrainStageButton").disabled = true; $("terrainSaveButton").disabled = !state.terrainTransactionId; $("terrainRollbackButton").disabled = !state.terrainTransactionId;
   } catch (error) { handleError(error); } });
   for (const [button,endpoint] of [["terrainSaveButton","save"],["terrainRollbackButton","rollback"]]) $(button).addEventListener("click", async () => { try {
     const result = await api(`/api/terrain/${endpoint}`, {method:"POST",body:JSON.stringify({transactionId:state.terrainTransactionId,dryRun:false})});
+    state.terrainHistoryGroups.delete(state.terrainTransactionId);
     state.terrainTransactionId = null; state.terrainPlanId = null; $("terrainOutput").textContent = JSON.stringify(result,null,2); $("terrainSaveButton").disabled = true; $("terrainRollbackButton").disabled = true; await terrainPreview();
   } catch (error) { handleError(error); } });
 }
@@ -562,6 +683,19 @@ async function reviewDiff() {
 }
 
 function bindEvents() {
+  $("undoProjectButton").addEventListener("click", () => stepProjectHistory("undo").catch(handleError));
+  $("redoProjectButton").addEventListener("click", () => stepProjectHistory("redo").catch(handleError));
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey)) return;
+    const target = event.target;
+    if (target?.isContentEditable || target?.closest?.("input, textarea, select")) return;
+    const key = event.code || event.key.toLowerCase();
+    const z = key === "KeyZ" || key === "z";
+    const y = key === "KeyY" || key === "y";
+    if (!z && !y) return;
+    event.preventDefault();
+    stepProjectHistory(y || event.shiftKey ? "redo" : "undo").catch(handleError);
+  });
   $("uiModeButton").addEventListener("click", () => switchMode("ui"));
   $("browseModeButton").addEventListener("click", () => switchMode("browse"));
   $("terrainModeButton").addEventListener("click", () => switchMode("terrain"));

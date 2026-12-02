@@ -82,8 +82,9 @@ in the visible Editor's Data module; no additional Editor is launched.
    transition is allowed; replacing the document is refused.
 4. `status=applied` requires fresh native value readback. The result includes
    `before`, `after`, `documentDirty` and `archiveUnchanged`. Save normally in
-   Editor when desired, or explicitly use `live.document.status/save`. No global
-   Undo or Discard command is exposed.
+   Editor when desired, or explicitly use `live.document.status/save`. The
+   selected module owns its native Undo history. See the supported builds in
+   [Editor Live history](EDITOR_LIVE.md#undo-and-redo-in-the-open-document).
 
 Supported fields on existing map-local **Unit** objects are `LifeMax`, `LifeStart`,
 `ShieldsMax`, `ShieldsStart`, `EnergyMax`, `EnergyStart`, `Speed` and `LifeArmor`.

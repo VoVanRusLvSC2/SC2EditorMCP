@@ -12,6 +12,8 @@ export const guiValueSchema:z.ZodType<GuiValue>=z.lazy(()=>z.discriminatedUnion(
  z.object({kind:z.literal('presetBits'),preset:name,values:z.array(name).max(32),library:z.string().max(128).optional()}).strict(),
  z.object({kind:z.literal('gamelink'),domain:name,id:name}).strict(),
  z.object({kind:z.literal('unit'),objectId:z.number().int().min(1).max(0xffffffff)}).strict(),
+ z.object({kind:z.literal('point'),objectId:z.number().int().min(1).max(0x7fffffff)}).strict(),
+ z.object({kind:z.literal('region'),regionId:z.number().int().min(1).max(0x7fffffff)}).strict(),
  z.object({kind:z.literal('trigger'),id:name.optional(),name:name.optional(),library:z.string().max(128).optional()}).strict().refine(v=>!!v.id||!!v.name,'Trigger ID or name required'),
  z.object({kind:z.literal('text'),value:z.string().max(16384),translations:translations.optional()}).strict(),
  z.object({kind:z.literal('nativeCall'),function:name}).strict(),

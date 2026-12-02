@@ -140,8 +140,10 @@ export function projectCoverage(project: Project) {
         "Prepared journal restores interrupted groups on startup/next mutation; committed groups are retained; handled failures compensate",
       persistentRecoveryJournal: true,
       crossProcessWriteLock: true,
+      savedHistory: "Durable exact text and binary component revisions",
+      draftHistory: "Process-local Undo and Redo of staged text and binary groups",
       limitations: [
-        "Commit undo and drafts remain process-local; recovery journal is for interrupted commits",
+        "Current draft history uses bounded process memory; packed open archives use Editor Live history",
         "Lock requires local filesystem hardlinks; death during stale-lock reclamation leaves an inspectable marker and blocks writes",
         "Directory enumeration and untracked adapter/binary reads are not universally pinned; Map metadata/export pins its full manifest",
         "Filesystem checks do not provide protection against a hostile concurrent symlink swap; power-loss certification has not been performed",

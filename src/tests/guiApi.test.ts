@@ -67,6 +67,34 @@ test("GUI API reads schema-aware frames and stages minimal property edits", asyn
   assert.match(await fs.readFile(path.join(root, `${file}.sc2uimcp.bak`), "utf8"), /Width val="100"/);
 });
 
+test("Workbench and MCP share exact project revisions and refuse a stale history snapshot", async () => {
+  const { root, file, schema, workspace } = await fixture();
+  const request = (method: string, pathname: string, body?: unknown) =>
+    dispatchGuiApi(workspace, schema, { method, pathname, body });
+  const seed = await request("GET", "/api/history");
+  const initial = seed.body as Awaited<ReturnType<Workspace["history"]["list"]>>;
+  const mcpWorkspace = new Workspace(root, schema);
+  const extra = "Base.SC2Data/GameData/Fixture.xml";
+  await mcpWorkspace.applyRawTransaction([file, extra], () => new Map([
+    [file, source.replace('val="100"', 'val="210"')], [extra, "<Catalog/>"],
+  ]), { stage: false, dryRun: false });
+  const current = (await request("GET", "/api/history")).body as Awaited<ReturnType<Workspace["history"]["list"]>>;
+  const { revisionId } = current.revisions[0]!;
+  assert.notEqual(current.snapshot, initial.snapshot);
+  const command = { revisionId, expectedSnapshot: current.snapshot };
+  const stale = await request("POST", "/api/history/undo", { ...command, expectedSnapshot: initial.snapshot });
+  assert.equal(stale.status, 400);
+  assert.match((stale.body as { error: string }).error, /WORKSPACE_HISTORY_CHANGED/);
+  const undone = await request("POST", "/api/history/undo", command);
+  assert.equal(undone.status, 200);
+  assert.equal(await fs.readFile(path.join(root, file), "utf8"), source);
+  await assert.rejects(fs.stat(path.join(root, extra)), { code: "ENOENT" });
+  const redone = await request("POST", "/api/history/redo", command);
+  assert.equal(redone.status, 200);
+  assert.match(await fs.readFile(path.join(root, file), "utf8"), /val="210"/);
+  assert.equal(await fs.readFile(path.join(root, extra), "utf8"), "<Catalog/>");
+});
+
 test("GUI API blocks locked frames by default and supports typed staged child creation", async () => {
   const { file, schema, workspace } = await fixture();
   const locked = await dispatchGuiApi(workspace, schema, {

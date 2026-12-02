@@ -38,6 +38,29 @@ async function fixture(t: test.TestContext) {
  return { root, install, workspaceRoot, backend, casc, mounted, unmounted };
 }
 
+test("CASC trigger preparation tracks the expanded mount manifest", async (t) => {
+  const f = await fixture(t);
+  const pkg = "mods/core.sc2mod";
+  await f.casc.mount([pkg], ["catalogs"], [], 12);
+  const workspace = new Workspace(f.workspaceRoot);
+  const tracked = new CascWorkspace(f.workspaceRoot, {
+    install: f.install,
+    cacheRoot: f.casc.cacheRoot,
+    backendFactory: () => f.backend,
+    trackingWorkspace: workspace,
+  });
+  t.after(() => tracked.close());
+  await workspace.withReadSet(async () => {
+    const expanded = await tracked.ensurePackage(pkg, ["catalogs", "triggers"], []);
+    assert.equal(expanded.cacheHit, false);
+    assert.deepEqual(await tracked.restoreMounts(), [expanded.root]);
+    await workspace.applyRawTransaction(
+      ["output.txt"], () => new Map([["output.txt", "candidate"]]), { dryRun: false, stage: true },
+    );
+  });
+  assert.deepEqual(workspace.draftFiles(), ["output.txt"]);
+});
+
 for (const change of ["view", "manifest", "added", "removed", "build"] as const) {
   test(`prepared CASC restore still guards ${change} changes before publication`, async (t) => {
     const f = await fixture(t);

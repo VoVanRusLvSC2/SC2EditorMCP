@@ -80,7 +80,8 @@ are available in the placement module and through `modkit.batch`.
     {"op":"delete","id":2}
 
 The writer preserves IDs and unrelated XML. Geometry edits require one plain
-circle or rectangle. It checks bounds against v39 MapInfo and couples the
+circle or rectangle. The original Editor stores rectangles in
+`minX,minY,maxX,maxY` order. The writer checks bounds against v39 MapInfo and couples the
 Regions XML, version and manifest registration. Deletion preserves unrelated XML
 and rejects literal `RegionFromId` and `RegionFromName` references in the
 document's script and triggers. Review library, GUI graph and dynamically
@@ -88,6 +89,29 @@ computed uses before deleting a region. Dry run is the default.
 To save the checked update directly set `dryRun=false` and `stage=false`.
 For staged changes use `modkit.save`. Native load and trigger use are separate
 checks.
+
+Typed GUI plans can bind `{ "kind": "point", "objectId": 42 }` from Objects
+and `{ "kind": "region", "regionId": 8 }` from Regions. The source component
+revisions are checked again at apply and save. Use the same-file refresh
+workflow to prepare and compile linked markers, regions and GUI triggers in
+one current map.
+
+On Editor 5.0.17.98745, `live.placement.region_rectangle` and
+`live.placement.region_circle` inspect an existing uniquely named region in the
+original Region Properties dialog. The region must contain one positive shape
+matching the tool. A circle edit takes `patch.geometry` with `x`, `y` and
+`radius` in half-unit increments. Use the clean current archive SHA-256 from
+`live.document.status` and call `live.document.save` separately. Native Edit
+history applies to the open change. Saved-revision history restores the entire
+archive and keeps the original map path.
+
+For native creation on 98745, use the `sourceSha256` and `fingerprint` from
+`live.placement.regions` with `live.placement.region_create` in the same
+open map. Pass the hash as `expectedSha256` and the list fingerprint as
+`expectedFingerprint`. The shape uses the same center, radius, or bounds
+values as the live editors. A diamond takes `type: "diamond"`, `x`, `y`,
+`width`, and `height`. The original layer chooses the new name and ID.
+Save to persist the full group and retain exact archived Undo and Redo.
 
 ## Placement safety contract
 

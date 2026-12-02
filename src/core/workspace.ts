@@ -5,6 +5,8 @@ import { createHash } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { BinaryTransactions } from "./binaryTransactions.js";
 import { internalWorkspaceDirectory } from "./discoveryPaths.js";
+import { WorkspaceFileHistory } from "./workspaceFileHistory.js";
+import { WorkspaceDraftHistory } from "./workspaceDraftHistory.js";
 import { recoverFileJournals } from "./recoveryJournal.js";
 import { TransactionQueue, readSnapshot, decodeUtf8, assertSnapshots, changedSnapshot, commitFiles, type FileSnapshot } from "./fileTransactions.js";
 import { LayoutDocument } from "./layoutDocument.js";
@@ -43,6 +45,15 @@ export interface RawTransactionOptions {
   backupSuffix?: string; requireMissing?: boolean | string[]; requireExisting?: boolean; accept?: () => boolean;
 }
 interface DirectoryRead {directory:string;entries:string[];accept:(entry:import('node:fs').Dirent)=>boolean}
+interface TextDraftState {
+  text: string;
+  creates: boolean;
+  base: FileSnapshot;
+  group: Set<string>;
+  reads: Map<string, FileSnapshot>;
+  directories: Map<string, DirectoryRead>;
+  effective: Map<string, string>;
+}
 type ReadSet = Map<string, FileSnapshot> & { effective: Map<string, string>;directories:Map<string,DirectoryRead> };
 export interface WorkspaceReadMemo {readonly kind:'workspace-read-memo'}
 
@@ -122,12 +133,28 @@ export class Workspace {
     }
     this.mergeReads(reads);return true;
   }
-  readMemoFingerprint(memo:WorkspaceReadMemo,identities:ReadonlyMap<string,string>=new Map()):string{
+  readMemoFingerprint(memo:WorkspaceReadMemo,identities:ReadonlyMap<string,string>=new Map(),relativeToWorkspace=false):string{
     const reads=this.readMemos.get(memo);if(!reads)throw Error('FOREIGN_READ_MEMO');const hash=createHash('sha256');
-    const seen=new Map<string,string>(),identity=(file:string)=>{const key=identities.get(file)??file,previous=seen.get(key);if(previous!==undefined&&previous!==file)throw Error('READ_MEMO_IDENTITY_COLLISION');seen.set(key,file);return key;};
+    const workspaceIdentity = (file: string) => {
+      if (!relativeToWorkspace || !path.isAbsolute(file)) return file;
+      const relative = path.relative(this.root, file);
+      if (relative === ".." || relative.startsWith(".." + path.sep) || path.isAbsolute(relative))
+        return file;
+      return "@sc2mcp/target/" + relative.replaceAll("\\", "/");
+    };
+    const seen = new Map<string, string>();
+    const identity = (file: string, fallback = workspaceIdentity(file)) => {
+      const key = identities.get(file) ?? fallback, previous = seen.get(key);
+      if (previous !== undefined && previous !== file) throw Error("READ_MEMO_IDENTITY_COLLISION");
+      seen.set(key, file);
+      return key;
+    };
     for(const [file,snapshot]of [...reads].map(([file,value])=>[identity(file),value] as const).sort(([a],[b])=>a.localeCompare(b)))hash.update(JSON.stringify([file,snapshot.exists,createHash('sha256').update(snapshot.bytes).digest('hex')]));
     for(const [file,text]of [...reads.effective].map(([file,value])=>[identity(file),value] as const).sort(([a],[b])=>a.localeCompare(b)))hash.update(JSON.stringify([file,sha256(text)]));
-    for(const [key,directory]of [...reads.directories].map(([key,value])=>[identity(key),value] as const).sort(([a],[b])=>a.localeCompare(b)))hash.update(JSON.stringify([key,directory.entries]));
+    for (const [key, directory] of [...reads.directories].map(([key, value]) => {
+      const [, scope] = JSON.parse(key) as [string, string];
+      return [identity(key, JSON.stringify([workspaceIdentity(value.directory), scope])), value] as const;
+    }).sort(([a], [b]) => a.localeCompare(b))) hash.update(JSON.stringify([key, directory.entries]));
     return hash.digest('hex');
   }
   private captureRead(absolute: string, snapshot: FileSnapshot) {
@@ -167,13 +194,50 @@ export class Workspace {
   private assertCompleteGroup(keys: string[]) {
     for (const key of keys) if ([...(this.draftGroups.get(key) ?? [])].some(file => !keys.includes(file))) throw new Error("PARTIAL_TEXT_TRANSACTION: save/discard the full staged group first");
   }
+  private captureDrafts(keys: string[]) {
+    const state = new Map<string, TextDraftState>();
+    for (const key of keys) {
+      const text = this.drafts.get(key);
+      if (text === undefined) continue;
+      state.set(key, { text, creates: this.draftCreates.has(key), base: this.draftBases.get(key)!,
+        group: this.draftGroups.get(key)!, reads: this.draftReadSets.get(key)!,
+        directories: this.draftDirectories.get(key)!, effective: this.draftEffectiveReads.get(key)! });
+    }
+    return state;
+  }
+  private restoreDrafts(keys: string[], expected: Map<string, TextDraftState>, target: Map<string, TextDraftState>) {
+    this.binary.assertNoDraft(keys);
+    for (const key of keys)
+      if (this.drafts.get(key) !== expected.get(key)?.text || this.draftGroups.get(key) !== expected.get(key)?.group)
+        throw Error("WORKSPACE_DRAFT_HISTORY_STALE: " + key);
+    for (const key of keys) {
+      this.clearDraft(key);
+      const row = target.get(key);
+      if (!row) continue;
+      this.drafts.set(key, row.text);
+      if (row.creates) this.draftCreates.add(key);
+      this.draftBases.set(key, row.base);
+      this.draftGroups.set(key, row.group);
+      this.draftReadSets.set(key, row.reads);
+      this.draftDirectories.set(key, row.directories);
+      this.draftEffectiveReads.set(key, row.effective);
+    }
+    return {};
+  }
 
 
   constructor(root: string, readonly schema?: SchemaRegistry) {
     this.root = path.resolve(root);
     this.transactions = new TransactionQueue(this.root,() => recoverFileJournals(this.root,file => this.resolveUserPath(file)));
-    this.binary = new BinaryTransactions(this.root, file => this.resolveUserPath(file), file => this.drafts.get(file), file => { this.clearDraft(file); }, this.transactions, files => { this.assertCompleteGroup(files); for (const file of files) if (this.drafts.has(file)) throw new Error(`TEXT_TRANSACTION_STAGED: ${file}; save/discard before binary editing`); });
+    this.draftHistory = new WorkspaceDraftHistory(this.transactions);
+    this.binary = new BinaryTransactions(this.root, file => this.resolveUserPath(file), file => this.drafts.get(file), file => { this.clearDraft(file); }, this.transactions, files => { this.assertCompleteGroup(files); for (const file of files) if (this.drafts.has(file)) throw new Error(`TEXT_TRANSACTION_STAGED: ${file}; save/discard before binary editing`); }, this.draftHistory);
+    this.history = new WorkspaceFileHistory(this.root, file => this.resolveUserPath(file), this.transactions, files => {
+      this.binary.assertNoDraft(files);
+      for (const file of files) if (this.drafts.has(file)) throw Error(`TEXT_TRANSACTION_STAGED: ${file}`);
+    });
   }
+  readonly history: WorkspaceFileHistory;
+  readonly draftHistory: WorkspaceDraftHistory;
   recover() { return this.transactions.run(async () => ({ checked:true })); }
 
   resolveUserPath(file: string): string {
@@ -346,6 +410,7 @@ export class Workspace {
       await assertSnapshots(file => this.resolveUserPath(file), disk); await verify(); guard();
       if (!dryRun && accepted && (changed.length || (!stage && keys.some(key => this.drafts.has(key))))) {
         if (stage) {
+          const before = this.captureDrafts(keys);
           const group = new Set(keys);
           const dependencies = dependencyReads(), effective = effectiveDependencies();
           for (const key of changed) if(!disk.get(key)!.exists)this.draftCreates.add(key);
@@ -353,9 +418,17 @@ export class Workspace {
           for (const key of keys) {this.draftReadSets.set(key, dependencies);this.draftDirectories.set(key,directoryDependencies());}
           for (const key of keys) this.draftEffectiveReads.set(key, effective);
           this.draftRevision++;
+          const after = this.captureDrafts(keys);
+          const rows = [...before.values(), ...after.values()];
+          const retainedBytes = rows.reduce((sum, row) => sum + row.text.length * 2 + row.base.bytes.length, 0);
+          this.draftHistory.record({ files: keys, kind: "text", retainedBytes,
+            verify: () => assertSnapshots(file => this.resolveUserPath(file), disk),
+            restore: direction => direction === "undo" ? this.restoreDrafts(keys, after, before) : this.restoreDrafts(keys, before, after),
+          });
         } else {
-          await commitFiles(file => this.resolveUserPath(file), disk, new Map(changed.map(key => [key, Buffer.from(next.get(key)!)])), { backup: options.backup, backupSuffix: options.backupSuffix, guard, verify,journalRoot:this.root });
+          await commitFiles(file => this.resolveUserPath(file), disk, new Map(changed.map(key => [key, Buffer.from(next.get(key)!)])), { backup: options.backup, backupSuffix: options.backupSuffix, guard, verify,journalRoot:this.root,retainHistory:true });
           for (const key of keys) this.clearDraft(key);
+          this.draftHistory.supersede(keys);
         }
       }
       return { accepted: true, files: keys.map(key => ({
@@ -441,6 +514,7 @@ export class Workspace {
     const binary = this.binary.discard(file, false).discarded;
     const existed = keys.some(f => this.drafts.has(f));
     for (const f of keys) this.clearDraft(f);
+    if (existed) this.draftHistory.supersede(keys);
     return existed || binary;
   }
 

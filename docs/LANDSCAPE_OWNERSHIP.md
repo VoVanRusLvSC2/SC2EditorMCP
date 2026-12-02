@@ -6,6 +6,29 @@ through the existing terrain generator, route reservations and placement planner
 It plans one atomic Terrain + Objects + ComponentList + ownership transaction.
 It does not introduce another terrain codec or a renderer.
 
+For a scene on an existing map, pass `protectObjects: {ids: [23], clearance: 6}`
+to `terrain.scene.plan`. The IDs come from the prepared map's Objects component.
+The planner uses each selected object's current XY as the center of a protected
+circle and carries the exclusion into terrain and scenery planning. Choose
+clearance to cover the intended footprint. A missing ID or an incompatible
+layout stops planning. The selected Objects component participates in the
+plan's read set. Use the same command inside `live.refresh.author mode=plan`
+to review the scene while the original map stays open.
+
+An owned zone can also declare `config.units` with exact Unit IDs, owners,
+positions, named slots and caller-supplied square clearance. Use
+`objectCount: 0` for a zone that contains authored units without scatter.
+The plan checks the center and four clearance corners against the final
+terrain and reserves the square against generated routes and scenery. The
+original Unit format uses a terrain-relative Z offset of zero. The native
+engine's footprint and traversal still require a game check.
+
+Regenerating the same named slot retains its object ID. The planner refuses
+changes to a manually edited owned unit. Use an empty `units` list to remove
+the owned placements from a zone. Protect existing manual placements by
+including their authored clearance in the zone's exclusions.
+Zone inspection reports the saved unit slot and object ID for trigger bindings.
+
 ## Inspecting and refining existing zones
 
 Use `terrain.landscape.inspect` to list up to eight owned zones, their current
@@ -369,6 +392,9 @@ Use `config.terrain.heightMode:"preserve"` for texture/decor passes over existin
 relief; omit `relief` or set it to zero. The default `"generate"` retains the
 earlier level/noise/smooth recipe. Preserve mode emits no height operations or
 height ownership, while explicit route flattening is still a deliberate edit.
+Set `config.terrain.protectedEdgeBlend` to taper generated height and texture
+brushes around protected areas. The protected interior and its boundary retain
+their original samples. The distance is in map tiles outside each boundary.
 Unowned objects are retained and are not automatically resnapped after height
 changes. Unknown water coverage rejects owned placement.
 

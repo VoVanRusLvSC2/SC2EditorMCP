@@ -439,6 +439,14 @@ issuing normal orders. Create intended participant slots through `settings.*`;
 units placed for a live `None` player can still be found while orders do not
 execute. Deliberate neutral/inactive-player tests need their own expectations.
 
+Set `game.counterattack.victoryText` to check the native result title after the
+guard dies, the wave spawns and the declared hold elapses. With
+`game.capture=true`, the runner can verify an English result dialog from the
+original before/after PNGs using Windows OCR when the native frame inspector
+cannot read its title. The OCR receipt retains both hashes and recognized
+lines. It requires the exact title and both standard result buttons. Missing
+capture or recognition evidence leaves an inconclusive victory check.
+
 For an event expected during map startup, inspect retained history with
 `game.events`, or establish a cursor before the action being tested. Omitting the
 cursor from `game.wait` starts a new baseline; it does not replay that history.

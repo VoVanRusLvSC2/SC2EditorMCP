@@ -89,6 +89,11 @@ ground offset.
 
 Supported operations: `surface.hide/show` (cell/area, native LFCT v102 hidden bit 0x04); `height.raise/lower/set/flatten/noise/slope/smooth`; `texture.paint/blend/replace/smooth/paint_rules`; `palette.update`; standalone `stamp.apply`. `water.create/update/remove` support only flat v110 grid rectangles; `water.material` edits CWater settings and links its catalog via Includes/Components in the same byte group. Complex body sections stay read-only. Areas support rectangle, circle, polygon and corridor; texture.blend defaults to strength 0.5; brushes allow strength, edgeBlend and protectedAreas. `maxSlope` is a sampled geometric constraint, not a pathing proof.
 
+Use `protectedEdgeBlend` with height or texture brushes and generated relief
+to taper the effect outside `protectedAreas`. The value is a distance in map
+tiles, from zero to 32. Protected samples stay exact. Full brush strength
+resumes at the specified distance from the nearest protected boundary.
+
 ```json
 {
   "operations": [

@@ -76,6 +76,34 @@ test("mission recipes link real GUI triggers to the placed scout, guard and bonu
   );
 });
 
+test("an outpost wave follows the stable guard ID without baking its coordinates", () => {
+  const spec = gameplaySchema.parse({
+    scout: "Marine",
+    capture: { guard: "Zergling", title: "Secure the outpost" },
+    wave: { unit: "Zergling", count: 2, delay: 2, hold: 12, title: "Hold the outpost" },
+  });
+  const units = { scout: 3, guard: 2 };
+  const start = { x: 20, y: 26 };
+  const spawn = { x: 30, y: 31 };
+  const options = { prefix: "East", followPlacedGuard: true };
+  const requests = gameplayRequests(spec, units, start, { x: 42, y: 37 }, spawn, options);
+  for (const request of requests) triggerPlanSchema.parse(request);
+  assert.deepEqual(
+    requests,
+    gameplayRequests(spec, units, start, { x: 42, y: 33 }, spawn, options),
+  );
+  assert.ok(requests[0].variables?.some(({ name, type }) =>
+    name === "EastMissionGuardPosition" && type === "point"));
+  const setup = requests.find(({ create }) => create?.identifier === "EastSetupGameplay");
+  assert.deepEqual(setup?.calls[0].args.val, {
+    kind: "call",
+    function: "UnitGetPosition",
+    args: { u: { kind: "unit", objectId: units.guard } },
+  });
+  const capture = requests.find(({ create }) => create?.identifier === "EastMissionCapture");
+  assert.equal(JSON.stringify(capture).match(/"name":"EastMissionGuardPosition"/g)?.length, 2);
+});
+
 test("one steep route patch is repaired without moving terrain outside its brush", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-mission-repair-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));

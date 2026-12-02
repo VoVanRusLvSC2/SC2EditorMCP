@@ -16,6 +16,7 @@ export const campaignPool = z.union([
 type PoolInput = z.infer<typeof campaignPool>;
 type Bounds = Extract<TerrainArea, { type: "rectangle" }>;
 type Outline = Extract<TerrainArea, { type: "polygon" }>;
+export const basinWaterHeight = 3.18;
 export type CampaignPool = {
   x: number; y: number; radiusX: number; radiusY: number; seed: number;
   bounds: Bounds;
@@ -110,11 +111,8 @@ export function poolMaterial(pools: CampaignPool[], texture: string): TerrainOpe
   }));
 }
 
-export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone", width: number, height: number): TerrainOperation[] {
-  if (!pools.length) return [];
-  const id = "WorldBasinLiquid";
-  const fill = (area: Bounds): TerrainOperation => ({ op: "water.create", template: id, area });
-  const ops: TerrainOperation[] = [{ op: "water.material", id, parent: tileSet, height: 3.18 }];
+export function poolWaterAreas(pools: CampaignPool[], width: number, height: number) {
+  const areas: Bounds[] = [];
   for (const pool of pools) {
     const a = pool.bounds;
     const bounds = {
@@ -125,13 +123,13 @@ export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone", 
       maxY: Math.min(height, Math.ceil((a.maxY + .5) / 8) * 8),
     };
     if (!pool.outline) {
-      ops.push(fill({
+      areas.push({
         type: "rectangle",
         minX: Math.max(0, Math.floor((pool.x - pool.radiusX * 1.2) / 8) * 8),
         minY: Math.max(0, Math.floor((pool.y - pool.radiusY * 1.2) / 8) * 8),
         maxX: Math.min(width, Math.ceil((pool.x + pool.radiusX * 1.2) / 8) * 8),
         maxY: Math.min(height, Math.ceil((pool.y + pool.radiusY * 1.2) / 8) * 8),
-      }));
+      });
       continue;
     }
     for (let y = bounds.minY; y < bounds.maxY; y += 8) {
@@ -140,11 +138,21 @@ export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone", 
         const wet = x < bounds.maxX && poolOverlaps(pool, { x: x+4, y: y+4 }, 5.7);
         if (wet) from ??= x;
         else if (from !== undefined) {
-          ops.push(fill({ type: "rectangle", minX: from, minY: y, maxX: x, maxY: y + 8 }));
+          areas.push({ type: "rectangle", minX: from, minY: y, maxX: x, maxY: y + 8 });
           from = undefined;
         }
       }
     }
   }
-  return ops;
+  return areas;
+}
+
+export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone", width: number, height: number): TerrainOperation[] {
+  if (!pools.length) return [];
+  const id = "WorldBasinLiquid";
+  return [
+    { op: "water.material", id, parent: tileSet, height: basinWaterHeight },
+    ...poolWaterAreas(pools, width, height).map((area): TerrainOperation =>
+      ({ op: "water.create", template: id, area })),
+  ];
 }

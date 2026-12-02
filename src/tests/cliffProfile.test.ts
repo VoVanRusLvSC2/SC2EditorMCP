@@ -26,14 +26,15 @@ test('one-level cliff sync profile matches original native cells for all 12 non-
 });
 
 test('measured saddle corners retain low HMAP centers and high CLIF and SMAP centers',async()=>{
- const fixture=JSON.parse(await fs.readFile('src/tests/fixtures/terrain-native/cliff-saddle-reference.json','utf8'));
+ const fixture=JSON.parse(await fs.readFile('tests/fixtures/terrain-native/cliff-saddle-reference.json','utf8'));
  assert.equal(fixture.cases.length,4);
+ assert.deepEqual(fixture.cases.map((c:{corners:number[]})=>c.corners.join(',')),['2,1,2,1','1,2,1,2','3,2,3,2','2,3,2,3']);
  for(const c of fixture.cases){
   assert.deepEqual(nativeCliffSyncLevels(c.corners),c.syncCliff,c.id);
   assert.deepEqual(nativeCliffFineLevels(c.corners),c.levels,c.id);
   const levels=nativeCliffFineSyncLevels(c.corners),high=Math.max(...c.corners);
   assert.equal(levels[4],high);assert.equal(c.levels[4],high-1);
-  assert.ok(Math.abs(c.syncHeight[4]/256-(c.bases[4]+(high-1)*2))<.04,'native center height '+c.id);
+  assert.ok(Math.abs(c.syncHeight[4]/256-(c.visualHeight[4]+2))<.04,'native center height '+c.id);
   assert.ok(c.flags.every((v:number)=>(v&1)===1));
  }
 });

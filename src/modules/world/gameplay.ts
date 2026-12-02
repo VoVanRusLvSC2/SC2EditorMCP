@@ -274,6 +274,7 @@ type CampaignRelay = {
   position: Point2;
   radius: number;
   holdSeconds?: number;
+  captureGarrison?: true;
   guards?: { objectId: number }[];
   reinforcementUnits?: { objectId: number }[];
 };
@@ -297,11 +298,15 @@ export function campaignSiteObjective(
   const holdName = (index: number) => "CampaignRelayHold" + (index + 1);
   const relayLabel = (id: string) => id.replace(/([a-z0-9])([A-Z])/g, "$1 $2");
   const hints = relays.flatMap(relay => [
-    ...(relay.guards?.length ? ["Clear the defenders at " + relayLabel(relay.id) + "."] : []),
+    ...(relay.captureGarrison ? ["Defeat the troops and crawlers at " + relayLabel(relay.id) + "."] :
+      relay.guards?.length ? ["Clear the defenders at " + relayLabel(relay.id) + "."] : []),
     ...(relay.holdSeconds ? ["Hold " + relayLabel(relay.id) + " for " + relay.holdSeconds + " seconds."] : []),
     ...(relay.reinforcementUnits?.length ? ["Rally the relief squad at " + relayLabel(relay.id) + "."] : []),
   ]);
   const hasRelays = relays.length > 0;
+  const capture = relays.some(relay => relay.captureGarrison);
+  const briefing = capture ? "Secure one marked relay, then reach the uplink." :
+    "Activate one marked relay, then reach the uplink.";
   const tick = event("TriggerAddEventTimePeriodic", { dur: fixed(.5), timeType: preset("game") });
   const players = call("PlayerGroupSingle", { p: int(player) });
   const mark = (center: Point2) => action("MinimapPing", {
@@ -324,9 +329,9 @@ export function campaignSiteObjective(
         event("TriggerAddEventMapInit"),
         hostile(player, 15), hostile(15, player),
         action("ObjectiveCreate", {
-          name: label(hasRelays ? "Activate a field relay" : "Secure the command relay"),
+          name: label(capture ? "Secure a field relay" : hasRelays ? "Activate a field relay" : "Secure the command relay"),
           description: label(hasRelays
-            ? ["Activate one marked relay, then reach the uplink. Keep the command center operational.", ...hints].join(" ")
+            ? [briefing, "Keep the command center operational.", ...hints].join(" ")
             : "Send a Marine to the marked relay. Keep the command center operational."),
           state: preset("Active"), primary: preset("primary"),
         }),
@@ -336,6 +341,8 @@ export function campaignSiteObjective(
     },
     ...relays.flatMap((relay, index): GuiRequest[] => {
       const identifier = "CampaignRelay" + (index + 1);
+      if (relay.captureGarrison && !relay.guards?.length)
+        throw Error("WORLD_RELAY_GARRISON_DEFENDERS_MISSING: " + relay.id);
       const pending = comparison(relayOnline, "eq", bool(false));
       const present = marineCount(relay.position, relay.radius);
       const conditions = [

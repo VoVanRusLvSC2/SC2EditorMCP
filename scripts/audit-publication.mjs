@@ -11,6 +11,7 @@ const policy = JSON.parse(await fs.readFile(path.join(root, "publication-policy.
 const output = path.join(root, "work", "publication", "audit.json");
 const roots = new Set(policy.rootFiles);
 const docs = new Set(policy.documentation.map(name => `docs/${name}`));
+const fixtures = new Set(policy.sourceFixtures);
 const generated = new Set(policy.runtimeGeneratedFiles.map(name => `generated/${name}`));
 const inDirectory = (file, directories) => directories.some(dir => file.startsWith(dir));
 const entry = (category, reason) => ({ category, reason });
@@ -34,6 +35,7 @@ function classify(file) {
   if (/\.txt$/i.test(file) && !roots.has(file) && !docs.has(file) && !file.startsWith("native/vendor/") && !file.startsWith("vendor/blizzard-models/") && !/(^|\/)(CMakeLists\.txt|[^/]*(?:LICENSE|COPYING|NOTICE|COPYRIGHT)[^/]*)$/i.test(file))
     return entry("local", "Auxiliary TXT; required license and CMake files are retained separately");
   if (roots.has(file) || docs.has(file)) return entry("candidate", "Project metadata, notices or current usage documentation");
+  if (fixtures.has(file)) return entry("candidate", "Reviewed measurements for source tests");
   if (file.startsWith("schema/")) return entry("review", "Required upstream schema/provenance: redistribution scope needs review");
   if (generated.has(file) || inDirectory(file, policy.runtimeGeneratedDirectories.map(dir => `generated/${dir}`))) {
     if (/^generated\/(o200k_base\.(tiktoken|sha256)|TIKTOKEN_LICENSE\.txt)$/.test(file))

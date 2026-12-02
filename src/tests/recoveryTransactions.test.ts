@@ -6,7 +6,27 @@ import os from "node:os";
 import { pathToFileURL } from "node:url";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { Workspace } from "../core/workspace.js";
-import { FileTransactionFailure } from "../core/fileTransactions.js";
+import { FileTransactionFailure, TransactionQueue } from "../core/fileTransactions.js";
+import { WorkspaceDraftHistory } from "../core/workspaceDraftHistory.js";
+
+test("the newest large draft still has Undo and Redo when older history is evicted", async () => {
+  const history = new WorkspaceDraftHistory(new TransactionQueue());
+  let edited = true;
+  history.record({ files: ["Objects"], retainedBytes: 16, kind: "text",
+    verify: async () => {}, restore: () => ({}) });
+  history.record({ files: ["t3TextureMasks"], retainedBytes: 65 * 1024 ** 2, kind: "binary",
+    verify: async () => {}, restore: direction => { edited = direction === "redo"; return {}; } });
+  const tip = (await history.inspect()).undo;
+  assert.ok(tip);
+  assert.deepEqual(tip.files, ["t3TextureMasks"]);
+  await history.step("undo", tip.revisionId);
+  assert.equal(edited, false);
+  const after = await history.inspect();
+  assert.equal(after.undo, null);
+  assert.equal(after.redo?.revisionId, tip.revisionId);
+  await history.step("redo", tip.revisionId);
+  assert.equal(edited, true);
+});
 
 async function fixture(t: { after(fn:() => Promise<void>):void }) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(),"sc2-recovery-")); t.after(() => fs.rm(root,{ recursive:true,force:true }));
@@ -21,6 +41,11 @@ import path from 'node:path';
 import { Workspace } from ${JSON.stringify(moduleUrl)};
 const root=process.argv[2],w=new Workspace(root),rename=fs.rename;
 fs.rename=async(from,to)=>{
+ if(process.argv[3]==='history'&&path.dirname(String(to))===path.join(root,'.sc2mcp-history')) {
+  process.stdout.write('FIRST_RENAMED\\n');
+  setInterval(()=>{},1000);
+  await new Promise(()=>{});
+ }
  await rename(from,to);
  if(String(to)===path.join(root,process.argv[3])) {
   process.stdout.write('FIRST_RENAMED\\n');
@@ -53,6 +78,95 @@ test("process death between component renames is recovered before the next trans
   await assert.rejects(fs.stat(path.join(root,".sc2mcp-lock.json")),/ENOENT/);
   await restarted.binary.apply(["a"],() => new Map([["a",Buffer.from("after restart")]]),{ dryRun:false,stage:false,backup:false });
   assert.equal(await fs.readFile(path.join(root,"a"),"utf8"),"after restart");
+});
+test("death after a durable commit retains a single reversible component group", async t => {
+  const root = await fixture(t);
+  await killedCommit(root, "history");
+  const workspace = new Workspace(root);
+  const { revisions } = await workspace.history.list(0, 20);
+  assert.equal(revisions.length, 1);
+  const [{ revisionId }] = revisions;
+  assert.equal(await fs.readFile(path.join(root, "a"), "utf8"), "changed a");
+  assert.equal((await workspace.history.step("undo", revisionId)).status, "undone");
+  assert.deepEqual(await fs.readFile(path.join(root, "a")), Buffer.from([255, 0, 128]));
+  assert.equal(await fs.readFile(path.join(root, "b"), "utf8"), "original b");
+  await assert.rejects(fs.stat(path.join(root, "new")), /ENOENT/);
+  assert.equal((await workspace.history.step("redo", revisionId)).status, "redone");
+  assert.equal(await fs.readFile(path.join(root, "new"), "utf8"), "new file");
+  await fs.writeFile(path.join(root, "a"), "manual replacement");
+  await assert.rejects(workspace.history.step("undo", revisionId), /WORKSPACE_HISTORY_STALE/);
+  assert.equal(await fs.readFile(path.join(root, "b"), "utf8"), "changed b");
+  assert.equal((await workspace.history.list(0, 20)).total, 1);
+});
+
+test("saved text revisions preserve the draft and refuse rollback until it is resolved", async t => {
+  const root = await fixture(t);
+  const first = new Workspace(root);
+  await first.applyRawTransaction(["b"], () => new Map([["b", "committed b"]]), { dryRun: false, stage: false, backup: false });
+  const restarted = new Workspace(root);
+  const [{ revisionId }] = (await restarted.history.list(0, 20)).revisions;
+  await restarted.applyRawTransaction(["b"], () => new Map([["b", "new draft"]]), { dryRun: false, stage: true });
+  await assert.rejects(restarted.history.step("undo", revisionId), /TEXT_TRANSACTION_STAGED/);
+  assert.equal((await restarted.readRaw("b", true)).text, "new draft");
+  assert.equal(await fs.readFile(path.join(root, "b"), "utf8"), "committed b");
+});
+
+test("draft history restores mixed staged groups and preserves their original save IDs", async t => {
+  const root = await fixture(t);
+  const workspace = new Workspace(root);
+  const original = Buffer.from([255, 0, 128]);
+  const staged = Buffer.from([1, 0, 2]);
+  const text = ["b", "new.txt"];
+  await workspace.applyRawTransaction(text, () => new Map([
+    ["b", "first draft"], ["new.txt", "new draft file"],
+  ]), { dryRun: false, stage: true });
+  const textId = (await workspace.draftHistory.inspect()).undo!.revisionId;
+  const bytes = await workspace.binary.apply(["a"], () => new Map([["a", staged]]), {
+    dryRun: false, stage: true,
+  });
+  const bytesId = (await workspace.draftHistory.inspect()).undo!.revisionId;
+  await assert.rejects(workspace.draftHistory.step("undo", textId), /WORKSPACE_DRAFT_HISTORY_CHANGED/);
+  const undoBytes = await workspace.draftHistory.step("undo", bytesId);
+  assert.deepEqual(undoBytes.removedBinaryGroups, [{ transactionId: bytes.transactionId, files: ["a"] }]);
+  assert.deepEqual((await workspace.binary.read("a")).bytes, original);
+  assert.equal((await workspace.readRaw("b")).text, "first draft");
+  await workspace.draftHistory.step("undo", textId);
+  assert.equal((await workspace.readRaw("new.txt")).staged, false);
+  assert.equal((await workspace.readRaw("b")).text, "original b");
+  await workspace.draftHistory.step("redo", textId);
+  const redoBytes = await workspace.draftHistory.step("redo", bytesId);
+  assert.deepEqual(redoBytes.restoredBinaryGroups, [{ transactionId: bytes.transactionId, files: ["a"] }]);
+  assert.equal((await workspace.readRaw("new.txt")).text, "new draft file");
+  assert.deepEqual((await workspace.binary.read("a")).bytes, staged);
+  assert.deepEqual(await fs.readFile(path.join(root, "a")), original);
+  await assert.rejects(fs.stat(path.join(root, "new.txt")), { code: "ENOENT" });
+  await workspace.binary.save(bytes.transactionId!, { dryRun: false, backup: false });
+  assert.equal((await workspace.draftHistory.inspect()).undo?.revisionId, textId);
+  assert.deepEqual(await fs.readFile(path.join(root, "a")), staged);
+  assert.deepEqual((await workspace.save("new.txt", { backup: false })).savedFiles, text);
+  assert.equal((await workspace.draftHistory.inspect()).undo, null);
+});
+
+test("draft redo refuses external changes and new staged text closes the redo branch", async t => {
+  const root = await fixture(t);
+  const workspace = new Workspace(root);
+  const stage = (value: string) => workspace.applyRawTransaction(["b"], () => new Map([["b", value]]),
+    { dryRun: false, stage: true });
+  await stage("first");
+  const first = (await workspace.draftHistory.inspect()).undo!.revisionId;
+  await stage("second");
+  const second = (await workspace.draftHistory.inspect()).undo!.revisionId;
+  await workspace.draftHistory.step("undo", second);
+  await fs.writeFile(path.join(root, "b"), "external");
+  await assert.rejects(workspace.draftHistory.step("redo", second), /STALE_FILE_TRANSACTION/);
+  assert.equal((await workspace.readRaw("b")).text, "first");
+  await fs.writeFile(path.join(root, "b"), "original b");
+  await stage("new branch");
+  assert.equal((await workspace.draftHistory.inspect()).redo, null);
+  const branch = (await workspace.draftHistory.inspect()).undo!.revisionId;
+  await workspace.draftHistory.step("undo", branch);
+  await workspace.draftHistory.step("undo", first);
+  assert.equal((await workspace.readRaw("b")).staged, false);
 });
 test("recovery preflights every component and preserves an external edit with a conflict",async t => {
   const root = await fixture(t); await killedCommit(root);

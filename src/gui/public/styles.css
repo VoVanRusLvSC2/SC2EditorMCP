@@ -60,6 +60,8 @@ button { cursor: pointer; }
 .workspace-meta > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px var(--green); }
 .toolbar { display: flex; gap: 8px; }
+.history-controls { display: flex; align-items: center; gap: 12px; }
+.history-controls button:disabled { opacity: .4; cursor: wait; }
 
 .button, .icon-button {
   border: 1px solid var(--line);

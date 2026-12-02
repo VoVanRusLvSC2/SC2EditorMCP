@@ -11,7 +11,7 @@ test('main terrain loader halves physical reads with exact legacy bytes and curr
  const d=await ownedFixture(t),originalRead=fs.readFile;let reads=0;
  t.mock.method(fs,'readFile',async(...args:Parameters<typeof fs.readFile>)=>{if(String(args[0]).startsWith(d.root))reads++;return originalRead(...args);});
  const legacy=async()=>{const sources=new Map<string,Buffer>(),sourceSha256:Record<string,string>={},diskSha256:Record<string,string>={};for(const name of TERRAIN_COMPONENTS){const raw=await d.workspace.binary.read(name),disk=await d.workspace.binary.read(name,false);sources.set(name,raw.bytes);sourceSha256[name]=bytesHash(raw.bytes);diskSha256[name]=bytesHash(disk.bytes);}return{sources,sourceSha256,diskSha256};};
- const before=await legacy();assert.equal(reads,48);reads=0;const after=await(d.terrain as any).load();assert.equal(reads,24);assert.deepEqual(after,before);
+ const before=await legacy();assert.equal(reads,2*TERRAIN_COMPONENTS.length);reads=0;const after=await(d.terrain as any).load();assert.equal(reads,TERRAIN_COMPONENTS.length);assert.deepEqual(after,before);
  const first=after.sources.get('t3HeightMap') as Buffer;first[32]^=1;assert.notDeepEqual(first,before.sources.get('t3HeightMap'));assert.deepEqual((await(d.terrain as any).load()).sources.get('t3HeightMap'),before.sources.get('t3HeightMap'));
 });
 

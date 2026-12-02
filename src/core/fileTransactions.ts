@@ -71,7 +71,7 @@ export async function commitFiles(
   resolve: (file: string) => string,
   originals: ReadonlyMap<string, FileSnapshot>,
   next: ReadonlyMap<string, Buffer>,
-  options: { backup?: boolean; backupSuffix?: string; removeFiles?: ReadonlySet<string>; guard?: () => void; verify?: () => Promise<void>; journalRoot?:string } = {},
+  options: { backup?: boolean; backupSuffix?: string; removeFiles?: ReadonlySet<string>; guard?: () => void; verify?: () => Promise<void>; journalRoot?:string; retainHistory?:boolean } = {},
 ): Promise<string[]> {
   const removed = options.removeFiles ?? new Set<string>();
   const changed = [...next.keys()].filter(file => removed.has(file) ? originals.get(file)!.exists : !originals.get(file)!.bytes.equals(next.get(file)!) || !originals.get(file)!.exists);
@@ -93,7 +93,7 @@ export async function commitFiles(
     }
     await assertSnapshots(resolve, originals); options.guard?.();
     await options.verify?.(); options.guard?.();
-    if(options.journalRoot) journal = await prepareFileJournal(options.journalRoot,resolve,originals,new Map(changed.map(file => [file,next.get(file)!])),removed);
+    if(options.journalRoot) journal = await prepareFileJournal(options.journalRoot,resolve,originals,new Map(changed.map(file => [file,next.get(file)!])),removed,options.retainHistory);
     await assertSnapshots(resolve,originals); await options.verify?.(); options.guard?.();
     for (const file of changed) {
       if (removed.has(file)) await fs.unlink(resolve(file)); else await fs.rename(temps.get(file)!, resolve(file));

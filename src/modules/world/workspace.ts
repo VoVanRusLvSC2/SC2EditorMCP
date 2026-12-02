@@ -5,6 +5,7 @@ import { performance } from "node:perf_hooks";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { Workspace } from "../../core/workspace.js";
+import { implicitSc2CatalogFiles } from "../../core/sc2BuiltinDependencies.js";
 import type { DependencyResolution } from "../document/dependencies.js";
 import { componentListWithGameData, gameDataIndexWithCatalog } from "../data/catalogRegistration.js";
 import type { MissionBuildProviders } from "../mission/buildMap.js";
@@ -90,7 +91,8 @@ export class WorldWorkspace {
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense } = compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
+    const { files, defense, ridges, regionalRanges, regionalUplands, regionalHills, hillTerraces } =
+      compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const { heights, visibility } = parseState(files);
     const { width, height } = spec;
     const grid = (w: number, h: number, sample: (x: number, y: number) => number) =>
@@ -102,15 +104,17 @@ export class WorldWorkspace {
     const zones = [...layout.zones].sort((a, b) => rank(a.id) - rank(b.id));
     const features = zones.map(zone => {
       const deck=defense?.bases.find(b=>b.id===zone.id);
+      const relay = relays.get(zone.id);
       if (deck) {
         const rows=deck.strokes.filter(s=>s.parameters.level===2).map(s=>s.area);
         const outline=[...rows.flatMap(r=>[[r.minX,r.minY],[r.minX,r.maxY]]),
           ...rows.slice().reverse().flatMap(r=>[[r.maxX,r.maxY],[r.maxX,r.minY]])];
-        const title = deck.zergBase ? zone.id + " / " + deck.townHall : zone.id;
+        const title = relay?.captureGarrison ? zone.id + " / capture relay" :
+          deck.garrison ? zone.id + " / " + deck.garrison.length + " defenders" :
+          deck.zergBase ? zone.id + " / " + deck.townHall : zone.id;
         return {title:title.slice(0,60),xy:[zone.center.x,zone.center.y],outline};
       }
       const terrace = structures.facility.terraces.find(deck => deck.zone === zone.id)?.area;
-      const relay = relays.get(zone.id);
       const title = relay ? zone.id + (relay.holdSeconds ? " / hold " + relay.holdSeconds + "s"
         : relay.defenders?.length ? " / guarded relay"
           : relay.reinforcements?.length ? " / aid post" : " / relay") : zone.id;
@@ -144,12 +148,18 @@ export class WorldWorkspace {
         { kind: "Unit", id: base.townHall, ...base.center },
         ...base.minerals.map(point => ({ kind: "Unit", id: "MineralField", ...point })),
         ...base.support.map(({ id, position }) => ({ kind: "Unit", id, ...position })),
+        ...(base.garrison ?? []).map(({ id, position }) => ({ kind: "Unit", id, ...position })),
       ]) } : {}),
       roads: Object.fromEntries(layout.routes.map((route, i) => [route.from + "-" + route.to + "-" + i,
         route.points.map(p => [p.x, p.y])])), features: features.slice(0, 12),
     };
     const rendered = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey) + "\n"), true);
-    return { ...rendered, planId, zoneCount: layout.zones.length, geometrySha256: geometrySha(files), phase: "before-build" };
+    return { ...rendered, planId, zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
+      ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
+      ...(ridges.length ? { regionalRidges: ridges.map(({ rows, ...ridge }) => ridge) } : {}),
+      ...(regionalRanges.length ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) } : {}),
+      ...(regionalUplands.length ? { regionalUplands: regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
+      ...(regionalHills?.length ? { regionalHills, hillTerraces } : {}), phase: "before-build" };
   }
   private root() {
     return this.workspace.resolveUserPath(".sc2mcp-output/world");
@@ -214,7 +224,7 @@ export class WorldWorkspace {
     return {
       sets,
       ...(shared ? { zonePalettes: shared.logical, sharedCatalog } : {}),
-      generatorVersion: 73,
+      generatorVersion: 87,
       ...(structures.facility.spaces.some(
         ({ roomComposition }) => roomComposition && "activity" in roomComposition,
       )
@@ -326,7 +336,7 @@ export class WorldWorkspace {
         ...(z.composition ? { composition: z.composition } : {}),
       })),
       routes: layout.routes,
-      ...(spec.stages ? { stages: spec.stages } : {}),
+      ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
       ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
       ...(layout.decorGroups.length ? { decorGroups: layout.decorGroups } : {}),
       structures,
@@ -428,17 +438,7 @@ export class WorldWorkspace {
       const copy = new Workspace(dir),
         state = parseState(surface.files);
       finishStage("surface");
-      const nativeCatalogs = new Set(await providers.catalogFiles());
-      // These stock catalogs are loaded implicitly from declared Blizzard packages.
-      for (const file of [
-        "actordata.xml",
-        "modeldata.xml",
-        "unitdata.xml",
-        "abildata.xml",
-        "waterdata.xml",
-        "footprintdata.xml",
-      ])
-        nativeCatalogs.add(file);
+      const nativeCatalogs = new Set([...implicitSc2CatalogFiles, ...await providers.catalogFiles()]);
       const browse = await prepareMissionCatalog(copy, providers.casc, foundation, nativeCatalogs);
       finishStage("catalog");
       const objects = PlacementDocument.create();
@@ -490,6 +490,8 @@ export class WorldWorkspace {
       }
       const miningOrders: ReturnType<typeof assignMinerals> = [];
       const defenseReserved: {x:number;y:number;radius:number}[]=[];
+      const captureSites = new Set(layout.campaignRelays?.filter(relay => relay.captureGarrison).map(relay => relay.id));
+      const garrisonDefenders = new Map<string, { objectId: number; catalogId: string; position: Point2 }[]>();
       let regionalHeadquarters: number | undefined;
       const regionalMission = !!surface.defense && spec.zones[0].tileSet !== "MarSara";
       for (const b of surface.defense?.bases ?? []) {
@@ -504,10 +506,19 @@ export class WorldWorkspace {
           defenseReserved.push({...p,radius:1.6},{x:(p.x+b.center.x)/2,y:(p.y+b.center.y)/2,radius:2.0});
         }
         for (const g of b.gates) defenseReserved.push({...g.center,radius:4},{...g.landing,radius:3},{...g.top,radius:3});
+        const guards: { objectId: number; catalogId: string; position: Point2 }[] = [];
         for (const s of b.support) {
-          addGroundUnit(s.id,s.neutral ? 0 : owner,s.position);
+          const objectId = addGroundUnit(s.id, s.neutral ? 0 : owner, s.position);
+          if (captureSites.has(b.id) && (s.id === "SpineCrawler" || s.id === "SporeCrawler"))
+            guards.push({ objectId, catalogId: s.id, position: s.position });
           defenseReserved.push({...s.position,radius:2.5});
         }
+        for (const unit of b.garrison ?? []) {
+          const objectId = addGroundUnit(unit.id, owner, unit.position);
+          if (captureSites.has(b.id)) guards.push({ objectId, catalogId: unit.id, position: unit.position });
+          defenseReserved.push({ ...unit.position, radius: unit.radius + .6 });
+        }
+        if (guards.length) garrisonDefenders.set(b.id, guards);
         const workers = b.workers.map(p => ({ ...p, id: addGroundUnit(terran ? "SCV" : "Drone", owner, p) }));
         if (terran || spec.zones[0].tileSet !== "MarSara")
           miningOrders.push(...assignMinerals(workers, fields));
@@ -600,7 +611,7 @@ export class WorldWorkspace {
             defenseReserved.push({ ...position, radius: 1.1 });
             return { objectId: addGroundUnit(catalogId, player, position), catalogId, position };
           });
-          const guards = placeRoster(relay.defenders, 15);
+          const guards = relay.captureGarrison ? garrisonDefenders.get(relay.id) : placeRoster(relay.defenders, 15);
           const reinforcementUnits = placeRoster(relay.reinforcements, 0);
           return { ...relay, ...(guards ? { guards } : {}), ...(reinforcementUnits ? { reinforcementUnits } : {}) };
         });
@@ -633,6 +644,7 @@ export class WorldWorkspace {
           assembled.objects.map((o) => o.catalogId),
           [...assembled.reserved,...defenseReserved],
           resources.coverage,
+          surface.ridges,
         );
         return { assembled, decoration, gates, relays };
       });
@@ -737,10 +749,19 @@ export class WorldWorkspace {
         paintedTextures: surface.paintedTextures,
         ...(stages ? { missionStages: stages } : {}),
         geometrySha256: geometrySha(surface.files),
+        ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
         textureBanks: surface.textureBanks,
         ...(outposts.length ? { outposts } : {}),
         ...(relays ? { campaignRelays: relays } : {}),
-        ...(surface.defense ? { fortifiedBases: surface.defense.bases.map(({id,townHall,zergBase,center,gates,minerals,support})=>({id,townHall,zergBase,center,gates,minerals,support})),canyonSpurs:surface.defense.spurs.length } : {}),
+        ...(surface.defense ? { fortifiedBases: surface.defense.bases.map(
+          ({ id, townHall, zergBase, zergGarrison, center, gates, minerals, support, garrison }) =>
+            ({ id, townHall, zergBase, center, gates, minerals, support,
+              ...(zergGarrison ? { zergGarrison, garrison } : {}) })),
+          canyonSpurs: surface.defense.spurs.length } : {}),
+        ...(surface.ridges.length ? { regionalRidges: surface.ridges.map(({ rows, ...ridge }) => ridge) } : {}),
+        ...(surface.regionalRanges.length ? { regionalRanges: surface.regionalRanges.map(({ rows, ...range }) => range) } : {}),
+        ...(surface.regionalUplands.length ? { regionalUplands: surface.regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
+        ...(surface.regionalHills?.length ? { regionalHills: surface.regionalHills, hillTerraces: surface.hillTerraces } : {}),
         ...(surface.transitionTexels !== undefined ? { transitionTexels: surface.transitionTexels } : {}),
         ...(surface.agriaGroundTexels !== undefined ? { agriaGroundTexels: surface.agriaGroundTexels } : {}),
         ...(surface.redstoneGroundTexels !== undefined ? { redstoneGroundTexels: surface.redstoneGroundTexels } : {}),

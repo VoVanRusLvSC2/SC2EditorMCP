@@ -8,7 +8,12 @@ import { performance } from "node:perf_hooks";
 import { layoutPrefab, type Slot, type DecorPrefabs } from "../modules/placement/decorPrefabs.js";
 import type { DecorModel } from "../modules/placement/decorPalette.js";
 import { measureGeometry, type MeasuredModel } from "../modules/assets/measurement.js";
-import { composeScene, designScene, sceneSchema } from "../modules/placement/scenePlanner.js";
+import {
+  composeScene,
+  designScene,
+  protectSceneObjects,
+  sceneSchema,
+} from "../modules/placement/scenePlanner.js";
 import { scenePng, sceneSvg, sceneSurfaceReview } from "../modules/placement/sceneReview.js";
 import { measuredMemberGeometry } from "../modules/placement/compositionGeometry.js";
 import { checkGroupClearance } from "../modules/placement/groupClearance.js";
@@ -198,6 +203,38 @@ test("scene design resolves only two templates, generates no per-group PNGs and 
   assert.throws(
     () => compileAuthorScript("terrain scene.plan rect=0,0,64,64 bounds.minX=2", "plan"),
     /BOUNDS_CONFLICT/,
+  );
+});
+
+test("the live scene planner protects the current position of a selected existing base", () => {
+  const document = PlacementDocument.create();
+  const id = document.add({
+    kind: "Unit",
+    catalogId: "CommandCenter",
+    owner: 1,
+    position: { x: 11, y: 11, z: 0 },
+  });
+  const input = sceneSchema.parse({ ...args, protectObjects: { ids: [id], clearance: 4 } });
+  const protectedInput = protectSceneObjects(input, document);
+  const design = composeScene(protectedInput, template("checkpoint"), template("supply_cluster"));
+  assert.deepEqual(design.intent.zones[0].config.terrain.protectedAreas, [
+    { type: "circle", center: { x: 11, y: 11 }, radius: 4 },
+  ]);
+  assert.deepEqual(input.exclusions, []);
+  assert.throws(
+    () => protectSceneObjects(input, PlacementDocument.create()),
+    /SCENE_PROTECTED_OBJECT_MISSING/,
+  );
+  const moved = PlacementDocument.create();
+  assert.equal(moved.add({
+    kind: "Unit",
+    catalogId: "CommandCenter",
+    owner: 1,
+    position: { x: 48, y: 35, z: 0 },
+  }), id);
+  assert.throws(
+    () => composeScene(protectSceneObjects(input, moved), template("checkpoint"), template("supply_cluster")),
+    /MAIN_ROUTE_IN_EXCLUSION/,
   );
 });
 

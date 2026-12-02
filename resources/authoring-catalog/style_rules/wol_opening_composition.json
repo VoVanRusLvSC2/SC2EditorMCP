@@ -1,0 +1,281 @@
+{
+  "schemaVersion": 1,
+  "campaign": "wol",
+  "assetCountScope": "ObjectDoodad instances in the installed source archives; Units and camera effects are separate.",
+  "missionOrder": [
+    "traynor01",
+    "traynor02",
+    "traynor03"
+  ],
+  "totals": {
+    "doodadTypes": 120,
+    "doodads": 4072,
+    "sharedDoodadTypes": 28,
+    "typesByCatalogRole": {
+      "damage": 11,
+      "wall": 5,
+      "review": 30,
+      "effect": 8,
+      "marking": 3,
+      "understory": 4,
+      "cargo": 2,
+      "connection": 2,
+      "structure": 14,
+      "light": 6,
+      "yard_prop": 9,
+      "cliff": 3,
+      "technical": 3,
+      "ground_detail": 1,
+      "canopy": 2,
+      "utility": 13,
+      "rock": 4
+    }
+  },
+  "missions": [
+    {
+      "id": "traynor01",
+      "title": "Liberation Day",
+      "size": [
+        136,
+        160
+      ],
+      "tileset": "MarSara",
+      "installedSource": "campaigns/liberty.sc2campaign/base.sc2maps/maps/campaign/traynor01.sc2map/",
+      "sourceObjectsSha256": "3a6efd01aae69a4942df6a1997c86c559785a79f251c38815345d1a5b3775bd8",
+      "sourceVersions": "5.0.17.98745",
+      "placedDoodadTypes": 86,
+      "placedDoodads": 2472,
+      "doodadSingletonTypes": 21,
+      "heightAbsoluteDoodads": 2472,
+      "heightOffsetDoodads": 61,
+      "decalVariants": {
+        "1": 37,
+        "3": 87,
+        "21": 28,
+        "23": 9,
+        "24": 1,
+        "28": 3
+      },
+      "decalsWithinFourDegreesOf45DegreeAxis": 165,
+      "directlyPlacedArtifactOrRelicIds": [],
+      "scenicUnits": {
+        "MengskStatue": 1,
+        "MengskStatueAlone": 1,
+        "MengskHologramBillboard": 6,
+        "LogisticsHeadquarters": 1
+      }
+    },
+    {
+      "id": "traynor02",
+      "title": "The Outlaws",
+      "size": [
+        136,
+        136
+      ],
+      "tileset": "MarSara",
+      "installedSource": "campaigns/liberty.sc2campaign/base.sc2maps/maps/campaign/traynor02.sc2map/",
+      "sourceObjectsSha256": "f4fdb313c5025ebb68c2f44e107914ff60cf45ef7beb18844117795b5ee88d47",
+      "sourceVersions": "5.0.17.98745",
+      "placedDoodadTypes": 74,
+      "placedDoodads": 995,
+      "doodadSingletonTypes": 17,
+      "heightAbsoluteDoodads": 995,
+      "heightOffsetDoodads": 27,
+      "decalVariants": {
+        "0": 2,
+        "1": 3,
+        "3": 8,
+        "17": 2
+      },
+      "decalsWithinFourDegreesOf45DegreeAxis": 10,
+      "directlyPlacedArtifactOrRelicIds": [],
+      "scenicUnits": {
+        "Hut": 6
+      }
+    },
+    {
+      "id": "traynor03",
+      "title": "Zero Hour",
+      "size": [
+        128,
+        128
+      ],
+      "tileset": "MarSara",
+      "installedSource": "campaigns/liberty.sc2campaign/base.sc2maps/maps/campaign/traynor03.sc2map/",
+      "sourceObjectsSha256": "ad32f5876859ed63270e8067b6761af6129040e8b74bde2586bba1866078fb87",
+      "sourceVersions": "5.0.17.98745",
+      "placedDoodadTypes": 44,
+      "placedDoodads": 605,
+      "doodadSingletonTypes": 14,
+      "heightAbsoluteDoodads": 605,
+      "heightOffsetDoodads": 9,
+      "decalVariants": {
+        "1": 16,
+        "3": 4,
+        "13": 1,
+        "17": 2,
+        "21": 8,
+        "23": 2
+      },
+      "decalsWithinFourDegreesOf45DegreeAxis": 33,
+      "directlyPlacedArtifactOrRelicIds": [],
+      "scenicUnits": {
+        "Hut": 19,
+        "DestructibleStreetlight": 15,
+        "DestructibleBullhornLights": 9,
+        "DestructibleSearchlight": 9
+      }
+    }
+  ],
+  "dustlineComparison": {
+    "revision": "d4800fb1d8162c9d8d5820f564d68f943d71bacebd5e1a8a6234ea3f3307edc5",
+    "doodadTypes": 38,
+    "doodads": 142,
+    "sharedOpeningDoodadTypes": 37,
+    "instances": {
+      "RockSmall": 8,
+      "Rock": 4,
+      "MarSaraGroundProps": 4,
+      "Decal": 0,
+      "Crate": 4,
+      "BraxisAlphaBarrels": 4
+    }
+  },
+  "authoringRules": {
+    "learningCycle": [
+      "Verify reference landform, materials and placed-object relationships in native views.",
+      "Record support surface, anchor, facing, repeated models and observed neighbors; label new combinations as proposals.",
+      "Implement and verify reusable relationships through the normal generator build.",
+      "Generate a distinct layout and review hierarchy, materials and group density from native viewpoints."
+    ],
+    "implementedBindings": {
+      "groupMembership": "composition.pockets[].actors",
+      "groupSupportMaterial": "composition.pockets[].material",
+      "groupFacingDegrees": "composition.pockets[].facing",
+      "courseMarkings": "connections[].markings"
+    },
+    "scope": "Wings of Liberty opening trilogy only",
+    "placementOrder": [
+      "relief and circulation",
+      "focal landmarks",
+      "functional groups",
+      "repeated ground detail",
+      "surface markings and effects",
+      "native visual review"
+    ],
+    "coverage": {
+      "goal": "Assign each visible stock Actor to a suitable scene across the campaign portfolio.",
+      "record": [
+        "assigned scene",
+        "placed instances",
+        "chosen variants",
+        "role",
+        "needs review"
+      ],
+      "functionalLayers": [
+        "scenic Units",
+        "destructibles",
+        "effects",
+        "technical markers"
+      ],
+      "density": "Compare counts inside a similar reference area by repeatable family and footprint."
+    },
+    "patterns": [
+      {
+        "source": "traynor01/street",
+        "geometry": "Raised canyon streets with curves, intersections, rock shoulders and islands.",
+        "repeat": [
+          "Decal",
+          "MarSaraGroundProps",
+          "RockSmall",
+          "ColonistSandbagsCarried",
+          "ChainLinkFenceDiagonal",
+          "ChainLinkFencePost"
+        ],
+        "bindings": {
+          "Decal": "Align measured markings to the road segment or pad edge; use a verified variant.",
+          "MarSaraGroundProps": "Repeat along shoulder and edge details and leave travel ground clear.",
+          "ChainLinkFenceDiagonal": "Follow the edge and continue the run with fitted posts and openings.",
+          "ColonistSandbagsCarried": "Form compact cover groups along the approach."
+        }
+      },
+      {
+        "source": "traynor01/civic",
+        "geometry": "Open paved square bounded by architecture, high rock and a readable arrival route.",
+        "focalUnits": [
+          "MengskStatue",
+          "MengskStatueAlone",
+          "LogisticsHeadquarters"
+        ],
+        "repeat": [
+          "BullhornLights",
+          "BillboardPropaganda",
+          "Decal",
+          "MarSaraGroundProps"
+        ],
+        "bindings": {
+          "MengskStatue": "Use the Unit placement path. Reserve its footprint and views from the approach.",
+          "BullhornLights": "Place at facades, gates and bends; keep travel lanes clear.",
+          "BillboardPropaganda": "Place on the side of a street visible from the route."
+        }
+      },
+      {
+        "source": "traynor02/mining",
+        "geometry": "Separate industrial pockets surrounded by stepped cliffs and linked by actual crossings.",
+        "focalDoodad": "TRaynor02MineLift",
+        "repeat": [
+          "BraxisAlphaBarrels",
+          "Crate",
+          "PipesStack",
+          "PipesLong",
+          "PipesCorner45",
+          "SpacePlatformBarrier",
+          "TRaynor02CranePart2x2",
+          "Floodlight"
+        ],
+        "bindings": {
+          "TRaynor02MineLift": "Fit the whole shaft, service apron and structural terrain cut before dressing.",
+          "BraxisAlphaBarrels": "Repeat densely inside dedicated storage pockets beside equipment.",
+          "Crate": "Use groups outside the vehicle and foot clearance.",
+          "PipesLong": "Fit oriented pipe runs to utility edges with corner and cap pieces.",
+          "SpacePlatformBarrier": "Follow the work area edge and keep approach openings."
+        },
+        "surfaceEvidence": {
+          "pivotXY": [
+            48,
+            78
+          ],
+          "sample": "11 by 11 cells centered on the mine lift",
+          "nativeCliffHoleBit": 1,
+          "cellCountWithCliffHoleBit": 121,
+          "separateGroundHideBit": 4,
+          "cellCountWithGroundHideBit": 0
+        }
+      },
+      {
+        "source": "traynor03/approach",
+        "geometry": "High base and defensive extensions with paved approaches, bridgeheads and a clear economy.",
+        "focalUnits": [
+          "CommandCenter",
+          "Bunker"
+        ],
+        "repeat": [
+          "Decal",
+          "MarSaraCrack",
+          "NewFolsomSandbags",
+          "SpacePlatformBarrier",
+          "MarSaraCactus",
+          "MarSaraTree"
+        ],
+        "bindings": {
+          "Bunker": "Use the Unit path and face it toward the access lane.",
+          "Decal": "Follow the defense road or pad axis and keep the route legible.",
+          "NewFolsomSandbags": "Build short defensive groups with visible access gaps.",
+          "DestructibleBullhornLights": "Use the Unit path and orient fixtures toward the defended approach.",
+          "DestructibleSearchlight": "Use the Unit path and arrange it by the defended position."
+        }
+      }
+    ],
+    "verticalPlacement": "Measure the target support surface and keep intentional local offsets. Validate native Z and facing from the target scene."
+  }
+}

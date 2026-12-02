@@ -76,6 +76,11 @@ called function, then passed same-file Save/reopen/original compile. Saved
 in the English TriggerStrings, retaining their resource keys. This establishes
 reference identity for this fixture, not comprehensive use analysis of all maps.
 
+The 98745 relay fixture imported six reusable typed definitions directly in the
+current map, with a periodic custom Event and a named-signal Event. Original
+re-export, Save, same-file Undo and Redo, original compilation after reopen and
+the 45-vespene cap all passed. See the [Live acceptance report](LIVE_GENERATION_ACCEPTANCE.md).
+
 A subsequent five-step command patch passed injected interruption/recovery,
 same-file Save/reopen and original compilation. It changed two nested arguments
 and a local initializer and added/edited one Wait through an alias. No insertion

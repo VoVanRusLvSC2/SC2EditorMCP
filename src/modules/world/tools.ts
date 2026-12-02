@@ -8,6 +8,11 @@ import type { ProjectTestWorkspace } from "../testing/workspace.js";
 import { intentSeed, worldIntent } from "./intent.js";
 import { worldSpec } from "./plan.js";
 import type { WorldWorkspace } from "./workspace.js";
+import type { TerrainWorkspace } from "../terrain/workspace.js";
+import { currentRouteSchema, planCurrentRoute } from "./currentRoute.js";
+import { currentOutpostMissionSchema, planCurrentOutpostMission } from "./currentOutpostMission.js";
+import type { TriggerWorkspace } from "../trigger/workspace.js";
+
 const plugin = z
   .string()
   .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/)
@@ -18,14 +23,25 @@ async function response(task: Promise<unknown>) {
   try {
     return { content: [{ type: "text" as const, text: JSON.stringify(await task) }] };
   } catch (error) {
-    return { isError: true, content: [{ type: "text" as const, text: String(error) }] };
+    const message = error instanceof Error ? error.message : String(error);
+    return { isError: true, content: [{ type: "text" as const, text: JSON.stringify({ error: message }) }] };
   }
 }
 export function registerWorldTools(
   server: McpServer,
   world: WorldWorkspace,
   tests: () => ProjectTestWorkspace,
+  terrain: () => TerrainWorkspace,
+  triggers: () => TriggerWorkspace,
 ) {
+  server.registerTool("world.route_current", {
+    description: "Plan a seeded road on the current map, optionally with a native plateau, ramp and named defenders. Uses playable bounds, active palette and specified existing-object clearances. Returns one owned Terrain plan. Replanning the same zone can move the road, terrain and defenders together. Available inside live.refresh.call.",
+    inputSchema: currentRouteSchema,
+  }, (a) => response(planCurrentRoute(terrain(), a)));
+  server.registerTool("world.outpost_mission", {
+    description: "Plan editable GUI for a saved outpost. Binds the existing player 1 scout and owned player 15 guard, then uses the mission recipe for capture, counterattack and victory. The wave follows the guard position read during initialization. Requires a unique trigger prefix, the exact zone request hash and a wave spawn. Apply the GUI plan and generate or adopt the runtime before publication.",
+    inputSchema: currentOutpostMissionSchema,
+  }, (a) => response(planCurrentOutpostMission(terrain(), triggers(), a)));
   server.registerTool(
     "world.reference_scheme",
     {
@@ -66,7 +82,7 @@ export function registerWorldTools(
     "world.plan",
     {
       description:
-        "Plan a seeded world with zones and reserved connections. Missions support linked decor, unpainted passages, road markings, sculpted shores, facilities and decor budgets from measured references. Anchors run west to east and south to north.",
+        "Plan a seeded world with zones and reserved connections. Missions support linked decor groups, unpainted passages, decor pockets, road markings, sculpted shores and facilities with perimeters, gates and terraces. Regional campaign missions can scale the decor budget from measured reference map dimensions and doodad count. Anchors run west to east and south to north.",
       inputSchema: z.object({ spec: worldSpec, packFile, plugin }).strict(),
     },
     (a) => response(world.plan(a.spec, a.packFile, a.plugin)),
@@ -75,7 +91,7 @@ export function registerWorldTools(
     "world.plan_intent",
     {
       description:
-        "Generate a seeded SC2 layout from a brief with sectors, biomes, links and room roles. Missions accept sector basins, base and farm roles, decor densities, linked decor, shared natural palettes and unpainted passages. Use mirrored zones and links for ladder.",
+        "Generate a seeded SC2 layout from a map brief with sectors, biomes, links and room roles. A fortified Agria or Redstone Zerg zone can use zergGarrison=true for a defensive force without mining. A campaign relay can set captureGarrison=true to require that zone's existing defenders to be defeated. Missions accept linked decor groups and unpainted passages. Road links can request markings in a specific material. Natural campaign zones can request a plain, hill, basin, ravine or massif. Set texturePolicy=shared to select up to eight materials in one bank and blend dry boundaries between connected natural zones. Use mirrored zones and links for ladder.",
       inputSchema: z.object({ intent: worldIntent, seed: intentSeed, packFile, plugin }).strict(),
     },
     (a) => response(world.planIntent(a.intent, a.seed, a.packFile, a.plugin)),

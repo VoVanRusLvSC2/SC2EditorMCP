@@ -1,23 +1,20 @@
 import {seededRandom} from "../placement/planner.js";
 import {areaBounds, areaWeight} from "./geometry.js";
 import type {TerrainState} from "./operations.js";
+import {DLFT_HEADER_BYTES, DLFT_V103_MAX_RECORDS, DLFT_V103_RECORD_BYTES, FLUFF_DOODAD_MAGIC} from "./surface/format/formats/fluff-doodad.js";
 import {TERRAIN_FOLIAGE_BIT} from "./visibility.js";
 import type {Point2, TerrainOperation} from "./types.js";
 
 type FoliageBrush = Extract<TerrainOperation, {op: "foliage.paint"}>;
 type FoliageGenerate = Extract<TerrainOperation, {op: "foliage.generate"}>;
 const component = "t3FluffDoodad";
-const foliageMagic = "DLFT";
-const candidateHeaderBytes = 28;
-const candidateRecordBytes = 9;
-const maxCandidates = 10 * 256 * 256;
-const countOffset = candidateHeaderBytes - 4;
+const countOffset = DLFT_HEADER_BYTES - 4;
 
 function candidateCount(bytes: Buffer) {
-  if (bytes.length < candidateHeaderBytes || bytes.toString("ascii", 0, 4) !== foliageMagic ||
+  if (bytes.length < DLFT_HEADER_BYTES || bytes.toString("ascii", 0, 4) !== FLUFF_DOODAD_MAGIC ||
       bytes.readUInt32LE(4) !== 103) return undefined;
   const count = bytes.readUInt32LE(countOffset);
-  return count <= maxCandidates && bytes.length === candidateHeaderBytes + count * candidateRecordBytes
+  return count <= DLFT_V103_MAX_RECORDS && bytes.length === DLFT_HEADER_BYTES + count * DLFT_V103_RECORD_BYTES
     ? count : undefined;
 }
 
@@ -80,8 +77,8 @@ export function generateFoliage(state: TerrainState, {density, seed}: FoliageGen
   const flags = state.visibility!, mask = state.masks!, names = state.syncTextures!.names;
   const random = seededRandom(seed);
   const count = Math.floor(flags.width * flags.height * density);
-  const next = Buffer.alloc(candidateHeaderBytes + count * candidateRecordBytes);
-  state.sources.get(component)!.copy(next, 0, 0, candidateHeaderBytes);
+  const next = Buffer.alloc(DLFT_HEADER_BYTES + count * DLFT_V103_RECORD_BYTES);
+  state.sources.get(component)!.copy(next, 0, 0, DLFT_HEADER_BYTES);
   const weights = new Uint8Array(8);
   let written = 0;
   for (let i = 0; i < count; i++) {
@@ -99,7 +96,7 @@ export function generateFoliage(state: TerrainState, {density, seed}: FoliageGen
     let pick = random() * total;
     let slot = 0;
     while (pick >= weights[slot]) pick -= weights[slot++];
-    const offset = candidateHeaderBytes + written * candidateRecordBytes;
+    const offset = DLFT_HEADER_BYTES + written * DLFT_V103_RECORD_BYTES;
     next.writeFloatLE(x, offset);
     next.writeFloatLE(y, offset + 4);
     // DLFT v103 stores the bank-local layer. The bank comes from the position.
@@ -107,5 +104,5 @@ export function generateFoliage(state: TerrainState, {density, seed}: FoliageGen
     written++;
   }
   next.writeUInt32LE(written, countOffset);
-  state.sources.set(component, next.subarray(0, candidateHeaderBytes + written * candidateRecordBytes));
+  state.sources.set(component, next.subarray(0, DLFT_HEADER_BYTES + written * DLFT_V103_RECORD_BYTES));
 }

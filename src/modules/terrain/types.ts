@@ -17,6 +17,7 @@ export interface Brush {
   strength?: number;
   edgeBlend?: number;
   protectedAreas?: TerrainArea[];
+  protectedEdgeBlend?: number;
 }
 export interface TexturePattern {
   seed:number;

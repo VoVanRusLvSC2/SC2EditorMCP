@@ -14,18 +14,45 @@ import {modkitTerrainPlanSchema} from '../modules/terrain/modkitSchemas.js';
 const optional={skip:!modkitAvailable()};
 let held:Promise<any>|undefined;
 async function nativeRampFixture(f:any,direction?:number){
- const reference=JSON.parse(await fs.readFile('src/tests/fixtures/terrain-native/native-cardinal-reference.json','utf8')),donor=new Map<string,Uint8Array>();
- if(direction===undefined){for(const c of reference.components)donor.set(c.file,gunzipSync(Buffer.from(c.gzipBase64,'base64')));}
- else for(const name of ['t3Terrain.xml','t3HeightMap','t3SyncHeightMap','t3SyncCliffLevel','t3CellFlags'])donor.set(name,gunzipSync(await fs.readFile('src/tests/fixtures/terrain-native/city/'+name+'.gz')));
+ const donor=new Map<string,Uint8Array>();
+ const nativeDigests=new Map<string,string>();
+ let measuredRamp:{index:number;center:[number,number];direction:number;levels:[number,number]}|undefined;
+ if(direction===undefined){
+  const reference=JSON.parse(await fs.readFile(new URL('../../tests/fixtures/terrain-native/native-cardinal-reference-98745.json',import.meta.url),'utf8')) as {
+   editorBuild:string;
+   archiveSha256:string;
+   ramp:NonNullable<typeof measuredRamp>;
+   components:Array<{file:string;gzipBase64:string;sha256:string}>;
+  };
+  assert.equal(reference.editorBuild,'5.0.17.98745');
+  assert.match(reference.archiveSha256,/^[a-f0-9]{64}$/);
+  measuredRamp=reference.ramp;
+  for(const component of reference.components){
+   donor.set(component.file,gunzipSync(Buffer.from(component.gzipBase64,'base64')));
+   nativeDigests.set(component.file,component.sha256);
+  }
+ }else{
+  for(const name of ['t3Terrain.xml','t3HeightMap','t3SyncHeightMap','t3SyncCliffLevel','t3CellFlags']){
+   donor.set(name,gunzipSync(await fs.readFile('src/tests/fixtures/terrain-native/city/'+name+'.gz')));
+  }
+ }
  const p=f.parseTerrainXml(Buffer.from(donor.get('t3Terrain.xml')!).toString()),rampIndex=p.ramps.findIndex((r:any)=>r.frames.mid?.width===1&&r.frames.mid?.height===2&&r.lo>=1&&r.lo<=2&&(direction===undefined||r.dir===direction)),ramp=p.ramps[rampIndex];assert.ok(ramp,'measured cardinal ramp');
+ if(measuredRamp){
+  assert.equal(rampIndex,measuredRamp.index);
+  assert.deepEqual(ramp.frames.mid.center,measuredRamp.center);
+  assert.equal(ramp.dir,measuredRamp.direction);
+  assert.deepEqual([ramp.lo,ramp.hi],measuredRamp.levels);
+ }
  const [cx,cy]=ramp.frames.mid.center,bounds={minX:Math.floor((cx-4)/2)*2,minY:Math.floor((cy-4)/2)*2,maxX:Math.ceil((cx+4)/2)*2,maxY:Math.ceil((cy+4)/2)*2},target=new Map(donor),h=f.readHeightMap(Buffer.from(donor.get('t3HeightMap')!)),sync=f.readSyncHeightMap(Buffer.from(donor.get('t3SyncHeightMap')!)),clif=f.readSyncCliffLevel(Buffer.from(donor.get('t3SyncCliffLevel')!)),flags=f.readCellFlags(Buffer.from(donor.get('t3CellFlags')!));
  for(const cell of h.cells){cell.mask=ramp.lo;cell.heightAdjustments=Math.round((f.cliffLevelOffsetZ(ramp.lo*4)+p.quantizeBias)/p.quantizeScale);}
  for(let i=0;i<sync.cells.length;i++)sync.cells[i]={...sync.cells[i],height:Math.round((h.cells[i].heightBase*p.quantizeScale-p.quantizeBias+f.cliffLevelOffsetZ(ramp.lo*4))*256),mask:ramp.lo};
  clif.heights.fill(ramp.lo*64);flags.types.fill(128);target.set('t3HeightMap',f.writeHeightMap(h));target.set('t3SyncHeightMap',f.writeSyncHeightMap(sync));target.set('t3SyncCliffLevel',f.writeSyncCliffLevel(clif));target.set('t3CellFlags',f.writeCellFlags(flags));
  target.set('t3Terrain.xml',Buffer.from(Buffer.from(donor.get('t3Terrain.xml')!).toString().replace(/<cliffCellList\b[^>]*>[\s\S]*?<\/cliffCellList>/,`<cliffCellList num="${clif.sizeX*clif.sizeY/4}" numOccupied="0"/>`).replace(/<rampList\b[^>]*>[\s\S]*?<\/rampList>/,'<rampList num="0"/>')));
  for(const [name,bytes]of donor)target.set('@donor:Donor:'+name,bytes);
- if(direction===undefined)for(const c of reference.components)assert.equal(createHash('sha256').update(donor.get(c.file)!).digest('hex'),c.sha256,'native donor fixture must remain immutable: '+c.file);
- else for(const[name,bytes]of donor)assert.deepEqual(bytes,gunzipSync(await fs.readFile('src/tests/fixtures/terrain-native/city/'+name+'.gz')),'native city donor must remain immutable: '+name);
+ for(const[name,bytes]of donor){
+  if(measuredRamp)assert.equal(createHash('sha256').update(bytes).digest('hex'),nativeDigests.get(name),'native donor fixture must remain immutable: '+name);
+  else assert.deepEqual(bytes,gunzipSync(await fs.readFile('src/tests/fixtures/terrain-native/city/'+name+'.gz')),'native city donor must remain immutable: '+name);
+ }
  return {donor,target,ramp,bounds,op:{op:'ramp.template',donorDirectory:'Donor',rampIndex,bounds,offsetX:0,offsetY:0,levelOffset:0,cliffSetIndex:ramp.cliffSetIndex,extraHalfWidth:0}};
 }
 async function runtime(){return held??= (async()=>{

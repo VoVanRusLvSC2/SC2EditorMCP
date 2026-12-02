@@ -1,7 +1,7 @@
 import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
-import { poolOverlaps, type CampaignPool } from "./campaignPools.js";
+import { nearPoolShore, poolOverlaps, type CampaignPool } from "./campaignPools.js";
 
 type CropPlot = { center: Point2; radius: number; facing?: number };
 type FarmZone = {
@@ -69,6 +69,23 @@ type Planting = {
   rotation: number;
   role: string;
 };
+
+export function agriaBankPlanting(pool: CampaignPool, seed: number): Planting[] {
+  const { minX, minY, maxX, maxY } = pool.bounds;
+  const bank: { prop: Planting; rank: number }[] = [];
+  for (let y = minY - 3; y <= maxY + 3; y += 1.55)
+    for (let x = minX - 3; x <= maxX + 3; x += 1.55) {
+      if (!nearPoolShore(pool, x, y) || poolOverlaps(pool, { x, y }, .7)) continue;
+      const cover = valueNoise(x / 4, y / 4, seed);
+      if (cover < -.05) continue;
+      const detail = valueNoise(x, y, seed + 3);
+      const actor = cover > .4 ? "AgriaFoliage" : "AgriaUnderbrush";
+      const prop = { x, y, actor, scale: .66 + .28 * (detail + 1),
+        rotation: Math.PI * (cover + 1), role: "agria-bank" };
+      bank.push({ prop, rank: cover + .18 * detail });
+    }
+  return bank.sort((a, b) => b.rank - a.rank).map(({ prop }) => prop);
+}
 
 export function agriaPlanting(spec: WorldSpec, plan: WorldLayout, seed: number): Planting[] {
   const crops: Planting[] = [];

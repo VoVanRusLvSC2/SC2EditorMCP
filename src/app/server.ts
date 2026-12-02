@@ -74,7 +74,8 @@ export function createProjectServer(project: Project) {
   }
   if (enabled("map")) registerMapTools(server, project.map);
   if (enabled("mission")) {
-    registerWorldTools(server, project.world, () => project.testing);
+    registerWorldTools(server, project.world, () => project.testing,
+      () => project.terrain, () => project.trigger);
     registerMissionTools(server, project.mission, {
       tests: () => project.testing,
       editor: () => project.nativeGate.protect(project.nativeEditor),
@@ -114,13 +115,13 @@ export function createProjectServer(project: Project) {
               return tool.invoke(tool.schema.parse(args), context ?? {});
             },
             export: (archive) => child.map.export("", archive, false, true),
-            author: async (script) => {
+            author: async (script, mode = "save") => {
               const tools = new Map(
                 [...registry.batchTools].filter(
                   ([name]) => refreshAuthoringAllowed(name) || name === "map.minimap.rebuild",
                 ),
               );
-              const steps = compileAuthorScript(script, "save", tools);
+              const steps = compileAuthorScript(script, mode, tools);
               for (const step of steps)
                 if (!refreshAuthoringAllowed(step.tool, step.args))
                   throw Error("LIVE_REFRESH_AUTHORING_ONLY");

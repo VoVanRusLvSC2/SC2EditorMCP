@@ -12,6 +12,8 @@ import { worldFacility } from "./facility.js";
 import { doodadTintSchema } from "../placement/decorationSchemas.js";
 import { sharedTerrainId } from "./palettes.js";
 import { planAgriaPlots } from "./agriaPlanting.js";
+import { fitShoreRoad } from "./shoreRoad.js";
+import type { Point2 } from "../terrain/types.js";
 
 export const worldId = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 export const worldSize = z.number().int().min(64).max(256).multipleOf(8);
@@ -22,6 +24,7 @@ const campaignRelay = z.union([
     id,
     holdSeconds: z.number().int().min(1).max(90).optional(),
     defenders: z.array(z.enum(["Zergling", "Roach", "Hydralisk"])).min(1).max(8).optional(),
+    captureGarrison: z.literal(true).optional(),
     reinforcements: z.array(z.enum(["Marine", "Medic", "Firebat"])).min(1).max(8).optional(),
   }).strict(),
 ]);
@@ -78,6 +81,7 @@ const zoneSpec = z
     style: id.optional(),
     artRole: marsaraSiteRole.optional(),
     zergBase: zergBaseRole.optional(),
+    zergGarrison: z.literal(true).optional(),
     defensePost: z.literal(true).optional(),
     anchor: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).strict(),
     areaBlocks: z
@@ -224,6 +228,7 @@ export const worldSpec = z
     fortifiedAccess: fortifiedAccessSchema.optional(),
     landscape: z.enum(["campaign", "custom"]).optional(),
     pools: z.array(campaignPool).min(1).max(9).optional(),
+    shoreRoads: z.literal(true).optional(),
     decorTarget: decorTargetSchema.optional(),
     referenceDensity: referenceDensitySchema.optional(),
     playableBounds: z.object({
@@ -292,6 +297,8 @@ export function resolveWorldSpec(input: unknown) {
     throw Error("WORLD_DEFENSE_POST_REQUIRES_REGIONAL_CAMPAIGN");
   if (spec.zones.some(zone => zone.zergBase && !(zone.artRole === "zerg" && fortifiedBases && supportedCampaignGround)))
     throw Error("WORLD_ZERG_BASE_PROFILE_REQUIRES_REGIONAL_FORTIFIED_ZONE");
+  if (spec.zones.some(zone => zone.zergGarrison && !(zone.artRole === "zerg" && fortifiedBases && supportedCampaignGround)))
+    throw Error("WORLD_ZERG_GARRISON_REQUIRES_REGIONAL_FORTIFIED_ZONE");
   if (spec.fortifiedAccess && !fortifiedBases) throw Error("WORLD_ACCESS_REQUIRES_FORTIFIED_BASES");
   if (spec.campaignRelays && !(fortifiedBases && supportedCampaignGround))
     throw Error("WORLD_RELAYS_REQUIRE_REGIONAL_FORTIFIED_MISSION");
@@ -323,6 +330,17 @@ export type WorldSpec = ReturnType<typeof resolveWorldSpec>;
 export function smoothstep(value: number) {
   const t = Math.max(0, Math.min(1, value));
   return t * t * (3 - 2 * t);
+}
+
+function measureRoute(points: Point2[]) {
+  let length = 0;
+  const segments = points.slice(1).map((to, i) => {
+    const from = points[i], dx = to.x - from.x, dy = to.y - from.y;
+    const segment = { from, dx, dy, length: Math.hypot(dx, dy), offset: length };
+    length += segment.length;
+    return segment;
+  });
+  return { points, segments, length };
 }
 
 export function routeEdgeDistance(
@@ -414,6 +432,10 @@ export function planWorld(spec: WorldSpec) {
     const position = centers.get(relay.id);
     if (!position || zone?.terrainOnly || spec.starts.includes(relay.id) || relay.id === spec.objective)
       throw Error("WORLD_INVALID_CAMPAIGN_RELAY: " + relay.id);
+    if (relay.captureGarrison && !zone?.zergGarrison)
+      throw Error("WORLD_RELAY_CAPTURE_REQUIRES_GARRISON: " + relay.id);
+    if (relay.captureGarrison && relay.defenders)
+      throw Error("WORLD_RELAY_CAPTURE_USES_EXISTING_DEFENDERS: " + relay.id);
     return { ...relay, position, radius: 5 };
   });
   if (campaignRelays) {
@@ -482,16 +504,7 @@ export function planWorld(spec: WorldSpec) {
     if (points.length < 2) throw Error("WORLD_OVERLAPPING_CONNECTION");
     if (spec.mode === "ladder" && e.waypoints?.length)
       throw Error("WORLD_LADDER_WAYPOINTS_UNSUPPORTED");
-    let length = 0;
-    const segments = points.slice(1).map((to, i) => {
-      const from = points[i],
-        dx = to.x - from.x,
-        dy = to.y - from.y;
-      const segment = { from, dx, dy, length: Math.hypot(dx, dy), offset: length };
-      length += segment.length;
-      return segment;
-    });
-    return { ...e, points, segments, length };
+    return { ...e, ...measureRoute(points) };
   });
   const keys = routes.map((r) => [r.from, r.to].sort().join("/"));
   if (new Set(keys).size !== keys.length) throw Error("WORLD_DUPLICATE_CONNECTION");
@@ -704,22 +717,29 @@ export function planWorld(spec: WorldSpec) {
   const defenseInput = worldDefenseBrief(spec, { zones, routes });
   const pools = spec.pools?.map((pool, i) => campaignPoolShape(pool, seedFor(spec.seed, "pool/" + i))) ?? [];
   const defense = defenseInput && planDefenseSkeleton(defenseInput, pools);
-  const resolvedRoutes = defense ? routes.map((route,i) => {
-    const points=defense.roads[i].points;
-    let length=0;
-    const segments=points.slice(1).map((to,j)=>{
-      const from=points[j], dx=to.x-from.x, dy=to.y-from.y;
-      const segment={from,dx,dy,length:Math.hypot(dx,dy),offset:length};
-      length+=segment.length;
-      return segment;
-    });
-    return { ...route, points, segments, length, paintWidth: defense.roads[i].paintWidth,
-      ...(i === defense.central ? { central: true as const } : {}) };
-  }) : routes;
+  const resolvedRoutes = defense ? routes.map((route, i) => ({
+    ...route, ...measureRoute(defense.roads[i].points), paintWidth: defense.roads[i].paintWidth,
+    ...(i === defense.central ? { central: true as const } : {}),
+  })) : routes;
+  const bounds = spec.playableBounds ?? { left: 2, right: spec.width - 2, bottom: 2, top: spec.height - 2 };
+  const shore = spec.shoreRoads && spec.mode === "mission" && spec.landscape === "campaign" &&
+    !spec.fortifiedAccess && ["Agria", "Redstone"].includes(zones[0].tileSet) &&
+    zones.every(zone => zone.tileSet === zones[0].tileSet && zone.biome === "natural") &&
+    resolvedRoutes.every(route => route.kind === "road" || route.kind === "passage") &&
+    fitShoreRoad(resolvedRoutes, pools, { type: "rectangle", minX: bounds.left, minY: bounds.bottom,
+      maxX: bounds.right, maxY: bounds.top }, defense?.bases.map(base => base.bounds) ?? [], zones.map(z => z.center));
+  let shoreRoad;
+  if (shore) {
+    const { road, basin, points, before, after, offset } = shore;
+    const { from, to } = resolvedRoutes[road];
+    Object.assign(resolvedRoutes[road], measureRoute(points));
+    if (defense) defense.roads[road].points = points;
+    shoreRoad = { from, to, basin, before, after, offset };
+  }
   const farmPlots = zones.some(zone => zone.farmPlot)
     ? planAgriaPlots(spec, zones, blocks, resolvedRoutes, pools, defense?.bases.map(base => base.bounds) ?? [])
     : undefined;
   return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(farmPlots ? { farmPlots } : {}),
-    ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}) };
+    ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}), ...(shoreRoad ? { shoreRoad } : {}) };
 }
 export type WorldLayout = ReturnType<typeof planWorld>;

@@ -42,6 +42,8 @@ export type GuiValue =
   | { kind: "presetBits"; preset: string; values: string[]; library?: string }
   | { kind: "gamelink"; domain: string; id: string }
   | { kind: "unit"; objectId: number }
+  | { kind: "point"; objectId: number }
+  | { kind: "region"; regionId: number }
   | { kind: "trigger"; id?: string; name?: string; library?: string }
   | { kind: "text"; value: string; translations?: Record<string, string> }
   | { kind: "nativeCall"; function: string }
@@ -722,7 +724,7 @@ class Renderer {
     if (v.kind === "preset" || v.kind === "presetBits")
       return this.selectedPreset(v, expected).type;
     if (v.kind === "gamelink") return { type: "gamelink", gameType: v.domain };
-    if (v.kind === "unit") return { type: "unit" };
+    if (v.kind === "unit" || v.kind === "point" || v.kind === "region") return { type: v.kind };
     if (v.kind === "trigger") {
       this.trigger(v);
       return { type: "trigger" };
@@ -1236,7 +1238,8 @@ class Renderer {
     }
     if (v.kind === "gamelink")
       return `<ValueType Type="gamelink" GameType="${encode(v.domain)}"/><Value>${encode(v.id)}</Value>`;
-    if (v.kind === "unit") return `<ValueType Type="unit"/><ValueId Id="${v.objectId}"/>`;
+    if (v.kind === "unit" || v.kind === "point" || v.kind === "region")
+      return `<ValueType Type="${v.kind}"/><ValueId Id="${v.kind === "region" ? v.regionId : v.objectId}"/>`;
     if (v.kind === "trigger") {
       const target = this.trigger(v);
       return `<ValueType Type="trigger"/><ValueElement Type="Trigger"${localRef(target.library, this.library)} Id="${encode(target.id)}"/>`;

@@ -43,6 +43,34 @@ saving after authorized changes. Never substitute checkpoint authoring for an
 unsupported direct-memory operation; report the actual scope. Checkpoints require
 explicit user selection. Native saving includes all current unsaved user edits.
 
+## Undo and redo
+
+For native Edit history in the open map, read `live.history` in the exact
+module and step once with `live.undo` or `live.redo`. A confirmed same-file
+refresh or a native Save that changes the archive returns a distinct
+`revisionId`. Use `live.refresh.history` to inspect it and pass
+`mode="same_file_refresh"` with that ID to Undo or Redo the entire saved
+package. When the receipt is unavailable, inspect without a revision ID to
+find matching revisions from the current archive. Both routes require the original map identity and preserve pending
+work when their preflight refuses.
+
+For saved text or binary component transactions in the workspace, use
+`project.history`, then `project.undo` or `project.redo` with the returned
+`revisionId`. A saved group includes its exact before and after file contents,
+including creation and deletion. Changes to any file in the group and pending
+drafts cause the whole operation to refuse before writing. Retained revisions
+survive MCP restart and use `.sc2mcp-history` outside the map export content.
+For uncommitted component work, use `project.history mode=draft` and pass
+the fresh undo or redo revision ID with `mode=draft` to the same commands.
+This restores one text or binary draft group, including its original staged
+binary transaction ID. It checks the current bases and leaves file contents
+on disk unchanged. Draft history is scoped to the current workspace session
+and retains up to 24 changes within its 64 MiB snapshot budget. A single larger
+group retains its own Undo and uses the budget for older groups.
+Use the live document workflow for archives open in the native Editor.
+
+## Same-file authoring
+
 When the user accepts refreshing the same file (including an Editor OK step),
 if the user requested saving, use `live.refresh.begin mode=same_file_refresh
 saveIfDirty=true`; it saves existing manual changes once if needed and prepares
@@ -380,6 +408,10 @@ families before setting the unique Actor budget. Group industrial props by use:
 put loading equipment beside cargo, utility props beside machinery, and defense
 props by access lanes. Resolve compatible Actors through the installed game and
 use the [world generation guide](WORLD_GENERATION.md) to define those relationships.
+
+For early Wings of Liberty, use the [opening-mission composition study](WOL_OPENING_COMPOSITION.md)
+to select the anchor, recurring decor families and placement runs before setting
+the unique Actor budget. Track stock roster coverage across campaign locations.
 
 Describe tileset/biome, zone function, architecture, condition and gameplay
 constraints separately. Operational, abandoned, damaged, destroyed and absent

@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { commitFiles, TransactionQueue } from "./fileTransactions.js";
+import type { WorkspaceDraftHistory } from "./workspaceDraftHistory.js";
 
 export const bytesHash = (value: Uint8Array): string =>
   createHash("sha256").update(value).digest("hex");
@@ -44,6 +45,7 @@ export class BinaryTransactions {
     private clearTextDraft: (file: string) => void,
     private queue = new TransactionQueue(),
     private textGuard: (files: string[]) => void = () => {},
+    private draftHistory?: WorkspaceDraftHistory,
   ) {}
   key(file: string): string {
     return path.relative(this.root, this.resolve(file)).replaceAll("\\", "/");
@@ -112,6 +114,34 @@ export class BinaryTransactions {
     return text;
   }
   private serial<T>(work: () => Promise<T>): Promise<T> { return this.queue.run(work); }
+  private draftGroups(files: string[]): DraftGroup[] {
+    return [...new Set(files.map(file => this.owners.get(file)))].flatMap(id => {
+      const group = id === undefined ? undefined : this.groups.get(id);
+      return group ? [group] : [];
+    });
+  }
+  private addGroup(group: DraftGroup) {
+    this.groups.set(group.id, group);
+    for (const file of group.files) this.owners.set(file, group.id);
+    this.revision++;
+  }
+  private restoreGroups(keys: string[], expected: DraftGroup[], target: DraftGroup[]) {
+    this.textGuard(keys);
+    const current = this.draftGroups(keys);
+    if (current.length !== expected.length || current.some(group => !expected.includes(group)))
+      throw Error("WORKSPACE_DRAFT_HISTORY_STALE");
+    for (const group of expected) this.removeGroup(group.id);
+    for (const group of target) this.addGroup(group);
+    const describe = (group: DraftGroup) => ({ transactionId: group.id, files: [...group.files] });
+    return { removedBinaryGroups: expected.map(describe), restoredBinaryGroups: target.map(describe) };
+  }
+  private async assertDisk(keys: string[], hash: Record<string, string>, exists: Record<string, boolean>) {
+    for (const key of keys) {
+      const snapshot = await this.read(key, false);
+      if (bytesHash(snapshot.bytes) !== hash[key] || snapshot.exists !== exists[key])
+        throw Error(`STALE_BINARY_TRANSACTION: ${key}`);
+    }
+  }
   apply(
     files: string[],
     transform: (
@@ -187,36 +217,36 @@ export class BinaryTransactions {
     const diskHash = Object.fromEntries(
       keys.map((k) => [k, bytesHash(disk.get(k)!.bytes)]),
     );
+    const diskExists = Object.fromEntries(keys.map(key => [key, disk.get(key)!.exists]));
     // Catch external edits while transform/validation was running, before any write.
-    for (const key of keys) {
-      const snapshot = await this.read(key, false);
-      if (bytesHash(snapshot.bytes) !== diskHash[key] || snapshot.exists !== disk.get(key)!.exists) throw new Error(`STALE_BINARY_TRANSACTION: ${key}`);
-    }
+    await this.assertDisk(keys, diskHash, diskExists);
     guard();
     await verify(); guard();
     let transactionId: string | undefined;
     if (!dryRun && (changed.length || keys.some((k) => this.hasDraft(k)))) {
       if (stage) {
         transactionId = `bytes_${randomUUID()}`;
-        for (const id of new Set(
-          keys.flatMap((k) =>
-            this.owners.get(k) ? [this.owners.get(k)!] : [],
-          ),
-        ))
-          this.removeGroup(id);
-        this.groups.set(transactionId, {
+        const before = this.draftGroups(keys);
+        for (const group of before) this.removeGroup(group.id);
+        const nextGroup = {
           id: transactionId,
           files: keys,
           bytes: next,
           diskHash,
-          diskExists: Object.fromEntries(keys.map(key => [key, disk.get(key)!.exists])),
+          diskExists,
           verify: verifications.size ? verify : undefined,
+        };
+        this.addGroup(nextGroup);
+        const after = [nextGroup];
+        const retainedBytes = [...before, ...after].flatMap(group => [...group.bytes.values()])
+          .reduce((sum, buffer) => sum + buffer.length, 0);
+        this.draftHistory?.record({ files: keys, kind: "binary", retainedBytes,
+          verify: () => this.assertDisk(keys, diskHash, diskExists),
+          restore: direction => direction === "undo" ? this.restoreGroups(keys, after, before) : this.restoreGroups(keys, before, after),
         });
-        for (const key of keys) this.owners.set(key, transactionId);
-        this.revision++;
       } else {
         transactionId = `bytes_${randomUUID()}`;
-        await commitFiles(file => this.resolve(file), disk, new Map(changed.map(key => [key, next.get(key)!])), { backup: options.backup, removeFiles: removals, guard, verify,journalRoot:this.root });
+        await commitFiles(file => this.resolve(file), disk, new Map(changed.map(key => [key, next.get(key)!])), { backup: options.backup, removeFiles: removals, guard, verify,journalRoot:this.root,retainHistory:true });
         this.commits.set(transactionId, {
           originals: new Map(changed.map((k) => [k, disk.get(k)!])),
           afterHash: Object.fromEntries(
@@ -225,13 +255,9 @@ export class BinaryTransactions {
         });
         while (this.commits.size > 8)
           this.commits.delete(this.commits.keys().next().value!);
-        for (const id of new Set(
-          keys.flatMap((k) =>
-            this.owners.get(k) ? [this.owners.get(k)!] : [],
-          ),
-        ))
-          this.removeGroup(id);
+        for (const group of this.draftGroups(keys)) this.removeGroup(group.id);
         for (const key of keys) this.clearTextDraft(key);
+        this.draftHistory?.supersede(keys);
       }
     }
     return {
@@ -327,7 +353,10 @@ export class BinaryTransactions {
     const group = id ? this.groups.get(id) : undefined;
     if (!group) return { discarded: false, dryRun, files: [] as string[] };
     const files = [...group.files];
-    if (!dryRun) this.removeGroup(group.id);
+    if (!dryRun) {
+      this.removeGroup(group.id);
+      this.draftHistory?.supersede(files);
+    }
     return { discarded: !dryRun, dryRun, files };
   }
 }

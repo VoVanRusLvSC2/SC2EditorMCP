@@ -3,6 +3,8 @@ import type { ModuleSelection } from "./moduleSelection.js";
 const missionTools = [
   "world.plan",
   "world.plan_intent",
+  "world.route_current",
+  "world.outpost_mission",
   "world.build",
   "world.rebuild",
   "world.verify",
@@ -21,9 +23,11 @@ const missionTools = [
   "mission.verify",
   "mission.views",
 ];
+const projectHistoryTools = ["project.history", "project.undo", "project.redo"];
 
 const builderTools = new Set([
   ...missionTools,
+  ...projectHistoryTools,
   "map.preview",
   "data.modkit.query",
   "document.inspect",
@@ -104,6 +108,7 @@ export class ToolVisibilityPolicy {
       "modkit.enable_tools",
       "modkit.capabilities",
       "modkit.usage",
+      ...projectHistoryTools,
       ...(selection.profile === "cutscene-preview"
         ? ["cutscene.preview", "cutscene.render"]
         : ["ui.preview_batch", ...missionTools]),

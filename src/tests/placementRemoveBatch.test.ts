@@ -35,5 +35,6 @@ const workspace=new Workspace(root),placement=new PlacementWorkspace(workspace,n
 const report=await placement.validate();
 assert.ok(report.editorVisibility.placedObjects>0);
 assert.equal(report.editorVisibility.editorLayerState,'UNOBSERVABLE');
-assert.match(report.editorVisibility.hint,/Show Layer/);
+assert.equal(report.editorVisibility.nativeRendering,'NOT_VERIFIED');
+assert.match(report.editorVisibility.hint,/live Units layer/);
 });

@@ -11,6 +11,7 @@ import { landscapeZoneSchema } from "../terrain/landscapeOwnership.js";
 import { nativeTopologyIntentSchema } from "../terrain/schemas.js";
 import { corridorWithinArea, segmentDistance } from "../terrain/geometry.js";
 import type { LocationRoute } from "./types.js";
+import type { PlacementDocument } from "./document.js";
 
 const rect = z
   .object({
@@ -46,6 +47,13 @@ export const sceneSchema = z
         (rows) => rows.every((r) => r.type !== "rectangle" || (r.minX < r.maxX && r.minY < r.maxY)),
         "Exclusion rectangles require ordered nonempty bounds",
       ),
+    protectObjects: z
+      .object({
+        ids: z.array(z.number().int().positive()).min(1).max(30),
+        clearance: z.number().finite().positive().max(64),
+      })
+      .strict()
+      .optional(),
     topology: nativeTopologyIntentSchema.optional(),
     fence: prefabSchema.shape.fence,
     light: prefabSchema.shape.light,
@@ -60,6 +68,31 @@ type Layout = Awaited<ReturnType<DecorPrefabs["layout"]>>;
 type Template = Pick<Layout["layout"], "members" | "reserved">;
 type Point = { x: number; y: number };
 type Rect = z.infer<typeof rect>;
+
+/** Protect an explicit radius around each selected instance's current pivot. */
+export function protectSceneObjects(args: SceneArgs, document: PlacementDocument): SceneArgs {
+  const protection = args.protectObjects;
+  if (!protection) return args;
+  const requested = new Set(protection.ids);
+  const centers = new Map<number, Point>();
+  for (const { id, position } of document.list()) {
+    if (id === undefined || !requested.has(id)) continue;
+    const [x, y] = (position ?? "")
+      .split(",")
+      .slice(0, 2)
+      .map((value) => (value.trim() ? Number(value) : NaN));
+    if (centers.has(id) || !Number.isFinite(x) || !Number.isFinite(y))
+      throw Error("SCENE_PROTECTED_OBJECT_AMBIGUOUS: " + id);
+    centers.set(id, { x, y });
+  }
+  const exclusions = [...args.exclusions];
+  for (const id of requested) {
+    const center = centers.get(id);
+    if (!center) throw Error("SCENE_PROTECTED_OBJECT_MISSING: " + id);
+    exclusions.push({ type: "circle", center, radius: protection.clearance });
+  }
+  return sceneSchema.parse({ ...args, exclusions });
+}
 const envelope = (points: Point[]): Rect => ({
   minX: Math.min(...points.map((p) => p.x)),
   minY: Math.min(...points.map((p) => p.y)),

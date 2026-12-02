@@ -256,7 +256,7 @@ test("unknown water coverage blocks exclusion; proven empty water supports heigh
     const entry = Buffer.from(water.subarray(32, 88)),
       header = Buffer.from(water.subarray(0, 32));
     header.writeUInt32LE(1, 8);
-    [12, 12, 20, 20].forEach((v, i) => entry.writeFloatLE(v, 40 + i * 4));
+    [13, 12, 20, 20].forEach((v, i) => entry.writeFloatLE(v, 40 + i * 4));
     await fs.writeFile(
       path.join(f.root, "t3Water"),
       Buffer.concat([header, entry]),

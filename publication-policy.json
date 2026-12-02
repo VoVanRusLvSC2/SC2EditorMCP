@@ -37,6 +37,11 @@
     ".agents/skills/",
     ".github/workflows/"
   ],
+  "sourceFixtures": [
+    "tests/fixtures/data/native-class-load-controls-98745.json",
+    "tests/fixtures/terrain-native/cliff-saddle-reference.json",
+    "tests/fixtures/terrain-native/native-cardinal-reference-98745.json"
+  ],
   "localDirectories": [
     ".git/",
     "node_modules/",
@@ -151,6 +156,7 @@
     "TERRAIN.md",
     "TERRAIN_CODEX_GUIDE.md",
     "TERRAIN_DOODADS.md",
+    "TERRAIN_GENERATION_ROADMAP.md",
     "TERRAIN_LIGHTING.md",
     "TERRAIN_MCP.md",
     "TERRAIN_NATIVE_OPTIMIZATION.html",
@@ -174,6 +180,7 @@
     "V1_READINESS.md",
     "VERIFICATION.md",
     "WINDOWS_EXE.md",
+    "WOL_OPENING_COMPOSITION.md",
     "mcp-hardening/ACCEPTANCE.md",
     "mcp-hardening/AUTHORING_ACCEPTANCE_2026-09-29.md",
     "mcp-hardening/COMPATIBILITY.md",
