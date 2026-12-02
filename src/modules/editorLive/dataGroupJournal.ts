@@ -7,7 +7,10 @@ import { liveCreateUnitData } from "./componentTransfer.js";
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const dataGroupSide = z.enum(["before", "after"]);
 export type DataGroupSide = z.infer<typeof dataGroupSide>;
-export const liveDataFirstEntryDomain = z.enum(["Weapon", "Effect", "Abil", "Actor", "Behavior", "Validator", "Upgrade", "Button", "Model"]);
+export const liveDataFirstEntryDomain = z.enum([
+  "Weapon", "Effect", "Abil", "Actor", "Behavior", "Validator", "Upgrade", "Button", "Model",
+  "Requirement", "RequirementNode",
+]);
 export const liveDataAnchorDomain = z.enum(["Unit", ...liveDataFirstEntryDomain.options]);
 export const liveDataGroupCatalogLimit = liveDataAnchorDomain.options.length;
 export const liveDataAnchorId = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,126}$/);

@@ -13,8 +13,14 @@ struct DataXmlCommit {
 };
 static std::map<HWND, DataXmlCommit> liveCommittedXml;
 
+static std::wstring DataCatalogDisplay(const std::wstring &domain) {
+  if (domain == L"Abil") return L"Ability";
+  if (domain == L"RequirementNode") return L"Requirement Node";
+  return domain;
+}
+
 static bool DataXmlDomainSelected(HWND root, const std::wstring &domain) {
-  return Text(Control(root, 21, L"ComboBox")) == (domain == L"Abil" ? L"Ability" : domain);
+  return Text(Control(root, 21, L"ComboBox")) == DataCatalogDisplay(domain);
 }
 static const wchar_t* DataXmlDomainMenu(const std::wstring &domain, bool currentEditor) {
   if (domain == L"Unit") return L"Units";
@@ -28,6 +34,8 @@ static const wchar_t* DataXmlDomainMenu(const std::wstring &domain, bool current
   if (domain == L"Behavior") return L"Behaviors";
   if (domain == L"Validator") return L"Validators";
   if (domain == L"Upgrade") return L"Upgrades";
+  if (domain == L"Requirement") return L"Requirements";
+  if (domain == L"RequirementNode") return L"Requirement Nodes";
   return nullptr;
 }
 

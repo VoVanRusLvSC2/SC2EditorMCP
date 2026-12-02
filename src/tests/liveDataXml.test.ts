@@ -734,6 +734,16 @@ test("one grouped history action creates, removes and restores all entries in in
         { domain: "Actor", catalog: true, xml: '<Catalog><CActorModel id="ImpactActor"><Model value="ImpactVisual"/><On Terms="Effect.Impact.Start" Send="Create"/></CActorModel></Catalog>' },
       ],
     },
+    {
+      label: "Effect, Upgrade, Requirement Node, Requirement and Ability",
+      ids: ["Effect:Impact", "Upgrade:Training", "RequirementNode:Trained", "Requirement:CanStrike", "Abil:Strike"],
+      edits: [effect,
+        { domain: "Upgrade", catalog: true, xml: '<Catalog><CUpgrade id="Training"><EffectArray Reference="Effect,Impact,Amount" Value="3"/></CUpgrade></Catalog>' },
+        { domain: "RequirementNode", catalog: true, xml: '<Catalog><CRequirementCountUpgrade id="Trained"><Count Link="Training" State="CompleteOnly"/></CRequirementCountUpgrade></Catalog>' },
+        { domain: "Requirement", catalog: true, xml: '<Catalog><CRequirement id="CanStrike"><NodeArray index="Use" Link="Trained"/></CRequirement></Catalog>' },
+        { domain: "Abil", catalog: true, xml: '<Catalog><CAbilEffectTarget id="Strike"><Effect index="0" value="Impact"/><CmdButtonArray index="Execute" DefaultButtonFace="Snipe" Requirements="CanStrike"/></CAbilEffectTarget></Catalog>' },
+      ],
+    },
   ] as const;
   for (const { label, ids, edits } of cases) {
     await t.test(label, async (caseTest) => {

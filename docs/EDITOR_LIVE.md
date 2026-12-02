@@ -779,7 +779,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 
 | Component | Available application | Remaining boundary |
 | --- | --- | --- |
-| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files. Guarded Unit scalars, native Unit creation, removal and ability links. First entries and grouped history for Ability, Effect, Actor, Behavior, Validator, Upgrade, Button, Weapon and Model | Additional catalog types and arbitrary deletion across catalogs remain to be qualified |
+| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files. Guarded Unit scalars, native Unit creation, removal and ability links. First entries and grouped history for Ability, Effect, Actor, Behavior, Validator, Upgrade, Button, Weapon, Model, Requirement and Requirement Node | Additional catalog types and arbitrary deletion across catalogs remain to be qualified |
 | Objects | Native filtered-palette Doodad/Unit creation; duplication, coordinates/names and bounded original Clear | Direct deletion checks visible properties in layers up to 32 objects, but does not inspect GUI, Galaxy or other references; whole-document object serialization preservation remains unresolved |
 | Save | Original File > Save, same archive, related module captions/XML buffers and stable disk checks | Native errors, pending inline edits, dialogs and unknown outcomes must be retained |
 | Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog | Broader brush families, additional cliff profiles and direct multi-tile water acceptance remain open. Component plans can author larger contours. |
@@ -936,8 +936,9 @@ range and saved it through the native XML commit path. The stable archive
 comparison uses the corresponding catalog component before acknowledging a
 saved buffer.
 
-On 98745, use `domain=Abil`, `Actor`, `Behavior`, `Validator`, `Upgrade`, `Button` or `Model`
-with an exact map-local ID in that catalog.
+On 98745, use `domain=Abil`, `Actor`, `Behavior`, `Validator`, `Upgrade`, `Button`,
+`Model`, `Requirement` or `RequirementNode` with an exact map-local ID in
+that catalog.
 When the selected domain opens a different XML view, MCP can use a supported
 saved catalog file to locate the owning dataspace. It then verifies the
 requested entry in a fresh native XML read. For this case the response returns
@@ -1118,7 +1119,8 @@ before and after native Save. The Data window's `Ctrl+Z` and `Ctrl+Y` also
 moved the entire group after Save in the same process, including the Unit link.
 A subsequent key cycle passed before saving a second group. Undo kept the
 Unit's first ability in place, and Redo appended the new link again.
-For an empty map-local Ability, Effect, Actor, Behavior, Validator, Upgrade, Button, Weapon or Model
+For an empty map-local Ability, Effect, Actor, Behavior, Validator, Upgrade,
+Button, Weapon, Model, Requirement or Requirement Node
 catalog, use `catalog=true` with `domain` and add-only `xml`. Omit `object`.
 The original XML view is bound to the map's own Data Source and must be empty
 before preparation.
@@ -1159,6 +1161,14 @@ A five-file group created the first Effect, Model, Button, Ability and Actor
 in one MCP operation. Ctrl+Z removed all five local entries and Ctrl+Y restored
 them in the same Data window. Native Save retained the Ability's Effect and
 Button links, the Model parent and the Actor's Model and Effect references.
+
+A separate 98745 group created the first entries in Effect, Upgrade,
+Requirement Node, Requirement and Ability. The Ability command's
+`Requirements` field referred to the map-local Requirement, which used a
+`CRequirementCountUpgrade` node to check for the completed Upgrade. Ctrl+Z
+removed every entry and Ctrl+Y restored all five in the original Data window.
+Native Save retained the link at each step and both requirement catalogs could
+be read again in the original document.
 
 The same build also applied `CardLayouts[0].LayoutButtons[0]` to a new native
 Unit with a linked Ability. The command card retained its Button face and

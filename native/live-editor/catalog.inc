@@ -108,11 +108,7 @@ static void CatalogExecute(LiveDataRequest *b, HWND root) {
       Fail(b, L"LIVE_CATALOG_LOOKUP_BUSY");
       return;
     }
-    std::wstring domain = b->value, display = domain;
-    if (domain == L"Abil")
-      display = L"Ability";
-    else if (domain == L"RequirementNode")
-      display = L"Requirement Node";
+    std::wstring domain = b->value, display = DataCatalogDisplay(domain);
     if (domain.empty() || !b->unit[0] || !b->token[0]) {
       Fail(b, L"LIVE_CATALOG_REQUEST_INVALID");
       return;
