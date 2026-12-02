@@ -21,6 +21,7 @@ import { fitMassifAroundFields, fitRegionalMassif } from "./regionalMassif.js";
 import type { Point2 } from "../terrain/types.js";
 import { planRailInterchanges } from "./railInterchanges.js";
 import { planRailways, railDistance, railClearWidth } from "./railways.js";
+import { planFreightArchitecture } from "./freightArchitecture.js";
 
 export const worldId = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 export const worldSize = z.number().int().min(64).max(256).multipleOf(8);
@@ -316,7 +317,19 @@ export const worldPlanInput = z.union([worldSpec, railCampaignBrief]);
 export function resolveWorldSpec(input: unknown) {
   if (!(typeof input === "object" && input !== null && "generator" in input)) return resolveDetailedSpec(input);
   const brief = railCampaignBrief.parse(input);
-  const first = resolveDetailedSpec(railCampaignSpec(brief));
+  const district = (adjust?: { id: string; offset: Point2 }) => {
+    let failure: Error | undefined;
+    for (const basinScale of brief.drainage === "dry" ? [1, .9, .8, .7] : [1]) {
+      try {
+        return resolveDetailedSpec(railCampaignSpec(brief, adjust, basinScale));
+      } catch (error) {
+        if (!(error instanceof Error && /^WORLD_DISTRICT_(RAIL|STREET)_UNREACHABLE/.test(error.message))) throw error;
+        failure ??= error;
+      }
+    }
+    throw failure ?? Error("WORLD_DISTRICT_ROUTE_FIT_UNAVAILABLE");
+  };
+  const first = district();
   try {
     planWorld(first,false);
     return first;
@@ -327,7 +340,7 @@ export function resolveWorldSpec(input: unknown) {
     if (!id) throw error;
     for (const [x,y] of [[2,0],[-2,0],[0,2],[0,-2],[3,3],[-3,3],[3,-3],[-3,-3]]) {
       try {
-        const candidate=resolveDetailedSpec(railCampaignSpec(brief,{id,offset:{x,y}}));
+        const candidate=district({id,offset:{x,y}});
         planWorld(candidate,false);
         return candidate;
       } catch (fit) {
@@ -982,7 +995,15 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
     if (outside) throw Error("WORLD_PLAYABLE_ROUTE_OUT_OF_BOUNDS: " + route.from + "/" + route.to);
   }
   const interchanges = spec.railInterchanges ? planRailInterchanges(spec, railways!, { routes: resolvedRoutes, defense }) : undefined;
+  const freightArchitecture = fitRegionalTerrain && spec.districtDrainage === "dry" && defense && railways
+    ? planFreightArchitecture(spec, resolvedRoutes, railways, defense.bases, [
+      ...pools.map(pool => pool.outline ?? pool.bounds),
+      ...(interchanges ?? []).flatMap(junction => junction.decks),
+    ], zones.flatMap(zone => [zone.center, ...(zone.landmark ? [{
+      x: zone.center.x + zone.landmark.offset.x, y: zone.center.y + zone.landmark.offset.y,
+    }] : [])])) : undefined;
   return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(railways ? { railways } : {}),
+    ...(freightArchitecture ? { freightArchitecture } : {}),
     ...(interchanges ? { interchanges } : {}), ...(farmPlots?.length ? { farmPlots } : {}),
     ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}), ...(shoreRoad ? { shoreRoad } : {}),
     ...(regionalMassif ? { regionalMassif } : {}),

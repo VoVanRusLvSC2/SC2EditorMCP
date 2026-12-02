@@ -1,4 +1,5 @@
 import { buildFreightTerraces } from "./freightTerraces.js";
+import { freightSiteClearance } from "./freightArchitecture.js";
 import { writeTerrainShade } from "../terrain/surface/format/formats/vertex-color.js";
 import { compileRailways, railClearWidth, railDistance, railSegmentsNear } from "./railways.js";
 import { shapeRedstoneLavaArms } from "./redstoneLavaArms.js";
@@ -61,6 +62,7 @@ export function compileWorldSurface(
   )
     throw Error("WORLD_UNRESOLVED_PALETTE");
   const { width, height } = spec;
+  const freightYards = plan.freightArchitecture?.yards ?? [];
   const railSegments = plan.railways?.flatMap(rail => rail.segments) ?? [];
   const railDistanceAt = (x: number, y: number, radius: number) => {
     const point = { x, y };
@@ -359,6 +361,7 @@ export function compileWorldSurface(
         heightAtPoint += weight * smoothstep((road-1)/3) * (4.38-heightAtPoint);
       }
       if (!depth && !dryDepth && road > 1) for (const scene of structures.railScenes) {
+        if (scene.architecture) continue;
         const d = areaDistance(scene.floor, {x,y});
         if (d < -3) continue;
         const weight = smoothstep((d+3)/4) * smoothstep((road-1)/3);
@@ -394,6 +397,16 @@ export function compileWorldSurface(
         if (depth > 0 || influenced) throw Error("WORLD_STAGE_PAD_OVERLAP: " + id);
         influenced = true;
         heightAtPoint += weight * (pad.height - heightAtPoint);
+      }
+      for (const yard of freightYards) {
+        const point = { x, y };
+        const yardWeight = smoothstep((areaDistance(yard.floor, point) + 2.4) / 2.4);
+        const laneWeight = smoothstep((areaDistance(yard.approach, point) + .4) / 2);
+        const [junction, mouth] = yard.approach.points;
+        const share = Math.min(1, Math.hypot(x - junction.x, y - junction.y) /
+          Math.hypot(mouth.x - junction.x, mouth.y - junction.y));
+        heightAtPoint += laneWeight * (4 + .32 * smoothstep(share) - heightAtPoint);
+        heightAtPoint += yardWeight * (4.32 - heightAtPoint);
       }
       if (railSegments.length) {
         const keepRelief = smoothstep((railDistanceAt(sx, sy, railClearWidth + 4) - railClearWidth) / 4);
@@ -625,6 +638,7 @@ export function compileWorldSurface(
     for (let y = 3; y < height - 3; y += 2) for (let x = 3; x < width - 3; x += 2) {
       const p = { x, y };
       if (areaDistance(area, p) < 0 || terrainLevel(x,y) !== 1 ||
+          freightSiteClearance(freightYards, p) < 3.2 ||
           railDistanceAt(x,y,9) < 9 || distanceToRoutes(x,y,plan.routes) < 4 ||
           plan.zones.some(zone => Math.hypot(x-zone.center.x,y-zone.center.y) < 8) ||
           plan.defense?.bases.some(base => areaDistance(base.bounds,p) > -2 ||
@@ -1321,6 +1335,7 @@ export function compileWorldSurface(
       texture:"TarsonisDirtRough",strength:.61,edgeBlend:2.4});
   }
   for (const scene of structures.railScenes) {
+    if (scene.architecture) continue;
     const {floor,kind}=scene;
     pocketPaint.push({op:"texture.blend",area:floor,texture:kind==="cut" ? "TarsonisDirtRough" : "TarsonisCracks",
       strength:.96,edgeBlend:2.6});
@@ -1352,6 +1367,16 @@ export function compileWorldSurface(
   }
   for(const site of signalTerraces) for(const area of site.decks)
     pocketPaint.push({op:"texture.blend",area,texture:"TarsonisConcrete",strength:.91,edgeBlend:1.6});
+  for (const yard of freightYards) {
+    pocketPaint.push(
+      { op: "texture.blend", area: yard.approach, texture: "TarsonisConcrete", strength: .88, edgeBlend: .8 },
+      { op: "texture.blend", area: yard.floor, texture: "TarsonisConcrete", strength: .95, edgeBlend: 1.35 },
+    );
+    const equipment = yard.props[2];
+    pocketPaint.push({ op: "texture.blend",
+      area: { type: "circle", center: equipment, radius: 1.75 },
+      texture: "TarsonisPlating", strength: .66, edgeBlend: .65 });
+  }
   // Finish the whole occupied deck, including the space between buildings and minerals.
   // Clip to the actual cliff outline so the yard does not spill onto the lower rubble.
   const pavedBaseDecks: TerrainOperation[] = [];

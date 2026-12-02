@@ -65,16 +65,20 @@ test("the dry freight district has two Terran sides, dry cuts and distinct acces
     const station = structures.railScenes.filter((s) => s.neutralStation);
     assert.equal(station.length, 1);
     assert.equal(station[0].atCrossing, false);
-    const yards = structures.railScenes.filter((s) => s.street);
+    const yards = structures.railScenes.filter((s) => s.street && !s.architecture);
     assert.ok(yards.length > 0);
     assert.equal(new Set(yards.map((s) => s.street)).size, yards.length);
-    const bendYards = structures.railScenes.filter(scene => scene.innerBend);
-    if (seed === brief.seed) assert.ok(bendYards.length > 0);
-    for (const yard of bendYards) {
-      assert.equal(yard.kind, "workshop");
+    const architecture = layout.freightArchitecture!;
+    assert.deepEqual(architecture.yards.map(yard => yard.role), ["repair", "transfer"]);
+    assert.ok(architecture.bases.every(base => base.gates.length === 2 && base.gates.every(gate => gate.street)));
+    for (const yard of architecture.yards) {
+      assert.equal(yard.props.length, 4);
+      assert.ok(structures.railScenes.some(scene => scene.architecture === yard));
+      assert.ok(layout.routes.some(road => yard.street === road.from + "/" + road.to &&
+        routeEdgeDistance(yard.approach.points[0], road) < -1));
       assert.ok(yard.floor.points.every(point =>
-        layout.routes.every(route => routeEdgeDistance(point, route) >= 1.7) &&
-        layout.railways!.every(rail => railDistance(point, rail.segments) >= railClearWidth + 1.9)
+        layout.routes.every(route => routeEdgeDistance(point, route) >= 1.09) &&
+        layout.railways!.every(rail => railDistance(point, rail.segments) >= railClearWidth + 2.24)
       ));
     }
     assert.ok(
@@ -116,4 +120,15 @@ test("a wide freight district fits all snapped mineral fans on the requested see
   assert.equal(spec.seed, 974);
   const bases = planWorld(spec).defense?.bases;
   assert.ok(bases?.every((base) => base.minerals.length === 8));
+});
+
+test("dry cuts leave room for all three rail lines and both courts without changing the seed", () => {
+  for (const seed of [812949, 812963]) {
+    const spec = resolveWorldSpec({ ...brief, seed });
+    const layout = planWorld(spec);
+    assert.equal(spec.seed, seed);
+    assert.equal(layout.railways?.length, 3);
+    assert.equal(layout.freightArchitecture?.yards.length, 2);
+    assert.equal(structureLayout(spec, layout).dryCuts?.length, 3);
+  }
 });

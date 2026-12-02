@@ -1,6 +1,7 @@
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
 import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import type { FreightYard } from "./freightArchitecture.js";
 
 type Kind = "cut" | "freight" | "workshop";
 type Scene = {
@@ -13,7 +14,7 @@ type Scene = {
   floor: Extract<TerrainArea, { type: "polygon" }>;
   atCrossing: boolean;
   street?: string;
-  innerBend?: true;
+  architecture?: FreightYard;
   neutralStation?: boolean;
 };
 
@@ -231,37 +232,10 @@ export function railDistrictScenes(
       selected.find((s) => !s.atCrossing && s.kind === "freight");
     if (fallback) fallback.neutralStation = true;
   }
-  const middleLine = lines.find(({ rail }) => rail.interception?.approach === "depot");
-  if (spec.districtDrainage === "dry" && middleLine) {
-    const { rail } = middleLine;
-    const mapCenter = { x: spec.width / 2, y: spec.height / 2 };
-    const nearCenter = rail.knots.filter(p => Math.abs(p.x - mapCenter.x) < spec.width * .16);
-    const crest = nearCenter.sort((a, b) => Math.abs(b.y - mapCenter.y) - Math.abs(a.y - mapCenter.y))[0];
-    if (crest) {
-      // Fit a maintenance yard inside the bend. Its long edge follows the corridor
-      // between the bend and the nearby roads. Leave those approaches intact.
-      for (const target of [.34, 1.04]) {
-        const candidates = [];
-        for (const approach of [target, target - .09, target + .09]) {
-          for (const offset of [0, -3, 3, -6, 6, -9, 9, -12, 12]) {
-            const center = { x: crest.x + offset, y: crest.y + approach * (mapCenter.y - crest.y) };
-            if (selected.some(scene => Math.hypot(scene.center.x - center.x, scene.center.y - center.y) < 11))
-              continue;
-            for (const heading of [Math.PI / 2, 0, -.54, .54]) {
-              for (const [length, width] of [[8, 4.4], [6.5, 3.6], [5, 3], [3.8, 2.6]]) {
-                const floor = footprint(center, heading, length, width);
-                if (!floor) continue;
-                candidates.push({ center, heading, floor, length, width,
-                  score: length * width - .65 * Math.abs(offset) - 5 * Math.abs(approach - target) });
-                break;
-              }
-            }
-          }
-        }
-        const best = candidates.sort((a, b) => b.score - a.score)[0];
-        if (best) selected.push({ ...best, kind: "workshop", route: rail.id, atCrossing: false, innerBend: true });
-      }
-    }
+  for (const architecture of layout.freightArchitecture?.yards ?? []) {
+    const { center, heading, length, width, floor, street, route } = architecture;
+    selected.push({ center, heading, length, width, floor, street, route,
+      kind: architecture.role === "repair" ? "workshop" : "freight", atCrossing: false, architecture });
   }
   return selected;
 }
@@ -312,11 +286,7 @@ const ensembles = {
   ],
 };
 export function railDistrictEnsemble(scene: Scene) {
-  const actorsBySlot = scene.innerBend
-    ? [["GarageLarge", "BarracksWrecked", "Garage"], ["WreckedCargoTruck", "WreckedVehicles"],
-      ["SpacePlatformGenerator", "TarsonisCharger"], ["Floodlight", "SpacePlatformBarrier"]]
-    : ensembles[scene.kind];
-  return actorsBySlot.map((actors, index) => {
+  return ensembles[scene.kind].map((actors, index) => {
     const slots = [
       [-2, 0],
       [5.3, 1.4],

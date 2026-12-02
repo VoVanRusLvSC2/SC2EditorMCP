@@ -69,6 +69,7 @@ function streetBetween(a: Point2, b: Point2, obstacles: Polygon[], width: number
 export function railCampaignSpec(
   input: z.input<typeof railCampaignBrief>,
   adjust?: { id: string; offset: Point2 },
+  basinScale = 1,
 ) {
   const { name, seed, width, height, decorTarget, drainage } = railCampaignBrief.parse(input);
   const noise = (key: number, detail = 0) => valueNoise(key + 0.37, detail + 0.71, seed);
@@ -117,9 +118,9 @@ export function railCampaignSpec(
     return { type: "polygon", points };
   }
   const water = [
-    outline(0.25, 0.13, 0.145, 0.045, 0.23, 40),
-    outline(0.81, 0.11, 0.13, 0.048, -0.22, 41),
-    outline(0.7, 0.877, 0.11, 0.05, 0.15, 42),
+    outline(0.25, 0.13, 0.145 * basinScale, 0.045 * basinScale, 0.23, 40),
+    outline(0.81, 0.11, 0.13 * basinScale, 0.048 * basinScale, -0.22, 41),
+    outline(0.7, 0.877, 0.11 * basinScale, 0.05 * basinScale, 0.15, 42),
   ];
   const ridges = [
     outline(0.155, 0.59, 0.109, 0.114, 0.45, 50),

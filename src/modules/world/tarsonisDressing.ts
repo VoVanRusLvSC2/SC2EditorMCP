@@ -4,6 +4,7 @@ import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { fitTarsonisCanal } from "./tarsonisCanals.js";
 import { railClearWidth, railDistance } from "./railways.js";
+import { freightSiteClearance } from "./freightArchitecture.js";
 
 import { railDistrictScenes } from "./railDistrictScenes.js";
 
@@ -193,6 +194,7 @@ export function planTarsonisQuarters(spec: WorldSpec, layout: WorldLayout, pools
   const rails = layout.railways?.flatMap(rail => rail.segments) ?? [];
   const seed = seedFor(spec.seed, "flooded city blocks");
   const keepOut = (p: Point2) => railDistance(p, rails) < railClearWidth + 1.9 ||
+    freightSiteClearance(layout.freightArchitecture?.yards ?? [], p) < 1.9 ||
     layout.routes.some(route => routeEdgeDistance(p, route) < 1.7) ||
     layout.zones.some(zone => Math.hypot(p.x - zone.center.x, p.y - zone.center.y) <
       (zone.landform && zone.landform !== "plain" ? 8 : zone.artRole ? 10 : 2.5)) ||
@@ -282,7 +284,7 @@ export function planTarsonisQuarters(spec: WorldSpec, layout: WorldLayout, pools
   const railScenes = spec.districtDrainage ? railDistrictScenes(spec, layout, tarsonisOpenCrossings(layout),
     p => keepOut(p) || lots.some(lot => areaDistance(lot.area,p)>-1) ||
       banks.some(bank=>areaDistance(bank.area,p)>-1)) : [];
-  const factoryFronts = railScenes.filter(scene => scene.kind !== "cut");
+  const factoryFronts = railScenes.filter(scene => scene.kind !== "cut" && !scene.architecture);
   const plannedCity = !!spec.cityRidges;
   const blocks = cityCorners.flatMap(corner => {
     const candidates = [];

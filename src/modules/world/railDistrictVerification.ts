@@ -5,6 +5,7 @@ import { readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { PlacementDocument } from "../placement/document.js";
 import { PlayersDocument } from "../settings/players.js";
 import { readWater } from "../terrain/surface/format/formats/water.js";
+import type { planFreightArchitecture } from "./freightArchitecture.js";
 
 // Active units of the freight-dispatch scenario. Ambient wildlife, resources
 // and scenery belong to the neutral slot. Other mission profiles own their roster.
@@ -26,6 +27,7 @@ export async function verifyRailDistrict(
   dryCuts: number,
   expectedSigns?: { x: number; y: number; rotation: number }[][],
   terraces?: { route: string; console: Point2; landing: Point2; tower: Point2; ramp: Point2 }[],
+  architecture?: ReturnType<typeof planFreightArchitecture>,
 ) {
   const [waterBytes, mapInfo, objectBytes] = await Promise.all(
     ["t3Water", "MapInfo", "Objects"].map((component) => readArchiveEntry(archive, component)),
@@ -109,16 +111,50 @@ export async function verifyRailDistrict(
   )
     throw Error("WORLD_DISTRICT_NEUTRAL_STATION_READBACK");
   const signals = neutral.filter(u => u.catalogId === "SensorTower");
+  let approachSamples = 0;
+  let baseRamps = 0;
+  const terrain = terraces || architecture
+    ? await Promise.all(["t3Terrain.xml", "t3HeightMap"].map(name => readArchiveEntry(archive, name)))
+    : undefined;
+  const source = terrain?.[0].toString("utf8");
+  const ground = source ? new HeightMap(terrain![1], new TerrainDescriptor(source)) : undefined;
+  const ramps = source ? parseTerrainXml(source).ramps ?? [] : [];
+  if (architecture) {
+    const blocked = await readArchiveEntry(archive, "CellAttribute_Pnp");
+    const width = ground!.width - 1;
+    for (const base of architecture.bases) for (const { top, landing } of base.gates) {
+      const midpoint = { x: (top.x + landing.x) / 2, y: (top.y + landing.y) / 2 };
+      if (!ramps.some(({ frames }) => frames.mid &&
+        Math.hypot(frames.mid.center[0] - midpoint.x, frames.mid.center[1] - midpoint.y) < .05))
+        throw Error("WORLD_DISTRICT_BASE_RAMP_READBACK: " + base.id);
+      baseRamps++;
+    }
+    for (const yard of architecture.yards) {
+      for (const prop of yard.props) {
+        if (!objects.some(object => object.kind === "ObjectDoodad" && object.catalogId === prop.actor &&
+          Math.hypot(xy(object)[0] - prop.x, xy(object)[1] - prop.y) < .02 &&
+          Math.cos(Number(object.attributes.Rotation ?? 0) - prop.rotation) > .9999))
+          throw Error("WORLD_DISTRICT_YARD_ASSET_READBACK: " + yard.role + "/" + prop.actor);
+      }
+      const [from, to] = yard.approach.points;
+      const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy), steps = Math.ceil(2 * length);
+      for (let i = 0; i <= steps; i++) for (const side of [-1, 0, 1]) {
+        const x = from.x + dx * i / steps - side * dy / length;
+        const y = from.y + dy * i / steps + side * dx / length;
+        const sample = ground!.sample({ x, y });
+        if ((sample.mask & 255) !== 1 || sample.slope > .65 || blocked[4 + Math.floor(y) * width + Math.floor(x)] !== 0)
+          throw Error("WORLD_DISTRICT_YARD_APPROACH_READBACK: " + yard.role);
+        approachSamples++;
+      }
+    }
+  }
   if (terraces) {
-    const [xml, heights] = await Promise.all(["t3Terrain.xml","t3HeightMap"].map(name=>readArchiveEntry(archive,name)));
-    const source=xml.toString("utf8"), ground=new HeightMap(heights,new TerrainDescriptor(source));
-    const ramps=parseTerrainXml(source).ramps??[];
     if (signals.length !== terraces.length) throw Error("WORLD_DISTRICT_SIGNAL_COUNT");
     for (const site of terraces) {
       const near=(xy:number[]|undefined,p:Point2)=>!!xy && Math.hypot(xy[0]-p.x,xy[1]-p.y)<.05;
       if (!signals.some(u=>near(xy(u),site.tower)) ||
           !ramps.some(r=>near(r.frames.mid?.center,site.ramp)) ||
-          (ground.sample(site.console).mask&255)!==2 || (ground.sample(site.landing).mask&255)!==1)
+          (ground!.sample(site.console).mask&255)!==2 || (ground!.sample(site.landing).mask&255)!==1)
         throw Error("WORLD_DISTRICT_SIGNAL_READBACK: "+site.route);
     }
   }
@@ -137,6 +173,7 @@ export async function verifyRailDistrict(
     throw Error("WORLD_DISTRICT_BASE_READBACK");
   return {
     drainage,
+    ...(architecture ? { architecture: { yards: architecture.yards.length, approachSamples, baseRamps } } : {}),
     neutralStation: {
       owner: 0,
       depots: depots.length,

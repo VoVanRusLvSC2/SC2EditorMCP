@@ -28,9 +28,21 @@ feathers inward at its edge. Loose `TarsonisRubble` belongs on the lower ground,
 around ruined structures and under tracks.
 
 Dry districts reserve the north and south backdrop for measured ruined
-frontages. Inside a bend on the middle route, the generator fits maintenance
-yards into the available pockets. Garage wrecks, vehicles and utility props
-share each concrete yard and respect traffic, base and approach clearances.
+frontages. Before terrain and decoration, the freight planner checks both
+gates of each base against the resolved street network. It compares pairs of
+repair and transfer yards using complete footprints for a building, vehicle,
+utility equipment and entrance light. Each candidate reserves a drive from a
+specific street and records the connected base. The planner selects a pair on
+the requested seed. If the original dry cuts block a rail or street corridor,
+the planner checks smaller cut envelopes on the same seed before committing
+the route layout.
+
+The same footprint grades and paints the court and its drive, excludes cliff
+strokes and keeps unrelated decoration out of the approach. Required props use
+the reserved positions and are checked against resolved model geometry.
+`freightArchitecture` reports the fit and the placed groups. Archive
+verification checks the four props, the native base ramps and the drive width
+against native height and painted pathing before returning the map.
 
 ## Reference photo and detailed monochrome scheme
 

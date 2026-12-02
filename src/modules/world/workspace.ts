@@ -28,6 +28,7 @@ import { verifyRailDistrict } from "./railDistrictVerification.js";
 import { interceptionAccess } from "./interceptionAccess.js";
 import { railTrafficTriggers } from "./railTraffic.js";
 import { fitNeutralRailStation } from "./railDistrictScenes.js";
+import { freightSiteClearance } from "./freightArchitecture.js";
 import { tarsonisForwardPosts, tarsonisRailTerminals } from "./tarsonisDressing.js";
 import { farmBed } from "./agriaPlanting.js";
 import { traceFacilityFloorJoints } from "./floorJoints.js";
@@ -442,6 +443,7 @@ export class WorldWorkspace {
         ...(z.composition ? { composition: z.composition } : {}),
       })),
       routes: layout.routes,
+      ...(layout.freightArchitecture ? { freightArchitecture: layout.freightArchitecture } : {}),
       ...(layout.railways ? { railways: layout.railways.map(({ id, knots, length }) => ({ id, knots, length })) } : {}),
       ...(layout.railways?.some(rail => rail.interception) ? {interceptions:interceptionAccess(layout,spec.starts[0])} : {}),
       ...(spec.stages ? { stages: spec.stages } : {}),
@@ -566,9 +568,19 @@ export class WorldWorkspace {
       finishStage("catalog");
       const objects = PlacementDocument.create();
       const railSegments = layout.railways?.flatMap(route => route.segments) ?? [];
+      const freightYards = layout.freightArchitecture?.yards ?? [];
       const defenseReserved: { x: number; y: number; radius: number; passage?: true }[] =
         (layout.railways ?? []).flatMap(route => route.knots.map(({ x, y }) =>
           ({ x, y, radius: railClearWidth, passage: true })));
+      for (const yard of freightYards) {
+        const [from, to] = yard.approach.points;
+        const steps = Math.ceil(Math.hypot(to.x-from.x,to.y-from.y));
+        for (let i=0; i<=steps; i++) {
+          const share = i/steps;
+          defenseReserved.push({ x: from.x + share*(to.x-from.x), y: from.y + share*(to.y-from.y),
+            radius:yard.approach.width/2, passage:true });
+        }
+      }
 
       const addGroundUnit = (catalogId: string, owner: number, point: Point2) => {
         const { x, y } = point;
@@ -847,11 +859,11 @@ export class WorldWorkspace {
       }
       let neutralRailStation;
       if (spec.districtDrainage) {
-        const pads = structures.railScenes.filter(s=>!s.atCrossing && !s.innerBend && s.kind!=="cut")
+        const pads = structures.railScenes.filter(s=>!s.atCrossing && !s.architecture && s.kind!=="cut")
           .sort((a,b)=>Number(!!b.neutralStation)-Number(!!a.neutralStation));
         for (const pad of pads) {
           const crew=fitNeutralRailStation(pad,(p,r)=>{
-            if (railDistance(p,railSegments)<railClearWidth+r+1 ||
+            if (railDistance(p,railSegments)<railClearWidth+r+1 || freightSiteClearance(freightYards,p) < r + 1 ||
               layout.routes.some(road=>routeEdgeDistance(p,road)<r+1) ||
               defenseReserved.some(q=>Math.hypot(q.x-p.x,q.y-p.y)<q.radius+r+.5)) return false;
             const center=state.heights.sample(p);
@@ -1187,7 +1199,8 @@ export class WorldWorkspace {
         throw Error("WORLD_PACK_VERIFICATION_FAILED");
       const districtVerification = spec.districtDrainage
         ? await verifyRailDistrict(archive,spec.districtDrainage,structures.dryCuts?.length ?? 0,
-          tarsonisRailTerminals(layout).filter(t=>t.end==="Entry").map(t=>t.props.flat().filter(p=>p.actor==="TarsonisArrow")),surface.signalTerraces) : undefined;
+          tarsonisRailTerminals(layout).filter(t=>t.end==="Entry").map(t=>t.props.flat().filter(p=>p.actor==="TarsonisArrow")),surface.signalTerraces,
+          layout.freightArchitecture) : undefined;
       const revision = digest(await fs.readFile(archive));
       finishStage("revalidate");
       const receipt = {
@@ -1195,6 +1208,9 @@ export class WorldWorkspace {
         revision,
         archive: this.key(archive),
         ...(districtVerification ? {districtVerification} : {}),
+        ...(layout.freightArchitecture ? { freightArchitecture: {
+          ...layout.freightArchitecture, builtYards: decoration.builtFreightYards,
+        } } : {}),
         mode: spec.mode,
         ...(spec.playableBounds ? { playableBounds: spec.playableBounds } : {}),
         minimap,
