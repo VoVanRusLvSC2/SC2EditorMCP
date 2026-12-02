@@ -62,6 +62,10 @@ complete the goal.
    current values. One Ctrl+Z and one Ctrl+Y verified two native history entries
    per direction. A separate unchanged patch recorded zero native entries and
    released the keyboard binding.
+   A nested graph patch reordered two actions in `Then` and deleted one. One
+   Ctrl+Z restored both actions in their original order, and one Ctrl+Y
+   restored the edited branch. The adjacent `Else` group and archive bytes
+   matched their original state throughout.
 5. **Concise authoring:** common complex systems use high-level commands which
    produce ordinary editable GUI, rather than requiring many low-level calls.
    Existing typed library creation/income recipes remain. Rich variable/function

@@ -79,9 +79,11 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
     "append_action action=skip_remaining",
     "set_wait actionIndex=2 seconds=1.5",
     "set_periodic eventIndex=1 seconds=2.5",
+    "edit operation=up section=actions itemIndex=2",
+    "edit operation=delete section=actions itemIndex=1",
     script,
   ].join("\n") });
-  assert.equal(graph.steps.length, 5);
+  assert.equal(graph.steps.length, 7);
   const mixed = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "new_declaration path=FUNCTIONS kind=function name=Mixed",
     script,

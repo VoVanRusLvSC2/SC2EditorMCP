@@ -162,6 +162,7 @@ export const isTriggerPatchNoOp = (status: string) =>
   status === "unchanged" || status === "already_current";
 export function supportsTriggerGroupHistory(step: Step) {
   return step.command === "append_condition" ||
+    step.command === "edit" ||
     isTriggerDurationSet(step.command) ||
     (step.command === "append_event" && step.args.event !== "periodic") ||
     (step.command === "append_action" && step.args.action !== "wait") ||

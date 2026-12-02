@@ -81,8 +81,9 @@ and remain unvalidated. Each original handler still owns its native history entr
 Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `append_condition`, `append_action action=builtin_default|definition_default|skip_remaining`,
 `append_event event=builtin_default|definition_default`, `set_wait`, `set_periodic`,
-`new_declaration kind=function`, `declaration_rename` for a function or its
-parameter, and `bind` for presets and numeric or Boolean literals using the
+`edit` for deleting or reordering siblings, `new_declaration kind=function`,
+`declaration_rename` for a function or its parameter, and `bind` for presets and
+numeric or Boolean literals using the
 parameter's current type. Already-current values use zero native history entries.
 These commands can share one patch across multiple existing branches. A grouped function rename
 watches both its old and new paths. Once `groupedHistory.status`
