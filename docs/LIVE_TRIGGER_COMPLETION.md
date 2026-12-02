@@ -43,11 +43,12 @@ complete the goal.
    ID, its caller and all four archived Data files. Grouped Hint Text history
    also passed in the same open document. `live.trigger.grammar` reads the
    definition's original text and default setting. `live.trigger.grammar_set`
-   restores generated grammar or changes custom grammar for a definition with
-   no parameters. On 98745, the original same-file Save retained the localized
-   grammar, hint, definition ID, caller and all four archived Data files.
-   Custom parameter formatting, grouped grammar history, locale-wide
-   acceptance and library text integration remain open.
+   restores generated grammar or changes custom source text while preserving
+   every `~parameter~` placeholder. On 98745, the original same-file Save
+   retained the localized grammar, its rendered caller, and the argument value.
+   All four archived Data files matched their previous bytes. The earlier
+   no-parameter case also retained the hint and definition ID. Grouped grammar
+   history, locale-wide acceptance and library text integration remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete

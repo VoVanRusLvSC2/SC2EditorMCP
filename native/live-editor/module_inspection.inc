@@ -176,6 +176,12 @@ static std::wstring TriggerHintHistoryState(HWND root) {
   return undo.empty() || redo.empty() ? L"" : undo + L"\n" + redo;
 }
 
+static bool SetTriggerGrammarStyled(HWND control, bool styled) {
+  const auto desired = styled ? BST_CHECKED : BST_UNCHECKED;
+  if (SendMessageW(control, BM_GETCHECK, 0, 0) != desired) SendMessageW(control, BM_CLICK, 0, 0);
+  return SendMessageW(control, BM_GETCHECK, 0, 0) == desired;
+}
+
 static void TriggerDefinitionText(LiveDataRequest *request, HWND root) {
   const std::wstring field = request->field;
   const bool write = request->operation == 69, hint = field == L"trigger_hint_read" || field == L"trigger_hint_set";
@@ -184,9 +190,13 @@ static void TriggerDefinitionText(LiveDataRequest *request, HWND root) {
   HWND left = Control(root, 28, L"SysTreeView32"), detail = Control(root, 154, L"SysTreeView32");
   HWND edit = Control(root, textId, L"RichEdit20W");
   HWND flag = hint ? nullptr : Control(root, 674, L"Button");
+  HWND styled = hint ? nullptr : Control(root, 677, L"Button");
   const auto check = flag ? SendMessageW(flag, BM_GETCHECK, 0, 0) : BST_UNCHECKED;
+  const auto styleCheck = styled ? SendMessageW(styled, BM_GETCHECK, 0, 0) : BST_UNCHECKED;
   if (!hint && (!flag || !IsWindowVisible(flag) || !IsWindowEnabled(flag) ||
-                Text(flag) != L"Use Default Grammar Text" || (check != BST_CHECKED && check != BST_UNCHECKED))) {
+                Text(flag) != L"Use Default Grammar Text" || (check != BST_CHECKED && check != BST_UNCHECKED) ||
+                !styled || !IsWindowVisible(styled) || !IsWindowEnabled(styled) || Text(styled) != L"Display Styled Text" ||
+                (styleCheck != BST_CHECKED && styleCheck != BST_UNCHECKED))) {
     Fail(request, L"LIVE_TRIGGER_GRAMMAR_PANE_UNAVAILABLE"); return;
   }
   const bool defaultGrammar = check == BST_CHECKED;
@@ -211,7 +221,19 @@ static void TriggerDefinitionText(LiveDataRequest *request, HWND root) {
       std::wstring(caption).rfind(prefix, 0) != 0) {
     Fail(request, hint ? L"LIVE_TRIGGER_HINT_SELECTION_CHANGED" : L"LIVE_TRIGGER_GRAMMAR_SELECTION_CHANGED"); return;
   }
-  const auto text = Text(edit);
+  const bool wasStyled = styleCheck == BST_CHECKED;
+  if (wasStyled && !SetTriggerGrammarStyled(styled, false)) {
+    Fail(request, L"LIVE_TRIGGER_GRAMMAR_SOURCE_UNAVAILABLE"); return;
+  }
+  const bool textBound = GetWindowTextLengthW(edit) < 4095;
+  const auto text = textBound ? Text(edit) : L"";
+  const bool originalStyle = !wasStyled || SetTriggerGrammarStyled(styled, true);
+  if (wasStyled && GetFocus() != detail) SetFocus(detail);
+  if (!originalStyle || !textBound ||
+      (!hint && (GetFocus() != detail || check != SendMessageW(flag, BM_GETCHECK, 0, 0) ||
+                 leftRows.hash != ModuleTree(left).hash || detailRows.hash != ModuleTree(detail).hash))) {
+    Fail(request, L"LIVE_TRIGGER_GRAMMAR_SOURCE_UNCONFIRMED"); return;
+  }
   const auto treeHash = leftRows.hash + L":" + detailRows.hash;
   const auto fingerprint = PlacementHash(treeHash + L":" + request->unit + L":" + request->value + L":" + text +
                                          (hint ? L"" : defaultGrammar ? L":default" : L":custom"));
@@ -246,10 +268,15 @@ static void TriggerDefinitionText(LiveDataRequest *request, HWND root) {
   const bool grouped = request->token[0];
   const auto history = grouped ? TriggerHintHistoryState(root) : L"";
   if (grouped && history.empty()) { Fail(request, L"LIVE_TRIGGER_HINT_HISTORY_UNAVAILABLE"); return; }
-  if (!SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(requested.c_str())) || Text(edit) != requested) {
+  if (wasStyled && !SetTriggerGrammarStyled(styled, false)) {
+    Fail(request, L"LIVE_TRIGGER_GRAMMAR_SOURCE_UNAVAILABLE"); return;
+  }
+  const bool wrote = SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(requested.c_str())) && Text(edit) == requested;
+  if (wrote) SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(textId, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
+  const bool restoredStyle = !wasStyled || SetTriggerGrammarStyled(styled, true);
+  if (!wrote || !restoredStyle) {
     Fail(request, hint ? L"LIVE_TRIGGER_HINT_CONTROL_WRITE_UNCONFIRMED" : L"LIVE_TRIGGER_GRAMMAR_CONTROL_WRITE_UNCONFIRMED"); return;
   }
-  SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(textId, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
   if (grouped && history != TriggerHintHistoryState(root)) {
     Fail(request, hint ? L"LIVE_TRIGGER_HINT_NATIVE_HISTORY_CHANGED" : L"LIVE_TRIGGER_GRAMMAR_NATIVE_HISTORY_CHANGED"); return;
   }

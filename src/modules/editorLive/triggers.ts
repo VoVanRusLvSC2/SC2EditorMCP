@@ -1394,8 +1394,13 @@ export class LiveTriggers {
       if (!args.useDefault) {
         const { items } = before.selection.detail;
         const parameters = items.filter((item) => item.depth === 1 && item.text === "Parameters");
-        if (parameters.length !== 1 || items.some((item) => item.parent === parameters[0].handle))
-          throw Error("LIVE_TRIGGER_GRAMMAR_PARAMETER_FORMAT_UNSUPPORTED");
+        if (parameters.length !== 1) throw Error("LIVE_TRIGGER_GRAMMAR_PARAMETERS_UNCONFIRMED");
+        const slots = (text: string) => new Set([...text.matchAll(/~([^~\r\n]+)~/g)].map((match) => match[1]));
+        const currentSlots = slots(before.grammar.text), requestedSlots = slots(args.text);
+        const parameterCount = items.filter((item) => item.parent === parameters[0].handle).length;
+        if (currentSlots.size !== parameterCount || requestedSlots.size !== currentSlots.size ||
+            [...currentSlots].some((slot) => !requestedSlots.has(slot)) || args.text.replace(/~[^~\r\n]+~/g, "").includes("~"))
+          throw Error("LIVE_TRIGGER_GRAMMAR_PARAMETERS_CHANGED");
       }
       try {
         let current = before;
@@ -1416,7 +1421,6 @@ export class LiveTriggers {
           state.selection.detail.items[index] === state.row ? { ...row, text: "" } : row);
         const verified = current.grammar.useDefault === args.useDefault &&
           (args.useDefault || current.grammar.text === args.text) &&
-          current.grammar.nativeLabel === `Grammar Text: ${current.grammar.text}` &&
           JSON.stringify(withoutGrammar(before)) === JSON.stringify(withoutGrammar(current)) &&
           JSON.stringify(structuralTree(before.selection.left.items)) === JSON.stringify(structuralTree(current.selection.left.items));
         return { ...base, ...current.grammar, status: verified ? "applied" : "verification_failed", nativeGrammarVerified: verified };

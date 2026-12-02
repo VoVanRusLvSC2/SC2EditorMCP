@@ -186,7 +186,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.trigger.grammar",
     {
-      description: "Read the exact definition's original Grammar Text and Use Default Grammar Text setting. Returns grammarFingerprint for a guarded edit.",
+      description: "Read the definition's original Grammar Text source, rendered tree label and Use Default Grammar Text setting. Returns grammarFingerprint for a guarded edit.",
       inputSchema: triggerGrammarSchema,
       annotations: { readOnlyHint: true },
     },
@@ -195,7 +195,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.trigger.grammar_set",
     {
-      description: "Change Grammar Text in the originally open Trigger Editor. Provide expectedGrammarHash from live.trigger.grammar. Set useDefault=true for the original generated grammar, or useDefault=false and supply one line of custom text for a definition without parameters. Checks the original pane and leaves Save separate.",
+      description: "Change Grammar Text in the originally open Trigger Editor. Provide expectedGrammarHash from live.trigger.grammar. Set useDefault=true for the original generated grammar, or useDefault=false and supply one line of source text with every original ~parameter~ placeholder. Checks the original pane and leaves Save separate.",
       inputSchema: triggerGrammarSetSchema,
     },
     async (a) => result(await live.triggers.grammarSet(a)),

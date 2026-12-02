@@ -44,8 +44,11 @@ still apply. A patch accepts 1–64 steps and watches up to 16 owner graphs, wit
 
 Use `live.trigger.grammar` and `live.trigger.grammar_set` separately to read
 an existing definition's Grammar Text or switch to the generated grammar.
-A definition without parameters also accepts one line of custom Grammar Text.
-The edit uses the original definition pane. Read the grammar before each edit
+Custom Grammar Text accepts one line of source and preserves every parameter
+placeholder from the original definition. For example, the source can contain
+`Check ~amount~ in this live action`. The Editor displays the parameter name in
+the definition and the actual argument value in callers. The read tool returns
+the original source and rendered tree label. Read the grammar before each edit
 and Save through the current document when ready.
 
 Default parameters and signature/type/shape changes retain `needs_validation`.
