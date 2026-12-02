@@ -4,6 +4,8 @@ import { resolveWorldSpec, planWorld } from "../modules/world/plan.js";
 import { interceptionAccess } from "../modules/world/interceptionAccess.js";
 import { structureLayout, waterOperations } from "../modules/world/structures.js";
 
+import { tarsonisRailTerminals } from "../modules/world/tarsonisDressing.js";
+
 const brief = { generator: "rail-interception", name: "Dispatch test", seed: 812941 };
 test("the dry freight district has two Terran sides, dry cuts and distinct accessible signals", () => {
   const layouts = new Set<string>();
@@ -20,8 +22,39 @@ test("the dry freight district has two Terran sides, dry cuts and distinct acces
       layout.defense?.bases.map((b) => b.townHall),
       ["CommandCenter", "CommandCenter", "CommandCenter"],
     );
+    for (const terminal of tarsonisRailTerminals(layout)) {
+      const signGroups = terminal.props.filter((group) =>
+        group.some((p) => p.actor === "TarsonisArrow"),
+      );
+      assert.equal(signGroups.length, terminal.end === "Entry" ? 1 : 0);
+      const rail = layout.railways!.find((r) => r.id === terminal.route)!;
+      for (const sign of signGroups.flat())
+        assert.ok(
+          rail.knots
+            .slice(5, 20)
+            .some(
+              (k) =>
+                Math.hypot(k.x - sign.x, k.y - sign.y) <= 9.01 &&
+                Math.cos(sign.rotation) * k.tangent.x + Math.sin(sign.rotation) * k.tangent.y >
+                  0.999,
+            ),
+        );
+    }
     const sites = interceptionAccess(layout, spec.starts[0]);
     assert.equal(sites.length, 3);
+    const landmarks = structures.railScenes.filter((scene) => scene.atCrossing);
+    assert.deepEqual(
+      new Set(landmarks.map((scene) => scene.kind)),
+      new Set(["cut", "freight", "workshop"]),
+    );
+    for (const site of sites) {
+      const landmark = landmarks.find((scene) => scene.route === site.route);
+      assert.ok(
+        landmark &&
+          Math.hypot(landmark.center.x - site.position.x, landmark.center.y - site.position.y) <=
+            24.01,
+      );
+    }
     assert.ok(sites.every((site) => site.approaches.length >= 2));
     assert.equal(new Set(sites.map((s) => s.approach)).size, 3);
     layouts.add(JSON.stringify(layout.railways?.map((rail) => rail.knots)));

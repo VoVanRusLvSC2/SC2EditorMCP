@@ -5,6 +5,8 @@ import type { Point2, TerrainArea } from "../terrain/types.js";
 import { fitTarsonisCanal } from "./tarsonisCanals.js";
 import { railClearWidth, railDistance } from "./railways.js";
 
+import { railDistrictScenes } from "./railDistrictScenes.js";
+
 const cityCorners = [
   { id: "southwest", east: false, north: false },
   { id: "southeast", east: true, north: false },
@@ -182,12 +184,12 @@ const outpostRecipes = [
   ["BarracksWrecked", "WreckedVehicles", "RubbleWallCorner", "TarsonisCharger"],
   ["CommandCenterWrecked", "TRaynor01RadarDish", "ChainLinkFenceStraight", "SpacePlatformGenerator"],
   ["GarageLarge", "WreckedCargoTruck", "WaterTank", "BraxisAlphaBarrels"],
-  ["PortZionTowerDestroyed", "SpacePlatformGenerator", "Searchlight", "TarsonisArrow"],
+  ["PortZionTowerDestroyed", "SpacePlatformGenerator", "Searchlight", "ChainLinkFencePost"],
   ["Garage", "WreckedMule", "PortZionJunkPile", "ChainLinkFenceDiagonal"],
 ];
 
 export function planTarsonisQuarters(spec: WorldSpec, layout: WorldLayout, pools: CampaignPool[]) {
-  if (!spec.railInterchanges || spec.width < 96 || spec.height < 96) return { lots: [], banks: [], blocks: [] };
+  if (!spec.railInterchanges || spec.width < 96 || spec.height < 96) return { lots: [], banks: [], blocks: [], railScenes: [] };
   const rails = layout.railways?.flatMap(rail => rail.segments) ?? [];
   const seed = seedFor(spec.seed, "flooded city blocks");
   const keepOut = (p: Point2) => railDistance(p, rails) < railClearWidth + 1.9 ||
@@ -277,6 +279,10 @@ export function planTarsonisQuarters(spec: WorldSpec, layout: WorldLayout, pools
       candidate.middle.y - first.middle.y) > 8.5);
     if (second) banks.push(second);
   }
+  const railScenes = spec.districtDrainage ? railDistrictScenes(spec, layout, tarsonisOpenCrossings(layout),
+    p => keepOut(p) || lots.some(lot => areaDistance(lot.area,p)>-1) ||
+      banks.some(bank=>areaDistance(bank.area,p)>-1)) : [];
+  const factoryFronts = railScenes.filter(scene => scene.kind !== "cut");
   const plannedCity = !!spec.cityRidges;
   const blocks = cityCorners.flatMap(corner => {
     const candidates = [];
@@ -290,11 +296,13 @@ export function planTarsonisQuarters(spec: WorldSpec, layout: WorldLayout, pools
       if (lotDistance < 5.2) continue;
       const waterDistance = Math.min(27, ...pools.map(pool => Math.abs(areaDistance(pool.outline ?? pool.bounds, center))));
       const edgeDepth = Math.min(x, y);
-      if (edgeDepth > 17 && lotDistance > 16 && waterDistance > 12) continue;
-      const heading = (x > y ? 0 : Math.PI / 2) + .18 * sway +
+      const front = factoryFronts.map(scene => ({scene, distance:Math.hypot(center.x-scene.center.x,center.y-scene.center.y)}))
+        .filter(f=>f.distance>7 && f.distance<22).sort((a,b)=>a.distance-b.distance)[0];
+      if (!front && edgeDepth > 17 && lotDistance > 16 && waterDistance > 12) continue;
+      const heading = (front?.scene.heading ?? (x > y ? 0 : Math.PI / 2)) + .18 * sway +
         ((seedFor(seed, corner.id + "/" + x + "/" + y) & 1) ? 0 : Math.PI);
       const score = .62 * (1 - waterDistance / 27) + .58 * (1 - lotDistance / 35) +
-        .37 * (1 - Math.min(edgeDepth, 17) / 17) + .19 * sway;
+        .37 * (1 - Math.min(edgeDepth, 17) / 17) + .19 * sway + (front ? .65 : 0);
       const habitat = plannedCity && (waterDistance < 14 || x > 18 || lotDistance < 17) ? "ruins" as const :
         tarsonisRimKind(spec, layout, pools, center);
       candidates.push({ corner: corner.id, center, heading, score, habitat });
@@ -307,7 +315,7 @@ export function planTarsonisQuarters(spec: WorldSpec, layout: WorldLayout, pools
     }
     return selected;
   });
-  return { lots, banks, blocks };
+  return { lots, banks, blocks, railScenes };
 }
 
 export function tarsonisCornerBlockProps(block: ReturnType<typeof planTarsonisQuarters>["blocks"][number]) {
@@ -362,7 +370,7 @@ const pavingDebris = ["PortZionGroundMix", "Rubble", "AgriaDebris", "PortZionGro
 const scrub = ["Brambles", "TarsonisFoliage", "RockSmall", "Brambles", "TarsonisTree", "TarsonisFoliage"];
 const yardDebris = ["BraxisAlphaBarrels", "WreckedMule", "PortZionGroundMix", "MarSaraGroundProps", "Crate"];
 
-export function tarsonisDressing(spec: WorldSpec, layout: WorldLayout, seed: number, pools: CampaignPool[]) {
+export function tarsonisDressing(spec: WorldSpec, layout: WorldLayout, seed: number, pools: CampaignPool[], scenes: ReturnType<typeof railDistrictScenes> = []) {
   const segments = layout.railways?.flatMap(rail => rail.segments) ?? [];
   const columns = spec.width / 8;
   const props = [];
@@ -382,15 +390,28 @@ export function tarsonisDressing(spec: WorldSpec, layout: WorldLayout, seed: num
     const fringe = Math.min(x, y, spec.width - x, spec.height - y) < 14;
     const wooded = fringe && tarsonisRimKind(spec, layout, pools, point) === "woodland";
     const channelSide = !wooded && pools.some(pool => pool.channelPoints && poolOverlaps(pool, point, 6));
-    const list = wooded ? ["TarsonisTree", "TarsonisFoliage", "Brambles", "TarsonisTree", "RockSmall"]
+    // Give each working yard a shared heading and material family. Keep the wide
+    // strip between yards sparse so the next silhouette can be seen from the track.
+    let nearest: (typeof scenes)[number] | undefined;
+    let distance = 21;
+    for (const scene of scenes) {
+      const d = Math.hypot(point.x-scene.center.x, point.y-scene.center.y);
+      if (d < distance) {distance=d; nearest=scene;}
+    }
+    const scenePalette = nearest?.kind === "workshop" ? ["WreckedMule","Rubble","MarSaraGroundProps","BraxisAlphaBarrels"] :
+      nearest?.kind === "freight" ? ["Crate","PortZionGroundMix","MarSaraGroundProps","BraxisAlphaBarrels"] :
+      nearest ? ["RockSmall","Brambles","RockSmall","TarsonisFoliage"] : undefined;
+    const list = scenePalette ?? (wooded ? ["TarsonisTree", "TarsonisFoliage", "Brambles", "TarsonisTree", "RockSmall"]
       : channelSide ? ["Rubble", "RubbleWallCorner", "TarsonisFoliage", "PortZionGroundMix", "WreckedMule"]
-      : industrial ? yardDebris : urban || edge < 8 ? pavingDebris : scrub;
+      : industrial ? yardDebris : urban || edge < 8 ? pavingDebris : scrub);
     const variant = valueNoise(x / .9, y / .9, seed + 5);
     const actor = list[Math.min(list.length - 1, Math.floor((variant + 1) / 2 * list.length))];
     const scale = (actor === "TarsonisTree" ? .79 : actor === "PortZionGroundMix" ? .68 : .58) + .2 * drift;
-    const priority = .64 * drift + .34 * grain + .3 * district.density +
+    const sceneWeight = nearest ? 1.05 * Math.max(0, 1-Math.abs(distance-9)/12) :
+      scenes.length && !fringe && road < 7 ? -.95 : 0;
+    const priority = sceneWeight + .64 * drift + .34 * grain + .3 * district.density +
       (fringe ? .19 : 0) + (edge < 8.5 ? .11 : 0) - (district.artRole ? .25 : 0);
-    props.push({ ...point, actor, scale, rotation: Math.PI * (1 + valueNoise(x, y, seed + 6)),
+    props.push({ ...point, actor, scale, rotation: nearest && nearest.kind !== "cut" ? nearest.heading + .11*grain : Math.PI * (1 + valueNoise(x, y, seed + 6)),
       role: wooded ? "tarsonis-rim-woodland" : "tarsonis-district", priority });
   }
   return props.sort((a, b) => b.priority - a.priority);
@@ -424,16 +445,24 @@ export function tarsonisRailTerminals(layout: WorldLayout) {
     const { x, y } = knot;
     const angle = Math.atan2(sign * knot.tangent.y, sign * knot.tangent.x);
     const interchange = layout.interchanges?.find(candidate => candidate.route === rail.id && candidate.entry === entry);
+    const signCandidates: SiteProp[] = [];
+    if (entry && interchange) for (const point of rail.knots.slice(5,20)) {
+      const yaw = Math.atan2(point.tangent.y,point.tangent.x);
+      for (const side of [6.8,-6.8,9,-9]) signCandidates.push({
+        x:point.x-side*point.tangent.y, y:point.y+side*point.tangent.x,
+        actor:"TarsonisArrow", role:"tarsonis-portal",rotation:yaw, scale:.82,
+      });
+    }
     return {
       route: rail.id, end: entry ? "Entry" as const : "Exit" as const, point: { x, y },
-      props: interchange ? [-1, 1].flatMap(side => [
+      props: interchange ? [...(signCandidates.length ? [signCandidates] : []), ...[-1, 1].flatMap(side => [
         siteProps(interchange.center, angle, 11, side * 6.1,
           ["TarsonisCharger", "Floodlight", "SpacePlatformGenerator"], "tarsonis-portal", .96),
         siteProps(interchange.center, angle, 15, side * 5.2,
-          ["TarsonisArrow", "ChainLinkFencePost", "PortZionGroundMix"], "tarsonis-portal", .94),
+          ["ChainLinkFencePost","PortZionGroundMix"], "tarsonis-portal", .82),
         siteProps(interchange.center, angle, 13, side * 10.5,
           ["KorhalBuildingWrecked", "GarageLarge", "RubbleBuilding"], "tarsonis-portal", .93),
-      ]) : [-1, 1].flatMap(side => [
+      ])] : [-1, 1].flatMap(side => [
         siteProps(knot, angle, 6, side * 6.7,
           ["PortZionTower", "RubbleBuilding", "BunkerWrecked", "TarsonisWall"], "tarsonis-portal", .92),
         siteProps(knot, angle, 9.5, side * 4.65,

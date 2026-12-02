@@ -67,7 +67,7 @@ import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkin
 import { freightDispatchMission, assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, templeAssaultTriggers, worldTriggers, type TempleAssaultBinding } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 186;
+const generatorVersion = 192;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -1148,7 +1148,8 @@ export class WorldWorkspace {
       if (!("verification" in packed) || !packed.verification.reopened)
         throw Error("WORLD_PACK_VERIFICATION_FAILED");
       const districtVerification = spec.districtDrainage
-        ? await verifyRailDistrict(archive,spec.districtDrainage,structures.dryCuts?.length ?? 0) : undefined;
+        ? await verifyRailDistrict(archive,spec.districtDrainage,structures.dryCuts?.length ?? 0,
+          tarsonisRailTerminals(layout).filter(t=>t.end==="Entry").map(t=>t.props.flat().filter(p=>p.actor==="TarsonisArrow"))) : undefined;
       const revision = digest(await fs.readFile(archive));
       finishStage("revalidate");
       const receipt = {
@@ -1165,7 +1166,7 @@ export class WorldWorkspace {
         geometrySha256: geometrySha(surface.files),
         ...(layout.railways?.some(rail => rail.interception) ? {interceptions:interceptionAccess(layout,spec.starts[0])} : {}),
         ...(layout.interchanges ? { railInterchanges: layout.interchanges,
-          tarsonisQuarters: { lots: decoration.tarsonisQuarters, banks: decoration.tarsonisBanks,
+          tarsonisQuarters: { ...(decoration.railScenes.length ? {railScenes:decoration.railScenes}:{}), lots: decoration.tarsonisQuarters, banks: decoration.tarsonisBanks,
             blocks: decoration.tarsonisBlocks, pools: structures.pools.map(({ x, y, outline, channelPoints }) =>
             ({ x, y, outline, ...(channelPoints ? { channelPoints } : {}) })) },
           tarsonisControl: { posts: tarsonisPosts, clearings: decoration.tarsonisClearings,

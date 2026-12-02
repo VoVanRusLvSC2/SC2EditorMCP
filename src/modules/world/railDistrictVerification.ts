@@ -20,6 +20,7 @@ export async function verifyRailDistrict(
   archive: string,
   drainage: "dry" | "flooded",
   dryCuts: number,
+  expectedSigns?: { x: number; y: number; rotation: number }[][],
 ) {
   const [waterBytes, mapInfo, objectBytes] = await Promise.all(
     ["t3Water", "MapInfo", "Objects"].map((component) => readArchiveEntry(archive, component)),
@@ -30,7 +31,7 @@ export async function verifyRailDistrict(
     !script.includes("PlayerSetColorIndex(2, 1, true)")
   )
     throw Error("WORLD_DISTRICT_RUNTIME_COLOR_MISSING");
-  if (![1, 2].every((id) => script.includes('PlayerSetRace(' + id + ', "Terr")')))
+  if (![1, 2].every((id) => script.includes("PlayerSetRace(" + id + ', "Terr")')))
     throw Error("WORLD_DISTRICT_TERRAN_RACE_MISSING");
   const water = readWater(waterBytes);
   const slots = new PlayersDocument(mapInfo).players;
@@ -53,9 +54,26 @@ export async function verifyRailDistrict(
       : water.entryCount === 0
   )
     throw Error("WORLD_DISTRICT_WATER_READBACK");
-  const units = new PlacementDocument(objectBytes.toString("utf8"))
-    .list()
-    .filter((o) => o.kind === "ObjectUnit");
+  const objects = new PlacementDocument(objectBytes.toString("utf8")).list();
+  const directionSigns = objects.filter(
+    (o) => o.kind === "ObjectDoodad" && o.catalogId === "TarsonisArrow",
+  );
+  if (directionSigns.length > 3) throw Error("WORLD_DISTRICT_EXCESS_DIRECTION_SIGNS");
+  if (expectedSigns) {
+    const unused = [...expectedSigns];
+    for (const sign of directionSigns) {
+      const [x, y] = (sign.position ?? "").split(",").map(Number);
+      const yaw = Number(sign.attributes.Rotation ?? 0);
+      const matched = unused.findIndex((group) =>
+        group.some(
+          (p) => Math.hypot(p.x - x, p.y - y) < 0.01 && Math.cos(yaw - p.rotation) > 0.9999,
+        ),
+      );
+      if (matched < 0) throw Error("WORLD_DISTRICT_MISPLACED_DIRECTION_SIGN");
+      unused.splice(matched, 1);
+    }
+  }
+  const units = objects.filter((o) => o.kind === "ObjectUnit");
   const counts = (owner: number) => {
     const roster: Record<string, number> = {};
     for (const unit of units.filter((u) => Number(u.attributes.Player ?? 0) === owner)) {
@@ -89,6 +107,7 @@ export async function verifyRailDistrict(
     throw Error("WORLD_DISTRICT_BASE_READBACK");
   return {
     drainage,
+    directionSigns: directionSigns.length,
     waterRegions: water.entryCount,
     waterBodies: water.bodyCount,
     dryCuts,

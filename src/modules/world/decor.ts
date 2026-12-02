@@ -1,3 +1,4 @@
+import { railDistrictEnsemble } from "./railDistrictScenes.js";
 import { tarsonisDressing, tarsonisRuinGroups, tarsonisRuinedFrontages, tarsonisRailTerminals, tarsonisBaseApproaches, tarsonisQuarterProps, tarsonisBankProps, tarsonisCornerBlockProps, tarsonisOpenCrossings } from "./tarsonisDressing.js";
 import { railClearWidth, railDistance } from "./railways.js";
 import { agriaRoadWoodland, farmMarginDetails, regionalFronts } from "./regionalFronts.js";
@@ -458,6 +459,14 @@ export async function worldDecor(
     }
     await appendLandscape(marsaraDressing(marsaraInput), Infinity);
   }
+  const railScenes = [];
+  for (const scene of structures.railScenes) {
+    const first = placements.length;
+    for (const options of railDistrictEnsemble(scene))
+      await appendLandscape(options, Math.min(1, roadsideBudget()));
+    railScenes.push({route:scene.route, kind:scene.kind, center:scene.center, atCrossing:scene.atCrossing,
+      members:addedActors(first)});
+  }
   const tarsonisQuarters = [];
   for (const lot of structures.tarsonisQuarters) {
     const [main, ...details] = tarsonisQuarterProps(lot);
@@ -765,6 +774,7 @@ export async function worldDecor(
     const place = async (id: string, role?: string, supplement?: number, fitScale?: number) => {
       const authored = pockets?.filter(pocket => pocket.actors?.includes(id));
       const localPockets = authored?.length ? authored : pockets?.filter(pocket => !pocket.actors);
+      if (spec.districtDrainage && id === "TarsonisArrow") return false;
       if (actors.has(id) || (linkedTypes.has(id) && !authored?.length && !zone.actors.includes(id)) ||
           (pockets && !localPockets?.length) ||
           (!natural && isCargoProp(id) && !authored?.length)) return false;
@@ -829,7 +839,7 @@ export async function worldDecor(
                     ((zone.density + 0.55) * repetition * blocks.length) / Math.max(10, share),
                   )
                 : 1 + Math.floor((zone.density * repeats * blocks.length) / zone.distinctActors);
-      const count = supplement
+      const requestedCount = supplement
         ? 1
         : grove
           ? Math.min(repetitions, canopy ? 8 : nurseryProp ? 4 : 7)
@@ -840,6 +850,9 @@ export async function worldDecor(
                 ? Math.min(repetitions, nativeActors.has(id) ? 2 : 1)
                 : Math.min(repetitions, natural ? (canopy ? 4 : 3) : 2)
               : repetitions;
+      const count = spec.districtDrainage
+        ? Math.min(requestedCount, role === "landmark" ? 1 : role === "support" ? 2 : 3)
+        : requestedCount;
       let placed = 0;
       for (let i = 0; i < 256 && placed < count; i++) {
         const ordinal = i + candidateIndex * 263;
@@ -1317,7 +1330,7 @@ export async function worldDecor(
       const plants = tileSet === "Agria" ? agriaPlanting(spec, plan, input.seed, habitat).filter(prop => prop.role === "agria-understory") :
         tileSet === "Redstone" ? redstoneDressing(spec, plan, structures.pools, input.seed) :
         tileSet === "BelShir" ? jungleDressing(spec, plan, surface, structures, reserved, pass + 1).undergrowth :
-        tileSet === "Tarsonis" ? tarsonisDressing(spec, plan, input.seed, structures.pools) :
+        tileSet === "Tarsonis" ? tarsonisDressing(spec, plan, input.seed, structures.pools, structures.railScenes) :
           marsaraDensityCandidates(input, Math.max(missing, pass ? 256 : 1));
       if (tileSet === "Agria") await appendWoodland(plants, missing);
       else if (tileSet === "Redstone" && plan.defense && pass === 0) {
@@ -1402,7 +1415,7 @@ export async function worldDecor(
     decorGroups: linked.groups,
     tarsonisRuins,
     tarsonisSites,
-    tarsonisQuarters,
+    railScenes, tarsonisQuarters,
     tarsonisBanks,
     tarsonisBlocks,
     tarsonisClearings,

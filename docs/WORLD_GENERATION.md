@@ -14,6 +14,8 @@ The brief supports widths 208–256 and heights 152–256 in increments of eight
 
 The default `drainage: "dry"` carves the cuts and paints their beds. Request `"flooded"` explicitly for a water-bearing scenario. The build reopens the archive and reads the water table and player slots. Its `interceptions` list contains the marked positions and walking distances along the generated street graph. These distances exclude combat delays and off-road shortcuts.
 
+Rail districts fit a rock cutting, freight yard and repair site around the three interception approaches. Buildings and industrial debris follow the track frontage. The build receipt lists placed actors in `tarsonisQuarters.railScenes`. Floor arrows are reserved for incoming train terminals, with at most one per entrance. The archive check verifies each placed arrow against its planned position and heading.
+
 ## Reference photo and detailed monochrome scheme
 
 Use editor.capture in map mode to obtain a full-map Editor PNG. Keep its

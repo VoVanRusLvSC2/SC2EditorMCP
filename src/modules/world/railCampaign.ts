@@ -176,9 +176,10 @@ export function railCampaignSpec(
           !i || i === stations - 1
             ? 0.65 * (y - height * (i ? profile.end : profile.start)) ** 2
             : 0;
-        const switchback = line === 1 ? height * 0.68 : height * 0.25;
+        const switchback = height * (0.735 + 0.022 * noise(74, line));
         const deflection =
-          line === 1 ? 0.9 * Math.exp(-((x - width * 0.49) ** 2) / 150) * (y - switchback) ** 2 : 0;
+          line === 1 ? 2.4 * Math.exp(-((x - width * 0.49) ** 2) / 180) * (y - switchback) ** 2
+            + 1.65 * Math.exp(-((x - width * 0.69) ** 2) / 115) * (y - height * .38) ** 2 : 0;
         const terrainCost = ridges.reduce(
           (sum, ridge) => sum + Math.max(0, areaDistance(ridge, p) + 4) ** 2 * 0.7,
           0,

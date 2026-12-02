@@ -421,6 +421,7 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
     crossings,
     pools: spec.districtDrainage === "dry" ? [] : pools,
     ...(spec.districtDrainage === "dry" ? {dryCuts:pools} : {}),
+    railScenes: tarsonis.railScenes,
     tarsonisQuarters: tarsonis.lots,
     tarsonisBanks: tarsonis.banks,
     tarsonisBlocks: tarsonis.blocks,

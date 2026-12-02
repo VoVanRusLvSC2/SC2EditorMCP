@@ -356,6 +356,13 @@ export function compileWorldSurface(
         }
         heightAtPoint += weight * smoothstep((road-1)/3) * (4.38-heightAtPoint);
       }
+      if (!depth && !dryDepth && road > 1) for (const scene of structures.railScenes) {
+        const d = areaDistance(scene.floor, {x,y});
+        if (d < -3) continue;
+        const weight = smoothstep((d+3)/4) * smoothstep((road-1)/3);
+        const deck = scene.kind === "cut" ? 5.3 + .3*valueNoise(x/4,y/5,spec.seed) : 4.32;
+        heightAtPoint += weight*(deck-heightAtPoint);
+      }
       if (!depth) for (const lot of structures.tarsonisQuarters) {
         const distance = areaDistance(lot.area, { x, y });
         if (distance < -2.35) continue;
@@ -608,7 +615,9 @@ export function compileWorldSurface(
   }
   // Reserve the same district boundaries for trains, cliffs and surface paint.
   // Clip the two-cell native skirt at real ramp mouths and service roads.
-  for (const outline of spec.cityRidges ?? []) {
+  const districtCliffs = [...(spec.cityRidges ?? []), ...structures.railScenes
+    .filter(scene => scene.kind === "cut").map(scene => scene.floor.points)];
+  for (const outline of districtCliffs) {
     const area = { type: "polygon" as const, points: outline };
     const cells = [];
     for (let y = 3; y < height - 3; y += 2) for (let x = 3; x < width - 3; x += 2) {
@@ -1276,6 +1285,15 @@ export function compileWorldSurface(
     pocketPaint.push({op:"texture.blend",area:{type:"polygon",points},texture:"TarsonisRubble",strength:.72,edgeBlend:3});
     pocketPaint.push({op:"texture.blend",area:{type:"corridor",points:[...points,points[0]],width:3.2},
       texture:"TarsonisDirtRough",strength:.61,edgeBlend:2.4});
+  }
+  for (const scene of structures.railScenes) {
+    const {floor,kind}=scene;
+    pocketPaint.push({op:"texture.blend",area:floor,texture:kind==="cut" ? "TarsonisDirtRough" : "TarsonisCracks",
+      strength:.96,edgeBlend:2.6});
+    const core={...floor,points:floor.points.map(p=>({x:scene.center.x+.63*(p.x-scene.center.x),
+      y:scene.center.y+.63*(p.y-scene.center.y)}))};
+    pocketPaint.push({op:"texture.blend",area:core,texture:kind==="cut" ? "TarsonisRubble" :
+      kind==="freight" ? "TarsonisPlating" : "TarsonisConcrete",strength:.93,edgeBlend:1.6});
   }
   for (const area of interchangeDecks)
     pocketPaint.push({ op: "texture.blend", area, texture: "TarsonisConcrete", strength: .88, edgeBlend: 1.4 });
