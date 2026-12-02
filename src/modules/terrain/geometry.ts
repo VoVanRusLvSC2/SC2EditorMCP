@@ -22,6 +22,26 @@ export function cliffRowsFromCells(cells: Point2[]) {
   }
   return rows;
 }
+export function connectedCliffCells(cells: Iterable<Point2>) {
+  const key = (x: number, y: number) => x + "/" + y;
+  const open = new Map(Array.from(cells, point => [key(point.x, point.y), point] as const));
+  const regions: Point2[][] = [];
+  for (const [id, first] of open) {
+    const region = [first];
+    open.delete(id);
+    for (const { x, y } of region) {
+      for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) {
+        const neighbor = key(x + dx, y + dy);
+        const next = open.get(neighbor);
+        if (!next) continue;
+        open.delete(neighbor);
+        region.push(next);
+      }
+    }
+    regions.push(region);
+  }
+  return regions;
+}
 /** Whole stroke containment, including round end caps; prevents cross-zone edits. */
 export function corridorWithinArea(area:TerrainArea,points:Point2[],width:number):boolean{
  const radius=width/2;

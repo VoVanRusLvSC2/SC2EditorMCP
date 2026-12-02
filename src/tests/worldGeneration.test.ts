@@ -11,6 +11,10 @@ import {
 } from "../modules/world/missionLandscape.js";
 import { compileWorldSurface } from "../modules/world/surface.js";
 import { worldDecor } from "../modules/world/decor.js";
+import { agriaFarmStations, agriaPlanting, farmBed, planAgriaPlots } from "../modules/world/agriaPlanting.js";
+import { regionalRoadSurface } from "../modules/world/regionalRoadSurface.js";
+import { regionalDepthFog, regionalLighting } from "../modules/world/regionalLighting.js";
+import { areaDistance } from "../modules/terrain/geometry.js";
 import { traceFacilityFloorJoints } from "../modules/world/floorJoints.js";
 import { worldTerrainMinimap } from "../modules/world/minimap.js";
 import { parseState } from "../modules/terrain/operations.js";
@@ -22,7 +26,7 @@ import {
   shorelineWeight,
   waterOperations,
 } from "../modules/world/structures.js";
-import { worldTriggers } from "../modules/world/gameplay.js";
+import { templeAssaultTriggers, worldTriggers } from "../modules/world/gameplay.js";
 import type { DecorPalette } from "../modules/placement/decorPalette.js";
 
 const zones = Array.from({ length: 8 }, (_, i) => ({
@@ -101,6 +105,100 @@ test("Agria farms fit playable land beside the reserved road and keep their head
   assert.throws(() => planWorld(cramped), /WORLD_AGRIA_CROP_PLOTS_NO_CLEAR_LAND/);
 });
 
+test("Fortified Agria reserves several road-fed fields and keeps the crop rows inside the beds", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Regional fields", mode: "mission", landscape: "campaign", fortifiedBases: true,
+    width: 160, height: 144, seed: 224, decorTarget: 1600,
+    starts: ["Depot"], objective: "Barn",
+    zones: [
+      { id: "Depot", anchor: { x: .18, y: .35 }, artRole: "terran" },
+      { id: "Orchard", anchor: { x: .45, y: .65 } },
+      { id: "Barn", anchor: { x: .82, y: .52 }, artRole: "zerg", zergBase: "satellite" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Agria", landform: "plain" })),
+    connections: [
+      { from: "Depot", to: "Orchard", kind: "road", width: 5 },
+      { from: "Orchard", to: "Barn", kind: "road", width: 5 },
+    ],
+    pools: [{ x: 95, y: 32, radiusX: 8, radiusY: 6 }],
+  });
+  const layout = planWorld(spec);
+  const fields = layout.farmPlots ?? [];
+  assert.ok(fields.length >= 3);
+  assert.deepEqual(planWorld(spec).farmPlots, fields);
+  assert.equal(planWorld(spec, false).farmPlots, undefined);
+  const crops = agriaPlanting(spec, layout, spec.seed).filter(plant => plant.role === "agria-crop");
+  for (const field of fields) {
+    const road = layout.routes.find(r => field.access?.road[0] === r.from && field.access.road[1] === r.to)!;
+    assert.ok(routeEdgeDistance(field.center, road) > field.radius + 1.5);
+    assert.ok(routeEdgeDistance(field.access!.from, road) < 0);
+    assert.ok(areaDistance(farmBed(field), field.access!.entrance) >= 0);
+    assert.ok(crops.filter(plant => areaDistance(farmBed(field), plant) >= 0).length >= 20);
+  }
+  assert.ok(crops.every(plant => fields.some(field => areaDistance(farmBed(field), plant) >= 0)));
+});
+
+test("Compact Agria fits small crop parcels where full fields would fill the road shoulder", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Narrow farmland", mode: "mission", landscape: "campaign", width: 112, height: 112,
+    seed: 1, decorTarget: 1186, starts: ["Farm"], objective: "Mill",
+    playableBounds: { left: 8, bottom: 8, right: 104, top: 104 },
+    zones: ["Farm", "Mill"].map((id, index) => ({
+      id, biome: "natural", tileSet: "Agria", anchor: { x: .5, y: .15 + index * .7 },
+    })),
+    connections: [{ from: "Farm", to: "Mill", kind: "road", width: 5 }],
+  });
+  const layout = planWorld(spec);
+  const road = layout.routes[0];
+  const barriers = [49,75].map((edge, index) => ({
+    type: "rectangle" as const, minX: index ? edge : 0, minY: 0,
+    maxX: index ? 112 : edge, maxY: 112,
+  }));
+  const fields = planAgriaPlots(spec, layout.zones, layout.blocks, layout.routes, [], barriers, true);
+  assert.ok(fields.length >= 2);
+  for (const field of fields) {
+    assert.ok(field.rows && field.radius < 5 && field.center.x > 60);
+    assert.ok(routeEdgeDistance(field.center, road) >= field.radius + 2);
+    assert.ok(field.access && routeEdgeDistance(field.access.from, road) < 0);
+    assert.ok(areaDistance(farmBed(field), field.access.entrance) > 0);
+  }
+  const stations = agriaFarmStations(fields);
+  assert.equal(stations.length, fields.length);
+  for (const [index, placements] of stations.entries())
+    assert.ok(placements.some(point => routeEdgeDistance(point, road) > 2 &&
+      areaDistance(farmBed(fields[index]), point) < -1));
+});
+
+test("Agria uses the row footprint on narrow 88-wide farm verges", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Farm verge", mode: "mission", landscape: "campaign",
+    width: 88, height: 88, seed: 1, decorTarget: 638, starts: ["Depot"], objective: "Mill",
+    playableBounds: { left: 8, bottom: 8, right: 80, top: 80 },
+    zones: ["Depot", "Mill"].map((id, index) => ({
+      id, biome: "natural", tileSet: "Agria", anchor: { x: .5, y: .15 + index * .7 },
+    })),
+    connections: [{ from: "Depot", to: "Mill", kind: "road", width: 5 }],
+  });
+  const layout = planWorld(spec);
+  const road = layout.routes[0];
+  const barriers = [
+    { type: "rectangle" as const, minX: 0, maxX: 39, minY: 0, maxY: 88 },
+    { type: "rectangle" as const, minX: 58, maxX: 88, minY: 0, maxY: 88 },
+  ];
+  const planFields = () => planAgriaPlots(spec, layout.zones, layout.blocks, layout.routes, [], barriers, true);
+  const fields = planFields();
+  assert.ok(fields.length > 0);
+  assert.deepEqual(planFields(), fields);
+  for (const field of fields) {
+    const { bed, access } = field;
+    assert.ok(bed && access);
+    assert.ok(routeEdgeDistance(field.center, road) < field.radius + 2);
+    assert.ok(routeEdgeDistance(access.from, road) < 0);
+    assert.ok(areaDistance(bed, access.entrance) > 0);
+    assert.ok(bed.points.every(point => routeEdgeDistance(point, road) >= 1.5 &&
+      barriers.every(barrier => areaDistance(barrier, point) < -3.5)));
+  }
+});
+
 test("Agria ground and trail paint cross natural ownership boundaries continuously", () => {
   const input = resolveWorldSpec({
     version: 1, name: "Grass transition", mode: "mission", landscape: "campaign",
@@ -134,6 +232,59 @@ test("Agria ground and trail paint cross natural ownership boundaries continuous
   assert.equal(road[2] + road[3], 15);
   for (const file of ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"])
     assert.deepEqual(soft.files.get(file), hard.files.get(file));
+});
+
+test("Regional road wear follows the route and fades before junctions and beyond the shoulder", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Worn road", mode: "mission", landscape: "campaign", fortifiedBases: true,
+    width: 128, height: 96, seed: 8, starts: ["Depot"], objective: "Nest",
+    zones: [
+      { id: "Depot", anchor: { x: .2, y: .5 }, artRole: "terran" },
+      { id: "Nest", anchor: { x: .8, y: .5 }, artRole: "zerg" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Agria", landform: "plain" })),
+    connections: [{ from: "Depot", to: "Nest", kind: "road" }],
+  });
+  const paint = regionalRoadSurface(spec, ["AgriaDirt", "AgriaRock", "AgriaGrassYellow"])!;
+  const route = { halfWidth: 2, along: 24, through: true, fromJunction: 24 };
+  const track = paint.sample(40, 36, -1.08, route);
+  const center = paint.sample(40, 36, -2, route);
+  assert.ok(track.worn > center.worn + .2);
+  assert.equal(paint.sample(40, 36, -1.08, { ...route, fromJunction: 0 }).worn, center.worn);
+  assert.ok(paint.sample(40, 36, 1.7, route).shoulder >
+    paint.sample(40, 36, 1.7, { ...route, through: false }).shoulder);
+  const beyond = paint.sample(40, 36, 4, route);
+  assert.equal(beyond.shoulder, 0);
+  assert.equal(beyond.body, 0);
+});
+
+test("Fortified woodland and volcanic campaigns choose distinct map-local light presets", () => {
+  const make = (tileSet: string) => resolveWorldSpec({
+    version: 1, name: "Regional lighting", mode: "mission", landscape: "campaign", fortifiedBases: true,
+    width: 128, height: 96, seed: 15, starts: ["Depot"], objective: "Nest",
+    zones: [
+      { id: "Depot", anchor: { x: .2, y: .5 }, artRole: "terran" },
+      { id: "Nest", anchor: { x: .8, y: .5 }, artRole: "zerg" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet, landform: "plain" })),
+    connections: [{ from: "Depot", to: "Nest", kind: "road" }],
+  });
+  const agria = make("Agria");
+  const redstone = make("Redstone");
+  const daylight = regionalLighting(agria)!;
+  const volcanic = regionalLighting(redstone)!;
+  assert.equal(daylight.op, "lighting.preset");
+  assert.equal(volcanic.op, "lighting.preset");
+  assert.equal(daylight.parent, "Agria");
+  assert.equal(volcanic.parent, "Redstone");
+  assert.notEqual(daylight.id, volcanic.id);
+  assert.ok(volcanic.whitePoint! > daylight.whitePoint!);
+  assert.deepEqual(regionalDepthFog(daylight.parent!), {
+    color: [255, 22, 43, 47], density: .06, falloff: .17, startHeight: -.9,
+  });
+  assert.deepEqual(regionalDepthFog(volcanic.parent!), {
+    color: [255, 170, 21, 0], density: .044, falloff: .22, startHeight: -1.05,
+  });
+  assert.equal(regionalLighting({ ...agria, fortifiedBases: undefined }), undefined);
+  assert.equal(regionalLighting({ ...redstone, landscape: "custom" }), undefined);
 });
 
 test("Redstone blends outdoor materials and keeps an authored industrial pad local", () => {
@@ -525,6 +676,33 @@ test("mission art plans vary trail width, blend both shores and keep a gap betwe
   reversed.connections[0].trail!.reverse();
   assert.throws(() => planWorld(reversed), /INVALID_TRAIL_PROFILE/);
 });
+test("playable bounds exclude background ground from movement and gameplay routes", () => {
+  const spec = resolveWorldSpec({
+    version: 1, name: "Scenic frame", width: 64, height: 64, mode: "mission", seed: 5,
+    playableBounds: { left: 12, bottom: 12, right: 52, top: 52 },
+    zones: [
+      { id: "Start", anchor: { x: .2, y: .5 } },
+      { id: "Goal", anchor: { x: .8, y: .5 } },
+      { id: "Backdrop", anchor: { x: 0, y: .8 }, terrainOnly: true, landform: "hill" },
+    ].map(zone => ({ ...zone, biome: "natural", tileSet: "Agria" })),
+    starts: ["Start"], objective: "Goal",
+    connections: [{ from: "Start", to: "Goal", kind: "road" }],
+  });
+  const layout = planWorld(spec);
+  assert.equal(layout.zones.find(zone => zone.id === "Backdrop")!.center.x, 10);
+  const pathing = worldPathing(spec, structureLayout(spec, layout));
+  const surface = (x: number, y: number) => pathing[4 + 64 * y + x];
+  assert.equal(surface(11, 32), 255);
+  assert.equal(surface(52, 32), 255);
+  assert.equal(surface(12, 32), 0);
+  assert.equal(surface(51, 32), 0);
+  assert.throws(() => planWorld({ ...spec, connections: [
+    { ...spec.connections[0], waypoints: [{ x: 30, y: 10 }] },
+  ] }), /WORLD_PLAYABLE_ROUTE_OUT_OF_BOUNDS: Start\/Goal/);
+  assert.throws(() => planWorld({ ...spec, zones: spec.zones.map(zone => zone.id === "Goal"
+    ? { ...zone, anchor: { x: 1, y: .5 } } : zone) }), /WORLD_PLAYABLE_ZONE_OUT_OF_BOUNDS: Goal/);
+});
+
 test("river has a dry crossing and blocked adjacent cells", () => {
   const example = resolveWorldSpec({
     version: 1,
@@ -821,6 +999,41 @@ test("ladder produces mirrored banks and expansions with melee initialization", 
     JSON.stringify(worldTriggers("arcade", [1, 2], { x: 32, y: 32 })),
     /WorldControlScore2/,
   );
+});
+
+test("temple orders bind both required Nexus structures and keep the reserve optional", () => {
+  const runs = templeAssaultTriggers({
+    headquarters: { id: 4, x: 32, y: 43 },
+    temple: { x: 55, y: 60 },
+    forts: [
+      { id: 12, x: 80, y: 25, zone: "East", rally: { x: 74, y: 30 }, reserve: false },
+      { id: 18, x: 32, y: 85, zone: "Hill", rally: { x: 43, y: 74 }, reserve: false },
+      { id: 24, x: 74, y: 79, zone: "Reserve", rally: { x: 68, y: 72 }, reserve: true },
+    ],
+    holdSeconds: 45, waveSeconds: 55, waveCount: 7,
+    approach: { road: { x: 65, y: 55 }, gate: { x: 58, y: 58 }, reinforcements: { x: 30, y: 39 } },
+    outposts: [{ id: 28, x: 51, y: 43 }, { id: 31, x: 66, y: 29 }],
+    accessRelays: { seconds: 8, sites: [
+      { position: { x: 23, y: 51 }, radius: 4.5 },
+      { position: { x: 51, y: 43 }, radius: 4.5, pylon: 28 },
+    ] },
+  });
+  const trigger = (name: string) => JSON.stringify(runs.find(run => run.create?.identifier === name));
+  assert.match(trigger("TempleFortsCleared"), /"objectId":12.*"objectId":18/);
+  assert.doesNotMatch(trigger("TempleFortsCleared"), /"objectId":24/);
+  assert.match(trigger("TempleReserveEliminated"), /"objectId":24/);
+  assert.match(trigger("TempleHeadquartersLost"), /"objectId":4/);
+  assert.match(trigger("TempleHold"), /UnitGroupCount.*"role":"else"/);
+  assert.match(trigger("TempleRaids"), /"objectId":12.*"objectId":18.*"objectId":24/);
+  assert.match(trigger("TempleRaids"), /"name":"end"/);
+  assert.match(trigger("TempleBriefing"), /PingObjective.*PingSetTooltip/);
+  assert.match(trigger("TempleHold"), /CombineText/);
+  assert.match(trigger("TempleOutpostReinforcements"), /"objectId":28.*"objectId":31.*UnitCreate/);
+  assert.doesNotMatch(trigger("TempleFortsCleared"), /"objectId":28|"objectId":31/);
+  assert.match(trigger("TempleFortsCleared"), /TempleAccessReady/);
+  assert.doesNotMatch(trigger("TempleAccessRelay1"), /"objectId":28/);
+  assert.match(trigger("TempleAccessRelay2"), /"objectId":28.*TempleAccessReady/);
+  assert.match(trigger("TempleAccessRelay2"), /TempleRelayTime2.*"role":"else"/);
 });
 
 test("arcade gates open for either scout and only close when both leave", () => {

@@ -4892,6 +4892,11 @@
           "label": "Крупный ориентир",
           "actors": [
             "RockVolcanicGiant"
+          ],
+          "compactActors": [
+            "RockTower",
+            "RockArch",
+            "RockLarge"
           ]
         },
         {
@@ -4910,6 +4915,12 @@
             "RedstoneFlameGeyser",
             "TTosh01FlameGeyser",
             "RedstoneLavafall"
+          ],
+          "compactActors": [
+            "TTosh01Lavafall",
+            "RedstoneRockSpiresNoBase",
+            "RockSmall",
+            "RedstonePlant"
           ]
         }
       ],

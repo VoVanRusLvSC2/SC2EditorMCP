@@ -363,6 +363,19 @@ plan ID with `world.build`. Keep the same intent when comparing seeds.
 Use the detailed `world.plan` when the design specifies exact geometry.
 See [procedural world generation](WORLD_GENERATION.md#generate-from-one-brief).
 
+Set the playable boundary in the brief before fitting the terrain. Give
+outside landforms and scenery a distinct visual purpose. For example, use an
+irregular wooded fringe in a jungle and broken rock banks in a canyon. Keep
+the background materials in the same biome and use the visible terrain
+contour to explain the boundary. Reserve routes, ramp landings, mineral
+approaches, spawn pads and objective circles before placing scenery. Place
+forces at the bases, posts and approach points that explain what they do.
+Review the boundary and route readability in overview and gameplay views.
+Give forested backdrops canopy along all sides with irregular depth. Choose
+different decor for cliff ledges, wet banks, occupied sites and ruins. Place
+small stones and roots around actual cliff faces, and check that native cliffs
+in a basin leave enough open water to read as islands or a rocky shoreline.
+
 Choose the area's purpose, focal point, approach and decor relationships before
 the first build. Turn a reference-derived rule into a plan field when the
 generator can enforce it. Use [linked decor groups](WORLD_GENERATION.md#linked-decor-groups)
@@ -381,6 +394,14 @@ the first generation brief. Use broad blends on natural ground and thin
 physical edges at engineered material changes. When a scene includes an
 important cliff, inspect its base and adjacent floor in a close original
 Editor frame before delivering the first version.
+
+Give each base or sanctuary floor a continuous primary material. Use secondary
+materials for specific spaces such as a vehicle lane, landing or work bay.
+Blend exposed soil and foliage over irregular shoulders. Align hard seams with
+a built edge or intentional markings. Review apparent stripes or repeated seams
+in native close-ups at two viewing angles and at full image resolution. Compare
+the texture masks and height data before deciding whether the pattern comes from
+the generated terrain or the renderer.
 
 For a campaign-style facility, choose the stock biome lighting and review
 mission-local fog overrides before painting the first pass. Give dirt, concrete,

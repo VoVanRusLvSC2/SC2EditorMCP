@@ -50,6 +50,16 @@ schematics. Generate the preview from the authored map's survey.
 
 ## Generate from one brief
 
+For seeded alternatives to the entire composition, add `layoutVariants` to a
+`world.plan_intent` brief. The existing zones and links define the `base`
+layout. Each named variant can move independent zones to new `sectors` and
+replace the `links` or `basins`. An empty variant basin list removes the base
+basins. Keep the same zone IDs and roles so objectives and actors follow the
+chosen layout. The planner uses the seed to order the choices, tries the next
+layout if the preferred one cannot fit, and returns `layoutVariant` with the
+plan ID. Several seeds can choose the same layout. Build the returned plan ID
+to use the exact terrain shown by `world.skeleton`.
+
 The MCP client translates the user's description once into the input for
 `world.plan_intent`. Describe map size and mode, relative zone positions,
 biomes and tilesets, the links between zones, and start/objective roles. For
@@ -73,11 +83,121 @@ receipts. It pins the saved height, cliff and cell-flag bytes. For an as-built
 briefing with object positions, sample the exported map and call
 `world.tactical_scheme` on that survey.
 
+To test a generated map directly from an archive, call
+`world.replay_archive` with `{"archive":"MyMap.SC2Map"}`. It looks up the
+archive SHA-256 in the workspace's generated build receipts and reruns the
+saved plan. Keep the original build receipt and plan in the same workspace.
+The result compares the packed height and cliff data, ramps, texture slots
+and masks, and placed doodads. It reports archive-byte equality separately
+and leaves the input archive intact. Replay requires a matching generated
+build receipt and a plan compatible with the current generator and installed
+inputs.
+
 The packed candidate includes a 256×256 minimap. The default terrain
 overview uses the texture masks, relief and basins of the compiled world.
 Pass `minimap: "native"` to `world.build` to use a verified full-map export
 from the configured SC2 Editor. The build waits for the owned capture before
 packing, and its receipt records the minimap backend, size and SHA-256.
+
+### Tarsonis railways
+
+Set `railways` on a Tarsonis `world.plan` specification or `world.plan_intent`
+brief. Each entry has an `id` and an ordered array of two or more `{x, y}` map
+waypoints. Keep the waypoints clear of base decks and native cliff transitions.
+Crossing service roads can share the level rail corridor.
+
+The generator fits each curve, grades and paints the rail bed, and reserves
+the corridor during decor placement. Each curve becomes one
+native `TarsonisRail` group in `t3HardTile`. The tactical skeleton shows the
+route axes, and the build receipt records group lengths, placement counts and
+the component hash. Ruin groups reserve measured space along the map rim and
+rail shoulders before small decor is filled in. The build records the minimum
+clearance of each group from rail and road corridors. Each rail has named Entry
+and Exit points and fitted portal scenery. Defended sites dress ramp shoulders
+using the same reservations.
+
+For a Tarsonis campaign mission, enable `railTraffic` to run a repeating native GUI
+timetable with a locomotive, freight car and caboose on each supplied route.
+The vehicles share player vision and track the generated centerline, which
+keeps them independent of ground-unit route shortcuts. Enable `railInterchanges`
+with traffic to place the native multi-level train portals at perimeter ends
+and fit high concrete approach decks where ground clearance permits. Rail traffic
+defaults to the Wings of Liberty campaign dependencies.
+Portal approaches use the Tarsonis dock, utility lighting, yard markings and
+grouped damaged buildings. Staggered ruined frontages fill the outer districts
+before ground clutter. The generator fits flooded service cuts in the remaining
+spaces, with native Tarsonis water and dry access to bases, roads and rail beds.
+It reserves explicitly requested landforms before fitting these cuts. Where a
+southern basin has an uninterrupted dry setback, fit a winding channel across
+its available pocket. Basin and channel water share the same native tile
+coverage. Neither the cut nor its banks interrupt roads or rail beds.
+On wider maps, the same city plan reserves stepped parcels beside the basins,
+raises and paints their dry foundations, and fits quay walls and damaged
+buildings against the actual shore. Each parcel uses measured model extents
+and keeps the rail and road reservations open. Up to six abandoned installations
+use separate anchor and support palettes. The build lists the fitted lots,
+bank objects and basin outlines for review. The perimeter alternates ruined
+frontages in built-up sectors with woodland in natural sectors. Separate
+baseline routes into controlled approaches and neutral crossings before
+dressing them. Terran gates can fit a bunker with a Marine detail, Zerg gates
+can fit a roach and nearby zerglings, and clearings remain open at selected
+rail intersections. The receipt records the assigned faction and live-unit
+placements at each post, together with the neutral clearing locations.
+The lighting pass binds the stock Tarsonis CLight and
+the campaign fog color, density and falloff. The fog origin follows the rail
+bed elevation. Verify live motion and the portal animation in SC2.
+
+### Bel'Shir jungle missions
+
+Use a uniform natural BelShir campaign palette. Main paths keep readable
+treads, while service and trail links have subdued, interrupted shoulders.
+For a mission with distinct destinations, set the optional jungleSite field
+to expedition, garrison, ruins or sanctuary. The generator fits each
+destination and its approach against the surrounding roads, pools and other
+sites. Expedition and garrison yards sit on elevated ground with one native
+ramp each. The land opens from the entrance into a working yard with a
+separate resource flank. A campaign can contain multiple garrisons.
+For a full-size base, set jungleBaseSize on an expedition or garrison
+zone. Width and depth are in terrain cells and must be multiples of four
+from 24 to 48. The planner requires those dimensions, fits the production
+buildings and economy to the raised ground, and keeps the gate lane open.
+Where the surrounding terrain has room, it fits a lower forecourt to the
+entry ramp. The materials distinguish the approach, workshops and mineral
+arc using the placed buildings and resources.
+Large Protoss garrisons use staggered outer shelves, a narrow gate and a
+reserve for a paved interior gallery and shrine court. The economy fitter
+keeps the shrine and passage clear of production structures and defenses.
+Provide zone anchors and connections with world.plan when a large base
+needs a specific approach.
+Set stoneRoad to true on a BelShir campaign road to lay connected masonry,
+fit wall courts along dry shoulders, and widen junctions where multiple
+stone roads meet. The existing route remains the reserved travel lane.
+Ruins group masonry, vegetation and a Xel’Naga watchtower. A sanctuary builds
+a stepped stone deck with a native four-cell ramp and a paved approach.
+Mark the sanctuary zone as the objective to put arrival on its upper landing.
+Use the reservoir shape for four straight banks or the terraced shape for
+polygonal water courts. Terraced banks fit masonry promenades and landmark
+groups onto dry ground. A broad court joins a nearby stone road when there
+is a clear, level approach. Use the default shape for a natural shore.
+Use `shape: "temple"` for a single BelShir compound with two courts sharing a
+paved quay. The compiler fits it to a long dry bank, reserves an entrance on a
+nearby `stoneRoad`, and packs measured wall sections with painted ground pathing
+along their footprints. The chosen bank needs room for the whole compound and
+its approach. The build reports the actual courts, wall courses and entrance.
+Uniform BelShir campaign worlds with a main road use the installed BelShir light
+and the starting fog settings of Welcome to the Jungle. The rain-driven light
+transition is a mission event. Zone density controls where the canopy fills in. Natural ground
+uses the same seeded grove patches as the canopy, with darker grass below
+dense crowns and lighter grass in the glades. Use a passage for a route through
+a clearing that should leave the existing ground visible. A site can specify
+its own ground material, and painted roads retain their authored materials.
+Author playableBounds with room for the landings. Natural BelShir missions
+paint ground movement outside those bounds closed and plant an irregular forest
+margin across the boundary. The canopy reservation keeps roads and fitted courts open.
+
+Review these worlds using the full overhead Editor export at 4096 pixels plus
+a closer native Terrain viewport for each focal area. Full-map export renders
+the entire terrain independently from the viewport's boundary overlays.
 
 ### Mar Sara defense and evacuation maps
 
@@ -120,7 +240,11 @@ Redstone roads blend into the shoulder at subcell resolution. On open fortified
 campaign maps, the generator fits broken ridges along the main road and extends
 clear sides of raised base decks into connected natural rock. It reserves ramp
 axes, road shoulders, liquid basins and objective clearings. The skeleton and
-build receipts list the ridges, and local rock dressing counts toward the
+build receipts list the ridges. Compact missions with fitted shore roads
+can add small rocky shelves to exposed base edges. The original deck,
+landing axes and economy stay clear, and the shelves are listed under
+`regionalBaseContours`. Broken contours also follow the fitted valley walls
+without reducing the reserved road width. Local rock dressing counts toward the
 existing decor budget. Set
 `paint: true` and `material` on a composition pocket to paint a bounded
 pad under its scenery. The generator fits listed actors on painted pads before
@@ -141,7 +265,21 @@ On larger maps, connected ranges also grow uneven flanks into safer adjacent
 ground. The widest available ridge becomes the main upland, with room left
 for lower valleys and secondary hills. Growth stays connected on the native
 cliff grid, the plateau interior keeps shallow folds, and both receipts
-report the uplands' anchors and cliff brush cell counts.
+report the uplands' anchors and cliff brush cell counts. On compact maps
+without a suitable range, the largest open terrain pockets can grow around
+existing natural terraces. The generator fits broad, irregular flanks,
+reserves space for open ground and checks the native cliff skirt as it grows.
+In compact fortified regional briefs with basin routing, the road planner
+can bend one open stretch to make room for a principal massif. It holds the
+base approaches and any fitted shoreline road, limits the detour, and
+reserves the connected native cliff footprint before placing crop plots and
+objective yards. Roads bound for the same open site can meet outside it and
+share the final stretch. The skeleton and build receipts record the road,
+any junction, and the plateau brush rows as `regionalMassif`. Late cliff
+spurs also leave the field beds and access lanes clear.
+Regional base decks keep a straight cliff shoulder beyond each native ramp
+cap before the deck turns or bevels. This preserves the visible ground beside
+the ramp and keeps the entrance at its planned location.
 In those worlds, give a Zerg zone `zergBase: "stronghold"` for a Lair on a
 larger deck with two ramps and defensive structures. Connect it to roads
 coming from different sides so both ramps serve the layout. Use
@@ -162,12 +300,193 @@ structures fit on the gate shoulders. Include the base roles in the WorldSpec
 before calling `world.skeleton`, so the scheme and archive share the same
 footprints and access.
 
+Agria and Redstone campaign landscapes place base scenery during
+`world.build`. Terran stores and service equipment fit beside production
+buildings, with checkpoints on open ramp shoulders. Agria Zerg sites place
+woodland shelters and rocky forest edges. Redstone distinguishes volcanic
+outposts, fractured stronghold rims and brood sites that have taken over
+abandoned equipment. The generator checks measured actor bounds against
+dry ground, unit reservations, ramp approaches, roads and mineral lanes.
+A complete group is placed only if its members can all fit. Base scenery
+shares the existing map decoration budget, and the build receipt lists
+the placed groups as `regionalBaseScenes`.
+
+Regional campaigns with capture relays fit a landmark at the edge of an
+unassigned natural objective clearing. Agria places farm service equipment;
+Redstone places an industrial pressure station. The surface planner looks for
+a side yard clear of roads, base approaches, crop plots and water, then
+preserves it while grading hills and lowlands. A measured focal model sits
+ahead of its support props. The group reserves its full footprint before
+general scenery and leaves the objective radius and every road open.
+`regionalObjectiveLandmark` reports the fitted group, missing catalog assets,
+or insufficient clear ground.
+
+The same build paints a Terran service apron from the command and production
+footprints and connects it to the fitted stores. Rough ground weathers the
+edge and the approach to mineral fields. Redstone panels can carry rows of
+stock warning decals where the clear portion of the apron is long enough.
+Agria uses rough earth at its concrete edge. Zerg cover follows the rocks or
+understory and Redstone broods can retain weathered panels beneath reclaimed
+machinery. The pass retains the terrain heights and native ramps and reports
+its changed texels, material weights and placed markings in `regionalBaseYards`.
+
+Compact Agria and Redstone briefs can also fit a rural workshop or an ore
+transfer station beside a central road junction. The build tests measured
+model bounds and stock rectangular pathing footprints against the roads,
+cliff levels, ramps, pools, farm plots and mission sites. The surface under
+the fitted group follows its footprint with a weathered shoulder. A level
+approach joins the yard to the road
+where its full width clears the cliff rim and existing scenery. The archive
+receipt records the group and its painted ground in `regionalRouteLandmark`
+and `regionalRouteYard`.
+Compact Redstone corridors can use a smaller ore-transfer group on the same
+measured roadside approach when the conveyor and its full yard cannot fit.
+
+Open regional landscapes shape the native cliff outline before placing the
+base decks and ramps. Long natural walls get seeded recesses and spurs
+where the terrain has room for a continuous shoulder. Broad shelves can
+also carry an optional higher summit. The planner reserves roads, bases,
+farms, basins and the valley passage. Skeleton and archive receipts expose
+the changed contours and summit locations in `naturalEscarpments`.
+
+On compact fortified maps up to 120 cells per side, short outcrops occupy
+suitable strips between larger terrain forms. Their contours vary by seed,
+and freestanding shapes retain clipped corners and uneven edges.
+The planner checks the full two-cell cliff skirt for safe joins and leaves
+roads, ramps, basins, crop plots and objective yards clear. The outcrops share
+the existing rock-to-ground material transition and appear in skeleton and
+build receipts as `regionalOutcrops`.
+
+Compact Agria missions with fitted shore roads can grow seeded wooded crests
+around the playable valley on two native cliff tiers. Lower shoulders support
+the upper groves and keep the crests clear of ramps, roads, basins and fields.
+Foliage masks merge the groves into the surrounding ground. Skeleton and build
+receipts report the fitted landforms as `agriaForestCrests`.
+The forest shelves and compact Redstone canyon beds break long straight
+edges with seeded recesses. Forest shoulders can also grow small spurs where
+there is room. Shaping keeps the footprint connected and respects the road,
+base and water reservations.
+When a forest shoulder recedes, the upper shelf can follow it. The fit
+retains the connected crown and the lower collar supporting its cliff mesh.
+Compact Agria fronts, upper shelves and base shoulders also measure long
+runs on the native vertices covered by the brush rows. A recess or spur
+must break those runs on the painted terrain and respect the same ground
+clearance and support checks.
+
+Compact Agria woodland fits more canopy trees into established groves with
+varied crown sizes. Compact fortified valleys with fitted shore roads use
+seeded woodland belts across the playable interior. Planting passes fill
+those belts before using the outer scenery, with the existing budget and
+clearance checks for roads, ramps, fields and liquid. A second canopy pass
+extends established stands with smaller trees before adding ground cover.
+Narrow clearings can
+carry smaller crop parcels with
+their own road access and a feathered crop bed. The fitted valley style
+reserves more clearings for cultivation and plants closer rows within
+those beds while retaining the full road and base reservations. The tactical
+scheme draws the fitted crop-bed outlines. A shortage of farm sites can
+reshape the outer part of a fitted massif
+around the beds and their entrances. The massif must retain a connected
+center and sufficient area. Where measured space permits,
+a water tank or irrigation fixture marks the edge of the field
+access. Compact Redstone scenes fit broadened canyon shoulders where the
+terrain can support an upper summit with a complete lower collar. On 80- to
+96-cell maps with fitted shore roads, the surface reserves up to two separated
+two-tier mesas after the main canyons and before smaller terraces and hollow
+floors. It uses the fitted routes, gates, lava, mineral lines and objective
+pads as constraints. After grading and shaping the other ridges, it installs
+the reserved mesas whose full cliff skirts still clear the canyon floors and
+existing crowns. The finishing pass can also fit a shorter mesa or an upper
+crown on an existing rock shoulder. The planner rejects upper footprints
+with long straight faces.
+Broken rock edging and talus follow the finished native cliff feet.
+On smaller fortified Redstone sites, the landmark recipe can fall back to
+smaller local rock models when the usual volcanic formation exceeds the
+measured clear ground. Each alternative follows the same placement checks.
+Each talus patch uses the same location for its textured fan and nearby
+stone and plant decor. Placement checks slopes and reserves road shoulders,
+liquid, base yards and the objective. Skeleton and build receipts report
+the fitted patches as `redstoneTalus`.
+
+Automatically placed dry regional hollows reserve their footprint while
+nearby ridges are fitted. The terrain then sculpts a rocky bed on continuous
+ground, feathered into the nearby cliff feet. Explicit ravines and water or
+lava basins follow their own terrain and liquid rules. Dry hollows respect
+the native liquid-tile height floor, including the corners beyond the
+visible shoreline. The skeleton and
+archive report `regionalDryFloors`.
+
+Open Redstone campaigns also grade broad volcanic lowlands through the
+native level-one heightfield. Roads descend with the surrounding ground and
+cracked volcanic soil gains weight in the deepest parts of the dry basins.
+The fracture material fades inside the playable boundary, leaving the graded
+landform continuous. Base decks, ramp landings, cliff feet, objectives and
+the registered lava tiles are protected. Skeleton and archive receipts report
+`volcanicLowlands`.
+
+Compact open Redstone briefs can also fit connected dry canyon floors on
+native cliff level zero. The planner reserves roads, base approaches and
+whole native lava tiles before cutting the canyon, then leaves a collar
+of the surrounding level between the cut and higher ridges. Rough basalt,
+fractures and measured debris dress the exposed floor. If the main road
+detour leaves enough room for a deep canyon, Redstone uses that reserved
+land for the principal cut. On 80- to 96-cell maps the finishing pass can
+fit a dry side canyon or extend an existing floor. The lower skirt can use
+the land beyond the playable boundary while enough of the new floor stays
+in play. This pass runs after the other cliffs and grades are set, so it
+keeps their footholds and the native lava footprint. The tactical survey
+and archive receipts report the painted rows in `redstoneCanyons`,
+including the playable and adjoining cells of a side cut. A map-local
+depth haze keeps the exposed basalt visible.
+
+Open Agria campaigns share a seeded habitat field between ground materials
+and supplemental planting. The same openings select bare and rough soil,
+thin the tree canopy and favor small rocks. Ribbons of vegetation follow
+wet basin shores. The regional blend feeds into road painting, so existing
+yards, crop plots and paths retain their own material rules.
+
+Fortified Agria campaigns with a regional decor budget can reserve additional
+fields during layout planning. Individual fields fit the dry openings and
+follow nearby road headings. Each new bed has planted rows, a short dirt
+track and verge space for farm supplies. Field reservations guide the
+terrain, texture and decoration passes. Explicit farm plots retain their
+configured radius, and the skeleton and archive list the fitted plots.
+
+Open fortified Agria and Redstone roads use their fitted centerline and
+variable widths to paint worn tracks, compacted ground and a broken
+shoulder. Secondary routes have a narrower shoulder. The Redstone
+travel surface wears over the background fractures. Yards, water,
+explicit material recipes and the underlying route geometry keep
+their own rules.
+
+Open fortified Agria and Redstone missions build a map-local light
+derived from their installed terrain preset. Agria uses softer daylight
+on wooded approaches. Redstone uses a warmer fill to expose the base
+and dark gullies, with additional HDR highlight headroom for lava.
+The archive receipt reports the local preset and its parent in
+`terrainLighting`.
+
+The terrain catalog stores depth fog separately from the light preset.
+Agria uses the effective WoL fog after Liberty inheritance. Redstone keeps
+the mission tint and uses a lower, lighter haze on the generator's lower
+terrain so cliff shoulders and crossings remain readable. The archive
+contains both the active light binding and the explicit fog fields.
+
+Natural planting in Agria and Redstone selects stock model variants by
+seed and location. Clearance is checked with the selected model's
+measured bounds. The archive receipt lists the placed variants in
+`landscapeVariants`.
+
 Set `zergGarrison: true` on a fortified Agria or Redstone Zerg zone in
 `world.plan_intent` or `world.plan` for a military site. It has no local mineral
 line, workers or geyser. Gate-side Zerglings screen a role-specific reserve of
 Roaches and Hydralisks. They start on the raised ground as placed hostile units.
 The base retains its ramp count and protects circulation between both entrances.
-Garrisons and mining bases can be mixed in one mission.
+Garrisons and mining bases can be mixed in one mission. With `zergEconomy: true`,
+a regional Zerg base also reserves an arc of mineral patches, workers and a
+neutral Vespene geyser on its deck. The fitter may use four patches in a tight
+site and preserves the gate corridor and the mineral approaches. This option
+can be combined with `zergGarrison: true`.
 
 Set `pools` on an Agria or Redstone campaign spec to carve seeded basins. Each
 entry takes absolute `x`, `y`, `radiusX` and `radiusY` in cells or an
@@ -213,8 +532,13 @@ footprints cannot fit within the existing reservations.
 
 Campaign worlds using Agria or Redstone can opt into `decorTarget`. Set
 `playableBounds` when the intended play area is smaller than the terrain grid.
-Both sizes are preserved in the exported MapInfo. Targets allow up to 5000
-decorative objects. Redstone density follows exposed slopes and basin shores.
+Both sizes are preserved in the exported MapInfo. The exported ground-pathing
+mask also blocks the terrain outside explicit `playableBounds` for any
+tileset. Keep gameplay zones and road centerlines inside those bounds.
+Terrain-only landforms, background water and scenery can extend beyond them.
+The generator reserves the actual start, mineral footprints and objective
+sites before scenery placement. Targets allow up to 5000 decorative objects.
+Redstone density follows exposed slopes and basin shores.
 
 To match the decor density of a studied map in Mar Sara, Agria or Redstone,
 provide `referenceDensity` with its full terrain grid `width`, `height` and
@@ -541,12 +865,33 @@ checks before the existing dispersed fallback is used.
   `basins: [{ sector: "southeast", radiusX: 10, radiusY: 8 }]`. The planner
   reserves all basin sites near their sectors before growing curved shorelines.
   On larger maps it fits long channels and shorter inlets into the space between
-  roads, base decks, farms and neighboring basins. Tighter sites retain the
-  compact outline. The fitted outline controls the bed, liquid and shore dressing.
+  roads, base decks, farms and neighboring basins. On maps up to 120 cells
+  across the shorter side, an elongated basin can fit a tight site by checking
+  its actual shoreline and interior with a dry margin around them. The fitted
+  outline controls the bed, liquid and shore dressing.
+  When the ordinary compact fortified layouts exhaust the shore clearance,
+  the planner can move the sites on the affected side inward and fit the
+  original basin requests against the resulting ramp and road layout.
+  The route planner checks ramp frame clearance before committing the
+  layout, using the same footprint test as native insertion.
+  In tight valleys, ramps can slide along their deck faces to separate the
+  native frames. The layout also reserves their low landing cells beyond
+  neighboring deck skirts. At 88 cells across or less, procedural brood
+  decks leave an extra two cells of room on their north and south faces.
+  Compact fortified briefs with elongated basins can rotate and extend these
+  outlines within the reserved terrain. Agria favors wide bends and wetland
+  coves. Redstone uses narrower throats between wider lava lobes. The planner
+  tests the full outline and interior against the roads, bases and adjacent
+  basins before accepting either profile.
   The intent also enables `shoreRoads`. When the bank has room for the road at
   its widest point, one stretch can bend along it while keeping junctions and
   native ramp approaches in place. Plan, skeleton and build receipts identify
   the selected road and report the length within the bank's dry approach.
+  Where a basin borders a road and the opposite shoulder has enough room, the
+  surface generator fits a continuous cliff there. It prefers to join existing
+  high ground and uses the native cliff grid to keep the lane, base approaches
+  and other roads open. The skeleton and build receipts report the dry passage,
+  water-side sample, crest and cliff footprint.
   Ground folds near liquid tile boundaries stay above the waterline outside the
   carved bed. Agria groups understory plants along dry banks and filters foreign vegetation from
   its automatic decor candidates. Authored actor selections retain priority.
@@ -907,6 +1252,83 @@ Painted pads, dedicated panel materials and lava beds retain their own
 painting rules. Build receipts report background sample counts as
 `agriaGroundTexels` or `redstoneGroundTexels`.
 
+Open natural missions on Agria and Haven use the shared woodland planner
+when the brief labels a main route. It fits meanders, tapers the road at
+junctions, reserves the field and base approaches that exist in the brief,
+and plants the surrounding slopes. The woodland palette supplies local
+materials and actors, including Haven leaves, trees and underbrush. Other
+woodland tilesets can use this planner by resolving those roles in their
+terrain catalog.
+
+Agria mission intents distinguish main roads from local lanes with separate
+width profiles. Grass defines the shoulders through bare clearings and may
+return between the wheel tracks of local lanes. Road-fed homesteads fit beside
+junctions where terrain and field clearances permit. The fence search looks
+along the sides of the yard and keeps the drive open. Compact fortified Redstone
+missions can add two dry bowls connected by a depression, with graded gravel
+approaches back to the road. The drainage planner checks the finished grade
+across the route and reserves it during dressing. Markers seek dry shelves at
+each approach. The receipt records the drainage centerline, realized depth and
+actual actors at each site.
+
+With a shoreline in a compact regional mission, the builder first looks for a
+road-fed composition beside the water or lava. It fits a large landmark and
+its supporting buildings and equipment as a group. The search measures each
+model, checks the native footprint against routes and working clearances, and
+reserves the group's approach. If a group cannot fit, the regular roadside
+landmark remains available. The route-landmark receipt includes the members
+and the extent of the group that was placed.
+
+The compact shoreline layouts reserve part of the decor budget for the native
+terrain contours. On Agria the builder fits trees along wooded slopes and adds
+station equipment, fence sections and utility poles beside crop beds. The
+green verge follows the crop outline and fades at its access. On Redstone the
+builder fits extra dry canyon branches before breaking up long cliff runs.
+Wider compact Redstone maps can also widen existing dry floors where the
+new section joins the old one and the native approach clearances allow it.
+Wide compact Redstone maps can fill portions of the outer floor with shallow
+lava. Candidate water tiles must leave the upper ground, roads, and dry yards
+clear. The builder marks submerged cells as blocked and keeps ambient props
+off the liquid. Wider compact layouts can also fill central lowland cells.
+Where opposite dry banks can be joined on one native tier, the builder fits
+a causeway, paints its deck, and reserves the crossing from decor. On Agria,
+main links bend between reserved farm beds, base approaches and shorelines;
+the finalized road shape guides subsequent terrain and planting. Main road
+bends reserve planting slots on the dry, sloped ground along the road. The
+central junction tapers the road surface locally and fits opposing wooded
+shoulders as a pair. It reserves the two sides before picking any extra
+wooded ridge. The same road profile protects the drive during planting, and
+the fitter also keeps field driveways and base approaches clear. The western
+shoulder grows a connected grove into available verge cells and places trees
+and understory before general scatter.
+On Redstone, an interior basin can feed channels across suitable road
+sections. The same terrain pass grades the dry deck and shapes the wet beds
+on either side. The archive uses the basin's liquid material, reserves the
+crossings from props and blocks submerged cells. Seeded cuts and rock shelves
+follow the liquid line. The island fitter tests a full ring of submerged
+ground and rejects footprints that touch a road, deck, or shore. It prefers a
+pair with different silhouettes before placing a third island. The profiles
+include a tall spine, a wide shelf and a curved spur. On dry ground the
+builder fits angular native cliff shelves beside the lava. It keeps their
+cliff skirts clear of the crossings, ramps and island channels.
+Causeways consider shaped branches and use the same centerline for grade,
+finish, and decor clearance. On volcanic maps, edging candidates test both
+sides of a cliff and prioritize the dry upper rim where lava covers the foot.
+The rules use the generated geometry and the tileset's model palette, so a
+new seed can fit either feature at a different site. Reserve required fields
+before considering a roadside massif. An orchard without room for a full
+circular clearing can use a compact, surveyed bed beside its road, with
+the approach tested separately from the planted footprint. The road margin
+shares the material of the adjacent landform and decor placement gives
+priority to contours along the route. If a volcanic layout has no usable
+central crossing, it can fit an interior branch before reconsidering a dry
+causeway. Fortified briefs can contain multiple authored Zerg camps with
+separate town halls, entrances, and garrisons.
+Talus and roadside sites fit the resulting contour. Large rock, edging and
+signage get space near the cliffs before the general density fill. Agria's
+interior woodland ridges use curved footprints and can plant trees on sloped
+ground where the root footprint stays within one native tier.
+
 Natural zones blend material weights and vary elevation with seeded noise. Engineered zones paint floor panels with straight seams. Zone material overrides accept palette texture IDs for `ground`, `road`, `trim` and `scatter`. Set `ground` for a dominant material with local accents. Natural zones blend this material into trail shoulders. Engineered zones use `trim` for panel seams and selected `scatter` textures for accent panels. For decoration, give the generator an explicit `actors` list or let it search the installed style and catalog. `distinctActors` sets the required number of different actors. A build fails if it cannot fit that quota. Density controls additional instances. Mission forests cluster repeated canopy and understory actors and keep routes clear. Mission laboratory props align with the architecture and leave clearance along the walls and at gates.
 
 A zone in `world.plan` or `world.plan_intent` can supply
@@ -923,8 +1345,72 @@ A bridge connection carves a straight water channel with a passable crossing and
 
 | Mode | Required zones | Generated rules |
 | --- | --- | --- |
-| mission | One start and a separate objective | Move the starting Marine to the objective to win. |
+| mission | One start and a separate objective | Default reach-the-objective rule, authored stages, or a campaign recipe such as the Bel’Shir temple assault. |
 | ladder | Two rotationally symmetric starts and matching zones and routes | Melee initialization, starting bases, a natural expansion per side, minerals and geysers. Use roads or bridge crossings. Competitive balance requires playtesting. |
-| arcade | Two starts and a separate control point | Each side has a Marine. The first side to accumulate 30 game seconds of exclusive control wins. |
+| arcade | Two starts and a separate control point | Each side has a Marine. Destroyed scouts return to their own start after five seconds. The first side to accumulate 30 game seconds of exclusive control wins. |
+
+A natural Bel’Shir campaign mission can specify `templeAssault` in the brief.
+Give its start an expedition site with a full `jungleBaseSize`, place two to four
+required garrison sites with full bases, and designate a single `temple` basin.
+Set `targets` to the required garrison zone IDs. Optionally designate a separate
+garrison with `reserve` and a ruin with `rescue`. The generated expedition starts
+with functional workers, production and an assault force. The player destroys the
+required Nexus structures, then holds the temple court. Surviving forts send
+raids and losing the Terran headquarters ends the mission. `holdSeconds`,
+`waveSeconds` and `waveCount` configure the objective and counterattacks. The
+detailed `world.plan` route first fits the court to the requested terrain. An
+otherwise clear bank with low or uneven ground can receive a graded foundation
+and a graded connection to the existing road on the same seed. The grading
+feathers out before the road, protects the basin and cliff meshes and keeps the
+site footprint clear of adjacent bases. The build records a graded foundation
+with its two join elevations. If the court or connection still cannot fit, the
+planner can try a nearby terrain seed. Its `templeTerrainSelection` records
+rejected seeds, and `seed` is the terrain seed of the saved plan.
+Set `precinct: true` to extend the temple entrance into a paved forecourt and
+connect it to the start and garrison approaches through the road graph. Optional
+`outposts: [{from, to}, ...]` selects two to four distinct connected roads.
+The generator fits a dry courtyard, a passable approach, fitted retaining walls
+and a Protoss pylon and cannon to each selected road. The mission marks the
+pylons individually and awards reinforcements once when all selected pylons
+are destroyed. Nexus markers disappear on destruction. The hold objective
+displays uninterrupted control seconds, and surviving raids approach it
+through the fitted gate. The build receipt includes the selected roads, plazas,
+outpost coordinates and objective bindings. Raised Protoss garrisons and
+sanctuaries use the Bel’Shir masonry cliff set for both edges and ramps.
+Terran expeditions use the natural terrain cliff set. The choice follows the
+site role across base sizes, and each generated elevated site reports its
+resolved cliff ID and index.
+
+Use `gateRelays` to add a choice of approaches. The named refuge must be a
+neutral ruin with a direct road from the expedition. The guarded station uses
+an existing outpost courtyard and its pylon. Holding either station clear for
+the configured time restores the sluice controls. The final hold becomes
+available once those controls are active and the required Nexus structures
+have fallen. Roads out of the expedition use dirt. Frontier roads gain
+masonry toward Protoss forts, and their inner roads retain masonry.
+
+Bel’Shir's forest follows the playable boundary. Canopy placement shares the
+fringe between short sections on all four sides. The center keeps its separate
+groves and approach clearings. Low, smoothly blended hills give the forested
+backdrop a broken silhouette outside the playable boundary. Dress actual cliff faces with rock clusters and
+roots, use broken masonry near ruins and forts, and put the local mixture of
+stones, vines and wet plants on the dry side of each shore. Place these groups
+before filling the remaining decoration target with ground cover. Large temple
+pools can fit up to two stepped native rock islets. Each fit needs water on
+every side and clearance from the roads and sites. The islets remain outside
+the ground route network and are listed in the build receipt.
+
+Bel’Shir sites frame their native ramps with a clear four-cell lane, decorative
+treads, contrasting landing strips and fitted side walls on stable ground.
+The expedition uses a darker earth apron. The sanctuaries and garrisons use a
+stone apron with heavier parapets. Set `terrazineCache` inside `templeAssault`
+to name a neutral ruin where the generator can fit up to two decorative
+terrazine tanks outside the route and objective area.
+
+A temple assault with an expedition and a main road gives the expedition deck a
+vehicle lane and a paved production yard. The generator fits a service stop to
+one main-road verge and a smaller ruin near the central junction. If the main
+verge cannot fit the ruin, it searches the junction's connected approaches.
+It samples connected dry ground and keeps the central lanes clear of placed props.
 
 The three modes provide starting rules for further editing in the Editor or through the trigger tools. Width and height are multiples of eight from 64 to 256. Plans and build attempts are stored under `.sc2mcp-output/world` inside the configured workspace.

@@ -82,7 +82,7 @@ export function registerWorldTools(
     "world.plan",
     {
       description:
-        "Plan a seeded world with zones and reserved connections. Missions support linked decor groups, unpainted passages, decor pockets, road markings, sculpted shores and facilities with perimeters, gates and terraces. Regional campaign missions can scale the decor budget from measured reference map dimensions and doodad count. Anchors run west to east and south to north.",
+        "Plan a seeded world with zones and reserved connections. Missions support linked decor, unpainted passages, road markings, Tarsonis railways, sculpted shores, facilities with perimeters, gates and terraces, and decor budgets from measured references. Anchors run west to east and south to north.",
       inputSchema: z.object({ spec: worldSpec, packFile, plugin }).strict(),
     },
     (a) => response(world.plan(a.spec, a.packFile, a.plugin)),
@@ -91,7 +91,7 @@ export function registerWorldTools(
     "world.plan_intent",
     {
       description:
-        "Generate a seeded SC2 layout from a map brief with sectors, biomes, links and room roles. A fortified Agria or Redstone Zerg zone can use zergGarrison=true for a defensive force without mining. A campaign relay can set captureGarrison=true to require that zone's existing defenders to be defeated. Missions accept linked decor groups and unpainted passages. Road links can request markings in a specific material. Natural campaign zones can request a plain, hill, basin, ravine or massif. Set texturePolicy=shared to select up to eight materials in one bank and blend dry boundaries between connected natural zones. Use mirrored zones and links for ladder.",
+        "Generate a seeded SC2 layout from a brief with sectors, biomes, links and room roles. Optional layoutVariants change the sectors, links or pools selected by the seed. Missions accept sector basins, Tarsonis railways, base and farm roles, decor densities, linked decor, shared natural palettes and unpainted passages. Use mirrored zones and links for ladder.",
       inputSchema: z.object({ intent: worldIntent, seed: intentSeed, packFile, plugin }).strict(),
     },
     (a) => response(world.planIntent(a.intent, a.seed, a.packFile, a.plugin)),
@@ -104,6 +104,15 @@ export function registerWorldTools(
       inputSchema: z.object({ planId: hash, minimap: z.enum(["terrain", "native"]).default("terrain") }).strict(),
     },
     (a, context) => response(world.build(a.planId, a.minimap, context.mcpReq.signal)),
+  );
+  server.registerTool(
+    "world.replay_archive",
+    {
+      description:
+        "Resolve a previously generated SC2Map by its saved workspace receipt, rerun its world plan, and compare packed terrain, ramps, textures and doodads. Returns a new archive and leaves the source unchanged.",
+      inputSchema: z.object({ archive: z.string().min(1).max(512) }).strict(),
+    },
+    (a, context) => response(world.replayArchive(a.archive, context.mcpReq.signal)),
   );
   server.registerTool(
     "world.rebuild",

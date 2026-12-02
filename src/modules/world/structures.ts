@@ -2,6 +2,7 @@ import { modelRotation } from "../../mission-sdk.js";
 import { measuredFacing } from "./facings.js";
 import {
   bridgeAxis,
+  insidePlayableBounds,
   routeEdgeDistance,
   seedFor,
   smoothstep,
@@ -33,11 +34,14 @@ import {
   terraceFace,
 } from "./facility.js";
 
+import { planTarsonisQuarters, tarsonisRunoffPools } from "./tarsonisDressing.js";
+
 const riverHeight = 3.2;
 
 export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
   const facility = planFacilities(spec, layout);
-  const pools = (spec.pools ?? []).map((pool, i) => campaignPoolShape(pool, seedFor(spec.seed, "pool/" + i)));
+  const pools = spec.pools?.map((pool, i) => campaignPoolShape(pool, seedFor(spec.seed, "pool/" + i))) ??
+    (spec.railInterchanges && layout.zones.every(zone => zone.tileSet === "Tarsonis") ? tarsonisRunoffPools(spec, layout) : []);
   for (const pool of pools) {
     const bounds = pool.bounds;
     if (bounds.minX < 2 || bounds.minY < 2 || bounds.maxX > spec.width - 2 || bounds.maxY > spec.height - 2)
@@ -412,9 +416,13 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
         }
       }
   }
+  const tarsonis = planTarsonisQuarters(spec, layout, pools);
   return {
     crossings,
     pools,
+    tarsonisQuarters: tarsonis.lots,
+    tarsonisBanks: tarsonis.banks,
+    tarsonisBlocks: tarsonis.blocks,
     chambers,
     embankments,
     landmarks,
@@ -469,14 +477,15 @@ export function riverDepth(x: number, y: number, structures: Structures) {
   }
   return depth;
 }
-export function worldPathing(spec: WorldSpec, structures: Structures) {
+export function worldPathing(spec: WorldSpec, structures: Structures, liquid?: (x: number, y: number) => boolean) {
   const bytes = Buffer.alloc(4 + spec.width * spec.height);
   bytes.writeUInt32LE(spec.width * spec.height * 8);
   for (let y = 0; y < spec.height; y++)
     for (let x = 0; x < spec.width; x++) {
       const px = x + 0.5,
         py = y + 0.5;
-      let blocked = riverDepth(px, py, structures) > 0.4;
+      let blocked = !insidePlayableBounds(spec.playableBounds, { x: px, y: py }) ||
+        riverDepth(px, py, structures) > .4 || liquid?.(px, py) === true;
       if (structures.perimeter.some((edge) => perimeterBlocks(edge, { x: px, y: py })))
         blocked = true;
       if (structures.facility.terraces.some((t) => facilityTerraceBlocks(t, { x: px, y: py })))
@@ -1300,7 +1309,7 @@ function wallPanels(
   });
 }
 
-function fittedPanel(
+export function fittedPanel(
   model: Panel,
   position: Position3,
   vertical: boolean,
@@ -1334,7 +1343,9 @@ function fittedPanel(
 }
 
 export function waterOperations(spec: WorldSpec, structures: Structures): TerrainOperation[] {
-  const basins = poolWater(structures.pools, spec.zones[0].tileSet === "Redstone" ? "Redstone" : "Agria", spec.width, spec.height);
+  const tileSet = spec.zones[0].tileSet;
+  const parent = tileSet === "Redstone" || tileSet === "BelShir" || tileSet === "Tarsonis" ? tileSet : "Agria";
+  const basins = poolWater(structures.pools, parent, spec.width, spec.height);
   if (!structures.crossings.length) return basins;
   return [
     ...basins,

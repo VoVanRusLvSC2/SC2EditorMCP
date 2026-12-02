@@ -19,11 +19,18 @@ import { TriggerWorkspace } from "../trigger/workspace.js";
 import { parseState } from "../terrain/operations.js";
 import { compileWorldIntent, type WorldIntent } from "./intent.js";
 import { resolveSharedPalette, sharedTerrainCatalog, worldTerrainSets } from "./palettes.js";
-import { planWorld, resolveWorldSpec, routeEdgeDistance, worldDependencies, type WorldSpec } from "./plan.js";
+import { insidePlayableBounds, planWorld, resolveWorldSpec, routeEdgeDistance, worldDependencies, type WorldSpec } from "./plan.js";
 import { campaignLandscapeEnabled, loadCampaignLandscape } from "./missionLandscape.js";
 import { compileWorldSurface } from "./surface.js";
+import { railClearWidth, railDistance } from "./railways.js";
+import { interchangeActor, railInterchangeScene } from "./railInterchanges.js";
+import { railTrafficTriggers } from "./railTraffic.js";
+import { tarsonisForwardPosts, tarsonisRailTerminals } from "./tarsonisDressing.js";
+import { farmBed } from "./agriaPlanting.js";
 import { traceFacilityFloorJoints } from "./floorJoints.js";
 import { worldDecor } from "./decor.js";
+import { fitJungleSites, jungleSiteUnits } from "./jungleSites.js";
+import { templeWallBlocks } from "./jungleTempleComplex.js";
 import { selectDecorCoverage, type DecorCoverage } from "./decorCoverage.js";
 import { loadRoomRecipes } from "./roomDressing.js";
 import { DecorPalette } from "../placement/decorPalette.js";
@@ -38,18 +45,27 @@ import {
   waterOperations,
 } from "./structures.js";
 import { loadMissionPlugin } from "./plugin.js";
+import { compareWorldArchives } from "./archiveReplay.js";
 import { mergeWorldComponents } from "./rebuild.js";
 import { defineMissionPack, type MissionPack } from "../../mission-sdk.js";
 import { planDefenseLayout, type defenseBrief } from "./defenseLayout.js";
 import type * as z from "zod/v4";
 import { MapInfoDocument } from "../map/mapInfo.js";
+import { regionalDepthFog, regionalLighting } from "./regionalLighting.js";
+import { LightingCatalog } from "../terrain/lighting.js";
 import type { NativeMinimapWorkspace } from "../map/nativeMinimap.js";
 import { worldTerrainMinimap } from "./minimap.js";
 import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
 import { regionalBaseProps } from "./regionalBases.js";
-import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, worldTriggers } from "./gameplay.js";
+import { redstoneWaysideAisles } from "./redstoneWaysides.js";
+import { roadsideAisles } from "./roadside.js";
+import { planCanyonLava } from "./redstoneLava.js";
+import { placeRegionalBaseScenes } from "./regionalBaseScenes.js";
+import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkings } from "./regionalYards.js";
+import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, templeAssaultTriggers, worldTriggers, type TempleAssaultBinding } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+const generatorVersion = 183;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -86,23 +102,31 @@ export class WorldWorkspace {
     const payload = await fs.readFile(path.join(this.root(), planId, "plan.json"), "utf8");
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
     const saved = JSON.parse(payload) as { spec: unknown; resources: Awaited<ReturnType<WorldWorkspace["resources"]>> };
+    if (saved.resources.generatorVersion !== generatorVersion) throw Error("WORLD_PLAN_INPUTS_CHANGED");
     const spec = resolveWorldSpec(saved.spec);
     const layout = planWorld(spec);
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense, ridges, regionalRanges, regionalUplands, regionalHills, hillTerraces } =
+    const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, volcanicRims, objectivePad, redstoneTalus, redstoneWaysides, redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards, redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, reliefSelection, jungleSites } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const { heights, visibility } = parseState(files);
     const { width, height } = spec;
     const grid = (w: number, h: number, sample: (x: number, y: number) => number) =>
       Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => sample(x, y)));
     const relays = new Map(layout.campaignRelays?.map(relay => [relay.id, relay]));
-    const priorities = new Set([...spec.starts, spec.objective, ...relays.keys()]);
+    const priorities = new Set([...spec.starts, spec.objective, ...relays.keys(), ...jungleSites.map(site => site.zone)]);
     const baseIds = new Set(defense?.bases.map(base => base.id));
     const rank = (id: string) => priorities.has(id) ? 0 : baseIds.has(id) ? 1 : 2;
     const zones = [...layout.zones].sort((a, b) => rank(a.id) - rank(b.id));
     const features = zones.map(zone => {
+      const jungleSite = jungleSites.find(site => site.zone === zone.id);
+      if (jungleSite) {
+        const { minX, minY, maxX, maxY } = jungleSite.bounds;
+        return { title: (zone.id + " / " + jungleSite.role).slice(0, 60),
+          xy: [jungleSite.center.x, jungleSite.center.y],
+          outline: [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]] };
+      }
       const deck=defense?.bases.find(b=>b.id===zone.id);
       const relay = relays.get(zone.id);
       if (deck) {
@@ -113,6 +137,15 @@ export class WorldWorkspace {
           deck.garrison ? zone.id + " / " + deck.garrison.length + " defenders" :
           deck.zergBase ? zone.id + " / " + deck.townHall : zone.id;
         return {title:title.slice(0,60),xy:[zone.center.x,zone.center.y],outline};
+      }
+      if (objectivePad && zone.id === spec.objective) {
+        const { center, radius } = objectivePad;
+        const outline = Array.from({ length: 16 }, (_, i) => [
+          center.x + radius * Math.cos(i * Math.PI / 8),
+          center.y + radius * Math.sin(i * Math.PI / 8),
+        ]);
+        return { title: (zone.id + " / service yard").slice(0, 60),
+          xy: [zone.center.x, zone.center.y], outline };
       }
       const terrace = structures.facility.terraces.find(deck => deck.zone === zone.id)?.area;
       const title = relay ? zone.id + (relay.holdSeconds ? " / hold " + relay.holdSeconds + "s"
@@ -129,6 +162,8 @@ export class WorldWorkspace {
     features.splice(spec.starts.length + (spec.objective ? 1 : 0), 0, ...shorelines);
     for (const b of defense?.bases ?? []) for(const [i,g] of b.gates.entries())
       features.push({title:b.id.slice(0,45)+" / ramp "+(i+1),xy:[g.center.x,g.center.y]});
+    for (const site of jungleSites.filter(site => site.elevated))
+      features.splice(2, 0, { title: (site.zone + " / ramp").slice(0, 60), xy: [site.entrance.x, site.entrance.y] });
     for (const terrace of structures.facility.terraces) {
       for (const [i, stair] of terrace.stairs.entries()) {
         features.push({ title: terrace.id.slice(0, 48) + " / ramp " + (i + 1), xy: [stair.center.x, stair.center.y] });
@@ -143,22 +178,60 @@ export class WorldWorkspace {
       heightRows: grid(width + 1, height + 1, (x, y) => heights.z(x, y)),
       cliffLevels: grid(width + 1, height + 1, (x, y) => heights.mask(x, y)),
       cliffMeshCells: grid(width, height, (x, y) => (visibility?.raw(x, y) ?? 0) & 1),
-      ...(cropPlots.length ? { cropPlots: cropPlots.map(({ center, radius }) => ({ center: [center.x, center.y], radius })) } : {}),
+      ...(cropPlots.length ? { cropPlots: cropPlots.map(plot => {
+        const bed = farmBed(plot);
+        return { center: [plot.center.x, plot.center.y], radius: plot.radius,
+          ...(bed.type === "polygon" ? { outline: bed.points.map(({ x, y }) => [x, y]) } : {}) };
+      }) } : {}),
       ...(defense ? { placements: defense.bases.flatMap(base => [
         { kind: "Unit", id: base.townHall, ...base.center },
         ...base.minerals.map(point => ({ kind: "Unit", id: "MineralField", ...point })),
         ...base.support.map(({ id, position }) => ({ kind: "Unit", id, ...position })),
         ...(base.garrison ?? []).map(({ id, position }) => ({ kind: "Unit", id, ...position })),
       ]) } : {}),
-      roads: Object.fromEntries(layout.routes.map((route, i) => [route.from + "-" + route.to + "-" + i,
-        route.points.map(p => [p.x, p.y])])), features: features.slice(0, 12),
+      roads: Object.fromEntries([
+        ...layout.routes.map((route, i) => [route.from + "-" + route.to + "-" + i, route.points.map(p => [p.x, p.y])]),
+        ...(layout.railways ?? []).map(rail => [rail.id, rail.knots.map(p => [p.x, p.y])]),
+        ...jungleSites.map(site => [site.zone + "-approach", [
+          layout.zones.find(zone => zone.id === site.zone)!.center, site.apron, site.entrance, site.center,
+        ].map(p => [p.x, p.y])]),
+      ]), features: features.slice(0, 12),
     };
     const rendered = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey) + "\n"), true);
-    return { ...rendered, planId, zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
+    return { ...rendered, planId, ...(reliefSelection ? { reliefSelection } : {}), zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
+      ...(objectivePad ? { regionalObjectivePad: objectivePad } : {}),
+      ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
+      ...(regionalMassif ? { regionalMassif } : {}),
+      ...(valleyWall ? { valleyWall } : {}),
+      ...(naturalEscarpments ? { naturalEscarpments } : {}),
+      ...(regionalDryFloors.length ? { regionalDryFloors } : {}),
+      ...(volcanicLowlands ? { volcanicLowlands } : {}),
+      ...(volcanicRims ? { volcanicRims } : {}),
+      ...(redstoneTalus.length ? { redstoneTalus } : {}),
+      ...(redstoneWaysides.length ? { redstoneWaysides } : {}),
+      ...(redstoneCliffFinish ? { redstoneCliffFinish } : {}),
+      ...(redstoneCanyons.length ? { redstoneCanyons } : {}),
+      ...(agriaForestCrests.length ? { agriaForestCrests } : {}),
+      ...(ruralWoodland.length ? { ruralWoodland,
+        ...(spec.zones[0].tileSet === "Agria" ? { agriaCenter: ruralWoodland } : {}),
+      } : {}),
+      ...(roadsideYards.length ? { roadsideYards } : {}),
+      ...(layout.ruralMeanders ? { ruralMeanders: layout.ruralMeanders } : {}),
+      ...(jungleSites.length ? { jungleSites } : {}),
+      ...(layout.agriaMeanders ? { agriaMeanders: layout.agriaMeanders } : {}),
+      ...(redstoneDrainage ? { redstoneDrainage } : {}),
+      ...(redstoneCauseway ? { redstoneCauseway } : {}),
+      ...(redstoneLavaArms ? { redstoneLavaArms: {
+        arms: redstoneLavaArms.arms, centralCells: redstoneLavaArms.centralCells,
+        islands: redstoneLavaArms.shoreline.islands, bankVertices: redstoneLavaArms.shoreline.bankVertices,
+        sharpBanks: redstoneLavaArms.sharpBanks,
+      } } : {}),
+      ...(regionalBaseContours.length ? { regionalBaseContours } : {}),
       ...(ridges.length ? { regionalRidges: ridges.map(({ rows, ...ridge }) => ridge) } : {}),
       ...(regionalRanges.length ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) } : {}),
       ...(regionalUplands.length ? { regionalUplands: regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
+      ...(regionalOutcrops.length ? { regionalOutcrops: regionalOutcrops.map(({ rows, ...form }) => form) } : {}),
       ...(regionalHills?.length ? { regionalHills, hillTerraces } : {}), phase: "before-build" };
   }
   private root() {
@@ -224,7 +297,7 @@ export class WorldWorkspace {
     return {
       sets,
       ...(shared ? { zonePalettes: shared.logical, sharedCatalog } : {}),
-      generatorVersion: 87,
+      generatorVersion,
       ...(structures.facility.spaces.some(
         ({ roomComposition }) => roomComposition && "activity" in roomComposition,
       )
@@ -263,15 +336,16 @@ export class WorldWorkspace {
     if (packFile)
       intent = { ...intent, missionPack: await this.loadPack(packFile, intent.missionPack) };
     const resolution = await this.providers().document.dependencies.resolve(
-      worldDependencies(intent.mode, intent.dependencies),
+      worldDependencies(intent.mode, intent.dependencies, intent.railTraffic),
       true,
     );
-    const { spec, layout, structures } = await compileWorldIntent(
+    const { spec, layout, structures, layoutVariant } = await compileWorldIntent(
       intent,
       seed,
       resolution.terrainSets,
     );
-    return { ...(await this.savePlan(spec, layout, structures, resolution)), seed };
+    return { ...(await this.savePlan(spec, layout, structures, resolution)), seed,
+      ...(layoutVariant ? { layoutVariant } : {}) };
   }
   async plan(input: unknown, packFile?: string, plugin?: string) {
     let spec = resolveWorldSpec(input);
@@ -286,17 +360,46 @@ export class WorldWorkspace {
     }
     if (packFile) spec.missionPack = await this.loadPack(packFile, spec.missionPack);
     spec = resolveWorldSpec(spec);
+    if (spec.templeAssault && !spec.missionPack && !plugin)
+      return this.planTempleAssault(spec);
     const layout = planWorld(spec);
     const structures = structureLayout(spec, layout);
+    fitJungleSites(spec, layout, structures);
     return this.savePlan(spec, layout, structures);
+  }
+  private async planTempleAssault(spec: WorldSpec) {
+    const resolution = await this.providers().document.dependencies.resolve(spec.dependencies, true);
+    const failures: { seed: number; issue: string }[] = [];
+    // Preserve authored coordinates. Try nearby terrain seeds only when the native
+    // relief intersects the otherwise valid temple court or its route to the road.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const seed = (spec.seed + attempt) & 0x7fffffff;
+      const candidate = { ...spec, seed };
+      const layout = planWorld(candidate);
+      const structures = structureLayout(candidate, layout);
+      fitJungleSites(candidate, layout, structures);
+      const resources = await this.resources(candidate, layout, structures, resolution);
+      try {
+        compileWorldSurface(candidate, layout, resources.sets, resources.campaign, structures, resources.zonePalettes);
+      } catch (error) {
+        if (!(error instanceof Error) ||
+            !/^(WORLD_TEMPLE_COMPLEX_CLEARANCE|WORLD_TEMPLE_OUTPOST_CLEARANCE|HEIGHT_QUANTIZATION_RANGE):/.test(error.message)) throw error;
+        failures.push({ seed, issue: error.message });
+        continue;
+      }
+      return { ...(await this.savePlan(candidate, layout, structures, resolution, resources)), seed,
+        templeTerrainSelection: { requestedSeed: spec.seed, failures } };
+    }
+    throw Error("WORLD_TEMPLE_TERRAIN_NO_CANDIDATE: " + JSON.stringify(failures));
   }
   private async savePlan(
     spec: WorldSpec,
     layout: ReturnType<typeof planWorld>,
     structures: Structures,
     resolved?: DependencyResolution,
+    prepared?: Awaited<ReturnType<WorldWorkspace["resources"]>>,
   ) {
-    const resources = await this.resources(spec, layout, structures, resolved);
+    const resources = prepared ?? await this.resources(spec, layout, structures, resolved);
     if (
       !resources.campaign &&
       (spec.landscape === "campaign" ||
@@ -336,7 +439,10 @@ export class WorldWorkspace {
         ...(z.composition ? { composition: z.composition } : {}),
       })),
       routes: layout.routes,
+      ...(layout.railways ? { railways: layout.railways.map(({ id, knots, length }) => ({ id, knots, length })) } : {}),
+      ...(spec.stages ? { stages: spec.stages } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
+      ...(layout.regionalMassif ? { regionalMassif: layout.regionalMassif } : {}),
       ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
       ...(layout.decorGroups.length ? { decorGroups: layout.decorGroups } : {}),
       structures,
@@ -438,12 +544,34 @@ export class WorldWorkspace {
       const copy = new Workspace(dir),
         state = parseState(surface.files);
       finishStage("surface");
+      const lighting = regionalLighting(spec);
+      const depthFog = lighting && regionalDepthFog(spec.zones[0].tileSet);
       const nativeCatalogs = new Set([...implicitSc2CatalogFiles, ...await providers.catalogFiles()]);
+      if (lighting) nativeCatalogs.add("lightdata.xml");
+      // These stock catalogs are loaded implicitly from declared Blizzard packages.
+      for (const file of [
+        "actordata.xml",
+        "modeldata.xml",
+        "unitdata.xml",
+        "abildata.xml",
+        "waterdata.xml",
+        "footprintdata.xml",
+      ])
+        nativeCatalogs.add(file);
       const browse = await prepareMissionCatalog(copy, providers.casc, foundation, nativeCatalogs);
       finishStage("catalog");
       const objects = PlacementDocument.create();
+      const railSegments = layout.railways?.flatMap(route => route.segments) ?? [];
+      const defenseReserved: { x: number; y: number; radius: number; passage?: true }[] =
+        (layout.railways ?? []).flatMap(route => route.knots.map(({ x, y }) =>
+          ({ x, y, radius: railClearWidth, passage: true })));
+
       const addGroundUnit = (catalogId: string, owner: number, point: Point2) => {
         const { x, y } = point;
+        if (railDistance(point, railSegments) < railClearWidth)
+          throw Error("WORLD_UNIT_ON_RAILWAY: " + catalogId + " " + x + "," + y);
+        if (!insidePlayableBounds(spec.playableBounds, point))
+          throw Error("WORLD_PLAYABLE_UNIT_OUT_OF_BOUNDS: " + catalogId + " " + x + "," + y);
         const terrain = state.heights.sample(point);
         if (!terrain.mask || !Number.isFinite(terrain.height))
           throw Error("WORLD_UNIT_REQUIRES_TERRAIN: " + catalogId + " " + x + "," + y);
@@ -455,12 +583,27 @@ export class WorldWorkspace {
         y,
         z: state.heights.sample({ x, y }).height,
       });
+      for (const terminal of tarsonisRailTerminals(layout))
+        objects.addPoint({ name: terminal.route + "_" + terminal.end, position: pointOnGround(terminal.point) });
       const starts = spec.starts.map((name) => {
-        const z = layout.zones.find((z) => z.id === name)!;
-        return objects.addPoint({ name, type: "StartLoc", position: pointOnGround(z.center) });
+        const zone = layout.zones.find(zone => zone.id === name)!;
+        const base = spec.templeAssault && surface.jungleSites.find(site => site.zone === name);
+        return objects.addPoint({ name, type: "StartLoc", position: pointOnGround(base ? base.center : zone.center) });
       });
-      const goal = layout.zones.find((z) => z.id === spec.objective)?.center;
-      if (goal) objects.addPoint({ name: spec.objective!, position: pointOnGround(goal) });
+      const shrine = surface.jungleSites.find(site => site.zone === spec.objective && site.role === "sanctuary");
+      const templeWalk = spec.templeAssault && surface.jungleWaterworks?.complexes[0]?.walk;
+      if (spec.templeAssault && !templeWalk) throw Error("WORLD_TEMPLE_ASSAULT_NO_COURT");
+      const temple = templeWalk ? {
+        x: (templeWalk[0].x + templeWalk[1].x) / 2,
+        y: (templeWalk[0].y + templeWalk[1].y) / 2,
+      } : undefined;
+      const goal = temple ?? (shrine ? { x: shrine.entrance.x + 5 * shrine.forward.x,
+        y: shrine.entrance.y + 5 * shrine.forward.y } : layout.zones.find((z) => z.id === spec.objective)?.center);
+      if (goal) {
+        if (!insidePlayableBounds(spec.playableBounds, goal)) throw Error("WORLD_PLAYABLE_OBJECTIVE_OUT_OF_BOUNDS");
+        objects.addPoint({ name: temple ? "TempleLock" : spec.objective!, position: pointOnGround(goal) });
+        defenseReserved.push({ ...goal, radius: temple ? 5.5 : 3, passage: true });
+      }
       const roster: number[] = [];
       for (const [i, start] of spec.starts.entries()) {
         const p = layout.zones.find((z) => z.id === start)!.center;
@@ -482,14 +625,142 @@ export class WorldWorkspace {
               const x = site.x + offset[0] * sign,
                 y = site.y + offset[1] * sign;
               addGroundUnit(offset[1] < 0 ? "VespeneGeyser" : "MineralField", 0, { x, y });
+              defenseReserved.push({ x, y, radius: offset[1] < 0 ? 2 : 1.25 });
             }
-        } else {
+        } else if (!spec.templeAssault) {
           const g=surface.defense?.bases.find(b=>b.id===start)?.gates[0];
-          roster.push(addGroundUnit("Marine",i+1,g?.top ?? p));
+          const expedition = surface.jungleSites.find(site => site.zone === start && site.role === "expedition");
+          const arrival = expedition && { x: expedition.entrance.x + 4 * expedition.forward.x,
+            y: expedition.entrance.y + 4 * expedition.forward.y };
+          const position = g?.top ?? arrival ?? p;
+          roster.push(addGroundUnit("Marine", i + 1, position));
+          defenseReserved.push({ ...position, radius: 1.25, passage: true });
         }
       }
       const miningOrders: ReturnType<typeof assignMinerals> = [];
-      const defenseReserved: {x:number;y:number;radius:number}[]=[];
+      const jungleUnits = jungleSiteUnits(surface.jungleSites);
+      const junglePlacements = new Map(surface.jungleSites.map(site => [site.zone, jungleSiteUnits([site]).map(unit => {
+        const { catalogId, owner, radius, x, y } = unit;
+        defenseReserved.push({ x, y, radius });
+        return { ...unit, id: addGroundUnit(catalogId, owner, { x, y }) };
+      })]));
+      let templeAssault: TempleAssaultBinding | undefined;
+      let templeRescue: { point: Point2; ids: number[] } | undefined;
+      if (spec.templeAssault && temple) {
+        const { targets, reserve, rescue, holdSeconds, waveSeconds, waveCount, gateRelays } = spec.templeAssault;
+        const unitsAt = (zone: string) => junglePlacements.get(zone) ?? [];
+        const siteAt = (zone: string) => {
+          const site = surface.jungleSites.find(site => site.zone === zone);
+          if (!site) throw Error("WORLD_TEMPLE_ASSAULT_SITE_MISSING: " + zone);
+          return site;
+        };
+        const place = (zone: string, anchor: Point2, radius: number, clearance = radius) => {
+          const site = siteAt(zone);
+          const { x, y } = site.forward;
+          const bounds = spec.playableBounds ?? { left: 0, bottom: 0, right: spec.width, top: spec.height };
+          const center = state.heights.sample(anchor);
+          const candidates = [0, -2.8, 2.8, -4.6, 4.6, -6.5, 6.5].flatMap(side =>
+            [0, -2.4, -4.2, -6.0, 2.2, 4.0].filter(along => along || side).map(along => ({
+              x: anchor.x + x * along - y * side,
+              y: anchor.y + y * along + x * side,
+            })));
+          const position = candidates.find(p => {
+            const sample = state.heights.sample(p);
+            if (p.x < bounds.left + 2 || p.x > bounds.right - 2 ||
+                p.y < bounds.bottom + 2 || p.y > bounds.top - 2 ||
+                (sample.mask & 255) !== 1 || Math.abs(sample.height - center.height) > 1.7 || sample.slope > .34 ||
+                riverDepth(p.x, p.y, structures) >= .1 ||
+                defenseReserved.some(other => Math.hypot(p.x - other.x, p.y - other.y) < other.radius + clearance))
+              return false;
+            return [p, { x: p.x + .7, y: p.y }, { x: p.x - .7, y: p.y },
+              { x: p.x, y: p.y + .7 }, { x: p.x, y: p.y - .7 }].every(q =>
+              !((state.visibility?.raw(Math.floor(q.x), Math.floor(q.y)) ?? 0) & 5));
+          });
+          if (!position) throw Error("WORLD_TEMPLE_ASSAULT_UNIT_CLEARANCE: " + zone);
+          defenseReserved.push({ ...position, radius });
+          return position;
+        };
+        const headquarters = unitsAt(spec.starts[0]).find(unit => unit.catalogId === "CommandCenter");
+        if (!headquarters) throw Error("WORLD_TEMPLE_ASSAULT_HEADQUARTERS_MISSING");
+        const start = siteAt(spec.starts[0]);
+        const forces = ["SiegeTank", "Marauder", "Marauder", ...Array<string>(8).fill("Marine")];
+        for (const id of forces) {
+          const position = place(start.zone, start.apron, id === "SiegeTank" ? 1.45 : .85);
+          roster.push(addGroundUnit(id, 1, position));
+        }
+        const forts = [...targets, ...(reserve ? [reserve] : [])].map(zone => {
+          const site = siteAt(zone);
+          const nexus = unitsAt(zone).find(unit => unit.catalogId === "Nexus");
+          if (!nexus) throw Error("WORLD_TEMPLE_ASSAULT_NEXUS_MISSING: " + zone);
+          const rally = place(zone, site.apron, 1.9);
+          const guards = site.halfWidth >= 16 ? ["Immortal", "Stalker", "Stalker", "Zealot", "Zealot"] :
+            ["Stalker", "Stalker", "Zealot", "Zealot"];
+          for (const id of guards) addGroundUnit(id, 2, place(zone, site.apron, id === "Immortal" ? 1.35 : .9));
+          return { id: nexus.id, zone, x: nexus.x, y: nexus.y, rally, reserve: zone === reserve };
+        });
+        if (rescue) {
+          const site = siteAt(rescue);
+          const squad = ["Marine", "Marine", "Marauder"].map(id => {
+            const position = place(rescue, site.center, .75);
+            return { position, id: addGroundUnit(id, 0, position) };
+          });
+          templeRescue = { point: squad[0].position, ids: squad.map(unit => unit.id) };
+        }
+        for (const units of junglePlacements.values()) miningOrders.push(...assignMinerals(
+          units.filter(unit => unit.catalogId === "SCV" || unit.catalogId === "Probe"),
+          units.filter(unit => unit.catalogId === "MineralField"),
+        ));
+        const precinct = surface.jungleWaterworks?.precinct;
+        const outposts = precinct?.outposts.map(post => {
+          for (const [catalogId, position, radius] of [
+            ["PhotonCannon", post.cannon, 1.45],
+            ...post.guards.map((position, i) => [i === 0 ? "Stalker" : "Zealot", position, .9] as const),
+          ] as const) {
+            defenseReserved.push({ ...position, radius });
+            addGroundUnit(catalogId, 2, position);
+          }
+          defenseReserved.push({ ...post.pylon, radius: 1.35 });
+          return { ...post.pylon, id: addGroundUnit("Pylon", 2, post.pylon) };
+        });
+        const approach = precinct && {
+          road: templeWalk![2], gate: templeWalk![1],
+          reinforcements: place(start.zone, start.apron, 1.7),
+        };
+        let accessRelays: TempleAssaultBinding["accessRelays"];
+        if (gateRelays) {
+          const { from, to } = gateRelays.guarded;
+          const index = precinct?.outposts.findIndex(post => post.road.includes(from) && post.road.includes(to)) ?? -1;
+          const outpost = precinct?.outposts[index];
+          const pylon = outposts?.[index];
+          if (!outpost || !pylon) throw Error("WORLD_TEMPLE_ACCESS_OUTPOST_MISSING");
+          const refuge = siteAt(gateRelays.refuge);
+          accessRelays = {
+            seconds: gateRelays.seconds,
+            sites: [
+              { position: refuge.center, radius: 4.5 },
+              { position: outpost.center, radius: 4.5, pylon: pylon.id },
+            ],
+          };
+          for (const site of accessRelays.sites)
+            defenseReserved.push({ ...site.position, radius: site.radius, passage: true });
+        }
+        templeAssault = { headquarters, temple, forts, holdSeconds, waveSeconds, waveCount, approach, outposts, accessRelays };
+      }
+      if (surface.redstoneCauseway) {
+        const { approach } = surface.redstoneCauseway;
+        for (const [i, b] of approach.slice(1).entries()) {
+          const a = approach[i];
+          const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
+          for (let step = 0; step <= steps; step++) {
+            const t = step / steps;
+            defenseReserved.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
+              radius: 1.6, passage: true });
+          }
+        }
+      }
+      for (const arm of surface.redstoneLavaArms?.arms ?? []) {
+        defenseReserved.push(...arm.crossing.deck.map(p => ({ ...p, radius: 1.8, passage: true as const })));
+      }
       const captureSites = new Set(layout.campaignRelays?.filter(relay => relay.captureGarrison).map(relay => relay.id));
       const garrisonDefenders = new Map<string, { objectId: number; catalogId: string; position: Point2 }[]>();
       let regionalHeadquarters: number | undefined;
@@ -499,19 +770,28 @@ export class WorldWorkspace {
         const owner = terran ? Math.max(1, spec.starts.indexOf(b.id) + 1) :
           regionalMission ? 15 : starts.length + 1;
         const townHall = addGroundUnit(b.townHall, owner, b.center);
-        if (terran && owner === 1 && spec.zones[0].tileSet !== "MarSara") regionalHeadquarters = townHall;
+        if (terran && owner === 1 && spec.zones[0].tileSet !== "MarSara" &&
+            (spec.zones[0].tileSet !== "Tarsonis" || b.id === spec.starts[0])) regionalHeadquarters = townHall;
         defenseReserved.push({...b.center,radius:4.2});
         const fields = b.minerals.map(p => ({ ...p, id: addGroundUnit("MineralField", 0, p) }));
         for (const p of fields) {
           defenseReserved.push({...p,radius:1.6},{x:(p.x+b.center.x)/2,y:(p.y+b.center.y)/2,radius:2.0});
         }
-        for (const g of b.gates) defenseReserved.push({...g.center,radius:4},{...g.landing,radius:3},{...g.top,radius:3});
+        for (const gate of b.gates) defenseReserved.push(
+          { ...gate.center, radius: 4, passage: true },
+          { ...gate.landing, radius: 3, passage: true },
+          { ...gate.top, radius: 3, passage: true },
+        );
         const guards: { objectId: number; catalogId: string; position: Point2 }[] = [];
         for (const s of b.support) {
           const objectId = addGroundUnit(s.id, s.neutral ? 0 : owner, s.position);
           if (captureSites.has(b.id) && (s.id === "SpineCrawler" || s.id === "SporeCrawler"))
             guards.push({ objectId, catalogId: s.id, position: s.position });
           defenseReserved.push({...s.position,radius:2.5});
+          if (s.id === "VespeneGeyser") {
+            defenseReserved.push({ x: (s.position.x + b.center.x) / 2, y: (s.position.y + b.center.y) / 2,
+              radius: 1.5, passage: true });
+          }
         }
         for (const unit of b.garrison ?? []) {
           const objectId = addGroundUnit(unit.id, owner, unit.position);
@@ -523,6 +803,33 @@ export class WorldWorkspace {
         if (terran || spec.zones[0].tileSet !== "MarSara")
           miningOrders.push(...assignMinerals(workers, fields));
       }
+      const tarsonisPosts = [];
+      if (spec.railInterchanges) for (const post of tarsonisForwardPosts(layout)) {
+        const terran = post.faction === "terran";
+        const isDryPad = (point: Point2, radius: number) => {
+          const ground = state.heights.sample(point);
+          const samples = [point, { x: point.x + radius, y: point.y + radius },
+            { x: point.x - radius, y: point.y - radius }, { x: point.x - radius, y: point.y + radius },
+            { x: point.x + radius, y: point.y - radius }];
+          return ground.slope < .32 && samples.every(p => insidePlayableBounds(spec.playableBounds, p) &&
+            riverDepth(p.x, p.y, structures) < .08 && (state.heights.sample(p).mask & 255) === (ground.mask & 255) &&
+            Math.abs(state.heights.sample(p).height - ground.height) < .58) &&
+            defenseReserved.every(p => Math.hypot(p.x - point.x, p.y - point.y) >= p.radius + radius);
+        };
+        const position = post.choices.find(({ anchor, guard }) =>
+          isDryPad(anchor, terran ? 1.65 : .85) && guard.every(p => isDryPad(p, .85)));
+        if (!position) continue;
+        const owner = terran ? Math.max(1, spec.starts.indexOf(post.base) + 1) : 15;
+        const squad = [
+          { catalogId: terran ? "Bunker" : "Roach", position: position.anchor, radius: terran ? 2.3 : 1.35 },
+          ...position.guard.map(p => ({ catalogId: terran ? "Marine" : "Zergling", position: p, radius: 1.1 })),
+        ];
+        const units = squad.map(({ catalogId, position: at, radius }) => {
+          defenseReserved.push({ ...at, radius });
+          return { catalogId, position: at, id: addGroundUnit(catalogId, owner, at) };
+        });
+        tarsonisPosts.push({ base: post.base, faction: post.faction, owner, gate: position.gate, units });
+      }
       const measurements = new ModelMeasurements(copy, providers.casc);
       const palette = new DecorPalette(browse, measurements, undefined, true);
       const access = surface.defense?.access;
@@ -531,7 +838,7 @@ export class WorldWorkspace {
         return addGroundUnit(catalogId, 0, position);
       });
       const outposts: { zone: string; position: { x: number; y: number } }[] = [];
-      const { assembled, decoration, gates, relays } = await browse.withSnapshot(async () => {
+      const { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava } = await browse.withSnapshot(async () => {
         const assembled = await structureObjects(
           structures,
           palette,
@@ -615,23 +922,80 @@ export class WorldWorkspace {
           const reinforcementUnits = placeRoster(relay.reinforcements, 0);
           return { ...relay, ...(guards ? { guards } : {}), ...(reinforcementUnits ? { reinforcementUnits } : {}) };
         });
+        const baseScenes = resources.campaign && surface.defense
+          ? await placeRegionalBaseScenes(surface.defense.bases, spec, layout, state, structures,
+            palette, [...assembled.reserved, ...defenseReserved, ...redstoneWaysideAisles(surface.redstoneWaysides),
+              ...roadsideAisles(surface.roadsideYards, surface.redstoneDrainage).map(p => ({ ...p, passage: true as const }))], true)
+          : undefined;
+        if (baseScenes) {
+          const objective = baseScenes.objective;
+          for (const scene of [...baseScenes.scenes,
+            objective?.status === "placed" ? objective : undefined, baseScenes.routeLandmark]) {
+            if (!scene) continue;
+            for (const { catalogId, position, rotation, scale, variation } of scene.members)
+              assembled.objects.push({ kind: "Doodad", catalogId, position: pointOnGround(position), rotation,
+                scale: { x: scale, y: scale, z: scale }, variation, flags: { HeightAbsolute: "1" } });
+          }
+          defenseReserved.push(...baseScenes.reservations);
+        }
+        const baseYards = resources.campaign && surface.defense
+          ? paintRegionalBaseYards(surface.defense.bases, baseScenes?.scenes ?? [], spec, layout, state,
+            structures, surface.textureBanks)
+          : [];
+        const yardMarkings = await placeRegionalYardMarkings(baseYards, state, palette,
+          [...assembled.reserved, ...defenseReserved]);
+        const routeYard = baseScenes?.routeLandmark
+          ? paintRegionalRouteYard(baseScenes.routeLandmark, spec, layout, state, structures, surface.textureBanks)
+          : undefined;
+        if (baseYards.length || routeYard) {
+          for (const key of ["t3TextureMasks", "t3SyncTextureInfo"])
+            await fs.writeFile(path.join(dir, key), state.sources.get(key)!);
+        }
+        assembled.objects.push(...yardMarkings.map(mark => mark.object));
+        const onRailway = assembled.objects.find(({ position }) => railDistance(position, railSegments) < railClearWidth);
+        if (onRailway) throw Error("WORLD_STRUCTURE_ON_RAILWAY: " + onRailway.catalogId);
+        if (layout.interchanges?.length) {
+          await palette.resolve({ id: interchangeActor, variation: 0, preview: false });
+          for (const interchange of layout.interchanges) {
+            const scene = railInterchangeScene(interchange, pointOnGround);
+            assembled.objects.push(scene.object);
+            assembled.reserved.push(...scene.reserved);
+          }
+        }
         objects.addMany(assembled.objects);
         const gates = assembled.doors.map((p) => ({
           position: p,
           id: addGroundUnit("SupplyDepot", 1, p),
         }));
-        await fs.writeFile(path.join(dir, "CellAttribute_Pnp"), worldPathing(spec, structures));
-        const water = waterOperations(spec, structures);
-        if (water.length) {
+        const arms = surface.redstoneLavaArms;
+        const canyonLava = planCanyonLava(spec, layout, state, structures, surface.redstoneWaysides, arms?.covers);
+        const liquid = arms || canyonLava
+          ? (x: number, y: number) => arms?.contains(x, y) === true || canyonLava?.contains(x, y) === true
+          : undefined;
+        const templeWalls = surface.jungleWaterworks?.complexes.flatMap(complex => complex.walls) ?? [];
+        const pathBlocked = templeWalls.length ? (x: number, y: number) =>
+          templeWallBlocks({ x, y }, templeWalls) || liquid?.(x, y) === true : liquid;
+        await fs.writeFile(path.join(dir, "CellAttribute_Pnp"), worldPathing(spec, structures, pathBlocked));
+        const water = [...waterOperations(spec, structures), ...(arms?.operations ?? []), ...(canyonLava?.operations ?? [])];
+        if (water.length || lighting) {
           const terrain = new TerrainWorkspace(copy, browse);
-          const planned = await terrain.plan({ operations: water });
-          if (!planned.valid) throw Error("WORLD_WATER_INVALID: " + JSON.stringify(planned.issues));
+          const planned = await terrain.plan({ operations: [
+            ...water,
+            ...(lighting?.op === "lighting.preset" ? [lighting, { op: "lighting.assign" as const, id: lighting.id }] :
+              lighting ? [lighting] : []),
+          ] });
+          if (!planned.valid) throw Error((lighting ? "WORLD_LANDSCAPE_INVALID: " : "WORLD_WATER_INVALID: ") + JSON.stringify(planned.issues));
           const result = await terrain.apply(planned.id, {
             dryRun: false,
             stage: false,
             backup: false,
           });
-          if (!result.accepted) throw Error("WORLD_WATER_APPLY_FAILED");
+          if (!result.accepted) throw Error(lighting ? "WORLD_LANDSCAPE_APPLY_FAILED" : "WORLD_WATER_APPLY_FAILED");
+          if (depthFog) {
+            const terrainData = path.join(dir, "Base.SC2Data/GameData/TerrainData.xml");
+            const catalog = new LightingCatalog(await fs.readFile(terrainData, "utf8"), "CTerrain");
+            await fs.writeFile(terrainData, catalog.depthFog(spec.zones[0].tileSet, depthFog), "utf8");
+          }
         }
         finishStage("structuresAndWater");
         const decoration = await worldDecor(
@@ -645,8 +1009,22 @@ export class WorldWorkspace {
           [...assembled.reserved,...defenseReserved],
           resources.coverage,
           surface.ridges,
+          baseYards.length > 0,
+          surface.redstoneTalus,
+          surface.redstoneCanyons,
+          surface.agriaForestCrests,
+          surface.redstoneWaysides,
+          surface.ruralWoodland,
+          surface.roadsideYards,
+          surface.redstoneDrainage,
+          liquid,
+          arms?.shoreline,
+          surface.jungleSites,
+          surface.jungleStonework,
+          surface.jungleWaterworks,
+          surface.jungleExpedition,
         );
-        return { assembled, decoration, gates, relays };
+        return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava };
       });
       const decor = decoration.placements;
       objects.addMany(decor);
@@ -673,10 +1051,11 @@ export class WorldWorkspace {
       await fs.writeFile(manifest, componentListWithObjects(await fs.readFile(manifest, "utf8")));
       finishStage("decoration");
       const settings = new SettingsWorkspace(copy);
+      const computer = surface.defense && !regionalMission || jungleUnits.some(unit => unit.owner === 2);
       const operations: SettingsOperation[] = [
-        { op: "player.slots", count: starts.length + (surface.defense && !regionalMission ? 1 : 0), disableComputerPlayers: false },
+        { op: "player.slots", count: starts.length + Number(computer), disableComputerPlayers: false },
         { op: "starts.register", objectIds: starts },
-        ...(surface.defense && !regionalMission ? [{op:"player.set" as const,playerId:starts.length+1,patch:{control:"Computer" as const}}] : []),
+        ...(computer ? [{op:"player.set" as const,playerId:starts.length+1,patch:{control:"Computer" as const}}] : []),
         ...starts.map((id, i) => ({
           op: "player.set" as const,
           playerId: i + 1,
@@ -692,12 +1071,17 @@ export class WorldWorkspace {
         point: layout.zones.find((z) => z.id === stage.zone)!.center,
       }));
       const gui = await triggers.planBatch([
-        ...(stages
+        ...(templeAssault
+          ? templeAssaultTriggers(templeAssault)
+          : stages
           ? stageTriggers(roster[0], stages)
           : regionalHeadquarters && goal
             ? campaignSiteObjective(1, goal, regionalHeadquarters, relays)
             : worldTriggers(spec.mode, roster, goal)),
+        ...(spec.railTraffic ? railTrafficTriggers(layout.railways!, !!layout.interchanges?.length) : []),
         ...miningInitialization(miningOrders),
+        ...(templeRescue ? rescueMission(1, templeRescue.point, templeRescue.ids,
+          "Reach the stranded survey team in the marked ruins.") : []),
         ...(access && rescueUnits ? rescueMission(1, access.rescuePoint, rescueUnits) : []),
         ...gateRequests(gates, roster),
       ]);
@@ -745,13 +1129,89 @@ export class WorldWorkspace {
         revision,
         archive: this.key(archive),
         mode: spec.mode,
+        ...(spec.playableBounds ? { playableBounds: spec.playableBounds } : {}),
         minimap,
-        paintedTextures: surface.paintedTextures,
+        paintedTextures: baseYards.length || routeYard ? [...new Set(surface.textureBanks.flatMap(bank =>
+          bank.layers.filter(layer => layer.maskWeight > 0).map(layer => layer.id)))].sort() : surface.paintedTextures,
         ...(stages ? { missionStages: stages } : {}),
         geometrySha256: geometrySha(surface.files),
+        ...(layout.interchanges ? { railInterchanges: layout.interchanges,
+          tarsonisQuarters: { lots: decoration.tarsonisQuarters, banks: decoration.tarsonisBanks,
+            blocks: decoration.tarsonisBlocks, pools: structures.pools.map(({ x, y, outline, channelPoints }) =>
+            ({ x, y, outline, ...(channelPoints ? { channelPoints } : {}) })) },
+          tarsonisControl: { posts: tarsonisPosts, clearings: decoration.tarsonisClearings,
+            borderWoodland: decoration.marsaraDetails["tarsonis-rim-woodland"] ?? 0,
+            borderFrontages: decoration.marsaraDetails["tarsonis-frontage"] ?? 0 } } : {}),
+        ...(layout.railways ? { tarsonisRuins: decoration.tarsonisRuins, tarsonisSites: decoration.tarsonisSites, railways: {
+          sha256: digest(surface.files.get("t3HardTile")!),
+          routes: layout.railways.map(({ id, length, knots }) => ({ id, length, placements: knots.length })),
+        } } : {}),
+        ...(surface.reliefSelection ? { reliefSelection: surface.reliefSelection } : {}),
         ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
+        ...(surface.regionalMassif ? { regionalMassif: surface.regionalMassif } : {}),
+        ...(surface.valleyWall ? { valleyWall: surface.valleyWall } : {}),
+        ...(surface.naturalEscarpments ? { naturalEscarpments: surface.naturalEscarpments } : {}),
+        ...(surface.regionalDryFloors.length ? { regionalDryFloors: surface.regionalDryFloors } : {}),
+        ...(surface.volcanicLowlands ? { volcanicLowlands: surface.volcanicLowlands } : {}),
+        ...(surface.volcanicRims ? { volcanicRims: surface.volcanicRims } : {}),
+        ...(surface.redstoneTalus.length ? { redstoneTalus: surface.redstoneTalus } : {}),
+        ...(surface.redstoneCliffFinish ? { redstoneCliffFinish: surface.redstoneCliffFinish } : {}),
+        ...(surface.redstoneWaysides.length ? { redstoneWaysides: surface.redstoneWaysides,
+          redstoneWaysideDecor: decoration.redstoneWaysideDecor } : {}),
+        ...(surface.redstoneCanyons.length ? { redstoneCanyons: surface.redstoneCanyons } : {}),
+        ...(surface.agriaForestCrests.length ? { agriaForestCrests: surface.agriaForestCrests } : {}),
+        ...(surface.ruralWoodland.length ? { ruralWoodland: surface.ruralWoodland, woodlandDecor: decoration.woodlandDecor,
+          ...(spec.zones[0].tileSet === "Agria" ? { agriaCenter: surface.ruralWoodland } : {}),
+        } : {}),
+        ...(surface.roadsideYards.length ? { roadsideYards: surface.roadsideYards } : {}),
+        ...(layout.ruralMeanders ? { ruralMeanders: layout.ruralMeanders } : {}),
+        ...(surface.jungleSites.length ? { jungleSites: surface.jungleSites, jungleUnits } : {}),
+        ...(surface.jungleExpedition ? { jungleExpedition: {
+          workYard: surface.jungleExpedition.workYard, depotLane: surface.jungleExpedition.depotLane,
+          waysides: surface.jungleExpedition.waysides,
+        } } : {}),
+        ...(templeAssault ? { templeAssault, templeRescue } : {}),
+        ...(surface.jungleStonework ? { jungleStonework: {
+          pads: surface.jungleStonework.pads,
+          roads: surface.jungleStonework.roads,
+        } } : {}),
+        ...(surface.jungleWaterworks ? { jungleWaterworks: {
+          banks: surface.jungleWaterworks.banks, approaches: surface.jungleWaterworks.approaches,
+          islets: surface.jungleWaterworks.islets,
+          ...(surface.jungleWaterworks.precinct ? { precinct: surface.jungleWaterworks.precinct } : {}),
+          ...(surface.jungleWaterworks.complexes.length ? { complexes: surface.jungleWaterworks.complexes.map(
+            ({ pool, area, courts, walls, entrance, quay, waterline, gradeCourt, height, roadHeight }) =>
+              ({ pool, area, courts, walls, entrance, quay, waterline,
+                ...(gradeCourt ? { gradedFoundation: { height, roadHeight } } : {}) }),
+          ) } : {}),
+        } } : {}),
+        ...(layout.agriaMeanders ? { agriaMeanders: layout.agriaMeanders } : {}),
+        ...(surface.redstoneCauseway ? { redstoneCauseway: surface.redstoneCauseway } : {}),
+        ...(surface.redstoneLavaArms ? { redstoneLavaArms: {
+          arms: surface.redstoneLavaArms.arms, centralCells: surface.redstoneLavaArms.centralCells,
+          islands: surface.redstoneLavaArms.shoreline.islands,
+          bankVertices: surface.redstoneLavaArms.shoreline.bankVertices,
+          sharpBanks: surface.redstoneLavaArms.sharpBanks,
+        } } : {}),
+        ...(surface.redstoneDrainage ? { redstoneDrainage: surface.redstoneDrainage } : {}),
+        ...(canyonLava ? { redstoneCanyonLava: {
+          blocks: canyonLava.blocks, level: canyonLava.level, floodedCells: canyonLava.floodedCells,
+          centralCells: canyonLava.centralCells,
+        } } : {}),
+        ...(decoration.roadsideDecor.length ? { roadsideDecor: decoration.roadsideDecor } : {}),
+        ...(surface.regionalBaseContours.length ? { regionalBaseContours: surface.regionalBaseContours } : {}),
         textureBanks: surface.textureBanks,
+        ...(lighting ? { terrainLighting: { preset: lighting.id, parent: lighting.parent,
+          ...(depthFog ? { depthFog } : {}) } } : {}),
         ...(outposts.length ? { outposts } : {}),
+        ...(baseScenes?.scenes.length ? { regionalBaseScenes: baseScenes.scenes } : {}),
+        ...(baseScenes?.objective ? { regionalObjectiveLandmark: baseScenes.objective } : {}),
+        ...(baseScenes?.routeLandmark ? { regionalRouteLandmark: baseScenes.routeLandmark } : {}),
+        ...(routeYard ? { regionalRouteYard: routeYard } : {}),
+        ...(surface.objectivePad ? { regionalObjectivePad: surface.objectivePad } : {}),
+        ...(baseYards.length ? { regionalBaseYards: baseYards.map(yard => ({
+          ...yard, markings: yardMarkings.filter(mark => mark.base === yard.base).map(mark => mark.object),
+        })) } : {}),
         ...(relays ? { campaignRelays: relays } : {}),
         ...(surface.defense ? { fortifiedBases: surface.defense.bases.map(
           ({ id, townHall, zergBase, zergGarrison, center, gates, minerals, support, garrison }) =>
@@ -761,6 +1221,7 @@ export class WorldWorkspace {
         ...(surface.ridges.length ? { regionalRidges: surface.ridges.map(({ rows, ...ridge }) => ridge) } : {}),
         ...(surface.regionalRanges.length ? { regionalRanges: surface.regionalRanges.map(({ rows, ...range }) => range) } : {}),
         ...(surface.regionalUplands.length ? { regionalUplands: surface.regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
+        ...(surface.regionalOutcrops.length ? { regionalOutcrops: surface.regionalOutcrops.map(({ rows, ...form }) => form) } : {}),
         ...(surface.regionalHills?.length ? { regionalHills: surface.regionalHills, hillTerraces: surface.hillTerraces } : {}),
         ...(surface.transitionTexels !== undefined ? { transitionTexels: surface.transitionTexels } : {}),
         ...(surface.agriaGroundTexels !== undefined ? { agriaGroundTexels: surface.agriaGroundTexels } : {}),
@@ -807,6 +1268,8 @@ export class WorldWorkspace {
         ...(Object.keys(decoration.agriaDetails).length ? { agriaDetails: decoration.agriaDetails } : {}),
         ...(decoration.farmPlots ? { farmPlots: decoration.farmPlots } : {}),
         ...(Object.keys(decoration.redstoneDetails).length ? { redstoneDetails: decoration.redstoneDetails } : {}),
+        ...(Object.keys(decoration.jungleDetails).length ? { jungleDetails: decoration.jungleDetails } : {}),
+        ...(Object.keys(decoration.landscapeVariants).length ? { landscapeVariants: decoration.landscapeVariants } : {}),
         ...(spec.decorTarget === undefined ? {} : { decorTarget: spec.decorTarget,
           doodads: objects.list().filter(row => row.kind === "ObjectDoodad").length }),
         ...(decoration.markings.length ? { markings: decoration.markings } : {}),
@@ -844,6 +1307,55 @@ export class WorldWorkspace {
     } catch (error) {
       await fs.rm(attempt, { recursive: true, force: true });
       throw error;
+    }
+  }
+  async replayArchive(archive: string, signal?: AbortSignal) {
+    if (!/\.sc2map$/i.test(archive)) throw Error("WORLD_REPLAY_EXPECTED_MAP");
+    const source = this.workspace.resolveUserPath(archive);
+    const bytes = await fs.readFile(source);
+    const sourceRevision = digest(bytes);
+    const root = this.root();
+    const plans = await fs.readdir(root, { withFileTypes: true }).catch((error) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    let planId: string | undefined;
+    for (const entry of plans) {
+      if (!entry.isDirectory() || !/^[a-f0-9]{64}$/.test(entry.name)) continue;
+      signal?.throwIfAborted();
+      const receipt = await this.verify(entry.name, sourceRevision).catch((error) => {
+        if (error.message === "WORLD_REVISION_NOT_FOUND") return undefined;
+        throw error;
+      });
+      if (!receipt || receipt.rebuild) continue;
+      planId = entry.name;
+      break;
+    }
+    if (!planId) throw Error("WORLD_REPLAY_GENERATOR_RECEIPT_NOT_FOUND");
+    const built = await this.build(planId, "terrain", signal);
+    const scratch = await fs.mkdtemp(path.join(root, "replay-"));
+    try {
+      const baseline = path.join(scratch, "source.SC2Map");
+      await fs.writeFile(baseline, bytes);
+      const { map } = this.providers();
+      const sourceDir = path.join(scratch, "source");
+      const builtDir = path.join(scratch, "generated");
+      await map.import(this.key(baseline), this.key(sourceDir), false);
+      await map.import(built.archive, this.key(builtDir), false);
+      const comparison = await compareWorldArchives(sourceDir, builtDir);
+      if (digest(await fs.readFile(source)) !== sourceRevision)
+        throw Error("WORLD_REPLAY_SOURCE_CHANGED");
+      return {
+        planId,
+        source: this.key(source),
+        sourceRevision,
+        archive: built.archive,
+        revision: built.revision,
+        archiveBytesEqual: sourceRevision === built.revision,
+        ...comparison,
+      };
+    } finally {
+      await fs.rm(scratch, { recursive: true, force: true });
     }
   }
   async rebuild(args: {

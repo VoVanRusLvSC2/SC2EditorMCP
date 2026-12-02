@@ -127,7 +127,8 @@ export function acceptsAutomaticDecor(evidence: DecorEvidence, id: string, natur
 export function fitsAgriaHabitat(evidence: DecorEvidence, id: string, native: ReadonlySet<string>) {
   const actor = evidence.actors[id];
   if (!actor || actor.kind !== "natural" || native.has(id) || actor.tilesets?.includes("Agria")) return true;
-  return !(actor.role === "canopy" && actor.size === "large") &&
+  return !actor.biomes?.some(biome => biome === "ash" || biome === "lava") &&
+    !(actor.role === "canopy" && actor.size === "large") &&
     !actor.factions?.includes("protoss") &&
     !(actor.tilesets?.length && actor.tilesets.every(set => set === "Zerus"));
 }
