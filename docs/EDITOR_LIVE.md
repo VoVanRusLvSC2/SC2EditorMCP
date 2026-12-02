@@ -987,6 +987,15 @@ file is absent from the archive. This is available for the supported original
 Unit, Damage Effect, Ability and Actor Add commands. The provider verifies
 the exact native class and ID in the current XML. An unconfirmed Add cannot
 supply an unsaved anchor.
+
+Adding a linked ability to a Unit through a direct `UnitData.xml` reload ended
+two 98745 editor sessions, before and after the original Save. Changes to a
+Unit's `AbilArray` through that file are rejected before any group write.
+The 98745 guard check left all four XML buffers unchanged before Save and
+stopped the same group after Save in the same editor process.
+Unit balance scalars remain available. The tested shared XML dataspace path
+supports linked Unit abilities. Grouped Ability, Effect and Actor creation
+uses the native catalogs before Save.
 The 98745 fixture started without `AbilData.xml`, `EffectData.xml` and
 `ActorData.xml`. The first Adds, MCP reconnect, linked configuration, Undo
 and Redo all completed before the archive changed. Original Save retained

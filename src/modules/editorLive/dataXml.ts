@@ -105,12 +105,32 @@ function catalogEntries(source: string) {
 }
 
 const unitFileIdentityError = "LIVE_DATA_UNIT_FILE_IDENTITY_CHANGE_UNAVAILABLE";
-function changesUnitIdentityInUnitFile(domain: Target["domain"], before: string, after: string) {
-  if (domain !== "Unit") return false;
+const unitFileAbilityError = "LIVE_DATA_UNIT_FILE_ABILITY_CHANGE_UNAVAILABLE";
+function unitXmlTransitionError(domain: Target["domain"], before: string, after: string) {
+  if (domain !== "Unit") return;
   const units = (source: string) => new Set(catalogEntries(source)
     .filter(entry => entry.domain === "Unit" && entry.object).map(entry => entry.object));
   const previous = units(before), candidate = units(after);
-  return previous.size !== candidate.size || [...previous].some(unit => !candidate.has(unit));
+  if (previous.size !== candidate.size || [...previous].some(unit => !candidate.has(unit)))
+    return unitFileIdentityError;
+  // The original UnitData.xml reload ended the editor session when a Unit
+  // gained a linked ability, both before and after the stock Unit was saved.
+  const abilities = (source: string) => {
+    const parsed = scanXml(source);
+    const byUnit = new Map<string, string>();
+    for (const id of parsed.nodes[parsed.rootIds[0]].childIds) {
+      const unit = parsed.nodes[id];
+      if (dataDomainFromType(unit.tag) !== "Unit" || !unit.attrs.id) continue;
+      const rows = unit.childIds.map(child => parsed.nodes[child]).filter(field => field.tag === "AbilArray");
+      if (rows.length) byUnit.set(unit.attrs.id, dataXmlSignature("<Catalog>" +
+        rows.map(row => source.slice(row.start, row.end)).join("") + "</Catalog>"));
+    }
+    return byUnit;
+  };
+  const beforeAbilities = abilities(before), afterAbilities = abilities(after);
+  if (beforeAbilities.size !== afterAbilities.size ||
+    [...beforeAbilities].some(([id, signature]) => afterAbilities.get(id) !== signature))
+    return unitFileAbilityError;
 }
 
 function uniformActorScale(value: string) {
@@ -371,6 +391,7 @@ export class LiveDataXml {
         "Original English x64 Data window. Unit on 5.0.17.98310 or 5.0.17.98745. Other catalog anchors use 5.0.17.98745. Inherited recipes use verified installed metadata.",
       unsupported: [
         "First-entry XML creation in other catalog domains",
+        "Direct UnitData.xml commits that change Unit IDs or AbilArray",
         "Localized text/import changes",
         "Terrain",
         "GUI triggers",
@@ -815,10 +836,11 @@ export class LiveDataXml {
   ) {
     const group = { ...history, ...transitionGroup(history, movement) };
     const { desired } = movement;
-    // The original UnitData.xml XML commit can terminate the editor when Unit
-    // identities change. This also protects retained history and recovery.
-    if (group.entries.some(entry => changesUnitIdentityInUnitFile(entry.domain, entry[states.get(entry)!], entry[desired])))
-      throw Error(unitFileIdentityError);
+    for (const entry of group.entries) {
+      const from = states.get(entry)!;
+      const error = unitXmlTransitionError(entry.domain, entry[from], entry[desired]);
+      if (error) throw Error(error);
+    }
     const pending = await this.beginDataGroup(w, history, movement);
     const entries = desired === "before" ? [...group.entries].reverse() : group.entries;
     const receipts: Array<{ component: string; status: string; phase?: string }> = [];
@@ -936,8 +958,8 @@ export class LiveDataXml {
                 catalogReferences: [] }
             : await this.prepareAuthor(snapshot, edit.script, true);
           if (plan.status === "preparation_failed") return { ...plan, component, ...groupScope };
-          if (changesUnitIdentityInUnitFile(target.domain, snapshot.source, plan.candidate))
-            throw Error(unitFileIdentityError);
+          const unitError = unitXmlTransitionError(target.domain, snapshot.source, plan.candidate);
+          if (unitError) throw Error(unitError);
           for (const change of dataModelChanges(snapshot.source, plan.candidate)) {
             const key = change.domain + ":" + change.id;
             if (changedIds.has(key)) throw Error("LIVE_DATA_GROUP_DUPLICATE_ID: " + key);
@@ -983,9 +1005,10 @@ export class LiveDataXml {
         }
         const historyId = randomUUID();
         const historyAction = (entry: DataGroup | undefined, direction: "undo" | "redo") => {
-          const unavailable = entry?.entries.some(item => changesUnitIdentityInUnitFile(item.domain, item.before, item.after));
-          return { label: direction === "undo" ? "Undo Data group" : "Redo Data group", enabled: !!entry && !unavailable,
-            ...(entry && { groupId: entry.id }), ...(unavailable && { error: unitFileIdentityError }) };
+          const unit = entry?.entries.find(item => item.domain === "Unit");
+          const error = unit && unitXmlTransitionError(unit.domain, unit.before, unit.after);
+          return { label: direction === "undo" ? "Undo Data group" : "Redo Data group", enabled: !!entry && !error,
+            ...(entry && { groupId: entry.id }), ...(error && { error }) };
         };
         if (this.groupTickets.size >= 32 && !this.groupTickets.has(frame.w.windowId)) {
           const oldest = this.groupTickets.keys().next().value;
@@ -1129,7 +1152,8 @@ export class LiveDataXml {
     catalogReferences: readonly GuiCatalogIdentity[] = [],
     groupId?: string,
   ) {
-    if (changesUnitIdentityInUnitFile(s.target.domain, s.source, candidate)) throw Error(unitFileIdentityError);
+    const unitError = unitXmlTransitionError(s.target.domain, s.source, candidate);
+    if (unitError) throw Error(unitError);
     // Consume before crossing the native mutation boundary; unknown commits are never replayed.
     if (id) this.snapshots.delete(id);
     const w = await this.window(s.target, s.window);

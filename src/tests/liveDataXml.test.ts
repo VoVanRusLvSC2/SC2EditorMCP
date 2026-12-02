@@ -666,6 +666,33 @@ test("verified original Add identities support grouped edits before their files 
   }
 });
 
+test("changing UnitData ability links stops all writes in a linked group", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const impact = '<Catalog><CEffectDamage id="Impact"><Amount value="12"/></CEffectDamage></Catalog>';
+  const ability = '<Catalog><CAbilEffectTarget id="Strike"/></Catalog>';
+  const catalogs = new Map([["Unit", initial], ["Effect", impact], ["Abil", ability]]);
+  const { archive, live, state, target } = await fixture(t, catalogs);
+  const unit = { domain: "Unit" as const, object: "Hero" };
+  const document = { archive, windowId: target.windowId };
+  state.catalog.set("Unit:Hero", path.basename(archive));
+  state.catalog.set("Effect:Impact", path.basename(archive));
+  state.catalog.set("Abil:Strike", path.basename(archive));
+  const script = `data apply operations='[{"op":"array.append","object":"CUnit:Hero","path":"AbilArray","link":"Strike"}]'`;
+  const error = /LIVE_DATA_UNIT_FILE_ABILITY_CHANGE_UNAVAILABLE/;
+  await assert.rejects(live.authorGroup({ ...document, apply: true, edits: [
+    { domain: "Effect", object: "Impact", script: "data set id=CEffectDamage:Impact path=Amount value=15" },
+    { ...unit, script },
+  ] }), error);
+  const snapshot = await live.read({ ...document, ...unit });
+  await assert.rejects(live.author({ snapshotId: snapshot.snapshotId, script, apply: true }), error);
+  const balance = "data set id=CUnit:Hero path=LifeMax value=125";
+  assert.equal(state.writes, 0);
+  assert.equal(catalogs.get("Effect"), impact);
+  assert.equal(catalogs.get("Unit"), initial);
+  assert.equal((await live.authorGroup({ ...document, apply: true, edits: [{ ...unit, script: balance }] })).status, "applied");
+});
+
 test("one grouped history action creates, removes and restores all entries in initially empty catalogs", {
   skip: !archiveBackendAvailable(),
 }, async (t) => {
