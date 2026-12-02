@@ -47,8 +47,8 @@ complete the goal.
    every `~parameter~` placeholder. On 98745, the original same-file Save
    retained the localized grammar, its rendered caller, and the argument value.
    All four archived Data files matched their previous bytes. The earlier
-   no-parameter case also retained the hint and definition ID. Grouped grammar
-   history, locale-wide acceptance and library text integration remain open.
+   no-parameter case also retained the hint and definition ID. Locale-wide
+   acceptance and library text integration remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete
@@ -100,6 +100,10 @@ complete the goal.
    Skip Remaining Actions and cleared Hint Text. Ctrl+Z and Ctrl+Y verified
    three steps each and restored the exact hint and action list. The repeated
    value contributed zero steps. The saved archive stayed byte-identical.
+   A separate grammar patch switched to generated grammar, switched to custom
+   grammar, added a native action and revised the custom source. Both shortcuts
+   verified five steps, exact parameter source and the rendered caller with its
+   retained argument value. The archive remained byte-identical.
 5. **Concise authoring:** common complex systems use high-level commands which
    produce ordinary editable GUI, rather than requiring many low-level calls.
    Existing typed library creation/income recipes remain. Rich variable/function

@@ -125,6 +125,15 @@ test("grouped Hint Text keeps numeric, Boolean and empty values as strings and o
     /LIVE_TRIGGER_PATCH_OWNS_TARGET_AND_GUARDS/);
 });
 
+test("grouped Grammar Text validates the default flag and preserves parameter markup", () => {
+  const script = ['grammar_set path="FUNCTIONS/Amount" useDefault=true',
+    'grammar_set path="FUNCTIONS/Amount" useDefault=false text="Check ~amount~"'].join("\n");
+  const plan = compileTriggerPatch({ ...base, groupHistory: true, script });
+  assert.deepEqual(plan.paths, ["FUNCTIONS/Amount"]);
+  assert.deepEqual(plan.steps.map((step) => [step.args.useDefault, step.args.text]), [[true, undefined], [false, "Check ~amount~"]]);
+  assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true, script: 'grammar_set useDefault=true text=ignored' }));
+});
+
 test("insertion adoption requires an exact finite duration and retained native flags", () => {
   const items = [
     { parent: -1, depth: 0, text: "Start", stateImage: 0 },

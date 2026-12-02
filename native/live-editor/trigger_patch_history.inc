@@ -5,7 +5,8 @@ struct TriggerPatchHistoryLease {
   HHOOK input = nullptr, commands = nullptr;
   ULONGLONG deadline = 0;
   wchar_t direction = 0, queued = 0, held = 0;
-  bool armed = false, moving = false, dispatched = false, hintReady = false;
+  bool armed = false, moving = false, dispatched = false;
+  wchar_t textReady = 0;
   std::wstring invalid;
 };
 static thread_local TriggerPatchHistoryLease triggerPatchHistory;
@@ -85,11 +86,11 @@ static void ObserveTriggerPatchHistoryOperation(const LiveDataRequest *request) 
   lease.invalid = L"operation_" + std::to_wstring(op);
 }
 
-static bool TakeTriggerPatchHistoryHint(const LiveDataRequest *request, HWND root) {
+static bool TakeTriggerPatchHistoryText(const LiveDataRequest *request, HWND root, wchar_t field) {
   auto &lease = triggerPatchHistory;
   if (!TriggerPatchHistoryCurrent() || lease.root != root || lease.token != request->token ||
-      (lease.armed && (!lease.moving || !lease.hintReady))) return false;
-  lease.hintReady = false;
+      (lease.armed && (!lease.moving || lease.textReady != field))) return false;
+  lease.textReady = 0;
   return true;
 }
 
@@ -101,7 +102,7 @@ static bool TriggerPatchHistoryLabel(const std::wstring &suffix) {
          suffix == L"New Condition" || suffix == L"New Event" ||
          suffix == L"New Action" || suffix == L"Modify Parameters" ||
          suffix == L"Move Elements" || suffix == L"Remove Elements" || suffix == L"Paste Elements" ||
-         suffix == L"Hint Text";
+         suffix == L"Hint Text" || suffix == L"Grammar Text";
 }
 
 static bool TriggerPatchHistoryMenuEnabled(HWND root, const std::wstring &label) {
@@ -168,16 +169,16 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
   }
   const bool directionValid = value == L"undo" || value == L"redo";
   const auto historyLabel = (value == L"undo" ? L"Undo " : L"Redo ") + suffix;
-  const bool hint = suffix == L"Hint Text";
+  const wchar_t field = suffix == L"Hint Text" ? L'H' : suffix == L"Grammar Text" ? L'G' : 0;
   if (action == L"check" && directionValid && IsWindowEnabled(root) && !TriggerPendingUserInput(root)) {
-    if (!hint && !TriggerPatchHistoryMenuEnabled(root, historyLabel)) {
+    if (!field && !TriggerPatchHistoryMenuEnabled(root, historyLabel)) {
       Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");
       return;
     }
     Result(request, L"{\"status\":\"checked\"}");
   } else if (action == L"arm" && directionValid) {
-    if (!IsWindowEnabled(root) || TriggerPendingUserInput(root) || lease.hintReady ||
-        (!hint && !TriggerPatchHistoryMenuEnabled(root, historyLabel))) {
+    if (!IsWindowEnabled(root) || TriggerPendingUserInput(root) || lease.textReady ||
+        (!field && !TriggerPatchHistoryMenuEnabled(root, historyLabel))) {
       Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");
       return;
     }
@@ -195,11 +196,11 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
     Result(request, key == 'Z' ? L"{\"status\":\"armed\",\"action\":\"undo\"}" :
                     key == 'Y' ? L"{\"status\":\"armed\",\"action\":\"redo\"}" :
                     lease.armed ? L"{\"status\":\"armed\"}" : L"{\"status\":\"tracking\"}");
-  } else if (action == L"step" && lease.moving && !lease.hintReady && IsWindowEnabled(root) &&
+  } else if (action == L"step" && lease.moving && !lease.textReady && IsWindowEnabled(root) &&
              !TriggerPendingUserInput(root) && !GetCapture() &&
              value == (lease.direction == 'Z' ? L"undo" : L"redo")) {
-    if (hint) {
-      lease.hintReady = true;
+    if (field) {
+      lease.textReady = field;
     } else {
       lease.dispatched = true;
       const bool submitted = Invoke(root, historyLabel.c_str());

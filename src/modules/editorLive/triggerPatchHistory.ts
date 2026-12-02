@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import * as z from "zod/v4";
 import { withEditorSequenceLease } from "./editorLease.js";
 import { WindowsMemoryDesktop } from "./memoryDesktop.js";
-import type { Graph } from "./triggerPatchGraph.js";
+import { graphSchema, type Graph } from "./triggerPatchGraph.js";
 import { isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
 import { triggerHintSetSchema, triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 
@@ -47,10 +47,18 @@ const memberHistoryLabel = {
 type HistoryLabel = (typeof declarationHistoryLabel)[keyof typeof declarationHistoryLabel] |
   (typeof memberHistoryLabel)[keyof typeof memberHistoryLabel] |
   "Modify Elements" | "New Condition" | "New Event" | "New Action" |
-  "Modify Parameters" | "Move Elements" | "Remove Elements" | "Paste Elements" | "Hint Text";
+  "Modify Parameters" | "Move Elements" | "Remove Elements" | "Paste Elements" | "Hint Text" | "Grammar Text";
+const grammarState = z.object({ useDefault: z.boolean(), text: z.string().max(4094) });
+type GrammarState = z.infer<typeof grammarState>;
+const grammarHistory = z.object({
+  modeChanged: z.boolean(), textChanged: z.boolean(),
+  modeState: grammarState.optional(), modeGraph: graphSchema.optional(),
+});
+const sameGrammar = (a: GrammarState, b: GrammarState) => a.useDefault === b.useDefault && a.text === b.text;
 interface HistoryEntry {
   label: HistoryLabel;
   hint?: { path: string; before: string; after: string };
+  grammar?: { path: string; before: GrammarState; after: GrammarState };
 }
 
 /** A named declaration has separate native create and name entries. */
@@ -62,6 +70,31 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
     return [{ label: "Hint Text", graph: after, hint: {
       path: step.args.path, before: text.parse(receipt.previousText), after: text.parse(receipt.text),
     } }];
+  }
+  if (step.command === "grammar_set" && receipt.status === "applied" && receipt.nativeGrammarVerified === true &&
+      typeof step.args.path === "string" && receipt.path === step.args.path && receipt.useDefault === step.args.useDefault &&
+      (receipt.useDefault || receipt.text === step.args.text)) {
+    const path = step.args.path;
+    const initial = grammarState.parse({ text: receipt.previousText, useDefault: receipt.previousUseDefault });
+    const final = grammarState.parse(receipt);
+    const { modeChanged, textChanged, modeState, modeGraph } = grammarHistory.parse(receipt.grammarHistory);
+    if (modeChanged !== (initial.useDefault !== final.useDefault) ||
+        (modeChanged && textChanged && (!modeState || !modeGraph)) ||
+        (textChanged && final.useDefault) || (!modeChanged && !textChanged))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNCONFIRMED");
+    const transitions: Array<HistoryEntry & { graph: Graph }> = [];
+    if (modeChanged) {
+      const mode = modeState ?? final;
+      if (mode.useDefault !== final.useDefault) throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNCONFIRMED");
+      transitions.push({ label: "Modify Elements", graph: modeGraph ?? after, grammar: { path, before: initial, after: mode } });
+    }
+    if (textChanged) {
+      const previous = modeState ?? initial;
+      if (previous.useDefault || previous.text === final.text)
+        throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNCONFIRMED");
+      transitions.push({ label: "Grammar Text", graph: after, grammar: { path, before: previous, after: final } });
+    }
+    return transitions;
   }
   if (step.command === "append_condition" && receipt.createdCondition === true && receipt.nativeTreeVerified === true)
     return [{ label: "New Condition", graph: after }];
@@ -181,11 +214,13 @@ export class TriggerPatchHistory {
       }
       const transitions = historyTransitions(step, before, after, receipt);
       const latest = transitions[transitions.length - 1];
-      if ((await this.command(binding, "check", "undo", latest.label)).status !== "checked")
+      const checkedLabel = latest.label === "Grammar Text" && transitions.length === 2 ? transitions[0].label : latest.label;
+      if ((await this.command(binding, "check", "undo", checkedLabel)).status !== "checked")
         throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
       for (const { graph, ...entry } of transitions) {
         const state = fingerprint(graph);
-        if (state === binding.states[binding.cursor]) throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAPH_UNCHANGED");
+        if (state === binding.states[binding.cursor] && !entry.grammar)
+          throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAPH_UNCHANGED");
         binding.entries.push(entry);
         binding.states.push(state);
         binding.cursor++;
@@ -261,11 +296,15 @@ export class TriggerPatchHistory {
         while (binding.cursor !== destination) {
           if (binding.stopping) throw Error("LIVE_TRIGGER_PATCH_HISTORY_STOPPED");
           const next = binding.cursor + (direction === "undo" ? -1 : 1);
-          const { label, hint } = binding.entries[Math.min(binding.cursor, next)];
+          const { label, hint, grammar } = binding.entries[Math.min(binding.cursor, next)];
           const hintTarget = hint && { ...binding.target, path: hint.path };
           const currentHint = hintTarget && await this.triggers.hint(hintTarget);
           if (hint && currentHint?.text !== (direction === "undo" ? hint.after : hint.before))
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_HINT_CHANGED");
+          const grammarTarget = grammar && { ...binding.target, path: grammar.path };
+          const currentGrammar = grammarTarget && await this.triggers.grammar(grammarTarget);
+          if (grammar && (!currentGrammar || !sameGrammar(currentGrammar, direction === "undo" ? grammar.after : grammar.before)))
+            throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_CHANGED");
           if ((await this.command(binding, "step", direction, label)).status !== "submitted")
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_STEP_UNCONFIRMED");
           if (hint && hintTarget && currentHint) {
@@ -275,6 +314,18 @@ export class TriggerPatchHistory {
             }, binding.id);
             if (restored.status !== "applied" || !("nativeHintVerified" in restored) || restored.nativeHintVerified !== true)
               throw Error("LIVE_TRIGGER_PATCH_HISTORY_HINT_UNVERIFIED");
+          }
+          if (grammar && grammarTarget && currentGrammar) {
+            const expected = direction === "undo" ? grammar.before : grammar.after;
+            if (label === "Grammar Text") {
+              const restored = await this.triggers.grammarSet({
+                ...grammarTarget, expectedGrammarHash: currentGrammar.grammarFingerprint, useDefault: false, text: expected.text,
+              }, { token: binding.id });
+              if (restored.status !== "applied" || !("nativeGrammarVerified" in restored) || restored.nativeGrammarVerified !== true)
+                throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNVERIFIED");
+            }
+            if (!sameGrammar(await this.triggers.grammar(grammarTarget), expected))
+              throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNVERIFIED");
           }
           // A read may settle one GUI update. Never submit the native command again.
           if (!await this.observe(binding, next)) {

@@ -38,12 +38,13 @@ path and are invalidated by reorder/delete/transfer.
 Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point`,
 `set_wait`, `set_periodic`, `append_action`, `append_event`, `append_condition`,
 `edit`, `move`, `declaration_set`, `declaration_rename`, `new_declaration`,
-`member_create` and `hint_set`. Their original schemas, limits and native refusal conditions
+`member_create`, `hint_set` and `grammar_set`. Their original schemas, limits and native refusal conditions
 still apply. A patch accepts 1–64 steps and watches up to 16 owner graphs, with
 8192 nodes per tree and 32768 watched nodes overall.
 
-Use `live.trigger.grammar` and `live.trigger.grammar_set` separately to read
-an existing definition's Grammar Text or switch to the generated grammar.
+Use `live.trigger.grammar` to read an existing definition's Grammar Text.
+Use `live.trigger.grammar_set` directly or `grammar_set` inside a patch to
+switch to the generated grammar or supply custom source.
 Custom Grammar Text accepts one line of source and preserves every parameter
 placeholder from the original definition. For example, the source can contain
 `Check ~amount~ in this live action`. The Editor displays the parameter name in
@@ -93,8 +94,8 @@ Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
 `member_create` for locals, parameters, preset values and record fields,
-`declaration_rename`, `hint_set` for single-line definition hints, and `bind` for
-presets and numeric or Boolean literals using the parameter's current type. Grouped parameter creation verifies the
+`declaration_rename`, `hint_set` and `grammar_set`, and `bind` for presets and
+numeric or Boolean literals using the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
 Already-current values contribute zero history entries.
 These commands can share one patch across multiple existing branches. A grouped function rename
@@ -106,7 +107,10 @@ Text, the adapter checks that the original Undo and Redo menu entries are stable
 and restores the previously verified text through the original pane. Grouped
 hint edits require both values to fit the single-line limit and have distinct
 tree labels. An empty value and the literal `(None)` share a tree label.
-The history cursor counts verified steps, while `patch.completed` counts script lines.
+Changing the Grammar Text default setting uses the original Modify Elements
+entry. Changing custom source uses a verified restoration in the same pane.
+When both change, the adapter checks the intermediate grammar and watched
+callers. The history cursor counts verified steps, while `patch.completed` counts script lines.
 `live.trigger.patch_history` reports the verified cursor and last result.
 
 ```text
@@ -133,6 +137,10 @@ On 98745, a patch changed Hint Text to `123`, appended Skip Remaining Actions
 and cleared the hint. The patch also included an unchanged Hint Text line.
 Each shortcut verified three steps, including both Hint Text changes, and
 preserved the saved archive.
+A separate Grammar Text patch switched the original default setting twice,
+revised the custom source and inserted an action. Each shortcut verified five
+steps. The existing call retained its argument value and displayed the
+corresponding grammar at each endpoint.
 
 The binding lives in the same MCP session and document. Other editor input or
 an intervening command can release it. Keep focus in the Trigger Editor's tree

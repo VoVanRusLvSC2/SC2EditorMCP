@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { EditorWindow } from "./desktop.js";
-import { triggerHintSetSchema, type LiveTriggers } from "./triggers.js";
+import { triggerGrammarSetSchema, triggerHintSetSchema, type LiveTriggers } from "./triggers.js";
 import type { LiveDocument } from "./document.js";
 import { withEditorSequenceLease } from "./editorLease.js";
 import {
@@ -188,6 +188,10 @@ export class LiveTriggerPatches {
         if (!canRestore || sameLabel) throw Error("LIVE_TRIGGER_PATCH_HINT_HISTORY_VALUE_UNSUPPORTED");
       }
     }
+    if (spec.grammar) {
+      const current = await this.triggers.grammar({ ...target, path: String(args.path) });
+      args.expectedGrammarHash = current.grammarFingerprint;
+    }
     if (spec.declaration) {
       const a = {
         ...target,
@@ -266,15 +270,20 @@ export class LiveTriggerPatches {
         r.status = "running";
         r.inflight = { index: r.next, args, kind: "mutation" };
         await this.checkpoint(r, w);
-        const result = step.command === "hint_set" && groupHistory
-          ? await this.triggers.hintSet(triggerHintSetSchema.parse(args), r.id)
-          : await (this.triggers[commands[step.command].method] as (a: unknown) => Promise<unknown>).call(this.triggers, args);
+        let result: unknown;
+        if (groupHistory && step.command === "hint_set")
+          result = await this.triggers.hintSet(triggerHintSetSchema.parse(args), r.id);
+        else if (groupHistory && step.command === "grammar_set")
+          result = await this.triggers.grammarSet(triggerGrammarSetSchema.parse(args), { token: r.id, paths: r.paths });
+        else
+          result = await (this.triggers[commands[step.command].method] as (a: unknown) => Promise<unknown>).call(this.triggers, args);
         const receipt = z.object({ status: z.string() }).passthrough().parse(result);
+        const { grammarHistory, ...resultWithoutGrammarHistory } = receipt;
         r.receipts.push({
           step: r.next + 1,
           command: step.command,
           status: receipt.status,
-          result,
+          result: grammarHistory ? resultWithoutGrammarHistory : result,
         });
         const noOp = isTriggerPatchNoOp(receipt.status);
         if (!noOp && !["applied", "needs_parameters", "needs_validation"].includes(receipt.status)) {

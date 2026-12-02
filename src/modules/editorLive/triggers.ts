@@ -39,6 +39,7 @@ import {
   type DeclarationContext,
 } from "./triggerDeclaration.js";
 import { editLiteralChoice } from "./triggerChoice.js";
+import type { Graph } from "./triggerPatchGraph.js";
 import { readTriggerTreePage, readTriggerTreePages, triggerTreeIds } from "./triggerTreePages.js";
 import { resolveTriggerContext } from "./triggerContext.js";
 import { collectGuiValues } from "../trigger/authoring.js";
@@ -675,6 +676,26 @@ export class LiveTriggers {
   private fullTree(w: EditorWindow) {
     return this.moduleTree(w, 28);
   }
+  private async nativeGraph(window: EditorWindow, paths: readonly string[]): Promise<Graph> {
+    const root = await this.fullTree(window);
+    const bodies: Graph["bodies"] = [], missing: string[] = [];
+    let count = root.items.length;
+    for (const path of [...new Set(paths)].sort()) {
+      try {
+        const selected = await this.selectTrigger(window, path, null);
+        count += selected.detail.items.length;
+        if (count > 32768) throw Error("LIVE_TRIGGER_SNAPSHOT_BOUND");
+        bodies.push({ path, items: structuralTree(selected.detail.items) });
+      } catch (error) {
+        if (String(error).includes("PATH_NOT_UNIQUE_OR_MISSING") || String(error).includes("PATH_NOT_FOUND"))
+          missing.push(path);
+        else throw error;
+      }
+    }
+    const after = await this.fullTree(window);
+    if (root.fingerprint !== after.fingerprint) throw Error("LIVE_TRIGGER_SNAPSHOT_CHANGED");
+    return { root: structuralTree(root.items), bodies, missing };
+  }
   /** Complete visible GUI graphs for a journalled current-document operation. */
   snapshot(input: Target & { paths: string[] }) {
     const a = triggerTargetSchema
@@ -689,36 +710,14 @@ export class LiveTriggers {
         z.object({ ready: z.literal(true) }).parse(
           await this.desktop.command(window, 69, { field: "preflight" }),
         );
-        const root = await this.fullTree(window),
-          bodies: Array<{ path: string; items: ReturnType<typeof structuralTree> }> = [],
-          missing: string[] = [];
-        let count = root.items.length;
-        for (const path of [...new Set(a.paths)].sort()) {
-          try {
-            const selected = await this.selectTrigger(window, path, null);
-            count += selected.detail.items.length;
-            if (count > 32768) throw Error("LIVE_TRIGGER_SNAPSHOT_BOUND");
-            bodies.push({ path, items: structuralTree(selected.detail.items) });
-          } catch (error) {
-            if (
-              String(error).includes("PATH_NOT_UNIQUE_OR_MISSING") ||
-              String(error).includes("PATH_NOT_FOUND")
-            )
-              missing.push(path);
-            else throw error;
-          }
-        }
-        const after = await this.fullTree(window);
-        if (
-          root.fingerprint !== after.fingerprint ||
-          (await this.archive(target.archive)).sha256 !== archive.sha256
-        )
+        const graph = await this.nativeGraph(window, a.paths);
+        if ((await this.archive(target.archive)).sha256 !== archive.sha256)
           throw Error("LIVE_TRIGGER_SNAPSHOT_CHANGED");
         return {
           archive: archive.archive,
           sha256: archive.sha256,
           window,
-          graph: { root: structuralTree(root.items), bodies, missing },
+          graph,
           mapMutation: false,
         };
       });
@@ -1381,7 +1380,7 @@ export class LiveTriggers {
       return { path: args.path, ...grammar, mapMutation: false as const };
     });
   }
-  grammarSet(input: z.input<typeof triggerGrammarSetSchema>) {
+  grammarSet(input: z.input<typeof triggerGrammarSetSchema>, history?: { token: string; paths?: readonly string[] }) {
     const args = triggerGrammarSetSchema.parse(input);
     return this.declarationOperation(args, async (context) => {
       const before = await this.nativeGrammar(context.window, args.path);
@@ -1406,24 +1405,49 @@ export class LiveTriggers {
         let current = before;
         const update = async (field: "trigger_grammar_mode" | "trigger_grammar_text", payload: string) => {
           const window = await context.currentWindow();
-          z.object({ status: z.literal("submitted") }).parse(await this.desktop.command(window, 69, {
-            ...current.identity, field, expected: current.grammar.grammarFingerprint, payload,
+          const token = field === "trigger_grammar_text" ? history?.token : undefined;
+          const changed = z.object({
+            status: z.literal("submitted"), nativeHistoryUnchanged: z.literal(true).optional(),
+          }).parse(await this.desktop.command(window, 69, {
+            ...current.identity, field, expected: current.grammar.grammarFingerprint, payload, token,
           }));
+          if (token && changed.nativeHistoryUnchanged !== true) throw Error("LIVE_TRIGGER_GRAMMAR_NATIVE_HISTORY_CHANGED");
           current = await this.nativeGrammar(await context.currentWindow(), args.path);
           await context.guardArchive();
         };
-        if (before.grammar.useDefault !== args.useDefault) {
+        const modeChanged = before.grammar.useDefault !== args.useDefault;
+        const historyText = triggerHintSetSchema.shape.text.min(1);
+        if (history && !args.useDefault && before.grammar.text !== args.text && !historyText.safeParse(before.grammar.text).success)
+          throw Error("LIVE_TRIGGER_GRAMMAR_HISTORY_VALUE_UNSUPPORTED");
+        if (modeChanged) {
           await update("trigger_grammar_mode", args.useDefault ? "1" : "0");
           if (current.grammar.useDefault !== args.useDefault) throw Error("LIVE_TRIGGER_GRAMMAR_MODE_UNCONFIRMED");
         }
-        if (!args.useDefault && current.grammar.text !== args.text) await update("trigger_grammar_text", args.text);
+        const modeState = current.grammar;
+        const textChanged = !args.useDefault && modeState.text !== args.text;
+        let modeGraph: Graph | undefined;
+        if (history?.paths && modeChanged && textChanged) {
+          if (!historyText.safeParse(modeState.text).success)
+            throw Error("LIVE_TRIGGER_GRAMMAR_HISTORY_VALUE_UNSUPPORTED");
+          const window = await context.currentWindow();
+          modeGraph = await this.nativeGraph(window, history.paths);
+          current = await this.nativeGrammar(window, args.path);
+          if (current.grammar.grammarFingerprint !== modeState.grammarFingerprint)
+            throw Error("LIVE_TRIGGER_GRAMMAR_CHANGED");
+        }
+        if (!args.useDefault && textChanged) await update("trigger_grammar_text", args.text);
         const withoutGrammar = (state: typeof before) => structuralTree(state.selection.detail.items).map((row, index) =>
           state.selection.detail.items[index] === state.row ? { ...row, text: "" } : row);
         const verified = current.grammar.useDefault === args.useDefault &&
           (args.useDefault || current.grammar.text === args.text) &&
           JSON.stringify(withoutGrammar(before)) === JSON.stringify(withoutGrammar(current)) &&
           JSON.stringify(structuralTree(before.selection.left.items)) === JSON.stringify(structuralTree(current.selection.left.items));
-        return { ...base, ...current.grammar, status: verified ? "applied" : "verification_failed", nativeGrammarVerified: verified };
+        return { ...base, ...current.grammar, status: verified ? "applied" : "verification_failed", nativeGrammarVerified: verified,
+          ...(history && { grammarHistory: {
+            modeChanged, textChanged,
+            ...(modeGraph && { modeState: { text: modeState.text, useDefault: modeState.useDefault }, modeGraph }),
+          } }),
+        };
       } catch (error) {
         return { ...base, status: "unknown", error: String(error), recovery: "Read the same grammar before any further edit." };
       }

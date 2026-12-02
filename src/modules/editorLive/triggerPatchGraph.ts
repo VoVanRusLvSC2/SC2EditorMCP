@@ -34,6 +34,10 @@ export function verifyUnrelated(before: Graph, after: Graph, s: Step) {
     for (const body of before.bodies)
       if (body.path !== s.args.path) {
         const current = after.bodies.find((x) => x.path === body.path);
+        if (current && s.command === "grammar_set") {
+          const structure = (items: typeof body.items) => items.map(({ parent, depth, stateImage }) => ({ parent, depth, stateImage }));
+          if (same(structure(body.items), structure(current.items))) continue;
+        }
         if (!current || !same(body, current))
           throw Error("LIVE_TRIGGER_PATCH_UNRELATED_BODY_CHANGED");
       }

@@ -15,6 +15,7 @@ import {
   triggerGraphEditSchema,
   triggerMoveSchema,
   triggerHintSetSchema,
+  triggerGrammarSetSchema,
 } from "./triggers.js";
 import {
   triggerDeclarationSetSchema,
@@ -57,7 +58,8 @@ type Method =
   | "declarationRename"
   | "newDeclaration"
   | "memberCreate"
-  | "hintSet";
+  | "hintSet"
+  | "grammarSet";
 interface Command {
   schema: z.ZodType;
   method: Method;
@@ -65,6 +67,7 @@ interface Command {
   parameter?: boolean;
   declaration?: boolean;
   hint?: boolean;
+  grammar?: boolean;
   tree?: boolean;
   append?: string;
   owner?: boolean;
@@ -127,6 +130,7 @@ export const commands: Record<string, Command> = {
     owner: true,
   },
   hint_set: { schema: triggerHintSetSchema, method: "hintSet", hint: true, owner: true },
+  grammar_set: { schema: triggerGrammarSetSchema, method: "grammarSet", grammar: true, owner: true },
   edit: { schema: triggerGraphEditSchema, method: "editGraph", detail: true, owner: true },
   move: { schema: triggerMoveSchema, method: "move", detail: true, owner: true },
   declaration_set: {
@@ -172,7 +176,7 @@ export function supportsTriggerGroupHistory(step: Step) {
     (step.command === "append_action" && step.args.action !== "wait") ||
     step.command === "new_declaration" ||
     step.command === "member_create" ||
-    step.command === "declaration_rename" || step.command === "hint_set" ||
+    step.command === "declaration_rename" || step.command === "hint_set" || step.command === "grammar_set" ||
     (step.command === "bind" && step.args.type === undefined &&
       (step.args.source === "preset" || step.args.source === "value"));
 }
@@ -248,6 +252,7 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
       ...(spec.declaration ? { expectedDeclarationHash: "1" } : {}),
       ...(spec.tree ? { expectedTreeHash: "1" } : {}),
       ...(spec.hint ? { expectedHintHash: "1" } : {}),
+      ...(spec.grammar ? { expectedGrammarHash: "1" } : {}),
     };
     const normalized = spec.schema.parse(placeholder) as Args;
     for (const key of Object.keys(args)) delete args[key];
