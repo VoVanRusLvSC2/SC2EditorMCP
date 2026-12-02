@@ -1068,6 +1068,13 @@ Use the returned Data window for `live.history`, `live.undo` and `live.redo`.
 The history retains up to 32 consecutive Data groups in the same window,
 including across MCP reconnects. A successful new group after Undo replaces
 the redo branch. Rolling back an interrupted new group preserves that branch.
+To use Ctrl+Z and Ctrl+Y from that Data window on 98745, call
+`live.data.shortcuts` with `action=start`, the archive, and the Data `windowId`.
+Keep the MCP connection open. `action=status` reports a pending or completed
+step, and `action=stop` releases the binding. Each captured shortcut checks
+the bound group against fresh native XML and uses the same history step as
+the MCP commands. Original text fields and pending manual XML keep their
+native keyboard handling. Save separately.
 `live.data.author` and `live.data.append_xml` with `verifyModel=true` join the
 same history when the physical catalog file can be confirmed. They return a
 group ID and the Undo and Redo depths. Commits without model verification use

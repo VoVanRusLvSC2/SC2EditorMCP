@@ -31,6 +31,7 @@ import {
   placementDeleteSchema,
 } from "./placement.js";
 import { dataReadSchema, dataAuthorSchema, dataAppendXmlSchema, dataGroupSchema, dataGroupRecoverSchema } from "./dataXml.js";
+import { dataShortcutsSchema } from "./dataShortcuts.js";
 import {
   triggerTargetSchema,
   triggerTreeSchema,
@@ -936,6 +937,10 @@ export function registerEditorLiveTools(
     description: "Recover an interrupted Live Data group in the exact original Data window. Supply its groupId and choose restore=before or after. Reads every current XML dataspace before submitting only the verified changes still needed. Unrecognized or pending manual XML refuses.",
     inputSchema: dataGroupRecoverSchema,
   }, async (a) => result(await live.data.groupRecover(a)));
+  server.registerTool("live.data.shortcuts", {
+    description: "Start, inspect, or stop Ctrl+Z and Ctrl+Y routing for verified MCP Data group history in this exact open Data window on 98745. Start requires an available MCP history step. Text fields, pending manual XML and other windows retain their original shortcuts. The binding requires this MCP connection and stops on a stale or uncertain history step. Save separately.",
+    inputSchema: dataShortcutsSchema,
+  }, async (a) => result(await live.dataShortcuts.configure(a)));
   server.registerTool(
     "live.data.release",
     {

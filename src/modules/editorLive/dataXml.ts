@@ -949,7 +949,7 @@ export class LiveDataXml {
       const raw = await dataGroupJournal.read(frame.w, frame.archive);
       if (!raw || raw.windowId !== frame.w.windowId) return undefined;
       const boundary = { mode: groupScope.mode, archive: frame.archive, windowId: frame.w.windowId,
-        processId: frame.w.processId, sha256: frame.sha256, mutation: false };
+        processId: frame.w.processId, processStart: frame.w.processStart, sha256: frame.sha256, mutation: false };
       const pending = raw.pending ? transitionGroup(raw, raw.pending) : undefined;
       try {
         const history = (await this.currentTimeline(frame.w, frame.archive, frame.sha256))!;

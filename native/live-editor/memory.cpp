@@ -319,6 +319,7 @@ static bool LocalSource(HWND root, const wchar_t *unit) {
   return row >= 0 && Cell(Control(root, 1025, L"SysListView32"), row, 1) == file;
 }
 #include "data_xml.inc"
+#include "data_shortcuts.inc"
 #include "ui_xml.inc"
 #include "catalog.inc"
 #include "terrain_region.inc"
@@ -541,6 +542,10 @@ static void Execute(LiveDataRequest *b, HWND root) {
     return;
   }
   const auto currentTitle = currentEditor ? Text(root) : L"";
+  if (operation == kLiveDataShortcuts) {
+    DataShortcutCommand(b, root, currentTitle.rfind(L"Data - [", 0) == 0);
+    return;
+  }
   const bool currentData = currentTitle.rfind(L"Data - [", 0) == 0 &&
       (operation <= 2 || (operation >= 40 && operation <= 42) || operation == 64 ||
        (operation >= 91 && operation <= 93));
@@ -1012,6 +1017,7 @@ static LRESULT CALLBACK LiveDataWindow(HWND window, UINT message, WPARAM wp, LPA
     RemovePropW(window, kLiveMemoryMessage);
     RemovePropW(window, kLiveTerrainProfile);
     liveCommittedXml.erase(window);
+    DropDataShortcutLease(window);
     boundWindow = nullptr;
     previousProcedure = nullptr;
     windowProcedures.erase(window);

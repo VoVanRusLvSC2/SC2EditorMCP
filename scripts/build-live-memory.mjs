@@ -32,6 +32,7 @@ try {
     "trigger_graph.inc",
     "trigger_declaration.inc",
     "data_xml.inc",
+    "data_shortcuts.inc",
     "catalog.inc",
     "memory_protocol.h",
     "memory_loader.cpp",

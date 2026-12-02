@@ -3,6 +3,7 @@ import { LiveMemory } from "./memory.js";
 import { LiveDocument } from "./document.js";
 import { LivePlacement } from "./placement.js";
 import { LiveDataXml } from "./dataXml.js";
+import { LiveDataShortcuts } from "./dataShortcuts.js";
 import { LiveTriggers } from "./triggers.js";
 import { LiveUi } from "./ui.js";
 import { LiveText } from "./text.js";
@@ -25,6 +26,7 @@ export class EditorLiveWorkspace {
   readonly placementJobs: LivePlacementJobs;
   readonly terrain: LiveTerrain;
   readonly data: LiveDataXml;
+  readonly dataShortcuts: LiveDataShortcuts;
   readonly triggers: LiveTriggers;
   readonly triggerPatches: LiveTriggerPatches;
   readonly ui: LiveUi;
@@ -64,6 +66,7 @@ export class EditorLiveWorkspace {
     );
     this.terrain = new LiveTerrain(workspace.root, undefined, unavailable);
     this.data = new LiveDataXml(workspace, factory, undefined, unavailable);
+    this.dataShortcuts = new LiveDataShortcuts(workspace.root, this.data);
     this.triggers = new LiveTriggers(workspace, factory, undefined, unavailable);
     this.triggerPatches = new LiveTriggerPatches(
       workspace.root,
@@ -170,7 +173,7 @@ export class EditorLiveWorkspace {
           editorBuild: "5.0.17.98745", undo: "native Edit history",
         },
       },
-      data: this.data.capabilities(),
+      data: { ...this.data.capabilities(), shortcuts: "live.data.shortcuts" },
       triggers: this.triggers.capabilities(),
       triggerPatches: {
         tools: ["live.trigger.patch", "live.trigger.patch_recover"],
@@ -210,7 +213,7 @@ export class EditorLiveWorkspace {
     this.closing = true;
     return (this.closeTask ??= (async () => {
       await this.placementJobs.close();
-      const results = await Promise.allSettled(this.providers.map((provider) => provider.close()));
+      const results = await Promise.allSettled([this.dataShortcuts.close(), ...this.providers.map((provider) => provider.close())]);
       if (results.some((r) => r.status === "rejected")) throw Error("EDITOR_LIVE_CLOSE_FAILED");
     })());
   }

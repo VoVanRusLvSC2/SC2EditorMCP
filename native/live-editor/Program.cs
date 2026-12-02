@@ -77,6 +77,12 @@ internal static partial class LiveEditor {
         if(!PortableRefreshEditor(w)) throw new Exception("LIVE_HISTORY_BUILD_UNSUPPORTED");
         return PortableHistoryCommand(hwnd,w,operation,args[8]);
       }
+      if(operation==112) {
+        if(w==null||w.processId.ToString()!=args[2]||w.processStart!=args[3]||
+           w.title.Replace("*]","]")!=args[4].Replace("*]","]")||!w.title.StartsWith("Data - [")||
+           !PortableRefreshEditor(w)) throw new Exception("LIVE_DATA_SHORTCUT_CONTEXT_CHANGED");
+        return MemoryData.Call(hwnd,operation,args[6],args[7],args[8],args[9],args[10],currentEditor:true);
+      }
       bool regionalTerrain=operation==95||operation==96||operation==100||operation==101||operation==102||
                            operation==104||operation==106||operation==107;
       bool lighting=operation==110;
