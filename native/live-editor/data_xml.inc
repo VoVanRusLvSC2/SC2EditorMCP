@@ -24,6 +24,7 @@ static const wchar_t* DataXmlDomainMenu(const std::wstring &domain, bool current
   if (domain == L"Abil") return L"Abilities";
   if (domain == L"Actor") return L"Actors";
   if (domain == L"Button") return L"Buttons";
+  if (domain == L"Model") return L"Models";
   if (domain == L"Behavior") return L"Behaviors";
   if (domain == L"Validator") return L"Validators";
   if (domain == L"Upgrade") return L"Upgrades";
