@@ -84,13 +84,13 @@ static std::wstring Quote(const std::wstring &text) {
   }
   return s + L"\"";
 }
-static std::wstring Table(HWND list, int limit) {
+static std::wstring Table(HWND list, int limit, int offset = 0) {
   if (!list)
     return L"null";
   int rows = int(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0));
   HWND header = reinterpret_cast<HWND>(SendMessageW(list, LVM_GETHEADER, 0, 0));
   int cols = int(SendMessageW(header, HDM_GETITEMCOUNT, 0, 0));
-  if (rows < 0 || rows > 200000 || cols < 0 || cols > 16)
+  if (rows < 0 || rows > 200000 || cols < 0 || cols > 16 || offset < 0 || offset > 200000)
     return L"null";
   std::wstring j = L"{\"count\":" + std::to_wstring(rows) + L",\"selected\":" +
                    std::to_wstring(SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED)) +
@@ -107,8 +107,8 @@ static std::wstring Table(HWND list, int limit) {
     j += Quote(b);
   }
   j += L"],\"rows\":[";
-  for (int r = 0; r < (std::min)(rows, limit); r++) {
-    if (r)
+  for (int r = offset; r < (std::min)(rows, offset + limit); r++) {
+    if (r != offset)
       j += L",";
     j += L"[";
     for (int c = 0; c < cols; c++) {

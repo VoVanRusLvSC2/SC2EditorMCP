@@ -36,6 +36,7 @@ import { dataShortcutsSchema } from "./dataShortcuts.js";
 import {
   triggerTargetSchema,
   triggerTreeSchema,
+  triggerUsageSchema,
   triggerPrepareSchema,
   triggerCreateSchema,
   triggerVerifySchema,
@@ -150,6 +151,16 @@ export function registerEditorLiveTools(
       inputSchema: triggerRenameSchema,
     },
     async (a) => result(await live.triggers.rename(a)),
+  );
+  server.registerTool(
+    "live.trigger.usage",
+    {
+      description:
+        "Read the original Trigger Editor View Usage list for an exact path in the current document. Pass expectedTreeHash from live.trigger.tree if you have it. Returns the native State filter, table columns, total and nextOffset. The tool opens and closes its own usage window. Rows report uses displayed by the Editor for that filter. Opening the window can release a previously armed patch shortcut.",
+      inputSchema: triggerUsageSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.triggers.usage(a)),
   );
   server.registerTool(
     "live.trigger.append_action",

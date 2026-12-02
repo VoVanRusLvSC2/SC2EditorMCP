@@ -27,6 +27,8 @@ import {
 } from "./triggerMembers.js";
 import {
   readDeclaration,
+  declarationName,
+  declarationPath,
   setDeclaration,
   newDeclaration,
   renameDeclaration,
@@ -117,6 +119,25 @@ export const triggerRenameSchema = triggerTargetSchema
       .refine((value) => [...value].every((c) => c.charCodeAt(0) >= 32 && c !== "*" && c !== "/")),
   })
   .strict();
+export const triggerUsageSchema = triggerTargetSchema
+  .extend({
+    path: triggerRenameSchema.shape.path,
+    expectedTreeHash: triggerTreeSchema.shape.expectedFingerprint,
+    offset: z.number().int().min(0).max(200000).default(0),
+  })
+  .strict();
+const usageTable = z.object({
+  count: z.number().int().min(0).max(200000),
+  headers: z.array(z.string()).max(16),
+  rows: z.array(z.array(z.string()).max(16)).max(16),
+});
+const nativeTriggerUsage = z.object({
+  selection: usageTable,
+  uses: usageTable,
+  state: z.string().min(1),
+  usageWindowId: z.string().regex(/^\d+$/),
+  mapMutation: z.literal(false),
+});
 export const triggerAppendActionSchema = triggerTargetSchema
   .extend({
     path: triggerRenameSchema.shape.path,
@@ -497,6 +518,7 @@ export class LiveTriggers {
         "live.trigger.verify",
         "live.trigger.release",
         "live.trigger.tree",
+        "live.trigger.usage",
         "live.trigger.rename",
         "live.trigger.append_action",
         "live.trigger.details",
@@ -1211,6 +1233,52 @@ export class LiveTriggers {
           currentWindow: () => this.window(target, window),
         }),
       );
+    });
+  }
+  usage(input: z.input<typeof triggerUsageSchema>) {
+    const args = triggerUsageSchema.parse(input);
+    return this.declarationOperation(args, async (context) => {
+      const { window } = context;
+      const before = await this.fullTree(window);
+      if (args.expectedTreeHash && args.expectedTreeHash !== before.fingerprint)
+        throw Error("LIVE_TRIGGER_TREE_CHANGED");
+      const element = declarationPath(before.items, args.path);
+      await context.guardArchive();
+      z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
+        unit: "28", field: element.handle, expected: before.fingerprint,
+      }));
+      const native = nativeTriggerUsage.parse(await this.desktop.command(window, 50, {
+        field: "trigger_usage", unit: element.handle, expected: before.fingerprint, value: String(args.offset),
+      }));
+      let closed = false;
+      for (let attempt = 0; attempt < 30; attempt++) {
+        ({ closed } = z.object({ closed: z.boolean() }).parse(await this.desktop.command(window, 50, {
+          field: "trigger_usage_closed", unit: native.usageWindowId,
+        })));
+        if (closed) break;
+        await this.pause(100);
+      }
+      if (!closed) throw Error("LIVE_TRIGGER_USAGE_CLOSE_UNCONFIRMED");
+      const name = declarationName(element.text);
+      if (native.selection.count !== 1 ||
+          !native.selection.rows[0]?.some((cell) => cell === name || cell === element.text) ||
+          native.uses.rows.length !== Math.max(0, Math.min(16, native.uses.count - args.offset)))
+        throw Error("LIVE_TRIGGER_USAGE_RESULTS_UNCONFIRMED");
+      const after = await this.fullTree(await context.currentWindow());
+      if (JSON.stringify(structuralTree(before.items)) !== JSON.stringify(structuralTree(after.items)))
+        throw Error("LIVE_TRIGGER_USAGE_ROOT_GRAPH_CHANGED");
+      const current = declarationPath(after.items, args.path);
+      z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
+        unit: "28", field: current.handle, expected: after.fingerprint,
+      }));
+      await context.guardArchive();
+      const next = args.offset + native.uses.rows.length;
+      return {
+        path: args.path, element: native.selection, state: native.state,
+        headers: native.uses.headers, rows: native.uses.rows, total: native.uses.count,
+        offset: args.offset, nextOffset: next < native.uses.count ? next : null,
+        treeFingerprint: after.fingerprint, mapMutation: native.mapMutation,
+      };
     });
   }
   declaration(input: z.input<typeof triggerDeclarationSchema>) {

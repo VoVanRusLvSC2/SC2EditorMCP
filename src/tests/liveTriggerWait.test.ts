@@ -9,6 +9,7 @@ import {
   triggerAppendActionSchema,
   triggerAppendEventSchema,
   triggerPickerSchema,
+  triggerUsageSchema,
 } from "../modules/editorLive/triggers.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 
@@ -194,4 +195,11 @@ test("native picker inspection requires a guarded nested group and compatible ki
   assert.equal(triggerPickerSchema.safeParse(nested).success, false);
   assert.deepEqual(triggerPickerSchema.parse({ ...nested, expectedDetailHash: "5" }).groupPath, [1, 1]);
   assert.equal(triggerPickerSchema.safeParse({ ...nested, kind: "event", expectedDetailHash: "5" }).success, false);
+});
+
+test("native usage accepts an exact declaration path and bounded page offsets", () => {
+  const target = { archive: "Current.SC2Map", windowId: "123", path: "MAIN/Check" };
+  assert.equal(triggerUsageSchema.parse(target).offset, 0);
+  assert.equal(triggerUsageSchema.safeParse({ ...target, expectedTreeHash: "stale" }).success, false);
+  assert.equal(triggerUsageSchema.safeParse({ ...target, offset: -1 }).success, false);
 });

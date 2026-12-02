@@ -148,6 +148,7 @@ const nameOf = (text: string) =>
     .replace(/\*$/, "")
     .replace(/\s+<[^<>]+>$/, "")
     .split(" = ")[0];
+export { nameOf as declarationName };
 
 /** Resolve exact display paths first; a name-only declaration path must remain unique. */
 export function declarationPath(items: readonly TriggerTreeItem[], path: string) {

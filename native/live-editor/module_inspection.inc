@@ -103,6 +103,51 @@ static HWND TriggerControlTree(HWND root, int id) {
 }
 #include "trigger_graph.inc"
 #include "trigger_declaration.inc"
+static std::vector<HWND> TriggerUsageWindows() {
+  std::vector<HWND> windows;
+  for (const auto hwnd : Roots())
+    if (IsWindowVisible(hwnd) && Class(hwnd) == L"#32770" &&
+        Text(hwnd) == L"Trigger Usage - StarCraft II Editor") windows.push_back(hwnd);
+  return windows;
+}
+static void TriggerUsageRead(LiveDataRequest *request, HWND root) {
+  wchar_t *end = nullptr;
+  const auto offset = wcstol(request->value, &end, 10);
+  HWND tree = Control(root, 28, L"SysTreeView32");
+  const auto before = tree ? ModuleTree(tree) : ModuleTreeView{};
+  const auto selected = tree ? SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0) : 0;
+  if (Text(root).rfind(L"Triggers - [", 0) != 0 || TriggerPendingUserInput(root) ||
+      !request->value[0] || !end || *end || offset < 0 || offset > 200000 ||
+      before.hash.empty() || before.hash != request->expected || !selected ||
+      std::to_wstring(static_cast<uintptr_t>(selected)) != request->unit ||
+      !TriggerGraphSingleSelection(tree) || GetFocus() != tree) {
+    Fail(request, L"LIVE_TRIGGER_USAGE_SELECTION_CHANGED"); return;
+  }
+  if (!TriggerUsageWindows().empty()) { Fail(request, L"LIVE_TRIGGER_USAGE_WINDOW_ALREADY_OPEN"); return; }
+  if (!Invoke(root, L"View Usage")) { Fail(request, L"LIVE_TRIGGER_USAGE_UNAVAILABLE"); return; }
+  const auto dialogs = TriggerUsageWindows();
+  if (dialogs.size() != 1) { Fail(request, L"LIVE_TRIGGER_USAGE_WINDOW_UNCONFIRMED"); return; }
+  // The original command opens a modeless window on this GUI thread.
+  HWND dialog = dialogs.front();
+  HWND source = Control(dialog, 14, L"SysListView32"), users = Control(dialog, 16, L"SysListView32");
+  HWND filter = Control(dialog, 15, L"ComboBox");
+  if (!source || !users || !filter) {
+    Fail(request, L"LIVE_TRIGGER_USAGE_LAYOUT_CHANGED"); return;
+  }
+  const auto state = SendMessageW(filter, CB_GETCURSEL, 0, 0);
+  const auto length = state >= 0 ? SendMessageW(filter, CB_GETLBTEXTLEN, state, 0) : -1;
+  wchar_t stateName[512]{};
+  const bool stateRead = length > 0 && length < std::size(stateName) &&
+      SendMessageW(filter, CB_GETLBTEXT, state, reinterpret_cast<LPARAM>(stateName)) == length;
+  const auto selection = Table(source, 1), result = Table(users, 16, static_cast<int>(offset));
+  if (!PostMessageW(dialog, WM_CLOSE, 0, 0)) { Fail(request, L"LIVE_TRIGGER_USAGE_CLOSE_UNCONFIRMED"); return; }
+  if (!stateRead || selection == L"null" || result == L"null") {
+    Fail(request, L"LIVE_TRIGGER_USAGE_RESULTS_UNCONFIRMED"); return;
+  }
+  Result(request, L"{\"selection\":" + selection + L",\"uses\":" + result + L",\"state\":" + Quote(stateName) +
+                  L",\"usageWindowId\":" + Quote(std::to_wstring(reinterpret_cast<uintptr_t>(dialog))) +
+                  L",\"mapMutation\":false}");
+}
 static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   if (b->operation == 68) {
     TriggerGraphTransfer(b, root);
@@ -115,6 +160,19 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   }
   if (b->operation == 69) {
     TriggerDeclarationExecute(b, root);
+    return;
+  }
+  if (b->operation == 50 && std::wstring(b->field) == L"trigger_usage") {
+    TriggerUsageRead(b, root);
+    return;
+  }
+  if (b->operation == 50 && std::wstring(b->field) == L"trigger_usage_closed" &&
+      Text(root).rfind(L"Triggers - [", 0) == 0) {
+    const auto windows = TriggerUsageWindows();
+    const bool open = std::any_of(windows.begin(), windows.end(), [&](HWND hwnd) {
+      return std::to_wstring(reinterpret_cast<uintptr_t>(hwnd)) == b->unit;
+    });
+    Result(b, open ? L"{\"closed\":false}" : L"{\"closed\":true}");
     return;
   }
   if ((b->operation == 50 || b->operation == 31) && std::wstring(b->field) == L"module") {

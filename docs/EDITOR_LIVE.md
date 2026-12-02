@@ -430,6 +430,9 @@ read names, categories and origins available at the selected insertion point.
 `query` filters those three columns. Pass `nextOffset` as `offset` for the
 next page. For an existing nested group, pass `groupPath` and the current
 `expectedDetailHash`. The tool closes its own native picker after reading it.
+`live.trigger.usage` reads the original View Usage list for a declaration path
+in the current map. It returns the displayed State filter and pages its rows.
+Read the current root first if a specific `expectedTreeHash` is required.
 For a custom condition, add the exact `origin` shown by the picker. To attach
 a custom event, use `append_event event=definition_default` with its exact
 `eventName`, `origin` and `useDefaults=true`. Global definitions appeared as

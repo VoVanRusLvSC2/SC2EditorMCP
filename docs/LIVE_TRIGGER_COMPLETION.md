@@ -19,7 +19,10 @@ complete the goal.
    Native Rename now supports global/local/parameter declarations and functions;
    it preserves the native object and reports changed labels, then requires use/
    compilation validation. Complete use inventory before destructive changes
-   remains open.
+   remains open. `live.trigger.usage` now reads the original View Usage table.
+   With State set to All on 98745, the table reported a saved caller and a
+   caller added to the open document since Save. It returned zero rows for
+   the test's unused variable and retained the document graph and archive bytes.
 2. **Existing graphs:** read and edit events, conditions and nested actions in
    existing systems. Preserve unrelated branches and manual changes. Existing
    nested binding/edit/move operations are implemented. A complete declarative
