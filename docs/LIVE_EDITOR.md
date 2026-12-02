@@ -18,8 +18,9 @@ archive. The pinned hidden-test Toolkit is not repurposed for this mode.
 
 The default is the currently open document, without a new map copy. Checkpoint
 authoring below is an explicitly selected alternative, never an automatic fallback.
-Direct memory writes still cover only the declared existing Unit scalar fields;
-placements, arbitrary Terrain and GUI graph edits are not implemented in memory.
+The [current-document provider](EDITOR_LIVE.md) covers native placement, bounded
+Terrain brushes, and supported edits to existing GUI branches and bindings.
+For wider component changes, use [same-file refresh](COMPONENT_EDITOR_PARITY.md).
 
 `live.document.status archive=... windowId=...` reads the exact Terrain window
 and existing saved archive SHA-256 without loading a DLL. For an explicitly

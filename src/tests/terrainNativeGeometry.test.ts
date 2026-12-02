@@ -14,6 +14,22 @@ test('native cliff sync preserves the high side at right/top edges and convex ca
  assert.deepEqual(words(20,10),[128,64,128,64]);assert.deepEqual(words(10,28),[128,128,64,64]);assert.deepEqual(words(20,28),[128,64,64,64]);
 });
 const area={type:'rectangle' as const,minX:4,minY:4,maxX:20,maxY:28};
+test('one concave cliff footprint preserves its lower notch and is repeatable', async t => {
+ const f = await fixture(t);
+ const polygon = {type:'polygon' as const, points:[
+  {x:8,y:8},{x:24,y:8},{x:24,y:16},{x:16,y:16},{x:16,y:24},{x:8,y:24},
+ ]};
+ const request = {operations:[{op:'cliff.paint' as const, area:polygon, parameters:{level:2}}]};
+ const plan = await f.tr.plan(request);
+ await f.tr.apply(plan.id,{dryRun:false,stage:false,backup:false});
+ const after = await f.tr.state();
+ assert.equal(after.heights.mask(22,12) & 255,2);
+ assert.equal(after.heights.mask(12,22) & 255,2);
+ assert.equal(after.heights.mask(22,22) & 255,1);
+ const repeat = await f.tr.plan(request);
+ const reproduced = await f.tr.state('',repeat.id);
+ for (const [file, bytes] of after.sources) assert.deepEqual(reproduced.sources.get(file),bytes,file);
+});
 
 test('one terrain transaction can ascend to level 15, create and remove the 14/15 ramp',async t=>{
  const {createFlatTerrain}=await import('../modules/document/codecs/flatTerrainFactory.js');

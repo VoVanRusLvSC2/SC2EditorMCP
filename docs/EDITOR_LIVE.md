@@ -22,9 +22,9 @@ Use `mode=stage`. Units require `layer=Units owner=1`; Doodads are the default.
 Names must be exact palette display types. Each object is verified separately,
 and a failed or unknown placement stops the group without repeating it. Earlier
 objects remain in the open document; this is not an atomic transaction. Save
-the current file separately when requested. Regional Terrain brushes and complete
-existing-GUI graph replacement still need additional providers; supported nested
-graph edits are described below.
+the current file separately when requested. See [regional Terrain
+brushes](#sample-original-terrain-in-the-open-document) and [direct GUI
+scope](#direct-mode-scope) for other current-document operations.
 
 For a longer series, use `live.placement.job_start` or compact
 `live placement.start ... points="x,y;x,y" saveOnComplete=true` and poll
@@ -782,8 +782,8 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files; guarded Unit scalars; original Add and Remove Unit and Add Damage Effect; first entries and grouped history for Ability, Effect, Actor, Behavior, Validator and Upgrade | Grouped history for standalone Unit identity changes, additional first-entry types and existing-record deletion across other catalogs remain to be qualified |
 | Objects | Native filtered-palette Doodad/Unit creation; duplication, coordinates/names and bounded original Clear | Direct deletion checks visible properties in layers up to 32 objects, but does not inspect GUI, Galaxy or other references; whole-document object serialization preservation remains unresolved |
 | Save | Original File > Save, same archive, related module captions/XML buffers and stable disk checks | Native errors, pending inline edits, dialogs and unknown outcomes must be retained |
-| Terrain | Existing offline authoring remains available | No current-document component application provider |
-| GUI triggers | Existing typed generator prepares a new self-contained library; original Import Library applies it to the current document; original export verifies the new graph | Existing-graph replacement/editing, translated/non-name text, other libraries and map-instance references remain unfinished |
+| Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog | Broader brush families, additional cliff profiles and direct multi-tile water acceptance remain open. Component plans can author larger contours. |
+| GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
 | Text | Original locale export/import; existing typed Text writer and compact commands; native same-file Save plus post-save verification | One exportable locale per batch; deletion, unexported strings, fonts/styles and linked component groups remain unfinished |
 | Imports | Original Import Files and folder picker add new resource files under Assets; original tree readback and post-save byte verification | Add-only, flat staging, 16 files/1 MiB each/8 MiB total; replacement, reserved components and linked application remain unfinished |

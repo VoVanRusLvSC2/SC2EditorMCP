@@ -7,7 +7,7 @@ import { componentListWithGameData, gameDataIndexWithCatalog } from "../data/cat
 import { LightingCatalog } from "./lighting.js";
 import { lightingMapFile, paintLightingMap } from "./lightingMap.js";
 import { WaterCatalog } from "./waterCatalog.js";
-import { areaBounds, areaDistance, areaWeight, valueNoise } from "./geometry.js";
+import { areaBounds, areaDistance, areaWeight, gridAreaRows, valueNoise } from "./geometry.js";
 import { materialPatternWeight, selectTerrainMaterial } from "./materialPattern.js";
 import { copyTextureRegion } from "./textureCopy.js";
 import { generateFoliage, paintFoliage } from "./foliage.js";
@@ -22,6 +22,7 @@ import {
   TerrainDescriptor,
   TextureMasks,
   WaterEntries,
+  WATER_CELL_SIZE,
 } from "./document.js";
 
 export const TERRAIN_COMPONENTS = [
@@ -454,12 +455,23 @@ export function applyOperations(
       empty.writeUInt32LE(110, 4);
       state.water = new WaterEntries(empty);
     }
-    const bytes =
-      op.op === "water.remove"
-        ? state.water.edit("remove", op.index)
-        : op.op === "water.create"
-          ? state.water.edit("create", op.sourceIndex ?? 0, op.area, op.template)
-          : state.water.edit("update", op.index, op.area, op.template);
+    let bytes: Buffer;
+    if (op.op === "water.remove") bytes = state.water.edit("remove", op.index);
+    else if (op.op === "water.update") bytes = state.water.edit("update", op.index, op.area, op.template);
+    else if (op.area.type === "rectangle") bytes = state.water.edit("create", op.sourceIndex ?? 0, op.area, op.template);
+    else {
+      const { offset, scale, width, height } = state.descriptor;
+      const bounds = areaBounds(op.area);
+      if (scale[0] !== 1 || scale[1] !== 1 || !offset.slice(0, 2).every(v => v % WATER_CELL_SIZE === 0))
+        throw new Error("WATER_SHAPE_REQUIRES_ALIGNED_UNIT_GRID");
+      if (bounds.minX < offset[0] || bounds.minY < offset[1] ||
+          bounds.maxX > offset[0] + width - 1 || bounds.maxY > offset[1] + height - 1)
+        throw new Error("WATER_SHAPE_OUT_OF_BOUNDS");
+      const rows = gridAreaRows(op.area, WATER_CELL_SIZE);
+      if (rows.some(row => row.maxX > offset[0] + width - 1 || row.maxY > offset[1] + height - 1))
+        throw new Error("WATER_SHAPE_OUT_OF_BOUNDS");
+      bytes = state.water.createGridRows(rows, op.sourceIndex ?? 0, op.template);
+    }
     state.sources.set("t3Water", bytes);
     state.water = new WaterEntries(bytes);
     if (op.op !== "water.remove" && state.waterCatalog) registerWaterCatalog(state.sources);

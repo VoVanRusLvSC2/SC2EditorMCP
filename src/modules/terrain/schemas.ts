@@ -275,7 +275,7 @@ export const terrainOperationSchema = z.discriminatedUnion("op", [
   z
     .object({
       op: z.literal("water.create"),
-      area: terrainRectangleSchema,
+      area: terrainAreaSchema,
       sourceIndex: z.number().int().nonnegative().optional(),
       template: z.string().min(1).optional(),
     })

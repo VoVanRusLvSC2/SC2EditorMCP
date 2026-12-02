@@ -145,8 +145,11 @@ export function parseTerrainRecipe(xml: string) {
     };
     if(n.tag === "Water" || n.tag === "UpdateWater") {
       attributes(n,["area","sourceIndex","index","template"]);
-      if(area.type !== "rectangle") throw new Error("WATER_FEATURE_REQUIRES_RECTANGLE");
-      operations.push(n.tag === "Water" ? {op:"water.create",area,sourceIndex:numeric(a.sourceIndex),template:a.template} : {op:"water.update",area,index:numeric(a.index)!,template:a.template});
+      if (n.tag === "Water") operations.push({op:"water.create",area,sourceIndex:numeric(a.sourceIndex),template:a.template});
+      else {
+        if (area.type !== "rectangle") throw new Error("WATER_FEATURE_REQUIRES_RECTANGLE");
+        operations.push({op:"water.update",area,index:numeric(a.index)!,template:a.template});
+      }
     } else     if (n.tag === "Generate") {
       attributes(n, [
         "area",

@@ -59,6 +59,24 @@ test("water plan guards catalog external changes and unresolved templates before
   assert.equal(new WaterEntries(await fs.readFile(path.join(f.root,"t3Water"))).count,0);
  }finally{await f.cleanup();}
 });
+test("one concave water contour writes disjoint native rows and leaves the notch dry", async t => {
+  const f = await fixture(true);
+  t.after(f.cleanup);
+  const outline = { type: "polygon" as const, points: [
+    {x: 8, y: 8}, {x: 24, y: 8}, {x: 24, y: 16},
+    {x: 16, y: 16}, {x: 16, y: 24}, {x: 8, y: 24},
+  ] };
+  const request = { operations: [{op: "water.create" as const, template: "BaseWater", area: outline}] };
+  const planned = await f.terrain.plan(request);
+  const state = await f.terrain.state("", planned.id);
+  assert.equal(state.water?.count, 4);
+  assert.equal(state.water?.at({x: 22, y: 10})[0]?.template, "BaseWater");
+  assert.equal(state.water?.at({x: 10, y: 22})[0]?.template, "BaseWater");
+  assert.deepEqual(state.water?.at({x: 22, y: 22}), []);
+  await f.terrain.apply(planned.id, {dryRun: false, stage: false});
+  await assert.rejects(f.terrain.plan(request), /WATER_RECTANGLE_OVERLAP/);
+  assert.deepEqual((await f.terrain.state()).water?.bytes, state.water?.bytes);
+});
 test("XML water DSL supports material, create, update and remove with strict attributes",()=>{
  const p=parseTerrainRecipe('<TerrainRecipe version="1"><Area id="lake" shape="rectangle" min="8,8" max="16,16"/><WaterMaterial id="Lake" parent="BaseWater" height="6" color="0.1,0.3,0.5,0.4"/><Water area="lake" template="Lake"/><UpdateWater area="lake" index="0"/><RemoveWater index="0"/></TerrainRecipe>');assert.deepEqual(p.operations.map(o=>o.op),["water.material","water.create","water.update","water.remove"]);
  assert.throws(()=>parseTerrainRecipe('<TerrainRecipe version="1"><WaterMaterial id="x" parent="y" wrong="1"/></TerrainRecipe>'),/UNKNOWN_RECIPE_ATTRIBUTE/);

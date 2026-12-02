@@ -15,7 +15,9 @@
 }
 ```
 
-`Default` in the example must resolve in the current map. You can also create water with the `sourceIndex` of an existing record. Choose one source. `water.update` accepts an index, area and optional material. `water.remove` uses an index. Coordinates must lie within the map on the four-cell grid. Creating and updating reject overlapping rectangles.
+`Default` in the example must resolve in the current map. You can also create water with the `sourceIndex` of an existing record. Choose one source. Create accepts grid-aligned rectangles, circles, polygons and corridors. For a contour, the writer selects four-cell tiles by their centers and saves consecutive tiles as flat records. A contour requires an aligned unit grid and must fit inside the map. Any overlap with existing water rejects the whole operation.
+
+`water.update` accepts an index, a grid-aligned rectangle and an optional material. `water.remove` uses an index. Both address individual records. Use `terrain.water.inspect` to identify records belonging to a rasterized contour.
 
 `terrain.water.copy_region` accepts `source` and `destination` in native cells, with `width` and `height` divisible by four. It transfers wet and dry areas together and clips rectangles crossing the selection border. Optional `transform` values `flip_x` and `flip_y` reflect the source along the selected axis. Omit `donorDirectory` to reuse the current map. A cross-map copy resolves material IDs in the destination and checks donor bytes again at commit.
 

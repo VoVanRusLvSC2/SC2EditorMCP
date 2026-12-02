@@ -5,6 +5,7 @@ import type {TerrainState} from './operations.js';
 import type {TerrainOperation} from './types.js';
 import {CARDINAL_RAMP_VERTICES,CARDINAL_RAMP_CELLS,RAMP_INSERTION_RADIUS,rampFrameOverlaps} from './rampProfile.js';
 import {MAX_NATIVE_CLIFF_LEVEL,nativeCliffSyncLevels,nativeCliffFineLevels,nativeCliffFineSyncLevels} from './cliffProfile.js';
+import {areaBounds, gridAreaRows} from './geometry.js';
 
 export interface NativeGeometryReport {walls:number;ramps:number;changedVertices:number;changedCells:number;profile:string;engineValidated:false}
 export interface NativeGeometryCoverage {vertices:ReadonlySet<number>;cells:ReadonlySet<number>}
@@ -105,12 +106,29 @@ export function editNativeGeometry(s:TerrainState,operation:Extract<TerrainOpera
  if(!['cliff.repair','ramp.repair'].includes(operation.op)&&!cells.size&&!ramps.length){const prepared=prepareNativeGeometryFoundation(s,0,requestedLevel);if(coverage&&prepared.changed)throw Error('LANDSCAPE_NATIVE_PREPARATION_REQUIRED');for(const v of prepared.vertices)dirty.add(v);}
  const touchesExisting=(minX:number,minY:number,maxX:number,maxY:number)=>ramps.some(r=>{const mid=r.frames.mid;return !mid||rampFrameOverlaps(mid.center,mid.up,mid.right,minX,minY,maxX,maxY);});
  if(operation.op==='cliff.paint'){
-  if(operation.area?.type!=='rectangle')throw new Error('NATIVE_CLIFF_REQUIRES_RECTANGLE');const a=operation.area,lo=integer(params.level,'level',0,MAX_NATIVE_CLIFF_LEVEL),cid=integer(params.cliffSet??0,'cliffSet',0,63),variation=integer(params.variation??0,'variation',0,3);if(!s.descriptor.cliffSets.some(c=>Number(c.i)===cid))throw new Error('NATIVE_CLIFF_SET_UNAVAILABLE');for(const n of [a.minX,a.minY,a.maxX,a.maxY])if(!Number.isInteger(n)||n%2)throw new Error('NATIVE_CLIFF_REQUIRES_TWO_CELL_GRID');if(a.minX<2||a.minY<2||a.maxX>p.w-2||a.maxY>p.h-2)throw new Error('NATIVE_CLIFF_REQUIRES_TWO_CELL_MARGIN');if(touchesExisting(a.minX-2,a.minY-2,a.maxX+2,a.maxY+2))throw new Error('NATIVE_CLIFF_TOUCHES_EXISTING_RAMP');
-  for(let y=a.minY;y<=a.maxY;y++)for(let x=a.minX;x<=a.maxX;x++)setVertex(x,y,standard,offsetFor(lo),lo);
+  if (!operation.area) throw Error('NATIVE_CLIFF_AREA_REQUIRED');
+  const area = operation.area, bounds = areaBounds(area);
+  const lo = integer(params.level, 'level', 0, MAX_NATIVE_CLIFF_LEVEL);
+  const cid = integer(params.cliffSet ?? 0, 'cliffSet', 0, 63);
+  const variation = integer(params.variation ?? 0, 'variation', 0, 3);
+  if (!s.descriptor.cliffSets.some(c => Number(c.i) === cid)) throw Error('NATIVE_CLIFF_SET_UNAVAILABLE');
+  if (bounds.minX < 2 || bounds.minY < 2 || bounds.maxX > p.w - 2 || bounds.maxY > p.h - 2)
+    throw Error('NATIVE_CLIFF_REQUIRES_TWO_CELL_MARGIN');
+  if (area.type === 'rectangle' && [area.minX, area.minY, area.maxX, area.maxY].some(n => n % 2 !== 0))
+    throw Error('NATIVE_CLIFF_REQUIRES_TWO_CELL_GRID');
+  const rows = area.type === 'rectangle' ? [area] : gridAreaRows(area, 2);
+  if (!rows.length) throw Error('NATIVE_CLIFF_AREA_EMPTY_ON_GRID');
+  if (rows.some(a => touchesExisting(a.minX - 2, a.minY - 2, a.maxX + 2, a.maxY + 2)))
+    throw Error('NATIVE_CLIFF_TOUCHES_EXISTING_RAMP');
+  for (const a of rows)
+    for (let y = a.minY; y <= a.maxY; y++) for (let x = a.minX; x <= a.maxX; x++)
+      setVertex(x, y, standard, offsetFor(lo), lo);
   // The synchronization halo closes joins; it must not flatten authored hills
   // outside the requested stroke while registering the affected vertices.
-  for(let y=a.minY-2;y<=a.maxY+2;y++)for(let x=a.minX-2;x<=a.maxX+2;x++){const l=level(x,y),base=b.readUInt16LE(at(x,y))*s.descriptor.quantizeScale-s.descriptor.quantizeBias;setVertex(x,y,base,adjustment(x,y),l);}
-  for(let y=a.minY-2;y<a.maxY+2;y+=2)for(let x=a.minX-2;x<a.maxX+2;x+=2){const i=y/2*(p.w/2)+x/2,old=cells.get(i);cells.set(i,{index:i,flags:old?.flags??0,cliffSetIndex:cid,variation,attributes:old?.attributes});dirtyCells.add(i);}
+  for (const a of rows) {
+    for(let y=a.minY-2;y<=a.maxY+2;y++)for(let x=a.minX-2;x<=a.maxX+2;x++){const l=level(x,y),base=b.readUInt16LE(at(x,y))*s.descriptor.quantizeScale-s.descriptor.quantizeBias;setVertex(x,y,base,adjustment(x,y),l);}
+    for(let y=a.minY-2;y<a.maxY+2;y+=2)for(let x=a.minX-2;x<a.maxX+2;x+=2){const i=y/2*(p.w/2)+x/2,old=cells.get(i);cells.set(i,{index:i,flags:old?.flags??0,cliffSetIndex:cid,variation,attributes:old?.attributes});dirtyCells.add(i);}
+  }
  }else if(operation.op==='cliff.repair'){
   if(operation.area?.type!=='rectangle')throw Error('NATIVE_CLIFF_REQUIRES_RECTANGLE');
   const a=operation.area;

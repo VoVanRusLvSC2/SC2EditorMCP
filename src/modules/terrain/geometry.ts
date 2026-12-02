@@ -118,6 +118,22 @@ export function areaBounds(area: TerrainArea) {
     maxY: Math.max(...area.points.map((p) => p.y)) + r,
   };
 }
+/** Select native grid tiles by their centers and coalesce consecutive tiles on each row. */
+export function gridAreaRows(area: TerrainArea, size: number) {
+  const bounds = areaBounds(area);
+  const rows: Extract<TerrainArea, { type: "rectangle" }>[] = [];
+  const firstX = Math.floor(bounds.minX / size) * size;
+  const firstY = Math.floor(bounds.minY / size) * size;
+  for (let y = firstY; y < bounds.maxY; y += size) {
+    for (let x = firstX; x < bounds.maxX; x += size) {
+      if (areaDistance(area, { x: x + size / 2, y: y + size / 2 }) < 0) continue;
+      const last = rows.at(-1);
+      if (last?.minY === y && last.maxX === x) last.maxX = x + size;
+      else rows.push({ type: "rectangle", minX: x, minY: y, maxX: x + size, maxY: y + size });
+    }
+  }
+  return rows;
+}
 function hash(x: number, y: number, seed: number): number {
   let v = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + seed) | 0;
   v = Math.imul(v ^ (v >>> 13), 1274126177);

@@ -151,7 +151,7 @@ export type TerrainOperation =
     }
   | {
       op: "water.create";
-      area: Extract<TerrainArea, { type: "rectangle" }>;
+      area: TerrainArea;
       sourceIndex?: number;
       template?: string;
     }

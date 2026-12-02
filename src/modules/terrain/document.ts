@@ -584,6 +584,40 @@ export class WaterEntries {
     header.writeUInt32LE(rows.length, 8);
     return Buffer.concat([header, ...rows]);
   }
+  /** Append disjoint rows from the four-cell shape raster in one table write. */
+  createGridRows(areas: readonly WaterRectangle[], sourceIndex: number, template?: string) {
+    if (!this.coverageKnown) throw new Error("WATER_BODY_WRITER_UNAVAILABLE: unsupported native body or flat table profile");
+    if (!template && (!Number.isInteger(sourceIndex) || sourceIndex < 0 || sourceIndex >= this.count))
+      throw new Error("WATER_INDEX_OUT_OF_RANGE");
+    if (!areas.length) throw new Error("WATER_AREA_EMPTY_ON_GRID");
+    if (this.count + areas.length > 100000) throw new Error("WATER_ENTRY_LIMIT");
+    const minX = areas.reduce((min, row) => Math.min(min, row.minX), Infinity);
+    const maxX = areas.reduce((max, row) => Math.max(max, row.maxX), -Infinity);
+    const byY = new Map<number, WaterRectangle[]>();
+    for (const row of areas) {
+      const line = byY.get(row.minY) ?? [];
+      line.push(row);
+      byY.set(row.minY, line);
+    }
+    const minY = areas[0].minY, maxY = areas[areas.length - 1].maxY;
+    for (const { area } of this.list().entries) {
+      if (!area || area.maxX <= minX || area.minX >= maxX) continue;
+      for (let y = Math.max(minY, area.minY); y < Math.min(maxY, area.maxY); y += WATER_CELL_SIZE) {
+        if (byY.get(y)?.some(row => waterIntersection(row, area)))
+          throw new Error("WATER_RECTANGLE_OVERLAP: ambiguous overlapping liquid assignments");
+      }
+    }
+    const prototype = template ? Buffer.alloc(56) : this.bytes.subarray(32 + sourceIndex * 56, 88 + sourceIndex * 56);
+    if (template) prototype.write(waterName(template), 0, "utf8");
+    const rows = areas.map(area => {
+      const row = Buffer.from(prototype);
+      [area.minX, area.minY, area.maxX, area.maxY].forEach((value, i) => row.writeFloatLE(value, 40 + i * 4));
+      return row;
+    });
+    const header = Buffer.from(this.bytes.subarray(0, 32));
+    header.writeUInt32LE(this.count + rows.length, 8);
+    return Buffer.concat([header, this.bytes.subarray(32), ...rows]);
+  }
   edit(kind: "create" | "update" | "remove", index: number, area?: Extract<TerrainArea, { type: "rectangle" }>, template?: string): Buffer {
     if (!this.coverageKnown) throw new Error("WATER_BODY_WRITER_UNAVAILABLE: unsupported native body or flat table profile");
     if (!Number.isInteger(index) || index < 0 || (kind !== "create" || !template) && index >= this.count)
