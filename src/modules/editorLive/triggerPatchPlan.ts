@@ -159,10 +159,10 @@ export const section = (s: Step): string =>
 export const isTriggerDurationSet = (command: string) =>
   command === "set_wait" || command === "set_periodic";
 export const isTriggerPatchNoOp = (status: string) =>
-  status === "unchanged" || status === "already_current";
+  status === "unchanged" || status === "already_current" || status === "already_applied";
 export function supportsTriggerGroupHistory(step: Step) {
   return step.command === "append_condition" ||
-    step.command === "edit" ||
+    step.command === "edit" || step.command === "move" ||
     isTriggerDurationSet(step.command) ||
     (step.command === "append_event" && step.args.event !== "periodic") ||
     (step.command === "append_action" && step.args.action !== "wait") ||

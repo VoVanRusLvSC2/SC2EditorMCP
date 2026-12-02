@@ -89,7 +89,7 @@ static bool TriggerPatchHistoryLabel(const std::wstring &suffix) {
   return suffix == L"New Function" || suffix == L"Modify Elements" ||
          suffix == L"New Condition" || suffix == L"New Event" ||
          suffix == L"New Action" || suffix == L"Modify Parameters" ||
-         suffix == L"Move Elements" || suffix == L"Remove Elements";
+         suffix == L"Move Elements" || suffix == L"Remove Elements" || suffix == L"Paste Elements";
 }
 
 static bool TriggerPatchHistoryMenuEnabled(HWND root, const std::wstring &label) {

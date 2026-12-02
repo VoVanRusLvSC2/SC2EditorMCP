@@ -1533,6 +1533,7 @@ export class LiveTriggers {
               phase: z.string(),
               clipboardRestored: z.boolean(),
               nativeTreeVerified: z.boolean(),
+              singlePaste: z.boolean().optional(),
             })
             .parse(receipt);
           const current = await this.window(target, w);
@@ -1557,6 +1558,7 @@ export class LiveTriggers {
             itemIndex: args.itemIndex,
             nativeTreeVerified: verified,
             clipboardRestored: nativeReceipt.clipboardRestored,
+            ...(nativeReceipt.singlePaste && { singlePaste: true }),
             phase: nativeReceipt.phase,
             detailFingerprint: actual.fingerprint,
             copiesCreated: 0,

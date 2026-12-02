@@ -216,6 +216,8 @@ static bool TriggerRestoreClipboard(TriggerTransferState *state) {
 }
 static void TriggerTransferDone(LiveDataRequest *b, const wchar_t *phase, bool verified) {
   auto state = triggerTransfer;
+  const bool singlePaste = verified && std::wstring(phase) == L"pasted" &&
+      !state->manual && state->phase == L"paste" && state->pasteBefore == state->original;
   const bool restored = TriggerRestoreClipboard(state);
   if (state->input)
     UnhookWindowsHookEx(state->input);
@@ -223,7 +225,8 @@ static void TriggerTransferDone(LiveDataRequest *b, const wchar_t *phase, bool v
   delete state;
   Result(b, L"{\"submitted\":true,\"phase\":" + Quote(phase) + L",\"nativeTreeVerified\":" +
                 std::wstring(verified ? L"true" : L"false") + L",\"clipboardRestored\":" +
-                std::wstring(restored ? L"true" : L"false") + L",\"retryMutation\":false}");
+                std::wstring(restored ? L"true" : L"false") + L",\"singlePaste\":" +
+                std::wstring(singlePaste ? L"true" : L"false") + L",\"retryMutation\":false}");
 }
 static void TriggerTransferPending(LiveDataRequest *b) {
   Result(b, L"{\"status\":\"pending\",\"phase\":" + Quote(triggerTransfer->phase) +

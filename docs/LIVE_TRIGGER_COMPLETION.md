@@ -66,6 +66,11 @@ complete the goal.
    Ctrl+Z restored both actions in their original order, and one Ctrl+Y
    restored the edited branch. The adjacent `Else` group and archive bytes
    matched their original state throughout.
+   A cross-branch patch moved a Wait from `Else` to `Then` and added one
+   action to `Else`. On 98745, the transfer restored the clipboard and used
+   one Paste Elements entry. One Ctrl+Z and one Ctrl+Y each verified the
+   two native entries. A move onto its current position contributed zero
+   entries. The saved archive was unchanged.
 5. **Concise authoring:** common complex systems use high-level commands which
    produce ordinary editable GUI, rather than requiring many low-level calls.
    Existing typed library creation/income recipes remain. Rich variable/function
