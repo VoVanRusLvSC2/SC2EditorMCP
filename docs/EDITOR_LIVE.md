@@ -440,6 +440,8 @@ open map. It returned `needs_validation` for their defaults. With
 `groupHistory=true`, one Ctrl+Z removed all three insertions and one Ctrl+Y
 restored all three, including Or inside And. The adapter verified three native
 history steps in each direction without saving or reopening the archive.
+The same grouped shortcuts also passed for a new function, condition, Comparison
+operator preset and numeric operand, including both native function entries.
 See [grouped keyboard history](LIVE_TRIGGER_PATCH.md#grouped-keyboard-history-for-condition-insertions).
 
 The same build set an Integer operand, listed compatible operator presets and

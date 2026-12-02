@@ -42,9 +42,11 @@ complete the goal.
    resume after acknowledged steps and can adopt a positively acknowledged append
    after proving its exact current insertion. Unknown commits/Saves never replay;
    generic unknown-operation resolution remains open. On 98745 a single Ctrl+Z
-   and a single Ctrl+Y were verified for a condition-only patch, including a
-   nested insertion. The adapter checks each original action against the recorded
-   graph. Grouped shortcuts for mixed commands remain open.
+   and a single Ctrl+Y were verified for nested condition insertion and for a
+   mixed patch containing a new function, an And, a Comparison preset and a
+   numeric value. The mixed patch ran five native entries in each direction and
+   retained a prior unsaved operand. The adapter checks each original action
+   against the recorded graph. Grouping further command kinds remains open.
 5. **Concise authoring:** common complex systems use high-level commands which
    produce ordinary editable GUI, rather than requiring many low-level calls.
    Existing typed library creation/income recipes remain. Rich variable/function

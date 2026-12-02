@@ -140,7 +140,16 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
     const bool isNew = created && std::none_of(rows.begin(), rows.end(),
         [&](const TriggerGraphRow &r) { return r.handle == created; });
     bool named = false;
+    std::wstring initialLabel;
     if (isNew && edit && Class(edit) == L"Edit") {
+      wchar_t text[512]{};
+      TVITEMW item{};
+      item.mask = TVIF_TEXT;
+      item.hItem = created;
+      item.pszText = text;
+      item.cchTextMax = std::size(text);
+      if (SendMessageW(tree, TVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&item)) &&
+          wcslen(text) < std::size(text) - 1) initialLabel = text;
       SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(name.c_str()));
       if (Text(edit) == name) {
         SendMessageW(tree, TVM_ENDEDITLABELNOW, FALSE, 0);
@@ -148,6 +157,7 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
       }
     }
     Result(b, L"{\"submitted\":true,\"nameSubmitted\":" + std::wstring(named ? L"true" : L"false") +
+                  L",\"initialLabel\":" + Quote(initialLabel) +
                   L",\"retryMutation\":false}");
     return;
   }

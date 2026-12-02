@@ -653,39 +653,41 @@ export class LiveTriggers {
       parent = trigger.handle;
     }
     if (!trigger) throw Error("LIVE_TRIGGER_PATH_NOT_FOUND");
-    z.object({ selectionRequested: z.literal(true) }).parse(
-      await this.desktop.command(w, 55, {
+    const select = async (handle: string) => {
+      z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(w, 55, {
         unit: "28",
-        field: trigger.handle,
+        field: handle,
         expected: left.fingerprint,
-      }),
-    );
-    let detail: Awaited<ReturnType<LiveTriggers["moduleTree"]>> | undefined;
+      }));
+    };
+    await select(trigger.handle);
     for (let i = 0; i < 30; i++) {
       try {
-        detail = await this.moduleTree(w, 134);
+        const detail = await this.moduleTree(w, 134);
+        const roots = detail.items.filter(
+          (item) => item.depth === 0 && label(item.text) === label(trigger.text),
+        );
+        const groups = roots.length === 1
+          ? detail.items.filter((item) => item.parent === roots[0].handle && item.text === groupName)
+          : [];
+        if (groups.length === 1) {
+          if (expectedDetailHash && detail.fingerprint !== expectedDetailHash)
+            throw Error("LIVE_TRIGGER_DETAIL_CHANGED");
+          const group = triggerItemAtPath(detail.items, groups[0], groupPath);
+          return { left, trigger, detail, group };
+        }
       } catch (error) {
         if (!String(error).includes("TREE_UNREADABLE_OR_TOO_LARGE")) throw error;
       }
-      if (
-        detail?.items.some((item) => item.depth === 0 && label(item.text) === label(trigger!.text))
-      )
-        break;
+      if (i === 5 && trigger.parent !== "0") {
+        // Undoing a declaration can leave a retained caret and a blank detail pane.
+        // Selecting its parent and then the original owner refreshes that native view.
+        await select(trigger.parent);
+        await select(trigger.handle);
+      }
       await this.pause(100);
     }
-    if (!detail) throw Error("LIVE_TRIGGER_ACTION_GROUP_NOT_FOUND");
-    const roots = detail.items.filter(
-      (item) => item.depth === 0 && label(item.text) === label(trigger!.text),
-    );
-    const groups =
-      roots.length === 1
-        ? detail.items.filter((item) => item.parent === roots[0].handle && item.text === groupName)
-        : [];
-    if (groups.length !== 1) throw Error("LIVE_TRIGGER_ACTION_GROUP_NOT_FOUND");
-    if (expectedDetailHash && detail.fingerprint !== expectedDetailHash)
-      throw Error("LIVE_TRIGGER_DETAIL_CHANGED");
-    const group = triggerItemAtPath(detail.items, groups[0], groupPath);
-    return { left, trigger, detail, group };
+    throw Error("LIVE_TRIGGER_ACTION_GROUP_NOT_FOUND");
   }
   async details(input: z.input<typeof triggerDetailsSchema>) {
     return this.run(async () => {

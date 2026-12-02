@@ -4,6 +4,7 @@ import * as z from "zod/v4";
 import { withEditorSequenceLease } from "./editorLease.js";
 import { WindowsMemoryDesktop } from "./memoryDesktop.js";
 import type { Graph } from "./triggerPatchGraph.js";
+import type { Args, Step } from "./triggerPatchPlan.js";
 import { triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 
 export const triggerPatchHistorySchema = triggerTargetSchema.extend({
@@ -12,13 +13,33 @@ export const triggerPatchHistorySchema = triggerTargetSchema.extend({
 
 const directionSchema = z.enum(["undo", "redo"]);
 const response = z.object({
-  status: z.enum(["tracking", "armed", "inactive", "submitted"]),
+  status: z.enum(["tracking", "armed", "inactive", "submitted", "checked"]),
   action: directionSchema.optional(),
 });
 type Direction = z.infer<typeof directionSchema>;
 type Target = z.infer<typeof triggerTargetSchema>;
 type Snapshot = Awaited<ReturnType<LiveTriggers["snapshot"]>>;
 const fingerprint = (graph: Graph) => createHash("sha256").update(JSON.stringify(graph)).digest("hex");
+const creation = z.object({ initialLabel: z.string().min(1).max(511), rootIndex: z.number().int().nonnegative() });
+type HistoryLabel = "New Function" | "Modify Elements" | "New Condition" | "Modify Parameters";
+
+/** Functions have separate native create and name history entries. */
+function nativeTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<{label: HistoryLabel; graph: Graph}> {
+  if (step.command === "append_condition" && receipt.createdCondition === true && receipt.nativeTreeVerified === true)
+    return [{ label: "New Condition", graph: after }];
+  if (step.command === "bind" && receipt.nativeBindingVerified === true && receipt.parameterGraphVerified === true)
+    return [{ label: "Modify Parameters", graph: after }];
+  if (step.command === "new_declaration" && step.args.kind === "function" && receipt.nativeTreeVerified === true) {
+    const { initialLabel, rootIndex } = creation.parse(receipt.nativeCreation);
+    const row = after.root[rootIndex];
+    if (!row || row.text !== step.args.name || after.root.length !== before.root.length + 1)
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_FUNCTION_CREATION_UNCONFIRMED");
+    if (initialLabel === row.text) return [{ label: "New Function", graph: after }];
+    const root = after.root.map((item, index) => index === rootIndex ? { ...item, text: initialLabel } : item);
+    return [{ label: "New Function", graph: { ...before, root } }, { label: "Modify Elements", graph: after }];
+  }
+  throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
+}
 
 interface Binding {
   id: string;
@@ -27,6 +48,8 @@ interface Binding {
   sha256: string;
   paths: string[];
   states: string[];
+  labels: HistoryLabel[];
+  recorded: number;
   cursor: number;
   status: "tracking" | "armed" | "moving" | "inactive";
   stopping?: boolean;
@@ -44,16 +67,16 @@ export class TriggerPatchHistory {
   constructor(private readonly triggers: LiveTriggers,
     private readonly run: <T>(fn: () => Promise<T>) => Promise<T>) {}
 
-  private async command(binding: Binding, field: string, value = "") {
+  private async command(binding: Binding, field: string, value = "", label?: HistoryLabel) {
     return response.parse(await this.desktop.command(binding.window, 113, {
-      field, token: binding.id, value,
+      field, token: binding.id, value, unit: label,
     }));
   }
 
   async begin(id: string, target: Target, paths: string[], before: Snapshot) {
     const binding: Binding = {
       id, target, paths, window: before.window, sha256: before.sha256,
-      states: [fingerprint(before.graph)], cursor: 0, status: "tracking",
+      states: [fingerprint(before.graph)], labels: [], recorded: 0, cursor: 0, status: "tracking",
     };
     this.binding = binding;
     try {
@@ -65,16 +88,24 @@ export class TriggerPatchHistory {
     }
   }
 
-  async record(id: string, graph: Graph, insertionVerified: boolean) {
+  async record(id: string, step: Step, before: Graph, after: Graph, receipt: Args) {
     const binding = this.binding;
     if (binding?.id !== id || binding.status !== "tracking") return;
     try {
-      const state = fingerprint(graph);
-      if (!insertionVerified || binding.states.includes(state) ||
-          (await this.command(binding, "poll")).status !== "tracking")
-        throw Error("LIVE_TRIGGER_PATCH_HISTORY_INSERTION_UNCONFIRMED");
-      binding.states.push(state);
-      binding.cursor++;
+      const transitions = nativeTransitions(step, before, after, receipt);
+      const latest = transitions[transitions.length - 1];
+      if (fingerprint(before) !== binding.states[binding.cursor] ||
+          (await this.command(binding, "poll")).status !== "tracking" ||
+          (await this.command(binding, "check", "undo", latest.label)).status !== "checked")
+        throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
+      for (const { graph, label } of transitions) {
+        const state = fingerprint(graph);
+        if (state === binding.states[binding.cursor]) throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAPH_UNCHANGED");
+        binding.labels.push(label);
+        binding.states.push(state);
+        binding.cursor++;
+      }
+      binding.recorded++;
     } catch (error) {
       await this.disable(binding, String(error));
     }
@@ -85,7 +116,7 @@ export class TriggerPatchHistory {
     if (binding?.id !== id) return;
     if (binding.status === "tracking") {
       try {
-        if (binding.cursor !== count) throw Error("LIVE_TRIGGER_PATCH_HISTORY_INCOMPLETE");
+        if (binding.recorded !== count) throw Error("LIVE_TRIGGER_PATCH_HISTORY_INCOMPLETE");
         await this.arm(binding);
         this.schedule(binding);
       } catch (error) {
@@ -96,7 +127,9 @@ export class TriggerPatchHistory {
   }
 
   private async arm(binding: Binding) {
-    if ((await this.command(binding, "arm", binding.cursor ? "undo" : "redo")).status !== "armed")
+    const direction = binding.cursor ? "undo" : "redo";
+    const label = binding.labels[binding.cursor ? binding.cursor - 1 : 0];
+    if ((await this.command(binding, "arm", direction, label)).status !== "armed")
       throw Error("LIVE_TRIGGER_PATCH_HISTORY_ARM_UNCONFIRMED");
     binding.status = "armed";
   }
@@ -104,7 +137,7 @@ export class TriggerPatchHistory {
   private status(binding: Binding) {
     return {
       status: binding.status, patchId: binding.id, triggerWindowId: binding.window.windowId,
-      cursor: binding.cursor, total: binding.states.length - 1,
+      cursor: binding.cursor, total: binding.labels.length,
       ...(binding.last && { last: binding.last }), ...(binding.error && { error: binding.error }),
     };
   }
@@ -139,7 +172,8 @@ export class TriggerPatchHistory {
         while (binding.cursor !== destination) {
           if (binding.stopping) throw Error("LIVE_TRIGGER_PATCH_HISTORY_STOPPED");
           const next = binding.cursor + (direction === "undo" ? -1 : 1);
-          if ((await this.command(binding, "step", direction)).status !== "submitted")
+          const label = binding.labels[Math.min(binding.cursor, next)];
+          if ((await this.command(binding, "step", direction, label)).status !== "submitted")
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_STEP_UNCONFIRMED");
           // A read may settle one GUI update. Never submit the native command again.
           if (!await this.observe(binding, next)) {

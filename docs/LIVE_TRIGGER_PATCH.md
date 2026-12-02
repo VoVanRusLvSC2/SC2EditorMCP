@@ -78,12 +78,30 @@ and remain unvalidated. Each original handler still owns its native history entr
 
 ## Grouped keyboard history for condition insertions
 
-Set `groupHistory=true` on a patch made entirely of `append_condition` commands
-with `saveOnComplete=false`. Once `groupedHistory.status` is `armed`, use Ctrl+Z
-in the Trigger Editor for the whole patch and Ctrl+Y to restore it. The adapter
-steps the original Editor's history, verifying the watched graph after each
-native action. A group can include conditions in multiple existing branches.
+Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
+`append_condition`, `new_declaration kind=function`, and `bind` for preset or
+numeric values using the parameter's current type. The same patch can mix these
+commands and target more than one existing branch. Once `groupedHistory.status`
+is `armed`, use Ctrl+Z in the Trigger Editor for the whole patch and Ctrl+Y to
+restore it. The adapter verifies the watched graph after every native action.
+A named function uses two history entries, creation and naming. The history
+cursor counts native entries, while `patch.completed` counts script lines.
 `live.trigger.patch_history` reports the verified cursor and last result.
+
+```text
+live trigger.patch archive=Current.SC2Map windowId=123 path="MAIN/Start" groupHistory=true <<EDITS
+new_declaration path=FUNCTIONS kind=function name=ComputeReward
+append_condition conditionName=And category=Logic useDefaults=true
+bind section=conditions itemIndex=1 parameterIndex=2 source=preset name="=="
+bind section=conditions itemIndex=1 parameterIndex=1 source=value value=37
+EDITS
+```
+
+This example expects an existing numeric Comparison at condition index 1. On
+98745, one Ctrl+Z removed the new function and And, restored the Comparison's
+operator and left operand, and preserved a prior unsaved right operand. One
+Ctrl+Y restored all four commands in the same open document. Each shortcut
+verified five native history entries.
 
 The binding lives in the same MCP session and document. Other editor input or
 an intervening command can release it. Keep focus in the Trigger Editor's tree

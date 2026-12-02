@@ -285,13 +285,12 @@ export class LiveTriggerPatches {
           if (index === undefined) throw Error("LIVE_TRIGGER_PATCH_INSERT_INDEX_UNCONFIRMED");
           this.rememberAlias(r, step, args, index);
         }
+        const prior = r.graph;
         r.graph = after.graph;
         r.next++;
         r.inflight = undefined;
         await this.checkpoint(r, w);
-        if (groupHistory) await this.patchHistory.record(r.id, r.graph,
-          receipt.status === "needs_parameters" && receipt.createdCondition === true &&
-          receipt.nativeTreeVerified === true);
+        if (groupHistory) await this.patchHistory.record(r.id, step, prior, r.graph, receipt);
       }
       if (r.validation.length) {
         r.status = "needs_validation";

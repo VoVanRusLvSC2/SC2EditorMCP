@@ -1,4 +1,4 @@
-// Track a Trigger Editor patch from before its first native insertion.
+// Track a Trigger Editor patch from before its first native edit.
 struct TriggerPatchHistoryLease {
   HWND root = nullptr;
   std::wstring title, token;
@@ -85,13 +85,30 @@ static void ObserveTriggerPatchHistoryOperation(const LiveDataRequest *request) 
   lease.invalid = L"operation_" + std::to_wstring(op);
 }
 
+static bool TriggerPatchHistoryLabel(const std::wstring &suffix) {
+  return suffix == L"New Function" || suffix == L"Modify Elements" ||
+         suffix == L"New Condition" || suffix == L"Modify Parameters";
+}
+
+static bool TriggerPatchHistoryMenuEnabled(HWND root, const std::wstring &label) {
+  HMENU menu = GetMenu(root);
+  SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
+  const auto command = Command(root, menu, label);
+  if (!command.id) return false;
+  const UINT state = GetMenuState(command.menu, command.position, MF_BYPOSITION);
+  return state != UINT(-1) && !(state & (MF_DISABLED | MF_GRAYED));
+}
+
 static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool currentEditor) {
   const std::wstring action = request->field, token = request->token, value = request->value;
+  const std::wstring suffix = request->unit;
+  const bool needsLabel = action == L"check" || action == L"arm" || action == L"step";
   const auto title = PlacementTitle(Text(root));
   auto &lease = triggerPatchHistory;
   if (!currentEditor || request->pid != GetCurrentProcessId() || token.size() != 36 ||
       title.rfind(L"Triggers - [", 0) != 0 || !IsWindow(root) ||
-      title != PlacementTitle(request->title) || request->unit[0] || request->expected[0]) {
+      title != PlacementTitle(request->title) || request->expected[0] ||
+      (needsLabel ? !TriggerPatchHistoryLabel(suffix) : !suffix.empty())) {
     Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_CONTEXT_CHANGED");
     return;
   }
@@ -135,7 +152,19 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
     Fail(request, code.c_str());
     return;
   }
-  if (action == L"arm" && (value == L"undo" || value == L"redo")) {
+  const bool directionValid = value == L"undo" || value == L"redo";
+  const auto historyLabel = (value == L"undo" ? L"Undo " : L"Redo ") + suffix;
+  if (action == L"check" && directionValid && IsWindowEnabled(root) && !TriggerPendingUserInput(root)) {
+    if (!TriggerPatchHistoryMenuEnabled(root, historyLabel)) {
+      Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");
+      return;
+    }
+    Result(request, L"{\"status\":\"checked\"}");
+  } else if (action == L"arm" && directionValid) {
+    if (!IsWindowEnabled(root) || TriggerPendingUserInput(root) || !TriggerPatchHistoryMenuEnabled(root, historyLabel)) {
+      Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");
+      return;
+    }
     lease.armed = true;
     lease.moving = false;
     lease.queued = 0;
@@ -154,8 +183,7 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
              !TriggerPendingUserInput(root) && !GetCapture() &&
              value == (lease.direction == 'Z' ? L"undo" : L"redo")) {
     lease.dispatched = true;
-    const auto label = lease.direction == 'Z' ? L"Undo New Condition" : L"Redo New Condition";
-    bool submitted = Invoke(root, label);
+    bool submitted = Invoke(root, historyLabel.c_str());
     lease.dispatched = false;
     if (!submitted) {
       Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");

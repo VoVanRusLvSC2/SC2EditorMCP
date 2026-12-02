@@ -184,7 +184,7 @@ export class EditorLiveWorkspace {
         scope:
           "Journalled compact native command sequences with one process lease; same-file Save only without pending validation",
         atomicUndo: false,
-        groupedShortcuts: "Opt-in, unsaved native condition insertions in the active MCP session",
+        groupedShortcuts: "Opt-in, unsaved condition insertions, function creation, and preset or numeric parameter bindings in the active MCP session",
         inflightReplay: false,
       },
       ui: this.ui.capabilities(),

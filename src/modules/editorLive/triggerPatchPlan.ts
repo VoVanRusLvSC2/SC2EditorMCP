@@ -156,6 +156,12 @@ export const section = (s: Step): string =>
   (s.args.section ??
     commands[s.command].append ??
     (s.command === "set_periodic" ? "events" : "actions")) as string;
+export function supportsTriggerGroupHistory(step: Step) {
+  return step.command === "append_condition" ||
+    (step.command === "new_declaration" && step.args.kind === "function") ||
+    (step.command === "bind" && step.args.type === undefined &&
+      (step.args.source === "preset" || (step.args.source === "value" && typeof step.args.value === "number")));
+}
 const owner = (s: Step) =>
   commands[s.command].owner || ["local", "parameter", "return_type"].includes(String(s.args.view));
 
@@ -244,7 +250,7 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
     steps.push(step);
   }
   if (paths.size > 16) throw Error("LIVE_TRIGGER_PATCH_OWNER_BOUND");
-  if (a.groupHistory && (a.saveOnComplete || steps.some((step) => step.command !== "append_condition")))
-    throw Error("LIVE_TRIGGER_PATCH_GROUP_HISTORY_REQUIRES_UNSAVED_CONDITION_INSERTIONS");
+  if (a.groupHistory && (a.saveOnComplete || steps.some((step) => !supportsTriggerGroupHistory(step))))
+    throw Error("LIVE_TRIGGER_PATCH_GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS");
   return { steps, paths: [...paths].sort(), future: [...future] };
 }

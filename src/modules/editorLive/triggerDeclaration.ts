@@ -579,7 +579,7 @@ export async function newDeclaration(
   let submitted = false;
   try {
     submitted = true; // An exception may lose the original command's reply.
-    const ack = z.object({ submitted: z.literal(true), nameSubmitted: z.boolean() }).parse(
+    const ack = z.object({ submitted: z.literal(true), nameSubmitted: z.boolean(), initialLabel: z.string().optional() }).parse(
       await c.desktop.command(c.window, 69, {
         unit: parent.handle,
         field: "create",
@@ -608,6 +608,9 @@ export async function newDeclaration(
       kind: a.kind,
       name: a.name,
       nativeTreeVerified: !!verified,
+      ...(verified && ack.initialLabel && {
+        nativeCreation: { initialLabel: ack.initialLabel, rootIndex: after.items.indexOf(added) },
+      }),
       treeFingerprint: after.fingerprint,
       ...flags,
     };

@@ -67,10 +67,17 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   const script = String(block.args.script);
   assert.equal(compileTriggerPatch({ ...base, groupHistory: true, script }).steps.length, 1);
   assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true, script, saveOnComplete: true }),
-    /GROUP_HISTORY_REQUIRES_UNSAVED_CONDITION_INSERTIONS/);
+    /GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS/);
   assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true,
     script: script + "\nappend_action action=wait seconds=1" }),
-    /GROUP_HISTORY_REQUIRES_UNSAVED_CONDITION_INSERTIONS/);
+    /GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS/);
+  const mixed = compileTriggerPatch({ ...base, groupHistory: true, script: [
+    "new_declaration path=FUNCTIONS kind=function name=Mixed",
+    script,
+    "bind section=conditions itemIndex=1 parameterIndex=2 source=preset name=Equal",
+    "bind section=conditions itemIndex=1 parameterIndex=1 source=value value=37",
+  ].join("\n") });
+  assert.equal(mixed.steps.length, 4);
 });
 
 test("insertion adoption requires an exact finite duration and retained native flags", () => {
