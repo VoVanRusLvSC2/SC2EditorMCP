@@ -24,6 +24,8 @@ import { campaignLandscapeEnabled, loadCampaignLandscape } from "./missionLandsc
 import { compileWorldSurface } from "./surface.js";
 import { railClearWidth, railDistance } from "./railways.js";
 import { interchangeActor, railInterchangeScene } from "./railInterchanges.js";
+import { verifyRailDistrict } from "./railDistrictVerification.js";
+import { interceptionAccess } from "./interceptionAccess.js";
 import { railTrafficTriggers } from "./railTraffic.js";
 import { tarsonisForwardPosts, tarsonisRailTerminals } from "./tarsonisDressing.js";
 import { farmBed } from "./agriaPlanting.js";
@@ -62,10 +64,10 @@ import { roadsideAisles } from "./roadside.js";
 import { planCanyonLava } from "./redstoneLava.js";
 import { placeRegionalBaseScenes } from "./regionalBaseScenes.js";
 import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkings } from "./regionalYards.js";
-import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, templeAssaultTriggers, worldTriggers, type TempleAssaultBinding } from "./gameplay.js";
+import { freightDispatchMission, assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, templeAssaultTriggers, worldTriggers, type TempleAssaultBinding } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 183;
+const generatorVersion = 185;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -440,6 +442,7 @@ export class WorldWorkspace {
       })),
       routes: layout.routes,
       ...(layout.railways ? { railways: layout.railways.map(({ id, knots, length }) => ({ id, knots, length })) } : {}),
+      ...(layout.railways?.some(rail => rail.interception) ? {interceptions:interceptionAccess(layout,spec.starts[0])} : {}),
       ...(spec.stages ? { stages: spec.stages } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
       ...(layout.regionalMassif ? { regionalMassif: layout.regionalMassif } : {}),
@@ -765,9 +768,11 @@ export class WorldWorkspace {
       const garrisonDefenders = new Map<string, { objectId: number; catalogId: string; position: Point2 }[]>();
       let regionalHeadquarters: number | undefined;
       const regionalMission = !!surface.defense && spec.zones[0].tileSet !== "MarSara";
+      const commander = (base:string) => spec.zones.find(zone=>zone.id===base)?.commander;
+      const terranOwner = (base:string) => commander(base)==="opponent" ? 2 : Math.max(1,spec.starts.indexOf(base)+1);
       for (const b of surface.defense?.bases ?? []) {
         const terran = b.faction === "terran";
-        const owner = terran ? Math.max(1, spec.starts.indexOf(b.id) + 1) :
+        const owner = terran ? terranOwner(b.id) :
           regionalMission ? 15 : starts.length + 1;
         const townHall = addGroundUnit(b.townHall, owner, b.center);
         if (terran && owner === 1 && spec.zones[0].tileSet !== "MarSara" &&
@@ -819,7 +824,7 @@ export class WorldWorkspace {
         const position = post.choices.find(({ anchor, guard }) =>
           isDryPad(anchor, terran ? 1.65 : .85) && guard.every(p => isDryPad(p, .85)));
         if (!position) continue;
-        const owner = terran ? Math.max(1, spec.starts.indexOf(post.base) + 1) : 15;
+        const owner = terran ? terranOwner(post.base) : 15;
         const squad = [
           { catalogId: terran ? "Bunker" : "Roach", position: position.anchor, radius: terran ? 2.3 : 1.35 },
           ...position.guard.map(p => ({ catalogId: terran ? "Marine" : "Zergling", position: p, radius: 1.1 })),
@@ -829,6 +834,24 @@ export class WorldWorkspace {
           return { catalogId, position: at, id: addGroundUnit(catalogId, owner, at) };
         });
         tarsonisPosts.push({ base: post.base, faction: post.faction, owner, gate: position.gate, units });
+      }
+      if (spec.districtDrainage) {
+        const base=surface.defense!.bases.find(b=>b.id===spec.starts[0])!;
+        const yard=base.gates[0].landing;
+        const spaces=[];
+        for (let dy=-13;dy<=13;dy+=2) for (let dx=-13;dx<=13;dx+=2)
+          spaces.push({x:yard.x+dx,y:yard.y+dy});
+        spaces.sort((a,b)=>Math.hypot(a.x-yard.x,a.y-yard.y)-Math.hypot(b.x-yard.x,b.y-yard.y));
+        for (const catalogId of ["Diamondback","Marine","Marine","Marine"]) {
+          const radius=catalogId==="Diamondback" ? 1.65 : .85;
+          const spot=spaces.find(p=>insidePlayableBounds(spec.playableBounds,p) && (state.heights.sample(p).mask & 255)===1 &&
+              state.heights.sample(p).slope<.26 && riverDepth(p.x,p.y,structures)<.05 &&
+              !((state.visibility?.raw(Math.floor(p.x),Math.floor(p.y)) ?? 0) & 5) &&
+              defenseReserved.every(q=>Math.hypot(p.x-q.x,p.y-q.y)>q.radius+radius+.5));
+          if (!spot) throw Error("WORLD_DISTRICT_STARTING_FORCE_CLEARANCE");
+          roster.push(addGroundUnit(catalogId,1,spot));
+          defenseReserved.push({...spot,radius});
+        }
       }
       const measurements = new ModelMeasurements(copy, providers.casc);
       const palette = new DecorPalette(browse, measurements, undefined, true);
@@ -1051,15 +1074,15 @@ export class WorldWorkspace {
       await fs.writeFile(manifest, componentListWithObjects(await fs.readFile(manifest, "utf8")));
       finishStage("decoration");
       const settings = new SettingsWorkspace(copy);
-      const computer = surface.defense && !regionalMission || jungleUnits.some(unit => unit.owner === 2);
+      const computer = !!spec.districtDrainage || surface.defense && !regionalMission || jungleUnits.some(unit => unit.owner === 2);
       const operations: SettingsOperation[] = [
         { op: "player.slots", count: starts.length + Number(computer), disableComputerPlayers: false },
         { op: "starts.register", objectIds: starts },
-        ...(computer ? [{op:"player.set" as const,playerId:starts.length+1,patch:{control:"Computer" as const}}] : []),
+        ...(computer ? [{op:"player.set" as const,playerId:starts.length+1,patch:{control:"Computer" as const,...(spec.districtDrainage ? {color:1} : {})}}] : []),
         ...starts.map((id, i) => ({
           op: "player.set" as const,
           playerId: i + 1,
-          patch: { startLocation: id },
+          patch: { startLocation: id, ...(spec.districtDrainage ? {color:2} : {}) },
         })),
       ];
       const settingsPlan = await settings.plan({ operations });
@@ -1075,6 +1098,8 @@ export class WorldWorkspace {
           ? templeAssaultTriggers(templeAssault)
           : stages
           ? stageTriggers(roster[0], stages)
+          : spec.districtDrainage && regionalHeadquarters
+            ? freightDispatchMission(regionalHeadquarters,interceptionAccess(layout,spec.starts[0]))
           : regionalHeadquarters && goal
             ? campaignSiteObjective(1, goal, regionalHeadquarters, relays)
             : worldTriggers(spec.mode, roster, goal)),
@@ -1122,12 +1147,15 @@ export class WorldWorkspace {
         throw Error("WORLD_PLAN_INPUTS_CHANGED");
       if (!("verification" in packed) || !packed.verification.reopened)
         throw Error("WORLD_PACK_VERIFICATION_FAILED");
+      const districtVerification = spec.districtDrainage
+        ? await verifyRailDistrict(archive,spec.districtDrainage,structures.dryCuts?.length ?? 0) : undefined;
       const revision = digest(await fs.readFile(archive));
       finishStage("revalidate");
       const receipt = {
         planId,
         revision,
         archive: this.key(archive),
+        ...(districtVerification ? {districtVerification} : {}),
         mode: spec.mode,
         ...(spec.playableBounds ? { playableBounds: spec.playableBounds } : {}),
         minimap,
@@ -1135,6 +1163,7 @@ export class WorldWorkspace {
           bank.layers.filter(layer => layer.maskWeight > 0).map(layer => layer.id)))].sort() : surface.paintedTextures,
         ...(stages ? { missionStages: stages } : {}),
         geometrySha256: geometrySha(surface.files),
+        ...(layout.railways?.some(rail => rail.interception) ? {interceptions:interceptionAccess(layout,spec.starts[0])} : {}),
         ...(layout.interchanges ? { railInterchanges: layout.interchanges,
           tarsonisQuarters: { lots: decoration.tarsonisQuarters, banks: decoration.tarsonisBanks,
             blocks: decoration.tarsonisBlocks, pools: structures.pools.map(({ x, y, outline, channelPoints }) =>

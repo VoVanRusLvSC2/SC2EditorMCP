@@ -6,7 +6,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { ProjectTestWorkspace } from "../testing/workspace.js";
 import { intentSeed, worldIntent } from "./intent.js";
-import { worldSpec } from "./plan.js";
+import { worldPlanInput } from "./plan.js";
 import type { WorldWorkspace } from "./workspace.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
 import { currentRouteSchema, planCurrentRoute } from "./currentRoute.js";
@@ -82,8 +82,8 @@ export function registerWorldTools(
     "world.plan",
     {
       description:
-        "Plan a seeded world with zones and reserved connections. Missions support linked decor, unpainted passages, road markings, Tarsonis railways, sculpted shores, facilities with perimeters, gates and terraces, and decor budgets from measured references. Anchors run west to east and south to north.",
-      inputSchema: z.object({ spec: worldSpec, packFile, plugin }).strict(),
+        "Plan a seeded world with zones and reserved connections. Missions support linked decor, unpainted passages, road markings, Tarsonis railways, sculpted shores, facilities with perimeters, gates and terraces, and decor budgets from measured references. For an original three-line Tarsonis mission from scratch, supply spec {generator: rail-interception, name, seed, width, height}. Anchors run west to east and south to north.",
+      inputSchema: z.object({ spec: worldPlanInput, packFile, plugin }).strict(),
     },
     (a) => response(world.plan(a.spec, a.packFile, a.plugin)),
   );

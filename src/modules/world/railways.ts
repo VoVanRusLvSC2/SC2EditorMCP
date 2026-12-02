@@ -4,10 +4,12 @@ import type { TerrainState } from "../terrain/operations.js";
 import { Writer } from "../terrain/surface/format/binary.js";
 import type { Point2 } from "../terrain/types.js";
 
-type RailInput = { id: string; points: Point2[] };
+type Interception = { zone: string; approach: "depot" | "high-cut" | "quayside" };
+type RailInput = { id: string; points: Point2[]; interception?: Interception };
 type Segment = { from: Point2; to: Point2 };
 export type RailRoute = {
   id: string;
+  interception?: Interception;
   knots: (Point2 & { tangent: Point2 })[];
   segments: Segment[];
   length: number;
@@ -46,7 +48,7 @@ export function planRailways(inputs: RailInput[], width: number, height: number)
   const ids = new Set<string>();
   const reflect = (center: Point2, point: Point2) => ({ x: 2 * center.x - point.x, y: 2 * center.y - point.y });
   const inside = (p: Point2) => p.x >= 2 && p.y >= 2 && p.x <= width - 2 && p.y <= height - 2;
-  return inputs.map(({ id, points }) => {
+  return inputs.map(({ id, points, interception }) => {
     if (ids.has(id)) throw Error("WORLD_DUPLICATE_RAILWAY: " + id);
     ids.add(id);
     if (points.some((p, i) => !inside(p) || (i > 0 && distance(p, points[i - 1]) < 2)))
@@ -64,7 +66,7 @@ export function planRailways(inputs: RailInput[], width: number, height: number)
     }
     const segments = knots.slice(1).map((to, i) => ({ from: knots[i], to }));
     const length = segments.reduce((total, { from, to }) => total + distance(from, to), 0);
-    return { id, knots, segments, length };
+    return { id, knots, segments, length, ...(interception ? {interception} : {}) };
   });
 }
 

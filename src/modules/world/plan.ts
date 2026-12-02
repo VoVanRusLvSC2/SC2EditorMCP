@@ -1,3 +1,4 @@
+import { railCampaignBrief, railCampaignSpec } from "./railCampaign.js";
 import type { TerrainArea } from "../terrain/types.js";
 import { fitRuralMeander } from "./ruralMeanders.js";
 import { ruralWoodlandPalette } from "./woodlandPalette.js";
@@ -86,6 +87,7 @@ const zoneSpec = z
     tileSet: id,
     style: id.optional(),
     artRole: marsaraSiteRole.optional(),
+    commander: z.enum(["player","opponent"]).optional(),
     jungleSite: z.enum(["expedition", "ruins", "sanctuary", "garrison"]).optional(),
     jungleBaseSize: z.object({
       width: z.number().int().min(24).max(48).multipleOf(4),
@@ -232,6 +234,7 @@ const referenceDensitySchema = z.object({
 
 export const railwaySchema = z.object({
   id,
+  interception: z.object({ zone: id, approach: z.enum(["depot", "high-cut", "quayside"]) }).strict().optional(),
   points: z.array(z.object({ x: z.number().min(2).max(254), y: z.number().min(2).max(254) }).strict()).min(2).max(24),
 }).strict();
 
@@ -266,6 +269,8 @@ export const worldSpec = z
       .optional(),
     zones: z.array(zoneSpec).min(1).max(32),
     connections: z.array(edge).max(96),
+    districtDrainage: z.enum(["dry","flooded"]).optional(),
+    cityRidges: z.array(z.array(mapPoint).min(3).max(32)).min(1).max(20).optional(),
     railways: z.array(railwaySchema).min(1).max(8).optional(),
     railTraffic: z.literal(true).optional(),
     railInterchanges: z.literal(true).optional(),
@@ -307,7 +312,32 @@ export function worldDependencies(
       : { mode: "standard" as const, expansion: "void" as const, campaign: false })
   );
 }
+export const worldPlanInput = z.union([worldSpec, railCampaignBrief]);
 export function resolveWorldSpec(input: unknown) {
+  if (!(typeof input === "object" && input !== null && "generator" in input)) return resolveDetailedSpec(input);
+  const brief = railCampaignBrief.parse(input);
+  const first = resolveDetailedSpec(railCampaignSpec(brief));
+  try {
+    planWorld(first,false);
+    return first;
+  } catch (error) {
+    // Mineral fans and ramp mouths snap to native cells. Try the neighbouring
+    // town-hall sites before committing the district, keeping the seed and graph.
+    const id = error instanceof Error && /^WORLD_DEFENSE_NO_MINERAL_SECTOR: (.+)$/.exec(error.message)?.[1];
+    if (!id) throw error;
+    for (const [x,y] of [[2,0],[-2,0],[0,2],[0,-2],[3,3],[-3,3],[3,-3],[-3,-3]]) {
+      try {
+        const candidate=resolveDetailedSpec(railCampaignSpec(brief,{id,offset:{x,y}}));
+        planWorld(candidate,false);
+        return candidate;
+      } catch (fit) {
+        if (!(fit instanceof Error && /^WORLD_(DEFENSE_|DISTRICT_RAIL_UNREACHABLE|DISTRICT_STREET_UNREACHABLE|RAILWAY_BASE_OVERLAP)/.test(fit.message))) throw fit;
+      }
+    }
+    throw error;
+  }
+}
+function resolveDetailedSpec(input:unknown) {
   const parsed = worldSpec.parse(input);
   const spec = parsed.railTraffic && parsed.landscape === undefined
     ? worldSpec.parse({ ...parsed, landscape: "campaign" }) : parsed;
@@ -326,7 +356,17 @@ export function resolveWorldSpec(input: unknown) {
     spec.zones.every(zone => zone.tileSet === "Redstone");
   const jungleMission = spec.mode === "mission" && spec.landscape === "campaign" &&
     spec.zones.every(zone => zone.tileSet === "BelShir" && zone.biome === "natural");
-  if (spec.pools && !agriaMission && !redstoneMission && !jungleMission) throw Error("WORLD_POOLS_REQUIRE_SINGLE_CAMPAIGN_TILESET");
+  if (spec.districtDrainage && (!tarsonisMission || !spec.railInterchanges || !spec.pools ||
+      !spec.fortifiedBases || !spec.railways?.every(r=>r.interception) ||
+      spec.zones.some(z=>z.artRole && (z.artRole!=="terran" || !z.commander)) ||
+      spec.zones.some(z=>z.commander && (z.artRole!=="terran" || (z.commander==="player")!==spec.starts.includes(z.id))) ||
+      !spec.zones.some(z=>z.commander==="player") || !spec.zones.some(z=>z.commander==="opponent")))
+    throw Error("WORLD_DISTRICT_MISSION_PROFILE");
+  if (!spec.districtDrainage && spec.zones.some(z=>z.commander)) throw Error("WORLD_COMMANDER_REQUIRES_RAIL_DISTRICT");
+  if (spec.cityRidges && (!tarsonisMission || !spec.railInterchanges ||
+      spec.cityRidges.some(r => r.some(p => p.x >= spec.width || p.y >= spec.height))))
+    throw Error("WORLD_CITY_RIDGES_REQUIRE_RAIL_DISTRICT");
+  if (spec.pools && !tarsonisMission && !agriaMission && !redstoneMission && !jungleMission) throw Error("WORLD_POOLS_REQUIRE_SINGLE_CAMPAIGN_TILESET");
   if (!jungleMission && spec.pools?.some(pool => "shape" in pool &&
       (pool.shape === "terraced" || pool.shape === "temple")))
     throw Error("WORLD_TERRACED_POOL_REQUIRES_BELSHIR_MISSION");
@@ -420,7 +460,7 @@ export function resolveWorldSpec(input: unknown) {
   return { ...resolved,
     dependencies: worldDependencies(spec.mode, spec.dependencies, spec.railTraffic) };
 }
-export type WorldSpec = ReturnType<typeof resolveWorldSpec>;
+export type WorldSpec = ReturnType<typeof resolveDetailedSpec>;
 
 export function smoothstep(value: number) {
   const t = Math.max(0, Math.min(1, value));
@@ -526,6 +566,8 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
       },
     ]),
   );
+  for (const railway of railways ?? [])
+    if (railway.interception && !centers.has(railway.interception.zone)) throw Error("WORLD_RAILWAY_INTERCEPTION_ZONE");
   const outside = spec.zones.find(zone => !zone.terrainOnly &&
     !insidePlayableBounds(spec.playableBounds, centers.get(zone.id)!));
   if (outside) throw Error("WORLD_PLAYABLE_ZONE_OUT_OF_BOUNDS: " + outside.id);

@@ -20,7 +20,11 @@ export function emitGuiGalaxy(xml:string,r:Registry){
   const valueType=child(n,'ValueType')?.attrs.Type;
   const placedLookup=valueType==='unit'?'UnitFromId':valueType==='point'?'PointFromId':valueType==='region'?'RegionFromId':undefined;
   if(variable)base=varName(lookup(variable),ctx.member);else if(arg)base=scriptName(lookup(arg),'lp_');else if(call)base=expression(call,ctx);
-  else if(valueId&&placedLookup){
+  else if(valueId && valueType==='playercolor'){
+    const color=valueId.attrs.Id;
+    if(!/^\d+$/.test(color) || Number(color)>2147483647) throw Error('GUI_RUNTIME_PLAYER_COLOR_ID');
+    base=String(Number(color));
+  } else if(valueId&&placedLookup){
     const id=Number(valueId.attrs.Id);
     if(!Number.isInteger(id)||id<1||id>0xffffffff)throw Error('GUI_RUNTIME_PLACED_REFERENCE_ID');
     base=placedLookup+'('+id+')';

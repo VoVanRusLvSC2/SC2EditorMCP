@@ -4,14 +4,14 @@ import { gradeRedstoneCauseway, planRedstoneCauseway, redstoneCausewayPaint } fr
 import { createFlatTerrain, type TerrainSet } from "../document/codecs/flatTerrainFactory.js";
 import { applyOperations, parseState } from "../terrain/operations.js";
 import { riverDepth, roomDistance, shorelineWeight, structureLayout } from "./structures.js";
-import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, cliffRowsFromCells, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import { editNativeGeometry } from "../terrain/nativeGeometry.js";
 import type { CampaignLandscape } from "./missionLandscape.js";
 import { facilityPassageDistance, facilitySpaceDistance } from "./facility.js";
 import { routeEdgeDistance, seedFor, smoothstep, zoneTerrainDistance, type RouteFootprint, type WorldSpec, type WorldLayout } from "./plan.js";
 import { naturalBoundarySampler } from "./naturalTransitions.js";
 import { verifyDefenseGround } from "./defenseCheck.js";
-import { basinWaterHeight, poolMaterial, poolWaterAreas } from "./campaignPools.js";
+import { basinWaterHeight, poolDepth, poolMaterial, poolWaterAreas } from "./campaignPools.js";
 import { planDefenseLayout, worldDefenseBrief } from "./defenseLayout.js";
 import { redstoneRidges, type RedstoneRidge } from "./redstoneRidges.js";
 import { regionalRelief, sculptRegionalDryFloors } from "./regionalRelief.js";
@@ -291,6 +291,7 @@ export function compileWorldSurface(
     p => Math.min(stagePadClearance(p), jungleSites.length ? jungleSiteClearance(jungleSites, p) - 2 : Infinity)) : undefined;
   const fields = (plan.farmPlots ?? []).filter(plot => plot.access);
   const hillSamples = regionalHills ? new Float32Array((width + 1) * (height + 1)) : undefined;
+  const urbanLots = spec.cityRidges ? structures.tarsonisBlocks.filter(b=>b.habitat==="ruins") : [];
   const forestBackdrop = region === "BelShir" && regionalGround ? spec.playableBounds : undefined;
   const backdropSeed = seedFor(spec.seed, "jungle backdrop");
   // Liquid is placed on eight-cell tiles. Keep other shallow folds above its
@@ -343,9 +344,18 @@ export function compileWorldSurface(
         );
       }, 0);
       const depth = riverDepth(x, y, structures);
+      const dryDepth = structures.dryCuts?.reduce((deep,cut)=>Math.max(deep,poolDepth(x,y,cut)),0) ?? 0;
       const backdrop = forestBackdrop && depth < .08 ? jungleBackdropLift(x, y, forestBackdrop, backdropSeed) : 0;
       let heightAtPoint = Math.max(4 + relief * blend + ambient + bankRelief,
-        liquidFloor?.[y * (width + 1) + x] ?? -Infinity) + backdrop - depth;
+        liquidFloor?.[y * (width + 1) + x] ?? -Infinity) + backdrop - depth - dryDepth * .86;
+      if (!depth && !dryDepth && road > 1 && urbanLots.length) {
+        let weight = 0;
+        for (const lot of urbanLots) {
+          const dx=Math.abs(x-lot.center.x), dy=Math.abs(y-lot.center.y);
+          if (dx<9 && dy<9) weight=Math.max(weight,smoothstep((9-Math.max(dx,dy))/4));
+        }
+        heightAtPoint += weight * smoothstep((road-1)/3) * (4.38-heightAtPoint);
+      }
       if (!depth) for (const lot of structures.tarsonisQuarters) {
         const distance = areaDistance(lot.area, { x, y });
         if (distance < -2.35) continue;
@@ -595,6 +605,23 @@ export function compileWorldSurface(
     for (const contour of regionalBaseContours) for (const area of contour.rows)
       editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level: 2, cliffSet: 0 } });
     for (const op of defense.ramps) editNativeGeometry(state, op);
+  }
+  // Reserve the same district boundaries for trains, cliffs and surface paint.
+  // Clip the two-cell native skirt at real ramp mouths and service roads.
+  for (const outline of spec.cityRidges ?? []) {
+    const area = { type: "polygon" as const, points: outline };
+    const cells = [];
+    for (let y = 3; y < height - 3; y += 2) for (let x = 3; x < width - 3; x += 2) {
+      const p = { x, y };
+      if (areaDistance(area, p) < 0 || terrainLevel(x,y) !== 1 ||
+          railDistanceAt(x,y,9) < 9 || distanceToRoutes(x,y,plan.routes) < 4 ||
+          plan.zones.some(zone => Math.hypot(x-zone.center.x,y-zone.center.y) < 8) ||
+          plan.defense?.bases.some(base => areaDistance(base.bounds,p) > -2 ||
+            base.gates.some(g => segmentDistance(p,g.top,g.landing) < 7))) continue;
+      cells.push(p);
+    }
+    for (const row of cliffRowsFromCells(cells)) editNativeGeometry(state, {op:"cliff.paint",area:row,
+      parameters:{level:2,cliffSet:Math.max(0,mainSet.cliffs.indexOf("TarsonisCliff1"))}});
   }
   const interchangeDecks = plan.interchanges?.flatMap(junction => junction.decks) ?? [];
   for (const area of interchangeDecks)
@@ -1238,6 +1265,18 @@ export function compileWorldSurface(
       edgeBlend: Math.min(2, radius / 3),
     }] : [],
   ) ?? []);
+  for (const lot of urbanLots) {
+    const {x,y}=lot.center, dx=5.8*Math.cos(lot.heading), dy=5.8*Math.sin(lot.heading);
+    const points=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([along,across])=>({
+      x:Math.max(0,Math.min(width,x+along*dx-.74*across*dy)),
+      y:Math.max(0,Math.min(height,y+along*dy+.74*across*dx))}));
+    pocketPaint.push({op:"texture.blend",area:{type:"polygon",points},texture:"TarsonisDetail",strength:.86,edgeBlend:2.4});
+  }
+  for (const points of spec.cityRidges ?? []) {
+    pocketPaint.push({op:"texture.blend",area:{type:"polygon",points},texture:"TarsonisRubble",strength:.72,edgeBlend:3});
+    pocketPaint.push({op:"texture.blend",area:{type:"corridor",points:[...points,points[0]],width:3.2},
+      texture:"TarsonisDirtRough",strength:.61,edgeBlend:2.4});
+  }
   for (const area of interchangeDecks)
     pocketPaint.push({ op: "texture.blend", area, texture: "TarsonisConcrete", strength: .88, edgeBlend: 1.4 });
   for (const lot of structures.tarsonisQuarters) {
@@ -1280,6 +1319,7 @@ export function compileWorldSurface(
       ...redstoneWaysidePaint(redstoneWaysides).filter(supported),
       ...roadsidePaint(roadsideYards, redstoneDrainage).filter(supported),
       ...redstoneCausewayPaint(redstoneCauseway).filter(supported),
+      ...poolMaterial(structures.dryCuts ?? [], "TarsonisCracks").filter(supported),
       ...poolMaterial(structures.pools.filter(pool => pool.shape !== "temple"), bed).filter(supported),
       ...poolMaterial(structures.pools.filter(pool => pool.shape === "temple"), "BelShirBricksLarge").filter(supported),
     ]);

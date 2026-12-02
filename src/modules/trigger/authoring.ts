@@ -1144,6 +1144,11 @@ class Renderer {
       );
     if (v.kind === "literal") {
       const value = String(v.value);
+      if (v.type === "playercolor") {
+        if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) > 2147483647)
+          throw new Error("GUI_LITERAL_INVALID");
+        return `<ValueType Type="playercolor"/><ValueId Id="${Number(value)}"/>`;
+      }
       if (value.includes("\0") || value.length > 16384) throw new Error("GUI_LITERAL_INVALID");
       if (
         (v.type === "byte" && (!/^\d+$/.test(value) || Number(value) > 255)) ||

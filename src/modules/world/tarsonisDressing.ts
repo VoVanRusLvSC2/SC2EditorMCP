@@ -129,13 +129,15 @@ function tarsonisRimKind(spec: WorldSpec, layout: WorldLayout, pools: CampaignPo
 export function tarsonisOpenCrossings(layout: WorldLayout) {
   const selected: { x: number; y: number; radius: number; route: string }[] = [];
   for (const rail of layout.railways ?? []) {
+    const target = layout.zones.find(zone => zone.id === rail.interception?.zone)?.center;
+    const midpoint = rail.knots[Math.floor(rail.knots.length / 2)];
+    const score = (p: Point2) => target ? Math.hypot(p.x-target.x,p.y-target.y) : Math.abs(p.x-midpoint.x);
     const candidate = rail.knots.filter(p =>
       layout.routes.some(route => routeEdgeDistance(p, route) < -.5) &&
-      !layout.defense?.bases.some(base => areaDistance(base.bounds, p) > -15) &&
+      !layout.defense?.bases.some(base => areaDistance(base.bounds, p) > (target ? -6 : -15)) &&
       !layout.interchanges?.some(junction => Math.hypot(junction.center.x - p.x, junction.center.y - p.y) < 29) &&
       selected.every(other => Math.hypot(other.x - p.x, other.y - p.y) > 24)
-    ).sort((a,b) => Math.abs(a.x - rail.knots[Math.floor(rail.knots.length / 2)].x) -
-      Math.abs(b.x - rail.knots[Math.floor(rail.knots.length / 2)].x))[0];
+    ).sort((a,b) => score(a)-score(b))[0];
     if (candidate) selected.push({ x: candidate.x, y: candidate.y, radius: 7.8, route: rail.id });
   }
   return selected;
@@ -275,10 +277,12 @@ export function planTarsonisQuarters(spec: WorldSpec, layout: WorldLayout, pools
       candidate.middle.y - first.middle.y) > 8.5);
     if (second) banks.push(second);
   }
+  const plannedCity = !!spec.cityRidges;
   const blocks = cityCorners.flatMap(corner => {
     const candidates = [];
     const parcels = lots.filter(lot => lot.corner === corner.id);
-    for (let y = 5; y < 50; y += 6.5) for (let x = 5; x < 50; x += 6.5) {
+    for (let y = 5; y < (plannedCity ? spec.height/2 : 50); y += 6.5)
+      for (let x = 5; x < (plannedCity ? spec.width/2 : 50); x += 6.5) {
       const sway = valueNoise(x / 8, y / 9, seed);
       const center = cornerCoordinates(spec, corner, x + sway * 1.8, y - sway * 1.7);
       if (keepOut(center)) continue;
@@ -291,12 +295,13 @@ export function planTarsonisQuarters(spec: WorldSpec, layout: WorldLayout, pools
         ((seedFor(seed, corner.id + "/" + x + "/" + y) & 1) ? 0 : Math.PI);
       const score = .62 * (1 - waterDistance / 27) + .58 * (1 - lotDistance / 35) +
         .37 * (1 - Math.min(edgeDepth, 17) / 17) + .19 * sway;
-      const habitat = tarsonisRimKind(spec, layout, pools, center);
+      const habitat = plannedCity && (waterDistance < 14 || x > 18 || lotDistance < 17) ? "ruins" as const :
+        tarsonisRimKind(spec, layout, pools, center);
       candidates.push({ corner: corner.id, center, heading, score, habitat });
     }
     const selected: typeof candidates = [];
     for (const candidate of candidates.sort((a,b) => b.score-a.score)) {
-      if (selected.length >= 13) break;
+      if (selected.length >= (plannedCity ? 40 : 13)) break;
       if (selected.every(block => Math.hypot(block.center.x - candidate.center.x,
         block.center.y - candidate.center.y) >= 5.5)) selected.push(candidate);
     }
@@ -528,6 +533,19 @@ export function tarsonisRuinGroups(spec: WorldSpec, layout: WorldLayout, pools: 
     }));
     groups.push({ center, band, anchors, companions });
   };
+  // Street-facing ruins share setbacks and orientation. Leave one side of the
+  // approach open at each intersection so the street reads in the game camera.
+  if (spec.cityRidges) for (const route of layout.routes) {
+    for (const segment of route.segments) {
+      const angle = Math.atan2(segment.dy,segment.dx);
+      const side = (seedFor(seed,route.from + route.to) & 1) ? 1 : -1;
+      for (let along = 9; along < segment.length-6; along += 13) {
+        const center = at(segment.from,angle,along,side*(route.width/2+7));
+        if (eligible(center) && !pools.some(pool=>poolOverlaps(pool,center,3)))
+          propose(center,angle + (side < 0 ? Math.PI : 0),"shoulder");
+      }
+    }
+  }
   const border = (length: number, add: (along: number, inset: number) => void, offset: number) => {
     for (let along = 9; along < length - 8; along += 11) {
       const variation = valueNoise(along / 11, offset, seed);

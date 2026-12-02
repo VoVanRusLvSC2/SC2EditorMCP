@@ -419,7 +419,8 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
   const tarsonis = planTarsonisQuarters(spec, layout, pools);
   return {
     crossings,
-    pools,
+    pools: spec.districtDrainage === "dry" ? [] : pools,
+    ...(spec.districtDrainage === "dry" ? {dryCuts:pools} : {}),
     tarsonisQuarters: tarsonis.lots,
     tarsonisBanks: tarsonis.banks,
     tarsonisBlocks: tarsonis.blocks,

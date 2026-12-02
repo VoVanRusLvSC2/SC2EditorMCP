@@ -2,6 +2,18 @@
 
 The MCP client turns the user's description into a versioned world specification. The server resolves installed palettes and compiles the layout, materials, structures, objects, lobby and triggers into a packed SC2Map. Use a profile with the mission module enabled.
 
+## Seeded freight interception mission
+
+Call `world.plan` with the following input, then call `world.build` with its returned `planId`. The client supplies no previous map, railway points, or zone coordinates.
+
+```json
+{"spec":{"generator":"rail-interception","name":"Ashswitch Junction","seed":812941,"width":208,"height":152}}
+```
+
+The brief supports widths 208–256 and heights 152–256 in increments of eight. Each district reserves terrain before the planner routes independent rail lines, ramp approaches and streets. The player commands the blue Terran depot and the opposing Terrans hold the customs fort and armored depot. Bring a Marine to each of the three marked crossings while a train passes. Losing the headquarters ends the mission.
+
+The default `drainage: "dry"` carves the cuts and paints their beds. Request `"flooded"` explicitly for a water-bearing scenario. The build reopens the archive and reads the water table and player slots. Its `interceptions` list contains the marked positions and walking distances along the generated street graph. These distances exclude combat delays and off-road shortcuts.
+
 ## Reference photo and detailed monochrome scheme
 
 Use editor.capture in map mode to obtain a full-map Editor PNG. Keep its

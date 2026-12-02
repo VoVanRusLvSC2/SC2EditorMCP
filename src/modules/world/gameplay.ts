@@ -421,6 +421,123 @@ export function campaignSiteObjective(
   return requests;
 }
 
+export function freightDispatchMission(
+  headquarters: number,
+  sites: { route: string; position: Point2 }[],
+): GuiRequest[] {
+  const title = (value: string): GuiValue => ({ kind: "text", value });
+  const group = call("PlayerGroupSingle", { p: int(1) });
+  const tick = event("TriggerAddEventTimePeriodic", { dur: fixed(0.5), timeType: preset("game") });
+  const objectives = sites.map((site, index) => {
+    const prefix = "FreightDispatch" + (index + 1);
+    const point = call("Point", { x: fixed(site.position.x), y: fixed(site.position.y) });
+    const present = (id: string, owner: number, radius: number) =>
+      comparison(
+        call("UnitGroupCount", {
+          g: call("UnitGroup", {
+            type: { kind: "gamelink", domain: "Unit", id },
+            player: int(owner),
+            reg: call("RegionCircle", { c: point, r: fixed(radius) }),
+            unitFilter: preset("NoUnitFilter"),
+            count: preset("anyamount"),
+          }),
+          type: preset("Alive"),
+        }),
+        "gt",
+        int(0),
+      );
+    return {
+      prefix,
+      point,
+      present,
+      name: site.route.replace(/([a-z])([A-Z])/g, "$1 $2"),
+      objective: variable(prefix + "Objective"),
+      done: variable(prefix + "Done"),
+    };
+  });
+  const hostile = (from: number, to: number) =>
+    action("PlayerSetAlliance", {
+      inSourcePlayer: int(from),
+      inTargetPlayer: int(to),
+      inAllianceId: preset("Passive"),
+      ally: preset("Off"),
+    });
+  const requests: GuiRequest[] = [
+    {
+      create: { identifier: "DispatchBriefing" },
+      variables: objectives.flatMap(({ prefix }) => [
+        { name: prefix + "Objective", type: "objective" as const },
+        { name: prefix + "Done", type: "bool" as const, initial: bool(false) },
+      ]),
+      calls: [
+        event("TriggerAddEventMapInit"),
+        hostile(1, 2),
+        hostile(2, 1),
+        ...[
+          [1, 2],
+          [2, 1],
+        ].map(([player, color]) =>
+          action("PlayerSetColorIndex", {
+            player: int(player),
+            color: { kind: "literal", type: "playercolor", value: color },
+            changeUnits: preset("Change"),
+          }),
+        ),
+        ...objectives.flatMap((s) => [
+          action("ObjectiveCreate", {
+            name: title("Intercept the " + s.name + " manifest"),
+            description: title(
+              "Bring a Marine to the marked crossing as the Dominion train passes. Protect your command center.",
+            ),
+            state: preset("Active"),
+            primary: preset("primary"),
+          }),
+          action("SetVariable", { var: s.objective, val: call("ObjectiveLastCreated", {}) }),
+          action("MinimapPing", {
+            players: group,
+            pos: s.point,
+            dur: fixed(24),
+            color: call("Color", { r: fixed(90), g: fixed(85), b: fixed(30) }),
+          }),
+        ]),
+      ],
+    },
+  ];
+  for (const s of objectives)
+    requests.push({
+      create: { identifier: s.prefix + "Received" },
+      calls: [
+        tick,
+        comparison(s.done, "eq", bool(false)),
+        s.present("Marine", 1, 7),
+        s.present("TarsonisEngine", 0, 6),
+        action("SetVariable", { var: s.done, val: bool(true) }),
+        action("ObjectiveSetState", { objective: s.objective, state: preset("Completed") }),
+        action("UIDisplayMessage", {
+          players: group,
+          messageArea: preset("Warning"),
+          message: title(s.name + " manifest intercepted."),
+        }),
+      ],
+    });
+  requests.push(
+    {
+      create: { identifier: "DispatchMissionComplete" },
+      calls: [tick, ...objectives.map((s) => comparison(s.done, "eq", bool(true))), finish(1, true)],
+    },
+    {
+      create: { identifier: "DispatchHeadquartersLost" },
+      calls: [
+        event("TriggerAddEventUnitDied", {
+          u: { kind: "unit", objectId: headquarters },
+        }),
+        finish(1, false),
+      ],
+    },
+  );
+  return requests;
+}
+
 export type TempleAssaultBinding = {
   headquarters: Point2 & { id: number };
   temple: Point2;
