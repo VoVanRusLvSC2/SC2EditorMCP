@@ -243,7 +243,7 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
     if (owner(step)) paths.add(String(args.path));
     if (
       command === "new_declaration" &&
-      ["trigger", "function", "action_definition"].includes(String(args.kind))
+      ["trigger", "function", "action_definition", "condition_definition", "event_definition", "preset_type", "record"].includes(String(args.kind))
     )
       future.add(args.path + "/" + args.name);
     if (command === "declaration_rename" && args.view === "return_type") {

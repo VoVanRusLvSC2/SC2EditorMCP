@@ -17,10 +17,23 @@ const name = z
   .min(1)
   .max(63)
   .refine((v) => [...v].every((c) => c.charCodeAt(0) >= 32 && c !== "/" && c !== "*"));
-export const triggerMemberCreateSchema = target
+const memberKind = z.enum(["local", "parameter", "preset_value", "record_field"]);
+type MemberKind = z.infer<typeof memberKind>;
+const panes: Record<MemberKind, { id: number; group: string }> = {
+  local: { id: 134, group: "Local Variables" },
+  parameter: { id: 134, group: "Parameters" },
+  preset_value: { id: 234, group: "Values" },
+  record_field: { id: 274, group: "Variables" },
+};
+
+export const triggerMemberListSchema = target
   .extend({
     path: z.string().min(1).max(2048),
-    kind: z.enum(["local", "parameter"]),
+    kind: memberKind,
+  })
+  .strict();
+export const triggerMemberCreateSchema = triggerMemberListSchema
+  .extend({
     name,
     expectedDetailHash: z.string().regex(/^\d+$/),
   })
@@ -48,7 +61,7 @@ const recordSchema = z.object({
   processId: z.number().int().positive(),
   processStart: z.string().regex(/^\d+$/),
   path: z.string(),
-  kind: z.enum(["local", "parameter"]),
+  kind: memberKind,
   name,
   group: z.string(),
   left: tree,
@@ -68,7 +81,7 @@ export function verifyMemberInsertion(
   before: z.infer<typeof tree>,
   after: z.infer<typeof tree>,
   group: string,
-  kind: "local" | "parameter",
+  kind: MemberKind,
   name: string,
 ) {
   const original = before.items.map((x) => ({ ...x }));
@@ -162,14 +175,7 @@ async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema
 }
 
 /** One original New command with a shared recovery record, including lost acknowledgements. */
-export async function createTriggerMember(
-  c: DeclarationContext,
-  input: z.input<typeof triggerMemberCreateSchema>,
-) {
-  const a = triggerMemberCreateSchema.parse(input),
-    archive = c.archive ?? path.resolve(a.archive);
-  if (await pending.read(c.window, archive))
-    throw Error("LIVE_TRIGGER_MEMBER_PENDING_VERIFY_REQUIRED");
+async function selectMemberGroup(c: DeclarationContext, a: z.infer<typeof triggerMemberListSchema>) {
   await c.guardArchive();
   await c.desktop.command(c.window, 69, { field: "preflight" });
   const left = await readTriggerTreePages(c.desktop, c.window, 28),
@@ -179,9 +185,8 @@ export async function createTriggerMember(
     field: owner.handle,
     expected: left.fingerprint,
   });
-  const detail = await readTriggerTreePages(c.desktop, c.window, 134);
-  if (detail.fingerprint !== a.expectedDetailHash)
-    throw Error("LIVE_TRIGGER_MEMBER_DETAIL_CHANGED");
+  const pane = panes[a.kind];
+  const detail = await readTriggerTreePages(c.desktop, c.window, pane.id);
   const roots = detail.items.filter(
     (x) => x.parent === "0" && nameOf(x.text) === nameOf(owner.text),
   );
@@ -189,20 +194,45 @@ export async function createTriggerMember(
     (x) =>
       roots.length === 1 &&
       x.parent === roots[0].handle &&
-      x.text === (a.kind === "local" ? "Local Variables" : "Parameters"),
+      x.text === pane.group,
   );
   if (groups.length !== 1) throw Error("LIVE_TRIGGER_MEMBER_GROUP_REQUIRED");
+  return { left, owner, detail, root: roots[0], group: groups[0] };
+}
+
+export async function listTriggerMembers(c: DeclarationContext, input: z.input<typeof triggerMemberListSchema>) {
+  const a = triggerMemberListSchema.parse(input);
+  const { detail, group } = await selectMemberGroup(c, a);
+  await c.guardArchive();
+  return {
+    path: a.path, kind: a.kind, detailFingerprint: detail.fingerprint,
+    items: detail.items.filter((item) => item.parent === group.handle).map((item) => item.text),
+    mapMutation: false,
+  };
+}
+
+/** One original New command with a shared recovery record, including lost acknowledgements. */
+export async function createTriggerMember(
+  c: DeclarationContext,
+  input: z.input<typeof triggerMemberCreateSchema>,
+) {
+  const a = triggerMemberCreateSchema.parse(input), archive = c.archive ?? path.resolve(a.archive);
+  if (await pending.read(c.window, archive))
+    throw Error("LIVE_TRIGGER_MEMBER_PENDING_VERIFY_REQUIRED");
+  const { left, owner, detail, root, group } = await selectMemberGroup(c, a);
+  if (detail.fingerprint !== a.expectedDetailHash)
+    throw Error("LIVE_TRIGGER_MEMBER_DETAIL_CHANGED");
+  const labels = panes[a.kind].id === 134 ? ["Local Variables", "Parameters"] : [group.text];
   const scopes = new Set(
     detail.items
       .filter(
-        (x) => x.parent === roots[0].handle && ["Local Variables", "Parameters"].includes(x.text),
+        (x) => x.parent === root.handle && labels.includes(x.text),
       )
       .map((x) => x.handle),
   );
   if (detail.items.some((x) => scopes.has(x.parent) && nameOf(x.text) === a.name))
     throw Error("LIVE_TRIGGER_MEMBER_NAME_EXISTS");
-  const group = groups[0],
-    insertion = detail.items.filter((x) => x.parent === group.handle).at(-1) ?? group;
+  const insertion = detail.items.filter((x) => x.parent === group.handle).at(-1) ?? group;
   await c.desktop.command(c.window, 55, {
     unit: String(detail.id),
     field: insertion.handle,

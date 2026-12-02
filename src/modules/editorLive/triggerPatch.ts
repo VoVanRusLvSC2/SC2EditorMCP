@@ -189,7 +189,10 @@ export class LiveTriggerPatches {
       );
       args.expectedDeclarationHash = panel.declarationFingerprint;
     }
-    if (spec.detail || s.indexRef) {
+    if (s.command === "member_create" && (args.kind === "preset_value" || args.kind === "record_field")) {
+      const members = await this.triggers.memberList({ ...target, path: String(args.path), kind: args.kind });
+      args.expectedDetailHash = members.detailFingerprint;
+    } else if (spec.detail || s.indexRef) {
       const body = await this.triggers.details({
         ...target,
         path: String(args.path),

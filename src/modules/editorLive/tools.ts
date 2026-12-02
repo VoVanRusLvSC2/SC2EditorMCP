@@ -3,7 +3,7 @@ import { CallToolResultSchema } from "@modelcontextprotocol/core";
 import * as z from "zod/v4";
 import type { EditorLiveWorkspace } from "./workspace.js";
 import { registerMemoryTools } from "./memoryTools.js";
-import { triggerMemberCreateSchema, triggerMemberVerifySchema } from "./triggerMembers.js";
+import { triggerMemberCreateSchema, triggerMemberListSchema, triggerMemberVerifySchema } from "./triggerMembers.js";
 import { triggerPatchSchema, triggerPatchRecoverSchema } from "./triggerPatch.js";
 import { triggerPatchHistorySchema } from "./triggerPatchHistory.js";
 import {
@@ -269,10 +269,19 @@ export function registerEditorLiveTools(
     async (a) => result(await live.triggers.declarationRename(a)),
   );
   server.registerTool(
+    "live.trigger.member_list",
+    {
+      description: "Read the current GUI member names and detailFingerprint. Select kind=local, parameter, preset_value or record_field and the exact owning declaration path.",
+      inputSchema: triggerMemberListSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.triggers.memberList(a)),
+  );
+  server.registerTool(
     "live.trigger.member_create",
     {
       description:
-        "Create one ordinary local variable or function parameter in the current GUI document using original New and inline Rename. kind=local|parameter, path=<owning trigger/function>, name and fresh expectedDetailHash are required. Preserves other declarations/actions and verifies native generated grammar changes. Native defaults return needs_parameters. A shared pendingId survives MCP reconnect: inspect with member_verify rather than repeating New. No Custom Script, Save/copy/reopen.",
+        "Create one GUI local, function parameter, custom preset value or record field. Supply kind=local|parameter|preset_value|record_field, the exact owner path, name and a fresh expectedDetailHash from member_list or the corresponding detail tree. Native defaults return needs_parameters. The pendingId survives reconnect; use member_verify to inspect the same operation. No Custom Script, Save/copy/reopen.",
       inputSchema: triggerMemberCreateSchema,
     },
     async (a) => result(await live.triggers.memberCreate(a)),

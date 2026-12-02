@@ -19,8 +19,10 @@ import { editLiteralNumber } from "./triggerNumber.js";
 import { editParameterBinding } from "./triggerBinding.js";
 import {
   createTriggerMember,
+  listTriggerMembers,
   verifyTriggerMember,
   triggerMemberCreateSchema,
+  triggerMemberListSchema,
   triggerMemberVerifySchema,
 } from "./triggerMembers.js";
 import {
@@ -481,6 +483,7 @@ export class LiveTriggers {
         "live.trigger.new_declaration",
         "live.trigger.declaration_rename",
         "live.trigger.member_create",
+        "live.trigger.member_list",
         "live.trigger.member_verify",
         "live.trigger.append_numeric",
         "live.trigger.append_configured",
@@ -561,7 +564,7 @@ export class LiveTriggers {
     if (!tree || tree.truncated) throw Error("LIVE_TRIGGER_NATIVE_ROOTS_UNREADABLE");
     return tree;
   }
-  private async moduleTree(w: EditorWindow, id: number) {
+  private async moduleTree(w: EditorWindow, id: number, additionalIds: readonly number[] = []) {
     let value: { trees: Array<z.infer<typeof fullTreeSchema>> };
     try {
       value = z
@@ -573,9 +576,20 @@ export class LiveTriggers {
         !String(error).includes("LIVE_MODULE_TREE_UNREADABLE")
       )
         throw error;
-      return readTriggerTreePages(this.desktop, w, id);
+      if (!additionalIds.length) return readTriggerTreePages(this.desktop, w, id);
+      const candidates = [];
+      for (const candidate of [id, ...additionalIds]) {
+        try {
+          candidates.push(await readTriggerTreePages(this.desktop, w, candidate));
+        } catch (readError) {
+          if (!String(readError).includes("LIVE_MODULE_TREE_UNREADABLE")) throw readError;
+        }
+      }
+      if (candidates.length === 1) return candidates[0];
+      throw Error("LIVE_TRIGGER_TREE_UNREADABLE_OR_TOO_LARGE");
     }
-    const matches = value.trees.filter((t) => triggerTreeIds(id).includes(t.id));
+    const ids = [...triggerTreeIds(id), ...additionalIds];
+    const matches = value.trees.filter((t) => ids.includes(t.id));
     if (matches.length !== 1) throw Error("LIVE_TRIGGER_TREE_UNREADABLE_OR_TOO_LARGE");
     const tree = matches[0];
     if (tree.truncated) return readTriggerTreePages(this.desktop, w, tree.id, tree.fingerprint);
@@ -605,7 +619,7 @@ export class LiveTriggers {
         let count = root.items.length;
         for (const path of [...new Set(a.paths)].sort()) {
           try {
-            const selected = await this.selectTrigger(window, path);
+            const selected = await this.selectTrigger(window, path, null);
             count += selected.detail.items.length;
             if (count > 32768) throw Error("LIVE_TRIGGER_SNAPSHOT_BOUND");
             bodies.push({ path, items: structuralTree(selected.detail.items) });
@@ -637,7 +651,7 @@ export class LiveTriggers {
   private async selectTrigger(
     w: EditorWindow,
     path: string,
-    groupName: "Actions" | "Events" | "Conditions" = "Actions",
+    groupName: "Actions" | "Events" | "Conditions" | null = "Actions",
     groupPath: readonly number[] = [],
     expectedDetailHash?: string,
   ) {
@@ -663,11 +677,11 @@ export class LiveTriggers {
     await select(trigger.handle);
     for (let i = 0; i < 30; i++) {
       try {
-        const detail = await this.moduleTree(w, 134);
+        const detail = await this.moduleTree(w, 134, groupName === null ? [234, 274] : []);
         const roots = detail.items.filter(
           (item) => item.depth === 0 && label(item.text) === label(trigger.text),
         );
-        const groups = roots.length === 1
+        const groups = groupName === null ? roots : roots.length === 1
           ? detail.items.filter((item) => item.parent === roots[0].handle && item.text === groupName)
           : [];
         if (groups.length === 1) {
@@ -1183,6 +1197,10 @@ export class LiveTriggers {
   memberCreate(input: z.input<typeof triggerMemberCreateSchema>) {
     const a = triggerMemberCreateSchema.parse(input);
     return this.declarationOperation(a, (c) => createTriggerMember(c, a));
+  }
+  memberList(input: z.input<typeof triggerMemberListSchema>) {
+    const a = triggerMemberListSchema.parse(input);
+    return this.declarationOperation(a, (c) => listTriggerMembers(c, a));
   }
   declarationRename(input: z.input<typeof triggerDeclarationRenameSchema>) {
     const a = triggerDeclarationRenameSchema.parse(input);

@@ -84,7 +84,7 @@ static ModuleTreeView ModuleTree(HWND tree, bool rootsOnly = false, int offset =
 // Triggers and custom definitions use distinct native detail/parameter trees.
 // Logical IDs retain the public API; never choose between two visible panes.
 static bool TriggerPendingUserInput(HWND root) {
-  for (int id : {28, 134, 154, 468, 774}) {
+  for (int id : {28, 134, 154, 234, 274, 468, 774}) {
     HWND tree = Control(root, id, L"SysTreeView32");
     if (tree && IsWindowVisible(tree) && SendMessageW(tree, TVM_GETEDITCONTROL, 0, 0)) return true;
   }

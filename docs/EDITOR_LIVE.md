@@ -464,6 +464,10 @@ On 98745, `new_declaration` also created a folder and named condition/event
 definitions, a preset type and a record inside it. The native tree verified the
 parent and sibling identities. The declaration receipts retain native defaults
 for subsequent configuration.
+`member_list` reads `preset_value` and `record_field` members with their current
+detail fingerprint. `member_create` uses that fingerprint to invoke New in the
+original pane, and `live.trigger.patch` can create both kinds in one command
+sequence. Native Save retained the generated preset constants and record fields.
 
 `parameters` accepts the same `groupPath` plus an optional `parameterPath`
 relative to the selected item's parameter root. This walks an existing nested

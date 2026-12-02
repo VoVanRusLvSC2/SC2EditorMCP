@@ -59,6 +59,14 @@ struct ComponentCommand {
 static bool TriggerPickerMode(const std::wstring &mode) {
   return mode == L"trigger.action" || mode == L"trigger.event" || mode == L"trigger.condition";
 }
+struct TriggerMemberPane { int id; const wchar_t *group; };
+static TriggerMemberPane ComponentTriggerMemberPane(const std::wstring &mode) {
+  if (mode == L"trigger.local") return {134, L"Local Variables"};
+  if (mode == L"trigger.parameter") return {134, L"Parameters"};
+  if (mode == L"trigger.preset_value") return {234, L"Values"};
+  if (mode == L"trigger.record_field") return {274, L"Variables"};
+  return {0, nullptr};
+}
 static std::wstring SelectedCondition(HWND dialog) {
   HWND list = Control(dialog, 147, L"SysListView32");
   if (!list || SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) != 1) return L"";
@@ -69,7 +77,7 @@ static std::wstring SelectedCondition(HWND dialog) {
 static bool CurrentTriggerAuthoringMode(const std::wstring &mode) {
   return TriggerPickerMode(mode) || mode == L"trigger.real" || mode == L"trigger.choice_literal" ||
          mode == L"trigger.choice_preset" || mode == L"trigger.choice" || mode == L"trigger.declaration" ||
-         mode == L"trigger.local" || mode == L"trigger.parameter";
+         ComponentTriggerMemberPane(mode).id != 0;
 }
 static bool RegionSettingsMode(const std::wstring &mode) {
   return mode == L"settings.region" || mode == L"settings.region_shapes" || mode == L"settings.region_name";
@@ -118,6 +126,8 @@ static const ComponentCommand *ComponentCommandFor(const std::wstring &mode) {
       {L"trigger.declaration", L"Triggers", L"", true},
       {L"trigger.local", L"Triggers", L"New Variable", true},
       {L"trigger.parameter", L"Triggers", L"New Parameter", true},
+      {L"trigger.preset_value", L"Triggers", L"New Preset Value", true},
+      {L"trigger.record_field", L"Triggers", L"New Variable", true},
       {L"layout.add", L"UI", L"Add Layout...", true},
       {L"terrain.heightfield", L"Terrain", L"Modify Height Field...", true},
       {L"settings.options", L"Terrain", L"Map Options...", true},
@@ -870,9 +880,10 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     HWND memberTree = nullptr;
     std::wstring memberName;
     std::vector<TriggerGraphRow> memberBefore;
-    if (mode == L"trigger.local" || mode == L"trigger.parameter") {
+    const auto memberPane = ComponentTriggerMemberPane(mode);
+    if (memberPane.id) {
       HWND leftTree = Control(root, 28, L"SysTreeView32");
-      memberTree = TriggerControlTree(root, 134);
+      memberTree = TriggerControlTree(root, memberPane.id);
       const auto left = leftTree ? ModuleTree(leftTree) : ModuleTreeView{}, right = memberTree ? ModuleTree(memberTree) : ModuleTreeView{};
       const auto value = std::wstring(b->value);
       const auto a = value.find(L':'), bpos = a == std::wstring::npos ? a : value.find(L':', a + 1);
@@ -890,7 +901,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       }
       memberBefore = TriggerGraphRows(memberTree);
       auto selected = std::find_if(memberBefore.begin(), memberBefore.end(), [&](const TriggerGraphRow &r) { return r.handle == insertion; });
-      const auto groupName = mode == L"trigger.local" ? L"Local Variables" : L"Parameters";
+      const auto groupName = memberPane.group;
       if (selected == memberBefore.end() || (selected->text != groupName &&
           (selected->parent < 0 || memberBefore[selected->parent].text != groupName)) ||
           !TriggerGraphSingleSelection(memberTree) || SendMessageW(memberTree, TVM_GETEDITCONTROL, 0, 0)) {

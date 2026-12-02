@@ -109,7 +109,7 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   if (field == L"create") {
-    for (int id : {320, 134, 154}) {
+    for (int id : {320, 134, 154, 234, 274}) {
       HWND panel = Control(root, id, id == 320 ? L"ComboBox" : L"SysTreeView32");
       if (panel && IsWindowVisible(panel)) {
         Fail(b, L"LIVE_TRIGGER_DECLARATION_PARENT_CONTAINER_REQUIRED"); return;
