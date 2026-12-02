@@ -79,8 +79,8 @@ and remain unvalidated. Each original handler still owns its native history entr
 ## Grouped keyboard history for condition insertions
 
 Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
-`append_condition`, `new_declaration kind=function`, and `bind` for preset or
-numeric values using the parameter's current type. The same patch can mix these
+`append_condition`, `new_declaration kind=function`, and `bind` for presets and
+numeric or Boolean literals using the parameter's current type. The same patch can mix these
 commands and target more than one existing branch. Once `groupedHistory.status`
 is `armed`, use Ctrl+Z in the Trigger Editor for the whole patch and Ctrl+Y to
 restore it. The adapter verifies the watched graph after every native action.
@@ -102,6 +102,9 @@ This example expects an existing numeric Comparison at condition index 1. On
 operator and left operand, and preserved a prior unsaved right operand. One
 Ctrl+Y restored all four commands in the same open document. Each shortcut
 verified five native history entries.
+Another 98745 check switched an existing function Return from `True` to `False`
+and appended an And in a different trigger. One Ctrl+Z and one Ctrl+Y verified
+both changes in the open map.
 
 The binding lives in the same MCP session and document. Other editor input or
 an intervening command can release it. Keep focus in the Trigger Editor's tree

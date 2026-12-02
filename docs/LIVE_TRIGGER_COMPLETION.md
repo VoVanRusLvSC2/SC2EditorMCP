@@ -46,7 +46,9 @@ complete the goal.
    mixed patch containing a new function, an And, a Comparison preset and a
    numeric value. The mixed patch ran five native entries in each direction and
    retained a prior unsaved operand. The adapter checks each original action
-   against the recorded graph. Grouping further command kinds remains open.
+   against the recorded graph. A separate mixed patch passed both shortcuts for
+   a Boolean Return literal and an And in another trigger. Grouping further
+   command kinds remains open.
 5. **Concise authoring:** common complex systems use high-level commands which
    produce ordinary editable GUI, rather than requiring many low-level calls.
    Existing typed library creation/income recipes remain. Rich variable/function

@@ -93,7 +93,7 @@ workspaces on the configured volume. See [project tests](docs/PROJECT_TESTS.md).
   native recovery tool. Completed step cursors never replay; acknowledged append
   adoption requires the exact observed insertion. `groupHistory=true` enables
   grouped Ctrl+Z/Ctrl+Y for patches of condition insertions, function creation,
-  and preset or numeric bindings with the current parameter type.
+  and preset, numeric or Boolean bindings with the current parameter type.
   `live.trigger.patch_history` reports the last verified cursor.
   See `docs/LIVE_TRIGGER_PATCH.md`.
   Current map-local UI layouts use `live.ui.create/read/author` in the exact UI

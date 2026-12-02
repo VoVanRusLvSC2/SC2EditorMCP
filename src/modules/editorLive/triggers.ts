@@ -295,7 +295,7 @@ export const triggerBindSchema = triggerParametersSchema
     expectedParameterHash: z.string().regex(/^\d+$/),
     name: bindingDisplayName.optional(),
     origin: bindingDisplayName.optional(),
-    value: z.number().finite().min(-2147483648).max(2147483647).optional(),
+    value: z.union([z.number().finite().min(-2147483648).max(2147483647), z.boolean()]).optional(),
     allowTypeReset: z.literal(true).optional(),
   })
   .strict()
@@ -1342,8 +1342,9 @@ export class LiveTriggers {
           const literalVerified =
             args.source !== "value" ||
             (!!literal &&
-              /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(literal) &&
-              Number(literal) === args.value &&
+              (typeof args.value === "boolean"
+                ? result.nativeType === "Boolean" && literal === (args.value ? "True" : "False")
+                : /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(literal) && Number(literal) === args.value) &&
               !afterParams.items.some((row) => row.parent === verified.bound?.handle));
           const accepted = verified.verified && preserved && literalVerified;
           return {

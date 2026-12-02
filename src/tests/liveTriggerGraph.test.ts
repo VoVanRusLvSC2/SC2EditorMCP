@@ -137,6 +137,7 @@ test("binding input rejects ambiguous shapes and implicit dependent type resets"
     expectedParameterHash: "2",
   };
   assert.equal(triggerBindSchema.safeParse({ ...base, source: "value", value: 42 }).success, true);
+  assert.equal(triggerBindSchema.safeParse({ ...base, source: "value", value: false }).success, true);
   for (const change of [
     { source: "value", name: "Round" },
     { source: "variable", name: "Round", value: 42 },

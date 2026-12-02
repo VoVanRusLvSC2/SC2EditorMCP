@@ -160,7 +160,7 @@ export function supportsTriggerGroupHistory(step: Step) {
   return step.command === "append_condition" ||
     (step.command === "new_declaration" && step.args.kind === "function") ||
     (step.command === "bind" && step.args.type === undefined &&
-      (step.args.source === "preset" || (step.args.source === "value" && typeof step.args.value === "number")));
+      (step.args.source === "preset" || step.args.source === "value"));
 }
 const owner = (s: Step) =>
   commands[s.command].owner || ["local", "parameter", "return_type"].includes(String(s.args.view));
