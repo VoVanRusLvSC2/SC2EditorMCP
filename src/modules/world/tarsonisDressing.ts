@@ -2,6 +2,7 @@ import { areaDistance, valueNoise } from "../terrain/geometry.js";
 import { campaignPoolShape, poolOverlaps, type CampaignPool } from "./campaignPools.js";
 import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
+import { fitTarsonisCanal } from "./tarsonisCanals.js";
 import { railClearWidth, railDistance } from "./railways.js";
 
 const cityCorners = [
@@ -58,6 +59,7 @@ export function tarsonisRunoffPools(spec: WorldSpec, layout: WorldLayout): Campa
       score: valueNoise(x / 8, y / 8, seed) - .55 });
   }
   const pools: CampaignPool[] = [];
+  const channels: CampaignPool[] = [];
   const target = Math.min(8, Math.max(2, Math.round((spec.width + spec.height) / 47)));
   const fit = (choices: typeof sites) => {
     // Search large profiles across the entire corner before accepting a small cut.
@@ -76,9 +78,10 @@ export function tarsonisRunoffPools(spec: WorldSpec, layout: WorldLayout): Campa
       if ([...outline, ...samples].every(free) &&
           pools.every(other => Math.hypot(center.x - other.x, center.y - other.y) > 26)) {
           pools.push(pool);
-          return;
+          return pool;
         }
       }
+    return undefined;
   };
   if (spec.width >= 96 && spec.height >= 96) for (const corner of cityCorners) {
     const choices: typeof sites = [];
@@ -90,13 +93,77 @@ export function tarsonisRunoffPools(spec: WorldSpec, layout: WorldLayout): Campa
         choices.push({ center, heading, score });
       }
     }
-    fit(choices.sort((a, b) => b.score - a.score));
+    const basin = fit(choices.sort((a, b) => b.score - a.score));
+    if (basin && !corner.north) {
+      const span = Math.min(87, Math.floor(spec.width / 2) - 6);
+      const canal = fitTarsonisCanal(basin, {
+        minX: corner.east ? spec.width - span : 6,
+        maxX: corner.east ? spec.width - 6 : span,
+        maxY: Math.min(67, Math.floor(spec.height / 2) - 4),
+      }, free, seed);
+      if (canal) channels.push(canal);
+    }
   }
   for (const site of sites.sort((a, b) => b.score - a.score)) {
     if (pools.length >= target) break;
     fit([site]);
   }
-  return pools;
+  return [...pools, ...channels];
+}
+
+function tarsonisZoneAt(spec: WorldSpec, layout: WorldLayout, p: Point2) {
+  const x = Math.max(0, Math.min(spec.width / 8 - 1, Math.floor(p.x / 8)));
+  const y = Math.max(0, Math.min(spec.height / 8 - 1, Math.floor(p.y / 8)));
+  return layout.zones[layout.blocks[y * (spec.width / 8) + x]];
+}
+
+/** The canal, marshalling yards and portals read as city; the unmanaged rim grows over. */
+function tarsonisRimKind(spec: WorldSpec, layout: WorldLayout, pools: CampaignPool[], p: Point2) {
+  const zone = tarsonisZoneAt(spec, layout, p);
+  if (zone.biome === "engineered" || zone.materials?.ground === "TarsonisConcrete" ||
+      layout.interchanges?.some(junction => Math.hypot(junction.center.x - p.x, junction.center.y - p.y) < 23) ||
+      pools.some(pool => pool.channelPoints && poolOverlaps(pool, p, 12))) return "ruins";
+  return "woodland";
+}
+
+export function tarsonisOpenCrossings(layout: WorldLayout) {
+  const selected: { x: number; y: number; radius: number; route: string }[] = [];
+  for (const rail of layout.railways ?? []) {
+    const candidate = rail.knots.filter(p =>
+      layout.routes.some(route => routeEdgeDistance(p, route) < -.5) &&
+      !layout.defense?.bases.some(base => areaDistance(base.bounds, p) > -15) &&
+      !layout.interchanges?.some(junction => Math.hypot(junction.center.x - p.x, junction.center.y - p.y) < 29) &&
+      selected.every(other => Math.hypot(other.x - p.x, other.y - p.y) > 24)
+    ).sort((a,b) => Math.abs(a.x - rail.knots[Math.floor(rail.knots.length / 2)].x) -
+      Math.abs(b.x - rail.knots[Math.floor(rail.knots.length / 2)].x))[0];
+    if (candidate) selected.push({ x: candidate.x, y: candidate.y, radius: 7.8, route: rail.id });
+  }
+  return selected;
+}
+
+export function tarsonisForwardPosts(layout: WorldLayout) {
+  const rails = layout.railways?.flatMap(rail => rail.segments) ?? [];
+  return (layout.defense?.bases ?? []).map(base => {
+    const choices = base.gates.flatMap(gate => {
+      const dx = gate.landing.x - gate.top.x, dy = gate.landing.y - gate.top.y;
+      const length = Math.hypot(dx, dy);
+      if (length < .1) return [];
+      const safe = (p: Point2) => areaDistance(base.bounds, p) < -2.35 &&
+        railDistance(p, rails) >= railClearWidth + 3.7 &&
+        layout.routes.every(route => routeEdgeDistance(p, route) >= 1.65) &&
+        layout.zones.every(zone => zone.id === base.id || Math.hypot(zone.center.x - p.x, zone.center.y - p.y) >= 6);
+      return [7, 9.5, 12, 15].flatMap(along => [-5.6, 5.6, -7.3, 7.3, -9.1, 9.1].flatMap(side => {
+        const pointAt = (a: number, b: number) => ({
+          x: Math.floor(gate.landing.x + (a * dx - b * dy) / length) + .5,
+          y: Math.floor(gate.landing.y + (a * dy + b * dx) / length) + .5,
+        });
+        const anchor = pointAt(along, side);
+        const guard = [pointAt(along + 2.8, side), pointAt(along + 2.25, side + Math.sign(side) * 2.2)];
+        return [anchor, ...guard].every(safe) ? [{ anchor, guard, gate: gate.center }] : [];
+      }));
+    });
+    return { base: base.id, faction: base.faction, choices };
+  });
 }
 
 type QuarterLot = {
@@ -224,7 +291,8 @@ export function planTarsonisQuarters(spec: WorldSpec, layout: WorldLayout, pools
         ((seedFor(seed, corner.id + "/" + x + "/" + y) & 1) ? 0 : Math.PI);
       const score = .62 * (1 - waterDistance / 27) + .58 * (1 - lotDistance / 35) +
         .37 * (1 - Math.min(edgeDepth, 17) / 17) + .19 * sway;
-      candidates.push({ corner: corner.id, center, heading, score });
+      const habitat = tarsonisRimKind(spec, layout, pools, center);
+      candidates.push({ corner: corner.id, center, heading, score, habitat });
     }
     const selected: typeof candidates = [];
     for (const candidate of candidates.sort((a,b) => b.score-a.score)) {
@@ -239,13 +307,14 @@ export function planTarsonisQuarters(spec: WorldSpec, layout: WorldLayout, pools
 
 export function tarsonisCornerBlockProps(block: ReturnType<typeof planTarsonisQuarters>["blocks"][number]) {
   const { center, heading } = block;
-  return ([
-    ["KorhalBuildingWrecked", 2.1], ["KorhalBuildingWrecked", 1.74], ["KorhalBuildingWrecked", 1.43],
-    ["RubbleBuilding", 1.08], ["PortZionTowerDestroyed", 1.16],
-  ] as const).flatMap(([actor, scale]) => [0, -1.65, 1.65].map(offset => ({
+  const palette = block.habitat === "woodland"
+    ? [["TarsonisTree", 1.55], ["TarsonisTree", 1.16], ["TarsonisFoliage", 1.45]] as const
+    : [["KorhalBuildingWrecked", 2.1], ["KorhalBuildingWrecked", 1.74], ["KorhalBuildingWrecked", 1.43],
+      ["RubbleBuilding", 1.08], ["PortZionTowerDestroyed", 1.16]] as const;
+  return palette.flatMap(([actor, scale]) => [0, -1.65, 1.65].map(offset => ({
     x: center.x + offset * Math.cos(heading),
     y: center.y + offset * Math.sin(heading),
-    actor, rotation: heading, scale, role: "tarsonis-corner-block",
+    actor, rotation: heading, scale, role: block.habitat === "woodland" ? "tarsonis-rim-woodland" : "tarsonis-corner-block",
   })));
 }
 
@@ -288,7 +357,7 @@ const pavingDebris = ["PortZionGroundMix", "Rubble", "AgriaDebris", "PortZionGro
 const scrub = ["Brambles", "TarsonisFoliage", "RockSmall", "Brambles", "TarsonisTree", "TarsonisFoliage"];
 const yardDebris = ["BraxisAlphaBarrels", "WreckedMule", "PortZionGroundMix", "MarSaraGroundProps", "Crate"];
 
-export function tarsonisDressing(spec: WorldSpec, layout: WorldLayout, seed: number) {
+export function tarsonisDressing(spec: WorldSpec, layout: WorldLayout, seed: number, pools: CampaignPool[]) {
   const segments = layout.railways?.flatMap(rail => rail.segments) ?? [];
   const columns = spec.width / 8;
   const props = [];
@@ -306,14 +375,18 @@ export function tarsonisDressing(spec: WorldSpec, layout: WorldLayout, seed: num
     const urban = district.biome === "engineered" || district.materials?.ground === "TarsonisConcrete";
     const industrial = urban && (edge < 11 || center < 16);
     const fringe = Math.min(x, y, spec.width - x, spec.height - y) < 14;
-    const list = industrial ? yardDebris : urban || edge < 8 ? pavingDebris : scrub;
+    const wooded = fringe && tarsonisRimKind(spec, layout, pools, point) === "woodland";
+    const channelSide = !wooded && pools.some(pool => pool.channelPoints && poolOverlaps(pool, point, 6));
+    const list = wooded ? ["TarsonisTree", "TarsonisFoliage", "Brambles", "TarsonisTree", "RockSmall"]
+      : channelSide ? ["Rubble", "RubbleWallCorner", "TarsonisFoliage", "PortZionGroundMix", "WreckedMule"]
+      : industrial ? yardDebris : urban || edge < 8 ? pavingDebris : scrub;
     const variant = valueNoise(x / .9, y / .9, seed + 5);
     const actor = list[Math.min(list.length - 1, Math.floor((variant + 1) / 2 * list.length))];
     const scale = (actor === "TarsonisTree" ? .79 : actor === "PortZionGroundMix" ? .68 : .58) + .2 * drift;
     const priority = .64 * drift + .34 * grain + .3 * district.density +
       (fringe ? .19 : 0) + (edge < 8.5 ? .11 : 0) - (district.artRole ? .25 : 0);
     props.push({ ...point, actor, scale, rotation: Math.PI * (1 + valueNoise(x, y, seed + 6)),
-      role: "tarsonis-district", priority });
+      role: wooded ? "tarsonis-rim-woodland" : "tarsonis-district", priority });
   }
   return props.sort((a, b) => b.priority - a.priority);
 }
@@ -378,7 +451,7 @@ export function tarsonisBaseApproaches(layout: WorldLayout) {
   }));
 }
 
-export function tarsonisRuinedFrontages(spec: WorldSpec) {
+export function tarsonisRuinedFrontages(spec: WorldSpec, layout: WorldLayout, pools: CampaignPool[]) {
   const seed = seedFor(spec.seed, "tarsonis ruined frontages");
   const sides = [
     { length: spec.width, position: (a: number, d: number) => ({x: a, y: d}), angle: 0 },
@@ -391,19 +464,21 @@ export function tarsonisRuinedFrontages(spec: WorldSpec) {
     for (let a = 12; a < length - 10; a += 11) {
       const sway = valueNoise(a / 8, side, seed);
       const turn = angle + .23 * sway + ((seedFor(seed, side + "/" + a) & 1) ? 0 : Math.PI);
-      groups.push([2.12, 1.87, 1.61, 1.43].flatMap(scale => [4.1, 7.3, 10.1].map(d => ({
+      const wooded = tarsonisRimKind(spec, layout, pools, position(a, 8)) === "woodland";
+      const palette = wooded ? [["TarsonisTree", 1.52], ["TarsonisTree", 1.19], ["TarsonisFoliage", 1.28]] as const
+        : [["KorhalBuildingWrecked", 2.12], ["KorhalBuildingWrecked", 1.87],
+          ["KorhalBuildingWrecked", 1.61], ["KorhalBuildingWrecked", 1.43]] as const;
+      groups.push(palette.flatMap(([actor, scale]) => [4.1, 7.3, 10.1].map(d => ({
         ...position(a + 3.1 * sway, d + 1.7 * sway),
-        actor: "KorhalBuildingWrecked",
-        rotation: turn,
-        scale,
-        role: "tarsonis-frontage",
+        actor, rotation: turn, scale,
+        role: wooded ? "tarsonis-rim-woodland" : "tarsonis-frontage",
       }))));
     }
     return groups;
   });
 }
 
-export function tarsonisRuinGroups(spec: WorldSpec, layout: WorldLayout) {
+export function tarsonisRuinGroups(spec: WorldSpec, layout: WorldLayout, pools: CampaignPool[]) {
   const rails = layout.railways ?? [];
   const segments = rails.flatMap(rail => rail.segments);
   const columns = spec.width / 8;
@@ -422,6 +497,7 @@ export function tarsonisRuinGroups(spec: WorldSpec, layout: WorldLayout) {
       layout.routes.every(route => routeEdgeDistance(p, route) > 2.4);
   };
   const propose = (center: Point2, angle: number, band: "rim" | "shoulder") => {
+    if (band === "rim" && spec.railInterchanges && tarsonisRimKind(spec, layout, pools, center) === "woodland") return;
     const key = band + "/" + Math.round(center.x) + "/" + Math.round(center.y);
     const rank = seedFor(seed, key) >>> 0;
     const prop = (p: Point2, list: string[], index: number, scale: number): RuinProp => ({

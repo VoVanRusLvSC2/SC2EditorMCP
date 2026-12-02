@@ -1,4 +1,4 @@
-import { tarsonisDressing, tarsonisRuinGroups, tarsonisRuinedFrontages, tarsonisRailTerminals, tarsonisBaseApproaches, tarsonisQuarterProps, tarsonisBankProps, tarsonisCornerBlockProps } from "./tarsonisDressing.js";
+import { tarsonisDressing, tarsonisRuinGroups, tarsonisRuinedFrontages, tarsonisRailTerminals, tarsonisBaseApproaches, tarsonisQuarterProps, tarsonisBankProps, tarsonisCornerBlockProps, tarsonisOpenCrossings } from "./tarsonisDressing.js";
 import { railClearWidth, railDistance } from "./railways.js";
 import { agriaRoadWoodland, farmMarginDetails, regionalFronts } from "./regionalFronts.js";
 import type { DecorPalette } from "../placement/decorPalette.js";
@@ -77,7 +77,8 @@ export async function worldDecor(
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
-  const used = [...reserved];
+  const tarsonisClearings = spec.railInterchanges ? tarsonisOpenCrossings(plan) : [];
+  const used = [...reserved, ...tarsonisClearings];
   const railSegments = plan.railways?.flatMap(route => route.segments) ?? [];
   const railBlocks = (point: { x: number; y: number }, radius: number) =>
     railDistance(point, railSegments) < railClearWidth + radius;
@@ -155,11 +156,12 @@ export async function worldDecor(
         "jungle-terrazine", "jungle-base-service", "jungle-service-stop", "jungle-wayside-ruin"].includes(prop.role);
       const jungleCanopy = prop.role.startsWith("jungle-canopy");
       const frontage = prop.role === "tarsonis-frontage";
+      const cityWoodland = prop.role === "tarsonis-rim-woodland";
       const quarter = prop.role === "tarsonis-quarter" || prop.role === "tarsonis-corner-block";
       const orientedFootprint = frontage || quarter;
       const ruin = prop.role === "tarsonis-ruin";
       const tarsonisStructure = orientedFootprint || ruin || prop.role === "tarsonis-portal" || prop.role === "tarsonis-approach";
-      const natural = tarsonisStructure || prop.role === "tarsonis-district" || (jungle && !jungleScene) || woodland || redstone || (agria && prop.role !== "agria-crop");
+      const natural = tarsonisStructure || cityWoodland || prop.role === "tarsonis-district" || (jungle && !jungleScene) || woodland || redstone || (agria && prop.role !== "agria-crop");
       if (natural) {
         let variants = availableVariants.get(prop.actor);
         if (!variants) {
@@ -180,7 +182,7 @@ export async function worldDecor(
       const softPlants = jungle && !jungleCanopy && !jungleScene || woodland && !woodlandTree || prop.role === "agria-bank" ||
         ["agria-crest-grove", "agria-slope-belt"].includes(prop.role) && prop.actor === "AgriaUnderbrush" ||
         prop.role === "agria-understory" && !prop.actor.startsWith("Rock") || redstone && plants;
-      const plantingFootprint = jungleCanopy ? .092 : woodlandTree || prop.role === "agria-canopy" ||
+      const plantingFootprint = cityWoodland ? .14 : jungleCanopy ? .092 : woodlandTree || prop.role === "agria-canopy" ||
         ["agria-crest-grove", "agria-slope-belt", "agria-road-woodland"].includes(prop.role) && prop.actor === "AgriaTree" ? .15 :
         prop.role === "agria-crop" ? .28 : softPlants ? .31 : .5;
       const shorelineDetail = prop.role === "redstone-dry-reserve";
@@ -237,7 +239,7 @@ export async function worldDecor(
       if (regionalPavedYards && (agria || redstone && prop.role !== "redstone-work-yard") &&
           ["AgriaConcrete", "RedstonePanels"].includes(dominantMaterial(surface, x, y) ?? "")) continue;
       const ground = surface.heights.sample(prop);
-      const rootedTree = jungleCanopy || woodlandTree || prop.actor === "AgriaTree" &&
+      const rootedTree = cityWoodland || jungleCanopy || woodlandTree || prop.actor === "AgriaTree" &&
         ["agria-slope-belt", "agria-crest-grove", "agria-road-woodland"].includes(prop.role);
       const maxSlope = rootedTree || orientedFootprint ? .53 : shorelineDetail ? .47 : ruin ? .44 : .33;
       if (ground.slope > maxSlope || points.some(p => {
@@ -486,15 +488,15 @@ export async function worldDecor(
     const first = placements.length;
     await appendLandscape(tarsonisCornerBlockProps(block), Math.min(1, roadsideBudget()));
     const placed = placements[first];
-    if (placed) tarsonisBlocks.push({ corner: block.corner, position: placed.position, actor: placed.catalogId });
+    if (placed) tarsonisBlocks.push({ corner: block.corner, habitat: block.habitat, position: placed.position, actor: placed.catalogId });
   }
-  if (spec.railInterchanges) for (const frontage of tarsonisRuinedFrontages(spec))
+  if (spec.railInterchanges) for (const frontage of tarsonisRuinedFrontages(spec, plan, structures.pools))
     await appendLandscape(frontage, Math.min(1, roadsideBudget()));
   const tarsonisRuins: {
     band: "rim" | "shoulder"; center: PlacementObject["position"]; anchor: string;
     members: number; railGap: number; roadGap: number;
   }[] = [];
-  if (plan.railways) for (const group of tarsonisRuinGroups(spec, plan)) {
+  if (plan.railways) for (const group of tarsonisRuinGroups(spec, plan, structures.pools)) {
     if (tarsonisRuins.some(({ center }) => Math.hypot(center.x - group.center.x, center.y - group.center.y)
         < (group.band === "rim" ? 8.5 : 15))) continue;
     const first = placements.length;
@@ -1310,7 +1312,7 @@ export async function worldDecor(
       const plants = tileSet === "Agria" ? agriaPlanting(spec, plan, input.seed, habitat).filter(prop => prop.role === "agria-understory") :
         tileSet === "Redstone" ? redstoneDressing(spec, plan, structures.pools, input.seed) :
         tileSet === "BelShir" ? jungleDressing(spec, plan, surface, structures, reserved, pass + 1).undergrowth :
-        tileSet === "Tarsonis" ? tarsonisDressing(spec, plan, input.seed) :
+        tileSet === "Tarsonis" ? tarsonisDressing(spec, plan, input.seed, structures.pools) :
           marsaraDensityCandidates(input, Math.max(missing, pass ? 256 : 1));
       if (tileSet === "Agria") await appendWoodland(plants, missing);
       else if (tileSet === "Redstone" && plan.defense && pass === 0) {
@@ -1398,6 +1400,7 @@ export async function worldDecor(
     tarsonisQuarters,
     tarsonisBanks,
     tarsonisBlocks,
+    tarsonisClearings,
     scenicTypes: [...scenicTypes],
     requiredDecor,
     markings,

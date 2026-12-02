@@ -3,6 +3,8 @@ import test from "node:test";
 import { createFlatTerrain } from "../modules/document/codecs/flatTerrainFactory.js";
 import { parseState } from "../modules/terrain/operations.js";
 import { readHardTile } from "../modules/terrain/surface/format/formats/hard-tile.js";
+import { campaignPoolShape, poolWaterAreas } from "../modules/world/campaignPools.js";
+import { fitTarsonisCanal } from "../modules/world/tarsonisCanals.js";
 import { railTravelPoints } from "../modules/world/railTraffic.js";
 import { compileRailways, planRailways } from "../modules/world/railways.js";
 import { planWorld, resolveWorldSpec } from "../modules/world/plan.js";
@@ -70,4 +72,29 @@ test("travel samples retain both route endpoints and the native rail centerline"
     for (let i = 1; i < points.length; i++)
       assert.ok(Math.hypot(points[i].x - points[i-1].x, points[i].y - points[i-1].y) <= 1.800001);
   }
+});
+
+
+test("a fitted canal joins a basin without assigning the same native water cell twice", () => {
+  const basin = campaignPoolShape({ outline: [point(8, 8), point(21, 8), point(21, 20), point(8, 20)],
+    bankWidth: 2 }, 71);
+  const free = ({x, y}: ReturnType<typeof point>) =>
+    x >= 5 && x <= 57 && y >= 7 && y <= 24 && !(x >= 33 && x <= 40 && y < 14);
+  const limit = { minX: 6, maxX: 56, maxY: 23 };
+  const canal = fitTarsonisCanal(basin, limit, free, 72);
+  assert.ok(canal?.outline && canal.channelPoints && canal.channelPoints.length > 2);
+  assert.ok(canal.outline.points.every(free));
+  assert.deepEqual(fitTarsonisCanal(basin, limit, free, 72), canal);
+
+  const tiles = (pools: Parameters<typeof poolWaterAreas>[0]) => poolWaterAreas(pools, 64, 64).flatMap(area => {
+    const keys = [];
+    for (let y = area.minY; y < area.maxY; y += 8)
+      for (let x = area.minX; x < area.maxX; x += 8) keys.push(x + "/" + y);
+    return keys;
+  });
+  const individual = [...tiles([basin]), ...tiles([canal])];
+  assert.ok(new Set(individual).size < individual.length);
+  const combined = tiles([basin, canal]);
+  assert.equal(new Set(combined).size, combined.length);
+  assert.deepEqual(new Set(combined), new Set(individual));
 });

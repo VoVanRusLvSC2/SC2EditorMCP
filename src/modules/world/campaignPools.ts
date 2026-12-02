@@ -24,6 +24,7 @@ export type CampaignPool = {
   bounds: Bounds;
   outline?: Outline;
   bankWidth?: number;
+  channelPoints?: Point2[];
   shape?: z.infer<typeof poolShape>;
 };
 
@@ -151,7 +152,29 @@ export function poolWaterAreas(pools: CampaignPool[], width: number, height: num
       }
     }
   }
-  return areas;
+  // A channel can join an existing basin. Both share the same liquid; emit each native cell once.
+  const columns = width / 8;
+  const cells = new Set<number>();
+  let overlap = false;
+  for (const area of areas) for (let y = area.minY; y < area.maxY; y += 8)
+    for (let x = area.minX; x < area.maxX; x += 8) {
+      const key = y / 8 * columns + x / 8;
+      if (cells.has(key)) overlap = true;
+      cells.add(key);
+    }
+  if (!overlap) return areas;
+  const union: Bounds[] = [];
+  for (let y = 0; y < height; y += 8) {
+    let from: number | undefined;
+    for (let x = 0; x <= width; x += 8) {
+      if (x < width && cells.has(y / 8 * columns + x / 8)) from ??= x;
+      else if (from !== undefined) {
+        union.push({ type: "rectangle", minX: from, minY: y, maxX: x, maxY: y + 8 });
+        from = undefined;
+      }
+    }
+  }
+  return union;
 }
 
 export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone" | "BelShir" | "Tarsonis", width: number, height: number): TerrainOperation[] {

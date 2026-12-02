@@ -127,13 +127,22 @@ Portal approaches use the Tarsonis dock, utility lighting, yard markings and
 grouped damaged buildings. Staggered ruined frontages fill the outer districts
 before ground clutter. The generator fits flooded service cuts in the remaining
 spaces, with native Tarsonis water and dry access to bases, roads and rail beds.
-It reserves explicitly requested landforms before fitting these cuts.
+It reserves explicitly requested landforms before fitting these cuts. Where a
+southern basin has an uninterrupted dry setback, fit a winding channel across
+its available pocket. Basin and channel water share the same native tile
+coverage. Neither the cut nor its banks interrupt roads or rail beds.
 On wider maps, the same city plan reserves stepped parcels beside the basins,
 raises and paints their dry foundations, and fits quay walls and damaged
 buildings against the actual shore. Each parcel uses measured model extents
 and keeps the rail and road reservations open. Up to six abandoned installations
 use separate anchor and support palettes. The build lists the fitted lots,
-bank objects and basin outlines for review.
+bank objects and basin outlines for review. The perimeter alternates ruined
+frontages in built-up sectors with woodland in natural sectors. Separate
+baseline routes into controlled approaches and neutral crossings before
+dressing them. Terran gates can fit a bunker with a Marine detail, Zerg gates
+can fit a roach and nearby zerglings, and clearings remain open at selected
+rail intersections. The receipt records the assigned faction and live-unit
+placements at each post, together with the neutral clearing locations.
 The lighting pass binds the stock Tarsonis CLight and
 the campaign fog color, density and falloff. The fog origin follows the rail
 bed elevation. Verify live motion and the portal animation in SC2.

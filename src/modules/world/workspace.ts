@@ -24,7 +24,7 @@ import { compileWorldSurface } from "./surface.js";
 import { railClearWidth, railDistance } from "./railways.js";
 import { interchangeActor, railInterchangeScene } from "./railInterchanges.js";
 import { railTrafficTriggers } from "./railTraffic.js";
-import { tarsonisRailTerminals } from "./tarsonisDressing.js";
+import { tarsonisForwardPosts, tarsonisRailTerminals } from "./tarsonisDressing.js";
 import { farmBed } from "./agriaPlanting.js";
 import { traceFacilityFloorJoints } from "./floorJoints.js";
 import { worldDecor } from "./decor.js";
@@ -64,7 +64,7 @@ import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkin
 import { assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, templeAssaultTriggers, worldTriggers, type TempleAssaultBinding } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 182;
+const generatorVersion = 183;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -802,6 +802,33 @@ export class WorldWorkspace {
         if (terran || spec.zones[0].tileSet !== "MarSara")
           miningOrders.push(...assignMinerals(workers, fields));
       }
+      const tarsonisPosts = [];
+      if (spec.railInterchanges) for (const post of tarsonisForwardPosts(layout)) {
+        const terran = post.faction === "terran";
+        const isDryPad = (point: Point2, radius: number) => {
+          const ground = state.heights.sample(point);
+          const samples = [point, { x: point.x + radius, y: point.y + radius },
+            { x: point.x - radius, y: point.y - radius }, { x: point.x - radius, y: point.y + radius },
+            { x: point.x + radius, y: point.y - radius }];
+          return ground.slope < .32 && samples.every(p => insidePlayableBounds(spec.playableBounds, p) &&
+            riverDepth(p.x, p.y, structures) < .08 && (state.heights.sample(p).mask & 255) === (ground.mask & 255) &&
+            Math.abs(state.heights.sample(p).height - ground.height) < .58) &&
+            defenseReserved.every(p => Math.hypot(p.x - point.x, p.y - point.y) >= p.radius + radius);
+        };
+        const position = post.choices.find(({ anchor, guard }) =>
+          isDryPad(anchor, terran ? 1.65 : .85) && guard.every(p => isDryPad(p, .85)));
+        if (!position) continue;
+        const owner = terran ? Math.max(1, spec.starts.indexOf(post.base) + 1) : 15;
+        const squad = [
+          { catalogId: terran ? "Bunker" : "Roach", position: position.anchor, radius: terran ? 2.3 : 1.35 },
+          ...position.guard.map(p => ({ catalogId: terran ? "Marine" : "Zergling", position: p, radius: 1.1 })),
+        ];
+        const units = squad.map(({ catalogId, position: at, radius }) => {
+          defenseReserved.push({ ...at, radius });
+          return { catalogId, position: at, id: addGroundUnit(catalogId, owner, at) };
+        });
+        tarsonisPosts.push({ base: post.base, faction: post.faction, owner, gate: position.gate, units });
+      }
       const measurements = new ModelMeasurements(copy, providers.casc);
       const palette = new DecorPalette(browse, measurements, undefined, true);
       const access = surface.defense?.access;
@@ -1109,8 +1136,11 @@ export class WorldWorkspace {
         geometrySha256: geometrySha(surface.files),
         ...(layout.interchanges ? { railInterchanges: layout.interchanges,
           tarsonisQuarters: { lots: decoration.tarsonisQuarters, banks: decoration.tarsonisBanks,
-            blocks: decoration.tarsonisBlocks, pools: structures.pools.map(({ x, y, outline }) =>
-            ({ x, y, outline })) } } : {}),
+            blocks: decoration.tarsonisBlocks, pools: structures.pools.map(({ x, y, outline, channelPoints }) =>
+            ({ x, y, outline, ...(channelPoints ? { channelPoints } : {}) })) },
+          tarsonisControl: { posts: tarsonisPosts, clearings: decoration.tarsonisClearings,
+            borderWoodland: decoration.marsaraDetails["tarsonis-rim-woodland"] ?? 0,
+            borderFrontages: decoration.marsaraDetails["tarsonis-frontage"] ?? 0 } } : {}),
         ...(layout.railways ? { tarsonisRuins: decoration.tarsonisRuins, tarsonisSites: decoration.tarsonisSites, railways: {
           sha256: digest(surface.files.get("t3HardTile")!),
           routes: layout.railways.map(({ id, length, knots }) => ({ id, length, placements: knots.length })),
