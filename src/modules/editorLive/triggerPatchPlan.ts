@@ -160,6 +160,8 @@ export const isTriggerDurationSet = (command: string) =>
   command === "set_wait" || command === "set_periodic";
 export const isTriggerPatchNoOp = (status: string) =>
   status === "unchanged" || status === "already_current" || status === "already_applied";
+export const supportsTriggerMemberHistory = (kind: unknown) =>
+  kind === "preset_value" || kind === "record_field";
 export function supportsTriggerGroupHistory(step: Step) {
   return step.command === "append_condition" ||
     step.command === "edit" || step.command === "move" ||
@@ -167,6 +169,7 @@ export function supportsTriggerGroupHistory(step: Step) {
     (step.command === "append_event" && step.args.event !== "periodic") ||
     (step.command === "append_action" && step.args.action !== "wait") ||
     step.command === "new_declaration" ||
+    (step.command === "member_create" && supportsTriggerMemberHistory(step.args.kind)) ||
     (step.command === "declaration_rename" && ["parameter", "return_type"].includes(String(step.args.view))) ||
     (step.command === "bind" && step.args.type === undefined &&
       (step.args.source === "preset" || step.args.source === "value"));

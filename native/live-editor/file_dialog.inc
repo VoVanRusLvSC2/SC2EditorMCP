@@ -29,7 +29,7 @@ struct ComponentDialogState {
   HANDLE localeSource = INVALID_HANDLE_VALUE;
 };
 static ComponentDialogState componentDialog;
-struct ComponentMemberReceipt { HWND root; std::wstring title, name; bool named; };
+struct ComponentMemberReceipt { HWND root; std::wstring title, name, initialLabel; bool named; };
 static std::map<std::wstring, ComponentMemberReceipt> componentMemberReceipts;
 static std::wstring ComponentMemberMarker(const wchar_t *token) {
   const std::wstring id = token;
@@ -787,7 +787,12 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     }
     // Window properties outlive a particular immutable adapter DLL. The MCP
     // journal still verifies archive identity and both complete GUI graphs.
-    Result(b, L"{\"status\":\"created\",\"nameSubmitted\":" + std::wstring(markerState == 1 ? L"true" : L"false") + L",\"retryMutation\":false}"); return;
+    const auto recorded = componentMemberReceipts.find(b->token);
+    const bool sameWindow = recorded != componentMemberReceipts.end() && recorded->second.root == root &&
+        recorded->second.title == PlacementTitle(Text(root));
+    const auto initialLabel = sameWindow ? recorded->second.initialLabel : L"";
+    Result(b, L"{\"status\":\"created\",\"nameSubmitted\":" + std::wstring(markerState == 1 ? L"true" : L"false") +
+        L",\"initialLabel\":" + Quote(initialLabel) + L",\"retryMutation\":false}"); return;
   }
   // The C# transport may return pending while the original inline rename is
   // still executing. Retain completion before releasing its dialog guard.
@@ -800,7 +805,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
         Fail(b, L"LIVE_TRIGGER_MEMBER_CONTEXT_CHANGED"); return;
       }
       Result(b, L"{\"status\":\"created\",\"nameSubmitted\":" + std::wstring(receipt.named ? L"true" : L"false") +
-                    L",\"name\":" + Quote(receipt.name) + L",\"retryMutation\":false}"); return;
+                    L",\"name\":" + Quote(receipt.name) + L",\"initialLabel\":" + Quote(receipt.initialLabel) +
+                    L",\"retryMutation\":false}"); return;
     }
   }
   if (currentEditor && b->operation == 52 && componentDialog.mode == L"import.files" &&
@@ -1136,13 +1142,21 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       auto created = reinterpret_cast<HTREEITEM>(SendMessageW(memberTree, TVM_GETNEXTITEM, TVGN_CARET, 0));
       const bool isNew = created && std::none_of(memberBefore.begin(), memberBefore.end(), [&](const TriggerGraphRow &r) { return r.handle == created; });
       if (invoked && isNew && edit && Class(edit) == L"Edit") {
+        wchar_t text[512]{};
+        TVITEMW item{};
+        item.mask = TVIF_TEXT;
+        item.hItem = created;
+        item.pszText = text;
+        item.cchTextMax = std::size(text);
+        const auto initialLabel = SendMessageW(memberTree, TVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&item)) &&
+            wcslen(text) < std::size(text) - 1 ? std::wstring(text) : L"";
         SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(memberName.c_str()));
         bool named = Text(edit) == memberName;
         if (named) SendMessageW(memberTree, TVM_ENDEDITLABELNOW, FALSE, 0);
         const auto completedMarker = ComponentMemberMarker(componentDialog.token.c_str());
         if (!completedMarker.empty()) SetPropW(root, completedMarker.c_str(), reinterpret_cast<HANDLE>(static_cast<uintptr_t>(named ? 1 : 2)));
         if (componentMemberReceipts.size() >= 32) componentMemberReceipts.erase(componentMemberReceipts.begin());
-        componentMemberReceipts[componentDialog.token] = {root, PlacementTitle(Text(root)), memberName, named};
+        componentMemberReceipts[componentDialog.token] = {root, PlacementTitle(Text(root)), memberName, initialLabel, named};
         ComponentFinish();
         Result(b, L"{\"status\":\"created\",\"nameSubmitted\":" + std::wstring(named ? L"true" : L"false") + L",\"retryMutation\":false}"); return;
       }

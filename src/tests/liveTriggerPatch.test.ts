@@ -91,10 +91,12 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
     "new_declaration path=MAIN/Start/Package kind=variable name=Count",
     "new_declaration path=MAIN/Start/Package kind=preset_type name=Mode",
     "new_declaration path=MAIN/Start/Package kind=record name=State",
+    "member_create path=MAIN/Start/Package/Mode kind=preset_value name=Paused",
+    "member_create path=MAIN/Start/Package/State kind=record_field name=Count",
     "append_action path=MAIN/Start/Package/Start action=skip_remaining",
   ].join("\n") });
-  assert.equal(declarations.steps.length, 6);
-  assert.deepEqual(declarations.paths, ["MAIN/Start/Package/Start"]);
+  assert.equal(declarations.steps.length, 8);
+  assert.deepEqual(declarations.paths, ["MAIN/Start/Package/Mode", "MAIN/Start/Package/Start", "MAIN/Start/Package/State"]);
   const mixed = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "new_declaration path=FUNCTIONS kind=function name=Mixed",
     script,

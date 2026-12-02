@@ -83,6 +83,7 @@ Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `append_event event=builtin_default|definition_default`, `set_wait`, `set_periodic`,
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
+`member_create` for preset values and record fields,
 `declaration_rename` for a function or its parameter, and `bind` for presets and
 numeric or Boolean literals using the
 parameter's current type. Already-current values use zero native history entries.
@@ -90,7 +91,7 @@ These commands can share one patch across multiple existing branches. A grouped 
 watches both its old and new paths. Once `groupedHistory.status`
 is `armed`, use Ctrl+Z in the Trigger Editor for the whole patch and Ctrl+Y to
 restore it. The adapter verifies the watched graph after every native action.
-A named declaration uses two history entries, creation and naming. The history
+A named declaration or member uses two history entries, creation and naming. The history
 cursor counts native entries, while `patch.completed` counts script lines.
 `live.trigger.patch_history` reports the verified cursor and last result.
 

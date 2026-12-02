@@ -71,7 +71,7 @@ const nameOf = (text: string) => text.replace(/\s+<[^<>]+>$/, "").split(" = ")[0
 const flags = { copiesCreated: 0, reopensMap: false, saved: false, retryMutation: false };
 
 /** A parameter's original generated grammar gains its new argument. Custom grammar must stay unchanged. */
-export function verifyMemberInsertion(
+function insertedMember(
   before: z.infer<typeof tree>,
   after: z.infer<typeof tree>,
   group: string,
@@ -90,16 +90,21 @@ export function verifyMemberInsertion(
     if (grammar) grammar.text = `Grammar Text: ${owner!.text}(${[...oldNames, name].join(",")})`;
   }
   const added = verifyTriggerInsertion(original, after.items, group);
-  return (
-    !!added && nameOf(added.text) === name && !after.items.some((x) => x.parent === added.handle)
-  );
+  return added && nameOf(added.text) === name && !after.items.some((x) => x.parent === added.handle)
+    ? added
+    : undefined;
+}
+export function verifyMemberInsertion(
+  before: z.infer<typeof tree>, after: z.infer<typeof tree>, group: string, kind: MemberKind, name: string,
+) {
+  return insertedMember(before, after, group, kind, name) !== undefined;
 }
 
 async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema>) {
   await c.guardArchive();
   if ((c.archiveSha256 ?? (await liveFileDigest(record.archive))) !== record.sha256)
     throw Error("LIVE_TRIGGER_MEMBER_ARCHIVE_CHANGED");
-  let completed: { status: "created"; nameSubmitted: boolean; name?: string } | undefined;
+  let completed: { status: "created"; nameSubmitted: boolean; name?: string; initialLabel?: string } | undefined;
   for (let i = 0; i < 50; i++) {
     try {
       const raw = await c.desktop.command(c.window, 52, { token: record.id });
@@ -108,6 +113,7 @@ async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema
           status: z.literal("created"),
           nameSubmitted: z.boolean(),
           name: z.string().optional(),
+          initialLabel: z.string().max(511).optional(),
         })
         .safeParse(raw);
       if (value.success) {
@@ -144,10 +150,10 @@ async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema
     expected: left.fingerprint,
   });
   const detail = await readTriggerTreePages(c.desktop, c.window, record.detail.id);
-  const verified =
-    completed.nameSubmitted &&
-    (!completed.name || completed.name === record.name) &&
-    verifyMemberInsertion(record.detail, detail, record.group, record.kind, record.name);
+  const member = completed.nameSubmitted && (!completed.name || completed.name === record.name)
+    ? insertedMember(record.detail, detail, record.group, record.kind, record.name)
+    : undefined;
+  const verified = member !== undefined;
   if (verified) {
     await pending.release(c.window, record.archive, record.id);
     try {
@@ -163,6 +169,9 @@ async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema
     member: record.name,
     nativeTreeVerified: verified,
     detailFingerprint: detail.fingerprint,
+    ...(member && completed.initialLabel && { nativeCreation: {
+      initialLabel: completed.initialLabel, finalLabel: member.text, detailIndex: detail.items.indexOf(member),
+    } }),
     ...(!verified ? { pendingId: record.id } : {}),
     ...flags,
   };

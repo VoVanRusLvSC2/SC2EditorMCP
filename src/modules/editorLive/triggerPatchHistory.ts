@@ -4,7 +4,7 @@ import * as z from "zod/v4";
 import { withEditorSequenceLease } from "./editorLease.js";
 import { WindowsMemoryDesktop } from "./memoryDesktop.js";
 import type { Graph } from "./triggerPatchGraph.js";
-import { isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
+import { isTriggerDurationSet, isTriggerPatchNoOp, supportsTriggerMemberHistory, type Args, type Step } from "./triggerPatchPlan.js";
 import { triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 
 export const triggerPatchHistorySchema = triggerTargetSchema.extend({
@@ -20,11 +20,12 @@ type Direction = z.infer<typeof directionSchema>;
 type Target = z.infer<typeof triggerTargetSchema>;
 type Snapshot = Awaited<ReturnType<LiveTriggers["snapshot"]>>;
 const fingerprint = (graph: Graph) => createHash("sha256").update(JSON.stringify(graph)).digest("hex");
-const declarationCreation = z.object({
+const createdLabels = z.object({
   initialLabel: z.string().min(1).max(511),
   finalLabel: z.string().min(1).max(511),
-  rootIndex: z.number().int().nonnegative(),
 });
+const declarationCreation = createdLabels.extend({ rootIndex: z.number().int().nonnegative() });
+const memberCreation = createdLabels.extend({ detailIndex: z.number().int().nonnegative() });
 const declarationHistoryLabel = {
   folder: "New Folder",
   trigger: "New Trigger",
@@ -37,7 +38,7 @@ const declarationHistoryLabel = {
   record: "New Record",
 } as const;
 type HistoryLabel = (typeof declarationHistoryLabel)[keyof typeof declarationHistoryLabel] |
-  "Modify Elements" | "New Condition" | "New Event" | "New Action" |
+  "Modify Elements" | "New Condition" | "New Event" | "New Action" | "New Preset Value" |
   "Modify Parameters" | "Move Elements" | "Remove Elements" | "Paste Elements";
 
 /** A named declaration has separate native create and name entries. */
@@ -71,6 +72,19 @@ function nativeTransitions(step: Step, before: Graph, after: Graph, receipt: Arg
     if (initialLabel === finalLabel) return [{ label, graph: after }];
     const root = after.root.map((item, index) => index === rootIndex ? { ...item, text: initialLabel } : item);
     return [{ label, graph: { ...before, root } }, { label: "Modify Elements", graph: after }];
+  }
+  if (step.command === "member_create" && supportsTriggerMemberHistory(step.args.kind) && receipt.nativeTreeVerified === true) {
+    const label = step.args.kind === "preset_value" ? "New Preset Value" : "New Variable";
+    const { initialLabel, finalLabel, detailIndex } = memberCreation.parse(receipt.nativeCreation);
+    const previous = before.bodies.find((body) => body.path === step.args.path);
+    const current = after.bodies.find((body) => body.path === step.args.path);
+    if (!previous || !current || receipt.member !== step.args.name || current.items[detailIndex]?.text !== finalLabel ||
+        current.items.length !== previous.items.length + 1)
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_MEMBER_CREATION_UNCONFIRMED");
+    if (initialLabel === finalLabel) return [{ label, graph: after }];
+    const items = current.items.map((row, index) => index === detailIndex ? { ...row, text: initialLabel } : row);
+    const bodies = after.bodies.map((body) => body === current ? { ...body, items } : body);
+    return [{ label, graph: { ...after, bodies } }, { label: "Modify Elements", graph: after }];
   }
   throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
 }
