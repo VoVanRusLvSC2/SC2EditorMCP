@@ -38,10 +38,14 @@ SC2GameToolkit/SC2EditorToolkit sources or replace the hidden acceptance bridge.
   world coordinates, exact palette identity and native history registration.
 - `module_inspection.inc` and `data_xml.inc`: verified 98745 Trigger tree and
   rename operations, exact catalog identity and map-local Data XML edits.
+  The Data XML adapter also dispatches original Remove Unit for an exact local
+  row. Direct Unit ID and `AbilArray` changes in `UnitData.xml` are guarded.
   The original 98310 operations retain their existing handling.
-- `file_dialog.inc`: original 98745 Add Unit and Add Effect create a standard
-  `CUnit` or `CEffectDamage` in the open map. These operations check the
-  filtered catalog before opening the dialog and again before original OK.
+- `data_shortcuts.inc`: scoped 98745 `Ctrl+Z` and `Ctrl+Y` dispatch to the MCP
+  Data group history while the shortcut lease is active in the bound Data window.
+- `file_dialog.inc`: original 98745 Add dialogs create `CUnit`, `CEffectDamage`,
+  `CAbilEffectTarget` and `CActorModel` entries in the open map. These operations
+  check the filtered catalog before opening the dialog and again before original OK.
   The original 98745 Configure Condition dialog can also append the stock
   Comparison to a guarded trigger or Conditions branch.
 - `document.inc`: native Terrain File > Save on the same selected document.
@@ -68,5 +72,5 @@ input is preserved. Never dismiss unrelated save, dependency or user dialogs.
 The plugin remains resident until Editor exits. MCP closes its retained helper
 through EOF and does not terminate Editor or forcibly unload active DLL handlers.
 Do not distribute compiled native binaries, local maps or private runtime files
-in source commits. See [the live guide](../../docs/LIVE_EDITOR.md) for supported
+in source commits. See [the live guide](../../docs/EDITOR_LIVE.md) for supported
 fields, dirty-state side effects and separate checkpoint/memory evidence.

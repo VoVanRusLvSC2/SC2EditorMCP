@@ -7,5 +7,6 @@ and localization. The browser workbench is optional.
 
 - [Current SC2EditorMCP overview and setup](README.md)
 - [Supported capabilities](README.md#capabilities-and-confirmation)
+- [Live Data for an open map](README.md#live-data)
 - [Procedural map generation](docs/WORLD_GENERATION.md)
 - [License and attribution](LICENSE)

@@ -63,6 +63,12 @@ Start the optional browser workbench with `npm run gui` and open `http://127.0.0
 
 Use the `editor-live` profile for the open map. Supported tools operate through the original Editor controls for placement, Data XML, GUI triggers, layouts, localized text, resource imports and same-file Save. The optional AI toolbar button opens a chat connected to your configured MCP server. [Current-document tools](docs/EDITOR_LIVE.md) · [AI button setup](docs/AI_BUTTON_MODULE.md)
 
+### Live Data
+
+- **Linked abilities.** On Editor 5.0.17.98745, `live.data.author_group` can create a targeted Ability, a Damage Effect and an Actor in one operation while the map stays open, including when all three catalog files are absent. First entries in Behavior, Validator and Upgrade are supported too.
+- **Group history.** Start `live.data.shortcuts` on the Data window to route `Ctrl+Z` and `Ctrl+Y` to MCP groups. One step moves the whole group. The linked Ability, Effect and Actor were verified before and after the first Save. Use `live.history`, `live.undo` and `live.redo` for the same grouped history through MCP.
+- **Units and balance.** `live.data.create_unit` and `live.data.remove_unit` use the original Editor commands. Use `mode=native` with the returned Data window ID for their Edit history. Guarded Unit balance changes such as health are supported. Direct `AbilArray` changes in `UnitData.xml` are blocked after reproduced Editor exits. The tested shared XML dataspace supports linked Unit abilities. [Live Data instructions and limits](docs/EDITOR_LIVE.md) · [Acceptance results](docs/LIVE_GENERATION_ACCEPTANCE.md)
+
 For broader component changes, the same-file refresh workflow prepares edits and reloads the same archive in the same Editor window. Reloading resets native Undo. Direct in-memory terrain brushes and GUI graph edits cover specific operations. [Component support and refresh procedure](docs/COMPONENT_EDITOR_PARITY.md)
 
 ## Verification and limits

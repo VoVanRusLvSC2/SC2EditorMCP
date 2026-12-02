@@ -44,6 +44,11 @@ CASC reads the installed game and maintains a local workspace cache. Readers
 start lazily. File-based MCP operations do not require opening SC2 Editor.
 Static validation does not replace actual Editor/game acceptance.
 
+Use the `editor-live` profile to change an open map through the original Editor.
+On 5.0.17.98745, Live Data can create an Ability, Effect and Actor as one group
+and route `Ctrl+Z` and `Ctrl+Y` to that group in the Data window. Native Save
+persists the changes in the open map. [Live Data setup and supported operations](../docs/EDITOR_LIVE.md)
+
 Guides: `docs\AUTHORING_PROTOCOL.md`, `docs\TERRAIN.md`, `docs\CASC.md`,
 `docs\SETTINGS.md`, and `docs\DOCUMENT_CREATION.md`. Consult capability reports
 for exact supported subsets. Native terrain editing and previews are available;
