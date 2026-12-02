@@ -847,7 +847,7 @@ export class WorldWorkspace {
       }
       let neutralRailStation;
       if (spec.districtDrainage) {
-        const pads = structures.railScenes.filter(s=>!s.atCrossing && s.kind!=="cut")
+        const pads = structures.railScenes.filter(s=>!s.atCrossing && !s.innerBend && s.kind!=="cut")
           .sort((a,b)=>Number(!!b.neutralStation)-Number(!!a.neutralStation));
         for (const pad of pads) {
           const crew=fitNeutralRailStation(pad,(p,r)=>{

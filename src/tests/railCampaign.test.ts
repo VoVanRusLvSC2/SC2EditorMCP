@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveWorldSpec, planWorld } from "../modules/world/plan.js";
+import { resolveWorldSpec, planWorld, routeEdgeDistance } from "../modules/world/plan.js";
 import { interceptionAccess } from "../modules/world/interceptionAccess.js";
+import { railClearWidth, railDistance } from "../modules/world/railways.js";
 import { structureLayout, waterOperations } from "../modules/world/structures.js";
 
 import { tarsonisRailTerminals } from "../modules/world/tarsonisDressing.js";
@@ -67,6 +68,15 @@ test("the dry freight district has two Terran sides, dry cuts and distinct acces
     const yards = structures.railScenes.filter((s) => s.street);
     assert.ok(yards.length > 0);
     assert.equal(new Set(yards.map((s) => s.street)).size, yards.length);
+    const bendYards = structures.railScenes.filter(scene => scene.innerBend);
+    if (seed === brief.seed) assert.ok(bendYards.length > 0);
+    for (const yard of bendYards) {
+      assert.equal(yard.kind, "workshop");
+      assert.ok(yard.floor.points.every(point =>
+        layout.routes.every(route => routeEdgeDistance(point, route) >= 1.7) &&
+        layout.railways!.every(rail => railDistance(point, rail.segments) >= railClearWidth + 1.9)
+      ));
+    }
     assert.ok(
       layout.defense?.bases
         .find((b) => b.id === spec.starts[0])

@@ -9,7 +9,13 @@ export const catalogQuerySchema=z.object({tileset:z.string().max(128).optional()
 export interface CatalogRow {id:string;name?:string;catalog?:string;roles?:string[];placement?:string;[key:string]:unknown}
 /** Positive source naming/category hints only; deadwood is not structural damage. */
 export function structuralDamageHint(row:CatalogRow){return /wreck|destroyed|ruins?|broken|damaged|burnt|burned/i.test([row.id,row.name,...row.roles??[]].join(' '));}
-interface Pack {id:string;name:string;texture_ids:string[];sample_maps:number;sections:Record<string,CatalogRow[]>}
+interface Pack {id:string;name:string;texture_ids:string[];palette_source?:string;sample_maps:number;sections:Record<string,CatalogRow[]>}
+interface TerrainPaletteRecord {
+ id: string;
+ source: string;
+ parent: string | null;
+ blend_textures: { value?: string }[];
+}
 export interface Profile {id:string;name:string;geometry:string[];surface:string[];decor:string[];vegetation:string[];avoid:string[]}
 /** Reference data is read lazily, cached with a bounded LRU, and never executed. */
 export class StyleCatalog {
@@ -34,7 +40,18 @@ export class StyleCatalog {
  }
  async pack(id:string):Promise<Pack>{
   const index=await this.read<{packs:Array<{id:string}>}>('mcp_view/index.json');if(!index.packs.some(p=>p.id===id))throw new Error('CATALOG_TILESET_UNKNOWN: '+id);
-  const [summary,full]=await Promise.all([this.read<Pack>('mcp_view/packs/'+id+'.json'),this.read<Pick<Pack,'sections'>>('mcp_view/full/'+id+'.json')]);return {...summary,sections:full.sections};
+  const [summary,full]=await Promise.all([this.read<Pack>('mcp_view/packs/'+id+'.json'),this.read<Pick<Pack,'sections'>>('mcp_view/full/'+id+'.json')]);
+  // The reference packs record explicit slots. Some installed sets take all slots from a tokenized template.
+  let textureIds = summary.texture_ids;
+  if (!textureIds.length && summary.palette_source) {
+   const records = await this.read<TerrainPaletteRecord[]>('catalogs/terrain_sets.json');
+   const row = records.find(record => record.id === id && record.source === summary.palette_source);
+   if (row?.parent === 'GenericTerrainEx3') {
+    const parent = records.find(record => record.id === row.parent && record.source === row.source);
+    textureIds = (parent?.blend_textures ?? []).flatMap(({ value }) => value ? [value.replaceAll('##id##', id)] : []);
+   }
+  }
+  return {...summary,texture_ids:textureIds,sections:full.sections};
  }
  async query(input:z.input<typeof catalogQuerySchema>){
   const args=catalogQuerySchema.parse(input),needle=args.query.toLowerCase();

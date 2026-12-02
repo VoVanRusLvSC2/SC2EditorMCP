@@ -498,11 +498,13 @@ export function tarsonisRuinedFrontages(spec: WorldSpec, layout: WorldLayout, po
     for (let a = 12; a < length - 10; a += 11) {
       const sway = valueNoise(a / 8, side, seed);
       const turn = angle + .23 * sway + ((seedFor(seed, side + "/" + a) & 1) ? 0 : Math.PI);
-      const wooded = tarsonisRimKind(spec, layout, pools, position(a, 8)) === "woodland";
+      const freightSkyline = spec.districtDrainage === "dry" && side % 2 === 0;
+      const wooded = !freightSkyline && tarsonisRimKind(spec, layout, pools, position(a, 8)) === "woodland";
       const palette = wooded ? [["TarsonisTree", 1.52], ["TarsonisTree", 1.19], ["TarsonisFoliage", 1.28]] as const
         : [["KorhalBuildingWrecked", 2.12], ["KorhalBuildingWrecked", 1.87],
           ["KorhalBuildingWrecked", 1.61], ["KorhalBuildingWrecked", 1.43]] as const;
-      groups.push(palette.flatMap(([actor, scale]) => [4.1, 7.3, 10.1].map(d => ({
+      const setbacks = freightSkyline ? [3.1, 5.2, 8.3, 11] : [4.1, 7.3, 10.1];
+      groups.push(palette.flatMap(([actor, scale]) => setbacks.map(d => ({
         ...position(a + 3.1 * sway, d + 1.7 * sway),
         actor, rotation: turn, scale,
         role: wooded ? "tarsonis-rim-woodland" : "tarsonis-frontage",

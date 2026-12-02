@@ -99,6 +99,7 @@ their declared, installed dependencies.
 `mission.materials` returns the appearance, recommended use and material roles
 of each surface texture in the bundled tileset packs. Search by appearance or
 use, or filter by role. Textures shared across packs use the same description.
+Tokenized stock palettes such as UmojaEx3 expand their inherited slots.
 Evidence distinguishes reviewed diffuse textures, Editor icons and entries
 whose diffuse assets were unavailable. Unavailable entries carry no automatic
 placement role. For uncatalogued additions, descriptive IDs can still suggest a

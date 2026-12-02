@@ -466,6 +466,7 @@ export async function worldDecor(
       await appendLandscape(options, Math.min(1, roadsideBudget()));
     railScenes.push({route:scene.route, kind:scene.kind, center:scene.center, atCrossing:scene.atCrossing,
       ...(scene.street ? {street:scene.street} : {}), ...(scene.neutralStation ? {neutralStation:true} : {}),
+      ...(scene.innerBend ? { innerBend: true } : {}),
       members:addedActors(first)});
   }
   const tarsonisQuarters = [];
@@ -493,6 +494,9 @@ export async function worldDecor(
     tarsonisSites.push("route" in site ? { route: site.route, end: site.end, members } :
       { base: site.base, members });
   }
+  const frontages = spec.railInterchanges ? tarsonisRuinedFrontages(spec, plan, structures.pools) : [];
+  if (spec.districtDrainage === "dry") for (const frontage of frontages)
+    await appendLandscape(frontage, Math.min(1, roadsideBudget()));
   const tarsonisBlocks = [];
   for (const block of structures.tarsonisBlocks) {
     const first = placements.length;
@@ -500,7 +504,7 @@ export async function worldDecor(
     const placed = placements[first];
     if (placed) tarsonisBlocks.push({ corner: block.corner, habitat: block.habitat, position: placed.position, actor: placed.catalogId });
   }
-  if (spec.railInterchanges) for (const frontage of tarsonisRuinedFrontages(spec, plan, structures.pools))
+  if (spec.districtDrainage !== "dry") for (const frontage of frontages)
     await appendLandscape(frontage, Math.min(1, roadsideBudget()));
   const tarsonisRuins: {
     band: "rim" | "shoulder"; center: PlacementObject["position"]; anchor: string;

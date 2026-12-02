@@ -27,6 +27,11 @@ Dry freight bases finish their occupied upper decks and the upper approaches in
 feathers inward at its edge. Loose `TarsonisRubble` belongs on the lower ground,
 around ruined structures and under tracks.
 
+Dry districts reserve the north and south backdrop for measured ruined
+frontages. Inside a bend on the middle route, the generator fits maintenance
+yards into the available pockets. Garage wrecks, vehicles and utility props
+share each concrete yard and respect traffic, base and approach clearances.
+
 ## Reference photo and detailed monochrome scheme
 
 Use editor.capture in map mode to obtain a full-map Editor PNG. Keep its

@@ -10,13 +10,16 @@ test("all bundled tileset textures have a description and a placement note", asy
     "style_rules/texture_descriptions.json",
   );
   for (const { id } of packs) {
-    const pack = await catalog.read<{ texture_ids: string[] }>(`mcp_view/packs/${id}.json`);
+    const pack = await catalog.pack(id);
     for (const texture of pack.texture_ids) {
       assert.ok(notes[texture]?.description && notes[texture]?.use, `${id}/${texture}`);
     }
   }
   const story = await missionMaterialCatalog({ tileSet: "HotS StoryMode" }, catalog);
   assert.deepEqual(story, { tileSet: "HotS StoryMode", items: [] });
+  const inherited = await missionMaterialCatalog({ tileSet: "UmojaEx3" }, catalog);
+  assert.equal(inherited.items.length, 8);
+  assert.ok(inherited.items.some(row => row.roles.includes("floor")));
   await assert.rejects(catalog.read("mcp_view/.. /index.json"), /CATALOG_PATH_INVALID/);
 });
 
