@@ -1102,6 +1102,8 @@ In 98745, one group created the three absent catalog files and attached the
 new Ability to an unsaved Unit. The Undo and Redo tools moved the entire group
 before and after native Save. The Data window's `Ctrl+Z` and `Ctrl+Y` also
 moved the entire group after Save in the same process, including the Unit link.
+A subsequent key cycle passed before saving a second group. Undo kept the
+Unit's first ability in place, and Redo appended the new link again.
 For an empty map-local Ability, Effect, Actor, Behavior, Validator or Upgrade
 catalog, use `catalog=true` with `domain` and add-only `xml`. Omit `object`.
 The original XML view is bound to the map's own Data Source and must be empty
