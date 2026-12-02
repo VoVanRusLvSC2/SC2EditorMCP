@@ -207,6 +207,24 @@ static void DataXmlExecute(LiveDataRequest *b, HWND root, bool currentEditor) {
     Fail(b, L"LIVE_DATA_XML_DOMAIN_UNSUPPORTED");
     return;
   }
+  if (b->operation == 41 && action == L"remove_unit") {
+    const auto list = Control(root, 1025, L"SysListView32");
+    if (!currentEditor || domain != L"Unit" || !DataXmlMapSource(root, b->expected) ||
+        !DataXmlCatalogContext(root, domain, b->expected) || DataXmlPendingManual(root) ||
+        !list || !Selected(root, b->unit) || !LocalSource(root, b->unit)) {
+      Fail(b, L"LIVE_DATA_UNIT_REMOVAL_CONTEXT_CHANGED");
+      return;
+    }
+    SetActiveWindow(root);
+    SetFocus(list);
+    if (GetFocus() != list || !Selected(root, b->unit) || !LocalSource(root, b->unit) ||
+        !Invoke(root, L"Remove Unit")) {
+      Fail(b, L"LIVE_DATA_UNIT_REMOVE_COMMAND_UNAVAILABLE");
+      return;
+    }
+    Result(b, L"{\"unitRemovalSubmitted\":true,\"retryMutation\":false}");
+    return;
+  }
   if (b->operation == 40 && std::wstring(b->field) == L"status") {
     Result(b, L"{\"xmlControl\":" + std::wstring(edit ? L"true" : L"false") + L",\"modified\":" +
                   std::to_wstring(edit ? SendMessageW(edit, 2159, 0, 0) : -1) + L",\"readOnly\":" +

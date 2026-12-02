@@ -9,7 +9,7 @@ import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import { withEditorLease } from "./editorLease.js";
 import { acknowledgeSavedUiBuffers } from "./savedUiBuffer.js";
 import { acknowledgeSavedDataBuffers } from "./savedDataBuffer.js";
-import { rememberNativeDataAnchor } from "./dataGroupJournal.js";
+import { dataGroupJournal, liveDataAnchorId, rememberNativeDataAnchor, transitionGroup } from "./dataGroupJournal.js";
 import { savedMidnightRgb } from "./savedLighting.js";
 import { readDocumentState } from "./documentState.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
@@ -79,6 +79,11 @@ export const documentRegionRenameSchema = documentRegionListSchema.extend({
 export const documentCreateDataUnitSchema = documentRegionListSchema.extend({
   expectedSha256: documentSaveSchema.shape.expectedSha256,
   unit: liveCreateUnitData,
+}).strict();
+export const documentRemoveDataUnitSchema = documentTargetSchema.extend({
+  archive: documentTargetSchema.shape.archive.refine(value => /\.SC2Map$/i.test(value), "Unit removal requires the current map archive"),
+  expectedSha256: documentSaveSchema.shape.expectedSha256,
+  id: liveDataAnchorId,
 }).strict();
 export const documentCreateDamageEffectSchema = documentRegionListSchema.extend({
   expectedSha256: documentSaveSchema.shape.expectedSha256,
@@ -288,9 +293,23 @@ export class LiveDocument {
   }
   async addDataUnit(input: z.infer<typeof documentCreateDataUnitSchema>) {
     const args = documentCreateDataUnitSchema.parse(input);
-    return this.componentEdit({ ...args, patch: args.unit }, async (transfer, window, scope) =>
-      this.trackDataAdd(await transfer.addDataUnit(window, path.basename(scope.archive), scope.guardArchive, args.unit),
-        window, scope, args.expectedSha256, { object: args.unit.id, type: "CUnit" }), false, "Data");
+    return this.componentEdit({ ...args, patch: args.unit }, async (transfer, window, scope) => {
+      await this.requireSettledDataHistory(window, scope.archive);
+      return this.trackDataAdd(await transfer.addDataUnit(window, path.basename(scope.archive), scope.guardArchive, args.unit),
+        window, scope, args.expectedSha256, { object: args.unit.id, type: "CUnit" });
+    }, true, "Data");
+  }
+  async removeDataUnit(input: z.infer<typeof documentRemoveDataUnitSchema>) {
+    const args = documentRemoveDataUnitSchema.parse(input);
+    return this.componentEdit({ ...args, patch: args.id }, async (transfer, window, scope) => {
+      await this.requireSettledDataHistory(window, scope.archive);
+      return transfer.removeDataUnit(window, path.basename(scope.archive), scope.guardArchive, args.id);
+    }, true, "Data");
+  }
+  private async requireSettledDataHistory(window: EditorWindow, archive: string) {
+    const history = await dataGroupJournal.read(window, archive);
+    if (history?.pending)
+      throw Error("LIVE_DATA_GROUP_RECOVERY_REQUIRED: " + transitionGroup(history, history.pending).id);
   }
   async addDamageEffect(input: z.infer<typeof documentCreateDamageEffectSchema>) {
     const args = documentCreateDamageEffectSchema.parse(input);
@@ -487,6 +506,7 @@ export class LiveDocument {
       return withEditorLease(window, async () => {
         if ((await this.archive(archive)).sha256 !== sha256) throw Error("LIVE_HISTORY_STALE");
         const current = await this.historyFrame(target, window);
+        if (current.title.startsWith("Data - [")) await this.requireSettledDataHistory(current, archive);
         const before = nativeHistory.parse(await this.desktop.command(current, 97));
         if (before.blocked) throw Error("LIVE_HISTORY_EDITOR_BUSY");
         if (before.fingerprint !== ticket.fingerprint) throw Error("LIVE_HISTORY_STALE");

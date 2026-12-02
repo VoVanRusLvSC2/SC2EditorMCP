@@ -173,7 +173,9 @@ export class EditorLiveWorkspace {
           editorBuild: "5.0.17.98745", undo: "native Edit history",
         },
       },
-      data: { ...this.data.capabilities(), shortcuts: "live.data.shortcuts" },
+      data: { ...this.data.capabilities(), shortcuts: "live.data.shortcuts", nativeUnit: {
+        create: "live.data.create_unit", remove: "live.data.remove_unit", historyMode: "native",
+      } },
       triggers: this.triggers.capabilities(),
       triggerPatches: {
         tools: ["live.trigger.patch", "live.trigger.patch_recover"],

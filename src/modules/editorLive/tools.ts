@@ -19,7 +19,7 @@ import {
   liveTerrainVisibilitySchema, liveTerrainVisionSchema, liveTerrainWaterSchema,
   liveTerrainWorldPointSchema,
 } from "./terrain.js";
-import { documentCreateDamageEffectSchema, documentCreateDataUnitSchema, documentCreateTypedDataSchema, documentHistoryActionSchema, documentLightingAmbientSchema, documentMapCameraSchema, documentMapCamerasSchema, documentMapOptionsSchema, documentMapPlayerSchema, documentMapVariantsSchema, documentRegionCircleSchema, documentRegionCreateSchema, documentRegionDiamondSchema, documentRegionListSchema, documentRegionRectangleSchema, documentRegionRenameSchema, documentRegionShapesSchema, documentTargetSchema, documentSaveRecoverySchema, documentSaveSchema } from "./document.js";
+import { documentCreateDamageEffectSchema, documentCreateDataUnitSchema, documentCreateTypedDataSchema, documentHistoryActionSchema, documentLightingAmbientSchema, documentMapCameraSchema, documentMapCamerasSchema, documentMapOptionsSchema, documentMapPlayerSchema, documentMapVariantsSchema, documentRegionCircleSchema, documentRegionCreateSchema, documentRegionDiamondSchema, documentRegionListSchema, documentRegionRectangleSchema, documentRegionRenameSchema, documentRegionShapesSchema, documentRemoveDataUnitSchema, documentTargetSchema, documentSaveRecoverySchema, documentSaveSchema } from "./document.js";
 import { refreshHistoryActionSchema, refreshHistoryTargetSchema } from "./refreshHistory.js";
 import {
   placementWriteSchema,
@@ -855,9 +855,13 @@ export function registerEditorLiveTools(
     inputSchema: documentRegionRenameSchema,
   }, async (a) => result(await live.document.renameRegion(a)));
   server.registerTool("live.data.create_unit", {
-    description: "Create a regular map-local CUnit through original 98745 Data Add Unit. Supply a new ID, display name, playable race or Neutral and the clean current archive SHA-256. Checks All Data for a duplicate and verifies the new entry's native local source. Save separately. Never replay an uncertain addition.",
+    description: "Create a regular map-local CUnit through original 98745 Data Add Unit. Supply a new ID, display name, playable race or Neutral and the current archive SHA-256. Checks All Data for a duplicate and verifies the new entry's native local source. Save separately. Never replay an uncertain addition.",
     inputSchema: documentCreateDataUnitSchema,
   }, async (a) => result(await live.document.addDataUnit(a)));
+  server.registerTool("live.data.remove_unit", {
+    description: "Remove one exact map-local Unit through original 98745 Remove Unit. Supply the Terrain window ID, Unit ID and current archive SHA-256. Verifies that the local entry was removed. Use the returned dataWindowId with mode=native for the original Edit history. Save separately. Never replay an uncertain removal.",
+    inputSchema: documentRemoveDataUnitSchema,
+  }, async (a) => result(await live.document.removeDataUnit(a)));
   server.registerTool("live.data.create_damage_effect", {
     description: "Create a map-local CEffectDamage through original 98745 Data Add Effect. Supply a new ID, display name and the clean current archive SHA-256. Checks All Data for a duplicate and verifies the new entry's native local source. Save separately. Never replay an uncertain addition.",
     inputSchema: documentCreateDamageEffectSchema,
@@ -1006,14 +1010,28 @@ export function registerEditorLiveTools(
     },
     async (a) => result(await live.placement.move(a)),
   );
+  const nativeHistoryMode = { mode: z.literal("native") };
+  const historyAction = z.union([
+    documentHistoryActionSchema, documentHistoryActionSchema.extend(nativeHistoryMode), refreshHistoryActionSchema,
+  ]);
+  const stepHistory = async (direction: "undo" | "redo", a: z.infer<typeof historyAction>) => {
+    if ("revisionId" in a) return live.refresh.stepHistory(direction, a);
+    if ("mode" in a) {
+      const { archive, windowId, historyId } = a;
+      return live.document.stepHistory(direction, { archive, windowId, historyId });
+    }
+    return await live.data.groupStep(direction, a) ?? await live.document.stepHistory(direction, a);
+  };
   server.registerTool(
     "live.history",
     {
-      description: "Inspect the original Edit menu in the selected current document and module on Editor 5.0.17.98745. Returns its enabled Undo and Redo actions and a fresh one-use historyId. Use that ID with live.undo or live.redo. Read-only map inspection.",
-      inputSchema: documentTargetSchema,
+      description: "Inspect Undo and Redo for the current document on Editor 5.0.17.98745. Reports MCP Data groups when available. Choose mode=native to inspect the original Edit menu. Pass the fresh historyId and the same mode to live.undo or live.redo. Read-only map inspection.",
+      inputSchema: z.union([documentTargetSchema, documentTargetSchema.extend(nativeHistoryMode)]),
       annotations: { readOnlyHint: true },
     },
-    async (a) => result(await live.data.groupHistory(a) ?? await live.document.history(a)),
+    async (a) => result("mode" in a
+      ? await live.document.history({ archive: a.archive, windowId: a.windowId })
+      : await live.data.groupHistory(a) ?? await live.document.history(a)),
   );
   server.registerTool(
     "live.refresh.history",
@@ -1027,22 +1045,18 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.undo",
     {
-      description: "Undo one change. For native Edit > Undo (Ctrl+Z), supply a fresh historyId from live.history. The native stack can include the user's own edits and leaves Save separate. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId. This restores the exact earlier archive and reopens its same path in the same Editor. The current file and clean document are checked before Close.",
-      inputSchema: z.union([documentHistoryActionSchema, refreshHistoryActionSchema]),
+      description: "Undo one change using a fresh historyId from live.history. Pass mode=native when the ID came from the original Edit menu. The native stack can include the user's own edits and leaves Save separate. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId to restore the earlier archive and reopen its path in the same Editor.",
+      inputSchema: historyAction,
     },
-    async (a) => result("revisionId" in a
-      ? await live.refresh.stepHistory("undo", a)
-      : await live.data.groupStep("undo", a) ?? await live.document.stepHistory("undo", a)),
+    async (a) => result(await stepHistory("undo", a)),
   );
   server.registerTool(
     "live.redo",
     {
-      description: "Redo one change. For native Edit > Redo (Ctrl+Y), supply a fresh historyId from live.history. Save stays separate. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId. This restores the exact published archive on its original path and reopens it after checking the current clean document and baseline hash.",
-      inputSchema: z.union([documentHistoryActionSchema, refreshHistoryActionSchema]),
+      description: "Redo one change using a fresh historyId from live.history. Pass mode=native when the ID came from the original Edit menu. Save stays separate. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId to restore the published archive and reopen its path in the same Editor.",
+      inputSchema: historyAction,
     },
-    async (a) => result("revisionId" in a
-      ? await live.refresh.stepHistory("redo", a)
-      : await live.data.groupStep("redo", a) ?? await live.document.stepHistory("redo", a)),
+    async (a) => result(await stepHistory("redo", a)),
   );
   server.registerTool(
     "live.document.status",

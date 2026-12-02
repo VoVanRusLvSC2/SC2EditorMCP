@@ -779,7 +779,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 
 | Component | Available application | Remaining boundary |
 | --- | --- | --- |
-| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files; guarded Unit scalars; original Add Unit and Add Damage Effect; first entries and grouped history for Ability, Effect, Actor, Behavior, Validator and Upgrade | Additional first-entry types, existing-record deletion across catalogs and additional catalog types remain to be qualified |
+| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files; guarded Unit scalars; original Add and Remove Unit and Add Damage Effect; first entries and grouped history for Ability, Effect, Actor, Behavior, Validator and Upgrade | Grouped history for standalone Unit identity changes, additional first-entry types and existing-record deletion across other catalogs remain to be qualified |
 | Objects | Native filtered-palette Doodad/Unit creation; duplication, coordinates/names and bounded original Clear | Direct deletion checks visible properties in layers up to 32 objects, but does not inspect GUI, Galaxy or other references; whole-document object serialization preservation remains unresolved |
 | Save | Original File > Save, same archive, related module captions/XML buffers and stable disk checks | Native errors, pending inline edits, dialogs and unknown outcomes must be retained |
 | Terrain | Existing offline authoring remains available | No current-document component application provider |
@@ -946,13 +946,27 @@ the requested object as `requestedAnchor` and the selected local entry as
 shared anchor for a newly authored group before its first Save.
 
 `live.data.create_unit` adds a standard `CUnit` directly through the 98745
-Data Editor. Use the clean current archive SHA-256 and a unique `unit.id`,
+Data Editor. Use the Terrain window ID, current archive SHA-256 and a unique `unit.id`,
 `unit.name`, and `unit.race` (`Terran`, `Protoss`, `Zerg`, or `Neutral`).
 The Data module checks both dependency and map-local IDs before Add and
-confirms the new entry belongs to the current map. Use the separate native
-Save for persistence, then continue with `live.data.read` and `live.data.author`.
+confirms the new entry belongs to the current map. Committed unsaved changes
+can stay in the document. Use the separate native Save for persistence.
 The native Add uses the standard `CUnit` parent. Actor, custom parent, and
 other catalog types require their own authoring steps.
+
+`live.data.remove_unit` calls original Remove Unit on one exact map-local ID.
+Supply the Terrain window ID, `id` and the current archive SHA-256. The tool
+selects the map's own Data Source and verifies the row and its removal in the
+original Unit catalog. An inherited Unit stays available from its dependency.
+For standalone Add or Remove, pass `mode=native` and the returned `dataWindowId`
+as `windowId` to `live.history`. Pass the same mode and the fresh `historyId`
+to `live.undo` or `live.redo`. Resolve pending MCP Data group recovery before
+using these native edits or stepping the original Data history.
+
+The 98745 fixture verified native Undo and Redo for Add and Remove, rejected
+removal of the dependency Marine, then recreated and removed the same local
+ID before the first Save. Save retained neither the deleted Unit nor its name
+key. All operations used the same open map in the original Editor process.
 
 `live.data.create_damage_effect` creates a map-local `CEffectDamage` through
 the original Add Effect dialog. Supply the clean current archive SHA-256,

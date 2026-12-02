@@ -58,6 +58,7 @@ test("editor-live profile exposes current-document tools without checkpoint impo
       "live.terrain.visibility_at",
       "live.data.author",
       "live.data.create_unit",
+      "live.data.remove_unit",
       "live.data.create_damage_effect",
       "live.placement.move",
       "live.placement.delete",

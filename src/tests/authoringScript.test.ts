@@ -4,7 +4,7 @@ import {compileAuthorScript} from '../app/authoringScript.js';
 import {compactResult,runMcpBatch,type BatchTool} from '../app/mcpBatch.js';
 import {refreshBeginSchema} from '../modules/editorLive/refreshBegin.js';
 import {refreshResourcesSchema} from '../modules/editorLive/refreshResources.js';
-import {documentCreateDamageEffectSchema,documentCreateDataUnitSchema,documentCreateTypedDataSchema,documentRegionCircleSchema,documentRegionCreateSchema,documentRegionShapesSchema} from '../modules/editorLive/document.js';
+import {documentCreateDamageEffectSchema,documentCreateDataUnitSchema,documentCreateTypedDataSchema,documentRegionCircleSchema,documentRegionCreateSchema,documentRegionShapesSchema,documentRemoveDataUnitSchema} from '../modules/editorLive/document.js';
 
 test("typed first catalog entry uses the standard live mutation guard", () => {
   const command = 'live data.create_entry archive=Current.SC2Map windowId=123 entry.type=CActorModel entry.id=Impact entry.name="Local Impact"';
@@ -131,6 +131,14 @@ test("native Unit creation is staged and requires an exact archive guard", () =>
   assert.equal(documentCreateDataUnitSchema.safeParse({
     ...target, unit: { id: "Local Scout", name: "Local Scout", race: "Terran" },
   }).success, false);
+});
+
+test("native Unit removal is staged and pins one exact local ID and archive revision", () => {
+  const command = 'live data.remove_unit archive=Current.SC2Map windowId=123 id=LocalScout';
+  assert.throws(() => compileAuthorScript(command, "plan"), /AUTHOR_LIVE_REQUIRES_STAGE/);
+  const step = compileAuthorScript(command, "stage")[0];
+  assert.equal(documentRemoveDataUnitSchema.safeParse(step.args).success, false);
+  assert.equal(documentRemoveDataUnitSchema.parse({ ...step.args, expectedSha256: "1".repeat(64) }).id, "LocalScout");
 });
 
 test("native Damage Effect creation uses an exact archive guard and a staged command", () => {

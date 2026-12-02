@@ -7,6 +7,7 @@ import type { MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
 import { libraryLimit, triggerLibrarySignature } from "./triggerLibrary.js";
 import { settingsOptionFields } from "../settings/schemas.js";
+import { findLiveCatalogEntry } from "./triggerCatalog.js";
 
 const response = z.record(z.string(), z.unknown());
 const dialogSchema = z.object({
@@ -323,6 +324,42 @@ export class ComponentTransfer {
     return this.addDataEntry(w, archiveName, guardArchive, "Unit", id,
       () => this.settingsDialog(w, "data.unit_add", true, unitAddDialog, readNewUnit, guardArchive,
         () => ({ after: { name, id, race }, configuration: [name, id, race].join("|") }), id));
+  }
+  async removeDataUnit(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>, id: string) {
+    const request = { unit: id, value: "Unit" };
+    await guardArchive();
+    await this.command(w, 42, { unit: archiveName, value: "Unit", field: "local_catalog" });
+    for (let selection = 0; selection < 2; ++selection) {
+      await this.command(w, 1, request);
+      let ready = false;
+      for (let attempt = 0; attempt < 20; ++attempt) {
+        if ((await this.command(w, 0, request)).unitReady === true) { ready = true; break; }
+        await this.pause(120);
+      }
+      if (!ready) throw Error("LIVE_DATA_LOCAL_UNIT_REQUIRED");
+      if ((await this.command(w, 2, request)).source !== archiveName) throw Error("LIVE_DATA_LOCAL_UNIT_REQUIRED");
+      for (let attempt = 0; attempt < 20; ++attempt) {
+        const view = await this.command(w, 40, { ...request, field: "status" });
+        if (view.selected && view.mapLocal) {
+          await guardArchive();
+          const boundary = { id, dataWindowId: w.windowId, mapMutation: true, retryMutation: false };
+          try {
+            const submitted = await this.command(w, 41, { ...request, field: "remove_unit", expected: archiveName });
+            if (submitted.unitRemovalSubmitted !== true && submitted.status !== "pending")
+              throw Error("LIVE_DATA_UNIT_REMOVAL_UNCONFIRMED");
+            const current = await findLiveCatalogEntry(this.desktop, w, { domain: "Unit", id }, this.pause);
+            if (current?.source === archiveName) throw Error("LIVE_DATA_UNIT_REMOVAL_UNCONFIRMED");
+            await guardArchive();
+            return { status: "applied" as const, ...boundary, removedLocalEntry: true,
+              ...(current && { retainedDependencySource: current.source }) };
+          } catch (error) {
+            return { status: "unknown" as const, ...boundary, error: String(error) };
+          }
+        }
+        await this.pause(100);
+      }
+    }
+    throw Error("LIVE_DATA_UNIT_SELECTION_UNCONFIRMED");
   }
   async addDamageEffect(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>, effect: NewDamageEffect) {
     const { name, id } = effect;
