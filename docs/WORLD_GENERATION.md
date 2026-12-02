@@ -16,6 +16,8 @@ The default `drainage: "dry"` carves the cuts and paints their beds. Request `"f
 
 Rail districts fit a rock cutting, freight yard and repair site around the three interception approaches. Buildings and industrial debris follow the track frontage. The build receipt lists placed actors in `tarsonisQuarters.railScenes`. Floor arrows are reserved for incoming train terminals, with at most one per entrance. The archive check verifies each placed arrow against its planned position and heading.
 
+Freight signals occupy buildable decks overlooking the crossing whenever there is room. The high-cut objective requires a native ramp and an upper signal post. The Marine operates the post while the engine is detected independently on its own track. The generator keeps the walk from the street to the post clear, paints the service floors in concrete and calculates terrain shade from adjacent ruins and higher ground.
+
 Dry freight districts blend dirt and dry grass over open ground, expose weathered concrete on streets, and reserve ballast for the tracks. Freight missions use a local Tarsonis lighting preset with the campaign exposure, color grading and directional colors. Fog height follows the generated rail bed elevation.
 
 In a freight mission the single blue starting base has a Factory. Two Dominion garrisons control the opposing bases. The generator fits a separate neutral service station with a supply depot and two workers beside an open road. Nearby streets can receive additional freight and maintenance yards within the original decor budget. See `tarsonisControl.neutralStation` and `districtVerification.neutralStation` in the build receipt.

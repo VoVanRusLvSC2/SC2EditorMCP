@@ -188,6 +188,25 @@ export function writeVertexColor(result: VertexColorResult): Uint8Array {
   return w.raw(result.trailing).done()
 }
 
+/** Encode regular terrain scalar patches. Adjacent patches sample identical shared vertices. */
+export function writeTerrainShade(width: number, height: number, shade: Uint8Array) {
+  if (width % 4 || height % 4 || shade.length !== (width + 1) * (height + 1))
+    throw Error('VTCL_INVALID_SHADE_GRID')
+  const entries: VtclEntry[] = []
+  for (let y = 0; y < height; y += 4) for (let x = 0; x < width; x += 4) {
+    const raw = new Uint8Array(32), h = new DataView(raw.buffer)
+    h.setInt32(4, 1, true)
+    for (const [i,v] of [x,y,x+4,y+4].entries()) h.setFloat32(8+4*i,v,true)
+    const data = new Uint8Array(25)
+    for (let j=0;j<=4;j++) {
+      const start = (y+j)*(width+1)+x
+      data.set(shade.subarray(start,start+5),j*5)
+    }
+    entries.push({header:decodeHeader(raw),data})
+  }
+  return writeVertexColor({version:104, reserved:0, prologue:new Uint8Array(16), entries, trailing:new Uint8Array()})
+}
+
 /** HEURISTIC ONLY: archived layer-1 scalar interpretation, not used by the surface MCP coordinator. */
 export function vertexColorScalarGrid(result: VertexColorResult, width: number, height: number): Uint8Array {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 || width * height > 4_194_304)

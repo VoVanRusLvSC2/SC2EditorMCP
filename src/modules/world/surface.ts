@@ -1,3 +1,5 @@
+import { buildFreightTerraces } from "./freightTerraces.js";
+import { writeTerrainShade } from "../terrain/surface/format/formats/vertex-color.js";
 import { compileRailways, railClearWidth, railDistance, railSegmentsNear } from "./railways.js";
 import { shapeRedstoneLavaArms } from "./redstoneLavaArms.js";
 import { gradeRedstoneCauseway, planRedstoneCauseway, redstoneCausewayPaint } from "./redstoneCauseway.js";
@@ -637,6 +639,8 @@ export function compileWorldSurface(
     editNativeGeometry(state, { op: "cliff.paint", area, parameters: {
       level: 2, cliffSet: Math.max(0, mainSet.cliffs.indexOf("TarsonisCliff1")),
     } });
+  const signalTerraces = buildFreightTerraces(spec, plan, structures, state,
+    Math.max(0,mainSet.cliffs.indexOf("TarsonisCliff1")));
   const dryFloors = regionalHills && hollows.length
     ? sculptRegionalDryFloors(state, hollows, regionalHills.rangeClearance,
       seedFor(spec.seed, "regional dry floor"),
@@ -1337,6 +1341,17 @@ export function compileWorldSurface(
   }
   for (const bank of structures.tarsonisBanks)
     pocketPaint.push({ op: "texture.blend", area: bank.area, texture: "TarsonisPlating", strength: .88, edgeBlend: .8 });
+  if (freightSoil) {
+    for (const lot of urbanLots) {
+      const {x,y}=lot.center, c=Math.cos(lot.heading), s=Math.sin(lot.heading);
+      const points=[[-7,-4],[4,-4],[7,-2],[7,4],[-5,4],[-7,2]].map(([u,v])=>({
+        x:Math.max(0,Math.min(width,x+c*u-s*v)), y:Math.max(0,Math.min(height,y+s*u+c*v)),
+      }));
+      pocketPaint.push({op:"texture.blend",area:{type:"polygon",points},texture:"TarsonisConcrete",strength:.29,edgeBlend:2.6});
+    }
+  }
+  for(const site of signalTerraces) for(const area of site.decks)
+    pocketPaint.push({op:"texture.blend",area,texture:"TarsonisConcrete",strength:.91,edgeBlend:1.6});
   const waterworksPaint = jungleWaterworks?.paint ?? [];
   const stoneworkPaint = jungleStonework?.paint ?? [];
   pocketPaint.push(...(spec.templeAssault?.gateRelays ? [...stoneworkPaint, ...waterworksPaint] :
@@ -1379,11 +1394,27 @@ export function compileWorldSurface(
     }
   }
   if (plan.railways) files.set("t3HardTile", compileRailways(state, plan.railways));
+  if (freightSoil) {
+    const shade=new Uint8Array((width+1)*(height+1));
+    for(let y=0;y<=height;y++)for(let x=0;x<=width;x++){
+      const here=state.heights.z(x,y);
+      const rim=Math.max(0,...[[3,0],[-3,0],[0,3],[0,-3]].map(([dx,dy])=>
+        state.heights.z(Math.max(0,Math.min(width,x+dx)),Math.max(0,Math.min(height,y+dy)))-here));
+      let ruin=0;
+      for(const lot of urbanLots) {
+        const d=Math.hypot(x-lot.center.x,y-lot.center.y);
+        if(d<10)ruin=Math.max(ruin,smoothstep(1-d/10));
+      }
+      const grain=valueNoise(x/13,y/11,freightSoil.seed+4);
+      shade[y*(width+1)+x]=Math.round(250-40*smoothstep(.35+.75*grain)-93*ruin-72*smoothstep(rim/3));
+    }
+    files.set("t3VertCol",Buffer.from(writeTerrainShade(width,height,shade)));
+  }
   const used = new Set(
     textureBanks.flatMap(({ layers }) => layers.filter((l) => l.maskWeight > 0).map((l) => l.id)),
   );
   return {
-    files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, redstoneTalus, redstoneWaysides, redstoneCliffFinish,
+    files, defense, signalTerraces, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, redstoneTalus, redstoneWaysides, redstoneCliffFinish,
     regionalHills: regionalHills?.features,
     reliefSelection: regionalHills?.selection,
     objectivePad: regionalHills ? objectivePad : undefined,

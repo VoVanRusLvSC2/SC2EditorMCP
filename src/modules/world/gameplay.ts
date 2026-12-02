@@ -424,6 +424,7 @@ export function campaignSiteObjective(
 export function freightDispatchMission(
   headquarters: number,
   sites: { route: string; position: Point2 }[],
+  terraces: {route:string; console:Point2}[] = [],
 ): GuiRequest[] {
   const title = (value: string): GuiValue => ({ kind: "text", value });
   const group = call("PlayerGroupSingle", { p: int(1) });
@@ -431,13 +432,15 @@ export function freightDispatchMission(
   const objectives = sites.map((site, index) => {
     const prefix = "FreightDispatch" + (index + 1);
     const point = call("Point", { x: fixed(site.position.x), y: fixed(site.position.y) });
-    const present = (id: string, owner: number, radius: number) =>
+    const terrace=terraces.find(t=>t.route===site.route);
+    const signal=terrace ? call("Point",{x:fixed(terrace.console.x),y:fixed(terrace.console.y)}) : point;
+    const present = (id: string, owner: number, radius: number, center=point) =>
       comparison(
         call("UnitGroupCount", {
           g: call("UnitGroup", {
             type: { kind: "gamelink", domain: "Unit", id },
             player: int(owner),
-            reg: call("RegionCircle", { c: point, r: fixed(radius) }),
+            reg: call("RegionCircle", { c: center, r: fixed(radius) }),
             unitFilter: preset("NoUnitFilter"),
             count: preset("anyamount"),
           }),
@@ -448,7 +451,7 @@ export function freightDispatchMission(
       );
     return {
       prefix,
-      point,
+      signal, terrace,
       present,
       name: site.route.replace(/([a-z])([A-Z])/g, "$1 $2"),
       objective: variable(prefix + "Objective"),
@@ -490,7 +493,8 @@ export function freightDispatchMission(
           action("ObjectiveCreate", {
             name: title("Intercept the " + s.name + " manifest"),
             description: title(
-              "Bring a Marine to the marked crossing as the Dominion train passes. Protect your command center.",
+              s.terrace ? "Take the ramp and station a Marine at the signal tower above the line while the train passes." :
+                "Bring a Marine to the marked crossing as the Dominion train passes. Protect your command center.",
             ),
             state: preset("Active"),
             primary: preset("primary"),
@@ -498,7 +502,7 @@ export function freightDispatchMission(
           action("SetVariable", { var: s.objective, val: call("ObjectiveLastCreated", {}) }),
           action("MinimapPing", {
             players: group,
-            pos: s.point,
+            pos: s.signal,
             dur: fixed(24),
             color: call("Color", { r: fixed(90), g: fixed(85), b: fixed(30) }),
           }),
@@ -512,7 +516,7 @@ export function freightDispatchMission(
       calls: [
         tick,
         comparison(s.done, "eq", bool(false)),
-        s.present("Marine", 1, 7),
+        s.present("Marine", 1, s.terrace ? 2.8 : 7, s.signal),
         s.present("TarsonisEngine", 0, 6),
         action("SetVariable", { var: s.done, val: bool(true) }),
         action("ObjectiveSetState", { objective: s.objective, state: preset("Completed") }),

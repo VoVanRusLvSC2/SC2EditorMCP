@@ -1,3 +1,6 @@
+import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
+import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
+import type { Point2 } from "../terrain/types.js";
 import { readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { PlacementDocument } from "../placement/document.js";
 import { PlayersDocument } from "../settings/players.js";
@@ -22,6 +25,7 @@ export async function verifyRailDistrict(
   drainage: "dry" | "flooded",
   dryCuts: number,
   expectedSigns?: { x: number; y: number; rotation: number }[][],
+  terraces?: { route: string; console: Point2; landing: Point2; tower: Point2; ramp: Point2 }[],
 ) {
   const [waterBytes, mapInfo, objectBytes] = await Promise.all(
     ["t3Water", "MapInfo", "Objects"].map((component) => readArchiveEntry(archive, component)),
@@ -90,7 +94,7 @@ export async function verifyRailDistrict(
     units.some(
       (u) =>
         !Number(u.attributes.Player ?? 0) &&
-        !["MineralField", "VespeneGeyser", "SCV", "SupplyDepot"].includes(u.catalogId ?? ""),
+        !["MineralField", "VespeneGeyser", "SCV", "SupplyDepot", "SensorTower"].includes(u.catalogId ?? ""),
     )
   )
     throw Error("WORLD_DISTRICT_UNEXPECTED_NEUTRAL_UNIT");
@@ -104,6 +108,20 @@ export async function verifyRailDistrict(
     crew.some((u) => Math.hypot(xy(u)[0] - xy(depots[0])[0], xy(u)[1] - xy(depots[0])[1]) > 16)
   )
     throw Error("WORLD_DISTRICT_NEUTRAL_STATION_READBACK");
+  const signals = neutral.filter(u => u.catalogId === "SensorTower");
+  if (terraces) {
+    const [xml, heights] = await Promise.all(["t3Terrain.xml","t3HeightMap"].map(name=>readArchiveEntry(archive,name)));
+    const source=xml.toString("utf8"), ground=new HeightMap(heights,new TerrainDescriptor(source));
+    const ramps=parseTerrainXml(source).ramps??[];
+    if (signals.length !== terraces.length) throw Error("WORLD_DISTRICT_SIGNAL_COUNT");
+    for (const site of terraces) {
+      const near=(xy:number[]|undefined,p:Point2)=>!!xy && Math.hypot(xy[0]-p.x,xy[1]-p.y)<.05;
+      if (!signals.some(u=>near(xy(u),site.tower)) ||
+          !ramps.some(r=>near(r.frames.mid?.center,site.ramp)) ||
+          (ground.sample(site.console).mask&255)!==2 || (ground.sample(site.landing).mask&255)!==1)
+        throw Error("WORLD_DISTRICT_SIGNAL_READBACK: "+site.route);
+    }
+  }
   const friendly = counts(1),
     hostile = counts(2);
   if (
@@ -125,6 +143,7 @@ export async function verifyRailDistrict(
       workers: crew.length,
       position: xy(depots[0]).slice(0, 2),
     },
+    signalTowers: signals.length,
     directionSigns: directionSigns.length,
     waterRegions: water.entryCount,
     waterBodies: water.bodyCount,

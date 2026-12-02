@@ -6,6 +6,25 @@ import { structureLayout, waterOperations } from "../modules/world/structures.js
 
 import { tarsonisRailTerminals } from "../modules/world/tarsonisDressing.js";
 
+import {
+  readVertexColor,
+  vertexColorScalarGrid,
+  writeTerrainShade,
+} from "../modules/terrain/surface/format/formats/vertex-color.js";
+
+test("freight shade patches agree at every shared vertex", () => {
+  const values = Uint8Array.from({ length: 13 * 9 }, (_, i) => (i * 31) % 256);
+  const patches = readVertexColor(writeTerrainShade(12, 8, values));
+  assert.equal(patches.entries.length, 6);
+  assert.deepEqual(vertexColorScalarGrid(patches, 13, 9), values);
+  for (const entry of patches.entries) {
+    const { minX, minY } = entry.header;
+    for (let j = 0; j <= 4; j++)
+      for (let i = 0; i <= 4; i++)
+        assert.equal(entry.data[5 * j + i], values[(minY + j) * 13 + minX + i]);
+  }
+});
+
 const brief = { generator: "rail-interception", name: "Dispatch test", seed: 812941 };
 test("the dry freight district has two Terran sides, dry cuts and distinct accessible signals", () => {
   const layouts = new Set<string>();

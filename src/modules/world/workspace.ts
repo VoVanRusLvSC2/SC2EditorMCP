@@ -68,7 +68,7 @@ import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkin
 import { freightDispatchMission, assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, templeAssaultTriggers, worldTriggers, type TempleAssaultBinding } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 194;
+const generatorVersion = 196;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -582,6 +582,15 @@ export class WorldWorkspace {
         // Native ObjectUnit Position.Z is a terrain-relative height offset.
         return objects.add({ kind: "Unit", catalogId, owner, position: { x, y, z: 0 } });
       };
+      for(const site of surface.signalTerraces) {
+        addGroundUnit("SensorTower",0,site.tower);
+        defenseReserved.push({...site.tower,radius:2.4});
+        for(const [a,b] of [[site.crossing,site.landing],[site.landing,site.console]]) {
+          const steps=Math.ceil(Math.hypot(a.x-b.x,a.y-b.y)/2);
+          for(let i=0;i<=steps;i++)defenseReserved.push({x:a.x+(b.x-a.x)*i/steps,
+            y:a.y+(b.y-a.y)*i/steps,radius:2,passage:true});
+        }
+      }
       const pointOnGround = ({ x, y }: Point2) => ({
         x,
         y,
@@ -1128,7 +1137,7 @@ export class WorldWorkspace {
           : stages
           ? stageTriggers(roster[0], stages)
           : spec.districtDrainage && regionalHeadquarters
-            ? freightDispatchMission(regionalHeadquarters,interceptionAccess(layout,spec.starts[0]))
+            ? freightDispatchMission(regionalHeadquarters,interceptionAccess(layout,spec.starts[0]),surface.signalTerraces)
           : regionalHeadquarters && goal
             ? campaignSiteObjective(1, goal, regionalHeadquarters, relays)
             : worldTriggers(spec.mode, roster, goal)),
@@ -1178,7 +1187,7 @@ export class WorldWorkspace {
         throw Error("WORLD_PACK_VERIFICATION_FAILED");
       const districtVerification = spec.districtDrainage
         ? await verifyRailDistrict(archive,spec.districtDrainage,structures.dryCuts?.length ?? 0,
-          tarsonisRailTerminals(layout).filter(t=>t.end==="Entry").map(t=>t.props.flat().filter(p=>p.actor==="TarsonisArrow"))) : undefined;
+          tarsonisRailTerminals(layout).filter(t=>t.end==="Entry").map(t=>t.props.flat().filter(p=>p.actor==="TarsonisArrow")),surface.signalTerraces) : undefined;
       const revision = digest(await fs.readFile(archive));
       finishStage("revalidate");
       const receipt = {
@@ -1198,7 +1207,7 @@ export class WorldWorkspace {
           tarsonisQuarters: { ...(decoration.railScenes.length ? {railScenes:decoration.railScenes}:{}), lots: decoration.tarsonisQuarters, banks: decoration.tarsonisBanks,
             blocks: decoration.tarsonisBlocks, pools: structures.pools.map(({ x, y, outline, channelPoints }) =>
             ({ x, y, outline, ...(channelPoints ? { channelPoints } : {}) })) },
-          tarsonisControl: { ...(neutralRailStation ? {neutralStation:neutralRailStation}:{}), posts: tarsonisPosts, clearings: decoration.tarsonisClearings,
+          tarsonisControl: { signalTerraces:surface.signalTerraces, ...(neutralRailStation ? {neutralStation:neutralRailStation}:{}), posts: tarsonisPosts, clearings: decoration.tarsonisClearings,
             borderWoodland: decoration.marsaraDetails["tarsonis-rim-woodland"] ?? 0,
             borderFrontages: decoration.marsaraDetails["tarsonis-frontage"] ?? 0 } } : {}),
         ...(layout.railways ? { tarsonisRuins: decoration.tarsonisRuins, tarsonisSites: decoration.tarsonisSites, railways: {
