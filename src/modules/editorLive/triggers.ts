@@ -2191,6 +2191,11 @@ export class LiveTriggers {
               parameterVerified: true,
               itemIndex: groupChildren.length,
               nativeLabel: wait.nativeLabel,
+              nativeCreation: {
+                initialLabel: addedRoot!.text, finalLabel: wait.nativeLabel,
+                detailIndex: after.items.findIndex((item) => item.handle === addedRoot!.handle),
+              },
+              durationChanged: wait.durationChanged,
               detailFingerprint: wait.detailFingerprint,
               copiesCreated: 0,
               reopensMap: false,

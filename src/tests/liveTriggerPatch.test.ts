@@ -68,12 +68,12 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   assert.equal(compileTriggerPatch({ ...base, groupHistory: true, script }).steps.length, 1);
   assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true, script, saveOnComplete: true }),
     /GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS/);
+  const durations = compileTriggerPatch({ ...base, groupHistory: true,
+    script: script + "\nappend_action action=wait seconds=1 as=Wait\nappend_event event=periodic seconds=1" });
+  assert.deepEqual(durations.steps.map((step) => step.command), ["append_condition", "append_action", "append_event"]);
+  assert.equal(durations.steps[1].alias, "Wait");
   assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true,
-    script: script + "\nappend_action action=wait seconds=1" }),
-    /GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS/);
-  assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true,
-    script: script + "\nappend_event event=periodic seconds=1" }),
-    /GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS/);
+    script: script + "\nappend_action action=wait" }));
   const graph = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "append_event event=definition_default eventName=Alarm origin=Global useDefaults=true",
     "append_action action=skip_remaining",

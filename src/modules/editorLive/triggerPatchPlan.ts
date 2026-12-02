@@ -166,14 +166,16 @@ export const section = (s: Step): string =>
     (s.command === "set_periodic" ? "events" : "actions")) as string;
 export const isTriggerDurationSet = (command: string) =>
   command === "set_wait" || command === "set_periodic";
+export const isTriggerDurationAppend = (step: Step) =>
+  (step.command === "append_action" && step.args.action === "wait") ||
+  (step.command === "append_event" && step.args.event === "periodic");
 export const isTriggerPatchNoOp = (status: string) =>
   status === "unchanged" || status === "already_current" || status === "already_applied";
 export function supportsTriggerGroupHistory(step: Step) {
   return step.command === "append_condition" ||
     step.command === "edit" || step.command === "move" ||
     isTriggerDurationSet(step.command) ||
-    (step.command === "append_event" && step.args.event !== "periodic") ||
-    (step.command === "append_action" && step.args.action !== "wait") ||
+    step.command === "append_event" || step.command === "append_action" ||
     step.command === "new_declaration" ||
     step.command === "member_create" ||
     step.command === "declaration_rename" || step.command === "hint_set" || step.command === "grammar_set" ||

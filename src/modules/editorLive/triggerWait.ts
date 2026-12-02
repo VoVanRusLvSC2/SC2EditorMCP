@@ -65,6 +65,11 @@ async function configureLiveDuration(c: WaitContext, kind: "wait" | "periodic") 
       Math.abs(Number(actionTime[1]) - Number(parameterTime[1])) > 0.00001
     )
       throw Error("LIVE_TRIGGER_WAIT_PARAMETER_ACTION_MISMATCH");
+    if (Math.abs(Number(parameterTime[1]) - c.seconds) <= 0.00001) {
+      await c.guardArchive();
+      return { status: "applied" as const, parameterVerified: true, durationChanged: false,
+        nativeLabel: actionText!, detailFingerprint: c.detail.fingerprint, retryMutation: false };
+    }
     const edit = await editLiteralNumber({
       desktop: c.desktop,
       window: c.window,
@@ -104,6 +109,7 @@ async function configureLiveDuration(c: WaitContext, kind: "wait" | "periodic") 
       status: "applied" as const,
       parameterVerified: true,
       nativeLabel: after!.text,
+      durationChanged: true,
       detailFingerprint: detail.fingerprint,
       retryMutation: false,
     };

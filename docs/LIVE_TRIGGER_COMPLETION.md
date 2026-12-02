@@ -75,6 +75,9 @@ complete the goal.
    current values. One Ctrl+Z and one Ctrl+Y verified two native history entries
    per direction. A separate unchanged patch recorded zero native entries and
    released the keyboard binding.
+   A separate patch inserted two Wait actions and two Periodic Events and
+   revised one new Wait through its alias. Both shortcuts verified seven native
+   entries. Each insertion with the Editor's default duration used one entry.
    A nested graph patch reordered two actions in `Then` and deleted one. One
    Ctrl+Z restored both actions in their original order, and one Ctrl+Y
    restored the edited branch. The adjacent `Else` group and archive bytes

@@ -4,7 +4,7 @@ import * as z from "zod/v4";
 import { withEditorSequenceLease } from "./editorLease.js";
 import { WindowsMemoryDesktop } from "./memoryDesktop.js";
 import { graphSchema, type Graph } from "./triggerPatchGraph.js";
-import { isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
+import { isTriggerDurationAppend, isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
 import { triggerHintSetSchema, triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 
 export const triggerPatchHistorySchema = triggerTargetSchema.extend({
@@ -95,6 +95,21 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
       transitions.push({ label: "Grammar Text", graph: after, grammar: { path, before: previous, after: final } });
     }
     return transitions;
+  }
+  if (isTriggerDurationAppend(step) && receipt.status === "applied" && receipt.nativeTreeVerified === true &&
+      receipt.parameterVerified === true && receipt.seconds === step.args.seconds) {
+    const label = step.command === "append_event" ? "New Event" : "New Action";
+    const { initialLabel, finalLabel, detailIndex } = createdDetail.parse(receipt.nativeCreation);
+    const previous = before.bodies.find((body) => body.path === step.args.path);
+    const current = after.bodies.find((body) => body.path === step.args.path);
+    if (!previous || !current || current.items.length !== previous.items.length + 1 ||
+        current.items[detailIndex]?.text !== finalLabel ||
+        receipt.durationChanged !== (initialLabel !== finalLabel))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_DURATION_CREATION_UNCONFIRMED");
+    if (initialLabel === finalLabel) return [{ label, graph: after }];
+    const items = current.items.map((row, index) => index === detailIndex ? { ...row, text: initialLabel } : row);
+    const bodies = after.bodies.map((body) => body === current ? { ...body, items } : body);
+    return [{ label, graph: { ...after, bodies } }, { label: "Modify Parameters", graph: after }];
   }
   if (step.command === "append_condition" && receipt.createdCondition === true && receipt.nativeTreeVerified === true)
     return [{ label: "New Condition", graph: after }];

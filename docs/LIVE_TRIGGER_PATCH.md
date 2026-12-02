@@ -89,8 +89,7 @@ and remain unvalidated. Each original handler still owns its native history entr
 ## Grouped keyboard history
 
 Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
-`append_condition`, `append_action action=builtin_default|definition_default|skip_remaining`,
-`append_event event=builtin_default|definition_default`, `set_wait`, `set_periodic`,
+`append_condition`, `append_action`, `append_event`, `set_wait`, `set_periodic`,
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
 `member_create` for locals, parameters, preset values and record fields,
@@ -107,6 +106,8 @@ Text, the adapter checks that the original Undo and Redo menu entries are stable
 and restores the previously verified text through the original pane. Grouped
 hint edits require both values to fit the single-line limit and have distinct
 tree labels. An empty value and the literal `(None)` share a tree label.
+A Wait or Periodic Event inserted at its original default duration contributes
+one creation entry. Other durations also contribute a Modify Parameters entry.
 Changing the Grammar Text default setting uses the original Modify Elements
 entry. Changing custom source uses a verified restoration in the same pane.
 When both change, the adapter checks the intermediate grammar and watched
@@ -141,6 +142,9 @@ A separate Grammar Text patch switched the original default setting twice,
 revised the custom source and inserted an action. Each shortcut verified five
 steps. The existing call retained its argument value and displayed the
 corresponding grammar at each endpoint.
+Another patch inserted two Wait actions and two Periodic Events, then revised
+one new Wait through its alias. Each shortcut verified seven native entries.
+The earlier action and event lists returned exactly on Undo.
 
 The binding lives in the same MCP session and document. Other editor input or
 an intervening command can release it. Keep focus in the Trigger Editor's tree
