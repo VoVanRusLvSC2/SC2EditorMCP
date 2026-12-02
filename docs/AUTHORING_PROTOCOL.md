@@ -358,10 +358,22 @@ The complete supplied convention is in [TRIGGER_ORGANIZATION_PROTOCOL.md](TRIGGE
 ## Terrain composition
 
 For a new map described in one brief, use `world.plan_intent` with its zones,
-relative positions, connections, style and gameplay roles. Use the returned
-plan ID with `world.build`. Keep the same intent when comparing seeds.
-Use the detailed `world.plan` when the design specifies exact geometry.
+relative positions, connections, style and gameplay roles. Use the detailed
+`world.plan` when the design specifies exact geometry. Keep the same intent
+when comparing seeds.
 See [procedural world generation](WORLD_GENERATION.md#generate-from-one-brief).
+
+Design in this order before the first full build.
+
+1. Define the gameplay idea, the purpose of each zone and what the player
+   should recognize on approach.
+2. Plan the spatial architecture and major relief together. Fit bases,
+   courtyards, terraces, walls and crossings to the terrain and reserve the
+   circulation that connects them. Use `world.skeleton` to review the silhouette,
+   elevation changes and access before judging the finished scene.
+3. Assign materials to surfaces by purpose. Choose focal structures, related
+   equipment and smaller decor that follow the terrain and circulation. Use
+   the resolved plan ID with `world.build` and review the result in the Editor.
 
 Set the playable boundary in the brief before fitting the terrain. Give
 outside landforms and scenery a distinct visual purpose. For example, use an
@@ -376,12 +388,12 @@ different decor for cliff ledges, wet banks, occupied sites and ruins. Place
 small stones and roots around actual cliff faces, and check that native cliffs
 in a basin leave enough open water to read as islands or a rocky shoreline.
 
-Choose the area's purpose, focal point, approach and decor relationships before
-the first build. Turn a reference-derived rule into a plan field when the
-generator can enforce it. Use [linked decor groups](WORLD_GENERATION.md#linked-decor-groups)
+Turn a reference-derived rule into a plan field when the generator can enforce
+it. Use [linked decor groups](WORLD_GENERATION.md#linked-decor-groups)
 to connect equipment and storage. Use an unpainted passage where the terrain
-itself defines the approach. Review the generated frame and revise the design
-when the focal point, circulation or prop grouping needs more work.
+itself defines the approach. When the main silhouette, access or connection to
+the relief reads poorly in the generated frame, revise the layout and landforms
+before revisiting detailed decoration.
 
 For generated missions, apply the [landscape composition rules](WORLD_GENERATION.md#landscape-composition-rules).
 In generation briefs, identify natural land as `biome: natural`. Use the

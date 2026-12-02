@@ -245,8 +245,10 @@ workspaces on the configured volume. See [project tests](docs/PROJECT_TESTS.md).
   any known template; specialized types retain their class checks. Root properties
   remain Frame properties, so movie/browser properties belong on inherited typed
   children. Read `docs/BLIZZARD_TEMPLATES_AND_CLIPPING.md`; verify actual playback.
-- Plan biome, purpose, condition and circulation before decoration. Reserve paths,
-  gates, resources and pads. Use `terrain.catalog`/`terrain.style`, measured palettes
+- For every new map, start with the gameplay idea, spatial architecture and
+  main landforms. Review the undecorated layout for playable boundaries, routes,
+  ramp landings and clear working areas. Choose materials and place decoration
+  after that layout reads clearly. Use `terrain.catalog`/`terrain.style`, measured palettes
   and named owned compositions. Actor, Model, TerrainObject and TerrainTex are
   separate namespaces. Observed densities and source groups are not quotas.
   Prefer `terrain.scene.plan` for whole outpost/woodland compositions: scalar

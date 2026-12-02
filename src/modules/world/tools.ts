@@ -61,7 +61,7 @@ export function registerWorldTools(
   server.registerTool(
     "world.skeleton",
     {
-      description: "Draw the tactical skeleton of an immutable world plan before building its SC2Map. Outputs a PNG, exact terrain survey, route axes, key sites and geometry hash. Build the same planId to preserve this layout.",
+      description: "Draw the tactical skeleton of an immutable world plan before building its SC2Map. Review the major relief, spatial layout and approaches before judging decoration. Outputs a PNG, exact terrain survey, route axes, key sites and geometry hash. Build the same planId to preserve this layout.",
       inputSchema: z.object({ planId: hash }).strict(),
     },
     (a) => response(world.skeleton(a.planId)),
@@ -82,7 +82,7 @@ export function registerWorldTools(
     "world.plan",
     {
       description:
-        "Plan a seeded world with zones and reserved connections. Missions support linked decor, unpainted passages, road markings, Tarsonis railways, sculpted shores, facilities with perimeters, gates and terraces, and decor budgets from measured references. For an original three-line Tarsonis mission from scratch, supply spec {generator: rail-interception, name, seed, width, height}. Anchors run west to east and south to north.",
+        "Plan a seeded world with zones and reserved connections. Define the gameplay idea, spatial layout and major relief before assigning decoration. Missions support linked decor, unpainted passages, road markings, Tarsonis railways, sculpted shores, facilities with perimeters, gates and terraces, and decor budgets from measured references. For an original three-line Tarsonis mission from scratch, supply spec {generator: rail-interception, name, seed, width, height}. Anchors run west to east and south to north.",
       inputSchema: z.object({ spec: worldPlanInput, packFile, plugin }).strict(),
     },
     (a) => response(world.plan(a.spec, a.packFile, a.plugin)),
@@ -91,7 +91,7 @@ export function registerWorldTools(
     "world.plan_intent",
     {
       description:
-        "Generate a seeded SC2 layout from a brief with sectors, biomes, links and room roles. Optional layoutVariants change the sectors, links or pools selected by the seed. Missions accept sector basins, Tarsonis railways, base and farm roles, decor densities, linked decor, shared natural palettes and unpainted passages. Use mirrored zones and links for ladder.",
+        "Generate a seeded SC2 layout from a brief with sectors, biomes, links and room roles. Start with the gameplay idea and fit the architecture, main landforms and access together. Assign materials and linked decor to the resulting spaces. Optional layoutVariants change the sectors, links or pools selected by the seed. Missions accept sector basins, Tarsonis railways, base and farm roles, decor densities, linked decor, shared natural palettes and unpainted passages. Use mirrored zones and links for ladder.",
       inputSchema: z.object({ intent: worldIntent, seed: intentSeed, packFile, plugin }).strict(),
     },
     (a) => response(world.planIntent(a.intent, a.seed, a.packFile, a.plugin)),
