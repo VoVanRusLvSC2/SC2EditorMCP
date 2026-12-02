@@ -77,9 +77,11 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   const graph = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "append_event event=definition_default eventName=Alarm origin=Global useDefaults=true",
     "append_action action=skip_remaining",
+    "set_wait actionIndex=2 seconds=1.5",
+    "set_periodic eventIndex=1 seconds=2.5",
     script,
   ].join("\n") });
-  assert.equal(graph.steps.length, 3);
+  assert.equal(graph.steps.length, 5);
   const mixed = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "new_declaration path=FUNCTIONS kind=function name=Mixed",
     script,
@@ -264,9 +266,11 @@ async function fixture(
     },
     setWait: async (a: any) => {
       calls.push({ name: "setWait", args: a });
+      const label = "General -Wait " + a.seconds + " Game Time seconds";
+      if (rows[a.actionIndex - 1] === label) return { status: "already_current" };
       mutations++;
-      rows[a.actionIndex - 1] = "General -Wait " + a.seconds + " Game Time seconds";
-      return { status: "applied" };
+      rows[a.actionIndex - 1] = label;
+      return { status: "applied", parameterVerified: true };
     },
   } as unknown as LiveTriggers;
   const doc = {
@@ -333,18 +337,19 @@ async function fixture(
   };
 }
 
-test("a patch refreshes guards, uses inserted aliases and saves the same document once", async (t) => {
+test("a patch refreshes guards, skips unchanged values, uses inserted aliases and saves once", async (t) => {
   const f = await fixture(t),
     r = f.observe(
       await f.patch.start({
         ...f.input,
         saveOnComplete: true,
         script:
-          "bind itemIndex=1 parameterIndex=1 source=value value=7\nappend_action action=wait seconds=1 as=Pause\nset_wait actionIndex=@Pause seconds=2",
+          "bind itemIndex=1 parameterIndex=1 source=value value=7\nappend_action action=wait seconds=1 as=Pause\nset_wait actionIndex=@Pause seconds=2\nset_wait actionIndex=@Pause seconds=2",
       }),
     );
   assert.equal(r.status, "applied");
-  assert.equal(r.completed, 3);
+  assert.equal(r.completed, 4);
+  assert.equal(r.receipts[3].status, "already_current");
   assert.equal(r.pendingId, undefined);
   assert.equal(r.atomicUndo, false);
   assert.deepEqual(f.counts().mutations, 3);
@@ -352,7 +357,7 @@ test("a patch refreshes guards, uses inserted aliases and saves the same documen
   assert.equal(f.calls.find((x) => x.name === "setWait")?.args.actionIndex, 2);
   const second = await f.make().recover({ ...f.recovery, patchId: r.patchId });
   assert.equal("history" in second && second.history, true);
-  assert.equal(second.completed, 3);
+  assert.equal(second.completed, 4);
 });
 
 test("a malformed later command cannot perform the first native edit", async (t) => {

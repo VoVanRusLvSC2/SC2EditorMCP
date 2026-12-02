@@ -28,8 +28,10 @@ complete the goal.
    optional same-file Save. Custom function
    bodies now use the same nested action/binding operations. Named custom action,
    event and condition definitions can be attached by exact native origin.
-   Runtime event registration in an existing custom event body remains to be
-   verified for direct editing.
+   Runtime event registration in an existing custom event body remains open
+   for direct editing. On 98745, the native New Event command was unavailable
+   in the custom Event definition's Actions group. The live library authoring
+   path has a separate runtime registration acceptance test.
 3. **Text and localization:** names, descriptions, grammar and localized text
    references without lost keys or locales. The separate current-document Text
    provider exists; complete GUI text integration and library import coverage
@@ -55,6 +57,11 @@ complete the goal.
    history entries per direction. The test exercised Map Initialization, a
    custom event call, And, If Then Else and Skip Remaining Actions. Both
    shortcuts preserved the earlier unsaved trigger and the archive bytes.
+   A four-line duration patch changed an existing Wait from 0.75 to 1.25 game
+   seconds and a Periodic Event from 2 to 3 seconds. Two lines specified already
+   current values. One Ctrl+Z and one Ctrl+Y verified two native history entries
+   per direction. A separate unchanged patch recorded zero native entries and
+   released the keyboard binding.
 5. **Concise authoring:** common complex systems use high-level commands which
    produce ordinary editable GUI, rather than requiring many low-level calls.
    Existing typed library creation/income recipes remain. Rich variable/function

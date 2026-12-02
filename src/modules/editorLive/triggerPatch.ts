@@ -11,6 +11,7 @@ import {
   triggerPatchSchema,
   triggerPatchRecoverSchema,
   compileTriggerPatch,
+  isTriggerPatchNoOp,
   type Step,
   type Args,
 } from "./triggerPatchPlan.js";
@@ -265,9 +266,8 @@ export class LiveTriggerPatches {
           status: receipt.status,
           result,
         });
-        if (
-          !["applied", "unchanged", "needs_parameters", "needs_validation"].includes(receipt.status)
-        ) {
+        const noOp = isTriggerPatchNoOp(receipt.status);
+        if (!noOp && !["applied", "needs_parameters", "needs_validation"].includes(receipt.status)) {
           r.status =
             receipt.status === "unknown" || receipt.status === "pending_native"
               ? "unknown"
@@ -280,6 +280,7 @@ export class LiveTriggerPatches {
         if (["edit", "move"].includes(step.command)) r.aliases = {};
         const after = await this.triggers.snapshot({ ...target, paths: r.paths });
         if (after.sha256 !== r.sha256) throw Error("LIVE_TRIGGER_PATCH_ARCHIVE_CHANGED");
+        if (noOp && !same(r.graph, after.graph)) throw Error("LIVE_TRIGGER_PATCH_NO_OP_GRAPH_CHANGED");
         verifyUnrelated(r.graph, after.graph, step);
         if (step.alias) {
           const index =

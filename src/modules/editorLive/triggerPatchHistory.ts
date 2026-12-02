@@ -4,7 +4,7 @@ import * as z from "zod/v4";
 import { withEditorSequenceLease } from "./editorLease.js";
 import { WindowsMemoryDesktop } from "./memoryDesktop.js";
 import type { Graph } from "./triggerPatchGraph.js";
-import type { Args, Step } from "./triggerPatchPlan.js";
+import { isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
 import { triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 
 export const triggerPatchHistorySchema = triggerTargetSchema.extend({
@@ -33,6 +33,8 @@ function nativeTransitions(step: Step, before: Graph, after: Graph, receipt: Arg
       (receipt.createdAction === true || (step.args.action === "skip_remaining" && receipt.status === "applied")))
     return [{ label: "New Action", graph: after }];
   if (step.command === "bind" && receipt.nativeBindingVerified === true && receipt.parameterGraphVerified === true)
+    return [{ label: "Modify Parameters", graph: after }];
+  if (isTriggerDurationSet(step.command) && receipt.status === "applied" && receipt.parameterVerified === true)
     return [{ label: "Modify Parameters", graph: after }];
   if (step.command === "declaration_rename" && receipt.nativeRenameVerified === true && receipt.topologyPreserved === true)
     return [{ label: "Modify Elements", graph: after }];
@@ -99,11 +101,17 @@ export class TriggerPatchHistory {
     const binding = this.binding;
     if (binding?.id !== id || binding.status !== "tracking") return;
     try {
+      const current = binding.states[binding.cursor];
+      if (fingerprint(before) !== current || (await this.command(binding, "poll")).status !== "tracking")
+        throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
+      if (typeof receipt.status === "string" && isTriggerPatchNoOp(receipt.status)) {
+        if (fingerprint(after) !== current) throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
+        binding.recorded++;
+        return;
+      }
       const transitions = nativeTransitions(step, before, after, receipt);
       const latest = transitions[transitions.length - 1];
-      if (fingerprint(before) !== binding.states[binding.cursor] ||
-          (await this.command(binding, "poll")).status !== "tracking" ||
-          (await this.command(binding, "check", "undo", latest.label)).status !== "checked")
+      if ((await this.command(binding, "check", "undo", latest.label)).status !== "checked")
         throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
       for (const { graph, label } of transitions) {
         const state = fingerprint(graph);
@@ -124,6 +132,10 @@ export class TriggerPatchHistory {
     if (binding.status === "tracking") {
       try {
         if (binding.recorded !== count) throw Error("LIVE_TRIGGER_PATCH_HISTORY_INCOMPLETE");
+        if (!binding.labels.length) {
+          await this.disable(binding);
+          return this.status(binding);
+        }
         await this.arm(binding);
         this.schedule(binding);
       } catch (error) {
