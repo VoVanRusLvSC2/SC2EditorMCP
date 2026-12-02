@@ -978,8 +978,7 @@ The acceptance map created a Unit and a second Ability before Save, appended
 to the populated list, removed its first and last links, and observed native
 Undo and Redo for appending and removal. Save wrote both links in order to
 `UnitData.xml` in the same editor process. The direct field tools support
-plain ability IDs. Including these native steps in grouped Data history
-remains separate work.
+plain ability IDs.
 
 `live.data.create_damage_effect` creates a map-local `CEffectDamage` through
 the original Add Effect dialog. Supply the clean current archive SHA-256,
@@ -1092,6 +1091,17 @@ a new Ability or Actor links to it.
 With an existing `object`, `catalog=true` uses the full map-local Data Source
 view for the domain's standard file. MCP verifies the complete live XML against
 the retained history or saved file and checks that it contains the named object.
+Supply `unitAbility` with the `unit` and `ability` IDs to attach an Ability
+created by this group to an existing map-local Unit in its own `UnitData.xml`.
+The original Modify Value command appends the new ID. Undo detaches the link
+before removing the catalog entries. Redo restores the entries before attaching
+the link. MCP verifies the complete ordered Unit ability list at each step.
+Native Add Unit can supply the Unit before the first Save. Use a separate
+operation for XML edits to `UnitData.xml`.
+In 98745, one group created the three absent catalog files and attached the
+new Ability to an unsaved Unit. The Undo and Redo tools moved the entire group
+before and after native Save. The Data window's `Ctrl+Z` and `Ctrl+Y` also
+moved the entire group after Save in the same process, including the Unit link.
 For an empty map-local Ability, Effect, Actor, Behavior, Validator or Upgrade
 catalog, use `catalog=true` with `domain` and add-only `xml`. Omit `object`.
 The original XML view is bound to the map's own Data Source and must be empty

@@ -53,9 +53,10 @@ test("native Unit removal requires a local row and submits at most one removal",
   }
 });
 
-test("native Unit ability changes preserve a duplicate and never repeat an uncertain commit", async t => {
-  for (const duplicate of [true, false]) {
-    await t.test(duplicate ? "existing ability" : "uncertain commit", async () => {
+test("native Unit ability changes preserve duplicates, reject stale groups and submit once", async t => {
+  for (const outcome of ["existing ability", "stale group", "uncertain commit"] as const) {
+    await t.test(outcome, async () => {
+      const duplicate = outcome === "existing ability";
       const before = duplicate ? "(Move|Strike|Attack)" : "(Move|Attack)";
       const requestedValue = duplicate ? before : "(Move|Attack|Strike)";
       const operations: number[] = [];
@@ -84,7 +85,15 @@ test("native Unit ability changes preserve a duplicate and never repeat an uncer
         },
       };
       const transfer = new ComponentTransfer(desktop, async () => {});
-      const result = await transfer.changeUnitAbility(window, "Current.SC2Map", async () => {}, "LocalScout", "Strike", "attach");
+      const attach = (before?: string[]) => transfer.changeUnitAbility(window, "Current.SC2Map", async () => {},
+        "LocalScout", "Strike", "attach", before);
+      if (outcome === "stale group") {
+        await assert.rejects(attach(["Move"]), /LIVE_DATA_UNIT_ABILITY_LIST_CHANGED/);
+        assert.ok(!operations.includes(5));
+        assert.equal(operations.filter(operation => operation === 6).length, 1);
+        return;
+      }
+      const result = await attach();
       if (duplicate) {
         assert.equal(result.status, "unchanged");
         assert.ok("abilities" in result);

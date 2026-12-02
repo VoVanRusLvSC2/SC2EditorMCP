@@ -10,6 +10,13 @@ import { settingsOptionFields } from "../settings/schemas.js";
 import { findLiveCatalogEntry } from "./triggerCatalog.js";
 
 const response = z.record(z.string(), z.unknown());
+const plainAbilityId = "[A-Za-z_][A-Za-z0-9_]{0,126}";
+const unitAbilityListPattern = new RegExp(`^\\(${plainAbilityId}(?:\\|${plainAbilityId})*\\)$`);
+function unitAbilityIds(value: string) {
+  if (value === "" || value === "()") return [];
+  if (!unitAbilityListPattern.test(value)) throw Error("LIVE_DATA_UNIT_ABILITY_LIST_UNSUPPORTED");
+  return value.slice(1, -1).split("|");
+}
 const dialogSchema = z.object({
   fingerprint: z.string(),
   initial: z.string(),
@@ -361,14 +368,9 @@ export class ComponentTransfer {
     }
     throw Error("LIVE_DATA_UNIT_SELECTION_UNCONFIRMED");
   }
-  async changeUnitAbility(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>,
-    unit: string, ability: string, action: "attach" | "detach") {
-    await guardArchive();
-    const reference = action === "attach" &&
-      await findLiveCatalogEntry(this.desktop, w, { domain: "Abil", id: ability }, this.pause);
-    if (action === "attach" && !reference) throw Error("LIVE_DATA_UNIT_ABILITY_NOT_FOUND: " + ability);
+  private unitAbilityEditor(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>, unit: string) {
     const field = { unit, field: "AbilArray", value: "Unit" };
-    const readInline = async (token: string, prepare: boolean) => {
+    const readInline = async (token: string, change?: { ability: string; action: "attach" | "detach" }) => {
       const prepared = await this.command(w, 1, field);
       if (prepared.refreshRequired !== false) await this.pause(650);
       let ready = false;
@@ -385,7 +387,7 @@ export class ComponentTransfer {
         if (status.fieldOwnerReady && status.fieldReady) {
           await guardArchive();
           const opened = await this.command(w, 3, { token, unit, field: field.field,
-            ...(prepare && { value: ability, expected: action }) });
+            ...(change && { value: change.ability, expected: change.action }) });
           if (opened.editOpened !== true && opened.status !== "pending") throw Error("LIVE_DATA_UNIT_ABILITY_INPUT_UNAVAILABLE");
           await this.pause(80);
           const read = await this.command(w, 4, { token });
@@ -415,35 +417,59 @@ export class ComponentTransfer {
         throw Error("LIVE_DATA_UNIT_ABILITY_CANCEL_UNCONFIRMED");
       await settle();
     };
+    const inspect = async () => {
+      const token = randomUUID();
+      let reading = true;
+      try {
+        const { value } = await readInline(token);
+        reading = false;
+        await cancel(token);
+        await guardArchive();
+        return unitAbilityIds(value);
+      } catch (error) {
+        if (reading) await cancel(token).catch(() => undefined);
+        throw error;
+      }
+    };
+    return { readInline, cancel, settle, inspect };
+  }
+  async inspectUnitAbilities(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>, unit: string) {
+    return this.unitAbilityEditor(w, archiveName, guardArchive, unit).inspect();
+  }
+  async changeUnitAbility(w: EditorWindow, archiveName: string, guardArchive: () => Promise<void>,
+    unit: string, ability: string, action: "attach" | "detach", expectedAbilities?: readonly string[]) {
+    await guardArchive();
+    const reference = action === "attach" &&
+      await findLiveCatalogEntry(this.desktop, w, { domain: "Abil", id: ability }, this.pause);
+    if (action === "attach" && !reference) throw Error("LIVE_DATA_UNIT_ABILITY_NOT_FOUND: " + ability);
+    const { readInline, cancel, settle, inspect } = this.unitAbilityEditor(w, archiveName, guardArchive, unit);
     const boundary = { unit, ability, action, ...(reference && { source: reference.source }),
       dataWindowId: w.windowId, retryMutation: false };
-    const abilityIds = (value: string) => value.length > 2 ? value.slice(1, -1).split("|") : [];
     const token = randomUUID();
     let submitted = false;
     let cancelling = false;
     try {
-      const { value: before, requestedValue, fingerprint } = await readInline(token, true);
+      const { value: before, requestedValue, fingerprint } = await readInline(token, { ability, action });
       if (typeof requestedValue !== "string" || typeof fingerprint !== "string" || !/^\d+$/.test(fingerprint))
         throw Error("LIVE_DATA_UNIT_ABILITY_PLAN_UNCONFIRMED");
+      const abilitiesBefore = unitAbilityIds(before);
+      const expected = unitAbilityIds(requestedValue);
+      if (expectedAbilities && abilitiesBefore.join("|") !== expectedAbilities.join("|"))
+        throw Error("LIVE_DATA_UNIT_ABILITY_LIST_CHANGED");
       if (before === requestedValue) {
         cancelling = true;
         await cancel(token);
-        return { status: "unchanged" as const, ...boundary, abilities: abilityIds(before), mapMutation: false };
+        return { status: "unchanged" as const, ...boundary, abilities: abilitiesBefore, mapMutation: false };
       }
       await guardArchive();
       submitted = true;
       if ((await this.command(w, 5, { token, expected: fingerprint })).commitRequested !== true)
         throw Error("LIVE_DATA_UNIT_ABILITY_COMMIT_UNCONFIRMED");
       await settle();
-      const verify = randomUUID();
-      let after: string;
-      try { after = (await readInline(verify, false)).value; }
-      finally { await cancel(verify); }
-      if (after !== requestedValue && !(after === "()" && requestedValue === ""))
+      const abilities = await inspect();
+      if (abilities.join("|") !== expected.join("|"))
         throw Error("LIVE_DATA_UNIT_ABILITY_READBACK_MISMATCH");
-      await guardArchive();
-      return { status: "applied" as const, ...boundary, abilitiesBefore: abilityIds(before),
-        abilities: abilityIds(after), mapMutation: true };
+      return { status: "applied" as const, ...boundary, abilitiesBefore, abilities, mapMutation: true };
     } catch (error) {
       if (submitted) return { status: "unknown" as const, ...boundary, mapMutation: true, error: String(error) };
       if (!cancelling) await cancel(token).catch(() => undefined);

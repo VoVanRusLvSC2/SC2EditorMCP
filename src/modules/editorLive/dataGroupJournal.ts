@@ -29,6 +29,11 @@ const identity = {
 const group = z.object({
   id: z.uuid(),
   entries: z.array(entry).min(1).max(4),
+  unitAbility: z.object({
+    unit: liveDataAnchorId,
+    ability: liveDataAnchorId,
+    before: z.array(liveDataAnchorId).max(2047),
+  }).strict().refine(value => !value.before.includes(value.ability)).optional(),
 }).strict();
 export const dataGroupHistoryLimit = 32;
 const transition = z.discriminatedUnion("kind", [
@@ -49,7 +54,7 @@ const timeline = z.object({
     value.pending.index < value.groups.length &&
     (value.pending.index === value.cursor || value.pending.index + 1 === value.cursor)
   )));
-const legacyRecord = group.extend({
+const legacyRecord = group.omit({ unitAbility: true }).extend({
   ...identity,
   side: dataGroupSide,
   pending: dataGroupSide.nullable(),

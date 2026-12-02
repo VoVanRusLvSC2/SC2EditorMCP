@@ -942,7 +942,7 @@ export function registerEditorLiveTools(
     async (a) => result(await live.data.author(a)),
   );
   server.registerTool("live.data.author_group", {
-    description: "Prepare or apply a group over one to four distinct native XML dataspaces in the same open map. Supply a local object anchor plus a Data script or add-only Catalog XML. Add catalog=true to use that domain's verified standard file through the map-local catalog view. For an empty Ability, Effect, Actor, Behavior, Validator or Upgrade catalog, use catalog=true and XML with no object. Use a shared XML dataspace for linked heroes or the original Add Unit for a standalone Unit. Adding or removing a Unit ID through UnitData.xml is blocked. One MCP Undo and Redo cover a verified group. Save separately. If interrupted, inspect or recover without repeating an uncertain commit.",
+    description: "Prepare or apply one to four distinct native XML dataspaces in the same open map. Use a local anchor plus a Data script or add-only Catalog XML. Use catalog=true with XML and no object to create the first entries in Ability, Effect, Actor, Behavior, Validator or Upgrade. Supply unitAbility with unit and ability IDs to attach an Ability created by this group to a map-local Unit in its own UnitData.xml. The native field edit shares MCP Undo and Redo with the catalogs. Save separately. If interrupted, inspect or recover without repeating an uncertain commit.",
     inputSchema: dataGroupSchema,
   }, async (a) => result(await live.data.authorGroup(a)));
   server.registerTool("live.data.group_recover", {
