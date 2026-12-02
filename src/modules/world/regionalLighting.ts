@@ -28,7 +28,9 @@ export function regionalLighting(spec: WorldSpec): Preset | Binding | undefined 
   if (theme === "Tarsonis" && spec.districtDrainage) return {
     op: "lighting.preset", id: "FreightDistrictDaylight", parent: "Tarsonis",
     ambientColor: [.450980, .427451, .388235], colorize: true, exposure: 1.5, whitePoint: 1.85,
-    parameters: { TerrainSpecularExp: 11.21, TerrainHDRSpecular: 3.75, CreepSpecularExp: 30,
+    // Exposed concrete covers more sunlit ground in these yards. Attenuate its
+    // diffuse response while retaining the campaign key, fill and specular light.
+    parameters: { ...(spec.districtDrainage === "dry" ? { TerrainHDRDiffuse: .64 } : {}), TerrainSpecularExp: 11.21, TerrainHDRSpecular: 3.75, CreepSpecularExp: 30,
       CreepHDRSpecMultiplier: 3, ColorizationContrast: 1.066, ColorizationHue: .001,
       ColorizationBlend: .3, AONoOcclusion: 3 },
     directional: [

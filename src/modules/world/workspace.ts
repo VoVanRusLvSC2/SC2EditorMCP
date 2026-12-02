@@ -68,7 +68,7 @@ import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkin
 import { freightDispatchMission, assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, templeAssaultTriggers, worldTriggers, type TempleAssaultBinding } from "./gameplay.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
-const generatorVersion = 196;
+const generatorVersion = 197;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({

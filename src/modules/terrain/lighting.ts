@@ -22,7 +22,7 @@ export interface LightingRegionPatch {
     }>;
 }
 export const terrainLightParameters = [
-    "TerrainSpecularExp", "TerrainHDRSpecular", "CreepSpecularExp", "CreepHDRSpecMultiplier",
+    "TerrainHDRDiffuse", "TerrainSpecularExp", "TerrainHDRSpecular", "CreepSpecularExp", "CreepHDRSpecMultiplier",
     "ColorizationContrast", "ColorizationHue", "ColorizationBlend", "AONoOcclusion",
 ] as const;
 export interface LightingPatch {
