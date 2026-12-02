@@ -68,7 +68,7 @@ static std::wstring SelectedCondition(HWND dialog) {
 }
 static bool CurrentTriggerAuthoringMode(const std::wstring &mode) {
   return TriggerPickerMode(mode) || mode == L"trigger.real" || mode == L"trigger.choice_literal" ||
-         mode == L"trigger.choice_preset";
+         mode == L"trigger.choice_preset" || mode == L"trigger.choice";
 }
 static bool RegionSettingsMode(const std::wstring &mode) {
   return mode == L"settings.region" || mode == L"settings.region_shapes" || mode == L"settings.region_name";

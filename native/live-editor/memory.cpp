@@ -633,6 +633,10 @@ static void Execute(LiveDataRequest *b, HWND root) {
       ((operation >= 50 && operation <= 56) || (operation >= 60 && operation <= 62) ||
        operation == 64 || operation == 65);
   const bool currentTrigger = currentTitle.rfind(L"Triggers - [", 0) == 0;
+  if (currentTrigger && triggerTransfer && operation != 68 && operation != 50 && operation != 55 && operation != 64) {
+    Fail(b, L"LIVE_TRIGGER_TRANSFER_PENDING");
+    return;
+  }
   const bool currentLibrary = currentTrigger && (operation == 64 ||
       (operation == 51 && (!wcscmp(b->field, L"library.import") || !wcscmp(b->field, L"library.export"))) ||
       (operation >= 52 && operation <= 54 &&
@@ -653,7 +657,7 @@ static void Execute(LiveDataRequest *b, HWND root) {
     if (operation == kLiveArchiveOpen && currentTitle == L"Terrain - StarCraft II Editor")
       CurrentArchiveOpen(b, root);
     else if ((operation == 50 && field == L"module") || (terrain && operation == 31 && field == L"module") ||
-        (currentTrigger && (operation == 50 || operation == 55 || operation == 66 ||
+        (currentTrigger && (operation == 50 || operation == 55 || (operation >= 66 && operation <= 68) ||
                             (operation == 69 && (field == L"preflight" || field == L"read" ||
                                                  field == L"create" || field == L"type")))))
       ModuleInspectExecute(b, root);

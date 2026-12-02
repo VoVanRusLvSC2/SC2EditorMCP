@@ -93,6 +93,14 @@ function in the same archive, and a native compile of those saved sources
 reported zero compiler errors. All four archived Data files matched the fixture
 before the edits byte for byte.
 
+A separate 98745 live check created a zero-argument Integer function returning
+37 and bound an existing Comparison's operand to that function by name. Native
+readback confirmed the exact function and Global origin. In the same open map,
+an If Then Else action accepted two Wait actions in Then. Native edit reordered
+the siblings, moved one Wait to Else and deleted it there. Full graph readback
+and clipboard restoration passed. The archive digest remained unchanged during
+the live check.
+
 The 98745 relay fixture imported six reusable typed definitions directly in the
 current map, with a periodic custom Event and a named-signal Event. Original
 re-export, Save, same-file Undo and Redo, original compilation after reopen and

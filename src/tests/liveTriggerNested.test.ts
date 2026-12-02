@@ -23,6 +23,7 @@ async function fixture(
     wrongBranch?: boolean;
     lostReply?: boolean;
     otherParameterChanged?: boolean;
+    blankDetail?: boolean;
   } = {},
 ) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-live-nested-"));
@@ -75,6 +76,8 @@ async function fixture(
     nativeName = "",
     calls = 0,
     commits = 0;
+  let visibleDetail = !options.blankDetail;
+  const ownerSelections: string[] = [];
   const desktop: MemoryDesktop = {
     windows: async () => [window, ai],
     command: async (_w, op, args) => {
@@ -82,13 +85,13 @@ async function fixture(
         return {
           trees: [
             { id: 28, count: left.length, fingerprint: "30", truncated: false, items: left },
-            {
+            ...(visibleDetail ? [{
               id: 134,
               count: details.length,
               fingerprint: String(detailRevision),
               truncated: false,
               items: details,
-            },
+            }] : []),
             {
               id: 468,
               count: parameters.length,
@@ -99,6 +102,11 @@ async function fixture(
           ],
         };
       if (op === 55) {
+        if (args?.unit === "28") {
+          const previous = ownerSelections.at(-1);
+          ownerSelections.push(args.field!);
+          if (previous === "1" && args.field === "2") visibleDetail = true;
+        }
         if (args?.unit === "134") selectedDetail = args.field!;
         if (args?.unit === "468") selectedParameter = args.field!;
         return { selectionRequested: true };
@@ -177,8 +185,16 @@ async function fixture(
     await fs.rm(root, { recursive: true, force: true });
   });
   const target = { archive, windowId: window.windowId, path: "MAIN/Start" };
-  return { live, target, archive, calls: () => ({ calls, commits }), mode: () => mode };
+  return { live, target, archive, calls: () => ({ calls, commits }), mode: () => mode, ownerSelections };
 }
+
+test("the retained owner caret is refreshed when native Undo clears its detail pane", async (t) => {
+  const f = await fixture(t, { blankDetail: true });
+  const value = await f.live.details({ ...f.target, groupPath: "1/2" });
+  assert.equal(value.items[0].text, "General - Existing Action");
+  assert.deepEqual(f.ownerSelections, ["2", "1", "2"]);
+  assert.deepEqual(f.calls(), { calls: 0, commits: 0 });
+});
 
 test("nested branch discovery works from an open AI panel without changing the archive", async (t) => {
   const f = await fixture(t);

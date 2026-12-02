@@ -448,6 +448,11 @@ The same build set an Integer operand, listed compatible operator presets and
 changed `==` to `!=` in an existing Comparison. Native Save retained `1 != 0`
 in the generated Galaxy of the same archive.
 
+On 98745, the native Function source also bound a newly created Integer
+function to an existing Comparison operand. The same build verified sibling
+reordering and deletion inside If Then Else, and guarded transfer from Then to
+Else with clipboard restoration.
+
 `parameters` accepts the same `groupPath` plus an optional `parameterPath`
 relative to the selected item's parameter root. This walks an existing nested
 function, not a new custom script. For example, after inspecting the branch:
