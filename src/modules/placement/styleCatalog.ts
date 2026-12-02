@@ -16,7 +16,9 @@ export class StyleCatalog {
  private cache=new Map<string,{value:unknown;bytes:number}>();
  constructor(readonly root=projectPath('resources/authoring-catalog')){}
  async read<T>(file:string):Promise<T>{
-  if(!/^[A-Za-z0-9_./-]+\.json$/.test(file)||file.split('/').includes('..'))throw new Error('CATALOG_PATH_INVALID');
+  if (!file.endsWith('.json') || file.split('/').some(part =>
+    !/^[A-Za-z0-9_.-]+(?: [A-Za-z0-9_.-]+)*$/.test(part) || part.endsWith('.')
+  )) throw new Error('CATALOG_PATH_INVALID');
   const hit=this.cache.get(file);if(hit){this.cache.delete(file);this.cache.set(file,hit);return hit.value as T;}
   let raw:Buffer;try{raw=await fs.readFile(path.join(this.root,file));}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;raw=gunzipSync(await fs.readFile(path.join(this.root,file+'.gz')),{maxOutputLength:32*1024*1024});}
   if(raw.length>32*1024*1024)throw new Error('CATALOG_FILE_LIMIT');

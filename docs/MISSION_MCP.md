@@ -96,12 +96,14 @@ supplies palette data for an original layout. Set `terrain.styleCampaign`
 and `terrain.tileSet` to pin it. New maps resolve the actual tileset through
 their declared, installed dependencies.
 
-`mission.materials` returns material roles and reviewed texture descriptions.
-It infers simple roles from descriptive names and leaves unknown numbered
-slots unclassified. Set `terrain.materialsFromStyle=true` to fill material
-roles from these records. Explicit texture IDs override the defaults.
-The reviewed Jarban Minor palette includes ground, trail, vegetation, rock,
-floor and trim; the descriptions are reusable without loading the DDS previews.
+`mission.materials` returns the appearance, recommended use and material roles
+of each surface texture in the bundled tileset packs. Search by appearance or
+use, or filter by role. Textures shared across packs use the same description.
+Evidence distinguishes reviewed diffuse textures, Editor icons and entries
+whose diffuse assets were unavailable. Unavailable entries carry no automatic
+placement role. For uncatalogued additions, descriptive IDs can still suggest a
+role. Set `terrain.materialsFromStyle=true` to fill material roles from these
+records. Explicit texture IDs override the defaults.
 
 `layout.pattern=riverValley` uses the wetland profile and a declared water
 material. It routes approaches along one bank, carves a continuous meandering

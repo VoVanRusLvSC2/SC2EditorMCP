@@ -22,6 +22,11 @@ Dry freight districts blend dirt and dry grass over open ground, expose weathere
 
 In a freight mission the single blue starting base has a Factory. Two Dominion garrisons control the opposing bases. The generator fits a separate neutral service station with a supply depot and two workers beside an open road. Nearby streets can receive additional freight and maintenance yards within the original decor budget. See `tarsonisControl.neutralStation` and `districtVerification.neutralStation` in the build receipt.
 
+Dry freight bases finish their occupied upper decks and the upper approaches in
+`TarsonisConcrete` slabs. Paint follows the bevels of the cliff footprint and
+feathers inward at its edge. Loose `TarsonisRubble` belongs on the lower ground,
+around ruined structures and under tracks.
+
 ## Reference photo and detailed monochrome scheme
 
 Use editor.capture in map mode to obtain a full-map Editor PNG. Keep its

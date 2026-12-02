@@ -70,7 +70,7 @@ export function registerMissionTools(
     "mission.materials",
     {
       description:
-        "Search a tileset by texture ID, reviewed description or material role. Simple name-based inferences and unclassified numbered slots remain distinguishable.",
+        "Search a tileset by texture ID, appearance, recommended use or material role. Reports whether the material was reviewed from installed textures, an Editor icon or catalog metadata.",
       inputSchema: missionMaterialsInput,
       annotations: { readOnlyHint: true },
     },

@@ -3,7 +3,12 @@ import { StyleCatalog } from "../placement/styleCatalog.js";
 
 const roles = ["ground", "trail", "rock", "vegetation", "floor", "trim"] as const;
 type Role = (typeof roles)[number];
-type Notes = Record<string, Record<string, { description: string; roles: Role[] }>>;
+interface TextureNote {
+  description: string;
+  use: string;
+  roles: Role[];
+  evidence?: "REVIEWED_EDITOR_ICON" | "CATALOG_ASSET_UNAVAILABLE";
+}
 const tags: Record<Role, RegExp> = {
   ground: /grass|sand|soil|dirt|snow|ash/i,
   trail: /road|gravel|path|dirt|pebble/i,
@@ -26,10 +31,10 @@ export async function missionMaterialCatalog(
 ) {
   const [pack, notes] = await Promise.all([
     catalog.pack(input.tileSet),
-    catalog.read<Notes>("style_rules/texture_descriptions.json"),
+    catalog.read<Record<string, TextureNote>>("style_rules/texture_descriptions.json"),
   ]);
   const items = pack.texture_ids.map((id) => {
-    const note = notes[input.tileSet]?.[id];
+    const note = notes[id];
     // Strip the tileset prefix from normal identifiers. A bare number carries no material meaning.
     const words = id.toLowerCase().startsWith(input.tileSet.toLowerCase())
       ? id.slice(input.tileSet.length)
@@ -38,9 +43,10 @@ export async function missionMaterialCatalog(
     return {
       id,
       description: note?.description,
+      use: note?.use,
       roles: note?.roles ?? inferred,
       evidence: note
-        ? "REVIEWED_TEXTURE_PREVIEW"
+        ? note.evidence ?? "REVIEWED_TEXTURE_PREVIEW"
         : inferred.length
           ? "INFERRED_FROM_TEXTURE_ID"
           : "UNCLASSIFIED",
@@ -50,7 +56,7 @@ export async function missionMaterialCatalog(
   return {
     tileSet: input.tileSet,
     items: items.filter((row) => {
-      const text = [row.id, row.description, ...row.roles].join(" ").toLowerCase();
+      const text = [row.id, row.description, row.use, ...row.roles].join(" ").toLowerCase();
       return (
         (!input.role || row.roles.includes(input.role)) &&
         words.every((word) => text.includes(word))

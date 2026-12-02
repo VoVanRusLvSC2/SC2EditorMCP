@@ -1352,6 +1352,26 @@ export function compileWorldSurface(
   }
   for(const site of signalTerraces) for(const area of site.decks)
     pocketPaint.push({op:"texture.blend",area,texture:"TarsonisConcrete",strength:.91,edgeBlend:1.6});
+  // Finish the whole occupied deck, including the space between buildings and minerals.
+  // Clip to the actual cliff outline so the yard does not spill onto the lower rubble.
+  const pavedBaseDecks: TerrainOperation[] = [];
+  if (freightSoil) for (const base of defense?.bases ?? []) {
+    if (base.faction !== "terran") continue;
+    const rows = base.strokes.filter(stroke => stroke.parameters.level === 2).map(stroke => stroke.area);
+    if (!rows.length) continue;
+    const right = rows.flatMap(({ maxX: x, minY, maxY }) => [{ x, y: minY }, { x, y: maxY }]);
+    const left = rows.flatMap(({ minX: x, minY, maxY }) => [{ x, y: minY }, { x, y: maxY }]).reverse();
+    for (const gate of base.gates) pavedBaseDecks.push({
+      op: "texture.blend", texture: "TarsonisConcrete",
+      area: { type: "corridor", points: [gate.center, gate.top], width: 4.25 },
+      strength: .8, edgeBlend: .8,
+    });
+    pavedBaseDecks.push({
+      op: "texture.blend", texture: "TarsonisConcrete",
+      area: { type: "polygon", points: [...right, ...left] },
+      strength: .94, edgeBlend: 1.65,
+    });
+  }
   const waterworksPaint = jungleWaterworks?.paint ?? [];
   const stoneworkPaint = jungleStonework?.paint ?? [];
   pocketPaint.push(...(spec.templeAssault?.gateRelays ? [...stoneworkPaint, ...waterworksPaint] :
@@ -1385,6 +1405,7 @@ export function compileWorldSurface(
       ...poolMaterial(structures.dryCuts ?? [], "TarsonisCracks").filter(supported),
       ...poolMaterial(structures.pools.filter(pool => pool.shape !== "temple"), bed).filter(supported),
       ...poolMaterial(structures.pools.filter(pool => pool.shape === "temple"), "BelShirBricksLarge").filter(supported),
+      ...pavedBaseDecks,
     ]);
     // Material strokes modify the final masks. Report totals from those same bytes.
     for (const bank of textureBanks) for(const layer of bank.layers) layer.maskWeight=0;
