@@ -254,7 +254,23 @@ revision privately and compiled it with zero errors. In the 98745 game, the
 loop's recorded mineral totals reached 20 around 3 seconds and 30 around 4.5
 seconds. The earlier 2- and 3-second income events continued to add 25, bringing
 the observed total to 80 at 6.125 seconds. This fixture used the native Trigger
-and Terrain windows. Acceptance with the open AI panel remains pending.
+and Terrain windows.
+
+A separate 98745 test opened the native AI Assistant window with a private
+compatibility build of the AI Button loader. With that exact AI window as the
+MCP target, the open map retained an earlier unsaved Wait while a grouped patch
+created a trigger, registered Map Initialization and inserted two Wait actions
+across two triggers. One Ctrl+Z and one Ctrl+Y verified seven native entries
+each. The same AI window stayed open throughout both movements and original
+same-file Save. The archive contained the generated trigger and its 0.5-second
+Wait, and all four Data files stayed byte-identical. MCP was driven directly
+over stdio. The packaged AI Button targets Editor 98310.
+
+The AI-window test reproduced a native picker cleanup race during a second
+Wait insertion. Native selection now releases the closed picker on the same
+Trigger window before starting a new authoring dialog. A graph snapshot uses
+one initial root-tree read for all of its owner selections, verifies the root
+fingerprint at each selection and reads it again before accepting the snapshot.
 
 Retained local development evidence for declaration/function work is in the isolated
 `work/publication/live-gui-graph-20261114/work/declaration-*.json` and

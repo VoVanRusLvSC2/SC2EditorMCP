@@ -875,6 +875,16 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       Fail(b, L"LIVE_SETTINGS_BUILD_UNSUPPORTED");
       return;
     }
+    if (CurrentTriggerAuthoringMode(mode) && CurrentTriggerAuthoringMode(componentDialog.mode) &&
+        componentDialog.input && componentDialog.root == root &&
+        componentDialog.deferred && componentDialog.opened && !componentDialog.manual &&
+        !componentDialog.parent && !componentDialog.transition &&
+        componentDialog.active && !IsWindowVisible(componentDialog.active) &&
+        IsWindowEnabled(root) && !ComponentDialogWindow()) {
+      // The original modal has closed. Its timer can still be queued while
+      // the next guarded operation reaches the same Editor window.
+      ComponentFinish();
+    }
     if (componentDialog.input || ComponentDialogWindow() || !b->token[0]) {
       Fail(b, L"LIVE_COMPONENT_DIALOG_BUSY");
       return;

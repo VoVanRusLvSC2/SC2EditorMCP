@@ -735,7 +735,7 @@ export class LiveTriggers {
     let count = root.items.length;
     for (const path of [...new Set(paths)].sort()) {
       try {
-        const selected = await this.selectTrigger(window, path, null);
+        const selected = await this.selectTriggerFromTree(window, root, path, null);
         count += selected.detail.items.length;
         if (count > 32768) throw Error("LIVE_TRIGGER_SNAPSHOT_BOUND");
         bodies.push({ path, items: structuralTree(selected.detail.items) });
@@ -783,9 +783,18 @@ export class LiveTriggers {
     groupPath: readonly number[] = [],
     expectedDetailHash?: string,
   ) {
-    const left = await this.fullTree(w);
+    return this.selectTriggerFromTree(w, await this.fullTree(w), path, groupName, groupPath, expectedDetailHash);
+  }
+  private async selectTriggerFromTree(
+    w: EditorWindow,
+    left: FullTree,
+    path: string,
+    groupName: "Actions" | "Events" | "Conditions" | null,
+    groupPath: readonly number[] = [],
+    expectedDetailHash?: string,
+  ) {
     let parent = "0",
-      trigger: (typeof left.items)[number] | undefined;
+      trigger: FullTree["items"][number] | undefined;
     for (const part of path.split("/")) {
       const matches = left.items.filter(
         (item) => item.parent === parent && label(item.text) === part,
