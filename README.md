@@ -41,6 +41,11 @@ For offline component edits, point `SC2_UI_ROOT` at an unpacked map or mod. Use 
 
 Choose a focused profile such as `landscape`, `data`, `map-builder` or `editor-live`. Use `modkit.capabilities` to see which modules and runtimes are available in your session. `SC2_MCP_MODULES` overrides profile selection.
 
+The built server's MCP `tools/list` reports **579 tools** with the `all`
+profile, **33** with `workflow`, and **211** with `editor-live` using each
+profile's default modules. The `editor-live` profile includes **57**
+`live.trigger.*` tools.
+
 Start the optional browser workbench with `npm run gui` and open `http://127.0.0.1:4312`. For a portable Windows package, use `npm run windows:portable`. [Windows setup](windows/README-WINDOWS.md) · [Workbench guide](docs/GUI_WORKBENCH.md)
 
 ## Capabilities and confirmation
@@ -64,7 +69,7 @@ Start the optional browser workbench with `npm run gui` and open `http://127.0.0
 Use the `editor-live` profile for the open map. Supported tools operate through the original Editor controls for placement, Data XML, GUI triggers, layouts, localized text, resource imports and same-file Save. The optional AI toolbar button opens a chat connected to your configured MCP server. [Current-document tools](docs/EDITOR_LIVE.md) · [AI button setup](docs/AI_BUTTON_MODULE.md)
 
 - **Terrain.** Editor 5.0.17.98745 has verified native regional brushes for height, textures, cliffs and ramps, vision, water, painted pathing and ground visibility. Direct water acceptance covers one 4×4 plane. Use component authoring for larger contours. [Native terrain tools and evidence](docs/LIVE_GENERATION_ACCEPTANCE.md#regional-water-pathing-and-visibility)
-- **Live triggers.** Edit events, conditions, nested actions, declarations, parameter bindings and custom Galaxy implementations in the open map. Group supported edits with one Ctrl+Z and Ctrl+Y, then use the original Save. [Live Trigger patches](docs/LIVE_TRIGGER_PATCH.md) · [Verified coverage and remaining work](docs/LIVE_TRIGGER_COMPLETION.md) · [Reviewed GUI import](docs/TRIGGER_MCP.md)
+- **Live triggers.** Edit events, conditions, nested actions, declarations, parameter bindings and custom Galaxy implementations in the open map. On Editor 5.0.17.98745, one Ctrl+Z and one Ctrl+Y verified a mixed patch covering a function return, condition order, a preset, a number and localized text. The same shortcuts verified adding and binding `Text Message` inside an existing trigger library. Original Save persisted its new key in the same map. [Live Trigger patches](docs/LIVE_TRIGGER_PATCH.md) · [Verified coverage and remaining work](docs/LIVE_TRIGGER_COMPLETION.md) · [Reviewed GUI import](docs/TRIGGER_MCP.md)
 - **Same-file refresh.** Prepare broader component changes and reload the same archive in the same Editor window. Reloading resets native Undo. [Component support and refresh procedure](docs/COMPONENT_EDITOR_PARITY.md)
 
 ### Live Data
