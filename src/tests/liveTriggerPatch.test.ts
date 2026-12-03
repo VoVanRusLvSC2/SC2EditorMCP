@@ -385,6 +385,7 @@ async function fixture(
       assert.equal(a.value, undefined);
       calls.push({ name: "parameters", args: a });
       return {
+        detailFingerprint: String(value + 10),
         parameterFingerprint: String(value + 100),
         parameters: [{ index: 1, text: "Value: " + value, hasChildren: false }],
       };
@@ -393,6 +394,7 @@ async function fixture(
       calls.push({ name: "bind", args: a });
       assert.equal(a.expectedDetailHash, String(value + 10));
       assert.equal(a.expectedParameterHash, String(value + 100));
+      const previousValue = "Value: " + value;
       mutations++;
       value = a.value;
       if (options.lost) throw Error("lost native commit reply");
@@ -404,7 +406,10 @@ async function fixture(
         };
       return {
         status: options.validation ? "needs_parameters" : "applied",
-        nativeBindingVerified: true,
+        path: a.path, section: a.section, itemIndex: a.itemIndex, parameterIndex: a.parameterIndex,
+        source: a.source, nativeLabel: "Value: " + value, previousValue,
+        nativeBindingVerified: true, parameterGraphVerified: true,
+        detailFingerprint: String(value + 10), parameterFingerprint: String(value + 100),
       };
     },
     appendAction: async (a: any) => {
@@ -490,6 +495,8 @@ async function fixture(
     observe,
     counts: () => ({ mutations, saves, snapshots }),
     change: () => external++,
+    changeBinding: () => value++,
+    changeSibling: () => rows.push("Other Action"),
   };
 }
 
@@ -633,6 +640,46 @@ test("an acknowledged insertion with a lost follow-up observation is adopted wit
   assert.equal(done.completed, 2);
   assert.equal(f.counts().mutations, 2);
   assert.equal(f.calls.filter((x) => x.name === "appendAction").length, 1);
+});
+
+
+test("recovery adopts an acknowledged scalar binding and continues from the next command", async (t) => {
+  const f = await fixture(t, { failSnapshotAt: 4 });
+  const result = f.observe(await f.patch.start({
+    ...f.input,
+    script: "bind itemIndex=1 parameterIndex=1 source=value value=7\nappend_action action=wait seconds=0.25",
+  }));
+  assert.equal(result.status, "unknown");
+  assert.equal(result.completed, 0);
+  assert.equal(f.counts().mutations, 1);
+
+  const recovery = { ...f.recovery, patchId: result.patchId };
+  const inspected = await f.make().recover({ ...recovery, action: "inspect" });
+  assert.ok("replayAllowed" in inspected && "currentGraphMatches" in inspected);
+  assert.equal(inspected.replayAllowed, false);
+  assert.equal(inspected.currentGraphMatches, false);
+  const completed = await f.make().recover({ ...recovery, action: "continue" });
+  assert.equal(completed.status, "applied");
+  assert.equal(completed.completed, 2);
+  assert.equal(f.calls.filter(call => call.name === "bind").length, 1);
+  assert.equal(f.calls.filter(call => call.name === "appendAction").length, 1);
+});
+
+test("recovery retains an acknowledged scalar binding if its value or a sibling changed again", async (t) => {
+  for (const change of ["changeBinding", "changeSibling"] as const) {
+    const f = await fixture(t, { failSnapshotAt: 4 });
+    const result = f.observe(await f.patch.start({
+      ...f.input,
+      script: "bind itemIndex=1 parameterIndex=1 source=value value=7\nappend_action action=wait seconds=0.25",
+    }));
+    f[change]();
+    const current = await f.make().recover({ ...f.recovery, patchId: result.patchId, action: "continue" });
+    assert.equal(current.status, "unknown");
+    assert.equal(current.completed, 0);
+    assert.ok("replayAllowed" in current);
+    assert.equal(current.replayAllowed, false);
+    assert.equal(f.counts().mutations, 1);
+  }
 });
 
 test("a collateral root edit during a successful primitive cannot be accepted as its post-state", async (t) => {

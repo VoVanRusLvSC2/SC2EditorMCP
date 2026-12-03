@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { triggerItemAtPath, verifyTriggerInsertion, type TriggerTreeItem } from "./triggerPaths.js";
+import { triggerAncestors, triggerItemAtPath, triggerSectionLabel, verifyTriggerInsertion, type TriggerTreeItem } from "./triggerPaths.js";
 import { commands, section, type Step, type Args } from "./triggerPatchPlan.js";
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const graphRow = z.object({
@@ -49,6 +49,13 @@ export const receiptIndex = (r: Args) =>
     (v): v is number => typeof v === "number" && Number.isInteger(v) && v > 0,
   );
 
+const rows = (items: Graph["root"]): TriggerTreeItem[] =>
+  items.map((item, index) => ({
+    ...item,
+    handle: String(index + 1),
+    parent: item.parent < 0 ? "0" : String(item.parent + 1),
+  }));
+
 /** Adopt an acknowledged insertion only when the complete observed graph proves that exact append. */
 export function observeAcknowledgedInsertion(
   before: Graph,
@@ -81,12 +88,6 @@ export function observeAcknowledgedInsertion(
   const old = before.bodies.find((x) => x.path === args.path),
     fresh = after.bodies.find((x) => x.path === args.path);
   if (!old || !fresh) return;
-  const rows = (items: Graph["root"]): TriggerTreeItem[] =>
-    items.map((x, i) => ({
-      ...x,
-      handle: String(i + 1),
-      parent: x.parent < 0 ? "0" : String(x.parent + 1),
-    }));
   const a = rows(old.items),
     b = rows(fresh.items),
     roots = a.filter((x) => x.parent === "0"),
@@ -120,4 +121,35 @@ export function observeAcknowledgedInsertion(
       return;
   } else return;
   return { index, label: added.text };
+}
+
+/** A literal can update its owning row and ancestor captions while preserving topology. */
+export function preservesBindingScope(before: Graph, after: Graph, args: Args) {
+  if (
+    !same(before.root, after.root) ||
+    !same(before.missing, after.missing) ||
+    before.bodies.length !== after.bodies.length
+  )
+    return false;
+  const old = before.bodies.find(body => body.path === args.path);
+  const current = after.bodies.find(body => body.path === args.path);
+  if (!old || !current || old.items.length !== current.items.length) return false;
+  if (before.bodies.some(body => body !== old && !same(body, after.bodies.find(other => other.path === body.path))))
+    return false;
+
+  const items = rows(old.items);
+  const roots = items.filter(item => item.parent === "0");
+  if (roots.length !== 1) return false;
+  const sectionName = triggerSectionLabel[args.section as keyof typeof triggerSectionLabel];
+  const groups = items.filter(item => item.parent === roots[0].handle && item.text === sectionName);
+  if (groups.length !== 1) return false;
+  const group = triggerItemAtPath(items, groups[0], args.groupPath as number[] | undefined);
+  const target = items.filter(item => item.parent === group.handle)[Number(args.itemIndex) - 1];
+  if (!target) return false;
+  const ancestors = triggerAncestors(items, target.handle);
+  return old.items.every((item, index) => {
+    const next = current.items[index];
+    return item.parent === next.parent && item.depth === next.depth && item.stateImage === next.stateImage &&
+      ((item.parent >= 0 && ancestors.has(items[index].handle)) || item.text === next.text);
+  });
 }

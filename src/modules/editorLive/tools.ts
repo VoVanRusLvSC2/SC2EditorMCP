@@ -328,7 +328,7 @@ export function registerEditorLiveTools(
     "live.trigger.patch_recover",
     {
       description:
-        "Inspect/continue/release a durable current-document GUI patch by patchId. Default inspect compares the complete retained visible graphs and saved revision. continue resumes after acknowledged steps with unchanged current state, or adopts an acknowledged append only when its exact insertion is proved from current graphs; it never repeats an in-flight edit or unknown Save. release preserves history and releases the journal without undoing any map edits. An uncertain native operation requires its own original recovery/inspection, not another patch submission. No automatic dialog dismissal or map reload.",
+        "Inspect/continue/release a durable current-document GUI patch by patchId. Default inspect compares the complete retained visible graphs and saved revision. continue resumes after acknowledged steps with unchanged current state, or adopts an acknowledged append or scalar literal binding after verifying the exact current result and watched graphs. It never repeats an in-flight edit or unknown Save. release preserves history and releases the journal without undoing any map edits. An uncertain native operation requires its own original recovery/inspection, not another patch submission. No automatic dialog dismissal or map reload.",
       inputSchema: triggerPatchRecoverSchema,
     },
     async (a) => result(await live.triggerPatches.recover(a)),

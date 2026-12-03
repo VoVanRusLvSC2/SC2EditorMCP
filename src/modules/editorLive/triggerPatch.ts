@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { EditorWindow } from "./desktop.js";
-import { triggerCustomScriptSetSchema, triggerGrammarSetSchema, triggerHintSetSchema, type LiveTriggers } from "./triggers.js";
+import { triggerCustomScriptSetSchema, triggerGrammarSetSchema, triggerHintSetSchema, triggerParametersSchema, type LiveTriggers } from "./triggers.js";
 import type { LiveDocument } from "./document.js";
 import { withEditorSequenceLease } from "./editorLease.js";
 import {
@@ -20,6 +20,7 @@ import { TriggerPatchHistory, triggerPatchHistorySchema } from "./triggerPatchHi
 import {
   verifyUnrelated,
   observeAcknowledgedInsertion,
+  preservesBindingScope,
   receiptIndex,
 } from "./triggerPatchGraph.js";
 export {
@@ -47,6 +48,8 @@ function summary(r: PatchRecord, pending = true) {
       "createdEvent",
       "createdCondition",
       "nativeTreeVerified",
+      "nativeBindingVerified",
+      "parameterGraphVerified",
       "parameterVerified",
       "itemIndex",
     ]) {
@@ -320,9 +323,8 @@ export class LiveTriggerPatches {
           await this.checkpoint(r, w);
           return summary(r);
         }
-        if (["needs_parameters", "needs_validation"].includes(receipt.status))
-          r.validation.push(r.next + 1);
-        if (["edit", "move"].includes(step.command)) r.aliases = {};
+        // Persist the native acknowledgment before making another editor call.
+        await this.checkpoint(r, w);
         const after = await this.triggers.snapshot({ ...target, paths: r.paths });
         if (after.sha256 !== r.sha256) throw Error("LIVE_TRIGGER_PATCH_ARCHIVE_CHANGED");
         if (noOp && !same(r.graph, after.graph)) throw Error("LIVE_TRIGGER_PATCH_NO_OP_GRAPH_CHANGED");
@@ -334,6 +336,9 @@ export class LiveTriggerPatches {
           if (index === undefined) throw Error("LIVE_TRIGGER_PATCH_INSERT_INDEX_UNCONFIRMED");
           this.rememberAlias(r, step, args, index);
         }
+        if (["needs_parameters", "needs_validation"].includes(receipt.status))
+          r.validation.push(r.next + 1);
+        if (["edit", "move"].includes(step.command)) r.aliases = {};
         const prior = r.graph;
         r.graph = after.graph;
         r.next++;
@@ -368,6 +373,44 @@ export class LiveTriggerPatches {
       r.error = String(error);
       await this.checkpoint(r, w);
       return summary(r);
+    }
+  }
+  private async observeAcknowledgedLiteralBinding(
+    target: { archive: string; windowId: string },
+    args: Args,
+    receipt: Args,
+  ) {
+    // Match exact scalar labels. Text previews and named references can hide differences.
+    if (
+      args.source !== "value" ||
+      (typeof args.value !== "number" && typeof args.value !== "boolean") ||
+      receipt.status !== "applied" ||
+      receipt.nativeBindingVerified !== true || receipt.parameterGraphVerified !== true ||
+      receipt.path !== args.path || receipt.section !== args.section || receipt.source !== args.source ||
+      receipt.itemIndex !== args.itemIndex || receipt.parameterIndex !== args.parameterIndex ||
+      !same(receipt.groupPath ?? [], args.groupPath ?? []) ||
+      !same(receipt.parameterPath ?? [], args.parameterPath ?? []) ||
+      typeof receipt.nativeLabel !== "string" || receipt.nativeLabel === receipt.previousValue ||
+      typeof receipt.parameterFingerprint !== "string" || receipt.parameterFingerprint === args.expectedParameterHash
+    )
+      return;
+    const index = Number(args.parameterIndex);
+    const query = triggerParametersSchema.safeParse({
+      ...target, path: args.path, section: args.section, itemIndex: args.itemIndex,
+      groupPath: args.groupPath, parameterPath: args.parameterPath,
+      expectedDetailHash: receipt.detailFingerprint, offset: index - 1, limit: 1,
+    });
+    if (!query.success) return;
+
+    try {
+      const current = await this.triggers.parameters(query.data);
+      const parameter = current.parameters[0];
+      if (current.detailFingerprint === receipt.detailFingerprint &&
+          current.parameterFingerprint === receipt.parameterFingerprint &&
+          parameter?.index === index && !parameter.hasChildren && parameter.text === receipt.nativeLabel)
+        return { kind: "acknowledged_literal_binding", index };
+    } catch {
+      // The original edit already ran. An unavailable observation leaves it pending.
     }
   }
   async recover(input: z.input<typeof triggerPatchRecoverSchema>) {
@@ -405,23 +448,29 @@ export class LiveTriggerPatches {
             step = r.steps[r.next];
           if (
             ack?.step === r.next + 1 &&
+            ack.command === step.command &&
             ack.result &&
             typeof ack.result === "object" &&
             !Array.isArray(ack.result)
           ) {
-            const proof = observeAcknowledgedInsertion(
-              r.graph,
-              observed.graph,
-              step,
-              r.inflight.args,
-              ack.result as Args,
-            );
-            if (proof) {
-              this.rememberAlias(r, step, r.inflight.args, proof.index);
+            const args = r.inflight.args, receipt = ack.result as Args;
+            const insertion = observeAcknowledgedInsertion(r.graph, observed.graph, step, args, receipt);
+            const binding = step.command === "bind" && preservesBindingScope(r.graph, observed.graph, args)
+              ? await this.observeAcknowledgedLiteralBinding(target, args, receipt)
+              : undefined;
+            if (binding) {
+              const confirmed = await this.triggers.snapshot({ ...target, paths: r.paths });
+              if (confirmed.sha256 !== r.sha256 || !same(confirmed.graph, observed.graph))
+                throw Error("LIVE_TRIGGER_PATCH_CURRENT_GRAPH_CHANGED");
+            }
+            if (insertion || binding) {
+              if (insertion) this.rememberAlias(r, step, args, insertion.index);
               ack.result = {
-                ...ack.result,
-                recoveryObservation: { kind: "acknowledged_insertion", ...proof },
+                ...receipt,
+                recoveryObservation: insertion ? { kind: "acknowledged_insertion", ...insertion } : binding,
               };
+              if (ack.status === "needs_parameters" && !r.validation.includes(r.next + 1))
+                r.validation.push(r.next + 1);
               r.graph = observed.graph;
               r.next++;
               r.inflight = undefined;

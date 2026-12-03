@@ -117,7 +117,12 @@ watched graphs with the shared journal. `action=continue` resumes only after
 acknowledged steps whose recorded state still matches. A positively acknowledged
 append can also be adopted after a lost follow-up observation if the complete
 observed insertion, literal duration/label and unrelated watched graphs prove
-that exact append. This adoption never repeats New or insertion.
+that exact append. A positively acknowledged numeric or Boolean literal binding
+can also be adopted when the exact parameter is still present, the native detail
+and parameter fingerprints match its receipt, and the watched topology and
+unrelated rows are unchanged. Each recovery advances the journal without
+repeating the acknowledged editor command. If the interrupted patch requested
+grouped keyboard history, continuing the journal does not reconstruct the group.
 
 An unknown native commit or Save is never replayed. Use that original operation's
 recovery/inspection path. `action=release` archives the journal and releases its

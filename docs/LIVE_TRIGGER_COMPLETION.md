@@ -111,8 +111,12 @@ complete the goal.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete
-   cross-operation transaction/recovery coverage remains open; no atomic Undo
-   guarantee is made. Local/parameter creation now retains a shared journal and
+   cross-operation transaction/recovery coverage remains open. Numeric and
+   Boolean literal bindings with a positive native acknowledgment can be
+   adopted after a failed observation by rechecking the parameter and watched
+   graphs. An original build 98745 test interrupted immediately after a Real
+   binding from 0.25 to 0.625, then continued with one new 0.375 Wait and an
+   unchanged archive. Local/parameter creation now retains a shared journal and
    native completion marker across reconnects and immutable adapter upgrades.
    Command patches now retain a shared cursor, stop on changed watched graphs,
    resume after acknowledged steps and can adopt a positively acknowledged append
