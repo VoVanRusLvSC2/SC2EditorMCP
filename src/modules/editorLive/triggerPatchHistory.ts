@@ -131,6 +131,10 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
        (["set_integer", "set_real"].includes(step.command) && receipt.value === step.args.value)) &&
       receipt.status === "applied" && receipt.parameterVerified === true)
     return [{ label: "Modify Parameters", graph: after }];
+  if (step.command === "declaration_delete" && receipt.status === "needs_validation" &&
+      receipt.nativeDeclarationVerified === true && receipt.nativeUseCount === 0 && receipt.path === step.args.path &&
+      before.root.length === after.root.length + 1)
+    return [{ label: "Remove Elements", graph: after }];
   if (step.command === "declaration_rename" && receipt.nativeRenameVerified === true && receipt.topologyPreserved === true)
     return [{ label: "Modify Elements", graph: after }];
   if (step.command === "new_declaration" && receipt.nativeTreeVerified === true) {

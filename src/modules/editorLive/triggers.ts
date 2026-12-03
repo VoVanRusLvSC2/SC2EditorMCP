@@ -127,6 +127,9 @@ export const triggerUsageSchema = triggerTargetSchema
     offset: z.number().int().min(0).max(200000).default(0),
   })
   .strict();
+export const triggerDeclarationDeleteSchema = triggerUsageSchema.omit({ offset: true }).extend({
+  expectedTreeHash: triggerTreeSchema.shape.expectedFingerprint.unwrap(),
+}).strict();
 const usageTable = z.object({
   count: z.number().int().min(0).max(200000),
   headers: z.array(z.string()).max(16),
@@ -539,6 +542,7 @@ export class LiveTriggers {
         "live.trigger.release",
         "live.trigger.tree",
         "live.trigger.usage",
+        "live.trigger.declaration_delete",
         "live.trigger.hint",
         "live.trigger.hint_set",
         "live.trigger.grammar",
@@ -1264,50 +1268,80 @@ export class LiveTriggers {
       );
     });
   }
+  private async nativeUsage(context: DeclarationContext, args: z.output<typeof triggerUsageSchema>, leafOnly = false) {
+    const { window } = context;
+    const before = await this.fullTree(window);
+    if (args.expectedTreeHash && args.expectedTreeHash !== before.fingerprint)
+      throw Error("LIVE_TRIGGER_TREE_CHANGED");
+    const element = declarationPath(before.items, args.path);
+    if (leafOnly && (element.parent === "0" || before.items.some((row) => row.parent === element.handle)))
+      throw Error("LIVE_TRIGGER_DECLARATION_DELETE_LEAF_REQUIRED");
+    await context.guardArchive();
+    z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
+      unit: "28", field: element.handle, expected: before.fingerprint,
+    }));
+    const native = nativeTriggerUsage.parse(await this.desktop.command(window, 50, {
+      field: "trigger_usage", unit: element.handle, expected: before.fingerprint, value: String(args.offset),
+    }));
+    let closed = false;
+    for (let attempt = 0; attempt < 30; attempt++) {
+      ({ closed } = z.object({ closed: z.boolean() }).parse(await this.desktop.command(window, 50, {
+        field: "trigger_usage_closed", unit: native.usageWindowId,
+      })));
+      if (closed) break;
+      await this.pause(100);
+    }
+    if (!closed) throw Error("LIVE_TRIGGER_USAGE_CLOSE_UNCONFIRMED");
+    const name = declarationName(element.text);
+    if (native.selection.count !== 1 ||
+        !native.selection.rows[0]?.some((cell) => cell === name || cell === element.text) ||
+        native.uses.rows.length !== Math.max(0, Math.min(16, native.uses.count - args.offset)))
+      throw Error("LIVE_TRIGGER_USAGE_RESULTS_UNCONFIRMED");
+    const after = await this.fullTree(await context.currentWindow());
+    if (JSON.stringify(structuralTree(before.items)) !== JSON.stringify(structuralTree(after.items)))
+      throw Error("LIVE_TRIGGER_USAGE_ROOT_GRAPH_CHANGED");
+    const current = declarationPath(after.items, args.path);
+    z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
+      unit: "28", field: current.handle, expected: after.fingerprint,
+    }));
+    await context.guardArchive();
+    const next = args.offset + native.uses.rows.length;
+    return { tree: after, item: current, receipt: {
+      path: args.path, element: native.selection, state: native.state,
+      headers: native.uses.headers, rows: native.uses.rows, total: native.uses.count,
+      offset: args.offset, nextOffset: next < native.uses.count ? next : null,
+      treeFingerprint: after.fingerprint, mapMutation: native.mapMutation,
+    } };
+  }
   usage(input: z.input<typeof triggerUsageSchema>) {
     const args = triggerUsageSchema.parse(input);
+    return this.declarationOperation(args, async (context) => (await this.nativeUsage(context, args)).receipt);
+  }
+  declarationDelete(input: z.input<typeof triggerDeclarationDeleteSchema>) {
+    const args = triggerDeclarationDeleteSchema.parse(input);
     return this.declarationOperation(args, async (context) => {
-      const { window } = context;
-      const before = await this.fullTree(window);
-      if (args.expectedTreeHash && args.expectedTreeHash !== before.fingerprint)
-        throw Error("LIVE_TRIGGER_TREE_CHANGED");
-      const element = declarationPath(before.items, args.path);
+      const { tree, item, receipt: usage } = await this.nativeUsage(context, { ...args, offset: 0 }, true);
+      const base = { path: args.path, saved: false, retryMutation: false, copiesCreated: 0, reopensMap: false };
+      if (usage.state !== "All") throw Error("LIVE_TRIGGER_DECLARATION_DELETE_USAGE_FILTER_UNCONFIRMED");
+      if (usage.total) return { ...base, status: "in_use", usage, mapMutation: false };
+      const expected = structuralTree(tree.items.filter((row) => row.handle !== item.handle));
+      const window = await context.currentWindow();
       await context.guardArchive();
-      z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
-        unit: "28", field: element.handle, expected: before.fingerprint,
-      }));
-      const native = nativeTriggerUsage.parse(await this.desktop.command(window, 50, {
-        field: "trigger_usage", unit: element.handle, expected: before.fingerprint, value: String(args.offset),
-      }));
-      let closed = false;
-      for (let attempt = 0; attempt < 30; attempt++) {
-        ({ closed } = z.object({ closed: z.boolean() }).parse(await this.desktop.command(window, 50, {
-          field: "trigger_usage_closed", unit: native.usageWindowId,
-        })));
-        if (closed) break;
-        await this.pause(100);
+      try {
+        z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(window, 67, {
+          unit: "28", field: item.handle, value: "delete_declaration", expected: tree.fingerprint,
+        }));
+        const after = await this.fullTree(await context.currentWindow());
+        await context.guardArchive();
+        const verified = JSON.stringify(expected) === JSON.stringify(structuralTree(after.items));
+        return { ...base, status: verified ? "needs_validation" : "verification_failed",
+          nativeDeclarationVerified: verified, dependentReferencesUnverified: true,
+          nativeUseCount: usage.total, treeFingerprint: after.fingerprint,
+        };
+      } catch (error) {
+        return { ...base, status: "unknown", error: String(error),
+          recovery: "Inspect the current Trigger Editor and any original confirmation dialog before retrying." };
       }
-      if (!closed) throw Error("LIVE_TRIGGER_USAGE_CLOSE_UNCONFIRMED");
-      const name = declarationName(element.text);
-      if (native.selection.count !== 1 ||
-          !native.selection.rows[0]?.some((cell) => cell === name || cell === element.text) ||
-          native.uses.rows.length !== Math.max(0, Math.min(16, native.uses.count - args.offset)))
-        throw Error("LIVE_TRIGGER_USAGE_RESULTS_UNCONFIRMED");
-      const after = await this.fullTree(await context.currentWindow());
-      if (JSON.stringify(structuralTree(before.items)) !== JSON.stringify(structuralTree(after.items)))
-        throw Error("LIVE_TRIGGER_USAGE_ROOT_GRAPH_CHANGED");
-      const current = declarationPath(after.items, args.path);
-      z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
-        unit: "28", field: current.handle, expected: after.fingerprint,
-      }));
-      await context.guardArchive();
-      const next = args.offset + native.uses.rows.length;
-      return {
-        path: args.path, element: native.selection, state: native.state,
-        headers: native.uses.headers, rows: native.uses.rows, total: native.uses.count,
-        offset: args.offset, nextOffset: next < native.uses.count ? next : null,
-        treeFingerprint: after.fingerprint, mapMutation: native.mapMutation,
-      };
     });
   }
   private async definitionText(window: EditorWindow, path: string, field: "Hint Text" | "Grammar Text") {

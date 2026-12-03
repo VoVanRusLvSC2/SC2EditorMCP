@@ -20,14 +20,14 @@ export function verifyUnrelated(before: Graph, after: Graph, s: Step) {
     (declaration && !["local"].includes(String(s.args.view))) ||
     (s.command === "member_create" && s.args.kind === "parameter");
   const rootChange =
-    s.command === "new_declaration" ||
+    s.command === "new_declaration" || s.command === "declaration_delete" ||
     (declaration && !["local", "parameter", "preset_value", "record_field"].includes(String(s.args.view)));
   if (!rootChange && !same(before.root, after.root))
     throw Error("LIVE_TRIGGER_PATCH_UNRELATED_ROOT_CHANGED");
   if (
     before.bodies.some((x) => x.path === s.args.path) &&
     !after.bodies.some((x) => x.path === s.args.path) &&
-    !(s.command === "declaration_rename" && s.args.view === "return_type")
+    s.command !== "declaration_delete" && !(s.command === "declaration_rename" && s.args.view === "return_type")
   )
     throw Error("LIVE_TRIGGER_PATCH_OWNER_CHANGED");
   if (!signature) {

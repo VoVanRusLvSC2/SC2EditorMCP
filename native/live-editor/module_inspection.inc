@@ -385,13 +385,16 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     }
     if (editGraph) {
       const auto action = std::wstring(b->value);
-      const wchar_t *label = action == L"delete" ? L"Clear"
+      const bool deleteDeclaration = id == 28 && action == L"delete_declaration";
+      const wchar_t *label = (action == L"delete" || deleteDeclaration) ? L"Clear"
                              : action == L"up"   ? L"Move Up"
                              : action == L"down" ? L"Move Down"
                              : action == L"in"   ? L"Move In"
                              : action == L"out"  ? L"Move Out"
                                                  : nullptr;
-      if (Text(root).rfind(L"Triggers - [", 0) != 0 || (id != 134 && id != 154) || !label ||
+      if (Text(root).rfind(L"Triggers - [", 0) != 0 || (!deleteDeclaration && id != 134 && id != 154) || !label ||
+          (deleteDeclaration && (!SendMessageW(tree, TVM_GETNEXTITEM, TVGN_PARENT, reinterpret_cast<LPARAM>(target)) ||
+                                 SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CHILD, reinterpret_cast<LPARAM>(target)))) ||
           SendMessageW(tree, TVM_GETEDITCONTROL, 0, 0)) {
         Fail(b, L"LIVE_TRIGGER_GRAPH_COMMAND_INVALID");
         return;

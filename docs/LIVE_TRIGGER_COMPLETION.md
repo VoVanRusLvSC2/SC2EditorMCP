@@ -13,9 +13,9 @@ complete the goal.
    choices and return types through original controls. Native creation covers
    folders, variables, functions, triggers, action/condition/event definitions,
    preset types and records. Literal numeric/Boolean initial values and
-   enabled array controls are supported. Comprehensive use checking, safe
-   deletion, arbitrary typed initializers, complete callback and
-   verified reference signatures remain open.
+   enabled array controls are supported. Comprehensive use checking, arbitrary
+   typed initializers, complete callback and verified reference signatures
+   remain open.
    Native Rename now supports global/local/parameter declarations and functions;
    it preserves the native object and reports changed labels, then requires use/
    compilation validation. Complete use inventory before destructive changes
@@ -23,6 +23,10 @@ complete the goal.
    With State set to All on 98745, the table reported a saved caller and a
    caller added to the open document since Save. It returned zero rows for
    the test's unused variable and retained the document graph and archive bytes.
+   `live.trigger.declaration_delete` checks this list in State All and uses the
+   native Clear command on an unused leaf. The 98745 test refused removal of
+   a function with a caller and grouped an unused variable's removal with a
+   Wait insertion. Script and implicit references still require review.
 2. **Existing graphs:** read and edit events, conditions and nested actions in
    existing systems. Preserve unrelated branches and manual changes. Existing
    nested binding/edit/move operations are implemented. A complete declarative
@@ -84,6 +88,9 @@ complete the goal.
    A reference patch used a function's own parameter, a global variable and
    a function call with a nested argument. Both shortcuts verified four native
    parameter entries and restored the exact caller and Return statement.
+   The original same-file Save generated the expected Galaxy call and Return.
+   A separate original Editor compile completed with zero errors and the source
+   archive and four Data files were preserved.
    A nested graph patch reordered two actions in `Then` and deleted one. One
    Ctrl+Z restored both actions in their original order, and one Ctrl+Y
    restored the edited branch. The adjacent `Else` group and archive bytes

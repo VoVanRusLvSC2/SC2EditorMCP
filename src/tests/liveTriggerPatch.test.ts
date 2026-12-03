@@ -107,6 +107,10 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
     "bind section=conditions itemIndex=1 parameterIndex=1 source=value value=37",
   ].join("\n") });
   assert.equal(mixed.steps.length, 4);
+  const removal = compileTriggerPatch({ ...base, groupHistory: true, script: 'declaration_delete path="FUNCTIONS/Unused"' });
+  assert.equal(removal.steps[0].args.path, "FUNCTIONS/Unused");
+  assert.throws(() => compileTriggerPatch({ ...base, script: 'declaration_delete expectedTreeHash=1' }),
+    /LIVE_TRIGGER_PATCH_OWNS_TARGET_AND_GUARDS/);
   const references = compileTriggerPatch({ ...base, groupHistory: true, script: [
     'bind itemIndex=1 parameterIndex=1 source=variable name=Counter',
     'bind itemIndex=1 parameterIndex=1 source=parameter name=Amount',

@@ -37,7 +37,8 @@ path and are invalidated by reorder/delete/transfer.
 
 Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point`,
 `set_wait`, `set_periodic`, `append_action`, `append_event`, `append_condition`,
-`edit`, `move`, `declaration_set`, `declaration_rename`, `new_declaration`,
+`edit`, `move`, `declaration_set`, `declaration_rename`, `declaration_delete`,
+`new_declaration`,
 `member_create`, `hint_set` and `grammar_set`. Their original schemas, limits and native refusal conditions
 still apply. A patch accepts 1–64 steps and watches up to 16 owner graphs, with
 8192 nodes per tree and 32768 watched nodes overall.
@@ -51,6 +52,11 @@ placeholder from the original definition. For example, the source can contain
 the definition and the actual argument value in callers. The read tool returns
 the original source and rendered tree label. Read the grammar before each edit
 and Save through the current document when ready.
+
+`declaration_delete` checks the original View Usage list with State All before
+clearing a leaf in the document tree. A reported caller yields `in_use` with
+its details. A confirmed removal retains `needs_validation` for references
+outside the original use list and for original compilation.
 
 Default parameters and signature/type/shape changes retain `needs_validation`.
 The script can finish its related planned changes, but it will not automatically
@@ -94,7 +100,8 @@ Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
 `member_create` for locals, parameters, preset values and record fields,
-`declaration_rename`, `hint_set` and `grammar_set`, and `bind` for presets,
+`declaration_rename`, `declaration_delete`, `hint_set` and `grammar_set`, and
+`bind` for presets,
 numeric and Boolean literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.

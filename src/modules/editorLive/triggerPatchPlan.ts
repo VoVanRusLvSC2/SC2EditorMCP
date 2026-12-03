@@ -16,6 +16,7 @@ import {
   triggerMoveSchema,
   triggerHintSetSchema,
   triggerGrammarSetSchema,
+  triggerDeclarationDeleteSchema,
 } from "./triggers.js";
 import {
   triggerDeclarationSetSchema,
@@ -56,6 +57,7 @@ type Method =
   | "move"
   | "declarationSet"
   | "declarationRename"
+  | "declarationDelete"
   | "newDeclaration"
   | "memberCreate"
   | "hintSet"
@@ -143,6 +145,7 @@ export const commands: Record<string, Command> = {
     method: "declarationRename",
     declaration: true,
   },
+  declaration_delete: { schema: triggerDeclarationDeleteSchema, method: "declarationDelete", tree: true },
   new_declaration: { schema: triggerNewDeclarationSchema, method: "newDeclaration", tree: true },
   member_create: {
     schema: triggerMemberCreateSchema,
@@ -178,7 +181,8 @@ export function supportsTriggerGroupHistory(step: Step) {
     step.command === "append_event" || step.command === "append_action" ||
     step.command === "new_declaration" ||
     step.command === "member_create" ||
-    step.command === "declaration_rename" || step.command === "hint_set" || step.command === "grammar_set" ||
+    step.command === "declaration_rename" || step.command === "declaration_delete" ||
+    step.command === "hint_set" || step.command === "grammar_set" ||
     (step.command === "bind" && step.args.type === undefined);
 }
 const owner = (s: Step) =>

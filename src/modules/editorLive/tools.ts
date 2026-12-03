@@ -37,6 +37,7 @@ import {
   triggerTargetSchema,
   triggerTreeSchema,
   triggerUsageSchema,
+  triggerDeclarationDeleteSchema,
   triggerHintSchema,
   triggerHintSetSchema,
   triggerGrammarSchema,
@@ -167,6 +168,14 @@ export function registerEditorLiveTools(
     async (a) => result(await live.triggers.usage(a)),
   );
   server.registerTool(
+    "live.trigger.declaration_delete",
+    {
+      description: "Remove one declaration in the original open Trigger Editor. Supply its exact path and fresh expectedTreeHash. The original View Usage list must be empty with State All. Returns in_use when the Editor reports callers. Supports leaves in the document tree. Reports needs_validation after removal so generated and script references can be reviewed. Save is separate.",
+      inputSchema: triggerDeclarationDeleteSchema,
+    },
+    async (a) => result(await live.triggers.declarationDelete(a)),
+  );
+  server.registerTool(
     "live.trigger.hint",
     {
       description: "Read the Hint Text of a definition at an exact path in the current Trigger Editor. Return the native text and hintFingerprint for a guarded edit.",
@@ -267,7 +276,7 @@ export function registerEditorLiveTools(
     "live.trigger.patch",
     {
       description:
-        "Apply 1–64 compact native GUI edit commands to existing systems in the current document. Supply archive/windowId, default path, script and optional saveOnComplete. Lines use bind/set_integer/set_real/set_wait/set_periodic/append_action/append_event/append_condition/edit/move/declaration_set/declaration_rename/new_declaration/member_create/hint_set/grammar_set with existing arguments; omit archive/windowId and all expected hashes inside the script. The adapter obtains fresh guards, keeps one process lease and journals each step before submission. Append aliases use as=Name, then itemIndex=@Name; itemIndex/actionIndex/eventIndex=last selects the last current sibling. All static tool arguments preflight before mutation; native targets and choices are checked against each evolving state. Defaults/type/signature changes retain needs_validation and prevent automatic Save. Other verified edits can save once to the same file. With groupHistory=true, unsaved condition insertions, default action/event insertions, configured Wait/Periodic insertions, skip_remaining, set_integer/set_real, set_wait/set_periodic, sibling delete/reorder, moves with one native Paste Elements entry, new declarations, member creation, declaration renames, Hint Text, Grammar Text, and preset, numeric, Boolean, variable, parameter or function bindings with the current type can share Ctrl+Z/Ctrl+Y in this MCP session. Grouped parameter creation checks the original grammar and other watched bodies. Keep patchId/pendingId; recover an interrupted sequence instead of repeating it.",
+        "Apply 1–64 compact native GUI edit commands to existing systems in the current document. Supply archive/windowId, default path, script and optional saveOnComplete. Lines use bind/set_integer/set_real/set_wait/set_periodic/append_action/append_event/append_condition/edit/move/declaration_set/declaration_rename/declaration_delete/new_declaration/member_create/hint_set/grammar_set with existing arguments; omit archive/windowId and all expected hashes inside the script. The adapter obtains fresh guards, keeps one process lease and journals each step before submission. Append aliases use as=Name, then itemIndex=@Name; itemIndex/actionIndex/eventIndex=last selects the last current sibling. All static tool arguments preflight before mutation; native targets and choices are checked against each evolving state. Defaults/type/signature changes retain needs_validation and prevent automatic Save. Other verified edits can save once to the same file. With groupHistory=true, unsaved condition insertions, default action/event insertions, configured Wait/Periodic insertions, skip_remaining, set_integer/set_real, set_wait/set_periodic, sibling delete/reorder, moves with one native Paste Elements entry, new declarations, member creation, declaration renames, unused declaration removal, Hint Text, Grammar Text, and preset, numeric, Boolean, variable, parameter or function bindings with the current type can share Ctrl+Z/Ctrl+Y in this MCP session. Grouped parameter creation checks the original grammar and other watched bodies. Keep patchId/pendingId; recover an interrupted sequence instead of repeating it.",
       inputSchema: triggerPatchSchema,
     },
     async (a) => result(await live.triggerPatches.start(a)),
