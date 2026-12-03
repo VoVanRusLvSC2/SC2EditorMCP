@@ -446,9 +446,18 @@ export async function setDeclaration(
       : ["constant", "array", "default_enabled"].includes(a.field)
         ? control.checked
         : control.text;
+  const matchesValue = (panel: Panel, actual: unknown) => {
+    if (a.field !== "initial") return String(actual) === String(a.value);
+    const type = fieldControl(panel, "type").text;
+    if (typeof a.value === "boolean") return type === "Boolean" && actual === (a.value ? "True" : "False");
+    if (typeof a.value !== "number" || typeof actual !== "string") return false;
+    if (type === "Integer") return /^[+-]?\d+$/.test(actual) && Number(actual) === a.value;
+    return type === "Real" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(actual) &&
+      Number(actual) === a.value;
+  };
   const checkbox = ["constant", "array", "default_enabled"].includes(a.field);
   if (
-    String(current) === String(a.value) &&
+    matchesValue(selected.panel, current) &&
     (!checkbox || control.checkState === undefined || control.checkState === (a.value ? 1 : 0))
   )
     return { status: "unchanged", ...flags, declarationFingerprint: selected.panel.fingerprint,
@@ -507,14 +516,8 @@ export async function setDeclaration(
         : ["constant", "array", "default_enabled"].includes(a.field)
           ? afterControl.checked
           : afterControl.text;
-    const expected =
-      typeof a.value === "boolean" && a.field === "initial"
-        ? a.value
-          ? "True"
-          : "False"
-        : a.value;
     const verified =
-      String(actual) === String(expected) &&
+      matchesValue(panel, actual) &&
       (!checkbox ||
         afterControl.checkState === undefined ||
         afterControl.checkState === (a.value ? 1 : 0));

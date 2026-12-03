@@ -102,6 +102,9 @@ complete the goal.
    one Ctrl+Y verified six original history entries each, including the values
    in the original declaration controls. A repeated initializer contributed
    zero entries and the saved archive stayed byte-identical.
+   A Real and Boolean initializer patch verified the native displays `7.0`
+   and `True`. Already-current `0.0` and `False` contributed zero entries.
+   Both shortcuts verified four entries in the same open map.
    A separate patch switched a global variable to Game Link, selected its
    Accumulator subtype and added a Wait. Both shortcuts verified three entries.
    A function patch changed Use Reference, the parameter default flag and its

@@ -632,6 +632,8 @@ function argumentsOf(tokens: string[], tool = ""): Args {
           "expectedId",
           "expectedDetailHash",
           "expectedTreeHash",
+          "expectedDeclarationHash",
+          "expectedStateHash",
           "expectedHintHash",
           "expectedGrammarHash",
           "expectedParameterHash",

@@ -26,6 +26,7 @@ function fixture(
     manual?: boolean;
     indeterminate?: boolean;
     stuckFlag?: boolean;
+    initializer?: { type: "Integer" | "Real" | "Boolean"; text: string };
   } = {},
 ) {
   const rows = [
@@ -39,7 +40,7 @@ function fixture(
     {
       id: 320,
       type: "ComboBox",
-      text: "Integer",
+      text: options.initializer?.type ?? "Integer",
       enabled: true,
       checked: false,
       options: ["Integer", "Real", "Boolean"],
@@ -62,6 +63,7 @@ function fixture(
       options: ["1", "2", "3", "4"],
     },
     { id: 332, type: "Edit", text: "4", enabled: true, checked: false },
+    ...(options.initializer ? [{ id: 345, type: "Button", text: options.initializer.text, enabled: true, checked: false }] : []),
   ];
   const calls: Array<{ op: number; args: any }> = [];
   const window = {
@@ -147,6 +149,15 @@ function fixture(
   };
   return { c, calls, controls: () => controls, rows: () => rows };
 }
+test("already-current Real and Boolean initializers leave native history alone", async () => {
+  for (const [type, text, value] of [["Real", "0.0", 0], ["Boolean", "False", false]] as const) {
+    const f = fixture({ initializer: { type, text } });
+    const before = await readDeclaration(f.c, target);
+    const receipt = await setDeclaration(f.c, { ...target, field: "initial", value, expectedDeclarationHash: before.declarationFingerprint });
+    assert.equal(receipt.status, "unchanged");
+    assert.ok(f.calls.every(({ op }) => op !== 51 && op !== 58));
+  }
+});
 test("declaration paths accept exact labels or unique names, never ambiguous stems", () => {
   const f = fixture(),
     rows = f.rows();
@@ -308,6 +319,13 @@ test("compact commands route declaration reads and writes without raw JSON", () 
   );
   assert.equal(plan[0].tool, "live.trigger.declaration");
   assert.equal(plan[1].tool, "live.trigger.declaration_set");
+  assert.equal(plan[1].args.expectedDeclarationHash, "20");
+  const [toggle] = compileAuthorScript(
+    "live trigger.state_set archive=A.SC2Map windowId=1 path=MAIN/Run field=enabled value=false expectedStateHash=123",
+    "stage",
+  );
+  assert.equal(toggle.args.expectedStateHash, "123");
+  assert.equal(toggle.args.value, false);
 });
 
 function scopedFixture(kind: "local" | "parameter", collateral = false) {
