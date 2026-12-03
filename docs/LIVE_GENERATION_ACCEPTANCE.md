@@ -919,9 +919,12 @@ the existing gameplay path and yielded partial general game diagnostics.
 A follow-up compact batch changed a HUD layout, wrote the same key in `enUS`
 and `deDE`, and added the scene's first bookmark track under its existing
 Director. The verified prepared archive contained exactly four changed files
-and no cutscene backup entry. The original Editor acknowledged Close and
-kept its frame busy, so the first same-file publication remained pending.
-The original archive retained its SHA-256 throughout that run.
+and no cutscene backup entry. The original Editor acknowledged Close, but the
+source file remained locked after the frame became empty. Same-file publication
+stayed pending and the source retained its SHA-256. A separate original 98745
+worker opened the prepared archive at SHA-256
+`8e08452b27b220bda66856f21b70338b6b170a340c58a70e62c120d3fb3e6542`. The saved
+layout, both locale tables and the bookmark matched the prepared package.
 
 ### Player configuration and lighting through same-file refresh
 
