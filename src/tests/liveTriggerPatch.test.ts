@@ -107,6 +107,17 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   ].join("\n") });
   assert.equal(variableEdits.steps[0].args.view, "variable");
   assert.deepEqual(variableEdits.paths, ["MAIN/Start"]);
+  const shapedArrays = compileTriggerPatch({ ...base, groupHistory: true, script: [
+    "declaration_set path=MAIN/Count field=dimensions value=2 allowShapeChange=true",
+    "declaration_set path=MAIN/Count field=size dimension=2 value=7 allowShapeChange=true",
+    "declaration_set path=MAIN/Reward view=local member=Offset field=initial value=8",
+    "declaration_set path=MAIN/Reward view=local member=Offset field=type value=Real allowTypeReset=true",
+    "declaration_set path=MAIN/Reward view=local member=Offset field=array value=true allowShapeChange=true",
+    "declaration_set path=MAIN/Reward view=local member=Offset field=dimensions value=2 allowShapeChange=true",
+    "declaration_set path=MAIN/Reward view=local member=Offset field=size dimension=2 value=7 allowShapeChange=true",
+  ].join("\n") });
+  assert.deepEqual(shapedArrays.paths, ["MAIN/Reward"]);
+  assert.equal(shapedArrays.steps[6].args.dimension, 2);
   const memberEdits = compileTriggerPatch({ ...base, groupHistory: true, script: [
     'declaration_set path=MAIN/Reward view=parameter member=Amount field=option option="Use Reference" value=true',
     "declaration_set path=MAIN/Reward view=parameter member=Amount field=default_enabled value=false",

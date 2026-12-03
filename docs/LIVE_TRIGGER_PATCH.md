@@ -123,9 +123,10 @@ Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
 `member_create` for locals, parameters, preset values and record fields,
-`declaration_set` for global-variable initializers, Constant, type, subtype and
-the Array flag, native parameter options and defaults, and function return
-types, `declaration_rename`, `declaration_delete`, `hint_set`, `grammar_set`,
+`declaration_set` for global and local variable initializers, types, Array flags,
+dimension counts and sizes, plus global Constant and subtype, native parameter
+options and defaults, and function return types, `declaration_rename`,
+`declaration_delete`, `hint_set`, `grammar_set`,
 `custom_script_set`, `state_set`, and `bind` for presets,
 numeric, Boolean and String literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the

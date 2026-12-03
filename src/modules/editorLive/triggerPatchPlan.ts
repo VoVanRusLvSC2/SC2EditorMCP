@@ -185,7 +185,9 @@ export const isTriggerPatchNoOp = (status: string) =>
 export function isGroupedDeclarationEdit(step: Step) {
   if (step.command !== "declaration_set") return false;
   const { view, field } = step.args;
-  return (view === "variable" && ["initial", "type", "constant", "array", "subtype"].includes(String(field))) ||
+  return ((view === "variable" || view === "local") &&
+      ["initial", "type", "array", "dimensions", "size"].includes(String(field))) ||
+    (view === "variable" && (field === "constant" || field === "subtype")) ||
     (view === "parameter" && (field === "option" || field === "default_enabled")) ||
     (view === "return_type" && field === "type");
 }

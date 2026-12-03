@@ -263,6 +263,12 @@ dimensions. The global also accepted three and four dimensions. After native
 Save in the same archive, the global and local declarations were
 `int[6][8][3][4]` and `int[6][8]`. The displayed sizes were highest indices.
 All four archived Data files matched the original fixture byte for byte.
+On 98745 a single Ctrl+Z and a single Ctrl+Y also verified eleven native
+entries for a mixed patch containing global and local array shape edits, a
+local initializer and type change, and a Wait in another trigger. The original
+controls restored both scalar variables on Undo and the Integer `[4][7]` and
+Real `[5][7]` bounds on Redo. Repeating an already-current bound added no
+history entry, and the saved archive stayed byte-identical.
 
 A 98745 signature test bound an existing Comparison to a function and set the
 nested call argument to 37. Native parameter and function renames preserved the
