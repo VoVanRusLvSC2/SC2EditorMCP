@@ -91,6 +91,10 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   const gameLink = compileTriggerPatch({ ...base, groupHistory: true,
     script: 'set_game_link itemIndex=1 parameterIndex=2 domain=Effect gameLinkName="007"' });
   assert.equal(gameLink.steps[0].args.gameLinkName, "007");
+  const text = compileTriggerPatch({ ...base, groupHistory: true,
+    script: 'bind itemIndex=1 parameterIndex=2 source=value literalType=Text stringValue="  007  "' });
+  assert.equal(text.steps[0].args.literalType, "Text");
+  assert.equal(text.steps[0].args.value, "  007  ");
   const declarations = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "new_declaration kind=folder name=Package",
     "new_declaration path=MAIN/Start/Package kind=trigger name=Start",

@@ -112,6 +112,13 @@ complete the goal.
    shortcuts verified two native parameter entries. Original same-file Save
    emitted the quoted Cyrillic argument with its surrounding spaces and kept
    all four archived Data files byte-identical.
+   The stock Text Message action accepted localized Text in the original
+   editor. One Ctrl+Z and one Ctrl+Y verified two replacements, including
+   digit-only text, Cyrillic, quotes and surrounding spaces. Original same-file
+   Save retained the `Param/Value` key, the Galaxy `StringExternal` reference,
+   the other English string entries and all four archived Data files.
+   A separate native edit cleared the same argument to an empty Text literal,
+   and native Undo restored the previous localized value.
    A separate patch switched a global variable to Game Link, selected its
    Accumulator subtype and added a Wait. Both shortcuts verified three entries.
    A function patch changed Use Reference, the parameter default flag and its

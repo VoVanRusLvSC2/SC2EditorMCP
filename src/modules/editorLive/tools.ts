@@ -425,7 +425,7 @@ export function registerEditorLiveTools(
     "live.trigger.bind",
     {
       description:
-        "Replace an existing GUI parameter source with a compatible variable, parameter, function, preset or numeric, Boolean or String literal through the original Editor. Preserve groupPath/parameterPath and both fresh fingerprints. Use source and exact name/origin from binding_options, or source=value with value. String values use one line up to 127 UTF-16 code units. Functions return needs_parameters: configure their native children. Optional type changes only an enabled original type chooser and requires allowTypeReset=true; dependent parameters may reset and must be reviewed. No Custom Script, Save, copy or reopen; uncertain commits never replay.",
+        "Replace a GUI parameter source with a compatible variable, parameter, function, preset or literal through the original Editor. Preserve groupPath, parameterPath and both fresh fingerprints. Use an exact name and origin from binding_options, or source=value with value. String and localized Text values accept one line up to 127 UTF-16 code units. Pass literalType=Text for the original Text parameter editor. Functions return needs_parameters for their native children. Optional native type changes require allowTypeReset=true and can reset dependent parameters. The edit stays in the open document until the original Save.",
       inputSchema: triggerBindSchema,
     },
     async (a) => result(await live.triggers.bind(a)),

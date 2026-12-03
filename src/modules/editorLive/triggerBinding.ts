@@ -15,6 +15,7 @@ interface BindingCommon {
   origin?: string;
   value?: number | boolean | string;
   type?: string;
+  literalType?: "Text";
   listOnly?: boolean;
   offset?: number;
   guardArchive: () => Promise<void>;
@@ -122,7 +123,7 @@ export async function editParameterBinding(c: BindingRequest) {
     if (c.type) await set("type", c.type);
     if (!arraySize) await set("source", c.source);
     const nativeType = dialog.controls?.find((x) => x.id === 15 && x.type === "ComboBox")?.text;
-    if (c.source === "value" && !arraySize && (typeof c.value === "string") !== (nativeType === "String"))
+    if (c.source === "value" && !arraySize && (typeof c.value === "string") !== (nativeType === (c.literalType ?? "String")))
       throw Error("LIVE_TRIGGER_BINDING_STRING_TYPE_MISMATCH");
     if (c.listOnly) {
       if (c.source === "value") throw Error("LIVE_TRIGGER_BINDING_CATALOG_SOURCE_REQUIRED");
@@ -153,7 +154,7 @@ export async function editParameterBinding(c: BindingRequest) {
         mapMutation: false,
       };
     }
-    const field = arraySize ? "array_size" : c.source === "value" ? "binding_value" : c.source;
+    const field = arraySize ? "array_size" : c.literalType === "Text" ? "localized_text" : c.source === "value" ? "binding_value" : c.source;
     const value = c.source === "value" ? String(c.value) : c.name!;
     const selection = await set(field, value, c.origin);
     await c.guardArchive();

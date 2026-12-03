@@ -393,6 +393,7 @@ export const triggerBindSchema = triggerParametersSchema
     name: bindingDisplayName.optional(),
     origin: bindingDisplayName.optional(),
     value: z.union([z.number().finite().min(-2147483648).max(2147483647), z.boolean(), triggerStringValue]).optional(),
+    literalType: z.literal("Text").optional(),
     allowTypeReset: z.literal(true).optional(),
   })
   .strict()
@@ -406,6 +407,8 @@ export const triggerBindSchema = triggerParametersSchema
         code: "custom",
         message: "value source requires only value; other sources require name and optional origin",
       });
+    if (args.literalType && (args.source !== "value" || typeof args.value !== "string"))
+      ctx.addIssue({ code: "custom", message: "A localized Text literal requires source=value and a string value" });
     if (args.type && !args.allowTypeReset)
       ctx.addIssue({
         code: "custom",
@@ -1825,6 +1828,7 @@ export class LiveTriggers {
                 name: (args as z.infer<typeof triggerBindSchema>).name,
                 origin: (args as z.infer<typeof triggerBindSchema>).origin,
                 value: (args as z.infer<typeof triggerBindSchema>).value,
+                literalType: (args as z.infer<typeof triggerBindSchema>).literalType,
               }
             : {}),
           listOnly,
@@ -1853,7 +1857,7 @@ export class LiveTriggers {
               (typeof args.value === "boolean"
                 ? result.nativeType === "Boolean" && literal === (args.value ? "True" : "False")
                 : typeof args.value === "string"
-                  ? result.nativeType === "String" && triggerStringMatches(literal, args.value)
+                  ? result.nativeType === (args.literalType ?? "String") && triggerStringMatches(literal, args.value)
                 : /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(literal) && Number(literal) === args.value) &&
               !afterParams.items.some((row) => row.parent === verified.bound?.handle));
           const accepted = verified.verified && preserved && literalVerified;

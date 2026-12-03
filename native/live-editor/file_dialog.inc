@@ -537,7 +537,7 @@ static std::wstring ComponentDialogFingerprint(HWND dialog) {
       // selected row, not an input; it may update after selection returns.
       if (c == L"Edit" ||
           (c == L"RichEdit20W" && !TriggerPickerMode(componentDialog.mode) &&
-           componentDialog.mode != L"trigger.choice") ||
+           (componentDialog.mode != L"trigger.choice" || (GetDlgCtrlID(h) == 111 && Text(dialog) == L"Text"))) ||
           c == L"ComboBox" || (c == L"Static" && componentDialog.mode != L"trigger.choice"))
         text += L"\x1e" + std::to_wstring(GetDlgCtrlID(h)) + L":" + c + L":" + Text(h);
       if (c == L"Button" && componentDialog.mode == L"trigger.condition")
@@ -1563,26 +1563,33 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     Result(b, L"{\"submitted\":true,\"retryMutation\":false,\"mapMutation\":\"unconfirmed\"}");
     return;
   }
+  const bool localizedText = std::wstring(b->field) == L"localized_text";
   if (mode == L"trigger.choice" && (b->operation == 59 || b->operation == 58) &&
-      std::wstring(b->field) == L"binding_value") {
+      (std::wstring(b->field) == L"binding_value" || localizedText)) {
     const auto type = Text(Control(dialog, 15, L"ComboBox"));
-    if (type == L"String") {
-      HWND literal = TriggerSourceButton(dialog, L"value"), edit = Control(dialog, 100, L"Edit"),
+    if (localizedText && (type != L"Text" || componentDialog.parent || componentDialog.transition)) {
+      Fail(b, L"LIVE_TRIGGER_TEXT_VALUE_UNAVAILABLE"); return;
+    }
+    if (type == L"String" || localizedText) {
+      const auto editId = localizedText ? 111 : 100;
+      HWND literal = TriggerSourceButton(dialog, L"value"),
+           edit = Control(dialog, editId, localizedText ? L"RichEdit20W" : L"Edit"),
            accept = GetDlgItem(dialog, 11);
       const auto requested = std::wstring(b->value);
-      if (Text(dialog) != L"String" || !literal || SendMessageW(literal, BM_GETCHECK, 0, 0) != BST_CHECKED ||
+      if (Text(dialog) != type || !literal || SendMessageW(literal, BM_GETCHECK, 0, 0) != BST_CHECKED ||
           !edit || !IsWindowVisible(edit) || !IsWindowEnabled(edit) || !accept || Clean(Text(accept)) != L"OK" ||
           std::any_of(requested.begin(), requested.end(), [](wchar_t ch) { return ch < 32 || ch == 127; })) {
-        Fail(b, L"LIVE_TRIGGER_STRING_VALUE_UNAVAILABLE"); return;
+        Fail(b, localizedText ? L"LIVE_TRIGGER_TEXT_VALUE_UNAVAILABLE" : L"LIVE_TRIGGER_STRING_VALUE_UNAVAILABLE"); return;
       }
       if (b->operation == 59) {
         if (!SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(requested.c_str()))) {
-          Fail(b, L"LIVE_TRIGGER_STRING_VALUE_UNCONFIRMED"); return;
+          Fail(b, localizedText ? L"LIVE_TRIGGER_TEXT_VALUE_UNCONFIRMED" : L"LIVE_TRIGGER_STRING_VALUE_UNCONFIRMED"); return;
         }
-        SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(100, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
+        if (localizedText) SendMessageW(edit, EM_SETMODIFY, TRUE, 0);
+        SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(editId, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
       }
       if (Text(edit) != requested || !IsWindowEnabled(accept)) {
-        Fail(b, L"LIVE_TRIGGER_STRING_VALUE_UNCONFIRMED"); return;
+        Fail(b, localizedText ? L"LIVE_TRIGGER_TEXT_VALUE_UNCONFIRMED" : L"LIVE_TRIGGER_STRING_VALUE_UNCONFIRMED"); return;
       }
       if (b->operation == 59) {
         componentDialog.initial = ComponentDialogFingerprint(dialog);

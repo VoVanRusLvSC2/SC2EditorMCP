@@ -33,6 +33,12 @@ MCP tool call. In a compact `bind` or `declaration_set` line, use
 `stringValue="  007  "` to preserve digits and surrounding spaces. The original
 String dialog accepts one line. The adapter sends up to 127 UTF-16 code units
 through its native value field.
+Use `literalType=Text` with `bind source=value` for a localized Text argument.
+The original Text dialog edits the parameter's plain text in the active locale.
+
+```text
+bind itemIndex=1 parameterIndex=1 source=value literalType=Text stringValue="Wave 2"
+```
 
 The first bind in the example assumes parameter container 2 and its first
 argument have already been inspected. Child selectors retain the existing
@@ -128,7 +134,7 @@ dimension counts and sizes, plus global Constant and subtype, native parameter
 options and defaults, and function return types, `declaration_rename`,
 `declaration_delete`, `hint_set`, `grammar_set`,
 `custom_script_set`, `state_set`, and `bind` for presets,
-numeric, Boolean and String literals, variables, parameters and function calls using
+numeric, Boolean, String and localized Text literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
 Already-current values contribute zero history entries.
