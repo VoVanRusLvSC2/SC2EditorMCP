@@ -6,6 +6,12 @@ import { missionPackSchema, missionStageSchema } from "../../mission-sdk.js";
 import { bindMissionStages } from "./stages.js";
 import { createHash } from "node:crypto";
 import * as z from "zod/v4";
+import { planPortDrains, planPortFloors, portLandscapeSchema, validatePortCirculation, validatePortLandscape } from "./portLandscape.js";
+import { resolvePortCells } from "./portCells.js";
+import { validatePortFrontages } from "./portFrontages.js";
+import { validatePortDistrictAccess } from "./portDistricts.js";
+import { planPortShorePassages } from "./portShorePassages.js";
+import { validatePortSurfaceWorks } from "./portSurfaceWorks.js";
 import { dependencySchema } from "../document/schemas.js";
 import { valueNoise } from "../terrain/geometry.js";
 import { campaignPool, campaignPoolShape } from "./campaignPools.js";
@@ -22,6 +28,7 @@ import type { Point2 } from "../terrain/types.js";
 import { planRailInterchanges } from "./railInterchanges.js";
 import { planRailways, railDistance, railClearWidth } from "./railways.js";
 import { planFreightArchitecture } from "./freightArchitecture.js";
+import { planMarSaraWorkYards } from "./workYards.js";
 
 export const worldId = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 export const worldSize = z.number().int().min(64).max(256).multipleOf(8);
@@ -250,6 +257,7 @@ export const worldSpec = z
     fortifiedBases: z.boolean().optional(),
     fortifiedAccess: fortifiedAccessSchema.optional(),
     landscape: z.enum(["campaign", "custom"]).optional(),
+    portLandscape: portLandscapeSchema.optional(),
     pools: z.array(campaignPool).min(1).max(9).optional(),
     shoreRoads: z.literal(true).optional(),
     decorTarget: decorTargetSchema.optional(),
@@ -354,6 +362,7 @@ function resolveDetailedSpec(input:unknown) {
   const parsed = worldSpec.parse(input);
   const spec = parsed.railTraffic && parsed.landscape === undefined
     ? worldSpec.parse({ ...parsed, landscape: "campaign" }) : parsed;
+  validatePortLandscape(spec);
   if (spec.railways && (spec.mode === "ladder" || spec.sharedPalette || spec.zones.some(zone => zone.tileSet !== "Tarsonis")))
     throw Error("WORLD_RAILWAY_REQUIRES_TARSONIS");
   if (spec.railTraffic && (!spec.railways || spec.mode !== "mission"))
@@ -379,7 +388,7 @@ function resolveDetailedSpec(input:unknown) {
   if (spec.cityRidges && (!tarsonisMission || !spec.railInterchanges ||
       spec.cityRidges.some(r => r.some(p => p.x >= spec.width || p.y >= spec.height))))
     throw Error("WORLD_CITY_RIDGES_REQUIRE_RAIL_DISTRICT");
-  if (spec.pools && !tarsonisMission && !agriaMission && !redstoneMission && !jungleMission) throw Error("WORLD_POOLS_REQUIRE_SINGLE_CAMPAIGN_TILESET");
+  if (spec.pools && !tarsonisMission && !agriaMission && !redstoneMission && !jungleMission && !spec.portLandscape) throw Error("WORLD_POOLS_REQUIRE_SINGLE_CAMPAIGN_TILESET");
   if (!jungleMission && spec.pools?.some(pool => "shape" in pool &&
       (pool.shape === "terraced" || pool.shape === "temple")))
     throw Error("WORLD_TERRACED_POOL_REQUIRES_BELSHIR_MISSION");
@@ -1002,8 +1011,26 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
     ], zones.flatMap(zone => [zone.center, ...(zone.landmark ? [{
       x: zone.center.x + zone.landmark.offset.x, y: zone.center.y + zone.landmark.offset.y,
     }] : [])])) : undefined;
+  const workYards = fitRegionalTerrain && spec.mode === "mission" && spec.landscape !== "custom" &&
+    zones.every(zone => zone.tileSet === "MarSara" && !zone.room && !zone.facility && !zone.composition) &&
+    resolvedRoutes.every(route => route.kind === "road")
+    ? planMarSaraWorkYards(spec, resolvedRoutes, defense?.bases ?? [], zones,
+      pools.map(pool => pool.outline ?? pool.bounds)) : [];
+  const portFloors = planPortFloors(spec, resolvedRoutes);
+  if (spec.portLandscape?.surfaceWorks) validatePortSurfaceWorks(spec, resolvedRoutes);
+  if (spec.portLandscape?.districts) validatePortDistrictAccess(spec, resolvedRoutes);
+  if (spec.portLandscape) validatePortCirculation(spec, resolvedRoutes);
+  if (spec.portLandscape?.frontages && portFloors) validatePortFrontages(spec, portFloors, resolvedRoutes);
+  const portDrains = planPortDrains(spec, resolvedRoutes);
+  const portShorePassages = portFloors && planPortShorePassages(spec, resolvedRoutes, portFloors);
+  const portCells = portFloors && resolvePortCells(spec, portFloors, resolvedRoutes, portShorePassages);
   return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(railways ? { railways } : {}),
+    ...(portFloors ? { portFloors } : {}),
+    ...(portDrains ? { portDrains } : {}),
+    ...(portShorePassages ? { portShorePassages } : {}),
+    ...(portCells ? { portCells } : {}),
     ...(freightArchitecture ? { freightArchitecture } : {}),
+    ...(workYards.length ? { workYards } : {}),
     ...(interchanges ? { interchanges } : {}), ...(farmPlots?.length ? { farmPlots } : {}),
     ...(campaignRelays ? { campaignRelays } : {}), ...(defense ? { defense } : {}), ...(shoreRoad ? { shoreRoad } : {}),
     ...(regionalMassif ? { regionalMassif } : {}),

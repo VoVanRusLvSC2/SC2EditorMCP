@@ -177,13 +177,18 @@ export function poolWaterAreas(pools: CampaignPool[], width: number, height: num
   return union;
 }
 
-export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone" | "BelShir" | "Tarsonis", width: number, height: number): TerrainOperation[] {
+export function poolWater(pools: CampaignPool[], tileSet: "Agria" | "Redstone" | "BelShir" | "Tarsonis" | "PortZion", width: number, height: number, stockPort = false): TerrainOperation[] {
   if (!pools.length) return [];
   const id = "WorldBasinLiquid";
   return [
     { op: "water.material", id, parent: tileSet, height: basinWaterHeight,
       ...(tileSet === "BelShir" ? { color: [0, .231373, .239216, .337],
-        uvRate: [-.000031, -.001, 0, 0], reflectionDistortion: .184, refractionDistortion: .01 } : {}) },
+        uvRate: [-.000031, -.001, 0, 0], reflectionDistortion: .184, refractionDistortion: .01 } : {}),
+      ...(tileSet === "PortZion" ? { color: [.376471, .729412, 0, .279],
+        uvRate: [.00064, -.000768, 0, 0], reflectionDistortion: .015, refractionDistortion: .01,
+        ...(stockPort ? { colorFallOff: .004, specularity: 1000, specularScaler: 1.5, uvRotate: .596204,
+          meshRoughness: .579, textureRoughness: .561, shadowDistortion: 1, minReflection: .251,
+          reflectivityPower: 8, receiveShadows: true } : {}) } : {}) },
     ...poolWaterAreas(pools, width, height).map((area): TerrainOperation =>
       ({ op: "water.create", template: id, area })),
   ];

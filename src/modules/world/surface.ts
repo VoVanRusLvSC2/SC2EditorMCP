@@ -1,5 +1,14 @@
 import { buildFreightTerraces } from "./freightTerraces.js";
+import { buildPortRelief, portPaint, portUniformPaint } from "./portLandscape.js";
+import { portCellGrade, portCellPaint } from "./portCells.js";
+import { portFrontagePaint } from "./portFrontages.js";
+import { portDistrictGrader, portDistrictPaint } from "./portDistricts.js";
+import { portShorePassagePaint } from "./portShorePassages.js";
+import { placePortSurfaceWorks, portSurfaceAprons } from "./portSurfaceWorks.js";
+import { finishPortArrivalMaterials } from "./portArrivalMaterials.js";
+import { placePortGarrisons } from "./portGarrisons.js";
 import { freightPlanClearance } from "./freightArchitecture.js";
+import { gradeWorkYard, plannedWorkYards, workYardClearance, workYardPaint } from "./workYards.js";
 import { writeTerrainShade } from "../terrain/surface/format/formats/vertex-color.js";
 import { compileRailways, railClearWidth, railDistance, railSegmentsNear } from "./railways.js";
 import { shapeRedstoneLavaArms } from "./redstoneLavaArms.js";
@@ -62,7 +71,7 @@ export function compileWorldSurface(
   )
     throw Error("WORLD_UNRESOLVED_PALETTE");
   const { width, height } = spec;
-  const freightYards = plan.freightArchitecture?.yards ?? [];
+  const workYards = plannedWorkYards(plan);
   const freightBlocks = plan.freightArchitecture?.blocks ?? [];
   const railSegments = plan.railways?.flatMap(rail => rail.segments) ?? [];
   const railDistanceAt = (x: number, y: number, radius: number) => {
@@ -208,7 +217,7 @@ export function compileWorldSurface(
   }
   const padBlendWidth = 6;
   const stagePadClearance = ({ x, y }: { x: number; y: number }) => {
-    let clearance = Infinity;
+    let clearance = workYardClearance(plan.workYards ?? [], { x, y }) - 3.2;
     for (const { center, radius } of pads.values()) {
       clearance = Math.min(clearance, Math.hypot(x - center.x, y - center.y) - radius - padBlendWidth);
     }
@@ -302,13 +311,15 @@ export function compileWorldSurface(
   // Liquid is placed on eight-cell tiles. Keep other shallow folds above its
   // surface within those tiles, and fade the height floor over adjacent land.
   const liquidFloor = structures.pools.length ? new Float32Array((width + 1) * (height + 1)) : undefined;
-  if (liquidFloor) for (const area of poolWaterAreas(structures.pools, width, height))
+  const basinWaterAreas = poolWaterAreas(structures.pools, width, height);
+  if (liquidFloor) for (const area of basinWaterAreas)
     for (let y = Math.max(0, area.minY - 4); y <= Math.min(height, area.maxY + 4); y++)
       for (let x = Math.max(0, area.minX - 4); x <= Math.min(width, area.maxX + 4); x++) {
         const weight = smoothstep(1 + Math.min(0, areaDistance(area, { x, y })) / 4);
         const vertex = y * (width + 1) + x;
         liquidFloor[vertex] = Math.max(liquidFloor[vertex], (basinWaterHeight + .12) * weight);
       }
+  const districtGrade = portDistrictGrader(spec, plan.routes);
   for (let y = 0; y <= height; y++)
     for (let x = 0; x <= width; x++) {
       const mirror =
@@ -399,16 +410,7 @@ export function compileWorldSurface(
         influenced = true;
         heightAtPoint += weight * (pad.height - heightAtPoint);
       }
-      for (const yard of freightYards) {
-        const point = { x, y };
-        const yardWeight = smoothstep((areaDistance(yard.floor, point) + 2.4) / 2.4);
-        const laneWeight = smoothstep((areaDistance(yard.approach, point) + .4) / 2);
-        const [junction, mouth] = yard.approach.points;
-        const share = Math.min(1, Math.hypot(x - junction.x, y - junction.y) /
-          Math.hypot(mouth.x - junction.x, mouth.y - junction.y));
-        heightAtPoint += laneWeight * (4 + .32 * smoothstep(share) - heightAtPoint);
-        heightAtPoint += yardWeight * (4.32 - heightAtPoint);
-      }
+      for (const yard of workYards) heightAtPoint = gradeWorkYard(yard, { x, y }, heightAtPoint);
       for (const block of freightBlocks) {
         const weight = smoothstep((areaDistance(block.floor, { x, y }) + 1.8) / 1.8);
         heightAtPoint += weight * (4.29 - heightAtPoint);
@@ -417,17 +419,29 @@ export function compileWorldSurface(
         const keepRelief = smoothstep((railDistanceAt(sx, sy, railClearWidth + 4) - railClearWidth) / 4);
         heightAtPoint = 4 + keepRelief * (heightAtPoint - 4);
       }
+      if (plan.portCells) heightAtPoint += portCellGrade(plan.portCells, { x, y }, plan.routes);
+      heightAtPoint += districtGrade({ x, y });
       state.sync!.delta(x, y, state.heights.setZ(x, y, heightAtPoint) - old);
     }
+  buildPortRelief(state, spec, plan);
+  const clearWorkYardStrokes = (rows: ReturnType<typeof cliffRowsFromCells>) => {
+    if (!plan.workYards) return rows;
+    const cells = [];
+    for (const row of rows)
+      for (let y = row.minY + 1; y < row.maxY; y += 2)
+        for (let x = row.minX + 1; x < row.maxX; x += 2)
+          if (workYardClearance(plan.workYards, { x, y }) > 3.2) cells.push({ x, y });
+    return cliffRowsFromCells(cells);
+  };
   for (const feature of campaign?.features ?? [])
-    for (const area of feature.strokes)
+    for (const area of clearWorkYardStrokes(feature.strokes))
       editNativeGeometry(state, {
         op: "cliff.paint",
         area,
         parameters: { level: feature.form === "ravine" ? 0 : 2, cliffSet: feature.cliffSet },
       });
   for (const feature of campaign?.features ?? [])
-    for (const area of feature.peak ?? [])
+    for (const area of clearWorkYardStrokes(feature.peak ?? []))
       editNativeGeometry(state, {
         op: "cliff.paint",
         area,
@@ -577,7 +591,7 @@ export function compileWorldSurface(
   const regionalRanges = regionalHills && hillCliff >= 0 ? planRegionalRanges([
     ...raisedTerraces,
     ...(campaign?.features ?? []).filter(feature => feature.form !== "ravine" && feature.strokes.length)
-      .map(feature => ({ center: { x: feature.x, y: feature.y }, rows: feature.strokes })),
+      .map(feature => ({ center: { x: feature.x, y: feature.y }, rows: clearWorkYardStrokes(feature.strokes) })),
     ...ridges,
   ], rangeClearance, regionalLevel,
     seedFor(spec.seed, "regional ridges"), Math.min(width, height) < 120 ? 1 : 3,
@@ -1330,6 +1344,13 @@ export function compileWorldSurface(
       edgeBlend: Math.min(2, radius / 3),
     }] : [],
   ) ?? []);
+  if (plan.portCells) pocketPaint.push(...portCellPaint(spec, plan.portCells, plan.routes));
+  pocketPaint.push(...portPaint(spec, plan, state));
+  if (spec.portLandscape?.districts) pocketPaint.push(...portDistrictPaint(spec.portLandscape.districts));
+  if (spec.portLandscape?.frontages) pocketPaint.push(...portFrontagePaint(plan, spec.portLandscape.frontages));
+  pocketPaint.push(...portShorePassagePaint(plan));
+  pocketPaint.push(...portSurfaceAprons(spec, state));
+  const uniformPortDecks = portUniformPaint(plan);
   for (const lot of urbanLots) {
     const {x,y}=lot.center, dx=5.8*Math.cos(lot.heading), dy=5.8*Math.sin(lot.heading);
     const points=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([along,across])=>({
@@ -1375,16 +1396,7 @@ export function compileWorldSurface(
   }
   for(const site of signalTerraces) for(const area of site.decks)
     pocketPaint.push({op:"texture.blend",area,texture:"TarsonisConcrete",strength:.91,edgeBlend:1.6});
-  for (const yard of freightYards) {
-    pocketPaint.push(
-      { op: "texture.blend", area: yard.approach, texture: "TarsonisConcrete", strength: .88, edgeBlend: .8 },
-      { op: "texture.blend", area: yard.floor, texture: "TarsonisConcrete", strength: .95, edgeBlend: 1.35 },
-    );
-    const equipment = yard.props[2];
-    pocketPaint.push({ op: "texture.blend",
-      area: { type: "circle", center: equipment, radius: 1.75 },
-      texture: "TarsonisPlating", strength: .66, edgeBlend: .65 });
-  }
+  for (const yard of workYards) pocketPaint.push(...workYardPaint(yard, region));
   for (const block of freightBlocks) {
     const midpoint = ([a, b]: Point2[]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     const front = midpoint(block.floor.points);
@@ -1433,11 +1445,11 @@ export function compileWorldSurface(
     pocketPaint.push({ op: "texture.blend", area: farmBed(plot), texture: "AgriaCrops",
       strength: .92, edgeBlend: plot.rows ? Math.min(1.55, plot.rows.halfWidth * .49) : 2.5 });
   }
-  if (defense || structures.pools.length || pocketPaint.length || ruralWoodland.length) {
+  if (defense || structures.pools.length || pocketPaint.length || ruralWoodland.length || uniformPortDecks.length) {
     const available = new Set(sets[0].textures);
     const supported = (op: TerrainOperation) => "texture" in op && available.has(op.texture);
     const bed = volcanic ? "RedstoneLavaCracks" : region === "BelShir" ? "BelShirBrush" :
-      region === "Tarsonis" ? "TarsonisRubble" : "AgriaRock";
+      region === "Tarsonis" ? "TarsonisRubble" : region === "PortZion" ? "PortZionRock" : "AgriaRock";
     applyOperations(state, [
       ...(defense?.materials ?? []).filter(supported),
       ...pocketPaint,
@@ -1450,7 +1462,13 @@ export function compileWorldSurface(
       ...poolMaterial(structures.pools.filter(pool => pool.shape !== "temple"), bed).filter(supported),
       ...poolMaterial(structures.pools.filter(pool => pool.shape === "temple"), "BelShirBricksLarge").filter(supported),
       ...pavedBaseDecks,
+      ...uniformPortDecks.filter(supported),
     ]);
+  }
+  const portSurfaceWorks = placePortSurfaceWorks(spec, state, basinWaterAreas);
+  const portUnits = spec.portLandscape?.arrivalTilesOnly ? placePortGarrisons(spec, plan, state) : undefined;
+  if (portUnits) finishPortArrivalMaterials(state, plan, portUnits);
+  if (defense || structures.pools.length || pocketPaint.length || ruralWoodland.length || uniformPortDecks.length || portUnits) {
     // Material strokes modify the final masks. Report totals from those same bytes.
     for (const bank of textureBanks) for(const layer of bank.layers) layer.maskWeight=0;
     for(let y=0;y<masks.height;y++) for(let x=0;x<masks.width;x++) {
@@ -1479,7 +1497,7 @@ export function compileWorldSurface(
     textureBanks.flatMap(({ layers }) => layers.filter((l) => l.maskWeight > 0).map((l) => l.id)),
   );
   return {
-    files, defense, signalTerraces, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, redstoneTalus, redstoneWaysides, redstoneCliffFinish,
+    files, portSurfaceWorks, portUnits, defense, signalTerraces, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, redstoneTalus, redstoneWaysides, redstoneCliffFinish,
     regionalHills: regionalHills?.features,
     reliefSelection: regionalHills?.selection,
     objectivePad: regionalHills ? objectivePad : undefined,

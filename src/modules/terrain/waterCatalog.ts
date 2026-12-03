@@ -10,6 +10,16 @@ export interface WaterMaterialPatch {
   uvRate?: [number, number, number, number];
   refractionDistortion?: number;
   reflectionDistortion?: number;
+  colorFallOff?: number;
+  specularity?: number;
+  specularScaler?: number;
+  uvRotate?: number;
+  meshRoughness?: number;
+  textureRoughness?: number;
+  shadowDistortion?: number;
+  minReflection?: number;
+  reflectivityPower?: number;
+  receiveShadows?: boolean;
   framesPerSec?: number;
   isLava?: boolean;
 }
@@ -49,8 +59,13 @@ export class WaterCatalog {
       result = this.insert(this.root, `<CWater id="${escape(p.id)}"${p.parent ? ` parent="${escape(p.parent)}"` : ""}/>`);
     }
     const stateValues: Record<string,string|undefined> = { Height:p.height?.toFixed(6), Color:p.color?.map(v => v.toFixed(6)).join(","),
-      UvRate:p.uvRate?.map(v => v.toFixed(6)).join(","), RefractionDistortion:p.refractionDistortion?.toFixed(6), ReflectionDistortion:p.reflectionDistortion?.toFixed(6) };
-    for (const [tag,value] of Object.entries({FramesPerSec:p.framesPerSec?.toFixed(6), IsLava:p.isLava === undefined ? undefined : p.isLava ? "1":"0"})) {
+      UvRate:p.uvRate?.map(v => v.toFixed(6)).join(","), RefractionDistortion:p.refractionDistortion?.toFixed(6), ReflectionDistortion:p.reflectionDistortion?.toFixed(6),
+      ColorFallOff:p.colorFallOff?.toFixed(6), Specularity:p.specularity?.toFixed(6), SpecularScaler:p.specularScaler?.toFixed(6),
+      UvRotate:p.uvRotate?.toFixed(6), MeshRoughness:p.meshRoughness?.toFixed(6), TextureRoughness:p.textureRoughness?.toFixed(6),
+      ShadowDistortion:p.shadowDistortion?.toFixed(6), MinReflection:p.minReflection?.toFixed(6), ReflectivityPower:p.reflectivityPower?.toFixed(6) };
+    for (const [tag,value] of Object.entries({FramesPerSec:p.framesPerSec?.toFixed(6),
+      IsLava:p.isLava === undefined ? undefined : p.isLava ? "1":"0",
+      ReceiveShadows:p.receiveShadows === undefined ? undefined : p.receiveShadows ? "1":"0"})) {
       if (value !== undefined) result = new WaterCatalog(result).field(p.id,undefined,tag,value);
     }
     for (const [tag,value] of Object.entries(stateValues)) {

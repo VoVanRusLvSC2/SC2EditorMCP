@@ -7,7 +7,11 @@ test('New map can register native starts and add a computer while preserving opa
  const tail=initial.bytes.subarray(initial.tableEnd+4);
  const registered=new PlayersDocument(initial.registerStarts([70,71]));
  const added=new PlayersDocument(registered.createPlayer({op:'player.create',playerId:2,control:'Computer',aiName:'Terr',color:1}));
- const result=new PlayersDocument(added.patch({op:'player.set',playerId:2,patch:{startLocation:71}}));
+ const colorOffset=registered.tableEnd+5;
+ assert.equal(added.bytes.readInt32LE(colorOffset),1);
+ const result=new PlayersDocument(added.patch({op:'player.set',playerId:2,patch:{startLocation:71,color:6}}));
+ assert.equal(result.bytes.readInt32LE(colorOffset),6);
+ assert.equal(result.bytes.readUInt32LE(colorOffset+4+Buffer.byteLength('Terr\0')),0);
  assert.equal(result.players.find(p=>p.id===2)?.control,'Computer');
  assert.equal(result.players.find(p=>p.id===2)?.startLocation,71);
  assert.deepEqual(result.startLocationIds,[70,71]);

@@ -1,5 +1,10 @@
 import { railDistrictEnsemble } from "./railDistrictScenes.js";
-import { freightPlanClearance, type FreightYard } from "./freightArchitecture.js";
+import { portApproachProps, portDeckMarkings, portDetailGroups, portDressing, portServiceStops } from "./portLandscape.js";
+import { portFrontageGroups } from "./portFrontages.js";
+import { portDistrictArea, portDistrictGroups } from "./portDistricts.js";
+import { portFinishProtection, portFinishingGroup, portFinishingPositions, resolvePortFinishing } from "./portFinishing.js";
+import { freightPlanClearance } from "./freightArchitecture.js";
+import { plannedWorkYards, workYardClearance, type WorkYard } from "./workYards.js";
 import { tarsonisDressing, tarsonisRuinGroups, tarsonisRuinedFrontages, tarsonisRailTerminals, tarsonisBaseApproaches, tarsonisQuarterProps, tarsonisBankProps, tarsonisCornerBlockProps, tarsonisOpenCrossings } from "./tarsonisDressing.js";
 import { railClearWidth, railDistance } from "./railways.js";
 import { agriaRoadWoodland, farmMarginDetails, regionalFronts } from "./regionalFronts.js";
@@ -80,8 +85,10 @@ export async function worldDecor(
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
   const tarsonisClearings = spec.railInterchanges ? tarsonisOpenCrossings(plan) : [];
-  const freightYards = plan.freightArchitecture?.yards ?? [];
+  const workYards = plannedWorkYards(plan);
   const freightBlocks = plan.freightArchitecture?.blocks ?? [];
+  const reservedYardClearance = (p: { x: number; y: number }) => plan.freightArchitecture
+    ? freightPlanClearance(plan.freightArchitecture, p) : workYardClearance(workYards, p);
   const used = [...reserved, ...tarsonisClearings];
   const railSegments = plan.railways?.flatMap(route => route.segments) ?? [];
   const railBlocks = (point: { x: number; y: number }, radius: number) =>
@@ -142,7 +149,7 @@ export async function worldDecor(
   const crestBudget = Math.round((spec.decorTarget ?? 0) * .16);
   let sitingRejection = "";
   const appendLandscape = async (props: (Omit<MarsaraProp, "role"> & {role: string})[], limit: number,
-                                  site?: Pick<FreightYard, "floor"> & Partial<Pick<FreightYard, "approach">>) => {
+                                  site?: Pick<WorkYard, "floor"> & Partial<Pick<WorkYard, "approach">>) => {
     let placed = 0;
     for (const prop of props) {
       if (placed >= limit) break;
@@ -164,7 +171,8 @@ export async function worldDecor(
       const jungleCanopy = prop.role.startsWith("jungle-canopy");
       const frontage = prop.role === "tarsonis-frontage";
       const cityWoodland = prop.role === "tarsonis-rim-woodland";
-      const quarter = !!site || prop.role === "tarsonis-quarter" || prop.role === "tarsonis-corner-block";
+      const port = prop.role.startsWith("port-");
+      const quarter = !!site || prop.role === "tarsonis-quarter" || prop.role === "tarsonis-corner-block" || port;
       const orientedFootprint = frontage || quarter;
       const ruin = prop.role === "tarsonis-ruin";
       const tarsonisStructure = orientedFootprint || ruin || prop.role === "tarsonis-portal" || prop.role === "tarsonis-approach";
@@ -194,14 +202,16 @@ export async function worldDecor(
         prop.role === "agria-crop" ? .28 : softPlants ? .31 : .5;
       const shorelineDetail = prop.role === "redstone-dry-reserve";
       const bounds = model.measured.measurement.bounds;
-      const radius = orientedFootprint ? Math.max(quarter ? 1.1 : 2.9, prop.scale * Math.min(width, depth) * .28) : tarsonisStructure
+      const compactPortDetail = prop.role === "port-working-margin";
+      const radius = compactPortDetail ? Math.max(.38, prop.scale * .56 * Math.hypot(width, depth))
+        : orientedFootprint ? Math.max(quarter ? 1.1 : 2.9, prop.scale * Math.min(width, depth) * .28) : tarsonisStructure
         ? .22 + prop.scale * Math.hypot(
           Math.max(Math.abs(bounds.min[0]), Math.abs(bounds.max[0])),
           Math.max(Math.abs(bounds.min[1]), Math.abs(bounds.max[1])))
         : Math.max(jungle || agria || woodland ? .48 : shorelineDetail ? .43 : .52,
           prop.scale * Math.hypot(width, depth) * (junctionGrove ? .10 : islandRock ? .31 : plantingFootprint));
       const { x, y } = prop;
-      if (!site && freightPlanClearance(plan.freightArchitecture, prop) < radius + .5) continue;
+      if (!site && reservedYardClearance(prop) < radius + .5) continue;
       if (prop.role !== "agria-crop" && inFarmPlot(x, y, radius)) continue;
       const points = [{ x, y }, { x: x + radius, y }, { x: x - radius, y }, { x, y: y + radius }, { x, y: y - radius }];
       const clearance = (junctionGrove || junctionUnderstory) && junctionRoads
@@ -209,6 +219,7 @@ export async function worldDecor(
         : tarsonisStructure || jungle || prop.role === "agria-homestead" || prop.role === "redstone-drainage" || shorelineDetail
         ? Math.min(...plan.routes.map(route => routeEdgeDistance(prop, route))) : marsaraRouteClearance(prop, routes);
       sitingRejection = "footprint";
+      const ground = surface.heights.sample(prop);
       if (orientedFootprint) {
         const footprint = [];
         const cos = Math.cos(prop.rotation), sin = Math.sin(prop.rotation);
@@ -221,9 +232,12 @@ export async function worldDecor(
         }
         if (footprint.some(p => railBlocks(p, 1.2) ||
             site && (areaDistance(site.floor, p) < 0 || site.approach && areaDistance(site.approach, p) >= 0) ||
-            !site && freightPlanClearance(plan.freightArchitecture, p) < .35 ||
+            !site && reservedYardClearance(p) < .35 ||
             quarter && (p.x < 1 || p.y < 1 || p.x > spec.width - 1 || p.y > spec.height - 1 ||
               riverDepth(p.x, p.y, structures) > .12) ||
+            port && (Math.abs(surface.heights.sample(p).height - ground.height) > 1.15 ||
+              ((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & 5) !== 0 ||
+              reserved.some(unit => Math.hypot(unit.x - p.x, unit.y - p.y) < unit.radius)) ||
             plan.routes.some(route => routeEdgeDistance(p, route) < 1.35) ||
             plan.defense?.bases.some(base => areaDistance(base.bounds, p) > -2.5))) continue;
       }
@@ -251,7 +265,6 @@ export async function worldDecor(
           })) continue;
       if (regionalPavedYards && (agria || redstone && prop.role !== "redstone-work-yard") &&
           ["AgriaConcrete", "RedstonePanels"].includes(dominantMaterial(surface, x, y) ?? "")) continue;
-      const ground = surface.heights.sample(prop);
       const rootedTree = cityWoodland || jungleCanopy || woodlandTree || prop.actor === "AgriaTree" &&
         ["agria-slope-belt", "agria-crest-grove", "agria-road-woodland"].includes(prop.role);
       const maxSlope = rootedTree || orientedFootprint ? .53 : shorelineDetail ? .47 : ruin ? .44 : .33;
@@ -281,15 +294,152 @@ export async function worldDecor(
       placed++;
     }
   };
-  const builtFreightYards = [];
-  for (const yard of freightYards) {
+  const builtPortFloors: { role: string; landmarks: number; landmarkActors: string[]; props: number }[] = [];
+  const portFloors = portDressing(spec, plan).sort((a, b) => b.floor.level - a.floor.level);
+  for (const { role, groups, machinery } of portFloors) {
+    const start = placements.length;
+    if (machinery.length) {
+      await appendLandscape(machinery, 1);
+      if (placements.length === start) throw Error("WORLD_PORT_SCRAP_MACHINERY: " + role + " / " + sitingRejection);
+    }
+    for (const group of groups) await appendLandscape(group, 1);
+    const landmarks = placements.length - start;
+    if (groups.length && !landmarks) throw Error("WORLD_PORT_LANDMARK: " + role + " / " + sitingRejection);
+    builtPortFloors.push({ role, landmarks, props: landmarks,
+      landmarkActors: placements.slice(start).map(prop => prop.catalogId) });
+  }
+  const builtPortApproaches = [];
+  for (const { id, clusters, roadside } of portApproachProps(spec, plan)) {
+    const start = placements.length;
+    for (const group of clusters) await appendLandscape(group, 3);
+    if (placements.length - start < 3) await appendLandscape(roadside, 3 - (placements.length - start));
+    builtPortApproaches.push({ id, props: placements.length - start });
+  }
+  const builtPortFrontages = [];
+  for (const frontage of spec.portLandscape?.frontages ?? []) {
+    const start = placements.length;
+    for (const group of portFrontageGroups(plan, frontage)) await appendLandscape(group, 1);
+    const props = placements.slice(start).map(({ catalogId, position }) => ({ catalogId, position }));
+    if (!props.length) throw Error("WORLD_PORT_FRONTAGE_NO_EQUIPMENT: " + frontage.id);
+    builtPortFrontages.push({ id: frontage.id, props });
+  }
+  const builtPortDistricts = [];
+  for (const district of spec.portLandscape?.districts ?? []) {
+    const start = placements.length;
+    const floor = portDistrictArea(district);
+    for (const group of portDistrictGroups(plan, district)) await appendLandscape(group, 1, { floor });
+    const props = placements.slice(start).map(({ catalogId, position }) => ({ catalogId, position }));
+    if (district.equipment && !props.length) throw Error("WORLD_PORT_DISTRICT_NO_EQUIPMENT: " + district.id);
+    builtPortDistricts.push({ id: district.id, props });
+  }
+  const finishRuns = resolvePortFinishing(spec, plan.portFloors ?? []).map(run => ({
+    run, points: portFinishingPositions(run), props: [] as PlacementObject[],
+  }));
+  const finishProtected = portFinishProtection(spec, plan.portFloors ?? []);
+  for (const { run, points, props } of finishRuns) {
+    const start = placements.length;
+    for (const [index, point] of points.entries()) {
+      if (point.variation !== undefined || finishProtected(point, 1.4)) continue;
+      const candidates = portFinishingGroup(run, point, index).filter(p => !finishProtected(p, 1.4));
+      await appendLandscape(candidates, 1);
+    }
+    props.push(...placements.slice(start));
+  }
+  for (const [index, { equipment, details }] of portFloors.entries()) {
+    const start = placements.length;
+    await appendLandscape(equipment, Infinity);
+    await appendLandscape(details, Infinity);
+    builtPortFloors[index].props += placements.length - start;
+  }
+  const portTarget = spec.portLandscape?.referenceDoodads;
+  if (portTarget) {
+    const rounds = Math.max(0, ...portFloors.map(({ apron }) => apron.length));
+    for (let round = 0; round < rounds && placements.length < portTarget; round++)
+      for (const [index, { apron }] of portFloors.entries()) if (apron[round]) {
+        const start = placements.length;
+        await appendLandscape(apron[round], portTarget - start);
+        builtPortFloors[index].props += placements.length - start;
+      }
+    for (const stop of portServiceStops(spec, plan)) {
+      if (placements.length >= portTarget) break;
+      await appendLandscape(stop, Math.min(5, portTarget - placements.length));
+    }
+    if (spec.portLandscape?.floorWear && placements.length < portTarget)
+      for (const group of portDetailGroups(spec, plan)) {
+        if (placements.length >= portTarget) break;
+        await appendLandscape(group, 1);
+      }
+    if (placements.length < portTarget && !finishRuns.length) {
+      const { actor } = await palette.resolveAsset("Decal", 1);
+      const paved = new Set(["PortZionTiles", "PortZionGrating", "PortZionMesh", "PortZionConveyorBelt"]);
+      for (const row of portDeckMarkings(plan)) {
+        const run = row.filter(p => {
+          const ground = surface.heights.sample(p);
+          const flags = surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0;
+          return ground.slope <= .24 && ground.height > 3.28 && (flags & 5) === 0 &&
+            paved.has(dominantMaterial(surface, p.x, p.y) ?? "") &&
+            used.every(other => Math.hypot(other.x - p.x, other.y - p.y) > other.radius + .25);
+        });
+        if (run.length < 3) continue;
+        const available = portTarget - placements.length;
+        if (available < 3) break;
+        for (const p of run.slice(0, available))
+          placements.push({ kind: "Doodad", catalogId: actor.id, variation: 1,
+            position: { x: p.x, y: p.y, z: surface.heights.sample(p).height + .015 },
+            flags: { HeightAbsolute: "1" }, rotation: p.rotation });
+        scenicTypes.add(actor.id);
+        marsaraDetails["port-deck-marking"] = (marsaraDetails["port-deck-marking"] ?? 0) +
+          Math.min(available, run.length);
+      }
+    }
+  }
+  if (finishRuns.length) {
+    const materials = new Set(["PortZionTiles", "PortZionGrating", "PortZionMesh", "PortZionConveyorBelt"]);
+    const actors = new Map<number, string>();
+    const painted: { x: number; y: number }[] = [];
+    for (const { run, points, props } of finishRuns) {
+      const variation = points[0]?.variation;
+      if (variation === undefined) continue;
+      let actorId = actors.get(variation);
+      if (!actorId) {
+        actorId = (await palette.resolveAsset("Decal", variation)).actor.id;
+        actors.set(variation, actorId);
+      }
+      for (const p of points) {
+        if (p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1 || finishProtected(p, .4)) continue;
+        const ground = surface.heights.sample(p);
+        const flags = surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0;
+        const labelSpacing = run.style === "stripe" ? .85 : 1.4;
+        if (ground.slope > .26 || ground.height < 3.28 || (flags & 5) ||
+            !materials.has(dominantMaterial(surface, p.x, p.y) ?? "") ||
+            used.some(other => Math.hypot(other.x - p.x, other.y - p.y) < other.radius + .18) ||
+            painted.some(other => Math.hypot(other.x - p.x, other.y - p.y) < labelSpacing)) continue;
+        const object: PlacementObject = {
+          kind: "Doodad", catalogId: actorId, variation,
+          position: { x: p.x, y: p.y, z: ground.height + .015 },
+          flags: { HeightAbsolute: "1" }, rotation: (p.rotation + 2.5 * Math.PI) % (2 * Math.PI),
+        };
+        placements.push(object);
+        props.push(object);
+        painted.push(p);
+      }
+    }
+    if (painted.length) scenicTypes.add("Decal");
+  }
+  const builtPortFinishing = finishRuns.map(({ run, props }) => ({
+    id: run.id, style: run.style, trace: run.trace,
+    props: props.map(({ catalogId, position, variation }) => ({ catalogId, position, variation })),
+  }));
+  const builtWorkYards = [];
+  for (const yard of workYards) {
     const first = placements.length;
     for (const prop of yard.props) {
       const before = placements.length;
-      await appendLandscape([{ ...prop, role: "tarsonis-yard" }], 1, yard);
-      if (placements.length === before) throw Error("WORLD_FREIGHT_YARD_MEMBER_REJECTED: " + yard.role + "/" + prop.actor);
+      await appendLandscape([{ ...prop, role: plan.freightArchitecture ? "tarsonis-yard" : "marsara-work-yard" }], 1, yard);
+      if (placements.length === before)
+        throw Error("WORLD_WORK_YARD_MEMBER_REJECTED: " + yard.role + "/" + prop.actor + " (" + sitingRejection + ")");
     }
-    builtFreightYards.push({ role: yard.role, center: yard.center, street: yard.street, base: yard.base,
+    builtWorkYards.push({ role: yard.role, center: yard.center, street: yard.street, ...("base" in yard ? { base: yard.base } : {}),
       members: placements.slice(first).map(({ catalogId, position, rotation, variation }) => ({ catalogId, position, rotation, variation })) });
   }
   const builtFreightBlocks = [];
@@ -503,7 +653,8 @@ export async function worldDecor(
     for (const [index, zone] of plan.zones.entries()) {
       if (zone.density <= 0) continue;
       const role = zone.artRole ?? (spec.starts.includes(zone.id) ? "terran" : undefined);
-      if (role) sites.push({ role, center: zone.center, radius: role === "terran" ? 12 : 9 });
+      if (role && !plan.workYards?.some(yard => yard.zone === zone.id))
+        sites.push({ role, center: zone.center, radius: role === "terran" ? 12 : 9 });
       if (zone.biome !== "natural" || role === "zerg") continue;
       const candidates = plan.blocks.flatMap((owner, i) => {
         if (owner !== index) return [];
@@ -1473,11 +1624,11 @@ export async function worldDecor(
     redstoneDetails,
     jungleDetails,
     redstoneWaysideDecor, roadsideDecor, woodlandDecor,
-    landscapeVariants,
+    landscapeVariants, builtPortFloors, builtPortApproaches, builtPortFrontages, builtPortDistricts, builtPortFinishing,
     decorGroups: linked.groups,
     tarsonisRuins,
     tarsonisSites,
-    railScenes, tarsonisQuarters, builtFreightYards, builtFreightBlocks,
+    railScenes, tarsonisQuarters, builtWorkYards, builtFreightBlocks,
     tarsonisBanks,
     tarsonisBlocks,
     tarsonisClearings,

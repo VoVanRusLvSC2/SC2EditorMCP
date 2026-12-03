@@ -7,6 +7,7 @@ import { PlayersDocument } from "../settings/players.js";
 import { readWater } from "../terrain/surface/format/formats/water.js";
 import { gridAreaRows } from "../terrain/geometry.js";
 import type { planFreightArchitecture } from "./freightArchitecture.js";
+import { verifyWorkYardApproach, verifyWorkYardObjects } from "./workYardVerification.js";
 
 // Active units of the freight-dispatch scenario. Ambient wildlife, resources
 // and scenery belong to the neutral slot. Other mission profiles own their roster.
@@ -123,7 +124,6 @@ export async function verifyRailDistrict(
   const ramps = source ? parseTerrainXml(source).ramps ?? [] : [];
   if (architecture) {
     const blocked = await readArchiveEntry(archive, "CellAttribute_Pnp");
-    const width = ground!.width - 1;
     for (const base of architecture.bases) for (const { top, landing } of base.gates) {
       const midpoint = { x: (top.x + landing.x) / 2, y: (top.y + landing.y) / 2 };
       if (!ramps.some(({ frames }) => frames.mid &&
@@ -131,14 +131,8 @@ export async function verifyRailDistrict(
         throw Error("WORLD_DISTRICT_BASE_RAMP_READBACK: " + base.id);
       baseRamps++;
     }
-    for (const site of [...architecture.yards, ...architecture.blocks]) {
-      for (const prop of site.props) {
-        if (!objects.some(object => object.kind === "ObjectDoodad" && object.catalogId === prop.actor &&
-          Math.hypot(xy(object)[0] - prop.x, xy(object)[1] - prop.y) < .02 &&
-          Math.cos(Number(object.attributes.Rotation ?? 0) - prop.rotation) > .9999))
-          throw Error("WORLD_DISTRICT_ARCHITECTURE_ASSET_READBACK: " + site.role + "/" + prop.actor);
-      }
-    }
+    for (const site of [...architecture.yards, ...architecture.blocks])
+      verifyWorkYardObjects(objects, site.props, site.role);
     for (const block of architecture.blocks) {
       let raised = 0;
       for (const row of gridAreaRows(block.ledge, 2)) for (let x = row.minX; x < row.maxX; x += 2)
@@ -146,18 +140,8 @@ export async function verifyRailDistrict(
       if (!raised) throw Error("WORLD_DISTRICT_BLOCK_CLIFF_READBACK: " + block.role);
       cliffCells += raised;
     }
-    for (const yard of architecture.yards) {
-      const [from, to] = yard.approach.points;
-      const dx = to.x - from.x, dy = to.y - from.y, length = Math.hypot(dx, dy), steps = Math.ceil(2 * length);
-      for (let i = 0; i <= steps; i++) for (const side of [-1, 0, 1]) {
-        const x = from.x + dx * i / steps - side * dy / length;
-        const y = from.y + dy * i / steps + side * dx / length;
-        const sample = ground!.sample({ x, y });
-        if ((sample.mask & 255) !== 1 || sample.slope > .65 || blocked[4 + Math.floor(y) * width + Math.floor(x)] !== 0)
-          throw Error("WORLD_DISTRICT_YARD_APPROACH_READBACK: " + yard.role);
-        approachSamples++;
-      }
-    }
+    for (const yard of architecture.yards)
+      approachSamples += verifyWorkYardApproach(yard, ground!, blocked);
   }
   if (terraces) {
     if (signals.length !== terraces.length) throw Error("WORLD_DISTRICT_SIGNAL_COUNT");

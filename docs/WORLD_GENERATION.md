@@ -100,6 +100,16 @@ schematics. Generate the preview from the authored map's survey.
 
 ## Generate from one brief
 
+Open Mar Sara campaign missions can use `artRole: "industrial"` on a zone
+connected by road. Where space allows, the planner fits a working court with
+a graded service drive, crane or garage, equipment and lighting. The same
+component lays out the repair and loading courts in dry Tarsonis freight
+missions. Shared reservations protect the pavement, approach and props during
+relief and decoration. Mar Sara uses a dirt apron and locally worn concrete.
+Tarsonis uses concrete with an equipment plate. The build returns the
+planned and placed groups in `workYards` and `builtWorkYards`, and checks the
+placed objects and approach against the reopened map.
+
 For seeded alternatives to the entire composition, add `layoutVariants` to a
 `world.plan_intent` brief. The existing zones and links define the `base`
 layout. Each named variant can move independent zones to new `sectors` and
@@ -196,6 +206,152 @@ placements at each post, together with the neutral clearing locations.
 The lighting pass binds the stock Tarsonis CLight and
 the campaign fog color, density and falloff. The fog origin follows the rail
 bed elevation. Verify live motion and the portal animation in SC2.
+
+### Port Zion scenery
+
+Use the detailed world plan with `landscape: "custom"`, a single PortZion
+tileset, and `portLandscape.floors`. Give the six base sites named zones and
+assign four scrap yards their own footprints and equipment anchors. A port
+build produces terrain, water and doodads, with the empty document trigger
+bootstrap.
+
+Set `articulatedYards: true` in the port profile to inset service bays into long
+yard edges. The planner protects ramps, road shoulders and upper decks. Give
+edge floors an `industry` of `drydock`, `foundry`, `tankFarm`, `sorter` or
+`warehouse` to fit equipment rows, large structures and paving to their
+footprints. Shore and rim cliffs step back from the circulation reserve.
+`world.skeleton` checks the resulting road strips against the native cliff
+mask before scenery placement, and `world.build` checks the measured
+equipment footprints against the same roads.
+The yard edge planner also reserves the support cells around declared surface
+objects so a different seed cannot cut a service bay through their decks.
+
+Set `garrisons.colors` to populate the player yards, the fort and the neutral
+exchange with Terran groups in the requested palette. Base structures and
+resources reserve space before decor placement. The four scrap sites receive
+stock salvage objects, and the trigger bootstrap remains empty.
+`garrisons.outposts` can turn the breaking yard, mine or pump station into
+fort-owned mineral bases. Each entry supplies an ID, site, preferred location
+and mineral count. The generator fits a command center, barracks and mineral
+arc on the site's authored cliff level, checks connections to the deposits and
+a road, then reserves worker space before fitting the scenery.
+`referenceDoodads` distributes additional equipment along industrial aprons
+until the requested density is met or the clear placements are exhausted.
+
+Use `drains` to deepen selected outlined pools to native cliff level zero.
+Each entry identifies the pool by its zero-based index and sets a rock or
+bulkhead bank and the inset at which the continuous floor begins. The site
+planner keeps the connected floor clear of road shoulders. This profile
+paints dirt on low haul routes and uses grating at the actual native ramps.
+An optional `machinery` point on a scrap floor reserves space before salvage
+placement and requires a measured crane, elevator or compactor near that
+point.
+
+`world.port_concept` accepts a Port Zion world spec and assembles two sheets:
+the major sites and route graph in `Port-Concept.json`, and the 5×5 assignment
+grid in `Port-Grid-5x5.json`. Its returned `planId` builds directly. The
+returned `Port-WorldSpec.json` embeds the editable grid, so it can also be
+fed back to `world.plan` after refining individual cells. Exact road and
+cliff geometry keeps priority over the grid. Cells guide local grade,
+surface detail and decoration density across the whole map.
+
+Set `uniformFinish` on a Port Zion deck to keep one floor material, including
+the roads inside its outline. It accepts `Tiles`, `Grating`, `Mesh`, or
+`Dirt`. The 5×5 grid reserves the chosen finish and the builder applies it
+after local terrain strokes. The deck blends into adjacent terrain at its
+edge, and automatic rows of floor markings are skipped.
+
+Set `lighting: "districts"` to give the landing yard, pumping station, fort,
+and exchange their own lighting within the PortZion preset. The world build
+blends the areas into native `LightingMap.tga` weights.
+Use `lighting: "campaign"` for the installed PortZion preset, campaign depth
+fog, and the stock deep-water reflection settings. Generated basins keep
+their own water surface elevation.
+
+Use `frontages` to connect a Port Zion industrial yard to a route. Give each
+connection an ID, a named source yard, the `[from, to]` route, an ordered
+`trace` from the yard floor to the road, and a width, finish and equipment
+use. The 5×5 assignment records the apron, the route cells it crosses and
+the join ID. The build lays continuous paving and fits equipment beside the
+lane. It records the actual equipment positions in the build receipt.
+An optional frontage `outline` gives the working floor its own shape while
+keeping the handling strip on its trace.
+
+Mark a rim deck as `sceneryOnly: true` to reserve it as visible industrial
+background. The builder blocks ground pathing inside its outline while
+protecting planned road shoulders. The 5×5 grid records scenery and the
+playable bounds separately from the deck's finish.
+
+Give each drain an `id` and `purpose` when laying out shore routes. A
+`shoreRoutes` entry ties a named basin and a concrete route point to a maximum
+distance from the dry edge. Use `approaches` to state the ordered bends,
+forecourts, ramps and arrivals for each base route. The planner checks these
+positions against the resolved route and native ramp plans. The 5×5 sheet
+includes the named basins and nearby approach stages.
+
+Use Port Zion `districts` for the detailed plan of individual working areas.
+Each district has an outline, main finish, optional narrow edge strip, and
+optional measured equipment groups with anchors and a bearing. Mark a district
+`low: true` to require its interior to stay on the common ground level. The
+5×5 sheet stores district IDs alongside route and yard assignments, and the
+build receipt includes the positions of the placed equipment.
+Use a district's `waterfront` field to bind its service edge to a named
+basin. The planner checks that the specified point lies on dry ground
+inside the district and within the allowed setback from the shore.
+`servicePairs` fits smaller utility props beside the district's main
+equipment anchors. The 5×5 plan retains the basin ID for waterfront cells.
+Use `access` on a working district to identify a route, its entrance and a
+separate working point. The planner checks that the entrance touches that
+route and the equipment side stays beyond the road reserve. A district
+`grade` can gently raise or lower the apron. It tapers to zero at the
+district edge and along the road reserve and adds no cliff levels.
+
+Use `shorePassages` where a Port Zion road runs between a named basin and a
+level-two terrace before entering a working district. The plan projects the
+neck and opening onto that route. It fits an attached retaining ledge on
+the side opposite the water and reserves the declared minimum dry width.
+Low districts, other decks, roads and ramps limit the ledge. The native
+terrain pass verifies the width and checks that the opening widens into the
+yard. The 5×5 plan marks the neck, ledge and opening. Yard paving widens
+with the opening and leaves the route grade intact.
+
+Use Port Zion `surfaceWorks` for service and machinery decks along working
+routes. Each entry names a stock grid floor, an even center and the
+direction and material of its apron. The square and round grid-floor
+variants use the observed native 8×8 cutout at their catalog cliff level.
+The fit excludes native 8×8 water tiles so liquid stays below the shore
+without showing through a dry equipment grate.
+The build checks the whole rim, reserves the footprint from decor and
+traffic, and exports both the terrain object and its preload. Use an
+ordinary walkable route alongside these equipment surfaces.
+
+Use Port Zion `floorWear` for material changes aligned to the machinery
+and operating edges of non-uniform yards. The material follows the yard's
+function and keeps a setback from the road. When a decor budget is set,
+the same profile fits compact service fittings, salvage or rock groups to
+the working margins after placing the larger objects. `garrisons.reinforced` adds
+workers, defensive squads and small industrial outposts. It keeps the
+compound's three headquarters and reserves paths to its resource nodes for
+workers.
+
+`arrivalTilesOnly` reserves the large Port Zion plates for the player's
+level-one arrival court. The final texture pass fits a Grating/Junk apron
+to the placed mineral line and transfers stray plate weights outside the
+court to Grating. Optional garrison `patrols` declare a faction, position,
+cliff level and roster. Patrols fit around roads, resources, other units
+and native terrain cutouts.
+
+Use Port Zion `finishing.runs` for line-based details. Each run has an
+outline trace and a role (`stripe`, `bay`, `pad`, `fence`, `utilities`,
+`scrap`, or `shore`). `rampMarkings` derives short stripes across the two
+upper shoulders of existing ramps. Props use the measured footprint pass.
+Decals fit to dry paved surfaces and respect equipment clearance. The 5×5
+plan records the runs, and the build receipt records each accepted position.
+
+The `compound` profile has three staffed bases. Use `approachScenes` on
+the routes between those sites for independent inspection, transfer,
+drainage and checkpoint groups. Their measured footprints fit on the
+shoulders without occupying the road.
 
 ### Bel'Shir jungle missions
 

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { compactWorkDeck } from "../modules/world/compactFacility.js";
 import { planScenicBasin } from "../modules/world/scenicBasin.js";
@@ -28,6 +29,7 @@ import {
 } from "../modules/world/structures.js";
 import { templeAssaultTriggers, worldTriggers } from "../modules/world/gameplay.js";
 import type { DecorPalette } from "../modules/placement/decorPalette.js";
+import { plannedWorkYards, workYardPaint } from "../modules/world/workYards.js";
 
 const zones = Array.from({ length: 8 }, (_, i) => ({
   id: "Z" + i,
@@ -53,6 +55,59 @@ const banks = zones.map((z) => ({
   sourcePaths: [],
   textures: Array.from({ length: 8 }, (_, i) => z.tileSet + "_" + i),
 }));
+
+test("Port Zion plans native surface supports and mineral bases on adjacent seeds", async () => {
+  const raw = JSON.parse(await readFile(new URL("../../maps/port-zion/WorldSpec.json", import.meta.url), "utf8"));
+  const tile = {
+    id: "PortZion", cliffs: ["PortZionCliff0", "PortZionCliff1"], sourcePaths: [],
+    textures: ["ConveyorBelt", "Dirt", "DirtCracked", "Grating", "Junk", "Mesh", "Rock", "Tiles"]
+      .map(texture => "PortZion" + texture),
+  };
+  for (const seed of [834207, 834208]) {
+    const request = resolveWorldSpec({ ...raw, seed });
+    const layout = planWorld(request);
+    const surface = compileWorldSurface(request, layout, [tile]);
+    assert.equal(surface.portSurfaceWorks.length, 9);
+    assert.equal(surface.paintedTextures.length, 8);
+    for (const { id, minerals } of request.portLandscape?.garrisons?.outposts ?? []) {
+      const units = surface.portUnits?.filter(unit => unit.post === id) ?? [];
+      assert.equal(units.filter(unit => unit.catalogId === "MineralField" && unit.owner === 0).length, minerals);
+      assert.equal(units.filter(unit => unit.owner === 2).length, 13);
+    }
+  }
+});
+
+test("an industrial Mar Sara site shares the freight yard and approach geometry", () => {
+  const siteZones = [
+    { id: "Landing", artRole: "terran", anchor: { x: .16, y: .28 } },
+    { id: "OreTransfer", artRole: "industrial", anchor: { x: .48, y: .43 } },
+    { id: "RidgeCamp", artRole: "zerg", anchor: { x: .82, y: .72 } },
+    { id: "Windbreak", artRole: "grove", anchor: { x: .26, y: .79 }, landform: "hill" },
+    { id: "DryScree", anchor: { x: .79, y: .23 }, landform: "hill" },
+  ].map(zone => ({ biome: "natural", tileSet: "MarSara", landform: "plain", ...zone }));
+  for (const seed of [761201, 761202]) {
+    const layout = planWorld(resolveWorldSpec({
+      version: 1, name: "Industrial road test", mode: "mission", landscape: "campaign",
+      seed, width: 112, height: 96, zones: siteZones, starts: ["Landing"], objective: "RidgeCamp",
+      connections: [
+        { from: "Landing", to: "OreTransfer", kind: "road", width: 7 },
+        { from: "OreTransfer", to: "RidgeCamp", kind: "road", width: 6 },
+        { from: "OreTransfer", to: "Windbreak", kind: "road", width: 4 },
+        { from: "Landing", to: "DryScree", kind: "road", width: 4 },
+      ],
+    }));
+    const yards = plannedWorkYards(layout);
+    assert.equal(yards.length, 1);
+    const [yard] = yards;
+    const street = layout.routes.find(route => yard.street === route.from + "/" + route.to)!;
+    assert.ok(routeEdgeDistance(yard.approach.points[0], street) < -1);
+    assert.ok(areaDistance(yard.floor, yard.approach.points[1]) > 1);
+    assert.ok(yard.props.every(prop => areaDistance(yard.approach, prop) < 0));
+    assert.equal(yard.props[0].actor, "TRaynor02Crane");
+    assert.deepEqual(workYardPaint(yard, "MarSara").flatMap(op => "texture" in op ? [op.texture] : []),
+      ["MarSaraDirtCracked", "MarSaraDirt", "MarSaraConcrete", "MarSaraPanels"]);
+  }
+});
 
 test("regional decor density scales by full terrain area and survives plan readback", () => {
   const input = {

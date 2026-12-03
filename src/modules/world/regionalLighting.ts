@@ -1,6 +1,6 @@
 import type { TerrainOperation } from "../terrain/types.js";
 import type { TerrainDepthFog } from "../terrain/lighting.js";
-import type { WorldSpec } from "./plan.js";
+import type { WorldLayout, WorldSpec } from "./plan.js";
 
 type Preset = Extract<TerrainOperation, { op: "lighting.preset" }>;
 type Binding = Extract<TerrainOperation, { op: "lighting.assign" }> & { parent?: never };
@@ -11,17 +11,47 @@ const campaignFog: Readonly<Record<string, TerrainDepthFog>> = {
   Tarsonis: { color: [255, 52, 87, 105], density: .09, falloff: .12, startHeight: -4 },
   Agria: { color: [255, 22, 43, 47], density: .06, falloff: .17, startHeight: -.9 },
   BelShir: { color: [255, 22, 33, 61], density: .07, falloff: .15, startHeight: 0 },
+  PortZion: { color: [255, 115, 191, 38], density: .08, falloff: .25, startHeight: -4 },
   // The regional surface sits lower than the stock volcanic mesas.
   Redstone: { color: [255, 170, 21, 0], density: .044, falloff: .22, startHeight: -1.05 },
 };
 
 /** Regional fog uses the WoL mission tints and the generated terrain's elevation. */
-export function regionalDepthFog(theme: string): TerrainDepthFog | undefined {
+export function regionalDepthFog(theme: string, stockPort = false): TerrainDepthFog | undefined {
+  if (theme === "PortZion" && stockPort) return { ...campaignFog.PortZion, startHeight: 0 };
   return Object.hasOwn(campaignFog, theme) ? campaignFog[theme] : undefined;
 }
 
 /** Bind the stock light where it fits, or apply a map-local overlay to that preset. */
 export function regionalLighting(spec: WorldSpec): Preset | Binding | undefined {
+  if (spec.portLandscape?.lighting === "campaign") return { op: "lighting.assign", id: "PortZion" };
+  if (spec.portLandscape?.lighting === "districts") return {
+    op: "lighting.preset", id: "PortDistrictLighting", parent: "PortZion",
+    ambientColor: [.38, .4, .41], colorize: true, exposure: 1.65, whitePoint: 1.9,
+    parameters: { TerrainHDRDiffuse: .8, TerrainSpecularExp: 11.21, ColorizationBlend: .22 },
+    directional: [
+      { index: "Key", color: [.99, .9, .76], intensity: 1.11, direction: [.47, -.57, -.67] },
+      { index: "Fill", color: [.43, .56, .63], intensity: .72 },
+    ],
+    regions: [
+      { index: 1, useDefault: false, ambientColor: [.51, .55, .57],
+        directional: [{ index: "Key", color: [1, .95, .83], intensity: 1.12 }] },
+      { index: 2, useDefault: false, ambientColor: [.31, .4, .42],
+        directional: [{ index: "Key", color: [.64, .83, .91], intensity: .75 }] },
+      { index: 3, useDefault: false, ambientColor: [.48, .42, .37],
+        directional: [{ index: "Key", color: [1, .78, .54], intensity: 1.03 }] },
+    ],
+  };
+  if (spec.portLandscape?.style === "covert-industrial") return {
+    op: "lighting.preset", id: "CovertPortDaylight", parent: "PortZion",
+    ambientColor: [.46, .5, .53], colorize: true, exposure: 1.58, whitePoint: 1.9,
+    parameters: { TerrainHDRDiffuse: .77, TerrainSpecularExp: 11.21, ColorizationBlend: .28 },
+    directional: [
+      { index: "Key", color: [1, .94, .82] },
+      { index: "Fill", color: [.42, .56, .69] },
+    ],
+  };
+  if (spec.portLandscape) return { op: "lighting.assign", id: "PortZion" };
   if (spec.mode !== "mission" || spec.landscape !== "campaign" ||
       spec.stages || spec.sharedPalette) return;
   const theme = spec.zones[0].tileSet;
@@ -61,4 +91,19 @@ export function regionalLighting(spec: WorldSpec): Preset | Binding | undefined 
       { index: "Fill", color: [.48, .57, .42], direction: [-.46, -.81, -.24], intensity: .5 },
     ],
   };
+}
+
+export function portDistrictLights(spec: WorldSpec, layout: WorldLayout): TerrainOperation[] {
+  if (spec.portLandscape?.lighting !== "districts") return [];
+  const areas: TerrainOperation[] = [];
+  for (const [region, role, radius] of [
+    [1, "arrival", 24], [2, "pumping", 22], [3, "customs", 24], [3, "exchange", 17],
+  ] as const) {
+    const floor = layout.portFloors?.find(floor => floor.role === role && floor.zone);
+    const site = layout.zones.find(zone => zone.id === floor?.zone);
+    if (!site) continue;
+    areas.push({ op: "lighting.region_paint", region, blend: 7, strength: .92,
+      area: { type: "circle", center: site.center, radius } });
+  }
+  return areas;
 }

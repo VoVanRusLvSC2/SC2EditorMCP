@@ -64,7 +64,10 @@ export class PlayersDocument {
             const control = number("control");
             if (control > 4)
                 throw new Error("INVALID_PLAYER_CONTROL");
-            const team = number("team", true), aiName = string("aiName"), color = number("color"), startLocation = number("startLocation"), resourceFlags = number("resourceFlags"), decal = string("decal");
+            // The palette selector precedes the race token. The next DWORD
+            // belongs to the rest of the slot settings and must survive color changes.
+            const color = number("color", true), aiName = string("aiName"), team = number("team", true),
+                startLocation = number("startLocation"), resourceFlags = number("resourceFlags"), decal = string("decal");
             this.players.push({ id, control: controls[control], team, aiName, color, startLocation, resourceFlags, decal });
             this.fields.set(id, spans);
         }
@@ -89,7 +92,7 @@ export class PlayersDocument {
         if(this.fields.has(operation.playerId))throw new Error('PLAYER_ALREADY_EXISTS');
         if(this.players.length>=16||operation.aiName.includes('\0'))throw new Error('INVALID_PLAYER_CREATE');
         const word=(v:number)=>{const b=Buffer.alloc(4);b.writeInt32LE(v);return b;};
-        const record=Buffer.concat([Buffer.from([operation.playerId]),word(controls.indexOf(operation.control)),word(-1),Buffer.from(operation.aiName+'\0'),word(operation.color),word(0),word(0),Buffer.from([0])]);
+        const record=Buffer.concat([Buffer.from([operation.playerId]),word(controls.indexOf(operation.control)),word(operation.color),Buffer.from(operation.aiName+'\0'),word(0),word(0),word(0),Buffer.from([0])]);
         const head=Buffer.from(this.bytes.subarray(0,this.tableEnd));head.writeUInt32LE(this.players.length+1,this.playerCountOffset);
         const next=Buffer.concat([head,record,this.bytes.subarray(this.tableEnd)]);new PlayersDocument(next);return next;
     }

@@ -270,6 +270,11 @@ export const terrainOperationSchema = z.discriminatedUnion("op", [
     op:z.literal("water.material"), id:z.string().min(1), parent:z.string().min(1).optional(), stateIndex:z.number().int().min(0).max(63).optional(),
     height:number.min(-256).max(256).optional(), color:z.tuple([number.min(0).max(1),number.min(0).max(1),number.min(0).max(1),number.min(0).max(1)]).optional(),
     uvRate:z.tuple([number,number,number,number]).optional(), refractionDistortion:number.min(0).max(10).optional(), reflectionDistortion:number.min(0).max(10).optional(),
+    colorFallOff:number.min(0).max(10).optional(), specularity:number.min(0).max(10000).optional(),
+    specularScaler:number.min(0).max(100).optional(), uvRotate:number.optional(),
+    meshRoughness:number.min(0).max(1).optional(), textureRoughness:number.min(0).max(1).optional(),
+    shadowDistortion:number.min(0).max(10).optional(), minReflection:number.min(0).max(1).optional(),
+    reflectivityPower:number.min(0).max(100).optional(), receiveShadows:z.boolean().optional(),
     framesPerSec:number.min(0).max(1000).optional(), isLava:z.boolean().optional(),
   }).strict(),
   z

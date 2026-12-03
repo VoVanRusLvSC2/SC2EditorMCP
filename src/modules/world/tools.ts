@@ -6,7 +6,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { ProjectTestWorkspace } from "../testing/workspace.js";
 import { intentSeed, worldIntent } from "./intent.js";
-import { worldPlanInput } from "./plan.js";
+import { worldPlanInput, worldSpec } from "./plan.js";
 import type { WorldWorkspace } from "./workspace.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
 import { currentRouteSchema, planCurrentRoute } from "./currentRoute.js";
@@ -86,6 +86,14 @@ export function registerWorldTools(
       inputSchema: z.object({ spec: worldPlanInput, packFile, plugin }).strict(),
     },
     (a) => response(world.plan(a.spec, a.packFile, a.plugin)),
+  );
+  server.registerTool(
+    "world.port_concept",
+    {
+      description: "Assemble a Port Zion concept and an editable 5×5 cell sheet from the terrain, rooms and routes in a Port Zion world spec. Compound keeps three staffed bases and treats the other sites as industrial scenery. Materialize the cell sheet into the world plan and return the normal planId for world.skeleton and world.build.",
+      inputSchema: z.object({ spec: worldSpec, profile: z.enum(["compound", "distributed"]).default("compound") }).strict(),
+    },
+    (a) => response(world.portConcept(a.spec, a.profile)),
   );
   server.registerTool(
     "world.plan_intent",

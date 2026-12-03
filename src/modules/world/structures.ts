@@ -1346,8 +1346,8 @@ export function fittedPanel(
 
 export function waterOperations(spec: WorldSpec, structures: Structures): TerrainOperation[] {
   const tileSet = spec.zones[0].tileSet;
-  const parent = tileSet === "Redstone" || tileSet === "BelShir" || tileSet === "Tarsonis" ? tileSet : "Agria";
-  const basins = poolWater(structures.pools, parent, spec.width, spec.height);
+  const parent = tileSet === "Redstone" || tileSet === "BelShir" || tileSet === "Tarsonis" || tileSet === "PortZion" ? tileSet : "Agria";
+  const basins = poolWater(structures.pools, parent, spec.width, spec.height, spec.portLandscape?.lighting === "campaign");
   if (!structures.crossings.length) return basins;
   return [
     ...basins,
