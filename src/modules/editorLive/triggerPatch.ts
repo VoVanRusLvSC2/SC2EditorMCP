@@ -196,6 +196,10 @@ export class LiveTriggerPatches {
       const current = await this.triggers.customScript({ ...target, path: String(args.path) });
       args.expectedScriptHash = current.scriptFingerprint;
     }
+    if (spec.triggerState) {
+      const current = await this.triggers.triggerState({ ...target, path: String(args.path) });
+      args.expectedStateHash = current.stateFingerprint;
+    }
     if (spec.declaration) {
       const a = {
         ...target,

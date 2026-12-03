@@ -44,6 +44,8 @@ import {
   triggerGrammarSetSchema,
   triggerCustomScriptSchema,
   triggerCustomScriptSetSchema,
+  triggerStateSchema,
+  triggerStateSetSchema,
   triggerPrepareSchema,
   triggerCreateSchema,
   triggerVerifySchema,
@@ -296,12 +298,12 @@ export function registerEditorLiveTools(
     {
       description: [
         "Apply 1–64 compact native GUI edit commands in the current document. Supply archive, windowId, default path, script and optional saveOnComplete.",
-        "Lines use bind, set_integer, set_real, set_unit, set_point, set_wait, set_periodic, append_action, append_event, append_condition, edit, move, declaration_set, declaration_rename, declaration_delete, new_declaration, member_create, hint_set, grammar_set or custom_script_set with their existing arguments.",
+        "Lines use bind, set_integer, set_real, set_unit, set_point, set_wait, set_periodic, append_action, append_event, append_condition, edit, move, declaration_set, declaration_rename, declaration_delete, new_declaration, member_create, state_set, hint_set, grammar_set or custom_script_set with their existing arguments.",
         "Omit archive, windowId and expected hashes inside the script. MCP preflights static arguments, obtains fresh native guards, holds one process lease and journals each step before submission.",
         "Append aliases use as=Name, then itemIndex=@Name. itemIndex/actionIndex/eventIndex=last selects the last current sibling.",
         "Defaults and type/signature changes retain needs_validation and prevent automatic Save. Other verified edits can save once to the same file.",
         "Use groupHistory=true for one Ctrl+Z/Ctrl+Y per unsaved patch in this MCP session. Grouping supports insertion, direct literal and duration edits, current-type binds, sibling delete/reorder, single-paste moves, declaration creation/rename, unused declaration removal and member creation.",
-        "Grouping also supports global initializer, Constant, type, subtype and Array edits, parameter options and default flags, function return types, Hint Text, Grammar Text and Custom Script. Grouped parameter creation checks the original grammar and other watched bodies.",
+        "Grouping also supports global initializer, Constant, type, subtype and Array edits, parameter options and default flags, function return types, Enabled and Initially On, Hint Text, Grammar Text and Custom Script. Grouped parameter creation checks the original grammar and other watched bodies.",
         "Keep patchId/pendingId to recover an interrupted sequence without repeating it.",
       ].join(" "),
       inputSchema: triggerPatchSchema,
@@ -335,6 +337,23 @@ export function registerEditorLiveTools(
       annotations: { readOnlyHint: true },
     },
     async (a) => result(await live.triggers.declaration(a)),
+  );
+  server.registerTool(
+    "live.trigger.state",
+    {
+      description: "Read the original Enabled and Initially On menu states of one trigger in the current open document. Returns both flags, command availability, and a fresh state fingerprint for a guarded edit.",
+      inputSchema: triggerStateSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.triggers.triggerState(a)),
+  );
+  server.registerTool(
+    "live.trigger.state_set",
+    {
+      description: "Change one trigger's Enabled or Initially On flag through the original Trigger Editor menu. Pass expectedStateHash from live.trigger.state. Checks the other flag and watched trigger structure. Changes retain needs_validation for dependent references and original compilation. No automatic Save.",
+      inputSchema: triggerStateSetSchema,
+    },
+    async (a) => result(await live.triggers.triggerStateSet(a)),
   );
   server.registerTool(
     "live.trigger.declaration_set",

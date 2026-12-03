@@ -109,6 +109,15 @@ complete the goal.
    four native entries and restored the original declaration controls. A
    repeated option contributed zero entries. The option readback leaves the
    generated reference semantics unverified.
+   A trigger state patch cleared Enabled and Initially On in the original
+   editor and added a Wait to another trigger. Ctrl+Z and Ctrl+Y verified
+   three native entries and both menu flags. Repeating Initially On
+   contributed zero entries. The map archive stayed byte-identical.
+   A separate same-file Save persisted `InitOff` and `Disabled` on two
+   triggers and preserved the four archived Data files. The generated Galaxy
+   initialized the first trigger as off and omitted the disabled trigger.
+   At seven game seconds, the original 98745 game reported 75 vespene in the
+   baseline and zero after the live flag edits.
    A Create Units action accepted Marine and an existing named map point.
    Repeating both choices contributed zero entries. One Ctrl+Z restored both
    unset parameters and one Ctrl+Y restored both choices through the original

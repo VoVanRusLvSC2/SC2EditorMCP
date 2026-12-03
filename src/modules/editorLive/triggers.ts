@@ -143,6 +143,19 @@ const nativeTriggerUsage = z.object({
   mapMutation: z.literal(false),
 });
 export const triggerHintSchema = triggerTargetSchema.extend({ path: triggerRenameSchema.shape.path }).strict();
+export const triggerStateSchema = triggerHintSchema;
+export const triggerStateSetSchema = triggerStateSchema.extend({
+  expectedStateHash: z.string().regex(/^\d+$/),
+  field: z.enum(["enabled", "initially_on"]),
+  value: z.boolean(),
+}).strict();
+const nativeTriggerState = z.object({
+  stateFingerprint: z.string().regex(/^\d+$/),
+  enabled: z.boolean(),
+  initiallyOn: z.boolean(),
+  enabledAvailable: z.boolean(),
+  initiallyOnAvailable: z.boolean(),
+});
 export const triggerHintSetSchema = triggerHintSchema.extend({
   expectedHintHash: z.string().regex(/^\d+$/),
   text: z.string().max(499).refine((value) => !/[\x00-\x1f\x7f]/.test(value), "Use one line of Hint Text"),
@@ -550,6 +563,8 @@ export class LiveTriggers {
         "live.trigger.release",
         "live.trigger.tree",
         "live.trigger.usage",
+        "live.trigger.state",
+        "live.trigger.state_set",
         "live.trigger.declaration_delete",
         "live.trigger.hint",
         "live.trigger.hint_set",
@@ -1281,6 +1296,58 @@ export class LiveTriggers {
       );
     });
   }
+  private async readTriggerState(window: EditorWindow, path: string) {
+    const selection = await this.selectTrigger(window, path, null);
+    const state = nativeTriggerState.parse(await this.desktop.command(window, 50, {
+      unit: selection.trigger.handle, field: "trigger_state_read",
+      expected: `${selection.left.fingerprint}:${selection.detail.fingerprint}`,
+    }));
+    return { selection, state };
+  }
+
+  triggerState(input: z.input<typeof triggerStateSchema>) {
+    const args = triggerStateSchema.parse(input);
+    return this.declarationOperation(args, async (context) => {
+      const { state } = await this.readTriggerState(context.window, args.path);
+      await context.guardArchive();
+      return { path: args.path, ...state, mapMutation: false as const };
+    });
+  }
+
+  triggerStateSet(input: z.input<typeof triggerStateSetSchema>) {
+    const args = triggerStateSetSchema.parse(input);
+    return this.declarationOperation(args, async (context) => {
+      const before = await this.readTriggerState(context.window, args.path);
+      if (before.state.stateFingerprint !== args.expectedStateHash) throw Error("LIVE_TRIGGER_STATE_CHANGED");
+      const field = args.field === "enabled" ? "enabled" : "initiallyOn";
+      const previousState = { enabled: before.state.enabled, initiallyOn: before.state.initiallyOn };
+      const flags = { path: args.path, saved: false, copiesCreated: 0, reopensMap: false, retryMutation: false };
+      await context.guardArchive();
+      if (before.state[field] === args.value)
+        return { ...flags, ...before.state, status: "unchanged", mapMutation: false };
+      if (!before.state[`${field}Available`]) throw Error("LIVE_TRIGGER_STATE_FIELD_DISABLED");
+      try {
+        z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(context.window, 69, {
+          unit: before.selection.trigger.handle, field: "trigger_state_set", expected: args.expectedStateHash,
+          value: args.field, token: String(args.value),
+        }));
+        const after = await this.readTriggerState(await context.currentWindow(), args.path);
+        await context.guardArchive();
+        const root = (selection: typeof before.selection) => structuralTree(selection.left.items).map((row, i) =>
+          selection.left.items[i].handle === selection.trigger.handle ? { ...row, stateImage: 0 } : row);
+        const expected = { ...previousState, [field]: args.value };
+        const verified = after.state.enabled === expected.enabled && after.state.initiallyOn === expected.initiallyOn &&
+          JSON.stringify(root(before.selection)) === JSON.stringify(root(after.selection)) &&
+          JSON.stringify(structuralTree(before.selection.detail.items)) === JSON.stringify(structuralTree(after.selection.detail.items));
+        return { ...flags, ...after.state, previousState, field: args.field, value: args.value,
+          status: verified ? "needs_validation" : "verification_failed", nativeStateVerified: verified };
+      } catch (error) {
+        return { ...flags, status: "unknown", error: String(error),
+          recovery: "Read the same trigger's original state before any further edit." };
+      }
+    });
+  }
+
   private async nativeUsage(context: DeclarationContext, args: z.output<typeof triggerUsageSchema>, leafOnly = false) {
     const { window } = context;
     const before = await this.fullTree(window);

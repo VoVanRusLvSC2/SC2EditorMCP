@@ -38,7 +38,7 @@ path and are invalidated by reorder/delete/transfer.
 Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point`,
 `set_wait`, `set_periodic`, `append_action`, `append_event`, `append_condition`,
 `edit`, `move`, `declaration_set`, `declaration_rename`, `declaration_delete`,
-`new_declaration`,
+`new_declaration`, `state_set`,
 `member_create`, `hint_set`, `grammar_set` and `custom_script_set`. Their original schemas, limits and native refusal conditions
 still apply. A patch accepts 1–64 steps and watches up to 16 owner graphs, with
 8192 nodes per tree and 32768 watched nodes overall.
@@ -67,6 +67,12 @@ first when the original definition uses GUI actions. In a patch,
 clearing a leaf in the document tree. A reported caller yields `in_use` with
 its details. A confirmed removal retains `needs_validation` for references
 outside the original use list and for original compilation.
+
+`live.trigger.state` reads the original Enabled and Initially On flags.
+`live.trigger.state_set` changes one flag through the original Trigger Editor
+menu. Supply its `stateFingerprint` as `expectedStateHash` when calling it
+directly. A patch line can use `state_set field=initially_on value=false` or
+`state_set field=enabled value=false`. The change retains `needs_validation`.
 
 Default parameters and signature/type/shape changes retain `needs_validation`.
 The script can finish its related planned changes, but it will not automatically
@@ -114,7 +120,7 @@ single Paste Elements entry, `new_declaration` for supported root declaration ki
 `declaration_set` for global-variable initializers, Constant, type, subtype and
 the Array flag, native parameter options and defaults, and function return
 types, `declaration_rename`, `declaration_delete`, `hint_set`, `grammar_set`,
-`custom_script_set`, and `bind` for presets,
+`custom_script_set`, `state_set`, and `bind` for presets,
 numeric and Boolean literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.

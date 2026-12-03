@@ -268,6 +268,8 @@ const directCommands = new Set([
   "live.data.author",
   "live.data.release",
   "live.trigger.inspect",
+  "live.trigger.state",
+  "live.trigger.state_set",
   "live.trigger.hint",
   "live.trigger.hint_set",
   "live.trigger.grammar",

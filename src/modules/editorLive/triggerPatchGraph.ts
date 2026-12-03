@@ -20,7 +20,7 @@ export function verifyUnrelated(before: Graph, after: Graph, s: Step) {
     (declaration && !["local"].includes(String(s.args.view))) ||
     (s.command === "member_create" && s.args.kind === "parameter");
   const rootChange =
-    s.command === "new_declaration" || s.command === "declaration_delete" ||
+    s.command === "new_declaration" || s.command === "declaration_delete" || s.command === "state_set" ||
     (declaration && !["local", "parameter", "preset_value", "record_field"].includes(String(s.args.view)));
   if (!rootChange && !same(before.root, after.root))
     throw Error("LIVE_TRIGGER_PATCH_UNRELATED_ROOT_CHANGED");

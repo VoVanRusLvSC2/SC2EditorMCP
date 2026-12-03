@@ -114,6 +114,10 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   ].join("\n") });
   assert.deepEqual(memberEdits.paths, ["MAIN/Reward"]);
   assert.deepEqual(memberEdits.steps.map(step => step.args.field), ["option", "default_enabled", "type"]);
+  const triggerState = compileTriggerPatch({ ...base, groupHistory: true,
+    script: "state_set field=initially_on value=false\nstate_set field=enabled value=false" });
+  assert.deepEqual(triggerState.paths, ["MAIN/Start"]);
+  assert.deepEqual(triggerState.steps.map(step => step.args.field), ["initially_on", "enabled"]);
   const mixed = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "new_declaration path=FUNCTIONS kind=function name=Mixed",
     script,

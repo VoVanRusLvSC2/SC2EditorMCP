@@ -672,7 +672,7 @@ static void Execute(LiveDataRequest *b, HWND root) {
                                                  field == L"create" || field == L"type" || field == L"subtype" ||
                                                  field == L"constant" || field == L"option" || field == L"array" ||
                                                  field == L"dimensions" || field == L"size" ||
-                                                 field == L"default_enabled" || field == L"trigger_hint_set" ||
+                                                 field == L"default_enabled" || field == L"trigger_state_set" || field == L"trigger_hint_set" ||
                                                  field == L"trigger_grammar_mode" || field == L"trigger_grammar_text" ||
                                                  field == L"trigger_script_set" || field == L"trigger_script_mode")))))
       ModuleInspectExecute(b, root);

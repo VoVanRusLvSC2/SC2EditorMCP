@@ -284,6 +284,67 @@ static void TriggerDefinitionText(LiveDataRequest *request, HWND root) {
                             L"{\"status\":\"submitted\",\"retryMutation\":false}");
 }
 #include "trigger_script.inc"
+static void TriggerStateField(LiveDataRequest *request, HWND root) {
+  HWND left = TriggerControlTree(root, 28), detail = TriggerControlTree(root, 134);
+  if (Text(root).rfind(L"Triggers - [", 0) != 0 || !left || !detail || TriggerPendingUserInput(root) ||
+      !TriggerGraphSingleSelection(left)) {
+    Fail(request, L"LIVE_TRIGGER_STATE_CONTEXT_REQUIRED"); return;
+  }
+  const auto caret = reinterpret_cast<HTREEITEM>(SendMessageW(left, TVM_GETNEXTITEM, TVGN_CARET, 0));
+  const auto leftRows = TriggerGraphRows(left), detailRows = TriggerGraphRows(detail);
+  const auto owner = std::find_if(leftRows.begin(), leftRows.end(), [&](const TriggerGraphRow& row) {
+    return row.handle == caret;
+  });
+  const auto leftHash = ModuleTree(left).hash, detailHash = ModuleTree(detail).hash;
+  if (!caret || owner == leftRows.end() || request->unit != std::to_wstring(reinterpret_cast<uintptr_t>(caret)) ||
+      leftHash.empty() || detailHash.empty() || detailRows.empty() || detailRows.front().text != owner->text ||
+      std::count_if(detailRows.begin(), detailRows.end(), [](const TriggerGraphRow& row) { return row.parent < 0; }) != 1) {
+    Fail(request, L"LIVE_TRIGGER_STATE_SELECTION_CHANGED"); return;
+  }
+  for (const auto* group : {L"Events", L"Conditions", L"Actions"}) {
+    if (std::count_if(detailRows.begin(), detailRows.end(), [&](const TriggerGraphRow& row) {
+          return row.parent == 0 && row.text == group;
+        }) != 1) {
+      Fail(request, L"LIVE_TRIGGER_STATE_TRIGGER_REQUIRED"); return;
+    }
+  }
+  const auto menu = GetMenu(root);
+  SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
+  const auto enabled = Command(root, menu, L"Enabled"), initiallyOn = Command(root, menu, L"Initially On");
+  if (enabled.id != 611 || initiallyOn.id != 612) { Fail(request, L"LIVE_TRIGGER_STATE_MENU_UNAVAILABLE"); return; }
+  const auto enabledStatus = GetMenuState(enabled.menu, enabled.position, MF_BYPOSITION),
+      initiallyOnStatus = GetMenuState(initiallyOn.menu, initiallyOn.position, MF_BYPOSITION);
+  if (enabledStatus == UINT(-1) || initiallyOnStatus == UINT(-1)) {
+    Fail(request, L"LIVE_TRIGGER_STATE_MENU_UNAVAILABLE"); return;
+  }
+  const auto selection = leftHash + L":" + detailHash;
+  const auto fingerprint = PlacementHash(selection + L":" + std::to_wstring(enabledStatus) +
+      L":" + std::to_wstring(initiallyOnStatus));
+  const auto checked = [](UINT state) { return state & MF_CHECKED ? L"true" : L"false"; };
+  const auto available = [](UINT state) { return !(state & (MF_DISABLED | MF_GRAYED)); };
+  if (request->operation == 50) {
+    if (selection != request->expected) { Fail(request, L"LIVE_TRIGGER_STATE_SELECTION_CHANGED"); return; }
+    Result(request, L"{\"stateFingerprint\":" + Quote(fingerprint) + L",\"enabled\":" + checked(enabledStatus) +
+        L",\"initiallyOn\":" + checked(initiallyOnStatus) + L",\"enabledAvailable\":" +
+        (available(enabledStatus) ? L"true" : L"false") + L",\"initiallyOnAvailable\":" +
+        (available(initiallyOnStatus) ? L"true" : L"false") + L"}");
+    return;
+  }
+  const auto field = std::wstring(request->value), wanted = std::wstring(request->token);
+  const bool editEnabled = field == L"enabled";
+  const auto state = editEnabled ? enabledStatus : initiallyOnStatus;
+  if (fingerprint != request->expected || (!editEnabled && field != L"initially_on") ||
+      (wanted != L"true" && wanted != L"false") || !available(state) || wanted == checked(state)) {
+    Fail(request, L"LIVE_TRIGGER_STATE_CHANGED_OR_DISABLED"); return;
+  }
+  SetActiveWindow(root); SetFocus(left);
+  if (GetFocus() != left || !TriggerGraphSingleSelection(left) ||
+      reinterpret_cast<HTREEITEM>(SendMessageW(left, TVM_GETNEXTITEM, TVGN_CARET, 0)) != caret) {
+    Fail(request, L"LIVE_TRIGGER_STATE_SELECTION_CHANGED"); return;
+  }
+  SendMessageW(root, WM_COMMAND, editEnabled ? enabled.id : initiallyOn.id, 0);
+  Result(request, L"{\"submitted\":true,\"retryMutation\":false}");
+}
 static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   if (b->operation == 68) {
     TriggerGraphTransfer(b, root);
@@ -295,6 +356,11 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   const std::wstring field = b->field;
+  if ((b->operation == 50 && field == L"trigger_state_read") ||
+      (b->operation == 69 && field == L"trigger_state_set")) {
+    TriggerStateField(b, root);
+    return;
+  }
   if ((b->operation == 50 && (field == L"trigger_script_read" || field == L"trigger_script_mode_read")) ||
       (b->operation == 69 && (field == L"trigger_script_set" || field == L"trigger_script_mode"))) {
     TriggerScriptField(b, root);

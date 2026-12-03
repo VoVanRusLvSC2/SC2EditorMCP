@@ -99,16 +99,29 @@ const scriptState = z.object({ enabled: z.boolean(), code: z.string().max(8192) 
 type ScriptState = z.infer<typeof scriptState>;
 const scriptHistory = z.object({ previousCode: scriptState.shape.code, previousEnabled: z.boolean(), codeGraph: graphSchema.optional() });
 const sameScript = (a: ScriptState, b: ScriptState) => a.enabled === b.enabled && a.code === b.code;
+const triggerFlags = z.object({ enabled: z.boolean(), initiallyOn: z.boolean() });
+type TriggerFlags = z.infer<typeof triggerFlags>;
+const sameTriggerFlags = (a: TriggerFlags, b: TriggerFlags) => a.enabled === b.enabled && a.initiallyOn === b.initiallyOn;
 interface HistoryEntry {
   label: HistoryLabel;
   hint?: { path: string; before: string; after: string };
   grammar?: { path: string; before: GrammarState; after: GrammarState };
   script?: { path: string; before: ScriptState; after: ScriptState };
   declaration?: { scope: DeclarationScope; before: string; after: string };
+  triggerState?: { path: string; before: TriggerFlags; after: TriggerFlags };
 }
 
 /** A named declaration has separate native create and name entries. */
 function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<HistoryEntry & { graph: Graph }> {
+  if (step.command === "state_set" && receipt.status === "needs_validation" && receipt.nativeStateVerified === true &&
+      typeof step.args.path === "string" && receipt.path === step.args.path && receipt.field === step.args.field &&
+      typeof step.args.value === "boolean" && receipt.value === step.args.value) {
+    const previous = triggerFlags.parse(receipt.previousState), current = triggerFlags.parse(receipt);
+    const field = step.args.field === "enabled" ? "enabled" : "initiallyOn";
+    if (sameTriggerFlags(previous, current) || !sameTriggerFlags({ ...previous, [field]: step.args.value }, current))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_TRIGGER_STATE_UNCONFIRMED");
+    return [{ label: "Modify Elements", graph: after, triggerState: { path: step.args.path, before: previous, after: current } }];
+  }
   if (isGroupedDeclarationEdit(step) && ["applied", "needs_validation"].includes(String(receipt.status)) &&
       receipt.nativeDeclarationVerified === true && typeof step.args.path === "string" && receipt.path === step.args.path &&
       receipt.member === step.args.member && receipt.field === step.args.field && receipt.value === step.args.value) {
@@ -335,7 +348,7 @@ export class TriggerPatchHistory {
         throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
       for (const { graph, ...entry } of transitions) {
         const state = historyFingerprint(graph, binding.variablePaths);
-        if (state === binding.states[binding.cursor] && !entry.grammar && !entry.script && !entry.declaration)
+        if (state === binding.states[binding.cursor] && !entry.grammar && !entry.script && !entry.declaration && !entry.triggerState)
           throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAPH_UNCHANGED");
         if (entry.declaration) this.recordDeclaration(binding, entry.declaration.scope, entry.declaration.before);
         binding.entries.push(entry);
@@ -408,7 +421,7 @@ export class TriggerPatchHistory {
     return this.status(binding);
   }
 
-  private async observe(binding: Binding, cursor: number, verifyDeclarationModels = false) {
+  private async observe(binding: Binding, cursor: number, verifyModels = false) {
     const current = await this.triggers.snapshot({ ...binding.target, paths: binding.paths });
     if (current.sha256 !== binding.sha256 || current.window.windowId !== binding.window.windowId ||
         current.window.processId !== binding.window.processId ||
@@ -416,12 +429,23 @@ export class TriggerPatchHistory {
       throw Error("LIVE_TRIGGER_PATCH_HISTORY_CONTEXT_CHANGED");
     const observed = projectVariables(current.graph, binding.variablePaths);
     if (fingerprint(observed.graph) !== binding.states[cursor]) return false;
-    if (verifyDeclarationModels) {
+    if (verifyModels) {
       for (const [key, { scope }] of binding.initialDeclarationModels) {
         if (!hasDeclaration(observed.graph, observed.found, scope)) continue;
         const expected = this.declarationModel(binding, key, cursor);
         const panel = await this.triggers.declaration({ ...binding.target, ...scope });
         if (panel.modelFingerprint !== expected) throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_CHANGED");
+      }
+      const expectedFlags = new Map<string, TriggerFlags>();
+      for (const [index, { triggerState }] of binding.entries.entries()) {
+        if (!triggerState) continue;
+        if (index < cursor) expectedFlags.set(triggerState.path, triggerState.after);
+        else if (!expectedFlags.has(triggerState.path)) expectedFlags.set(triggerState.path, triggerState.before);
+      }
+      for (const [path, expected] of expectedFlags) {
+        if (!observed.graph.bodies.some(body => body.path === path)) continue;
+        if (!sameTriggerFlags(await this.triggers.triggerState({ ...binding.target, path }), expected))
+          throw Error("LIVE_TRIGGER_PATCH_HISTORY_TRIGGER_STATE_CHANGED");
       }
     }
     return true;
@@ -438,7 +462,7 @@ export class TriggerPatchHistory {
         while (binding.cursor !== destination) {
           if (binding.stopping) throw Error("LIVE_TRIGGER_PATCH_HISTORY_STOPPED");
           const next = binding.cursor + (direction === "undo" ? -1 : 1);
-          const { label, hint, grammar, script, declaration } = binding.entries[Math.min(binding.cursor, next)];
+          const { label, hint, grammar, script, declaration, triggerState } = binding.entries[Math.min(binding.cursor, next)];
           const hintTarget = hint && { ...binding.target, path: hint.path };
           const currentHint = hintTarget && await this.triggers.hint(hintTarget);
           if (hint && currentHint?.text !== (direction === "undo" ? hint.after : hint.before))
@@ -455,6 +479,10 @@ export class TriggerPatchHistory {
           if (declaration && declarationInput && (await this.triggers.declaration(declarationInput)).modelFingerprint !==
               (direction === "undo" ? declaration.after : declaration.before))
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_CHANGED");
+          const triggerInput = triggerState && { ...binding.target, path: triggerState.path };
+          if (triggerState && triggerInput && !sameTriggerFlags(await this.triggers.triggerState(triggerInput),
+              direction === "undo" ? triggerState.after : triggerState.before))
+            throw Error("LIVE_TRIGGER_PATCH_HISTORY_TRIGGER_STATE_CHANGED");
           if ((await this.command(binding, "step", direction, label)).status !== "submitted")
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_STEP_UNCONFIRMED");
           if (hint && hintTarget && currentHint) {
@@ -483,6 +511,9 @@ export class TriggerPatchHistory {
           if (declaration && declarationInput && (await this.triggers.declaration(declarationInput)).modelFingerprint !==
               (direction === "undo" ? declaration.before : declaration.after))
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_UNVERIFIED");
+          if (triggerState && triggerInput && !sameTriggerFlags(await this.triggers.triggerState(triggerInput),
+              direction === "undo" ? triggerState.before : triggerState.after))
+            throw Error("LIVE_TRIGGER_PATCH_HISTORY_TRIGGER_STATE_UNVERIFIED");
           // A read may settle one GUI update. Never submit the native command again.
           if (!await this.observe(binding, next, next === destination)) {
             await delay(120);
