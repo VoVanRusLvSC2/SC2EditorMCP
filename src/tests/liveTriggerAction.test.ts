@@ -32,10 +32,15 @@ async function fixture(t: test.TestContext, loseReply = false) {
   let fingerprint = "initial",
     commits = 0,
     cancellations = 0,
+    pendingCloseReads = 0,
     selectedName = "",
     event = false;
   const desktop: MemoryDesktop = {
-    windows: async () => [window],
+    windows: async () => {
+      if (!pendingCloseReads) return [window];
+      pendingCloseReads--;
+      return [{ ...window, enabled: false }];
+    },
     command: async (_w, op, args) => {
       if (op === 50)
         return {
@@ -56,6 +61,8 @@ async function fixture(t: test.TestContext, loseReply = false) {
         assert.equal(args?.value, event ? "2:7" : "2:5");
         return { status: "pending" };
       }
+      if (op === 52 && args?.field === "picker_choices")
+        return { items: [{ name: "Text Message", category: "UI", origin: "Built-In" }], total: 1, nextOffset: null };
       if (op === 52)
         return {
           title: event ? "Event" : "Action",
@@ -83,7 +90,8 @@ async function fixture(t: test.TestContext, loseReply = false) {
       }
       if (op === 54) {
         cancellations++;
-        return {};
+        pendingCloseReads = 2;
+        return { cancelRequested: true };
       }
       throw Error("Unexpected command " + op);
     },
@@ -140,6 +148,16 @@ test("generic built-in insertion reports unverified default parameters", async (
   assert.ok("parametersVerified" in result);
   assert.equal(result.parametersVerified, false);
   assert.deepEqual(f.counts(), { commits: 1, cancellations: 0 });
+});
+
+test("reading the native picker waits for the original window to re-enable", async (t) => {
+  const f = await fixture(t);
+  const result = await f.live.pickerChoices({
+    archive: f.archive, windowId: "123", path: "MAIN/Start", kind: "action", query: "text message",
+  });
+  assert.deepEqual(result.items, [{ name: "Text Message", category: "UI", origin: "Built-In" }]);
+  assert.equal(result.mapMutation, false);
+  assert.deepEqual(f.counts(), { commits: 0, cancellations: 1 });
 });
 
 test("built-in event is inserted under Events and reports unverified parameters", async (t) => {

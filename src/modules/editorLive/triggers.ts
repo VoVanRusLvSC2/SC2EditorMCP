@@ -2219,6 +2219,18 @@ export class LiveTriggers {
       }));
       return wait();
     };
+    const waitForClose = async () => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const current = this.desktop.window
+          ? await this.desktop.window(w.windowId)
+          : (await this.desktop.windows()).find((x) => x.windowId === w.windowId);
+        if (!current || current.processId !== w.processId || current.processStart !== w.processStart)
+          throw Error("LIVE_TRIGGER_WINDOW_CHANGED");
+        if (current.enabled) return current;
+        await this.pause(100);
+      }
+      throw Error("LIVE_TRIGGER_ACTION_COMPLETION_UNKNOWN");
+    };
     const cancel = async () => {
       const current = await read();
       if (current.manualInput || current.fingerprint !== current.initial)
@@ -2226,8 +2238,9 @@ export class LiveTriggers {
       z.object({ cancelRequested: z.literal(true) }).parse(await this.desktop.command(w, 54, {
         token, expected: current.fingerprint,
       }));
+      await waitForClose();
     };
-    return { trigger, detail, group, token, open, read, wait, cancel };
+    return { trigger, detail, group, token, open, read, wait, waitForClose, cancel };
   }
   async pickerChoices(input: z.input<typeof triggerPickerSchema>) {
     return this.run(async () => {
@@ -2302,7 +2315,7 @@ export class LiveTriggers {
       const target = { archive: archive.archive, windowId: args.windowId },
         w = await this.window(target);
       return withEditorLease(w, async () => {
-        const { trigger, detail, group, token, open, read, wait, cancel } =
+        const { trigger, detail, group, token, open, read, wait, waitForClose, cancel } =
           await this.prepareTriggerPicker(w, archive, {
             path: args.path, kind: input.kind, section: conditionArgs?.section,
             groupPath: nesting?.groupPath, expectedDetailHash: nesting?.expectedDetailHash,
@@ -2337,21 +2350,7 @@ export class LiveTriggers {
               ...(origin ? { unit: origin } : {}),
             }),
           );
-          let current: EditorWindow | undefined;
-          for (let i = 0; i < 100; i++) {
-            current = this.desktop.window
-              ? await this.desktop.window(w.windowId)
-              : (await this.desktop.windows()).find((x) => x.windowId === w.windowId);
-            if (
-              !current ||
-              current.processId !== w.processId ||
-              current.processStart !== w.processStart
-            )
-              throw Error("LIVE_TRIGGER_WINDOW_CHANGED");
-            if (current.enabled) break;
-            await this.pause(100);
-          }
-          if (!current?.enabled) throw Error("LIVE_TRIGGER_ACTION_COMPLETION_UNKNOWN");
+          const current = await waitForClose();
           const after = await this.moduleTree(current, 134);
           const addedRoot = verifyTriggerInsertion(detail.items, after.items, group.handle);
           const groupChildren = after.items.filter((item) => item.parent === addedRoot?.parent);
