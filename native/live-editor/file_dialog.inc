@@ -505,6 +505,9 @@ static HWND ComponentDialogWindow() {
         continue;
       if (componentDialog.mode == L"trigger.choice" && (!GetDlgItem(h, 11) || !GetDlgItem(h, 12)))
         continue;
+      if (TriggerPickerMode(componentDialog.mode) &&
+          (Text(h) != TriggerPickerTitle(componentDialog.mode) || !TriggerPickerList(h, componentDialog.mode)))
+        continue;
       if ((componentDialog.mode == L"trigger.local" || componentDialog.mode == L"trigger.parameter") &&
           (!GetDlgItem(h, 11) || !GetDlgItem(h, 12) ||
            (Text(h) != L"Variable" && Text(h) != L"Parameter"))) continue;
@@ -1121,10 +1124,10 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.regionReadyPolls = 0;
     componentDialog.deferred = spec->deferred;
     componentDialog.opened = false;
-    // The original Import dialog may enumerate its current directory before becoming visible.
+    // Import and Trigger pickers may enumerate their lists before becoming visible.
     componentDialog.expires = GetTickCount64() + (mode == L"import.files" || DataAddMode(mode) ||
         mode == L"settings.region_shapes" || mode == L"settings.region_name" ||
-        literalBinding || presetBinding ? 30000 : 5000);
+        literalBinding || presetBinding || TriggerPickerMode(mode) ? 30000 : 5000);
     componentDialog.input =
         SetWindowsHookExW(WH_GETMESSAGE, ComponentInput, nullptr, GetCurrentThreadId());
     componentDialog.timer = SetTimer(root, 0, 50, ComponentInitial);

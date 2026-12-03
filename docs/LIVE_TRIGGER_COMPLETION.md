@@ -38,6 +38,10 @@ complete the goal.
    The native New Event command was unavailable in the Actions group of an
    existing custom Event definition. The live library authoring path covers
    a separate typed runtime registration case.
+   A repeated native picker check opened and closed the Action, Event and
+   Configure Condition dialogs three times each. The watched trigger and
+   archive were preserved. The same open document then passed the six-entry
+   global-variable and Wait patch through both shortcuts.
    `live.trigger.custom_script` reads the original definition pane.
    `live.trigger.custom_script_set` changes Galaxy source and its native
    implementation flag. On 98745, an original same-file Save embedded a
