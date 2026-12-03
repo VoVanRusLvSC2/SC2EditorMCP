@@ -8,8 +8,10 @@ const nativeState = z.object({
   pendingXmlBuffers: z.number().int().nonnegative(),
   pendingInput: z.boolean(),
   dialogs: z.array(z.unknown()),
+  nativeStateComplete: z.boolean().default(true),
 });
 export interface DocumentState {
+  complete: boolean;
   documentDirty: boolean;
   pendingXmlBuffers: number;
   pendingInput: boolean;
@@ -28,6 +30,7 @@ export async function readDocumentState(
   if (desktop.documentState) {
     const value = nativeState.parse(await desktop.documentState(terrain));
     return {
+      complete: value.nativeStateComplete,
       documentDirty: value.documentDirty,
       pendingXmlBuffers: value.pendingXmlBuffers,
       pendingInput: value.pendingInput,
@@ -52,6 +55,7 @@ export async function readDocumentState(
     dialog ||= !frame.enabled;
   }
   return {
+    complete: true,
     documentDirty: dirty,
     pendingXmlBuffers: 0,
     pendingInput: false,

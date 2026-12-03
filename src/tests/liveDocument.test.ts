@@ -570,6 +570,55 @@ test("pending inline input and incomplete native observations refuse before File
   assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
 });
 
+test("Save observes incomplete native state again before issuing one File Save", async (t) => {
+  const f = await fixture(t);
+  const responses = [false, false, true];
+  let reads = 0;
+  f.desktop.documentState = async () => {
+    reads++;
+    return {
+      documentDirty: f.state.calls === 0,
+      nativeStateComplete: f.state.calls > 0 || (responses.shift() ?? true),
+      pendingXmlBuffers: 0,
+      pendingInput: false,
+      dialogs: [],
+    };
+  };
+  assert.equal((await f.document.status(f.target)).stateComplete, false);
+  assert.equal((await f.document.save(f.input)).status, "saved");
+  assert.equal(f.state.calls, 1);
+  assert.ok(reads >= 4);
+});
+
+test("persistent incomplete state cannot report an already-clean document or submit Save", async (t) => {
+  const f = await fixture(t);
+  f.desktop.documentState = async () => ({
+    documentDirty: false,
+    nativeStateComplete: false,
+    pendingXmlBuffers: 0,
+    pendingInput: false,
+    dialogs: [],
+  });
+  assert.equal((await f.document.status(f.target)).stateComplete, false);
+  await assert.rejects(f.document.save(f.input), /LIVE_DOCUMENT_STATE_UNAVAILABLE/);
+  assert.equal(f.state.calls, 0);
+});
+
+test("Save confirms clean native state from a complete observation after writing the archive", async (t) => {
+  const f = await fixture(t);
+  let afterCalls = 0;
+  f.desktop.documentState = async () => ({
+    documentDirty: f.state.calls === 0,
+    nativeStateComplete: f.state.calls === 0 || ++afterCalls === 2,
+    pendingXmlBuffers: 0,
+    pendingInput: false,
+    dialogs: [],
+  });
+  assert.equal((await f.document.save(f.input)).status, "saved");
+  assert.equal(f.state.calls, 1);
+  assert.equal(afterCalls, 2);
+});
+
 test("saved trigger artifacts distinguish a persisted GUI graph from stale generated files", async () => {
   const script = "MapScript.galaxy";
   const names = "enUS.SC2Data/LocalizedData/TriggerStrings.txt";

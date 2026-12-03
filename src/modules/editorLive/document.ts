@@ -211,6 +211,7 @@ export class LiveDocument {
       processId: w.processId,
       processStart: w.processStart,
       documentDirty: state.needsSave,
+      stateComplete: state.complete,
       pendingXmlBuffers: state.pendingXmlBuffers,
       pendingInput: state.pendingInput,
       dirtinessScope: state.scope,
@@ -573,6 +574,18 @@ export class LiveDocument {
       });
     });
   }
+  private async observeSaveState(target: Target, window: EditorWindow) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const current = attempt === 0 ? window : await this.window(target, window);
+      const state = await readDocumentState(this.desktop, current, target.archive);
+      if (state.dialogPresent) throw Error("LIVE_DOCUMENT_USER_DIALOG_PRESENT");
+      if (state.pendingInput) throw Error("LIVE_DOCUMENT_PENDING_INLINE_INPUT");
+      if (state.complete) return state;
+      if (attempt < 3) await this.pause(200);
+    }
+    throw Error("LIVE_DOCUMENT_STATE_UNAVAILABLE");
+  }
+
   private async saveImpl(input: z.infer<typeof documentSaveSchema>) {
     const before = await this.archive(input.archive);
     if (before.sha256 !== input.expectedSha256) throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED");
@@ -584,9 +597,7 @@ export class LiveDocument {
         throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED");
       const latest = await this.window(target, window);
       if (!latest.enabled) throw Error("LIVE_DOCUMENT_USER_DIALOG_PRESENT");
-      let state = await readDocumentState(this.desktop, latest, target.archive);
-      if (state.dialogPresent) throw Error("LIVE_DOCUMENT_USER_DIALOG_PRESENT");
-      if (state.pendingInput) throw Error("LIVE_DOCUMENT_PENDING_INLINE_INPUT");
+      let state = await this.observeSaveState(target, latest);
       const receipt = {
         archive: target.archive,
         windowId: window.windowId,
@@ -598,9 +609,7 @@ export class LiveDocument {
       let bufferReceipt: SavedBufferReceipt = {};
       if (!state.documentDirty && state.pendingXmlBuffers > 0) {
         bufferReceipt = await this.savedBuffers(latest, target.archive, before.sha256);
-        state = await readDocumentState(this.desktop, latest, target.archive);
-        if (state.dialogPresent) throw Error("LIVE_DOCUMENT_USER_DIALOG_PRESENT");
-        if (state.pendingInput) throw Error("LIVE_DOCUMENT_PENDING_INLINE_INPUT");
+        state = await this.observeSaveState(target, await this.window(target, latest));
       }
       if (!state.needsSave)
         return {
@@ -688,6 +697,7 @@ export class LiveDocument {
           const stamp = `${after.sha256}:${after.mtimeMs}:${after.size}`;
           if (diskChanged && stamp === stable) {
             let current = await readDocumentState(this.desktop, w, target.archive);
+            if (!current.complete) continue;
             if (reconciledStamp !== stamp) {
               if (current.pendingXmlBuffers) {
                 bufferReceipt = await this.savedBuffers(w, target.archive, after.sha256);
@@ -695,7 +705,7 @@ export class LiveDocument {
               }
               reconciledStamp = stamp;
             }
-            if (captionStamp !== stamp && !documentDirty(w) && current.documentDirty && !current.dialogPresent &&
+            if (current.complete && captionStamp !== stamp && !documentDirty(w) && current.documentDirty && !current.dialogPresent &&
                 !current.pendingInput && !current.pendingXmlBuffers && this.desktop.refreshDocumentModule) {
               captionStamp = stamp;
               const refreshed = [];
@@ -711,7 +721,7 @@ export class LiveDocument {
                 current = await readDocumentState(this.desktop, await this.window(target, w), target.archive);
               }
             }
-            if (!current.needsSave && !current.dialogPresent && !current.pendingInput) {
+            if (current.complete && !current.needsSave && !current.dialogPresent && !current.pendingInput) {
               const unavailable = { status: "unavailable" as const };
               const triggerArtifacts = priorTriggerIds
                 ? await verifySavedTriggerArtifacts(target.archive, priorTriggerIds).catch(() => unavailable)

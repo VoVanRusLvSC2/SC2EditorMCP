@@ -1273,7 +1273,7 @@ export function registerEditorLiveTools(
     "live.document.status",
     {
       description:
-        "Read the selected current Terrain document identity, dirty/dialog flags and saved archive SHA-256. No map copy, save, DLL load or checkpoint import. Use the returned hash for live.document.save.",
+        "Read the selected current Terrain document identity, dirty/dialog flags, stateComplete and saved archive SHA-256. No map copy, save, DLL load or checkpoint import. Use the returned hash for live.document.save.",
       inputSchema: documentTargetSchema,
       annotations: { readOnlyHint: true },
     },

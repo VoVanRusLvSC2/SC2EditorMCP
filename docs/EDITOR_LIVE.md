@@ -242,6 +242,10 @@ menu transition returns `unknown`. Readback gives the Editor time to finish a
 brief busy state after the original command. A fresh inspection and content
 readback are required before another action. Native Save is a separate command.
 
+If `live.document.status` reports `stateComplete: false`, the native Editor
+state was only partially observed. Save rechecks the same document before
+issuing File > Save and requires a complete observation to confirm the result.
+
 Native `live.document.save` also retains both complete archive revisions when
 the saved bytes change. Its `revisionId` works with `live.refresh.history`
 and with `live.undo` and `live.redo` in `mode="same_file_refresh"`. Omit
