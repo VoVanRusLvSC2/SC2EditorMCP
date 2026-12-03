@@ -575,6 +575,25 @@ static std::wstring ComponentDialogFingerprint(HWND dialog) {
     }
   return PlacementHash(text);
 }
+
+static bool StageTriggerValueSource(HWND dialog, bool allowEntireMap = false) {
+  HWND value = TriggerSourceButton(dialog, L"value"), preset = TriggerSourceButton(dialog, L"preset");
+  if (!value || !IsWindowEnabled(value)) return false;
+  if (SendMessageW(value, BM_GETCHECK, 0, 0) == BST_CHECKED) return true;
+  bool implicit = preset && SendMessageW(preset, BM_GETCHECK, 0, 0) == BST_CHECKED;
+  if (!implicit && allowEntireMap) {
+    HWND function = TriggerSourceButton(dialog, L"function"), functions = Control(dialog, 43, L"SysListView32");
+    const auto row = functions ? SendMessageW(functions, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED) : -1;
+    implicit = function && SendMessageW(function, BM_GETCHECK, 0, 0) == BST_CHECKED &&
+        row >= 0 && SendMessageW(functions, LVM_GETSELECTEDCOUNT, 0, 0) == 1 &&
+        Cell(functions, int(row), 0) == L"Entire Map" && Cell(functions, int(row), 2) == L"Built-In";
+  }
+  if (!implicit) return false;
+  SendMessageW(value, BM_CLICK, 0, 0);
+  componentDialog.initial = ComponentDialogFingerprint(dialog);
+  return SendMessageW(value, BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
+
 static LRESULT CALLBACK ComponentInput(int code, WPARAM wp, LPARAM lp) {
   if (code >= 0 && wp == PM_REMOVE) {
     auto message = reinterpret_cast<MSG *>(lp);
@@ -1676,18 +1695,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       return;
     }
     if (choiceField == L"list") {
-      if (gameLink && requested == L"empty" && value && SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED) {
-        HWND preset = TriggerSourceButton(dialog, L"preset");
-        if (!IsWindowEnabled(value) || !preset || SendMessageW(preset, BM_GETCHECK, 0, 0) != BST_CHECKED) {
-          failChoice(L"VALUE_SOURCE_REQUIRED");
-          return;
-        }
-        SendMessageW(value, BM_CLICK, 0, 0);
-        componentDialog.initial = ComponentDialogFingerprint(dialog);
-        if (SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED) {
-          failChoice(L"VALUE_SOURCE_UNCONFIRMED");
-          return;
-        }
+      if (gameLink && requested == L"empty") {
+        if (!StageTriggerValueSource(dialog)) { failChoice(L"VALUE_SOURCE_REQUIRED"); return; }
         listView = Control(dialog, 190, L"Button");
       }
       if (!listView || Clean(Text(listView)) != L"List" || !IsWindowVisible(listView) || !IsWindowEnabled(listView)) {
@@ -1755,32 +1764,44 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     return;
   }
   if (mode == L"trigger.choice" && (b->operation == 58 || b->operation == 59) &&
-      std::wstring(b->field) == L"point") {
-    HWND list = Control(dialog, 125, L"SysListView32"), value = TriggerSourceButton(dialog, L"value"),
-         type = Control(dialog, 15, L"ComboBox"), accept = GetDlgItem(dialog, 11);
+      (choiceField == L"point" || choiceField == L"region")) {
+    const bool region = choiceField == L"region";
+    const wchar_t* typeName = region ? L"Region" : L"Point";
+    const auto failChoice = [&](const wchar_t *suffix) {
+      const auto error = (region ? L"LIVE_TRIGGER_REGION_" : L"LIVE_TRIGGER_POINT_") + std::wstring(suffix);
+      Fail(b, error.c_str());
+    };
+    HWND type = Control(dialog, 15, L"ComboBox"), accept = GetDlgItem(dialog, 11);
     const std::wstring requested = b->value;
-    if (componentDialog.parent || componentDialog.transition || Text(dialog) != L"Point" || !type ||
-        Text(type) != L"Point" || !value || SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED ||
-        !list || !IsWindowVisible(list) || requested.empty() || requested.size() > 100 || !accept ||
-        Clean(Text(accept)) != L"OK") {
-      Fail(b, L"LIVE_TRIGGER_POINT_CHOICE_UNAVAILABLE");
+    if (componentDialog.parent || componentDialog.transition || Text(dialog) != typeName || !type ||
+        Text(type) != typeName || requested.empty() || requested.size() > 100 || !accept || Clean(Text(accept)) != L"OK") {
+      failChoice(L"CHOICE_UNAVAILABLE");
+      return;
+    }
+    if (b->operation == 59 && std::wstring(b->unit) == L"empty" && !StageTriggerValueSource(dialog, region)) {
+      failChoice(L"VALUE_SOURCE_REQUIRED");
+      return;
+    }
+    HWND list = Control(dialog, region ? 141 : 125, L"SysListView32"), value = TriggerSourceButton(dialog, L"value");
+    if (!value || SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED || !list || !IsWindowVisible(list)) {
+      failChoice(L"CHOICE_UNAVAILABLE");
       return;
     }
     int count = int(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0)), match = -1;
     if (count < 0 || count > 10000) {
-      Fail(b, L"LIVE_TRIGGER_POINT_LIST_BOUND");
+      failChoice(L"LIST_BOUND");
       return;
     }
     for (int row = 0; row < count; row++)
       if (Cell(list, row, 0) == requested) {
         if (match >= 0) {
-          Fail(b, L"LIVE_TRIGGER_POINT_NAME_AMBIGUOUS");
+          failChoice(L"NAME_AMBIGUOUS");
           return;
         }
         match = row;
       }
     if (match < 0) {
-      Fail(b, L"LIVE_TRIGGER_POINT_NAME_NOT_FOUND");
+      failChoice(L"NAME_NOT_FOUND");
       return;
     }
     if (b->operation == 59) {
@@ -1795,7 +1816,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     if (SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) != 1 ||
         int(SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED)) != match ||
         Cell(list, match, 0) != requested || !IsWindowEnabled(accept)) {
-      Fail(b, L"LIVE_TRIGGER_POINT_SELECTION_UNCONFIRMED");
+      failChoice(L"SELECTION_UNCONFIRMED");
       return;
     }
     if (b->operation == 59) {

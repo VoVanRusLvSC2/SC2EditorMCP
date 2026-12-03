@@ -462,6 +462,9 @@ export const triggerSetPointSchema = triggerParametersSchema
       .refine((value) => [...value].every((c) => c.charCodeAt(0) >= 32)),
   })
   .strict();
+export const triggerSetRegionSchema = triggerSetPointSchema.omit({ pointName: true }).extend({
+  regionName: triggerSetPointSchema.shape.pointName,
+}).strict();
 export const triggerSetGameLinkSchema = triggerParametersSchema
   .extend({
     parameterIndex: triggerSetUnitSchema.shape.parameterIndex,
@@ -619,6 +622,7 @@ export class LiveTriggers {
         "live.trigger.set_integer",
         "live.trigger.set_unit",
         "live.trigger.set_point",
+        "live.trigger.set_region",
         "live.trigger.set_game_link",
       ],
       scope:
@@ -1077,12 +1081,17 @@ export class LiveTriggers {
     const args = triggerSetPointSchema.parse(input);
     return this.setChoice(args, "point", args.pointName);
   }
+  async setRegion(input: z.input<typeof triggerSetRegionSchema>) {
+    const args = triggerSetRegionSchema.parse(input);
+    return this.setChoice(args, "region", args.regionName);
+  }
   async setGameLink(input: z.input<typeof triggerSetGameLinkSchema>) {
     const args = triggerSetGameLinkSchema.parse(input);
     return this.setChoice(args, { domain: args.domain }, args.gameLinkName);
   }
   private async setChoice(
-    args: z.infer<typeof triggerSetUnitSchema> | z.infer<typeof triggerSetPointSchema> | z.infer<typeof triggerSetGameLinkSchema>,
+    args: z.infer<typeof triggerSetUnitSchema> | z.infer<typeof triggerSetPointSchema> |
+      z.infer<typeof triggerSetRegionSchema> | z.infer<typeof triggerSetGameLinkSchema>,
     kind: TriggerChoiceKind,
     name: string,
   ) {
@@ -1116,7 +1125,9 @@ export class LiveTriggers {
           parameterHash: selected.parameters.fingerprint,
           kind,
           name,
-          activateLiteral: typeof kind === "object" && ["(No Value)", "No Game Link"].includes(match[2]),
+          activateLiteral: kind === "point" && ["(No Value)", "No Point"].includes(match[2]) ||
+            kind === "region" && ["(No Value)", "No Region", "Entire Map"].includes(match[2]) ||
+            typeof kind === "object" && ["(No Value)", "No Game Link"].includes(match[2]),
           confirmCurrentValue: match[2] === name && name !== "(No Value)" && name !== "(None)",
           guardArchive: async () => {
             if ((await this.archive(target.archive)).sha256 !== archive.sha256)
@@ -1130,7 +1141,8 @@ export class LiveTriggers {
           itemIndex: args.itemIndex,
           parameterIndex: args.parameterIndex,
           ...triggerNestedFields(args),
-          ...(kind === "unit" ? { unitName: name } : kind === "point" ? { pointName: name } : { domain: kind.domain, gameLinkName: name }),
+          ...(kind === "unit" ? { unitName: name } : kind === "point" ? { pointName: name } :
+            kind === "region" ? { regionName: name } : { domain: kind.domain, gameLinkName: name }),
           previousValue: match[2],
           saved: false,
           copiesCreated: 0,
@@ -1171,7 +1183,8 @@ export class LiveTriggers {
                   parameterFingerprint: afterParams.fingerprint,
                 }
               : {}),
-            ...(kind === "point" ? { pointIdentity: "unique_editor_point_name" } : {
+            ...(kind === "point" ? { pointIdentity: "unique_editor_point_name" } :
+              kind === "region" ? { regionIdentity: "unique_editor_region_name" } : {
               ...(kind === "unit" ? { unitIdentity: "unique_editor_display_name" } : { gameLinkIdentity: "unique_editor_display_name" }),
               catalogIdVerified: false,
             }),

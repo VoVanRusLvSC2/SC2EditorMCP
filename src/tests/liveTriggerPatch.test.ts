@@ -92,6 +92,10 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
     script: 'set_game_link itemIndex=1 parameterIndex=2 domain=Model gameLinkName="007"' });
   assert.equal(gameLink.steps[0].args.domain, "Model");
   assert.equal(gameLink.steps[0].args.gameLinkName, "007");
+  const region = compileTriggerPatch({ ...base, groupHistory: true,
+    script: 'set_region section=events itemIndex=1 parameterIndex=2 regionName="Live Lookout Ring"' });
+  assert.equal(region.steps[0].args.section, "events");
+  assert.equal(region.steps[0].args.regionName, "Live Lookout Ring");
   const text = compileTriggerPatch({ ...base, groupHistory: true,
     script: 'bind itemIndex=1 parameterIndex=2 source=value literalType=Text stringValue="  007  "' });
   assert.equal(text.steps[0].args.literalType, "Text");

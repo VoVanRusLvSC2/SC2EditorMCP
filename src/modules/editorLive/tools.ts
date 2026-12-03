@@ -67,6 +67,7 @@ import {
   triggerSetIntegerSchema,
   triggerSetUnitSchema,
   triggerSetPointSchema,
+  triggerSetRegionSchema,
   triggerSetGameLinkSchema,
 } from "./triggers.js";
 import { uiReadSchema, uiAuthorSchema } from "./ui.js";
@@ -299,7 +300,7 @@ export function registerEditorLiveTools(
     {
       description: [
         "Apply 1–64 compact native GUI edit commands in the current document. Supply archive, windowId, default path, script and optional saveOnComplete.",
-        "Lines use bind, set_integer, set_real, set_unit, set_point, set_game_link, set_wait, set_periodic, append_action, append_event, append_condition, edit, move, declaration_set, declaration_rename, declaration_delete, new_declaration, member_create, state_set, hint_set, grammar_set or custom_script_set with their existing arguments.",
+        "Lines use bind, set_integer, set_real, set_unit, set_point, set_region, set_game_link, set_wait, set_periodic, append_action, append_event, append_condition, edit, move, declaration_set, declaration_rename, declaration_delete, new_declaration, member_create, member_delete, state_set, hint_set, grammar_set or custom_script_set with their existing arguments.",
         "Omit archive, windowId and expected hashes inside the script. MCP preflights static arguments, obtains fresh native guards, holds one process lease and journals each step before submission.",
         "Append aliases use as=Name, then itemIndex=@Name. itemIndex/actionIndex/eventIndex=last selects the last current sibling.",
         "Defaults and type/signature changes retain needs_validation and prevent automatic Save. Other verified edits can save once to the same file.",
@@ -520,6 +521,15 @@ export function registerEditorLiveTools(
       inputSchema: triggerSetPointSchema,
     },
     async (a) => result(await live.triggers.setPoint(a)),
+  );
+  server.registerTool(
+    "live.trigger.set_region",
+    {
+      description:
+        "Set a Region parameter to an existing named map region in the original Trigger Editor. Use live.trigger.details and live.trigger.parameters for indexes and their fingerprints. regionName must exactly match a unique native map region. The original Entire Map default can switch to a literal region. Nested groupPath and parameterPath are supported. The operation changes the trigger argument and verifies GUI readback.",
+      inputSchema: triggerSetRegionSchema,
+    },
+    async (a) => result(await live.triggers.setRegion(a)),
   );
   server.registerTool(
     "live.trigger.set_game_link",

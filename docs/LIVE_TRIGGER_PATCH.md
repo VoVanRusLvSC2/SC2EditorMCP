@@ -47,7 +47,7 @@ one-based `groupPath` and `parameterPath` semantics. An append can declare
 last current sibling. Aliases are scoped to owner, section and normalized group
 path and are invalidated by reorder/delete/transfer.
 
-Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point`, `set_game_link`,
+Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point`, `set_region`, `set_game_link`,
 `set_wait`, `set_periodic`, `append_action`, `append_event`, `append_condition`,
 `edit`, `move`, `declaration_set`, `declaration_rename`, `declaration_delete`,
 `new_declaration`, `state_set`,
@@ -135,7 +135,7 @@ and remain unvalidated. Each original handler still owns its native history entr
 
 Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `append_condition`, `append_action`, `append_event`, `set_integer`, `set_real`,
-`set_unit`, `set_point`, `set_game_link`,
+`set_unit`, `set_point`, `set_region`, `set_game_link`,
 `set_wait`, `set_periodic`,
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
@@ -149,7 +149,7 @@ numeric, Boolean, String and localized Text literals, variables, parameters and 
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
 Already-current values contribute zero history entries.
-Unit types, map points and Game Links use unique native display names. For a
+Unit types, map points, map regions and Game Links use unique native display names. For a
 Game Link argument, pass the original picker's `domain` label and the
 `gameLinkName`. The original chooser confirms an already selected name without
 committing a new history entry. The 98745 tests cover Effect, Behavior, Ability,
@@ -157,7 +157,12 @@ Upgrade, Actor and Model.
 
 ```text
 set_game_link itemIndex=1 parameterIndex=2 domain=Effect gameLinkName="Adept - Damage"
+set_region section=events itemIndex=2 parameterIndex=3 regionName="Live Lookout Ring"
 ```
+
+`set_point` can fill an original No Point preset. `set_region` can replace the
+original Entire Map default with a named region. Both commands keep map
+geometry in the native placement model.
 
 Grouped declaration edits verify the original controls before and after each
 native history move. The document tree's variable caption may still

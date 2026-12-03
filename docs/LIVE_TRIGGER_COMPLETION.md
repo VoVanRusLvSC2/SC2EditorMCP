@@ -165,6 +165,12 @@ complete the goal.
    A repeated Actor link added zero history entries. Ctrl+Z and Ctrl+Y each
    verified four native entries. Original same-file Save emitted the four
    selected catalog IDs in Galaxy and preserved all archived Data files.
+   A mixed spatial patch replaced `Entire Map` with an existing compound
+   Region and `No Point` with a named Point, then selected a Model. One
+   Ctrl+Z and one Ctrl+Y verified four native entries each. A repeated Region
+   selection added zero entries. Original same-file Save emitted
+   `RegionFromId(2)` and `PointFromId(3)`, preserved the positive and negative
+   circles in the Region, and kept all four archived Data files byte-identical.
    A reference patch used a function's own parameter, a global variable and
    a function call with a nested argument. Both shortcuts verified four native
    parameter entries and restored the exact caller and Return statement.

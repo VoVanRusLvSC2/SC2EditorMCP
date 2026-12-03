@@ -5,7 +5,7 @@ import type { EditorWindow } from "./desktop.js";
 
 export const triggerGameLinkDomain = z.string().trim().min(1).max(63)
   .refine(value => !/[\x00-\x1f\x7f]/.test(value), "Use the native Game Link domain label");
-export type TriggerChoiceKind = "unit" | "point" | { domain: string };
+export type TriggerChoiceKind = "unit" | "point" | "region" | { domain: string };
 
 export interface ChoiceDialogRequest {
   desktop: MemoryDesktop;
@@ -30,8 +30,11 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
     opened = false;
   const token = randomUUID();
   const field = typeof c.kind === "string" ? c.kind : "game_link";
-  const domain = typeof c.kind === "string" ? {} : { unit: c.kind.domain };
-  const expectedTitle = c.kind === "point" ? "Point" : `Game Link - ${domain.unit ?? "Unit"}`;
+  const gameLinkDomain = typeof c.kind === "object" ? c.kind.domain : undefined;
+  const spatial = c.kind === "point" || c.kind === "region";
+  const domain = gameLinkDomain ? { unit: gameLinkDomain } : {};
+  const source = spatial && c.activateLiteral ? { unit: "empty" } : domain;
+  const expectedTitle = c.kind === "point" ? "Point" : c.kind === "region" ? "Region" : `Game Link - ${gameLinkDomain ?? "Unit"}`;
   const read = async () =>
     z
       .object({
@@ -80,7 +83,7 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
         throw Error("LIVE_TRIGGER_CHOICE_DIALOG_CHANGED");
     };
     check();
-    if (c.kind !== "point") {
+    if (!spatial) {
       z.object({ optionsSet: z.literal(true) }).parse(
         await c.desktop.command(c.window, 59, {
           token,
@@ -99,7 +102,7 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
         expected: dialog!.fingerprint,
         field,
         value: c.name,
-        ...domain,
+        ...source,
       }),
     );
     dialog = await read();
@@ -118,7 +121,7 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
         expected: dialog!.fingerprint,
         field,
         value: c.name,
-        ...domain,
+        ...source,
       }));
     }
     let current: EditorWindow | undefined;
