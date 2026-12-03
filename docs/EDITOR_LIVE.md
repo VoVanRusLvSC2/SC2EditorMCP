@@ -228,6 +228,12 @@ original game, a native point query rejected the painted point, accepted the
 neighbor and confirmed the ramp connection. A Marine crossed that ramp in
 both directions.
 
+`live.terrain.pathing_batch` applies Add or Remove Painted Pathing to two to
+four distinct samples from `live.terrain.world_point` in one native history
+group. The original Pathing toolbar must be active. A 98745 test applied and
+removed No Pathing at four positions. Native Undo, Redo and Save restored
+the corresponding mask bytes for each complete group.
+
 `live.terrain.visibility_at` uses the original Hide Terrain Cells or Show
 Terrain Cells brush in the Terrain toolbar. The tested 98745 stroke changed
 only bit 0x04 in 20 cells. Native Undo, Redo and Save restored each mask

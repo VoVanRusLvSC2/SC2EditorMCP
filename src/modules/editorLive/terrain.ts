@@ -82,10 +82,12 @@ export const liveTerrainWaterSchema = liveTerrainRaiseSchema.extend(waterBrushFi
   .refine(waterMaterialMatchesAction, waterMaterialMessage);
 export const liveTerrainWaterBatchSchema = liveTerrainRaiseBatchSchema.safeExtend(waterBrushFields)
   .refine(waterMaterialMatchesAction, waterMaterialMessage);
-export const liveTerrainPathingSchema = liveTerrainRaiseSchema.extend({
+const pathingBrushFields = {
   action: z.enum(["add", "remove"]),
   type: z.enum(["No Pathing", "Ground", "No Building", "No Burrowing", "Cliff Blocking", "Shallow Water", "Deep Water"]),
-}).strict();
+};
+export const liveTerrainPathingSchema = liveTerrainRaiseSchema.extend(pathingBrushFields);
+export const liveTerrainPathingBatchSchema = liveTerrainRaiseBatchSchema.safeExtend(pathingBrushFields);
 export const liveTerrainVisibilitySchema = liveTerrainRaiseSchema.extend({ action: z.enum(["hide", "show"]) }).strict();
 const raiseReadback = z.object({
   status: z.literal("raised"), before: worldPointSchema, after: worldPointSchema, undoAvailable: z.literal(true),
@@ -96,6 +98,10 @@ const raiseBatchReadback = raiseReadback.extend({ points: batchPointsReadback })
 const paintReadback = z.discriminatedUnion("status", [
   raiseReadback.extend({ status: z.literal("painted") }),
   raiseReadback.omit({ undoAction: true }).extend({ status: z.literal("unchanged"), undoAvailable: z.literal(false) }),
+]);
+const pathingBatchReadback = z.discriminatedUnion("status", [
+  paintReadback.options[0].extend({ points: batchPointsReadback }),
+  paintReadback.options[1].extend({ points: batchPointsReadback }),
 ]);
 const cliffReadback = z.discriminatedUnion("status", [
   raiseReadback.extend({
@@ -391,6 +397,13 @@ export class LiveTerrain {
   async pathingAt(input: z.infer<typeof liveTerrainPathingSchema>) {
     const { action, type, ...args } = liveTerrainPathingSchema.parse(input);
     const result = await this.applyStroke(args, 106, paintReadback, { token: action, value: type });
+    return { ...result, action, type };
+  }
+  async pathingBatch(input: z.infer<typeof liveTerrainPathingBatchSchema>) {
+    const { action, type, points, ...args } = liveTerrainPathingBatchSchema.parse(input);
+    const expectedWorld = points[0]!;
+    const result = await this.applyStroke({ ...args, x: expectedWorld.x, y: expectedWorld.y, coordinateSpace: "world", expectedWorld },
+      106, pathingBatchReadback, { token: action, value: type }, points);
     return { ...result, action, type };
   }
   async visibilityAt(input: z.infer<typeof liveTerrainVisibilitySchema>) {

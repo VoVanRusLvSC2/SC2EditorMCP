@@ -346,7 +346,7 @@ static MenuCommand TerrainEditCommand(HWND root, const wchar_t* expectedLabel) {
 static bool TerrainCellHistoryItems(uintptr_t image, uintptr_t group, uintptr_t map, bool capture) {
   const auto items = TerrainRead<int>(group, 0x18);
   const auto itemList = TerrainRead<uintptr_t>(group, 0x28);
-  if (!map || !itemList || items < 1 || items > 3 || TerrainRead<uintptr_t>(group, 0) != image + 0x3505dc8 ||
+  if (!map || !itemList || items < 1 || items > 12 || TerrainRead<uintptr_t>(group, 0) != image + 0x3505dc8 ||
       !TerrainEntry(image, 0x7280e0, "\x40\x53\x41\x56\x48\x83\xec\x28\x48\x8b\x41\x10\x48\x8b\xd9"))
     return false;
   for (int item = 0; item < items; ++item) {
@@ -487,7 +487,7 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
   const bool visibility = request->operation == kLiveTerrainVisibility;
   const bool attributeEdit = vision || pathing;
   const bool height = request->operation == kLiveTerrainRaise;
-  const bool worldBatch = (height || water) && !wcscmp(request->unit, L"@batch");
+  const bool worldBatch = (height || water || pathing) && !wcscmp(request->unit, L"@batch");
   const bool observeUndo = !height || worldBatch;
   const std::wstring prefix = preset->errorPrefix;
   auto fail = [&](const wchar_t* reason) {
@@ -737,7 +737,7 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
       auto changed = center;
       if (!TerrainSampleWorld(context, changed) ||
           (height && changed.z <= center.z + 0.00005f) ||
-          (water && (changed.x != center.x || changed.y != center.y || changed.z != center.z))) {
+          ((water || pathing) && (changed.x != center.x || changed.y != center.y || changed.z != center.z))) {
         fail(L"READBACK_UNCERTAIN");
         return;
       }

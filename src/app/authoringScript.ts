@@ -234,6 +234,7 @@ const directCommands = new Set([
   "live.terrain.water_at",
   "live.terrain.water_batch",
   "live.terrain.pathing_at",
+  "live.terrain.pathing_batch",
   "live.terrain.visibility_at",
   "live.terrain.flatten_all",
   "live.placement.catalog",

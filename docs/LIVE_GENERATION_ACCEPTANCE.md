@@ -1031,6 +1031,13 @@ decoded world units and rewrote unused bytes after the water template name.
 Later saves kept the re-quantized height files and the protected components.
 A stale third sample refused before any edit.
 
+On 98745, four world samples in one Add Painted Pathing group changed eight
+exact mask bytes across two rows. One native Undo and Save restored the
+original mask, and one Redo and Save restored the changed mask. A separate
+Remove Painted Pathing group returned those cells to their baseline and
+passed both history directions and Save. The inspected water, terrain masks,
+cliff, cell flag, object, trigger and Galaxy files stayed byte-identical.
+
 ## Map-profile qualification
 
 The empty Mar Sara road archive contains zero placed objects and passed a

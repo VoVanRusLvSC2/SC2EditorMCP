@@ -15,7 +15,7 @@ import {
 import { createPlacementGroup, placementGroupSchema } from "./placementGroup.js";
 import { placementJobStartSchema } from "./placementJobs.js";
 import {
-  liveTerrainCliffSchema, liveTerrainFlattenSchema, liveTerrainLayerSchema, liveTerrainPaintSchema, liveTerrainPathingSchema,
+  liveTerrainCliffSchema, liveTerrainFlattenSchema, liveTerrainLayerSchema, liveTerrainPaintSchema, liveTerrainPathingBatchSchema, liveTerrainPathingSchema,
   liveTerrainPointSchema, liveTerrainRaiseBatchSchema, liveTerrainRaiseSchema, liveTerrainSeedGenerateSchema, liveTerrainSeedPlanSchema,
   liveTerrainVisibilitySchema, liveTerrainVisionSchema, liveTerrainWaterBatchSchema, liveTerrainWaterSchema,
   liveTerrainWorldPointSchema,
@@ -720,6 +720,14 @@ export function registerEditorLiveTools(
       inputSchema: liveTerrainPathingSchema,
     },
     async (a) => result(await live.terrain.pathingAt(a)),
+  );
+  server.registerTool(
+    "live.terrain.pathing_batch",
+    {
+      description: "Apply the original Painted Pathing Add or Remove brush at two to four distinct world samples in the active Pathing layer on Editor 5.0.17.98745. Supply native samples from live.terrain.world_point and the current archive SHA-256. Uses stock Size 1.00 and one native Undo entry. Save separately to verify the painted movement mask.",
+      inputSchema: liveTerrainPathingBatchSchema,
+    },
+    async (a) => result(await live.terrain.pathingBatch(a)),
   );
   server.registerTool(
     "live.terrain.visibility_at",
