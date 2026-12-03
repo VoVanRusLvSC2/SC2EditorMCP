@@ -124,14 +124,25 @@ complete the goal.
    value. One Ctrl+Z and one Ctrl+Y each verified six history entries and
    preserved the earlier unsaved operand. Saving the package with the stub
    function and empty And opened the original Script Compile Errors dialog.
-   The archive inspection found the original hash. `live.trigger.localized_text_key` identified the exact key of a
+   The archive inspection found the original hash.
+   A separate configured mixed patch changed an Integer function's Return
+   from 31 to 37, reordered two existing conditions, set the Comparison
+   operator to equality and its left operand to 37, and updated the Russian
+   Text key. One Ctrl+Z and one Ctrl+Y each verified all five history entries.
+   The earlier unsaved right operand remained 9. Original Save persisted the
+   configured patch in the same file. The generated Galaxy contained the
+   Integer function and `37 == 9`. The exact Russian key was updated, the
+   remaining Russian entries matched, and the English table and four Data
+   files matched byte for byte. A separate condition transfer into an empty
+   And stopped at the original Paste command and remains open.
+   `live.trigger.localized_text_key` identified the exact key of a
    native Text argument through Raw Data, returned no key for a String
    argument, and restored the original view in both cases. For a separate
    single-command patch, Save from the Trigger frame persisted the complete
    Russian value at the discovered key. All other Russian entries, the
    English table, Triggers, MapScript.galaxy and all four Data files matched
-   the original archive components. Unsaved key
-   creation and library text integration remain open.
+   the original archive components. Unsaved key creation and library text
+   integration remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete
