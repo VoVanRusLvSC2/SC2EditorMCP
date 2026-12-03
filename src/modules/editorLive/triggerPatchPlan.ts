@@ -211,10 +211,11 @@ export const isTriggerPatchNoOp = (status: string) =>
 export function isGroupedDeclarationEdit(step: Step) {
   if (step.command !== "declaration_set") return false;
   const { view, field } = step.args;
-  return ((view === "variable" || view === "local") &&
+  return ((view === "variable" || view === "local" || view === "record_field") &&
       ["initial", "type", "array", "dimensions", "size"].includes(String(field))) ||
     (view === "variable" && (field === "constant" || field === "subtype")) ||
-    (view === "parameter" && (field === "option" || field === "default_enabled")) ||
+    (view === "preset_value" && field === "default_enabled") ||
+    (view === "parameter" && ["type", "initial", "option", "default_enabled"].includes(String(field))) ||
     (view === "return_type" && field === "type");
 }
 export function supportsTriggerGroupHistory(step: Step) {

@@ -220,6 +220,8 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
         return;
       }
     }
+    // Keep the lease alive between accepted native history steps.
+    lease.deadline = GetTickCount64() + 120000;
     Result(request, L"{\"status\":\"submitted\"}");
   } else Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_REQUEST_INVALID");
 }

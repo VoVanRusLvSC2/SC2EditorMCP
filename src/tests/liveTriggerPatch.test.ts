@@ -133,10 +133,24 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   const memberEdits = compileTriggerPatch({ ...base, groupHistory: true, script: [
     'declaration_set path=MAIN/Reward view=parameter member=Amount field=option option="Use Reference" value=true',
     "declaration_set path=MAIN/Reward view=parameter member=Amount field=default_enabled value=false",
+    "declaration_set path=MAIN/Reward view=parameter member=Amount field=type value=Real allowTypeReset=true",
+    "declaration_set path=MAIN/Reward view=parameter member=Amount field=default_enabled value=true",
+    "declaration_set path=MAIN/Reward view=parameter member=Amount field=initial value=3.5",
     "declaration_set path=MAIN/Reward view=return_type field=type value=Real allowTypeReset=true",
+    "declaration_set path=MAIN/Mode view=preset_value member=Ready field=default_enabled value=true",
+    "declaration_set path=MAIN/State view=record_field member=Score field=initial value=37",
+    "declaration_set path=MAIN/State view=record_field member=Score field=type value=Real allowTypeReset=true",
+    "declaration_set path=MAIN/State view=record_field member=Score field=array value=true allowShapeChange=true",
+    "declaration_set path=MAIN/State view=record_field member=Score field=dimensions value=2 allowShapeChange=true",
+    "declaration_set path=MAIN/State view=record_field member=Score field=size dimension=2 value=7 allowShapeChange=true",
   ].join("\n") });
-  assert.deepEqual(memberEdits.paths, ["MAIN/Reward"]);
-  assert.deepEqual(memberEdits.steps.map(step => step.args.field), ["option", "default_enabled", "type"]);
+  assert.deepEqual(memberEdits.paths, ["MAIN/Mode", "MAIN/Reward", "MAIN/State"]);
+  assert.deepEqual(memberEdits.steps.map(step => [step.args.view, step.args.field]), [
+    ["parameter", "option"], ["parameter", "default_enabled"], ["parameter", "type"],
+    ["parameter", "default_enabled"], ["parameter", "initial"], ["return_type", "type"],
+    ["preset_value", "default_enabled"], ["record_field", "initial"], ["record_field", "type"],
+    ["record_field", "array"], ["record_field", "dimensions"], ["record_field", "size"],
+  ]);
   const triggerState = compileTriggerPatch({ ...base, groupHistory: true,
     script: "state_set field=initially_on value=false\nstate_set field=enabled value=false" });
   assert.deepEqual(triggerState.paths, ["MAIN/Start"]);

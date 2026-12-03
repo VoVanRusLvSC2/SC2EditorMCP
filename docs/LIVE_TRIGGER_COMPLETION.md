@@ -113,6 +113,15 @@ complete the goal.
    one Ctrl+Y verified six original history entries each, including the values
    in the original declaration controls. A repeated initializer contributed
    zero entries and the saved archive stayed byte-identical.
+   A twelve-entry patch changed two preset default flags, a record field's type
+   and initializer, a second record field's two array bounds, a parameter's type
+   and default value, and a Wait. Both Ctrl+Z and Ctrl+Y verified all twelve
+   original entries. Setting the initializer twice added one entry. The accepted
+   native steps renewed the history lease during both moves, which each took
+   more than 120 seconds on this fixture. Original Save retained the preset
+   default on the selected member, the record initializer 12 and bounds
+   `[4][7]`, and the Real parameter's default 6.5. Galaxy generated a
+   `fixed` function parameter and all four archived Data files were unchanged.
    A Real and Boolean initializer patch verified the native displays `7.0`
    and `True`. Already-current `0.0` and `False` contributed zero entries.
    Both shortcuts verified four entries in the same open map.
