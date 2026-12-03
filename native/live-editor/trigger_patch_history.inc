@@ -5,9 +5,10 @@ struct TriggerPatchHistoryLease {
   HHOOK input = nullptr, commands = nullptr;
   ULONGLONG deadline = 0;
   wchar_t direction = 0, queued = 0, held = 0;
-  bool armed = false, moving = false, dispatched = false;
-  UINT readOnlyCommand = 0;
+  bool armed = false, moving = false, dispatched = false, nativeLibraryUndo = false;
+  UINT readOnlyCommand = 0, libraryUndoCommand = 0;
   wchar_t textReady = 0;
+  enum class LibraryReplay { None, AwaitingImport, Import, Export } libraryReplay = LibraryReplay::None;
   std::wstring invalid;
 };
 static thread_local TriggerPatchHistoryLease triggerPatchHistory;
@@ -68,8 +69,15 @@ static LRESULT CALLBACK TriggerPatchHistoryInput(int code, WPARAM remove, LPARAM
                              focusClass == L"RichEdit20W" || focusClass == L"RICHEDIT50W";
       if (!textInput && (key == lease.direction || key == lease.held || lease.moving || lease.queued)) {
         if (!(message.lParam & 0x40000000)) {
-          if (!lease.moving && !lease.queued) lease.queued = static_cast<wchar_t>(key);
+          const bool first = !lease.moving && !lease.queued;
+          if (first) {
+            lease.queued = static_cast<wchar_t>(key);
+            if (lease.nativeLibraryUndo) lease.deadline = GetTickCount64() + 120000;
+          }
           lease.held = static_cast<wchar_t>(key);
+          // Let the Editor handle library Undo through its own accelerator.
+          if (first && lease.nativeLibraryUndo && key == 'Z')
+            return CallNextHookEx(nullptr, code, remove, pointer);
         }
         message.message = WM_NULL;
         message.wParam = message.lParam = 0;
@@ -95,22 +103,53 @@ static LRESULT CALLBACK TriggerPatchHistoryCommands(int code, WPARAM sent, LPARA
     const auto &message = *reinterpret_cast<CWPSTRUCT *>(pointer);
     // Control notifications are also sent by read-only tree selection. User
     // input and other adapter operations are guarded at their entry points.
-    if (message.message == WM_COMMAND && !message.lParam &&
-        !(lease.readOnlyCommand && message.hwnd == lease.root && LOWORD(message.wParam) == lease.readOnlyCommand))
-      lease.invalid = L"menu_" + std::to_wstring(LOWORD(message.wParam));
+    const auto command = LOWORD(message.wParam);
+    const auto replayCommand = componentDialog.historyReplay && componentDialog.root == lease.root &&
+        componentDialog.token == lease.token &&
+        ((message.hwnd == lease.root && componentDialog.historyCommand && command == componentDialog.historyCommand) ||
+         (message.hwnd == componentDialog.active && (command == IDOK || command == IDCANCEL)));
+    if (message.message == WM_COMMAND && !message.lParam && !replayCommand) {
+      if (message.hwnd == lease.root && lease.libraryUndoCommand && command == lease.libraryUndoCommand &&
+          (lease.queued == 'Z' || lease.moving))
+        lease.libraryUndoCommand = 0;
+      else if (!(lease.readOnlyCommand && message.hwnd == lease.root && command == lease.readOnlyCommand))
+        lease.invalid = L"menu_" + std::to_wstring(command);
+    }
   }
   return CallNextHookEx(nullptr, code, sent, pointer);
 }
 
-static void ObserveTriggerPatchHistoryOperation(const LiveDataRequest *request) {
+static bool ObserveTriggerPatchHistoryOperation(LiveDataRequest *request, HWND root) {
   auto &lease = triggerPatchHistory;
-  if (!lease.armed || lease.dispatched || !lease.invalid.empty()) return;
+  using Replay = TriggerPatchHistoryLease::LibraryReplay;
   const auto op = request->operation;
   const std::wstring field = request->field;
+  const bool replayBegin = op == 51 && !wcscmp(request->value, L"history_replay");
+  const bool replayDialog = op >= 52 && op <= 54 && componentDialog.historyReplay &&
+                            componentDialog.root == root && componentDialog.token == request->token;
+  if (replayBegin || replayDialog) {
+    if (TriggerPatchHistoryCurrent() && lease.armed && lease.moving && root == lease.root &&
+        lease.direction == 'Y' && lease.token == request->token) {
+      if (replayDialog && (lease.libraryReplay == Replay::Import || lease.libraryReplay == Replay::Export)) return true;
+      if (replayBegin && field == L"library.import" && lease.libraryReplay == Replay::AwaitingImport) {
+        lease.libraryReplay = Replay::Import;
+        return true;
+      }
+      if (replayBegin && field == L"library.export" && lease.libraryReplay == Replay::Import && !componentDialog.input) {
+        lease.libraryReplay = Replay::Export;
+        return true;
+      }
+    }
+    Fail(request, L"LIVE_TRIGGER_LIBRARY_REPLAY_CONTEXT_CHANGED");
+    return false;
+  }
+  if (!lease.armed || lease.dispatched || !lease.invalid.empty()) return true;
   if ((op == 50 && field != L"module") || op == 55 ||
+      (op == 64 && root == lease.root && lease.libraryReplay != Replay::None) ||
       (op == 69 && (field == L"preflight" || field == L"read")) ||
-      (op == kLiveHistoryMenu && field == L"inspect")) return;
+      (op == kLiveHistoryMenu && root == lease.root && field.empty())) return true;
   lease.invalid = L"operation_" + std::to_wstring(op);
+  return true;
 }
 
 static bool TakeTriggerPatchHistoryText(const LiveDataRequest *request, HWND root, wchar_t field) {
@@ -122,7 +161,7 @@ static bool TakeTriggerPatchHistoryText(const LiveDataRequest *request, HWND roo
 }
 
 static bool TriggerPatchHistoryLabel(const std::wstring &suffix) {
-  return suffix == L"New Function" || suffix == L"New Folder" || suffix == L"New Trigger" ||
+  return suffix == L"New Library" || suffix == L"New Function" || suffix == L"New Folder" || suffix == L"New Trigger" ||
          suffix == L"New Variable" || suffix == L"New Preset Type" || suffix == L"New Record" ||
          suffix == L"New Preset Value" || suffix == L"New Parameter" ||
          suffix == L"Modify Elements" ||
@@ -132,13 +171,13 @@ static bool TriggerPatchHistoryLabel(const std::wstring &suffix) {
          suffix == L"Hint Text" || suffix == L"Grammar Text" || suffix == L"Localized Text";
 }
 
-static bool TriggerPatchHistoryMenuEnabled(HWND root, const std::wstring &label) {
+static UINT TriggerPatchHistoryEnabledCommand(HWND root, const std::wstring &label) {
   HMENU menu = GetMenu(root);
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
   const auto command = Command(root, menu, label);
-  if (!command.id) return false;
+  if (!command.id) return 0;
   const UINT state = GetMenuState(command.menu, command.position, MF_BYPOSITION);
-  return state != UINT(-1) && !(state & (MF_DISABLED | MF_GRAYED));
+  return state != UINT(-1) && !(state & (MF_DISABLED | MF_GRAYED)) ? command.id : 0;
 }
 
 static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool currentEditor) {
@@ -200,19 +239,28 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
   const wchar_t field = suffix == L"Hint Text" ? L'H' : suffix == L"Grammar Text" ? L'G' :
                         suffix == L"Localized Text" ? L'L' : 0;
   if (action == L"check" && directionValid && IsWindowEnabled(root) && !TriggerPendingUserInput(root)) {
-    if (!field && !TriggerPatchHistoryMenuEnabled(root, historyLabel)) {
+    if (!field && !TriggerPatchHistoryEnabledCommand(root, historyLabel)) {
       Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");
       return;
     }
     Result(request, L"{\"status\":\"checked\"}");
+  } else if (action == L"library_replay" && value.empty() && lease.armed && lease.moving &&
+             lease.direction == 'Y' && IsWindowEnabled(root) && !TriggerPendingUserInput(root) &&
+             !GetCapture() && lease.libraryReplay == TriggerPatchHistoryLease::LibraryReplay::None &&
+             TriggerPatchHistoryEnabledCommand(root, L"Redo New Library")) {
+    lease.libraryReplay = TriggerPatchHistoryLease::LibraryReplay::AwaitingImport;
+    Result(request, L"{\"status\":\"submitted\"}");
   } else if (action == L"arm" && directionValid) {
-    if (!IsWindowEnabled(root) || TriggerPendingUserInput(root) || lease.textReady ||
-        (!field && !TriggerPatchHistoryMenuEnabled(root, historyLabel))) {
+    const auto command = field ? 0 : TriggerPatchHistoryEnabledCommand(root, historyLabel);
+    if (!IsWindowEnabled(root) || TriggerPendingUserInput(root) || lease.textReady || (!field && !command)) {
       Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");
       return;
     }
     lease.armed = true;
     lease.moving = false;
+    lease.libraryReplay = TriggerPatchHistoryLease::LibraryReplay::None;
+    lease.nativeLibraryUndo = suffix == L"New Library" && value == L"undo";
+    lease.libraryUndoCommand = lease.nativeLibraryUndo ? command : 0;
     lease.queued = 0;
     lease.direction = value == L"undo" ? 'Z' : 'Y';
     lease.deadline = GetTickCount64() + kTriggerPatchHistoryIdleMs;
@@ -225,11 +273,12 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
     Result(request, key == 'Z' ? L"{\"status\":\"armed\",\"action\":\"undo\"}" :
                     key == 'Y' ? L"{\"status\":\"armed\",\"action\":\"redo\"}" :
                     lease.armed ? L"{\"status\":\"armed\"}" : L"{\"status\":\"tracking\"}");
-  } else if (action == L"step" && lease.moving && !lease.textReady && IsWindowEnabled(root) &&
+  } else if (action == L"step" && lease.moving && !lease.nativeLibraryUndo && !lease.textReady && IsWindowEnabled(root) &&
              !TriggerPendingUserInput(root) && !GetCapture() &&
              value == (lease.direction == 'Z' ? L"undo" : L"redo")) {
     if (field) {
       lease.textReady = field;
+
     } else {
       lease.dispatched = true;
       const bool submitted = Invoke(root, historyLabel.c_str());

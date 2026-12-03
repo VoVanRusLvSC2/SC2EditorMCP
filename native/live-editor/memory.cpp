@@ -624,7 +624,7 @@ static void Execute(LiveDataRequest *b, HWND root) {
       Fail(b, L"LIVE_TRIGGER_PATCH_HISTORY_TEXT_CONTEXT_CHANGED");
       return;
     }
-  } else if (operation != kLiveTriggerPatchHistory) ObserveTriggerPatchHistoryOperation(b);
+  } else if (operation != kLiveTriggerPatchHistory && !ObserveTriggerPatchHistoryOperation(b, root)) return;
   if (currentEditor && operation == kLiveHistoryMenu) {
     CurrentHistoryMenu(b, root);
     return;

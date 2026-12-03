@@ -9,7 +9,7 @@ import { ComponentTransfer } from "../modules/editorLive/componentTransfer.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 import type { LiveRuntimeFactory } from "../modules/editorLive/runtime.js";
 
-test("a library dialog still initializing is observed without replaying its import command", async (t) => {
+test("an initializing history library import keeps its original dialog token and submits once", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-library-modal-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const calls: number[] = [];
@@ -22,12 +22,16 @@ test("a library dialog still initializing is observed without replaying its impo
     acceptsFiles: true,
   };
   let observations = 0;
+  const historyToken = "f79bf198-08c4-420d-a9a7-3327f801915f";
   const desktop: MemoryDesktop = {
     windows: async () => [window],
     componentDirectory: async () => root,
-    command: async (_window, op) => {
+    command: async (_window, op, args) => {
       calls.push(op);
+      assert.equal(args?.token, historyToken);
       if (op === 51) {
+        assert.equal(args?.field, "library.import");
+        assert.equal(args?.value, "history_replay");
         window.enabled = false;
         return { status: "pending" };
       }
@@ -50,6 +54,7 @@ test("a library dialog still initializing is observed without replaying its impo
   const result = await new ComponentTransfer(desktop, async () => {}).library(
     window,
     "<TriggerData><Name>System</Name><Root/></TriggerData>",
+    historyToken,
   );
   assert.equal(result.submitted, true);
   assert.deepEqual(calls, [51, 52, 52, 52, 53]);

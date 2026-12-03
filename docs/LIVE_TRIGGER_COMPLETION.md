@@ -24,7 +24,9 @@ complete the goal.
    equality to inequality, and changed its numeric operand from 9 to 37.
    One Ctrl+Z and one Ctrl+Y verified all four entries. Original Save wrote
    the same map and emitted both the updated function and Comparison in
-   Galaxy. All four archived Data files matched the original bytes.
+   Galaxy. Repeating the package with the native current-type Integer binding
+   for the final operand also verified four history steps in each direction
+   followed by Save. All four archived Data files matched the original bytes.
    One `live.trigger.create` call with structured trigger and definition
    inputs imported a complete Map Initialization trigger, a Boolean
    condition, and an Integer function into the open map. Native re-export
@@ -46,6 +48,13 @@ complete the goal.
    archive data cannot be read. An incomplete receipt means the archive contains
    the editable library and still needs regenerated output. The check covers
    these library markers and does not compile the map.
+   With `live.trigger.create groupHistory=true`, one Ctrl+Z passed through to
+   the original Undo and one Ctrl+Y restored the exact verified library
+   through native Import Library. The native re-export confirmed its full
+   graph, and both steps preserved the existing roots. Original Save then
+   wrote the generated trigger, condition, function, function call, and
+   English name into the same archive. The Save receipt verified both
+   library markers and all four Data files matched the original bytes.
    The 98745 test created a Record variable and passed it to two custom
    actions. The native Use Reference option was off on one formal and on
    the other. Original Save generated a structref formal and the same

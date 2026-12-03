@@ -14,6 +14,8 @@ struct ComponentDialogState {
   HWND timerOwner = nullptr, triggerEndpoint = nullptr;
   UINT_PTR timer = 0;
   bool manual = false;
+  bool historyReplay = false;
+  UINT historyCommand = 0;
   bool settingsConfigured = false;
   bool literalBinding = false;
   bool presetBinding = false;
@@ -478,6 +480,10 @@ static std::wstring TriggerNumberDialogType(HWND dialog) {
   return title == L"Any Compare" ? ComponentComboChoice(Control(dialog, 15, L"ComboBox"), true) : title;
 }
 
+static bool TriggerLibraryFileMode(const std::wstring &mode) {
+  return mode == L"library.import" || mode == L"library.export";
+}
+
 static HWND ComponentDialogWindow() {
   if (!componentDialog.input)
     return nullptr;
@@ -493,6 +499,11 @@ static HWND ComponentDialogWindow() {
       if (owner == componentDialog.root)
         ours = true;
     if (ours) {
+      if (TriggerLibraryFileMode(componentDialog.mode)) {
+        const auto accept = GetDlgItem(h, IDOK);
+        const auto expected = componentDialog.mode == L"library.import" ? L"Open" : L"Save";
+        if (!accept || Class(accept) != L"Button" || Clean(Text(accept)) != expected) continue;
+      }
       if (componentDialog.mode == L"settings.options" &&
           (Text(h) != L"Map Properties" || !Control(h, 36, L"SysTreeView32")))
         continue;
@@ -721,6 +732,8 @@ static void ComponentFinish() {
   componentDialog.importNames.clear();
   componentDialog.importPrefix.clear();
   componentDialog.deferred = false;
+  componentDialog.historyReplay = false;
+  componentDialog.historyCommand = 0;
   componentDialog.literalBinding = false;
   componentDialog.presetBinding = false;
   componentDialog.textBinding = false;
@@ -930,7 +943,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     ComponentInitial(root, 0, 0, 0);
   if (currentEditor && b->operation == 52 && (DataAddMode(componentDialog.mode) ||
       componentDialog.mode == L"settings.region_shapes" || componentDialog.mode == L"settings.region_name" ||
-      componentDialog.mode == L"trigger.real" ||
+      componentDialog.mode == L"trigger.real" || TriggerLibraryFileMode(componentDialog.mode) ||
       componentDialog.literalBinding || componentDialog.presetBinding || componentDialog.textBinding) &&
       componentDialog.root == root && componentDialog.token == b->token && !componentDialog.opened &&
       GetTickCount64() <= componentDialog.expires && ComponentDialogWindow())
@@ -1221,10 +1234,12 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.path = path;
     componentDialog.chosenPath.clear();
     componentDialog.locale = mode == L"locale.import" ? b->value : L"";
+    componentDialog.historyReplay = !wcscmp(b->value, L"history_replay");
     componentDialog.before = Roots();
-    if (currentEditor && (mode == L"import.files" || mode == L"trigger.real" || mode == L"trigger.choice")) {
+    if (currentEditor && (mode == L"import.files" || mode == L"trigger.real" || mode == L"trigger.choice" ||
+                          TriggerLibraryFileMode(mode))) {
       auto& before = componentDialog.before;
-      // Native parameter and import dialogs can reuse a previously hidden window.
+      // The Editor can reuse a previously hidden window for a native chooser.
       before.erase(std::remove_if(before.begin(), before.end(), [](HWND dialog) {
         return !IsWindowVisible(dialog);
       }), before.end());
@@ -1240,7 +1255,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.presetBinding = currentEditor && presetBinding;
     componentDialog.textBinding = textBinding;
     componentDialog.textLiteralRead = textLiteralRead;
-    componentDialog.exposeTriggerEndpoint = currentEditor && (textBinding || TriggerPickerMode(mode));
+    componentDialog.exposeTriggerEndpoint = currentEditor && (textBinding || TriggerPickerMode(mode) || TriggerLibraryFileMode(mode));
     componentDialog.playerRow = playerRow;
     componentDialog.regionShapeRow = regionShapeRow;
     componentDialog.regionListFingerprint = mode == L"settings.region_name" ? b->value : L"";
@@ -1252,7 +1267,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     // Import and Trigger pickers may enumerate their lists before becoming visible.
     componentDialog.expires = GetTickCount64() + (mode == L"import.files" || DataAddMode(mode) ||
         mode == L"settings.region_shapes" || mode == L"settings.region_name" || mode == L"trigger.real" ||
-        literalBinding || presetBinding || textBinding || TriggerPickerMode(mode) ? 30000 : 5000);
+        literalBinding || presetBinding || textBinding || TriggerPickerMode(mode) || TriggerLibraryFileMode(mode) ? 30000 : 5000);
     componentDialog.input =
         SetWindowsHookExW(WH_GETMESSAGE, ComponentInput, nullptr, GetCurrentThreadId());
     // The modal loop may filter timers addressed to its disabled parent.
@@ -1320,7 +1335,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     } else if (RegionSettingsMode(mode) || mode == L"settings.camera")
       invoked = TerrainPropertiesCommand(root, true);
     else
-      invoked = Invoke(root, spec->command);
+      invoked = Invoke(root, spec->command, false, nullptr,
+                       componentDialog.historyReplay ? &componentDialog.historyCommand : nullptr);
     if (spec->deferred && invoked) {
       Result(b, L"{\"status\":\"pending\",\"token\":" + Quote(componentDialog.token) +
                     L",\"retryMutation\":false}");

@@ -4,7 +4,7 @@ import path from "node:path";
 import type { EditorWindow } from "./desktop.js";
 import {
   triggerCustomScriptSetSchema, triggerGrammarSetSchema, triggerHintSetSchema, triggerLocalizedTextSchema,
-  triggerLocalizedTextSetSchema, triggerParametersSchema, type LiveTriggers,
+  triggerLocalizedTextSetSchema, triggerParametersSchema, triggerCreateSchema, type LiveTriggers, type TriggerLibraryHistoryCapture,
 } from "./triggers.js";
 import type { LiveDocument } from "./document.js";
 import { withEditorSequenceLease } from "./editorLease.js";
@@ -134,6 +134,18 @@ export class LiveTriggerPatches {
         index,
       };
   }
+  createWithHistory(input: z.input<typeof triggerCreateSchema>) {
+    return this.run(async () => {
+      await this.patchHistory.stop();
+      let entry: TriggerLibraryHistoryCapture | undefined;
+      const result = await this.triggers.create(input, (capture) => { entry = capture; });
+      if (!entry || result.status !== "applied") return result;
+      const groupedHistory = await this.patchHistory.trackLibrary(result.planId, input.windowId, entry)
+        .catch((error: unknown) => ({ status: "inactive" as const, error: String(error) }));
+      return { ...result, groupedHistory };
+    });
+  }
+
   async start(input: z.input<typeof triggerPatchSchema>) {
     const a = triggerPatchSchema.parse(input),
       plan = compileTriggerPatch(a);

@@ -102,6 +102,7 @@ export const triggerPrepareSchema = triggerTargetSchema
 export const triggerCreateSchema = triggerTargetSchema
   .extend({
     name: triggerPrepareSchema.shape.name,
+    groupHistory: z.boolean().default(false),
     plan: triggerPrepareSchema.shape.plan,
     trigger: z.object({
       name: triggerPlanSchema.shape.create.unwrap().shape.identifier,
@@ -593,6 +594,16 @@ interface PreparedLibrary {
   root: string;
   expires: number;
   nativeProfile: unknown;
+}
+type TriggerGraph = Awaited<ReturnType<LiveTriggers["snapshot"]>>["graph"];
+export interface TriggerLibraryHistoryCapture {
+  name: string;
+  target: Target;
+  window: EditorWindow;
+  sha256: string;
+  before: TriggerGraph;
+  after: TriggerGraph;
+  restore(token: string): Promise<void>;
 }
 const digest = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
 const label = (text: string) => text.replace(/\*$/, "");
@@ -2870,7 +2881,10 @@ export class LiveTriggers {
       }));
     });
   }
-  async create(input: z.input<typeof triggerCreateSchema>) {
+  async create(
+    input: z.input<typeof triggerCreateSchema>,
+    captureHistory?: (entry: TriggerLibraryHistoryCapture) => void,
+  ) {
     const args = triggerCreateSchema.parse(input);
     const plan = args.plan ?? triggerPlanSchema.parse({
       ...(args.trigger && {
@@ -2896,7 +2910,7 @@ export class LiveTriggers {
         name: args.name,
         plan,
       });
-      const applied = await this.applyImpl(prepared.planId);
+      const applied = await this.applyImpl(prepared.planId, captureHistory);
       return {
         ...applied,
         planId: prepared.planId,
@@ -3068,7 +3082,7 @@ export class LiveTriggers {
   async apply(planId: string) {
     return this.run(() => this.applyImpl(planId));
   }
-  private async applyImpl(planId: string) {
+  private async applyImpl(planId: string, captureHistory?: (entry: TriggerLibraryHistoryCapture) => void) {
     const id = z.string().uuid().parse(planId),
       p = this.plans.get(id);
     if (!p || p.expires <= Date.now()) throw Error("LIVE_TRIGGER_PLAN_EXPIRED");
@@ -3090,6 +3104,7 @@ export class LiveTriggers {
         (await this.roots(w)).fingerprint !== p.roots.fingerprint
       )
         throw Error("LIVE_TRIGGER_PLAN_STALE");
+      const before = captureHistory && await this.nativeGraph(w, []);
       this.plans.delete(id); // Consume before native submission. Never replay import.
       const receipt = {
         name: p.name,
@@ -3105,37 +3120,26 @@ export class LiveTriggers {
       try {
         const transfer = new ComponentTransfer(this.desktop);
         await transfer.library(w, p.source);
-        const fresh = await this.window(p.target, w),
-          roots = await this.roots(fresh);
-        const added = roots.items.filter((n) => label(n.text) === p.name);
-        const oldLabels = p.roots.items.map((n) => label(n.text)).sort();
-        const retained = roots.items
-          .filter((n) => label(n.text) !== p.name)
-          .map((n) => label(n.text))
-          .sort();
-        if (added.length !== 1 || JSON.stringify(oldLabels) !== JSON.stringify(retained))
-          throw Error("LIVE_TRIGGER_ROOT_READBACK_FAILED");
-        const selection = z.object({ selectionRequested: z.literal(true) }).parse(
-          await this.desktop.command(fresh, 55, {
-            unit: "28",
-            field: added[0].handle,
-            expected: roots.fingerprint,
-            value: "roots",
-          }),
-        );
-        if (!selection.selectionRequested) throw Error("LIVE_TRIGGER_SELECTION_UNKNOWN");
-        const readback = await transfer.library(fresh);
-        if (!readback.source) throw Error("LIVE_TRIGGER_REEXPORT_UNCONFIRMED");
-        await fs.writeFile(path.join(path.dirname(p.root), "Native.SC2Lib"), readback.source, {
-          flag: "wx",
-        });
-        // Native re-export proves graph preservation only. Compilation and
-        // in-game visuals remain separate checks in the returned receipt.
-        const verified =
-          triggerLibrarySignature(p.source) === triggerLibrarySignature(readback.source);
+        const readback = await this.readImportedLibrary(p, w, transfer);
+        await fs.writeFile(path.join(path.dirname(p.root), "Native.SC2Lib"), readback.source, { flag: "wx" });
+        const verified = readback.verified;
         const unchanged = (await this.archive(p.target.archive)).sha256 === p.archiveSha256;
+        let historyError: string | undefined;
+        if (captureHistory && before && verified && unchanged) {
+          try {
+            const after = await this.nativeGraph(readback.window, []);
+            captureHistory({
+              name: p.name, target: p.target, window: readback.window,
+              sha256: p.archiveSha256, before, after,
+              restore: (token) => this.restoreImportedLibrary(p, token),
+            });
+          } catch (error) {
+            historyError = String(error);
+          }
+        }
         return {
           status: verified && unchanged ? "applied" : "verification_failed",
+          ...(historyError && { groupedHistory: { status: "inactive", error: historyError } }),
           ...receipt,
           nativeLibraryVerified: verified,
           existingRootLabelsVerified: true,
@@ -3154,6 +3158,52 @@ export class LiveTriggers {
       }
     });
   }
+  private async readImportedLibrary(
+    plan: PreparedLibrary,
+    window: EditorWindow,
+    transfer: ComponentTransfer,
+    token?: string,
+  ) {
+    const fresh = await this.window(plan.target, window);
+    const roots = await this.roots(fresh);
+    const added = roots.items.filter((row) => label(row.text) === plan.name);
+    const original = plan.roots.items.map((row) => label(row.text)).sort();
+    const retained = roots.items.map((row) => label(row.text)).filter((name) => name !== plan.name).sort();
+    if (added.length !== 1 || JSON.stringify(original) !== JSON.stringify(retained))
+      throw Error("LIVE_TRIGGER_ROOT_READBACK_FAILED");
+    z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(fresh, 55, {
+      unit: "28", field: added[0].handle, expected: roots.fingerprint, value: "roots",
+    }));
+    const exported = await transfer.library(fresh, undefined, token);
+    if (!exported.source) throw Error("LIVE_TRIGGER_REEXPORT_UNCONFIRMED");
+    return { window: fresh, source: exported.source, verified: triggerLibrarySignature(exported.source) === triggerLibrarySignature(plan.source) };
+  }
+
+  private restoreImportedLibrary(plan: PreparedLibrary, token: string) {
+    return this.run(async () => {
+      const window = await this.window(plan.target, plan.window);
+      if (plan.catalog) {
+        const current = await captureTriggerCatalog(this.desktop, plan.target, plan.catalog.identities, this.pause);
+        if (current.revision !== plan.catalog.revision) throw Error("LIVE_TRIGGER_CATALOG_STALE");
+      }
+      await withEditorLease(window, async () => {
+        const roots = await this.roots(window);
+        const names = (tree: Tree) => tree.items.map((row) => label(row.text)).sort();
+        if ((await this.archive(plan.target.archive)).sha256 !== plan.archiveSha256 ||
+            JSON.stringify(names(roots)) !== JSON.stringify(names(plan.roots)))
+          throw Error("LIVE_TRIGGER_LIBRARY_REPLAY_CONTEXT_CHANGED");
+        z.object({ status: z.literal("submitted") }).parse(
+          await this.desktop.command(window, 113, { field: "library_replay", token }),
+        );
+        const transfer = new ComponentTransfer(this.desktop);
+        await transfer.library(window, plan.source, token);
+        const result = await this.readImportedLibrary(plan, window, transfer, token);
+        if (!result.verified || (await this.archive(plan.target.archive)).sha256 !== plan.archiveSha256)
+          throw Error("LIVE_TRIGGER_LIBRARY_REPLAY_UNVERIFIED");
+      });
+    });
+  }
+
   async verify(input: z.infer<typeof triggerVerifySchema>) {
     return this.run(async () => {
       const args = triggerVerifySchema.parse(input),

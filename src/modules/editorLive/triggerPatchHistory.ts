@@ -6,7 +6,7 @@ import { NativeMemoryTimeout, WindowsMemoryDesktop } from "./memoryDesktop.js";
 import { declarationName, triggerDeclarationSchema, triggerMemberPanes } from "./triggerDeclaration.js";
 import { changedOwnerDirtyRoot, graphSchema, projectDirtyRoots, type Graph } from "./triggerPatchGraph.js";
 import { isGroupedDeclarationEdit, isTriggerDurationAppend, isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
-import { triggerHintSetSchema, triggerLocalizedTextSetSchema, triggerTargetSchema, type LiveTriggers } from "./triggers.js";
+import { triggerHintSetSchema, triggerLocalizedTextSetSchema, triggerTargetSchema, type LiveTriggers, type TriggerLibraryHistoryCapture } from "./triggers.js";
 
 export const triggerPatchHistorySchema = triggerTargetSchema.extend({
   action: z.enum(["status", "stop"]).default("status"),
@@ -37,9 +37,32 @@ function projectVariables(graph: Graph, variables: ReadonlySet<string>) {
   });
   return { graph: { ...graph, root }, found };
 }
-const fingerprint = (graph: Graph) => createHash("sha256").update(JSON.stringify(graph)).digest("hex");
-const historyFingerprint = (graph: Graph, binding: Pick<Binding, "variablePaths" | "dirtyRoots">) =>
-  fingerprint(projectVariables(projectDirtyRoots(graph, binding.dirtyRoots), binding.variablePaths).graph);
+const fingerprint = (graph: Graph & { libraryPresent?: boolean }) =>
+  createHash("sha256").update(JSON.stringify(graph)).digest("hex");
+
+function fingerprintLibraryHistory(graph: Graph, name?: string) {
+  if (name === undefined) return fingerprint(graph);
+  // Import verifies the complete new library by re-export. In the GUI tree its
+  // selected and expanded rows can differ on every import. Verify presence and
+  // the complete surrounding tree without treating those captions as identity.
+  let libraryPresent = false, inLibrary = false;
+  const pathIndexes = new Map<number, number>();
+  const root: Graph["root"] = [];
+  graph.root.forEach((row, index) => {
+    if (row.depth === 0) {
+      inLibrary = row.text.replace(/\*$/, "") === name;
+      if (inLibrary && libraryPresent) throw Error("LIVE_TRIGGER_LIBRARY_HISTORY_ROOT_AMBIGUOUS");
+      libraryPresent ||= inLibrary;
+    }
+    if (inLibrary) return;
+    pathIndexes.set(index, root.length);
+    root.push({ ...row, parent: pathIndexes.get(row.parent) ?? -1 });
+  });
+  return fingerprint({ ...graph, root, libraryPresent });
+}
+
+const historyFingerprint = (graph: Graph, binding: Pick<Binding, "variablePaths" | "dirtyRoots" | "libraryName">) =>
+  fingerprintLibraryHistory(projectVariables(projectDirtyRoots(graph, binding.dirtyRoots), binding.variablePaths).graph, binding.libraryName);
 const declarationScope = triggerDeclarationSchema.pick({ path: true, view: true, member: true });
 type DeclarationScope = z.infer<typeof declarationScope>;
 function declarationTarget(step: Step) {
@@ -87,7 +110,7 @@ const memberHistoryLabel = {
 } as const;
 type HistoryLabel = (typeof declarationHistoryLabel)[keyof typeof declarationHistoryLabel] |
   (typeof memberHistoryLabel)[keyof typeof memberHistoryLabel] |
-  "Modify Elements" | "New Condition" | "New Event" | "New Action" |
+  "Modify Elements" | "New Library" | "New Condition" | "New Event" | "New Action" |
   "Modify Parameters" | "Move Elements" | "Remove Elements" | "Paste Elements" | "Hint Text" | "Grammar Text" | "Localized Text";
 const grammarState = z.object({ useDefault: z.boolean(), text: z.string().max(4094) });
 type GrammarState = z.infer<typeof grammarState>;
@@ -350,6 +373,9 @@ interface Binding {
   dirtyRoots: Set<string>;
   initialDeclarationModels: Map<string, { scope: DeclarationScope; model: string }>;
   scriptCallers: ScriptCallerLabels[];
+  restoreLibrary?: TriggerLibraryHistoryCapture["restore"];
+  libraryName?: string;
+  sourceWindowId?: string;
   states: string[];
   entries: HistoryEntry[];
   recorded: number;
@@ -393,6 +419,28 @@ export class TriggerPatchHistory {
       await this.disable(binding, String(error));
       throw error;
     }
+  }
+
+  async trackLibrary(id: string, sourceWindowId: string, entry: TriggerLibraryHistoryCapture) {
+    const { target, window, sha256, before, after, name, restore } = entry;
+    return withEditorSequenceLease(window, async () => {
+      await this.begin(id, target, [], [], { archive: target.archive, sha256, window, graph: before, mapMutation: false });
+      const binding = this.binding!;
+      binding.sourceWindowId = sourceWindowId;
+      binding.libraryName = name;
+      binding.restoreLibrary = restore;
+      binding.states = [historyFingerprint(before, binding), historyFingerprint(after, binding)];
+      binding.entries.push({ label: "New Library" });
+      binding.cursor = 1;
+      binding.recorded = 1;
+      try {
+        if (!await this.observe(binding, 1))
+          throw Error("LIVE_TRIGGER_LIBRARY_HISTORY_CAPTURE_CHANGED");
+      } catch (error) {
+        await this.disable(binding, String(error));
+      }
+      return this.finish(id, 1);
+    });
   }
 
   async record(id: string, step: Step, before: Graph, after: Graph, receipt: Args) {
@@ -500,7 +548,7 @@ export class TriggerPatchHistory {
   async configure(target: Target, action: "status" | "stop") {
     const binding = this.binding;
     if (!binding) return { status: "inactive" };
-    if (![binding.target.windowId, binding.window.windowId].includes(target.windowId) ||
+    if (![binding.target.windowId, binding.window.windowId, binding.sourceWindowId].includes(target.windowId) ||
         target.archive.toLowerCase() !== binding.target.archive.toLowerCase())
       throw Error("LIVE_TRIGGER_PATCH_HISTORY_CONTEXT_CHANGED");
     if (action === "stop") await this.stop();
@@ -508,14 +556,19 @@ export class TriggerPatchHistory {
   }
 
   private async observe(binding: Binding, cursor: number, verifyModels = false) {
-    const current = await this.triggers.snapshot({ ...binding.target, paths: binding.paths });
+    const read = () => this.triggers.snapshot({ ...binding.target, paths: binding.paths });
+    const current = await read().catch(async (error: unknown) => {
+      if (!(error instanceof NativeMemoryTimeout)) throw error;
+      await delay(200);
+      return read();
+    });
     if (current.sha256 !== binding.sha256 || current.window.windowId !== binding.window.windowId ||
         current.window.processId !== binding.window.processId ||
         current.window.processStart !== binding.window.processStart)
       throw Error("LIVE_TRIGGER_PATCH_HISTORY_CONTEXT_CHANGED");
     const observed = projectVariables(projectDirtyRoots(current.graph, binding.dirtyRoots), binding.variablePaths);
     const expectedGraph = binding.states[cursor];
-    if (fingerprint(observed.graph) !== expectedGraph) {
+    if (fingerprintLibraryHistory(observed.graph, binding.libraryName) !== expectedGraph) {
       // The action tree can retain a caller caption from the other Custom Script mode.
       const caller = binding.scriptCallers.find(candidate => {
         const alternate = alternateScriptCaller(observed.graph, candidate);
@@ -568,7 +621,8 @@ export class TriggerPatchHistory {
     try {
       await this.run(() => withEditorSequenceLease(binding.window, async () => {
         const destination = direction === "undo" ? 0 : binding.states.length - 1;
-        if (binding.cursor === destination || !await this.observe(binding, binding.cursor, true))
+        const nativeLibraryUndo = direction === "undo" && !!binding.restoreLibrary;
+        if (binding.cursor === destination || (!nativeLibraryUndo && !await this.observe(binding, binding.cursor, true)))
           throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAPH_CHANGED");
         while (binding.cursor !== destination) {
           if (binding.stopping) throw Error("LIVE_TRIGGER_PATCH_HISTORY_STOPPED");
@@ -601,8 +655,11 @@ export class TriggerPatchHistory {
           if (triggerState && triggerInput && !sameTriggerFlags(await this.triggers.triggerState(triggerInput),
               direction === "undo" ? triggerState.after : triggerState.before))
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_TRIGGER_STATE_CHANGED");
-          if ((await this.command(binding, "step", direction, label)).status !== "submitted")
+          if (direction === "redo" && binding.restoreLibrary) {
+            await binding.restoreLibrary(binding.id);
+          } else if (!nativeLibraryUndo && (await this.command(binding, "step", direction, label)).status !== "submitted") {
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_STEP_UNCONFIRMED");
+          }
           if (localizedText && localizedTarget && currentText) {
             const text = direction === "undo" ? localizedText.before : localizedText.after;
             const restored = await this.triggers.localizedTriggerTextSet({
@@ -654,7 +711,8 @@ export class TriggerPatchHistory {
       binding.last = { direction, status: "verified", completedSteps: completed };
     } catch (error) {
       binding.last = { direction, status: "stopped", completedSteps: completed };
-      await this.disable(binding, String(error));
+      const diagnostic = error instanceof NativeMemoryTimeout ? " " + JSON.stringify(error.diagnostic) : "";
+      await this.disable(binding, String(error) + diagnostic);
     }
   }
 
@@ -678,10 +736,12 @@ export class TriggerPatchHistory {
       if (result.action) await this.move(binding, result.action);
     } catch (error) {
       // A request which never started did not consume a queued shortcut.
+      const pollWait = binding.restoreLibrary ? 120000 : 30000;
       if (binding.status === "armed" && error instanceof NativeMemoryTimeout && error.operation === 113 &&
-          error.field === "poll" && error.nativeState === 0 && performance.now() - binding.lastPoll < 30000)
+          error.field === "poll" && error.nativeState === 0 && performance.now() - binding.lastPoll < pollWait)
         return;
-      await this.disable(binding, String(error));
+      const diagnostic = error instanceof NativeMemoryTimeout ? " " + JSON.stringify(error.diagnostic) : "";
+      await this.disable(binding, String(error) + diagnostic);
     }
   }
 

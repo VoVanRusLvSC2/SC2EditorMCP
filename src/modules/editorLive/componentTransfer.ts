@@ -1074,8 +1074,8 @@ export class ComponentTransfer {
       op: number;
       args?: NonNullable<Parameters<MemoryDesktop["command"]>[2]>;
     },
+    token: string = randomUUID(),
   ) {
-    const token = randomUUID();
     let current: z.infer<typeof dialogSchema> | undefined;
     const begin = await this.command(w, 51, {
       ...args,
@@ -1140,7 +1140,7 @@ export class ComponentTransfer {
       return { op: 56, args: { value: name } };
     });
   }
-  async library(w: EditorWindow, source?: string) {
+  async library(w: EditorWindow, source?: string, historyToken?: string) {
     const id = randomUUID(),
       file = await this.location(w, id);
     if (source !== undefined) {
@@ -1153,6 +1153,7 @@ export class ComponentTransfer {
       mode,
       {
         unit: id,
+        ...(historyToken && { value: "history_replay" }),
         ...(source === undefined
           ? {}
           : { expected: createHash("sha256").update(source).digest("hex") }),
@@ -1167,6 +1168,7 @@ export class ComponentTransfer {
         if (accept.length !== 1) throw Error("LIVE_COMPONENT_FILE_DIALOG_REQUIRED");
         return { op: 53 };
       },
+      historyToken,
     );
     if (source !== undefined) return { submitted: true, file, retryMutation: false };
     let previous: Buffer | undefined,

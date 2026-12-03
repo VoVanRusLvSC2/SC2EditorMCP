@@ -1365,19 +1365,27 @@ same request. The full inline `plan` (one typed request or a batch) is also
 available. Use `live.trigger.patch` for several coordinated edits to existing
 triggers, or an individual tool for a precisely targeted change.
 
-On Editor 5.0.17.98745, one Ctrl+Z and one Ctrl+Y removed and restored a
-newly imported GUI library. In this case, native Save after redo wrote the
-library to `Triggers` while retaining the previous `MapScript.galaxy` and
+Set `groupHistory: true` to use MCP-managed shortcuts for the new library.
+Keep the Trigger Editor and MCP session open and check that
+`groupedHistory.status` is `armed`. One Ctrl+Z removes the library through
+the original Undo command. One Ctrl+Y imports the exact verified library
+again. `live.trigger.patch_history` reports when each step is verified.
+The shortcut binding ends on intervening editor input or an unverified
+state. Use File > Save separately when the changes are ready.
+
+On Editor 5.0.17.98745, stock redo restored the library to `Triggers` while
+the subsequent native Save retained the previous `MapScript.galaxy` and
 `TriggerStrings.txt`. In this case, `live.document.save` reports
 `triggerArtifacts.status: incomplete` even though the archive was written.
 The receipt checks the newly saved library's Galaxy initializer and enUS
-name. It does not repair the generated files.
+name.
 
 ```json
 {
   "archive": "Current.SC2Map",
   "windowId": "123",
   "name": "Round Setup",
+  "groupHistory": true,
   "trigger": {
     "name": "InitializeRound",
     "folder": "MAIN",
