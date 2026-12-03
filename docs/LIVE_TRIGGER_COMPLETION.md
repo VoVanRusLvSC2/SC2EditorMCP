@@ -192,6 +192,21 @@ complete the goal.
    for `Region` and `Contains Point`. The two existing calls use the native
    `RegionContainsPoint` definition, which the local function inventory
    classifies as `FlagCall`. Transfer of these direct calls remains open.
+   In a separate test, the original Boolean function chooser exposed
+   `Point Is In Region` for the left operand of a nested Comparison.
+   Live binding selected the existing placed point and Region 001 through
+   the original parameter controls, then set the right operand to True.
+   Original File > Save generated
+   `RegionContainsPoint(RegionFromId(3), PointFromId(1447062622)) == true`
+   in the same archive. The other point retained its ID. All four archived
+   Data files matched byte for byte.
+   A follow-up test opened a copy of that saved archive and removed only the
+   original top-level call. One Ctrl+Z restored the original row and one
+   Ctrl+Y removed it again, preserving the nested Comparison and the second
+   point check. Original Save retained exactly those two calls with their
+   original IDs. All four archived Data files matched byte for byte. The
+   attempt to perform the whole replacement as one grouped patch stopped
+   while opening the Boolean parameter chooser.
    `live.trigger.localized_text_key` identified the exact key of a
    native Text argument through Raw Data, returned no key for a String
    argument, and restored the original view in both cases. For a separate
