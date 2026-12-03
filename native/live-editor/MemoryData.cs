@@ -74,6 +74,12 @@ internal static class MemoryData {
   }
   [DllImport("user32.dll", CharSet = CharSet.Unicode)]
   static extern IntPtr GetProp(IntPtr hwnd, string name);
+  static IntPtr TriggerTextEndpoint(IntPtr root, string property, uint thread, uint process) {
+    uint owner;
+    var window = GetProp(root, property);
+    return window != IntPtr.Zero && window != root &&
+        GetWindowThreadProcessId(window, out owner) == thread && owner == process ? window : IntPtr.Zero;
+  }
   static string Verify(string home, string file, string expected) {
     using (var sha = SHA256.Create()) {
       string got =
@@ -174,16 +180,17 @@ internal static class MemoryData {
         atom = GlobalAddAtom(name);
         if (atom == 0)
           throw new Exception("LIVE_MEMORY_SUBMIT_FAILED");
-        // An original modal loop may filter posted messages to its disabled Trigger frame.
         bool ownedTriggerDialog = currentEditor && token.Length != 0 &&
             request.title.StartsWith("Triggers - [", StringComparison.Ordinal) &&
             (operation == 52 || operation == 54 || operation == 58 || operation == 59);
+        string textProperty = ownedTriggerDialog ? message + ".TriggerText." + token : "";
+        var textEndpoint = ownedTriggerDialog ? TriggerTextEndpoint(hwnd, textProperty, thread, pid) : IntPtr.Zero;
+        uint dispatch = RegisterWindowMessage(message);
         if (operation == 0 || ownedTriggerDialog) {
           IntPtr response;
-          SendMessageTimeout(hwnd, RegisterWindowMessage(message), new IntPtr(atom), IntPtr.Zero, 2,
-                             3000, out response);
-        } else if (!PostMessage(hwnd, RegisterWindowMessage(message), new IntPtr(atom),
-                                IntPtr.Zero))
+          SendMessageTimeout(textEndpoint == IntPtr.Zero ? hwnd : textEndpoint, dispatch,
+                             new IntPtr(atom), IntPtr.Zero, 2, 3000, out response);
+        } else if (!PostMessage(hwnd, dispatch, new IntPtr(atom), IntPtr.Zero))
           throw new Exception("LIVE_MEMORY_SUBMIT_FAILED");
         // Cold catalogs can rebuild the dependency list when opening a local
         // XML view or switching and restoring filters. Keep those view-only
@@ -196,6 +203,15 @@ internal static class MemoryData {
           Thread.Sleep(20);
           view.ReadArray(0, bytes, 0, bytes.Length);
           request = Decode(bytes);
+          if (ownedTriggerDialog && textEndpoint == IntPtr.Zero && request.state == 0) {
+            textEndpoint = TriggerTextEndpoint(hwnd, textProperty, thread, pid);
+            if (textEndpoint != IntPtr.Zero) {
+              // The chooser became ready after the first delivery. Both routes use the
+              // same request and native Dispatch can claim its state only once.
+              IntPtr response;
+              SendMessageTimeout(textEndpoint, dispatch, new IntPtr(atom), IntPtr.Zero, 2, 3000, out response);
+            }
+          }
           if ((operation == 32 || operation == 35 || operation == 41 || operation == 51) && request.state == 1 && i >= 9)
             return new { status = "pending", token = request.token, retryMutation = false };
           if (operation == 24 && request.state == 1 && i >= 9)

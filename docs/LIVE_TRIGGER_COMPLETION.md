@@ -164,9 +164,18 @@ complete the goal.
    action lists while the archive bytes matched throughout. The subsequent
    Save opened Script Compile Errors and was unconfirmed. A separate
    attempt to read that trigger's activation state returned
-   `LIVE_TRIGGER_STATE_MENU_UNAVAILABLE` before any edit. Saving freshly
-   allocated keys, translating them before Save, and the library-local
-   Text and activation-state paths still require end-to-end verification.
+   `LIVE_TRIGGER_STATE_MENU_UNAVAILABLE` before any edit.
+   The native Text chooser now exposes its own request endpoint only while
+   the original Trigger frame owns that chooser and its exact operation token.
+   On 98745, creating and binding Text Message inside library `Live History
+   Income` allocated the previously absent `Param/Value/lib_1_B3C15C72`.
+   One Ctrl+Z and one Ctrl+Y verified both entries while the archive bytes
+   matched. The same key returned after redo. Original Save wrote the exact
+   English value to the same archive, and the generated Galaxy referenced
+   that key through `StringExternal`. Other English entries, the Russian
+   table, and all four Data files matched the original archive. Applying
+   secondary translations to unsaved keys and changing library-local
+   activation state still require end-to-end verification.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete
