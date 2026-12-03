@@ -16,6 +16,9 @@ complete the goal.
    enabled array controls are supported. Comprehensive use checking,
    arbitrary typed initializers and by-reference signatures beyond the
    exercised Record case remain open.
+   The 98745 editor created and named a native function inside an existing
+   library folder. Verification accepted the library's new `*` caption
+   after confirming the new declaration and the preserved original tree.
    The 98745 test created a Record variable and passed it to two custom
    actions. The native Use Reference option was off on one formal and on
    the other. Original Save generated a structref formal and the same

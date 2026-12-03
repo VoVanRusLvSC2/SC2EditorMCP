@@ -110,6 +110,28 @@ export function structuralTree(items: readonly TriggerTreeItem[]) {
   });
 }
 
+type StructuralRoot = ReturnType<typeof structuralTree>;
+
+/** Match only the owning library's original dirty marker and preserve the row identity. */
+export function changedLibraryCaption(before: StructuralRoot, after: StructuralRoot, path: unknown) {
+  if (typeof path !== "string") return;
+  const name = path.split("/", 1)[0];
+  const candidates = (rows: StructuralRoot) => rows.filter(row => row.parent === -1 &&
+    (row.text === name || row.text === name + "*"));
+  const old = candidates(before), current = candidates(after);
+  if (old.length === 1 && current.length === 1 && old[0].text === name && current[0].text === name + "*" &&
+      old[0].depth === current[0].depth && old[0].stateImage === current[0].stateImage) return name;
+}
+
+export function projectLibraryCaptions(rows: StructuralRoot, libraries: ReadonlySet<string>): StructuralRoot {
+  if (!libraries.size) return rows;
+  return rows.map(row => {
+    if (row.parent >= 0 || !row.text.endsWith("*")) return row;
+    const name = row.text.slice(0, -1);
+    return libraries.has(name) ? { ...row, text: name } : row;
+  });
+}
+
 /** Verify exactly one appended subtree at the original structural parent path. */
 export function verifyTriggerInsertion<T extends TriggerTreeItem>(
   before: readonly T[],

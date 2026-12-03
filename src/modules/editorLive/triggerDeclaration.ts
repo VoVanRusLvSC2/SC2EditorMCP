@@ -3,7 +3,7 @@ import * as z from "zod/v4";
 import type { EditorWindow } from "./desktop.js";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import { readTriggerTreePages } from "./triggerTreePages.js";
-import { structuralTree, type TriggerTreeItem } from "./triggerPaths.js";
+import { changedLibraryCaption, projectLibraryCaptions, structuralTree, type TriggerTreeItem } from "./triggerPaths.js";
 import { editParameterBinding, triggerStringMatches, triggerStringValue } from "./triggerBinding.js";
 
 const display = z
@@ -539,8 +539,10 @@ export async function setDeclaration(
         afterControl.checkState === undefined ||
         afterControl.checkState === (a.value ? 1 : 0));
     const afterTree = await readTriggerTreePages(c.desktop, c.window, 28);
-    const before = structuralTree(selected.tree.items),
-      after = structuralTree(afterTree.items);
+    const before = structuralTree(selected.tree.items);
+    const currentTree = structuralTree(afterTree.items);
+    const dirtyLibrary = changedLibraryCaption(before, currentTree, a.path);
+    const after = dirtyLibrary ? projectLibraryCaptions(currentTree, new Set([dirtyLibrary])) : currentTree;
     const index = selected.tree.items.findIndex((x) => x.handle === selected.item.handle);
     let preserved =
       before.length === after.length &&
@@ -631,10 +633,14 @@ export async function newDeclaration(
     );
     const added = matches.length === 1 ? matches[0] : undefined;
     const remainder = added ? after.items.filter((x) => x.handle !== added.handle) : after.items;
+    const originalTree = structuralTree(tree.items);
+    const currentTree = structuralTree(remainder);
+    const dirtyLibrary = changedLibraryCaption(originalTree, currentTree, a.path);
+    const verifiedTree = dirtyLibrary ? projectLibraryCaptions(currentTree, new Set([dirtyLibrary])) : currentTree;
     const verified =
       ack.nameSubmitted &&
       added &&
-      JSON.stringify(structuralTree(tree.items)) === JSON.stringify(structuralTree(remainder));
+      JSON.stringify(originalTree) === JSON.stringify(verifiedTree);
     return {
       status: verified ? (a.kind === "folder" ? "applied" : "needs_parameters") : "verification_failed",
       path: a.path + "/" + a.name,

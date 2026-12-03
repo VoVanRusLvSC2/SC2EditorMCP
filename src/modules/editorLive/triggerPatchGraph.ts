@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { triggerAncestors, triggerItemAtPath, triggerSectionLabel, verifyTriggerInsertion, type TriggerTreeItem } from "./triggerPaths.js";
+import { changedLibraryCaption, projectLibraryCaptions, triggerAncestors, triggerItemAtPath, triggerSectionLabel, verifyTriggerInsertion, type TriggerTreeItem } from "./triggerPaths.js";
 import { commands, section, type Step, type Args } from "./triggerPatchPlan.js";
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const graphRow = z.object({
@@ -15,22 +15,12 @@ export const graphSchema = z.object({
 });
 export type Graph = z.infer<typeof graphSchema>;
 export function changedOwnerDirtyRoot(before: Graph, after: Graph, path: unknown) {
-  if (typeof path !== "string") return;
-  const name = path.split("/", 1)[0];
-  const candidates = (graph: Graph) => graph.root.filter(row => row.parent === -1 &&
-    (row.text === name || row.text === name + "*"));
-  const old = candidates(before), current = candidates(after);
-  if (old.length === 1 && current.length === 1 && old[0].text === name && current[0].text === name + "*" &&
-      same(old[0], { ...current[0], text: name })) return name;
+  return changedLibraryCaption(before.root, after.root, path);
 }
 
 export function projectDirtyRoots(graph: Graph, roots: ReadonlySet<string>): Graph {
   if (!roots.size) return graph;
-  return { ...graph, root: graph.root.map(row => {
-    if (row.parent >= 0 || !row.text.endsWith("*")) return row;
-    const name = row.text.slice(0, -1);
-    return roots.has(name) ? { ...row, text: name } : row;
-  }) };
+  return { ...graph, root: projectLibraryCaptions(graph.root, roots) };
 }
 
 function sameOwnerRoot(before: Graph, after: Graph, path: unknown) {

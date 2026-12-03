@@ -26,10 +26,12 @@ function fixture(
     manual?: boolean;
     indeterminate?: boolean;
     stuckFlag?: boolean;
+    dirtyLibrary?: "owner" | "neighbor";
     initializer?: { type: "Integer" | "Real" | "Boolean"; text: string };
   } = {},
 ) {
   const rows = [
+    ...(options.dirtyLibrary === "neighbor" ? [row("9", "0", 0, "Other Library")] : []),
     row("1", "0", 0, "MAIN"),
     row("2", "1", 1, "Budget = 0 <Integer>"),
     row("3", "1", 1, "Other"),
@@ -105,6 +107,7 @@ function fixture(
         };
       if (args.field === "create") {
         rows.push(row("4", "1", 1, args.token + " = 0 <Integer>"));
+        if (options.dirtyLibrary) rows[0] = { ...rows[0], text: rows[0].text + "*" };
         revision++;
         if (options.lost) throw Error("lost acknowledgement");
         return { submitted: true, nameSubmitted: true };
@@ -295,6 +298,16 @@ test("new declarations retain all siblings; a lost creation reply never adds ano
     assert.equal(r.status, lost ? "unknown" : "needs_parameters");
     assert.equal(f.rows().length, 4);
     assert.equal(f.calls.filter((x) => x.op === 69 && x.args.field === "create").length, 1);
+  }
+});
+test("declaration creation verifies only the owning library's dirty caption", async () => {
+  for (const dirtyLibrary of ["owner", "neighbor"] as const) {
+    const f = fixture({ dirtyLibrary });
+    const created = await newDeclaration(f.c, {
+      ...target, path: "MAIN", kind: "variable", name: "Created", expectedTreeHash: "10",
+    });
+    assert.ok("nativeTreeVerified" in created);
+    assert.equal(created.nativeTreeVerified, dirtyLibrary === "owner");
   }
 });
 test("declaration creation rejects stale roots and name collisions before invoking New", async () => {
