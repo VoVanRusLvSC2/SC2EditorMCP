@@ -604,10 +604,12 @@ function argumentsOf(tokens: string[], tool = ""): Args {
   for (const token of tokens) {
     const at = token.indexOf("=");
     if (at < 1) throw new Error("AUTHOR_EXPECT_KEY_VALUE: " + token);
-    const key = token.slice(0, at),
+    const enteredKey = token.slice(0, at),
+      stringValue = enteredKey === "stringValue" && (tool === "live.trigger.bind" || tool === "live.trigger.declaration_set"),
+      key = stringValue ? "value" : enteredKey,
       value = token.slice(at + 1);
     let parsed: unknown;
-    if (((tool === "live.trigger.hint_set" || tool === "live.trigger.grammar_set") && key === "text") ||
+    if (stringValue || ((tool === "live.trigger.hint_set" || tool === "live.trigger.grammar_set") && key === "text") ||
         (tool === "live.trigger.custom_script_set" && key === "code")) {
       parsed = value;
     } else if (tool.startsWith("live.refresh.") && key === "sessionId" && value.startsWith("@")) {

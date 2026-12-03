@@ -4,7 +4,7 @@ import type { EditorWindow } from "./desktop.js";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import { readTriggerTreePages } from "./triggerTreePages.js";
 import { structuralTree, type TriggerTreeItem } from "./triggerPaths.js";
-import { editParameterBinding } from "./triggerBinding.js";
+import { editParameterBinding, triggerStringMatches, triggerStringValue } from "./triggerBinding.js";
 
 const display = z
   .string()
@@ -45,7 +45,7 @@ export const triggerDeclarationSetSchema = triggerDeclarationSchema
       "option",
     ]),
     option: display.optional(),
-    value: z.union([display, z.number().finite(), z.boolean()]),
+    value: z.union([triggerStringValue, z.number().finite(), z.boolean()]),
     dimension: z.number().int().min(1).max(4).default(1),
     allowTypeReset: z.boolean().default(false),
     allowShapeChange: z.boolean().default(false),
@@ -55,7 +55,7 @@ export const triggerDeclarationSetSchema = triggerDeclarationSchema
     const fail = (message: string) => c.addIssue({ code: "custom", message });
     if (
       (a.field === "type" || a.field === "subtype") &&
-      (typeof a.value !== "string" || !a.allowTypeReset)
+      (!display.safeParse(a.value).success || !a.allowTypeReset)
     )
       fail("Type changes require an exact native type and allowTypeReset=true.");
     if (
@@ -81,10 +81,6 @@ export const triggerDeclarationSetSchema = triggerDeclarationSchema
       !(typeof a.value === "number" && Number.isInteger(a.value) && a.value >= 1 && a.value <= 8192)
     )
       fail("Size must be 1..8192.");
-    if (a.field === "initial" && typeof a.value === "string")
-      fail(
-        "Use compatible numeric/Boolean values; arbitrary string initializers are not supported by this operation yet.",
-      );
   });
 export const triggerNewDeclarationSchema = target
   .extend({
@@ -424,8 +420,9 @@ export async function setDeclaration(
   if (selected.panel.fingerprint !== a.expectedDeclarationHash)
     throw Error("LIVE_TRIGGER_DECLARATION_CHANGED");
   const control = fieldControl(selected.panel, a.field, a.dimension);
+  const desired = typeof a.value === "string" && a.field !== "initial" ? a.value.trim() : a.value;
   if (!control.enabled) throw Error("LIVE_TRIGGER_DECLARATION_FIELD_DISABLED");
-  if (control.type === "ComboBox" && !control.options?.includes(String(a.value)))
+  if (control.type === "ComboBox" && !control.options?.includes(String(desired)))
     throw Error("LIVE_TRIGGER_DECLARATION_OPTION_NOT_FOUND");
   const mutating =
     a.field === "type" ||
@@ -447,8 +444,9 @@ export async function setDeclaration(
         ? control.checked
         : control.text;
   const matchesValue = (panel: Panel, actual: unknown) => {
-    if (a.field !== "initial") return String(actual) === String(a.value);
+    if (a.field !== "initial") return String(actual) === String(desired);
     const type = fieldControl(panel, "type").text;
+    if (typeof a.value === "string") return type === "String" && triggerStringMatches(actual, a.value);
     if (typeof a.value === "boolean") return type === "Boolean" && actual === (a.value ? "True" : "False");
     if (typeof a.value !== "number" || typeof actual !== "string") return false;
     if (type === "Integer") return /^[+-]?\d+$/.test(actual) && Number(actual) === a.value;
@@ -466,8 +464,6 @@ export async function setDeclaration(
   try {
     if (a.field === "initial" || (a.field === "size" && control.type === "Button")) {
       if (a.view === "return_type") throw Error("LIVE_TRIGGER_FUNCTION_VALUE_UNSUPPORTED");
-      const value =
-        typeof a.value === "number" || typeof a.value === "boolean" ? a.value : undefined;
       const result = await editParameterBinding({
         desktop: c.desktop,
         window: c.window,
@@ -478,7 +474,7 @@ export async function setDeclaration(
           arraySize: a.field === "size",
         },
         source: "value",
-        value,
+        value: a.value,
         guardArchive: c.guardArchive,
         pause: c.pause,
       });
@@ -488,7 +484,7 @@ export async function setDeclaration(
       await c.desktop.command(c.window, 69, {
         unit: selected.item.handle,
         field: a.field,
-        value: a.field === "option" ? a.option! : String(a.value),
+        value: a.field === "option" ? a.option! : String(desired),
         ...(a.field === "option" ? { token: String(a.value) } : {}),
         expected: selected.panel.fingerprint,
       });

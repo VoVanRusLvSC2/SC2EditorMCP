@@ -105,6 +105,13 @@ complete the goal.
    A Real and Boolean initializer patch verified the native displays `7.0`
    and `True`. Already-current `0.0` and `False` contributed zero entries.
    Both shortcuts verified four entries in the same open map.
+   A String initializer patch preserved Cyrillic, surrounding spaces and the
+   literal `007`. Repeating empty and already-current strings contributed
+   zero entries. Both shortcuts verified three entries.
+   A separate GUI call accepted two String arguments in sequence. Both
+   shortcuts verified two native parameter entries. Original same-file Save
+   emitted the quoted Cyrillic argument with its surrounding spaces and kept
+   all four archived Data files byte-identical.
    A separate patch switched a global variable to Game Link, selected its
    Accumulator subtype and added a Wait. Both shortcuts verified three entries.
    A function patch changed Use Reference, the parameter default flag and its

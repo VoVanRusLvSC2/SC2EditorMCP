@@ -28,6 +28,12 @@ instead supply the same lines as `script`. Lines omit archive/windowId and all
 use the existing compact command lexer. No script is evaluated as JavaScript,
 Galaxy, shell code or Custom Script.
 
+For a native String argument or initializer, pass a string as `value` in an
+MCP tool call. In a compact `bind` or `declaration_set` line, use
+`stringValue="  007  "` to preserve digits and surrounding spaces. The original
+String dialog accepts one line. The adapter sends up to 127 UTF-16 code units
+through its native value field.
+
 The first bind in the example assumes parameter container 2 and its first
 argument have already been inspected. Child selectors retain the existing
 one-based `groupPath` and `parameterPath` semantics. An append can declare
@@ -121,7 +127,7 @@ single Paste Elements entry, `new_declaration` for supported root declaration ki
 the Array flag, native parameter options and defaults, and function return
 types, `declaration_rename`, `declaration_delete`, `hint_set`, `grammar_set`,
 `custom_script_set`, `state_set`, and `bind` for presets,
-numeric and Boolean literals, variables, parameters and function calls using
+numeric, Boolean and String literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
 Already-current values contribute zero history entries.

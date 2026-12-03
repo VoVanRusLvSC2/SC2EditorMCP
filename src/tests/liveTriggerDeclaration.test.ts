@@ -177,7 +177,8 @@ test("declaration type/array edits require explicit reset acknowledgement and va
     { field: "dimensions", value: 5, allowShapeChange: true },
     { field: "size", value: 0, allowShapeChange: true },
     { field: "constant", value: "true" },
-    { field: "initial", value: "raw script" },
+    { field: "initial", value: "multiple\nlines" },
+    { field: "initial", value: "x".repeat(128) },
   ])
     assert.equal(triggerDeclarationSetSchema.safeParse({ ...base, ...edit }).success, false);
   assert.equal(
@@ -326,6 +327,12 @@ test("compact commands route declaration reads and writes without raw JSON", () 
   );
   assert.equal(toggle.args.expectedStateHash, "123");
   assert.equal(toggle.args.value, false);
+  const [string] = compileAuthorScript(
+    'live trigger.declaration_set archive=A.SC2Map windowId=1 path=MAIN/Label field=initial stringValue="  007  " expectedDeclarationHash=20',
+    "stage",
+  );
+  assert.equal(string.args.value, "  007  ");
+  assert.equal(triggerDeclarationSetSchema.parse(string.args).value, "  007  ");
 });
 
 function scopedFixture(kind: "local" | "parameter", collateral = false) {

@@ -1566,6 +1566,32 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
   if (mode == L"trigger.choice" && (b->operation == 59 || b->operation == 58) &&
       std::wstring(b->field) == L"binding_value") {
     const auto type = Text(Control(dialog, 15, L"ComboBox"));
+    if (type == L"String") {
+      HWND literal = TriggerSourceButton(dialog, L"value"), edit = Control(dialog, 100, L"Edit"),
+           accept = GetDlgItem(dialog, 11);
+      const auto requested = std::wstring(b->value);
+      if (Text(dialog) != L"String" || !literal || SendMessageW(literal, BM_GETCHECK, 0, 0) != BST_CHECKED ||
+          !edit || !IsWindowVisible(edit) || !IsWindowEnabled(edit) || !accept || Clean(Text(accept)) != L"OK" ||
+          std::any_of(requested.begin(), requested.end(), [](wchar_t ch) { return ch < 32 || ch == 127; })) {
+        Fail(b, L"LIVE_TRIGGER_STRING_VALUE_UNAVAILABLE"); return;
+      }
+      if (b->operation == 59) {
+        if (!SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(requested.c_str()))) {
+          Fail(b, L"LIVE_TRIGGER_STRING_VALUE_UNCONFIRMED"); return;
+        }
+        SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(100, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
+      }
+      if (Text(edit) != requested || !IsWindowEnabled(accept)) {
+        Fail(b, L"LIVE_TRIGGER_STRING_VALUE_UNCONFIRMED"); return;
+      }
+      if (b->operation == 59) {
+        componentDialog.initial = ComponentDialogFingerprint(dialog);
+        Result(b, L"{\"optionsSet\":true,\"fingerprint\":" + Quote(componentDialog.initial) + L",\"mapMutation\":false}");
+        return;
+      }
+      PostMessageW(accept, BM_CLICK, 0, 0);
+      Result(b, L"{\"submitted\":true,\"retryMutation\":false}"); return;
+    }
     if (type == L"Boolean") {
       HWND literal = TriggerSourceButton(dialog, L"value"), check = Control(dialog, 84, L"Button"), accept = GetDlgItem(dialog, 11);
       const auto value = std::wstring(b->value);

@@ -3,13 +3,17 @@ import * as z from "zod/v4";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
 
+export const triggerStringValue = z.string().max(127).refine(value => !/[\x00-\x1f\x7f]/.test(value),
+  "Use a single-line native String value");
+export const triggerStringMatches = (label: unknown, value: string) => label === `"${value}"`;
+
 interface BindingCommon {
   desktop: MemoryDesktop;
   window: EditorWindow;
   source: "variable" | "function" | "preset" | "value" | "parameter";
   name?: string;
   origin?: string;
-  value?: number | boolean;
+  value?: number | boolean | string;
   type?: string;
   listOnly?: boolean;
   offset?: number;
@@ -118,6 +122,8 @@ export async function editParameterBinding(c: BindingRequest) {
     if (c.type) await set("type", c.type);
     if (!arraySize) await set("source", c.source);
     const nativeType = dialog.controls?.find((x) => x.id === 15 && x.type === "ComboBox")?.text;
+    if (c.source === "value" && !arraySize && (typeof c.value === "string") !== (nativeType === "String"))
+      throw Error("LIVE_TRIGGER_BINDING_STRING_TYPE_MISMATCH");
     if (c.listOnly) {
       if (c.source === "value") throw Error("LIVE_TRIGGER_BINDING_CATALOG_SOURCE_REQUIRED");
       const choices = z

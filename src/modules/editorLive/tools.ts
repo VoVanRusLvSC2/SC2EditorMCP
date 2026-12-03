@@ -359,7 +359,7 @@ export function registerEditorLiveTools(
     "live.trigger.declaration_set",
     {
       description:
-        "Change an existing GUI declaration through original controls. Supply fresh expectedDeclarationHash, field/value and the declaration view. Local, parameter, preset_value and record_field also require member and its owner path. Type/subtype changes require allowTypeReset=true; array/dimensions/size require allowShapeChange=true. dimension=1..4 selects a native array bound. initial supports numeric/Boolean values; default_enabled controls the native default for a parameter or preset value; field=option requires an exact native option label and Boolean value. Option readback does not certify generated reference semantics. Type/shape/constant/default flag edits return needs_validation: inspect uses and compile before Save. Unknown outcomes never replay; no Save/copy/reopen.",
+        "Change an existing GUI declaration through original controls. Supply fresh expectedDeclarationHash, field/value and the declaration view. Local, parameter, preset_value and record_field also require member and its owner path. Type/subtype changes require allowTypeReset=true; array/dimensions/size require allowShapeChange=true. dimension=1..4 selects a native array bound. initial supports numeric, Boolean and single-line String values. default_enabled controls the native default for a parameter or preset value; field=option requires an exact native option label and Boolean value. Option readback does not certify generated reference semantics. Type/shape/constant/default flag edits return needs_validation: inspect uses and compile before Save. Unknown outcomes never replay; no Save/copy/reopen.",
       inputSchema: triggerDeclarationSetSchema,
     },
     async (a) => result(await live.triggers.declarationSet(a)),
@@ -424,7 +424,7 @@ export function registerEditorLiveTools(
     "live.trigger.bind",
     {
       description:
-        "Replace an existing GUI parameter source with a compatible variable, parameter, function, preset, numeric or Boolean literal through the original Editor. Preserve groupPath/parameterPath and both fresh fingerprints. Use source and exact name/origin from binding_options, or source=value with value. Functions return needs_parameters: configure their native children. Optional type changes only an enabled original type chooser and requires allowTypeReset=true; dependent parameters may reset and must be reviewed. No Custom Script, Save, copy or reopen; uncertain commits never replay.",
+        "Replace an existing GUI parameter source with a compatible variable, parameter, function, preset or numeric, Boolean or String literal through the original Editor. Preserve groupPath/parameterPath and both fresh fingerprints. Use source and exact name/origin from binding_options, or source=value with value. String values use one line up to 127 UTF-16 code units. Functions return needs_parameters: configure their native children. Optional type changes only an enabled original type chooser and requires allowTypeReset=true; dependent parameters may reset and must be reviewed. No Custom Script, Save, copy or reopen; uncertain commits never replay.",
       inputSchema: triggerBindSchema,
     },
     async (a) => result(await live.triggers.bind(a)),

@@ -16,7 +16,7 @@ import { nativeGuiProfile } from "../trigger/nativeProfile.js";
 import { directoryManifest } from "../../archive/archiveAdapter.js";
 import { configureLiveWait, configureLivePeriodic } from "./triggerWait.js";
 import { editLiteralNumber } from "./triggerNumber.js";
-import { editParameterBinding } from "./triggerBinding.js";
+import { editParameterBinding, triggerStringMatches, triggerStringValue } from "./triggerBinding.js";
 import {
   createTriggerMember,
   listTriggerMembers,
@@ -392,7 +392,7 @@ export const triggerBindSchema = triggerParametersSchema
     expectedParameterHash: z.string().regex(/^\d+$/),
     name: bindingDisplayName.optional(),
     origin: bindingDisplayName.optional(),
-    value: z.union([z.number().finite().min(-2147483648).max(2147483647), z.boolean()]).optional(),
+    value: z.union([z.number().finite().min(-2147483648).max(2147483647), z.boolean(), triggerStringValue]).optional(),
     allowTypeReset: z.literal(true).optional(),
   })
   .strict()
@@ -1838,6 +1838,8 @@ export class LiveTriggers {
             (!!literal &&
               (typeof args.value === "boolean"
                 ? result.nativeType === "Boolean" && literal === (args.value ? "True" : "False")
+                : typeof args.value === "string"
+                  ? result.nativeType === "String" && triggerStringMatches(literal, args.value)
                 : /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(literal) && Number(literal) === args.value) &&
               !afterParams.items.some((row) => row.parent === verified.bound?.handle));
           const accepted = verified.verified && preserved && literalVerified;
