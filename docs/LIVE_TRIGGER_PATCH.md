@@ -177,6 +177,27 @@ unit by its type, numeric owner, and displayed two-decimal position. Use
 `placedName` for a named unit. The original picker verifies both the selected
 placement row and the uniqueness of its parameter caption.
 
+An existing map trigger can pass a named trigger to a custom action with a
+`Trigger` parameter. This patch expects an existing global trigger `MAIN/Start`
+and an existing trigger `Next Wave` visible from it. Check the action picker's
+origin when the caller belongs to a library.
+
+```text
+live trigger.patch archive=Current.SC2Map windowId=123 path=MAIN/Start groupHistory=true <<EDITS
+new_declaration path=MAIN kind=action_definition name=InvokeNext
+member_create path=MAIN/InvokeNext kind=parameter name=Callback
+declaration_set path=MAIN/InvokeNext view=parameter member=Callback field=type value=Trigger allowTypeReset=true
+declaration_set path=MAIN/InvokeNext view=parameter member=Callback field=default_enabled value=false
+append_action path=MAIN/InvokeNext action=builtin_default actionName="Run Trigger" useDefaults=true as=Execute
+bind path=MAIN/InvokeNext itemIndex=@Execute parameterIndex=1 source=parameter name=Callback
+append_action action=definition_default actionName=InvokeNext origin=Global useDefaults=true as=Call
+set_trigger itemIndex=@Call parameterIndex=1 triggerName="Next Wave"
+EDITS
+```
+
+On 98745 each shortcut verified ten native entries for this pattern. The
+original Save generated a typed callback and the original game executed it.
+
 Grouped declaration edits verify the original controls before and after each
 native history move. The document tree's variable caption may still
 display a cached value while the declaration panel already shows the restored
