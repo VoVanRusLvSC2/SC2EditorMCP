@@ -1,7 +1,7 @@
 import { renderReferenceScheme, type ReferenceSchemeInput } from "./referenceScheme.js";
 import { renderTacticalScheme, renderTacticalSurvey, type ArchitectureBrief, type TacticalSchemeInput, type TacticalStyle } from "./tacticalScheme.js";
 import { facilitySides, partitionSpans } from "./facility.js";
-import { dominantMaterial } from "./linkedDecor.js";
+import { architectureTerrainObjects, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { promises as fs } from "node:fs";
@@ -168,7 +168,7 @@ export class WorldWorkspace {
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, volcanicRims, objectivePad, redstoneTalus, redstoneWaysides, redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards, redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, reliefSelection, jungleSites } =
+    const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, volcanicRims, objectivePad, redstoneTalus, redstoneWaysides, redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards, redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, reliefSelection, jungleSites, portUnits } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const terrainState = parseState(files);
     const { heights, visibility } = terrainState;
@@ -252,7 +252,9 @@ export class WorldWorkspace {
     const architectureLayers = architecture ? {
       playable: spec.playableBounds,
       brief,
-      materialCells: grid(width, height, (x, y) => dominantMaterial(terrainState, x + .5, y + .5) ?? ""),
+      ...sampleArchitectureSurface(terrainState),
+      ...sampleArchitectureWater(terrainState),
+      ...sampleArchitectureCliffs(terrainState),
       zones: layout.zones.map(zone => {
         const feature = features.find(row => row.title.split(" / ")[0] === zone.id);
         return { id: zone.id, title: zone.id.replace(/([a-z])([A-Z])/g, "$1 $2").slice(0, 64),
@@ -304,12 +306,20 @@ export class WorldWorkspace {
         return { center: [plot.center.x, plot.center.y], radius: plot.radius,
           ...(bed.type === "polygon" ? { outline: bed.points.map(({ x, y }) => [x, y]) } : {}) };
       }) } : {}),
-      ...(defense ? { placements: defense.bases.flatMap(base => [
+      ...(architecture || defense ? { placements: [
+        ...(defense?.bases ?? []).flatMap(base => [
         { kind: "Unit", id: base.townHall, ...base.center },
         ...base.minerals.map(point => ({ kind: "Unit", id: "MineralField", ...point })),
         ...base.support.map(({ id, position }) => ({ kind: "Unit", id, ...position })),
         ...(base.garrison ?? []).map(({ id, position }) => ({ kind: "Unit", id, ...position })),
-      ]) } : {}),
+        ]),
+        ...(architecture ? [
+          ...(portUnits ?? placePortGarrisons(spec, layout, terrainState)).map(unit => ({
+            kind: "Unit", id: unit.catalogId, x: unit.x, y: unit.y, owner: unit.owner,
+          })),
+          ...architectureTerrainObjects(terrainState),
+        ] : []),
+      ] } : {}),
       roads: Object.fromEntries([
         ...layout.routes.map((route, i) => [route.from + "-" + route.to + "-" + i, route.points.map(p => [p.x, p.y])]),
         ...(layout.railways ?? []).map(rail => [rail.id, rail.knots.map(p => [p.x, p.y])]),

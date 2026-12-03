@@ -103,6 +103,54 @@ and its JSON cover the entire map in 5×5 blocks, including partial edge
 blocks, with terrain levels, materials and relationships to routes and zones.
 Keep the editable survey beside both views.
 
+The detailed plan shows a material swatch for each map cell. A color
+represents the dominant texture at that cell's center. The mixture uses
+the sum of saved mask weights from all 8×8 texels per cell and keeps the
+count of texels shared by several textures. Block entries include indexed
+objects with catalog IDs, owners and placement centers. Zone entries link
+to their blocks and summarize the material and object counts. An archive
+survey can populate the same fields from saved placements, including native
+terrain objects. The viewer identifies known terrain-object masks that cover
+the selected block. A skeleton reports the placements resolved during planning.
+
+Select a block to see its material mosaic at its coordinates on the map.
+The coverage toggle colors the entire plan and displays the material key.
+When the survey supplies material cells, the export also includes
+`Materials.png`, which overlays those cells on the detailed plan. Optional
+`coverageMarkers` entries with `at: [x, y]` and `title` label up to four
+blocks on that image.
+
+The atlas groups the detailed plan into 25×25 sectors aligned to the
+southwest origin, including partial sectors at the edges. Each sector records
+the role and area of its zones, texture weights, placements grouped by
+catalog ID and owner, tier areas, slope classes, ramp IDs, and route segments.
+Use the sector inspector or switch to 5×5 for placement centers. Numbered
+routes include the axis coordinates, length, elevation profile, and the
+planned corridor bounds when the input supplies its width.
+
+`Sectors-25x25.png` marks units and buildings by owner. `Relief.png`
+shows 8–22° slopes, slopes of 22° or more, and cells crossed by a native
+tier boundary.
+Numbered upper landings are four-connected same-tier surfaces of at least
+nine cells above the lowest positive dry playable tier. The inventory counts
+these separately from cliff cells and ramps. When the flat native water
+table and local catalog state are available, the water layer shows painted
+cell centers below the default plane. Painted cells without a resolved
+plane are shown separately.
+
+The optional `cliffTiles` survey layer retains the native 2×2 tile origin,
+cliff set ID, flags and variant. The sector and block inspectors list the
+set, cliff and ramp tile counts, and the range of measured height differences
+across the cliff tiles. The sector image and viewer color the cliff sets
+separately. These type counts and height differences complement the
+geometric tier boundary and raised-platform measurements.
+
+An agent can read `Concept.json` for the mission goal, `Grid-5x5.json` for
+the per-zone and per-block plan, `Atlas.json` for the sector and route
+measurements, and `Survey.json` for terrain vertices,
+route axes and placement coordinates. Keep the world spec with the survey
+to rebuild an authored layout using the same generator.
+
 The installed Nova Covert Ops visual references can be located through CASC.
 Search `ui_nova_storymode_briefing_01_map.dds` and
 `ui_nova_storymode_briefing_06_map_quadrant_01.dds` under

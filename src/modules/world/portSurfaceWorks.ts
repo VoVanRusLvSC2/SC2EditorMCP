@@ -28,7 +28,7 @@ export const portSurfaceWorksSchema = z.array(z.object({
 
 export type PortSurfaceWork = z.infer<typeof portSurfaceWorksSchema>[number];
 
-export function portSurfaceFootprint({ center: { x, y } }: PortSurfaceWork): Extract<TerrainArea, { type: "rectangle" }> {
+export function portSurfaceFootprint({ center: { x, y } }: Pick<PortSurfaceWork, "center">): Extract<TerrainArea, { type: "rectangle" }> {
   return { type: "rectangle", minX: x - 4, minY: y - 4, maxX: x + 4, maxY: y + 4 };
 }
 

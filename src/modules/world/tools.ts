@@ -53,7 +53,7 @@ export function registerWorldTools(
   server.registerTool(
     "world.tactical_scheme",
     {
-      description: "Render a top-down briefing from a version-1 terrain survey JSON. Set style=architecture to show the five-cell grid, route widths, walls, ramps and playable bounds. Writes a PNG and source hash receipt.",
+      description: "Render a top-down briefing from a version-1 terrain survey JSON. Architecture style shows 25-cell sectors and 5-cell blocks, measured routes, placements, slopes, raised landings and available water data. Writes map plates, an interactive viewer and a source hash receipt.",
       inputSchema: tacticalSchemeInput,
     },
     (a) => response(world.tacticalScheme(a)),

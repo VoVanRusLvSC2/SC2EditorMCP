@@ -3,7 +3,9 @@ import { StyleCatalog } from "../placement/styleCatalog.js";
 
 const roles = ["ground", "trail", "rock", "vegetation", "floor", "trim"] as const;
 type Role = (typeof roles)[number];
-interface TextureNote {
+export interface TextureNote {
+  labelRu?: string;
+  typeRu?: string;
   description: string;
   use: string;
   roles: Role[];
