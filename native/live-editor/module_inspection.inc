@@ -283,6 +283,7 @@ static void TriggerDefinitionText(LiveDataRequest *request, HWND root) {
   Result(request, grouped ? L"{\"status\":\"submitted\",\"retryMutation\":false,\"nativeHistoryUnchanged\":true}" :
                             L"{\"status\":\"submitted\",\"retryMutation\":false}");
 }
+#include "trigger_script.inc"
 static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   if (b->operation == 68) {
     TriggerGraphTransfer(b, root);
@@ -294,6 +295,11 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   const std::wstring field = b->field;
+  if ((b->operation == 50 && (field == L"trigger_script_read" || field == L"trigger_script_mode_read")) ||
+      (b->operation == 69 && (field == L"trigger_script_set" || field == L"trigger_script_mode"))) {
+    TriggerScriptField(b, root);
+    return;
+  }
   if ((b->operation == 50 && (field == L"trigger_hint_read" || field == L"trigger_grammar_read")) ||
       (b->operation == 69 && (field == L"trigger_hint_set" || field == L"trigger_grammar_mode" || field == L"trigger_grammar_text"))) {
     TriggerDefinitionText(b, root);

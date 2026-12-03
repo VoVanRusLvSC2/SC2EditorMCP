@@ -39,6 +39,12 @@ complete the goal.
    for direct editing. On 98745, the native New Event command was unavailable
    in the custom Event definition's Actions group. The live library authoring
    path has a separate runtime registration acceptance test.
+   `live.trigger.custom_script` reads the original definition pane.
+   `live.trigger.custom_script_set` changes Galaxy source and its native
+   implementation flag. On 98745, an original same-file Save embedded a
+   multi-line custom action with Cyrillic text in its existing caller and
+   retained all four Data files. Direct custom event registration still needs
+   a separate scoped compilation test.
 3. **Text and localization:** names, descriptions, grammar and localized text
    references without lost keys or locales. `live.trigger.hint` and
    `live.trigger.hint_set` read, clear and replace a single-line Hint Text value

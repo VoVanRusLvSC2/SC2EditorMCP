@@ -42,6 +42,8 @@ import {
   triggerHintSetSchema,
   triggerGrammarSchema,
   triggerGrammarSetSchema,
+  triggerCustomScriptSchema,
+  triggerCustomScriptSetSchema,
   triggerPrepareSchema,
   triggerCreateSchema,
   triggerVerifySchema,
@@ -208,6 +210,23 @@ export function registerEditorLiveTools(
       inputSchema: triggerGrammarSetSchema,
     },
     async (a) => result(await live.triggers.grammarSet(a)),
+  );
+  server.registerTool(
+    "live.trigger.custom_script",
+    {
+      description: "Read the Galaxy source and Custom Script setting of one definition in the open Trigger Editor. Returns the guarded scriptFingerprint and reports a pending native text buffer.",
+      inputSchema: triggerCustomScriptSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.triggers.customScript(a)),
+  );
+  server.registerTool(
+    "live.trigger.custom_script_set",
+    {
+      description: "Update the original definition's Galaxy code, Custom Script flag or both in the current Trigger Editor. Provide expectedScriptHash from live.trigger.custom_script. The enabled flag chooses the custom implementation in place of its GUI actions. Returns needs_validation for native compilation. Save is separate.",
+      inputSchema: triggerCustomScriptSetSchema,
+    },
+    async (a) => result(await live.triggers.customScriptSet(a)),
   );
   server.registerTool(
     "live.trigger.append_action",

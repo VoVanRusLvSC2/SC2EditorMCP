@@ -29,6 +29,7 @@ try {
     "lighting_current.inc",
     "import_dialog.inc",
     "module_inspection.inc",
+    "trigger_script.inc",
     "trigger_graph.inc",
     "trigger_declaration.inc",
     "data_xml.inc",

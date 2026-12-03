@@ -53,6 +53,12 @@ the definition and the actual argument value in callers. The read tool returns
 the original source and rendered tree label. Read the grammar before each edit
 and Save through the current document when ready.
 
+`live.trigger.custom_script` reads Galaxy source and the implementation flag
+from one original definition. Pass its `scriptFingerprint` as
+`expectedScriptHash` to `live.trigger.custom_script_set` with `code`, `enabled`
+or both. Custom implementations require native compilation. The original
+GUI actions remain available when the Custom Script flag is cleared.
+
 `declaration_delete` checks the original View Usage list with State All before
 clearing a leaf in the document tree. A reported caller yields `in_use` with
 its details. A confirmed removal retains `needs_validation` for references

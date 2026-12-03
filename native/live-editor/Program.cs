@@ -51,7 +51,7 @@ internal static partial class LiveEditor {
   }
   private static bool TriggerTextWriteRequest(string[] args) {
     return args.Length==12&&args[0]=="memory-command"&&args[5]=="69"&&
-        (args[7]=="trigger_hint_set"||args[7]=="trigger_grammar_mode"||args[7]=="trigger_grammar_text");
+        MemoryData.TriggerTextWriteField(args[7]);
   }
   private static object Run(string[] args) {
     if(args.Length==2&&args[0]=="window")return Read(new IntPtr(Int64.Parse(args[1])));
@@ -134,9 +134,9 @@ internal static partial class LiveEditor {
                             args[7]=="data.ability_add"||args[7]=="data.actor_add"))||
           (operation>=52&&operation<=54)||operation==58||operation==59);
       bool currentEditor=regionalTerrain||lighting||regionCreate||((currentPlacement||currentTrigger||currentData||currentUi||currentFiles||currentSettings||currentDataAdd)&&PortableRefreshEditor(w));
-      if(operation==69&&(args[7]=="trigger_hint_set"||args[7]=="trigger_grammar_mode"||args[7]=="trigger_grammar_text")&&
-         (!TriggerTextWriteRequest(args)||!currentEditor))
-        throw new Exception(args[7]=="trigger_hint_set"?"LIVE_TRIGGER_HINT_BUILD_UNSUPPORTED":"LIVE_TRIGGER_GRAMMAR_BUILD_UNSUPPORTED");
+      if(operation==69&&MemoryData.TriggerTextWriteField(args[7])&&(!TriggerTextWriteRequest(args)||!currentEditor))
+        throw new Exception(args[7]=="trigger_hint_set"?"LIVE_TRIGGER_HINT_BUILD_UNSUPPORTED":
+            args[7].StartsWith("trigger_grammar_")?"LIVE_TRIGGER_GRAMMAR_BUILD_UNSUPPORTED":"LIVE_TRIGGER_SCRIPT_BUILD_UNSUPPORTED");
       return args.Length==5?MemoryData.Inspect(hwnd):MemoryData.Call(hwnd,operation,args[6],args[7],args[8],args[9],args[10],currentEditor,args.Length==12?args[11]:"");
     }
     if (args.Length == 1 && args[0] == "list") {

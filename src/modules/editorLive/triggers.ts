@@ -158,6 +158,14 @@ export const triggerGrammarSetSchema = z.discriminatedUnion("useDefault", [
 const nativeTriggerGrammar = z.object({
   text: z.string(), nativeLabel: z.string(), grammarFingerprint: z.string().regex(/^\d+$/), useDefault: z.boolean(),
 });
+export const triggerCustomScriptSchema = triggerHintSchema;
+export const triggerCustomScriptSetSchema = triggerCustomScriptSchema.extend({
+  expectedScriptHash: z.string().regex(/^\d+:\d+$/),
+  code: z.string().max(8192).refine((value) => !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value), "Use Galaxy source text").optional(),
+  enabled: z.boolean().optional(),
+}).strict().refine((value) => value.code !== undefined || value.enabled !== undefined, "Supply code, enabled or both");
+const nativeScriptMode = z.object({ enabled: z.boolean(), fingerprint: z.string().regex(/^\d+$/) });
+const nativeScriptCode = z.object({ code: z.string().max(8192), fingerprint: z.string().regex(/^\d+$/), modified: z.boolean() });
 const nativeTriggerHint = z.object({
   text: z.string(), nativeLabel: z.string(), hintFingerprint: z.string().regex(/^\d+$/),
 });
@@ -547,6 +555,8 @@ export class LiveTriggers {
         "live.trigger.hint_set",
         "live.trigger.grammar",
         "live.trigger.grammar_set",
+        "live.trigger.custom_script",
+        "live.trigger.custom_script_set",
         "live.trigger.rename",
         "live.trigger.append_action",
         "live.trigger.details",
@@ -1344,11 +1354,13 @@ export class LiveTriggers {
       }
     });
   }
-  private async definitionText(window: EditorWindow, path: string, field: "Hint Text" | "Grammar Text") {
+  private async definitionField(window: EditorWindow, path: string, field: "Hint Text" | "Grammar Text" | "Options" | "Custom Script Code") {
     const selection = await this.selectTrigger(window, path, null);
-    const rows = selection.detail.items.filter((item) => item.depth === 1 && item.text.startsWith(field + ":"));
+    const rows = selection.detail.items.filter((item) => item.depth === 1 &&
+      (field === "Custom Script Code" ? item.text === field : item.text.startsWith(field + ":")));
     if (rows.length !== 1)
-      throw Error(field === "Hint Text" ? "LIVE_TRIGGER_HINT_REQUIRED" : "LIVE_TRIGGER_GRAMMAR_REQUIRED");
+      throw Error(field === "Hint Text" ? "LIVE_TRIGGER_HINT_REQUIRED" : field === "Grammar Text" ?
+        "LIVE_TRIGGER_GRAMMAR_REQUIRED" : "LIVE_TRIGGER_SCRIPT_REQUIRED");
     const row = rows[0];
     z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
       unit: "134", field: row.handle, expected: selection.detail.fingerprint,
@@ -1358,7 +1370,7 @@ export class LiveTriggers {
     return { selection, row, identity, expected };
   }
   private async nativeHint(window: EditorWindow, path: string) {
-    const pane = await this.definitionText(window, path, "Hint Text");
+    const pane = await this.definitionField(window, path, "Hint Text");
     const hint = nativeTriggerHint.parse(await this.desktop.command(window, 50, {
       ...pane.identity, field: "trigger_hint_read", expected: pane.expected,
     }));
@@ -1366,7 +1378,7 @@ export class LiveTriggers {
     return { ...pane, hint };
   }
   private async nativeGrammar(window: EditorWindow, path: string) {
-    const pane = await this.definitionText(window, path, "Grammar Text");
+    const pane = await this.definitionField(window, path, "Grammar Text");
     const grammar = nativeTriggerGrammar.parse(await this.desktop.command(window, 50, {
       ...pane.identity, field: "trigger_grammar_read", expected: pane.expected,
     }));
@@ -1491,6 +1503,82 @@ export class LiveTriggers {
         };
       } catch (error) {
         return { ...base, status: "unknown", error: String(error), recovery: "Read the same grammar before any further edit." };
+      }
+    });
+  }
+  private async readScriptMode(window: EditorWindow, path: string) {
+    const pane = await this.definitionField(window, path, "Options");
+    const mode = nativeScriptMode.parse(await this.desktop.command(window, 50, {
+      ...pane.identity, field: "trigger_script_mode_read", expected: pane.expected,
+    }));
+    return { ...pane, mode };
+  }
+  private async readScriptCode(window: EditorWindow, path: string) {
+    const pane = await this.definitionField(window, path, "Custom Script Code");
+    const script = nativeScriptCode.parse(await this.desktop.command(window, 50, {
+      ...pane.identity, field: "trigger_script_read", expected: pane.expected,
+    }));
+    return { ...pane, script };
+  }
+  private async readScript(window: EditorWindow, path: string) {
+    const { mode } = await this.readScriptMode(window, path);
+    const pane = await this.readScriptCode(window, path);
+    return { ...pane, enabled: mode.enabled, scriptFingerprint: mode.fingerprint + ":" + pane.script.fingerprint };
+  }
+  customScript(input: z.input<typeof triggerCustomScriptSchema>) {
+    const args = triggerCustomScriptSchema.parse(input);
+    return this.declarationOperation(args, async (context) => {
+      const current = await this.readScript(context.window, args.path);
+      await context.guardArchive();
+      return { path: args.path, code: current.script.code, enabled: current.enabled,
+        scriptFingerprint: current.scriptFingerprint, pendingNativeBuffer: current.script.modified, mapMutation: false as const };
+    });
+  }
+  customScriptSet(input: z.input<typeof triggerCustomScriptSetSchema>) {
+    const args = triggerCustomScriptSetSchema.parse(input);
+    return this.declarationOperation(args, async (context) => {
+      const before = await this.readScript(context.window, args.path);
+      if (before.scriptFingerprint !== args.expectedScriptHash) throw Error("LIVE_TRIGGER_SCRIPT_CHANGED");
+      const code = args.code ?? before.script.code;
+      const enabled = args.enabled ?? before.enabled;
+      const codeChanged = code !== before.script.code, modeChanged = enabled !== before.enabled;
+      const base = { path: args.path, saved: false, retryMutation: false };
+      await context.guardArchive();
+      if (!codeChanged && !modeChanged)
+        return { ...base, status: "unchanged", code, enabled, scriptFingerprint: before.scriptFingerprint, mapMutation: false };
+      if (before.script.modified) throw Error("LIVE_TRIGGER_SCRIPT_MANUAL_BUFFER");
+      try {
+        if (codeChanged) {
+          z.object({ status: z.literal("submitted"), originalDocumentDirty: z.literal(true) }).parse(
+            await this.desktop.command(await context.currentWindow(), 69, {
+              ...before.identity, field: "trigger_script_set", expected: before.script.fingerprint, payload: code,
+            }),
+          );
+        }
+        if (modeChanged) {
+          const window = await context.currentWindow();
+          const current = await this.readScriptMode(window, args.path);
+          if (current.mode.enabled !== before.enabled) throw Error("LIVE_TRIGGER_SCRIPT_MODE_CHANGED");
+          z.object({ status: z.literal("submitted") }).parse(await this.desktop.command(window, 69, {
+            ...current.identity, field: "trigger_script_mode", expected: current.mode.fingerprint, payload: enabled ? "1" : "0",
+          }));
+        }
+        const after = await this.readScript(await context.currentWindow(), args.path);
+        await context.guardArchive();
+        const metadata = (state: typeof before) => state.selection.detail.items.filter((row) =>
+          row.depth === 1 && !row.text.startsWith("Options:") && !["Local Variables", "Actions"].includes(row.text))
+          .map((row) => row.text);
+        const structure = (state: typeof before) => structuralTree(state.selection.detail.items);
+        const verified = after.enabled === enabled && after.script.code === code && !after.script.modified &&
+          JSON.stringify(structuralTree(before.selection.left.items)) === JSON.stringify(structuralTree(after.selection.left.items)) &&
+          (modeChanged ? JSON.stringify(metadata(before)) === JSON.stringify(metadata(after)) :
+            JSON.stringify(structure(before)) === JSON.stringify(structure(after)));
+        return { ...base, status: verified ? "needs_validation" : "verification_failed",
+          nativeScriptVerified: verified, code: after.script.code, enabled: after.enabled,
+          scriptFingerprint: after.scriptFingerprint, compilationRequired: true };
+      } catch (error) {
+        return { ...base, status: "unknown", error: String(error),
+          recovery: "Read the same custom script and current editor state before making another edit." };
       }
     });
   }

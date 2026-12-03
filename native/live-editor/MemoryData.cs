@@ -11,6 +11,10 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 internal static class MemoryData {
+  internal static bool TriggerTextWriteField(string field) {
+    return field=="trigger_hint_set"||field=="trigger_grammar_mode"||field=="trigger_grammar_text"||
+        field=="trigger_script_set"||field=="trigger_script_mode";
+  }
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
   sealed class Request {
     public uint magic = 0x5343324c, version = 1, operation;
@@ -112,9 +116,9 @@ internal static class MemoryData {
     bool dataShortcuts = operation == 112 && currentEditor;
     bool triggerPatchHistory = operation == 113 && currentEditor;
     bool triggerTextWrite = operation == 69 && currentEditor &&
-        (field == "trigger_hint_set" || field == "trigger_grammar_mode" || field == "trigger_grammar_text") &&
+        TriggerTextWriteField(field) &&
         title.ToString().StartsWith("Triggers - [", StringComparison.Ordinal);
-    if ((guiOpen ? payload.Length == 0 || payload.Length > 4096 : triggerTextWrite ? payload.Length > 499 : payload.Length != 0) ||
+    if ((guiOpen ? payload.Length == 0 || payload.Length > 4096 : triggerTextWrite ? payload.Length > (field == "trigger_script_set" ? 8192 : 499) : payload.Length != 0) ||
         (!guiOpen && !historyMenu && !lighting && !regionCreate && !dataShortcuts && !triggerPatchHistory && !regionalTerrain && operation > 6 && (operation<91||operation>93) && (operation<24||operation>26) && operation!=63 && operation!=64 && operation!=65 && operation!=66 && operation!=67 && operation!=68 && operation!=69 && (operation < 60 || operation > 62) && (operation < 50 || operation > 59) && (operation < 30 || operation > 39) && (operation < 40 || operation > 45)) || title.Length >= 1023 || unit.Length >= 128 || field.Length >= 128 ||
         expected.Length >= 128 || value.Length >= 128 || token.Length >= 64)
       throw new Exception("LIVE_MEMORY_REQUEST_INVALID");
