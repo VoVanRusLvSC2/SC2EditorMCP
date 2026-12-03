@@ -28,7 +28,17 @@ export const liveMapOptionPatch = settingsOptionFields.omit({ waitForKey: true }
 export const livePlayerControl = z.enum(["User", "Computer"]);
 const lightingChannel = z.number().int().min(0).max(255);
 export const liveLightingRgb = z.tuple([lightingChannel, lightingChannel, lightingChannel]);
-const lightingInspection = z.object({ status: z.literal("inspected"), fingerprint: z.string().regex(/^\d+$/), rgb: liveLightingRgb });
+const lightingMultiplier = z.number().min(0).max(32).multipleOf(0.01);
+export const liveLightingPatch = z.object({
+  rgb: liveLightingRgb.optional(), specularMultiplier: lightingMultiplier.optional(), emissiveMultiplier: lightingMultiplier.optional(),
+}).strict().refine(value => Object.values(value).some(item => item !== undefined), "Lighting patch is empty");
+const lightingMultiplierPosition = z.number().int().min(0).max(3200);
+const lightingReading = z.object({ rgb: liveLightingRgb,
+  positions: z.tuple([lightingMultiplierPosition, lightingMultiplierPosition]).optional() });
+const lightingInspection = lightingReading.extend({ status: z.literal("inspected"), fingerprint: z.string().regex(/^\d+$/) });
+function lightingMultipliers(positions: [number, number]) {
+  return { specularMultiplier: positions[0] / 100, emissiveMultiplier: positions[1] / 100 };
+}
 const regionCoordinate = z.number().min(0).max(256).multipleOf(0.5);
 export const liveRectangleBounds = z.object({
   minX: regionCoordinate, minY: regionCoordinate, maxX: regionCoordinate, maxY: regionCoordinate,
@@ -792,12 +802,15 @@ export class ComponentTransfer {
     throw Error("LIVE_CAMERA_PROPERTIES_UNAVAILABLE");
   }
   async lightingAmbient(w: EditorWindow, preset: string, time: string,
-    guardArchive: () => Promise<void>, desired?: z.infer<typeof liveLightingRgb>, savedRgb?: z.infer<typeof liveLightingRgb>) {
+    guardArchive: () => Promise<void>, patch?: z.infer<typeof liveLightingPatch>, savedRgb?: z.infer<typeof liveLightingRgb>,
+    includeMultipliers = false) {
     let writeAttempted = false;
     try {
+      const desired = patch?.rgb;
+      const withMultipliers = includeMultipliers || patch?.specularMultiplier !== undefined || patch?.emissiveMultiplier !== undefined;
       let before: z.infer<typeof lightingInspection> | undefined;
       for (let attempt = 0; attempt < 30; ++attempt) {
-        const reply = await this.command(w, 110, { field: "inspect", unit: preset, value: time });
+        const reply = await this.command(w, 110, { field: withMultipliers ? "inspect_properties" : "inspect", unit: preset, value: time });
         if (reply.status !== "loading") {
           before = lightingInspection.parse(reply);
           break;
@@ -805,21 +818,33 @@ export class ComponentTransfer {
         await this.pause(125);
       }
       if (!before) throw Error("LIVE_LIGHTING_SELECTION_UNCONFIRMED");
+      if (withMultipliers && !before.positions) throw Error("LIVE_LIGHTING_MULTIPLIERS_UNAVAILABLE");
+      const current = before.positions;
+      const positions = current && [
+        patch?.specularMultiplier === undefined ? current[0] : Math.round(patch.specularMultiplier * 100),
+        patch?.emissiveMultiplier === undefined ? current[1] : Math.round(patch.emissiveMultiplier * 100),
+      ] as [number, number];
+      const unchangedPositions = !positions || !!current && positions.every((value, i) => value === current[i]);
+      const multipliers = current ? { beforeMultipliers: lightingMultipliers(current), afterMultipliers: lightingMultipliers(current) } : {};
       const savedMatches = savedRgb && before.rgb.every((channel, index) => Math.abs(channel - savedRgb[index]) <= 1);
       const sameColor = !desired || (savedMatches ? savedRgb.every((channel, index) => channel === desired[index])
         : before.rgb.every((channel, index) => channel === desired[index]));
       const stored = savedMatches ? { savedRgb } : {};
-      if (sameColor)
-        return { status: desired ? "unchanged" as const : "inspected" as const, preset, time,
-          before: before.rgb, after: before.rgb, ...stored, mapMutation: false, retryMutation: false };
+      if (sameColor && unchangedPositions)
+        return { status: patch ? "unchanged" as const : "inspected" as const, preset, time,
+          before: before.rgb, after: before.rgb, ...stored, ...multipliers, mapMutation: false, retryMutation: false };
       await guardArchive();
+      const color = sameColor ? before.rgb : desired!;
       writeAttempted = true;
-      const applied = z.object({ status: z.literal("applied"), rgb: liveLightingRgb }).parse(
-        await this.command(w, 110, { field: "set", unit: preset, value: `${time}|${desired.join(",")}`, expected: before.fingerprint }));
-      if (applied.rgb.some((channel, index) => channel !== desired[index]))
+      const applied = lightingReading.extend({ status: z.literal("applied") }).parse(
+        await this.command(w, 110, { field: positions ? "set_properties" : "set", unit: preset,
+          value: `${time}|${color.join(",")}${positions ? `|${positions.join(",")}` : ""}`, expected: before.fingerprint }));
+      if (applied.rgb.some((channel, index) => channel !== color[index]) ||
+          (positions && !positions.every((value, i) => value === applied.positions?.[i])))
         throw Error("LIVE_LIGHTING_READBACK_UNCONFIRMED");
       return { status: "applied" as const, preset, time, before: before.rgb, after: applied.rgb,
-        ...stored, mapMutation: true, retryMutation: false };
+        ...stored, ...multipliers, ...(applied.positions && { afterMultipliers: lightingMultipliers(applied.positions) }),
+        mapMutation: true, retryMutation: false };
     } catch (error) {
       return { status: writeAttempted ? "unknown" as const : "stopped" as const,
         preset, time, retryMutation: false, error: String(error) };

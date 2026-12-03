@@ -96,6 +96,35 @@ static std::wstring LightingRgb(const int (&values)[3]) {
   return std::to_wstring(values[0]) + L"," + std::to_wstring(values[1]) + L"," + std::to_wstring(values[2]);
 }
 
+struct CurrentLightingMultipliers {
+  HWND sliders[2]{};
+  int positions[2]{};
+};
+
+static bool BindLightingMultipliers(HWND window, CurrentLightingMultipliers &values) {
+  constexpr int sliderIds[]{47, 50}, editIds[]{45, 48};
+  for (int index = 0; index < 2; ++index) {
+    auto slider = Control(window, sliderIds[index], L"msctls_trackbar32");
+    auto edit = Control(window, editIds[index], L"Edit");
+    if (!slider || !edit || GetParent(slider) != window || !IsWindowVisible(slider) || !IsWindowVisible(edit) ||
+        !IsWindowEnabled(slider) || !IsWindowEnabled(edit) || SendMessageW(slider, TBM_GETRANGEMIN, 0, 0) != 0 ||
+        SendMessageW(slider, TBM_GETRANGEMAX, 0, 0) != 3200) return false;
+    const auto position = SendMessageW(slider, TBM_GETPOS, 0, 0);
+    auto text = Text(edit);
+    wchar_t *end = nullptr;
+    const auto value = wcstod(text.c_str(), &end);
+    if (position < 0 || position > 3200 || end == text.c_str() || *end || !std::isfinite(value) ||
+        std::abs(value * 100 - position) > 0.0001) return false;
+    values.sliders[index] = slider;
+    values.positions[index] = int(position);
+  }
+  return true;
+}
+
+static std::wstring LightingMultiplierPositions(const int (&positions)[2]) {
+  return std::to_wstring(positions[0]) + L"," + std::to_wstring(positions[1]);
+}
+
 static void CurrentLightingExecute(LiveDataRequest *request, HWND root) {
   const auto caption = Text(root);
   const auto documentCaption = PlacementTitle(caption);
@@ -103,13 +132,15 @@ static void CurrentLightingExecute(LiveDataRequest *request, HWND root) {
   const std::wstring operation = request->field, preset = request->unit, packet = request->value;
   const auto separator = packet.find(L'|');
   const auto time = packet.substr(0, separator);
-  const bool write = operation == L"set";
+  const bool withMultipliers = operation == L"inspect_properties" || operation == L"set_properties";
+  const bool write = operation == L"set" || operation == L"set_properties";
+  const bool inspect = operation == L"inspect" || operation == L"inspect_properties";
   const auto end = documentCaption.rfind(L"] - StarCraft II Editor");
   constexpr auto prefix = sizeof(L"Terrain - [") / sizeof(wchar_t) - 1;
   if (request->pid != GetCurrentProcessId() || caption != request->title ||
       caption.rfind(L"Terrain - [", 0) != 0 || end <= prefix || end == std::wstring::npos ||
       !IsWindowEnabled(root) || state.documents != 1 || state.pendingInput || state.pendingXml ||
-      (write && !state.ready) || (operation != L"inspect" && !write) ||
+      (write && !state.ready) || (!inspect && !write) ||
       preset.empty() || preset.size() > 63 || std::any_of(preset.begin(), preset.end(), [](wchar_t c) {
         return !(c >= L'a' && c <= L'z') && !(c >= L'A' && c <= L'Z') &&
             !(c >= L'0' && c <= L'9') && c != L'_';
@@ -154,29 +185,57 @@ static void CurrentLightingExecute(LiveDataRequest *request, HWND root) {
     loading(); return;
   }
   CurrentLightingAmbient before{};
-  if (!BindLightingAmbient(window, before)) { Fail(request, L"LIVE_LIGHTING_CONTROLS_CHANGED"); return; }
+  CurrentLightingMultipliers multipliers{};
+  if (!BindLightingAmbient(window, before) || (withMultipliers && !BindLightingMultipliers(window, multipliers))) {
+    Fail(request, L"LIVE_LIGHTING_CONTROLS_CHANGED"); return;
+  }
+  const auto currentPositions = withMultipliers ? LightingMultiplierPositions(multipliers.positions) : L"";
   const auto fingerprint = PlacementHash(state.fingerprint + L":" +
       std::to_wstring(reinterpret_cast<uintptr_t>(window)) + L":" + std::to_wstring(source) + L":" +
-      std::to_wstring(reinterpret_cast<uintptr_t>(item)) + L":" + preset + L":" + time + L":" + LightingRgb(before.values));
+      std::to_wstring(reinterpret_cast<uintptr_t>(item)) + L":" + preset + L":" + time + L":" + LightingRgb(before.values) +
+      (withMultipliers ? L":" + currentPositions : L""));
   if (!write) {
     Result(request, L"{\"status\":\"inspected\",\"fingerprint\":" + Quote(fingerprint) +
-                    L",\"rgb\":[" + LightingRgb(before.values) + L"]}"); return;
+                    L",\"rgb\":[" + LightingRgb(before.values) + L"]" +
+                    (withMultipliers ? L",\"positions\":[" + currentPositions + L"]" : L"") + L"}"); return;
   }
   int desired[3]{}, consumed = 0;
-  const auto rgb = packet.substr(separator + 1);
+  const auto endRgb = packet.find(L'|', separator + 1);
+  const auto rgb = packet.substr(separator + 1, endRgb - separator - 1);
+  int positions[2]{}, positionsLength = 0;
+  const auto positionText = endRgb == std::wstring::npos ? L"" : packet.substr(endRgb + 1);
   if (fingerprint != request->expected || swscanf_s(rgb.c_str(), L"%d,%d,%d%n", &desired[0], &desired[1], &desired[2], &consumed) != 3 ||
       consumed != rgb.size() || LightingRgb(desired) != rgb ||
-      std::any_of(std::begin(desired), std::end(desired), [](int value) { return value < 0 || value > 255; })) {
+      std::any_of(std::begin(desired), std::end(desired), [](int value) { return value < 0 || value > 255; }) ||
+      (withMultipliers ? endRgb == std::wstring::npos ||
+          swscanf_s(positionText.c_str(), L"%d,%d%n", &positions[0], &positions[1], &positionsLength) != 2 ||
+          positionsLength != positionText.size() || LightingMultiplierPositions(positions) != positionText ||
+          std::any_of(std::begin(positions), std::end(positions), [](int value) { return value < 0 || value > 3200; })
+        : endRgb != std::wstring::npos)) {
     Fail(request, L"LIVE_LIGHTING_CONFIGURATION_STALE"); return;
   }
   // The original slider handler reads all three controls as one color.
-  for (int index = 0; index < 3; ++index)
-    SendMessageW(before.sliders[index], TBM_SETPOS, TRUE, desired[index]);
-  SendMessageW(window, WM_HSCROLL, TB_ENDTRACK, reinterpret_cast<LPARAM>(before.sliders[0]));
+  if (LightingRgb(before.values) != rgb) {
+    for (int index = 0; index < 3; ++index)
+      SendMessageW(before.sliders[index], TBM_SETPOS, TRUE, desired[index]);
+    SendMessageW(window, WM_HSCROLL, TB_ENDTRACK, reinterpret_cast<LPARAM>(before.sliders[0]));
+  }
+  if (withMultipliers) {
+    for (int index = 0; index < 2; ++index) {
+      if (positions[index] == multipliers.positions[index]) continue;
+      const auto slider = multipliers.sliders[index];
+      SendMessageW(slider, TBM_SETPOS, TRUE, positions[index]);
+      SendMessageW(window, WM_HSCROLL, TB_ENDTRACK, reinterpret_cast<LPARAM>(slider));
+    }
+  }
   CurrentLightingAmbient after{};
+  CurrentLightingMultipliers updated{};
   if (caret() != item || SendMessageW(combo, CB_GETCURSEL, 0, 0) != source || !BindLightingAmbient(window, after) ||
-      LightingRgb(after.values) != rgb) {
+      LightingRgb(after.values) != rgb || (withMultipliers && (!BindLightingMultipliers(window, updated) ||
+          LightingMultiplierPositions(updated.positions) != positionText))) {
     Result(request, L"{\"status\":\"unknown\",\"retryMutation\":false}"); return;
   }
-  Result(request, L"{\"status\":\"applied\",\"rgb\":[" + LightingRgb(after.values) + L"],\"retryMutation\":false}");
+  Result(request, L"{\"status\":\"applied\",\"rgb\":[" + LightingRgb(after.values) + L"]" +
+                  (withMultipliers ? L",\"positions\":[" + LightingMultiplierPositions(updated.positions) + L"]" : L"") +
+                  L",\"retryMutation\":false}");
 }

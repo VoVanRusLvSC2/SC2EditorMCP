@@ -983,6 +983,18 @@ that exact edited archive, checked the starting roster and traversed the road
 in both directions. The original inspector and retained archives document the
 lighting changes independently of the screenshots.
 
+In a subsequent 98745 test with the original Lighting panel open, one patch
+set the midnight ambient RGB to `[110, 145, 185]`, Specular to `1.25` and
+Emissive to `1.5`. The original controls read back all three changes before
+Save. The saved `ToDInfoArray` contained the new `AmbientColor`,
+`HDRSpecMultiplier` and `HDREmisMultiplier` values. Objects, Triggers,
+Galaxy and the checked terrain components matched the initial bytes. The
+original editor reopened the exact saved revision and read back all three
+changes. Applying those same values again returned `unchanged`. The saved
+SHA-256 was `bbdfd5250fb8e696f579602449fc19a4c78d186ebfdb56e4caebe498f1f9c44d`.
+The saved-revision Undo test reached a pending original reopen and did
+not complete the archive-history cycle on this fixture.
+
 ## Regional water, pathing and visibility
 
 A derivative of the relocated Mar Sara fixture added a shallow basin, a

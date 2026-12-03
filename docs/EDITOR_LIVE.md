@@ -319,6 +319,12 @@ tool, using the current Terrain frame. Supply the catalog `preset` and a
 0 through 255. Native Save is separate. The exact archived revision remains
 available for Undo and Redo.
 
+Set `includeMultipliers=true` to read native Specular and Emissive values.
+`patch.specularMultiplier` and `patch.emissiveMultiplier` accept 0 to 32 in
+steps of 0.01 and can share one patch with ambient RGB. This path was
+qualified with the original Lighting panel already open. File > Save wrote
+all three fields into the same local preset and time entry.
+
 For a single saved midnight entry, `savedRgb` reports the precise stored color
 when the slider display can be reconciled with it. Native reload can show one
 lower step in channels whose stored float rounds down. Applying the same saved

@@ -1315,7 +1315,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.lighting.ambient",
     {
-      description: "Read or update the ambient RGB color of one existing map-local Lighting preset and time of day through the original 98745 Lighting tool. Select the current Terrain frame and exact preset ID. Values are original 0–255 RGB. Omit patch to inspect. Apply with the current archive SHA-256 and a clean map. Separate native Save preserves a durable archive revision.",
+      description: "Read or update one existing map-local Lighting preset and time of day through the original 98745 Lighting tool. Select the current Terrain frame and exact preset ID. Patch rgb uses original 0–255 channels. Use includeMultipliers to read specularMultiplier and emissiveMultiplier, or include them in the patch at 0.01 increments from 0 to 32. Apply with the current archive SHA-256 and a clean map. Save separately.",
       inputSchema: documentLightingAmbientSchema,
     },
     async (a) => result(await live.document.lightingAmbient(a)),

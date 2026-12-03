@@ -15,7 +15,7 @@ import { savedTriggerLibraryIds, verifySavedTriggerArtifacts } from "./savedTrig
 import { readDocumentState } from "./documentState.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
 import { beginSavedRevision, finishSavedRevision, pendingSavedRevisions, recoverSavedRevision } from "./refreshHistory.js";
-import { ComponentTransfer, liveCameraPosePatch, liveCircleGeometry, liveCreateDamageEffect, liveCreateTypedData, liveCreateUnitData, liveDiamondGeometry, liveLightingRgb, liveMapOptionPatch, livePlayerControl, liveRectangleBounds, liveRegionCreateShape, liveRegionShapePatch } from "./componentTransfer.js";
+import { ComponentTransfer, liveCameraPosePatch, liveCircleGeometry, liveCreateDamageEffect, liveCreateTypedData, liveCreateUnitData, liveDiamondGeometry, liveLightingPatch, liveMapOptionPatch, livePlayerControl, liveRectangleBounds, liveRegionCreateShape, liveRegionShapePatch } from "./componentTransfer.js";
 import { readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { MapInfoDocument } from "../map/mapInfo.js";
 
@@ -117,7 +117,8 @@ export const documentLightingAmbientSchema = documentTargetSchema.extend({
   preset: z.string().regex(/^[A-Za-z0-9_]{1,63}$/),
   time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/).default("00:00:00"),
   expectedSha256: documentSaveSchema.shape.expectedSha256.optional(),
-  patch: z.object({ rgb: liveLightingRgb }).strict().optional(),
+  includeMultipliers: z.boolean().default(false),
+  patch: liveLightingPatch.optional(),
 }).strict().refine((value) => !value.patch || !!value.expectedSha256, "Changing lighting requires the current archive SHA-256");
 const historyAction = z.object({ label: z.string().min(1), id: z.number().int().positive(), enabled: z.boolean() });
 const nativeHistory = z.object({
@@ -383,7 +384,7 @@ export class LiveDocument {
     return this.componentEdit(args, async (transfer, window, scope) => {
       const savedRgb = !scope.documentDirty && args.time === "00:00:00"
         ? await savedMidnightRgb(scope.archive, args.preset) : undefined;
-      return transfer.lightingAmbient(window, args.preset, args.time, scope.guardArchive, args.patch?.rgb, savedRgb);
+      return transfer.lightingAmbient(window, args.preset, args.time, scope.guardArchive, args.patch, savedRgb, args.includeMultipliers);
     });
   }
   private async componentEdit<R extends { status: "applied" | "unchanged" | "inspected" | "stopped" | "unknown"; mapMutation?: boolean }>(
