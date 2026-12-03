@@ -144,6 +144,11 @@ complete the goal.
    A reference patch used a function's own parameter, a global variable and
    a function call with a nested argument. Both shortcuts verified four native
    parameter entries and restored the exact caller and Return statement.
+   A separate patch inserted an Add Behavior action, filled two previously
+   unset unit arguments with native function calls, and replaced one call.
+   Each shortcut verified four native entries. The original Editor recorded
+   `New Parameter` for the two empty arguments and `Modify Parameters` for
+   the replacement. The earlier saved actions and archive bytes were preserved.
    The original same-file Save generated the expected Galaxy call and Return.
    A separate original Editor compile completed with zero errors and the source
    archive and four Data files were preserved.

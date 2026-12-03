@@ -222,8 +222,9 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
       receipt.clipboardRestored === true && receipt.singlePaste === true)
     return [{ label: "Paste Elements", graph: after }];
   if (step.command === "bind" && receipt.source === step.args.source && receipt.nativeBindingVerified === true &&
-      receipt.parameterGraphVerified === true && (receipt.status === "applied" || receipt.status === "needs_parameters"))
-    return [{ label: "Modify Parameters", graph: after }];
+      receipt.parameterGraphVerified === true && typeof receipt.previousValue === "string" &&
+      (receipt.status === "applied" || receipt.status === "needs_parameters"))
+    return [{ label: receipt.previousValue.endsWith(": (No Value)") ? "New Parameter" : "Modify Parameters", graph: after }];
   if (((step.command === "set_unit" && receipt.unitName === step.args.unitName) ||
        (step.command === "set_point" && receipt.pointName === step.args.pointName) ||
        (step.command === "set_game_link" && receipt.domain === step.args.domain && receipt.gameLinkName === step.args.gameLinkName)) &&
