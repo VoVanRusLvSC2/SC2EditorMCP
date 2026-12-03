@@ -151,6 +151,10 @@ return types. The other grouped edits include `declaration_rename`,
 numeric, Boolean, String and localized Text literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
+For a grouped Text literal edit, use the map's only registered locale or
+select English (enUS). The original Editor can replace a translated value
+with the English value during Undo. The patch checks the active native
+locale before running any commands.
 Already-current values contribute zero history entries. Real literals, Wait
 durations and Periodic Event intervals support up to four decimal places.
 Unit types, map points, map regions, triggers, cameras and Game Links use

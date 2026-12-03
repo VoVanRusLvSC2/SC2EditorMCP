@@ -93,11 +93,21 @@ complete the goal.
    English and Russian enabled by the original Editor. Save updated the
    English value at the same Param/Value key, kept the Russian GameStrings
    table byte-identical and preserved all four archived Data files.
-   In a separate Russian-locale probe, the original Text field accepted
-   the complete Cyrillic value while the tree showed its shortened caption.
-   With both languages enabled, native Undo then displayed the English
-   value during grouped verification. Grouped editing in that locale and
-   library text integration remain open.
+   On 98745, longer single-line values can have a shortened tree caption.
+   The adapter reopened the original read-only parameter chooser and
+   verified the complete value. A two-edit English-locale patch with
+   Cyrillic, quoting and outer spaces passed both shortcuts. Original
+   Save retained the complete text at the same key and kept the Russian
+   table byte-identical.
+   In the bilingual map, native Undo of edits made with Russian active
+   restored the English text to the Russian table. Original Save confirmed
+   the lost translation even after the original locale menu was used to
+   reselect Russian. The Trigger patch checks the original locale menu and
+   refuses that history route with a secondary locale active before any
+   command in the patch. A separate direct Text module edit updated the
+   original key in Russian and kept the archived English table, Triggers,
+   MapScript.galaxy and all four Data files byte-identical. Grouped history
+   through the Text module and library text integration remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete

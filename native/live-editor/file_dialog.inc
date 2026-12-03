@@ -16,6 +16,8 @@ struct ComponentDialogState {
   bool settingsConfigured = false;
   bool literalBinding = false;
   bool presetBinding = false;
+  bool textBinding = false;
+  bool textLiteralRead = false;
   int playerRow = -1;
   int regionShapeRow = -1;
   unsigned regionReadyPolls = 0;
@@ -77,6 +79,7 @@ static std::wstring SelectedCondition(HWND dialog) {
 static bool CurrentTriggerAuthoringMode(const std::wstring &mode) {
   return TriggerPickerMode(mode) || mode == L"trigger.real" || mode == L"trigger.choice_literal" ||
          mode == L"trigger.choice_preset" || mode == L"trigger.choice" || mode == L"trigger.declaration" ||
+         mode == L"trigger.choice_text" || mode == L"trigger.choice_text_read" ||
          ComponentTriggerMemberPane(mode).id != 0;
 }
 static bool RegionSettingsMode(const std::wstring &mode) {
@@ -665,6 +668,8 @@ static void ComponentFinish() {
   componentDialog.deferred = false;
   componentDialog.literalBinding = false;
   componentDialog.presetBinding = false;
+  componentDialog.textBinding = false;
+  componentDialog.textLiteralRead = false;
   componentDialog.conditionSelection.clear();
   componentDialog.conditionSnapshot.clear();
   componentDialog.heightCommitSubmitted = false;
@@ -868,7 +873,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     ComponentInitial(root, 0, 0, 0);
   if (currentEditor && b->operation == 52 && (DataAddMode(componentDialog.mode) ||
       componentDialog.mode == L"settings.region_shapes" || componentDialog.mode == L"settings.region_name" ||
-      componentDialog.literalBinding || componentDialog.presetBinding) &&
+      componentDialog.literalBinding || componentDialog.presetBinding || componentDialog.textBinding) &&
       componentDialog.root == root && componentDialog.token == b->token && !componentDialog.opened &&
       GetTickCount64() <= componentDialog.expires && ComponentDialogWindow())
     ComponentInitial(root, 0, 0, 0);
@@ -884,7 +889,9 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
   std::wstring mode = b->operation == 51 ? b->field : componentDialog.mode;
   const bool literalBinding = mode == L"trigger.choice_literal";
   const bool presetBinding = mode == L"trigger.choice_preset";
-  if (literalBinding || presetBinding) mode = L"trigger.choice";
+  const bool textLiteralRead = mode == L"trigger.choice_text_read";
+  const bool textBinding = textLiteralRead || mode == L"trigger.choice_text";
+  if (literalBinding || presetBinding || textBinding) mode = L"trigger.choice";
   const auto spec = ComponentCommandFor(mode);
   if (!spec) {
     Fail(b, L"LIVE_COMPONENT_OPERATION_UNSUPPORTED");
@@ -1173,6 +1180,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.settingsConfigured = false;
     componentDialog.literalBinding = currentEditor && literalBinding;
     componentDialog.presetBinding = currentEditor && presetBinding;
+    componentDialog.textBinding = textBinding;
+    componentDialog.textLiteralRead = textLiteralRead;
     componentDialog.playerRow = playerRow;
     componentDialog.regionShapeRow = regionShapeRow;
     componentDialog.regionListFingerprint = mode == L"settings.region_name" ? b->value : L"";
@@ -1184,7 +1193,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     // Import and Trigger pickers may enumerate their lists before becoming visible.
     componentDialog.expires = GetTickCount64() + (mode == L"import.files" || DataAddMode(mode) ||
         mode == L"settings.region_shapes" || mode == L"settings.region_name" ||
-        literalBinding || presetBinding || TriggerPickerMode(mode) ? 30000 : 5000);
+        literalBinding || presetBinding || textBinding || TriggerPickerMode(mode) ? 30000 : 5000);
     componentDialog.input =
         SetWindowsHookExW(WH_GETMESSAGE, ComponentInput, nullptr, GetCurrentThreadId());
     componentDialog.timer = SetTimer(root, 0, 50, ComponentInitial);
@@ -1353,6 +1362,10 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
   if (componentDialog.manual || fingerprint != componentDialog.initial ||
       fingerprint != b->expected) {
     Fail(b, L"LIVE_COMPONENT_MANUAL_DIALOG_CHANGED");
+    return;
+  }
+  if (componentDialog.textLiteralRead && b->operation != 54) {
+    Fail(b, L"LIVE_TRIGGER_TEXT_READ_ONLY");
     return;
   }
   if (componentDialog.literalBinding && (b->operation == 58 || b->operation == 59)) {

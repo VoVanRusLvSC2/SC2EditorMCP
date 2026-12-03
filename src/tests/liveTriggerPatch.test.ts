@@ -312,6 +312,7 @@ async function fixture(
     failSnapshotAt?: number;
     legacyAppendReceipt?: boolean;
     nativePending?: boolean;
+    activeLocale?: string;
   } = {},
 ) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-trigger-patch-")),
@@ -336,6 +337,7 @@ async function fixture(
     calls: Array<{ name: string; args: any }> = [],
     ids = new Set<string>();
   const tr = {
+    mapLocales: async () => ({ active: options.activeLocale ?? "enUS", registered: ["enUS", "ruRU"] }),
     snapshot: async (a: any) => {
       snapshots++;
       if (options.failSnapshotAt === snapshots) throw Error("lost post-edit observation");
@@ -512,6 +514,15 @@ test("a patch refreshes guards, skips unchanged values, uses inserted aliases an
   const second = await f.make().recover({ ...f.recovery, patchId: r.patchId });
   assert.equal("history" in second && second.history, true);
   assert.equal(second.completed, 4);
+});
+
+test("native grouped Text edits refuse a secondary active locale before starting a mixed patch", async (t) => {
+  const f = await fixture(t, { activeLocale: "ruRU" });
+  await assert.rejects(f.patch.start({ ...f.input, groupHistory: true, script: [
+    "append_action action=wait seconds=0.5",
+    'bind itemIndex=1 parameterIndex=1 literalType=Text source=value stringValue="Рубеж"',
+  ].join("\n") }), /LIVE_TRIGGER_PATCH_LOCALIZED_TEXT_HISTORY_REQUIRES_ENGLISH_OR_SINGLE_LOCALE/);
+  assert.equal(f.counts().mutations, 0);
 });
 
 test("a malformed later command cannot perform the first native edit", async (t) => {

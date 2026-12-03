@@ -1384,6 +1384,18 @@ export class LiveTriggers {
       );
     });
   }
+  mapLocales(input: z.input<typeof triggerTargetSchema>) {
+    const target = triggerTargetSchema.parse(input);
+    return this.declarationOperation(target, async ({ desktop, window, guardArchive }) => {
+      const code = z.string().regex(/^[a-z]{2}[A-Z]{2}$/);
+      const locales = z.object({ active: code, registered: z.array(code).min(1).max(32) })
+        .refine(({ active, registered }) => registered.includes(active) && new Set(registered).size === registered.length)
+        .parse(await desktop.command(window, 50, { field: "trigger_locale_menu" }));
+      await guardArchive();
+      return locales;
+    });
+  }
+
   private async readTriggerState(window: EditorWindow, path: string) {
     const selection = await this.selectTrigger(window, path, null);
     const state = nativeTriggerState.parse(await this.desktop.command(window, 50, {
@@ -1962,6 +1974,10 @@ export class LiveTriggers {
           parameter = rows[args.parameterIndex - 1];
         if (!parameter || !parameter.text.includes(":"))
           throw Error("LIVE_TRIGGER_PARAMETER_NOT_BINDABLE");
+        const guardArchive = async () => {
+          if ((await this.archive(target.archive)).sha256 !== archive.sha256)
+            throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
+        };
         const result = await editParameterBinding({
           desktop: this.desktop,
           window: w,
@@ -1984,10 +2000,7 @@ export class LiveTriggers {
           listOnly,
           offset: args.offset,
           pause: this.pause,
-          guardArchive: async () => {
-            if ((await this.archive(target.archive)).sha256 !== archive.sha256)
-              throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
-          },
+          guardArchive,
         });
         if (result.status !== "submitted") return { ...result, ...triggerNestedFields(args) };
         try {
@@ -2001,13 +2014,31 @@ export class LiveTriggers {
           );
           const preserved = detailPreserved(selected.detail, afterDetail, selected.item.handle);
           const literal = verified.bound?.text.split(": ").slice(1).join(": ").trim();
+          let exactText = false;
+          if (!listOnly && args.source === "value" && args.literalType === "Text" &&
+              result.nativeType === "Text" && typeof args.value === "string" && literal?.endsWith('.."') &&
+              !triggerStringMatches(literal, args.value) && verified.verified && verified.bound && preserved) {
+            const current = await this.selectItemParameters(result.window, {
+              ...args, expectedDetailHash: afterDetail.fingerprint,
+            });
+            if (current.parameters.fingerprint !== afterParams.fingerprint)
+              throw Error("LIVE_TRIGGER_PARAMETER_CHANGED");
+            const readback = await editParameterBinding({
+              desktop: this.desktop, window: result.window, source: "value",
+              triggerHandle: current.trigger.handle, itemHandle: current.item.handle,
+              parameterHandle: verified.bound.handle, leftHash: current.left.fingerprint,
+              detailHash: current.detail.fingerprint, parameterHash: current.parameters.fingerprint,
+              inspectTextLiteral: true, guardArchive, pause: this.pause,
+            });
+            exactText = readback.status === "inspected_literal" && readback.literal === args.value;
+          }
           const literalVerified =
             args.source !== "value" ||
             (!!literal &&
               (typeof args.value === "boolean"
                 ? result.nativeType === "Boolean" && literal === (args.value ? "True" : "False")
                 : typeof args.value === "string"
-                  ? result.nativeType === (args.literalType ?? "String") && triggerStringMatches(literal, args.value)
+                  ? result.nativeType === (args.literalType ?? "String") && (exactText || triggerStringMatches(literal, args.value))
                 : /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(literal) && Number(literal) === args.value) &&
               !afterParams.items.some((row) => row.parent === verified.bound?.handle));
           const accepted = verified.verified && preserved && literalVerified;

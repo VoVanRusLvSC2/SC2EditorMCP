@@ -17,6 +17,7 @@ interface BindingCommon {
   value?: number | boolean | string;
   type?: string;
   literalType?: "Text";
+  inspectTextLiteral?: boolean;
   listOnly?: boolean;
   offset?: number;
   guardArchive: () => Promise<void>;
@@ -47,7 +48,10 @@ const dialogSchema = z.object({
   initial: z.string(),
   manualInput: z.boolean(),
   controls: z
-    .array(z.object({ id: z.number(), type: z.string(), text: z.string(), enabled: z.boolean() }))
+    .array(z.object({
+      id: z.number(), type: z.string(), text: z.string(), enabled: z.boolean(),
+      checked: z.number().optional(),
+    }))
     .optional(),
 });
 
@@ -61,6 +65,18 @@ export async function editParameterBinding(c: BindingRequest) {
     if (dialog.manualInput || dialog.fingerprint !== dialog.initial)
       throw Error("LIVE_TRIGGER_BINDING_DIALOG_CHANGED");
     return dialog;
+  };
+  const waitForWindow = async () => {
+    for (let i = 0; i < 50; i++) {
+      const current = c.desktop.window
+        ? await c.desktop.window(c.window.windowId)
+        : (await c.desktop.windows()).find((w) => w.windowId === c.window.windowId);
+      if (!current || current.processId !== c.window.processId || current.processStart !== c.window.processStart)
+        throw Error("LIVE_TRIGGER_WINDOW_CHANGED");
+      if (current.enabled) return current;
+      await c.pause(100);
+    }
+    throw Error("LIVE_TRIGGER_BINDING_COMPLETION_UNKNOWN");
   };
   try {
     await c.guardArchive();
@@ -76,6 +92,8 @@ export async function editParameterBinding(c: BindingRequest) {
       await c.desktop.command(c.window, 51, {
         unit: randomUUID(),
         field: "declaration" in c ? "trigger.declaration"
+          : c.inspectTextLiteral ? "trigger.choice_text_read"
+          : c.literalType === "Text" ? "trigger.choice_text"
           : c.source === "value" && typeof c.value === "number" && (!c.type || c.type === "Integer")
             ? "trigger.choice_literal" : c.source === "preset" ? "trigger.choice_preset" : "trigger.choice",
         token,
@@ -101,6 +119,21 @@ export async function editParameterBinding(c: BindingRequest) {
       await c.pause(100);
     }
     if (!dialog) throw Error("LIVE_TRIGGER_BINDING_DIALOG_NOT_READY");
+    if (c.inspectTextLiteral) {
+      const type = dialog.controls?.find(control => control.id === 15 && control.type === "ComboBox");
+      const source = dialog.controls?.find(control =>
+        control.id === 39 && control.type === "Button" && control.text.replaceAll("&", "") === "Value");
+      const literal = dialog.controls?.find(control => control.id === 111 && control.type === "RichEdit20W");
+      if (dialog.title !== "Text" || type?.text !== "Text" || !source?.enabled || source.checked !== 1 || !literal?.enabled)
+        throw Error("LIVE_TRIGGER_TEXT_VALUE_UNAVAILABLE");
+      z.object({ cancelRequested: z.literal(true) }).parse(
+        await c.desktop.command(c.window, 54, { token, expected: dialog.fingerprint }),
+      );
+      opened = false;
+      await waitForWindow();
+      await c.guardArchive();
+      return { status: "inspected_literal" as const, literal: literal.text };
+    }
     const set = async (field: string, value: string, unit?: string) => {
       const result = z
         .object({
@@ -172,21 +205,7 @@ export async function editParameterBinding(c: BindingRequest) {
         ...(c.origin ? { unit: c.origin } : {}),
       }),
     );
-    let current: EditorWindow | undefined;
-    for (let i = 0; i < 50; i++) {
-      current = c.desktop.window
-        ? await c.desktop.window(c.window.windowId)
-        : (await c.desktop.windows()).find((w) => w.windowId === c.window.windowId);
-      if (
-        !current ||
-        current.processId !== c.window.processId ||
-        current.processStart !== c.window.processStart
-      )
-        throw Error("LIVE_TRIGGER_WINDOW_CHANGED");
-      if (current.enabled) break;
-      await c.pause(100);
-    }
-    if (!current?.enabled) throw Error("LIVE_TRIGGER_BINDING_COMPLETION_UNKNOWN");
+    const current = await waitForWindow();
     return {
       status: "submitted" as const,
       window: current,

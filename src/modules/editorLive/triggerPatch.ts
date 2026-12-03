@@ -136,6 +136,12 @@ export class LiveTriggerPatches {
           throw Error("LIVE_TRIGGER_PATCH_PREPARATION_CHANGED");
         if (fresh.graph.missing.some((p) => !plan.future.includes(p)))
           throw Error("LIVE_TRIGGER_PATCH_OWNER_MISSING");
+        if (a.groupHistory && plan.steps.some(step => step.command === "bind" && step.args.literalType === "Text")) {
+          const { active, registered } = await this.triggers.mapLocales(target);
+          // On the English Editor, stock Undo can replace a translated literal with the English value.
+          if (registered.length > 1 && active !== "enUS")
+            throw Error("LIVE_TRIGGER_PATCH_LOCALIZED_TEXT_HISTORY_REQUIRES_ENGLISH_OR_SINGLE_LOCALE");
+        }
         const r: PatchRecord = {
           id: randomUUID(),
           archive: target.archive,
