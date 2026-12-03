@@ -380,6 +380,11 @@ export const triggerParametersSchema = triggerTargetSchema
     limit: z.number().int().min(1).max(32).default(16),
   })
   .strict();
+export const triggerLocalizedTextKeySchema = triggerParametersSchema.extend({
+  parameterIndex: z.number().int().min(1).max(8192),
+  expectedParameterHash: z.string().regex(/^\d+$/),
+});
+
 export const triggerGraphEditSchema = triggerParametersSchema
   .omit({ parameterPath: true, offset: true, limit: true })
   .extend({ operation: z.enum(["delete", "up", "down"]) })
@@ -652,6 +657,7 @@ export class LiveTriggers {
         "live.trigger.append_configured",
         "live.trigger.configure",
         "live.trigger.set_periodic",
+        "live.trigger.localized_text_key",
         "live.trigger.parameters",
         "live.trigger.set_real",
         "live.trigger.set_integer",
@@ -1413,6 +1419,39 @@ export class LiveTriggers {
       return locales;
     });
   }
+
+  localizedTriggerTextKey(input: z.input<typeof triggerLocalizedTextKeySchema>) {
+    const args = triggerLocalizedTextKeySchema.parse(input);
+    return this.run(async () => {
+      const archive = await this.archive(args.archive);
+      const target = { archive: archive.archive, windowId: args.windowId };
+      const window = await this.window(target);
+      return withEditorLease(window, async () => {
+        const { left, detail, parameters, parameterGroup } = await this.selectItemParameters(window, args);
+        if (parameters.fingerprint !== args.expectedParameterHash)
+          throw Error("LIVE_TRIGGER_PARAMETER_CHANGED");
+        const rows = parameters.items.filter(row => row.parent === parameterGroup.handle);
+        const parameter = rows[args.parameterIndex - 1];
+        if (!parameter) throw Error("LIVE_TRIGGER_PARAMETER_INDEX_OUT_OF_RANGE");
+        z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
+          unit: "468", field: parameter.handle, expected: parameters.fingerprint,
+        }));
+        const result = z.object({
+          key: triggerLocalizedTextSchema.shape.key.nullable(),
+          mapMutation: z.literal(false),
+        }).parse(await this.desktop.command(window, 50, {
+          field: "trigger_localized_text_key", unit: parameter.handle,
+          expected: [left.fingerprint, detail.fingerprint, parameters.fingerprint].join(":"),
+        }));
+        if ((await this.archive(target.archive)).sha256 !== archive.sha256) throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
+        return {
+          ...result, path: args.path, section: args.section, itemIndex: args.itemIndex, parameterIndex: args.parameterIndex,
+          ...triggerNestedFields(args), windowId: window.windowId,
+        };
+      });
+    });
+  }
+
 
   private async nativeLocalizedTriggerText(
     window: EditorWindow, args: z.infer<typeof triggerLocalizedTextSchema>,

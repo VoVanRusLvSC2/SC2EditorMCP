@@ -438,6 +438,10 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   const std::wstring field = b->field;
+  if (b->operation == 50 && field == L"trigger_localized_text_key") {
+    TriggerLocalizedTextKey(b, root);
+    return;
+  }
   if (b->operation == 50 && field == L"trigger_localized_text_source") {
     TriggerLocalizedTextSource(b, root);
     return;

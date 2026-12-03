@@ -62,6 +62,18 @@ test("a grouped localized Text command keeps the explicit locale, key and litera
   }));
 });
 
+test("authoring plan can discover a Text key with exact parameter fingerprints", () => {
+  const [step] = compileAuthorScript(
+    "live trigger.localized_text_key archive=Current.SC2Map windowId=1 path=MAIN/Start section=actions itemIndex=1 parameterIndex=2 expectedDetailHash=123 expectedParameterHash=456",
+    "plan",
+  );
+  assert.equal(step.tool, "live.trigger.localized_text_key");
+  assert.equal(step.args.windowId, "1");
+  assert.equal(step.args.parameterIndex, 2);
+  assert.equal(step.args.expectedDetailHash, "123");
+  assert.equal(step.args.expectedParameterHash, "456");
+});
+
 test("one authoring block carries a GUI patch without JSON or explicit hashes", () => {
   const result = compileAuthorScript(
     "live trigger.patch archive=Current.SC2Map windowId=1 path=MAIN/Start <<EDITS\nappend_action action=wait seconds=1\nEDITS",

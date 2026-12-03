@@ -62,6 +62,7 @@ import {
   triggerDetailsSchema,
   triggerSetWaitSchema,
   triggerSetPeriodicSchema,
+  triggerLocalizedTextKeySchema,
   triggerParametersSchema,
   triggerSetRealSchema,
   triggerSetIntegerSchema,
@@ -489,6 +490,17 @@ export function registerEditorLiveTools(
     },
     async (a) => result(await live.triggers.parameters(a)),
   );
+  server.registerTool(
+    "live.trigger.localized_text_key",
+    {
+      description:
+        "Read the external Param/Value key of an existing Text argument in the current Trigger Editor. Use the same path, section, item indexes and fingerprints as live.trigger.bind. groupPath and parameterPath reach nested branches and expression arguments. The original Raw Data view is restored before returning. A parameter without a direct external key returns null.",
+      inputSchema: triggerLocalizedTextKeySchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.triggers.localizedTriggerTextKey(a)),
+  );
+
   server.registerTool(
     "live.trigger.set_real",
     {

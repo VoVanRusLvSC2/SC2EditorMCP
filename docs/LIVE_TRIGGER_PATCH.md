@@ -42,6 +42,11 @@ bind itemIndex=1 parameterIndex=1 source=value literalType=Text stringValue="Wav
 
 For grouped edits to an existing Text key in a secondary locale, use the
 same open document and select the target locale in its native Map menu.
+Use `live.trigger.details`, then `live.trigger.parameters`, to select the Text
+argument. `live.trigger.localized_text_key` accepts the same parameter indexes
+and fingerprints as `live.trigger.bind`. It reads the key from the original
+Raw Data view and restores the previous view before returning. A parameter
+without a direct external text key returns `key: null`.
 
 ```text
 localized_text_set locale=ruRU key=Param/Value/BE6EE976 text="  Южный рубеж  "

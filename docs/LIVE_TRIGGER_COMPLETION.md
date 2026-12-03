@@ -119,8 +119,15 @@ complete the goal.
    `localized_text_set` edited the existing Russian key in the open map.
    One Ctrl+Z restored the previous full value and one Ctrl+Y reinstated
    the new value with its outer spaces and quotation marks. The archive
-   bytes matched throughout. Automatic key discovery, unsaved key creation
-   and library text integration remain open.
+   bytes matched throughout. A mixed patch added a function and an And,
+   changed the comparison preset and Integer operand, and edited the Russian
+   value. One Ctrl+Z and one Ctrl+Y each verified six history entries and
+   preserved the earlier unsaved operand. The subsequent same-file Save
+   returned an unknown result. The archive inspection found the original
+   hash. `live.trigger.localized_text_key` identified the exact key of a
+   native Text argument through Raw Data, returned no key for a String
+   argument, and restored the original view in both cases. Unsaved key
+   creation and library text integration remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete

@@ -16,6 +16,106 @@ static bool TriggerTextKeyValid(const std::wstring &key) {
   return hexId(library) || std::all_of(library.begin(), library.end(), [](wchar_t c) { return c >= L'0' && c <= L'9'; });
 }
 
+struct TriggerTextTreePosition {
+  std::vector<TriggerGraphRow> rows;
+  int caret = -1;
+};
+
+static TriggerTextTreePosition TriggerTextTreeCaret(HWND tree) {
+  TriggerTextTreePosition position;
+  if (!tree || !IsWindowVisible(tree)) return position;
+  position.rows = TriggerGraphRows(tree);
+  const auto caret = SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0);
+  for (int index = 0; index < static_cast<int>(position.rows.size()); ++index) {
+    if (reinterpret_cast<LPARAM>(position.rows[index].handle) == caret) {
+      position.caret = index;
+      break;
+    }
+  }
+  return position;
+}
+
+static bool TriggerTextSamePosition(const TriggerTextTreePosition &before, const TriggerTextTreePosition &after) {
+  return before.caret >= 0 && before.caret == after.caret && before.rows.size() == after.rows.size() &&
+      std::equal(before.rows.begin(), before.rows.end(), after.rows.begin(), [](const auto &left, const auto &right) {
+        return left.parent == right.parent && left.depth == right.depth && left.stateImage == right.stateImage;
+      });
+}
+
+static int TriggerTextRawView(HWND root) {
+  const auto menu = GetMenu(root);
+  SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
+  const auto command = Command(root, menu, L"View Raw Data");
+  if (!command.id) return -1;
+  const auto state = GetMenuState(command.menu, command.position, MF_BYPOSITION);
+  if (state == UINT(-1) || (state & (MF_DISABLED | MF_GRAYED))) return -1;
+  return (state & MF_CHECKED) ? 1 : 0;
+}
+
+static void TriggerLocalizedTextKey(LiveDataRequest *request, HWND root) {
+  if (Text(root).rfind(L"Triggers - [", 0) != 0 || TriggerPendingUserInput(root)) {
+    Fail(request, L"LIVE_TRIGGER_TEXT_KEY_CONTEXT_REQUIRED");
+    return;
+  }
+  const auto tree = [&](int id) { return TriggerControlTree(root, id); };
+  const auto fingerprints = [&]() {
+    const auto leftTree = tree(28), detailTree = tree(134), parameterTree = tree(468);
+    if (!leftTree || !detailTree || !parameterTree) return std::wstring{};
+    const auto left = ModuleTree(leftTree).hash, details = ModuleTree(detailTree).hash, parameters = ModuleTree(parameterTree).hash;
+    return left.empty() || details.empty() || parameters.empty() ? L"" : left + L":" + details + L":" + parameters;
+  };
+  const auto originalView = TriggerTextRawView(root);
+  const auto expected = fingerprints();
+  const auto beforeOwner = TriggerTextTreeCaret(tree(28));
+  const auto beforeItem = TriggerTextTreeCaret(tree(134));
+  const auto beforeParameter = TriggerTextTreeCaret(tree(468));
+  if (originalView < 0 || expected.empty() || expected != request->expected || beforeOwner.caret < 0 ||
+      beforeItem.caret < 0 || beforeParameter.caret < 0 ||
+      std::to_wstring(reinterpret_cast<uintptr_t>(beforeParameter.rows[beforeParameter.caret].handle)) != request->unit) {
+    Fail(request, L"LIVE_TRIGGER_TEXT_KEY_SELECTION_CHANGED");
+    return;
+  }
+  // The original Raw Data view exposes the exact key on the selected leaf.
+  const bool rawViewReady = originalView == 1 || (Invoke(root, L"View Raw Data") && TriggerTextRawView(root) == 1);
+  std::wstring key;
+  bool positionVerified = false;
+  if (rawViewReady) {
+    const auto rawParameter = TriggerTextTreeCaret(tree(468));
+    positionVerified = TriggerTextSamePosition(beforeOwner, TriggerTextTreeCaret(tree(28))) &&
+        TriggerTextSamePosition(beforeItem, TriggerTextTreeCaret(tree(134))) &&
+        TriggerTextSamePosition(beforeParameter, rawParameter);
+    if (positionVerified) {
+      const auto &label = rawParameter.rows[rawParameter.caret].text;
+      const auto separator = label.find(L": ");
+      const auto leaf = std::none_of(rawParameter.rows.begin(), rawParameter.rows.end(), [&](const auto &row) {
+        return row.parent == rawParameter.caret;
+      });
+      if (leaf && separator != label.npos) {
+        const auto candidate = label.substr(separator + 2);
+        if (TriggerTextKeyValid(candidate)) key = candidate;
+      }
+    }
+  }
+  const auto currentView = TriggerTextRawView(root);
+  const bool restored = currentView == originalView ||
+      (currentView == 1 && originalView == 0 && Invoke(root, L"View Raw Data") && TriggerTextRawView(root) == 0);
+  const auto restoredPosition = [&](int id, const TriggerTextTreePosition &before) {
+    const auto after = TriggerTextTreeCaret(tree(id));
+    return TriggerTextSamePosition(before, after) && TriggerGraphShape(before.rows) == TriggerGraphShape(after.rows);
+  };
+  if (!restored || PlacementTitle(Text(root)) != PlacementTitle(request->title) ||
+      !restoredPosition(28, beforeOwner) || !restoredPosition(134, beforeItem) || !restoredPosition(468, beforeParameter)) {
+    Fail(request, L"LIVE_TRIGGER_TEXT_KEY_VIEW_RESTORE_UNCONFIRMED");
+    return;
+  }
+  if (!rawViewReady || !positionVerified) {
+    Fail(request, L"LIVE_TRIGGER_TEXT_KEY_RAW_SELECTION_CHANGED");
+    return;
+  }
+  Result(request, L"{\"key\":" + (key.empty() ? L"null" : Quote(key)) + L",\"mapMutation\":false}");
+}
+
+
 static bool TriggerSourceHasExternalKey(const std::string &source, const std::string &key) {
   constexpr auto function = "StringExternal";
   const auto boundary = [](char c) {
