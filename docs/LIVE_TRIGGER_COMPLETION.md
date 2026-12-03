@@ -176,9 +176,14 @@ complete the goal.
    matched. The same key returned after redo. Original Save wrote the exact
    English value to the same archive, and the generated Galaxy referenced
    that key through `StringExternal`. Other English entries, the Russian
-   table, and all four Data files matched the original archive. Applying
-   secondary translations to unsaved keys and changing library-local
-   activation state still require end-to-end verification.
+   table, and all four Data files matched the original archive. A fresh
+   98745 session opened the saved revision and read the same value and key
+   from the original library action. Applying secondary translations to
+   unsaved keys and changing library-local activation state still require
+   end-to-end verification.
+   The native binding catalog waited for the library action's preset chooser
+   to close. The next Trigger read succeeded immediately and the action list
+   and archive bytes matched the original.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete

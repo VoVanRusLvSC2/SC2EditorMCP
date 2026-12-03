@@ -165,6 +165,7 @@ async function fixture(
     collateral?: boolean;
     customDefinition?: boolean;
     wrongValue?: boolean;
+    closeDelay?: number;
   } = {},
 ) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-live-graph-")),
@@ -194,9 +195,14 @@ async function fixture(
     chosen = "",
     origin = "",
     dialog = "fresh";
+  let pendingCloseReads = 0;
   const calls: Array<{ op: number; args: any }> = [];
   const desktop = {
-    windows: async () => [w],
+    windows: async () => {
+      if (pendingCloseReads === 0) return [w];
+      pendingCloseReads--;
+      return [{ ...w, enabled: false }];
+    },
     command: async (_w: unknown, op: number, args: any) => {
       calls.push({ op, args });
       if (op === 50)
@@ -234,6 +240,7 @@ async function fixture(
         };
       if (op === 54) {
         cancels++;
+        pendingCloseReads = options.closeDelay ?? 0;
         return { cancelRequested: true };
       }
       if (op === 59) {
@@ -322,7 +329,7 @@ async function fixture(
     expectedDetailHash: "40",
   };
   const parameter = { ...target, parameterIndex: 1, expectedParameterHash: "50" };
-  return { live, target, parameter, calls, counts: () => ({ commits, cancels }), archive };
+  return { live, target, parameter, calls, counts: () => ({ commits, cancels }), pendingCloseReads: () => pendingCloseReads, archive };
 }
 test("numeric rebinding forwards the value even when no name property exists", async (t) => {
   const f = await fixture(t);
@@ -377,10 +384,11 @@ test("variable origins and function defaults remain explicit", async (t) => {
   assert.equal(fn.status, "needs_parameters");
   assert.equal("parametersVerified" in fn && fn.parametersVerified, false);
 });
-test("compatible binding catalog cancels the original chooser without committing", async (t) => {
-  const f = await fixture(t);
+test("binding catalog waits for the original chooser to close without committing", async (t) => {
+  const f = await fixture(t, { closeDelay: 2 });
   const result = await f.live.bindingOptions({ ...f.parameter, source: "variable" });
   assert.equal(result.status, "inspected");
+  assert.equal(f.pendingCloseReads(), 0);
   assert.deepEqual(f.counts(), { commits: 0, cancels: 1 });
 });
 test("stale parameter state and manual input never submit a binding", async (t) => {

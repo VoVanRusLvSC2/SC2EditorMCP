@@ -179,8 +179,12 @@ export async function editParameterBinding(c: BindingRequest) {
             unit: String(c.offset ?? 0),
           }),
         );
-      await c.desktop.command(c.window, 54, { token, expected: dialog.fingerprint });
-      opened = false;
+      opened = false; // Cancel is posted once even if its acknowledgment is interrupted.
+      z.object({ cancelRequested: z.literal(true) }).parse(
+        await c.desktop.command(c.window, 54, { token, expected: dialog.fingerprint }),
+      );
+      await waitForWindow();
+      await c.guardArchive();
       const offset = c.offset ?? 0;
       return {
         status: "inspected" as const,
