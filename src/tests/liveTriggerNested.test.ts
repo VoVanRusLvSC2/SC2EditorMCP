@@ -19,6 +19,7 @@ let nextPid = 950000;
 async function fixture(
   t: test.TestContext,
   options: {
+    comparisonNumericType?: "Integer" | "Real";
     compound?: boolean;
     wrongBranch?: boolean;
     lostReply?: boolean;
@@ -121,10 +122,11 @@ async function fixture(
         return {
           title:
             mode === "trigger.real"
-              ? "Integer"
+              ? (options.comparisonNumericType ? "Any Compare" : "Integer")
               : mode === "trigger.condition"
                 ? "Configure Condition"
                 : "Action",
+          numericType: options.comparisonNumericType,
           fingerprint: dialog,
           initial: dialog,
           manualInput: false,
@@ -316,6 +318,19 @@ test("nested function parameters are discoverable and a literal edit preserves s
   assert.equal(result.status, "applied");
   assert.equal(result.parameterVerified, true);
   assert.deepEqual(f.calls(), { calls: 1, commits: 1 });
+});
+
+test("an Any Compare dialog uses its selected numeric type for a direct literal edit", async (t) => {
+  for (const comparisonNumericType of ["Integer", "Real"] as const) {
+    const f = await fixture(t, { comparisonNumericType });
+    const result = await f.live.setInteger({
+      ...f.target, section: "actions", groupPath: "1/2", itemIndex: 1, expectedDetailHash: "40",
+      parameterPath: "1", parameterIndex: 1, expectedParameterHash: "50", value: 8,
+    });
+    const matches = comparisonNumericType === "Integer";
+    assert.equal(result.status, matches ? "applied" : "stopped");
+    assert.deepEqual(f.calls(), { calls: 1, commits: matches ? 1 : 0 });
+  }
 });
 
 test("a collateral parameter change is detected even if the requested literal matches", async (t) => {

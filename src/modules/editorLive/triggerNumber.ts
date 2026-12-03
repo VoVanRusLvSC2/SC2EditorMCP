@@ -29,7 +29,8 @@ export async function editLiteralNumber(c: NumberDialogRequest) {
   const readDialog = async () =>
     z
       .object({
-        title: z.enum(["Real", "Integer"]),
+        title: z.enum(["Real", "Integer", "Any Compare"]),
+        numericType: z.string().optional(),
         fingerprint: z.string(),
         initial: z.string(),
         manualInput: z.boolean(),
@@ -66,8 +67,10 @@ export async function editLiteralNumber(c: NumberDialogRequest) {
     }
     if (!dialog || dialog.manualInput || dialog.fingerprint !== dialog.initial)
       throw Error("LIVE_TRIGGER_REAL_DIALOG_CHANGED");
-    const expectedTitle = c.field === "integer" ? "Integer" : "Real";
-    if (dialog.title !== expectedTitle) throw Error("LIVE_TRIGGER_PARAMETER_TYPE_MISMATCH");
+    const expectedType = c.field === "integer" ? "Integer" : "Real";
+    const dialogType = (current: Awaited<ReturnType<typeof readDialog>>) =>
+      current.title === "Any Compare" ? current.numericType : current.title;
+    if (dialogType(dialog) !== expectedType) throw Error("LIVE_TRIGGER_PARAMETER_TYPE_MISMATCH");
     if (c.confirmCurrentValue) {
       await c.guardArchive();
       z.object({ cancelRequested: z.literal(true) }).parse(
@@ -84,7 +87,7 @@ export async function editLiteralNumber(c: NumberDialogRequest) {
         }),
       );
       dialog = await readDialog();
-      if (dialog.title !== expectedTitle || dialog.manualInput || dialog.fingerprint !== dialog.initial)
+      if (dialogType(dialog) !== expectedType || dialog.manualInput || dialog.fingerprint !== dialog.initial)
         throw Error("LIVE_TRIGGER_REAL_DIALOG_CHANGED");
       await c.guardArchive();
       committed = true;

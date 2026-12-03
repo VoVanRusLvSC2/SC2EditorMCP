@@ -122,11 +122,15 @@ complete the goal.
    bytes matched throughout. A mixed patch added a function and an And,
    changed the comparison preset and Integer operand, and edited the Russian
    value. One Ctrl+Z and one Ctrl+Y each verified six history entries and
-   preserved the earlier unsaved operand. The subsequent same-file Save
-   returned an unknown result. The archive inspection found the original
-   hash. `live.trigger.localized_text_key` identified the exact key of a
+   preserved the earlier unsaved operand. Saving the package with the stub
+   function and empty And opened the original Script Compile Errors dialog.
+   The archive inspection found the original hash. `live.trigger.localized_text_key` identified the exact key of a
    native Text argument through Raw Data, returned no key for a String
-   argument, and restored the original view in both cases. Unsaved key
+   argument, and restored the original view in both cases. For a separate
+   single-command patch, Save from the Trigger frame persisted the complete
+   Russian value at the discovered key. All other Russian entries, the
+   English table, Triggers, MapScript.galaxy and all four Data files matched
+   the original archive components. Unsaved key
    creation and library text integration remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
@@ -164,6 +168,9 @@ complete the goal.
    Direct Integer and Real edits also shared a patch. The Editor verified the
    parameter types for two already-current values and kept both out of history.
    One Ctrl+Z and one Ctrl+Y verified the two changed values.
+   A Comparison patch changed the operator preset and then set its left
+   Integer operand through the original Any Compare dialog. Each shortcut
+   verified the two native entries and preserved the right operand.
    Original Real controls retained four decimal places and rounded a fifth.
    The adapter refused that extra precision before commit, and the original
    history and graph stayed unchanged. A grouped Wait, Periodic Event and

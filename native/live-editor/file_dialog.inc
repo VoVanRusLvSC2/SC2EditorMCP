@@ -471,6 +471,11 @@ static bool ConfigureFirstCustomVariant(HWND dialog, const std::wstring &value) 
       ComponentComboChoice(Control(dialog, 33, L"ComboBox")) == L"12";
 }
 
+static std::wstring TriggerNumberDialogType(HWND dialog) {
+  const auto title = Text(dialog);
+  return title == L"Any Compare" ? ComponentComboChoice(Control(dialog, 15, L"ComboBox"), true) : title;
+}
+
 static HWND ComponentDialogWindow() {
   if (!componentDialog.input)
     return nullptr;
@@ -503,7 +508,8 @@ static HWND ComponentDialogWindow() {
            !GetDlgItem(h, 12)))
         continue;
       if (componentDialog.mode == L"trigger.real" &&
-          ((Text(h) != L"Real" && Text(h) != L"Integer") || !GetDlgItem(h, 11) ||
+          ((Text(h) != L"Real" && Text(h) != L"Integer" &&
+            (Text(h) != L"Any Compare" || !Control(h, 15, L"ComboBox"))) || !GetDlgItem(h, 11) ||
            !GetDlgItem(h, 12)))
         continue;
       if (componentDialog.mode == L"trigger.choice" && (!GetDlgItem(h, 11) || !GetDlgItem(h, 12)))
@@ -873,6 +879,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     ComponentInitial(root, 0, 0, 0);
   if (currentEditor && b->operation == 52 && (DataAddMode(componentDialog.mode) ||
       componentDialog.mode == L"settings.region_shapes" || componentDialog.mode == L"settings.region_name" ||
+      componentDialog.mode == L"trigger.real" ||
       componentDialog.literalBinding || componentDialog.presetBinding || componentDialog.textBinding) &&
       componentDialog.root == root && componentDialog.token == b->token && !componentDialog.opened &&
       GetTickCount64() <= componentDialog.expires && ComponentDialogWindow())
@@ -1164,9 +1171,9 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.chosenPath.clear();
     componentDialog.locale = mode == L"locale.import" ? b->value : L"";
     componentDialog.before = Roots();
-    if (currentEditor && mode == L"import.files") {
+    if (currentEditor && (mode == L"import.files" || mode == L"trigger.real" || mode == L"trigger.choice")) {
       auto& before = componentDialog.before;
-      // Only a previously visible dialog can belong to a prior interaction.
+      // Native parameter and import dialogs can reuse a previously hidden window.
       before.erase(std::remove_if(before.begin(), before.end(), [](HWND dialog) {
         return !IsWindowVisible(dialog);
       }), before.end());
@@ -1192,7 +1199,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.opened = false;
     // Import and Trigger pickers may enumerate their lists before becoming visible.
     componentDialog.expires = GetTickCount64() + (mode == L"import.files" || DataAddMode(mode) ||
-        mode == L"settings.region_shapes" || mode == L"settings.region_name" ||
+        mode == L"settings.region_shapes" || mode == L"settings.region_name" || mode == L"trigger.real" ||
         literalBinding || presetBinding || textBinding || TriggerPickerMode(mode) ? 30000 : 5000);
     componentDialog.input =
         SetWindowsHookExW(WH_GETMESSAGE, ComponentInput, nullptr, GetCurrentThreadId());
@@ -1354,6 +1361,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
         out += L"}";
       }
     out += L"]";
+    if (mode == L"trigger.real")
+      out += L",\"numericType\":" + Quote(TriggerNumberDialogType(dialog));
     if (mode == L"settings.region_shapes")
       out += L",\"shapeFingerprint\":" + Quote(RegionShapeFingerprint(ReadRegionShapeRows(CurrentRegionShape(dialog, componentDialog.placementName))));
     Result(b, out + L",\"mapMutation\":false}");
@@ -1906,7 +1915,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     bool integer = field == L"integer";
     if (componentDialog.parent || componentDialog.transition ||
         (field != L"seconds" && field != L"real" && !integer) ||
-        Text(dialog) != (integer ? L"Integer" : L"Real")) {
+        TriggerNumberDialogType(dialog) != (integer ? L"Integer" : L"Real")) {
       Fail(b, L"LIVE_TRIGGER_REAL_DIALOG_REQUIRED");
       return;
     }
@@ -1918,7 +1927,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
            maximum = integer ? 2147483647.0 : 3600.0;
     if (!b->value[0] || !end || *end || !std::isfinite(requested) || requested < minimum ||
         requested > maximum || (integer && std::floor(requested) != requested) || !edit || !value ||
-        SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED || !IsWindowEnabled(edit) ||
+        SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED || !IsWindowVisible(edit) || !IsWindowEnabled(edit) ||
         !accept || Clean(Text(accept)) != L"OK" || !IsWindowEnabled(accept)) {
       Fail(b, L"LIVE_TRIGGER_REAL_VALUE_INVALID");
       return;

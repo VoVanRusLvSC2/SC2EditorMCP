@@ -505,7 +505,7 @@ export function registerEditorLiveTools(
     "live.trigger.set_real",
     {
       description:
-        "Set one existing literal Real parameter of an action, event or condition in the open Trigger Editor. Use live.trigger.details then live.trigger.parameters to obtain 1-based itemIndex/parameterIndex and detailFingerprint/parameterFingerprint; provide both as expectedDetailHash/expectedParameterHash. Requires an existing literal numeric value and the original Real Value dialog, -3600–3600 with up to four decimal places. groupPath and parameterPath reach nested branches and existing expression leaves. Replacing expressions, variable references, Integer and other types refuses. Verifies the chosen value and other visible GUI nodes, not compilation or gameplay. No save, copy or reopen; uncertain commits are never replayed.",
+        "Set one existing literal Real parameter of an action, event or condition in the open Trigger Editor. Use live.trigger.details then live.trigger.parameters to obtain 1-based itemIndex/parameterIndex and detailFingerprint/parameterFingerprint; provide both as expectedDetailHash/expectedParameterHash. Requires an existing literal Real in its original Value dialog, including Any Compare when the selected type is Real. Accepts -3600–3600 with up to four decimal places. groupPath and parameterPath reach nested branches and existing expression leaves. Replacing expressions, variable references, Integer and other types refuses. Verifies the chosen value and other visible GUI nodes, not compilation or gameplay. No save, copy or reopen; uncertain commits are never replayed.",
       inputSchema: triggerSetRealSchema,
     },
     async (a) => result(await live.triggers.setReal(a)),
@@ -514,7 +514,7 @@ export function registerEditorLiveTools(
     "live.trigger.set_integer",
     {
       description:
-        "Set one existing literal Integer parameter of an action, event or condition in the open Trigger Editor. Use live.trigger.details and live.trigger.parameters for itemIndex, parameterIndex and their expected fingerprints. Requires the original Integer Value dialog and a signed 32-bit integer. groupPath and parameterPath reach nested branches and existing expression leaves. Real values and replacing expressions or variable references refuse. The visible GUI trees are checked after submission. No save, copy or reopen; uncertain commits are never replayed.",
+        "Set one existing literal Integer parameter of an action, event or condition in the open Trigger Editor. Use live.trigger.details and live.trigger.parameters for itemIndex, parameterIndex and their expected fingerprints. Requires a signed 32-bit integer in its original Value dialog, including Any Compare when the selected type is Integer. groupPath and parameterPath reach nested branches and existing expression leaves. Real values and replacing expressions or variable references refuse. The visible GUI trees are checked after submission. No save, copy or reopen; uncertain commits are never replayed.",
       inputSchema: triggerSetIntegerSchema,
     },
     async (a) => result(await live.triggers.setInteger(a)),
