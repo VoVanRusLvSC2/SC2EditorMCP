@@ -650,7 +650,9 @@ identity preservation separately from the in-memory label check.
 
 `live.trigger.binding_options` opens the original parameter chooser, selects
 `source=variable|parameter|function|preset`, returns at most 32 compatible choices and
-cancels the chooser without committing. Names and origins come from the open
+cancels the chooser without committing. Use `query` to match a displayed name,
+category, or origin, and use `offset` to page through the filtered results.
+Names and origins come from the open
 Editor, including current locals and committed unsaved definitions. Preserve
 `groupPath`, `parameterPath`, `itemIndex`, `parameterIndex` and both snapshot
 fingerprints. A single-step compact path may be a number, such as

@@ -21,6 +21,7 @@ interface BindingCommon {
   inspectTextLiteral?: boolean;
   listOnly?: boolean;
   offset?: number;
+  query?: string;
   guardArchive: () => Promise<void>;
   pause: (ms: number) => Promise<void>;
 }
@@ -68,7 +69,10 @@ export async function editParameterBinding(c: BindingRequest) {
     return dialog;
   };
   const waitForWindow = async () => {
-    for (let i = 0; i < 50; i++) {
+    // Committing a type reset can rebuild the enclosing native comparison.
+    // Wait for that readback without repeating the dialog command.
+    const attempts = committed && c.type ? 180 : 50;
+    for (let i = 0; i < attempts; i++) {
       const current = c.desktop.window
         ? await c.desktop.window(c.window.windowId)
         : (await c.desktop.windows()).find((w) => w.windowId === c.window.windowId);
@@ -176,7 +180,7 @@ export async function editParameterBinding(c: BindingRequest) {
             expected: dialog.fingerprint,
             field: "choices",
             value: c.source,
-            unit: String(c.offset ?? 0),
+            unit: c.query ? `${c.offset ?? 0}:${c.query}` : String(c.offset ?? 0),
           }),
         );
       opened = false; // Cancel is posted once even if its acknowledgment is interrupted.

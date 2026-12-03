@@ -124,6 +124,36 @@ static const wchar_t *TriggerPickerTitle(const std::wstring &mode) {
 static HWND TriggerPickerList(HWND dialog, const std::wstring &mode) {
   return Control(dialog, mode == L"trigger.condition" ? 147 : 20, L"SysListView32");
 }
+static void ReadNativeTriggerChoices(LiveDataRequest *request, HWND list, int count, long offset,
+                                     const wchar_t *filter) {
+  const auto lower = [](std::wstring text) {
+    for (auto &character : text) character = towlower(character);
+    return text;
+  };
+  const auto query = lower(filter);
+  const auto matches = [&](const std::wstring &text) { return lower(text).find(query) != std::wstring::npos; };
+  std::wstring rows;
+  int total = query.empty() ? count : 0, returned = 0;
+  bool pageFull = false;
+  for (int row = query.empty() ? int(offset) : 0; row < count; ++row) {
+    const auto name = Cell(list, row, 0), category = Cell(list, row, 1), origin = Cell(list, row, 2);
+    if (!query.empty() && !matches(name) && !matches(category) && !matches(origin)) continue;
+    if (!query.empty() && total++ < offset) continue;
+    if (pageFull) continue;
+    const auto entry = L"{\"name\":" + Quote(name) + L",\"category\":" + Quote(category) +
+                       L",\"origin\":" + Quote(origin) + L"}";
+    if (rows.size() + entry.size() > 24000 || returned == 32) {
+      if (!returned) { Fail(request, L"LIVE_TRIGGER_PICKER_ENTRY_TOO_LARGE"); return; }
+      if (query.empty()) break;
+      pageFull = true;
+      continue;
+    }
+    if (returned++) rows += L",";
+    rows += entry;
+  }
+  Result(request, L"{\"items\":[" + rows + L"],\"total\":" + std::to_wstring(total) +
+                 L",\"nextOffset\":" + (offset + returned < total ? std::to_wstring(offset + returned) : L"null") + L"}");
+}
 static void ReadTriggerPickerChoices(LiveDataRequest *request, HWND list) {
   wchar_t *end = nullptr;
   const long offset = wcstol(request->unit, &end, 10);
@@ -135,31 +165,7 @@ static void ReadTriggerPickerChoices(LiveDataRequest *request, HWND list) {
   if (count < 0 || count > 10000 || !header || SendMessageW(header, HDM_GETITEMCOUNT, 0, 0) < 3) {
     Fail(request, L"LIVE_TRIGGER_ACTION_LIST_UNAVAILABLE"); return;
   }
-  const auto lower = [](std::wstring text) {
-    for (auto &character : text) character = towlower(character);
-    return text;
-  };
-  const auto query = lower(request->value);
-  const auto matches = [&](const std::wstring &text) { return lower(text).find(query) != std::wstring::npos; };
-  std::wstring rows;
-  int total = 0, returned = 0;
-  bool pageFull = false;
-  for (int row = 0; row < count; ++row) {
-    const auto name = Cell(list, row, 0), category = Cell(list, row, 1), origin = Cell(list, row, 2);
-    if (!query.empty() && !matches(name) && !matches(category) && !matches(origin)) continue;
-    if (total++ < offset || pageFull) continue;
-    const auto entry = L"{\"name\":" + Quote(name) + L",\"category\":" + Quote(category) +
-                       L",\"origin\":" + Quote(origin) + L"}";
-    if (rows.size() + entry.size() > 24000 || returned == 32) {
-      if (!returned) { Fail(request, L"LIVE_TRIGGER_PICKER_ENTRY_TOO_LARGE"); return; }
-      pageFull = true;
-      continue;
-    }
-    if (returned++) rows += L",";
-    rows += entry;
-  }
-  Result(request, L"{\"items\":[" + rows + L"],\"total\":" + std::to_wstring(total) +
-                 L",\"nextOffset\":" + (offset + returned < total ? std::to_wstring(offset + returned) : L"null") + L"}");
+  ReadNativeTriggerChoices(request, list, count, offset, request->value);
 }
 static const ComponentCommand *ComponentCommandFor(const std::wstring &mode) {
   static const ComponentCommand commands[] = {
@@ -642,7 +648,8 @@ static std::wstring ComponentDialogFingerprint(HWND dialog) {
   return PlacementHash(text);
 }
 
-static bool StageTriggerValueSource(HWND dialog, const wchar_t* implicitFunction = nullptr) {
+static bool StageTriggerValueSource(HWND dialog, const wchar_t* implicitFunction = nullptr,
+                                    const wchar_t* alternateFunction = nullptr) {
   HWND value = TriggerSourceButton(dialog, L"value"), preset = TriggerSourceButton(dialog, L"preset");
   if (!value || !IsWindowEnabled(value)) return false;
   if (SendMessageW(value, BM_GETCHECK, 0, 0) == BST_CHECKED) return true;
@@ -650,9 +657,12 @@ static bool StageTriggerValueSource(HWND dialog, const wchar_t* implicitFunction
   if (!implicit && implicitFunction) {
     HWND function = TriggerSourceButton(dialog, L"function"), functions = Control(dialog, 43, L"SysListView32");
     const auto row = functions ? SendMessageW(functions, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED) : -1;
-    implicit = function && SendMessageW(function, BM_GETCHECK, 0, 0) == BST_CHECKED &&
+    if (function && SendMessageW(function, BM_GETCHECK, 0, 0) == BST_CHECKED &&
         row >= 0 && SendMessageW(functions, LVM_GETSELECTEDCOUNT, 0, 0) == 1 &&
-        Cell(functions, int(row), 0) == implicitFunction && Cell(functions, int(row), 2) == L"Built-In";
+        Cell(functions, int(row), 2) == L"Built-In") {
+      const auto name = Cell(functions, int(row), 0);
+      implicit = name == implicitFunction || (alternateFunction && name == alternateFunction);
+    }
   }
   if (!implicit) return false;
   SendMessageW(value, BM_CLICK, 0, 0);
@@ -943,8 +953,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     ComponentInitial(root, 0, 0, 0);
   if (currentEditor && b->operation == 52 && (DataAddMode(componentDialog.mode) ||
       componentDialog.mode == L"settings.region_shapes" || componentDialog.mode == L"settings.region_name" ||
-      componentDialog.mode == L"trigger.real" || TriggerLibraryFileMode(componentDialog.mode) ||
-      componentDialog.literalBinding || componentDialog.presetBinding || componentDialog.textBinding) &&
+      componentDialog.mode == L"trigger.real" || componentDialog.mode == L"trigger.choice" ||
+      TriggerLibraryFileMode(componentDialog.mode)) &&
       componentDialog.root == root && componentDialog.token == b->token && !componentDialog.opened &&
       GetTickCount64() <= componentDialog.expires && ComponentDialogWindow())
     ComponentInitial(root, 0, 0, 0);
@@ -1255,7 +1265,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.presetBinding = currentEditor && presetBinding;
     componentDialog.textBinding = textBinding;
     componentDialog.textLiteralRead = textLiteralRead;
-    componentDialog.exposeTriggerEndpoint = currentEditor && (textBinding || TriggerPickerMode(mode) || TriggerLibraryFileMode(mode));
+    componentDialog.exposeTriggerEndpoint = currentEditor && (mode == L"trigger.choice" || TriggerPickerMode(mode) || TriggerLibraryFileMode(mode));
     componentDialog.playerRow = playerRow;
     componentDialog.regionShapeRow = regionShapeRow;
     componentDialog.regionListFingerprint = mode == L"settings.region_name" ? b->value : L"";
@@ -1652,19 +1662,13 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     }
     if (std::wstring(b->field) == L"choices") {
       wchar_t *end = nullptr;
-      long offset = b->unit[0] ? wcstol(b->unit, &end, 10) : 0;
-      if (offset < 0 || offset > 10000 || (b->unit[0] && (!end || *end))) {
+      const long offset = b->unit[0] ? wcstol(b->unit, &end, 10) : 0;
+      if (offset < 0 || offset > 10000 ||
+          (b->unit[0] && (!end || end == b->unit || (*end && *end != L':')))) {
         Fail(b, L"LIVE_TRIGGER_BINDING_OFFSET_INVALID");
         return;
       }
-      std::wstring out = L"{\"total\":" + std::to_wstring(count) + L",\"items\":[";
-      for (int row = int(offset); row < count && row < offset + 32; row++) {
-        if (row > offset)
-          out += L",";
-        out += L"{\"name\":" + Quote(Cell(list, row, 0)) + L",\"category\":" +
-               Quote(Cell(list, row, 1)) + L",\"origin\":" + Quote(Cell(list, row, 2)) + L"}";
-      }
-      Result(b, out + L"],\"mapMutation\":false}");
+      ReadNativeTriggerChoices(b, list, count, offset, end && *end == L':' ? end + 1 : L"");
       return;
     }
     int match = -1;
@@ -1899,12 +1903,13 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     const wchar_t* errorPrefix;
     int listId;
     const wchar_t* implicitFunction;
+    const wchar_t* alternateFunction;
   } namedTriggerValues[] = {
-    {L"point", L"Point", L"LIVE_TRIGGER_POINT_", 125, nullptr},
-    {L"region", L"Region", L"LIVE_TRIGGER_REGION_", 141, L"Entire Map"},
-    {L"trigger", L"Trigger", L"LIVE_TRIGGER_REFERENCE_", 155, nullptr},
-    {L"camera", L"Camera Object", L"LIVE_TRIGGER_CAMERA_", 133, L"Default Game Camera"},
-    {L"placed_unit", L"Unit", L"LIVE_TRIGGER_PLACED_UNIT_", 157, L"Triggering Unit"},
+    {L"point", L"Point", L"LIVE_TRIGGER_POINT_", 125, nullptr, nullptr},
+    {L"region", L"Region", L"LIVE_TRIGGER_REGION_", 141, L"Entire Map", L"Triggering Region"},
+    {L"trigger", L"Trigger", L"LIVE_TRIGGER_REFERENCE_", 155, nullptr, nullptr},
+    {L"camera", L"Camera Object", L"LIVE_TRIGGER_CAMERA_", 133, L"Default Game Camera", nullptr},
+    {L"placed_unit", L"Unit", L"LIVE_TRIGGER_PLACED_UNIT_", 157, L"Triggering Unit", nullptr},
   };
   const auto namedValue = std::find_if(std::begin(namedTriggerValues), std::end(namedTriggerValues),
       [&](const auto &row) { return choiceField == row.field; });
@@ -1925,7 +1930,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       return;
     }
     const bool stageValue = placedUnit ? unitSelector.front() == L'1' : unitSelector == L"empty";
-    if (b->operation == 59 && stageValue && !StageTriggerValueSource(dialog, namedValue->implicitFunction)) {
+    if (b->operation == 59 && stageValue &&
+        !StageTriggerValueSource(dialog, namedValue->implicitFunction, namedValue->alternateFunction)) {
       failChoice(L"VALUE_SOURCE_REQUIRED");
       return;
     }

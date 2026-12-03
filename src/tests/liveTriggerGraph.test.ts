@@ -391,6 +391,13 @@ test("binding catalog waits for the original chooser to close without committing
   assert.equal(f.pendingCloseReads(), 0);
   assert.deepEqual(f.counts(), { commits: 0, cancels: 1 });
 });
+test("binding catalog sends the search and cancels without committing", async (t) => {
+  const f = await fixture(t);
+  const result = await f.live.bindingOptions({ ...f.parameter, source: "variable", query: "Round", offset: 2 });
+  assert.equal(result.status, "inspected");
+  assert.equal(f.calls.find(({ op, args }) => op === 59 && args.field === "choices")?.args.unit, "2:Round");
+  assert.deepEqual(f.counts(), { commits: 0, cancels: 1 });
+});
 test("stale parameter state and manual input never submit a binding", async (t) => {
   const f = await fixture(t);
   await assert.rejects(

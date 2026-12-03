@@ -436,6 +436,7 @@ export const triggerBindingOptionsSchema = triggerParametersSchema
     parameterIndex: z.number().int().min(1).max(8192),
     expectedParameterHash: z.string().regex(/^\d+$/),
     offset: z.number().int().min(0).max(10000).default(0),
+    query: bindingDisplayName.optional(),
   })
   .strict();
 export const triggerBindSchema = triggerParametersSchema
@@ -1224,7 +1225,7 @@ export class LiveTriggers {
           placedUnit,
           activateLiteral: !!named && (match[2] === "(No Value)" ||
             ("defaultValue" in named && match[2] === named.defaultValue) ||
-            (kind === "region" && match[2] === "No Region")) ||
+            (kind === "region" && ["No Region", "Triggering Region"].includes(match[2]))) ||
             typeof kind === "object" && ["(No Value)", "No Game Link"].includes(match[2]),
           confirmCurrentValue: match[2] === name && name !== "(No Value)" && name !== "(None)",
           guardArchive: async () => {
@@ -2176,6 +2177,7 @@ export class LiveTriggers {
             : {}),
           listOnly,
           offset: args.offset,
+          query: "query" in args ? args.query : undefined,
           pause: this.pause,
           guardArchive,
         });

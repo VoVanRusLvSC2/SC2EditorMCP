@@ -428,7 +428,7 @@ export function registerEditorLiveTools(
     "live.trigger.binding_options",
     {
       description:
-        "Inspect native compatible variable, parameter, function or preset choices for an existing GUI parameter, including nested expressions. Requires the fresh detail and parameter fingerprints. Original source/type dialogs are cancelled without committing. Optional type asks the original type chooser only where enabled. Returns up to 32 exact names with origin; duplicate names require an origin when binding. Does not save, copy or reopen.",
+        "Inspect native compatible variable, parameter, function or preset choices for an existing GUI parameter, including nested expressions. Requires the fresh detail and parameter fingerprints. Original source/type dialogs are cancelled without committing. Optional type asks the original type chooser only where enabled. Optional query filters compatible choices by displayed name, category or origin. Returns up to 32 exact names with origin; duplicate names require an origin when binding. Does not save, copy or reopen.",
       inputSchema: triggerBindingOptionsSchema,
       annotations: { readOnlyHint: true },
     },
@@ -550,7 +550,7 @@ export function registerEditorLiveTools(
     "live.trigger.set_region",
     {
       description:
-        "Set a Region parameter to an existing named map region in the original Trigger Editor. Use live.trigger.details and live.trigger.parameters for indexes and their fingerprints. regionName must exactly match a unique native map region. The original Entire Map default can switch to a literal region. Nested groupPath and parameterPath are supported. The operation changes the trigger argument and verifies GUI readback.",
+        "Set a Region parameter to an existing named map region in the original Trigger Editor. Use live.trigger.details and live.trigger.parameters for indexes and their fingerprints. regionName must exactly match a unique native map region. The original Entire Map and Triggering Region defaults can switch to a literal region. Nested groupPath and parameterPath are supported. The operation changes the trigger argument and verifies GUI readback.",
       inputSchema: triggerSetRegionSchema,
     },
     async (a) => result(await live.triggers.setRegion(a)),
