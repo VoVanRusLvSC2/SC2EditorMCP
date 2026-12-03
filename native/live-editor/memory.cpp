@@ -669,8 +669,9 @@ static void Execute(LiveDataRequest *b, HWND root) {
     else if ((operation == 50 && field == L"module") || (terrain && operation == 31 && field == L"module") ||
         (currentTrigger && (operation == 50 || operation == 55 || (operation >= 66 && operation <= 68) ||
                             (operation == 69 && (field == L"preflight" || field == L"read" ||
-                                                 field == L"create" || field == L"type" ||
-                                                 field == L"array" || field == L"dimensions" || field == L"size" ||
+                                                 field == L"create" || field == L"type" || field == L"subtype" ||
+                                                 field == L"constant" || field == L"option" || field == L"array" ||
+                                                 field == L"dimensions" || field == L"size" ||
                                                  field == L"default_enabled" || field == L"trigger_hint_set" ||
                                                  field == L"trigger_grammar_mode" || field == L"trigger_grammar_text" ||
                                                  field == L"trigger_script_set" || field == L"trigger_script_mode")))))

@@ -255,7 +255,7 @@ function fieldControl(panel: Panel, field: string, dimension = 1) {
           : 615;
   const ids: Record<string, number> = {
     type: base,
-    subtype: base + 1,
+    subtype: base + (panel.controls.some((x) => x.id === base && x.text === "- Game Link") ? 2 : 1),
     constant: base + 5,
     array: base + 6,
     dimensions: base + 8,

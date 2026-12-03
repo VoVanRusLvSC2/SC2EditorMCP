@@ -199,10 +199,12 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
     SetActiveWindow(root); SetFocus(options);
     SendMessageW(options, TVM_SELECTITEM, TVGN_CARET, reinterpret_cast<LPARAM>(match));
     if (GetFocus() != options || !TriggerGraphSingleSelection(options)) { Fail(b, L"LIVE_TRIGGER_PARAMETER_OPTION_SELECTION_CHANGED"); return; }
-    PostMessageW(options, WM_KEYDOWN, VK_SPACE, 0); PostMessageW(options, WM_KEYUP, VK_SPACE, 0);
+    SendMessageW(options, WM_KEYDOWN, VK_SPACE, 1);
+    SendMessageW(options, WM_KEYUP, VK_SPACE, 0xc0000001);
     Result(b, L"{\"submitted\":true,\"retryMutation\":false}"); return;
   }
-  int offset = field == L"type" ? 0 : field == L"subtype" ? 1 : field == L"constant" ? 5
+  const auto currentType = Text(Control(root, layout.type, L"ComboBox"));
+  int offset = field == L"type" ? 0 : field == L"subtype" ? (currentType == L"- Game Link" ? 2 : 1) : field == L"constant" ? 5
               : field == L"array" ? 6 : field == L"dimensions" ? 8 : field == L"size" ? 12
               : field == L"default_enabled" && std::wstring(layout.kind) == L"parameter" ? 31 : -1;
   int id = presetValue ? (field == L"default_enabled" ? 538 : 0) : offset < 0 ? 0 : layout.type + offset;

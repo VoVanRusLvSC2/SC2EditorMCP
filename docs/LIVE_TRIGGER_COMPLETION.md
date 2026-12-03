@@ -194,6 +194,12 @@ the Return reference. The global initializer also persisted. Original native
 compilation of these saved sources reported zero compiler errors. All four
 archived Data files matched the original test fixture byte for byte.
 
+In an open 98745 fixture, standalone declaration edits and native Undo were
+verified for a global variable's initializer, Constant flag, type, Array flag
+and Game Link subtype. The parameter editor also changed and restored the
+original Use Reference checkbox. Readback used the declaration controls because
+the variable's tree caption can still show its previous value after native Undo.
+
 On 98745, native global and local Integer arrays passed the Array toggle,
 one-dimensional size editing and independent size edits after expanding to two
 dimensions. The global also accepted three and four dimensions. After native
