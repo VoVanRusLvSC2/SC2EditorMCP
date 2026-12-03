@@ -6,7 +6,8 @@ import test from "node:test";
 import sharp from "sharp";
 import { compactResult } from "../app/toolResults.js";
 import { Workspace } from "../core/workspace.js";
-import { renderTacticalScheme } from "../modules/world/tacticalScheme.js";
+import { parseTacticalSurvey, renderTacticalScheme } from "../modules/world/tacticalScheme.js";
+import { briefingDirections } from "../modules/world/campaignBriefing.js";
 
 test("tactical briefing preserves southwest coordinates and reports its reproducible artifacts", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "tactical-scheme-"));
@@ -38,6 +39,22 @@ test("tactical briefing preserves southwest coordinates and reports its reproduc
   };
   assert.equal(await hasAmber(344), true);
   assert.equal(await hasAmber(844), false);
+  const design = await renderTacticalScheme(workspace, { ...input, style: "architecture" });
+  assert.deepEqual(design.planLevels?.concept, ["Mission-Concept.png"]);
+  assert.deepEqual(design.planLevels?.zoneLayout, ["Zone-Layout.png", "District-Materials.png", "District-Forces.png"]);
+  assert.equal((compactResult(design) as Record<string, unknown>).layoutPreview, design.layoutPreview);
+  for (const file of Object.values(design.planLevels!).flat())
+    assert.ok((await fs.stat(path.join(root, path.dirname(design.scheme), file))).size > 0);
+  const directed = parseTacticalSurvey(Buffer.from(JSON.stringify({ ...survey,
+    roads: { "Yard → Bay": [[4, 2], [1, 1]], harbor: [[4, 2], [10, 7]] },
+    features: [{ title: "Bay", xy: [1, 1], role: "entry" }, { title: "Harbor", xy: [10, 7], role: "objective" }],
+  })));
+  const arrows = briefingDirections(directed);
+  assert.deepEqual(arrows[0].points, [[1, 1], [4, 2]]);
+  assert.equal(arrows[0].name, "Bay → Yard");
+  assert.deepEqual(arrows.at(-1)?.points.at(-1), [10, 7]);
+  assert.match(arrows.at(-1)!.why, /Подход к цели/);
+  assert.deepEqual(directed.roads["Yard → Bay"], [[4, 2], [1, 1]]);
   await fs.writeFile(file, JSON.stringify({ ...survey, cropPlots: [
     { ...survey.cropPlots[0], outline: [[6, 3], [13, 3], [8, 5], [6, 5]] },
   ] }));

@@ -475,6 +475,12 @@ function compactGeneralResult(value: unknown) {
       "survey",
       "previewSha256",
       "surveySha256",
+      "planLevels",
+      "conceptPreview",
+      "layoutPreview",
+      "districtMaterials",
+      "districtForces",
+      "briefing",
       "sourcePlanId",
       "geometrySha256",
       "width",
@@ -485,6 +491,9 @@ function compactGeneralResult(value: unknown) {
       "symbolCount",
     ])
       if (v[key] !== undefined) out[key] = v[key];
+  }
+  if (v.kind === "world-plan-comparison") {
+    for (const key of ["directory", "report", "manifest", "sheets"]) out[key] = v[key];
   }
   if (v.nativeCatalogVerified === true && Array.isArray(v.references))
     out.references = v.references.slice(0, 32).map((value) => {

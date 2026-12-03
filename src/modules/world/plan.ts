@@ -29,6 +29,7 @@ import { planRailInterchanges } from "./railInterchanges.js";
 import { planRailways, railDistance, railClearWidth } from "./railways.js";
 import { planFreightArchitecture } from "./freightArchitecture.js";
 import { planMarSaraWorkYards } from "./workYards.js";
+import { missionArchitectureSchema, resolveArchitecture } from "./missionArchitecture.js";
 
 export const worldId = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 export const worldSize = z.number().int().min(64).max(256).multipleOf(8);
@@ -254,10 +255,11 @@ export const worldSpec = z
     seed: z.number().int().nonnegative().max(0x7fffffff),
     width: worldSize,
     height: worldSize,
+    architecture: missionArchitectureSchema.optional(),
     fortifiedBases: z.boolean().optional(),
     fortifiedAccess: fortifiedAccessSchema.optional(),
     landscape: z.enum(["campaign", "custom"]).optional(),
-    portLandscape: portLandscapeSchema.optional(),
+    portLandscape: z.lazy(() => portLandscapeSchema).optional(),
     pools: z.array(campaignPool).min(1).max(9).optional(),
     shoreRoads: z.literal(true).optional(),
     decorTarget: decorTargetSchema.optional(),
@@ -1024,7 +1026,9 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
   const portDrains = planPortDrains(spec, resolvedRoutes);
   const portShorePassages = portFloors && planPortShorePassages(spec, resolvedRoutes, portFloors);
   const portCells = portFloors && resolvePortCells(spec, portFloors, resolvedRoutes, portShorePassages);
-  return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups, ...(railways ? { railways } : {}),
+  const architecture = resolveArchitecture(spec, { zones, routes: resolvedRoutes });
+  return { zones, sets, blocks, routes:resolvedRoutes, counts, expansions, decorGroups,
+    ...(architecture ? { architecture } : {}), ...(railways ? { railways } : {}),
     ...(portFloors ? { portFloors } : {}),
     ...(portDrains ? { portDrains } : {}),
     ...(portShorePassages ? { portShorePassages } : {}),

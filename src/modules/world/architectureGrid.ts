@@ -6,7 +6,7 @@ import type { ArchitectureBrief, Survey } from "./tacticalScheme.js";
 type Point = [number, number];
 type Bounds = [number, number, number, number];
 
-function objectCategory({ kind, id }: Survey["placements"][number]) {
+export function objectCategory({ kind, id }: Survey["placements"][number]) {
   if (kind === "TerrainObject") return "Объект поверхности";
   if (kind === "Unit") {
     if (/^(MineralField|MineralPickup|MineralCrystal|VespeneGeyser|RichMineralField|SpacePlatformGeyser)|ScrapSalvage/i.test(id))

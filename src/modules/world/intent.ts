@@ -94,6 +94,7 @@ export const worldIntent = z
     version: z.literal(1),
     name: z.string().trim().min(1).max(160),
     mode: z.enum(["mission", "ladder", "arcade"]),
+    architecture: worldSpec.shape.architecture,
     fortifiedBases: worldSpec.shape.fortifiedBases,
     decorTarget: worldSpec.shape.decorTarget,
     referenceDensity: worldSpec.shape.referenceDensity,
@@ -610,7 +611,7 @@ function resolveIntentLayout(
     });
     Object.assign(specInput.zones[index], facility);
   }
-  const spec = resolveWorldSpec({ ...specInput, templeAssault: intent.templeAssault });
+  const spec = resolveWorldSpec({ ...specInput, templeAssault: intent.templeAssault, architecture: intent.architecture });
   const layout = planWorld(spec);
   const structures = structureLayout(spec, layout);
   fitJungleSites(spec, layout, structures);

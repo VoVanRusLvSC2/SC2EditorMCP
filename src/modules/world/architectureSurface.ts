@@ -1,8 +1,12 @@
+import type { PlacedObjectRecord } from "../placement/document.js";
+import type { Point2 } from "../terrain/types.js";
+import type { WorldLayout, WorldSpec } from "./plan.js";
 import type { TextureNote } from "../mission/materialStyles.js";
 import { StyleCatalog } from "../placement/styleCatalog.js";
 import type { TerrainState } from "../terrain/operations.js";
 import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
 import { dominantMaterial } from "./linkedDecor.js";
+import { missionBrief } from "./missionArchitecture.js";
 import { portSurfaceFootprint } from "./portSurfaceWorks.js";
 
 export const architectureStep = 5;
@@ -28,7 +32,7 @@ export function sampleArchitectureWater(state: TerrainState) {
     material.id, material.states.find(s => s.index === "0")?.fields.Height,
   ]));
   const width = descriptor.width - 1, height = descriptor.height - 1;
-  const cells = Array.from({ length: height }, () => Array<number>(width).fill(0));
+  const cells = Array.from({ length: height }, () => Array<0 | 1 | 2>(width).fill(0));
   for (const { area, template } of water.list().entries) {
     if (!area) continue;
     const heightValue = materials.get(template);
@@ -131,4 +135,51 @@ export function architectureTerrainObjects(state: TerrainState) {
         })() : undefined;
     return [{ kind: "TerrainObject" as const, id: attrs.name, x, y, ...(extent ? { extent } : {}) }];
   });
+}
+
+/** Assemble the same tactical survey the standalone viewer accepts, from finished world components. */
+export function compiledArchitectureSurvey(spec: WorldSpec, layout: WorldLayout, state: TerrainState,
+  objects: PlacedObjectRecord[], planId: string, revision: string) {
+  const { width, height } = spec;
+  const { heights, descriptor, visibility } = state;
+  const grid = <T>(w: number, h: number, sample: (x: number, y: number) => T) =>
+    Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => sample(x, y)));
+  const xy = ({ x, y }: Point2): [number, number] => [x, y];
+  const routes = layout.routes.map((route, i) => ({ ...route, id: route.from + "-" + route.to + "-" + i }));
+  const zones = layout.zones.map(zone => {
+    const floor = layout.portFloors?.find(floor => floor.zone === zone.id);
+    return { id: zone.id, title: (spec.architecture?.sites[zone.id]?.title ?? zone.id).slice(0, 64),
+      xy: xy(zone.center), ...(floor ? { outline: floor.outline.map(xy) } : {}) };
+  });
+  const pointFrom = (raw?: string) => raw?.match(/c=\(([^,]+),\s*([^)]+)\)/)?.slice(1).map(Number);
+  const inside = (x: number, y: number) => x >= 0 && x <= width && y >= 0 && y <= height;
+  const ramps = descriptor.parsed.nodes.filter(node => node.tag === "ramp").flatMap(({ attrs }) => {
+    const base = pointFrom(attrs.base), middle = pointFrom(attrs.mid);
+    if (!base || !middle) return [];
+    const other = middle.map((value, i) => 2 * value - base[i]);
+    if (![base, other].every(([x, y]) => inside(x, y))) return [];
+    const elevation = ([x, y]: number[]) => heights.sample({ x, y }).height;
+    return [elevation(base) <= elevation(other) ? [base, other] : [other, base]];
+  });
+  const placements = objects.flatMap(object => {
+    if (!object.catalogId || !object.position ||
+        (object.kind !== "ObjectUnit" && object.kind !== "ObjectDoodad")) return [];
+    const [x, y] = object.position.split(",").map(Number);
+    return inside(x, y) ? [{ kind: object.kind === "ObjectUnit" ? "Unit" as const : "Doodad" as const, id: object.catalogId, x, y,
+      owner: Number(object.attributes.Player ?? 0), rotation: Number(object.rotation ?? 0) }] : [];
+  });
+  return { version: 1, name: spec.name.slice(0, 64), source: { gridOrigin: "southwest", planId, sha256: revision },
+    width, height, playable: spec.playableBounds, zones, ramps, brief: missionBrief(spec),
+    roads: Object.fromEntries(routes.map(route => [route.id, route.points.map(xy)])),
+    roadWidths: Object.fromEntries(routes.map(route => [route.id, route.width])),
+    features: zones.filter(zone => spec.architecture?.sites[zone.id]).slice(0, 12).map(zone => ({
+      title: zone.title.slice(0, 60), xy: zone.xy, outline: zone.outline,
+      role: spec.starts.includes(zone.id) ? "entry" : zone.id === spec.objective ? "objective" : "checkpoint",
+    })),
+    heightRows: grid(width + 1, height + 1, (x, y) => heights.z(x, y)),
+    cliffLevels: grid(width + 1, height + 1, (x, y) => heights.mask(x, y) & 255),
+    cliffMeshCells: grid(width, height, (x, y) => (visibility?.raw(x, y) ?? 0) & 1),
+    ...sampleArchitectureSurface(state), ...sampleArchitectureWater(state), ...sampleArchitectureCliffs(state),
+    placements: [...placements, ...architectureTerrainObjects(state)],
+  };
 }

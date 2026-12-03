@@ -1,0 +1,369 @@
+import sharp from "sharp";
+import type { ArchitectureAtlas } from "./architectureAtlas.js";
+import type { architectureGrid } from "./architectureGrid.js";
+import type { Survey } from "./tacticalScheme.js";
+
+type Point = [number, number];
+type Grid = ReturnType<typeof architectureGrid>;
+type Frame = { left: number; top: number; w: number; h: number };
+const ink = "#dcefe7",
+  muted = "#abc5b9",
+  dark = "#0b1915";
+const palette = ["#6adbf2", "#ffba72", "#efa6d4", "#f7e889"];
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]!,
+  );
+const distance = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const text = (s: string, x: number, y: number, size = 17, color = muted, bold = false) =>
+  `<text x="${x}" y="${y}" font-size="${size}" fill="${color}" font-weight="${bold ? 700 : 400}">${esc(s)}</text>`;
+const wrap = (s: string, n: number) =>
+  (s.match(new RegExp(".{1," + n + "}(?:\\s+|$)|.{1," + n + "}", "gu")) ?? []).map((l) => l.trim());
+const svg = (w: number, h: number, body: string) =>
+  Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" font-family="Segoe UI, DejaVu Sans, sans-serif">${body}</svg>`,
+  );
+const xy = (p: Point) => p.map((n) => Number(n.toFixed(1))).join(", ");
+
+export function briefingDirections(survey: Survey) {
+  const roads = Object.entries(survey.roads).filter(([, p]) =>
+    p.some((q) => distance(p[0], q) > 0.01),
+  );
+  const result: { id: string; name: string; why: string; points: Point[]; axes: string[] }[] = [];
+  const exits: Point[] = [];
+  const sites = survey.features.flatMap((f) => {
+    const poly = f.outline ?? [];
+    const at =
+      f.xy ??
+      (poly.length
+        ? ([
+            poly.reduce((s, p) => s + p[0], 0) / poly.length,
+            poly.reduce((s, p) => s + p[1], 0) / poly.length,
+          ] as Point)
+        : undefined);
+    return at ? [{ ...f, at }] : [];
+  });
+  const start = sites.find((f) => f.role === "entry"),
+    goal = sites.find((f) => f.role === "objective");
+  const maxRange = Math.max(4, Math.min(12, Math.max(survey.width, survey.height) * 0.065));
+  function endpointNames(id: string, from: Point) {
+    const names = id.split(/\s*→\s*/);
+    if (names.length !== 2) return [];
+    return distance(survey.roads[id][0], from) < 0.02 ? names : names.reverse();
+  }
+  function select(at: Point, toward: boolean, why: string, range = maxRange) {
+    const choice = roads
+      .filter(([id]) => !result.some((r) => r.id === id))
+      .map(([id, p]) => {
+        const first = distance(at, p[0]),
+          last = distance(at, p[p.length - 1]);
+        return {
+          id,
+          d: Math.min(first, last),
+          points: (toward ? first < last : first > last) ? [...p].reverse() : p,
+        };
+      })
+      .filter((row) => row.d <= range)
+      .sort((a, b) => a.d - b.d || a.id.localeCompare(b.id))[0];
+    if (!choice) return;
+    let points = choice.points;
+    const axes = [choice.id];
+    let names = endpointNames(choice.id, points[0]);
+    if (toward && exits.length && !exits.some((p) => distance(p, points[0]) < 0.02)) {
+      // Extend the terminal approach back to a known exit only along a surveyed connecting axis.
+      for (const [id, road] of roads) {
+        if (id === choice.id || result.some((row) => row.axes.includes(id))) continue;
+        const pre = distance(road[road.length - 1], points[0]) < 0.02 ? road : [...road].reverse();
+        if (
+          distance(pre[pre.length - 1], points[0]) < 0.02 &&
+          exits.some((p) => distance(p, pre[0]) < 0.02)
+        ) {
+          points = [...pre.slice(0, -1), ...points];
+          axes.unshift(id);
+          const prefix = endpointNames(id, pre[0]);
+          if (prefix.length && prefix[1] === names[0]) names = [prefix[0], ...names];
+          break;
+        }
+      }
+    }
+    if (!toward) exits.push(points[points.length - 1]);
+    result.push({
+      id: choice.id,
+      name: names.length ? names.join(" → ") : choice.id,
+      why,
+      points,
+      axes,
+    });
+  }
+  if (start) {
+    select(start.at, false, "Выход со старта · " + start.title);
+    const firstExit = result[0]?.points[0];
+    if (firstExit) select(firstExit, false, "Второй выход со старта · " + start.title, 1);
+  }
+  for (const site of sites.filter((f) => f.role === "base")) {
+    if (result.length >= (goal ? 3 : 4)) break;
+    select(site.at, true, "Подход к базе · " + site.title);
+  }
+  if (goal) {
+    const why = "Подход к цели · " + goal.title;
+    const existing = result.find(
+      (row) => distance(row.points[row.points.length - 1], goal.at) <= 1,
+    );
+    if (existing) existing.why += " / " + why;
+    else select(goal.at, true, why);
+  }
+  if (!result.length)
+    for (const [id, points] of roads.slice(0, 4))
+      result.push({ id, name: id, points, why: "Ось из плана местности", axes: [id] });
+  return result;
+}
+
+export async function renderMissionConcept(survey: Survey, chart: Buffer, frame: Frame) {
+  const lines = briefingDirections(survey);
+  const x = (n: number) => frame.left + (n / survey.width) * frame.w;
+  const y = (n: number) => frame.top + (1 - n / survey.height) * frame.h;
+  let marks = "",
+    cards = "",
+    cy = 0;
+  const chips: { x: number; y: number }[] = [];
+  const caches =
+    survey.zones?.filter((zone) =>
+      /^(?:район лома|salvage (?:site|area)|scrap (?:site|area))\s*\d+$/i.test(zone.title),
+    ) ?? [];
+  for (const cache of caches) {
+    const id = "Л" + cache.title.match(/\d+$/)![0],
+      px = x(cache.xy[0]),
+      py = y(cache.xy[1]);
+    marks +=
+      `<rect x="${px + 8}" y="${py - 20}" width="${id.length * 11 + 4}" height="22" rx="4" fill="${dark}" stroke="#8acbaa"/>` +
+      text(id, px + 12, py - 4, 14, "#a4e0bb", true);
+  }
+  for (const [i, row] of lines.entries()) {
+    const color = palette[i],
+      id = "А" + (i + 1),
+      path = row.points.map((p) => x(p[0]) + "," + y(p[1])).join(" ");
+    const a = row.points[0],
+      b = row.points[row.points.length - 1];
+    const labelAt = [
+      [19, -18],
+      [-23, -18],
+      [20, 20],
+      [-23, 20],
+      [0, -40],
+    ]
+      .map(([dx, dy]) => ({
+        x: Math.max(frame.left + 17, Math.min(frame.left + frame.w - 17, x(b[0]) + dx)),
+        y: Math.max(frame.top + 17, Math.min(frame.top + frame.h - 17, y(b[1]) + dy)),
+      }))
+      .find((pos) => chips.every((p) => Math.hypot(p.x - pos.x, p.y - pos.y) > 29));
+    marks += `<defs><marker id="arrow${i}" viewBox="0 0 10 8" refX="9" refY="4" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="13" orient="auto"><path d="M0 0L10 4L0 8L2 4Z" fill="${color}" stroke="#0a1613"/></marker></defs>
+      <polyline points="${path}" fill="none" stroke="#07130e" stroke-width="8" stroke-linejoin="round"/>
+      <polyline points="${path}" fill="none" stroke="${color}" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow${i})"/>
+      <circle cx="${x(a[0])}" cy="${y(a[1])}" r="5" fill="${color}" stroke="#0b1814" stroke-width="2"/>`;
+    if (labelAt) {
+      chips.push(labelAt);
+      marks +=
+        `<path d="M${x(b[0])} ${y(b[1])}L${labelAt.x} ${labelAt.y}" stroke="${color}"/><circle cx="${labelAt.x}" cy="${labelAt.y}" r="13" fill="${dark}" stroke="${color}" stroke-width="2"/>` +
+        text(id, labelAt.x - 9, labelAt.y + 5, 13, color, true);
+    }
+    const col = i % 2 ? 776 : 48,
+      top = Math.floor(i / 2) * 138;
+    const names = wrap(row.name, 56).slice(0, 2);
+    const reasons = wrap(row.why, 70).slice(0, 3);
+    cards +=
+      text(id, col, top + 22, 21, color, true) +
+      names.map((s, k) => text(s, col + 44, top + 22 + k * 21, 18, ink, true)).join("") +
+      reasons.map((s, k) => text(s, col + 44, top + 24 + names.length * 21 + k * 19, 16)).join("") +
+      text(
+        xy(a) + " → " + xy(b),
+        col + 44,
+        top + 26 + names.length * 21 + reasons.length * 19,
+        14,
+        "#9fbaad",
+      );
+    cy = Math.max(cy, top + 46 + names.length * 21 + reasons.length * 19);
+  }
+  const narrative = [survey.brief?.goal, ...(survey.brief?.stages ?? [])].flatMap((s, i) =>
+    s ? wrap((i ? i + ". " : "") + s, 116).map((l) => ({ l, i })) : [],
+  );
+  const footer = 73 + cy + narrative.length * 28;
+  const footerSvg = svg(
+    1512,
+    footer,
+    `<rect width="100%" height="100%" fill="${dark}"/><path d="M48 4H1464" stroke="#365246"/>` +
+      text(
+        "Направления по осям проездов · координаты SC2" +
+          (caches.length ? "     Л — районы лома" : ""),
+        48,
+        30,
+        17,
+      ) +
+      `<g transform="translate(0 50)">${cards}</g>` +
+      narrative
+        .map(({ l, i }, j) => text(l, 48, cy + 70 + j * 28, i ? 17 : 21, i ? muted : ink, !i))
+        .join(""),
+  );
+  return sharp({ create: { width: 1512, height: 1196 + footer, channels: 3, background: dark } })
+    .composite([
+      { input: chart, left: 0, top: 0 },
+      { input: svg(1512, 1196, marks), left: 0, top: 0 },
+      { input: footerSvg, left: 0, top: 1196 },
+    ])
+    .png()
+    .toBuffer();
+}
+
+export function districtData(grid: Grid, atlas: ArchitectureAtlas["data"]) {
+  return atlas.sectors.map((s) => {
+    const pairs = Object.entries(s.materials).sort(
+      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+    );
+    const total = pairs.reduce((sum, [, n]) => sum + n, 0);
+    const materials = pairs.slice(0, 2).map(([id, n]) => ({
+      id,
+      share: n / total,
+      name: grid.materialLegend[id]?.name ?? id,
+      color: grid.materialLegend[id]?.color ?? "#96b0a7",
+    }));
+    const owners = new Map<number | undefined, number>();
+    let units = 0,
+      buildings = 0,
+      resources = 0;
+    for (const obj of s.objects) {
+      if (obj.category === "Ресурсы") resources += obj.count;
+      if (obj.category !== "Юниты" && obj.category !== "Постройки") continue;
+      if (obj.category === "Юниты") units += obj.count;
+      else buildings += obj.count;
+      owners.set(obj.owner, (owners.get(obj.owner) ?? 0) + obj.count);
+    }
+    const forces = [...owners]
+      .sort((a, b) => b[1] - a[1] || (a[0] ?? 17) - (b[0] ?? 17))
+      .map(([owner, count]) => ({
+        owner,
+        count,
+        color: atlas.owners.find((o) => o.owner === owner)?.color ?? "#d9e8dd",
+      }));
+    const zone = Object.keys(s.zones)[0];
+    return {
+      id: s.id,
+      bounds: s.bounds,
+      playable: s.playable,
+      materials,
+      forces,
+      units,
+      buildings,
+      resources,
+      zone: atlas.zones.find((z) => z.id === zone)?.title ?? zone ?? "",
+    };
+  });
+}
+type Districts = ReturnType<typeof districtData>;
+
+export async function renderDistricts(
+  survey: Survey,
+  atlas: ArchitectureAtlas["data"],
+  districts: Districts,
+  base: Buffer,
+  frame: Frame,
+  water: string,
+  mode: "materials" | "forces",
+) {
+  const x = (v: number) => frame.left + (v / survey.width) * frame.w,
+    y = (v: number) => frame.top + (1 - v / survey.height) * frame.h;
+  const scale = frame.w / survey.width;
+  const material = mode === "materials";
+  const bg = `<image x="${frame.left}" y="${frame.top}" width="${frame.w}" height="${frame.h}" preserveAspectRatio="none" href="data:image/png;base64,${base.toString("base64")}"/>`;
+  let map = bg;
+  for (const s of districts) {
+    const [l, b, r, t] = s.bounds,
+      w = (r - l) * scale,
+      h = (t - b) * scale,
+      cx = x((l + r) / 2),
+      cy = y((t + b) / 2);
+    map += `<rect x="${x(l)}" y="${y(t)}" width="${w}" height="${h}" fill="none" stroke="#82978c" stroke-opacity=".4"/>`;
+    if (material && s.materials.length) {
+      const [first, second] = s.materials;
+      map += `<rect x="${x(l) + 1}" y="${y(t) + 1}" width="${Math.max(0, w - 2)}" height="${Math.max(0, h - 2)}" fill="${first.color}" opacity=".57"/>`;
+      if (second)
+        map += `<rect x="${x(l) + 1}" y="${y(b) - h * second.share}" width="${Math.max(0, w - 2)}" height="${h * second.share}" fill="${second.color}" opacity=".82"/>`;
+    }
+    if (!material && s.forces.length) {
+      const radius = Math.min(w * 0.28, h * 0.28, 4 + Math.sqrt(s.units + s.buildings) * 3);
+      let offset = 0;
+      for (const force of s.forces) {
+        const len = 2 * Math.PI * radius,
+          share = force.count / (s.units + s.buildings);
+        map += `<circle cx="${cx}" cy="${cy}" r="${radius}" fill="none" stroke="${force.color}" stroke-width="6" stroke-dasharray="${share * len} ${len}" stroke-dashoffset="${-offset * len}" transform="rotate(-90 ${cx} ${cy})"/>`;
+        offset += share;
+      }
+      if (radius >= 10)
+        map += `<circle cx="${cx}" cy="${cy}" r="${radius - 3}" fill="#101c18"/><text x="${cx}" y="${cy + 5}" text-anchor="middle" fill="${ink}" font-size="15" font-weight="700">${s.units + s.buildings}</text>`;
+    }
+    map += text(s.id, x(l) + 5, y(t) + 17, 13, ink, true);
+  }
+  const keyMaterial = [
+    ...new Map(districts.flatMap((s) => s.materials.map((m) => [m.id, m] as const))).values(),
+  ];
+  const tiles = material
+    ? keyMaterial.map((m) => [m.name, m.color])
+    : atlas.owners.map((o) => ["Игрок " + (o.owner ?? "?") + " · " + o.count, o.color]);
+  const ranks = districts
+    .filter((s) => (material ? s.materials.length : s.forces.length))
+    .sort((a, b) =>
+      material
+        ? b.playable - a.playable || (b.materials[1]?.share ?? 0) - (a.materials[1]?.share ?? 0)
+        : b.units + b.buildings - a.units - a.buildings,
+    )
+    .slice(0, 6);
+  let dy = 184,
+    side = text(material ? "Покрытия секторов" : "Силы по владельцам", 1056, 149, 25, ink, true);
+  for (const [name, color] of tiles) {
+    side +=
+      `<rect x="1057" y="${dy - 13}" width="14" height="14" fill="${color}"/>` +
+      text(name, 1084, dy, 17);
+    dy += 25;
+  }
+  dy += 38;
+  side += text(
+    material ? "Участки со смешанным покрытием" : "Крупные скопления",
+    1056,
+    dy,
+    21,
+    ink,
+    true,
+  );
+  dy += 32;
+  for (const row of ranks) {
+    side += text(row.id + "  " + row.zone.slice(0, 36), 1056, dy, 17, ink, true);
+    dy += 23;
+    const note = material
+      ? row.materials.map((m) => m.name + " " + Math.round(m.share * 100) + "%").join(" · ")
+      : `Юниты ${row.units} · постройки ${row.buildings} · ресурсы ${row.resources}`;
+    for (const l of wrap(note, 45)) {
+      side += text(l, 1056, dy, 15);
+      dy += 19;
+    }
+    dy += 15;
+  }
+  const note = material
+    ? "Заливка — ведущее покрытие сектора. Нижняя полоса показывает долю второго материала."
+    : "Размер кольца — число размещённых юнитов и построек. Цветовые доли — владельцы. Волны сценария учитываются отдельно.";
+  const title = material ? "Покрытие районов" : "Расстановка сил";
+  return sharp(
+    svg(
+      1512,
+      1196,
+      `<rect width="100%" height="100%" fill="${dark}"/>` +
+        text("ПРИБЛИЖЕНИЕ 2   /   " + title.toUpperCase(), 48, 42, 18, "#90c2ab") +
+        text(survey.name, 46, 87, 42, ink, true) +
+        map +
+        `<g transform="translate(${frame.left} ${frame.top}) scale(${scale})" opacity=".34" pointer-events="none">${material ? "" : water}</g>` +
+        side +
+        text(note, 48, 1145, 18) +
+        text("Сектор 25×25 · север сверху · " + survey.width + " × " + survey.height, 48, 1177, 15),
+    ),
+  )
+    .png()
+    .toBuffer();
+}

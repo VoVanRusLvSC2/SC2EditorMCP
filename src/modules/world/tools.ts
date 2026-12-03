@@ -1,6 +1,8 @@
 import { defenseBrief } from "./defenseLayout.js";
 import { referenceSchemeInput } from "./referenceScheme.js";
 import { architectureBrief, tacticalSchemeInput, tacticalStyle } from "./tacticalScheme.js";
+import { triggerSchemeInput } from "./triggerSchemeWorkspace.js";
+import { comparePlansInput } from "./comparePlans.js";
 import { marsaraArtInput, planMarsaraArt } from "./marsaraArt.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
@@ -34,6 +36,10 @@ export function registerWorldTools(
   terrain: () => TerrainWorkspace,
   triggers: () => TriggerWorkspace,
 ) {
+  server.registerTool("world.compare_plans", {
+    description: "Compare two archived maps and their matching architecture surveys. Renders a mission overview, district layout, material pairs and force concentrations, a technical atlas, spatial trigger bindings and a portable HTML and JSON report. Reference is always left. Reviewed events are optional.",
+    inputSchema: comparePlansInput,
+  }, a => response(world.comparePlans(a)));
   server.registerTool("world.route_current", {
     description: "Plan a seeded road on the current map, optionally with a native plateau, ramp and named defenders. Uses playable bounds, active palette and specified existing-object clearances. Returns one owned Terrain plan. Replanning the same zone can move the road, terrain and defenders together. Available inside live.refresh.call.",
     inputSchema: currentRouteSchema,
@@ -53,15 +59,23 @@ export function registerWorldTools(
   server.registerTool(
     "world.tactical_scheme",
     {
-      description: "Render a top-down briefing from a version-1 terrain survey JSON. Architecture style shows 25-cell sectors and 5-cell blocks, measured routes, placements, slopes, raised landings and available water data. Writes map plates, an interactive viewer and a source hash receipt.",
+      description: "Render a top-down briefing from a version-1 terrain survey JSON. Architecture style groups outputs into a concept, a 25-cell zone layout and a technical atlas with 5-cell blocks, measured routes, placements, slopes and water. Returns images, an interactive viewer and a source hash receipt.",
       inputSchema: tacticalSchemeInput,
     },
     (a) => response(world.tacticalScheme(a)),
   );
   server.registerTool(
+    "world.trigger_scheme",
+    {
+      description: "Draw points, regions and cameras together on one map from an SC2Map archive. A separate map shows their use by events. A matching survey can supply the terrain backdrop. Indexes literal references and source lines. Optional reviewed events add causal scene labels. Returns PNG sheets, a searchable scene catalog and JSON.",
+      inputSchema: triggerSchemeInput,
+    },
+    (a) => response(world.triggerScheme(a)),
+  );
+  server.registerTool(
     "world.skeleton",
     {
-      description: "Draw the tactical skeleton of an immutable world plan before building its SC2Map. Use style=architecture with a brief to record the mission goal, stages and zone intent. Outputs the overview, a complete five-cell grid, a terrain survey and the geometry hash.",
+      description: "Draw the tactical skeleton of an immutable world plan before building its SC2Map. Use style=architecture for the overview, five-cell grid, terrain survey and the mission concept from spec.architecture. A brief adds narrative annotations.",
       inputSchema: z.object({ planId: hash, style: tacticalStyle.optional(), brief: architectureBrief.optional() })
         .strict().refine(input => !input.brief || input.style === "architecture", "Brief requires architecture style"),
     },
@@ -109,7 +123,7 @@ export function registerWorldTools(
     "world.build",
     {
       description:
-        "Build a packed candidate from the exact resolved world plan with a 256px minimap. Use minimap=native for original Editor pixels from the generated map, or terrain for a terrain overview without opening the Editor.",
+        "Build a packed candidate from the exact resolved world plan with a 256px minimap. A spec.architecture brief adds concept and detail sheets and validates required movement profiles. Use minimap=native for original Editor minimap pixels, or terrain for a terrain overview without opening the Editor.",
       inputSchema: z.object({ planId: hash, minimap: z.enum(["terrain", "native"]).default("terrain") }).strict(),
     },
     (a, context) => response(world.build(a.planId, a.minimap, context.mcpReq.signal)),

@@ -90,6 +90,14 @@ export async function worldDecor(
   const reservedYardClearance = (p: { x: number; y: number }) => plan.freightArchitecture
     ? freightPlanClearance(plan.freightArchitecture, p) : workYardClearance(workYards, p);
   const used = [...reserved, ...tarsonisClearings];
+  const initialReservations = used.length;
+  const localLimits = plan.architecture?.sites.flatMap(site => site.actionArea && site.scene?.actorCaps ?
+    [{ area: site.actionArea, caps: site.scene.actorCaps }] : []) ?? [];
+  const respectsScene = (actor: string, position: { x: number; y: number }) => localLimits.every(({ area, caps }) => {
+    if (!Object.hasOwn(caps, actor)) return true;
+    const contains = (p: { x: number; y: number }) => Math.hypot(p.x - area.x, p.y - area.y) <= area.radius + 3;
+    return !contains(position) || placements.filter(p => p.catalogId === actor && contains(p.position)).length < caps[actor];
+  });
   const railSegments = plan.railways?.flatMap(route => route.segments) ?? [];
   const railBlocks = (point: { x: number; y: number }, radius: number) =>
     railDistance(point, railSegments) < railClearWidth + radius;
@@ -211,6 +219,7 @@ export async function worldDecor(
         : Math.max(jungle || agria || woodland ? .48 : shorelineDetail ? .43 : .52,
           prop.scale * Math.hypot(width, depth) * (junctionGrove ? .10 : islandRock ? .31 : plantingFootprint));
       const { x, y } = prop;
+      if (!respectsScene(model.actor.id, prop)) continue;
       if (!site && reservedYardClearance(prop) < radius + .5) continue;
       if (prop.role !== "agria-crop" && inFarmPlot(x, y, radius)) continue;
       const points = [{ x, y }, { x: x + radius, y }, { x: x - radius, y }, { x, y: y + radius }, { x, y: y - radius }];
@@ -1309,6 +1318,7 @@ export async function worldDecor(
           (pocket?.facing === undefined ? angleToRoute : pocket.facing * Math.PI / 180) ??
           (composed && !natural ? Math.floor(noise(4) * 4) / 4 : noise(4)) * Math.PI * 2;
         if (styled?.spatial === "temple" && role === "landmark" && !monument) monument = point;
+        if (!positions.every(position => respectsScene(model.actor.id, position))) continue;
         for (const [side, position] of positions.entries()) {
           const owner = side === 0 ? zone : plan.zones[mirror];
           const tint = owner.decorTints && Object.hasOwn(owner.decorTints, model.actor.id)
@@ -1618,6 +1628,7 @@ export async function worldDecor(
   }
   return {
     placements,
+    architectureFootprints: plan.architecture ? used.slice(initialReservations) : [],
     ...(farmPlots ? { farmPlots } : {}),
     marsaraDetails,
     agriaDetails,

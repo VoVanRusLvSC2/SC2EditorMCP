@@ -77,6 +77,43 @@ and object coordinates alongside the drawing so the author can reuse them.
 
 ### Green tactical briefing
 
+Organize campaign comparisons into three zoom levels. Use the same orientation
+and coordinate origin across levels. Each subject has one primary sheet.
+
+| Level | Contents | Ready when |
+| --- | --- | --- |
+| 1. Mission concept | One overview image with the starting position, objective, factions, key locations and main progression. Pair maps on the same image for a comparison. | A reader can trace the mission from the start to its objective and explain the purpose of the main detour. |
+| 2. Zone layout | Three maps show entrances and terrain, the two prevailing materials in each 25-cell sector, and concentrations of placed units and buildings by owner. | A reader can trace an approach, identify how its surface changes, and locate the forces at a destination. |
+| 3. Technical atlas | Five-cell material blocks and mask weights, elevations and cliff sets, route profiles, units and owners, scenery and terrain objects. For archive analysis add a common map of points, regions and cameras. A separate scene map links conditions to targets and effects. | A reader can locate the object or block, retrieve its coordinates and properties, and trace each documented event to a source or identify its design-only status. |
+
+`world.tactical_scheme` with architecture style returns the three district
+sheets as `layoutPreview`, `districtMaterials` and `districtForces`.
+The receipt lists available files in `planLevels`. Regional counts of zero
+describe the saved map and are valid for a terrain-only campaign draft.
+For level three call `world.trigger_scheme` with the matching archive.
+`anchors` puts all three native types on one map, `preview` shows their use by
+events, and `scenes` opens the searchable ID and source catalog. Use
+`inventory` for separate type layers when symbols overlap. Show missing
+or unresolved source data explicitly. A static script reference and observed
+gameplay are separate evidence.
+
+Region footprints retain their component shapes under one native ID. Read
+circles from center and radius, rectangles from native quad bounds, and
+diamonds from center, width and height. Both maps use the same outlines.
+A negative shape cuts the fill out of its own region and has a dashed rim.
+The catalog lists each part and identifies unrecognized shape types.
+
+Call `world.compare_plans` with `reference` and `candidate`, each containing
+an `archive` and its matching `survey`. The output directory has a portable
+HTML report, a JSON manifest, paired PNGs (reference on the left), numeric
+inspectors and per-map evidence. No external renderer service or image model
+is involved. The overview selects surveyed road axes near the starting
+position, bases and objective, points them toward their destinations and
+prints endpoint coordinates. District force rings describe placed objects.
+For scenario interpretation, either supply reviewed `events` or use the
+automatic literal Galaxy bindings. Mark design-only events with an explicit
+map position and an empty source list.
+
 Call `world.tactical_scheme` with `survey` set to the workspace path of the
 authored map's terrain survey JSON. Use `version: 1`, `name`, `width`, `height`,
 and `source.gridOrigin: "southwest"`. Give `heightRows` and `cliffLevels` one
@@ -101,7 +138,7 @@ optional `brief` with `goal`, ordered `stages`, and `zones` keyed by zone ID.
 The first sheet shows the structure of the mission. The interactive grid
 and its JSON cover the entire map in 5×5 blocks, including partial edge
 blocks, with terrain levels, materials and relationships to routes and zones.
-Keep the editable survey beside both views.
+Keep the editable survey beside the three zoom levels.
 
 The detailed plan shows a material swatch for each map cell. A color
 represents the dominant texture at that cell's center. The mixture uses
@@ -267,6 +304,49 @@ The lighting pass binds the stock Tarsonis CLight and
 the campaign fog color, density and falloff. The fog origin follows the rail
 bed elevation. Verify live motion and the portal animation in SC2.
 
+### Mission architecture
+
+Use the optional `architecture` field with `world.plan` or `world.plan_intent` for any theme. Provide an authored
+goal and phase sequence, zone roles, route intent and tradeoffs, reserved action
+areas, camera-to-landmark pairs, retreat and economy points, landform purposes,
+and fixed versus seed-variable constraints. Sites refer to the regular zone IDs.
+Route descriptions refer to unordered endpoint pairs; journeys describe ordered
+zone IDs and can override the exact approach checkpoints. Their alternatives
+share the same first and last zones. The builder still creates the normal terrain,
+resources and props from the world spec.
+
+`world.plan` resolves the mission architecture before the surface pass.
+`world.skeleton` with architecture style draws its concept above the planned
+terrain. `world.build` reserves the action areas during placement, applies
+local prop caps to automatic dressing, and writes the resolved concept, measured
+detail, and one field sheet for movement, encounters, views and archive layers. The
+field data retains native cameras and points, available painted exclusions,
+route evidence, annotations and a checklist for reference-map inspection.
+The builder also exports materials, sectors, relief and the interactive grid
+from the finished terrain and placements. Output is deterministic for the
+same authored input and terrain/catalog resources, and uses the built-in
+renderer. `architecture.journeys[].requiredProfiles` can gate publication
+on selected movement profiles. Use it for mandatory design choices and leave
+other profiles visible for assessment.
+
+The half-cell walk model combines native cliff/ramp data, painted exclusions,
+water and the available placement reservations. It estimates clearance along a
+trace and checks terrain sight lines, local action area, and resource access.
+Nominal travel time assumes three tiles per second with no orders or fighting.
+Engine navigation, textured camera readback, combat balance and the described
+mission phase transitions need separate evidence. The architecture fields do
+not create mission triggers.
+
+Use `world.trigger_scheme` with a saved SC2Map archive to produce a
+trigger diagram, a complete point/region/camera inventory and a searchable
+technical scene catalog. An optional matching tactical survey supplies an
+already reviewed backdrop. The inventory includes unreferenced objects and
+uses the same color for each entity kind across mission roles. It retains
+native region shapes and camera parameters. Reviewed event cards identify
+conditions and actions and group their anchors by kind. The tool indexes
+literal Galaxy references and camera blend times, records source lines and
+refuses archive mismatches or anchors absent from the cited routines.
+
 ### Port Zion scenery
 
 Use the detailed world plan with `landscape: "custom"`, a single PortZion
@@ -307,7 +387,7 @@ An optional `machinery` point on a scrap floor reserves space before salvage
 placement and requires a measured crane, elevator or compactor near that
 point.
 
-`world.port_concept` accepts a Port Zion world spec and assembles two sheets:
+`world.port_concept` accepts a Port Zion world spec and assembles two planning inputs:
 the major sites and route graph in `Port-Concept.json`, and the 5×5 assignment
 grid in `Port-Grid-5x5.json`. Its returned `planId` builds directly. The
 returned `Port-WorldSpec.json` embeds the editable grid, so it can also be

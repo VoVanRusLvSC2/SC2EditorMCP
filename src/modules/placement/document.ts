@@ -61,6 +61,7 @@ export interface PlacedObjectRecord {
   variation?: string;
   attributes: Record<string, string>;
   flags: Record<string, string>;
+  cameraValues?: Record<string, string>;
 }
 
 export class PlacementDocument {
@@ -122,7 +123,7 @@ export class PlacementDocument {
     return node.childIds.map((id) => this.parsed.nodes[id]);
   }
 
-  list(): PlacedObjectRecord[] {
+  list(options: { cameraValues?: boolean } = {}): PlacedObjectRecord[] {
     const root = this.root();
     return this.children(root).map((node) => {
       const id = /^\d+$/.test(node.attrs.Id ?? "")
@@ -147,6 +148,10 @@ export class PlacementDocument {
         ...(node.attrs.Variation ? { variation: node.attrs.Variation } : {}),
         attributes: { ...node.attrs },
         flags,
+        ...(options.cameraValues && node.tag === "ObjectCamera" ? { cameraValues: Object.fromEntries(
+          this.children(node).filter(child => child.tag === "CameraValue" && child.attrs.Index && child.attrs.Value !== undefined)
+            .map(child => [child.attrs.Index, child.attrs.Value]),
+        ) } : {}),
       };
     });
   }

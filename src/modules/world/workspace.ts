@@ -1,7 +1,7 @@
 import { renderReferenceScheme, type ReferenceSchemeInput } from "./referenceScheme.js";
 import { renderTacticalScheme, renderTacticalSurvey, type ArchitectureBrief, type TacticalSchemeInput, type TacticalStyle } from "./tacticalScheme.js";
 import { facilitySides, partitionSpans } from "./facility.js";
-import { architectureTerrainObjects, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
+import { architectureTerrainObjects, compiledArchitectureSurvey, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { promises as fs } from "node:fs";
@@ -63,6 +63,13 @@ import { MapInfoDocument } from "../map/mapInfo.js";
 import { portDistrictLights, regionalDepthFog, regionalLighting } from "./regionalLighting.js";
 import { placePortGarrisons } from "./portGarrisons.js";
 import { portMiningLanes } from "./portOutposts.js";
+import { auditMissionArchitecture } from "./missionArchitectureAudit.js";
+import { architectureViewFiles } from "./missionArchitectureViews.js";
+import { comparePlansInput, compareWorldPlans } from "./comparePlans.js";
+import { fieldArchiveEvidence, renderMissionFieldSheet, type FieldSheetInput } from "./missionFieldSheet.js";
+import { missionFieldChecklist } from "./missionFieldChecklist.js";
+import { missionBrief } from "./missionArchitecture.js";
+import { renderTriggerScheme, triggerSchemeInput } from "./triggerSchemeWorkspace.js";
 import { designPortCells } from "./portCells.js";
 import { portSurfaceWorkBlocks } from "./portSurfaceWorks.js";
 import { resolvePortFinishing } from "./portFinishing.js";
@@ -81,6 +88,7 @@ import { freightDispatchMission, assignMinerals, campaignSiteObjective, miningIn
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 const generatorVersion = 200;
+const versionFor = (spec: WorldSpec) => spec.architecture ? 202 : generatorVersion;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -112,6 +120,12 @@ export class WorldWorkspace {
   tacticalScheme(request: TacticalSchemeInput) {
     return renderTacticalScheme(this.workspace, request);
   }
+  comparePlans(request: z.output<typeof comparePlansInput>) {
+    return compareWorldPlans(this.workspace, request);
+  }
+  triggerScheme(request: z.output<typeof triggerSchemeInput>) {
+    return renderTriggerScheme(this.workspace, request);
+  }
   async portConcept(input: unknown, profile: "compound" | "distributed" = "compound") {
     const source = resolveWorldSpec(input);
     if (!source.portLandscape) throw Error("WORLD_PORT_CONCEPT_REQUIRES_PORT_LANDSCAPE");
@@ -137,6 +151,7 @@ export class WorldWorkspace {
         base: profile === "distributed" || ["arrival", "customs", "exchange"].includes(floor.role),
       })),
       routes: spec.connections.map(({ from, to, width }) => ({ from, to, width })),
+      ...(sketch.architecture ? { missionArchitecture: sketch.architecture } : {}),
       ...(detailed.portLandscape.frontages ? { frontages: detailed.portLandscape.frontages } : {}),
       ...(detailed.portLandscape.districts ? { districts: detailed.portLandscape.districts } : {}),
       ...(detailed.portLandscape.finishing ? { finishing: resolvePortFinishing(spec, sketch.portFloors!) } : {}),
@@ -162,8 +177,8 @@ export class WorldWorkspace {
     const payload = await fs.readFile(path.join(this.root(), planId, "plan.json"), "utf8");
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
     const saved = JSON.parse(payload) as { spec: unknown; resources: Awaited<ReturnType<WorldWorkspace["resources"]>> };
-    if (saved.resources.generatorVersion !== generatorVersion) throw Error("WORLD_PLAN_INPUTS_CHANGED");
     const spec = resolveWorldSpec(saved.spec);
+    if (saved.resources.generatorVersion !== versionFor(spec)) throw Error("WORLD_PLAN_INPUTS_CHANGED");
     const layout = planWorld(spec);
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
@@ -251,7 +266,7 @@ export class WorldWorkspace {
     const facilities = structures.facility;
     const architectureLayers = architecture ? {
       playable: spec.playableBounds,
-      brief,
+      brief: brief ?? missionBrief(spec),
       ...sampleArchitectureSurface(terrainState),
       ...sampleArchitectureWater(terrainState),
       ...sampleArchitectureCliffs(terrainState),
@@ -340,7 +355,9 @@ export class WorldWorkspace {
       ...architectureLayers,
     };
     const rendered = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey) + "\n"), true, style);
-    return { ...rendered, planId, ...(reliefSelection ? { reliefSelection } : {}), zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
+    const missionArchitecture = style === "architecture" && layout.architecture ? layout.architecture : undefined;
+    const conceptPng = missionArchitecture ? rendered.conceptPreview : undefined;
+    return { ...rendered, ...(missionArchitecture ? { missionArchitecture, conceptPng } : {}), planId, ...(reliefSelection ? { reliefSelection } : {}), zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
       ...(objectivePad ? { regionalObjectivePad: objectivePad } : {}),
       ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
@@ -439,7 +456,7 @@ export class WorldWorkspace {
     return {
       sets,
       ...(shared ? { zonePalettes: shared.logical, sharedCatalog } : {}),
-      generatorVersion,
+      generatorVersion: versionFor(spec),
       ...(structures.facility.spaces.some(
         ({ roomComposition }) => roomComposition && "activity" in roomComposition,
       )
@@ -581,6 +598,7 @@ export class WorldWorkspace {
         ...(z.composition ? { composition: z.composition } : {}),
       })),
       routes: layout.routes,
+      ...(layout.architecture ? { architecture: layout.architecture } : {}),
       ...(layout.freightArchitecture ? { freightArchitecture: layout.freightArchitecture } : {}),
       ...(layout.railways ? { railways: layout.railways.map(({ id, knots, length }) => ({ id, knots, length })) } : {}),
       ...(layout.railways?.some(rail => rail.interception) ? {interceptions:interceptionAccess(layout,spec.starts[0])} : {}),
@@ -711,6 +729,7 @@ export class WorldWorkspace {
       const defenseReserved: { x: number; y: number; radius: number; passage?: true }[] =
         (layout.railways ?? []).flatMap(route => route.knots.map(({ x, y }) =>
           ({ x, y, radius: railClearWidth, passage: true })));
+      defenseReserved.push(...(layout.architecture?.reservations.map(area => ({ ...area, passage: true as const })) ?? []));
       for (const yard of workYards) {
         const [from, to] = yard.approach.points;
         const steps = Math.ceil(Math.hypot(to.x-from.x,to.y-from.y));
@@ -738,7 +757,7 @@ export class WorldWorkspace {
         addGroundUnit(unit.catalogId, unit.owner, unit);
         defenseReserved.push(unit);
       }
-      defenseReserved.push(...portMiningLanes(portUnits));
+      defenseReserved.push(...portMiningLanes(portUnits, !!layout.architecture));
       for(const site of surface.signalTerraces) {
         addGroundUnit("SensorTower",0,site.tower);
         defenseReserved.push({...site.tower,radius:2.4});
@@ -1363,11 +1382,70 @@ export class WorldWorkspace {
           layout.freightArchitecture) : undefined;
       const workYardVerification = layout.workYards ? await verifyWorkYardArchive(archive, layout.workYards) : undefined;
       const revision = digest(await fs.readFile(archive));
+      const architecture = layout.architecture;
+      const architectureOutput = architecture && await (async () => {
+        const buildings = portUnits.filter(unit =>
+          /^(CommandCenter|PlanetaryFortress|MercenaryFortress|SupplyDepot|MissileTurret|Factory|Barracks|GhostAcademy|Bunker|MercCompound|MineralField|VespeneGeyser|SiegeTankSieged|SiegeBreakerSieged)$/.test(unit.catalogId));
+        const bases = buildings.filter(unit => /^(CommandCenter|PlanetaryFortress)$/.test(unit.catalogId));
+        const economy = buildings.filter(unit => unit.catalogId === "MineralField").flatMap(deposit => {
+          const base = bases.find(unit => unit.post === deposit.post && unit.site === deposit.site);
+          return base ? [{ id: base.post ?? base.site, base, deposit }] : [];
+        });
+        const auditFiles = new Map(state.sources);
+        await Promise.all(["t3Water", "Base.SC2Data/GameData/WaterData.xml", "CellAttribute_Pnp",
+          "CellAttribute_Pcl", "CellAttribute_Pwd", "t3TextureMasks", "t3SyncTextureInfo"].map(async file => {
+          try { auditFiles.set(file, await fs.readFile(path.join(dir, file))); }
+          catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+        }));
+        const auditState = parseState(auditFiles);
+        const audit = auditMissionArchitecture(spec, architecture, auditState,
+          [...assembled.reserved, ...buildings.map(unit => ({ ...unit, halfWidth: unit.radius / Math.SQRT2 })),
+            ...decoration.architectureFootprints], decor, lighting?.id, economy);
+        const failures = audit.journeys.flatMap(journey => journey.options[0].profiles
+          .filter(row => !row.passed && (journey.required || journey.requiredProfiles.includes(row.profile)))
+          .map(({ profile, failedLeg }) => ({ id: journey.id, profile, failedLeg })));
+        if (failures.length) throw Error("WORLD_ARCHITECTURE_JOURNEY_BLOCKED: " + JSON.stringify(failures));
+        const survey = compiledArchitectureSurvey(spec, layout, auditState, objects.list(), planId, revision);
+        const atlas = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey)), true, "architecture");
+        const result = await architectureViewFiles(attempt, architecture, audit, revision, this.workspace.resolveUserPath(atlas.conceptPreview!));
+        const evidence = fieldArchiveEvidence(objects.list(), spec.width, spec.height, auditFiles.get("CellAttribute_Pnp"));
+        const annotations: FieldSheetInput["annotations"] = architecture.sites.filter(site => site.actionArea || site.view)
+          .map(({ id, title, actionArea, view, center }, i) => ({
+            id: String(i + 1), title: title ?? id, at: [actionArea?.x ?? view?.from.x ?? center.x, actionArea?.y ?? view?.from.y ?? center.y],
+            ...(view ? { arrow: [view.target.x, view.target.y] as const } : {}), radius: actionArea?.radius,
+          }));
+        const traces: FieldSheetInput["traces"] = audit.journeys.flatMap(journey => journey.options.flatMap((option, i) => {
+          const route = option.profiles.find(profile => profile.passed);
+          return route ? [{ title: option.title, points: route.path.map(({ x, y }) => [x, y]),
+            kind: i ? "alternative" as const : "measured" as const }] : [];
+        }));
+        const fieldInput: FieldSheetInput = { survey: { ...survey,
+          roads: survey.roads as FieldSheetInput["survey"]["roads"], ramps: survey.ramps as FieldSheetInput["survey"]["ramps"] },
+          subtitle: "Маршруты · сцены · служебные слои", evidence, annotations, traces,
+          cards: [
+            ...architecture.sites.filter(site => site.actionArea || site.view).map((site, i) => ({
+              title: String(i + 1) + " · " + (site.title ?? site.id),
+              body: [site.action, site.scene?.focus, site.view?.landmark].filter(Boolean).join(" "),
+            })),
+            { title: "Служебные слои", body: `Камеры — ${evidence.cameras.length}. Точки — ${evidence.points.length}. ` +
+              (evidence.paintedCount === null ? "Маска запретов Pnp недоступна." :
+                `В маске Pnp закрыто ${evidence.paintedCount} клеток.`) },
+          ] };
+        const field = path.join(attempt, "Architecture-Field.png");
+        const fieldData = path.join(attempt, "Architecture-Field.json");
+        await Promise.all([
+          renderMissionFieldSheet(fieldInput).then(bytes => fs.writeFile(field, bytes)),
+          fs.writeFile(fieldData, JSON.stringify({ archiveSha256: revision, evidence, annotations, traces, cards: fieldInput.cards, checklist: missionFieldChecklist }, null, 2)),
+        ]);
+        return { ...Object.fromEntries(Object.entries(result).map(([id, file]) => [id, this.key(file)])), atlas,
+          field: this.key(field), fieldData: this.key(fieldData) };
+      })();
       finishStage("revalidate");
       const receipt = {
         planId,
         revision,
         archive: this.key(archive),
+        ...(architectureOutput ? { architecture: architectureOutput } : {}),
         ...(districtVerification ? {districtVerification} : {}),
         ...(layout.freightArchitecture ? { freightArchitecture: {
           ...layout.freightArchitecture, builtYards: decoration.builtWorkYards, builtBlocks: decoration.builtFreightBlocks,

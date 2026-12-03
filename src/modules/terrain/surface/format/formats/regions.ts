@@ -37,7 +37,7 @@ export interface UnknownShape {
   extra: Record<string, string>
 }
 
-export type RegionShape = CircleShape | RectShape | DiamondShape | UnknownShape
+export type RegionShape = (CircleShape | RectShape | DiamondShape | UnknownShape) & { negative?: boolean }
 
 export interface MapRegion {
   id: number
@@ -182,7 +182,9 @@ export function readRegions(xml: string): RegionsResult {
 
     const shapes: RegionShape[] = []
     for (const shapeBlock of scanBlocks(regionBlock.body, 'shape')) {
-      shapes.push(parseShape(shapeBlock.attrs, shapeBlock.body))
+      const shape = parseShape(shapeBlock.attrs, shapeBlock.body)
+      if (/<negative\s*\/>/.test(shapeBlock.body)) shape.negative = true
+      shapes.push(shape)
     }
 
     const region: MapRegion = { id, name, shapes }
@@ -200,13 +202,14 @@ export function readRegions(xml: string): RegionsResult {
 // ---------------------------------------------------------------------------
 
 function writeShape(s: RegionShape): string {
+  const cutout = s.negative ? '<negative/>' : ''
   if (s.type === 'circle') {
     const c = s as CircleShape
     return (
       `        <shape type="circle">` +
       `<center value="${xmlEscape(c.center)}"/>` +
       `<radius value="${xmlEscape(c.radius)}"/>` +
-      `</shape>\n`
+      `${cutout}</shape>\n`
     )
   }
   if (s.type === 'rect' || s.type === 'diamond') {
@@ -217,7 +220,7 @@ function writeShape(s: RegionShape): string {
     for (const [k, v] of Object.entries(r.extra)) {
       inner += `<${k} value="${xmlEscape(v)}"/>`
     }
-    return `        <shape type="${s.type}">${inner}</shape>\n`
+    return `        <shape type="${s.type}">${inner}${cutout}</shape>\n`
   }
   // Unknown
   const u = s as UnknownShape
@@ -225,7 +228,7 @@ function writeShape(s: RegionShape): string {
   for (const [k, v] of Object.entries(u.extra)) {
     inner += `<${k} value="${xmlEscape(v)}"/>`
   }
-  return `        <shape type="${xmlEscape(u.type)}">${inner}</shape>\n`
+  return `        <shape type="${xmlEscape(u.type)}">${inner}${cutout}</shape>\n`
 }
 
 /** Serialize a `RegionsResult` back to XML. */

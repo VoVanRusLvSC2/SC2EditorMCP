@@ -6,13 +6,14 @@ import * as z from "zod/v4";
 import type { Workspace } from "../../core/workspace.js";
 import { architectureGrid, architectureGridHtml } from "./architectureGrid.js";
 import { architectureAtlas, atlasLayers, type ArchitectureAtlas } from "./architectureAtlas.js";
+import { briefingDirections, districtData, renderDistricts, renderMissionConcept } from "./campaignBriefing.js";
 import { architectureMaterialLegend, architectureStep } from "./architectureSurface.js";
 
 export const tacticalStyle = z.enum(["tactical", "architecture"]);
 export type TacticalStyle = z.infer<typeof tacticalStyle>;
 export const architectureBrief = z.object({
   goal: z.string().trim().min(1).max(400),
-  stages: z.array(z.string().trim().min(1).max(240)).min(1).max(10),
+  stages: z.array(z.string().trim().min(1).max(300)).min(1).max(12),
   zones: z.record(z.string().min(1).max(64), z.string().trim().min(1).max(450)),
 }).strict();
 export type ArchitectureBrief = z.infer<typeof architectureBrief>;
@@ -123,7 +124,7 @@ type CoverageLayer = {
 type AtlasLayer = {
   data: ArchitectureAtlas["data"];
   layers: ReturnType<typeof atlasLayers>;
-  mode: "sectors" | "relief";
+  mode: "layout" | "sectors" | "relief";
 };
 
 async function materialRaster(survey: Survey, legend: MaterialLegend) {
@@ -256,9 +257,10 @@ const buildings = new Set(["CommandCenter", "Barracks", "EngineeringBay", "Suppl
 const roleColors = { entry: "#8df1c9", base: "#edbd80", checkpoint: "#9bc5ec", objective: "#f4eb9d", terrain: "#86b69f" };
 
 function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverage?: CoverageLayer,
-  atlas?: AtlasLayer, water = "") {
+  atlas?: AtlasLayer, water = "", overview = false) {
   const { width, height, cliffLevels, heightRows, cliffMeshCells, features, roads, placements, cropPlots } = survey;
   const architecture = style === "architecture";
+  const layout = atlas?.mode === "layout";
   const unit = frame.size / Math.max(width, height);
   const w = width * unit, h = height * unit;
   const left = frame.x + (frame.size - w) / 2, top = frame.y + (frame.size - h) / 2;
@@ -273,17 +275,17 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
   const contourStep = maximum - minimum > 40 ? 2 : .5;
   const start = Math.floor(minimum / contourStep);
   const count = Math.ceil(maximum / contourStep) - start + 1;
-  const contours = contourPath(heightRows, Array.from({ length: count }, (_, i) => (start + i) * contourStep), project, cliffMeshCells);
-  const gridStep = architecture ? 5 : Math.max(width, height) > 144 ? 16 : 8;
+  const contours = layout || overview ? "" : contourPath(heightRows, Array.from({ length: count }, (_, i) => (start + i) * contourStep), project, cliffMeshCells);
+  const gridStep = layout ? 25 : architecture ? 5 : Math.max(width, height) > 144 ? 16 : 8;
   const grid: string[] = [], ticks: string[] = [];
   for (let x = 0; x <= width; x += gridStep) {
     grid.push(`M${px(x)} ${top}v${h}`);
-    if (!architecture || x % 20 === 0)
+    if (layout || !architecture || x % 20 === 0)
       ticks.push(`<text x="${px(x)}" y="${top + h + 22}" text-anchor="middle">${x}</text>`);
   }
   for (let y = 0; y <= height; y += gridStep) {
     grid.push(`M${left} ${py(y)}h${w}`);
-    if (!architecture || y % 20 === 0)
+    if (layout || !architecture || y % 20 === 0)
       ticks.push(`<text x="${left - 10}" y="${py(y) + 4}" text-anchor="end">${y}</text>`);
   }
   const routeLines = Object.values(roads).map(poly);
@@ -297,7 +299,7 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
     <circle r="${architecture ? 13 : 17}" fill="#081611" fill-opacity=".93" stroke="${tint(i)}" stroke-width="${architecture ? 2 : 1.3}"/>
     <text y="4.5" fill="#d0f7de" font-size="13" font-weight="700" text-anchor="middle">${i + 1}</text></g>`);
   const equipment: string[] = [], landscape: string[] = [];
-  for (const row of placements) {
+  for (const row of layout || overview ? [] : placements) {
     const { id, kind, x, y } = row;
     if (kind === "Unit" && buildings.has(id)) {
       const size = /CommandCenter|Hatchery|Lair/.test(id) ? 25 : 13;
@@ -350,8 +352,15 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
     ...(survey.ramps ?? []).map(points => `<path d="${poly(points)}" fill="none" stroke="#b2e8ff" stroke-width="2.6" marker-end="url(#rise)"/>`),
   ].join("") : "";
   const projectLayer = (svg: string) => `<g transform="translate(${left} ${top}) scale(${unit})">${svg}</g>`;
-  const sectionName = atlas?.mode === "relief" ? "РЕЛЬЕФ И ПРОЕЗДЫ" : "СЕКТОРЫ И РАССТАНОВКА";
-  const atlasLegend = atlas?.mode === "relief" ? [
+  const sectionName = layout ? "ПРИБЛИЖЕНИЕ 2 · ПЛАНИРОВКА ЗОН" : atlas?.mode === "relief" ? "РЕЛЬЕФ И ПРОЕЗДЫ" : "СЕКТОРЫ И РАССТАНОВКА";
+  const atlasLegend = layout ? [
+    ["#d4e5d7", "Сектор 25×25"], ["#75d2b2", "Проезд между зонами"],
+    ["#b2e8ff", "Стрелка вверх по рампе"], ["#a2c4a4", "Кромка уступа"],
+    ...(survey.walls?.length ? [["#dbc08d", "Стена"]] : []),
+    ...(survey.waterCells ? [["#7da741", "Вода"]] : []),
+    ...(atlas.data.unknownWaterCells ? [["#5b9c9b", "Водная маска с неизвестным уровнем"]] : []),
+    ...(survey.playable ? [["#94c9b0", "Граница игровой зоны"]] : []),
+  ] : atlas?.mode === "relief" ? [
     ["#7da741", "Вода по уровню и маске t3Water"],
     ...(atlas.data.unknownWaterCells ? [["#5b9c9b", "Маска воды без известного уровня"]] : []),
     ["#80b3a5", "Склон 8–22°"], ["#f0ac5f", "Склон от 22°"], ["#e67361", "Кромка клифа"],
@@ -370,12 +379,12 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
     const share = paintedWeight ? " · " + ((textureTotals.get(id) ?? 0) / paintedWeight * 100).toFixed(1).replace(".", ",") + "%" : "";
     return [note.color, note.name + share];
   }) : legend);
-  const title = atlas ? sectionName : coverage ? "КАРТА ПОКРЫТИЯ" : architecture ? "АРХИТЕКТУРА ОПЕРАЦИИ" : "ТАКТИЧЕСКАЯ КАРТА";
+  const title = overview ? "ПРИБЛИЖЕНИЕ 1 · ЗАМЫСЕЛ МИССИИ" : atlas ? sectionName : coverage ? "КАРТА ПОКРЫТИЯ" : architecture ? "АРХИТЕКТУРА ОПЕРАЦИИ" : "ТАКТИЧЕСКАЯ КАРТА";
   const atlasStats = atlas ? [
     `Секторов ${atlas.data.sectors.length} · Проездов ${atlas.data.routes.length} · Рамп ${atlas.data.rampCount}`,
-    `Верхних площадок ${atlas.data.sites.length} от 9 клеток · Базовый ярус ${atlas.data.baseLevel}`,
-    `Кромка клифа ${atlas.data.cliffCells} кл. · ${atlas.data.waterCells === undefined ?
-      "нет данных воды" : "Вода " + atlas.data.waterCells + " кл."}`,
+    ...(layout ? [] : [`Верхних площадок ${atlas.data.sites.length} от 9 клеток · Базовый ярус ${atlas.data.baseLevel}`,
+      `Кромка клифа ${atlas.data.cliffCells} кл. · ${atlas.data.waterCells === undefined ?
+        "нет данных воды" : "Вода " + atlas.data.waterCells + " кл."}`]),
   ].map((text, i) => `<text x="${sideX}" y="${1135 - (2 - i) * 19}" font-size="12" fill="#b9cec2">${text}</text>`).join("") : "";
   const cliffLegend = atlas?.mode === "sectors" ? (atlas.data.cliffTypes ?? []).slice(0, 3).map((type, i) => {
     const y = 969 + i * 18;
@@ -398,8 +407,8 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
       ${atlas?.mode === "relief" ? projectLayer(atlas.layers.relief) : ""}
       ${water ? projectLayer(water) : ""}
       ${atlas?.mode === "sectors" ? projectLayer(atlas.layers.cliffTypes) : ""}
-      ${line(grid.join(""), "#799d8a", .65, .24)}
-      ${line(contours, "#9ab8a0", .67, .34)}
+      ${layout || overview ? "" : line(grid.join(""), "#799d8a", .65, .24)}
+      ${layout ? "" : line(contours, "#9ab8a0", .67, .34)}
       ${line(cliff, "#151f1a", 5, .74)}
       ${line(cliff, "#a2c4a4", architecture ? 1.5 : 1.1, architecture ? .84 : .61)}
       ${landscape.join("")}
@@ -447,16 +456,22 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
     frame: { left, top, w, h, canvasWidth: figureWidth, canvasHeight: figureHeight } };
 }
 
+
 export async function renderTacticalScheme(workspace: Workspace, input: TacticalSchemeInput) {
   const sourcePath = workspace.resolveUserPath(input.survey);
   if ((await fs.stat(sourcePath)).size > 8 * 1024 * 1024) throw Error("WORLD_TACTICAL_SURVEY_TOO_LARGE");
   return renderTacticalSurvey(workspace, await fs.readFile(sourcePath), false, input.style);
 }
 
-export async function renderTacticalSurvey(workspace: Workspace, source: Buffer, preserveSurvey = false,
-  style: TacticalStyle = "tactical") {
+export function parseTacticalSurvey(source: Buffer) {
   const survey = surveySchema.parse(JSON.parse(source.toString("utf8").replace(/^\uFEFF/, "")));
   validateGeometry(survey);
+  return survey;
+}
+
+export async function renderTacticalSurvey(workspace: Workspace, source: Buffer, preserveSurvey = false,
+  style: TacticalStyle = "tactical") {
+  const survey = parseTacticalSurvey(source);
   const ids = style === "architecture" ? [...new Set([
     ...(survey.materialCells ?? []).flat().filter(Boolean),
     ...(survey.textureBlocks ?? []).flatMap(block => Object.keys(block.weights)),
@@ -470,11 +485,18 @@ export async function renderTacticalSurvey(workspace: Workspace, source: Buffer,
   const png = await sharp(Buffer.from(svg)).png().toBuffer();
   const materials = raster && grid ?
     await sharp(Buffer.from(tacticalSvg(survey, base, style, { raster, legend, grid }, undefined, layers?.water).svg)).png().toBuffer() : undefined;
-  const atlasImages = atlas && layers && (survey.materialCells || survey.waterCells) ?
+  const atlasImages = atlas && layers ?
     await Promise.all((["sectors", "relief"] as const).map(async mode => {
       const picture = tacticalSvg(survey, base, style, undefined, { data: atlas.data, layers, mode }, layers.water);
       return sharp(Buffer.from(picture.svg)).png().toBuffer();
     })) : undefined;
+  const layoutPreview = atlas && layers ? await sharp(Buffer.from(tacticalSvg(survey, base, style,
+    undefined, { data: atlas.data, layers, mode: "layout" }, layers.water).svg)).png().toBuffer() : undefined;
+  const overview = layers ? tacticalSvg(survey, base, "architecture", undefined, undefined, layers.water, true) : undefined;
+  const conceptPreview = overview ? await renderMissionConcept(survey, await sharp(Buffer.from(overview.svg)).png().toBuffer(), frame) : undefined;
+  const districts = grid && atlas ? districtData(grid, atlas.data) : undefined;
+  const districtSheets = districts && layers && atlas ? await Promise.all((["materials", "forces"] as const).map(mode =>
+    renderDistricts(survey, atlas.data, districts, base, frame, layers.water, mode))) : undefined;
   const home = workspace.resolveUserPath(".sc2mcp-output/tactical-schemes");
   await fs.mkdir(home, { recursive: true });
   const dir = await fs.mkdtemp(path.join(home, "tactical-"));
@@ -488,11 +510,25 @@ export async function renderTacticalSurvey(workspace: Workspace, source: Buffer,
     surveySha256: sha(source), declaredArchiveSha256: survey.source.sha256,
     ...(survey.source.planId ? { sourcePlanId: survey.source.planId } : {}), previewSha256: sha(png),
     ...(materials ? { materialsPreviewSha256: sha(materials) } : {}),
+    ...(layoutPreview ? { planLevels: {
+      concept: ["Mission-Concept.png"],
+      zoneLayout: ["Zone-Layout.png", "District-Materials.png", "District-Forces.png"],
+      technicalAtlas: ["Grid-5x5.html", "Grid-5x5.json", ...(materials ? ["Materials.png"] : []),
+        ...(atlasImages ? ["Sectors-25x25.png", "Relief.png", "Atlas.json"] : [])],
+    } } : {}),
   };
   const rel = (name: string) => path.relative(workspace.root, path.join(dir, name)).replaceAll("\\", "/");
   await Promise.all([
     fs.writeFile(path.join(dir, "Tactical.png"), png),
     fs.writeFile(path.join(dir, "Tactical.json"), JSON.stringify(result, null, 2) + "\n"),
+    ...(layoutPreview ? [fs.writeFile(path.join(dir, "Zone-Layout.png"), layoutPreview)] : []),
+    ...(conceptPreview ? [fs.writeFile(path.join(dir, "Mission-Concept.png"), conceptPreview)] : []),
+    ...(districtSheets ? [
+      fs.writeFile(path.join(dir, "District-Materials.png"), districtSheets[0]),
+      fs.writeFile(path.join(dir, "District-Forces.png"), districtSheets[1]),
+      fs.writeFile(path.join(dir, "Briefing.json"), JSON.stringify({ directions: briefingDirections(survey), districts,
+        materialSampling: survey.textureBlocks ? "sector mask weights" : "dominant cell centers" }, null, 2)),
+    ] : []),
     ...(preserveSurvey ? [fs.writeFile(path.join(dir, "Survey.json"), source)] : []),
     ...(grid ? [
       fs.writeFile(path.join(dir, "Grid-5x5.json"), JSON.stringify(grid, null, 2) + "\n"),
@@ -510,6 +546,10 @@ export async function renderTacticalSurvey(workspace: Workspace, source: Buffer,
     }, null, 2) + "\n")] : []),
   ]);
   return { ...result, preview: rel("Tactical.png"), scheme: rel("Tactical.json"),
+    ...(layoutPreview ? { layoutPreview: rel("Zone-Layout.png") } : {}),
+    ...(conceptPreview ? { conceptPreview: rel("Mission-Concept.png") } : {}),
+    ...(districtSheets ? { districtMaterials: rel("District-Materials.png"), districtForces: rel("District-Forces.png"),
+      briefing: rel("Briefing.json") } : {}),
     ...(grid ? { grid: rel("Grid-5x5.json"), gridPreview: rel("Grid-5x5.html") } : {}),
     ...(materials ? { materialsPreview: rel("Materials.png") } : {}),
     ...(atlasImages ? { atlas: rel("Atlas.json"), sectorPreview: rel("Sectors-25x25.png"), reliefPreview: rel("Relief.png") } : {}),

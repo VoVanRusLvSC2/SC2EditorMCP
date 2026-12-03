@@ -138,10 +138,12 @@ function miningLane(base: Point2, deposit: Point2) {
   }));
 }
 
-export function portMiningLanes(units: ReadonlyArray<PortUnit>) {
+export function portMiningLanes(units: ReadonlyArray<PortUnit>, includeCoreBases = false) {
   return units.flatMap(base => {
-    if (!base.post || base.catalogId !== "CommandCenter") return [];
-    return units.filter(unit => unit.post === base.post && unit.catalogId === "MineralField")
+    if (base.catalogId !== "CommandCenter" && !(includeCoreBases && base.catalogId === "PlanetaryFortress")) return [];
+    if (!base.post && !includeCoreBases) return [];
+    return units.filter(unit => unit.post === base.post && unit.site === base.site &&
+      (unit.catalogId === "MineralField" || includeCoreBases && unit.catalogId === "VespeneGeyser"))
       .flatMap(ore => miningLane(base, ore));
   });
 }

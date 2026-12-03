@@ -5814,8 +5814,8 @@
       "biome": "engineered",
       "tileSet": "PortZion",
       "anchor": {
-        "x": 0.4112903225806452,
-        "y": 0.3716216216216216
+        "x": 0.3911290322580645,
+        "y": 0.3885135135135135
       },
       "influence": 1,
       "relief": 0.29,
@@ -6371,6 +6371,10 @@
         {
           "x": 57,
           "y": 61
+        },
+        {
+          "x": 58,
+          "y": 65
         }
       ],
       "from": "LowFreightBend",
@@ -6400,5 +6404,491 @@
     "mode": "standard",
     "expansion": "liberty",
     "campaign": true
+  },
+  "architecture": {
+    "goal": "Из южного дока выйти к лому, дойти до Миры и открыть финальный марш к северному форту.",
+    "phases": [
+      {
+        "id": "Landing",
+        "goal": "Старт и разведка",
+        "front": "ArrivalDock",
+        "changes": [
+          "Выбор между западным берегом и центральным ходом."
+        ]
+      },
+      {
+        "id": "Salvage",
+        "goal": "Гонка за ломом",
+        "front": "LowFreightBend",
+        "changes": [
+          "Лом и добыча Орлана дают разные цели. Западный карман оставляет сухой обратный ход."
+        ]
+      },
+      {
+        "id": "Contract",
+        "goal": "Контракт Миры",
+        "front": "MiraExchange",
+        "changes": [
+          "По замыслу Мира становится союзником. Южная рампа служит выходом её сил."
+        ]
+      },
+      {
+        "id": "Assault",
+        "goal": "Штурм таможенного форта",
+        "front": "CustomsCitadel",
+        "changes": [
+          "Фронт смещается на север. Два яруса разделяют подход и финальную площадку."
+        ]
+      }
+    ],
+    "sites": {
+      "ArrivalDock": {
+        "purpose": "Южный док, старт Рейнора",
+        "action": "Собрать отряд на выезде и выбрать береговой ход.",
+        "actionArea": {
+          "x": 46,
+          "y": 45,
+          "radius": 2.1
+        },
+        "view": {
+          "target": {
+            "x": 54,
+            "y": 38
+          },
+          "landmark": "Плиты дока и выход к развилке.",
+          "lighting": "Холодный док и отчётливая кромка проезда.",
+          "from": {
+            "x": 40,
+            "y": 42
+          }
+        },
+        "scene": {
+          "focus": "Посадочный двор",
+          "support": [
+            "Край погрузки",
+            "Ремонтная площадка"
+          ],
+          "contrast": "Спокойный старт, в центре пустой проход."
+        },
+        "title": "Южный док"
+      },
+      "LowFreightBend": {
+        "purpose": "Развилка у бухты",
+        "action": "Выйти к лому или обойти район по южной дороге.",
+        "actionArea": {
+          "x": 57,
+          "y": 57,
+          "radius": 1.8
+        },
+        "view": {
+          "target": {
+            "x": 60,
+            "y": 65
+          },
+          "landmark": "Машина сортировки за поворотом.",
+          "lighting": "Отличить сухой проезд от тёмной воды.",
+          "from": {
+            "x": 51,
+            "y": 64
+          }
+        },
+        "scene": {
+          "focus": "Поворот вокруг бухты",
+          "support": [
+            "Подпорный берег",
+            "Сигнальные метки"
+          ],
+          "contrast": "Открытая развилка между плотными дворами.",
+          "actorCaps": {
+            "PortZionTires": 2,
+            "PortZionBarrel": 2
+          }
+        },
+        "title": "Нижний грузовой проезд"
+      },
+      "ReclaimScrapGate": {
+        "purpose": "Западная площадка лома",
+        "action": "Остановить отряд у груза и отойти после сбора.",
+        "actionArea": {
+          "x": 58.5,
+          "y": 67.5,
+          "radius": 1.75
+        },
+        "view": {
+          "target": {
+            "x": 56,
+            "y": 69
+          },
+          "landmark": "Груз и сортировочная площадка.",
+          "lighting": "Груз должен выделяться на грунте.",
+          "from": {
+            "x": 57,
+            "y": 61
+          }
+        },
+        "encounter": {
+          "entry": {
+            "x": 58.5,
+            "y": 67.5
+          },
+          "retreat": {
+            "x": 57,
+            "y": 57
+          },
+          "pressure": "Охрана работает с верхних плеч, развилка остаётся открытой."
+        },
+        "economy": {
+          "kind": "salvage",
+          "to": {
+            "x": 57.5,
+            "y": 68.5
+          },
+          "from": {
+            "x": 57,
+            "y": 61
+          }
+        },
+        "scene": {
+          "focus": "Сортировка лома",
+          "support": [
+            "Подъёмное оборудование",
+            "Тара по краям"
+          ],
+          "contrast": "Место для сбора и разворота.",
+          "actorCaps": {
+            "ChainLinkFencePost": 2,
+            "PortZionTires": 2
+          }
+        },
+        "title": "Западный лом"
+      },
+      "FreightTurn": {
+        "purpose": "Южный грузовой поворот",
+        "action": "Выбрать контракт или продолжить добычу.",
+        "actionArea": {
+          "x": 83,
+          "y": 55,
+          "radius": 1.8
+        },
+        "view": {
+          "target": {
+            "x": 96,
+            "y": 56
+          },
+          "landmark": "Сухой поворот к крепости Миры.",
+          "lighting": "Указатель читается на фоне пола.",
+          "from": {
+            "x": 76,
+            "y": 53
+          }
+        },
+        "scene": {
+          "focus": "Грузовой поворот",
+          "support": [
+            "Разметка",
+            "Ремонтный карман"
+          ],
+          "contrast": "Сбор отряда перед заходом.",
+          "actorCaps": {
+            "PortZionTires": 2
+          }
+        },
+        "title": "Южный грузовой поворот"
+      },
+      "MiraExchange": {
+        "purpose": "Крепость Миры Хан",
+        "action": "Подойти по одной рампе по одному ряду. Перед воротами и за рампой есть место собраться.",
+        "actionArea": {
+          "x": 109,
+          "y": 44,
+          "radius": 2
+        },
+        "view": {
+          "target": {
+            "x": 109,
+            "y": 44
+          },
+          "landmark": "Рампа и передний двор Миры.",
+          "lighting": "Отделить край рампы от настила и показать место остановки.",
+          "from": {
+            "x": 109,
+            "y": 56
+          }
+        },
+        "encounter": {
+          "entry": {
+            "x": 109,
+            "y": 44
+          },
+          "retreat": {
+            "x": 96,
+            "y": 56
+          },
+          "pressure": "Защита у верхней площадки. Обратный ход через нижний поворот."
+        },
+        "scene": {
+          "focus": "Передний двор Миры",
+          "support": [
+            "Сторожевая площадка",
+            "Отдельный ресурсный фланг"
+          ],
+          "contrast": "Один ряд на подъёме, открытый двор для развёртывания наверху."
+        },
+        "title": "Двор Миры Хан"
+      },
+      "ServiceSaddle": {
+        "purpose": "Центральная развязка",
+        "action": "Перейти из южного порта в восточный или северный район.",
+        "actionArea": {
+          "x": 72,
+          "y": 77,
+          "radius": 2
+        },
+        "view": {
+          "target": {
+            "x": 72,
+            "y": 77
+          },
+          "landmark": "Подпорный уступ и три направления.",
+          "lighting": "Распознать сухие проходы с первого взгляда.",
+          "from": {
+            "x": 70,
+            "y": 70
+          }
+        },
+        "title": "Центральная развязка"
+      },
+      "NorthJunction": {
+        "purpose": "Подступ к северному форту",
+        "action": "Собраться перед цепочкой верхних площадок.",
+        "title": "Северная развязка"
+      },
+      "ElevatorMine": {
+        "purpose": "Западная шахта Орлана",
+        "action": "Вытеснить гарнизон и отрезать добычу.",
+        "title": "Западная шахта"
+      },
+      "BreakingYard": {
+        "purpose": "Северо-западная перевалка",
+        "action": "Разведать ресурсный и производственный тыл Орлана.",
+        "title": "Северо-западная перевалка"
+      },
+      "PumpStation": {
+        "purpose": "Восточная насосная",
+        "action": "Открыть короткий поворот к верхнему порту.",
+        "title": "Восточная насосная"
+      },
+      "CustomsCitadel": {
+        "purpose": "Таможенный форт, финальная цель",
+        "action": "Пройти нижнюю площадку и наружные укрепления.",
+        "title": "Таможенный форт"
+      }
+    },
+    "routes": [
+      {
+        "between": [
+          "ArrivalDock",
+          "LowFreightBend"
+        ],
+        "role": "main",
+        "risk": 0,
+        "reason": "Длинный береговой проход даёт время увидеть развилку."
+      },
+      {
+        "between": [
+          "LowFreightBend",
+          "ReclaimScrapGate"
+        ],
+        "role": "reward",
+        "risk": 1,
+        "reason": "Короткий карман и возврат к развилке.",
+        "reward": "Западный лом"
+      },
+      {
+        "between": [
+          "LowFreightBend",
+          "FreightTurn"
+        ],
+        "role": "main",
+        "risk": 0,
+        "reason": "Широкий грузовой ход для возвращения с ломом."
+      },
+      {
+        "between": [
+          "FreightTurn",
+          "MiraExchange"
+        ],
+        "role": "main",
+        "risk": 1,
+        "reason": "Защищённый въезд Миры и путь обратно после контракта."
+      },
+      {
+        "between": [
+          "ArrivalDock",
+          "ServiceSaddle"
+        ],
+        "role": "bypass",
+        "risk": 1,
+        "reason": "Короткий центральный путь с риском встречи у развязки."
+      },
+      {
+        "between": [
+          "ServiceSaddle",
+          "FreightTurn"
+        ],
+        "role": "bypass",
+        "risk": 1,
+        "reason": "Обход западной бухты."
+      },
+      {
+        "between": [
+          "FreightTurn",
+          "SouthScrapGate"
+        ],
+        "role": "reward",
+        "risk": 2,
+        "reason": "Южный лом ближе к Мире, но под давлением Орлана.",
+        "reward": "Южный лом"
+      },
+      {
+        "between": [
+          "ServiceSaddle",
+          "NorthJunction"
+        ],
+        "role": "reinforcement",
+        "risk": 2,
+        "reason": "Прямой подход к северному фронту."
+      },
+      {
+        "between": [
+          "NorthJunction",
+          "CustomsCitadel"
+        ],
+        "role": "main",
+        "risk": 3,
+        "reason": "Последовательность нижнего двора и двух рамп."
+      },
+      {
+        "between": [
+          "FreightTurn",
+          "PumpStation"
+        ],
+        "role": "return",
+        "risk": 2,
+        "reason": "Второй путь с восточного фланга."
+      }
+    ],
+    "landforms": [
+      {
+        "id": "LandingInlet",
+        "kind": "water",
+        "purpose": "Направляет отряд вдоль берега к развилке.",
+        "x": 43,
+        "y": 55,
+        "radius": 4
+      },
+      {
+        "id": "SouthCollector",
+        "kind": "water",
+        "purpose": "Отделяет док от двора Миры и закрывает прямой южный срез.",
+        "x": 72,
+        "y": 23,
+        "radius": 5
+      },
+      {
+        "id": "MiraDeck",
+        "kind": "raised",
+        "purpose": "Подпирает единственный вход и раскрывает двор за рампой.",
+        "x": 115,
+        "y": 37,
+        "radius": 5
+      },
+      {
+        "id": "SouthRim",
+        "kind": "background",
+        "purpose": "Промышленный силуэт за игровой зоной.",
+        "x": 35,
+        "y": 11,
+        "radius": 4
+      },
+      {
+        "id": "FortDeck",
+        "kind": "raised",
+        "purpose": "Финальная цель выше переднего двора.",
+        "x": 119,
+        "y": 136,
+        "radius": 5
+      }
+    ],
+    "journeys": [
+      {
+        "id": "DockSalvageMira",
+        "title": "Южный док → лом → Мира",
+        "via": [
+          "ArrivalDock",
+          "LowFreightBend",
+          "ReclaimScrapGate",
+          "LowFreightBend",
+          "FreightTurn",
+          "MiraExchange"
+        ],
+        "checkpoints": {
+          "ArrivalDock": {
+            "x": 45,
+            "y": 37
+          },
+          "MiraExchange": {
+            "x": 110,
+            "y": 45
+          },
+          "ReclaimScrapGate": {
+            "x": 58.0,
+            "y": 68.0
+          }
+        },
+        "alternatives": [
+          {
+            "title": "К Мире напрямую через центр (без лома)",
+            "via": [
+              "ArrivalDock",
+              "ServiceSaddle",
+              "FreightTurn",
+              "MiraExchange"
+            ]
+          },
+          {
+            "title": "Через южный лом",
+            "via": [
+              "ArrivalDock",
+              "ServiceSaddle",
+              "FreightTurn",
+              "SouthScrapGate",
+              "FreightTurn",
+              "MiraExchange"
+            ]
+          }
+        ],
+        "profiles": [
+          "infantry",
+          "vehicle",
+          "column"
+        ],
+        "required": false,
+        "requiredProfiles": [
+          "infantry",
+          "vehicle"
+        ]
+      }
+    ],
+    "variation": {
+      "fixed": [
+        "Старт на плоском доке, контракт за подъёмом, финальный форт на верхнем ярусе.",
+        "Сухой ход через западный лом и возврат к развилке. Свободный вход Миры.",
+        "Плиты у дока, грунтовые проезды, промышленная кромка и штатный свет PortZion."
+      ],
+      "variable": [
+        "Микрорельеф берега, расстановка мелкого лома, вариации моделей и износ настилов."
+      ]
+    }
   }
 }
