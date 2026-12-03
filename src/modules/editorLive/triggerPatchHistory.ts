@@ -126,7 +126,9 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
     return [{ label: "Paste Elements", graph: after }];
   if (step.command === "bind" && receipt.nativeBindingVerified === true && receipt.parameterGraphVerified === true)
     return [{ label: "Modify Parameters", graph: after }];
-  if (isTriggerDurationSet(step.command) && receipt.status === "applied" && receipt.parameterVerified === true)
+  if ((isTriggerDurationSet(step.command) ||
+       (["set_integer", "set_real"].includes(step.command) && receipt.value === step.args.value)) &&
+      receipt.status === "applied" && receipt.parameterVerified === true)
     return [{ label: "Modify Parameters", graph: after }];
   if (step.command === "declaration_rename" && receipt.nativeRenameVerified === true && receipt.topologyPreserved === true)
     return [{ label: "Modify Elements", graph: after }];

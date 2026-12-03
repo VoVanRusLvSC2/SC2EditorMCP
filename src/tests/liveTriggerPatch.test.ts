@@ -85,6 +85,9 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
     script,
   ].join("\n") });
   assert.equal(graph.steps.length, 8);
+  const numeric = compileTriggerPatch({ ...base, groupHistory: true,
+    script: 'set_integer itemIndex=2 parameterIndex=1 value=57\nset_real itemIndex=1 parameterIndex=1 value=1.75' });
+  assert.deepEqual(numeric.steps.map((step) => step.args.value), [57, 1.75]);
   const declarations = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "new_declaration kind=folder name=Package",
     "new_declaration path=MAIN/Start/Package kind=trigger name=Start",

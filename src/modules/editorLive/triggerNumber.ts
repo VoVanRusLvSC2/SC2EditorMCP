@@ -14,6 +14,7 @@ export interface NumberDialogRequest {
   parameterHash: string;
   field: "seconds" | "real" | "integer";
   value: number;
+  confirmCurrentValue?: boolean;
   guardArchive: () => Promise<void>;
   pause: (ms: number) => Promise<void>;
 }
@@ -65,31 +66,35 @@ export async function editLiteralNumber(c: NumberDialogRequest) {
       throw Error("LIVE_TRIGGER_REAL_DIALOG_CHANGED");
     const expectedTitle = c.field === "integer" ? "Integer" : "Real";
     if (dialog.title !== expectedTitle) throw Error("LIVE_TRIGGER_PARAMETER_TYPE_MISMATCH");
-    z.object({ optionsSet: z.literal(true) }).parse(
-      await c.desktop.command(c.window, 59, {
-        token,
-        expected: dialog.fingerprint,
-        field: c.field,
-        value: String(c.value),
-      }),
-    );
-    dialog = await readDialog();
-    if (
-      dialog.title !== expectedTitle ||
-      dialog.manualInput ||
-      dialog.fingerprint !== dialog.initial
-    )
-      throw Error("LIVE_TRIGGER_REAL_DIALOG_CHANGED");
-    await c.guardArchive();
-    committed = true;
-    z.object({ submitted: z.literal(true) }).parse(
-      await c.desktop.command(c.window, 58, {
-        token,
-        expected: dialog.fingerprint,
-        field: c.field,
-        value: String(c.value),
-      }),
-    );
+    if (c.confirmCurrentValue) {
+      await c.guardArchive();
+      z.object({ cancelRequested: z.literal(true) }).parse(
+        await c.desktop.command(c.window, 54, { token, expected: dialog.fingerprint }),
+      );
+      opened = false;
+    } else {
+      z.object({ optionsSet: z.literal(true) }).parse(
+        await c.desktop.command(c.window, 59, {
+          token,
+          expected: dialog.fingerprint,
+          field: c.field,
+          value: String(c.value),
+        }),
+      );
+      dialog = await readDialog();
+      if (dialog.title !== expectedTitle || dialog.manualInput || dialog.fingerprint !== dialog.initial)
+        throw Error("LIVE_TRIGGER_REAL_DIALOG_CHANGED");
+      await c.guardArchive();
+      committed = true;
+      z.object({ submitted: z.literal(true) }).parse(
+        await c.desktop.command(c.window, 58, {
+          token,
+          expected: dialog.fingerprint,
+          field: c.field,
+          value: String(c.value),
+        }),
+      );
+    }
     let current: EditorWindow | undefined;
     for (let i = 0; i < 100; i++) {
       current = c.desktop.window
@@ -105,7 +110,7 @@ export async function editLiteralNumber(c: NumberDialogRequest) {
       await c.pause(100);
     }
     if (!current?.enabled) throw Error("LIVE_TRIGGER_REAL_COMPLETION_UNKNOWN");
-    return { status: "submitted" as const, window: current };
+    return { status: c.confirmCurrentValue ? "unchanged" as const : "submitted" as const, window: current };
   } catch (error) {
     if (opened && !committed) {
       try {

@@ -939,6 +939,7 @@ export class LiveTriggers {
           parameterHash: selected.parameters.fingerprint,
           field,
           value: args.value,
+          confirmCurrentValue: Math.abs(previousValue - args.value) <= 0.00001,
           guardArchive: async () => {
             if ((await this.archive(target.archive)).sha256 !== archive.sha256)
               throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
@@ -958,10 +959,16 @@ export class LiveTriggers {
           reopensMap: false,
           retryMutation: false,
         };
-        if (edit.status !== "submitted") return { ...receipt, ...edit, parameterVerified: false };
+        if (!("window" in edit) || !edit.window) return { ...receipt, ...edit, parameterVerified: false };
         try {
           const afterDetail = await this.moduleTree(edit.window, 134),
             afterParams = await this.moduleTree(edit.window, 468);
+          if ((await this.archive(target.archive)).sha256 !== archive.sha256) throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
+          if (edit.status === "unchanged") {
+            const preserved = afterDetail.fingerprint === selected.detail.fingerprint &&
+              afterParams.fingerprint === selected.parameters.fingerprint;
+            return { ...receipt, status: preserved ? "unchanged" : "verification_failed", parameterVerified: preserved };
+          }
           const preservedDetail = detailPreserved(
             selected.detail,
             afterDetail,

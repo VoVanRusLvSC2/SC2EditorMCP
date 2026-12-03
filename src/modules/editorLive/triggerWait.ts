@@ -84,7 +84,7 @@ async function configureLiveDuration(c: WaitContext, kind: "wait" | "periodic") 
       guardArchive: c.guardArchive,
       pause: c.pause,
     });
-    if (edit.status !== "submitted") return { ...edit, parameterVerified: false };
+    if (edit.status !== "submitted" || !edit.window) return { ...edit, parameterVerified: false };
     submitted = true;
     const detail = await c.tree(edit.window, 134),
       after = detail.items.find((item) => item.handle === c.actionHandle);

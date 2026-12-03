@@ -78,6 +78,9 @@ complete the goal.
    A separate patch inserted two Wait actions and two Periodic Events and
    revised one new Wait through its alias. Both shortcuts verified seven native
    entries. Each insertion with the Editor's default duration used one entry.
+   Direct Integer and Real edits also shared a patch. The Editor verified the
+   parameter types for two already-current values and kept both out of history.
+   One Ctrl+Z and one Ctrl+Y verified the two changed values.
    A nested graph patch reordered two actions in `Then` and deleted one. One
    Ctrl+Z restored both actions in their original order, and one Ctrl+Y
    restored the edited branch. The adjacent `Else` group and archive bytes

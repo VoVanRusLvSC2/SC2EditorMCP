@@ -89,7 +89,8 @@ and remain unvalidated. Each original handler still owns its native history entr
 ## Grouped keyboard history
 
 Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
-`append_condition`, `append_action`, `append_event`, `set_wait`, `set_periodic`,
+`append_condition`, `append_action`, `append_event`, `set_integer`, `set_real`,
+`set_wait`, `set_periodic`,
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
 `member_create` for locals, parameters, preset values and record fields,
@@ -145,6 +146,8 @@ corresponding grammar at each endpoint.
 Another patch inserted two Wait actions and two Periodic Events, then revised
 one new Wait through its alias. Each shortcut verified seven native entries.
 The earlier action and event lists returned exactly on Undo.
+An Integer/Real patch left two already-current values alone and edited two
+literal parameters. Each shortcut verified two native history entries.
 
 The binding lives in the same MCP session and document. Other editor input or
 an intervening command can release it. Keep focus in the Trigger Editor's tree
