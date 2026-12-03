@@ -19,6 +19,12 @@ complete the goal.
    The 98745 editor created and named a native function inside an existing
    library folder. Verification accepted the library's new `*` caption
    after confirming the new declaration and the preserved original tree.
+   Inside the same library, a mixed patch changed the function return from
+   31 to 37, reordered two conditions, changed the Comparison preset from
+   equality to inequality, and changed its numeric operand from 9 to 37.
+   One Ctrl+Z and one Ctrl+Y verified all four entries. Original Save wrote
+   the same map and emitted both the updated function and Comparison in
+   Galaxy. All four archived Data files matched the original bytes.
    The 98745 test created a Record variable and passed it to two custom
    actions. The native Use Reference option was off on one formal and on
    the other. Original Save generated a structref formal and the same
