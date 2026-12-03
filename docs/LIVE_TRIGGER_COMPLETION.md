@@ -141,7 +141,11 @@ complete the goal.
    RegionContainsPoint conditions with placed-point and region references.
    MCP verified the unchanged source graph, history menu and clipboard,
    then released both guards. A subsequent patch reordered the original
-   conditions. Transfer remains open for these map-reference conditions.
+   conditions. In a separate test, the original Condition picker inside
+   the empty And offered the built-in Comparison and returned zero results
+   for `Region` and `Contains Point`. The two existing calls use the native
+   `RegionContainsPoint` definition, which the local function inventory
+   classifies as `FlagCall`. Transfer of these direct calls remains open.
    `live.trigger.localized_text_key` identified the exact key of a
    native Text argument through Raw Data, returned no key for a String
    argument, and restored the original view in both cases. For a separate
@@ -158,9 +162,11 @@ complete the goal.
    In a library trigger, the native editor appended an action and marked the
    owning library with `*`. A single Ctrl+Z and Ctrl+Y verified the original
    action lists while the archive bytes matched throughout. The subsequent
-   Save opened Script Compile Errors and was unconfirmed. Saving freshly
-   allocated keys, translating them before Save, and library-local Text
-   bindings still require end-to-end verification.
+   Save opened Script Compile Errors and was unconfirmed. A separate
+   attempt to read that trigger's activation state returned
+   `LIVE_TRIGGER_STATE_MENU_UNAVAILABLE` before any edit. Saving freshly
+   allocated keys, translating them before Save, and the library-local
+   Text and activation-state paths still require end-to-end verification.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete
