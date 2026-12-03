@@ -20,9 +20,16 @@ export const guiValueSchema:z.ZodType<GuiValue>=z.lazy(()=>z.discriminatedUnion(
  z.object({kind:z.literal('call'),function:name,args:z.record(z.string(),z.union([guiValueSchema,z.array(guiValueSchema).max(100)])).default({}),children:z.array(z.object({role:name,call:guiCallSchema}).strict()).max(100).optional()}).strict(),
  z.object({kind:z.enum(['block','customScript']),source:z.string().max(16384)}).strict()
 ]));
+const guiArgs=z.record(z.string(),z.union([guiValueSchema,z.array(guiValueSchema).max(100)])).default({});
+const guiCallFields=()=>({
+ function:name,
+ args:guiArgs,
+ children:z.array(z.object({role:name,call:guiCallSchema}).strict()).max(100).optional(),
+});
+export const guiCallBodySchema=z.lazy(()=>z.object(guiCallFields()).strict());
 export const guiCallSchema:z.ZodType<GuiCall>=z.lazy(()=>z.discriminatedUnion('kind',[
- z.object({kind:z.enum(['Event','Condition','Action']),function:name,args:z.record(z.string(),z.union([guiValueSchema,z.array(guiValueSchema).max(100)])).default({}),children:z.array(z.object({role:name,call:guiCallSchema}).strict()).max(100).optional()}).strict(),
- z.object({kind:z.literal('Registration'),function:name,trigger:guiValueSchema,args:z.record(z.string(),z.union([guiValueSchema,z.array(guiValueSchema).max(100)])).default({})}).strict()
+ z.object({kind:z.enum(['Event','Condition','Action']),...guiCallFields()}).strict(),
+ z.object({kind:z.literal('Registration'),function:name,trigger:guiValueSchema,args:guiArgs}).strict()
 ]));
 const identifier=z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(128);
 const typed={type:z.enum(GUI_VARIABLE_TYPES),gameType:name.optional(),typeElement:z.object({type:z.enum(['Preset','Structure']).optional(),library:z.string().max(128).optional(),id:name.optional(),name:name.optional()}).strict().refine(v=>!!v.id||!!v.name).optional()};

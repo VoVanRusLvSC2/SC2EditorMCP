@@ -25,6 +25,13 @@ complete the goal.
    One Ctrl+Z and one Ctrl+Y verified all four entries. Original Save wrote
    the same map and emitted both the updated function and Comparison in
    Galaxy. All four archived Data files matched the original bytes.
+   One `live.trigger.create` call with structured trigger and definition
+   inputs imported a complete Map Initialization trigger, a Boolean
+   condition, and an Integer function into the open map. Native re-export
+   matched the generated library. Original Save emitted both definitions
+   and the action's function call in Galaxy. All four Data files matched.
+   A definitions-only request also imported and saved a Condition and a
+   Function in a new library with no Trigger element.
    The 98745 test created a Record variable and passed it to two custom
    actions. The native Use Reference option was off on one formal and on
    the other. Original Save generated a structref formal and the same

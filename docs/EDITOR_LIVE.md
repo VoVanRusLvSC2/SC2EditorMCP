@@ -1349,8 +1349,46 @@ One group accepts a physical file once, including when two anchors refer to it.
 The 98745 fixture verified a hero LifeMax edit through Undo, Redo and original
 Save. It also created a new Ability and edited its range by ID before any Save.
 
-For new self-contained GUI systems prefer `live.trigger.create` with an inline
-typed `plan` (one existing trigger request or a batch). It accepts the current
+### Create a GUI system in one call
+
+For new self-contained GUI systems prefer `live.trigger.create`. Pass
+`trigger` with its `name`, optional `folder`, and separate `events`,
+`conditions`, and `actions` lists. Each list entry has a `function` and
+optional typed `args` and `children`. Pass `definitions` to create reusable
+GUI functions, conditions, actions, or events in the same new library.
+You can create definitions by themselves or call them from a trigger in the
+same request. The full inline `plan` (one typed request or a batch) is also
+available. Use `live.trigger.patch` for several coordinated edits to existing
+triggers, or an individual tool for a precisely targeted change.
+
+```json
+{
+  "archive": "Current.SC2Map",
+  "windowId": "123",
+  "name": "Round Setup",
+  "trigger": {
+    "name": "InitializeRound",
+    "folder": "MAIN",
+    "events": [{ "function": "TriggerAddEventMapInit" }],
+    "conditions": [{ "function": "custom:CanStart" }],
+    "actions": [{
+      "function": "PlayerModifyPropertyInt",
+      "args": {
+        "p": { "kind": "literal", "type": "int", "value": 1 },
+        "prop": { "kind": "preset", "name": "Minerals" },
+        "operation": { "kind": "preset", "name": "Add" },
+        "val": { "kind": "call", "function": "custom:RewardAmount" }
+      }
+    }]
+  },
+  "definitions": [
+    { "name": "CanStart", "kind": "Condition", "returns": { "kind": "literal", "type": "bool", "value": true } },
+    { "name": "RewardAmount", "kind": "Function", "returnType": { "type": "int" }, "returns": { "kind": "literal", "type": "int", "value": 25 } }
+  ]
+}
+```
+
+The tool accepts the current
 AI, Terrain or Triggers window, resolves the same process/document's Trigger
 Editor, and opens that native module when necessary. Existing unsaved work and
 the open AI panel do not require an advance Save. Genuine blocked native dialogs

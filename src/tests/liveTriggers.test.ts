@@ -72,7 +72,8 @@ async function fixture(t: { after(fn: () => Promise<unknown>): void }) {
     title: `Triggers - [${archive}] - StarCraft II Editor`,
   };
   const transfers: string[] = [],
-    calls: number[] = [];
+    calls: number[] = [],
+    requests: unknown[] = [];
   let fingerprint = "original";
   const desktop: MemoryDesktop = {
     windows: async () => [
@@ -110,6 +111,9 @@ async function fixture(t: { after(fn: () => Promise<unknown>): void }) {
   const factory: LiveRuntimeFactory = async (componentRoot) => ({
     workspace: new Workspace(componentRoot),
     call: async (tool) => {
+      if (tool === "trigger.plan_file") {
+        requests.push(...JSON.parse(await fs.readFile(path.join(componentRoot, "requests.json"), "utf8")));
+      }
       if (tool === "trigger.apply") {
         await fs.writeFile(
           path.join(componentRoot, "Triggers"),
@@ -145,6 +149,7 @@ async function fixture(t: { after(fn: () => Promise<unknown>): void }) {
     root,
     archive,
     calls,
+    requests,
     markDirty: () => {
       window.title = window.title.replace(".SC2Map]", ".SC2Map*]");
     },
@@ -199,6 +204,40 @@ test("one-call creation accepts the AI window while preserving dirty current wor
   assert.equal(result.status, "unknown"); // fixture simulates a lost native import reply
   assert.equal(result.windowId, "123");
   assert.equal(result.sourceWindowId, "456");
+  assert.equal(f.calls.filter((op) => op === 51).length, 1);
+  assert.equal(await fs.readFile(f.archive, "utf8"), "same current archive");
+});
+test("one create call sends a complete trigger and its definitions through the shared generator", async (t) => {
+  const f = await fixture(t);
+  const definition = {
+    name: "CanStart",
+    kind: "Condition" as const,
+    returns: { kind: "literal" as const, type: "bool", value: true },
+  };
+  const trigger = {
+    name: "Start",
+    folder: "MAIN",
+    events: [{ function: "TriggerAddEventMapInit" }],
+    conditions: [{ function: "custom:CanStart" }],
+    actions: [{ function: "Wait", args: { t: { kind: "literal" as const, type: "fixed", value: 1 } } }],
+  };
+  await assert.rejects(f.live.create({
+    ...f.target, name: "Ambiguous", plan: { create: { identifier: "Legacy" } }, trigger,
+  }), /Provide either plan/);
+  assert.equal(f.calls.length, 0);
+  const result = await f.live.create({ ...f.target, name: "System", trigger, definitions: [definition] });
+  assert.equal(result.status, "unknown"); // fixture simulates a lost native import reply
+  assert.deepEqual(f.requests, [{
+    create: { identifier: "Start", library: "", folder: "MAIN", genre: "mission" },
+    calls: [
+      { kind: "Event", function: "TriggerAddEventMapInit", args: {} },
+      { kind: "Condition", function: "custom:CanStart", args: {} },
+      { kind: "Action", ...trigger.actions[0] },
+    ],
+    functions: [{ ...definition, parameters: [], variables: [], calls: [] }],
+    variables: [], presets: [], structures: [],
+    stringFiles: ["enUS.SC2Data/LocalizedData/TriggerStrings.txt"],
+  }]);
   assert.equal(f.calls.filter((op) => op === 51).length, 1);
   assert.equal(await fs.readFile(f.archive, "utf8"), "same current archive");
 });

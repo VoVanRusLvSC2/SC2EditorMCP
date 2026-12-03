@@ -11,7 +11,7 @@ import { withEditorLease } from "./editorLease.js";
 import type { LiveRuntimeFactory } from "./runtime.js";
 import { ComponentTransfer } from "./componentTransfer.js";
 import { createTriggerLibrary, libraryLimit, triggerLibrarySignature } from "./triggerLibrary.js";
-import { triggerPlanSchema } from "../trigger/schemas.js";
+import { guiCallBodySchema, triggerPlanSchema } from "../trigger/schemas.js";
 import { nativeGuiProfile } from "../trigger/nativeProfile.js";
 import { directoryManifest, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { configureLiveWait, configureLivePeriodic } from "./triggerWait.js";
@@ -102,9 +102,24 @@ export const triggerPrepareSchema = triggerTargetSchema
 export const triggerCreateSchema = triggerTargetSchema
   .extend({
     name: triggerPrepareSchema.shape.name,
-    plan: triggerPrepareSchema.shape.plan.unwrap(),
+    plan: triggerPrepareSchema.shape.plan,
+    trigger: z.object({
+      name: triggerPlanSchema.shape.create.unwrap().shape.identifier,
+      folder: triggerPlanSchema.shape.create.unwrap().shape.folder,
+      events: z.array(guiCallBodySchema).max(100).default([]),
+      conditions: z.array(guiCallBodySchema).max(100).default([]),
+      actions: z.array(guiCallBodySchema).max(100).default([]),
+    }).strict().refine(
+      ({ events, conditions, actions }) => events.length + conditions.length + actions.length <= 100,
+      "A trigger supports up to 100 top-level calls",
+    ).optional(),
+    definitions: triggerPlanSchema.shape.functions.removeDefault().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ plan, trigger, definitions }) => (plan !== undefined) !== !!(trigger || definitions),
+    "Provide either plan or trigger and/or definitions",
+  );
 export const triggerCatalogSchema = triggerTargetSchema
   .extend({ references: liveCatalogReferences })
   .strict();
@@ -2857,6 +2872,17 @@ export class LiveTriggers {
   }
   async create(input: z.input<typeof triggerCreateSchema>) {
     const args = triggerCreateSchema.parse(input);
+    const plan = args.plan ?? triggerPlanSchema.parse({
+      ...(args.trigger && {
+        create: { identifier: args.trigger.name, folder: args.trigger.folder },
+        calls: [
+          ...args.trigger.events.map(call => ({ kind: "Event", ...call })),
+          ...args.trigger.conditions.map(call => ({ kind: "Condition", ...call })),
+          ...args.trigger.actions.map(call => ({ kind: "Action", ...call })),
+        ],
+      }),
+      functions: args.definitions,
+    });
     return this.run(async () => {
       const archive = await this.archive(args.archive);
       const window = await resolveTriggerContext(
@@ -2868,7 +2894,7 @@ export class LiveTriggers {
         archive: archive.archive,
         windowId: window.windowId,
         name: args.name,
-        plan: args.plan,
+        plan,
       });
       const applied = await this.applyImpl(prepared.planId);
       return {

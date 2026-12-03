@@ -1,12 +1,11 @@
 import * as z from "zod/v4";
-import { triggerCreateSchema, type LiveTriggers } from "./triggers.js";
+import { triggerPrepareSchema, triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 import { triggerPlanSchema } from "../trigger/schemas.js";
 import { folderPath } from "../trigger/organization.js";
 
-export const triggerIncomeSchema = triggerCreateSchema
-  .omit({ plan: true })
+export const triggerIncomeSchema = triggerTargetSchema
   .extend({
-    name: triggerCreateSchema.shape.name.default("Periodic Mineral Income"),
+    name: triggerPrepareSchema.shape.name.default("Periodic Mineral Income"),
     player: z.number().int().min(1).max(15).default(1),
     every: z.number().min(0.01).max(3600).multipleOf(0.01).default(5),
     amount: z.number().int().min(1).max(1000000).default(100),

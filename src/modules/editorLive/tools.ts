@@ -134,7 +134,7 @@ export function registerEditorLiveTools(
     "live.trigger.create",
     {
       description:
-        "Create a self-contained native GUI trigger library in the current open map from an inline typed trigger.plan request or array. Accepts AI/Terrain/Triggers windowId and finds the same document's Trigger Editor. Game Links automatically verify up to 32 exact IDs in original Data lists, including loaded dependencies and committed unsaved local objects, then recheck before import. Pending XML/manual input, missing IDs and stale sources refuse. No external plan file, workspace change, copy, reopen or Custom Script. Re-export verifies the imported graph; compilation/gameplay remain separate. Uncertain imports never replay. No Save unless separately requested.",
+        "Create a complete GUI trigger, reusable GUI definitions or both in a new native library in the current open map. Use trigger with name and its events, conditions and actions, and definitions for reusable Function, Condition, Action or Event bodies. Each entry in the trigger lists specifies function, typed args and optional children. Use plan for the full inline trigger.plan format. For a batch of edits to existing GUI use live.trigger.patch. Accepts AI/Terrain/Triggers windowId. Game Links verify exact IDs against the current Editor catalogs before import. Re-export verifies the new graph. No implicit Save, reopen or Custom Script. Never replay an uncertain import.",
       inputSchema: triggerCreateSchema,
     },
     async (a) => result(await live.triggers.create(a)),
