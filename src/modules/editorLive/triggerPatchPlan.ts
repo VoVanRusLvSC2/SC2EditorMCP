@@ -243,7 +243,7 @@ export function isGroupedDeclarationEdit(step: Step) {
     (view === "variable" && (field === "constant" || field === "subtype")) ||
     (view === "preset_value" && (field === "default_enabled" || field === "script_value")) ||
     (view === "preset_type" && (field === "type" || field === "base_type")) ||
-    (view === "parameter" && ["type", "initial", "option", "default_enabled"].includes(String(field))) ||
+    (view === "parameter" && ["type", "subtype", "initial", "option", "default_enabled"].includes(String(field))) ||
     (view === "return_type" && field === "type");
 }
 export function supportsTriggerGroupHistory(step: Step) {
@@ -362,7 +362,13 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
     steps.push(step);
   }
   if (paths.size > 16) throw Error("LIVE_TRIGGER_PATCH_OWNER_BOUND");
-  if (a.groupHistory && (a.saveOnComplete || steps.some((step) => !supportsTriggerGroupHistory(step))))
-    throw Error("LIVE_TRIGGER_PATCH_GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS");
+  if (a.groupHistory) {
+    if (a.saveOnComplete || steps.some((step) => !supportsTriggerGroupHistory(step)))
+      throw Error("LIVE_TRIGGER_PATCH_GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS");
+    const edits = steps.filter(step => step.command === "declaration_set" && step.args.view === "parameter");
+    if (edits.some(subtype => subtype.args.field === "subtype" && edits.some(other =>
+      other !== subtype && other.args.path === subtype.args.path && other.args.member === subtype.args.member)))
+      throw Error("LIVE_TRIGGER_PATCH_PARAMETER_SUBTYPE_REQUIRES_SEPARATE_EDIT");
+  }
   return { steps, paths: [...paths].sort(), future: [...future] };
 }

@@ -146,6 +146,14 @@ complete the goal.
    Value added zero entries. Original Save retained the two values 37 and
    -17 on their original preset value IDs, the Integer Base Type, the
    Custom Script mode and all four archived Data files.
+   A separate patch selected the matching subtype for an existing parameter
+   and added one caller for each preset value. The original subtype list
+   contained 437 entries. Both shortcuts verified five entries. Original
+   Save emitted the literal arguments 37 and -17 and preserved all four Data
+   files. The parameter had its Default Value off before this patch. The map
+   test also confirmed that native history can combine consecutive changes
+   to one parameter. The grouped subtype editor checks that the default is
+   off and keeps other fields on that parameter outside the group.
    A Real and Boolean initializer patch verified the native displays `7.0`
    and `True`. Already-current `0.0` and `False` contributed zero entries.
    Both shortcuts verified four entries in the same open map.

@@ -210,6 +210,13 @@ export class LiveTriggerPatches {
       const panel = await this.triggers.declaration(
         a as Parameters<LiveTriggers["declaration"]>[0],
       );
+      if (groupHistory && s.command === "declaration_set" && args.view === "parameter" && args.field === "subtype") {
+        const type = panel.controls.find(control => control.id === 500)?.text;
+        const subtype = panel.controls.find(control => control.id === (type === "- Game Link" ? 502 : 501));
+        const defaultValue = panel.controls.find(control => control.id === 531 && control.type === "Button");
+        if (subtype?.text !== String(args.value).trim() && defaultValue?.checkState !== 0)
+          throw Error("LIVE_TRIGGER_PATCH_PARAMETER_SUBTYPE_REQUIRES_DEFAULT_OFF");
+      }
       args.expectedDeclarationHash = panel.declarationFingerprint;
     }
     if (s.command === "member_delete" ||

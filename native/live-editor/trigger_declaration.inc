@@ -28,6 +28,13 @@ static TriggerDeclarationLayout TriggerDeclarationControls(HWND root) {
   }
   return result;
 }
+static int TriggerDeclarationSubtypeId(int type, const std::wstring& currentType) {
+  if (currentType == L"- Preset" || currentType == L"- Record") return type + 1;
+  if (currentType == L"- Game Link") return type + 2;
+  return 0;
+}
+static constexpr int TriggerDeclarationSubtypeOptionLimit = 2048;
+
 static std::wstring TriggerDeclarationSnapshot(HWND root, bool json) {
   HWND left = Control(root, 28, L"SysTreeView32");
   auto selection = left ? reinterpret_cast<HTREEITEM>(SendMessageW(left, TVM_GETNEXTITEM, TVGN_CARET, 0)) : nullptr;
@@ -36,6 +43,7 @@ static std::wstring TriggerDeclarationSnapshot(HWND root, bool json) {
   const auto kind = std::wstring(layout.kind);
   if (tree.hash.empty() || !selection || !layout.type) return L"";
   const int first = layout.first, last = layout.last;
+  const int subtype = TriggerDeclarationSubtypeId(layout.type, Text(Control(root, layout.type, L"ComboBox")));
   std::wstring hash = tree.hash + L":" + std::to_wstring(reinterpret_cast<uintptr_t>(selection)), values = L"[";
   bool comma = false;
   for (HWND h : Children(root)) {
@@ -59,10 +67,14 @@ static std::wstring TriggerDeclarationSnapshot(HWND root, bool json) {
     if (cls == L"Button") values += L",\"checkState\":" + std::to_wstring(checkState) + L",\"buttonStyle\":" + std::to_wstring(GetWindowLongW(h, GWL_STYLE) & BS_TYPEMASK);
     if (cls == L"SysTreeView32") values += L",\"tree\":" + nested.json;
     if (cls == L"ComboBox" && !(kind == L"preset_type" && id == 737)) {
-      auto count = SendMessageW(h, CB_GETCOUNT, 0, 0);
-      if (count < 0 || count > 256) return L"";
+      const auto count = SendMessageW(h, CB_GETCOUNT, 0, 0);
+      const int limit = id == subtype ? TriggerDeclarationSubtypeOptionLimit : 256;
+      if (count < 0 || count > limit) return L"";
+      const auto visible = count > 256 ? 32 : count;
+      if (visible < count)
+        values += L",\"optionsTruncated\":true,\"optionsTotal\":" + std::to_wstring(count);
       values += L",\"options\":[";
-      for (int i = 0; i < count; i++) {
+      for (int i = 0; i < visible; i++) {
         auto length = SendMessageW(h, CB_GETLBTEXTLEN, i, 0);
         if (length < 0 || length > 511) return L"";
         wchar_t label[512]{};
@@ -222,9 +234,11 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
   }
   auto requested = std::wstring(b->value), cls = Class(control);
   if (cls == L"ComboBox") {
-    auto count = SendMessageW(control, CB_GETCOUNT, 0, 0);
+    const auto count = SendMessageW(control, CB_GETCOUNT, 0, 0);
     int match = -1;
-    if (count < 0 || count > 256) { Fail(b, L"LIVE_TRIGGER_DECLARATION_OPTIONS_BOUND"); return; }
+    const int limit = field == L"subtype" && id == TriggerDeclarationSubtypeId(layout.type, currentType)
+                          ? TriggerDeclarationSubtypeOptionLimit : 256;
+    if (count < 0 || count > limit) { Fail(b, L"LIVE_TRIGGER_DECLARATION_OPTIONS_BOUND"); return; }
     for (int i = 0; i < count; i++) {
       auto length = SendMessageW(control, CB_GETLBTEXTLEN, i, 0);
       if (length < 0 || length > 511) { Fail(b, L"LIVE_TRIGGER_DECLARATION_OPTIONS_BOUND"); return; }

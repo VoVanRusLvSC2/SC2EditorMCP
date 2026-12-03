@@ -138,12 +138,14 @@ const nativePanel = z.object({
         })
         .optional(),
       options: z.array(z.string()).optional(),
+      optionsTruncated: z.literal(true).optional(),
+      optionsTotal: z.number().int().min(257).max(2048).optional(),
     }),
   ),
 });
 type Panel = z.infer<typeof nativePanel>;
 function modelFingerprint(panel: Panel) {
-  const controls = panel.controls.map(({ tree, options, text, ...control }) => ({
+  const controls = panel.controls.map(({ tree, options, optionsTruncated, optionsTotal, text, ...control }) => ({
     ...control,
     // Script Value availability comes from the preset's mode in the owner tree.
     ...(panel.kind === "preset_value" && control.id === 537 ? { enabled: undefined } : {}),
@@ -440,7 +442,8 @@ export async function setDeclaration(
   const desired = typeof a.value === "string" && a.field !== "initial" && a.field !== "script_value"
     ? a.value.trim() : a.value;
   if (!control.enabled) throw Error("LIVE_TRIGGER_DECLARATION_FIELD_DISABLED");
-  if (control.type === "ComboBox" && !control.options?.includes(String(desired)))
+  const boundedSubtype = a.field === "subtype" && control.optionsTruncated === true;
+  if (control.type === "ComboBox" && !boundedSubtype && !control.options?.includes(String(desired)))
     throw Error("LIVE_TRIGGER_DECLARATION_OPTION_NOT_FOUND");
   const mutating =
     a.field === "type" ||

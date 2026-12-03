@@ -143,7 +143,7 @@ single Paste Elements entry, `new_declaration` for supported root declaration ki
 `member_create` and `member_delete` for locals, parameters, preset values and record fields,
 `declaration_set` for global and local variables and record fields, including
 initializers, types, Array flags, dimension counts and sizes. It also covers
-global Constant and subtype, native parameter types, options and defaults,
+global Constant and subtype, native parameter types, subtypes, options and defaults,
 preset Value Type and Base Type, preset defaults and Script Value, and function
 return types. The other grouped edits include `declaration_rename`,
 `declaration_delete`, `hint_set`, `grammar_set`,
@@ -205,6 +205,10 @@ value. The native preset default checkboxes are independent. To move the default
 from one member to another, clear the original flag and set the new one in the
 same patch. The Custom Script value type enables an explicit Script Value on
 each member. One group can include the type change and individual values.
+Prepare the parameter's type and turn off its Default Value flag before
+a grouped subtype edit. Keep the subtype as the sole declaration change on
+that parameter in its group. On 98745 native history can combine consecutive
+changes to the same parameter and skip the intermediate declaration state.
 
 ```text
 declaration_set path=MAIN/Mode view=preset_type field=type value="Custom Script" allowTypeReset=true
