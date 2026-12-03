@@ -32,6 +32,15 @@ complete the goal.
    and the action's function call in Galaxy. All four Data files matched.
    A definitions-only request also imported and saved a Condition and a
    Function in a new library with no Trigger element.
+   One Ctrl+Z removed the newly imported library, and one Ctrl+Y restored
+   it. The original Editor re-export matched the full library graph after
+   redo. Saving after redo persisted the new library in `Triggers`, but
+   `MapScript.galaxy` and the English `TriggerStrings.txt` remained byte
+   identical to the archive before import. Additional tests produced the
+   same result without re-export, with File > Save directly from Triggers,
+   and after opening and closing View Script before that Save. All four
+   Data files matched. Native Save after this library redo needs separate
+   verification of derived files before using the map.
    The 98745 test created a Record variable and passed it to two custom
    actions. The native Use Reference option was off on one formal and on
    the other. Original Save generated a structref formal and the same

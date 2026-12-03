@@ -1361,6 +1361,12 @@ same request. The full inline `plan` (one typed request or a batch) is also
 available. Use `live.trigger.patch` for several coordinated edits to existing
 triggers, or an individual tool for a precisely targeted change.
 
+On Editor 5.0.17.98745, one Ctrl+Z and one Ctrl+Y removed and restored a
+newly imported GUI library. In this case, native Save after redo wrote the
+library to `Triggers` while retaining the previous `MapScript.galaxy` and
+`TriggerStrings.txt`. The saved graph and generated runtime files require
+separate verification after redoing a library import.
+
 ```json
 {
   "archive": "Current.SC2Map",
