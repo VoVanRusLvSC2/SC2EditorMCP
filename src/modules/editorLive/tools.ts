@@ -67,6 +67,7 @@ import {
   triggerSetIntegerSchema,
   triggerSetUnitSchema,
   triggerSetPointSchema,
+  triggerSetGameLinkSchema,
 } from "./triggers.js";
 import { uiReadSchema, uiAuthorSchema } from "./ui.js";
 import { appendNumericTrigger, triggerNumericAppendSchema } from "./triggerNumericAppend.js";
@@ -298,7 +299,7 @@ export function registerEditorLiveTools(
     {
       description: [
         "Apply 1–64 compact native GUI edit commands in the current document. Supply archive, windowId, default path, script and optional saveOnComplete.",
-        "Lines use bind, set_integer, set_real, set_unit, set_point, set_wait, set_periodic, append_action, append_event, append_condition, edit, move, declaration_set, declaration_rename, declaration_delete, new_declaration, member_create, state_set, hint_set, grammar_set or custom_script_set with their existing arguments.",
+        "Lines use bind, set_integer, set_real, set_unit, set_point, set_game_link, set_wait, set_periodic, append_action, append_event, append_condition, edit, move, declaration_set, declaration_rename, declaration_delete, new_declaration, member_create, state_set, hint_set, grammar_set or custom_script_set with their existing arguments.",
         "Omit archive, windowId and expected hashes inside the script. MCP preflights static arguments, obtains fresh native guards, holds one process lease and journals each step before submission.",
         "Append aliases use as=Name, then itemIndex=@Name. itemIndex/actionIndex/eventIndex=last selects the last current sibling.",
         "Defaults and type/signature changes retain needs_validation and prevent automatic Save. Other verified edits can save once to the same file.",
@@ -511,6 +512,15 @@ export function registerEditorLiveTools(
       inputSchema: triggerSetPointSchema,
     },
     async (a) => result(await live.triggers.setPoint(a)),
+  );
+  server.registerTool(
+    "live.trigger.set_game_link",
+    {
+      description:
+        "Set an existing literal Effect or Behavior argument in the current Trigger Editor. Use live.trigger.details and live.trigger.parameters for indexes and their fingerprints. Choose domain=Effect or domain=Behavior and its exact unique native gameLinkName. Nested groupPath and parameterPath are supported. The picker verifies its original domain, literal source, selected name and GUI readback. Missing, ambiguous or mismatched values stop before committing. Identity is by display name. Edits the trigger argument without saving or changing Data.",
+      inputSchema: triggerSetGameLinkSchema,
+    },
+    async (a) => result(await live.triggers.setGameLink(a)),
   );
   server.registerTool(
     "live.trigger.set_wait",

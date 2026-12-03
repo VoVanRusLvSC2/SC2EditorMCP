@@ -306,6 +306,7 @@ const directCommands = new Set([
   "live.trigger.set_integer",
   "live.trigger.set_unit",
   "live.trigger.set_point",
+  "live.trigger.set_game_link",
   "live.trigger.set_wait",
   "live.trigger.set_periodic",
   "live.trigger.create",
@@ -630,6 +631,7 @@ function argumentsOf(tokens: string[], tool = ""): Args {
         [
           "windowId",
           "objectKey",
+          "gameLinkName",
           "catalogHash",
           "expectedId",
           "expectedDetailHash",

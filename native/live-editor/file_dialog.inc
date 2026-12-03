@@ -1645,55 +1645,63 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     Result(b, L"{\"submitted\":true,\"retryMutation\":false,\"mapMutation\":\"unconfirmed\"}");
     return;
   }
-  if (mode == L"trigger.choice" && b->operation == 59 && std::wstring(b->field) == L"list") {
-    HWND option = Control(dialog, 190, L"Button");
-    if (componentDialog.parent || componentDialog.transition ||
-        Text(dialog) != L"Game Link - Unit" || !option || Clean(Text(option)) != L"List" ||
-        !IsWindowEnabled(option)) {
-      Fail(b, L"LIVE_TRIGGER_UNIT_CHOICE_UNAVAILABLE");
-      return;
-    }
-    if (SendMessageW(option, BM_GETCHECK, 0, 0) != BST_CHECKED)
-      SendMessageW(option, BM_CLICK, 0, 0);
-    if (SendMessageW(option, BM_GETCHECK, 0, 0) != BST_CHECKED) {
-      Fail(b, L"LIVE_TRIGGER_UNIT_LIST_UNCONFIRMED");
-      return;
-    }
-    componentDialog.initial = ComponentDialogFingerprint(dialog);
-    Result(b, L"{\"optionsSet\":true,\"fingerprint\":" + Quote(componentDialog.initial) +
-                  L",\"mapMutation\":false}");
-    return;
-  }
+  const std::wstring choiceField = b->field;
   if (mode == L"trigger.choice" && (b->operation == 58 || b->operation == 59) &&
-      std::wstring(b->field) == L"unit") {
+      (choiceField == L"unit" || choiceField == L"game_link" ||
+       (choiceField == L"list" && b->operation == 59))) {
+    const std::wstring domain = b->unit;
+    const bool unit = domain.empty() && choiceField != L"game_link";
+    const bool gameLink = (domain == L"Effect" || domain == L"Behavior") && choiceField != L"unit";
+    const auto failChoice = [&](const wchar_t *suffix) {
+      const auto error = (unit ? L"LIVE_TRIGGER_UNIT_" : L"LIVE_TRIGGER_GAME_LINK_") + std::wstring(suffix);
+      Fail(b, error.c_str());
+    };
     HWND list = Control(dialog, 202, L"SysListView32"), value = TriggerSourceButton(dialog, L"value"),
          listView = Control(dialog, 190, L"Button"), type = Control(dialog, 15, L"ComboBox"),
-         accept = GetDlgItem(dialog, 11);
+         linkType = Control(dialog, 17, L"ComboBox"), accept = GetDlgItem(dialog, 11);
     const std::wstring requested = b->value;
-    if (componentDialog.parent || componentDialog.transition ||
-        Text(dialog) != L"Game Link - Unit" || !type || Text(type) != L"Unit Type" || !value ||
-        SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED || !listView ||
+    if ((!unit && !gameLink) || componentDialog.parent || componentDialog.transition ||
+        Text(dialog) != L"Game Link - " + (unit ? std::wstring(L"Unit") : domain) ||
+        !type || Text(type) != (unit ? L"Unit Type" : L"- Game Link") ||
+        (gameLink && (!linkType || Text(linkType) != domain)) || !listView ||
+        Clean(Text(listView)) != L"List" || !IsWindowEnabled(listView)) {
+      failChoice(L"CHOICE_UNAVAILABLE");
+      return;
+    }
+    if (choiceField == L"list") {
+      if (SendMessageW(listView, BM_GETCHECK, 0, 0) != BST_CHECKED)
+        SendMessageW(listView, BM_CLICK, 0, 0);
+      if (SendMessageW(listView, BM_GETCHECK, 0, 0) != BST_CHECKED) {
+        failChoice(L"LIST_UNCONFIRMED");
+        return;
+      }
+      componentDialog.initial = ComponentDialogFingerprint(dialog);
+      Result(b, L"{\"optionsSet\":true,\"fingerprint\":" + Quote(componentDialog.initial) +
+                    L",\"mapMutation\":false}");
+      return;
+    }
+    if (!value || SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED ||
         SendMessageW(listView, BM_GETCHECK, 0, 0) != BST_CHECKED || !list ||
         !IsWindowVisible(list) || requested.empty() || requested.size() > 100 || !accept ||
         !IsWindowEnabled(accept) || Clean(Text(accept)) != L"OK") {
-      Fail(b, L"LIVE_TRIGGER_UNIT_CHOICE_UNAVAILABLE");
+      failChoice(L"CHOICE_UNAVAILABLE");
       return;
     }
     int count = int(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0)), match = -1;
     if (count < 0 || count > 10000) {
-      Fail(b, L"LIVE_TRIGGER_UNIT_LIST_BOUND");
+      failChoice(L"LIST_BOUND");
       return;
     }
     for (int row = 0; row < count; row++)
       if (Cell(list, row, 0) == requested) {
         if (match >= 0) {
-          Fail(b, L"LIVE_TRIGGER_UNIT_NAME_AMBIGUOUS");
+          failChoice(L"NAME_AMBIGUOUS");
           return;
         }
         match = row;
       }
     if (match < 0) {
-      Fail(b, L"LIVE_TRIGGER_UNIT_NAME_NOT_FOUND");
+      failChoice(L"NAME_NOT_FOUND");
       return;
     }
     if (b->operation == 59) {
@@ -1708,7 +1716,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     if (SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) != 1 ||
         int(SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED)) != match ||
         Cell(list, match, 0) != requested) {
-      Fail(b, L"LIVE_TRIGGER_UNIT_SELECTION_UNCONFIRMED");
+      failChoice(L"SELECTION_UNCONFIRMED");
       return;
     }
     if (b->operation == 59) {

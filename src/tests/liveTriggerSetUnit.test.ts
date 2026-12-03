@@ -7,13 +7,16 @@ import { Workspace } from "../core/workspace.js";
 import { LiveTriggers } from "../modules/editorLive/triggers.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 
-async function fixture(t: test.TestContext, ambiguous = false, kind: "unit" | "point" = "unit") {
+async function fixture(t: test.TestContext, ambiguous = false, kind: "unit" | "point" | "Effect" = "unit") {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-live-unit-param-")),
     archive = path.join(root, "Current.SC2Map");
   await fs.writeFile(archive, "map");
+  const label = { unit: "Type", point: "Point", Effect: "Effect" }[kind];
+  const value = { unit: "Murloc Marine", point: "MCP Spawn Point", Effect: "Acid Spines" }[kind];
+  const field = kind === "Effect" ? "game_link" : kind;
   const window = {
     windowId: "123",
-    processId: 929820 + Number(ambiguous) + (kind === "point" ? 2 : 0),
+    processId: 929820 + Number(ambiguous) + ["unit", "point", "Effect"].indexOf(kind) * 2,
     processStart: "77",
     enabled: true,
     acceptsFiles: true,
@@ -34,7 +37,7 @@ async function fixture(t: test.TestContext, ambiguous = false, kind: "unit" | "p
       handle: "8",
       parent: "7",
       depth: 1,
-      text: kind === "point" ? "Point: (No Value)" : "Type: (No Value)",
+      text: `${label}: (No Value)`,
     },
     { handle: "9", parent: "7", depth: 1, text: "Count: 1" },
   ];
@@ -59,13 +62,14 @@ async function fixture(t: test.TestContext, ambiguous = false, kind: "unit" | "p
       }
       if (op === 52)
         return {
-          title: kind === "point" ? "Point" : "Game Link - Unit",
+          title: kind === "point" ? "Point" : `Game Link - ${kind === "unit" ? "Unit" : kind}`,
           fingerprint,
           initial: fingerprint,
           manualInput: false,
         };
       if (op === 59) {
-        if (args?.field === kind && ambiguous)
+        if (kind === "Effect") assert.equal(args?.unit, "Effect");
+        if (args?.field === field && ambiguous)
           throw Error(`LIVE_TRIGGER_${kind.toUpperCase()}_NAME_AMBIGUOUS`);
         fingerprint = args?.field === "list" ? "list" : "unit";
         return { optionsSet: true };
@@ -75,8 +79,9 @@ async function fixture(t: test.TestContext, ambiguous = false, kind: "unit" | "p
         return { cancelRequested: true };
       }
       if (op === 58) {
+        if (kind === "Effect") assert.equal(args?.unit, "Effect");
         commits++;
-        params[1].text = kind === "point" ? "Point: MCP Spawn Point" : "Type: Murloc Marine";
+        params[1].text = `${label}: ${value}`;
         detail[2].text = "Updated action";
         return { submitted: true };
       }
@@ -140,4 +145,15 @@ test("ambiguous point names leave the existing parameter unchanged", async (t) =
     result = await f.live.setPoint({ ...f.target, pointName: "Shared Point" });
   assert.equal(result.status, "stopped");
   assert.deepEqual(f.counts(), { commits: 0, cancellations: 1 });
+});
+
+test("an Effect literal is verified while a mismatched Game Link domain is refused", async (t) => {
+  const f = await fixture(t, false, "Effect");
+  const wrong = await f.live.setGameLink({ ...f.target, domain: "Behavior", gameLinkName: "Acid Spines" });
+  assert.equal(wrong.status, "stopped");
+  assert.deepEqual(f.counts(), { commits: 0, cancellations: 1 });
+  const applied = await f.live.setGameLink({ ...f.target, domain: "Effect", gameLinkName: "Acid Spines" });
+  assert.equal(applied.status, "applied");
+  assert.equal(applied.parameterVerified, true);
+  assert.deepEqual(f.counts(), { commits: 1, cancellations: 1 });
 });

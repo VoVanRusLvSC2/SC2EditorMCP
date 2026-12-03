@@ -3,6 +3,9 @@ import * as z from "zod/v4";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
 
+export const triggerGameLinkDomain = z.enum(["Effect", "Behavior"]);
+export type TriggerChoiceKind = "unit" | "point" | z.infer<typeof triggerGameLinkDomain>;
+
 export interface ChoiceDialogRequest {
   desktop: MemoryDesktop;
   window: EditorWindow;
@@ -12,7 +15,7 @@ export interface ChoiceDialogRequest {
   leftHash: string;
   detailHash: string;
   parameterHash: string;
-  kind: "unit" | "point";
+  kind: TriggerChoiceKind;
   name: string;
   confirmCurrentValue: boolean;
   guardArchive: () => Promise<void>;
@@ -24,6 +27,9 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
   let committed = false,
     opened = false;
   const token = randomUUID();
+  const field = c.kind === "unit" || c.kind === "point" ? c.kind : "game_link";
+  const domain = field === "game_link" ? { unit: c.kind } : {};
+  const expectedTitle = c.kind === "point" ? "Point" : `Game Link - ${c.kind === "unit" ? "Unit" : c.kind}`;
   const read = async () =>
     z
       .object({
@@ -63,7 +69,6 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
       await c.pause(100);
     }
     const check = () => {
-      const expectedTitle = c.kind === "unit" ? "Game Link - Unit" : "Point";
       if (
         !dialog ||
         dialog.title !== expectedTitle ||
@@ -73,12 +78,13 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
         throw Error("LIVE_TRIGGER_CHOICE_DIALOG_CHANGED");
     };
     check();
-    if (c.kind === "unit") {
+    if (c.kind !== "point") {
       z.object({ optionsSet: z.literal(true) }).parse(
         await c.desktop.command(c.window, 59, {
           token,
           expected: dialog!.fingerprint,
           field: "list",
+          ...domain,
         }),
       );
       dialog = await read();
@@ -88,8 +94,9 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
       await c.desktop.command(c.window, 59, {
         token,
         expected: dialog!.fingerprint,
-        field: c.kind,
+        field,
         value: c.name,
+        ...domain,
       }),
     );
     dialog = await read();
@@ -106,8 +113,9 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
       z.object({ submitted: z.literal(true) }).parse(await c.desktop.command(c.window, 58, {
         token,
         expected: dialog!.fingerprint,
-        field: c.kind,
+        field,
         value: c.name,
+        ...domain,
       }));
     }
     let current: EditorWindow | undefined;

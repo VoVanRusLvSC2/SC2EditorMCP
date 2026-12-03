@@ -38,7 +38,7 @@ import {
   triggerDeclarationRenameSchema,
   type DeclarationContext,
 } from "./triggerDeclaration.js";
-import { editLiteralChoice } from "./triggerChoice.js";
+import { editLiteralChoice, triggerGameLinkDomain, type TriggerChoiceKind } from "./triggerChoice.js";
 import type { Graph } from "./triggerPatchGraph.js";
 import { readTriggerTreePage, readTriggerTreePages, triggerTreeIds } from "./triggerTreePages.js";
 import { resolveTriggerContext } from "./triggerContext.js";
@@ -451,6 +451,14 @@ export const triggerSetPointSchema = triggerParametersSchema
       .refine((value) => [...value].every((c) => c.charCodeAt(0) >= 32)),
   })
   .strict();
+export const triggerSetGameLinkSchema = triggerParametersSchema
+  .extend({
+    parameterIndex: triggerSetUnitSchema.shape.parameterIndex,
+    expectedParameterHash: triggerSetUnitSchema.shape.expectedParameterHash,
+    domain: triggerGameLinkDomain,
+    gameLinkName: triggerSetUnitSchema.shape.unitName,
+  })
+  .strict();
 const treeSchema = z.object({
   id: z.number(),
   count: z.number(),
@@ -600,6 +608,7 @@ export class LiveTriggers {
         "live.trigger.set_integer",
         "live.trigger.set_unit",
         "live.trigger.set_point",
+        "live.trigger.set_game_link",
       ],
       scope:
         "Create self-contained GUI libraries, ordinary declarations/triggers and local/function parameters; edit compatible declaration fields, custom function bodies and nested actions/events/conditions; bind native compatible sources and delete/reorder/transfer same-trigger subtrees",
@@ -1057,9 +1066,13 @@ export class LiveTriggers {
     const args = triggerSetPointSchema.parse(input);
     return this.setChoice(args, "point", args.pointName);
   }
+  async setGameLink(input: z.input<typeof triggerSetGameLinkSchema>) {
+    const args = triggerSetGameLinkSchema.parse(input);
+    return this.setChoice(args, args.domain, args.gameLinkName);
+  }
   private async setChoice(
-    args: z.infer<typeof triggerSetUnitSchema> | z.infer<typeof triggerSetPointSchema>,
-    kind: "unit" | "point",
+    args: z.infer<typeof triggerSetUnitSchema> | z.infer<typeof triggerSetPointSchema> | z.infer<typeof triggerSetGameLinkSchema>,
+    kind: TriggerChoiceKind,
     name: string,
   ) {
     return this.run(async () => {
@@ -1105,7 +1118,7 @@ export class LiveTriggers {
           itemIndex: args.itemIndex,
           parameterIndex: args.parameterIndex,
           ...triggerNestedFields(args),
-          ...(kind === "unit" ? { unitName: name } : { pointName: name }),
+          ...(kind === "unit" ? { unitName: name } : kind === "point" ? { pointName: name } : { domain: kind, gameLinkName: name }),
           previousValue: match[2],
           saved: false,
           copiesCreated: 0,
@@ -1146,9 +1159,10 @@ export class LiveTriggers {
                   parameterFingerprint: afterParams.fingerprint,
                 }
               : {}),
-            ...(kind === "unit"
-              ? { unitIdentity: "unique_editor_display_name", catalogIdVerified: false }
-              : { pointIdentity: "unique_editor_point_name" }),
+            ...(kind === "point" ? { pointIdentity: "unique_editor_point_name" } : {
+              ...(kind === "unit" ? { unitIdentity: "unique_editor_display_name" } : { gameLinkIdentity: "unique_editor_display_name" }),
+              catalogIdVerified: false,
+            }),
           };
         } catch (error) {
           return {

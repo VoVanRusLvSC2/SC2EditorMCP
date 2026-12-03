@@ -134,6 +134,13 @@ complete the goal.
    New Parameter entries in the same open map.
    A separate patch also replaced Marine with SCV and the point with Center.
    Each shortcut verified all four native creation and replacement entries.
+   A 98745 patch filled and replaced Effect and Behavior links in two stock
+   actions through their original domain-specific lists. Ctrl+Z restored both
+   unset arguments, and Ctrl+Y verified all four native entries and restored
+   the replacement links. Repeated links added zero entries. A wrong domain
+   and a missing name were refused before committing. Original same-file Save
+   emitted `AdeptDamage` and `AdeptPhaseShift` and kept all four archived Data
+   files byte-identical.
    A reference patch used a function's own parameter, a global variable and
    a function call with a nested argument. Both shortcuts verified four native
    parameter entries and restored the exact caller and Return statement.

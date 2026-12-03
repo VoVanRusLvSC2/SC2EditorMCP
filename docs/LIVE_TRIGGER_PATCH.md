@@ -41,7 +41,7 @@ one-based `groupPath` and `parameterPath` semantics. An append can declare
 last current sibling. Aliases are scoped to owner, section and normalized group
 path and are invalidated by reorder/delete/transfer.
 
-Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point`,
+Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point`, `set_game_link`,
 `set_wait`, `set_periodic`, `append_action`, `append_event`, `append_condition`,
 `edit`, `move`, `declaration_set`, `declaration_rename`, `declaration_delete`,
 `new_declaration`, `state_set`,
@@ -118,7 +118,7 @@ and remain unvalidated. Each original handler still owns its native history entr
 
 Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `append_condition`, `append_action`, `append_event`, `set_integer`, `set_real`,
-`set_unit`, `set_point`,
+`set_unit`, `set_point`, `set_game_link`,
 `set_wait`, `set_periodic`,
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
@@ -132,9 +132,15 @@ numeric, Boolean and String literals, variables, parameters and function calls u
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
 Already-current values contribute zero history entries.
-Unit types and map points must have unique native display names. An already
-selected name is confirmed in the original chooser without committing a new
-history entry.
+Unit types, map points, Effect links and Behavior links must have unique native
+display names. For an Effect or Behavior argument, pass its `domain` and
+`gameLinkName`. The original chooser confirms an already selected name without
+committing a new history entry.
+
+```text
+set_game_link itemIndex=1 parameterIndex=2 domain=Effect gameLinkName="Adept - Damage"
+```
+
 Grouped declaration edits verify the original controls before and after each
 native history move. The document tree's variable caption may still
 display a cached value while the declaration panel already shows the restored
