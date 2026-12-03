@@ -4,8 +4,17 @@ import path from "node:path";
 import sharp from "sharp";
 import * as z from "zod/v4";
 import type { Workspace } from "../../core/workspace.js";
+import { architectureGrid, architectureGridHtml } from "./architectureGrid.js";
 
-export const tacticalSchemeInput = z.object({ survey: z.string().min(1) }).strict();
+export const tacticalStyle = z.enum(["tactical", "architecture"]);
+export type TacticalStyle = z.infer<typeof tacticalStyle>;
+export const architectureBrief = z.object({
+  goal: z.string().trim().min(1).max(400),
+  stages: z.array(z.string().trim().min(1).max(240)).min(1).max(10),
+  zones: z.record(z.string().min(1).max(64), z.string().trim().min(1).max(450)),
+}).strict();
+export type ArchitectureBrief = z.infer<typeof architectureBrief>;
+export const tacticalSchemeInput = z.object({ survey: z.string().min(1), style: tacticalStyle.optional() }).strict();
 export type TacticalSchemeInput = z.infer<typeof tacticalSchemeInput>;
 
 const point = z.tuple([z.number(), z.number()]);
@@ -13,7 +22,9 @@ const feature = z.object({
   title: z.string().trim().min(1).max(60),
   outline: z.array(point).min(3).max(256).optional(),
   xy: point.optional(),
+  role: z.enum(["entry", "base", "checkpoint", "objective", "terrain"]).optional(),
 }).refine(row => row.outline || row.xy);
+const trace = z.array(point).min(2).max(512);
 const surveySchema = z.object({
   version: z.literal(1),
   name: z.string().trim().min(1).max(64),
@@ -24,7 +35,17 @@ const surveySchema = z.object({
   heightRows: z.array(z.array(z.number().min(-256).max(256)).max(257)).max(257),
   cliffLevels: z.array(z.array(z.number().int().min(0).max(15)).max(257)).max(257),
   cliffMeshCells: z.array(z.array(z.union([z.boolean(), z.literal(0), z.literal(1)])).max(256)).max(256),
-  roads: z.record(z.string(), z.array(point).min(2).max(512)).default({}),
+  roads: z.record(z.string(), trace).default({}),
+  roadWidths: z.record(z.string(), z.number().positive().max(64)).optional(),
+  walls: z.array(trace).max(512).optional(),
+  ramps: z.array(z.tuple([point, point])).max(96).optional(),
+  platforms: z.array(z.array(point).min(3).max(64)).max(192).optional(),
+  playable: z.object({ left: z.number(), bottom: z.number(), right: z.number(), top: z.number() }).optional(),
+  zones: z.array(z.object({ id: z.string().min(1).max(64), title: z.string().min(1).max(64), xy: point,
+    outline: z.array(point).min(3).max(256).optional(),
+  }).strict()).max(64).optional(),
+  brief: architectureBrief.optional(),
+  materialCells: z.array(z.array(z.string().max(128)).max(256)).max(256).optional(),
   cropPlots: z.array(z.object({ center: point, radius: z.number().positive().max(24),
     outline: z.array(point).min(3).max(32).optional(),
   }).strict()).max(384).optional(),
@@ -34,7 +55,7 @@ const surveySchema = z.object({
     rotation: z.number().optional(), scale: z.number().positive().optional(),
   })).max(20000).default([]),
 });
-type Survey = z.infer<typeof surveySchema>;
+export type Survey = z.infer<typeof surveySchema>;
 type Point = z.infer<typeof point>;
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const escape = (value: string) => value.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[ch]!);
@@ -43,12 +64,23 @@ const figureHeight = 1196;
 const frame = { x: 48, y: 113, size: 1000 };
 
 function validateGeometry(survey: Survey) {
-  const { width, height, heightRows, cliffLevels, cliffMeshCells, roads, features, placements, cropPlots } = survey;
+  const { width, height, heightRows, cliffLevels, cliffMeshCells, roads, roadWidths, features, placements, cropPlots,
+    walls, ramps, platforms, playable, zones, brief, materialCells } = survey;
   if ([heightRows, cliffLevels].some(grid => grid.length !== height + 1 || grid.some(row => row.length !== width + 1)) ||
-      cliffMeshCells.length !== height || cliffMeshCells.some(row => row.length !== width))
+      cliffMeshCells.length !== height || cliffMeshCells.some(row => row.length !== width) ||
+      materialCells && (materialCells.length !== height || materialCells.some(row => row.length !== width)))
     throw Error("WORLD_TACTICAL_GRID_DIMENSIONS");
   const within = ([x, y]: Point) => x >= 0 && x <= width && y >= 0 && y <= height;
   if (Object.keys(roads).length > 96 || Object.values(roads).some(road => !road.every(within)) ||
+      (roadWidths && Object.keys(roadWidths).some(id => !Object.hasOwn(roads, id))) ||
+      walls?.some(wall => !wall.every(within)) ||
+      platforms?.some(outline => !outline.every(within)) ||
+      zones?.some(zone => !within(zone.xy) || zone.outline && !zone.outline.every(within)) ||
+      zones && new Set(zones.map(zone => zone.id)).size !== zones.length ||
+      brief && Object.keys(brief.zones).some(id => !zones?.some(zone => zone.id === id)) ||
+      ramps?.some(([a, b]) => !within(a) || !within(b) || a[0] === b[0] && a[1] === b[1]) ||
+      (playable && (!within([playable.left, playable.bottom]) || !within([playable.right, playable.top]) ||
+        playable.left >= playable.right || playable.bottom >= playable.top)) ||
       features.some(({ xy, outline }) => (xy && !within(xy)) || (outline && !outline.every(within))) ||
       cropPlots?.some(({ center, outline }) => !within(center) || outline && !outline.every(within)) ||
       placements.some(({ x, y }) => !within([x, y]))) throw Error("WORLD_TACTICAL_INVALID_GEOMETRY");
@@ -123,8 +155,11 @@ const zergDefenders = new Set(["Roach", "Zergling", "Hydralisk"]);
 const buildings = new Set(["CommandCenter", "Barracks", "EngineeringBay", "SupplyDepot", "Bunker",
   "MissileTurret", "SiegeTank", "Factory", "Starport", ...zergBuildings]);
 
-function tacticalSvg(survey: Survey, base: Buffer) {
+const roleColors = { entry: "#8df1c9", base: "#edbd80", checkpoint: "#9bc5ec", objective: "#f4eb9d", terrain: "#86b69f" };
+
+function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle) {
   const { width, height, cliffLevels, heightRows, cliffMeshCells, features, roads, placements, cropPlots } = survey;
+  const architecture = style === "architecture";
   const unit = frame.size / Math.max(width, height);
   const w = width * unit, h = height * unit;
   const left = frame.x + (frame.size - w) / 2, top = frame.y + (frame.size - h) / 2;
@@ -140,24 +175,27 @@ function tacticalSvg(survey: Survey, base: Buffer) {
   const start = Math.floor(minimum / contourStep);
   const count = Math.ceil(maximum / contourStep) - start + 1;
   const contours = contourPath(heightRows, Array.from({ length: count }, (_, i) => (start + i) * contourStep), project, cliffMeshCells);
-  const gridStep = Math.max(width, height) > 144 ? 16 : 8;
+  const gridStep = architecture ? 5 : Math.max(width, height) > 144 ? 16 : 8;
   const grid: string[] = [], ticks: string[] = [];
   for (let x = 0; x <= width; x += gridStep) {
     grid.push(`M${px(x)} ${top}v${h}`);
-    ticks.push(`<text x="${px(x)}" y="${top + h + 22}" text-anchor="middle">${x}</text>`);
+    if (!architecture || x % 20 === 0)
+      ticks.push(`<text x="${px(x)}" y="${top + h + 22}" text-anchor="middle">${x}</text>`);
   }
   for (let y = 0; y <= height; y += gridStep) {
     grid.push(`M${left} ${py(y)}h${w}`);
-    ticks.push(`<text x="${left - 10}" y="${py(y) + 4}" text-anchor="end">${y}</text>`);
+    if (!architecture || y % 20 === 0)
+      ticks.push(`<text x="${left - 10}" y="${py(y) + 4}" text-anchor="end">${y}</text>`);
   }
   const routeLines = Object.values(roads).map(poly);
-  const outlines = features.flatMap(row => row.outline ? [poly(row.outline) + "Z"] : []);
+  const tint = (i: number) => architecture ? roleColors[features[i].role ?? "terrain"] : "#8ee0b5";
+  const outlines = features.flatMap((row, i) => row.outline ? [{ trace: poly(row.outline) + "Z", tint: tint(i) }] : []);
   const anchors = features.map(row => row.xy ?? [
     row.outline!.reduce((sum, [x]) => sum + x, 0) / row.outline!.length,
     row.outline!.reduce((sum, [, y]) => sum + y, 0) / row.outline!.length,
   ]);
   const pins = anchors.map(([x, y], i) => `<g transform="translate(${px(x)} ${py(y)})">
-    <circle r="17" fill="#081611" fill-opacity=".93" stroke="#8ee0b5" stroke-width="1.3"/>
+    <circle r="${architecture ? 13 : 17}" fill="#081611" fill-opacity=".93" stroke="${tint(i)}" stroke-width="${architecture ? 2 : 1.3}"/>
     <text y="4.5" fill="#d0f7de" font-size="13" font-weight="700" text-anchor="middle">${i + 1}</text></g>`);
   const equipment: string[] = [], landscape: string[] = [];
   for (const row of placements) {
@@ -183,24 +221,42 @@ function tacticalSvg(survey: Survey, base: Buffer) {
   const sideY = 141;
   const legendY = sideY + 108 + features.length * 41;
   const bar = width >= 32 ? 16 : Math.max(2, Math.floor(width / 3));
-  const legend = [
+  const legend = architecture ? [
+    ["#a2c4a4", "Уступ между ярусами"], ["#75d2b2", "Проезд и коридор"],
+    ["#dbc08d", "Стена"], ["#b2e8ff", "Подъём"], ["#94c9b0", "Граница игровой зоны"],
+  ] : [
     ["#7faf8c", "Кромка клифа"], ["#577b64", `Горизонталь · шаг ${String(contourStep).replace(".", ",")}`],
     ["#8cbda4", "Ось проезда"], ["#83c3a3", "Постройка и оборудование"], ["#c69568", "Зергские постройки и гарнизоны"],
   ];
   if (cropPlots?.length) legend.push(["#d1b57d", "Посевы"]);
   const featureRows = features.map((row, i) => {
     const y = sideY + 82 + i * 41;
-    return `<circle cx="${sideX + 11}" cy="${y - 4}" r="10" fill="#143126" stroke="#6ea48a"/>
+    return `<circle cx="${sideX + 11}" cy="${y - 4}" r="10" fill="#143126" stroke="${architecture ? tint(i) : "#6ea48a"}"/>
       <text x="${sideX + 11}" y="${y}" fill="#c0e9d2" text-anchor="middle" font-size="11">${i + 1}</text>
       <text x="${sideX + 32}" y="${y}" fill="#c8dfd1" font-size="14">${escape(row.title)}</text>
       ${line(`M${sideX} ${y + 15}H1450`, "#263e32", 1)}`;
   });
+  const architectureLayers = architecture ? [
+    survey.playable ? (() => {
+      const { left: a, bottom: b, right: c, top: d } = survey.playable;
+      const edge = poly([[a, b], [c, b], [c, d], [a, d]]) + "Z";
+      return `<path d="M${left} ${top}h${w}v${h}h-${w}Z${edge}" fill="#071510" fill-opacity=".62" fill-rule="evenodd"/>` +
+        line(edge, "#94c9b0", 1.2, .8, "6 5");
+    })() : "",
+    ...Object.entries(roads).map(([id, points]) => line(poly(points), "#61c5a5",
+      (survey.roadWidths?.[id] ?? 2.5) * unit, .17)),
+    ...(survey.platforms ?? []).map(outline =>
+      `<path d="${poly(outline)}Z" fill="url(#hatch)" stroke="#bedecf" stroke-opacity=".63" stroke-width="1"/>`),
+    ...(survey.walls ?? []).flatMap(points => [line(poly(points), "#101b15", 7), line(poly(points), "#dbc08d", 3, .92)]),
+    ...(survey.ramps ?? []).map(points => `<path d="${poly(points)}" fill="none" stroke="#b2e8ff" stroke-width="2.6" marker-end="url(#rise)"/>`),
+  ].join("") : "";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${figureWidth}" height="${figureHeight}" viewBox="0 0 ${figureWidth} ${figureHeight}" font-family="Segoe UI, DejaVu Sans, sans-serif">
     <defs><clipPath id="map"><rect x="${left}" y="${top}" width="${w}" height="${h}"/></clipPath>
-    <pattern id="hatch" width="8" height="8" patternTransform="rotate(32)" patternUnits="userSpaceOnUse"><path d="M0 0v8" stroke="#7fae95" stroke-width="1" opacity=".28"/></pattern></defs>
+    <pattern id="hatch" width="8" height="8" patternTransform="rotate(32)" patternUnits="userSpaceOnUse"><path d="M0 0v8" stroke="#7fae95" stroke-width="1" opacity=".28"/></pattern>
+    <marker id="rise" orient="auto" markerWidth="6" markerHeight="6" refX="5" refY="3"><path d="M0 0L6 3L0 6Z" fill="#b2e8ff"/></marker></defs>
     <rect width="100%" height="100%" fill="#091411"/>
     <rect x="${frame.x}" y="${frame.y}" width="${frame.size}" height="${frame.size}" fill="#0b1b16"/>
-    <text x="48" y="34" fill="#87b79f" font-size="13" letter-spacing="3">ТАКТИЧЕСКАЯ КАРТА</text>
+    <text x="48" y="34" fill="#87b79f" font-size="13" letter-spacing="3">${architecture ? "АРХИТЕКТУРА ОПЕРАЦИИ" : "ТАКТИЧЕСКАЯ КАРТА"}</text>
     <text x="46" y="83" fill="#e0f3e6" font-size="43" font-weight="700">${escape(survey.name)}</text>
     ${line("M48 96H1450", "#324f40", 1)}
     <g clip-path="url(#map)">
@@ -208,7 +264,7 @@ function tacticalSvg(survey: Survey, base: Buffer) {
       ${line(grid.join(""), "#799d8a", .65, .24)}
       ${line(contours, "#9ab8a0", .67, .34)}
       ${line(cliff, "#151f1a", 5, .74)}
-      ${line(cliff, "#a2c4a4", 1.1, .61)}
+      ${line(cliff, "#a2c4a4", architecture ? 1.5 : 1.1, architecture ? .84 : .61)}
       ${landscape.join("")}
       ${(cropPlots ?? []).map(({ center: [x, y], radius, outline }) => {
         const shape = outline ? `path d="${poly(outline)}Z"` : `circle cx="${px(x)}" cy="${py(y)}" r="${radius * unit}"`;
@@ -216,8 +272,11 @@ function tacticalSvg(survey: Survey, base: Buffer) {
       }).join("")}
       ${routeLines.map(d => line(d, "#0b1e16", 12, .84)).join("")}
       ${routeLines.map(d => line(d, "#759b87", 7, .52)).join("")}
-      ${routeLines.map(d => line(d, "#b2d0bc", 1.15, .63, "6 7")).join("")}
-      ${outlines.map(d => `<path d="${d}" fill="url(#hatch)" stroke="#a3c9b4" stroke-width="1.5" opacity=".83"/>`).join("")}
+      ${routeLines.map(d => line(d, architecture ? "#88e4c4" : "#b2d0bc", 1.15, architecture ? .76 : .63, "6 7")).join("")}
+      ${outlines.map(({ trace: d, tint: color }) => architecture ?
+        `<path d="${d}" fill="${color}" fill-opacity=".045" stroke="${color}" stroke-opacity=".57" stroke-dasharray="4 5" stroke-width="1.4"/>` :
+        `<path d="${d}" fill="url(#hatch)" stroke="#a3c9b4" stroke-width="1.5" opacity=".83"/>`).join("")}
+      ${architectureLayers}
       ${equipment.join("")}${pins.join("")}
     </g>
     <rect x="${left}" y="${top}" width="${w}" height="${h}" fill="none" stroke="#668f7a" stroke-width="1"/>
@@ -239,35 +298,51 @@ function tacticalSvg(survey: Survey, base: Buffer) {
     ${line("M48 1153H1450", "#324f40", 1)}
     <text x="48" y="1176" fill="#95ac9e" font-size="12">Вид сверху · координаты от юго-западного угла</text>
   </svg>`;
-  return { svg, symbolCount: equipment.length + landscape.length };
+  return { svg, symbolCount: equipment.length + landscape.length,
+    frame: { left, top, w, h, canvasWidth: figureWidth, canvasHeight: figureHeight } };
 }
 
 export async function renderTacticalScheme(workspace: Workspace, input: TacticalSchemeInput) {
   const sourcePath = workspace.resolveUserPath(input.survey);
   if ((await fs.stat(sourcePath)).size > 8 * 1024 * 1024) throw Error("WORLD_TACTICAL_SURVEY_TOO_LARGE");
-  return renderTacticalSurvey(workspace, await fs.readFile(sourcePath));
+  return renderTacticalSurvey(workspace, await fs.readFile(sourcePath), false, input.style);
 }
 
-export async function renderTacticalSurvey(workspace: Workspace, source: Buffer, preserveSurvey = false) {
+export async function renderTacticalSurvey(workspace: Workspace, source: Buffer, preserveSurvey = false,
+  style: TacticalStyle = "tactical") {
   const survey = surveySchema.parse(JSON.parse(source.toString("utf8").replace(/^\uFEFF/, "")));
   validateGeometry(survey);
-  const { svg, symbolCount } = tacticalSvg(survey, await terrainImage(survey));
+  const { svg, symbolCount, frame } = tacticalSvg(survey, await terrainImage(survey), style);
   const png = await sharp(Buffer.from(svg)).png().toBuffer();
   const home = workspace.resolveUserPath(".sc2mcp-output/tactical-schemes");
   await fs.mkdir(home, { recursive: true });
   const dir = await fs.mkdtemp(path.join(home, "tactical-"));
+  const grid = style === "architecture" ? architectureGrid(survey) : undefined;
   const result = {
     version: 1, kind: "tactical-scheme", name: survey.name,
     width: survey.width, height: survey.height,
     routeCount: Object.keys(survey.roads).length, featureCount: survey.features.length,
     placementCount: survey.placements.length, symbolCount,
+    ...(style === "architecture" ? { style, wallCount: survey.walls?.length ?? 0, rampCount: survey.ramps?.length ?? 0,
+      platformCount: survey.platforms?.length ?? 0, gridCells: grid?.cells.length } : {}),
     surveySha256: sha(source), declaredArchiveSha256: survey.source.sha256,
     ...(survey.source.planId ? { sourcePlanId: survey.source.planId } : {}), previewSha256: sha(png),
   };
-  await fs.writeFile(path.join(dir, "Tactical.png"), png);
-  await fs.writeFile(path.join(dir, "Tactical.json"), JSON.stringify(result, null, 2) + "\n");
   const rel = (name: string) => path.relative(workspace.root, path.join(dir, name)).replaceAll("\\", "/");
-  if (preserveSurvey) await fs.writeFile(path.join(dir, "Survey.json"), source);
+  await Promise.all([
+    fs.writeFile(path.join(dir, "Tactical.png"), png),
+    fs.writeFile(path.join(dir, "Tactical.json"), JSON.stringify(result, null, 2) + "\n"),
+    ...(preserveSurvey ? [fs.writeFile(path.join(dir, "Survey.json"), source)] : []),
+    ...(grid ? [
+      fs.writeFile(path.join(dir, "Grid-5x5.json"), JSON.stringify(grid, null, 2) + "\n"),
+      fs.writeFile(path.join(dir, "Grid-5x5.html"), architectureGridHtml(grid, png, frame)),
+    ] : []),
+    ...(survey.brief && grid ? [fs.writeFile(path.join(dir, "Concept.json"), JSON.stringify({
+      name: survey.name, ...survey.brief, locations: survey.zones, roads: survey.roads,
+    }, null, 2) + "\n")] : []),
+  ]);
   return { ...result, preview: rel("Tactical.png"), scheme: rel("Tactical.json"),
+    ...(grid ? { grid: rel("Grid-5x5.json"), gridPreview: rel("Grid-5x5.html") } : {}),
+    ...(survey.brief && grid ? { concept: rel("Concept.json") } : {}),
     ...(preserveSurvey ? { survey: rel("Survey.json") } : {}) };
 }

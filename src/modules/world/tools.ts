@@ -1,6 +1,6 @@
 import { defenseBrief } from "./defenseLayout.js";
 import { referenceSchemeInput } from "./referenceScheme.js";
-import { tacticalSchemeInput } from "./tacticalScheme.js";
+import { architectureBrief, tacticalSchemeInput, tacticalStyle } from "./tacticalScheme.js";
 import { marsaraArtInput, planMarsaraArt } from "./marsaraArt.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
@@ -53,7 +53,7 @@ export function registerWorldTools(
   server.registerTool(
     "world.tactical_scheme",
     {
-      description: "Render an original green top-down briefing from a version-1 terrain survey JSON. Uses its saved heights, cliff levels, optional route axes, zone markers and placement coordinates. Writes a PNG and source hash receipt without changing the map.",
+      description: "Render a top-down briefing from a version-1 terrain survey JSON. Set style=architecture to show the five-cell grid, route widths, walls, ramps and playable bounds. Writes a PNG and source hash receipt.",
       inputSchema: tacticalSchemeInput,
     },
     (a) => response(world.tacticalScheme(a)),
@@ -61,10 +61,11 @@ export function registerWorldTools(
   server.registerTool(
     "world.skeleton",
     {
-      description: "Draw the tactical skeleton of an immutable world plan before building its SC2Map. Review the major relief, spatial layout and approaches before judging decoration. Outputs a PNG, exact terrain survey, route axes, key sites and geometry hash. Build the same planId to preserve this layout.",
-      inputSchema: z.object({ planId: hash }).strict(),
+      description: "Draw the tactical skeleton of an immutable world plan before building its SC2Map. Use style=architecture with a brief to record the mission goal, stages and zone intent. Outputs the overview, a complete five-cell grid, a terrain survey and the geometry hash.",
+      inputSchema: z.object({ planId: hash, style: tacticalStyle.optional(), brief: architectureBrief.optional() })
+        .strict().refine(input => !input.brief || input.style === "architecture", "Brief requires architecture style"),
     },
-    (a) => response(world.skeleton(a.planId)),
+    (a) => response(world.skeleton(a.planId, a.style, a.brief)),
   );
   server.registerTool("world.defense_layout", {
     description: "Fit raised faction bases, two Terran ramps, mineral fans and attached canyon spurs to an existing terrain skeleton. Returns ordered native cliff and ramp operations, resource positions and routed lanes. Does not edit the source.",

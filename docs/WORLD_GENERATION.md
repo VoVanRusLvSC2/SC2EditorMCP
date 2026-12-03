@@ -91,6 +91,18 @@ samples and adds map markers using the authored coordinates. It returns a PNG
 and JSON receipt under `.sc2mcp-output/tactical-schemes`. Review the overview
 before delivery and edit the source plan if a route or marker needs moving.
 
+Set `style: "architecture"` on `world.tactical_scheme` to show the
+five-cell grid, route widths, walls, ramp directions and playable boundary.
+The survey can specify `roadWidths` by route ID, `walls` as polylines,
+`ramps` as uphill segments, `platforms` as outlines, `playable` as a bounds
+rectangle, and a `role` for each indexed site. Pass `style: "architecture"`
+to `world.skeleton` to derive those layers from a world plan. Supply an
+optional `brief` with `goal`, ordered `stages`, and `zones` keyed by zone ID.
+The first sheet shows the structure of the mission. The interactive grid
+and its JSON cover the entire map in 5×5 blocks, including partial edge
+blocks, with terrain levels, materials and relationships to routes and zones.
+Keep the editable survey beside both views.
+
 The installed Nova Covert Ops visual references can be located through CASC.
 Search `ui_nova_storymode_briefing_01_map.dds` and
 `ui_nova_storymode_briefing_06_map_quadrant_01.dds` under

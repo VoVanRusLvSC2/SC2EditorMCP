@@ -1,5 +1,7 @@
 import { renderReferenceScheme, type ReferenceSchemeInput } from "./referenceScheme.js";
-import { renderTacticalScheme, renderTacticalSurvey, type TacticalSchemeInput } from "./tacticalScheme.js";
+import { renderTacticalScheme, renderTacticalSurvey, type ArchitectureBrief, type TacticalSchemeInput, type TacticalStyle } from "./tacticalScheme.js";
+import { facilitySides, partitionSpans } from "./facility.js";
+import { dominantMaterial } from "./linkedDecor.js";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { promises as fs } from "node:fs";
@@ -155,7 +157,7 @@ export class WorldWorkspace {
       grid: this.key(path.join(folder, files.grid)), input: this.key(path.join(folder, files.input)),
       cellPlanSha256: digest(JSON.stringify(cells)), gridSize: [cells.columns, cells.rows], step: cells.step };
   }
-  async skeleton(planId: string) {
+  async skeleton(planId: string, style?: TacticalStyle, brief?: ArchitectureBrief) {
     if (!/^[a-f0-9]{64}$/.test(planId)) throw Error("WORLD_INVALID_PLAN_ID");
     const payload = await fs.readFile(path.join(this.root(), planId, "plan.json"), "utf8");
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
@@ -168,9 +170,11 @@ export class WorldWorkspace {
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
     const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, volcanicRims, objectivePad, redstoneTalus, redstoneWaysides, redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards, redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, reliefSelection, jungleSites } =
       compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
-    const { heights, visibility } = parseState(files);
+    const terrainState = parseState(files);
+    const { heights, visibility } = terrainState;
     const { width, height } = spec;
-    const grid = (w: number, h: number, sample: (x: number, y: number) => number) =>
+    const architecture = style === "architecture";
+    const grid = <T>(w: number, h: number, sample: (x: number, y: number) => T) =>
       Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => sample(x, y)));
     const relays = new Map(layout.campaignRelays?.map(relay => [relay.id, relay]));
     const portFloors = layout.portFloors ?? [];
@@ -210,7 +214,8 @@ export class WorldWorkspace {
         return { title: (zone.id + " / service yard").slice(0, 60),
           xy: [zone.center.x, zone.center.y], outline };
       }
-      const terrace = structures.facility.terraces.find(deck => deck.zone === zone.id)?.area;
+      const terrace = (architecture ? structures.facility.grounds.find(ground => ground.zone === zone.id)?.area : undefined) ??
+        structures.facility.terraces.find(deck => deck.zone === zone.id)?.area;
       const title = relay ? zone.id + (relay.holdSeconds ? " / hold " + relay.holdSeconds + "s"
         : relay.defenders?.length ? " / guarded relay"
           : relay.reinforcements?.length ? " / aid post" : " / relay") : zone.id;
@@ -233,7 +238,7 @@ export class WorldWorkspace {
       features.push({title:b.id.slice(0,45)+" / ramp "+(i+1),xy:[g.center.x,g.center.y]});
     for (const site of jungleSites.filter(site => site.elevated))
       features.splice(2, 0, { title: (site.zone + " / ramp").slice(0, 60), xy: [site.entrance.x, site.entrance.y] });
-    for (const terrace of structures.facility.terraces) {
+    for (const terrace of architecture ? [] : structures.facility.terraces) {
       for (const [i, stair] of terrace.stairs.entries()) {
         features.push({ title: terrace.id.slice(0, 48) + " / ramp " + (i + 1), xy: [stair.center.x, stair.center.y] });
       }
@@ -242,6 +247,53 @@ export class WorldWorkspace {
       ...(layout.farmPlots ?? []),
       ...layout.zones.flatMap(zone => zone.composition?.pockets.filter(p => p.material === "AgriaCrops") ?? []),
     ];
+    const xy = ({ x, y }: Point2) => [x, y];
+    const facilities = structures.facility;
+    const architectureLayers = architecture ? {
+      playable: spec.playableBounds,
+      brief,
+      materialCells: grid(width, height, (x, y) => dominantMaterial(terrainState, x + .5, y + .5) ?? ""),
+      zones: layout.zones.map(zone => {
+        const feature = features.find(row => row.title.split(" / ")[0] === zone.id);
+        return { id: zone.id, title: zone.id.replace(/([a-z])([A-Z])/g, "$1 $2").slice(0, 64),
+          xy: xy(zone.center), ...(feature && "outline" in feature ? { outline: feature.outline } : {}) };
+      }),
+      roadWidths: Object.fromEntries([
+        ...layout.routes.map((route, i) => [route.from + "-" + route.to + "-" + i, route.width]),
+        ...facilities.passages.map(passage => ["facility-" + passage.zone + "-" + passage.id, passage.width]),
+      ]),
+      walls: [
+        ...structures.perimeter.flatMap(edge => edge.spans.map(({ from, to }) =>
+          edge.vertical ? [[edge.fixed, from], [edge.fixed, to]] : [[from, edge.fixed], [to, edge.fixed]])),
+        ...facilities.spaces.flatMap(space => space.partitions.flatMap(part => {
+          const vertical = part.from.x === part.to.x;
+          return partitionSpans(part).map(([from, to]) => vertical ?
+            [[part.from.x, from], [part.from.x, to]] : [[from, part.from.y], [to, part.from.y]]);
+        })),
+      ],
+      platforms: [
+        ...facilities.spaces.map(space => {
+          const { center: { x, y }, width, height } = space;
+          if (space.shape === "ellipse") return Array.from({ length: 24 }, (_, i) => {
+            const phase = i * Math.PI / 12;
+            return [x + width / 2 * Math.cos(phase), y + height / 2 * Math.sin(phase)];
+          });
+          return [[x - width / 2, y - height / 2], [x + width / 2, y - height / 2],
+            [x + width / 2, y + height / 2], [x - width / 2, y + height / 2]];
+        }),
+        ...facilities.terraces.map(({ area: { minX, minY, maxX, maxY } }) =>
+          [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]]),
+      ],
+      ramps: [
+        ...portFloors.flatMap(floor => floor.ramps),
+        ...facilities.terraces.flatMap(terrace => terrace.stairs),
+      ].flatMap(ramp => {
+        const { x, y } = ramp.center, normal = facilitySides[ramp.direction];
+        const trace = [{ x: x - normal.x * 2.5, y: y - normal.y * 2.5 },
+          { x: x + normal.x * 2.5, y: y + normal.y * 2.5 }];
+        return trace.every(p => p.x >= 0 && p.y >= 0 && p.x <= width && p.y <= height) ? [trace.map(xy)] : [];
+      }),
+    } : {};
     const survey = {
       version: 1, name: spec.name.slice(0, 64), source: { gridOrigin: "southwest", planId }, width, height,
       heightRows: grid(width + 1, height + 1, (x, y) => heights.z(x, y)),
@@ -264,9 +316,20 @@ export class WorldWorkspace {
         ...jungleSites.map(site => [site.zone + "-approach", [
           layout.zones.find(zone => zone.id === site.zone)!.center, site.apron, site.entrance, site.center,
         ].map(p => [p.x, p.y])]),
-      ]), features: features.slice(0, 12),
+        ...(architecture ? facilities.passages.map(passage =>
+          ["facility-" + passage.zone + "-" + passage.id, passage.points.map(xy)]) : []),
+      ]),
+      features: features.slice(0, 12).map(row => {
+        if (!architecture) return row;
+        const id = row.title.split(" / ")[0];
+        const role = spec.starts.includes(id) ? "entry" : id === spec.objective ? "objective" :
+          /gate|checkpoint/i.test(id) ? "checkpoint" : priorities.has(id) ? "base" : "terrain";
+        const title = row.title.replace(/([a-z])([A-Z])/g, "$1 $2");
+        return { ...row, role, title: title.slice(0, 60) };
+      }),
+      ...architectureLayers,
     };
-    const rendered = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey) + "\n"), true);
+    const rendered = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey) + "\n"), true, style);
     return { ...rendered, planId, ...(reliefSelection ? { reliefSelection } : {}), zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
       ...(objectivePad ? { regionalObjectivePad: objectivePad } : {}),
       ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
