@@ -39,8 +39,13 @@ complete the goal.
    identical to the archive before import. Additional tests produced the
    same result without re-export, with File > Save directly from Triggers,
    and after opening and closing View Script before that Save. All four
-   Data files matched. Native Save after this library redo needs separate
-   verification of derived files before using the map.
+   Data files matched. When saving a dirty Trigger document, MCP checks newly
+   persisted executable libraries for their Galaxy initializer and English
+   library name. The Save receipt reports `triggerArtifacts.status: incomplete`
+   when a readable component lacks a marker, and `unavailable` when the required
+   archive data cannot be read. An incomplete receipt means the archive contains
+   the editable library and still needs regenerated output. The check covers
+   these library markers and does not compile the map.
    The 98745 test created a Record variable and passed it to two custom
    actions. The native Use Reference option was off on one formal and on
    the other. Original Save generated a structref formal and the same

@@ -11,6 +11,7 @@ import { acknowledgeSavedUiBuffers } from "./savedUiBuffer.js";
 import { acknowledgeSavedDataBuffers } from "./savedDataBuffer.js";
 import { dataGroupJournal, liveDataAnchorId, rememberNativeDataAnchor, transitionGroup } from "./dataGroupJournal.js";
 import { savedMidnightRgb } from "./savedLighting.js";
+import { savedTriggerLibraryIds, verifySavedTriggerArtifacts } from "./savedTriggerArtifacts.js";
 import { readDocumentState } from "./documentState.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
 import { beginSavedRevision, finishSavedRevision, pendingSavedRevisions, recoverSavedRevision } from "./refreshHistory.js";
@@ -611,6 +612,13 @@ export class LiveDocument {
           dirtinessScope: state.scope,
           ...bufferReceipt,
         };
+      const watchTriggerArtifacts = state.documentDirty && (await this.desktop.windows()).some((frame) =>
+        frame.processId === latest.processId && frame.processStart === latest.processStart &&
+        frame.title.startsWith("Triggers - [") && documentDirty(frame) &&
+        frame.title.slice("Triggers - ".length).replace("*]", "]") === latest.title.slice("Terrain - ".length).replace("*]", "]"));
+      const priorTriggerIds = watchTriggerArtifacts
+        ? await savedTriggerLibraryIds(target.archive).catch(() => undefined)
+        : undefined;
       const revision = await beginSavedRevision(this.root, target.archive, before.sha256, latest);
       if ((await this.archive(target.archive)).sha256 !== before.sha256)
         throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED");
@@ -704,7 +712,12 @@ export class LiveDocument {
               }
             }
             if (!current.needsSave && !current.dialogPresent && !current.pendingInput) {
-              if (bufferReceipt.refreshedModuleCaptions?.length && (await this.archive(target.archive)).sha256 !== after.sha256)
+              const unavailable = { status: "unavailable" as const };
+              const triggerArtifacts = priorTriggerIds
+                ? await verifySavedTriggerArtifacts(target.archive, priorTriggerIds).catch(() => unavailable)
+                : watchTriggerArtifacts ? unavailable : undefined;
+              if ((watchTriggerArtifacts || bufferReceipt.refreshedModuleCaptions?.length) &&
+                  (await this.archive(target.archive)).sha256 !== after.sha256)
                 throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED_AFTER_NATIVE_SAVE");
               const retained = await finishSavedRevision(revision, after.sha256)
                 .then((id) => id ? { revisionId: id } : {})
@@ -720,6 +733,7 @@ export class LiveDocument {
                 gameplayVerified: false,
                 ...bufferReceipt,
                 ...retained,
+                ...(triggerArtifacts && { triggerArtifacts }),
               };
             }
           }

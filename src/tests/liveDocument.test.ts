@@ -13,6 +13,7 @@ import { compileAuthorScript } from "../app/authoringScript.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 import { LiveTerrain } from "../modules/editorLive/terrain.js";
 import { loadRefreshRevision } from "../modules/editorLive/refreshHistory.js";
+import { savedTriggerLibraryIds, verifySavedTriggerArtifacts } from "../modules/editorLive/savedTriggerArtifacts.js";
 
 let processId = 920000;
 async function fixture(t: test.TestContext) {
@@ -567,4 +568,42 @@ test("pending inline input and incomplete native observations refuse before File
   await assert.rejects(f.document.save(f.input), /pendingXmlBuffers/);
   assert.equal(f.state.calls, 0);
   assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
+});
+
+test("saved trigger artifacts distinguish a persisted GUI graph from stale generated files", async () => {
+  const script = "MapScript.galaxy";
+  const names = "enUS.SC2Data/LocalizedData/TriggerStrings.txt";
+  const files = new Map([
+    ["Triggers", '<TriggerData><Library Id="3"><Element Type="Trigger"/></Library></TriggerData>'],
+    [script, "void lib3_InitLib () { }"],
+    [names, "Library/Name/3=Existing\r\n"],
+  ]);
+  const read = async (_archive: string, entry: string) => {
+    const value = files.get(entry);
+    if (value === undefined) throw Error("unreadable component");
+    return value;
+  };
+  const archive = "Current.SC2Map";
+  const before = await savedTriggerLibraryIds(archive, read);
+  assert.equal(await verifySavedTriggerArtifacts(archive, before, read), undefined);
+  files.set("Triggers", files.get("Triggers")!.replace("</TriggerData>", [
+    '<Library Id="4"><Element Type="Category"/></Library>',
+    '<Library Id="5"><Element Type="FunctionDef"/></Library>',
+    "</TriggerData>",
+  ].join("")));
+  assert.deepEqual(await verifySavedTriggerArtifacts(archive, before, read), {
+    status: "incomplete",
+    libraries: [{ id: "5", galaxyInitializer: "missing", enUsLibraryName: "missing" }],
+  });
+  files.set(script, files.get(script) + "\r\nvoid lib5_InitLib () { }");
+  files.set(names, files.get(names) + "Library/Name/5=Restored\r\n");
+  assert.deepEqual(await verifySavedTriggerArtifacts(archive, before, read), {
+    status: "verified",
+    libraries: [{ id: "5", galaxyInitializer: "present", enUsLibraryName: "present" }],
+  });
+  files.delete(names);
+  assert.deepEqual(await verifySavedTriggerArtifacts(archive, before, read), {
+    status: "unavailable",
+    libraries: [{ id: "5", galaxyInitializer: "present", enUsLibraryName: "unavailable" }],
+  });
 });

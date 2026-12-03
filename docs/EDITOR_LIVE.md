@@ -1364,8 +1364,10 @@ triggers, or an individual tool for a precisely targeted change.
 On Editor 5.0.17.98745, one Ctrl+Z and one Ctrl+Y removed and restored a
 newly imported GUI library. In this case, native Save after redo wrote the
 library to `Triggers` while retaining the previous `MapScript.galaxy` and
-`TriggerStrings.txt`. The saved graph and generated runtime files require
-separate verification after redoing a library import.
+`TriggerStrings.txt`. In this case, `live.document.save` reports
+`triggerArtifacts.status: incomplete` even though the archive was written.
+The receipt checks the newly saved library's Galaxy initializer and enUS
+name. It does not repair the generated files.
 
 ```json
 {

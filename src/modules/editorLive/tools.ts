@@ -1315,7 +1315,7 @@ export function registerEditorLiveTools(
     "live.document.save",
     {
       description:
-        "Save the selected open map through native File > Save. Requires the current SHA-256 from live.document.status and includes all pending edits. A verified changed archive returns a durable revisionId usable with live.refresh.history and live.undo/live.redo in same_file_refresh mode. The save keeps the same working map open.",
+        "Save the selected open map through native File > Save. Requires the current SHA-256 from live.document.status and includes all pending edits. A verified changed archive returns a durable revisionId usable with live.refresh.history and live.undo/live.redo in same_file_refresh mode. The save keeps the same working map open. For new native trigger libraries, triggerArtifacts reports whether the saved Galaxy initializer and enUS library name are present.",
       inputSchema: documentSaveSchema,
     },
     async (a) => result(await live.document.save(a)),
