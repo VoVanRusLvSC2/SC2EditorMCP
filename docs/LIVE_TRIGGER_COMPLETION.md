@@ -93,7 +93,11 @@ complete the goal.
    English and Russian enabled by the original Editor. Save updated the
    English value at the same Param/Value key, kept the Russian GameStrings
    table byte-identical and preserved all four archived Data files.
-   Editing other active locales and library text integration remain open.
+   In a separate Russian-locale probe, the original Text field accepted
+   the complete Cyrillic value while the tree showed its shortened caption.
+   With both languages enabled, native Undo then displayed the English
+   value during grouped verification. Grouped editing in that locale and
+   library text integration remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete
