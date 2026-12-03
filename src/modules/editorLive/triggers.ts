@@ -2547,7 +2547,9 @@ export class LiveTriggers {
                 : kind === "skip_remaining"
                   ? /skip remaining actions/i
                   : /\S/;
-          const verified = !!addedRoot && expectedAction.test(addedRoot.text);
+          // The picker can acknowledge a named definition and insert an empty inline script.
+          const placeholderInserted = !!origin && addedRoot?.text === "Custom Script: (None)";
+          const verified = !!addedRoot && !placeholderInserted && expectedAction.test(addedRoot.text);
           if (verified && (actionArgs?.action === "wait" || periodic)) {
             actionVerified = true;
             const configure = periodic ? configureLivePeriodic : configureLiveWait;
@@ -2610,9 +2612,15 @@ export class LiveTriggers {
           }
           const defaults = kind === "builtin_default" || kind === "definition_default";
           return {
-            status: verified ? (defaults ? "needs_parameters" : "applied") : "verification_failed",
+            status: placeholderInserted
+              ? "partial"
+              : verified ? (defaults ? "needs_parameters" : "applied") : "verification_failed",
             path: args.path,
             kind,
+            ...(placeholderInserted && {
+              placeholderInserted: true,
+              recovery: "The original editor inserted an empty Custom Script instead of the selected definition. Inspect the new row before continuing.",
+            }),
             ...(!isEvent && !conditionArgs ? { action: kind } : {}),
             ...triggerNestedFields(nesting ?? {}),
             ...(defaults
@@ -2632,8 +2640,8 @@ export class LiveTriggers {
                   category: selection.category,
                   ...(origin ? { origin } : {}),
                   nativeLabel: addedRoot?.text,
-                  itemIndex: verified ? groupChildren.length : undefined,
-                  detailFingerprint: verified ? after.fingerprint : undefined,
+                  itemIndex: verified || placeholderInserted ? groupChildren.length : undefined,
+                  detailFingerprint: verified || placeholderInserted ? after.fingerprint : undefined,
                   parametersVerified: false,
                   parameterState: "editor_defaults_unverified",
                 }

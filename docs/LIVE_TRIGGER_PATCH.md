@@ -56,6 +56,14 @@ Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_place
 still apply. A patch accepts 1–64 steps and watches up to 16 owner graphs, with
 8192 nodes per tree and 32768 watched nodes overall.
 
+Connect a custom definition to its callers before enabling its Custom Script
+implementation. The stock picker can insert an empty `Custom Script: (None)`
+row when the selected named definition already uses Custom Script. MCP reports
+that result as a partial insertion with the observed row and stops the package.
+For an event with explicit Trigger and Real parameters, bind both values before
+enabling the script. Its inline registration can then use `#PARAM(receiver)`
+and `#PARAM(interval)` in each existing caller.
+
 Use `live.trigger.grammar` to read an existing definition's Grammar Text.
 Use `live.trigger.grammar_set` directly or `grammar_set` inside a patch to
 switch to the generated grammar or supply custom source.

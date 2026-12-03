@@ -7,7 +7,7 @@ import { Workspace } from "../core/workspace.js";
 import { LiveTriggers } from "../modules/editorLive/triggers.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 
-async function fixture(t: test.TestContext, loseReply = false) {
+async function fixture(t: test.TestContext, loseReply = false, insertedLabel?: string) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-live-action-"));
   const archive = path.join(root, "Current.SC2Map");
   await fs.writeFile(archive, "map");
@@ -81,7 +81,7 @@ async function fixture(t: test.TestContext, loseReply = false) {
           handle: "6",
           parent: event ? "7" : "4",
           depth: 2,
-          text: (event ? "Timer -" : "General -") + selectedName,
+          text: insertedLabel ?? (event ? "Timer -" : "General -") + selectedName,
         };
         if (event) details.splice(2, 0, node);
         else details.push(node);
@@ -172,5 +172,24 @@ test("built-in event is inserted under Events and reports unverified parameters"
   assert.equal(result.status, "needs_parameters");
   assert.ok("createdEvent" in result);
   assert.equal(result.createdEvent, true);
+  assert.deepEqual(f.counts(), { commits: 1, cancellations: 0 });
+});
+
+test("an empty native script is a partial insertion when a named event was selected", async (t) => {
+  const f = await fixture(t, false, "Custom Script: (None)");
+  const result = await f.live.appendEvent({
+    archive: f.archive,
+    windowId: "123",
+    path: "MAIN/Start",
+    event: "definition_default",
+    eventName: "Live Period",
+    origin: "Global",
+    useDefaults: true,
+  });
+  assert.equal(result.status, "partial");
+  assert.ok("placeholderInserted" in result && "nativeTreeVerified" in result && "itemIndex" in result);
+  assert.equal(result.placeholderInserted, true);
+  assert.equal(result.nativeTreeVerified, false);
+  assert.equal(result.itemIndex, 1);
   assert.deepEqual(f.counts(), { commits: 1, cancellations: 0 });
 });

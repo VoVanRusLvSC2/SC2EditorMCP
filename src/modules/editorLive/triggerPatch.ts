@@ -47,6 +47,8 @@ function summary(r: PatchRecord, pending = true) {
       "createdAction",
       "createdEvent",
       "createdCondition",
+      "nativeLabel",
+      "placeholderInserted",
       "nativeTreeVerified",
       "nativeBindingVerified",
       "parameterGraphVerified",

@@ -74,8 +74,17 @@ complete the goal.
    retained all four Data files. A separate custom Event change with an
    explicit target inserted an 11-second Periodic registration into the
    existing trigger's original Galaxy initialization block on same-file Save.
-   All four archived Data files were preserved. Reusable implicit targets and
-   in-game timing for the direct custom event editor remain unverified.
+   All four archived Data files were preserved. Build 98745 also accepted the
+   same direct custom event in two independent callers with explicit Trigger
+   and Real parameters. Both references and intervals were set in the open
+   editor before enabling Custom Script. Original Save generated registrations
+   at 2.25 and 4.25 game seconds and preserved all four archived Data files.
+   The original compiler reported zero errors. In the game the first caller
+   set vespene to 173 at 2.375 seconds and the second set minerals to 317 at
+   4.5 seconds. When Custom Script was already enabled before attachment,
+   the stock picker inserted an empty script. MCP reports this as partial and
+   stops the patch before the next command. Implicit receiver binding in the
+   direct custom-event editor remains open.
 3. **Text and localization:** names, descriptions, grammar and localized text
    references without lost keys or locales. `live.trigger.hint` and
    `live.trigger.hint_set` read, clear and replace a single-line Hint Text value
