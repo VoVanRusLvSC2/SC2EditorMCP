@@ -274,6 +274,7 @@ const directCommands = new Set([
   "live.trigger.hint_set",
   "live.trigger.grammar",
   "live.trigger.grammar_set",
+  "live.trigger.localized_text_set",
   "live.trigger.custom_script",
   "live.trigger.custom_script_set",
   "live.trigger.tree",
@@ -617,7 +618,8 @@ function argumentsOf(tokens: string[], tool = ""): Args {
       value = token.slice(at + 1);
     let parsed: unknown;
     if (stringValue || (tool === "live.trigger.member_delete" && key === "name") ||
-        ((tool === "live.trigger.hint_set" || tool === "live.trigger.grammar_set") && key === "text") ||
+        ((tool === "live.trigger.hint_set" || tool === "live.trigger.grammar_set" ||
+          tool === "live.trigger.localized_text_set") && key === "text") ||
         (tool === "live.trigger.custom_script_set" && key === "code")) {
       parsed = value;
     } else if (tool.startsWith("live.refresh.") && key === "sessionId" && value.startsWith("@")) {

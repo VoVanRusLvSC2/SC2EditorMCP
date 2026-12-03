@@ -383,21 +383,16 @@ static HMENU ModuleNamedSubmenu(HMENU menu, const wchar_t* name) {
   return match;
 }
 
-static void TriggerLocaleMenu(LiveDataRequest *request, HWND root) {
-  if (Text(root).rfind(L"Triggers - [", 0) != 0) {
-    Fail(request, L"LIVE_TRIGGER_LOCALE_CONTEXT_REQUIRED");
-    return;
-  }
+static const wchar_t *ReadTriggerLocales(HWND root, std::wstring &active, std::wstring &registered) {
+  if (Text(root).rfind(L"Triggers - [", 0) != 0) return L"LIVE_TRIGGER_LOCALE_CONTEXT_REQUIRED";
   const auto main = GetMenu(root);
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(main), 0);
   const auto locale = ModuleNamedSubmenu(ModuleNamedSubmenu(main, L"Map"), L"Locale");
   const auto count = GetMenuItemCount(locale);
   if (!locale || count <= 0 || count > 32) {
-    Fail(request, L"LIVE_TRIGGER_LOCALE_MENU_UNAVAILABLE");
-    return;
+    return L"LIVE_TRIGGER_LOCALE_MENU_UNAVAILABLE";
   }
   std::vector<std::wstring> locales;
-  std::wstring active, registered;
   for (int i = 0; i < count; i++) {
     wchar_t buf[256]{};
     GetMenuStringW(locale, i, buf, std::size(buf), MF_BYPOSITION);
@@ -408,26 +403,30 @@ static void TriggerLocaleMenu(LiveDataRequest *request, HWND root) {
     if (code[0] < L'a' || code[0] > L'z' || code[1] < L'a' || code[1] > L'z' ||
         code[2] < L'A' || code[2] > L'Z' || code[3] < L'A' || code[3] > L'Z' ||
         std::find(locales.begin(), locales.end(), code) != locales.end()) {
-      Fail(request, L"LIVE_TRIGGER_LOCALE_MENU_UNCONFIRMED");
-      return;
+      return L"LIVE_TRIGGER_LOCALE_MENU_UNCONFIRMED";
     }
     const auto flags = GetMenuState(locale, i, MF_BYPOSITION);
     if (flags == UINT(-1) || ((flags & MF_CHECKED) && !active.empty())) {
-      Fail(request, L"LIVE_TRIGGER_LOCALE_MENU_UNCONFIRMED");
-      return;
+      return L"LIVE_TRIGGER_LOCALE_MENU_UNCONFIRMED";
     }
     if (flags & MF_CHECKED) active = code;
     if (!locales.empty()) registered += L",";
     locales.push_back(code);
     registered += Quote(code);
   }
-  if (active.empty()) {
-    Fail(request, L"LIVE_TRIGGER_LOCALE_MENU_UNCONFIRMED");
+  return active.empty() ? L"LIVE_TRIGGER_LOCALE_MENU_UNCONFIRMED" : nullptr;
+}
+
+static void TriggerLocaleMenu(LiveDataRequest *request, HWND root) {
+  std::wstring active, registered;
+  if (const auto error = ReadTriggerLocales(root, active, registered)) {
+    Fail(request, error);
     return;
   }
   Result(request, L"{\"active\":" + Quote(active) + L",\"registered\":[" + registered + L"]}");
 }
 
+#include "trigger_localized_text.inc"
 static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   if (b->operation == 68) {
     TriggerGraphTransfer(b, root);
@@ -439,6 +438,19 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   const std::wstring field = b->field;
+  if (b->operation == 50 && field == L"trigger_localized_text_source") {
+    TriggerLocalizedTextSource(b, root);
+    return;
+  }
+  if (b->operation == 50 && (field == L"trigger_localized_text_filter" || field == L"trigger_localized_text_restore")) {
+    TriggerLocalizedTextFilter(b, root);
+    return;
+  }
+  if ((b->operation == 50 && field == L"trigger_localized_text_read") ||
+      (b->operation == 69 && field == L"trigger_localized_text_set")) {
+    TriggerLocalizedTextValue(b, root);
+    return;
+  }
   if (b->operation == 50 && field == L"trigger_locale_menu") {
     TriggerLocaleMenu(b, root);
     return;

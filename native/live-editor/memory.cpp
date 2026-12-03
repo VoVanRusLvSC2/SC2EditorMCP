@@ -614,7 +614,8 @@ static void Execute(LiveDataRequest *b, HWND root) {
   const bool currentEditor = GetPropW(root, kLiveTerrainProfile) != nullptr;
   const unsigned operation = b->operation;
   const wchar_t textField = operation != 69 ? 0 : !wcscmp(b->field, L"trigger_hint_set") ? L'H' :
-                            !wcscmp(b->field, L"trigger_grammar_text") ? L'G' : 0;
+                            !wcscmp(b->field, L"trigger_grammar_text") ? L'G' :
+                            !wcscmp(b->field, L"trigger_localized_text_set") ? L'L' : 0;
   if (b->token[0] && textField) {
     if (!currentEditor || !TakeTriggerPatchHistoryText(b, root, textField)) {
       Fail(b, L"LIVE_TRIGGER_PATCH_HISTORY_TEXT_CONTEXT_CHANGED");
@@ -676,8 +677,8 @@ static void Execute(LiveDataRequest *b, HWND root) {
                                                  field == L"constant" || field == L"option" || field == L"array" ||
                                                  field == L"dimensions" || field == L"size" ||
                                                  field == L"default_enabled" || field == L"base_type" ||
-                                                 field == L"script_value" || field == L"trigger_state_set" || field == L"trigger_hint_set" ||
-                                                 field == L"trigger_grammar_mode" || field == L"trigger_grammar_text" ||
+                                                 field == L"script_value" || field == L"trigger_state_set" || textField ||
+                                                 field == L"trigger_grammar_mode" ||
                                                  field == L"trigger_script_set" || field == L"trigger_script_mode" ||
                                                  field == L"trigger_member_delete")))))
       ModuleInspectExecute(b, root);

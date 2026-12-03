@@ -13,7 +13,7 @@ using System.Web.Script.Serialization;
 internal static class MemoryData {
   internal static bool TriggerTextWriteField(string field) {
     return field=="trigger_hint_set"||field=="trigger_grammar_mode"||field=="trigger_grammar_text"||
-        field=="trigger_script_set"||field=="trigger_script_mode";
+        field=="trigger_script_set"||field=="trigger_script_mode"||field=="trigger_localized_text_set";
   }
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
   sealed class Request {

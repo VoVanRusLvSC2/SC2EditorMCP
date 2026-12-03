@@ -13,7 +13,7 @@ import { ComponentTransfer } from "./componentTransfer.js";
 import { createTriggerLibrary, libraryLimit, triggerLibrarySignature } from "./triggerLibrary.js";
 import { triggerPlanSchema } from "../trigger/schemas.js";
 import { nativeGuiProfile } from "../trigger/nativeProfile.js";
-import { directoryManifest } from "../../archive/archiveAdapter.js";
+import { directoryManifest, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { configureLiveWait, configureLivePeriodic } from "./triggerWait.js";
 import { editLiteralNumber, triggerRealLiteral } from "./triggerNumber.js";
 import { editParameterBinding, triggerStringMatches, triggerStringValue } from "./triggerBinding.js";
@@ -50,7 +50,7 @@ import {
 } from "./triggerChoice.js";
 import type { Graph } from "./triggerPatchGraph.js";
 import { readTriggerTreePage, readTriggerTreePages, triggerTreeIds } from "./triggerTreePages.js";
-import { resolveTriggerContext } from "./triggerContext.js";
+import { resolveEditorModuleContext, resolveTriggerContext } from "./triggerContext.js";
 import { collectGuiValues } from "../trigger/authoring.js";
 import type { GuiCatalogIdentity } from "../trigger/catalogContext.js";
 import { captureTriggerCatalog, liveCatalogReferences } from "./triggerCatalog.js";
@@ -157,6 +157,24 @@ const nativeTriggerUsage = z.object({
   mapMutation: z.literal(false),
 });
 export const triggerHintSchema = triggerTargetSchema.extend({ path: triggerRenameSchema.shape.path }).strict();
+export const triggerLocalizedTextSchema = triggerHintSchema.extend({
+  key: z.string().regex(/^Param\/Value\/(?:lib_(?:[0-9A-F]{8}|\d{1,8})_)?[0-9A-F]{8}$/),
+  locale: z.string().regex(/^[a-z]{2}[A-Z]{2}$/),
+});
+const localizedValue = z.string().max(499).refine(value => !/[\x00-\x1f\x7f]/.test(value), "Use single-line Text");
+export const triggerLocalizedTextSetSchema = triggerLocalizedTextSchema.extend({
+  text: localizedValue,
+  expectedLocalizedTextHash: z.string().regex(/^\d+$/),
+});
+const nativeLocalizedText = z.object({
+  status: z.enum(["read", "submitted", "unchanged"]),
+  key: triggerLocalizedTextSchema.shape.key,
+  locale: triggerLocalizedTextSchema.shape.locale,
+  text: localizedValue,
+  previousText: localizedValue,
+  textFingerprint: z.string().regex(/^\d+$/),
+  nativeHistoryUnchanged: z.literal(true),
+});
 export const triggerStateSchema = triggerHintSchema;
 export const triggerStateSetSchema = triggerStateSchema.extend({
   expectedStateHash: z.string().regex(/^\d+$/),
@@ -1393,6 +1411,100 @@ export class LiveTriggers {
         .parse(await desktop.command(window, 50, { field: "trigger_locale_menu" }));
       await guardArchive();
       return locales;
+    });
+  }
+
+  private async nativeLocalizedTriggerText(
+    window: EditorWindow, args: z.infer<typeof triggerLocalizedTextSchema>,
+    change?: { text: string; expectedLocalizedTextHash: string; token?: string },
+  ) {
+    const filter = { unit: args.key, value: args.locale, token: randomUUID() };
+    let opened = false;
+    try {
+      const state = z.object({ status: z.enum(["pending", "ready"]) });
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const { status } = state.parse(await this.desktop.command(window, 50, {
+          ...filter, field: "trigger_localized_text_filter",
+        }));
+        opened = true;
+        if (status === "ready") {
+          const result = nativeLocalizedText.parse(await this.desktop.command(window, change ? 69 : 50, {
+            ...filter, field: change ? "trigger_localized_text_set" : "trigger_localized_text_read",
+            ...(change && {
+              expected: filter.token + ":" + change.expectedLocalizedTextHash, payload: change.text, token: change.token,
+            }),
+          }));
+          if (result.key !== args.key || result.locale !== args.locale ||
+              (change ? result.status === "read" || result.text !== change.text : result.status !== "read"))
+            throw Error("LIVE_TRIGGER_TEXT_VALUE_UNVERIFIED");
+          return result;
+        }
+        await this.pause(80);
+      }
+      throw Error("LIVE_TRIGGER_TEXT_KEY_FILTER_UNCONFIRMED");
+    } finally {
+      if (opened) {
+        z.object({ status: z.literal("restored") }).parse(await this.desktop.command(window, 50, {
+          ...filter, field: "trigger_localized_text_restore",
+        }));
+      }
+    }
+  }
+
+  prepareLocalizedTriggerText(input: z.input<typeof triggerLocalizedTextSchema>) {
+    const args = triggerLocalizedTextSchema.parse(input);
+    return this.run(async () => {
+      const archive = await this.archive(args.archive);
+      const target = { ...args, archive: archive.archive };
+      const window = await this.window(target);
+      await resolveEditorModuleContext(this.desktop, { ...target, windowId: window.windowId }, this.pause, "Text");
+      return withEditorLease(window, async () => {
+        const saved = await readArchiveEntry(target.archive, `${args.locale}.SC2Data/LocalizedData/GameStrings.txt`);
+        const entries = new TextDecoder("utf-8", { fatal: true }).decode(saved).split(/\r?\n/);
+        if (entries.filter(line => line.startsWith(args.key + "=")).length !== 1)
+          throw Error("LIVE_TRIGGER_TEXT_EXISTING_LOCALIZED_KEY_REQUIRED");
+        const selected = await this.selectTrigger(window, args.path, null);
+        const ancestors = triggerAncestors(selected.left.items, selected.trigger.handle);
+        const roots = selected.left.items.filter(row => row.parent === "0" && ancestors.has(row.handle));
+        if (roots.length !== 1) throw Error("LIVE_TRIGGER_TEXT_SOURCE_SELECTION_CHANGED");
+        z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
+          unit: "28", field: roots[0].handle, expected: selected.left.fingerprint,
+        }));
+        const proof = z.object({ keyPresent: z.literal(true), mapMutation: z.literal(false) }).safeParse(
+          await this.desktop.command(window, 50, {
+            field: "trigger_localized_text_source", unit: args.key, value: roots[0].handle, expected: selected.left.fingerprint,
+          }),
+        );
+        if (!proof.success) throw Error("LIVE_TRIGGER_TEXT_KEY_NOT_IN_CURRENT_GALAXY");
+        const value = await this.nativeLocalizedTriggerText(window, args);
+        if ((await this.archive(target.archive)).sha256 !== archive.sha256) throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
+        return value;
+      });
+    });
+  }
+
+  localizedTriggerText(input: z.input<typeof triggerLocalizedTextSchema>) {
+    const args = triggerLocalizedTextSchema.parse(input);
+    return this.declarationOperation(args, async ({ window, guardArchive }) => {
+      const result = await this.nativeLocalizedTriggerText(window, args);
+      await guardArchive();
+      return result;
+    });
+  }
+
+  localizedTriggerTextSet(input: z.input<typeof triggerLocalizedTextSetSchema>, token?: string) {
+    const args = triggerLocalizedTextSetSchema.parse(input);
+    return this.declarationOperation(args, async ({ window, guardArchive }) => {
+      await guardArchive();
+      const result = await this.nativeLocalizedTriggerText(window, args, { ...args, token });
+      const confirmed = result.status === "submitted" ? await this.nativeLocalizedTriggerText(window, args) : result;
+      await guardArchive();
+      if (confirmed.text !== args.text || confirmed.textFingerprint !== result.textFingerprint)
+        throw Error("LIVE_TRIGGER_TEXT_WRITE_UNCONFIRMED");
+      return {
+        ...result, status: result.status === "submitted" ? "applied" : "unchanged",
+        path: args.path, nativeLocalizedTextVerified: true, retryMutation: false, saved: false,
+      };
     });
   }
 

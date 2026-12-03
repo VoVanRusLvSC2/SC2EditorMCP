@@ -20,6 +20,7 @@ import {
   triggerGraphEditSchema,
   triggerMoveSchema,
   triggerHintSetSchema,
+  triggerLocalizedTextSetSchema,
   triggerGrammarSetSchema,
   triggerDeclarationDeleteSchema,
   triggerCustomScriptSetSchema,
@@ -74,6 +75,7 @@ type Method =
   | "memberCreate"
   | "memberDelete"
   | "hintSet"
+  | "localizedTriggerTextSet"
   | "grammarSet"
   | "triggerStateSet"
   | "customScriptSet";
@@ -184,6 +186,7 @@ export const commands: Record<string, Command> = {
     owner: true,
   },
   hint_set: { schema: triggerHintSetSchema, method: "hintSet", hint: true, owner: true },
+  localized_text_set: { schema: triggerLocalizedTextSetSchema, method: "localizedTriggerTextSet", owner: true },
   grammar_set: { schema: triggerGrammarSetSchema, method: "grammarSet", grammar: true, owner: true },
   custom_script_set: { schema: triggerCustomScriptSetSchema, method: "customScriptSet", sourceCode: true, owner: true },
   state_set: { schema: triggerStateSetSchema, method: "triggerStateSet", triggerState: true, owner: true },
@@ -258,7 +261,7 @@ export function supportsTriggerGroupHistory(step: Step) {
     step.command === "member_create" || step.command === "member_delete" ||
     isGroupedDeclarationEdit(step) ||
     step.command === "declaration_rename" || step.command === "declaration_delete" ||
-    step.command === "hint_set" || step.command === "grammar_set" || step.command === "custom_script_set" ||
+    step.command === "hint_set" || step.command === "localized_text_set" || step.command === "grammar_set" || step.command === "custom_script_set" ||
     step.command === "state_set" ||
     (step.command === "bind" && step.args.type === undefined);
 }
@@ -339,6 +342,7 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
       ...(spec.declaration ? { expectedDeclarationHash: "1" } : {}),
       ...(spec.tree ? { expectedTreeHash: "1" } : {}),
       ...(spec.hint ? { expectedHintHash: "1" } : {}),
+      ...(command === "localized_text_set" ? { expectedLocalizedTextHash: "1" } : {}),
       ...(spec.grammar ? { expectedGrammarHash: "1" } : {}),
       ...(spec.sourceCode ? { expectedScriptHash: "1:1" } : {}),
       ...(spec.triggerState ? { expectedStateHash: "1" } : {}),

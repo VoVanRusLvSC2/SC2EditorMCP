@@ -112,7 +112,7 @@ static bool TriggerPatchHistoryLabel(const std::wstring &suffix) {
          suffix == L"New Condition" || suffix == L"New Event" ||
          suffix == L"New Action" || suffix == L"Modify Parameters" ||
          suffix == L"Move Elements" || suffix == L"Remove Elements" || suffix == L"Paste Elements" ||
-         suffix == L"Hint Text" || suffix == L"Grammar Text";
+         suffix == L"Hint Text" || suffix == L"Grammar Text" || suffix == L"Localized Text";
 }
 
 static bool TriggerPatchHistoryMenuEnabled(HWND root, const std::wstring &label) {
@@ -179,7 +179,8 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
   }
   const bool directionValid = value == L"undo" || value == L"redo";
   const auto historyLabel = (value == L"undo" ? L"Undo " : L"Redo ") + suffix;
-  const wchar_t field = suffix == L"Hint Text" ? L'H' : suffix == L"Grammar Text" ? L'G' : 0;
+  const wchar_t field = suffix == L"Hint Text" ? L'H' : suffix == L"Grammar Text" ? L'G' :
+                        suffix == L"Localized Text" ? L'L' : 0;
   if (action == L"check" && directionValid && IsWindowEnabled(root) && !TriggerPendingUserInput(root)) {
     if (!field && !TriggerPatchHistoryMenuEnabled(root, historyLabel)) {
       Fail(request, L"LIVE_TRIGGER_PATCH_HISTORY_ACTION_CHANGED");

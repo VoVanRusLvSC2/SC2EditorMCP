@@ -2,7 +2,10 @@ import * as z from "zod/v4";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { EditorWindow } from "./desktop.js";
-import { triggerCustomScriptSetSchema, triggerGrammarSetSchema, triggerHintSetSchema, triggerParametersSchema, type LiveTriggers } from "./triggers.js";
+import {
+  triggerCustomScriptSetSchema, triggerGrammarSetSchema, triggerHintSetSchema, triggerLocalizedTextSchema,
+  triggerLocalizedTextSetSchema, triggerParametersSchema, type LiveTriggers,
+} from "./triggers.js";
 import type { LiveDocument } from "./document.js";
 import { withEditorSequenceLease } from "./editorLease.js";
 import {
@@ -147,6 +150,14 @@ export class LiveTriggerPatches {
           if (registered.length > 1 && active !== "enUS")
             throw Error("LIVE_TRIGGER_PATCH_LOCALIZED_TEXT_HISTORY_REQUIRES_ENGLISH_OR_SINGLE_LOCALE");
         }
+        if (a.groupHistory) {
+          for (const step of plan.steps) {
+            if (step.command === "localized_text_set") {
+              const { path, key, locale } = step.args;
+              await this.triggers.prepareLocalizedTriggerText(triggerLocalizedTextSchema.parse({ ...target, path, key, locale }));
+            }
+          }
+        }
         const r: PatchRecord = {
           id: randomUUID(),
           archive: target.archive,
@@ -188,6 +199,12 @@ export class LiveTriggerPatches {
     if (spec.tree) {
       const page = await this.triggers.tree(target);
       args.expectedTreeHash = page.tree.fingerprint;
+    }
+    if (s.command === "localized_text_set") {
+      const textTarget = triggerLocalizedTextSchema.parse({ ...target, path: args.path, key: args.key, locale: args.locale });
+      const current = groupHistory ? await this.triggers.localizedTriggerText(textTarget)
+        : await this.triggers.prepareLocalizedTriggerText(textTarget);
+      args.expectedLocalizedTextHash = current.textFingerprint;
     }
     if (spec.hint) {
       const hintTarget = { ...target, path: String(args.path) };
@@ -302,6 +319,8 @@ export class LiveTriggerPatches {
         let result: unknown;
         if (groupHistory && step.command === "hint_set")
           result = await this.triggers.hintSet(triggerHintSetSchema.parse(args), r.id);
+        else if (step.command === "localized_text_set")
+          result = await this.triggers.localizedTriggerTextSet(triggerLocalizedTextSetSchema.parse(args), groupHistory ? r.id : undefined);
         else if (groupHistory && step.command === "grammar_set")
           result = await this.triggers.grammarSet(triggerGrammarSetSchema.parse(args), { token: r.id, paths: r.paths });
         else if (groupHistory && step.command === "custom_script_set")

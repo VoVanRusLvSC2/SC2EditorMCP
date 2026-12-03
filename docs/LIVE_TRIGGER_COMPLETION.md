@@ -115,8 +115,12 @@ complete the goal.
    refuses that history route with a secondary locale active before any
    command in the patch. A separate direct Text module edit updated the
    original key in Russian and kept the archived English table, Triggers,
-   MapScript.galaxy and all four Data files byte-identical. Grouped history
-   through the Text module and library text integration remain open.
+   MapScript.galaxy and all four Data files byte-identical. On 98745, a grouped
+   `localized_text_set` edited the existing Russian key in the open map.
+   One Ctrl+Z restored the previous full value and one Ctrl+Y reinstated
+   the new value with its outer spaces and quotation marks. The archive
+   bytes matched throughout. Automatic key discovery, unsaved key creation
+   and library text integration remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete

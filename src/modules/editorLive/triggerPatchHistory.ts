@@ -6,7 +6,7 @@ import { WindowsMemoryDesktop } from "./memoryDesktop.js";
 import { declarationName, triggerDeclarationSchema, triggerMemberPanes } from "./triggerDeclaration.js";
 import { graphSchema, type Graph } from "./triggerPatchGraph.js";
 import { isGroupedDeclarationEdit, isTriggerDurationAppend, isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
-import { triggerHintSetSchema, triggerTargetSchema, type LiveTriggers } from "./triggers.js";
+import { triggerHintSetSchema, triggerLocalizedTextSetSchema, triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 
 export const triggerPatchHistorySchema = triggerTargetSchema.extend({
   action: z.enum(["status", "stop"]).default("status"),
@@ -87,7 +87,7 @@ const memberHistoryLabel = {
 type HistoryLabel = (typeof declarationHistoryLabel)[keyof typeof declarationHistoryLabel] |
   (typeof memberHistoryLabel)[keyof typeof memberHistoryLabel] |
   "Modify Elements" | "New Condition" | "New Event" | "New Action" |
-  "Modify Parameters" | "Move Elements" | "Remove Elements" | "Paste Elements" | "Hint Text" | "Grammar Text";
+  "Modify Parameters" | "Move Elements" | "Remove Elements" | "Paste Elements" | "Hint Text" | "Grammar Text" | "Localized Text";
 const grammarState = z.object({ useDefault: z.boolean(), text: z.string().max(4094) });
 type GrammarState = z.infer<typeof grammarState>;
 const grammarHistory = z.object({
@@ -124,8 +124,16 @@ const sameScript = (a: ScriptState, b: ScriptState) => a.enabled === b.enabled &
 const triggerFlags = z.object({ enabled: z.boolean(), initiallyOn: z.boolean() });
 type TriggerFlags = z.infer<typeof triggerFlags>;
 const sameTriggerFlags = (a: TriggerFlags, b: TriggerFlags) => a.enabled === b.enabled && a.initiallyOn === b.initiallyOn;
+interface LocalizedTextHistory {
+  path: string;
+  key: string;
+  locale: string;
+  before: string;
+  after: string;
+}
 interface HistoryEntry {
   label: HistoryLabel;
+  localizedText?: LocalizedTextHistory;
   hint?: { path: string; before: string; after: string };
   grammar?: { path: string; before: GrammarState; after: GrammarState };
   script?: { path: string; before: ScriptState; after: ScriptState };
@@ -152,6 +160,16 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
     if (previousModel === currentModel) throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_UNCONFIRMED");
     return [{ label: step.args.field === "initial" ? "Modify Parameters" : "Modify Elements", graph: after,
       declaration: { scope: declarationTarget(step), before: previousModel, after: currentModel } }];
+  }
+  if (step.command === "localized_text_set" && receipt.status === "applied" &&
+      receipt.nativeLocalizedTextVerified === true && receipt.nativeHistoryUnchanged === true &&
+      typeof step.args.path === "string" && receipt.path === step.args.path &&
+      receipt.key === step.args.key && receipt.locale === step.args.locale && receipt.text === step.args.text) {
+    const { key, locale, text } = triggerLocalizedTextSetSchema.shape;
+    return [{ label: "Localized Text", graph: after, localizedText: {
+      path: step.args.path, key: key.parse(receipt.key), locale: locale.parse(receipt.locale),
+      before: text.parse(receipt.previousText), after: text.parse(receipt.text),
+    } }];
   }
   if (step.command === "hint_set" && receipt.status === "applied" &&
       receipt.nativeHintVerified === true && receipt.nativeHistoryUnchanged === true &&
@@ -408,7 +426,8 @@ export class TriggerPatchHistory {
         throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
       for (const { graph, ...entry } of transitions) {
         const state = historyFingerprint(graph, binding.variablePaths);
-        if (state === binding.states[binding.cursor] && !entry.grammar && !entry.script && !entry.declaration && !entry.triggerState)
+        if (state === binding.states[binding.cursor] &&
+            !entry.localizedText && !entry.grammar && !entry.script && !entry.declaration && !entry.triggerState)
           throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAPH_UNCHANGED");
         if (entry.declaration) this.recordDeclaration(binding, entry.declaration.scope, entry.declaration.before);
         binding.entries.push(entry);
@@ -509,6 +528,18 @@ export class TriggerPatchHistory {
         const panel = await this.triggers.declaration({ ...binding.target, ...scope });
         if (panel.modelFingerprint !== expected) throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_CHANGED");
       }
+      const localizedValues = new Map<string, { change: LocalizedTextHistory; text: string }>();
+      for (const [index, { localizedText }] of binding.entries.entries()) {
+        if (!localizedText) continue;
+        const key = localizedText.locale + ":" + localizedText.key;
+        if (index < cursor) localizedValues.set(key, { change: localizedText, text: localizedText.after });
+        else if (!localizedValues.has(key)) localizedValues.set(key, { change: localizedText, text: localizedText.before });
+      }
+      for (const { change, text } of localizedValues.values()) {
+        const { path, key, locale } = change;
+        const current = await this.triggers.localizedTriggerText({ ...binding.target, path, key, locale });
+        if (current.text !== text) throw Error("LIVE_TRIGGER_PATCH_HISTORY_LOCALIZED_TEXT_CHANGED");
+      }
       const expectedFlags = new Map<string, TriggerFlags>();
       for (const [index, { triggerState }] of binding.entries.entries()) {
         if (!triggerState) continue;
@@ -535,7 +566,14 @@ export class TriggerPatchHistory {
         while (binding.cursor !== destination) {
           if (binding.stopping) throw Error("LIVE_TRIGGER_PATCH_HISTORY_STOPPED");
           const next = binding.cursor + (direction === "undo" ? -1 : 1);
-          const { label, hint, grammar, script, declaration, triggerState } = binding.entries[Math.min(binding.cursor, next)];
+          const { label, localizedText, hint, grammar, script, declaration, triggerState } =
+            binding.entries[Math.min(binding.cursor, next)];
+          const localizedTarget = localizedText && {
+            ...binding.target, path: localizedText.path, key: localizedText.key, locale: localizedText.locale,
+          };
+          const currentText = localizedTarget && await this.triggers.localizedTriggerText(localizedTarget);
+          if (localizedText && currentText?.text !== (direction === "undo" ? localizedText.after : localizedText.before))
+            throw Error("LIVE_TRIGGER_PATCH_HISTORY_LOCALIZED_TEXT_CHANGED");
           const hintTarget = hint && { ...binding.target, path: hint.path };
           const currentHint = hintTarget && await this.triggers.hint(hintTarget);
           if (hint && currentHint?.text !== (direction === "undo" ? hint.after : hint.before))
@@ -558,6 +596,14 @@ export class TriggerPatchHistory {
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_TRIGGER_STATE_CHANGED");
           if ((await this.command(binding, "step", direction, label)).status !== "submitted")
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_STEP_UNCONFIRMED");
+          if (localizedText && localizedTarget && currentText) {
+            const text = direction === "undo" ? localizedText.before : localizedText.after;
+            const restored = await this.triggers.localizedTriggerTextSet({
+              ...localizedTarget, text, expectedLocalizedTextHash: currentText.textFingerprint,
+            }, binding.id);
+            if (restored.status !== "applied" || restored.nativeLocalizedTextVerified !== true || restored.text !== text)
+              throw Error("LIVE_TRIGGER_PATCH_HISTORY_LOCALIZED_TEXT_UNVERIFIED");
+          }
           if (hint && hintTarget && currentHint) {
             const restored = await this.triggers.hintSet({
               ...hintTarget, expectedHintHash: currentHint.hintFingerprint,

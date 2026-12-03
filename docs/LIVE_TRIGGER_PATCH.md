@@ -40,6 +40,19 @@ The original Text dialog edits the parameter's plain text in the active locale.
 bind itemIndex=1 parameterIndex=1 source=value literalType=Text stringValue="Wave 2"
 ```
 
+For grouped edits to an existing Text key in a secondary locale, use the
+same open document and select the target locale in its native Map menu.
+
+```text
+localized_text_set locale=ruRU key=Param/Value/BE6EE976 text="  Южный рубеж  "
+```
+
+The key must already exist in that locale's saved GameStrings. MCP checks
+for the exact key in Galaxy generated from the current open scope, then
+edits its value through the original Text module. The trigger retains its
+reference. Keep the same active locale while using the group's shortcuts.
+The value accepts one line of up to 499 UTF-16 code units.
+
 The first bind in the example assumes parameter container 2 and its first
 argument have already been inspected. Child selectors retain the existing
 one-based `groupPath` and `parameterPath` semantics. An append can declare
@@ -52,7 +65,8 @@ Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_place
 `set_wait`, `set_periodic`, `append_action`, `append_event`, `append_condition`,
 `edit`, `move`, `declaration_set`, `declaration_rename`, `declaration_delete`,
 `new_declaration`, `state_set`,
-`member_create`, `member_delete`, `hint_set`, `grammar_set` and `custom_script_set`. Their original schemas, limits and native refusal conditions
+`member_create`, `member_delete`, `hint_set`, `grammar_set`,
+`localized_text_set` and `custom_script_set`. Their original schemas, limits and native refusal conditions
 still apply. A patch accepts 1–64 steps and watches up to 16 owner graphs, with
 8192 nodes per tree and 32768 watched nodes overall.
 
@@ -160,14 +174,16 @@ global Constant and subtype, native parameter types, subtypes, options and defau
 preset Value Type and Base Type, preset defaults and Script Value, and function
 return types. The other grouped edits include `declaration_rename`,
 `declaration_delete`, `hint_set`, `grammar_set`,
-`custom_script_set`, `state_set`, and `bind` for presets,
+`custom_script_set`, `state_set`, `localized_text_set`, and `bind` for presets,
 numeric, Boolean, String and localized Text literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
-For a grouped Text literal edit, use the map's only registered locale or
-select English (enUS). The original Editor can replace a translated value
-with the English value during Undo. The patch checks the active native
-locale before running any commands.
+For a grouped `bind` that edits a Text literal, use the map's only registered
+locale or select English (enUS). The original Editor can replace a translated
+value with the English value during Undo. The patch checks the active native
+locale before running any commands. A grouped `localized_text_set` changes the
+existing translation through the Text module and restores that value in the
+same keyboard history as Trigger changes.
 Already-current values contribute zero history entries. Real literals, Wait
 durations and Periodic Event intervals support up to four decimal places.
 Unit types, map points, map regions, triggers, cameras and Game Links use

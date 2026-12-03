@@ -46,6 +46,22 @@ test("compact patch preflights all native schemas, aliases and future owners", (
   );
 });
 
+test("a grouped localized Text command keeps the explicit locale, key and literal whitespace", () => {
+  const script = 'localized_text_set locale=ruRU key=Param/Value/BE6EE976 text="  Северный рубеж  "';
+  const [step] = compileTriggerPatch({ ...base, groupHistory: true, script }).steps;
+  assert.equal(step.command, "localized_text_set");
+  assert.deepEqual(step.args, {
+    path: base.path,
+    locale: "ruRU",
+    key: "Param/Value/BE6EE976",
+    text: "  Северный рубеж  ",
+  });
+  assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true, script: script.replace("ruRU", "ruru") }));
+  assert.throws(() => compileTriggerPatch({
+    ...base, groupHistory: true, script: script.replace("Param/Value/BE6EE976", "Trigger/Name/BE6EE976"),
+  }));
+});
+
 test("one authoring block carries a GUI patch without JSON or explicit hashes", () => {
   const result = compileAuthorScript(
     "live trigger.patch archive=Current.SC2Map windowId=1 path=MAIN/Start <<EDITS\nappend_action action=wait seconds=1\nEDITS",
