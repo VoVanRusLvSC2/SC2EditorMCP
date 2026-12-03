@@ -7,6 +7,8 @@ struct ComponentDialogState {
   std::wstring token, mode, path, chosenPath, locale, initial, importPrefix, placementName;
   std::wstring regionListFingerprint, renameTarget;
   std::wstring conditionSelection, conditionSnapshot;
+  std::wstring parameterFingerprint, parameterSelection;
+  HWND parameterLaunch = nullptr;
   std::vector<std::wstring> importNames;
   std::vector<HANDLE> importSources;
   std::vector<HWND> before;
@@ -751,12 +753,55 @@ static void ComponentFinish() {
   componentDialog.exposeTriggerEndpoint = false;
   componentDialog.conditionSelection.clear();
   componentDialog.conditionSnapshot.clear();
+  componentDialog.parameterFingerprint.clear();
+  componentDialog.parameterSelection.clear();
+  componentDialog.parameterLaunch = nullptr;
   componentDialog.heightCommitSubmitted = false;
   componentDialog.active = nullptr;
   componentDialog.parent = nullptr;
   componentDialog.transition = 0;
 }
-static void CALLBACK ComponentInitial(HWND, UINT, UINT_PTR, DWORD) {
+static HWND ComponentSelectedParameter(HWND root, const std::wstring &expected, const std::wstring &selection) {
+  const HWND rootTree = Control(root, 28, L"SysTreeView32");
+  const HWND detail = TriggerControlTree(root, 134), parameters = TriggerControlTree(root, 468);
+  if (!rootTree || !detail || !parameters) return nullptr;
+  const auto left = ModuleTree(rootTree), middle = ModuleTree(detail), right = ModuleTree(parameters);
+  if (left.hash.empty() || middle.hash.empty() || right.hash.empty() ||
+      expected != left.hash + L":" + middle.hash + L":" + right.hash) return nullptr;
+  const auto caret = [](HWND tree) {
+    return static_cast<uintptr_t>(SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0));
+  };
+  const auto trigger = caret(rootTree), item = caret(detail), param = caret(parameters);
+  if (!trigger || !item || !param ||
+      selection != std::to_wstring(trigger) + L":" + std::to_wstring(item) + L":" + std::to_wstring(param))
+    return nullptr;
+  return parameters;
+}
+
+static void CALLBACK ComponentInitial(HWND, UINT, UINT_PTR timer, DWORD) {
+  if (componentDialog.parameterLaunch) {
+    // Open the original modal after the bridge request has returned. A
+    // synchronous notification inside that request can delay the owned
+    // modal endpoint from becoming reachable in a cold Editor.
+    if (!timer || timer != componentDialog.timer) return;
+    const auto root = componentDialog.root, tree = componentDialog.parameterLaunch;
+    componentDialog.parameterLaunch = nullptr;
+    if (componentDialog.manual || !IsWindowEnabled(root) || GetActiveWindow() != root || GetFocus() != tree ||
+        GetTickCount64() > componentDialog.expires ||
+        ComponentSelectedParameter(root, componentDialog.parameterFingerprint, componentDialog.parameterSelection) != tree) {
+      ComponentFinish();
+      return;
+    }
+    const auto parent = GetParent(tree);
+    const auto control = GetDlgCtrlID(tree);
+    if ((parent != root && !IsChild(root, parent)) || (control != 468 && control != 774)) {
+      ComponentFinish();
+      return;
+    }
+    NMHDR activation{tree, UINT_PTR(control), NM_DBLCLK};
+    SendMessageW(parent, WM_NOTIFY, control, reinterpret_cast<LPARAM>(&activation));
+    return;
+  }
   if (componentDialog.mode == L"terrain.heightfield" && componentDialog.heightCommitSubmitted &&
       !componentDialog.manual && componentDialog.active && IsWindow(componentDialog.active) &&
       !IsWindowEnabled(componentDialog.active)) {
@@ -1157,34 +1202,10 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
         return;
       }
     }
-    if (mode == L"trigger.real" || mode == L"trigger.choice") {
-      HWND rootTree = Control(root, 28, L"SysTreeView32"),
-           detailTree = TriggerControlTree(root, 134),
-           paramTree = TriggerControlTree(root, 468);
-      auto left = rootTree ? ModuleTree(rootTree) : ModuleTreeView{},
-           middle = detailTree ? ModuleTree(detailTree) : ModuleTreeView{},
-           right = paramTree ? ModuleTree(paramTree) : ModuleTreeView{};
-      auto trigger =
-          rootTree
-              ? reinterpret_cast<HTREEITEM>(SendMessageW(rootTree, TVM_GETNEXTITEM, TVGN_CARET, 0))
-              : nullptr;
-      auto action = detailTree ? reinterpret_cast<HTREEITEM>(
-                                     SendMessageW(detailTree, TVM_GETNEXTITEM, TVGN_CARET, 0))
-                               : nullptr;
-      auto param =
-          paramTree
-              ? reinterpret_cast<HTREEITEM>(SendMessageW(paramTree, TVM_GETNEXTITEM, TVGN_CARET, 0))
-              : nullptr;
-      auto selected = std::to_wstring(reinterpret_cast<uintptr_t>(trigger)) + L":" +
-                      std::to_wstring(reinterpret_cast<uintptr_t>(action)) + L":" +
-                      std::to_wstring(reinterpret_cast<uintptr_t>(param));
-      if (!trigger || !action || !param || left.hash.empty() || middle.hash.empty() ||
-          right.hash.empty() ||
-          std::wstring(b->expected) != left.hash + L":" + middle.hash + L":" + right.hash ||
-          selected != b->value) {
-        Fail(b, L"LIVE_TRIGGER_PARAMETER_SELECTION_CHANGED");
-        return;
-      }
+    if ((mode == L"trigger.real" || mode == L"trigger.choice") &&
+        !ComponentSelectedParameter(root, b->expected, b->value)) {
+      Fail(b, L"LIVE_TRIGGER_PARAMETER_SELECTION_CHANGED");
+      return;
     }
     if (ui) {
       HWND edit = Control(root, 19, L"Scintilla");
@@ -1333,8 +1354,14 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
           const auto control = GetDlgCtrlID(tree);
           if ((parent == root || IsChild(root, parent)) && (control == 468 || control == 774)) {
             // Ask the original parameter pane to activate its guarded caret.
-            NMHDR activation{tree, UINT_PTR(control), NM_DBLCLK};
-            SendMessageW(parent, WM_NOTIFY, control, reinterpret_cast<LPARAM>(&activation));
+            if (mode == L"trigger.choice") {
+              componentDialog.parameterLaunch = tree;
+              componentDialog.parameterFingerprint = b->expected;
+              componentDialog.parameterSelection = b->value;
+            } else {
+              NMHDR activation{tree, UINT_PTR(control), NM_DBLCLK};
+              SendMessageW(parent, WM_NOTIFY, control, reinterpret_cast<LPARAM>(&activation));
+            }
             invoked = true;
           }
         } else {

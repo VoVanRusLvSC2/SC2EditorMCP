@@ -309,6 +309,7 @@ export function registerEditorLiveTools(
         "Append aliases use as=Name, then itemIndex=@Name. itemIndex/actionIndex/eventIndex=last selects the last current sibling.",
         "Defaults and type/signature changes retain needs_validation and prevent automatic Save. Other verified edits can save once to the same file.",
         "Use groupHistory=true for one Ctrl+Z/Ctrl+Y per unsaved patch in this MCP session. Grouping supports insertion, direct literal and duration edits, current-type binds, sibling delete/reorder, single-paste moves, declaration creation/rename, unused declaration removal and member creation.",
+        "Grouped function binds can also explicitly change an operand to type=Boolean with allowTypeReset=true.",
         "Grouping also supports global/local and record-field initializers, types and array bounds, global Constant and subtype, parameter types, options and defaults, preset value default flags, function return types, Enabled and Initially On, Hint Text, Grammar Text and Custom Script. Grouped parameter creation checks the original grammar and other watched bodies. Grouped localized_text_set accepts an existing saved Param/Value key used in the current Galaxy, a locale matching the active Editor locale, and a single-line text value.",
         "Keep patchId/pendingId to recover an interrupted sequence without repeating it.",
       ].join(" "),

@@ -240,6 +240,9 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
     'bind itemIndex=1 parameterIndex=1 source=function name=Compute origin=Global',
   ].join("\n") });
   assert.deepEqual(references.steps.map((step) => step.args.source), ["variable", "parameter", "function"]);
+  const boolean = compileTriggerPatch({ ...base, groupHistory: true,
+    script: 'bind section=conditions itemIndex=1 parameterIndex=1 source=function name="Point Is In Region" type=Boolean allowTypeReset=true' });
+  assert.equal(boolean.steps[0].args.allowTypeReset, true);
   assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true,
     script: 'bind itemIndex=1 parameterIndex=1 source=value type=Integer allowTypeReset=true value=3' }),
   /GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS/);

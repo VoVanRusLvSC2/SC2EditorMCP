@@ -263,7 +263,8 @@ export function supportsTriggerGroupHistory(step: Step) {
     step.command === "declaration_rename" || step.command === "declaration_delete" ||
     step.command === "hint_set" || step.command === "localized_text_set" || step.command === "grammar_set" || step.command === "custom_script_set" ||
     step.command === "state_set" ||
-    (step.command === "bind" && step.args.type === undefined);
+    (step.command === "bind" && (step.args.type === undefined ||
+      (step.args.type === "Boolean" && step.args.source === "function" && step.args.allowTypeReset === true)));
 }
 const owner = (s: Step) =>
   commands[s.command].owner || ["local", "parameter", "return_type", "preset_type", "preset_value", "record_field"].includes(String(s.args.view));

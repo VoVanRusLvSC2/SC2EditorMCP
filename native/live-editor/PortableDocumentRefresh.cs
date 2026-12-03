@@ -179,9 +179,20 @@ internal static partial class LiveEditor {
     var inspected=PortableInspect(hwnd,window);
     if (operation==25) return inspected;
     if (operation==24) {
-      if (inspected.dialogs.Count>0) throw new Exception("LIVE_DOCUMENT_USER_DIALOG_PRESENT");
-      if (inspected.pendingInput) throw new Exception("LIVE_DOCUMENT_PENDING_INLINE_INPUT");
-      if (!inspected.nativeStateComplete) throw new Exception("LIVE_DOCUMENT_STATE_UNAVAILABLE");
+      for (int sample=0;;sample++) {
+        if (inspected.dialogs.Count>0) throw new Exception("LIVE_DOCUMENT_USER_DIALOG_PRESENT");
+        if (inspected.pendingInput) throw new Exception("LIVE_DOCUMENT_PENDING_INLINE_INPUT");
+        if (inspected.nativeStateComplete) break;
+        if (sample==3) throw new Exception("LIVE_DOCUMENT_STATE_UNAVAILABLE");
+        // Finish observing the Editor before posting the single File > Save command.
+        System.Threading.Thread.Sleep(150);
+        var current=Read(hwnd);
+        if (current==null || current.processId!=window.processId || current.processStart!=window.processStart ||
+            current.title!=window.title)
+          throw new Exception("LIVE_DOCUMENT_WINDOW_CHANGED");
+        if (!current.enabled) throw new Exception("LIVE_DOCUMENT_USER_DIALOG_PRESENT");
+        inspected=PortableInspect(hwnd,current);
+      }
       if (!inspected.documentDirty && inspected.pendingXmlBuffers==0)
         return new {status="already_clean",saveRequested=false};
       PortablePostFileCommand(hwnd,window,"Save","LIVE_DOCUMENT_SAVE_UNAVAILABLE");

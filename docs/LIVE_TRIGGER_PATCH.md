@@ -194,7 +194,10 @@ return types. The other grouped edits include `declaration_rename`,
 `declaration_delete`, `hint_set`, `grammar_set`,
 `custom_script_set`, `state_set`, `localized_text_set`, and `bind` for presets,
 numeric, Boolean, String and localized Text literals, variables, parameters and function calls using
-the parameter's current type. Grouped parameter creation verifies the
+the parameter's current type. A function operand can also explicitly change to
+`type=Boolean` with `allowTypeReset=true`. The patch checks the exact function
+and its origin in the native chooser. Inspect the resulting graph before Save
+when the patch returns `needs_validation`. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
 For a grouped `bind` that edits a Text literal, use the map's only registered
 locale or select English (enUS). The original Editor can replace a translated
@@ -227,6 +230,21 @@ reference to an existing trigger. `set_placed_unit` selects an existing map
 unit by its type, numeric owner, and displayed two-decimal position. Use
 `placedName` for a named unit. The original picker verifies both the selected
 placement row and the uniqueness of its parameter caption.
+
+This example replaces a top-level `Point Is In Region` condition with an
+equivalent Comparison in an existing And group. Set the indexes and placement
+names for the current graph. The original condition stays available until the
+last command. On 5.0.17.98745, one Ctrl+Z and one Ctrl+Y restored the complete
+before and after graphs for this six-step patch.
+
+```text
+append_condition section=conditions groupPath=4/1 conditionName=Comparison category=Logic useDefaults=true as=RegionCheck
+bind section=conditions groupPath=4/1 itemIndex=@RegionCheck parameterIndex=1 source=function name="Point Is In Region" origin=Built-In type=Boolean allowTypeReset=true
+set_region section=conditions groupPath=4/1 itemIndex=@RegionCheck parameterPath=1 parameterIndex=2 regionName="Region 001"
+set_point section=conditions groupPath=4/1 itemIndex=@RegionCheck parameterPath=1 parameterIndex=1 pointName="Live Native River Beacon"
+bind section=conditions groupPath=4/1 itemIndex=@RegionCheck parameterIndex=3 source=value value=true
+edit section=conditions itemIndex=1 operation=delete
+```
 
 An existing map trigger can pass a named trigger to a custom action with a
 `Trigger` parameter. This patch expects an existing global trigger `MAIN/Start`

@@ -314,6 +314,25 @@ export class LiveTriggerPatches {
         limit: 32,
       } as Parameters<LiveTriggers["parameters"]>[0]);
       args.expectedParameterHash = p.parameterFingerprint;
+      if (groupHistory && s.command === "bind" && args.type === "Boolean" && args.source === "function") {
+        const choices = await this.triggers.bindingOptions({
+          ...target, path: p.path, section: p.section, itemIndex: p.itemIndex,
+          groupPath: args.groupPath as number[] | undefined,
+          parameterPath: args.parameterPath as number[] | undefined,
+          parameterIndex: Number(args.parameterIndex),
+          expectedDetailHash: p.detailFingerprint,
+          expectedParameterHash: p.parameterFingerprint,
+          type: "Boolean", source: "function", query: String(args.name),
+        });
+        if (choices.status !== "inspected" || !("items" in choices)) {
+          throw Error("LIVE_TRIGGER_PATCH_BOOLEAN_FUNCTION_CHOICES_UNAVAILABLE: " +
+            ("error" in choices ? String(choices.error) : choices.status));
+        }
+        const matches = choices.items.filter(({ name, origin }) =>
+          name === args.name && (args.origin === undefined || origin === args.origin));
+        if (matches.length !== 1 || choices.nextOffset !== null)
+          throw Error("LIVE_TRIGGER_PATCH_BOOLEAN_FUNCTION_CHOICE_UNCONFIRMED");
+      }
     }
     return spec.schema.parse(args) as Args;
   }
