@@ -74,7 +74,7 @@ internal static class MemoryData {
   }
   [DllImport("user32.dll", CharSet = CharSet.Unicode)]
   static extern IntPtr GetProp(IntPtr hwnd, string name);
-  static IntPtr TriggerTextEndpoint(IntPtr root, string property, uint thread, uint process) {
+  static IntPtr TriggerDialogEndpoint(IntPtr root, string property, uint thread, uint process) {
     uint owner;
     var window = GetProp(root, property);
     return window != IntPtr.Zero && window != root &&
@@ -183,12 +183,12 @@ internal static class MemoryData {
         bool ownedTriggerDialog = currentEditor && token.Length != 0 &&
             request.title.StartsWith("Triggers - [", StringComparison.Ordinal) &&
             (operation == 52 || operation == 54 || operation == 58 || operation == 59);
-        string textProperty = ownedTriggerDialog ? message + ".TriggerText." + token : "";
-        var textEndpoint = ownedTriggerDialog ? TriggerTextEndpoint(hwnd, textProperty, thread, pid) : IntPtr.Zero;
+        string dialogProperty = ownedTriggerDialog ? message + ".TriggerDialog." + token : "";
+        var dialogEndpoint = ownedTriggerDialog ? TriggerDialogEndpoint(hwnd, dialogProperty, thread, pid) : IntPtr.Zero;
         uint dispatch = RegisterWindowMessage(message);
         if (operation == 0 || ownedTriggerDialog) {
           IntPtr response;
-          SendMessageTimeout(textEndpoint == IntPtr.Zero ? hwnd : textEndpoint, dispatch,
+          SendMessageTimeout(dialogEndpoint == IntPtr.Zero ? hwnd : dialogEndpoint, dispatch,
                              new IntPtr(atom), IntPtr.Zero, 2, 3000, out response);
         } else if (!PostMessage(hwnd, dispatch, new IntPtr(atom), IntPtr.Zero))
           throw new Exception("LIVE_MEMORY_SUBMIT_FAILED");
@@ -203,13 +203,13 @@ internal static class MemoryData {
           Thread.Sleep(20);
           view.ReadArray(0, bytes, 0, bytes.Length);
           request = Decode(bytes);
-          if (ownedTriggerDialog && textEndpoint == IntPtr.Zero && request.state == 0) {
-            textEndpoint = TriggerTextEndpoint(hwnd, textProperty, thread, pid);
-            if (textEndpoint != IntPtr.Zero) {
+          if (ownedTriggerDialog && dialogEndpoint == IntPtr.Zero && request.state == 0) {
+            dialogEndpoint = TriggerDialogEndpoint(hwnd, dialogProperty, thread, pid);
+            if (dialogEndpoint != IntPtr.Zero) {
               // The chooser became ready after the first delivery. Both routes use the
               // same request and native Dispatch can claim its state only once.
               IntPtr response;
-              SendMessageTimeout(textEndpoint, dispatch, new IntPtr(atom), IntPtr.Zero, 2, 3000, out response);
+              SendMessageTimeout(dialogEndpoint, dispatch, new IntPtr(atom), IntPtr.Zero, 2, 3000, out response);
             }
           }
           if ((operation == 32 || operation == 35 || operation == 41 || operation == 51) && request.state == 1 && i >= 9)

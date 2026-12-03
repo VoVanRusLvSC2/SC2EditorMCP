@@ -11,7 +11,7 @@ struct ComponentDialogState {
   std::vector<HANDLE> importSources;
   std::vector<HWND> before;
   HHOOK input = nullptr;
-  HWND timerOwner = nullptr, textEndpoint = nullptr;
+  HWND timerOwner = nullptr, triggerEndpoint = nullptr;
   UINT_PTR timer = 0;
   bool manual = false;
   bool settingsConfigured = false;
@@ -19,7 +19,7 @@ struct ComponentDialogState {
   bool presetBinding = false;
   bool textBinding = false;
   bool textLiteralRead = false;
-  bool exposeTextEndpoint = false;
+  bool exposeTriggerEndpoint = false;
   int playerRow = -1;
   int regionShapeRow = -1;
   unsigned regionReadyPolls = 0;
@@ -531,45 +531,45 @@ static HWND ComponentDialogWindow() {
   return found;
 }
 
-static bool ComponentTextDispatchMatches(HWND root, HWND dialog, uint32_t operation) {
+static bool ComponentTriggerDispatchMatches(HWND root, HWND dialog, uint32_t operation) {
   return (operation == 52 || operation == 54 || operation == 58 || operation == 59) &&
-         componentDialog.root == root && componentDialog.textBinding &&
-         componentDialog.textEndpoint == dialog && ComponentDialogWindow() == dialog;
+         componentDialog.root == root && componentDialog.exposeTriggerEndpoint &&
+         componentDialog.triggerEndpoint == dialog && ComponentDialogWindow() == dialog;
 }
 
-static std::wstring ComponentTextEndpointProperty() {
-  return std::wstring(kLiveMemoryMessage) + L".TriggerText." + componentDialog.token;
+static std::wstring ComponentTriggerEndpointProperty() {
+  return std::wstring(kLiveMemoryMessage) + L".TriggerDialog." + componentDialog.token;
 }
 
-static LRESULT CALLBACK ComponentTextDispatch(HWND dialog, UINT message, WPARAM wp, LPARAM lp,
-                                              UINT_PTR id, DWORD_PTR owner) {
+static LRESULT CALLBACK ComponentTriggerDispatch(HWND dialog, UINT message, WPARAM wp, LPARAM lp,
+                                                 UINT_PTR id, DWORD_PTR owner) {
   HWND root = reinterpret_cast<HWND>(owner);
   if (message == RegisterWindowMessageW(kLiveMemoryMessage)) {
     Dispatch(root, wp, dialog);
     return 0;
   }
   if (message == WM_NCDESTROY) {
-    if (componentDialog.root == root && componentDialog.textEndpoint == dialog) {
-      RemovePropW(root, ComponentTextEndpointProperty().c_str());
-      componentDialog.textEndpoint = nullptr;
+    if (componentDialog.root == root && componentDialog.triggerEndpoint == dialog) {
+      RemovePropW(root, ComponentTriggerEndpointProperty().c_str());
+      componentDialog.triggerEndpoint = nullptr;
     }
-    RemoveWindowSubclass(dialog, ComponentTextDispatch, id);
+    RemoveWindowSubclass(dialog, ComponentTriggerDispatch, id);
   }
   return DefSubclassProc(dialog, message, wp, lp);
 }
 
-static void ResolveComponentTextEndpoint(HWND dialog) {
+static void ResolveComponentTriggerEndpoint(HWND dialog) {
   auto &state = componentDialog;
-  if (!state.exposeTextEndpoint || state.textEndpoint ||
-      Text(dialog) != L"Text" || !Control(dialog, 111, L"RichEdit20W")) return;
-  const auto property = ComponentTextEndpointProperty();
+  if (!state.exposeTriggerEndpoint || state.triggerEndpoint ||
+      (state.textBinding && (Text(dialog) != L"Text" || !Control(dialog, 111, L"RichEdit20W")))) return;
+  const auto property = ComponentTriggerEndpointProperty();
   const auto id = reinterpret_cast<UINT_PTR>(state.root);
-  if (!SetWindowSubclass(dialog, ComponentTextDispatch, id, id)) return;
+  if (!SetWindowSubclass(dialog, ComponentTriggerDispatch, id, id)) return;
   if (!SetPropW(state.root, property.c_str(), dialog)) {
-    RemoveWindowSubclass(dialog, ComponentTextDispatch, id);
+    RemoveWindowSubclass(dialog, ComponentTriggerDispatch, id);
     return;
   }
-  state.textEndpoint = dialog;
+  state.triggerEndpoint = dialog;
 }
 static bool ComponentReadsTree(HWND dialog, int id) {
   if (componentDialog.mode == L"import.files")
@@ -700,11 +700,11 @@ static void ComponentFinish() {
   if (componentDialog.timer)
     KillTimer(componentDialog.timerOwner, componentDialog.timer);
   componentDialog.timer = 0;
-  if (componentDialog.textEndpoint) {
-    RemovePropW(componentDialog.root, ComponentTextEndpointProperty().c_str());
-    RemoveWindowSubclass(componentDialog.textEndpoint, ComponentTextDispatch,
+  if (componentDialog.triggerEndpoint) {
+    RemovePropW(componentDialog.root, ComponentTriggerEndpointProperty().c_str());
+    RemoveWindowSubclass(componentDialog.triggerEndpoint, ComponentTriggerDispatch,
                          reinterpret_cast<UINT_PTR>(componentDialog.root));
-    componentDialog.textEndpoint = nullptr;
+    componentDialog.triggerEndpoint = nullptr;
   }
   if (componentDialog.input)
     UnhookWindowsHookEx(componentDialog.input);
@@ -725,7 +725,7 @@ static void ComponentFinish() {
   componentDialog.presetBinding = false;
   componentDialog.textBinding = false;
   componentDialog.textLiteralRead = false;
-  componentDialog.exposeTextEndpoint = false;
+  componentDialog.exposeTriggerEndpoint = false;
   componentDialog.conditionSelection.clear();
   componentDialog.conditionSnapshot.clear();
   componentDialog.heightCommitSubmitted = false;
@@ -775,7 +775,7 @@ static void CALLBACK ComponentInitial(HWND, UINT, UINT_PTR, DWORD) {
     return;
   }
   componentDialog.opened = true;
-  ResolveComponentTextEndpoint(dialog);
+  ResolveComponentTriggerEndpoint(dialog);
   if (!componentDialog.active) {
     componentDialog.active = dialog;
     if (componentDialog.mode == L"settings.player") {
@@ -1240,7 +1240,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.presetBinding = currentEditor && presetBinding;
     componentDialog.textBinding = textBinding;
     componentDialog.textLiteralRead = textLiteralRead;
-    componentDialog.exposeTextEndpoint = currentEditor && textBinding;
+    componentDialog.exposeTriggerEndpoint = currentEditor && (textBinding || TriggerPickerMode(mode));
     componentDialog.playerRow = playerRow;
     componentDialog.regionShapeRow = regionShapeRow;
     componentDialog.regionListFingerprint = mode == L"settings.region_name" ? b->value : L"";
@@ -1256,7 +1256,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.input =
         SetWindowsHookExW(WH_GETMESSAGE, ComponentInput, nullptr, GetCurrentThreadId());
     // The modal loop may filter timers addressed to its disabled parent.
-    componentDialog.timerOwner = componentDialog.exposeTextEndpoint ? nullptr : root;
+    componentDialog.timerOwner = componentDialog.exposeTriggerEndpoint ? nullptr : root;
     componentDialog.timer = SetTimer(componentDialog.timerOwner, 0, 50, ComponentInitial);
     if (!componentDialog.input || !componentDialog.timer) {
       ComponentFinish();

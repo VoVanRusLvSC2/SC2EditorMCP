@@ -92,6 +92,13 @@ complete the goal.
    Configure Condition dialogs three times each. The watched trigger and
    archive were preserved. The same open document then passed the six-entry
    global-variable and Wait patch through both shortcuts.
+   The original Action, Event and Configure Condition choosers now expose
+   the operation endpoint while owned by the exact Trigger frame. In a
+   cold 98745 session the Action chooser took about 13 seconds to appear
+   after disabling its parent. All three native lists were read in a library
+   trigger, and the original graph and archive bytes remained identical.
+   The same adapter build also changed an existing library Text argument
+   through its owned chooser and verified the exact new value in the editor.
    `live.trigger.custom_script` reads the original definition pane.
    `live.trigger.custom_script_set` changes Galaxy source and its native
    implementation flag. On 98745, an original same-file Save embedded a

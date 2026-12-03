@@ -197,7 +197,7 @@ static bool Fail(LiveDataRequest *b, const wchar_t *code) {
 static bool InvokeTriggerUsage(const LiveDataRequest *request, HWND root);
 static bool InvokeTriggerRawView(HWND root);
 static void InvalidateTriggerRawView(HWND root);
-static void Dispatch(HWND window, WPARAM atom, HWND textDialog = nullptr);
+static void Dispatch(HWND window, WPARAM atom, HWND triggerDialog = nullptr);
 #include "module_inspection.inc"
 #include "region_properties.inc"
 #include "region_shapes.inc"
@@ -1082,7 +1082,7 @@ static void ExecuteSafe(LiveDataRequest *b, HWND window) {
     Fail(b, L"LIVE_MEMORY_NATIVE_EXCEPTION_UNCERTAIN");
   }
 }
-static void Dispatch(HWND window, WPARAM atom, HWND textDialog) {
+static void Dispatch(HWND window, WPARAM atom, HWND triggerDialog) {
   wchar_t name[256]{};
   if (!GlobalGetAtomNameW(ATOM(atom), name, 256)) {
     SetPropW(boundWindow, L"SC2LiveData.Debug.Error",
@@ -1100,7 +1100,7 @@ static void Dispatch(HWND window, WPARAM atom, HWND textDialog) {
   if (b) {
     if (b->magic == kLiveMemoryMagic && b->version == kLiveMemoryVersion &&
         b->window == reinterpret_cast<unsigned long long>(window) &&
-        (!textDialog || (ComponentTextDispatchMatches(window, textDialog, b->operation) &&
+        (!triggerDialog || (ComponentTriggerDispatchMatches(window, triggerDialog, b->operation) &&
                          componentDialog.token == b->token)) &&
         InterlockedCompareExchange(&b->state, 1, 0) == 0) {
       ExecuteSafe(b, window);
