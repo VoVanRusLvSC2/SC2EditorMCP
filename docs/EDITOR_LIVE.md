@@ -1480,6 +1480,9 @@ clean changed archive and resolves the guard without replaying import. A
 conflicting manual result remains `verification_failed`; it is not normalized
 into success. Component source bytes and exact owned parent/child file dialogs
 are guarded, including their locale checkboxes and deferred transitions.
+A refused locale choice closes the owned dialog when its original fingerprint
+still matches. On 98745, an export request for an unavailable locale was
+followed by successful English and Russian exports from the same document.
 
 Native qualification changed a map name, GUI trigger name and hotkey, plus a
 second locale, then confirmed actual saved text tables. A further clean-document

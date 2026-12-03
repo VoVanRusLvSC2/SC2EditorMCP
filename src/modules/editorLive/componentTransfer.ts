@@ -977,7 +977,7 @@ export class ComponentTransfer {
       );
       if ((await submit(53)).submitted !== true)
         throw Error("LIVE_COMPONENT_SUBMISSION_UNCONFIRMED");
-      await state(
+      const optionsDialog = await state(
         (s) =>
           s.title === title &&
           s.controls.some(
@@ -986,7 +986,14 @@ export class ComponentTransfer {
               (c.text.endsWith(id + ".txt") || c.text.endsWith(`${id}_${locale}.txt`)),
           ),
       );
-      const options = await submit(59, { field: locale, value: "editor" });
+      // The options command stages controls only. Keep the prior fingerprint so
+      // Cancel can close the same unchanged dialog when the locale is unavailable.
+      const options = await this.command(w, 59, {
+        token,
+        expected: optionsDialog.fingerprint,
+        field: locale,
+        value: "editor",
+      });
       if (options.optionsSet !== true) throw Error("LIVE_LOCALE_OPTIONS_UNCONFIRMED");
       await state((s) => s.title === title);
       const configured = current!,
@@ -1042,7 +1049,8 @@ export class ComponentTransfer {
     } catch (error) {
       if (current && !current.manualInput && current.fingerprint === current.initial) {
         try {
-          await this.command(w, 54, { token, expected: current.fingerprint });
+          const cancelled = await this.command(w, 54, { token, expected: current.fingerprint });
+          if (cancelled.cancelRequested === true) await this.pause(100);
         } catch {
           /* Preserve uncertain ownership. */
         }

@@ -82,8 +82,12 @@ complete the goal.
    every `~parameter~` placeholder. On 98745, the original same-file Save
    retained the localized grammar, its rendered caller, and the argument value.
    All four archived Data files matched their previous bytes. The earlier
-   no-parameter case also retained the hint and definition ID. Locale-wide
-   acceptance and library text integration remain open.
+   no-parameter case also retained the hint and definition ID. On 98745 a
+   two-edit Text argument patch ran through both shortcuts in a map with
+   English and Russian enabled by the original Editor. Save updated the
+   English value at the same Param/Value key, kept the Russian GameStrings
+   table byte-identical and preserved all four archived Data files.
+   Editing other active locales and library text integration remain open.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete

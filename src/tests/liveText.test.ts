@@ -86,6 +86,8 @@ async function fixture(t: test.TestContext) {
     source:
       "[LocalizedData/GameStrings.txt]Mission/Name=Before\r\n[LocalizedData/GameStrings.txt]Manual=  keep spaces\r\n[LocalizedData/TriggerStrings.txt]Trigger/Name/ID=Init\r\n",
     imports: 0,
+    cancellations: 0,
+    unavailableLocale: "",
     buffered: "",
     lose: false,
     extra: false,
@@ -101,6 +103,7 @@ async function fixture(t: test.TestContext) {
     windows: async () => [w],
     command: async (_w, op, args = {}) => {
       if (op === 51) {
+        if (dialog) throw Error("LIVE_COMPONENT_DIALOG_BUSY");
         id = args.unit!;
         mode = args.field!;
         if (mode === "locale.import") {
@@ -139,6 +142,7 @@ async function fixture(t: test.TestContext) {
                 ],
         };
       if (op === 59) {
+        if (args.field === state.unavailableLocale) throw Error("LIVE_LOCALE_OPTIONS_INVALID");
         locale = args.field!;
         return { optionsSet: true };
       }
@@ -163,9 +167,15 @@ async function fixture(t: test.TestContext) {
           await fs.writeFile(file, state.source, { flag: "wx" });
           transfers.add(file);
         }
+        dialog = "";
         return { submitted: true };
       }
-      if (op === 54) return { cancelRequested: true };
+      if (op === 54) {
+        assert.equal(args.expected, "fresh");
+        dialog = "";
+        state.cancellations++;
+        return { cancelRequested: true };
+      }
       throw Error("Unexpected native operation " + op);
     },
   };
@@ -350,4 +360,14 @@ test("unsupported linked files and locale changes refuse before native import", 
     /LOCALE_SCOPE_MISMATCH/,
   );
   assert.equal(f.state.imports, 0);
+});
+
+test("a rejected locale choice closes its unchanged export dialog", async (t) => {
+  const f = await fixture(t);
+  f.state.unavailableLocale = "ruRU";
+  await assert.rejects(f.live.read({ ...f.target, locale: "ruRU" }), /LIVE_LOCALE_OPTIONS_INVALID/);
+  assert.equal(f.state.cancellations, 1);
+  assert.equal(f.state.imports, 0);
+  const current = await f.live.read(f.target);
+  assert.equal(current.values[0].value, "Before");
 });
