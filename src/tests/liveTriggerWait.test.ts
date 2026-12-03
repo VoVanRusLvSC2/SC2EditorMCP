@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { compileAuthorScript } from "../app/authoringScript.js";
 import {
   configureLiveWait,
   configureLivePeriodic,
@@ -203,6 +204,12 @@ test("native usage accepts an exact declaration path and bounded page offsets", 
   assert.equal(triggerUsageSchema.parse(target).offset, 0);
   assert.equal(triggerUsageSchema.safeParse({ ...target, expectedTreeHash: "stale" }).success, false);
   assert.equal(triggerUsageSchema.safeParse({ ...target, offset: -1 }).success, false);
+  const [lookup] = compileAuthorScript(
+    "live trigger.usage archive=Current.SC2Map windowId=123 path=MAIN/Check member.view=local member.name=Budget member.expectedDetailHash=42",
+    "stage",
+  );
+  const member = triggerUsageSchema.parse(lookup.args);
+  assert.deepEqual(member.member, { view: "local", name: "Budget", expectedDetailHash: "42" });
 });
 
 test("native hint write requires a fresh fingerprint and a bounded single line", () => {

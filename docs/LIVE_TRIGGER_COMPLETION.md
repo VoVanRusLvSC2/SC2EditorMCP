@@ -27,6 +27,16 @@ complete the goal.
    native Clear command on an unused leaf. The 98745 test refused removal of
    a function with a caller and grouped an unused variable's removal with a
    Wait insertion. Script and implicit references still require review.
+   The same native usage list accepts a member's exact owner, view and name.
+   It reported both the Return and the caller of the test function's Input
+   parameter and zero uses for the test local, preset value and record field.
+   `live.trigger.member_delete` uses the scoped list before issuing Clear.
+   The test refused removal of the used Input parameter.
+   One Ctrl+Z and one Ctrl+Y verified five native entries for removing an
+   unused local, parameter, preset value and record field and adding a Wait.
+   Both shortcuts preserved Input, its caller and the archive bytes.
+   A separate original same-file Save removed the four exact declaration IDs
+   from the archived trigger graph and preserved all four archived Data files.
 2. **Existing graphs:** read and edit events, conditions and nested actions in
    existing systems. Preserve unrelated branches and manual changes. Existing
    nested binding/edit/move operations are implemented. A complete declarative

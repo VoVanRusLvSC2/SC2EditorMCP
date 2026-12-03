@@ -51,7 +51,7 @@ Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point
 `set_wait`, `set_periodic`, `append_action`, `append_event`, `append_condition`,
 `edit`, `move`, `declaration_set`, `declaration_rename`, `declaration_delete`,
 `new_declaration`, `state_set`,
-`member_create`, `hint_set`, `grammar_set` and `custom_script_set`. Their original schemas, limits and native refusal conditions
+`member_create`, `member_delete`, `hint_set`, `grammar_set` and `custom_script_set`. Their original schemas, limits and native refusal conditions
 still apply. A patch accepts 1–64 steps and watches up to 16 owner graphs, with
 8192 nodes per tree and 32768 watched nodes overall.
 
@@ -80,6 +80,15 @@ clearing a leaf in the document tree. A reported caller yields `in_use` with
 its details. A confirmed removal retains `needs_validation` for references
 outside the original use list and for original compilation.
 
+For a local, parameter, preset value or record field, use `member_delete` with
+the owner's path, native kind and exact member name. The patch supplies the
+fresh root and member fingerprints. `live.trigger.usage` can read that same
+scope with `member.view` and `member.name`.
+
+```text
+member_delete path=FUNCTIONS/Reward kind=local name=Offset
+```
+
 `live.trigger.state` reads the original Enabled and Initially On flags.
 `live.trigger.state_set` changes one flag through the original Trigger Editor
 menu. Supply its `stateFingerprint` as `expectedStateHash` when calling it
@@ -87,6 +96,8 @@ directly. A patch line can use `state_set field=initially_on value=false` or
 `state_set field=enabled value=false`. The change retains `needs_validation`.
 
 Default parameters and signature/type/shape changes retain `needs_validation`.
+On 98745, New Function starts with the Editor's Boolean return type. Supply a
+Return value or choose the intended return type before native Save.
 The script can finish its related planned changes, but it will not automatically
 Save while any such validation remains. Original provider validation, reference
 review, compilation and gameplay remain separate. Verified literal edits and
@@ -128,7 +139,7 @@ Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `set_wait`, `set_periodic`,
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
-`member_create` for locals, parameters, preset values and record fields,
+`member_create` and `member_delete` for locals, parameters, preset values and record fields,
 `declaration_set` for global and local variable initializers, types, Array flags,
 dimension counts and sizes, plus global Constant and subtype, native parameter
 options and defaults, and function return types, `declaration_rename`,

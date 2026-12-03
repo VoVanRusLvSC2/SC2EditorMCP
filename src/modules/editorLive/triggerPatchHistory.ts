@@ -260,6 +260,21 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
       receipt.nativeDeclarationVerified === true && receipt.nativeUseCount === 0 && receipt.path === step.args.path &&
       before.root.length === after.root.length + 1)
     return [{ label: "Remove Elements", graph: after }];
+  if (step.command === "member_delete" && receipt.status === "needs_validation" &&
+      receipt.nativeDeclarationVerified === true && receipt.nativeUseCount === 0 && receipt.path === step.args.path &&
+      receipt.kind === step.args.kind && receipt.name === step.args.name) {
+    const pane = triggerMemberPanes[step.args.kind as keyof typeof triggerMemberPanes];
+    const previous = before.bodies.find(body => body.path === step.args.path);
+    const current = after.bodies.find(body => body.path === step.args.path);
+    const matching = (body: typeof previous) => {
+      const group = body?.items.findIndex(row => row.depth === 1 && row.text === pane?.group) ?? -1;
+      return group >= 0 ? body!.items.filter(row => row.parent === group && row.text === receipt.nativeLabel).length : 0;
+    };
+    if (!previous || !current || current.items.length !== previous.items.length - 1 ||
+        matching(previous) !== 1 || matching(current) !== 0)
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_MEMBER_REMOVAL_UNCONFIRMED");
+    return [{ label: "Remove Elements", graph: after }];
+  }
   if (step.command === "declaration_rename" && receipt.nativeRenameVerified === true && receipt.topologyPreserved === true)
     return [{ label: "Modify Elements", graph: after }];
   if (step.command === "new_declaration" && receipt.nativeTreeVerified === true) {

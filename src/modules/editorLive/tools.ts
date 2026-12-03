@@ -3,7 +3,7 @@ import { CallToolResultSchema } from "@modelcontextprotocol/core";
 import * as z from "zod/v4";
 import type { EditorLiveWorkspace } from "./workspace.js";
 import { registerMemoryTools } from "./memoryTools.js";
-import { triggerMemberCreateSchema, triggerMemberListSchema, triggerMemberVerifySchema } from "./triggerMembers.js";
+import { triggerMemberCreateSchema, triggerMemberDeleteSchema, triggerMemberListSchema, triggerMemberVerifySchema } from "./triggerMembers.js";
 import { triggerPatchSchema, triggerPatchRecoverSchema } from "./triggerPatch.js";
 import { triggerPatchHistorySchema } from "./triggerPatchHistory.js";
 import {
@@ -166,7 +166,7 @@ export function registerEditorLiveTools(
     "live.trigger.usage",
     {
       description:
-        "Read the original Trigger Editor View Usage list for an exact path in the current document. Pass expectedTreeHash from live.trigger.tree if you have it. Returns the native State filter, table columns, total and nextOffset. The tool opens and closes its own usage window. Rows report uses displayed by the Editor for that filter. Opening the window can release a previously armed patch shortcut.",
+        "Read the original Trigger Editor View Usage list for an exact path in the current document. For a local, parameter, preset value or record field, pass the owning path and member.view plus member.name. Accepts expectedTreeHash from live.trigger.tree and member.expectedDetailHash from live.trigger.member_list. Returns the native State, table columns, total and nextOffset. The tool opens and closes its own usage window. Opening it can release an armed patch shortcut.",
       inputSchema: triggerUsageSchema,
       annotations: { readOnlyHint: true },
     },
@@ -400,6 +400,14 @@ export function registerEditorLiveTools(
       inputSchema: triggerMemberCreateSchema,
     },
     async (a) => result(await live.triggers.memberCreate(a)),
+  );
+  server.registerTool(
+    "live.trigger.member_delete",
+    {
+      description: "Remove a local, parameter, preset value or record field by exact owner path, kind and name. Pass fresh expectedTreeHash and expectedDetailHash. Uses the original Clear command after verifying an empty native View Usage list with State All. Returns in_use for a reported use. A verified removal needs validation for generated or script references before Save.",
+      inputSchema: triggerMemberDeleteSchema,
+    },
+    async (a) => result(await live.triggers.memberDelete(a)),
   );
   server.registerTool(
     "live.trigger.member_verify",

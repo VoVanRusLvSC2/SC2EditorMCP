@@ -19,9 +19,12 @@ import { editLiteralNumber } from "./triggerNumber.js";
 import { editParameterBinding, triggerStringMatches, triggerStringValue } from "./triggerBinding.js";
 import {
   createTriggerMember,
+  expectedMemberRemoval,
+  selectMemberGroup,
   listTriggerMembers,
   verifyTriggerMember,
   triggerMemberCreateSchema,
+  triggerMemberDeleteSchema,
   triggerMemberListSchema,
   triggerMemberVerifySchema,
 } from "./triggerMembers.js";
@@ -124,10 +127,15 @@ export const triggerUsageSchema = triggerTargetSchema
   .extend({
     path: triggerRenameSchema.shape.path,
     expectedTreeHash: triggerTreeSchema.shape.expectedFingerprint,
+    member: z.object({
+      view: triggerMemberListSchema.shape.kind,
+      name: triggerDeclarationSchema.shape.member.unwrap(),
+      expectedDetailHash: triggerTreeSchema.shape.expectedFingerprint,
+    }).strict().optional(),
     offset: z.number().int().min(0).max(200000).default(0),
   })
   .strict();
-export const triggerDeclarationDeleteSchema = triggerUsageSchema.omit({ offset: true }).extend({
+export const triggerDeclarationDeleteSchema = triggerUsageSchema.omit({ offset: true, member: true }).extend({
   expectedTreeHash: triggerTreeSchema.shape.expectedFingerprint.unwrap(),
 }).strict();
 const usageTable = z.object({
@@ -1367,18 +1375,34 @@ export class LiveTriggers {
 
   private async nativeUsage(context: DeclarationContext, args: z.output<typeof triggerUsageSchema>, leafOnly = false, historyToken?: string) {
     const { window } = context;
-    const before = await this.fullTree(window);
-    if (args.expectedTreeHash && args.expectedTreeHash !== before.fingerprint)
-      throw Error("LIVE_TRIGGER_TREE_CHANGED");
-    const element = declarationPath(before.items, args.path);
-    if (leafOnly && (element.parent === "0" || before.items.some((row) => row.parent === element.handle)))
-      throw Error("LIVE_TRIGGER_DECLARATION_DELETE_LEAF_REQUIRED");
-    await context.guardArchive();
-    z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
-      unit: "28", field: element.handle, expected: before.fingerprint,
-    }));
+    const select = async (checkExpected: boolean) => {
+      const panel = args.member && await selectMemberGroup(context, { ...args, kind: args.member.view });
+      const root = panel?.left ?? await this.fullTree(context.window);
+      if (checkExpected && args.expectedTreeHash && args.expectedTreeHash !== root.fingerprint)
+        throw Error("LIVE_TRIGGER_TREE_CHANGED");
+      const owner = panel?.owner ?? declarationPath(root.items, args.path);
+      const tree = panel?.detail ?? root;
+      if (checkExpected && args.member?.expectedDetailHash && args.member.expectedDetailHash !== tree.fingerprint)
+        throw Error("LIVE_TRIGGER_MEMBER_DETAIL_CHANGED");
+      const matches = panel ? tree.items.filter(row => row.parent === panel.group.handle &&
+        declarationName(row.text) === args.member?.name) : [owner];
+      if (matches.length !== 1) throw Error("LIVE_TRIGGER_DECLARATION_MEMBER_NOT_UNIQUE_OR_MISSING");
+      const item = matches[0];
+      if (leafOnly && (item.parent === "0" || tree.items.some((row) => row.parent === item.handle)))
+        throw Error("LIVE_TRIGGER_DECLARATION_DELETE_LEAF_REQUIRED");
+      await context.guardArchive();
+      z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(context.window, 55, {
+        unit: String(tree.id), field: item.handle, expected: tree.fingerprint,
+      }));
+      return { root, owner, tree, item };
+    };
+    const before = await select(true);
+    const identity = args.member ? {
+      field: "trigger_member_usage", unit: `${before.owner.handle}:${before.item.handle}:${before.tree.id}`,
+      expected: `${before.root.fingerprint}:${before.tree.fingerprint}`,
+    } : { field: "trigger_usage", unit: before.item.handle, expected: before.tree.fingerprint };
     const native = nativeTriggerUsage.parse(await this.desktop.command(window, 50, {
-      field: "trigger_usage", unit: element.handle, expected: before.fingerprint, value: String(args.offset),
+      ...identity, value: String(args.offset),
       ...(historyToken && { token: historyToken }),
     }));
     let closed = false;
@@ -1390,30 +1414,68 @@ export class LiveTriggers {
       await this.pause(100);
     }
     if (!closed) throw Error("LIVE_TRIGGER_USAGE_CLOSE_UNCONFIRMED");
-    const name = declarationName(element.text);
+    const name = declarationName(before.item.text);
+    const identityRow = native.selection.rows[0];
+    const nativeKind = args.member && { local: "Variable", parameter: "Parameter", preset_value: "Preset Value", record_field: "Variable" }[args.member.view];
+    const identified = nativeKind
+      ? native.selection.headers[1] === "Name" && identityRow?.[0] === nativeKind &&
+        (identityRow[1] === name || identityRow[1] === before.item.text)
+      : identityRow?.some(cell => cell === name || cell === before.item.text);
     if (native.selection.count !== 1 ||
-        !native.selection.rows[0]?.some((cell) => cell === name || cell === element.text) ||
+        !identified ||
         native.uses.rows.length !== Math.max(0, Math.min(16, native.uses.count - args.offset)))
       throw Error("LIVE_TRIGGER_USAGE_RESULTS_UNCONFIRMED");
-    const after = await this.fullTree(await context.currentWindow());
-    if (JSON.stringify(structuralTree(before.items)) !== JSON.stringify(structuralTree(after.items)))
+    context.window = await context.currentWindow();
+    const after = await select(false);
+    if (JSON.stringify(structuralTree(before.root.items)) !== JSON.stringify(structuralTree(after.root.items)))
       throw Error("LIVE_TRIGGER_USAGE_ROOT_GRAPH_CHANGED");
-    const current = declarationPath(after.items, args.path);
-    z.object({ selectionRequested: z.literal(true) }).parse(await this.desktop.command(window, 55, {
-      unit: "28", field: current.handle, expected: after.fingerprint,
-    }));
+    if (args.member && JSON.stringify(structuralTree(before.tree.items)) !== JSON.stringify(structuralTree(after.tree.items)))
+      throw Error("LIVE_TRIGGER_USAGE_MEMBER_GRAPH_CHANGED");
     await context.guardArchive();
     const next = args.offset + native.uses.rows.length;
-    return { tree: after, item: current, receipt: {
+    return { ...after, receipt: {
       path: args.path, element: native.selection, state: native.state,
+      ...(args.member && { member: args.member.name, view: args.member.view, detailFingerprint: after.tree.fingerprint }),
       headers: native.uses.headers, rows: native.uses.rows, total: native.uses.count,
       offset: args.offset, nextOffset: next < native.uses.count ? next : null,
-      treeFingerprint: after.fingerprint, mapMutation: native.mapMutation,
+      treeFingerprint: after.root.fingerprint, mapMutation: native.mapMutation,
     } };
   }
   usage(input: z.input<typeof triggerUsageSchema>, historyToken?: string) {
     const args = triggerUsageSchema.parse(input);
     return this.declarationOperation(args, async (context) => (await this.nativeUsage(context, args, false, historyToken)).receipt);
+  }
+  memberDelete(input: z.input<typeof triggerMemberDeleteSchema>) {
+    const args = triggerMemberDeleteSchema.parse(input);
+    return this.declarationOperation(args, async (context) => {
+      const { root, owner, tree, item, receipt: usage } = await this.nativeUsage(context, {
+        ...args, offset: 0, member: { view: args.kind, name: args.name, expectedDetailHash: args.expectedDetailHash },
+      }, true);
+      const base = { path: args.path, kind: args.kind, name: args.name, saved: false, retryMutation: false, copiesCreated: 0, reopensMap: false };
+      if (usage.state !== "All") throw Error("LIVE_TRIGGER_DECLARATION_DELETE_USAGE_FILTER_UNCONFIRMED");
+      if (usage.total) return { ...base, status: "in_use", usage, mapMutation: false };
+      const expected = expectedMemberRemoval(tree.items, item, args.kind);
+      const window = await context.currentWindow();
+      await context.guardArchive();
+      try {
+        z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(window, 69, {
+          field: "trigger_member_delete", unit: `${owner.handle}:${item.handle}:${tree.id}`,
+          expected: `${root.fingerprint}:${tree.fingerprint}`,
+        }));
+        context.window = await context.currentWindow();
+        const after = await selectMemberGroup(context, args);
+        await context.guardArchive();
+        const verified = JSON.stringify(expected) === JSON.stringify(structuralTree(after.detail.items)) &&
+          JSON.stringify(structuralTree(root.items)) === JSON.stringify(structuralTree(after.left.items));
+        return { ...base, status: verified ? "needs_validation" : "verification_failed",
+          nativeDeclarationVerified: verified, dependentReferencesUnverified: true, nativeUseCount: usage.total,
+          nativeLabel: item.text, detailFingerprint: after.detail.fingerprint, treeFingerprint: after.left.fingerprint,
+        };
+      } catch (error) {
+        return { ...base, status: "unknown", error: String(error),
+          recovery: "Inspect the same native member group and any original confirmation dialog before retrying." };
+      }
+    });
   }
   declarationDelete(input: z.input<typeof triggerDeclarationDeleteSchema>) {
     const args = triggerDeclarationDeleteSchema.parse(input);

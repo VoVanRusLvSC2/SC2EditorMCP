@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { PendingComponent } from "./pendingComponent.js";
 import { readTriggerTreePages } from "./triggerTreePages.js";
-import { structuralTree, verifyTriggerInsertion } from "./triggerPaths.js";
-import { declarationPath, triggerMemberPanes as panes, type DeclarationContext } from "./triggerDeclaration.js";
+import { structuralTree, verifyTriggerInsertion, type TriggerTreeItem } from "./triggerPaths.js";
+import { declarationPath, triggerDeclarationSchema, triggerMemberPanes as panes, type DeclarationContext } from "./triggerDeclaration.js";
 import { liveFileDigest } from "./identity.js";
 
 const target = z.object({
@@ -32,6 +32,10 @@ export const triggerMemberCreateSchema = triggerMemberListSchema
     expectedDetailHash: z.string().regex(/^\d+$/),
   })
   .strict();
+export const triggerMemberDeleteSchema = triggerMemberCreateSchema.extend({
+  name: triggerDeclarationSchema.shape.member.unwrap(),
+  expectedTreeHash: z.string().regex(/^\d+$/),
+}).strict();
 export const triggerMemberVerifySchema = target.extend({ pendingId: z.string().uuid() }).strict();
 const tree = z.object({
   id: z.number().int(),
@@ -98,6 +102,19 @@ export function verifyMemberInsertion(
   before: z.infer<typeof tree>, after: z.infer<typeof tree>, group: string, kind: MemberKind, name: string,
 ) {
   return insertedMember(before, after, group, kind, name) !== undefined;
+}
+
+export function expectedMemberRemoval(items: readonly TriggerTreeItem[], member: TriggerTreeItem, kind: MemberKind) {
+  const retained = items.filter(row => row.handle !== member.handle);
+  if (kind !== "parameter") return structuralTree(retained);
+  const group = items.find(row => row.handle === member.parent);
+  const owner = items.find(row => row.handle === group?.parent);
+  if (!owner) throw Error("LIVE_TRIGGER_MEMBER_GROUP_REQUIRED");
+  const before = items.filter(row => row.parent === member.parent).map(row => nameOf(row.text));
+  const after = retained.filter(row => row.parent === member.parent).map(row => nameOf(row.text));
+  const prefix = `Grammar Text: ${owner.text}(`;
+  return structuralTree(retained.map(row => row.parent === owner.handle && row.text === prefix + before.join(",") + ")"
+    ? { ...row, text: prefix + after.join(",") + ")" } : row));
 }
 
 async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema>) {
@@ -193,7 +210,7 @@ async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema
 }
 
 /** One original New command with a shared recovery record, including lost acknowledgements. */
-async function selectMemberGroup(c: DeclarationContext, a: z.infer<typeof triggerMemberListSchema>) {
+export async function selectMemberGroup(c: DeclarationContext, a: z.infer<typeof triggerMemberListSchema>) {
   await c.guardArchive();
   await c.desktop.command(c.window, 69, { field: "preflight" });
   const left = await readTriggerTreePages(c.desktop, c.window, 28),

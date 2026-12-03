@@ -677,7 +677,8 @@ static void Execute(LiveDataRequest *b, HWND root) {
                                                  field == L"dimensions" || field == L"size" ||
                                                  field == L"default_enabled" || field == L"trigger_state_set" || field == L"trigger_hint_set" ||
                                                  field == L"trigger_grammar_mode" || field == L"trigger_grammar_text" ||
-                                                 field == L"trigger_script_set" || field == L"trigger_script_mode")))))
+                                                 field == L"trigger_script_set" || field == L"trigger_script_mode" ||
+                                                 field == L"trigger_member_delete")))))
       ModuleInspectExecute(b, root);
     else if (!terrain)
       Fail(b, L"LIVE_MODULE_BUILD_OPERATION_UNSUPPORTED");

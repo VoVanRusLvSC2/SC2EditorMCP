@@ -110,17 +110,43 @@ static std::vector<HWND> TriggerUsageWindows() {
         Text(hwnd) == L"Trigger Usage - StarCraft II Editor") windows.push_back(hwnd);
   return windows;
 }
+static HWND TriggerMemberTarget(const LiveDataRequest *request, HWND root) {
+  HWND left = Control(root, 28, L"SysTreeView32"), pane = GetFocus();
+  const auto paneId = pane ? GetDlgCtrlID(pane) : 0;
+  if (!left || !pane || (paneId != 134 && paneId != 154 && paneId != 234 && paneId != 274) ||
+      Control(root, paneId, L"SysTreeView32") != pane || !IsWindowVisible(pane) ||
+      !TriggerGraphSingleSelection(pane)) return nullptr;
+  const auto owner = SendMessageW(left, TVM_GETNEXTITEM, TVGN_CARET, 0),
+             member = SendMessageW(pane, TVM_GETNEXTITEM, TVGN_CARET, 0);
+  if (!owner || !member || std::to_wstring(static_cast<uintptr_t>(owner)) + L":" +
+      std::to_wstring(static_cast<uintptr_t>(member)) + L":" + std::to_wstring(paneId) != request->unit)
+    return nullptr;
+  const auto leftGraph = ModuleTree(left), detail = ModuleTree(pane);
+  if (leftGraph.hash.empty() || detail.hash.empty() || leftGraph.hash + L":" + detail.hash != request->expected)
+    return nullptr;
+  const auto rows = TriggerGraphRows(pane);
+  const auto selected = std::find_if(rows.begin(), rows.end(), [&](const TriggerGraphRow& row) {
+    return reinterpret_cast<uintptr_t>(row.handle) == static_cast<uintptr_t>(member);
+  });
+  if (selected == rows.end() || selected->depth != 2 || selected->parent < 0) return nullptr;
+  const auto& group = rows[selected->parent].text;
+  const bool memberGroup = paneId == 234 ? group == L"Values" : paneId == 274 ? group == L"Variables" :
+                           group == L"Local Variables" || group == L"Parameters";
+  return memberGroup ? pane : nullptr;
+}
 static void TriggerUsageRead(LiveDataRequest *request, HWND root) {
   wchar_t *end = nullptr;
   const auto offset = wcstol(request->value, &end, 10);
   HWND tree = Control(root, 28, L"SysTreeView32");
-  const auto before = tree ? ModuleTree(tree) : ModuleTreeView{};
-  const auto selected = tree ? SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0) : 0;
+  const bool member = std::wstring(request->field) == L"trigger_member_usage";
+  const auto before = tree && !member ? ModuleTree(tree) : ModuleTreeView{};
+  const auto selected = tree && !member ? SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0) : 0;
+  const bool guarded = member ? TriggerMemberTarget(request, root) != nullptr :
+      selected && !before.hash.empty() && before.hash == request->expected &&
+      std::to_wstring(static_cast<uintptr_t>(selected)) == request->unit &&
+      TriggerGraphSingleSelection(tree) && GetFocus() == tree;
   if (Text(root).rfind(L"Triggers - [", 0) != 0 || TriggerPendingUserInput(root) ||
-      !request->value[0] || !end || *end || offset < 0 || offset > 200000 ||
-      before.hash.empty() || before.hash != request->expected || !selected ||
-      std::to_wstring(static_cast<uintptr_t>(selected)) != request->unit ||
-      !TriggerGraphSingleSelection(tree) || GetFocus() != tree) {
+      !request->value[0] || !end || *end || offset < 0 || offset > 200000 || !guarded) {
     Fail(request, L"LIVE_TRIGGER_USAGE_SELECTION_CHANGED"); return;
   }
   if (!TriggerUsageWindows().empty()) { Fail(request, L"LIVE_TRIGGER_USAGE_WINDOW_ALREADY_OPEN"); return; }
@@ -371,11 +397,21 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     TriggerDefinitionText(b, root);
     return;
   }
+  if (b->operation == 69 && field == L"trigger_member_delete") {
+    HWND pane = TriggerMemberTarget(b, root);
+    auto selected = pane ? SendMessageW(pane, TVM_GETNEXTITEM, TVGN_CARET, 0) : 0;
+    if (!selected || Text(root).rfind(L"Triggers - [", 0) != 0 || TriggerPendingUserInput(root) ||
+        SendMessageW(pane, TVM_GETNEXTITEM, TVGN_CHILD, selected) || !Invoke(root, L"Clear")) {
+      Fail(b, L"LIVE_TRIGGER_MEMBER_DELETE_UNAVAILABLE"); return;
+    }
+    Result(b, L"{\"submitted\":true,\"retryMutation\":false}");
+    return;
+  }
   if (b->operation == 69) {
     TriggerDeclarationExecute(b, root);
     return;
   }
-  if (b->operation == 50 && std::wstring(b->field) == L"trigger_usage") {
+  if (b->operation == 50 && (field == L"trigger_usage" || field == L"trigger_member_usage")) {
     TriggerUsageRead(b, root);
     return;
   }

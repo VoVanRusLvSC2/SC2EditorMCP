@@ -26,7 +26,7 @@ import {
   triggerDeclarationRenameSchema,
   triggerNewDeclarationSchema,
 } from "./triggerDeclaration.js";
-import { triggerMemberCreateSchema } from "./triggerMembers.js";
+import { triggerMemberCreateSchema, triggerMemberDeleteSchema } from "./triggerMembers.js";
 
 export const patchId = z.string().uuid();
 export const triggerPatchSchema = triggerTargetSchema
@@ -64,6 +64,7 @@ type Method =
   | "declarationDelete"
   | "newDeclaration"
   | "memberCreate"
+  | "memberDelete"
   | "hintSet"
   | "grammarSet"
   | "triggerStateSet"
@@ -170,6 +171,13 @@ export const commands: Record<string, Command> = {
     detail: true,
     owner: true,
   },
+  member_delete: {
+    schema: triggerMemberDeleteSchema,
+    method: "memberDelete",
+    detail: true,
+    tree: true,
+    owner: true,
+  },
 };
 export const stepSchema = z.object({
   command: z.enum(Object.keys(commands) as [string, ...string[]]),
@@ -207,7 +215,7 @@ export function supportsTriggerGroupHistory(step: Step) {
     step.command === "set_unit" || step.command === "set_point" || step.command === "set_game_link" ||
     step.command === "append_event" || step.command === "append_action" ||
     step.command === "new_declaration" ||
-    step.command === "member_create" ||
+    step.command === "member_create" || step.command === "member_delete" ||
     isGroupedDeclarationEdit(step) ||
     step.command === "declaration_rename" || step.command === "declaration_delete" ||
     step.command === "hint_set" || step.command === "grammar_set" || step.command === "custom_script_set" ||

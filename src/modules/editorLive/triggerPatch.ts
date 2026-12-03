@@ -212,8 +212,11 @@ export class LiveTriggerPatches {
       );
       args.expectedDeclarationHash = panel.declarationFingerprint;
     }
-    if (s.command === "member_create" && (args.kind === "preset_value" || args.kind === "record_field")) {
-      const members = await this.triggers.memberList({ ...target, path: String(args.path), kind: args.kind });
+    if (s.command === "member_delete" ||
+        (s.command === "member_create" && (args.kind === "preset_value" || args.kind === "record_field"))) {
+      const members = await this.triggers.memberList({
+        ...target, path: String(args.path), kind: args.kind as Parameters<LiveTriggers["memberList"]>[0]["kind"],
+      });
       args.expectedDetailHash = members.detailFingerprint;
     } else if (spec.detail || s.indexRef) {
       const body = await this.triggers.details({
