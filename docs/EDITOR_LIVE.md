@@ -118,8 +118,10 @@ to inspect or patch target X/Y, distance, pitch or yaw. The tool leaves the
 viewport in place. Set `includeOptics=true` to also inspect `fieldOfView`,
 `roll`, `farClip`, `nearClip`, `shadowClip`, `heightOffset`,
 `depthOfFieldAmount`, `focalDepth`, `falloffStart`, `falloffEnd`,
-`falloffStartNear`, `falloffEndNear`, `bokehFStop` and `bokehCoCDiameter`.
-These fields can also be supplied directly in a patch. An inverted clip range
+`falloffStartNear`, `falloffEndNear`, `bokehFStop`, `bokehCoCDiameter` and
+`depthOfFieldType`. These fields can also be supplied directly in a patch.
+`depthOfFieldType` uses the original DoF - Type field with the verified
+numeric values 0 and 1. An inverted clip range
 refuses before applying. Original Undo and Redo step through capture and edits
 separately. Save for exact archive history. The native dialog can round
 angles, as when a stored yaw of 179.9863 displays as 179.99.

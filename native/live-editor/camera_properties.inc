@@ -3,6 +3,7 @@
 struct CameraNumberField {
   int id;
   double minimum, maximum;
+  double stepsPerUnit = 2;
 };
 static constexpr CameraNumberField kCameraPoseFields[]{
     {536, 0, 256},       // Target - X
@@ -24,6 +25,7 @@ static constexpr CameraNumberField kCameraPoseFields[]{
     {506, 0, 256},       // Depth of Field - End (Near)
     {497, 0.5, 64},      // Bokeh - F Stop
     {494, 0, 64},        // Bokeh - CoC Diameter
+    {530, 0, 1, 1},      // DoF - Type
 };
 
 static HWND CurrentCameraList(HWND root) {
@@ -77,7 +79,7 @@ static bool ConfigureCameraPose(HWND dialog, const std::wstring &name, const std
   if (!CameraDialogName(dialog, name)) return false;
   constexpr int fields = ARRAYSIZE(kCameraPoseFields);
   const int count = 1 + static_cast<int>(std::count(value.begin(), value.end(), L'|'));
-  if (count != 5 && count != fields) return false;
+  if (count != 5 && count != fields - 1 && count != fields) return false;
   HWND edits[fields]{};
   HWND container = nullptr;
   double before[fields]{}, target[fields]{};
@@ -99,12 +101,12 @@ static bool ConfigureCameraPose(HWND dialog, const std::wstring &name, const std
     target[index] = wcstod(cursor, &end);
     if (!end || end == cursor || *end != (index == count - 1 ? 0 : L'|') || !std::isfinite(target[index])) return false;
     if (target[index] != before[index] && (target[index] < field.minimum || target[index] > field.maximum ||
-        std::floor(target[index] * 2) != target[index] * 2)) return false;
+        std::floor(target[index] * field.stepsPerUnit) != target[index] * field.stepsPerUnit)) return false;
     values[index].assign(cursor, static_cast<size_t>(end - cursor));
     cursor = end + 1;
   }
   constexpr int farClip = 7, nearClip = 8;
-  if (count == fields && (target[farClip] != before[farClip] || target[nearClip] != before[nearClip]) &&
+  if (count > nearClip && (target[farClip] != before[farClip] || target[nearClip] != before[nearClip]) &&
       target[nearClip] >= target[farClip]) return false;
   for (int index = 0; index < count; ++index) {
     const auto edit = edits[index];

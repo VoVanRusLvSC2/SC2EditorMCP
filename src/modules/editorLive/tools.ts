@@ -1087,7 +1087,7 @@ export function registerEditorLiveTools(
     inputSchema: documentMapCamerasSchema,
   }, async (a) => result(await live.document.mapCameras(a)));
   server.registerTool("live.placement.camera", {
-    description: "Read one uniquely named camera's original 98745 target x/y, distance, pitch and yaw. Set includeOptics=true to also read field of view, roll, clipping, target Z offset, depth-of-field values and Bokeh controls. Patch any supported field using the current archive SHA-256. Save separately for exact saved-revision history.",
+    description: "Read one uniquely named camera's original 98745 target x/y, distance, pitch and yaw. Set includeOptics=true to also read field of view, roll, clipping, target Z offset, depth-of-field values, DoF Type and Bokeh controls. Patch supported fields using the current archive SHA-256. depthOfFieldType accepts native values 0 or 1. Save separately for exact saved-revision history.",
     inputSchema: documentMapCameraSchema,
   }, async (a) => result(await live.document.mapCamera(a)));
   server.registerTool(

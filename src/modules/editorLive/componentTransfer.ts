@@ -65,12 +65,13 @@ const cameraFields = {
   fieldOfView: 488, roll: 492, farClip: 521, nearClip: 524, shadowClip: 527, heightOffset: 545,
   depthOfFieldAmount: 500, focalDepth: 509, falloffStart: 512, falloffEnd: 503,
   falloffStartNear: 515, falloffEndNear: 506, bokehFStop: 497, bokehCoCDiameter: 494,
+  depthOfFieldType: 530,
 } as const;
 const cameraPoseKeys = ["x", "y", "distance", "pitch", "yaw"] as const;
 const cameraOpticsKeys = [
   "fieldOfView", "roll", "farClip", "nearClip", "shadowClip", "heightOffset",
   "depthOfFieldAmount", "focalDepth", "falloffStart", "falloffEnd",
-  "falloffStartNear", "falloffEndNear", "bokehFStop", "bokehCoCDiameter",
+  "falloffStartNear", "falloffEndNear", "bokehFStop", "bokehCoCDiameter", "depthOfFieldType",
 ] as const;
 const cameraAllKeys = [...cameraPoseKeys, ...cameraOpticsKeys];
 const halfUnits = (min: number, max: number) => z.number().min(min).max(max).multipleOf(0.5);
@@ -84,6 +85,7 @@ export const liveCameraPosePatch = z.object({
   falloffStart: halfUnits(0, 256), falloffEnd: halfUnits(0, 256),
   falloffStartNear: halfUnits(0, 256), falloffEndNear: halfUnits(0, 256),
   bokehFStop: halfUnits(0.5, 64), bokehCoCDiameter: halfUnits(0, 64),
+  depthOfFieldType: z.union([z.literal(0), z.literal(1)]),
 }).strict().partial().refine(value => Object.values(value).some(item => item !== undefined), "Camera patch is empty");
 type CameraPosePatch = z.infer<typeof liveCameraPosePatch>;
 const cameraScene = z.object({

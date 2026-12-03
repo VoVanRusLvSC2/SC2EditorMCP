@@ -637,6 +637,14 @@ saved-revision Undo/Redo. Save changed only `Objects`, `Objects.version`
 and `DocumentHeader`. Its SHA-256 is
 `c0968b7aed5ae70e57beffa065c80f026c1b166f9b5b69f99772b8b76a960812`.
 
+A later native 98745 test changed `depthOfFieldType` from 0 to 1 and
+`focalDepth` from 14 to 17 in one Camera Properties edit. One original Undo
+restored both values and one original Redo reapplied them. Save kept the same
+camera ID and every neighboring object record. The saved camera contained
+`DoFType=1` and `FocalDepth=17`. Undo and Redo of the saved revision restored
+both exact archive hashes in the same editor frame. The final SHA-256 is
+`eb5936282385243faddba02ecdbafea9e84aba22c1bf67d7af6a58c5237f305d`.
+
 ### GUI trigger rename in the open Editor
 
 `DirectArcadeTriggerRename/CurrentTriggerReceipt.json` records native module
@@ -1121,7 +1129,7 @@ restart input. The original Editor and game receipts above are separate checks.
 
 | Priority | Missing direct operations | Completion test |
 | --- | --- | --- |
-| 1. Regions and placement | Extend camera depth-of-field mode and region bindings. Qualify 98745 native doodad duplication and Redo across profiles. | Read original properties, preserve neighboring object IDs, verify saved component diffs and capture the resulting original Editor view. |
+| 1. Regions and placement | Extend camera depth-of-field region operations. Qualify 98745 native doodad duplication and Redo across profiles. | Read original properties, preserve neighboring object IDs, verify saved component diffs and capture the resulting original Editor view. |
 | 2. Data | Extend verified first-entry creation beyond standard `CUnit` and `CEffectDamage`. Qualify additional XML anchors and Data types. Extend grouped edits to more XML dataspace combinations and dependency references created in the same group. Verify linked deletion and load dependency definitions for recipes that need inheritance and effective fields. | Read native effective values and inherited sources, verify exact changed catalogs and linked references after Save, then check the corresponding ability, behavior or visible Actor in the game. |
 | 3. GUI triggers | Extend verified native Comparison creation and integer editing to more condition forms, source bindings and declaration operations on 98745. Extend signature and ownership edits with verified caller migration. | Compare the original exported graph, prove that unrelated nodes and IDs survive, compile the exact saved revision, and exercise positive and negative gameplay outcomes. |
 | 4. Settings and presentation | Extend player attributes, lobby variants, lighting states and locales. Add replacement and removal of existing assets through the original Import module. | Verify native readback and saved byte changes, then check player slots and variants where applicable and compare named UI and asset captures. |
