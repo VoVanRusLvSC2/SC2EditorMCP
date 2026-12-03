@@ -17,7 +17,9 @@ const target = z.object({
   windowId: z.string().regex(/^\d+$/),
   path: z.string().min(1).max(2048),
 });
-const declarationView = z.enum(["variable", "return_type", "local", "parameter", "preset_value", "record_field"]);
+const declarationView = z.enum([
+  "variable", "return_type", "local", "parameter", "preset_type", "preset_value", "record_field",
+]);
 export const triggerMemberPanes = {
   local: { id: 134, group: "Local Variables" },
   parameter: { id: 134, group: "Parameters" },
@@ -36,6 +38,8 @@ export const triggerDeclarationSetSchema = triggerDeclarationSchema
     field: z.enum([
       "type",
       "subtype",
+      "base_type",
+      "script_value",
       "constant",
       "array",
       "dimensions",
@@ -54,7 +58,7 @@ export const triggerDeclarationSetSchema = triggerDeclarationSchema
   .superRefine((a, c) => {
     const fail = (message: string) => c.addIssue({ code: "custom", message });
     if (
-      (a.field === "type" || a.field === "subtype") &&
+      ["type", "subtype", "base_type"].includes(a.field) &&
       (!display.safeParse(a.value).success || !a.allowTypeReset)
     )
       fail("Type changes require an exact native type and allowTypeReset=true.");
@@ -65,8 +69,15 @@ export const triggerDeclarationSetSchema = triggerDeclarationSchema
       fail("Boolean value required.");
     if (a.field === "default_enabled" && a.view !== "parameter" && a.view !== "preset_value")
       fail("default_enabled belongs to parameter or preset value declarations.");
-    if (a.view === "preset_value" && a.field !== "default_enabled")
-      fail("Only the native default flag is available for preset values.");
+    if (a.view === "preset_type" && a.field !== "type" && a.field !== "base_type")
+      fail("Preset types accept their native Value Type and Base Type.");
+    if (a.field === "base_type" && a.view !== "preset_type")
+      fail("base_type belongs to a preset type declaration.");
+    if (a.view === "preset_value" && a.field !== "default_enabled" && a.field !== "script_value")
+      fail("Preset values accept their native default flag and Script Value.");
+    if (a.field === "script_value" &&
+        (a.view !== "preset_value" || !triggerStringValue.safeParse(String(a.value)).success))
+      fail("Script Value belongs to a preset value and takes one line.");
     if (a.field === "option" ? a.view !== "parameter" || !a.option : a.option !== undefined)
       fail("option requires parameter scope and an exact native option label.");
     if (["array", "dimensions", "size"].includes(a.field) && !a.allowShapeChange)
@@ -134,6 +145,8 @@ type Panel = z.infer<typeof nativePanel>;
 function modelFingerprint(panel: Panel) {
   const controls = panel.controls.map(({ tree, options, text, ...control }) => ({
     ...control,
+    // Script Value availability comes from the preset's mode in the owner tree.
+    ...(panel.kind === "preset_value" && control.id === 537 ? { enabled: undefined } : {}),
     // Native option lists and disabled combo captions can refresh when another declaration changes.
     text: control.type === "ComboBox" && !control.enabled ? "" : text,
     ...(tree ? { tree: { truncated: tree.truncated, items: structuralTree(tree.items) } } : {}),
@@ -177,7 +190,8 @@ async function select(
   view: z.infer<typeof triggerDeclarationSchema>["view"],
   member?: string,
 ) {
-  const memberPane = view === "variable" || view === "return_type" ? undefined : triggerMemberPanes[view];
+  const memberPane = view === "variable" || view === "return_type" || view === "preset_type"
+    ? undefined : triggerMemberPanes[view];
   if (!!memberPane !== (member !== undefined))
     throw Error("LIVE_TRIGGER_DECLARATION_MEMBER_SCOPE_REQUIRED");
   const tree = await readTriggerTreePages(c.desktop, c.window, 28),
@@ -191,19 +205,20 @@ async function select(
     field: item.handle,
     expected: tree.fingerprint,
   });
-  if (view === "return_type") {
-    const detail = await readTriggerTreePages(c.desktop, c.window, 154);
+  if (view === "return_type" || view === "preset_type") {
+    const detail = await readTriggerTreePages(c.desktop, c.window, view === "return_type" ? 154 : 234);
     const roots = detail.items.filter(
       (x) => x.parent === "0" && nameOf(x.text) === nameOf(item.text),
     );
-    const returns = detail.items.filter(
-      (x) =>
-        roots.length === 1 && x.parent === roots[0].handle && x.text.startsWith("Return Type:"),
+    const label = view === "return_type" ? "Return Type:" : "Value Type:";
+    const types = detail.items.filter(
+      (x) => roots.length === 1 && x.parent === roots[0].handle && x.text.startsWith(label),
     );
-    if (returns.length !== 1) throw Error("LIVE_TRIGGER_FUNCTION_RETURN_TYPE_UNAVAILABLE");
+    if (types.length !== 1) throw Error(view === "return_type"
+      ? "LIVE_TRIGGER_FUNCTION_RETURN_TYPE_UNAVAILABLE" : "LIVE_TRIGGER_PRESET_VALUE_TYPE_UNAVAILABLE");
     await c.desktop.command(c.window, 55, {
-      unit: "154",
-      field: returns[0].handle,
+      unit: String(detail.id),
+      field: types[0].handle,
       expected: detail.fingerprint,
     });
   }
@@ -258,9 +273,11 @@ function fieldControl(panel: Panel, field: string, dimension = 1) {
         ? 600
         : panel.kind === "parameter"
           ? 500
-          : 615;
+          : panel.kind === "preset_type" ? 734 : 615;
   const ids: Record<string, number> = {
     type: base,
+    base_type: panel.kind === "preset_type" ? 735 : 0,
+    script_value: panel.kind === "preset_value" ? 537 : 0,
     subtype: base + (panel.controls.some((x) => x.id === base && x.text === "- Game Link") ? 2 : 1),
     constant: base + 5,
     array: base + 6,
@@ -420,13 +437,14 @@ export async function setDeclaration(
   if (selected.panel.fingerprint !== a.expectedDeclarationHash)
     throw Error("LIVE_TRIGGER_DECLARATION_CHANGED");
   const control = fieldControl(selected.panel, a.field, a.dimension);
-  const desired = typeof a.value === "string" && a.field !== "initial" ? a.value.trim() : a.value;
+  const desired = typeof a.value === "string" && a.field !== "initial" && a.field !== "script_value"
+    ? a.value.trim() : a.value;
   if (!control.enabled) throw Error("LIVE_TRIGGER_DECLARATION_FIELD_DISABLED");
   if (control.type === "ComboBox" && !control.options?.includes(String(desired)))
     throw Error("LIVE_TRIGGER_DECLARATION_OPTION_NOT_FOUND");
   const mutating =
     a.field === "type" ||
-    a.field === "subtype" ||
+    a.field === "subtype" || a.field === "base_type" || a.field === "script_value" ||
     ["array", "dimensions", "size", "constant", "default_enabled", "option"].includes(a.field);
   const optionNodes =
     a.field === "option" && control.tree && !control.tree.truncated

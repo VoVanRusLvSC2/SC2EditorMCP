@@ -8,6 +8,10 @@ static TriggerDeclarationLayout TriggerDeclarationControls(HWND root) {
   if (IsWindowVisible(TriggerControlTree(root, 234)) && IsWindowVisible(preset) &&
       IsWindowVisible(defaultValue) && Clean(Text(defaultValue)) == L"Use As Default Value")
     return {L"preset_value", 536, 534, 540, 0, 234};
+  if (IsWindowVisible(TriggerControlTree(root, 234)) &&
+      IsWindowVisible(Control(root, 734, L"ComboBox")) &&
+      IsWindowVisible(Control(root, 735, L"ComboBox")))
+    return {L"preset_type", 734, 734, 737, 0, 234};
   TriggerDeclarationLayout result;
   for (const auto &candidate : std::vector<TriggerDeclarationLayout>{
         {L"variable", 320, 316, 345, 345}, {L"local", 600, 596, 625, 625},
@@ -54,7 +58,7 @@ static std::wstring TriggerDeclarationSnapshot(HWND root, bool json) {
               L",\"enabled\":" + std::wstring(enabled ? L"true" : L"false") + L",\"checked\":" + (checked ? L"true" : L"false");
     if (cls == L"Button") values += L",\"checkState\":" + std::to_wstring(checkState) + L",\"buttonStyle\":" + std::to_wstring(GetWindowLongW(h, GWL_STYLE) & BS_TYPEMASK);
     if (cls == L"SysTreeView32") values += L",\"tree\":" + nested.json;
-    if (cls == L"ComboBox") {
+    if (cls == L"ComboBox" && !(kind == L"preset_type" && id == 737)) {
       auto count = SendMessageW(h, CB_GETCOUNT, 0, 0);
       if (count < 0 || count > 256) return L"";
       values += L",\"options\":[";
@@ -79,6 +83,7 @@ static std::wstring TriggerDeclarationSnapshot(HWND root, bool json) {
     auto found = std::find_if(rows.begin(), rows.end(), [&](const TriggerGraphRow &r) { return r.handle == item; });
     if (found == rows.end()) return L"";
     if (kind == L"return_type") { if (found->text.rfind(L"Return Type:", 0) != 0) return L""; }
+    else if (kind == L"preset_type") { if (found->text.rfind(L"Value Type:", 0) != 0) return L""; }
     else {
       const auto group = kind == L"local" ? L"Local Variables" : kind == L"record_field" ? L"Variables"
                          : kind == L"preset_value" ? L"Values" : L"Parameters";
@@ -204,10 +209,12 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
     Result(b, L"{\"submitted\":true,\"retryMutation\":false}"); return;
   }
   const auto currentType = Text(Control(root, layout.type, L"ComboBox"));
-  int offset = field == L"type" ? 0 : field == L"subtype" ? (currentType == L"- Game Link" ? 2 : 1) : field == L"constant" ? 5
+  int offset = field == L"type" ? 0 : field == L"base_type" && std::wstring(layout.kind) == L"preset_type" ? 1
+              : field == L"subtype" ? (currentType == L"- Game Link" ? 2 : 1) : field == L"constant" ? 5
               : field == L"array" ? 6 : field == L"dimensions" ? 8 : field == L"size" ? 12
               : field == L"default_enabled" && std::wstring(layout.kind) == L"parameter" ? 31 : -1;
-  int id = presetValue ? (field == L"default_enabled" ? 538 : 0) : offset < 0 ? 0 : layout.type + offset;
+  int id = presetValue ? (field == L"default_enabled" ? 538 : field == L"script_value" ? 537 : 0)
+                       : offset < 0 ? 0 : layout.type + offset;
   HWND control = id ? GetDlgItem(GetParent(Control(root, layout.type, presetValue ? L"Edit" : L"ComboBox")), id) : nullptr;
   // Resolve through the bounded module rather than trusting a caller's HWND.
   if (!control || !IsWindowVisible(control) || !IsWindowEnabled(control)) {
@@ -238,6 +245,13 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
     // control state and notify its original handler exactly once.
     SendMessageW(control, BM_SETCHECK, desired, 0);
     PostMessageW(GetParent(control), WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(control));
+  } else if (cls == L"RichEdit20W" && field == L"script_value" && presetValue) {
+    if (std::any_of(requested.begin(), requested.end(), [](wchar_t c) { return c < 32 || c == 127; })) {
+      Fail(b, L"LIVE_TRIGGER_PRESET_SCRIPT_VALUE_INVALID"); return;
+    }
+    SendMessageW(control, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(requested.c_str()));
+    if (Text(control) != requested) { Fail(b, L"LIVE_TRIGGER_PRESET_SCRIPT_VALUE_UNCONFIRMED"); return; }
+    PostMessageW(GetParent(control), WM_COMMAND, MAKEWPARAM(id, EN_KILLFOCUS), reinterpret_cast<LPARAM>(control));
   } else if (cls == L"Edit" && field == L"size") {
     wchar_t *end = nullptr;
     long size = wcstol(requested.c_str(), &end, 10);

@@ -337,7 +337,7 @@ export function registerEditorLiveTools(
     "live.trigger.declaration",
     {
       description:
-        "Read a GUI declaration in the current document: view=variable for a global, return_type for a function, or local/parameter/preset_value/record_field with the member name and owning declaration path. Returns native choices, flags and declarationFingerprint. Exact labels or unique declaration names are accepted. Pending manual input is preserved; no Save/copy/reopen.",
+        "Read a GUI declaration in the current document: view=variable for a global, return_type for a function, preset_type for a preset's Value Type, or local/parameter/preset_value/record_field with the member name and owning declaration path. Returns native choices, flags and declarationFingerprint. Exact labels or unique declaration names are accepted. Pending manual input is preserved; no Save/copy/reopen.",
       inputSchema: triggerDeclarationSchema,
       annotations: { readOnlyHint: true },
     },
@@ -364,7 +364,7 @@ export function registerEditorLiveTools(
     "live.trigger.declaration_set",
     {
       description:
-        "Change an existing GUI declaration through original controls. Supply fresh expectedDeclarationHash, field/value and the declaration view. Local, parameter, preset_value and record_field also require member and its owner path. Type/subtype changes require allowTypeReset=true; array/dimensions/size require allowShapeChange=true. dimension=1..4 selects a native array bound. initial supports numeric, Boolean and single-line String values. default_enabled controls the native default for a parameter or preset value; field=option requires an exact native option label and Boolean value. Option readback does not certify generated reference semantics. Type/shape/constant/default flag edits return needs_validation: inspect uses and compile before Save. Unknown outcomes never replay; no Save/copy/reopen.",
+        "Change an existing GUI declaration through original controls. Supply fresh expectedDeclarationHash, field/value and the declaration view. Local, parameter, preset_value and record_field also require member and its owner path. Type, subtype and preset base_type changes require allowTypeReset=true. A preset type's native type can be Integer, Bit Flag or Custom Script. On a preset value with an enabled original Script Value control, script_value sets its single-line value. Array, dimensions and size edits require allowShapeChange=true. dimension=1..4 selects a native array bound. initial supports numeric, Boolean and single-line String values. default_enabled controls the native default for a parameter or preset value; field=option requires an exact native option label and Boolean value. Option readback does not certify generated reference semantics. Type/shape/constant/default flag edits return needs_validation: inspect uses and compile before Save. Unknown outcomes never replay; no Save/copy/reopen.",
       inputSchema: triggerDeclarationSetSchema,
     },
     async (a) => result(await live.triggers.declarationSet(a)),

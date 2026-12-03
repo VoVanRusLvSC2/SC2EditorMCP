@@ -27,7 +27,8 @@ export function verifyUnrelated(before: Graph, after: Graph, s: Step) {
   if (
     before.bodies.some((x) => x.path === s.args.path) &&
     !after.bodies.some((x) => x.path === s.args.path) &&
-    s.command !== "declaration_delete" && !(s.command === "declaration_rename" && s.args.view === "return_type")
+    s.command !== "declaration_delete" &&
+    !(s.command === "declaration_rename" && (s.args.view === "return_type" || s.args.view === "preset_type"))
   )
     throw Error("LIVE_TRIGGER_PATCH_OWNER_CHANGED");
   if (!signature) {

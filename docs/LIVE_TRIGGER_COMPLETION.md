@@ -128,6 +128,12 @@ complete the goal.
    default on the selected member, the record initializer 12 and bounds
    `[4][7]`, and the Real parameter's default 6.5. Galaxy generated a
    `fixed` function parameter and all four archived Data files were unchanged.
+   A separate patch switched a preset through Bit Flag and Custom Script,
+   selected the Base Type, set two Script Values and added a Wait. Both
+   shortcuts verified seven native entries. Repeating the current Script
+   Value added zero entries. Original Save retained the two values 37 and
+   -17 on their original preset value IDs, the Integer Base Type, the
+   Custom Script mode and all four archived Data files.
    A Real and Boolean initializer patch verified the native displays `7.0`
    and `True`. Already-current `0.0` and `False` contributed zero entries.
    Both shortcuts verified four entries in the same open map.

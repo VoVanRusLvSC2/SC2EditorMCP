@@ -122,7 +122,8 @@ internal static partial class LiveEditor {
       bool currentTrigger=operation==50||(w.title.StartsWith("Triggers - [")&&
           ((operation>=51&&operation<=55)||operation==58||operation==59||operation==64||(operation>=66&&operation<=68)||
            (operation==69&&(args[7]=="preflight"||args[7]=="read"||args[7]=="create"||args[7]=="type"||
-                            args[7]=="subtype"||args[7]=="constant"||args[7]=="option"||args[7]=="array"||
+                            args[7]=="subtype"||args[7]=="base_type"||args[7]=="script_value"||
+                            args[7]=="constant"||args[7]=="option"||args[7]=="array"||
                             args[7]=="dimensions"||args[7]=="size"||args[7]=="default_enabled"||
                             args[7]=="trigger_state_set"||TriggerTextWriteRequest(args)))));
       bool currentData=w.title.StartsWith("Data - [")&&(operation<=2||(operation>=40&&operation<=42)||operation==64||(operation>=91&&operation<=93));

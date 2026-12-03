@@ -241,7 +241,8 @@ export function isGroupedDeclarationEdit(step: Step) {
   return ((view === "variable" || view === "local" || view === "record_field") &&
       ["initial", "type", "array", "dimensions", "size"].includes(String(field))) ||
     (view === "variable" && (field === "constant" || field === "subtype")) ||
-    (view === "preset_value" && field === "default_enabled") ||
+    (view === "preset_value" && (field === "default_enabled" || field === "script_value")) ||
+    (view === "preset_type" && (field === "type" || field === "base_type")) ||
     (view === "parameter" && ["type", "initial", "option", "default_enabled"].includes(String(field))) ||
     (view === "return_type" && field === "type");
 }
@@ -262,7 +263,7 @@ export function supportsTriggerGroupHistory(step: Step) {
     (step.command === "bind" && step.args.type === undefined);
 }
 const owner = (s: Step) =>
-  commands[s.command].owner || ["local", "parameter", "return_type", "preset_value", "record_field"].includes(String(s.args.view));
+  commands[s.command].owner || ["local", "parameter", "return_type", "preset_type", "preset_value", "record_field"].includes(String(s.args.view));
 
 /** The existing compact lexer supplies quoting/scalars; every native schema is checked before mutation. */
 export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): {
@@ -353,7 +354,7 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
       ["trigger", "function", "action_definition", "condition_definition", "event_definition", "preset_type", "record"].includes(String(args.kind))
     )
       future.add(args.path + "/" + args.name);
-    if (command === "declaration_rename" && args.view === "return_type") {
+    if (command === "declaration_rename" && (args.view === "return_type" || args.view === "preset_type")) {
       const renamed = String(args.path).split("/").slice(0, -1).concat(String(args.name)).join("/");
       future.add(renamed);
       if (a.groupHistory) paths.add(renamed);

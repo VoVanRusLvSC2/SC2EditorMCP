@@ -55,7 +55,7 @@ function hasDeclaration(graph: Graph, variables: ReadonlySet<string>, scope: Dec
   if (view === "variable") return variables.has(path);
   const body = graph.bodies.find(item => item.path === path);
   if (!body) return false;
-  if (view === "return_type") return true;
+  if (view === "return_type" || view === "preset_type") return true;
   const group = body.items.findIndex(row => row.depth === 1 && row.text === triggerMemberPanes[view].group);
   return group >= 0 && body.items.some(row => row.parent === group && declarationName(row.text) === member);
 }

@@ -172,6 +172,19 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
     ["preset_value", "default_enabled"], ["record_field", "initial"], ["record_field", "type"],
     ["record_field", "array"], ["record_field", "dimensions"], ["record_field", "size"],
   ]);
+  const preset = compileTriggerPatch({ ...base, groupHistory: true, script: [
+    'declaration_set path=MAIN/Mode view=preset_type field=type value="Custom Script" allowTypeReset=true',
+    'declaration_set path=MAIN/Mode view=preset_type field=base_type value=Integer allowTypeReset=true',
+    "declaration_set path=MAIN/Mode view=preset_value member=Ready field=script_value value=-17",
+    "declaration_rename path=MAIN/Mode view=preset_type name=WaveMode",
+  ].join("\n") });
+  assert.deepEqual(preset.paths, ["MAIN/Mode", "MAIN/WaveMode"]);
+  assert.deepEqual(preset.future, ["MAIN/WaveMode"]);
+  assert.equal(preset.steps[2].args.value, -17);
+  assert.throws(() => compileTriggerPatch({ ...base, script:
+    'declaration_set path=MAIN/Mode view=preset_type field=base_type value=Integer' }));
+  assert.throws(() => compileTriggerPatch({ ...base, script:
+    'declaration_set path=MAIN/Count view=variable field=script_value value=37' }));
   const triggerState = compileTriggerPatch({ ...base, groupHistory: true,
     script: "state_set field=initially_on value=false\nstate_set field=enabled value=false" });
   assert.deepEqual(triggerState.paths, ["MAIN/Start"]);

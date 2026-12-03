@@ -144,8 +144,8 @@ single Paste Elements entry, `new_declaration` for supported root declaration ki
 `declaration_set` for global and local variables and record fields, including
 initializers, types, Array flags, dimension counts and sizes. It also covers
 global Constant and subtype, native parameter types, options and defaults,
-preset value default flags, and function return types. The other grouped edits
-include `declaration_rename`,
+preset Value Type and Base Type, preset defaults and Script Value, and function
+return types. The other grouped edits include `declaration_rename`,
 `declaration_delete`, `hint_set`, `grammar_set`,
 `custom_script_set`, `state_set`, and `bind` for presets,
 numeric, Boolean, String and localized Text literals, variables, parameters and function calls using
@@ -182,7 +182,14 @@ native history move. The document tree's variable caption may still
 display a cached value while the declaration panel already shows the restored
 value. The native preset default checkboxes are independent. To move the default
 from one member to another, clear the original flag and set the new one in the
-same patch.
+same patch. The Custom Script value type enables an explicit Script Value on
+each member. One group can include the type change and individual values.
+
+```text
+declaration_set path=MAIN/Mode view=preset_type field=type value="Custom Script" allowTypeReset=true
+declaration_set path=MAIN/Mode view=preset_value member=Ready field=script_value value=37
+```
+
 These commands can share one patch across multiple existing branches. A grouped function rename
 watches both its old and new paths. Once `groupedHistory.status`
 is `armed`, use Ctrl+Z in the Trigger Editor for the whole patch and Ctrl+Y to
