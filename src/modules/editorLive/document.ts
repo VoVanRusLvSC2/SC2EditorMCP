@@ -112,6 +112,9 @@ export const documentMapCameraSchema = cameraDocumentTarget.extend({
   includeOptics: z.boolean().optional(),
   patch: liveCameraPosePatch.optional(),
 }).strict().refine(value => !value.patch || !!value.expectedSha256, "Changing a camera requires the current archive SHA-256");
+export const documentLightingPresetsSchema = documentTargetSchema.extend({
+  offset: z.number().int().min(0).max(1024).default(0),
+}).strict();
 export const documentLightingAmbientSchema = documentTargetSchema.extend({
   archive: documentTargetSchema.shape.archive.refine(value => /\.SC2Map$/i.test(value), "Lighting requires the current map archive"),
   preset: z.string().regex(/^[A-Za-z0-9_]{1,63}$/),
@@ -386,6 +389,10 @@ export class LiveDocument {
         ? await savedMidnightRgb(scope.archive, args.preset) : undefined;
       return transfer.lightingAmbient(window, args.preset, args.time, scope.guardArchive, args.patch, savedRgb, args.includeMultipliers);
     });
+  }
+  async lightingPresets(input: z.input<typeof documentLightingPresetsSchema>) {
+    const args = documentLightingPresetsSchema.parse(input);
+    return this.componentEdit(args, (transfer, window) => transfer.lightingPresets(window, args.offset), true);
   }
   private async componentEdit<R extends { status: "applied" | "unchanged" | "inspected" | "stopped" | "unknown"; mapMutation?: boolean }>(
     args: Target & { expectedSha256?: string; patch?: unknown },

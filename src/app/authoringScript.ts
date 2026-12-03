@@ -60,7 +60,7 @@ export const authoringGuide = {
   liveCompilePolicy:
     "When a prepared same-file refresh changes GUI triggers, run live refresh.compile_begin sessionId=... once, then poll live refresh.compile_finish sessionId=... until prepared. Pending means observe the same job, never restart it. Finish adopts only the exact compiled snapshot; apply separately after the user requested saving. Unknown submission or adoption requires inspection, not replay. Reconnect loses this shortcut's in-memory job binding. Native compilation does not establish gameplay.",
   livePolicy:
-    "Full current-document authoring is the target; do not mark the live mode complete while component providers are missing. Use live document.status/save for native same-file Save. Existing Doodads/Units use live placement.prepare/inspect/duplicate/move. New palette types use live placement.catalog/create with a fresh scene snapshot, exact palette row/type/hash and explicit Unit owner; native footprint/grid snapping can fail exact coordinate verification. Inspect that same instance instead of recreating it. Data batches use live data.read/author with existing compact Data recipes, omitted file= and explicit apply=true; one current XML dataspace, pending XML and stale guards are preserved. Full XML is distinct from model/rendered proof. Scalar fields require the requested Unit's value-panel header, not just its selected row. Use live.trigger.create with trigger and/or definitions for a complete GUI system in a new library. Use live.trigger.patch for coordinated edits to existing GUI and individual Trigger tools for exact single edits. Use live.trigger.prepare/apply for staged library import; current layouts use live.ui.create/read/author. Localized Text uses live.text.read/author, then requested native Save and live.text.verify: its original exporter is cached until Save, and the shared pending guard must not be bypassed. New resource files use live.import.prepare/apply in the matching Import window under Assets/<folder>/ with no overwrites (16 files, 1 MiB each); requested native Save then live.import.verify confirms saved bytes. Direct Terrain and existing GUI-graph replacement remain unfinished. When same-file refresh is accepted, use live refresh.begin with mode=same_file_refresh and saveIfDirty=true only if the user requested saving; author through live.refresh.author/call, then apply once. Existing generators can prepare Terrain, GUI and linked components. live refresh.resource accepts one add/replace/remove with sessionId, action, path and source; live.refresh.resources accepts a grouped changes array. Refresh reloads the same path, resets native Undo and protects pending buffers; never substitute another map. Connectivity uses live.windows/capabilities without save or live.connect. A stale connection may need reconnecting. Checkpoint copies require explicit user selection. Never replay unknown native commits, replace an open archive with an offline writer, dismiss user dialogs or repurpose the hidden test DLL.",
+    "Full current-document authoring is the target; do not mark the live mode complete while component providers are missing. Use live document.status/save for native same-file Save. Existing Doodads/Units use live placement.prepare/inspect/duplicate/move. New palette types use live placement.catalog/create with a fresh scene snapshot, exact palette row/type/hash and explicit Unit owner; native footprint/grid snapping can fail exact coordinate verification. Inspect that same instance instead of recreating it. Data batches use live data.read/author with existing compact Data recipes, omitted file= and explicit apply=true; one current XML dataspace, pending XML and stale guards are preserved. Full XML is distinct from model/rendered proof. Scalar fields require the requested Unit's value-panel header, not just its selected row. Use live.trigger.create with trigger and/or definitions for a complete GUI system in a new library. Use live.trigger.patch for coordinated edits to existing GUI and individual Trigger tools for exact single edits. Use live.trigger.prepare/apply for staged library import; current layouts use live.ui.create/read/author. Localized Text uses live.text.read/author, then requested native Save and live.text.verify: its original exporter is cached until Save, and the shared pending guard must not be bypassed. New resource files use live.import.prepare/apply in the matching Import window under Assets/<folder>/ with no overwrites (16 files, 16 MiB each and 64 MiB total); requested native Save then live.import.verify confirms saved bytes. Direct Terrain and existing GUI-graph replacement remain unfinished. When same-file refresh is accepted, use live refresh.begin with mode=same_file_refresh and saveIfDirty=true only if the user requested saving; author through live.refresh.author/call, then apply once. Existing generators can prepare Terrain, GUI and linked components. live refresh.resource accepts one add/replace/remove with sessionId, action, path and source; live.refresh.resources accepts a grouped changes array. Refresh reloads the same path, resets native Undo and protects pending buffers; never substitute another map. Connectivity uses live.windows/capabilities without save or live.connect. A stale connection may need reconnecting. Checkpoint copies require explicit user selection. Never replay unknown native commits, replace an open archive with an offline writer, dismiss user dialogs or repurpose the hidden test DLL.",
   nativeEditorPolicy:
     "Optional pinned SC2NativeToolkit: editor.status reports connection without Editor startup; editor.check queues native load/Data, compile and save/reopen checks on a saved archive; editor.data.audit submits a full original effective-Data audit with separate native status/cancel and explicit coverage limits; editor.job polls compact results; editor.capture queues native images; editor.stop closes the owned hidden Editor. map.preview remains the fast ModKit renderer. Unknown diagnostics and native images do not certify gameplay.",
   testPolicy:
@@ -363,6 +363,7 @@ const directCommands = new Set([
   "live.settings.player",
   "live.settings.variants",
   "live.lighting.ambient",
+  "live.lighting.presets",
   "live.history",
   "live.undo",
   "live.redo",
@@ -762,6 +763,28 @@ function shorthand(
   if (name === "live.refresh.resource") {
     const sessionId = take(args, "sessionId");
     return { tool: "live.refresh.resources", args: { sessionId, changes: [args] } };
+  }
+  if (name === "cutscene.edit" || name === "cutscene.apply") {
+    const file = take(args, "file");
+    const operations = block === undefined ? take(args, "operations") : JSON.parse(block);
+    if (typeof file !== "string" || !Array.isArray(operations) || !operations.length || operations.length > 250 ||
+        (block !== undefined && args.operations !== undefined)) throw Error("AUTHOR_CUTSCENE_EDIT_ARGS");
+    return { tool: "cutscene.apply", args: { ...args, file, operations }, saveFile: file };
+  }
+  if (name === "cutscene.register" || name === "cutscene.register_document")
+    return { tool: "cutscene.register_document", args, saveFile: "ComponentList.SC2Components" };
+  if (name === "text.localized") {
+    const key = take(args, "key"), table = take(args, "table") ?? "GameStrings";
+    const values: unknown = block === undefined ? take(args, "values") : JSON.parse(block);
+    if (typeof key !== "string" || !key || typeof table !== "string" || !/^[A-Za-z][A-Za-z0-9_]*$/.test(table) ||
+        !values || typeof values !== "object" || Array.isArray(values) || Object.keys(args).length)
+      throw Error("AUTHOR_TEXT_LOCALIZED_ARGS");
+    const locales = Object.entries(values);
+    if (!locales.length || locales.length > 32 || locales.some(([locale, value]) => !/^[a-z]{2}[A-Z]{2}$/.test(locale) || typeof value !== "string"))
+      throw Error("AUTHOR_TEXT_LOCALIZED_VALUES");
+    const stringFiles = Object.fromEntries(locales.map(([locale]) => [locale, `${locale}.SC2Data/LocalizedData/${table}.txt`]));
+    return { tool: "text.apply", args: { stringFiles, operations: [{ op: "text.setLocalized", key, values }] },
+      saveFile: Object.values(stringFiles)[0] };
   }
   if (name === "ui.apply" || name === "data.apply")
     return { tool: name, args, saveFile: typeof args.file === "string" ? args.file : undefined };
@@ -1182,6 +1205,7 @@ function lifecycle(
         "live.placement.cameras",
         "live.placement.camera",
         "live.lighting.ambient",
+        "live.lighting.presets",
       ].includes(command.tool) && command.args.patch === undefined;
     if (
       command.tool.startsWith("live.") &&
@@ -1360,13 +1384,15 @@ function lifecycle(
   } else if (
     command.tool === "ai.apply" ||
     command.tool === "cutscene.compose" ||
-    command.tool === "cutscene.create"
+    command.tool === "cutscene.create" ||
+    command.tool === "cutscene.apply" ||
+    command.tool === "cutscene.register_document"
   ) {
     first.args = { ...first.args, dryRun: false, stage: true };
     if (mode === "save")
       save = {
         id: base + "_save",
-        tool: command.tool === "ai.apply" ? "modkit.save" : "cutscene.save",
+        tool: command.tool === "ai.apply" || command.tool === "cutscene.register_document" ? "modkit.save" : "cutscene.save",
         args: { file: command.saveFile ?? command.args.file },
       };
   } else if (command.tool === "ui.recipe_timer") {
@@ -1453,10 +1479,14 @@ export function compileAuthorScript(
       !name.startsWith("logic.") &&
       name !== "gui.script" &&
       name !== "live.refresh.author" &&
-      name !== "live.trigger.patch"
+      name !== "live.trigger.patch" &&
+      name !== "text.localized" &&
+      name !== "cutscene.edit" &&
+      name !== "cutscene.apply"
     )
       throw new Error("AUTHOR_BLOCK_ONLY_GALAXY_OR_REFRESH");
     const args = argumentsOf(tokens, name);
+    if (defaults?.textLocale && name === "text.localized") throw Error("AUTHOR_TEXT_LOCALE_SCOPE_MISMATCH");
     const sessionReference = args.sessionId;
     if (
       name.startsWith("live.refresh.") &&

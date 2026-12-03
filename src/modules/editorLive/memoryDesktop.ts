@@ -123,7 +123,8 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
         reject(Error("LIVE_MEMORY_BRIDGE_TIMEOUT_UNCERTAIN"));
       }, 45000);
       this.pending = { resolve, reject, timer, nullable: args[0] === "window",
-        ...(args[0] === "memory-command" && { command: { operation: Number(args[5]), field: args[7] } }) };
+        ...(args[0] === "memory-command" && { command: { operation: Number(args[5]), field: args[7] } }),
+        ...(args[0] === "open" && { command: { operation: 108, field: "archive_open" } }) };
       this.child!.stdin.write(JSON.stringify(args) + "\n", (error) => {
         if (error) {
           this.uncertain = true;

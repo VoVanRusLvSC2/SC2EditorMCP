@@ -30,6 +30,7 @@ const playerChoiceLabel = z.string().min(1).max(123).regex(/^[^|\x00-\x1f]+$/);
 export const livePlayerPatch = z.object({
   control: livePlayerControl.optional(), color: playerChoiceLabel.optional(),
   race: playerChoiceLabel.optional(), startLocation: playerChoiceLabel.optional(),
+  name: z.string().max(80).regex(/^[^|\x00-\x1f]*$/).optional(),
 }).strict().refine(value => Object.values(value).some(item => item !== undefined), "Player patch is empty");
 const lightingChannel = z.number().int().min(0).max(255);
 export const liveLightingRgb = z.tuple([lightingChannel, lightingChannel, lightingChannel]);
@@ -572,8 +573,10 @@ export class ComponentTransfer {
         if (choices?.filter(item => item === label).length !== 1) throw Error(`LIVE_SETTINGS_PLAYER_CHOICE_UNAVAILABLE: ${key}`);
         return label;
       });
-      if (values.every(value => !value)) return { after: before };
-      const configuration = values.slice(1).some(Boolean) ? values.join("|") : values[0];
+      const nameChanged = patch?.name !== undefined && patch.name !== current.name;
+      if (!nameChanged && values.every(value => !value)) return { after: before };
+      const configuration = nameChanged ? [...values, patch.name].join("|")
+        : values.slice(1).some(Boolean) ? values.join("|") : values[0];
       if (configuration.length >= 128) throw Error("LIVE_SETTINGS_PLAYER_PATCH_BOUND");
       const players = before.players.map(player => player.playerId === playerId ? { ...player, ...patch } : player);
       return {
@@ -874,6 +877,23 @@ export class ComponentTransfer {
     } catch (error) {
       return { status: writeAttempted ? "unknown" as const : "stopped" as const,
         preset, time, retryMutation: false, error: String(error) };
+    }
+  }
+  async lightingPresets(w: EditorWindow, offset: number) {
+    const catalog = z.object({
+      status: z.literal("inspected"), total: z.number().int().min(0).max(1024),
+      nextOffset: z.number().int().positive().nullable(),
+      presets: z.array(z.object({ id: z.string().min(1), label: z.string().min(1), times: z.array(z.string()) })).max(16),
+    });
+    try {
+      for (let attempt = 0; attempt < 30; ++attempt) {
+        const reply = await this.command(w, 110, { field: "catalog", value: String(offset) });
+        if (reply.status !== "loading") return { ...catalog.parse(reply), offset, mapMutation: false };
+        await this.pause(125);
+      }
+      throw Error("LIVE_LIGHTING_SELECTION_UNCONFIRMED");
+    } catch (error) {
+      return { status: "stopped" as const, mapMutation: false, error: String(error) };
     }
   }
   private async settingsDialog<T, S extends z.infer<typeof dialogSchema>>(w: EditorWindow,

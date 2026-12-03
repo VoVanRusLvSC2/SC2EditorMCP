@@ -1,4 +1,5 @@
 #include "StormLib.h"
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -7,6 +8,10 @@
 #include <sstream>
 #include <stdexcept>
 #include <vector>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace fs = std::filesystem;
 struct Entry { std::string name, local, time; DWORD locale, flags, size; };
@@ -120,8 +125,8 @@ void extractEntry(Archive & archive, const Entry & e, const fs::path & root) {
     } catch(...) { SFileCloseFile(file); throw; }
     SFileCloseFile(file);
 }
-void readEntry(Archive & archive, const Entry & e) {
-    if(e.size > 1024 * 1024u || internal(e.name)) throw std::runtime_error("ARCHIVE_ENTRY_READ_LIMIT");
+void readEntry(Archive & archive, const Entry & e, bool binary) {
+    if(e.size > (binary ? 16 : 1) * 1024 * 1024u || internal(e.name)) throw std::runtime_error("ARCHIVE_ENTRY_READ_LIMIT");
     SFileSetLocale(0); HANDLE file = nullptr;
     check(SFileOpenFileEx(archive.handle, e.name.c_str(), SFILE_OPEN_FROM_MPQ, &file), "open entry " + e.name);
     std::vector<unsigned char> bytes(e.size);
@@ -133,6 +138,14 @@ void readEntry(Archive & archive, const Entry & e) {
         if(read != e.size) throw std::runtime_error("SHORT_ARCHIVE_READ");
     } catch(...) { SFileCloseFile(file); throw; }
     SFileCloseFile(file);
+    if(binary) {
+#ifdef _WIN32
+        if(_setmode(_fileno(stdout), _O_BINARY) < 0) throw std::runtime_error("ARCHIVE_BINARY_MODE_FAILED");
+#endif
+        if(!bytes.empty()) std::cout.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+        if(!std::cout) throw std::runtime_error("ARCHIVE_BINARY_WRITE_FAILED");
+        return;
+    }
     const char * hex = "0123456789abcdef";
     std::cout << "{\"protocol\":\"sc2-mcp-entry-v1\",\"name\":" << quote(e.name) << ",\"locale\":0,\"size\":" << e.size << ",\"hex\":\"";
     for(unsigned char b : bytes) std::cout << hex[b >> 4] << hex[b & 15];
@@ -200,22 +213,23 @@ void pack(const fs::path & root, const fs::path & output, const fs::path & plan)
 }
 int run(const std::vector<std::string> & args) {
     try {
-        if(args.size() < 3) throw std::runtime_error("Usage: inspect <archive> | read <archive> <neutral-entry> | extract <archive> <dir> | pack <dir> <archive> <plan.tsv>");
+        if(args.size() < 3) throw std::runtime_error("Usage: inspect <archive> | read <archive> <neutral-entry> | read-binary <archive> <neutral-entry> | extract <archive> <dir> | pack <dir> <archive> <plan.tsv>");
         const std::string & op = args[1]; const fs::path source = fs::u8path(args[2]);
         if(op == "pack" && args.size() == 5) { pack(source, fs::u8path(args[3]), fs::u8path(args[4])); return 0; }
-        if(op != "inspect" && op != "extract" && op != "read") throw std::runtime_error("INVALID_OPERATION");
-        if(op == "read" && args.size() != 4) throw std::runtime_error("READ_ENTRY_REQUIRED");
+        const bool reading = op == "read" || op == "read-binary";
+        if(op != "inspect" && op != "extract" && !reading) throw std::runtime_error("INVALID_OPERATION");
+        if(reading && args.size() != 4) throw std::runtime_error("READ_ENTRY_REQUIRED");
         if(op == "extract" && args.size() != 4) throw std::runtime_error("EXTRACT_DESTINATION_REQUIRED");
         Archive archive;
         check(SFileOpenArchive(source.c_str(), 0, MPQ_OPEN_READ_ONLY | MPQ_OPEN_CHECK_SECTOR_CRC, &archive.handle), "open archive");
         ULONGLONG offset = 0;
         check(SFileGetFileInfo(archive.handle, SFileMpqHeaderOffset, &offset, sizeof(offset), nullptr), "header offset");
         auto entries = enumerate(archive);
-        if(op == "read") {
+        if(reading) {
             const auto wanted = folded(portable(args[3]));
             auto entry = std::find_if(entries.begin(), entries.end(), [&](const Entry & e){ return e.locale == 0 && folded(portable(e.name)) == wanted; });
             if(entry == entries.end()) throw std::runtime_error("NEUTRAL_ARCHIVE_ENTRY_NOT_FOUND");
-            readEntry(archive, *entry); return 0;
+            readEntry(archive, *entry, op == "read-binary"); return 0;
         }
         if(op == "extract") {
             if(offset != 0) throw std::runtime_error("ARCHIVE_PREFIX_PRESERVATION_UNAVAILABLE");

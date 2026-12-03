@@ -55,6 +55,8 @@ export const placementInspectSchema = documentTargetSchema
     offset: z.number().int().min(0).max(8192).default(0),
     limit: z.number().int().min(1).max(256).default(128),
     expectedSceneHash: z.string().regex(/^\d+$/).optional(),
+    type: z.string().min(1).max(120).optional(),
+    name: z.string().max(80).optional(),
   })
   .strict();
 export const placementDeleteSchema = placementWriteSchema
@@ -285,11 +287,17 @@ export class LivePlacement {
         s.scene = await this.scene(s);
         if (parsed.expectedSceneHash && parsed.expectedSceneHash !== s.scene.sceneHash)
           throw Error("LIVE_PLACEMENT_SCENE_CHANGED");
-        if (parsed.offset > s.scene.count) throw Error("LIVE_PLACEMENT_PAGE_INVALID");
+        const filtered = parsed.type !== undefined || parsed.name !== undefined;
+        const matches = filtered ? s.scene.objects.filter(item =>
+          (parsed.type === undefined || item.type === parsed.type) &&
+          (parsed.name === undefined || item.name === parsed.name)) : s.scene.objects;
+        if (parsed.offset > matches.length) throw Error("LIVE_PLACEMENT_PAGE_INVALID");
+        const page = matches.slice(parsed.offset, parsed.offset + parsed.limit);
         const details: Record<string, unknown> = {};
         if (parsed.details) {
-          if (s.scene.count > 32) throw Error("LIVE_PLACEMENT_DETAILS_BOUND");
-          for (const item of s.scene.objects)
+          const inspected = filtered ? page : s.scene.objects;
+          if (inspected.length > 32) throw Error("LIVE_PLACEMENT_DETAILS_BOUND");
+          for (const item of inspected)
             details[item.key] = await this.readProperties(s, item);
           if ((await this.scene(s)).sceneHash !== s.scene.sceneHash)
             throw Error("LIVE_PLACEMENT_SCENE_CHANGED");
@@ -304,10 +312,11 @@ export class LivePlacement {
           snapshotId,
           expiresInSeconds: 90,
           ...s.scene,
-          objects: s.scene.objects.slice(parsed.offset, parsed.offset + parsed.limit),
+          objects: page,
+          ...(filtered ? { matchingCount: matches.length } : {}),
           offset: parsed.offset,
           nextOffset:
-            parsed.offset + parsed.limit < s.scene.count ? parsed.offset + parsed.limit : null,
+            parsed.offset + parsed.limit < matches.length ? parsed.offset + parsed.limit : null,
           ...(parsed.details ? { details } : {}),
           windowId: window.windowId,
           archive: target.archive,

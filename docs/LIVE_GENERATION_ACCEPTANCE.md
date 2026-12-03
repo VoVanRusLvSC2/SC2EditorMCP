@@ -863,6 +863,11 @@ and reproduced the saved resource bytes. Redo restored the complete archive
 without the resource. The native reopen remained pending, so the Redo editor
 state still requires verification.
 
+The binary archive reader later matched the full payloads of neutral Assets
+entries of 2,097,167 and 16,777,216 bytes, including zero and CR/LF bytes.
+This verifies the larger resource readback path. Original-dialog import of a
+resource at the new size limit has a separate acceptance check.
+
 `DirectArcadeNativeAssetRendering/CurrentAssetRenderingHistoryReceipt.json`
 records original Import Files for `Assets/Acceptance/MapBadgeLiveAcceptance.dds`
 and native GUI library import for `ShowLiveMapBadge`. The saved texture matched
@@ -910,6 +915,13 @@ Game job `53154dee-4481-404c-9a5b-7af2c530e634` compiled the edited archive
 in the original Editor. The same saved archive passed both road directions,
 combat, the HUD capture and the 45 vespene reward in the game. The run covered
 the existing gameplay path and yielded partial general game diagnostics.
+
+A follow-up compact batch changed a HUD layout, wrote the same key in `enUS`
+and `deDE`, and added the scene's first bookmark track under its existing
+Director. The verified prepared archive contained exactly four changed files
+and no cutscene backup entry. The original Editor acknowledged Close and
+kept its frame busy, so the first same-file publication remained pending.
+The original archive retained its SHA-256 throughout that run.
 
 ### Player configuration and lighting through same-file refresh
 
@@ -968,6 +980,11 @@ terrain files. The original Editor reopened exact SHA-256
 and read all four settings back. The four-field patch has separate outstanding
 history and game checks.
 
+A follow-up 98745 test changed the displayed name of player 2 in the open map.
+The original dialog read the new name and the prior controller, color, race and
+start location. Native Save wrote the new name to the English string table at
+archive SHA-256 `24698a7afb9f2e667b039b896aed941677735e328511213b89bd526a18d8c0e8`.
+
 `DirectArcadeNativeLobbyVariantProbe/CurrentGameVariantsReceipt.json` records
 creation of the first stock Other - Custom variant via the original Game
 Variants Add and OK controls. The captured Attributes entry has native ID 1,
@@ -1015,6 +1032,11 @@ changes. Applying those same values again returned `unchanged`. The saved
 SHA-256 was `bbdfd5250fb8e696f579602449fc19a4c78d186ebfdb56e4caebe498f1f9c44d`.
 The saved-revision Undo test reached a pending original reopen and did
 not complete the archive-history cycle on this fixture.
+
+The follow-up `live.lighting.presets` test listed the map-local `LiveRelayDusk`
+preset and its midnight row from the original 98745 Lighting tree. The returned
+ID and time read back the saved Specular and Emissive multipliers through
+`live.lighting.ambient`, with the same archive digest.
 
 ## Regional water, pathing and visibility
 

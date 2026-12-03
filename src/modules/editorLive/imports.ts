@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import type { Workspace } from "../../core/workspace.js";
-import { inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
+import { inspectArchive, readArchiveEntry, readArchiveResource } from "../../archive/archiveAdapter.js";
 import { currentArchive, currentModuleWindow, liveDigest } from "./identity.js";
 import { documentDirty, type EditorWindow } from "./desktop.js";
 import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
@@ -23,6 +23,8 @@ const assetName = z
   .refine((n) => !n.includes("..") && !forbiddenResourceName(n), "Resource files only");
 const removalPath = z.string().max(127).regex(/^Assets\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9][A-Za-z0-9_.-]*$/)
   .refine((entry) => assetName.safeParse(entry.split("/").at(-1)).success, "Resource files only");
+const nativeImportFileBytes = 16 * 1024 * 1024;
+const nativeImportBatchBytes = 64 * 1024 * 1024;
 const fileSchema = z
   .object({
     name: assetName,
@@ -30,7 +32,7 @@ const fileSchema = z
       .number()
       .int()
       .positive()
-      .max(1024 * 1024),
+      .max(nativeImportFileBytes),
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();
@@ -89,12 +91,13 @@ interface Snapshot {
 }
 export interface ImportArchiveReader {
   names(archive: string): Promise<string[]>;
-  read(archive: string, entry: string): Promise<Buffer>;
+  read(archive: string, entry: string, size?: number): Promise<Buffer>;
 }
 const archiveReader: ImportArchiveReader = {
   names: async (archive) =>
     (await inspectArchive(archive)).entries.map((e) => e.name.replaceAll("\\", "/")),
-  read: readArchiveEntry,
+  read: (archive, entry, size) => size !== undefined && size > 1024 * 1024
+    ? readArchiveResource(archive, entry) : readArchiveEntry(archive, entry),
 };
 
 /** Native resource import and removal through the visible original editor. */
@@ -128,7 +131,7 @@ export class LiveImports {
       scope:
         "Add resources through Import Files or remove one saved Assets file through the original Import module",
       limits:
-        "16 flat files; 1 MiB per file/8 MiB total; 128 original tree nodes; four ten-minute snapshots",
+        "16 flat files; 16 MiB per file/64 MiB total; 128 original tree nodes; four ten-minute snapshots",
       copiesCreated: 0,
       reopensMap: false,
       savesMap: false,
@@ -136,7 +139,7 @@ export class LiveImports {
         "Overwrite imports",
         "Reserved map components and executable/source distribution",
         "Atomic linked component application",
-        "Files above 1 MiB",
+        "Files above 16 MiB",
       ],
       verification:
         "Native tree readback, then requested native Save and exact saved bytes or verified absence; uncertain submissions never replay",
@@ -210,7 +213,7 @@ export class LiveImports {
             !stat.isFile() ||
             stat.isSymbolicLink() ||
             !stat.size ||
-            stat.size > 1024 * 1024 ||
+            stat.size > nativeImportFileBytes ||
             (await fs.realpath(source)).toLowerCase() !== path.resolve(source).toLowerCase()
           )
             throw Error("LIVE_IMPORT_SOURCE_INVALID");
@@ -218,7 +221,7 @@ export class LiveImports {
           if (bytes.length !== stat.size || (bytes[0] === 77 && bytes[1] === 90))
             throw Error("LIVE_IMPORT_SOURCE_INVALID");
           total += bytes.length;
-          if (total > 8 * 1024 * 1024) throw Error("LIVE_IMPORT_BYTE_BOUND");
+          if (total > nativeImportBatchBytes) throw Error("LIVE_IMPORT_BYTE_BOUND");
           files.push({ name: file.name, bytes });
         }
         const staged = await stageImport(files, this.desktop, w),
@@ -394,7 +397,7 @@ export class LiveImports {
           for (const file of pending.files) {
             const entry = pending.prefix + file.name;
             const bytes = names.has(entry.toLowerCase())
-              ? await this.archives.read(target.archive, entry)
+              ? await this.archives.read(target.archive, entry, file.size)
               : undefined;
             results.push({
               file: entry,

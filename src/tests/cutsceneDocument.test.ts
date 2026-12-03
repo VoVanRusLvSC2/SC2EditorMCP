@@ -5,6 +5,20 @@ import path from "node:path";
 import { CutsceneDocument } from "../modules/cutscene/document.js";
 import { CutsceneSchemaRegistry } from "../modules/cutscene/schemaRegistry.js";
 import { applyCutsceneOperations } from "../modules/cutscene/operations.js";
+
+test("the first bookmark creates a single native track under the existing Director", async () => {
+  const schema = await CutsceneSchemaRegistry.load();
+  const doc = new CutsceneDocument('<CutsceneState><CCutsceneNodeDirector guid="1"><CCutsceneNodeActiveCamera guid="2" sortIndex="3"/></CCutsceneNodeDirector></CutsceneState>', 'bookmark-track');
+  applyCutsceneOperations(doc, schema, [
+    { op: "bookmark.add", name: "Start", time: "0" },
+    { op: "bookmark.add", name: "Patrol", time: "500" },
+  ]);
+  const director = doc.resolve("guid:1");
+  const children = director.childIds.map(id => doc.nodes[id]);
+  assert.deepEqual(children.map(node => node.tag), ["CCutsceneNodeActiveCamera", "CCutsceneNodeBookmark"]);
+  assert.equal(children[1].attrs.sortIndex, "4");
+  assert.deepEqual(children[1].childIds.map(id => doc.nodes[id].attrs.bookmarkName), ["Start", "Patrol"]);
+});
 import { validateCutscene } from "../modules/cutscene/validator.js";
 
 const fixturePath = path.resolve("src/tests/fixtures/cutscene/VerifiedNativeExcerpt.SC2Cutscene");

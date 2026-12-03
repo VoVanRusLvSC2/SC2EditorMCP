@@ -76,8 +76,7 @@ export class RefreshTransfer {
     const result = z
       .object({ closeRequested: z.literal(true) })
       .parse(await this.desktop.command(w, 26, { expected: fingerprint, token: record.id }));
-    if (record.historyDirection)
-      await fs.writeFile(path.join(record.directory, "HistoryClose.txt"), record.id, { flag: "wx" });
+    await fs.writeFile(path.join(record.directory, "CloseAcknowledged.txt"), record.id, { flag: "wx" });
     for (let i = 0; i < 80; i++) {
       const now = await this.window(record);
       if (this.empty(now)) {
@@ -164,12 +163,14 @@ export class RefreshTransfer {
     const ready = await this.publication(record);
     if (ready.archiveSha256 !== current.archiveSha256)
       return { ...ready, status: "conflict", retryMutation: false };
-    if (!published && record.historyDirection) {
-      const acknowledged = await fs.readFile(path.join(record.directory, "HistoryClose.txt"), "utf8")
+    if (!published) {
+      const readClose = (file: string) => fs.readFile(path.join(record.directory, file), "utf8")
         .catch((error: NodeJS.ErrnoException) => {
           if (error.code !== "ENOENT") throw error;
           return undefined;
         });
+      const acknowledged = await readClose("CloseAcknowledged.txt") ??
+        (record.historyDirection ? await readClose("HistoryClose.txt") : undefined);
       if (acknowledged === record.id) {
         if (!(await this.archiveReleased(record.archive)))
           return this.outcome(record, w, "pending_native", current.archiveSha256);

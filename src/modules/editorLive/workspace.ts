@@ -194,7 +194,8 @@ export class EditorLiveWorkspace {
       settings: { options: "live.settings.options", player: "live.settings.player", variants: "live.settings.variants",
         editorBuild: "5.0.17.98745",
         scope: "Original Game Options booleans, User/Computer control of regular player slots, and the first stock Other - Custom variant" },
-      lighting: { ambient: "live.lighting.ambient", editorBuild: "5.0.17.98745", scope: "Ambient RGB for an existing map-local preset and time" },
+      lighting: { presets: "live.lighting.presets", ambient: "live.lighting.ambient", editorBuild: "5.0.17.98745",
+        scope: "Map-local preset discovery and ambient RGB, specular and emissive controls" },
       refresh: this.refresh.capabilities(),
       unsupportedScope:
         "Direct in-memory mode only; explicit same_file_refresh can prepare these components with existing generators. Native model/rendering acceptance remains per component.",

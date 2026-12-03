@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cwctype>
 #include <cstring>
+#include <optional>
 #include <map>
 #include <unordered_set>
 #pragma comment(lib, "user32.lib")

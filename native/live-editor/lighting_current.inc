@@ -71,6 +71,39 @@ static HTREEITEM CurrentLightingTime(HWND tree, const std::wstring &preset, cons
   return result;
 }
 
+static void CurrentLightingCatalog(LiveDataRequest *request, HWND tree, unsigned offset) {
+  const auto count = SendMessageW(tree, TVM_GETCOUNT, 0, 0);
+  if (count < 0 || count > 1024) { Fail(request, L"LIVE_LIGHTING_CATALOG_BOUND"); return; }
+  const auto next = [&](UINT relation, HTREEITEM item = nullptr) {
+    return reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, relation, reinterpret_cast<LPARAM>(item)));
+  };
+  std::wstring rows;
+  unsigned total = 0, returned = 0;
+  for (auto group = next(TVGN_ROOT); group; group = next(TVGN_NEXT, group)) {
+    for (auto item = next(TVGN_CHILD, group); item; item = next(TVGN_NEXT, item)) {
+      const auto label = LightingNodeLabel(tree, item);
+      const auto separator = label.rfind(L" (");
+      if (separator == label.npos || separator + 3 >= label.size() || label.back() != L')') continue;
+      if (total++ < offset || returned >= 16 || rows.size() > 24000) continue;
+      const auto id = label.substr(separator + 2, label.size() - separator - 3);
+      std::wstring times;
+      for (auto child = next(TVGN_CHILD, item); child; child = next(TVGN_NEXT, child)) {
+        if (!times.empty()) times += L",";
+        times += Quote(LightingNodeLabel(tree, child));
+        if (times.size() > 4096) { Fail(request, L"LIVE_LIGHTING_CATALOG_TIME_BOUND"); return; }
+      }
+      if (returned++) rows += L",";
+      rows += L"{\"id\":" + Quote(id) + L",\"label\":" + Quote(label.substr(0, separator)) +
+              L",\"times\":[" + times + L"]}";
+    }
+  }
+  if (offset > total) { Fail(request, L"LIVE_LIGHTING_CATALOG_PAGE_INVALID"); return; }
+  const auto nextOffset = offset + returned;
+  Result(request, L"{\"status\":\"inspected\",\"total\":" + std::to_wstring(total) +
+                  L",\"nextOffset\":" + (nextOffset < total ? std::to_wstring(nextOffset) : L"null") +
+                  L",\"presets\":[" + rows + L"]}");
+}
+
 struct CurrentLightingAmbient {
   HWND sliders[3]{};
   int values[3]{};
@@ -135,17 +168,21 @@ static void CurrentLightingExecute(LiveDataRequest *request, HWND root) {
   const bool withMultipliers = operation == L"inspect_properties" || operation == L"set_properties";
   const bool write = operation == L"set" || operation == L"set_properties";
   const bool inspect = operation == L"inspect" || operation == L"inspect_properties";
+  const bool catalog = operation == L"catalog";
+  wchar_t *offsetEnd = nullptr;
+  const auto offset = catalog ? wcstoul(packet.c_str(), &offsetEnd, 10) : 0;
   const auto end = documentCaption.rfind(L"] - StarCraft II Editor");
   constexpr auto prefix = sizeof(L"Terrain - [") / sizeof(wchar_t) - 1;
   if (request->pid != GetCurrentProcessId() || caption != request->title ||
       caption.rfind(L"Terrain - [", 0) != 0 || end <= prefix || end == std::wstring::npos ||
       !IsWindowEnabled(root) || state.documents != 1 || state.pendingInput || state.pendingXml ||
-      (write && !state.ready) || (!inspect && !write) ||
-      preset.empty() || preset.size() > 63 || std::any_of(preset.begin(), preset.end(), [](wchar_t c) {
+      (write && !state.ready) || (!inspect && !write && !catalog) ||
+      (catalog ? packet.empty() || *offsetEnd || offset > 1024 || std::to_wstring(offset) != packet :
+      (preset.empty() || preset.size() > 63 || std::any_of(preset.begin(), preset.end(), [](wchar_t c) {
         return !(c >= L'a' && c <= L'z') && !(c >= L'A' && c <= L'Z') &&
             !(c >= L'0' && c <= L'9') && c != L'_';
       }) || time.size() != 8 || time[2] != L':' || time[5] != L':' ||
-      (write ? separator == std::wstring::npos : separator != std::wstring::npos)) {
+      (write ? separator == std::wstring::npos : separator != std::wstring::npos)))) {
     Fail(request, L"LIVE_LIGHTING_CONTEXT_CHANGED"); return;
   }
   const auto loading = [&] { Result(request, L"{\"status\":\"loading\"}"); };
@@ -173,6 +210,7 @@ static void CurrentLightingExecute(LiveDataRequest *request, HWND root) {
     SendMessageW(window, WM_COMMAND, MAKEWPARAM(183, CBN_SELCHANGE), reinterpret_cast<LPARAM>(combo));
     loading(); return;
   }
+  if (catalog) { CurrentLightingCatalog(request, tree, offset); return; }
   const auto item = CurrentLightingTime(tree, preset, time);
   if (!item) { Fail(request, L"LIVE_LIGHTING_PRESET_TIME_UNAVAILABLE"); return; }
   const auto caret = [&] {

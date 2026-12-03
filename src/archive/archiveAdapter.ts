@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promises as fs, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import os from "node:os";
 import path from "node:path";
 import { assertSnapshots, readSnapshot } from "../core/fileTransactions.js";
@@ -51,7 +52,8 @@ export function safeArchivePath(name: string): string {
   return value;
 }
 function toolFile(file: string): boolean {
-  return file.split("/").some(part => part.includes(".sc2uimcp.") || (part.startsWith(".sc2mcp-") && part !== ".sc2mcp-locales"));
+  return file.split("/").some(part => part.includes(".sc2uimcp.") || /\.sc2cutscene\.sc2editormcp\.bak$/i.test(part) ||
+    (part.startsWith(".sc2mcp-") && part !== ".sc2mcp-locales"));
 }
 function assertArchive(file: string): void {
   if(!/\.(?:SC2Map|SC2Mod)$/i.test(file)) throw new Error("Archive path must end in .SC2Map or .SC2Mod");
@@ -110,6 +112,19 @@ export async function readArchiveEntry(archive:string,name:string,options:Archiv
   const value=JSON.parse(await runAdapter(adapter.path,['read',source,normalized],options.timeoutMs??60000));
   if(value.protocol!=='sc2-mcp-entry-v1'||typeof value.name!=='string'||value.name.replaceAll('\\','/').toLowerCase()!==normalized.toLowerCase()||value.locale!==0||!Number.isInteger(value.size)||value.size<0||value.size>1024*1024||typeof value.hex!=='string'||value.hex.length!==value.size*2||!/^[a-f0-9]*$/.test(value.hex))throw Error('ARCHIVE_ENTRY_READ_INVALID');
   return Buffer.from(value.hex,'hex');
+}
+/** Read one neutral Assets resource within the native Import Files limit. */
+export async function readArchiveResource(archive: string, name: string): Promise<Buffer> {
+  const source = path.resolve(archive), normalized = safeArchivePath(name);
+  assertArchive(source);
+  if (!normalized.startsWith("Assets/") || toolFile(normalized)) throw Error("ARCHIVE_RESOURCE_READ_FORBIDDEN");
+  if (!(await fs.lstat(source)).isFile()) throw Error("ARCHIVE_SOURCE_NOT_FILE");
+  const adapter = resolveArchiveAdapter();
+  if (!adapter.native) throw Error("ARCHIVE_ENTRY_READ_REQUIRES_NATIVE_BACKEND");
+  const { stdout } = await promisify(execFile)(adapter.path, ["read-binary", source, normalized], {
+    encoding: "buffer", windowsHide: true, timeout: 60000, maxBuffer: 16 * 1024 * 1024,
+  });
+  return stdout;
 }
 /** Hashes and pins the complete eligible tree, excluding only known tool/internal files. */
 export async function directoryManifest(root: string): Promise<DirectoryEntry[]> {

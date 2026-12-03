@@ -20,7 +20,7 @@ import {
   liveTerrainVisibilitySchema, liveTerrainVisionSchema, liveTerrainWaterBatchSchema, liveTerrainWaterSchema,
   liveTerrainWorldPointSchema,
 } from "./terrain.js";
-import { documentAttachUnitAbilitySchema, documentCreateDamageEffectSchema, documentCreateDataUnitSchema, documentCreateTypedDataSchema, documentHistoryActionSchema, documentLightingAmbientSchema, documentMapCameraSchema, documentMapCamerasSchema, documentMapOptionsSchema, documentMapPlayerSchema, documentMapVariantsSchema, documentRegionCircleSchema, documentRegionCreateSchema, documentRegionDiamondSchema, documentRegionListSchema, documentRegionRectangleSchema, documentRegionRenameSchema, documentRegionShapesSchema, documentRemoveDataUnitSchema, documentTargetSchema, documentSaveRecoverySchema, documentSaveSchema } from "./document.js";
+import { documentAttachUnitAbilitySchema, documentCreateDamageEffectSchema, documentCreateDataUnitSchema, documentCreateTypedDataSchema, documentHistoryActionSchema, documentLightingAmbientSchema, documentLightingPresetsSchema, documentMapCameraSchema, documentMapCamerasSchema, documentMapOptionsSchema, documentMapPlayerSchema, documentMapVariantsSchema, documentRegionCircleSchema, documentRegionCreateSchema, documentRegionDiamondSchema, documentRegionListSchema, documentRegionRectangleSchema, documentRegionRenameSchema, documentRegionShapesSchema, documentRemoveDataUnitSchema, documentTargetSchema, documentSaveRecoverySchema, documentSaveSchema } from "./document.js";
 import { refreshHistoryActionSchema, refreshHistoryTargetSchema } from "./refreshHistory.js";
 import {
   placementWriteSchema,
@@ -777,7 +777,7 @@ export function registerEditorLiveTools(
     "live.refresh.author",
     {
       description:
-        "Run compact authoring commands in the prepared same-file refresh workspace. Use mode=plan to preview without committing component groups, or mode=save (default) to commit complete groups in the private workspace. The visible document changes only on refresh.apply.",
+        "Run compact commands in the prepared same-file refresh workspace. Use mode=plan to preview or mode=save to commit private component groups. Use expectedPreparedSha256 to pin their starting state and includeChanges to return the resulting manifest digest and component changes. A separate refresh.apply updates the open document.",
       inputSchema: refreshAuthorSchema,
     },
     async (a) => result(await live.refresh.author(a)),
@@ -868,7 +868,7 @@ export function registerEditorLiveTools(
     "live.import.prepare",
     {
       description:
-        "Stage up to 16 new resource files for the current Import window. Supply workspace source paths, flat resource names and prefix=Assets/<folder>/. Checks original tree and saved archive for collisions; does not overwrite imports or reserved components. 1 MiB per file, 8 MiB total. Prepares components only, without map copy/reopen/save.",
+        "Stage up to 16 new resource files for the current Import window. Supply workspace source paths, flat resource names and prefix=Assets/<folder>/. Checks the original tree and saved archive for collisions. Up to 16 MiB per file and 64 MiB total.",
       inputSchema: importPrepareSchema,
     },
     async (a) => result(await live.imports.prepare(a)),
@@ -1204,7 +1204,7 @@ export function registerEditorLiveTools(
     "live.placement.inspect",
     {
       description:
-        "Inspect the active original Terrain Doodads or Units layer and issue a 90-second single-use snapshot with row keys, not persistent map IDs. At most 8192 listed objects, paged with offset/limit and nextOffset; use expectedSceneHash to reject changes between pages. details=true reads original properties for at most 32 objects. Loads the separate visible adapter; no archive copy/save/reopen. Keys cannot be reused after insertion or renaming. This is not pixel or pathing acceptance.",
+        "Inspect the active original Terrain layer and issue a 90-second snapshot with row keys. Use exact type or name to filter large scenes. Page the matches with offset and limit while expectedSceneHash pins the full scene. details=true reads native properties for up to 32 selected rows. Keys belong to the snapshot and expire after scene edits.",
       inputSchema: placementInspectSchema,
       annotations: { readOnlyHint: true },
     },
@@ -1328,6 +1328,15 @@ export function registerEditorLiveTools(
       inputSchema: documentMapVariantsSchema,
     },
     async (a) => result(await live.document.mapVariants(a)),
+  );
+  server.registerTool(
+    "live.lighting.presets",
+    {
+      description: "List map-local presets and their available times from the original 98745 Lighting tool. Page with nextOffset and use the exact returned ID and time in live.lighting.ambient.",
+      inputSchema: documentLightingPresetsSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async (a) => result(await live.document.lightingPresets(a)),
   );
   server.registerTool(
     "live.lighting.ambient",

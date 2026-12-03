@@ -229,8 +229,12 @@ test("component diff tracks staged and saved changes without releasing the open 
   assert.equal(draft.changes[0]?.beforeSha256, draft.changes[0]?.savedSha256);
   assert.equal(draft.preparedSha256, initial.preparedSha256);
   f.state.staged = false;
-  await f.live.author({ sessionId, script: "edited payload" });
+  const summary = await f.live.author({ sessionId, script: "edited payload", includeChanges: true,
+    expectedPreparedSha256: initial.preparedSha256 });
   const ready = await f.live.changes({ sessionId, limit: 1, offset: 0 });
+  assert.deepEqual(summary, { authoring: { ok: true }, prepared: ready });
+  await assert.rejects(f.live.author({ sessionId, script: "stale payload", expectedPreparedSha256: initial.preparedSha256 }),
+    /LIVE_REFRESH_PREPARED_CHANGED/);
   assert.equal(ready.archiveChanged, false);
   assert.notEqual(ready.changes[0]?.beforeSha256, ready.changes[0]?.savedSha256);
   assert.equal(f.state.closes, 0);
@@ -584,6 +588,23 @@ test("a lost close reply survives a new MCP session and restores the original pa
   } finally {
     await another.close();
   }
+});
+
+test("an acknowledged Close can finish a prepared refresh after the original frame becomes ready", async (t) => {
+  const f = await fixture(t), session = await f.prepare();
+  await f.live.author({ sessionId: session.sessionId, script: "prepared payload" });
+  f.state.waitClose = true;
+  const pending = await f.live.apply({ sessionId: session.sessionId });
+  assert.equal(pending.status, "recovery_required");
+  assert.equal(await fs.readFile(f.archive, "utf8"), "original archive");
+  f.w.enabled = true;
+  const another = f.create();
+  t.after(() => another.close());
+  const recovered = await another.recover({ ...f.target, pendingId: pendingId(pending) });
+  assert.equal(recovered.status, "refreshed");
+  assert.equal(await fs.readFile(f.archive, "utf8"), "verified package:prepared payload");
+  assert.equal(f.state.closes, 1);
+  assert.equal(f.state.opens, 1);
 });
 test("a lost original Open reply is observed across sessions rather than sent again", async (t) => {
   const f = await fixture(t),

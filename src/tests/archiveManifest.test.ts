@@ -20,6 +20,7 @@ test("archive manifest preserves sorted complete hashes while bounding and drain
       sha256: createHash("sha256").update(bytes).digest("hex"),
     });
   }
+  await fs.writeFile(path.join(root, "Scene.SC2Cutscene.sc2editormcp.bak"), "previous scene version");
   const original = fs.readFile;
   let active = 0,
     maximum = 0,

@@ -301,9 +301,9 @@ options.
 
 `live.settings.player` reads one regular slot, IDs 1 through 14, from the
 original Player Properties page. Pass `patch` with `control` (`User` or
-`Computer`), `color`, `race`, or `startLocation`, plus `expectedSha256` from
+`Computer`), `color`, `race`, `startLocation`, or `name`, plus `expectedSha256` from
 the last read. Use the exact labels returned in `choices`. One patch can
-change all four fields. The 98745 provider verifies the displayed table and
+change these fields together. The 98745 provider verifies the displayed table and
 the selected color control before committing. Save separately. A native
 test reopened the exact saved revision and read all four changed fields.
 The earlier control-only test restored both archived versions through saved
@@ -318,6 +318,10 @@ variants, general lobby fields and Battle.net lobby behavior have separate
 qualification requirements.
 
 ## Edit ambient lighting in the open document
+
+Use `live.lighting.presets` on the Terrain frame to list the current map's
+lighting preset IDs and native time labels. Pass `nextOffset` back as `offset`
+for the next page. Use those exact IDs and times in `live.lighting.ambient`.
 
 `live.lighting.ambient` selects a map-local preset in the original Lighting
 tool, using the current Terrain frame. Supply the catalog `preset` and a
@@ -781,6 +785,36 @@ a `<<TAG` block. The reference must point to an earlier begin/prepare/resume
 step. The original batch dispatcher preserves sequential guards and stops after
 an unresolved live result; separate command groups are not an all-or-nothing
 transaction. The final apply is invoked only after prior authoring succeeds.
+
+In `live.refresh.author`, pass `expectedPreparedSha256` from
+`live.refresh.changes` to pin the starting saved component set. Set
+`includeChanges=true` to receive `prepared.changes` and the resulting
+`prepared.preparedSha256`, which can pin the separate apply. Check
+`prepared.draftCount` before applying.
+If the native Close was acknowledged while the frame was still busy,
+`live.refresh.recover` can continue the same publication once that frame is
+empty, the file is released and both archive digests still match. A lost
+acknowledgement keeps the original archive as the recovery target.
+
+The prepared workspace can combine `ui` changes with `text localized` and
+`cutscene edit` in one script. A `text localized` block maps locale IDs to
+translations for one key. A `cutscene edit` block takes the same JSON
+operation array as `cutscene.apply`. `cutscene register` updates the native
+document manifest when registration is needed. The first `bookmark.add`
+creates the native bookmark track when the scene has one recognized Director.
+The script edits prepared
+files. They enter the open map through the guarded same-file refresh.
+
+```text
+text localized key=Mission/Title <<LANGUAGES
+{"enUS":"Briefing","deDE":"Einsatzbesprechung"}
+LANGUAGES
+cutscene edit file=Base.SC2Data/Cutscenes/Briefing.SC2Cutscene <<TIMELINE
+[{"op":"bookmark.add","name":"Start","time":"0"}]
+TIMELINE
+cutscene register
+```
+
 The native fixture first edited a UI buffer, confirmed that the default no-save
 mode refused, then saved and prepared through `begin`; a subsequent text change
 was refreshed in the same file and Editor frame. Eight previously observed UI
@@ -877,7 +911,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
 | Text | Original locale export/import; existing typed Text writer and compact commands; native same-file Save plus post-save verification | One exportable locale per batch; deletion, unexported strings, fonts/styles and linked component groups remain unfinished |
-| Imports | Original Import Files adds new resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the added bytes or the removed path's absence. | Flat addition staging, 16 files/1 MiB each/8 MiB total. Direct replacement and linked application remain open. |
+| Imports | Original Import Files adds new resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the added bytes or the removed path's absence. | Flat addition staging, 16 files/16 MiB each/64 MiB total. Direct replacement and linked application remain open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
 
@@ -933,6 +967,11 @@ fresh snapshot in `live.placement.catalog query=...`. The returned rows are exac
 original display names, not Data IDs; active Editor filters still apply. Pages
 contain at most 16 matches and a whole-palette stale guard. Selecting List style
 changes UI presentation only.
+
+For existing objects in large scenes, `live.placement.inspect` accepts exact
+`type` and `name` filters. Set `details=true` and `limit` at most 32 to read
+native properties for a page of matches. The returned scene hash still pins
+the entire layer, and `matchingCount` reports the number of filtered rows.
 
 Pass the snapshot, exact `catalogRow`, `catalogHash`, `type`, half-grid `x/y` and
 unique `name` to `live.placement.create`. Units require an explicit `owner`;
@@ -1639,7 +1678,7 @@ the archive was stable, MCP activated the related module and reread the native
 state. The original Editor cleared its own marker and MCP verified the exact
 resource bytes and retained a saved-history revision.
 
-Current limits are 16 flat files, 1 MiB each/8 MiB total, 128 native tree nodes and
+Current limits are 16 flat files, 16 MiB each/64 MiB total, 128 native tree nodes and
 four ten-minute snapshots. Destination prefixes stay under `Assets/<folder>/`.
 
 On 98745, `live.import.remove` uses Data > Remove Files in the original Import

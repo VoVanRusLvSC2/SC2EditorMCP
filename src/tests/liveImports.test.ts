@@ -9,11 +9,10 @@ import { liveDigest } from "../modules/editorLive/identity.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 
 let sequence = 0;
-async function fixture(t: test.TestContext) {
+async function fixture(t: test.TestContext, bytes = Buffer.from("Native asset fixture\r\n")) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-live-import-")),
     archive = path.join(root, "Current.SC2Map"),
-    source = path.join(root, "Effect.txt"),
-    bytes = Buffer.from("Native asset fixture\r\n");
+    source = path.join(root, "Effect.txt");
   await fs.writeFile(archive, "before");
   await fs.writeFile(source, bytes);
   const w = {
@@ -148,7 +147,7 @@ async function fixture(t: test.TestContext) {
 }
 
 test("original asset import is single-use, pending across sessions, and verifies exact saved bytes", async (t) => {
-  const f = await fixture(t),
+  const f = await fixture(t, Buffer.alloc(1024 * 1024 + 19, 0x9a)),
     plan = await f.live.prepare(f.args),
     applied = await f.live.apply({ snapshotId: plan.snapshotId });
   assert.equal(applied.status, "import_submitted");
@@ -232,7 +231,7 @@ test("executable bytes and oversized resources refuse before original import", a
   const f = await fixture(t);
   await fs.writeFile(f.source, Buffer.from("MZnot a resource"));
   await assert.rejects(f.live.prepare(f.args), /SOURCE_INVALID/);
-  await fs.writeFile(f.source, Buffer.alloc(1024 * 1024 + 1));
+  await fs.writeFile(f.source, Buffer.alloc(16 * 1024 * 1024 + 1));
   await assert.rejects(f.live.prepare(f.args), /SOURCE_INVALID/);
   assert.equal(f.state.imports, 0);
 });

@@ -186,7 +186,7 @@ internal static class MemoryData {
         string dialogProperty = ownedTriggerDialog ? message + ".TriggerDialog." + token : "";
         var dialogEndpoint = ownedTriggerDialog ? TriggerDialogEndpoint(hwnd, dialogProperty, thread, pid) : IntPtr.Zero;
         uint dispatch = RegisterWindowMessage(message);
-        if (operation == 0 || ownedTriggerDialog) {
+        if (operation == 0 || operation == 108 || ownedTriggerDialog) {
           IntPtr response;
           SendMessageTimeout(dialogEndpoint == IntPtr.Zero ? hwnd : dialogEndpoint, dispatch,
                              new IntPtr(atom), IntPtr.Zero, 2, 3000, out response);

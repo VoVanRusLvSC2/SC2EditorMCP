@@ -181,6 +181,20 @@ async function fixture(t: test.TestContext) {
   return { state, placement, target, write, root };
 }
 
+test("filtered native properties stay bounded in a large placement scene", async (t) => {
+  const f = await fixture(t);
+  for (let index = 1; index <= 40; ++index)
+    f.state.objects.push({ row: index, key: String(100 + index), name: `Rock ${index}`, type: "Rock", x: index, y: 1 });
+  await assert.rejects(f.placement.inspect({ ...f.target, details: true }), /LIVE_PLACEMENT_DETAILS_BOUND/);
+  const result = await f.placement.inspect({ ...f.target, type: "Rock", name: "Rock 35", details: true, limit: 1 });
+  assert.equal(result.count, 41);
+  assert.equal(result.matchingCount, 1);
+  assert.deepEqual(result.objects.map(row => row.key), ["135"]);
+  assert.deepEqual(Object.keys(result.details ?? {}), ["135"]);
+  assert.equal(result.nextOffset, null);
+  assert.equal(f.state.calls.filter(operation => operation === 35).length, 1);
+});
+
 test("individual properties can be inspected without consuming the snapshot or mutating the scene", async (t) => {
   const { state, placement, target } = await fixture(t);
   const snapshot = await placement.inspect(target);

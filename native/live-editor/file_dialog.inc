@@ -350,15 +350,24 @@ static bool ConfigurePlayerSettings(HWND dialog, int row, const std::wstring &pa
   std::wstring desired[fields];
   const bool legacy = packet.find(L'|') == std::wstring::npos;
   size_t offset = 0;
+  std::optional<std::wstring> name;
   for (size_t index = 0; index < (legacy ? 1 : fields); ++index) {
     auto separator = packet.find(L'|', offset);
-    if (!legacy && ((index == fields - 1) != (separator == std::wstring::npos))) return false;
+    if (!legacy && index + 1 < fields && separator == std::wstring::npos) return false;
     desired[index] = packet.substr(offset, separator == std::wstring::npos ? separator : separator - offset);
+    if (index + 1 == fields && separator != std::wstring::npos) name = packet.substr(separator + 1);
     offset = separator + 1;
   }
   if (!desired[0].empty() && desired[0] != L"User" && desired[0] != L"Computer") return false;
   auto list = PlayerSettingsList(dialog);
   if (!list) return false;
+  HWND nameEdit = name ? Control(dialog, 16, L"RichEdit20W") : nullptr;
+  if (name && (name->size() > 80 || std::any_of(name->begin(), name->end(), [](wchar_t c) { return c < 32 || c == L'|'; }) ||
+      !nameEdit || !IsWindowVisible(nameEdit) || !IsWindowEnabled(nameEdit) ||
+      (GetWindowLongPtrW(nameEdit, GWL_STYLE) & ES_READONLY))) {
+    error = L"LIVE_SETTINGS_PLAYER_NAME_UNAVAILABLE";
+    return false;
+  }
   for (size_t index = 0; index < fields; ++index) {
     const auto &field = kPlayerChoices[index];
     if (!desired[index].empty() && PlayerChoiceIndex(PlayerSettingsControl(dialog, row, field.id),
@@ -381,6 +390,18 @@ static bool ConfigurePlayerSettings(HWND dialog, int row, const std::wstring &pa
     if (SendMessageW(combo, CB_GETCURSEL, 0, 0) != choice ||
         !PlayerChoiceCellMatches(field.id, Cell(list, row, field.column), desired[index])) {
       error = L"LIVE_SETTINGS_PLAYER_READBACK_UNCONFIRMED_" + std::to_wstring(field.id);
+      return false;
+    }
+    changed = true;
+  }
+  if (name && Cell(list, row, 1) != *name) {
+    if (!SendMessageW(nameEdit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(name->c_str()))) {
+      error = L"LIVE_SETTINGS_PLAYER_NAME_UNCONFIRMED";
+      return false;
+    }
+    SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(16, EN_CHANGE), reinterpret_cast<LPARAM>(nameEdit));
+    if (Text(nameEdit) != *name || Cell(list, row, 1) != *name) {
+      error = L"LIVE_SETTINGS_PLAYER_NAME_UNCONFIRMED";
       return false;
     }
     changed = true;

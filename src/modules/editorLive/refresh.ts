@@ -69,7 +69,10 @@ export const refreshCallSchema = refreshSessionSchema
   .extend({ tool: z.string().min(1).max(120), args: z.record(z.string(), z.unknown()) })
   .strict();
 export const refreshAuthorSchema = refreshSessionSchema
-  .extend({ script: z.string().min(1).max(131072), mode: z.enum(["plan", "save"]).optional() })
+  .extend({
+    script: z.string().min(1).max(131072), mode: z.enum(["plan", "save"]).optional(),
+    expectedPreparedSha256: digest.optional(), includeChanges: z.boolean().default(false),
+  })
   .strict();
 export const refreshRecoverSchema = documentTargetSchema
   .extend({ pendingId: z.string().uuid() })
@@ -367,12 +370,20 @@ export class LiveRefresh {
       return s.runtime.call(args.tool, args.args, context);
     });
   }
-  async author(input: z.infer<typeof refreshAuthorSchema>) {
+  async author(input: z.input<typeof refreshAuthorSchema>) {
     return this.run(async () => {
       const args = refreshAuthorSchema.parse(input),
         s = this.session(args.sessionId);
       if (!s.runtime.author) throw Error("LIVE_REFRESH_COMPILER_UNAVAILABLE");
-      return s.runtime.author(args.script, args.mode);
+      if (args.expectedPreparedSha256 !== undefined) {
+        const manifest = await directoryManifest(s.runtime.workspace.root);
+        if (refreshManifestDigest(manifest) !== args.expectedPreparedSha256)
+          throw Error("LIVE_REFRESH_PREPARED_CHANGED");
+      }
+      const authoring = await s.runtime.author(args.script, args.mode);
+      if (!args.includeChanges) return authoring;
+      const prepared = await this.preparedChanges(s, args.sessionId, 0, 30);
+      return { authoring, prepared };
     });
   }
   async resources(input: z.infer<typeof refreshResourcesSchema>) {
@@ -385,35 +396,37 @@ export class LiveRefresh {
   async changes(input: z.infer<typeof refreshChangesSchema>) {
     return this.run(async () => {
       const { sessionId, offset, limit } = refreshChangesSchema.parse(input);
-      const s = this.session(sessionId),
-        workspace = s.runtime.workspace;
-      const manifest = await directoryManifest(workspace.root);
-      const saved = new Map(manifest.map((entry) => [entry.file, entry.sha256]));
-      const drafts = new Set([...workspace.draftFiles(), ...workspace.binary.draftFiles()]);
-      const changes = [...new Set([...s.baseline.keys(), ...saved.keys(), ...drafts])]
-        .sort()
-        .filter((file) => s.baseline.get(file) !== saved.get(file) || drafts.has(file))
-        .map((file) => ({
-          file,
-          beforeSha256: s.baseline.get(file) ?? null,
-          savedSha256: saved.get(file) ?? null,
-          staged: drafts.has(file),
-        }));
-      const archive = await currentArchive(this.workspace.root, s.target.archive);
-      return {
-        sessionId,
-        archive: archive.archive,
-        archiveSha256: archive.sha256,
-        preparedFromSha256: s.sourceSha256,
-        archiveChanged: archive.sha256 !== s.sourceSha256,
-        preparedSha256: refreshManifestDigest(manifest),
-        count: changes.length,
-        draftCount: drafts.size,
-        changes: changes.slice(offset, offset + limit),
-        nextOffset: offset + limit < changes.length ? offset + limit : null,
-        editorChanged: false,
-      };
+      return this.preparedChanges(this.session(sessionId), sessionId, offset, limit);
     });
+  }
+  private async preparedChanges(s: Session, sessionId: string, offset: number, limit: number) {
+    const workspace = s.runtime.workspace;
+    const manifest = await directoryManifest(workspace.root);
+    const saved = new Map(manifest.map((entry) => [entry.file, entry.sha256]));
+    const drafts = new Set([...workspace.draftFiles(), ...workspace.binary.draftFiles()]);
+    const changes = [...new Set([...s.baseline.keys(), ...saved.keys(), ...drafts])]
+      .sort()
+      .filter((file) => s.baseline.get(file) !== saved.get(file) || drafts.has(file))
+      .map((file) => ({
+        file,
+        beforeSha256: s.baseline.get(file) ?? null,
+        savedSha256: saved.get(file) ?? null,
+        staged: drafts.has(file),
+      }));
+    const archive = await currentArchive(this.workspace.root, s.target.archive);
+    return {
+      sessionId,
+      archive: archive.archive,
+      archiveSha256: archive.sha256,
+      preparedFromSha256: s.sourceSha256,
+      archiveChanged: archive.sha256 !== s.sourceSha256,
+      preparedSha256: refreshManifestDigest(manifest),
+      count: changes.length,
+      draftCount: drafts.size,
+      changes: changes.slice(offset, offset + limit),
+      nextOffset: offset + limit < changes.length ? offset + limit : null,
+      editorChanged: false,
+    };
   }
   async compileSnapshot(input: z.infer<typeof refreshSessionSchema>) {
     return this.run(async () => {

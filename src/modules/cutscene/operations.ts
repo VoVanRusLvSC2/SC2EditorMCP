@@ -183,8 +183,22 @@ export function applyCutsceneOperations(
         doc.removeNode(resolveAlias(operation.keyframe, aliases));
         break;
       case "bookmark.add": {
-        const track = locateCategory(doc, schema, "bookmark-track");
-        if (!track) throw new Error("No native bookmark track exists. Add a schema-confirmed CCutsceneNodeBookmark first.");
+        let track = doc.nodes.find(node => node.tag === "CCutsceneNodeBookmark");
+        if (!track) {
+          const directors = doc.nodes.filter(node => node.tag === "CCutsceneNodeDirector");
+          const directorSchema = schema.getNode("CCutsceneNodeDirector");
+          const trackSchema = schema.getNode("CCutsceneNodeBookmark");
+          if (directors.length !== 1 || !directorSchema?.childTypes.includes("CCutsceneNodeBookmark") ||
+              !trackSchema?.childTypes.includes("CCutsceneElementBookmark"))
+            throw Error("A native bookmark track or a unique schema-confirmed Director is required");
+          const director = directors[0];
+          const sortIndex = director.childIds.reduce((next, id) =>
+            Math.max(next, (Number.parseInt(doc.nodes[id].attrs.sortIndex ?? "0", 10) || 0) + 1), 0);
+          const added = doc.addNode({ nodeId: director.id }, stableSpec({
+            nativeType: "CCutsceneNodeBookmark", attrs: { name: "Bookmarks", sortIndex },
+          }));
+          track = doc.resolve(added);
+        }
         const attrs: Record<string, string> = { guid: guid(), bookmarkName: operation.name };
         if (operation.time !== undefined) attrs.start = nativeTime(operation.time);
         if (operation.jumpToBookmarkWhenHit) attrs.jumpToBookmarkWhenHit = operation.jumpToBookmarkWhenHit;
