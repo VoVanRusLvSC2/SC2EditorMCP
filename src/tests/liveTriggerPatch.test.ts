@@ -107,6 +107,15 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
     "bind section=conditions itemIndex=1 parameterIndex=1 source=value value=37",
   ].join("\n") });
   assert.equal(mixed.steps.length, 4);
+  const references = compileTriggerPatch({ ...base, groupHistory: true, script: [
+    'bind itemIndex=1 parameterIndex=1 source=variable name=Counter',
+    'bind itemIndex=1 parameterIndex=1 source=parameter name=Amount',
+    'bind itemIndex=1 parameterIndex=1 source=function name=Compute origin=Global',
+  ].join("\n") });
+  assert.deepEqual(references.steps.map((step) => step.args.source), ["variable", "parameter", "function"]);
+  assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true,
+    script: 'bind itemIndex=1 parameterIndex=1 source=value type=Integer allowTypeReset=true value=3' }),
+  /GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS/);
   const signature = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "member_create path=FUNCTIONS/Old kind=parameter name=Amount",
     "member_create path=FUNCTIONS/Old kind=local name=Buffer",

@@ -124,7 +124,8 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
   if (step.command === "move" && receipt.status === "applied" && receipt.nativeTreeVerified === true &&
       receipt.clipboardRestored === true && receipt.singlePaste === true)
     return [{ label: "Paste Elements", graph: after }];
-  if (step.command === "bind" && receipt.nativeBindingVerified === true && receipt.parameterGraphVerified === true)
+  if (step.command === "bind" && receipt.source === step.args.source && receipt.nativeBindingVerified === true &&
+      receipt.parameterGraphVerified === true && (receipt.status === "applied" || receipt.status === "needs_parameters"))
     return [{ label: "Modify Parameters", graph: after }];
   if ((isTriggerDurationSet(step.command) ||
        (["set_integer", "set_real"].includes(step.command) && receipt.value === step.args.value)) &&

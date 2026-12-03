@@ -81,6 +81,9 @@ complete the goal.
    Direct Integer and Real edits also shared a patch. The Editor verified the
    parameter types for two already-current values and kept both out of history.
    One Ctrl+Z and one Ctrl+Y verified the two changed values.
+   A reference patch used a function's own parameter, a global variable and
+   a function call with a nested argument. Both shortcuts verified four native
+   parameter entries and restored the exact caller and Return statement.
    A nested graph patch reordered two actions in `Then` and deleted one. One
    Ctrl+Z restored both actions in their original order, and one Ctrl+Y
    restored the edited branch. The adjacent `Else` group and archive bytes

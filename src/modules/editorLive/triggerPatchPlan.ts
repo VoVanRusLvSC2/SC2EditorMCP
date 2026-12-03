@@ -179,8 +179,7 @@ export function supportsTriggerGroupHistory(step: Step) {
     step.command === "new_declaration" ||
     step.command === "member_create" ||
     step.command === "declaration_rename" || step.command === "hint_set" || step.command === "grammar_set" ||
-    (step.command === "bind" && step.args.type === undefined &&
-      (step.args.source === "preset" || step.args.source === "value"));
+    (step.command === "bind" && step.args.type === undefined);
 }
 const owner = (s: Step) =>
   commands[s.command].owner || ["local", "parameter", "return_type", "preset_value", "record_field"].includes(String(s.args.view));

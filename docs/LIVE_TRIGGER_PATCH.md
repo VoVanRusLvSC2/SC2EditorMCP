@@ -94,8 +94,9 @@ Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
 `member_create` for locals, parameters, preset values and record fields,
-`declaration_rename`, `hint_set` and `grammar_set`, and `bind` for presets and
-numeric or Boolean literals using the parameter's current type. Grouped parameter creation verifies the
+`declaration_rename`, `hint_set` and `grammar_set`, and `bind` for presets,
+numeric and Boolean literals, variables, parameters and function calls using
+the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
 Already-current values contribute zero history entries.
 These commands can share one patch across multiple existing branches. A grouped function rename
@@ -148,6 +149,10 @@ one new Wait through its alias. Each shortcut verified seven native entries.
 The earlier action and event lists returned exactly on Undo.
 An Integer/Real patch left two already-current values alone and edited two
 literal parameters. Each shortcut verified two native history entries.
+A reference patch bound a function Return to its local parameter and updated
+an existing call by binding a global variable, binding a function and setting
+its nested argument. Both shortcuts verified four entries. The function binding
+continued to require validation before Save.
 
 The binding lives in the same MCP session and document. Other editor input or
 an intervening command can release it. Keep focus in the Trigger Editor's tree
