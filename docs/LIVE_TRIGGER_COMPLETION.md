@@ -479,6 +479,13 @@ over stdio. The packaged AI Button now validates the original 98310 build
 and the 98745 build. The packaged loader attached and opened the AI panel
 for the exact current 98745 test document.
 
+A follow-up 98745 test targeted the AI window from the final package over
+MCP stdio. A three-step patch declared a trigger, added Map Initialization
+and inserted Skip Remaining Actions. One physical Ctrl+Z moved all four
+native history entries to the start, and one Ctrl+Y restored all four. An
+MCP Save then saved the same open archive with the panel attached. The test
+verified editor history and Save without invoking a configured AI provider.
+
 The AI-window test reproduced a native picker cleanup race during a second
 Wait insertion. Native selection now releases the closed picker on the same
 Trigger window before starting a new authoring dialog. A graph snapshot uses
