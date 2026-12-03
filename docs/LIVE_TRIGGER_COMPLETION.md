@@ -35,16 +35,18 @@ complete the goal.
    optional same-file Save. Custom function
    bodies now use the same nested action/binding operations. Named custom action,
    event and condition definitions can be attached by exact native origin.
-   Runtime event registration in an existing custom event body remains open
-   for direct editing. On 98745, the native New Event command was unavailable
-   in the custom Event definition's Actions group. The live library authoring
-   path has a separate runtime registration acceptance test.
+   The native New Event command was unavailable in the Actions group of an
+   existing custom Event definition. The live library authoring path covers
+   a separate typed runtime registration case.
    `live.trigger.custom_script` reads the original definition pane.
    `live.trigger.custom_script_set` changes Galaxy source and its native
    implementation flag. On 98745, an original same-file Save embedded a
    multi-line custom action with Cyrillic text in its existing caller and
-   retained all four Data files. Direct custom event registration still needs
-   a separate scoped compilation test.
+   retained all four Data files. A separate custom Event change with an
+   explicit target inserted an 11-second Periodic registration into the
+   existing trigger's original Galaxy initialization block on same-file Save.
+   All four archived Data files were preserved. Reusable implicit targets and
+   in-game timing for the direct custom event editor remain unverified.
 3. **Text and localization:** names, descriptions, grammar and localized text
    references without lost keys or locales. `live.trigger.hint` and
    `live.trigger.hint_set` read, clear and replace a single-line Hint Text value
@@ -97,6 +99,10 @@ complete the goal.
    The original same-file Save generated the expected Galaxy call and Return.
    A separate original Editor compile completed with zero errors and the source
    archive and four Data files were preserved.
+   A Custom Script patch replaced active multi-line source, switched the
+   implementation mode and added a Wait to an independent trigger. Each
+   shortcut verified four original native entries. Histories that also watch
+   a caller can stop when the Editor refreshes its visible call label.
    A nested graph patch reordered two actions in `Then` and deleted one. One
    Ctrl+Z restored both actions in their original order, and one Ctrl+Y
    restored the edited branch. The adjacent `Else` group and archive bytes

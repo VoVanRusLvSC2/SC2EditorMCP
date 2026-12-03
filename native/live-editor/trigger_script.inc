@@ -69,11 +69,11 @@ static void TriggerScriptField(LiveDataRequest *request, HWND root) {
     SetFocus(options);
     SendMessageW(options, TVM_SELECTITEM, TVGN_CARET, reinterpret_cast<LPARAM>(option));
     if (GetFocus() != options || !TriggerGraphSingleSelection(options) ||
-        SendMessageW(options, TVM_GETNEXTITEM, TVGN_CARET, 0) != reinterpret_cast<LPARAM>(option) ||
-        !PostMessageW(options, WM_KEYDOWN, VK_SPACE, 1)) {
+        SendMessageW(options, TVM_GETNEXTITEM, TVGN_CARET, 0) != reinterpret_cast<LPARAM>(option)) {
       Fail(request, L"LIVE_TRIGGER_SCRIPT_MODE_UNCONFIRMED"); return;
     }
-    PostMessageW(options, WM_KEYUP, VK_SPACE, 0xc0000001);
+    SendMessageW(options, WM_KEYDOWN, VK_SPACE, 1);
+    SendMessageW(options, WM_KEYUP, VK_SPACE, 0xc0000001);
     Result(request, L"{\"status\":\"submitted\"}");
     return;
   }

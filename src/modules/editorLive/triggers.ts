@@ -1534,7 +1534,7 @@ export class LiveTriggers {
         scriptFingerprint: current.scriptFingerprint, pendingNativeBuffer: current.script.modified, mapMutation: false as const };
     });
   }
-  customScriptSet(input: z.input<typeof triggerCustomScriptSetSchema>) {
+  customScriptSet(input: z.input<typeof triggerCustomScriptSetSchema>, historyPaths?: readonly string[]) {
     const args = triggerCustomScriptSetSchema.parse(input);
     return this.declarationOperation(args, async (context) => {
       const before = await this.readScript(context.window, args.path);
@@ -1547,6 +1547,8 @@ export class LiveTriggers {
       if (!codeChanged && !modeChanged)
         return { ...base, status: "unchanged", code, enabled, scriptFingerprint: before.scriptFingerprint, mapMutation: false };
       if (before.script.modified) throw Error("LIVE_TRIGGER_SCRIPT_MANUAL_BUFFER");
+      if (historyPaths && codeChanged && !before.enabled)
+        throw Error("LIVE_TRIGGER_SCRIPT_HISTORY_REQUIRES_ACTIVE_IMPLEMENTATION");
       try {
         if (codeChanged) {
           z.object({ status: z.literal("submitted"), originalDocumentDirty: z.literal(true) }).parse(
@@ -1555,6 +1557,8 @@ export class LiveTriggers {
             }),
           );
         }
+        const codeGraph = historyPaths && codeChanged && modeChanged
+          ? await this.nativeGraph(await context.currentWindow(), historyPaths) : undefined;
         if (modeChanged) {
           const window = await context.currentWindow();
           const current = await this.readScriptMode(window, args.path);
@@ -1575,7 +1579,9 @@ export class LiveTriggers {
             JSON.stringify(structure(before)) === JSON.stringify(structure(after)));
         return { ...base, status: verified ? "needs_validation" : "verification_failed",
           nativeScriptVerified: verified, code: after.script.code, enabled: after.enabled,
-          scriptFingerprint: after.scriptFingerprint, compilationRequired: true };
+          scriptFingerprint: after.scriptFingerprint, compilationRequired: true,
+          ...(historyPaths && { scriptHistory: { previousCode: before.script.code, previousEnabled: before.enabled, codeGraph } }),
+        };
       } catch (error) {
         return { ...base, status: "unknown", error: String(error),
           recovery: "Read the same custom script and current editor state before making another edit." };

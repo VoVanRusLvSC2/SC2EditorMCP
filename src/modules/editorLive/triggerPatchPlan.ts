@@ -17,6 +17,7 @@ import {
   triggerHintSetSchema,
   triggerGrammarSetSchema,
   triggerDeclarationDeleteSchema,
+  triggerCustomScriptSetSchema,
 } from "./triggers.js";
 import {
   triggerDeclarationSetSchema,
@@ -61,7 +62,8 @@ type Method =
   | "newDeclaration"
   | "memberCreate"
   | "hintSet"
-  | "grammarSet";
+  | "grammarSet"
+  | "customScriptSet";
 interface Command {
   schema: z.ZodType;
   method: Method;
@@ -70,6 +72,7 @@ interface Command {
   declaration?: boolean;
   hint?: boolean;
   grammar?: boolean;
+  sourceCode?: boolean;
   tree?: boolean;
   append?: string;
   owner?: boolean;
@@ -133,6 +136,7 @@ export const commands: Record<string, Command> = {
   },
   hint_set: { schema: triggerHintSetSchema, method: "hintSet", hint: true, owner: true },
   grammar_set: { schema: triggerGrammarSetSchema, method: "grammarSet", grammar: true, owner: true },
+  custom_script_set: { schema: triggerCustomScriptSetSchema, method: "customScriptSet", sourceCode: true, owner: true },
   edit: { schema: triggerGraphEditSchema, method: "editGraph", detail: true, owner: true },
   move: { schema: triggerMoveSchema, method: "move", detail: true, owner: true },
   declaration_set: {
@@ -182,7 +186,7 @@ export function supportsTriggerGroupHistory(step: Step) {
     step.command === "new_declaration" ||
     step.command === "member_create" ||
     step.command === "declaration_rename" || step.command === "declaration_delete" ||
-    step.command === "hint_set" || step.command === "grammar_set" ||
+    step.command === "hint_set" || step.command === "grammar_set" || step.command === "custom_script_set" ||
     (step.command === "bind" && step.args.type === undefined);
 }
 const owner = (s: Step) =>
@@ -248,6 +252,11 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
     }
     args.path ??= a.path;
     if (spec.parameter || command === "edit" || command === "move") args.section ??= "actions";
+    if (spec.sourceCode && args.codeLines !== undefined) {
+      if (args.code !== undefined) throw Error("LIVE_TRIGGER_PATCH_SCRIPT_CODE_DUPLICATE");
+      args.code = z.array(z.string()).max(8192).parse(args.codeLines).join("\n");
+      delete args.codeLines;
+    }
     const placeholder = {
       ...args,
       archive: a.archive,
@@ -258,6 +267,7 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
       ...(spec.tree ? { expectedTreeHash: "1" } : {}),
       ...(spec.hint ? { expectedHintHash: "1" } : {}),
       ...(spec.grammar ? { expectedGrammarHash: "1" } : {}),
+      ...(spec.sourceCode ? { expectedScriptHash: "1:1" } : {}),
     };
     const normalized = spec.schema.parse(placeholder) as Args;
     for (const key of Object.keys(args)) delete args[key];

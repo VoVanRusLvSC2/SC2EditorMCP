@@ -39,7 +39,7 @@ Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point
 `set_wait`, `set_periodic`, `append_action`, `append_event`, `append_condition`,
 `edit`, `move`, `declaration_set`, `declaration_rename`, `declaration_delete`,
 `new_declaration`,
-`member_create`, `hint_set` and `grammar_set`. Their original schemas, limits and native refusal conditions
+`member_create`, `hint_set`, `grammar_set` and `custom_script_set`. Their original schemas, limits and native refusal conditions
 still apply. A patch accepts 1–64 steps and watches up to 16 owner graphs, with
 8192 nodes per tree and 32768 watched nodes overall.
 
@@ -57,7 +57,11 @@ and Save through the current document when ready.
 from one original definition. Pass its `scriptFingerprint` as
 `expectedScriptHash` to `live.trigger.custom_script_set` with `code`, `enabled`
 or both. Custom implementations require native compilation. The original
-GUI actions remain available when the Custom Script flag is cleared.
+GUI actions remain available when the Custom Script flag is cleared. A grouped
+code edit operates on an active custom implementation. Include an enable step
+first when the original definition uses GUI actions. In a patch,
+`codeLines` accepts a JSON array of source lines. For example,
+`codeLines='["// Delay","Wait(0.375, c_timeGame);"]'` supplies two lines.
 
 `declaration_delete` checks the original View Usage list with State All before
 clearing a leaf in the document tree. A reported caller yields `in_use` with
@@ -106,8 +110,8 @@ Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
 `member_create` for locals, parameters, preset values and record fields,
-`declaration_rename`, `declaration_delete`, `hint_set` and `grammar_set`, and
-`bind` for presets,
+`declaration_rename`, `declaration_delete`, `hint_set`, `grammar_set`,
+`custom_script_set`, and `bind` for presets,
 numeric and Boolean literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
@@ -126,7 +130,9 @@ one creation entry. Other durations also contribute a Modify Parameters entry.
 Changing the Grammar Text default setting uses the original Modify Elements
 entry. Changing custom source uses a verified restoration in the same pane.
 When both change, the adapter checks the intermediate grammar and watched
-callers. The history cursor counts verified steps, while `patch.completed` counts script lines.
+callers. Replacing nonempty Custom Script code uses two native Modify Elements
+entries with an empty source checkpoint in between. The native implementation
+flag is a separate entry. The history cursor counts verified steps, while `patch.completed` counts script lines.
 `live.trigger.patch_history` reports the verified cursor and last result.
 
 ```text
@@ -166,6 +172,11 @@ A reference patch bound a function Return to its local parameter and updated
 an existing call by binding a global variable, binding a function and setting
 its nested argument. Both shortcuts verified four entries. The function binding
 continued to require validation before Save.
+A separate Custom Script patch replaced the active multi-line source, changed
+its implementation flag and added a Wait to an independent trigger. The tested
+package used four native history entries. A patch that also watches a caller of
+the edited definition can encounter a stale rendered caller label. History
+stops if that label no longer matches the recorded tree.
 
 The binding lives in the same MCP session and document. Other editor input or
 an intervening command can release it. Keep focus in the Trigger Editor's tree

@@ -458,7 +458,7 @@ restored all three, including Or inside And. The adapter verified three native
 history steps in each direction without saving or reopening the archive.
 The same grouped shortcuts also passed for a new function, condition, Comparison
 operator preset and numeric operand, including both native function entries.
-See [grouped keyboard history](LIVE_TRIGGER_PATCH.md#grouped-keyboard-history-for-condition-insertions).
+See [grouped keyboard history](LIVE_TRIGGER_PATCH.md#grouped-keyboard-history).
 
 The same build set an Integer operand, listed compatible operator presets and
 changed `==` to `!=` in an existing Comparison. Native Save retained `1 != 0`

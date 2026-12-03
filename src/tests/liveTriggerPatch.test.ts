@@ -150,6 +150,14 @@ test("grouped Grammar Text validates the default flag and preserves parameter ma
   assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true, script: 'grammar_set useDefault=true text=ignored' }));
 });
 
+test("a grouped custom script can send native multiline Galaxy and its implementation flag", () => {
+  const script = `custom_script_set path=FUNCTIONS/Amount enabled=true codeLines='["// First line","Wait(0.375, c_timeGame);"]'`;
+  const plan = compileTriggerPatch({ ...base, groupHistory: true, script });
+  assert.equal(plan.steps[0].args.code, "// First line\nWait(0.375, c_timeGame);");
+  assert.equal(plan.steps[0].args.enabled, true);
+  assert.throws(() => compileTriggerPatch({ ...base, script: script + ' code=""' }), /LIVE_TRIGGER_PATCH_SCRIPT_CODE_DUPLICATE/);
+});
+
 test("insertion adoption requires an exact finite duration and retained native flags", () => {
   const items = [
     { parent: -1, depth: 0, text: "Start", stateImage: 0 },

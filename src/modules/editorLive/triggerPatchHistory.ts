@@ -55,10 +55,15 @@ const grammarHistory = z.object({
   modeState: grammarState.optional(), modeGraph: graphSchema.optional(),
 });
 const sameGrammar = (a: GrammarState, b: GrammarState) => a.useDefault === b.useDefault && a.text === b.text;
+const scriptState = z.object({ enabled: z.boolean(), code: z.string().max(8192) });
+type ScriptState = z.infer<typeof scriptState>;
+const scriptHistory = z.object({ previousCode: scriptState.shape.code, previousEnabled: z.boolean(), codeGraph: graphSchema.optional() });
+const sameScript = (a: ScriptState, b: ScriptState) => a.enabled === b.enabled && a.code === b.code;
 interface HistoryEntry {
   label: HistoryLabel;
   hint?: { path: string; before: string; after: string };
   grammar?: { path: string; before: GrammarState; after: GrammarState };
+  script?: { path: string; before: ScriptState; after: ScriptState };
 }
 
 /** A named declaration has separate native create and name entries. */
@@ -95,6 +100,35 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
       transitions.push({ label: "Grammar Text", graph: after, grammar: { path, before: previous, after: final } });
     }
     return transitions;
+  }
+  if (step.command === "custom_script_set" && receipt.status === "needs_validation" && receipt.nativeScriptVerified === true &&
+      typeof step.args.path === "string" && receipt.path === step.args.path) {
+    const path = step.args.path;
+    const { previousCode, previousEnabled, codeGraph } = scriptHistory.parse(receipt.scriptHistory);
+    const initial = { code: previousCode, enabled: previousEnabled };
+    const final = scriptState.parse(receipt);
+    if (final.enabled !== (step.args.enabled ?? previousEnabled) || final.code !== (step.args.code ?? previousCode) ||
+        sameScript(initial, final))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_UNCONFIRMED");
+    const codeChanged = initial.code !== final.code;
+    const modeChanged = initial.enabled !== final.enabled;
+    if (codeChanged && modeChanged && !codeGraph) throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_UNCONFIRMED");
+    const entries: Array<HistoryEntry & { graph: Graph }> = [];
+    const append = (graph: Graph, previous: ScriptState, current: ScriptState) =>
+      entries.push({ label: "Modify Elements", graph, script: { path, before: previous, after: current } });
+    const withCode = { ...initial, code: final.code };
+    if (codeChanged) {
+      // The original editor records deleting old Scintilla text and inserting new text separately.
+      const empty = { ...initial, code: "" };
+      if (initial.code && final.code) {
+        append(codeGraph ?? after, initial, empty);
+        append(codeGraph ?? after, empty, withCode);
+      } else {
+        append(codeGraph ?? after, initial, withCode);
+      }
+    }
+    if (modeChanged) append(after, withCode, final);
+    return entries;
   }
   if (isTriggerDurationAppend(step) && receipt.status === "applied" && receipt.nativeTreeVerified === true &&
       receipt.parameterVerified === true && receipt.seconds === step.args.seconds) {
@@ -241,7 +275,7 @@ export class TriggerPatchHistory {
         throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
       for (const { graph, ...entry } of transitions) {
         const state = fingerprint(graph);
-        if (state === binding.states[binding.cursor] && !entry.grammar)
+        if (state === binding.states[binding.cursor] && !entry.grammar && !entry.script)
           throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAPH_UNCHANGED");
         binding.entries.push(entry);
         binding.states.push(state);
@@ -318,7 +352,7 @@ export class TriggerPatchHistory {
         while (binding.cursor !== destination) {
           if (binding.stopping) throw Error("LIVE_TRIGGER_PATCH_HISTORY_STOPPED");
           const next = binding.cursor + (direction === "undo" ? -1 : 1);
-          const { label, hint, grammar } = binding.entries[Math.min(binding.cursor, next)];
+          const { label, hint, grammar, script } = binding.entries[Math.min(binding.cursor, next)];
           const hintTarget = hint && { ...binding.target, path: hint.path };
           const currentHint = hintTarget && await this.triggers.hint(hintTarget);
           if (hint && currentHint?.text !== (direction === "undo" ? hint.after : hint.before))
@@ -327,6 +361,10 @@ export class TriggerPatchHistory {
           const currentGrammar = grammarTarget && await this.triggers.grammar(grammarTarget);
           if (grammar && (!currentGrammar || !sameGrammar(currentGrammar, direction === "undo" ? grammar.after : grammar.before)))
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_CHANGED");
+          const scriptTarget = script && { ...binding.target, path: script.path };
+          if (script && scriptTarget &&
+              !sameScript(await this.triggers.customScript(scriptTarget), direction === "undo" ? script.after : script.before))
+            throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_CHANGED");
           if ((await this.command(binding, "step", direction, label)).status !== "submitted")
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_STEP_UNCONFIRMED");
           if (hint && hintTarget && currentHint) {
@@ -349,6 +387,9 @@ export class TriggerPatchHistory {
             if (!sameGrammar(await this.triggers.grammar(grammarTarget), expected))
               throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNVERIFIED");
           }
+          if (script && scriptTarget &&
+              !sameScript(await this.triggers.customScript(scriptTarget), direction === "undo" ? script.before : script.after))
+            throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_UNVERIFIED");
           // A read may settle one GUI update. Never submit the native command again.
           if (!await this.observe(binding, next)) {
             await delay(120);
