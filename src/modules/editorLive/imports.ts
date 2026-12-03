@@ -21,6 +21,8 @@ const assetName = z
   .max(96)
   .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/)
   .refine((n) => !n.includes("..") && !forbiddenResourceName(n), "Resource files only");
+const removalPath = z.string().max(127).regex(/^Assets\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9][A-Za-z0-9_.-]*$/)
+  .refine((entry) => assetName.safeParse(entry.split("/").at(-1)).success, "Resource files only");
 const fileSchema = z
   .object({
     name: assetName,
@@ -32,17 +34,18 @@ const fileSchema = z
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();
-const pendingSchema = documentTargetSchema
+const pendingIdentity = documentTargetSchema
   .omit({ windowId: true })
   .extend({
     id: z.string().uuid(),
     processId: z.number().int().positive(),
     processStart: z.string().regex(/^\d+$/),
     archiveSha256: z.string().regex(/^[a-f0-9]{64}$/),
-    prefix: z.string().max(96),
-    files: z.array(fileSchema).min(1).max(16),
-  })
-  .strict();
+  });
+const pendingSchema = z.union([
+  pendingIdentity.extend({ prefix: z.string().max(96), files: z.array(fileSchema).min(1).max(16) }).strict(),
+  pendingIdentity.extend({ removePath: removalPath }).strict(),
+]);
 export const importPrepareSchema = documentTargetSchema
   .extend({
     prefix: z
@@ -57,6 +60,10 @@ export const importPrepareSchema = documentTargetSchema
   })
   .strict();
 export const importApplySchema = z.object({ snapshotId: z.string().uuid() }).strict();
+export const importRemoveSchema = documentTargetSchema.extend({
+  path: removalPath,
+  expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
 export const importVerifySchema = documentTargetSchema
   .extend({ pendingId: z.string().uuid() })
   .strict();
@@ -90,7 +97,7 @@ const archiveReader: ImportArchiveReader = {
   read: readArchiveEntry,
 };
 
-/** Add-only resource import through the visible original editor; archive access is read-only. */
+/** Native resource import and removal through the visible original editor. */
 export class LiveImports {
   busy = false;
   private closed = false;
@@ -114,24 +121,25 @@ export class LiveImports {
       tools: [
         "live.import.prepare",
         "live.import.apply",
+        "live.import.remove",
         "live.import.verify",
         "live.import.release",
       ],
       scope:
-        "Add new resource files under Assets/<folder>/ through original folder selection and Import Files",
+        "Add resources through Import Files or remove one saved Assets file through the original Import module",
       limits:
         "16 flat files; 1 MiB per file/8 MiB total; 128 original tree nodes; four ten-minute snapshots",
       copiesCreated: 0,
       reopensMap: false,
       savesMap: false,
       unsupported: [
-        "Overwrite/remove imports",
+        "Overwrite imports",
         "Reserved map components and executable/source distribution",
         "Atomic linked component application",
         "Files above 1 MiB",
       ],
       verification:
-        "Native tree readback, then requested native Save and exact saved bytes; uncertain submissions never replay",
+        "Native tree readback, then requested native Save and exact saved bytes or verified absence; uncertain submissions never replay",
     };
   }
   private async run<T>(work: () => Promise<T>) {
@@ -317,6 +325,48 @@ export class LiveImports {
       });
     });
   }
+  async remove(input: z.infer<typeof importRemoveSchema>) {
+    return this.run(async () => {
+      const args = importRemoveSchema.parse(input);
+      const archive = await currentArchive(this.workspace.root, args.archive);
+      if (archive.sha256 !== args.expectedSha256) throw Error("LIVE_IMPORT_ARCHIVE_CHANGED");
+      const target = { ...args, archive: archive.archive };
+      const w = await this.window(target);
+      return withEditorLease(w, async () => {
+        const pending = await this.pending.read(w, target.archive);
+        if (pending) throw Error("LIVE_IMPORT_PENDING_SAVE_OR_VERIFY: " + pending.id);
+        const tree = await this.tree(w);
+        const names = await this.archives.names(target.archive);
+        const exact = (entries: string[]) => {
+          const matches = entries.filter(entry => entry.toLowerCase() === args.path.toLowerCase());
+          return matches.length === 1 && matches[0] === args.path;
+        };
+        if (!exact(names) || !exact(tree.paths)) throw Error("LIVE_IMPORT_REMOVE_EXACT_FILE_REQUIRED");
+        if ((await currentArchive(this.workspace.root, target.archive)).sha256 !== archive.sha256)
+          throw Error("LIVE_IMPORT_ARCHIVE_CHANGED");
+        const ready = await this.window(target, w);
+        const pendingId = randomUUID();
+        await this.pending.reserve(ready, {
+          id: pendingId, archive: target.archive, processId: ready.processId, processStart: ready.processStart,
+          archiveSha256: archive.sha256, removePath: args.path,
+        });
+        const receipt = { pendingId, path: args.path, saved: false, copiesCreated: 0, reopensMap: false, retryMutation: false };
+        try {
+          const native = z.union([
+            z.object({ submitted: z.literal(true) }),
+            z.object({ status: z.literal("stopped"), reason: z.string().regex(/^LIVE_IMPORT_(?:REMOVE_[A-Z_]+|TREE_CHANGED)$/) }),
+          ]).parse(await this.desktop.command(ready, 50, { field: "import_remove", value: args.path, expected: tree.hash }));
+          if ("reason" in native) {
+            await this.pending.release(ready, target.archive, pendingId);
+            return { status: "stopped", path: args.path, error: native.reason, retryMutation: false };
+          }
+          return { ...receipt, status: "remove_submitted", nativeSaveRequired: true };
+        } catch (error) {
+          return { ...receipt, status: "unknown", error: String(error) };
+        }
+      });
+    });
+  }
   async verify(input: z.infer<typeof importVerifySchema>) {
     return this.run(async () => {
       const args = importVerifySchema.parse(input),
@@ -338,15 +388,19 @@ export class LiveImports {
             (await this.archives.names(target.archive)).map((n) => n.toLowerCase()),
           ),
           results = [];
-        for (const file of pending.files) {
-          const entry = pending.prefix + file.name;
-          const bytes = names.has(entry.toLowerCase())
-            ? await this.archives.read(target.archive, entry)
-            : undefined;
-          results.push({
-            file: entry,
-            verified: !!bytes && bytes.length === file.size && liveDigest(bytes) === file.sha256,
-          });
+        if ("removePath" in pending) {
+          results.push({ file: pending.removePath, verified: !names.has(pending.removePath.toLowerCase()) });
+        } else {
+          for (const file of pending.files) {
+            const entry = pending.prefix + file.name;
+            const bytes = names.has(entry.toLowerCase())
+              ? await this.archives.read(target.archive, entry)
+              : undefined;
+            results.push({
+              file: entry,
+              verified: !!bytes && bytes.length === file.size && liveDigest(bytes) === file.sha256,
+            });
+          }
         }
         const fresh = await this.window(target, w);
         if (

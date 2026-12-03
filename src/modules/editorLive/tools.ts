@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textVerifySchema } from "./text.js";
-import { importPrepareSchema, importApplySchema, importVerifySchema } from "./imports.js";
+import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
   refreshSessionSchema,
@@ -883,10 +883,19 @@ export function registerEditorLiveTools(
     async (a) => result(await live.imports.apply(a)),
   );
   server.registerTool(
+    "live.import.remove",
+    {
+      description:
+        "Remove one exact saved Assets file with the original Import module. Pin the current archive SHA-256 and exact resource path. Request native Save, then verify the pending removal. Map references are left as authored.",
+      inputSchema: importRemoveSchema,
+    },
+    async (a) => result(await live.imports.remove(a)),
+  );
+  server.registerTool(
     "live.import.verify",
     {
       description:
-        "After native same-file Save, verify exact saved bytes of a pending resource import. Requires pendingId and the same current Import window. Retains uncertainty before Save; resolves a clean saved mismatch without replaying import. Read-only archive inspection, no copy/reopen/mutation. Resource persistence does not establish rendered acceptance.",
+        "After native same-file Save, verify exact saved bytes of a pending resource import or the absence of a removed path. Requires pendingId and the same current Import window. Returns the result from the saved archive without replaying the edit.",
       inputSchema: importVerifySchema,
     },
     async (a) => result(await live.imports.verify(a)),

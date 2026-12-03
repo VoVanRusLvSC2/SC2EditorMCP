@@ -335,6 +335,7 @@ const directCommands = new Set([
   "live.text.release",
   "live.import.prepare",
   "live.import.apply",
+  "live.import.remove",
   "live.import.verify",
   "live.import.release",
   "live.refresh.prepare",

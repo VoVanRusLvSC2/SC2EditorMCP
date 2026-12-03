@@ -852,6 +852,13 @@ caption through original module activation after the archive became stable.
 `DirectArcadeNativeImportClean/CurrentComponentHistoryReceipt.json` confirms
 exact saved-revision Undo and Redo for the first asset in the original frame.
 
+In a later 98745 test, `live.import.remove` rejected a stale archive digest,
+submitted the original Remove Files command for one saved Assets path and
+reported pending verification before Save. The original Save removed the
+exact path and reproduced the complete pre-import archive SHA-256
+`5a7fa84305f8af83ce836434f05f2b36b4f397083f684d0b14795c927c915c21`.
+The saved archive passed `live.import.verify`.
+
 `DirectArcadeNativeAssetRendering/CurrentAssetRenderingHistoryReceipt.json`
 records original Import Files for `Assets/Acceptance/MapBadgeLiveAcceptance.dds`
 and native GUI library import for `ShowLiveMapBadge`. The saved texture matched

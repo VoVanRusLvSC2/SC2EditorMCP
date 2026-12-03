@@ -749,7 +749,8 @@ static void Execute(LiveDataRequest *b, HWND root) {
   }
   if (b->operation == 50 || b->operation == 55 || b->operation == 66 || b->operation == 67 ||
       b->operation == 68 || b->operation == 69) {
-    if ((b->operation == 66 || b->operation == 67 || b->operation == 68 || b->operation == 69) && activeEdit) {
+    if ((b->operation == 66 || b->operation == 67 || b->operation == 68 || b->operation == 69 ||
+         (b->operation == 50 && !wcscmp(b->field, L"import_remove"))) && activeEdit) {
       Fail(b, L"LIVE_MEMORY_EDIT_BUSY");
       return;
     }

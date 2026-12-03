@@ -877,7 +877,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
 | Text | Original locale export/import; existing typed Text writer and compact commands; native same-file Save plus post-save verification | One exportable locale per batch; deletion, unexported strings, fonts/styles and linked component groups remain unfinished |
-| Imports | Original Import Files and folder picker add new resource files under Assets; original tree readback and post-save byte verification | Add-only, flat staging, 16 files/1 MiB each/8 MiB total; replacement, reserved components and linked application remain unfinished |
+| Imports | Original Import Files adds new resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the added bytes or the removed path's absence. | Flat addition staging, 16 files/1 MiB each/8 MiB total. Direct replacement and linked application remain open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
 
@@ -1641,10 +1641,17 @@ resource bytes and retained a saved-history revision.
 
 Current limits are 16 flat files, 1 MiB each/8 MiB total, 128 native tree nodes and
 four ten-minute snapshots. Destination prefixes stay under `Assets/<folder>/`.
-Reserved map components, executable/source distribution, replacing/removing
-existing imports, larger models and atomic UI/Data/Text dependencies are separate
-unfinished application paths. A prepared snapshot can be released; an uncertain
-submitted import cannot be silently discarded or replayed.
+
+On 98745, `live.import.remove` uses Data > Remove Files in the original Import
+module. Pass the exact saved `Assets/…` file path and `expectedSha256` from
+`live.document.status`. Request Save and use the removal's `pendingId` with
+`live.import.verify` to verify absence from the saved archive. Use the saved
+revision for archive history. Check references from layouts, Data and triggers
+before removing a resource they use.
+
+Direct replacements, reserved components, larger files and linked UI/Data/Text
+application retain their existing boundaries. `live.import.release` can release
+an unused addition snapshot. A submitted operation keeps its pending receipt.
 
 ## Same-file refresh with existing generators
 
