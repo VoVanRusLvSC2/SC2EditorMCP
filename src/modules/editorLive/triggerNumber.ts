@@ -3,6 +3,8 @@ import * as z from "zod/v4";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
 
+export const triggerRealLiteral = z.number().multipleOf(0.0001);
+
 export interface NumberDialogRequest {
   desktop: MemoryDesktop;
   window: EditorWindow;

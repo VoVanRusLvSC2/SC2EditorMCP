@@ -15,7 +15,7 @@ import { triggerPlanSchema } from "../trigger/schemas.js";
 import { nativeGuiProfile } from "../trigger/nativeProfile.js";
 import { directoryManifest } from "../../archive/archiveAdapter.js";
 import { configureLiveWait, configureLivePeriodic } from "./triggerWait.js";
-import { editLiteralNumber } from "./triggerNumber.js";
+import { editLiteralNumber, triggerRealLiteral } from "./triggerNumber.js";
 import { editParameterBinding, triggerStringMatches, triggerStringValue } from "./triggerBinding.js";
 import {
   createTriggerMember,
@@ -203,7 +203,7 @@ export const triggerAppendActionSchema = triggerTargetSchema
       .max(100)
       .refine((v) => [...v].every((c) => c.charCodeAt(0) >= 32))
       .optional(),
-    seconds: z.number().min(0).max(3600).multipleOf(0.01).optional(),
+    seconds: triggerRealLiteral.min(0).max(3600).optional(),
     actionName: z.string().trim().min(1).max(100).optional(),
     category: z.string().trim().max(100).optional(),
     useDefaults: z.boolean().optional(),
@@ -249,7 +249,7 @@ export const triggerSetWaitSchema = triggerTargetSchema
     path: triggerRenameSchema.shape.path,
     actionIndex: z.number().int().min(1).max(8192),
     expectedDetailHash: z.string().regex(/^\d+$/),
-    seconds: z.number().min(0).max(3600).multipleOf(0.01),
+    seconds: triggerRealLiteral.min(0).max(3600),
   })
   .strict();
 export const triggerAppendEventSchema = triggerTargetSchema
@@ -260,7 +260,7 @@ export const triggerAppendEventSchema = triggerTargetSchema
     category: z.string().trim().max(100).optional(),
     origin: triggerAppendActionSchema.shape.origin,
     useDefaults: z.boolean().optional(),
-    seconds: z.number().min(0.01).max(3600).multipleOf(0.01).optional(),
+    seconds: triggerRealLiteral.min(0.01).max(3600).optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -330,7 +330,7 @@ export const triggerSetPeriodicSchema = triggerTargetSchema
     path: triggerRenameSchema.shape.path,
     eventIndex: z.number().int().min(1).max(8192),
     expectedDetailHash: z.string().regex(/^\d+$/),
-    seconds: z.number().min(0.01).max(3600).multipleOf(0.01),
+    seconds: triggerRealLiteral.min(0.01).max(3600),
   })
   .strict();
 export const triggerDetailsSchema = triggerTargetSchema
@@ -428,7 +428,7 @@ export const triggerSetRealSchema = triggerParametersSchema
   .extend({
     parameterIndex: z.number().int().min(1).max(8192),
     expectedParameterHash: z.string().regex(/^\d+$/),
-    value: z.number().min(-3600).max(3600).multipleOf(0.01),
+    value: triggerRealLiteral.min(-3600).max(3600),
   })
   .strict();
 export const triggerSetIntegerSchema = triggerParametersSchema
@@ -1001,7 +1001,7 @@ export class LiveTriggers {
           parameterHash: selected.parameters.fingerprint,
           field,
           value: args.value,
-          confirmCurrentValue: Math.abs(previousValue - args.value) <= 0.00001,
+          confirmCurrentValue: previousValue === args.value,
           guardArchive: async () => {
             if ((await this.archive(target.archive)).sha256 !== archive.sha256)
               throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
@@ -1057,7 +1057,7 @@ export class LiveTriggers {
             parameterPreserved &&
             !!changed &&
             changed[1] === match[1] &&
-            Math.abs(Number(changed[2]) - args.value) <= 0.00001;
+            Number(changed[2]) === args.value;
           return {
             ...receipt,
             status: verified ? "applied" : "verification_failed",
@@ -1247,7 +1247,7 @@ export class LiveTriggers {
               ? "LIVE_TRIGGER_SELECTED_EVENT_NOT_LITERAL_PERIODIC"
               : "LIVE_TRIGGER_SELECTED_ACTION_NOT_LITERAL_GAME_TIME_WAIT",
           );
-        if (Math.abs(Number(currentValue[1]) - args.seconds) <= 0.00001)
+        if (Number(currentValue[1]) === args.seconds)
           return {
             status: "already_current",
             path: args.path,

@@ -108,6 +108,12 @@ complete the goal.
    Direct Integer and Real edits also shared a patch. The Editor verified the
    parameter types for two already-current values and kept both out of history.
    One Ctrl+Z and one Ctrl+Y verified the two changed values.
+   Original Real controls retained four decimal places and rounded a fifth.
+   The adapter refused that extra precision before commit, and the original
+   history and graph stayed unchanged. A grouped Wait, Periodic Event and
+   Real literal patch verified seven native entries each way. Original Save
+   generated the exact 0.625, 0.3125, 0.8125 and 1.1875 values in Galaxy, and
+   all four archived Data files stayed byte-identical.
    A global-variable patch changed an initializer, the Constant flag, the type
    and the Array flag and inserted a Wait in another trigger. One Ctrl+Z and
    one Ctrl+Y verified six original history entries each, including the values

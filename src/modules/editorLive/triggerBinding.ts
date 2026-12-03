@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
+import { triggerRealLiteral } from "./triggerNumber.js";
 
 export const triggerStringValue = z.string().max(127).refine(value => !/[\x00-\x1f\x7f]/.test(value),
   "Use a single-line native String value");
@@ -125,6 +126,9 @@ export async function editParameterBinding(c: BindingRequest) {
     const nativeType = dialog.controls?.find((x) => x.id === 15 && x.type === "ComboBox")?.text;
     if (c.source === "value" && !arraySize && (typeof c.value === "string") !== (nativeType === (c.literalType ?? "String")))
       throw Error("LIVE_TRIGGER_BINDING_STRING_TYPE_MISMATCH");
+    if (c.source === "value" && nativeType === "Real" && typeof c.value === "number" &&
+        !triggerRealLiteral.safeParse(c.value).success)
+      throw Error("LIVE_TRIGGER_REAL_REQUIRES_AT_MOST_FOUR_DECIMALS");
     if (c.listOnly) {
       if (c.source === "value") throw Error("LIVE_TRIGGER_BINDING_CATALOG_SOURCE_REQUIRED");
       const choices = z

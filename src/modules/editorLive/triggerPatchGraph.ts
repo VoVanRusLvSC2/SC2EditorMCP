@@ -114,7 +114,7 @@ export function observeAcknowledgedInsertion(
       !match ||
       !Number.isFinite(Number(match[1])) ||
       !Number.isFinite(Number(args.seconds)) ||
-      Math.abs(Number(match[1]) - Number(args.seconds)) > 0.00001
+      Number(match[1]) !== Number(args.seconds)
     )
       return;
   } else return;

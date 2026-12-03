@@ -236,7 +236,7 @@ export function registerEditorLiveTools(
     "live.trigger.append_action",
     {
       description:
-        "Append a built-in or named custom GUI action to an existing trigger/definition through the original Action dialog. Optional groupPath (one-based child indexes, e.g. 3/1/2) appends inside an existing Actions/Then/Else body and requires expectedDetailHash. Compound built-ins are verified as one inserted subtree. action=skip_remaining takes no parameters; action=wait requires seconds (0–3600, 0.01 increments) in Game Time; action=builtin_default requires exact actionName and useDefaults=true, with optional exact category to disambiguate; action=definition_default also requires its exact native origin. Native defaults may be incomplete or invalid and are never considered verified; configure and validate the parameters. Custom Script is refused. path is exact slash-separated labels. Guards trees and verifies insertion last; wait also verifies its Real parameter. A partial result means an action already exists: inspect it, do not append again. Compile/runtime behavior requires separate verification. No save, copy or reopen; uncertain commits are never replayed.",
+        "Append a built-in or named custom GUI action to an existing trigger/definition through the original Action dialog. Optional groupPath (one-based child indexes, e.g. 3/1/2) appends inside an existing Actions/Then/Else body and requires expectedDetailHash. Compound built-ins are verified as one inserted subtree. action=skip_remaining takes no parameters; action=wait requires seconds (0–3600, up to four decimal places) in Game Time; action=builtin_default requires exact actionName and useDefaults=true, with optional exact category to disambiguate; action=definition_default also requires its exact native origin. Native defaults may be incomplete or invalid and are never considered verified; configure and validate the parameters. Custom Script is refused. path is exact slash-separated labels. Guards trees and verifies insertion last; wait also verifies its Real parameter. A partial result means an action already exists: inspect it, do not append again. Compile/runtime behavior requires separate verification. No save, copy or reopen; uncertain commits are never replayed.",
       inputSchema: triggerAppendActionSchema,
     },
     async (a) => result(await live.triggers.appendAction(a)),
@@ -245,7 +245,7 @@ export function registerEditorLiveTools(
     "live.trigger.append_event",
     {
       description:
-        "Append a built-in or named custom GUI event to an existing trigger through the original Event dialog. event=periodic requires seconds 0.01–3600 in 0.01 increments and verifies the Game Time interval; event=builtin_default (default) requires exact eventName and useDefaults=true, with optional category to disambiguate. event=definition_default also requires the exact native origin. Generic defaults return needs_parameters and prevent automatic Save. Inspect/configure the inserted event without appending it again. Exact slash-separated path, guarded tree and insertion position; no save, copy or reopen. Compile/runtime behavior require separate verification.",
+        "Append a built-in or named custom GUI event to an existing trigger through the original Event dialog. event=periodic requires seconds 0.01–3600 with up to four decimal places and verifies the Game Time interval; event=builtin_default (default) requires exact eventName and useDefaults=true, with optional category to disambiguate. event=definition_default also requires the exact native origin. Generic defaults return needs_parameters and prevent automatic Save. Inspect/configure the inserted event without appending it again. Exact slash-separated path, guarded tree and insertion position; no save, copy or reopen. Compile/runtime behavior require separate verification.",
       inputSchema: triggerAppendEventSchema,
     },
     async (a) => result(await live.triggers.appendEvent(a)),
@@ -490,7 +490,7 @@ export function registerEditorLiveTools(
     "live.trigger.set_real",
     {
       description:
-        "Set one existing literal Real parameter of an action, event or condition in the open Trigger Editor. Use live.trigger.details then live.trigger.parameters to obtain 1-based itemIndex/parameterIndex and detailFingerprint/parameterFingerprint; provide both as expectedDetailHash/expectedParameterHash. Requires an existing literal numeric value and the original Real Value dialog, -3600–3600 in 0.01 increments. groupPath and parameterPath reach nested branches and existing expression leaves. Replacing expressions, variable references, Integer and other types refuses. Verifies the chosen value and other visible GUI nodes, not compilation or gameplay. No save, copy or reopen; uncertain commits are never replayed.",
+        "Set one existing literal Real parameter of an action, event or condition in the open Trigger Editor. Use live.trigger.details then live.trigger.parameters to obtain 1-based itemIndex/parameterIndex and detailFingerprint/parameterFingerprint; provide both as expectedDetailHash/expectedParameterHash. Requires an existing literal numeric value and the original Real Value dialog, -3600–3600 with up to four decimal places. groupPath and parameterPath reach nested branches and existing expression leaves. Replacing expressions, variable references, Integer and other types refuses. Verifies the chosen value and other visible GUI nodes, not compilation or gameplay. No save, copy or reopen; uncertain commits are never replayed.",
       inputSchema: triggerSetRealSchema,
     },
     async (a) => result(await live.triggers.setReal(a)),
@@ -544,7 +544,7 @@ export function registerEditorLiveTools(
     "live.trigger.set_wait",
     {
       description:
-        "Change the seconds of one existing literal Game Time Wait in the open Trigger Editor through the original Real parameter dialog. Use live.trigger.details first for the 1-based direct actionIndex and exact detailFingerprint as expectedDetailHash; stale trees refuse. Exact trigger path required. Supports 0–3600 in 0.01 increments. Checks native tree, parameter and other action preservation; variable/function or non-Game-Time waits refuse. No save, copy or reopen. Unknown commits are never replayed.",
+        "Change the seconds of one existing literal Game Time Wait in the open Trigger Editor through the original Real parameter dialog. Use live.trigger.details first for the 1-based direct actionIndex and exact detailFingerprint as expectedDetailHash; stale trees refuse. Exact trigger path required. Supports 0–3600 with up to four decimal places. Checks native tree, parameter and other action preservation; variable/function or non-Game-Time waits refuse. No save, copy or reopen. Unknown commits are never replayed.",
       inputSchema: triggerSetWaitSchema,
     },
     async (a) => result(await live.triggers.setWait(a)),
@@ -553,7 +553,7 @@ export function registerEditorLiveTools(
     "live.trigger.set_periodic",
     {
       description:
-        "Change one existing literal Game Time Periodic Event interval in the open Trigger Editor through the original Real dialog. Use live.trigger.details section=events first for the 1-based eventIndex and detailFingerprint as expectedDetailHash; stale trees refuse. Supports 0.01–3600 seconds in 0.01 increments. Preserves other nodes; variable/function or non-Game-Time intervals refuse. No save, copy or reopen; uncertain commits are never replayed.",
+        "Change one existing literal Game Time Periodic Event interval in the open Trigger Editor through the original Real dialog. Use live.trigger.details section=events first for the 1-based eventIndex and detailFingerprint as expectedDetailHash; stale trees refuse. Supports 0.01–3600 seconds with up to four decimal places. Preserves other nodes; variable/function or non-Game-Time intervals refuse. No save, copy or reopen; uncertain commits are never replayed.",
       inputSchema: triggerSetPeriodicSchema,
     },
     async (a) => result(await live.triggers.setPeriodic(a)),

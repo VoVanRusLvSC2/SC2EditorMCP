@@ -150,7 +150,8 @@ include `declaration_rename`,
 numeric, Boolean, String and localized Text literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
-Already-current values contribute zero history entries.
+Already-current values contribute zero history entries. Real literals, Wait
+durations and Periodic Event intervals support up to four decimal places.
 Unit types, map points, map regions and Game Links use unique native display names. For a
 Game Link argument, pass the original picker's `domain` label and the
 `gameLinkName`. The original chooser confirms an already selected name without

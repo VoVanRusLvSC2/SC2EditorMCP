@@ -31,6 +31,11 @@ test("compact patch preflights all native schemas, aliases and future owners", (
     "bind archive=Other.SC2Map itemIndex=1 parameterIndex=1 source=value value=2",
     "bind expectedDetailHash=55 itemIndex=1 parameterIndex=1 source=value value=2",
     "live document.save expectedSha256=bad",
+    "append_action action=wait seconds=0.12345",
+    "append_event event=periodic seconds=1.23456",
+    "set_wait actionIndex=1 seconds=1.23456",
+    "set_periodic eventIndex=1 seconds=1.23456",
+    "set_real itemIndex=1 parameterIndex=1 value=1.23456",
   ])
     assert.throws(() => compileTriggerPatch({ ...base, script }));
   const many = Array.from({ length: 64 }, () => "append_action action=wait seconds=1").join("\n");
@@ -69,16 +74,17 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true, script, saveOnComplete: true }),
     /GROUP_HISTORY_REQUIRES_SUPPORTED_UNSAVED_EDITS/);
   const durations = compileTriggerPatch({ ...base, groupHistory: true,
-    script: script + "\nappend_action action=wait seconds=1 as=Wait\nappend_event event=periodic seconds=1" });
+    script: script + "\nappend_action action=wait seconds=0.0625 as=Wait\nappend_event event=periodic seconds=1.0625" });
   assert.deepEqual(durations.steps.map((step) => step.command), ["append_condition", "append_action", "append_event"]);
   assert.equal(durations.steps[1].alias, "Wait");
+  assert.deepEqual(durations.steps.slice(1).map(step => step.args.seconds), [0.0625, 1.0625]);
   assert.throws(() => compileTriggerPatch({ ...base, groupHistory: true,
     script: script + "\nappend_action action=wait" }));
   const graph = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "append_event event=definition_default eventName=Alarm origin=Global useDefaults=true",
     "append_action action=skip_remaining",
-    "set_wait actionIndex=2 seconds=1.5",
-    "set_periodic eventIndex=1 seconds=2.5",
+    "set_wait actionIndex=2 seconds=1.0625",
+    "set_periodic eventIndex=1 seconds=2.1875",
     "edit operation=up section=actions itemIndex=2",
     "edit operation=delete section=actions itemIndex=1",
     "move section=actions itemIndex=1 groupPath=1/2 destinationGroupPath=1/3 afterIndex=0",
@@ -86,8 +92,8 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   ].join("\n") });
   assert.equal(graph.steps.length, 8);
   const numeric = compileTriggerPatch({ ...base, groupHistory: true,
-    script: 'set_integer itemIndex=2 parameterIndex=1 value=57\nset_real itemIndex=1 parameterIndex=1 value=1.75' });
-  assert.deepEqual(numeric.steps.map((step) => step.args.value), [57, 1.75]);
+    script: 'set_integer itemIndex=2 parameterIndex=1 value=57\nset_real itemIndex=1 parameterIndex=1 value=1.0625' });
+  assert.deepEqual(numeric.steps.map((step) => step.args.value), [57, 1.0625]);
   const gameLink = compileTriggerPatch({ ...base, groupHistory: true,
     script: 'set_game_link itemIndex=1 parameterIndex=2 domain=Model gameLinkName="007"' });
   assert.equal(gameLink.steps[0].args.domain, "Model");

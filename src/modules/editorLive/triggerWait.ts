@@ -62,10 +62,10 @@ async function configureLiveDuration(c: WaitContext, kind: "wait" | "periodic") 
     if (
       !actionTime ||
       !parameterTime ||
-      Math.abs(Number(actionTime[1]) - Number(parameterTime[1])) > 0.00001
+      Number(actionTime[1]) !== Number(parameterTime[1])
     )
       throw Error("LIVE_TRIGGER_WAIT_PARAMETER_ACTION_MISMATCH");
-    if (Math.abs(Number(parameterTime[1]) - c.seconds) <= 0.00001) {
+    if (Number(parameterTime[1]) === c.seconds) {
       await c.guardArchive();
       return { status: "applied" as const, parameterVerified: true, durationChanged: false,
         nativeLabel: actionText!, detailFingerprint: c.detail.fingerprint, retryMutation: false };
@@ -99,7 +99,7 @@ async function configureLiveDuration(c: WaitContext, kind: "wait" | "periodic") 
             (item.handle === c.actionHandle || item.text === old.text),
         ),
       );
-    if (!match || Math.abs(Number(match[1]) - c.seconds) > 0.00001 || !preserved)
+    if (!match || Number(match[1]) !== c.seconds || !preserved)
       return {
         status: "verification_failed" as const,
         parameterVerified: false,
