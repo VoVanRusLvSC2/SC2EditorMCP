@@ -93,6 +93,13 @@ complete the goal.
    Direct Integer and Real edits also shared a patch. The Editor verified the
    parameter types for two already-current values and kept both out of history.
    One Ctrl+Z and one Ctrl+Y verified the two changed values.
+   A global-variable patch changed an initializer, the Constant flag, the type
+   and the Array flag and inserted a Wait in another trigger. One Ctrl+Z and
+   one Ctrl+Y verified six original history entries each, including the values
+   in the original declaration controls. A repeated initializer contributed
+   zero entries and the saved archive stayed byte-identical.
+   A separate patch switched a global variable to Game Link, selected its
+   Accumulator subtype and added a Wait. Both shortcuts verified three entries.
    A reference patch used a function's own parameter, a global variable and
    a function call with a nested argument. Both shortcuts verified four native
    parameter entries and restored the exact caller and Return statement.

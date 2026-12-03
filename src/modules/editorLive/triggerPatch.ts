@@ -154,7 +154,7 @@ export class LiveTriggerPatches {
           status: "prepared",
         };
         try {
-          if (a.groupHistory) await this.patchHistory.begin(r.id, target, r.paths, fresh);
+          if (a.groupHistory) await this.patchHistory.begin(r.id, target, r.paths, r.steps, fresh);
           await journal.reserve(fresh.window, r);
           const result = await this.execute(target, r, fresh.window, a.groupHistory);
           if (a.groupHistory && r.next === r.steps.length && !r.inflight &&

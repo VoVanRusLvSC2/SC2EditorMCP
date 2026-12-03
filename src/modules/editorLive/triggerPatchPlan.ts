@@ -178,6 +178,9 @@ export const isTriggerDurationAppend = (step: Step) =>
   (step.command === "append_event" && step.args.event === "periodic");
 export const isTriggerPatchNoOp = (status: string) =>
   status === "unchanged" || status === "already_current" || status === "already_applied";
+export const isGroupedVariableEdit = (step: Step) =>
+  step.command === "declaration_set" && step.args.view === "variable" &&
+  ["initial", "type", "constant", "array", "subtype"].includes(String(step.args.field));
 export function supportsTriggerGroupHistory(step: Step) {
   return step.command === "append_condition" ||
     step.command === "edit" || step.command === "move" ||
@@ -185,6 +188,7 @@ export function supportsTriggerGroupHistory(step: Step) {
     step.command === "append_event" || step.command === "append_action" ||
     step.command === "new_declaration" ||
     step.command === "member_create" ||
+    isGroupedVariableEdit(step) ||
     step.command === "declaration_rename" || step.command === "declaration_delete" ||
     step.command === "hint_set" || step.command === "grammar_set" || step.command === "custom_script_set" ||
     (step.command === "bind" && step.args.type === undefined);

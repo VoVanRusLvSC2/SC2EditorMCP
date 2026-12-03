@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as z from "zod/v4";
 import type { EditorWindow } from "./desktop.js";
 import type { MemoryDesktop } from "./memoryDesktop.js";
@@ -134,6 +135,15 @@ const nativePanel = z.object({
   ),
 });
 type Panel = z.infer<typeof nativePanel>;
+function modelFingerprint(panel: Panel) {
+  const controls = panel.controls.map(({ tree, options, text, ...control }) => ({
+    ...control,
+    // Native option lists and disabled combo captions can refresh when another declaration changes.
+    text: control.type === "ComboBox" && !control.enabled ? "" : text,
+    ...(tree ? { tree: { truncated: tree.truncated, items: structuralTree(tree.items) } } : {}),
+  }));
+  return createHash("sha256").update(JSON.stringify({ kind: panel.kind, controls })).digest("hex");
+}
 export interface DeclarationContext {
   archive?: string;
   archiveSha256?: string;
@@ -398,6 +408,7 @@ export async function readDeclaration(
     nativeLabel: selected.selectedMember?.text ?? selected.item.text,
     ...(a.member ? { member: a.member } : {}),
     declarationFingerprint: selected.panel.fingerprint,
+    modelFingerprint: modelFingerprint(selected.panel),
     ...flags,
     mapMutation: false,
   };
@@ -440,7 +451,8 @@ export async function setDeclaration(
     String(current) === String(a.value) &&
     (!checkbox || control.checkState === undefined || control.checkState === (a.value ? 1 : 0))
   )
-    return { status: "unchanged", ...flags, declarationFingerprint: selected.panel.fingerprint };
+    return { status: "unchanged", ...flags, declarationFingerprint: selected.panel.fingerprint,
+      modelFingerprint: modelFingerprint(selected.panel) };
   await c.guardArchive();
   try {
     if (a.field === "initial" || (a.field === "size" && control.type === "Button")) {
@@ -547,6 +559,8 @@ export async function setDeclaration(
       value: a.value,
       nativeDeclarationVerified: verified && preserved,
       declarationFingerprint: panel.fingerprint,
+      previousModelFingerprint: modelFingerprint(selected.panel),
+      modelFingerprint: modelFingerprint(panel),
       treeFingerprint: afterTree.fingerprint,
       dependentReferencesUnverified: mutating,
       ...flags,

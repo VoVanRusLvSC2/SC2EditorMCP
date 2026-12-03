@@ -110,12 +110,17 @@ Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
 `member_create` for locals, parameters, preset values and record fields,
-`declaration_rename`, `declaration_delete`, `hint_set`, `grammar_set`,
+`declaration_set` for global-variable initializers, Constant, type, subtype and
+the Array flag, `declaration_rename`, `declaration_delete`, `hint_set`, `grammar_set`,
 `custom_script_set`, and `bind` for presets,
 numeric and Boolean literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
 Already-current values contribute zero history entries.
+Grouped global-variable edits verify the original declaration controls before
+and after native history moves. The document tree's variable caption may still
+display a cached value while the declaration panel already shows the restored
+value.
 These commands can share one patch across multiple existing branches. A grouped function rename
 watches both its old and new paths. Once `groupedHistory.status`
 is `armed`, use Ctrl+Z in the Trigger Editor for the whole patch and Ctrl+Y to

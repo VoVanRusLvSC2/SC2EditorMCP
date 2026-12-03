@@ -3,8 +3,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import * as z from "zod/v4";
 import { withEditorSequenceLease } from "./editorLease.js";
 import { WindowsMemoryDesktop } from "./memoryDesktop.js";
+import { declarationName } from "./triggerDeclaration.js";
 import { graphSchema, type Graph } from "./triggerPatchGraph.js";
-import { isTriggerDurationAppend, isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
+import { isGroupedVariableEdit, isTriggerDurationAppend, isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
 import { triggerHintSetSchema, triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 
 export const triggerPatchHistorySchema = triggerTargetSchema.extend({
@@ -19,7 +20,30 @@ const response = z.object({
 type Direction = z.infer<typeof directionSchema>;
 type Target = z.infer<typeof triggerTargetSchema>;
 type Snapshot = Awaited<ReturnType<LiveTriggers["snapshot"]>>;
+function projectVariables(graph: Graph, variables: ReadonlySet<string>) {
+  const found = new Set<string>();
+  if (!variables.size) return { graph, found };
+  const parents: string[] = [];
+  const root = graph.root.map((row) => {
+    const parent = row.parent < 0 ? "" : `${parents[row.parent]}/`;
+    parents.push(parent + row.text);
+    const name = declarationName(row.text);
+    const path = parent + name;
+    if (!variables.has(path)) return row;
+    if (found.has(path)) throw Error("LIVE_TRIGGER_PATCH_HISTORY_VARIABLE_PATH_AMBIGUOUS");
+    found.add(path);
+    // The global variable's cached tree caption can lag behind native Undo/Redo.
+    return { ...row, text: name };
+  });
+  return { graph: { ...graph, root }, found };
+}
 const fingerprint = (graph: Graph) => createHash("sha256").update(JSON.stringify(graph)).digest("hex");
+const historyFingerprint = (graph: Graph, variables: ReadonlySet<string>) => fingerprint(projectVariables(graph, variables).graph);
+function variablePath(path: string) {
+  const start = path.lastIndexOf("/") + 1;
+  return path.slice(0, start) + declarationName(path.slice(start));
+}
+const modelHash = z.string().regex(/^[0-9a-f]{64}$/);
 const createdLabels = z.object({
   initialLabel: z.string().min(1).max(511),
   finalLabel: z.string().min(1).max(511),
@@ -64,10 +88,20 @@ interface HistoryEntry {
   hint?: { path: string; before: string; after: string };
   grammar?: { path: string; before: GrammarState; after: GrammarState };
   script?: { path: string; before: ScriptState; after: ScriptState };
+  variable?: { path: string; before: string; after: string };
 }
 
 /** A named declaration has separate native create and name entries. */
 function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<HistoryEntry & { graph: Graph }> {
+  if (isGroupedVariableEdit(step) && ["applied", "needs_validation"].includes(String(receipt.status)) &&
+      receipt.nativeDeclarationVerified === true && typeof step.args.path === "string" && receipt.path === step.args.path &&
+      receipt.field === step.args.field && receipt.value === step.args.value) {
+    const previousModel = modelHash.parse(receipt.previousModelFingerprint);
+    const currentModel = modelHash.parse(receipt.modelFingerprint);
+    if (previousModel === currentModel) throw Error("LIVE_TRIGGER_PATCH_HISTORY_VARIABLE_UNCONFIRMED");
+    return [{ label: step.args.field === "initial" ? "Modify Parameters" : "Modify Elements", graph: after,
+      variable: { path: variablePath(step.args.path), before: previousModel, after: currentModel } }];
+  }
   if (step.command === "hint_set" && receipt.status === "applied" &&
       receipt.nativeHintVerified === true && receipt.nativeHistoryUnchanged === true &&
       typeof step.args.path === "string" && receipt.path === step.args.path && receipt.text === step.args.text) {
@@ -215,6 +249,8 @@ interface Binding {
   window: Snapshot["window"];
   sha256: string;
   paths: string[];
+  variablePaths: Set<string>;
+  initialVariableModels: Map<string, string>;
   states: string[];
   entries: HistoryEntry[];
   recorded: number;
@@ -241,10 +277,11 @@ export class TriggerPatchHistory {
     }));
   }
 
-  async begin(id: string, target: Target, paths: string[], before: Snapshot) {
+  async begin(id: string, target: Target, paths: string[], steps: Step[], before: Snapshot) {
+    const variablePaths = new Set(steps.filter(isGroupedVariableEdit).map((step) => variablePath(String(step.args.path))));
     const binding: Binding = {
-      id, target, paths, window: before.window, sha256: before.sha256,
-      states: [fingerprint(before.graph)], entries: [], recorded: 0, cursor: 0, status: "tracking",
+      id, target, paths, variablePaths, initialVariableModels: new Map(), window: before.window, sha256: before.sha256,
+      states: [historyFingerprint(before.graph, variablePaths)], entries: [], recorded: 0, cursor: 0, status: "tracking",
     };
     this.binding = binding;
     try {
@@ -261,10 +298,11 @@ export class TriggerPatchHistory {
     if (binding?.id !== id || binding.status !== "tracking") return;
     try {
       const current = binding.states[binding.cursor];
-      if (fingerprint(before) !== current || (await this.command(binding, "poll")).status !== "tracking")
+      if (historyFingerprint(before, binding.variablePaths) !== current || (await this.command(binding, "poll")).status !== "tracking")
         throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
       if (typeof receipt.status === "string" && isTriggerPatchNoOp(receipt.status)) {
-        if (fingerprint(after) !== current) throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
+        if (historyFingerprint(after, binding.variablePaths) !== current) throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
+        if (isGroupedVariableEdit(step)) this.recordVariable(binding, variablePath(String(step.args.path)), modelHash.parse(receipt.modelFingerprint));
         binding.recorded++;
         return;
       }
@@ -274,9 +312,10 @@ export class TriggerPatchHistory {
       if ((await this.command(binding, "check", "undo", checkedLabel)).status !== "checked")
         throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
       for (const { graph, ...entry } of transitions) {
-        const state = fingerprint(graph);
-        if (state === binding.states[binding.cursor] && !entry.grammar && !entry.script)
+        const state = historyFingerprint(graph, binding.variablePaths);
+        if (state === binding.states[binding.cursor] && !entry.grammar && !entry.script && !entry.variable)
           throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAPH_UNCHANGED");
+        if (entry.variable) this.recordVariable(binding, entry.variable.path, entry.variable.before);
         binding.entries.push(entry);
         binding.states.push(state);
         binding.cursor++;
@@ -285,6 +324,20 @@ export class TriggerPatchHistory {
     } catch (error) {
       await this.disable(binding, String(error));
     }
+  }
+
+  private recordVariable(binding: Binding, path: string, model: string) {
+    if (!binding.initialVariableModels.has(path)) binding.initialVariableModels.set(path, model);
+    if (this.variableModel(binding, path, binding.cursor) !== model)
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_VARIABLE_CHANGED");
+  }
+
+  private variableModel(binding: Binding, path: string, cursor: number) {
+    for (let i = cursor - 1; i >= 0; i--) {
+      const variable = binding.entries[i].variable;
+      if (variable?.path === path) return variable.after;
+    }
+    return binding.initialVariableModels.get(path);
   }
 
   async finish(id: string, count: number) {
@@ -332,13 +385,22 @@ export class TriggerPatchHistory {
     return this.status(binding);
   }
 
-  private async observe(binding: Binding, cursor: number) {
+  private async observe(binding: Binding, cursor: number, verifyVariableModels = false) {
     const current = await this.triggers.snapshot({ ...binding.target, paths: binding.paths });
     if (current.sha256 !== binding.sha256 || current.window.windowId !== binding.window.windowId ||
         current.window.processId !== binding.window.processId ||
         current.window.processStart !== binding.window.processStart)
       throw Error("LIVE_TRIGGER_PATCH_HISTORY_CONTEXT_CHANGED");
-    return fingerprint(current.graph) === binding.states[cursor];
+    const observed = projectVariables(current.graph, binding.variablePaths);
+    if (fingerprint(observed.graph) !== binding.states[cursor]) return false;
+    if (verifyVariableModels) {
+      for (const path of observed.found) {
+        const expected = this.variableModel(binding, path, cursor);
+        const panel = await this.triggers.declaration({ ...binding.target, path });
+        if (panel.modelFingerprint !== expected) throw Error("LIVE_TRIGGER_PATCH_HISTORY_VARIABLE_CHANGED");
+      }
+    }
+    return true;
   }
 
   private async move(binding: Binding, direction: Direction) {
@@ -347,12 +409,12 @@ export class TriggerPatchHistory {
     try {
       await this.run(() => withEditorSequenceLease(binding.window, async () => {
         const destination = direction === "undo" ? 0 : binding.states.length - 1;
-        if (binding.cursor === destination || !await this.observe(binding, binding.cursor))
+        if (binding.cursor === destination || !await this.observe(binding, binding.cursor, true))
           throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAPH_CHANGED");
         while (binding.cursor !== destination) {
           if (binding.stopping) throw Error("LIVE_TRIGGER_PATCH_HISTORY_STOPPED");
           const next = binding.cursor + (direction === "undo" ? -1 : 1);
-          const { label, hint, grammar, script } = binding.entries[Math.min(binding.cursor, next)];
+          const { label, hint, grammar, script, variable } = binding.entries[Math.min(binding.cursor, next)];
           const hintTarget = hint && { ...binding.target, path: hint.path };
           const currentHint = hintTarget && await this.triggers.hint(hintTarget);
           if (hint && currentHint?.text !== (direction === "undo" ? hint.after : hint.before))
@@ -365,6 +427,10 @@ export class TriggerPatchHistory {
           if (script && scriptTarget &&
               !sameScript(await this.triggers.customScript(scriptTarget), direction === "undo" ? script.after : script.before))
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_CHANGED");
+          const variableTarget = variable && { ...binding.target, path: variable.path };
+          if (variable && variableTarget && (await this.triggers.declaration(variableTarget)).modelFingerprint !==
+              (direction === "undo" ? variable.after : variable.before))
+            throw Error("LIVE_TRIGGER_PATCH_HISTORY_VARIABLE_CHANGED");
           if ((await this.command(binding, "step", direction, label)).status !== "submitted")
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_STEP_UNCONFIRMED");
           if (hint && hintTarget && currentHint) {
@@ -390,10 +456,13 @@ export class TriggerPatchHistory {
           if (script && scriptTarget &&
               !sameScript(await this.triggers.customScript(scriptTarget), direction === "undo" ? script.before : script.after))
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_UNVERIFIED");
+          if (variable && variableTarget && (await this.triggers.declaration(variableTarget)).modelFingerprint !==
+              (direction === "undo" ? variable.before : variable.after))
+            throw Error("LIVE_TRIGGER_PATCH_HISTORY_VARIABLE_UNVERIFIED");
           // A read may settle one GUI update. Never submit the native command again.
-          if (!await this.observe(binding, next)) {
+          if (!await this.observe(binding, next, next === destination)) {
             await delay(120);
-            if (!await this.observe(binding, next))
+            if (!await this.observe(binding, next, next === destination))
               throw Error("LIVE_TRIGGER_PATCH_HISTORY_STEP_UNVERIFIED");
           }
           binding.cursor = next;
