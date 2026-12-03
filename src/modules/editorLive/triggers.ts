@@ -6,7 +6,7 @@ import { randomUUID, createHash } from "node:crypto";
 import * as z from "zod/v4";
 import type { Workspace } from "../../core/workspace.js";
 import { type EditorWindow } from "./desktop.js";
-import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
+import { NativeMemoryTimeout, WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import { withEditorLease } from "./editorLease.js";
 import type { LiveRuntimeFactory } from "./runtime.js";
 import { ComponentTransfer } from "./componentTransfer.js";
@@ -50,7 +50,7 @@ import {
 } from "./triggerChoice.js";
 import type { Graph } from "./triggerPatchGraph.js";
 import { readTriggerTreePage, readTriggerTreePages, triggerTreeIds } from "./triggerTreePages.js";
-import { resolveEditorModuleContext, resolveTriggerContext } from "./triggerContext.js";
+import { readOwnedTriggerDialog, resolveEditorModuleContext, resolveTriggerContext } from "./triggerContext.js";
 import { collectGuiValues } from "../trigger/authoring.js";
 import type { GuiCatalogIdentity } from "../trigger/catalogContext.js";
 import { captureTriggerCatalog, liveCatalogReferences } from "./triggerCatalog.js";
@@ -2336,12 +2336,13 @@ export class LiveTriggers {
           const current = await this.window(target, w);
           if (!current.enabled) throw Error("LIVE_TRIGGER_TRANSFER_DIALOG_PRESENT");
           const actual = await this.moduleTree(current, 134);
-          const verified =
-            nativeReceipt.phase === "pasted" &&
-            JSON.stringify(structuralTree(expected)) ===
-              JSON.stringify(structuralTree(actual.items));
+          const observed = JSON.stringify(structuralTree(actual.items));
+          const verified = nativeReceipt.phase === "pasted" && observed === JSON.stringify(structuralTree(expected));
+          const unchanged = nativeReceipt.phase === "paste_unavailable" && nativeReceipt.nativeTreeVerified &&
+            observed === JSON.stringify(structuralTree(selected.detail.items));
           return {
             status:
+              unchanged && nativeReceipt.clipboardRestored ? "stopped" :
               verified && nativeReceipt.clipboardRestored
                 ? "applied"
                 : verified
@@ -2353,7 +2354,8 @@ export class LiveTriggers {
             destinationGroupPath: args.destinationGroupPath,
             afterIndex: after,
             itemIndex: args.itemIndex,
-            nativeTreeVerified: verified,
+            nativeTreeVerified: verified || unchanged,
+            ...(unchanged && { error: "LIVE_TRIGGER_TRANSFER_PASTE_UNAVAILABLE" }),
             clipboardRestored: nativeReceipt.clipboardRestored,
             ...(nativeReceipt.singlePaste && { singlePaste: true }),
             phase: nativeReceipt.phase,
@@ -2536,7 +2538,7 @@ export class LiveTriggers {
       title: z.literal(triggerPickerTitle[args.kind]), fingerprint: z.string(),
       initial: z.string(), manualInput: z.boolean(),
     });
-    const read = async () => dialog.parse(await this.desktop.command(w, 52, { token }));
+    const read = async () => dialog.parse(await readOwnedTriggerDialog(this.desktop, w, token, this.pause));
     const wait = async () => {
       for (let attempt = 0; attempt < 100; attempt++) {
         try { return await read(); }
@@ -2828,6 +2830,7 @@ export class LiveTriggers {
                 : { createdAction: true }
               : {}),
             error: String(error),
+            ...(error instanceof NativeMemoryTimeout && { nativeTimeout: error.diagnostic }),
             retryMutation: false,
             saved: false,
             recovery:

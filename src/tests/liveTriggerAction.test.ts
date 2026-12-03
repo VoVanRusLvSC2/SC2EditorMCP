@@ -5,9 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { Workspace } from "../core/workspace.js";
 import { LiveTriggers } from "../modules/editorLive/triggers.js";
-import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
+import { NativeMemoryTimeout, type MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 
-async function fixture(t: test.TestContext, loseReply = false, insertedLabel?: string) {
+async function fixture(t: test.TestContext, loseReply = false, insertedLabel?: string, readTimeout = false) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-live-action-"));
   const archive = path.join(root, "Current.SC2Map");
   await fs.writeFile(archive, "map");
@@ -34,7 +34,9 @@ async function fixture(t: test.TestContext, loseReply = false, insertedLabel?: s
     cancellations = 0,
     pendingCloseReads = 0,
     selectedName = "",
+    openings = 0,
     event = false;
+  const timedOutReads = new Set<string>();
   const desktop: MemoryDesktop = {
     windows: async () => {
       if (!pendingCloseReads) return [window];
@@ -57,9 +59,14 @@ async function fixture(t: test.TestContext, loseReply = false, insertedLabel?: s
         };
       if (op === 55) return { selectionRequested: true };
       if (op === 51) {
+        openings++;
         event = args?.field === "trigger.event";
         assert.equal(args?.value, event ? "2:7" : "2:5");
         return { status: "pending" };
+      }
+      if (op === 52 && readTimeout && !timedOutReads.has(fingerprint)) {
+        timedOutReads.add(fingerprint);
+        throw new NativeMemoryTimeout(op, "", 1);
       }
       if (op === 52 && args?.field === "picker_choices")
         return { items: [{ name: "Text Message", category: "UI", origin: "Built-In" }], total: 1, nextOffset: null };
@@ -107,7 +114,7 @@ async function fixture(t: test.TestContext, loseReply = false, insertedLabel?: s
     await live.close();
     await fs.rm(root, { recursive: true, force: true });
   });
-  return { live, archive, counts: () => ({ commits, cancellations }) };
+  return { live, archive, openings: () => openings, timedOutReads, counts: () => ({ commits, cancellations }) };
 }
 
 test("append uses the last existing action as its insertion point", async (t) => {
@@ -119,6 +126,17 @@ test("append uses the last existing action as its insertion point", async (t) =>
     action: "skip_remaining",
   });
   assert.equal(result.status, "applied");
+  assert.deepEqual(f.counts(), { commits: 1, cancellations: 0 });
+});
+
+test("a slow picker read rechecks the same dialog without reopening or submitting twice", async (t) => {
+  const f = await fixture(t, false, undefined, true);
+  const result = await f.live.appendAction({
+    archive: f.archive, windowId: "123", path: "MAIN/Start", action: "skip_remaining",
+  });
+  assert.equal(result.status, "applied");
+  assert.deepEqual([...f.timedOutReads], ["initial", "selected"]);
+  assert.equal(f.openings(), 1);
   assert.deepEqual(f.counts(), { commits: 1, cancellations: 0 });
 });
 

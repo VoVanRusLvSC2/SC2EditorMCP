@@ -139,6 +139,18 @@ native operation's distinct ID is exposed as `nativePendingId` with a bounded
 `operationResult`. Do not pass the patch ID to a native transfer/member recovery
 tool that expects its own operation ID.
 
+MCP observes an already-started Trigger or Text module command after a native
+transport timeout by locating that module in the same document. Picker
+observation can retry a read with the same dialog token. The original picker
+open, selection submission and commit are each issued once.
+
+If the original Editor declines Paste before changing the trigger, MCP checks
+that the detail tree, visible Undo and Redo state and clipboard are unchanged.
+The patch then verifies its watched graphs and reports `stopped` with
+`LIVE_TRIGGER_TRANSFER_PASTE_UNAVAILABLE`. It releases the operation and patch
+guards and leaves later commands unapplied. A change to the original graph,
+history or clipboard retains the native operation for inspection or recovery.
+
 `live.trigger.patch_recover action=inspect` compares the saved revision and all
 watched graphs with the shared journal. `action=continue` resumes only after
 acknowledged steps whose recorded state still matches. A positively acknowledged

@@ -174,7 +174,7 @@ static void TriggerUsageRead(LiveDataRequest *request, HWND root) {
                   L",\"usageWindowId\":" + Quote(std::to_wstring(reinterpret_cast<uintptr_t>(dialog))) +
                   L",\"mapMutation\":false}");
 }
-static std::wstring TriggerHintHistoryState(HWND root) {
+static std::wstring TriggerEditHistoryState(HWND root) {
   HMENU menu = GetMenu(root);
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
   HMENU edit = nullptr;
@@ -292,7 +292,7 @@ static void TriggerDefinitionText(LiveDataRequest *request, HWND root) {
       })) { Fail(request, hint ? L"LIVE_TRIGGER_HINT_TEXT_INVALID" : L"LIVE_TRIGGER_GRAMMAR_TEXT_INVALID"); return; }
   if (requested == text) { Result(request, L"{\"status\":\"unchanged\"}"); return; }
   const bool grouped = request->token[0];
-  const auto history = grouped ? TriggerHintHistoryState(root) : L"";
+  const auto history = grouped ? TriggerEditHistoryState(root) : L"";
   if (grouped && history.empty()) { Fail(request, L"LIVE_TRIGGER_HINT_HISTORY_UNAVAILABLE"); return; }
   if (wasStyled && !SetTriggerGrammarStyled(styled, false)) {
     Fail(request, L"LIVE_TRIGGER_GRAMMAR_SOURCE_UNAVAILABLE"); return;
@@ -303,7 +303,7 @@ static void TriggerDefinitionText(LiveDataRequest *request, HWND root) {
   if (!wrote || !restoredStyle) {
     Fail(request, hint ? L"LIVE_TRIGGER_HINT_CONTROL_WRITE_UNCONFIRMED" : L"LIVE_TRIGGER_GRAMMAR_CONTROL_WRITE_UNCONFIRMED"); return;
   }
-  if (grouped && history != TriggerHintHistoryState(root)) {
+  if (grouped && history != TriggerEditHistoryState(root)) {
     Fail(request, hint ? L"LIVE_TRIGGER_HINT_NATIVE_HISTORY_CHANGED" : L"LIVE_TRIGGER_GRAMMAR_NATIVE_HISTORY_CHANGED"); return;
   }
   Result(request, grouped ? L"{\"status\":\"submitted\",\"retryMutation\":false,\"nativeHistoryUnchanged\":true}" :

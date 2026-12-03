@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
-import type { MemoryDesktop } from "./memoryDesktop.js";
+import { NativeMemoryTimeout, type MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
+import { readOwnedTriggerDialog } from "./triggerContext.js";
 import { triggerRealLiteral } from "./triggerNumber.js";
 
 export const triggerStringValue = z.string().max(127).refine(value => !/[\x00-\x1f\x7f]/.test(value),
@@ -60,7 +61,7 @@ export async function editParameterBinding(c: BindingRequest) {
   const token = randomUUID();
   let opened = false,
     committed = false;
-  const read = async () => dialogSchema.parse(await c.desktop.command(c.window, 52, { token }));
+  const read = async () => dialogSchema.parse(await readOwnedTriggerDialog(c.desktop, c.window, token, c.pause));
   const check = (dialog: z.infer<typeof dialogSchema>) => {
     if (dialog.manualInput || dialog.fingerprint !== dialog.initial)
       throw Error("LIVE_TRIGGER_BINDING_DIALOG_CHANGED");
@@ -224,6 +225,7 @@ export async function editParameterBinding(c: BindingRequest) {
     return {
       status: committed ? ("unknown" as const) : ("stopped" as const),
       error: String(error),
+      ...(error instanceof NativeMemoryTimeout && { nativeTimeout: error.diagnostic }),
       retryMutation: false,
     };
   }

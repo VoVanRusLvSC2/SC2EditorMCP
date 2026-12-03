@@ -4,7 +4,7 @@ import {
   resolveTriggerContext,
   resolveEditorModuleContext,
 } from "../modules/editorLive/triggerContext.js";
-import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
+import { NativeMemoryTimeout, type MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 
 const archive = "K:/Maps/User.SC2Map";
 const ai = {
@@ -53,6 +53,29 @@ test("missing Trigger Editor opens through the same document's Terrain command o
   assert.equal(result.windowId, "3");
   assert.equal(commands, 1);
 });
+test("a started Trigger module command is observed after a timeout without reopening", async () => {
+  let requested = false;
+  let observed = false;
+  let commands = 0;
+  const d = {
+    windows: async () => observed ? [ai, terrain, triggers] : [ai, terrain],
+    command: async (w, op, args) => {
+      commands++;
+      assert.equal(w.windowId, terrain.windowId);
+      assert.equal(op, 31);
+      assert.deepEqual(args, { field: "module", unit: "Triggers" });
+      requested = true;
+      throw new NativeMemoryTimeout(op, "module", 1);
+    },
+  } as MemoryDesktop;
+  const result = await resolveTriggerContext(d, { archive, windowId: ai.windowId }, async () => {
+    assert.equal(requested, true);
+    observed = true;
+  });
+  assert.equal(result.windowId, triggers.windowId);
+  assert.equal(commands, 1);
+});
+
 test("real modal dialogs, another process and document mismatches are not bypassed", async () => {
   const blocked = {
     windows: async () => [ai, terrain, { ...triggers, enabled: false }],

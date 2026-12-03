@@ -341,6 +341,17 @@ export class LiveTriggerPatches {
             receipt.status === "unknown" || receipt.status === "pending_native"
               ? "unknown"
               : "stopped";
+          if (step.command === "move" && receipt.status === "stopped" && receipt.phase === "paste_unavailable" &&
+              receipt.nativeTreeVerified === true && receipt.clipboardRestored === true) {
+            await this.checkpoint(r, w);
+            const fresh = await this.triggers.snapshot({ ...target, paths: r.paths });
+            if (fresh.sha256 === r.sha256 && same(fresh.graph, r.graph)) {
+              r.inflight = undefined;
+              r.error = "LIVE_TRIGGER_TRANSFER_PASTE_UNAVAILABLE";
+              await this.checkpoint(r, w);
+              return this.finish(r, w);
+            }
+          }
           await this.checkpoint(r, w);
           return summary(r);
         }

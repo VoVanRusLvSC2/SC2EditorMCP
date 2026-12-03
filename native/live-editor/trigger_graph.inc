@@ -184,11 +184,13 @@ struct TriggerClipboard {
     return ok;
   }
 };
+static std::wstring TriggerEditHistoryState(HWND root);
+
 struct TriggerTransferState {
   HWND root = nullptr, tree = nullptr;
   HHOOK input = nullptr;
   bool manual = false;
-  std::wstring token, documentTitle, original, cut, expected, copyExpected, pasteBefore,
+  std::wstring token, documentTitle, original, cut, expected, copyExpected, pasteBefore, editHistory,
       phase = L"cut";
   std::vector<TriggerGraphRow> before;
   int source = 0, end = 0, target = 0, originalAfterCopy = 0;
@@ -318,8 +320,21 @@ static void TriggerGraphTransfer(LiveDataRequest *b, HWND root) {
       }
       SetActiveWindow(root);
       SetFocus(tree);
-      SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, reinterpret_cast<LPARAM>(now[target].handle));
+      const auto targetHandle = reinterpret_cast<LPARAM>(now[target].handle);
+      SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, targetHandle);
+      if (GetFocus() != tree || SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0) != targetHandle ||
+          !TriggerGraphSingleSelection(tree)) {
+        Fail(b, L"LIVE_TRIGGER_TRANSFER_TARGET_CHANGED");
+        return;
+      }
       if (!Invoke(root, L"Paste")) {
+        if (deferredCut && !state->editHistory.empty() &&
+            TriggerEditHistoryState(root) == state->editHistory &&
+            TriggerGraphShape(TriggerGraphRows(tree)) == state->original &&
+            GetClipboardSequenceNumber() == state->clipboard.initialSequence) {
+          TriggerTransferDone(b, L"paste_unavailable", true);
+          return;
+        }
         Fail(b, L"LIVE_TRIGGER_TRANSFER_PASTE_UNAVAILABLE");
         return;
       }
@@ -499,6 +514,7 @@ static void TriggerGraphTransfer(LiveDataRequest *b, HWND root) {
   SetActiveWindow(root);
   SetFocus(tree);
   SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, reinterpret_cast<LPARAM>(before[source].handle));
+  state->editHistory = TriggerEditHistoryState(root);
   if (GetFocus() != tree || !TriggerGraphSingleSelection(tree) || !Invoke(root, L"Cut")) {
     UnhookWindowsHookEx(state->input);
     triggerTransfer = nullptr;

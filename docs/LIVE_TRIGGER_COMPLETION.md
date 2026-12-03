@@ -135,6 +135,10 @@ complete the goal.
    remaining Russian entries matched, and the English table and four Data
    files matched byte for byte. A separate condition transfer into an empty
    And stopped at the original Paste command and remains open.
+   At that refusal, the native transfer verified the source graph, original
+   history menu and clipboard. The stopped patch released both guards, and
+   the next patch successfully reordered the original conditions. The
+   cross-branch transfer itself remains open for this condition type.
    `live.trigger.localized_text_key` identified the exact key of a
    native Text argument through Raw Data, returned no key for a String
    argument, and restored the original view in both cases. For a separate

@@ -340,6 +340,7 @@ async function fixture(
     failSnapshotAt?: number;
     legacyAppendReceipt?: boolean;
     nativePending?: boolean;
+    stoppedMove?: boolean;
     activeLocale?: string;
   } = {},
 ) {
@@ -452,6 +453,11 @@ async function fixture(
           ? {}
           : { itemIndex: rows.length, nativeLabel: rows.at(-1) }),
       };
+    },
+    move: async (a: any) => {
+      calls.push({ name: "move", args: a });
+      assert.equal(options.stoppedMove, true);
+      return { status: "stopped", phase: "paste_unavailable", nativeTreeVerified: true, clipboardRestored: true };
     },
     setWait: async (a: any) => {
       calls.push({ name: "setWait", args: a });
@@ -594,6 +600,23 @@ test("lost native edits are journalled across clients and never repeated", async
   );
   const release = await other.recover({ ...f.recovery, patchId: r.patchId, action: "release" });
   assert.equal("unresolvedMutation" in release && release.unresolvedMutation, true);
+});
+
+test("an unavailable Paste releases a stopped patch after verifying the original graph", async (t) => {
+  const f = await fixture(t, { stoppedMove: true });
+  const result = f.observe(await f.patch.start({ ...f.input, script:
+    "move section=actions itemIndex=1 destinationGroupPath=1/2\nbind itemIndex=1 parameterIndex=1 source=value value=37",
+  }));
+  assert.equal(result.status, "stopped");
+  assert.equal(result.error, "LIVE_TRIGGER_TRANSFER_PASTE_UNAVAILABLE");
+  assert.equal(result.pendingId, undefined);
+  assert.equal(result.inflightStep, undefined);
+  assert.equal(result.completed, 0);
+  assert.equal(f.counts().mutations, 0);
+  assert.equal(f.calls.filter(call => call.name === "move").length, 1);
+  const next = f.observe(await f.patch.start({ ...f.input, script: "bind itemIndex=1 parameterIndex=1 source=value value=37" }));
+  assert.equal(next.status, "applied");
+  assert.equal(f.counts().mutations, 1);
 });
 
 test("a nested native operation keeps its own recovery ID separate from the patch ID", async (t) => {

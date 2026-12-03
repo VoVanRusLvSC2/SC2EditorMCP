@@ -411,7 +411,7 @@ static void TriggerLocalizedTextValue(LiveDataRequest *request, HWND root) {
   }
   const bool changing = write && desired != before;
   if (changing) {
-    const auto history = TriggerHintHistoryState(root);
+    const auto history = TriggerEditHistoryState(root);
     if (history.empty() || !SendMessageW(entry, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(desired.c_str()))) {
       Fail(request, L"LIVE_TRIGGER_TEXT_WRITE_UNAVAILABLE");
       return;
@@ -423,7 +423,7 @@ static void TriggerLocalizedTextValue(LiveDataRequest *request, HWND root) {
       Fail(request, L"LIVE_TRIGGER_TEXT_WRITE_UNCONFIRMED");
       return;
     }
-    if (history != TriggerHintHistoryState(root)) {
+    if (history != TriggerEditHistoryState(root)) {
       Fail(request, L"LIVE_TRIGGER_TEXT_NATIVE_HISTORY_CHANGED");
       return;
     }

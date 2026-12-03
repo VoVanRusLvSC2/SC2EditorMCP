@@ -1,7 +1,19 @@
 import { currentDocumentMatches } from "./documentIdentity.js";
 import type { EditorWindow } from "./desktop.js";
-import type { MemoryDesktop } from "./memoryDesktop.js";
+import { NativeMemoryTimeout, type MemoryDesktop } from "./memoryDesktop.js";
 import { withEditorLease } from "./editorLease.js";
+
+export async function readOwnedTriggerDialog(
+  desktop: MemoryDesktop, window: EditorWindow, token: string, pause: (ms: number) => Promise<void>,
+) {
+  try {
+    return await desktop.command(window, 52, { token });
+  } catch (error) {
+    if (!(error instanceof NativeMemoryTimeout) || error.operation !== 52) throw error;
+    await pause(100);
+    return desktop.command(window, 52, { token });
+  }
+}
 
 /** Bind a chat/module window to the same document's native Trigger Editor. */
 export async function resolveTriggerContext(
@@ -60,15 +72,20 @@ export async function resolveEditorModuleContext(
       !(await currentDocumentMatches(desktop, current, target.archive))
     )
       throw Error("LIVE_TRIGGER_SOURCE_DOCUMENT_CHANGED");
-    const result = (await desktop.command(current, terrain ? 31 : 50, {
-      field: "module",
-      unit: module,
-    })) as {
-      moduleRequested?: string;
-      error?: string;
-    };
-    if (result.error || result.moduleRequested !== module)
-      throw Error(result.error ?? "LIVE_TRIGGER_MODULE_OPEN_UNCONFIRMED");
+    const operation = terrain ? 31 : 50;
+    try {
+      const result = (await desktop.command(current, operation, { field: "module", unit: module })) as {
+        moduleRequested?: string;
+        error?: string;
+      };
+      if (result.error || result.moduleRequested !== module)
+        throw Error(result.error ?? "LIVE_TRIGGER_MODULE_OPEN_UNCONFIRMED");
+    } catch (error) {
+      if ((module !== "Triggers" && module !== "Text") || !(error instanceof NativeMemoryTimeout) ||
+          error.operation !== operation || error.field !== "module" || error.nativeState !== 1)
+        throw error;
+      // The original command started. Only observe whether its exact module opens.
+    }
   });
   // Opening a module is asynchronous; rediscover its actual document-bound
   // window rather than assuming the original chat window is the target.
