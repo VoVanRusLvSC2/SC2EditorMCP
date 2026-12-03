@@ -100,6 +100,11 @@ complete the goal.
    zero entries and the saved archive stayed byte-identical.
    A separate patch switched a global variable to Game Link, selected its
    Accumulator subtype and added a Wait. Both shortcuts verified three entries.
+   A function patch changed Use Reference, the parameter default flag and its
+   return type, and inserted a Wait in another trigger. Each shortcut verified
+   four native entries and restored the original declaration controls. A
+   repeated option contributed zero entries. The option readback leaves the
+   generated reference semantics unverified.
    A Create Units action accepted Marine and an existing named map point.
    Repeating both choices contributed zero entries. One Ctrl+Z restored both
    unset parameters and one Ctrl+Y restored both choices through the original
@@ -172,7 +177,7 @@ revision privately and compiled it with zero errors. In the 98745 game, the
 loop's recorded mineral totals reached 20 around 3 seconds and 30 around 4.5
 seconds. The earlier 2- and 3-second income events continued to add 25, bringing
 the observed total to 80 at 6.125 seconds. This fixture used the native Trigger
-and Terrain windows. It did not independently verify the open AI panel.
+and Terrain windows. Acceptance with the open AI panel remains pending.
 
 Retained local development evidence for declaration/function work is in the isolated
 `work/publication/live-gui-graph-20261114/work/declaration-*.json` and

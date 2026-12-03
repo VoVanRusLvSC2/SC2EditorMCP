@@ -112,7 +112,8 @@ Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
 `member_create` for locals, parameters, preset values and record fields,
 `declaration_set` for global-variable initializers, Constant, type, subtype and
-the Array flag, `declaration_rename`, `declaration_delete`, `hint_set`, `grammar_set`,
+the Array flag, native parameter options and defaults, and function return
+types, `declaration_rename`, `declaration_delete`, `hint_set`, `grammar_set`,
 `custom_script_set`, and `bind` for presets,
 numeric and Boolean literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the
@@ -121,8 +122,8 @@ Already-current values contribute zero history entries.
 Unit types and map points must have unique native display names. An already
 selected name is confirmed in the original chooser without committing a new
 history entry.
-Grouped global-variable edits verify the original declaration controls before
-and after native history moves. The document tree's variable caption may still
+Grouped declaration edits verify the original controls before and after each
+native history move. The document tree's variable caption may still
 display a cached value while the declaration panel already shows the restored
 value.
 These commands can share one patch across multiple existing branches. A grouped function rename
