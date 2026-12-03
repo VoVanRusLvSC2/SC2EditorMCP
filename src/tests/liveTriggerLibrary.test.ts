@@ -130,3 +130,15 @@ test("native definition/metadata order is harmless while parameter order and lit
     ),
   );
 });
+
+test("native record member serialization retains the order of its base array indexes", () => {
+  const first = '<Array Type="Param" Id="00000002"/>',
+    second = '<Array Type="Param" Id="00000003"/>',
+    member = '<StructMember Type="Param" Id="00000004"/>';
+  const signature = (access: string) => triggerLibrarySignature(
+    `<TriggerData><Root/><Element Type="Param" Id="00000001"><Variable Type="Variable" Id="00000005"/>${access}</Element></TriggerData>`,
+  );
+  assert.equal(signature(first + second + member), signature(member + first + second));
+  assert.notEqual(signature(first + second + member), signature(member + second + first));
+  assert.notEqual(signature(first + second + member), signature(member.replace("00000004", "00000006") + first + second));
+});

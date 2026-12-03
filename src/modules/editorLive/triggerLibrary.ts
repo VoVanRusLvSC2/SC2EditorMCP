@@ -240,6 +240,22 @@ export function triggerLibrarySignature(source: string) {
     }
     if (node.tag === "Element") {
       const scalarTags = new Set(["Name", "Identifier", "ValueType", "Value"]);
+      if (node.attrs.Type === "Param") {
+        const arrayStart = children.findIndex(child => parsed.nodes[child].tag === "Array");
+        const memberId = children[children.length - 1];
+        const member = parsed.nodes[memberId];
+        if (arrayStart > 0 && arrayStart < children.length - 1 &&
+            parsed.nodes[children[arrayStart - 1]].tag === "Variable" &&
+            member.tag === "StructMember" && member.attrs.Type === "Param" && member.attrs.Id) {
+          const indexes = children.slice(arrayStart, -1);
+          // The Editor writes the member before the contiguous base indexes.
+          // Their order and all reference IDs remain part of the signature.
+          if (indexes.every(id => {
+            const index = parsed.nodes[id];
+            return index.tag === "Array" && index.attrs.Type === "Param" && index.attrs.Id;
+          })) children = [...children.slice(0, arrayStart), memberId, ...indexes];
+        }
+      }
       if (node.attrs.Type === "Param" && children.some(child => parsed.nodes[child].tag === "CustomType" && parsed.nodes[child].attrs.Type === "trigger")) {
         scalarTags.add("ParameterDef");
       }

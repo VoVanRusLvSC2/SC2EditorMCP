@@ -158,6 +158,22 @@ Save, reopen and native compilation. The AI panel must not require manual closur
 workspace changes or advance Save. Preserve the source/user document during
 development checks. Compiler acceptance and whole-map gameplay remain separate.
 
+A 98745 native library contained two nested GUI loops, a two-dimensional array
+of records and an Integer function with two parameters. Native re-export moves
+the record member reference ahead of its base array indexes. The signature now
+accepts that order and checks both index references in order. The already
+imported library then passed `live.trigger.verify` in the same open map.
+
+The live patch changed its existing Periodic event from 2 to 1.5 game seconds.
+Original same-file Save generated both loops, the indexed member access, the
+function call and the new interval. The four archived Data files stayed
+byte-identical. An original Editor check reloaded, saved and reopened the same
+revision privately and compiled it with zero errors. In the 98745 game, the
+loop's recorded mineral totals reached 20 around 3 seconds and 30 around 4.5
+seconds. The earlier 2- and 3-second income events continued to add 25, bringing
+the observed total to 80 at 6.125 seconds. This fixture used the native Trigger
+and Terrain windows. It did not independently verify the open AI panel.
+
 Retained local development evidence for declaration/function work is in the isolated
 `work/publication/live-gui-graph-20261114/work/declaration-*.json` and
 `work/function-*.json` files. These are
