@@ -576,17 +576,17 @@ static std::wstring ComponentDialogFingerprint(HWND dialog) {
   return PlacementHash(text);
 }
 
-static bool StageTriggerValueSource(HWND dialog, bool allowEntireMap = false) {
+static bool StageTriggerValueSource(HWND dialog, const wchar_t* implicitFunction = nullptr) {
   HWND value = TriggerSourceButton(dialog, L"value"), preset = TriggerSourceButton(dialog, L"preset");
   if (!value || !IsWindowEnabled(value)) return false;
   if (SendMessageW(value, BM_GETCHECK, 0, 0) == BST_CHECKED) return true;
   bool implicit = preset && SendMessageW(preset, BM_GETCHECK, 0, 0) == BST_CHECKED;
-  if (!implicit && allowEntireMap) {
+  if (!implicit && implicitFunction) {
     HWND function = TriggerSourceButton(dialog, L"function"), functions = Control(dialog, 43, L"SysListView32");
     const auto row = functions ? SendMessageW(functions, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED) : -1;
     implicit = function && SendMessageW(function, BM_GETCHECK, 0, 0) == BST_CHECKED &&
         row >= 0 && SendMessageW(functions, LVM_GETSELECTEDCOUNT, 0, 0) == 1 &&
-        Cell(functions, int(row), 0) == L"Entire Map" && Cell(functions, int(row), 2) == L"Built-In";
+        Cell(functions, int(row), 0) == implicitFunction && Cell(functions, int(row), 2) == L"Built-In";
   }
   if (!implicit) return false;
   SendMessageW(value, BM_CLICK, 0, 0);
@@ -1773,26 +1773,39 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     Result(b, L"{\"submitted\":true,\"retryMutation\":false,\"mapMutation\":\"unconfirmed\"}");
     return;
   }
+  static constexpr struct {
+    const wchar_t* field;
+    const wchar_t* type;
+    const wchar_t* errorPrefix;
+    int listId;
+    const wchar_t* implicitFunction;
+  } namedTriggerValues[] = {
+    {L"point", L"Point", L"LIVE_TRIGGER_POINT_", 125, nullptr},
+    {L"region", L"Region", L"LIVE_TRIGGER_REGION_", 141, L"Entire Map"},
+    {L"trigger", L"Trigger", L"LIVE_TRIGGER_REFERENCE_", 155, nullptr},
+    {L"camera", L"Camera Object", L"LIVE_TRIGGER_CAMERA_", 133, L"Default Game Camera"},
+  };
+  const auto namedValue = std::find_if(std::begin(namedTriggerValues), std::end(namedTriggerValues),
+      [&](const auto &row) { return choiceField == row.field; });
   if (mode == L"trigger.choice" && (b->operation == 58 || b->operation == 59) &&
-      (choiceField == L"point" || choiceField == L"region")) {
-    const bool region = choiceField == L"region";
-    const wchar_t* typeName = region ? L"Region" : L"Point";
+      namedValue != std::end(namedTriggerValues)) {
     const auto failChoice = [&](const wchar_t *suffix) {
-      const auto error = (region ? L"LIVE_TRIGGER_REGION_" : L"LIVE_TRIGGER_POINT_") + std::wstring(suffix);
+      const auto error = namedValue->errorPrefix + std::wstring(suffix);
       Fail(b, error.c_str());
     };
     HWND type = Control(dialog, 15, L"ComboBox"), accept = GetDlgItem(dialog, 11);
     const std::wstring requested = b->value;
-    if (componentDialog.parent || componentDialog.transition || Text(dialog) != typeName || !type ||
-        Text(type) != typeName || requested.empty() || requested.size() > 100 || !accept || Clean(Text(accept)) != L"OK") {
+    if (componentDialog.parent || componentDialog.transition || Text(dialog) != namedValue->type || !type ||
+        Text(type) != namedValue->type || requested.empty() || requested.size() > 100 || !accept || Clean(Text(accept)) != L"OK") {
       failChoice(L"CHOICE_UNAVAILABLE");
       return;
     }
-    if (b->operation == 59 && std::wstring(b->unit) == L"empty" && !StageTriggerValueSource(dialog, region)) {
+    if (b->operation == 59 && std::wstring(b->unit) == L"empty" &&
+        !StageTriggerValueSource(dialog, namedValue->implicitFunction)) {
       failChoice(L"VALUE_SOURCE_REQUIRED");
       return;
     }
-    HWND list = Control(dialog, region ? 141 : 125, L"SysListView32"), value = TriggerSourceButton(dialog, L"value");
+    HWND list = Control(dialog, namedValue->listId, L"SysListView32"), value = TriggerSourceButton(dialog, L"value");
     if (!value || SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED || !list || !IsWindowVisible(list)) {
       failChoice(L"CHOICE_UNAVAILABLE");
       return;

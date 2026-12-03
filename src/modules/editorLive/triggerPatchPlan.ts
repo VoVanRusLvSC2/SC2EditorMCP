@@ -8,6 +8,8 @@ import {
   triggerSetUnitSchema,
   triggerSetPointSchema,
   triggerSetRegionSchema,
+  triggerSetTriggerSchema,
+  triggerSetCameraSchema,
   triggerSetGameLinkSchema,
   triggerSetWaitSchema,
   triggerSetPeriodicSchema,
@@ -53,6 +55,8 @@ type Method =
   | "setUnit"
   | "setPoint"
   | "setRegion"
+  | "setTrigger"
+  | "setCamera"
   | "setGameLink"
   | "setWait"
   | "setPeriodic"
@@ -118,6 +122,20 @@ export const commands: Record<string, Command> = {
   set_region: {
     schema: triggerSetRegionSchema,
     method: "setRegion",
+    detail: true,
+    parameter: true,
+    owner: true,
+  },
+  set_trigger: {
+    schema: triggerSetTriggerSchema,
+    method: "setTrigger",
+    detail: true,
+    parameter: true,
+    owner: true,
+  },
+  set_camera: {
+    schema: triggerSetCameraSchema,
+    method: "setCamera",
     detail: true,
     parameter: true,
     owner: true,
@@ -222,7 +240,8 @@ export function supportsTriggerGroupHistory(step: Step) {
   return step.command === "append_condition" ||
     step.command === "edit" || step.command === "move" ||
     isTriggerDurationSet(step.command) || step.command === "set_integer" || step.command === "set_real" ||
-    step.command === "set_unit" || step.command === "set_point" || step.command === "set_region" || step.command === "set_game_link" ||
+    step.command === "set_unit" || step.command === "set_point" || step.command === "set_region" ||
+    step.command === "set_trigger" || step.command === "set_camera" || step.command === "set_game_link" ||
     step.command === "append_event" || step.command === "append_action" ||
     step.command === "new_declaration" ||
     step.command === "member_create" || step.command === "member_delete" ||

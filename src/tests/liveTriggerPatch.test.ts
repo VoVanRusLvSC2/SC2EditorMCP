@@ -102,6 +102,12 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
     script: 'set_region section=events itemIndex=1 parameterIndex=2 regionName="Live Lookout Ring"' });
   assert.equal(region.steps[0].args.section, "events");
   assert.equal(region.steps[0].args.regionName, "Live Lookout Ring");
+  const targets = compileTriggerPatch({ ...base, groupHistory: true, script: [
+    'set_trigger itemIndex=1 parameterIndex=1 triggerName="Next Wave"',
+    'set_camera itemIndex=2 parameterIndex=1 cameraName="Camera 001"',
+  ].join("\n") });
+  assert.equal(targets.steps[0].args.triggerName, "Next Wave");
+  assert.equal(targets.steps[1].args.cameraName, "Camera 001");
   const text = compileTriggerPatch({ ...base, groupHistory: true,
     script: 'bind itemIndex=1 parameterIndex=2 source=value literalType=Text stringValue="  007  "' });
   assert.equal(text.steps[0].args.literalType, "Text");

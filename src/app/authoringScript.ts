@@ -309,6 +309,8 @@ const directCommands = new Set([
   "live.trigger.set_unit",
   "live.trigger.set_point",
   "live.trigger.set_region",
+  "live.trigger.set_trigger",
+  "live.trigger.set_camera",
   "live.trigger.set_game_link",
   "live.trigger.set_wait",
   "live.trigger.set_periodic",

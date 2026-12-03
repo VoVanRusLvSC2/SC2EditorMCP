@@ -186,6 +186,12 @@ complete the goal.
    selection added zero entries. Original same-file Save emitted
    `RegionFromId(2)` and `PointFromId(3)`, preserved the positive and negative
    circles in the Region, and kept all four archived Data files byte-identical.
+   A separate patch filled and replaced the target of Run Trigger, selected a
+   named camera in Apply Camera Object and added a Wait. Both Ctrl+Z and Ctrl+Y
+   verified four original entries. Repeating the current trigger and camera
+   added zero entries. Save generated `TriggerExecute` with the selected
+   trigger and `CameraInfoFromId` with the ID of the named camera in Objects.
+   All four archived Data files stayed byte-identical.
    A reference patch used a function's own parameter, a global variable and
    a function call with a nested argument. Both shortcuts verified four native
    parameter entries and restored the exact caller and Return statement.

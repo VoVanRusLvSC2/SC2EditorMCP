@@ -41,7 +41,7 @@ import {
   triggerDeclarationRenameSchema,
   type DeclarationContext,
 } from "./triggerDeclaration.js";
-import { editLiteralChoice, triggerGameLinkDomain, type TriggerChoiceKind } from "./triggerChoice.js";
+import { editLiteralChoice, triggerGameLinkDomain, triggerNamedChoices, type TriggerChoiceKind } from "./triggerChoice.js";
 import type { Graph } from "./triggerPatchGraph.js";
 import { readTriggerTreePage, readTriggerTreePages, triggerTreeIds } from "./triggerTreePages.js";
 import { resolveTriggerContext } from "./triggerContext.js";
@@ -465,6 +465,10 @@ export const triggerSetPointSchema = triggerParametersSchema
 export const triggerSetRegionSchema = triggerSetPointSchema.omit({ pointName: true }).extend({
   regionName: triggerSetPointSchema.shape.pointName,
 }).strict();
+export const triggerSetTriggerSchema = triggerSetRegionSchema.omit({ regionName: true })
+  .extend({ triggerName: triggerSetUnitSchema.shape.unitName }).strict();
+export const triggerSetCameraSchema = triggerSetRegionSchema.omit({ regionName: true })
+  .extend({ cameraName: triggerSetUnitSchema.shape.unitName }).strict();
 export const triggerSetGameLinkSchema = triggerParametersSchema
   .extend({
     parameterIndex: triggerSetUnitSchema.shape.parameterIndex,
@@ -1094,13 +1098,22 @@ export class LiveTriggers {
     const args = triggerSetRegionSchema.parse(input);
     return this.setChoice(args, "region", args.regionName);
   }
+  async setTrigger(input: z.input<typeof triggerSetTriggerSchema>) {
+    const args = triggerSetTriggerSchema.parse(input);
+    return this.setChoice(args, "trigger", args.triggerName);
+  }
+  async setCamera(input: z.input<typeof triggerSetCameraSchema>) {
+    const args = triggerSetCameraSchema.parse(input);
+    return this.setChoice(args, "camera", args.cameraName);
+  }
   async setGameLink(input: z.input<typeof triggerSetGameLinkSchema>) {
     const args = triggerSetGameLinkSchema.parse(input);
     return this.setChoice(args, { domain: args.domain }, args.gameLinkName);
   }
   private async setChoice(
     args: z.infer<typeof triggerSetUnitSchema> | z.infer<typeof triggerSetPointSchema> |
-      z.infer<typeof triggerSetRegionSchema> | z.infer<typeof triggerSetGameLinkSchema>,
+      z.infer<typeof triggerSetRegionSchema> | z.infer<typeof triggerSetGameLinkSchema> |
+      z.infer<typeof triggerSetTriggerSchema> | z.infer<typeof triggerSetCameraSchema>,
     kind: TriggerChoiceKind,
     name: string,
   ) {
@@ -1123,6 +1136,7 @@ export class LiveTriggers {
           selected.parameters.items.some((item) => item.parent === parameter.handle)
         )
           throw Error("LIVE_TRIGGER_PARAMETER_NOT_LITERAL_CHOICE");
+        const named = typeof kind === "string" && kind !== "unit" ? triggerNamedChoices[kind] : undefined;
         const edit = await editLiteralChoice({
           desktop: this.desktop,
           window: w,
@@ -1134,8 +1148,9 @@ export class LiveTriggers {
           parameterHash: selected.parameters.fingerprint,
           kind,
           name,
-          activateLiteral: kind === "point" && ["(No Value)", "No Point"].includes(match[2]) ||
-            kind === "region" && ["(No Value)", "No Region", "Entire Map"].includes(match[2]) ||
+          activateLiteral: !!named && (match[2] === "(No Value)" ||
+            ("defaultValue" in named && match[2] === named.defaultValue) ||
+            (kind === "region" && match[2] === "No Region")) ||
             typeof kind === "object" && ["(No Value)", "No Game Link"].includes(match[2]),
           confirmCurrentValue: match[2] === name && name !== "(No Value)" && name !== "(None)",
           guardArchive: async () => {
@@ -1150,8 +1165,8 @@ export class LiveTriggers {
           itemIndex: args.itemIndex,
           parameterIndex: args.parameterIndex,
           ...triggerNestedFields(args),
-          ...(kind === "unit" ? { unitName: name } : kind === "point" ? { pointName: name } :
-            kind === "region" ? { regionName: name } : { domain: kind.domain, gameLinkName: name }),
+          ...(typeof kind === "object" ? { domain: kind.domain, gameLinkName: name } :
+            { [named?.nameField ?? "unitName"]: name }),
           previousValue: match[2],
           saved: false,
           copiesCreated: 0,
@@ -1192,8 +1207,7 @@ export class LiveTriggers {
                   parameterFingerprint: afterParams.fingerprint,
                 }
               : {}),
-            ...(kind === "point" ? { pointIdentity: "unique_editor_point_name" } :
-              kind === "region" ? { regionIdentity: "unique_editor_region_name" } : {
+            ...(named ? { [named.identityField]: `unique_editor_${kind}_name` } : {
               ...(kind === "unit" ? { unitIdentity: "unique_editor_display_name" } : { gameLinkIdentity: "unique_editor_display_name" }),
               catalogIdVerified: false,
             }),
