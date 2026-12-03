@@ -61,6 +61,13 @@ export const liveTerrainSeedGenerateSchema = liveTerrainSeedPlanSchema.extend({
   save: z.boolean().default(false),
 }).strict();
 const textureLabel = z.string().min(1).max(62).regex(/^[^|\r\n\0]+$/);
+const waterBrushFields = {
+  action: z.enum(["add", "remove"]),
+  material: z.object({ name: textureLabel, heightLabel: z.string().regex(/^-?\d{1,2}\.\d{2}$/) }).strict().optional(),
+};
+const waterMaterialMatchesAction = ({ action, material }: { action: string; material?: unknown }) =>
+  (action === "add") === (material !== undefined);
+const waterMaterialMessage = "Provide the displayed material and height for Add Water and omit material for Remove Water";
 export const liveTerrainPaintSchema = liveTerrainRaiseSchema.extend({
   texture: z.object({ set: textureLabel, slot: z.number().int().min(0).max(7), name: textureLabel }).strict(),
 }).strict();
@@ -71,11 +78,10 @@ export const liveTerrainCliffSchema = liveTerrainRaiseSchema.extend({
 export const liveTerrainVisionSchema = liveTerrainRaiseSchema.extend({
   action: z.enum(["block", "shrub", "unrevealable", "clear"]),
 }).strict();
-export const liveTerrainWaterSchema = liveTerrainRaiseSchema.extend({
-  action: z.enum(["add", "remove"]),
-  material: z.object({ name: textureLabel, heightLabel: z.string().regex(/^-?\d{1,2}\.\d{2}$/) }).strict().optional(),
-}).strict().refine((value) => (value.action === "add") === !!value.material,
-  "Add Water requires the displayed material and height; Remove Water only uses the selected point");
+export const liveTerrainWaterSchema = liveTerrainRaiseSchema.extend(waterBrushFields)
+  .refine(waterMaterialMatchesAction, waterMaterialMessage);
+export const liveTerrainWaterBatchSchema = liveTerrainRaiseBatchSchema.safeExtend(waterBrushFields)
+  .refine(waterMaterialMatchesAction, waterMaterialMessage);
 export const liveTerrainPathingSchema = liveTerrainRaiseSchema.extend({
   action: z.enum(["add", "remove"]),
   type: z.enum(["No Pathing", "Ground", "No Building", "No Burrowing", "Cliff Blocking", "Shallow Water", "Deep Water"]),
@@ -85,9 +91,8 @@ const raiseReadback = z.object({
   status: z.literal("raised"), before: worldPointSchema, after: worldPointSchema, undoAvailable: z.literal(true),
   undoAction: z.enum(["Undo", "Undo Terrain Brush"]).default("Undo Terrain Brush"),
 });
-const raiseBatchReadback = raiseReadback.extend({
-  points: z.array(z.object({ before: worldPointSchema, after: worldPointSchema })).min(2).max(4),
-});
+const batchPointsReadback = z.array(z.object({ before: worldPointSchema, after: worldPointSchema })).min(2).max(4);
+const raiseBatchReadback = raiseReadback.extend({ points: batchPointsReadback });
 const paintReadback = z.discriminatedUnion("status", [
   raiseReadback.extend({ status: z.literal("painted") }),
   raiseReadback.omit({ undoAction: true }).extend({ status: z.literal("unchanged"), undoAvailable: z.literal(false) }),
@@ -103,6 +108,10 @@ const cliffReadback = z.discriminatedUnion("status", [
 const waterReadback = z.discriminatedUnion("status", [
   raiseReadback.extend({ status: z.literal("water_edited") }),
   raiseReadback.omit({ undoAction: true }).extend({ status: z.literal("unchanged"), undoAvailable: z.literal(false) }),
+]);
+const waterBatchReadback = z.discriminatedUnion("status", [
+  waterReadback.options[0].extend({ points: batchPointsReadback }),
+  waterReadback.options[1].extend({ points: batchPointsReadback }),
 ]);
 const visibilityReadback = z.discriminatedUnion("status", [
   raiseReadback.extend({ status: z.literal("visibility_edited"), after: worldPointSchema.nullable() }),
@@ -370,6 +379,13 @@ export class LiveTerrain {
     const { action, material, ...args } = liveTerrainWaterSchema.parse(input);
     const result = await this.applyStroke(args, 104, waterReadback,
       { token: action, ...(material && { value: `${material.name}|${material.heightLabel}` }) });
+    return { ...result, action, ...(material && { material }) };
+  }
+  async waterBatch(input: z.infer<typeof liveTerrainWaterBatchSchema>) {
+    const { action, material, points, ...args } = liveTerrainWaterBatchSchema.parse(input);
+    const expectedWorld = points[0]!;
+    const result = await this.applyStroke({ ...args, x: expectedWorld.x, y: expectedWorld.y, coordinateSpace: "world", expectedWorld },
+      104, waterBatchReadback, { token: action, ...(material && { value: `${material.name}|${material.heightLabel}` }) }, points);
     return { ...result, action, ...(material && { material }) };
   }
   async pathingAt(input: z.infer<typeof liveTerrainPathingSchema>) {

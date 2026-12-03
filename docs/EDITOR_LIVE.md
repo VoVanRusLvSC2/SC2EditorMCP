@@ -212,6 +212,12 @@ of clearance for the brush and water grid alignment. Add requires the current
 material name and displayed height, such as `MarSara` and `9.00`. Remove uses
 the selected point. The verified 98745 stroke added a 4×4 water plane.
 Native Save, Undo and Redo preserved the exact water bytes in either state.
+`live.terrain.water_batch` takes two to four distinct world samples from
+`live.terrain.world_point` and applies one Add Water or Remove Water group.
+All samples require seven units of clearance. The original Editor can merge
+adjacent tiles into larger saved rectangles. Check coverage in `t3Water`
+after Save. The 98745 test added and removed three 4×4 tiles and used one
+native Undo or Redo for each complete group.
 
 `live.terrain.select_layer` switches between the original Terrain and Pathing
 toolbars in the same frame. `live.terrain.point` works with either toolbar.

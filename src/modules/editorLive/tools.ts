@@ -17,7 +17,7 @@ import { placementJobStartSchema } from "./placementJobs.js";
 import {
   liveTerrainCliffSchema, liveTerrainFlattenSchema, liveTerrainLayerSchema, liveTerrainPaintSchema, liveTerrainPathingSchema,
   liveTerrainPointSchema, liveTerrainRaiseBatchSchema, liveTerrainRaiseSchema, liveTerrainSeedGenerateSchema, liveTerrainSeedPlanSchema,
-  liveTerrainVisibilitySchema, liveTerrainVisionSchema, liveTerrainWaterSchema,
+  liveTerrainVisibilitySchema, liveTerrainVisionSchema, liveTerrainWaterBatchSchema, liveTerrainWaterSchema,
   liveTerrainWorldPointSchema,
 } from "./terrain.js";
 import { documentAttachUnitAbilitySchema, documentCreateDamageEffectSchema, documentCreateDataUnitSchema, documentCreateTypedDataSchema, documentHistoryActionSchema, documentLightingAmbientSchema, documentMapCameraSchema, documentMapCamerasSchema, documentMapOptionsSchema, documentMapPlayerSchema, documentMapVariantsSchema, documentRegionCircleSchema, documentRegionCreateSchema, documentRegionDiamondSchema, documentRegionListSchema, documentRegionRectangleSchema, documentRegionRenameSchema, documentRegionShapesSchema, documentRemoveDataUnitSchema, documentTargetSchema, documentSaveRecoverySchema, documentSaveSchema } from "./document.js";
@@ -704,6 +704,14 @@ export function registerEditorLiveTools(
       inputSchema: liveTerrainWaterSchema,
     },
     async (a) => result(await live.terrain.waterAt(a)),
+  );
+  server.registerTool(
+    "live.terrain.water_batch",
+    {
+      description: "Apply the original Add Water or Remove Water brush at two to four distinct world samples on the same clean open Terrain document in Editor 5.0.17.98745. Use live.terrain.world_point for each point and the current archive SHA-256. Add verifies the exact selected material and height. The group uses one native Undo entry. All samples require seven units of clearance from bounds and protected areas. Save separately and verify the resulting water planes in the archive.",
+      inputSchema: liveTerrainWaterBatchSchema,
+    },
+    async (a) => result(await live.terrain.waterBatch(a)),
   );
   server.registerTool(
     "live.terrain.pathing_at",

@@ -487,7 +487,7 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
   const bool visibility = request->operation == kLiveTerrainVisibility;
   const bool attributeEdit = vision || pathing;
   const bool height = request->operation == kLiveTerrainRaise;
-  const bool worldBatch = height && !wcscmp(request->unit, L"@batch");
+  const bool worldBatch = (height || water) && !wcscmp(request->unit, L"@batch");
   const bool observeUndo = !height || worldBatch;
   const std::wstring prefix = preset->errorPrefix;
   auto fail = [&](const wchar_t* reason) {
@@ -558,7 +558,7 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
   }
   if (request->pid != GetCurrentProcessId() || !IsWindowEnabled(root) || Text(root) != request->title ||
       Text(root).find(L"*]") != std::wstring::npos || !TerrainLayerActive(root, pathing ? L"Layer: Pathing" : L"Layer: Terrain") ||
-      (height && (request->value[0] || request->token[0] || (worldBatch && request->field[0])))) {
+      (height && (request->value[0] || request->token[0])) || (worldBatch && request->field[0])) {
     fail(L"CONTEXT_CHANGED");
     return;
   }
@@ -730,9 +730,27 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
     fail(L"HISTORY_UNCERTAIN");
     return;
   }
+  std::wstring batchReadback;
+  if (worldBatch) {
+    batchReadback = L",\"points\":[";
+    for (const auto& center : points) {
+      auto changed = center;
+      if (!TerrainSampleWorld(context, changed) ||
+          (height && changed.z <= center.z + 0.00005f) ||
+          (water && (changed.x != center.x || changed.y != center.y || changed.z != center.z))) {
+        fail(L"READBACK_UNCERTAIN");
+        return;
+      }
+      if (&center != &points.front())
+        batchReadback += L",";
+      batchReadback += L"{\"before\":" + TerrainWorldJson(center) + L",\"after\":" + TerrainWorldJson(changed) + L"}";
+    }
+    batchReadback += L"]";
+  }
   if (observeUndo && empty) {
     Result(request, L"{\"status\":\"unchanged\",\"before\":" + TerrainWorldJson(point) +
-                    L",\"after\":" + (groundAfter ? TerrainWorldJson(after) : L"null") + L",\"undoAvailable\":false}");
+                    L",\"after\":" + (groundAfter ? TerrainWorldJson(after) : L"null") + L",\"undoAvailable\":false" +
+                    batchReadback + L"}");
     return;
   }
   const auto undoLabel = attributeEdit ? L"Undo" : L"Undo Terrain Brush";
@@ -746,21 +764,6 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
                       attributeEdit || paint ? L"painted" : cliff ? L"sculpted" : L"raised";
   const auto levels = adjustCliffLevel ? L",\"levelBefore\":" + std::to_wstring(levelBefore) +
                                         L",\"levelAfter\":" + std::to_wstring(levelAfter) : L"";
-  std::wstring batchReadback;
-  if (worldBatch) {
-    batchReadback = L",\"points\":[";
-    for (const auto& center : points) {
-      auto changed = center;
-      if (!TerrainSampleWorld(context, changed) || changed.z <= center.z + 0.00005f) {
-        fail(L"READBACK_UNCERTAIN");
-        return;
-      }
-      if (&center != &points.front())
-        batchReadback += L",";
-      batchReadback += L"{\"before\":" + TerrainWorldJson(center) + L",\"after\":" + TerrainWorldJson(changed) + L"}";
-    }
-    batchReadback += L"]";
-  }
   Result(request, L"{\"status\":" + Quote(status) + L",\"before\":" + TerrainWorldJson(point) +
                   L",\"after\":" + (groundAfter ? TerrainWorldJson(after) : L"null") + L",\"undoAvailable\":true,\"undoAction\":" +
                   Quote(undoLabel) + levels + batchReadback + L"}");
