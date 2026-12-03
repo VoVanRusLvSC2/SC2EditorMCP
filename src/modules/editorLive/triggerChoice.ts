@@ -10,6 +10,7 @@ export const triggerNamedChoices = {
   region: { title: "Region", nameField: "regionName", identityField: "regionIdentity", defaultValue: "Entire Map" },
   trigger: { title: "Trigger", nameField: "triggerName", identityField: "triggerIdentity" },
   camera: { title: "Camera Object", nameField: "cameraName", identityField: "cameraIdentity", defaultValue: "Default Game Camera" },
+  placed_unit: { title: "Unit", nameField: "placedUnitLabel", identityField: "placedUnitIdentity", defaultValue: "Triggering Unit" },
 } as const;
 export type TriggerChoiceKind = "unit" | keyof typeof triggerNamedChoices | { domain: string };
 
@@ -24,6 +25,7 @@ export interface ChoiceDialogRequest {
   parameterHash: string;
   kind: TriggerChoiceKind;
   name: string;
+  placedUnit?: { unitType: string; placedName: string; owner: number; position: string };
   activateLiteral?: boolean;
   confirmCurrentValue: boolean;
   guardArchive: () => Promise<void>;
@@ -39,7 +41,10 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
   const gameLinkDomain = typeof c.kind === "object" ? c.kind.domain : undefined;
   const named = field !== "unit" && field !== "game_link";
   const domain = gameLinkDomain ? { unit: gameLinkDomain } : {};
-  const source = named && c.activateLiteral ? { unit: "empty" } : domain;
+  const source = c.placedUnit ? { unit: [
+    c.activateLiteral ? "1" : "0", c.placedUnit.placedName, `(${c.placedUnit.owner})`, c.placedUnit.position,
+  ].join("\t") } : named && c.activateLiteral ? { unit: "empty" } : domain;
+  const value = c.placedUnit?.unitType ?? c.name;
   const expectedTitle = named ? triggerNamedChoices[field].title : `Game Link - ${gameLinkDomain ?? "Unit"}`;
   const read = async () =>
     z
@@ -107,7 +112,7 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
         token,
         expected: dialog!.fingerprint,
         field,
-        value: c.name,
+        value,
         ...source,
       }),
     );
@@ -126,7 +131,7 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
         token,
         expected: dialog!.fingerprint,
         field,
-        value: c.name,
+        value,
         ...source,
       }));
     }

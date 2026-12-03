@@ -108,6 +108,15 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
   ].join("\n") });
   assert.equal(targets.steps[0].args.triggerName, "Next Wave");
   assert.equal(targets.steps[1].args.cameraName, "Camera 001");
+  const placed = compileTriggerPatch({ ...base, groupHistory: true, script: [
+    'set_placed_unit itemIndex=1 parameterIndex=1 unitType=Marine owner=1 x=15 y=28',
+    'set_placed_unit itemIndex=1 parameterIndex=1 unitType=Marine owner=2 x=73 y=52 placedName="Live Named Marine"',
+  ].join("\n") });
+  assert.equal(placed.steps[0].args.placedName, "");
+  assert.equal(placed.steps[1].args.placedName, "Live Named Marine");
+  assert.equal(placed.steps[1].args.owner, 2);
+  assert.throws(() => compileTriggerPatch({ ...base,
+    script: 'set_placed_unit itemIndex=1 parameterIndex=1 unitType=Marine owner=2 x=73.005 y=52' }));
   const text = compileTriggerPatch({ ...base, groupHistory: true,
     script: 'bind itemIndex=1 parameterIndex=2 source=value literalType=Text stringValue="  007  "' });
   assert.equal(text.steps[0].args.literalType, "Text");

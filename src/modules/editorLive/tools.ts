@@ -66,6 +66,7 @@ import {
   triggerSetRealSchema,
   triggerSetIntegerSchema,
   triggerSetUnitSchema,
+  triggerSetPlacedUnitSchema,
   triggerSetPointSchema,
   triggerSetRegionSchema,
   triggerSetTriggerSchema,
@@ -302,7 +303,7 @@ export function registerEditorLiveTools(
     {
       description: [
         "Apply 1–64 compact native GUI edit commands in the current document. Supply archive, windowId, default path, script and optional saveOnComplete.",
-        "Lines use bind, set_integer, set_real, set_unit, set_point, set_region, set_trigger, set_camera, set_game_link, set_wait, set_periodic, append_action, append_event, append_condition, edit, move, declaration_set, declaration_rename, declaration_delete, new_declaration, member_create, member_delete, state_set, hint_set, grammar_set or custom_script_set with their existing arguments.",
+        "Lines use bind, set_integer, set_real, set_unit, set_placed_unit, set_point, set_region, set_trigger, set_camera, set_game_link, set_wait, set_periodic, append_action, append_event, append_condition, edit, move, declaration_set, declaration_rename, declaration_delete, new_declaration, member_create, member_delete, state_set, hint_set, grammar_set or custom_script_set with their existing arguments.",
         "Omit archive, windowId and expected hashes inside the script. MCP preflights static arguments, obtains fresh native guards, holds one process lease and journals each step before submission.",
         "Append aliases use as=Name, then itemIndex=@Name. itemIndex/actionIndex/eventIndex=last selects the last current sibling.",
         "Defaults and type/signature changes retain needs_validation and prevent automatic Save. Other verified edits can save once to the same file.",
@@ -514,6 +515,15 @@ export function registerEditorLiveTools(
       inputSchema: triggerSetUnitSchema,
     },
     async (a) => result(await live.triggers.setUnit(a)),
+  );
+  server.registerTool(
+    "live.trigger.set_placed_unit",
+    {
+      description:
+        "Set a Unit argument to an existing placed unit in the current open map. Use live.trigger.details and live.trigger.parameters for indexes and their fingerprints. Supply the original unitType, numeric owner, and x/y at the precision displayed in the original Unit Value list. Pass the exact placedName for a named unit. The original picker confirms a unique placement row before committing and the Trigger tree confirms the resulting argument.",
+      inputSchema: triggerSetPlacedUnitSchema,
+    },
+    async (a) => result(await live.triggers.setPlacedUnit(a)),
   );
   server.registerTool(
     "live.trigger.set_point",

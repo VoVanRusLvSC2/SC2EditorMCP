@@ -192,6 +192,13 @@ complete the goal.
    added zero entries. Save generated `TriggerExecute` with the selected
    trigger and `CameraInfoFromId` with the ID of the named camera in Objects.
    All four archived Data files stayed byte-identical.
+   A placed Unit patch selected two Marines with different owners and
+   positions, then kept the named second Marine. The original picker refused
+   the same name and coordinates with the wrong owner before committing.
+   One Ctrl+Z restored the original Triggering Unit source, and one Ctrl+Y
+   restored the named Marine. Both moves verified three native entries and a
+   repeated choice contributed zero. Save generated `UnitFromId(5)`, matching
+   the named player-two Marine in Objects. The four Data files were unchanged.
    A reference patch used a function's own parameter, a global variable and
    a function call with a nested argument. Both shortcuts verified four native
    parameter entries and restored the exact caller and Return statement.

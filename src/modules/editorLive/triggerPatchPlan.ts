@@ -6,6 +6,7 @@ import {
   triggerSetIntegerSchema,
   triggerSetRealSchema,
   triggerSetUnitSchema,
+  triggerSetPlacedUnitSchema,
   triggerSetPointSchema,
   triggerSetRegionSchema,
   triggerSetTriggerSchema,
@@ -53,6 +54,7 @@ type Method =
   | "setInteger"
   | "setReal"
   | "setUnit"
+  | "setPlacedUnit"
   | "setPoint"
   | "setRegion"
   | "setTrigger"
@@ -108,6 +110,13 @@ export const commands: Record<string, Command> = {
   set_unit: {
     schema: triggerSetUnitSchema,
     method: "setUnit",
+    detail: true,
+    parameter: true,
+    owner: true,
+  },
+  set_placed_unit: {
+    schema: triggerSetPlacedUnitSchema,
+    method: "setPlacedUnit",
     detail: true,
     parameter: true,
     owner: true,
@@ -240,7 +249,8 @@ export function supportsTriggerGroupHistory(step: Step) {
   return step.command === "append_condition" ||
     step.command === "edit" || step.command === "move" ||
     isTriggerDurationSet(step.command) || step.command === "set_integer" || step.command === "set_real" ||
-    step.command === "set_unit" || step.command === "set_point" || step.command === "set_region" ||
+    step.command === "set_unit" || step.command === "set_placed_unit" ||
+    step.command === "set_point" || step.command === "set_region" ||
     step.command === "set_trigger" || step.command === "set_camera" || step.command === "set_game_link" ||
     step.command === "append_event" || step.command === "append_action" ||
     step.command === "new_declaration" ||

@@ -248,6 +248,9 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
       (receipt.status === "applied" || receipt.status === "needs_parameters"))
     return [{ label: receipt.previousValue.endsWith(": (No Value)") ? "New Parameter" : "Modify Parameters", graph: after }];
   if (((step.command === "set_unit" && receipt.unitName === step.args.unitName) ||
+       (step.command === "set_placed_unit" && receipt.unitType === step.args.unitType &&
+         receipt.placedName === step.args.placedName && receipt.owner === step.args.owner &&
+         receipt.x === step.args.x && receipt.y === step.args.y) ||
        (step.command === "set_point" && receipt.pointName === step.args.pointName) ||
        (step.command === "set_region" && receipt.regionName === step.args.regionName) ||
        (step.command === "set_trigger" && receipt.triggerName === step.args.triggerName) ||

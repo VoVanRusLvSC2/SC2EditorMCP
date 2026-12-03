@@ -47,7 +47,7 @@ one-based `groupPath` and `parameterPath` semantics. An append can declare
 last current sibling. Aliases are scoped to owner, section and normalized group
 path and are invalidated by reorder/delete/transfer.
 
-Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_point`,
+Supported commands are `bind`, `set_integer`, `set_real`, `set_unit`, `set_placed_unit`, `set_point`,
 `set_region`, `set_trigger`, `set_camera`, `set_game_link`,
 `set_wait`, `set_periodic`, `append_action`, `append_event`, `append_condition`,
 `edit`, `move`, `declaration_set`, `declaration_rename`, `declaration_delete`,
@@ -136,7 +136,7 @@ and remain unvalidated. Each original handler still owns its native history entr
 
 Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `append_condition`, `append_action`, `append_event`, `set_integer`, `set_real`,
-`set_unit`, `set_point`, `set_region`, `set_trigger`, `set_camera`, `set_game_link`,
+`set_unit`, `set_placed_unit`, `set_point`, `set_region`, `set_trigger`, `set_camera`, `set_game_link`,
 `set_wait`, `set_periodic`,
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
@@ -163,6 +163,7 @@ Upgrade, Actor and Model.
 ```text
 set_game_link itemIndex=1 parameterIndex=2 domain=Effect gameLinkName="Adept - Damage"
 set_region section=events itemIndex=2 parameterIndex=3 regionName="Live Lookout Ring"
+set_placed_unit itemIndex=1 parameterIndex=1 unitType=Marine owner=2 x=73 y=52 placedName="Live Named Marine"
 set_trigger itemIndex=3 parameterIndex=1 triggerName="Next Wave"
 set_camera itemIndex=4 parameterIndex=1 cameraName="Camera 001"
 ```
@@ -171,7 +172,10 @@ set_camera itemIndex=4 parameterIndex=1 cameraName="Camera 001"
 original Entire Map default with a named region. Both commands keep map
 geometry in the native placement model. `set_camera` can replace the original
 Default Game Camera with a named camera. `set_trigger` fills or replaces a
-reference to an existing trigger.
+reference to an existing trigger. `set_placed_unit` selects an existing map
+unit by its type, numeric owner, and displayed two-decimal position. Use
+`placedName` for a named unit. The original picker verifies both the selected
+placement row and the uniqueness of its parameter caption.
 
 Grouped declaration edits verify the original controls before and after each
 native history move. The document tree's variable caption may still

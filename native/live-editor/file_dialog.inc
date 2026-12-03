@@ -568,9 +568,12 @@ static std::wstring ComponentDialogFingerprint(HWND dialog) {
         text += L"\x1e" + std::to_wstring(GetDlgCtrlID(h)) + L":list:" +
                 std::to_wstring(SendMessageW(h, LVM_GETITEMCOUNT, 0, 0)) + L":" +
                 std::to_wstring(selected);
-        if (selected >= 0)
+        if (selected >= 0) {
           text += L":" + Cell(h, int(selected), 0) + L":" + Cell(h, int(selected), 1) + L":" +
                   Cell(h, int(selected), 2);
+          if (componentDialog.mode == L"trigger.choice" && GetDlgCtrlID(h) == 157)
+            text += L":" + Cell(h, int(selected), 3);
+        }
       }
     }
   return PlacementHash(text);
@@ -592,6 +595,31 @@ static bool StageTriggerValueSource(HWND dialog, const wchar_t* implicitFunction
   SendMessageW(value, BM_CLICK, 0, 0);
   componentDialog.initial = ComponentDialogFingerprint(dialog);
   return SendMessageW(value, BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
+
+static int FindTriggerPlacedUnit(HWND list, int count, const std::wstring &requested) {
+  const auto typeEnd = requested.find(L'\t');
+  const auto nameEnd = typeEnd == std::wstring::npos ? typeEnd : requested.find(L'\t', typeEnd + 1);
+  const auto ownerEnd = nameEnd == std::wstring::npos ? nameEnd : requested.find(L'\t', nameEnd + 1);
+  const auto header = reinterpret_cast<HWND>(SendMessageW(list, LVM_GETHEADER, 0, 0));
+  if (typeEnd == 0 || ownerEnd == std::wstring::npos || requested.find(L'\t', ownerEnd + 1) != std::wstring::npos ||
+      !header || SendMessageW(header, HDM_GETITEMCOUNT, 0, 0) != 4) return -1;
+  const auto type = requested.substr(0, typeEnd);
+  const auto name = requested.substr(typeEnd + 1, nameEnd - typeEnd - 1);
+  const auto owner = requested.substr(nameEnd + 1, ownerEnd - nameEnd - 1);
+  const auto position = requested.substr(ownerEnd + 1);
+  if (owner.size() < 3 || owner.front() != L'(' || owner.back() != L')' || position.empty()) return -1;
+  const auto label = (name.empty() ? type : name) + L" " + position;
+  int match = -1, matchingLabels = 0;
+  for (int row = 0; row < count; ++row) {
+    const auto rowType = Cell(list, row, 0), rowName = Cell(list, row, 1), rowPosition = Cell(list, row, 3);
+    if ((rowName.empty() ? rowType : rowName) + L" " + rowPosition != label) continue;
+    ++matchingLabels;
+    if (rowType == type && rowName == name && rowPosition == position && Cell(list, row, 2).rfind(owner, 0) == 0)
+      match = row;
+  }
+  // The graph uses the displayed unit label. It must identify this exact row during history readback.
+  return match >= 0 && matchingLabels != 1 ? -2 : match;
 }
 
 static LRESULT CALLBACK ComponentInput(int code, WPARAM wp, LPARAM lp) {
@@ -1784,6 +1812,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     {L"region", L"Region", L"LIVE_TRIGGER_REGION_", 141, L"Entire Map"},
     {L"trigger", L"Trigger", L"LIVE_TRIGGER_REFERENCE_", 155, nullptr},
     {L"camera", L"Camera Object", L"LIVE_TRIGGER_CAMERA_", 133, L"Default Game Camera"},
+    {L"placed_unit", L"Unit", L"LIVE_TRIGGER_PLACED_UNIT_", 157, L"Triggering Unit"},
   };
   const auto namedValue = std::find_if(std::begin(namedTriggerValues), std::end(namedTriggerValues),
       [&](const auto &row) { return choiceField == row.field; });
@@ -1794,14 +1823,17 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       Fail(b, error.c_str());
     };
     HWND type = Control(dialog, 15, L"ComboBox"), accept = GetDlgItem(dialog, 11);
-    const std::wstring requested = b->value;
+    const std::wstring requested = b->value, unitSelector = b->unit;
+    const bool placedUnit = choiceField == L"placed_unit";
     if (componentDialog.parent || componentDialog.transition || Text(dialog) != namedValue->type || !type ||
-        Text(type) != namedValue->type || requested.empty() || requested.size() > 100 || !accept || Clean(Text(accept)) != L"OK") {
+        Text(type) != namedValue->type || requested.empty() || requested.size() > 100 ||
+        !accept || Clean(Text(accept)) != L"OK" ||
+        (placedUnit && unitSelector.rfind(L"1\t", 0) != 0 && unitSelector.rfind(L"0\t", 0) != 0)) {
       failChoice(L"CHOICE_UNAVAILABLE");
       return;
     }
-    if (b->operation == 59 && std::wstring(b->unit) == L"empty" &&
-        !StageTriggerValueSource(dialog, namedValue->implicitFunction)) {
+    const bool stageValue = placedUnit ? unitSelector.front() == L'1' : unitSelector == L"empty";
+    if (b->operation == 59 && stageValue && !StageTriggerValueSource(dialog, namedValue->implicitFunction)) {
       failChoice(L"VALUE_SOURCE_REQUIRED");
       return;
     }
@@ -1815,16 +1847,20 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       failChoice(L"LIST_BOUND");
       return;
     }
-    for (int row = 0; row < count; row++)
-      if (Cell(list, row, 0) == requested) {
-        if (match >= 0) {
-          failChoice(L"NAME_AMBIGUOUS");
-          return;
+    if (placedUnit) {
+      match = FindTriggerPlacedUnit(list, count, requested + L"\t" + unitSelector.substr(2));
+    } else {
+      for (int row = 0; row < count; row++)
+        if (Cell(list, row, 0) == requested) {
+          if (match >= 0) {
+            match = -2;
+            break;
+          }
+          match = row;
         }
-        match = row;
-      }
+    }
     if (match < 0) {
-      failChoice(L"NAME_NOT_FOUND");
+      failChoice(match == -2 ? L"NAME_AMBIGUOUS" : L"NAME_NOT_FOUND");
       return;
     }
     if (b->operation == 59) {
@@ -1838,7 +1874,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     }
     if (SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) != 1 ||
         int(SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED)) != match ||
-        Cell(list, match, 0) != requested || !IsWindowEnabled(accept)) {
+        (!placedUnit && Cell(list, match, 0) != requested) || !IsWindowEnabled(accept)) {
       failChoice(L"SELECTION_UNCONFIRMED");
       return;
     }
