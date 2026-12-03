@@ -947,6 +947,16 @@ baseline, the complete player start assignments survived without further
 changes to the supplementary list. Original game job
 `4fda6cd6-8c46-4dc6-929b-01872804cf63` reported player 2 as an active computer.
 
+A later 98745 test rejected an unavailable race before editing and applied
+`Computer`, `Blue`, `Protoss` and `(Random)` to player 2 in one native dialog
+commit. A concrete player color uses a swatch in the list. The adapter verifies
+it against the selected native color control. Native Save preserved the
+other persisted player records, Objects, Triggers, Galaxy and the checked
+terrain files. The original Editor reopened exact SHA-256
+`7880df0af884ac585c77ec7c1368746efb3b62f23935e3b28acb3389a86571fa`
+and read all four settings back. The four-field patch has separate outstanding
+history and game checks.
+
 `DirectArcadeNativeLobbyVariantProbe/CurrentGameVariantsReceipt.json` records
 creation of the first stock Other - Custom variant via the original Game
 Variants Add and OK controls. The captured Attributes entry has native ID 1,

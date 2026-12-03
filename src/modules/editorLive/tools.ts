@@ -1307,7 +1307,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.settings.player",
     {
-      description: "Read one player slot's displayed properties from the current 98745 map's original Player Properties. Omit patch to inspect. Apply a supported User/Computer control change to slots 1 through 14 with the current archive SHA-256 and a clean map. Verifies the complete player table in the original dialog. Save by separate request.",
+      description: "Read a slot and its native choices in the original 98745 Player Properties. Patch control (User or Computer), color, race or startLocation for slots 1 through 14 with the current archive SHA-256 and a clean map. Use the exact labels returned in choices. Verifies the complete player table before committing. Save separately.",
       inputSchema: documentMapPlayerSchema,
     },
     async (a) => result(await live.document.mapPlayer(a)),

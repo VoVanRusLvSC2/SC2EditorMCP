@@ -300,13 +300,14 @@ saved-revision ID for exact archive Undo and Redo. The native page exposes 12
 options.
 
 `live.settings.player` reads one regular slot, IDs 1 through 14, from the
-original Player Properties page. Its supported update is `patch.control` of
-`User` or `Computer`, with `expectedSha256` from the last read. The 98745
-provider checks the entire displayed player table before committing. Save
-separately. An Arcade test changed player 2, verified the East start location
-after reopen, and restored both archived versions through saved history. The
-native serializer removed a supplemental registered-start list from this
-fixture. The assigned IDs and placed start points survived.
+original Player Properties page. Pass `patch` with `control` (`User` or
+`Computer`), `color`, `race`, or `startLocation`, plus `expectedSha256` from
+the last read. Use the exact labels returned in `choices`. One patch can
+change all four fields. The 98745 provider verifies the displayed table and
+the selected color control before committing. Save separately. A native
+test reopened the exact saved revision and read all four changed fields.
+The earlier control-only test restored both archived versions through saved
+history and confirmed the assigned start IDs and placed start points.
 
 `live.settings.variants` inspects the original 98745 Game Variants dialog.
 On an Other-genre map with default variants disabled and an empty custom

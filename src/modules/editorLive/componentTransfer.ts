@@ -25,7 +25,12 @@ const dialogSchema = z.object({
 });
 export const liveMapOptionPatch = settingsOptionFields.omit({ waitForKey: true })
   .refine((value) => Object.keys(value).length > 0, "Empty map options patch");
-export const livePlayerControl = z.enum(["User", "Computer"]);
+const livePlayerControl = z.enum(["User", "Computer"]);
+const playerChoiceLabel = z.string().min(1).max(123).regex(/^[^|\x00-\x1f]+$/);
+export const livePlayerPatch = z.object({
+  control: livePlayerControl.optional(), color: playerChoiceLabel.optional(),
+  race: playerChoiceLabel.optional(), startLocation: playerChoiceLabel.optional(),
+}).strict().refine(value => Object.values(value).some(item => item !== undefined), "Player patch is empty");
 const lightingChannel = z.number().int().min(0).max(255);
 export const liveLightingRgb = z.tuple([lightingChannel, lightingChannel, lightingChannel]);
 const lightingMultiplier = z.number().min(0).max(32).multipleOf(0.01);
@@ -172,11 +177,13 @@ function readMapOptions(state: z.infer<typeof mapOptionsDialog>) {
   }));
 }
 const playerControlLabel = z.enum(["None", "User", "Computer", "Neutral", "Hostile"]);
+const playerChoiceFields = [["control", 19], ["color", 17], ["race", 18], ["startLocation", 21]] as const;
 const rowSchema = z.tuple([z.string(), z.string(), z.string(), z.string(), playerControlLabel, z.string(), z.string()]);
 const playerDialog = dialogSchema.extend({
   title: z.literal("Player Properties"),
   controls: z.array(z.object({
-    id: z.number(), type: z.string(), text: z.string(),
+    id: z.number(), type: z.string(), text: z.string(), choices: z.array(z.string()).max(128).optional(),
+    selection: z.string().optional(),
     table: z.object({ count: z.literal(16), selected: z.number(), headers: z.tuple([
       z.literal("#"), z.literal("Name"), z.literal("Color"), z.literal("Race"), z.literal("Control"),
       z.literal("Start Location"), z.literal("Decal"),
@@ -186,10 +193,17 @@ const playerDialog = dialogSchema.extend({
 function readPlayers(state: z.infer<typeof playerDialog>, selected: number) {
   const table = state.controls.find(control => control.id === 15 && control.type === "SysListView32")?.table;
   if (!table || table.selected !== selected) throw Error("LIVE_SETTINGS_PLAYER_TABLE_CHANGED");
-  return table.rows.map(([id, name, color, race, control, startLocation, decal], index) => {
+  const players = table.rows.map(([id, name, color, race, control, startLocation, decal], index) => {
     if (id !== String(index)) throw Error("LIVE_SETTINGS_PLAYER_TABLE_CHANGED");
     return { playerId: index, name, color, race, control, startLocation, decal };
   });
+  const selectedColor = state.controls.find(item => item.id === 17 && item.type === "ComboBox")?.selection;
+  if (!players[selected].color && selectedColor && selectedColor !== "(Any)") players[selected].color = selectedColor;
+  const choices = Object.fromEntries(playerChoiceFields.flatMap(([field, id]) => {
+    const labels = state.controls.find(item => item.id === id && item.type === "ComboBox")?.choices;
+    return labels?.length ? [[field, labels]] : [];
+  }));
+  return { players, choices };
 }
 const variantsDialog = dialogSchema.extend({
   title: z.literal("Game Variants"),
@@ -547,16 +561,28 @@ export class ComponentTransfer {
       }
     }
   }
-  async mapPlayer(w: EditorWindow, playerId: number, guardArchive: () => Promise<void>, control?: z.infer<typeof livePlayerControl>) {
-    const receipt = await this.settingsDialog(w, "settings.player", !!control, playerDialog, state => readPlayers(state, playerId), guardArchive, (before) => {
-      if (!control || before[playerId].control === control) return { after: before };
+  async mapPlayer(w: EditorWindow, playerId: number, guardArchive: () => Promise<void>, patch?: z.infer<typeof livePlayerPatch>) {
+    const receipt = await this.settingsDialog(w, "settings.player", !!patch, playerDialog, state => readPlayers(state, playerId), guardArchive, (before) => {
+      const current = before.players[playerId];
+      const values = playerChoiceFields.map(([key]) => {
+        const label = patch?.[key];
+        if (label === undefined || label === current[key]) return "";
+        const choices = before.choices[key];
+        if (!choices && key === "control") return label;
+        if (choices?.filter(item => item === label).length !== 1) throw Error(`LIVE_SETTINGS_PLAYER_CHOICE_UNAVAILABLE: ${key}`);
+        return label;
+      });
+      if (values.every(value => !value)) return { after: before };
+      const configuration = values.slice(1).some(Boolean) ? values.join("|") : values[0];
+      if (configuration.length >= 128) throw Error("LIVE_SETTINGS_PLAYER_PATCH_BOUND");
+      const players = before.players.map(player => player.playerId === playerId ? { ...player, ...patch } : player);
       return {
-        after: before.map(player => player.playerId === playerId ? { ...player, control } : player),
-        configuration: control,
+        after: { ...before, players }, configuration,
+        matches: observed => JSON.stringify(observed.players) === JSON.stringify(players),
       };
     }, String(playerId));
     return receipt.before && receipt.after
-      ? { ...receipt, before: receipt.before[playerId], after: receipt.after[playerId] }
+      ? { ...receipt, before: receipt.before.players[playerId], after: receipt.after.players[playerId], choices: receipt.after.choices }
       : { status: receipt.status, error: receipt.error, retryMutation: receipt.retryMutation };
   }
   async mapVariants(w: EditorWindow, guardArchive: () => Promise<void>, addCustom = false) {
@@ -858,6 +884,18 @@ export class ComponentTransfer {
     let commitAttempted = false;
     const command = (op: number, args: Parameters<MemoryDesktop["command"]>[2] = {}) =>
       this.command(w, op, { ...args, token });
+    const waitForClose = async () => {
+      for (let attempt = 0; attempt < 50; ++attempt) {
+        const current = this.desktop.window ? await this.desktop.window(w.windowId) :
+          (await this.desktop.windows()).find((window) => window.windowId === w.windowId);
+        if (current?.enabled && current.processId === w.processId && current.processStart === w.processStart) {
+          await this.pause(100);
+          return;
+        }
+        await this.pause(100);
+      }
+      throw Error("LIVE_SETTINGS_CLOSE_UNCONFIRMED");
+    };
     const read = async () => {
       for (let attempt = 0; attempt < 40; ++attempt) {
         try {
@@ -899,24 +937,19 @@ export class ComponentTransfer {
       const closing = await command(changed ? 58 : 54, { expected });
       if (changed ? closing.submitted !== true : closing.cancelRequested !== true)
         throw Error("LIVE_SETTINGS_CLOSE_UNCONFIRMED");
-      for (let attempt = 0; attempt < 50; ++attempt) {
-        const current = this.desktop.window ? await this.desktop.window(w.windowId) :
-          (await this.desktop.windows()).find((window) => window.windowId === w.windowId);
-        if (current?.enabled && current.processId === w.processId && current.processStart === w.processStart) {
-          await this.pause(100);
-          return { status: changed ? "applied" as const : patch ? "unchanged" as const : "inspected" as const,
-            before, after: verified, mapMutation: changed, retryMutation: false };
-        }
-        await this.pause(100);
-      }
-      throw Error("LIVE_SETTINGS_CLOSE_UNCONFIRMED");
+      await waitForClose();
+      return { status: changed ? "applied" as const : patch ? "unchanged" as const : "inspected" as const,
+        before, after: verified, mapMutation: changed, retryMutation: false };
     } catch (error) {
       if (!commitAttempted && !active && (mode.startsWith("data.") || mode === "settings.region_shapes" ||
-          mode === "settings.region_name" || mode === "settings.camera")) {
+          mode === "settings.region_name" || mode === "settings.camera" || mode === "settings.player")) {
         const current = await command(52).then(state => schema.parse(state)).catch(() => undefined);
         if (current && !current.manualInput && current.fingerprint === current.initial) active = current;
       }
-      if (active) await command(54, { expected: active.fingerprint }).catch(() => undefined);
+      if (active) {
+        const closing = await command(54, { expected: active.fingerprint }).catch(() => undefined);
+        if (closing?.cancelRequested === true) await waitForClose().catch(() => undefined);
+      }
       return { status: commitAttempted ? "unknown" as const : "stopped" as const,
         retryMutation: false, error: String(error) };
     }

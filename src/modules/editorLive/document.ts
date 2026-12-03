@@ -15,7 +15,7 @@ import { savedTriggerLibraryIds, verifySavedTriggerArtifacts } from "./savedTrig
 import { readDocumentState } from "./documentState.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
 import { beginSavedRevision, finishSavedRevision, pendingSavedRevisions, recoverSavedRevision } from "./refreshHistory.js";
-import { ComponentTransfer, liveCameraPosePatch, liveCircleGeometry, liveCreateDamageEffect, liveCreateTypedData, liveCreateUnitData, liveDiamondGeometry, liveLightingPatch, liveMapOptionPatch, livePlayerControl, liveRectangleBounds, liveRegionCreateShape, liveRegionShapePatch } from "./componentTransfer.js";
+import { ComponentTransfer, liveCameraPosePatch, liveCircleGeometry, liveCreateDamageEffect, liveCreateTypedData, liveCreateUnitData, liveDiamondGeometry, liveLightingPatch, liveMapOptionPatch, livePlayerPatch, liveRectangleBounds, liveRegionCreateShape, liveRegionShapePatch } from "./componentTransfer.js";
 import { readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { MapInfoDocument } from "../map/mapInfo.js";
 
@@ -34,7 +34,7 @@ export const documentMapOptionsSchema = documentTargetSchema.extend({
 export const documentMapPlayerSchema = documentTargetSchema.extend({
   playerId: z.number().int().min(1).max(14),
   expectedSha256: documentSaveSchema.shape.expectedSha256.optional(),
-  patch: z.object({ control: livePlayerControl }).strict().optional(),
+  patch: livePlayerPatch.optional(),
 }).strict().refine((value) => !value.patch || !!value.expectedSha256, "Changing a player requires the current archive SHA-256");
 export const documentMapVariantsSchema = documentTargetSchema.extend({
   archive: documentTargetSchema.shape.archive.refine(value => /\.SC2Map$/i.test(value), "Game variants require the current map archive"),
@@ -245,7 +245,7 @@ export class LiveDocument {
   }
   async mapPlayer(input: z.infer<typeof documentMapPlayerSchema>) {
     const args = documentMapPlayerSchema.parse(input);
-    return this.componentEdit(args, (transfer, window, scope) => transfer.mapPlayer(window, args.playerId, scope.guardArchive, args.patch?.control));
+    return this.componentEdit(args, (transfer, window, scope) => transfer.mapPlayer(window, args.playerId, scope.guardArchive, args.patch));
   }
   async mapVariants(input: z.infer<typeof documentMapVariantsSchema>) {
     const args = documentMapVariantsSchema.parse(input);
