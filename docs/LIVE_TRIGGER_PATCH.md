@@ -137,7 +137,8 @@ Save when `saveOnComplete=true`. It defaults to false.
 Keep the returned `patchId`. A pending patch also returns `pendingId`; a nested
 native operation's distinct ID is exposed as `nativePendingId` with a bounded
 `operationResult`. Do not pass the patch ID to a native transfer/member recovery
-tool that expects its own operation ID.
+tool that expects its own operation ID. A stopped native command can report its
+stable error code as `operationResult.errorCode` alongside `inflightStep`.
 
 MCP observes an already-started Trigger or Text module command after a native
 transport timeout by locating that module in the same document. Picker

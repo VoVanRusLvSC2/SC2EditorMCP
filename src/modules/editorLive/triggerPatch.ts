@@ -41,7 +41,7 @@ function summary(r: PatchRecord, pending = true) {
       ? (active.result as Args)
       : undefined;
   const operationResult: Args | undefined = raw ? {} : undefined;
-  if (raw && operationResult)
+  if (raw && operationResult) {
     for (const key of [
       "status",
       "pendingId",
@@ -62,6 +62,11 @@ function summary(r: PatchRecord, pending = true) {
       if (typeof v === "string") operationResult[key] = v.slice(0, 2000);
       else if (typeof v === "boolean" || typeof v === "number") operationResult[key] = v;
     }
+    if (typeof raw.error === "string") {
+      const code = /^(?:Error: )*(?:\{"error":")?(LIVE_[A-Z0-9_]{1,120})(?=$|[" :])/.exec(raw.error)?.[1];
+      if (code) operationResult.errorCode = code;
+    }
+  }
   return {
     status: r.status,
     patchId: r.id,

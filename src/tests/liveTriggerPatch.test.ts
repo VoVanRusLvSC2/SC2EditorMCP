@@ -356,6 +356,7 @@ async function fixture(
     failSnapshotAt?: number;
     legacyAppendReceipt?: boolean;
     nativePending?: boolean;
+    stoppedBind?: boolean;
     stoppedMove?: boolean;
     activeLocale?: string;
   } = {},
@@ -439,6 +440,8 @@ async function fixture(
       calls.push({ name: "bind", args: a });
       assert.equal(a.expectedDetailHash, String(value + 10));
       assert.equal(a.expectedParameterHash, String(value + 100));
+      if (options.stoppedBind)
+        return { status: "stopped", error: 'Error: {"error":"LIVE_TRIGGER_REAL_DIALOG_CHANGED","internal":"editor state"}' };
       const previousValue = "Value: " + value;
       mutations++;
       value = a.value;
@@ -633,6 +636,17 @@ test("an unavailable Paste releases a stopped patch after verifying the original
   const next = f.observe(await f.patch.start({ ...f.input, script: "bind itemIndex=1 parameterIndex=1 source=value value=37" }));
   assert.equal(next.status, "applied");
   assert.equal(f.counts().mutations, 1);
+});
+
+test("a stopped patch exposes the native error code for its exact in-flight command", async (t) => {
+  const f = await fixture(t, { stoppedBind: true });
+  const result = f.observe(await f.patch.start({
+    ...f.input, script: "bind itemIndex=1 parameterIndex=1 source=value value=37",
+  }));
+  assert.equal(result.status, "stopped");
+  assert.equal(result.inflightStep, 1);
+  assert.deepEqual(result.operationResult, { status: "stopped", errorCode: "LIVE_TRIGGER_REAL_DIALOG_CHANGED" });
+  assert.equal(f.counts().mutations, 0);
 });
 
 test("a nested native operation keeps its own recovery ID separate from the patch ID", async (t) => {
