@@ -13,7 +13,7 @@ not a registered native Editor module.
 
 ## Requirements and use
 
-- Windows x64 and Editor **5.0.17.98310** with a visible window.
+- Windows x64 and Editor **5.0.17.98310** or **5.0.17.98745** with a visible window.
 - Installed Node.js **18.14+**, discoverable by the already-running Editor or
   installed under the standard Program Files Node.js directory.
 - A compatible signed-in Codex installation or separately configured Claude API
@@ -45,14 +45,15 @@ npm run ai-button:test
 npm run ai-button:package -- C:\Tools\SC2EditorToolkit-AI
 ```
 
-The builder obtains the exact pinned upstream source in an ignored work folder
-and runs its original Windows build and native tests. Visual Studio C++ x64
-tools, Windows SDK and Git are required. Alternatively pass the path of an
-existing clean checkout at that exact commit to `ai-button:build`.
+The builder obtains the exact pinned upstream source in an ignored work folder.
+It applies the two-version loader check to a separate copy and runs the
+original Windows build and native tests there. Visual Studio C++ x64 tools,
+Windows SDK and Git are required. Alternatively pass the path of an existing
+clean checkout at that exact commit to `ai-button:build`.
 
 The module is installed locally in the ignored
-`native/bin/windows-x64/ai-button/<revision>` directory; updates never replace a
-DLL loaded from an earlier revision. Packaging accepts a **new** destination
+`native/bin/windows-x64/ai-button/<revision>-98745` directory. Earlier builds
+use separate paths. Packaging accepts a **new** destination
 directory. It copies only the
 declared runtime, bridge and notices; it excludes upstream C++ sources, debug
 symbols, tests, account data, maps and private GameToolkit runtime files.

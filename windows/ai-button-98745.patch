@@ -1,0 +1,22 @@
+diff --git a/src/loader.cpp b/src/loader.cpp
+--- a/src/loader.cpp
++++ b/src/loader.cpp
+@@ -42,7 +42,8 @@ static bool Supported(const wchar_t *path) {
+     bool ok = GetFileVersionInfoW(path, 0, size, memory) &&
+               VerQueryValueW(memory, L"\\", reinterpret_cast<void **>(&info), &bytes) &&
+               bytes >= sizeof(*info) && info->dwSignature == 0xfeef04bd &&
+-              info->dwFileVersionMS == MAKELONG(0, 5) && info->dwFileVersionLS == MAKELONG(98310, 17);
++              info->dwFileVersionMS == MAKELONG(0, 5) &&
++              (info->dwFileVersionLS == MAKELONG(98310, 17) || info->dwFileVersionLS == MAKELONG(98745, 17));
+     HeapFree(GetProcessHeap(), 0, memory);
+     return ok;
+ }
+@@ -123,7 +124,7 @@ int wmain(int argc, wchar_t **argv) {
+     wchar_t image[32768]{};
+     DWORD size = 32768;
+     if (!QueryFullProcessImageNameW(process, 0, image, &size) || !Supported(image)) {
+-        std::fwprintf(stderr, L"Unsupported process or Editor version. Expected x64 5.0.17.98310.\n");
++        std::fwprintf(stderr, L"Unsupported process or Editor version. Expected x64 5.0.17.98310 or 5.0.17.98745.\n");
+         CloseHandle(process);
+         return 4;
+     }

@@ -29,10 +29,13 @@ function Test-AiModule([string]$Root) {
         'bridge/file_changes.mjs', 'bridge/workspace_snapshot.mjs', 'bridge/locales.json',
         'bridge/mcp_spawn.mjs', 'bridge/mcp_refresh.mjs', 'bridge/package.json', 'bridge/package-lock.json')
     $names = @($manifest.files.PSObject.Properties.Name)
+    $knownEditorVersions = '5.0.17.98310,5.0.17.98745'
+    $versionList = $manifest.PSObject.Properties['supportedEditorVersions']
     if ($manifest.schemaVersion -ne 1 -or $manifest.id -cne 'editor-ai-button' -or
         $manifest.loader -cne 'SC2AILoader.exe' -or $manifest.revision -cnotmatch '^[a-f0-9]{40}$' -or
         $manifest.editorExecutable -cne 'SC2Editor_x64.exe' -or
         $manifest.editorVersion -cne '5.0.17.98310' -or
+        ($versionList -and ($versionList.Value -isnot [Array] -or ($versionList.Value -join ',') -cne $knownEditorVersions)) -or
         (($expected | Sort-Object) -join "`n") -cne (($names | Sort-Object) -join "`n")) {
         throw 'Invalid AI Button module manifest.'
     }
@@ -59,7 +62,8 @@ try {
     $moduleRoot = Join-Path $PSScriptRoot 'modules\ai-button'
     $manifest = Test-AiModule $moduleRoot
     if ($ValidateOnly) {
-        @{ valid = $true; module = $manifest.id; revision = $manifest.revision; editorAttached = $false } |
+        $versions = if ($manifest.supportedEditorVersions) { @($manifest.supportedEditorVersions) } else { @($manifest.editorVersion) }
+        @{ valid = $true; module = $manifest.id; revision = $manifest.revision; editorAttached = $false; editorVersions = @($versions) } |
             ConvertTo-Json -Compress
         exit 0
     }

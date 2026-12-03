@@ -26,6 +26,19 @@ export const aiButtonFiles = [
 
 export const aiButtonDigest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
+const compatibleEditorVersions = ["5.0.17.98310", "5.0.17.98745"];
+
+export function aiButtonBuildId(pin) {
+  const { revision, editorVersion, supportedEditorVersions } = pin;
+  if (!/^[a-f0-9]{40}$/.test(revision ?? "") || editorVersion !== compatibleEditorVersions[0])
+    throw Error("AI_BUTTON_MANIFEST_INVALID");
+  if (supportedEditorVersions === undefined) return revision;
+  if (!Array.isArray(supportedEditorVersions) ||
+      JSON.stringify(supportedEditorVersions) !== JSON.stringify(compatibleEditorVersions))
+    throw Error("AI_BUTTON_MANIFEST_INVALID");
+  return revision + "-98745";
+}
+
 /** Verify the entire declared runtime before copying it or invoking its loader. */
 export async function inspectAiButtonModule(directory) {
   const root = path.resolve(directory);
@@ -36,13 +49,12 @@ export async function inspectAiButtonModule(directory) {
   if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 65536)
     throw Error("AI_BUTTON_MANIFEST_INVALID");
   const manifest = JSON.parse(await fs.readFile(manifestFile, "utf8"));
+  aiButtonBuildId(manifest);
   if (
     manifest.schemaVersion !== 1 ||
     manifest.id !== "editor-ai-button" ||
     manifest.loader !== "SC2AILoader.exe" ||
     manifest.editorExecutable !== "SC2Editor_x64.exe" ||
-    manifest.editorVersion !== "5.0.17.98310" ||
-    !/^[a-f0-9]{40}$/.test(manifest.revision ?? "") ||
     !manifest.files ||
     Array.isArray(manifest.files) ||
     Object.keys(manifest.files).sort().join("\n") !== [...aiButtonFiles].sort().join("\n")
@@ -78,7 +90,8 @@ export async function copyAiButtonModule(source, destination) {
     await fs.copyFile(path.join(source, file), target, fs.constants.COPYFILE_EXCL);
   }
   await inspectAiButtonModule(destination);
-  return { id: manifest.id, version: manifest.version, revision: manifest.revision };
+  return { id: manifest.id, version: manifest.version, revision: manifest.revision,
+    editorVersions: manifest.supportedEditorVersions ?? [manifest.editorVersion] };
 }
 
 /** Shared by the full portable builder and the small standalone module package. */
@@ -86,7 +99,7 @@ export async function installAiButtonHost(projectRoot, output, { optional = fals
   const pin = JSON.parse(
     await fs.readFile(path.join(projectRoot, "ai-button-release.json"), "utf8"),
   );
-  const source = path.join(projectRoot, "native/bin/windows-x64/ai-button", pin.revision);
+  const source = path.join(projectRoot, "native/bin/windows-x64/ai-button", aiButtonBuildId(pin));
   try {
     await fs.lstat(source);
   } catch (error) {
@@ -97,6 +110,7 @@ export async function installAiButtonHost(projectRoot, output, { optional = fals
   // module must fail the build rather than silently omitting the AI launcher.
   const manifest = await inspectAiButtonModule(source);
   if (manifest.revision !== pin.revision) throw Error("AI_BUTTON_MODULE_REVISION_MISMATCH");
+  if (aiButtonBuildId(manifest) !== aiButtonBuildId(pin)) throw Error("AI_BUTTON_MODULE_EDITOR_VERSIONS_MISMATCH");
   const module = await copyAiButtonModule(source, path.join(output, "modules/ai-button"));
   await fs.copyFile(
     path.join(projectRoot, "windows/SC2EditorToolkit.ps1"),

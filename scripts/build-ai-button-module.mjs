@@ -3,7 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { aiButtonFiles, aiButtonDigest, inspectAiButtonModule } from "./ai-button-module.mjs";
+import { aiButtonFiles, aiButtonDigest, aiButtonBuildId, inspectAiButtonModule } from "./ai-button-module.mjs";
 
 if (process.platform !== "win32") throw Error("AI_BUTTON_WINDOWS_REQUIRED");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -11,7 +11,8 @@ const pin = JSON.parse(await fs.readFile(path.join(root, "ai-button-release.json
 const source = path.resolve(
   process.argv[2] ?? process.env.SC2_AI_BUTTON_SOURCE ?? path.join(root, "work/ai-button-source"),
 );
-const output = path.join(root, "native/bin/windows-x64/ai-button", pin.revision);
+const buildId = aiButtonBuildId(pin);
+const output = path.join(root, "native/bin/windows-x64/ai-button", buildId);
 const git = (...args) =>
   execFileSync("git", ["-C", source, ...args], { encoding: "utf8", windowsHide: true }).trim();
 try {
@@ -32,7 +33,7 @@ if (
   throw Error("AI_BUTTON_PINNED_CLEAN_SOURCE_REQUIRED");
 try {
   const existing = await inspectAiButtonModule(output);
-  if (existing.revision !== pin.revision) throw Error("AI_BUTTON_EXISTING_MODULE_VERSION_DIFFERS");
+  if (aiButtonBuildId(existing) !== buildId) throw Error("AI_BUTTON_EXISTING_MODULE_VERSION_DIFFERS");
   process.stdout.write(JSON.stringify({ output, reused: true, revision: pin.revision }) + "\n");
 } catch (error) {
   // Refuse to replace any existing module, including a corrupt or loaded one.
@@ -43,17 +44,30 @@ try {
   } catch (missing) {
     if (missing.code !== "ENOENT") throw missing;
   }
+  let buildSource = source;
+  if (pin.supportedEditorVersions) {
+    const work = path.join(root, "work");
+    await fs.mkdir(work, { recursive: true });
+    buildSource = await fs.mkdtemp(path.join(work, "ai-button-98745-"));
+    const archive = path.join(buildSource, "source.tar");
+    git("archive", "--format=tar", "--output=" + archive, pin.revision);
+    execFileSync("tar.exe", ["-xf", archive, "-C", buildSource], { windowsHide: true });
+    await fs.unlink(archive);
+    const relative = path.relative(root, buildSource).split(path.sep).join("/");
+    execFileSync("git", ["apply", "--directory=" + relative, path.join(root, "windows/ai-button-98745.patch")],
+      { cwd: root, windowsHide: true });
+  }
   execFileSync(
     "powershell.exe",
-    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(source, "build.ps1")],
-    { cwd: source, stdio: "inherit", windowsHide: true, timeout: 300000 },
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(buildSource, "build.ps1")],
+    { cwd: buildSource, stdio: "inherit", windowsHide: true, timeout: 300000 },
   );
   const temporary = output + ".building-" + process.pid;
   await fs.mkdir(temporary, { recursive: true });
   const files = {};
   for (const file of aiButtonFiles) {
     const from = path.join(
-      source,
+      buildSource,
       file.endsWith(".dll") || file.endsWith(".exe") ? "build" : "",
       file,
     );

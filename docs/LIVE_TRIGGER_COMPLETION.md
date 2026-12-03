@@ -475,7 +475,9 @@ across two triggers. One Ctrl+Z and one Ctrl+Y verified seven native entries
 each. The same AI window stayed open throughout both movements and original
 same-file Save. The archive contained the generated trigger and its 0.5-second
 Wait, and all four Data files stayed byte-identical. MCP was driven directly
-over stdio. The packaged AI Button targets Editor 98310.
+over stdio. The packaged AI Button now validates the original 98310 build
+and the 98745 build. The packaged loader attached and opened the AI panel
+for the exact current 98745 test document.
 
 The AI-window test reproduced a native picker cleanup race during a second
 Wait insertion. Native selection now releases the closed picker on the same

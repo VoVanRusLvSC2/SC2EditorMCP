@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   aiButtonFiles,
   aiButtonDigest,
+  aiButtonBuildId,
   inspectAiButtonModule,
   copyAiButtonModule,
   installAiButtonHost,
@@ -49,6 +50,18 @@ test("module copy preserves pinned runtime but excludes source, secrets and debu
   await assert.rejects(copyAiButtonModule(f.module, target), { code: "EEXIST" });
 });
 
+test("the newer loader uses an immutable separate build and validates both Editor versions", async (t) => {
+  const f = await fixture(t);
+  assert.equal(aiButtonBuildId(f.manifest), pin.revision + "-98745");
+  const legacy = { ...f.manifest };
+  delete legacy.supportedEditorVersions;
+  await fs.writeFile(path.join(f.module, "module.json"), JSON.stringify(legacy));
+  assert.equal(aiButtonBuildId(await inspectAiButtonModule(f.module)), pin.revision);
+  legacy.supportedEditorVersions = ["5.0.17.98310", "5.0.17.99999"];
+  await fs.writeFile(path.join(f.module, "module.json"), JSON.stringify(legacy));
+  await assert.rejects(inspectAiButtonModule(f.module), /MANIFEST_INVALID/);
+});
+
 test("a corrupt bridge refuses module validation and copying", async (t) => {
   const f = await fixture(t);
   await fs.appendFile(path.join(f.module, "bridge/main.mjs"), "changed");
@@ -65,7 +78,7 @@ test("portable host installs the pinned module and skips only a genuinely absent
   await fs.writeFile(path.join(project, "ai-button-release.json"), JSON.stringify(pin));
   const output = path.join(f.directory, "host");
   assert.equal(await installAiButtonHost(project, output, { optional: true }), null);
-  const moduleRoot = path.join(project, "native/bin/windows-x64/ai-button", pin.revision);
+  const moduleRoot = path.join(project, "native/bin/windows-x64/ai-button", aiButtonBuildId(pin));
   await copyAiButtonModule(f.module, moduleRoot);
   await fs.mkdir(path.join(project, "windows"));
   await fs.copyFile(
@@ -89,7 +102,7 @@ test("portable host rejects a module with a different revision even if its file 
     project = path.join(f.directory, "project");
   await fs.mkdir(project);
   await fs.writeFile(path.join(project, "ai-button-release.json"), JSON.stringify(pin));
-  const moduleRoot = path.join(project, "native/bin/windows-x64/ai-button", pin.revision);
+  const moduleRoot = path.join(project, "native/bin/windows-x64/ai-button", aiButtonBuildId(pin));
   await copyAiButtonModule(f.module, moduleRoot);
   f.manifest.revision = "0".repeat(40);
   await fs.writeFile(path.join(moduleRoot, "module.json"), JSON.stringify(f.manifest));
@@ -152,6 +165,7 @@ test(
     );
     assert.equal(result.valid, true);
     assert.equal(result.editorAttached, false);
+    assert.deepEqual(result.editorVersions, pin.supportedEditorVersions);
     await fs.appendFile(path.join(installed, "SC2AIButton.dll"), "changed");
     assert.throws(() =>
       execFileSync("powershell.exe", args, { encoding: "utf8", windowsHide: true, stdio: "pipe" }),
