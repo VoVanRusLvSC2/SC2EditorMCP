@@ -209,9 +209,11 @@ its nested argument. Both shortcuts verified four entries. The function binding
 continued to require validation before Save.
 A separate Custom Script patch replaced the active multi-line source, changed
 its implementation flag and added a Wait to an independent trigger. The tested
-package used four native history entries. A patch that also watches a caller of
-the edited definition can encounter a stale rendered caller label. History
-stops if that label no longer matches the recorded tree.
+package used four native history entries. The same package also passed with
+the definition's unique direct caller as the watched trigger. When the original
+tree retained a caption from the other implementation mode, the adapter
+verified the exact alternate caption and caller against the original View
+Usage list before moving through history.
 
 The binding lives in the same MCP session and document. Other editor input or
 an intervening command can release it. Keep focus in the Trigger Editor's tree

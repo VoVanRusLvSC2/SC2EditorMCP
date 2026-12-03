@@ -158,7 +158,7 @@ static MenuCommand Command(HWND root, HMENU menu, const std::wstring &name, int 
   return found;
 }
 static bool Invoke(HWND root, const wchar_t *label, bool checkedOnly = false,
-                   bool *changed = nullptr) {
+                   bool *changed = nullptr, UINT *readOnlyCommand = nullptr) {
   HMENU menu = GetMenu(root);
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
   auto command = Command(root, menu, label);
@@ -170,7 +170,9 @@ static bool Invoke(HWND root, const wchar_t *label, bool checkedOnly = false,
   if (!checkedOnly || !(state & MF_CHECKED)) {
     if (changed)
       *changed = true;
+    if (readOnlyCommand) *readOnlyCommand = command.id;
     SendMessageW(root, WM_COMMAND, command.id, 0);
+    if (readOnlyCommand) *readOnlyCommand = 0;
   }
   return true;
 }
@@ -192,6 +194,7 @@ static bool Fail(LiveDataRequest *b, const wchar_t *code) {
 #include "terrain_brush.inc"
 #include "transfer_paths.inc"
 #include "xml_buffer.inc"
+static bool InvokeTriggerUsage(const LiveDataRequest *request, HWND root);
 #include "module_inspection.inc"
 #include "region_properties.inc"
 #include "region_shapes.inc"

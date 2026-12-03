@@ -161,8 +161,11 @@ complete the goal.
    archive and four Data files were preserved.
    A Custom Script patch replaced active multi-line source, switched the
    implementation mode and added a Wait to an independent trigger. Each
-   shortcut verified four original native entries. Histories that also watch
-   a caller can stop when the Editor refreshes its visible call label.
+   shortcut verified four original native entries. A separate 98745 test also
+   watched the definition's unique direct caller. Both shortcuts verified
+   four entries again, including a state where the native tree retained the
+   other mode's caller caption. The original View Usage confirmed the caller,
+   and its nested function argument remained 17 after Redo.
    A nested graph patch reordered two actions in `Then` and deleted one. One
    Ctrl+Z restored both actions in their original order, and one Ctrl+Y
    restored the edited branch. The adjacent `Else` group and archive bytes

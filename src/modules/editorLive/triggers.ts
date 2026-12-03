@@ -1365,7 +1365,7 @@ export class LiveTriggers {
     });
   }
 
-  private async nativeUsage(context: DeclarationContext, args: z.output<typeof triggerUsageSchema>, leafOnly = false) {
+  private async nativeUsage(context: DeclarationContext, args: z.output<typeof triggerUsageSchema>, leafOnly = false, historyToken?: string) {
     const { window } = context;
     const before = await this.fullTree(window);
     if (args.expectedTreeHash && args.expectedTreeHash !== before.fingerprint)
@@ -1379,6 +1379,7 @@ export class LiveTriggers {
     }));
     const native = nativeTriggerUsage.parse(await this.desktop.command(window, 50, {
       field: "trigger_usage", unit: element.handle, expected: before.fingerprint, value: String(args.offset),
+      ...(historyToken && { token: historyToken }),
     }));
     let closed = false;
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -1410,9 +1411,9 @@ export class LiveTriggers {
       treeFingerprint: after.fingerprint, mapMutation: native.mapMutation,
     } };
   }
-  usage(input: z.input<typeof triggerUsageSchema>) {
+  usage(input: z.input<typeof triggerUsageSchema>, historyToken?: string) {
     const args = triggerUsageSchema.parse(input);
-    return this.declarationOperation(args, async (context) => (await this.nativeUsage(context, args)).receipt);
+    return this.declarationOperation(args, async (context) => (await this.nativeUsage(context, args, false, historyToken)).receipt);
   }
   declarationDelete(input: z.input<typeof triggerDeclarationDeleteSchema>) {
     const args = triggerDeclarationDeleteSchema.parse(input);
@@ -1624,7 +1625,7 @@ export class LiveTriggers {
   customScriptSet(input: z.input<typeof triggerCustomScriptSetSchema>, historyPaths?: readonly string[]) {
     const args = triggerCustomScriptSetSchema.parse(input);
     return this.declarationOperation(args, async (context) => {
-      const before = await this.readScript(context.window, args.path);
+      let before = await this.readScript(context.window, args.path);
       if (before.scriptFingerprint !== args.expectedScriptHash) throw Error("LIVE_TRIGGER_SCRIPT_CHANGED");
       const code = args.code ?? before.script.code;
       const enabled = args.enabled ?? before.enabled;
@@ -1636,7 +1637,29 @@ export class LiveTriggers {
       if (before.script.modified) throw Error("LIVE_TRIGGER_SCRIPT_MANUAL_BUFFER");
       if (historyPaths && codeChanged && !before.enabled)
         throw Error("LIVE_TRIGGER_SCRIPT_HISTORY_REQUIRES_ACTIVE_IMPLEMENTATION");
+      const watchedOwners = new Set(historyPaths?.filter(path => path !== args.path).map(path => path.split("/").at(-1)));
+      const readCallers = async () => {
+        try {
+          const { receipt } = await this.nativeUsage(context, { ...args, offset: 0 });
+          if (receipt.state !== "All" || receipt.nextOffset !== null ||
+              receipt.headers.join("|") !== "Type|Name|Local|State|Count") return [];
+          return receipt.rows.filter(([kind, owner, , , count]) =>
+            watchedOwners.has(owner) && (kind === "Trigger" || kind === "Function") && count === "1")
+            .map(([, owner, caption]) => ({ owner, caption }));
+        } catch (error) {
+          if (!String(error).includes('"LIVE_TRIGGER_USAGE_UNAVAILABLE"')) throw error;
+          return [];
+        }
+      };
       try {
+        const checkCallers = modeChanged && watchedOwners.size > 0;
+        const previousCallers = checkCallers ? await readCallers() : [];
+        if (checkCallers) {
+          const current = await this.readScript(await context.currentWindow(), args.path);
+          if (current.scriptFingerprint !== before.scriptFingerprint || current.script.modified)
+            throw Error("LIVE_TRIGGER_SCRIPT_CHANGED");
+          before = current;
+        }
         if (codeChanged) {
           z.object({ status: z.literal("submitted"), originalDocumentDirty: z.literal(true) }).parse(
             await this.desktop.command(await context.currentWindow(), 69, {
@@ -1664,10 +1687,12 @@ export class LiveTriggers {
           JSON.stringify(structuralTree(before.selection.left.items)) === JSON.stringify(structuralTree(after.selection.left.items)) &&
           (modeChanged ? JSON.stringify(metadata(before)) === JSON.stringify(metadata(after)) :
             JSON.stringify(structure(before)) === JSON.stringify(structure(after)));
+        const currentCallers = verified && previousCallers.length ? await readCallers() : [];
         return { ...base, status: verified ? "needs_validation" : "verification_failed",
           nativeScriptVerified: verified, code: after.script.code, enabled: after.enabled,
           scriptFingerprint: after.scriptFingerprint, compilationRequired: true,
-          ...(historyPaths && { scriptHistory: { previousCode: before.script.code, previousEnabled: before.enabled, codeGraph } }),
+          ...(historyPaths && { scriptHistory: { previousCode: before.script.code, previousEnabled: before.enabled, codeGraph,
+            previousCallers, currentCallers } }),
         };
       } catch (error) {
         return { ...base, status: "unknown", error: String(error),

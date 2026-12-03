@@ -97,7 +97,29 @@ const grammarHistory = z.object({
 const sameGrammar = (a: GrammarState, b: GrammarState) => a.useDefault === b.useDefault && a.text === b.text;
 const scriptState = z.object({ enabled: z.boolean(), code: z.string().max(8192) });
 type ScriptState = z.infer<typeof scriptState>;
-const scriptHistory = z.object({ previousCode: scriptState.shape.code, previousEnabled: z.boolean(), codeGraph: graphSchema.optional() });
+const scriptCaller = z.object({ owner: z.string().min(1).max(512), caption: z.string().min(1).max(512) });
+const scriptHistory = z.object({
+  previousCode: scriptState.shape.code, previousEnabled: z.boolean(), codeGraph: graphSchema.optional(),
+  previousCallers: z.array(scriptCaller).max(16).default([]), currentCallers: z.array(scriptCaller).max(16).default([]),
+});
+interface ScriptCallerLabels {
+  definition: string;
+  bodyPath: string;
+  owner: string;
+  before: string;
+  after: string;
+}
+function alternateScriptCaller(graph: Graph, caller: ScriptCallerLabels) {
+  const body = graph.bodies.find(row => row.path === caller.bodyPath);
+  if (!body) return;
+  const matches = body.items.flatMap((row, index) => row.depth === 2 &&
+    ["Actions", "Events", "Conditions"].includes(body.items[row.parent]?.text) &&
+    (row.text === caller.before || row.text === caller.after) ? [index] : []);
+  if (matches.length !== 1) return;
+  const items = body.items.map((row, i) => i === matches[0]
+    ? { ...row, text: row.text === caller.before ? caller.after : caller.before } : row);
+  return { ...graph, bodies: graph.bodies.map(row => row === body ? { ...row, items } : row) };
+}
 const sameScript = (a: ScriptState, b: ScriptState) => a.enabled === b.enabled && a.code === b.code;
 const triggerFlags = z.object({ enabled: z.boolean(), initiallyOn: z.boolean() });
 type TriggerFlags = z.infer<typeof triggerFlags>;
@@ -286,6 +308,7 @@ interface Binding {
   paths: string[];
   variablePaths: Set<string>;
   initialDeclarationModels: Map<string, { scope: DeclarationScope; model: string }>;
+  scriptCallers: ScriptCallerLabels[];
   states: string[];
   entries: HistoryEntry[];
   recorded: number;
@@ -316,7 +339,7 @@ export class TriggerPatchHistory {
     const variablePaths = new Set(steps.filter(step => isGroupedDeclarationEdit(step) && step.args.view === "variable")
       .map(step => declarationTarget(step).path));
     const binding: Binding = {
-      id, target, paths, variablePaths, initialDeclarationModels: new Map(), window: before.window, sha256: before.sha256,
+      id, target, paths, variablePaths, initialDeclarationModels: new Map(), scriptCallers: [], window: before.window, sha256: before.sha256,
       states: [historyFingerprint(before.graph, variablePaths)], entries: [], recorded: 0, cursor: 0, status: "tracking",
     };
     this.binding = binding;
@@ -344,6 +367,20 @@ export class TriggerPatchHistory {
         return;
       }
       const transitions = historyTransitions(step, before, after, receipt);
+      if (step.command === "custom_script_set" && typeof step.args.path === "string") {
+        const { previousCallers, currentCallers } = scriptHistory.parse(receipt.scriptHistory);
+        for (const previous of previousCallers) {
+          const current = currentCallers.filter(row => row.owner === previous.owner);
+          const bodies = before.bodies.filter(row => row.path.split("/").at(-1) === previous.owner);
+          if (current.length !== 1 || previousCallers.filter(row => row.owner === previous.owner).length !== 1 ||
+              bodies.length !== 1 || before.root.filter(row => row.text === previous.owner).length !== 1 ||
+              previous.caption === current[0].caption ||
+              ![previous.caption, current[0].caption].includes("Custom Script: (None)")) continue;
+          const caller = { definition: step.args.path, bodyPath: bodies[0].path, owner: previous.owner,
+            before: previous.caption, after: current[0].caption };
+          if (alternateScriptCaller(before, caller) && alternateScriptCaller(after, caller)) binding.scriptCallers.push(caller);
+        }
+      }
       const latest = transitions[transitions.length - 1];
       const checkedLabel = latest.label === "Grammar Text" && transitions.length === 2 ? transitions[0].label : latest.label;
       if ((await this.command(binding, "check", "undo", checkedLabel)).status !== "checked")
@@ -430,7 +467,20 @@ export class TriggerPatchHistory {
         current.window.processStart !== binding.window.processStart)
       throw Error("LIVE_TRIGGER_PATCH_HISTORY_CONTEXT_CHANGED");
     const observed = projectVariables(current.graph, binding.variablePaths);
-    if (fingerprint(observed.graph) !== binding.states[cursor]) return false;
+    const expectedGraph = binding.states[cursor];
+    if (fingerprint(observed.graph) !== expectedGraph) {
+      // The action tree can retain a caller caption from the other Custom Script mode.
+      const caller = binding.scriptCallers.find(candidate => {
+        const alternate = alternateScriptCaller(observed.graph, candidate);
+        return alternate && fingerprint(alternate) === expectedGraph;
+      });
+      if (!caller) return false;
+      const usage = await this.triggers.usage({ ...binding.target, path: caller.definition }, binding.id);
+      const rows = usage.rows.filter(([, owner]) => owner === caller.owner);
+      if (usage.state !== "All" || usage.nextOffset !== null || usage.headers.join("|") !== "Type|Name|Local|State|Count" ||
+          rows.length !== 1 || !["Trigger", "Function"].includes(rows[0][0]) || rows[0][4] !== "1" ||
+          ![caller.before, caller.after].includes(rows[0][2])) return false;
+    }
     if (verifyModels) {
       for (const [key, { scope }] of binding.initialDeclarationModels) {
         if (!hasDeclaration(observed.graph, observed.found, scope)) continue;

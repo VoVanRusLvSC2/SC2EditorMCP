@@ -6,6 +6,7 @@ struct TriggerPatchHistoryLease {
   ULONGLONG deadline = 0;
   wchar_t direction = 0, queued = 0, held = 0;
   bool armed = false, moving = false, dispatched = false;
+  UINT readOnlyCommand = 0;
   wchar_t textReady = 0;
   std::wstring invalid;
 };
@@ -21,6 +22,14 @@ static bool TriggerPatchHistoryCurrent() {
   const auto &lease = triggerPatchHistory;
   return lease.root && lease.invalid.empty() && GetTickCount64() < lease.deadline &&
          IsWindow(lease.root) && PlacementTitle(Text(lease.root)) == lease.title;
+}
+
+static bool InvokeTriggerUsage(const LiveDataRequest *request, HWND root) {
+  if (!request->token[0]) return Invoke(root, L"View Usage");
+  auto &lease = triggerPatchHistory;
+  if (!TriggerPatchHistoryCurrent() || lease.root != root || lease.token != request->token ||
+      !lease.armed || !lease.moving || lease.readOnlyCommand) return false;
+  return Invoke(root, L"View Usage", false, nullptr, &lease.readOnlyCommand);
 }
 
 static LRESULT CALLBACK TriggerPatchHistoryInput(int code, WPARAM remove, LPARAM pointer) {
@@ -69,7 +78,8 @@ static LRESULT CALLBACK TriggerPatchHistoryCommands(int code, WPARAM sent, LPARA
     const auto &message = *reinterpret_cast<CWPSTRUCT *>(pointer);
     // Control notifications are also sent by read-only tree selection. User
     // input and other adapter operations are guarded at their entry points.
-    if (message.message == WM_COMMAND && !message.lParam)
+    if (message.message == WM_COMMAND && !message.lParam &&
+        !(lease.readOnlyCommand && message.hwnd == lease.root && LOWORD(message.wParam) == lease.readOnlyCommand))
       lease.invalid = L"menu_" + std::to_wstring(LOWORD(message.wParam));
   }
   return CallNextHookEx(nullptr, code, sent, pointer);

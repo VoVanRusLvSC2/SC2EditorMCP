@@ -124,7 +124,7 @@ static void TriggerUsageRead(LiveDataRequest *request, HWND root) {
     Fail(request, L"LIVE_TRIGGER_USAGE_SELECTION_CHANGED"); return;
   }
   if (!TriggerUsageWindows().empty()) { Fail(request, L"LIVE_TRIGGER_USAGE_WINDOW_ALREADY_OPEN"); return; }
-  if (!Invoke(root, L"View Usage")) { Fail(request, L"LIVE_TRIGGER_USAGE_UNAVAILABLE"); return; }
+  if (!InvokeTriggerUsage(request, root)) { Fail(request, L"LIVE_TRIGGER_USAGE_UNAVAILABLE"); return; }
   const auto dialogs = TriggerUsageWindows();
   if (dialogs.size() != 1) { Fail(request, L"LIVE_TRIGGER_USAGE_WINDOW_UNCONFIRMED"); return; }
   // The original command opens a modeless window on this GUI thread.
