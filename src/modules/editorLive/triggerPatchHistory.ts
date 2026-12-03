@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import * as z from "zod/v4";
 import { withEditorSequenceLease } from "./editorLease.js";
-import { WindowsMemoryDesktop } from "./memoryDesktop.js";
+import { NativeMemoryTimeout, WindowsMemoryDesktop } from "./memoryDesktop.js";
 import { declarationName, triggerDeclarationSchema, triggerMemberPanes } from "./triggerDeclaration.js";
-import { graphSchema, type Graph } from "./triggerPatchGraph.js";
+import { changedOwnerDirtyRoot, graphSchema, projectDirtyRoots, type Graph } from "./triggerPatchGraph.js";
 import { isGroupedDeclarationEdit, isTriggerDurationAppend, isTriggerDurationSet, isTriggerPatchNoOp, type Args, type Step } from "./triggerPatchPlan.js";
 import { triggerHintSetSchema, triggerLocalizedTextSetSchema, triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 
@@ -38,7 +38,8 @@ function projectVariables(graph: Graph, variables: ReadonlySet<string>) {
   return { graph: { ...graph, root }, found };
 }
 const fingerprint = (graph: Graph) => createHash("sha256").update(JSON.stringify(graph)).digest("hex");
-const historyFingerprint = (graph: Graph, variables: ReadonlySet<string>) => fingerprint(projectVariables(graph, variables).graph);
+const historyFingerprint = (graph: Graph, binding: Pick<Binding, "variablePaths" | "dirtyRoots">) =>
+  fingerprint(projectVariables(projectDirtyRoots(graph, binding.dirtyRoots), binding.variablePaths).graph);
 const declarationScope = triggerDeclarationSchema.pick({ path: true, view: true, member: true });
 type DeclarationScope = z.infer<typeof declarationScope>;
 function declarationTarget(step: Step) {
@@ -346,12 +347,14 @@ interface Binding {
   sha256: string;
   paths: string[];
   variablePaths: Set<string>;
+  dirtyRoots: Set<string>;
   initialDeclarationModels: Map<string, { scope: DeclarationScope; model: string }>;
   scriptCallers: ScriptCallerLabels[];
   states: string[];
   entries: HistoryEntry[];
   recorded: number;
   cursor: number;
+  lastPoll: number;
   status: "tracking" | "armed" | "moving" | "inactive";
   stopping?: boolean;
   error?: string;
@@ -377,9 +380,10 @@ export class TriggerPatchHistory {
   async begin(id: string, target: Target, paths: string[], steps: Step[], before: Snapshot) {
     const variablePaths = new Set(steps.filter(step => isGroupedDeclarationEdit(step) && step.args.view === "variable")
       .map(step => declarationTarget(step).path));
+    const dirtyRoots = new Set<string>();
     const binding: Binding = {
-      id, target, paths, variablePaths, initialDeclarationModels: new Map(), scriptCallers: [], window: before.window, sha256: before.sha256,
-      states: [historyFingerprint(before.graph, variablePaths)], entries: [], recorded: 0, cursor: 0, status: "tracking",
+      id, target, paths, variablePaths, dirtyRoots, initialDeclarationModels: new Map(), scriptCallers: [], window: before.window, sha256: before.sha256,
+      states: [historyFingerprint(before.graph, { variablePaths, dirtyRoots })], entries: [], recorded: 0, cursor: 0, lastPoll: 0, status: "tracking",
     };
     this.binding = binding;
     try {
@@ -396,15 +400,17 @@ export class TriggerPatchHistory {
     if (binding?.id !== id || binding.status !== "tracking") return;
     try {
       const current = binding.states[binding.cursor];
-      if (historyFingerprint(before, binding.variablePaths) !== current || (await this.command(binding, "poll")).status !== "tracking")
+      if (historyFingerprint(before, binding) !== current || (await this.command(binding, "poll")).status !== "tracking")
         throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
       if (typeof receipt.status === "string" && isTriggerPatchNoOp(receipt.status)) {
-        if (historyFingerprint(after, binding.variablePaths) !== current) throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
+        if (historyFingerprint(after, binding) !== current) throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
         if (isGroupedDeclarationEdit(step))
           this.recordDeclaration(binding, declarationTarget(step), modelHash.parse(receipt.modelFingerprint));
         binding.recorded++;
         return;
       }
+      const dirtyRoot = changedOwnerDirtyRoot(before, after, step.args.path);
+      if (dirtyRoot) binding.dirtyRoots.add(dirtyRoot);
       const transitions = historyTransitions(step, before, after, receipt);
       if (step.command === "custom_script_set" && typeof step.args.path === "string") {
         const { previousCallers, currentCallers } = scriptHistory.parse(receipt.scriptHistory);
@@ -425,7 +431,7 @@ export class TriggerPatchHistory {
       if ((await this.command(binding, "check", "undo", checkedLabel)).status !== "checked")
         throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
       for (const { graph, ...entry } of transitions) {
-        const state = historyFingerprint(graph, binding.variablePaths);
+        const state = historyFingerprint(graph, binding);
         if (state === binding.states[binding.cursor] &&
             !entry.localizedText && !entry.grammar && !entry.script && !entry.declaration && !entry.triggerState)
           throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAPH_UNCHANGED");
@@ -480,6 +486,7 @@ export class TriggerPatchHistory {
     if ((await this.command(binding, "arm", direction, label)).status !== "armed")
       throw Error("LIVE_TRIGGER_PATCH_HISTORY_ARM_UNCONFIRMED");
     binding.status = "armed";
+    binding.lastPoll = performance.now();
   }
 
   private status(binding: Binding) {
@@ -506,7 +513,7 @@ export class TriggerPatchHistory {
         current.window.processId !== binding.window.processId ||
         current.window.processStart !== binding.window.processStart)
       throw Error("LIVE_TRIGGER_PATCH_HISTORY_CONTEXT_CHANGED");
-    const observed = projectVariables(current.graph, binding.variablePaths);
+    const observed = projectVariables(projectDirtyRoots(current.graph, binding.dirtyRoots), binding.variablePaths);
     const expectedGraph = binding.states[cursor];
     if (fingerprint(observed.graph) !== expectedGraph) {
       // The action tree can retain a caller caption from the other Custom Script mode.
@@ -667,8 +674,13 @@ export class TriggerPatchHistory {
       const result = await this.command(binding, "poll");
       if (binding.status !== "armed") return;
       if (result.status !== "armed") throw Error("LIVE_TRIGGER_PATCH_HISTORY_LEASE_LOST");
+      binding.lastPoll = performance.now();
       if (result.action) await this.move(binding, result.action);
     } catch (error) {
+      // A request which never started did not consume a queued shortcut.
+      if (binding.status === "armed" && error instanceof NativeMemoryTimeout && error.operation === 113 &&
+          error.field === "poll" && error.nativeState === 0 && performance.now() - binding.lastPoll < 30000)
+        return;
       await this.disable(binding, String(error));
     }
   }

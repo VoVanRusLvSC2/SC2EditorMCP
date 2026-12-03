@@ -195,6 +195,8 @@ static bool Fail(LiveDataRequest *b, const wchar_t *code) {
 #include "transfer_paths.inc"
 #include "xml_buffer.inc"
 static bool InvokeTriggerUsage(const LiveDataRequest *request, HWND root);
+static bool InvokeTriggerRawView(HWND root);
+static void InvalidateTriggerRawView(HWND root);
 #include "module_inspection.inc"
 #include "region_properties.inc"
 #include "region_shapes.inc"

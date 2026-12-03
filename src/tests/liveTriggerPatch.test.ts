@@ -11,6 +11,7 @@ import {
 import type { LiveTriggers } from "../modules/editorLive/triggers.js";
 import { withEditorLease, withEditorSequenceLease } from "../modules/editorLive/editorLease.js";
 import { compileAuthorScript } from "../app/authoringScript.js";
+import { changedOwnerDirtyRoot, projectDirtyRoots, verifyUnrelated } from "../modules/editorLive/triggerPatchGraph.js";
 
 const base = { archive: "Current.SC2Map", windowId: "1", path: "MAIN/Start" };
 test("compact patch preflights all native schemas, aliases and future owners", () => {
@@ -278,6 +279,21 @@ test("a grouped custom script can send native multiline Galaxy and its implement
   assert.equal(plan.steps[0].args.code, "// First line\nWait(0.375, c_timeGame);");
   assert.equal(plan.steps[0].args.enabled, true);
   assert.throws(() => compileTriggerPatch({ ...base, script: script + ' code=""' }), /LIVE_TRIGGER_PATCH_SCRIPT_CODE_DUPLICATE/);
+});
+
+test("a library edit accepts only its own root dirty caption", () => {
+  const path = "Live Library/ECONOMY/Start";
+  const step = compileTriggerPatch({ ...base, path, script: "append_action action=wait seconds=0.25" }).steps[0];
+  const root = ["Live Library", "Other Library"].map(text => ({ parent: -1, depth: 0, text, stateImage: 0 }));
+  const before = { root, bodies: [{ path, items: [] }], missing: [] };
+  const after = { ...before, root: [{ ...root[0], text: "Live Library*" }, root[1]] };
+  assert.doesNotThrow(() => verifyUnrelated(before, after, step));
+  assert.equal(changedOwnerDirtyRoot(before, after, path), "Live Library");
+  assert.deepEqual(projectDirtyRoots(after, new Set(["Live Library"])), before);
+  const unrelated = { ...after, root: [after.root[0], { ...root[1], text: "Other Library*" }] };
+  assert.throws(() => verifyUnrelated(before, unrelated, step), /UNRELATED_ROOT_CHANGED/);
+  assert.throws(() => verifyUnrelated(before, { ...after, root: [{ ...after.root[0], stateImage: 1 }, root[1]] }, step),
+    /UNRELATED_ROOT_CHANGED/);
 });
 
 test("insertion adoption requires an exact finite duration and retained native flags", () => {

@@ -14,6 +14,31 @@ export const graphSchema = z.object({
   missing: z.array(z.string()).max(16),
 });
 export type Graph = z.infer<typeof graphSchema>;
+export function changedOwnerDirtyRoot(before: Graph, after: Graph, path: unknown) {
+  if (typeof path !== "string") return;
+  const name = path.split("/", 1)[0];
+  const candidates = (graph: Graph) => graph.root.filter(row => row.parent === -1 &&
+    (row.text === name || row.text === name + "*"));
+  const old = candidates(before), current = candidates(after);
+  if (old.length === 1 && current.length === 1 && old[0].text === name && current[0].text === name + "*" &&
+      same(old[0], { ...current[0], text: name })) return name;
+}
+
+export function projectDirtyRoots(graph: Graph, roots: ReadonlySet<string>): Graph {
+  if (!roots.size) return graph;
+  return { ...graph, root: graph.root.map(row => {
+    if (row.parent >= 0 || !row.text.endsWith("*")) return row;
+    const name = row.text.slice(0, -1);
+    return roots.has(name) ? { ...row, text: name } : row;
+  }) };
+}
+
+function sameOwnerRoot(before: Graph, after: Graph, path: unknown) {
+  if (same(before.root, after.root)) return true;
+  const dirtyRoot = changedOwnerDirtyRoot(before, after, path);
+  return dirtyRoot !== undefined && same(before.root, projectDirtyRoots(after, new Set([dirtyRoot])).root);
+}
+
 export function verifyUnrelated(before: Graph, after: Graph, s: Step) {
   const declaration = commands[s.command].declaration;
   const signature =
@@ -22,7 +47,7 @@ export function verifyUnrelated(before: Graph, after: Graph, s: Step) {
   const rootChange =
     s.command === "new_declaration" || s.command === "declaration_delete" || s.command === "state_set" ||
     (declaration && !["local", "parameter", "preset_value", "record_field"].includes(String(s.args.view)));
-  if (!rootChange && !same(before.root, after.root))
+  if (!rootChange && !sameOwnerRoot(before, after, s.args.path))
     throw Error("LIVE_TRIGGER_PATCH_UNRELATED_ROOT_CHANGED");
   if (
     before.bodies.some((x) => x.path === s.args.path) &&
@@ -71,7 +96,7 @@ export function observeAcknowledgedInsertion(
   )
     return;
   if (
-    !same(before.root, after.root) ||
+    !sameOwnerRoot(before, after, args.path) ||
     !same(before.missing, after.missing) ||
     before.bodies.length !== after.bodies.length
   )
@@ -126,7 +151,7 @@ export function observeAcknowledgedInsertion(
 /** A literal can update its owning row and ancestor captions while preserving topology. */
 export function preservesBindingScope(before: Graph, after: Graph, args: Args) {
   if (
-    !same(before.root, after.root) ||
+    !sameOwnerRoot(before, after, args.path) ||
     !same(before.missing, after.missing) ||
     before.bodies.length !== after.bodies.length
   )

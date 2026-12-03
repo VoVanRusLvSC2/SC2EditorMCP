@@ -133,20 +133,34 @@ complete the goal.
    configured patch in the same file. The generated Galaxy contained the
    Integer function and `37 == 9`. The exact Russian key was updated, the
    remaining Russian entries matched, and the English table and four Data
-   files matched byte for byte. A separate condition transfer into an empty
-   And stopped at the original Paste command and remains open.
-   At that refusal, the native transfer verified the source graph, original
-   history menu and clipboard. The stopped patch released both guards, and
-   the next patch successfully reordered the original conditions. The
-   cross-branch transfer itself remains open for this condition type.
+   files matched byte for byte. In a separate 98745 test, an Integer
+   Comparison moved from the trigger's conditions into an empty And through
+   one native Paste Elements. Ctrl+Z restored the original parent and Ctrl+Y
+   restored the nested condition. The archive bytes matched throughout.
+   On the same fixture, the original Editor declined Paste for two
+   RegionContainsPoint conditions with placed-point and region references.
+   MCP verified the unchanged source graph, history menu and clipboard,
+   then released both guards. A subsequent patch reordered the original
+   conditions. Transfer remains open for these map-reference conditions.
    `live.trigger.localized_text_key` identified the exact key of a
    native Text argument through Raw Data, returned no key for a String
    argument, and restored the original view in both cases. For a separate
    single-command patch, Save from the Trigger frame persisted the complete
    Russian value at the discovered key. All other Russian entries, the
    English table, Triggers, MapScript.galaxy and all four Data files matched
-   the original archive components. Unsaved key creation and library text
-   integration remain open.
+   the original archive components. A new native Text Message action and an
+   English Text binding allocated a previously absent `Param/Value` key in
+   the open map. The original Raw Data read preserved the history binding.
+   One Ctrl+Z and one Ctrl+Y verified both native entries. The key observed
+   after Ctrl+Y matched the key before Ctrl+Z. The first Save attempt stopped
+   during document-state inspection and the archive hash remained unchanged.
+   A second creation attempt stopped while binding the Text parameter.
+   In a library trigger, the native editor appended an action and marked the
+   owning library with `*`. A single Ctrl+Z and Ctrl+Y verified the original
+   action lists while the archive bytes matched throughout. The subsequent
+   Save opened Script Compile Errors and was unconfirmed. Saving freshly
+   allocated keys, translating them before Save, and library-local Text
+   bindings still require end-to-end verification.
 4. **Reliable application:** fresh document/model checks, native Undo grouping
    where supported, interrupted-operation inspection/recovery and no blind
    replay. Existing transfer recovery and stale guards are retained. Complete

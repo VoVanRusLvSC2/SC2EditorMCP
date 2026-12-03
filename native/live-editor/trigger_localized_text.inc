@@ -65,18 +65,19 @@ static void TriggerLocalizedTextKey(LiveDataRequest *request, HWND root) {
     return left.empty() || details.empty() || parameters.empty() ? L"" : left + L":" + details + L":" + parameters;
   };
   const auto originalView = TriggerTextRawView(root);
+  const auto history = TriggerEditHistoryState(root);
   const auto expected = fingerprints();
   const auto beforeOwner = TriggerTextTreeCaret(tree(28));
   const auto beforeItem = TriggerTextTreeCaret(tree(134));
   const auto beforeParameter = TriggerTextTreeCaret(tree(468));
-  if (originalView < 0 || expected.empty() || expected != request->expected || beforeOwner.caret < 0 ||
+  if (originalView < 0 || history.empty() || expected.empty() || expected != request->expected || beforeOwner.caret < 0 ||
       beforeItem.caret < 0 || beforeParameter.caret < 0 ||
       std::to_wstring(reinterpret_cast<uintptr_t>(beforeParameter.rows[beforeParameter.caret].handle)) != request->unit) {
     Fail(request, L"LIVE_TRIGGER_TEXT_KEY_SELECTION_CHANGED");
     return;
   }
   // The original Raw Data view exposes the exact key on the selected leaf.
-  const bool rawViewReady = originalView == 1 || (Invoke(root, L"View Raw Data") && TriggerTextRawView(root) == 1);
+  const bool rawViewReady = originalView == 1 || (InvokeTriggerRawView(root) && TriggerTextRawView(root) == 1);
   std::wstring key;
   bool positionVerified = false;
   if (rawViewReady) {
@@ -98,13 +99,15 @@ static void TriggerLocalizedTextKey(LiveDataRequest *request, HWND root) {
   }
   const auto currentView = TriggerTextRawView(root);
   const bool restored = currentView == originalView ||
-      (currentView == 1 && originalView == 0 && Invoke(root, L"View Raw Data") && TriggerTextRawView(root) == 0);
+      (currentView == 1 && originalView == 0 && InvokeTriggerRawView(root) && TriggerTextRawView(root) == 0);
   const auto restoredPosition = [&](int id, const TriggerTextTreePosition &before) {
     const auto after = TriggerTextTreeCaret(tree(id));
     return TriggerTextSamePosition(before, after) && TriggerGraphShape(before.rows) == TriggerGraphShape(after.rows);
   };
   if (!restored || PlacementTitle(Text(root)) != PlacementTitle(request->title) ||
+      history != TriggerEditHistoryState(root) ||
       !restoredPosition(28, beforeOwner) || !restoredPosition(134, beforeItem) || !restoredPosition(468, beforeParameter)) {
+    InvalidateTriggerRawView(root);
     Fail(request, L"LIVE_TRIGGER_TEXT_KEY_VIEW_RESTORE_UNCONFIRMED");
     return;
   }

@@ -174,7 +174,11 @@ internal static class MemoryData {
         atom = GlobalAddAtom(name);
         if (atom == 0)
           throw new Exception("LIVE_MEMORY_SUBMIT_FAILED");
-        if (operation == 0) {
+        // An original modal loop may filter posted messages to its disabled Trigger frame.
+        bool ownedTriggerDialog = currentEditor && token.Length != 0 &&
+            request.title.StartsWith("Triggers - [", StringComparison.Ordinal) &&
+            (operation == 52 || operation == 54 || operation == 58 || operation == 59);
+        if (operation == 0 || ownedTriggerDialog) {
           IntPtr response;
           SendMessageTimeout(hwnd, RegisterWindowMessage(message), new IntPtr(atom), IntPtr.Zero, 2,
                              3000, out response);
@@ -184,7 +188,9 @@ internal static class MemoryData {
         // Cold catalogs can rebuild the dependency list when opening a local
         // XML view or switching and restoring filters. Keep those view-only
         // requests alive while the editor finishes processing them.
-        int polls = operation == 1 || operation == 2 || operation == 42 ||
+        bool triggerKeyView = currentEditor && operation == 50 && field == "trigger_localized_text_key" &&
+            request.title.StartsWith("Triggers - [", StringComparison.Ordinal);
+        int polls = operation == 1 || operation == 2 || operation == 42 || triggerKeyView ||
                     (operation >= 91 && operation <= 93) ? 1200 : 400;
         for (int i = 0; i < polls; i++) {
           Thread.Sleep(20);

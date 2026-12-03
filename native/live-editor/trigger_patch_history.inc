@@ -11,6 +11,8 @@ struct TriggerPatchHistoryLease {
   std::wstring invalid;
 };
 static thread_local TriggerPatchHistoryLease triggerPatchHistory;
+// A pending native bridge observation can outlast the poll interval.
+static constexpr ULONGLONG kTriggerPatchHistoryIdleMs = 30000;
 
 static void DropTriggerPatchHistory() {
   if (triggerPatchHistory.input) UnhookWindowsHookEx(triggerPatchHistory.input);
@@ -30,6 +32,21 @@ static bool InvokeTriggerUsage(const LiveDataRequest *request, HWND root) {
   if (!TriggerPatchHistoryCurrent() || lease.root != root || lease.token != request->token ||
       !lease.armed || !lease.moving || lease.readOnlyCommand) return false;
   return Invoke(root, L"View Usage", false, nullptr, &lease.readOnlyCommand);
+}
+
+static bool InvokeTriggerRawView(HWND root) {
+  auto &lease = triggerPatchHistory;
+  if (!TriggerPatchHistoryCurrent() || lease.root != root || !lease.armed)
+    return Invoke(root, L"View Raw Data");
+  if (lease.readOnlyCommand) return false;
+  lease.deadline = GetTickCount64() + kTriggerPatchHistoryIdleMs;
+  return Invoke(root, L"View Raw Data", false, nullptr, &lease.readOnlyCommand);
+}
+
+static void InvalidateTriggerRawView(HWND root) {
+  auto &lease = triggerPatchHistory;
+  if (lease.root == root && lease.armed && lease.invalid.empty())
+    lease.invalid = L"raw_view_restore";
 }
 
 static LRESULT CALLBACK TriggerPatchHistoryInput(int code, WPARAM remove, LPARAM pointer) {
@@ -173,6 +190,7 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
   if (!TriggerPatchHistoryCurrent()) {
     std::wstring code = L"LIVE_TRIGGER_PATCH_HISTORY_INPUT_CHANGED";
     if (!lease.invalid.empty()) code += L": " + lease.invalid;
+    else if (GetTickCount64() >= lease.deadline) code += L": expired";
     DropTriggerPatchHistory();
     Fail(request, code.c_str());
     return;
@@ -197,13 +215,13 @@ static void TriggerPatchHistoryCommand(LiveDataRequest *request, HWND root, bool
     lease.moving = false;
     lease.queued = 0;
     lease.direction = value == L"undo" ? 'Z' : 'Y';
-    lease.deadline = GetTickCount64() + 6000;
+    lease.deadline = GetTickCount64() + kTriggerPatchHistoryIdleMs;
     Result(request, L"{\"status\":\"armed\"}");
   } else if (action == L"poll" && value.empty()) {
     const auto key = lease.queued;
     lease.queued = 0;
     if (key) lease.moving = true;
-    lease.deadline = GetTickCount64() + (lease.armed && !lease.moving ? 6000 : 120000);
+    lease.deadline = GetTickCount64() + (lease.armed && !lease.moving ? kTriggerPatchHistoryIdleMs : 120000);
     Result(request, key == 'Z' ? L"{\"status\":\"armed\",\"action\":\"undo\"}" :
                     key == 'Y' ? L"{\"status\":\"armed\",\"action\":\"redo\"}" :
                     lease.armed ? L"{\"status\":\"armed\"}" : L"{\"status\":\"tracking\"}");
