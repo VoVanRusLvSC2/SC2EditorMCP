@@ -1077,6 +1077,7 @@ export class LiveTriggers {
           parameterHash: selected.parameters.fingerprint,
           kind,
           name,
+          confirmCurrentValue: match[2] === name && name !== "(No Value)" && name !== "(None)",
           guardArchive: async () => {
             if ((await this.archive(target.archive)).sha256 !== archive.sha256)
               throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
@@ -1090,15 +1091,17 @@ export class LiveTriggers {
           parameterIndex: args.parameterIndex,
           ...triggerNestedFields(args),
           ...(kind === "unit" ? { unitName: name } : { pointName: name }),
+          previousValue: match[2],
           saved: false,
           copiesCreated: 0,
           reopensMap: false,
           retryMutation: false,
         };
-        if (edit.status !== "submitted") return { ...receipt, ...edit, parameterVerified: false };
+        if (!("window" in edit) || !edit.window) return { ...receipt, ...edit, parameterVerified: false };
         try {
           const afterDetail = await this.moduleTree(edit.window, 134),
             afterParams = await this.moduleTree(edit.window, 468);
+          if ((await this.archive(target.archive)).sha256 !== archive.sha256) throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
           const before = canonicalTree(selected.parameters),
             after = canonicalTree(afterParams);
           const index = selected.parameters.items.findIndex(
@@ -1114,13 +1117,13 @@ export class LiveTriggers {
                 (changedAncestors.has(selected.parameters.items[i].handle) ||
                   old.text === after[i]?.text),
             );
-          const verified =
-            detailPreserved(selected.detail, afterDetail, selected.item.handle) &&
-            preserved &&
-            after[index]?.text === match[1] + ": " + name;
+          const verified = edit.status === "unchanged"
+            ? afterDetail.fingerprint === selected.detail.fingerprint && afterParams.fingerprint === selected.parameters.fingerprint
+            : detailPreserved(selected.detail, afterDetail, selected.item.handle) && preserved &&
+              after[index]?.text === match[1] + ": " + name;
           return {
             ...receipt,
-            status: verified ? "applied" : "verification_failed",
+            status: verified ? (edit.status === "unchanged" ? "unchanged" : "applied") : "verification_failed",
             parameterVerified: verified,
             ...(verified
               ? {

@@ -100,6 +100,12 @@ complete the goal.
    zero entries and the saved archive stayed byte-identical.
    A separate patch switched a global variable to Game Link, selected its
    Accumulator subtype and added a Wait. Both shortcuts verified three entries.
+   A Create Units action accepted Marine and an existing named map point.
+   Repeating both choices contributed zero entries. One Ctrl+Z restored both
+   unset parameters and one Ctrl+Y restored both choices through the original
+   New Parameter entries in the same open map.
+   A separate patch also replaced Marine with SCV and the point with Center.
+   Each shortcut verified all four native creation and replacement entries.
    A reference patch used a function's own parameter, a global variable and
    a function call with a nested argument. Both shortcuts verified four native
    parameter entries and restored the exact caller and Return statement.

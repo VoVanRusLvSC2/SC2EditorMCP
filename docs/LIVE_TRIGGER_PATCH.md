@@ -106,6 +106,7 @@ and remain unvalidated. Each original handler still owns its native history entr
 
 Use `groupHistory=true` and `saveOnComplete=false`. The supported edits are
 `append_condition`, `append_action`, `append_event`, `set_integer`, `set_real`,
+`set_unit`, `set_point`,
 `set_wait`, `set_periodic`,
 `edit` for deleting or reordering siblings, `move` when the Editor records a
 single Paste Elements entry, `new_declaration` for supported root declaration kinds,
@@ -117,6 +118,9 @@ numeric and Boolean literals, variables, parameters and function calls using
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
 Already-current values contribute zero history entries.
+Unit types and map points must have unique native display names. An already
+selected name is confirmed in the original chooser without committing a new
+history entry.
 Grouped global-variable edits verify the original declaration controls before
 and after native history moves. The document tree's variable caption may still
 display a cached value while the declaration panel already shows the restored

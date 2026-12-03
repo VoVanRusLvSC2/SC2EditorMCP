@@ -14,6 +14,7 @@ export interface ChoiceDialogRequest {
   parameterHash: string;
   kind: "unit" | "point";
   name: string;
+  confirmCurrentValue: boolean;
   guardArchive: () => Promise<void>;
   pause: (ms: number) => Promise<void>;
 }
@@ -94,15 +95,21 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
     dialog = await read();
     check();
     await c.guardArchive();
-    committed = true;
-    z.object({ submitted: z.literal(true) }).parse(
-      await c.desktop.command(c.window, 58, {
+    if (c.confirmCurrentValue) {
+      z.object({ cancelRequested: z.literal(true) }).parse(await c.desktop.command(c.window, 54, {
+        token,
+        expected: dialog!.fingerprint,
+      }));
+      opened = false;
+    } else {
+      committed = true;
+      z.object({ submitted: z.literal(true) }).parse(await c.desktop.command(c.window, 58, {
         token,
         expected: dialog!.fingerprint,
         field: c.kind,
         value: c.name,
-      }),
-    );
+      }));
+    }
     let current: EditorWindow | undefined;
     for (let i = 0; i < 100; i++) {
       current = c.desktop.window
@@ -118,7 +125,7 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
       await c.pause(100);
     }
     if (!current?.enabled) throw Error("LIVE_TRIGGER_CHOICE_COMPLETION_UNKNOWN");
-    return { status: "submitted" as const, window: current };
+    return { status: c.confirmCurrentValue ? "unchanged" as const : "submitted" as const, window: current };
   } catch (error) {
     if (opened && !committed) {
       try {

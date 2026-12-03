@@ -127,7 +127,7 @@ export async function configureTrigger(
               ? await triggers.setUnit({ ...next, unitName: edit.value as string })
               : await triggers.setPoint({ ...next, pointName: edit.value as string });
       if (
-        outcome.status !== "applied" ||
+        (outcome.status !== "applied" && outcome.status !== "unchanged") ||
         !outcome.parameterVerified ||
         !("detailFingerprint" in outcome) ||
         typeof outcome.detailFingerprint !== "string" ||
@@ -145,8 +145,7 @@ export async function configureTrigger(
             "Inspect the current item and its native dialog before continuing; do not replay the batch.",
         };
       completed.push({ parameter: edit.name, kind: edit.kind });
-      // Each successful setter changes the snapshot. Chain its returned hashes
-      // so the next edit detects any intervening manual change.
+      // Chain verified hashes so the next edit detects any intervening manual change.
       detailHash = outcome.detailFingerprint;
       parameterHash = outcome.parameterFingerprint;
     }

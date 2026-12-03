@@ -185,6 +185,7 @@ export function supportsTriggerGroupHistory(step: Step) {
   return step.command === "append_condition" ||
     step.command === "edit" || step.command === "move" ||
     isTriggerDurationSet(step.command) || step.command === "set_integer" || step.command === "set_real" ||
+    step.command === "set_unit" || step.command === "set_point" ||
     step.command === "append_event" || step.command === "append_action" ||
     step.command === "new_declaration" ||
     step.command === "member_create" ||

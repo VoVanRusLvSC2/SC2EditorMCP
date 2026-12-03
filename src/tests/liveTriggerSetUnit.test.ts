@@ -72,7 +72,7 @@ async function fixture(t: test.TestContext, ambiguous = false, kind: "unit" | "p
       }
       if (op === 54) {
         cancellations++;
-        return {};
+        return { cancelRequested: true };
       }
       if (op === 58) {
         commits++;
@@ -114,6 +114,10 @@ test("unit type is selected through the native dialog and its GUI parameter is v
   assert.equal(result.parameterVerified, true);
   assert.equal("catalogIdVerified" in result && result.catalogIdVerified, false);
   assert.deepEqual(f.counts(), { commits: 1, cancellations: 0 });
+  const unchanged = await f.live.setUnit({ ...f.target, unitName: "Murloc Marine" });
+  assert.equal(unchanged.status, "unchanged");
+  assert.equal(unchanged.parameterVerified, true);
+  assert.deepEqual(f.counts(), { commits: 1, cancellations: 1 });
 });
 
 test("ambiguous display names cancel the owned dialog without committing", async (t) => {

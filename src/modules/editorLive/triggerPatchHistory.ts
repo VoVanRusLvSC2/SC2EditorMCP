@@ -195,6 +195,10 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
   if (step.command === "bind" && receipt.source === step.args.source && receipt.nativeBindingVerified === true &&
       receipt.parameterGraphVerified === true && (receipt.status === "applied" || receipt.status === "needs_parameters"))
     return [{ label: "Modify Parameters", graph: after }];
+  if (((step.command === "set_unit" && receipt.unitName === step.args.unitName) ||
+       (step.command === "set_point" && receipt.pointName === step.args.pointName)) &&
+      receipt.status === "applied" && receipt.parameterVerified === true && typeof receipt.previousValue === "string")
+    return [{ label: receipt.previousValue === "(No Value)" ? "New Parameter" : "Modify Parameters", graph: after }];
   if ((isTriggerDurationSet(step.command) ||
        (["set_integer", "set_real"].includes(step.command) && receipt.value === step.args.value)) &&
       receipt.status === "applied" && receipt.parameterVerified === true)
