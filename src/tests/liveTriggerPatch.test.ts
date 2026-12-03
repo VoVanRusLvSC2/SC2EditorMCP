@@ -89,7 +89,8 @@ test("grouped shortcuts preflight rejects saves and commands without a qualified
     script: 'set_integer itemIndex=2 parameterIndex=1 value=57\nset_real itemIndex=1 parameterIndex=1 value=1.75' });
   assert.deepEqual(numeric.steps.map((step) => step.args.value), [57, 1.75]);
   const gameLink = compileTriggerPatch({ ...base, groupHistory: true,
-    script: 'set_game_link itemIndex=1 parameterIndex=2 domain=Effect gameLinkName="007"' });
+    script: 'set_game_link itemIndex=1 parameterIndex=2 domain=Model gameLinkName="007"' });
+  assert.equal(gameLink.steps[0].args.domain, "Model");
   assert.equal(gameLink.steps[0].args.gameLinkName, "007");
   const text = compileTriggerPatch({ ...base, groupHistory: true,
     script: 'bind itemIndex=1 parameterIndex=2 source=value literalType=Text stringValue="  007  "' });

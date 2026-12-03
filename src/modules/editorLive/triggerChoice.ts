@@ -3,8 +3,9 @@ import * as z from "zod/v4";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
 
-export const triggerGameLinkDomain = z.enum(["Effect", "Behavior"]);
-export type TriggerChoiceKind = "unit" | "point" | z.infer<typeof triggerGameLinkDomain>;
+export const triggerGameLinkDomain = z.string().trim().min(1).max(63)
+  .refine(value => !/[\x00-\x1f\x7f]/.test(value), "Use the native Game Link domain label");
+export type TriggerChoiceKind = "unit" | "point" | { domain: string };
 
 export interface ChoiceDialogRequest {
   desktop: MemoryDesktop;
@@ -17,6 +18,7 @@ export interface ChoiceDialogRequest {
   parameterHash: string;
   kind: TriggerChoiceKind;
   name: string;
+  activateLiteral?: boolean;
   confirmCurrentValue: boolean;
   guardArchive: () => Promise<void>;
   pause: (ms: number) => Promise<void>;
@@ -27,9 +29,9 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
   let committed = false,
     opened = false;
   const token = randomUUID();
-  const field = c.kind === "unit" || c.kind === "point" ? c.kind : "game_link";
-  const domain = field === "game_link" ? { unit: c.kind } : {};
-  const expectedTitle = c.kind === "point" ? "Point" : `Game Link - ${c.kind === "unit" ? "Unit" : c.kind}`;
+  const field = typeof c.kind === "string" ? c.kind : "game_link";
+  const domain = typeof c.kind === "string" ? {} : { unit: c.kind.domain };
+  const expectedTitle = c.kind === "point" ? "Point" : `Game Link - ${domain.unit ?? "Unit"}`;
   const read = async () =>
     z
       .object({
@@ -84,6 +86,7 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
           token,
           expected: dialog!.fingerprint,
           field: "list",
+          ...(c.activateLiteral && { value: "empty" }),
           ...domain,
         }),
       );

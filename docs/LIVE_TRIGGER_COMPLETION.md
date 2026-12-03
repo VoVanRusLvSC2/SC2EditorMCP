@@ -37,6 +37,7 @@ complete the goal.
    Both shortcuts preserved Input, its caller and the archive bytes.
    A separate original same-file Save removed the four exact declaration IDs
    from the archived trigger graph and preserved all four archived Data files.
+   The original 98745 compiler verified the resulting map without errors.
 2. **Existing graphs:** read and edit events, conditions and nested actions in
    existing systems. Preserve unrelated branches and manual changes. Existing
    nested binding/edit/move operations are implemented. A complete declarative
@@ -158,6 +159,12 @@ complete the goal.
    and a missing name were refused before committing. Original same-file Save
    emitted `AdeptDamage` and `AdeptPhaseShift` and kept all four archived Data
    files byte-identical.
+   The shared native Game Link list also accepted Ability, Upgrade, Actor and
+   Model in four stock actions. Actor and Model started in the original
+   `No Game Link` preset and switched to Value before selecting their links.
+   A repeated Actor link added zero history entries. Ctrl+Z and Ctrl+Y each
+   verified four native entries. Original same-file Save emitted the four
+   selected catalog IDs in Galaxy and preserved all archived Data files.
    A reference patch used a function's own parameter, a global variable and
    a function call with a nested argument. Both shortcuts verified four native
    parameter entries and restored the exact caller and Return statement.

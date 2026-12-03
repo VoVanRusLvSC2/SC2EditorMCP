@@ -1658,7 +1658,8 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
        (choiceField == L"list" && b->operation == 59))) {
     const std::wstring domain = b->unit;
     const bool unit = domain.empty() && choiceField != L"game_link";
-    const bool gameLink = (domain == L"Effect" || domain == L"Behavior") && choiceField != L"unit";
+    const bool gameLink = !domain.empty() && domain.size() <= 63 && choiceField != L"unit" &&
+        std::none_of(domain.begin(), domain.end(), [](wchar_t ch) { return ch < 32 || ch == 127; });
     const auto failChoice = [&](const wchar_t *suffix) {
       const auto error = (unit ? L"LIVE_TRIGGER_UNIT_" : L"LIVE_TRIGGER_GAME_LINK_") + std::wstring(suffix);
       Fail(b, error.c_str());
@@ -1670,12 +1671,29 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     if ((!unit && !gameLink) || componentDialog.parent || componentDialog.transition ||
         Text(dialog) != L"Game Link - " + (unit ? std::wstring(L"Unit") : domain) ||
         !type || Text(type) != (unit ? L"Unit Type" : L"- Game Link") ||
-        (gameLink && (!linkType || Text(linkType) != domain)) || !listView ||
-        Clean(Text(listView)) != L"List" || !IsWindowEnabled(listView)) {
+        (gameLink && (!linkType || Text(linkType) != domain))) {
       failChoice(L"CHOICE_UNAVAILABLE");
       return;
     }
     if (choiceField == L"list") {
+      if (gameLink && requested == L"empty" && value && SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED) {
+        HWND preset = TriggerSourceButton(dialog, L"preset");
+        if (!IsWindowEnabled(value) || !preset || SendMessageW(preset, BM_GETCHECK, 0, 0) != BST_CHECKED) {
+          failChoice(L"VALUE_SOURCE_REQUIRED");
+          return;
+        }
+        SendMessageW(value, BM_CLICK, 0, 0);
+        componentDialog.initial = ComponentDialogFingerprint(dialog);
+        if (SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED) {
+          failChoice(L"VALUE_SOURCE_UNCONFIRMED");
+          return;
+        }
+        listView = Control(dialog, 190, L"Button");
+      }
+      if (!listView || Clean(Text(listView)) != L"List" || !IsWindowVisible(listView) || !IsWindowEnabled(listView)) {
+        failChoice(L"CHOICE_UNAVAILABLE");
+        return;
+      }
       if (SendMessageW(listView, BM_GETCHECK, 0, 0) != BST_CHECKED)
         SendMessageW(listView, BM_CLICK, 0, 0);
       if (SendMessageW(listView, BM_GETCHECK, 0, 0) != BST_CHECKED) {
@@ -1687,7 +1705,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
                     L",\"mapMutation\":false}");
       return;
     }
-    if (!value || SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED ||
+    if (!value || SendMessageW(value, BM_GETCHECK, 0, 0) != BST_CHECKED || !listView ||
         SendMessageW(listView, BM_GETCHECK, 0, 0) != BST_CHECKED || !list ||
         !IsWindowVisible(list) || requested.empty() || requested.size() > 100 || !accept ||
         !IsWindowEnabled(accept) || Clean(Text(accept)) != L"OK") {

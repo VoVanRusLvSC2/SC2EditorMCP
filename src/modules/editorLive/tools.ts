@@ -525,7 +525,7 @@ export function registerEditorLiveTools(
     "live.trigger.set_game_link",
     {
       description:
-        "Set an existing literal Effect or Behavior argument in the current Trigger Editor. Use live.trigger.details and live.trigger.parameters for indexes and their fingerprints. Choose domain=Effect or domain=Behavior and its exact unique native gameLinkName. Nested groupPath and parameterPath are supported. The picker verifies its original domain, literal source, selected name and GUI readback. Missing, ambiguous or mismatched values stop before committing. Identity is by display name. Edits the trigger argument without saving or changing Data.",
+        "Set an existing literal argument that uses the original Game Link list in the current Trigger Editor. Use live.trigger.details and live.trigger.parameters for indexes and fingerprints. Pass the exact native domain label and a unique native gameLinkName. Nested groupPath and parameterPath are supported. The original picker verifies its domain, literal source, selected name and GUI readback. Missing, ambiguous or mismatched values stop before committing. The edit stays in the open Trigger document and leaves Data files intact.",
       inputSchema: triggerSetGameLinkSchema,
     },
     async (a) => result(await live.triggers.setGameLink(a)),

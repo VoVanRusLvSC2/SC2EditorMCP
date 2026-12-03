@@ -1079,7 +1079,7 @@ export class LiveTriggers {
   }
   async setGameLink(input: z.input<typeof triggerSetGameLinkSchema>) {
     const args = triggerSetGameLinkSchema.parse(input);
-    return this.setChoice(args, args.domain, args.gameLinkName);
+    return this.setChoice(args, { domain: args.domain }, args.gameLinkName);
   }
   private async setChoice(
     args: z.infer<typeof triggerSetUnitSchema> | z.infer<typeof triggerSetPointSchema> | z.infer<typeof triggerSetGameLinkSchema>,
@@ -1116,6 +1116,7 @@ export class LiveTriggers {
           parameterHash: selected.parameters.fingerprint,
           kind,
           name,
+          activateLiteral: typeof kind === "object" && ["(No Value)", "No Game Link"].includes(match[2]),
           confirmCurrentValue: match[2] === name && name !== "(No Value)" && name !== "(None)",
           guardArchive: async () => {
             if ((await this.archive(target.archive)).sha256 !== archive.sha256)
@@ -1129,7 +1130,7 @@ export class LiveTriggers {
           itemIndex: args.itemIndex,
           parameterIndex: args.parameterIndex,
           ...triggerNestedFields(args),
-          ...(kind === "unit" ? { unitName: name } : kind === "point" ? { pointName: name } : { domain: kind, gameLinkName: name }),
+          ...(kind === "unit" ? { unitName: name } : kind === "point" ? { pointName: name } : { domain: kind.domain, gameLinkName: name }),
           previousValue: match[2],
           saved: false,
           copiesCreated: 0,

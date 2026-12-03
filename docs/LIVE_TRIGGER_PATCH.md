@@ -149,10 +149,11 @@ numeric, Boolean, String and localized Text literals, variables, parameters and 
 the parameter's current type. Grouped parameter creation verifies the
 native grammar before naming and requires other watched bodies to stay stable.
 Already-current values contribute zero history entries.
-Unit types, map points, Effect links and Behavior links must have unique native
-display names. For an Effect or Behavior argument, pass its `domain` and
+Unit types, map points and Game Links use unique native display names. For a
+Game Link argument, pass the original picker's `domain` label and the
 `gameLinkName`. The original chooser confirms an already selected name without
-committing a new history entry.
+committing a new history entry. The 98745 tests cover Effect, Behavior, Ability,
+Upgrade, Actor and Model.
 
 ```text
 set_game_link itemIndex=1 parameterIndex=2 domain=Effect gameLinkName="Adept - Damage"
