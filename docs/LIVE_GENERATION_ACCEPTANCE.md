@@ -858,6 +858,10 @@ reported pending verification before Save. The original Save removed the
 exact path and reproduced the complete pre-import archive SHA-256
 `5a7fa84305f8af83ce836434f05f2b36b4f397083f684d0b14795c927c915c21`.
 The saved archive passed `live.import.verify`.
+Saved-revision Undo reopened the exact imported archive in the original frame
+and reproduced the saved resource bytes. Redo restored the complete archive
+without the resource. The native reopen remained pending, so the Redo editor
+state still requires verification.
 
 `DirectArcadeNativeAssetRendering/CurrentAssetRenderingHistoryReceipt.json`
 records original Import Files for `Assets/Acceptance/MapBadgeLiveAcceptance.dds`
