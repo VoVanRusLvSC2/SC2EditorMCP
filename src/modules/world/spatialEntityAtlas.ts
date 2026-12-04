@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { architectureBackdrop } from "./missionArchitectureViews.js";
-import { regionContours, spatialStyles, type Anchor, type SpatialEvent, type TriggerSheetInput, type XY } from "./missionTriggerSheet.js";
+import { eventPresentation, eventStyles, regionContours, spatialStyles, type Anchor, type SpatialEvent, type TriggerSheetInput, type XY } from "./missionTriggerSheet.js";
 
 export type EntityKind = keyof typeof spatialStyles;
 const entityKinds = ["point", "region", "camera"] as const satisfies readonly EntityKind[];
@@ -182,7 +182,8 @@ export function spatialInventoryHtml(inputs: SpatialInventoryInput[], heading = 
       });
       const blends = event.source.flatMap(name => allRefs.get(name)?.references ?? [])
         .filter(ref => ref.blendSeconds !== undefined && refs.includes(ref.key));
-      return `<details class="scene" open><summary>${escape(event.id)} · ${escape(event.title)} <small>${roleLabels[event.role]}</small></summary>
+      const style = eventStyles[eventPresentation(event)];
+      return `<details class="scene" open><summary style="color:${style.color}">${escape(event.id)} · ${escape(event.title)} <small>${style.title} · ${roleLabels[event.role]}</small></summary>
         <p><strong>Условие</strong> ${escape(event.condition)}</p><p><strong>Действие</strong> ${escape(event.effect)}</p>
         ${event.at ? `<p>Координата плана (${atText(event.at)}).</p>` : ""}
         <div class="columns">${entityKinds.map((kind, i) => {

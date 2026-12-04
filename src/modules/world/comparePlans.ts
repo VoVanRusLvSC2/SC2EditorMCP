@@ -3,7 +3,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
 import type { Workspace } from "../../core/workspace.js";
-import { renderTacticalSurvey, parseTacticalSurvey } from "./tacticalScheme.js";
+import { renderTacticalSurvey, parseTacticalSurvey, surveyMaterialIds } from "./tacticalScheme.js";
 import { renderTriggerScheme, triggerSchemeInput } from "./triggerSchemeWorkspace.js";
 import { missionFieldChecklist } from "./missionFieldChecklist.js";
 
@@ -28,12 +28,17 @@ const specs = [
   [3, "events", "Сценарные события", "Условия, связи с объектами и действия"],
 ] as const;
 
-async function analyze(workspace: Workspace, input: Side, target: string) {
+async function loadSurvey(workspace: Workspace, input: Side) {
   const file = workspace.resolveUserPath(input.survey);
   if ((await fs.stat(file)).size > 8 * 1024 * 1024) throw Error("WORLD_TACTICAL_SURVEY_TOO_LARGE");
   const source = await fs.readFile(file);
   const survey = parseTacticalSurvey(source);
-  const t = await renderTacticalSurvey(workspace, source, false, "architecture");
+  return {file,source,survey};
+}
+
+async function analyze(workspace: Workspace, input: Side, target: string,
+  {file,source,survey}: Awaited<ReturnType<typeof loadSurvey>>, comparisonIds: string[]) {
+  const t = await renderTacticalSurvey(workspace, source, false, "architecture", comparisonIds);
   const trigger = await renderTriggerScheme(workspace, input);
   if (survey.source.sha256 !== trigger.archiveSha256 || !(await fs.readFile(file)).equals(source))
     throw Error("WORLD_COMPARE_INPUT_CHANGED");
@@ -153,8 +158,10 @@ export async function compareWorldPlans(
   const home = workspace.resolveUserPath(".sc2mcp-output/plan-comparisons");
   await fs.mkdir(home, { recursive: true });
   const dir = await fs.mkdtemp(path.join(home, "comparison-"));
-  const reference = await analyze(workspace, input.reference, path.join(dir, "reference"));
-  const candidate = await analyze(workspace, input.candidate, path.join(dir, "candidate"));
+  const [left,right] = await Promise.all([loadSurvey(workspace,input.reference),loadSurvey(workspace,input.candidate)]);
+  const comparisonIds = [...new Set([...surveyMaterialIds(left.survey),...surveyMaterialIds(right.survey)])];
+  const reference = await analyze(workspace, input.reference, path.join(dir, "reference"),left,comparisonIds);
+  const candidate = await analyze(workspace, input.candidate, path.join(dir, "candidate"),right,comparisonIds);
   const sides = [reference, candidate];
   const sheets: { level: number; key: string; title: string; subtitle: string; file: string }[] =
     [];

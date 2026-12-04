@@ -8,9 +8,10 @@ type Role = "start" | "reward" | "spawn" | "attack" | "nuke" | "camera" | "visio
 type AnchorKind = "point" | "region" | "camera" | "unit";
 type Key = `${AnchorKind}:${number}`;
 export const spatialStyles = {
-  point: { color: "#f5c46e", label: "Точки", prefix: "P" },
-  camera: { color: "#87cfff", label: "Камеры", prefix: "C" },
-  region: { color: "#c9abf4", label: "Регионы", prefix: "R" },
+  point: { color: "#83dfb0", label: "Точки", prefix: "P" },
+  camera: { color: "#cea6ff", label: "Камеры", prefix: "C" },
+  // ModKit world WebGL uses RGB (1, .75, .12) for native region outlines.
+  region: { color: "#ffbf1f", label: "Регионы", prefix: "R" },
 } as const;
 const annotationColor = "#e5efee";
 const rgb = "#101b21";
@@ -138,6 +139,7 @@ export function spatialTriggerIndex(script: string, regionSource: string, object
 export type SpatialTriggerIndex = ReturnType<typeof spatialTriggerIndex>;
 export interface SpatialEvent {
   id: string;
+  presentation?: "once" | "cinematic" | "gameplay";
   role: Role;
   title: string;
   condition: string;
@@ -146,6 +148,23 @@ export interface SpatialEvent {
   source: string[];
   links?: { from: Key; to: Key; note?: string }[];
   at?: XY;
+}
+export const eventStyles = {
+  once: { color: "#ff827d", title: "Разовое событие" },
+  cinematic: { color: "#ffe16d", title: "Синематик" },
+  gameplay: { color: "#79bfff", title: "ИИ и геймплей" },
+} as const;
+export function eventPresentation(event: SpatialEvent) {
+  if (event.presentation) return event.presentation;
+  if (event.role === "camera" || /cinematic|синематик/i.test(event.title + " " + event.source.join(" "))) return "cinematic";
+  if (event.role === "start" || /\bone[- ]shot\b|однократно|один удар|разов[ыо]/i.test(event.effect)) return "once";
+  return "gameplay";
+}
+function eventBadge(kind: keyof typeof eventStyles, x: number, y: number) {
+  const attrs = `fill="${rgb}" stroke="${eventStyles[kind].color}" stroke-width="2.8"`;
+  if (kind === "once") return `<path d="M${x} ${y-15}l15 15-15 15-15-15Z" ${attrs}/>`;
+  if (kind === "cinematic") return `<rect x="${x-15}" y="${y-10}" width="30" height="20" rx="3" ${attrs}/>`;
+  return `<circle cx="${x}" cy="${y}" r="12" ${attrs}/>`;
 }
 export interface TriggerSheetInput {
   survey: Parameters<typeof architectureBackdrop>[0] & { name: string };
@@ -196,7 +215,8 @@ export async function renderTriggerSpatialSheet({ survey, index, subtitle, event
   for (const event of events) for (const link of event.links ?? []) {
     const from = anchor.get(link.from)?.at, to = anchor.get(link.to)?.at;
     if (!from || !to) continue;
-    line(from, to, annotationColor, 'stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrow)" opacity=".78"');
+    line(from, to, rgb, 'stroke-width="4.5" opacity=".85"');
+    line(from, to, eventStyles[eventPresentation(event)].color, 'stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow)"');
   }
   const stagePoints = (sequence ?? []).map(id => events.find(event => event.id === id)?.at);
   for (const [i, point] of stagePoints.entries()) {
@@ -212,26 +232,35 @@ export async function renderTriggerSpatialSheet({ survey, index, subtitle, event
       id.startsWith("unit:") ? annotationColor : spatialStyles.point.color, 'stroke="#101b21" stroke-width="1.1"');
   }
   const labels: XY[] = [];
+  const badges: string[] = [];
   for (const event of events) {
     const at = event.at ?? event.refs.map(id => anchor.get(id)?.at).find(point => point !== undefined);
     if (!at) continue;
-    const pts: XY[] = [[at[0]+5,at[1]+4],[at[0]-5,at[1]+4],[at[0]+5,at[1]-4],[at[0]-5,at[1]-4],
-      [at[0]+8,at[1]+8],[at[0]-8,at[1]-8],[at[0]+9,at[1]-6],[at[0]-9,at[1]+6]];
-    const spot = pts.find(([px,py]) => px>4 && py>4 && px<width-4 && py<height-4 &&
-      labels.every(([a,b]) => Math.hypot(a-px,b-py)>5)) ?? at;
+    // Badges are fixed-size on every map. Reserve their clearance in image pixels.
+    const pts: XY[] = [];
+    for (const radius of [27,48,70,94,120]) for (let i=0;i<8;i++) {
+      const angle=(i+.5)*Math.PI/4;
+      pts.push([at[0]+radius*Math.cos(angle)/scale,at[1]+radius*Math.sin(angle)/scale]);
+    }
+    const spot = pts.find(([px,py]) => Math.min(px,py,width-px,height-py)*scale>=18 &&
+      labels.every(([a,b]) => Math.hypot(a-px,b-py)*scale>=35)) ?? at;
     labels.push(spot);
-    line(at, spot, annotationColor, 'stroke-width="1.3"');
-    circle(spot, 11.5, rgb, `stroke="${annotationColor}" stroke-width="1.5"`);
-    label(event.id, x(spot[0]) - (event.id.length === 1 ? 4 : 7), y(spot[1]) + 4.5, 13, annotationColor, true);
+    const kind = eventPresentation(event), color = eventStyles[kind].color;
+    line(at, spot, color, 'stroke-width="1.8"');
+    badges.push(eventBadge(kind, x(spot[0]), y(spot[1])),
+      `<text x="${x(spot[0])}" y="${y(spot[1])+4.5}" text-anchor="middle" fill="${color}" font-size="13" font-weight="700">${escape(event.id)}</text>`);
   }
-  output.push("</g>");
+  output.push(...badges,"</g>");
   label(survey.name, 44, 58, 42, "#edf5f5", true);
   label(subtitle, 45, 98, 21, "#b0c9d0");
   for (let tx = 0; tx <= width; tx += 20) label(String(tx),x(tx)-6,144+mapH+21,13);
   for (let ty = 0; ty <= height; ty += 20) label(String(ty),15,y(ty)+5,13);
   let row = 153;
   for (const event of events) {
-    label(`${event.id} · ${event.title}`, 815, row+15, 21, annotationColor, true);
+    const kind = eventPresentation(event);
+    output.push(eventBadge(kind, 831, row+8));
+    label(event.id, 831-event.id.length*3.8, row+13, 13, eventStyles[kind].color, true);
+    label(event.title, 855, row+15, 21, eventStyles[kind].color, true);
     row += 40;
     for (const piece of lines(event.condition + " → " + event.effect)) {
       label(piece,815,row,17.5);
@@ -247,6 +276,11 @@ export async function renderTriggerSpatialSheet({ survey, index, subtitle, event
   const summary = Math.max(row,144+mapH+50);
   output.push(`<path d="M44 ${summary}H1396" stroke="#3e5962"/>`);
   label(evidenceNote,44,summary+28,18,"#b7cfd5",true);
+  for (const [i, k] of (["once","cinematic","gameplay"] as const).entries()) {
+    const px = 622 + i * 244;
+    output.push(eventBadge(k, px, summary+52));
+    label(eventStyles[k].title, px+24, summary+58, 18, eventStyles[k].color,true);
+  }
   for (const [i, style] of [spatialStyles.point, spatialStyles.region, spatialStyles.camera].entries())
     label(style.prefix + " · " + style.label,44 + i * 158,summary+57,17,style.color,true);
   label(sequence ? "Пунктир — порядок проектных этапов. Точки показывают места, где нужны реальные привязки." :

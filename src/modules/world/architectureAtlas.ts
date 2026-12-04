@@ -247,7 +247,9 @@ export function atlasLayers(survey: Survey, atlas: ArchitectureAtlas) {
       if (!waterCells[y][x - 1]) shores[code] += `M${x} ${north}v1`;
       if (!waterCells[y][x + 1]) shores[code] += `M${x + 1} ${north}v1`;
     }
-    water = fill.map((d, i) => `<path d="${d}" fill="${i ? "#5b9c9b" : "#7da741"}" opacity=".92"/>
+    water = `<defs><pattern id="water-ripples" width="4.6" height="3.1" patternUnits="userSpaceOnUse"><path d="M.6 1.6q.4-.4.8 0t.8 0" fill="none" stroke="#203922" stroke-width=".2" opacity=".65"/></pattern></defs>` +
+      fill.map((d, i) => `<path d="${d}" fill="${i ? "#5b9c9b" : "#7da741"}" opacity=".92"/>
+      ${i ? "" : `<path d="${d}" fill="url(#water-ripples)"/>`}
       <path d="${shores[i + 1]}" fill="none" stroke="${i ? "#93c7c2" : "#bad975"}" stroke-width=".21"/>`).join("");
   }
   const slopeColors = ["#80b3a5", "#f0ac5f", "#e67361"];

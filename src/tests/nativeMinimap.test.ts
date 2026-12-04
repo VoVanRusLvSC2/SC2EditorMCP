@@ -50,7 +50,11 @@ test('missing native renderer never silently substitutes an overview',async t=>{
 
 test('a world build receives verified native minimap bytes without editing the source',async t=>{
   const f=await fixture(t);
-  const bytes=await f.native.renderFinished('Map',256);
+  const {bytes,visualReview}=await f.native.renderFinishedWithReview('Map',256);
+  assert.equal(visualReview.sourceSha256,f.job.result.sourceSha256);
+  assert.equal(visualReview.frameSha256,f.job.result.capture.artifact.sha256);
+  assert.equal(visualReview.regions.length,9);
+  assert.ok(visualReview.findings.includes('low_tonal_separation'));
   assert.deepEqual(f.counters(),{exports:1,captures:1,artifactReads:1});
   assert.equal(await fs.readFile(path.join(f.root,'Map','Minimap.tga'),'utf8'),'old');
   assert.equal(bytes.readUInt16LE(12),256);

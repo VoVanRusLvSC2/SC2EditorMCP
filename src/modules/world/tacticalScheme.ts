@@ -13,7 +13,7 @@ export const tacticalStyle = z.enum(["tactical", "architecture"]);
 export type TacticalStyle = z.infer<typeof tacticalStyle>;
 export const architectureBrief = z.object({
   goal: z.string().trim().min(1).max(400),
-  stages: z.array(z.string().trim().min(1).max(300)).min(1).max(12),
+  stages: z.array(z.string().trim().min(1).max(300)).max(12),
   zones: z.record(z.string().min(1).max(64), z.string().trim().min(1).max(450)),
 }).strict();
 export type ArchitectureBrief = z.infer<typeof architectureBrief>;
@@ -377,7 +377,7 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
   const paintedWeight = [...textureTotals.values()].reduce((sum, weight) => sum + weight, 0);
   const legendRows = atlasLegend ?? (coverage ? Object.entries(coverage.legend).slice(0, 12).map(([id, note]) => {
     const share = paintedWeight ? " · " + ((textureTotals.get(id) ?? 0) / paintedWeight * 100).toFixed(1).replace(".", ",") + "%" : "";
-    return [note.color, note.name + share];
+    return [note.color, note.code + " · " + note.name + share];
   }) : legend);
   const title = overview ? "ПРИБЛИЖЕНИЕ 1 · ЗАМЫСЕЛ МИССИИ" : atlas ? sectionName : coverage ? "КАРТА ПОКРЫТИЯ" : architecture ? "АРХИТЕКТУРА ОПЕРАЦИИ" : "ТАКТИЧЕСКАЯ КАРТА";
   const atlasStats = atlas ? [
@@ -402,7 +402,7 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
     ${line("M48 96H1450", "#324f40", 1)}
     <g clip-path="url(#map)">
       <image x="${left}" y="${top}" width="${w}" height="${h}" href="data:image/png;base64,${base.toString("base64")}"/>
-      ${coverage ? `<image x="${left}" y="${top}" width="${w}" height="${h}" opacity=".67"
+      ${coverage ? `<image x="${left}" y="${top}" width="${w}" height="${h}" opacity=".82"
         href="data:image/png;base64,${coverage.raster.toString("base64")}"/>` : ""}
       ${atlas?.mode === "relief" ? projectLayer(atlas.layers.relief) : ""}
       ${water ? projectLayer(water) : ""}
@@ -469,14 +469,18 @@ export function parseTacticalSurvey(source: Buffer) {
   return survey;
 }
 
-export async function renderTacticalSurvey(workspace: Workspace, source: Buffer, preserveSurvey = false,
-  style: TacticalStyle = "tactical") {
-  const survey = parseTacticalSurvey(source);
-  const ids = style === "architecture" ? [...new Set([
+export function surveyMaterialIds(survey: Survey) {
+  return [...new Set([
     ...(survey.materialCells ?? []).flat().filter(Boolean),
     ...(survey.textureBlocks ?? []).flatMap(block => Object.keys(block.weights)),
-  ])] : [];
-  const [base, legend] = await Promise.all([terrainImage(survey), architectureMaterialLegend(ids)]);
+  ])];
+}
+
+export async function renderTacticalSurvey(workspace: Workspace, source: Buffer, preserveSurvey = false,
+  style: TacticalStyle = "tactical", comparisonIds?: string[]) {
+  const survey = parseTacticalSurvey(source);
+  const ids = style === "architecture" ? surveyMaterialIds(survey) : [];
+  const [base, legend] = await Promise.all([terrainImage(survey), architectureMaterialLegend(ids,comparisonIds)]);
   const grid = style === "architecture" ? architectureGrid(survey, legend) : undefined;
   const atlas = grid ? architectureAtlas(survey, grid) : undefined;
   const layers = atlas ? atlasLayers(survey, atlas) : undefined;

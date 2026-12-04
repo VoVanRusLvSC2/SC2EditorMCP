@@ -30,6 +30,7 @@ import { planRailways, railDistance, railClearWidth } from "./railways.js";
 import { planFreightArchitecture } from "./freightArchitecture.js";
 import { planMarSaraWorkYards } from "./workYards.js";
 import { missionArchitectureSchema, resolveArchitecture } from "./missionArchitecture.js";
+import { landscapeScene } from "./landscapeSemantics.js";
 
 export const worldId = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 export const worldSize = z.number().int().min(64).max(256).multipleOf(8);
@@ -180,6 +181,7 @@ const zoneSpec = z
     actors: z.array(id).max(128).default([]),
     decorTints: z.record(id, doodadTintSchema).refine(value => Object.keys(value).length <= 128).optional(),
     decorGroups: z.array(decorGroup).min(1).max(16).optional(),
+    landscapeScene: landscapeScene.optional(),
     distinctActors: z.number().int().min(0).max(64).default(0),
     density: z.number().min(0).max(1).default(0.3),
   })
@@ -886,7 +888,7 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
     if (z.areaBlocks && (counts[i] < z.areaBlocks.min || counts[i] > z.areaBlocks.max))
       throw Error("WORLD_ZONE_AREA_UNSATISFIED: " + z.id + " blocks=" + counts[i]);
   const groups = zones.flatMap(zone => (zone.decorGroups ?? []).map(group => ({ ...group, zone: zone.id })));
-  if (groups.length && spec.mode !== "mission") throw Error("WORLD_DECOR_GROUPS_REQUIRE_MISSION");
+  if (groups.length && spec.mode === "ladder") throw Error("WORLD_DECOR_GROUPS_REQUIRE_MIRRORED_PLACEMENT");
   if (groups.reduce((sum, group) => sum + group.members.reduce((n, member) => n + member.count, 0), 0) > 768)
     throw Error("WORLD_DECOR_GROUP_OBJECT_BUDGET");
   const groupById = new Map(groups.map(group => [group.id, group]));

@@ -14,6 +14,7 @@ import { campaignPoolShape, poolDepth, poolOverlaps, poolShape, type CampaignPoo
 import { woodlandPalette } from "./woodlandPalette.js";
 import { fitRegionalBasin } from "./regionalBasins.js";
 import { fitJungleSites } from "./jungleSites.js";
+import { resolveLandscapeZones } from "./landscapeSemantics.js";
 
 const cardinalSector = z.enum(["north", "south", "east", "west"]);
 const sector = z.enum([...cardinalSector.options, "northeast", "northwest", "southeast", "southwest", "center"]);
@@ -66,6 +67,7 @@ const zone = z
     distinctActors: worldSpec.shape.zones.element.shape.distinctActors,
     decorTints: worldSpec.shape.zones.element.shape.decorTints,
     decorGroups: worldSpec.shape.zones.element.shape.decorGroups,
+    landscapeScene: worldSpec.shape.zones.element.shape.landscapeScene,
     mirrorOf: worldId.optional(),
   })
   .strict();
@@ -211,13 +213,15 @@ export async function compileWorldIntent(intent: WorldIntent, seed: number, sets
 
 async function fitWorldIntent(intent: Omit<WorldIntent, "layoutVariants">, seed: number, sets: TerrainSet[]) {
   const registry = await readWorldStyles();
-  const zones = new Map(intent.zones.map((z) => [z.id, z]));
-  if (zones.size !== intent.zones.length) throw Error("WORLD_INTENT_DUPLICATE_ZONE");
   const selectedSets = worldTerrainSets(intent.zones.map((z) => z.tileSet), sets);
   const shared = intent.texturePolicy === "shared"
     ? selectSharedPalette(selectedSets, intent.zones, registry.tilesets, Math.min(8, intent.textureBudget))
     : undefined;
   const logical = shared ? resolveSharedPalette(selectedSets, shared.slots).logical : selectedSets;
+  if(intent.zones.some(zone=>zone.landscapeScene))
+    intent = {...intent, zones:await resolveLandscapeZones(intent.zones,logical)};
+  const zones = new Map(intent.zones.map((z) => [z.id, z]));
+  if (zones.size !== intent.zones.length) throw Error("WORLD_INTENT_DUPLICATE_ZONE");
   const textures = new Set(selectedSets.flatMap((set) => set.textures));
   if (!shared && textures.size > intent.textureBudget)
     throw Error("WORLD_INTENT_TEXTURE_BUDGET: " + textures.size + "/" + intent.textureBudget);
@@ -516,9 +520,8 @@ function resolveIntentLayout(
           distinctActors: peer.distinctActors,
           decorTints: peer.decorTints,
           ...(peer.decorGroups ? { decorGroups: peer.decorGroups } : {}),
-          ...(shared
-            ? { materials: { ...shared.materials.get(peer.tileSet), ...peer.materials } }
-            : { materials: peer.materials }),
+          ...(peer.landscapeScene ? { landscapeScene: peer.landscapeScene } : {}),
+          materials: shared ? { ...shared.materials.get(peer.tileSet), ...peer.materials } : peer.materials,
           relief: peer.relief ?? (peer.biome === "natural" ? 0.8 : 0.15),
           landform: peer.landform,
           terrainOnly: peer.terrainOnly,

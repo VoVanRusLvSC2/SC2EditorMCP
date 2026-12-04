@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { objectCategory } from "./architectureGrid.js";
 import { architectureBackdrop } from "./missionArchitectureViews.js";
+import { spatialStyles } from "./missionTriggerSheet.js";
 import { readCellAttribute } from "../terrain/surface/format/formats/cell-attribute.js";
 import type { PlacedObjectRecord } from "../placement/document.js";
 import type { Survey } from "./tacticalScheme.js";
@@ -66,8 +67,30 @@ const wrap = (value: string, width: number): string[] => value.trim().split(/\s+
   return lines;
 }, []);
 const background = "#101c1b";
+// Draw placements at their saved positions. The six-cell margin belongs to the drawing only.
+function surfaceContext(survey: FieldSurvey) {
+  const surfaces = survey.placements.filter(p => p.kind === "TerrainObject");
+  const props = survey.placements.filter(p => p.kind === "Doodad" && !/PathingBlocker/i.test(p.id));
+  return surfaces.map(surface => {
+    const [l,b,r,t] = surface.extent ?? [surface.x,surface.y,surface.x,surface.y];
+    return { surface, bounds: [l-6,b-6,r+6,t+6] as const, props: props.filter(p =>
+      p.x >= l-6 && p.x <= r+6 && p.y >= b-6 && p.y <= t+6) };
+  });
+}
+function decorSymbol(x: number,y: number,category: string,scale = 1) {
+  const mark = category === "Освещение" ? '<path d="M-3 0H3M0 -3V3" stroke="#ffe7a4" stroke-width="1.7"/>' :
+    category === "Оборудование" || category === "Ограждения" ? '<rect x="-2.7" y="-1.8" width="5.4" height="3.6" fill="#a5c4d2" stroke="#293d42"/>' :
+    '<path d="M0 -2.6L3 1.8L-2.6 2Z" fill="#cfaa8a" stroke="#483b32" stroke-width=".6"/>';
+  return `<g transform="translate(${x} ${y}) scale(${scale})">${mark}</g>`;
+}
 const fieldColors = { ore: "#65c7ff", loot: "#f1c475", structure: "#f7e9c9", troops: "#d8a69e",
-  embedded: "#a7e6bd", blocker: "#f37e9e", noFly: "#bca4eb", camera: "#96e6ec", attack: "#ffa36d" };
+  embedded: "#a7e6bd", blocker: "#f37e9e", noFly: "#78d7df", camera: spatialStyles.camera.color, attack: "#ffa36d" };
+const traceStyles = {
+  measured: { color:"#f4c572", dash:"none", label:"Расчётный путь" },
+  traced: { color:"#f4c572", dash:"8 5", label:"Ось из плана" },
+  alternative: { color:"#8ccfc4", dash:"2 5", label:"Обходной путь" },
+  scripted: { color:"#ece5d9", dash:"11 4 2 4", label:"Маршрут по точкам сценария" },
+} as const;
 
 export async function renderMissionFieldSheet(input: FieldSheetInput) {
   const { survey, evidence, traces, annotations, cards } = input;
@@ -78,6 +101,8 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
   const x = (n: number) => left + n * sx;
   const y = (n: number) => top + (height - n) * sx;
   const mapW = width * sx, mapH = height * sx;
+  const contexts = surfaceContext(survey);
+  const nearby = new Set(contexts.flatMap(c => c.props));
   const W = 1440, textX = 840;
   const svg: string[] = [];
   const text = (value: string, atX: number, atY: number, size = 17, color = "#caddd3", bold = false) => svg.push(
@@ -92,7 +117,8 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
       stroke-linecap="round" stroke-linejoin="round" stroke-width="${thickness}" ${extra}/>`);
   };
   svg.push(`<defs><clipPath id="grid"><rect x="${left}" y="${top}" width="${mapW}" height="${mapH}"/></clipPath>
-    <marker id="head" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 3L0 6Z" fill="#96e6ec"/></marker>
+    <marker id="head" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 3L0 6Z" fill="${fieldColors.camera}"/></marker>
+    <marker id="ramp-head" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 3L0 6Z" fill="#c7eff0"/></marker>
     <pattern id="restrictions" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M-1 1L1 -1M0 7L7 0M6 8L8 6" stroke="#dc7b99" stroke-width="1"/></pattern></defs>
     <rect width="100%" height="100%" fill="${background}"/>
     <path d="M44 130H1395" stroke="#3b5653"/>
@@ -107,14 +133,16 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
   evidence.painted?.forEach((runs, row) => runs.forEach(([a, b]) =>
     svg.push(`<rect x="${x(a)}" y="${y(row + 1)}" width="${(b - a) * sx}" height="${sx}" fill="url(#restrictions)" opacity=".6"/>`)));
   for (const road of Object.values(survey.roads)) line(road, "#c2cfbf", 1.4, 'opacity=".47"');
+  for (const p of nearby) svg.push(decorSymbol(x(p.x),y(p.y),objectCategory(p)));
   for (const trace of traces) {
     const measured = trace.kind === "measured";
     line(trace.points, background, measured ? 7 : 4.5, 'opacity=".9"');
-    line(trace.points, trace.kind === "scripted" ? "#bca4eb" : trace.kind === "alternative" ? "#8ccfc4" : "#f4c572", measured ? 3.2 : 2.4,
-      measured ? "" : 'stroke-dasharray="7 5"');
+    const style = traceStyles[trace.kind];
+    line(trace.points, style.color, measured ? 3.2 : 2.4, `stroke-dasharray="${style.dash}"`);
   }
-  for (const ramp of survey.ramps ?? []) line(ramp, "#c7eff0", 3.2, 'marker-end="url(#head)"');
+  for (const ramp of survey.ramps ?? []) line(ramp, "#c7eff0", 3.2, 'marker-end="url(#ramp-head)"');
   for (const p of survey.placements) {
+    if (nearby.has(p)) continue;
     const at = [p.x, p.y] as const;
     const category = objectCategory(p);
     if (p.kind === "TerrainObject") {
@@ -135,7 +163,7 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
   for (const marker of evidence.points) {
     if (marker.type === "BlockPathing") rect(marker.at, 6, "none", 'stroke="#f37e9e" stroke-width="1.7"');
     else if (marker.type === "NoFlyZone") circle(marker.at, (marker.radius ?? 1) * sx,
-      "none", 'stroke="#bca4eb" stroke-width="1.4" stroke-dasharray="3 2"');
+      "none", `stroke="${fieldColors.noFly}" stroke-width="1.4" stroke-dasharray="3 2"`);
     else if (/^Attack Point/i.test(marker.label)) {
       circle(marker.at, 5.4, fieldColors.attack, 'stroke="#2a211c" stroke-width="1.5"');
     } else if (/Salvage Guard/i.test(marker.label)) circle(marker.at, 6.3, "none", 'stroke="#f1c475" stroke-width="1.5"');
@@ -165,6 +193,27 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
   for (let ty = 0; ty <= height; ty += 20) text(String(ty), left - 30, y(ty) + 4, 13, "#96b0a5");
 
   let row = top + 5;
+  const focus = [...contexts].sort((a,b) => b.props.length-a.props.length)[0];
+  if (focus) {
+    const { surface, bounds:[l,b,r,t], props } = focus;
+    text("Декор у объектов поверхности", textX,row+15,23,"#e9efd9",true);
+    text(`${contexts.length} объектов · ${nearby.size} размещений декора в пределах 6 кл.`,textX,row+45,17);
+    const factor = Math.min(290/(r-l),156/(t-b));
+    const fx = (v:number) => textX+(v-l)*factor, fy = (v:number) => row+64+(t-v)*factor;
+    svg.push(`<rect x="${fx(l)}" y="${fy(t)}" width="${(r-l)*factor}" height="${(t-b)*factor}" fill="#192b26" stroke="#536f60"/>`);
+    if (surface.extent) {
+      const [x0,y0,x1,y1] = surface.extent;
+      svg.push(`<rect x="${fx(x0)}" y="${fy(y1)}" width="${(x1-x0)*factor}" height="${(y1-y0)*factor}" fill="#304e43" stroke="${fieldColors.embedded}"/>`);
+    }
+    for (const p of props) svg.push(decorSymbol(fx(p.x),fy(p.y),objectCategory(p),1.25));
+    svg.push(`<path d="M${fx(surface.x)} ${fy(surface.y)-5}l5 5-5 5-5-5Z" fill="${fieldColors.embedded}"/>`);
+    svg.push(`<path d="M${textX+320} ${row+140}h${5*factor}" stroke="#c5dacd" stroke-width="3"/>`);
+    text("5 клеток",textX+320,row+164,16);
+    circle([surface.x,surface.y],10,"none",'stroke="#daf9e6" stroke-dasharray="3 2"');
+    text(surface.id,textX,row+245,17,"#d4ecdd",true);
+    text(`X ${surface.x} · Y ${surface.y} · ${props.length} размещений`,textX,row+268,17);
+    row += 305;
+  }
   for (const card of cards) {
     text(card.title, textX, row + 15, 23, "#e9efd9", true);
     row += 43;
@@ -177,20 +226,31 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
   const legendTop = Math.max(row, top + mapH + 52);
   svg.push(`<path d="M44 ${legendTop}H1395" stroke="#3b5653"/>`);
   const legend = [
-    ["#f4c572", "Главный маршрут"], ["#8ccfc4", "Альтернатива / подход"],
+    ...[...new Set(traces.map(trace=>trace.kind))].map(kind=>{
+      const {color,label,dash}=traceStyles[kind];return [color,label,dash];
+    }),
     [fieldColors.ore, "Добыча"], [fieldColors.loot, "Лом и награды"],
     [fieldColors.structure, "Здания"], [fieldColors.troops, "Отряды"],
     [fieldColors.embedded, "Объект поверхности"], [fieldColors.blocker, "Наземный блокер"],
     [fieldColors.noFly, "Запрет полёта"], [fieldColors.camera, "Камера / обзор"],
     ...(evidence.points.some(p => /^Attack Point/i.test(p.label)) ? [[fieldColors.attack, "Точка волны"]] : []),
-    ["#b3d6c6", "Игровая граница"],
-    ...(traces.some(trace => trace.kind === "scripted") ? [["#bca4eb", "Маршрут по точкам сценария"]] : []),
+    ...(playable ? [["#b3d6c6", "Игровая граница","6 4"]] : []),
   ];
-  for (const [i, [color, label]] of legend.entries()) {
+  for (const [i, [color, label,dash]] of legend.entries()) {
     const lx = 46 + (i % 4) * 339, ly = legendTop + 29 + Math.floor(i / 4) * 28;
-    svg.push(`<rect x="${lx}" y="${ly - 11}" width="12" height="12" fill="${color}"/>`);
+    if (dash) svg.push(`<path d="M${lx-2} ${ly-5}h19" stroke="${color}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${dash}"/>`);
+    else if (color===fieldColors.noFly) svg.push(`<circle cx="${lx+6}" cy="${ly-5}" r="7" stroke="${color}" fill="none" stroke-dasharray="3 2"/>`);
+    else if (color===fieldColors.embedded) svg.push(`<path d="M${lx+5} ${ly-13}l7 7-7 7-7-7Z" fill="${color}"/>`);
+    else if ([fieldColors.ore,fieldColors.loot,fieldColors.troops].includes(color)) svg.push(`<circle cx="${lx+6}" cy="${ly-5}" r="5" fill="${color}"/>`);
+    else svg.push(`<rect x="${lx}" y="${ly - 11}" width="12" height="12" fill="${color}"/>`);
     text(label, lx + 21, ly, 17, "#b8d0c4");
   }
-  return sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${legendTop + 134}"
+  const decorY = legendTop + 42 + Math.ceil(legend.length / 4) * 28;
+  for (const [i, name] of ["Освещение","Оборудование","Прочий декор"].entries()) {
+    const px = 55 + i * 338;
+    svg.push(decorSymbol(px,decorY-5,name,2));
+    text(i===1 ? "Оборудование и ограждения" : name,px+20,decorY,17);
+  }
+  return sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${decorY+25}"
     font-family="Segoe UI, DejaVu Sans, sans-serif">${svg.join("")}</svg>`)).png().toBuffer();
 }

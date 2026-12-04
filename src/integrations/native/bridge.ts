@@ -8,6 +8,7 @@ import type {Workspace} from '../../core/workspace.js';
 import {NativeStdioClient,type NativeClient} from './transport.js';
 import {nativeRelease} from './release.js';
 import {assessNativeFrame} from './frameAssessment.js';
+import {assessLandscapeComposition} from './landscapeAssessment.js';
 import {nativeReportPage} from './details.js';
 import type {NativeGuiEvidence} from './guiEvidence.js';
 import {NativeStorage,nativePathBudget} from './storage.js';
@@ -354,8 +355,8 @@ export class NativeEditorBridge {
   private async assess(value:Record<string,any>,jobDirectory:string){
     const capture=this.summary(value),file=value.preview?.path??value.artifact?.path;
     if(file)try{
-      await this.storage.readCaptureArtifact(file,jobDirectory);capture.artifactOwnershipVerified=true;
-      capture.contentAssessment=await assessNativeFrame(await fs.realpath(file));
+      const pixels=await this.storage.readCaptureArtifact(file,jobDirectory);capture.artifactOwnershipVerified=true;
+      capture.contentAssessment=await assessNativeFrame(pixels);
     }catch(e){capture.artifactOwnershipVerified=false;capture.contentAssessment={status:'unavailable',visualAcceptance:'not_checked',reason:String(e)};}
     return capture;
   }
@@ -446,10 +447,15 @@ export class NativeEditorBridge {
       this.ownedDocument=failed||incomplete?undefined:source;
       if(capture.artifactOwnershipVerified===true)this.captureDirectories.set(job,directory);
       const verifiedViewport=args.mode==='viewport'&&value.status==='TERRAIN_FRAME_CAPTURED'&&value.requestedTerrainFrameVerified===true&&capture.artifactOwnershipVerified===true;
+      let visualQuality;
+      if(verifiedViewport&&!failed&&!incomplete){
+        const pixels=await this.storage.readCaptureArtifact(value.preview?.path??value.artifact?.path,directory);
+        visualQuality={...await assessLandscapeComposition(pixels),frame:'viewport',sourceSha256:source.sha256,jobId:job.id};
+      }
       this.loadedCaptureSource=!failed&&!incomplete&&(value.wholeMapVerified===true||verifiedViewport)?{...source,renderBackend}:undefined;
-      await fs.writeFile(job.report,JSON.stringify({source:source.absolute,sourceSha256:source.sha256,sourceUnchanged,reusedLoadedMap,objectFilters,result:value},null,2)+'\n');
+      await fs.writeFile(job.report,JSON.stringify({source:source.absolute,sourceSha256:source.sha256,sourceUnchanged,reusedLoadedMap,objectFilters,visualQuality,result:value},null,2)+'\n');
       return {failed,outcome:failed?'failed':incomplete||objectFilters&&!objectFilters.verified?'incomplete':'completed',source:source.absolute,sourceSha256:source.sha256,sourceUnchanged,reusedLoadedMap,
-        capture,...(objectFilters?{objectFilters}:{}),report:job.report,limitations:['Water coverage requires separate review. Region mode crops a full image. Saved-camera captures show editor placements, not running triggers or gameplay.',...(objectFilters&&!objectFilters.verified?['Requested object filters are not confirmed by matching native readback.']:[])]};
+        capture,...(visualQuality?{visualQuality}:{}),...(objectFilters?{objectFilters}:{}),report:job.report,limitations:['Water coverage requires separate review. Region mode crops a full image. Saved-camera captures show editor placements, not running triggers or gameplay.',...(objectFilters&&!objectFilters.verified?['Requested object filters are not confirmed by matching native readback.']:[])]};
     });
   }
   diagnostics(){return this.enqueue('diagnostics',1200,async job=>{job.phase='diagnostics';const value=await this.invoke('sc2_diagnostics',{},path.dirname(job.report));

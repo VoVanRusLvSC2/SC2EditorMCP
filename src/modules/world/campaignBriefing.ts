@@ -10,6 +10,7 @@ const ink = "#dcefe7",
   muted = "#abc5b9",
   dark = "#0b1915";
 const palette = ["#6adbf2", "#ffba72", "#efa6d4", "#f7e889"];
+const routeDashes = ["none", "12 5", "2 6", "13 4 2 4"];
 const esc = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -127,6 +128,18 @@ export async function renderMissionConcept(survey: Survey, chart: Buffer, frame:
     cards = "",
     cy = 0;
   const chips: { x: number; y: number }[] = [];
+  for (const f of survey.features.filter(f => f.role === "entry" || f.role === "objective")) {
+    const goal = f.role === "objective";
+    const color = goal ? "#ffe61a" : "#7bd9f2";
+    if (f.outline?.length) marks += `<polygon points="${f.outline.map(p => x(p[0])+","+y(p[1])).join(" ")}" fill="none" stroke="${color}" stroke-width="2.4" stroke-dasharray="${goal ? "8 3" : "3 4"}"/>`;
+    const at = f.xy ?? f.outline?.[0];
+    if (!at) continue;
+    const px=x(at[0]), py=y(at[1]), w=goal ? 61 : 75;
+    const lx=Math.max(frame.left,Math.min(frame.left+frame.w-w,px-w-15));
+    const ly=Math.max(frame.top+25,Math.min(frame.top+frame.h-4,py-29));
+    marks += `<path d="M${px} ${py}L${lx+w-4} ${ly-8}" stroke="${color}" stroke-width="2"/><rect x="${lx}" y="${ly-22}" width="${w}" height="28" rx="4" fill="${dark}" stroke="${color}"/>` + text(goal ? "ЦЕЛЬ" : "СТАРТ",lx+8,ly-2,16,color,true);
+    chips.push({x:lx+w/2,y:ly-8});
+  }
   const caches =
     survey.zones?.filter((zone) =>
       /^(?:район лома|salvage (?:site|area)|scrap (?:site|area))\s*\d+$/i.test(zone.title),
@@ -159,7 +172,7 @@ export async function renderMissionConcept(survey: Survey, chart: Buffer, frame:
       .find((pos) => chips.every((p) => Math.hypot(p.x - pos.x, p.y - pos.y) > 29));
     marks += `<defs><marker id="arrow${i}" viewBox="0 0 10 8" refX="9" refY="4" markerUnits="userSpaceOnUse" markerWidth="16" markerHeight="13" orient="auto"><path d="M0 0L10 4L0 8L2 4Z" fill="${color}" stroke="#0a1613"/></marker></defs>
       <polyline points="${path}" fill="none" stroke="#07130e" stroke-width="8" stroke-linejoin="round"/>
-      <polyline points="${path}" fill="none" stroke="${color}" stroke-width="3.5" stroke-linejoin="round" marker-end="url(#arrow${i})"/>
+      <polyline points="${path}" fill="none" stroke="${color}" stroke-width="3.5" stroke-dasharray="${routeDashes[i]}" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow${i})"/>
       <circle cx="${x(a[0])}" cy="${y(a[1])}" r="5" fill="${color}" stroke="#0b1814" stroke-width="2"/>`;
     if (labelAt) {
       chips.push(labelAt);
@@ -173,6 +186,7 @@ export async function renderMissionConcept(survey: Survey, chart: Buffer, frame:
     const reasons = wrap(row.why, 70).slice(0, 3);
     cards +=
       text(id, col, top + 22, 21, color, true) +
+      `<path d="M${col} ${top+33}h35" stroke="${color}" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="${routeDashes[i]}"/>` +
       names.map((s, k) => text(s, col + 44, top + 22 + k * 21, 18, ink, true)).join("") +
       reasons.map((s, k) => text(s, col + 44, top + 24 + names.length * 21 + k * 19, 16)).join("") +
       text(
@@ -224,6 +238,7 @@ export function districtData(grid: Grid, atlas: ArchitectureAtlas["data"]) {
       id,
       share: n / total,
       name: grid.materialLegend[id]?.name ?? id,
+      code: grid.materialLegend[id]?.code ?? id,
       color: grid.materialLegend[id]?.color ?? "#96b0a7",
     }));
     const owners = new Map<number | undefined, number>();
@@ -285,8 +300,15 @@ export async function renderDistricts(
     if (material && s.materials.length) {
       const [first, second] = s.materials;
       map += `<rect x="${x(l) + 1}" y="${y(t) + 1}" width="${Math.max(0, w - 2)}" height="${Math.max(0, h - 2)}" fill="${first.color}" opacity=".57"/>`;
-      if (second)
-        map += `<rect x="${x(l) + 1}" y="${y(b) - h * second.share}" width="${Math.max(0, w - 2)}" height="${h * second.share}" fill="${second.color}" opacity=".82"/>`;
+      if (second) {
+        const bandTop = y(b) - h * second.share;
+        map += `<rect x="${x(l) + 1}" y="${bandTop}" width="${Math.max(0, w - 2)}" height="${h * second.share}" fill="${second.color}" opacity=".82"/>
+          <path d="M${x(l)+1} ${bandTop}h${Math.max(0,w-2)}" stroke="${dark}" stroke-width="1.5"/>`;
+      }
+      if (w >= 45 && h >= 38) {
+        const code = first.code + (second ? " / " + second.code : "");
+        map += `<text x="${cx}" y="${cy+6}" text-anchor="middle" fill="#ffffff" stroke="${dark}" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke" font-size="14" font-weight="700">${esc(code)}</text>`;
+      }
     }
     if (!material && s.forces.length) {
       const radius = Math.min(w * 0.28, h * 0.28, 4 + Math.sqrt(s.units + s.buildings) * 3);
@@ -306,7 +328,7 @@ export async function renderDistricts(
     ...new Map(districts.flatMap((s) => s.materials.map((m) => [m.id, m] as const))).values(),
   ];
   const tiles = material
-    ? keyMaterial.map((m) => [m.name, m.color])
+    ? keyMaterial.sort((a,b)=>a.code.localeCompare(b.code, "ru", {numeric:true})).map((m) => [m.code+" · "+m.name, m.color])
     : atlas.owners.map((o) => ["Игрок " + (o.owner ?? "?") + " · " + o.count, o.color]);
   const ranks = districts
     .filter((s) => (material ? s.materials.length : s.forces.length))

@@ -6,7 +6,7 @@ import { StyleCatalog } from "../placement/styleCatalog.js";
 import type { TerrainState } from "../terrain/operations.js";
 import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
 import { dominantMaterial } from "./linkedDecor.js";
-import { missionBrief } from "./missionArchitecture.js";
+import { landscapeBrief } from "./landscapeSemantics.js";
 import { portSurfaceFootprint } from "./portSurfaceWorks.js";
 
 export const architectureStep = 5;
@@ -103,18 +103,44 @@ const roleLabels = {
   ground: "Грунт", trail: "Дорога", rock: "Камень", vegetation: "Растительность",
   floor: "Настил", trim: "Деталь покрытия",
 } as const;
-const colors = ["#d39655", "#b8a162", "#7595c5", "#9da7a0", "#925e45", "#51a3a0", "#a27c9f", "#d9d3a7"];
+// Ordered for small SC2 palettes. Reserve the olive water fill for the hydrography layer.
+const colors = ["#dfa44e", "#8c73ae", "#75aeca", "#e0d8bc", "#ae6156", "#3c968c", "#ca8cae", "#788395"];
 
-export async function architectureMaterialLegend(ids: string[]) {
+function materialColors(ids: string[]) {
+  const swatches = [...colors];
+  if (ids.length > swatches.length) {
+    const channel = (hex: string, start: number) => parseInt(hex.slice(start, start + 2), 16);
+    const distance = (a: string, b: string) =>
+      2 * (channel(a,1) - channel(b,1)) ** 2 + 4 * (channel(a,3) - channel(b,3)) ** 2 +
+      3 * (channel(a,5) - channel(b,5)) ** 2;
+    const candidates = [];
+    const levels = [76,108,140,172,204,236];
+    for (const red of levels) for (const green of levels) for (const blue of levels)
+      candidates.push("#" + [red,green,blue].map(n => n.toString(16).padStart(2,"0")).join(""));
+    const clearance = candidates.map(c => Math.min(...[...swatches,"#7da741","#5b9c9b"].map(other => distance(c,other))));
+    while (swatches.length < ids.length && candidates.length) {
+      const index = clearance.indexOf(Math.max(...clearance));
+      const next = candidates.splice(index,1)[0];
+      clearance.splice(index,1);
+      swatches.push(next);
+      candidates.forEach((c,i) => {clearance[i] = Math.min(clearance[i], distance(c,next));});
+    }
+  }
+  // Up to 128 slots across two native maps. Larger imported surveys still get a labeled swatch.
+  return new Map(ids.map((id,i)=>[id,{color:swatches[i % swatches.length],code:"М"+(i+1)}]));
+}
+
+export async function architectureMaterialLegend(ids: string[], comparisonIds: string[] = []) {
   if (!ids.length) return {};
   const notes = await catalog.read<Record<string, TextureNote>>("style_rules/texture_descriptions.json");
-  return Object.fromEntries(ids.slice().sort().map((id, i) => {
+  const palette = materialColors([...new Set([...comparisonIds,...ids])].sort());
+  return Object.fromEntries(ids.slice().sort().map((id) => {
     const note = Object.hasOwn(notes, id) ? notes[id] : undefined;
     return [id, {
       name: note?.labelRu ?? id,
       type: note?.typeRu || note?.roles.map(role => roleLabels[role]).filter(Boolean).join(" / ") || "Тип не размечен",
       description: note?.description, use: note?.use,
-      color: colors[i % colors.length],
+      ...palette.get(id)!,
     }];
   }));
 }
@@ -169,10 +195,11 @@ export function compiledArchitectureSurvey(spec: WorldSpec, layout: WorldLayout,
       owner: Number(object.attributes.Player ?? 0), rotation: Number(object.rotation ?? 0) }] : [];
   });
   return { version: 1, name: spec.name.slice(0, 64), source: { gridOrigin: "southwest", planId, sha256: revision },
-    width, height, playable: spec.playableBounds, zones, ramps, brief: missionBrief(spec),
+    width, height, playable: spec.playableBounds, zones, ramps, brief: landscapeBrief(spec),
     roads: Object.fromEntries(routes.map(route => [route.id, route.points.map(xy)])),
     roadWidths: Object.fromEntries(routes.map(route => [route.id, route.width])),
-    features: zones.filter(zone => spec.architecture?.sites[zone.id]).slice(0, 12).map(zone => ({
+    features: zones.filter(zone => spec.architecture?.sites[zone.id] || spec.starts.includes(zone.id) ||
+      spec.objective === zone.id || spec.zones.some(z => z.id === zone.id && z.landscapeScene)).slice(0, 12).map(zone => ({
       title: zone.title.slice(0, 60), xy: zone.xy, outline: zone.outline,
       role: spec.starts.includes(zone.id) ? "entry" : zone.id === spec.objective ? "objective" : "checkpoint",
     })),

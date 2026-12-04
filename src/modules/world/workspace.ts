@@ -68,7 +68,7 @@ import { architectureViewFiles } from "./missionArchitectureViews.js";
 import { comparePlansInput, compareWorldPlans } from "./comparePlans.js";
 import { fieldArchiveEvidence, renderMissionFieldSheet, type FieldSheetInput } from "./missionFieldSheet.js";
 import { missionFieldChecklist } from "./missionFieldChecklist.js";
-import { missionBrief } from "./missionArchitecture.js";
+import { landscapeBrief, resolveLandscapeZones, landscapeStories } from "./landscapeSemantics.js";
 import { renderTriggerScheme, triggerSchemeInput } from "./triggerSchemeWorkspace.js";
 import { designPortCells } from "./portCells.js";
 import { portSurfaceWorkBlocks } from "./portSurfaceWorks.js";
@@ -266,7 +266,7 @@ export class WorldWorkspace {
     const facilities = structures.facility;
     const architectureLayers = architecture ? {
       playable: spec.playableBounds,
-      brief: brief ?? missionBrief(spec),
+      brief: brief ?? landscapeBrief(spec),
       ...sampleArchitectureSurface(terrainState),
       ...sampleArchitectureWater(terrainState),
       ...sampleArchitectureCliffs(terrainState),
@@ -519,15 +519,22 @@ export class WorldWorkspace {
     }
     if (packFile) spec.missionPack = await this.loadPack(packFile, spec.missionPack);
     spec = resolveWorldSpec(spec);
+    let resolution;
+    if (spec.zones.some(zone => zone.landscapeScene)) {
+      resolution = await this.providers().document.dependencies.resolve(spec.dependencies, true);
+      const sets = worldTerrainSets(spec.zones.map(zone => zone.tileSet), resolution.terrainSets);
+      const palettes = spec.sharedPalette ? resolveSharedPalette(sets, spec.sharedPalette).logical : sets;
+      spec = resolveWorldSpec({...spec, zones: await resolveLandscapeZones(spec.zones, palettes)});
+    }
     if (spec.templeAssault && !spec.missionPack && !plugin)
-      return this.planTempleAssault(spec);
+      return this.planTempleAssault(spec,resolution);
     const layout = planWorld(spec);
     const structures = structureLayout(spec, layout);
     fitJungleSites(spec, layout, structures);
-    return this.savePlan(spec, layout, structures);
+    return this.savePlan(spec, layout, structures,resolution);
   }
-  private async planTempleAssault(spec: WorldSpec) {
-    const resolution = await this.providers().document.dependencies.resolve(spec.dependencies, true);
+  private async planTempleAssault(spec: WorldSpec, resolved?: DependencyResolution) {
+    const resolution = resolved ?? await this.providers().document.dependencies.resolve(spec.dependencies, true);
     const failures: { seed: number; issue: string }[] = [];
     // Preserve authored coordinates. Try nearby terrain seeds only when the native
     // relief intersects the otherwise valid temple court or its route to the road.
@@ -589,6 +596,7 @@ export class WorldWorkspace {
     return {
       planId,
       mode: spec.mode,
+      landscapeStories: await landscapeStories(spec),
       ...(spec.referenceDensity ? { referenceDensity: spec.referenceDensity, decorTarget: spec.decorTarget } : {}),
       zones: layout.zones.map((z, i) => ({
         id: z.id,
@@ -1360,9 +1368,8 @@ export class WorldWorkspace {
       signal?.throwIfAborted();
       const minimapSize = 256;
       const minimapFile = path.join(dir, "Minimap.tga");
-      const minimapBytes = nativeMinimap
-        ? await nativeMinimap.renderFinished(this.key(dir), minimapSize, signal)
-        : worldTerrainMinimap(state, structures, spec.zones[0].tileSet === "Redstone", minimapSize);
+      const frame = await nativeMinimap?.renderFinishedWithReview(this.key(dir), minimapSize, signal);
+      const minimapBytes = frame?.bytes ?? worldTerrainMinimap(state, structures, spec.zones[0].tileSet === "Redstone", minimapSize);
       await fs.writeFile(minimapFile, minimapBytes);
       const minimap = { backend: minimapMode, width: minimapSize, height: minimapSize,
         sha256: digest(await fs.readFile(minimapFile)) };
@@ -1383,7 +1390,21 @@ export class WorldWorkspace {
       const workYardVerification = layout.workYards ? await verifyWorkYardArchive(archive, layout.workYards) : undefined;
       const revision = digest(await fs.readFile(archive));
       const architecture = layout.architecture;
-      const architectureOutput = architecture && await (async () => {
+      const needsAtlas = architecture || spec.zones.some(zone => zone.landscapeScene);
+      const finished = needsAtlas && await (async () => {
+        const files = new Map(state.sources);
+        await Promise.all(["t3Water", "Base.SC2Data/GameData/WaterData.xml", "CellAttribute_Pnp",
+          "CellAttribute_Pcl", "CellAttribute_Pwd", "t3TextureMasks", "t3SyncTextureInfo"].map(async file => {
+          try { files.set(file, await fs.readFile(path.join(dir, file))); }
+          catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+        }));
+        const terrain = parseState(files);
+        const survey = compiledArchitectureSurvey(spec, layout, terrain, objects.list(), planId, revision);
+        const atlas = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey)), true, "architecture");
+        return {files,terrain,survey,atlas};
+      })();
+      const architectureOutput = architecture && finished && await (async () => {
+        const {files:auditFiles, terrain:auditState, survey, atlas} = finished;
         const buildings = portUnits.filter(unit =>
           /^(CommandCenter|PlanetaryFortress|MercenaryFortress|SupplyDepot|MissileTurret|Factory|Barracks|GhostAcademy|Bunker|MercCompound|MineralField|VespeneGeyser|SiegeTankSieged|SiegeBreakerSieged)$/.test(unit.catalogId));
         const bases = buildings.filter(unit => /^(CommandCenter|PlanetaryFortress)$/.test(unit.catalogId));
@@ -1391,13 +1412,6 @@ export class WorldWorkspace {
           const base = bases.find(unit => unit.post === deposit.post && unit.site === deposit.site);
           return base ? [{ id: base.post ?? base.site, base, deposit }] : [];
         });
-        const auditFiles = new Map(state.sources);
-        await Promise.all(["t3Water", "Base.SC2Data/GameData/WaterData.xml", "CellAttribute_Pnp",
-          "CellAttribute_Pcl", "CellAttribute_Pwd", "t3TextureMasks", "t3SyncTextureInfo"].map(async file => {
-          try { auditFiles.set(file, await fs.readFile(path.join(dir, file))); }
-          catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-        }));
-        const auditState = parseState(auditFiles);
         const audit = auditMissionArchitecture(spec, architecture, auditState,
           [...assembled.reserved, ...buildings.map(unit => ({ ...unit, halfWidth: unit.radius / Math.SQRT2 })),
             ...decoration.architectureFootprints], decor, lighting?.id, economy);
@@ -1405,8 +1419,6 @@ export class WorldWorkspace {
           .filter(row => !row.passed && (journey.required || journey.requiredProfiles.includes(row.profile)))
           .map(({ profile, failedLeg }) => ({ id: journey.id, profile, failedLeg })));
         if (failures.length) throw Error("WORLD_ARCHITECTURE_JOURNEY_BLOCKED: " + JSON.stringify(failures));
-        const survey = compiledArchitectureSurvey(spec, layout, auditState, objects.list(), planId, revision);
-        const atlas = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey)), true, "architecture");
         const result = await architectureViewFiles(attempt, architecture, audit, revision, this.workspace.resolveUserPath(atlas.conceptPreview!));
         const evidence = fieldArchiveEvidence(objects.list(), spec.width, spec.height, auditFiles.get("CellAttribute_Pnp"));
         const annotations: FieldSheetInput["annotations"] = architecture.sites.filter(site => site.actionArea || site.view)
@@ -1444,8 +1456,10 @@ export class WorldWorkspace {
       const receipt = {
         planId,
         revision,
+        landscapeStories: await landscapeStories(spec),
         archive: this.key(archive),
         ...(architectureOutput ? { architecture: architectureOutput } : {}),
+        ...(finished && !architecture ? {landscapeAtlas:finished.atlas} : {}),
         ...(districtVerification ? {districtVerification} : {}),
         ...(layout.freightArchitecture ? { freightArchitecture: {
           ...layout.freightArchitecture, builtYards: decoration.builtWorkYards, builtBlocks: decoration.builtFreightBlocks,
@@ -1467,6 +1481,7 @@ export class WorldWorkspace {
           ...(colors ? { colors, units: portUnits } : {}) } } : {}),
         ...(spec.playableBounds ? { playableBounds: spec.playableBounds } : {}),
         minimap,
+        visualQuality: frame?.visualReview ?? {status:"native_frame_not_requested"},
         paintedTextures: baseYards.length || routeYard ? [...new Set(surface.textureBanks.flatMap(bank =>
           bank.layers.filter(layer => layer.maskWeight > 0).map(layer => layer.id)))].sort() : surface.paintedTextures,
         ...(stages ? { missionStages: stages } : {}),

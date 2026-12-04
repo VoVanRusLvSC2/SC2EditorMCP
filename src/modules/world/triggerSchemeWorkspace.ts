@@ -11,7 +11,7 @@ import { parseState } from "../terrain/operations.js";
 import { sampleArchitectureWater } from "./architectureSurface.js";
 import { parseTacticalSurvey } from "./tacticalScheme.js";
 import { fieldArchiveEvidence, renderMissionFieldSheet } from "./missionFieldSheet.js";
-import { renderTriggerSpatialSheet, spatialTriggerIndex, type SpatialEvent, type TriggerSheetInput } from "./missionTriggerSheet.js";
+import { eventPresentation, renderTriggerSpatialSheet, spatialTriggerIndex, type SpatialEvent, type TriggerSheetInput } from "./missionTriggerSheet.js";
 import { combineSpatialInventoryPanels, renderSpatialInventoryPanels, spatialInventory,
   spatialInventoryHtml } from "./spatialEntityAtlas.js";
 
@@ -22,6 +22,7 @@ const event = z.object({
   refs: z.array(key).max(40).default([]),
   source: z.array(z.string().regex(/^\w+$/)).max(32).default([]),
   status: z.literal("design-only").optional(),
+  presentation: z.enum(["once", "cinematic", "gameplay"]).optional(),
   at: z.tuple([z.number().min(0).max(256), z.number().min(0).max(256)]).optional(),
   links: z.array(z.object({ from: key, to: key, note: z.string().max(120).optional() }).strict()).max(24).optional(),
 }).strict();
@@ -114,6 +115,7 @@ export async function renderTriggerScheme(workspace: Workspace, input: z.output<
         effect: f.refs.length + " координатных привязок. Функция начинается около строки " + f.line + ".",
     refs: f.refs, source: [f.name] }));
   }
+  events = events.map(e => ({ ...e, presentation: eventPresentation(e) }));
   const designOnly = events.length > 0 && events.every(e => !e.source.length);
   const sheet: TriggerSheetInput = { survey, index, subtitle: designOnly ? "Проектные сцены · расположение по брифу" : "Точки · области · камеры · события",
     events, evidenceNote: designOnly ? "Проектные события. В исходнике карты нет подтверждения этих сцен." : events.length ? "Проверены прямые ссылки в архиве. Проектные и динамические связи учитываются отдельно." :

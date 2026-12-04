@@ -6,6 +6,7 @@ import type {ModkitIntegration} from '../../integrations/modkit/runtime.js';
 import type {NativeEditorBridge} from '../../integrations/native/bridge.js';
 import type {MapWorkspace} from './workspace.js';
 import {minimapTga} from './minimap.js';
+import {assessLandscapeComposition} from '../../integrations/native/landscapeAssessment.js';
 
 export interface MinimapRequest {
   directory:string;size:number;dryRun:boolean;stage:boolean;backup:boolean;
@@ -19,6 +20,9 @@ export class NativeMinimapWorkspace {
   private pending=new Map<string,Pending>();
   constructor(readonly modkit:ModkitIntegration,readonly map:MapWorkspace,readonly editor:NativeEditorBridge){}
   async renderFinished(directory:string,size:number,signal?:AbortSignal){
+    return (await this.renderFinishedWithReview(directory,size,signal)).bytes;
+  }
+  async renderFinishedWithReview(directory:string,size:number,signal?:AbortSignal){
     signal?.throwIfAborted();
     const request={directory,size,backend:'native' as const,dryRun:false,stage:false,backup:false};
     const started=await this.rebuild(request);
@@ -32,10 +36,11 @@ export class NativeMinimapWorkspace {
       }
       signal?.throwIfAborted();
       if(job.state!=='completed')throw Error('MINIMAP_NATIVE_CAPTURE_FAILED: '+(job.error??job.state));
-      const {bytes,verify}=await this.completedImage(directory,size,jobId);
+      const {bytes,png,pending,verify}=await this.completedImage(directory,size,jobId);
+      const visualReview={...await assessLandscapeComposition(png),jobId,sourceSha256:pending.archiveSha256};
       await verify();
       signal?.throwIfAborted();
-      return bytes;
+      return {bytes,visualReview};
     } finally {
       this.pending.delete(jobId);
     }
@@ -86,6 +91,6 @@ export class NativeMinimapWorkspace {
     const {default:sharp}=await import('sharp');
     const {data,info}=await sharp(png).resize(size,size,{fit:'contain',background:{r:0,g:0,b:0}}).removeAlpha().toColourspace('srgb').raw().toBuffer({resolveWithObject:true});
     if(info.channels!==3)throw Error('MINIMAP_PIXEL_FORMAT');
-    return {bytes:minimapTga(data,info.width,info.height),info,pending,verify};
+    return {bytes:minimapTga(data,info.width,info.height),png,info,pending,verify};
   }
 }

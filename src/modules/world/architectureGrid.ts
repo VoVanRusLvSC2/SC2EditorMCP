@@ -143,8 +143,8 @@ export function architectureGridHtml(grid: ReturnType<typeof architectureGrid>, 
       style="left:${left / canvasWidth * 100}%;top:${top / canvasHeight * 100}%;width:${w / canvasWidth * 100}%;height:${h / canvasHeight * 100}%"
       src="data:image/png;base64,${raster.toString("base64")}">` : "";
   const coverageKey = raster ? `<div id="coverage-key" hidden class="coverage-key" aria-label="Легенда покрытия">
-    ${Object.values(grid.materialLegend).map(({ color, name, use }) =>
-      `<span title="${escape(use ?? "")}"><i style="background:${color}"></i>${escape(name)}</span>`).join("")}</div>` : "";
+    ${Object.values(grid.materialLegend).map(({ color, name, use, code }) =>
+        `<span title="${escape(use ?? "")}"><i style="background:${color}"></i>${escape(code+" · "+name)}</span>`).join("")}</div>` : "";
   const layerControls = atlas ? [
     { key: "sectors", name: "Секторы 25×25", on: true }, { key: "units", name: "Юниты", on: true },
     { key: "water", name: "Вода", on: true }, { key: "relief", name: "Склоны и уступы", on: false },

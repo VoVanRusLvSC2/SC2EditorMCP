@@ -3,6 +3,7 @@ import { referenceSchemeInput } from "./referenceScheme.js";
 import { architectureBrief, tacticalSchemeInput, tacticalStyle } from "./tacticalScheme.js";
 import { triggerSchemeInput } from "./triggerSchemeWorkspace.js";
 import { comparePlansInput } from "./comparePlans.js";
+import {materialCatalog,materialQuery} from "../terrain/materialSemantics.js";
 import { marsaraArtInput, planMarsaraArt } from "./marsaraArt.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
@@ -36,6 +37,10 @@ export function registerWorldTools(
   terrain: () => TerrainWorkspace,
   triggers: () => TriggerWorkspace,
 ) {
+  server.registerTool("world.materials", {
+    description:"Query a tileset's surface roles, intended uses and evidence. Set landscapeScene.surfaces by semantic role or use an explicit materials ID on a zone.",
+    inputSchema:materialQuery,
+  }, a => response(materialCatalog(a)));
   server.registerTool("world.compare_plans", {
     description: "Compare two archived maps and their matching architecture surveys. Renders a mission overview, district layout, material pairs and force concentrations, a technical atlas, spatial trigger bindings and a portable HTML and JSON report. Reference is always left. Reviewed events are optional.",
     inputSchema: comparePlansInput,
@@ -97,7 +102,7 @@ export function registerWorldTools(
     "world.plan",
     {
       description:
-        "Plan a seeded world with zones and reserved connections. Define the gameplay idea, spatial layout and major relief before assigning decoration. Missions support linked decor, unpainted passages, road markings, Tarsonis railways, sculpted shores, facilities with perimeters, gates and terraces, and decor budgets from measured references. For an original three-line Tarsonis mission from scratch, supply spec {generator: rail-interception, name, seed, width, height}. Anchors run west to east and south to north.",
+        "Plan a seeded world with zones and reserved connections. Define the gameplay idea, spatial layout and major relief before assigning decoration. Use landscapeScene for purpose, visible traces, material roles and linked decor in mission and arcade zones. Missions support unpainted passages, road markings, Tarsonis railways, sculpted shores, facilities with perimeters, gates and terraces, and decor budgets from measured references. For an original three-line Tarsonis mission from scratch, supply spec {generator: rail-interception, name, seed, width, height}. Anchors run west to east and south to north.",
       inputSchema: z.object({ spec: worldPlanInput, packFile, plugin }).strict(),
     },
     (a) => response(world.plan(a.spec, a.packFile, a.plugin)),
@@ -114,7 +119,7 @@ export function registerWorldTools(
     "world.plan_intent",
     {
       description:
-        "Generate a seeded SC2 layout from a brief with sectors, biomes, links and room roles. Start with the gameplay idea and fit the architecture, main landforms and access together. Assign materials and linked decor to the resulting spaces. Optional layoutVariants change the sectors, links or pools selected by the seed. Missions accept sector basins, Tarsonis railways, base and farm roles, decor densities, linked decor, shared natural palettes and unpainted passages. Use mirrored zones and links for ladder.",
+        "Generate a seeded SC2 layout from a brief with sectors, biomes, links and room roles. Start with the gameplay idea and fit the architecture, main landforms and access together. Use landscapeScene to bind purpose and visible traces to material roles and decorGroups in the fitted spaces. Optional layoutVariants change the sectors, links or pools selected by the seed. Missions accept sector basins, Tarsonis railways, base and farm roles, decor densities, linked decor, shared natural palettes and unpainted passages. Use mirrored zones and links for ladder.",
       inputSchema: z.object({ intent: worldIntent, seed: intentSeed, packFile, plugin }).strict(),
     },
     (a) => response(world.planIntent(a.intent, a.seed, a.packFile, a.plugin)),

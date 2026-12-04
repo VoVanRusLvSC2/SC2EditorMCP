@@ -8,6 +8,18 @@ import { compactResult } from "../app/toolResults.js";
 import { Workspace } from "../core/workspace.js";
 import { parseTacticalSurvey, renderTacticalScheme } from "../modules/world/tacticalScheme.js";
 import { briefingDirections } from "../modules/world/campaignBriefing.js";
+import { architectureMaterialLegend } from "../modules/world/architectureSurface.js";
+
+test("comparison sheets share swatches and codes across different native texture banks", async () => {
+  const ids = Array.from({length:16}, (_,i) => "Tile"+i);
+  const left = await architectureMaterialLegend(ids.slice(0,12), ids);
+  const right = await architectureMaterialLegend(ids.slice(4), [...ids].reverse());
+  for (const id of ids.slice(4,12)) assert.deepEqual(left[id], right[id]);
+  const notes = Object.values({...left,...right});
+  assert.equal(new Set(notes.map(note=>note.color)).size,16);
+  assert.equal(new Set(notes.map(note=>note.code)).size,16);
+  assert.equal(Object.keys(left).length,12);
+});
 
 test("tactical briefing preserves southwest coordinates and reports its reproducible artifacts", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "tactical-scheme-"));

@@ -7,11 +7,7 @@ const text = z.string().trim().min(1).max(300);
 const point = z.object({ x: z.number().min(0).max(256), y: z.number().min(0).max(256) }).strict();
 const area = point.extend({ radius: z.number().min(1).max(24) }).strict();
 const role = z.enum(["main", "bypass", "return", "reward", "reinforcement", "service"]);
-export function missionBrief(spec: WorldSpec) {
-  const arch = spec.architecture;
-  return arch && { goal: arch.goal, stages: arch.phases.map(p => p.goal),
-    zones: Object.fromEntries(Object.entries(arch.sites).map(([id, site]) => [id, site.purpose])) };
-}
+export { landscapeBrief as missionBrief } from "./landscapeSemantics.js";
 export const missionArchitectureSchema = z.object({
   goal: text,
   phases: z.array(z.object({ id: key, goal: text, front: key,

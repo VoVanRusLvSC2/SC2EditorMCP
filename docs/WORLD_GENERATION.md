@@ -103,6 +103,15 @@ diamonds from center, width and height. Both maps use the same outlines.
 A negative shape cuts the fill out of its own region and has a dashed rim.
 The catalog lists each part and identifies unrecognized shape types.
 
+The briefing uses the ModKit world renderer's amber region outlines and yellow
+selection accent. Start and objective tags identify the mission endpoints.
+Event markers and their cards share a symbol: red diamonds for one-off events,
+yellow frames for cinematics and blue circles for AI and gameplay. A reviewed
+event can set `presentation` to `once`, `cinematic` or `gameplay`.
+The movement sheet shows saved doodad positions within six cells of a terrain
+object's bounds, with a scaled detail of the most decorated object. The margin
+is a drawing convention. Travel widths come from the separate movement audit.
+
 Call `world.compare_plans` with `reference` and `candidate`, each containing
 an `archive` and its matching `survey`. The output directory has a portable
 HTML report, a JSON manifest, paired PNGs (reference on the left), numeric
@@ -961,7 +970,47 @@ layout or visual hierarchy can be expressed by revising the design itself.
 
 ### Linked decor groups
 
-In mission mode, `world.plan` and `world.plan_intent` accept `decorGroups` on
+For a landscape with an environmental story, attach a `landscapeScene` to a
+zone in either planning entry point. Query `world.materials` for the tileset
+first. Its texture descriptions, uses, roles and evidence come from the same
+catalog used by the mission tools. A scene can request ground, road and trim
+by role. Resolution uses the zone's available texture bank, including shared
+palette restrictions. An explicit texture ID takes precedence. An unavailable
+requested role fails at planning time.
+
+```json
+{
+  "landscapeScene": {
+    "purpose": "A loading apron beside an abandoned dock",
+    "trace": "Two supply barrels were left on the loading side of the road",
+    "clueGroups": ["Supplies"],
+    "surfaces": {"ground": "floor"}
+  },
+  "decorGroups": [{
+    "id": "Supplies",
+    "placement": {"kind":"anchor", "offset":{"x":8,"y":4}},
+    "members": [{"actor":"BraxisAlphaBarrels","count":2}]
+  }]
+}
+```
+
+The story names a visible clue. Reference its zone-local group ID to bind that
+clue to the placement fitter. Relative targets, required floor, orientation
+and clearance keep the composition reusable across tilesets. Supply compatible
+actor IDs for each pack. Ladder retains its symmetric placement constraints.
+Inspect the planned purpose and trace in the architecture grid. After build,
+compare the receipt's `landscapeStories` (clue actors, catalog roles, suggested
+companions and clearance guidance) with its placed `decorGroups` and
+the compiled survey in `landscapeAtlas` (mission architecture uses
+`architecture.atlas`). Build with `minimap: "native"` for a verified Editor
+frame. The receipt's `visualQuality` records the source and frame hashes,
+tonal spread and local edge contrast across nine image-space regions. Use
+these measurements to review lighting and visual hierarchy against the brief.
+Terrain previews leave this check pending. To measure a visible part of the
+finished archive independently, use `editor.capture` with `mode: "viewport"`.
+A verified terrain frame includes `visualQuality` in the completed job.
+
+In mission and arcade modes, `world.plan` and `world.plan_intent` accept `decorGroups` on
 each zone. Use one `anchor` group for the focal equipment and name related
 groups through `relative` placement. IDs are unique within a map. A link can
 reference a group in another zone when there is room for its own members to
