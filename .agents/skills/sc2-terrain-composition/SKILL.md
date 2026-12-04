@@ -187,3 +187,16 @@ the ramp through a terrace face. Preserve the surrounding geological set.
 Split large garrisons into production, logistics, and gate groups where
 buildings would otherwise crowd the same point. Use buildingGap for space
 between fixed buildings in a group and verify the assembled movement trace.
+
+### Review campaign builds for release
+
+Run `world.critic` on the packed revision and pinned native comparison frames.
+Use `keyZones` to describe the original and the generated map separately at each
+matched gameplay view. Inspect the emitted `Key-Zones.html` sheet for the local
+repair instructions before releasing the map.
+Record a visible observation for every rubric axis. Start with circulation,
+relief and silhouettes before asking for more props. Give each rejected finding
+a specific repair and a frame ID. Put the changes in a new plan and rebuild with
+`world.critic_refine`. Compare new captures from the same camera settings and
+request `release: true` only after review. Use the
+[campaign critique guide](../../../docs/WORLD_GENERATION.md#campaign-critique-and-release).

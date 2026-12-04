@@ -46,6 +46,35 @@ test("architecture resolves ordered journeys and rejects nonexistent and mismatc
   assert.throws(() => resolveArchitecture(invalid, layout), /ALTERNATIVE_ENDPOINTS/);
 });
 
+test("campaign light anchors accept stock light actors in the map margin", () => {
+  const light = { actor: "LightOmniRedLarge", at: { x: 2, y: 58 }, purpose: "Illuminate the service gate" };
+  const spec = resolveWorldSpec({ ...raw, playableBounds: { left: 8, bottom: 8, right: 56, top: 56 },
+    architecture: { ...architecture, localLights: [light] } });
+  assert.doesNotThrow(() => resolveArchitecture(spec, layout));
+  assert.equal(spec.architecture!.localLights![0].heightAboveGround, 0);
+  spec.architecture!.localLights![0].at.x = 64;
+  assert.throws(() => resolveArchitecture(spec, layout), /LOCAL_LIGHT_OUTSIDE_MAP/);
+  assert.equal(missionArchitectureSchema.safeParse({ ...architecture,
+    localLights: [{ ...light, actor: "MetalWall" }] }).success, false);
+});
+
+test("Terran headquarters get a native plateau unless the design keeps a base low", () => {
+  const forceGroups = [{ site: "Goal", id: "Headquarters", owner: 2, role: "garrison",
+    position: { x: 48, y: 32, radius: 5 }, members: [{ catalogId: "CommandCenter", radius: 2.5,
+      count: 1, stationary: true, plots: [{ x: 48, y: 32 }] }] }];
+  const make = (baseCliffs: unknown) => resolveWorldSpec({ ...raw, architecture: { ...architecture, forceGroups, baseCliffs } });
+  const spec = make({ cliff: "MarSaraCliff1" });
+  const features = structureLayout(spec, planWorld(spec)).facility.terraces;
+  assert.equal(features.length, 1);
+  assert.equal(features[0].zone, "Goal");
+  assert.equal(features[0].cliff, "MarSaraCliff1");
+  assert.equal(features[0].stairs[0].side, "west");
+  const flat = make({ sites: { Goal: { mode: "flat", reason: "Preserve the open approach" } } });
+  assert.equal(structureLayout(flat, planWorld(flat)).facility.terraces.length, 0);
+  const bad = make({ sites: { Start: { mode: "flat", reason: "There is no base here" } } });
+  assert.throws(() => structureLayout(bad, planWorld(bad)), /BASE_CLIFF_UNKNOWN_BASE/);
+});
+
 test("geometry audit distinguishes a dry route from the same route with a placed obstruction", () => {
   const spec = resolveWorldSpec(raw);
   const plan = resolveArchitecture(spec, layout)!;

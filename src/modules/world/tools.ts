@@ -3,6 +3,7 @@ import { referenceSchemeInput } from "./referenceScheme.js";
 import { architectureBrief, tacticalSchemeInput, tacticalStyle } from "./tacticalScheme.js";
 import { triggerSchemeInput } from "./triggerSchemeWorkspace.js";
 import { comparePlansInput } from "./comparePlans.js";
+import { campaignCriticInput, campaignRefinementInput } from "./campaignCritic.js";
 import { archiveSurveyInput } from "./archiveSurvey.js";
 import {materialCatalog,materialQuery} from "../terrain/materialSemantics.js";
 import { marsaraArtInput, planMarsaraArt } from "./marsaraArt.js";
@@ -46,6 +47,14 @@ export function registerWorldTools(
     description: "Compare an archived reference and its architecture survey against either an archived map or a saved world plan and its world.skeleton survey. Renders a mission overview, district layout, material pairs and force concentrations, a technical atlas, spatial trigger bindings and a portable HTML and JSON report. Reference is always left. Reviewed events and an actorPath with ordered event IDs are optional.",
     inputSchema: comparePlansInput,
   }, a => response(world.comparePlans(a)));
+  server.registerTool("world.critic", {
+    description: "Review a saved campaign build against pinned native captures and an eight-axis art critique. Creates a portable key-zone sheet with matched viewports and local findings. With release=true, copy a deliverable only after technical checks, all key zones and the eight art axes pass.",
+    inputSchema: campaignCriticInput,
+  }, a => response(world.critic(a)));
+  server.registerTool("world.critic_refine", {
+    description: "Rebuild a revised campaign plan against a verified critic review. Preserves seed, map extent, campaign objectives and required encounters. Returns a draft for a new native review.",
+    inputSchema: campaignRefinementInput,
+  }, (a, context) => response(world.refineCampaign(a, context.mcpReq.signal)));
   server.registerTool("world.survey_archive", {
     description: "Read a saved SC2 map into the same tactical survey used for generated maps. Retain the archive hash and evidence for terrain, masks and placements. Optional annotations interpret gameplay without changing the map.",
     inputSchema: archiveSurveyInput,

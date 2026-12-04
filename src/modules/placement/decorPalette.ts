@@ -81,6 +81,14 @@ export class DecorPalette {
   const chosen=variation??0,selected=variants.find(file=>{const n=file.match(/_(\d+)\.m3$/i);return n&&Number(n[1])===chosen;})??(variants.length===1&&chosen===0?variants[0]:undefined);if(!selected)throw new Error('DECOR_VARIATION_OUT_OF_RANGE: '+variants.length);
   return {actor,model,variants,selected};
  }
+ /** Native omni-light actors have no rest mesh. Keep their catalog footprint validation. */
+ async resolveOmniLight(id: string) {
+  const { actor, selected } = await this.resolveAsset(id, 0);
+  if (!/^LightOmni(?:Red|Blue|White|Green|Yellow|Purple|Cyan)(?:Large)?$/.test(actor.id) ||
+      Object.values(fields(actor)).some(field => /footprint/i.test(field.path) && (field.value || field.link || field.attrs.value)))
+   throw Error('DECOR_EXPECTED_NONCOLLIDING_OMNI_LIGHT: ' + id);
+  return { id: actor.id, asset: selected };
+ }
  async resolve(input:z.input<typeof decorMeasureSchema>, measureLight = false):Promise<DecorModel>{
   const a=decorMeasureSchema.parse(input);let selector=a.key??a.id,placement:Vec3=[1,1,1],rotation=a.rotation,variation=a.variation;
   if(a.objectId!==undefined){const raw=await this.measurements.workspace.readRaw('Objects'),o=new PlacementDocument(raw.text).list().find(o=>o.id===a.objectId);if(!o||o.kind!=='ObjectDoodad'||!o.catalogId)throw new Error('DECOR_PLACED_DOODAD_NOT_FOUND');if(selector&&selector!==o.catalogId)throw new Error('DECOR_OBJECT_SELECTOR_CONFLICT');selector=o.catalogId;placement=catalogScale(o.scale);rotation+=Number(o.rotation??0);variation??=o.variation===undefined?undefined:Number(o.variation);}

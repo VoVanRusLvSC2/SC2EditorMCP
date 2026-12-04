@@ -71,6 +71,7 @@ import { assertOperationalCourts, auditMissionArchitecture } from "./missionArch
 import { architectureCameraReview, architectureViewFiles } from "./missionArchitectureViews.js";
 import { emptyMapBootstrap } from "../document/manifest.js";
 import { comparePlansInput, compareWorldPlans } from "./comparePlans.js";
+import { assertCampaignRefinement, campaignCriticInput, campaignRefinementInput, reviewCampaignBuild } from "./campaignCritic.js";
 import { fieldArchiveEvidence, renderMissionFieldSheet, type FieldSheetInput } from "./missionFieldSheet.js";
 import { missionFieldChecklist } from "./missionFieldChecklist.js";
 import { landscapeBrief, resolveLandscapeZones, landscapeStories } from "./landscapeSemantics.js";
@@ -91,9 +92,16 @@ import { placeRegionalBaseScenes } from "./regionalBaseScenes.js";
 import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkings } from "./regionalYards.js";
 import { freightDispatchMission, assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, templeAssaultTriggers, worldTriggers, type TempleAssaultBinding } from "./gameplay.js";
 
+import { describeBaseCliffs } from "./baseCliffs.js";
+
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 const generatorVersion = 200;
-const versionFor = (spec: WorldSpec) => spec.zones.some(zone => zone.facility?.terraces?.some(t => t.cornerCut)) ? 207 :
+const versionFor = (spec: WorldSpec) => spec.architecture?.eastPerimeter ||
+  spec.architecture?.forceGroups?.some(group => group.resourceLine) ? 211 :
+  spec.architecture?.baseCliffs ? 210 :
+  spec.architecture?.localLights ? 209 :
+  spec.architecture?.playerColors ? 208 :
+  spec.zones.some(zone => zone.facility?.terraces?.some(t => t.cornerCut)) ? 207 :
   spec.architecture?.courts ? 206 :
   spec.architecture?.firstLook?.stops.some(stop => stop.scaleTarget) ? 204 :
   spec.siteContours ? 203 : spec.architecture ? 202 : generatorVersion;
@@ -1158,6 +1166,8 @@ export class WorldWorkspace {
       }
       const measurements = new ModelMeasurements(copy, providers.casc);
       const palette = new DecorPalette(browse, measurements, undefined, true);
+      const localLights = spec.architecture?.localLights ?? [];
+      const placedLocalLights: { actor: string; asset: string; x: number; y: number; z: number; purpose: string }[] = [];
       const access = surface.defense?.access;
       const rescueUnits = access?.rescue.map(({ catalogId, position }) => {
         defenseReserved.push({ ...position, radius: 2 });
@@ -1171,6 +1181,26 @@ export class WorldWorkspace {
           pointOnGround,
           traceFacilityFloorJoints(structures, state),
         );
+        const perimeterProps = new Map(await Promise.all([...new Set(structures.eastPerimeter.map(prop => prop.actor))]
+          .map(async id => [id, await palette.resolve({ id, variation: 0, preview: false })] as const)));
+        for (const prop of structures.eastPerimeter) {
+          const actor = perimeterProps.get(prop.actor)!;
+          const { width, depth } = actor.measured.measurement.dimensions;
+          const scale = Math.min(1, 7.5 / Math.max(width, depth));
+          assembled.objects.push({ kind: "Doodad", catalogId: actor.actor.id, position: pointOnGround(prop),
+            rotation: prop.rotation, variation: 0, scale: { x: scale, y: scale, z: scale }, flags: { HeightAbsolute: "1" } });
+          defenseReserved.push({ ...prop, radius: Math.max(1.1, scale * Math.max(width, depth) / 2) });
+        }
+        const nativeLights = new Map(await Promise.all([...new Set(localLights.map(light => light.actor))]
+          .map(async id => [id, await palette.resolveOmniLight(id)] as const)));
+        for (const { actor, at, heightAboveGround, purpose } of localLights) {
+          const light = nativeLights.get(actor)!;
+          const ground = pointOnGround(at);
+          const position = { ...ground, z: ground.z + heightAboveGround };
+          assembled.objects.push({ kind: "Doodad", catalogId: light.id, position,
+            variation: 0, rotation: 0, flags: { HeightAbsolute: "1" } });
+          placedLocalLights.push({ actor: light.id, asset: light.asset, ...position, purpose });
+        }
         if (access) {
           for (const prop of access.props) {
             await palette.resolve({ id: prop.catalogId, variation: 0, preview: false });
@@ -1394,11 +1424,16 @@ export class WorldWorkspace {
       const settings = new SettingsWorkspace(copy);
       const computer = !!spec.districtDrainage || surface.defense && !regionalMission || jungleUnits.some(unit => unit.owner === 2);
       const colors = spec.portLandscape?.garrisons?.colors;
+      const authoredSlots = Math.max(starts.length, ...authoredForces.map(force => force.owner));
+      const architectureColors = spec.architecture?.playerColors ?? [];
+      if (draftLayout && architectureColors.some(({ player }) => player > authoredSlots))
+        throw Error("WORLD_ARCHITECTURE_COLOR_UNKNOWN_PLAYER");
       const operations: SettingsOperation[] = draftLayout ? [
-        { op: "player.slots", count: Math.max(starts.length, ...authoredForces.map(force => force.owner)), disableComputerPlayers: false },
+        { op: "player.slots", count: authoredSlots, disableComputerPlayers: false },
         { op: "starts.register", objectIds: starts },
         ...[...new Set(authoredForces.filter(force => force.owner > starts.length).map(force => force.owner))]
           .map(playerId => ({ op: "player.set" as const, playerId, patch: { control: "Computer" as const, aiName: "Terr" } })),
+        ...architectureColors.map(({ player, color }) => ({ op: "player.set" as const, playerId: player, patch: { color } })),
       ] : colors ? [
         { op: "player.slots", count: 3, disableComputerPlayers: false },
         { op: "starts.register", objectIds: starts },
@@ -1492,7 +1527,7 @@ export class WorldWorkspace {
         const files = new Map(state.sources);
         const keys = new Set([...files.keys(), "t3Water", "Base.SC2Data/GameData/WaterData.xml", "CellAttribute_Pnp",
           "CellAttribute_Pcl", "CellAttribute_Pwd", "t3TextureMasks", "t3SyncTextureInfo", "Objects"]);
-        const revalidateArchive = !!(courts.length || spec.architecture?.firstLook?.stops.some(stop => stop.scaleTarget));
+        const revalidateArchive = Boolean(architecture);
         await Promise.all([...keys].map(async file => {
           let bytes;
           try { bytes = await fs.readFile(path.join(dir, file)); }
@@ -1570,23 +1605,26 @@ export class WorldWorkspace {
           ] };
         const field = path.join(attempt, "Architecture-Field.png");
         const fieldData = path.join(attempt, "Architecture-Field.json");
+        const baseCliffs = spec.architecture?.baseCliffs ? path.join(attempt, "Base-Cliffs.json") : undefined;
+        if (baseCliffs) await fs.writeFile(baseCliffs, JSON.stringify(
+          describeBaseCliffs(spec, layout, structures, auditState, revision, survey.placements), null, 2));
         await Promise.all([
           renderMissionFieldSheet(fieldInput).then(bytes => fs.writeFile(field, bytes)),
           fs.writeFile(fieldData, JSON.stringify({ archiveSha256: revision, evidence, annotations, traces,
             cameraReview, cards: fieldInput.cards, checklist: missionFieldChecklist }, null, 2)),
         ]);
         return { ...Object.fromEntries(Object.entries(result).map(([id, file]) => [id, this.key(file)])), atlas,
-          field: this.key(field), fieldData: this.key(fieldData) };
+          field: this.key(field), fieldData: this.key(fieldData), ...(baseCliffs && { baseCliffs: this.key(baseCliffs) }) };
       })();
       finishStage("revalidate");
       const receipt = {
         planId,
         revision,
         ...(scope !== "full" ? { scope } : {}),
-        ...(draftLayout ? { authoredForces } : {}),
+        ...(draftLayout ? { authoredForces, ...(architectureColors.length && { playerColors: architectureColors }) } : {}),
         landscapeStories: await landscapeStories(spec),
         archive: this.key(archive),
-        ...(architectureOutput ? { architecture: architectureOutput } : {}),
+        ...(architectureOutput ? { architecture: architectureOutput, campaignReview: { status: "draft", tool: "world.critic" } } : {}),
         ...(surface.valhallaFloorObjects.length ? { valhallaFloorObjects: surface.valhallaFloorObjects } : {}),
         ...(finished && !architecture ? {landscapeAtlas:finished.atlas} : {}),
         ...(districtVerification ? {districtVerification} : {}),
@@ -1683,6 +1721,11 @@ export class WorldWorkspace {
         ...(decoration.roadsideDecor.length ? { roadsideDecor: decoration.roadsideDecor } : {}),
         ...(surface.regionalBaseContours.length ? { regionalBaseContours: surface.regionalBaseContours } : {}),
         textureBanks: surface.textureBanks,
+        ...(placedLocalLights.length ? { localLights: placedLocalLights } : {}),
+        ...(structures.eastPerimeter.length ? { eastPerimeter: structures.eastPerimeter } : {}),
+        ...(spec.architecture?.forceGroups?.some(group => group.resourceLine) ? { resourceLines:
+          spec.architecture.forceGroups.filter(group => group.resourceLine).map(group => ({ site: group.site, group: group.id,
+            deposits: authoredForces.filter(force => force.group === group.id).map(({ x, y, catalogId }) => ({ x, y, catalogId })) })) } : {}),
         ...(lighting ? { terrainLighting: { preset: lighting.id, parent: lighting.parent,
           ...(depthFog ? { depthFog } : {}) } } : {}),
         ...(outposts.length ? { outposts } : {}),
@@ -1945,6 +1988,32 @@ export class WorldWorkspace {
     }
     throw Error("WORLD_REVISION_NOT_FOUND");
   }
+  async critic(input: z.output<typeof campaignCriticInput>) {
+    const build = await this.verify(input.planId, input.revision);
+    return reviewCampaignBuild(this.workspace, input, build, file => this.key(file));
+  }
+
+  async refineCampaign(input: z.output<typeof campaignRefinementInput>, signal?: AbortSignal) {
+    const baseline = await this.critic({ ...input.review, release: false });
+    if (baseline.status !== "revise") throw Error("WORLD_CRITIC_REFINEMENT_REQUIRES_FINDINGS");
+    if (input.candidatePlanId === input.review.planId) throw Error("WORLD_CRITIC_REFINEMENT_REQUIRES_NEW_PLAN");
+    const [source, candidate, original] = await Promise.all([
+      this.verify(input.review.planId, input.review.revision),
+      this.planSpec(input.candidatePlanId),
+      this.planSpec(input.review.planId),
+    ]);
+    assertCampaignRefinement(original, candidate);
+    const built = await this.build(input.candidatePlanId, "terrain", signal, source.scope ?? "full");
+    return { status: "needs_review", planId: input.candidatePlanId, revision: built.revision,
+      draftArchive: built.archive, baselineReview: baseline.report, repairs: baseline.repairs };
+  }
+
+  private async planSpec(planId: string) {
+    const payload = await fs.readFile(path.join(this.root(), planId, "plan.json"), "utf8");
+    if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
+    return resolveWorldSpec(JSON.parse(payload).spec);
+  }
+
   async prepareLayoutProbe(source: string, revision: string) {
     const root = path.join(this.root(), "layout-probes");
     await fs.mkdir(root, { recursive: true });

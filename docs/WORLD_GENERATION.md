@@ -1850,3 +1850,71 @@ verge cannot fit the ruin, it searches the junction's connected approaches.
 It samples connected dry ground and keeps the central lanes clear of placed props.
 
 The three modes provide starting rules for further editing in the Editor or through the trigger tools. Width and height are multiples of eight from 64 to 256. Plans and build attempts are stored under `.sc2mcp-output/world` inside the configured workspace.
+
+For authored campaign layouts, `architecture.playerColors` sets the player colors
+in the packed map. Each entry supplies `player` and the editor `color` ID.
+Compare the packed settings and the native render after assigning a palette.
+
+`architecture.localLights` places stock omnidirectional light doodads beside the
+equipment they illuminate. Each entry supplies `actor`, `at` in map cells,
+`heightAboveGround` and `purpose`. The generator resolves the actor and model in
+the map dependencies and records their resolved asset and position in the build
+receipt. Use the native viewport to check the light on the intended surface.
+
+
+### Terran base cliffs
+
+In campaign layouts, `architecture.baseCliffs` enables native elevated bases for
+Terran headquarters in the authored force roster. The generator reuses a usable
+terrace when it already holds the headquarters or creates a native tier and an
+approach-facing ramp. Set the default native cliff ID with `baseCliffs.cliff`.
+A `sites` entry can specify bounds, an outline, and ramp mouths for a complex
+base. A `flat` entry records why a headquarters belongs on the lower ground.
+
+The packed build writes `Base-Cliffs.json`, with the reasons for raising or
+keeping bases low, the actual tier under each headquarters, all authored
+terraces and landscape contours, and counts by native cliff and ramp type.
+The material, relief and route checks run before equipment placement.
+When the route enters a raised yard at its rim, `scaleTarget.garrison.center`
+can put the concentric garrison check inside the courtyard. The assault
+spacing check continues to use the route's site center.
+
+
+### Industrial perimeter and mineral lines
+
+`architecture.eastPerimeter` reserves blocks beyond the playable boundary. Each
+section specifies a longitudinal range, its zone and an equipment kit for
+loading, power or maintenance. The generator stamps rock and engineered tiers,
+paints the attached service lane, and later fits equipment and reserves its
+footprint against ambient decoration. The build receipt records each placement.
+
+Set `resourceLine: true` on an authored neutral economy group. The planner fits
+an evenly spaced mineral arc after fixed buildings and before flexible squads.
+It checks a worker approach for each deposit, keeps the arc and its gas on one
+height tier, and puts gas at the ends. It prefers the headquarters tier when that
+tier can hold the entire layout. Prefab coordinates and the campaign seed remain
+unchanged when the fitter searches alternate arc orientations internally.
+
+## Campaign critique and release
+
+`world.build` produces a draft campaign archive. `world.critic` verifies its
+revision, packed architecture audit and source images. Supply a pinned reference
+archive and matched editor captures. Use a whole-map export with units and decor
+for circulation and map edges. Use the same camera optics for surface materials,
+functional props, lighting and environmental storytelling. Record a concrete
+observation for each of the eight rubric axes. A rework decision carries the
+repair and the frame IDs that support it. Image measurements describe contrast
+and edges and are kept as diagnostics. Each matched viewport also gets its own
+entry in `Key-Zones.html`, with the original on the left and the generated map
+on the right. Supply `keyZones` with a `frame` ID, separate `reference` and
+`candidate` observations, a `verdict`, and a specific `change` for `rework`.
+The embedded comparisons are copied from the verified native frames. Release
+requires a finding for every matched viewport; local rework holds the release.
+
+
+Use `world.critic_refine` to build the revised `world.plan` against a review that
+returned `revise`. The build preserves the seed, playable extent, starting zones,
+objective, phase fronts, assault order and required movement profiles. Rerender
+the edited scenes with the same camera settings and review the new hash. Request
+`release: true` from `world.critic` after the technical checks and visual review
+pass. The operation copies the accepted archive into the review directory.

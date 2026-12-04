@@ -35,7 +35,10 @@ export function auditBaseScale(spec: WorldSpec, layout: WorldLayout, structures:
     const target = stop.scaleTarget;
     if (!target) continue;
     const contour = structures.contours.find(item => item.id === stop.footprint)!;
-    const measured = measureBaseScale(contour.points, center, units.filter(unit => unit.owner === target.garrison.owner));
+    const garrisonCenter = target.garrison.center ?? center;
+    if (areaDistance(contour.area, garrisonCenter) < 0 && target.garrison.center)
+      throw Error("WORLD_GARRISON_CENTER_OUTSIDE_YARD: " + stop.site);
+    const measured = measureBaseScale(contour.points, garrisonCenter, units.filter(unit => unit.owner === target.garrison.owner));
     const range = target.previousAssaultDistance;
     const checks = {
       area: measured.area >= target.minimumArea,
@@ -46,7 +49,7 @@ export function auditBaseScale(spec: WorldSpec, layout: WorldLayout, structures:
       within20: measured.within20 >= target.garrison.within20,
       ...(range && { previousAssaultDistance: distance !== undefined && distance >= range[0] && distance <= range[1] }),
     };
-    result.push({ site: stop.site, title: stop.title, center, target,
+    result.push({ site: stop.site, title: stop.title, center, garrisonCenter, target,
       measured: { ...measured, previousAssaultDistance: distance }, checks });
   }
   const failures = result.flatMap(base => Object.entries(base.checks).filter(([, passed]) => !passed)

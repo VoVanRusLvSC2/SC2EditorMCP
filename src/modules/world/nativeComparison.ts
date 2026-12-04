@@ -17,7 +17,8 @@ export const nativeComparisonInput = z.array(z.object({
   .refine(rows => new Set(rows.map(row => row.id.toLowerCase())).size === rows.length);
 
 const cameraFields = ["pitch", "yaw", "roll", "distance", "fov"] as const;
-const camera = z.object({ pitch: z.number(), yaw: z.number(), roll: z.number(), distance: z.number(), fov: z.number() });
+const camera = z.object({ pitch: z.number(), yaw: z.number(), roll: z.number(), distance: z.number(), fov: z.number(),
+  target: z.object({ x: z.number(), y: z.number(), z: z.number() }).optional() });
 const receiptSchema = z.object({
   sourceSha256: z.string().regex(/^[a-f0-9]{64}$/),
   sourceUnchanged: z.literal(true),

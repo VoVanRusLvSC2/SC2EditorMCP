@@ -1,9 +1,12 @@
 import { z } from "zod";
 import type { Point2 } from "../terrain/types.js";
 import type { WorldSpec } from "./plan.js";
+import { baseCliffPolicy } from "./baseCliffs.js";
+import { eastPerimeter } from "./eastPerimeter.js";
 
 const key = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 const text = z.string().trim().min(1).max(300);
+
 const point = z.object({ x: z.number().min(0).max(256), y: z.number().min(0).max(256) }).strict();
 const area = point.extend({ radius: z.number().min(1).max(24) }).strict();
 const role = z.enum(["main", "bypass", "return", "reward", "reinforcement", "service"]);
@@ -46,6 +49,7 @@ const baseScaleTarget = z.object({
   minimumHeight: z.number().positive(),
   previousAssaultDistance: z.tuple([z.number().positive(), z.number().positive()]).optional(),
   garrison: z.object({
+    center: point.optional(),
     owner: z.number().int().min(1).max(15),
     within6: z.number().int().min(0),
     within10: z.number().int().min(0),
@@ -82,6 +86,7 @@ export const missionArchitectureSchema = z.object({
     space: key.optional(),
     station: key.optional(),
     buildingGap: z.number().min(0).max(4).optional(),
+    resourceLine: z.literal(true).optional(),
     role: z.enum(["garrison", "checkpoint", "reserve", "economy"]),
     members: z.array(z.object({
       catalogId: key,
@@ -92,7 +97,21 @@ export const missionArchitectureSchema = z.object({
       facingDegrees: z.number().min(0).lt(360).optional(),
     }).strict().refine(member => !member.plots || (member.stationary && member.plots.length === member.count),
       "Provide one plot per stationary member")).min(1).max(12),
-  }).strict()).min(1).max(48).optional(),
+  }).strict().refine(group => !group.resourceLine || (group.owner === 0 && group.role === "economy" &&
+    group.members.some(member => /^(?:Rich)?MineralField/.test(member.catalogId)) &&
+    group.members.every(member => member.stationary && !member.plots && /^(?:(?:Rich)?MineralField|.*Geyser)/.test(member.catalogId))),
+  "Resource lines require unanchored neutral minerals and optional gas")).min(1).max(48).optional(),
+  baseCliffs: baseCliffPolicy.optional(),
+  eastPerimeter: eastPerimeter.optional(),
+  localLights: z.array(z.object({
+    actor: z.string().regex(/^LightOmni(?:Red|Blue|White|Green|Yellow|Purple|Cyan)(?:Large)?$/),
+    at: point,
+    heightAboveGround: z.number().min(0).max(8).default(0),
+    purpose: text,
+  }).strict()).min(1).max(40).optional(),
+  playerColors: z.array(z.object({ player: z.number().int().min(1).max(15),
+    color: z.number().int().min(1).max(15) }).strict()).min(1).max(15)
+    .refine(rows => new Set(rows.map(row => row.player)).size === rows.length, "Duplicate player color").optional(),
   courts: z.array(courtSchema).min(1).max(16).optional(),
   scenes: z.array(plannedScene).min(1).max(12).optional(),
   actorJourney: z.object({ journey: key, title: z.string().trim().min(1).max(64),
@@ -159,6 +178,10 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
     if (site.view) { playable(site.view.from); playable(site.view.target); }
     if (site.encounter) { playable(site.encounter.entry); playable(site.encounter.retreat); }
     if (site.economy) { playable(site.economy.from); playable(site.economy.to); }
+  }
+  for (const { at } of brief.localLights ?? []) {
+    if (at.x < 0 || at.x >= spec.width || at.y < 0 || at.y >= spec.height)
+      throw Error("WORLD_LOCAL_LIGHT_OUTSIDE_MAP: " + at.x + "," + at.y);
   }
   for (const phase of brief.phases) known(phase.front);
   const scenes = brief.scenes?.map(scene => {
@@ -300,6 +323,7 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
     let hasPreviousAssault = false;
     for (const stop of brief.firstLook.stops) {
       known(stop.site);
+      if (stop.scaleTarget?.garrison.center) playable(stop.scaleTarget.garrison.center);
       if (stop.footprint && !spec.siteContours?.some(contour => contour.id === stop.footprint && contour.zone === stop.site))
         throw Error("WORLD_ARCHITECTURE_UNKNOWN_OVERVIEW_FOOTPRINT: " + stop.footprint);
       if (stop.scaleTarget && (!stop.footprint || (stop.kind !== "base" && stop.kind !== "assault") ||

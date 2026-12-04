@@ -34,6 +34,7 @@ import {
   terraceFace,
 } from "./facility.js";
 
+import { planEastPerimeter } from "./eastPerimeter.js";
 import { planTarsonisQuarters, tarsonisRunoffPools } from "./tarsonisDressing.js";
 
 const riverHeight = 3.2;
@@ -55,7 +56,8 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
     }
     return [{ ...deck, zone: zone.id, bank: zone.bank, center, heading, material, actors, count, area, floor }];
   }));
-  const contours = (spec.siteContours ?? []).map(contour => {
+  const eastPerimeter = planEastPerimeter(spec);
+  const contours = [...(spec.siteContours ?? []), ...eastPerimeter.contours].map(contour => {
     const zone = layout.zones.find(zone => zone.id === contour.zone);
     const area = { type: "polygon" as const, points: contour.points };
     if (!zone || contour.points.some(p => p.x > spec.width - 4 || p.y > spec.height - 4))
@@ -485,6 +487,7 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
     landmarks,
     ...(spec.missionPack ? { measuredFacings: spec.missionPack.facings } : {}),
     edges,
+    eastPerimeter: eastPerimeter.equipment,
     facility,
     contours,
     workDecks,
