@@ -5,6 +5,7 @@ import { missionArchitectureSchema, resolveArchitecture } from "../modules/world
 import { auditMissionArchitecture } from "../modules/world/missionArchitectureAudit.js";
 import { resolveWorldSpec } from "../modules/world/plan.js";
 import sharp from "sharp";
+import { decorDensityCells } from "../modules/world/missionFieldSheet.js";
 import { regionContours, spatialTriggerIndex } from "../modules/world/missionTriggerSheet.js";
 
 const start = { x: 16, y: 32 }, goal = { x: 48, y: 32 };
@@ -81,4 +82,17 @@ test("region plans preserve native rectangle, diamond, cutout and unrecognized g
   assert.equal(filled(30, 30), false);
   assert.equal(filled(70, 30), true);
   assert.equal(filled(59, 25), false);
+});
+
+test("decor coverage counts placed props once and clips the final five-cell bin", () => {
+  const prop = { kind: "Doodad", id: "Crate", x: 5, y: 7 } as const;
+  const cells = decorDensityCells({ width: 7, height: 9, placements: [
+    prop, { ...prop, x: 6.9 }, { ...prop, x: 4.9 }, { ...prop, x: 7 },
+    { ...prop, x: -1 }, { ...prop, y: 9 }, { ...prop, id: "PathingBlocker2x2" },
+    { ...prop, kind: "TerrainObject" }, { ...prop, kind: "Unit" },
+  ] });
+  assert.deepEqual(cells, [
+    { x: 5, y: 5, width: 2, height: 4, count: 2 },
+    { x: 0, y: 5, width: 5, height: 4, count: 1 },
+  ]);
 });

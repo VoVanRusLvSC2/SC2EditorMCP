@@ -67,10 +67,29 @@ const wrap = (value: string, width: number): string[] => value.trim().split(/\s+
   return lines;
 }, []);
 const background = "#101c1b";
+const densityOpacity = [.22, .39, .60];
+const densityColor = "#b39ce8";
+
+function visibleDecor(p: FieldSurvey["placements"][number]) {
+  return p.kind === "Doodad" && !/PathingBlocker|LOSBlocker|NoFlyZone/i.test(p.id);
+}
+export function decorDensityCells(survey: Pick<FieldSurvey, "width" | "height" | "placements">) {
+  const columns = Math.ceil(survey.width / 5);
+  const counts = new Map<number, number>();
+  for (const p of survey.placements) {
+    if (!visibleDecor(p) || !(p.x >= 0 && p.x < survey.width && p.y >= 0 && p.y < survey.height)) continue;
+    const index = Math.floor(p.y / 5) * columns + Math.floor(p.x / 5);
+    counts.set(index, (counts.get(index) ?? 0) + 1);
+  }
+  return Array.from(counts, ([index, count]) => {
+    const x = (index % columns) * 5, y = Math.floor(index / columns) * 5;
+    return { x, y, width: Math.min(5, survey.width - x), height: Math.min(5, survey.height - y), count };
+  });
+}
 // Draw placements at their saved positions. The six-cell margin belongs to the drawing only.
 function surfaceContext(survey: FieldSurvey) {
   const surfaces = survey.placements.filter(p => p.kind === "TerrainObject");
-  const props = survey.placements.filter(p => p.kind === "Doodad" && !/PathingBlocker/i.test(p.id));
+  const props = survey.placements.filter(visibleDecor);
   return surfaces.map(surface => {
     const [l,b,r,t] = surface.extent ?? [surface.x,surface.y,surface.x,surface.y];
     return { surface, bounds: [l-6,b-6,r+6,t+6] as const, props: props.filter(p =>
@@ -124,6 +143,10 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
     <path d="M44 130H1395" stroke="#3b5653"/>
     <image href="data:image/png;base64,${image.toString("base64")}" x="${left}" y="${top}" width="${mapW}" height="${mapH}" preserveAspectRatio="none"/>
     <g clip-path="url(#grid)">`);
+  for (const cell of decorDensityCells(survey)) {
+    const opacity = densityOpacity[cell.count >= 6 ? 2 : cell.count >= 3 ? 1 : 0];
+    svg.push(`<rect x="${x(cell.x)}" y="${y(cell.y + cell.height)}" width="${cell.width * sx}" height="${cell.height * sx}" fill="${densityColor}" opacity="${opacity}"/>`);
+  }
   if (playable) svg.push(`<rect x="${x(playable.left)}" y="${y(playable.top)}" width="${(playable.right - playable.left) * sx}"
     height="${(playable.top - playable.bottom) * sx}" stroke="#b3d6c6" stroke-dasharray="6 4" fill="none" opacity=".8"/>`);
   for (let tx = 0; tx <= width; tx += 10) line([[tx, 0], [tx, height]], "#aeccbb", .45, 'opacity=".34"');
@@ -251,6 +274,12 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
     svg.push(decorSymbol(px,decorY-5,name,2));
     text(i===1 ? "Оборудование и ограждения" : name,px+20,decorY,17);
   }
-  return sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${decorY+25}"
+  text("Декор в ячейке 5×5", 44, decorY + 35, 18, "#e9efd9", true);
+  for (const [i, label] of ["1–2 объекта", "3–5 объектов", "6 и больше"].entries()) {
+    const px = 280 + i * 225;
+    svg.push(`<rect x="${px}" y="${decorY+20}" width="22" height="17" fill="${densityColor}" opacity="${densityOpacity[i]}"/>`);
+    text(label, px + 31, decorY + 35);
+  }
+  return sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${decorY+59}"
     font-family="Segoe UI, DejaVu Sans, sans-serif">${svg.join("")}</svg>`)).png().toBuffer();
 }

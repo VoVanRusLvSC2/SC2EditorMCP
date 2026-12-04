@@ -160,11 +160,21 @@ export function eventPresentation(event: SpatialEvent) {
   if (event.role === "start" || /\bone[- ]shot\b|однократно|один удар|разов[ыо]/i.test(event.effect)) return "once";
   return "gameplay";
 }
-function eventBadge(kind: keyof typeof eventStyles, x: number, y: number) {
-  const attrs = `fill="${rgb}" stroke="${eventStyles[kind].color}" stroke-width="2.8"`;
-  if (kind === "once") return `<path d="M${x} ${y-15}l15 15-15 15-15-15Z" ${attrs}/>`;
-  if (kind === "cinematic") return `<rect x="${x-15}" y="${y-10}" width="30" height="20" rx="3" ${attrs}/>`;
-  return `<circle cx="${x}" cy="${y}" r="12" ${attrs}/>`;
+const eventRoles: Record<Role, { name: string; outline: string }> = {
+  start: { name: "Старт", outline: "M-22 16V-6L0-21 22-6V16Z" },
+  reward: { name: "Награда", outline: "M-20-15H20L24-7 19 17H-19L-24-7Z" },
+  spawn: { name: "Появление", outline: "M0-23L24-3V17H-24V-3Z" },
+  attack: { name: "Атака", outline: "M-21-17H21V5L0 22-21 5Z" },
+  nuke: { name: "Удар", outline: "M0-24L8-16 21-18 20-6 28 1 18 9 18 20 5 17-3 24-10 15-23 16-20 4-28-3-17-10-17-21-6-16Z" },
+  camera: { name: "Камера", outline: "M-23-15H14V-8L24-14V14L14 8V15H-23Z" },
+  vision: { name: "Обзор", outline: "M-26 0Q0-34 26 0Q0 34-26 0Z" },
+  objective: { name: "Цель", outline: "M0-22L26 0 0 22-26 0Z" },
+  reference: { name: "Привязка", outline: "M0-19a19 19 0 1 1 0 38a19 19 0 1 1 0-38Z" },
+};
+function eventBadge(event: SpatialEvent, x: number, y: number) {
+  const color = eventStyles[eventPresentation(event)].color;
+  return `<g transform="translate(${x} ${y})"><path d="${eventRoles[event.role].outline}" fill="#101b21" stroke="${color}" stroke-width="3"/>
+    <text text-anchor="middle" y="7" fill="#ffffff" font-size="${event.id.length > 2 ? 15 : 21}" font-weight="700">${escape(event.id)}</text></g>`;
 }
 export interface TriggerSheetInput {
   survey: Parameters<typeof architectureBackdrop>[0] & { name: string };
@@ -192,7 +202,7 @@ export async function renderTriggerSpatialSheet({ survey, index, subtitle, event
   const mapW = width * scale, mapH = height * scale;
   const anchor = new Map(index.anchors.map(a => [a.key, a]));
   const output: string[] = [];
-  const referenced = new Set(events.flatMap(event => event.refs));
+  const referenced = new Set(events.flatMap(event => [...event.refs, ...(event.links ?? []).flatMap(link => [link.from, link.to])]));
   const label = (n: string, px: number, py: number, size = 17, color = "#c8dae0", bold = false) => output.push(
     `<text x="${px}" y="${py}" fill="${color}" font-size="${size}" font-weight="${bold ? 700 : 400}">${escape(n)}</text>`);
   const circle = ([a, b]: XY, radius: number, fill: string, extra = "") => output.push(
@@ -208,9 +218,8 @@ export async function renderTriggerSpatialSheet({ survey, index, subtitle, event
     height="${(playable.top - playable.bottom) * scale}" stroke="#8bb4ac" stroke-dasharray="6 4" fill="none" opacity=".74"/>`);
   for (let tx = 0; tx <= width; tx += 10) line([tx, 0], [tx, height], "#89a3a2", 'opacity=".25" stroke-width=".6"');
   for (let ty = 0; ty <= height; ty += 10) line([0, ty], [width, ty], "#89a3a2", 'opacity=".25" stroke-width=".6"');
-  for (const region of index.anchors.filter(a => a.shapes)) {
-    const active = referenced.has(region.key);
-    output.push(regionContours(region, x, y, scale, active ? 1.8 : .9, active ? .12 : 0));
+  for (const region of index.anchors.filter(a => a.shapes && referenced.has(a.key))) {
+    output.push(`<g opacity=".42">${regionContours(region, x, y, scale, 1.25, .06)}</g>`);
   }
   for (const event of events) for (const link of event.links ?? []) {
     const from = anchor.get(link.from)?.at, to = anchor.get(link.to)?.at;
@@ -225,7 +234,7 @@ export async function renderTriggerSpatialSheet({ survey, index, subtitle, event
   }
   for (const { key: id, at } of index.anchors) {
     if (!at || id.startsWith("region:")) continue;
-    if (id.startsWith("unit:") && !referenced.has(id)) continue;
+    if (!referenced.has(id)) continue;
     if (id.startsWith("camera:")) output.push(`<rect x="${x(at[0]) - 4.5}" y="${y(at[1]) - 4.5}" width="9" height="9"
       fill="${spatialStyles.camera.color}" stroke="#101b21" stroke-width="1.3"/>`);
     else circle(at, referenced.has(id) ? 4 : 2.8,
@@ -238,17 +247,17 @@ export async function renderTriggerSpatialSheet({ survey, index, subtitle, event
     if (!at) continue;
     // Badges are fixed-size on every map. Reserve their clearance in image pixels.
     const pts: XY[] = [];
-    for (const radius of [27,48,70,94,120]) for (let i=0;i<8;i++) {
+    for (const radius of [36,60,88,120,155]) for (let i=0;i<8;i++) {
       const angle=(i+.5)*Math.PI/4;
       pts.push([at[0]+radius*Math.cos(angle)/scale,at[1]+radius*Math.sin(angle)/scale]);
     }
-    const spot = pts.find(([px,py]) => Math.min(px,py,width-px,height-py)*scale>=18 &&
-      labels.every(([a,b]) => Math.hypot(a-px,b-py)*scale>=35)) ?? at;
+    const spot = pts.find(([px,py]) => Math.min(px,py,width-px,height-py)*scale>=29 &&
+      labels.every(([a,b]) => Math.hypot(a-px,b-py)*scale>=59)) ?? at;
     labels.push(spot);
     const kind = eventPresentation(event), color = eventStyles[kind].color;
     line(at, spot, color, 'stroke-width="1.8"');
-    badges.push(eventBadge(kind, x(spot[0]), y(spot[1])),
-      `<text x="${x(spot[0])}" y="${y(spot[1])+4.5}" text-anchor="middle" fill="${color}" font-size="13" font-weight="700">${escape(event.id)}</text>`);
+    circle(at, 3.2, color, 'stroke="#101b21" stroke-width="1"');
+    badges.push(eventBadge(event, x(spot[0]), y(spot[1])));
   }
   output.push(...badges,"</g>");
   label(survey.name, 44, 58, 42, "#edf5f5", true);
@@ -258,13 +267,19 @@ export async function renderTriggerSpatialSheet({ survey, index, subtitle, event
   let row = 153;
   for (const event of events) {
     const kind = eventPresentation(event);
-    output.push(eventBadge(kind, 831, row+8));
-    label(event.id, 831-event.id.length*3.8, row+13, 13, eventStyles[kind].color, true);
-    label(event.title, 855, row+15, 21, eventStyles[kind].color, true);
-    row += 40;
-    for (const piece of lines(event.condition + " → " + event.effect)) {
-      label(piece,815,row,17.5);
-      row += 22;
+    output.push(eventBadge(event, 838, row + 12));
+    label(eventRoles[event.role].name, 875, row + 1, 15, "#a9bec3", true);
+    for (const piece of lines(event.title)) {
+      label(piece, 875, row + 26, 21, eventStyles[kind].color, true);
+      row += 25;
+    }
+    row += 22;
+    for (const [prefix, value] of [["Когда", event.condition], ["Итог", event.effect]]) {
+      label(prefix, 815, row, 16, "#9eb8bf", true);
+      for (const piece of lines(value)) {
+        label(piece, 877, row, 16.5);
+        row += 22;
+      }
     }
     const names = event.refs.slice(0,10).map(p=>p.replace("region:","R").replace("camera:","C").replace("point:","P").replace("unit:","U"));
     if (names.length) {
@@ -278,7 +293,7 @@ export async function renderTriggerSpatialSheet({ survey, index, subtitle, event
   label(evidenceNote,44,summary+28,18,"#b7cfd5",true);
   for (const [i, k] of (["once","cinematic","gameplay"] as const).entries()) {
     const px = 622 + i * 244;
-    output.push(eventBadge(k, px, summary+52));
+    output.push(`<rect x="${px-10}" y="${summary+43}" width="18" height="18" rx="4" fill="${eventStyles[k].color}"/>`);
     label(eventStyles[k].title, px+24, summary+58, 18, eventStyles[k].color,true);
   }
   for (const [i, style] of [spatialStyles.point, spatialStyles.region, spatialStyles.camera].entries())

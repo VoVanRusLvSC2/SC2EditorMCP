@@ -269,9 +269,9 @@ export function atlasLayers(survey: Survey, atlas: ArchitectureAtlas) {
     const [x,y] = route.at;
     return `<g data-route="${route.id}" fill="none" stroke-linecap="round" stroke-linejoin="round">
       ${route.width ? `<polyline points="${d}" stroke="#98e1e9" stroke-width="${route.width}" opacity=".28"/>` : ""}
-      <polyline points="${d}" stroke="#101c1b" stroke-width="1.03"/>
-      <polyline points="${d}" stroke="#bceff2" stroke-width=".46"${route.width ? "" : ' stroke-dasharray="1 .6"'}/>
-      ${label(route.id, x, y, "#e0f9ff")}</g>`;
+      <polyline points="${d}" stroke="#101c1b" stroke-width="1.65"/>
+      <polyline points="${d}" stroke="#ffe3a2" stroke-width=".83"${route.width ? "" : ' stroke-dasharray="1.85 .8"'}/>
+      ${label(route.id, x, y, "#fff4d4")}</g>`;
   }).join("");
   const units = atlas.occupants.map(p => {
     const line = `fill="${colorOf(p.owner)}" stroke="#0c1415" stroke-width=".22"`;

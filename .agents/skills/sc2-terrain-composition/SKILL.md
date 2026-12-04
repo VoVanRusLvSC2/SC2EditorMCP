@@ -55,3 +55,26 @@ A structural report does not prove a closed cliff seam or native model visibilit
 Retain failed previews as failures and identify the area still needing review.
 Use the [shared regression review](../../../docs/AUTHORING_PROTOCOL.md#regression-review-before-delivery)
 for changed scope; do not replay accepted terrain tests solely to renew a label.
+
+## From a campaign reference to an original plan
+
+Before building a comparison map, hand the generator a reproducible proposal:
+
+- Identify the player's first decision, an optional reward or risk, where the routes
+  rejoin, and what opens the final approach. Give each route endpoints and purpose.
+  Use an original layout. Specify intended clearance for infantry and vehicles.
+  Keep surveyed axes of unknown width distinct from measured or planned widths.
+- For each playable yard, tie a surface to its use, a landmark to the approach
+  where it first becomes visible, and one cluster of secondary props to the work
+  done there. Reserve unloading, mining, turning and ramp space before dressing.
+  Record boundary treatment and sightlines from the ordinary gameplay camera.
+- Use the concept sheet for the player's decisions, intermediate sheets for
+  elevations and circulation, and technical sheets for material masks, decor
+  density, occupied footprints and script bindings. Give each scene a location,
+  activation condition, outcome and evidence status. Keep planned scenes explicit.
+- Produce a versioned WorldSpec and run `world.plan` on its recorded seed. Trace
+  the playable route against the resulting zones and connections. Render the
+  concept before authorizing a build. After a requested build, compare native
+  overview and gameplay-scale views at matched camera/light settings and try
+  the main and optional routes with the intended units. Record concrete failures
+  by location; a passing plan or a doodad count cannot certify artistic parity.
