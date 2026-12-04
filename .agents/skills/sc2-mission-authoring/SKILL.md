@@ -38,6 +38,15 @@ only when their subsystem is being authored.
    A recurring generated defect needs a reusable writer/recipe or authoring-rule
    correction; patching one archive alone does not establish a generator fix.
 
+Before building the trigger graph, author planned scenes in
+`architecture.scenes` with their phase, site, condition and outcome. For a
+lead actor, bind the numbered objectives to `architecture.actorJourney`.
+The generated scenario sheet shows these scenes as design until their
+archive bindings or game observations are established. For isolated service
+lane tests use `world.verify game=true court=<id>` on a saved revision.
+Choose a fixture owner that separates movement from combat and inspect the
+receipt for both the authored archive and the private test artifact.
+
 For a new hero, start with the project's `SC2-models.json` if supplied and
 shortlist three to five models by role, weapon, silhouette and ability theme.
 Check each candidate against the map's actual dependencies, including inherited

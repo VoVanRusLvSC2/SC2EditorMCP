@@ -8,9 +8,14 @@ import { renderTriggerScheme, triggerSchemeInput, plannedTriggerSchemeInput } fr
 import { missionFieldChecklist } from "./missionFieldChecklist.js";
 import { architectureMaterialLegend } from "./architectureSurface.js";
 import { areaDistance } from "../terrain/geometry.js";
+import { measureBaseScale } from "./baseScale.js";
+import { surveyWorldArchive } from "./archiveSurvey.js";
+import { objectCategory } from "./architectureGrid.js";
+import { inspectNativeFrame, nativeComparisonInput, nativeFramePair } from "./nativeComparison.js";
 
-const side = triggerSchemeInput.extend({ survey: z.string().min(1).max(512) });
-export const comparePlansInput = z.object({ reference: side, candidate: z.union([side, plannedTriggerSchemeInput]) }).strict();
+const side = triggerSchemeInput;
+export const comparePlansInput = z.object({ reference: side, candidate: z.union([side, plannedTriggerSchemeInput]),
+  nativeFrames: nativeComparisonInput.optional() }).strict();
 type Side = z.output<typeof comparePlansInput>["candidate"];
 const esc = (s: string) =>
   s.replace(
@@ -31,11 +36,13 @@ const specs = [
 ] as const;
 
 async function loadSurvey(workspace: Workspace, input: Side) {
-  const file = workspace.resolveUserPath(input.survey);
+  const surveyPath = input.survey ?? ("archive" in input ? (await surveyWorldArchive(workspace, input)).survey : undefined);
+  if (!surveyPath) throw Error("WORLD_TACTICAL_SURVEY_REQUIRED");
+  const file = workspace.resolveUserPath(surveyPath);
   if ((await fs.stat(file)).size > 8 * 1024 * 1024) throw Error("WORLD_TACTICAL_SURVEY_TOO_LARGE");
   const source = await fs.readFile(file);
   const survey = parseTacticalSurvey(source);
-  return {file,source,survey};
+  return {file,source,survey,surveyPath};
 }
 
 function materialShares(survey: Awaited<ReturnType<typeof loadSurvey>>["survey"]) {
@@ -76,17 +83,32 @@ export function encounterConcentrations(left: ConcentrationSurvey, right: Concen
     const assaults = stops.filter(stop => stop.kind === "assault");
     return [bases, assaults].map((group, role) => group.map(({ title, at, outline, outlineEvidence }, index) => {
       const previous = role === 1 ? group[index - 1]?.at : undefined;
-      const xs = outline?.map(p => p[0]), ys = outline?.map(p => p[1]);
+      const scale = outline && measureBaseScale(outline.map(([x, y]) => ({ x, y })), { x: at[0], y: at[1] }, units);
+      const ownerCounts = new Map<number, number>();
+      const inventory = { buildings: 0, workers: 0, mobile: 0, resources: 0, other: 0 };
+      for (const item of survey.placements) {
+        if (item.kind !== "Unit" || Math.hypot(item.x - at[0], item.y - at[1]) > 20) continue;
+        const category = objectCategory(item);
+        if (category === "Ресурсы") inventory.resources++;
+        else if (!item.owner || category === "Служебные") inventory.other++;
+        else {
+          ownerCounts.set(item.owner, (ownerCounts.get(item.owner) ?? 0) + 1);
+          if (category === "Постройки") inventory.buildings++;
+          else if (/^(SCV|Probe|Drone)$/i.test(item.id)) inventory.workers++;
+          else inventory.mobile++;
+        }
+      }
+      const owner = [...ownerCounts].sort(([a, x], [b, y]) => y - x || a - b)[0]?.[0];
+      const owned = units.filter(unit => unit.owner === owner);
       return {
-        title, at, counts: radii.map(radius => units.filter(unit =>
+        title, at, inventory, owner, ownerCounts: Object.fromEntries(ownerCounts),
+        garrison: owner && radii.map(radius =>
+          owned.filter(unit => Math.hypot(unit.x - at[0], unit.y - at[1]) <= radius).length),
+        counts: radii.map(radius => units.filter(unit =>
           Math.hypot(unit.x - at[0], unit.y - at[1]) <= radius).length),
         ...(previous && { fromPreviousAssault: tenth(Math.hypot(at[0] - previous[0], at[1] - previous[1])) }),
-        ...(outline && xs && ys && { footprint: { evidence: outlineEvidence,
-          width: tenth(Math.max(...xs) - Math.min(...xs)), height: tenth(Math.max(...ys) - Math.min(...ys)),
-          area: tenth(Math.abs(outline.reduce((sum, [x, y], i) => {
-            const [nextX, nextY] = outline[(i + 1) % outline.length];
-            return sum + x * nextY - y * nextX;
-          }, 0)) / 2),
+        ...(outline && scale && { footprint: { evidence: outlineEvidence,
+          width: scale.width, height: scale.height, area: scale.area, unitsInside: scale.unitsInside,
           ...(survey.materialCells && { materials: materialsInYard(outline, survey.materialCells) }),
         } }),
       };
@@ -101,9 +123,9 @@ export function encounterConcentrations(left: ConcentrationSurvey, right: Concen
 }
 
 async function analyze(workspace: Workspace, input: Side, target: string,
-  {file,source,survey}: Awaited<ReturnType<typeof loadSurvey>>, comparisonIds: string[]) {
+  {file,source,survey,surveyPath}: Awaited<ReturnType<typeof loadSurvey>>, comparisonIds: string[]) {
   const t = await renderTacticalSurvey(workspace, source, false, "architecture", comparisonIds);
-  const trigger = await renderTriggerScheme(workspace, input);
+  const trigger = await renderTriggerScheme(workspace, { ...input, survey: surveyPath });
   if (("archive" in input && survey.source.sha256 !== trigger.archiveSha256) || !(await fs.readFile(file)).equals(source))
     throw Error("WORLD_COMPARE_INPUT_CHANGED");
   const read = async (name: string) =>
@@ -115,7 +137,7 @@ async function analyze(workspace: Workspace, input: Side, target: string,
     "Cells.json": t.grid!,
     "Atlas.json": t.atlas!,
     "Briefing.json": t.briefing!,
-    "Survey.json": input.survey,
+    "Survey.json": surveyPath,
     "Scenes.html": trigger.scenes,
     "Triggers.json": trigger.data,
     "Inventory.png": trigger.inventory,
@@ -151,14 +173,19 @@ async function analyze(workspace: Workspace, input: Side, target: string,
     name: survey.name,
     ...(planned ? { planId: input.planId } : { archiveSha256: trigger.archiveSha256 }),
     goal: survey.brief?.goal,
+    evidence: survey.source.evidence,
     metrics: {
       size: survey.width + " × " + survey.height,
       roads: Object.keys(survey.roads).length,
       ramps: atlas.rampCount,
       highSites: atlas.sites.length,
       cliffCells: atlas.cliffCells,
+      cliffComponents: atlas.cliffComponents.length,
+      biggestCliffComponent: atlas.cliffComponents[0] ?? 0,
       exteriorCliffs: exteriorCliffs ?? null,
       waterCells: atlas.waterCells ?? null,
+      waterComponents: atlas.waterComponents?.length ?? null,
+      unknownWaterCells: atlas.unknownWaterCells ?? null,
       waterShare:
         atlas.waterCells === undefined
           ? null
@@ -178,8 +205,8 @@ async function analyze(workspace: Workspace, input: Side, target: string,
 }
 
 async function pair(
-  left: string | undefined,
-  right: string | undefined,
+  left: string | Buffer | undefined,
+  right: string | Buffer | undefined,
   file: string,
   title: string,
   subtitle: string,
@@ -230,7 +257,39 @@ export async function compareWorldPlans(
   const reference = await analyze(workspace, input.reference, path.join(dir, "reference"),left,comparisonIds);
   const candidate = await analyze(workspace, input.candidate, path.join(dir, "candidate"),right,comparisonIds);
   const sides = [reference, candidate];
+  const nativeFrames = [];
+  if (input.nativeFrames) {
+    const originalRevision = left.survey.source.sha256;
+    const candidateRevision = right.survey.source.sha256;
+    if ("planId" in input.candidate || !originalRevision || !candidateRevision)
+      throw Error("WORLD_NATIVE_COMPARISON_REQUIRES_ARCHIVES");
+    for (const { id, title, purpose, reference: original, candidate: proposed } of input.nativeFrames) {
+      const [a, b] = await Promise.all([
+        inspectNativeFrame(workspace, original, originalRevision),
+        inspectNativeFrame(workspace, proposed, candidateRevision),
+      ]);
+      const metrics = nativeFramePair(a, b);
+      const file = "Native-" + id + ".png";
+      await pair(a.bytes, b.bytes, path.join(dir, file), title, purpose, sides.map(s => s.name));
+      nativeFrames.push({ id, title, purpose, file, ...metrics });
+    }
+  }
   const encounters = encounterConcentrations(left.survey, right.survey);
+  const baseTargets = encounters.flatMap(({ role, index, reference, candidate }) => {
+    if (!reference.footprint || !reference.garrison || !candidate.owner || candidate.owner > 15) return [];
+    const distance = reference.fromPreviousAssault;
+    return [{ role, index, reference: reference.title, candidate: candidate.title,
+      evidence: reference.footprint.evidence ?? null,
+      scaleTarget: {
+        minimumArea: Math.max(1, Math.floor(.9 * reference.footprint.area)),
+        minimumWidth: Math.max(1, Math.floor(.9 * reference.footprint.width)),
+        minimumHeight: Math.max(1, Math.floor(.9 * reference.footprint.height)),
+        ...(distance && { previousAssaultDistance: [Math.max(.1, Math.round(.85 * distance * 10) / 10),
+          Math.max(.1, Math.round(1.15 * distance * 10) / 10)] }),
+        garrison: { owner: candidate.owner, within6: reference.garrison[0], within10: reference.garrison[1],
+          within20: reference.garrison[3] },
+      } }];
+  });
   const sheets: { level: number; key: string; title: string; subtitle: string; file: string }[] =
     [];
   for (const [level, key, title, subtitle] of specs) {
@@ -255,8 +314,12 @@ export async function compareWorldPlans(
     ramps: "Рампы",
     highSites: "Верхние площадки от 9 клеток",
     cliffCells: "Клетки кромки уступа",
+    cliffComponents: "Связанные кромки уступов",
+    biggestCliffComponent: "Клеток в самой длинной кромке",
     exteriorCliffs: "Секции уступов 2×2 за игровой границей",
     waterCells: "Клетки воды",
+    waterComponents: "Связанные участки подтверждённой воды",
+    unknownWaterCells: "Клетки с неизвестной поверхностью воды",
     waterShare: "Вода, % всей карты",
     materialCount: "Использованные текстуры",
     units: "Размещения типа Unit¹",
@@ -313,7 +376,7 @@ export async function compareWorldPlans(
   const footprintRows = encounters.filter(e => e.reference.footprint || e.candidate.footprint).map(e =>
     `<tr><th>${e.role === "assault" ? "Штурм " + e.index : "База игрока"}</th>${[e.reference, e.candidate].map(({ footprint }) =>
       footprint ? `<td>${percent.format(footprint.width)} × ${percent.format(footprint.height)} кл.<br><small>${
-        percent.format(footprint.area)} кл.²${footprint.evidence === "photo" ? " · контур по кадру" : footprint.evidence === "plan" ? " · контур плана" : ""}</small></td>` : "<td>—</td>"
+        percent.format(footprint.area)} кл.² · ${footprint.unitsInside} размещений внутри${footprint.evidence === "photo" ? " · контур по кадру" : footprint.evidence === "plan" ? " · контур плана" : ""}</small></td>` : "<td>—</td>"
     ).join("")}</tr>`).join("");
   const yardMaterialRows = encounters.filter(e => e.reference.footprint?.materials?.length || e.candidate.footprint?.materials?.length).map(e =>
     `<tr><th>${e.role === "assault" ? "Штурм " + e.index : "База игрока"}</th>${[e.reference, e.candidate].map(({ footprint }) =>
@@ -352,6 +415,9 @@ export async function compareWorldPlans(
             `<th>${name}</th>`).join("")}</tr></thead><tbody>${materialRows}</tbody></table>` : ""}</section>`,
     )
     .join("")}
+  ${nativeFrames.length ? '<h2>Кадры Galaxy Editor</h2><p><a href="Native-Review.json">Хеши кадров, условия сравнения и замеры контраста</a></p><div class="gallery">' + nativeFrames.map(frame =>
+    '<figure><a href="' + frame.file + '"><img loading="lazy" src="' + frame.file + '" alt="' + esc(frame.title) +
+    '"></a><figcaption><b>' + esc(frame.title) + '</b> · ' + esc(frame.purpose) + '</figcaption></figure>').join("") + '</div>' : ''}
   <h2 id="counts">Показатели карт</h2><table><thead><tr><th>Параметр</th>${names.map((n) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
   <p><small>¹ В архиве сюда входят здания, ресурсы и служебные объекты. Маршруты взяты из пространственного плана. Скриптовые связи проверены по прямым ссылкам Galaxy. Срабатывание в игре требует отдельной проверки.</small></p>
   <h3>Юниты и здания на листе расстановки</h3><table><thead><tr><th>Владелец</th>${names.map((n) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${ownerRows}</tbody></table>
@@ -359,6 +425,10 @@ export async function compareWorldPlans(
   ${assaultDistances ? '<h3>Масштаб цепочки штурмов</h3><p>Расстояния между центрами последовательных штурмов по прямой, в клетках SC2.</p><table><thead><tr><th>Штурмы</th><th>Оригинал</th><th>Наша карта</th></tr></thead><tbody>' + assaultDistances + '</tbody></table>' : ''}
   ${footprintRows ? '<h3>Размеры дворов</h3><p>Габариты вдоль осей X и Y и площадь внутри контура. Подъездные дороги вынесены за контуры.</p><table><thead><tr><th>Двор</th><th>Оригинал</th><th>Наша карта</th></tr></thead><tbody>' + footprintRows + '</tbody></table>' : ''}
   ${yardMaterialRows ? '<h3>Покрытия дворов</h3><p>Три ведущих материала по доле клеток, в которых они преобладают внутри контура.</p><table><thead><tr><th>Двор</th><th>Оригинал</th><th>Наша карта</th></tr></thead><tbody>' + yardMaterialRows + '</tbody></table>' : ''}
+  ${encounters.length ? '<h3>Состав в радиусе 20 клеток</h3><p>Постройки / рабочие / мобильные силы / ресурсы.</p><table><thead><tr><th>Этап</th><th>Оригинал</th><th>Наша карта</th></tr></thead><tbody>' +
+    encounters.map(e => '<tr><th>' + esc(e.candidate.title) + '</th>' + [e.reference, e.candidate].map(({ inventory }) =>
+      '<td>' + [inventory.buildings, inventory.workers, inventory.mobile, inventory.resources].join(' / ') + '</td>').join('') + '</tr>').join('') + '</tbody></table>' : ''}
+  ${baseTargets.length ? '<p><a href="Base-Targets.json">Предлагаемые требования к масштабу и силам для планировщика</a></p>' : ''}
   <h2>Работа с координатами и ID</h2><div class="data">${sides
     .map(
       (s, i) =>
@@ -380,14 +450,21 @@ export async function compareWorldPlans(
     name: s.name,
     ...("planId" in s ? { planId: s.planId } : { archiveSha256: s.archiveSha256 }),
     goal: s.goal,
+    evidence: s.evidence,
     metrics: s.metrics,
     owners: s.owners,
   }));
   await Promise.all([
     fs.writeFile(path.join(dir, "Report.html"), html),
+    ...(baseTargets.length ? [fs.writeFile(path.join(dir, "Base-Targets.json"),
+      JSON.stringify({ version: 1, method: "90% footprint; ±15% center distance; dominant owner's placed forces",
+        source: left.survey.source.sha256, targets: baseTargets }, null, 2))] : []),
+    ...(nativeFrames.length ? [fs.writeFile(path.join(dir, "Native-Review.json"),
+      JSON.stringify({ version: 1, frames: nativeFrames }, null, 2))] : []),
     fs.writeFile(
       path.join(dir, "Comparison.json"),
-      JSON.stringify({ version: 1, maps, sheets, ...(encounters.length ? { encounters } : {}) }, null, 2),
+      JSON.stringify({ version: 1, maps, sheets, ...(encounters.length ? { encounters } : {}),
+        ...(nativeFrames.length && { nativeFrames: nativeFrames.map(({ id, title, kind, file }) => ({ id, title, kind, file })) }) }, null, 2),
     ),
   ]);
   const root = path.relative(workspace.root, dir).replaceAll("\\", "/");
@@ -396,6 +473,8 @@ export async function compareWorldPlans(
     directory: root,
     report: root + "/Report.html",
     manifest: root + "/Comparison.json",
+    ...(baseTargets.length && { baseTargets: root + "/Base-Targets.json" }),
+    ...(nativeFrames.length && { nativeReview: root + "/Native-Review.json" }),
     maps,
     sheets,
   };

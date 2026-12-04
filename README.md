@@ -14,6 +14,12 @@ For a procedural **mission, ladder or arcade** map, describe the zones, connecti
 
 Choose a mission purpose, a terrain profile and a seed. Use `mission.layout` to inspect routes, clearings and reserved areas before `mission.build` writes a packed map candidate. Layout patterns include a fork around a basin, an expedition with a side objective, a central defense hub and a river valley.
 
+For campaign comparisons, `world.survey_archive` reads a stock or authored map,
+`world.skeleton` shows the proposed architecture before export, and
+`world.compare_plans` creates a paired three-level atlas. Operational courts
+let plans reserve vehicle approaches, fit themed stations and check surfaces
+and garrisons against the packed revision. [Campaign base composition](docs/CAMPAIGN_BASE_COMPOSITION.md)
+
 - **70 campaign style choices.** `mission.styles` lists 24 Wings of Liberty, 17 Heart of the Swarm, 20 Legacy of the Void and 9 Nova Covert Ops campaign–tileset combinations. They cover 69 distinct tilesets. Select a campaign and tileset to use its palette on an original layout. The chosen tileset must resolve through installed dependencies.
 - **Automatic terrain generation.** For an existing map, `terrain.generate` offers 10 base recipes covering forest, desert, city, snow, jungle, swamp, volcanic, badlands, coastal and platform terrain. The mission builder can shape continuous heights, fit supported cliff tiers and ramps, blend ground and trail textures, and reserve space for bases and routes.
 - **Water and bridges.** The river-valley layout carves a winding channel through a native water strip and checks submerged cross sections and dry banks. An optional bridge spans two dry landings. The bridge is a visual doodad. Unit traversal needs separate pathing and a gameplay test.

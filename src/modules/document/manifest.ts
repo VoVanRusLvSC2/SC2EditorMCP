@@ -3,6 +3,7 @@ import { createMapInfo } from "./codecs/mapInfoFactory.js";
 import { createFlatTerrain, type TerrainSet } from "./codecs/flatTerrainFactory.js";
 import type { DocumentRequest } from "./schemas.js";
 import { minimapTga } from '../map/minimap.js';
+export const emptyMapBootstrap = '// Empty document bootstrap; gameplay is authored separately.\r\nvoid InitMap () { }\r\n';
 export interface FoundationManifest {
     kind: 'map' | 'mod';
     modType?: 'dependent' | 'extension';
@@ -58,7 +59,7 @@ export function generateFoundation(request: DocumentRequest, version: string, ti
         files.set('MapInfo', createMapInfo(request.map.width, request.map.height, hasTerrain ? request.terrain.enabled ? request.terrain.tileSet : 'Aiur' : 'Aiur', baseHeight, timestamp, hasTerrain));
         components.push({ type: 'mapi', root: 'MapInfo', count: 1 });
         // Engine entry point only. There are no authored functions, actions or gameplay initialization.
-        files.set('MapScript.galaxy', Buffer.from('// Empty document bootstrap; gameplay is authored separately.\r\nvoid InitMap () { }\r\n'));
+        files.set('MapScript.galaxy', Buffer.from(emptyMapBootstrap));
         files.set('Attributes', Buffer.from('<?xml version="1.0" encoding="utf-8"?>\r\n<Attributes><DefaultVariants Value="0"/></Attributes>\r\n'));
         components.push({ type: 'attr', root: 'Attributes', count: 0 });
         if (request.terrain.enabled) {

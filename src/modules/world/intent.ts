@@ -97,6 +97,7 @@ export const worldIntent = z
     name: z.string().trim().min(1).max(160),
     mode: z.enum(["mission", "ladder", "arcade"]),
     architecture: worldSpec.shape.architecture,
+    siteContours: worldSpec.shape.siteContours,
     fortifiedBases: worldSpec.shape.fortifiedBases,
     decorTarget: worldSpec.shape.decorTarget,
     referenceDensity: worldSpec.shape.referenceDensity,
@@ -180,13 +181,18 @@ export function intentChoice(seed: number, key: string, count: number) {
   return (seedFor(seed, key) >>> 0) % count;
 }
 
-export async function compileWorldIntent(intent: WorldIntent, seed: number, sets: TerrainSet[]) {
+export async function compileWorldIntent(intent: WorldIntent, seed: number, sets: TerrainSet[],
+  validate?: (candidate: Awaited<ReturnType<typeof fitWorldIntent>>) => Promise<void>) {
   const { layoutVariants, ...base } = intent;
-  if (!layoutVariants) return { ...(await fitWorldIntent(base, seed, sets)), layoutVariant: undefined };
+  if (!layoutVariants) {
+    const candidate = await fitWorldIntent(base, seed, sets);
+    await validate?.(candidate);
+    return { ...candidate, layoutVariant: undefined, layoutRejections: [] };
+  }
 
   const choices = [undefined, ...layoutVariants];
   const first = intentChoice(seed, "layout-variant", choices.length);
-  const failures: string[] = [];
+  const failures: { variant: string; reason: string }[] = [];
   for (let offset = 0; offset < choices.length; offset++) {
     const variant = choices[(first + offset) % choices.length];
     const id = variant?.id ?? "base";
@@ -202,13 +208,17 @@ export async function compileWorldIntent(intent: WorldIntent, seed: number, sets
       basins: basins?.length ? basins : undefined,
     } : base;
     try {
-      return { ...(await fitWorldIntent(layout, seed, sets)), layoutVariant: id };
+      const candidate = await fitWorldIntent(layout, seed, sets);
+      await validate?.(candidate);
+      return { ...candidate, layoutVariant: id, layoutRejections: failures };
     } catch (error) {
-      if (!(error instanceof Error) || !error.message.startsWith("WORLD_INTENT_NO_LAYOUT:")) throw error;
-      failures.push(id + ": " + error.message);
+      if (!(error instanceof Error) ||
+          !/^WORLD_(INTENT_NO_LAYOUT|ARCHITECTURE_BASE_SCALE|ARCHITECTURE_COURT_FAILED|ARCHITECTURE_FORCE_FIT|COURT_APPROACH_ENDPOINTS|COURT_STATION_OUTSIDE|SITE_CONTOUR_BLOCKS_ACCESS|CAMPAIGN_CLIFF_CLEARANCE):/.test(error.message))
+        throw error;
+      failures.push({ variant: id, reason: error.message });
     }
   }
-  throw Error("WORLD_INTENT_VARIANTS_NO_LAYOUT: " + failures.join(" | "));
+  throw Error("WORLD_INTENT_VARIANTS_NO_LAYOUT: " + JSON.stringify(failures));
 }
 
 async function fitWorldIntent(intent: Omit<WorldIntent, "layoutVariants">, seed: number, sets: TerrainSet[]) {
@@ -614,7 +624,8 @@ function resolveIntentLayout(
     });
     Object.assign(specInput.zones[index], facility);
   }
-  const spec = resolveWorldSpec({ ...specInput, templeAssault: intent.templeAssault, architecture: intent.architecture });
+  const spec = resolveWorldSpec({ ...specInput, templeAssault: intent.templeAssault,
+    architecture: intent.architecture, siteContours: intent.siteContours });
   const layout = planWorld(spec);
   const structures = structureLayout(spec, layout);
   fitJungleSites(spec, layout, structures);

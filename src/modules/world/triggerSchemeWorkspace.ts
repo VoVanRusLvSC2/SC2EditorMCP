@@ -70,7 +70,13 @@ const movementReport = z.object({ archiveSha256: z.string().length(64), journeys
   ramps: z.array(z.object({ side: z.enum(["north", "east", "south", "west"]), native: z.boolean(),
     rise: z.number(), profiles: z.array(slopeTrace).max(3) })).max(6),
   upperConnections: z.array(slopeTrace).max(15),
-})).max(128).default([]) });
+})).max(128).default([]), operationalCourts: z.array(z.object({
+  id: z.string().max(64), purpose: z.string().max(300),
+  clearArea: z.number(), areaPassed: z.boolean(),
+  approaches: z.array(z.object({ id: z.string().max(64), width: z.number(), profiles: z.array(slopeTrace).max(3) })).max(6),
+  stations: z.array(z.object({ id: z.string().max(64), minimum: z.number(), passed: z.boolean(),
+    placements: z.array(movementPoint).max(600) })).max(12).nullable(),
+})).max(16).default([]) });
 const sha = async (archive: string) => {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(archive)) hash.update(chunk);
@@ -159,9 +165,13 @@ export async function renderTriggerScheme(workspace: Workspace, input: SchemeInp
         effect: f.refs.length + " координатных привязок. Функция начинается около строки " + f.line + ".",
     refs: f.refs, source: [f.name] }));
   }
+  const usesDesignedScenes = !input.events && events.length === 0 && !!verifiedSurvey?.designedScenes?.length;
+  if (usesDesignedScenes) events = verifiedSurvey!.designedScenes!.map(scene => ({
+    ...scene, refs: [], source: [],
+  }));
   events = events.map(e => ({ ...e, presentation: eventPresentation(e) }));
   const designOnly = events.length > 0 && events.every(e => !e.source.length);
-  const actorRoute = input.actorPath && {
+  const actorRoute = input.actorPath ? {
     title: input.actorPath.title, kind: input.actorPath.kind,
     points: input.actorPath.stops.flatMap(stop => {
       const event = events.find(event => event.id === stop.event);
@@ -170,7 +180,9 @@ export async function renderTriggerScheme(workspace: Workspace, input: SchemeInp
         throw Error("WORLD_TRIGGER_ACTOR_PATH_STOP: " + stop.event);
       return [...stop.via, target];
     }),
-  };
+  } : usesDesignedScenes && verifiedSurvey?.designedActorRoute ? {
+    ...verifiedSurvey.designedActorRoute, kind: "design" as const,
+  } : undefined;
   const sheet: TriggerSheetInput = { survey, index, subtitle: planned || designOnly ? "Проектные сцены · расположение по брифу" : "Точки · области · камеры · события",
     events, actorRoute, evidenceNote: planned ? "Стадия планировки. Сцены показаны по брифу, архив карты ещё не собран." : designOnly ? "Проектные события. В исходнике карты нет подтверждения этих сцен." : events.length ? "Проверены прямые ссылки в архиве. Проектные и динамические связи учитываются отдельно." :
       "В архиве отсутствуют прямые координатные ссылки в MapScript.galaxy." };
@@ -207,6 +219,18 @@ export async function renderTriggerScheme(workspace: Workspace, input: SchemeInp
     .flatMap(trace => trace ? [{ title: terrace.id, kind: "alternative" as const,
       points: trace.path.map(({ x, y }) => [x, y] as [number, number]) }] : []));
   const sideName = { north: "север", south: "юг", east: "восток", west: "запад" };
+  const courts = audit?.operationalCourts ?? [];
+  const courtTraces = courts.flatMap(court => court.approaches.flatMap(approach => {
+    const trace = approach.profiles.find(profile => profile.passed);
+    return trace ? [{ title: approach.id, kind: "measured" as const,
+      points: trace.path.map(({ x, y }) => [x, y] as [number, number]) }] : [];
+  }));
+  const courtCards = courts.map(court => ({ title: court.id, body: [
+    court.purpose, `Свободная площадь ${court.clearArea} кл.².`,
+    ...court.approaches.map(approach => approach.id + " · " + approach.profiles.map(profile =>
+      profile.profile + " " + (profile.passed ? profile.minimumWidth + " кл." : "закрыто")).join(" / ")),
+    ...(court.stations ?? []).map(station => station.id + " · " + station.placements.length + " из " + station.minimum),
+  ].join("\n") }));
   await Promise.all([
     fs.writeFile(paths.preview, image),
     fs.writeFile(paths.inventory, await combineSpatialInventoryPanels([panels])),
@@ -215,8 +239,8 @@ export async function renderTriggerScheme(workspace: Workspace, input: SchemeInp
     ...(paths.field && verifiedSurvey && evidence ? [
       renderMissionFieldSheet({ survey: verifiedSurvey, evidence, subtitle: "Подъёмы, размещение и ограничения движения",
         traces: [...Object.entries(verifiedSurvey.roads).map(([title, points]) => ({ title, points, kind: "traced" as const })),
-          ...auditedTraces, ...detourTraces, ...terraceTraces],
-        annotations: [], cards: [...options.slice(0,6).map(option=>({ title:option.title,body:option.profiles.map(p=>
+          ...auditedTraces, ...detourTraces, ...terraceTraces, ...courtTraces],
+        annotations: [], cards: [...courtCards, ...options.slice(0,6).map(option=>({ title:option.title,body:option.profiles.map(p=>
           p.profile+" · "+(p.passed ? `${p.length} кл., минимум ${p.minimumWidth} кл.` : "проход не найден")).join(" / ")})),
           ...detours.map(detour => ({ title: "Обход препятствия", body: detour.purpose + " " + detour.profiles.map(p =>
             ({ infantry: "Пехота", vehicle: "Техника", column: "Колонна" }[p.profile]) + " · " +
@@ -232,7 +256,8 @@ export async function renderTriggerScheme(workspace: Workspace, input: SchemeInp
     ] : []),
     fs.writeFile(paths.data, JSON.stringify({ ...(planned ? { planId: input.planId } : { archiveSha256, archive: input.archive }),
       ...(script ? { scriptSha256: createHash("sha256").update(script).digest("hex") } : {}),
-      index, events, ...(input.actorPath && { actorPath: input.actorPath, actorRoute }), inventory: spatialInventory(sheet), ...(evidence ? { movement: evidence } : {}), ...(audit ? {movementAudit:audit} : {}),
+      index, events, ...(input.actorPath && { actorPath: input.actorPath }), ...(actorRoute && { actorRoute }),
+      inventory: spatialInventory(sheet), ...(evidence ? { movement: evidence } : {}), ...(audit ? {movementAudit:audit} : {}),
       scope: planned ? "Design-only events and planned geometry." : "Literal Galaxy IDs and reviewed annotations. Dynamic references are outside the index." }, null, 2)),
   ]);
   const rel = (file: string) => path.relative(workspace.root, file).replaceAll("\\", "/");

@@ -1,4 +1,4 @@
-import { areaDistance, polylineDistance } from "../terrain/geometry.js";
+import { areaBounds, areaDistance, polylineDistance } from "../terrain/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import { readCellAttribute } from "../terrain/surface/format/formats/cell-attribute.js";
 import { pathingFiles } from "../terrain/paintedCellMasks.js";
@@ -9,6 +9,8 @@ import type { ResolvedArchitecture } from "./missionArchitecture.js";
 import type { WorldSpec } from "./plan.js";
 import { facilitySides, type FacilityLayout } from "./facility.js";
 import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
+import { courtStationInventory, type OperationalCourts } from "./operationalCourts.js";
+import { dominantMaterial } from "./linkedDecor.js";
 
 type Circle = Point2 & { radius: number; halfWidth?: number };
 const radii = { infantry: .45, vehicle: .75, column: 1.35 };
@@ -20,7 +22,8 @@ const adjacent = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
 export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitecture, terrain: TerrainState,
   footprints: Circle[], props: Pick<PlacementObject, "catalogId" | "position">[],
   lighting: string | undefined, economy: { id: string; base: Circle; deposit: Circle }[],
-  terraces: FacilityLayout["terraces"] = []) {
+  terraces: FacilityLayout["terraces"] = [], courts: OperationalCourts = [],
+  units: Parameters<typeof courtStationInventory>[1] | undefined = undefined) {
   const width = spec.width / spacing, height = spec.height / spacing;
   const bounds = spec.playableBounds ?? { left: 0, bottom: 0, right: spec.width, top: spec.height };
   const climb = new Uint8Array(width * height), walls = new Uint8Array(width * height);
@@ -212,10 +215,51 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
       ...(site.encounter ? { retreat: !!probe(site.encounter.entry, site.encounter.retreat, radii.infantry) } : {}),
       ...(site.economy ? { access: !!probe(site.economy.from, site.economy.to, radii.infantry) } : {}) };
   });
+  const operationalCourts = courts.map(court => {
+    let clearArea = 0;
+    for (let i = 0; i < clearance.length; i++)
+      if (clearance[i] >= radii.infantry && areaDistance(court.area, coords(i)) >= 0)
+        clearArea += spacing * spacing;
+    const approaches = court.approaches.map(({ id, points, width, profiles }) => ({
+      id, points, width,
+      profiles: profiles.map(profile => {
+        const radius = radii[profile];
+        const accept = (i: number) => polylineDistance(coords(i), points) <= width / 2 - radius;
+        const path = probe(points[0], points.at(-1)!, radius, accept, 1, 1);
+        return { profile, passed: path !== null, minimumWidth: path ? Math.min(width, path.minimumWidth) : null,
+          length: path ? round((path.indices.length - 1) * spacing) : null,
+          path: path?.indices.map(coords) ?? [] };
+      }),
+    }));
+    const stations = units && courtStationInventory(court, units);
+    const finishes = court.finishes?.length && (() => {
+      const { minX, minY, maxX, maxY } = areaBounds(court.area);
+      const counts = new Map<string, number>();
+      let samples = 0, resolved = 0;
+      for (let y = Math.floor(minY); y < maxY; y++) for (let x = Math.floor(minX); x < maxX; x++) {
+        const point = { x: x + .5, y: y + .5 };
+        if (areaDistance(court.area, point) < 0) continue;
+        samples++;
+        const material = terrain.masks && terrain.syncTextures && dominantMaterial(terrain, point.x, point.y);
+        if (!material) continue;
+        counts.set(material, (counts.get(material) ?? 0) + 1);
+        resolved++;
+      }
+      return court.finishes.map(finish => {
+        const share = samples ? (counts.get(finish.material) ?? 0) / samples : 0;
+        return { ...finish, share, samples, resolved, passed: share >= finish.minimumShare };
+      });
+    })();
+    return { id: court.id, site: court.site, purpose: court.purpose, outline: court.area.points,
+      clearArea, minimumClearArea: court.minimumClearArea,
+      areaPassed: clearArea >= (court.minimumClearArea ?? 0),
+      approaches, stations: stations ?? null, ...(finishes && { finishes }) };
+  });
   return { version: 1 as const, seed: spec.seed, resolution: spacing, source: "compiled-terrain-and-placement-reservations",
     limits: ["Estimated diameter of free space on a half-tile grid, capped at six tiles", "Movement profiles approximate clearance, not game pathing",
       "Sight line tests terrain only", "Encounter, time, colors and readability require native review"],
     lighting: lighting ?? null, editor: "pending", gameplay: "pending", routes, journeys, sites, detours, terraceAccess,
+    ...(operationalCourts.length && { operationalCourts }),
     landforms: plan.landforms.map(area => {
       const tier = (p: Point2) => terrain.heights.sample(p).mask & 255;
       const cells = [...clearance.keys()].filter(i => distance(coords(i), area) <= area.radius).map(coords);
@@ -231,3 +275,17 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
 }
 
 export type MissionArchitectureAudit = ReturnType<typeof auditMissionArchitecture>;
+
+export function assertOperationalCourts(audit: MissionArchitectureAudit) {
+  const failures = (audit.operationalCourts ?? []).flatMap(court => [
+    ...(!court.areaPassed ? [{ court: court.id, clearArea: court.clearArea, minimum: court.minimumClearArea }] : []),
+    ...court.approaches.flatMap(approach => approach.profiles.filter(profile => !profile.passed)
+      .map(({ profile }) => ({ court: court.id, approach: approach.id, profile }))),
+    ...(court.stations ?? []).filter(station => !station.passed)
+      .map(station => ({ court: court.id, station: station.id, owner: station.owner,
+        found: station.placements.length, minimum: station.minimum })),
+    ...(court.finishes ?? []).filter(finish => !finish.passed)
+      .map(finish => ({ court: court.id, material: finish.material, share: finish.share, minimum: finish.minimumShare })),
+  ]);
+  if (failures.length) throw Error("WORLD_ARCHITECTURE_COURT_FAILED: " + JSON.stringify(failures));
+}

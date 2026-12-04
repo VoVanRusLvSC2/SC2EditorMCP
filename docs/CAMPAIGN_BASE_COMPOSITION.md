@@ -88,6 +88,50 @@ model footprints nor in-game reachability inferred from the distances.
 
 ## World generator input
 
+For authored campaign operations, give each base or assault stop a footprint
+and optionally set `architecture.firstLook.stops[].scaleTarget`. Use the
+reference base contour to set minimum area, width and height in terrain cells.
+Use the straight-line center distance to the previous assault to set an
+acceptable distance range. Set the intended owner and minimum counts within 6,
+10 and 20 cells. The counts include that owner's units and buildings. Neutral
+resources, scenery and runtime spawns are outside the count.
+
+`world.plan` fits static forces on the synthesized terrain and rejects a
+failed target before publishing a plan ID. `world.build` checks the same
+targets against the serialized placements. Both return the measured values.
+Compare the asset composition and the usable court in native views as a
+separate check.
+
+Use `architecture.courts[]` when a site needs an operating yard with an
+approach and working positions. Point `footprint` at a `siteContours` ID from
+the same zone. For each approach, put the first waypoint outside the court
+and the last strictly inside. Set its full protected width and list the
+required movement profiles. The planner reserves the corridor for scenery
+and authored forces and checks access in both the preliminary terrain and
+the packed layout. `minimumClearArea` is the area with infantry clearance
+on the half-cell audit grid, in square SC2 cells.
+
+A station has a purpose, a circular position, an owner, permitted catalog
+IDs and a minimum roster. Tie `architecture.forceGroups[].station` to it
+to fit that group inside both the station and court. The final roster check
+reads the archive and verifies ownership, catalog IDs and positions.
+Optional `finishes` specify the required minimum share of court cells where
+a material dominates at the center sampling point. The result includes the
+sample count and the purpose for each finish. Use `scope: "layout"` to pack
+the authored forces without campaign scripting. A landscape-only build
+checks access and finishes and leaves the station inventory unknown.
+
+For paths with multiple waypoints, `world.verify` with `game: true` and a
+`court` ID prepares native movement probes for each segment. It prepares
+Marine, SiegeTank and formation probes as requested by the court. Results
+from the game runner measure the selected probe units and are separate
+from the clearance estimates.
+Use `probeOwner` to choose a declared player for the fixture units. When
+checking movement in isolation, select an owner that will not be attacked
+by preplaced units. Testing a trigger-free layout uses a private derivative
+with the empty map bootstrap as its only added component. The tool verifies
+the other archive entries and reports both revisions.
+
 Use `facility.spaces[].cargoBays` to furnish a corner as a group. Each entry
 selects `kind` (`freight`, `specimen`, or `utility`), a wall `side`, and a
 `corner` (`start` for the lower along-wall coordinate, `end` for the higher).

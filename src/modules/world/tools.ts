@@ -3,6 +3,7 @@ import { referenceSchemeInput } from "./referenceScheme.js";
 import { architectureBrief, tacticalSchemeInput, tacticalStyle } from "./tacticalScheme.js";
 import { triggerSchemeInput } from "./triggerSchemeWorkspace.js";
 import { comparePlansInput } from "./comparePlans.js";
+import { archiveSurveyInput } from "./archiveSurvey.js";
 import {materialCatalog,materialQuery} from "../terrain/materialSemantics.js";
 import { marsaraArtInput, planMarsaraArt } from "./marsaraArt.js";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -45,6 +46,10 @@ export function registerWorldTools(
     description: "Compare an archived reference and its architecture survey against either an archived map or a saved world plan and its world.skeleton survey. Renders a mission overview, district layout, material pairs and force concentrations, a technical atlas, spatial trigger bindings and a portable HTML and JSON report. Reference is always left. Reviewed events and an actorPath with ordered event IDs are optional.",
     inputSchema: comparePlansInput,
   }, a => response(world.comparePlans(a)));
+  server.registerTool("world.survey_archive", {
+    description: "Read a saved SC2 map into the same tactical survey used for generated maps. Retain the archive hash and evidence for terrain, masks and placements. Optional annotations interpret gameplay without changing the map.",
+    inputSchema: archiveSurveyInput,
+  }, a => response(world.surveyArchive(a)));
   server.registerTool("world.route_current", {
     description: "Plan a seeded road on the current map, optionally with a native plateau, ramp and named defenders. Uses playable bounds, active palette and specified existing-object clearances. Returns one owned Terrain plan. Replanning the same zone can move the road, terrain and defenders together. Available inside live.refresh.call.",
     inputSchema: currentRouteSchema,
@@ -173,8 +178,12 @@ export function registerWorldTools(
           editor: z.boolean().default(false),
           game: z.boolean().default(false),
           run: z.boolean().default(false),
+          court: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/).optional(),
+          probeOwner: z.number().int().min(1).max(15).default(1),
+          gameBuild: z.string().min(1).max(80).optional(),
+          gameRenderer: z.enum(["auto", "legacy", "vulkan"]).default("auto"),
         })
-        .strict(),
+        .strict().refine(input => !input.court || input.game, "Court selection requires a game suite"),
     },
     (a) =>
       response(
@@ -182,27 +191,51 @@ export function registerWorldTools(
           const receipt = await world.verify(a.planId, a.revision);
           if (!a.editor && !a.game) return receipt;
           const layout = await world.layout(a.planId);
-          if (a.game && layout.routes.length > 16)
+          const court = a.court && layout.architecture?.courts?.find(court => court.id === a.court);
+          if (a.court && !court) throw Error("WORLD_TEST_UNKNOWN_COURT: " + a.court);
+          const courtPoints = Object.fromEntries((court ? court.approaches : []).flatMap(({ points }, i) =>
+            points.map((point, j) => ["court" + i + "point" + j, point])));
+          const approachChecks = (court ? court.approaches : []).flatMap(({ profiles, points, width }, i) =>
+            points.slice(1).flatMap((point, j) => {
+              const from = points[j];
+              const dx = point.x - from.x, dy = point.y - from.y, length = Math.hypot(dx, dy);
+              return profiles.map(profile => ({
+                profile, id: "court" + i + "leg" + j + profile,
+                from: "court" + i + "point" + j, to: "court" + i + "point" + (j + 1),
+                mobility: "ground" as const, type: profile === "vehicle" ? "SiegeTank" : "Marine",
+                owner: a.probeOwner, timeout: 60, maxDeviation: width / 2,
+                offsets: [-1, 0, 1].map(offset => ({ x: dx * offset / length, y: dy * offset / length })),
+              }));
+            }));
+          const courtRoutes = approachChecks.filter(row => row.profile !== "column")
+            .map(({ profile: _profile, offsets: _offsets, ...row }) => row);
+          const formations = approachChecks.filter(row => row.profile === "column").map(({ profile: _profile, ...row }) => row);
+          if (a.game && (court ? courtRoutes.length > 16 || formations.length > 8 : layout.routes.length > 16))
             throw Error("WORLD_TEST_ROUTE_LIMIT: use project.test.plan to select up to 16 routes");
+          const probe = a.game && receipt.scope === "layout" ?
+            await world.prepareLayoutProbe(receipt.archive, a.revision) : undefined;
           const suite = await tests().plan({
             version: 1,
-            map: receipt.archive,
+            map: probe?.archive ?? receipt.archive,
             label: "World " + receipt.mode,
+            ...(a.gameBuild && { expectedGameBuild: a.gameBuild }),
             ...(a.editor ? { editor: { checks: ["load", "compile", "save_reopen"] } } : {}),
             ...(a.game
               ? {
                   game: {
-                    points: Object.fromEntries(layout.zones.map((z) => [z.id, z.center])),
-                    routes: layout.routes.map((r, i) => ({
+                    renderBackend: a.gameRenderer,
+                    points: court ? courtPoints : Object.fromEntries(layout.zones.map((z) => [z.id, z.center])),
+                    routes: court ? courtRoutes : layout.routes.map((r, i) => ({
                       id: "route" + i,
                       from: r.from,
                       to: r.to,
                       mobility: "ground",
                       type: "Marine",
-                      owner: 1,
+                      owner: a.probeOwner,
                       timeout: 60,
                     })),
-                    views: layout.zones.slice(0, 8).map((z, i) => ({
+                    ...(court && { formations }),
+                    views: court ? [] : layout.zones.slice(0, 8).map((z, i) => ({
                       id: "zone" + i,
                       camera: { ...z.center, pitch: 55, yaw: 0, distance: 28 },
                     })),
@@ -210,9 +243,9 @@ export function registerWorldTools(
                 }
               : {}),
           });
-          if (suite.sourceSha256 !== a.revision) throw Error("WORLD_REVISION_CHANGED");
+          if (suite.sourceSha256 !== (probe?.revision ?? a.revision)) throw Error("WORLD_REVISION_CHANGED");
           const job = a.run && suite.ready ? await tests().run(suite.planId) : undefined;
-          return { receipt, suite, job };
+          return { receipt, ...(probe && { probe }), suite, job };
         })(),
       ),
   );

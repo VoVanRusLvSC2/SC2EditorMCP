@@ -241,6 +241,7 @@ export function compileWorldSurface(
   const roadSurface = regionalGround ? regionalRoadSurface(spec, sets[0].textures) : undefined;
   const projection: RouteFootprint = { halfWidth: 0, along: 0 };
   const ruralRoads = !!woodland;
+  const operationalCourtZones = new Set((plan.architecture?.courts ?? []).map(court => court.site));
   const roadFootprint: RegionalRoadFootprint = { halfWidth: 0, along: 0, through: false, fromJunction: 0 };
   const groundFields = new Map(plan.zones
     .filter(zone => zone.biome === "natural" && zone.materials?.continuousGround)
@@ -1281,6 +1282,10 @@ export function compileWorldSurface(
           else if (onPad && paving !== undefined && engineeredComposition?.pavingTexture) {
             const inset = paving - Math.max(Math.abs(px - zone.center.x), Math.abs(py - zone.center.y));
             index = inset < 0.7 ? roles.trim : sets[zone.bank].textures.indexOf(engineeredComposition.pavingTexture);
+          } else if (onPad && operationalCourtZones.has(zone.id) && roles.base !== undefined) {
+            // Authored court masks add their own finishes over a continuous
+            // ground layer. Generic panel rectangles would show through them.
+            index = roles.base;
           } else if (onPad) {
             const panelWidth = 5 + ((zone.terrainSeed >>> 0) % 4);
             const panelHeight = 6 + ((zone.terrainSeed >>> 4) % 4);

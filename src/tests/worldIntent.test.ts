@@ -85,6 +85,16 @@ test("seeded layout variants change the route graph and retain a repeatable reso
   const fallback = await compileWorldIntent(impossible, seedForVariant(1), palettes);
   assert.equal(fallback.layoutVariant, "base");
   assert.equal(fallback.structures.pools.length, 0);
+  const seed = seedForVariant(1);
+  const courtFallback = await compileWorldIntent(intent, seed, palettes, async ({ layout, spec }) => {
+    assert.equal(spec.seed, seed);
+    if (layout.routes.length === 4) throw Error("WORLD_ARCHITECTURE_COURT_FAILED: freight gate");
+  });
+  assert.equal(courtFallback.layoutVariant, "base");
+  assert.equal(courtFallback.layoutRejections[0].variant, "OuterRing");
+  await assert.rejects(compileWorldIntent(intent, seed, palettes, async () => {
+    throw Error("catalog unavailable");
+  }), /catalog unavailable/);
   assert.equal(worldIntent.safeParse({ ...intent,
     layoutVariants: [{ id: "Broken", links: [{ from: "Camp", to: "Gate" }] }],
   }).success, false);

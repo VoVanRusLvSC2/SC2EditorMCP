@@ -383,6 +383,21 @@
                 "SpacePlatformFan"
               ]
             }
+          },
+          {
+            "center": {
+              "x": 43,
+              "y": 53
+            },
+            "radius": 6,
+            "count": 12,
+            "actors": [
+              "LightOmniRedLarge",
+              "Floodlight",
+              "ValhallaWorkstation",
+              "ValhallaCabinet"
+            ],
+            "facing": -35
           }
         ],
         "edges": [
@@ -762,28 +777,6 @@
             "depth": 0.92,
             "roughness": 0.07,
             "blocking": true
-          },
-          {
-            "points": [
-              {
-                "x": 64,
-                "y": 98
-              },
-              {
-                "x": 65,
-                "y": 94
-              },
-              {
-                "x": 65,
-                "y": 90
-              }
-            ],
-            "actor": "SpacePlatformBarrier",
-            "spacing": 6.4,
-            "height": 1.25,
-            "depth": 0.92,
-            "roughness": 0.07,
-            "blocking": true
           }
         ]
       },
@@ -917,6 +910,35 @@
             "floor": "Valhalla5",
             "trim": "Valhalla8",
             "blend": 1.6
+          }
+        ],
+        "terraces": [
+          {
+            "id": "RepairBaseTerrace",
+            "min": {
+              "x": 64,
+              "y": 70
+            },
+            "max": {
+              "x": 94,
+              "y": 98
+            },
+            "floor": "Valhalla1",
+            "cliff": "ValhallaCliff1",
+            "accessProfiles": [
+              "infantry",
+              "vehicle"
+            ],
+            "stairs": [
+              {
+                "side": "west",
+                "at": 83
+              },
+              {
+                "side": "east",
+                "at": 83
+              }
+            ]
           }
         ]
       }
@@ -1057,6 +1079,21 @@
                 "FanVent"
               ]
             }
+          },
+          {
+            "center": {
+              "x": 41,
+              "y": 123
+            },
+            "radius": 6,
+            "count": 12,
+            "actors": [
+              "LightOmniRedLarge",
+              "AlarmLight",
+              "ValhallaGenerator",
+              "PipesCorner"
+            ],
+            "facing": 5
           }
         ],
         "edges": [
@@ -1162,7 +1199,7 @@
           },
           "max": {
             "x": 57,
-            "y": 131
+            "y": 132
           },
           "floor": "Valhalla5",
           "exterior": "Valhalla1",
@@ -1170,27 +1207,31 @@
           "exteriorReach": 3.2,
           "surfaceOutline": [
             {
+              "x": 23,
+              "y": 108
+            },
+            {
               "x": 24,
-              "y": 109
+              "y": 121
             },
             {
-              "x": 26,
-              "y": 120
-            },
-            {
-              "x": 31,
-              "y": 127
+              "x": 30,
+              "y": 129
             },
             {
               "x": 40,
-              "y": 130
+              "y": 132
             },
             {
-              "x": 49,
-              "y": 128
+              "x": 47,
+              "y": 132
             },
             {
-              "x": 56,
+              "x": 53,
+              "y": 129
+            },
+            {
+              "x": 57,
               "y": 122
             },
             {
@@ -1207,11 +1248,11 @@
             },
             {
               "x": 38,
-              "y": 101
+              "y": 98
             },
             {
               "x": 30,
-              "y": 103
+              "y": 102
             }
           ]
         },
@@ -1482,17 +1523,18 @@
             "radius": 9,
             "count": 17,
             "actors": [
+              "Floodlight",
+              "AlarmLight",
+              "LandingLights",
               "SupplyTanks",
               "ValhallaWorkstation",
               "PipesSmallLong",
               "PipesSmallCorner",
-              "LandingLights",
               "SpacePlatformFan",
               "ValhallaCabinet",
               "BraxisAlphaBarrels",
               "Crate",
               "PortZionGroundMix",
-              "AlarmLight",
               "PortZionTires"
             ],
             "facing": 90
@@ -1554,6 +1596,21 @@
                 "SpacePlatformSignTowerLarge"
               ]
             }
+          },
+          {
+            "center": {
+              "x": 72,
+              "y": 153
+            },
+            "radius": 6,
+            "count": 12,
+            "actors": [
+              "Floodlight",
+              "LightOmniBlueLarge",
+              "PipesLong",
+              "FanVent"
+            ],
+            "facing": 10
           }
         ],
         "edges": [
@@ -1655,9 +1712,9 @@
             "x": 91,
             "y": 162
           },
-          "floor": "Valhalla7",
+          "floor": "Valhalla1",
           "exterior": "Valhalla1",
-          "trim": "Valhalla8",
+          "trim": "Valhalla5",
           "exteriorReach": 3.2,
           "surfaceOutline": [
             {
@@ -1909,6 +1966,36 @@
                 "ExhaustPipes"
               ]
             }
+          },
+          {
+            "center": {
+              "x": 88,
+              "y": 174
+            },
+            "radius": 8,
+            "material": "Valhalla5",
+            "paint": true,
+            "facing": 4,
+            "count": 12,
+            "actors": [
+              "PipesLong",
+              "PipesCorner",
+              "ValhallaGenerator",
+              "Floodlight",
+              "AlarmLight",
+              "ValhallaCabinet",
+              "Crate"
+            ],
+            "deck": {
+              "length": 25,
+              "width": 8,
+              "trim": "Valhalla8",
+              "focalActors": [
+                "SpacePlatformArchwayLarge",
+                "SupplyTanks",
+                "ValhallaGenerator"
+              ]
+            }
           }
         ],
         "edges": []
@@ -1990,17 +2077,18 @@
             "radius": 8,
             "count": 17,
             "actors": [
+              "Floodlight",
+              "AlarmLight",
+              "LandingLights",
               "PipesLong",
               "PipesCorner",
               "PipesSmallLong",
               "ExhaustPipes",
               "ValhallaGenerator",
               "ValhallaCabinet",
-              "AlarmLight",
               "BraxisAlphaBarrels",
               "MarSaraGroundProps",
               "Crate",
-              "Floodlight",
               "FanVent"
             ],
             "facing": 45
@@ -2062,6 +2150,21 @@
                 "ValhallaWorkstation"
               ]
             }
+          },
+          {
+            "center": {
+              "x": 150,
+              "y": 146
+            },
+            "radius": 6,
+            "count": 12,
+            "actors": [
+              "LightOmniRedLarge",
+              "Floodlight",
+              "SpacePlatformArchwayLarge",
+              "PipesSmallLong"
+            ],
+            "facing": 0
           }
         ],
         "edges": [
@@ -2165,7 +2268,7 @@
             "x": 164,
             "y": 155
           },
-          "floor": "Valhalla4",
+          "floor": "Valhalla7",
           "exterior": "Valhalla1",
           "trim": "Valhalla8",
           "exteriorReach": 3.2,
@@ -2447,6 +2550,36 @@
                 "ValhallaGenerator"
               ]
             }
+          },
+          {
+            "center": {
+              "x": 174,
+              "y": 89
+            },
+            "radius": 8,
+            "material": "Valhalla4",
+            "paint": true,
+            "facing": 90,
+            "count": 12,
+            "actors": [
+              "PipesLong",
+              "PipesCorner",
+              "ValhallaGenerator",
+              "Floodlight",
+              "AlarmLight",
+              "ValhallaCabinet",
+              "Crate"
+            ],
+            "deck": {
+              "length": 23,
+              "width": 9,
+              "trim": "Valhalla8",
+              "focalActors": [
+                "SpacePlatformFanLarge",
+                "PipesLong",
+                "SupplyTanks"
+              ]
+            }
           }
         ],
         "edges": []
@@ -2517,17 +2650,18 @@
             "radius": 10,
             "count": 20,
             "actors": [
+              "Floodlight",
+              "AlarmLight",
+              "LandingLights",
               "SupplyTanks",
               "ValhallaWorkstation",
               "PipesSmallLong",
               "PipesSmallCorner",
-              "LandingLights",
               "SpacePlatformFan",
               "ValhallaCabinet",
               "BraxisAlphaBarrels",
               "Crate",
               "PortZionGroundMix",
-              "AlarmLight",
               "PortZionTires"
             ],
             "facing": 90
@@ -2589,6 +2723,21 @@
                 "ValhallaWorkstation"
               ]
             }
+          },
+          {
+            "center": {
+              "x": 162,
+              "y": 76
+            },
+            "radius": 6,
+            "count": 12,
+            "actors": [
+              "LandingLights",
+              "Floodlight",
+              "LightOmniBlueLarge",
+              "SpacePlatformFan"
+            ],
+            "facing": 90
           }
         ],
         "edges": []
@@ -2606,65 +2755,73 @@
       "facility": {
         "grounds": {
           "min": {
-            "x": 127,
-            "y": 48
+            "x": 124,
+            "y": 50
           },
           "max": {
-            "x": 165,
-            "y": 94
+            "x": 167,
+            "y": 89
           },
-          "floor": "Valhalla7",
+          "floor": "Valhalla4",
           "exterior": "Valhalla1",
           "trim": "Valhalla8",
           "exteriorReach": 3.2,
           "surfaceOutline": [
             {
-              "x": 128,
-              "y": 78
+              "x": 124,
+              "y": 76
             },
             {
-              "x": 131,
-              "y": 86
+              "x": 129,
+              "y": 83
             },
             {
               "x": 139,
-              "y": 92
+              "y": 87
             },
             {
-              "x": 147,
-              "y": 94
+              "x": 149,
+              "y": 89
             },
             {
               "x": 158,
-              "y": 91
+              "y": 88
             },
             {
-              "x": 164,
-              "y": 84
+              "x": 165,
+              "y": 83
             },
             {
-              "x": 164,
-              "y": 68
+              "x": 167,
+              "y": 72
             },
             {
-              "x": 160,
-              "y": 60
+              "x": 166,
+              "y": 64
             },
             {
-              "x": 154,
+              "x": 159,
+              "y": 57
+            },
+            {
+              "x": 153,
               "y": 54
             },
             {
-              "x": 144,
+              "x": 145,
               "y": 50
             },
             {
-              "x": 136,
+              "x": 138,
               "y": 53
             },
             {
-              "x": 131,
-              "y": 60
+              "x": 132,
+              "y": 58
+            },
+            {
+              "x": 129,
+              "y": 68
             }
           ]
         },
@@ -2976,17 +3133,18 @@
             "radius": 8,
             "count": 15,
             "actors": [
+              "Floodlight",
+              "AlarmLight",
+              "LandingLights",
               "PipesLong",
               "PipesCorner",
               "PipesSmallLong",
               "ExhaustPipes",
               "ValhallaGenerator",
               "ValhallaCabinet",
-              "AlarmLight",
               "BraxisAlphaBarrels",
               "MarSaraGroundProps",
               "Crate",
-              "Floodlight",
               "FanVent"
             ],
             "facing": 45
@@ -3048,6 +3206,21 @@
                 "ValhallaGenerator"
               ]
             }
+          },
+          {
+            "center": {
+              "x": 106,
+              "y": 26
+            },
+            "radius": 6,
+            "count": 12,
+            "actors": [
+              "LandingLights",
+              "LightOmniRedLarge",
+              "SpacePlatformHatch",
+              "SupplyTanks"
+            ],
+            "facing": 10
           }
         ],
         "edges": [
@@ -3130,24 +3303,24 @@
       "facility": {
         "grounds": {
           "min": {
-            "x": 74,
-            "y": 19
+            "x": 73,
+            "y": 20
           },
           "max": {
-            "x": 123,
-            "y": 54
+            "x": 124,
+            "y": 53
           },
-          "floor": "Valhalla7",
+          "floor": "Valhalla5",
           "exterior": "Valhalla1",
-          "trim": "Valhalla8",
+          "trim": "Valhalla4",
           "exteriorReach": 3.2,
           "surfaceOutline": [
             {
-              "x": 77,
+              "x": 74,
               "y": 45
             },
             {
-              "x": 84,
+              "x": 83,
               "y": 51
             },
             {
@@ -3163,16 +3336,20 @@
               "y": 47
             },
             {
-              "x": 121,
+              "x": 123,
               "y": 44
             },
             {
-              "x": 119,
-              "y": 35
+              "x": 124,
+              "y": 38
+            },
+            {
+              "x": 121,
+              "y": 31
             },
             {
               "x": 114,
-              "y": 27
+              "y": 26
             },
             {
               "x": 105,
@@ -3183,7 +3360,7 @@
               "y": 21
             },
             {
-              "x": 85,
+              "x": 84,
               "y": 20
             },
             {
@@ -3191,8 +3368,8 @@
               "y": 24
             },
             {
-              "x": 75,
-              "y": 34
+              "x": 73,
+              "y": 32
             }
           ]
         },
@@ -3353,6 +3530,36 @@
                 "SpacePlatformArchwayLarge",
                 "SupplyTanks",
                 "ValhallaGenerator"
+              ]
+            }
+          },
+          {
+            "center": {
+              "x": 119,
+              "y": 13
+            },
+            "radius": 8,
+            "material": "Valhalla5",
+            "paint": true,
+            "facing": 4,
+            "count": 12,
+            "actors": [
+              "PipesLong",
+              "PipesCorner",
+              "ValhallaGenerator",
+              "Floodlight",
+              "AlarmLight",
+              "ValhallaCabinet",
+              "Crate"
+            ],
+            "deck": {
+              "length": 25,
+              "width": 9,
+              "trim": "Valhalla8",
+              "focalActors": [
+                "SpacePlatformArchwayLarge",
+                "SpacePlatformHatch",
+                "PipesStack"
               ]
             }
           }
@@ -4091,7 +4298,7 @@
         },
         {
           "x": 97,
-          "y": 84
+          "y": 83
         }
       ],
       "from": "Hub",
@@ -4137,7 +4344,7 @@
           "y": 90
         },
         {
-          "x": 63,
+          "x": 61,
           "y": 98
         },
         {
@@ -4162,8 +4369,12 @@
       "width": 5,
       "waypoints": [
         {
-          "x": 68,
-          "y": 82
+          "x": 60,
+          "y": 83
+        },
+        {
+          "x": 67,
+          "y": 83
         },
         {
           "x": 72,
@@ -5078,11 +5289,11 @@
       "material": "Valhalla6",
       "points": [
         {
-          "x": 93,
+          "x": 99,
           "y": 102
         },
         {
-          "x": 98,
+          "x": 99,
           "y": 98
         },
         {
@@ -5280,8 +5491,8 @@
         }
       ],
       "purpose": "Поверхность согласована с рельефом и маршрутом участка.",
-      "strength": 0.65,
-      "edgeBlend": 1.45
+      "strength": 0.97,
+      "edgeBlend": 1.15
     },
     {
       "id": "HubYard",
@@ -5343,27 +5554,31 @@
       "material": "Valhalla5",
       "points": [
         {
+          "x": 23,
+          "y": 108
+        },
+        {
           "x": 24,
-          "y": 109
+          "y": 121
         },
         {
-          "x": 26,
-          "y": 120
-        },
-        {
-          "x": 31,
-          "y": 127
+          "x": 30,
+          "y": 129
         },
         {
           "x": 40,
-          "y": 130
+          "y": 132
         },
         {
-          "x": 49,
-          "y": 128
+          "x": 47,
+          "y": 132
         },
         {
-          "x": 56,
+          "x": 53,
+          "y": 129
+        },
+        {
+          "x": 57,
           "y": 122
         },
         {
@@ -5380,21 +5595,21 @@
         },
         {
           "x": 38,
-          "y": 101
+          "y": 98
         },
         {
           "x": 30,
-          "y": 103
+          "y": 102
         }
       ],
       "purpose": "Крупные плиты под стендом испытаний и казармами. Вентиляционная решётка отделяет технику от въезда.",
-      "strength": 0.86,
-      "edgeBlend": 1.05
+      "strength": 0.97,
+      "edgeBlend": 1.15
     },
     {
       "id": "TestYard",
       "zone": "ScreenDepot",
-      "material": "Valhalla7",
+      "material": "Valhalla1",
       "points": [
         {
           "x": 50,
@@ -5438,13 +5653,13 @@
         }
       ],
       "purpose": "Стальные панели защитного двора и зоны снабжения. Через нижние ворота входит тёмная проезжая полоса.",
-      "strength": 0.86,
-      "edgeBlend": 1.05
+      "strength": 0.97,
+      "edgeBlend": 1.15
     },
     {
       "id": "RelayYard",
       "zone": "ArcStation",
-      "material": "Valhalla4",
+      "material": "Valhalla7",
       "points": [
         {
           "x": 121,
@@ -5488,78 +5703,86 @@
         }
       ],
       "purpose": "Тёмный общий настил между двумя сборочными рядами. Площадки станков читаются отдельными вставками.",
-      "strength": 0.86,
-      "edgeBlend": 1.05
+      "strength": 0.97,
+      "edgeBlend": 1.15
     },
     {
       "id": "FlightYard",
       "zone": "AirControl",
-      "material": "Valhalla7",
+      "material": "Valhalla4",
       "points": [
         {
-          "x": 128,
-          "y": 78
+          "x": 124,
+          "y": 76
         },
         {
-          "x": 131,
-          "y": 86
+          "x": 129,
+          "y": 83
         },
         {
           "x": 139,
-          "y": 92
+          "y": 87
         },
         {
-          "x": 147,
-          "y": 94
+          "x": 149,
+          "y": 89
         },
         {
           "x": 158,
-          "y": 91
+          "y": 88
         },
         {
-          "x": 164,
-          "y": 84
+          "x": 165,
+          "y": 83
         },
         {
-          "x": 164,
-          "y": 68
+          "x": 167,
+          "y": 72
         },
         {
-          "x": 160,
-          "y": 60
+          "x": 166,
+          "y": 64
         },
         {
-          "x": 154,
+          "x": 159,
+          "y": 57
+        },
+        {
+          "x": 153,
           "y": 54
         },
         {
-          "x": 144,
+          "x": 145,
           "y": 50
         },
         {
-          "x": 136,
+          "x": 138,
           "y": 53
         },
         {
-          "x": 131,
-          "y": 60
+          "x": 132,
+          "y": 58
+        },
+        {
+          "x": 129,
+          "y": 68
         }
       ],
       "purpose": "Стальные панели обслуживают ангары. Тёмная полоса остаётся ориентиром с севера на юг.",
-      "strength": 0.86,
-      "edgeBlend": 1.05
+      "strength": 0.97,
+      "edgeBlend": 1.15
     },
     {
       "id": "VaultYard",
       "zone": "CoreVault",
-      "material": "Valhalla7",
+      "material": "Valhalla5",
       "points": [
         {
-          "x": 77,
+          "x": 74,
           "y": 45
         },
         {
-          "x": 84,
+          "x": 83,
           "y": 51
         },
         {
@@ -5575,16 +5798,20 @@
           "y": 47
         },
         {
-          "x": 121,
+          "x": 123,
           "y": 44
         },
         {
-          "x": 119,
-          "y": 35
+          "x": 124,
+          "y": 38
+        },
+        {
+          "x": 121,
+          "y": 31
         },
         {
           "x": 114,
-          "y": 27
+          "y": 26
         },
         {
           "x": 105,
@@ -5595,7 +5822,7 @@
           "y": 21
         },
         {
-          "x": 85,
+          "x": 84,
           "y": 20
         },
         {
@@ -5603,13 +5830,13 @@
           "y": 24
         },
         {
-          "x": 75,
-          "y": 34
+          "x": 73,
+          "y": 32
         }
       ],
       "purpose": "Светлее в рабочем дворе под крепостью. Подъезд и поворот к эвакуации выделены тёмными плитами.",
-      "strength": 0.86,
-      "edgeBlend": 1.05
+      "strength": 0.97,
+      "edgeBlend": 1.15
     },
     {
       "id": "ExitPaving",
@@ -5814,94 +6041,6 @@
       "edgeBlend": 1.45
     },
     {
-      "id": "TestVentBand",
-      "zone": "ScreenDepot",
-      "material": "Valhalla4",
-      "points": [
-        {
-          "x": 52,
-          "y": 150
-        },
-        {
-          "x": 57,
-          "y": 147
-        },
-        {
-          "x": 62,
-          "y": 149
-        },
-        {
-          "x": 66,
-          "y": 153
-        },
-        {
-          "x": 73,
-          "y": 152
-        },
-        {
-          "x": 75,
-          "y": 158
-        },
-        {
-          "x": 69,
-          "y": 161
-        },
-        {
-          "x": 61,
-          "y": 161
-        },
-        {
-          "x": 55,
-          "y": 159
-        }
-      ],
-      "purpose": "Добыча обслуживает испытательный двор. Минералы стоят на уровне рабочей полосы КСМ.",
-      "strength": 0.94,
-      "edgeBlend": 1.1
-    },
-    {
-      "id": "RelayVent",
-      "zone": "ArcStation",
-      "material": "Valhalla5",
-      "points": [
-        {
-          "x": 143,
-          "y": 137
-        },
-        {
-          "x": 152,
-          "y": 134
-        },
-        {
-          "x": 158,
-          "y": 135
-        },
-        {
-          "x": 162,
-          "y": 140
-        },
-        {
-          "x": 161,
-          "y": 149
-        },
-        {
-          "x": 155,
-          "y": 153
-        },
-        {
-          "x": 148,
-          "y": 151
-        },
-        {
-          "x": 143,
-          "y": 147
-        }
-      ],
-      "purpose": "Общий проезд между заводами и сборочной площадкой радиорубки.",
-      "strength": 0.94,
-      "edgeBlend": 1.1
-    },
-    {
       "id": "FlightThreshold",
       "zone": "AirControl",
       "material": "Valhalla8",
@@ -5976,110 +6115,6 @@
       "purpose": "Открытый грузовой двор. Наземный путь к пульту проходит вдоль северной стены.",
       "strength": 0.94,
       "edgeBlend": 1.1
-    },
-    {
-      "id": "HubTrafficLanes",
-      "zone": "Hub",
-      "material": "Valhalla4",
-      "points": [
-        {
-          "x": 64,
-          "y": 82
-        },
-        {
-          "x": 70,
-          "y": 83
-        },
-        {
-          "x": 78,
-          "y": 80
-        },
-        {
-          "x": 84,
-          "y": 80
-        },
-        {
-          "x": 94,
-          "y": 79
-        },
-        {
-          "x": 96,
-          "y": 83
-        },
-        {
-          "x": 90,
-          "y": 86
-        },
-        {
-          "x": 82,
-          "y": 85
-        },
-        {
-          "x": 76,
-          "y": 88
-        },
-        {
-          "x": 69,
-          "y": 87
-        }
-      ],
-      "purpose": "Поверхность согласована с рельефом и маршрутом участка.",
-      "strength": 0.84,
-      "edgeBlend": 1.45
-    },
-    {
-      "id": "FlightRunway",
-      "zone": "AirControl",
-      "material": "Valhalla4",
-      "points": [
-        {
-          "x": 136,
-          "y": 57
-        },
-        {
-          "x": 140,
-          "y": 57
-        },
-        {
-          "x": 145,
-          "y": 62
-        },
-        {
-          "x": 149,
-          "y": 68
-        },
-        {
-          "x": 152,
-          "y": 78
-        },
-        {
-          "x": 153,
-          "y": 87
-        },
-        {
-          "x": 149,
-          "y": 90
-        },
-        {
-          "x": 145,
-          "y": 84
-        },
-        {
-          "x": 142,
-          "y": 72
-        },
-        {
-          "x": 137,
-          "y": 64
-        },
-        {
-          "x": 133,
-          "y": 61
-        }
-      ],
-      "purpose": "Поверхность согласована с рельефом и маршрутом участка.",
-      "strength": 0.84,
-      "edgeBlend": 0.8
     },
     {
       "id": "WindScree",
@@ -6414,98 +6449,6 @@
       "purpose": "Зона покрытия связана с рабочим двором и подъездом.",
       "edgeBlend": 1.6,
       "strength": 0.82
-    },
-    {
-      "id": "VaultManeuverDeck",
-      "zone": "CoreVault",
-      "material": "Valhalla4",
-      "points": [
-        {
-          "x": 85,
-          "y": 37
-        },
-        {
-          "x": 91,
-          "y": 36
-        },
-        {
-          "x": 101,
-          "y": 37
-        },
-        {
-          "x": 108,
-          "y": 39
-        },
-        {
-          "x": 113,
-          "y": 42
-        },
-        {
-          "x": 108,
-          "y": 46
-        },
-        {
-          "x": 101,
-          "y": 45
-        },
-        {
-          "x": 95,
-          "y": 43
-        },
-        {
-          "x": 88,
-          "y": 44
-        },
-        {
-          "x": 84,
-          "y": 42
-        }
-      ],
-      "purpose": "Зона покрытия связана с рабочим двором и подъездом.",
-      "edgeBlend": 1.6,
-      "strength": 0.81
-    },
-    {
-      "id": "SpareMachiningBed",
-      "zone": "BreachWorks",
-      "material": "Valhalla5",
-      "points": [
-        {
-          "x": 29,
-          "y": 105
-        },
-        {
-          "x": 34,
-          "y": 103
-        },
-        {
-          "x": 44,
-          "y": 104
-        },
-        {
-          "x": 49,
-          "y": 109
-        },
-        {
-          "x": 49,
-          "y": 115
-        },
-        {
-          "x": 43,
-          "y": 118
-        },
-        {
-          "x": 34,
-          "y": 116
-        },
-        {
-          "x": 29,
-          "y": 111
-        }
-      ],
-      "purpose": "Зона покрытия связана с рабочим двором и подъездом.",
-      "edgeBlend": 1.6,
-      "strength": 0.78
     },
     {
       "id": "EastDrainThreads",
@@ -6940,48 +6883,6 @@
       "purpose": "Различимое покрытие для функциональной части промышленного участка.",
       "edgeBlend": 1.5,
       "strength": 0.83
-    },
-    {
-      "id": "AirsideRevetment",
-      "zone": "AirControl",
-      "material": "Valhalla7",
-      "points": [
-        {
-          "x": 153,
-          "y": 67
-        },
-        {
-          "x": 159,
-          "y": 69
-        },
-        {
-          "x": 163,
-          "y": 73
-        },
-        {
-          "x": 163,
-          "y": 82
-        },
-        {
-          "x": 159,
-          "y": 88
-        },
-        {
-          "x": 154,
-          "y": 87
-        },
-        {
-          "x": 151,
-          "y": 83
-        },
-        {
-          "x": 151,
-          "y": 78
-        }
-      ],
-      "purpose": "Рабочая полоса для ремонта, связанная с посадочным настилом.",
-      "edgeBlend": 1.1,
-      "strength": 0.94
     },
     {
       "id": "HangarBeaconPad",
@@ -8051,19 +7952,19 @@
         },
         {
           "x": 97,
-          "y": 98
+          "y": 102
         },
         {
           "x": 89,
-          "y": 98
+          "y": 102
         },
         {
           "x": 85,
-          "y": 101
+          "y": 102
         },
         {
           "x": 78,
-          "y": 101
+          "y": 102
         },
         {
           "x": 74,
@@ -8339,6 +8240,324 @@
       "purpose": "Грузовая площадка у нижней рампы с выездом к минералам и юго-западному повороту.",
       "strength": 0.9,
       "edgeBlend": 1.15
+    },
+    {
+      "id": "RepairServiceGround",
+      "zone": "Hub",
+      "purpose": "Щебёночный подъезд к ремонтному цеху от рабочего проезда.",
+      "material": "Valhalla7",
+      "points": [
+        {
+          "x": 58,
+          "y": 79
+        },
+        {
+          "x": 62,
+          "y": 80
+        },
+        {
+          "x": 70,
+          "y": 81
+        },
+        {
+          "x": 74,
+          "y": 83
+        },
+        {
+          "x": 78,
+          "y": 86
+        },
+        {
+          "x": 79,
+          "y": 91
+        },
+        {
+          "x": 76,
+          "y": 92
+        },
+        {
+          "x": 72,
+          "y": 88
+        },
+        {
+          "x": 66,
+          "y": 86
+        },
+        {
+          "x": 60,
+          "y": 84
+        }
+      ],
+      "edgeBlend": 0.95,
+      "strength": 0.98
+    },
+    {
+      "id": "BreachArmouredStrip",
+      "zone": "BreachWorks",
+      "purpose": "Стальная полоса соединяет казармы с выходом к стенду.",
+      "material": "Valhalla4",
+      "points": [
+        {
+          "x": 28,
+          "y": 112
+        },
+        {
+          "x": 34,
+          "y": 114
+        },
+        {
+          "x": 41,
+          "y": 113
+        },
+        {
+          "x": 50,
+          "y": 110
+        },
+        {
+          "x": 54,
+          "y": 113
+        },
+        {
+          "x": 52,
+          "y": 118
+        },
+        {
+          "x": 44,
+          "y": 119
+        },
+        {
+          "x": 38,
+          "y": 121
+        },
+        {
+          "x": 31,
+          "y": 119
+        }
+      ],
+      "edgeBlend": 0.9,
+      "strength": 0.99
+    },
+    {
+      "id": "TestLoadingStrip",
+      "zone": "ScreenDepot",
+      "purpose": "Путь от проходной к погрузочному фасаду цеха.",
+      "material": "Valhalla4",
+      "points": [
+        {
+          "x": 53,
+          "y": 140
+        },
+        {
+          "x": 61,
+          "y": 136
+        },
+        {
+          "x": 73,
+          "y": 137
+        },
+        {
+          "x": 84,
+          "y": 140
+        },
+        {
+          "x": 87,
+          "y": 146
+        },
+        {
+          "x": 81,
+          "y": 147
+        },
+        {
+          "x": 72,
+          "y": 143
+        },
+        {
+          "x": 61,
+          "y": 143
+        },
+        {
+          "x": 55,
+          "y": 146
+        }
+      ],
+      "edgeBlend": 0.95,
+      "strength": 0.98
+    },
+    {
+      "id": "RelayAssemblyHardstand",
+      "zone": "ArcStation",
+      "purpose": "Плиты у сборочных ангаров для тяжёлых машин.",
+      "material": "Valhalla7",
+      "points": [
+        {
+          "x": 142,
+          "y": 143
+        },
+        {
+          "x": 148,
+          "y": 151
+        },
+        {
+          "x": 155,
+          "y": 152
+        },
+        {
+          "x": 162,
+          "y": 147
+        },
+        {
+          "x": 163,
+          "y": 140
+        },
+        {
+          "x": 159,
+          "y": 137
+        },
+        {
+          "x": 149,
+          "y": 138
+        }
+      ],
+      "edgeBlend": 0.9,
+      "strength": 0.99
+    },
+    {
+      "id": "FlightTaxiway",
+      "zone": "AirControl",
+      "purpose": "Магистраль руления от западной площадки к служебным рампам.",
+      "material": "Valhalla7",
+      "points": [
+        {
+          "x": 129,
+          "y": 74
+        },
+        {
+          "x": 136,
+          "y": 76
+        },
+        {
+          "x": 143,
+          "y": 75
+        },
+        {
+          "x": 150,
+          "y": 71
+        },
+        {
+          "x": 152,
+          "y": 67
+        },
+        {
+          "x": 147,
+          "y": 62
+        },
+        {
+          "x": 142,
+          "y": 63
+        },
+        {
+          "x": 135,
+          "y": 67
+        },
+        {
+          "x": 128,
+          "y": 69
+        }
+      ],
+      "edgeBlend": 0.95,
+      "strength": 0.98
+    },
+    {
+      "id": "FlightRunupApron",
+      "zone": "AirControl",
+      "purpose": "Зона прогрева двигателей и ожидания перед выездом на полосу.",
+      "material": "Valhalla5",
+      "points": [
+        {
+          "x": 133,
+          "y": 72
+        },
+        {
+          "x": 138,
+          "y": 75
+        },
+        {
+          "x": 143,
+          "y": 72
+        },
+        {
+          "x": 144,
+          "y": 65
+        },
+        {
+          "x": 139,
+          "y": 61
+        },
+        {
+          "x": 132,
+          "y": 63
+        },
+        {
+          "x": 130,
+          "y": 68
+        }
+      ],
+      "edgeBlend": 0.9,
+      "strength": 0.99
+    },
+    {
+      "id": "VaultServiceLane",
+      "zone": "CoreVault",
+      "purpose": "Южный авиаузел связывает ангары с центром управления.",
+      "material": "Valhalla4",
+      "points": [
+        {
+          "x": 76,
+          "y": 37
+        },
+        {
+          "x": 84,
+          "y": 34
+        },
+        {
+          "x": 92,
+          "y": 33
+        },
+        {
+          "x": 104,
+          "y": 35
+        },
+        {
+          "x": 115,
+          "y": 39
+        },
+        {
+          "x": 122,
+          "y": 38
+        },
+        {
+          "x": 120,
+          "y": 44
+        },
+        {
+          "x": 114,
+          "y": 45
+        },
+        {
+          "x": 104,
+          "y": 41
+        },
+        {
+          "x": 94,
+          "y": 40
+        },
+        {
+          "x": 82,
+          "y": 41
+        }
+      ],
+      "edgeBlend": 0.95,
+      "strength": 0.98
     }
   ],
   "architecture": {
@@ -8432,8 +8651,8 @@
       },
       "Hub": {
         "title": "Ремонтная база игрока",
-        "purpose": "В северном ряду казармы и завод на одной линии. Командный центр виден с западного въезда, минералы вынесены к южной стороне.",
-        "action": "С западной развилки свернуть на восток в ремонтный двор. КСМ работают в кармане (84.5,79.5).",
+        "purpose": "На верхней площадке командный центр, ремонтные службы и общая линия добычи. Западная рампа поднимается со служебного проезда.",
+        "action": "На западной развилке свернуть на восток и подняться к ремонтному цеху. КСМ ходят между командным центром и южной линией добычи по верхнему ярусу.",
         "actionArea": {
           "x": 84.5,
           "y": 79.5,
@@ -8756,7 +8975,7 @@
       },
       {
         "id": "ToBase",
-        "title": "Подъезд к ремонту",
+        "title": "Подъезд КСМ к верхней ремонтной базе",
         "via": [
           "WestJunction",
           "Hub"
@@ -8767,10 +8986,7 @@
         "required": true,
         "requiredProfiles": [
           "vehicle"
-        ],
-        "profileRadii": {
-          "vehicle": 1.43
-        }
+        ]
       }
     ],
     "variation": {
@@ -8800,7 +9016,7 @@
         "WestJunction",
         "Hub"
       ],
-      "serviceNote": "Поворот направо ведёт на ремонтную базу. Главная дорога от ангара идёт к стенду пролома.",
+      "serviceNote": "КСМ спускаются с базы к «Архангелу» на западную развилку. Техника гарнизона пользуется рампой.",
       "stops": [
         {
           "site": "Insertion",
@@ -8817,37 +9033,119 @@
           "site": "Hub",
           "kind": "base",
           "title": "Ремонтная база игрока",
-          "footprint": "HubYard"
+          "footprint": "HubYard",
+          "scaleTarget": {
+            "minimumArea": 695,
+            "minimumWidth": 34,
+            "minimumHeight": 27,
+            "garrison": {
+              "owner": 1,
+              "within6": 7,
+              "within10": 10,
+              "within20": 18
+            }
+          }
         },
         {
           "site": "BreachWorks",
           "kind": "assault",
           "title": "Стенд пролома",
-          "footprint": "BreachYard"
+          "footprint": "BreachYard",
+          "scaleTarget": {
+            "minimumArea": 689,
+            "minimumWidth": 30,
+            "minimumHeight": 34,
+            "garrison": {
+              "owner": 2,
+              "within6": 3,
+              "within10": 10,
+              "within20": 23
+            }
+          }
         },
         {
           "site": "ScreenDepot",
           "kind": "assault",
           "title": "Испытательный двор",
-          "footprint": "TestYard"
+          "footprint": "TestYard",
+          "scaleTarget": {
+            "minimumArea": 810,
+            "minimumWidth": 40,
+            "minimumHeight": 25,
+            "garrison": {
+              "owner": 2,
+              "within6": 16,
+              "within10": 29,
+              "within20": 44
+            },
+            "previousAssaultDistance": [
+              29,
+              39
+            ]
+          }
         },
         {
           "site": "ArcStation",
           "kind": "assault",
           "title": "Радиорубка",
-          "footprint": "RelayYard"
+          "footprint": "RelayYard",
+          "scaleTarget": {
+            "minimumArea": 837,
+            "minimumWidth": 40,
+            "minimumHeight": 28,
+            "garrison": {
+              "owner": 2,
+              "within6": 5,
+              "within10": 12,
+              "within20": 33
+            },
+            "previousAssaultDistance": [
+              72,
+              82
+            ]
+          }
         },
         {
           "site": "AirControl",
           "kind": "assault",
           "title": "Лётная палуба",
-          "footprint": "FlightYard"
+          "footprint": "FlightYard",
+          "scaleTarget": {
+            "minimumArea": 1046,
+            "minimumWidth": 43,
+            "minimumHeight": 33,
+            "garrison": {
+              "owner": 2,
+              "within6": 13,
+              "within10": 22,
+              "within20": 28
+            },
+            "previousAssaultDistance": [
+              70.5,
+              81.0
+            ]
+          }
         },
         {
           "site": "CoreVault",
           "kind": "assault",
           "title": "Хранилище",
-          "footprint": "VaultYard"
+          "footprint": "VaultYard",
+          "scaleTarget": {
+            "minimumArea": 834,
+            "minimumWidth": 51,
+            "minimumHeight": 22,
+            "garrison": {
+              "owner": 2,
+              "within6": 7,
+              "within10": 20,
+              "within20": 36
+            },
+            "previousAssaultDistance": [
+              50,
+              60
+            ]
+          }
         },
         {
           "site": "Extraction",
@@ -9071,8 +9369,8 @@
         "owner": 0,
         "position": {
           "x": 69,
-          "y": 75,
-          "radius": 7
+          "y": 76,
+          "radius": 5.5
         },
         "role": "economy",
         "members": [
@@ -9095,15 +9393,15 @@
         "site": "Hub",
         "owner": 1,
         "position": {
-          "x": 71,
-          "y": 79,
-          "radius": 10
+          "x": 75,
+          "y": 86,
+          "radius": 9
         },
         "role": "economy",
         "members": [
           {
             "catalogId": "SCV",
-            "count": 6,
+            "count": 8,
             "radius": 0.54,
             "stationary": false
           },
@@ -9119,7 +9417,8 @@
             "radius": 0.57,
             "stationary": false
           }
-        ]
+        ],
+        "station": "RepairCrew"
       },
       {
         "id": "MaintenanceEscort",
@@ -9286,7 +9585,7 @@
           },
           {
             "catalogId": "Marine",
-            "count": 4,
+            "count": 5,
             "radius": 0.57,
             "stationary": false
           }
@@ -9353,7 +9652,7 @@
         "site": "ScreenDepot",
         "owner": 2,
         "position": {
-          "x": 70,
+          "x": 68,
           "y": 145,
           "radius": 13
         },
@@ -9404,7 +9703,7 @@
           },
           {
             "catalogId": "Marine",
-            "count": 12,
+            "count": 13,
             "radius": 0.57,
             "stationary": false
           },
@@ -9416,7 +9715,7 @@
           },
           {
             "catalogId": "SCV",
-            "count": 6,
+            "count": 7,
             "radius": 0.54,
             "stationary": false
           },
@@ -10371,6 +10670,31 @@
         "space": "CoreHardstand"
       },
       {
+        "id": "FlightApronWatch",
+        "site": "AirControl",
+        "owner": 2,
+        "position": {
+          "x": 148,
+          "y": 64,
+          "radius": 10
+        },
+        "role": "checkpoint",
+        "members": [
+          {
+            "catalogId": "Marine",
+            "count": 3,
+            "radius": 0.57,
+            "stationary": false
+          },
+          {
+            "catalogId": "Marauder",
+            "count": 2,
+            "radius": 0.57,
+            "stationary": false
+          }
+        ]
+      },
+      {
         "id": "FlightLine",
         "site": "AirControl",
         "owner": 2,
@@ -10401,19 +10725,19 @@
         "owner": 2,
         "position": {
           "x": 149,
-          "y": 62,
-          "radius": 7
+          "y": 65,
+          "radius": 10
         },
         "members": [
           {
             "catalogId": "SCV",
-            "count": 3,
+            "count": 6,
             "radius": 0.54,
             "stationary": false
           },
           {
             "catalogId": "Marine",
-            "count": 4,
+            "count": 6,
             "radius": 0.57,
             "stationary": false
           }
@@ -10463,6 +10787,119 @@
           }
         ],
         "role": "checkpoint"
+      },
+      {
+        "id": "BreachInterlock",
+        "site": "BreachWorks",
+        "owner": 2,
+        "position": {
+          "x": 43,
+          "y": 120,
+          "radius": 6
+        },
+        "role": "garrison",
+        "members": [
+          {
+            "catalogId": "Marine",
+            "count": 2,
+            "radius": 0.57,
+            "stationary": false
+          },
+          {
+            "catalogId": "Marauder",
+            "count": 1,
+            "radius": 0.57,
+            "stationary": false
+          }
+        ]
+      },
+      {
+        "id": "NorthTestCrew",
+        "site": "ScreenDepot",
+        "owner": 2,
+        "position": {
+          "x": 65,
+          "y": 146,
+          "radius": 5
+        },
+        "role": "garrison",
+        "members": [
+          {
+            "catalogId": "Marauder",
+            "count": 2,
+            "radius": 0.57,
+            "stationary": false
+          }
+        ]
+      },
+      {
+        "id": "FlightResponse",
+        "site": "AirControl",
+        "owner": 2,
+        "position": {
+          "x": 148,
+          "y": 65,
+          "radius": 11
+        },
+        "role": "checkpoint",
+        "members": [
+          {
+            "catalogId": "Marauder",
+            "count": 2,
+            "radius": 0.57,
+            "stationary": false
+          },
+          {
+            "catalogId": "Marine",
+            "count": 2,
+            "radius": 0.57,
+            "stationary": false
+          }
+        ]
+      },
+      {
+        "id": "VaultFlightControl",
+        "site": "CoreVault",
+        "owner": 2,
+        "position": {
+          "x": 99,
+          "y": 36,
+          "radius": 6
+        },
+        "role": "garrison",
+        "members": [
+          {
+            "catalogId": "Ghost",
+            "count": 1,
+            "radius": 0.57,
+            "stationary": false
+          },
+          {
+            "catalogId": "SCV",
+            "count": 2,
+            "radius": 0.54,
+            "stationary": false
+          }
+        ]
+      },
+      {
+        "id": "ArcGateWatch",
+        "site": "ArcStation",
+        "owner": 2,
+        "position": {
+          "x": 146,
+          "y": 135,
+          "radius": 4
+        },
+        "role": "checkpoint",
+        "members": [
+          {
+            "catalogId": "Marine",
+            "count": 2,
+            "radius": 0.57,
+            "stationary": false
+          }
+        ]
       }
     ],
     "detours": [
@@ -10492,7 +10929,155 @@
           "vehicle"
         ]
       }
-    ]
+    ],
+    "courts": [
+      {
+        "id": "RepairWorksCourt",
+        "site": "Hub",
+        "footprint": "HubYard",
+        "purpose": "КСМ и техника гарнизона проходят по западной рампе к верхнему двору. «Архангела» ремонтируют на нижней развилке.",
+        "minimumClearArea": 350,
+        "finishes": [
+          {
+            "material": "Valhalla1",
+            "purpose": "Асфальт держит рабочий двор визуально единым.",
+            "minimumShare": 0.2
+          }
+        ],
+        "approaches": [
+          {
+            "id": "WestServiceGate",
+            "purpose": "Западная рампа со служебного проезда на верхний ярус.",
+            "points": [
+              {
+                "x": 56.5,
+                "y": 81.5
+              },
+              {
+                "x": 59,
+                "y": 83
+              },
+              {
+                "x": 65.5,
+                "y": 83
+              },
+              {
+                "x": 69.5,
+                "y": 83
+              }
+            ],
+            "width": 5,
+            "profiles": [
+              "infantry",
+              "vehicle"
+            ]
+          }
+        ],
+        "stations": [
+          {
+            "id": "RepairCrew",
+            "purpose": "Синие КСМ и охрана держат позицию у ремонтного цеха.",
+            "area": {
+              "x": 76,
+              "y": 87,
+              "radius": 9
+            },
+            "owner": 1,
+            "minimum": 3,
+            "catalogIds": [
+              "SCV",
+              "Marine",
+              "Medic"
+            ]
+          }
+        ]
+      }
+    ],
+    "scenes": [
+      {
+        "id": "0",
+        "phase": "Wake",
+        "site": "Hangar",
+        "title": "Активация «Архангела»",
+        "role": "start",
+        "presentation": "once",
+        "condition": "Кейд доходит до маяка в сборочном цехе.",
+        "effect": "Машина выходит через северные ворота."
+      },
+      {
+        "id": "1",
+        "phase": "Assault1",
+        "site": "BreachWorks",
+        "title": "Захват импульсного тарана",
+        "role": "attack",
+        "presentation": "gameplay",
+        "condition": "«Архангел» входит во двор стенда.",
+        "effect": "Вторая цель доступна через восточную переборку."
+      },
+      {
+        "id": "2",
+        "phase": "Assault2",
+        "site": "ScreenDepot",
+        "title": "Захват фронтального экрана",
+        "role": "attack",
+        "presentation": "gameplay",
+        "condition": "Гарнизон испытательного двора разбит.",
+        "effect": "Новый экран испытывается на открытом северном проезде."
+      },
+      {
+        "id": "3",
+        "phase": "Assault3",
+        "site": "ArcStation",
+        "title": "Захват дугового подавителя",
+        "role": "attack",
+        "presentation": "gameplay",
+        "condition": "Занята радиорубка станции.",
+        "effect": "Подавитель открывает створ и выключает орудия на подходе."
+      },
+      {
+        "id": "4",
+        "phase": "Assault4",
+        "site": "AirControl",
+        "title": "Захват противовоздушной матрицы",
+        "role": "attack",
+        "presentation": "gameplay",
+        "condition": "«Архангел» удерживает въезд на лётную палубу.",
+        "effect": "Матрица испытывается против вылетающего перехвата на южном повороте."
+      },
+      {
+        "id": "5",
+        "phase": "Assault5",
+        "site": "CoreVault",
+        "title": "Захват сверхзаряда",
+        "role": "attack",
+        "presentation": "gameplay",
+        "condition": "Пульт хранилища и двор взяты.",
+        "effect": "Сверхзаряд применяется у грузового створа перед эвакуацией."
+      },
+      {
+        "id": "6",
+        "phase": "Leave",
+        "site": "Extraction",
+        "title": "Выход из комплекса",
+        "role": "objective",
+        "presentation": "once",
+        "condition": "«Архангел» добирается до эвакуационного кармана.",
+        "effect": "Финальное удержание выхода и эвакуация."
+      }
+    ],
+    "actorJourney": {
+      "journey": "Archangel",
+      "title": "Пять штурмов «Архангела»",
+      "events": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ]
+    }
   },
   "decorBudget": {
     "min": 38,

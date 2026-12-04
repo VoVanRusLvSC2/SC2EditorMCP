@@ -86,6 +86,28 @@ export function architectureAtlas(survey: Survey, grid: Grid) {
         y + .5 >= playable.bottom && y + .5 <= playable.top) dryPlayableTiers.add(tier);
   }
   const baseLevel = dryPlayableTiers.size ? Math.min(...dryPlayableTiers) : 0;
+  const componentSizes = (matches: (x: number, y: number) => boolean) => {
+    const active = Uint8Array.from(tiers, (_, i) => +matches(i % width, Math.floor(i / width)));
+    const sizes: number[] = [];
+    for (let i = 0; i < active.length; i++) {
+      if (!active[i]) continue;
+      const queue = [i];
+      active[i] = 0;
+      for (let j = 0; j < queue.length; j++) {
+        const index = queue[j], x = index % width, y = Math.floor(index / width);
+        for (const next of [x > 0 ? index - 1 : -1, x + 1 < width ? index + 1 : -1,
+          y > 0 ? index - width : -1, y + 1 < height ? index + width : -1]) {
+          if (next < 0 || !active[next]) continue;
+          active[next] = 0;
+          queue.push(next);
+        }
+      }
+      sizes.push(queue.length);
+    }
+    return sizes.sort((a, b) => b - a);
+  };
+  const cliffComponents = componentSizes((x, y) => sloped[y * width + x] === 3);
+  const waterComponents = waterCells && componentSizes((x, y) => waterCells[y][x] === 1);
   const sites: Array<{ id: string; tier: number; cells: number; at: Point; bounds: Bounds }> = [];
   const siteComponents = new Map<number, string>();
   let component = 0;
@@ -210,8 +232,10 @@ export function architectureAtlas(survey: Survey, grid: Grid) {
       ramps: (survey.ramps ?? []).map(([start, end], i) => ({ id: i + 1, start, end })),
       ...(cliffTiles ? { cliffTypes } : {}),
       cliffCells: sloped.reduce((sum, value) => sum + Number(value === 3), 0),
+      cliffComponents,
       ...(waterCells ? { waterCells: sectors.reduce((sum, s) => sum + (s.ground.waterCells ?? 0), 0),
-        unknownWaterCells: sectors.reduce((sum, s) => sum + (s.ground.unknownWaterCells ?? 0), 0) } : {}),
+        unknownWaterCells: sectors.reduce((sum, s) => sum + (s.ground.unknownWaterCells ?? 0), 0),
+        waterComponents } : {}),
     },
     sloped, tiers, occupants,
   };

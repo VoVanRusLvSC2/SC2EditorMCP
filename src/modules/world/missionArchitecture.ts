@@ -7,6 +7,52 @@ const text = z.string().trim().min(1).max(300);
 const point = z.object({ x: z.number().min(0).max(256), y: z.number().min(0).max(256) }).strict();
 const area = point.extend({ radius: z.number().min(1).max(24) }).strict();
 const role = z.enum(["main", "bypass", "return", "reward", "reinforcement", "service"]);
+const movement = z.enum(["infantry", "vehicle", "column"]);
+const courtSchema = z.object({
+  id: key,
+  site: key,
+  footprint: key,
+  purpose: text,
+  minimumClearArea: z.number().positive().optional(),
+  finishes: z.array(z.object({
+    material: key, purpose: text, minimumShare: z.number().gt(0).max(1),
+  }).strict()).max(8).optional(),
+  approaches: z.array(z.object({
+    id: key,
+    purpose: text,
+    points: z.array(point).min(2).max(12),
+    width: z.number().min(1.5).max(10),
+    profiles: z.array(movement).min(1).max(3),
+  }).strict()).min(1).max(6),
+  stations: z.array(z.object({
+    id: key,
+    purpose: text,
+    area,
+    owner: z.number().int().min(1).max(15),
+    minimum: z.number().int().min(1).max(48),
+    catalogIds: z.array(key).min(1).max(20),
+  }).strict()).max(12).default([]),
+}).strict();
+export const plannedScene = z.object({
+  id: z.string().regex(/^[A-Za-z0-9]{1,3}$/), phase: key, site: key,
+  title: z.string().trim().min(1).max(64), at: point.optional(),
+  role: z.enum(["start", "reward", "spawn", "attack", "nuke", "camera", "vision", "objective"]),
+  condition: z.string().trim().min(1).max(260), effect: z.string().trim().min(1).max(260),
+  presentation: z.enum(["once", "cinematic", "gameplay"]),
+}).strict();
+const baseScaleTarget = z.object({
+  minimumArea: z.number().positive(),
+  minimumWidth: z.number().positive(),
+  minimumHeight: z.number().positive(),
+  previousAssaultDistance: z.tuple([z.number().positive(), z.number().positive()]).optional(),
+  garrison: z.object({
+    owner: z.number().int().min(1).max(15),
+    within6: z.number().int().min(0),
+    within10: z.number().int().min(0),
+    within20: z.number().int().min(0),
+  }).strict().refine(g => g.within6 <= g.within10 && g.within10 <= g.within20),
+}).strict().refine(t => !t.previousAssaultDistance ||
+  t.previousAssaultDistance[0] <= t.previousAssaultDistance[1]);
 export { landscapeBrief as missionBrief } from "./landscapeSemantics.js";
 export const missionArchitectureSchema = z.object({
   goal: text,
@@ -34,6 +80,7 @@ export const missionArchitectureSchema = z.object({
     owner: z.number().int().min(0).max(15),
     position: area,
     space: key.optional(),
+    station: key.optional(),
     buildingGap: z.number().min(0).max(4).optional(),
     role: z.enum(["garrison", "checkpoint", "reserve", "economy"]),
     members: z.array(z.object({
@@ -46,6 +93,10 @@ export const missionArchitectureSchema = z.object({
     }).strict().refine(member => !member.plots || (member.stationary && member.plots.length === member.count),
       "Provide one plot per stationary member")).min(1).max(12),
   }).strict()).min(1).max(48).optional(),
+  courts: z.array(courtSchema).min(1).max(16).optional(),
+  scenes: z.array(plannedScene).min(1).max(12).optional(),
+  actorJourney: z.object({ journey: key, title: z.string().trim().min(1).max(64),
+    events: z.array(plannedScene.shape.id).min(2).max(12) }).strict().optional(),
   landforms: z.array(area.extend({ id: key, kind: z.enum(["water", "raised", "background"]), purpose: text }).strict()).max(48).default([]),
   detours: z.array(z.object({ id: key, purpose: text, from: point, to: point,
     shortcut: z.object({ min: point, max: point }).strict(),
@@ -71,6 +122,7 @@ export const missionArchitectureSchema = z.object({
     stops: z.array(z.object({
       site: key,
       footprint: key.optional(),
+      scaleTarget: baseScaleTarget.optional(),
       kind: z.enum(["approach", "base", "assault", "exit"]),
       title: z.string().trim().min(1).max(48),
     }).strict()).min(2).max(10),
@@ -79,6 +131,7 @@ export const missionArchitectureSchema = z.object({
 }).strict();
 
 export type MissionArchitecture = z.infer<typeof missionArchitectureSchema>;
+export type OperationalCourt = z.infer<typeof courtSchema>;
 export const routeKey = (a: string, b: string) => [a, b].sort().join("/");
 const length = (points: Point2[]) => points.slice(1).reduce((sum, p, i) =>
   sum + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
@@ -108,6 +161,40 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
     if (site.economy) { playable(site.economy.from); playable(site.economy.to); }
   }
   for (const phase of brief.phases) known(phase.front);
+  const scenes = brief.scenes?.map(scene => {
+    known(scene.site);
+    if (!brief.phases.some(phase => phase.id === scene.phase))
+      throw Error("WORLD_ARCHITECTURE_UNKNOWN_SCENE_PHASE: " + scene.id);
+    const area = brief.sites[scene.site]?.actionArea;
+    const at = scene.at ?? (area ? { x: area.x, y: area.y } : centers[scene.site]);
+    playable(at);
+    return { ...scene, at };
+  });
+  if (scenes && !unique(scenes.map(scene => scene.id))) throw Error("WORLD_ARCHITECTURE_DUPLICATE_SCENE");
+  const courts = brief.courts ?? [];
+  const stations = courts.flatMap(court => court.stations.map(station => ({ ...station, site: court.site })));
+  if (!unique(courts.map(court => court.id)) || !unique(stations.map(station => station.id)))
+    throw Error("WORLD_ARCHITECTURE_DUPLICATE_COURT_OR_STATION");
+  for (const court of courts) {
+    known(court.site);
+    if (!spec.siteContours?.some(contour => contour.id === court.footprint && contour.zone === court.site))
+      throw Error("WORLD_ARCHITECTURE_UNKNOWN_COURT_FOOTPRINT: " + court.id + "/" + court.footprint);
+    if (!unique(court.approaches.map(approach => approach.id)))
+      throw Error("WORLD_ARCHITECTURE_DUPLICATE_COURT_APPROACH: " + court.id);
+    if (court.finishes && (!unique(court.finishes.map(finish => finish.material)) ||
+        court.finishes.reduce((sum, finish) => sum + finish.minimumShare, 0) > 1 + 1e-9))
+      throw Error("WORLD_ARCHITECTURE_INVALID_COURT_FINISHES: " + court.id);
+    for (const approach of court.approaches) {
+      approach.points.forEach(at => playable(at));
+      if (!unique(approach.profiles) || approach.points.slice(1).some((p, i) =>
+        p.x === approach.points[i].x && p.y === approach.points[i].y))
+        throw Error("WORLD_ARCHITECTURE_INVALID_COURT_APPROACH: " + court.id + "/" + approach.id);
+    }
+    for (const station of court.stations) {
+      playable(station.area);
+      if (!unique(station.catalogIds)) throw Error("WORLD_ARCHITECTURE_DUPLICATE_STATION_UNIT: " + station.id);
+    }
+  }
   if (brief.forceGroups) {
     if (!unique(brief.forceGroups.map(group => group.id)))
       throw Error("WORLD_ARCHITECTURE_DUPLICATE_FORCE_GROUP");
@@ -120,6 +207,12 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
       playable(group.position);
       if (group.space && !spacesBySite.get(group.site)?.some(space => space.id === group.space))
         throw Error(`WORLD_ARCHITECTURE_UNKNOWN_FORCE_SPACE: ${group.site}/${group.space}`);
+      if (group.station) {
+        const station = stations.find(item => item.id === group.station);
+        if (!station || station.site !== group.site || station.owner !== group.owner ||
+            group.members.some(member => !station.catalogIds.includes(member.catalogId)))
+          throw Error("WORLD_ARCHITECTURE_INVALID_FORCE_STATION: " + group.id + "/" + group.station);
+      }
       for (const { plots, radius } of group.members) for (const plot of plots ?? []) {
         playable(plot, radius);
         if (Math.hypot(plot.x - group.position.x, plot.y - group.position.y) > group.position.radius)
@@ -190,13 +283,29 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
     return { id: journey.id, title: journey.title, required: journey.required, requiredProfiles: journey.requiredProfiles,
       profiles: journey.profiles, ...(journey.profileRadii && { profileRadii: journey.profileRadii }), options };
   });
+  const actorJourney = brief.actorJourney;
+  if (actorJourney) {
+    const journey = journeys.find(candidate => candidate.id === actorJourney.journey);
+    let previous = -1;
+    for (const event of actorJourney.events) {
+      const scene = scenes?.find(item => item.id === event);
+      const next = journey?.options[0].via.findIndex((site, i) => i > previous && site === scene?.site) ?? -1;
+      if (next < 0 || !unique(actorJourney.events)) throw Error("WORLD_ARCHITECTURE_ACTOR_SCENE_ORDER: " + event);
+      previous = next;
+    }
+  }
   if (brief.firstLook) {
     for (const id of [...brief.firstLook.approach, brief.firstLook.advance])
       if (!journeys.some(journey => journey.id === id)) throw Error("WORLD_ARCHITECTURE_UNKNOWN_OVERVIEW_JOURNEY: " + id);
+    let hasPreviousAssault = false;
     for (const stop of brief.firstLook.stops) {
       known(stop.site);
       if (stop.footprint && !spec.siteContours?.some(contour => contour.id === stop.footprint && contour.zone === stop.site))
         throw Error("WORLD_ARCHITECTURE_UNKNOWN_OVERVIEW_FOOTPRINT: " + stop.footprint);
+      if (stop.scaleTarget && (!stop.footprint || (stop.kind !== "base" && stop.kind !== "assault") ||
+          (stop.scaleTarget.previousAssaultDistance && (stop.kind !== "assault" || !hasPreviousAssault))))
+        throw Error("WORLD_ARCHITECTURE_INVALID_BASE_SCALE_TARGET: " + stop.site);
+      if (stop.kind === "assault") hasPreviousAssault = true;
     }
     if (!unique(brief.firstLook.stops.map(stop => stop.site)))
       throw Error("WORLD_ARCHITECTURE_DUPLICATE_OVERVIEW_STOP");
@@ -206,6 +315,9 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
   return { version: 1 as const, seed: spec.seed, goal: brief.goal, phases: brief.phases, starts: spec.starts,
     ...(brief.forces && { forces: brief.forces }),
     ...(brief.forceGroups && { forceGroups: brief.forceGroups }),
+    ...(brief.courts && { courts: brief.courts }),
+    ...(scenes && { scenes }),
+    ...(actorJourney && { actorJourney }),
     objective: spec.objective, routes, journeys, landforms: brief.landforms, variation: brief.variation,
     detours: brief.detours,
     sites: layout.zones.map(({ id, center }) => ({ id, center, ...brief.sites[id] })),

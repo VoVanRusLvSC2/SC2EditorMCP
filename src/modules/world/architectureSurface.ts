@@ -183,6 +183,10 @@ export function architectureStoryLayers(spec: WorldSpec, layout: WorldLayout, st
       }),
     })));
   const directions = allDirections?.slice(0, 4);
+  const designedScenes = campaignArchitecture?.scenes?.map(scene => ({ ...scene, at: xy(scene.at) }));
+  const actorJourney = campaignArchitecture?.actorJourney;
+  const actorRoute = actorJourney && allDirections?.find(direction => direction.id === actorJourney.journey + "-0");
+  const designedActorRoute = actorRoute && { title: actorJourney.title, points: actorRoute.points };
   const focus = spec.architecture?.firstLook;
   const firstLook = focus && {
     serviceNote: focus.serviceNote,
@@ -203,23 +207,15 @@ export function architectureStoryLayers(spec: WorldSpec, layout: WorldLayout, st
           outlineEvidence: "plan" as const }) };
     }),
   };
-  return { directions, firstLook };
+  return { directions, firstLook, designedScenes, designedActorRoute };
 }
 
-/** Assemble the same tactical survey the standalone viewer accepts, from finished world components. */
-export function compiledArchitectureSurvey(spec: WorldSpec, layout: WorldLayout, structures: Pick<Structures, "contours" | "edges" | "facility" | "workDecks">, state: TerrainState,
-  objects: PlacedObjectRecord[], planId: string, revision: string) {
-  const { width, height } = spec;
+/** Evidence common to native references and emitted maps. */
+export function archiveArchitectureGeometry(state: TerrainState, objects: PlacedObjectRecord[]) {
   const { heights, descriptor, visibility } = state;
+  const width = descriptor.width - 1, height = descriptor.height - 1;
   const grid = <T>(w: number, h: number, sample: (x: number, y: number) => T) =>
     Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => sample(x, y)));
-  const xy = ({ x, y }: Point2): [number, number] => [x, y];
-  const routes = layout.routes.map((route, i) => ({ ...route, id: route.from + "-" + route.to + "-" + i }));
-  const zones = layout.zones.map(zone => {
-    const floor = layout.portFloors?.find(floor => floor.zone === zone.id);
-    return { id: zone.id, title: (spec.architecture?.sites[zone.id]?.title ?? zone.id).slice(0, 64),
-      xy: xy(zone.center), ...(floor ? { outline: floor.outline.map(xy) } : {}) };
-  });
   const pointFrom = (raw?: string) => raw?.match(/c=\(([^,]+),\s*([^)]+)\)/)?.slice(1).map(Number);
   const inside = (x: number, y: number) => x >= 0 && x <= width && y >= 0 && y <= height;
   const ramps = descriptor.parsed.nodes.filter(node => node.tag === "ramp").flatMap(({ attrs }) => {
@@ -234,11 +230,32 @@ export function compiledArchitectureSurvey(spec: WorldSpec, layout: WorldLayout,
     if (!object.catalogId || !object.position ||
         (object.kind !== "ObjectUnit" && object.kind !== "ObjectDoodad")) return [];
     const [x, y] = object.position.split(",").map(Number);
+    const scale = Number(object.attributes.Scale?.split(",")[0]);
     return inside(x, y) ? [{ kind: object.kind === "ObjectUnit" ? "Unit" as const : "Doodad" as const, id: object.catalogId, x, y,
-      owner: Number(object.attributes.Player ?? 0), rotation: Number(object.rotation ?? 0) }] : [];
+      owner: Number(object.attributes.Player ?? 0), rotation: Number(object.rotation ?? 0),
+      ...(Number.isFinite(scale) && scale > 0 && { scale }) }] : [];
+  });
+  return { width, height, ramps,
+    heightRows: grid(width + 1, height + 1, (x, y) => heights.z(x, y)),
+    cliffLevels: grid(width + 1, height + 1, (x, y) => heights.mask(x, y) & 255),
+    cliffMeshCells: grid(width, height, (x, y) => (visibility?.raw(x, y) ?? 0) & 1),
+    ...sampleArchitectureCliffs(state), placements: [...placements, ...architectureTerrainObjects(state)],
+  };
+}
+
+/** Assemble the same tactical survey the standalone viewer accepts, from finished world components. */
+export function compiledArchitectureSurvey(spec: WorldSpec, layout: WorldLayout, structures: Pick<Structures, "contours" | "edges" | "facility" | "workDecks">, state: TerrainState,
+  objects: PlacedObjectRecord[], planId: string, revision: string) {
+  const xy = ({ x, y }: Point2): [number, number] => [x, y];
+  const routes = layout.routes.map((route, i) => ({ ...route, id: route.from + "-" + route.to + "-" + i }));
+  const zones = layout.zones.map(zone => {
+    const floor = layout.portFloors?.find(floor => floor.zone === zone.id);
+    return { id: zone.id, title: (spec.architecture?.sites[zone.id]?.title ?? zone.id).slice(0, 64),
+      xy: xy(zone.center), ...(floor ? { outline: floor.outline.map(xy) } : {}) };
   });
   return { version: 1, name: spec.name.slice(0, 64), source: { gridOrigin: "southwest", planId, sha256: revision },
-    width, height, playable: spec.playableBounds, zones, ramps, brief: landscapeBrief(spec),
+    ...archiveArchitectureGeometry(state, objects),
+    playable: spec.playableBounds, zones, brief: landscapeBrief(spec),
     ...architectureStoryLayers(spec, layout, structures),
     walls: structures.edges.map(edge => [xy(edge.from), xy(edge.to)]).slice(0, 512),
     platforms: [
@@ -258,10 +275,6 @@ export function compiledArchitectureSurvey(spec: WorldSpec, layout: WorldLayout,
       title: zone.title.slice(0, 60), xy: zone.xy, outline: zone.outline,
       role: spec.starts.includes(zone.id) ? "entry" : zone.id === spec.objective ? "objective" : "checkpoint",
     })),
-    heightRows: grid(width + 1, height + 1, (x, y) => heights.z(x, y)),
-    cliffLevels: grid(width + 1, height + 1, (x, y) => heights.mask(x, y) & 255),
-    cliffMeshCells: grid(width, height, (x, y) => (visibility?.raw(x, y) ?? 0) & 1),
-    ...sampleArchitectureSurface(state), ...sampleArchitectureWater(state), ...sampleArchitectureCliffs(state),
-    placements: [...placements, ...architectureTerrainObjects(state)],
+    ...sampleArchitectureSurface(state), ...sampleArchitectureWater(state),
   };
 }

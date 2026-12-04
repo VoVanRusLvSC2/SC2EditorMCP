@@ -13,27 +13,32 @@ export async function compareWorldArchives(sourceDir: string, generatedDir: stri
         ["t3Terrain.xml", "Objects"].map((name) => fs.readFile(path.join(dir, name), "utf8")),
       );
       const descriptor = new TerrainDescriptor(terrain);
+      const placements = new PlacementDocument(objects).list();
+      const byKind = (kind: string) => placements.filter(object => object.kind === kind)
+        .map(({ attributes, flags }) => JSON.stringify([ordered(attributes).filter(([name]) => name !== "Id"), ordered(flags)]))
+        .sort();
       return {
         ramps: descriptor.ramps.map((ramp) => JSON.stringify(ordered(ramp))).sort(),
         slots: { sets: descriptor.tileSets, textures: descriptor.textures },
-        doodads: new PlacementDocument(objects).list()
-          .filter((object) => object.kind === "ObjectDoodad")
-          .map(({ attributes, flags }) => {
-            const placement = ordered(attributes).filter(([name]) => name !== "Id");
-            return JSON.stringify([placement, ordered(flags)]);
-          })
-          .sort(),
+        doodads: byKind("ObjectDoodad"),
+        units: byKind("ObjectUnit"),
+        terrainObjects: descriptor.parsed.nodes.filter(node => node.tag === "cliffDoodad")
+          .map(node => JSON.stringify(ordered(node.attrs))).sort(),
       };
     }),
   );
-  const sameFile = async (name: string) => {
+  const sameFile = async (name: string, optional = false) => {
+    const read = async (dir: string) => fs.readFile(path.join(dir, name)).catch(error => {
+      if (optional && error.code === "ENOENT") return undefined;
+      throw error;
+    });
     const [before, after] = await Promise.all(
-      [sourceDir, generatedDir].map((dir) => fs.readFile(path.join(dir, name))),
+      [sourceDir, generatedDir].map(read),
     );
-    return before.equals(after);
+    return before ? !!after && before.equals(after) : after === undefined;
   };
   const [heights, cliffs, cellFlags, textureMasks, fluff] = await Promise.all(
-    ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags", "t3TextureMasks", "t3FluffDoodad"].map(sameFile),
+    ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags", "t3TextureMasks", "t3FluffDoodad"].map(name => sameFile(name)),
   );
   const result = {
     heights,
@@ -54,10 +59,19 @@ export async function compareWorldArchives(sourceDir: string, generatedDir: stri
       generatedCount: generated.doodads.length,
       fluff,
     },
+    units: {
+      exact: JSON.stringify(source.units) === JSON.stringify(generated.units),
+      sourceCount: source.units.length, generatedCount: generated.units.length,
+    },
+    terrainObjects: JSON.stringify(source.terrainObjects) === JSON.stringify(generated.terrainObjects),
+    pathing: Object.fromEntries(await Promise.all(["CellAttribute_Pnp", "CellAttribute_Pcl", "CellAttribute_Pwd"]
+      .map(async name => [name, await sameFile(name, true)] as const))),
+    water: await sameFile("t3Water", true),
   };
   return {
     exact: heights && cliffs && cellFlags && result.ramps.exact && result.textures.slots &&
-      textureMasks && result.doodads.exact && fluff,
+      textureMasks && result.doodads.exact && fluff && result.units.exact && result.terrainObjects &&
+      result.water && Object.values(result.pathing).every(Boolean),
     components: result,
   };
 }

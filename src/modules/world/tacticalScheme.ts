@@ -8,6 +8,7 @@ import { architectureGrid, architectureGridHtml } from "./architectureGrid.js";
 import { architectureAtlas, atlasLayers, type ArchitectureAtlas } from "./architectureAtlas.js";
 import { briefingDirections, districtData, renderDistricts, renderMissionConcept } from "./campaignBriefing.js";
 import { architectureMaterialLegend, architectureStep } from "./architectureSurface.js";
+import { plannedScene } from "./missionArchitecture.js";
 
 export const tacticalStyle = z.enum(["tactical", "architecture"]);
 export type TacticalStyle = z.infer<typeof tacticalStyle>;
@@ -32,7 +33,10 @@ const surveySchema = z.object({
   version: z.literal(1),
   name: z.string().trim().min(1).max(64),
   source: z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-    planId: z.string().regex(/^[a-f0-9]{64}$/).optional(), gridOrigin: z.literal("southwest") }),
+    planId: z.string().regex(/^[a-f0-9]{64}$/).optional(), gridOrigin: z.literal("southwest"),
+    evidence: z.record(z.string(), z.enum(["archive", "interpretation", "missing"])).optional(),
+    mapInfoVersion: z.number().int().optional(),
+  }),
   width: z.number().int().min(8).max(256),
   height: z.number().int().min(8).max(256),
   heightRows: z.array(z.array(z.number().min(-256).max(256)).max(257)).max(257),
@@ -44,6 +48,8 @@ const surveySchema = z.object({
     kind: z.enum(["surveyed", "design", "interpretation"]),
     points: trace,
   }).strict()).max(4).optional(),
+  designedScenes: z.array(plannedScene.omit({ at: true }).extend({ at: point }).strict()).max(12).optional(),
+  designedActorRoute: z.object({ title: z.string().max(64), points: trace }).strict().optional(),
   roadWidths: z.record(z.string(), z.number().positive().max(64)).optional(),
   firstLook: z.object({
     routes: z.array(z.object({
@@ -94,6 +100,8 @@ const surveySchema = z.object({
   })).max(20000).default([]),
 });
 export type Survey = z.infer<typeof surveySchema>;
+export const surveyAnnotations = surveySchema.pick({ brief: true, directions: true, firstLook: true,
+  zones: true, roads: true, features: true, interiors: true }).partial().strict();
 type Point = z.infer<typeof point>;
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const escape = (value: string) => value.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[ch]!);
@@ -124,6 +132,7 @@ function validateGeometry(survey: Survey) {
       (roadWidths && Object.keys(roadWidths).some(id => !Object.hasOwn(roads, id))) ||
       survey.directions?.some(direction => !direction.points.every(within)) ||
       survey.firstLook?.stops.some(stop => !within(stop.at) || stop.outline?.some(point => !within(point))) ||
+      survey.designedScenes?.some(scene => !within(scene.at)) || survey.designedActorRoute?.points.some(point => !within(point)) ||
       survey.firstLook?.routes.some(route => !route.points.every(within)) ||
       walls?.some(wall => !wall.every(within)) ||
       cliffTiles?.some(({ x, y }) => x + 2 > width || y + 2 > height) ||

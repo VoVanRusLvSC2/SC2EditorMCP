@@ -525,6 +525,30 @@ test("a continuous ground field carries a trail across a yard zone and keeps the
     assert.equal(masks!.get(32 * 8, y * 8, 1), 15, `trail at y=${y}`);
   assert.equal(masks!.get(37 * 8, 52 * 8, 3), 15);
 });
+test("operational court finishes stay local over an unbroken ground material", () => {
+  const set = banks[0];
+  const [ground, road, finish] = set.textures;
+  const request = resolveWorldSpec({
+    version: 1, name: "Working apron", mode: "mission", landscape: "custom", width: 64, height: 64, seed: 863105,
+    zones: [{ id: "Entry", anchor: { x: 0, y: .5 } }, { id: "Works", anchor: { x: 1, y: .5 } }].map(zone =>
+      ({ ...zone, tileSet: set.id, biome: "engineered", materials: { ground, road } })),
+    starts: ["Entry"], objective: "Works", connections: [{ from: "Entry", to: "Works", kind: "road", width: 5 }],
+    siteContours: [{ id: "Apron", zone: "Works", purpose: "Receiving floor", material: finish,
+      points: [{ x: 44, y: 29 }, { x: 56, y: 29 }, { x: 56, y: 44 }, { x: 44, y: 44 }] }],
+    architecture: { goal: "Reach the apron", phases: [{ id: "Arrival", goal: "Access", front: "Works", changes: [] }],
+      sites: {}, variation: { fixed: ["Court"], variable: [] },
+      courts: [{ id: "Yard", site: "Works", footprint: "Apron", purpose: "Unload freight",
+        approaches: [{ id: "Entry", purpose: "Vehicle access", profiles: ["vehicle"], width: 5,
+          points: [{ x: 39, y: 32 }, { x: 51, y: 32 }] }] }],
+    },
+  });
+  const layout = planWorld(request);
+  const { masks } = parseState(compileWorldSurface(request, layout, [set]).files);
+  for (let x = 45; x <= 60; x++) for (let y = 8; y <= 20; y++)
+    assert.equal(masks!.get(x * 8 + 4, y * 8 + 4, 0), 15, `ground at ${x},${y}`);
+  assert.ok(masks!.get(51 * 8 + 4, 39 * 8 + 4, 2) > 10);
+  assert.equal(masks!.get(37 * 8 + 4, 32 * 8 + 4, 1), 15);
+});
 test("route markings follow each turn, the authored material and the final surface", async () => {
   const set = banks[0];
   const request = resolveWorldSpec({

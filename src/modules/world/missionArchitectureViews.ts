@@ -137,6 +137,15 @@ export async function architectureViewFiles(dir: string, plan: ResolvedArchitect
   ]);
   return paths;
 }
+
+export function architectureCameraReview(plan: ResolvedArchitecture, heightAt: (at: { x: number; y: number }) => number) {
+  const views = plan.sites.flatMap(({ id, title, view }) => view ? [{
+    id, title: title ?? id, landmark: view.landmark, lighting: view.lighting,
+    lookFor: view.target,
+    camera: { ...view.from, z: heightAt(view.from) + .35, pitch: 56, yaw: 180, roll: 0, distance: 47, fov: 33 },
+  }] : []);
+  return { overview: "map", views, evidence: "planned-camera-requests" };
+}
 /** Geometry only. Heights are relative to the median dry tile, not a lighting simulation. */
 export function architectureBackdrop(survey: Pick<Survey, "width" | "height" | "heightRows" | "cliffLevels" | "waterCells" | "playable">) {
   const { width, height, heightRows, waterCells, cliffLevels, playable } = survey;

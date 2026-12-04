@@ -136,6 +136,16 @@ build checks both sides of each native ramp and the connection between ramp
 tops against saved terrain and placed obstructions. Optional `stairs[].flanks`
 pairs short buttresses and lights outside the ramp lane.
 
+Use `world.survey_archive` to read a stock map before adding reviewed
+annotations. Use `architecture.courts` for operating courts. Give each court
+its footprint, reserved approach, clearance profiles, floor purpose and
+working stations. Bind the appropriate force groups to those stations.
+Use any exported `Base-Targets.json` as a draft for comparison tolerances.
+Verify measured capacity and intended ownership before adopting them.
+For a native review, attach capture images and receipts to
+`world.compare_plans nativeFrames`. Camera agreement and contrast diagnostics
+establish comparability. Give the artistic verdict from the paired images.
+
 For a mission following a key unit, give compare_plans an actorPath with ordered
 event IDs and any known stops. Number the assaults in actual play order.
 Use interpretation when the script confirms objectives but terrain and combat

@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { TerrainState } from "../modules/terrain/operations.js";
 import { encounterConcentrations } from "../modules/world/comparePlans.js";
+import { auditBaseScale } from "../modules/world/baseScale.js";
 import type { Survey } from "../modules/world/tacticalScheme.js";
 import { missionArchitectureSchema, resolveArchitecture } from "../modules/world/missionArchitecture.js";
 import { architectureStoryLayers } from "../modules/world/architectureSurface.js";
-import { auditMissionArchitecture } from "../modules/world/missionArchitectureAudit.js";
+import { assertOperationalCourts, auditMissionArchitecture } from "../modules/world/missionArchitectureAudit.js";
+import { resolveOperationalCourts } from "../modules/world/operationalCourts.js";
 import { placeArchitectureForces } from "../modules/world/architectureForces.js";
 import { planWorld, resolveWorldSpec } from "../modules/world/plan.js";
 import sharp from "sharp";
@@ -96,6 +98,20 @@ test("story overlays retain the approach beacon and numbered assault route", () 
   assert.deepEqual(story.firstLook?.stops[1].at, [45.5, 33.5]);
   assert.deepEqual(story.firstLook?.routes[0].points.at(-1), [45.5, 33.5]);
   assert.equal(story.firstLook?.stops[0].kind, "assault");
+  const scenes = [
+    { id: "1", site: "Start", phase: "Crossing", title: "Departure", role: "start",
+      condition: "Start the mission", effect: "Reveal the route", presentation: "once" },
+    { id: "2", site: "Goal", phase: "Crossing", title: "Arrival", role: "objective",
+      condition: "Reach the beacon", effect: "Secure the pass", presentation: "gameplay" },
+  ];
+  const staged = resolveWorldSpec({ ...raw, architecture: { ...brief, scenes,
+    actorJourney: { journey: "Valley", title: "Transport", events: ["1", "2"] } } });
+  const stagedPlan = planWorld(staged);
+  const stagedStory = architectureStoryLayers(staged, stagedPlan, structureLayout(staged, stagedPlan));
+  assert.deepEqual(stagedStory.designedScenes?.[1].at, [45.5, 33.5]);
+  assert.deepEqual(stagedStory.designedActorRoute?.points.at(-1), [45.5, 33.5]);
+  staged.architecture!.actorJourney!.events.reverse();
+  assert.throws(() => planWorld(staged), /WORLD_ARCHITECTURE_ACTOR_SCENE_ORDER/);
 });
 
 test("work deck geometry follows the authored bearing and reserves a trim border", () => {
@@ -282,6 +298,61 @@ test("encounter counts pair bases and assaults at the same physical radii", () =
     ["assault", [0, 0, 0, 0], [0, 0, 0, 0]],
   ]);
   assert.deepEqual(result.map(row => row.reference.fromPreviousAssault), [undefined, undefined, 50]);
-  assert.deepEqual(result[0].reference.footprint, { evidence: "photo", width: 4, height: 4, area: 16,
+  assert.deepEqual(result[0].reference.footprint, { evidence: "photo", width: 4, height: 4, area: 16, unitsInside: 0,
     materials: [{ id: "dirt", percent: 75 }, { id: "metal", percent: 25 }] });
+});
+
+test("base scale checks count the intended owner and use ordered assault centers", () => {
+  const firstLook = { approach: ["Valley"], advance: "Valley", stops: [
+    { site: "Start", kind: "assault", title: "Gate" },
+    { site: "Goal", kind: "assault", title: "Factory", footprint: "FactoryFloor", scaleTarget: {
+      minimumArea: 64, minimumWidth: 8, minimumHeight: 8, previousAssaultDistance: [31, 33],
+      garrison: { owner: 2, within6: 1, within10: 2, within20: 2 },
+    } },
+  ] };
+  const zones = raw.zones.map((zone, i) => ({ ...zone, anchor: { x: ([16, 48][i] - 10) / 44, y: .5 } }));
+  const spec = resolveWorldSpec({ ...raw, zones, architecture: { ...architecture, firstLook },
+    siteContours: [{ id: "FactoryFloor", zone: "Goal", material: "MarSaraDirt", purpose: "Machinery court",
+      points: [{ x: 44, y: 28 }, { x: 52, y: 28 }, { x: 52, y: 36 }, { x: 44, y: 36 }] }] });
+  const plan = planWorld(spec);
+  const structures = structureLayout(spec, plan);
+  const forces = [{ x: 49, y: 31, owner: 2 }, { x: 56, y: 32, owner: 2 }, { x: 46, y: 32, owner: 1 }];
+  const [verified] = auditBaseScale(spec, plan, structures, forces);
+  assert.equal(verified.measured.previousAssaultDistance, 32);
+  assert.equal(verified.measured.within6, 1);
+  assert.equal(verified.measured.unitsInside, 1);
+  assert.throws(() => auditBaseScale(spec, plan, structures, forces.filter(p => p.x !== 56)),
+    /WORLD_ARCHITECTURE_BASE_SCALE.*within10/);
+});
+
+test("operational courts reserve approach and require the right force at its station", () => {
+  const approach = { id: "Entry", purpose: "Vehicle access", profiles: ["vehicle"],
+    width: 4, points: [{ x: 40, y: 33 }, { x: 48, y: 33 }] };
+  const station = { id: "Watch", purpose: "Approach guard", owner: 2, minimum: 2,
+    catalogIds: ["Marine"], area: { x: 49, y: 40, radius: 3 } };
+  const spec = resolveWorldSpec({ ...raw,
+    siteContours: [{ id: "Apron", zone: "Goal", material: "MarSaraDirt", purpose: "Apron",
+      points: [{ x: 44, y: 29 }, { x: 56, y: 29 }, { x: 56, y: 44 }, { x: 44, y: 44 }] }],
+    architecture: { ...architecture, courts: [{ id: "Works", site: "Goal", footprint: "Apron",
+      purpose: "Stage vehicles", minimumClearArea: 100, approaches: [approach], stations: [station] }],
+      forceGroups: [{ id: "Guards", site: "Goal", station: station.id, owner: 2, role: "checkpoint",
+        position: { x: 49, y: 38, radius: 6 },
+        members: [{ catalogId: "Marine", count: 2, radius: .55 }] }],
+    } });
+  const world = planWorld(spec), structures = structureLayout(spec, world);
+  const terrain = { descriptor: { source: '<terrain version="115"><heightMap dim="65 65"/></terrain>', width: 65, height: 65 },
+    heights: { sample: () => ({ height: 4, mask: 1, slope: 0 }) }, sources: new Map() } as unknown as TerrainState;
+  const courts = resolveOperationalCourts(world.architecture, structures);
+  const units = placeArchitectureForces(spec, world, structures, terrain).map(unit => ({ ...unit, id: unit.catalogId }));
+  const audit = (force: typeof units, blocked = false) => auditMissionArchitecture(spec, world.architecture!, terrain,
+    blocked ? [{ x: 44, y: 33, radius: 2 }] : [], [], undefined, [], [], courts, force);
+  const open = audit(units);
+  assertOperationalCourts(open);
+  assert.equal(open.operationalCourts?.[0].stations?.[0].placements.length, 2);
+  assert.throws(() => assertOperationalCourts(audit(units.map(unit => ({ ...unit, owner: 1 })))),
+    /WORLD_ARCHITECTURE_COURT_FAILED.*Watch/);
+  assert.throws(() => assertOperationalCourts(audit(units, true)), /WORLD_ARCHITECTURE_COURT_FAILED.*Entry/);
+  const invalid = structuredClone(spec);
+  invalid.architecture!.courts![0].approaches[0].points[0] = { x: 46, y: 33 };
+  assert.throws(() => resolveOperationalCourts(planWorld(invalid).architecture, structures), /COURT_APPROACH_ENDPOINTS/);
 });

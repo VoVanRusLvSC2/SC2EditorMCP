@@ -123,6 +123,46 @@ For scenario interpretation, either supply reviewed `events` or use the
 automatic literal Galaxy bindings. Mark design-only events with an explicit
 map position and an empty source list.
 
+`world.survey_archive` reads a saved map into the same validated survey
+format. It records the archive hash and indicates whether each layer is
+archived, interpreted or missing. Roads and mission annotations can be
+supplied in `annotations`. The reader retains unresolved water as unknown
+and leaves legacy `MapInfo` bounds unavailable when their layout is
+unsupported. Archived maps in `world.compare_plans` can omit the survey
+path to run this reader automatically. A pre-build candidate still supplies
+the survey from its saved `world.skeleton`.
+
+The comparison reports connected cliff and water components and the mix of
+buildings, workers, mobile forces and resources around paired bases. Where
+both stops can be paired and the reference has a footprint and measured
+roster, `Base-Targets.json` proposes `scaleTarget` values. Review the
+dominant owner on each map and the suggested tolerances before authoring
+them. The file proposes rules from the reference measurements.
+
+Use `architecture.scenes` to describe a scene once with its phase, site,
+condition, effect and event marker. `architecture.actorJourney` attaches
+an ordered list of scene IDs to a planned journey. The skeleton and packed
+survey can populate the event sheet directly. An explicit comparison event
+list or observed archive script takes precedence. Design scenes and routes
+carry design evidence and do not create Galaxy code.
+
+For comparable native views, pass `nativeFrames` to `world.compare_plans`.
+Each entry has an ID, title, purpose, and reference and candidate `photo`
+and `receipt` paths from `editor.capture`. Both files have to match the
+archive revision and verified frame hash. Viewport captures use the same
+backend, pitch, yaw, roll, camera distance and field of view. The report
+includes paired images, per-region contrast and brightness measurements,
+and pending artistic review. A full-map pair can have different map sizes.
+The generated architecture report also includes proposed terrain camera
+requests for authored sites with a view.
+
+When `world.plan_intent` has declared layout variants and a court or base
+scale requirement, it checks candidates in seeded order and retains the
+rejected variant IDs and causes. These are attempts within one call at the
+same seed. A catalog, archive or configuration error still stops the call.
+See the [campaign research source register](CAMPAIGN_RESEARCH_SOURCES.md) for
+the external techniques and their local verification paths.
+
 Call `world.tactical_scheme` with `survey` set to the workspace path of the
 authored map's terrain survey JSON. Use `version: 1`, `name`, `width`, `height`,
 and `source.gridOrigin: "southwest"`. Give `heightRows` and `cliffLevels` one

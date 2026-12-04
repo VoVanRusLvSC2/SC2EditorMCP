@@ -9,6 +9,8 @@ import { Workspace } from "../core/workspace.js";
 import { parseTacticalSurvey, renderTacticalScheme } from "../modules/world/tacticalScheme.js";
 import { briefingDirections } from "../modules/world/campaignBriefing.js";
 import { architectureMaterialLegend } from "../modules/world/architectureSurface.js";
+import { inspectNativeFrame, nativeFramePair } from "../modules/world/nativeComparison.js";
+import { createHash } from "node:crypto";
 
 test("comparison sheets share swatches and codes across different native texture banks", async () => {
   const ids = Array.from({length:16}, (_,i) => "Tile"+i);
@@ -19,6 +21,25 @@ test("comparison sheets share swatches and codes across different native texture
   assert.equal(new Set(notes.map(note=>note.color)).size,16);
   assert.equal(new Set(notes.map(note=>note.code)).size,16);
   assert.equal(Object.keys(left).length,12);
+});
+
+test("native comparisons bind screenshots to the correct archive and camera", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "native-comparison-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const workspace = new Workspace(root);
+  const png = await sharp({ create: { width: 48, height: 32, channels: 3, background: "#4b5c61" } }).png().toBuffer();
+  const sha256 = createHash("sha256").update(png).digest("hex"), revision = "a".repeat(64);
+  const terrainCamera = { actual: { pitch: 56, yaw: 180, roll: 0, distance: 47, fov: 33 } };
+  await Promise.all([fs.writeFile(path.join(root, "scene.png"), png), fs.writeFile(path.join(root, "receipt.json"),
+    JSON.stringify({ sourceSha256: revision, sourceUnchanged: true,
+      result: { status: "TERRAIN_FRAME_CAPTURED", requestedTerrainFrameVerified: true, renderBackend: "legacy",
+        artifact: { sha256 }, terrainCamera } }))]);
+  const input = { photo: "scene.png", receipt: "receipt.json" };
+  const frame = await inspectNativeFrame(workspace, input, revision);
+  assert.equal(nativeFramePair(frame, frame).artReview, "pending");
+  assert.throws(() => nativeFramePair(frame, { ...frame, camera: { ...terrainCamera.actual, pitch: 60 } }),
+    /INCOMPARABLE_CAMERA/);
+  await assert.rejects(inspectNativeFrame(workspace, input, "b".repeat(64)), /ARCHIVE_MISMATCH/);
 });
 
 test("tactical briefing preserves southwest coordinates and reports its reproducible artifacts", async (t) => {
