@@ -1,4 +1,4 @@
-import { polylineDistance } from "../terrain/geometry.js";
+import { areaDistance, polylineDistance } from "../terrain/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import { readCellAttribute } from "../terrain/surface/format/formats/cell-attribute.js";
 import { pathingFiles } from "../terrain/paintedCellMasks.js";
@@ -7,6 +7,8 @@ import type { PlacementObject } from "../placement/types.js";
 import { sampleArchitectureCliffs, sampleArchitectureWater } from "./architectureSurface.js";
 import type { ResolvedArchitecture } from "./missionArchitecture.js";
 import type { WorldSpec } from "./plan.js";
+import { facilitySides, type FacilityLayout } from "./facility.js";
+import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
 
 type Circle = Point2 & { radius: number; halfWidth?: number };
 const radii = { infantry: .45, vehicle: .75, column: 1.35 };
@@ -17,7 +19,8 @@ const adjacent = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
 
 export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitecture, terrain: TerrainState,
   footprints: Circle[], props: Pick<PlacementObject, "catalogId" | "position">[],
-  lighting: string | undefined, economy: { id: string; base: Circle; deposit: Circle }[]) {
+  lighting: string | undefined, economy: { id: string; base: Circle; deposit: Circle }[],
+  terraces: FacilityLayout["terraces"] = []) {
   const width = spec.width / spacing, height = spec.height / spacing;
   const bounds = spec.playableBounds ?? { left: 0, bottom: 0, right: spec.width, top: spec.height };
   const climb = new Uint8Array(width * height), walls = new Uint8Array(width * height);
@@ -35,9 +38,10 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
   for (let i = 0; i < solid.length; i++) {
     const p = coords(i), x = Math.floor(p.x), y = Math.floor(p.y);
     solid[i] = +Boolean(p.x < bounds.left || p.x >= bounds.right || p.y < bounds.bottom || p.y >= bounds.top ||
-      waterCells?.[y]?.[x] || (walls[i] && !climb[i]) || ((terrain.visibility?.raw(x, y) ?? 0) & 5) ||
+      waterCells?.[y]?.[x] || (walls[i] && !climb[i]) || ((terrain.visibility?.raw(x, y) ?? 0) & (climb[i] ? 4 : 5)) ||
       masks.some(mask => mask[y * spec.width + x] === 255));
   }
+  const terrainSolid = plan.detours.length ? solid.slice() : undefined;
   for (const f of footprints) {
     for (let y = Math.max(0, Math.floor((f.y - f.radius) / spacing)); y < Math.min(height, Math.ceil((f.y + f.radius) / spacing)); y++)
       for (let x = Math.max(0, Math.floor((f.x - f.radius) / spacing)); x < Math.min(width, Math.ceil((f.x + f.radius) / spacing)); x++)
@@ -51,26 +55,28 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
     const x = n % 13 - 6, y = Math.floor(n / 13) - 6;
     return { x, y, d: spacing * Math.hypot(Math.max(0, Math.abs(x) - .5), Math.max(0, Math.abs(y) - .5)) };
   }).sort((a, b) => a.d - b.d);
-  const clearance = Float32Array.from(solid, (blocked, i) => {
+  const measureClearance = (cells: Uint8Array) => Float32Array.from(cells, (blocked, i) => {
     if (blocked) return 0;
     const x = i % width, y = Math.floor(i / width);
     return offsets.find(o => x + o.x < 0 || x + o.x >= width || y + o.y < 0 || y + o.y >= height ||
-      solid[(y + o.y) * width + x + o.x])?.d ?? 3;
+      cells[(y + o.y) * width + x + o.x])?.d ?? 3;
   });
+  const clearance = measureClearance(solid);
+  const terrainClearance = terrainSolid && measureClearance(terrainSolid);
   const heights = Float32Array.from(solid, (_, i) => terrain.heights.sample(coords(i)).height);
 
-  function candidates(at: Point2, radius: number, accept: (i: number) => boolean, near = 2.5) {
+  function candidates(at: Point2, radius: number, accept: (i: number) => boolean, near = 2.5, free = clearance) {
     const indices = [];
     for (let y = Math.max(0, Math.floor((at.y - near) / spacing)); y < Math.min(height, Math.ceil((at.y + near) / spacing)); y++)
       for (let x = Math.max(0, Math.floor((at.x - near) / spacing)); x < Math.min(width, Math.ceil((at.x + near) / spacing)); x++) {
         const i = y * width + x;
-        if (clearance[i] >= radius && distance(at, coords(i)) <= near && accept(i)) indices.push(i);
+        if (free[i] >= radius && distance(at, coords(i)) <= near && accept(i)) indices.push(i);
       }
     return indices.sort((a, b) => distance(at, coords(a)) - distance(at, coords(b)));
   }
 
   type Trace = { indices: number[]; minimumWidth: number; narrowest: Point2 };
-  function trace(starts: number[], goals: number[], radius: number, accept: (i: number) => boolean): Trace | null {
+  function trace(starts: number[], goals: number[], radius: number, accept: (i: number) => boolean, free = clearance): Trace | null {
     if (!starts.length || !goals.length) return null;
     const goal = new Set(goals), parent = new Int32Array(solid.length).fill(-2), queue = [...starts];
     for (const i of starts) parent[i] = -1;
@@ -80,13 +86,13 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
         const indices = [i];
         for (let p = parent[i]; p >= 0; p = parent[p]) indices.push(p);
         indices.reverse();
-        const narrow = indices.reduce((a, b) => clearance[a] <= clearance[b] ? a : b);
-        return { indices, minimumWidth: round(2 * clearance[narrow]), narrowest: coords(narrow) };
+        const narrow = indices.reduce((a, b) => free[a] <= free[b] ? a : b);
+        return { indices, minimumWidth: round(2 * free[narrow]), narrowest: coords(narrow) };
       }
       for (const [dx, dy] of adjacent) {
         const nx = x + dx, ny = y + dy, n = ny * width + nx;
         if (nx < 0 || nx >= width || ny < 0 || ny >= height || parent[n] !== -2 ||
-            clearance[n] < radius || Math.abs(heights[n] - heights[i]) > (climb[n] || climb[i] ? .95 : .56) ||
+            free[n] < radius || Math.abs(heights[n] - heights[i]) > (climb[n] || climb[i] ? .95 : .56) ||
             !accept(n)) continue;
         parent[n] = i;
         queue.push(n);
@@ -98,6 +104,62 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
   function probe(from: Point2, to: Point2, radius: number, accept: (i: number) => boolean = () => true, fromNear = 2.5, toNear = 2.5) {
     return trace(candidates(from, radius, accept, fromNear), candidates(to, radius, accept, toNear), radius, accept);
   }
+  const inspectedTerraces = terraces.filter(terrace => terrace.accessProfiles?.length);
+  const nativeRamps = inspectedTerraces.length ? parseTerrainXml(terrain.descriptor.source).ramps ?? [] : [];
+  const tierAt = (p: Point2) => terrain.heights.sample(p).mask & 255;
+  const terraceAccess = inspectedTerraces.map(terrace => {
+    const approaches = terrace.stairs.map(({ center, side, direction }) => {
+      const up = facilitySides[direction];
+      return { center, side, up, low: { x: center.x - up.x * 4.5, y: center.y - up.y * 4.5 },
+        high: { x: center.x + up.x * 4.5, y: center.y + up.y * 4.5 } };
+    });
+    const ramps = approaches.map(({ center, side, up, low, high }) => {
+      const native = nativeRamps.some(ramp => ramp.lo === 1 && ramp.hi === 2 &&
+        ramp.frames.mid?.center[0] === center.x && ramp.frames.mid.center[1] === center.y &&
+        ramp.frames.mid.up[0] === up.x && ramp.frames.mid.up[1] === up.y);
+      const inside = (i: number) => {
+        const p = coords(i), dx = p.x - center.x, dy = p.y - center.y;
+        return Math.abs(dx * up.y - dy * up.x) <= 2 && Math.abs(dx * up.x + dy * up.y) <= 5.75;
+      };
+      const profiles = terrace.accessProfiles!.map(profile => {
+        const radius = radii[profile];
+        const path = native ? trace(candidates(low, radius, i => inside(i) && tierAt(coords(i)) === 1, 1.25),
+          candidates(high, radius, i => inside(i) && tierAt(coords(i)) === 2, 1.25), radius, inside) : null;
+        return { profile, passed: path?.indices.some(i => climb[i]) ?? false,
+          minimumWidth: path?.minimumWidth ?? null, path: path?.indices.map(coords) ?? [] };
+      });
+      return { side, center, low, high, native, rise: round(terrain.heights.sample(high).height -
+        terrain.heights.sample(low).height), profiles };
+    });
+    const upperConnections = approaches.slice(1).flatMap(({ high, side }) => terrace.accessProfiles!.map(profile => {
+      const path = probe(approaches[0].high, high, radii[profile], i => {
+        const p = coords(i);
+        return areaDistance(terrace.area, p) >= 0 && tierAt(p) === 2;
+      }, 1.25, 1.25);
+      return { from: approaches[0].side, to: side, profile, passed: !!path,
+        minimumWidth: path?.minimumWidth ?? null, path: path?.indices.map(coords) ?? [] };
+    }));
+    return { id: terrace.id, site: terrace.zone, ramps, upperConnections,
+      passed: ramps.every(ramp => ramp.profiles.every(profile => profile.passed)) &&
+        upperConnections.every(connection => connection.passed) };
+  });
+  const detours = plan.detours.map(({ id, purpose, from, to, shortcut, profiles }) => {
+    const inside = (i: number) => {
+      const { x, y } = coords(i);
+      return x >= shortcut.min.x && x <= shortcut.max.x && y >= shortcut.min.y && y <= shortcut.max.y;
+    };
+    return { id, purpose, from, to, shortcut, profiles: profiles.map(profile => {
+      const radius = radii[profile];
+      const starts = candidates(from, radius, inside, 2.5, terrainClearance);
+      const goals = candidates(to, radius, inside, 2.5, terrainClearance);
+      const shortcutBlocked = starts.length > 0 && goals.length > 0 &&
+        !trace(starts, goals, radius, inside, terrainClearance);
+      const around = probe(from, to, radius);
+      return { profile, radius, shortcutBlocked, detourLength: around && round((around.indices.length - 1) * spacing),
+        detourPath: around?.indices.map(coords) ?? [],
+        passed: shortcutBlocked && !!around };
+    }) };
+  });
   const corridor = (i: number, route: ResolvedArchitecture["routes"][number]) =>
     polylineDistance(coords(i), route.points) <= route.width / 2 + 1;
   const routes = plan.routes.map(route => {
@@ -106,7 +168,7 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
   });
   const journeys = plan.journeys.map(journey => ({ id: journey.id, required: journey.required, requiredProfiles: journey.requiredProfiles,
     options: journey.options.map(option => ({ title: option.title, profiles: journey.profiles.map(profile => {
-      const radius = radii[profile], legs: Trace[] = [];
+      const radius = journey.profileRadii?.[profile] ?? radii[profile], legs: Trace[] = [];
       let endpoint: number | undefined;
       let failedLeg: number | null = null;
       for (const [leg, index] of option.legs.entries()) {
@@ -153,7 +215,7 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
   return { version: 1 as const, seed: spec.seed, resolution: spacing, source: "compiled-terrain-and-placement-reservations",
     limits: ["Estimated diameter of free space on a half-tile grid, capped at six tiles", "Movement profiles approximate clearance, not game pathing",
       "Sight line tests terrain only", "Encounter, time, colors and readability require native review"],
-    lighting: lighting ?? null, editor: "pending", gameplay: "pending", routes, journeys, sites,
+    lighting: lighting ?? null, editor: "pending", gameplay: "pending", routes, journeys, sites, detours, terraceAccess,
     landforms: plan.landforms.map(area => {
       const tier = (p: Point2) => terrain.heights.sample(p).mask & 255;
       const cells = [...clearance.keys()].filter(i => distance(coords(i), area) <= area.radius).map(coords);

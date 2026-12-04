@@ -17,6 +17,14 @@ const profile = {
   PortZionGridFloorCircleTO1: 1,
   PortZionGridFloorCircleTO2: 2,
 } as const;
+const valhallaFloors = {
+  ValhallaGlassFloor1: 1,
+  ValhallaGlassFloor2: 2,
+  ValhallaGridFloor1: 1,
+  ValhallaGridFloor2: 2,
+  ValhallaGrid45Floor1: 1,
+  ValhallaGrid45Floor3: 3,
+} as const;
 const point = z.object({ x: z.number().int().min(2), y: z.number().int().min(2) }).strict();
 export const portSurfaceWorksSchema = z.array(z.object({
   name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,47}$/),
@@ -27,6 +35,12 @@ export const portSurfaceWorksSchema = z.array(z.object({
 }).strict()).min(1).max(12);
 
 export type PortSurfaceWork = z.infer<typeof portSurfaceWorksSchema>[number];
+
+export const valhallaFloorObjectsSchema = z.array(z.object({
+  name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,47}$/),
+  object: z.enum(Object.keys(valhallaFloors) as (keyof typeof valhallaFloors)[]),
+  center: point,
+}).strict()).min(1).max(16);
 
 export function portSurfaceFootprint({ center: { x, y } }: Pick<PortSurfaceWork, "center">): Extract<TerrainArea, { type: "rectangle" }> {
   return { type: "rectangle", minX: x - 4, minY: y - 4, maxX: x + 4, maxY: y + 4 };
@@ -81,11 +95,40 @@ export function portSurfaceAprons(spec: WorldSpec, state: TerrainState): Terrain
 
 export function placePortSurfaceWorks(spec: WorldSpec, state: TerrainState,
   water: readonly { minX: number; minY: number; maxX: number; maxY: number }[]) {
-  const works = spec.portLandscape?.surfaceWorks;
+  const works = spec.portLandscape?.surfaceWorks?.map(work => ({
+    ...work, level: profile[work.object], footprint: portSurfaceFootprint(work),
+  }));
+  return placeNativeFloorObjects(spec, state, water, "PortZion", works);
+}
+
+export function placeValhallaFloorObjects(spec: WorldSpec, state: TerrainState, routes: WorldLayout["routes"]) {
+  const names = new Set<string>();
+  const works = spec.valhallaFloorObjects?.map((work, i, all) => {
+    const { center: { x, y }, name } = work;
+    const footprint = { type: "rectangle" as const, minX: x-3, minY: y-3, maxX: x+3, maxY: y+3 };
+    if (names.has(name) || x % 2 !== 1 || y % 2 !== 1 || x < 5 || y < 5 ||
+        x > spec.width-5 || y > spec.height-5 ||
+        all.slice(0, i).some(other => Math.abs(other.center.x-x) < 7 && Math.abs(other.center.y-y) < 7))
+      throw Error("WORLD_VALHALLA_FLOOR_FOOTPRINT: " + name);
+    names.add(name);
+    for (let py = footprint.minY; py <= footprint.maxY; py++)
+      for (let px = footprint.minX; px <= footprint.maxX; px++)
+        if (routes.some(route => routeEdgeDistance({ x: px, y: py }, route) < 1))
+          throw Error("WORLD_VALHALLA_FLOOR_ROUTE_RESERVATION: " + name);
+    return { ...work, footprint, level: valhallaFloors[work.object] };
+  });
+  return placeNativeFloorObjects(spec, state, [], "Valhalla", works);
+}
+
+function placeNativeFloorObjects<T extends { name: string; object: string; center: Point2;
+  footprint: ReturnType<typeof portSurfaceFootprint>; level: number }>(
+  spec: WorldSpec, state: TerrainState, water: readonly { minX:number; minY:number; maxX:number; maxY:number }[],
+  tileSet: "PortZion" | "Valhalla", works: T[] | undefined,
+) {
   if (!works?.length) return [];
   const { descriptor, heights, visibility, sources, sync } = state;
   const cliffs = sources.get("t3SyncCliffLevel");
-  if (descriptor.version !== 115 || descriptor.heightMap.attrs.tileSet !== "PortZion" ||
+  if (descriptor.version !== 115 || descriptor.heightMap.attrs.tileSet !== tileSet ||
       descriptor.offset.some(n => n !== 0) || descriptor.scale.some(n => n !== 1) ||
       !visibility || !sync || cliffs?.length !== 32 + spec.width * spec.height * 2 ||
       cliffs.toString("ascii", 0, 4) !== "CLIF" || cliffs.readUInt32LE(4) !== 100 ||
@@ -93,7 +136,7 @@ export function placePortSurfaceWorks(spec: WorldSpec, state: TerrainState,
       descriptor.parsed.nodes.some(node => node.tag === "cliffDoodadList" && Number(node.attrs.num) !== 0))
     throw Error("WORLD_PORT_SURFACE_WORK_NATIVE_PROFILE");
   const placed = works.map(work => {
-    const footprint = portSurfaceFootprint(work), level = profile[work.object];
+    const { footprint, level } = work;
     if (water.some(area => area.minX < footprint.maxX && area.maxX > footprint.minX &&
         area.minY < footprint.maxY && area.maxY > footprint.minY))
       throw Error("WORLD_PORT_SURFACE_WORK_WATER_TILE: " + work.name);

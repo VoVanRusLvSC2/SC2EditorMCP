@@ -44,7 +44,7 @@ import { drainageMarkerOptions, homesteadFenceOptions, roadsideAisles, roadsideP
   type planAgriaRoadside, type shapeRedstoneDrainage } from "./roadside.js";
 import { agriaCrestProps, type planAgriaForestCrests } from "./agriaForestCrests.js";
 import { isCargoProp } from "./cargo.js";
-import { companionPoint, wallCourseHeight, wallSections } from "./composition.js";
+import { companionPoint, wallCourseHeight, wallSections, yardPoint } from "./composition.js";
 import { templeWallWidth } from "./jungleTempleComplex.js";
 import { naturalBoundarySampler } from "./naturalTransitions.js";
 import { dominantMaterial, placeLinkedDecor } from "./linkedDecor.js";
@@ -184,7 +184,8 @@ export async function worldDecor(
       const orientedFootprint = frontage || quarter;
       const ruin = prop.role === "tarsonis-ruin";
       const tarsonisStructure = orientedFootprint || ruin || prop.role === "tarsonis-portal" || prop.role === "tarsonis-approach";
-      const natural = tarsonisStructure || cityWoodland || prop.role === "tarsonis-district" || (jungle && !jungleScene) || woodland || redstone || (agria && prop.role !== "agria-crop");
+      const workPocket = prop.role === "authored-work-pocket" || prop.role === "work-deck-focal";
+      const natural = workPocket || prop.role.startsWith("relief-") || tarsonisStructure || cityWoodland || prop.role === "tarsonis-district" || (jungle && !jungleScene) || woodland || redstone || (agria && prop.role !== "agria-crop");
       if (natural && !site) {
         let variants = availableVariants.get(prop.actor);
         if (!variants) {
@@ -262,7 +263,7 @@ export async function worldDecor(
           structures.facility.spaces.some(space => facilitySpaceDistance(space, prop) > -radius) ||
           structures.facility.passages.some(pass => facilityPassageDistance(pass, prop) < radius) ||
           structures.perimeter.some(edge => perimeterBlocks(edge, prop, radius)) ||
-          structures.facility.grounds.some(ground => areaDistance(ground.area, prop) > -radius) ||
+          !workPocket && structures.facility.grounds.some(ground => areaDistance(ground.area, prop) > -radius) ||
           structures.chambers.some(room => roomDistance(room, x, y) < radius) ||
           points.some(p => {
             if (p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1)
@@ -789,7 +790,7 @@ export async function worldDecor(
           )
         : -1;
     if (mirror >= 0 && mirror < index) continue;
-    const pockets = zone.composition?.pockets;
+    const pockets = zone.composition?.pockets?.filter(pocket => !pocket.count);
     const assignedActors = pockets?.flatMap(pocket => pocket.actors ?? []) ?? [];
     let candidates = [...new Set([...zone.actors, ...assignedActors])];
     if (styled && !candidates.length) {
@@ -1480,6 +1481,72 @@ export async function worldDecor(
       );
   }
   for (const fill of backfill) await fill();
+  const workDecks: { zone: string; center: { x: number; y: number }; focal?: string; objects: number }[] = [];
+  for (const deck of structures.workDecks) {
+    const { center, heading, length, width, actors } = deck;
+    const start = placements.length;
+    const focalPositions = [-.22, .18, -.03, .31].flatMap(along =>
+      [.15, -.17, 0].map(across => yardPoint(center, heading, along * length, across * width)));
+    await appendLandscape(deck.focalActors.flatMap(actor => focalPositions.map(pos => ({
+      ...pos, actor, rotation: heading, scale: 1, role: "work-deck-focal",
+    }))), 1);
+    const focal = placements[start]?.catalogId;
+    const machinery = [-.31, .30, -.15, .12, 0].flatMap(along =>
+      [-.27, .29].flatMap(across => actors.map(actor => ({
+        ...yardPoint(center, heading, along * length, across * width),
+        actor, rotation: heading, scale: .8, role: "authored-work-pocket",
+      }))));
+    await appendLandscape(machinery, Math.min(deck.count, 12));
+    workDecks.push({ zone: deck.zone, center, ...(focal && { focal }), objects: placements.length - start });
+  }
+  for (const zone of plan.zones) {
+    for (const [index, pocket] of (zone.composition?.pockets ?? []).entries()) {
+      if (pocket.deck || !pocket.count || !pocket.actors?.length) continue;
+      const { actors, center, count, radius } = pocket;
+      const phase = ((seedFor(spec.seed, zone.id + "/" + index) >>> 0) % 628) / 100;
+      const heading = pocket.facing === undefined ? undefined : pocket.facing * Math.PI / 180;
+      const props = Array.from({ length: count * 8 }, (_, i) => {
+        const angle = phase + i * Math.PI * (3 - Math.sqrt(5));
+        const reach = radius * Math.sqrt((i + .5) / (count * 8));
+        const hash = seedFor(spec.seed, zone.id + "/pocket/" + index + "/" + i) >>> 0;
+        return { x: center.x + Math.cos(angle) * reach, y: center.y + Math.sin(angle) * reach,
+          actor: actors[i < actors.length ? i : hash % actors.length],
+          rotation: heading ?? angle,
+          scale: .58 + (hash % 47) / 100,
+          role: "authored-work-pocket" };
+      });
+      await appendLandscape(props, count);
+    }
+  }
+  if (spec.reliefDressing) {
+    const { large, small, limit } = spec.reliefDressing;
+    const ridgeline: (Omit<MarsaraProp, "role"> & { role: string })[] = [];
+    const chips: typeof ridgeline = [];
+    // Sample both sides of baked ledges. Use one patch field for both prop sizes.
+    const inset = [{x: 4, y: 0}, {x: 0, y: 4}, {x: -4, y: 0}, {x: 0, y: -4}];
+    for (let y = 6; y < spec.height - 6; y += 2)
+      for (let x = 6; x < spec.width - 6; x += 2) {
+        const jitter = valueNoise(x / 4, y / 4, spec.seed);
+        const point = {x: x + .85 * jitter, y: y + .85 * valueNoise(x / 4, y / 4, spec.seed + 11)};
+        const ground = surface.heights.sample(point);
+        const ledge = inset.find(side =>
+          (surface.heights.sample({x: point.x + side.x, y: point.y + side.y}).mask & 255) !== (ground.mask & 255));
+        if (!ledge || ground.slope > .33 ||
+            plan.routes.some(route => routeEdgeDistance(point, route) < 2)) continue;
+        const hash = seedFor(spec.seed, "relief/" + x + "/" + y) >>> 0;
+        const rockPatch = valueNoise(x / 11, y / 11, spec.seed + 3);
+        if (rockPatch < .28) continue;
+        const rotation = Math.atan2(ledge.y, ledge.x) + Math.PI / 2 + (jitter - .5) * 1.2;
+        if (hash % 4 === 0)
+          ridgeline.push({ ...point, rotation, actor: large[hash % large.length],
+            scale: .58 + .36 * jitter, role: "relief-ridge" });
+        else
+          chips.push({ ...point, rotation, actor: small[hash % small.length],
+            scale: .52 + .38 * jitter, role: "relief-scree" });
+      }
+    await appendLandscape(ridgeline, Math.floor(limit * .45));
+    await appendLandscape(chips, limit - (marsaraDetails["relief-ridge"] ?? 0));
+  }
   if (spec.decorTarget !== undefined) {
     const tileSet = plan.zones[0].tileSet;
     const woodlandBounds = focusWoodland && (spec.playableBounds ??
@@ -1629,6 +1696,7 @@ export async function worldDecor(
   return {
     placements,
     architectureFootprints: plan.architecture ? used.slice(initialReservations) : [],
+    workDecks,
     ...(farmPlots ? { farmPlots } : {}),
     marsaraDetails,
     agriaDetails,

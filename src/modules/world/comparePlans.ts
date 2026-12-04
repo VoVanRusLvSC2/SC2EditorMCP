@@ -3,13 +3,15 @@ import path from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
 import type { Workspace } from "../../core/workspace.js";
-import { renderTacticalSurvey, parseTacticalSurvey, surveyMaterialIds } from "./tacticalScheme.js";
-import { renderTriggerScheme, triggerSchemeInput } from "./triggerSchemeWorkspace.js";
+import { renderTacticalSurvey, parseTacticalSurvey, surveyMaterialIds, type Survey } from "./tacticalScheme.js";
+import { renderTriggerScheme, triggerSchemeInput, plannedTriggerSchemeInput } from "./triggerSchemeWorkspace.js";
 import { missionFieldChecklist } from "./missionFieldChecklist.js";
+import { architectureMaterialLegend } from "./architectureSurface.js";
+import { areaDistance } from "../terrain/geometry.js";
 
 const side = triggerSchemeInput.extend({ survey: z.string().min(1).max(512) });
-export const comparePlansInput = z.object({ reference: side, candidate: side }).strict();
-type Side = z.output<typeof side>;
+export const comparePlansInput = z.object({ reference: side, candidate: z.union([side, plannedTriggerSchemeInput]) }).strict();
+type Side = z.output<typeof comparePlansInput>["candidate"];
 const esc = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -36,11 +38,73 @@ async function loadSurvey(workspace: Workspace, input: Side) {
   return {file,source,survey};
 }
 
+function materialShares(survey: Awaited<ReturnType<typeof loadSurvey>>["survey"]) {
+  const weights = new Map<string, number>();
+  for (const block of survey.textureBlocks ?? [])
+    for (const [id, weight] of Object.entries(block.weights))
+      weights.set(id, (weights.get(id) ?? 0) + weight);
+  const total = [...weights.values()].reduce((sum, weight) => sum + weight, 0);
+  return total ? new Map([...weights].map(([id, weight]) => [id, 100 * weight / total])) : undefined;
+}
+
+type ConcentrationSurvey = Pick<Survey, "placements" | "firstLook" | "materialCells">;
+
+function materialsInYard(outline: [number, number][], cells: NonNullable<Survey["materialCells"]>) {
+  const points = outline.map(([x, y]) => ({ x, y }));
+  const bounds = { minX: Math.floor(Math.min(...points.map(p => p.x))), maxX: Math.ceil(Math.max(...points.map(p => p.x))),
+    minY: Math.floor(Math.min(...points.map(p => p.y))), maxY: Math.ceil(Math.max(...points.map(p => p.y))) };
+  const weights = new Map<string, number>();
+  const polygon = { type: "polygon" as const, points };
+  let samples = 0;
+  for (let y = bounds.minY; y < bounds.maxY; y++) for (let x = bounds.minX; x < bounds.maxX; x++) {
+    const material = cells[y]?.[x];
+    if (!material || areaDistance(polygon, { x: x + .5, y: y + .5 }) < 0) continue;
+    weights.set(material, (weights.get(material) ?? 0) + 1);
+    samples++;
+  }
+  return [...weights].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([id, count]) => ({ id, percent: Math.round(1000 * count / samples) / 10 }));
+}
+
+export function encounterConcentrations(left: ConcentrationSurvey, right: ConcentrationSurvey) {
+  const tenth = (n: number) => Math.round(n * 10) / 10;
+  function measure(survey: ConcentrationSurvey) {
+    const units = survey.placements.filter(unit => unit.kind === "Unit" && (unit.owner ?? 0) > 0);
+    const radii = [6, 10, 15, 20];
+    const stops = survey.firstLook?.stops ?? [];
+    const bases = stops.filter(stop => stop.kind === "base");
+    const assaults = stops.filter(stop => stop.kind === "assault");
+    return [bases, assaults].map((group, role) => group.map(({ title, at, outline, outlineEvidence }, index) => {
+      const previous = role === 1 ? group[index - 1]?.at : undefined;
+      const xs = outline?.map(p => p[0]), ys = outline?.map(p => p[1]);
+      return {
+        title, at, counts: radii.map(radius => units.filter(unit =>
+          Math.hypot(unit.x - at[0], unit.y - at[1]) <= radius).length),
+        ...(previous && { fromPreviousAssault: tenth(Math.hypot(at[0] - previous[0], at[1] - previous[1])) }),
+        ...(outline && xs && ys && { footprint: { evidence: outlineEvidence,
+          width: tenth(Math.max(...xs) - Math.min(...xs)), height: tenth(Math.max(...ys) - Math.min(...ys)),
+          area: tenth(Math.abs(outline.reduce((sum, [x, y], i) => {
+            const [nextX, nextY] = outline[(i + 1) % outline.length];
+            return sum + x * nextY - y * nextX;
+          }, 0)) / 2),
+          ...(survey.materialCells && { materials: materialsInYard(outline, survey.materialCells) }),
+        } }),
+      };
+    }));
+  }
+  const [reference, candidate] = [measure(left), measure(right)];
+  return reference.flatMap((group, role) => {
+    if (group.length !== candidate[role].length) return [];
+    return group.map((ref, i) => ({ role: role === 0 ? "base" : "assault", index: i + 1,
+      reference: ref, candidate: candidate[role][i] }));
+  });
+}
+
 async function analyze(workspace: Workspace, input: Side, target: string,
   {file,source,survey}: Awaited<ReturnType<typeof loadSurvey>>, comparisonIds: string[]) {
   const t = await renderTacticalSurvey(workspace, source, false, "architecture", comparisonIds);
   const trigger = await renderTriggerScheme(workspace, input);
-  if (survey.source.sha256 !== trigger.archiveSha256 || !(await fs.readFile(file)).equals(source))
+  if (("archive" in input && survey.source.sha256 !== trigger.archiveSha256) || !(await fs.readFile(file)).equals(source))
     throw Error("WORLD_COMPARE_INPUT_CHANGED");
   const read = async (name: string) =>
     JSON.parse(await fs.readFile(workspace.resolveUserPath(name), "utf8"));
@@ -77,10 +141,15 @@ async function analyze(workspace: Workspace, input: Side, target: string,
     events: trigger.preview,
   };
   const n = (kind: string) => survey.placements.filter((p) => p.kind === kind).length;
+  const planned = "planId" in input;
+  const playable = survey.playable;
+  const exteriorCliffs = playable && survey.cliffTiles?.filter(({ x, y, flags }) =>
+    !(flags & 2) && (x + 1 < playable.left || x + 1 >= playable.right ||
+      y + 1 < playable.bottom || y + 1 >= playable.top)).length;
   return {
     pics,
     name: survey.name,
-    archiveSha256: trigger.archiveSha256,
+    ...(planned ? { planId: input.planId } : { archiveSha256: trigger.archiveSha256 }),
     goal: survey.brief?.goal,
     metrics: {
       size: survey.width + " × " + survey.height,
@@ -88,21 +157,19 @@ async function analyze(workspace: Workspace, input: Side, target: string,
       ramps: atlas.rampCount,
       highSites: atlas.sites.length,
       cliffCells: atlas.cliffCells,
+      exteriorCliffs: exteriorCliffs ?? null,
       waterCells: atlas.waterCells ?? null,
       waterShare:
         atlas.waterCells === undefined
           ? null
           : Number(((100 * atlas.waterCells) / (survey.width * survey.height)).toFixed(1)),
-      materialCount: new Set([
-        ...(survey.materialCells ?? []).flat().filter(Boolean),
-        ...(survey.textureBlocks ?? []).flatMap((b) => Object.keys(b.weights)),
-      ]).size,
+      materialCount: surveyMaterialIds(survey).length,
       units: n("Unit"),
       doodads: n("Doodad"),
       terrainObjects: n("TerrainObject"),
-      points: trigger.counts.point,
-      regions: trigger.counts.region,
-      cameras: trigger.counts.camera,
+      points: planned ? null : trigger.counts.point,
+      regions: planned ? null : trigger.counts.region,
+      cameras: planned ? null : trigger.counts.camera,
       documented: script.events.filter((e: { source: string[] }) => e.source.length > 0).length,
       planned: script.events.filter((e: { source: string[] }) => !e.source.length).length,
     },
@@ -163,6 +230,7 @@ export async function compareWorldPlans(
   const reference = await analyze(workspace, input.reference, path.join(dir, "reference"),left,comparisonIds);
   const candidate = await analyze(workspace, input.candidate, path.join(dir, "candidate"),right,comparisonIds);
   const sides = [reference, candidate];
+  const encounters = encounterConcentrations(left.survey, right.survey);
   const sheets: { level: number; key: string; title: string; subtitle: string; file: string }[] =
     [];
   for (const [level, key, title, subtitle] of specs) {
@@ -187,6 +255,7 @@ export async function compareWorldPlans(
     ramps: "Рампы",
     highSites: "Верхние площадки от 9 клеток",
     cliffCells: "Клетки кромки уступа",
+    exteriorCliffs: "Секции уступов 2×2 за игровой границей",
     waterCells: "Клетки воды",
     waterShare: "Вода, % всей карты",
     materialCount: "Использованные текстуры",
@@ -200,6 +269,8 @@ export async function compareWorldPlans(
     planned: "Проектные сцены в отчёте",
   };
   const levelNames = ["Замысел миссии", "Устройство районов", "Технический атлас"];
+  const candidateNote = "planId" in input.candidate
+    ? "<p>Справа проект MCP. Рельеф и покрытия предварительные. Привязки к архиву появятся после сборки.</p>" : "";
   const rows = Object.entries(metrics)
     .map(
       ([k, label]) =>
@@ -207,6 +278,14 @@ export async function compareWorldPlans(
     )
     .join("");
   const names = sides.map((s) => esc(s.name));
+  const legend = await architectureMaterialLegend(comparisonIds);
+  const shares = [materialShares(left.survey), materialShares(right.survey)];
+  const percent = new Intl.NumberFormat("ru", { maximumFractionDigits: 2 });
+  const materialRows = Object.entries(legend).map(([id, material]) =>
+    `<tr><th>${esc(material.name)}<br><small>${esc(id)}</small></th><td>${esc(material.type)}</td><td>${
+      esc(material.use ?? "—")}</td>${shares.map(side =>
+      `<td>${side ? percent.format(side.get(id) ?? 0) + " %" : "Нет масок"}</td>`).join("")}</tr>`,
+  ).join("");
   const owners = [...new Set(sides.flatMap((s) => s.owners.map((o) => o.owner)))].sort(
     (a, b) => (a ?? 17) - (b ?? 17),
   );
@@ -222,9 +301,41 @@ export async function compareWorldPlans(
         `<details><summary>${esc(g.title)}</summary><ul>${g.rows.map((v) => `<li>${esc(v)}</li>`).join("")}</ul></details>`,
     )
     .join("");
+  const concentrationRows = encounters.map(e => {
+    const label = e.role === "base" ? "База игрока " + e.index : "Штурм " + e.index;
+    return '<tr><th>' + label + '</th>' + [e.reference, e.candidate].map(side =>
+      '<td>' + esc(side.title) + '</td><td>' + side.counts.join(' / ') + '</td>').join('') + '</tr>';
+  }).join('');
+  const assaultDistances = encounters.filter(e => e.role === "assault" && e.index > 1).map(e =>
+    `<tr><th>${e.index - 1} → ${e.index}</th>${[e.reference, e.candidate].map(side =>
+      `<td>${side.fromPreviousAssault === undefined ? "—" : percent.format(side.fromPreviousAssault)}</td>`
+    ).join("")}</tr>`).join("");
+  const footprintRows = encounters.filter(e => e.reference.footprint || e.candidate.footprint).map(e =>
+    `<tr><th>${e.role === "assault" ? "Штурм " + e.index : "База игрока"}</th>${[e.reference, e.candidate].map(({ footprint }) =>
+      footprint ? `<td>${percent.format(footprint.width)} × ${percent.format(footprint.height)} кл.<br><small>${
+        percent.format(footprint.area)} кл.²${footprint.evidence === "photo" ? " · контур по кадру" : footprint.evidence === "plan" ? " · контур плана" : ""}</small></td>` : "<td>—</td>"
+    ).join("")}</tr>`).join("");
+  const yardMaterialRows = encounters.filter(e => e.reference.footprint?.materials?.length || e.candidate.footprint?.materials?.length).map(e =>
+    `<tr><th>${e.role === "assault" ? "Штурм " + e.index : "База игрока"}</th>${[e.reference, e.candidate].map(({ footprint }) =>
+      `<td>${footprint?.materials?.slice(0, 3).map(({ id, percent: share }) =>
+        `${esc(legend[id]?.name ?? id)} · ${percent.format(share)} %`).join("<br>") || "—"}</td>`
+    ).join("")}</tr>`).join("");
+  const interiors = [left.survey, right.survey].map(survey => {
+    const rooms = survey.interiors ?? [];
+    if (!rooms.length) return "";
+    const names = new Map(survey.zones?.map(zone => [zone.id, zone.title]));
+    const lines = rooms.map((room, i) =>
+      '<tr><th>' + (i + 1) + '</th><td><strong>' + esc(room.title) + '</strong><br>' +
+      esc(names.get(room.zone) ?? room.zone) + ' · X ' + room.at[0] + ' / Y ' + room.at[1] +
+      '</td><td>' + esc(room.purpose) + '</td><td>' + (room.size ? room.size.join(' × ') + ' кл.' : '—') +
+      '</td><td>' + esc(room.floor || "—") +
+      '</td><td>' + (room.aisles.map(aisle => aisle.width + ' кл.').join(' / ') || "—") + '</td></tr>');
+    return '<details open><summary>' + esc(survey.name) + '</summary><table><thead><tr><th>№</th><th>Место</th><th>Назначение</th><th>Размер по X и Y</th><th>Покрытие</th><th>Ширина внутренних проходов</th></tr></thead><tbody>' +
+      lines.join("") + '</tbody></table></details>';
+  }).join("");
   const html = `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${names.join(" · ")}</title>
   <style>*{box-sizing:border-box}body{margin:0 auto;padding:32px 4vw 70px;max-width:1800px;background:#0b1713;color:#dcebe1;font:16px/1.5 'Segoe UI',sans-serif}a{color:#a1dbbf}header{border-bottom:1px solid #456454;padding-bottom:18px}h1{font-size:clamp(24px,4vw,48px);margin:0}h2{font-size:28px;margin:36px 0 12px}h3{margin:0}p{margin:4px 0 12px}nav{display:flex;flex-wrap:wrap;gap:22px;margin-top:14px}.gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));gap:18px}.gallery figure:only-child{grid-column:1/-1}figure{padding:10px;margin:0;background:#11201a}img{width:100%;height:auto;display:block}figcaption{padding:9px 5px}table{border-collapse:collapse;min-width:min(100%,600px)}th,td{text-align:left;padding:4px 14px;border-bottom:1px solid #314739}thead th{color:#95d1ae}.data{display:flex;flex-wrap:wrap;gap:40px}small{color:#a7beb0}</style>
-  <header><h1>${names.join(" / ")}</h1><p>Слева оригинал, справа наша карта. Север сверху.</p>${sides.map((s) => (s.goal ? `<p><b>${esc(s.name)}</b> · ${esc(s.goal)}</p>` : "")).join("")}
+  <header><h1>${names.join(" / ")}</h1><p>Слева оригинал, справа наша карта. Север сверху.</p>${candidateNote}${sides.map((s) => (s.goal ? `<p><b>${esc(s.name)}</b> · ${esc(s.goal)}</p>` : "")).join("")}
   <nav>${levelNames.map((n, i) => `<a href="#p${i + 1}">${i + 1}. ${n}</a>`).join("")}<a href="#counts">Показатели и исходные данные</a></nav></header>
   ${levelNames
     .map(
@@ -235,12 +346,19 @@ export async function compareWorldPlans(
             (s) =>
               `<figure><a href="${s.file}"><img loading="lazy" src="${s.file}" alt="${s.title}"></a><figcaption><b>${s.title}</b> · ${s.subtitle}</figcaption></figure>`,
           )
-          .join("")}</div></section>`,
+          .join("")}</div>${i === 1 && interiors ? "<h3>Части дворов</h3>" + interiors : ""}${
+          i === 2 && materialRows ? `<h3>Назначение покрытий</h3><p>Доли рассчитаны по весам масок всей карты.</p>
+          <table><thead><tr><th>Текстура</th><th>Тип</th><th>Где применять</th>${names.map(name =>
+            `<th>${name}</th>`).join("")}</tr></thead><tbody>${materialRows}</tbody></table>` : ""}</section>`,
     )
     .join("")}
   <h2 id="counts">Показатели карт</h2><table><thead><tr><th>Параметр</th>${names.map((n) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
   <p><small>¹ В архиве сюда входят здания, ресурсы и служебные объекты. Маршруты взяты из пространственного плана. Скриптовые связи проверены по прямым ссылкам Galaxy. Срабатывание в игре требует отдельной проверки.</small></p>
   <h3>Юниты и здания на листе расстановки</h3><table><thead><tr><th>Владелец</th>${names.map((n) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${ownerRows}</tbody></table>
+  ${concentrationRows ? '<h3>Силы по дистанции от центра двора</h3><p>Размещения юнитов игроков и построек в радиусах 6, 10, 15 и 20 клеток. Каждый столбец включает предыдущие радиусы.</p><table><thead><tr><th>Этап</th><th>Оригинал</th><th>6 / 10 / 15 / 20</th><th>Наша карта</th><th>6 / 10 / 15 / 20</th></tr></thead><tbody>' + concentrationRows + '</tbody></table>' : ''}
+  ${assaultDistances ? '<h3>Масштаб цепочки штурмов</h3><p>Расстояния между центрами последовательных штурмов по прямой, в клетках SC2.</p><table><thead><tr><th>Штурмы</th><th>Оригинал</th><th>Наша карта</th></tr></thead><tbody>' + assaultDistances + '</tbody></table>' : ''}
+  ${footprintRows ? '<h3>Размеры дворов</h3><p>Габариты вдоль осей X и Y и площадь внутри контура. Подъездные дороги вынесены за контуры.</p><table><thead><tr><th>Двор</th><th>Оригинал</th><th>Наша карта</th></tr></thead><tbody>' + footprintRows + '</tbody></table>' : ''}
+  ${yardMaterialRows ? '<h3>Покрытия дворов</h3><p>Три ведущих материала по доле клеток, в которых они преобладают внутри контура.</p><table><thead><tr><th>Двор</th><th>Оригинал</th><th>Наша карта</th></tr></thead><tbody>' + yardMaterialRows + '</tbody></table>' : ''}
   <h2>Работа с координатами и ID</h2><div class="data">${sides
     .map(
       (s, i) =>
@@ -260,7 +378,7 @@ export async function compareWorldPlans(
   <h2>Вопросы для разбора миссии</h2>${review}</html>`;
   const maps = sides.map((s) => ({
     name: s.name,
-    archiveSha256: s.archiveSha256,
+    ...("planId" in s ? { planId: s.planId } : { archiveSha256: s.archiveSha256 }),
     goal: s.goal,
     metrics: s.metrics,
     owners: s.owners,
@@ -269,7 +387,7 @@ export async function compareWorldPlans(
     fs.writeFile(path.join(dir, "Report.html"), html),
     fs.writeFile(
       path.join(dir, "Comparison.json"),
-      JSON.stringify({ version: 1, maps, sheets }, null, 2),
+      JSON.stringify({ version: 1, maps, sheets, ...(encounters.length ? { encounters } : {}) }, null, 2),
     ),
   ]);
   const root = path.relative(workspace.root, dir).replaceAll("\\", "/");

@@ -8,6 +8,7 @@ import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
 import { dominantMaterial } from "./linkedDecor.js";
 import { landscapeBrief } from "./landscapeSemantics.js";
 import { portSurfaceFootprint } from "./portSurfaceWorks.js";
+import type { Structures } from "./structures.js";
 
 export const architectureStep = 5;
 const maskTexels = 8;
@@ -153,9 +154,12 @@ export function architectureTerrainObjects(state: TerrainState) {
     const [x, y] = attrs.pos.trim().split(/\s+/).map(Number);
     if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 ||
       x > descriptor.width - 1 || y > descriptor.height - 1) return [];
-    const extent: [number, number, number, number] | undefined = /^PortZionGridFloor(?:Circle)?TO[123]$/.test(attrs.name)
+    const portFloor = /^PortZionGridFloor(?:Circle)?TO[123]$/.test(attrs.name);
+    const valhallaFloor = /^Valhalla(?:GlassFloor[12]|GridFloor[12]|Grid45Floor[13])$/.test(attrs.name);
+    const extent: [number, number, number, number] | undefined = portFloor || valhallaFloor
       ? (() => {
-          const box = portSurfaceFootprint({ center: { x, y } });
+          const box = portFloor ? portSurfaceFootprint({ center: { x, y } }) :
+            { minX: x - 3, minY: y - 3, maxX: x + 3, maxY: y + 3 };
           return [Math.max(0, box.minX), Math.max(0, box.minY),
             Math.min(descriptor.width - 1, box.maxX), Math.min(descriptor.height - 1, box.maxY)];
         })() : undefined;
@@ -163,8 +167,47 @@ export function architectureTerrainObjects(state: TerrainState) {
   });
 }
 
+export function architectureStoryLayers(spec: WorldSpec, layout: WorldLayout, structures: Pick<Structures, "contours">) {
+  const campaignArchitecture = layout.architecture;
+  const xy = ({ x, y }: Point2): [number, number] => [x, y];
+  const allDirections = campaignArchitecture?.journeys.flatMap(journey =>
+    journey.options.map((option, i) => ({
+      id: journey.id + "-" + i, title: option.title, kind: "design" as const,
+      reason: (option.rewards.join(" · ") || option.via.map(id =>
+        campaignArchitecture.sites.find(site => site.id === id)?.title ?? id).join(" → ")).slice(0, 220),
+      points: option.legs.flatMap((leg, step) => {
+        const route = layout.routes[leg];
+        const routePoints = route.from === option.via[step] ? route.points : [...route.points].reverse();
+        const points = [option.stops[step], ...routePoints.slice(1, -1), option.stops[step + 1]];
+        return (step ? points.slice(1) : points).map(xy);
+      }),
+    })));
+  const directions = allDirections?.slice(0, 4);
+  const focus = spec.architecture?.firstLook;
+  const firstLook = focus && {
+    serviceNote: focus.serviceNote,
+    routes: [
+      ...(allDirections ?? []).flatMap(direction => {
+        const kind = direction.id === focus.advance + "-0" ? "advance" :
+          focus.approach.some(id => direction.id === id + "-0") ? "approach" : undefined;
+        return kind ? [{ kind, points: direction.points }] : [];
+      }),
+      ...layout.routes.flatMap(route => focus.service?.includes(route.from) && focus.service.includes(route.to)
+        ? [{ kind: "service", points: route.points.map(xy) }] : []),
+    ],
+    stops: focus.stops.map(({ site, kind, title, footprint }) => {
+      const area = kind === "approach" ? spec.architecture?.sites[site]?.actionArea : undefined;
+      const center = layout.zones.find(zone => zone.id === site)!.center;
+      return { at: xy(area ?? center), kind, title,
+        ...(footprint && { outline: structures.contours.find(contour => contour.id === footprint)?.points.map(xy),
+          outlineEvidence: "plan" as const }) };
+    }),
+  };
+  return { directions, firstLook };
+}
+
 /** Assemble the same tactical survey the standalone viewer accepts, from finished world components. */
-export function compiledArchitectureSurvey(spec: WorldSpec, layout: WorldLayout, state: TerrainState,
+export function compiledArchitectureSurvey(spec: WorldSpec, layout: WorldLayout, structures: Pick<Structures, "contours" | "edges" | "facility" | "workDecks">, state: TerrainState,
   objects: PlacedObjectRecord[], planId: string, revision: string) {
   const { width, height } = spec;
   const { heights, descriptor, visibility } = state;
@@ -196,6 +239,18 @@ export function compiledArchitectureSurvey(spec: WorldSpec, layout: WorldLayout,
   });
   return { version: 1, name: spec.name.slice(0, 64), source: { gridOrigin: "southwest", planId, sha256: revision },
     width, height, playable: spec.playableBounds, zones, ramps, brief: landscapeBrief(spec),
+    ...architectureStoryLayers(spec, layout, structures),
+    walls: structures.edges.map(edge => [xy(edge.from), xy(edge.to)]).slice(0, 512),
+    platforms: [
+      ...structures.contours.filter(contour => contour.cliffLevel === undefined).map(contour => contour.points.map(xy)),
+      ...structures.workDecks.map(deck => deck.area.points.map(xy)),
+    ].slice(0, 96),
+    interiors: structures.facility.spaces.flatMap(space => space.purpose ? [{
+      id: space.id, zone: space.zone, title: space.title ?? space.id, purpose: space.purpose,
+      at: xy(space.center), floor: space.floor,
+      size: [space.width, space.height],
+      aisles: (space.aisles ?? []).map(aisle => ({ from: xy(aisle.from), to: xy(aisle.to), width: aisle.width })),
+    }] : []),
     roads: Object.fromEntries(routes.map(route => [route.id, route.points.map(xy)])),
     roadWidths: Object.fromEntries(routes.map(route => [route.id, route.width])),
     features: zones.filter(zone => spec.architecture?.sites[zone.id] || spec.starts.includes(zone.id) ||

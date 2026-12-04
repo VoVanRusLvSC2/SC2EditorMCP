@@ -84,6 +84,8 @@ export const worldFacility = z
             floor: id.optional(),
             faceActor: id.optional(),
             faceStyle: z.literal("square").optional(),
+            cliff: id.optional(),
+            accessProfiles: z.array(z.enum(["infantry", "vehicle", "column"])).min(1).max(3).optional(),
             stairs: z
               .array(
                 z
@@ -91,6 +93,14 @@ export const worldFacility = z
                     side,
                     at: z.number().int().min(5).max(251),
                     treadActor: id.optional(),
+                    flanks: z.object({
+                      wallActor: id,
+                      lightActor: id,
+                      span: z.number().min(2).max(6).default(4),
+                      depth: z.number().min(0.75).max(2.5).default(1.4),
+                      height: z.number().min(0.5).max(3).default(1.55),
+                      gap: z.number().min(0.4).max(2).default(0.75),
+                    }).strict().optional(),
                   })
                   .strict(),
               )
@@ -108,6 +118,8 @@ export const worldFacility = z
         floor: id,
         trim: id.optional(),
         exterior: id,
+        exteriorReach: z.number().min(1).max(16).optional(),
+        surfaceOutline: z.array(point).min(3).max(32).optional(),
         perimeter: perimeterStyle.optional(),
         floorJoints: floorJointStyle.optional(),
       })
@@ -118,6 +130,8 @@ export const worldFacility = z
         z
           .object({
             id,
+            title: z.string().trim().min(1).max(56).optional(),
+            purpose: z.string().trim().min(1).max(170).optional(),
             role: facilityRole,
             center: point,
             width: z.number().int().multipleOf(2).min(8).max(64),
@@ -244,6 +258,8 @@ type Terrace = {
   floor?: string;
   faceActor?: string;
   faceStyle?: "square";
+  cliff?: string;
+  accessProfiles?: Facility["terraces"][number]["accessProfiles"];
   stairs: Stair[];
 };
 type Perimeter = z.infer<typeof perimeterStyle>;
@@ -399,6 +415,8 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
     floor: string;
     trim?: string;
     exterior: string;
+    exteriorReach?: number;
+    surfaceOutline?: Extract<TerrainArea, { type: "polygon" }>;
     perimeter?: Perimeter;
     floorJoints?: z.infer<typeof floorJointStyle>;
   }[] = [];
@@ -426,6 +444,8 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
       terraceIds.add(t.id);
       if ((t.kind === "accessible") !== t.stairs.length > 0)
         throw Error("WORLD_FACILITY_TERRACE_ACCESS: " + t.id);
+      if (t.accessProfiles && (!t.stairs.length || new Set(t.accessProfiles).size !== t.accessProfiles.length))
+        throw Error("WORLD_FACILITY_TERRACE_ACCESS_PROFILES: " + t.id);
       const area = {
         type: "rectangle" as const,
         minX: t.min.x,
@@ -485,7 +505,9 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
         area,
         floor: t.floor,
         faceActor: t.faceActor,
+        ...(t.cliff && { cliff: t.cliff }),
         ...(t.faceStyle ? { faceStyle: t.faceStyle } : {}),
+        ...(t.accessProfiles && { accessProfiles: t.accessProfiles }),
         stairs,
       });
     }
@@ -513,12 +535,17 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
         )
       )
         throw Error("WORLD_FACILITY_OVERLAPPING_GROUNDS: " + zone.id);
+      const outline = site.surfaceOutline;
+      if (outline?.some(p => areaDistance(area, p) < 0))
+        throw Error("WORLD_FACILITY_SURFACE_OUTLINE_OUTSIDE_GROUNDS: " + zone.id);
       grounds.push({
         zone: zone.id,
         bank: zone.bank,
         floor: site.floor,
         trim: site.trim,
         exterior: site.exterior,
+        exteriorReach: site.exteriorReach,
+        ...(outline && { surfaceOutline: { type: "polygon", points: outline } }),
         perimeter: site.perimeter,
         floorJoints: site.floorJoints,
         area,
@@ -564,6 +591,16 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
           partitionSpans(p).some(([from, to]) => to - from < 1)
         )
           throw Error("WORLD_FACILITY_INVALID_PARTITION: " + part.id);
+      }
+      if (part.purpose) for (const aisle of part.aisles ?? []) {
+        const steps = Math.ceil(2 * Math.hypot(aisle.to.x - aisle.from.x, aisle.to.y - aisle.from.y));
+        for (let step = 0; step <= steps; step++) {
+          const t = step / steps;
+          const p = { x: aisle.from.x + (aisle.to.x - aisle.from.x) * t,
+            y: aisle.from.y + (aisle.to.y - aisle.from.y) * t };
+          if (part.partitions.some(wall => partitionDistance(wall, p) < aisle.width / 2 + .75))
+            throw Error("WORLD_FACILITY_PARTITION_BLOCKS_AISLE: " + part.id);
+        }
       }
       for (const { min, max } of part.inlays) {
         if (

@@ -183,6 +183,7 @@ export interface TriggerSheetInput {
   events: SpatialEvent[];
   evidenceNote: string;
   sequence?: string[];
+  actorRoute?: { title: string; kind: "surveyed" | "interpretation" | "design"; points: XY[] };
 }
 const escape = (text: string) => text.replace(/[<>&"]/g, c =>
   ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
@@ -194,7 +195,7 @@ function lines(value: string) {
     return result;
   }, []);
 }
-export async function renderTriggerSpatialSheet({ survey, index, subtitle, events, evidenceNote, sequence }: TriggerSheetInput) {
+export async function renderTriggerSpatialSheet({ survey, index, subtitle, events, evidenceNote, sequence, actorRoute }: TriggerSheetInput) {
   const { width, height, playable } = survey;
   const image = await architectureBackdrop(survey);
   const W = 1440, scale = 745 / Math.max(width, height * .78);
@@ -226,6 +227,12 @@ export async function renderTriggerSpatialSheet({ survey, index, subtitle, event
     if (!from || !to) continue;
     line(from, to, rgb, 'stroke-width="4.5" opacity=".85"');
     line(from, to, eventStyles[eventPresentation(event)].color, 'stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrow)"');
+  }
+  if (actorRoute) {
+    const points = actorRoute.points.map(([a, b]) => x(a) + "," + y(b)).join(" ");
+    const dash = actorRoute.kind === "interpretation" ? ' stroke-dasharray="14 8"' : "";
+    output.push('<polyline points="' + points + '" fill="none" stroke="#101b21" stroke-width="9" stroke-linejoin="round"/>',
+      '<polyline points="' + points + '" fill="none" stroke="#79ecd3" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"' + dash + ' marker-end="url(#arrow)"/>');
   }
   const stagePoints = (sequence ?? []).map(id => events.find(event => event.id === id)?.at);
   for (const [i, point] of stagePoints.entries()) {
@@ -298,7 +305,11 @@ export async function renderTriggerSpatialSheet({ survey, index, subtitle, event
   }
   for (const [i, style] of [spatialStyles.point, spatialStyles.region, spatialStyles.camera].entries())
     label(style.prefix + " · " + style.label,44 + i * 158,summary+57,17,style.color,true);
+  if (actorRoute) {
+    const status = { surveyed: "по точкам сценария", interpretation: "приблизительная трасса", design: "проектный маршрут" }[actorRoute.kind];
+    label(actorRoute.title + " · " + status,44,summary+113,18,"#79ecd3",true);
+  }
   label(sequence ? "Пунктир — порядок проектных этапов. Точки показывают места, где нужны реальные привязки." :
     "Стрелка — связь в сценарии. Номера — карточки событий.",44,summary+86,17);
-  return sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${summary+109}" font-family="Segoe UI, DejaVu Sans, sans-serif">${output.join("")}</svg>`)).png().toBuffer();
+  return sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${summary + (actorRoute ? 137 : 109)}" font-family="Segoe UI, DejaVu Sans, sans-serif">${output.join("")}</svg>`)).png().toBuffer();
 }

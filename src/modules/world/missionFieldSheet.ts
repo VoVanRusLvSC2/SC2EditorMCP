@@ -8,7 +8,7 @@ import type { Survey } from "./tacticalScheme.js";
 
 type XY = readonly [number, number];
 type FieldSurvey = Pick<Survey, "name" | "width" | "height" | "playable" | "heightRows" | "cliffLevels" |
-  "waterCells" | "cliffTiles" | "placements" | "ramps" | "roads">;
+  "waterCells" | "cliffTiles" | "placements" | "ramps" | "roads" | "roadWidths" | "directions">;
 type Marker = { at: XY; id?: number; type: string; label: string; radius?: number; rotation?: number; softRadius?: number };
 
 export function fieldArchiveEvidence(objects: PlacedObjectRecord[], width: number, height: number, pathing?: Buffer) {
@@ -104,6 +104,7 @@ function decorSymbol(x: number,y: number,category: string,scale = 1) {
 }
 const fieldColors = { ore: "#65c7ff", loot: "#f1c475", structure: "#f7e9c9", troops: "#d8a69e",
   embedded: "#a7e6bd", blocker: "#f37e9e", noFly: "#78d7df", camera: spatialStyles.camera.color, attack: "#ffa36d" };
+const directionColors = ["#73dbea", "#ffcb81", "#e7a9d2", "#b9e490"];
 const traceStyles = {
   measured: { color:"#f4c572", dash:"none", label:"Расчётный путь" },
   traced: { color:"#f4c572", dash:"8 5", label:"Ось из плана" },
@@ -115,6 +116,7 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
   const { survey, evidence, traces, annotations, cards } = input;
   const { width, height, playable } = survey;
   const image = await architectureBackdrop(survey);
+  const directions = survey.directions ?? [];
   const sx = 760 / Math.max(width, height * .78);
   const left = 44, top = 159;
   const x = (n: number) => left + n * sx;
@@ -138,13 +140,14 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
   svg.push(`<defs><clipPath id="grid"><rect x="${left}" y="${top}" width="${mapW}" height="${mapH}"/></clipPath>
     <marker id="head" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 3L0 6Z" fill="${fieldColors.camera}"/></marker>
     <marker id="ramp-head" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L7 3L0 6Z" fill="#c7eff0"/></marker>
+    <marker id="direction-head" markerWidth="12" markerHeight="12" refX="10" refY="5" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L11 5L0 10Z" fill="#f3ead4"/></marker>
     <pattern id="restrictions" width="7" height="7" patternUnits="userSpaceOnUse"><path d="M-1 1L1 -1M0 7L7 0M6 8L8 6" stroke="#dc7b99" stroke-width="1"/></pattern></defs>
     <rect width="100%" height="100%" fill="${background}"/>
     <path d="M44 130H1395" stroke="#3b5653"/>
     <image href="data:image/png;base64,${image.toString("base64")}" x="${left}" y="${top}" width="${mapW}" height="${mapH}" preserveAspectRatio="none"/>
     <g clip-path="url(#grid)">`);
   for (const cell of decorDensityCells(survey)) {
-    const opacity = densityOpacity[cell.count >= 6 ? 2 : cell.count >= 3 ? 1 : 0];
+    const opacity = densityOpacity[cell.count >= 6 ? 2 : cell.count >= 3 ? 1 : 0] * (directions.length ? .62 : 1);
     svg.push(`<rect x="${x(cell.x)}" y="${y(cell.y + cell.height)}" width="${cell.width * sx}" height="${cell.height * sx}" fill="${densityColor}" opacity="${opacity}"/>`);
   }
   if (playable) svg.push(`<rect x="${x(playable.left)}" y="${y(playable.top)}" width="${(playable.right - playable.left) * sx}"
@@ -155,13 +158,26 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
     svg.push(`<rect x="${x(tile.x)}" y="${y(tile.y + 2)}" width="${2 * sx}" height="${2 * sx}" fill="#b09b80" opacity=".19"/>`);
   evidence.painted?.forEach((runs, row) => runs.forEach(([a, b]) =>
     svg.push(`<rect x="${x(a)}" y="${y(row + 1)}" width="${(b - a) * sx}" height="${sx}" fill="url(#restrictions)" opacity=".6"/>`)));
-  for (const road of Object.values(survey.roads)) line(road, "#c2cfbf", 1.4, 'opacity=".47"');
+  for (const [id, road] of Object.entries(survey.roads)) {
+    const width = survey.roadWidths?.[id];
+    if (width) line(road, "#a5ceb9", width * sx, 'opacity=".15"');
+    line(road, "#c2cfbf", directions.length ? 1 : 1.4, 'opacity=".47"');
+  }
   for (const p of nearby) svg.push(decorSymbol(x(p.x),y(p.y),objectCategory(p)));
   for (const trace of traces) {
+    if (directions.length && trace.kind === "traced") continue;
     const measured = trace.kind === "measured";
     line(trace.points, background, measured ? 7 : 4.5, 'opacity=".9"');
     const style = traceStyles[trace.kind];
     line(trace.points, style.color, measured ? 3.2 : 2.4, `stroke-dasharray="${style.dash}"`);
+  }
+  for (const [i, direction] of directions.entries()) {
+    const dashed = direction.kind === "interpretation" ? 'stroke-dasharray="14 8"' : "";
+    line(direction.points, background, 10, 'opacity=".94"');
+    line(direction.points, directionColors[i], 4.8, dashed + ' marker-end="url(#direction-head)"');
+    const [px, py] = direction.points[Math.floor(direction.points.length / 2)];
+    circle([px, py], 13, background, 'stroke="' + directionColors[i] + '" stroke-width="2"');
+    text(String(i + 1), x(px) - 5, y(py) + 6, 18, "#fcf4e3", true);
   }
   for (const ramp of survey.ramps ?? []) line(ramp, "#c7eff0", 3.2, 'marker-end="url(#ramp-head)"');
   for (const p of survey.placements) {
@@ -216,6 +232,18 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
   for (let ty = 0; ty <= height; ty += 20) text(String(ty), left - 30, y(ty) + 4, 13, "#96b0a5");
 
   let row = top + 5;
+  for (const [i, direction] of directions.entries()) {
+    text((i + 1) + "  " + direction.title, textX, row + 14, 21, directionColors[i], true);
+    row += 39;
+    const state = { surveyed: "Контрольные точки", design: "По плану", interpretation: "По рельефу и точкам, приблизительно" }[direction.kind];
+    text(state, textX, row, 16, "#c4d9ce");
+    row += 24;
+    for (const piece of wrap(direction.reason, 61)) {
+      text(piece, textX, row, 17);
+      row += 21;
+    }
+    row += 16;
+  }
   const focus = [...contexts].sort((a,b) => b.props.length-a.props.length)[0];
   if (focus) {
     const { surface, bounds:[l,b,r,t], props } = focus;
@@ -249,7 +277,7 @@ export async function renderMissionFieldSheet(input: FieldSheetInput) {
   const legendTop = Math.max(row, top + mapH + 52);
   svg.push(`<path d="M44 ${legendTop}H1395" stroke="#3b5653"/>`);
   const legend = [
-    ...[...new Set(traces.map(trace=>trace.kind))].map(kind=>{
+    ...[...new Set(traces.filter(trace => !directions.length || trace.kind !== "traced").map(trace=>trace.kind))].map(kind=>{
       const {color,label,dash}=traceStyles[kind];return [color,label,dash];
     }),
     [fieldColors.ore, "Добыча"], [fieldColors.loot, "Лом и награды"],

@@ -1,7 +1,8 @@
 import { renderReferenceScheme, type ReferenceSchemeInput } from "./referenceScheme.js";
 import { renderTacticalScheme, renderTacticalSurvey, type ArchitectureBrief, type TacticalSchemeInput, type TacticalStyle } from "./tacticalScheme.js";
 import { facilitySides, partitionSpans } from "./facility.js";
-import { architectureTerrainObjects, compiledArchitectureSurvey, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
+import { architectureStoryLayers, architectureTerrainObjects, compiledArchitectureSurvey, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
+import { placeArchitectureForces } from "./architectureForces.js";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { promises as fs } from "node:fs";
@@ -88,7 +89,7 @@ import { freightDispatchMission, assignMinerals, campaignSiteObjective, miningIn
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 const generatorVersion = 200;
-const versionFor = (spec: WorldSpec) => spec.architecture ? 202 : generatorVersion;
+const versionFor = (spec: WorldSpec) => spec.siteContours ? 203 : spec.architecture ? 202 : generatorVersion;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -189,6 +190,8 @@ export class WorldWorkspace {
     const { heights, visibility } = terrainState;
     const { width, height } = spec;
     const architecture = style === "architecture";
+    const plannedForces = architecture ? placeArchitectureForces(spec, layout, structures, terrainState).map(
+      ({ catalogId, owner, x, y, rotation }) => ({ kind: "Unit" as const, id: catalogId, owner, x, y, rotation })) : [];
     const grid = <T>(w: number, h: number, sample: (x: number, y: number) => T) =>
       Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => sample(x, y)));
     const relays = new Map(layout.campaignRelays?.map(relay => [relay.id, relay]));
@@ -264,15 +267,20 @@ export class WorldWorkspace {
     ];
     const xy = ({ x, y }: Point2) => [x, y];
     const facilities = structures.facility;
+    const campaignArchitecture = layout.architecture;
+    const { directions, firstLook } = architectureStoryLayers(spec, layout, structures);
     const architectureLayers = architecture ? {
       playable: spec.playableBounds,
       brief: brief ?? landscapeBrief(spec),
+      ...(directions?.length && { directions }),
+      ...(firstLook && { firstLook }),
       ...sampleArchitectureSurface(terrainState),
       ...sampleArchitectureWater(terrainState),
       ...sampleArchitectureCliffs(terrainState),
       zones: layout.zones.map(zone => {
         const feature = features.find(row => row.title.split(" / ")[0] === zone.id);
-        return { id: zone.id, title: zone.id.replace(/([a-z])([A-Z])/g, "$1 $2").slice(0, 64),
+        const title = campaignArchitecture?.sites.find(site => site.id === zone.id)?.title ?? zone.id.replace(/([a-z])([A-Z])/g, "$1 $2");
+        return { id: zone.id, title: title.slice(0, 64),
           xy: xy(zone.center), ...(feature && "outline" in feature ? { outline: feature.outline } : {}) };
       }),
       roadWidths: Object.fromEntries([
@@ -288,7 +296,15 @@ export class WorldWorkspace {
             [[part.from.x, from], [part.from.x, to]] : [[from, part.from.y], [to, part.from.y]]);
         })),
       ],
+      interiors: facilities.spaces.flatMap(space => space.purpose ? [{
+        id: space.id, zone: space.zone, title: space.title ?? space.id, purpose: space.purpose,
+        at: xy(space.center), floor: space.floor,
+        size: [space.width, space.height],
+        aisles: (space.aisles ?? []).map(aisle => ({ from: xy(aisle.from), to: xy(aisle.to), width: aisle.width })),
+      }] : []),
       platforms: [
+        ...structures.workDecks.map(deck => deck.area.points.map(xy)),
+        ...structures.contours.filter(contour => contour.cliffLevel === undefined).map(contour => contour.points.map(xy)),
         ...facilities.spaces.map(space => {
           const { center: { x, y }, width, height } = space;
           if (space.shape === "ellipse") return Array.from({ length: 24 }, (_, i) => {
@@ -332,6 +348,7 @@ export class WorldWorkspace {
           ...(portUnits ?? placePortGarrisons(spec, layout, terrainState)).map(unit => ({
             kind: "Unit", id: unit.catalogId, x: unit.x, y: unit.y, owner: unit.owner,
           })),
+          ...plannedForces,
           ...architectureTerrainObjects(terrainState),
         ] : []),
       ] } : {}),
@@ -653,7 +670,10 @@ export class WorldWorkspace {
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
     return planWorld(resolveWorldSpec(JSON.parse(payload).spec));
   }
-  async build(planId: string, minimapMode: "terrain" | "native" = "terrain", signal?: AbortSignal) {
+  async build(planId: string, minimapMode: "terrain" | "native" = "terrain", signal?: AbortSignal,
+    scope: "full" | "landscape" | "layout" = "full") {
+    const landscapeOnly = scope === "landscape";
+    const draftLayout = scope === "layout";
     const elapsedMs: Record<string, number> = {};
     let started = performance.now();
     const finishStage = (stage: string) => {
@@ -738,6 +758,15 @@ export class WorldWorkspace {
         (layout.railways ?? []).flatMap(route => route.knots.map(({ x, y }) =>
           ({ x, y, radius: railClearWidth, passage: true })));
       defenseReserved.push(...(layout.architecture?.reservations.map(area => ({ ...area, passage: true as const })) ?? []));
+      for (const terrace of structures.facility.terraces) {
+        if (!terrace.accessProfiles?.length) continue;
+        for (const stair of terrace.stairs) {
+          const direction = facilitySides[stair.direction];
+          for (let distance = -6; distance <= 6; distance++)
+            defenseReserved.push({ x: stair.center.x + direction.x * distance,
+              y: stair.center.y + direction.y * distance, radius: 2, passage: true });
+        }
+      }
       for (const yard of workYards) {
         const [from, to] = yard.approach.points;
         const steps = Math.ceil(Math.hypot(to.x-from.x,to.y-from.y));
@@ -748,7 +777,7 @@ export class WorldWorkspace {
         }
       }
 
-      const addGroundUnit = (catalogId: string, owner: number, point: Point2) => {
+      const addGroundUnit = (catalogId: string, owner: number, point: Point2 & { rotation?: number }) => {
         const { x, y } = point;
         if (railDistance(point, railSegments) < railClearWidth)
           throw Error("WORLD_UNIT_ON_RAILWAY: " + catalogId + " " + x + "," + y);
@@ -758,9 +787,12 @@ export class WorldWorkspace {
         if (!terrain.mask || !Number.isFinite(terrain.height))
           throw Error("WORLD_UNIT_REQUIRES_TERRAIN: " + catalogId + " " + x + "," + y);
         // Native ObjectUnit Position.Z is a terrain-relative height offset.
-        return objects.add({ kind: "Unit", catalogId, owner, position: { x, y, z: 0 } });
+        return objects.add({ kind: "Unit", catalogId, owner, position: { x, y, z: 0 }, rotation: point.rotation });
       };
       const portUnits = surface.portUnits ?? placePortGarrisons(spec, layout, state);
+      const authoredForces = draftLayout ? placeArchitectureForces(spec, layout, structures, state) : [];
+      const authoredIds = new Set(authoredForces.map(force => addGroundUnit(force.catalogId, force.owner, force)));
+      defenseReserved.push(...authoredForces);
       for (const unit of portUnits) {
         addGroundUnit(unit.catalogId, unit.owner, unit);
         defenseReserved.push(unit);
@@ -1297,14 +1329,30 @@ export class WorldWorkspace {
             "WORLD_CAMPAIGN_DECOR_BUDGET: " + scenicTypes.size + " expected " + min + ".." + max,
           );
       }
+      if (scope !== "full") for (const object of objects.list()) {
+        if (object.id === undefined || object.kind === "ObjectDoodad" ||
+            (draftLayout && (authoredIds.has(object.id) || starts.includes(object.id)))) continue;
+        objects.remove(object.id);
+      }
       await fs.writeFile(path.join(dir, "Objects"), objects.source);
       const manifest = path.join(dir, "ComponentList.SC2Components");
-      await fs.writeFile(manifest, componentListWithObjects(await fs.readFile(manifest, "utf8")));
+      let components = componentListWithObjects(await fs.readFile(manifest, "utf8"));
+      if (scope !== "full") {
+        components = components.replace(/^[\t ]*<DataComponent Type="trig">Triggers<\/DataComponent>\r?\n/m, "");
+        await Promise.all(["Triggers", "Triggers.version", "MapScript.galaxy"].map(file =>
+          fs.rm(path.join(dir, file), { force: true })));
+      }
+      await fs.writeFile(manifest, components);
       finishStage("decoration");
       const settings = new SettingsWorkspace(copy);
       const computer = !!spec.districtDrainage || surface.defense && !regionalMission || jungleUnits.some(unit => unit.owner === 2);
       const colors = spec.portLandscape?.garrisons?.colors;
-      const operations: SettingsOperation[] = colors ? [
+      const operations: SettingsOperation[] = draftLayout ? [
+        { op: "player.slots", count: Math.max(starts.length, ...authoredForces.map(force => force.owner)), disableComputerPlayers: false },
+        { op: "starts.register", objectIds: starts },
+        ...[...new Set(authoredForces.filter(force => force.owner > starts.length).map(force => force.owner))]
+          .map(playerId => ({ op: "player.set" as const, playerId, patch: { control: "Computer" as const, aiName: "Terr" } })),
+      ] : colors ? [
         { op: "player.slots", count: 3, disableComputerPlayers: false },
         { op: "starts.register", objectIds: starts },
         { op: "player.set", playerId: 1, patch: { startLocation: starts[0], color: colors.player, aiName: "Terr" } },
@@ -1320,14 +1368,16 @@ export class WorldWorkspace {
           patch: { startLocation: id, ...(spec.districtDrainage ? {color:2, aiName:"Terr"} : {}) },
         })),
       ];
-      const settingsPlan = await settings.plan({ operations });
-      await settings.apply(settingsPlan.id, { dryRun: false, stage: false, backup: false });
+      if (!landscapeOnly) {
+        const settingsPlan = await settings.plan({ operations });
+        await settings.apply(settingsPlan.id, { dryRun: false, stage: false, backup: false });
+      }
       const stages = spec.stages?.map((stage) => ({
         ...spec.missionPack!.mechanics.find((m) => m.id === stage.mechanic)!,
         ...stage,
         point: layout.zones.find((z) => z.id === stage.zone)!.center,
       }));
-      if (!spec.portLandscape) {
+      if (scope === "full" && !spec.portLandscape) {
         const triggers = new TriggerWorkspace(copy, undefined, browse.data, providers.casc);
         const gui = await triggers.planBatch([
           ...(templeAssault
@@ -1399,7 +1449,7 @@ export class WorldWorkspace {
           catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
         }));
         const terrain = parseState(files);
-        const survey = compiledArchitectureSurvey(spec, layout, terrain, objects.list(), planId, revision);
+        const survey = compiledArchitectureSurvey(spec, layout, structures, terrain, objects.list(), planId, revision);
         const atlas = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey)), true, "architecture");
         return {files,terrain,survey,atlas};
       })();
@@ -1414,11 +1464,20 @@ export class WorldWorkspace {
         });
         const audit = auditMissionArchitecture(spec, architecture, auditState,
           [...assembled.reserved, ...buildings.map(unit => ({ ...unit, halfWidth: unit.radius / Math.SQRT2 })),
-            ...decoration.architectureFootprints], decor, lighting?.id, economy);
+            ...authoredForces.filter(unit => unit.stationary),
+            ...decoration.architectureFootprints], decor, lighting?.id, economy, structures.facility.terraces);
         const failures = audit.journeys.flatMap(journey => journey.options[0].profiles
           .filter(row => !row.passed && (journey.required || journey.requiredProfiles.includes(row.profile)))
           .map(({ profile, failedLeg }) => ({ id: journey.id, profile, failedLeg })));
         if (failures.length) throw Error("WORLD_ARCHITECTURE_JOURNEY_BLOCKED: " + JSON.stringify(failures));
+        const failedDetours = audit.detours.flatMap(detour => detour.profiles.filter(profile => !profile.passed)
+          .map(({ profile, shortcutBlocked, detourLength }) => ({ id: detour.id, profile, shortcutBlocked, detourLength })));
+        if (failedDetours.length) throw Error("WORLD_ARCHITECTURE_DETOUR_FAILED: " + JSON.stringify(failedDetours));
+        const failedTerraces = audit.terraceAccess.filter(terrace => !terrace.passed).map(({ id, ramps, upperConnections }) => ({
+          id, ramps: ramps.map(({ side, native, profiles }) => ({ side, native, blocked: profiles.filter(p => !p.passed).map(p => p.profile) })),
+          blockedConnections: upperConnections.filter(c => !c.passed).map(({ from, to, profile }) => ({ from, to, profile })),
+        }));
+        if (failedTerraces.length) throw Error("WORLD_ARCHITECTURE_TERRACE_ACCESS_FAILED: " + JSON.stringify(failedTerraces));
         const result = await architectureViewFiles(attempt, architecture, audit, revision, this.workspace.resolveUserPath(atlas.conceptPreview!));
         const evidence = fieldArchiveEvidence(objects.list(), spec.width, spec.height, auditFiles.get("CellAttribute_Pnp"));
         const annotations: FieldSheetInput["annotations"] = architecture.sites.filter(site => site.actionArea || site.view)
@@ -1456,9 +1515,12 @@ export class WorldWorkspace {
       const receipt = {
         planId,
         revision,
+        ...(scope !== "full" ? { scope } : {}),
+        ...(draftLayout ? { authoredForces } : {}),
         landscapeStories: await landscapeStories(spec),
         archive: this.key(archive),
         ...(architectureOutput ? { architecture: architectureOutput } : {}),
+        ...(surface.valhallaFloorObjects.length ? { valhallaFloorObjects: surface.valhallaFloorObjects } : {}),
         ...(finished && !architecture ? {landscapeAtlas:finished.atlas} : {}),
         ...(districtVerification ? {districtVerification} : {}),
         ...(layout.freightArchitecture ? { freightArchitecture: {
@@ -1482,6 +1544,7 @@ export class WorldWorkspace {
         ...(spec.playableBounds ? { playableBounds: spec.playableBounds } : {}),
         minimap,
         visualQuality: frame?.visualReview ?? {status:"native_frame_not_requested"},
+        ...(decoration.workDecks.length ? { workDecks: decoration.workDecks } : {}),
         paintedTextures: baseYards.length || routeYard ? [...new Set(surface.textureBanks.flatMap(bank =>
           bank.layers.filter(layer => layer.maskWeight > 0).map(layer => layer.id)))].sort() : surface.paintedTextures,
         ...(stages ? { missionStages: stages } : {}),
@@ -1579,6 +1642,7 @@ export class WorldWorkspace {
         ...(surface.agriaGroundTexels !== undefined ? { agriaGroundTexels: surface.agriaGroundTexels } : {}),
         ...(surface.redstoneGroundTexels !== undefined ? { redstoneGroundTexels: surface.redstoneGroundTexels } : {}),
         ...(assembled.edgeObjects.length ? { edgeObjects: assembled.edgeObjects } : {}),
+        ...(assembled.rampFlanks.length ? { rampFlanks: assembled.rampFlanks } : {}),
         ...(assembled.floorJointObjects.length
           ? { facilityFloorJoints: assembled.floorJointObjects }
           : {}),
@@ -1672,6 +1736,7 @@ export class WorldWorkspace {
       throw error;
     });
     let planId: string | undefined;
+    let scope: "full" | "landscape" | "layout" = "full";
     for (const entry of plans) {
       if (!entry.isDirectory() || !/^[a-f0-9]{64}$/.test(entry.name)) continue;
       signal?.throwIfAborted();
@@ -1681,10 +1746,11 @@ export class WorldWorkspace {
       });
       if (!receipt || receipt.rebuild) continue;
       planId = entry.name;
+      if (receipt.scope === "landscape" || receipt.scope === "layout") scope = receipt.scope;
       break;
     }
     if (!planId) throw Error("WORLD_REPLAY_GENERATOR_RECEIPT_NOT_FOUND");
-    const built = await this.build(planId, "terrain", signal);
+    const built = await this.build(planId, "terrain", signal, scope);
     const scratch = await fs.mkdtemp(path.join(root, "replay-"));
     try {
       const baseline = path.join(scratch, "source.SC2Map");

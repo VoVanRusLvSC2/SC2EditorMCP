@@ -14,10 +14,10 @@ import type { PlacementObject, Position3 } from "../placement/types.js";
 import type { GuiRequest, GuiValue } from "../trigger/authoring.js";
 import type { Point2, TerrainOperation } from "../terrain/types.js";
 import type { DecorPalette } from "../placement/decorPalette.js";
-import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, gridAreaRows, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { FloorJoint } from "./floorJoints.js";
 import { createRoomDresser, loadRoomRecipes } from "./roomDressing.js";
-import { wallCourseHeight, wallSections } from "./composition.js";
+import { wallCourseHeight, wallSections, wallSpansWithGates, workDeckArea } from "./composition.js";
 import {
   facilityFace,
   facilityPassageDistance,
@@ -40,6 +40,56 @@ const riverHeight = 3.2;
 
 export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
   const facility = planFacilities(spec, layout);
+  const workDecks = layout.zones.flatMap(zone => (zone.composition?.pockets ?? []).flatMap(pocket => {
+    const { center, deck, facing, material, actors, count } = pocket;
+    if (!deck || facing === undefined || !material || !actors || !count) return [];
+    const heading = facing * Math.PI / 180;
+    const area = workDeckArea(center, heading, deck.length, deck.width);
+    const floor = workDeckArea(center, heading, deck.length - 2, deck.width - 2);
+    if (area.points.some(p => p.x < 1 || p.y < 1 || p.x >= spec.width || p.y >= spec.height))
+      throw Error("WORLD_WORK_DECK_BOUNDS: " + zone.id);
+    for (const row of gridAreaRows(area, 2)) for (let x = row.minX + 1; x < row.maxX; x += 2) {
+      const block = Math.floor((row.minY + 1) / 8) * (spec.width / 8) + Math.floor(x / 8);
+      if (layout.zones[layout.blocks[block]].bank !== zone.bank)
+        throw Error("WORLD_WORK_DECK_PALETTE_BOUNDARY: " + zone.id);
+    }
+    return [{ ...deck, zone: zone.id, bank: zone.bank, center, heading, material, actors, count, area, floor }];
+  }));
+  const contours = (spec.siteContours ?? []).map(contour => {
+    const zone = layout.zones.find(zone => zone.id === contour.zone);
+    const area = { type: "polygon" as const, points: contour.points };
+    if (!zone || contour.points.some(p => p.x > spec.width - 4 || p.y > spec.height - 4))
+      throw Error("WORLD_SITE_CONTOUR_BOUNDS: " + contour.id);
+    const rows = gridAreaRows(area, 2);
+    if (!rows.length) throw Error("WORLD_SITE_CONTOUR_EMPTY: " + contour.id);
+    for (const row of rows) for (let x = row.minX + 1; x < row.maxX; x += 2) {
+      const p = { x, y: row.minY + 1 };
+      const bank = layout.zones[layout.blocks[Math.floor(p.y / 8) * (spec.width / 8) + Math.floor(x / 8)]].bank;
+      if (bank !== zone.bank) throw Error("WORLD_SITE_CONTOUR_PALETTE_BOUNDARY: " + contour.id);
+      if ((contour.cliffLevel !== undefined || contour.grade) &&
+          (layout.routes.some(route => routeEdgeDistance(p, route) < 3.5) ||
+           facility.passages.some(pass => facilityPassageDistance(pass, p) < 3.5) ||
+           facility.terraces.some(terrace => areaDistance(terrace.area, p) > -3.5) ||
+           (contour.grade && facility.grounds.some(ground => areaDistance(ground.area, p) > -2))))
+        throw Error("WORLD_SITE_CONTOUR_BLOCKS_ACCESS: " + contour.id + " at " + x + "," + p.y);
+    }
+    return { ...contour, area, rows, bank: zone.bank };
+  });
+  if (new Set(contours.map(contour => contour.id)).size !== contours.length)
+    throw Error("WORLD_SITE_CONTOUR_DUPLICATE_ID");
+  const byContour = new Map(contours.map(contour => [contour.id, contour]));
+  for (const contour of contours) for (const id of contour.joins ?? []) {
+    const neighbor = byContour.get(id);
+    // A native tier shares a grid edge or tile. Corner contact leaves separate ledges.
+    const connected = contour.cliffLevel !== undefined && neighbor &&
+      contour.id !== id && contour.cliffLevel === neighbor.cliffLevel && contour.bank === neighbor.bank &&
+      contour.rows.some(a => neighbor.rows.some(b => {
+        const x = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+        const y = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
+        return (x >= 0 && y > 0) || (x > 0 && y >= 0);
+      }));
+    if (!connected) throw Error("WORLD_SITE_CONTOUR_JOIN: " + contour.id + "/" + id);
+  }
   const pools = spec.pools?.map((pool, i) => campaignPoolShape(pool, seedFor(spec.seed, "pool/" + i))) ??
     (spec.railInterchanges && layout.zones.every(zone => zone.tileSet === "Tarsonis") ? tarsonisRunoffPools(spec, layout) : []);
   for (const pool of pools) {
@@ -325,7 +375,7 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
   );
   const edges = layout.zones.flatMap((zone) =>
     (zone.composition?.edges ?? []).flatMap((run) =>
-      run.points.slice(1).map((to, i) => {
+      run.points.slice(1).flatMap((to, i) => {
         const from = run.points[i];
         const vertical = from.x === to.x;
         const ledge = run.ledge ?? 0;
@@ -347,19 +397,24 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
             for (let x = area.minX; x <= area.maxX; x += 1)
               if (layout.routes.some((route) => routeEdgeDistance({ x, y }, route) < 2))
                 throw Error("WORLD_EDGE_LEDGE_OVERLAPS_ROUTE: " + zone.id);
-        return {
+        const margin = (run.gateClearance ?? 0) + run.depth / 2 + (run.roughness ?? 0) + .25;
+        const spans = run.gateClearance === undefined ? [{ from, to }] : wallSpansWithGates(from, to, p =>
+          layout.routes.every(route => routeEdgeDistance(p, route) >= margin) &&
+          facility.passages.every(passage => facilityPassageDistance(passage, p) >= margin));
+        return spans.map(span => ({
           zone: zone.id,
-          from,
-          to,
+          ...span,
           area,
           actor: run.actor,
           spacing: run.spacing,
           height: run.height,
           depth: run.depth,
           roughness: run.roughness ?? 0,
-          seed: seedFor(spec.seed, zone.id + "/edge/" + from.x + "/" + from.y),
+          blocking: run.blocking,
+          gated: run.gateClearance !== undefined,
+          seed: seedFor(spec.seed, zone.id + "/edge/" + span.from.x + "/" + span.from.y),
           ledge,
-        };
+        }));
       }),
     ),
   );
@@ -431,6 +486,8 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
     ...(spec.missionPack ? { measuredFacings: spec.missionPack.facings } : {}),
     edges,
     facility,
+    contours,
+    workDecks,
     perimeter,
     routes: layout.routes,
     width: spec.width,
@@ -481,6 +538,7 @@ export function riverDepth(x: number, y: number, structures: Structures) {
 }
 export function worldPathing(spec: WorldSpec, structures: Structures, liquid?: (x: number, y: number) => boolean) {
   const bytes = Buffer.alloc(4 + spec.width * spec.height);
+  const walls = structures.edges.filter(edge => edge.blocking);
   bytes.writeUInt32LE(spec.width * spec.height * 8);
   for (let y = 0; y < spec.height; y++)
     for (let x = 0; x < spec.width; x++) {
@@ -489,6 +547,9 @@ export function worldPathing(spec: WorldSpec, structures: Structures, liquid?: (
       let blocked = !insidePlayableBounds(spec.playableBounds, { x: px, y: py }) ||
         riverDepth(px, py, structures) > .4 || liquid?.(px, py) === true;
       if (structures.perimeter.some((edge) => perimeterBlocks(edge, { x: px, y: py })))
+        blocked = true;
+      if (walls.some(edge => segmentDistance({ x: px, y: py }, edge.from, edge.to) <= edge.depth / 2) &&
+          !structures.routes.some(route => routeEdgeDistance({ x: px, y: py }, route) < 1))
         blocked = true;
       if (structures.facility.terraces.some((t) => facilityTerraceBlocks(t, { x: px, y: py })))
         blocked = true;
@@ -1017,11 +1078,41 @@ export async function structureObjects(
       roomCompositions.push({ zone: space.zone, space: space.id, ...fitted.report });
     }
   }
+  const rampFlanks: { zone: string; terrace: string; center: Point2; buttresses: Point2[]; lights: Point2[] }[] = [];
   for (const terrace of s.facility.terraces) {
     for (const stair of terrace.stairs) {
+      const inward = facilitySides[stair.direction];
+      if (stair.flanks) {
+        const { wallActor, lightActor, span, depth, height, gap } = stair.flanks;
+        const wall = await panel(wallActor), light = await panel(lightActor);
+        const lightSize = light.measured.measurement.dimensions;
+        const lightRadius = Math.hypot(lightSize.width, lightSize.depth) / 2;
+        if (lightRadius > gap + depth / 2) throw Error(`WORLD_RAMP_LIGHT_CLEARANCE: ${terrace.id}/${stair.side}`);
+        const flank = { zone: terrace.zone, terrace: terrace.id, center: stair.center, buttresses: [] as Point2[], lights: [] as Point2[] };
+        const count = Math.ceil(span / (depth / 2));
+        for (const side of [-1, 1]) {
+          const across = side * (2 + gap + depth / 2);
+          const at = { x: stair.center.x - inward.y * across, y: stair.center.y + inward.x * across };
+          const foot = pointOnGround(at);
+          objects.push(fittedPanel(wall, foot, Boolean(inward.y), span, panelLength(wall),
+            { depth, height, reverse: side > 0 }));
+          const lightAt = { x: at.x - inward.x * (span / 2 - .35), y: at.y - inward.y * (span / 2 - .35) };
+          objects.push({ kind: "Doodad", catalogId: light.actor.id, variation: light.variation,
+            position: { ...lightAt, z: foot.z + height + .05 }, flags: { HeightAbsolute: "1" } });
+          for (let i = 0; i <= count; i++) {
+            const step = (i / count - .5) * span;
+            const p = { x: at.x + inward.x * step, y: at.y + inward.y * step };
+            if (s.routes.some(route => routeEdgeDistance(p, route) < depth / 2 + .2))
+              throw Error(`WORLD_RAMP_FLANK_BLOCKS_ROAD: ${terrace.id}/${stair.side}`);
+            reserved.push({ ...p, radius: depth / 2 + .1 });
+          }
+          flank.buttresses.push(at);
+          flank.lights.push(lightAt);
+        }
+        rampFlanks.push(flank);
+      }
       if (!stair.treadActor) continue;
       const model = await panel(stair.treadActor);
-      const inward = facilitySides[stair.direction];
       for (let i = 0; i < 5; i++) {
         const along = (i - 2) * 0.72;
         const p = pointOnGround({
@@ -1157,10 +1248,10 @@ export async function structureObjects(
       const depth = edge.depth * (1 + 0.24 * jitter(3));
       const span = (length / pieces) * (1.03 + 0.29 * jitter(4));
       const radius = Math.max(depth, span) / 2;
-      if (
+      if (!edge.gated && (
         s.routes.some((route) => routeEdgeDistance(p, route) < radius + 1) ||
         passages.some((passage) => facilityPassageDistance(passage, p) < radius + 1)
-      )
+      ))
         continue;
       const foot = edge.area
         ? {
@@ -1268,6 +1359,7 @@ export async function structureObjects(
     facilityObjects,
     roomCompositions,
     perimeterObjects,
+    rampFlanks,
     floorJointObjects: [...floorJointObjects].map(([zone, count]) => ({ zone, count })),
   };
 }

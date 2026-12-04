@@ -26,17 +26,51 @@ const event = z.object({
   at: z.tuple([z.number().min(0).max(256), z.number().min(0).max(256)]).optional(),
   links: z.array(z.object({ from: key, to: key, note: z.string().max(120).optional() }).strict()).max(24).optional(),
 }).strict();
+const actorPath = z.object({
+  title: z.string().trim().min(1).max(64),
+  kind: z.enum(["surveyed", "interpretation", "design"]),
+  stops: z.array(z.object({
+    event: z.string().regex(/^[A-Za-z0-9]{1,3}$/),
+    via: z.array(z.tuple([z.number(), z.number()])).max(24).default([]),
+  }).strict()).min(2).max(12),
+}).strict();
 export const triggerSchemeInput = z.object({
   archive: z.string().min(1).max(512), survey: z.string().min(1).max(512).optional(),
   movementAudit: z.string().min(1).max(512).optional(),
   events: z.array(event).min(1).max(12).optional(),
+  actorPath: actorPath.optional(),
 }).strict();
+export const plannedTriggerSchemeInput = z.object({
+  planId: z.string().regex(/^[a-f0-9]{64}$/),
+  actorPath: actorPath.refine(path => path.kind === "design").optional(),
+  survey: z.string().min(1).max(512),
+  events: z.array(event.extend({
+    at: event.shape.at.unwrap(),
+    refs: z.tuple([]).default([]),
+    source: z.tuple([]).default([]),
+    links: z.tuple([]).optional(),
+  })).min(1).max(12).optional(),
+}).strict();
+type SchemeInput = z.output<typeof triggerSchemeInput> | z.output<typeof plannedTriggerSchemeInput>;
+const movementPoint = z.object({ x: z.number().min(0).max(256), y: z.number().min(0).max(256) });
+const slopeTrace = z.object({ profile: z.enum(["infantry", "vehicle", "column"]), passed: z.boolean(),
+  minimumWidth: z.number().nullable(), path: z.array(movementPoint).max(270000) });
 const movementReport = z.object({ archiveSha256: z.string().length(64), journeys: z.array(z.object({
   options: z.array(z.object({ title: z.string().max(300), profiles: z.array(z.object({
     profile: z.string(), passed: z.boolean(), length: z.number().nullable(), minimumWidth: z.number().nullable(),
     path: z.array(z.object({ x:z.number().min(0).max(256), y:z.number().min(0).max(256) })).max(270000),
   })) })),
-})) });
+})), detours: z.array(z.object({ id: z.string().max(64), purpose: z.string().max(300),
+  profiles: z.array(z.object({ profile: z.enum(["infantry", "vehicle", "column"]), passed: z.boolean(), shortcutBlocked: z.boolean(),
+    detourLength: z.number().nullable(),
+    detourPath: z.array(z.object({ x: z.number().min(0).max(256), y: z.number().min(0).max(256) })).max(270000),
+  })).max(3),
+})).max(12).default([]), terraceAccess: z.array(z.object({
+  id: z.string().max(64), site: z.string().max(64), passed: z.boolean(),
+  ramps: z.array(z.object({ side: z.enum(["north", "east", "south", "west"]), native: z.boolean(),
+    rise: z.number(), profiles: z.array(slopeTrace).max(3) })).max(6),
+  upperConnections: z.array(slopeTrace).max(15),
+})).max(128).default([]) });
 const sha = async (archive: string) => {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(archive)) hash.update(chunk);
@@ -65,24 +99,34 @@ async function terrainFromArchive(name: string, read: (entry: string) => Promise
     ...(water && { waterCells: water.map(row => row.map(wet => wet === 1 ? 1 as const : 0 as const)) }) };
 }
 
-export async function renderTriggerScheme(workspace: Workspace, input: z.output<typeof triggerSchemeInput>) {
-  const archive = workspace.resolveUserPath(input.archive);
+export async function renderTriggerScheme(workspace: Workspace, input: SchemeInput) {
+  const planned = "planId" in input;
+  const archive = "archive" in input ? workspace.resolveUserPath(input.archive) : undefined;
   const [inventory, archiveSha256, verifiedSurvey] = await Promise.all([
-    inspectArchive(archive), sha(archive), (async () => {
+    archive ? inspectArchive(archive) : undefined, archive ? sha(archive) : undefined, (async () => {
       if (!input.survey) return;
       const file = workspace.resolveUserPath(input.survey);
       if ((await fs.stat(file)).size > 8 * 1024 * 1024) throw Error("WORLD_TACTICAL_SURVEY_TOO_LARGE");
       return parseTacticalSurvey(await fs.readFile(file));
     })(),
   ]);
-  if (verifiedSurvey && verifiedSurvey.source.sha256 !== archiveSha256) throw Error("WORLD_TRIGGER_SURVEY_ARCHIVE_MISMATCH");
+  if (planned) {
+    const planFile = workspace.resolveUserPath(".sc2mcp-output/world/" + input.planId + "/plan.json");
+    if (verifiedSurvey?.source.planId !== input.planId || await sha(planFile) !== input.planId)
+      throw Error("WORLD_TRIGGER_SURVEY_PLAN_MISMATCH");
+  } else if (verifiedSurvey && verifiedSurvey.source.sha256 !== archiveSha256) {
+    throw Error("WORLD_TRIGGER_SURVEY_ARCHIVE_MISMATCH");
+  }
   const read = async (name: string) => {
-    const found = inventory.entries.find(f => f.name.toLowerCase() === name.toLowerCase() && !f.locale);
-    return found ? readArchiveEntry(archive, found.name) : undefined;
+    const found = inventory?.entries.find(f => f.name.toLowerCase() === name.toLowerCase() && !f.locale);
+    return found && archive ? readArchiveEntry(archive, found.name) : undefined;
   };
-  const [objects, regions, galaxy, survey, pathing] = await Promise.all([read("Objects"), read("Regions"), read("MapScript.galaxy"),
-    verifiedSurvey ?? terrainFromArchive(path.basename(archive, path.extname(archive)), read), verifiedSurvey && read("CellAttribute_Pnp")]);
-  if (await sha(archive) !== archiveSha256) throw Error("WORLD_TRIGGER_ARCHIVE_CHANGED");
+  const [objects, regions, galaxy, survey, pathing] = await Promise.all([
+    read("Objects"), read("Regions"), read("MapScript.galaxy"), verifiedSurvey ?? (archive && terrainFromArchive(path.basename(archive, path.extname(archive)), read)),
+    verifiedSurvey && read("CellAttribute_Pnp"),
+  ]);
+  if (!survey) throw Error("WORLD_TRIGGER_SURVEY_REQUIRED");
+  if (archive && await sha(archive) !== archiveSha256) throw Error("WORLD_TRIGGER_ARCHIVE_CHANGED");
   const script = galaxy?.toString("utf8") ?? "";
   const placements = objects ? new PlacementDocument(objects.toString("utf8")).list({ cameraValues: true }) : [];
   const index = spatialTriggerIndex(script, regions?.toString("utf8") ?? "", placements);
@@ -117,8 +161,18 @@ export async function renderTriggerScheme(workspace: Workspace, input: z.output<
   }
   events = events.map(e => ({ ...e, presentation: eventPresentation(e) }));
   const designOnly = events.length > 0 && events.every(e => !e.source.length);
-  const sheet: TriggerSheetInput = { survey, index, subtitle: designOnly ? "Проектные сцены · расположение по брифу" : "Точки · области · камеры · события",
-    events, evidenceNote: designOnly ? "Проектные события. В исходнике карты нет подтверждения этих сцен." : events.length ? "Проверены прямые ссылки в архиве. Проектные и динамические связи учитываются отдельно." :
+  const actorRoute = input.actorPath && {
+    title: input.actorPath.title, kind: input.actorPath.kind,
+    points: input.actorPath.stops.flatMap(stop => {
+      const event = events.find(event => event.id === stop.event);
+      const target = event?.at ?? index.anchors.find(anchor => anchor.at && event?.refs.includes(anchor.key))?.at;
+      if (!target || stop.via.some(([x, y]) => x < 0 || y < 0 || x > survey.width || y > survey.height))
+        throw Error("WORLD_TRIGGER_ACTOR_PATH_STOP: " + stop.event);
+      return [...stop.via, target];
+    }),
+  };
+  const sheet: TriggerSheetInput = { survey, index, subtitle: planned || designOnly ? "Проектные сцены · расположение по брифу" : "Точки · области · камеры · события",
+    events, actorRoute, evidenceNote: planned ? "Стадия планировки. Сцены показаны по брифу, архив карты ещё не собран." : designOnly ? "Проектные события. В исходнике карты нет подтверждения этих сцен." : events.length ? "Проверены прямые ссылки в архиве. Проектные и динамические связи учитываются отдельно." :
       "В архиве отсутствуют прямые координатные ссылки в MapScript.galaxy." };
   const [image, panels, combined] = await Promise.all([renderTriggerSpatialSheet(sheet), renderSpatialInventoryPanels(sheet),
     renderSpatialInventoryPanels(sheet, "combined")]);
@@ -130,7 +184,7 @@ export async function renderTriggerScheme(workspace: Workspace, input: z.output<
     scenes: path.join(run, "Scene-Catalog.html"), ...(verifiedSurvey ? { field: path.join(run, "Movement.png") } : {}) };
   const evidence = verifiedSurvey && fieldArchiveEvidence(placements, survey.width, survey.height, pathing);
   let audit;
-  if(input.movementAudit){
+  if("movementAudit" in input && input.movementAudit){
     const auditFile=workspace.resolveUserPath(input.movementAudit);
     if((await fs.stat(auditFile)).size>16*1024*1024) throw Error("WORLD_MOVEMENT_AUDIT_TOO_LARGE");
     audit=movementReport.parse(JSON.parse(await fs.readFile(auditFile,"utf8")));
@@ -141,6 +195,18 @@ export async function renderTriggerScheme(workspace: Workspace, input: z.output<
     const p=option.profiles.find(p=>p.passed && p.path.length);
     return p?[{title:option.title,kind:"measured" as const,points:p.path.map(at=>[at.x,at.y] as [number,number])}]:[];
   });
+  const detours = audit?.detours ?? [];
+  const detourTraces = detours.flatMap(detour => {
+    const path = detour.profiles.find(profile => profile.passed)?.detourPath;
+    return path?.length ? [{ title: detour.id, kind: "alternative" as const,
+      points: path.map(({ x, y }) => [x, y] as [number, number]) }] : [];
+  });
+  const terraces = audit?.terraceAccess ?? [];
+  const terraceTraces = terraces.flatMap(terrace => [...terrace.ramps.map(ramp =>
+    ramp.profiles.find(profile => profile.passed)), terrace.upperConnections.find(connection => connection.passed)]
+    .flatMap(trace => trace ? [{ title: terrace.id, kind: "alternative" as const,
+      points: trace.path.map(({ x, y }) => [x, y] as [number, number]) }] : []));
+  const sideName = { north: "север", south: "юг", east: "восток", west: "запад" };
   await Promise.all([
     fs.writeFile(paths.preview, image),
     fs.writeFile(paths.inventory, await combineSpatialInventoryPanels([panels])),
@@ -148,18 +214,26 @@ export async function renderTriggerScheme(workspace: Workspace, input: z.output<
     fs.writeFile(paths.scenes, spatialInventoryHtml([sheet])),
     ...(paths.field && verifiedSurvey && evidence ? [
       renderMissionFieldSheet({ survey: verifiedSurvey, evidence, subtitle: "Подъёмы, размещение и ограничения движения",
-        traces: [...Object.entries(verifiedSurvey.roads).map(([title, points]) => ({ title, points, kind: "traced" as const })), ...auditedTraces],
+        traces: [...Object.entries(verifiedSurvey.roads).map(([title, points]) => ({ title, points, kind: "traced" as const })),
+          ...auditedTraces, ...detourTraces, ...terraceTraces],
         annotations: [], cards: [...options.slice(0,6).map(option=>({ title:option.title,body:option.profiles.map(p=>
-          p.profile+" · "+(p.passed ? `${p.length} кл., минимум ${p.minimumWidth} кл.` : "проход не найден")).join(" / ")})),{ title: "Проезды и ограничения",
+          p.profile+" · "+(p.passed ? `${p.length} кл., минимум ${p.minimumWidth} кл.` : "проход не найден")).join(" / ")})),
+          ...detours.map(detour => ({ title: "Обход препятствия", body: detour.purpose + " " + detour.profiles.map(p =>
+            ({ infantry: "Пехота", vehicle: "Техника", column: "Колонна" }[p.profile]) + " · " +
+            (p.passed ? `${p.detourLength} кл. в обход` : p.shortcutBlocked ? "обход не найден" : "зона проходима")).join(" / ") })),
+          ...terraces.map(terrace => ({ title: "Доступ к верхней площадке",
+            body: terrace.ramps.map(ramp => `${sideName[ramp.side]} · подъём ${ramp.rise} · ${ramp.profiles
+              .map(p => p.passed ? `${p.minimumWidth} кл.` : "закрыто").join(" / ")}`).join("\n") })),
+          { title: "Проезды и ограничения",
           body: `Осей ${Object.keys(verifiedSurvey.roads).length}. Рамп ${verifiedSurvey.ramps?.length ?? 0}. ` +
             (evidence.paintedCount === null ? "Маска запретов недоступна." : `Закрытых клеток в маске Pnp: ${evidence.paintedCount}.`) +
             " Оси взяты из схемы местности. Проход юнитов в игре требует отдельной проверки." }] })
         .then(bytes => fs.writeFile(paths.field!, bytes)),
     ] : []),
-    fs.writeFile(paths.data, JSON.stringify({ archiveSha256, archive: input.archive,
+    fs.writeFile(paths.data, JSON.stringify({ ...(planned ? { planId: input.planId } : { archiveSha256, archive: input.archive }),
       ...(script ? { scriptSha256: createHash("sha256").update(script).digest("hex") } : {}),
-      index, events, inventory: spatialInventory(sheet), ...(evidence ? { movement: evidence } : {}), ...(audit ? {movementAudit:audit} : {}),
-      scope: "Literal Galaxy IDs and reviewed annotations. Dynamic references are outside the index." }, null, 2)),
+      index, events, ...(input.actorPath && { actorPath: input.actorPath, actorRoute }), inventory: spatialInventory(sheet), ...(evidence ? { movement: evidence } : {}), ...(audit ? {movementAudit:audit} : {}),
+      scope: planned ? "Design-only events and planned geometry." : "Literal Galaxy IDs and reviewed annotations. Dynamic references are outside the index." }, null, 2)),
   ]);
   const rel = (file: string) => path.relative(workspace.root, file).replaceAll("\\", "/");
   return { preview: rel(paths.preview), data: rel(paths.data), inventory: rel(paths.inventory), anchors: rel(paths.anchors),

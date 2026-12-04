@@ -11,7 +11,7 @@ import { resolvePortCells } from "./portCells.js";
 import { validatePortFrontages } from "./portFrontages.js";
 import { validatePortDistrictAccess } from "./portDistricts.js";
 import { planPortShorePassages } from "./portShorePassages.js";
-import { validatePortSurfaceWorks } from "./portSurfaceWorks.js";
+import { validatePortSurfaceWorks, valhallaFloorObjectsSchema } from "./portSurfaceWorks.js";
 import { dependencySchema } from "../document/schemas.js";
 import { valueNoise } from "../terrain/geometry.js";
 import { campaignPool, campaignPoolShape } from "./campaignPools.js";
@@ -88,8 +88,11 @@ const edgeRun = z
     depth: z.number().min(0.5).max(10),
     roughness: z.number().min(0).max(1).optional(),
     ledge: z.number().int().min(-16).max(16).optional(),
+    blocking: z.literal(true).optional(),
+    gateClearance: z.number().min(0.5).max(5).optional(),
   })
-  .strict();
+  .strict().refine(run => run.gateClearance === undefined || (run.blocking && !run.ledge),
+    "Gates require a blocking wall on the existing terrain");
 const zoneSpec = z
   .object({
     id,
@@ -153,12 +156,22 @@ const zoneSpec = z
                 center: mapPoint,
                 radius: z.number().min(4).max(24),
                 actors: z.array(id).min(1).max(32).optional(),
+                count: z.number().int().min(2).max(80).optional(),
                 material: id.optional(),
                 paint: z.literal(true).optional(),
+                deck: z.object({
+                  length: z.number().min(8).max(56),
+                  width: z.number().min(5).max(28),
+                  trim: id,
+                  focalActors: z.array(id).min(1).max(6),
+                }).strict().optional(),
                 facing: z.number().min(-360).max(360).optional(),
               })
               .strict()
-              .refine(pocket => !pocket.paint || pocket.material, "Painted pockets require a material"),
+              .refine(pocket => !pocket.paint || pocket.material, "Painted pockets require a material")
+              .refine(pocket => !pocket.count || pocket.actors, "Dressed pockets require an actor palette")
+              .refine(pocket => !pocket.deck || pocket.count && pocket.paint && pocket.facing !== undefined,
+                "A work deck requires a bearing, material and dressing"),
           )
           .min(1)
           .max(12),
@@ -218,6 +231,11 @@ const edge = z
       .max(10)
       .optional(),
     waypoints: z.array(mapPoint).max(8).optional(),
+    pavement: z.object({
+      floor: id,
+      trim: id,
+      shoulder: z.number().min(.5).max(5),
+    }).strict().optional(),
     markings: z.array(z.object({
       variation: z.number().int().min(0).max(127),
       material: id,
@@ -258,6 +276,24 @@ export const worldSpec = z
     width: worldSize,
     height: worldSize,
     architecture: missionArchitectureSchema.optional(),
+    siteContours: z.array(z.object({
+      id, zone: id, purpose: z.string().trim().min(1).max(170),
+      points: z.array(mapPoint).min(3).max(32),
+      cliffLevel: z.union([z.literal(2), z.literal(3)]).optional(),
+      cliff: id.optional(),
+      joins: z.array(id).max(4).optional(),
+      material: id,
+      edgeBlend: z.number().min(0).max(4).default(1.5),
+      strength: z.number().gt(0).max(1).optional(),
+      grade: z.object({ offset: z.number().min(-2).max(3), feather: z.number().min(2).max(12) }).strict().optional(),
+    }).strict().refine(contour => !contour.cliff || contour.cliffLevel !== undefined,
+      "A cliff type requires a tier")).min(1).max(80).optional(),
+    valhallaFloorObjects: valhallaFloorObjectsSchema.optional(),
+    reliefDressing: z.object({
+      large: z.array(id).min(1).max(8),
+      small: z.array(id).min(1).max(8),
+      limit: z.number().int().min(20).max(1000),
+    }).strict().optional(),
     fortifiedBases: z.boolean().optional(),
     fortifiedAccess: fortifiedAccessSchema.optional(),
     landscape: z.enum(["campaign", "custom"]).optional(),

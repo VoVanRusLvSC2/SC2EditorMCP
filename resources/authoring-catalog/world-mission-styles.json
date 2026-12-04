@@ -6766,29 +6766,34 @@
       "roles": [
         {
           "role": "landmark",
-          "label": "Крупная скала",
+          "label": "Outcrop or foundry equipment",
           "actors": [
+            "SpiresLarge",
             "RockLarge",
-            "FanVentCliff",
-            "SpacePlatformCliffDoor"
+            "ValhallaGenerator",
+            "SpacePlatformFan"
           ]
         },
         {
           "role": "support",
-          "label": "Каменная россыпь",
+          "label": "Scree or utility connections",
           "actors": [
+            "Spires",
             "Rock",
             "RockSmall",
-            "RockArch"
+            "PipesSmallLong",
+            "PipesShort"
           ]
         },
         {
           "role": "detail",
-          "label": "Акцент открытой поверхности",
+          "label": "Foundry detail",
           "actors": [
-            "RockGiant",
-            "RockTower",
-            "RockWaterfall"
+            "ValhallaCabinet",
+            "BraxisAlphaBarrels",
+            "MarSaraGroundProps",
+            "Crate",
+            "PortZionTires"
           ]
         }
       ],

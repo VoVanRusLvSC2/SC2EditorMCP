@@ -28,6 +28,10 @@ const svg = (w: number, h: number, body: string) =>
 const xy = (p: Point) => p.map((n) => Number(n.toFixed(1))).join(", ");
 
 export function briefingDirections(survey: Survey) {
+  if (survey.directions?.length) return survey.directions.map(direction => ({
+    id: direction.id, name: direction.title,
+    why: direction.reason, points: direction.points, axes: [],
+  }));
   const roads = Object.entries(survey.roads).filter(([, p]) =>
     p.some((q) => distance(p[0], q) > 0.01),
   );
@@ -120,7 +124,70 @@ export function briefingDirections(survey: Survey) {
   return result;
 }
 
+const focusColors = { approach: "#79dbf6", advance: "#ffcb81", service: "#c5a6fa" };
+const stopColors = { approach: focusColors.approach, base: "#91e1b4", assault: focusColors.advance, exit: "#f6e1ab" };
+
+function renderFocusedConcept(focus: NonNullable<Survey["firstLook"]>, survey: Survey, chart: Buffer, frame: Frame) {
+  const x = (n: number) => frame.left + n / survey.width * frame.w;
+  const y = (n: number) => frame.top + (1 - n / survey.height) * frame.h;
+  const project = ([a, b]: Point) => [x(a), y(b)].join(",");
+  const footprints = focus.stops.flatMap(({ kind, outline }) => outline
+    ? [`<polygon points="${outline.map(project).join(" ")}" fill="${stopColors[kind]}"
+        fill-opacity=".08" stroke="#12201b" stroke-width="5" stroke-linejoin="round"/>
+        <polygon points="${outline.map(project).join(" ")}" fill="none" stroke="${stopColors[kind]}"
+        stroke-opacity=".85" stroke-width="1.8" stroke-linejoin="round"/>`] : []).join("");
+  const paths = [...focus.routes].sort((a,b) => Number(b.kind === "service") - Number(a.kind === "service")).map(route => {
+    const color = focusColors[route.kind];
+    const coordinates = route.points.map(project).join(" ");
+    const dash = route.kind === "service" || route.uncertain ? ' stroke-dasharray="14 8"' : "";
+    const width = route.kind === "advance" ? 6 : 4;
+    return '<polyline points="' + coordinates + '" fill="none" stroke="#091411" stroke-width="' + (width+5) +
+      '" stroke-linecap="round" stroke-linejoin="round"/><polyline points="' + coordinates + '" fill="none" stroke="' +
+      color + '" stroke-width="' + width + '" stroke-linecap="round" stroke-linejoin="round"' + dash + '/>';
+  }).join("");
+  const sideX = 1082;
+  let row = 247, assault = 0, approach = 0;
+  let list = text("ПОРЯДОК ОПЕРАЦИИ", sideX, 218, 16, "#9cd5bf", true);
+  const markers = focus.stops.map(stop => {
+    const color = stopColors[stop.kind];
+    const id = stop.kind === "assault" ? String(++assault) : stop.kind === "base" ? "Б" :
+      stop.kind === "exit" ? "Э" : "А" + (++approach);
+    const at = project(stop.at), square = stop.kind !== "assault";
+    const badge = square ? '<rect x="-18" y="-18" width="36" height="36" rx="5"' : '<circle r="19"';
+    const stamp = badge + ' fill="#101e1c" stroke="' + color + '" stroke-width="2.7"/>' +
+      '<text y="7" text-anchor="middle" fill="#ffffff" font-size="21" font-weight="700">' + id + '</text>';
+    list += '<g transform="translate(' + (sideX+18) + ' ' + row + ')">' + stamp + '</g>';
+    const lines = wrap(stop.title, 28);
+    list += lines.map((name,i) => text(name, sideX+50, row+5+i*22, 20, ink, true)).join("");
+    row += lines.length > 1 ? 55 : 45;
+    return '<g transform="translate(' + at.replace(",", " ") + ')">' + stamp + '</g>';
+  }).join("");
+  const keyRows = [
+    ["approach", "Подход к началу операции"],
+    ["advance", focus.routes.some(route => route.kind === "advance" && route.uncertain) ? "Маршрут восстановлен по точкам" : "Основной маршрут"],
+    ...(focus.routes.some(route => route.kind === "service") ? [["service", "Служебный путь"]] : []),
+  ] as const;
+  row += 20;
+  for (const [kind,label] of keyRows) {
+    const color = focusColors[kind as keyof typeof focusColors];
+    list += '<path d="M' + sideX + ' ' + (row-5) + 'h26" stroke="' + color + '" stroke-width="4"/>' +
+      text(label, sideX+36, row, 17, color);
+    row += 32;
+  }
+  if (focus.serviceNote) {
+    const noteLines = wrap(focus.serviceNote, 34);
+    list += noteLines.map((line,i) => text(line, sideX, row+12+i*24, 17)).join("");
+    row += 24 * noteLines.length + 18;
+  }
+  if (survey.playable) {
+    list += '<path d="M' + sideX + ' ' + (row-5) + 'h26" stroke="#94c9b0" stroke-width="2" stroke-dasharray="6 5"/>' +
+      text("Граница игровой зоны", sideX+36, row, 17, "#b0d7c3");
+  }
+  return sharp(chart).composite([{ input: svg(1512, 1196, footprints + paths + markers + list), top: 0, left: 0 }]).png().toBuffer();
+}
+
 export async function renderMissionConcept(survey: Survey, chart: Buffer, frame: Frame) {
+  if (survey.firstLook) return renderFocusedConcept(survey.firstLook, survey, chart, frame);
   const lines = briefingDirections(survey);
   const x = (n: number) => frame.left + (n / survey.width) * frame.w;
   const y = (n: number) => frame.top + (1 - n / survey.height) * frame.h;

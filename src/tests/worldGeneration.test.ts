@@ -972,6 +972,7 @@ test("a facility closes its perimeter around route openings and can face walls b
   assert.throws(() => structureLayout(blocked, planWorld(blocked)), /FACILITY_BLOCKS_WORLD_ROUTE/);
 });
 test("facility terraces build a native rise and reserve stair lanes through the cliff rim", async () => {
+  const { auditMissionArchitecture } = await import("../modules/world/missionArchitectureAudit.js");
   const mission = resolveWorldSpec({
     ...spec,
     width: 96,
@@ -1000,6 +1001,7 @@ test("facility terraces build a native rise and reserve stair lanes through the 
               id: "Deck",
               min: { x: 54, y: 56 },
               max: { x: 74, y: 70 },
+              accessProfiles: ["infantry", "vehicle"],
               stairs: [{ side: "south", at: 65 }],
             },
           ],
@@ -1009,6 +1011,8 @@ test("facility terraces build a native rise and reserve stair lanes through the 
     starts: ["Entry"],
     objective: "Lab",
     connections: [{ from: "Entry", to: "Lab", kind: "road" }],
+    architecture: { goal: "Reach the lab", phases: [{ id: "Entry", front: "Lab", goal: "Reach the lab", changes: [] }],
+      sites: {}, variation: { fixed: ["Lab"], variable: [] } },
   });
   const tiles = [
     {
@@ -1028,6 +1032,13 @@ test("facility terraces build a native rise and reserve stair lanes through the 
   const pathing = worldPathing(mission, structures);
   assert.equal(pathing[4 + 56 * 96 + 65], 0);
   assert.equal(pathing[4 + 56 * 96 + 59], 255);
+  terrain.sources.set("CellAttribute_Pnp", pathing);
+  const access = auditMissionArchitecture(mission, layout.architecture!, terrain, [], [], undefined, [], structures.facility.terraces);
+  assert.ok(access.terraceAccess[0].passed);
+  assert.equal(access.terraceAccess[0].ramps[0].rise, 2);
+  const blocked = auditMissionArchitecture(mission, layout.architecture!, terrain, [{ x: 65, y: 54, radius: 2 }],
+    [], undefined, [], structures.facility.terraces);
+  assert.equal(blocked.terraceAccess[0].passed, false);
   const offGrid = structuredClone(mission);
   offGrid.zones[1].facility!.terraces[0].stairs[0].at = 64;
   assert.throws(() => structureLayout(offGrid, planWorld(offGrid)), /FACILITY_STAIR_GRID/);

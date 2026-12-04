@@ -11,6 +11,7 @@ const campaignFog: Readonly<Record<string, TerrainDepthFog>> = {
   Tarsonis: { color: [255, 52, 87, 105], density: .09, falloff: .12, startHeight: -4 },
   Agria: { color: [255, 22, 43, 47], density: .06, falloff: .17, startHeight: -.9 },
   BelShir: { color: [255, 22, 33, 61], density: .07, falloff: .15, startHeight: 0 },
+  Valhalla: { color: [255, 35, 115, 168], density: .07, falloff: .30, startHeight: -.9 },
   PortZion: { color: [255, 115, 191, 38], density: .08, falloff: .25, startHeight: -4 },
   // The regional surface sits lower than the stock volcanic mesas.
   Redstone: { color: [255, 170, 21, 0], density: .044, falloff: .22, startHeight: -1.05 },
@@ -55,6 +56,8 @@ export function regionalLighting(spec: WorldSpec): Preset | Binding | undefined 
   if (spec.mode !== "mission" || spec.landscape !== "campaign" ||
       spec.stages || spec.sharedPalette) return;
   const theme = spec.zones[0].tileSet;
+  if (theme === "Valhalla" && spec.zones.every(zone => zone.tileSet === theme))
+    return { op: "lighting.assign", id: theme };
   if (theme === "Tarsonis" && spec.districtDrainage) return {
     op: "lighting.preset", id: "FreightDistrictDaylight", parent: "Tarsonis",
     ambientColor: [.450980, .427451, .388235], colorize: true, exposure: 1.5, whitePoint: 1.85,

@@ -4,7 +4,7 @@ import { portCellGrade, portCellPaint } from "./portCells.js";
 import { portFrontagePaint } from "./portFrontages.js";
 import { portDistrictGrader, portDistrictPaint } from "./portDistricts.js";
 import { portShorePassagePaint } from "./portShorePassages.js";
-import { placePortSurfaceWorks, portSurfaceAprons } from "./portSurfaceWorks.js";
+import { placePortSurfaceWorks, placeValhallaFloorObjects, portSurfaceAprons } from "./portSurfaceWorks.js";
 import { finishPortArrivalMaterials } from "./portArrivalMaterials.js";
 import { placePortGarrisons } from "./portGarrisons.js";
 import { freightPlanClearance } from "./freightArchitecture.js";
@@ -516,8 +516,19 @@ export function compileWorldSurface(
       parameters: { level: 2, cliffSet },
     });
   }
+  for (const contour of structures.contours) {
+    if (!sets[contour.bank].textures.includes(contour.material))
+      throw Error("WORLD_SITE_CONTOUR_MATERIAL_UNAVAILABLE: " + contour.id + "/" + contour.material);
+    if (contour.cliffLevel === undefined) continue;
+    const cliffSet = contour.cliff ? mainSet.cliffs.indexOf(contour.cliff)
+      : campaign?.zones.find(zone => zone.id === contour.zone)?.cliffSet ?? 0;
+    if (cliffSet < 0) throw Error("WORLD_SITE_CONTOUR_CLIFF_UNAVAILABLE: " + contour.id);
+    editNativeGeometry(state, { op: "cliff.paint", area: contour.area,
+      parameters: { level: contour.cliffLevel, cliffSet } });
+  }
   const terraces = structures.facility.terraces.map((t) => {
-    const cliffSet = campaign?.zones.find((zone) => zone.id === t.zone)?.cliffSet ?? -1;
+    const cliffSet = t.cliff ? mainSet.cliffs.indexOf(t.cliff)
+      : campaign?.zones.find((zone) => zone.id === t.zone)?.cliffSet ?? -1;
     if (cliffSet < 0) throw Error("WORLD_FACILITY_CLIFF_SET_UNAVAILABLE: " + t.id);
     editNativeGeometry(state, {
       op: "cliff.paint",
@@ -814,6 +825,13 @@ export function compileWorldSurface(
   if (jungleWaterworks) gradeJungleWaterworks(state, jungleWaterworks);
   const jungleExpedition = planJungleExpedition(spec, plan, state, structures, jungleSites,
     point => waterworksClearance(jungleWaterworks, point));
+  const contourGrades: TerrainOperation[] = structures.contours.flatMap(({ area, grade }) => grade ? [{
+    op: grade.offset < 0 ? "height.lower" : "height.raise",
+    area,
+    amount: Math.abs(grade.offset),
+    edgeBlend: grade.feather,
+  }] : []);
+  if (contourGrades.length) applyOperations(state, contourGrades);
   let transitionTexels = 0;
   let regionalGroundTexels = 0;
   const volcanicStone = volcanic ? sets[0].textures.indexOf("RedstoneRock") : -1;
@@ -912,14 +930,13 @@ export function compileWorldSurface(
         (terrace) => sameSurface(terrace.zone) && areaDistance(terrace.area, cell) >= 0,
       )?.slot;
       let groundDist = -Infinity;
-      const ground = facilityGrounds.find((g) => sameSurface(g.zone));
-      const localGround = facilityGrounds.reduce((closest, g) => {
+      const localGround = facilityGrounds.reduce<(typeof facilityGrounds)[number] | undefined>((closest, g) => {
         if (!sameSurface(g.zone)) return closest;
         const d = areaDistance(g.area, cell);
-        if (d <= groundDist) return closest;
+        if (d <= groundDist || (g.exteriorReach !== undefined && d < -g.exteriorReach - 1)) return closest;
         groundDist = d;
         return g;
-      }, ground);
+      }, undefined);
       const hardGround = localGround?.floorJoints && groundDist >= 0;
       const localSpaces = facilitySpaces.filter(
         (f) => sameSurface(f.space.zone) && facilitySpaceDistance(f.space, cell) >= -1,
@@ -1198,15 +1215,33 @@ export function compileWorldSurface(
           } else if (terraceSlot !== undefined) {
             index = terraceSlot;
           } else if (localGround) {
+            if (localGround.surfaceOutline && roadEdge > 0) {
+              const weathering = valueNoise(px / 3.2, py / 3.2, zone.terrainSeed) - .5;
+              const edge = areaDistance(localGround.surfaceOutline, point) + 1.8 * weathering;
+              fillNaturalWeights(weights, roles, px, py, roadEdge, zone.terrainSeed);
+              neighborWeights.fill(0);
+              neighborWeights[localGround.floorSlot] = Math.round(15 * smoothstep((edge + .3) / 2.8));
+              neighborWeights[localGround.trimSlot] += 15 - neighborWeights[localGround.floorSlot];
+              blendTerrainWeights(weights, neighborWeights, smoothstep((edge + 1.7) / 2.35));
+              writeWeights(x * 8 + dx, y * 8 + dy, totals);
+              continue;
+            }
             const yardEdge = areaDistance(localGround.area, point);
-            index =
-              roadEdge <= 0
-                ? roles.road
-                : yardEdge < 0
-                  ? localGround.exteriorSlot
-                  : yardEdge < 0.95
-                    ? localGround.trimSlot
-                    : localGround.floorSlot;
+            if (roadEdge <= 0) index = roles.road;
+            else if (yardEdge >= 0) index = yardEdge < .95 ? localGround.trimSlot : localGround.floorSlot;
+            else if (localGround.exteriorReach === undefined) index = localGround.exteriorSlot;
+            else {
+              [index, next, mix] = groundScatter(roles, px, py, zone.terrainSeed);
+              const edge = smoothstep((yardEdge + localGround.exteriorReach) / 1.5);
+              const baseWeight = Math.round((15 - mix) * (1 - edge));
+              const scatterWeight = Math.round(mix * (1 - edge));
+              weights.fill(0);
+              weights[index] = baseWeight;
+              weights[next] += scatterWeight;
+              weights[localGround.exteriorSlot] += 15 - baseWeight - scatterWeight;
+              writeWeights(x * 8 + dx, y * 8 + dy, totals);
+              continue;
+            }
           } else if ((roles.featheredForest || (groundField && !onPad)) &&
                      roles.base !== undefined && !facilitySpace) {
             fillForestWeights(
@@ -1336,7 +1371,7 @@ export function compileWorldSurface(
       for (const layer of textureBanks[zone.bank].layers) layer.maskWeight += totals[layer.slot];
     }
   const pocketPaint = plan.zones.flatMap(zone => zone.composition?.pockets.flatMap(
-    ({ center, radius, material, paint }): TerrainOperation[] => paint && material ? [{
+    ({ center, radius, material, paint, deck }): TerrainOperation[] => !deck && paint && material ? [{
       op: "texture.blend",
       area: { type: "circle", center, radius },
       texture: material,
@@ -1344,6 +1379,31 @@ export function compileWorldSurface(
       edgeBlend: Math.min(2, radius / 3),
     }] : [],
   ) ?? []);
+  const finishedPassages = plan.routes.filter(route => route.kind === "passage" && route.pavement);
+  for (const route of [...paintedRoutes, ...finishedPassages]) {
+    const finish = route.pavement;
+    if (!finish) continue;
+    const bank = plan.zones.find(zone => zone.id === route.from)!.bank;
+    if (![finish.floor, finish.trim].every(id => sets[bank].textures.includes(id)))
+      throw Error("WORLD_PAVED_ROUTE_MATERIAL: " + route.from + "/" + route.to);
+    const corridor = { type: "corridor" as const, points: route.points };
+    pocketPaint.push(
+      { op: "texture.blend", area: { ...corridor, width: route.width + 2 * finish.shoulder },
+        texture: finish.trim, strength: .8, edgeBlend: 1.15 },
+      { op: "texture.blend", area: { ...corridor, width: route.width + finish.shoulder },
+        texture: finish.floor, strength: .95, edgeBlend: .8 },
+    );
+  }
+  for (const contour of structures.contours)
+    pocketPaint.push({ op: "texture.blend", area: contour.area, texture: contour.material,
+      strength: contour.strength ?? .96, edgeBlend: contour.edgeBlend });
+  for (const deck of structures.workDecks) {
+    const texture = sets[deck.bank].textures;
+    if (!texture.includes(deck.material) || !texture.includes(deck.trim))
+      throw Error("WORLD_WORK_DECK_MATERIAL: " + deck.zone);
+    pocketPaint.push({ op: "texture.blend", area: deck.area, texture: deck.trim, strength: .88, edgeBlend: 1.1 },
+      { op: "texture.blend", area: deck.floor, texture: deck.material, strength: .93, edgeBlend: .8 });
+  }
   if (plan.portCells) pocketPaint.push(...portCellPaint(spec, plan.portCells, plan.routes));
   pocketPaint.push(...portPaint(spec, plan, state));
   if (spec.portLandscape?.districts) pocketPaint.push(...portDistrictPaint(spec.portLandscape.districts));
@@ -1466,6 +1526,7 @@ export function compileWorldSurface(
     ]);
   }
   const portSurfaceWorks = placePortSurfaceWorks(spec, state, basinWaterAreas);
+  const valhallaFloorObjects = placeValhallaFloorObjects(spec, state, plan.routes);
   const portUnits = spec.portLandscape?.arrivalTilesOnly ? placePortGarrisons(spec, plan, state) : undefined;
   if (portUnits) finishPortArrivalMaterials(state, plan, portUnits);
   if (defense || structures.pools.length || pocketPaint.length || ruralWoodland.length || uniformPortDecks.length || portUnits) {
@@ -1497,7 +1558,7 @@ export function compileWorldSurface(
     textureBanks.flatMap(({ layers }) => layers.filter((l) => l.maskWeight > 0).map((l) => l.id)),
   );
   return {
-    files, portSurfaceWorks, portUnits, defense, signalTerraces, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, redstoneTalus, redstoneWaysides, redstoneCliffFinish,
+    files, portSurfaceWorks, valhallaFloorObjects, portUnits, defense, signalTerraces, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, redstoneTalus, redstoneWaysides, redstoneCliffFinish,
     regionalHills: regionalHills?.features,
     reliefSelection: regionalHills?.selection,
     objectivePad: regionalHills ? objectivePad : undefined,

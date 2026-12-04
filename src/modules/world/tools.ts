@@ -42,7 +42,7 @@ export function registerWorldTools(
     inputSchema:materialQuery,
   }, a => response(materialCatalog(a)));
   server.registerTool("world.compare_plans", {
-    description: "Compare two archived maps and their matching architecture surveys. Renders a mission overview, district layout, material pairs and force concentrations, a technical atlas, spatial trigger bindings and a portable HTML and JSON report. Reference is always left. Reviewed events are optional.",
+    description: "Compare an archived reference and its architecture survey against either an archived map or a saved world plan and its world.skeleton survey. Renders a mission overview, district layout, material pairs and force concentrations, a technical atlas, spatial trigger bindings and a portable HTML and JSON report. Reference is always left. Reviewed events and an actorPath with ordered event IDs are optional.",
     inputSchema: comparePlansInput,
   }, a => response(world.comparePlans(a)));
   server.registerTool("world.route_current", {
@@ -128,10 +128,11 @@ export function registerWorldTools(
     "world.build",
     {
       description:
-        "Build a packed candidate from the exact resolved world plan with a 256px minimap. A spec.architecture brief adds concept and detail sheets and validates required movement profiles. Use minimap=native for original Editor minimap pixels, or terrain for a terrain overview without opening the Editor.",
-      inputSchema: z.object({ planId: hash, minimap: z.enum(["terrain", "native"]).default("terrain") }).strict(),
+        "Build a packed candidate from the exact resolved world plan. scope=landscape writes scenery. scope=layout also writes the forces fitted by the architecture planner and player start locations. Both scopes omit trigger scripts. An architecture brief validates required movement profiles. Use minimap=native for original Editor minimap pixels.",
+      inputSchema: z.object({ planId: hash, minimap: z.enum(["terrain", "native"]).default("terrain"),
+        scope: z.enum(["full", "landscape", "layout"]).default("full") }).strict(),
     },
-    (a, context) => response(world.build(a.planId, a.minimap, context.mcpReq.signal)),
+    (a, context) => response(world.build(a.planId, a.minimap, context.mcpReq.signal, a.scope)),
   );
   server.registerTool(
     "world.replay_archive",

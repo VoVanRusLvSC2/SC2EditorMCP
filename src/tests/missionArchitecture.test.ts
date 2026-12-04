@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TerrainState } from "../modules/terrain/operations.js";
+import { encounterConcentrations } from "../modules/world/comparePlans.js";
+import type { Survey } from "../modules/world/tacticalScheme.js";
 import { missionArchitectureSchema, resolveArchitecture } from "../modules/world/missionArchitecture.js";
+import { architectureStoryLayers } from "../modules/world/architectureSurface.js";
 import { auditMissionArchitecture } from "../modules/world/missionArchitectureAudit.js";
-import { resolveWorldSpec } from "../modules/world/plan.js";
+import { placeArchitectureForces } from "../modules/world/architectureForces.js";
+import { planWorld, resolveWorldSpec } from "../modules/world/plan.js";
 import sharp from "sharp";
+import { structureLayout, worldPathing } from "../modules/world/structures.js";
 import { decorDensityCells } from "../modules/world/missionFieldSheet.js";
 import { regionContours, spatialTriggerIndex } from "../modules/world/missionTriggerSheet.js";
 
@@ -48,6 +53,140 @@ test("geometry audit distinguishes a dry route from the same route with a placed
   const blocked = auditMissionArchitecture(spec, plan, terrain, [{ x: 32, y: 32, radius: 4 }], [], undefined, []);
   assert.ok(open.journeys[0].options[0].profiles.every(result => result.passed));
   assert.ok(blocked.journeys[0].options[0].profiles.every(result => !result.passed && result.failedLeg === 0));
+  const constrained = [{ x: 32, y: 32, radius: 1.8 }];
+  const stockVehicle = auditMissionArchitecture(spec, plan, terrain, constrained, [], undefined, []);
+  const largeVehicle = structuredClone(spec);
+  largeVehicle.architecture!.journeys[0].profileRadii = { vehicle: 1.43 };
+  const heavyPlan = resolveArchitecture(largeVehicle, layout)!;
+  const heavyAudit = auditMissionArchitecture(largeVehicle, heavyPlan, terrain, constrained, [], undefined, []);
+  assert.equal(stockVehicle.journeys[0].options[0].profiles[1].passed, true);
+  assert.equal(heavyAudit.journeys[0].options[0].profiles[1].radius, 1.43);
+  assert.equal(heavyAudit.journeys[0].options[0].profiles[1].passed, false);
+});
+
+test("detour validation distinguishes a terrain barrier, a barricade, and complete isolation", () => {
+  const detours = [{ id: "RockSpine", purpose: "The road follows the ridge", from: start, to: goal,
+    shortcut: { min: { x: 13, y: 26 }, max: { x: 51, y: 38 } }, profiles: ["infantry", "vehicle"] }];
+  const spec = resolveWorldSpec({ ...raw, architecture: { ...architecture, detours } });
+  const plan = resolveArchitecture(spec, layout)!;
+  const survey = (minY: number, maxY: number) => ({
+    descriptor: { source: '<terrain version="115"><heightMap dim="65 65"/></terrain>', width: 65, height: 65 },
+    heights: { sample: () => ({ height: 4, mask: 1 }) }, sources: new Map(),
+    visibility: { raw: (x: number, y: number) => +(x >= 30 && x <= 32 && y >= minY && y <= maxY) },
+  } as unknown as TerrainState);
+  const audit = (terrain: TerrainState, footprints: { x: number; y: number; radius: number }[] = []) =>
+    auditMissionArchitecture(spec, plan, terrain, footprints, [], undefined, []).detours[0].profiles;
+  assert.ok(audit(survey(24, 40)).every(row => row.passed && row.detourLength! > 35));
+  assert.ok(audit(survey(1, 0), [{ x: 31, y: 32, radius: 11 }]).every(row => !row.shortcutBlocked));
+  assert.ok(audit(survey(0, 63)).every(row => row.shortcutBlocked && !row.passed && row.detourLength === null));
+});
+
+test("story overlays retain the approach beacon and numbered assault route", () => {
+  const marker = { x: 45.5, y: 33.5 };
+  const brief = structuredClone(architecture);
+  brief.sites.Goal = { action: "Activate", purpose: "Beacon", actionArea: { ...marker, radius: 2 } };
+  brief.journeys[0].checkpoints = { Goal: marker };
+  brief.firstLook = { approach: ["Valley"], advance: "Valley", stops: [
+    { site: "Start", kind: "assault", title: "Main yard" },
+    { site: "Goal", kind: "approach", title: "Beacon" },
+  ] };
+  const spec = resolveWorldSpec({ ...raw, architecture: brief });
+  const plan = planWorld(spec);
+  const story = architectureStoryLayers(spec, plan, structureLayout(spec, plan));
+  assert.deepEqual(story.firstLook?.stops[1].at, [45.5, 33.5]);
+  assert.deepEqual(story.firstLook?.routes[0].points.at(-1), [45.5, 33.5]);
+  assert.equal(story.firstLook?.stops[0].kind, "assault");
+});
+
+test("work deck geometry follows the authored bearing and reserves a trim border", () => {
+  const zoned = { ...raw, zones: [raw.zones[0], { ...raw.zones[1], composition: { pockets: [{
+    center: { x: 50, y: 44 }, radius: 8, facing: 90, count: 6, paint: true, material: "MarSaraDirt",
+    actors: ["SupplyTanks"], deck: { length: 20, width: 10, trim: "MarSaraRock", focalActors: ["SpacePlatformFan"] },
+  }] } }] };
+  const spec = resolveWorldSpec(zoned);
+  const [deck] = structureLayout(spec, planWorld(spec)).workDecks;
+  assert.equal(deck.zone, "Goal");
+  assert.deepEqual(deck.area.points.map(p => Math.round(p.x)).sort((a, b) => a - b),
+    [45, 45, 48, 48, 53, 53, 55, 55]);
+  assert.ok(Math.max(...deck.floor.points.map(p => p.y)) < Math.max(...deck.area.points.map(p => p.y)));
+});
+
+test("campaign force groups fit deterministically and leave stationary units beside the route", () => {
+  const spec = resolveWorldSpec({ ...raw, architecture: { ...architecture, forceGroups: [{
+    id: "Gate", site: "Goal", owner: 2, position: { x: 41, y: 33, radius: 8 }, role: "checkpoint",
+    buildingGap: 1.2,
+    members: [{ catalogId: "Bunker", count: 2, radius: 1.6, stationary: true },
+      { catalogId: "Marine", count: 6, radius: .55 }],
+  }] } });
+  const plan = planWorld(spec);
+  const structures = structureLayout(spec, plan);
+  const terrain = { heights: { sample: () => ({ height: 4, slope: 0 }) } } as unknown as TerrainState;
+  const forces = placeArchitectureForces(spec, plan, structures, terrain);
+  assert.deepEqual(placeArchitectureForces(spec, plan, structures, terrain), forces);
+  assert.equal(forces.length, 8);
+  assert.equal(new Set(forces.map(force => force.x + "," + force.y)).size, 8);
+  assert.ok(Math.abs(forces[0].y - 32) >= 4.4);
+  assert.ok(Math.hypot(forces[0].x - forces[1].x, forces[0].y - forces[1].y) >= 4.48);
+});
+
+test("angular yard walls keep real gates in both geometry and pathing", () => {
+  const spec = resolveWorldSpec({ ...raw, zones: [raw.zones[0], { ...raw.zones[1], composition: {
+    pockets: [{ center: { x: 48, y: 40 }, radius: 5 }], edges: [{
+    actor: "MetalWall", points: [{ x: 36, y: 20 }, { x: 44, y: 44 }], spacing: 5,
+    height: 2, depth: 2, blocking: true, gateClearance: 1.5,
+  }] } }] });
+  const laid = structureLayout(spec, planWorld(spec));
+  const [south, north] = laid.edges;
+  assert.equal(laid.edges.length, 2);
+  assert.deepEqual(south.from, { x: 36, y: 20 });
+  assert.deepEqual(north.to, { x: 44, y: 44 });
+  assert.ok(south.to.y < 28 && north.from.y > 36);
+  const bytes = worldPathing(spec, laid);
+  const at = (x: number, y: number) => bytes[4 + y * spec.width + x];
+  assert.equal(at(40, 32), 0);
+  assert.equal(at(37, 24), 255);
+  assert.equal(at(43, 42), 255);
+});
+
+test("assigned production stays in its named space and clear of its aisle", () => {
+  const zoned = { ...raw, zones: [raw.zones[0], { ...raw.zones[1], facility: { spaces: [{
+    id: "Depot", role: "production", center: { x: 45, y: 44 }, width: 18, height: 14,
+    floor: "MarSaraDirt", aisles: [{ from: { x: 37, y: 44 }, to: { x: 53, y: 44 }, width: 4 }],
+  }] } }] };
+  const force = { id: "Production", site: "Goal", owner: 2, position: { x: 45, y: 44, radius: 11 },
+    role: "garrison", members: [{ catalogId: "Barracks", count: 2, radius: 1.8, stationary: true }] };
+  const spec = (space: string) => resolveWorldSpec({ ...zoned,
+    architecture: { ...architecture, forceGroups: [{ ...force, space }] } });
+  const valid = spec("Depot");
+  const plan = planWorld(valid);
+  const terrain = { heights: { sample: () => ({ height: 4, slope: 0 }) } } as unknown as TerrainState;
+  const units = placeArchitectureForces(valid, plan, structureLayout(valid, plan), terrain);
+  assert.equal(units.length, 2);
+  assert.ok(units.every(unit => Math.abs(unit.x - 45) <= 7.2 &&
+    Math.abs(unit.y - 44) >= 3.8 && Math.abs(unit.y - 44) <= 5.2));
+  assert.throws(() => planWorld(spec("Other")), /WORLD_ARCHITECTURE_UNKNOWN_FORCE_SPACE/);
+});
+
+test("building plots reserve the requested coordinates and keep native facing", () => {
+  const architectureWithPlots = { ...architecture, forceGroups: [{ id: "Yard", site: "Goal", owner: 2,
+    position: { x: 43.5, y: 42.5, radius: 8 }, role: "garrison", members: [
+      { catalogId: "Barracks", count: 2, radius: 1.8, stationary: true, facingDegrees: 315,
+        plots: [{ x: 41.5, y: 42.5 }, { x: 46.5, y: 42.5 }] },
+      { catalogId: "Marine", count: 1, radius: .55 },
+    ],
+  }] };
+  const spec = resolveWorldSpec({ ...raw, architecture: architectureWithPlots });
+  const plan = planWorld(spec);
+  const terrain = { heights: { sample: () => ({ height: 4, slope: 0 }) } } as unknown as TerrainState;
+  const forces = placeArchitectureForces(spec, plan, structureLayout(spec, plan), terrain);
+  assert.deepEqual(forces.slice(0, 2).map(({ x, y, rotation }) => [x, y, rotation]), [
+    [41.5, 42.5, 315 * Math.PI / 180], [46.5, 42.5, 315 * Math.PI / 180],
+  ]);
+  const bad = structuredClone(spec);
+  bad.architecture!.forceGroups![0].members[0].plots![1] = { x: 42.5, y: 42.5 };
+  const badPlan = planWorld(bad);
+  assert.throws(() => placeArchitectureForces(bad, badPlan, structureLayout(bad, badPlan), terrain),
+    /WORLD_ARCHITECTURE_FORCE_FIT: Yard\/Barracks 2\/2 at 42.5,42.5/);
 });
 
 test("spatial trigger index retains anchor kind, source position and unresolved references", () => {
@@ -95,4 +234,54 @@ test("decor coverage counts placed props once and clips the final five-cell bin"
     { x: 5, y: 5, width: 2, height: 4, count: 2 },
     { x: 0, y: 5, width: 5, height: 4, count: 1 },
   ]);
+});
+
+test("authored site cliffs preserve the width of reserved roads", () => {
+  const shape = { id: "Ridge", zone: "Start", purpose: "Frame the valley floor",
+    points: [{ x: 19, y: 38 }, { x: 30, y: 38 }, { x: 29, y: 47 }, { x: 22, y: 49 }],
+    material: "MarSaraDirt", cliffLevel: 2 } as const;
+  const open = resolveWorldSpec({ ...raw, siteContours: [shape] });
+  assert.equal(structureLayout(open, planWorld(open)).contours[0].area.type, "polygon");
+  const closed = resolveWorldSpec({ ...raw, siteContours: [{
+    ...shape, points: shape.points.map(p => ({ ...p, y: p.y - 6 })),
+  }] });
+  assert.throws(() => structureLayout(closed, planWorld(closed)), /WORLD_SITE_CONTOUR_BLOCKS_ACCESS/);
+  const graded = resolveWorldSpec({ ...raw, siteContours: [{
+    ...shape, cliffLevel: undefined, grade: { offset: 1.5, feather: 3 },
+    points: shape.points.map(p => ({ ...p, y: p.y - 6 })),
+  }] });
+  assert.throws(() => structureLayout(graded, planWorld(graded)), /WORLD_SITE_CONTOUR_BLOCKS_ACCESS/);
+});
+
+test("declared cliff joins require a shared native tile edge", () => {
+  const shape = { id: "Ridge", zone: "Start", purpose: "Frame the valley floor",
+    points: [{ x: 14, y: 44 }, { x: 22, y: 44 }, { x: 22, y: 50 }, { x: 14, y: 50 }],
+    material: "MarSaraDirt", cliffLevel: 2 } as const;
+  const make = (dx: number) => resolveWorldSpec({ ...raw, siteContours: [shape, {
+    ...shape, id: "Shoulder", joins: ["Ridge"], points: shape.points.map(p => ({ ...p, x: p.x + dx })),
+  }] });
+  const joined = make(8);
+  assert.equal(structureLayout(joined, planWorld(joined)).contours.length, 2);
+  const gap = make(10);
+  assert.throws(() => structureLayout(gap, planWorld(gap)), /WORLD_SITE_CONTOUR_JOIN/);
+});
+
+test("encounter counts pair bases and assaults at the same physical radii", () => {
+  const firstLook: Survey["firstLook"] = { routes: [{ kind: "advance", points: [[10, 10], [50, 50]] }],
+    stops: [{ at: [10, 10], kind: "base", title: "Repair yard", outline: [[8, 8], [12, 8], [12, 12], [8, 12]],
+      outlineEvidence: "photo" }, { at: [50, 50], kind: "assault", title: "Factory" },
+      { at: [80, 90], kind: "assault", title: "Airfield" }] };
+  const materialCells = Array.from({ length: 13 }, () => Array.from({ length: 13 }, (_, x) => x < 11 ? "dirt" : "metal"));
+  const survey = (positions: Survey["placements"]) => ({ firstLook, placements: positions, materialCells });
+  const unit = (x: number, y: number, owner: number) => ({ kind: "Unit" as const, id: "Marine", x, y, owner });
+  const result = encounterConcentrations(survey([unit(16, 10, 1), unit(60, 50, 2), unit(50, 50, 0)]),
+    survey([unit(30, 10, 1), unit(56, 50, 2)]));
+  assert.deepEqual(result.map(row => [row.role, row.reference.counts, row.candidate.counts]), [
+    ["base", [1, 1, 1, 1], [0, 0, 0, 1]],
+    ["assault", [0, 1, 1, 1], [1, 1, 1, 1]],
+    ["assault", [0, 0, 0, 0], [0, 0, 0, 0]],
+  ]);
+  assert.deepEqual(result.map(row => row.reference.fromPreviousAssault), [undefined, undefined, 50]);
+  assert.deepEqual(result[0].reference.footprint, { evidence: "photo", width: 4, height: 4, area: 16,
+    materials: [{ id: "dirt", percent: 75 }, { id: "metal", percent: 25 }] });
 });

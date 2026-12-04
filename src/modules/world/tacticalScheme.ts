@@ -39,9 +39,33 @@ const surveySchema = z.object({
   cliffLevels: z.array(z.array(z.number().int().min(0).max(15)).max(257)).max(257),
   cliffMeshCells: z.array(z.array(z.union([z.boolean(), z.literal(0), z.literal(1)])).max(256)).max(256),
   roads: z.record(z.string(), trace).default({}),
+  directions: z.array(z.object({
+    id: z.string().max(64), title: z.string().max(80), reason: z.string().max(220),
+    kind: z.enum(["surveyed", "design", "interpretation"]),
+    points: trace,
+  }).strict()).max(4).optional(),
   roadWidths: z.record(z.string(), z.number().positive().max(64)).optional(),
+  firstLook: z.object({
+    routes: z.array(z.object({
+      kind: z.enum(["approach", "advance", "service"]), points: trace,
+      uncertain: z.boolean().optional(),
+    }).strict()).min(1).max(8),
+    serviceNote: z.string().max(130).optional(),
+    stops: z.array(z.object({
+      at: point, kind: z.enum(["approach", "base", "assault", "exit"]),
+      title: z.string().max(48),
+      outline: z.array(point).min(3).max(32).optional(),
+      outlineEvidence: z.enum(["photo", "plan"]).optional(),
+    }).strict()).min(2).max(10),
+  }).strict().optional(),
   walls: z.array(trace).max(512).optional(),
   ramps: z.array(z.tuple([point, point])).max(96).optional(),
+  interiors: z.array(z.object({
+    id: z.string().max(64), zone: z.string().max(64), title: z.string().max(56),
+    purpose: z.string().max(170), at: point, floor: z.string().max(128),
+    size: z.tuple([z.number().positive().max(64), z.number().positive().max(64)]).optional(),
+    aisles: z.array(z.object({ from: point, to: point, width: z.number().positive().max(12) }).strict()).max(24),
+  }).strict()).max(192).optional(),
   platforms: z.array(z.array(point).min(3).max(64)).max(192).optional(),
   playable: z.object({ left: z.number(), bottom: z.number(), right: z.number(), top: z.number() }).optional(),
   zones: z.array(z.object({ id: z.string().min(1).max(64), title: z.string().min(1).max(64), xy: point,
@@ -98,8 +122,12 @@ function validateGeometry(survey: Survey) {
   const within = ([x, y]: Point) => x >= 0 && x <= width && y >= 0 && y <= height;
   if (Object.keys(roads).length > 96 || Object.values(roads).some(road => !road.every(within)) ||
       (roadWidths && Object.keys(roadWidths).some(id => !Object.hasOwn(roads, id))) ||
+      survey.directions?.some(direction => !direction.points.every(within)) ||
+      survey.firstLook?.stops.some(stop => !within(stop.at) || stop.outline?.some(point => !within(point))) ||
+      survey.firstLook?.routes.some(route => !route.points.every(within)) ||
       walls?.some(wall => !wall.every(within)) ||
       cliffTiles?.some(({ x, y }) => x + 2 > width || y + 2 > height) ||
+      survey.interiors?.some(space => !within(space.at) || space.aisles.some(a => !within(a.from) || !within(a.to))) ||
       platforms?.some(outline => !outline.every(within)) ||
       coverageMarkers?.some(marker => !within(marker.at)) ||
       zones?.some(zone => !within(zone.xy) || zone.outline && !zone.outline.every(within)) ||
@@ -257,7 +285,7 @@ const buildings = new Set(["CommandCenter", "Barracks", "EngineeringBay", "Suppl
 const roleColors = { entry: "#8df1c9", base: "#edbd80", checkpoint: "#9bc5ec", objective: "#f4eb9d", terrain: "#86b69f" };
 
 function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverage?: CoverageLayer,
-  atlas?: AtlasLayer, water = "", overview = false) {
+  atlas?: AtlasLayer, water = "", overview = false, overviewMaterials?: Buffer) {
   const { width, height, cliffLevels, heightRows, cliffMeshCells, features, roads, placements, cropPlots } = survey;
   const architecture = style === "architecture";
   const layout = atlas?.mode === "layout";
@@ -275,7 +303,13 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
   const contourStep = maximum - minimum > 40 ? 2 : .5;
   const start = Math.floor(minimum / contourStep);
   const count = Math.ceil(maximum / contourStep) - start + 1;
-  const contours = layout || overview ? "" : contourPath(heightRows, Array.from({ length: count }, (_, i) => (start + i) * contourStep), project, cliffMeshCells);
+  const contours = layout || (overview && !survey.playable) ? "" :
+    contourPath(heightRows, Array.from({ length: count }, (_, i) => (start + i) * contourStep), project, cliffMeshCells);
+  const worldFrame = `M${left} ${top}h${w}v${h}h-${w}Z`;
+  const playableEdge = survey.playable ? (() => {
+    const { left: a, bottom: b, right: c, top: d } = survey.playable;
+    return poly([[a, b], [c, b], [c, d], [a, d]]) + "Z";
+  })() : "";
   const gridStep = layout ? 25 : architecture ? 5 : Math.max(width, height) > 144 ? 16 : 8;
   const grid: string[] = [], ticks: string[] = [];
   for (let x = 0; x <= width; x += gridStep) {
@@ -299,8 +333,25 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
     <circle r="${architecture ? 13 : 17}" fill="#081611" fill-opacity=".93" stroke="${tint(i)}" stroke-width="${architecture ? 2 : 1.3}"/>
     <text y="4.5" fill="#d0f7de" font-size="13" font-weight="700" text-anchor="middle">${i + 1}</text></g>`);
   const equipment: string[] = [], landscape: string[] = [];
-  for (const row of layout || overview ? [] : placements) {
+  const exteriorClusters = new Set<number>();
+  const bounds = survey.playable;
+  for (const row of layout ? [] : placements) {
     const { id, kind, x, y } = row;
+    if (overview) {
+      if (!bounds || (x >= bounds.left && x < bounds.right && y >= bounds.bottom && y < bounds.top) ||
+          kind === "Unit") continue;
+      const cluster = Math.floor(y / 2) * Math.ceil(width / 2) + Math.floor(x / 2);
+      if (exteriorClusters.has(cluster)) continue;
+      exteriorClusters.add(cluster);
+      const industrial = kind === "TerrainObject" ||
+        /Crate|Barrels|Barrier|Garage|Factory|Tank|Pipes|Floodlight|Ruin|Building|Platform/i.test(id);
+      const size = industrial ? 4.5 : 2.8;
+      landscape.push(industrial
+        ? `<rect x="${px(x)-size}" y="${py(y)-size*.56}" width="${size*2}" height="${size*1.12}" rx="1"
+          fill="#a0aa98" stroke="#1a2a21" stroke-width=".7" opacity=".66"/>`
+        : `<circle cx="${px(x)}" cy="${py(y)}" r="${size}" fill="#93b395" opacity=".58"/>`);
+      continue;
+    }
     if (kind === "Unit" && buildings.has(id)) {
       const size = /CommandCenter|Hatchery|Lair/.test(id) ? 25 : 13;
       const tint = zergBuildings.has(id) ? "#c69568" : "#83c3a3";
@@ -337,18 +388,25 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
       <text x="${sideX + 32}" y="${y}" fill="#c8dfd1" font-size="14">${escape(row.title)}</text>
       ${line(`M${sideX} ${y + 15}H1450`, "#263e32", 1)}`;
   });
+  const focus = overview && survey.firstLook;
   const architectureLayers = architecture ? [
-    survey.playable ? (() => {
-      const { left: a, bottom: b, right: c, top: d } = survey.playable;
-      const edge = poly([[a, b], [c, b], [c, d], [a, d]]) + "Z";
-      return `<path d="M${left} ${top}h${w}v${h}h-${w}Z${edge}" fill="#071510" fill-opacity=".62" fill-rule="evenodd"/>` +
-        line(edge, "#94c9b0", 1.2, .8, "6 5");
-    })() : "",
-    ...Object.entries(roads).map(([id, points]) => line(poly(points), "#61c5a5",
+    playableEdge ? `<path d="${worldFrame + playableEdge}" fill="#071510" fill-opacity="${overview ? .16 : .62}" fill-rule="evenodd"/>` +
+      line(playableEdge, "#94c9b0", overview ? 1.8 : 1.2, .8, "6 5") : "",
+    ...Object.entries(focus ? {} : roads).map(([id, points]) => line(poly(points), "#61c5a5",
       (survey.roadWidths?.[id] ?? 2.5) * unit, .17)),
-    ...(survey.platforms ?? []).map(outline =>
+    ...(focus ? [] : survey.platforms ?? []).map(outline =>
       `<path d="${poly(outline)}Z" fill="url(#hatch)" stroke="#bedecf" stroke-opacity=".63" stroke-width="1"/>`),
-    ...(survey.walls ?? []).flatMap(points => [line(poly(points), "#101b15", 7), line(poly(points), "#dbc08d", 3, .92)]),
+    ...(layout ? survey.interiors ?? [] : []).flatMap((space, i) => {
+      const x = px(space.at[0]), y = py(space.at[1]);
+      return [
+        ...space.aisles.map(aisle => line(poly([aisle.from, aisle.to]), "#efc783", aisle.width * unit, .26)),
+        '<circle cx="' + (x+10) + '" cy="' + (y-13) + '" r="10" fill="#19221e" stroke="#efc783"/>',
+        '<text x="' + (x+10) + '" y="' + (y-9) + '" text-anchor="middle" fill="#fff0d0" font-size="10">' + (i+1) + '</text>',
+      ];
+    }),
+    ...(survey.walls ?? []).flatMap(points => focus && focus.stops.some(stop => stop.outline)
+      ? [line(poly(points), "#dbc08d", 1.7, .45)]
+      : [line(poly(points), "#101b15", 7), line(poly(points), "#dbc08d", 3, .92)]),
     ...(survey.ramps ?? []).map(points => `<path d="${poly(points)}" fill="none" stroke="#b2e8ff" stroke-width="2.6" marker-end="url(#rise)"/>`),
   ].join("") : "";
   const projectLayer = (svg: string) => `<g transform="translate(${left} ${top}) scale(${unit})">${svg}</g>`;
@@ -357,6 +415,7 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
     ["#d4e5d7", "Сектор 25×25"], ["#75d2b2", "Проезд между зонами"],
     ["#b2e8ff", "Стрелка вверх по рампе"], ["#a2c4a4", "Кромка уступа"],
     ...(survey.walls?.length ? [["#dbc08d", "Стена"]] : []),
+    ...(survey.interiors?.length ? [["#efc783", "Золотые номера · части дворов"]] : []),
     ...(survey.waterCells ? [["#7da741", "Вода"]] : []),
     ...(atlas.data.unknownWaterCells ? [["#5b9c9b", "Водная маска с неизвестным уровнем"]] : []),
     ...(survey.playable ? [["#94c9b0", "Граница игровой зоны"]] : []),
@@ -394,6 +453,7 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
   }).join("") : "";
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${figureWidth}" height="${figureHeight}" viewBox="0 0 ${figureWidth} ${figureHeight}" font-family="Segoe UI, DejaVu Sans, sans-serif">
     <defs><clipPath id="map"><rect x="${left}" y="${top}" width="${w}" height="${h}"/></clipPath>
+    ${overview && playableEdge ? `<clipPath id="exterior"><path d="${worldFrame + playableEdge}" clip-rule="evenodd"/></clipPath>` : ""}
     <pattern id="hatch" width="8" height="8" patternTransform="rotate(32)" patternUnits="userSpaceOnUse"><path d="M0 0v8" stroke="#7fae95" stroke-width="1" opacity=".28"/></pattern>
     <marker id="rise" orient="auto" markerWidth="6" markerHeight="6" refX="5" refY="3"><path d="M0 0L6 3L0 6Z" fill="#b2e8ff"/></marker></defs>
     <rect width="100%" height="100%" fill="#091411"/>
@@ -403,13 +463,16 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
     ${line("M48 96H1450", "#324f40", 1)}
     <g clip-path="url(#map)">
       <image x="${left}" y="${top}" width="${w}" height="${h}" href="data:image/png;base64,${base.toString("base64")}"/>
+      ${overviewMaterials ? `<image x="${left}" y="${top}" width="${w}" height="${h}" opacity=".28"
+        href="data:image/png;base64,${overviewMaterials.toString("base64")}"/>` : ""}
       ${coverage ? `<image x="${left}" y="${top}" width="${w}" height="${h}" opacity=".82"
         href="data:image/png;base64,${coverage.raster.toString("base64")}"/>` : ""}
       ${atlas?.mode === "relief" ? projectLayer(atlas.layers.relief) : ""}
       ${water ? projectLayer(water) : ""}
       ${atlas?.mode === "sectors" ? projectLayer(atlas.layers.cliffTypes) : ""}
       ${layout || overview ? "" : line(grid.join(""), "#799d8a", .65, .24)}
-      ${layout ? "" : line(contours, "#9ab8a0", .67, .34)}
+      ${overview && playableEdge ? `<g clip-path="url(#exterior)">${line(contours, "#9ab8a0", .8, .45)}</g>`
+        : layout || overview ? "" : line(contours, "#9ab8a0", .67, .34)}
       ${line(cliff, "#151f1a", 5, .74)}
       ${line(cliff, "#a2c4a4", architecture ? 1.5 : 1.1, architecture ? .84 : .61)}
       ${landscape.join("")}
@@ -417,16 +480,16 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
         const shape = outline ? `path d="${poly(outline)}Z"` : `circle cx="${px(x)}" cy="${py(y)}" r="${radius * unit}"`;
         return `<${shape} fill="#d1b57d" fill-opacity=".1" stroke="#d1b57d" stroke-opacity=".75" stroke-dasharray="4 3" />`;
       }).join("")}
-      ${atlas?.mode === "relief" ? "" : [
+      ${atlas?.mode === "relief" || focus ? "" : [
         ...routeLines.map(d => line(d, "#0b1e16", 12, .84)),
         ...routeLines.map(d => line(d, "#759b87", 7, .52)),
         ...routeLines.map(d => line(d, architecture ? "#88e4c4" : "#b2d0bc", 1.15, architecture ? .76 : .63, "6 7")),
       ].join("")}
-      ${outlines.map(({ trace: d, tint: color }) => architecture ?
+      ${(focus ? [] : outlines).map(({ trace: d, tint: color }) => architecture ?
         `<path d="${d}" fill="${color}" fill-opacity=".045" stroke="${color}" stroke-opacity=".57" stroke-dasharray="4 5" stroke-width="1.4"/>` :
         `<path d="${d}" fill="url(#hatch)" stroke="#a3c9b4" stroke-width="1.5" opacity=".83"/>`).join("")}
       ${architectureLayers}
-      ${atlas?.mode === "sectors" ? projectLayer(atlas.layers.units) : equipment.join("")}${pins.join("")}
+      ${atlas?.mode === "sectors" ? projectLayer(atlas.layers.units) : equipment.join("")}${focus ? "" : pins.join("")}
       ${atlas ? projectLayer(atlas.layers.sectors + (atlas.mode === "relief" ? atlas.layers.roads : "")) : ""}
       ${coverage ? coverageCallouts(survey, coverage, px, py) : ""}
     </g>
@@ -435,9 +498,9 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
     <text x="${sideX}" y="${sideY}" fill="#8fbaa4" font-size="13" letter-spacing="2">ОБЗОР УЧАСТКА</text>
     <text x="${sideX}" y="${sideY + 40}" fill="#d4ebdd" font-size="30" font-weight="650">${width} × ${height}</text>
     <text x="1450" y="${sideY + 38}" fill="#8aa799" font-size="12" text-anchor="end">клеток SC2</text>
-    ${featureRows.join("")}
-    <text x="${sideX}" y="${legendY}" fill="#8fbaa4" font-size="13" letter-spacing="2">${coverage ? "ТЕКСТУРЫ И ДОЛИ МАСОК" : "ОБОЗНАЧЕНИЯ"}</text>
-    ${(atlas ? legendRows.slice(0, 12) : legendRows).map(([color, title], i) => {
+    ${focus ? "" : featureRows.join("")}
+    ${focus ? "" : `<text x="${sideX}" y="${legendY}" fill="#8fbaa4" font-size="13" letter-spacing="2">${coverage ? "ТЕКСТУРЫ И ДОЛИ МАСОК" : "ОБОЗНАЧЕНИЯ"}</text>`}
+    ${(focus ? [] : atlas ? legendRows.slice(0, 12) : legendRows).map(([color, title], i) => {
       const y = legendY + (coverage || atlas ? 26 + i * 17 : 32 + i * 25);
       return `${coverage || atlas ? `<rect x="${sideX}" y="${y - 11}" width="13" height="13" rx="2" fill="${color}"/>` :
         line(`M${sideX} ${y - 4}h29`, color, i === 2 ? 4 : 1.5)}
@@ -497,7 +560,7 @@ export async function renderTacticalSurvey(workspace: Workspace, source: Buffer,
     })) : undefined;
   const layoutPreview = atlas && layers ? await sharp(Buffer.from(tacticalSvg(survey, base, style,
     undefined, { data: atlas.data, layers, mode: "layout" }, layers.water).svg)).png().toBuffer() : undefined;
-  const overview = layers ? tacticalSvg(survey, base, "architecture", undefined, undefined, layers.water, true) : undefined;
+  const overview = layers ? tacticalSvg(survey, base, "architecture", undefined, undefined, layers.water, true, raster) : undefined;
   const conceptPreview = overview ? await renderMissionConcept(survey, await sharp(Buffer.from(overview.svg)).png().toBuffer(), frame) : undefined;
   const districts = grid && atlas ? districtData(grid, atlas.data) : undefined;
   const districtSheets = districts && layers && atlas ? await Promise.all((["materials", "forces"] as const).map(mode =>
