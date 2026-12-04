@@ -5,7 +5,7 @@ catalog. The archive contains terrain, structures, scenery, and static forces.
 
 - [Accompanying map](Aegis-Foundry.SC2Map)
 - [Generator input](WorldSpec.json)
-- Archive SHA-256 `92e8e9a2713506617421d21788609b47cd51cf6757168331d313a97bbba34f95`
+- Archive SHA-256 `895eb90419a4405bf492860b6b39e4d8759afe2dc7b80abedc581a0ed9fea36c`
 
 Pass the input as `spec` to `world.plan`, then pass its `planId` to
 `world.build` with `scope` set to `layout`. The map uses seed `863105` on a
@@ -18,6 +18,12 @@ The player repair base occupies one raised terrace. The Command Center, seven
 mineral fields and two geysers share the upper tier. The western ramp admits
 infantry and standard vehicles. SCVs can service the Archangel at the lower
 junction, beside its route through the five assault bases.
+
+The southwest laboratory has its own entrance and observation gallery beside
+the assembly hangar. The central control post stands on one constructed Terran
+tier with a single dead-end approach. The generator cuts the plateau corners
+and reserves the ramp lane before placing props. The central bypass remains
+closed to ground movement.
 
 The aircraft apron connects two starports with a service lane and two native
 ramps. The build reopens the archive and checks the base approaches, upper

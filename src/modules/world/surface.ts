@@ -533,7 +533,7 @@ export function compileWorldSurface(
     if (cliffSet < 0) throw Error("WORLD_FACILITY_CLIFF_SET_UNAVAILABLE: " + t.id);
     editNativeGeometry(state, {
       op: "cliff.paint",
-      area: t.area,
+      area: t.footprint ?? t.area,
       parameters: { level: 2, cliffSet },
     });
     return { ...t, cliffSet };
@@ -928,7 +928,7 @@ export function compileWorldSurface(
       if (railSegments.length) railCell = railSegmentsNear(cell, railSegments, 5);
       const boundary = naturalBoundary?.(zoneIndex, cell.x, cell.y);
       const terraceSlot = terraceMaterials.find(
-        (terrace) => sameSurface(terrace.zone) && areaDistance(terrace.area, cell) >= 0,
+        (terrace) => sameSurface(terrace.zone) && areaDistance(terrace.footprint ?? terrace.area, cell) >= 0,
       )?.slot;
       let groundDist = -Infinity;
       const localGround = facilityGrounds.reduce<(typeof facilityGrounds)[number] | undefined>((closest, g) => {

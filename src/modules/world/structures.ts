@@ -69,7 +69,7 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
       if ((contour.cliffLevel !== undefined || contour.grade) &&
           (layout.routes.some(route => routeEdgeDistance(p, route) < 3.5) ||
            facility.passages.some(pass => facilityPassageDistance(pass, p) < 3.5) ||
-           facility.terraces.some(terrace => areaDistance(terrace.area, p) > -3.5) ||
+           facility.terraces.some(terrace => areaDistance(terrace.footprint ?? terrace.area, p) > -3.5) ||
            (contour.grade && facility.grounds.some(ground => areaDistance(ground.area, p) > -2))))
         throw Error("WORLD_SITE_CONTOUR_BLOCKS_ACCESS: " + contour.id + " at " + x + "," + p.y);
     }
@@ -426,7 +426,7 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
           for (let along = a; along <= b; along += 0.5) {
             const point = vertical ? { x: part.from.x, y: along } : { x: along, y: part.from.y };
             if (
-              Math.abs(areaDistance(t.area, point)) < 2 ||
+              Math.abs(areaDistance(t.footprint ?? t.area, point)) < 2 ||
               t.stairs.some((stair) => onFacilityStair(stair, point, 1))
             )
               throw Error("WORLD_FACILITY_PARTITION_ON_TERRACE_EDGE: " + space.id + "/" + t.id);
@@ -963,7 +963,7 @@ export async function structureObjects(
           !space.partitions.some((part) => partitionDistance(part, p) < 0.65 * radius + 0.35) &&
           !s.facility.terraces.some(
             (t) =>
-              Math.abs(areaDistance(t.area, p)) < 1 + 0.45 * radius ||
+              Math.abs(areaDistance(t.footprint ?? t.area, p)) < 1 + 0.45 * radius ||
               t.stairs.some((stair) => onFacilityStair(stair, p, 0.45 * radius)),
           ) &&
           !closeToPort &&
@@ -1132,7 +1132,7 @@ export async function structureObjects(
     const model = await panel(terrace.faceActor);
     const length = panelLength(model);
     for (const side of ["south", "east", "north", "west"] as const) {
-      const face = terraceFace(terrace.area, side);
+      const face = terraceFace(terrace.area, side, terrace.cornerCut);
       const outward = facilitySides[side];
       const square = terrace.faceStyle === "square";
       const offset = square ? 1.15 : 0.9;

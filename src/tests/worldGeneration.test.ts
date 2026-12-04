@@ -1066,6 +1066,18 @@ test("facility terraces build a native rise and reserve stair lanes through the 
   const offGrid = structuredClone(mission);
   offGrid.zones[1].facility!.terraces[0].stairs[0].at = 64;
   assert.throws(() => structureLayout(offGrid, planWorld(offGrid)), /FACILITY_STAIR_GRID/);
+
+  const inset = structuredClone(mission);
+  inset.zones[1].facility!.terraces[0].cornerCut = 4;
+  const insetLayout = planWorld(inset);
+  const insetStructures = structureLayout(inset, insetLayout);
+  const insetTerrain = parseState(compileWorldSurface(inset, insetLayout, tiles, campaign, insetStructures).files);
+  assert.equal(insetTerrain.heights.mask(54, 56) & 255, 1);
+  assert.equal(insetTerrain.heights.mask(65, 61) & 255, 2);
+  insetTerrain.sources.set("CellAttribute_Pnp", worldPathing(inset, insetStructures));
+  const insetAccess = auditMissionArchitecture(inset, insetLayout.architecture!, insetTerrain, [], [], undefined,
+    [], insetStructures.facility.terraces);
+  assert.ok(insetAccess.terraceAccess[0].passed);
 });
 test("ladder produces mirrored banks and expansions with melee initialization", () => {
   const ladder = resolveWorldSpec({

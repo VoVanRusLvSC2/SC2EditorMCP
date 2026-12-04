@@ -93,7 +93,8 @@ import { freightDispatchMission, assignMinerals, campaignSiteObjective, miningIn
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 const generatorVersion = 200;
-const versionFor = (spec: WorldSpec) => spec.architecture?.courts ? 206 :
+const versionFor = (spec: WorldSpec) => spec.zones.some(zone => zone.facility?.terraces?.some(t => t.cornerCut)) ? 207 :
+  spec.architecture?.courts ? 206 :
   spec.architecture?.firstLook?.stops.some(stop => stop.scaleTarget) ? 204 :
   spec.siteContours ? 203 : spec.architecture ? 202 : generatorVersion;
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];

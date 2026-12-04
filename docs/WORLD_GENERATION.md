@@ -968,8 +968,9 @@ paving that ends at a work pad or a deliberate joint.
 
 For a defended high-ground site, plan the ramp landings and connections before
 the cliff stroke. Use an accessible `facility.terraces` platform in `world.plan`
-when the full base needs a raised deck. Put the approach bends outside the ramp
-rails. Give each important enemy approach a distinct origin. A forward
+when the full base needs a raised deck. Use an even `cornerCut` in terrain cells
+for a single-tier deck with clipped corners. Keep cardinal ramp landings on the
+straight faces. Put the approach bends outside the ramp rails. Give each important enemy approach a distinct origin. A forward
 infestation can use the `zerg` art role on a smaller site while the main nests
 use separate markers and gameplay rosters.
 

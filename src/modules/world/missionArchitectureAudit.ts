@@ -137,7 +137,7 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
     const upperConnections = approaches.slice(1).flatMap(({ high, side }) => terrace.accessProfiles!.map(profile => {
       const path = probe(approaches[0].high, high, radii[profile], i => {
         const p = coords(i);
-        return areaDistance(terrace.area, p) >= 0 && tierAt(p) === 2;
+        return areaDistance(terrace.footprint ?? terrace.area, p) >= 0 && tierAt(p) === 2;
       }, 1.25, 1.25);
       return { from: approaches[0].side, to: side, profile, passed: !!path,
         minimumWidth: path?.minimumWidth ?? null, path: path?.indices.map(coords) ?? [] };

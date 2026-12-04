@@ -84,6 +84,7 @@ export const worldFacility = z
             floor: id.optional(),
             faceActor: id.optional(),
             faceStyle: z.literal("square").optional(),
+            cornerCut: z.number().int().min(2).max(16).multipleOf(2).optional(),
             cliff: id.optional(),
             accessProfiles: z.array(z.enum(["infantry", "vehicle", "column"])).min(1).max(3).optional(),
             stairs: z
@@ -255,6 +256,8 @@ type Terrace = {
   zone: string;
   bank: number;
   area: Rect;
+  footprint?: Extract<TerrainArea, { type: "polygon" }>;
+  cornerCut?: number;
   floor?: string;
   faceActor?: string;
   faceStyle?: "square";
@@ -263,7 +266,7 @@ type Terrace = {
   stairs: Stair[];
 };
 type Perimeter = z.infer<typeof perimeterStyle>;
-export function terraceFace(area: Rect, side: Side) {
+export function terraceFace(area: Rect, side: Side, cornerCut = 0) {
   const vertical = Boolean(facilitySides[side].x);
   const fixed =
     side === "south"
@@ -276,8 +279,8 @@ export function terraceFace(area: Rect, side: Side) {
   return {
     vertical,
     fixed,
-    from: vertical ? area.minY : area.minX,
-    to: vertical ? area.maxY : area.maxX,
+    from: (vertical ? area.minY : area.minX) + cornerCut,
+    to: (vertical ? area.maxY : area.maxX) - cornerCut,
   };
 }
 
@@ -360,7 +363,7 @@ export function onFacilityStair(stair: Stair, p: Point2, clearance = 0) {
 
 export function facilityTerraceBlocks(terrace: Terrace, p: Point2) {
   return (
-    Math.abs(areaDistance(terrace.area, p)) <= 1 &&
+    Math.abs(areaDistance(terrace.footprint ?? terrace.area, p)) <= 1 &&
     !terrace.stairs.some((stair) => onFacilityStair(stair, p))
   );
 }
@@ -469,9 +472,18 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
       for (let y = area.minY - 2; y <= area.maxY + 2; y += 2)
         for (let x = area.minX - 2; x <= area.maxX + 2; x += 2)
           assertSurface({ x, y }, zone.tileSet, t.id);
+      const cut = t.cornerCut ?? 0;
+      if (cut && (area.maxX - area.minX < 2 * cut + 6 || area.maxY - area.minY < 2 * cut + 6))
+        throw Error("WORLD_FACILITY_TERRACE_CORNER_CUT: " + t.id);
+      const footprint = cut ? { type: "polygon" as const, points: [
+        { x: area.minX + cut, y: area.minY }, { x: area.maxX - cut, y: area.minY },
+        { x: area.maxX, y: area.minY + cut }, { x: area.maxX, y: area.maxY - cut },
+        { x: area.maxX - cut, y: area.maxY }, { x: area.minX + cut, y: area.maxY },
+        { x: area.minX, y: area.maxY - cut }, { x: area.minX, y: area.minY + cut },
+      ] } : undefined;
       const stairs: Stair[] = [];
       for (const stair of t.stairs) {
-        const face = terraceFace(area, stair.side);
+        const face = terraceFace(area, stair.side, cut);
         if (stair.at % 2 !== 1 || stair.at - face.from < 5 || face.to - stair.at < 5)
           throw Error("WORLD_FACILITY_STAIR_GRID: " + t.id);
         const fixed = face.fixed + (stair.side === "west" || stair.side === "south" ? -2 : 2);
@@ -503,6 +515,7 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
         zone: zone.id,
         bank: zone.bank,
         area,
+        ...(footprint && { footprint, cornerCut: cut }),
         floor: t.floor,
         faceActor: t.faceActor,
         ...(t.cliff && { cliff: t.cliff }),
