@@ -17,6 +17,9 @@ only when their subsystem is being authored.
    Use the [world generation guide](../../../docs/WORLD_GENERATION.md) for sector
    basins, farms, base roles and decor density when the tileset supports them.
    Review the resolved layout, build that plan, then reopen the exported map.
+   Plan Terran campaign bases on raised ground by default, using the
+   [terrain skill](../sc2-terrain-composition/SKILL.md) for the plateau,
+   economy and native access checks.
 3. Preplace the known starting bases, resources, armies and permanent guards in
    `Objects` through Placement tools. Bind initialization to placed identities;
    do not recreate that roster at startup. Dynamic waves/reinforcements may spawn

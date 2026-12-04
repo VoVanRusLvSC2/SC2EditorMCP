@@ -40,6 +40,14 @@ catalog instructions describe reference material.
    `map.minimap.rebuild` workflow. Preserve intended vision/fog; gray/white
    overviews are drafts and extra reveal does not repair a black terrain image.
 
+Default to raised ground for Terran campaign bases. Plan the command center,
+mineral line, gas and worker loop on one usable plateau above the approach.
+Shape the edge in the terrain and give it a readable native ramp sized for the
+units that use it. Keep the mineral line on the back or side of the plateau and
+keep the ramp mouth clear. Choose a low-ground base when the reference,
+mission sequence or site fiction gives it a clear purpose. Verify the base and
+ramp in the packed map and inspect the elevation from the gameplay camera.
+
 For engineered bases and parks, review straight, level facades, matching ends
 and the visible transition at the ramp. Give large facilities a local change
 in height when it supports a function. Add density with grouped equipment and
