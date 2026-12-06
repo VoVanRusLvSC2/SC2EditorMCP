@@ -1,0 +1,43 @@
+diff --git a/src/ai_button.cpp b/src/ai_button.cpp
+index ce9f5f8..e4f9283 100644
+--- a/src/ai_button.cpp
++++ b/src/ai_button.cpp
+@@ -505,6 +505,11 @@ LRESULT CALLBACK NativeToolbarProc(HWND toolbar, UINT message, WPARAM w, LPARAM
+         return 0;
+     }
+     bool checkChanged = w == ctx->command && (message == TB_CHECKBUTTON || message == TB_SETSTATE);
++    if (checkChanged) {
++        auto chat = OpenChatContext();
++        if (chat && chat->highlightedToolbar == toolbar)
++            l |= message == TB_CHECKBUTTON ? 1 : TBSTATE_CHECKED;
++    }
+     LRESULT result = DefSubclassProc(toolbar, message, w, l);
+     if (checkChanged && normalizeMessage)
+         PostMessageW(toolbar, normalizeMessage, 0, 0);
+@@ -2251,8 +2256,12 @@ void SyncNativeChatButton(Context *chat, bool closing = false) {
+         target = host == chat->owner ? chat->toolbar : EditorModuleToolbar(host);
+     }
+     HWND previous = chat->highlightedToolbar;
+-    if (target == previous)
++    if (target == previous) {
++        if (auto native = static_cast<Context *>(GetPropW(target, kProperty)))
++            if (!(SendMessageW(target, TB_GETSTATE, native->command, 0) & TBSTATE_CHECKED))
++                NormalizeNativeSelection(native);
+         return;
++    }
+     chat->highlightedToolbar = target;
+     if (auto native = static_cast<Context *>(GetPropW(previous, kProperty)))
+         SendMessageW(previous, TB_CHECKBUTTON, native->command, FALSE);
+diff --git a/tests/toolbar_test.cpp b/tests/toolbar_test.cpp
+index 13acadc..25f578f 100644
+--- a/tests/toolbar_test.cpp
++++ b/tests/toolbar_test.cpp
+@@ -128,6 +128,8 @@ int wmain() {
+         embedded.right - embedded.left != expectedWidth || IsWindowVisible(aiBar) ||
+         IsWindowVisible(history) || !IsWindowVisible(toggle))
+         return 32;
++    SendMessageW(toolbar, TB_CHECKBUTTON, 500, FALSE);
++    SendMessageW(toolbar, TB_SETSTATE, 500, MAKELPARAM(TBSTATE_ENABLED, 0));
+     RECT listBounds{};
+     GetWindowRect(list, &listBounds);
+     if (listBounds.left != stockList.left || listBounds.right != embedded.left ||

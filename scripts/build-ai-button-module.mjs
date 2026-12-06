@@ -47,9 +47,11 @@ try {
   const patches = [];
   if (pin.supportedEditorVersions) patches.push("ai-button-98745.patch");
   if (pin.windowLayout === "right-sidebar-v1") patches.push("ai-button-sidebar.patch");
-  if (["embedded-panel-v2", "embedded-workspace-v3"].includes(pin.windowLayout))
+  if (["embedded-panel-v2", "embedded-workspace-v3", "embedded-workspace-v4"].includes(pin.windowLayout))
     patches.push("ai-button-embedded.patch");
-  if (pin.windowLayout === "embedded-workspace-v3") patches.push("ai-button-workspace.patch");
+  if (["embedded-workspace-v3", "embedded-workspace-v4"].includes(pin.windowLayout))
+    patches.push("ai-button-workspace.patch");
+  if (pin.windowLayout === "embedded-workspace-v4") patches.push("ai-button-active-highlight.patch");
   let buildSource = source;
   if (patches.length) {
     const work = path.join(root, "work");
@@ -61,8 +63,10 @@ try {
     await fs.unlink(archive);
     const relative = path.relative(root, buildSource).split(path.sep).join("/");
     for (const patch of patches) {
-      execFileSync("git", ["apply", "--directory=" + relative, path.join(root, "windows", patch)],
-        { cwd: root, windowsHide: true });
+      const contents = await fs.readFile(path.join(root, "windows", patch), "utf8");
+      // The pinned Git archive uses LF even in Windows worktrees with CRLF checkout.
+      execFileSync("git", ["apply", "--directory=" + relative, "-"],
+        { cwd: root, windowsHide: true, input: contents.replace(/\r\n/g, "\n") });
     }
   }
   execFileSync(

@@ -61,7 +61,7 @@ Windows SDK and Git are required. Alternatively pass the path of an existing
 clean checkout at that exact commit to `ai-button:build`.
 
 The module is installed locally in the ignored
-`native/bin/windows-x64/ai-button/<revision>-98745-embedded-workspace-v3` directory. Earlier builds
+`native/bin/windows-x64/ai-button/<revision>-98745-embedded-workspace-v4` directory. Earlier builds
 use separate paths. Packaging accepts a **new** destination
 directory. It copies only the
 declared runtime, bridge and notices; it excludes upstream C++ sources, debug
