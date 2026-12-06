@@ -46,14 +46,20 @@ try {
   }
   const patches = [];
   if (pin.supportedEditorVersions) patches.push("ai-button-98745.patch");
-  if (pin.windowLayout === "right-sidebar-v1") patches.push("ai-button-sidebar.patch");
-  const workspaceLayouts = ["embedded-workspace-v3", "embedded-workspace-v4", "embedded-workspace-v5"];
-  if (pin.windowLayout === "embedded-panel-v2" || workspaceLayouts.includes(pin.windowLayout))
-    patches.push("ai-button-embedded.patch");
-  if (workspaceLayouts.includes(pin.windowLayout)) patches.push("ai-button-workspace.patch");
-  if (["embedded-workspace-v4", "embedded-workspace-v5"].includes(pin.windowLayout))
-    patches.push("ai-button-active-highlight.patch");
-  if (pin.windowLayout === "embedded-workspace-v5") patches.push("ai-button-trigger-expression.patch");
+  if (pin.windowLayout === "right-sidebar-v1") {
+    patches.push("ai-button-sidebar.patch");
+  } else if (pin.windowLayout) {
+    for (const [layout, patch] of [
+      ["embedded-panel-v2", "ai-button-embedded.patch"],
+      ["embedded-workspace-v3", "ai-button-workspace.patch"],
+      ["embedded-workspace-v4", "ai-button-active-highlight.patch"],
+      ["embedded-workspace-v5", "ai-button-trigger-expression.patch"],
+      ["embedded-workspace-v6", "ai-button-proportional-workspace.patch"],
+    ]) {
+      patches.push(patch);
+      if (pin.windowLayout === layout) break;
+    }
+  }
   let buildSource = source;
   if (patches.length) {
     const work = path.join(root, "work");

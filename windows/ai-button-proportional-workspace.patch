@@ -1,0 +1,507 @@
+diff --git a/src/ai_button.cpp b/src/ai_button.cpp
+index 4fd97da..43f1a84 100644
+--- a/src/ai_button.cpp
++++ b/src/ai_button.cpp
+@@ -107,6 +107,7 @@ constexpr size_t kMaxImages = 5;
+ constexpr ULONGLONG kMaxImagesBytes = 20ull * 1024 * 1024;
+ constexpr UINT kCommand = 60000;
+ constexpr UINT kUpdateEmbedding = WM_APP + 67;
++constexpr UINT kRepaintEmbedded = WM_APP + 68;
+ constexpr DWORD kFloatingStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+ constexpr DWORD kEmbeddedStyle = WS_CHILD | WS_BORDER | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+ HMODULE moduleHandle = nullptr;
+@@ -157,6 +158,10 @@ struct EditorPane {
+     RECT nativeBounds, fittedBounds;
+     bool addedSiblingClip;
+ };
++struct EditorColumns {
++    HWND list, header;
++    std::vector<int> nativeWidths, fittedWidths;
++};
+ struct EditorClip {
+     HWND window;
+     HRGN original;
+@@ -174,7 +179,8 @@ struct Context {
+     WINDOWPLACEMENT floatingPlacement;
+     bool embedded;
+     HWND clipHost;
+-    bool addedClipChildren;
++    bool addedClipChildren, repaintPending;
++    std::vector<EditorColumns> fittedColumns;
+     std::vector<EditorPane> fittedPanes;
+     std::vector<EditorClip> editorClips;
+     UINT command;
+@@ -2307,37 +2313,44 @@ void RestoreEditorPanes(Context *ctx, HWND host) {
+     ctx->fittedPanes.clear();
+ }
+
+-// Resize the Editor's right-hand work surfaces so controls can recalculate their columns,
+-// scrollbars and text viewport. Decorative controls fall back to clipping below the tab strip.
+-bool FitWorkSurface(HWND control, const RECT &native, const RECT &client, const RECT &chat, RECT &fitted) {
+-    if (native.right <= chat.left || native.bottom <= chat.top || native.top >= chat.bottom)
+-        return false;
+-    wchar_t kind[64]{};
+-    if (!GetClassNameW(control, kind, 64))
++struct EditorWorkspace {
++    LONG nativeWidth, left, right, toolbarBottom, edgeGutter;
++
++    LONG FitX(LONG x) const {
++        // Keep the outside padding and the vertical scrollbar in device pixels.
++        constexpr LONG inset = 8;
++        if (x < inset)
++            return left + x;
++        if (x >= nativeWidth - edgeGutter)
++            return right + x - nativeWidth;
++        return left + inset + MulDiv(x - inset, right - left - edgeGutter - inset,
++                                     nativeWidth - edgeGutter - inset);
++    }
++};
++
++RECT NativeEditorBounds(Context *ctx, HWND host, HWND window) {
++    RECT current = EditorControlBounds(host, window);
++    auto pane = std::find_if(ctx->fittedPanes.begin(), ctx->fittedPanes.end(),
++                             [window](const EditorPane &item) { return item.window == window; });
++    return pane != ctx->fittedPanes.end() && EqualRect(&current, &pane->fittedBounds)
++               ? pane->nativeBounds : current;
++}
++
++bool FitWorkSurface(const RECT &native, const EditorWorkspace &workspace, RECT &fitted) {
++    if (native.bottom <= workspace.toolbarBottom || native.right <= native.left || native.left < 0 ||
++        native.right > workspace.nativeWidth + 2)
+         return false;
+-    const bool scrollbar = !lstrcmpiW(kind, L"ScrollBar");
+-    const bool fullWidthSurface = native.right >= client.right - 32 && native.right - native.left >= 240;
+-    const bool flexible = fullWidthSurface || !lstrcmpiW(kind, L"Scintilla") || !lstrcmpiW(kind, WC_TREEVIEWW) ||
+-                          !lstrcmpiW(kind, WC_LISTVIEWW) || !lstrcmpiW(kind, WC_TABCONTROLW) ||
+-                          !lstrcmpiW(kind, L"GfxViewClass") || !lstrcmpiW(kind, L"#32770") ||
+-                          (!lstrcmpiW(kind, L"Static") &&
+-                           (GetWindowLongPtrW(control, GWL_STYLE) & SS_TYPEMASK) == SS_ETCHEDFRAME);
+-    const LONG edgeGap = client.right - native.right;
+-    const LONG inset = edgeGap > 0 && edgeGap <= 24 ? edgeGap : 0;
+     fitted = native;
+-    fitted.right = chat.left - inset;
+-    if (scrollbar && (GetWindowLongPtrW(control, GWL_STYLE) & SBS_VERT)) {
+-        fitted.left -= native.right - fitted.right;
+-        return native.left >= client.right - 32 && fitted.left >= 0;
+-    }
+-    return (flexible || scrollbar) && fitted.right - fitted.left >= (scrollbar ? 32 : 104);
++    fitted.left = workspace.FitX(native.left);
++    fitted.right = (std::max)(fitted.left + 1, workspace.FitX(native.right));
++    return true;
+ }
+
+ void RestoreEditorClip(HWND host, EditorClip &clip);
+
+ // The Triggers parameter expression is a row of separate text and link controls.
+ // Keep the original reading order while wrapping those controls above the parameter help.
+-std::vector<EditorPane> WrapTriggerExpression(Context *ctx, HWND host, const RECT &chat) {
++std::vector<EditorPane> WrapTriggerExpression(Context *ctx, HWND host, const EditorWorkspace &workspace) {
+     HWND parameters = GetDlgItem(host, 468);
+     HWND divider = GetDlgItem(host, 456);
+     HWND help = GetDlgItem(host, 469);
+@@ -2347,10 +2360,10 @@ std::vector<EditorPane> WrapTriggerExpression(Context *ctx, HWND host, const REC
+     if (!GetClassNameW(parameters, kind, 64) || lstrcmpiW(kind, WC_TREEVIEWW) ||
+         !GetClassNameW(help, kind, 64) || _wcsnicmp(kind, L"RichEdit", 8))
+         return {};
+-    RECT band = EditorControlBounds(host, divider);
+-    const LONG limit = chat.left - 4;
++    RECT band = NativeEditorBounds(ctx, host, divider);
++    const LONG limit = workspace.right - 4;
+     const LONG helpTop = EditorControlBounds(host, help).top;
+-    if (limit - band.left < 120 || helpTop <= band.bottom)
++    if (limit - workspace.FitX(band.left) < 120 || helpTop <= band.bottom)
+         return {};
+
+     std::vector<EditorPane> parts;
+@@ -2358,22 +2371,17 @@ std::vector<EditorPane> WrapTriggerExpression(Context *ctx, HWND host, const REC
+         if (!IsWindowVisible(child) || !GetClassNameW(child, kind, 64) ||
+             (lstrcmpiW(kind, L"Static") && lstrcmpiW(kind, L"Button")))
+             continue;
+-        RECT native = EditorControlBounds(host, child);
+-        auto previous = std::find_if(ctx->fittedPanes.begin(), ctx->fittedPanes.end(),
+-                                     [child](const EditorPane &pane) { return pane.window == child; });
+-        if (previous != ctx->fittedPanes.end() && EqualRect(&native, &previous->fittedBounds))
+-            native = previous->nativeBounds;
++        RECT native = NativeEditorBounds(ctx, host, child);
+         if (native.left >= band.left && native.top >= band.bottom && native.top <= band.bottom + 12 &&
+             native.bottom > native.top && native.bottom <= helpTop && native.right > native.left)
+             parts.push_back({child, native, native, false});
+     }
+-    if (parts.empty() ||
+-        std::none_of(parts.begin(), parts.end(), [limit](const EditorPane &part) { return part.nativeBounds.right > limit; }))
++    if (parts.empty())
+         return {};
+     std::sort(parts.begin(), parts.end(), [](const EditorPane &a, const EditorPane &b) {
+         return a.nativeBounds.left < b.nativeBounds.left;
+     });
+-    const LONG origin = parts.front().nativeBounds.left;
++    const LONG origin = workspace.FitX(parts.front().nativeBounds.left);
+     if (limit - origin < 120)
+         return {};
+     LONG x = origin, y = parts.front().nativeBounds.top, rowHeight = 0;
+@@ -2396,11 +2404,9 @@ std::vector<EditorPane> WrapTriggerExpression(Context *ctx, HWND host, const REC
+     return parts;
+ }
+
+-void FitEditorPanes(Context *ctx, HWND host, const RECT &chat) {
+-    RECT client{};
+-    GetClientRect(host, &client);
++void FitEditorPanes(Context *ctx, HWND host, const EditorWorkspace &workspace) {
+     auto &panes = ctx->fittedPanes;
+-    const auto expression = WrapTriggerExpression(ctx, host, chat);
++    const auto expression = WrapTriggerExpression(ctx, host, workspace);
+     panes.erase(std::remove_if(panes.begin(), panes.end(),
+                                [host](const EditorPane &pane) { return GetParent(pane.window) != host; }),
+                 panes.end());
+@@ -2419,7 +2425,7 @@ void FitEditorPanes(Context *ctx, HWND host, const RECT &chat) {
+         if (fits)
+             fitted = part->fittedBounds;
+         else
+-            fits = FitWorkSurface(child, native, client, chat, fitted);
++            fits = FitWorkSurface(native, workspace, fitted);
+         if (!fits) {
+             if (stillFitted)
+                 PositionEditorControl(child, native);
+@@ -2458,6 +2464,101 @@ void FitEditorPanes(Context *ctx, HWND host, const RECT &chat) {
+     }
+ }
+
++std::vector<int> ReadColumnWidths(HWND list, HWND header) {
++    LRESULT count = SendMessageW(header, HDM_GETITEMCOUNT, 0, 0);
++    if (count < 1 || count > 100)
++        return {};
++    std::vector<int> widths;
++    for (LRESULT i = 0; i < count; ++i)
++        widths.push_back(static_cast<int>(SendMessageW(list, LVM_GETCOLUMNWIDTH, i, 0)));
++    return widths;
++}
++
++void RestoreEditorColumns(Context *ctx, HWND host) {
++    for (const auto &columns : ctx->fittedColumns) {
++        if (!IsChild(host, columns.list) ||
++            reinterpret_cast<HWND>(SendMessageW(columns.list, LVM_GETHEADER, 0, 0)) != columns.header)
++            continue;
++        auto current = ReadColumnWidths(columns.list, columns.header);
++        if (current.size() != columns.fittedWidths.size())
++            continue;
++        for (size_t i = 0; i < current.size(); ++i)
++            if (current[i] == columns.fittedWidths[i] && current[i] != columns.nativeWidths[i])
++                SendMessageW(columns.list, LVM_SETCOLUMNWIDTH, i, MAKELPARAM(columns.nativeWidths[i], 0));
++    }
++    ctx->fittedColumns.clear();
++}
++
++BOOL CALLBACK FitReportColumns(HWND view, LPARAM context) {
++    auto ctx = reinterpret_cast<Context *>(context);
++    if (!IsWindowVisible(view) || view == ctx->window || IsChild(ctx->window, view))
++        return TRUE;
++    wchar_t kind[32]{};
++    if (!GetClassNameW(view, kind, 32) || lstrcmpiW(kind, WC_LISTVIEWW) ||
++        (GetWindowLongPtrW(view, GWL_STYLE) & LVS_TYPEMASK) != LVS_REPORT)
++        return TRUE;
++
++    HWND header = reinterpret_cast<HWND>(SendMessageW(view, LVM_GETHEADER, 0, 0));
++    RECT client{};
++    if (!IsWindow(header) || !GetClientRect(view, &client))
++        return TRUE;
++    auto current = ReadColumnWidths(view, header);
++    if (current.empty())
++        return TRUE;
++
++    auto &tracked = ctx->fittedColumns;
++    auto found = std::find_if(tracked.begin(), tracked.end(),
++                              [view](const EditorColumns &entry) { return entry.list == view; });
++    const bool known = found != tracked.end() && found->header == header &&
++                       found->fittedWidths.size() == current.size();
++    auto native = known ? found->nativeWidths : current;
++    if (known)
++        for (size_t i = 0; i < current.size(); ++i)
++            if (current[i] != found->fittedWidths[i])
++                native[i] = current[i];
++
++    int total = 0, visible = 0;
++    for (int width : native) {
++        total += (std::max)(0, width);
++        visible += width > 0;
++    }
++    const int available = client.right;
++    if (!visible || available < 64)
++        return TRUE;
++    auto desired = native;
++    if (total > available) {
++        const int minimum = (std::min)(44, available / (2 * visible));
++        int sumWeight = 0, allocated = 0;
++        for (int width : native)
++            sumWeight += (std::max)(0, width - minimum);
++        int weighted = 0;
++        for (size_t i = 0; i < native.size(); ++i) {
++            if (native[i] <= 0)
++                continue;
++            weighted += (std::max)(0, native[i] - minimum);
++            int next = MulDiv(weighted, available - minimum * visible, sumWeight);
++            desired[i] = minimum + next - allocated;
++            allocated = next;
++        }
++    }
++    if (desired != current) {
++        for (size_t i = 0; i < current.size(); ++i)
++            if (current[i] != desired[i])
++                SendMessageW(view, LVM_SETCOLUMNWIDTH, i, MAKELPARAM(desired[i], 0));
++        current = ReadColumnWidths(view, header);
++    }
++    if (current != native && current.size() == native.size()) {
++        EditorColumns state{view, header, std::move(native), std::move(current)};
++        if (found != tracked.end())
++            *found = std::move(state);
++        else
++            tracked.push_back(std::move(state));
++    } else if (found != tracked.end()) {
++        tracked.erase(found);
++    }
++    return TRUE;
++}
++
+ void RestoreEditorClip(HWND host, EditorClip &clip) {
+     if (GetParent(clip.window) == host) {
+         EndSiblingClipping(clip.window, clip.addedSiblingClip);
+@@ -2477,6 +2578,7 @@ void ReleaseEditorClips(Context *ctx) {
+         RestoreEditorClip(host, clip);
+     ctx->editorClips.clear();
+     RestoreEditorPanes(ctx, host);
++    RestoreEditorColumns(ctx, host);
+     if (ctx->addedClipChildren && IsWindow(host)) {
+         auto style = GetWindowLongPtrW(host, GWL_STYLE);
+         SetWindowLongPtrW(host, GWL_STYLE, style & ~static_cast<LONG_PTR>(WS_CLIPCHILDREN));
+@@ -2499,7 +2601,7 @@ bool ApplyEditorClip(const EditorClip &clip) {
+     return applied;
+ }
+
+-void ClipEditorBehindChat(Context *ctx, HWND host, RECT chat) {
++void ClipEditorBehindChat(Context *ctx, HWND host, RECT chat, const EditorWorkspace &workspace) {
+     if (ctx->clipHost != host) {
+         ReleaseEditorClips(ctx);
+         ctx->clipHost = host;
+@@ -2509,7 +2611,13 @@ void ClipEditorBehindChat(Context *ctx, HWND host, RECT chat) {
+             SetWindowLongPtrW(host, GWL_STYLE, style | WS_CLIPCHILDREN);
+     }
+
+-    FitEditorPanes(ctx, host, chat);
++    FitEditorPanes(ctx, host, workspace);
++    ctx->fittedColumns.erase(std::remove_if(ctx->fittedColumns.begin(), ctx->fittedColumns.end(),
++                                           [host](const EditorColumns &entry) {
++                                               return !IsChild(host, entry.list) || !IsWindow(entry.header);
++                                           }),
++                             ctx->fittedColumns.end());
++    EnumChildWindows(host, FitReportColumns, reinterpret_cast<LPARAM>(ctx));
+     MapWindowPoints(host, nullptr, reinterpret_cast<POINT *>(&chat), 2);
+     auto &clips = ctx->editorClips;
+     for (auto it = clips.begin(); it != clips.end();) {
+@@ -2622,8 +2730,20 @@ void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChange
+     }
+     EditorTabStrip strip{host, window, toolbar.bottom, toolbar.bottom};
+     EnumChildWindows(host, IncludeTabStrip, reinterpret_cast<LPARAM>(&strip));
+-    LONG width = (std::min)((std::max)(client.right * 35 / 100, 440L), client.right / 2);
+-    RECT desired{client.right - width, (std::max)(0L, strip.bottom), client.right, client.bottom};
++    RECT visible = client;
++    MONITORINFO monitor{sizeof(monitor)};
++    if (GetMonitorInfoW(MonitorFromWindow(host, MONITOR_DEFAULTTONEAREST), &monitor)) {
++        RECT work = monitor.rcWork;
++        MapWindowPoints(nullptr, host, reinterpret_cast<POINT *>(&work), 2);
++        // Keep the composer and header on screen even when a restored module extends off the monitor.
++        visible.left = (std::max)(0L, work.left);
++        visible.top = (std::max)(0L, work.top);
++        visible.right = (std::min)(visible.right, work.right);
++        visible.bottom = (std::min)(visible.bottom, work.bottom);
++    }
++    const LONG available = visible.right - visible.left;
++    LONG width = (std::min)((std::max)(available * 35 / 100, 360L), available * 45 / 100);
++    RECT desired{visible.right - width, (std::max)(visible.top, strip.bottom), visible.right, visible.bottom};
+     if (desired.bottom <= desired.top || width <= 0) {
+         ReleaseEditorClips(ctx);
+         return;
+@@ -2633,8 +2753,11 @@ void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChange
+     if (frameChanged || !EqualRect(&desired, &current) || GetWindow(window, GW_HWNDPREV))
+         SetWindowPos(window, HWND_TOP, desired.left, desired.top, width, desired.bottom - desired.top,
+                      SWP_NOACTIVATE | (frameChanged ? SWP_FRAMECHANGED : 0));
+-    if (IsWindowVisible(window))
+-        ClipEditorBehindChat(ctx, host, desired);
++    if (IsWindowVisible(window)) {
++        const EditorWorkspace workspace{client.right, visible.left, desired.left, toolbar.bottom,
++                                        GetSystemMetrics(SM_CXVSCROLL)};
++        ClipEditorBehindChat(ctx, host, desired, workspace);
++    }
+     else
+         ReleaseEditorClips(ctx);
+     SyncNativeChatButton(ctx);
+@@ -2655,7 +2778,7 @@ void SetChatPresentation(Context *ctx, bool embed) {
+         ShowWindow(window, SW_HIDE);
+         SetMenu(window, nullptr);
+         SetWindowLongPtrW(window, GWL_STYLE, kEmbeddedStyle);
+-        SetWindowLongPtrW(window, GWL_EXSTYLE, WS_EX_CONTROLPARENT);
++        SetWindowLongPtrW(window, GWL_EXSTYLE, WS_EX_CONTROLPARENT | WS_EX_COMPOSITED);
+         ctx->embedded = true;
+         PlaceEmbeddedChat(ctx, host, true);
+         if (GetParent(window) == host) {
+@@ -2860,6 +2983,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         PlaceEmbeddedChat(ctx, reinterpret_cast<HWND>(l));
+         return 0;
+     }
++    if (msg == kRepaintEmbedded && ctx) {
++        ctx->repaintPending = false;
++        if (ctx->embedded && IsWindowVisible(window))
++            RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
++        return 0;
++    }
+     if (msg == WM_TIMER && w == 1 && ctx) {
+         SyncFileCommands(ctx);
+         SyncEditorTitle(ctx);
+@@ -3188,6 +3317,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         ctx->floatingMenu = nullptr;
+         ctx->activeEditor = nullptr;
+         ctx->embedded = false;
++        ctx->repaintPending = false;
+         KillTimer(window, 1);
+         KillTimer(window, 2);
+         if (currentAIWindow == window)
+@@ -3361,7 +3491,8 @@ LRESULT CALLBACK OwnerProc(HWND owner, UINT message, WPARAM w, LPARAM l, UINT_PT
+         if (chat->embedded && GetParent(chat->window) == owner) {
+             const bool tabChanged = message == WM_NOTIFY && l &&
+                                     reinterpret_cast<NMHDR *>(l)->code == TCN_SELCHANGE;
+-            if (message == WM_SIZE || message == WM_PARENTNOTIFY || tabChanged)
++            if (message == WM_SIZE || message == WM_MOVE || message == WM_DISPLAYCHANGE ||
++                message == WM_PARENTNOTIFY || tabChanged)
+                 PostMessageW(chat->window, kUpdateEmbedding, 0, 0);
+             if (message == WM_DESTROY && owner != chat->owner)
+                 PlaceEmbeddedChat(chat, chat->owner);
+@@ -3369,11 +3500,9 @@ LRESULT CALLBACK OwnerProc(HWND owner, UINT message, WPARAM w, LPARAM l, UINT_PT
+                 RECT dirty{}, overlap{};
+                 RECT bounds = EditorControlBounds(owner, chat->window);
+                 if (GetUpdateRect(owner, &dirty, FALSE) && IntersectRect(&overlap, &dirty, &bounds)) {
+-                    HWND panel = chat->window;
+-                    LRESULT result = DefSubclassProc(owner, message, w, l);
+-                    if (GetParent(panel) == owner)
+-                        RedrawWindow(panel, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+-                    return result;
++                    if (!chat->repaintPending)
++                        chat->repaintPending = PostMessageW(chat->window, kRepaintEmbedded, 0, 0) != FALSE;
++                    return DefSubclassProc(owner, message, w, l);
+                 }
+             }
+             if (message == WM_ERASEBKGND && IsWindowVisible(chat->window)) {
+diff --git a/tests/toolbar_test.cpp b/tests/toolbar_test.cpp
+index 2e71e08..9f07cf4 100644
+--- a/tests/toolbar_test.cpp
++++ b/tests/toolbar_test.cpp
+@@ -59,8 +59,23 @@ int wmain() {
+     RECT stockList{};
+     if (!list || !GetWindowRect(list, &stockList))
+         return 43;
+-    const LONG dockWidth = (std::min)((std::max)(workspace.right * 35 / 100, 440L), workspace.right / 2);
+-    const LONG expressionLeft = workspace.right - dockWidth - 300;
++    const int stockName = (stockList.right - stockList.left) * 55 / 100;
++    const int stockValue = stockList.right - stockList.left - stockName - 4;
++    wchar_t fieldTitle[] = L"Field", valueTitle[] = L"Value";
++    LVCOLUMNW field{};
++    field.mask = LVCF_TEXT | LVCF_WIDTH;
++    field.pszText = fieldTitle;
++    field.cx = stockName;
++    LVCOLUMNW value = field;
++    value.pszText = valueTitle;
++    value.cx = stockValue;
++    if (SendMessageW(list, LVM_INSERTCOLUMNW, 0, reinterpret_cast<LPARAM>(&field)) != 0 ||
++        SendMessageW(list, LVM_INSERTCOLUMNW, 1, reinterpret_cast<LPARAM>(&value)) != 1)
++        return 49;
++    const LONG dockWidth = (std::min)((std::max)(workspace.right * 35 / 100, 360L), workspace.right * 45 / 100);
++    const LONG expressionLeft = workspace.right - dockWidth - 200;
++    const LONG expressionWidth = workspace.right - expressionLeft;
++    const LONG firstPartWidth = expressionWidth * 2 / 3;
+     HWND parameters = CreateWindowExW(0, WC_TREEVIEWW, nullptr, WS_CHILD | WS_VISIBLE, expressionLeft, 65,
+                                       workspace.right - expressionLeft, 90, parent,
+                                       reinterpret_cast<HMENU>(static_cast<INT_PTR>(468)), nullptr, nullptr);
+@@ -72,15 +87,16 @@ int wmain() {
+                                       expressionLeft, 245, workspace.right - expressionLeft, 30, parent,
+                                       reinterpret_cast<HMENU>(static_cast<INT_PTR>(469)), nullptr, nullptr) : nullptr;
+     HWND firstPart = CreateWindowExW(0, L"BUTTON", L"Expression", WS_CHILD | WS_VISIBLE,
+-                                     expressionLeft, 165, 210, 25, parent, nullptr, nullptr, nullptr);
++                                     expressionLeft, 165, firstPartWidth, 25, parent, nullptr, nullptr, nullptr);
+     HWND secondPart = CreateWindowExW(0, L"BUTTON", L"Parameter", WS_CHILD | WS_VISIBLE,
+-                                      expressionLeft + 212, 165, 150, 25, parent, nullptr, nullptr, nullptr);
++                                      expressionLeft + firstPartWidth + 2, 165, expressionWidth - firstPartWidth - 4,
++                                      25, parent, nullptr, nullptr, nullptr);
+     RECT originalPart{};
+     if (!parameters || !divider || !help || !firstPart || !secondPart || !GetWindowRect(secondPart, &originalPart))
+         return 46;
+     const LONG surfaceLeft = workspace.right - dockWidth + 4;
+     HWND surface = CreateWindowExW(0, L"STATIC", nullptr, WS_CHILD | WS_VISIBLE, surfaceLeft, 62,
+-                                   dockWidth - 4, workspace.bottom - 62, parent, nullptr, nullptr, nullptr);
++                                   dockWidth + 16, workspace.bottom - 62, parent, nullptr, nullptr, nullptr);
+     HRGN originalRegion = CreateRectRgn(0, 0, dockWidth - 8, workspace.bottom - 62);
+     HRGN currentRegion = CreateRectRgn(0, 0, 0, 0);
+     if (!surface || !originalRegion || !currentRegion ||
+@@ -140,8 +156,9 @@ int wmain() {
+     GetClientRect(parent, &client);
+     const LONG clientWidth = client.right;
+     MapWindowPoints(parent, nullptr, reinterpret_cast<POINT *>(&client), 2);
+-    const LONG expectedWidth = (std::min)((std::max)(clientWidth * 35 / 100, 440L), clientWidth / 2);
++    const LONG expectedWidth = (std::min)((std::max)(clientWidth * 35 / 100, 360L), clientWidth * 45 / 100);
+     if (GetParent(aiWindow) != parent || !(GetWindowLongPtrW(aiWindow, GWL_STYLE) & WS_CHILD) ||
++        !(GetWindowLongPtrW(aiWindow, GWL_EXSTYLE) & WS_EX_COMPOSITED) ||
+         !EqualRect(&original, &editor) || embedded.right != client.right ||
+         embedded.right - embedded.left != expectedWidth || IsWindowVisible(aiBar) ||
+         IsWindowVisible(history) || !IsWindowVisible(toggle))
+@@ -150,8 +167,17 @@ int wmain() {
+     SendMessageW(toolbar, TB_SETSTATE, 500, MAKELPARAM(TBSTATE_ENABLED, 0));
+     RECT listBounds{};
+     GetWindowRect(list, &listBounds);
+-    if (listBounds.left != stockList.left || listBounds.right != embedded.left ||
+-        listBounds.bottom != stockList.bottom || !(SendMessageW(toolbar, TB_GETSTATE, 500, 0) & TBSTATE_CHECKED))
++    const LONG gutter = GetSystemMetrics(SM_CXVSCROLL);
++    const LONG fittedLeft = client.left + 8 + MulDiv(stockList.left - client.left - 8,
++                                                     embedded.left - client.left - gutter - 8,
++                                                     clientWidth - gutter - 8);
++    RECT listClient{};
++    GetClientRect(list, &listClient);
++    LRESULT fieldWidth = SendMessageW(list, LVM_GETCOLUMNWIDTH, 0, 0);
++    LRESULT valueWidth = SendMessageW(list, LVM_GETCOLUMNWIDTH, 1, 0);
++    if (listBounds.left != fittedLeft || listBounds.right != embedded.left || listBounds.bottom != stockList.bottom ||
++        fieldWidth + valueWidth > listClient.right || !valueWidth ||
++        !(SendMessageW(toolbar, TB_GETSTATE, 500, 0) & TBSTATE_CHECKED))
+         return 44;
+     for (auto pair : {std::pair<int, int>{103, 104}, {104, 124}, {126, 127}, {127, 128}, {127, 117}}) {
+         RECT first{}, second{}, overlap{};
+@@ -184,7 +210,8 @@ int wmain() {
+                  reinterpret_cast<LPARAM>(GetDlgItem(aiWindow, 128)));
+     GetWindowRect(list, &listBounds);
+     GetWindowRect(secondPart, &wrapped);
+-    if (!EqualRect(&originalPart, &wrapped))
++    if (!EqualRect(&originalPart, &wrapped) || SendMessageW(list, LVM_GETCOLUMNWIDTH, 0, 0) != stockName ||
++        SendMessageW(list, LVM_GETCOLUMNWIDTH, 1, 0) != stockValue)
+         return 48;
+     if (IsWindowVisible(aiWindow) || GetWindowRgn(surface, currentRegion) == ERROR ||
+         !EqualRgn(originalRegion, currentRegion) || !EqualRect(&listBounds, &stockList) ||
+@@ -194,6 +221,17 @@ int wmain() {
+     if (!IsWindowVisible(aiWindow) || GetParent(aiWindow) != parent ||
+         GetWindowRgn(surface, currentRegion) == ERROR || PtInRegion(currentRegion, dockWidth - 12, 35))
+         return 37;
++    SetWindowPos(parent, nullptr, original.left + 110, original.top, 0, 0,
++                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
++    SendMessageW(aiWindow, WM_APP + 67, 0, 0);
++    RECT visiblePanel{}, hideAction{};
++    GetWindowRect(aiWindow, &visiblePanel);
++    GetWindowRect(GetDlgItem(aiWindow, 128), &hideAction);
++    if (visiblePanel.right != work.right || hideAction.right > visiblePanel.right)
++        return 50;
++    SetWindowPos(parent, nullptr, original.left, original.top, 0, 0,
++                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
++    SendMessageW(aiWindow, WM_APP + 67, 0, 0);
+     SendMessageW(aiWindow, WM_COMMAND, MAKEWPARAM(127, BN_CLICKED), reinterpret_cast<LPARAM>(presentation));
+     RECT restored{};
+     GetWindowRect(aiWindow, &restored);
+@@ -281,6 +319,6 @@ int wmain() {
+     FreeLibrary(module);
+     DestroyWindow(parent);
+     FreeLibrary(rich);
+-    std::puts("PASS: active AI button, fitted Editor panes, wrapped trigger expression and restored workspace");
++    std::puts("PASS: proportional docking, readable columns, visible chat controls and restored Editor layout");
+     return 0;
+ }
