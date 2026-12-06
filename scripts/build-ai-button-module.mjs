@@ -44,18 +44,24 @@ try {
   } catch (missing) {
     if (missing.code !== "ENOENT") throw missing;
   }
+  const patches = [];
+  if (pin.supportedEditorVersions) patches.push("ai-button-98745.patch");
+  if (pin.windowLayout === "right-sidebar-v1") patches.push("ai-button-sidebar.patch");
+  if (pin.windowLayout === "embedded-panel-v2") patches.push("ai-button-embedded.patch");
   let buildSource = source;
-  if (pin.supportedEditorVersions) {
+  if (patches.length) {
     const work = path.join(root, "work");
     await fs.mkdir(work, { recursive: true });
-    buildSource = await fs.mkdtemp(path.join(work, "ai-button-98745-"));
+    buildSource = await fs.mkdtemp(path.join(work, "ai-button-source-"));
     const archive = path.join(buildSource, "source.tar");
     git("archive", "--format=tar", "--output=" + archive, pin.revision);
     execFileSync("tar.exe", ["-xf", archive, "-C", buildSource], { windowsHide: true });
     await fs.unlink(archive);
     const relative = path.relative(root, buildSource).split(path.sep).join("/");
-    execFileSync("git", ["apply", "--directory=" + relative, path.join(root, "windows/ai-button-98745.patch")],
-      { cwd: root, windowsHide: true });
+    for (const patch of patches) {
+      execFileSync("git", ["apply", "--directory=" + relative, path.join(root, "windows", patch)],
+        { cwd: root, windowsHide: true });
+    }
   }
   execFileSync(
     "powershell.exe",

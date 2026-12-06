@@ -2,14 +2,20 @@
 
 `SC2EditorToolkit.exe` connects the separately packaged AI Button module to an
 already running StarCraft II Editor. Click **AI** on that Editor's toolbar to
-open the chat. The module reuses the existing configured `sc2editor` MCP server,
+open the original resizable AI window. Choose **Embed in Editor** to move the
+same chat into the active Editor module. The embedded panel covers roughly the
+right third of the module below its toolbar and tab strip. It follows Terrain,
+Data and Triggers as you switch between them. The native controls and XML views
+paint only in the area outside the embedded chat. The **Chats** button expands the chat
+history. **Hide** keeps the draft and conversation available from the Editor's
+**AI** button, and **Separate window** restores the original window and its
+placement. The module reuses the existing configured `sc2editor` MCP server,
 provider accounts and current-document tools; it does not install or replace
 that server or create a map copy.
 
-The upstream extension is pinned by repository commit in `ai-button-release.json`.
-Its original DLL/loader and bridge remain separate under `modules/ai-button`.
-The installed Editor executable is not patched. This is an extension window,
-not a registered native Editor module.
+`ai-button-release.json` pins the upstream extension and the embedded panel
+layout. The DLL, loader and bridge live under `modules/ai-button`. The chat
+can run in a floating window or inside the native Editor modules.
 
 ## Requirements and use
 
@@ -25,6 +31,8 @@ Run `SC2EditorToolkit.exe`. A single visible Editor is selected automatically;
 with multiple Editors, choose one explicitly. The original loader checks its
 version and toolbar, then confirms attachment. No Editor or map is started,
 closed or saved by this launcher. An unknown loader result is not retried.
+If an older AI Button DLL is already loaded, save your work and restart the
+Editor before attaching this build.
 
 For explicit targeting or read-only package verification:
 
@@ -46,13 +54,13 @@ npm run ai-button:package -- C:\Tools\SC2EditorToolkit-AI
 ```
 
 The builder obtains the exact pinned upstream source in an ignored work folder.
-It applies the two-version loader check to a separate copy and runs the
-original Windows build and native tests there. Visual Studio C++ x64 tools,
+It applies the two-version loader check and the embedded panel patch to a
+separate copy, then runs the Windows build and native tests there. Visual Studio C++ x64 tools,
 Windows SDK and Git are required. Alternatively pass the path of an existing
 clean checkout at that exact commit to `ai-button:build`.
 
 The module is installed locally in the ignored
-`native/bin/windows-x64/ai-button/<revision>-98745` directory. Earlier builds
+`native/bin/windows-x64/ai-button/<revision>-98745-embedded-panel-v2` directory. Earlier builds
 use separate paths. Packaging accepts a **new** destination
 directory. It copies only the
 declared runtime, bridge and notices; it excludes upstream C++ sources, debug

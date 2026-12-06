@@ -1,0 +1,743 @@
+diff --git a/build.ps1 b/build.ps1
+index 211e103..68a3682 100644
+--- a/build.ps1
++++ b/build.ps1
+@@ -29,7 +29,7 @@ try {
+     & cl.exe /nologo /W4 /WX /std:c++17 /EHsc /utf-8 /MT `
+         (Join-Path $PSScriptRoot 'tests\toolbar_test.cpp') `
+         /Fe:toolbar_test.exe `
+-        user32.lib comctl32.lib
++        user32.lib gdi32.lib comctl32.lib
+     if ($LASTEXITCODE) { throw 'Test build failed.' }
+     & cl.exe /nologo /W4 /WX /std:c++17 /EHsc /utf-8 /MT `
+         (Join-Path $PSScriptRoot 'tests\file_toolbar_test.cpp') `
+diff --git a/src/ai_button.cpp b/src/ai_button.cpp
+index 03d0d5b..364d565 100644
+--- a/src/ai_button.cpp
++++ b/src/ai_button.cpp
+@@ -106,6 +106,9 @@ constexpr wchar_t kWindowClass[] = L"SC2AIButton.Window.v39";
+ constexpr size_t kMaxImages = 5;
+ constexpr ULONGLONG kMaxImagesBytes = 20ull * 1024 * 1024;
+ constexpr UINT kCommand = 60000;
++constexpr UINT kUpdateEmbedding = WM_APP + 67;
++constexpr DWORD kFloatingStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
++constexpr DWORD kEmbeddedStyle = WS_CHILD | WS_BORDER | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+ HMODULE moduleHandle = nullptr;
+ HMODULE richEditModule = nullptr;
+ HHOOK threadHook = nullptr;
+@@ -149,11 +152,24 @@ struct FileChangeItem {
+     std::wstring id, path, added, removed;
+     bool reverted;
+ };
++struct EditorClip {
++    HWND window;
++    HRGN original;
++    RECT cut;
++    SIZE size;
++};
+ struct Context {
+     // Native editor window and original toolbar state; the editor owns these handles.
+     HWND toolbar;
+     HWND owner;
+     HWND window;
++    HWND activeEditor;
++    HMENU floatingMenu;
++    WINDOWPLACEMENT floatingPlacement;
++    bool embedded;
++    HWND clipHost;
++    bool addedClipChildren;
++    std::vector<EditorClip> editorClips;
+     UINT command;
+     int legacy, legacyOriginalIndex;
+     unsigned long long legacyMask;
+@@ -163,7 +179,8 @@ struct Context {
+     // Controls owned by the separate AI window.
+     HWND aiToolbar, codex, claude, heading, status, description, history, input, send, placeholder;
+     HWND settings, model, config, showAll, showEditor, deleteChat, outlineButton, changesButton;
+-    bool claudeSelected, allChats;
++    HWND chatHistoryToggle, presentationToggle, hidePanel;
++    bool claudeSelected, allChats, historyOpen;
+     int fileCommands[3];
+     HIMAGELIST aiImages;
+     // The bridge runs in a child process; the reader posts events back to this window.
+@@ -654,6 +671,9 @@ enum : int {
+     kOutline = 123,
+     kChanges = 124,
+     kPlaceholder = 125,
++    kChatHistoryToggle = 126,
++    kPresentationToggle = 127,
++    kHidePanel = 128,
+     kPreviewBase = 130,
+     kRemoveImageBase = 140
+ };
+@@ -1085,8 +1105,11 @@ void RestoreTranscriptView(Context *ctx, const TranscriptView &view) {
+         SendMessageW(edit, EM_LINESCROLL, 0, view.firstLine - current);
+     }
+ }
++int AttachmentSpace(Context *ctx) {
++    return ctx->attachments.empty() ? 0 : 64;
++}
+ int PromptHeight(Context *ctx, int height, int top) {
+-    int attachmentSpace = ctx->attachments.empty() ? 0 : 64;
++    int attachmentSpace = AttachmentSpace(ctx);
+     int lines = static_cast<int>(SendMessageW(ctx->input, EM_GETLINECOUNT, 0, 0));
+     int maxInput = (std::max)(50, (std::min)(160, height - top - 200 - attachmentSpace));
+     return (std::min)(maxInput, (std::max)(50, lines * 20 + 12));
+@@ -1100,39 +1123,63 @@ void LayoutControls(Context *ctx, HWND window) {
+     RECT r{};
+     GetClientRect(window, &r);
+     int width = r.right, height = r.bottom;
+-    SendMessageW(ctx->aiToolbar, TB_AUTOSIZE, 0, 0);
+-    RECT bar{};
+-    GetWindowRect(ctx->aiToolbar, &bar);
+-    int top = bar.bottom - bar.top + 16;
+-    int sidebarX = 18;
++    const bool compact = ctx->embedded;
++    int top = 12;
++    if (!compact) {
++        SendMessageW(ctx->aiToolbar, TB_AUTOSIZE, 0, 0);
++        RECT bar{};
++        GetWindowRect(ctx->aiToolbar, &bar);
++        top = bar.bottom - bar.top + 16;
++    }
++    int sidebarX = compact ? 12 : 18;
+     int labelW = ControlTextWidth(ctx->history);
+     if (labelW < 1)
+         labelW = 48;
+     int allW = 28, editorW = 28, deleteW = 28;
+     int side = (std::max)(width < 1100 ? 220 : 280, labelW + allW + editorW + deleteW + 9 + 30);
+-    int mainX = side + 22, mainW = width - mainX - 22;
+-    if (mainW < 160)
+-        mainW = 160;
+-    MoveWindow(ctx->heading, mainX, top, 90, 24, TRUE);
+-    MoveWindow(ctx->status, mainX + 100, top, 190, 24, TRUE);
++    int mainX = compact ? sidebarX : side + 22;
++    int mainW = (std::max)(160, width - mainX - (compact ? sidebarX : 22));
++    int headingW = compact ? 63 : 90;
++    MoveWindow(ctx->heading, mainX, top, headingW, 24, TRUE);
++    MoveWindow(ctx->status, mainX + headingW + 7, top,
++               compact ? (std::max)(1, mainW - headingW - 114) : 190, 24, TRUE);
+     MoveWindow(ctx->config, mainX + mainW - 32, top - 4, 30, 30, TRUE);
+     MoveWindow(ctx->outlineButton, mainX + mainW - 68, top - 4, 30, 30, TRUE);
+     MoveWindow(ctx->changesButton, mainX + mainW - 104, top - 4, 30, 30, TRUE);
+-    MoveWindow(ctx->mcp, mainX, top + 32, mainW, 22, TRUE);
+-    int attachmentSpace = ctx->attachments.empty() ? 0 : 64;
+-    // Grow the prompt as lines are entered, keeping the bottom action row fixed.
+-    int inputHeight = PromptHeight(ctx, height, top);
++    int modeW = ControlTextWidth(ctx->presentationToggle) + 22;
++    int hideW = ControlTextWidth(ctx->hidePanel) + 20;
++    int chatW = ControlTextWidth(ctx->chatHistoryToggle) + 22;
++    int modeRight = mainX + mainW - (compact ? hideW + 6 : 0);
++    int modeX = modeRight - modeW;
++    int chatX = modeX - chatW - 6;
++    MoveWindow(ctx->mcp, mainX, top + 32, (std::max)(1, (compact ? chatX : modeX) - mainX - 8), 22, TRUE);
++    MoveWindow(ctx->presentationToggle, modeX, top + 28, modeW, 26, TRUE);
++    if (compact) {
++        MoveWindow(ctx->chatHistoryToggle, chatX, top + 28, chatW, 26, TRUE);
++        MoveWindow(ctx->hidePanel, mainX + mainW - hideW, top + 28, hideW, 26, TRUE);
++    }
++    ShowWindow(ctx->chatHistoryToggle, compact ? SW_SHOWNA : SW_HIDE);
++    ShowWindow(ctx->hidePanel, compact ? SW_SHOWNA : SW_HIDE);
++
++    const bool showHistory = !compact || ctx->historyOpen;
++    int historyTop = compact ? top + 55 : top - 4;
++    int listHeight = compact ? (std::max)(44, (std::min)(152, (height - historyTop) / 4))
++                             : (std::max)(1, height - top - 44);
++    int transcriptY = top + 60 + (compact && showHistory ? listHeight + 34 : 0);
++    int attachmentSpace = AttachmentSpace(ctx);
++    // Keep the bottom action row fixed as the prompt grows.
++    int inputHeight = PromptHeight(ctx, height, transcriptY - 60);
+     int inputY = height - inputHeight - 70;
+-    if (inputY < top + 160)
+-        inputY = top + 160;
+-    int transcriptHeight = inputY - top - 72 - attachmentSpace;
++    if (!compact)
++        inputY = (std::max)(inputY, top + 160);
++    int transcriptHeight = (std::max)(1, inputY - transcriptY - 12 - attachmentSpace);
+     RECT current{};
+     GetWindowRect(ctx->description, &current);
+     MapWindowPoints(nullptr, window, reinterpret_cast<POINT *>(&current), 2);
+-    if (current.left != mainX || current.top != top + 60 || current.right - current.left != mainW ||
++    if (current.left != mainX || current.top != transcriptY || current.right - current.left != mainW ||
+         current.bottom - current.top != transcriptHeight) {
+         auto view = CaptureTranscriptView(ctx);
+-        MoveWindow(ctx->description, mainX, top + 60, mainW, transcriptHeight, TRUE);
++        MoveWindow(ctx->description, mainX, transcriptY, mainW, transcriptHeight, TRUE);
+         RECT textArea{};
+         GetClientRect(ctx->description, &textArea);
+         if (textArea.right > 24 && textArea.bottom > 16) {
+@@ -1143,12 +1190,14 @@ void LayoutControls(Context *ctx, HWND window) {
+     }
+     int gap = 3;
+     int allX = sidebarX + labelW + gap, editorX = allX + allW + gap, deleteX = editorX + editorW + gap;
+-    MoveWindow(ctx->history, sidebarX, top - 4, labelW, 26, TRUE);
+-    MoveWindow(ctx->showAll, allX, top - 4, allW, 26, TRUE);
+-    MoveWindow(ctx->showEditor, editorX, top - 4, editorW, 26, TRUE);
+-    MoveWindow(ctx->deleteChat, deleteX, top - 4, deleteW, 26, TRUE);
+-    MoveWindow(ctx->chatList, sidebarX, top + 30, side - 30, height - top - 44, TRUE);
+-    int modelWidth = (std::min)(200, (std::max)(90, mainW - 92));
++    MoveWindow(ctx->history, sidebarX, historyTop, labelW, 26, TRUE);
++    MoveWindow(ctx->showAll, allX, historyTop, allW, 26, TRUE);
++    MoveWindow(ctx->showEditor, editorX, historyTop, editorW, 26, TRUE);
++    MoveWindow(ctx->deleteChat, deleteX, historyTop, deleteW, 26, TRUE);
++    MoveWindow(ctx->chatList, sidebarX, historyTop + 34, compact ? mainW : side - 30, listHeight, TRUE);
++    for (HWND control : {ctx->history, ctx->showAll, ctx->showEditor, ctx->deleteChat, ctx->chatList})
++        ShowWindow(control, showHistory ? SW_SHOWNA : SW_HIDE);
++    int modelWidth = (std::min)(200, mainW - 92);
+     MoveWindow(ctx->input, mainX + 8, inputY + 2, mainW - 16, inputHeight, TRUE);
+     SendMessageW(ctx->input, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(8, 8));
+     if (ctx->placeholder) {
+@@ -1168,10 +1217,12 @@ void LayoutControls(Context *ctx, HWND window) {
+     if (collapsedHeight > 0 && collapsedHeight < 30)
+         SetWindowPos(ctx->model, nullptr, modelX, actionY + (30 - collapsedHeight) / 2, 0, 0,
+                      SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
++    int previewSlot = compact ? (std::min)(102, mainW / static_cast<int>((std::max)(size_t{1}, ctx->attachments.size())))
++                              : 102;
+     for (size_t i = 0; i < kMaxImages; ++i) {
+-        int x = mainX + static_cast<int>(i) * 102;
+-        MoveWindow(ctx->previews[i], x, inputY - 60, 72, 54, TRUE);
+-        MoveWindow(ctx->removes[i], x + 74, inputY - 60, 24, 24, TRUE);
++        int x = mainX + static_cast<int>(i) * previewSlot;
++        MoveWindow(ctx->previews[i], x, inputY - 60, compact ? previewSlot - 4 : 72, 54, TRUE);
++        MoveWindow(ctx->removes[i], x + (compact ? previewSlot - 27 : 74), inputY - 60, 24, 24, TRUE);
+         ShowWindow(ctx->previews[i], i < ctx->attachments.size() ? SW_SHOW : SW_HIDE);
+         ShowWindow(ctx->removes[i], i < ctx->attachments.size() ? SW_SHOW : SW_HIDE);
+     }
+@@ -2142,6 +2193,230 @@ bool CopyToClipboard(HWND owner, const std::wstring &text) {
+         GlobalFree(memory);
+     return ok;
+ }
++Context *OpenChatContext() {
++    return IsWindow(currentAIWindow)
++               ? reinterpret_cast<Context *>(GetWindowLongPtrW(currentAIWindow, GWLP_USERDATA))
++               : nullptr;
++}
++
++void RestoreEditorClip(HWND host, EditorClip &clip) {
++    if (GetParent(clip.window) == host && SetWindowRgn(clip.window, clip.original, TRUE))
++        return; // Windows owns the restored region.
++    if (clip.original)
++        DeleteObject(clip.original);
++}
++
++void ReleaseEditorClips(Context *ctx) {
++    HWND host = ctx->clipHost;
++    if (!host)
++        return;
++    ctx->clipHost = nullptr;
++    for (auto &clip : ctx->editorClips)
++        RestoreEditorClip(host, clip);
++    ctx->editorClips.clear();
++    if (ctx->addedClipChildren && IsWindow(host)) {
++        auto style = GetWindowLongPtrW(host, GWL_STYLE);
++        SetWindowLongPtrW(host, GWL_STYLE, style & ~static_cast<LONG_PTR>(WS_CLIPCHILDREN));
++    }
++    ctx->addedClipChildren = false;
++}
++
++bool ApplyEditorClip(const EditorClip &clip) {
++    HRGN visible = CreateRectRgn(0, 0, clip.size.cx, clip.size.cy);
++    HRGN covered = CreateRectRgnIndirect(&clip.cut);
++    const bool copied = visible && (!clip.original ||
++                                    CombineRgn(visible, clip.original, nullptr, RGN_COPY) != ERROR);
++    const bool applied = copied && covered &&
++                         CombineRgn(visible, visible, covered, RGN_DIFF) != ERROR &&
++                         SetWindowRgn(clip.window, visible, TRUE);
++    if (!applied && visible)
++        DeleteObject(visible);
++    if (covered)
++        DeleteObject(covered);
++    return applied;
++}
++
++void ClipEditorBehindChat(Context *ctx, HWND host, RECT chat) {
++    if (ctx->clipHost != host) {
++        ReleaseEditorClips(ctx);
++        ctx->clipHost = host;
++        auto style = GetWindowLongPtrW(host, GWL_STYLE);
++        ctx->addedClipChildren = !(style & WS_CLIPCHILDREN);
++        if (ctx->addedClipChildren)
++            SetWindowLongPtrW(host, GWL_STYLE, style | WS_CLIPCHILDREN);
++    }
++
++    MapWindowPoints(host, nullptr, reinterpret_cast<POINT *>(&chat), 2);
++    auto &clips = ctx->editorClips;
++    for (auto it = clips.begin(); it != clips.end();) {
++        RECT bounds{}, overlap{};
++        if (GetParent(it->window) == host && GetWindowRect(it->window, &bounds) &&
++            IntersectRect(&overlap, &bounds, &chat)) {
++            ++it;
++        } else {
++            RestoreEditorClip(host, *it);
++            it = clips.erase(it);
++        }
++    }
++
++    // Some native controls paint past overlapping siblings, including the trigger tree and
++    // Scintilla. Clipping the common ancestor also limits painting by its descendants.
++    for (HWND child = GetWindow(host, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
++        if (child == ctx->window || !IsWindowVisible(child))
++            continue;
++        RECT bounds{}, cut{};
++        if (!GetWindowRect(child, &bounds) || !IntersectRect(&cut, &bounds, &chat))
++            continue;
++        OffsetRect(&cut, -bounds.left, -bounds.top);
++        SIZE size{bounds.right - bounds.left, bounds.bottom - bounds.top};
++        auto existing = std::find_if(clips.begin(), clips.end(),
++                                     [child](const EditorClip &clip) { return clip.window == child; });
++        if (existing != clips.end()) {
++            if (EqualRect(&existing->cut, &cut) && existing->size.cx == size.cx && existing->size.cy == size.cy)
++                continue;
++            EditorClip updated{child, existing->original, cut, size};
++            if (ApplyEditorClip(updated))
++                *existing = updated;
++            continue;
++        }
++        HRGN original = CreateRectRgn(0, 0, 0, 0);
++        if (!original)
++            continue;
++        if (GetWindowRgn(child, original) == ERROR) {
++            DeleteObject(original);
++            original = nullptr;
++        }
++        EditorClip clip{child, original, cut, size};
++        if (ApplyEditorClip(clip))
++            clips.push_back(clip);
++        else if (original)
++            DeleteObject(original);
++    }
++}
++
++struct EditorTabStrip {
++    HWND host, chat;
++    LONG toolbarBottom, bottom;
++};
++BOOL CALLBACK IncludeTabStrip(HWND tab, LPARAM arg) {
++    auto band = reinterpret_cast<EditorTabStrip *>(arg);
++    if (!IsWindowVisible(tab) || IsChild(band->chat, tab))
++        return TRUE;
++    wchar_t kind[64]{};
++    if (!GetClassNameW(tab, kind, 64) || lstrcmpiW(kind, WC_TABCONTROLW))
++        return TRUE;
++    RECT bounds{}, first{}, last{};
++    LRESULT count = SendMessageW(tab, TCM_GETITEMCOUNT, 0, 0);
++    if (count < 1 || !SendMessageW(tab, TCM_GETITEMRECT, 0, reinterpret_cast<LPARAM>(&first)) ||
++        !SendMessageW(tab, TCM_GETITEMRECT, count - 1, reinterpret_cast<LPARAM>(&last)))
++        return TRUE;
++    GetWindowRect(tab, &bounds);
++    MapWindowPoints(nullptr, band->host, reinterpret_cast<POINT *>(&bounds), 2);
++    LONG top = bounds.top + first.top;
++    LONG bottom = bounds.top + (std::max)(first.bottom, last.bottom);
++    if (bottom > band->toolbarBottom && top <= band->toolbarBottom + 72)
++        band->bottom = (std::max)(band->bottom, bottom + 2);
++    return TRUE;
++}
++
++void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChanged = false) {
++    // All native module frames are on the Editor UI thread. Only follow those frames.
++    if (preference && GetWindowThreadProcessId(preference, nullptr) == GetCurrentThreadId() &&
++        (EditorModuleToolbar(preference) || preference == ctx->owner))
++        ctx->activeEditor = preference;
++    if (!ctx->embedded)
++        return;
++
++    HWND window = ctx->window;
++    HWND host = ctx->activeEditor;
++    if (!IsWindowVisible(host) || IsIconic(host)) {
++        ReleaseEditorClips(ctx);
++        return;
++    }
++    if (GetParent(window) != host) {
++        ReleaseEditorClips(ctx);
++        SetParent(window, host);
++        if (GetParent(window) != host)
++            return;
++        frameChanged = true;
++    }
++
++    RECT client{}, toolbar{}, status{}, current{};
++    GetClientRect(host, &client);
++    HWND nativeToolbar = host == ctx->owner ? ctx->toolbar : EditorModuleToolbar(host);
++    if (GetWindowRect(nativeToolbar, &toolbar))
++        MapWindowPoints(nullptr, host, reinterpret_cast<POINT *>(&toolbar), 2);
++    HWND statusBar = FindWindowExW(host, nullptr, STATUSCLASSNAMEW, nullptr);
++    if (IsWindowVisible(statusBar) && GetWindowRect(statusBar, &status)) {
++        MapWindowPoints(nullptr, host, reinterpret_cast<POINT *>(&status), 2);
++        client.bottom = (std::min)(client.bottom, status.top);
++    }
++    EditorTabStrip strip{host, window, toolbar.bottom, toolbar.bottom};
++    EnumChildWindows(host, IncludeTabStrip, reinterpret_cast<LPARAM>(&strip));
++    LONG width = (std::min)((std::max)(client.right * 35 / 100, 440L), client.right / 2);
++    RECT desired{client.right - width, (std::max)(0L, strip.bottom), client.right, client.bottom};
++    if (desired.bottom <= desired.top || width <= 0) {
++        ReleaseEditorClips(ctx);
++        return;
++    }
++    GetWindowRect(window, &current);
++    MapWindowPoints(nullptr, host, reinterpret_cast<POINT *>(&current), 2);
++    if (frameChanged || !EqualRect(&desired, &current) || GetWindow(window, GW_HWNDPREV))
++        SetWindowPos(window, HWND_TOP, desired.left, desired.top, width, desired.bottom - desired.top,
++                     SWP_NOACTIVATE | (frameChanged ? SWP_FRAMECHANGED : 0));
++    if (IsWindowVisible(window))
++        ClipEditorBehindChat(ctx, host, desired);
++    else
++        ReleaseEditorClips(ctx);
++}
++
++void SetChatPresentation(Context *ctx, bool embed) {
++    HWND window = ctx->window;
++    if (embed) {
++        HWND host = ctx->activeEditor;
++        if (!IsWindowVisible(host) || IsIconic(host))
++            host = ctx->owner;
++        if (!IsWindowVisible(host) || IsIconic(host))
++            return;
++
++        ctx->floatingPlacement = WINDOWPLACEMENT{sizeof(WINDOWPLACEMENT)};
++        if (!GetWindowPlacement(window, &ctx->floatingPlacement))
++            return;
++        ShowWindow(window, SW_HIDE);
++        SetMenu(window, nullptr);
++        SetWindowLongPtrW(window, GWL_STYLE, kEmbeddedStyle);
++        SetWindowLongPtrW(window, GWL_EXSTYLE, WS_EX_CONTROLPARENT);
++        ctx->embedded = true;
++        PlaceEmbeddedChat(ctx, host, true);
++        if (GetParent(window) == host) {
++            ShowWindow(ctx->aiToolbar, SW_HIDE);
++            SetWindowTextW(ctx->presentationToggle, Tr(ctx, L"В отдельное окно", L"Separate window"));
++            LayoutControls(ctx, window);
++            ShowWindow(window, SW_SHOWNA);
++            PlaceEmbeddedChat(ctx);
++            SetFocus(ctx->input);
++            return;
++        }
++    }
++
++    ShowWindow(window, SW_HIDE);
++    ReleaseEditorClips(ctx);
++    SetParent(window, nullptr);
++    ctx->embedded = false;
++    SetWindowLongPtrW(window, GWL_STYLE, kFloatingStyle);
++    SetWindowLongPtrW(window, GWL_EXSTYLE, WS_EX_APPWINDOW);
++    SetMenu(window, ctx->floatingMenu);
++    ShowWindow(ctx->aiToolbar, SW_SHOWNA);
++    SetWindowTextW(ctx->presentationToggle, Tr(ctx, L"Панель в редакторе", L"Embed in Editor"));
++    SetWindowPos(window, nullptr, 0, 0, 0, 0,
++                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
++    SetWindowPlacement(window, &ctx->floatingPlacement);
++    ShowWindow(window, ctx->floatingPlacement.showCmd == SW_SHOWMAXIMIZED ? SW_SHOWMAXIMIZED : SW_SHOW);
++    LayoutControls(ctx, window);
++    SetForegroundWindow(window);
++    SetFocus(ctx->input);
++}
++
+ // Main AI window procedure: creation, resizing, user actions, bridge events and closing.
+ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+     auto ctx = reinterpret_cast<Context *>(GetWindowLongPtrW(window, GWLP_USERDATA));
+@@ -2165,6 +2440,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         SendMessageW(ctx->description, EM_SETLIMITTEXT, 4 * 1024 * 1024, 0);
+         if (ctx->rich)
+             SendMessageW(ctx->description, EM_SETEVENTMASK, 0, ENM_LINK);
++        ctx->historyOpen = false;
++        ctx->chatHistoryToggle = Control(window, L"BUTTON", Tr(ctx, L"Чаты", L"Chats"),
++                                         BS_AUTOCHECKBOX | BS_PUSHLIKE | WS_TABSTOP, kChatHistoryToggle);
++        ctx->presentationToggle = Control(window, L"BUTTON", Tr(ctx, L"Панель в редакторе", L"Embed in Editor"),
++                                          BS_PUSHBUTTON | WS_TABSTOP, kPresentationToggle);
++        ctx->hidePanel = Control(window, L"BUTTON", Tr(ctx, L"Скрыть", L"Hide"),
++                                 BS_PUSHBUTTON | WS_TABSTOP, kHidePanel);
+         ctx->history =
+             Control(window, L"STATIC", Tr(ctx, L"ЧАТЫ", L"CHATS"), SS_LEFT | SS_CENTERIMAGE, kHistory);
+         ctx->showAll = Control(window, L"BUTTON", Tr(ctx, L"Все", L"All"),
+@@ -2228,7 +2510,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         if (!ctx->heading || !ctx->status || !ctx->description || !ctx->history || !ctx->input ||
+             !ctx->placeholder || !ctx->send || !ctx->model || !ctx->config || !ctx->outlineButton ||
+             !ctx->changesButton || !ctx->chatList || !ctx->mcp || !ctx->attach || !ctx->showAll ||
+-            !ctx->showEditor || !ctx->deleteChat)
++            !ctx->showEditor || !ctx->deleteChat || !ctx->chatHistoryToggle || !ctx->presentationToggle ||
++            !ctx->hidePanel)
+             return -1;
+         ctx->tooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP,
+                                        CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, window,
+@@ -2281,8 +2564,14 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             SendMessageW(ctx->aiToolbar, TB_CHECKBUTTON, ctx->command, MAKELPARAM(ctx->windowActive, 0));
+     }
+     if (msg == WM_SIZE && ctx) {
+-        LayoutControls(ctx, window);
+-        InvalidateRect(window, nullptr, TRUE);
++        if (w != SIZE_MINIMIZED) {
++            LayoutControls(ctx, window);
++            InvalidateRect(window, nullptr, TRUE);
++        }
++        return 0;
++    }
++    if (msg == kUpdateEmbedding && ctx) {
++        PlaceEmbeddedChat(ctx, reinterpret_cast<HWND>(l));
+         return 0;
+     }
+     if (msg == WM_TIMER && w == 1 && ctx) {
+@@ -2291,6 +2580,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         return 0;
+     }
+     if (msg == WM_TIMER && w == 2 && ctx) {
++        if (ctx->embedded)
++            PlaceEmbeddedChat(ctx, GetActiveWindow());
+         FlushTranscript(ctx);
+         return 0;
+     }
+@@ -2416,11 +2707,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             return 0;
+         }
+         if (id == kInput && source == ctx->input && HIWORD(w) == EN_CHANGE && ctx->attach && ctx->send) {
+-            RECT client{}, bar{}, input{};
++            RECT client{}, transcript{}, input{};
+             GetClientRect(window, &client);
+-            GetWindowRect(ctx->aiToolbar, &bar);
++            GetWindowRect(ctx->description, &transcript);
++            MapWindowPoints(nullptr, window, reinterpret_cast<POINT *>(&transcript), 2);
+             GetWindowRect(ctx->input, &input);
+-            int top = bar.bottom - bar.top + 16;
++            int top = transcript.top - 60;
+             if (PromptHeight(ctx, client.bottom, top) != input.bottom - input.top) {
+                 LayoutControls(ctx, window);
+                 InvalidateRect(window, nullptr, TRUE);
+@@ -2428,6 +2720,22 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+                 UpdatePromptPlaceholder(ctx);
+             return 0;
+         }
++        if (id == kPresentationToggle && source == ctx->presentationToggle && HIWORD(w) == BN_CLICKED) {
++            SetChatPresentation(ctx, !ctx->embedded);
++            return 0;
++        }
++        if (id == kHidePanel && source == ctx->hidePanel && ctx->embedded && HIWORD(w) == BN_CLICKED) {
++            ShowWindow(window, SW_HIDE);
++            ReleaseEditorClips(ctx);
++            SetFocus(ctx->activeEditor);
++            return 0;
++        }
++        if (id == kChatHistoryToggle && source == ctx->chatHistoryToggle && HIWORD(w) == BN_CLICKED) {
++            ctx->historyOpen = SendMessageW(source, BM_GETCHECK, 0, 0) == BST_CHECKED;
++            LayoutControls(ctx, window);
++            InvalidateRect(window, nullptr, TRUE);
++            return 0;
++        }
+         if ((id == kShowAll && source == ctx->showAll) || (id == kShowEditor && source == ctx->showEditor)) {
+             ctx->allChats = id == kShowAll;
+             InvalidateRect(ctx->showAll, nullptr, TRUE);
+@@ -2566,6 +2874,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         return 0;
+     }
+     if (msg == WM_NCDESTROY && ctx) {
++        ReleaseEditorClips(ctx);
++        if (ctx->floatingMenu && GetMenu(window) != ctx->floatingMenu)
++            DestroyMenu(ctx->floatingMenu);
++        ctx->floatingMenu = nullptr;
++        ctx->activeEditor = nullptr;
++        ctx->embedded = false;
+         KillTimer(window, 1);
+         KillTimer(window, 2);
+         if (currentAIWindow == window)
+@@ -2654,10 +2968,17 @@ HMENU CopyMenuTree(HMENU source, bool root) {
+ // Open a separate AI window associated with the editor; another click raises the existing
+ // window.
+ bool OpenWindow(Context *ctx) {
+-    if (IsWindow(currentAIWindow)) {
+-        if (IsIconic(currentAIWindow))
+-            ShowWindow(currentAIWindow, SW_RESTORE);
+-        SetForegroundWindow(currentAIWindow);
++    if (auto chat = OpenChatContext()) {
++        PlaceEmbeddedChat(chat, ctx->owner);
++        if (chat->embedded) {
++            ShowWindow(chat->window, SW_SHOWNA);
++            PlaceEmbeddedChat(chat);
++            SetFocus(chat->input);
++        } else {
++            if (IsIconic(chat->window))
++                ShowWindow(chat->window, SW_RESTORE);
++            SetForegroundWindow(chat->window);
++        }
+         return true;
+     }
+     WNDCLASSEXW wc{};
+@@ -2676,15 +2997,18 @@ bool OpenWindow(Context *ctx) {
+     swprintf_s(title, L"AI Assistant%ls", suffix ? suffix : L" - StarCraft II Editor");
+     RECT r{};
+     GetWindowRect(ctx->owner, &r);
++    ctx->activeEditor = ctx->owner;
+     HWND window =
+-        CreateWindowExW(WS_EX_APPWINDOW, kWindowClass, title, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, r.left,
+-                        r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr, moduleHandle, ctx);
++        CreateWindowExW(WS_EX_APPWINDOW, kWindowClass, title, kFloatingStyle, r.left, r.top,
++                        r.right - r.left, r.bottom - r.top, nullptr, nullptr, moduleHandle, ctx);
+     if (!window)
+         return false;
+     HMENU sourceMenu = GetMenu(ctx->owner);
+     if (sourceMenu) {
+         HMENU menu = CopyMenuTree(sourceMenu, true);
+-        if (menu && !SetMenu(window, menu))
++        if (menu && SetMenu(window, menu))
++            ctx->floatingMenu = menu;
++        else if (menu)
+             DestroyMenu(menu);
+     }
+     currentAIWindow = window;
+@@ -2700,6 +3024,16 @@ LRESULT CALLBACK OwnerProc(HWND owner, UINT message, WPARAM w, LPARAM l, UINT_PT
+         OpenWindow(ctx);
+         return 0;
+     }
++    if (auto chat = OpenChatContext()) {
++        if (message == WM_ACTIVATE && LOWORD(w) != WA_INACTIVE)
++            PostMessageW(chat->window, kUpdateEmbedding, 0, reinterpret_cast<LPARAM>(owner));
++        if ((message == WM_SIZE || message == WM_NOTIFY || message == WM_PARENTNOTIFY) &&
++            chat->embedded && GetParent(chat->window) == owner)
++            PostMessageW(chat->window, kUpdateEmbedding, 0, 0);
++        if (message == WM_DESTROY && chat->embedded && GetParent(chat->window) == owner &&
++            owner != chat->owner)
++            PlaceEmbeddedChat(chat, chat->owner);
++    }
+     if (message == WM_NCDESTROY) {
+         RemoveWindowSubclass(owner, OwnerProc, reinterpret_cast<UINT_PTR>(ctx));
+         if (IsWindow(ctx->toolbar))
+diff --git a/tests/toolbar_test.cpp b/tests/toolbar_test.cpp
+index a0d226c..1ff1fac 100644
+--- a/tests/toolbar_test.cpp
++++ b/tests/toolbar_test.cpp
+@@ -4,6 +4,7 @@
+ #include <commctrl.h>
+ #include <cstdio>
+ #include "test_desktop.h"
++#include <algorithm>
+ #include <initializer_list>
+
+ using Attach = BOOL(WINAPI *)(HWND, int, UINT);
+@@ -21,7 +22,7 @@ int wmain() {
+         std::fprintf(stderr, "Could not isolate the test desktop.\n");
+         return 90;
+     }
+-    INITCOMMONCONTROLSEX common{sizeof(common), ICC_BAR_CLASSES};
++    INITCOMMONCONTROLSEX common{sizeof(common), ICC_BAR_CLASSES | ICC_TAB_CLASSES};
+     if (!InitCommonControlsEx(&common))
+         return 1;
+     HWND parent = CreateWindowExW(0, L"STATIC", L"test", WS_OVERLAPPEDWINDOW, -30000, -30000, 500, 180,
+@@ -33,7 +34,31 @@ int wmain() {
+     HMENU menu = CreateMenu();
+     if (!menu || !AppendMenuW(menu, MF_STRING, 1, L"&File") || !SetMenu(parent, menu))
+         return 25;
+-    ShowWindow(parent, SW_SHOWNOACTIVATE);
++    MONITORINFO monitor{sizeof(monitor)};
++    if (!GetMonitorInfoW(MonitorFromWindow(parent, MONITOR_DEFAULTTOPRIMARY), &monitor))
++        return 31;
++    const RECT &work = monitor.rcWork;
++    SetWindowPos(parent, nullptr, work.left + 20, work.top + 20, work.right - work.left - 40, 350,
++                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
++    RECT original{}, workspace{};
++    GetWindowRect(parent, &original);
++    GetClientRect(parent, &workspace);
++    HWND tabs = CreateWindowExW(0, WC_TABCONTROLW, nullptr, WS_CHILD | WS_VISIBLE, 0, 30,
++                                workspace.right, workspace.bottom - 30, parent, nullptr, nullptr, nullptr);
++    wchar_t tabText[] = L"Map";
++    TCITEMW tab{TCIF_TEXT};
++    tab.pszText = tabText;
++    RECT tabLabel{};
++    if (!tabs || SendMessageW(tabs, TCM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&tab)) < 0 ||
++        !SendMessageW(tabs, TCM_GETITEMRECT, 0, reinterpret_cast<LPARAM>(&tabLabel)))
++        return 39;
++    HWND surface = CreateWindowExW(0, L"STATIC", nullptr, WS_CHILD | WS_VISIBLE, 0, 62,
++                                   workspace.right, workspace.bottom - 62, parent, nullptr, nullptr, nullptr);
++    HRGN originalRegion = CreateRectRgn(0, 0, workspace.right - 4, workspace.bottom - 62);
++    HRGN currentRegion = CreateRectRgn(0, 0, 0, 0);
++    if (!surface || !originalRegion || !currentRegion ||
++        !SetWindowRgn(surface, CreateRectRgn(0, 0, workspace.right - 4, workspace.bottom - 62), TRUE))
++        return 40;
+     SendMessageW(toolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+     TBBUTTON existing[3]{};
+     for (int i : {0, 2}) {
+@@ -70,12 +95,66 @@ int wmain() {
+     GetClassNameW(GetDlgItem(aiWindow, 105), editClass, 80);
+     if (lstrcmpW(editClass, L"RICHEDIT50W"))
+         return 27;
+-    RECT chatRect{}, transcriptRect{};
+-    GetWindowRect(GetDlgItem(aiWindow, 113), &chatRect);
+-    GetWindowRect(GetDlgItem(aiWindow, 105), &transcriptRect);
+-    if (chatRect.left >= transcriptRect.left || GetDlgItem(aiWindow, 114) || GetDlgItem(aiWindow, 115) ||
+-        GetDlgItem(aiWindow, 116))
++    RECT normal{}, embedded{}, editor{};
++    GetWindowRect(aiWindow, &normal);
++    HWND presentation = GetDlgItem(aiWindow, 127);
++    HWND history = GetDlgItem(aiWindow, 113);
++    HWND toggle = GetDlgItem(aiWindow, 126);
++    HWND input = GetDlgItem(aiWindow, 107);
++    HMENU chatMenu = GetMenu(aiWindow);
++    if (!IsWindowVisible(presentation) || !IsWindowVisible(aiBar) || !chatMenu || !IsWindowVisible(history))
+         return 24;
++    SetWindowTextW(input, L"Preserve this draft");
++    SendMessageW(aiWindow, WM_COMMAND, MAKEWPARAM(127, BN_CLICKED), reinterpret_cast<LPARAM>(presentation));
++    GetWindowRect(aiWindow, &embedded);
++    GetWindowRect(parent, &editor);
++    RECT client{};
++    GetClientRect(parent, &client);
++    const LONG clientWidth = client.right;
++    MapWindowPoints(parent, nullptr, reinterpret_cast<POINT *>(&client), 2);
++    const LONG expectedWidth = (std::min)((std::max)(clientWidth * 35 / 100, 440L), clientWidth / 2);
++    if (GetParent(aiWindow) != parent || !(GetWindowLongPtrW(aiWindow, GWL_STYLE) & WS_CHILD) ||
++        !EqualRect(&original, &editor) || embedded.right != client.right ||
++        embedded.right - embedded.left != expectedWidth || IsWindowVisible(aiBar) ||
++        IsWindowVisible(history) || !IsWindowVisible(toggle))
++        return 32;
++    MapWindowPoints(tabs, nullptr, reinterpret_cast<POINT *>(&tabLabel), 2);
++    if (embedded.top < tabLabel.bottom || GetWindowRgn(surface, currentRegion) == ERROR ||
++        PtInRegion(currentRegion, workspace.right - 10, 35) || !PtInRegion(currentRegion, 20, 35))
++        return 41;
++    // Raising and redrawing the Editor surface still leaves the chat area out of its region.
++    SetWindowPos(surface, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
++    RedrawWindow(surface, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
++    if (GetWindowRgn(surface, currentRegion) == ERROR || PtInRegion(currentRegion, workspace.right - 10, 35))
++        return 42;
++    SendMessageW(toggle, BM_CLICK, 0, 0);
++    if (!IsWindowVisible(history))
++        return 33;
++    SendMessageW(toggle, BM_CLICK, 0, 0);
++    if (IsWindowVisible(history))
++        return 34;
++    SendMessageW(aiWindow, WM_COMMAND, MAKEWPARAM(128, BN_CLICKED),
++                 reinterpret_cast<LPARAM>(GetDlgItem(aiWindow, 128)));
++    if (IsWindowVisible(aiWindow) || GetWindowRgn(surface, currentRegion) == ERROR ||
++        !EqualRgn(originalRegion, currentRegion))
++        return 36;
++    SendMessageW(parent, WM_COMMAND, MAKEWPARAM(500, 0), reinterpret_cast<LPARAM>(toolbar));
++    if (!IsWindowVisible(aiWindow) || GetParent(aiWindow) != parent ||
++        GetWindowRgn(surface, currentRegion) == ERROR || PtInRegion(currentRegion, workspace.right - 10, 35))
++        return 37;
++    SendMessageW(aiWindow, WM_COMMAND, MAKEWPARAM(127, BN_CLICKED), reinterpret_cast<LPARAM>(presentation));
++    RECT restored{};
++    GetWindowRect(aiWindow, &restored);
++    wchar_t draft[32]{};
++    GetWindowTextW(input, draft, 32);
++    if (GetParent(aiWindow) || GetMenu(aiWindow) != chatMenu || !EqualRect(&normal, &restored) ||
++        !IsWindowVisible(aiBar) || lstrcmpW(draft, L"Preserve this draft") ||
++        GetWindowRgn(surface, currentRegion) == ERROR || !EqualRgn(originalRegion, currentRegion))
++        return 38;
++    DeleteObject(originalRegion);
++    DeleteObject(currentRegion);
++    if (GetDlgItem(aiWindow, 114) || GetDlgItem(aiWindow, 115) || GetDlgItem(aiWindow, 116))
++        return 35;
+     SendMessageW(aiWindow, WM_ACTIVATE, WA_ACTIVE, 0);
+     if (!IsWindow(aiWindow) || GetWindow(aiWindow, GW_OWNER) || !IsWindowVisible(aiWindow) || !aiBar ||
+         !(GetWindowLongPtrW(aiWindow, GWL_STYLE) & WS_OVERLAPPEDWINDOW) ||
+@@ -124,7 +203,8 @@ int wmain() {
+     if (first != aiWindow || !IsWindow(first))
+         return 7;
+     SendMessageW(first, WM_CLOSE, 0, 0);
+-    if (IsWindow(first))
++    GetWindowRect(parent, &editor);
++    if (IsWindow(first) || !EqualRect(&original, &editor))
+         return 8;
+     aiWindow = nullptr;
+     SendMessageW(parent, WM_COMMAND, MAKEWPARAM(500, 0), reinterpret_cast<LPARAM>(toolbar));
+@@ -147,6 +227,6 @@ int wmain() {
+         return 30;
+     FreeLibrary(module);
+     DestroyWindow(parent);
+-    std::puts("PASS: AI toolbar omits separators; selection and navigation remain correct");
++    std::puts("PASS: embedded chat stays above editor redraws, preserves tabs and restores the original window");
+     return 0;
+ }
