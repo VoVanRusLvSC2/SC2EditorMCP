@@ -1,0 +1,489 @@
+diff --git a/src/ai_button.cpp b/src/ai_button.cpp
+index 03d0d5b..37b751e 100644
+--- a/src/ai_button.cpp
++++ b/src/ai_button.cpp
+@@ -106,6 +106,8 @@ constexpr wchar_t kWindowClass[] = L"SC2AIButton.Window.v39";
+ constexpr size_t kMaxImages = 5;
+ constexpr ULONGLONG kMaxImagesBytes = 20ull * 1024 * 1024;
+ constexpr UINT kCommand = 60000;
++constexpr UINT kDockSidebar = WM_APP + 67;
++constexpr DWORD kSidebarStyle = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
+ HMODULE moduleHandle = nullptr;
+ HMODULE richEditModule = nullptr;
+ HHOOK threadHook = nullptr;
+@@ -149,11 +151,19 @@ struct FileChangeItem {
+     std::wstring id, path, added, removed;
+     bool reverted;
+ };
++struct FittedEditor {
++    HWND window;
++    RECT original, fitted;
++    bool maximized;
++};
+ struct Context {
+     // Native editor window and original toolbar state; the editor owns these handles.
+     HWND toolbar;
+     HWND owner;
+     HWND window;
++    HWND dockEditor;
++    RECT dockArea;
++    std::vector<FittedEditor> fittedEditors;
+     UINT command;
+     int legacy, legacyOriginalIndex;
+     unsigned long long legacyMask;
+@@ -163,7 +173,8 @@ struct Context {
+     // Controls owned by the separate AI window.
+     HWND aiToolbar, codex, claude, heading, status, description, history, input, send, placeholder;
+     HWND settings, model, config, showAll, showEditor, deleteChat, outlineButton, changesButton;
+-    bool claudeSelected, allChats;
++    HWND chatHistoryToggle;
++    bool claudeSelected, allChats, historyOpen;
+     int fileCommands[3];
+     HIMAGELIST aiImages;
+     // The bridge runs in a child process; the reader posts events back to this window.
+@@ -654,6 +665,7 @@ enum : int {
+     kOutline = 123,
+     kChanges = 124,
+     kPlaceholder = 125,
++    kChatHistoryToggle = 126,
+     kPreviewBase = 130,
+     kRemoveImageBase = 140
+ };
+@@ -962,8 +974,8 @@ void SyncEditorTitle(Context *ctx) {
+ // recognized file commands available.
+ bool CopyToolbar(Context *ctx, HWND window) {
+     HWND bar = CreateWindowExW(
+-        0, TOOLBARCLASSNAMEW, nullptr, WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | CCS_TOP | CCS_NODIVIDER, 0, 0,
+-        0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kToolbar)), moduleHandle, nullptr);
++        0, TOOLBARCLASSNAMEW, nullptr, WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT | TBSTYLE_WRAPABLE | CCS_TOP | CCS_NODIVIDER,
++        0, 0, 0, 0, window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kToolbar)), moduleHandle, nullptr);
+     if (!bar)
+         return false;
+     ctx->aiToolbar = bar;
+@@ -1085,8 +1097,11 @@ void RestoreTranscriptView(Context *ctx, const TranscriptView &view) {
+         SendMessageW(edit, EM_LINESCROLL, 0, view.firstLine - current);
+     }
+ }
++int AttachmentSpace(Context *ctx) {
++    return ctx->attachments.empty() ? 0 : 64;
++}
+ int PromptHeight(Context *ctx, int height, int top) {
+-    int attachmentSpace = ctx->attachments.empty() ? 0 : 64;
++    int attachmentSpace = AttachmentSpace(ctx);
+     int lines = static_cast<int>(SendMessageW(ctx->input, EM_GETLINECOUNT, 0, 0));
+     int maxInput = (std::max)(50, (std::min)(160, height - top - 200 - attachmentSpace));
+     return (std::min)(maxInput, (std::max)(50, lines * 20 + 12));
+@@ -1103,36 +1118,45 @@ void LayoutControls(Context *ctx, HWND window) {
+     SendMessageW(ctx->aiToolbar, TB_AUTOSIZE, 0, 0);
+     RECT bar{};
+     GetWindowRect(ctx->aiToolbar, &bar);
+-    int top = bar.bottom - bar.top + 16;
+-    int sidebarX = 18;
++    const bool compact = width < 850;
++    int top = bar.bottom - bar.top + (compact ? 8 : 16);
++    int sidebarX = compact ? 12 : 18;
+     int labelW = ControlTextWidth(ctx->history);
+     if (labelW < 1)
+         labelW = 48;
+     int allW = 28, editorW = 28, deleteW = 28;
+     int side = (std::max)(width < 1100 ? 220 : 280, labelW + allW + editorW + deleteW + 9 + 30);
+-    int mainX = side + 22, mainW = width - mainX - 22;
+-    if (mainW < 160)
+-        mainW = 160;
+-    MoveWindow(ctx->heading, mainX, top, 90, 24, TRUE);
+-    MoveWindow(ctx->status, mainX + 100, top, 190, 24, TRUE);
++    int mainX = compact ? sidebarX : side + 22;
++    int mainW = (std::max)(160, width - mainX - (compact ? sidebarX : 22));
++    int headingW = compact ? 63 : 90;
++    MoveWindow(ctx->heading, mainX, top, headingW, 24, TRUE);
++    MoveWindow(ctx->status, mainX + headingW + 7, top,
++               compact ? (std::max)(1, mainW - headingW - 114) : 190, 24, TRUE);
+     MoveWindow(ctx->config, mainX + mainW - 32, top - 4, 30, 30, TRUE);
+     MoveWindow(ctx->outlineButton, mainX + mainW - 68, top - 4, 30, 30, TRUE);
+     MoveWindow(ctx->changesButton, mainX + mainW - 104, top - 4, 30, 30, TRUE);
+-    MoveWindow(ctx->mcp, mainX, top + 32, mainW, 22, TRUE);
+-    int attachmentSpace = ctx->attachments.empty() ? 0 : 64;
+-    // Grow the prompt as lines are entered, keeping the bottom action row fixed.
+-    int inputHeight = PromptHeight(ctx, height, top);
+-    int inputY = height - inputHeight - 70;
+-    if (inputY < top + 160)
+-        inputY = top + 160;
+-    int transcriptHeight = inputY - top - 72 - attachmentSpace;
++    MoveWindow(ctx->mcp, mainX, top + 30, mainW - (compact ? 78 : 0), 22, TRUE);
++    if (compact)
++        MoveWindow(ctx->chatHistoryToggle, mainX + mainW - 76, top + 26, 76, 26, TRUE);
++    ShowWindow(ctx->chatHistoryToggle, compact ? SW_SHOWNA : SW_HIDE);
++
++    const bool showHistory = !compact || ctx->historyOpen;
++    int historyTop = compact ? top + 55 : top - 4;
++    int listHeight = compact ? (std::max)(44, (std::min)(152, (height - historyTop) / 4))
++                             : (std::max)(1, height - top - 44);
++    int transcriptY = top + 60 + (compact && showHistory ? listHeight + 34 : 0);
++    int attachmentSpace = AttachmentSpace(ctx);
++    // Keep the bottom action row fixed as the prompt grows.
++    int inputHeight = PromptHeight(ctx, height, transcriptY - 60);
++    int inputY = height - inputHeight - 62;
++    int transcriptHeight = (std::max)(1, inputY - transcriptY - 12 - attachmentSpace);
+     RECT current{};
+     GetWindowRect(ctx->description, &current);
+     MapWindowPoints(nullptr, window, reinterpret_cast<POINT *>(&current), 2);
+-    if (current.left != mainX || current.top != top + 60 || current.right - current.left != mainW ||
++    if (current.left != mainX || current.top != transcriptY || current.right - current.left != mainW ||
+         current.bottom - current.top != transcriptHeight) {
+         auto view = CaptureTranscriptView(ctx);
+-        MoveWindow(ctx->description, mainX, top + 60, mainW, transcriptHeight, TRUE);
++        MoveWindow(ctx->description, mainX, transcriptY, mainW, transcriptHeight, TRUE);
+         RECT textArea{};
+         GetClientRect(ctx->description, &textArea);
+         if (textArea.right > 24 && textArea.bottom > 16) {
+@@ -1143,12 +1167,14 @@ void LayoutControls(Context *ctx, HWND window) {
+     }
+     int gap = 3;
+     int allX = sidebarX + labelW + gap, editorX = allX + allW + gap, deleteX = editorX + editorW + gap;
+-    MoveWindow(ctx->history, sidebarX, top - 4, labelW, 26, TRUE);
+-    MoveWindow(ctx->showAll, allX, top - 4, allW, 26, TRUE);
+-    MoveWindow(ctx->showEditor, editorX, top - 4, editorW, 26, TRUE);
+-    MoveWindow(ctx->deleteChat, deleteX, top - 4, deleteW, 26, TRUE);
+-    MoveWindow(ctx->chatList, sidebarX, top + 30, side - 30, height - top - 44, TRUE);
+-    int modelWidth = (std::min)(200, (std::max)(90, mainW - 92));
++    MoveWindow(ctx->history, sidebarX, historyTop, labelW, 26, TRUE);
++    MoveWindow(ctx->showAll, allX, historyTop, allW, 26, TRUE);
++    MoveWindow(ctx->showEditor, editorX, historyTop, editorW, 26, TRUE);
++    MoveWindow(ctx->deleteChat, deleteX, historyTop, deleteW, 26, TRUE);
++    MoveWindow(ctx->chatList, sidebarX, historyTop + 34, compact ? mainW : side - 30, listHeight, TRUE);
++    for (HWND control : {ctx->history, ctx->showAll, ctx->showEditor, ctx->deleteChat, ctx->chatList})
++        ShowWindow(control, showHistory ? SW_SHOWNA : SW_HIDE);
++    int modelWidth = (std::min)(200, mainW - 92);
+     MoveWindow(ctx->input, mainX + 8, inputY + 2, mainW - 16, inputHeight, TRUE);
+     SendMessageW(ctx->input, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(8, 8));
+     if (ctx->placeholder) {
+@@ -1168,10 +1194,11 @@ void LayoutControls(Context *ctx, HWND window) {
+     if (collapsedHeight > 0 && collapsedHeight < 30)
+         SetWindowPos(ctx->model, nullptr, modelX, actionY + (30 - collapsedHeight) / 2, 0, 0,
+                      SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
++    int previewSlot = (std::min)(102, mainW / static_cast<int>((std::max)(size_t{1}, ctx->attachments.size())));
+     for (size_t i = 0; i < kMaxImages; ++i) {
+-        int x = mainX + static_cast<int>(i) * 102;
+-        MoveWindow(ctx->previews[i], x, inputY - 60, 72, 54, TRUE);
+-        MoveWindow(ctx->removes[i], x + 74, inputY - 60, 24, 24, TRUE);
++        int x = mainX + static_cast<int>(i) * previewSlot;
++        MoveWindow(ctx->previews[i], x, inputY - 60, previewSlot - 4, 54, TRUE);
++        MoveWindow(ctx->removes[i], x + previewSlot - 27, inputY - 60, 24, 24, TRUE);
+         ShowWindow(ctx->previews[i], i < ctx->attachments.size() ? SW_SHOW : SW_HIDE);
+         ShowWindow(ctx->removes[i], i < ctx->attachments.size() ? SW_SHOW : SW_HIDE);
+     }
+@@ -2142,6 +2169,98 @@ bool CopyToClipboard(HWND owner, const std::wstring &text) {
+         GlobalFree(memory);
+     return ok;
+ }
++RECT SidebarBounds(HWND editor) {
++    MONITORINFO monitor{sizeof(monitor)};
++    if (!GetMonitorInfoW(MonitorFromWindow(editor, MONITOR_DEFAULTTONEAREST), &monitor))
++        SystemParametersInfoW(SPI_GETWORKAREA, 0, &monitor.rcWork, 0);
++    const LONG width = monitor.rcWork.right - monitor.rcWork.left;
++    RECT area = monitor.rcWork;
++    // Prefer a fifth of the monitor. Keep the controls usable on smaller displays.
++    const LONG minWidth = (std::min)(280L, width / 3);
++    const LONG preferred = (monitor.rcMonitor.right - monitor.rcMonitor.left) / 5;
++    area.left = area.right - std::clamp(preferred, minWidth, width / 3);
++    return area;
++}
++
++void PlaceWithoutActivation(HWND window, const RECT &area) {
++    SetWindowPos(window, nullptr, area.left, area.top, area.right - area.left, area.bottom - area.top,
++                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
++}
++
++void ReleaseEditorSpace(Context *ctx) {
++    std::vector<FittedEditor> editors;
++    editors.swap(ctx->fittedEditors);
++    for (const auto &frame : editors) {
++        RECT current{};
++        if (!IsIconic(frame.window) && (IsZoomed(frame.window) != FALSE) == frame.maximized &&
++            GetWindowRect(frame.window, &current) && EqualRect(&current, &frame.fitted))
++            PlaceWithoutActivation(frame.window, frame.original);
++    }
++}
++
++BOOL CALLBACK FitEditorBesideSidebar(HWND window, LPARAM arg) {
++    auto ctx = reinterpret_cast<Context *>(arg);
++    if (!EditorModuleToolbar(window) && window != ctx->owner)
++        return TRUE;
++    if (!IsWindowVisible(window) || IsIconic(window))
++        return TRUE;
++    RECT current{};
++    if (!GetWindowRect(window, &current))
++        return TRUE;
++    const bool maximized = IsZoomed(window) != FALSE;
++    auto &editors = ctx->fittedEditors;
++    auto existing = std::find_if(editors.begin(), editors.end(),
++                                 [window](const FittedEditor &frame) { return frame.window == window; });
++    if (existing != editors.end()) {
++        if (existing->maximized == maximized && EqualRect(&current, &existing->fitted))
++            return TRUE;
++        // The user or Editor changed the frame. Use its new bounds when it overlaps the sidebar.
++        editors.erase(existing);
++    }
++    const RECT &area = ctx->dockArea;
++    HMONITOR monitor = MonitorFromRect(&area, MONITOR_DEFAULTTONULL);
++    if (MonitorFromWindow(window, MONITOR_DEFAULTTONULL) != monitor)
++        return TRUE;
++    RECT overlap{};
++    if (!IntersectRect(&overlap, &current, &area))
++        return TRUE;
++    RECT fitted = current;
++    if (!maximized) {
++        MONITORINFO info{sizeof(info)};
++        if (GetMonitorInfoW(monitor, &info)) {
++            const LONG width = current.right - current.left;
++            fitted.left = (std::max)(info.rcWork.left, area.left - width);
++        }
++    }
++    fitted.right = area.left;
++    if (fitted.left >= fitted.right)
++        return TRUE;
++    PlaceWithoutActivation(window, fitted);
++    RECT applied{};
++    if (GetWindowRect(window, &applied) && !EqualRect(&current, &applied))
++        editors.push_back({window, current, applied, maximized});
++    return TRUE;
++}
++
++void DockSidebar(Context *ctx, HWND preference = nullptr) {
++    if (preference && IsWindow(preference))
++        ctx->dockEditor = preference;
++    if (!IsWindowVisible(ctx->window) || IsIconic(ctx->window)) {
++        ReleaseEditorSpace(ctx);
++        SetRectEmpty(&ctx->dockArea);
++        return;
++    }
++    if (!IsWindowVisible(ctx->dockEditor) || IsIconic(ctx->dockEditor))
++        ctx->dockEditor = ctx->owner;
++    RECT area = SidebarBounds(ctx->dockEditor);
++    if (!EqualRect(&area, &ctx->dockArea)) {
++        ReleaseEditorSpace(ctx);
++        ctx->dockArea = area;
++        PlaceWithoutActivation(ctx->window, area);
++    }
++    EnumThreadWindows(GetCurrentThreadId(), FitEditorBesideSidebar, reinterpret_cast<LPARAM>(ctx));
++}
++
+ // Main AI window procedure: creation, resizing, user actions, bridge events and closing.
+ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+     auto ctx = reinterpret_cast<Context *>(GetWindowLongPtrW(window, GWLP_USERDATA));
+@@ -2165,6 +2284,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         SendMessageW(ctx->description, EM_SETLIMITTEXT, 4 * 1024 * 1024, 0);
+         if (ctx->rich)
+             SendMessageW(ctx->description, EM_SETEVENTMASK, 0, ENM_LINK);
++        ctx->historyOpen = false;
++        ctx->chatHistoryToggle = Control(window, L"BUTTON", Tr(ctx, L"Чаты", L"Chats"),
++                                         BS_AUTOCHECKBOX | BS_PUSHLIKE | WS_TABSTOP, kChatHistoryToggle);
+         ctx->history =
+             Control(window, L"STATIC", Tr(ctx, L"ЧАТЫ", L"CHATS"), SS_LEFT | SS_CENTERIMAGE, kHistory);
+         ctx->showAll = Control(window, L"BUTTON", Tr(ctx, L"Все", L"All"),
+@@ -2228,7 +2350,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         if (!ctx->heading || !ctx->status || !ctx->description || !ctx->history || !ctx->input ||
+             !ctx->placeholder || !ctx->send || !ctx->model || !ctx->config || !ctx->outlineButton ||
+             !ctx->changesButton || !ctx->chatList || !ctx->mcp || !ctx->attach || !ctx->showAll ||
+-            !ctx->showEditor || !ctx->deleteChat)
++            !ctx->showEditor || !ctx->deleteChat || !ctx->chatHistoryToggle)
+             return -1;
+         ctx->tooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP,
+                                        CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, window,
+@@ -2281,11 +2403,19 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             SendMessageW(ctx->aiToolbar, TB_CHECKBUTTON, ctx->command, MAKELPARAM(ctx->windowActive, 0));
+     }
+     if (msg == WM_SIZE && ctx) {
+-        LayoutControls(ctx, window);
+-        InvalidateRect(window, nullptr, TRUE);
++        PostMessageW(window, kDockSidebar, 0, 0);
++        if (w != SIZE_MINIMIZED) {
++            LayoutControls(ctx, window);
++            InvalidateRect(window, nullptr, TRUE);
++        }
++        return 0;
++    }
++    if (msg == kDockSidebar && ctx) {
++        DockSidebar(ctx, reinterpret_cast<HWND>(l));
+         return 0;
+     }
+     if (msg == WM_TIMER && w == 1 && ctx) {
++        DockSidebar(ctx);
+         SyncFileCommands(ctx);
+         SyncEditorTitle(ctx);
+         return 0;
+@@ -2341,12 +2471,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         }
+     }
+
+-    if (msg == WM_GETMINMAXINFO) {
+-        auto mm = reinterpret_cast<MINMAXINFO *>(l);
+-        mm->ptMinTrackSize.x = 900;
+-        mm->ptMinTrackSize.y = 420;
++    if (msg == WM_SYSCOMMAND && ((w & 0xFFF0) == SC_MOVE || (w & 0xFFF0) == SC_MAXIMIZE))
+         return 0;
+-    }
+     if (msg == WM_PAINT) {
+         PAINTSTRUCT ps{};
+         HDC dc = BeginPaint(window, &ps);
+@@ -2416,11 +2542,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             return 0;
+         }
+         if (id == kInput && source == ctx->input && HIWORD(w) == EN_CHANGE && ctx->attach && ctx->send) {
+-            RECT client{}, bar{}, input{};
++            RECT client{}, transcript{}, input{};
+             GetClientRect(window, &client);
+-            GetWindowRect(ctx->aiToolbar, &bar);
++            GetWindowRect(ctx->description, &transcript);
++            MapWindowPoints(nullptr, window, reinterpret_cast<POINT *>(&transcript), 2);
+             GetWindowRect(ctx->input, &input);
+-            int top = bar.bottom - bar.top + 16;
++            int top = transcript.top - 60;
+             if (PromptHeight(ctx, client.bottom, top) != input.bottom - input.top) {
+                 LayoutControls(ctx, window);
+                 InvalidateRect(window, nullptr, TRUE);
+@@ -2428,6 +2555,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+                 UpdatePromptPlaceholder(ctx);
+             return 0;
+         }
++        if (id == kChatHistoryToggle && source == ctx->chatHistoryToggle && HIWORD(w) == BN_CLICKED) {
++            ctx->historyOpen = SendMessageW(source, BM_GETCHECK, 0, 0) == BST_CHECKED;
++            LayoutControls(ctx, window);
++            InvalidateRect(window, nullptr, TRUE);
++            return 0;
++        }
+         if ((id == kShowAll && source == ctx->showAll) || (id == kShowEditor && source == ctx->showEditor)) {
+             ctx->allChats = id == kShowAll;
+             InvalidateRect(ctx->showAll, nullptr, TRUE);
+@@ -2566,6 +2699,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         return 0;
+     }
+     if (msg == WM_NCDESTROY && ctx) {
++        ReleaseEditorSpace(ctx);
++        ctx->dockEditor = nullptr;
++        SetRectEmpty(&ctx->dockArea);
+         KillTimer(window, 1);
+         KillTimer(window, 2);
+         if (currentAIWindow == window)
+@@ -2657,6 +2793,7 @@ bool OpenWindow(Context *ctx) {
+     if (IsWindow(currentAIWindow)) {
+         if (IsIconic(currentAIWindow))
+             ShowWindow(currentAIWindow, SW_RESTORE);
++        PostMessageW(currentAIWindow, kDockSidebar, 0, reinterpret_cast<LPARAM>(ctx->owner));
+         SetForegroundWindow(currentAIWindow);
+         return true;
+     }
+@@ -2674,11 +2811,10 @@ bool OpenWindow(Context *ctx) {
+     GetWindowTextW(ctx->owner, ownerTitle, 1024);
+     const wchar_t *suffix = wcsstr(ownerTitle, L" - ");
+     swprintf_s(title, L"AI Assistant%ls", suffix ? suffix : L" - StarCraft II Editor");
+-    RECT r{};
+-    GetWindowRect(ctx->owner, &r);
++    RECT r = SidebarBounds(ctx->owner);
+     HWND window =
+-        CreateWindowExW(WS_EX_APPWINDOW, kWindowClass, title, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, r.left,
+-                        r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr, moduleHandle, ctx);
++        CreateWindowExW(WS_EX_APPWINDOW, kWindowClass, title, kSidebarStyle, r.left, r.top,
++                        r.right - r.left, r.bottom - r.top, nullptr, nullptr, moduleHandle, ctx);
+     if (!window)
+         return false;
+     HMENU sourceMenu = GetMenu(ctx->owner);
+@@ -2688,7 +2824,8 @@ bool OpenWindow(Context *ctx) {
+             DestroyMenu(menu);
+     }
+     currentAIWindow = window;
+-    ShowWindow(window, IsZoomed(ctx->owner) ? SW_SHOWMAXIMIZED : SW_SHOW);
++    ShowWindow(window, SW_SHOW);
++    DockSidebar(ctx, ctx->owner);
+     UpdateWindow(window);
+     return true;
+ }
+@@ -2700,6 +2837,8 @@ LRESULT CALLBACK OwnerProc(HWND owner, UINT message, WPARAM w, LPARAM l, UINT_PT
+         OpenWindow(ctx);
+         return 0;
+     }
++    if (message == WM_ACTIVATE && LOWORD(w) != WA_INACTIVE && IsWindow(currentAIWindow))
++        PostMessageW(currentAIWindow, kDockSidebar, 0, reinterpret_cast<LPARAM>(owner));
+     if (message == WM_NCDESTROY) {
+         RemoveWindowSubclass(owner, OwnerProc, reinterpret_cast<UINT_PTR>(ctx));
+         if (IsWindow(ctx->toolbar))
+diff --git a/tests/toolbar_test.cpp b/tests/toolbar_test.cpp
+index a0d226c..a6cc9a4 100644
+--- a/tests/toolbar_test.cpp
++++ b/tests/toolbar_test.cpp
+@@ -4,6 +4,7 @@
+ #include <commctrl.h>
+ #include <cstdio>
+ #include "test_desktop.h"
++#include <algorithm>
+ #include <initializer_list>
+
+ using Attach = BOOL(WINAPI *)(HWND, int, UINT);
+@@ -33,7 +34,14 @@ int wmain() {
+     HMENU menu = CreateMenu();
+     if (!menu || !AppendMenuW(menu, MF_STRING, 1, L"&File") || !SetMenu(parent, menu))
+         return 25;
+-    ShowWindow(parent, SW_SHOWNOACTIVATE);
++    MONITORINFO monitor{sizeof(monitor)};
++    if (!GetMonitorInfoW(MonitorFromWindow(parent, MONITOR_DEFAULTTOPRIMARY), &monitor))
++        return 31;
++    const RECT &work = monitor.rcWork;
++    SetWindowPos(parent, nullptr, work.left + 20, work.top + 20, work.right - work.left - 40, 350,
++                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
++    RECT original{};
++    GetWindowRect(parent, &original);
+     SendMessageW(toolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+     TBBUTTON existing[3]{};
+     for (int i : {0, 2}) {
+@@ -70,12 +78,28 @@ int wmain() {
+     GetClassNameW(GetDlgItem(aiWindow, 105), editClass, 80);
+     if (lstrcmpW(editClass, L"RICHEDIT50W"))
+         return 27;
+-    RECT chatRect{}, transcriptRect{};
+-    GetWindowRect(GetDlgItem(aiWindow, 113), &chatRect);
+-    GetWindowRect(GetDlgItem(aiWindow, 105), &transcriptRect);
+-    if (chatRect.left >= transcriptRect.left || GetDlgItem(aiWindow, 114) || GetDlgItem(aiWindow, 115) ||
+-        GetDlgItem(aiWindow, 116))
++    RECT dock{}, editor{};
++    GetWindowRect(aiWindow, &dock);
++    GetWindowRect(parent, &editor);
++    const LONG expectedWidth = (monitor.rcMonitor.right - monitor.rcMonitor.left) / 5;
++    const LONG width = work.right - work.left;
++    if (dock.right != work.right || dock.top != work.top || dock.bottom != work.bottom ||
++        dock.right - dock.left != (std::min)((std::max)(expectedWidth, (std::min)(280L, width / 3)), width / 3) ||
++        editor.right > dock.left || IsZoomed(aiWindow) || (GetWindowLongPtrW(aiWindow, GWL_STYLE) & WS_MAXIMIZEBOX))
+         return 24;
++    if (dock.right - dock.left < 850) {
++        HWND history = GetDlgItem(aiWindow, 113), toggle = GetDlgItem(aiWindow, 126);
++        if (!IsWindowVisible(toggle) || IsWindowVisible(history))
++            return 32;
++        SendMessageW(toggle, BM_CLICK, 0, 0);
++        if (!IsWindowVisible(history))
++            return 33;
++        SendMessageW(toggle, BM_CLICK, 0, 0);
++        if (IsWindowVisible(history))
++            return 34;
++    }
++    if (GetDlgItem(aiWindow, 114) || GetDlgItem(aiWindow, 115) || GetDlgItem(aiWindow, 116))
++        return 35;
+     SendMessageW(aiWindow, WM_ACTIVATE, WA_ACTIVE, 0);
+     if (!IsWindow(aiWindow) || GetWindow(aiWindow, GW_OWNER) || !IsWindowVisible(aiWindow) || !aiBar ||
+         !(GetWindowLongPtrW(aiWindow, GWL_STYLE) & WS_OVERLAPPEDWINDOW) ||
+@@ -124,7 +148,8 @@ int wmain() {
+     if (first != aiWindow || !IsWindow(first))
+         return 7;
+     SendMessageW(first, WM_CLOSE, 0, 0);
+-    if (IsWindow(first))
++    GetWindowRect(parent, &editor);
++    if (IsWindow(first) || !EqualRect(&original, &editor))
+         return 8;
+     aiWindow = nullptr;
+     SendMessageW(parent, WM_COMMAND, MAKEWPARAM(500, 0), reinterpret_cast<LPARAM>(toolbar));
+@@ -147,6 +172,6 @@ int wmain() {
+         return 30;
+     FreeLibrary(module);
+     DestroyWindow(parent);
+-    std::puts("PASS: AI toolbar omits separators; selection and navigation remain correct");
++    std::puts("PASS: AI toolbar, right-edge docking, compact chat history and restored Editor bounds");
+     return 0;
+ }

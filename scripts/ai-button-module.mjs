@@ -29,14 +29,15 @@ export const aiButtonDigest = (bytes) => createHash("sha256").update(bytes).dige
 const compatibleEditorVersions = ["5.0.17.98310", "5.0.17.98745"];
 
 export function aiButtonBuildId(pin) {
-  const { revision, editorVersion, supportedEditorVersions } = pin;
-  if (!/^[a-f0-9]{40}$/.test(revision ?? "") || editorVersion !== compatibleEditorVersions[0])
+  const { revision, editorVersion, supportedEditorVersions, windowLayout } = pin;
+  if (!/^[a-f0-9]{40}$/.test(revision ?? "") || editorVersion !== compatibleEditorVersions[0] ||
+      (windowLayout !== undefined && windowLayout !== "right-sidebar-v1"))
     throw Error("AI_BUTTON_MANIFEST_INVALID");
-  if (supportedEditorVersions === undefined) return revision;
-  if (!Array.isArray(supportedEditorVersions) ||
+  if (supportedEditorVersions !== undefined &&
       JSON.stringify(supportedEditorVersions) !== JSON.stringify(compatibleEditorVersions))
     throw Error("AI_BUTTON_MANIFEST_INVALID");
-  return revision + "-98745";
+  const compatibility = supportedEditorVersions === undefined ? "" : "-98745";
+  return revision + compatibility + (windowLayout ? "-" + windowLayout : "");
 }
 
 /** Verify the entire declared runtime before copying it or invoking its loader. */
@@ -110,7 +111,7 @@ export async function installAiButtonHost(projectRoot, output, { optional = fals
   // module must fail the build rather than silently omitting the AI launcher.
   const manifest = await inspectAiButtonModule(source);
   if (manifest.revision !== pin.revision) throw Error("AI_BUTTON_MODULE_REVISION_MISMATCH");
-  if (aiButtonBuildId(manifest) !== aiButtonBuildId(pin)) throw Error("AI_BUTTON_MODULE_EDITOR_VERSIONS_MISMATCH");
+  if (aiButtonBuildId(manifest) !== aiButtonBuildId(pin)) throw Error("AI_BUTTON_MODULE_BUILD_MISMATCH");
   const module = await copyAiButtonModule(source, path.join(output, "modules/ai-button"));
   await fs.copyFile(
     path.join(projectRoot, "windows/SC2EditorToolkit.ps1"),

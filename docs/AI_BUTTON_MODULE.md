@@ -2,14 +2,18 @@
 
 `SC2EditorToolkit.exe` connects the separately packaged AI Button module to an
 already running StarCraft II Editor. Click **AI** on that Editor's toolbar to
-open the chat. The module reuses the existing configured `sc2editor` MCP server,
+open the chat beside the Editor. The separate window docks to the right edge of that
+monitor’s usable area and uses about a fifth of the screen width. The Editor modules fit into the
+space to the left when they would otherwise overlap the chat. Switch among
+Terrain, Data and Triggers while keeping the same chat and draft. Use **Chats**
+in the narrow panel to open the chat history. Minimizing or closing the panel
+releases the space. The module reuses the existing configured `sc2editor` MCP server,
 provider accounts and current-document tools; it does not install or replace
 that server or create a map copy.
 
-The upstream extension is pinned by repository commit in `ai-button-release.json`.
-Its original DLL/loader and bridge remain separate under `modules/ai-button`.
-The installed Editor executable is not patched. This is an extension window,
-not a registered native Editor module.
+`ai-button-release.json` pins the upstream extension and the right sidebar
+layout. The DLL, loader and bridge live under `modules/ai-button`. The chat
+runs as a separate extension window alongside the native Editor modules.
 
 ## Requirements and use
 
@@ -25,6 +29,8 @@ Run `SC2EditorToolkit.exe`. A single visible Editor is selected automatically;
 with multiple Editors, choose one explicitly. The original loader checks its
 version and toolbar, then confirms attachment. No Editor or map is started,
 closed or saved by this launcher. An unknown loader result is not retried.
+If an older AI Button DLL is already loaded, save your work and restart the
+Editor before attaching this build.
 
 For explicit targeting or read-only package verification:
 
@@ -46,13 +52,13 @@ npm run ai-button:package -- C:\Tools\SC2EditorToolkit-AI
 ```
 
 The builder obtains the exact pinned upstream source in an ignored work folder.
-It applies the two-version loader check to a separate copy and runs the
-original Windows build and native tests there. Visual Studio C++ x64 tools,
+It applies the two-version loader check and the right sidebar patch to a
+separate copy, then runs the Windows build and native tests there. Visual Studio C++ x64 tools,
 Windows SDK and Git are required. Alternatively pass the path of an existing
 clean checkout at that exact commit to `ai-button:build`.
 
 The module is installed locally in the ignored
-`native/bin/windows-x64/ai-button/<revision>-98745` directory. Earlier builds
+`native/bin/windows-x64/ai-button/<revision>-98745-right-sidebar-v1` directory. Earlier builds
 use separate paths. Packaging accepts a **new** destination
 directory. It copies only the
 declared runtime, bridge and notices; it excludes upstream C++ sources, debug
