@@ -6,8 +6,8 @@ import { auditBaseScale } from "../modules/world/baseScale.js";
 import type { Survey } from "../modules/world/tacticalScheme.js";
 import { missionArchitectureSchema, resolveArchitecture } from "../modules/world/missionArchitecture.js";
 import { architectureStoryLayers } from "../modules/world/architectureSurface.js";
-import { assertOperationalCourts, auditMissionArchitecture } from "../modules/world/missionArchitectureAudit.js";
-import { resolveOperationalCourts } from "../modules/world/operationalCourts.js";
+import { assertMissionCirculation, assertOperationalCourts, auditMissionArchitecture } from "../modules/world/missionArchitectureAudit.js";
+import { protectCourtFloors, resolveOperationalCourts } from "../modules/world/operationalCourts.js";
 import { placeArchitectureForces } from "../modules/world/architectureForces.js";
 import { planWorld, resolveWorldSpec } from "../modules/world/plan.js";
 import sharp from "sharp";
@@ -83,6 +83,8 @@ test("geometry audit distinguishes a dry route from the same route with a placed
   const open = auditMissionArchitecture(spec, plan, terrain, [], [], undefined, []);
   const blocked = auditMissionArchitecture(spec, plan, terrain, [{ x: 32, y: 32, radius: 4 }], [], undefined, []);
   assert.ok(open.journeys[0].options[0].profiles.every(result => result.passed));
+  assert.doesNotThrow(() => assertMissionCirculation(open));
+  assert.throws(() => assertMissionCirculation(blocked), /WORLD_ARCHITECTURE_JOURNEY_BLOCKED.*failedLeg/);
   assert.ok(blocked.journeys[0].options[0].profiles.every(result => !result.passed && result.failedLeg === 0));
   const constrained = [{ x: 32, y: 32, radius: 1.8 }];
   const stockVehicle = auditMissionArchitecture(spec, plan, terrain, constrained, [], undefined, []);
@@ -298,6 +300,20 @@ test("authored site cliffs preserve the width of reserved roads", () => {
   assert.throws(() => structureLayout(graded, planWorld(graded)), /WORLD_SITE_CONTOUR_BLOCKS_ACCESS/);
 });
 
+test("level-zero site contours remain native cliffs and cannot cut reserved roads", () => {
+  const ravine = {
+    id: "Ravine", zone: "Start", purpose: "Sink the outer rim below the road",
+    points: [{ x: 19, y: 38 }, { x: 30, y: 38 }, { x: 29, y: 47 }, { x: 22, y: 49 }],
+    material: "MarSaraDirt", cliffLevel: 0 as const,
+  };
+  const open = resolveWorldSpec({ ...raw, siteContours: [ravine] });
+  assert.equal(structureLayout(open, planWorld(open)).contours[0].cliffLevel, 0);
+  const closed = resolveWorldSpec({ ...raw, siteContours: [{
+    ...ravine, points: ravine.points.map(p => ({ ...p, y: p.y - 6 })),
+  }] });
+  assert.throws(() => structureLayout(closed, planWorld(closed)), /WORLD_SITE_CONTOUR_BLOCKS_ACCESS/);
+});
+
 test("declared cliff joins require a shared native tile edge", () => {
   const shape = { id: "Ridge", zone: "Start", purpose: "Frame the valley floor",
     points: [{ x: 14, y: 44 }, { x: 22, y: 44 }, { x: 22, y: 50 }, { x: 14, y: 50 }],
@@ -375,6 +391,14 @@ test("operational courts reserve approach and require the right force at its sta
   const units = placeArchitectureForces(spec, world, structures, terrain).map(unit => ({ ...unit, id: unit.catalogId }));
   const audit = (force: typeof units, blocked = false) => auditMissionArchitecture(spec, world.architecture!, terrain,
     blocked ? [{ x: 44, y: 33, radius: 2 }] : [], [], undefined, [], [], courts, force);
+  const fitDecor = protectCourtFloors([{
+    area: courts[0].area, spacing: .5, minimumCells: 2,
+    points: [{ x: 46, y: 33 }, { x: 48, y: 33 }, { x: 50, y: 33 }],
+  }]);
+  assert.equal(fitDecor([{ x: 46, y: 33, radius: .5 }, { x: 48, y: 33, radius: .5 }]), false);
+  assert.equal(fitDecor([{ x: 46, y: 33, radius: .5 }]), true);
+  assert.equal(fitDecor([{ x: 46, y: 33, radius: .5 }]), true);
+  assert.equal(fitDecor([{ x: 48, y: 33, radius: .5 }]), false);
   const open = audit(units);
   assertOperationalCourts(open);
   assert.equal(open.operationalCourts?.[0].stations?.[0].placements.length, 2);

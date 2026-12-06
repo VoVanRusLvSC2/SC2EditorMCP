@@ -64,14 +64,22 @@ export function structureLayout(spec: WorldSpec, layout: WorldLayout) {
       throw Error("WORLD_SITE_CONTOUR_BOUNDS: " + contour.id);
     const rows = gridAreaRows(area, 2);
     if (!rows.length) throw Error("WORLD_SITE_CONTOUR_EMPTY: " + contour.id);
+    const supports = contour.terrace ? facility.terraces.filter(terrace => terrace.id === contour.terrace) : [];
+    const support = supports[0];
+    if (contour.terrace && (supports.length !== 1 || support.level !== 2 || support.bank !== zone.bank))
+      throw Error("WORLD_SITE_CONTOUR_TERRACE: " + contour.id);
+    const deck = support && (support.footprint ?? support.area);
     for (const row of rows) for (let x = row.minX + 1; x < row.maxX; x += 2) {
       const p = { x, y: row.minY + 1 };
       const bank = layout.zones[layout.blocks[Math.floor(p.y / 8) * (spec.width / 8) + Math.floor(x / 8)]].bank;
       if (bank !== zone.bank) throw Error("WORLD_SITE_CONTOUR_PALETTE_BOUNDARY: " + contour.id);
+      if (deck && [-1, 1].some(dx => [-1, 1].some(dy => areaDistance(deck, { x: x + dx, y: p.y + dy }) < 0)))
+        throw Error("WORLD_SITE_CONTOUR_TERRACE_FOOTPRINT: " + contour.id + " at " + x + "," + p.y);
       if ((contour.cliffLevel !== undefined || contour.grade) &&
           (layout.routes.some(route => routeEdgeDistance(p, route) < 3.5) ||
            facility.passages.some(pass => facilityPassageDistance(pass, p) < 3.5) ||
-           facility.terraces.some(terrace => areaDistance(terrace.footprint ?? terrace.area, p) > -3.5) ||
+           (support?.stairs.some(stair => onFacilityStair(stair, p, 2))) ||
+           facility.terraces.some(terrace => terrace !== support && areaDistance(terrace.footprint ?? terrace.area, p) > -3.5) ||
            (contour.grade && facility.grounds.some(ground => areaDistance(ground.area, p) > -2))))
         throw Error("WORLD_SITE_CONTOUR_BLOCKS_ACCESS: " + contour.id + " at " + x + "," + p.y);
     }
@@ -542,6 +550,7 @@ export function riverDepth(x: number, y: number, structures: Structures) {
 export function worldPathing(spec: WorldSpec, structures: Structures, liquid?: (x: number, y: number) => boolean) {
   const bytes = Buffer.alloc(4 + spec.width * spec.height);
   const walls = structures.edges.filter(edge => edge.blocking);
+  const terraceRims = structures.contours.filter(contour => contour.terrace);
   bytes.writeUInt32LE(spec.width * spec.height * 8);
   for (let y = 0; y < spec.height; y++)
     for (let x = 0; x < spec.width; x++) {
@@ -554,7 +563,8 @@ export function worldPathing(spec: WorldSpec, structures: Structures, liquid?: (
       if (walls.some(edge => segmentDistance({ x: px, y: py }, edge.from, edge.to) <= edge.depth / 2) &&
           !structures.routes.some(route => routeEdgeDistance({ x: px, y: py }, route) < 1))
         blocked = true;
-      if (structures.facility.terraces.some((t) => facilityTerraceBlocks(t, { x: px, y: py })))
+      if (structures.facility.terraces.some((t) => facilityTerraceBlocks(t, { x: px, y: py })) ||
+          terraceRims.some(rim => areaDistance(rim.area, { x: px, y: py }) >= 0))
         blocked = true;
       if (structures.facility.spaces.some((space) => facilityRimBlocks(space, { x: px, y: py })))
         blocked = true;

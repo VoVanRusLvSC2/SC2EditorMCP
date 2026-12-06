@@ -211,6 +211,18 @@ export function architectureStoryLayers(spec: WorldSpec, layout: WorldLayout, st
 }
 
 /** Evidence common to native references and emitted maps. */
+export function architecturePlacements(objects: PlacedObjectRecord[], width: number, height: number) {
+  return objects.flatMap(object => {
+    if (!object.catalogId || !object.position ||
+        (object.kind !== "ObjectUnit" && object.kind !== "ObjectDoodad")) return [];
+    const [x, y] = object.position.split(",").map(Number);
+    const scale = Number(object.attributes.Scale?.split(",")[0]);
+    return x >= 0 && x <= width && y >= 0 && y <= height ? [{ kind: object.kind === "ObjectUnit" ? "Unit" as const : "Doodad" as const, id: object.catalogId, x, y,
+      owner: Number(object.attributes.Player ?? 0), rotation: Number(object.rotation ?? 0),
+      ...(Number.isFinite(scale) && scale > 0 && { scale }) }] : [];
+  });
+}
+
 export function archiveArchitectureGeometry(state: TerrainState, objects: PlacedObjectRecord[]) {
   const { heights, descriptor, visibility } = state;
   const width = descriptor.width - 1, height = descriptor.height - 1;
@@ -226,15 +238,7 @@ export function archiveArchitectureGeometry(state: TerrainState, objects: Placed
     const elevation = ([x, y]: number[]) => heights.sample({ x, y }).height;
     return [elevation(base) <= elevation(other) ? [base, other] : [other, base]];
   });
-  const placements = objects.flatMap(object => {
-    if (!object.catalogId || !object.position ||
-        (object.kind !== "ObjectUnit" && object.kind !== "ObjectDoodad")) return [];
-    const [x, y] = object.position.split(",").map(Number);
-    const scale = Number(object.attributes.Scale?.split(",")[0]);
-    return inside(x, y) ? [{ kind: object.kind === "ObjectUnit" ? "Unit" as const : "Doodad" as const, id: object.catalogId, x, y,
-      owner: Number(object.attributes.Player ?? 0), rotation: Number(object.rotation ?? 0),
-      ...(Number.isFinite(scale) && scale > 0 && { scale }) }] : [];
-  });
+  const placements = architecturePlacements(objects, width, height);
   return { width, height, ramps,
     heightRows: grid(width + 1, height + 1, (x, y) => heights.z(x, y)),
     cliffLevels: grid(width + 1, height + 1, (x, y) => heights.mask(x, y) & 255),

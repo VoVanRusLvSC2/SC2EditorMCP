@@ -30,3 +30,11 @@ ramps. The build reopens the archive and checks the base approaches, upper
 aprons and the route around the central ridge. The map uses all eight Valhalla
 materials. The archive is dry and contains no campaign triggers. The generator
 input carries the proposed scenes and their order for the planning atlas.
+
+## Terrain study
+
+[Scarped Works terrain plan](Terrain-WorldSpec.json) is a separate generator input
+for `world.plan`. It uses the same seed and places the repair base and service
+gallery on one shared terrace. The eastern ramp rises from that terrace to the
+upper industrial wing. Three rock contours are attached to the shared terrace
+and the generator checks their support and clearance at roads and ramps.

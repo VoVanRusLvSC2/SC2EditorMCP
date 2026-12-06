@@ -1078,6 +1078,48 @@ test("facility terraces build a native rise and reserve stair lanes through the 
   const insetAccess = auditMissionArchitecture(inset, insetLayout.architecture!, insetTerrain, [], [], undefined,
     [], insetStructures.facility.terraces);
   assert.ok(insetAccess.terraceAccess[0].passed);
+
+  const stacked = structuredClone(mission);
+  const levels = stacked.zones[1].facility!.terraces;
+  levels[0].max.y = 82;
+  levels.push({ ...levels[0], id: "UpperDeck", level: 3, min: { x: 56, y: 66 }, max: { x: 72, y: 78 },
+    outline: [{ x: 56, y: 68 }, { x: 60, y: 66 }, { x: 62, y: 66 }, { x: 62, y: 68 }, { x: 72, y: 68 },
+      { x: 72, y: 76 }, { x: 68, y: 78 }, { x: 60, y: 78 }, { x: 56, y: 74 }],
+    stairs: [{ side: "south", at: 67, faceAt: 68 }] });
+  const stackedLayout = planWorld(stacked);
+  const stackedStructures = structureLayout(stacked, stackedLayout);
+  const stackedTerrain = parseState(compileWorldSurface(stacked, stackedLayout, tiles, campaign, stackedStructures).files);
+  assert.equal(stackedTerrain.heights.mask(67, 74) & 255, 3);
+  assert.equal(stackedTerrain.heights.mask(67, 60) & 255, 2);
+  stackedTerrain.sources.set("CellAttribute_Pnp", worldPathing(stacked, stackedStructures));
+  const stackedAccess = auditMissionArchitecture(stacked, stackedLayout.architecture!, stackedTerrain, [], [], undefined,
+    [], stackedStructures.facility.terraces);
+  assert.ok(stackedAccess.terraceAccess.every(terrace => terrace.passed));
+
+
+  const framed = resolveWorldSpec({
+    ...mission,
+    zones: stacked.zones.map(zone => zone.id === "Lab" ? {
+      ...zone, facility: { ...zone.facility, terraces: levels.slice(0, 1) },
+    } : zone),
+    siteContours: [{
+      id: "RockRim", zone: "Lab", terrace: "Deck", cliffLevel: 3, cliff: "LabCliff1",
+      material: "UmojaEx3_1", purpose: "Shelter the northwest edge of the service deck",
+      points: [{ x: 54, y: 70 }, { x: 60, y: 70 }, { x: 62, y: 76 }, { x: 54, y: 78 }],
+    }],
+  });
+  const framedLayout = planWorld(framed);
+  const framedStructures = structureLayout(framed, framedLayout);
+  const framedTerrain = parseState(compileWorldSurface(framed, framedLayout, tiles, campaign, framedStructures).files);
+  assert.equal(framedTerrain.heights.mask(57, 74) & 255, 3);
+  assert.equal(framedTerrain.heights.mask(65, 64) & 255, 2);
+  const framedPathing = worldPathing(framed, framedStructures);
+  assert.equal(framedPathing[4 + 74 * 96 + 57], 255);
+  assert.equal(framedPathing[4 + 56 * 96 + 65], 0);
+  framed.siteContours![0].points[0].x = 50;
+  assert.throws(() => structureLayout(framed, framedLayout), /WORLD_SITE_CONTOUR_TERRACE_FOOTPRINT/);
+  framed.siteContours![0].points = [{ x: 62, y: 56 }, { x: 68, y: 56 }, { x: 68, y: 62 }, { x: 62, y: 62 }];
+  assert.throws(() => structureLayout(framed, framedLayout), /WORLD_SITE_CONTOUR_BLOCKS_ACCESS/);
 });
 test("ladder produces mirrored banks and expansions with melee initialization", () => {
   const ladder = resolveWorldSpec({

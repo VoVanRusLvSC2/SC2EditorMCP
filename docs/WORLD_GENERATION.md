@@ -378,6 +378,21 @@ renderer. `architecture.journeys[].requiredProfiles` can gate publication
 on selected movement profiles. Use it for mandatory design choices and leave
 other profiles visible for assessment.
 
+Before automatic dressing, the build checks the compiled terrain, pathing masks
+and stationary footprints against declared court capacity, approaches and
+stations, required journey profiles, detours and ramp access. The build returns
+an `architecturePreflight` report with the measurements from this stage. A
+failed required check stops before dressing and export. Automatic dressing
+uses the measured clearance surplus as the footprint budget for each operating
+court. It can fit equipment while retaining the declared usable area. The
+final archive check uses the same rules with the added decor reservations.
+
+A facility terrace defaults to native tier 2. Set `level: 3` for a higher
+yard reached from tier 2, and use `stairs[].faceAt` for a ramp on an inset,
+grid-aligned side of a polygon. A continuous terrace can serve headquarters in
+other zones through `sharedBaseSites`. The archive checks the actual ramp tiers
+and the level under each headquarters.
+
 The half-cell walk model combines native cliff/ramp data, painted exclusions,
 water and the available placement reservations. It estimates clearance along a
 trace and checks terrain sight lines, local action area, and resource access.
@@ -1870,6 +1885,15 @@ terrace when it already holds the headquarters or creates a native tier and an
 approach-facing ramp. Set the default native cliff ID with `baseCliffs.cliff`.
 A `sites` entry can specify bounds, an outline, and ramp mouths for a complex
 base. A `flat` entry records why a headquarters belongs on the lower ground.
+
+For a base adjoining an elevated industrial wing, lay out the base and uphill
+approach as one deck and fit reserved ramp mouths before drawing the edges.
+Use separate rock contours on the protected sides, with open ends at approaches.
+A `siteContours` entry with `terrace` names the supporting tier-two deck. Its
+tier-three polygon and material create a native rocky rim above the deck. The
+generator checks support under every occupied cliff tile and keeps the rim
+clear of planned roads, passages, and ramp mouths before compiling terrain.
+The rim is blocked for ground movement.
 
 The packed build writes `Base-Cliffs.json`, with the reasons for raising or
 keeping bases low, the actual tier under each headquarters, all authored

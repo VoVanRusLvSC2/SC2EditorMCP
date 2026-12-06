@@ -47,6 +47,7 @@ import { isCargoProp } from "./cargo.js";
 import { companionPoint, wallCourseHeight, wallSections, yardPoint } from "./composition.js";
 import { templeWallWidth } from "./jungleTempleComplex.js";
 import { naturalBoundarySampler } from "./naturalTransitions.js";
+import type { FitCourtDecor } from "./operationalCourts.js";
 import { dominantMaterial, placeLinkedDecor } from "./linkedDecor.js";
 import { marsaraDensityCandidates, marsaraDressing, marsaraRouteClearance, type MarsaraArtInput, type MarsaraProp } from "./marsaraArt.js";
 import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
@@ -81,6 +82,7 @@ export async function worldDecor(
   jungleStonework?: ReturnType<typeof planJungleStonework>,
   jungleWaterworks?: ReturnType<typeof planJungleWaterworks>,
   jungleExpedition?: ReturnType<typeof planJungleExpedition>,
+  fitCourtDecor?: FitCourtDecor,
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
@@ -132,7 +134,7 @@ export async function worldDecor(
     }
     return measured.get(key);
   }
-  const linked = await placeLinkedDecor(spec, plan, structures, surface, measuredActor, used);
+  const linked = await placeLinkedDecor(spec, plan, structures, surface, measuredActor, used, fitCourtDecor);
   placements.push(...linked.objects);
   const linkedTypes = new Set(linked.objects.map(object => object.catalogId));
   for (const id of linkedTypes) {
@@ -286,6 +288,10 @@ export async function worldDecor(
         return Math.abs(sample.height - ground.height) > (orientedFootprint ? 1.15 : rootedTree ? .8 : ruin ? .82 : shorelineDetail ? .72 : .62) ||
           rootedTree && (sample.mask & 255) !== (ground.mask & 255);
       })) continue;
+      if (fitCourtDecor?.([{ x, y, radius }]) === false) {
+        sitingRejection = "operational court clearance";
+        continue;
+      }
       const { scale } = prop;
       placements.push({ kind: "Doodad", catalogId: model.actor.id, variation: model.variation ?? 0,
         position: { x, y, z: ground.height }, rotation: prop.rotation % (Math.PI * 2),
@@ -1319,7 +1325,8 @@ export async function worldDecor(
           (pocket?.facing === undefined ? angleToRoute : pocket.facing * Math.PI / 180) ??
           (composed && !natural ? Math.floor(noise(4) * 4) / 4 : noise(4)) * Math.PI * 2;
         if (styled?.spatial === "temple" && role === "landmark" && !monument) monument = point;
-        if (!positions.every(position => respectsScene(model.actor.id, position))) continue;
+        if (!positions.every(position => respectsScene(model.actor.id, position)) ||
+            fitCourtDecor?.(positions.map(position => ({ ...position, radius }))) === false) continue;
         for (const [side, position] of positions.entries()) {
           const owner = side === 0 ? zone : plan.zones[mirror];
           const tint = owner.decorTints && Object.hasOwn(owner.decorTints, model.actor.id)

@@ -517,27 +517,30 @@ export function compileWorldSurface(
       parameters: { level: 2, cliffSet },
     });
   }
-  for (const contour of structures.contours) {
+  const contourCliffs = structures.contours.flatMap(contour => {
     if (!sets[contour.bank].textures.includes(contour.material))
       throw Error("WORLD_SITE_CONTOUR_MATERIAL_UNAVAILABLE: " + contour.id + "/" + contour.material);
-    if (contour.cliffLevel === undefined) continue;
+    if (contour.cliffLevel === undefined) return [];
     const cliffSet = contour.cliff ? mainSet.cliffs.indexOf(contour.cliff)
       : campaign?.zones.find(zone => zone.id === contour.zone)?.cliffSet ?? 0;
     if (cliffSet < 0) throw Error("WORLD_SITE_CONTOUR_CLIFF_UNAVAILABLE: " + contour.id);
-    editNativeGeometry(state, { op: "cliff.paint", area: contour.area,
-      parameters: { level: contour.cliffLevel, cliffSet } });
-  }
-  const terraces = structures.facility.terraces.map((t) => {
+    return [{ ...contour, level: contour.cliffLevel, cliffSet }];
+  });
+  const paintContourCliff = ({ area, level, cliffSet }: (typeof contourCliffs)[number]) =>
+    editNativeGeometry(state, { op: "cliff.paint", area, parameters: { level, cliffSet } });
+  contourCliffs.filter(contour => !contour.terrace).forEach(paintContourCliff);
+  const terraces = [...structures.facility.terraces].sort((a, b) => a.level - b.level).map((t) => {
     const cliffSet = t.cliff ? mainSet.cliffs.indexOf(t.cliff)
       : campaign?.zones.find((zone) => zone.id === t.zone)?.cliffSet ?? -1;
     if (cliffSet < 0) throw Error("WORLD_FACILITY_CLIFF_SET_UNAVAILABLE: " + t.id);
     editNativeGeometry(state, {
       op: "cliff.paint",
       area: t.footprint ?? t.area,
-      parameters: { level: 2, cliffSet },
+      parameters: { level: t.level, cliffSet },
     });
     return { ...t, cliffSet };
   });
+  contourCliffs.filter(contour => contour.terrace).forEach(paintContourCliff);
   for (const bank of structures.embankments) {
     const cliffSet = campaign?.zones.find((zone) => zone.id === bank.zone)?.cliffSet ?? -1;
     if (cliffSet < 0) throw Error("WORLD_EMBANKMENT_CLIFF_SET_UNAVAILABLE: " + bank.zone);
@@ -584,7 +587,7 @@ export function compileWorldSurface(
         parameters: {
           center: stair.center,
           direction: stair.direction,
-          lowerLevel: 1,
+          lowerLevel: t.level - 1,
           cliffSet: t.cliffSet,
         },
       });

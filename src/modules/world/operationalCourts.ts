@@ -35,6 +35,35 @@ export function reserveCourtApproaches(courts: OperationalCourts) {
     })));
 }
 
+export type CourtFloor = {
+  area: OperationalCourts[number]["area"];
+  points: Point2[];
+  spacing: number;
+  minimumCells: number;
+};
+
+type DecorFootprint = Point2 & { radius: number };
+export type FitCourtDecor = (footprints: readonly DecorFootprint[]) => boolean;
+
+export function protectCourtFloors(floors: CourtFloor[]): FitCourtDecor {
+  const remaining = floors.map(floor => ({ ...floor }));
+  return footprints => {
+    const changes: { floor: CourtFloor; points: Point2[] }[] = [];
+    for (const floor of remaining) {
+      // Include a half-cell diagonal because model footprints are rasterized onto the movement grid.
+      const nearby = footprints.map(prop => ({ ...prop, reach: prop.radius + .45 + floor.spacing / Math.SQRT2 }))
+        .filter(prop => areaDistance(floor.area, prop) >= -prop.reach);
+      if (!nearby.length) continue;
+      const points = floor.points.filter(point => nearby.every(prop =>
+        Math.hypot(prop.x - point.x, prop.y - point.y) >= prop.reach));
+      if (points.length < floor.minimumCells) return false;
+      changes.push({ floor, points });
+    }
+    for (const { floor, points } of changes) floor.points = points;
+    return true;
+  };
+}
+
 export function courtStationInventory(court: OperationalCourts[number], units: CourtUnit[]) {
   return court.stations.map(({ area, id, catalogIds, owner, minimum }) => {
     const placements = units.filter(unit => unit.owner === owner && catalogIds.includes(unit.id) &&

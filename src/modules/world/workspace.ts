@@ -1,11 +1,11 @@
 import { renderReferenceScheme, type ReferenceSchemeInput } from "./referenceScheme.js";
 import { renderTacticalScheme, renderTacticalSurvey, type ArchitectureBrief, type TacticalSchemeInput, type TacticalStyle } from "./tacticalScheme.js";
 import { facilitySides, partitionSpans } from "./facility.js";
-import { architectureStoryLayers, architectureTerrainObjects, compiledArchitectureSurvey, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
+import { architecturePlacements, architectureStoryLayers, architectureTerrainObjects, compiledArchitectureSurvey, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
 import { placeArchitectureForces } from "./architectureForces.js";
 import { auditBaseScale } from "./baseScale.js";
 import { surveyWorldArchive, archiveSurveyInput } from "./archiveSurvey.js";
-import { reserveCourtApproaches, resolveOperationalCourts } from "./operationalCourts.js";
+import { protectCourtFloors, reserveCourtApproaches, resolveOperationalCourts, type CourtFloor } from "./operationalCourts.js";
 import { createHash } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { promises as fs } from "node:fs";
@@ -23,6 +23,7 @@ import { SettingsWorkspace } from "../settings/workspace.js";
 import type { SettingsOperation } from "../settings/schemas.js";
 import { TriggerWorkspace } from "../trigger/workspace.js";
 import { parseState } from "../terrain/operations.js";
+import { pathingFiles } from "../terrain/paintedCellMasks.js";
 import { compileWorldIntent, type WorldIntent } from "./intent.js";
 import { resolveSharedPalette, sharedTerrainCatalog, worldTerrainSets } from "./palettes.js";
 import { insidePlayableBounds, planWorld, resolveWorldSpec, routeEdgeDistance, worldDependencies, type WorldSpec } from "./plan.js";
@@ -67,7 +68,7 @@ import { MapInfoDocument } from "../map/mapInfo.js";
 import { portDistrictLights, regionalDepthFog, regionalLighting } from "./regionalLighting.js";
 import { placePortGarrisons } from "./portGarrisons.js";
 import { portMiningLanes } from "./portOutposts.js";
-import { assertOperationalCourts, auditMissionArchitecture } from "./missionArchitectureAudit.js";
+import { assertMissionCirculation, assertOperationalCourts, auditMissionArchitecture } from "./missionArchitectureAudit.js";
 import { architectureCameraReview, architectureViewFiles } from "./missionArchitectureViews.js";
 import { emptyMapBootstrap } from "../document/manifest.js";
 import { comparePlansInput, compareWorldPlans } from "./comparePlans.js";
@@ -745,7 +746,8 @@ export class WorldWorkspace {
     const spec = resolveWorldSpec(JSON.parse(payload).spec),
       layout = planWorld(spec);
     const structures = structureLayout(spec, layout);
-    const courts = resolveOperationalCourts(layout.architecture, structures);
+    const architecture = layout.architecture;
+    const courts = resolveOperationalCourts(architecture, structures);
     finishStage("layout");
     const resources = await this.resources(spec, layout, structures);
     finishStage("resolveDependencies");
@@ -846,6 +848,17 @@ export class WorldWorkspace {
       };
       const portUnits = surface.portUnits ?? placePortGarrisons(spec, layout, state);
       const authoredForces = draftLayout ? placeArchitectureForces(spec, layout, structures, state) : [];
+      const buildings = portUnits.filter(unit =>
+        /^(CommandCenter|PlanetaryFortress|MercenaryFortress|SupplyDepot|MissileTurret|Factory|Barracks|GhostAcademy|Bunker|MercCompound|MineralField|VespeneGeyser|SiegeTankSieged|SiegeBreakerSieged)$/.test(unit.catalogId));
+      const bases = buildings.filter(unit => /^(CommandCenter|PlanetaryFortress)$/.test(unit.catalogId));
+      const economy = buildings.filter(unit => unit.catalogId === "MineralField").flatMap(deposit => {
+        const base = bases.find(unit => unit.post === deposit.post && unit.site === deposit.site);
+        return base ? [{ id: base.post ?? base.site, base, deposit }] : [];
+      });
+      const permanentFootprints = [
+        ...buildings.map(unit => ({ ...unit, halfWidth: unit.radius / Math.SQRT2 })),
+        ...authoredForces.filter(unit => unit.stationary),
+      ];
       const authoredIds = new Set(authoredForces.map(force => addGroundUnit(force.catalogId, force.owner, force)));
       defenseReserved.push(...authoredForces);
       for (const unit of portUnits) {
@@ -1174,7 +1187,7 @@ export class WorldWorkspace {
         return addGroundUnit(catalogId, 0, position);
       });
       const outposts: { zone: string; position: { x: number; y: number } }[] = [];
-      const { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava } = await browse.withSnapshot(async () => {
+      const { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava, architecturePreflight } = await browse.withSnapshot(async () => {
         const assembled = await structureObjects(
           structures,
           palette,
@@ -1334,7 +1347,8 @@ export class WorldWorkspace {
         const pathBlocked = templeWalls.length || sceneryBlocked || surface.portSurfaceWorks.length ? (x: number, y: number) =>
           templeWallBlocks({ x, y }, templeWalls) || sceneryBlocked?.(x, y) === true ||
           portSurfaceWorkBlocks({ x, y }, surface.portSurfaceWorks) || liquid?.(x, y) === true : liquid;
-        await fs.writeFile(path.join(dir, "CellAttribute_Pnp"), worldPathing(spec, structures, pathBlocked));
+        const pathing = worldPathing(spec, structures, pathBlocked);
+        await fs.writeFile(path.join(dir, pathingFiles.noPathing), pathing);
         const water = [...waterOperations(spec, structures), ...(arms?.operations ?? []), ...(canyonLava?.operations ?? [])];
         if (water.length || lighting) {
           const terrain = new TerrainWorkspace(copy, browse);
@@ -1358,6 +1372,38 @@ export class WorldWorkspace {
           }
         }
         finishStage("structuresAndWater");
+        let architecturePreflight;
+        const courtFloors: CourtFloor[] = [];
+        if (architecture) {
+          signal?.throwIfAborted();
+          const files = new Map(state.sources);
+          files.set(pathingFiles.noPathing, pathing);
+          const changedComponents = [
+            ...(baseYards.length || routeYard ? ["t3TextureMasks", "t3SyncTextureInfo"] : []),
+            ...(water.length ? ["t3Water", "Base.SC2Data/GameData/WaterData.xml", pathingFiles.cliffBlocking,
+              pathingFiles.deepWater] : []),
+          ];
+          await Promise.all(changedComponents.map(async file => {
+            try { files.set(file, await fs.readFile(path.join(dir, file))); }
+            catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+              files.delete(file);
+            }
+          }));
+          // Scope filtering later removes supplemental units in scenery and layout builds.
+          const units = scope === "full"
+            ? architecturePlacements(objects.list(), spec.width, spec.height).filter(unit => unit.kind === "Unit")
+            : authoredForces.map(unit => ({ ...unit, id: unit.catalogId }));
+          const baseScale = landscapeOnly ? [] : auditBaseScale(spec, layout, structures, units);
+          const movement = auditMissionArchitecture(spec, architecture, parseState(files),
+            [...assembled.reserved, ...permanentFootprints], [], lighting?.id, economy, structures.facility.terraces,
+            courts, landscapeOnly ? undefined : units, floor => courtFloors.push(floor));
+          assertMissionCirculation(movement);
+          const file = path.join(attempt, "Architecture-Preflight.json");
+          await fs.writeFile(file, JSON.stringify({ ...movement, stage: "beforeDecoration", planId, baseScale }));
+          architecturePreflight = this.key(file);
+          finishStage("architecturePreflight");
+        }
         const decoration = await worldDecor(
           spec,
           layout,
@@ -1383,8 +1429,9 @@ export class WorldWorkspace {
           surface.jungleStonework,
           surface.jungleWaterworks,
           surface.jungleExpedition,
+          protectCourtFloors(courtFloors),
         );
-        return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava };
+        return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava, architecturePreflight };
       });
       const decor = decoration.placements;
       objects.addMany(decor);
@@ -1521,7 +1568,6 @@ export class WorldWorkspace {
           layout.freightArchitecture) : undefined;
       const workYardVerification = layout.workYards ? await verifyWorkYardArchive(archive, layout.workYards) : undefined;
       const revision = digest(await fs.readFile(archive));
-      const architecture = layout.architecture;
       const needsAtlas = architecture || spec.zones.some(zone => zone.landscapeScene);
       const finished = needsAtlas && await (async () => {
         const files = new Map(state.sources);
@@ -1548,35 +1594,14 @@ export class WorldWorkspace {
       })();
       const architectureOutput = architecture && finished && await (async () => {
         const {files:auditFiles, terrain:auditState, survey, atlas, savedObjects, revalidateArchive} = finished;
-        const buildings = portUnits.filter(unit =>
-          /^(CommandCenter|PlanetaryFortress|MercenaryFortress|SupplyDepot|MissileTurret|Factory|Barracks|GhostAcademy|Bunker|MercCompound|MineralField|VespeneGeyser|SiegeTankSieged|SiegeBreakerSieged)$/.test(unit.catalogId));
-        const bases = buildings.filter(unit => /^(CommandCenter|PlanetaryFortress)$/.test(unit.catalogId));
-        const economy = buildings.filter(unit => unit.catalogId === "MineralField").flatMap(deposit => {
-          const base = bases.find(unit => unit.post === deposit.post && unit.site === deposit.site);
-          return base ? [{ id: base.post ?? base.site, base, deposit }] : [];
-        });
         const units = survey.placements.filter(unit => unit.kind === "Unit");
         const baseScale = landscapeOnly ? [] : auditBaseScale(spec, layout, structures, units);
         const movement = auditMissionArchitecture(spec, architecture, auditState,
-          [...assembled.reserved, ...buildings.map(unit => ({ ...unit, halfWidth: unit.radius / Math.SQRT2 })),
-            ...authoredForces.filter(unit => unit.stationary),
-            ...decoration.architectureFootprints], decor, lighting?.id, economy, structures.facility.terraces,
+          [...assembled.reserved, ...permanentFootprints, ...decoration.architectureFootprints], decor, lighting?.id, economy, structures.facility.terraces,
           courts, landscapeOnly ? undefined : units);
-        assertOperationalCourts(movement);
+        assertMissionCirculation(movement);
         const audit = { ...movement, ...(baseScale.length && { baseScale }),
           ...(revalidateArchive && { archiveComponentsVerified: true as const }) };
-        const failures = audit.journeys.flatMap(journey => journey.options[0].profiles
-          .filter(row => !row.passed && (journey.required || journey.requiredProfiles.includes(row.profile)))
-          .map(({ profile, failedLeg }) => ({ id: journey.id, profile, failedLeg })));
-        if (failures.length) throw Error("WORLD_ARCHITECTURE_JOURNEY_BLOCKED: " + JSON.stringify(failures));
-        const failedDetours = audit.detours.flatMap(detour => detour.profiles.filter(profile => !profile.passed)
-          .map(({ profile, shortcutBlocked, detourLength }) => ({ id: detour.id, profile, shortcutBlocked, detourLength })));
-        if (failedDetours.length) throw Error("WORLD_ARCHITECTURE_DETOUR_FAILED: " + JSON.stringify(failedDetours));
-        const failedTerraces = audit.terraceAccess.filter(terrace => !terrace.passed).map(({ id, ramps, upperConnections }) => ({
-          id, ramps: ramps.map(({ side, native, profiles }) => ({ side, native, blocked: profiles.filter(p => !p.passed).map(p => p.profile) })),
-          blockedConnections: upperConnections.filter(c => !c.passed).map(({ from, to, profile }) => ({ from, to, profile })),
-        }));
-        if (failedTerraces.length) throw Error("WORLD_ARCHITECTURE_TERRACE_ACCESS_FAILED: " + JSON.stringify(failedTerraces));
         const cameraReview = architectureCameraReview(architecture, at => auditState.heights.sample(at).height);
         const reportedArchitecture = { ...architecture, cameraReview, ...(baseScale.length && { baseScale }) };
         const result = await architectureViewFiles(attempt, reportedArchitecture, audit, revision, this.workspace.resolveUserPath(atlas.conceptPreview!));
@@ -1624,6 +1649,7 @@ export class WorldWorkspace {
         ...(draftLayout ? { authoredForces, ...(architectureColors.length && { playerColors: architectureColors }) } : {}),
         landscapeStories: await landscapeStories(spec),
         archive: this.key(archive),
+        ...(architecturePreflight ? { architecturePreflight } : {}),
         ...(architectureOutput ? { architecture: architectureOutput, campaignReview: { status: "draft", tool: "world.critic" } } : {}),
         ...(surface.valhallaFloorObjects.length ? { valhallaFloorObjects: surface.valhallaFloorObjects } : {}),
         ...(finished && !architecture ? {landscapeAtlas:finished.atlas} : {}),

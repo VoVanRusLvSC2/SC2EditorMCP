@@ -2,6 +2,7 @@ import type { DecorPalette } from "../placement/decorPalette.js";
 import type { PlacementObject } from "../placement/types.js";
 import { areaDistance } from "../terrain/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
+import type { FitCourtDecor } from "./operationalCourts.js";
 import type { Point2 } from "../terrain/types.js";
 import { facilityPassageDistance, facilitySpaceDistance, perimeterBlocks } from "./facility.js";
 import { routeEdgeDistance, type WorldLayout, type WorldSpec } from "./plan.js";
@@ -57,6 +58,7 @@ export async function placeLinkedDecor(
   surface: TerrainState,
   resolveModel: ResolveModel,
   used: Reservation[],
+  fitCourtDecor?: FitCourtDecor,
 ) {
   const objects: PlacementObject[] = [];
   const groups: {
@@ -118,7 +120,8 @@ export async function placeLinkedDecor(
               Math.abs(surface.heights.sample(q).height - floor.height) > 0.65)) break;
         candidates.push({ p, item, rotation, height: floor.height });
       }
-      if (candidates.length !== items.length) continue;
+      if (candidates.length !== items.length ||
+          fitCourtDecor?.(candidates.map(({ p, item }) => ({ ...p, radius: item.radius }))) === false) continue;
       for (const { p, item, rotation, height } of candidates) {
         const actor = item.model.actor.id;
         const tint = zone.decorTints?.[actor];

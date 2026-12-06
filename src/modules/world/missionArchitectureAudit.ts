@@ -9,7 +9,7 @@ import type { ResolvedArchitecture } from "./missionArchitecture.js";
 import type { WorldSpec } from "./plan.js";
 import { facilitySides, type FacilityLayout } from "./facility.js";
 import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
-import { courtStationInventory, type OperationalCourts } from "./operationalCourts.js";
+import { courtStationInventory, type CourtFloor, type OperationalCourts } from "./operationalCourts.js";
 import { dominantMaterial } from "./linkedDecor.js";
 
 type Circle = Point2 & { radius: number; halfWidth?: number };
@@ -23,7 +23,8 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
   footprints: Circle[], props: Pick<PlacementObject, "catalogId" | "position">[],
   lighting: string | undefined, economy: { id: string; base: Circle; deposit: Circle }[],
   terraces: FacilityLayout["terraces"] = [], courts: OperationalCourts = [],
-  units: Parameters<typeof courtStationInventory>[1] | undefined = undefined) {
+  units: Parameters<typeof courtStationInventory>[1] | undefined = undefined,
+  reserveFloor?: (floor: CourtFloor) => void) {
   const width = spec.width / spacing, height = spec.height / spacing;
   const bounds = spec.playableBounds ?? { left: 0, bottom: 0, right: spec.width, top: spec.height };
   const climb = new Uint8Array(width * height), walls = new Uint8Array(width * height);
@@ -117,7 +118,7 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
         high: { x: center.x + up.x * 4.5, y: center.y + up.y * 4.5 } };
     });
     const ramps = approaches.map(({ center, side, up, low, high }) => {
-      const native = nativeRamps.some(ramp => ramp.lo === 1 && ramp.hi === 2 &&
+      const native = nativeRamps.some(ramp => ramp.lo === terrace.level - 1 && ramp.hi === terrace.level &&
         ramp.frames.mid?.center[0] === center.x && ramp.frames.mid.center[1] === center.y &&
         ramp.frames.mid.up[0] === up.x && ramp.frames.mid.up[1] === up.y);
       const inside = (i: number) => {
@@ -126,8 +127,8 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
       };
       const profiles = terrace.accessProfiles!.map(profile => {
         const radius = radii[profile];
-        const path = native ? trace(candidates(low, radius, i => inside(i) && tierAt(coords(i)) === 1, 1.25),
-          candidates(high, radius, i => inside(i) && tierAt(coords(i)) === 2, 1.25), radius, inside) : null;
+        const path = native ? trace(candidates(low, radius, i => inside(i) && tierAt(coords(i)) === terrace.level - 1, 1.25),
+          candidates(high, radius, i => inside(i) && tierAt(coords(i)) === terrace.level, 1.25), radius, inside) : null;
         return { profile, passed: path?.indices.some(i => climb[i]) ?? false,
           minimumWidth: path?.minimumWidth ?? null, path: path?.indices.map(coords) ?? [] };
       });
@@ -137,7 +138,7 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
     const upperConnections = approaches.slice(1).flatMap(({ high, side }) => terrace.accessProfiles!.map(profile => {
       const path = probe(approaches[0].high, high, radii[profile], i => {
         const p = coords(i);
-        return areaDistance(terrace.footprint ?? terrace.area, p) >= 0 && tierAt(p) === 2;
+        return areaDistance(terrace.footprint ?? terrace.area, p) >= 0 && tierAt(p) === terrace.level;
       }, 1.25, 1.25);
       return { from: approaches[0].side, to: side, profile, passed: !!path,
         minimumWidth: path?.minimumWidth ?? null, path: path?.indices.map(coords) ?? [] };
@@ -216,10 +217,18 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
       ...(site.economy ? { access: !!probe(site.economy.from, site.economy.to, radii.infantry) } : {}) };
   });
   const operationalCourts = courts.map(court => {
-    let clearArea = 0;
-    for (let i = 0; i < clearance.length; i++)
-      if (clearance[i] >= radii.infantry && areaDistance(court.area, coords(i)) >= 0)
-        clearArea += spacing * spacing;
+    let clearCells = 0;
+    const points = reserveFloor && court.minimumClearArea !== undefined ? [] as Point2[] : undefined;
+    for (let i = 0; i < clearance.length; i++) {
+      if (clearance[i] < radii.infantry) continue;
+      const point = coords(i);
+      if (areaDistance(court.area, point) < 0) continue;
+      clearCells++;
+      points?.push(point);
+    }
+    const clearArea = clearCells * spacing * spacing;
+    if (points && court.minimumClearArea !== undefined)
+      reserveFloor!({ area: court.area, points, spacing, minimumCells: Math.ceil(court.minimumClearArea / (spacing * spacing)) });
     const approaches = court.approaches.map(({ id, points, width, profiles }) => ({
       id, points, width,
       profiles: profiles.map(profile => {
@@ -288,4 +297,20 @@ export function assertOperationalCourts(audit: MissionArchitectureAudit) {
       .map(finish => ({ court: court.id, material: finish.material, share: finish.share, minimum: finish.minimumShare })),
   ]);
   if (failures.length) throw Error("WORLD_ARCHITECTURE_COURT_FAILED: " + JSON.stringify(failures));
+}
+
+export function assertMissionCirculation(audit: MissionArchitectureAudit) {
+  assertOperationalCourts(audit);
+  const failures = audit.journeys.flatMap(journey => journey.options[0].profiles
+    .filter(row => !row.passed && (journey.required || journey.requiredProfiles.includes(row.profile)))
+    .map(({ profile, failedLeg }) => ({ id: journey.id, profile, failedLeg })));
+  if (failures.length) throw Error("WORLD_ARCHITECTURE_JOURNEY_BLOCKED: " + JSON.stringify(failures));
+  const failedDetours = audit.detours.flatMap(detour => detour.profiles.filter(profile => !profile.passed)
+    .map(({ profile, shortcutBlocked, detourLength }) => ({ id: detour.id, profile, shortcutBlocked, detourLength })));
+  if (failedDetours.length) throw Error("WORLD_ARCHITECTURE_DETOUR_FAILED: " + JSON.stringify(failedDetours));
+  const failedTerraces = audit.terraceAccess.filter(terrace => !terrace.passed).map(({ id, ramps, upperConnections }) => ({
+    id, ramps: ramps.map(({ side, native, profiles }) => ({ side, native, blocked: profiles.filter(p => !p.passed).map(p => p.profile) })),
+    blockedConnections: upperConnections.filter(c => !c.passed).map(({ from, to, profile }) => ({ from, to, profile })),
+  }));
+  if (failedTerraces.length) throw Error("WORLD_ARCHITECTURE_TERRACE_ACCESS_FAILED: " + JSON.stringify(failedTerraces));
 }
