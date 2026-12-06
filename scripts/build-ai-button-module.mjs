@@ -47,11 +47,13 @@ try {
   const patches = [];
   if (pin.supportedEditorVersions) patches.push("ai-button-98745.patch");
   if (pin.windowLayout === "right-sidebar-v1") patches.push("ai-button-sidebar.patch");
-  if (["embedded-panel-v2", "embedded-workspace-v3", "embedded-workspace-v4"].includes(pin.windowLayout))
+  const workspaceLayouts = ["embedded-workspace-v3", "embedded-workspace-v4", "embedded-workspace-v5"];
+  if (pin.windowLayout === "embedded-panel-v2" || workspaceLayouts.includes(pin.windowLayout))
     patches.push("ai-button-embedded.patch");
-  if (["embedded-workspace-v3", "embedded-workspace-v4"].includes(pin.windowLayout))
-    patches.push("ai-button-workspace.patch");
-  if (pin.windowLayout === "embedded-workspace-v4") patches.push("ai-button-active-highlight.patch");
+  if (workspaceLayouts.includes(pin.windowLayout)) patches.push("ai-button-workspace.patch");
+  if (["embedded-workspace-v4", "embedded-workspace-v5"].includes(pin.windowLayout))
+    patches.push("ai-button-active-highlight.patch");
+  if (pin.windowLayout === "embedded-workspace-v5") patches.push("ai-button-trigger-expression.patch");
   let buildSource = source;
   if (patches.length) {
     const work = path.join(root, "work");

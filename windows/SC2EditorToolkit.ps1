@@ -37,7 +37,7 @@ function Test-AiModule([string]$Root) {
         $manifest.editorExecutable -cne 'SC2Editor_x64.exe' -or
         $manifest.editorVersion -cne '5.0.17.98310' -or
         ($layout -and ($layout.Value -isnot [string] -or
-            $layout.Value -cnotin @('right-sidebar-v1', 'embedded-panel-v2', 'embedded-workspace-v3', 'embedded-workspace-v4'))) -or
+            $layout.Value -cnotin @('right-sidebar-v1', 'embedded-panel-v2', 'embedded-workspace-v3', 'embedded-workspace-v4', 'embedded-workspace-v5'))) -or
         ($versionList -and ($versionList.Value -isnot [Array] -or ($versionList.Value -join ',') -cne $knownEditorVersions)) -or
         (($expected | Sort-Object) -join "`n") -cne (($names | Sort-Object) -join "`n")) {
         throw 'Invalid AI Button module manifest.'
