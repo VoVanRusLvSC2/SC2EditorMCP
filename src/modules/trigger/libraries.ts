@@ -93,10 +93,11 @@ export class TriggerLibraries {
       try {
         const current = await this.casc.refreshBuild();
         build = current.build.buildKey;
-        if (this.coreBuild !== build) {
-          const native = await this.casc.read(base.source);
-          if (native.metadata.sha256 !== base.sha256) throw new Error("GUI_CORE_PROFILE_MISMATCH");
-          this.coreBuild = build;
+        const coreRevision = current.build.buildInfoSha256 + ":" + base.sha256;
+        if (this.coreBuild !== coreRevision) {
+          if (!await this.casc.matchesPinnedFile(base.source, base.sha256))
+            throw new Error("GUI_CORE_PROFILE_MISMATCH");
+          this.coreBuild = coreRevision;
           this.mounted.clear();
         }
       } catch (error) {

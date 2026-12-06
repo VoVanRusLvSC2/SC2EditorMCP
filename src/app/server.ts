@@ -23,13 +23,43 @@ import { registerTriggerTools } from "../modules/trigger/tools.js";
 import { createUiServer } from "../mcp/uiServer.js";
 import { createProject, type Project } from "./project.js";
 import { registerLiveTools } from "../modules/live/tools.js";
-import { projectToolRegistry } from "./toolServer.js";
+import { createToolServer, projectToolRegistry } from "./toolServer.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { Workspace } from "../core/workspace.js";
+import { DataWorkspace } from "../modules/data/workspace.js";
+import { TriggerWorkspace } from "../modules/trigger/workspace.js";
+import type { LiveRuntime } from "../modules/editorLive/runtime.js";
 import * as z from "zod/v4";
 import { projectCoverage } from "./coverage.js";
 import { registerMapTools } from "../modules/map/tools.js";
 import { moduleProfiles, publicModules, resolveModuleSelection } from "./moduleSelection.js";
 import { compileAuthorScript } from "./authoringScript.js";
 import { runMcpBatch } from "./mcpBatch.js";
+
+async function createTriggerLibraryRuntime(project: Project, root: string): Promise<LiveRuntime> {
+  const workspace = new Workspace(root);
+  await workspace.recover();
+  const data = new DataWorkspace(workspace, project.data.schema, []);
+  for (const dependency of project.data.extraRoots)
+    data.addDependencyRoot(dependency, project.data.nativePackageProfile(dependency));
+  const trigger = new TriggerWorkspace(workspace, undefined, data, project.casc);
+  const selection = resolveModuleSelection({ SC2_MCP_PROFILE: "focused-script" });
+  const server = createToolServer(new McpServer({ name: "live-trigger-library", version: "1" }), root, selection, false);
+  registerTriggerTools(server, trigger);
+  const { batchTools } = projectToolRegistry(server);
+  return {
+    workspace,
+    bindTriggerCatalog: context => { trigger.guiCatalogContext = context; },
+    call: async (name, args, context) => {
+      const tool = batchTools.get(name);
+      if (!tool || !["trigger.plan", "trigger.plan_file", "trigger.apply", "trigger.save"].includes(name))
+        throw Error("LIVE_AUTHORING_TOOL_UNAVAILABLE: " + name);
+      return tool.invoke(tool.schema.parse(args), context ?? {});
+    },
+    export: async () => { throw Error("LIVE_TRIGGER_LIBRARY_MAP_EXPORT_UNSUPPORTED"); },
+    close: () => server.close(),
+  };
+}
 
 export function createProjectServer(project: Project) {
   const selection = project.selection;
@@ -93,7 +123,8 @@ export function createProjectServer(project: Project) {
     registerLiveTools(
       server,
       project.live,
-      async (root) => {
+      async (root, scope) => {
+        if (scope === "trigger-library") return createTriggerLibraryRuntime(project, root);
         const child = await createProject(root, {
           cascCacheRoot: project.casc.cacheRoot,
           selection: resolveModuleSelection({

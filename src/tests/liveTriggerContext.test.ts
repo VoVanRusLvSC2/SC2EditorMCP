@@ -29,7 +29,7 @@ const triggers = {
 };
 test("AI panel is compatible with existing dirty Trigger Editor and needs no Save", async () => {
   const d = {
-    windows: async () => [ai, terrain, triggers],
+    windows: async () => [{ ...ai, title: ai.title.replace("AI Assistant - ", "AI - ") }, terrain, triggers],
     command: async () => assert.fail("no module command needed"),
   } as MemoryDesktop;
   const result = await resolveTriggerContext(d, { archive, windowId: "1" }, async () => {});

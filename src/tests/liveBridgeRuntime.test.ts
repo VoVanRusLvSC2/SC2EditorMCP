@@ -53,6 +53,9 @@ test("an immutable helper requires pinned bytes and source equality for build re
     await copyLiveRuntimes(base, portable);
     assert.deepEqual(await fs.readdir(path.join(portable, "live-bridge")), [path.basename(home)]);
     assert.equal(resolveLiveBridge(portable), path.join(portable, home, "sc2-mcp-live.exe"));
+    const linked = path.join(base, "linked-runtime");
+    await fs.symlink(portable, linked, process.platform === "win32" ? "junction" : "dir");
+    assert.equal(resolveLiveBridge(linked), path.join(linked, home, "sc2-mcp-live.exe"));
     assert.equal(cachedLiveBridge(base, "b".repeat(64)), undefined);
     await fs.writeFile(executable, "changed helper");
     assert.throws(() => resolveLiveBridge(base), /LIVE_BRIDGE_BINARY_MISMATCH/);

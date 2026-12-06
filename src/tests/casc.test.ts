@@ -38,6 +38,28 @@ async function fixture(t: test.TestContext) {
  return { root, install, workspaceRoot, backend, casc, mounted, unmounted };
 }
 
+test("pinned stock source skips opening CASC only for unchanged cached bytes and exact build info", async (t) => {
+  const { casc, backend, install, workspaceRoot } = await fixture(t);
+  const original = await casc.read(file);
+  const cold = new CascWorkspace(workspaceRoot, {
+    install, cacheRoot: casc.cacheRoot,
+    backendFactory: () => { throw Error("unexpected native CASC open"); },
+  });
+  assert.equal(await cold.matchesPinnedFile(file, original.metadata.sha256), true);
+  await fs.writeFile(path.join(install, ".build.info"), buildInfo("a".repeat(32), "5.0.17.98745"));
+  await assert.rejects(cold.matchesPinnedFile(file, original.metadata.sha256), /unexpected native CASC open/);
+  const cached = path.join(casc.cacheRoot, original.metadata.buildKey, "files", file);
+  await fs.writeFile(path.join(install, ".build.info"), buildInfo());
+  await fs.writeFile(cached, Buffer.alloc(original.bytes.length));
+  await assert.rejects(cold.matchesPinnedFile(file, original.metadata.sha256), /unexpected native CASC open/);
+  assert.equal(await casc.matchesPinnedFile(file, original.metadata.sha256), true);
+  assert.equal(backend.reads, 2);
+  await fs.writeFile(path.join(install, ".build.info"), buildInfo("a".repeat(32), "5.0.17.98745"));
+  assert.equal(await casc.matchesPinnedFile(file, original.metadata.sha256), true);
+  assert.equal(await cold.matchesPinnedFile(file, original.metadata.sha256), true);
+  assert.equal(backend.reads, 3);
+});
+
 test("CASC trigger preparation tracks the expanded mount manifest", async (t) => {
   const f = await fixture(t);
   const pkg = "mods/core.sc2mod";

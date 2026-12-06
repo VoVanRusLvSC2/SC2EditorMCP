@@ -2900,21 +2900,31 @@ export class LiveTriggers {
       functions: args.definitions,
     });
     return this.run(async () => {
+      const started = performance.now();
       const archive = await this.archive(args.archive);
       const window = await resolveTriggerContext(
         this.desktop,
         { archive: archive.archive, windowId: args.windowId },
         this.pause,
       );
+      const contextReady = performance.now();
       const prepared = await this.prepareImpl({
         archive: archive.archive,
         windowId: window.windowId,
         name: args.name,
         plan,
-      });
+      }, { archive, window });
+      const preparedAt = performance.now();
       const applied = await this.applyImpl(prepared.planId, captureHistory);
+      const finished = performance.now();
       return {
         ...applied,
+        timingMs: {
+          context: Math.round(contextReady - started),
+          prepare: Math.round(preparedAt - contextReady),
+          apply: Math.round(finished - preparedAt),
+          total: Math.round(finished - started),
+        },
         planId: prepared.planId,
         sourceWindowId: args.windowId,
         windowId: window.windowId,
@@ -2949,16 +2959,19 @@ export class LiveTriggers {
   async prepare(input: z.input<typeof triggerPrepareSchema>) {
     return this.run(() => this.prepareImpl(input));
   }
-  private async prepareImpl(input: z.input<typeof triggerPrepareSchema>) {
+  private async prepareImpl(
+    input: z.input<typeof triggerPrepareSchema>,
+    bound?: { archive: { archive: string; sha256: string }; window: EditorWindow },
+  ) {
     for (const [id, plan] of this.plans) if (plan.expires <= Date.now()) this.plans.delete(id);
     if (this.plans.size >= 4) throw Error("LIVE_TRIGGER_PREPARED_LIMIT");
     const args = triggerPrepareSchema.parse(input),
       factory = this.factory();
     if (!factory) throw Error("LIVE_TRIGGER_GENERATOR_UNAVAILABLE");
-    const archive = await this.archive(args.archive),
-      target = { archive: archive.archive, windowId: args.windowId };
-    const w = await this.window(target),
-      roots = await withEditorLease(w, () => this.roots(w));
+    const archive = bound?.archive ?? await this.archive(args.archive);
+    const target = { archive: archive.archive, windowId: args.windowId };
+    const w = bound?.window ?? await this.window(target);
+    const roots = await withEditorLease(w, () => this.roots(w));
     if (roots.items.some((n) => label(n.text) === args.name))
       throw Error("LIVE_TRIGGER_NAME_EXISTS");
     let planText: string;
@@ -2968,12 +2981,18 @@ export class LiveTriggers {
       planText = raw.text;
     } else planText = JSON.stringify(args.plan);
     if (Buffer.byteLength(planText) > libraryLimit) throw Error("LIVE_TRIGGER_PLAN_BYTE_LIMIT");
-    const parsed: unknown = JSON.parse(planText),
-      requests = z
-        .array(triggerPlanSchema)
-        .min(1)
-        .max(100)
-        .parse(Array.isArray(parsed) ? parsed : [parsed]);
+    const parsed: unknown = JSON.parse(planText, (_key, value: unknown) => {
+      if (!value || typeof value !== "object" || !("kind" in value) || value.kind !== "text" ||
+          !("value" in value) || typeof value.value !== "string" || Object.keys(value).length !== 2)
+        return value;
+      // The native library can carry the string argument directly. A text key
+      // would require a separate TriggerStrings resource at the destination.
+      return {
+        kind: "call", function: "StringToText",
+        args: { val: { kind: "literal", type: "string", value: value.value } },
+      };
+    });
+    const requests = z.array(triggerPlanSchema).min(1).max(100).parse(Array.isArray(parsed) ? parsed : [parsed]);
     if (
       requests.some((r) => r.stringFiles?.length) ||
       /"translations"\s*:|"objectId"\s*:/.test(planText)
@@ -3003,25 +3022,22 @@ export class LiveTriggers {
     await fs.writeFile(path.join(root, "Triggers"), "<TriggerData><Root/></TriggerData>", {
       flag: "wx",
     });
-    await fs.writeFile(
-      path.join(root, "requests.json"),
-      JSON.stringify(
-        requests.map((r) => ({
-          ...r,
-          stringFiles: ["enUS.SC2Data/LocalizedData/TriggerStrings.txt"],
-        })),
-      ),
-      { flag: "wx" },
-    );
+    const libraryRequests = requests.map((request) => ({
+      ...request,
+      stringFiles: ["enUS.SC2Data/LocalizedData/TriggerStrings.txt"],
+    }));
+    await fs.writeFile(path.join(root, "requests.json"), JSON.stringify(libraryRequests), { flag: "wx" });
     // Generate a self-contained library in tool storage. The open map changes
     // only when applyImpl submits that library through the original Editor.
-    const runtime = await factory(root);
+    const runtime = await factory(root, "trigger-library");
     try {
       if (catalog) {
         if (!runtime.bindTriggerCatalog) throw Error("LIVE_TRIGGER_CATALOG_BINDING_UNAVAILABLE");
         runtime.bindTriggerCatalog(catalog.context);
       }
-      const plan = toolValue(await runtime.call("trigger.plan_file", { file: "requests.json" }));
+      const plan = toolValue(libraryRequests.length === 1
+        ? await runtime.call("trigger.plan", libraryRequests[0])
+        : await runtime.call("trigger.plan_file", { file: "requests.json" }));
       toolValue(await runtime.call("trigger.apply", { planId: plan.planId, dryRun: false }));
       toolValue(await runtime.call("trigger.save", { backup: false }));
       if (runtime.workspace.draftFiles().length || runtime.workspace.binary.draftFiles().length)

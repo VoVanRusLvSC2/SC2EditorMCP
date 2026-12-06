@@ -10,14 +10,16 @@ export async function transferDirectory(
   window: EditorWindow,
   namespace: "ui" | "data" | "components",
 ) {
-  // In-process test backends have no native process context.
-  const root = desktop.temporaryDirectory ? await desktop.temporaryDirectory(window) : os.tmpdir();
-  if (!root || root.includes("\0") || !path.isAbsolute(root))
-    throw Error("LIVE_TRANSFER_TEMP_ROOT_INVALID");
-  const directory =
-    namespace === "components" && desktop.componentDirectory
-      ? await desktop.componentDirectory(window)
-      : path.join(root, "SC2EditorToolkit-live-" + namespace);
+  let directory: string;
+  if (namespace === "components" && desktop.componentDirectory) {
+    directory = await desktop.componentDirectory(window);
+  } else {
+    // In-process test backends have no native process context.
+    const root = desktop.temporaryDirectory ? await desktop.temporaryDirectory(window) : os.tmpdir();
+    if (!root || root.includes("\0") || !path.isAbsolute(root))
+      throw Error("LIVE_TRANSFER_TEMP_ROOT_INVALID");
+    directory = path.join(root, "SC2EditorToolkit-live-" + namespace);
+  }
   if (!directory || directory.includes("\0") || !path.isAbsolute(directory))
     throw Error("LIVE_TRANSFER_COMPONENT_ROOT_INVALID");
   await fs.mkdir(directory, { recursive: true });

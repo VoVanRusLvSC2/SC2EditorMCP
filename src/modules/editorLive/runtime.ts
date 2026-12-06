@@ -13,4 +13,4 @@ export interface LiveRuntime {
   author?(script: string, mode?: "plan" | "save"): Promise<unknown>;
   bindTriggerCatalog?(context: GuiCatalogContext): void;
 }
-export type LiveRuntimeFactory = (root: string) => Promise<LiveRuntime>;
+export type LiveRuntimeFactory = (root: string, scope?: "trigger-library") => Promise<LiveRuntime>;

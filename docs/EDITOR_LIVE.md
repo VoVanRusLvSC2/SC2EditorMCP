@@ -1018,6 +1018,16 @@ just to renew evidence. See [deletion evidence](verification/editor-live-delete-
 
 ## Current GUI library application
 
+`live.trigger.create` reports context, preparation, application and total
+milliseconds in `timingMs`. Single requests use the typed planner directly.
+The current MCP session shares its CASC reader, and a cached Core trigger
+library is reused only when the installed build metadata and the pinned SHA-256
+match. An absent or damaged cache falls back to the installed game data.
+Plain `kind: "text"` values in live creation are emitted as native `StringToText`
+calls with an inline string argument. This keeps ordinary messages independent
+of a separate localization resource. Explicit translated values still require
+localized authoring. Native re-export remains part of application verification.
+
 Game Link literals now use the same document's original Data lists, rather than
 an empty generator workspace or a mirror of last-saved catalog XML. The adapter
 temporarily selects the native catalog, All Data and raw-ID search, requires an

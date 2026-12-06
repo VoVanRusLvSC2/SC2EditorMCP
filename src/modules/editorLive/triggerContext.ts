@@ -33,7 +33,7 @@ export async function resolveEditorModuleContext(
   const source = windows.find((w) => w.windowId === target.windowId);
   if (
     !source ||
-    !/^(AI Assistant|Terrain|Data|Triggers|UI|Text|Import) - \[/.test(source.title) ||
+    !/^(AI(?: Assistant)?|Terrain|Data|Triggers|UI|Text|Import) - \[/.test(source.title) ||
     !(await currentDocumentMatches(desktop, source, target.archive))
   )
     throw Error("LIVE_TRIGGER_SOURCE_DOCUMENT_CHANGED");
@@ -46,7 +46,7 @@ export async function resolveEditorModuleContext(
       if (
         sameProcess(w) &&
         w.title.startsWith(module + " - [") &&
-        (await currentDocumentMatches(desktop, w, target.archive))
+        (w.windowId === source.windowId || await currentDocumentMatches(desktop, w, target.archive))
       )
         found.push(w);
     if (found.length > 1) throw Error("LIVE_TRIGGER_MODULE_AMBIGUOUS");

@@ -115,7 +115,8 @@ async function fixture(t: { after(fn: () => Promise<unknown>): void }) {
   };
   const factory: LiveRuntimeFactory = async (componentRoot) => ({
     workspace: new Workspace(componentRoot),
-    call: async (tool) => {
+    call: async (tool, args) => {
+      if (tool === "trigger.plan") requests.push(args);
       if (tool === "trigger.plan_file") {
         requests.push(...JSON.parse(await fs.readFile(path.join(componentRoot, "requests.json"), "utf8")));
       }
@@ -224,7 +225,7 @@ test("one create call sends a complete trigger and its definitions through the s
     folder: "MAIN",
     events: [{ function: "TriggerAddEventMapInit" }],
     conditions: [{ function: "custom:CanStart" }],
-    actions: [{ function: "Wait", args: { t: { kind: "literal" as const, type: "fixed", value: 1 } } }],
+    actions: [{ function: "UIDisplayMessage", args: { message: { kind: "text" as const, value: "Hello" } } }],
   };
   await assert.rejects(f.live.create({
     ...f.target, name: "Ambiguous", plan: { create: { identifier: "Legacy" } }, trigger,
@@ -237,7 +238,9 @@ test("one create call sends a complete trigger and its definitions through the s
     calls: [
       { kind: "Event", function: "TriggerAddEventMapInit", args: {} },
       { kind: "Condition", function: "custom:CanStart", args: {} },
-      { kind: "Action", ...trigger.actions[0] },
+      { kind: "Action", function: "UIDisplayMessage", args: { message: {
+        kind: "call", function: "StringToText", args: { val: { kind: "literal", type: "string", value: "Hello" } },
+      } } },
     ],
     functions: [{ ...definition, parameters: [], variables: [], calls: [] }],
     variables: [], presets: [], structures: [],

@@ -112,7 +112,7 @@ export class CascWorkspace {
     const metadata = await fs.readFile(metadataFile, "utf8").then(text => JSON.parse(text) as CacheMetadata).catch(error => { if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return undefined; throw error; });
     if (metadata) {
       const bytes = await fs.readFile(cached).catch(error => { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; });
-      if (bytes && metadata.schemaVersion === 1 && metadata.path === file && metadata.buildKey === build.buildKey && metadata.contentKey === entry.contentKey && metadata.size === bytes.length && metadata.sha256 === sha(bytes)) {
+      if (bytes && metadata.schemaVersion === 1 && metadata.path === file && metadata.buildKey === build.buildKey && metadata.buildInfoSha256 === build.buildInfoSha256 && metadata.contentKey === entry.contentKey && metadata.size === bytes.length && metadata.sha256 === sha(bytes)) {
         this.stats.hits++; return { bytes, metadata, cacheHit: true };
       }
       this.stats.invalidCacheEntries++;
@@ -132,6 +132,34 @@ export class CascWorkspace {
     if (existing) return existing;
     const promise = this.fetch(file); this.inFlight.set(key, promise);
     try { return await promise; } finally { this.inFlight.delete(key); }
+  }
+  /** A caller with an independent stock hash can use verified bytes for this exact installed build. */
+  async matchesPinnedFile(file: string, expectedSha256: string): Promise<boolean> {
+    file = safeCascPath(file);
+    const build = await this.source();
+    const prefix = build.buildKey;
+    const metadataFile = this.cachePath(`${prefix}/metadata/${file}.json`);
+    const metadata = await fs.readFile(metadataFile, "utf8")
+      .then(text => JSON.parse(text) as CacheMetadata | null)
+      .catch(error => {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT" || error instanceof SyntaxError) return null;
+        throw error;
+      });
+    if (metadata?.schemaVersion === 1 && metadata.path === file && metadata.buildKey === prefix &&
+        metadata.buildInfoSha256 === build.buildInfoSha256 && metadata.sha256 === expectedSha256 &&
+        Number.isSafeInteger(metadata.size) && metadata.size > 0 && metadata.size <= 16 * 1024 * 1024) {
+      const cached = this.cachePath(`${prefix}/files/${file}`);
+      const stat = await fs.stat(cached).catch(error => {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+        throw error;
+      });
+      if (stat?.isFile() && stat.size === metadata.size && sha(await fs.readFile(cached)) === expectedSha256)
+        return true;
+    }
+    const original = await this.read(file);
+    if (original.metadata.buildInfoSha256 !== build.buildInfoSha256)
+      throw Error("CASC_BUILD_CHANGED_DURING_READ");
+    return original.metadata.sha256 === expectedSha256;
   }
   async text(file: string, offset = 0, maxChars = 8000) {
     if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(maxChars) || maxChars < 1 || maxChars > 24000) throw new Error("CASC_TEXT_BUDGET");

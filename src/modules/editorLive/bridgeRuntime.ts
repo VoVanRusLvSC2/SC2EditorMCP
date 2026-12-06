@@ -27,7 +27,8 @@ export function resolveLiveBridge(base: string, override?: string): string {
   if (typeof expected !== "string" || !/^[a-f0-9]{64}$/.test(expected))
     throw Error("LIVE_BRIDGE_MANIFEST_INVALID");
   try {
-    if (realpathSync(home).toLowerCase() !== path.resolve(home).toLowerCase())
+    const expectedHome = path.join(realpathSync(base), r.home).toLowerCase();
+    if (realpathSync(home).toLowerCase() !== expectedHome)
       throw Error("outside home");
     const digest = createHash("sha256").update(readFileSync(executable)).digest("hex");
     if (digest !== expected) throw Error("binary changed");
