@@ -2,18 +2,20 @@
 
 `SC2EditorToolkit.exe` connects the separately packaged AI Button module to an
 already running StarCraft II Editor. Click **AI** on that Editor's toolbar to
-open the chat beside the Editor. The separate window docks to the right edge of that
-monitor’s usable area and uses about a fifth of the screen width. The Editor modules fit into the
-space to the left when they would otherwise overlap the chat. Switch among
-Terrain, Data and Triggers while keeping the same chat and draft. Use **Chats**
-in the narrow panel to open the chat history. Minimizing or closing the panel
-releases the space. The module reuses the existing configured `sc2editor` MCP server,
+open the original resizable AI window. Choose **Embed in Editor** to move the
+same chat into the active Editor module. The embedded panel covers roughly the
+right third of the module below its toolbar and tab strip. It follows Terrain,
+Data and Triggers as you switch between them. The native controls and XML views
+paint only in the area outside the embedded chat. The **Chats** button expands the chat
+history. **Hide** keeps the draft and conversation available from the Editor's
+**AI** button, and **Separate window** restores the original window and its
+placement. The module reuses the existing configured `sc2editor` MCP server,
 provider accounts and current-document tools; it does not install or replace
 that server or create a map copy.
 
-`ai-button-release.json` pins the upstream extension and the right sidebar
+`ai-button-release.json` pins the upstream extension and the embedded panel
 layout. The DLL, loader and bridge live under `modules/ai-button`. The chat
-runs as a separate extension window alongside the native Editor modules.
+can run in a floating window or inside the native Editor modules.
 
 ## Requirements and use
 
@@ -52,13 +54,13 @@ npm run ai-button:package -- C:\Tools\SC2EditorToolkit-AI
 ```
 
 The builder obtains the exact pinned upstream source in an ignored work folder.
-It applies the two-version loader check and the right sidebar patch to a
+It applies the two-version loader check and the embedded panel patch to a
 separate copy, then runs the Windows build and native tests there. Visual Studio C++ x64 tools,
 Windows SDK and Git are required. Alternatively pass the path of an existing
 clean checkout at that exact commit to `ai-button:build`.
 
 The module is installed locally in the ignored
-`native/bin/windows-x64/ai-button/<revision>-98745-right-sidebar-v1` directory. Earlier builds
+`native/bin/windows-x64/ai-button/<revision>-98745-embedded-panel-v2` directory. Earlier builds
 use separate paths. Packaging accepts a **new** destination
 directory. It copies only the
 declared runtime, bridge and notices; it excludes upstream C++ sources, debug

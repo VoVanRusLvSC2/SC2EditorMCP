@@ -6,5 +6,5 @@
   "editorExecutable": "SC2Editor_x64.exe",
   "editorVersion": "5.0.17.98310",
   "supportedEditorVersions": ["5.0.17.98310", "5.0.17.98745"],
-  "windowLayout": "right-sidebar-v1"
+  "windowLayout": "embedded-panel-v2"
 }

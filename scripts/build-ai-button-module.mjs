@@ -47,6 +47,7 @@ try {
   const patches = [];
   if (pin.supportedEditorVersions) patches.push("ai-button-98745.patch");
   if (pin.windowLayout === "right-sidebar-v1") patches.push("ai-button-sidebar.patch");
+  if (pin.windowLayout === "embedded-panel-v2") patches.push("ai-button-embedded.patch");
   let buildSource = source;
   if (patches.length) {
     const work = path.join(root, "work");
