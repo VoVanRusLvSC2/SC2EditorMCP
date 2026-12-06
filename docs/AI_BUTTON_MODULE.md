@@ -5,9 +5,10 @@ already running StarCraft II Editor. Click **AI** on that Editor's toolbar to
 open the original resizable AI window. Choose **Embed in Editor** to move the
 same chat into the active Editor module. The embedded panel covers roughly the
 right third of the module below its toolbar and tab strip. It follows Terrain,
-Data and Triggers as you switch between them. The native controls and XML views
-paint only in the area outside the embedded chat. The **Chats** button expands the chat
-history. **Hide** keeps the draft and conversation available from the Editor's
+Data and Triggers as you switch between them. The active **AI Assistant**
+button stays highlighted while the chat is visible. The module's workspace,
+scrollbars and XML views fit to the panel's left edge. The **Chats** button
+expands the chat history. **Hide** keeps the draft and conversation available from the Editor's
 **AI** button, and **Separate window** restores the original window and its
 placement. The module reuses the existing configured `sc2editor` MCP server,
 provider accounts and current-document tools; it does not install or replace
@@ -54,13 +55,13 @@ npm run ai-button:package -- C:\Tools\SC2EditorToolkit-AI
 ```
 
 The builder obtains the exact pinned upstream source in an ignored work folder.
-It applies the two-version loader check and the embedded panel patch to a
+It applies the two-version loader check and the embedded panel and workspace patches to a
 separate copy, then runs the Windows build and native tests there. Visual Studio C++ x64 tools,
 Windows SDK and Git are required. Alternatively pass the path of an existing
 clean checkout at that exact commit to `ai-button:build`.
 
 The module is installed locally in the ignored
-`native/bin/windows-x64/ai-button/<revision>-98745-embedded-panel-v2` directory. Earlier builds
+`native/bin/windows-x64/ai-button/<revision>-98745-embedded-workspace-v3` directory. Earlier builds
 use separate paths. Packaging accepts a **new** destination
 directory. It copies only the
 declared runtime, bridge and notices; it excludes upstream C++ sources, debug

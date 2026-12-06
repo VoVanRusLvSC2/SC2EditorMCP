@@ -1,0 +1,821 @@
+diff --git a/src/ai_button.cpp b/src/ai_button.cpp
+index 364d565..ce9f5f8 100644
+--- a/src/ai_button.cpp
++++ b/src/ai_button.cpp
+@@ -152,23 +152,30 @@ struct FileChangeItem {
+     std::wstring id, path, added, removed;
+     bool reverted;
+ };
++struct EditorPane {
++    HWND window;
++    RECT nativeBounds, fittedBounds;
++    bool addedSiblingClip;
++};
+ struct EditorClip {
+     HWND window;
+     HRGN original;
+     RECT cut;
+     SIZE size;
++    bool addedSiblingClip;
+ };
+ struct Context {
+     // Native editor window and original toolbar state; the editor owns these handles.
+     HWND toolbar;
+     HWND owner;
+     HWND window;
+-    HWND activeEditor;
++    HWND activeEditor, highlightedToolbar;
+     HMENU floatingMenu;
+     WINDOWPLACEMENT floatingPlacement;
+     bool embedded;
+     HWND clipHost;
+     bool addedClipChildren;
++    std::vector<EditorPane> fittedPanes;
+     std::vector<EditorClip> editorClips;
+     UINT command;
+     int legacy, legacyOriginalIndex;
+@@ -186,7 +193,9 @@ struct Context {
+     // The bridge runs in a child process; the reader posts events back to this window.
+     BridgeState *bridge;
+     HWND chatList, mcp;
+-    HFONT chatFont, inputFont;
++    HFONT chatFont, inputFont, headerFont, labelFont;
++    HBRUSH panelBrush;
++    wchar_t tooltipText[512];
+     ULONG_PTR folderGdiToken;
+     Gdiplus::Bitmap *folderTexture;
+     // Chat IDs are kept separately from the displayed row labels.
+@@ -210,6 +219,7 @@ struct Context {
+     // Defer transcript writes while the user is dragging the scrollbar thumb.
+     bool scrollTracking = false;
+ };
++Context *OpenChatContext();
+ const wchar_t *Tr(Context *ctx, const wchar_t *ru, const wchar_t *en) {
+     return TranslateText(ctx->locale.c_str(), ru, en);
+ }
+@@ -456,32 +466,36 @@ bool IsOverviewWindow(Context *ctx, int index) {
+     return !name.empty() && !_wcsicmp(name.c_str(), caption.c_str());
+ }
+
+-// Inserting AI immediately before F12 can make the Editor check the inserted button while
+-// creating Overview. AI is a separate window, so a checked AI button on a native module bar
+-// represents that displaced F12 selection, never an active AI workspace.
++// When the F12 selection is displaced, restore Overview without unchecking a visible chat.
+ void NormalizeNativeSelection(Context *ctx) {
+-    if (!IsWindow(ctx->toolbar))
++    HWND toolbar = ctx->toolbar;
++    LRESULT state = IsWindow(toolbar) ? SendMessageW(toolbar, TB_GETSTATE, ctx->command, 0) : -1;
++    if (state == -1)
+         return;
+-    LRESULT aiState = SendMessageW(ctx->toolbar, TB_GETSTATE, ctx->command, 0);
+-    if (aiState == -1 || !(aiState & TBSTATE_CHECKED))
++    auto chat = OpenChatContext();
++    const bool highlight = chat && chat->highlightedToolbar == toolbar;
++    if (!(state & TBSTATE_CHECKED)) {
++        if (highlight)
++            SendMessageW(toolbar, TB_CHECKBUTTON, ctx->command, TRUE);
+         return;
+-    int ai = static_cast<int>(SendMessageW(ctx->toolbar, TB_COMMANDTOINDEX, ctx->command, 0));
+-    int overview = FindToolbarShortcutIndex(ctx->toolbar, L"(f12)");
++    }
++    int ai = static_cast<int>(SendMessageW(toolbar, TB_COMMANDTOINDEX, ctx->command, 0));
++    int overview = FindToolbarShortcutIndex(toolbar, L"(f12)");
+     if (ai < 0 || overview != ai + 1 || !IsOverviewWindow(ctx, overview))
+         return;
+     int first = ai;
+-    TBBUTTON button{};
++    TBBUTTON item{};
+     while (first > 0 &&
+-           SendMessageW(ctx->toolbar, TB_GETBUTTON, first - 1, reinterpret_cast<LPARAM>(&button)) &&
+-           !(button.fsStyle & BTNS_SEP))
++           SendMessageW(toolbar, TB_GETBUTTON, first - 1, reinterpret_cast<LPARAM>(&item)) &&
++           !(item.fsStyle & BTNS_SEP))
+         --first;
+     for (int i = first; i <= overview; ++i) {
+-        if (!SendMessageW(ctx->toolbar, TB_GETBUTTON, i, reinterpret_cast<LPARAM>(&button)))
++        if (!SendMessageW(toolbar, TB_GETBUTTON, i, reinterpret_cast<LPARAM>(&item)))
+             return;
+-        bool shouldCheck = i == overview;
+-        LRESULT state = SendMessageW(ctx->toolbar, TB_GETSTATE, button.idCommand, 0);
++        bool shouldCheck = i == overview || (i == ai && highlight);
++        state = SendMessageW(toolbar, TB_GETSTATE, item.idCommand, 0);
+         if (state != -1 && ((state & TBSTATE_CHECKED) != 0) != shouldCheck)
+-            SendMessageW(ctx->toolbar, TB_CHECKBUTTON, button.idCommand, MAKELONG(shouldCheck, 0));
++            SendMessageW(toolbar, TB_CHECKBUTTON, item.idCommand, MAKELPARAM(shouldCheck, 0));
+     }
+ }
+ LRESULT CALLBACK NativeToolbarProc(HWND toolbar, UINT message, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR raw) {
+@@ -490,11 +504,9 @@ LRESULT CALLBACK NativeToolbarProc(HWND toolbar, UINT message, WPARAM w, LPARAM
+         NormalizeNativeSelection(ctx);
+         return 0;
+     }
+-    bool maybeChecked =
+-        (w == ctx->command) && ((message == TB_CHECKBUTTON && LOWORD(l) != 0) ||
+-                                (message == TB_SETSTATE && (LOWORD(l) & TBSTATE_CHECKED) != 0));
++    bool checkChanged = w == ctx->command && (message == TB_CHECKBUTTON || message == TB_SETSTATE);
+     LRESULT result = DefSubclassProc(toolbar, message, w, l);
+-    if (maybeChecked && normalizeMessage)
++    if (checkChanged && normalizeMessage)
+         PostMessageW(toolbar, normalizeMessage, 0, 0);
+     return result;
+ }
+@@ -685,10 +697,39 @@ void DrawIconButton(Context *ctx, const DRAWITEMSTRUCT &item) {
+     RECT r = item.rcItem;
+     const UINT id = item.CtlID;
+     bool disabled = (item.itemState & ODS_DISABLED) != 0;
+-    bool active = (id == kShowAll && ctx->allChats) || (id == kShowEditor && !ctx->allChats);
++    bool active = (id == kShowAll && ctx->allChats) || (id == kShowEditor && !ctx->allChats) ||
++                  (id == kChatHistoryToggle && ctx->historyOpen);
++    if (id == kPresentationToggle || id == kChatHistoryToggle || id == kHidePanel) {
++        FillRect(dc, &r, ctx->embedded && ctx->panelBrush ? ctx->panelBrush : GetSysColorBrush(COLOR_WINDOW));
++        COLORREF fill = active || (item.itemState & ODS_SELECTED) ? RGB(218, 234, 250) : RGB(255, 255, 255);
++        HBRUSH background = CreateSolidBrush(fill);
++        HPEN border = CreatePen(PS_SOLID, 1, active ? RGB(83, 145, 202) : RGB(193, 205, 217));
++        auto oldBrush = SelectObject(dc, background);
++        auto oldPen = SelectObject(dc, border);
++        RoundRect(dc, r.left, r.top, r.right, r.bottom, 8, 8);
++        SelectObject(dc, oldPen);
++        SelectObject(dc, oldBrush);
++        DeleteObject(border);
++        DeleteObject(background);
++        wchar_t label[160]{};
++        GetWindowTextW(item.hwndItem, label, 160);
++        SetBkMode(dc, TRANSPARENT);
++        SetTextColor(dc, RGB(29, 55, 79));
++        auto oldFont = ctx->labelFont ? SelectObject(dc, ctx->labelFont) : nullptr;
++        InflateRect(&r, -5, -2);
++        DrawTextW(dc, label, -1, &r, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
++        if (item.itemState & ODS_FOCUS)
++            DrawFocusRect(dc, &r);
++        if (oldFont)
++            SelectObject(dc, oldFont);
++        return;
++    }
+     bool send = id == kSend;
+     bool stop = send && ctx->busy && !ctx->awaitingAnswer;
+-    COLORREF bg = active ? RGB(230, 239, 250) : RGB(255, 255, 255);
++    const bool onHeader = id == kSettings || id == kOutline || id == kChanges || id == kShowAll ||
++                          id == kShowEditor || id == kDeleteChat;
++    COLORREF bg = active ? RGB(230, 239, 250)
++                         : onHeader && ctx->embedded ? RGB(246, 249, 253) : RGB(255, 255, 255);
+     HBRUSH background = CreateSolidBrush(bg);
+     FillRect(dc, &r, background);
+     DeleteObject(background);
+@@ -1139,33 +1180,37 @@ void LayoutControls(Context *ctx, HWND window) {
+     int side = (std::max)(width < 1100 ? 220 : 280, labelW + allW + editorW + deleteW + 9 + 30);
+     int mainX = compact ? sidebarX : side + 22;
+     int mainW = (std::max)(160, width - mainX - (compact ? sidebarX : 22));
+-    int headingW = compact ? 63 : 90;
+-    MoveWindow(ctx->heading, mainX, top, headingW, 24, TRUE);
+-    MoveWindow(ctx->status, mainX + headingW + 7, top,
+-               compact ? (std::max)(1, mainW - headingW - 114) : 190, 24, TRUE);
+-    MoveWindow(ctx->config, mainX + mainW - 32, top - 4, 30, 30, TRUE);
+-    MoveWindow(ctx->outlineButton, mainX + mainW - 68, top - 4, 30, 30, TRUE);
+-    MoveWindow(ctx->changesButton, mainX + mainW - 104, top - 4, 30, 30, TRUE);
+-    int modeW = ControlTextWidth(ctx->presentationToggle) + 22;
+-    int hideW = ControlTextWidth(ctx->hidePanel) + 20;
+-    int chatW = ControlTextWidth(ctx->chatHistoryToggle) + 22;
+-    int modeRight = mainX + mainW - (compact ? hideW + 6 : 0);
+-    int modeX = modeRight - modeW;
+-    int chatX = modeX - chatW - 6;
+-    MoveWindow(ctx->mcp, mainX, top + 32, (std::max)(1, (compact ? chatX : modeX) - mainX - 8), 22, TRUE);
+-    MoveWindow(ctx->presentationToggle, modeX, top + 28, modeW, 26, TRUE);
++    const int headingW = (std::clamp)(ControlTextWidth(ctx->heading) + 6, 55, 105);
++    const int headingY = top;
++    MoveWindow(ctx->heading, mainX, headingY, headingW, 27, TRUE);
++    MoveWindow(ctx->status, mainX + headingW + 8, headingY,
++               (std::max)(1, mainW - headingW - 116), 27, TRUE);
++    MoveWindow(ctx->config, mainX + mainW - 30, headingY, 30, 27, TRUE);
++    MoveWindow(ctx->outlineButton, mainX + mainW - 64, headingY, 30, 27, TRUE);
++    MoveWindow(ctx->changesButton, mainX + mainW - 98, headingY, 30, 27, TRUE);
++    const int actionWidth = (std::max)(24, (mainW - 16) / 3);
++    const int modeW = compact ? (std::min)(actionWidth, ControlTextWidth(ctx->presentationToggle) + 24)
++                              : ControlTextWidth(ctx->presentationToggle) + 24;
+     if (compact) {
+-        MoveWindow(ctx->chatHistoryToggle, chatX, top + 28, chatW, 26, TRUE);
+-        MoveWindow(ctx->hidePanel, mainX + mainW - hideW, top + 28, hideW, 26, TRUE);
++        const int hideW = (std::min)(actionWidth, ControlTextWidth(ctx->hidePanel) + 24);
++        const int chatW = (std::min)(actionWidth, ControlTextWidth(ctx->chatHistoryToggle) + 24);
++        MoveWindow(ctx->chatHistoryToggle, mainX, top + 34, chatW, 27, TRUE);
++        MoveWindow(ctx->presentationToggle, mainX + chatW + 8, top + 34, modeW, 27, TRUE);
++        MoveWindow(ctx->hidePanel, mainX + mainW - hideW, top + 34, hideW, 27, TRUE);
++        MoveWindow(ctx->mcp, mainX, top + 69, mainW, 22, TRUE);
++    } else {
++        MoveWindow(ctx->presentationToggle, mainX + mainW - modeW, top + 32, modeW, 27, TRUE);
++        MoveWindow(ctx->mcp, mainX, top + 34, (std::max)(1, mainW - modeW - 12), 22, TRUE);
+     }
+     ShowWindow(ctx->chatHistoryToggle, compact ? SW_SHOWNA : SW_HIDE);
+     ShowWindow(ctx->hidePanel, compact ? SW_SHOWNA : SW_HIDE);
+
+     const bool showHistory = !compact || ctx->historyOpen;
+-    int historyTop = compact ? top + 55 : top - 4;
++    const int transcriptTop = top + (compact ? 101 : 60);
++    int historyTop = compact ? transcriptTop : top - 4;
+     int listHeight = compact ? (std::max)(44, (std::min)(152, (height - historyTop) / 4))
+                              : (std::max)(1, height - top - 44);
+-    int transcriptY = top + 60 + (compact && showHistory ? listHeight + 34 : 0);
++    int transcriptY = transcriptTop + (compact && showHistory ? listHeight + 40 : 0);
+     int attachmentSpace = AttachmentSpace(ctx);
+     // Keep the bottom action row fixed as the prompt grows.
+     int inputHeight = PromptHeight(ctx, height, transcriptY - 60);
+@@ -2199,9 +2244,148 @@ Context *OpenChatContext() {
+                : nullptr;
+ }
+
++void SyncNativeChatButton(Context *chat, bool closing = false) {
++    HWND target = nullptr;
++    if (!closing && IsWindowVisible(chat->window) && !IsIconic(chat->window)) {
++        HWND host = chat->embedded ? GetParent(chat->window) : chat->activeEditor;
++        target = host == chat->owner ? chat->toolbar : EditorModuleToolbar(host);
++    }
++    HWND previous = chat->highlightedToolbar;
++    if (target == previous)
++        return;
++    chat->highlightedToolbar = target;
++    if (auto native = static_cast<Context *>(GetPropW(previous, kProperty)))
++        SendMessageW(previous, TB_CHECKBUTTON, native->command, FALSE);
++    if (auto native = static_cast<Context *>(GetPropW(target, kProperty)))
++        NormalizeNativeSelection(native);
++}
++
++RECT EditorControlBounds(HWND host, HWND control) {
++    RECT bounds{};
++    if (GetWindowRect(control, &bounds))
++        MapWindowPoints(nullptr, host, reinterpret_cast<POINT *>(&bounds), 2);
++    return bounds;
++}
++
++bool PositionEditorControl(HWND control, const RECT &bounds) {
++    return SetWindowPos(control, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
++                        bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER) != FALSE;
++}
++
++bool BeginSiblingClipping(HWND window) {
++    auto style = GetWindowLongPtrW(window, GWL_STYLE);
++    if (style & WS_CLIPSIBLINGS)
++        return false;
++    return SetWindowLongPtrW(window, GWL_STYLE, style | WS_CLIPSIBLINGS) != 0;
++}
++
++void EndSiblingClipping(HWND window, bool added) {
++    if (added && IsWindow(window)) {
++        auto style = GetWindowLongPtrW(window, GWL_STYLE);
++        SetWindowLongPtrW(window, GWL_STYLE, style & ~static_cast<LONG_PTR>(WS_CLIPSIBLINGS));
++    }
++}
++
++void RestoreEditorPanes(Context *ctx, HWND host) {
++    for (const auto &pane : ctx->fittedPanes) {
++        if (GetParent(pane.window) != host)
++            continue;
++        EndSiblingClipping(pane.window, pane.addedSiblingClip);
++        RECT current = EditorControlBounds(host, pane.window);
++        if (EqualRect(&current, &pane.fittedBounds))
++            PositionEditorControl(pane.window, pane.nativeBounds);
++    }
++    ctx->fittedPanes.clear();
++}
++
++// Resize the Editor's right-hand work surfaces so controls can recalculate their columns,
++// scrollbars and text viewport. Decorative controls fall back to clipping below the tab strip.
++bool FitWorkSurface(HWND control, const RECT &native, const RECT &client, const RECT &chat, RECT &fitted) {
++    if (native.right <= chat.left || native.bottom <= chat.top || native.top >= chat.bottom)
++        return false;
++    wchar_t kind[64]{};
++    if (!GetClassNameW(control, kind, 64))
++        return false;
++    const bool scrollbar = !lstrcmpiW(kind, L"ScrollBar");
++    const bool fullWidthSurface = native.right >= client.right - 32 && native.right - native.left >= 240;
++    const bool flexible = fullWidthSurface || !lstrcmpiW(kind, L"Scintilla") || !lstrcmpiW(kind, WC_TREEVIEWW) ||
++                          !lstrcmpiW(kind, WC_LISTVIEWW) || !lstrcmpiW(kind, WC_TABCONTROLW) ||
++                          !lstrcmpiW(kind, L"GfxViewClass") || !lstrcmpiW(kind, L"#32770") ||
++                          (!lstrcmpiW(kind, L"Static") &&
++                           (GetWindowLongPtrW(control, GWL_STYLE) & SS_TYPEMASK) == SS_ETCHEDFRAME);
++    const LONG edgeGap = client.right - native.right;
++    const LONG inset = edgeGap > 0 && edgeGap <= 24 ? edgeGap : 0;
++    fitted = native;
++    fitted.right = chat.left - inset;
++    if (scrollbar && (GetWindowLongPtrW(control, GWL_STYLE) & SBS_VERT)) {
++        fitted.left -= native.right - fitted.right;
++        return native.left >= client.right - 32 && fitted.left >= 0;
++    }
++    return (flexible || scrollbar) && fitted.right - fitted.left >= (scrollbar ? 32 : 104);
++}
++
++void RestoreEditorClip(HWND host, EditorClip &clip);
++
++void FitEditorPanes(Context *ctx, HWND host, const RECT &chat) {
++    RECT client{};
++    GetClientRect(host, &client);
++    auto &panes = ctx->fittedPanes;
++    panes.erase(std::remove_if(panes.begin(), panes.end(),
++                               [host](const EditorPane &pane) { return GetParent(pane.window) != host; }),
++                panes.end());
++    for (HWND child = GetWindow(host, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
++        if (child == ctx->window || !IsWindowVisible(child))
++            continue;
++        RECT current = EditorControlBounds(host, child);
++        auto previous = std::find_if(panes.begin(), panes.end(),
++                                     [child](const EditorPane &pane) { return pane.window == child; });
++        const bool stillFitted = previous != panes.end() && EqualRect(&current, &previous->fittedBounds);
++        const RECT native = stillFitted ? previous->nativeBounds : current;
++        RECT fitted{};
++        if (!FitWorkSurface(child, native, client, chat, fitted)) {
++            if (stillFitted)
++                PositionEditorControl(child, native);
++            if (previous != panes.end()) {
++                EndSiblingClipping(child, previous->addedSiblingClip);
++                panes.erase(previous);
++            }
++            continue;
++        }
++        if (EqualRect(&current, &fitted))
++            continue;
++
++        // A newly resized pane may already have a saved region from a previous layout.
++        // Restore its stock region before it handles the change in client size.
++        auto &clips = ctx->editorClips;
++        auto mask = std::find_if(clips.begin(), clips.end(),
++                                 [child](const EditorClip &clip) { return clip.window == child; });
++        if (mask != clips.end()) {
++            RestoreEditorClip(host, *mask);
++            clips.erase(mask);
++        }
++        bool added = previous != panes.end() && previous->addedSiblingClip;
++        added = BeginSiblingClipping(child) || added;
++        if (PositionEditorControl(child, fitted)) {
++            RECT applied = EditorControlBounds(host, child);
++            if (!EqualRect(&applied, &current)) {
++                if (previous != panes.end())
++                    *previous = {child, native, applied, added};
++                else
++                    panes.push_back({child, native, applied, added});
++                continue;
++            }
++        }
++        if (previous == panes.end() || !previous->addedSiblingClip)
++            EndSiblingClipping(child, added);
++    }
++}
++
+ void RestoreEditorClip(HWND host, EditorClip &clip) {
+-    if (GetParent(clip.window) == host && SetWindowRgn(clip.window, clip.original, TRUE))
+-        return; // Windows owns the restored region.
++    if (GetParent(clip.window) == host) {
++        EndSiblingClipping(clip.window, clip.addedSiblingClip);
++        if (SetWindowRgn(clip.window, clip.original, TRUE))
++            return; // Windows owns the restored region.
++    }
+     if (clip.original)
+         DeleteObject(clip.original);
+ }
+@@ -2214,6 +2398,7 @@ void ReleaseEditorClips(Context *ctx) {
+     for (auto &clip : ctx->editorClips)
+         RestoreEditorClip(host, clip);
+     ctx->editorClips.clear();
++    RestoreEditorPanes(ctx, host);
+     if (ctx->addedClipChildren && IsWindow(host)) {
+         auto style = GetWindowLongPtrW(host, GWL_STYLE);
+         SetWindowLongPtrW(host, GWL_STYLE, style & ~static_cast<LONG_PTR>(WS_CLIPCHILDREN));
+@@ -2246,6 +2431,7 @@ void ClipEditorBehindChat(Context *ctx, HWND host, RECT chat) {
+             SetWindowLongPtrW(host, GWL_STYLE, style | WS_CLIPCHILDREN);
+     }
+
++    FitEditorPanes(ctx, host, chat);
+     MapWindowPoints(host, nullptr, reinterpret_cast<POINT *>(&chat), 2);
+     auto &clips = ctx->editorClips;
+     for (auto it = clips.begin(); it != clips.end();) {
+@@ -2274,7 +2460,7 @@ void ClipEditorBehindChat(Context *ctx, HWND host, RECT chat) {
+         if (existing != clips.end()) {
+             if (EqualRect(&existing->cut, &cut) && existing->size.cx == size.cx && existing->size.cy == size.cy)
+                 continue;
+-            EditorClip updated{child, existing->original, cut, size};
++            EditorClip updated{child, existing->original, cut, size, existing->addedSiblingClip};
+             if (ApplyEditorClip(updated))
+                 *existing = updated;
+             continue;
+@@ -2286,11 +2472,14 @@ void ClipEditorBehindChat(Context *ctx, HWND host, RECT chat) {
+             DeleteObject(original);
+             original = nullptr;
+         }
+-        EditorClip clip{child, original, cut, size};
+-        if (ApplyEditorClip(clip))
++        EditorClip clip{child, original, cut, size, BeginSiblingClipping(child)};
++        if (ApplyEditorClip(clip)) {
+             clips.push_back(clip);
+-        else if (original)
+-            DeleteObject(original);
++        } else {
++            EndSiblingClipping(child, clip.addedSiblingClip);
++            if (original)
++                DeleteObject(original);
++        }
+     }
+ }
+
+@@ -2324,8 +2513,10 @@ void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChange
+     if (preference && GetWindowThreadProcessId(preference, nullptr) == GetCurrentThreadId() &&
+         (EditorModuleToolbar(preference) || preference == ctx->owner))
+         ctx->activeEditor = preference;
+-    if (!ctx->embedded)
++    if (!ctx->embedded) {
++        SyncNativeChatButton(ctx);
+         return;
++    }
+
+     HWND window = ctx->window;
+     HWND host = ctx->activeEditor;
+@@ -2368,6 +2559,7 @@ void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChange
+         ClipEditorBehindChat(ctx, host, desired);
+     else
+         ReleaseEditorClips(ctx);
++    SyncNativeChatButton(ctx);
+ }
+
+ void SetChatPresentation(Context *ctx, bool embed) {
+@@ -2415,6 +2607,7 @@ void SetChatPresentation(Context *ctx, bool embed) {
+     LayoutControls(ctx, window);
+     SetForegroundWindow(window);
+     SetFocus(ctx->input);
++    SyncNativeChatButton(ctx);
+ }
+
+ // Main AI window procedure: creation, resizing, user actions, bridge events and closing.
+@@ -2430,8 +2623,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             return -1;
+         SetTimer(window, 1, 500, nullptr);
+         SetTimer(window, 2, 120, nullptr);
+-        ctx->heading = Control(window, L"STATIC", L"Codex", SS_LEFT, kHeading);
+-        ctx->status = Control(window, L"STATIC", L"", SS_LEFT, kStatus);
++        ctx->heading = Control(window, L"STATIC", L"Codex", SS_LEFT | SS_CENTERIMAGE, kHeading);
++        ctx->status = Control(window, L"STATIC", L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOTIFY, kStatus);
+         if (!richEditModule)
+             richEditModule = LoadLibraryW(L"Msftedit.dll");
+         ctx->rich = richEditModule != nullptr;
+@@ -2442,11 +2635,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             SendMessageW(ctx->description, EM_SETEVENTMASK, 0, ENM_LINK);
+         ctx->historyOpen = false;
+         ctx->chatHistoryToggle = Control(window, L"BUTTON", Tr(ctx, L"Чаты", L"Chats"),
+-                                         BS_AUTOCHECKBOX | BS_PUSHLIKE | WS_TABSTOP, kChatHistoryToggle);
++                                         BS_OWNERDRAW | WS_TABSTOP, kChatHistoryToggle);
+         ctx->presentationToggle = Control(window, L"BUTTON", Tr(ctx, L"Панель в редакторе", L"Embed in Editor"),
+-                                          BS_PUSHBUTTON | WS_TABSTOP, kPresentationToggle);
++                                          BS_OWNERDRAW | WS_TABSTOP, kPresentationToggle);
+         ctx->hidePanel = Control(window, L"BUTTON", Tr(ctx, L"Скрыть", L"Hide"),
+-                                 BS_PUSHBUTTON | WS_TABSTOP, kHidePanel);
++                                 BS_OWNERDRAW | WS_TABSTOP, kHidePanel);
+         ctx->history =
+             Control(window, L"STATIC", Tr(ctx, L"ЧАТЫ", L"CHATS"), SS_LEFT | SS_CENTERIMAGE, kHistory);
+         ctx->showAll = Control(window, L"BUTTON", Tr(ctx, L"Все", L"All"),
+@@ -2468,7 +2661,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         }
+         LoadFolderTexture(ctx);
+         ctx->mcp = Control(window, L"STATIC", Tr(ctx, L"SC2 MCP: проверка...", L"SC2 MCP: checking..."),
+-                           SS_LEFT, kMcp);
++                           SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOTIFY, kMcp);
+         ctx->model = Control(window, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL, kModel);
+         ctx->config = Control(window, L"BUTTON", Tr(ctx, L"Настройки", L"Settings"),
+                               BS_OWNERDRAW | WS_TABSTOP, kSettings);
+@@ -2492,6 +2685,19 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             SendMessageW(ctx->input, WM_SETFONT, reinterpret_cast<WPARAM>(ctx->inputFont), TRUE);
+             SendMessageW(ctx->placeholder, WM_SETFONT, reinterpret_cast<WPARAM>(ctx->inputFont), TRUE);
+         }
++        ctx->headerFont = CreateFontW(-MulDiv(11, dpi, 72), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
++                                      DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
++                                      CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
++        ctx->labelFont = CreateFontW(-MulDiv(9, dpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
++                                     DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
++                                     CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
++        ctx->panelBrush = CreateSolidBrush(RGB(246, 249, 253));
++        if (ctx->headerFont)
++            SendMessageW(ctx->heading, WM_SETFONT, reinterpret_cast<WPARAM>(ctx->headerFont), FALSE);
++        if (ctx->labelFont)
++            for (HWND label : {ctx->status, ctx->mcp, ctx->chatHistoryToggle, ctx->presentationToggle,
++                               ctx->hidePanel})
++                SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(ctx->labelFont), FALSE);
+         SendMessageW(ctx->input, EM_SETLIMITTEXT, 12000, 0);
+         ctx->attach =
+             Control(window, L"BUTTON", Tr(ctx, L"Картинка", L"Image"), BS_OWNERDRAW | WS_TABSTOP, kAttach);
+@@ -2518,7 +2724,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+                                        nullptr, moduleHandle, nullptr);
+         if (ctx->tooltip) {
+             HWND buttons[] = {ctx->attach,     ctx->send,   ctx->showAll,       ctx->showEditor,
+-                              ctx->deleteChat, ctx->config, ctx->outlineButton, ctx->changesButton};
++                              ctx->deleteChat, ctx->config, ctx->outlineButton, ctx->changesButton,
++                              ctx->mcp, ctx->status};
+             for (HWND button : buttons) {
+                 TOOLINFOW info{};
+                 info.cbSize = sizeof(info);
+@@ -2564,6 +2771,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             SendMessageW(ctx->aiToolbar, TB_CHECKBUTTON, ctx->command, MAKELPARAM(ctx->windowActive, 0));
+     }
+     if (msg == WM_SIZE && ctx) {
++        SyncNativeChatButton(ctx);
+         if (w != SIZE_MINIMIZED) {
+             LayoutControls(ctx, window);
+             InvalidateRect(window, nullptr, TRUE);
+@@ -2596,7 +2804,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+     }
+     if (msg == WM_DRAWITEM && ctx &&
+         (w == kAttach || w == kSend || w == kShowAll || w == kShowEditor || w == kDeleteChat ||
+-         w == kSettings || w == kOutline || w == kChanges)) {
++         w == kSettings || w == kOutline || w == kChanges || w == kPresentationToggle ||
++         w == kChatHistoryToggle || w == kHidePanel)) {
+         DrawIconButton(ctx, *reinterpret_cast<DRAWITEMSTRUCT *>(l));
+         return TRUE;
+     }
+@@ -2604,8 +2813,9 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         auto header = reinterpret_cast<NMHDR *>(l);
+         if (header->hwndFrom == ctx->tooltip && header->code == TTN_GETDISPINFOW) {
+             auto info = reinterpret_cast<NMTTDISPINFOW *>(l);
+-            GetWindowTextW(reinterpret_cast<HWND>(header->idFrom), info->szText, 80);
+-            info->lpszText = info->szText;
++            GetWindowTextW(reinterpret_cast<HWND>(header->idFrom), ctx->tooltipText,
++                           static_cast<int>(_countof(ctx->tooltipText)));
++            info->lpszText = ctx->tooltipText;
+             return 0;
+         }
+         if (header->hwndFrom == ctx->description && header->code == EN_LINK) {
+@@ -2643,6 +2853,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         HDC dc = BeginPaint(window, &ps);
+         RECT r{};
+         GetClientRect(window, &r);
++        if (ctx && ctx->embedded && ctx->panelBrush)
++            FillRect(dc, &ps.rcPaint, ctx->panelBrush);
+         // Mark the upper edge of the scrolling conversation without covering its text.
+         if (ctx && IsWindow(ctx->description)) {
+             RECT chat{};
+@@ -2680,11 +2892,26 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         EndPaint(window, &ps);
+         return 0;
+     }
++    if (msg == WM_ERASEBKGND && ctx && ctx->embedded && ctx->panelBrush) {
++        RECT client{};
++        GetClientRect(window, &client);
++        FillRect(reinterpret_cast<HDC>(w), &client, ctx->panelBrush);
++        return TRUE;
++    }
+     if (msg == WM_CTLCOLORSTATIC) {
+         HDC dc = reinterpret_cast<HDC>(w);
+-        SetBkMode(dc, TRANSPARENT);
+-        if (ctx && reinterpret_cast<HWND>(l) == ctx->placeholder)
+-            SetTextColor(dc, RGB(140, 145, 150));
++        HWND control = reinterpret_cast<HWND>(l);
++        SetBkMode(dc, OPAQUE);
++        if (ctx && control == ctx->placeholder) {
++            SetTextColor(dc, RGB(122, 132, 145));
++        } else if (ctx && ctx->embedded && ctx->panelBrush &&
++                   (control == ctx->heading || control == ctx->status || control == ctx->mcp ||
++                    control == ctx->history)) {
++            SetBkColor(dc, RGB(246, 249, 253));
++            SetTextColor(dc, control == ctx->heading ? RGB(22, 43, 64) : RGB(62, 79, 97));
++            return reinterpret_cast<LRESULT>(ctx->panelBrush);
++        }
++        SetBkColor(dc, RGB(255, 255, 255));
+         return reinterpret_cast<LRESULT>(GetStockObject(WHITE_BRUSH));
+     }
+     if (msg == WM_COMMAND && ctx) {
+@@ -2727,11 +2954,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         if (id == kHidePanel && source == ctx->hidePanel && ctx->embedded && HIWORD(w) == BN_CLICKED) {
+             ShowWindow(window, SW_HIDE);
+             ReleaseEditorClips(ctx);
++            SyncNativeChatButton(ctx);
+             SetFocus(ctx->activeEditor);
+             return 0;
+         }
+         if (id == kChatHistoryToggle && source == ctx->chatHistoryToggle && HIWORD(w) == BN_CLICKED) {
+-            ctx->historyOpen = SendMessageW(source, BM_GETCHECK, 0, 0) == BST_CHECKED;
++            ctx->historyOpen = !ctx->historyOpen;
++            InvalidateRect(source, nullptr, TRUE);
+             LayoutControls(ctx, window);
+             InvalidateRect(window, nullptr, TRUE);
+             return 0;
+@@ -2874,6 +3103,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         return 0;
+     }
+     if (msg == WM_NCDESTROY && ctx) {
++        SyncNativeChatButton(ctx, true);
+         ReleaseEditorClips(ctx);
+         if (ctx->floatingMenu && GetMenu(window) != ctx->floatingMenu)
+             DestroyMenu(ctx->floatingMenu);
+@@ -2917,6 +3147,18 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             DeleteObject(ctx->inputFont);
+             ctx->inputFont = nullptr;
+         }
++        if (ctx->headerFont) {
++            DeleteObject(ctx->headerFont);
++            ctx->headerFont = nullptr;
++        }
++        if (ctx->labelFont) {
++            DeleteObject(ctx->labelFont);
++            ctx->labelFont = nullptr;
++        }
++        if (ctx->panelBrush) {
++            DeleteObject(ctx->panelBrush);
++            ctx->panelBrush = nullptr;
++        }
+         delete ctx->folderTexture;
+         ctx->folderTexture = nullptr;
+         if (ctx->folderGdiToken) {
+@@ -3013,6 +3255,7 @@ bool OpenWindow(Context *ctx) {
+     }
+     currentAIWindow = window;
+     ShowWindow(window, IsZoomed(ctx->owner) ? SW_SHOWMAXIMIZED : SW_SHOW);
++    SyncNativeChatButton(ctx);
+     UpdateWindow(window);
+     return true;
+ }
+@@ -3024,15 +3267,49 @@ LRESULT CALLBACK OwnerProc(HWND owner, UINT message, WPARAM w, LPARAM l, UINT_PT
+         OpenWindow(ctx);
+         return 0;
+     }
++    if (message == WM_NOTIFY && l) {
++        auto notification = reinterpret_cast<NMHDR *>(l);
++        if (notification->hwndFrom == ctx->toolbar && notification->code == TBN_GETINFOTIPW) {
++            auto tip = reinterpret_cast<NMTBGETINFOTIPW *>(l);
++            if (tip->iItem == static_cast<int>(ctx->command) && tip->pszText && tip->cchTextMax > 0) {
++                lstrcpynW(tip->pszText, L"AI Assistant", tip->cchTextMax);
++                return 0;
++            }
++        }
++    }
+     if (auto chat = OpenChatContext()) {
+         if (message == WM_ACTIVATE && LOWORD(w) != WA_INACTIVE)
+             PostMessageW(chat->window, kUpdateEmbedding, 0, reinterpret_cast<LPARAM>(owner));
+-        if ((message == WM_SIZE || message == WM_NOTIFY || message == WM_PARENTNOTIFY) &&
+-            chat->embedded && GetParent(chat->window) == owner)
+-            PostMessageW(chat->window, kUpdateEmbedding, 0, 0);
+-        if (message == WM_DESTROY && chat->embedded && GetParent(chat->window) == owner &&
+-            owner != chat->owner)
+-            PlaceEmbeddedChat(chat, chat->owner);
++        if (chat->embedded && GetParent(chat->window) == owner) {
++            const bool tabChanged = message == WM_NOTIFY && l &&
++                                    reinterpret_cast<NMHDR *>(l)->code == TCN_SELCHANGE;
++            if (message == WM_SIZE || message == WM_PARENTNOTIFY || tabChanged)
++                PostMessageW(chat->window, kUpdateEmbedding, 0, 0);
++            if (message == WM_DESTROY && owner != chat->owner)
++                PlaceEmbeddedChat(chat, chat->owner);
++            if (message == WM_PAINT && IsWindowVisible(chat->window)) {
++                RECT dirty{}, overlap{};
++                RECT bounds = EditorControlBounds(owner, chat->window);
++                if (GetUpdateRect(owner, &dirty, FALSE) && IntersectRect(&overlap, &dirty, &bounds)) {
++                    HWND panel = chat->window;
++                    LRESULT result = DefSubclassProc(owner, message, w, l);
++                    if (GetParent(panel) == owner)
++                        RedrawWindow(panel, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
++                    return result;
++                }
++            }
++            if (message == WM_ERASEBKGND && IsWindowVisible(chat->window)) {
++                HDC dc = reinterpret_cast<HDC>(w);
++                int saved = SaveDC(dc);
++                if (saved) {
++                    RECT bounds = EditorControlBounds(owner, chat->window);
++                    ExcludeClipRect(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
++                    LRESULT result = DefSubclassProc(owner, message, w, l);
++                    RestoreDC(dc, saved);
++                    return result;
++                }
++            }
++        }
+     }
+     if (message == WM_NCDESTROY) {
+         RemoveWindowSubclass(owner, OwnerProc, reinterpret_cast<UINT_PTR>(ctx));
+@@ -3279,7 +3556,7 @@ extern "C" __declspec(dllexport) BOOL WINAPI SC2AI_Attach(HWND toolbar, int inde
+         info.cbSize = sizeof(info);
+         info.dwMask = TBIF_IMAGE | TBIF_STYLE | TBIF_SIZE | TBIF_TEXT;
+         info.iImage = imageIndex;
+-        info.fsStyle = BTNS_BUTTON;
++        info.fsStyle = BTNS_CHECK;
+         info.cx = static_cast<WORD>(width);
+         wchar_t empty[] = L"";
+         info.pszText = empty;
+@@ -3290,7 +3567,7 @@ extern "C" __declspec(dllexport) BOOL WINAPI SC2AI_Attach(HWND toolbar, int inde
+         button.iBitmap = imageIndex;
+         button.idCommand = static_cast<int>(command);
+         button.fsState = TBSTATE_ENABLED;
+-        button.fsStyle = BTNS_BUTTON;
++        button.fsStyle = BTNS_CHECK;
+         button.iString = -1;
+         inserted = SendMessageW(toolbar, TB_INSERTBUTTONW, index, reinterpret_cast<LPARAM>(&button)) != FALSE;
+     }
+diff --git a/tests/toolbar_test.cpp b/tests/toolbar_test.cpp
+index 1ff1fac..13acadc 100644
+--- a/tests/toolbar_test.cpp
++++ b/tests/toolbar_test.cpp
+@@ -6,6 +6,7 @@
+ #include "test_desktop.h"
+ #include <algorithm>
+ #include <initializer_list>
++#include <utility>
+
+ using Attach = BOOL(WINAPI *)(HWND, int, UINT);
+ using Detach = BOOL(WINAPI *)(HWND, UINT);
+@@ -22,7 +23,7 @@ int wmain() {
+         std::fprintf(stderr, "Could not isolate the test desktop.\n");
+         return 90;
+     }
+-    INITCOMMONCONTROLSEX common{sizeof(common), ICC_BAR_CLASSES | ICC_TAB_CLASSES};
++    INITCOMMONCONTROLSEX common{sizeof(common), ICC_BAR_CLASSES | ICC_TAB_CLASSES | ICC_LISTVIEW_CLASSES};
+     if (!InitCommonControlsEx(&common))
+         return 1;
+     HWND parent = CreateWindowExW(0, L"STATIC", L"test", WS_OVERLAPPEDWINDOW, -30000, -30000, 500, 180,
+@@ -52,12 +53,20 @@ int wmain() {
+     if (!tabs || SendMessageW(tabs, TCM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&tab)) < 0 ||
+         !SendMessageW(tabs, TCM_GETITEMRECT, 0, reinterpret_cast<LPARAM>(&tabLabel)))
+         return 39;
+-    HWND surface = CreateWindowExW(0, L"STATIC", nullptr, WS_CHILD | WS_VISIBLE, 0, 62,
+-                                   workspace.right, workspace.bottom - 62, parent, nullptr, nullptr, nullptr);
+-    HRGN originalRegion = CreateRectRgn(0, 0, workspace.right - 4, workspace.bottom - 62);
++    HWND list = CreateWindowExW(0, WC_LISTVIEWW, nullptr, WS_CHILD | WS_VISIBLE | LVS_REPORT,
++                                workspace.right / 3, 62, workspace.right - workspace.right / 3,
++                                workspace.bottom - 62, parent, nullptr, nullptr, nullptr);
++    RECT stockList{};
++    if (!list || !GetWindowRect(list, &stockList))
++        return 43;
++    const LONG dockWidth = (std::min)((std::max)(workspace.right * 35 / 100, 440L), workspace.right / 2);
++    const LONG surfaceLeft = workspace.right - dockWidth + 4;
++    HWND surface = CreateWindowExW(0, L"STATIC", nullptr, WS_CHILD | WS_VISIBLE, surfaceLeft, 62,
++                                   dockWidth - 4, workspace.bottom - 62, parent, nullptr, nullptr, nullptr);
++    HRGN originalRegion = CreateRectRgn(0, 0, dockWidth - 8, workspace.bottom - 62);
+     HRGN currentRegion = CreateRectRgn(0, 0, 0, 0);
+     if (!surface || !originalRegion || !currentRegion ||
+-        !SetWindowRgn(surface, CreateRectRgn(0, 0, workspace.right - 4, workspace.bottom - 62), TRUE))
++        !SetWindowRgn(surface, CreateRectRgn(0, 0, dockWidth - 8, workspace.bottom - 62), TRUE))
+         return 40;
+     SendMessageW(toolbar, TB_BUTTONSTRUCTSIZE, sizeof(TBBUTTON), 0);
+     TBBUTTON existing[3]{};
+@@ -102,7 +111,8 @@ int wmain() {
+     HWND toggle = GetDlgItem(aiWindow, 126);
+     HWND input = GetDlgItem(aiWindow, 107);
+     HMENU chatMenu = GetMenu(aiWindow);
+-    if (!IsWindowVisible(presentation) || !IsWindowVisible(aiBar) || !chatMenu || !IsWindowVisible(history))
++    if (!IsWindowVisible(presentation) || !IsWindowVisible(aiBar) || !chatMenu || !IsWindowVisible(history) ||
++        !(SendMessageW(toolbar, TB_GETSTATE, 500, 0) & TBSTATE_CHECKED))
+         return 24;
+     SetWindowTextW(input, L"Preserve this draft");
+     SendMessageW(aiWindow, WM_COMMAND, MAKEWPARAM(127, BN_CLICKED), reinterpret_cast<LPARAM>(presentation));
+@@ -118,14 +128,26 @@ int wmain() {
+         embedded.right - embedded.left != expectedWidth || IsWindowVisible(aiBar) ||
+         IsWindowVisible(history) || !IsWindowVisible(toggle))
+         return 32;
++    RECT listBounds{};
++    GetWindowRect(list, &listBounds);
++    if (listBounds.left != stockList.left || listBounds.right != embedded.left ||
++        listBounds.bottom != stockList.bottom || !(SendMessageW(toolbar, TB_GETSTATE, 500, 0) & TBSTATE_CHECKED))
++        return 44;
++    for (auto pair : {std::pair<int, int>{103, 104}, {104, 124}, {126, 127}, {127, 128}, {127, 117}}) {
++        RECT first{}, second{}, overlap{};
++        if (!GetWindowRect(GetDlgItem(aiWindow, pair.first), &first) ||
++            !GetWindowRect(GetDlgItem(aiWindow, pair.second), &second) ||
++            IntersectRect(&overlap, &first, &second))
++            return 45;
++    }
+     MapWindowPoints(tabs, nullptr, reinterpret_cast<POINT *>(&tabLabel), 2);
+     if (embedded.top < tabLabel.bottom || GetWindowRgn(surface, currentRegion) == ERROR ||
+-        PtInRegion(currentRegion, workspace.right - 10, 35) || !PtInRegion(currentRegion, 20, 35))
++        PtInRegion(currentRegion, dockWidth - 12, 35) || PtInRegion(currentRegion, 20, 35))
+         return 41;
+     // Raising and redrawing the Editor surface still leaves the chat area out of its region.
+     SetWindowPos(surface, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+     RedrawWindow(surface, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+-    if (GetWindowRgn(surface, currentRegion) == ERROR || PtInRegion(currentRegion, workspace.right - 10, 35))
++    if (GetWindowRgn(surface, currentRegion) == ERROR || PtInRegion(currentRegion, dockWidth - 12, 35))
+         return 42;
+     SendMessageW(toggle, BM_CLICK, 0, 0);
+     if (!IsWindowVisible(history))
+@@ -135,12 +157,14 @@ int wmain() {
+         return 34;
+     SendMessageW(aiWindow, WM_COMMAND, MAKEWPARAM(128, BN_CLICKED),
+                  reinterpret_cast<LPARAM>(GetDlgItem(aiWindow, 128)));
++    GetWindowRect(list, &listBounds);
+     if (IsWindowVisible(aiWindow) || GetWindowRgn(surface, currentRegion) == ERROR ||
+-        !EqualRgn(originalRegion, currentRegion))
++        !EqualRgn(originalRegion, currentRegion) || !EqualRect(&listBounds, &stockList) ||
++        (SendMessageW(toolbar, TB_GETSTATE, 500, 0) & TBSTATE_CHECKED))
+         return 36;
+     SendMessageW(parent, WM_COMMAND, MAKEWPARAM(500, 0), reinterpret_cast<LPARAM>(toolbar));
+     if (!IsWindowVisible(aiWindow) || GetParent(aiWindow) != parent ||
+-        GetWindowRgn(surface, currentRegion) == ERROR || PtInRegion(currentRegion, workspace.right - 10, 35))
++        GetWindowRgn(surface, currentRegion) == ERROR || PtInRegion(currentRegion, dockWidth - 12, 35))
+         return 37;
+     SendMessageW(aiWindow, WM_COMMAND, MAKEWPARAM(127, BN_CLICKED), reinterpret_cast<LPARAM>(presentation));
+     RECT restored{};
+@@ -204,7 +228,8 @@ int wmain() {
+         return 7;
+     SendMessageW(first, WM_CLOSE, 0, 0);
+     GetWindowRect(parent, &editor);
+-    if (IsWindow(first) || !EqualRect(&original, &editor))
++    if (IsWindow(first) || !EqualRect(&original, &editor) ||
++        (SendMessageW(toolbar, TB_GETSTATE, 500, 0) & TBSTATE_CHECKED))
+         return 8;
+     aiWindow = nullptr;
+     SendMessageW(parent, WM_COMMAND, MAKEWPARAM(500, 0), reinterpret_cast<LPARAM>(toolbar));
+@@ -227,6 +252,6 @@ int wmain() {
+         return 30;
+     FreeLibrary(module);
+     DestroyWindow(parent);
+-    std::puts("PASS: embedded chat stays above editor redraws, preserves tabs and restores the original window");
++    std::puts("PASS: active AI button, fitted Editor panes, separated chat controls and restored workspace");
+     return 0;
+ }
