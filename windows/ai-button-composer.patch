@@ -1,0 +1,351 @@
+diff --git a/src/ai_button.cpp b/src/ai_button.cpp
+index 43f1a84..9c964ca 100644
+--- a/src/ai_button.cpp
++++ b/src/ai_button.cpp
+@@ -108,6 +108,7 @@ constexpr ULONGLONG kMaxImagesBytes = 20ull * 1024 * 1024;
+ constexpr UINT kCommand = 60000;
+ constexpr UINT kUpdateEmbedding = WM_APP + 67;
+ constexpr UINT kRepaintEmbedded = WM_APP + 68;
++constexpr int kSendButtonSize = 34;
+ constexpr DWORD kFloatingStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+ constexpr DWORD kEmbeddedStyle = WS_CHILD | WS_BORDER | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+ HMODULE moduleHandle = nullptr;
+@@ -703,10 +704,56 @@ enum : int {
+
+ // These remain real Windows buttons with localized accessible names. Only their visual
+ // representation is custom, so keyboard activation and screen readers continue to work.
++void DrawSendButton(Context *ctx, const DRAWITEMSTRUCT &item) {
++    HDC dc = item.hDC;
++    RECT rect = item.rcItem;
++    FillRect(dc, &rect, reinterpret_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
++
++    const bool disabled = (item.itemState & ODS_DISABLED) != 0;
++    const bool pressed = (item.itemState & ODS_SELECTED) != 0;
++    COLORREF background = disabled ? RGB(230, 235, 242) : pressed ? RGB(17, 72, 131) : RGB(26, 99, 174);
++    COLORREF foreground = disabled ? RGB(100, 111, 125) : RGB(255, 255, 255);
++    HBRUSH fill = CreateSolidBrush(background);
++    HPEN outline = CreatePen(PS_SOLID, 1, background);
++    auto oldBrush = SelectObject(dc, fill);
++    auto oldPen = SelectObject(dc, outline);
++    RoundRect(dc, rect.left + 1, rect.top + 1, rect.right - 1, rect.bottom - 1, 12, 12);
++    SelectObject(dc, oldPen);
++    SelectObject(dc, oldBrush);
++    DeleteObject(outline);
++    DeleteObject(fill);
++
++    const int x = (rect.left + rect.right) / 2;
++    const int y = (rect.top + rect.bottom) / 2;
++    HBRUSH ink = CreateSolidBrush(foreground);
++    if (ctx->busy && !ctx->awaitingAnswer) {
++        RECT stop{x - 4, y - 4, x + 5, y + 5};
++        FillRect(dc, &stop, ink);
++    } else {
++        oldBrush = SelectObject(dc, ink);
++        oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
++        const POINT arrow[] = {{x, y - 8}, {x + 7, y - 1}, {x + 5, y + 1}, {x + 1, y - 3},
++                               {x + 1, y + 7}, {x - 1, y + 7}, {x - 1, y - 3}, {x - 5, y + 1},
++                               {x - 7, y - 1}};
++        Polygon(dc, arrow, static_cast<int>(_countof(arrow)));
++        SelectObject(dc, oldPen);
++        SelectObject(dc, oldBrush);
++    }
++    DeleteObject(ink);
++    if (item.itemState & ODS_FOCUS) {
++        InflateRect(&rect, -4, -4);
++        DrawFocusRect(dc, &rect);
++    }
++}
++
+ void DrawIconButton(Context *ctx, const DRAWITEMSTRUCT &item) {
+     HDC dc = item.hDC;
+     RECT r = item.rcItem;
+     const UINT id = item.CtlID;
++    if (id == kSend) {
++        DrawSendButton(ctx, item);
++        return;
++    }
+     bool disabled = (item.itemState & ODS_DISABLED) != 0;
+     bool active = (id == kShowAll && ctx->allChats) || (id == kShowEditor && !ctx->allChats) ||
+                   (id == kChatHistoryToggle && ctx->historyOpen);
+@@ -735,8 +782,6 @@ void DrawIconButton(Context *ctx, const DRAWITEMSTRUCT &item) {
+             SelectObject(dc, oldFont);
+         return;
+     }
+-    bool send = id == kSend;
+-    bool stop = send && ctx->busy && !ctx->awaitingAnswer;
+     const bool onHeader = id == kSettings || id == kOutline || id == kChanges || id == kShowAll ||
+                           id == kShowEditor || id == kDeleteChat;
+     COLORREF bg = active ? RGB(230, 239, 250)
+@@ -746,20 +791,6 @@ void DrawIconButton(Context *ctx, const DRAWITEMSTRUCT &item) {
+     DeleteObject(background);
+     int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+     COLORREF ink = disabled ? RGB(170, 174, 178) : RGB(50, 54, 58);
+-    if (send) {
+-        // Use the native beveled button treatment, as in the Editor's controls. The old
+-        // solid circle could retain a white quadrant after partial repaints.
+-        UINT state = DFCS_BUTTONPUSH;
+-        if (disabled)
+-            state |= DFCS_INACTIVE;
+-        if (item.itemState & ODS_SELECTED) {
+-            state |= DFCS_PUSHED;
+-            ++cx;
+-            ++cy;
+-        }
+-        DrawFrameControl(dc, &r, DFC_BUTTON, state);
+-        ink = disabled ? GetSysColor(COLOR_GRAYTEXT) : RGB(0, 91, 145);
+-    }
+     HPEN pen = CreatePen(PS_SOLID, 2, ink);
+     auto oldPen = SelectObject(dc, pen);
+     auto oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+@@ -774,22 +805,6 @@ void DrawIconButton(Context *ctx, const DRAWITEMSTRUCT &item) {
+         FillRect(dc, &horizontal, glyph);
+         FillRect(dc, &vertical, glyph);
+         DeleteObject(glyph);
+-    } else if (send && stop) {
+-        HBRUSH square = CreateSolidBrush(ink);
+-        RECT q{cx - 4, cy - 4, cx + 5, cy + 5};
+-        FillRect(dc, &q, square);
+-        DeleteObject(square);
+-    } else if (send) {
+-        // Draw one symmetric shape instead of separate GDI lines with uneven endpoints.
+-        HBRUSH glyph = CreateSolidBrush(ink);
+-        auto previous = SelectObject(dc, glyph);
+-        auto noPen = SelectObject(dc, GetStockObject(NULL_PEN));
+-        POINT arrow[] = {{cx - 6, cy - 2}, {cx, cy - 8},     {cx + 6, cy - 2}, {cx + 4, cy}, {cx + 1, cy - 3},
+-                         {cx + 1, cy + 7}, {cx - 1, cy + 7}, {cx - 1, cy - 3}, {cx - 4, cy}};
+-        Polygon(dc, arrow, 9);
+-        SelectObject(dc, noPen);
+-        SelectObject(dc, previous);
+-        DeleteObject(glyph);
+     } else if (id == kShowAll) {
+         Ellipse(dc, cx - 8, cy - 8, cx + 9, cy + 9);
+         line(-8, 0, 9, 0);
+@@ -1253,7 +1268,7 @@ void LayoutControls(Context *ctx, HWND window) {
+     MoveWindow(ctx->chatList, sidebarX, historyTop + 34, compact ? mainW : side - 30, listHeight, TRUE);
+     for (HWND control : {ctx->history, ctx->showAll, ctx->showEditor, ctx->deleteChat, ctx->chatList})
+         ShowWindow(control, showHistory ? SW_SHOWNA : SW_HIDE);
+-    int modelWidth = (std::min)(200, mainW - 92);
++    int modelWidth = (std::min)(200, mainW - kSendButtonSize - 62);
+     MoveWindow(ctx->input, mainX + 8, inputY + 2, mainW - 16, inputHeight, TRUE);
+     SendMessageW(ctx->input, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELPARAM(8, 8));
+     if (ctx->placeholder) {
+@@ -1261,17 +1276,18 @@ void LayoutControls(Context *ctx, HWND window) {
+         UpdatePromptPlaceholder(ctx);
+     }
+     int actionY = inputY + inputHeight + 8;
+-    MoveWindow(ctx->attach, mainX + 8, actionY, 30, 30, TRUE);
+-    MoveWindow(ctx->send, mainX + mainW - 38, actionY, 30, 30, TRUE);
++    const int sendX = mainX + mainW - 8 - kSendButtonSize;
++    MoveWindow(ctx->attach, mainX + 8, actionY + (kSendButtonSize - 30) / 2, 30, 30, TRUE);
++    MoveWindow(ctx->send, sendX, actionY, kSendButtonSize, kSendButtonSize, TRUE);
+     // Windows chooses the collapsed height of a drop-down list. Center that actual height
+     // against the send button without changing the drop-down list's available height.
+-    int modelX = mainX + mainW - 46 - modelWidth;
++    int modelX = sendX - 8 - modelWidth;
+     MoveWindow(ctx->model, modelX, actionY, modelWidth, 200, TRUE);
+     RECT modelRect{};
+     GetWindowRect(ctx->model, &modelRect);
+     int collapsedHeight = modelRect.bottom - modelRect.top;
+-    if (collapsedHeight > 0 && collapsedHeight < 30)
+-        SetWindowPos(ctx->model, nullptr, modelX, actionY + (30 - collapsedHeight) / 2, 0, 0,
++    if (collapsedHeight > 0 && collapsedHeight < kSendButtonSize)
++        SetWindowPos(ctx->model, nullptr, modelX, actionY + (kSendButtonSize - collapsedHeight) / 2, 0, 0,
+                      SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+     int previewSlot = compact ? (std::min)(102, mainW / static_cast<int>((std::max)(size_t{1}, ctx->attachments.size())))
+                               : 102;
+@@ -2314,7 +2330,7 @@ void RestoreEditorPanes(Context *ctx, HWND host) {
+ }
+
+ struct EditorWorkspace {
+-    LONG nativeWidth, left, right, toolbarBottom, edgeGutter;
++    LONG nativeWidth, left, right, toolbarBottom, footerTop, edgeGutter;
+
+     LONG FitX(LONG x) const {
+         // Keep the outside padding and the vertical scrollbar in device pixels.
+@@ -2337,8 +2353,8 @@ RECT NativeEditorBounds(Context *ctx, HWND host, HWND window) {
+ }
+
+ bool FitWorkSurface(const RECT &native, const EditorWorkspace &workspace, RECT &fitted) {
+-    if (native.bottom <= workspace.toolbarBottom || native.right <= native.left || native.left < 0 ||
+-        native.right > workspace.nativeWidth + 2)
++    if (native.bottom <= workspace.toolbarBottom || native.top >= workspace.footerTop ||
++        native.right <= native.left || native.left < 0 || native.right > workspace.nativeWidth + 2)
+         return false;
+     fitted = native;
+     fitted.left = workspace.FitX(native.left);
+@@ -2694,6 +2710,30 @@ BOOL CALLBACK IncludeTabStrip(HWND tab, LPARAM arg) {
+     return TRUE;
+ }
+
++// Some modules expose one common-control status bar; others use individual sunken
++// static cells across the bottom row (including Text and Data).
++LONG EditorFooterTop(HWND host, LONG clientBottom) {
++    HWND status = FindWindowExW(host, nullptr, STATUSCLASSNAMEW, nullptr);
++    if (IsWindowVisible(status))
++        return (std::min)(clientBottom, EditorControlBounds(host, status).top);
++
++    LONG top = clientBottom;
++    const LONG heightLimit = GetSystemMetrics(SM_CYMENU) + 10;
++    wchar_t kind[32]{};
++    for (HWND child = GetWindow(host, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
++        if (!IsWindowVisible(child) || GetDlgCtrlID(child) != -1 ||
++            !(GetWindowLongPtrW(child, GWL_STYLE) & SS_SUNKEN) ||
++            !GetClassNameW(child, kind, static_cast<int>(_countof(kind))) || lstrcmpiW(kind, L"Static"))
++            continue;
++        RECT rect = EditorControlBounds(host, child);
++        LONG height = rect.bottom - rect.top;
++        if (height >= 10 && height <= heightLimit && rect.bottom >= clientBottom - 3 &&
++            rect.bottom <= clientBottom + 2)
++            top = (std::min)(top, rect.top);
++    }
++    return top;
++}
++
+ void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChanged = false) {
+     // All native module frames are on the Editor UI thread. Only follow those frames.
+     if (preference && GetWindowThreadProcessId(preference, nullptr) == GetCurrentThreadId() &&
+@@ -2718,16 +2758,12 @@ void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChange
+         frameChanged = true;
+     }
+
+-    RECT client{}, toolbar{}, status{}, current{};
++    RECT client{}, toolbar{}, current{};
+     GetClientRect(host, &client);
+     HWND nativeToolbar = host == ctx->owner ? ctx->toolbar : EditorModuleToolbar(host);
+     if (GetWindowRect(nativeToolbar, &toolbar))
+         MapWindowPoints(nullptr, host, reinterpret_cast<POINT *>(&toolbar), 2);
+-    HWND statusBar = FindWindowExW(host, nullptr, STATUSCLASSNAMEW, nullptr);
+-    if (IsWindowVisible(statusBar) && GetWindowRect(statusBar, &status)) {
+-        MapWindowPoints(nullptr, host, reinterpret_cast<POINT *>(&status), 2);
+-        client.bottom = (std::min)(client.bottom, status.top);
+-    }
++    const LONG footerTop = EditorFooterTop(host, client.bottom);
+     EditorTabStrip strip{host, window, toolbar.bottom, toolbar.bottom};
+     EnumChildWindows(host, IncludeTabStrip, reinterpret_cast<LPARAM>(&strip));
+     RECT visible = client;
+@@ -2743,7 +2779,9 @@ void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChange
+     }
+     const LONG available = visible.right - visible.left;
+     LONG width = (std::min)((std::max)(available * 35 / 100, 360L), available * 45 / 100);
+-    RECT desired{visible.right - width, (std::max)(visible.top, strip.bottom), visible.right, visible.bottom};
++    const LONG top = (std::max)(visible.top, strip.bottom);
++    const LONG bottom = (std::min)(visible.bottom, footerTop) - 6;
++    RECT desired{visible.right - width, top, visible.right, bottom};
+     if (desired.bottom <= desired.top || width <= 0) {
+         ReleaseEditorClips(ctx);
+         return;
+@@ -2755,11 +2793,11 @@ void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChange
+                      SWP_NOACTIVATE | (frameChanged ? SWP_FRAMECHANGED : 0));
+     if (IsWindowVisible(window)) {
+         const EditorWorkspace workspace{client.right, visible.left, desired.left, toolbar.bottom,
+-                                        GetSystemMetrics(SM_CXVSCROLL)};
++                                        footerTop, GetSystemMetrics(SM_CXVSCROLL)};
+         ClipEditorBehindChat(ctx, host, desired, workspace);
+-    }
+-    else
++    } else {
+         ReleaseEditorClips(ctx);
++    }
+     SyncNativeChatButton(ctx);
+ }
+
+diff --git a/tests/chat_color_test.cpp b/tests/chat_color_test.cpp
+index 762a524..c5a4ec8 100644
+--- a/tests/chat_color_test.cpp
++++ b/tests/chat_color_test.cpp
+@@ -128,16 +128,17 @@ static bool SavePreview(HWND window, const wchar_t *path) {
+     return ok;
+ }
+ // Exercise full and clipped owner-draw repaints in a memory bitmap. A partially
+-// invalidated button must retain the same complete native-style frame and centered glyph.
++// invalidated button must retain the same rounded surface and centered glyph.
+ static bool TestSendDrawing(HWND window) {
++    constexpr int size = 34, center = size / 2;
+     BITMAPINFO info{};
+     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+-    info.bmiHeader.biWidth = 30;
+-    info.bmiHeader.biHeight = -30;
++    info.bmiHeader.biWidth = size;
++    info.bmiHeader.biHeight = -size;
+     info.bmiHeader.biPlanes = 1;
+     info.bmiHeader.biBitCount = 32;
+     info.bmiHeader.biCompression = BI_RGB;
+-    info.bmiHeader.biSizeImage = 30 * 30 * 4;
++    info.bmiHeader.biSizeImage = size * size * 4;
+     HDC dc = CreateCompatibleDC(nullptr);
+     void *bits = nullptr;
+     HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+@@ -154,20 +155,22 @@ static bool TestSendDrawing(HWND window) {
+     item.CtlID = 108;
+     item.hwndItem = GetDlgItem(window, 108);
+     item.hDC = dc;
+-    item.rcItem = {0, 0, 30, 30};
++    item.rcItem = {0, 0, size, size};
+     auto draw = [&]() {
+         SendMessageW(window, WM_DRAWITEM, 108, reinterpret_cast<LPARAM>(&item));
+         GdiFlush();
+     };
+     auto check = [&]() {
+-        COLORREF background = GetPixel(dc, 8, 8);
+-        return background == GetPixel(dc, 21, 8) && background == GetPixel(dc, 8, 21) &&
+-               background == GetPixel(dc, 21, 21) && GetPixel(dc, 15, 15) == RGB(0, 91, 145);
++        const COLORREF background = RGB(26, 99, 174);
++        return GetPixel(dc, 0, 0) == RGB(255, 255, 255) && GetPixel(dc, 8, 8) == background &&
++               GetPixel(dc, 25, 8) == background && GetPixel(dc, 8, 25) == background &&
++               GetPixel(dc, 25, 25) == background && GetPixel(dc, center, center) == RGB(255, 255, 255);
+     };
+     draw();
+     bool ok = check();
+     // Windows may repaint only part of an owner-drawn button after uncovering another window.
+-    const RECT clips[] = {{0, 0, 15, 15}, {15, 0, 30, 15}, {0, 15, 15, 30}, {15, 15, 30, 30}};
++    const RECT clips[] = {{0, 0, center, center}, {center, 0, size, center},
++                          {0, center, center, size}, {center, center, size, size}};
+     for (const auto &r : clips) {
+         int saved = SaveDC(dc);
+         IntersectClipRect(dc, r.left, r.top, r.right, r.bottom);
+@@ -193,9 +196,13 @@ static bool TestSendDrawing(HWND window) {
+             CloseHandle(out);
+         }
+     }
++    item.itemState = ODS_SELECTED;
++    draw();
++    if (GetPixel(dc, 8, 8) != RGB(17, 72, 131))
++        ok = false;
+     item.itemState = ODS_DISABLED;
+     draw();
+-    if (GetPixel(dc, 15, 15) != GetSysColor(COLOR_GRAYTEXT))
++    if (GetPixel(dc, 8, 8) != RGB(230, 235, 242) || GetPixel(dc, center, center) != RGB(100, 111, 125))
+         ok = false;
+     SelectObject(dc, original);
+     DeleteObject(bitmap);
+diff --git a/tests/toolbar_test.cpp b/tests/toolbar_test.cpp
+index 9f07cf4..30a3547 100644
+--- a/tests/toolbar_test.cpp
++++ b/tests/toolbar_test.cpp
+@@ -44,6 +44,13 @@ int wmain() {
+     RECT original{}, workspace{};
+     GetWindowRect(parent, &original);
+     GetClientRect(parent, &workspace);
++    HWND footer = CreateWindowExW(0, L"STATIC", L"Editor status",
++                                  WS_CHILD | WS_VISIBLE | SS_SUNKEN | SS_LEFTNOWORDWRAP,
++                                  workspace.right / 2, workspace.bottom - 16, workspace.right / 2,
++                                  16, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(-1)), nullptr, nullptr);
++    RECT stockFooter{};
++    if (!footer || !GetWindowRect(footer, &stockFooter))
++        return 52;
+     HWND tabs = CreateWindowExW(0, WC_TABCONTROLW, nullptr, WS_CHILD | WS_VISIBLE, 0, 30,
+                                 workspace.right, workspace.bottom - 30, parent, nullptr, nullptr, nullptr);
+     wchar_t tabText[] = L"Map";
+@@ -157,6 +164,12 @@ int wmain() {
+     const LONG clientWidth = client.right;
+     MapWindowPoints(parent, nullptr, reinterpret_cast<POINT *>(&client), 2);
+     const LONG expectedWidth = (std::min)((std::max)(clientWidth * 35 / 100, 360L), clientWidth * 45 / 100);
++    RECT dockedFooter{}, sendRect{};
++    GetWindowRect(footer, &dockedFooter);
++    GetWindowRect(GetDlgItem(aiWindow, 108), &sendRect);
++    if (!EqualRect(&dockedFooter, &stockFooter) || embedded.bottom != stockFooter.top - 6 ||
++        sendRect.right - sendRect.left != 34 || sendRect.bottom >= embedded.bottom)
++        return 53;
+     if (GetParent(aiWindow) != parent || !(GetWindowLongPtrW(aiWindow, GWL_STYLE) & WS_CHILD) ||
+         !(GetWindowLongPtrW(aiWindow, GWL_EXSTYLE) & WS_EX_COMPOSITED) ||
+         !EqualRect(&original, &editor) || embedded.right != client.right ||
