@@ -4,7 +4,7 @@ import type { TextApplyRequest, TextOperation } from "./types.js";
 import { TextWorkspace } from "./workspace.js";
 
 function textResult(value: unknown) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
+  return { content: [{ type: "text" as const, text: JSON.stringify(value) }] };
 }
 
 const styleValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
@@ -34,7 +34,7 @@ export function registerTextTools(server: McpServer, context: TextToolContext): 
   const text = context.workspace;
 
   server.registerTool("text.context", {
-    description: "Token-efficient batch lookup for Font Styles, fonts, localized keys, locales, schema coverage and the complete text.apply operation registry.",
+    description: "Batch look up Font Styles, fonts and localized keys. response=compact returns bounded deduplicated identities and text; full adds declarations, schema coverage and operations.",
     inputSchema: z.object({
       styles: z.array(z.string()).max(20).optional(),
       fonts: z.array(z.string()).max(20).optional(),
@@ -42,6 +42,7 @@ export function registerTextTools(server: McpServer, context: TextToolContext): 
       locales: z.array(z.string()).max(30).optional(),
       styleFile: z.string().optional(),
       stringFiles: z.record(z.string(), z.string()).optional(),
+      response: z.enum(["compact", "full"]).default("full"),
     }),
   }, async (args) => textResult(await text.context(args)));
 
@@ -62,6 +63,19 @@ export function registerTextTools(server: McpServer, context: TextToolContext): 
     return textResult(await text.inspectText(file, key));
   });
 
+  server.registerTool("text.inspect_styles", {
+    description: "Read inherited values and constant traces for up to 20 styles in one file. Optional includeConsumers scans each project source once.",
+    inputSchema: z.object({
+      file: z.string().min(1),
+      names: z.array(z.string().min(1)).min(1).max(20),
+      includeConsumers: z.boolean().default(false),
+    }).strict(),
+    annotations: { readOnlyHint: true },
+  }, async ({ file, names, includeConsumers }) => textResult({
+    styles: await text.inspectStyles(file, names, includeConsumers),
+    consumersScanned: includeConsumers,
+  }));
+
   server.registerTool("text.schema.inspect", {
     description: "Inspect the discovered SC2 Font Style property/enum/flag registry with Editor/Core provenance and honest runtime coverage.",
     inputSchema: z.object({ property: z.string().optional(), search: z.string().optional(), limit: z.number().int().min(1).max(500).default(200) }),
@@ -76,6 +90,7 @@ export function registerTextTools(server: McpServer, context: TextToolContext): 
       dryRun: z.boolean().default(true),
       stage: z.boolean().default(true),
       backup: z.boolean().default(true),
+      includePreview: z.boolean().default(true),
       validate: z.boolean().default(true),
       allowInvalid: z.boolean().default(false),
       expectedSha256: z.record(z.string(), z.string()).optional(),

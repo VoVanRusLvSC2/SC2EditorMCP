@@ -110,6 +110,7 @@ export interface TextApplyRequest {
   dryRun?: boolean;
   stage?: boolean;
   backup?: boolean;
+  includePreview?: boolean;
   validate?: boolean;
   allowInvalid?: boolean;
   expectedSha256?: Record<string, string>;

@@ -200,6 +200,7 @@ const aliases: Record<string, string> = {
   "gui.status": "trigger.inspect",
   "gui.check": "trigger.validate",
   "gui.plan": "trigger.plan_file",
+  "gui.author": "trigger.author",
   "cutscene.status": "cutscene.list_files",
   "cutscene.show": "cutscene.preview",
   "ui.status": "ui.list_files",
@@ -484,6 +485,7 @@ const directCommands = new Set([
   "trigger.validate",
   "trigger.plan_file",
   "trigger.plan",
+  "trigger.author",
   "trigger.recipe_hero_select",
   "trigger.custom_script",
   "trigger.search_functions",
@@ -498,8 +500,11 @@ const directCommands = new Set([
   "ui.hookup.validate",
   "text.context",
   "text.inspect",
+  "text.inspect_styles",
   "text.validate",
   "text.set",
+  "text.style",
+  "terrain.surface.sample",
   "cutscene.list_files",
   "cutscene.context",
   "cutscene.preview",
@@ -1114,6 +1119,27 @@ function shorthand(
       saveFile: file,
     };
   }
+  if (name === "text.style") {
+    const file = take(args, "file"),
+      id = take(args, "id"),
+      template = take(args, "template"),
+      create = take(args, "create");
+    if (
+      typeof file !== "string" ||
+      typeof id !== "string" ||
+      (template !== undefined && typeof template !== "string") ||
+      (create !== undefined && typeof create !== "boolean")
+    )
+      throw new Error("AUTHOR_TEXT_STYLE_ARGS");
+    return {
+      tool: "text.apply",
+      args: {
+        styleFile: file,
+        operations: [{ op: create ? "style.add" : "style.set", id, template, values: args }],
+      },
+      saveFile: file,
+    };
+  }
   if (name === "data.find" && args.text === undefined && args.id !== undefined) {
     args.ids = [take(args, "id")];
   }
@@ -1191,6 +1217,14 @@ function lifecycle(
     return [first];
   }
   if (command.tool === "data.card.check") return [first];
+  if (["terrain.surface.sample", "text.inspect_styles", "text.context"].includes(command.tool))
+    return [first];
+  if (command.tool === "trigger.author") {
+    if (command.args.mode !== undefined && command.args.mode !== mode)
+      throw new Error("AUTHOR_TRIGGER_MODE_CONFLICT");
+    first.args = { ...first.args, mode };
+    return [first];
+  }
   if (mode === "plan") {
     const inspectCurrentComponent =
       [
@@ -1250,6 +1284,10 @@ function lifecycle(
     return [first];
   }
   if (command.tool.startsWith("live.")) return [first];
+  if (command.tool === "text.apply") {
+    first.args = { ...first.args, dryRun: false, stage: mode === "stage", includePreview: false };
+    return [first];
+  }
   const from = (field: string) => ({ $from: `${base}.${field}` });
   let apply: BatchStep | undefined, save: BatchStep | undefined;
   if (command.tool === "script.plan") {
@@ -1373,7 +1411,6 @@ function lifecycle(
     command.tool === "data.xp.search" ||
     command.tool === "data.hero.learn" ||
     command.tool === "data.actor.ability_animation" ||
-    command.tool === "text.apply" ||
     command.tool === "ui.apply"
   ) {
     first.args = { ...first.args, dryRun: false, stage: true };
@@ -1572,7 +1609,14 @@ export function compileAuthorScript(
     expandedCalls: steps.length,
     groupedCalls: grouped.length,
     avoidedCalls: steps.length - grouped.length,
-    declaredFiles: strings(["file", "objectFile", "componentListFile"]),
+    declaredFiles: [
+      ...new Set([
+        ...strings(["file", "objectFile", "componentListFile", "styleFile"]),
+        ...grouped
+          .flatMap((step) => Object.values((step.args.stringFiles ?? {}) as Record<string, unknown>))
+          .filter((file): file is string => typeof file === "string"),
+      ]),
+    ].sort(),
     declaredDirectories: strings(["directory", "terrainDirectory"]),
     validationTools: [
       ...new Set(

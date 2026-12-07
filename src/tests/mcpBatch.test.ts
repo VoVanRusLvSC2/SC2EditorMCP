@@ -687,3 +687,21 @@ test("default batch map preview returns usable artifact paths without inline or 
   }) as { files?: unknown };
   assert.equal(malformed.files, undefined);
 });
+
+test("static batch arguments are validated once and handed to the tool with schema defaults", async () => {
+  let parses = 0;
+  const schema = z.object({ limit: z.number().default(8) }).transform((args) => {
+    parses++;
+    return args;
+  });
+  const result = await runMcpBatch([
+    { id: "one", tool: "sample", args: {}, select: ["limit"] },
+    { id: "two", tool: "sample", args: { limit: 12 }, select: ["limit"] },
+  ], new Map([["sample", {
+    schema,
+    invoke: async (args: unknown) => ({ content: [{ type: "text", text: JSON.stringify(args) }] }),
+  }]]), {});
+  assert.equal(result.ok, true);
+  assert.equal(parses, 2);
+  assert.deepEqual(result.steps.map((row) => row.result), [{ limit: 8 }, { limit: 12 }]);
+});

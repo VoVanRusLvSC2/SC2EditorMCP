@@ -65,33 +65,63 @@ export class TextWorkspace {
     this.fonts = new FontAssetIndex(workspace.root, [...new Set(observedFonts)]);
   }
 
-  async context(query: { styles?: string[]; fonts?: string[]; keys?: string[]; locales?: string[]; styleFile?: string; stringFiles?: Record<string, string> }) {
-    const [files, stringFiles] = await Promise.all([this.workspace.listStyleFiles(), this.workspace.listStringFiles()]);
+  async context(query: { styles?: string[]; fonts?: string[]; keys?: string[]; locales?: string[]; styleFile?: string; stringFiles?: Record<string, string>; response?: "compact" | "full" }) {
+    const compact = query.response === "compact";
+    const scopedStyles = compact && query.styleFile ? [query.styleFile] : undefined;
+    const scopedStrings = compact && query.stringFiles ? [...new Set(Object.values(query.stringFiles))] : undefined;
+    const inventory = !scopedStyles && !scopedStrings ? await this.workspace.listTextFiles() : undefined;
+    const files = scopedStyles ?? inventory?.styles ?? await this.workspace.listStyleFiles();
+    const stringFiles = scopedStrings ?? inventory?.strings ?? await this.workspace.listStringFiles();
+    const styleQueries = query.styles ?? [];
     const localStyles = [] as Array<{ file: string; name: string; attrs: Record<string, string> }>;
-    for (const file of files) {
+    for (const file of styleQueries.length ? files : []) {
       const { doc } = await this.workspace.readStyle(file);
       for (const style of doc.listStyles()) localStyles.push({ file, name: style.name, attrs: style.attrs });
     }
-    const styleQueries = query.styles ?? [];
-    const styles = styleQueries.length
-      ? styleQueries.flatMap((search) => [
-        ...localStyles.filter((entry) => entry.name.toLowerCase().includes(search.toLowerCase())),
-        ...this.schema.searchStyles(search, 20).map((entry) => ({ file: entry.sourceFile, name: entry.name, attrs: entry.attrs })),
-      ])
-      : [];
-    const fonts = (await Promise.all((query.fonts ?? []).map((search) => this.fonts.search(search, 20)))).flat();
+    const styles = styleQueries.flatMap(search => {
+      const needle = search.toLowerCase();
+      return [
+        ...localStyles.filter(entry => entry.name.toLowerCase().includes(needle)),
+        ...this.schema.searchStyles(search, 20).map(entry => ({ file: entry.sourceFile, name: entry.name, attrs: entry.attrs })),
+      ];
+    });
+    const fonts = (await this.fonts.searchMany(query.fonts ?? [], 20)).flat();
     const keys = [] as Array<{ locale: string; file: string; key: string; value: string }>;
-    for (const [locale, file] of Object.entries(query.stringFiles ?? {})) {
-      const raw = await this.workspace.readRaw(file);
-      const document = new StringTableDocument(raw.text);
+    const tables = new Map<string, StringTableDocument>();
+    for (const [locale, file] of query.keys?.length ? Object.entries(query.stringFiles ?? {}) : []) {
+      if (compact && query.locales?.length && !query.locales.includes(locale)) continue;
+      let document = tables.get(file);
+      if (!document) {
+        document = new StringTableDocument((await this.workspace.readRaw(file)).text);
+        tables.set(file, document);
+      }
       for (const key of query.keys ?? []) {
         const entry = document.get(key);
         if (entry) keys.push({ locale, file, key, value: entry.value });
       }
     }
+    const locales = [...new Set(stringFiles.map(localeFromPath).filter((entry): entry is string => Boolean(entry)))];
+    if (compact) {
+      const uniqueStyles = new Map(styles.map(style => [style.file + "\0" + style.name, style]));
+      const uniqueFonts = new Map(fonts.map(font => [font.path, font]));
+      const uniqueKeys = new Map(keys.map(key => [key.locale + "\0" + key.file + "\0" + key.key, key]));
+      const textKeys = [...uniqueKeys.values()].slice(0, 60).map(key =>
+        key.value.length > 512 ? { ...key, value: key.value.slice(0, 512), valueTruncated: true } : key);
+      return {
+        response: "compact" as const, locales,
+        files: { styles: files.slice(0, 24), strings: stringFiles.slice(0, 24) },
+        styles: [...uniqueStyles.values()].slice(0, 40).map(({ file, name, attrs }) => ({ file, name, template: attrs.template })),
+        fonts: [...uniqueFonts.values()].slice(0, 24),
+        textKeys,
+        truncated: {
+          styleFiles: files.length > 24, stringFiles: stringFiles.length > 24,
+          styles: uniqueStyles.size > 40, fonts: uniqueFonts.size > 24, textKeys: uniqueKeys.size > 60,
+        },
+      };
+    }
     return {
       files: { styles: files, strings: stringFiles },
-      locales: [...new Set(stringFiles.map(localeFromPath).filter((entry): entry is string => Boolean(entry)))],
+      locales,
       styles,
       fonts,
       textKeys: keys,
@@ -107,15 +137,15 @@ export class TextWorkspace {
   }
 
   async inspectStyle(file: string, name: string): Promise<ResolvedFontStyle> {
+    const [style] = await this.inspectStyles(file, [name], true);
+    return style;
+  }
+
+  async inspectStyles(file: string, names: string[], includeConsumers = false): Promise<ResolvedFontStyle[]> {
     const { doc } = await this.workspace.readStyle(file);
     const styles = new Map(doc.listStyles().map((entry) => [entry.name, entry]));
     const constants = new Map([...this.schema.constants.values()].map((entry) => [entry.name, entry.value]));
     for (const entry of doc.listConstants()) constants.set(entry.name, entry.value);
-    const declared = styles.get(name) ?? this.schema.styles.get(name);
-    if (!declared) throw new Error(`Style not found: ${name}`);
-    const effective: Record<string, { nativeValue: string; reference?: string; resolvedValue?: string }> = {};
-    const trace: string[] = [];
-    const visiting = new Set<string>();
     const resolveConstant = (value: string): { nativeValue: string; reference?: string; resolvedValue?: string } => {
       if (!value.startsWith("#")) return { nativeValue: value, resolvedValue: value };
       const reference = value.slice(1);
@@ -124,42 +154,63 @@ export class TextWorkspace {
       while (resolved?.startsWith("#") && !chain.has(resolved.slice(1))) { chain.add(resolved.slice(1)); resolved = constants.get(resolved.slice(1)); }
       return { nativeValue: value, reference, resolvedValue: resolved };
     };
-    const resolve = (id: string) => {
-      if (visiting.has(id)) throw new Error(`Style template cycle at ${id}`);
-      const current = styles.get(id) ?? this.schema.styles.get(id);
-      if (!current) throw new Error(`Missing style template: ${id}`);
-      visiting.add(id);
-      if (current.attrs.template) resolve(current.attrs.template);
-      for (const [key, value] of Object.entries(current.attrs)) if (key !== "name" && key !== "template") effective[key] = resolveConstant(value);
-      trace.push(id);
-      visiting.delete(id);
-    };
-    resolve(name);
-    const consumers = new Set([...styles.values()].filter((entry) => entry.attrs.template === name).map((entry) => `style:${entry.name}`));
-    const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const [workspaceFiles, stringFiles] = await Promise.all([this.workspace.listFiles(), this.workspace.listStringFiles()]);
-    for (const styleFile of workspaceFiles.styles) {
-      if (styleFile === file) continue;
-      const source = (await this.workspace.readRaw(styleFile)).text;
-      if (new RegExp(`\\btemplate\\s*=\\s*["']${escapedName}["']`, "i").test(source)) consumers.add(`style-template:${styleFile}`);
+    const inspected = names.map((name): ResolvedFontStyle => {
+      const declared = styles.get(name) ?? this.schema.styles.get(name);
+      if (!declared) throw new Error(`Style not found: ${name}`);
+      const effective: Record<string, { nativeValue: string; reference?: string; resolvedValue?: string }> = {};
+      const trace: string[] = [];
+      const visiting = new Set<string>();
+      const resolve = (id: string) => {
+        if (visiting.has(id)) throw new Error(`Style template cycle at ${id}`);
+        const current = styles.get(id) ?? this.schema.styles.get(id);
+        if (!current) throw new Error(`Missing style template: ${id}`);
+        visiting.add(id);
+        if (current.attrs.template) resolve(current.attrs.template);
+        for (const [key, value] of Object.entries(current.attrs)) if (key !== "name" && key !== "template") effective[key] = resolveConstant(value);
+        trace.push(id);
+        visiting.delete(id);
+      };
+      resolve(name);
+      return {
+        name,
+        sourceFile: "sourceFile" in declared ? declared.sourceFile : file,
+        template: declared.attrs.template,
+        declared: Object.fromEntries(Object.entries(declared.attrs).filter(([key]) => key !== "name").map(([key, value]) => [key, resolveConstant(value)])),
+        effective,
+        resolutionTrace: trace,
+        consumers: [],
+      };
+    });
+    const consumers = new Map<string, Set<string>>();
+    if (includeConsumers) {
+      const matchers = new Map([...new Set(names)].map((name) => {
+        const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        consumers.set(name, new Set<string>());
+        return [name, {
+          template: new RegExp(`\\btemplate\\s*=\\s*["']${escapedName}["']`, "i"),
+          richText: new RegExp(`<s\\b[^>]*\\bval\\s*=\\s*["']${escapedName}["']`, "i"),
+          layout: new RegExp(`<Style\\b[^>]*\\bval\\s*=\\s*["']${escapedName}["']`, "i"),
+        }] as const;
+      }));
+      for (const style of styles.values()) {
+        if (style.attrs.template) consumers.get(style.attrs.template)?.add("style:" + style.name);
+      }
+      const workspaceFiles = await this.workspace.listTextFiles(true);
+      const sources = [
+        { files: workspaceFiles.styles.filter((styleFile) => styleFile !== file), kind: "template", prefix: "style-template:" },
+        { files: workspaceFiles.strings, kind: "richText", prefix: "rich-text:" },
+        { files: workspaceFiles.layouts, kind: "layout", prefix: "ui:" },
+      ] as const;
+      for (const { files, kind, prefix } of sources) {
+        for (const sourceFile of files) {
+          const source = (await this.workspace.readRaw(sourceFile)).text;
+          for (const [name, patterns] of matchers)
+            if (patterns[kind].test(source)) consumers.get(name)!.add(prefix + sourceFile);
+        }
+      }
     }
-    for (const stringFile of stringFiles) {
-      const source = (await this.workspace.readRaw(stringFile)).text;
-      if (new RegExp(`<s\\b[^>]*\\bval\\s*=\\s*["']${escapedName}["']`, "i").test(source)) consumers.add(`rich-text:${stringFile}`);
-    }
-    for (const layoutFile of workspaceFiles.layouts) {
-      const source = (await this.workspace.readRaw(layoutFile)).text;
-      if (new RegExp(`<Style\\b[^>]*\\bval\\s*=\\s*["']${escapedName}["']`, "i").test(source)) consumers.add(`ui:${layoutFile}`);
-    }
-    return {
-      name,
-      sourceFile: "sourceFile" in declared ? declared.sourceFile : file,
-      template: declared.attrs.template,
-      declared: Object.fromEntries(Object.entries(declared.attrs).filter(([key]) => key !== "name").map(([key, value]) => [key, resolveConstant(value)])),
-      effective,
-      resolutionTrace: trace,
-      consumers: [...consumers],
-    };
+    for (const style of inspected) style.consumers = [...(consumers.get(style.name) ?? [])];
+    return inspected;
   }
 
   private stringFileFor(operation: TextOperation, files: Record<string, string>): string {
@@ -418,7 +469,7 @@ export class TextWorkspace {
         operations: request.operations.length,
         files: transaction.files.length,
         includesValidation: request.validate ?? true,
-        includesDiff: true,
+        includesDiff: request.includePreview ?? true,
       },
     };
   }

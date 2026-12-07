@@ -13,7 +13,15 @@ import { registerTerrainSurfaceTools } from "../modules/terrain/surface/tools.js
 async function fixture(t: test.TestContext) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-terrain-surface-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.cp("src/tests/fixtures/terrain-surface", root, { recursive: true });
+  const { hmap, mask, painted, terrainXml } = await import(
+    new URL("../../tests/terrain-surface/fixtures.mjs", import.meta.url).href
+  );
+  await Promise.all([
+    fs.writeFile(path.join(root, "t3HeightMap"), hmap()),
+    fs.writeFile(path.join(root, "t3Terrain.xml"), terrainXml()),
+    fs.writeFile(path.join(root, "t3TextureMasks"), mask()),
+    fs.writeFile(path.join(root, "PaintedPathingLayer"), painted()),
+  ]);
   const workspace = new Workspace(root);
   return { root, workspace, surface: new TerrainSurfaceWorkspace(workspace) };
 }
@@ -111,4 +119,36 @@ test("Terrain surface catalog inspection preserves tokens and sparse fields with
   await fs.writeFile(path.join(root, "GameData/WaterData.xml"), `<Catalog><CWater id="Huge"><Future value="${"x".repeat(40000)}"/></CWater></Catalog>`);
   const huge = await call("catalog.inspect", { file: "GameData/WaterData.xml" });
   assert.equal(huge.isError, true); assert.equal(huge.body.error, "OUTPUT_BUDGET");
+});
+
+test("mixed surface probes share one checked read and retain individual sample values", async t => {
+  const { workspace } = await fixture(t);
+  const call = tools(workspace);
+  const coordinate = { x: 0, y: 0 };
+  const expected = await Promise.all([
+    call("height.sample", coordinate),
+    call("texture.sample", coordinate),
+    call("paint.sample", { ...coordinate, layer: "pathing" }),
+  ]);
+  let heightReads = 0;
+  const read = workspace.binary.read.bind(workspace.binary);
+  workspace.binary.read = async (file, includeDraft) => {
+    if (file === "t3HeightMap") heightReads++;
+    return read(file, includeDraft);
+  };
+  const batch = await call("sample", {
+    samples: [
+      { kind: "height", ...coordinate },
+      { kind: "texture", ...coordinate },
+      { kind: "paint", layer: "pathing", ...coordinate },
+    ],
+  });
+  assert.equal(batch.isError, false);
+  assert.equal(heightReads, 2, "one read and one revision check");
+  assert.deepEqual(batch.body.result.data, [
+    { ...expected[0].body.result.data, kind: "height" },
+    { ...expected[1].body.result.data, kind: "texture" },
+    { ...expected[2].body.result.data, kind: "paint", layer: "pathing" },
+  ]);
+  assert.equal(batch.body.result.revision, expected[0].body.result.revision);
 });

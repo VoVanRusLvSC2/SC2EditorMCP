@@ -144,7 +144,7 @@ export function coalesceAuthoringSteps(
         return;
       tail.push(step);
     }
-    if (mode === "save") {
+    if (mode === "save" && !(tool === "text.apply" && args.stage === false)) {
       const save = steps[index + 1 + tail.length];
       const expectedTool =
         apply === "settings.apply"
@@ -157,7 +157,7 @@ export function coalesceAuthoringSteps(
         if (Object.keys(save.args).some((k) => k !== "file")) return;
         const files =
           tool === "text.apply"
-            ? Object.values(args.stringFiles ?? {})
+            ? [args.styleFile, ...Object.values(args.stringFiles ?? {})]
             : tool === "ui.apply"
               ? [args.file]
               : [args.objectFile];
@@ -179,14 +179,19 @@ export function coalesceAuthoringSteps(
     if (tail.some((step) => !tools.has(step.tool))) return;
     // Lifecycle placeholders keep their original structure and are validated
     // when resolved by the normal batch executor.
-    let normalized: Args;
-    try {
-      normalized = tools.get(tool)!.schema.parse({ ...args, [array]: values }) as Args;
-    } catch {
-      return;
+    let base = args;
+    if (tool !== first.tool) {
+      try {
+        const { [array]: _values, ...normalized } = tools.get(tool)!.schema.parse({
+          ...args,
+          [array]: values,
+        }) as Args;
+        void _values;
+        base = normalized;
+      } catch {
+        return;
+      }
     }
-    const { [array]: _values, ...base } = normalized;
-    void _values;
     const saveKey = mode === "save" && !apply ? tail.at(-1)?.args : undefined;
     return {
       first,
@@ -218,6 +223,11 @@ export function coalesceAuthoringSteps(
       end += next.width;
       count++;
     }
+    if (count === 1) {
+      out.push(...steps.slice(index, end));
+      index = end;
+      continue;
+    }
     const args = { ...first.args, [first.array]: values };
     let compatible = true;
     try {
@@ -225,7 +235,7 @@ export function coalesceAuthoringSteps(
     } catch {
       compatible = false;
     }
-    if (count === 1 || !compatible) out.push(...steps.slice(index, end));
+    if (!compatible) out.push(...steps.slice(index, end));
     else out.push({ id: first.first.id, tool: first.tool, args }, ...first.tail);
     index = end;
   }

@@ -152,6 +152,23 @@ for each small edit. Use Data timing stages to diagnose slow calls; keep parent
 and nested durations separate. Discovery parameters are `text` and `domains`;
 unknown query/context parameters reject instead of dropping filters.
 
+Use one scoped call for each of these operations.
+
+- **GUI triggers.** Use `trigger.author` with an inline typed request or a JSON
+  plan file. An ordered array can define variables and triggers together. In
+  `modkit.author`, use `gui author file=TriggersPlan.json`. Both default to
+  planning and accept an explicit stage or save mode. The live importer uses
+  one private staged build and verifies the graph by re-exporting the library.
+- **Data.** Use `data.peek` for identities. Request fields and inheritance
+  only where needed. Use `data.context` for the wider dependency and reference view.
+- **Text styles.** Use `text.context` with `response=compact` for discovery and
+  `text.inspect_styles` for inherited values on multiple styles in the same file.
+  Request consumer scans when checking use sites. Put compatible `text style`
+  lines in one authoring request to share validation and save.
+- **Terrain surface.** Use `terrain.surface.sample` for up to 32 probes against
+  one revision. Supply each sample in its native coordinate domain. Raw
+  pathing paint and texture weights retain their original evidence and units.
+
 For common Data work request `modkit.author_help` with `section=data` once. Prefer
 `data unit` (derived Unit plus independent main Actor) and `data spell`
 (damage/pulse/line/ring/burn/projectile with effects, presentation, optional command card and

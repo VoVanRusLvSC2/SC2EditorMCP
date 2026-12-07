@@ -17,6 +17,10 @@ import { applyLayoutOperations } from "./layoutOperations.js";
 import { SchemaRegistry } from "../schema/schemaRegistry.js";
 import type { ApplyTransactionResult, LayoutOperation, MutationResult, ValidationReport } from "./types.js";
 
+const layoutSource = /\.(?:SC2Layout|StormLayout)$/i;
+const styleSource = /\.SC2Style$/i;
+const stringSource = /(?:GameStrings|ObjectStrings|TriggerStrings|EditorStrings)\.txt$/i;
+
 function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
@@ -43,6 +47,7 @@ async function readOptional(file: string): Promise<{ exists: boolean; text: stri
 export interface RawTransactionOptions {
   dryRun?: boolean; stage?: boolean; backup?: boolean; expectedSha256?: Record<string, string>; summary?: string;
   backupSuffix?: string; requireMissing?: boolean | string[]; requireExisting?: boolean; accept?: () => boolean;
+  includePreview?: boolean;
 }
 interface DirectoryRead {directory:string;entries:string[];accept:(entry:import('node:fs').Dirent)=>boolean}
 interface TextDraftState {
@@ -274,20 +279,30 @@ export class Workspace {
   }
 
   async listLayoutFiles(): Promise<string[]> {
-    return this.listMatchingFiles(/\.(SC2Layout|StormLayout)$/i);
+    return this.listMatchingFiles(layoutSource);
   }
 
   async listStyleFiles(): Promise<string[]> {
-    return this.listMatchingFiles(/\.SC2Style$/i);
+    return this.listMatchingFiles(styleSource);
   }
 
   async listStringFiles(): Promise<string[]> {
-    return this.listMatchingFiles(/(?:GameStrings|ObjectStrings|TriggerStrings|EditorStrings)\.txt$/i);
+    return this.listMatchingFiles(stringSource);
   }
 
   async listFiles(): Promise<{ layouts: string[]; styles: string[] }> {
-    const [layouts, styles] = await Promise.all([this.listLayoutFiles(), this.listStyleFiles()]);
-    return { layouts, styles };
+    const files = await this.listMatchingFiles(new RegExp(layoutSource.source + "|" + styleSource.source, "i"));
+    return { layouts: files.filter(file => layoutSource.test(file)), styles: files.filter(file => styleSource.test(file)) };
+  }
+
+  async listTextFiles(includeLayouts = false): Promise<{ layouts: string[]; styles: string[]; strings: string[] }> {
+    const patterns = includeLayouts ? [layoutSource, styleSource, stringSource] : [styleSource, stringSource];
+    const files = await this.listMatchingFiles(new RegExp(patterns.map(pattern => pattern.source).join("|"), "i"));
+    return {
+      layouts: includeLayouts ? files.filter(file => layoutSource.test(file)) : [],
+      styles: files.filter(file => styleSource.test(file)),
+      strings: files.filter(file => stringSource.test(file)),
+    };
   }
 
   async read(file: string, includeDraft = true): Promise<{ absolute: string; text: string; doc: LayoutDocument }> {
@@ -435,7 +450,11 @@ export class Workspace {
         changed: changed.includes(key), beforeSha256: sha256(decodeUtf8(disk.get(key)!.bytes, key)), afterSha256: sha256(next.get(key)!), file: key, dryRun,
         staged: !dryRun && accepted && stage && changed.length > 0,
         saved: !dryRun && accepted && !stage && changed.includes(key),
-        summary: options.summary ?? `Apply atomic raw transaction to ${keys.length} file(s)`, preview: !disk.get(key)!.exists&&(requireMissing.has(key)||this.draftCreates.has(key))&&next.get(key)===""?"Create empty file":shortPreview(current.get(key)!, next.get(key)!),
+        summary: options.summary ?? `Apply atomic raw transaction to ${keys.length} file(s)`,
+        preview: options.includePreview === false ? undefined :
+          !disk.get(key)!.exists && (requireMissing.has(key) || this.draftCreates.has(key)) && next.get(key) === ""
+            ? "Create empty file"
+            : shortPreview(current.get(key)!, next.get(key)!),
       })), efficiency: { toolCalls: 1, files: keys.length } };
     });
   }

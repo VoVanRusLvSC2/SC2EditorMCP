@@ -15,13 +15,14 @@ test("localized and cutscene edits compile to their complete save groups", () =>
     '[{"op":"bookmark.add","name":"Briefing"}]', 'TIMELINE', 'cutscene register',
   ].join('\n');
   const steps = compileAuthorScript(script, 'save');
-  assert.deepEqual(steps.map(step => step.tool), ['text.apply', 'modkit.save', 'cutscene.apply', 'cutscene.save', 'cutscene.register_document', 'modkit.save']);
+  assert.deepEqual(steps.map(step => step.tool), ['text.apply', 'cutscene.apply', 'cutscene.save', 'cutscene.register_document', 'modkit.save']);
   assert.deepEqual(steps[0].args.stringFiles, {
     enUS: 'enUS.SC2Data/LocalizedData/GameStrings.txt', deDE: 'deDE.SC2Data/LocalizedData/GameStrings.txt',
   });
-  assert.deepEqual(steps[2].args.operations, [{op:'bookmark.add', name:'Briefing'}]);
-  assert.equal(steps[3].args.file, file);
-  assert.equal(steps[5].args.file, 'ComponentList.SC2Components');
+  assert.equal(steps[0].args.stage, false);
+  assert.deepEqual(steps[1].args.operations, [{op:'bookmark.add', name:'Briefing'}]);
+  assert.equal(steps[2].args.file, file);
+  assert.equal(steps[4].args.file, 'ComponentList.SC2Components');
   assert.throws(() => compileAuthorScript(script, 'save', undefined, undefined, {textLocale:'enUS'}), /AUTHOR_TEXT_LOCALE_SCOPE_MISMATCH/);
 });
 

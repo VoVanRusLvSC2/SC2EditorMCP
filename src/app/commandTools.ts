@@ -62,23 +62,57 @@ export function registerCommandTools(
     "modkit.author_help",
     {
       description:
-        "Compact authoring syntax. section=data gives unit/spell recipes; section=live gives the current-map workflow and its safeguards. Omitted section retains the complete guide.",
-      inputSchema: z.object({ section: z.enum(["data", "live", "all"]).optional() }).strict(),
+        "Compact authoring syntax. Use section=data, gui, text, surface or live for targeted help. Omitted section returns the complete guide.",
+      inputSchema: z
+        .object({ section: z.enum(["data", "gui", "text", "surface", "live", "all"]).optional() })
+        .strict(),
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     },
-    async ({ section }) =>
-      textResult(
-        section === "live"
-          ? authoringGuide.liveQuickStart
-          : section === "data"
-            ? {
-                format: authoringGuide.format,
-                modes: authoringGuide.modes,
-                ...authoringGuide.dataQuickStart,
-                examples: authoringGuide.examples.filter((e) => /^data (unit |spell )/.test(e)),
-              }
-            : authoringGuide,
-      ),
+    async ({ section }) => {
+      switch (section) {
+        case "gui":
+          return textResult({
+            command: "gui author file=TriggersPlan.json",
+            direct: "trigger.author accepts request or file and mode=plan|stage|save",
+            usage:
+              "Use one ordered request array for related changes. Native compilation remains separate.",
+          });
+        case "text":
+          return textResult({
+            command: "text style file=Base.SC2Data/UI/Custom.SC2Style id=MissionTitle height=24",
+            lookup: "text.context response=compact with the known styleFile",
+            inspect:
+              "text.inspect_styles reads up to 20 styles and skips consumer scans by default",
+            usage: "Put styles from the same file together to share validation and save.",
+          });
+        case "surface":
+          return textResult({
+            tool: "terrain.surface.sample",
+            args: {
+              samples: [
+                { kind: "height", x: 10, y: 12 },
+                { kind: "texture", x: 20, y: 24 },
+              ],
+            },
+            select: ["engineValidated", "result"],
+            usage:
+              "Send up to 32 probes per directory. Height vertices and MASK pixels have different coordinate domains.",
+          });
+        case "live":
+          return textResult(authoringGuide.liveQuickStart);
+        case "data":
+          return textResult({
+            format: authoringGuide.format,
+            modes: authoringGuide.modes,
+            ...authoringGuide.dataQuickStart,
+            examples: authoringGuide.examples.filter((example) =>
+              /^data (unit |spell )/.test(example),
+            ),
+          });
+        default:
+          return textResult(authoringGuide);
+      }
+    },
   );
   server.registerTool(
     "modkit.author",

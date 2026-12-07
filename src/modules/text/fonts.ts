@@ -31,6 +31,11 @@ export class FontAssetIndex {
   constructor(private readonly root: string, private readonly observedPaths: string[] = []) {}
 
   async search(query?: string, limit = 50): Promise<FontAsset[]> {
+    return (await this.searchMany([query ?? ""], limit))[0];
+  }
+
+  async searchMany(queries: string[], limit = 50): Promise<FontAsset[][]> {
+    if (!queries.length) return [];
     const files: FontAsset[] = [];
     await walk(this.root, files);
     for (const nativePath of this.observedPaths) {
@@ -45,7 +50,11 @@ export class FontAssetIndex {
         confidence: "OBSERVED_REFERENCE",
       });
     }
-    const needle = query?.toLowerCase();
-    return files.filter((entry) => !needle || entry.name.toLowerCase().includes(needle) || entry.path.toLowerCase().includes(needle)).slice(0, limit);
+    const index = files.map(asset => ({ asset, name: asset.name.toLowerCase(), path: asset.path.toLowerCase() }));
+    return queries.map(query => {
+      const needle = query.toLowerCase();
+      return index.filter(entry => entry.name.includes(needle) || entry.path.includes(needle))
+        .slice(0, limit).map(entry => entry.asset);
+    });
   }
 }

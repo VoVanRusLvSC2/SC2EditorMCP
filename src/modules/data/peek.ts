@@ -1,4 +1,88 @@
-import type {DataWorkspace} from './workspace.js';
-export function compactDataContext(context:Awaited<ReturnType<DataWorkspace['context']>>,includeFields:boolean):Record<string,unknown>{
- const brief=(value:string|undefined)=>value?.slice(0,512),truncated=(value:string|undefined)=>!!value&&value.length>512;const declared=(fields:Awaited<ReturnType<DataWorkspace['context']>>['objects'][number]['fields']):Array<[string,unknown]>=>fields.flatMap(f=>[[f.path,{value:brief(f.value),link:brief(f.link),...(truncated(f.value)?{valueTruncated:true}:{}),...(truncated(f.link)?{linkTruncated:true}:{}),removed:f.attrs.removed,reset:f.attrs.reset}] as [string,unknown],...declared(f.children)]);return {objects:context.objects.map(o=>{const entries=includeFields?Object.entries(o.effective?.fields??{}):[];return {id:o.id,ctype:o.ctype,domain:o.domain,parent:o.parent,file:o.file,layer:o.layer,engineActive:o.engineActive,...(includeFields?{declaredFields:Object.fromEntries(declared(o.fields??[]).slice(0,48)),declaredFieldsTruncated:declared(o.fields??[]).length>48,fields:Object.fromEntries(entries.slice(0,48).map(([name,v])=>[name,{value:brief(v.value),link:brief(v.link),...(truncated(v.value)?{valueTruncated:true}:{}),...(truncated(v.link)?{linkTruncated:true}:{}),declaredBy:v.declaredBy,file:v.file,status:v.status,reason:v.reason}])),fieldsTruncated:entries.length>48||o.effective?.fieldPagination.truncated===true,unresolvedParents:o.effective?.unresolvedParents,issues:o.effective?.issues}:{} )};}),pagination:context.pagination,coverage:'PARTIAL',scope:'Loaded XML declarations and available parents; no engine equivalence claim',coverageIssues:context.coverageIssues?.slice(0,8),coverageIssueCount:context.coveragePagination?.total??context.coverageIssues?.length??0,coverageIssuesTruncated:(context.coveragePagination?.total??context.coverageIssues?.length??0)>8};
+import type { DataWorkspace } from "./workspace.js";
+
+type DataContext = Awaited<ReturnType<DataWorkspace["context"]>>;
+type PeekContext = Pick<DataContext, "objects" | "pagination" | "coverageIssues"> & {
+  coveragePagination?: { total: number };
+};
+type Field = DataContext["objects"][number]["fields"][number];
+const fieldLimit = 48;
+const issueLimit = 8;
+
+function compactValue(value?: string, link?: string) {
+  return {
+    value: value?.slice(0, 512),
+    link: link?.slice(0, 512),
+    ...(value && value.length > 512 ? { valueTruncated: true } : {}),
+    ...(link && link.length > 512 ? { linkTruncated: true } : {}),
+  };
+}
+
+function compactDeclaredFields(fields: Field[]) {
+  const pending = [...fields].reverse();
+  const entries: Array<[string, unknown]> = [];
+  while (pending.length && entries.length < fieldLimit) {
+    const field = pending.pop()!;
+    entries.push([
+      field.path,
+      {
+        ...compactValue(field.value, field.link),
+        removed: field.attrs.removed,
+        reset: field.attrs.reset,
+      },
+    ]);
+    for (let i = field.children.length - 1; i >= 0; i--) pending.push(field.children[i]);
+  }
+  return {
+    declaredFields: Object.fromEntries(entries),
+    declaredFieldsTruncated: pending.length > 0,
+  };
+}
+
+export function compactDataContext(
+  context: PeekContext,
+  includeFields: boolean,
+): Record<string, unknown> {
+  const issueCount = context.coveragePagination?.total ?? context.coverageIssues?.length ?? 0;
+  return {
+    objects: context.objects.map((object) => {
+      const identity = {
+        id: object.id,
+        ctype: object.ctype,
+        domain: object.domain,
+        parent: object.parent,
+        file: object.file,
+        layer: object.layer,
+        engineActive: object.engineActive,
+      };
+      if (!includeFields) return identity;
+      const effective = object.effective;
+      const fields = Object.entries(effective?.fields ?? {});
+      return {
+        ...identity,
+        ...compactDeclaredFields(object.fields ?? []),
+        fields: Object.fromEntries(
+          fields.slice(0, fieldLimit).map(([name, field]) => [
+            name,
+            {
+              ...compactValue(field.value, field.link),
+              declaredBy: field.declaredBy,
+              file: field.file,
+              status: field.status,
+              reason: field.reason,
+            },
+          ]),
+        ),
+        fieldsTruncated:
+          fields.length > fieldLimit || effective?.fieldPagination.truncated === true,
+        unresolvedParents: effective?.unresolvedParents,
+        issues: effective?.issues,
+      };
+    }),
+    pagination: context.pagination,
+    coverage: "PARTIAL",
+    scope: "Loaded XML declarations and available parents; no engine equivalence claim",
+    coverageIssues: context.coverageIssues?.slice(0, issueLimit),
+    coverageIssueCount: issueCount,
+    coverageIssuesTruncated: issueCount > issueLimit,
+  };
 }

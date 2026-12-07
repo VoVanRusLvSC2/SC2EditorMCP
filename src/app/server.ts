@@ -44,19 +44,28 @@ async function createTriggerLibraryRuntime(project: Project, root: string): Prom
     data.addDependencyRoot(dependency, project.data.nativePackageProfile(dependency));
   const trigger = new TriggerWorkspace(workspace, undefined, data, project.casc);
   const selection = resolveModuleSelection({ SC2_MCP_PROFILE: "focused-script" });
-  const server = createToolServer(new McpServer({ name: "live-trigger-library", version: "1" }), root, selection, false);
+  const server = createToolServer(
+    new McpServer({ name: "live-trigger-library", version: "1" }),
+    root,
+    selection,
+    false,
+  );
   registerTriggerTools(server, trigger);
   const { batchTools } = projectToolRegistry(server);
   return {
     workspace,
-    bindTriggerCatalog: context => { trigger.guiCatalogContext = context; },
+    bindTriggerCatalog: (context) => {
+      trigger.guiCatalogContext = context;
+    },
     call: async (name, args, context) => {
       const tool = batchTools.get(name);
-      if (!tool || !["trigger.plan", "trigger.plan_file", "trigger.apply", "trigger.save"].includes(name))
+      if (!tool || name !== "trigger.author")
         throw Error("LIVE_AUTHORING_TOOL_UNAVAILABLE: " + name);
       return tool.invoke(tool.schema.parse(args), context ?? {});
     },
-    export: async () => { throw Error("LIVE_TRIGGER_LIBRARY_MAP_EXPORT_UNSUPPORTED"); },
+    export: async () => {
+      throw Error("LIVE_TRIGGER_LIBRARY_MAP_EXPORT_UNSUPPORTED");
+    },
     close: () => server.close(),
   };
 }
@@ -413,6 +422,7 @@ export function createProjectServer(project: Project) {
                       tools: [
                         "trigger.describe_function",
                         "trigger.plan",
+                        "trigger.author",
                         "trigger.validate",
                         "trigger.apply",
                       ],

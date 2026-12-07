@@ -242,6 +242,12 @@ export class TriggerLibraries {
       JSON.stringify({ version: 3, base: registryDigest(base), build, guards }),
     );
     if (this.cached?.revision === revision) return { ...this.cached, cacheHit: true };
+    // The pinned base registry already contains all definitions for this view.
+    if (!sources.length) {
+      const libraries = [...new Set((base.definitions ?? base.functions).map((definition) => definition.library))];
+      this.cached = { registry: base, revision, sources: guards, libraries, cacheHit: false, build };
+      return this.cached;
+    }
     const cacheRoot = this.casc
         ? path.join(this.casc.cacheRoot, build ?? "reference-only", "trigger-index-v3")
         : path.join(this.workspace.root, ".sc2mcp-trigger-cache"),
@@ -263,44 +269,42 @@ export class TriggerLibraries {
     }
     const cacheHit = !!parsed;
     if (!parsed) {
-      if (sources.length) {
-        const extra = indexTriggerSources(sources),
-          existing = new Map(
-            (base.definitions ?? base.functions).map((f) => [f.library + ":" + f.id, f]),
-          );
-        for (const f of extra.definitions ?? []) {
-          const key = f.library + ":" + f.id;
-          if (
-            existing.has(key) &&
-            JSON.stringify({ ...existing.get(key), xml: undefined }) !==
-              JSON.stringify({ ...f, xml: undefined })
-          )
-            throw new Error("GUI_LIBRARY_PROFILE_CONFLICT: " + key);
-          existing.set(key, f);
-        }
-        const combine = (field: keyof NonNullable<Registry["typeDefinitions"]>): any[] => [
-          ...(base.typeDefinitions?.[field] ?? []),
-          ...(extra.typeDefinitions?.[field] ?? []),
-        ];
-        parsed = {
-          ...base,
-          definitions: [...existing.values()],
-          typeDefinitions: {
-            presets: combine("presets"),
-            presetValues: combine("presetValues"),
-            structures: combine("structures"),
-            variables: combine("variables"),
-          },
-          externalVariables: [
-            ...new Map(
-              [...(base.externalVariables ?? []), ...(extra.externalVariables ?? [])].map((v) => [
-                v.library + ":" + v.id,
-                v,
-              ]),
-            ).values(),
-          ],
-        };
-      } else parsed = base;
+      const extra = indexTriggerSources(sources),
+        existing = new Map(
+          (base.definitions ?? base.functions).map((f) => [f.library + ":" + f.id, f]),
+        );
+      for (const f of extra.definitions ?? []) {
+        const key = f.library + ":" + f.id;
+        if (
+          existing.has(key) &&
+          JSON.stringify({ ...existing.get(key), xml: undefined }) !==
+            JSON.stringify({ ...f, xml: undefined })
+        )
+          throw new Error("GUI_LIBRARY_PROFILE_CONFLICT: " + key);
+        existing.set(key, f);
+      }
+      const combine = (field: keyof NonNullable<Registry["typeDefinitions"]>): any[] => [
+        ...(base.typeDefinitions?.[field] ?? []),
+        ...(extra.typeDefinitions?.[field] ?? []),
+      ];
+      parsed = {
+        ...base,
+        definitions: [...existing.values()],
+        typeDefinitions: {
+          presets: combine("presets"),
+          presetValues: combine("presetValues"),
+          structures: combine("structures"),
+          variables: combine("variables"),
+        },
+        externalVariables: [
+          ...new Map(
+            [...(base.externalVariables ?? []), ...(extra.externalVariables ?? [])].map((v) => [
+              v.library + ":" + v.id,
+              v,
+            ]),
+          ).values(),
+        ],
+      };
       await fs.mkdir(cacheRoot, { recursive: true });
       await fs.writeFile(
         cacheFile,

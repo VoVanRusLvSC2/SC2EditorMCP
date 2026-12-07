@@ -5,6 +5,11 @@ import type { TerrainToolContext } from '../tools.js';
 import { SurfaceSnapshot, planCellEdit, planSummary, type CellEdit } from './core/index.js';
 const scope = { directory: z.string().max(512).default('') };
 const coordinate = { x: z.number().int().min(0), y: z.number().int().min(0) };
+const sample = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('height'), ...coordinate }).strict(),
+    z.object({ kind: z.literal('texture'), ...coordinate }).strict(),
+    z.object({ kind: z.literal('paint'), ...coordinate, layer: z.enum(['pathing', 'creep']) }).strict(),
+]);
 const edit = z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('height-raw'), ...coordinate, channel: z.enum(['heightBase', 'heightAdjustments']), value: z.number().int().min(0).max(65535) }).strict(),
     z.object({ kind: z.literal('texture-weight'), ...coordinate, layer: z.number().int().min(0).max(7), value: z.number().int().min(0).max(15) }).strict(),
@@ -31,8 +36,20 @@ export function registerTerrainSurfaceTools(server: McpServer, context: TerrainT
     server.registerTool('terrain.surface.overview', { description: 'Compact whole-surface component overview. Unknowns and missing schemas remain explicit. Character budget is NOT a token measurement.', inputSchema: z.object({ ...scope, maxChars: z.number().int().min(128).max(12000).default(6000) }).strict(), annotations }, a => run(a.directory, s => s.context(a.maxChars)));
     server.registerTool('terrain.surface.components', { description: 'Paginated component inventory with raw sizes and profile/evidence status.', inputSchema: z.object({ ...scope, offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(50).default(20) }).strict(), annotations }, a => run(a.directory, s => { const names = s.names(); return { total: names.length, items: names.slice(a.offset, a.offset + a.limit).map(n => s.inspect(n)), nextOffset: a.offset + a.limit < names.length ? a.offset + a.limit : null }; }));
     server.registerTool('terrain.surface.component.inspect', { description: 'Inspect one component, optionally one bounded array page. Never interprets raw paint as final passability.', inputSchema: z.object({ ...scope, component: z.string().min(1).max(1024), section: z.enum(['cliffCells', 'ramps', 'cliffSets', 'textures', 'textureSets', 'blockTextureSets', 'cliffDoodads', 'zones', 'bodies', 'entries', 'doodads', 'textureNames', 'indices']).optional(), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(20).default(5) }).strict(), annotations }, a => run(a.directory, s => { const summary = s.inspect(a.component); if (!a.section)
-        return summary; const m = s.model(a.component) as Record<string, unknown> | undefined, rows = m?.[a.section]; if (!Array.isArray(rows))
-        return { summary, sectionUnavailable: true }; return { summary, section: a.section, total: rows.length, rows: rows.slice(a.offset, a.offset + a.limit), nextOffset: a.offset + a.limit < rows.length ? a.offset + a.limit : null }; }));
+        return summary; const page = s.page(a.component, a.section, a.offset, a.limit);
+        return page ? { summary, section: a.section, ...page } : { summary, sectionUnavailable: true };
+    }));
+    server.registerTool('terrain.surface.sample', {
+        description: 'Read up to 32 mixed height vertices, texture MASK pixels or raw paint cells in one checked surface snapshot. Coordinates keep their respective domains; paint is not final passability.',
+        inputSchema: z.object({ ...scope, samples: z.array(sample).min(1).max(32) }).strict(),
+        annotations,
+    }, args => run(args.directory, snapshot => args.samples.map(point => {
+        if (point.kind === 'height') return { kind: point.kind, ...snapshot.sampleHeight(point.x, point.y) };
+        if (point.kind === 'texture') return { kind: point.kind, ...snapshot.sampleMask(point.x, point.y) };
+        return { kind: point.kind, layer: point.layer, ...snapshot.samplePaint(
+            point.layer === 'pathing' ? 'paintedpathinglayer' : 'paintedcreeplayer', point.x, point.y,
+        ) };
+    })));
     server.registerTool('terrain.surface.height.sample', { description: 'Sample raw HMAP vertex channels and world-height candidates; reports non-unit scale formula conflicts.', inputSchema: z.object({ ...scope, ...coordinate }).strict(), annotations }, a => run(a.directory, s => s.sampleHeight(a.x, a.y)));
     server.registerTool('terrain.surface.texture.sample', { description: 'Eight raw 4-bit weights at a MASK pixel, not world-space coordinates. Does not infer a rendered material.', inputSchema: z.object({ ...scope, ...coordinate }).strict(), annotations }, a => run(a.directory, s => s.sampleMask(a.x, a.y)));
     server.registerTool('terrain.surface.paint.sample', { description: 'Read two physical paint bytes. No lookup table / passability claim.', inputSchema: z.object({ ...scope, ...coordinate, layer: z.enum(['pathing', 'creep']) }).strict(), annotations }, a => run(a.directory, s => s.samplePaint(a.layer === 'pathing' ? 'paintedpathinglayer' : 'paintedcreeplayer', a.x, a.y)));

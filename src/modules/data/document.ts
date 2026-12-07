@@ -485,10 +485,10 @@ export class DataDocument {
 
   private tokens(entry: XmlNode): Record<string,string> {return this.tokenMetadata(entry).values;}
 
-  objects(includeRaw = false): DataObject[] {
-    return this.entries().map((node) => {const metadata=this.tokenMetadata(node);return {
+  objects(includeRaw = false, includeFields = true): DataObject[] {
+    return this.entries().map((node) => {const metadata=includeFields ? this.tokenMetadata(node) : { values: {}, types: {} };return {
       objectIdentity:{domain:dataDomainFromType(node.tag),id:node.attrs.id},declarationKey:{file:this.sourceFile,start:node.start},tokens:metadata.values,tokenTypes:metadata.types, ctype: node.tag, domain: dataDomainFromType(node.tag), id: node.attrs.id, parent: node.attrs.parent,
-      isDefault: node.attrs.default === "1", attrs: { ...node.attrs }, fields: this.children(node).map((child) => this.toField(child, [], includeRaw)),
+      isDefault: node.attrs.default === "1", attrs: { ...node.attrs }, fields: includeFields ? this.children(node).map((child) => this.toField(child, [], includeRaw)) : [],
       sourcePath: this.sourceFile, rawSource: includeRaw ? this.source.slice(node.start, node.end) : undefined,
     };});
   }

@@ -12,6 +12,8 @@ import { TextWorkspace } from "../modules/text/workspace.js";
 import { TextSchemaRegistry } from "../modules/text/schemaRegistry.js";
 import { StringTableDocument } from "../modules/text/stringTable.js";
 import { registerTextTools } from "../modules/text/tools.js";
+import { TriggerWorkspace } from "../modules/trigger/workspace.js";
+import { registerTriggerTools } from "../modules/trigger/tools.js";
 import { registerSettingsTools } from "../modules/settings/tools.js";
 import { SettingsWorkspace } from "../modules/settings/workspace.js";
 import { PlayersDocument } from "../modules/settings/players.js";
@@ -36,7 +38,7 @@ function registry() {
   return { tools, calls, server };
 }
 
-test("many text commands use one guarded apply/save and a later invalid value leaves no earlier partial save", async (t) => {
+test("many text commands use one guarded write and a later invalid value leaves no earlier partial save", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "author-text-groups-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const workspace = new Workspace(root),
@@ -60,12 +62,12 @@ test("many text commands use one guarded apply/save and a later invalid value le
   });
   assert.deepEqual(
     [receipt.commands, receipt.expandedCalls, receipt.groupedCalls, receipt.avoidedCalls],
-    [200, 400, 2, 398],
+    [200, 200, 1, 199],
   );
   assert.deepEqual(receipt.validationTools, ["text.apply"]);
   assert.deepEqual(
     steps.map((s) => s.tool),
-    ["text.apply", "modkit.save"],
+    ["text.apply"],
   );
   assert.equal((steps[0].args.operations as any[]).length, 200);
   assert.equal((await runMcpBatch(steps, f.tools, {})).ok, true);
@@ -247,4 +249,74 @@ test("batched string sets match sequential bytes including duplicate keys, white
     batched.setMany(changes);
     assert.equal(batched.source, plain.source);
   }
+});
+
+test("a typed GUI plan saves trigger XML and its strings in one dispatch", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "author-gui-fast-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const workspace = new Workspace(root);
+  const f = registry();
+  const triggers = new TriggerWorkspace(workspace);
+  registerTriggerTools(f.server, triggers);
+  const original = "<TriggerData><Root/></TriggerData>";
+  await fs.writeFile(path.join(root, "Triggers"), original);
+  await fs.writeFile(path.join(root, "Mission.json"), JSON.stringify([
+    { create: { identifier: "Start" }, calls: [{ kind: "Event", function: "TriggerAddEventMapInit", args: {} }] },
+    { create: { identifier: "EndPhase" }, calls: [{ kind: "Event", function: "TriggerAddEventMapInit", args: {} }] },
+  ]));
+  const command = "gui author file=Mission.json";
+  const dryRun = compileAuthorScript(command, "plan", f.tools);
+  assert.equal((await runMcpBatch(dryRun, f.tools, {})).ok, true);
+  assert.equal(await fs.readFile(path.join(root, "Triggers"), "utf8"), original);
+  assert.deepEqual(workspace.draftFiles(), []);
+  const steps = compileAuthorScript(command, "save", f.tools);
+  assert.deepEqual(steps.map((s) => s.tool), ["trigger.author"]);
+  const saved = await runMcpBatch(steps, f.tools, {});
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  assert.deepEqual(f.calls.map(({ tool }) => tool), ["trigger.author", "trigger.author"]);
+  assert.deepEqual(workspace.draftFiles(), []);
+  assert.equal((await triggers.inspect()).total, 2);
+  const strings = await fs.readFile(path.join(root, "enUS.SC2Data/LocalizedData/TriggerStrings.txt"), "utf8");
+  assert.match(strings, /Trigger\/Name\/[^=]+=Start/);
+  assert.match(strings, /Trigger\/Name\/[^=]+=EndPhase/);
+  assert.equal((await triggers.validate()).valid, true);
+});
+
+test("style edits in one file share one atomic authoring call", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "author-style-fast-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const workspace = new Workspace(root);
+  const f = registry();
+  const text = new TextWorkspace(workspace, await TextSchemaRegistry.load());
+  registerTextTools(f.server, { workspace: text });
+  f.tools.set("modkit.save", {
+    schema: z.object({ file: z.string() }),
+    invoke: async (args) => workspace.save((args as { file: string }).file, { backup: false }),
+  });
+  await fs.writeFile(path.join(root, "Custom.SC2Style"), '<StyleFile><Style name="Title" height="20"/><Style name="Body" template="Title" height="15"/></StyleFile>');
+  const commands = ["text style file=Custom.SC2Style id=Title height=24", "text style file=Custom.SC2Style id=Body height=18"];
+  const steps = compileAuthorScript(commands.join("\n"), "save", f.tools);
+  assert.deepEqual(steps.map((step) => step.tool), ["text.apply"]);
+  const saved = await runMcpBatch(steps, f.tools, {});
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  const source = await fs.readFile(path.join(root, "Custom.SC2Style"), "utf8");
+  assert.match(source, /name="Title" height="24"/);
+  assert.match(source, /name="Body" template="Title" height="18"/);
+  const raw = workspace.readRaw.bind(workspace);
+  let reads = 0;
+  workspace.readRaw = async (file, includeDraft) => {
+    if (file === "Custom.SC2Style") reads++;
+    return raw(file, includeDraft);
+  };
+  const result = await runMcpBatch([{
+    id: "styles", tool: "text.inspect_styles", args: { file: "Custom.SC2Style", names: ["Title", "Body"], includeConsumers: true },
+  }], f.tools, {});
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.equal(reads, 1);
+  const receipt = result.steps[0].result as { consumersScanned: boolean; styles: Awaited<ReturnType<TextWorkspace["inspectStyles"]>> };
+  assert.equal(receipt.consumersScanned, true);
+  const both = receipt.styles;
+  assert.deepEqual(both[0].consumers, ["style:Body"]);
+  assert.deepEqual(both[1].resolutionTrace, ["Title", "Body"]);
+  assert.equal(both[1].effective.height.resolvedValue, "18");
 });

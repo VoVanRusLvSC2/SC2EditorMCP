@@ -97,7 +97,8 @@ export class StyleDocument {
   }
 
   getStyle(name: string): StyleDetails | undefined {
-    return this.listStyles().find((style) => style.name === name);
+    const node = this.styles().find(style => style.attrs.name === name);
+    return node && { name, attrs: { ...node.attrs }, source: this.sourceText.slice(node.start, node.end) };
   }
 
   listConstants(): StyleConstantDetails[] {
@@ -110,7 +111,9 @@ export class StyleDocument {
   }
 
   getConstant(name: string): StyleConstantDetails | undefined {
-    return this.listConstants().find((entry) => entry.name === name);
+    const node = this.children("Constant").find(entry => entry.attrs.name === name);
+    return node && { name, value: node.attrs.val ?? "", attrs: { ...node.attrs },
+      source: this.sourceText.slice(node.start, node.end) };
   }
 
   listFontGroups(): FontGroupDetails[] {

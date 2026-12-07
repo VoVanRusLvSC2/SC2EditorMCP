@@ -1086,8 +1086,9 @@ export class TriggerWorkspace {
     const source = this.workspace;
     class PlanningWorkspace extends Workspace {
       override async readRaw(file: string, includeDraft = true) {
-        const own = await super.readRaw(file, includeDraft);
-        return own.staged ? own : source.readRaw(file, includeDraft);
+        return includeDraft && this.hasDraft(file)
+          ? super.readRaw(file, includeDraft)
+          : source.readRaw(file, includeDraft);
       }
     }
     const virtual = new PlanningWorkspace(source.root),
@@ -1112,7 +1113,7 @@ export class TriggerWorkspace {
       regionsRevision ??= saved.regionsRevision;
       catalogRevision ??= saved.catalogRevision;
       needsCatalogs ||= !!saved.needsCatalogs;
-      await planner.applyPlan(step.planId, false, true);
+      await planner.applyPlan(step.planId, false, true, { includePreview: false });
       last = saved;
       steps.push(step);
     }
@@ -1444,35 +1445,32 @@ export class TriggerWorkspace {
           withGuiFunctions(schema, xml, scope),
           { triggerId: block.id, onText: (text) => texts.push(text) },
         );
-      xml = append(xml, container(graph(xml), block.library), rendered.elements);
+      const currentGraph = graph(xml);
+      const siblings = block.node.childIds.map(id => currentGraph.parsed.nodes[id]);
+      const inserts = new Map<number, string>();
       for (const kind of ["Event", "Condition", "Action"] as const) {
         const references = rendered.references
-          .filter((ref) => ref.kind === kind)
-          .map(
-            (ref) =>
-              `<${kind} Type="FunctionCall"${scope ? ` Library="${encode(scope)}"` : ""} Id="${ref.id}"/>`,
-          )
+          .filter(ref => ref.kind === kind)
+          .map(ref => `<${kind} Type="FunctionCall"${scope ? ` Library="${encode(scope)}"` : ""} Id="${ref.id}"/>`)
           .join("");
         if (!references) continue;
-        const current = trigger(xml, target!),
-          parsed = graph(xml).parsed,
-          siblings = current.node.childIds.map((id) => parsed.nodes[id]);
-        const insertion =
-          siblings.filter((n) => n.tag === kind).at(-1)?.end ??
+        const offset = siblings.filter(node => node.tag === kind).at(-1)?.end ??
           (kind === "Event"
-            ? siblings.find((n) => ["Condition", "Action"].includes(n.tag))?.start
+            ? siblings.find(node => node.tag === "Condition" || node.tag === "Action")?.start
             : kind === "Condition"
-              ? siblings.find((n) => n.tag === "Action")?.start
+              ? siblings.find(node => node.tag === "Action")?.start
               : undefined) ??
-          current.node.endTagStart;
-        if (current.node.selfClosing)
-          xml =
-            xml.slice(0, current.offset) +
-            current.xml.replace(/\/\s*>$/, ">") +
-            references +
-            "</Element>" +
-            xml.slice(current.node.end);
-        else xml = xml.slice(0, insertion) + references + xml.slice(insertion);
+          block.node.endTagStart;
+        inserts.set(offset, (inserts.get(offset) ?? "") + references);
+      }
+      xml = append(xml, container(currentGraph, block.library), rendered.elements);
+      if (inserts.size && block.node.selfClosing) {
+        xml = xml.slice(0, block.offset) +
+          block.xml.replace(/\/\s*>$/, ">") + [...inserts.values()].join("") + "</Element>" +
+          xml.slice(block.node.end);
+      } else {
+        for (const [offset, references] of [...inserts].sort(([a], [b]) => b - a))
+          xml = xml.slice(0, offset) + references + xml.slice(offset);
       }
     }
     if (request.create?.folder) {
@@ -1610,7 +1608,12 @@ export class TriggerWorkspace {
       compiler: "NOT_EXECUTED",
     };
   }
-  async applyPlan(planId: string, dryRun = true, stage = true) {
+  async applyPlan(
+    planId: string,
+    dryRun = true,
+    stage = true,
+    options: { backup?: boolean; includePreview?: boolean } = {},
+  ) {
     const plan = this.plans.get(planId);
     if (!plan) throw new Error("GUI_PLAN_NOT_FOUND");
     if (
@@ -1649,7 +1652,7 @@ export class TriggerWorkspace {
         graph(plan.xml);
         return new Map([...files, ["Triggers", plan.xml], ...plan.strings]);
       },
-      { dryRun, stage, summary: "Apply typed GUI authoring plan" },
+      { dryRun, stage, ...options, summary: "Apply typed GUI authoring plan" },
     );
   }
 

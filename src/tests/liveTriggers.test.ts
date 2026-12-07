@@ -113,37 +113,29 @@ async function fixture(t: { after(fn: () => Promise<unknown>): void }) {
       throw Error("unexpected native command " + op);
     },
   };
-  const factory: LiveRuntimeFactory = async (componentRoot) => ({
-    workspace: new Workspace(componentRoot),
-    call: async (tool, args) => {
-      if (tool === "trigger.plan") requests.push(args);
-      if (tool === "trigger.plan_file") {
-        requests.push(...JSON.parse(await fs.readFile(path.join(componentRoot, "requests.json"), "utf8")));
-      }
-      if (tool === "trigger.apply") {
-        await fs.writeFile(
-          path.join(componentRoot, "Triggers"),
-          '<TriggerData><Root><Item Type="Trigger" Id="00000001"/></Root><Element Type="Trigger" Id="00000001"><Identifier>Start</Identifier></Element></TriggerData>',
-        );
-        await fs.writeFile(
-          path.join(componentRoot, "enUS.SC2Data/LocalizedData/TriggerStrings.txt"),
-          "Trigger/Name/00000001=Start\n",
-        );
-      }
-      return {
-        content: [
-          {
-            type: "text",
-            text: JSON.stringify({ planId: "generated", saved: tool === "trigger.save" }),
-          },
-        ],
-      };
-    },
-    export: async () => {
-      throw Error("map export forbidden");
-    },
-    close: async () => {},
-  });
+  const factory: LiveRuntimeFactory = async (componentRoot) => {
+    const workspace = new Workspace(componentRoot);
+    return {
+      workspace,
+      call: async (tool, args) => {
+        assert.equal(tool, "trigger.author");
+        assert.equal(args.mode, "stage");
+        requests.push(...(Array.isArray(args.request) ? args.request : [args.request]));
+        const files = new Map([
+          ["Triggers", '<TriggerData><Root><Item Type="Trigger" Id="00000001"/></Root><Element Type="Trigger" Id="00000001"><Identifier>Start</Identifier></Element></TriggerData>'],
+          ["enUS.SC2Data/LocalizedData/TriggerStrings.txt", "Trigger/Name/00000001=Start\n"],
+        ]);
+        await workspace.applyRawTransaction([...files.keys()], () => files, { dryRun: false, stage: true });
+        return {
+          content: [{ type: "text", text: JSON.stringify({ planId: "generated", accepted: true }) }],
+        };
+      },
+      export: async () => {
+        throw Error("map export forbidden");
+      },
+      close: async () => {},
+    };
+  };
   const live = new LiveTriggers(new Workspace(root), () => factory, desktop);
   t.after(async () => {
     await live.close();

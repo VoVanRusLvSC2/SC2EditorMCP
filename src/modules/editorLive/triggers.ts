@@ -3018,49 +3018,40 @@ export class LiveTriggers {
         id,
         "Components",
       );
-    await fs.mkdir(path.join(root, "enUS.SC2Data/LocalizedData"), { recursive: true });
+    await fs.mkdir(root, { recursive: true });
     await fs.writeFile(path.join(root, "Triggers"), "<TriggerData><Root/></TriggerData>", {
       flag: "wx",
     });
+    const stringsFile = "enUS.SC2Data/LocalizedData/TriggerStrings.txt";
     const libraryRequests = requests.map((request) => ({
       ...request,
-      stringFiles: ["enUS.SC2Data/LocalizedData/TriggerStrings.txt"],
+      stringFiles: [stringsFile],
     }));
-    await fs.writeFile(path.join(root, "requests.json"), JSON.stringify(libraryRequests), { flag: "wx" });
-    // Generate a self-contained library in tool storage. The open map changes
-    // only when applyImpl submits that library through the original Editor.
+    // Stage the generated graph in the private workspace. The source and
+    // readback libraries are the disk evidence for the original Editor import.
     const runtime = await factory(root, "trigger-library");
     try {
       if (catalog) {
         if (!runtime.bindTriggerCatalog) throw Error("LIVE_TRIGGER_CATALOG_BINDING_UNAVAILABLE");
         runtime.bindTriggerCatalog(catalog.context);
       }
-      const plan = toolValue(libraryRequests.length === 1
-        ? await runtime.call("trigger.plan", libraryRequests[0])
-        : await runtime.call("trigger.plan_file", { file: "requests.json" }));
-      toolValue(await runtime.call("trigger.apply", { planId: plan.planId, dryRun: false }));
-      toolValue(await runtime.call("trigger.save", { backup: false }));
-      if (runtime.workspace.draftFiles().length || runtime.workspace.binary.draftFiles().length)
+      const generated = toolValue(await runtime.call("trigger.author", {
+        request: libraryRequests.length === 1 ? libraryRequests[0] : libraryRequests,
+        mode: "stage",
+      }));
+      if (generated.accepted !== true) throw Error("LIVE_TRIGGER_GENERATOR_FAILED");
+      const drafts = runtime.workspace.draftFiles();
+      if (!drafts.includes("Triggers") || runtime.workspace.binary.draftFiles().length)
         throw Error("LIVE_TRIGGER_INCOMPLETE_GROUP");
-      const manifest = await directoryManifest(root);
-      if (
-        manifest.some(
-          (f) =>
-            ![
-              "Triggers",
-              "requests.json",
-              "enUS.SC2Data/LocalizedData/TriggerStrings.txt",
-            ].includes(f.file),
-        )
-      )
+      if (drafts.some((file) => file !== "Triggers" && file !== stringsFile) ||
+          (await directoryManifest(root)).some((file) => file.file !== "Triggers"))
         throw Error("LIVE_TRIGGER_EXTRA_COMPONENT");
-      const xml = await fs.readFile(path.join(root, "Triggers"), "utf8");
-      const strings = await fs
-        .readFile(path.join(root, "enUS.SC2Data/LocalizedData/TriggerStrings.txt"), "utf8")
-        .catch((e) => {
-          if (e.code === "ENOENT") return "";
-          throw e;
-        });
+      const [graph, labels] = await Promise.all([
+        runtime.workspace.readRaw("Triggers"),
+        runtime.workspace.readRaw(stringsFile),
+      ]);
+      const xml = graph.text;
+      const strings = labels.text;
       const source = createTriggerLibrary(xml, strings, args.name);
       const file = path.join(path.dirname(root), "Prepared.SC2Lib");
       await fs.writeFile(file, source, { flag: "wx" });

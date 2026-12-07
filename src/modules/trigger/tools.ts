@@ -25,6 +25,29 @@ export function registerTriggerTools(server: McpServer, workspace: TriggerWorksp
   server.registerTool('trigger.plan',{description:'Plan a typed GUI trigger/category in the map root by default, or an existing library, and typed variables/events/conditions/actions plus explicit-target runtime Registration calls, with presets, records, constants, arrays/member access and reusable map-local definitions (Action, Condition, Event, Function), parameters and return values, without staging. Returns bounded nativeProfile risks before expensive original-Editor checks. Triggers is source of truth; use trigger.generate_runtime for its supported offline subset, or Editor regeneration for other nodes.',inputSchema:triggerPlanSchema},async a=>result(await workspace.plan(a)));
   server.registerTool('trigger.types',{description:'Page all GUI type codes and available map/dependency presets and record fields. Library indexes are cached by source hashes; no full dumps.',inputSchema:z.object({query:z.string().max(128).default(''),offset:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(100).default(30),library:z.string().max(128).default('')}).strict()},async a=>result(await workspace.types(a.query,a.offset,a.limit,a.library)));
   server.registerTool('trigger.validate',{description:'Validate XML/local references and report bounded nativeProfile generator risks separately: qualified types, literal-zero arrays and library reads of map globals. Static XML validity and no-known-risks do not establish native compilation.',inputSchema:z.object({}).strict()},async()=>result(await workspace.validate()));
+  server.registerTool('trigger.author', {
+    description: 'Plan, stage or save a typed GUI request or ordered batch in one call, inline or from a workspace JSON file. Uses the same source, catalog and localization guards as trigger.plan/apply. Plan is the default. Stage/save return file receipts without XML previews. Native compilation is separate.',
+    inputSchema: z.object({
+      request: z.union([triggerPlanSchema, z.array(triggerPlanSchema).min(1).max(100)]).optional(),
+      file: z.string().min(1).max(1024).optional(),
+      mode: z.enum(['plan', 'stage', 'save']).default('plan'),
+      backup: z.boolean().default(true),
+    }).strict().refine(({ request, file }) => (request === undefined) !== (file === undefined), 'Provide exactly one of request or file'),
+  }, async ({ request, file, mode, backup }) => {
+    const plan = file ? await workspace.planFile(file) :
+      Array.isArray(request) ? await workspace.planBatch(request) : await workspace.plan(request!);
+    if (mode === 'plan') return result(plan);
+    const transaction = await workspace.applyPlan(plan.planId, false, mode === 'stage', { backup, includePreview: false });
+    return result({
+      planId: plan.planId,
+      nativeProfile: 'nativeProfile' in plan ? plan.nativeProfile : undefined,
+      compiler: 'NOT_EXECUTED',
+      mode,
+      accepted: transaction.accepted,
+      transaction,
+      previewsOmitted: true,
+    });
+  });
   server.registerTool('trigger.apply',{description:'Apply stored immutable GUI plan through shared coordinator with source/schema guards. Defaults to dry-run.',inputSchema:z.object({planId:identifier,dryRun:z.boolean().default(true),stage:z.boolean().default(true)}).strict()},async a=>result(await workspace.applyPlan(a.planId,a.dryRun,a.stage)));
   server.registerTool('trigger.labels',{description:'List verified NativeLib97563 and project visual labels with localized names; read-only until Editor-saved assignment format is available.',inputSchema:z.object({query:z.string().max(128).default(''),offset:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(200).default(100)}).strict()},async a=>result(await workspace.labels(a.query,a.offset,a.limit)));
   server.registerTool('trigger.label_of',{description:'Read explicit Label on an exact Library/Type/Id element or inherited verified FunctionDef Label; does not assume None/default semantics.',inputSchema:z.object({library:z.string(),type:identifier,id:identifier}).strict()},async a=>result(await workspace.labelOf(a)));

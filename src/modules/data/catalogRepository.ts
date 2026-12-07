@@ -179,11 +179,13 @@ export class DataCatalogRepository {
       }
     }
     const lookup = new Map(
-      files.map((r) => [normalize(path.relative(base, r.absolute)).toLowerCase(), r.absolute]),
+      files.map((record) => [normalize(path.relative(base, record.absolute)).toLowerCase(), record]),
     );
     const activationSources = new Map<string, { absolute: string; source: string }>();
     const activation = await catalogActivation(async (file) => {
-      const absolute = lookup.get(file.toLowerCase()) ?? path.join(base, file);
+      const discovered = lookup.get(file.toLowerCase());
+      if (discovered) return discovered.document.source;
+      const absolute = path.join(base, file);
       if (layer === "workspace") {
         const key = normalize(path.relative(this.workspace.root, absolute));
         if (overrides?.has(key)) {

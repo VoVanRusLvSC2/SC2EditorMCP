@@ -39,6 +39,20 @@ const STOPPING_LIVE_STATUSES = new Set([
   "verification_failed",
 ]);
 
+const compactReadFields: Partial<Record<string, string[]>> = {
+  "terrain.surface.sample": ["engineValidated", "result"],
+  "text.inspect_styles": ["styles", "consumersScanned"],
+};
+const compactTextContextFields = [
+  "response",
+  "locales",
+  "files",
+  "styles",
+  "fonts",
+  "textKeys",
+  "truncated",
+];
+
 function jsonResult(result: unknown) {
   const structured = (result as { structuredContent?: unknown })?.structuredContent;
   if (structured !== undefined) return structured;
@@ -67,6 +81,8 @@ export async function runMcpBatch(
       throw new Error("MCP_BATCH_PREFLIGHT: " + s.id + " " + s.tool);
     ids.add(s.id);
   }
+  const staticInputs = new Map<string, unknown>();
+  const results = new Map<string, unknown>();
   for (const s of steps) {
     // A refresh session handle is always a UUID. Validate every other static
     // field before the preceding begin can save the user's dirty document.
@@ -86,7 +102,10 @@ export async function runMcpBatch(
       : s.args;
     if (!hasBatchReference(staticArgs)) {
       try {
-        tools.get(s.tool)!.schema.parse(staticArgs);
+        const checked = tools
+          .get(s.tool)!
+          .schema.parse(resolveBatchReferences(staticArgs, results));
+        if (!onlySessionReference) staticInputs.set(s.id, checked);
       } catch (error) {
         return {
           ok: false,
@@ -106,13 +125,14 @@ export async function runMcpBatch(
       }
     }
   }
-  const results = new Map<string, unknown>(),
-    rows: Array<Record<string, unknown>> = [];
+  const rows: Array<Record<string, unknown>> = [];
   for (const s of steps) {
     const start = performance.now();
     try {
       const tool = tools.get(s.tool)!,
-        args = tool.schema.parse(resolveBatchReferences(s.args, results)),
+        args = staticInputs.has(s.id)
+          ? staticInputs.get(s.id)
+          : tool.schema.parse(resolveBatchReferences(s.args, results)),
         result = await tool.invoke(args, context),
         json = jsonResult(result);
       if (
@@ -143,13 +163,18 @@ export async function runMcpBatch(
       }
       media?.collect(s, result);
       results.set(s.id, json);
+      const selection =
+        s.select ??
+        (s.tool === "text.context" && (json as { response?: string })?.response === "compact"
+          ? compactTextContextFields
+          : compactReadFields[s.tool]);
       rows.push({
         id: s.id,
         tool: s.tool,
         ok: true,
         ms: Math.round(performance.now() - start),
-        result: s.select
-          ? Object.fromEntries(s.select.map((k) => [k, (json as Record<string, unknown>)?.[k]]))
+        result: selection
+          ? Object.fromEntries(selection.map((k) => [k, (json as Record<string, unknown>)?.[k]]))
           : compactResult(json),
       });
     } catch (e) {

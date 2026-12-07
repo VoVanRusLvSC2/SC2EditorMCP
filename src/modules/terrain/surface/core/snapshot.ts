@@ -92,13 +92,29 @@ export class SurfaceSnapshot {
     inventory(): ComponentSummary[] { return this.names().map(n => this.inspect(n)); }
     /** Return a detached typed model to code clients; never automatically put it into LLM context. */
     model(name: string): unknown { return structuredClone(this.#decode(name).model); }
-    modelFor<T>(kind: string): T | undefined { const n = this.uniqueName(kind); return n ? this.model(n) as T | undefined : undefined; }
+    modelFor<T>(kind: string): T | undefined { return structuredClone(this.#modelFor<T>(kind)); }
+    #modelFor<T>(kind: string): T | undefined {
+        const name = this.uniqueName(kind);
+        return name ? this.#decode(name).model as T | undefined : undefined;
+    }
+    page(name: string, section: string, offset: number, limit: number) {
+        const rows = (this.#decode(name).model as Record<string, unknown> | undefined)?.[section];
+        if (!Array.isArray(rows)) return undefined;
+        return { total: rows.length, rows: structuredClone(rows.slice(offset, offset + limit)),
+            nextOffset: offset + limit < rows.length ? offset + limit : null };
+    }
     rawRange(name: string, offset: number, length: number): {
         offset: number;
         length: number;
         hex: string;
-    } { const b = this.bytes(name); integer(offset, 0, b.length, 'offset'); integer(length, 0, 4096, 'length'); if (offset + length > b.length)
-        throw new Error('RAW_RANGE_OUT_OF_BOUNDS'); return { offset, length, hex: [...b.subarray(offset, offset + length)].map(n => n.toString(16).padStart(2, '0')).join('') }; }
+    } {
+        const bytes = this.#files.get(safeComponentPath(name));
+        if (!bytes) throw new Error('COMPONENT_NOT_FOUND');
+        integer(offset, 0, bytes.length, 'offset');
+        integer(length, 0, 4096, 'length');
+        if (offset + length > bytes.length) throw new Error('RAW_RANGE_OUT_OF_BOUNDS');
+        return { offset, length, hex: Buffer.from(bytes.buffer, bytes.byteOffset + offset, length).toString('hex') };
+    }
     consistency(): ConsistencyResult {
         const out: ConsistencyResult = { engineValidated: false, structuralErrors: [], warnings: [], missing: [] };
         for (const [kind, names] of this.#kinds)
@@ -115,7 +131,7 @@ export class SurfaceSnapshot {
                 out.missing.push(k);
         if (out.structuralErrors.some(x => x.startsWith('duplicate semantic kind')))
             return out;
-        const h = this.modelFor<HeightMapResult>('t3heightmap'), t = this.modelFor<TerrainInfo>('t3terrain.xml');
+        const h = this.#modelFor<HeightMapResult>('t3heightmap'), t = this.#modelFor<TerrainInfo>('t3terrain.xml');
         if (h && t) {
             if (t.dimX !== h.sizeX || t.dimY !== h.sizeY)
                 out.structuralErrors.push('HMAP/XML dimensions disagree');
@@ -130,7 +146,7 @@ export class SurfaceSnapshot {
             if (t.scaleZ !== undefined && t.scaleZ !== 1)
                 out.warnings.push('non-unit scaleZ: reference formula conflicts with target MCP formula');
         }
-        const lf = this.modelFor<{
+        const lf = this.#modelFor<{
             sizeX: number;
             sizeY: number;
         }>('t3cellflags');
@@ -150,22 +166,22 @@ export class SurfaceSnapshot {
         return full.slice(0, maxChars - suffix.length) + suffix;
     }
     sampleHeight(x: number, y: number) {
-        const h = this.modelFor<HeightMapResult>('t3heightmap');
+        const h = this.#modelFor<HeightMapResult>('t3heightmap');
         if (!h)
             throw new Error('HMAP_NOT_DECODED');
-        const cell = h.cells[cellIndex(x, y, h.sizeX, h.sizeY)]!, t = this.modelFor<TerrainInfo>('t3terrain.xml');
+        const cell = { ...h.cells[cellIndex(x, y, h.sizeX, h.sizeY)]! }, t = this.#modelFor<TerrainInfo>('t3terrain.xml');
         if (!t)
             return { grid: [x, y], raw: cell, worldZ: null, evidence: 'missing t3Terrain.xml' };
         const reference = levelFromCell(cell, t, t), repository = ((cell.heightBase + cell.heightAdjustments) * t.quantizeScale - 2 * t.quantizeBias) * (t.scaleZ ?? 1) + (t.offsetZ ?? 0);
         return { grid: [x, y], raw: cell, worldXY: [x * (t.scaleX ?? 1) + (t.offsetX ?? 0), y * (t.scaleY ?? 1) + (t.offsetY ?? 0)],
             worldZ: reference === repository ? reference : null, candidates: { reference, repository }, evidence: reference === repository ? 'two reviewed formulas agree; not engine-certified' : 'FORMULA_CONFLICT', engineValidated: false };
     }
-    sampleMask(x: number, y: number) { const m = this.modelFor<TextureMasksResult>('t3texturemasks'); if (!m)
+    sampleMask(x: number, y: number) { const m = this.#modelFor<TextureMasksResult>('t3texturemasks'); if (!m)
         throw new Error('MASK_NOT_DECODED'); return { grid: [x, y], weights: Array.from({ length: 8 }, (_, l) => textureMaskWeight(m, l, x, y)), domain: 'MASK pixels; not world coordinates', range: [0, 15], sumConstraint: 'not imposed' }; }
-    samplePaint(kind: 'paintedpathinglayer' | 'paintedcreeplayer', x: number, y: number) { const m = this.modelFor<PaintedPathingResult>(kind); if (!m)
-        throw new Error('PAINT_NOT_FOUND'); return { physicalGrid: [x, y], primary: paintedValueAt(m, x, y), secondary: paintedValueAt(m, x, y, true), passable: null, lookupTable: 'not available', bounds: m.bounds }; }
+    samplePaint(kind: 'paintedpathinglayer' | 'paintedcreeplayer', x: number, y: number) { const m = this.#modelFor<PaintedPathingResult>(kind); if (!m)
+        throw new Error('PAINT_NOT_FOUND'); return { physicalGrid: [x, y], primary: paintedValueAt(m, x, y), secondary: paintedValueAt(m, x, y, true), passable: null, lookupTable: 'not available', bounds: m.bounds && { ...m.bounds } }; }
     /** Stable revision check uses the whole original file, not just the edited byte. */
     isCurrent(name: string, expected: Uint8Array): boolean { return equalBytes(this.bytes(name), expected); }
-    vertexEntryInfo(entry: number) { const m = this.modelFor<VertexColorResult>('t3vertcol'); if (!m)
-        throw new Error('VTCL_NOT_DECODED'); integer(entry, 0, m.entries.length - 1, 'entry'); return m.entries[entry]!; }
+    vertexEntryInfo(entry: number) { const m = this.#modelFor<VertexColorResult>('t3vertcol'); if (!m)
+        throw new Error('VTCL_NOT_DECODED'); integer(entry, 0, m.entries.length - 1, 'entry'); return structuredClone(m.entries[entry]!); }
 }
