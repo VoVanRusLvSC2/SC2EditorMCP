@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textVerifySchema } from "./text.js";
-import { cutscenePreviewSchema } from "./cutscenes.js";
+import { cutscenePreviewSchema, cutsceneRenameSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -934,6 +934,15 @@ export function registerEditorLiveTools(
       inputSchema: cutscenePreviewSchema,
     },
     async (a) => result(await live.cutscenes.preview(a)),
+  );
+  server.registerTool(
+    "live.cutscene.rename",
+    {
+      description:
+        "Rename one uniquely named non-root node in the active map-owned Cutscenes timeline under Document Files. Pass expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview, plus the exact from and to labels. Uses the original inline editor, verifies the entire visible timeline and leaves native Undo and Save separate.",
+      inputSchema: cutsceneRenameSchema,
+    },
+    async (a) => result(await live.cutscenes.rename(a)),
   );
   server.registerTool(
     "live.text.locale",

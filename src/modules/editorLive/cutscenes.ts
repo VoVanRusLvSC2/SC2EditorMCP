@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { documentTargetSchema, currentDocumentMatches } from "./documentIdentity.js";
+import { documentTargetSchema, currentDocumentMatches, cutsceneMapCaption, mapCaptionKey } from "./documentIdentity.js";
 import { currentArchive } from "./identity.js";
 import { withEditorLease } from "./editorLease.js";
 import { WindowsMemoryDesktop, type MemoryDesktop, NativeMemoryTimeout } from "./memoryDesktop.js";
@@ -14,8 +14,16 @@ export const cutscenePreviewSchema = z.union([
     expectedTimeMs: timeMs,
   }),
 ]);
+export const cutsceneRenameSchema = documentTargetSchema.extend({
+  expectedScene: z.string().min(1).max(127),
+  expectedTimelineFingerprint: z.string().regex(/^\d+$/),
+  expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  from: z.string().min(1).max(127),
+  to: z.string().min(1).max(80).refine(name => name.trim() === name && !Array.from(name).some(c => c.charCodeAt(0) < 32)),
+});
 const previewTree = z.object({
   total: z.number().int().nonnegative(),
+  fingerprint: z.string().regex(/^\d+$/),
   items: z.array(z.object({ depth: z.number().int().nonnegative(), text: z.string(), selected: z.boolean() })).max(128),
 }).nullable();
 const sceneView = z.object({
@@ -25,23 +33,17 @@ const sceneView = z.object({
   sceneTree: previewTree,
   timeline: previewTree,
 });
+type CutscenePreview = z.infer<typeof cutscenePreviewSchema>;
+type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
 
 function mapCaption(window: EditorWindow) {
   return /^\w+ - \[(.+?)\] - StarCraft II Editor$/.exec(window.title)?.[1];
 }
 
-function sceneMapCaption(window: EditorWindow) {
-  return /^Cutscenes - \[(.+?) > .+\] - StarCraft II Editor$/.exec(window.title)?.[1];
-}
-
-function captionId(value: string | undefined) {
-  return value?.replace(/\*$/, "").replaceAll("\\", "/").toLowerCase();
-}
-
 function sceneForMap(windows: EditorWindow[], owner: EditorWindow) {
-  const expected = captionId(mapCaption(owner));
+  const expected = mapCaptionKey(mapCaption(owner));
   const matches = windows.filter(w => w.processId === owner.processId && w.processStart === owner.processStart &&
-    expected && captionId(sceneMapCaption(w)) === expected);
+    expected && mapCaptionKey(cutsceneMapCaption(w)) === expected);
   if (matches.length > 1) throw Error("LIVE_CUTSCENE_WINDOW_AMBIGUOUS");
   return matches[0];
 }
@@ -64,20 +66,29 @@ export class LiveCutscenes {
   }
 
   async preview(input: z.infer<typeof cutscenePreviewSchema>) {
+    return this.run(cutscenePreviewSchema.parse(input));
+  }
+
+  async rename(input: z.infer<typeof cutsceneRenameSchema>) {
+    return this.run(cutsceneRenameSchema.parse(input));
+  }
+
+  private async run(input: CutscenePreview | CutsceneRename) {
     if (this.closed || this.busy || this.blocked()) throw Error("LIVE_CUTSCENE_BUSY");
-    const result = this.perform(cutscenePreviewSchema.parse(input));
+    const result = this.perform(input);
     this.task = result.catch(() => {});
     try { return await result; } finally { this.task = undefined; }
   }
 
-  private async perform(args: z.infer<typeof cutscenePreviewSchema>) {
+  private async perform(args: CutscenePreview | CutsceneRename) {
     const { archive, sha256 } = await currentArchive(this.root, args.archive);
+    if ("from" in args && args.expectedSha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
     const windows = await this.desktop.windows();
     const source = windows.find(w => w.windowId === args.windowId);
     if (!source) throw Error("LIVE_CUTSCENE_SOURCE_UNAVAILABLE");
-    const sourceCaption = captionId(sceneMapCaption(source) ?? mapCaption(source));
+    const sourceCaption = mapCaptionKey(cutsceneMapCaption(source) ?? mapCaption(source));
     const matchingTerrain = windows.filter(w => w.processId === source.processId && w.processStart === source.processStart &&
-      w.title.startsWith("Terrain - [") && captionId(mapCaption(w)) === sourceCaption);
+      w.title.startsWith("Terrain - [") && mapCaptionKey(mapCaption(w)) === sourceCaption);
     if (matchingTerrain.length !== 1 || !await currentDocumentMatches(this.desktop, matchingTerrain[0], archive))
       throw Error("LIVE_CUTSCENE_MAP_CHANGED");
     const owner = matchingTerrain[0];
@@ -85,7 +96,7 @@ export class LiveCutscenes {
       const current = async () => {
         const frames = await this.desktop.windows();
         const terrain = frames.find(w => w.windowId === owner.windowId && w.processId === owner.processId &&
-          w.processStart === owner.processStart && captionId(mapCaption(w)) === captionId(mapCaption(owner)));
+          w.processStart === owner.processStart && mapCaptionKey(mapCaption(w)) === mapCaptionKey(mapCaption(owner)));
         if (!terrain) throw Error("LIVE_CUTSCENE_MAP_CHANGED");
         return sceneForMap(frames, terrain);
       };
@@ -93,7 +104,7 @@ export class LiveCutscenes {
         retryMutation: false, renderedVerified: false };
       const snapshot = async (window: EditorWindow) => sceneView.parse(await this.desktop.command(window, 50, { field: "cutscene_preview_read" }));
       const initial = await current();
-      if (!initial && args.action === "open") {
+      if (!initial && "action" in args && args.action === "open") {
         const fresh = this.desktop.window ? await this.desktop.window(owner.windowId) :
           (await this.desktop.windows()).find(w => w.windowId === owner.windowId);
         if (!fresh?.enabled || fresh.processId !== owner.processId || fresh.processStart !== owner.processStart ||
@@ -118,6 +129,43 @@ export class LiveCutscenes {
       if (!initial?.enabled) throw Error("LIVE_CUTSCENE_OPEN_OR_DIALOG_PENDING");
       const before = await snapshot(initial);
       const context = { ...receipt, windowId: initial.windowId };
+      if ("from" in args) {
+        const timeline = before.timeline;
+        if (before.scene !== args.expectedScene || !timeline || timeline.fingerprint !== args.expectedTimelineFingerprint ||
+            timeline.total !== timeline.items.length) throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
+        const count = (name: string) => timeline.items.filter(item => item.depth > 0 && item.text === name).length;
+        if (count(args.from) !== 1) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
+        if (args.from === args.to) return { ...context, ...before, status: "unchanged" };
+        if (count(args.to)) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
+        const expected = timeline.items.map(({ depth, text }) => ({ depth, text: depth > 0 && text === args.from ? args.to : text }));
+        try {
+          z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(initial, 50, {
+            field: "cutscene_node_rename", unit: args.from, value: args.to, expected: timeline.fingerprint,
+          }));
+        } catch (error) {
+          if (!(error instanceof NativeMemoryTimeout) || error.field !== "cutscene_node_rename" || error.nativeState !== 1) throw error;
+        }
+        const deadline = performance.now() + 3000;
+        do {
+          try {
+            const active = await current();
+            if (active?.enabled && active.windowId === initial.windowId) {
+              const after = await snapshot(active);
+              if (after.scene !== before.scene) break;
+              if (after.timeline?.total === timeline.total && after.timeline.items.length === expected.length &&
+                  after.timeline.items.every((item, index) => item.depth === expected[index].depth && item.text === expected[index].text) &&
+                  (await currentArchive(this.root, archive)).sha256 === sha256) {
+                return { ...context, ...after, from: args.from, to: args.to, mapMutation: true, status: "applied" };
+              }
+            }
+          } catch (error) {
+            if (!/LIVE_(MEMORY_EXACT_DATA_WINDOW_REQUIRED|MODULE_CONTEXT_CHANGED|CUTSCENE_PREVIEW_VIEW_UNCONFIRMED)/.test(String(error)))
+              return { ...context, mapMutation: null, status: "unknown", error: String(error) };
+          }
+          await this.pause(90);
+        } while (performance.now() < deadline);
+        return { ...context, mapMutation: null, status: "unknown" };
+      }
       if (!("expectedScene" in args)) return { ...context, ...before, status: "read" };
       if (before.scene !== args.expectedScene || before.timeMs !== args.expectedTimeMs)
         throw Error("LIVE_CUTSCENE_PREVIEW_CHANGED");

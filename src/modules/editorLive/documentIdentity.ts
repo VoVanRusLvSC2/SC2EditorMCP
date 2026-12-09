@@ -10,6 +10,14 @@ export const documentTargetSchema = z.object({
 export interface DocumentIdentityReader {
   documentIdentity?(window: EditorWindow, archive: string): Promise<unknown>;
 }
+
+export function cutsceneMapCaption(window: EditorWindow) {
+  return /^Cutscenes - \[(.+?) > .+\] - StarCraft II Editor$/.exec(window.title)?.[1];
+}
+
+export function mapCaptionKey(caption: string | undefined) {
+  return caption?.replace(/\*$/, "").replaceAll("\\", "/").toLowerCase();
+}
 const proofSchema = z.object({
   verified: z.literal(true),
   archive: z.string(),

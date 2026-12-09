@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { cutscenePreviewSchema } from "../modules/editorLive/cutscenes.js";
+import { cutscenePreviewSchema, cutsceneRenameSchema } from "../modules/editorLive/cutscenes.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
   const command = "live cutscene.preview archive=Current.SC2Map windowId=42 action=";
@@ -14,4 +14,14 @@ test("cutscene inspection can plan while preview commands require stage and a cu
     archive: "Current.SC2Map", windowId: "42", action: "next_frame", expectedScene: "Patrol Briefing", expectedTimeMs: 30,
   });
   assert.throws(() => cutscenePreviewSchema.parse({ ...preview.args, expectedTimeMs: undefined }));
+});
+
+test("direct cutscene node rename requires the read timeline and archive identity", () => {
+  const command = 'live cutscene.rename archive=Current.SC2Map windowId=42 expectedScene="Patrol Briefing" ' +
+    'from="Outpost Sentry" to="Forward Sentry" expectedTimelineFingerprint="18446744073709551615" expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.equal(cutsceneRenameSchema.parse(step.args).expectedTimelineFingerprint, "18446744073709551615");
+  assert.throws(() => cutsceneRenameSchema.parse({ ...step.args, expectedTimelineFingerprint: undefined }));
+  assert.throws(() => cutsceneRenameSchema.parse({ ...step.args, to: "first\nsecond" }));
 });

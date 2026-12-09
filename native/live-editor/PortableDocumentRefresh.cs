@@ -91,9 +91,23 @@ internal static partial class LiveEditor {
     return ok;
   }
 
+  private static string PortableDocumentCaption(string title) {
+    var bracket=title.IndexOf('[');
+    const string suffix="] - StarCraft II Editor";
+    if (bracket<0 || !title.EndsWith(suffix,StringComparison.Ordinal)) return null;
+    var end=title.Length-suffix.Length;
+    if (title.StartsWith("Cutscenes - [",StringComparison.Ordinal)) {
+      end=title.IndexOf(" > ",bracket,StringComparison.Ordinal);
+      if (end<0) return null;
+    }
+    return title.Substring(bracket+1,end-bracket-1);
+  }
+
   private static PortableRefreshState PortableInspect(IntPtr root, Window window) {
     var state=new PortableRefreshState();
-    var matching=window.title.Substring(window.title.IndexOf('[')).Replace("*]","]");
+    var matching=PortableDocumentCaption(window.title);
+    if (matching==null) throw new Exception("LIVE_DOCUMENT_WINDOW_CHANGED");
+    matching=matching.TrimEnd('*');
     var fingerprint=new StringBuilder(window.title);
     state.refreshReady=window.enabled;
     var documents=OpenArchiveDocuments(root);
@@ -114,11 +128,11 @@ internal static partial class LiveEditor {
         state.dialogs.Add(new {handle=frame.ToInt64().ToString(),title=title,targetOwned=owner==root,controls=new object[0]});
         fingerprint.Append("|modal:").Append(frame.ToInt64()).Append(':').Append(title);
       }
-      var bracket=title.IndexOf('[');
-      if (bracket<0 || title.Substring(bracket).Replace("*]","]")!=matching) continue;
+      var caption=PortableDocumentCaption(title);
+      if (caption==null || caption.TrimEnd('*')!=matching) continue;
       fingerprint.Append('|').Append(frame.ToInt64()).Append(':').Append(title);
       state.refreshReady &= IsWindowEnabled(frame);
-      state.documentDirty |= title.Contains("*]");
+      state.documentDirty |= caption.EndsWith("*",StringComparison.Ordinal) || title.Contains("*]");
       uint pid;
       uint thread=GetWindowThreadProcessId(frame,out pid);
       var info=new GuiThreadInfo {size=(uint)Marshal.SizeOf(typeof(GuiThreadInfo))};

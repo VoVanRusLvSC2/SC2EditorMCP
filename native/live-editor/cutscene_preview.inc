@@ -42,11 +42,76 @@ static bool CutscenePreviewStatus(HWND root, std::wstring &scene, std::wstring &
   return true;
 }
 
+static bool CutscenePendingInput(HWND root) {
+  if (GetCapture()) return true;
+  for (int id : {25, 33, 44}) {
+    const auto tree = Control(root, id, L"SysTreeView32");
+    if (tree && IsWindowVisible(tree) && SendMessageW(tree, TVM_GETEDITCONTROL, 0, 0))
+      return true;
+  }
+  const auto state = DocumentRefreshInspect(root);
+  if (state.pendingInput || state.pendingXml) return true;
+  const auto active = GetActiveWindow();
+  if (!active || active == root) return false;
+  const auto activeState = DocumentRefreshInspect(active);
+  return activeState.pendingInput || activeState.pendingXml;
+}
+
+static void CutsceneRenameNode(LiveDataRequest *request, HWND root, const std::wstring &scene) {
+  const std::wstring from = request->unit, to = request->value;
+  const auto timeline = Control(root, 44, L"SysTreeView32");
+  if (from.empty() || to.empty() || to.size() > 80 || from == to ||
+      std::any_of(to.begin(), to.end(), [](wchar_t c) { return c < 32; }) ||
+      !timeline || !IsWindowVisible(timeline) || CutscenePendingInput(root)) {
+    Fail(request, L"LIVE_CUTSCENE_RENAME_INPUT_OR_VIEW_CHANGED"); return;
+  }
+  const auto files = Control(root, 33, L"SysTreeView32");
+  const auto fileRows = files && IsWindowVisible(files) ? TriggerGraphRows(files) : std::vector<TriggerGraphRow>{};
+  const auto currentFile = files ? reinterpret_cast<HTREEITEM>(SendMessageW(files, TVM_GETNEXTITEM, TVGN_CARET, 0)) : nullptr;
+  const auto file = std::find_if(fileRows.begin(), fileRows.end(), [&](const TriggerGraphRow &row) {
+    return row.handle == currentFile && row.depth == 1 && row.text == scene &&
+           row.parent >= 0 && fileRows[row.parent].text == L"Document Files";
+  });
+  if (file == fileRows.end()) {
+    Fail(request, L"LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED"); return;
+  }
+  const auto view = ModuleTree(timeline, false, 0, true, 12000);
+  if (view.hash.empty() || view.hash != request->expected) {
+    Fail(request, L"LIVE_CUTSCENE_TIMELINE_CHANGED"); return;
+  }
+  const auto rows = TriggerGraphRows(timeline);
+  HTREEITEM target = nullptr;
+  for (const auto &row : rows) {
+    if (row.depth == 0) continue;
+    if (row.text == to || (row.text == from && target)) {
+      Fail(request, L"LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS"); return;
+    }
+    if (row.text == from) target = row.handle;
+  }
+  const auto item = reinterpret_cast<LPARAM>(target);
+  if (!target || !SendMessageW(timeline, TVM_SELECTITEM, TVGN_CARET, item) ||
+      SendMessageW(timeline, TVM_GETNEXTITEM, TVGN_CARET, 0) != item ||
+      ModuleTree(timeline, false, 0, true, 12000).hash != view.hash) {
+    Fail(request, L"LIVE_CUTSCENE_NODE_SELECTION_CHANGED"); return;
+  }
+  const auto edit = reinterpret_cast<HWND>(SendMessageW(timeline, TVM_EDITLABELW, 0, item));
+  if (!edit || Class(edit) != L"Edit" || Text(edit) != from ||
+      !SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(to.c_str())) || Text(edit) != to) {
+    if (edit) SendMessageW(timeline, TVM_ENDEDITLABELNOW, TRUE, 0);
+    Fail(request, L"LIVE_CUTSCENE_RENAME_INLINE_UNCONFIRMED"); return;
+  }
+  SendMessageW(timeline, TVM_ENDEDITLABELNOW, FALSE, 0);
+  Result(request, L"{\"submitted\":true}");
+}
+
 static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   std::wstring scene, camera;
   long milliseconds = 0;
   if (!CutscenePreviewStatus(root, scene, camera, milliseconds)) {
     Fail(request, L"LIVE_CUTSCENE_PREVIEW_VIEW_UNCONFIRMED"); return;
+  }
+  if (!wcscmp(request->field, L"cutscene_node_rename")) {
+    CutsceneRenameNode(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_preview_read")) {
     const auto readTree = [root](int id) {
@@ -66,14 +131,7 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   if (!command || scene != request->unit || std::to_wstring(milliseconds) != request->expected || GetCapture()) {
     Fail(request, L"LIVE_CUTSCENE_PREVIEW_CHANGED"); return;
   }
-  for (int id : {25, 33, 44}) {
-    const auto tree = Control(root, id, L"SysTreeView32");
-    if (tree && IsWindowVisible(tree) && SendMessageW(tree, TVM_GETEDITCONTROL, 0, 0)) {
-      Fail(request, L"LIVE_CUTSCENE_PREVIEW_PENDING_INPUT"); return;
-    }
-  }
-  const auto state = DocumentRefreshInspect(root);
-  if (state.pendingInput || state.pendingXml) {
+  if (CutscenePendingInput(root)) {
     Fail(request, L"LIVE_CUTSCENE_PREVIEW_PENDING_INPUT"); return;
   }
   std::wstring currentScene, currentCamera;

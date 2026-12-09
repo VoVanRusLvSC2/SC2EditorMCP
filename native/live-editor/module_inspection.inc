@@ -567,7 +567,7 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   const std::wstring field = b->field;
-  if (b->operation == 50 && (field == L"cutscene_preview_read" || field == L"cutscene_preview_command")) {
+  if (b->operation == 50 && (field == L"cutscene_preview_read" || field == L"cutscene_preview_command" || field == L"cutscene_node_rename")) {
     CutscenePreviewExecute(b, root); return;
   }
   if ((b->operation == 50 && field == L"text_create_prepare") ||

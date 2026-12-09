@@ -17,6 +17,7 @@ internal static partial class LiveEditor {
     public string fingerprint;
     public bool blocked, documentDirty;
     public string dataXmlProof;
+    public string modelFingerprint;
   }
 
   private static bool HistoryFrame(string title) {
@@ -66,17 +67,20 @@ internal static partial class LiveEditor {
     var document=PortableInspect(hwnd,window);
     var dataXmlProof=HistoryDataXmlProof(hwnd,window,document);
     var blocked=HistoryBlocked(hwnd,window,document,dataXmlProof);
-    string textCreateHistory=null;
+    string textCreateHistory=null, modelFingerprint=null;
     if(!blocked&&MemoryData.SupportsFeature("guiHistoryMenu")&&
-       Array.Exists(new[]{"Terrain","Triggers","Data","UI","Text","Import"}, module=>window.title.StartsWith(module+" - [",StringComparison.Ordinal))) {
+       Array.Exists(new[]{"Terrain","Triggers","Data","UI","Text","Import","Cutscenes"}, module=>window.title.StartsWith(module+" - [",StringComparison.Ordinal))) {
       var refreshed=MemoryData.Call(hwnd,109,currentEditor:true) as Dictionary<string,object>;
       if(refreshed==null||!refreshed.ContainsKey("menuRefreshed")||!(bool)refreshed["menuRefreshed"])
         throw new Exception("LIVE_HISTORY_MENU_REFRESH_UNCONFIRMED");
       object textHistory;
       if(refreshed.TryGetValue("textCreateHistory",out textHistory)) textCreateHistory=textHistory as string;
+      object cutsceneHash;
+      if(refreshed.TryGetValue("cutsceneTimelineHash",out cutsceneHash) && !String.IsNullOrEmpty(cutsceneHash as string))
+        modelFingerprint=(string)cutsceneHash;
       var fresh=Read(hwnd);
       if(fresh==null||fresh.processId!=window.processId||fresh.processStart!=window.processStart||
-         fresh.title.Replace("*]","]")!=window.title.Replace("*]","]"))
+         CurrentCaptionKey(fresh.title)!=CurrentCaptionKey(window.title))
         throw new Exception("LIVE_HISTORY_WINDOW_CHANGED");
       window=fresh;
       document=PortableInspect(hwnd,fresh);
@@ -107,10 +111,10 @@ internal static partial class LiveEditor {
         if(other!=null&&document.pendingXmlBuffers!=0) other.enabled=false;
       }
     }
-    var fingerprint=Json.Serialize(new {window.title,document.refreshFingerprint,undo,redo,blocked,dataXmlProof});
+    var fingerprint=Json.Serialize(new {window.title,document.refreshFingerprint,undo,redo,blocked,dataXmlProof,modelFingerprint});
     using(var sha=SHA256.Create()) {
       return new HistoryState {undo=undo,redo=redo,blocked=blocked,documentDirty=document.documentDirty,
-        dataXmlProof=dataXmlProof,
+        dataXmlProof=dataXmlProof,modelFingerprint=modelFingerprint,
         fingerprint=Digest(sha.ComputeHash(Encoding.UTF8.GetBytes(fingerprint)))};
     }
   }

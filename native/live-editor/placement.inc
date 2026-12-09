@@ -35,6 +35,10 @@ static std::wstring PlacementTitle(std::wstring title) {
   auto marker = title.find(L"*]");
   if (marker != std::wstring::npos)
     title.erase(marker, 1);
+  if (title.rfind(L"Cutscenes - [", 0) == 0) {
+    const auto scene = title.find(L" > ");
+    if (scene != title.npos && scene > 0 && title[scene - 1] == L'*') title.erase(scene - 1, 1);
+  }
   return title;
 }
 static HHOOK placementFocusHook = nullptr;

@@ -1,4 +1,4 @@
-import { currentDocumentMatches, documentTargetSchema } from "./documentIdentity.js";
+import { currentDocumentMatches, cutsceneMapCaption, documentTargetSchema, mapCaptionKey } from "./documentIdentity.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -127,6 +127,7 @@ const historyAction = z.object({ label: z.string().min(1), id: z.number().int().
 const nativeHistory = z.object({
   undo: historyAction.nullable(), redo: historyAction.nullable(),
   fingerprint: z.string().regex(/^[a-f0-9]{64}$/), blocked: z.boolean(), documentDirty: z.boolean(),
+  modelFingerprint: z.string().regex(/^\d+$/).nullish(),
 });
 type HistoryTicket = { id: string; archive: string; sha256: string; window: EditorWindow; fingerprint: string };
 type Target = z.infer<typeof documentTargetSchema>;
@@ -492,8 +493,18 @@ export class LiveDocument {
       ? await this.desktop.window(target.windowId)
       : (await this.desktop.windows()).find((frame) => frame.windowId === target.windowId);
     if (!window || !/^.+ - \[.+\] - StarCraft II Editor$/.test(window.title) ||
-        (previous && (previous.processId !== window.processId || previous.processStart !== window.processStart)) ||
-        !(await currentDocumentMatches(this.desktop, window, target.archive))) throw Error("LIVE_HISTORY_WINDOW_CHANGED");
+        (previous && (previous.processId !== window.processId || previous.processStart !== window.processStart)))
+      throw Error("LIVE_HISTORY_WINDOW_CHANGED");
+    const cutsceneCaption = cutsceneMapCaption(window);
+    let owner = window;
+    if (cutsceneCaption !== undefined) {
+      const terrain = (await this.desktop.windows()).filter(frame => frame.processId === window.processId &&
+        frame.processStart === window.processStart && mapCaptionKey(cutsceneCaption) ===
+        mapCaptionKey(/^Terrain - \[(.+)\] - StarCraft II Editor$/.exec(frame.title)?.[1]));
+      if (terrain.length !== 1) throw Error("LIVE_HISTORY_WINDOW_CHANGED");
+      owner = terrain[0];
+    }
+    if (!await currentDocumentMatches(this.desktop, owner, target.archive)) throw Error("LIVE_HISTORY_WINDOW_CHANGED");
     return window;
   }
   async history(input: Target) {
@@ -563,14 +574,17 @@ export class LiveDocument {
               continue;
             }
             const expectedLabel = (opposite === "undo" ? "Undo" : "Redo") + action.label.slice(4);
+            const timelineChanged = !!before.modelFingerprint && !!after.modelFingerprint &&
+              before.modelFingerprint !== after.modelFingerprint;
             if (after[opposite]?.enabled && after[opposite]?.label === expectedLabel &&
                 (after.undo?.label !== before.undo?.label || after.redo?.label !== before.redo?.label ||
                  after.undo?.enabled !== before.undo?.enabled || after.redo?.enabled !== before.redo?.enabled ||
-                 after.documentDirty !== before.documentDirty)) {
+                 after.documentDirty !== before.documentDirty || timelineChanged)) {
               if ((await this.archive(archive)).sha256 !== sha256) throw Error("LIVE_HISTORY_ARCHIVE_AFTER_SUBMISSION");
               return { ...boundary, before, after, sha256, processId: window.processId,
                 status: direction === "undo" ? "undone" : "redone",
-                verification: submitted.modelXmlVerified ? "native_xml_history_transition" : "native_menu_transition" };
+                verification: submitted.modelXmlVerified ? "native_xml_history_transition" :
+                  timelineChanged ? "native_cutscene_timeline_transition" : "native_menu_transition" };
             }
             await this.pause(80);
           }

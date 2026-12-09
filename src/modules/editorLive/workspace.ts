@@ -195,8 +195,8 @@ export class EditorLiveWorkspace {
       ui: this.ui.capabilities(),
       text: this.text.capabilities(),
       cutscenes: {
-        preview: "live.cutscene.preview", editorBuild: "5.0.17.98745",
-        scope: "Current scene, camera, time and bounded scene and timeline trees. Open the native module, step a frame or restart its preview.",
+        preview: "live.cutscene.preview", rename: "live.cutscene.rename", editorBuild: "5.0.17.98745",
+        scope: "Open the native module, inspect the scene and timeline, step a frame, restart the preview, or rename a uniquely named timeline node.",
       },
       imports: this.imports.capabilities(),
       settings: { options: "live.settings.options", player: "live.settings.player", variants: "live.settings.variants",

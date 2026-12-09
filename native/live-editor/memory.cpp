@@ -612,7 +612,13 @@ static void CurrentHistoryMenu(LiveDataRequest* request, HWND root) {
   }
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
   SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(edit), MAKELPARAM(editIndex, FALSE));
-  Result(request, L"{\"menuRefreshed\":true,\"textCreateHistory\":" + Quote(TextCreateHistorySide(root)) + L"}");
+  std::wstring cutsceneHash;
+  if (Text(root).rfind(L"Cutscenes - [", 0) == 0) {
+    const auto timeline = Control(root, 44, L"SysTreeView32");
+    if (timeline && IsWindowVisible(timeline)) cutsceneHash = ModuleTree(timeline, false, 0, true, 12000).hash;
+  }
+  Result(request, L"{\"menuRefreshed\":true,\"textCreateHistory\":" + Quote(TextCreateHistorySide(root)) +
+                  L",\"cutsceneTimelineHash\":" + Quote(cutsceneHash) + L"}");
 }
 static void Execute(LiveDataRequest *b, HWND root) {
   const bool currentEditor = GetPropW(root, kLiveTerrainProfile) != nullptr;
@@ -680,7 +686,7 @@ static void Execute(LiveDataRequest *b, HWND root) {
       CurrentArchiveOpen(b, root);
     else if ((operation == 50 && field == L"module") || (terrain && operation == 31 && field == L"module") ||
         (operation == 50 && currentTitle.rfind(L"Cutscenes - [", 0) == 0 &&
-         (field == L"cutscene_preview_read" || field == L"cutscene_preview_command")) ||
+         (field == L"cutscene_preview_read" || field == L"cutscene_preview_command" || field == L"cutscene_node_rename")) ||
         (currentTrigger && (operation == 50 || operation == 55 || (operation >= 66 && operation <= 68) ||
                             (operation == 69 && (field == L"preflight" || field == L"read" ||
                                                  field == L"create" || field == L"type" || field == L"subtype" ||
