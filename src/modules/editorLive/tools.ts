@@ -83,7 +83,7 @@ import {
   appendConfiguredTrigger,
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
-import { textReadSchema, textAuthorSchema, textVerifySchema } from "./text.js";
+import { textReadSchema, textAuthorSchema, textStyleSchema, textVerifySchema } from "./text.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -375,7 +375,7 @@ export function registerEditorLiveTools(
     "live.trigger.new_declaration",
     {
       description:
-        "Create and name a native GUI variable, function, trigger, folder, event_definition, condition_definition, action_definition, preset_type or record in an existing folder/library. path identifies that parent and expectedTreeHash comes from live.trigger.tree. Verifies one new sibling and preserves other nodes. Folders return applied; declarations with native default types/bodies return needs_parameters. Configure the new declaration with appropriate native controls. No Custom Script, Save, copy or reopen.",
+        "Create and name a native GUI variable, function, trigger, folder, event_definition, condition_definition, action_definition, preset_type or record. Use path=/ for the current map's top level or the exact path to a parent folder/library. expectedTreeHash comes from live.trigger.tree. Verifies one new sibling and preserves other nodes. Folders return applied; declarations with native default types/bodies return needs_parameters. Configure the declaration with the corresponding native tools or use live.trigger.patch to batch creation and configuration. No Custom Script, Save, copy or reopen.",
       inputSchema: triggerNewDeclarationSchema,
     },
     async (a) => result(await live.triggers.newDeclaration(a)),
@@ -884,7 +884,7 @@ export function registerEditorLiveTools(
     "live.import.prepare",
     {
       description:
-        "Stage up to 16 new resource files for the current Import window. Supply workspace source paths, flat resource names and prefix=Assets/<folder>/. Checks the original tree and saved archive for collisions. Up to 16 MiB per file and 64 MiB total.",
+        "Stage up to 16 resource files for the current Import window. Supply workspace source paths, flat names and prefix=Assets/<folder>/. The default adds new paths. replaceExisting=true requires a clean map and each destination must match one exact saved file in the original Document Files tree. Up to 16 MiB per file and 64 MiB total.",
       inputSchema: importPrepareSchema,
     },
     async (a) => result(await live.imports.prepare(a)),
@@ -893,7 +893,7 @@ export function registerEditorLiveTools(
     "live.import.apply",
     {
       description:
-        "Apply a fresh live.import.prepare snapshot once through original Import Files and folder picker. Native source handles pin the staged resources, prefix and checked files are guarded, original tree verifies added paths. Returns pendingId; request native same-file Save separately, then live.import.verify. Unknown submissions never replay. No archive replacement/copy/reopen/automatic save.",
+        "Apply a fresh live.import.prepare snapshot once through original Import Files and folder picker. Native source handles pin the staged resources, prefix and checked files are guarded. In replacement mode the original warning must list exactly the requested destinations. Returns pendingId; request native same-file Save separately, then live.import.verify to compare exact bytes. Unknown submissions never replay. No archive replacement/copy/reopen/automatic save.",
       inputSchema: importApplySchema,
     },
     async (a) => result(await live.imports.apply(a)),
@@ -933,6 +933,15 @@ export function registerEditorLiveTools(
       inputSchema: textReadSchema,
     },
     async (a) => result(await live.text.read(a)),
+  );
+  server.registerTool(
+    "live.text.style",
+    {
+      description:
+        "Read or change one numeric property of an existing map-local Font Style through the original Text Editor. Use a clean saved map and its exact, unambiguous style ID. Without change, selects Font Styles, the current map source and the matching row, then reads height, shadowOffset and outlineWidth. To change one field, pass change={property,value,expectedSha256,expectedStyleHash} from the read. The original property range is checked. Native Save is separate. Unknown writes never replay.",
+      inputSchema: textStyleSchema,
+    },
+    async (a) => result(await live.text.style(a)),
   );
   server.registerTool(
     "live.text.author",

@@ -13,3 +13,5 @@ package.json text eol=lf
 package-lock.json text eol=lf
 .prettierrc.json text eol=lf
 resources/authoring-catalog/** -text
+# A blank context line in a unified patch contains one required space.
+windows/ai-button-*.patch text eol=lf whitespace=-blank-at-eol

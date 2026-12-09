@@ -30,10 +30,11 @@ omit file= in a live snapshot. Native buffer readback precedes separate same-fil
 Save, saved-model and rendering acceptance. Text/style/import dependencies remain
 separate unsupported live components, never silently dropped from a batch.
 
-Use `live.import.prepare/apply` for add-only resource files in the current Import
+Use `live.import.prepare/apply` for resource files in the current Import
 window. Stage workspace resources under `Assets/<folder>/`, preserve the shared
 pendingId, request native same-file Save separately, then `live.import.verify`
-checks exact saved bytes. This direct Import Files provider is add-only and bounded;
+checks exact saved bytes. Use `replaceExisting=true` to replace exact saved paths
+in a clean document through the original overwrite warning. The provider is bounded;
 larger or linked groups can use the accepted same-file refresh path below. Never
 replay unknown imports.
 

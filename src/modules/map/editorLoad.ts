@@ -1,8 +1,16 @@
 import {scanXml} from '../../core/xmlScanner.js';
 import {PlacementDocument,componentListWithObjects} from '../placement/document.js';
 import {readVersion,versionMarker} from '../document/codecs/metadata.js';
+import {fontStyleFile,fontVersionFile,prepareFontStyleLoad} from './fontStyleLoad.js';
 
-export const editorLoadFiles=['Objects','Preload.xml','Objects.version','MapInfo.version','t3Terrain.version','DocumentInfo.version','t3Terrain.xml','ComponentList.SC2Components'];
+export const editorLoadFiles=['Objects','Preload.xml','Objects.version','MapInfo.version','t3Terrain.version','DocumentInfo.version','t3Terrain.xml','ComponentList.SC2Components',fontStyleFile,fontVersionFile];
+export function editorLoadPath(file: string, names: ReadonlyMap<string, string>) {
+  const existing = names.get(file.toLowerCase());
+  if (existing) return existing;
+  const style = names.get(fontStyleFile.toLowerCase());
+  if (file === fontVersionFile && style) return style.slice(0, style.lastIndexOf("/") + 1) + "FontStyles.version";
+  return file;
+}
 const escape=(s:string)=>s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 
 /** Native Editor save of arena Fix1 added Objects.version and populated Preload.
@@ -32,7 +40,8 @@ export function prepareEditorLoad(input:ReadonlyMap<string,Buffer>) {
   }
   if(required.size&&heightMap?.attrs.tileSet)add('Terrain',heightMap.attrs.tileSet);
  }
- if(!required.size)return {next,changed:[] as string[],objects:0,addedPreloads:0,rendering:'NOT_VERIFIED'};
+ const fontChanges = prepareFontStyleLoad(next);
+ if(!required.size)return {next,changed:fontChanges,objects:0,addedPreloads:0,rendering:'NOT_VERIFIED'};
  let preload=input.get('Preload.xml')?.toString('utf8')||'<?xml version="1.0" encoding="utf-8"?>\r\n<Preload/>\r\n';
  const parsed=scanXml(preload),root=parsed.rootIds.length===1?parsed.nodes[parsed.rootIds[0]]:undefined;
  if(parsed.diagnostics.some(d=>d.severity==='error')||root?.tag!=='Preload')throw new Error('EDITOR_LOAD_PRELOAD_XML_INVALID');
@@ -55,7 +64,7 @@ export function prepareEditorLoad(input:ReadonlyMap<string,Buffer>) {
    if(!donor)throw new Error('EDITOR_LOAD_VERSION_SOURCE_REQUIRED');
    const v=readVersion(donor);next.set('Objects.version',versionMarker('plob',v,v.timestamp,1));
   }
-  next.set('ComponentList.SC2Components',Buffer.from(componentListWithObjects(input.get('ComponentList.SC2Components')?.toString('utf8')??'')));
+  next.set('ComponentList.SC2Components',Buffer.from(componentListWithObjects(next.get('ComponentList.SC2Components')?.toString('utf8')??'')));
  }
  const changed=[...next].filter(([k,v])=>!v.equals(input.get(k)??Buffer.alloc(0))).map(([k])=>k);
  return {next,changed,objects:placements.length,addedPreloads:additions.length,rendering:'NOT_VERIFIED'};

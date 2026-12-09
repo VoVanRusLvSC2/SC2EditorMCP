@@ -23,7 +23,7 @@ index d074f67..1135160 100644
      std::vector<EditorPane> fittedPanes;
      std::vector<EditorClip> editorClips;
 @@ -711,37 +711,32 @@ void DrawSendButton(Context *ctx, const DRAWITEMSTRUCT &item) {
-
+ 
      const bool disabled = (item.itemState & ODS_DISABLED) != 0;
      const bool pressed = (item.itemState & ODS_SELECTED) != 0;
 -    COLORREF background = disabled ? RGB(230, 235, 242) : pressed ? RGB(17, 72, 131) : RGB(26, 99, 174);
@@ -47,7 +47,7 @@ index d074f67..1135160 100644
 +    auto oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
 +    const COLORREF oldColor = SetDCBrushColor(dc, background);
 +    Ellipse(dc, rect.left + 2, rect.top + 2, rect.right - 2, rect.bottom - 2);
-
+ 
      const int x = (rect.left + rect.right) / 2;
 -    const int y = (rect.top + rect.bottom) / 2;
 -    HBRUSH ink = CreateSolidBrush(foreground);
@@ -84,7 +84,7 @@ index d074f67..1135160 100644
 @@ -2298,9 +2293,13 @@ RECT EditorControlBounds(HWND host, HWND control) {
      return bounds;
  }
-
+ 
 -bool PositionEditorControl(HWND control, const RECT &bounds) {
 -    return SetWindowPos(control, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
 -                        bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER) != FALSE;
@@ -96,12 +96,12 @@ index d074f67..1135160 100644
 +    ctx->movingPane = previous;
 +    return moved;
  }
-
+ 
  bool BeginSiblingClipping(HWND window) {
 @@ -2317,30 +2316,73 @@ void EndSiblingClipping(HWND window, bool added) {
      }
  }
-
+ 
 +// The Data grid can replay its own saved positions between two paints. Translate
 +// a replay at the point Windows applies it. A genuinely new splitter position
 +// still reaches the Editor and supplies the baseline for the next layout.
@@ -148,13 +148,13 @@ index d074f67..1135160 100644
      }
      ctx->fittedPanes.clear();
  }
-
+ 
  struct EditorWorkspace {
      LONG nativeWidth, left, right, toolbarBottom, footerTop, edgeGutter;
 +    static constexpr LONG inset = 8;
 +    struct Edge { LONG native, fitted; };
 +    std::vector<Edge> columns;
-
+ 
      LONG FitX(LONG x) const {
          // Keep the outside padding and the vertical scrollbar in device pixels.
 -        constexpr LONG inset = 8;
@@ -175,11 +175,11 @@ index d074f67..1135160 100644
 +        return start.fitted + MulDiv(x - start.native, end.fitted - start.fitted, end.native - start.native);
      }
  };
-
+ 
 @@ -2352,6 +2394,60 @@ RECT NativeEditorBounds(Context *ctx, HWND host, HWND window) {
                 ? pane->nativeBounds : current;
  }
-
+ 
 +// Detect a complete row of native work panes. Use the same horizontal mapping for
 +// their splitters, labels, fields and scrollbars, including controls on other rows.
 +void BalanceWorkspaceColumns(Context *ctx, HWND host, EditorWorkspace &workspace) {
@@ -496,7 +496,7 @@ index 571ab2a..a7477bd 100644
  #include <initializer_list>
  #include <utility>
 +#include <vector>
-
+ 
  using Attach = BOOL(WINAPI *)(HWND, int, UINT);
  using Detach = BOOL(WINAPI *)(HWND, UINT);
 @@ -18,6 +19,73 @@ static BOOL CALLBACK FindAI(HWND h, LPARAM) {

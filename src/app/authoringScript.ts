@@ -2,6 +2,7 @@ import type { BatchStep, BatchTool } from "./mcpBatch.js";
 import { coalesceDataAuthoringSteps } from "./authoringDataGroups.js";
 import { coalesceAuthoringSteps } from "./authoringGroups.js";
 import { refreshAuthoringAllowed } from "../modules/editorLive/refreshPolicy.js";
+import { fontStyleFile } from "../modules/map/fontStyleLoad.js";
 
 export type AuthorMode = "plan" | "stage" | "save";
 export const authoringGuide = {
@@ -60,7 +61,7 @@ export const authoringGuide = {
   liveCompilePolicy:
     "When a prepared same-file refresh changes GUI triggers, run live refresh.compile_begin sessionId=... once, then poll live refresh.compile_finish sessionId=... until prepared. Pending means observe the same job, never restart it. Finish adopts only the exact compiled snapshot; apply separately after the user requested saving. Unknown submission or adoption requires inspection, not replay. Reconnect loses this shortcut's in-memory job binding. Native compilation does not establish gameplay.",
   livePolicy:
-    "Full current-document authoring is the target; do not mark the live mode complete while component providers are missing. Use live document.status/save for native same-file Save. Existing Doodads/Units use live placement.prepare/inspect/duplicate/move. New palette types use live placement.catalog/create with a fresh scene snapshot, exact palette row/type/hash and explicit Unit owner; native footprint/grid snapping can fail exact coordinate verification. Inspect that same instance instead of recreating it. Data batches use live data.read/author with existing compact Data recipes, omitted file= and explicit apply=true; one current XML dataspace, pending XML and stale guards are preserved. Full XML is distinct from model/rendered proof. Scalar fields require the requested Unit's value-panel header, not just its selected row. Use live.trigger.create with trigger and/or definitions for a complete GUI system in a new library. Use live.trigger.patch for coordinated edits to existing GUI and individual Trigger tools for exact single edits. Use live.trigger.prepare/apply for staged library import; current layouts use live.ui.create/read/author. Localized Text uses live.text.read/author, then requested native Save and live.text.verify: its original exporter is cached until Save, and the shared pending guard must not be bypassed. New resource files use live.import.prepare/apply in the matching Import window under Assets/<folder>/ with no overwrites (16 files, 16 MiB each and 64 MiB total); requested native Save then live.import.verify confirms saved bytes. Direct Terrain and existing GUI-graph replacement remain unfinished. When same-file refresh is accepted, use live refresh.begin with mode=same_file_refresh and saveIfDirty=true only if the user requested saving; author through live.refresh.author/call, then apply once. Existing generators can prepare Terrain, GUI and linked components. live refresh.resource accepts one add/replace/remove with sessionId, action, path and source; live.refresh.resources accepts a grouped changes array. Refresh reloads the same path, resets native Undo and protects pending buffers; never substitute another map. Connectivity uses live.windows/capabilities without save or live.connect. A stale connection may need reconnecting. Checkpoint copies require explicit user selection. Never replay unknown native commits, replace an open archive with an offline writer, dismiss user dialogs or repurpose the hidden test DLL.",
+    "Full current-document authoring is the target; do not mark the live mode complete while component providers are missing. Use live document.status/save for native same-file Save. Existing Doodads/Units use live placement.prepare/inspect/duplicate/move. New palette types use live placement.catalog/create with a fresh scene snapshot, exact palette row/type/hash and explicit Unit owner; native footprint/grid snapping can fail exact coordinate verification. Inspect that same instance instead of recreating it. Data batches use live data.read/author with existing compact Data recipes, omitted file= and explicit apply=true; one current XML dataspace, pending XML and stale guards are preserved. Full XML is distinct from model/rendered proof. Scalar fields require the requested Unit's value-panel header, not just its selected row. Use live.trigger.create with trigger and/or definitions for a complete GUI system in a new library. Use live.trigger.patch for coordinated edits to existing GUI and individual Trigger tools for exact single edits. Use live.trigger.prepare/apply for staged library import; current layouts use live.ui.create/read/author. Localized Text uses live.text.read/author, then requested native Save and live.text.verify: its original exporter is cached until Save, and the shared pending guard must not be bypassed. Resource files use live.import.prepare/apply in the current Import window under Assets/<folder>/ (16 files, 16 MiB each and 64 MiB total). Use replaceExisting=true for exact saved files in a clean document. Requested native Save then live.import.verify confirms saved bytes. Direct Terrain and existing GUI-graph replacement remain unfinished. When same-file refresh is accepted, use live refresh.begin with mode=same_file_refresh and saveIfDirty=true only if the user requested saving; author through live.refresh.author/call, then apply once. Existing generators can prepare Terrain, GUI and linked components. live refresh.resource accepts one add/replace/remove with sessionId, action, path and source; live.refresh.resources accepts a grouped changes array. Refresh reloads the same path, resets native Undo and protects pending buffers; never substitute another map. Connectivity uses live.windows/capabilities without save or live.connect. A stale connection may need reconnecting. Checkpoint copies require explicit user selection. Never replay unknown native commits, replace an open archive with an offline writer, dismiss user dialogs or repurpose the hidden test DLL.",
   nativeEditorPolicy:
     "Optional pinned SC2NativeToolkit: editor.status reports connection without Editor startup; editor.check queues native load/Data, compile and save/reopen checks on a saved archive; editor.data.audit submits a full original effective-Data audit with separate native status/cancel and explicit coverage limits; editor.job polls compact results; editor.capture queues native images; editor.stop closes the owned hidden Editor. map.preview remains the fast ModKit renderer. Unknown diagnostics and native images do not certify gameplay.",
   testPolicy:
@@ -333,6 +334,7 @@ const directCommands = new Set([
   "live.ui.author",
   "live.ui.release",
   "live.text.read",
+  "live.text.style",
   "live.text.author",
   "live.text.verify",
   "live.text.release",
@@ -1122,7 +1124,7 @@ function shorthand(
     };
   }
   if (name === "text.style") {
-    const file = take(args, "file"),
+    const file = args.file === undefined ? fontStyleFile : take(args, "file"),
       id = take(args, "id"),
       template = take(args, "template"),
       create = take(args, "create");
@@ -1271,7 +1273,8 @@ function lifecycle(
         "live.text.read",
         "live.text.verify",
         "live.import.verify",
-      ].includes(command.tool)
+      ].includes(command.tool) &&
+      !(command.tool === "live.text.style" && command.args.change === undefined)
     )
       throw new Error(
         "AUTHOR_LIVE_REQUIRES_STAGE: live session mutations require explicit stage/save mode",

@@ -121,16 +121,17 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
     }
     Result(b, L"{\"ready\":true,\"mapMutation\":false}"); return;
   }
+  const auto field = std::wstring(b->field);
+  const bool mapRoot = field == L"create" && std::wstring(b->unit) == L"0";
   auto selected = reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0));
   const auto rows = TriggerGraphRows(tree);
   auto row = std::find_if(rows.begin(), rows.end(), [&](const TriggerGraphRow &r) {
     return r.handle == selected && std::to_wstring(reinterpret_cast<uintptr_t>(r.handle)) == b->unit;
   });
-  if (row == rows.end() || !TriggerGraphSingleSelection(tree)) {
+  if (!mapRoot && (row == rows.end() || !TriggerGraphSingleSelection(tree))) {
     Fail(b, L"LIVE_TRIGGER_DECLARATION_SELECTION_CHANGED");
     return;
   }
-  const auto field = std::wstring(b->field);
   if (field == L"read") {
     const auto value = TriggerDeclarationSnapshot(root, true);
     if (value.empty()) Fail(b, L"LIVE_TRIGGER_DECLARATION_PANEL_UNAVAILABLE");
@@ -138,10 +139,12 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   if (field == L"create") {
-    for (int id : {320, 134, 154, 234, 274}) {
-      HWND panel = Control(root, id, id == 320 ? L"ComboBox" : L"SysTreeView32");
-      if (panel && IsWindowVisible(panel)) {
-        Fail(b, L"LIVE_TRIGGER_DECLARATION_PARENT_CONTAINER_REQUIRED"); return;
+    if (!mapRoot) {
+      for (int id : {320, 134, 154, 234, 274}) {
+        HWND panel = Control(root, id, id == 320 ? L"ComboBox" : L"SysTreeView32");
+        if (panel && IsWindowVisible(panel)) {
+          Fail(b, L"LIVE_TRIGGER_DECLARATION_PARENT_CONTAINER_REQUIRED"); return;
+        }
       }
     }
     const auto kind = std::wstring(b->value);
@@ -161,6 +164,20 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
       Fail(b, L"LIVE_TRIGGER_DECLARATION_CREATE_CHANGED");
       return;
     }
+    if (mapRoot) {
+      if (TriggerPendingUserInput(root)) {
+        Fail(b, L"LIVE_TRIGGER_DECLARATION_MANUAL_BUFFER_PRESERVED"); return;
+      }
+      SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, 0);
+      const auto remaining = TriggerGraphRows(tree);
+      const bool hasSelection = std::any_of(remaining.begin(), remaining.end(), [&](const TriggerGraphRow &item) {
+        return SendMessageW(tree, TVM_GETITEMSTATE, reinterpret_cast<WPARAM>(item.handle), TVIS_SELECTED) != 0;
+      });
+      if (SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0) || hasSelection ||
+          ModuleTree(tree).hash != snapshot.hash) {
+        Fail(b, L"LIVE_TRIGGER_DECLARATION_ROOT_SELECTION_UNCONFIRMED"); return;
+      }
+    }
     SetActiveWindow(root);
     SetFocus(tree);
     if (GetFocus() != tree || !Invoke(root, command)) {
@@ -175,7 +192,9 @@ static void TriggerDeclarationExecute(LiveDataRequest *b, HWND root) {
         [&](const TriggerGraphRow &r) { return r.handle == created; });
     bool named = false;
     std::wstring initialLabel;
-    if (isNew && edit && Class(edit) == L"Edit") {
+    auto parent = reinterpret_cast<HTREEITEM>(
+        SendMessageW(tree, TVM_GETNEXTITEM, TVGN_PARENT, reinterpret_cast<LPARAM>(created)));
+    if (isNew && parent == (mapRoot ? nullptr : selected) && edit && Class(edit) == L"Edit") {
       wchar_t text[512]{};
       TVITEMW item{};
       item.mask = TVIF_TEXT;

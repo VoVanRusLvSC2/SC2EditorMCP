@@ -15,7 +15,7 @@ import { terrainPlanSchema } from "../terrain/schemas.js";
 import type { TerrainOperation } from "../terrain/types.js";
 import type { GenerateArgs } from "../terrain/recipes.js";
 import { commitFiles } from "../../core/fileTransactions.js";
-import {editorLoadFiles,prepareEditorLoad} from './editorLoad.js';
+import {editorLoadFiles,editorLoadPath,prepareEditorLoad} from './editorLoad.js';
 import { inspectModExport } from "./modExport.js";
 import { preserveOpaqueFoundation, type PreservedFoundation } from './opaqueFoundation.js';
 import { inspectPackedMapInfo } from "./packedMapInfo.js";
@@ -339,7 +339,7 @@ export class MapWorkspace {
         throw new Error("INVALID_MAP_FOUNDATION: " + JSON.stringify("issues" in inspection ? inspection.issues : []));
     } else if(preserveUnsupportedFoundation) throw Error('OPAQUE_FOUNDATION_NOT_REQUIRED');
     const actualNames = new Map(inspection.files.map((file) => [file.file.toLowerCase(), file.file]));
-    const componentName = (name: string) => actualNames.get(name.toLowerCase()) ?? name;
+    const componentName = (name: string) => editorLoadPath(name, actualNames);
     const prepareLoad = async (root: string) => {
       if(kind === "mod") return { changed:[] as string[],objects:0,addedPreloads:0,rendering:"NOT_APPLICABLE_MOD",next:new Map<string,Buffer>() };
       if(preservedFoundation || legacyMapInfo) return { changed:[] as string[],objects:0,addedPreloads:0,rendering:"NOT_VERIFIED_LEGACY_LOAD_COMPONENTS_PRESERVED",next:new Map<string,Buffer>() };

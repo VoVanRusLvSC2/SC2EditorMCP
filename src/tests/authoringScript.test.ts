@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {compileAuthorScript} from '../app/authoringScript.js';
+
+test('compact style commands default to the native map stylesheet and retain explicit targets', () => {
+  const command = 'text style id=Radio template=StandardExtendedTemplate height=20';
+  const canonical = 'Base.SC2Data/UI/FontStyles.SC2Style';
+  assert.deepEqual(compileAuthorScript(command,'save'), compileAuthorScript(command+' file='+canonical,'save'));
+  assert.equal(compileAuthorScript(command+' file=Custom.SC2Style','save')[0].args.styleFile,'Custom.SC2Style');
+});
 import {compactResult,runMcpBatch,type BatchTool} from '../app/mcpBatch.js';
 import {refreshBeginSchema} from '../modules/editorLive/refreshBegin.js';
 import {refreshResourcesSchema} from '../modules/editorLive/refreshResources.js';

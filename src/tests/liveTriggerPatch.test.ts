@@ -14,6 +14,18 @@ import { compileAuthorScript } from "../app/authoringScript.js";
 import { changedOwnerDirtyRoot, projectDirtyRoots, verifyUnrelated } from "../modules/editorLive/triggerPatchGraph.js";
 
 const base = { archive: "Current.SC2Map", windowId: "1", path: "MAIN/Start" };
+test("a grouped patch can create and address a new top-level GUI trigger", () => {
+  const plan = compileTriggerPatch({
+    ...base,
+    path: "Start",
+    groupHistory: true,
+    script: "new_declaration path=/ kind=trigger name=Start\nappend_event event=periodic seconds=2",
+  });
+  assert.deepEqual(plan.future, ["Start"]);
+  assert.deepEqual(plan.paths, ["Start"]);
+  assert.equal(plan.steps[0].args.path, "/");
+  assert.equal(plan.steps[1].args.path, "Start");
+});
 test("compact patch preflights all native schemas, aliases and future owners", () => {
   const p = compileTriggerPatch({
     ...base,

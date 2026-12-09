@@ -30,6 +30,7 @@ import {
   triggerDeclarationSetSchema,
   triggerDeclarationRenameSchema,
   triggerNewDeclarationSchema,
+  newDeclarationPath,
 } from "./triggerDeclaration.js";
 import { triggerMemberCreateSchema, triggerMemberDeleteSchema } from "./triggerMembers.js";
 
@@ -358,7 +359,7 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
       command === "new_declaration" &&
       ["trigger", "function", "action_definition", "condition_definition", "event_definition", "preset_type", "record"].includes(String(args.kind))
     )
-      future.add(args.path + "/" + args.name);
+      future.add(newDeclarationPath(String(args.path), String(args.name)));
     if (command === "declaration_rename" && (args.view === "return_type" || args.view === "preset_type")) {
       const renamed = String(args.path).split("/").slice(0, -1).concat(String(args.name)).join("/");
       future.add(renamed);

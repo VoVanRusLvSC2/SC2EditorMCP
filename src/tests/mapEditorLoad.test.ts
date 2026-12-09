@@ -8,6 +8,38 @@ import {versionMarker,readVersion} from '../modules/document/codecs/metadata.js'
 import {Workspace} from '../core/workspace.js';
 import {MapWorkspace} from '../modules/map/workspace.js';
 import {scanXml} from '../core/xmlScanner.js';
+import {fontStyleFile,fontVersionFile} from '../modules/map/fontStyleLoad.js';
+
+test('registers map fonts with and without placements and preserves an existing native version', () => {
+  for (const withObjects of [false, true]) {
+    const files = fixture();
+    if (!withObjects) files.delete('Objects');
+    files.set(fontStyleFile, Buffer.from('<StyleFile><Style name="Radio"/><Style name="Alert"/></StyleFile>'));
+    files.set('ComponentList.SC2Components', Buffer.from('<Components><!-- keep --></Components>'));
+    const load = prepareEditorLoad(files);
+    const manifest = load.next.get('ComponentList.SC2Components')!.toString();
+    assert.ok(manifest.includes('<!-- keep -->'));
+    assert.ok(manifest.includes('<DataComponent Type="font">UI/FontStyles.SC2Style</DataComponent>'));
+    const version = readVersion(load.next.get(fontVersionFile)!);
+    assert.equal(version.tag, 'font');
+    assert.equal(version.build, 98310);
+    assert.equal(version.entryCount, 2);
+    const original = versionMarker('font',version,12345,1);
+    load.next.set(fontVersionFile, original);
+    const again = prepareEditorLoad(load.next);
+    assert.deepEqual(again.changed, []);
+    assert.deepEqual(again.next.get(fontVersionFile), original);
+  }
+});
+
+test('preserves a map that explicitly registers an alternate font file', () => {
+  const files = fixture();
+  files.delete('Objects');
+  files.delete('t3Terrain.xml');
+  files.set(fontStyleFile,Buffer.from('<StyleFile/>'));
+  files.set('ComponentList.SC2Components',Buffer.from('<Components><DataComponent Type="font">UI/Alternate.SC2Style</DataComponent></Components>'));
+  assert.deepEqual(prepareEditorLoad(files).changed, []);
+});
 
 function fixture(){return new Map([
  ['Objects',Buffer.from('<PlacedObjects Version="27"><ObjectUnit Id="1" Position="1,2,0" UnitType="Marine" Player="1"/><ObjectDoodad Id="2" Position="3,4,8" Type="AgriaTree" Variation="1"/><ObjectDoodad Id="3" Position="4,5,8" Type="AgriaTree"/></PlacedObjects>')],

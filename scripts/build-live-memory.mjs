@@ -29,6 +29,7 @@ try {
     "lighting_current.inc",
     "import_dialog.inc",
     "module_inspection.inc",
+    "font_style.inc",
     "trigger_script.inc",
     "trigger_localized_text.inc",
     "trigger_graph.inc",

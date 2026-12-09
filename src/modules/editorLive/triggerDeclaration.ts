@@ -103,6 +103,10 @@ export const triggerNewDeclarationSchema = target
     expectedTreeHash: z.string().regex(/^\d+$/),
   })
   .strict();
+
+export function newDeclarationPath(parent: string, name: string) {
+  return parent === "/" ? name : parent + "/" + name;
+}
 export const triggerDeclarationRenameSchema = triggerDeclarationSchema
   .extend({
     name: display.refine((v) => v.length <= 63 && !v.includes("/") && !v.includes("*")),
@@ -599,24 +603,25 @@ export async function newDeclaration(
   const a = triggerNewDeclarationSchema.parse(input),
     tree = await readTriggerTreePages(c.desktop, c.window, 28);
   if (tree.fingerprint !== a.expectedTreeHash) throw Error("LIVE_TRIGGER_DECLARATION_TREE_CHANGED");
-  const parent = declarationPath(tree.items, a.path);
-  if (tree.items.some((x) => x.parent === parent.handle && nameOf(x.text) === a.name))
+  const parentHandle = a.path === "/" ? "0" : declarationPath(tree.items, a.path).handle;
+  if (tree.items.some((x) => x.parent === parentHandle && nameOf(x.text) === a.name))
     throw Error("LIVE_TRIGGER_DECLARATION_NAME_EXISTS");
   await c.guardArchive();
   z.object({ ready: z.literal(true) }).parse(
     await c.desktop.command(c.window, 69, { field: "preflight" }),
   );
-  await c.desktop.command(c.window, 55, {
-    unit: "28",
-    field: parent.handle,
-    expected: tree.fingerprint,
-  });
+  if (parentHandle !== "0")
+    await c.desktop.command(c.window, 55, {
+      unit: "28",
+      field: parentHandle,
+      expected: tree.fingerprint,
+    });
   let submitted = false;
   try {
     submitted = true; // An exception may lose the original command's reply.
     const ack = z.object({ submitted: z.literal(true), nameSubmitted: z.boolean(), initialLabel: z.string().optional() }).parse(
       await c.desktop.command(c.window, 69, {
-        unit: parent.handle,
+        unit: parentHandle,
         field: "create",
         value: a.kind,
         token: a.name,
@@ -627,7 +632,7 @@ export async function newDeclaration(
     const after = await readTriggerTreePages(c.desktop, c.window, 28);
     const matches = after.items.filter(
       (x) =>
-        x.parent === parent.handle &&
+        x.parent === parentHandle &&
         nameOf(x.text) === a.name &&
         !tree.items.some((t) => t.handle === x.handle),
     );
@@ -643,7 +648,7 @@ export async function newDeclaration(
       JSON.stringify(originalTree) === JSON.stringify(verifiedTree);
     return {
       status: verified ? (a.kind === "folder" ? "applied" : "needs_parameters") : "verification_failed",
-      path: a.path + "/" + a.name,
+      path: newDeclarationPath(a.path, a.name),
       kind: a.kind,
       name: a.name,
       nativeTreeVerified: !!verified,

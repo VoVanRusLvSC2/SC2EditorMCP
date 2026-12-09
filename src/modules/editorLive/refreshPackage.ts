@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import * as z from "zod/v4";
 import { directoryManifest, type DirectoryEntry } from "../../archive/archiveAdapter.js";
-import { editorLoadFiles, prepareEditorLoad } from "../map/editorLoad.js";
+import { editorLoadFiles, editorLoadPath, prepareEditorLoad } from "../map/editorLoad.js";
 import { currentArchive, liveDigest, liveFileDigest } from "./identity.js";
 import type { LiveRuntime } from "./runtime.js";
 
@@ -26,15 +26,17 @@ async function assertPreparedContents(
     )
       throw Error("LIVE_REFRESH_EXPORT_LOAD_DECLARATION_INVALID");
     const inputs = new Map<string, Buffer>();
+    const actualNames = new Map(manifest.map(entry => [entry.file.toLowerCase(), entry.file]));
     for (const file of editorLoadFiles) {
+      const actual = editorLoadPath(file, actualNames);
       let bytes: Buffer;
       try {
-        bytes = await fs.readFile(path.join(root, file));
+        bytes = await fs.readFile(path.join(root, actual));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         bytes = Buffer.alloc(0);
       }
-      const pinned = expected.get(file);
+      const pinned = expected.get(actual);
       if (pinned !== undefined && liveDigest(bytes) !== pinned)
         throw Error("LIVE_REFRESH_COMPONENTS_CHANGED_DURING_EXPORT: " + file);
       if (pinned === undefined && bytes.length)
@@ -47,7 +49,7 @@ async function assertPreparedContents(
       load.changed.some((file) => !declaredLoadChanges.includes(file))
     )
       throw Error("LIVE_REFRESH_EXPORT_LOAD_DECLARATION_INVALID");
-    for (const file of load.changed) expected.set(file, liveDigest(load.next.get(file)!));
+    for (const file of load.changed) expected.set(editorLoadPath(file, actualNames), liveDigest(load.next.get(file)!));
   }
   const keys = new Set([...expected.keys(), ...Object.keys(emitted)]);
   for (const file of keys)

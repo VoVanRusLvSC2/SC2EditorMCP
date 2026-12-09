@@ -615,7 +615,8 @@ stop a compact batch before subsequent edits or Save: compatible references,
 defaults and compilation need review. The native field and other main-tree
 declarations are checked; full reference-graph preservation is not claimed.
 
-`live.trigger.new_declaration` accepts an existing folder/library `path`,
+`live.trigger.new_declaration` accepts an existing folder/library `path` or
+`path=/` to add an item directly to the current map's Trigger tree,
 `kind=variable|function|action_definition`, a `name` and a fresh `expectedTreeHash`.
 It invokes original New, commits the new inline name once and verifies a single
 new sibling. `kind=trigger` creates an ordinary trigger in the same way. Native
@@ -921,8 +922,8 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog. Native water and pathing groups accept up to four world samples. | Broader brush families, additional cliff profiles and larger contours remain open for direct authoring. Component plans can author larger contours. |
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
-| Text | Original locale export/import; existing typed Text writer and compact commands; native same-file Save plus post-save verification | One exportable locale per batch; deletion, unexported strings, fonts/styles and linked component groups remain unfinished |
-| Imports | Original Import Files adds new resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the added bytes or the removed path's absence. | Flat addition staging, 16 files/16 MiB each/64 MiB total. Direct replacement and linked application remain open. |
+| Text | Original locale export/import and native same-file Save with post-save verification. Direct controls for three numeric properties of an existing map-local font style. | One exportable locale per batch. Deletion, unexported strings, direct style creation and linked component groups remain open. |
+| Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
 
@@ -1644,6 +1645,20 @@ Undo and Redo restored the complete exact archive on its original path in the
 same frame. A separate duplicate trigger parameter key was discarded from its
 non-owning table by the original serializer and returned a verification failure.
 
+### Map-local font styles
+
+Use `live.text.style` with the archive, a window ID for the same document, and
+the exact saved style `id`. It selects the original Font Styles tab, the current
+map's Data Source and the matching row. The read returns the three numeric
+properties, whether each supports editing, and the archive/style fingerprints.
+
+To edit, pass `change={property,value,expectedSha256,expectedStyleHash}` using
+the fingerprints from the read. The properties are `height`, `shadowOffset` and
+`outlineWidth`. Use a clean saved document with the standard map stylesheet.
+The adapter checks the saved ID against the native source and selection because
+the 98745 list can abbreviate names. Save through the original File > Save
+command to persist the edit.
+
 ## Immutable helper lifecycle
 
 `npm run live:build` builds the C# bridge into a source-tagged immutable
@@ -1675,6 +1690,13 @@ picker, verifies the checked files and target prefix, and submits once. Native
 read handles pin all staged bytes and their SHA-256 manifest until the original
 handler returns. Manual input or stale component/process/archive state refuses.
 New paths and preservation of prior visible paths are checked separately.
+
+To replace saved resources in place, set `replaceExisting=true` on
+`live.import.prepare`. Each destination must exactly match a saved file and
+its native Document Files entry. Use a clean document for replacement.
+MCP confirms the original Import Files warning only when it lists every
+requested destination and no other paths. Existing links keep the same asset
+paths. Use the same Save and verification commands as for an addition.
 
 Keep the returned `pendingId`, including after unknown submissions. The shared
 pending-component journal also serves localized Text without changing its
@@ -2170,3 +2192,17 @@ generators should produce the delta once and dispatch through a supported live
 provider. Unsupported components refuse before native application. Private
 Toolkit sources, instrumented games, maps, assets and binaries remain excluded
 from source publication.
+
+### Map font styles in the open Editor
+
+Use `live.refresh.author` in a same-file refresh session to create or edit the map's
+`Base.SC2Data/UI/FontStyles.SC2Style` with a command such as
+
+```text
+text style id=ConvoyRadio create=true template=StandardExtendedTemplate height=20
+```
+
+Apply the prepared revision and open **Text → Font Styles** with the map selected as
+the data source. Normal map export adds the native font component and its version
+marker when missing. Existing native version markers are preserved. The change
+can be reversed with the same-file refresh history.

@@ -50,6 +50,7 @@ const pendingSchema = z.union([
 ]);
 export const importPrepareSchema = documentTargetSchema
   .extend({
+    replaceExisting: z.boolean().default(false),
     prefix: z
       .string()
       .min(8)
@@ -129,14 +130,14 @@ export class LiveImports {
         "live.import.release",
       ],
       scope:
-        "Add resources through Import Files or remove one saved Assets file through the original Import module",
+        "Add or replace resources through Import Files, or remove one saved Assets file through the original Import module",
       limits:
         "16 flat files; 16 MiB per file/64 MiB total; 128 original tree nodes; four ten-minute snapshots",
       copiesCreated: 0,
       reopensMap: false,
       savesMap: false,
       unsupported: [
-        "Overwrite imports",
+        "Replacing resources in a dirty document",
         "Reserved map components and executable/source distribution",
         "Atomic linked component application",
         "Files above 16 MiB",
@@ -179,7 +180,7 @@ export class LiveImports {
     }
     return { hash: tree.fingerprint, paths: [...paths.values()] };
   }
-  async prepare(input: z.infer<typeof importPrepareSchema>) {
+  async prepare(input: z.input<typeof importPrepareSchema>) {
     return this.run(async () => {
       for (const [id, s] of this.snapshots) if (s.expires <= Date.now()) this.snapshots.delete(id);
       if (this.snapshots.size >= 4) throw Error("LIVE_IMPORT_SNAPSHOT_LIMIT");
@@ -195,15 +196,22 @@ export class LiveImports {
           existing = new Set([...tree.paths, ...savedNames].map((n) => n.toLowerCase())),
           names = new Set<string>(),
           files = [];
+        if (args.replaceExisting && documentDirty(w))
+          throw Error("LIVE_IMPORT_REPLACE_REQUIRES_CLEAN_DOCUMENT");
         let total = 0;
         for (const file of args.files) {
           const name = file.name.toLowerCase(),
-            destination = (args.prefix + name).toLowerCase();
-          if (
-            names.has(name) ||
-            existing.has(destination) ||
-            savedNames.some((e) => destination.startsWith(e.toLowerCase() + "/"))
-          )
+            exactPath = args.prefix + file.name,
+            destination = exactPath.toLowerCase();
+          if (names.has(name)) throw Error("LIVE_IMPORT_DESTINATION_EXISTS");
+          if (args.replaceExisting) {
+            const exact = (entries: string[]) => {
+              const matches = entries.filter((entry) => entry.toLowerCase() === destination);
+              return matches.length === 1 && matches[0] === exactPath;
+            };
+            if (!exact(tree.paths) || !exact(savedNames))
+              throw Error("LIVE_IMPORT_REPLACE_EXACT_FILE_REQUIRED");
+          } else if (existing.has(destination) || savedNames.some((e) => destination.startsWith(e.toLowerCase() + "/")))
             throw Error("LIVE_IMPORT_DESTINATION_EXISTS");
           names.add(name);
           const source = this.workspace.resolveUserPath(file.source),
@@ -226,9 +234,10 @@ export class LiveImports {
         }
         const staged = await stageImport(files, this.desktop, w),
           snapshotId = randomUUID();
+        const fresh = await this.window(target, w);
         if (
           (await currentArchive(this.workspace.root, target.archive)).sha256 !== archive.sha256 ||
-          (await this.tree(await this.window(target, w))).hash !== tree.hash
+          (await this.tree(fresh)).hash !== tree.hash || (args.replaceExisting && documentDirty(fresh))
         )
           throw Error("LIVE_IMPORT_PREPARATION_CONTEXT_CHANGED");
         this.snapshots.set(snapshotId, {
@@ -243,6 +252,8 @@ export class LiveImports {
         return {
           status: "prepared",
           snapshotId,
+          replaceExisting: args.replaceExisting,
+          archiveSha256: archive.sha256,
           files: staged.files.map((f) => ({ ...f, destination: args.prefix + f.name })),
           nativeMutationAttempted: false,
           copiesCreated: 0,
@@ -261,6 +272,8 @@ export class LiveImports {
       return withEditorLease(w, async () => {
         const pending = await this.pending.read(w, s.target.archive);
         if (pending) throw Error("LIVE_IMPORT_PENDING_SAVE_OR_VERIFY: " + pending.id);
+        if (s.target.replaceExisting && documentDirty(w))
+          throw Error("LIVE_IMPORT_REPLACE_REQUIRES_CLEAN_DOCUMENT");
         if (
           (await currentArchive(this.workspace.root, s.target.archive)).sha256 !==
             s.archiveSha256 ||
@@ -283,13 +296,14 @@ export class LiveImports {
               w,
               s.staged,
               s.target.prefix,
+              s.target.replaceExisting,
             ),
             fresh = await this.window(s.target, w),
             actual = await this.tree(fresh),
             found = new Set(actual.paths.map((n) => n.toLowerCase())),
             nativeTreeVerified = s.staged.files.every((f) =>
               found.has((s.target.prefix + f.name).toLowerCase()),
-            ),
+            ) && (!s.target.replaceExisting || actual.paths.length === s.paths.length),
             previousPathsPreserved = s.paths.every((p) => found.has(p.toLowerCase())),
             archiveUnchanged =
               (await currentArchive(this.workspace.root, s.target.archive)).sha256 ===

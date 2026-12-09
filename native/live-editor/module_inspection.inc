@@ -427,6 +427,7 @@ static void TriggerLocaleMenu(LiveDataRequest *request, HWND root) {
 }
 
 #include "trigger_localized_text.inc"
+#include "font_style.inc"
 static void RemoveImportResource(LiveDataRequest *request, HWND root) {
   const auto stop = [&](const wchar_t *reason) {
     Result(request, L"{\"status\":\"stopped\",\"reason\":" + Quote(reason) + L"}");
@@ -523,6 +524,10 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   const std::wstring field = b->field;
+  if ((b->operation == 50 && field == L"font_style_read") ||
+      (b->operation == 69 && field == L"font_style_set")) {
+    FontStyleExecute(b, root); return;
+  }
   if (b->operation == 50 && field == L"import_remove") {
     RemoveImportResource(b, root);
     return;

@@ -29,6 +29,7 @@ async function fixture(t: test.TestContext, bytes = Buffer.from("Native asset fi
     dropOthers: false,
     manual: false,
     imports: 0,
+    warningMismatch: false,
     treeHash: "before",
     existing: [] as string[],
     saved: new Map<string, Buffer>(),
@@ -97,10 +98,19 @@ async function fixture(t: test.TestContext, bytes = Buffer.from("Native asset fi
         return { optionsSet: true };
       }
       if (op === 58) {
+        if (args.field === "replace") {
+          dialog = "Warning";
+          fingerprint++;
+          return { submitted: true };
+        }
+        if (args.field === "confirmReplace") {
+          assert.equal(dialog, "Warning");
+          if (state.warningMismatch) throw Error("LIVE_IMPORT_REPLACE_WARNING_MISMATCH");
+        }
         state.imports++;
         if (state.dropOthers) state.existing = [];
         for (const name of await fs.readdir(state.staged)) {
-          state.existing.push(state.prefix + name);
+          if (!state.existing.includes(state.prefix + name)) state.existing.push(state.prefix + name);
           state.saved.set(state.prefix + name, await fs.readFile(path.join(state.staged, name)));
         }
         state.treeHash = "after";
@@ -108,7 +118,7 @@ async function fixture(t: test.TestContext, bytes = Buffer.from("Native asset fi
         w.title = `Import - [${archive}*] - StarCraft II Editor`;
         if (state.lose) throw Error("lost native acknowledgement");
         dialog = "";
-        return { submitted: true };
+        return { submitted: true, ...(args.field === "confirmReplace" && { replacementConfirmed: true }) };
       }
       if (op === 54) {
         dialog = "";
@@ -145,6 +155,38 @@ async function fixture(t: test.TestContext, bytes = Buffer.from("Native asset fi
   });
   return { live, create, state, w, target, args, bytes, archive, source };
 }
+test("resource replacement requires exact saved destinations and the confirmed original warning", async (t) => {
+  const f = await fixture(t);
+  const args = { ...f.args, replaceExisting: true };
+  const destination = f.args.prefix + f.args.files[0].name;
+  f.state.existing.push(destination);
+  await assert.rejects(f.live.prepare(args), /REPLACE_EXACT_FILE_REQUIRED/);
+  f.state.saved.set(destination, Buffer.from("Old bytes"));
+  const plan = await f.live.prepare(args);
+  f.w.title = `Import - [${f.archive}*] - StarCraft II Editor`;
+  await assert.rejects(f.live.apply({ snapshotId: plan.snapshotId }), /REQUIRES_CLEAN_DOCUMENT/);
+  f.w.title = `Import - [${f.archive}] - StarCraft II Editor`;
+  const applied = await f.live.apply({ snapshotId: plan.snapshotId });
+  assert.equal(applied.status, "import_submitted");
+  assert.equal(applied.native?.replacementConfirmed, true);
+  await fs.writeFile(f.archive, "saved replacement");
+  f.w.title = `Import - [${f.archive}] - StarCraft II Editor`;
+  assert.equal((await f.live.verify({ ...f.target, pendingId: applied.pendingId })).status, "verified");
+});
+
+test("an unexpected replacement warning never commits or replays the import", async (t) => {
+  const f = await fixture(t);
+  const destination = f.args.prefix + f.args.files[0].name;
+  f.state.existing.push(destination);
+  f.state.saved.set(destination, Buffer.from("Old bytes"));
+  const plan = await f.live.prepare({ ...f.args, replaceExisting: true });
+  f.state.warningMismatch = true;
+  const applied = await f.live.apply({ snapshotId: plan.snapshotId });
+  assert.equal(applied.status, "unknown");
+  assert.equal(f.state.imports, 0);
+  assert.equal(f.state.saved.get(destination)?.toString(), "Old bytes");
+  await assert.rejects(f.live.apply({ snapshotId: plan.snapshotId }), /SNAPSHOT_EXPIRED/);
+});
 
 test("original asset import is single-use, pending across sessions, and verifies exact saved bytes", async (t) => {
   const f = await fixture(t, Buffer.alloc(1024 * 1024 + 19, 0x9a)),
