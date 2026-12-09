@@ -237,6 +237,67 @@ static void CutsceneDocumentFileCommand(LiveDataRequest *request, HWND root, boo
   Result(request, L"{\"submitted\":true}");
 }
 
+static MenuCommand CutsceneDirectMenuItem(HMENU menu, const wchar_t *name) {
+  const int count = menu ? GetMenuItemCount(menu) : -1;
+  if (count < 1 || count > 256) return {};
+  MenuCommand found;
+  for (int i = 0; i < count; ++i) {
+    wchar_t text[128]{};
+    GetMenuStringW(menu, i, text, std::size(text), MF_BYPOSITION);
+    if (Clean(text) != name) continue;
+    const auto flags = GetMenuState(menu, i, MF_BYPOSITION);
+    if (found.menu || flags == UINT(-1) || (flags & (MF_DISABLED | MF_GRAYED))) return {};
+    found = {menu, i, GetMenuItemID(menu, i)};
+  }
+  return found;
+}
+
+static void CutsceneAddNode(LiveDataRequest *request, HWND root, const std::wstring &scene) {
+  const std::wstring kind = request->value;
+  const wchar_t *label = kind == L"game_camera" ? L"Game Camera" :
+    kind == L"target_camera" ? L"Target Camera" : kind == L"director" ? L"Director" :
+    kind == L"path" ? L"Path" : kind == L"fog" ? L"Fog" :
+    kind == L"render_to_target" ? L"RTT (Render To Target)" :
+    kind == L"halo_controller" ? L"Halo Controller" : nullptr;
+  const auto files = Control(root, 33, L"SysTreeView32");
+  const auto timeline = Control(root, 44, L"SysTreeView32");
+  if (!label || scene != request->unit || !timeline || !IsWindowVisible(timeline) ||
+      SelectedCutsceneDocumentFile(files) != scene || CutscenePendingInput(root)) {
+    Fail(request, L"LIVE_CUTSCENE_NODE_ADD_CONTEXT_CHANGED"); return;
+  }
+  const auto item = TreeView_GetRoot(timeline);
+  const auto expected = ModuleTree(timeline, false, 0, true, 12000).hash;
+  if (!item || TreeView_GetNextSibling(timeline, item) || TreeView_GetCount(timeline) >= 128 ||
+      expected.empty() || expected != request->expected) {
+    Fail(request, L"LIVE_CUTSCENE_TIMELINE_CHANGED"); return;
+  }
+  SetActiveWindow(root);
+  SetFocus(timeline);
+  if (!TreeView_SelectItem(timeline, item) || TreeView_GetSelection(timeline) != item ||
+      GetActiveWindow() != root || GetFocus() != timeline) {
+    Fail(request, L"LIVE_CUTSCENE_NODE_ADD_SELECTION_CHANGED"); return;
+  }
+
+  auto menu = GetMenu(root);
+  SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
+  for (const auto *name : {L"Object", L"Add Node"}) {
+    const auto parent = CutsceneDirectMenuItem(menu, name);
+    menu = parent.menu ? GetSubMenu(parent.menu, parent.position) : nullptr;
+    if (!menu) break;
+    SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(menu), MAKELPARAM(parent.position, FALSE));
+  }
+  const auto action = CutsceneDirectMenuItem(menu, label);
+  if (action.id == 0 || action.id >= 65535 || GetSubMenu(action.menu, action.position)) {
+    Fail(request, L"LIVE_CUTSCENE_NODE_ADD_UNAVAILABLE"); return;
+  }
+  if (TreeView_GetSelection(timeline) != item || SelectedCutsceneDocumentFile(files) != scene ||
+      ModuleTree(timeline, false, 0, true, 12000).hash != expected || CutscenePendingInput(root)) {
+    Fail(request, L"LIVE_CUTSCENE_NODE_ADD_CONTEXT_CHANGED"); return;
+  }
+  SendMessageW(root, WM_COMMAND, action.id, 0);
+  Result(request, L"{\"submitted\":true}");
+}
+
 static void CutsceneRenameNode(LiveDataRequest *request, HWND root, const std::wstring &scene) {
   const std::wstring from = request->unit, to = request->value;
   const auto timeline = Control(root, 44, L"SysTreeView32");
@@ -281,6 +342,9 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   }
   if (!wcscmp(request->field, L"cutscene_scene_activate") || !wcscmp(request->field, L"cutscene_scene_create")) {
     CutsceneDocumentFileCommand(request, root, !wcscmp(request->field, L"cutscene_scene_create")); return;
+  }
+  if (!wcscmp(request->field, L"cutscene_node_add")) {
+    CutsceneAddNode(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_node_rename")) {
     CutsceneRenameNode(request, root, scene); return;

@@ -17,10 +17,25 @@ export const cutscenePreviewSchema = z.union([
     expectedTimeMs: timeMs,
   }),
 ]);
-export const cutsceneRenameSchema = documentTargetSchema.extend({
+const timelineTargetSchema = documentTargetSchema.extend({
   expectedScene: z.string().min(1).max(127),
   expectedTimelineFingerprint: z.string().regex(/^\d+$/),
   expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+const cutsceneNodeLabels = {
+  director: "Director",
+  game_camera: "Game Camera",
+  target_camera: "Target Camera",
+  path: "Path",
+  fog: "Fog",
+  halo_controller: "Halo Controller",
+  render_to_target: /^RTT Channel \d+$/,
+} as const;
+export const cutsceneAddNodeSchema = timelineTargetSchema.extend({
+  kind: z.enum(Object.keys(cutsceneNodeLabels) as (keyof typeof cutsceneNodeLabels)[]),
+});
+
+export const cutsceneRenameSchema = timelineTargetSchema.extend({
   from: z.string().min(1).max(127),
   to: z.string().min(1).max(80).refine(name => name.trim() === name && !Array.from(name).some(c => c.charCodeAt(0) < 32)),
 });
@@ -43,13 +58,30 @@ const sceneView = z.object({
   sceneTree: previewTree,
   timeline: previewTree,
 });
+type Timeline = NonNullable<z.infer<typeof previewTree>>;
 type CutscenePreview = z.infer<typeof cutscenePreviewSchema>;
+type CutsceneAddNode = z.infer<typeof cutsceneAddNodeSchema>;
 type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
 type CutsceneCreate = z.infer<typeof cutsceneCreateSchema>;
 
 function documentSceneActive(view: z.infer<typeof sceneView>, scene: string) {
   const root = view.timeline?.items[0];
   return view.scene === scene && view.selectedDocumentScene === scene && root?.depth === 0 && root.text === scene;
+}
+
+function sameTimelineRows(actual: Timeline["items"], expected: { depth: number; text: string }[]) {
+  return actual.length === expected.length &&
+    actual.every((item, index) => item.depth === expected[index].depth && item.text === expected[index].text);
+}
+
+function addedTimelineNode(before: Timeline, after: Timeline, kind: CutsceneAddNode["kind"]) {
+  if (after.total !== before.total + 1 || after.total !== after.items.length) return;
+  const index = after.items.findIndex(item => item.depth === 1 && item.selected);
+  if (index < 0) return;
+  const node = after.items[index];
+  const label = cutsceneNodeLabels[kind];
+  if (typeof label === "string" ? node.text !== label : !label.test(node.text)) return;
+  if (sameTimelineRows(after.items.filter((_, position) => position !== index), before.items)) return node;
 }
 
 function mapCaption(window: EditorWindow) {
@@ -85,6 +117,10 @@ export class LiveCutscenes {
     return this.run(cutscenePreviewSchema.parse(input));
   }
 
+  async addNode(input: CutsceneAddNode) {
+    return this.run(cutsceneAddNodeSchema.parse(input));
+  }
+
   async rename(input: z.infer<typeof cutsceneRenameSchema>) {
     return this.run(cutsceneRenameSchema.parse(input));
   }
@@ -93,14 +129,14 @@ export class LiveCutscenes {
     return this.run(cutsceneCreateSchema.parse(input));
   }
 
-  private async run(input: CutscenePreview | CutsceneRename | CutsceneCreate) {
+  private async run(input: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode) {
     if (this.closed || this.busy || this.blocked()) throw Error("LIVE_CUTSCENE_BUSY");
     const result = this.perform(input);
     this.task = result.catch(() => {});
     try { return await result; } finally { this.task = undefined; }
   }
 
-  private async perform(args: CutscenePreview | CutsceneRename | CutsceneCreate) {
+  private async perform(args: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode) {
     const { archive, sha256 } = await currentArchive(this.root, args.archive);
     if ("expectedSha256" in args && args.expectedSha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
     const windows = await this.desktop.windows();
@@ -196,21 +232,30 @@ export class LiveCutscenes {
         } while (performance.now() < deadline);
         return { ...context, mapMutation: null, status: "unknown" };
       }
-      if ("from" in args) {
+      if ("from" in args || "kind" in args) {
         const timeline = before.timeline;
         if (before.scene !== args.expectedScene || !timeline || timeline.fingerprint !== args.expectedTimelineFingerprint ||
             timeline.total !== timeline.items.length) throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
-        const count = (name: string) => timeline.items.filter(item => item.depth > 0 && item.text === name).length;
-        if (count(args.from) !== 1) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
-        if (args.from === args.to) return { ...context, ...before, status: "unchanged" };
-        if (count(args.to)) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
-        const expected = timeline.items.map(({ depth, text }) => ({ depth, text: depth > 0 && text === args.from ? args.to : text }));
+        let rename: { depth: number; text: string }[] | undefined;
+        if ("from" in args) {
+          const count = (name: string) => timeline.items.filter(item => item.depth > 0 && item.text === name).length;
+          if (count(args.from) !== 1) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
+          if (args.from === args.to) return { ...context, ...before, status: "unchanged" };
+          if (count(args.to)) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
+          rename = timeline.items.map(({ depth, text }) => ({ depth, text: depth > 0 && text === args.from ? args.to : text }));
+        } else {
+          if (!documentSceneActive(before, args.expectedScene)) throw Error("LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED");
+          if (timeline.total >= 128) throw Error("LIVE_CUTSCENE_TIMELINE_AT_LIMIT");
+        }
+        const field = "kind" in args ? "cutscene_node_add" : "cutscene_node_rename";
+        const unit = "kind" in args ? args.expectedScene : args.from;
+        const value = "kind" in args ? args.kind : args.to;
         try {
           z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(initial, 50, {
-            field: "cutscene_node_rename", unit: args.from, value: args.to, expected: timeline.fingerprint,
+            field, unit, value, expected: timeline.fingerprint,
           }));
         } catch (error) {
-          if (!(error instanceof NativeMemoryTimeout) || error.field !== "cutscene_node_rename" || error.nativeState !== 1) throw error;
+          if (!(error instanceof NativeMemoryTimeout) || error.field !== field || error.nativeState !== 1) throw error;
         }
         const deadline = performance.now() + 3000;
         do {
@@ -219,10 +264,16 @@ export class LiveCutscenes {
             if (active?.enabled && active.windowId === initial.windowId) {
               const after = await snapshot(active);
               if (after.scene !== before.scene) break;
-              if (after.timeline?.total === timeline.total && after.timeline.items.length === expected.length &&
-                  after.timeline.items.every((item, index) => item.depth === expected[index].depth && item.text === expected[index].text) &&
-                  (await currentArchive(this.root, archive)).sha256 === sha256) {
-                return { ...context, ...after, from: args.from, to: args.to, mapMutation: true, status: "applied" };
+              const afterTimeline = after.timeline;
+              if (afterTimeline && afterTimeline.total === afterTimeline.items.length) {
+                const node = "kind" in args && documentSceneActive(after, args.expectedScene) ?
+                  addedTimelineNode(timeline, afterTimeline, args.kind) : undefined;
+                const change = node && "kind" in args ? { kind: args.kind, node } :
+                  "from" in args && rename && sameTimelineRows(afterTimeline.items, rename) ?
+                    { from: args.from, to: args.to } : undefined;
+                if (change && (await currentArchive(this.root, archive)).sha256 === sha256) {
+                  return { ...context, ...after, ...change, mapMutation: true, status: "applied" };
+                }
               }
             }
           } catch (error) {

@@ -111,7 +111,7 @@ internal static partial class LiveEditor {
       bool terrain=regionalTerrain||lighting||regionCreate||operation==105||(operation>=24&&operation<=26)||operation==63||(operation>=30&&operation<=39)||(operation>=43&&operation<=45);
       bool modalPlacement=operation==25||operation==30||operation==36||operation==38||(operation>=52&&operation<=54)||(operation>=56&&operation<=59);
       bool textWrite=operation==69&&(args[7]=="font_style_set"||args[7]=="text_create_continue"||args[7]=="text_remove"||TextEntryValueRequest(args))&&w!=null&&w.title.StartsWith("Text - [");
-      bool cutscenePreview=operation==50&&(args[7]=="cutscene_preview_read"||args[7]=="cutscene_preview_command"||args[7]=="cutscene_node_rename"||args[7]=="cutscene_scene_activate"||args[7]=="cutscene_scene_create")&&w!=null&&w.title.StartsWith("Cutscenes - [");
+      bool cutscenePreview=operation==50&&(args[7]=="cutscene_preview_read"||args[7]=="cutscene_preview_command"||args[7]=="cutscene_node_rename"||args[7]=="cutscene_node_add"||args[7]=="cutscene_scene_activate"||args[7]=="cutscene_scene_create")&&w!=null&&w.title.StartsWith("Cutscenes - [");
       bool inspection=textWrite||cutscenePreview||(((operation>=50&&operation<=59)||(operation>=60&&operation<=62)||operation==64||operation==65)&&w!=null&&(w.title.StartsWith("Triggers - [")||w.title.StartsWith("UI - [")||w.title.StartsWith("Import - [")||w.title.StartsWith("Text - [")||w.title.StartsWith("Terrain - [")||w.title.StartsWith("Data - [")))||((operation==66||operation==67||operation==68||operation==69)&&w!=null&&w.title.StartsWith("Triggers - ["));
       if(w==null||w.processId.ToString()!=args[2]||w.processStart!=args[3]||CurrentCaptionKey(w.title)!=CurrentCaptionKey(args[4])||(!w.enabled&&(operation<4||operation>6)&&!modalPlacement)||(!inspection&&!w.title.StartsWith(terrain?"Terrain - [":"Data - [")))throw new Exception(terrain?"LIVE_EXACT_TERRAIN_WINDOW_REQUIRED":"LIVE_MEMORY_EXACT_DATA_WINDOW_REQUIRED");
       if(operation>=24&&operation<=26&&PortableRefreshEditor(w))
@@ -151,7 +151,7 @@ internal static partial class LiveEditor {
           (operation>=52&&operation<=54)||operation==58||operation==59);
       bool currentEditor=regionalTerrain||lighting||regionCreate||((currentPlacement||currentTrigger||currentData||currentUi||currentFiles||currentSettings||currentDataAdd||textWrite)&&PortableRefreshEditor(w));
       if(textWrite&&!currentEditor)throw new Exception("LIVE_TEXT_WRITE_BUILD_UNSUPPORTED");
-      if(cutscenePreview&&(args[7]=="cutscene_node_rename"||args[7]=="cutscene_scene_activate"||args[7]=="cutscene_scene_create")&&!currentEditor)throw new Exception("LIVE_CUTSCENE_WRITE_BUILD_UNSUPPORTED");
+      if(cutscenePreview&&(args[7]=="cutscene_node_rename"||args[7]=="cutscene_node_add"||args[7]=="cutscene_scene_activate"||args[7]=="cutscene_scene_create")&&!currentEditor)throw new Exception("LIVE_CUTSCENE_WRITE_BUILD_UNSUPPORTED");
       if(operation==69&&MemoryData.TriggerTextWriteField(args[7])&&(!TriggerTextWriteRequest(args)||!currentEditor))
         throw new Exception(args[7]=="trigger_hint_set"?"LIVE_TRIGGER_HINT_BUILD_UNSUPPORTED":
             args[7].StartsWith("trigger_grammar_")?"LIVE_TRIGGER_GRAMMAR_BUILD_UNSUPPORTED":

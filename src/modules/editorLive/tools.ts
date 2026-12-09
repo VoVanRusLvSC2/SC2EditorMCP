@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textVerifySchema } from "./text.js";
-import { cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema } from "./cutscenes.js";
+import { cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -943,6 +943,15 @@ export function registerEditorLiveTools(
       inputSchema: cutsceneCreateSchema,
     },
     async (a) => result(await live.cutscenes.create(a)),
+  );
+  server.registerTool(
+    "live.cutscene.node_add",
+    {
+      description:
+        "Add one stock node directly under the root of the active map-owned Cutscenes timeline. Pass expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview and a node kind. Uses the original Object > Add Node command and verifies the entire bounded timeline. Native Undo and Save are separate. Inspect an unknown result before taking another action.",
+      inputSchema: cutsceneAddNodeSchema,
+    },
+    async (a) => result(await live.cutscenes.addNode(a)),
   );
   server.registerTool(
     "live.cutscene.rename",

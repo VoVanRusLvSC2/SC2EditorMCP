@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema } from "../modules/editorLive/cutscenes.js";
+import { cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema } from "../modules/editorLive/cutscenes.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
   const command = "live cutscene.preview archive=Current.SC2Map windowId=42 action=";
@@ -44,4 +44,17 @@ test("creating a live cutscene requires stage, a fresh scene tree and a safe nam
   assert.equal(cutsceneCreateSchema.parse(step.args).expectedSceneTreeFingerprint, "18446744073709551615");
   assert.throws(() => cutsceneCreateSchema.parse({ ...step.args, name: "Patrol/Briefing" }));
   assert.throws(() => cutsceneCreateSchema.parse({ ...step.args, name: "NUL" }));
+});
+
+
+test("adding a cutscene node requires stage and preserves the exact guards", () => {
+  const command = 'live cutscene.node_add archive=Current.SC2Map windowId=42 kind=game_camera ' +
+    'expectedScene="001" expectedTimelineFingerprint=18446744073709551615 expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.deepEqual(cutsceneAddNodeSchema.parse(step.args), {
+    archive: "Current.SC2Map", windowId: "42", kind: "game_camera", expectedScene: "001",
+    expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
+  });
+  assert.throws(() => cutsceneAddNodeSchema.parse({ ...step.args, kind: "arbitrary_menu_command" }));
 });
