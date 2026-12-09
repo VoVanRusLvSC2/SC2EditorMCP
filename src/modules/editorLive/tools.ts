@@ -83,7 +83,7 @@ import {
   appendConfiguredTrigger,
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
-import { textReadSchema, textAuthorSchema, textVerifySchema } from "./text.js";
+import { textReadSchema, textAuthorSchema, textStyleSchema, textVerifySchema } from "./text.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -933,6 +933,15 @@ export function registerEditorLiveTools(
       inputSchema: textReadSchema,
     },
     async (a) => result(await live.text.read(a)),
+  );
+  server.registerTool(
+    "live.text.style",
+    {
+      description:
+        "Read or change one numeric property of an existing map-local Font Style through the original Text Editor. Use a clean saved map and its exact, unambiguous style ID. Without change, selects Font Styles, the current map source and the matching row, then reads height, shadowOffset and outlineWidth. To change one field, pass change={property,value,expectedSha256,expectedStyleHash} from the read. The original property range is checked. Native Save is separate. Unknown writes never replay.",
+      inputSchema: textStyleSchema,
+    },
+    async (a) => result(await live.text.style(a)),
   );
   server.registerTool(
     "live.text.author",

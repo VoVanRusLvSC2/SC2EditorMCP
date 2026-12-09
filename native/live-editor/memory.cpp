@@ -664,7 +664,8 @@ static void Execute(LiveDataRequest *b, HWND root) {
        ((CurrentTriggerAuthoringMode(componentDialog.mode) || componentDialog.literalBinding || componentDialog.presetBinding) &&
         ((operation >= 52 && operation <= 54) || operation == 58 || operation == 59)));
   const bool currentFiles = (currentTitle.rfind(L"Text - [", 0) == 0 || currentTitle.rfind(L"Import - [", 0) == 0) &&
-      ((operation >= 50 && operation <= 54) || (operation >= 57 && operation <= 59) || operation == 64);
+      ((operation >= 50 && operation <= 54) || (operation >= 57 && operation <= 59) || operation == 64 ||
+       (operation == 69 && currentTitle.rfind(L"Text - [", 0) == 0 && !wcscmp(b->field, L"font_style_set")));
   const bool currentSettings = (currentTitle.rfind(L"Terrain - [", 0) == 0 || currentTitle.rfind(L"Data - [", 0) == 0) &&
       ((operation == 51 && SettingsDialogMode(b->field)) ||
        (SettingsDialogMode(componentDialog.mode) &&

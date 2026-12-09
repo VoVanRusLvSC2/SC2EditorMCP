@@ -922,7 +922,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog. Native water and pathing groups accept up to four world samples. | Broader brush families, additional cliff profiles and larger contours remain open for direct authoring. Component plans can author larger contours. |
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
-| Text | Original locale export/import; existing typed Text writer and compact commands; native same-file Save plus post-save verification | One exportable locale per batch; deletion, unexported strings, fonts/styles and linked component groups remain unfinished |
+| Text | Original locale export/import and native same-file Save with post-save verification. Direct controls for three numeric properties of an existing map-local font style. | One exportable locale per batch. Deletion, unexported strings, direct style creation and linked component groups remain open. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
@@ -1644,6 +1644,20 @@ verified both native re-export and the saved text table. The saved-history
 Undo and Redo restored the complete exact archive on its original path in the
 same frame. A separate duplicate trigger parameter key was discarded from its
 non-owning table by the original serializer and returned a verification failure.
+
+### Map-local font styles
+
+Use `live.text.style` with the archive, a window ID for the same document, and
+the exact saved style `id`. It selects the original Font Styles tab, the current
+map's Data Source and the matching row. The read returns the three numeric
+properties, whether each supports editing, and the archive/style fingerprints.
+
+To edit, pass `change={property,value,expectedSha256,expectedStyleHash}` using
+the fingerprints from the read. The properties are `height`, `shadowOffset` and
+`outlineWidth`. Use a clean saved document with the standard map stylesheet.
+The adapter checks the saved ID against the native source and selection because
+the 98745 list can abbreviate names. Save through the original File > Save
+command to persist the edit.
 
 ## Immutable helper lifecycle
 

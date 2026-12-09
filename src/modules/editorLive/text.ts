@@ -3,7 +3,9 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import type { Workspace } from "../../core/workspace.js";
-import { directoryManifest } from "../../archive/archiveAdapter.js";
+import { directoryManifest, readArchiveEntry } from "../../archive/archiveAdapter.js";
+import { scanXml } from "../../core/xmlScanner.js";
+import { fontStyleFile } from "../map/fontStyleLoad.js";
 import { ComponentTransfer, ComponentTransferError } from "./componentTransfer.js";
 import { currentArchive, currentModuleWindow, liveDigest } from "./identity.js";
 import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
@@ -39,6 +41,23 @@ export const textVerifySchema = textReadSchema
   .omit({ keys: true })
   .extend({ pendingId: z.string().uuid() })
   .strict();
+export const textStyleSchema = textReadSchema.pick({ archive: true, windowId: true }).extend({
+  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/),
+  change: z.object({
+    property: z.enum(["height", "shadowOffset", "outlineWidth"]),
+    value: z.number().int().min(-256).max(2048),
+    expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+    expectedStyleHash: z.string().regex(/^\d+$/),
+  }).strict().optional(),
+}).strict();
+const styleField = z.object({ value: z.string().max(16), enabled: z.boolean() });
+const styleReadback = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("pending") }),
+  z.object({
+    status: z.literal("read"), styleHash: z.string().regex(/^\d+$/),
+    fields: z.object({ height: styleField, shadowOffset: styleField, outlineWidth: styleField }),
+  }),
+]);
 type Target = z.infer<typeof textReadSchema>;
 interface Snapshot {
   target: Target;
@@ -66,7 +85,7 @@ export class LiveText {
   capabilities() {
     return {
       backend: "original_locale_transfer",
-      tools: ["live.text.read", "live.text.author", "live.text.verify", "live.text.release"],
+      tools: ["live.text.read", "live.text.author", "live.text.verify", "live.text.release", "live.text.style"],
       scope:
         "One existing locale's exportable local text tables, including GUI names and hotkeys; existing Text generator and original import",
       copiesCreated: 0,
@@ -81,6 +100,7 @@ export class LiveText {
       ],
       verification:
         "Native locale exports stay stale until Save: retain shared pending guard, then live.text.verify; no import replay",
+      nativeStyle: "Existing map-local height, shadow offset and outline width in a clean document",
     };
   }
   private async run<T>(work: () => Promise<T>) {
@@ -107,6 +127,56 @@ export class LiveText {
     const result = await new ComponentTransfer(this.desktop, this.pause).locale(window, locale);
     if (result.source === undefined) throw Error("LIVE_TEXT_EXPORT_UNCONFIRMED");
     return { source: result.source, signature: nativeLocaleSignature(result.source) };
+  }
+  async style(input: z.infer<typeof textStyleSchema>) {
+    return this.run(async () => {
+      const { id, change, ...args } = textStyleSchema.parse(input);
+      const { archive, sha256 } = await currentArchive(this.workspace.root, args.archive);
+      if (change && change.expectedSha256 !== sha256) throw Error("LIVE_FONT_STYLE_ARCHIVE_CHANGED");
+      const target = { ...args, archive };
+      const window = await this.window(target);
+      return withEditorLease(window, async () => {
+        const pending = await this.imports.read(window, archive);
+        if (pending) throw Error("LIVE_TEXT_PENDING_SAVE_OR_VERIFY: " + pending.id);
+        // The 98745 list view can return abbreviated labels. Pin the exact
+        // map-local identifier and disambiguate substring search in saved XML.
+        const source = await readArchiveEntry(archive, fontStyleFile, { timeoutMs: 5000 });
+        const { rootIds, nodes, diagnostics } = scanXml(source.toString("utf8"));
+        const root = nodes[rootIds[0]];
+        if (rootIds.length !== 1 || root?.tag !== "StyleFile" || diagnostics.some(d => d.severity === "error"))
+          throw Error("LIVE_FONT_STYLE_COMPONENT_INVALID");
+        const matches = root.childIds.map(index => nodes[index])
+          .filter(node => node.tag === "Style" && node.attrs.name?.toLowerCase().includes(id.toLowerCase()));
+        if (matches.length !== 1 || matches[0].attrs.name !== id)
+          throw Error("LIVE_FONT_STYLE_EXACT_UNAMBIGUOUS_ID_REQUIRED");
+        const command = { unit: id, field: "font_style_read" };
+        const deadline = performance.now() + 5000;
+        let native = styleReadback.parse(await this.desktop.command(window, 50, command));
+        while (native.status === "pending" && performance.now() < deadline) {
+          await this.pause(120);
+          native = styleReadback.parse(await this.desktop.command(window, 50, command));
+        }
+        if (native.status !== "read") throw Error("LIVE_FONT_STYLE_SELECTION_UNCONFIRMED");
+        const fresh = await this.window(target, window);
+        if (documentDirty(fresh) || (await currentArchive(this.workspace.root, archive)).sha256 !== sha256)
+          throw Error("LIVE_FONT_STYLE_CLEAN_CONTEXT_REQUIRED");
+        const receipt = { archive, id, windowId: target.windowId, sha256, saved: false, copiesCreated: 0, reopensMap: false };
+        if (!change) return { ...receipt, ...native, mapMutation: false };
+        if (change.expectedStyleHash !== native.styleHash || !native.fields[change.property].enabled)
+          throw Error("LIVE_FONT_STYLE_STALE_OR_READ_ONLY");
+        try {
+          const result = z.object({ status: z.enum(["applied", "unchanged"]) }).parse(
+            await this.desktop.command(fresh, 69, {
+              unit: id, field: "font_style_set", token: change.property,
+              expected: native.styleHash, value: String(change.value),
+            }),
+          );
+          return { ...receipt, ...result, property: change.property, value: change.value, retryMutation: false };
+        } catch (error) {
+          return { ...receipt, status: "unknown", error: String(error), retryMutation: false };
+        }
+      });
+    });
   }
   async read(input: Target) {
     return this.run(async () => {

@@ -22,6 +22,14 @@ import { compileAuthorScript } from "../app/authoringScript.js";
 import { runMcpBatch, type BatchTool } from "../app/mcpBatch.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 
+test("compact Font Styles reads can plan and changes require an explicit stage", () => {
+  const command = "live text.style archive=Current.SC2Map windowId=42 id=ConvoyAlert";
+  assert.equal(compileAuthorScript(command, "plan")[0].tool, "live.text.style");
+  const change = command + " change.property=height change.value=30";
+  assert.throws(() => compileAuthorScript(change, "plan"), /LIVE_REQUIRES_STAGE/);
+  assert.deepEqual({ ...compileAuthorScript(change, "stage")[0].args.change as object }, { property: "height", value: 30 });
+});
+
 test("native localization codec retains literal spaces, markup, locale tables and entry-order equivalence", () => {
   const source =
     "[LocalizedData/GameStrings.txt]Mission/Name=  Keep = this <n/>\r\n[LocalizedData/TriggerStrings.txt]Trigger/Name/X=Init\r\n";
