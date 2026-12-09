@@ -4,6 +4,7 @@ import { areaDistance } from "../terrain/geometry.js";
 import { worldId, worldSize, worldSpec, seedFor } from "./plan.js";
 import { routeKey, missionArchitectureSchema } from "./missionArchitecture.js";
 import { sectors } from "./sectors.js";
+import { measuredFacing } from "./facings.js";
 
 const phrase = z.string().trim().min(1).max(170);
 const title = z.string().trim().min(1).max(48);
@@ -51,6 +52,17 @@ const site = z
     landform: zone.landform,
     relief: zone.relief.optional(),
     material: zone.materials,
+    dressing: z
+      .object({
+        actors: z.array(worldId).min(1).max(128),
+        density: zone.density,
+        clusters: z
+          .array(z.object({ at: coord, radius: z.number().min(4).max(24) }).strict())
+          .min(1)
+          .max(12),
+      })
+      .strict()
+      .optional(),
     surfaces: zone.landscapeScene.unwrap().shape.surfaces,
     landmark: zone.landmark,
     decor: zone.decorGroups,
@@ -104,6 +116,9 @@ export const campaignDesign = z
     goal: phrase,
     size: z.tuple([worldSize, worldSize]),
     tileSet: worldId,
+    material: zone.materials,
+    mainPavement: road.pavement,
+    facings: worldSpec.shape.missionPack.unwrap().shape.facings.default([]),
     start: worldId,
     lead: worldId.optional(),
     sites: z.array(site).min(2).max(16),
@@ -174,8 +189,8 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
   const [width, height] = design.size;
   const bounds = design.bounds ?? { left: 0, bottom: 0, right: width, top: height };
   const positions = new Map<string, Point2>();
-  const siteIds = new Set(design.sites.map((s) => s.id));
-  if (siteIds.size !== design.sites.length) throw Error("CAMPAIGN_DUPLICATE_SITE");
+  const sitesById = new Map(design.sites.map((s) => [s.id, s]));
+  if (sitesById.size !== design.sites.length) throw Error("CAMPAIGN_DUPLICATE_SITE");
   if (new Set(design.beats.map((b) => b.id)).size !== design.beats.length)
     throw Error("CAMPAIGN_DUPLICATE_BEAT");
   const center = (id: string) => {
@@ -200,7 +215,12 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       };
     };
     const radius = (s: CampaignDesign["sites"][number]) =>
-      s.yard ? Math.hypot(s.yard.width, s.yard.depth) / 2 : 3;
+      s.yard?.outline
+        ? Math.max(...s.yard.outline.map(([x, y]) => Math.hypot(x, y)))
+        : s.yard
+          ? Math.hypot(s.yard.width, s.yard.depth) / 2
+          : 3;
+    const margin = typeof s.at === "string" && s.yard ? Math.ceil(radius(s)) : 0;
     const free = (p: Point2) =>
       Number.isInteger(p.x) &&
       Number.isInteger(p.y) &&
@@ -208,14 +228,12 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       p.x <= width - 10 &&
       p.y >= 10 &&
       p.y <= height - 10 &&
-      p.x >= bounds.left &&
-      p.x < bounds.right &&
-      p.y >= bounds.bottom &&
-      p.y < bounds.top &&
+      p.x >= bounds.left + margin &&
+      p.x < bounds.right - margin &&
+      p.y >= bounds.bottom + margin &&
+      p.y < bounds.top - margin &&
       [...positions].every(
-        ([id, q]) =>
-          Math.hypot(p.x - q.x, p.y - q.y) >
-          radius(s) + radius(design.sites.find((t) => t.id === id)!),
+        ([id, q]) => Math.hypot(p.x - q.x, p.y - q.y) > radius(s) + radius(sitesById.get(id)!),
       );
     let at = candidate(0);
     for (let i = 1; typeof s.at === "string" && !free(at) && i < 64; i++) at = candidate(i);
@@ -265,6 +283,11 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
   const zones: Spec["zones"] = [];
   for (const s of design.sites) {
     const at = center(s.id);
+    if (
+      s.landmark?.faceZone &&
+      !measuredFacing(s.landmark.actor, s.landmark.variation ?? 0, design.facings)
+    )
+      throw Error("WORLD_LANDMARK_FACING_UNRESOLVED: " + s.landmark.actor);
     const outbound = arrivals.get(s.id)?.filter((p) => p.x !== at.x || p.y !== at.y);
     const near = outbound?.[0];
     if (!near) throw Error("CAMPAIGN_UNUSED_SITE: " + s.id);
@@ -392,7 +415,20 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       anchor: { x: (at.x - 10) / (width - 20), y: (at.y - 10) / (height - 20) },
       relief: s.relief,
       landform: s.landform,
-      materials: s.material,
+      materials:
+        (!s.tileSet || s.tileSet === design.tileSet) && design.material
+          ? { ...design.material, ...s.material }
+          : s.material,
+      ...(s.dressing && {
+        actors: s.dressing.actors,
+        density: s.dressing.density,
+        composition: {
+          pockets: s.dressing.clusters.map((cluster) => {
+            const p = local(cluster.at);
+            return { center: { x: Math.round(p.x), y: Math.round(p.y) }, radius: cluster.radius };
+          }),
+        },
+      }),
       landmark: s.landmark,
       decorGroups: s.decor,
       facility: s.facility,
@@ -514,12 +550,20 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       kind: r.kind,
       width: r.width ?? (r.role === "main" ? 6 : 4),
       waypoints: r.bends?.map(point),
-      pavement: r.pavement,
+      pavement:
+        r.pavement ??
+        (r.kind === "road" &&
+        r.role === "main" &&
+        [r.from, r.to].every(
+          (id) => (sitesById.get(id)?.tileSet ?? design.tileSet) === design.tileSet,
+        )
+          ? design.mainPavement
+          : undefined),
     })),
     missionPack: {
       apiVersion: 1,
       id: "CampaignOperations",
-      facings: [],
+      facings: design.facings,
       mechanics: design.beats.map((b) => ({
         id: b.id,
         seconds: b.task.kind === "hold" ? b.task.seconds : 1,

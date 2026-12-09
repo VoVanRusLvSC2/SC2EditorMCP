@@ -31,7 +31,15 @@ preflight measurements. Rendering a plan creates no map archive.
    incoming road. The gate follows road bends across the yard rim. Place
    garrisons, buildings and workstations relative to this same frame. Use terrain
    contours for deliberate ridges and excavations; set floor materials and decor
-   from the map's installed dependencies.
+   from the map's installed dependencies. Use `material` at the design level
+   for a shared ground treatment and `mainPavement` for one continuous
+   floor and shoulder along primary roads. A site or a link can override the
+   finish. Sites on another tileset resolve their own materials.
+   For a staged environment, set `dressing.actors` and provide local
+   `clusters` with a center `at` and radius in cells. This keeps plant beds,
+   workshops or storage islands grouped beside the aisle. A landmark's
+   `faceZone` uses its measured model front. Supply a sourced variation rule
+   in `facings` for a landmark the catalog does not cover.
 4. Choose the actor and the order of playable tasks. A named `lead` selects
    one mobile player-one unit at the start. A `clear` task references an enemy
    group at the target, `hold` counts consecutive seconds at the site, and

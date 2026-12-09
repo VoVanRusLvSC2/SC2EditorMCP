@@ -131,6 +131,35 @@ test("the compiler rejects guards at another site and leaders without a unique m
   assert.throws(() => resolveWorldSpec(spec), /ENEMY_GROUP_AT_SITE/);
 });
 
+test("main pavement and local scenery clusters follow the road frame and stay on the intended tileset", () => {
+  const design = structuredClone(original);
+  design.roads[1].role = "service";
+  design.sites.at(-1)!.tileSet = "MarSara";
+  const spec = compileCampaignDesign(design, 49073);
+  const road = (from: string, to: string) =>
+    spec.connections.find((r) => r.from === from && r.to === to)!;
+  assert.deepEqual(road("NightGate", "Intake").pavement, design.mainPavement);
+  assert.equal(road("Intake", "Gallery").pavement, undefined);
+  assert.equal(road("Busbar", "Lift").pavement, undefined);
+  assert.equal(spec.zones.at(-1)!.materials, undefined);
+  const receiving = spec.zones.find((z) => z.id === "Intake")!;
+  assert.deepEqual(receiving.materials, design.material);
+  assert.ok(receiving.actors?.includes("ValhallaCamera"));
+  assert.deepEqual(receiving.composition!.pockets[0].center, { x: 38, y: 52 });
+  const bad = structuredClone(original);
+  bad.sites[0].landmark!.faceZone = "Intake";
+  assert.throws(() => compileCampaignDesign(bad, 49073), /FACING_UNRESOLVED: WreckedCargoTruck/);
+  bad.facings.push({
+    actor: "WreckedCargoTruck",
+    variation: 0,
+    frontDegrees: 90,
+    standOff: 2,
+    height: 0,
+    source: "synthetic test rule",
+  });
+  assert.equal(compileCampaignDesign(bad, 49073).missionPack?.facings.length, 1);
+});
+
 test("runtime clearance binds each guard to its native object and sets the hostile relationship once per direction", () => {
   const triggers = stageTriggers(
     23,

@@ -113,6 +113,8 @@ const versionFor = (spec: WorldSpec) => hasCampaignStages(spec) || spec.architec
 const legacyRoster = (spec: WorldSpec, version: number) => !hasCampaignStages(spec) &&
   version !== versionFor(spec) && version === previousVersionFor(spec);
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
+type CompiledWorldSurface = ReturnType<typeof compileWorldSurface>;
+type CaptureSurface = (surface: CompiledWorldSurface) => void;
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
   minimum: coverage.minimum,
@@ -161,10 +163,12 @@ export class WorldWorkspace {
       design = campaignDesign.parse(JSON.parse((await fs.readFile(file,"utf8")).replace(/^\uFEFF/, "")));
     } else design = source;
     const started = performance.now();
-    const result = await this.plan(compileCampaignDesign(design, seed));
+    let surface: CompiledWorldSurface | undefined;
+    const result = await this.plan(compileCampaignDesign(design, seed), undefined, undefined,
+      views ? compiled => { surface = compiled; } : undefined);
     const plannedMs = Math.round(performance.now()-started);
     const artifact = this.key(path.join(this.root(), result.planId, "plan.json"));
-    const sketch = views ? await this.skeleton(result.planId,"architecture") : undefined;
+    const sketch = views ? await this.drawSkeleton(result.planId, "architecture", undefined, surface) : undefined;
     return { planId:result.planId, name:design.name, seed, stages:design.beats.length,
       phase:"planned", artifact, plannedMs,
       ...(result.campaignPreflight && {preflight:result.campaignPreflight}),
@@ -220,6 +224,9 @@ export class WorldWorkspace {
       cellPlanSha256: digest(JSON.stringify(cells)), gridSize: [cells.columns, cells.rows], step: cells.step };
   }
   async skeleton(planId: string, style?: TacticalStyle, brief?: ArchitectureBrief) {
+    return this.drawSkeleton(planId, style, brief);
+  }
+  private async drawSkeleton(planId: string, style?: TacticalStyle, brief?: ArchitectureBrief, compiled?: CompiledWorldSurface) {
     if (!/^[a-f0-9]{64}$/.test(planId)) throw Error("WORLD_INVALID_PLAN_ID");
     const payload = await fs.readFile(path.join(this.root(), planId, "plan.json"), "utf8");
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
@@ -232,7 +239,7 @@ export class WorldWorkspace {
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
     const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, volcanicRims, objectivePad, redstoneTalus, redstoneWaysides, redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards, redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, reliefSelection, jungleSites, portUnits } =
-      compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
+      compiled ?? compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const terrainState = parseState(files);
     const { heights, visibility } = terrainState;
     const { width, height } = spec;
@@ -583,7 +590,7 @@ export class WorldWorkspace {
     return { ...(await this.savePlan(spec, layout, structures, resolution, prepared?.resources, prepared?.preflight)), seed,
       ...(layoutVariant ? { layoutVariant, layoutRejections } : {}) };
   }
-  async plan(input: unknown, packFile?: string, plugin?: string) {
+  async plan(input: unknown, packFile?: string, plugin?: string, captureSurface?: CaptureSurface) {
     let spec = resolveWorldSpec(input);
     if (plugin) {
       if (packFile || spec.missionPack) throw Error("WORLD_MULTIPLE_PACK_SOURCES");
@@ -608,7 +615,7 @@ export class WorldWorkspace {
     const layout = planWorld(spec);
     const structures = structureLayout(spec, layout);
     fitJungleSites(spec, layout, structures);
-    return this.savePlan(spec, layout, structures,resolution);
+    return this.savePlan(spec, layout, structures,resolution, undefined, undefined, captureSurface);
   }
   private async planTempleAssault(spec: WorldSpec, resolved?: DependencyResolution) {
     const resolution = resolved ?? await this.providers().document.dependencies.resolve(spec.dependencies, true);
@@ -636,7 +643,7 @@ export class WorldWorkspace {
     throw Error("WORLD_TEMPLE_TERRAIN_NO_CANDIDATE: " + JSON.stringify(failures));
   }
   private preflightArchitecture(spec: WorldSpec, layout: ReturnType<typeof planWorld>, structures: Structures,
-    resources: Awaited<ReturnType<WorldWorkspace["resources"]>>) {
+    resources: Awaited<ReturnType<WorldWorkspace["resources"]>>, captureSurface?: CaptureSurface) {
     const architecture = layout.architecture;
     const courts = resolveOperationalCourts(architecture, structures);
     const hasBaseTargets = spec.architecture?.firstLook?.stops.some(stop => stop.scaleTarget);
@@ -644,7 +651,9 @@ export class WorldWorkspace {
     if (architecture && (hasBaseTargets || courts.length || stagePlan)) {
       const { sets, campaign, zonePalettes } = resources;
       const surface = compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
-      const terrain = parseState(surface.files);
+      // The audit adds a pathing mask. Keep the reusable render inputs pristine.
+      const terrain = parseState(new Map(surface.files));
+      captureSurface?.(surface);
       const authored = placeArchitectureForces(spec, layout, structures, terrain);
       const baseScale = hasBaseTargets ? auditBaseScale(spec, layout, structures, authored) : undefined;
       if (!courts.length && !stagePlan) return { baseScale, operationalCourts:undefined, campaignPreflight:undefined };
@@ -668,6 +677,7 @@ export class WorldWorkspace {
     resolved?: DependencyResolution,
     prepared?: Awaited<ReturnType<WorldWorkspace["resources"]>>,
     preparedPreflight?: ReturnType<WorldWorkspace["preflightArchitecture"]>,
+    captureSurface?: CaptureSurface,
   ) {
     const resources = prepared ?? await this.resources(spec, layout, structures, resolved);
     if (
@@ -680,7 +690,7 @@ export class WorldWorkspace {
         structures.facility.terraces.length)
     )
       throw Error("WORLD_CAMPAIGN_LANDSCAPE_REQUIRED");
-    const preflight = preparedPreflight ?? this.preflightArchitecture(spec, layout, structures, resources);
+    const preflight = preparedPreflight ?? this.preflightArchitecture(spec, layout, structures, resources, captureSurface);
     const payload = JSON.stringify({ spec, resources, layout });
     const planId = digest(payload),
       root = this.root();
