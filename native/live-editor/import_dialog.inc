@@ -58,7 +58,60 @@ static bool ImportPrefixValid(const std::wstring &prefix) {
   if(prefix.size()<8||prefix.size()>96||prefix.rfind(L"Assets/",0)!=0||prefix.back()!=L'/'||prefix.find(L"//")!=std::wstring::npos)return false;
   return std::all_of(prefix.begin(),prefix.end(),[](wchar_t c){return (c>=L'A'&&c<=L'Z')||(c>=L'a'&&c<=L'z')||(c>=L'0'&&c<=L'9')||c==L'/'||c==L'_'||c==L'-';});
 }
+static HWND ImportReplacementButton(HWND dialog) {
+  const auto parent = componentDialog.parent;
+  if (!componentDialog.importReplacePending || componentDialog.transition || !parent ||
+      !ImportParent(componentDialog.root, parent) || IsWindowEnabled(parent) ||
+      GetWindow(dialog, GW_OWNER) != parent || Text(dialog) != L"Warning" || !IsWindowEnabled(dialog) ||
+      !ImportDirectoryMatches(componentDialog.path) || !ImportTreeMatches(parent) ||
+      Text(Control(parent, 13, L"Edit")) != componentDialog.importPrefix) return nullptr;
+
+  std::wstring prefix = componentDialog.importPrefix;
+  std::replace(prefix.begin(), prefix.end(), L'/', L'\\');
+  std::vector<std::wstring> expected;
+  for (const auto &name : componentDialog.importNames) expected.push_back(prefix + name);
+  std::sort(expected.begin(), expected.end());
+
+  const std::wstring first = L"The following files already exist in the document and will be replaced:\n\n";
+  const std::wstring last = L"\n\nContinue anyway?";
+  int messages = 0;
+  for (HWND item : Children(dialog)) {
+    if (!IsWindowVisible(item) || Class(item) != L"Static") continue;
+    auto message = Text(item);
+    if (message.empty()) continue;
+    message.erase(std::remove(message.begin(), message.end(), L'\r'), message.end());
+    if (++messages != 1 || message.size() <= first.size() + last.size() ||
+        message.compare(0, first.size(), first) != 0 ||
+        message.compare(message.size() - last.size(), last.size(), last) != 0) return nullptr;
+    const auto list = message.substr(first.size(), message.size() - first.size() - last.size());
+    std::vector<std::wstring> listed;
+    for (size_t offset = 0;;) {
+      const auto end = list.find(L'\n', offset);
+      listed.push_back(list.substr(offset, end == std::wstring::npos ? end : end - offset));
+      if (end == std::wstring::npos) break;
+      offset = end + 1;
+    }
+    std::sort(listed.begin(), listed.end());
+    if (listed != expected) return nullptr;
+  }
+  HWND yes = GetDlgItem(dialog, IDYES), no = GetDlgItem(dialog, IDNO);
+  if (messages != 1 || !yes || !no || Class(yes) != L"Button" || Class(no) != L"Button" ||
+      Text(yes) != L"&Yes" || Text(no) != L"&No" ||
+      !IsWindowVisible(yes) || !IsWindowEnabled(yes) || !IsWindowVisible(no) || !IsWindowEnabled(no)) return nullptr;
+  return yes;
+}
+
 static void ImportDialogExecute(LiveDataRequest *b,HWND dialog) {
+  const std::wstring field = b->field;
+  if (b->operation == 58 && field == L"confirmReplace") {
+    const auto yes = ImportReplacementButton(dialog);
+    if (!yes) { Fail(b, L"LIVE_IMPORT_REPLACE_WARNING_MISMATCH"); return; }
+    componentDialog.importReplacePending = false;
+    componentDialog.transition = 2;
+    if (!PostMessageW(yes, BM_CLICK, 0, 0)) { Fail(b, L"LIVE_IMPORT_REPLACE_SUBMISSION_FAILED"); return; }
+    Result(b, L"{\"replacementConfirmed\":true,\"retryMutation\":false}");
+    return;
+  }
   if(componentDialog.parent||componentDialog.transition||Text(dialog)!=L"Import Files"||!componentDialog.fileSubmitted||
      componentDialog.chosenPath!=componentDialog.path||!ImportDirectoryMatches(componentDialog.path)||!ImportTreeMatches(dialog)) {
     Fail(b,L"LIVE_IMPORT_DIALOG_CHANGED");return;
@@ -74,6 +127,12 @@ static void ImportDialogExecute(LiveDataRequest *b,HWND dialog) {
     Result(b,L"{\"optionsSet\":true,\"fingerprint\":"+Quote(componentDialog.initial)+L",\"mapMutation\":false}");return;
   }
   if(componentDialog.importPrefix.empty()||Text(edit)!=componentDialog.importPrefix){Fail(b,L"LIVE_IMPORT_PREFIX_UNCONFIRMED");return;}
-  PostMessageW(accept,BM_CLICK,0,0);
+  if (!field.empty() && field != L"replace") { Fail(b, L"LIVE_IMPORT_ACTION_INVALID"); return; }
+  if (field == L"replace") {
+    componentDialog.childBefore = Roots();
+    componentDialog.transition = 1;
+    componentDialog.importReplacePending = true;
+  }
+  if (!PostMessageW(accept, BM_CLICK, 0, 0)) { Fail(b, L"LIVE_IMPORT_SUBMISSION_FAILED"); return; }
   Result(b,L"{\"submitted\":true,\"retryMutation\":false,\"mapMutation\":true}");
 }

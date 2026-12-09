@@ -28,6 +28,7 @@ struct ComponentDialogState {
   int regionShapeRow = -1;
   unsigned regionReadyPolls = 0;
   bool heightCommitSubmitted = false;
+  bool importReplacePending = false;
   bool deferred = false, opened = false;
   bool fileSubmitted = false;
   int transition = 0; // 1: our Browse child; 2: return from our submitted/cancelled child.
@@ -818,6 +819,7 @@ static void ComponentFinish() {
   componentDialog.importSources.clear();
   componentDialog.importNames.clear();
   componentDialog.importPrefix.clear();
+  componentDialog.importReplacePending = false;
   componentDialog.deferred = false;
   componentDialog.historyReplay = false;
   componentDialog.historyCommand = 0;
@@ -1374,7 +1376,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.deferred = spec->deferred;
     componentDialog.opened = false;
     // Native dialogs may enumerate their lists before becoming visible.
-    componentDialog.expires = GetTickCount64() + (mode == L"import.files" || DataAddMode(mode) ||
+    componentDialog.expires = GetTickCount64() + (mode == L"import.files" ? 125000 : DataAddMode(mode) ||
         mode == L"settings.player" || mode == L"settings.region_shapes" || mode == L"settings.region_name" || mode == L"trigger.real" ||
         literalBinding || presetBinding || textBinding || TriggerPickerMode(mode) || TriggerLibraryFileMode(mode) ? 30000 : 5000);
     componentDialog.input =

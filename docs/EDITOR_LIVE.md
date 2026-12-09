@@ -923,7 +923,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
 | Text | Original locale export/import; existing typed Text writer and compact commands; native same-file Save plus post-save verification | One exportable locale per batch; deletion, unexported strings, fonts/styles and linked component groups remain unfinished |
-| Imports | Original Import Files adds new resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the added bytes or the removed path's absence. | Flat addition staging, 16 files/16 MiB each/64 MiB total. Direct replacement and linked application remain open. |
+| Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
 
@@ -1676,6 +1676,13 @@ picker, verifies the checked files and target prefix, and submits once. Native
 read handles pin all staged bytes and their SHA-256 manifest until the original
 handler returns. Manual input or stale component/process/archive state refuses.
 New paths and preservation of prior visible paths are checked separately.
+
+To replace saved resources in place, set `replaceExisting=true` on
+`live.import.prepare`. Each destination must exactly match a saved file and
+its native Document Files entry. Use a clean document for replacement.
+MCP confirms the original Import Files warning only when it lists every
+requested destination and no other paths. Existing links keep the same asset
+paths. Use the same Save and verification commands as for an addition.
 
 Keep the returned `pendingId`, including after unknown submissions. The shared
 pending-component journal also serves localized Text without changing its

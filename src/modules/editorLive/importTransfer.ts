@@ -51,7 +51,7 @@ export class ImportTransfer {
     private readonly desktop: MemoryDesktop,
     private readonly pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
   ) {}
-  async apply(w: EditorWindow, staged: StagedImport, prefix: string) {
+  async apply(w: EditorWindow, staged: StagedImport, prefix: string, replaceExisting = false) {
     const token = randomUUID();
     let current: z.infer<typeof stateSchema> | undefined;
     const command = async (op: number, args: Parameters<MemoryDesktop["command"]>[2] = {}) => {
@@ -63,18 +63,22 @@ export class ImportTransfer {
       return value;
     };
     const state = async (title: string) => {
-      for (let i = 0; i < 100; i++) {
+      const deadline = performance.now() + (title === "Import Files" ? 120000 : 15000);
+      let observedTitle: string | undefined;
+      do {
         try {
           const next = stateSchema.parse(await command(52));
           if (next.manualInput || next.fingerprint !== next.initial)
             throw Error("LIVE_IMPORT_MANUAL_DIALOG_CHANGED");
           if (next.title === title) return (current = next);
+          observedTitle = next.title;
         } catch (error) {
           if (!String(error).includes("DIALOG_NOT_READY")) throw error;
         }
         await this.pause(100);
-      }
-      throw Error("LIVE_IMPORT_DIALOG_UNCONFIRMED");
+      } while (performance.now() < deadline);
+      throw Error("LIVE_IMPORT_DIALOG_UNCONFIRMED: " + title +
+        (observedTitle ? " (last observed: " + observedTitle + ")" : ""));
     };
     const submit = async (op: number, args: Parameters<MemoryDesktop["command"]>[2] = {}) => {
       if (!current) throw Error("LIVE_IMPORT_OWNED_DIALOG_REQUIRED");
@@ -106,7 +110,13 @@ export class ImportTransfer {
       if ((await submit(59, { value: prefix })).optionsSet !== true)
         throw Error("LIVE_IMPORT_PREFIX_UNCONFIRMED");
       await state("Import Files");
-      if ((await submit(58)).submitted !== true) throw Error("LIVE_IMPORT_SUBMISSION_UNCONFIRMED");
+      if ((await submit(58, replaceExisting ? { field: "replace" } : {})).submitted !== true)
+        throw Error("LIVE_IMPORT_SUBMISSION_UNCONFIRMED");
+      if (replaceExisting) {
+        await state("Warning");
+        if ((await submit(58, { field: "confirmReplace" })).replacementConfirmed !== true)
+          throw Error("LIVE_IMPORT_REPLACEMENT_UNCONFIRMED");
+      }
       let closed = false;
       for (let i = 0; i < 100; i++) {
         const fresh = this.desktop.window
@@ -135,7 +145,7 @@ export class ImportTransfer {
         )
           throw Error("LIVE_IMPORT_STAGED_SOURCE_CHANGED");
       }
-      return { submitted: true, retryMutation: false };
+      return { submitted: true, retryMutation: false, ...(replaceExisting && { replacementConfirmed: true }) };
     } catch (error) {
       if (current && !current.manualInput && current.fingerprint === current.initial) {
         try {
