@@ -1770,7 +1770,8 @@ and `sha256` as `expectedScene`, `expectedTimelineFingerprint` and
 
 Select one `kind` per call. Supported kinds are `game_camera`,
 `target_camera`, `director`, `path`, `fog`, `render_to_target` and
-`halo_controller`. The original **Object > Add Node** command adds it under the
+`halo_controller`. Lighting kinds are `omni_light`, `spot_light` and
+`environment_light`. The original **Object > Add Node** command adds it under the
 scene root with the Editor defaults. The tool verifies that the new node is
 selected and that the previous bounded timeline still has the same rows.
 
@@ -1779,9 +1780,10 @@ fresh read after each edit or history step. Save the current map separately
 with `live.document.save`. An `unknown` result requires inspecting the current
 scene before deciding what to do next.
 
-The Editor 98745 fixture verified native Ctrl+Z and Ctrl+Y across all seven
-additions. Save wrote the seven expected node classes to the active scene
-file. The other scene, Objects, Triggers and MapInfo matched the original bytes.
+Editor 98745 fixtures verified native Ctrl+Z and Ctrl+Y in two sequences of
+seven and three additions. Save wrote the expected node classes to the active
+scene, including distinct Omni and Spot light types. The other scene, Objects,
+Triggers and MapInfo matched the original bytes in both fixtures.
 
 ## Rename a node in the live Cutscenes timeline
 

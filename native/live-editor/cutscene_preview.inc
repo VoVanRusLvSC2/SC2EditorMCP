@@ -254,7 +254,9 @@ static MenuCommand CutsceneDirectMenuItem(HMENU menu, const wchar_t *name) {
 
 static void CutsceneAddNode(LiveDataRequest *request, HWND root, const std::wstring &scene) {
   const std::wstring kind = request->value;
-  const wchar_t *label = kind == L"game_camera" ? L"Game Camera" :
+  const wchar_t *light = kind == L"omni_light" ? L"Omni Light" :
+    kind == L"spot_light" ? L"Spot Light" : kind == L"environment_light" ? L"Environment" : nullptr;
+  const wchar_t *label = light ? light : kind == L"game_camera" ? L"Game Camera" :
     kind == L"target_camera" ? L"Target Camera" : kind == L"director" ? L"Director" :
     kind == L"path" ? L"Path" : kind == L"fog" ? L"Fog" :
     kind == L"render_to_target" ? L"RTT (Render To Target)" :
@@ -280,7 +282,8 @@ static void CutsceneAddNode(LiveDataRequest *request, HWND root, const std::wstr
 
   auto menu = GetMenu(root);
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
-  for (const auto *name : {L"Object", L"Add Node"}) {
+  for (const auto *name : {L"Object", L"Add Node", light ? L"Add Light" : nullptr}) {
+    if (!name) break;
     const auto parent = CutsceneDirectMenuItem(menu, name);
     menu = parent.menu ? GetSubMenu(parent.menu, parent.position) : nullptr;
     if (!menu) break;

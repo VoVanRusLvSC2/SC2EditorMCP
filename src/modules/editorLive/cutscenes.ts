@@ -29,6 +29,9 @@ const cutsceneNodeLabels = {
   path: "Path",
   fog: "Fog",
   halo_controller: "Halo Controller",
+  omni_light: "Omni Light",
+  spot_light: "Spot Light",
+  environment_light: "Environment Light",
   render_to_target: /^RTT Channel \d+$/,
 } as const;
 export const cutsceneAddNodeSchema = timelineTargetSchema.extend({
