@@ -54,7 +54,7 @@ static HWND RegionPolarityControl(HWND dialog) {
       ? control : nullptr;
 }
 
-static bool AppendRegionShape(HWND list, const std::wstring& kind) {
+static bool RunRegionShapeCommand(HWND list, const std::wstring& label) {
   const auto image = reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr));
   constexpr uintptr_t lookup = 0x1f297d0, resolveMenuCommand = 0x1f278c0, dispatchControlEvent = 0x1f3f1c0;
   if (!TerrainRegionBuild() ||
@@ -64,14 +64,17 @@ static bool AppendRegionShape(HWND list, const std::wstring& kind) {
   if (TerrainRead<HWND>(control, 0x98) != list || TerrainRead<unsigned>(control, 0x18) != 496) return false;
   const auto menu = TerrainRead<HMENU>(TerrainRead<uintptr_t>(control, 0x38), 8);
   if (!menu || !IsMenu(menu) || GetMenuItemCount(menu) != 6) return false;
-  const auto label = L"Add " + kind;
   int index = -1;
-  for (int item = 0; item < 3; ++item) {
+  for (int item = 0; item < GetMenuItemCount(menu); ++item) {
     wchar_t text[64]{};
     GetMenuStringW(menu, item, text, _countof(text), MF_BYPOSITION);
     const wchar_t* expected[] = { L"Add Rectangle", L"Add Circle", L"Add Diamond" };
-    if (Clean(text) != expected[item]) return false;
-    if (expected[item] == label) index = item;
+    const auto itemLabel = Clean(text);
+    if (item < 3 && itemLabel != expected[item]) return false;
+    if (itemLabel == label) {
+      if (index >= 0) return false;
+      index = item;
+    }
   }
   if (index < 0 || (GetMenuState(menu, index, MF_BYPOSITION) & (MF_DISABLED | MF_GRAYED))) return false;
   const auto command = GetMenuItemID(menu, index);
@@ -99,15 +102,26 @@ static const wchar_t* ConfigureRegionShapes(HWND dialog, const std::wstring& nam
   const auto& kind = arguments[2];
   const auto& polarity = arguments[3];
   if (before.empty() || RegionShapeFingerprint(before) != arguments[0]) return L"LIVE_REGION_SHAPES_STALE";
-  if ((kind != L"Circle" && kind != L"Rectangle" && kind != L"Diamond") ||
-      (polarity != L"Positive" && polarity != L"Negative")) return L"LIVE_REGION_SHAPES_INVALID_REQUEST";
   wchar_t* end = nullptr;
   const auto index = wcstol(arguments[1].c_str(), &end, 10);
   if (!end || *end || index < 0 || index > static_cast<long>(before.size())) return L"LIVE_REGION_SHAPES_INVALID_INDEX";
   const auto count = static_cast<int>(before.size());
   int row = static_cast<int>(index - 1);
+  if (kind == L"Remove") {
+    if (row < 0 || count == 1 || start != value.size() || before[row][3] != polarity)
+      return L"LIVE_REGION_SHAPES_INVALID_REQUEST";
+    if (!SelectRegionRow(list, row) || !RegionRowSelected(list, row) || ReadRegionShapeRows(list) != before)
+      return L"LIVE_REGION_SHAPES_SELECTION_CHANGED";
+    if (SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) != 1 || !RunRegionShapeCommand(list, L"Delete Shapes"))
+      return L"LIVE_REGION_SHAPES_REMOVE_UNAVAILABLE";
+    auto survivors = before;
+    survivors.erase(survivors.begin() + row);
+    return ReadRegionShapeRows(list) == survivors ? nullptr : L"LIVE_REGION_SHAPES_REMOVE_UNCONFIRMED";
+  }
+  if ((kind != L"Circle" && kind != L"Rectangle" && kind != L"Diamond") ||
+      (polarity != L"Positive" && polarity != L"Negative")) return L"LIVE_REGION_SHAPES_INVALID_REQUEST";
   if (index == 0) {
-    if (count == kMaxRegionShapes || !AppendRegionShape(list, kind)) return L"LIVE_REGION_SHAPES_ADD_UNAVAILABLE";
+    if (count == kMaxRegionShapes || !RunRegionShapeCommand(list, L"Add " + kind)) return L"LIVE_REGION_SHAPES_ADD_UNAVAILABLE";
     auto added = ReadRegionShapeRows(list);
     row = static_cast<int>(SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED));
     if (added.size() != before.size() + 1 || row < 0 || row > count || !RegionRowSelected(list, row) || added[row][0] != kind)

@@ -215,6 +215,64 @@ test("the native Add Texture stroke distinguishes palette refusal and an already
   assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
 });
 
+test("lowering and grouped painting guard the last sample before applying the native group", async (t) => {
+  const f = await fixture(t);
+  f.state.window.title = f.state.window.title.replace("*]", "]");
+  const points = [{ x: 25, y: 29, z: 8 }, { x: 36, y: 39, z: 7 }];
+  const texture = { set: "1 - MarSara", slot: 6, name: "Mar Sara Concrete" };
+  const request = { ...f.input, points, editableArea: { minX: 16, minY: 16, maxX: 48, maxY: 48 }, protectedAreas: [] };
+  const protectedAreas = [{ minX: 40, minY: 42, maxX: 42, maxY: 44 }];
+  let submissions = 0;
+  const terrain = new LiveTerrain(f.root, {
+    ...f.desktop,
+    command: async (_window, op, args) => {
+      ++submissions;
+      assert.equal(args?.unit, "@batch");
+      assert.equal(args.expected, "25,29,8;36,39,7");
+      assert.equal(args.field, "");
+      assert.equal(op, submissions === 1 ? 96 : 100);
+      assert.equal(args.token, op === 96 ? "lower" : "6");
+      assert.equal(args.value, op === 96 ? undefined : "1 - MarSara|Mar Sara Concrete");
+      const readback = points.map(before => ({ before, after: { ...before, z: before.z - (op === 96 ? 0.125 : 0) } }));
+      if (op === 96) f.state.window.title = f.state.window.title.replace(".SC2Map]", ".SC2Map*]");
+      return { status: op === 96 ? "lowered" : "unchanged", ...readback[0], undoAvailable: op === 96, points: readback };
+    },
+  });
+  t.after(() => terrain.close());
+  await assert.rejects(terrain.lower({ ...request, protectedAreas }), /OUTSIDE_EDITABLE_AREA/);
+  await assert.rejects(terrain.paintBatch({ ...request, texture, protectedAreas }), /OUTSIDE_EDITABLE_AREA/);
+  await assert.rejects(terrain.lower({ ...request, points: [points[0], points[0]] }), /distinct/);
+  assert.equal(submissions, 0);
+  const lowered = await terrain.lower(request);
+  assert.equal(lowered.status, "lowered");
+  assert.deepEqual(lowered.points.map(p => p.after.z), [7.875, 6.875]);
+  await assert.rejects(terrain.paintBatch({ ...request, texture }), /REQUIRES_CLEAN_DOCUMENT/);
+  f.state.window.title = f.state.window.title.replace("*]", "]");
+  const painted = await terrain.paintBatch({ ...request, texture });
+  assert.equal(painted.status, "unchanged");
+  assert.equal(painted.undoAvailable, false);
+  assert.equal(submissions, 2);
+});
+
+test("a truncated native paint group stays uncertain and never replays", async (t) => {
+  const f = await fixture(t);
+  f.state.window.title = f.state.window.title.replace("*]", "]");
+  const points = [24, 30, 36].map(x => ({ x, y: 30, z: 8 }));
+  let submissions = 0;
+  const terrain = new LiveTerrain(f.root, { ...f.desktop, command: async () => {
+    ++submissions;
+    return { status: "painted", before: points[0], after: points[0], undoAvailable: true,
+      points: points.slice(0, 2).map(p => ({ before: p, after: p })) };
+  } });
+  t.after(() => terrain.close());
+  const result = await terrain.paintBatch({ ...f.input, points, editableArea: { minX: 16, minY: 16, maxX: 48, maxY: 48 },
+    protectedAreas: [], texture: { set: "1 - BelShir", slot: 6, name: "Bel'Shir Bricks Small" } });
+  assert.equal(result.status, "unknown");
+  assert.match(result.error, /BATCH_READBACK_UNCERTAIN/);
+  assert.equal(result.retryMutation, false);
+  assert.equal(submissions, 1);
+});
+
 test("native history uses one fresh observation for one undo or redo, with no Save", async (t) => {
   const f = await fixture(t);
   const undo = { label: "Undo Terrain Brush", id: 75, enabled: true };

@@ -215,6 +215,34 @@ They cover their recorded fixtures and operations.
 | Direct UI layout and localized text | Editor 5.0.17.98310 read back native layout and string data and saved the same file. | [UI result](verification/editor-live-ui-2026-11-08.json), [text result](verification/editor-live-text-2026-11-08.json) |
 | Resources | Editor 5.0.17.98310 exercised direct add-only import. The refresh fixture exercised grouped resource add, replacement and removal. | [Direct import result](verification/editor-live-imports-2026-11-08.json), [resource refresh result](verification/editor-live-resource-refresh-2026-11-08.json) |
 
+## Bel'Shir basin, grouped material painting and cutout removal
+
+On Editor 5.0.17.98745, all three cases used the same open Terrain frame on
+an 88 × 80 Bel'Shir test map. The tests used public MCP calls and the original
+Editor Save. The map stayed open throughout.
+
+- Region ID 3 contained a circle, a circular cutout, a rectangle and a diamond.
+  Removing row 2 deleted only the cutout. Ctrl+Z restored all four shapes and
+  Ctrl+Y restored the three survivors in order. The saved region XML preserved
+  the other region IDs and geometry. Objects, GUI triggers and compiled map
+  script matched their original bytes. A stale fingerprint and an attempt
+  to remove the only shape of another region both stopped before commit.
+- Seed 6721 lowered four ground samples from 3.73–3.97 to −2.53–−0.23.
+  Ctrl+Z restored all four original elevations in one step and Ctrl+Y
+  restored all four lowered elevations. The protected sample stayed at
+  4.025267. Repeating the saved generation returned `already_current`.
+  Changing the requested landform to a ridge required the original baseline.
+- One `live.terrain.paint_batch` applied Bel'Shir Bricks Small at (22, 29),
+  (38, 40) and (55, 48). Its saved weight increased in 1,156 texels at
+  each location. The furthest affected texel was 2.92 world units from a
+  sample. Native Undo and Redo via MCP restored the respective saved
+  `t3TextureMasks` and `t3SyncTextureInfo` byte-for-byte.
+- A fourth case lowered one point from 4.002757 to 0.002757, then removed
+  the positive diamond from region ID 3 before saving. Two Ctrl+Z presses
+  restored the diamond and then the original elevation. Two Ctrl+Y presses
+  restored both edits in order. A single native Save persisted both changes.
+  The archive digest stayed unchanged until this Save.
+
 ## Native tool qualification by operation
 
 Editor evidence applies to the listed instance, operation and build. A

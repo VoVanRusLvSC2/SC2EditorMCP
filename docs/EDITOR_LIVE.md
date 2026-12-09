@@ -100,6 +100,9 @@ turns it into a cutout. `patch.action=update` selects a one-based `patch.index`.
 Omit geometry to change polarity alone. Provide `patch.shape` to change geometry
 of the same type. The original Editor can reorder the affected row. Use the
 returned `shapeIndex` and the latest fingerprint for a subsequent step.
+Use `patch.action=remove` with that fingerprint and a one-based `patch.index`
+to delete a single shape or cutout. At least one shape must remain. The receipt
+includes `removedIndex` and the surviving shapes in native order.
 The original OK commits the verified shape as one Modify Regions history step.
 `live.history`, `live.undo` and `live.redo` restore that step while the map stays
 open. Native Save separately retains the complete saved revisions.
@@ -160,10 +163,13 @@ restored the exact saved terrain in both directions.
 
 `live.terrain.seed_plan` resolves four deterministic native world samples
 inside an editable rectangle and outside the supplied `protectedAreas`.
-Apply the returned `stroke` through `live.terrain.raise_batch`, then save the
-document. Carry the saved `revisionId`, `intentSha256` and observed world points
-as `generation` when repeating the plan. The same seed returns
-`already_current` on the verified revision. A different seed returns
+Choose `landform=ridge` (the default) or `landform=basin`. Apply the returned
+`stroke` through `strokeTool`, or let `live.terrain.seed_generate` apply the
+group and optionally save it. `live.terrain.lower` also accepts one to four
+explicit world samples. It reads back the resulting height at each location.
+Carry the saved `revisionId`, `intentSha256` and observed world points
+as `generation` when repeating the plan. The same seed and landform return
+`already_current` on the verified revision. A different seed or landform returns
 `replace_baseline_required`. Restore that generation's baseline using the
 verified history entry before applying the replacement. On the Arcade
 fixture, `417 -> 417 -> 902 -> 417` reproduced the first seed's two height
@@ -178,6 +184,11 @@ active, `live.terrain.inspect` returns the available set labels from control
 `{"set":"1 - MarSara","slot":6,"name":"Mar Sara Concrete"}`.
 The provider checks the selected material and the original Size 4.50,
 Increment 250 and Falloff 19 preset before applying the stroke.
+
+`live.terrain.paint_batch` accepts the same texture and two to four distinct
+`points` from `live.terrain.world_point`, each within the editable bounds and
+clear of protected areas. All sample heights are checked before the first
+stroke. A single native Undo covers the group. Save to persist the texture mask.
 
 On 98745 the stroke changed 1,122 texels within 2.91 world units. Original
 Undo, Redo and same-document Save restored the matching texture weights and

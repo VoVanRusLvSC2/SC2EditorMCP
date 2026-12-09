@@ -47,8 +47,8 @@ For offline component edits, point `SC2_UI_ROOT` at an unpacked map or mod. Use 
 
 Choose a focused profile such as `landscape`, `data`, `map-builder` or `editor-live`. Use `modkit.capabilities` to see which modules and runtimes are available in your session. `SC2_MCP_MODULES` overrides profile selection.
 
-The built server's MCP `tools/list` reports **584 tools** with the `all`
-profile, **34** with `workflow`, and **215** with `editor-live` using each
+The built server's MCP `tools/list` reports **595 tools** with the `all`
+profile, **34** with `workflow`, and **217** with `editor-live` using each
 profile's default modules. The `editor-live` profile includes **57**
 `live.trigger.*` tools.
 
@@ -71,6 +71,8 @@ Start the optional browser workbench with `npm run gui` and open `http://127.0.0
 | Gameplay tests | Launch SC2 with the separately configured GameToolkit, issue orders, exercise abilities, capture observations and run repeatable project tests against a map revision. [Native game tools](docs/NATIVE_GAME.md) · [Project tests](docs/PROJECT_TESTS.md) |
 
 ## Edit the current Editor document
+
+The open Terrain module can generate a seeded ridge or basin, paint one material across several locations in one Undo step, and remove an individual shape or cutout from a composite region. [Terrain and regional editing](docs/EDITOR_LIVE.md#sample-original-terrain-in-the-open-document)
 
 Use the `editor-live` profile for the open map. Supported tools operate through the original Editor controls for placement, Data XML, GUI triggers, layouts, localized text, resource imports and same-file Save. The optional AI toolbar button opens a chat connected to your configured MCP server. [Current-document tools](docs/EDITOR_LIVE.md) · [AI button setup](docs/AI_BUTTON_MODULE.md)
 

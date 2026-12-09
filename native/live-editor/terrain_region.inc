@@ -487,9 +487,10 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
   const bool visibility = request->operation == kLiveTerrainVisibility;
   const bool attributeEdit = vision || pathing;
   const bool height = request->operation == kLiveTerrainRaise;
-  const bool worldBatch = (height || water || pathing) && !wcscmp(request->unit, L"@batch");
-  const bool observeUndo = !height || worldBatch;
-  const std::wstring prefix = preset->errorPrefix;
+  const bool lower = height && !wcscmp(request->token, L"lower");
+  const bool worldBatch = (height || paint || water || pathing) && !wcscmp(request->unit, L"@batch");
+  const bool observeUndo = !height || lower || worldBatch;
+  const std::wstring prefix = lower ? L"LIVE_TERRAIN_LOWER_" : preset->errorPrefix;
   auto fail = [&](const wchar_t* reason) {
     Fail(request, (prefix + reason).c_str());
   };
@@ -501,8 +502,8 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
     fail(L"PALETTE_INVALID");
     return;
   }
-  const wchar_t* action = paint ? L"Add Texture" : L"Raise";
-  int actionId = paint ? 424 : 224;
+  const wchar_t* action = paint ? L"Add Texture" : lower ? L"Lower" : L"Raise";
+  int actionId = paint ? 424 : lower ? 225 : 224;
   int pathingIndex = -1;
   const wchar_t* pathingType = nullptr;
   if (pathing) {
@@ -558,7 +559,7 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
   }
   if (request->pid != GetCurrentProcessId() || !IsWindowEnabled(root) || Text(root) != request->title ||
       Text(root).find(L"*]") != std::wstring::npos || !TerrainLayerActive(root, pathing ? L"Layer: Pathing" : L"Layer: Terrain") ||
-      (height && (request->value[0] || request->token[0])) || (worldBatch && request->field[0])) {
+      (height && (request->value[0] || (request->token[0] && !lower))) || (worldBatch && request->field[0])) {
     fail(L"CONTEXT_CHANGED");
     return;
   }
@@ -721,7 +722,8 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
   const bool groundAfter = sampleAgain(after);
   if (completed != points.size() || (!visibility && !groundAfter) ||
       ((paint || attributeEdit || water || (empty && !visibility)) && (after.x != point.x || after.y != point.y || after.z != point.z)) ||
-      (height && after.z <= point.z + 0.00005f) ||
+      (height && !lower && after.z <= point.z + 0.00005f) ||
+      (lower && (after.z > point.z || (!worldBatch && !empty && after.z >= point.z - 0.00005f))) ||
       (adjustCliffLevel && levelAfter != (empty ? levelBefore : desiredCliffLevel))) {
     fail(L"READBACK_UNCERTAIN");
     return;
@@ -733,17 +735,24 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
   std::wstring batchReadback;
   if (worldBatch) {
     batchReadback = L",\"points\":[";
+    bool anyLowered = false;
     for (const auto& center : points) {
       auto changed = center;
       if (!TerrainSampleWorld(context, changed) ||
-          (height && changed.z <= center.z + 0.00005f) ||
-          ((water || pathing) && (changed.x != center.x || changed.y != center.y || changed.z != center.z))) {
+          (height && !lower && changed.z <= center.z + 0.00005f) ||
+          (lower && (changed.z > center.z || (empty && changed.z != center.z))) ||
+          ((paint || water || pathing) && (changed.x != center.x || changed.y != center.y || changed.z != center.z))) {
         fail(L"READBACK_UNCERTAIN");
         return;
       }
+      if (lower && changed.z < center.z - 0.00005f) anyLowered = true;
       if (&center != &points.front())
         batchReadback += L",";
       batchReadback += L"{\"before\":" + TerrainWorldJson(center) + L",\"after\":" + TerrainWorldJson(changed) + L"}";
+    }
+    if (lower && !empty && !anyLowered) {
+      fail(L"READBACK_UNCERTAIN");
+      return;
     }
     batchReadback += L"]";
   }
@@ -761,7 +770,7 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
     return;
   }
   const auto status = visibility ? L"visibility_edited" : water ? L"water_edited" :
-                      attributeEdit || paint ? L"painted" : cliff ? L"sculpted" : L"raised";
+                      attributeEdit || paint ? L"painted" : cliff ? L"sculpted" : lower ? L"lowered" : L"raised";
   const auto levels = adjustCliffLevel ? L",\"levelBefore\":" + std::to_wstring(levelBefore) +
                                         L",\"levelAfter\":" + std::to_wstring(levelAfter) : L"";
   Result(request, L"{\"status\":" + Quote(status) + L",\"before\":" + TerrainWorldJson(point) +

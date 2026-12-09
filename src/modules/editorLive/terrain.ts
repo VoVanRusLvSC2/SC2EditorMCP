@@ -40,14 +40,19 @@ export const liveTerrainRaiseSchema = liveTerrainPointSchema.extend({
   editableArea: terrainBoundsSchema,
   protectedAreas: z.array(terrainBoundsSchema).max(64).default([]),
 }).strict();
+const strokePoints = (minimum: 1 | 2) => z.array(worldPointSchema.strict()).min(minimum).max(4)
+  .refine((points) => new Set(points.map(({ x, y }) => `${x},${y}`)).size === points.length, "Stroke points must be distinct");
 export const liveTerrainRaiseBatchSchema = liveTerrainRaiseSchema.omit({
   x: true, y: true, expectedWorld: true, coordinateSpace: true,
 }).extend({
-  points: z.array(worldPointSchema.strict()).min(2).max(4)
-    .refine((points) => new Set(points.map(({ x, y }) => `${x},${y}`)).size === points.length, "Batch points must be distinct"),
+  points: strokePoints(2),
 }).strict();
+export const liveTerrainLowerSchema = liveTerrainRaiseBatchSchema.extend({
+  points: strokePoints(1),
+});
 export const liveTerrainSeedPlanSchema = documentTargetSchema.extend({
   seed: z.number().int().min(0).max(0xffffffff),
+  landform: z.enum(["ridge", "basin"]).optional(),
   editableArea: terrainBoundsSchema,
   protectedAreas: z.array(terrainBoundsSchema).max(64).default([]),
   generation: z.object({
@@ -71,6 +76,7 @@ const waterMaterialMessage = "Provide the displayed material and height for Add 
 export const liveTerrainPaintSchema = liveTerrainRaiseSchema.extend({
   texture: z.object({ set: textureLabel, slot: z.number().int().min(0).max(7), name: textureLabel }).strict(),
 }).strict();
+export const liveTerrainPaintBatchSchema = liveTerrainRaiseBatchSchema.extend({ texture: liveTerrainPaintSchema.shape.texture });
 export const liveTerrainCliffSchema = liveTerrainRaiseSchema.extend({
   action: z.enum(["raise", "lower", "add_ramp", "remove_ramp"]),
   cliffType: textureLabel,
@@ -95,11 +101,19 @@ const raiseReadback = z.object({
 });
 const batchPointsReadback = z.array(z.object({ before: worldPointSchema, after: worldPointSchema })).min(2).max(4);
 const raiseBatchReadback = raiseReadback.extend({ points: batchPointsReadback });
+const lowerReadback = z.discriminatedUnion("status", [
+  raiseReadback.extend({ status: z.literal("lowered") }),
+  raiseReadback.omit({ undoAction: true }).extend({ status: z.literal("unchanged"), undoAvailable: z.literal(false) }),
+]);
+const lowerBatchReadback = z.discriminatedUnion("status", [
+  lowerReadback.options[0].extend({ points: batchPointsReadback }),
+  lowerReadback.options[1].extend({ points: batchPointsReadback }),
+]);
 const paintReadback = z.discriminatedUnion("status", [
   raiseReadback.extend({ status: z.literal("painted") }),
   raiseReadback.omit({ undoAction: true }).extend({ status: z.literal("unchanged"), undoAvailable: z.literal(false) }),
 ]);
-const pathingBatchReadback = z.discriminatedUnion("status", [
+const paintBatchReadback = z.discriminatedUnion("status", [
   paintReadback.options[0].extend({ points: batchPointsReadback }),
   paintReadback.options[1].extend({ points: batchPointsReadback }),
 ]);
@@ -286,11 +300,24 @@ export class LiveTerrain {
     const { x, y } = points[0]!;
     return this.applyStroke({ ...args, x, y, coordinateSpace: "world", expectedWorld: points[0]! }, 96, raiseBatchReadback, undefined, points);
   }
+  async lower(input: z.infer<typeof liveTerrainLowerSchema>) {
+    const { points, ...args } = liveTerrainLowerSchema.parse(input);
+    const expectedWorld = points[0]!;
+    const request = { ...args, x: expectedWorld.x, y: expectedWorld.y, coordinateSpace: "world" as const, expectedWorld };
+    const brush = { token: "lower" };
+    if (points.length > 1) return this.applyStroke(request, 96, lowerBatchReadback, brush, points);
+    const result = await this.applyStroke(request, 96, lowerReadback, brush);
+    if (result.status === "unknown") return result;
+    return { ...result, points: [{ before: result.before, after: result.after }] };
+  }
   async planSeed(input: z.infer<typeof liveTerrainSeedPlanSchema>) {
     const args = liveTerrainSeedPlanSchema.parse(input);
     const { seed, editableArea, protectedAreas, generation } = args;
     const centers = reliefCenters(seed, editableArea, protectedAreas);
-    const intentSha256 = liveDigest(Buffer.from(JSON.stringify({version: 1, seed, editableArea, protectedAreas, centers})));
+    const landform = args.landform ?? "ridge";
+    // Keep saved ridge receipts from earlier versions usable.
+    const intent = {version: 1, seed, editableArea, protectedAreas, centers, ...(landform === "basin" && { landform })};
+    const intentSha256 = liveDigest(Buffer.from(JSON.stringify(intent)));
     const { observation: points, ...source } = await this.inspectCurrent(
       { archive: args.archive, windowId: args.windowId }, async (window) => {
         const samples: Array<z.infer<typeof worldPointSchema>> = [];
@@ -308,16 +335,17 @@ export class LiveTerrain {
         throw Error("LIVE_TERRAIN_SEED_GENERATION_STALE");
       if (source.sha256 === revision.afterSha256) {
         if (intentSha256 !== generation.intentSha256)
-          return { ...source, status: "replace_baseline_required" as const, seed, intentSha256, revisionId: revision.id };
+          return { ...source, status: "replace_baseline_required" as const, landform, seed, intentSha256, revisionId: revision.id };
         if (!points.every((point, index) => {
           const previous = generation.points[index]!;
           return point.x === previous.x && point.y === previous.y && Math.abs(point.z - previous.z) <= 0.0005;
         })) throw Error("LIVE_TERRAIN_SEED_GENERATION_STALE");
-        return { ...source, status: "already_current" as const, seed, intentSha256, revisionId: revision.id };
+        return { ...source, status: "already_current" as const, landform, seed, intentSha256, revisionId: revision.id };
       }
     }
     return {
-      ...source, status: "planned" as const, seed, intentSha256,
+      ...source, status: "planned" as const, seed, landform, intentSha256,
+      strokeTool: landform === "basin" ? "live.terrain.lower" : "live.terrain.raise_batch",
       stroke: { archive: source.archive, windowId: source.windowId, expectedSha256: source.sha256, editableArea, protectedAreas, points },
     };
   }
@@ -349,16 +377,16 @@ export class LiveTerrain {
       if (plan.sha256 !== expectedSha256 || plan.processId !== before.processId || plan.processStart !== before.processStart)
         throw Error("LIVE_TERRAIN_SEED_GENERATION_STALE");
       if (plan.status !== "planned") return { ...plan, saved: false, reopensMap: false };
-      const raised = await this.raiseBatch(plan.stroke);
-      const receipt = { ...raised, seed: plan.seed, intentSha256: plan.intentSha256 };
-      if (raised.status !== "raised" || !save) return receipt;
+      const stroke = plan.landform === "basin" ? await this.lower(plan.stroke) : await this.raiseBatch(plan.stroke);
+      const receipt = { ...stroke, seed: plan.seed, landform: plan.landform, intentSha256: plan.intentSha256 };
+      if ((stroke.status !== "raised" && stroke.status !== "lowered") || !save) return receipt;
       try {
         const persistence = await this.document.save({ ...target, expectedSha256 });
         if (persistence.status !== "saved" || !("revisionId" in persistence) || !persistence.revisionId)
           return { ...receipt, status: "save_revision_unconfirmed" as const, saved: persistence.saved, persistence };
         return {
           ...receipt, status: "generated" as const, saved: true, documentDirty: false, sha256: persistence.sha256, persistence,
-          generation: { revisionId: persistence.revisionId, intentSha256: plan.intentSha256, points: raised.points.map(({ after }) => after) },
+          generation: { revisionId: persistence.revisionId, intentSha256: plan.intentSha256, points: stroke.points.map(({ after }) => after) },
         };
       } catch (error) {
         return { ...receipt, status: "save_revision_unconfirmed" as const, error: String(error),
@@ -369,6 +397,13 @@ export class LiveTerrain {
   async paintAt(input: z.infer<typeof liveTerrainPaintSchema>) {
     const { texture, ...args } = liveTerrainPaintSchema.parse(input);
     const result = await this.applyStroke(args, 100, paintReadback, { value: `${texture.set}|${texture.name}`, token: String(texture.slot) });
+    return { ...result, texture };
+  }
+  async paintBatch(input: z.infer<typeof liveTerrainPaintBatchSchema>) {
+    const { texture, points, ...args } = liveTerrainPaintBatchSchema.parse(input);
+    const expectedWorld = points[0]!;
+    const result = await this.applyStroke({ ...args, x: expectedWorld.x, y: expectedWorld.y, coordinateSpace: "world", expectedWorld },
+      100, paintBatchReadback, { value: `${texture.set}|${texture.name}`, token: String(texture.slot) }, points);
     return { ...result, texture };
   }
   async cliffAt(input: z.infer<typeof liveTerrainCliffSchema>) {
@@ -403,7 +438,7 @@ export class LiveTerrain {
     const { action, type, points, ...args } = liveTerrainPathingBatchSchema.parse(input);
     const expectedWorld = points[0]!;
     const result = await this.applyStroke({ ...args, x: expectedWorld.x, y: expectedWorld.y, coordinateSpace: "world", expectedWorld },
-      106, pathingBatchReadback, { token: action, value: type }, points);
+      106, paintBatchReadback, { token: action, value: type }, points);
     return { ...result, action, type };
   }
   async visibilityAt(input: z.infer<typeof liveTerrainVisibilitySchema>) {
@@ -417,7 +452,8 @@ export class LiveTerrain {
     batch?: z.infer<typeof worldPointSchema>[],
   ) {
     const prefix = {
-      96: "LIVE_TERRAIN_RAISE_", 100: "LIVE_TERRAIN_PAINT_", 101: "LIVE_TERRAIN_CLIFF_", 102: "LIVE_TERRAIN_VISION_",
+      96: nativeBrush?.token === "lower" ? "LIVE_TERRAIN_LOWER_" : "LIVE_TERRAIN_RAISE_",
+      100: "LIVE_TERRAIN_PAINT_", 101: "LIVE_TERRAIN_CLIFF_", 102: "LIVE_TERRAIN_VISION_",
       104: "LIVE_TERRAIN_WATER_", 106: "LIVE_TERRAIN_PATHING_", 107: "LIVE_TERRAIN_VISIBILITY_",
     }[operation];
     const { x, y, expectedWorld, editableArea } = args;
@@ -459,6 +495,14 @@ export class LiveTerrain {
             expected: batchPacket ?? [expectedWorld.x, expectedWorld.y, expectedWorld.z].join(","),
             ...nativeBrush,
           }));
+          if (batch) {
+            const samples = batchPointsReadback.parse("points" in native ? native.points : undefined);
+            if (samples.length !== batch.length || samples.some(({ before }, index) => {
+              const expected = batch[index]!;
+              return Math.abs(before.x - expected.x) > 0.00005 || Math.abs(before.y - expected.y) > 0.00005 ||
+                Math.abs(before.z - expected.z) > 0.00005;
+            })) throw Error(prefix + "BATCH_READBACK_UNCERTAIN");
+          }
           const changed = native.status !== "unchanged";
           for (let attempt = 0; attempt < 20; ++attempt) {
             const after = await readWindow();

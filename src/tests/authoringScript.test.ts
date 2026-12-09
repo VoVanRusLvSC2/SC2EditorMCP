@@ -111,6 +111,10 @@ test("compact live settings and history distinguish inspection from mutations", 
   assert.equal(compileAuthorScript(patch, "stage")[0].args.expectedSha256, sha256);
   assert.equal((compileAuthorScript(patch, "stage")[0].args.patch as { control: string }).control, "Computer");
   assert.equal(compileAuthorScript(`live terrain.seed_generate ${target}`, "stage")[0].tool, "live.terrain.seed_generate");
+  for (const operation of ["terrain.lower", "terrain.paint_batch"]) {
+    assert.throws(() => compileAuthorScript(`live ${operation} ${target}`, "plan"), /AUTHOR_LIVE_REQUIRES_STAGE/);
+    assert.equal(compileAuthorScript(`live ${operation} ${target}`, "stage")[0].tool, "live." + operation);
+  }
 });
 
 test("compact live circle inspection is read-only and writes require a pinned half-unit radius", () => {
@@ -178,6 +182,10 @@ test("composite region edits pin the ordered shape list and can change polarity 
   const args = compileAuthorScript(mutation, "stage")[0].args;
   const patch = documentRegionShapesSchema.parse(args).patch;
   assert.deepEqual(patch, { action: "update", index: 2, negative: true, expectedFingerprint: "123" });
+  const remove = { action: "remove", index: 2, expectedFingerprint: "123" };
+  assert.deepEqual(documentRegionShapesSchema.parse({ ...args, patch: remove }).patch, remove);
+  assert.equal(documentRegionShapesSchema.safeParse({ ...args, patch: { ...remove, negative: true } }).success, false);
+  assert.equal(documentRegionShapesSchema.safeParse({ ...args, patch: { ...remove, index: 0 } }).success, false);
   assert.equal(documentRegionShapesSchema.safeParse({ ...args, patch: { action: "add", negative: true, expectedFingerprint: "123" } }).success, false);
   assert.equal(documentRegionShapesSchema.safeParse({ ...args, expectedSha256: undefined, patch }).success, false);
 });

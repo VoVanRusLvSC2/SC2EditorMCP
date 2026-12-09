@@ -162,7 +162,7 @@ export class EditorLiveWorkspace {
       terrain: {
         tools: [
           "live.terrain.inspect", "live.terrain.select_layer", "live.terrain.point", "live.terrain.world_point", "live.terrain.raise_at",
-          "live.terrain.seed_plan", "live.terrain.seed_generate", "live.terrain.raise_batch", "live.terrain.paint_at",
+          "live.terrain.seed_plan", "live.terrain.seed_generate", "live.terrain.raise_batch", "live.terrain.lower", "live.terrain.paint_at", "live.terrain.paint_batch",
           "live.terrain.cliff_at", "live.terrain.vision_at", "live.terrain.water_at", "live.terrain.water_batch", "live.terrain.pathing_at",
           "live.terrain.pathing_batch",
           "live.terrain.visibility_at", "live.terrain.flatten_all",

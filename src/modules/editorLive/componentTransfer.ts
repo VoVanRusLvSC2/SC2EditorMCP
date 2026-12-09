@@ -73,6 +73,8 @@ export const liveRegionShapePatch = z.discriminatedUnion("action", [
   z.object({ action: z.literal("add"), ...regionShapeChange, shape: liveRegionCreateShape }).strict(),
   z.object({ action: z.literal("update"), index: z.number().int().min(1).max(64), ...regionShapeChange,
     shape: liveRegionCreateShape.optional() }).strict(),
+  z.object({ action: z.literal("remove"), index: z.number().int().min(1).max(64),
+    expectedFingerprint: regionShapeChange.expectedFingerprint }).strict(),
 ]);
 type RegionShapePatch = z.infer<typeof liveRegionShapePatch>;
 type RegionSettingsMode = "settings.region" | "settings.region_shapes" | "settings.region_name";
@@ -698,6 +700,14 @@ export class ComponentTransfer {
       if (!patch) return { after: before };
       if (fingerprint !== patch.expectedFingerprint) throw Error("LIVE_REGION_SHAPES_STALE");
       const index = patch.action === "add" ? before.length : patch.index - 1;
+        if (patch.action === "remove") {
+          if (!before[index]) throw Error("LIVE_REGION_SHAPES_INVALID_INDEX");
+          if (before.length === 1) throw Error("LIVE_REGION_SHAPES_LAST_SHAPE");
+          return {
+            after: before.filter((_, position) => position !== index),
+            configuration: [fingerprint, patch.index, "Remove", before[index].negative ? "Negative" : "Positive", ""].join("|"),
+          };
+        }
       if (patch.action === "add" && before.length === 64) throw Error("LIVE_REGION_SHAPES_LIMIT");
       const current = before[index]?.shape;
       if (patch.action === "update" && (!current || (patch.shape && current.type !== patch.shape.type)))
@@ -720,8 +730,9 @@ export class ComponentTransfer {
         matches: (observed: typeof before) =>
           JSON.stringify(observed[selected]) === JSON.stringify(item) &&
           JSON.stringify(observed.filter((_, position) => position !== selected)) === JSON.stringify(neighbors) };
-    }, "settings.region_shapes", patch?.action === "update" ? patch.index.toString() : undefined);
+      }, "settings.region_shapes", patch && patch.action !== "add" ? patch.index.toString() : undefined);
     if (receipt.status === "stopped" || receipt.status === "unknown") return receipt;
+      if (patch?.action === "remove") return { ...receipt, fingerprint, removedIndex: patch.index };
     const shapeIndex = receipt.status === "applied" ? selected + 1 : patch?.action === "update" ? patch.index : undefined;
     return { ...receipt, fingerprint, ...(shapeIndex !== undefined && { shapeIndex }) };
   }

@@ -25,10 +25,10 @@ SC2GameToolkit/SC2EditorToolkit sources or replace the hidden acceptance bridge.
 - `region_create.inc`: operation 111 observes the original Regions list and
   invokes the original 98745 Add Region brush. The native command guards the
   named layer, palette, list fingerprint and original undo record.
-- `region_shapes.inc`: original 98745 Region Properties drafts add and edit
-  shapes inside an existing region. The adapter dispatches the original shape
-  list's Add command, verifies geometry and polarity and guards the neighboring
-  shapes before original OK registers the change in Edit history.
+- `region_shapes.inc`: original 98745 Region Properties supports adding,
+  editing and removing individual shapes. The shape list's Delete Shapes
+  command operates on one selected row. The adapter verifies the remaining
+  geometry, polarity and order before original OK records the edit.
 - `region_properties.inc`: original 98745 Region Properties tabs and native
   General Name field. Renaming verifies the original list fingerprint and a
   unique destination name before committing through the original dialog.

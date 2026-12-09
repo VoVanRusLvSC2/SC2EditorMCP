@@ -294,7 +294,7 @@ export class LiveDocument {
   async regionShapes(input: z.infer<typeof documentRegionShapesSchema>) {
     const args = documentRegionShapesSchema.parse(input);
     return this.componentEdit(args, async (transfer, window, scope) => {
-      if (args.patch?.shape) await this.guardRegionShape(scope.archive, args.patch.shape);
+      if (args.patch && args.patch.action !== "remove" && args.patch.shape) await this.guardRegionShape(scope.archive, args.patch.shape);
       return { name: args.name, ...await transfer.regionShapes(window, args.name, scope.guardArchive, args.patch) };
     }, true);
   }

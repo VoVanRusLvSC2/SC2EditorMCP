@@ -15,7 +15,7 @@ import {
 import { createPlacementGroup, placementGroupSchema } from "./placementGroup.js";
 import { placementJobStartSchema } from "./placementJobs.js";
 import {
-  liveTerrainCliffSchema, liveTerrainFlattenSchema, liveTerrainLayerSchema, liveTerrainPaintSchema, liveTerrainPathingBatchSchema, liveTerrainPathingSchema,
+  liveTerrainCliffSchema, liveTerrainFlattenSchema, liveTerrainLayerSchema, liveTerrainLowerSchema, liveTerrainPaintBatchSchema, liveTerrainPaintSchema, liveTerrainPathingBatchSchema, liveTerrainPathingSchema,
   liveTerrainPointSchema, liveTerrainRaiseBatchSchema, liveTerrainRaiseSchema, liveTerrainSeedGenerateSchema, liveTerrainSeedPlanSchema,
   liveTerrainVisibilitySchema, liveTerrainVisionSchema, liveTerrainWaterBatchSchema, liveTerrainWaterSchema,
   liveTerrainWorldPointSchema,
@@ -651,7 +651,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.terrain.seed_plan",
     {
-      description: "Plan a local seeded ridge in the open terrain model. The same seed and bounds select the same four world positions. Returns ready arguments for live.terrain.raise_batch. For a known previous generation, pass its intentSha256, durable Save revisionId and the four native after points to recognize an exact repeat or prepare a seed replacement.",
+      description: "Plan a seeded ridge or basin in the open terrain model. The same seed and bounds select the same four world positions. Use strokeTool with its returned stroke arguments. Pass the previous generation receipt to recognize an exact repeat or a changed seed or landform.",
       inputSchema: liveTerrainSeedPlanSchema,
       annotations: { readOnlyHint: true },
     },
@@ -660,10 +660,18 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.terrain.seed_generate",
     {
-      description: "Generate a seeded local ridge using four grouped original Raise strokes in the current 98745 map. Supply the saved archive SHA-256, editable bounds and protected areas. With save=true, retain a native saved revision and the generation receipt for an exact repeat check. A different seed on that revision requires restoring its baseline separately. A reported unknown is never replayed.",
+      description: "Generate a seeded local ridge (default) or basin with landform=basin using four grouped native height strokes in the open 98745 map. Supply the saved archive SHA-256, editable bounds and protected areas. With save=true, retain a native saved revision and the generation receipt for an exact repeat check. A different seed or landform on that revision requires restoring its baseline separately. Never replay an unknown result.",
       inputSchema: liveTerrainSeedGenerateSchema,
     },
     async (a) => result(await live.terrain.generateSeed(a)),
+  );
+  server.registerTool(
+    "live.terrain.lower",
+    {
+      description: "Lower terrain at one to four native world samples in a clean open 98745 map. Use world_point observations, the current archive SHA-256 and editable/protected bounds. The original Height brush groups the samples into one Undo and reports each resulting height. Save separately.",
+      inputSchema: liveTerrainLowerSchema,
+    },
+    async (a) => result(await live.terrain.lower(a)),
   );
   server.registerTool(
     "live.terrain.raise_batch",
@@ -680,6 +688,14 @@ export function registerEditorLiveTools(
       inputSchema: liveTerrainPaintSchema,
     },
     async (a) => result(await live.terrain.paintAt(a)),
+  );
+  server.registerTool(
+    "live.terrain.paint_batch",
+    {
+      description: "Blend the selected palette texture at two to four native world samples in one original Terrain Brush Undo group. Supply the verified set, slot, displayed material, current archive SHA-256, editable bounds and protected areas. The clean open 98745 map stays open. Save separately to verify the texture mask.",
+      inputSchema: liveTerrainPaintBatchSchema,
+    },
+    async (a) => result(await live.terrain.paintBatch(a)),
   );
   server.registerTool(
     "live.terrain.cliff_at",
@@ -1076,7 +1092,7 @@ export function registerEditorLiveTools(
     inputSchema: documentRegionCreateSchema,
   }, async (a) => result(await live.document.createRegion(a)));
   server.registerTool("live.placement.region_shapes", {
-    description: "Inspect the ordered shapes and polarity of a uniquely named region in original 98745 Region Properties. To add or update one shape, provide the current archive SHA-256, patch.expectedFingerprint from the latest inspection and patch.negative. Add requires a half-unit circle, rectangle or diamond. Update selects a one-based index and can change polarity alone or supply geometry of the same type. The original Editor places added shapes in its own order. The original OK commits the verified draft once. Save separately.",
+    description: "Inspect the ordered shapes of a named region in original 98745 Region Properties. All edits require the current archive SHA-256 and latest patch.expectedFingerprint. Add a circle, rectangle or diamond, or update a one-based index with its new polarity and optional geometry. Remove one positive shape or cutout with patch.action=remove and patch.index, leaving at least one shape. The original OK commits the verified draft once. Save separately.",
     inputSchema: documentRegionShapesSchema,
   }, async (a) => result(await live.document.regionShapes(a)));
   server.registerTool("live.placement.region_rename", {
