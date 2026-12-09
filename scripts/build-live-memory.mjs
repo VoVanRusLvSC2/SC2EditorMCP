@@ -31,6 +31,7 @@ try {
     "module_inspection.inc",
     "font_style.inc",
     "text_create.inc",
+    "text_remove.inc",
     "trigger_script.inc",
     "trigger_localized_text.inc",
     "trigger_graph.inc",

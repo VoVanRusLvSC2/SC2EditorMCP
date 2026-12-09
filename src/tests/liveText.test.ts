@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
 import { Workspace } from "../core/workspace.js";
-import { LiveText, textCreateSchema } from "../modules/editorLive/text.js";
+import { LiveText, textCreateSchema, textRemoveSchema } from "../modules/editorLive/text.js";
 import { PendingText } from "../modules/editorLive/pendingText.js";
 import {
   parseNativeLocale,
@@ -41,6 +41,18 @@ test("compact Font Styles reads can plan and changes require an explicit stage",
   const change = command + " change.property=height change.value=30";
   assert.throws(() => compileAuthorScript(change, "plan"), /LIVE_REQUIRES_STAGE/);
   assert.deepEqual({ ...compileAuthorScript(change, "stage")[0].args.change as object }, { property: "height", value: 30 });
+});
+
+test("native Remove Text requires an exact document key and an explicit stage", () => {
+  const command = "live text.remove archive=Current.SC2Map windowId=42 locale=enUS " +
+    "key=DOCSTR_Mission/Arrival expectedSha256=" + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.equal(step.tool, "live.text.remove");
+  const input = textRemoveSchema.parse(step.args);
+  assert.equal(input.key, "DOCSTR_Mission/Arrival");
+  assert.throws(() => textRemoveSchema.parse({ ...input, key: "DocInfo/Name" }));
+  assert.throws(() => textRemoveSchema.parse({ ...input, key: "DOCSTR_Mission/*" }));
 });
 
 test("native localization codec retains literal spaces, markup, locale tables and entry-order equivalence", () => {

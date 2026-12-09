@@ -52,7 +52,7 @@ static const wchar_t *TextCreateHistorySide(HWND root) {
   return L"";
 }
 
-static bool TextCreateHistoryAction(HWND root, UINT id, const wchar_t *label) {
+static bool TextHistoryAction(HWND root, UINT id, const wchar_t *label) {
   const auto main = GetMenu(root);
   const auto edit = ModuleNamedSubmenu(main, L"Edit");
   int index = 0;
@@ -103,7 +103,7 @@ static bool TextCreateHistoryMessage(HWND root, UINT message, WPARAM wp, LPARAM 
     return false;
   }
   if (!*TextCreateHistorySide(root)) return false;
-  if (!TextCreateHistoryAction(root, id, labels[0])) {
+  if (!TextHistoryAction(root, id, labels[0])) {
     group = {};
     return false;
   }
@@ -111,7 +111,7 @@ static bool TextCreateHistoryMessage(HWND root, UINT message, WPARAM wp, LPARAM 
   group.moving = true;
   SendMessageW(root, message, wp, lp);
   for (size_t step = 1; step < std::size(labels); ++step) {
-    if (!TextCreateHistoryAction(root, id, labels[step])) {
+    if (!TextHistoryAction(root, id, labels[step])) {
       group = {};
       return true; // One or more original steps were already submitted.
     }
@@ -247,7 +247,7 @@ static void TextCreateContinue(LiveDataRequest *request, HWND root) {
   }
   SendMessageW(entry, EM_SETMODIFY, FALSE, 0);
   textCreateHistory = {};
-  if (TextCreateHistoryAction(root, 80, L"Undo"))
+  if (TextHistoryAction(root, 80, L"Undo"))
     textCreateHistory = {root, PlacementTitle(Text(root)), id, pending.locale, pending.value, Cell(list, 0, 1)};
   pending = {};
   Result(request, L"{\"status\":\"created\",\"id\":" + Quote(id) + L",\"groupedHistory\":" +

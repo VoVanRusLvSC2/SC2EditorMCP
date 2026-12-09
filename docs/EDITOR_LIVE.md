@@ -922,7 +922,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog. Native water and pathing groups accept up to four world samples. | Broader brush families, additional cliff profiles and larger contours remain open for direct authoring. Component plans can author larger contours. |
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
-| Text | Original locale export/import and native same-file Save with post-save verification. Direct controls for three numeric properties of an existing map-local font style. | One exportable locale per batch. Deletion, unexported strings, direct style creation and linked component groups remain open. |
+| Text | Original locale export/import, native creation and removal of map-owned `DOCSTR_` entries, and three numeric properties of existing map-local font styles. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Removal of keys shared by multiple locales, unexported strings, direct style creation and linked component groups remain open. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
@@ -1613,8 +1613,9 @@ exports original local text, including GUI names/hotkeys, without saving the map
 `live.text.author` runs the existing Text writer in a component workspace. Compact
 `text set key=DocInfo/Name value="Map title"` defaults to the captured locale;
 `table=TriggerStrings` or `table=GameHotkeys` chooses another native text table.
-Literal value whitespace, rich text and other tables are preserved. Additional
-styles/assets/locales and key removal refuse before native submission.
+Literal value whitespace, rich text and other tables are preserved. The merge
+import accepts one locale's text edits. Use `live.text.remove` for a native
+single-key removal.
 
 `apply=true` returns **import_submitted**, not verified text. The original
 locale exporter continues to read its previous cache until original File > Save.
@@ -1664,6 +1665,22 @@ two actions remain individually available.
 
 Use native File > Save, then verify the complete locale export with
 `live.text.verify` and the returned `pendingId`.
+
+### Remove a map-local text key
+
+Use `live.text.remove` with the exact key, including `DOCSTR_`, the active
+locale, and the clean current archive hash from `live.document.status`. The
+adapter checks the full native ID before submitting **Data → Remove Text**.
+It confirms the row disappeared and the original **Undo Remove Text Item**
+action is available. The operation supports keys whose saved value is confined
+to the active locale. Localized values in any other saved locale cause a refusal
+before submission.
+
+Ctrl+Z restores the row and Ctrl+Y removes it again in the Text list. Use
+native File > Save followed by `live.text.verify` with the returned `pendingId`
+to compare the complete locale export with the original export minus that key.
+On 98745, `live.undo` with native history also restored the original ID and
+Unicode value after the deletion had been saved in the same open document.
 
 ### Map-local font styles
 

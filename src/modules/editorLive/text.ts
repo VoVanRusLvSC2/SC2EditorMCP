@@ -56,6 +56,10 @@ export const textCreateSchema = textReadSchema.omit({ keys: true }).extend({
   value: z.string().min(1).max(499).refine(value => !/[\x00-\x1F\x7F]/.test(value), "Use single-line text"),
   expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
+export const textRemoveSchema = textReadSchema.omit({ keys: true }).extend({
+  key: z.string().regex(/^DOCSTR_[A-Za-z0-9_][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$/).max(103),
+  expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
 const createPreparation = z.discriminatedUnion("status", [
   z.object({ status: z.literal("pending") }),
   z.object({ status: z.literal("ready"), guard: z.string().regex(/^\d+$/) }),
@@ -100,7 +104,7 @@ export class LiveText {
   capabilities() {
     return {
       backend: "original_locale_transfer",
-      tools: ["live.text.read", "live.text.author", "live.text.verify", "live.text.release", "live.text.style", "live.text.create"],
+      tools: ["live.text.read", "live.text.author", "live.text.verify", "live.text.release", "live.text.style", "live.text.create", "live.text.remove"],
       scope:
         "One existing locale's exportable local text tables, including GUI names and hotkeys; existing Text generator and original import",
       copiesCreated: 0,
@@ -117,6 +121,7 @@ export class LiveText {
         "Native locale exports stay stale until Save: retain shared pending guard, then live.text.verify; no import replay",
       nativeStyle: "Existing map-local height, shadow offset and outline width in a clean document",
       nativeCreate: "New DOCSTR_ key with a single-line value in the active locale",
+      nativeRemove: "Exact existing DOCSTR_ key with a value only in the active locale",
     };
   }
   private async run<T>(work: () => Promise<T>) {
@@ -224,6 +229,76 @@ export class LiveText {
             throw Error("LIVE_TEXT_CREATE_RESULT_CHANGED");
           return { ...receipt, status: "create_submitted", pendingId, nativeSaveRequired: true,
             groupedHistory: result.groupedHistory };
+        } catch (error) {
+          return { ...receipt, status: "unknown", pendingId, error: String(error) };
+        }
+      });
+    });
+  }
+  async remove(input: z.infer<typeof textRemoveSchema>) {
+    return this.run(async () => {
+      const { key, locale, expectedSha256, windowId, archive: file } = textRemoveSchema.parse(input);
+      const { archive, sha256 } = await currentArchive(this.workspace.root, file);
+      if (expectedSha256 !== sha256) throw Error("LIVE_TEXT_ARCHIVE_CHANGED");
+      const target = { archive, windowId, locale }, window = await this.window(target);
+      return withEditorLease(window, async () => {
+        const pending = await this.imports.read(window, archive);
+        if (pending) throw Error("LIVE_TEXT_PENDING_SAVE_OR_VERIFY: " + pending.id);
+        if (documentDirty(window)) throw Error("LIVE_TEXT_REMOVE_CLEAN_LOCALE_REQUIRED");
+        const { source } = await this.capture(window, locale);
+        const entries = parseNativeLocale(source), normalized = key.toLowerCase();
+        const matches = entries.filter(entry => entry.file === "LocalizedData/GameStrings.txt" && entry.key.toLowerCase() === normalized);
+        if (matches.length !== 1 || matches[0].key !== key) throw Error("LIVE_TEXT_REMOVE_EXACT_KEY_REQUIRED");
+        const secondaryTables = (await inspectArchive(archive)).entries
+          .map(entry => entry.name.replaceAll("\\", "/"))
+          .filter(entry => /^[a-z]{2}[a-z]{2}\.sc2data\/localizeddata\/gamestrings\.txt$/i.test(entry) &&
+            !entry.toLowerCase().startsWith(locale.toLowerCase() + ".sc2data/"));
+        if (secondaryTables.length > 32) throw Error("LIVE_TEXT_REMOVE_LOCALE_BOUND");
+        for (const table of secondaryTables) {
+          const bytes = await readArchiveEntry(archive, table, { timeoutMs: 5000 });
+          if (bytes.toString("utf8").replace(/^\uFEFF/, "").split(/\r?\n/)
+              .some(line => line.slice(0, line.indexOf("=")).toLowerCase() === normalized))
+            throw Error("LIVE_TEXT_REMOVE_OTHER_LOCALE_VALUE");
+        }
+        const candidate = entries.filter(entry => entry !== matches[0])
+          .map(entry => `[${entry.file}]${entry.key}=${entry.value}\r\n`).join("");
+        const signature = nativeLocaleSignature(candidate), pendingId = randomUUID();
+        const selection = { field: "text_remove_prepare", unit: key, value: locale, token: pendingId };
+        const deadline = performance.now() + 5000;
+        let native = createPreparation.parse(await this.desktop.command(window, 50, selection));
+        while (native.status === "pending" && performance.now() < deadline) {
+          await this.pause(120);
+          native = createPreparation.parse(await this.desktop.command(window, 50, selection));
+        }
+        if (native.status !== "ready") throw Error("LIVE_TEXT_REMOVE_VIEW_UNCONFIRMED");
+        const fresh = await this.window(target, window);
+        if (documentDirty(fresh) || (await currentArchive(this.workspace.root, archive)).sha256 !== sha256)
+          throw Error("LIVE_TEXT_REMOVE_CLEAN_LOCALE_REQUIRED");
+        const directory = path.join(this.workspace.root, ".sc2mcp-output/editor-live/text", pendingId);
+        await fs.mkdir(directory, { recursive: true });
+        await this.reserveTextChange(fresh, target, sha256, pendingId,
+          path.join(directory, "ExpectedLocale.txt"), candidate, signature);
+        const receipt = { archive, windowId: target.windowId, locale, key, saved: false, copiesCreated: 0,
+          reopensMap: false, retryMutation: false };
+        try {
+          const result = z.object({ status: z.enum(["submitted", "not_submitted"]) }).parse(
+            await this.desktop.command(fresh, 69, { ...selection, field: "text_remove", expected: native.guard }),
+          );
+          if (result.status === "not_submitted") {
+            await this.imports.release(fresh, archive, pendingId);
+            return { ...receipt, status: result.status };
+          }
+          const observe = { ...selection, field: "text_remove_observe" };
+          const readback = z.object({ status: z.enum(["removed", "pending"]) });
+          const settleUntil = performance.now() + 4000;
+          let current = readback.parse(await this.desktop.command(fresh, 50, observe));
+          while (current.status === "pending" && performance.now() < settleUntil) {
+            await this.pause(120);
+            current = readback.parse(await this.desktop.command(fresh, 50, observe));
+          }
+          if (current.status !== "removed" || (await currentArchive(this.workspace.root, archive)).sha256 !== sha256)
+            throw Error("LIVE_TEXT_REMOVE_READBACK_UNCONFIRMED");
+          return { ...receipt, status: "remove_submitted", pendingId, nativeRowRemoved: true, nativeSaveRequired: true };
         } catch (error) {
           return { ...receipt, status: "unknown", pendingId, error: String(error) };
         }

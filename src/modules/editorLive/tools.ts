@@ -83,7 +83,7 @@ import {
   appendConfiguredTrigger,
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
-import { textReadSchema, textAuthorSchema, textCreateSchema, textStyleSchema, textVerifySchema } from "./text.js";
+import { textReadSchema, textAuthorSchema, textCreateSchema, textRemoveSchema, textStyleSchema, textVerifySchema } from "./text.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -942,6 +942,15 @@ export function registerEditorLiveTools(
       inputSchema: textCreateSchema,
     },
     async (a) => result(await live.text.create(a)),
+  );
+  server.registerTool(
+    "live.text.remove",
+    {
+      description:
+        "Remove one existing exact map-owned DOCSTR_ key with the original Text Editor's Remove Text command. Pass the clean current archive hash from live.document.status and the active locale. Keys with other saved locale values and ambiguous native rows refuse. Request native File > Save and then live.text.verify with the pendingId. Never replay an uncertain submission.",
+      inputSchema: textRemoveSchema,
+    },
+    async (a) => result(await live.text.remove(a)),
   );
   server.registerTool(
     "live.text.style",

@@ -432,6 +432,7 @@ static void TriggerLocaleMenu(LiveDataRequest *request, HWND root) {
 #include "trigger_localized_text.inc"
 #include "font_style.inc"
 #include "text_create.inc"
+#include "text_remove.inc"
 static void RemoveImportResource(LiveDataRequest *request, HWND root) {
   const auto stop = [&](const wchar_t *reason) {
     Result(request, L"{\"status\":\"stopped\",\"reason\":" + Quote(reason) + L"}");
@@ -534,6 +535,10 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   }
   if (b->operation == 69 && field == L"text_create_continue") {
     TextCreateContinue(b, root); return;
+  }
+  if ((b->operation == 50 && (field == L"text_remove_prepare" || field == L"text_remove_observe")) ||
+      (b->operation == 69 && field == L"text_remove")) {
+    TextRemoveExecute(b, root); return;
   }
   if ((b->operation == 50 && field == L"font_style_read") ||
       (b->operation == 69 && field == L"font_style_set")) {
