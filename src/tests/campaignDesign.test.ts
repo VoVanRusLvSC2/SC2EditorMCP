@@ -8,7 +8,9 @@ import { resolveOperationalCourts } from "../modules/world/operationalCourts.js"
 import { areaDistance } from "../modules/terrain/geometry.js";
 import { stageTriggers } from "../modules/world/gameplay.js";
 import { escortWaypoints } from "../modules/world/stages.js";
-import { cliffEdgeStations, roadFlank, roadFlankContour } from "../modules/world/roadRelief.js";
+import { roadFlank, roadFlankContour } from "../modules/world/roadRelief.js";
+import { edgeStations } from "../modules/world/edgeDressing.js";
+import { campaignPool, campaignPoolShape, poolShorePaint } from "../modules/world/campaignPools.js";
 import { architectureStoryLayers } from "../modules/world/architectureSurface.js";
 
 const original = campaignDesign.parse(
@@ -19,6 +21,25 @@ const original = campaignDesign.parse(
     ),
   ),
 );
+
+test("shore equipment and pavement follow the dry side for either contour direction", () => {
+  const outline = [{x:20,y:20},{x:36,y:20},{x:36,y:36},{x:20,y:36}];
+  const shore = {id:"Intake",segment:0,purpose:"Mark the service edge",
+    pattern:{actors:["PipesShort","SignsWarning"],spacing:4,inset:3},
+    pavement:{material:"AgriaConcrete",width:2}};
+  const first = campaignPoolShape(campaignPool.parse({outline,shore:[shore]}),1);
+  const second = campaignPoolShape(campaignPool.parse({outline:[...outline].reverse(),shore:[{...shore,segment:2}]}),1);
+  for (const pool of [first,second]) {
+    const stations = edgeStations(pool.shore![0]);
+    assert.equal(stations.length,4);
+    assert.ok(stations.flat().every(p => p.y < 20));
+    const [paint] = poolShorePaint([pool]);
+    assert.equal(paint.op,"texture.blend");
+    if (paint.op === "texture.blend" && paint.area.type === "corridor")
+      assert.deepEqual(paint.area.points.map(p => p.y),[17,17]);
+  }
+  assert.equal(campaignPool.safeParse({outline,shore:[{...shore,segment:4}]}).success,false);
+});
 
 test("a haul-road cutting follows the declared direction, survives a span starting near a bend and preserves the road", () => {
   const flank = roadFlank.parse({ id: "HaulCut", purpose: "Excavated shoulder",
@@ -31,7 +52,7 @@ test("a haul-road cutting follows the declared direction, survives a span starti
   const cut = structureLayout(spec, layout).contours.find(c => c.id === flank.id)!;
   assert.equal(cut.cliffLevel, 0);
   assert.ok(cut.rows.length >= 5);
-  const stations = cliffEdgeStations(cut.dressing!);
+  const stations = edgeStations(cut.dressing!);
   assert.equal(stations.length, 4);
   assert.deepEqual(stations.map(([p]) => p.actor),
     ["SpacePlatformBarrier", "Floodlight", "SpacePlatformBarrier", "Floodlight"]);

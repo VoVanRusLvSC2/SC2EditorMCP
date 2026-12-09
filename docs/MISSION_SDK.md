@@ -25,6 +25,14 @@ rescue on the west bank and a counterattack during a hold. The preview
 samples authored pools and crossings from the same water operations as
 the map writer. These cells participate in the route preflight.
 
+An outlined pool can also declare `shore` stretches. Each stretch uses a
+zero-based `segment` connecting that outline vertex to the next. Give it
+a purpose and an equipment or planting `pattern` with actors, a spacing
+and an inset in world cells. It faces the dry side for either outline
+direction. Add `pavement` with a material and width for a service bank.
+The build checks water coverage, footprints and route clearance before
+placing each group. The result lists the planned and fitted items.
+
 To establish scale from an existing campaign, run
 `world.survey_archive({archive:"Reference.SC2Map"})` and pass its returned path to
 `world.study_campaign({referenceSurvey:"reference/Survey.json"})`. The report

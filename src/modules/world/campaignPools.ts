@@ -1,9 +1,17 @@
 import * as z from "zod/v4";
 import { areaDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
+import { edgePattern, type EdgeDressing } from "./edgeDressing.js";
 
 const pointSchema = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
 export const poolShape = z.enum(["reservoir", "terraced", "temple"]);
+const shore = z.object({
+  id: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
+  segment: z.number().int().min(0).max(35),
+  purpose: z.string().trim().min(1).max(170),
+  pattern: edgePattern,
+  pavement: z.object({material: edgePattern.shape.actors.element, width: z.number().min(1).max(6)}).strict().optional(),
+}).strict();
 export const campaignPool = z.union([
   pointSchema.extend({
     radiusX: z.number().min(5).max(26),
@@ -13,7 +21,10 @@ export const campaignPool = z.union([
     outline: z.array(pointSchema).min(4).max(36),
     bankWidth: z.number().min(1.25).max(6).default(3.25),
     shape: poolShape.optional(),
-  }).strict(),
+    shore: z.array(shore).min(1).max(12).optional(),
+  }).strict().refine(pool => !pool.shore || (pool.shore.every(item => item.segment < pool.outline.length)
+    && new Set(pool.shore.map(item => item.id)).size === pool.shore.length),
+    "Shore dressing requires unique IDs and existing outline segments"),
 ]);
 type PoolInput = z.infer<typeof campaignPool>;
 type Bounds = Extract<TerrainArea, { type: "rectangle" }>;
@@ -26,6 +37,7 @@ export type CampaignPool = {
   bankWidth?: number;
   channelPoints?: Point2[];
   shape?: z.infer<typeof poolShape>;
+  shore?: (EdgeDressing & Pick<z.output<typeof shore>, "id" | "purpose" | "pavement">)[];
 };
 
 export function campaignPoolShape(input: PoolInput, seed: number): CampaignPool {
@@ -53,11 +65,19 @@ export function campaignPoolShape(input: PoolInput, seed: number): CampaignPool 
     if (input.shape === "reservoir" && (points.length !== 4 ||
         points.some(p => ![minX, maxX].includes(p.x) || ![minY, maxY].includes(p.y))))
       throw Error("WORLD_RESERVOIR_REQUIRES_RECTANGULAR_OUTLINE");
+    const signedArea = points.reduce((area, p, i) => {
+      const next = points[(i + 1) % points.length];
+      return area + p.x * next.y - p.y * next.x;
+    }, 0);
     return {
       x: (minX + maxX) / 2, y: (minY + maxY) / 2, radiusX: (maxX - minX) / 2, radiusY: (maxY - minY) / 2,
       seed, bounds: { type: "rectangle", minX, minY, maxX, maxY },
       outline: { type: "polygon", points }, bankWidth: input.bankWidth,
       ...(input.shape ? { shape: input.shape } : {}),
+      ...(input.shore ? {shore: input.shore.map(({segment, ...item}) => ({
+        ...item, edge: [points[segment], points[(segment + 1) % points.length]],
+        upperSide: signedArea > 0 ? "right" as const : "left" as const,
+      }))} : {}),
     };
   }
   return {
@@ -68,6 +88,18 @@ export function campaignPoolShape(input: PoolInput, seed: number): CampaignPool 
       minY: input.y - input.radiusY * 1.15, maxY: input.y + input.radiusY * 1.15,
     },
   };
+}
+
+export function poolShorePaint(pools: CampaignPool[]): TerrainOperation[] {
+  return pools.flatMap(pool => (pool.shore ?? []).flatMap(shore => {
+    if (!shore.pavement) return [];
+    const [a, b] = shore.edge;
+    const length = Math.hypot(b.x-a.x, b.y-a.y);
+    const offset = (shore.upperSide === "left" ? 1 : -1) * shore.pattern.inset / length;
+    const points = shore.edge.map(p => ({x: p.x - (b.y-a.y) * offset, y: p.y + (b.x-a.x) * offset}));
+    return [{op:"texture.blend", texture:shore.pavement.material,
+      area:{type:"corridor", points, width:shore.pavement.width}, strength:.94, edgeBlend:.8}];
+  }));
 }
 
 export function poolOverlaps(pool: CampaignPool, p: Point2, margin: number) {

@@ -1,6 +1,7 @@
 import { z } from "zod/v4";
 import type { Point2 } from "../terrain/types.js";
-import { cliffEdgePattern, worldId, type worldSpec } from "./plan.js";
+import { worldId } from "./plan.js";
+import { edgePattern } from "./edgeDressing.js";
 
 export const roadFlank = z
   .object({
@@ -13,7 +14,7 @@ export const roadFlank = z
     depth: z.number().min(5).max(36),
     material: worldId,
     cliff: worldId.optional(),
-    dressing: cliffEdgePattern.optional(),
+    dressing: edgePattern.optional(),
   })
   .strict()
   .refine((f) => f.span[0] < f.span[1], "Road relief requires an increasing span");
@@ -115,43 +116,4 @@ export function roadFlankContour(
       },
     }),
   };
-}
-
-type EdgeDressing = NonNullable<NonNullable<z.input<typeof worldSpec>["siteContours"]>[number]["dressing"]>;
-
-/** One equipment station per interval, with local fitting options on the same bank. */
-export function cliffEdgeStations({ edge, upperSide, pattern }: EdgeDressing) {
-  const segments = edge.slice(1).flatMap((point, index) => {
-    const from = edge[index];
-    const dx = point.x - from.x,
-      dy = point.y - from.y;
-    const length = Math.hypot(dx, dy);
-    return length > 0 ? [{ from, length, x: dx / length, y: dy / length }] : [];
-  });
-  const length = segments.reduce((sum, segment) => sum + segment.length, 0);
-  const count = Math.floor(length / pattern.spacing);
-  const side = upperSide === "left" ? 1 : -1;
-  return Array.from({ length: count }, (_, station) => {
-    let distance = ((station + 0.5) * length) / count;
-    let segment = segments[0];
-    for (const candidate of segments) {
-      segment = candidate;
-      if (distance <= segment.length) break;
-      distance -= segment.length;
-    }
-    return [0, -0.85, 0.85].flatMap((slide) =>
-      [0, -0.7, 0.7].map((offset) => {
-        const along = Math.max(0.2, Math.min(segment.length - 0.2, distance + slide));
-        const inset = (pattern.inset + offset) * side;
-        return {
-          x: segment.from.x + along * segment.x - inset * segment.y,
-          y: segment.from.y + along * segment.y + inset * segment.x,
-          actor: pattern.actors[station % pattern.actors.length],
-          rotation: Math.atan2(segment.y, segment.x),
-          scale: pattern.scale ?? 1,
-          role: "cliff-edge-equipment",
-        };
-      }),
-    );
-  });
 }

@@ -51,7 +51,7 @@ import type { FitCourtDecor } from "./operationalCourts.js";
 import { dominantMaterial, placeLinkedDecor } from "./linkedDecor.js";
 import { marsaraDensityCandidates, marsaraDressing, marsaraRouteClearance, type MarsaraArtInput, type MarsaraProp } from "./marsaraArt.js";
 import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
-import { cliffEdgeStations } from "./roadRelief.js";
+import { edgeStations } from "./edgeDressing.js";
 
 function modelVariationIndices(files: readonly string[]) {
   return [...new Set(files.map(file => Number(file.match(/_(\d+)\.m3$/i)?.[1])).filter(Number.isFinite))]
@@ -84,6 +84,7 @@ export async function worldDecor(
   jungleWaterworks?: ReturnType<typeof planJungleWaterworks>,
   jungleExpedition?: ReturnType<typeof planJungleExpedition>,
   fitCourtDecor?: FitCourtDecor,
+  shoreWater?: readonly (readonly number[])[],
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
@@ -228,6 +229,7 @@ export async function worldDecor(
           prop.scale * Math.hypot(width, depth) * (junctionGrove ? .10 : islandRock ? .31 : plantingFootprint));
       const { x, y } = prop;
       const cliffEquipment = prop.role === "cliff-edge-equipment";
+      const shoreEquipment = prop.role === "shore-equipment";
       if (inDressedCut(prop, radius)) continue;
       if (!respectsScene(model.actor.id, prop)) continue;
       if (!site && reservedYardClearance(prop) < radius + .5) continue;
@@ -278,6 +280,7 @@ export async function worldDecor(
             if (p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1)
               return !frontage;
             return ((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & (TERRAIN_CLIFF_HOLE_BIT | TERRAIN_HIDDEN_BIT)) !== 0 ||
+            (shoreEquipment && !!shoreWater?.[Math.floor(p.y)]?.[Math.floor(p.x)]) ||
             (poolIslet ? (surface.heights.sample(p).mask & 255) !== 2 :
               islandRock ? !lavaShore?.dryIsland(p.x, p.y) : riverDepth(p.x, p.y, structures) > .1) ||
               canyonLiquid?.(p.x, p.y);
@@ -293,7 +296,7 @@ export async function worldDecor(
           return false;
         const sample = surface.heights.sample(p);
         return Math.abs(sample.height - ground.height) > (orientedFootprint ? 1.15 : rootedTree ? .8 : ruin ? .82 : shorelineDetail ? .72 : .62) ||
-          (rootedTree || cliffEquipment) && (sample.mask & 255) !== (ground.mask & 255);
+          (rootedTree || cliffEquipment || shoreEquipment) && (sample.mask & 255) !== (ground.mask & 255);
       })) continue;
       if (fitCourtDecor?.([{ x, y, radius }]) === false) {
         sitingRejection = "operational court clearance";
@@ -319,7 +322,7 @@ export async function worldDecor(
   };
   const cliffDressing = [];
   for (const contour of dressedEdges) {
-    const stations = cliffEdgeStations(contour.dressing!);
+    const stations = edgeStations(contour.dressing!);
     const start = placements.length;
     for (const station of stations) {
       await appendLandscape(station.filter(point => {
@@ -330,6 +333,16 @@ export async function worldDecor(
     cliffDressing.push({ id: contour.id, stations: stations.length, placed: placements.slice(start).map(prop => ({
       actor: prop.catalogId, x: prop.position.x, y: prop.position.y,
     })) });
+  }
+  const shoreDressing = [];
+  for (const [pool, basin] of structures.pools.entries()) for (const shore of basin.shore ?? []) {
+    const stations = edgeStations(shore, "shore-equipment");
+    const start = placements.length;
+    for (const station of stations) await appendLandscape(station, 1);
+    shoreDressing.push({ pool, id: shore.id, purpose: shore.purpose, stations: stations.length,
+      placed: placements.slice(start).map(({catalogId, position}) => ({
+        actor: catalogId, x: position.x, y: position.y,
+      })) });
   }
   const builtPortFloors: { role: string; landmarks: number; landmarkActors: string[]; props: number }[] = [];
   const portFloors = portDressing(spec, plan).sort((a, b) => b.floor.level - a.floor.level);
@@ -1736,6 +1749,7 @@ export async function worldDecor(
     landscapeVariants, builtPortFloors, builtPortApproaches, builtPortFrontages, builtPortDistricts, builtPortFinishing,
     decorGroups: linked.groups,
     cliffDressing,
+    shoreDressing,
     tarsonisRuins,
     tarsonisSites,
     railScenes, tarsonisQuarters, builtWorkYards, builtFreightBlocks,

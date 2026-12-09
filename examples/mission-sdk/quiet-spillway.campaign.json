@@ -77,7 +77,18 @@
   ],
   "pools": [{"outline": [{"x": 54, "y": 51}, {"x": 67, "y": 46}, {"x": 85, "y": 51},
     {"x": 96, "y": 59}, {"x": 94, "y": 79}, {"x": 80, "y": 90}, {"x": 65, "y": 87},
-    {"x": 48, "y": 73}, {"x": 48, "y": 60}], "bankWidth": 3}],
+    {"x": 48, "y": 73}, {"x": 48, "y": 60}], "bankWidth": 3,
+    "shore": [
+      {"id": "PumpIntake", "segment": 0, "purpose": "Плиты, трубы и знак отмечают водозабор к северу от насосной.",
+        "pavement": {"material": "AgriaConcrete", "width": 3},
+        "pattern": {"actors": ["PipesShort", "SignsWarning", "PipesCorner"], "spacing": 4, "inset": 3.4, "scale": 0.78}},
+      {"id": "SiltBank", "segment": 1, "purpose": "Камень и кусты отмечают переход от водозабора к естественному берегу.",
+        "pattern": {"actors": ["RockSmall", "AgriaUnderbrush", "Rock", "AgriaFoliage"], "spacing": 3.5, "inset": 2.4, "scale": 0.82}},
+      {"id": "EastDike", "segment": 3, "purpose": "Низкая растительность оставляет открытым обзор с восточной дамбы.",
+        "pattern": {"actors": ["RockSmall", "AgriaUnderbrush", "AgriaFoliage"], "spacing": 3.5, "inset": 2.7, "scale": 0.82}},
+      {"id": "NorthReeds", "segment": 5, "purpose": "Группы кустов собираются на мелководном северном изгибе.",
+        "pattern": {"actors": ["AgriaFoliage", "AgriaUnderbrush", "RockSmall"], "spacing": 3.4, "inset": 2.4, "scale": 0.9}}
+    ]}],
   "terrain": [
     {"id": "NorthShelf", "zone": "NorthHouse", "purpose": "Скальный край за лесополосой отделяет низину от северных холмов.",
       "cliffLevel": 2, "material": "AgriaRock", "points": [{"x": 22, "y": 104}, {"x": 35, "y": 101},

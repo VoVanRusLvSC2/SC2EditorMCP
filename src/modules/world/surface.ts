@@ -23,7 +23,7 @@ import { facilityPassageDistance, facilitySpaceDistance } from "./facility.js";
 import { routeEdgeDistance, seedFor, smoothstep, zoneTerrainDistance, type RouteFootprint, type WorldSpec, type WorldLayout } from "./plan.js";
 import { naturalBoundarySampler } from "./naturalTransitions.js";
 import { verifyDefenseGround } from "./defenseCheck.js";
-import { basinWaterHeight, poolDepth, poolMaterial, poolWaterAreas } from "./campaignPools.js";
+import { basinWaterHeight, poolDepth, poolMaterial, poolShorePaint, poolWaterAreas } from "./campaignPools.js";
 import { planDefenseLayout, worldDefenseBrief } from "./defenseLayout.js";
 import { redstoneRidges, type RedstoneRidge } from "./redstoneRidges.js";
 import { regionalRelief, sculptRegionalDryFloors } from "./regionalRelief.js";
@@ -1515,6 +1515,9 @@ export function compileWorldSurface(
   }
   if (defense || structures.pools.length || pocketPaint.length || ruralWoodland.length || uniformPortDecks.length) {
     const available = new Set(sets[0].textures);
+    const bankSurfaces = poolShorePaint(structures.pools);
+    for (const op of bankSurfaces) if ("texture" in op && !available.has(op.texture))
+      throw Error("WORLD_POOL_SHORE_MATERIAL_UNAVAILABLE: " + op.texture);
     const supported = (op: TerrainOperation) => "texture" in op && available.has(op.texture);
     const bed = volcanic ? "RedstoneLavaCracks" : region === "BelShir" ? "BelShirBrush" :
       region === "Tarsonis" ? "TarsonisRubble" : region === "PortZion" ? "PortZionRock" : "AgriaRock";
@@ -1529,6 +1532,7 @@ export function compileWorldSurface(
       ...poolMaterial(structures.dryCuts ?? [], "TarsonisCracks").filter(supported),
       ...poolMaterial(structures.pools.filter(pool => pool.shape !== "temple"), bed).filter(supported),
       ...poolMaterial(structures.pools.filter(pool => pool.shape === "temple"), "BelShirBricksLarge").filter(supported),
+      ...bankSurfaces,
       ...pavedBaseDecks,
       ...uniformPortDecks.filter(supported),
     ]);

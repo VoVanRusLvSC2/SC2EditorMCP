@@ -3,7 +3,8 @@ import { parseTacticalSurvey, renderTacticalScheme, renderTacticalSurvey, type A
 import { readCampaignSurvey, studyCampaign } from "./campaignProfile.js";
 import { planEquipment } from "./equipmentPlan.js";
 import { escortWaypoints } from "./stages.js";
-import { cliffEdgeStations } from "./roadRelief.js";
+import { edgeStations } from "./edgeDressing.js";
+import { campaignPool, campaignPoolShape } from "./campaignPools.js";
 import { facilitySides, partitionSpans } from "./facility.js";
 import { architecturePlacements, architectureStoryLayers, architectureTerrainObjects, compiledArchitectureSurvey, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
 import { placeArchitectureForces } from "./architectureForces.js";
@@ -181,9 +182,14 @@ export class WorldWorkspace {
     const started = performance.now();
     let surface: CompiledWorldSurface | undefined;
     const specification = compileCampaignDesign(design, seed);
+    const stations = (edge: Parameters<typeof edgeStations>[0]) => edgeStations(edge).map(([{actor, x, y}]) =>
+      ({ actor, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }));
     const cliffDressing = (specification.siteContours ?? []).flatMap(contour => contour.dressing
-      ? [{ id: contour.id, stations: cliffEdgeStations(contour.dressing).map(([{actor, x, y}]) =>
-          ({ actor, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 })) }] : []);
+      ? [{ id: contour.id, stations: stations(contour.dressing) }] : []);
+    const shoreDressing = (specification.pools ?? []).flatMap((pool, i) =>
+      (campaignPoolShape(campaignPool.parse(pool), seed).shore ?? []).map(shore => ({
+        pool: i, id: shore.id, purpose: shore.purpose, stations: stations(shore),
+      })));
     const result = await this.plan(specification, undefined, undefined,
       views || reference ? compiled => { surface = compiled; } : undefined);
     const plannedMs = Math.round(performance.now()-started);
@@ -195,6 +201,7 @@ export class WorldWorkspace {
     return { planId:result.planId, name:design.name, seed, stages:design.beats.length,
       phase:"planned", artifact, plannedMs, ...(benchmark && {benchmark}),
       ...(cliffDressing.length ? {cliffDressing} : {}),
+      ...(shoreDressing.length ? {shoreDressing} : {}),
       ...(specification.sideObjectives ? {sideObjectives: specification.sideObjectives} : {}),
       ...(specification.stages?.some(stage => stage.waves) ? {
         waves: specification.stages.flatMap(stage => (stage.waves ?? []).map(wave => ({...wave, stage: stage.id, site: stage.zone}))),
@@ -1475,6 +1482,10 @@ export class WorldWorkspace {
         }
         finishStage("structuresAndWater");
         let architecturePreflight;
+        const hasShoreDressing = structures.pools.some(pool => pool.shore?.length);
+        let shoreWater: ReturnType<typeof sampleArchitectureWater>["waterCells"];
+        if (hasShoreDressing && !architecture)
+          shoreWater = sampleArchitectureWater(plannedTerrain(spec, structures, state.sources)).waterCells;
         const courtFloors: CourtFloor[] = [];
         if (architecture) {
           signal?.throwIfAborted();
@@ -1497,7 +1508,9 @@ export class WorldWorkspace {
             ? architecturePlacements(objects.list(), spec.width, spec.height).filter(unit => unit.kind === "Unit")
             : authoredForces.map(unit => ({ ...unit, id: unit.catalogId }));
           const baseScale = landscapeOnly ? [] : auditBaseScale(spec, layout, structures, units);
-          const movement = auditMissionArchitecture(spec, architecture, parseState(files),
+          const terrain = parseState(files);
+          if (hasShoreDressing) shoreWater = sampleArchitectureWater(terrain).waterCells;
+          const movement = auditMissionArchitecture(spec, architecture, terrain,
             [...assembled.reserved, ...permanentFootprints], [], lighting?.id, economy, structures.facility.terraces,
             courts, landscapeOnly ? undefined : units, floor => courtFloors.push(floor));
           assertMissionCirculation(movement);
@@ -1532,6 +1545,7 @@ export class WorldWorkspace {
           surface.jungleWaterworks,
           surface.jungleExpedition,
           protectCourtFloors(courtFloors),
+          shoreWater,
         );
         return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava, architecturePreflight };
       });
@@ -1959,6 +1973,7 @@ export class WorldWorkspace {
         ...(decoration.markings.length ? { markings: decoration.markings } : {}),
         ...(decoration.decorGroups.length ? { decorGroups: decoration.decorGroups } : {}),
         ...(decoration.cliffDressing.length ? { cliffDressing: decoration.cliffDressing } : {}),
+        ...(decoration.shoreDressing.length ? { shoreDressing: decoration.shoreDressing } : {}),
         ...(resources.coverage
           ? {
               decorCoverage: {

@@ -31,6 +31,7 @@ import { planFreightArchitecture } from "./freightArchitecture.js";
 import { planMarSaraWorkYards } from "./workYards.js";
 import { missionArchitectureSchema, resolveArchitecture } from "./missionArchitecture.js";
 import { landscapeScene } from "./landscapeSemantics.js";
+import { edgePattern } from "./edgeDressing.js";
 
 export const worldId = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/);
 export const worldSize = z.number().int().min(64).max(256).multipleOf(8);
@@ -51,12 +52,6 @@ const mapPoint = z
     y: z.number().int().min(4).max(252),
   })
   .strict();
-export const cliffEdgePattern = z.object({
-  actors: z.array(id).min(1).max(8),
-  spacing: z.number().min(3).max(16),
-  inset: z.number().min(1.5).max(9),
-  scale: z.number().min(0.35).max(1.5).default(1),
-}).strict();
 const decorGroup = z.object({
   id,
   placement: z.discriminatedUnion("kind", [
@@ -291,7 +286,7 @@ export const worldSpec = z
       dressing: z.object({
         edge: z.array(mapPoint).min(2).max(12),
         upperSide: z.enum(["left", "right"]),
-        pattern: cliffEdgePattern,
+        pattern: edgePattern,
       }).strict().optional(),
       terrace: id.optional(),
       joins: z.array(id).max(4).optional(),
