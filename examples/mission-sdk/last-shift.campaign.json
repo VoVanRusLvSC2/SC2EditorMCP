@@ -39,6 +39,10 @@
     {"id":"Busbar","at":[82,78],"title":"Верхний распредузел","biome":"engineered",
       "purpose":"Ручной переключатель питает грузовой лифт.","trace":"Технический двор раздваивается вокруг щита, перед ним свободна площадка для бригады.",
       "landmark":{"actor":"CastanarWorkstation","offset":{"x":2,"y":-6},"faceZone":"Gallery"},
+      "decor":[
+        {"id":"PowerHousing","placement":{"kind":"anchor","offset":{"x":4,"y":10},"heading":180},"tolerance":4,"members":[{"actor":"ValhallaGenerator"}]},
+        {"id":"RelayCabinets","placement":{"kind":"relative","target":"PowerHousing","side":"right","distance":7,"facing":"match"},"tolerance":3,"gap":0.8,"members":[{"actor":"ValhallaCabinet","count":2}]}
+      ],
       "dressing":{"actors":["ExhaustPipes","FanVent","PipesLong","PipesCorner","PipesLong45","PipesShort45","CastanarMonitorFloor","CastanarMonitorWall","ValhallaWorkstation","ValhallaCabinet","SpacePlatformFan","SpacePlatformFanLarge","SupplyTanks","WaterTank","PortZionStorage","Floodlight"],"density":0.7,"clusters":[{"at":[11,3],"radius":9},{"at":[-9,10],"radius":10},{"at":[-17,-4],"radius":8}]},
       "yard":{"form":"fork","width":28,"depth":22,"floor":"Valhalla5","aisle":5,"clearArea":120},
       "groups":[{"id":"PowerCrew","purpose":"У щита стоят полевой сборщик и запасная аппаратура.","owner":1,"role":"reserve","at":[-7,1],"radius":4,

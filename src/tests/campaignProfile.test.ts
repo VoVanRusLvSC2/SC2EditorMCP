@@ -107,3 +107,15 @@ test("missing decor and an approximate march retain their place in the denominat
   assert.equal(campaignProfile(empty).metrics.scenery, null);
   assert.equal(campaignProfile(empty).tierShare, null);
 });
+
+test("layout budget preserves total terrain area and scales partially filled five-cell sectors", () => {
+  const ref = fixture();
+  const budget = studyCampaign(ref, undefined, [64, 72]).layoutBudget;
+  assert.deepEqual(budget.tierCells, { 1: 2765, 2: 1843 });
+  assert.equal(budget.occupiedDecorSectors5x5, 49);
+  assert.equal(budget.doodads, 92);
+  ref.source.evidence = { objects: "missing", cliffs: "missing" };
+  const missing = studyCampaign(ref).layoutBudget;
+  assert.equal(missing.tierCells, null);
+  assert.equal(missing.doodads, null);
+});

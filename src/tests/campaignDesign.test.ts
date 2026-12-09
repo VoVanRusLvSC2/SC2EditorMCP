@@ -39,6 +39,9 @@ test("campaign construction preserves the actual road bends inside working court
   const courts = resolveOperationalCourts(layout.architecture, structures);
   const bus = courts.find((court) => court.id === "Busbar")!;
   const [approach] = bus.approaches;
+  assert.equal(bus.approaches.length, 2);
+  assert.ok(bus.approaches[1].points[0].x > 82);
+  assert.ok(areaDistance(bus.area, bus.approaches[1].points[0]) <= -bus.approaches[1].width / 2);
   assert.ok(areaDistance(bus.area, approach.points[0]) <= -approach.width / 2);
   assert.deepEqual(approach.points.at(-1), { x: 82, y: 78 });
   assert.deepEqual(approach.points.at(-2), { x: 72, y: 80 });
@@ -53,6 +56,29 @@ test("campaign construction preserves the actual road bends inside working court
   const story = architectureStoryLayers(spec, layout, structures);
   assert.ok(story.directions?.every((item) => item.title.length <= 80));
   assert.equal(spec.architecture?.goal, original.goal);
+});
+
+test("a service branch that splits beyond the yard reuses its physical gate", () => {
+  const design = campaignDesign.parse({
+    ...original,
+    roads: [
+      ...original.roads,
+      {
+        from: "Busbar",
+        to: "NightGate",
+        why: "Return service after the loading lane.",
+        role: "service",
+        bends: [
+          [90, 65],
+          [94, 51],
+          [34, 30],
+        ],
+      },
+    ],
+  });
+  const spec = compileCampaignDesign(design, 49073);
+  const court = spec.architecture?.courts?.find((c) => c.site === "Busbar");
+  assert.equal(court?.approaches.length, 2);
 });
 
 test("a second design fits sector coordinates deterministically and supports consecutive tasks at one site", () => {

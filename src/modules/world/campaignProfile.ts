@@ -213,9 +213,12 @@ export function campaignProfile(s: Survey) {
       doodads: dressingKnown ? counts.Doodad : null,
       surfaceObjects: dressingKnown ? counts.TerrainObject : null,
     },
-    tierShare: cliffsKnown ? Object.fromEntries(
-      [...levels].sort(([a], [b]) => a - b).map(([id, n]) => [id, round((100 * n) / area)]),
-    ) : null,
+    tierShare: cliffsKnown
+      ? Object.fromEntries(
+          [...levels].sort(([a], [b]) => a - b).map(([id, n]) => [id, round((100 * n) / area)]),
+        )
+      : null,
+    tierCells: cliffsKnown ? Object.fromEntries(levels) : null,
     materialShare: Object.fromEntries(
       materials.map(([id, n]) => [id, round((100 * n) / totalWeight)]),
     ),
@@ -223,7 +226,43 @@ export function campaignProfile(s: Survey) {
   };
 }
 
-export function studyCampaign(reference: Survey, candidate?: Survey) {
+function layoutBudget(profile: ReturnType<typeof campaignProfile>, width: number, height: number) {
+  const cells = width * height;
+  const sourceCells = profile.size[0] * profile.size[1];
+  const scaledCount = (n: number | null) =>
+    n === null ? null : Math.round((n * cells) / sourceCells);
+  const shares = Object.entries(profile.tierCells ?? {})
+    .map(([tier, count]) => {
+      const scaled = (count * cells) / sourceCells;
+      return { tier, cells: Math.floor(scaled), remainder: scaled % 1 };
+    })
+    .sort((a, b) => b.remainder - a.remainder || Number(a.tier) - Number(b.tier));
+  const leftover = cells - shares.reduce((sum, s) => sum + s.cells, 0);
+  const occupied = profile.metrics.occupied;
+  return {
+    size: [width, height],
+    totalCells: cells,
+    tierCells:
+      profile.tierCells &&
+      Object.fromEntries(shares.map((s, i) => [s.tier, s.cells + Number(i < leftover)])),
+    playableCells: profile.metrics.playable
+      ? Math.round((profile.metrics.playable.value * cells) / 100)
+      : null,
+    ramps: scaledCount(profile.rampCount),
+    doodads: scaledCount(profile.inventory.doodads),
+    occupiedDecorSectors5x5: occupied
+      ? Math.round((occupied.value * Math.ceil(width / 5) * Math.ceil(height / 5)) / 100)
+      : null,
+    unitRecords: scaledCount(profile.inventory.forces),
+    surfaceObjects: scaledCount(profile.inventory.surfaceObjects),
+  };
+}
+
+export function studyCampaign(
+  reference: Survey,
+  candidate?: Survey,
+  targetSize?: [number, number],
+) {
   const baseline = campaignProfile(reference);
   const proposed = candidate && campaignProfile(candidate);
   const rows = (Object.keys(criteria) as Metric[]).map((id) => {
@@ -260,6 +299,11 @@ export function studyCampaign(reference: Survey, candidate?: Survey) {
   const header = ({ metrics: _metrics, ...rest }: ReturnType<typeof campaignProfile>) => rest;
   return {
     version: 1,
+    layoutBudget: layoutBudget(
+      baseline,
+      targetSize?.[0] ?? candidate?.width ?? reference.width,
+      targetSize?.[1] ?? candidate?.height ?? reference.height,
+    ),
     reference: header(baseline),
     ...(proposed && { candidate: header(proposed) }),
     rows,

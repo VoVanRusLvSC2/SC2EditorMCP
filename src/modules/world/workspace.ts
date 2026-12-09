@@ -155,10 +155,10 @@ export class WorldWorkspace {
   triggerScheme(request: z.output<typeof triggerSchemeInput>) {
     return renderTriggerScheme(this.workspace, request);
   }
-  async studyCampaign(reference: string, candidate?: string) {
+  async studyCampaign(reference: string, candidate?: string, targetSize?: [number, number]) {
     const [baseline, proposed] = await Promise.all([readCampaignSurvey(this.workspace, reference),
       candidate ? readCampaignSurvey(this.workspace, candidate) : undefined]);
-    return studyCampaign(baseline, proposed);
+    return studyCampaign(baseline, proposed, targetSize);
   }
   async planCampaign(source: CampaignDesign | string, seed: number, views: boolean, referenceSurvey?: string) {
     let design: CampaignDesign;

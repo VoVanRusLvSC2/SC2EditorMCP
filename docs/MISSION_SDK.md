@@ -40,6 +40,15 @@ includes its tolerance and a planning use. Unknown and estimated rows stay in
 the total denominator. The 90% target refers to measured composition criteria.
 Judge travel in SC2 and artistic readability from matched native views.
 
+Use the study's `layoutBudget` when sizing an original design. Supply
+`targetSize:[width,height]` before you have a candidate survey. By default the
+budget uses the candidate size, or the reference size on its own. It gives
+whole-map cell counts per tier, playable cells, ramps, placed unit records,
+surface objects, dressing and occupied 5×5 sectors. These are proportional
+planning estimates. Choose geometry, routes, encounter composition and scenic
+clusters for the new mission. Each road through a planned court reserves its
+own lane for movement and dressing clearance.
+
 1. Define the goal, playable bounds, start and sites. Each site has a purpose and
    an observable trace of what happens there. Use absolute SC2 coordinates or a
    relative sector such as `northwest`. Positive Y is north.

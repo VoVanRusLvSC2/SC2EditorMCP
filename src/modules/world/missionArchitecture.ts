@@ -26,7 +26,7 @@ const courtSchema = z.object({
     points: z.array(point).min(2).max(12),
     width: z.number().min(1.5).max(10),
     profiles: z.array(movement).min(1).max(3),
-  }).strict()).min(1).max(6),
+  }).strict()).min(1).max(16),
   stations: z.array(z.object({
     id: key,
     purpose: text,

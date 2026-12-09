@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 import type { Point2 } from "../terrain/types.js";
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance, polylineDistance } from "../terrain/geometry.js";
 import { worldId, worldSize, worldSpec, seedFor } from "./plan.js";
 import { routeKey, missionArchitectureSchema } from "./missionArchitecture.js";
 import { sectors } from "./sectors.js";
@@ -252,13 +252,18 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
   }
   design.roads.forEach(addRoad);
   const march = [design.start];
-  const arrivals = new Map<string, Point2[]>();
+  const arrivals = new Map<string, Map<string, { points: Point2[]; why: string }>>();
   function arrival(from: string, to: string) {
     const r = roads.get(routeKey(from, to))!;
     const bends = (r.bends ?? []).map(point);
     if (r.from !== from) bends.reverse();
-    if (!arrivals.has(from)) arrivals.set(from, [...bends, center(to)]);
-    if (!arrivals.has(to)) arrivals.set(to, [...bends.reverse(), center(from)]);
+    function register(site: string, neighbor: string, points: Point2[]) {
+      const links = arrivals.get(site) ?? new Map();
+      links.set(neighbor, { points, why: r.why });
+      arrivals.set(site, links);
+    }
+    register(from, to, [...bends, center(to)]);
+    register(to, from, [...bends.reverse(), center(from)]);
   }
   const legs = design.beats.map((b) => {
     const stops = [march.at(-1)!, ...b.through, b.site];
@@ -289,8 +294,8 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       !measuredFacing(s.landmark.actor, s.landmark.variation ?? 0, design.facings)
     )
       throw Error("WORLD_LANDMARK_FACING_UNRESOLVED: " + s.landmark.actor);
-    const outbound = arrivals.get(s.id)?.filter((p) => p.x !== at.x || p.y !== at.y);
-    const near = outbound?.[0];
+    const entrances = [...(arrivals.get(s.id)?.values() ?? [])];
+    const near = entrances[0]?.points.find((p) => p.x !== at.x || p.y !== at.y);
     if (!near) throw Error("CAMPAIGN_UNUSED_SITE: " + s.id);
     const forward = towards(near, at);
     const local = ([u, v]: XY): Point2 => ({
@@ -368,26 +373,45 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
         throw Error("CAMPAIGN_COURT_OUTSIDE_PLAYABLE_OR_CENTER: " + s.id);
       contours.push({ id: s.id, zone: s.id, purpose: s.purpose, material: y.floor, points });
       // Follow the physical road back past the rim, keeping bends that fall inside the court.
-      const approach = [at];
-      let outside = false;
-      for (const end of outbound!) {
-        const start = approach.at(-1)!;
-        const samples = Math.ceil(Math.hypot(end.x - start.x, end.y - start.y));
-        for (let step = 1; step <= samples; step++) {
-          const t = step / samples;
-          const p = { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t };
-          if (areaDistance(polygon, p) <= -y.aisle / 2) {
-            approach.push(p);
-            outside = true;
-            break;
+      const approaches: NonNullable<Architecture["courts"]>[number]["approaches"] = [];
+      for (const entrance of entrances) {
+        const approach = [at];
+        let outside = false;
+        for (const end of entrance.points) {
+          const start = approach.at(-1)!;
+          const samples = Math.ceil(Math.hypot(end.x - start.x, end.y - start.y));
+          for (let step = 1; step <= samples; step++) {
+            const t = step / samples;
+            const p = { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t };
+            if (areaDistance(polygon, p) <= -y.aisle / 2) {
+              approach.push(p);
+              outside = true;
+              break;
+            }
           }
+          if (outside) break;
+          if (samples > 0) approach.push(end);
         }
-        if (outside) break;
-        if (samples > 0) approach.push(end);
+        if (!outside) throw Error("CAMPAIGN_ROAD_NEVER_LEAVES_COURT: " + s.id);
+        approach.reverse();
+        if (
+          !approaches.some(
+            (gate) =>
+              Math.hypot(gate.points[0].x - approach[0].x, gate.points[0].y - approach[0].y) <= 1 &&
+              gate.points.every((p) => polylineDistance(p, approach) <= 1) &&
+              approach.every((p) => polylineDistance(p, gate.points) <= 1),
+          )
+        ) {
+          approaches.push({
+            id: approaches.length ? "Gate" + (approaches.length + 1) : "Gate",
+            purpose: approaches.length ? entrance.why : sites[s.id].action,
+            points: approach,
+            width: y.aisle,
+            profiles: design.profiles,
+          });
+        }
       }
-      if (!outside) throw Error("CAMPAIGN_ROAD_NEVER_LEAVES_COURT: " + s.id);
-      approach.reverse();
-      sites[s.id].view!.from = approach[0];
+      sites[s.id].view!.from = approaches[0].points[0];
       courts.push({
         id: s.id,
         site: s.id,
@@ -397,15 +421,7 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
         ...(y.floorShare && {
           finishes: [{ material: y.floor, purpose: s.purpose, minimumShare: y.floorShare }],
         }),
-        approaches: [
-          {
-            id: "Gate",
-            purpose: sites[s.id].action,
-            points: approach,
-            width: y.aisle,
-            profiles: design.profiles,
-          },
-        ],
+        approaches,
         stations: stationRows,
       });
     }

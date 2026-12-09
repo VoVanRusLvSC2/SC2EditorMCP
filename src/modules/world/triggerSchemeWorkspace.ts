@@ -73,7 +73,7 @@ const movementReport = z.object({ archiveSha256: z.string().length(64), journeys
 })).max(128).default([]), operationalCourts: z.array(z.object({
   id: z.string().max(64), purpose: z.string().max(300),
   clearArea: z.number(), areaPassed: z.boolean(),
-  approaches: z.array(z.object({ id: z.string().max(64), width: z.number(), profiles: z.array(slopeTrace).max(3) })).max(6),
+  approaches: z.array(z.object({ id: z.string().max(64), width: z.number(), profiles: z.array(slopeTrace).max(3) })).max(16),
   stations: z.array(z.object({ id: z.string().max(64), minimum: z.number(), passed: z.boolean(),
     placements: z.array(movementPoint).max(600) })).max(12).nullable(),
 })).max(16).default([]) });

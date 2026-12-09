@@ -11,7 +11,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { ProjectTestWorkspace } from "../testing/workspace.js";
 import { intentSeed, worldIntent } from "./intent.js";
-import { worldPlanInput, worldSpec } from "./plan.js";
+import { worldPlanInput, worldSize, worldSpec } from "./plan.js";
 import { campaignDesign } from "./campaignDesign.js";
 import type { WorldWorkspace } from "./workspace.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
@@ -46,8 +46,9 @@ export function registerWorldTools(
   }, a => response(materialCatalog(a)));
   server.registerTool("world.study_campaign", {
     description: "Measure campaign scale, encounters, altitude, material masks and spatial density from a survey. An optional second survey compares the same criteria, identifies estimates and reports coverage. Returns aggregate design targets without generating terrain.",
-    inputSchema: z.object({referenceSurvey:z.string().min(1).max(512),candidateSurvey:z.string().min(1).max(512).optional()}).strict(),
-  }, a => response(world.studyCampaign(a.referenceSurvey, a.candidateSurvey)));
+    inputSchema: z.object({referenceSurvey:z.string().min(1).max(512),candidateSurvey:z.string().min(1).max(512).optional(),
+      targetSize:z.tuple([worldSize, worldSize]).optional()}).strict(),
+  }, a => response(world.studyCampaign(a.referenceSurvey, a.candidateSurvey, a.targetSize)));
   server.registerTool("world.compare_plans", {
     description: "Compare an archived reference and its architecture survey against either an archived map or a saved world plan and its world.skeleton survey. Renders a mission overview, district layout, material pairs and force concentrations, a technical atlas, spatial trigger bindings and a portable HTML and JSON report. Reference is always left. Reviewed events and an actorPath with ordered event IDs are optional.",
     inputSchema: comparePlansInput,
