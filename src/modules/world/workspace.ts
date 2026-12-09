@@ -26,7 +26,7 @@ import type { Point2 } from "../terrain/types.js";
 import { SettingsWorkspace } from "../settings/workspace.js";
 import type { SettingsOperation } from "../settings/schemas.js";
 import { TriggerWorkspace } from "../trigger/workspace.js";
-import { parseState } from "../terrain/operations.js";
+import { applyOperations, parseState } from "../terrain/operations.js";
 import { pathingFiles } from "../terrain/paintedCellMasks.js";
 import { compileWorldIntent, type WorldIntent } from "./intent.js";
 import { resolveSharedPalette, sharedTerrainCatalog, worldTerrainSets } from "./palettes.js";
@@ -120,6 +120,12 @@ const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 type CompiledWorldSurface = ReturnType<typeof compileWorldSurface>;
 type CaptureSurface = (surface: CompiledWorldSurface) => void;
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
+function plannedTerrain(spec: WorldSpec, structures: Structures, files: ReadonlyMap<string, Buffer>) {
+  const terrain = parseState(new Map(files));
+  const water = waterOperations(spec, structures);
+  if (water.length) applyOperations(terrain, water);
+  return terrain;
+}
 const summarizeCoverage = (coverage: DecorCoverage) => ({
   minimum: coverage.minimum,
   zones: coverage.zones.map(({ id, reference, trainingSources, composition }) => ({
@@ -271,7 +277,7 @@ export class WorldWorkspace {
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
     const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, volcanicRims, objectivePad, redstoneTalus, redstoneWaysides, redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards, redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, reliefSelection, jungleSites, portUnits } =
       compiled ?? compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
-    const terrainState = parseState(files);
+    const terrainState = plannedTerrain(spec, structures, files);
     const { heights, visibility } = terrainState;
     const { width, height } = spec;
     const architecture = style === "architecture";
@@ -683,7 +689,7 @@ export class WorldWorkspace {
       const { sets, campaign, zonePalettes } = resources;
       const surface = compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
       // The audit adds a pathing mask. Keep the reusable render inputs pristine.
-      const terrain = parseState(new Map(surface.files));
+      const terrain = plannedTerrain(spec, structures, surface.files);
       captureSurface?.(surface);
       const authored = placeArchitectureForces(spec, layout, structures, terrain);
       const baseScale = hasBaseTargets ? auditBaseScale(spec, layout, structures, authored) : undefined;

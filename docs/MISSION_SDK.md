@@ -19,6 +19,12 @@ the whole operation, district routes/materials/forces, and the technical grid,
 sectors and relief. Set `views:false` when you only need the plan ID and the
 preflight measurements. Rendering a plan creates no map archive.
 
+The [Quiet Spillway design](../examples/mission-sdk/quiet-spillway.campaign.json)
+is an Agria example with a central basin, an escort around the east bank, a
+rescue on the west bank and a counterattack during a hold. The preview
+samples authored pools and crossings from the same water operations as
+the map writer. These cells participate in the route preflight.
+
 To establish scale from an existing campaign, run
 `world.survey_archive({archive:"Reference.SC2Map"})` and pass its returned path to
 `world.study_campaign({referenceSurvey:"reference/Survey.json"})`. The report

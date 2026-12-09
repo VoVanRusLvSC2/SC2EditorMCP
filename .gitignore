@@ -46,6 +46,7 @@ __pycache__/
 !/examples/mission-sdk/
 /examples/mission-sdk/*
 !/examples/mission-sdk/last-shift.campaign.json
+!/examples/mission-sdk/quiet-spillway.campaign.json
 !/examples/triggers/
 /examples/triggers/*
 !/examples/triggers/custom-gui-functions.json

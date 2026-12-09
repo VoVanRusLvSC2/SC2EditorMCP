@@ -191,6 +191,15 @@ function renderFocusedConcept(focus: NonNullable<Survey["firstLook"]>, survey: S
       text(label, sideX+36, row, 17, color);
     row += 32;
   }
+  for (const [code, color, label] of [
+    [1, "#7da741", "Затопленная местность"],
+    [2, "#5b9c9b", "Вода без подтверждённого уровня"],
+  ] as const) {
+    if (!survey.waterCells?.some(cells => cells.includes(code))) continue;
+    list += '<rect x="' + sideX + '" y="' + (row - 13) + '" width="26" height="12" rx="2" fill="' + color + '"/>' +
+      text(label, sideX+36, row, 17);
+    row += 32;
+  }
   if (focus.serviceNote) {
     const noteLines = wrap(focus.serviceNote, 34);
     list += noteLines.map((line,i) => text(line, sideX, row+12+i*24, 17)).join("");
