@@ -18,6 +18,20 @@ const original = campaignDesign.parse(
   ),
 );
 
+test("a support site can be marked on the operation map without becoming an assault or a mandatory objective", () => {
+  const design = campaignDesign.parse({
+    ...original,
+    sites: original.sites.map((s) => (s.id === "Gallery" ? { ...s, operationRole: "base" } : s)),
+  });
+  const spec = compileCampaignDesign(design, 49073);
+  const support = spec.architecture?.firstLook?.stops.find((stop) => stop.site === "Gallery");
+  assert.equal(support?.kind, "base");
+  assert.deepEqual(
+    spec.stages?.map((s) => s.id),
+    compileCampaignDesign(original, 49073).stages?.map((s) => s.id),
+  );
+});
+
 test("campaign construction preserves the actual road bends inside working courts", () => {
   const spec = resolveWorldSpec(compileCampaignDesign(original, 49073));
   const layout = planWorld(spec);

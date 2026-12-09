@@ -73,48 +73,49 @@ function materialsInYard(outline: [number, number][], cells: NonNullable<Survey[
     .map(([id, count]) => ({ id, percent: Math.round(1000 * count / samples) / 10 }));
 }
 
-export function encounterConcentrations(left: ConcentrationSurvey, right: ConcentrationSurvey) {
+export function measureCampaignStops(survey: ConcentrationSurvey) {
   const tenth = (n: number) => Math.round(n * 10) / 10;
-  function measure(survey: ConcentrationSurvey) {
-    const units = survey.placements.filter(unit => unit.kind === "Unit" && (unit.owner ?? 0) > 0);
-    const radii = [6, 10, 15, 20];
-    const stops = survey.firstLook?.stops ?? [];
-    const bases = stops.filter(stop => stop.kind === "base");
-    const assaults = stops.filter(stop => stop.kind === "assault");
-    return [bases, assaults].map((group, role) => group.map(({ title, at, outline, outlineEvidence }, index) => {
-      const previous = role === 1 ? group[index - 1]?.at : undefined;
-      const scale = outline && measureBaseScale(outline.map(([x, y]) => ({ x, y })), { x: at[0], y: at[1] }, units);
-      const ownerCounts = new Map<number, number>();
-      const inventory = { buildings: 0, workers: 0, mobile: 0, resources: 0, other: 0 };
-      for (const item of survey.placements) {
-        if (item.kind !== "Unit" || Math.hypot(item.x - at[0], item.y - at[1]) > 20) continue;
-        const category = objectCategory(item);
-        if (category === "Ресурсы") inventory.resources++;
-        else if (!item.owner || category === "Служебные") inventory.other++;
-        else {
-          ownerCounts.set(item.owner, (ownerCounts.get(item.owner) ?? 0) + 1);
-          if (category === "Постройки") inventory.buildings++;
-          else if (/^(SCV|Probe|Drone)$/i.test(item.id)) inventory.workers++;
-          else inventory.mobile++;
-        }
+  const units = survey.placements.filter(unit => unit.kind === "Unit" && (unit.owner ?? 0) > 0);
+  const radii = [6, 10, 15, 20];
+  const stops = survey.firstLook?.stops ?? [];
+  const bases = stops.filter(stop => stop.kind === "base");
+  const assaults = stops.filter(stop => stop.kind === "assault");
+  return [bases, assaults].map((group, role) => group.map(({ title, at, outline, outlineEvidence }, index) => {
+    const previous = role === 1 ? group[index - 1]?.at : undefined;
+    const scale = outline && measureBaseScale(outline.map(([x, y]) => ({ x, y })), { x: at[0], y: at[1] }, units);
+    const ownerCounts = new Map<number, number>();
+    const inventory = { buildings: 0, workers: 0, mobile: 0, resources: 0, other: 0 };
+    for (const item of survey.placements) {
+      if (item.kind !== "Unit" || Math.hypot(item.x - at[0], item.y - at[1]) > 20) continue;
+      const category = objectCategory(item);
+      if (category === "Ресурсы") inventory.resources++;
+      else if (!item.owner || category === "Служебные") inventory.other++;
+      else {
+        ownerCounts.set(item.owner, (ownerCounts.get(item.owner) ?? 0) + 1);
+        if (category === "Постройки") inventory.buildings++;
+        else if (/^(SCV|Probe|Drone)$/i.test(item.id)) inventory.workers++;
+        else inventory.mobile++;
       }
-      const owner = [...ownerCounts].sort(([a, x], [b, y]) => y - x || a - b)[0]?.[0];
-      const owned = units.filter(unit => unit.owner === owner);
-      return {
-        title, at, inventory, owner, ownerCounts: Object.fromEntries(ownerCounts),
-        garrison: owner && radii.map(radius =>
-          owned.filter(unit => Math.hypot(unit.x - at[0], unit.y - at[1]) <= radius).length),
-        counts: radii.map(radius => units.filter(unit =>
-          Math.hypot(unit.x - at[0], unit.y - at[1]) <= radius).length),
-        ...(previous && { fromPreviousAssault: tenth(Math.hypot(at[0] - previous[0], at[1] - previous[1])) }),
-        ...(outline && scale && { footprint: { evidence: outlineEvidence,
-          width: scale.width, height: scale.height, area: scale.area, unitsInside: scale.unitsInside,
-          ...(survey.materialCells && { materials: materialsInYard(outline, survey.materialCells) }),
-        } }),
-      };
-    }));
-  }
-  const [reference, candidate] = [measure(left), measure(right)];
+    }
+    const owner = [...ownerCounts].sort(([a, x], [b, y]) => y - x || a - b)[0]?.[0];
+    const owned = units.filter(unit => unit.owner === owner);
+    return {
+      title, at, inventory, owner, ownerCounts: Object.fromEntries(ownerCounts),
+      garrison: owner && radii.map(radius =>
+        owned.filter(unit => Math.hypot(unit.x - at[0], unit.y - at[1]) <= radius).length),
+      counts: radii.map(radius => units.filter(unit =>
+        Math.hypot(unit.x - at[0], unit.y - at[1]) <= radius).length),
+      ...(previous && { fromPreviousAssault: tenth(Math.hypot(at[0] - previous[0], at[1] - previous[1])) }),
+      ...(outline && scale && { footprint: { evidence: outlineEvidence,
+        width: scale.width, height: scale.height, area: scale.area, unitsInside: scale.unitsInside,
+        ...(survey.materialCells && { materials: materialsInYard(outline, survey.materialCells) }),
+      } }),
+    };
+  }));
+}
+
+export function encounterConcentrations(left: ConcentrationSurvey, right: ConcentrationSurvey) {
+  const [reference, candidate] = [measureCampaignStops(left), measureCampaignStops(right)];
   return reference.flatMap((group, role) => {
     if (group.length !== candidate[role].length) return [];
     return group.map((ref, i) => ({ role: role === 0 ? "base" : "assault", index: i + 1,

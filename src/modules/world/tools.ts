@@ -44,6 +44,10 @@ export function registerWorldTools(
     description:"Query a tileset's surface roles, intended uses and evidence. Set landscapeScene.surfaces by semantic role or use an explicit materials ID on a zone.",
     inputSchema:materialQuery,
   }, a => response(materialCatalog(a)));
+  server.registerTool("world.study_campaign", {
+    description: "Measure campaign scale, encounters, altitude, material masks and spatial density from a survey. An optional second survey compares the same criteria, identifies estimates and reports coverage. Returns aggregate design targets without generating terrain.",
+    inputSchema: z.object({referenceSurvey:z.string().min(1).max(512),candidateSurvey:z.string().min(1).max(512).optional()}).strict(),
+  }, a => response(world.studyCampaign(a.referenceSurvey, a.candidateSurvey)));
   server.registerTool("world.compare_plans", {
     description: "Compare an archived reference and its architecture survey against either an archived map or a saved world plan and its world.skeleton survey. Renders a mission overview, district layout, material pairs and force concentrations, a technical atlas, spatial trigger bindings and a portable HTML and JSON report. Reference is always left. Reviewed events and an actorPath with ordered event IDs are optional.",
     inputSchema: comparePlansInput,
@@ -133,8 +137,8 @@ export function registerWorldTools(
   server.registerTool("world.plan_campaign", {
     description: "Plan an original scripted campaign mission from one design. Ordered beats reserve the player's actual route, local courts, guards, surfaces and sightlines before decoration. Opens no map. Returns a compact preflight and three levels of drawings by default. Pass the same planId to world.build when ready.",
     inputSchema:z.object({ design:campaignDesign.optional(),file:z.string().min(1).max(512).optional(),
-      seed:intentSeed,views:z.boolean().default(true) }).strict().refine(a=>!!a.design !== !!a.file, "Supply one design or project-relative JSON file"),
-  }, a=>response(world.planCampaign(a.design ?? a.file!,a.seed,a.views)));
+      seed:intentSeed,views:z.boolean().default(true),referenceSurvey:z.string().min(1).max(512).optional() }).strict().refine(a=>!!a.design !== !!a.file, "Supply one design or project-relative JSON file"),
+  }, a=>response(world.planCampaign(a.design ?? a.file!,a.seed,a.views,a.referenceSurvey)));
   server.registerTool(
     "world.plan_intent",
     {

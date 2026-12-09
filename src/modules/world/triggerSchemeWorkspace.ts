@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { Workspace } from "../../core/workspace.js";
 import { inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { PlacementDocument } from "../placement/document.js";
-import { MapInfoDocument } from "../map/mapInfo.js";
+import { surveyMapInfoBounds } from "../map/mapInfo.js";
 import { parseState } from "../terrain/operations.js";
 import { sampleArchitectureWater } from "./architectureSurface.js";
 import { parseTacticalSurvey } from "./tacticalScheme.js";
@@ -98,8 +98,7 @@ async function terrainFromArchive(name: string, read: (entry: string) => Promise
     (_, y) => Array.from({ length: width + 1 }, (_, x) => sample(x, y)));
   const water = sampleArchitectureWater(state).waterCells;
   const mapInfo = files.get("MapInfo");
-  const playable = mapInfo && mapInfo.length >= 8 && mapInfo.readUInt32LE(4) === 39
-    ? new MapInfoDocument(mapInfo).playableBounds : undefined;
+  const playable = mapInfo && surveyMapInfoBounds(mapInfo);
   return { name, width, height, playable, heightRows: rows((x, y) => heights.z(x, y)),
     cliffLevels: rows((x, y) => heights.mask(x, y) & 255),
     ...(water && { waterCells: water.map(row => row.map(wet => wet === 1 ? 1 as const : 0 as const)) }) };

@@ -46,6 +46,7 @@ const site = z
     title,
     purpose: phrase,
     trace: phrase,
+    operationRole: z.enum(["approach", "base", "assault", "exit"]).optional(),
     at: z.union([coord, z.enum(sectorsKeys())]),
     biome: zone.biome,
     tileSet: worldId.optional(),
@@ -472,7 +473,13 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       journey("Arrival", design.beats[legs.indexOf(firstLeg)].title, firstLeg),
       journey("Advance", design.name, rest),
     );
-  const orderedStops = [...new Set([design.start, ...design.beats.map((b) => b.site)])];
+  const orderedStops = [
+    ...new Set([
+      design.start,
+      ...design.beats.map((b) => b.site),
+      ...design.sites.filter((s) => s.operationRole).map((s) => s.id),
+    ]),
+  ];
   const architecture: Architecture = {
     goal: design.goal,
     sites,
@@ -504,7 +511,9 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       stops: orderedStops.map((id, i) => ({
         site: id,
         title: sites[id].title!,
-        kind: i === 0 ? "approach" : id === march.at(-1) ? "exit" : "assault",
+        kind:
+          sitesById.get(id)?.operationRole ??
+          (i === 0 ? "approach" : id === march.at(-1) ? "exit" : "assault"),
         ...(courts.some((c) => c.id === id) && { footprint: id }),
       })),
     },

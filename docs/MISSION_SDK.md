@@ -19,6 +19,27 @@ the whole operation, district routes/materials/forces, and the technical grid,
 sectors and relief. Set `views:false` when you only need the plan ID and the
 preflight measurements. Rendering a plan creates no map archive.
 
+To establish scale from an existing campaign, run
+`world.survey_archive({archive:"Reference.SC2Map"})` and pass its returned path to
+`world.study_campaign({referenceSurvey:"reference/Survey.json"})`. The report
+measures terrain tiers, ramp density, paint weights, object density and the
+annotated stages of the operation. Record the actor, successive encounters,
+support base and recovery windows separately when studying the mission script.
+Use `annotations.firstLook` for script-supported stops. Mark reconstructed
+travel paths with `uncertain:true`. The report shows a 20-cell inventory per
+base and assault, alongside the dominant owner's garrison within ten cells.
+Set a site's `operationRole` to `approach`, `base`, `assault` or `exit` when its
+map symbol needs an explicit role. A support base can be a side stop while the
+escort follows the main march.
+
+Pass the same `referenceSurvey` to `world.plan_campaign` to compare a design
+before its first build. With `views:false` the planner compares measurements
+without rendering sheets. After building, call `world.study_campaign` with
+both `referenceSurvey` and `candidateSurvey` from the saved maps. Each criterion
+includes its tolerance and a planning use. Unknown and estimated rows stay in
+the total denominator. The 90% target refers to measured composition criteria.
+Judge travel in SC2 and artistic readability from matched native views.
+
 1. Define the goal, playable bounds, start and sites. Each site has a purpose and
    an observable trace of what happens there. Use absolute SC2 coordinates or a
    relative sector such as `northwest`. Positive Y is north.

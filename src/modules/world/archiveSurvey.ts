@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import { extractArchive } from "../../archive/archiveAdapter.js";
 import type { Workspace } from "../../core/workspace.js";
-import { MapInfoDocument } from "../map/mapInfo.js";
+import { surveyMapInfoBounds } from "../map/mapInfo.js";
 import { PlacementDocument } from "../placement/document.js";
 import { parseState } from "../terrain/operations.js";
 import { archiveArchitectureGeometry, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
@@ -42,7 +42,7 @@ export async function surveyWorldArchive(workspace: Workspace, input: z.output<t
     const water = sampleArchitectureWater(state);
     const mapInfo = files.get("MapInfo");
     const mapInfoVersion = mapInfo && mapInfo.length >= 8 ? mapInfo.readUInt32LE(4) : undefined;
-    const playable = mapInfoVersion === 39 ? new MapInfoDocument(mapInfo!).playableBounds : undefined;
+    const playable = mapInfo && surveyMapInfoBounds(mapInfo);
     const evidence = {
       height: "archive", cliffs: "archive", ramps: "archive",
       objects: objects ? "archive" : "missing",

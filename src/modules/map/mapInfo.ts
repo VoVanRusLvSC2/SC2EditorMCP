@@ -11,6 +11,38 @@ export function legacyMapInfoPrefix(bytes: Buffer) {
   return { version, cells: [width, height] };
 }
 export interface MapInfoPatch { playableBounds?: MapBounds; baseHeightFixed?: number; fogMaskStyle?: string; minimapResolution?: number }
+
+/** Read the serialized playable rectangle in legacy campaign documents without
+ * opening them for editing. The v38 header adds a hover-image string to v31. */
+export function surveyMapInfoBounds(bytes: Buffer): MapBounds | undefined {
+  if (bytes.length >= 8 && bytes.readUInt32LE(4) === 39) return new MapInfoDocument(bytes).playableBounds;
+  const header = legacyMapInfoPrefix(bytes);
+  if (!header) return undefined;
+  let offset = 24;
+  const number = () => {
+    if (offset + 4 > bytes.length) return -1;
+    const n = bytes.readUInt32LE(offset);
+    offset += 4;
+    return n;
+  };
+  const skipString = () => {
+    const end = bytes.indexOf(0, offset);
+    if (end < 0 || end - offset > 65535) return false;
+    offset = end + 1;
+    return true;
+  };
+  const locale = number();
+  if (locale < 0 || locale > 2 || (locale === 2 && !skipString())) return undefined;
+  const preview = number();
+  if (preview < 0 || preview > 2 || (preview === 2 && !skipString())) return undefined;
+  if (!skipString() || (header.version === 38 && !skipString())) return undefined;
+  const resolution = number(), difficulty = number();
+  if (resolution < 0 || difficulty < 0 || !skipString() || !skipString()) return undefined;
+  const left = number(), bottom = number(), right = number(), top = number();
+  if (left < 0 || bottom < 0 || right <= left || top <= bottom ||
+      right > header.cells[0] || top > header.cells[1]) return undefined;
+  return { left, bottom, right, top };
+}
 /** v39 sequential core prefix. Everything after game_options_flags stays opaque.
  * Layout source: sc2-arcade-watcher/sc2-file-format-docs/mapinfo.md;
  * hash + offsets independently checked against four supplied native maps.

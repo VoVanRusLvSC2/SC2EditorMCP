@@ -1,5 +1,6 @@
 import { renderReferenceScheme, type ReferenceSchemeInput } from "./referenceScheme.js";
-import { renderTacticalScheme, renderTacticalSurvey, type ArchitectureBrief, type TacticalSchemeInput, type TacticalStyle } from "./tacticalScheme.js";
+import { parseTacticalSurvey, renderTacticalScheme, renderTacticalSurvey, type ArchitectureBrief, type TacticalSchemeInput, type TacticalStyle } from "./tacticalScheme.js";
+import { readCampaignSurvey, studyCampaign } from "./campaignProfile.js";
 import { facilitySides, partitionSpans } from "./facility.js";
 import { architecturePlacements, architectureStoryLayers, architectureTerrainObjects, compiledArchitectureSurvey, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
 import { placeArchitectureForces } from "./architectureForces.js";
@@ -154,7 +155,12 @@ export class WorldWorkspace {
   triggerScheme(request: z.output<typeof triggerSchemeInput>) {
     return renderTriggerScheme(this.workspace, request);
   }
-  async planCampaign(source: CampaignDesign | string, seed: number, views: boolean) {
+  async studyCampaign(reference: string, candidate?: string) {
+    const [baseline, proposed] = await Promise.all([readCampaignSurvey(this.workspace, reference),
+      candidate ? readCampaignSurvey(this.workspace, candidate) : undefined]);
+    return studyCampaign(baseline, proposed);
+  }
+  async planCampaign(source: CampaignDesign | string, seed: number, views: boolean, referenceSurvey?: string) {
     let design: CampaignDesign;
     if (typeof source === "string") {
       const file = this.workspace.resolveUserPath(source);
@@ -162,17 +168,21 @@ export class WorldWorkspace {
         throw Error("WORLD_INVALID_CAMPAIGN_DESIGN_FILE");
       design = campaignDesign.parse(JSON.parse((await fs.readFile(file,"utf8")).replace(/^\uFEFF/, "")));
     } else design = source;
+    const reference = referenceSurvey ? await readCampaignSurvey(this.workspace, referenceSurvey) : undefined;
     const started = performance.now();
     let surface: CompiledWorldSurface | undefined;
     const result = await this.plan(compileCampaignDesign(design, seed), undefined, undefined,
-      views ? compiled => { surface = compiled; } : undefined);
+      views || reference ? compiled => { surface = compiled; } : undefined);
     const plannedMs = Math.round(performance.now()-started);
     const artifact = this.key(path.join(this.root(), result.planId, "plan.json"));
-    const sketch = views ? await this.drawSkeleton(result.planId, "architecture", undefined, surface) : undefined;
+    const prepared = views || reference ? await this.prepareSkeleton(result.planId, "architecture", undefined, surface) : undefined;
+    const sketch = views && prepared ? await this.renderSkeleton(prepared, "architecture") : undefined;
+    const renderMs = sketch ? Math.round(performance.now()-started)-plannedMs : undefined;
+    const benchmark = reference && prepared ? studyCampaign(reference, parseTacticalSurvey(prepared.source)) : undefined;
     return { planId:result.planId, name:design.name, seed, stages:design.beats.length,
-      phase:"planned", artifact, plannedMs,
+      phase:"planned", artifact, plannedMs, ...(benchmark && {benchmark}),
       ...(result.campaignPreflight && {preflight:result.campaignPreflight}),
-      ...(sketch && {geometrySha256:sketch.geometrySha256, renderMs:Math.round(performance.now()-started)-plannedMs,
+      ...(sketch && {geometrySha256:sketch.geometrySha256, renderMs,
         levels:{concept:sketch.conceptPreview, districts:[sketch.layoutPreview,sketch.districtMaterials,sketch.districtForces],
           technical:[sketch.gridPreview,sketch.materialsPreview,sketch.sectorPreview,sketch.reliefPreview,sketch.atlas]},
         survey:sketch.survey}) };
@@ -227,6 +237,14 @@ export class WorldWorkspace {
     return this.drawSkeleton(planId, style, brief);
   }
   private async drawSkeleton(planId: string, style?: TacticalStyle, brief?: ArchitectureBrief, compiled?: CompiledWorldSurface) {
+    return this.renderSkeleton(await this.prepareSkeleton(planId, style, brief, compiled), style);
+  }
+  private async renderSkeleton(prepared: Awaited<ReturnType<WorldWorkspace["prepareSkeleton"]>>, style?: TacticalStyle) {
+    const rendered = await renderTacticalSurvey(this.workspace, prepared.source, true, style);
+    return { ...rendered, ...prepared.metadata,
+      ...(prepared.metadata.missionArchitecture && {conceptPng: rendered.conceptPreview}) };
+  }
+  private async prepareSkeleton(planId: string, style?: TacticalStyle, brief?: ArchitectureBrief, compiled?: CompiledWorldSurface) {
     if (!/^[a-f0-9]{64}$/.test(planId)) throw Error("WORLD_INVALID_PLAN_ID");
     const payload = await fs.readFile(path.join(this.root(), planId, "plan.json"), "utf8");
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
@@ -427,10 +445,9 @@ export class WorldWorkspace {
       }),
       ...architectureLayers,
     };
-    const rendered = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey) + "\n"), true, style);
     const missionArchitecture = style === "architecture" && layout.architecture ? layout.architecture : undefined;
-    const conceptPng = missionArchitecture ? rendered.conceptPreview : undefined;
-    return { ...rendered, ...(missionArchitecture ? { missionArchitecture, conceptPng } : {}), planId, ...(reliefSelection ? { reliefSelection } : {}), zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
+    return { source: Buffer.from(JSON.stringify(survey) + "\n"), metadata: {
+      ...(missionArchitecture && {missionArchitecture}), planId, ...(reliefSelection ? { reliefSelection } : {}), zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
       ...(objectivePad ? { regionalObjectivePad: objectivePad } : {}),
       ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
       ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
@@ -464,7 +481,7 @@ export class WorldWorkspace {
       ...(regionalRanges.length ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) } : {}),
       ...(regionalUplands.length ? { regionalUplands: regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) } : {}),
       ...(regionalOutcrops.length ? { regionalOutcrops: regionalOutcrops.map(({ rows, ...form }) => form) } : {}),
-      ...(regionalHills?.length ? { regionalHills, hillTerraces } : {}), phase: "before-build" };
+      ...(regionalHills?.length ? { regionalHills, hillTerraces } : {}), phase: "before-build" } };
   }
   private root() {
     return this.workspace.resolveUserPath(".sc2mcp-output/world");
