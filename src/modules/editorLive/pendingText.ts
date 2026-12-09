@@ -12,6 +12,13 @@ const recordSchema = z
     expectedFile: z.string().min(1).max(4096),
     expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
     signature: z.string().regex(/^[a-f0-9]{64}$/),
+    removal: z.object({
+      activeGameStringsSignature: z.string().regex(/^[a-f0-9]{64}$/),
+      otherLocaleFiles: z.array(z.object({
+        file: z.string().regex(/^[a-z]{4}\.sc2data\/localizeddata\/[a-z][a-z0-9_]*\.txt$/).max(128),
+        sha256: z.string().regex(/^[a-f0-9]{64}$/),
+      }).strict()).max(96),
+    }).strict().optional(),
   })
   .strict();
 export type PendingTextRecord = z.infer<typeof recordSchema>;

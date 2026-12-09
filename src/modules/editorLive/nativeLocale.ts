@@ -27,15 +27,26 @@ export function parseNativeLocale(source: string): NativeLocaleEntry[] {
   return entries;
 }
 export function nativeLocaleSignature(source: string) {
+  return nativeLocaleEntriesSignature(parseNativeLocale(source));
+}
+
+export function nativeLocaleEntriesSignature(entries: readonly NativeLocaleEntry[]) {
   return liveDigest(
     JSON.stringify(
-      parseNativeLocale(source).sort((a, b) => {
+      [...entries].sort((a, b) => {
         const left = a.file + "\0" + a.key,
           right = b.file + "\0" + b.key;
         return left < right ? -1 : left > right ? 1 : 0;
       }),
     ),
   );
+}
+
+export function parseArchivedGameStrings(source: string) {
+  const file = "LocalizedData/GameStrings.txt";
+  const records = source.replace(/^\uFEFF/, "").split(/\r?\n/)
+    .filter(line => line.trim() && !/^\s*(?:#|\/\/)/.test(line));
+  return parseNativeLocale(records.map(line => `[${file}]${line}`).join("\n"));
 }
 export function localeComponents(source: string, locale: string) {
   const files = new Map<string, string>();

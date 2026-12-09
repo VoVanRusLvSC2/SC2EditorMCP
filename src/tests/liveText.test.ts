@@ -9,6 +9,8 @@ import { LiveText, textCreateSchema, textRemoveSchema } from "../modules/editorL
 import { PendingText } from "../modules/editorLive/pendingText.js";
 import {
   parseNativeLocale,
+  parseArchivedGameStrings,
+  nativeLocaleEntriesSignature,
   nativeLocaleSignature,
   localeComponents,
   encodeNativeLocale,
@@ -71,6 +73,16 @@ test("native localization codec retains literal spaces, markup, locale tables an
     /DUPLICATE/,
   );
   assert.throws(() => parseNativeLocale("[LocalizedData/GameStrings.txt]A=\0"), /BOUND/);
+});
+
+test("archived GameStrings verification preserves values and tolerates save ordering and BOM", () => {
+  const before = parseArchivedGameStrings("\uFEFF# comment\r\nDOCSTR_Mission/A=  Alpha  \r\nDOCSTR_Mission/B=Бета\r\n");
+  const reordered = parseArchivedGameStrings("DOCSTR_Mission/B=Бета\nDOCSTR_Mission/A=  Alpha  \n");
+  assert.equal(nativeLocaleEntriesSignature(reordered), nativeLocaleEntriesSignature(before));
+  assert.notEqual(nativeLocaleEntriesSignature(before), nativeLocaleEntriesSignature(
+    parseArchivedGameStrings("DOCSTR_Mission/A=Alpha\nDOCSTR_Mission/B=Бета\n"),
+  ));
+  assert.throws(() => parseArchivedGameStrings("DOCSTR_Mission/A=x\nDOCSTR_Mission/A=y"), /DUPLICATE/);
 });
 test("compact Text scopes locale/table safely and permits verification without a mutation stage", () => {
   const steps = compileAuthorScript(

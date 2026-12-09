@@ -11,12 +11,15 @@ import { currentArchive, currentModuleWindow, liveDigest } from "./identity.js";
 import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
 import { documentDirty } from "./desktop.js";
-import { PendingText } from "./pendingText.js";
+import { PendingText, type PendingTextRecord } from "./pendingText.js";
 import type { LiveRuntimeFactory } from "./runtime.js";
 import { withEditorLease } from "./editorLease.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
 import {
   parseNativeLocale,
+  parseArchivedGameStrings,
+  nativeLocaleEntriesSignature,
+  type NativeLocaleEntry,
   nativeLocaleSignature,
   localeComponents,
   encodeNativeLocale,
@@ -78,6 +81,7 @@ const styleReadback = z.discriminatedUnion("status", [
   }),
 ]);
 type Target = z.infer<typeof textReadSchema>;
+type TextRemovalArchive = NonNullable<PendingTextRecord["removal"]>;
 interface Snapshot {
   target: Target;
   window: EditorWindow;
@@ -85,6 +89,26 @@ interface Snapshot {
   source: string;
   signature: string;
   expires: number;
+}
+
+async function savedRemovalLocales(archive: string, activeLocale: string) {
+  const activePrefix = activeLocale.toLowerCase() + ".sc2data/",
+    activeGameStrings = activePrefix + "localizeddata/gamestrings.txt";
+  const entries = (await inspectArchive(archive)).entries
+    .map(({ name }) => ({ name, path: name.replaceAll("\\", "/").toLowerCase() }))
+    .filter(entry => entry.path === activeGameStrings ||
+      (!entry.path.startsWith(activePrefix) && /^[a-z]{4}\.sc2data\/localizeddata\/[a-z][a-z0-9_]*\.txt$/.test(entry.path)))
+    .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  if (entries.length > 97 || new Set(entries.map(entry => entry.path)).size !== entries.length)
+    throw Error("LIVE_TEXT_REMOVE_ARCHIVE_LOCALE_BOUND");
+  let gameStrings: NativeLocaleEntry[] = [];
+  const otherLocaleFiles: TextRemovalArchive["otherLocaleFiles"] = [];
+  for (const entry of entries) {
+    const bytes = await readArchiveEntry(archive, entry.name, { timeoutMs: 5000 });
+    if (entry.path === activeGameStrings) gameStrings = parseArchivedGameStrings(bytes.toString("utf8"));
+    else otherLocaleFiles.push({ file: entry.path, sha256: liveDigest(bytes) });
+  }
+  return { gameStrings, otherLocaleFiles };
 }
 
 /** Existing Text generator + original locale export/import of the current open document. */
@@ -121,7 +145,7 @@ export class LiveText {
         "Native locale exports stay stale until Save: retain shared pending guard, then live.text.verify; no import replay",
       nativeStyle: "Existing map-local height, shadow offset and outline width in a clean document",
       nativeCreate: "New DOCSTR_ key with a single-line value in the active locale",
-      nativeRemove: "Exact existing DOCSTR_ key with a value only in the active locale",
+      nativeRemove: "Exact existing DOCSTR_ value in the active locale, with saved text in other locales preserved",
     };
   }
   private async run<T>(work: () => Promise<T>) {
@@ -152,12 +176,14 @@ export class LiveText {
   private async reserveTextChange(
     window: EditorWindow, target: Pick<Target, "archive" | "locale">, archiveSha256: string,
     pendingId: string, expectedFile: string, candidate: string, signature: string,
+    removal?: TextRemovalArchive,
   ) {
     await fs.writeFile(expectedFile, candidate, { flag: "wx" });
     await this.imports.reserve(window, {
       id: pendingId, archive: target.archive, locale: target.locale,
       processId: window.processId, processStart: window.processStart,
       archiveSha256, expectedFile, expectedSha256: liveDigest(candidate), signature,
+      ...(removal ? { removal } : {}),
     });
   }
   async create(input: z.infer<typeof textCreateSchema>) {
@@ -249,17 +275,14 @@ export class LiveText {
         const entries = parseNativeLocale(source), normalized = key.toLowerCase();
         const matches = entries.filter(entry => entry.file === "LocalizedData/GameStrings.txt" && entry.key.toLowerCase() === normalized);
         if (matches.length !== 1 || matches[0].key !== key) throw Error("LIVE_TEXT_REMOVE_EXACT_KEY_REQUIRED");
-        const secondaryTables = (await inspectArchive(archive)).entries
-          .map(entry => entry.name.replaceAll("\\", "/"))
-          .filter(entry => /^[a-z]{2}[a-z]{2}\.sc2data\/localizeddata\/gamestrings\.txt$/i.test(entry) &&
-            !entry.toLowerCase().startsWith(locale.toLowerCase() + ".sc2data/"));
-        if (secondaryTables.length > 32) throw Error("LIVE_TEXT_REMOVE_LOCALE_BOUND");
-        for (const table of secondaryTables) {
-          const bytes = await readArchiveEntry(archive, table, { timeoutMs: 5000 });
-          if (bytes.toString("utf8").replace(/^\uFEFF/, "").split(/\r?\n/)
-              .some(line => line.slice(0, line.indexOf("=")).toLowerCase() === normalized))
-            throw Error("LIVE_TEXT_REMOVE_OTHER_LOCALE_VALUE");
-        }
+        const { gameStrings, otherLocaleFiles } = await savedRemovalLocales(archive, locale);
+        const savedMatches = gameStrings.filter(entry => entry.key.toLowerCase() === normalized);
+        if (savedMatches.length !== 1 || savedMatches[0].key !== key)
+          throw Error("LIVE_TEXT_REMOVE_EXACT_SAVED_KEY_REQUIRED");
+        const removal = {
+          activeGameStringsSignature: nativeLocaleEntriesSignature(gameStrings.filter(entry => entry !== savedMatches[0])),
+          otherLocaleFiles,
+        };
         const candidate = entries.filter(entry => entry !== matches[0])
           .map(entry => `[${entry.file}]${entry.key}=${entry.value}\r\n`).join("");
         const signature = nativeLocaleSignature(candidate), pendingId = randomUUID();
@@ -277,9 +300,9 @@ export class LiveText {
         const directory = path.join(this.workspace.root, ".sc2mcp-output/editor-live/text", pendingId);
         await fs.mkdir(directory, { recursive: true });
         await this.reserveTextChange(fresh, target, sha256, pendingId,
-          path.join(directory, "ExpectedLocale.txt"), candidate, signature);
+          path.join(directory, "ExpectedLocale.txt"), candidate, signature, removal);
         const receipt = { archive, windowId: target.windowId, locale, key, saved: false, copiesCreated: 0,
-          reopensMap: false, retryMutation: false };
+          reopensMap: false, retryMutation: false, localeScope: "active_locale" };
         try {
           const result = z.object({ status: z.enum(["submitted", "not_submitted"]) }).parse(
             await this.desktop.command(fresh, 69, { ...selection, field: "text_remove", expected: native.guard }),
@@ -541,19 +564,27 @@ export class LiveText {
           nativeLocaleSignature(expected) !== pending.signature
         )
           throw Error("LIVE_TEXT_EXPECTED_COMPONENT_CHANGED");
-        const current = await this.capture(w, args.locale),
-          fresh = await this.window(target, w),
+        const current = await this.capture(w, args.locale);
+        const packed = pending.removal ? await savedRemovalLocales(target.archive, args.locale) : undefined;
+        const fresh = await this.window(target, w),
           after = await currentArchive(this.workspace.root, target.archive);
         if (documentDirty(fresh) || after.sha256 !== archive.sha256)
           throw Error("LIVE_TEXT_VERIFICATION_CONTEXT_CHANGED");
-        const verified = current.signature === pending.signature;
+        const archiveVerification = packed && pending.removal ? {
+          activeGameStringsVerified: nativeLocaleEntriesSignature(packed.gameStrings) === pending.removal.activeGameStringsSignature,
+          otherLocaleFilesPreserved: JSON.stringify(packed.otherLocaleFiles) === JSON.stringify(pending.removal.otherLocaleFiles),
+        } : undefined;
+        const nativeTextVerified = current.signature === pending.signature;
+        const verified = nativeTextVerified &&
+          (!archiveVerification || (archiveVerification.activeGameStringsVerified && archiveVerification.otherLocaleFilesPreserved));
         // A clean changed archive and fresh original export resolve the pending
         // import, including a conflicting manual result. Never replay it.
         await this.imports.release(w, target.archive, pending.id);
         return {
           status: verified ? "verified" : "verification_failed",
           pendingId: pending.id,
-          nativeTextVerified: verified,
+          nativeTextVerified,
+          ...(archiveVerification ?? {}),
           saved: true,
           sha256: archive.sha256,
           copiesCreated: 0,

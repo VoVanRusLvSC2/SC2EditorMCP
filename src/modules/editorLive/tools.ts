@@ -947,7 +947,7 @@ export function registerEditorLiveTools(
     "live.text.remove",
     {
       description:
-        "Remove one existing exact map-owned DOCSTR_ key with the original Text Editor's Remove Text command. Pass the clean current archive hash from live.document.status and the active locale. Keys with other saved locale values and ambiguous native rows refuse. Request native File > Save and then live.text.verify with the pendingId. Never replay an uncertain submission.",
+        "Remove one existing exact map-owned DOCSTR_ value in the active locale with the original Text Editor's Remove Text command. Pass the clean current archive hash from live.document.status and the active locale. Other locales keep their values. Request native File > Save, then use live.text.verify with the pendingId to check the edited locale and compare saved text files in the other locales. Never replay an uncertain submission.",
       inputSchema: textRemoveSchema,
     },
     async (a) => result(await live.text.remove(a)),
