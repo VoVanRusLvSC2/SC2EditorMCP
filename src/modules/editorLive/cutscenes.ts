@@ -8,6 +8,7 @@ import type { EditorWindow } from "./desktop.js";
 const timeMs = z.number().int().min(0).max(86_400_000);
 export const cutscenePreviewSchema = z.union([
   documentTargetSchema.extend({ action: z.enum(["inspect", "open"]) }),
+  documentTargetSchema.extend({ action: z.literal("activate"), scene: z.string().min(1).max(127) }),
   documentTargetSchema.extend({
     action: z.enum(["next_frame", "previous_frame", "restart"]),
     expectedScene: z.string().min(1).max(127),
@@ -28,6 +29,7 @@ const previewTree = z.object({
 }).nullable();
 const sceneView = z.object({
   scene: z.string().min(1),
+  selectedDocumentScene: z.string().nullable().optional(),
   camera: z.string().min(1),
   timeMs,
   sceneTree: previewTree,
@@ -35,6 +37,11 @@ const sceneView = z.object({
 });
 type CutscenePreview = z.infer<typeof cutscenePreviewSchema>;
 type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
+
+function documentSceneActive(view: z.infer<typeof sceneView>, scene: string) {
+  const root = view.timeline?.items[0];
+  return view.scene === scene && view.selectedDocumentScene === scene && root?.depth === 0 && root.text === scene;
+}
 
 function mapCaption(window: EditorWindow) {
   return /^\w+ - \[(.+?)\] - StarCraft II Editor$/.exec(window.title)?.[1];
@@ -103,8 +110,9 @@ export class LiveCutscenes {
       const receipt = { archive, sha256, mapMutation: false, saved: false, copiesCreated: 0, reopensMap: false,
         retryMutation: false, renderedVerified: false };
       const snapshot = async (window: EditorWindow) => sceneView.parse(await this.desktop.command(window, 50, { field: "cutscene_preview_read" }));
-      const initial = await current();
-      if (!initial && "action" in args && args.action === "open") {
+      let initial = await current();
+      let openingSnapshot: z.infer<typeof sceneView> | undefined;
+      if (!initial && "action" in args && (args.action === "open" || args.action === "activate")) {
         const fresh = this.desktop.window ? await this.desktop.window(owner.windowId) :
           (await this.desktop.windows()).find(w => w.windowId === owner.windowId);
         if (!fresh?.enabled || fresh.processId !== owner.processId || fresh.processStart !== owner.processStart ||
@@ -117,17 +125,20 @@ export class LiveCutscenes {
             try {
               const scene = await snapshot(opened);
               if ((await currentArchive(this.root, archive)).sha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
-              return { ...receipt, ...scene, windowId: opened.windowId, status: "opened" };
+              if (args.action === "open") return { ...receipt, ...scene, windowId: opened.windowId, status: "opened" };
+              initial = opened;
+              openingSnapshot = scene;
+              break;
             } catch (error) {
-              if (!(error instanceof Error) || error.message !== "LIVE_CUTSCENE_PREVIEW_VIEW_UNCONFIRMED") throw error;
+              if (!(error instanceof Error) || !error.message.includes("LIVE_CUTSCENE_PREVIEW_VIEW_UNCONFIRMED")) throw error;
             }
           }
           await this.pause(200);
         } while (performance.now() < deadline);
-        return { ...receipt, status: "opening" };
+        if (!initial) return { ...receipt, status: "opening" };
       }
       if (!initial?.enabled) throw Error("LIVE_CUTSCENE_OPEN_OR_DIALOG_PENDING");
-      const before = await snapshot(initial);
+      const before = openingSnapshot ?? await snapshot(initial);
       const context = { ...receipt, windowId: initial.windowId };
       if ("from" in args) {
         const timeline = before.timeline;
@@ -165,6 +176,34 @@ export class LiveCutscenes {
           await this.pause(90);
         } while (performance.now() < deadline);
         return { ...context, mapMutation: null, status: "unknown" };
+      }
+      if (args.action === "activate") {
+        if (documentSceneActive(before, args.scene)) return { ...context, ...before, status: "already_active" };
+        if (!before.sceneTree) throw Error("LIVE_CUTSCENE_SCENE_LIST_UNAVAILABLE");
+        try {
+          z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(initial, 50, {
+            field: "cutscene_scene_activate", unit: args.scene, expected: before.sceneTree.fingerprint,
+          }));
+        } catch (error) {
+          if (!(error instanceof NativeMemoryTimeout) || error.field !== "cutscene_scene_activate" || error.nativeState !== 1) throw error;
+        }
+        const deadline = performance.now() + 4000;
+        do {
+          const active = await current();
+          if (active?.enabled && active.windowId === initial.windowId) {
+            try {
+              const view = await snapshot(active);
+              if (documentSceneActive(view, args.scene)) {
+                if ((await currentArchive(this.root, archive)).sha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
+                return { ...context, ...view, status: "activated" };
+              }
+            } catch (error) {
+              if (!/LIVE_(MEMORY_EXACT_DATA_WINDOW_REQUIRED|MODULE_CONTEXT_CHANGED|CUTSCENE_PREVIEW_VIEW_UNCONFIRMED)/.test(String(error))) throw error;
+            }
+          }
+          await this.pause(120);
+        } while (performance.now() < deadline);
+        return { ...context, status: "unknown", requestedScene: args.scene };
       }
       if (!("expectedScene" in args)) return { ...context, ...before, status: "read" };
       if (before.scene !== args.expectedScene || before.timeMs !== args.expectedTimeMs)

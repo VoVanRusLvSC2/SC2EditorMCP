@@ -16,6 +16,16 @@ test("cutscene inspection can plan while preview commands require stage and a cu
   assert.throws(() => cutscenePreviewSchema.parse({ ...preview.args, expectedTimeMs: undefined }));
 });
 
+test("activating an exact document scene requires stage and preserves its display name", () => {
+  const command = 'live cutscene.preview archive=Current.SC2Map windowId=42 action=activate scene="001"';
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.deepEqual(cutscenePreviewSchema.parse(step.args), {
+    archive: "Current.SC2Map", windowId: "42", action: "activate", scene: "001",
+  });
+  assert.throws(() => cutscenePreviewSchema.parse({ ...step.args, scene: undefined }));
+});
+
 test("direct cutscene node rename requires the read timeline and archive identity", () => {
   const command = 'live cutscene.rename archive=Current.SC2Map windowId=42 expectedScene="Patrol Briefing" ' +
     'from="Outpost Sentry" to="Forward Sentry" expectedTimelineFingerprint="18446744073709551615" expectedSha256=' + "a".repeat(64);

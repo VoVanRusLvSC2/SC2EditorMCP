@@ -196,7 +196,7 @@ export class EditorLiveWorkspace {
       text: this.text.capabilities(),
       cutscenes: {
         preview: "live.cutscene.preview", rename: "live.cutscene.rename", editorBuild: "5.0.17.98745",
-        scope: "Open the native module, inspect the scene and timeline, step a frame, restart the preview, or rename a uniquely named timeline node.",
+        scope: "Open the native module, activate a Document Files scene, inspect the scene and timeline, step a frame, restart the preview, or rename a uniquely named timeline node.",
       },
       imports: this.imports.capabilities(),
       settings: { options: "live.settings.options", player: "live.settings.player", variants: "live.settings.variants",

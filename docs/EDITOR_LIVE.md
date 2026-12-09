@@ -923,7 +923,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
 | Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and three numeric properties of existing map-local font styles. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings, direct style creation and linked component groups remain open. |
-| Cutscenes | Open the original module for the current map. Read the scene, camera, preview time and timeline. Step frames, restart the preview, or rename a uniquely named timeline node with native history and Save. | Direct creation, general node property editing and timeline block editing remain open. |
+| Cutscenes | Open the original module and activate a scene from Document Files. Read its camera, preview time and timeline. Step frames, restart the preview, or rename a uniquely named timeline node with native history and Save. | Direct creation, general node property editing and timeline block editing remain open. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
@@ -1734,9 +1734,16 @@ An `opening` or `unknown` result means the command was issued. Inspect the
 same module before taking another action. Scene editing and saving are separate
 operations.
 
+Set `action="activate"` and give the exact `scene` label from **Document Files**
+to make that scene active. The command can open the Cutscenes module first.
+It verifies the selected document scene and the new timeline in the same window.
+If the module first returns `opening`, wait for `inspect` to show the scene tree
+before requesting activation. An `unknown` result requires reading the active
+scene before deciding whether to issue another command.
+
 ## Rename a node in the live Cutscenes timeline
 
-Activate a scene under **Document Files**, then read `live.cutscene.preview`
+Activate a scene with `live.cutscene.preview action=activate`, then read it
 with `action="inspect"`. Pass its `scene`,
 `timeline.fingerprint` and `sha256` as `expectedScene`,
 `expectedTimelineFingerprint` and `expectedSha256` to `live.cutscene.rename`.
