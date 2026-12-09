@@ -334,6 +334,7 @@ const directCommands = new Set([
   "live.ui.author",
   "live.ui.release",
   "live.cutscene.preview",
+  "live.cutscene.create",
   "live.cutscene.rename",
   "live.text.read",
   "live.text.locale",
@@ -641,6 +642,7 @@ function argumentsOf(tokens: string[], tool = ""): Args {
         ((tool === "live.trigger.hint_set" || tool === "live.trigger.grammar_set" ||
           tool === "live.trigger.localized_text_set") && key === "text") ||
         (tool === "live.cutscene.rename" && ["expectedScene", "expectedTimelineFingerprint", "from", "to"].includes(key)) ||
+        (tool === "live.cutscene.create" && key === "expectedSceneTreeFingerprint") ||
         (tool === "live.cutscene.preview" && ["expectedScene", "scene"].includes(key)) ||
         (tool === "live.trigger.custom_script_set" && key === "code")) {
       parsed = value;

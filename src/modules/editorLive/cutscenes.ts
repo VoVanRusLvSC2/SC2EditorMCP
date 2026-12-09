@@ -4,6 +4,8 @@ import { currentArchive } from "./identity.js";
 import { withEditorLease } from "./editorLease.js";
 import { WindowsMemoryDesktop, type MemoryDesktop, NativeMemoryTimeout } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
+import { readDocumentState } from "./documentState.js";
+import { inspectArchive } from "../../archive/archiveAdapter.js";
 
 const timeMs = z.number().int().min(0).max(86_400_000);
 export const cutscenePreviewSchema = z.union([
@@ -22,6 +24,12 @@ export const cutsceneRenameSchema = documentTargetSchema.extend({
   from: z.string().min(1).max(127),
   to: z.string().min(1).max(80).refine(name => name.trim() === name && !Array.from(name).some(c => c.charCodeAt(0) < 32)),
 });
+export const cutsceneCreateSchema = documentTargetSchema.extend({
+  name: z.string().regex(/^[A-Za-z][A-Za-z0-9_ -]{0,63}$/).refine(name =>
+    name.trimEnd() === name && !/^(?:AUX|CON|NUL|PRN|COM[1-9]|LPT[1-9])$/i.test(name)),
+  expectedSceneTreeFingerprint: z.string().regex(/^\d+$/),
+  expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
 const previewTree = z.object({
   total: z.number().int().nonnegative(),
   fingerprint: z.string().regex(/^\d+$/),
@@ -37,6 +45,7 @@ const sceneView = z.object({
 });
 type CutscenePreview = z.infer<typeof cutscenePreviewSchema>;
 type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
+type CutsceneCreate = z.infer<typeof cutsceneCreateSchema>;
 
 function documentSceneActive(view: z.infer<typeof sceneView>, scene: string) {
   const root = view.timeline?.items[0];
@@ -80,16 +89,20 @@ export class LiveCutscenes {
     return this.run(cutsceneRenameSchema.parse(input));
   }
 
-  private async run(input: CutscenePreview | CutsceneRename) {
+  async create(input: CutsceneCreate) {
+    return this.run(cutsceneCreateSchema.parse(input));
+  }
+
+  private async run(input: CutscenePreview | CutsceneRename | CutsceneCreate) {
     if (this.closed || this.busy || this.blocked()) throw Error("LIVE_CUTSCENE_BUSY");
     const result = this.perform(input);
     this.task = result.catch(() => {});
     try { return await result; } finally { this.task = undefined; }
   }
 
-  private async perform(args: CutscenePreview | CutsceneRename) {
+  private async perform(args: CutscenePreview | CutsceneRename | CutsceneCreate) {
     const { archive, sha256 } = await currentArchive(this.root, args.archive);
-    if ("from" in args && args.expectedSha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
+    if ("expectedSha256" in args && args.expectedSha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
     const windows = await this.desktop.windows();
     const source = windows.find(w => w.windowId === args.windowId);
     if (!source) throw Error("LIVE_CUTSCENE_SOURCE_UNAVAILABLE");
@@ -140,6 +153,49 @@ export class LiveCutscenes {
       if (!initial?.enabled) throw Error("LIVE_CUTSCENE_OPEN_OR_DIALOG_PENDING");
       const before = openingSnapshot ?? await snapshot(initial);
       const context = { ...receipt, windowId: initial.windowId };
+      if ("name" in args) {
+        if (before.sceneTree?.fingerprint !== args.expectedSceneTreeFingerprint)
+          throw Error("LIVE_CUTSCENE_SCENE_LIST_CHANGED");
+        const state = await readDocumentState(this.desktop, owner, archive);
+        if (!state.complete || state.dialogPresent || state.pendingInput || state.pendingXmlBuffers)
+          throw Error("LIVE_CUTSCENE_CREATE_EDITOR_BUSY");
+        const stem = `base.sc2data/cutscenes/${args.name.toLowerCase()}`;
+        if ((await inspectArchive(archive)).entries.some(entry => {
+          const file = entry.name.replaceAll("\\", "/").toLowerCase();
+          return file === stem + ".sc2cutscene" || file === stem + ".stormcutscene";
+        })) throw Error("LIVE_CUTSCENE_CREATE_NAME_UNAVAILABLE");
+        const nativeCreation = z.union([
+          z.object({ submitted: z.literal(true) }),
+          z.object({ status: z.literal("draft_created"), draft: z.string() }),
+          z.object({ status: z.literal("unknown") }),
+        ]);
+        try {
+          const result = nativeCreation.parse(await this.desktop.command(initial, 50, {
+            field: "cutscene_scene_create", unit: args.name, expected: before.sceneTree.fingerprint,
+          }));
+          if ("status" in result) return { ...context, ...result, mapMutation: result.status === "draft_created" ? true : null };
+        } catch (error) {
+          if (!(error instanceof NativeMemoryTimeout) || error.field !== "cutscene_scene_create" || error.nativeState !== 1) throw error;
+        }
+        const deadline = performance.now() + 4000;
+        do {
+          try {
+            const active = await current();
+            if (active?.enabled && active.windowId === initial.windowId) {
+              const after = await snapshot(active);
+              if (documentSceneActive(after, args.name) && (await currentArchive(this.root, archive)).sha256 === sha256) {
+                return { ...context, ...after, mapMutation: true, status: "created",
+                  sceneFile: `Base.SC2Data/Cutscenes/${args.name}.SC2Cutscene` };
+              }
+            }
+          } catch (error) {
+            if (!/LIVE_(MEMORY_EXACT_DATA_WINDOW_REQUIRED|MODULE_CONTEXT_CHANGED|CUTSCENE_PREVIEW_VIEW_UNCONFIRMED)/.test(String(error)))
+              return { ...context, mapMutation: null, status: "unknown", error: String(error) };
+          }
+          await this.pause(120);
+        } while (performance.now() < deadline);
+        return { ...context, mapMutation: null, status: "unknown" };
+      }
       if ("from" in args) {
         const timeline = before.timeline;
         if (before.scene !== args.expectedScene || !timeline || timeline.fingerprint !== args.expectedTimelineFingerprint ||

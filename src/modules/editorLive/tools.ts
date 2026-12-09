@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textVerifySchema } from "./text.js";
-import { cutscenePreviewSchema, cutsceneRenameSchema } from "./cutscenes.js";
+import { cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -934,6 +934,15 @@ export function registerEditorLiveTools(
       inputSchema: cutscenePreviewSchema,
     },
     async (a) => result(await live.cutscenes.preview(a)),
+  );
+  server.registerTool(
+    "live.cutscene.create",
+    {
+      description:
+        "Create and name one empty document scene through the original Cutscenes editor. Pass expectedSceneTreeFingerprint and expectedSha256 from live.cutscene.preview. Activates the new timeline and leaves native Save separate. Inspect a draft_created or unknown result before issuing another command.",
+      inputSchema: cutsceneCreateSchema,
+    },
+    async (a) => result(await live.cutscenes.create(a)),
   );
   server.registerTool(
     "live.cutscene.rename",

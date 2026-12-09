@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { cutscenePreviewSchema, cutsceneRenameSchema } from "../modules/editorLive/cutscenes.js";
+import { cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema } from "../modules/editorLive/cutscenes.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
   const command = "live cutscene.preview archive=Current.SC2Map windowId=42 action=";
@@ -34,4 +34,14 @@ test("direct cutscene node rename requires the read timeline and archive identit
   assert.equal(cutsceneRenameSchema.parse(step.args).expectedTimelineFingerprint, "18446744073709551615");
   assert.throws(() => cutsceneRenameSchema.parse({ ...step.args, expectedTimelineFingerprint: undefined }));
   assert.throws(() => cutsceneRenameSchema.parse({ ...step.args, to: "first\nsecond" }));
+});
+
+test("creating a live cutscene requires stage, a fresh scene tree and a safe name", () => {
+  const command = 'live cutscene.create archive=Current.SC2Map windowId=42 name="Patrol Briefing" ' +
+    'expectedSceneTreeFingerprint=18446744073709551615 expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.equal(cutsceneCreateSchema.parse(step.args).expectedSceneTreeFingerprint, "18446744073709551615");
+  assert.throws(() => cutsceneCreateSchema.parse({ ...step.args, name: "Patrol/Briefing" }));
+  assert.throws(() => cutsceneCreateSchema.parse({ ...step.args, name: "NUL" }));
 });
