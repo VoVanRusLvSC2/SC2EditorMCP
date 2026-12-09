@@ -43,6 +43,9 @@ __pycache__/
 /native/bin/
 /native/build-*/
 /examples/*
+!/examples/mission-sdk/
+/examples/mission-sdk/*
+!/examples/mission-sdk/last-shift.campaign.json
 !/examples/triggers/
 /examples/triggers/*
 !/examples/triggers/custom-gui-functions.json

@@ -4,6 +4,49 @@ SC2EditorMCP plans and builds maps. Its optional [SC2EditorToolkit backend](http
 
 ## Connect mission objectives to the map
 
+### Plan a complete campaign before building
+
+Start with a [version 1 campaign design](../examples/mission-sdk/last-shift.campaign.json).
+Copy it into the active workspace and call `world.plan_campaign`:
+
+```json
+{"file":"last-shift.campaign.json","seed":49073}
+```
+
+An inline `design` works as well. The same input and seed determine the layout.
+The response contains the editable resolved plan and three scales of drawings:
+the whole operation, district routes/materials/forces, and the technical grid,
+sectors and relief. Set `views:false` when you only need the plan ID and the
+preflight measurements. Rendering a plan creates no map archive.
+
+1. Define the goal, playable bounds, start and sites. Each site has a purpose and
+   an observable trace of what happens there. Use absolute SC2 coordinates or a
+   relative sector such as `northwest`. Positive Y is north.
+2. Link the sites with roads. Supply a reason, width and any ordered bends.
+   The sequence of beats supplies missing direct links; `through` reserves the
+   specified intermediate sites. A service shortcut can remain narrow.
+3. Give each working yard a floor, width, depth and approach. Choose an apron,
+   dogleg or fork, or give it an explicit outline. Local coordinates are in SC2
+   cells: positive X is right and positive Y points into the yard from the
+   incoming road. The gate follows road bends across the yard rim. Place
+   garrisons, buildings and workstations relative to this same frame. Use terrain
+   contours for deliberate ridges and excavations; set floor materials and decor
+   from the map's installed dependencies.
+4. Choose the actor and the order of playable tasks. A named `lead` selects
+   one mobile player-one unit at the start. A `clear` task references an enemy
+   group at the target, `hold` counts consecutive seconds at the site, and
+   `reach` advances when the actor enters the radius. The actor's death ends the
+   mission. Prose in `outcome` describes intent; additional scripted effects
+   require corresponding gameplay logic.
+5. Inspect the preflight receipt for the number of fitted forces and working
+   courts, route lengths and minimum clearance by movement profile. Then pass
+   the returned `planId` to `world.build`. The default full build writes the
+   roster, colors, named objectives and editable triggers. Use `scope:layout`
+   for placements without gameplay, or `scope:landscape` for scenery. Review
+   actual Editor frames and test the objectives in the game before rating play.
+
+### Use an existing mechanics pack
+
 Pass an ordered `stages` list to either `world.plan_intent` or `world.plan`. This example uses four named zones connected in order. Set the start to Entry and the objective to Exit. The last stage must reference the objective.
 
 ```json
@@ -14,7 +57,7 @@ Pass an ordered `stages` list to either `world.plan_intent` or `world.plan`. Thi
 ]
 ```
 
-A mechanic reserves a minimum paved approach width in map units along a shortest chain of declared links from the preceding stage. Trail samples on those links also respect the minimum. Other links keep their widths. Optional landforms shape the open objective site itself. A levelPad flattens the work surface, an overlook raises it by 1.5 world units and a sunkenYard lowers it by one. Each has a six-cell blended shoulder. Incompatible overlapping pads and river intersections are rejected. The terrain, structure clearance and route test planner consume the resulting geometry. Doors, ramps and bridge assets still need a route check in the game for the intended unit.
+A mechanic reserves a minimum paved approach width in map units along a shortest chain of declared links from the preceding stage. Set `via` in a stage to use an explicit sequence of intermediate zone IDs. An empty array requires a direct link. Trail samples on those links also respect the minimum. Other links keep their widths. Optional landforms shape the open objective site itself. A levelPad flattens the work surface, an overlook raises it by 1.5 world units and a sunkenYard lowers it by one. Each has a six-cell blended shoulder. Incompatible overlapping pads and river intersections are rejected. The terrain, structure clearance and route test planner consume the resulting geometry. Doors, ramps and bridge assets still need a route check in the game for the intended unit.
 
 Each stage names one mechanic from the selected pack. The builder emits editable GUI triggers and a visible objective. The starting mission Marine must remain inside the radius for the specified consecutive one-second game ticks. Leaving or failing a condition resets that counter. Completing the last stage wins. Losing the Marine ends the mission in defeat. The example presents the loading activity as a timed objective. A separate transport, a crane animation, enemy waves and alternative endings require additional gameplay authoring.
 

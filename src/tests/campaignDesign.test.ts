@@ -1,0 +1,159 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { campaignDesign, compileCampaignDesign } from "../modules/world/campaignDesign.js";
+import { planWorld, resolveWorldSpec } from "../modules/world/plan.js";
+import { structureLayout } from "../modules/world/structures.js";
+import { resolveOperationalCourts } from "../modules/world/operationalCourts.js";
+import { areaDistance } from "../modules/terrain/geometry.js";
+import { stageTriggers } from "../modules/world/gameplay.js";
+import { architectureStoryLayers } from "../modules/world/architectureSurface.js";
+
+const original = campaignDesign.parse(
+  JSON.parse(
+    readFileSync(
+      new URL("../../examples/mission-sdk/last-shift.campaign.json", import.meta.url),
+      "utf8",
+    ),
+  ),
+);
+
+test("campaign construction preserves the actual road bends inside working courts", () => {
+  const spec = resolveWorldSpec(compileCampaignDesign(original, 49073));
+  const layout = planWorld(spec);
+  const structures = structureLayout(spec, layout);
+  const courts = resolveOperationalCourts(layout.architecture, structures);
+  const bus = courts.find((court) => court.id === "Busbar")!;
+  const [approach] = bus.approaches;
+  assert.ok(areaDistance(bus.area, approach.points[0]) <= -approach.width / 2);
+  assert.deepEqual(approach.points.at(-1), { x: 82, y: 78 });
+  assert.deepEqual(approach.points.at(-2), { x: 72, y: 80 });
+  assert.deepEqual(
+    structures.contours.filter((c) => c.cliffLevel !== undefined).map((c) => c.cliffLevel),
+    [0, 2],
+  );
+  assert.equal(courts.length, 4);
+  assert.equal(spec.missionLead, "Foreman");
+  assert.equal(spec.stages?.[0].clearGroup, "GateWatch");
+  assert.deepEqual(spec.stages?.[1].via, ["Gallery"]);
+  const story = architectureStoryLayers(spec, layout, structures);
+  assert.ok(story.directions?.every((item) => item.title.length <= 80));
+  assert.equal(spec.architecture?.goal, original.goal);
+});
+
+test("a second design fits sector coordinates deterministically and supports consecutive tasks at one site", () => {
+  const sample = campaignDesign.parse({
+    version: 1,
+    name: "Signal Return",
+    goal: "Bring the survey team to the uplink.",
+    size: [112, 112],
+    tileSet: "MarSara",
+    start: "Camp",
+    sites: [
+      {
+        id: "Camp",
+        title: "Camp",
+        at: "southwest",
+        biome: "natural",
+        purpose: "Arrival camp",
+        trace: "Parked survey trailers",
+      },
+      {
+        id: "Relay",
+        title: "Relay",
+        at: "northeast",
+        biome: "natural",
+        purpose: "Transmit the log",
+        trace: "The mast rises over the pass",
+      },
+    ],
+    beats: [
+      {
+        id: "Find",
+        title: "Find the relay",
+        site: "Relay",
+        why: "Reach the mast",
+        outcome: "Begin transmission",
+        task: { kind: "reach" },
+      },
+      {
+        id: "Send",
+        title: "Transmit the log",
+        site: "Relay",
+        why: "Hold the uplink",
+        outcome: "Transmission complete",
+        task: { kind: "hold", seconds: 15 },
+      },
+    ],
+  });
+  const layoutAt = (seed: number) =>
+    planWorld(resolveWorldSpec(compileCampaignDesign(sample, seed)));
+  const one = layoutAt(17);
+  assert.deepEqual(
+    one.zones.map((z) => z.center),
+    layoutAt(17).zones.map((z) => z.center),
+  );
+  assert.notDeepEqual(
+    one.zones.map((z) => z.center),
+    layoutAt(41).zones.map((z) => z.center),
+  );
+  assert.deepEqual(
+    one.architecture?.scenes?.map((scene) => scene.site),
+    ["Relay", "Relay"],
+  );
+  assert.equal(one.routes.length, 1);
+});
+
+test("a required detour stays on the authored links when a shorter service road exists", () => {
+  const sample = structuredClone(original);
+  sample.roads.push({
+    from: "Intake",
+    to: "Busbar",
+    why: "Service vehicles only",
+    role: "service",
+    kind: "road",
+    risk: 0,
+    width: 3,
+  });
+  sample.beats[1].width = 9;
+  const layout = planWorld(resolveWorldSpec(compileCampaignDesign(sample, 49073)));
+  const width = (from: string, to: string) =>
+    layout.routes.find((r) => r.from === from && r.to === to)?.width;
+  assert.equal(width("Intake", "Gallery"), 9);
+  assert.equal(width("Gallery", "Busbar"), 9);
+  assert.equal(width("Intake", "Busbar"), 3);
+});
+
+test("the compiler rejects guards at another site and leaders without a unique mobile unit", () => {
+  const spec = compileCampaignDesign(original, 17);
+  assert.throws(() => resolveWorldSpec({ ...spec, missionLead: "Crew" }), /SINGLE_START_UNIT/);
+  spec.stages![0].clearGroup = "LiftCrew";
+  assert.throws(() => resolveWorldSpec(spec), /ENEMY_GROUP_AT_SITE/);
+});
+
+test("runtime clearance binds each guard to its native object and sets the hostile relationship once per direction", () => {
+  const triggers = stageTriggers(
+    23,
+    [
+      {
+        title: "Open the gate",
+        point: { x: 29, y: 56 },
+        radius: 4,
+        seconds: 1,
+        clearUnitIds: [41, 42],
+        hostileOwner: 2,
+      },
+      { title: "Board the lift", point: { x: 84, y: 28 }, radius: 4, seconds: 3 },
+    ],
+    true,
+  );
+  const calls = triggers.flatMap((t) => t.calls ?? []);
+  assert.equal(calls.filter((c) => c.function === "PlayerSetAlliance").length, 2);
+  const tick = JSON.stringify(triggers[1].calls);
+  assert.match(tick, /"objectId":41/);
+  assert.match(tick, /"objectId":42/);
+  assert.equal(tick.match(/"function":"UnitIsAlive"/g)?.length, 2);
+  assert.equal(tick.match(/"function":"TriggerAddEventTimePeriodic"/g)?.length, 1);
+  assert.match(tick, /ObjectiveSetState/);
+  assert.match(JSON.stringify(triggers[2].calls), /"objectId":23/);
+});

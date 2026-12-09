@@ -12,6 +12,7 @@ import * as z from "zod/v4";
 import type { ProjectTestWorkspace } from "../testing/workspace.js";
 import { intentSeed, worldIntent } from "./intent.js";
 import { worldPlanInput, worldSpec } from "./plan.js";
+import { campaignDesign } from "./campaignDesign.js";
 import type { WorldWorkspace } from "./workspace.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
 import { currentRouteSchema, planCurrentRoute } from "./currentRoute.js";
@@ -129,6 +130,11 @@ export function registerWorldTools(
     },
     (a) => response(world.portConcept(a.spec, a.profile)),
   );
+  server.registerTool("world.plan_campaign", {
+    description: "Plan an original scripted campaign mission from one design. Ordered beats reserve the player's actual route, local courts, guards, surfaces and sightlines before decoration. Opens no map. Returns a compact preflight and three levels of drawings by default. Pass the same planId to world.build when ready.",
+    inputSchema:z.object({ design:campaignDesign.optional(),file:z.string().min(1).max(512).optional(),
+      seed:intentSeed,views:z.boolean().default(true) }).strict().refine(a=>!!a.design !== !!a.file, "Supply one design or project-relative JSON file"),
+  }, a=>response(world.planCampaign(a.design ?? a.file!,a.seed,a.views)));
   server.registerTool(
     "world.plan_intent",
     {

@@ -172,7 +172,9 @@ export function architectureStoryLayers(spec: WorldSpec, layout: WorldLayout, st
   const xy = ({ x, y }: Point2): [number, number] => [x, y];
   const allDirections = campaignArchitecture?.journeys.flatMap(journey =>
     journey.options.map((option, i) => ({
-      id: journey.id + "-" + i, title: option.title, kind: "design" as const,
+      id: journey.id + "-" + i,
+      title: option.title.length > 80 ? option.title.slice(0, 79).trimEnd() + "…" : option.title,
+      kind: "design" as const,
       reason: (option.rewards.join(" · ") || option.via.map(id =>
         campaignArchitecture.sites.find(site => site.id === id)?.title ?? id).join(" → ")).slice(0, 220),
       points: option.legs.flatMap((leg, step) => {

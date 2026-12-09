@@ -310,11 +310,14 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
   if (actorJourney) {
     const journey = journeys.find(candidate => candidate.id === actorJourney.journey);
     let previous = -1;
+    let lastSite: string | undefined;
     for (const event of actorJourney.events) {
       const scene = scenes?.find(item => item.id === event);
-      const next = journey?.options[0].via.findIndex((site, i) => i > previous && site === scene?.site) ?? -1;
+      const next = scene && lastSite === scene.site ? previous :
+        journey?.options[0].via.findIndex((site, i) => i > previous && site === scene?.site) ?? -1;
       if (next < 0 || !unique(actorJourney.events)) throw Error("WORLD_ARCHITECTURE_ACTOR_SCENE_ORDER: " + event);
       previous = next;
+      lastSite = scene?.site;
     }
   }
   if (brief.firstLook) {

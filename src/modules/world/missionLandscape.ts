@@ -284,6 +284,7 @@ export function planCampaignLandscape(
     !layout.defense &&
     !structures.embankments.length &&
     !structures.facility.spaces.length &&
+    !structures.contours.some(contour => contour.cliffLevel !== undefined) &&
     !structures.edges.some((edge) => edge.area) &&
     zones.some((z, i) => z.cliffSet >= 0 && z.shape !== "none" && layout.zones[i].landform !== "plain") &&
     !ruralWoodlandPalette(spec) &&

@@ -13,7 +13,11 @@ only when their subsystem is being authored.
    Establish genre, bounds, player roles and complete success/failure/restart flow.
 2. Reserve a connected layout for routes, combat, objectives and service areas.
    Give zones readable landmarks before adding decorative details. For a generated
-   mission, send relative sectors, zone roles and connections to `world.plan_intent`.
+   mission with an ordered story, use [the campaign design workflow](../../../docs/MISSION_SDK.md#plan-a-complete-campaign-before-building).
+   Give each site a purpose, a visible trace, its actual approach, owners and
+   the task completed there. Check the returned route and court measurements
+   before building the pinned plan. For a terrain intent alone, send relative
+   sectors, zone roles and connections to `world.plan_intent`.
    Use the [world generation guide](../../../docs/WORLD_GENERATION.md) for sector
    basins, farms, base roles and decor density when the tileset supports them.
    Review the resolved layout, build that plan, then reopen the exported map.

@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "name": "Последняя смена",
+  "goal": "Выведите аварийную бригаду к грузовому лифту, пока цех держится на резервной шине.",
+  "size": [112,112], "bounds": {"left":8,"bottom":8,"right":104,"top":104},
+  "tileSet": "Valhalla", "start": "NightGate", "lead": "Foreman",
+  "dependencies": {"mode":"standard","expansion":"liberty","campaign":true},
+  "decorBudget": {"min":38,"max":65},
+  "playerColors": [{"player":1,"color":2},{"player":2,"color":1}],
+  "sites": [
+    {"id":"NightGate","at":[22,22],"title":"Ночная проходная","biome":"engineered",
+      "purpose":"Вход ремонтной бригады со стороны закрытой смены.","trace":"Сервисные фургоны развернуты к северному пандусу.",
+      "material":{"ground":"Valhalla1","road":"Valhalla4","trim":"Valhalla7","continuousGround":true},
+      "yard":{"form":"apron","width":21,"depth":18,"floor":"Valhalla7","aisle":4},
+      "groups":[
+        {"id":"Foreman","purpose":"Бригадир ведет команду через цех.","owner":1,"role":"reserve","at":[6,2],"radius":3,
+          "members":[{"catalogId":"Marauder","count":1,"radius":0.65}]},
+        {"id":"Crew","purpose":"Прикрытие бригадира у проходной.","owner":1,"role":"reserve","at":[-6,1],"radius":4,
+          "members":[{"catalogId":"Marine","count":5,"radius":0.5},{"catalogId":"Medic","count":1,"radius":0.6}]}]},
+    {"id":"Intake","at":[29,56],"title":"Приёмный двор","biome":"engineered",
+      "purpose":"Автоматика запирает вход в кабельный тоннель.","trace":"Между сторожевой вышкой и лестницей остался узкий карман для охраны.",
+      "yard":{"form":"dogleg","width":27,"depth":21,"floor":"Valhalla7","aisle":5,"clearArea":90},
+      "groups":[
+        {"id":"GateWatch","purpose":"Часовые удерживают вход в масляную галерею.","owner":2,"role":"checkpoint","at":[7,3],"radius":4,
+          "members":[{"catalogId":"Marine","count":4,"radius":0.5}]},
+        {"id":"GateStores","purpose":"Блок снабжения оставляет въезд открытым.","owner":2,"role":"garrison","at":[-8,3],"radius":3,
+          "members":[{"catalogId":"SupplyDepot","count":1,"radius":1.5,"stationary":true}]}]},
+    {"id":"Gallery","at":[52,84],"title":"Кабельная галерея","biome":"natural",
+      "purpose":"За скальным зубцом бригада меняет направление и выходит к распредузлу.","trace":"Перелом скалы открывает вид на верхний двор.",
+      "material":{"ground":"Valhalla1","road":"Valhalla4","trim":"Valhalla6","continuousGround":true}},
+    {"id":"Busbar","at":[82,78],"title":"Верхний распредузел","biome":"engineered",
+      "purpose":"Ручной переключатель питает грузовой лифт.","trace":"Технический двор раздваивается вокруг щита, перед ним свободна площадка для бригады.",
+      "yard":{"form":"fork","width":28,"depth":22,"floor":"Valhalla5","aisle":5,"clearArea":120},
+      "groups":[{"id":"PowerCrew","purpose":"У щита стоят полевой сборщик и запасная аппаратура.","owner":1,"role":"reserve","at":[-7,1],"radius":4,
+        "members":[{"catalogId":"SCV","count":2,"radius":0.5},{"catalogId":"SupplyDepot","count":1,"radius":1.45,"stationary":true}]}]},
+    {"id":"Lift","at":[84,28],"title":"Грузовой лифт","biome":"engineered",
+      "purpose":"Нижняя площадка для выхода после переключения шины.","trace":"У длинной стены остаётся место для разворота погрузчика.",
+      "yard":{"form":"apron","width":25,"depth":24,"floor":"Valhalla7","aisle":6,"clearArea":100},
+      "groups":[{"id":"LiftCrew","purpose":"Дежурный караул показывает сторону посадки.","owner":1,"role":"reserve","at":[-7,3],"radius":4,
+        "members":[{"catalogId":"Marine","count":2,"radius":0.5}]}]}
+  ],
+  "roads": [
+    {"from":"NightGate","to":"Intake","why":"Подвод к охране проходит вдоль отбойника.","bends":[[19,36],[23,47]],"width":5},
+    {"from":"Intake","to":"Gallery","why":"Дорога поднимается за защитный отрог.","bends":[[35,70],[45,74]],"width":5},
+    {"from":"Gallery","to":"Busbar","why":"Ход вдоль кабельного канала выходит на щит.","bends":[[64,85],[72,80]],"width":5},
+    {"from":"Busbar","to":"Lift","why":"Широкая грузовая дорога следует за кромкой шахты.","bends":[[90,65],[94,51],[91,40]],"width":6}
+  ],
+  "beats": [
+    {"id":"OpenIntake","site":"Intake","title":"Снимите караул у приёмного двора","task":{"kind":"clear","group":"GateWatch"},
+      "why":"Караул держит единственный въезд в кабельную галерею.","outcome":"Откроется задача переключить шину."},
+    {"id":"SwitchPower","site":"Busbar","through":["Gallery"],"title":"Удерживайте щит восемь секунд","task":{"kind":"hold","seconds":8},
+      "why":"Скальный отрог ведёт бригаду к ручному выключателю.","outcome":"Лифт получает питание и становится следующей целью."},
+    {"id":"BoardLift","site":"Lift","title":"Доведите бригадира до лифта","task":{"kind":"reach"},
+      "why":"Развернитесь у щита и следуйте по грузовой дороге вниз.","outcome":"Бригада эвакуирована."}
+  ],
+  "terrain":[
+    {"id":"Cutbank","zone":"Gallery","purpose":"Отработанный разрез отделяет северный кабельный обход от нижней площадки.","material":"Valhalla1","cliffLevel":0,
+      "points":[{"x":41,"y":44},{"x":46,"y":39},{"x":59,"y":39},{"x":69,"y":47},{"x":68,"y":57},{"x":58,"y":66},{"x":48,"y":62},{"x":44,"y":55}]},
+    {"id":"NorthSpur","zone":"Gallery","purpose":"Короткий скальный гребень за верхней дорогой.","material":"Valhalla2","cliffLevel":2,
+      "points":[{"x":39,"y":97},{"x":50,"y":92},{"x":63,"y":94},{"x":73,"y":101},{"x":71,"y":108},{"x":44,"y":108}]}
+  ]
+}

@@ -15,6 +15,7 @@ import { woodlandPalette } from "./woodlandPalette.js";
 import { fitRegionalBasin } from "./regionalBasins.js";
 import { fitJungleSites } from "./jungleSites.js";
 import { resolveLandscapeZones } from "./landscapeSemantics.js";
+import { sectors } from "./sectors.js";
 
 const cardinalSector = z.enum(["north", "south", "east", "west"]);
 const sector = z.enum([...cardinalSector.options, "northeast", "northwest", "southeast", "southwest", "center"]);
@@ -163,17 +164,6 @@ export type WorldIntent = z.output<typeof worldIntent>;
 type Zone = WorldIntent["zones"][number];
 type SpecInput = z.input<typeof worldSpec>;
 type Link = SpecInput["connections"][number];
-const sectors = {
-  north: [0.5, 0.77],
-  south: [0.5, 0.23],
-  east: [0.77, 0.5],
-  west: [0.23, 0.5],
-  northeast: [0.77, 0.77],
-  northwest: [0.23, 0.77],
-  southeast: [0.77, 0.23],
-  southwest: [0.23, 0.23],
-  center: [0.5, 0.5],
-} as const;
 type Sector = keyof typeof sectors;
 type ShoreReservation = { sectors: Sector[]; inset: number };
 

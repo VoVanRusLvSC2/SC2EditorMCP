@@ -2,6 +2,9 @@
 
 The MCP client turns the user's description into a versioned world specification. The server resolves installed palettes and compiles the layout, materials, structures, objects, lobby and triggers into a packed SC2Map. Use a profile with the mission module enabled.
 
+For a new campaign, use [the campaign design workflow](MISSION_SDK.md#plan-a-complete-campaign-before-building).
+One `world.plan_campaign` call fits the intended route, functional yards and forces, checks their clearance and draws three plan scales before the first map build.
+
 ## Seeded freight interception mission
 
 Call `world.plan` with the following input, then call `world.build` with its returned `planId`. The client supplies no previous map, railway points, or zone coordinates.

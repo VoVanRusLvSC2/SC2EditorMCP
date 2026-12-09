@@ -327,6 +327,7 @@ export const worldSpec = z
     railInterchanges: z.literal(true).optional(),
     missionPack: missionPackSchema.optional(),
     stages: z.array(missionStageSchema).min(1).max(24).optional(),
+    missionLead: id.optional(),
     starts: z.array(id).min(1).max(2),
     objective: id.optional(),
     campaignRelays: z.array(campaignRelay).min(2).max(4).optional(),
@@ -405,6 +406,18 @@ function resolveDetailedSpec(input:unknown) {
   const spec = parsed.railTraffic && parsed.landscape === undefined
     ? worldSpec.parse({ ...parsed, landscape: "campaign" }) : parsed;
   validatePortLandscape(spec);
+  if (spec.missionLead) {
+    const lead = spec.architecture?.forceGroups?.find(group => group.id === spec.missionLead);
+    if (!spec.stages || !lead || lead.owner !== 1 || lead.site !== spec.starts[0] ||
+        lead.members.length !== 1 || lead.members[0].count !== 1 || lead.members[0].stationary)
+      throw Error("WORLD_MISSION_LEAD_REQUIRES_SINGLE_START_UNIT: " + spec.missionLead);
+  }
+  for (const stage of spec.stages ?? []) {
+    if (!stage.clearGroup) continue;
+    const group = spec.architecture?.forceGroups?.find(group => group.id === stage.clearGroup);
+    if (!group || group.site !== stage.zone || group.owner <= 1)
+      throw Error("WORLD_STAGE_REQUIRES_ENEMY_GROUP_AT_SITE: " + stage.id + "/" + stage.clearGroup);
+  }
   if (spec.railways && (spec.mode === "ladder" || spec.sharedPalette || spec.zones.some(zone => zone.tileSet !== "Tarsonis")))
     throw Error("WORLD_RAILWAY_REQUIRES_TARSONIS");
   if (spec.railTraffic && (!spec.railways || spec.mode !== "mission"))

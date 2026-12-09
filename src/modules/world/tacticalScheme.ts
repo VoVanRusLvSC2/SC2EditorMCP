@@ -44,7 +44,7 @@ const surveySchema = z.object({
   cliffMeshCells: z.array(z.array(z.union([z.boolean(), z.literal(0), z.literal(1)])).max(256)).max(256),
   roads: z.record(z.string(), trace).default({}),
   directions: z.array(z.object({
-    id: z.string().max(64), title: z.string().max(80), reason: z.string().max(220),
+    id: z.string().max(68), title: z.string().max(80), reason: z.string().max(220),
     kind: z.enum(["surveyed", "design", "interpretation"]),
     points: trace,
   }).strict()).max(4).optional(),

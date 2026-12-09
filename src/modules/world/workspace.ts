@@ -94,10 +94,11 @@ import { paintRegionalBaseYards, paintRegionalRouteYard, placeRegionalYardMarkin
 import { freightDispatchMission, assignMinerals, campaignSiteObjective, miningInitialization, rescueMission, stageTriggers, templeAssaultTriggers, worldTriggers, type TempleAssaultBinding } from "./gameplay.js";
 
 import { describeBaseCliffs } from "./baseCliffs.js";
+import { campaignDesign, compileCampaignDesign, type CampaignDesign } from "./campaignDesign.js";
 
 const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 const generatorVersion = 200;
-const versionFor = (spec: WorldSpec) => spec.architecture?.eastPerimeter ||
+const previousVersionFor = (spec: WorldSpec) => spec.architecture?.eastPerimeter ||
   spec.architecture?.forceGroups?.some(group => group.resourceLine) ? 211 :
   spec.architecture?.baseCliffs ? 210 :
   spec.architecture?.localLights ? 209 :
@@ -106,6 +107,11 @@ const versionFor = (spec: WorldSpec) => spec.architecture?.eastPerimeter ||
   spec.architecture?.courts ? 206 :
   spec.architecture?.firstLook?.stops.some(stop => stop.scaleTarget) ? 204 :
   spec.siteContours ? 203 : spec.architecture ? 202 : generatorVersion;
+const hasCampaignStages = (spec: WorldSpec) => !!spec.missionLead || spec.stages?.some(s => s.via || s.clearGroup);
+const versionFor = (spec: WorldSpec) => hasCampaignStages(spec) || spec.architecture?.forces?.length ||
+  spec.architecture?.forceGroups?.length || spec.architecture?.playerColors?.length ? 212 : previousVersionFor(spec);
+const legacyRoster = (spec: WorldSpec, version: number) => !hasCampaignStages(spec) &&
+  version !== versionFor(spec) && version === previousVersionFor(spec);
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 const summarizeCoverage = (coverage: DecorCoverage) => ({
@@ -145,6 +151,27 @@ export class WorldWorkspace {
   }
   triggerScheme(request: z.output<typeof triggerSchemeInput>) {
     return renderTriggerScheme(this.workspace, request);
+  }
+  async planCampaign(source: CampaignDesign | string, seed: number, views: boolean) {
+    let design: CampaignDesign;
+    if (typeof source === "string") {
+      const file = this.workspace.resolveUserPath(source);
+      if (path.extname(file).toLowerCase() !== ".json" || (await fs.stat(file)).size > 512 * 1024)
+        throw Error("WORLD_INVALID_CAMPAIGN_DESIGN_FILE");
+      design = campaignDesign.parse(JSON.parse((await fs.readFile(file,"utf8")).replace(/^\uFEFF/, "")));
+    } else design = source;
+    const started = performance.now();
+    const result = await this.plan(compileCampaignDesign(design, seed));
+    const plannedMs = Math.round(performance.now()-started);
+    const artifact = this.key(path.join(this.root(), result.planId, "plan.json"));
+    const sketch = views ? await this.skeleton(result.planId,"architecture") : undefined;
+    return { planId:result.planId, name:design.name, seed, stages:design.beats.length,
+      phase:"planned", artifact, plannedMs,
+      ...(result.campaignPreflight && {preflight:result.campaignPreflight}),
+      ...(sketch && {geometrySha256:sketch.geometrySha256, renderMs:Math.round(performance.now()-started)-plannedMs,
+        levels:{concept:sketch.conceptPreview, districts:[sketch.layoutPreview,sketch.districtMaterials,sketch.districtForces],
+          technical:[sketch.gridPreview,sketch.materialsPreview,sketch.sectorPreview,sketch.reliefPreview,sketch.atlas]},
+        survey:sketch.survey}) };
   }
   async portConcept(input: unknown, profile: "compound" | "distributed" = "compound") {
     const source = resolveWorldSpec(input);
@@ -198,7 +225,8 @@ export class WorldWorkspace {
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
     const saved = JSON.parse(payload) as { spec: unknown; resources: Awaited<ReturnType<WorldWorkspace["resources"]>> };
     const spec = resolveWorldSpec(saved.spec);
-    if (saved.resources.generatorVersion !== versionFor(spec)) throw Error("WORLD_PLAN_INPUTS_CHANGED");
+    if (saved.resources.generatorVersion !== versionFor(spec) && !legacyRoster(spec, saved.resources.generatorVersion))
+      throw Error("WORLD_PLAN_INPUTS_CHANGED");
     const layout = planWorld(spec);
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
@@ -442,6 +470,7 @@ export class WorldWorkspace {
     layout: ReturnType<typeof planWorld>,
     structures: Structures,
     resolved?: DependencyResolution,
+    version = versionFor(spec),
   ) {
     const resolution =
       resolved ?? (await this.providers().document.dependencies.resolve(spec.dependencies, true));
@@ -494,7 +523,7 @@ export class WorldWorkspace {
     return {
       sets,
       ...(shared ? { zonePalettes: shared.logical, sharedCatalog } : {}),
-      generatorVersion: versionFor(spec),
+      generatorVersion: version,
       ...(structures.facility.spaces.some(
         ({ roomComposition }) => roomComposition && "activity" in roomComposition,
       )
@@ -611,19 +640,25 @@ export class WorldWorkspace {
     const architecture = layout.architecture;
     const courts = resolveOperationalCourts(architecture, structures);
     const hasBaseTargets = spec.architecture?.firstLook?.stops.some(stop => stop.scaleTarget);
-    if (architecture && (hasBaseTargets || courts.length)) {
+    const stagePlan = hasCampaignStages(spec);
+    if (architecture && (hasBaseTargets || courts.length || stagePlan)) {
       const { sets, campaign, zonePalettes } = resources;
       const surface = compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
       const terrain = parseState(surface.files);
       const authored = placeArchitectureForces(spec, layout, structures, terrain);
       const baseScale = hasBaseTargets ? auditBaseScale(spec, layout, structures, authored) : undefined;
-      if (!courts.length) return { baseScale };
+      if (!courts.length && !stagePlan) return { baseScale, operationalCourts:undefined, campaignPreflight:undefined };
       terrain.sources.set("CellAttribute_Pnp", worldPathing(spec, structures));
       const units = authored.map(unit => ({ ...unit, id: unit.catalogId }));
       const movement = auditMissionArchitecture(spec, architecture, terrain,
         authored.filter(unit => unit.stationary), [], undefined, [], structures.facility.terraces, courts, units);
-      assertOperationalCourts(movement);
-      return { baseScale, operationalCourts: movement.operationalCourts };
+      if (stagePlan) assertMissionCirculation(movement);
+      else assertOperationalCourts(movement);
+      return { baseScale, operationalCourts: movement.operationalCourts,
+        ...(stagePlan && { campaignPreflight: { forces:authored.length,courts:courts.length,
+          journeys:movement.journeys.map(j=>({id:j.id,profiles:j.options[0].profiles.map(
+            ({profile,passed,length,minimumWidth})=>({profile,passed,length,minimumWidth}))})),
+          evidence:"compiled terrain and stationary roster before decoration" } }) };
     }
   }
   private async savePlan(
@@ -743,13 +778,17 @@ export class WorldWorkspace {
     const parent = path.join(this.root(), planId);
     const payload = await fs.readFile(path.join(parent, "plan.json"), "utf8");
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
-    const spec = resolveWorldSpec(JSON.parse(payload).spec),
+    const saved = JSON.parse(payload);
+    const spec = resolveWorldSpec(saved.spec),
       layout = planWorld(spec);
     const structures = structureLayout(spec, layout);
     const architecture = layout.architecture;
     const courts = resolveOperationalCourts(architecture, structures);
     finishStage("layout");
-    const resources = await this.resources(spec, layout, structures);
+    const legacy = legacyRoster(spec, saved.resources.generatorVersion);
+    const resolveInputs = () => this.resources(spec, layout, structures, undefined,
+      legacy ? saved.resources.generatorVersion : versionFor(spec));
+    const resources = await resolveInputs();
     finishStage("resolveDependencies");
     if (digest(JSON.stringify({ spec, resources, layout })) !== planId)
       throw Error("WORLD_PLAN_INPUTS_CHANGED");
@@ -847,7 +886,8 @@ export class WorldWorkspace {
         return objects.add({ kind: "Unit", catalogId, owner, position: { x, y, z: 0 }, rotation: point.rotation });
       };
       const portUnits = surface.portUnits ?? placePortGarrisons(spec, layout, state);
-      const authoredForces = draftLayout ? placeArchitectureForces(spec, layout, structures, state) : [];
+      const authoredForces = (draftLayout || (scope === "full" && !legacy))
+        ? placeArchitectureForces(spec, layout, structures, state) : [];
       const buildings = portUnits.filter(unit =>
         /^(CommandCenter|PlanetaryFortress|MercenaryFortress|SupplyDepot|MissileTurret|Factory|Barracks|GhostAcademy|Bunker|MercCompound|MineralField|VespeneGeyser|SiegeTankSieged|SiegeBreakerSieged)$/.test(unit.catalogId));
       const bases = buildings.filter(unit => /^(CommandCenter|PlanetaryFortress)$/.test(unit.catalogId));
@@ -859,7 +899,16 @@ export class WorldWorkspace {
         ...buildings.map(unit => ({ ...unit, halfWidth: unit.radius / Math.SQRT2 })),
         ...authoredForces.filter(unit => unit.stationary),
       ];
-      const authoredIds = new Set(authoredForces.map(force => addGroundUnit(force.catalogId, force.owner, force)));
+      const placedGroups = new Map<string, number[]>();
+      const individualCount = spec.architecture?.forces?.length ?? 0;
+      const authoredIds = new Set(authoredForces.map((force, index) => {
+        const id = addGroundUnit(force.catalogId, force.owner, force);
+        if (index < individualCount) return id;
+        const ids = placedGroups.get(force.group) ?? [];
+        ids.push(id);
+        placedGroups.set(force.group, ids);
+        return id;
+      }));
       defenseReserved.push(...authoredForces);
       for (const unit of portUnits) {
         addGroundUnit(unit.catalogId, unit.owner, unit);
@@ -930,8 +979,14 @@ export class WorldWorkspace {
           const arrival = expedition && { x: expedition.entrance.x + 4 * expedition.forward.x,
             y: expedition.entrance.y + 4 * expedition.forward.y };
           const position = g?.top ?? arrival ?? p;
-          roster.push(addGroundUnit("Marine", i + 1, position));
-          defenseReserved.push({ ...position, radius: 1.25, passage: true });
+          if (spec.missionLead) {
+            const leader = placedGroups.get(spec.missionLead);
+            if (!landscapeOnly && leader?.length !== 1) throw Error("WORLD_MISSION_LEAD_PLACEMENT: " + spec.missionLead);
+            if (leader?.length) roster.push(leader[0]);
+          } else {
+            roster.push(addGroundUnit("Marine", i + 1, position));
+            defenseReserved.push({ ...position, radius: 1.25, passage: true });
+          }
         }
       }
       const miningOrders: ReturnType<typeof assignMinerals> = [];
@@ -1471,9 +1526,10 @@ export class WorldWorkspace {
       const settings = new SettingsWorkspace(copy);
       const computer = !!spec.districtDrainage || surface.defense && !regionalMission || jungleUnits.some(unit => unit.owner === 2);
       const colors = spec.portLandscape?.garrisons?.colors;
-      const authoredSlots = Math.max(starts.length, ...authoredForces.map(force => force.owner));
+      const nativeSlots = colors ? 3 : starts.length + Number(computer);
+      const authoredSlots = Math.max(draftLayout ? starts.length : nativeSlots, ...authoredForces.map(force => force.owner));
       const architectureColors = spec.architecture?.playerColors ?? [];
-      if (draftLayout && architectureColors.some(({ player }) => player > authoredSlots))
+      if ((draftLayout || (scope === "full" && !legacy)) && architectureColors.some(({ player }) => player > authoredSlots))
         throw Error("WORLD_ARCHITECTURE_COLOR_UNKNOWN_PLAYER");
       const operations: SettingsOperation[] = draftLayout ? [
         { op: "player.slots", count: authoredSlots, disableComputerPlayers: false },
@@ -1482,13 +1538,13 @@ export class WorldWorkspace {
           .map(playerId => ({ op: "player.set" as const, playerId, patch: { control: "Computer" as const, aiName: "Terr" } })),
         ...architectureColors.map(({ player, color }) => ({ op: "player.set" as const, playerId: player, patch: { color } })),
       ] : colors ? [
-        { op: "player.slots", count: 3, disableComputerPlayers: false },
+        { op: "player.slots", count: authoredSlots, disableComputerPlayers: false },
         { op: "starts.register", objectIds: starts },
         { op: "player.set", playerId: 1, patch: { startLocation: starts[0], color: colors.player, aiName: "Terr" } },
         { op: "player.set", playerId: 2, patch: { control: "Computer", color: colors.fort, aiName: "Terr" } },
         { op: "player.set", playerId: 3, patch: { control: "Neutral", color: colors.exchange, aiName: "Terr" } },
       ] : [
-        { op: "player.slots", count: starts.length + Number(computer), disableComputerPlayers: false },
+        { op: "player.slots", count: authoredSlots, disableComputerPlayers: false },
         { op: "starts.register", objectIds: starts },
         ...(computer ? [{op:"player.set" as const,playerId:starts.length+1,patch:{control:"Computer" as const,...(spec.districtDrainage ? {color:1, aiName:"Terr"} : {})}}] : []),
         ...starts.map((id, i) => ({
@@ -1497,22 +1553,31 @@ export class WorldWorkspace {
           patch: { startLocation: id, ...(spec.districtDrainage ? {color:2, aiName:"Terr"} : {}) },
         })),
       ];
+      if (scope === "full" && !legacy) {
+        for (const owner of new Set(authoredForces.map(force => force.owner)))
+          if (owner > nativeSlots) operations.push({ op: "player.set", playerId: owner, patch: { control: "Computer" } });
+        for (const { player, color } of architectureColors)
+          operations.push({ op: "player.set", playerId: player, patch: { color } });
+      }
       if (!landscapeOnly) {
         const settingsPlan = await settings.plan({ operations });
         await settings.apply(settingsPlan.id, { dryRun: false, stage: false, backup: false });
       }
-      const stages = spec.stages?.map((stage) => ({
-        ...spec.missionPack!.mechanics.find((m) => m.id === stage.mechanic)!,
-        ...stage,
-        point: layout.zones.find((z) => z.id === stage.zone)!.center,
-      }));
+      const stages = spec.stages?.map(stage => {
+        const ids = stage.clearGroup && scope === "full" ? placedGroups.get(stage.clearGroup) : undefined;
+        if (scope === "full" && stage.clearGroup && !ids?.length)
+          throw Error("WORLD_STAGE_GROUP_NOT_PLACED: " + stage.clearGroup);
+        return { ...spec.missionPack!.mechanics.find(m => m.id === stage.mechanic)!, ...stage,
+          point: layout.zones.find(z => z.id === stage.zone)!.center, ...(ids && { clearUnitIds: ids,
+            hostileOwner:spec.architecture!.forceGroups!.find(group => group.id === stage.clearGroup)!.owner }) };
+      });
       if (scope === "full" && !spec.portLandscape) {
         const triggers = new TriggerWorkspace(copy, undefined, browse.data, providers.casc);
         const gui = await triggers.planBatch([
           ...(templeAssault
             ? templeAssaultTriggers(templeAssault)
             : stages
-            ? stageTriggers(roster[0], stages)
+            ? stageTriggers(roster[0], stages, !!hasCampaignStages(spec))
             : spec.districtDrainage && regionalHeadquarters
               ? freightDispatchMission(regionalHeadquarters,interceptionAccess(layout,spec.starts[0]),surface.signalTerraces)
             : regionalHeadquarters && goal
@@ -1557,7 +1622,7 @@ export class WorldWorkspace {
       const packed = await providers.map.export(this.key(dir), this.key(archive), false, false);
       finishStage("packAndReopen");
       if (
-        JSON.stringify(await this.resources(spec, layout, structures)) !== JSON.stringify(resources)
+        JSON.stringify(await resolveInputs()) !== JSON.stringify(resources)
       )
         throw Error("WORLD_PLAN_INPUTS_CHANGED");
       if (!("verification" in packed) || !packed.verification.reopened)
@@ -1646,7 +1711,8 @@ export class WorldWorkspace {
         planId,
         revision,
         ...(scope !== "full" ? { scope } : {}),
-        ...(draftLayout ? { authoredForces, ...(architectureColors.length && { playerColors: architectureColors }) } : {}),
+        ...(draftLayout || (scope === "full" && !legacy && (authoredForces.length || architectureColors.length))
+          ? { authoredForces, ...(architectureColors.length && { playerColors: architectureColors }) } : {}),
         landscapeStories: await landscapeStories(spec),
         archive: this.key(archive),
         ...(architecturePreflight ? { architecturePreflight } : {}),

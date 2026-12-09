@@ -2,6 +2,7 @@ import type { ModuleSelection } from "./moduleSelection.js";
 
 const missionTools = [
   "world.plan",
+  "world.plan_campaign",
   "world.port_concept",
   "world.plan_intent",
   "world.route_current",

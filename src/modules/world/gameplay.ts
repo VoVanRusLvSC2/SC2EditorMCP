@@ -53,11 +53,13 @@ type StageBinding = {
   point: Point2;
   seconds: number;
   radius: number;
+  clearUnitIds?: number[];
+  hostileOwner?: number;
   conditions?: GuiCall[];
   onComplete?: GuiCall[];
 };
 
-export function stageTriggers(id: number, stages: StageBinding[]): GuiRequest[] {
+export function stageTriggers(id: number, stages: StageBinding[], guide = false): GuiRequest[] {
   if (!id || !stages.length) throw Error("WORLD_GAMEPLAY_BINDINGS");
   const phase = "WorldStageIndex",
     elapsed = "WorldStageTime",
@@ -66,6 +68,15 @@ export function stageTriggers(id: number, stages: StageBinding[]): GuiRequest[] 
     action("SetVariable", { var: variable(name), val });
   const title = (value: string): GuiValue => ({ kind: "text", value });
   const tick = event("TriggerAddEventTimePeriodic", { dur: fixed(1), timeType: preset("game") });
+  const mark = (p: Point2) => action("MinimapPing", {
+    players: call("PlayerGroupSingle", { p: int(1) }),
+    pos: call("Point", { x: fixed(p.x), y: fixed(p.y) }), dur: fixed(10),
+    color: call("Color", { r: fixed(85), g: fixed(88), b: fixed(42) }),
+  });
+  const hostile = (from: number, to: number) => action("PlayerSetAlliance", {
+    inSourcePlayer: int(from), inTargetPlayer: int(to), inAllianceId: preset("Passive"), ally: preset("Off"),
+  });
+  const enemies = new Set(stages.flatMap(stage => stage.hostileOwner ? [stage.hostileOwner] : []));
   const requests: GuiRequest[] = [
     {
       create: { identifier: "WorldStageSetup" },
@@ -76,6 +87,10 @@ export function stageTriggers(id: number, stages: StageBinding[]): GuiRequest[] 
       ],
       calls: [
         event("TriggerAddEventMapInit"),
+        ...[...enemies].flatMap(owner => [hostile(1, owner), hostile(owner, 1)]),
+        ...(guide ? [action("CameraPan", { player: int(1),
+          p: call("UnitGetPosition", { u: { kind: "unit", objectId: id } }), duration: fixed(0) }),
+          mark(stages[0].point)] : []),
         action("ObjectiveCreate", {
           name: title(stages[0].title),
           description: title(""),
@@ -104,6 +119,8 @@ export function stageTriggers(id: number, stages: StageBinding[]): GuiRequest[] 
       args: {},
       children: [
         { role: "if", call: comparison(distance, "lt", fixed(stage.radius)) },
+        ...(stage.clearUnitIds ?? []).map(objectId => ({ role: "if", call:
+          comparison(call("UnitIsAlive", { u: { kind: "unit", objectId } }), "eq", bool(false)) })),
         ...(stage.conditions ?? []).map((call) => ({ role: "if", call })),
         {
           role: "then",
@@ -123,6 +140,8 @@ export function stageTriggers(id: number, stages: StageBinding[]): GuiRequest[] 
               { role: "then", call: assign(phase, int(index + 1)) },
               { role: "then", call: assign(elapsed, int(0)) },
               ...(stage.onComplete ?? []).map((call) => ({ role: "then", call })),
+              ...(guide ? [{ role: "then", call: stages[index + 1] ? mark(stages[index + 1].point) :
+                action("ObjectiveSetState", { objective: variable(objective), state: preset("Completed") }) }] : []),
               { role: "then", call: advance },
             ],
           },
