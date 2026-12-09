@@ -83,7 +83,7 @@ import {
   appendConfiguredTrigger,
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
-import { textReadSchema, textAuthorSchema, textCreateSchema, textRemoveSchema, textStyleSchema, textVerifySchema } from "./text.js";
+import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textStyleSchema, textVerifySchema } from "./text.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -924,6 +924,15 @@ export function registerEditorLiveTools(
       inputSchema: importApplySchema,
     },
     async (a) => result(live.imports.release(a.snapshotId)),
+  );
+  server.registerTool(
+    "live.text.locale",
+    {
+      description:
+        "Read the active and registered locales of the current open document from the native Text Editor. To switch the active locale, pass select={locale,expectedActive} from that read. Selection requires a clean map and uses the original Map > Locale command, with the same archive and window verified afterwards. No Save or reopen.",
+      inputSchema: textLocaleSchema,
+    },
+    async (a) => result(await live.text.locale(a)),
   );
   server.registerTool(
     "live.text.read",

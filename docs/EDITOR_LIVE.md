@@ -1607,6 +1607,16 @@ remain unsupported in the same batch; native visuals/gameplay remain separate.
 
 ## Current localized Text application
 
+`live.text.locale` reads the active locale and the available locale codes from
+the original **Map → Locale** menu. To switch the active locale of the open
+document, pass `select={locale: "ruRU", expectedActive: "enUS"}` using the
+value returned by the read. The switch requires a clean map and uses the
+original menu command. MCP verifies the active locale, the same native window
+and the unchanged archive hash. A pending text operation can be verified before
+switching the UI to another locale. On 98745, switching from `ruRU` to `enUS`
+and back retained the native Remove Text history and its Undo restored the
+original Russian value.
+
 Use the current **Terrain** or **Text** window and an existing locale with
 `live.text.read`. It finds the same document's original Text window and
 exports original local text, including GUI names/hotkeys, without saving the map.

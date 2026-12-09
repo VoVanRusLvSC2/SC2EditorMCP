@@ -384,7 +384,8 @@ static HMENU ModuleNamedSubmenu(HMENU menu, const wchar_t* name) {
 }
 
 static const wchar_t *ReadTriggerLocales(HWND root, std::wstring &active, std::wstring &registered,
-                                         bool refresh = true) {
+                                         bool refresh = true, const std::wstring &requested = L"",
+                                         UINT *selection = nullptr) {
   const auto title = Text(root);
   if (title.rfind(L"Triggers - [", 0) != 0 && title.rfind(L"Text - [", 0) != 0)
     return L"LIVE_TRIGGER_LOCALE_CONTEXT_REQUIRED";
@@ -413,11 +414,47 @@ static const wchar_t *ReadTriggerLocales(HWND root, std::wstring &active, std::w
       return L"LIVE_TRIGGER_LOCALE_MENU_UNCONFIRMED";
     }
     if (flags & MF_CHECKED) active = code;
+    if (selection && code == requested && !(flags & (MF_DISABLED | MF_GRAYED)))
+      *selection = GetMenuItemID(locale, i);
     if (!locales.empty()) registered += L",";
     locales.push_back(code);
     registered += Quote(code);
   }
   return active.empty() ? L"LIVE_TRIGGER_LOCALE_MENU_UNCONFIRMED" : nullptr;
+}
+
+static void SelectTextLocale(LiveDataRequest *request, HWND root) {
+  if (Text(root).rfind(L"Text - [", 0) != 0 || wcslen(request->value) != 4 ||
+      wcslen(request->expected) != 4 || GetCapture()) {
+    Fail(request, L"LIVE_TEXT_LOCALE_CONTEXT_CHANGED"); return;
+  }
+  const auto state = DocumentRefreshInspect(root);
+  if (state.dirty || state.pendingXml || state.pendingInput) {
+    Fail(request, L"LIVE_TEXT_LOCALE_CLEAN_DOCUMENT_REQUIRED"); return;
+  }
+  SetActiveWindow(root);
+  std::wstring active, registered;
+  UINT selected = 0;
+  if (GetActiveWindow() != root || !IsWindowEnabled(root) ||
+      PlacementTitle(Text(root)) != PlacementTitle(request->title) ||
+      ReadTriggerLocales(root, active, registered, true, request->value, &selected)) {
+    Fail(request, L"LIVE_TEXT_LOCALE_CONTEXT_CHANGED"); return;
+  }
+  if (active != request->expected) {
+    Fail(request, L"LIVE_TEXT_LOCALE_ACTIVE_CHANGED"); return;
+  }
+  if (active == request->value) {
+    Result(request, L"{\"status\":\"unchanged\"}"); return;
+  }
+  if (!selected || selected > 65534 || GetCapture() || GetActiveWindow() != root) {
+    Fail(request, L"LIVE_TEXT_LOCALE_UNAVAILABLE"); return;
+  }
+  const auto current = DocumentRefreshInspect(root);
+  if (current.dirty || current.pendingXml || current.pendingInput) {
+    Fail(request, L"LIVE_TEXT_LOCALE_CLEAN_DOCUMENT_REQUIRED"); return;
+  }
+  SendMessageW(root, WM_COMMAND, selected, 0);
+  Result(request, L"{\"status\":\"submitted\"}");
 }
 
 static void TriggerLocaleMenu(LiveDataRequest *request, HWND root) {
@@ -567,6 +604,10 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   }
   if (b->operation == 50 && field == L"trigger_locale_menu") {
     TriggerLocaleMenu(b, root);
+    return;
+  }
+  if (b->operation == 50 && field == L"text_locale_select") {
+    SelectTextLocale(b, root);
     return;
   }
   if ((b->operation == 50 && field == L"trigger_state_read") ||

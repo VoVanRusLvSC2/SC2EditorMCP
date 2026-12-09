@@ -8,7 +8,7 @@ import { scanXml } from "../../core/xmlScanner.js";
 import { fontStyleFile } from "../map/fontStyleLoad.js";
 import { ComponentTransfer, ComponentTransferError } from "./componentTransfer.js";
 import { currentArchive, currentModuleWindow, liveDigest } from "./identity.js";
-import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
+import { NativeMemoryTimeout, WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
 import { documentDirty } from "./desktop.js";
 import { PendingText, type PendingTextRecord } from "./pendingText.js";
@@ -25,11 +25,12 @@ import {
   encodeNativeLocale,
 } from "./nativeLocale.js";
 
+const localeCode = z.string().regex(/^[a-z]{2}[A-Z]{2}$/);
 export const textReadSchema = z
   .object({
     archive: z.string().min(1).max(4096),
     windowId: z.string().regex(/^\d+$/),
-    locale: z.string().regex(/^[a-z]{2}[A-Z]{2}$/),
+    locale: localeCode,
     keys: z.array(z.string().min(1).max(512)).max(50).default([]),
   })
   .strict();
@@ -63,6 +64,10 @@ export const textRemoveSchema = textReadSchema.omit({ keys: true }).extend({
   key: z.string().regex(/^DOCSTR_[A-Za-z0-9_][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$/).max(103),
   expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
+export const textLocaleSchema = textReadSchema.pick({ archive: true, windowId: true }).extend({
+  select: z.object({ locale: localeCode, expectedActive: localeCode }).strict().optional(),
+}).strict();
+const nativeLocaleMenu = z.object({ active: localeCode, registered: z.array(localeCode).min(1).max(32) });
 const createPreparation = z.discriminatedUnion("status", [
   z.object({ status: z.literal("pending") }),
   z.object({ status: z.literal("ready"), guard: z.string().regex(/^\d+$/) }),
@@ -128,7 +133,7 @@ export class LiveText {
   capabilities() {
     return {
       backend: "original_locale_transfer",
-      tools: ["live.text.read", "live.text.author", "live.text.verify", "live.text.release", "live.text.style", "live.text.create", "live.text.remove"],
+      tools: ["live.text.locale", "live.text.read", "live.text.author", "live.text.verify", "live.text.release", "live.text.style", "live.text.create", "live.text.remove"],
       scope:
         "One existing locale's exportable local text tables, including GUI names and hotkeys; existing Text generator and original import",
       copiesCreated: 0,
@@ -146,6 +151,7 @@ export class LiveText {
       nativeStyle: "Existing map-local height, shadow offset and outline width in a clean document",
       nativeCreate: "New DOCSTR_ key with a single-line value in the active locale",
       nativeRemove: "Exact existing DOCSTR_ value in the active locale, with saved text in other locales preserved",
+      nativeLocale: "Read or select a registered locale through the original Map > Locale menu in the current Text window",
     };
   }
   private async run<T>(work: () => Promise<T>) {
@@ -184,6 +190,63 @@ export class LiveText {
       processId: window.processId, processStart: window.processStart,
       archiveSha256, expectedFile, expectedSha256: liveDigest(candidate), signature,
       ...(removal ? { removal } : {}),
+    });
+  }
+  async locale(input: z.infer<typeof textLocaleSchema>) {
+    return this.run(async () => {
+      const { select, windowId, archive: file } = textLocaleSchema.parse(input);
+      const { archive, sha256 } = await currentArchive(this.workspace.root, file);
+      const target = { archive, windowId }, window = await this.window(target);
+      return withEditorLease(window, async () => {
+        const fresh = await this.window(target, window);
+        const read = async (frame: EditorWindow) => nativeLocaleMenu.parse(await this.desktop.command(frame, 50, {
+          field: "trigger_locale_menu",
+        }));
+        const before = await read(fresh);
+        const receipt = { archive, windowId: target.windowId, sha256, copiesCreated: 0,
+          reopensMap: false, retryMutation: false };
+        const noMapChange = { mapMutation: false, saved: false };
+        if (!select) return { ...receipt, ...noMapChange, ...before, status: "read" };
+        if (select.expectedActive !== before.active) throw Error("LIVE_TEXT_LOCALE_ACTIVE_CHANGED");
+        if (!before.registered.includes(select.locale)) throw Error("LIVE_TEXT_LOCALE_UNAVAILABLE");
+        if (before.active === select.locale) return { ...receipt, ...noMapChange, ...before, status: "unchanged" };
+        const pending = await this.imports.read(fresh, archive);
+        if (pending) throw Error("LIVE_TEXT_PENDING_SAVE_OR_VERIFY: " + pending.id);
+        if (documentDirty(fresh) || (await currentArchive(this.workspace.root, archive)).sha256 !== sha256)
+          throw Error("LIVE_TEXT_LOCALE_CLEAN_DOCUMENT_REQUIRED");
+        const unknown = (error: string) => ({ ...receipt, status: "unknown", previous: before.active,
+          requested: select.locale, error });
+        try {
+          z.object({ status: z.literal("submitted") }).parse(await this.desktop.command(fresh, 50, {
+            field: "text_locale_select", value: select.locale, expected: before.active,
+          }));
+        } catch (error) {
+          if (!(error instanceof NativeMemoryTimeout) || error.field !== "text_locale_select" || error.nativeState !== 1)
+            throw error;
+          // The original locale command started. Observe its result without replaying it.
+        }
+        const deadline = performance.now() + 5000;
+        do {
+          try {
+            const current = await this.window(target, fresh);
+            const after = await read(current);
+            if (after.active === select.locale && after.registered.length === before.registered.length &&
+                after.registered.every(code => before.registered.includes(code))) {
+              const verifiedWindow = await this.window(target, current);
+              if (documentDirty(verifiedWindow) || (await currentArchive(this.workspace.root, archive)).sha256 !== sha256)
+                return unknown("LIVE_TEXT_LOCALE_DOCUMENT_CHANGED_AFTER_SELECTION");
+              return { ...receipt, ...noMapChange, ...after, previous: before.active, status: "selected" };
+            }
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (!(error instanceof NativeMemoryTimeout) &&
+                !["LIVE_CURRENT_MODULE_WINDOW_CHANGED", "LIVE_TRIGGER_LOCALE_MENU_UNAVAILABLE",
+                  "LIVE_TRIGGER_LOCALE_MENU_UNCONFIRMED"].includes(message)) return unknown(message);
+          }
+          await this.pause(120);
+        } while (performance.now() < deadline);
+        return unknown("LIVE_TEXT_LOCALE_READBACK_UNCONFIRMED");
+      });
     });
   }
   async create(input: z.infer<typeof textCreateSchema>) {

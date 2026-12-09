@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
 import { Workspace } from "../core/workspace.js";
-import { LiveText, textCreateSchema, textRemoveSchema } from "../modules/editorLive/text.js";
+import { LiveText, textCreateSchema, textLocaleSchema, textRemoveSchema } from "../modules/editorLive/text.js";
 import { PendingText } from "../modules/editorLive/pendingText.js";
 import {
   parseNativeLocale,
@@ -15,7 +15,7 @@ import {
   localeComponents,
   encodeNativeLocale,
 } from "../modules/editorLive/nativeLocale.js";
-import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
+import { NativeMemoryTimeout, type MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 import type { LiveRuntimeFactory } from "../modules/editorLive/runtime.js";
 import { TextWorkspace } from "../modules/text/workspace.js";
 import { TextSchemaRegistry } from "../modules/text/schemaRegistry.js";
@@ -55,6 +55,16 @@ test("native Remove Text requires an exact document key and an explicit stage", 
   assert.equal(input.key, "DOCSTR_Mission/Arrival");
   assert.throws(() => textRemoveSchema.parse({ ...input, key: "DocInfo/Name" }));
   assert.throws(() => textRemoveSchema.parse({ ...input, key: "DOCSTR_Mission/*" }));
+});
+
+test("active locale inspection can plan while native selection requires an explicit stage and previous locale", () => {
+  const command = "live text.locale archive=Current.SC2Map windowId=42";
+  assert.equal(compileAuthorScript(command, "plan")[0].tool, "live.text.locale");
+  const select = command + " select.locale=ruRU select.expectedActive=enUS";
+  assert.throws(() => compileAuthorScript(select, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(select, "stage");
+  assert.deepEqual(textLocaleSchema.parse(step.args).select, { locale: "ruRU", expectedActive: "enUS" });
+  assert.throws(() => textLocaleSchema.parse({ ...step.args, select: { locale: "ruRU" } }));
 });
 
 test("native localization codec retains literal spaces, markup, locale tables and entry-order equivalence", () => {
@@ -133,6 +143,10 @@ async function fixture(t: test.TestContext) {
     imports: 0,
     cancellations: 0,
     unavailableLocale: "",
+    activeLocale: "enUS",
+    localeSelections: 0,
+    loseLocaleAcknowledgement: false,
+    menuRebuilding: false,
     buffered: "",
     lose: false,
     extra: false,
@@ -147,6 +161,23 @@ async function fixture(t: test.TestContext) {
   const desktop: MemoryDesktop = {
     windows: async () => [w],
     command: async (_w, op, args = {}) => {
+      if (op === 50 && args.field === "trigger_locale_menu") {
+        if (state.menuRebuilding) {
+          state.menuRebuilding = false;
+          throw Error("LIVE_TRIGGER_LOCALE_MENU_UNAVAILABLE");
+        }
+        return { active: state.activeLocale, registered: ["enUS", "ruRU"] };
+      }
+      if (op === 50 && args.field === "text_locale_select") {
+        assert.equal(args.expected, state.activeLocale);
+        state.localeSelections++;
+        state.activeLocale = args.value!;
+        if (state.loseLocaleAcknowledgement) {
+          state.menuRebuilding = true;
+          throw new NativeMemoryTimeout(op, args.field, 1);
+        }
+        return { status: "submitted" };
+      }
       if (op === 51) {
         if (dialog) throw Error("LIVE_COMPONENT_DIALOG_BUSY");
         id = args.unit!;
@@ -296,6 +327,25 @@ async function fixture(t: test.TestContext) {
     },
   };
 }
+test("locale selection observes a started native command through a transient menu rebuild without submitting twice", async t => {
+  const f = await fixture(t);
+  const target = { archive: f.archive, windowId: f.target.windowId };
+  const select = { locale: "ruRU", expectedActive: "enUS" };
+  const before = await f.live.locale(target);
+  assert.ok("active" in before);
+  assert.equal(before.active, "enUS");
+  await assert.rejects(f.live.locale({ ...target, select }), /CLEAN_DOCUMENT_REQUIRED/);
+  await f.save();
+  f.state.loseLocaleAcknowledgement = true;
+  const result = await f.live.locale({ ...target, select });
+  assert.equal(result.status, "selected");
+  assert.ok("active" in result);
+  assert.equal(result.active, "ruRU");
+  assert.equal(result.mapMutation, false);
+  await assert.rejects(f.live.locale({ ...target, select }), /ACTIVE_CHANGED/);
+  assert.equal(f.state.localeSelections, 1);
+});
+
 test("current Text author uses existing typed writer, preserves other tables/manual spaces and leaves archive unsaved", async (t) => {
   const f = await fixture(t),
     s = await f.live.read(f.target);

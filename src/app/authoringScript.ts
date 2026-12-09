@@ -334,6 +334,7 @@ const directCommands = new Set([
   "live.ui.author",
   "live.ui.release",
   "live.text.read",
+  "live.text.locale",
   "live.text.create",
   "live.text.remove",
   "live.text.style",
@@ -1276,7 +1277,8 @@ function lifecycle(
         "live.text.verify",
         "live.import.verify",
       ].includes(command.tool) &&
-      !(command.tool === "live.text.style" && command.args.change === undefined)
+      !(command.tool === "live.text.style" && command.args.change === undefined) &&
+      !(command.tool === "live.text.locale" && command.args.select === undefined)
     )
       throw new Error(
         "AUTHOR_LIVE_REQUIRES_STAGE: live session mutations require explicit stage/save mode",
