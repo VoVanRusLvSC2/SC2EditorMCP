@@ -125,7 +125,8 @@ export function briefingDirections(survey: Survey) {
 }
 
 const focusColors = { approach: "#79dbf6", advance: "#ffcb81", service: "#c5a6fa" };
-const stopColors = { approach: focusColors.approach, base: "#91e1b4", assault: focusColors.advance, exit: "#f6e1ab" };
+const stopColors = { approach: focusColors.approach, base: "#91e1b4", assault: focusColors.advance,
+  exit: "#f6e1ab", bonus: focusColors.service };
 
 function renderFocusedConcept(focus: NonNullable<Survey["firstLook"]>, survey: Survey, chart: Buffer, frame: Frame) {
   const x = (n: number) => frame.left + n / survey.width * frame.w;
@@ -146,14 +147,15 @@ function renderFocusedConcept(focus: NonNullable<Survey["firstLook"]>, survey: S
       color + '" stroke-width="' + width + '" stroke-linecap="round" stroke-linejoin="round"' + dash + '/>';
   }).join("");
   const sideX = 1082;
-  let row = 247, assault = 0, approach = 0;
+  let row = 247, assault = 0, approach = 0, bonus = 0;
   let list = text("ПОРЯДОК ОПЕРАЦИИ", sideX, 218, 16, "#9cd5bf", true);
   const markers = focus.stops.map(stop => {
     const color = stopColors[stop.kind];
     const id = stop.kind === "assault" ? String(++assault) : stop.kind === "base" ? "Б" :
-      stop.kind === "exit" ? "Э" : "А" + (++approach);
+      stop.kind === "exit" ? "Э" : stop.kind === "bonus" ? "Б" + (++bonus) : "А" + (++approach);
     const at = project(stop.at), square = stop.kind !== "assault";
-    const badge = square ? '<rect x="-18" y="-18" width="36" height="36" rx="5"' : '<circle r="19"';
+    const badge = stop.kind === "bonus" ? '<path d="M0 -25L25 0L0 25L-25 0Z"' :
+      square ? '<rect x="-18" y="-18" width="36" height="36" rx="5"' : '<circle r="19"';
     const stamp = badge + ' fill="#101e1c" stroke="' + color + '" stroke-width="2.7"/>' +
       '<text y="7" text-anchor="middle" fill="#ffffff" font-size="21" font-weight="700">' + id + '</text>';
     list += '<g transform="translate(' + (sideX+18) + ' ' + row + ')">' + stamp + '</g>';
@@ -165,7 +167,8 @@ function renderFocusedConcept(focus: NonNullable<Survey["firstLook"]>, survey: S
   const keyRows = [
     ["approach", "Подход к началу операции"],
     ["advance", focus.routes.some(route => route.kind === "advance" && route.uncertain) ? "Маршрут восстановлен по точкам" : "Основной маршрут"],
-    ...(focus.routes.some(route => route.kind === "service") ? [["service", "Служебный путь"]] : []),
+    ...(focus.routes.some(route => route.kind === "service") ?
+      [["service", bonus ? "Путь к дополнительной цели" : "Служебный путь"]] : []),
   ] as const;
   row += 20;
   for (const [kind,label] of keyRows) {

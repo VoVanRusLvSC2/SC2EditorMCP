@@ -2,7 +2,7 @@ import { railCampaignBrief, railCampaignSpec } from "./railCampaign.js";
 import type { TerrainArea } from "../terrain/types.js";
 import { fitRuralMeander } from "./ruralMeanders.js";
 import { ruralWoodlandPalette } from "./woodlandPalette.js";
-import { missionPackSchema, missionStageSchema } from "../../mission-sdk.js";
+import { missionPackSchema, missionSideObjectiveSchema, missionStageSchema } from "../../mission-sdk.js";
 import { bindMissionStages } from "./stages.js";
 import { createHash } from "node:crypto";
 import * as z from "zod/v4";
@@ -340,6 +340,7 @@ export const worldSpec = z
     railInterchanges: z.literal(true).optional(),
     missionPack: missionPackSchema.optional(),
     stages: z.array(missionStageSchema).min(1).max(24).optional(),
+    sideObjectives: z.array(missionSideObjectiveSchema).min(1).max(3).optional(),
     missionLead: id.optional(),
     starts: z.array(id).min(1).max(2),
     objective: id.optional(),
@@ -443,6 +444,24 @@ function resolveDetailedSpec(input:unknown) {
     const group = spec.architecture?.forceGroups?.find(group => group.id === stage.clearGroup);
     if (!group || group.site !== stage.zone || group.owner <= 1)
       throw Error("WORLD_STAGE_REQUIRES_ENEMY_GROUP_AT_SITE: " + stage.id + "/" + stage.clearGroup);
+  }
+  if (spec.sideObjectives) {
+    if (!spec.missionLead || !spec.stages || spec.portLandscape)
+      throw Error("WORLD_SIDE_OBJECTIVES_REQUIRE_STAGED_MISSION");
+    const identifiers = new Set(spec.stages.map(stage => stage.id));
+    const rewards = new Set<string>();
+    for (const objective of spec.sideObjectives) {
+      if (identifiers.has(objective.id) || rewards.has(objective.rescueGroup))
+        throw Error("WORLD_DUPLICATE_SIDE_OBJECTIVE_OR_REWARD: " + objective.id);
+      identifiers.add(objective.id);
+      rewards.add(objective.rescueGroup);
+      if (objective.after && !spec.stages.slice(0, -1).some(stage => stage.id === objective.after))
+        throw Error("WORLD_SIDE_OBJECTIVE_ACTIVATION: " + objective.id);
+      const group = spec.architecture?.forceGroups?.find(g => g.id === objective.rescueGroup);
+      if (!group || group.site !== objective.zone || group.owner !== 0 || group.resourceLine ||
+          group.role !== "reserve" || group.members.some(m => m.stationary))
+        throw Error("WORLD_SIDE_OBJECTIVE_REQUIRES_NEUTRAL_SQUAD_AT_SITE: " + objective.id);
+    }
   }
   if (spec.railways && (spec.mode === "ladder" || spec.sharedPalette || spec.zones.some(zone => zone.tileSet !== "Tarsonis")))
     throw Error("WORLD_RAILWAY_REQUIRES_TARSONIS");

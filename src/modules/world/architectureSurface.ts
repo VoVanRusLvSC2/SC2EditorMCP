@@ -190,6 +190,7 @@ export function architectureStoryLayers(spec: WorldSpec, layout: WorldLayout, st
   const actorRoute = actorJourney && allDirections?.find(direction => direction.id === actorJourney.journey + "-0");
   const designedActorRoute = actorRoute && { title: actorJourney.title, points: actorRoute.points };
   const focus = spec.architecture?.firstLook;
+  const sideRoutes = [...(focus?.sideRoutes ?? []), ...(focus?.service ? [focus.service] : [])];
   const firstLook = focus && {
     serviceNote: focus.serviceNote,
     routes: [
@@ -198,7 +199,7 @@ export function architectureStoryLayers(spec: WorldSpec, layout: WorldLayout, st
           focus.approach.some(id => direction.id === id + "-0") ? "approach" : undefined;
         return kind ? [{ kind, points: direction.points }] : [];
       }),
-      ...layout.routes.flatMap(route => focus.service?.includes(route.from) && focus.service.includes(route.to)
+      ...layout.routes.flatMap(route => sideRoutes.some(pair => pair.includes(route.from) && pair.includes(route.to))
         ? [{ kind: "service", points: route.points.map(xy) }] : []),
     ],
     stops: focus.stops.map(({ site, kind, title, footprint }) => {

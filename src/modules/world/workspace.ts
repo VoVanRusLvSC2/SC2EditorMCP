@@ -189,6 +189,7 @@ export class WorldWorkspace {
     return { planId:result.planId, name:design.name, seed, stages:design.beats.length,
       phase:"planned", artifact, plannedMs, ...(benchmark && {benchmark}),
       ...(cliffDressing.length ? {cliffDressing} : {}),
+      ...(specification.sideObjectives ? {sideObjectives: specification.sideObjectives} : {}),
       ...(result.campaignPreflight && {preflight:result.campaignPreflight}),
       ...(sketch && {geometrySha256:sketch.geometrySha256, renderMs,
         levels:{concept:sketch.conceptPreview, districts:[sketch.layoutPreview,sketch.districtMaterials,sketch.districtForces],
@@ -1615,13 +1616,20 @@ export class WorldWorkspace {
           point: layout.zones.find(z => z.id === stage.zone)!.center, ...(ids && { clearUnitIds: ids,
             hostileOwner:spec.architecture!.forceGroups!.find(group => group.id === stage.clearGroup)!.owner }) };
       });
+      const sideObjectives = scope === "full" ? spec.sideObjectives?.map(objective => {
+        const squad = placedGroups.get(objective.rescueGroup);
+        if (!squad?.length) throw Error("WORLD_SIDE_SQUAD_NOT_PLACED: " + objective.rescueGroup);
+        return { ...objective, squad,
+          point: layout.zones.find(zone => zone.id === objective.zone)!.center,
+          activePhase: objective.after ? stages!.findIndex(stage => stage.id === objective.after) + 1 : 0 };
+      }) : undefined;
       if (scope === "full" && !spec.portLandscape) {
         const triggers = new TriggerWorkspace(copy, undefined, browse.data, providers.casc);
         const gui = await triggers.planBatch([
           ...(templeAssault
             ? templeAssaultTriggers(templeAssault)
             : stages
-            ? stageTriggers(roster[0], stages, !!hasCampaignStages(spec))
+            ? stageTriggers(roster[0], stages, !!hasCampaignStages(spec), sideObjectives)
             : spec.districtDrainage && regionalHeadquarters
               ? freightDispatchMission(regionalHeadquarters,interceptionAccess(layout,spec.starts[0]),surface.signalTerraces)
             : regionalHeadquarters && goal
@@ -1789,6 +1797,7 @@ export class WorldWorkspace {
         paintedTextures: baseYards.length || routeYard ? [...new Set(surface.textureBanks.flatMap(bank =>
           bank.layers.filter(layer => layer.maskWeight > 0).map(layer => layer.id)))].sort() : surface.paintedTextures,
         ...(stages ? { missionStages: stages } : {}),
+        ...(sideObjectives ? { sideObjectives } : {}),
         geometrySha256: geometrySha(surface.files),
         ...(layout.railways?.some(rail => rail.interception) ? {interceptions:interceptionAccess(layout,spec.starts[0])} : {}),
         ...(layout.interchanges ? { railInterchanges: layout.interchanges,

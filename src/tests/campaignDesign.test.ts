@@ -77,6 +77,47 @@ test("escort binds a distinct participant and the ordered bends of the resolved 
     i === 0 ? {...s, clearGroup: undefined, escortGroup: "Rig"} : s)}), /ESCORT_DEPARTURE/);
 });
 
+test("a rescue branch gives a neutral squad without adding a required scenario stage", () => {
+  const design = campaignDesign.parse({
+    ...original,
+    sites: [...original.sites, {
+      id: "Shelter", title: "Shelter", at: [16, 81], biome: "engineered",
+      purpose: "Shelter for the reserve team", trace: "A lamp marks the door",
+      groups: [{id: "Team", owner: 0, role: "reserve", at: [2, 1], radius: 3,
+        purpose: "Two stranded marines", members: [{catalogId: "Marine", count: 2, radius: .5}]}],
+    }],
+    sideObjectives: [{ id: "Rescue", after: "OpenIntake", site: "Shelter", title: "Rescue the team",
+      description: "Reach the shelter after the yard is clear", rescueGroup: "Team", reward: "Recruit two marines" }],
+  });
+  const spec = resolveWorldSpec(compileCampaignDesign(design, 49073));
+  assert.deepEqual(spec.stages?.map(stage => stage.id), original.beats.map(beat => beat.id));
+  assert.deepEqual(spec.architecture?.journeys.find(j => j.id === "Side1")?.via, ["Intake", "Shelter"]);
+  assert.equal(spec.architecture?.scenes?.at(-1)?.role, "reward");
+  assert.ok(!spec.architecture?.actorJourney?.events.includes("B1"));
+  const layout = planWorld(spec);
+  assert.ok(layout.routes.some(route => route.from === "Intake" && route.to === "Shelter"));
+  const concept = architectureStoryLayers(spec, layout, structureLayout(spec, layout)).firstLook;
+  assert.equal(concept?.stops.find(stop => stop.title === "Shelter")?.kind, "bonus");
+  assert.equal(concept?.routes.filter(route => route.kind === "service").length, 1);
+  assert.throws(() => resolveWorldSpec({...spec, sideObjectives: spec.sideObjectives?.map(side =>
+    ({...side, after: original.beats.at(-1)?.id}))}), /SIDE_OBJECTIVE_ACTIVATION/);
+  assert.throws(() => resolveWorldSpec({...spec, sideObjectives: spec.sideObjectives?.map(side =>
+    ({...side, rescueGroup:"Foreman"}))}), /REQUIRES_NEUTRAL_SQUAD_AT_SITE/);
+
+  const phase = {title:"Advance", point:{x:40,y:40}, radius:4, seconds:1};
+  const gui = stageTriggers(91, [phase, phase], false, [
+    { title:"Rescue", description:"Recruit the team", point:{x:16,y:81}, radius:4, activePhase:1, squad:[21, 22] },
+  ]);
+  assert.doesNotMatch(JSON.stringify(gui[0].calls), /Recruit the team/);
+  const tick = JSON.stringify(gui[1]);
+  assert.match(tick, /Recruit the team/);
+  assert.match(tick, /secondary/);
+  assert.match(tick, /WorldSideResolved1/);
+  assert.match(tick, /Failed/);
+  assert.equal((tick.match(/UnitSetOwner/g) ?? []).length, 2);
+  assert.equal((tick.match(/GameOver/g) ?? []).length, 1);
+});
+
 test("a support site can be marked on the operation map without becoming an assault or a mandatory objective", () => {
   const design = campaignDesign.parse({
     ...original,

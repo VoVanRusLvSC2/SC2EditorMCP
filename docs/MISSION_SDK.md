@@ -40,6 +40,15 @@ at the departure site. A later escort beat can pick it up at its previous
 destination. Losing the machine before its final delivery ends the mission.
 Reaching the destination with the lead alone does not deliver the machine.
 
+Use `sideObjectives` for optional rescues. Give the objective an `id`, a
+`site`, a `title`, a `description`, a `reward` shown in the plans, and the
+site's neutral mobile `rescueGroup` with role `reserve`. To announce it after a
+main stage, set `after` to that beat's ID. Otherwise the objective is active
+from map start. An optional `through` array sets the infantry approach and the
+terrain check verifies access. When the lead reaches the objective radius,
+survivors join player one exactly once. Loss of the whole squad fails that
+objective. The main mission can advance and end independently.
+
 Pass the same `referenceSurvey` to `world.plan_campaign` to compare a design
 before its first build. With `views:false` the planner compares measurements
 without rendering sheets. After building, call `world.study_campaign` with

@@ -137,14 +137,15 @@ export const missionArchitectureSchema = z.object({
     approach: z.array(key).min(1).max(3),
     advance: key,
     service: z.tuple([key, key]).optional(),
+    sideRoutes: z.array(z.tuple([key, key])).max(3).optional(),
     serviceNote: z.string().trim().min(1).max(130).optional(),
     stops: z.array(z.object({
       site: key,
       footprint: key.optional(),
       scaleTarget: baseScaleTarget.optional(),
-      kind: z.enum(["approach", "base", "assault", "exit"]),
+      kind: z.enum(["approach", "base", "assault", "exit", "bonus"]),
       title: z.string().trim().min(1).max(48),
-    }).strict()).min(2).max(10),
+    }).strict()).min(2).max(13),
   }).strict().optional(),
   variation: z.object({ fixed: z.array(text).min(1).max(12), variable: z.array(text).max(12) }).strict(),
 }).strict();
@@ -336,7 +337,8 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
     }
     if (!unique(brief.firstLook.stops.map(stop => stop.site)))
       throw Error("WORLD_ARCHITECTURE_DUPLICATE_OVERVIEW_STOP");
-    if (brief.firstLook.service && !routeById.has(routeKey(...brief.firstLook.service)))
+    if ([...(brief.firstLook.sideRoutes ?? []), ...(brief.firstLook.service ? [brief.firstLook.service] : [])]
+      .some(pair => !routeById.has(routeKey(...pair))))
       throw Error("WORLD_ARCHITECTURE_UNKNOWN_OVERVIEW_SERVICE_ROUTE");
   }
   return { version: 1 as const, seed: spec.seed, goal: brief.goal, phases: brief.phases, starts: spec.starts,

@@ -68,6 +68,17 @@ export const missionStageSchema = z
     escortGroup: id.optional(),
   })
   .strict();
+
+export const missionSideObjectiveSchema = z.object({
+  id,
+  zone: id,
+  after: id.optional(),
+  title: z.string().trim().min(1).max(64),
+  description: z.string().trim().min(1).max(170),
+  radius: z.number().min(1).max(12).default(4),
+  rescueGroup: id,
+}).strict();
+export type MissionSideObjective = z.output<typeof missionSideObjectiveSchema>;
 export interface MissionPluginContext {
   seed: number;
   width: number;

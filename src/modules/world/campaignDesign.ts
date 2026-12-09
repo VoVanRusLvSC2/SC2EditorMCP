@@ -6,6 +6,7 @@ import { routeKey, missionArchitectureSchema } from "./missionArchitecture.js";
 import { sectors } from "./sectors.js";
 import { measuredFacing } from "./facings.js";
 import { roadFlank, roadFlankContour } from "./roadRelief.js";
+import { missionSideObjectiveSchema } from "../../mission-sdk.js";
 
 const phrase = z.string().trim().min(1).max(170);
 const title = z.string().trim().min(1).max(48);
@@ -127,6 +128,11 @@ export const campaignDesign = z
     lead: worldId.optional(),
     sites: z.array(site).min(2).max(16),
     beats: z.array(beat).min(1).max(9),
+    sideObjectives: z.array(missionSideObjectiveSchema.omit({zone: true}).extend({
+      site: worldId,
+      through: z.array(worldId).max(4).default([]),
+      reward: phrase,
+    })).max(3).default([]),
     roads: z.array(link).max(48).default([]),
     profiles: z.array(movement).min(1).max(3).default(["infantry"]),
     bounds: worldSpec.shape.playableBounds,
@@ -282,6 +288,20 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
     }
     return stops;
   });
+  const sideLegs = design.sideObjectives.map(objective => {
+    const activation = objective.after && design.beats.find(b => b.id === objective.after);
+    if (objective.after && (!activation || activation === design.beats.at(-1)))
+      throw Error("CAMPAIGN_SIDE_OBJECTIVE_ACTIVATION: " + objective.id);
+    const stops = [activation ? activation.site : design.start, ...objective.through, objective.site];
+    if (new Set(stops).size !== stops.length)
+      throw Error("CAMPAIGN_SIDE_OBJECTIVE_LOOP: " + objective.id);
+    for (let i = 1; i < stops.length; i++) {
+      const from = stops[i - 1], to = stops[i];
+      if (!roads.has(routeKey(from, to))) addRoad({ from, to, kind: "road", role: "reward", risk: 0,
+        why: objective.title, reward: objective.reward });
+    }
+    return stops;
+  });
   for (const r of roads.values()) arrival(r.from, r.to);
   if (march.length < 2 || march.at(-1) === design.start)
     throw Error("CAMPAIGN_NEEDS_DISTINCT_FINAL_SITE");
@@ -316,6 +336,7 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       y: Math.round(100 * (at.y - forward.x * u + forward.y * v)) / 100,
     });
     const stage = design.beats.find((b) => b.site === s.id);
+    const secondary = design.sideObjectives.find(objective => objective.site === s.id);
     const y = s.yard;
     const localApproach = local([
       0,
@@ -324,11 +345,11 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
     sites[s.id] = {
       title: s.title,
       purpose: s.purpose,
-      action: stage?.title ?? s.purpose,
-      ...(stage && {
+      action: stage?.title ?? secondary?.title ?? s.purpose,
+      ...((stage || secondary) && {
         actionArea: {
           ...at,
-          radius: Math.max(...design.beats.filter((b) => b.site === s.id).map((b) => b.radius)),
+          radius: Math.max(...[...design.beats, ...design.sideObjectives].filter(b => b.site === s.id).map(b => b.radius)),
         },
       }),
       view: {
@@ -524,13 +545,26 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       design.start,
       ...design.beats.map((b) => b.site),
       ...design.sites.filter((s) => s.operationRole).map((s) => s.id),
+      ...design.sideObjectives.map(objective => objective.site),
     ]),
   ];
   const architecture: Architecture = {
     goal: design.goal,
     sites,
-    scenes,
-    journeys,
+    scenes: [...scenes, ...design.sideObjectives.map((objective, i) => ({
+      id: "B" + (i + 1),
+      phase: objective.after ?? design.beats[0].id,
+      site: objective.site,
+      title: objective.title,
+      role: "reward" as const,
+      presentation: "once" as const,
+      condition: objective.description,
+      effect: objective.reward,
+    }))],
+    journeys: [...journeys, ...sideLegs.map((stops, i) => ({
+      ...journey("Side" + (i + 1), design.sideObjectives[i].title, stops),
+      profiles: ["infantry" as const],
+    }))],
     ...(scenes.length > 1 && {
       actorJourney: {
         journey: "Operation",
@@ -554,12 +588,16 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
     firstLook: {
       approach: [rest.length > 1 ? "Arrival" : "Operation"],
       advance: rest.length > 1 ? "Advance" : "Operation",
+      ...(sideLegs.length ? {
+        sideRoutes: sideLegs.map(stops => [stops.at(-2)!, stops.at(-1)!] as [string, string]),
+      } : {}),
       stops: orderedStops.map((id, i) => ({
         site: id,
         title: sites[id].title!,
         kind:
           sitesById.get(id)?.operationRole ??
-          (i === 0 ? "approach" : id === march.at(-1) ? "exit" : "assault"),
+          (i === 0 ? "approach" : id === march.at(-1) ? "exit" :
+            design.beats.some(beat => beat.site === id) ? "assault" : "bonus"),
         ...(courts.some((c) => c.id === id) && { footprint: id }),
       })),
     },
@@ -593,6 +631,9 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
     starts: [design.start],
     objective: march.at(-1),
     missionLead: design.lead,
+    ...(design.sideObjectives.length ? {sideObjectives: design.sideObjectives.map(
+      ({site, id, after, title, description, radius, rescueGroup}) =>
+        ({zone: site, id, after, title, description, radius, rescueGroup}))} : {}),
     playableBounds: bounds,
     dependencies: design.dependencies,
     siteContours: contours.length ? contours : undefined,

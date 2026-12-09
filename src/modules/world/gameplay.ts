@@ -59,8 +59,17 @@ type StageBinding = {
   conditions?: GuiCall[];
   onComplete?: GuiCall[];
 };
+type SideObjectiveBinding = {
+  title: string;
+  description: string;
+  point: Point2;
+  radius: number;
+  activePhase: number;
+  squad: number[];
+};
 
-export function stageTriggers(id: number, stages: StageBinding[], guide = false): GuiRequest[] {
+export function stageTriggers(id: number, stages: StageBinding[], guide = false,
+  sideObjectives: SideObjectiveBinding[] = []): GuiRequest[] {
   if (!id || !stages.length) throw Error("WORLD_GAMEPLAY_BINDINGS");
   const phase = "WorldStageIndex",
     elapsed = "WorldStageTime",
@@ -96,6 +105,43 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
   const hostile = (from: number, to: number) => action("PlayerSetAlliance", {
     inSourcePlayer: int(from), inTargetPlayer: int(to), inAllianceId: preset("Passive"), ally: preset("Off"),
   });
+  const bonuses = sideObjectives.map((side, i) => ({
+    ...side, objective: "WorldSideObjective" + (i + 1), resolved: "WorldSideResolved" + (i + 1),
+  }));
+  const announce = (index: number) => bonuses.filter(side => side.activePhase === index).flatMap(side => [
+    action("ObjectiveCreate", {
+      name: title(side.title), description: title(side.description),
+      state: preset("Active"), primary: preset("secondary"),
+    }),
+    assign(side.objective, call("ObjectiveLastCreated", {})),
+    mark(side.point),
+  ]);
+  const when = (conditions: GuiCall[], actions: GuiCall[]): GuiCall => ({
+    kind: "Action", function: "IfThenElse", args: {}, children: [
+      ...conditions.map(call => ({ role: "if", call })),
+      ...actions.map(call => ({ role: "then", call })),
+    ],
+  });
+  const bonusSteps = bonuses.map(side => {
+    const resolve = (state: string) => [
+      assign(side.resolved, bool(true)),
+      action("ObjectiveSetState", { objective: variable(side.objective), state: preset(state) }),
+    ];
+    const unresolved = comparison(variable(side.resolved), "eq", bool(false));
+    const casualties = side.squad.map(objectId =>
+      comparison(call("UnitIsAlive", { u: { kind: "unit", objectId } }), "eq", bool(false)));
+    return when([
+      comparison(variable(phase), "gt", int(side.activePhase - 1)),
+      comparison(variable(phase), "lt", int(stages.length)),
+      unresolved,
+    ], [
+      when(casualties, resolve("Failed")),
+      when([unresolved, comparison(distanceTo(id, side.point), "lt", fixed(side.radius))], [
+        ...side.squad.map(objectId => transferSurvivor(1, objectId)),
+        ...resolve("Completed"),
+      ]),
+    ]);
+  });
   const enemies = new Set(stages.flatMap(stage => stage.hostileOwner ? [stage.hostileOwner] : []));
   const requests: GuiRequest[] = [
     {
@@ -105,6 +151,10 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
         { name: elapsed, type: "int", initial: int(0) },
         { name: objective, type: "objective" },
         ...(protectedUntil.size ? [{ name: waypoint, type: "int" as const, initial: int(0) }] : []),
+        ...bonuses.flatMap(side => [
+          { name: side.objective, type: "objective" as const },
+          { name: side.resolved, type: "bool" as const, initial: bool(false) },
+        ]),
       ],
       calls: [
         event("TriggerAddEventMapInit"),
@@ -120,6 +170,7 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
         }),
         assign(objective, call("ObjectiveLastCreated", {})),
         ...beginEscort(stages[0]),
+        ...announce(0),
       ],
     },
   ];
@@ -173,6 +224,7 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
               { role: "then", call: assign(elapsed, int(0)) },
               ...(stage.onComplete ?? []).map((call) => ({ role: "then", call })),
               ...beginEscort(stages[index + 1]).map(call => ({ role: "then", call })),
+              ...announce(index + 1).map(call => ({ role: "then", call })),
               ...(guide ? [{ role: "then", call: stages[index + 1] ? mark(stages[index + 1].point) :
                 action("ObjectiveSetState", { objective: variable(objective), state: preset("Completed") }) }] : []),
               { role: "then", call: advance },
@@ -194,7 +246,7 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
     };
   });
   requests.push(
-    { create: { identifier: "WorldStageTick" }, calls: [tick, ...steps.reverse()] },
+    { create: { identifier: "WorldStageTick" }, calls: [tick, ...bonusSteps, ...steps.reverse()] },
     {
       create: { identifier: "WorldStageDefeat" },
       calls: [

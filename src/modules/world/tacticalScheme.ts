@@ -59,11 +59,11 @@ const surveySchema = z.object({
     }).strict()).min(1).max(8),
     serviceNote: z.string().max(130).optional(),
     stops: z.array(z.object({
-      at: point, kind: z.enum(["approach", "base", "assault", "exit"]),
+      at: point, kind: z.enum(["approach", "base", "assault", "exit", "bonus"]),
       title: z.string().max(48),
       outline: z.array(point).min(3).max(32).optional(),
       outlineEvidence: z.enum(["photo", "plan"]).optional(),
-    }).strict()).min(2).max(10),
+    }).strict()).min(2).max(13),
   }).strict().optional(),
   walls: z.array(trace).max(512).optional(),
   ramps: z.array(z.tuple([point, point])).max(96).optional(),
