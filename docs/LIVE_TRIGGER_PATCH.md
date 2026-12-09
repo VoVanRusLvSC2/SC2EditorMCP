@@ -108,6 +108,26 @@ clearing a leaf in the document tree. A reported caller yields `in_use` with
 its details. A confirmed removal retains `needs_validation` for references
 outside the original use list and for original compilation.
 
+Use `new_declaration path=/` to create a folder or declaration in the map's
+own Trigger tree. Subsequent lines address it by name without a leading slash.
+This works with an empty map tree. The following patch creates a map-local
+welcome trigger and groups its construction for Ctrl+Z and Ctrl+Y.
+
+```text
+live trigger.patch archive=Current.SC2Map windowId=123 path=MISSION/ConvoyReady groupHistory=true <<EDITS
+new_declaration path=/ kind=folder name=MISSION
+new_declaration path=MISSION kind=trigger name=ConvoyReady
+append_event event=builtin_default eventName="Map Initialization" useDefaults=true
+append_action action=builtin_default actionName="Text Message" useDefaults=true as=Message
+bind itemIndex=@Message parameterIndex=1 source=value literalType=Text stringValue="Convoy Control Online"
+EDITS
+```
+
+Omit the first line if `MISSION` already exists. The original picker loads
+the default recipients and message area. The patch can return `needs_validation`
+after all steps because default arguments and native compilation have separate
+validation. Confirm the new trigger before requesting File > Save.
+
 For a local, parameter, preset value or record field, use `member_delete` with
 the owner's path, native kind and exact member name. The patch supplies the
 fresh root and member fingerprints. `live.trigger.usage` can read that same

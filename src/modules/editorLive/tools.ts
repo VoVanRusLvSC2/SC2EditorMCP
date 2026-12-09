@@ -375,7 +375,7 @@ export function registerEditorLiveTools(
     "live.trigger.new_declaration",
     {
       description:
-        "Create and name a native GUI variable, function, trigger, folder, event_definition, condition_definition, action_definition, preset_type or record in an existing folder/library. path identifies that parent and expectedTreeHash comes from live.trigger.tree. Verifies one new sibling and preserves other nodes. Folders return applied; declarations with native default types/bodies return needs_parameters. Configure the new declaration with appropriate native controls. No Custom Script, Save, copy or reopen.",
+        "Create and name a native GUI variable, function, trigger, folder, event_definition, condition_definition, action_definition, preset_type or record. Use path=/ for the current map's top level or the exact path to a parent folder/library. expectedTreeHash comes from live.trigger.tree. Verifies one new sibling and preserves other nodes. Folders return applied; declarations with native default types/bodies return needs_parameters. Configure the declaration with the corresponding native tools or use live.trigger.patch to batch creation and configuration. No Custom Script, Save, copy or reopen.",
       inputSchema: triggerNewDeclarationSchema,
     },
     async (a) => result(await live.triggers.newDeclaration(a)),

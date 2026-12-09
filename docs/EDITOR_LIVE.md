@@ -615,7 +615,8 @@ stop a compact batch before subsequent edits or Save: compatible references,
 defaults and compilation need review. The native field and other main-tree
 declarations are checked; full reference-graph preservation is not claimed.
 
-`live.trigger.new_declaration` accepts an existing folder/library `path`,
+`live.trigger.new_declaration` accepts an existing folder/library `path` or
+`path=/` to add an item directly to the current map's Trigger tree,
 `kind=variable|function|action_definition`, a `name` and a fresh `expectedTreeHash`.
 It invokes original New, commits the new inline name once and verifies a single
 new sibling. `kind=trigger` creates an ordinary trigger in the same way. Native

@@ -106,7 +106,8 @@ function fixture(
           controls,
         };
       if (args.field === "create") {
-        rows.push(row("4", "1", 1, args.token + " = 0 <Integer>"));
+        rows.push(row("4", args.unit, args.unit === "0" ? 0 : 1,
+          args.value === "variable" ? args.token + " = 0 <Integer>" : args.token));
         if (options.dirtyLibrary) rows[0] = { ...rows[0], text: rows[0].text + "*" };
         revision++;
         if (options.lost) throw Error("lost acknowledgement");
@@ -152,6 +153,18 @@ function fixture(
   };
   return { c, calls, controls: () => controls, rows: () => rows };
 }
+test("native creation at map root uses no folder selection and verifies a top-level row", async () => {
+  const f = fixture();
+  const input = { ...target, path: "/", kind: "folder" as const, expectedTreeHash: "10" };
+  await assert.rejects(newDeclaration(f.c, { ...input, name: "MAIN" }), /NAME_EXISTS/);
+  assert.equal(f.calls.some(({ op }) => op === 69), false);
+  const receipt = await newDeclaration(f.c, { ...input, name: "OBJECTIVES" });
+  assert.equal(receipt.status, "applied");
+  assert.ok("path" in receipt);
+  assert.equal(receipt.path, "OBJECTIVES");
+  assert.deepEqual(f.rows().at(-1), row("4", "0", 0, "OBJECTIVES"));
+  assert.equal(f.calls.some(({ op }) => op === 55), false);
+});
 test("already-current Real and Boolean initializers leave native history alone", async () => {
   for (const [type, text, value] of [["Real", "0.0", 0], ["Boolean", "False", false]] as const) {
     const f = fixture({ initializer: { type, text } });
