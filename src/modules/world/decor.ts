@@ -51,6 +51,7 @@ import type { FitCourtDecor } from "./operationalCourts.js";
 import { dominantMaterial, placeLinkedDecor } from "./linkedDecor.js";
 import { marsaraDensityCandidates, marsaraDressing, marsaraRouteClearance, type MarsaraArtInput, type MarsaraProp } from "./marsaraArt.js";
 import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
+import { cliffEdgeStations } from "./roadRelief.js";
 
 function modelVariationIndices(files: readonly string[]) {
   return [...new Set(files.map(file => Number(file.match(/_(\d+)\.m3$/i)?.[1])).filter(Number.isFinite))]
@@ -86,6 +87,10 @@ export async function worldDecor(
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
+  const dressedEdges = structures.contours.filter(contour => contour.dressing);
+  const dressedCuts = dressedEdges.filter(contour => contour.cliffLevel === 0);
+  const inDressedCut = (p: { x: number; y: number }, radius: number) =>
+    dressedCuts.some(contour => areaDistance(contour.area, p) > -radius);
   const tarsonisClearings = spec.railInterchanges ? tarsonisOpenCrossings(plan) : [];
   const workYards = plannedWorkYards(plan);
   const freightBlocks = plan.freightArchitecture?.blocks ?? [];
@@ -222,6 +227,8 @@ export async function worldDecor(
         : Math.max(jungle || agria || woodland ? .48 : shorelineDetail ? .43 : .52,
           prop.scale * Math.hypot(width, depth) * (junctionGrove ? .10 : islandRock ? .31 : plantingFootprint));
       const { x, y } = prop;
+      const cliffEquipment = prop.role === "cliff-edge-equipment";
+      if (inDressedCut(prop, radius)) continue;
       if (!respectsScene(model.actor.id, prop)) continue;
       if (!site && reservedYardClearance(prop) < radius + .5) continue;
       if (prop.role !== "agria-crop" && inFarmPlot(x, y, radius)) continue;
@@ -286,7 +293,7 @@ export async function worldDecor(
           return false;
         const sample = surface.heights.sample(p);
         return Math.abs(sample.height - ground.height) > (orientedFootprint ? 1.15 : rootedTree ? .8 : ruin ? .82 : shorelineDetail ? .72 : .62) ||
-          rootedTree && (sample.mask & 255) !== (ground.mask & 255);
+          (rootedTree || cliffEquipment) && (sample.mask & 255) !== (ground.mask & 255);
       })) continue;
       if (fitCourtDecor?.([{ x, y, radius }]) === false) {
         sitingRejection = "operational court clearance";
@@ -310,6 +317,20 @@ export async function worldDecor(
       placed++;
     }
   };
+  const cliffDressing = [];
+  for (const contour of dressedEdges) {
+    const stations = cliffEdgeStations(contour.dressing!);
+    const start = placements.length;
+    for (const station of stations) {
+      await appendLandscape(station.filter(point => {
+        const tier = surface.heights.sample(point).mask & 255;
+        return contour.cliffLevel === 0 ? tier > 0 : tier === contour.cliffLevel;
+      }), 1);
+    }
+    cliffDressing.push({ id: contour.id, stations: stations.length, placed: placements.slice(start).map(prop => ({
+      actor: prop.catalogId, x: prop.position.x, y: prop.position.y,
+    })) });
+  }
   const builtPortFloors: { role: string; landmarks: number; landmarkActors: string[]; props: number }[] = [];
   const portFloors = portDressing(spec, plan).sort((a, b) => b.floor.level - a.floor.level);
   for (const { role, groups, machinery } of portFloors) {
@@ -1280,6 +1301,7 @@ export async function worldDecor(
           structures.facility.passages.some(
             (pass) => facilityPassageDistance(pass, { x, y }) < radius + 0.5,
           ) ||
+          inDressedCut(point, radius) ||
           railBlocks({ x, y }, radius) || plan.routes.some((r) => routeEdgeDistance({ x, y }, r) < radius + 1) ||
           used.some((p) => Math.hypot(x - p.x, y - p.y) < p.radius + radius)
         )
@@ -1310,6 +1332,7 @@ export async function worldDecor(
           const reflected = { x: spec.width - x, y: spec.height - y };
           if (
             Math.hypot(x - reflected.x, y - reflected.y) < 2 * radius ||
+            inDressedCut(reflected, radius) ||
             riverDepth(reflected.x, reflected.y, structures) > 0.1
           )
             continue;
@@ -1712,6 +1735,7 @@ export async function worldDecor(
     redstoneWaysideDecor, roadsideDecor, woodlandDecor,
     landscapeVariants, builtPortFloors, builtPortApproaches, builtPortFrontages, builtPortDistricts, builtPortFinishing,
     decorGroups: linked.groups,
+    cliffDressing,
     tarsonisRuins,
     tarsonisSites,
     railScenes, tarsonisQuarters, builtWorkYards, builtFreightBlocks,

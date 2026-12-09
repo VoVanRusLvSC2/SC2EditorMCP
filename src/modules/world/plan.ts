@@ -51,6 +51,12 @@ const mapPoint = z
     y: z.number().int().min(4).max(252),
   })
   .strict();
+export const cliffEdgePattern = z.object({
+  actors: z.array(id).min(1).max(8),
+  spacing: z.number().min(3).max(16),
+  inset: z.number().min(1.5).max(9),
+  scale: z.number().min(0.35).max(1.5).default(1),
+}).strict();
 const decorGroup = z.object({
   id,
   placement: z.discriminatedUnion("kind", [
@@ -282,6 +288,11 @@ export const worldSpec = z
       points: z.array(mapPoint).min(3).max(32),
       cliffLevel: z.union([z.literal(0), z.literal(2), z.literal(3)]).optional(),
       cliff: id.optional(),
+      dressing: z.object({
+        edge: z.array(mapPoint).min(2).max(12),
+        upperSide: z.enum(["left", "right"]),
+        pattern: cliffEdgePattern,
+      }).strict().optional(),
       terrace: id.optional(),
       joins: z.array(id).max(4).optional(),
       material: id,
@@ -289,7 +300,8 @@ export const worldSpec = z
       strength: z.number().gt(0).max(1).optional(),
       grade: z.object({ offset: z.number().min(-2).max(3), feather: z.number().min(2).max(12) }).strict().optional(),
     }).strict().refine(contour => !contour.cliff || contour.cliffLevel !== undefined,
-      "A cliff type requires a tier").refine(contour => !contour.terrace || contour.cliffLevel === 3 && !contour.grade,
+      "A cliff type requires a tier").refine(contour => !contour.dressing || contour.cliffLevel !== undefined,
+      "Edge dressing requires a cliff tier").refine(contour => !contour.terrace || contour.cliffLevel === 3 && !contour.grade,
       "A terrace rim requires tier 3 and cannot carry a separate grade")).min(1).max(80).optional(),
     valhallaFloorObjects: valhallaFloorObjectsSchema.optional(),
     reliefDressing: z.object({

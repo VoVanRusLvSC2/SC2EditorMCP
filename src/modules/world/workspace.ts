@@ -3,6 +3,7 @@ import { parseTacticalSurvey, renderTacticalScheme, renderTacticalSurvey, type A
 import { readCampaignSurvey, studyCampaign } from "./campaignProfile.js";
 import { planEquipment } from "./equipmentPlan.js";
 import { escortWaypoints } from "./stages.js";
+import { cliffEdgeStations } from "./roadRelief.js";
 import { facilitySides, partitionSpans } from "./facility.js";
 import { architecturePlacements, architectureStoryLayers, architectureTerrainObjects, compiledArchitectureSurvey, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
 import { placeArchitectureForces } from "./architectureForces.js";
@@ -173,7 +174,11 @@ export class WorldWorkspace {
     const reference = referenceSurvey ? await readCampaignSurvey(this.workspace, referenceSurvey) : undefined;
     const started = performance.now();
     let surface: CompiledWorldSurface | undefined;
-    const result = await this.plan(compileCampaignDesign(design, seed), undefined, undefined,
+    const specification = compileCampaignDesign(design, seed);
+    const cliffDressing = (specification.siteContours ?? []).flatMap(contour => contour.dressing
+      ? [{ id: contour.id, stations: cliffEdgeStations(contour.dressing).map(([{actor, x, y}]) =>
+          ({ actor, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 })) }] : []);
+    const result = await this.plan(specification, undefined, undefined,
       views || reference ? compiled => { surface = compiled; } : undefined);
     const plannedMs = Math.round(performance.now()-started);
     const artifact = this.key(path.join(this.root(), result.planId, "plan.json"));
@@ -183,6 +188,7 @@ export class WorldWorkspace {
     const benchmark = reference && prepared ? studyCampaign(reference, parseTacticalSurvey(prepared.source)) : undefined;
     return { planId:result.planId, name:design.name, seed, stages:design.beats.length,
       phase:"planned", artifact, plannedMs, ...(benchmark && {benchmark}),
+      ...(cliffDressing.length ? {cliffDressing} : {}),
       ...(result.campaignPreflight && {preflight:result.campaignPreflight}),
       ...(sketch && {geometrySha256:sketch.geometrySha256, renderMs,
         levels:{concept:sketch.conceptPreview, districts:[sketch.layoutPreview,sketch.districtMaterials,sketch.districtForces],
@@ -1930,6 +1936,7 @@ export class WorldWorkspace {
           doodads: objects.list().filter(row => row.kind === "ObjectDoodad").length }),
         ...(decoration.markings.length ? { markings: decoration.markings } : {}),
         ...(decoration.decorGroups.length ? { decorGroups: decoration.decorGroups } : {}),
+        ...(decoration.cliffDressing.length ? { cliffDressing: decoration.cliffDressing } : {}),
         ...(resources.coverage
           ? {
               decorCoverage: {

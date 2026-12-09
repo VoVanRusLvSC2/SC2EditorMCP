@@ -73,6 +73,13 @@ direction through its bends and compile into editable native cliff contours.
 {"id":"HaulCut","purpose":"Excavation beside the lower hauling road","form":"cut","side":"right","span":[0.26,0.70],"setback":5,"depth":7,"material":"Valhalla1"}
 ```
 
+Add `dressing` to a flank to specify an equipment rhythm on its upper bank.
+For example, use `{"actors":["SpacePlatformBarrier","Floodlight"],"spacing":4,"inset":2.1}`.
+The planner shows the nominal station coordinates. The builder measures the
+models and fits them locally against road clearance, existing footprints and
+the baked cliff tier. The build returns the placements it could fit. Automatic
+background dressing leaves the floor of a cut with this pattern clear.
+
 For connected machinery, use a site's `decor` group with `formation:"run"`.
 The first piece keeps its pivot at the group anchor. Pieces follow in list
 order along the heading. The generator aligns the sides and spaces the facing
