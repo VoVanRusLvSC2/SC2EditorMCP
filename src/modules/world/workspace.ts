@@ -2,6 +2,7 @@ import { renderReferenceScheme, type ReferenceSchemeInput } from "./referenceSch
 import { parseTacticalSurvey, renderTacticalScheme, renderTacticalSurvey, type ArchitectureBrief, type TacticalSchemeInput, type TacticalStyle } from "./tacticalScheme.js";
 import { readCampaignSurvey, studyCampaign } from "./campaignProfile.js";
 import { planEquipment } from "./equipmentPlan.js";
+import { escortWaypoints } from "./stages.js";
 import { facilitySides, partitionSpans } from "./facility.js";
 import { architecturePlacements, architectureStoryLayers, architectureTerrainObjects, compiledArchitectureSurvey, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
 import { placeArchitectureForces } from "./architectureForces.js";
@@ -1593,11 +1594,18 @@ export class WorldWorkspace {
         const settingsPlan = await settings.plan({ operations });
         await settings.apply(settingsPlan.id, { dryRun: false, stage: false, backup: false });
       }
-      const stages = spec.stages?.map(stage => {
+      const stages = spec.stages?.map((stage, index, stages) => {
+        let escort;
+        if (scope === "full" && stage.escortGroup) {
+          const ids = placedGroups.get(stage.escortGroup);
+          if (ids?.length !== 1) throw Error("WORLD_ESCORT_NOT_PLACED: " + stage.escortGroup);
+          const from = index ? stages[index - 1].zone : spec.starts[0];
+          escort = { id: ids[0], points: escortWaypoints([from, ...(stage.via ?? []), stage.zone], layout.routes) };
+        }
         const ids = stage.clearGroup && scope === "full" ? placedGroups.get(stage.clearGroup) : undefined;
         if (scope === "full" && stage.clearGroup && !ids?.length)
           throw Error("WORLD_STAGE_GROUP_NOT_PLACED: " + stage.clearGroup);
-        return { ...spec.missionPack!.mechanics.find(m => m.id === stage.mechanic)!, ...stage,
+        return { ...spec.missionPack!.mechanics.find(m => m.id === stage.mechanic)!, ...stage, escort,
           point: layout.zones.find(z => z.id === stage.zone)!.center, ...(ids && { clearUnitIds: ids,
             hostileOwner:spec.architecture!.forceGroups!.find(group => group.id === stage.clearGroup)!.owner }) };
       });

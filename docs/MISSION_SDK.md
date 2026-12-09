@@ -32,6 +32,14 @@ Set a site's `operationRole` to `approach`, `base`, `assault` or `exit` when its
 map symbol needs an explicit role. A support base can be a side stop while the
 escort follows the main march.
 
+Use an escort beat to put that march into the playable mission. For example,
+`{"kind":"escort","group":"RecoveryRig"}` in the beat's `task` sends the
+named unit along the resolved road bends through each `through` site in order.
+Declare a separate `lead` and place the machine as one mobile player-one unit
+at the departure site. A later escort beat can pick it up at its previous
+destination. Losing the machine before its final delivery ends the mission.
+Reaching the destination with the lead alone does not deliver the machine.
+
 Pass the same `referenceSurvey` to `world.plan_campaign` to compare a design
 before its first build. With `views:false` the planner compares measurements
 without rendering sheets. After building, call `world.study_campaign` with

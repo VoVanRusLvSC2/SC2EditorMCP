@@ -413,7 +413,20 @@ function resolveDetailedSpec(input:unknown) {
         lead.members.length !== 1 || lead.members[0].count !== 1 || lead.members[0].stationary)
       throw Error("WORLD_MISSION_LEAD_REQUIRES_SINGLE_START_UNIT: " + spec.missionLead);
   }
+  const escortSites = new Map<string, string>();
+  let departure = spec.starts[0];
   for (const stage of spec.stages ?? []) {
+    if (stage.escortGroup) {
+      const group = spec.architecture?.forceGroups?.find(g => g.id === stage.escortGroup);
+      if (!group || !spec.missionLead || group.id === spec.missionLead || group.owner !== 1 ||
+          group.members.length !== 1 || group.members[0].count !== 1 || group.members[0].stationary)
+        throw Error("WORLD_ESCORT_REQUIRES_DISTINCT_SINGLE_MOBILE_GROUP: " + stage.id);
+      if (stage.clearGroup || (escortSites.get(group.id) ?? group.site) !== departure ||
+          (!stage.via?.length && stage.zone === departure))
+        throw Error("WORLD_ESCORT_DEPARTURE: " + stage.id + "/" + departure);
+      escortSites.set(group.id, stage.zone);
+    }
+    departure = stage.zone;
     if (!stage.clearGroup) continue;
     const group = spec.architecture?.forceGroups?.find(group => group.id === stage.clearGroup);
     if (!group || group.site !== stage.zone || group.owner <= 1)

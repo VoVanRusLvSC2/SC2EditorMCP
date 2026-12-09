@@ -65,6 +65,7 @@ export const missionStageSchema = z
     title: z.string().trim().min(1).max(120),
     via: z.array(id).max(24).optional(),
     clearGroup: id.optional(),
+    escortGroup: id.optional(),
   })
   .strict();
 export interface MissionPluginContext {

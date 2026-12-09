@@ -81,6 +81,7 @@ const task = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("reach") }).strict(),
   z.object({ kind: z.literal("hold"), seconds: z.number().int().min(2).max(600) }).strict(),
   z.object({ kind: z.literal("clear"), group: worldId }).strict(),
+  z.object({ kind: z.literal("escort"), group: worldId }).strict(),
 ]);
 const beat = z
   .object({
@@ -470,7 +471,11 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
         ? "Clear " + b.task.group + " and reach the site."
         : b.task.kind === "hold"
           ? "Hold the site for " + b.task.seconds + " consecutive game seconds."
-          : "Reach the site.",
+          : b.task.kind === "escort"
+            ? "Deliver " + b.task.group + " along " +
+              (legs[i].join(" → ").length <= 135 ? legs[i].join(" → ") : (legs[i].length - 1) + " road segments") +
+              ". Loss of the escort ends the mission."
+            : "Reach the site.",
     effect: b.outcome,
   }));
   const firstLeg = legs.find((leg) => leg[0] !== leg.at(-1))!;
@@ -603,6 +608,7 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       title: b.title,
       via: b.through,
       ...(b.task.kind === "clear" && { clearGroup: b.task.group }),
+      ...(b.task.kind === "escort" && { escortGroup: b.task.group }),
     })),
   };
 }

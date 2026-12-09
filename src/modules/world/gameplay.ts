@@ -55,6 +55,7 @@ type StageBinding = {
   radius: number;
   clearUnitIds?: number[];
   hostileOwner?: number;
+  escort?: { id: number; points: Point2[] };
   conditions?: GuiCall[];
   onComplete?: GuiCall[];
 };
@@ -68,6 +69,25 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
     action("SetVariable", { var: variable(name), val });
   const title = (value: string): GuiValue => ({ kind: "text", value });
   const tick = event("TriggerAddEventTimePeriodic", { dur: fixed(1), timeType: preset("game") });
+  const waypoint = "WorldEscortWaypoint";
+  const point = (p: Point2) => call("Point", { x: fixed(p.x), y: fixed(p.y) });
+  const distanceTo = (actor: number, p: Point2) => call("DistanceBetweenPoints", {
+    p1: call("UnitGetPosition", { u: { kind: "unit", objectId: actor } }), p2: point(p),
+  });
+  const move = (actor: number, p: Point2) => action("UnitIssueOrder", {
+    u: { kind: "unit", objectId: actor }, queue: preset("replace"),
+    ord: call("OrderTargetingPoint", { abilCmd: call("AbilityCommand", {
+      ability: { kind: "gamelink", domain: "Abil", id: "move" }, command: int(0),
+    }), p: point(p) }),
+  });
+  const beginEscort = (stage?: StageBinding) => stage?.escort
+    ? [assign(waypoint, int(0)), move(stage.escort.id, stage.escort.points[0])] : [];
+  const protectedUntil = new Map<number, number>();
+  stages.forEach((stage, index) => {
+    if (!stage.escort) return;
+    if (!stage.escort.points.length || stage.escort.id === id) throw Error("WORLD_ESCORT_BINDINGS");
+    protectedUntil.set(stage.escort.id, index + 1);
+  });
   const mark = (p: Point2) => action("MinimapPing", {
     players: call("PlayerGroupSingle", { p: int(1) }),
     pos: call("Point", { x: fixed(p.x), y: fixed(p.y) }), dur: fixed(10),
@@ -84,6 +104,7 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
         { name: phase, type: "int", initial: int(0) },
         { name: elapsed, type: "int", initial: int(0) },
         { name: objective, type: "objective" },
+        ...(protectedUntil.size ? [{ name: waypoint, type: "int" as const, initial: int(0) }] : []),
       ],
       calls: [
         event("TriggerAddEventMapInit"),
@@ -98,15 +119,22 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
           primary: preset("primary"),
         }),
         assign(objective, call("ObjectiveLastCreated", {})),
+        ...beginEscort(stages[0]),
       ],
     },
   ];
   // One timer per mission. Evaluate in reverse order so a tick can advance only once.
   const steps: GuiCall[] = stages.map((stage, index) => {
-    const distance = call("DistanceBetweenPoints", {
-      p1: call("UnitGetPosition", { u: { kind: "unit", objectId: id } }),
-      p2: call("Point", { x: fixed(stage.point.x), y: fixed(stage.point.y) }),
-    });
+    const escort = stage.escort;
+    const distance = distanceTo(escort?.id ?? id, stage.point);
+    const turns: GuiCall[] = escort ? escort.points.slice(0, -1).map((p, i): GuiCall => ({
+      kind: "Action", function: "IfThenElse", args: {}, children: [
+        { role: "if", call: comparison(variable(waypoint), "eq", int(i)) },
+        { role: "if", call: comparison(distanceTo(escort.id, p), "lt", fixed(2)) },
+        { role: "then", call: assign(waypoint, int(i + 1)) },
+        { role: "then", call: move(escort.id, escort.points[i + 1]) },
+      ],
+    })).reverse() : [];
     const advance = stages[index + 1]
       ? action("ObjectiveSetName", {
           objective: variable(objective),
@@ -119,6 +147,10 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
       args: {},
       children: [
         { role: "if", call: comparison(distance, "lt", fixed(stage.radius)) },
+        ...(escort ? [
+          { role: "if", call: comparison(variable(waypoint), "eq", int(escort.points.length - 1)) },
+          { role: "if", call: comparison(call("UnitIsAlive", { u: { kind: "unit", objectId: escort.id } }), "eq", bool(true)) },
+        ] : []),
         ...(stage.clearUnitIds ?? []).map(objectId => ({ role: "if", call:
           comparison(call("UnitIsAlive", { u: { kind: "unit", objectId } }), "eq", bool(false)) })),
         ...(stage.conditions ?? []).map((call) => ({ role: "if", call })),
@@ -140,6 +172,7 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
               { role: "then", call: assign(phase, int(index + 1)) },
               { role: "then", call: assign(elapsed, int(0)) },
               ...(stage.onComplete ?? []).map((call) => ({ role: "then", call })),
+              ...beginEscort(stages[index + 1]).map(call => ({ role: "then", call })),
               ...(guide ? [{ role: "then", call: stages[index + 1] ? mark(stages[index + 1].point) :
                 action("ObjectiveSetState", { objective: variable(objective), state: preset("Completed") }) }] : []),
               { role: "then", call: advance },
@@ -155,6 +188,7 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
       args: {},
       children: [
         { role: "if", call: comparison(variable(phase), "eq", int(index)) },
+        ...turns.map(call => ({ role: "then", call })),
         { role: "then", call: inside },
       ],
     };
@@ -171,6 +205,15 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false)
       ],
     },
   );
+  for (const [actor, until] of protectedUntil) requests.push({
+    create: { identifier: "WorldEscortDefeat" + actor },
+    calls: [
+      event("TriggerAddEventUnitDied", { u: { kind: "unit", objectId: actor } }),
+      comparison(variable(phase), "lt", int(until)),
+      assign(phase, int(stages.length)),
+      finish(1, false),
+    ],
+  });
   return requests;
 }
 

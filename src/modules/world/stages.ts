@@ -1,4 +1,21 @@
 import type { MissionPack, MissionStage } from "../../mission-sdk.js";
+import type { Point2 } from "../terrain/types.js";
+
+export function escortWaypoints(stops: string[], roads: { from: string; to: string; points: Point2[] }[]) {
+  const path: Point2[] = [];
+  for (let i = 1; i < stops.length; i++) {
+    const from = stops[i - 1], to = stops[i];
+    const road = roads.find(r => (r.from === from && r.to === to) || (r.from === to && r.to === from));
+    if (!road?.points.length) throw Error("WORLD_ESCORT_MISSING_ROAD: " + from + "/" + to);
+    const points = road.from === from ? road.points : [...road.points].reverse();
+    for (const p of points) {
+      const last = path.at(-1);
+      if (!last || p.x !== last.x || p.y !== last.y) path.push(p);
+    }
+  }
+  if (path.length < 2) throw Error("WORLD_ESCORT_EMPTY_ROUTE");
+  return path;
+}
 
 type Route = { from: string; to: string; width: number; trail?: { at: number; width: number }[] };
 export function bindMissionStages<R extends Route>(
@@ -27,8 +44,8 @@ export function bindMissionStages<R extends Route>(
         ...k, width: Math.max(k.width, rule.approachWidth),
       }));
     };
-    if (stage.via) {
-      const stops = [previous, ...stage.via, stage.zone];
+    if (stage.via || stage.escortGroup) {
+      const stops = [previous, ...(stage.via ?? []), stage.zone];
       for (let i = 1; i < stops.length; i++) {
         const from = stops[i - 1], to = stops[i];
         if (from === to && stops.length === 2) continue;

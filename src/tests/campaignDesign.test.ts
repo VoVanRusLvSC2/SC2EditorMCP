@@ -7,6 +7,7 @@ import { structureLayout } from "../modules/world/structures.js";
 import { resolveOperationalCourts } from "../modules/world/operationalCourts.js";
 import { areaDistance } from "../modules/terrain/geometry.js";
 import { stageTriggers } from "../modules/world/gameplay.js";
+import { escortWaypoints } from "../modules/world/stages.js";
 import { architectureStoryLayers } from "../modules/world/architectureSurface.js";
 
 const original = campaignDesign.parse(
@@ -17,6 +18,34 @@ const original = campaignDesign.parse(
     ),
   ),
 );
+
+test("escort binds a distinct participant and the ordered bends of the resolved road", () => {
+  const design = campaignDesign.parse({
+    ...original,
+    sites: original.sites.map(s => s.id !== "Intake" ? s : { ...s, groups: [...s.groups, {
+      id: "Rig", owner: 1, purpose: "Carry the spare transformer", role: "reserve",
+      at: [3, 3], radius: 3, members: [{catalogId: "SCV", count: 1, radius: 0.5}],
+    }] }),
+    beats: original.beats.map((b, i) => i === 1 ? {...b, task: {kind: "escort", group: "Rig"}} : b),
+  });
+  const spec = resolveWorldSpec(compileCampaignDesign(design, 49073));
+  assert.equal(spec.stages?.[1].escortGroup, "Rig");
+  const roads = planWorld(spec).routes;
+  const path = escortWaypoints(["Intake", "Gallery", "Busbar"], roads);
+  assert.deepEqual(escortWaypoints(["Busbar", "Gallery", "Intake"], roads), [...path].reverse());
+  assert.deepEqual(path.at(-1), { x: 82, y: 78 });
+  const stage = { title: "Deliver", seconds: 1, radius: 4, point: path.at(-1)! };
+  const gui = stageTriggers(91, [{...stage, escort: {id: 177, points: path}}, stage]);
+  const tick = JSON.stringify(gui[1]);
+  assert.match(tick, /WorldEscortWaypoint/);
+  assert.equal((tick.match(/UnitIssueOrder/g) ?? []).length, path.length - 1);
+  assert.deepEqual(gui.at(-1)?.calls[0].args.u, {kind: "unit", objectId: 177});
+  assert.deepEqual(gui.at(-1)?.calls[1].args.val2, {kind: "literal", type: "int", value: 1});
+  assert.throws(() => resolveWorldSpec({...spec, stages: spec.stages!.map((s, i) =>
+    i === 2 ? {...s, escortGroup: "Foreman"} : s)}), /DISTINCT_SINGLE_MOBILE_GROUP/);
+  assert.throws(() => resolveWorldSpec({...spec, stages: spec.stages!.map((s, i) =>
+    i === 0 ? {...s, clearGroup: undefined, escortGroup: "Rig"} : s)}), /ESCORT_DEPARTURE/);
+});
 
 test("a support site can be marked on the operation map without becoming an assault or a mandatory objective", () => {
   const design = campaignDesign.parse({
