@@ -49,14 +49,14 @@ const surveySchema = z.object({
     kind: z.enum(["surveyed", "design", "interpretation"]),
     points: trace,
   }).strict()).max(4).optional(),
-  designedScenes: z.array(plannedScene.omit({ at: true }).extend({ at: point }).strict()).max(12).optional(),
+  designedScenes: z.array(plannedScene.omit({ at: true }).extend({ at: point }).strict()).max(15).optional(),
   designedActorRoute: z.object({ title: z.string().max(64), points: trace }).strict().optional(),
   roadWidths: z.record(z.string(), z.number().positive().max(64)).optional(),
   firstLook: z.object({
     routes: z.array(z.object({
-      kind: z.enum(["approach", "advance", "service"]), points: trace,
+      kind: z.enum(["approach", "advance", "service", "attack"]), points: trace,
       uncertain: z.boolean().optional(),
-    }).strict()).min(1).max(8),
+    }).strict()).min(1).max(12),
     serviceNote: z.string().max(130).optional(),
     stops: z.array(z.object({
       at: point, kind: z.enum(["approach", "base", "assault", "exit", "bonus"]),

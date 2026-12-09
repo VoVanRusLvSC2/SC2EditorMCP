@@ -57,6 +57,19 @@ export function defineMissionPack(input: z.input<typeof missionPackSchema>): Mis
   return missionPackSchema.parse(input);
 }
 
+export const missionWaveSchema = z.object({
+  id,
+  title: z.string().trim().min(1).max(64),
+  from: id,
+  through: z.array(id).max(2).default([]),
+  afterSeconds: z.number().int().min(1).max(599),
+  owner: z.number().int().min(2).max(15).default(2),
+  profile: z.enum(["infantry", "vehicle"]).default("infantry"),
+  units: z.array(z.object({catalogId: id, count: z.number().int().min(1).max(8)}).strict()).min(1).max(4),
+}).strict().refine(wave => wave.units.reduce((total, unit) => total + unit.count, 0) <= 16,
+  "One attack wave can deploy up to sixteen units");
+export type MissionWave = z.output<typeof missionWaveSchema>;
+
 export const missionStageSchema = z
   .object({
     id,
@@ -66,6 +79,7 @@ export const missionStageSchema = z
     via: z.array(id).max(24).optional(),
     clearGroup: id.optional(),
     escortGroup: id.optional(),
+    waves: z.array(missionWaveSchema).min(1).max(3).optional(),
   })
   .strict();
 

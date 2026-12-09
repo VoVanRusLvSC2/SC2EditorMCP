@@ -427,8 +427,29 @@ function resolveDetailedSpec(input:unknown) {
       throw Error("WORLD_MISSION_LEAD_REQUIRES_SINGLE_START_UNIT: " + spec.missionLead);
   }
   const escortSites = new Map<string, string>();
+  const waveIds = new Set<string>();
   let departure = spec.starts[0];
   for (const stage of spec.stages ?? []) {
+    for (const wave of stage.waves ?? []) {
+      const mechanic = spec.missionPack?.mechanics.find(m => m.id === stage.mechanic);
+      if (!mechanic || wave.afterSeconds >= mechanic.seconds || stage.escortGroup || stage.clearGroup ||
+          spec.portLandscape || spec.templeAssault)
+        throw Error("WORLD_WAVE_REQUIRES_HOLD_WINDOW: " + wave.id);
+      if (waveIds.has(wave.id) || waveIds.size >= 3)
+        throw Error("WORLD_DUPLICATE_OR_EXCESS_WAVES: " + wave.id);
+      waveIds.add(wave.id);
+      const stops = [wave.from, ...wave.through, stage.zone];
+      if (new Set(stops).size !== stops.length)
+        throw Error("WORLD_WAVE_ROUTE_LOOP: " + wave.id);
+      let points = 1;
+      for (let i = 1; i < stops.length; i++) {
+        const from = stops[i - 1], to = stops[i];
+        const road = spec.connections.find(x => x.from === from && x.to === to || x.to === from && x.from === to);
+        if (!road) throw Error("WORLD_WAVE_MISSING_ROAD: " + wave.id + "/" + from + "/" + to);
+        points += 1 + (road.waypoints?.length ?? 0);
+      }
+      if (points > 12) throw Error("WORLD_WAVE_TOO_MANY_WAYPOINTS: " + wave.id);
+    }
     if (stage.escortGroup) {
       const group = spec.architecture?.forceGroups?.find(g => g.id === stage.escortGroup);
       if (!group || !spec.missionLead || group.id === spec.missionLead || group.owner !== 1 ||

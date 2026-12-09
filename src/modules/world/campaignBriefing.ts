@@ -124,7 +124,7 @@ export function briefingDirections(survey: Survey) {
   return result;
 }
 
-const focusColors = { approach: "#79dbf6", advance: "#ffcb81", service: "#c5a6fa" };
+const focusColors = { approach: "#79dbf6", advance: "#ffcb81", service: "#c5a6fa", attack: "#ff8e86" };
 const stopColors = { approach: focusColors.approach, base: "#91e1b4", assault: focusColors.advance,
   exit: "#f6e1ab", bonus: focusColors.service };
 
@@ -141,10 +141,23 @@ function renderFocusedConcept(focus: NonNullable<Survey["firstLook"]>, survey: S
     const color = focusColors[route.kind];
     const coordinates = route.points.map(project).join(" ");
     const dash = route.kind === "service" || route.uncertain ? ' stroke-dasharray="14 8"' : "";
+    let arrow = "";
+    if (route.kind === "attack") {
+      const points = route.points.map(([u, v]) => ({x: x(u), y: y(v)}));
+      const leg = points.slice(1).map((end, i) => ({
+        start: points[i], end, length: Math.hypot(end.x - points[i].x, end.y - points[i].y),
+      })).sort((a, b) => b.length - a.length)[0];
+      if (leg && leg.length > 0) {
+        const {start, end} = leg;
+        const mid = [(start.x + end.x) / 2, (start.y + end.y) / 2];
+        arrow = '<path d="M' + start.x + ',' + start.y + 'L' + mid.join(",") + '" fill="none" stroke="' +
+          color + '" stroke-width="2" marker-end="url(#counterattack)"/>';
+      }
+    }
     const width = route.kind === "advance" ? 6 : 4;
     return '<polyline points="' + coordinates + '" fill="none" stroke="#091411" stroke-width="' + (width+5) +
       '" stroke-linecap="round" stroke-linejoin="round"/><polyline points="' + coordinates + '" fill="none" stroke="' +
-      color + '" stroke-width="' + width + '" stroke-linecap="round" stroke-linejoin="round"' + dash + '/>';
+      color + '" stroke-width="' + width + '" stroke-linecap="round" stroke-linejoin="round"' + dash + '/>' + arrow;
   }).join("");
   const sideX = 1082;
   let row = 247, assault = 0, approach = 0, bonus = 0;
@@ -169,6 +182,7 @@ function renderFocusedConcept(focus: NonNullable<Survey["firstLook"]>, survey: S
     ["advance", focus.routes.some(route => route.kind === "advance" && route.uncertain) ? "Маршрут восстановлен по точкам" : "Основной маршрут"],
     ...(focus.routes.some(route => route.kind === "service") ?
       [["service", bonus ? "Путь к дополнительной цели" : "Служебный путь"]] : []),
+    ...(focus.routes.some(route => route.kind === "attack") ? [["attack", "Подход вражеского резерва"]] : []),
   ] as const;
   row += 20;
   for (const [kind,label] of keyRows) {
@@ -186,7 +200,10 @@ function renderFocusedConcept(focus: NonNullable<Survey["firstLook"]>, survey: S
     list += '<path d="M' + sideX + ' ' + (row-5) + 'h26" stroke="#94c9b0" stroke-width="2" stroke-dasharray="6 5"/>' +
       text("Граница игровой зоны", sideX+36, row, 17, "#b0d7c3");
   }
-  return sharp(chart).composite([{ input: svg(1512, 1196, footprints + paths + markers + list), top: 0, left: 0 }]).png().toBuffer();
+  const arrow = '<defs><marker id="counterattack" viewBox="0 0 10 8" refX="8" refY="4" ' +
+    'markerUnits="userSpaceOnUse" markerWidth="18" markerHeight="14" orient="auto">' +
+    '<path d="M0 0L10 4L0 8L2 4Z" fill="' + focusColors.attack + '" stroke="#0a1613"/></marker></defs>';
+  return sharp(chart).composite([{ input: svg(1512, 1196, arrow + footprints + paths + markers + list), top: 0, left: 0 }]).png().toBuffer();
 }
 
 export async function renderMissionConcept(survey: Survey, chart: Buffer, frame: Frame) {

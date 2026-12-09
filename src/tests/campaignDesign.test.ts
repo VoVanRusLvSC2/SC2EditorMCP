@@ -118,6 +118,31 @@ test("a rescue branch gives a neutral squad without adding a required scenario s
   assert.equal((tick.match(/GameOver/g) ?? []).length, 1);
 });
 
+test("hold waves reserve a hostile approach and dispatch the whole squad once at their threshold", () => {
+  const design = campaignDesign.parse({...original, beats: original.beats.map(beat =>
+    beat.id !== "SwitchPower" ? beat : {...beat, task: {kind: "hold", seconds: 16, waves: [
+      {id: "Patrol", title:"Eastern patrol", from: "Gallery", afterSeconds: 4, owner:3,
+        units:[{catalogId:"Marine",count:3},{catalogId:"Marauder",count:2}]},
+    ]}})});
+  const spec = resolveWorldSpec(compileCampaignDesign(design,49073));
+  const wave = spec.stages![1].waves![0];
+  assert.deepEqual(spec.architecture?.journeys.find(j => j.id === "Wave1")?.via, ["Gallery","Busbar"]);
+  const layout = planWorld(spec);
+  const route = escortWaypoints(["Gallery","Busbar"], layout.routes);
+  const scene = architectureStoryLayers(spec,layout,structureLayout(spec,layout));
+  assert.equal(scene.designedScenes?.at(-1)?.role, "attack");
+  assert.equal(scene.firstLook?.routes.find(r => r.kind === "attack")?.points.length, route.length);
+  const gui = stageTriggers(91,[{title:"Hold",point:route.at(-1)!,seconds:16,radius:4,waves:[{...wave,points:route}]}]);
+  const tick = JSON.stringify(gui[1]);
+  assert.equal((tick.match(/UnitCreate/g) ?? []).length, 2);
+  assert.equal((tick.match(/UnitGroupIssueOrder/g) ?? []).length, route.length - 1);
+  assert.match(tick, /WorldWaveSent1/);
+  assert.match(tick, /UnitLastCreatedGroup/);
+  assert.match(JSON.stringify(gui[0]), /PlayerSetAlliance/);
+  assert.throws(() => resolveWorldSpec({...spec, stages: spec.stages!.map((stage,i) => i !== 1 ? stage :
+    {...stage, waves: [{...wave,afterSeconds:16}]})}), /WAVE_REQUIRES_HOLD_WINDOW/);
+});
+
 test("a support site can be marked on the operation map without becoming an assault or a mandatory objective", () => {
   const design = campaignDesign.parse({
     ...original,

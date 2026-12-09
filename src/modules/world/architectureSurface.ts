@@ -9,6 +9,7 @@ import { dominantMaterial } from "./linkedDecor.js";
 import { landscapeBrief } from "./landscapeSemantics.js";
 import { portSurfaceFootprint } from "./portSurfaceWorks.js";
 import type { Structures } from "./structures.js";
+import { escortWaypoints } from "./stages.js";
 
 export const architectureStep = 5;
 const maskTexels = 8;
@@ -191,6 +192,10 @@ export function architectureStoryLayers(spec: WorldSpec, layout: WorldLayout, st
   const designedActorRoute = actorRoute && { title: actorJourney.title, points: actorRoute.points };
   const focus = spec.architecture?.firstLook;
   const sideRoutes = [...(focus?.sideRoutes ?? []), ...(focus?.service ? [focus.service] : [])];
+  const attackRoutes = new Map((spec.stages ?? []).flatMap(stage => (stage.waves ?? []).map(wave => {
+    const stops = [wave.from, ...wave.through, stage.zone];
+    return [stops.join("/"), escortWaypoints(stops, layout.routes).map(xy)] as const;
+  })));
   const firstLook = focus && {
     serviceNote: focus.serviceNote,
     routes: [
@@ -201,6 +206,7 @@ export function architectureStoryLayers(spec: WorldSpec, layout: WorldLayout, st
       }),
       ...layout.routes.flatMap(route => sideRoutes.some(pair => pair.includes(route.from) && pair.includes(route.to))
         ? [{ kind: "service", points: route.points.map(xy) }] : []),
+      ...[...attackRoutes.values()].map(points => ({ kind: "attack", points })),
     ],
     stops: focus.stops.map(({ site, kind, title, footprint }) => {
       const area = kind === "approach" ? spec.architecture?.sites[site]?.actionArea : undefined;

@@ -111,7 +111,7 @@ const previousVersionFor = (spec: WorldSpec) => spec.architecture?.eastPerimeter
   spec.architecture?.courts ? 206 :
   spec.architecture?.firstLook?.stops.some(stop => stop.scaleTarget) ? 204 :
   spec.siteContours ? 203 : spec.architecture ? 202 : generatorVersion;
-const hasCampaignStages = (spec: WorldSpec) => !!spec.missionLead || spec.stages?.some(s => s.via || s.clearGroup);
+const hasCampaignStages = (spec: WorldSpec) => !!spec.missionLead || spec.stages?.some(s => s.via || s.clearGroup || s.waves);
 const versionFor = (spec: WorldSpec) => hasCampaignStages(spec) || spec.architecture?.forces?.length ||
   spec.architecture?.forceGroups?.length || spec.architecture?.playerColors?.length ? 212 : previousVersionFor(spec);
 const legacyRoster = (spec: WorldSpec, version: number) => !hasCampaignStages(spec) &&
@@ -190,6 +190,9 @@ export class WorldWorkspace {
       phase:"planned", artifact, plannedMs, ...(benchmark && {benchmark}),
       ...(cliffDressing.length ? {cliffDressing} : {}),
       ...(specification.sideObjectives ? {sideObjectives: specification.sideObjectives} : {}),
+      ...(specification.stages?.some(stage => stage.waves) ? {
+        waves: specification.stages.flatMap(stage => (stage.waves ?? []).map(wave => ({...wave, stage: stage.id, site: stage.zone}))),
+      } : {}),
       ...(result.campaignPreflight && {preflight:result.campaignPreflight}),
       ...(sketch && {geometrySha256:sketch.geometrySha256, renderMs,
         levels:{concept:sketch.conceptPreview, districts:[sketch.layoutPreview,sketch.districtMaterials,sketch.districtForces],
@@ -1565,7 +1568,8 @@ export class WorldWorkspace {
       const computer = !!spec.districtDrainage || surface.defense && !regionalMission || jungleUnits.some(unit => unit.owner === 2);
       const colors = spec.portLandscape?.garrisons?.colors;
       const nativeSlots = colors ? 3 : starts.length + Number(computer);
-      const authoredSlots = Math.max(draftLayout ? starts.length : nativeSlots, ...authoredForces.map(force => force.owner));
+      const waveOwners = scope === "full" ? (spec.stages ?? []).flatMap(stage => (stage.waves ?? []).map(wave => wave.owner)) : [];
+      const authoredSlots = Math.max(draftLayout ? starts.length : nativeSlots, ...authoredForces.map(force => force.owner), ...waveOwners);
       const architectureColors = spec.architecture?.playerColors ?? [];
       if ((draftLayout || (scope === "full" && !legacy)) && architectureColors.some(({ player }) => player > authoredSlots))
         throw Error("WORLD_ARCHITECTURE_COLOR_UNKNOWN_PLAYER");
@@ -1592,7 +1596,7 @@ export class WorldWorkspace {
         })),
       ];
       if (scope === "full" && !legacy) {
-        for (const owner of new Set(authoredForces.map(force => force.owner)))
+        for (const owner of new Set([...authoredForces.map(force => force.owner), ...waveOwners]))
           if (owner > nativeSlots) operations.push({ op: "player.set", playerId: owner, patch: { control: "Computer" } });
         for (const { player, color } of architectureColors)
           operations.push({ op: "player.set", playerId: player, patch: { color } });
@@ -1612,7 +1616,10 @@ export class WorldWorkspace {
         const ids = stage.clearGroup && scope === "full" ? placedGroups.get(stage.clearGroup) : undefined;
         if (scope === "full" && stage.clearGroup && !ids?.length)
           throw Error("WORLD_STAGE_GROUP_NOT_PLACED: " + stage.clearGroup);
-        return { ...spec.missionPack!.mechanics.find(m => m.id === stage.mechanic)!, ...stage, escort,
+        const waves = scope === "full" ? stage.waves?.map(wave => ({
+          ...wave, points: escortWaypoints([wave.from, ...wave.through, stage.zone], layout.routes),
+        })) : undefined;
+        return { ...spec.missionPack!.mechanics.find(m => m.id === stage.mechanic)!, ...stage, escort, waves,
           point: layout.zones.find(z => z.id === stage.zone)!.center, ...(ids && { clearUnitIds: ids,
             hostileOwner:spec.architecture!.forceGroups!.find(group => group.id === stage.clearGroup)!.owner }) };
       });

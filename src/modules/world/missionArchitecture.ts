@@ -113,7 +113,7 @@ export const missionArchitectureSchema = z.object({
     color: z.number().int().min(1).max(15) }).strict()).min(1).max(15)
     .refine(rows => new Set(rows.map(row => row.player)).size === rows.length, "Duplicate player color").optional(),
   courts: z.array(courtSchema).min(1).max(16).optional(),
-  scenes: z.array(plannedScene).min(1).max(12).optional(),
+  scenes: z.array(plannedScene).min(1).max(15).optional(),
   actorJourney: z.object({ journey: key, title: z.string().trim().min(1).max(64),
     events: z.array(plannedScene.shape.id).min(2).max(12) }).strict().optional(),
   landforms: z.array(area.extend({ id: key, kind: z.enum(["water", "raised", "background"]), purpose: text }).strict()).max(48).default([]),

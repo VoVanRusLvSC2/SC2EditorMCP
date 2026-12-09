@@ -49,6 +49,15 @@ terrain check verifies access. When the lead reaches the objective radius,
 survivors join player one exactly once. Loss of the whole squad fails that
 objective. The main mission can advance and end independently.
 
+A hold task accepts up to three `waves` across the mission. Each wave specifies
+`id`, `title`, the `from` staging site, `afterSeconds`, and `units` as
+`[{ "catalogId": "Marine", "count": 3 }]`. Use `through` for intermediate sites,
+`owner` for the hostile slot and `profile` for infantry or vehicle clearance.
+The red approach ends at the hold site. As soon as the lead reaches the
+specified continuous hold time, the wave spawns once and receives its route
+as a group. Leaving the hold radius resets the hold timer. Waves that already
+deployed stay deployed and their release flags remain set.
+
 Pass the same `referenceSurvey` to `world.plan_campaign` to compare a design
 before its first build. With `views:false` the planner compares measurements
 without rendering sheets. After building, call `world.study_campaign` with

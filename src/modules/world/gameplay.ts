@@ -1,6 +1,7 @@
 import type { GuiRequest, GuiCall, GuiValue } from "../trigger/authoring.js";
 import type { WorldSpec } from "./plan.js";
 import type { Point2 } from "../terrain/types.js";
+import type { MissionWave } from "../../mission-sdk.js";
 
 const int = (value: number): GuiValue => ({ kind: "literal", type: "int", value });
 const fixed = (value: number): GuiValue => ({ kind: "literal", type: "fixed", value });
@@ -56,6 +57,7 @@ type StageBinding = {
   clearUnitIds?: number[];
   hostileOwner?: number;
   escort?: { id: number; points: Point2[] };
+  waves?: (MissionWave & { points: Point2[] })[];
   conditions?: GuiCall[];
   onComplete?: GuiCall[];
 };
@@ -142,7 +144,39 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false,
       ]),
     ]);
   });
-  const enemies = new Set(stages.flatMap(stage => stage.hostileOwner ? [stage.hostileOwner] : []));
+  const attackWaves = stages.flatMap(stage => stage.waves ?? []);
+  const waveState = new Map(attackWaves.map((wave, index) => [wave.id, "WorldWaveSent" + (index + 1)]));
+  const waveTeam = "WorldWaveTeam";
+  const waveStep = (wave: MissionWave & {points: Point2[]}) => {
+    const sent = waveState.get(wave.id)!;
+    const [spawn, ...route] = wave.points;
+    const orders = route.map((p, index) => action("UnitGroupIssueOrder", {
+      g: variable(waveTeam), queue: preset(index === 0 ? "replace" : "end"),
+      o: call("OrderTargetingPoint", { abilCmd: call("AbilityCommand", {
+        ability: { kind: "gamelink", domain: "Abil", id: "attack" }, command: int(0),
+      }), p: point(p) }),
+    }));
+    return when([
+      comparison(variable(sent), "eq", bool(false)),
+      comparison(variable(elapsed), "gt", int(wave.afterSeconds - 1)),
+    ], [
+      assign(sent, bool(true)),
+      assign(waveTeam, call("UnitGroupEmpty", {})),
+      ...wave.units.flatMap(unit => [
+        action("UnitCreate", { count: int(unit.count), type: {kind: "gamelink", domain: "Unit", id: unit.catalogId},
+          flags: preset("Birth"), player: int(wave.owner), pos: point(spawn), angle: fixed(0) }),
+        action("UnitGroupAddUnitGroup", {
+          targetUnitGroup: variable(waveTeam), sourceUnitGroup: call("UnitLastCreatedGroup", {}),
+        }),
+      ]),
+      ...orders,
+      assign(waveTeam, call("UnitGroupEmpty", {})),
+    ]);
+  };
+  const enemies = new Set([
+    ...stages.flatMap(stage => stage.hostileOwner ? [stage.hostileOwner] : []),
+    ...attackWaves.map(wave => wave.owner),
+  ]);
   const requests: GuiRequest[] = [
     {
       create: { identifier: "WorldStageSetup" },
@@ -155,6 +189,8 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false,
           { name: side.objective, type: "objective" as const },
           { name: side.resolved, type: "bool" as const, initial: bool(false) },
         ]),
+        ...[...waveState.values()].map(name => ({ name, type: "bool" as const, initial: bool(false) })),
+        ...(attackWaves.length ? [{ name: waveTeam, type: "unitgroup" as const }] : []),
       ],
       calls: [
         event("TriggerAddEventMapInit"),
@@ -212,6 +248,7 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false,
             call("ArithmeticInt", { val1: variable(elapsed), op: preset("plus"), val2: int(1) }),
           ),
         },
+        ...(stage.waves ?? []).map(wave => ({ role: "then", call: waveStep(wave) })),
         {
           role: "then",
           call: {

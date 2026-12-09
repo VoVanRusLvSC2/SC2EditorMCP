@@ -6,7 +6,7 @@ import { routeKey, missionArchitectureSchema } from "./missionArchitecture.js";
 import { sectors } from "./sectors.js";
 import { measuredFacing } from "./facings.js";
 import { roadFlank, roadFlankContour } from "./roadRelief.js";
-import { missionSideObjectiveSchema } from "../../mission-sdk.js";
+import { missionSideObjectiveSchema, missionWaveSchema } from "../../mission-sdk.js";
 
 const phrase = z.string().trim().min(1).max(170);
 const title = z.string().trim().min(1).max(48);
@@ -81,7 +81,10 @@ function sectorsKeys(): [keyof typeof sectors, ...(keyof typeof sectors)[]] {
 }
 const task = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("reach") }).strict(),
-  z.object({ kind: z.literal("hold"), seconds: z.number().int().min(2).max(600) }).strict(),
+  z.object({
+    kind: z.literal("hold"), seconds: z.number().int().min(2).max(600),
+    waves: z.array(missionWaveSchema).min(1).max(3).optional(),
+  }).strict(),
   z.object({ kind: z.literal("clear"), group: worldId }).strict(),
   z.object({ kind: z.literal("escort"), group: worldId }).strict(),
 ]);
@@ -302,6 +305,17 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
     }
     return stops;
   });
+  const attackWaves = design.beats.flatMap(beat => beat.task.kind === "hold" ?
+    (beat.task.waves ?? []).map(wave => ({wave, beat, stops: [wave.from, ...wave.through, beat.site]})) : []);
+  if (attackWaves.length > 3) throw Error("CAMPAIGN_TOO_MANY_WAVES");
+  for (const {wave, stops} of attackWaves) {
+    if (new Set(stops).size !== stops.length) throw Error("CAMPAIGN_WAVE_ROUTE_LOOP: " + wave.id);
+    for (let i = 1; i < stops.length; i++) {
+      const from = stops[i - 1], to = stops[i];
+      if (!roads.has(routeKey(from, to))) addRoad({ from, to, kind: "road", role: "reinforcement",
+        width: wave.profile === "vehicle" ? 5 : 4, risk: 2, why: wave.title });
+    }
+  }
   for (const r of roads.values()) arrival(r.from, r.to);
   if (march.length < 2 || march.at(-1) === design.start)
     throw Error("CAMPAIGN_NEEDS_DISTINCT_FINAL_SITE");
@@ -560,10 +574,17 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       presentation: "once" as const,
       condition: objective.description,
       effect: objective.reward,
+    })), ...attackWaves.map(({wave, beat}, i) => ({
+      id: "W" + (i + 1), phase: beat.id, site: wave.from, title: wave.title,
+      role: "attack" as const, presentation: "once" as const,
+      condition: "After " + wave.afterSeconds + " consecutive seconds at " + beat.site,
+      effect: wave.units.reduce((n, unit) => n + unit.count, 0) + " hostile units move to " + beat.site,
     }))],
     journeys: [...journeys, ...sideLegs.map((stops, i) => ({
       ...journey("Side" + (i + 1), design.sideObjectives[i].title, stops),
       profiles: ["infantry" as const],
+    })), ...attackWaves.map(({wave, stops}, i) => ({
+      ...journey("Wave" + (i + 1), wave.title, stops), profiles: [wave.profile],
     }))],
     ...(scenes.length > 1 && {
       actorJourney: {
@@ -675,6 +696,7 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       via: b.through,
       ...(b.task.kind === "clear" && { clearGroup: b.task.group }),
       ...(b.task.kind === "escort" && { escortGroup: b.task.group }),
+      ...(b.task.kind === "hold" && b.task.waves && { waves: b.task.waves }),
     })),
   };
 }
