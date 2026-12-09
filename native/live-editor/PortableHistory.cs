@@ -66,11 +66,14 @@ internal static partial class LiveEditor {
     var document=PortableInspect(hwnd,window);
     var dataXmlProof=HistoryDataXmlProof(hwnd,window,document);
     var blocked=HistoryBlocked(hwnd,window,document,dataXmlProof);
+    string textCreateHistory=null;
     if(!blocked&&MemoryData.SupportsFeature("guiHistoryMenu")&&
        Array.Exists(new[]{"Terrain","Triggers","Data","UI","Text","Import"}, module=>window.title.StartsWith(module+" - [",StringComparison.Ordinal))) {
       var refreshed=MemoryData.Call(hwnd,109,currentEditor:true) as Dictionary<string,object>;
       if(refreshed==null||!refreshed.ContainsKey("menuRefreshed")||!(bool)refreshed["menuRefreshed"])
         throw new Exception("LIVE_HISTORY_MENU_REFRESH_UNCONFIRMED");
+      object textHistory;
+      if(refreshed.TryGetValue("textCreateHistory",out textHistory)) textCreateHistory=textHistory as string;
       var fresh=Read(hwnd);
       if(fresh==null||fresh.processId!=window.processId||fresh.processStart!=window.processStart||
          fresh.title.Replace("*]","]")!=window.title.Replace("*]","]"))
@@ -83,6 +86,10 @@ internal static partial class LiveEditor {
     var menu=PortableMenu(hwnd,"Edit");
     var undo=FindHistoryAction(menu,"Undo");
     var redo=FindHistoryAction(menu,"Redo");
+    if(textCreateHistory=="created" && undo!=null && undo.enabled && undo.id==80 && undo.label=="Undo")
+      undo.label="Undo Create Text";
+    if(textCreateHistory=="removed" && redo!=null && redo.enabled && redo.id==81 && redo.label=="Redo Add Text Item")
+      redo.label="Redo Create Text";
     if(dataXmlProof!=null) {
       var patch=dataXmlProof.StartsWith("patch-",StringComparison.Ordinal);
       var before=dataXmlProof.StartsWith(patch?"patch-before:":"before:",StringComparison.Ordinal);

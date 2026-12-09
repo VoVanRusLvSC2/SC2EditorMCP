@@ -1651,9 +1651,19 @@ Use `live.text.create` in a clean saved map, with its current archive hash
 from `live.document.status` and the active locale. Pass a name such as
 `Mission/Arrival` and a single-line value. The original Text Editor creates
 the entry and its `DOCSTR_Mission/Arrival` ID. The adapter verifies the inline
-ID and guards the submission with the usual Text pending record. Use native
-File > Save, then verify the complete locale export with `live.text.verify`
-and the returned `pendingId`.
+ID and guards the submission with the usual Text pending record.
+
+A `groupedHistory: true` receipt enables one Ctrl+Z to remove the newly added
+entry and one Ctrl+Y to restore its ID and value while the original Text list
+and its creation selection remain active. `live.history` with `mode: "native"`
+shows the same creation step for `live.undo` and `live.redo`. An intervening
+edit or a change of window or selection returns control to the stock history.
+When the value is the original `Insert Text` placeholder, the Editor records
+only Add and Change ID. The receipt returns `groupedHistory: false` and those
+two actions remain individually available.
+
+Use native File > Save, then verify the complete locale export with
+`live.text.verify` and the returned `pendingId`.
 
 ### Map-local font styles
 

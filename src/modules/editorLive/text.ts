@@ -62,7 +62,7 @@ const createPreparation = z.discriminatedUnion("status", [
 ]);
 const createResult = z.discriminatedUnion("status", [
   z.object({ status: z.literal("pending"), phase: z.string().optional(), count: z.number().optional(), selected: z.number().optional() }),
-  z.object({ status: z.literal("created"), id: z.string() }),
+  z.object({ status: z.literal("created"), id: z.string(), groupedHistory: z.boolean().default(false) }),
   z.object({ status: z.literal("not_submitted") }),
 ]);
 const styleField = z.object({ value: z.string().max(16), enabled: z.boolean() });
@@ -222,7 +222,8 @@ export class LiveText {
           if (result.status !== "created" || result.id !== key ||
               (await currentArchive(this.workspace.root, archive)).sha256 !== sha256)
             throw Error("LIVE_TEXT_CREATE_RESULT_CHANGED");
-          return { ...receipt, status: "create_submitted", pendingId, nativeSaveRequired: true };
+          return { ...receipt, status: "create_submitted", pendingId, nativeSaveRequired: true,
+            groupedHistory: result.groupedHistory };
         } catch (error) {
           return { ...receipt, status: "unknown", pendingId, error: String(error) };
         }

@@ -14,6 +14,119 @@ static HWND TextInlineLabel(HWND root, HWND list) {
   return native ? native : TextVisibleControl(root, 65535, L"Edit");
 }
 
+// The original Text Editor records Add, Change ID and Edit Value separately.
+// Keep their order intact and use only that verified group while its view owns it.
+struct TextCreateHistory {
+  HWND root = nullptr;
+  std::wstring title, key, locale, value, rowId;
+  bool created = true, moving = false;
+};
+static thread_local TextCreateHistory textCreateHistory;
+
+static LocalizedTextView TextCreateHistoryView(HWND root) {
+  return {TextVisibleControl(root, 16, L"Edit"), TextVisibleControl(root, 14, L"ComboBox"),
+          TextVisibleControl(root, 23, L"SysListView32"), TextVisibleControl(root, 25, L"RichEdit20W")};
+}
+
+static const wchar_t *TextCreateHistorySide(HWND root) {
+  auto &group = textCreateHistory;
+  if (group.root != root || group.moving) return L"";
+  const auto view = TextCreateHistoryView(root);
+  std::wstring active, registered;
+  if (group.title != PlacementTitle(Text(root)) || !IsWindowEnabled(root) ||
+      !TextSelectTab(root, L"Text", false) || !IsWindowVisible(view.list) || !IsWindowEnabled(view.list) ||
+      !IsWindowVisible(view.entry) || !TriggerTextLocalSource(root, view.source) || GetCapture() ||
+      ReadTriggerLocales(root, active, registered, false) || group.locale != active ||
+      TextInlineLabel(root, view.list) || Text(view.search) != group.key ||
+      (GetFocus() == view.search && SendMessageW(view.search, EM_GETMODIFY, 0, 0)) ||
+      (GetFocus() == view.entry && SendMessageW(view.entry, EM_GETMODIFY, 0, 0))) {
+    group = {};
+    return L"";
+  }
+  const auto count = SendMessageW(view.list, LVM_GETITEMCOUNT, 0, 0);
+  if (group.created ? count == 1 && TriggerTextSelected(view.list) == 0 && Text(view.entry) == group.value &&
+                      Cell(view.list, 0, 1) == group.rowId
+                    : count == 0 && Text(view.entry).empty())
+    return group.created ? L"created" : L"removed";
+  group = {};
+  return L"";
+}
+
+static bool TextCreateHistoryAction(HWND root, UINT id, const wchar_t *label) {
+  const auto main = GetMenu(root);
+  const auto edit = ModuleNamedSubmenu(main, L"Edit");
+  int index = 0;
+  while (index < GetMenuItemCount(main) && GetSubMenu(main, index) != edit) ++index;
+  if (!edit || index >= GetMenuItemCount(main)) return false;
+  SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(edit), MAKELPARAM(index, FALSE));
+  wchar_t raw[128]{};
+  if (!GetMenuStringW(edit, id, raw, std::size(raw), MF_BYCOMMAND)) return false;
+  auto visible = Clean(raw);
+  const auto last = visible.find_last_not_of(L" ");
+  if (last == visible.npos || visible.substr(0, last + 1) != label) return false;
+  const auto state = GetMenuState(edit, id, MF_BYCOMMAND);
+  return state != UINT(-1) && !(state & (MF_DISABLED | MF_GRAYED));
+}
+
+static bool TextCreateHistoryMessage(HWND root, UINT message, WPARAM wp, LPARAM lp) {
+  auto &group = textCreateHistory;
+  if (group.root != root || group.moving) return false;
+  if (message == WM_NCDESTROY || (message == WM_ACTIVATE && LOWORD(wp) == WA_INACTIVE)) {
+    group = {};
+    return false;
+  }
+  if (message != WM_COMMAND) return false;
+  if (lp) {
+    // The RichEdit posts its own EN_CHANGE after the adapter's synchronous
+    // commit. A notification of the already verified value adds no new edit.
+    if (HIWORD(wp) == EN_CHANGE && LOWORD(wp) == 25 &&
+        reinterpret_cast<HWND>(lp) == TextCreateHistoryView(root).entry &&
+        Text(reinterpret_cast<HWND>(lp)) == (group.created ? group.value : L"")) return false;
+    if (HIWORD(wp) == EN_CHANGE || HIWORD(wp) == CBN_SELCHANGE) group = {};
+    return false;
+  }
+
+  const bool undo = group.created;
+  // Only process a menu command, leaving focused text editors their own Undo.
+  const auto focusClass = Class(GetFocus());
+  if (focusClass == L"Edit" || focusClass == L"RichEdit20W" || focusClass == L"ComboBox") {
+    group = {};
+    return false;
+  }
+  const wchar_t *undoLabels[] = {L"Undo", L"Undo Change Text ID", L"Undo Add Text Item"};
+  const wchar_t *redoLabels[] = {L"Redo Add Text Item", L"Redo Change Text ID", L"Redo"};
+  const auto &labels = undo ? undoLabels : redoLabels;
+  const UINT id = undo ? 80 : 81;
+  // 98745 dispatches the same IDs from the Edit menu and its accelerators.
+  if (LOWORD(wp) != id) {
+    group = {};
+    return false;
+  }
+  if (!*TextCreateHistorySide(root)) return false;
+  if (!TextCreateHistoryAction(root, id, labels[0])) {
+    group = {};
+    return false;
+  }
+
+  group.moving = true;
+  SendMessageW(root, message, wp, lp);
+  for (size_t step = 1; step < std::size(labels); ++step) {
+    if (!TextCreateHistoryAction(root, id, labels[step])) {
+      group = {};
+      return true; // One or more original steps were already submitted.
+    }
+    SendMessageW(root, WM_COMMAND, id, 0);
+  }
+  if (!undo) {
+    const auto view = TextCreateHistoryView(root);
+    if (view.list && SendMessageW(view.list, LVM_GETITEMCOUNT, 0, 0) == 1)
+      TriggerTextSelect(view.list, 0);
+  }
+  group.created = !undo;
+  group.moving = false;
+  return true;
+}
+
 static std::vector<std::wstring> TextCreateRows(HWND list, LRESULT count) {
   std::vector<std::wstring> rows;
   for (int index = 0; index < count; ++index)
@@ -133,8 +246,12 @@ static void TextCreateContinue(LiveDataRequest *request, HWND root) {
     Fail(request, L"LIVE_TEXT_CREATE_VALUE_UNCONFIRMED"); return;
   }
   SendMessageW(entry, EM_SETMODIFY, FALSE, 0);
+  textCreateHistory = {};
+  if (TextCreateHistoryAction(root, 80, L"Undo"))
+    textCreateHistory = {root, PlacementTitle(Text(root)), id, pending.locale, pending.value, Cell(list, 0, 1)};
   pending = {};
-  Result(request, L"{\"status\":\"created\",\"id\":" + Quote(id) + L"}");
+  Result(request, L"{\"status\":\"created\",\"id\":" + Quote(id) + L",\"groupedHistory\":" +
+      (TextCreateHistorySide(root)[0] ? L"true}" : L"false}"));
 }
 
 static void TextCreateExecute(LiveDataRequest *request, HWND root) {

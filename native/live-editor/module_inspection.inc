@@ -383,12 +383,13 @@ static HMENU ModuleNamedSubmenu(HMENU menu, const wchar_t* name) {
   return match;
 }
 
-static const wchar_t *ReadTriggerLocales(HWND root, std::wstring &active, std::wstring &registered) {
+static const wchar_t *ReadTriggerLocales(HWND root, std::wstring &active, std::wstring &registered,
+                                         bool refresh = true) {
   const auto title = Text(root);
   if (title.rfind(L"Triggers - [", 0) != 0 && title.rfind(L"Text - [", 0) != 0)
     return L"LIVE_TRIGGER_LOCALE_CONTEXT_REQUIRED";
   const auto main = GetMenu(root);
-  SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(main), 0);
+  if (refresh) SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(main), 0);
   const auto locale = ModuleNamedSubmenu(ModuleNamedSubmenu(main, L"Map"), L"Locale");
   const auto count = GetMenuItemCount(locale);
   if (!locale || count <= 0 || count > 32) {

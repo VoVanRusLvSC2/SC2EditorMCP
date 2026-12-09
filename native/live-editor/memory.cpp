@@ -612,7 +612,7 @@ static void CurrentHistoryMenu(LiveDataRequest* request, HWND root) {
   }
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
   SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(edit), MAKELPARAM(editIndex, FALSE));
-  Result(request, L"{\"menuRefreshed\":true}");
+  Result(request, L"{\"menuRefreshed\":true,\"textCreateHistory\":" + Quote(TextCreateHistorySide(root)) + L"}");
 }
 static void Execute(LiveDataRequest *b, HWND root) {
   const bool currentEditor = GetPropW(root, kLiveTerrainProfile) != nullptr;
@@ -1125,6 +1125,7 @@ static LRESULT CALLBACK LiveDataWindow(HWND window, UINT message, WPARAM wp, LPA
   auto found = windowProcedures.find(window);
   if (found == windowProcedures.end())
     return DefWindowProcW(window, message, wp, lp);
+  if (TextCreateHistoryMessage(window, message, wp, lp)) return 0;
   auto result = CallWindowProcW(found->second, window, message, wp, lp);
   if (message == WM_NCDESTROY) {
     if (deadlineTimer)
