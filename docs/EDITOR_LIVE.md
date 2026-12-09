@@ -1754,6 +1754,7 @@ timeline editor names it and MCP verifies that this is the active scene.
 `draft_created` returns the Editor's generated name if naming could not finish.
 Inspect a draft or an `unknown` result before taking another action. A repeated
 request with a stale scene tree is rejected.
+Undo for the combined creation and initial naming operation remains open.
 
 In the Editor 98745 fixture, two new scenes were created before one Save in
 a map without a cuts component. The archive contained both scene files and
@@ -1770,11 +1771,15 @@ Use the exact existing node label as `from` and the new label as `to`. The
 node name must be unique within the current timeline. The scene root is
 outside this command's scope.
 
-The original inline editor records one change. The tool reads the full bounded
+The original inline editor changes the active timeline. The tool reads the full bounded
 timeline again and confirms that the intended label changed. For native Undo
 or Redo through MCP, use `live.history` with `mode="native"` and the returned
 Cutscenes `windowId`. Use a fresh `historyId` for each step. The original
 Ctrl+Z and Ctrl+Y shortcuts remain available in the Cutscenes window.
+Check `live.history` for the available actions. In the native fixture, the
+first rename after activating a saved scene could change its timeline while
+the original Undo menu stayed disabled. The same behavior occurred with F2
+in the original Editor.
 
 Save separately with `live.document.save` on the same map. An imported scene
 can appear in **Document Files** before its XML has been written to the map.
