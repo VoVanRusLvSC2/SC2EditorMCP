@@ -119,14 +119,18 @@ test("a rescue branch gives a neutral squad without adding a required scenario s
 });
 
 test("hold waves reserve a hostile approach and dispatch the whole squad once at their threshold", () => {
-  const design = campaignDesign.parse({...original, beats: original.beats.map(beat =>
+  const design = campaignDesign.parse({...original, sites: original.sites.map(s => s.id !== "Gallery" ? s : {
+    ...s, lights: [{actor: "LightOmniYellow", purpose: "Mark the launch ramp", at:[0,0]}],
+  }), beats: original.beats.map(beat =>
     beat.id !== "SwitchPower" ? beat : {...beat, task: {kind: "hold", seconds: 16, waves: [
-      {id: "Patrol", title:"Eastern patrol", from: "Gallery", afterSeconds: 4, owner:3,
+      {id: "Patrol", title:"Eastern patrol", from: "Gallery", afterSeconds: 4, owner:3, minimumPassage:3,
         units:[{catalogId:"Marine",count:3},{catalogId:"Marauder",count:2}]},
     ]}})});
   const spec = resolveWorldSpec(compileCampaignDesign(design,49073));
   const wave = spec.stages![1].waves![0];
   assert.deepEqual(spec.architecture?.journeys.find(j => j.id === "Wave1")?.via, ["Gallery","Busbar"]);
+  assert.deepEqual(spec.architecture?.journeys.find(j => j.id === "Wave1")?.profileRadii, {infantry: 1.5});
+  assert.deepEqual(spec.architecture?.localLights?.[0]?.at, {x: 52, y: 84});
   const layout = planWorld(spec);
   const route = escortWaypoints(["Gallery","Busbar"], layout.routes);
   const scene = architectureStoryLayers(spec,layout,structureLayout(spec,layout));

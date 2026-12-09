@@ -58,6 +58,12 @@ specified continuous hold time, the wave spawns once and receives its route
 as a group. Leaving the hold radius resets the hold timer. Waves that already
 deployed stay deployed and their release flags remain set.
 
+Set a wave's `minimumPassage` to require a wider approach for its formation.
+The validator checks this width from the deployment point. Give the staging
+site a yard and a route to the objective. A site's `lights` use local
+`[across, along]` coordinates, the same basis as yard equipment. Supply a
+native light Actor ID, a purpose and an optional `heightAboveGround`.
+
 Pass the same `referenceSurvey` to `world.plan_campaign` to compare a design
 before its first build. With `views:false` the planner compares measurements
 without rendering sheets. After building, call `world.study_campaign` with

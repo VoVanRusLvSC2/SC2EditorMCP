@@ -209,7 +209,7 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
         const nextRoute = plan.routes[option.legs[leg + 1]];
         const goals = candidates(to, radius, i => accept(i) && (!nextRoute || corridor(i, nextRoute) ||
           distance(coords(i), to) <= 2), 3);
-        const starts = endpoint === undefined ? candidates(from, radius, accept, 3) : [endpoint];
+        const starts = endpoint === undefined ? candidates(from, radius, accept, journey.startRadius ?? 3) : [endpoint];
         const path = trace(starts, goals, radius, accept);
         if (!path) { failedLeg = leg; break; }
         legs.push(path);

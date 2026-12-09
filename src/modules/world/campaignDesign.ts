@@ -72,6 +72,8 @@ const site = z
     facility: zone.facility,
     artRole: zone.artRole,
     viewLight: phrase.optional(),
+    lights: z.array(missionArchitectureSchema.shape.localLights.unwrap().element
+      .extend({ at: coord })).min(1).max(4).optional(),
     yard: yard.optional(),
     groups: z.array(group).max(12).default([]),
   })
@@ -333,6 +335,7 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
   }
   const courts: NonNullable<Architecture["courts"]> = [];
   const groups: NonNullable<Architecture["forceGroups"]> = [];
+  const lights: NonNullable<Architecture["localLights"]> = [];
   const zones: Spec["zones"] = [];
   for (const s of design.sites) {
     const at = center(s.id);
@@ -350,6 +353,7 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       y: Math.round(100 * (at.y - forward.x * u + forward.y * v)) / 100,
     });
     const stage = design.beats.find((b) => b.site === s.id);
+    for (const light of s.lights ?? []) lights.push({...light, at: local(light.at)});
     const secondary = design.sideObjectives.find(objective => objective.site === s.id);
     const y = s.yard;
     const localApproach = local([
@@ -585,6 +589,8 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       profiles: ["infantry" as const],
     })), ...attackWaves.map(({wave, stops}, i) => ({
       ...journey("Wave" + (i + 1), wave.title, stops), profiles: [wave.profile],
+      startRadius: .75,
+      ...(wave.minimumPassage !== undefined && { profileRadii: { [wave.profile]: wave.minimumPassage / 2 } }),
     }))],
     ...(scenes.length > 1 && {
       actorJourney: {
@@ -627,6 +633,7 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       variable: ["Seeded site fitting and environmental dressing."],
     },
     ...(groups.length && { forceGroups: groups }),
+    ...(lights.length && {localLights: lights}),
     ...(courts.length && { courts }),
     playerColors: design.playerColors,
     baseCliffs:

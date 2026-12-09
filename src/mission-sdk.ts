@@ -65,6 +65,7 @@ export const missionWaveSchema = z.object({
   afterSeconds: z.number().int().min(1).max(599),
   owner: z.number().int().min(2).max(15).default(2),
   profile: z.enum(["infantry", "vehicle"]).default("infantry"),
+  minimumPassage: z.number().min(1.5).max(5).optional(),
   units: z.array(z.object({catalogId: id, count: z.number().int().min(1).max(8)}).strict()).min(1).max(4),
 }).strict().refine(wave => wave.units.reduce((total, unit) => total + unit.count, 0) <= 16,
   "One attack wave can deploy up to sixteen units");

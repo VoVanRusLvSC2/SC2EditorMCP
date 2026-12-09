@@ -107,6 +107,14 @@ test("geometry audit distinguishes a dry route from the same route with a placed
   assert.doesNotThrow(() => assertMissionCirculation(open));
   assert.throws(() => assertMissionCirculation(blocked), /WORLD_ARCHITECTURE_JOURNEY_BLOCKED.*failedLeg/);
   assert.ok(blocked.journeys[0].options[0].profiles.every(result => !result.passed && result.failedLeg === 0));
+  const occupiedStart = [{ ...start, radius: 1 }];
+  const permissiveStart = auditMissionArchitecture(spec, plan, terrain, occupiedStart, [], undefined, []);
+  assert.ok(permissiveStart.journeys[0].options[0].profiles.every(result => result.passed));
+  const fixedStart = structuredClone(spec);
+  fixedStart.architecture!.journeys[0].startRadius = .75;
+  const fixedPlan = resolveArchitecture(fixedStart, layout)!;
+  const fixedAudit = auditMissionArchitecture(fixedStart, fixedPlan, terrain, occupiedStart, [], undefined, []);
+  assert.ok(fixedAudit.journeys[0].options[0].profiles.every(result => !result.passed && result.failedLeg === 0));
   const constrained = [{ x: 32, y: 32, radius: 1.8 }];
   const stockVehicle = auditMissionArchitecture(spec, plan, terrain, constrained, [], undefined, []);
   const largeVehicle = structuredClone(spec);

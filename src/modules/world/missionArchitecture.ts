@@ -123,6 +123,7 @@ export const missionArchitectureSchema = z.object({
   }).strict()).max(12).default([]),
   journeys: z.array(z.object({ id: key, title: text,
     via: z.array(key).min(2).max(32), checkpoints: z.record(key, point).default({}),
+    startRadius: z.number().min(.36).max(3).optional(),
     alternatives: z.array(z.object({ title: text, via: z.array(key).min(2).max(32) }).strict()).max(5).default([]),
     profiles: z.array(z.enum(["infantry", "vehicle", "column"])).min(1).max(3),
     profileRadii: z.object({
@@ -305,7 +306,8 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
         rewards: [...new Set(usedRoutes.flatMap(route => route.reward ? [route.reward] : []))] };
     });
     return { id: journey.id, title: journey.title, required: journey.required, requiredProfiles: journey.requiredProfiles,
-      profiles: journey.profiles, ...(journey.profileRadii && { profileRadii: journey.profileRadii }), options };
+      profiles: journey.profiles, ...(journey.profileRadii && { profileRadii: journey.profileRadii }),
+      ...(journey.startRadius !== undefined && {startRadius: journey.startRadius}), options };
   });
   const actorJourney = brief.actorJourney;
   if (actorJourney) {
