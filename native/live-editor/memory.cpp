@@ -667,7 +667,8 @@ static void Execute(LiveDataRequest *b, HWND root) {
       ((operation >= 50 && operation <= 54) || (operation >= 57 && operation <= 59) || operation == 64 ||
        (operation == 69 && currentTitle.rfind(L"Text - [", 0) == 0 &&
         (!wcscmp(b->field, L"font_style_set") || !wcscmp(b->field, L"text_create") ||
-         !wcscmp(b->field, L"text_create_continue") || !wcscmp(b->field, L"text_remove"))));
+         !wcscmp(b->field, L"text_create_continue") || !wcscmp(b->field, L"text_remove") ||
+         !wcscmp(b->field, L"text_value_set"))));
   const bool currentSettings = (currentTitle.rfind(L"Terrain - [", 0) == 0 || currentTitle.rfind(L"Data - [", 0) == 0) &&
       ((operation == 51 && SettingsDialogMode(b->field)) ||
        (SettingsDialogMode(componentDialog.mode) &&

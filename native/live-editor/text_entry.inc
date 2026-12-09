@@ -1,15 +1,16 @@
-// Select one exact map-owned text ID before using the original Remove Text command.
-struct TextRemovalSelection {
+// Select one exact map-owned text ID for native value edits and removal.
+struct TextEntrySelection {
   enum class Phase { locate, readId, waitForList, submitted };
   HWND root = nullptr, list = nullptr;
-  std::wstring token, key, locale, rowId, entry, guard;
+  std::wstring token, key, locale, rowId, entry, guard, replacement;
   ULONGLONG deadline = 0;
   Phase phase = Phase::locate;
+  bool refreshedSelection = false;
 };
-static thread_local TextRemovalSelection textRemovalSelection;
+static thread_local TextEntrySelection textEntrySelection;
 
-static std::wstring TextRemovalGuard(HWND root, const LocalizedTextView &view,
-                                    const TextRemovalSelection &selection) {
+static std::wstring TextEntryGuard(HWND root, const LocalizedTextView &view,
+                                   const TextEntrySelection &selection) {
   if (view.list != selection.list || Text(view.search) != selection.key ||
       SendMessageW(view.list, LVM_GETITEMCOUNT, 0, 0) != 1 || TriggerTextSelected(view.list) != 0 ||
       Cell(view.list, 0, 1) != selection.rowId || Text(view.entry) != selection.entry ||
@@ -18,9 +19,10 @@ static std::wstring TextRemovalGuard(HWND root, const LocalizedTextView &view,
       L":" + selection.key + L":" + std::to_wstring(reinterpret_cast<uintptr_t>(view.list)) + L":" + selection.entry);
 }
 
-static void TextRemoveExecute(LiveDataRequest *request, HWND root) {
+static void TextEntryExecute(LiveDataRequest *request, HWND root) {
   const bool write = request->operation == 69;
-  const bool observe = !wcscmp(request->field, L"text_remove_observe");
+  const bool edit = !wcscmp(request->field, L"text_value_set") || !wcscmp(request->field, L"text_value_observe");
+  const bool observe = !wcscmp(request->field, L"text_remove_observe") || !wcscmp(request->field, L"text_value_observe");
   const std::wstring key = request->unit, locale = request->value, token = request->token;
   const auto pendingReply = [&] { Result(request, L"{\"status\":\"pending\"}"); };
   if (!TextSelectTab(root, L"Text", !write && !observe) || key.rfind(L"DOCSTR_", 0) != 0 || key.size() <= 7 ||
@@ -29,50 +31,70 @@ static void TextRemoveExecute(LiveDataRequest *request, HWND root) {
   }
   const auto state = DocumentRefreshInspect(root);
   const auto view = TextCreateHistoryView(root);
-  auto &selection = textRemovalSelection;
+  auto &selection = textEntrySelection;
   const bool ownsSelection = selection.root == root && selection.locale == locale &&
       selection.key == key && selection.token == token && selection.deadline > GetTickCount64();
   const auto label = TextInlineLabel(root, view.list);
   std::wstring active, registered;
   if (observe) {
-    if (!ownsSelection || selection.phase != TextRemovalSelection::Phase::submitted ||
+    if (!ownsSelection || selection.phase != TextEntrySelection::Phase::submitted ||
+        edit != !selection.replacement.empty() ||
         view.list != selection.list || label || !TriggerTextLocalSource(root, view.source) ||
         Text(view.search) != key || ReadTriggerLocales(root, active, registered) || active != locale) {
       Fail(request, L"LIVE_TEXT_REMOVE_READBACK_CONTEXT_CHANGED"); return;
     }
-    const bool removed = state.dirty && SendMessageW(view.list, LVM_GETITEMCOUNT, 0, 0) == 0 &&
-        TextHistoryAction(root, 80, L"Undo Remove Text Item");
-    if (!removed) { pendingReply(); return; }
+    const auto count = SendMessageW(view.list, LVM_GETITEMCOUNT, 0, 0);
+    const bool expectedView = edit ? count == 1 && TriggerTextSelected(view.list) == 0 &&
+        Cell(view.list, 0, 1) == selection.rowId && Text(view.entry) == selection.replacement : count == 0;
+    if (!state.dirty || !expectedView || !TextHistoryAction(root, 80, edit ? L"Undo" : L"Undo Remove Text Item")) {
+      pendingReply(); return;
+    }
     selection = {};
-    Result(request, L"{\"status\":\"removed\"}");
+    Result(request, edit ? L"{\"status\":\"edited\"}" : L"{\"status\":\"removed\"}");
     return;
   }
   if (state.dirty || state.pendingXml || (state.pendingInput && !(ownsSelection && label &&
-      selection.phase == TextRemovalSelection::Phase::readId && GetFocus() == label)) ||
+      selection.phase == TextEntrySelection::Phase::readId && GetFocus() == label)) ||
       ReadTriggerLocales(root, active, registered) || active != locale ||
       !IsWindowEnabled(view.source) || !IsWindowEnabled(view.search) || !IsWindowEnabled(view.list) ||
       !IsWindowVisible(view.entry)) {
     Fail(request, L"LIVE_TEXT_REMOVE_CLEAN_LOCALE_REQUIRED"); return;
   }
   if (write) {
-    if (!ownsSelection || selection.phase != TextRemovalSelection::Phase::waitForList ||
+    const std::wstring replacement = edit ? request->result : L"";
+    if (!ownsSelection || selection.phase != TextEntrySelection::Phase::waitForList ||
         selection.guard.empty() || selection.guard != request->expected ||
-        !TriggerTextLocalSource(root, view.source) || TextRemovalGuard(root, view, selection) != selection.guard) {
-      if (ownsSelection && selection.phase == TextRemovalSelection::Phase::waitForList) selection = {};
+        !TriggerTextLocalSource(root, view.source) || TextEntryGuard(root, view, selection) != selection.guard ||
+        (edit && (replacement.empty() || !TriggerTextSafeValue(replacement) || replacement == selection.entry ||
+                  !IsWindowEnabled(view.entry) || (GetWindowLongW(view.entry, GWL_STYLE) & ES_READONLY)))) {
+      if (ownsSelection && selection.phase == TextEntrySelection::Phase::waitForList) selection = {};
       Result(request, L"{\"status\":\"not_submitted\"}"); return;
     }
     SetActiveWindow(root);
     SetFocus(view.list);
+    if (edit) {
+      if (GetFocus() != view.list || TextEntryGuard(root, view, selection) != selection.guard) {
+        selection = {};
+        Result(request, L"{\"status\":\"not_submitted\"}"); return;
+      }
+      selection.phase = TextEntrySelection::Phase::submitted;
+      selection.replacement = replacement;
+      if (!CommitTextEntryValue(root, view.entry, replacement)) {
+        Fail(request, L"LIVE_TEXT_VALUE_COMMIT_UNCONFIRMED"); return;
+      }
+      Result(request, L"{\"status\":\"submitted\"}");
+      return;
+    }
     const auto menu = GetMenu(root);
     SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
     const auto command = Command(root, menu, L"Remove Text");
     const auto flags = command.id == 214 ? GetMenuState(command.menu, command.position, MF_BYPOSITION) : UINT(-1);
     if (GetFocus() != view.list || flags == UINT(-1) || (flags & (MF_DISABLED | MF_GRAYED)) ||
-        TextRemovalGuard(root, view, selection) != selection.guard) {
+        TextEntryGuard(root, view, selection) != selection.guard) {
       selection = {};
       Result(request, L"{\"status\":\"not_submitted\"}"); return;
     }
-    selection.phase = TextRemovalSelection::Phase::submitted;
+    selection.phase = TextEntrySelection::Phase::submitted;
     SendMessageW(root, WM_COMMAND, command.id, 0);
     Result(request, L"{\"status\":\"submitted\"}");
     return;
@@ -90,20 +112,20 @@ static void TextRemoveExecute(LiveDataRequest *request, HWND root) {
     selection.deadline = GetTickCount64() + 15000;
   }
   if (!TriggerTextLocalSource(root, view.source)) {
-    if (selection.phase != TextRemovalSelection::Phase::locate || !TextChooseLocalSource(root, view.source)) {
+    if (selection.phase != TextEntrySelection::Phase::locate || !TextChooseLocalSource(root, view.source)) {
       Fail(request, L"LIVE_TEXT_REMOVE_SOURCE_CHANGED"); return;
     }
     pendingReply(); return;
   }
   if (Text(view.search) != key) {
-    if (selection.phase != TextRemovalSelection::Phase::locate || !TriggerTextFilter(view.search, key)) {
+    if (selection.phase != TextEntrySelection::Phase::locate || !TriggerTextFilter(view.search, key)) {
       Fail(request, L"LIVE_TEXT_REMOVE_FILTER_CHANGED"); return;
     }
     SendMessageW(view.search, EM_SETMODIFY, FALSE, 0);
     pendingReply(); return;
   }
   switch (selection.phase) {
-    case TextRemovalSelection::Phase::locate: {
+    case TextEntrySelection::Phase::locate: {
       if (label || SendMessageW(view.list, LVM_GETITEMCOUNT, 0, 0) != 1) { pendingReply(); return; }
       const auto abbreviated = Cell(view.list, 0, 1);
       if (abbreviated.empty() || key.rfind(abbreviated, 0) != 0) { pendingReply(); return; }
@@ -113,13 +135,23 @@ static void TextRemoveExecute(LiveDataRequest *request, HWND root) {
       }
       SetActiveWindow(root);
       SetFocus(view.list);
-      if (GetFocus() != view.list || !Invoke(root, L"Change Text ID")) {
+      if (GetFocus() != view.list) {
         Fail(request, L"LIVE_TEXT_REMOVE_ID_UNAVAILABLE"); return;
       }
-      selection.phase = TextRemovalSelection::Phase::readId;
+      if (!Invoke(root, L"Change Text ID")) {
+        // The list can retain its selected bit while the Text module clears
+        // the entry selection during a locale export or save.
+        if (!selection.refreshedSelection && TriggerTextSelect(view.list, 0)) {
+          selection.refreshedSelection = true;
+          pendingReply(); return;
+        }
+        selection = {};
+        Fail(request, L"LIVE_TEXT_REMOVE_ID_UNAVAILABLE"); return;
+      }
+      selection.phase = TextEntrySelection::Phase::readId;
       pendingReply(); return;
     }
-    case TextRemovalSelection::Phase::readId: {
+    case TextEntrySelection::Phase::readId: {
       if (!label) { pendingReply(); return; }
       const auto id = Text(label);
       const bool exact = id == key || (id.rfind(L"DOCSTR_", 0) != 0 && L"DOCSTR_" + id == key);
@@ -129,15 +161,16 @@ static void TextRemoveExecute(LiveDataRequest *request, HWND root) {
       }
       selection.rowId = Cell(view.list, 0, 1);
       selection.entry = Text(view.entry);
-      selection.phase = TextRemovalSelection::Phase::waitForList;
+      selection.phase = TextEntrySelection::Phase::waitForList;
       pendingReply(); return;
     }
-    case TextRemovalSelection::Phase::waitForList:
-      selection.guard = TextRemovalGuard(root, view, selection);
+    case TextEntrySelection::Phase::waitForList:
+      selection.guard = TextEntryGuard(root, view, selection);
       if (selection.guard.empty()) { pendingReply(); return; }
-      Result(request, L"{\"status\":\"ready\",\"guard\":" + Quote(selection.guard) + L"}");
+      Result(request, L"{\"status\":\"ready\",\"guard\":" + Quote(selection.guard) +
+          L",\"value\":" + Quote(selection.entry) + L"}");
       return;
-    case TextRemovalSelection::Phase::submitted:
+    case TextEntrySelection::Phase::submitted:
       Fail(request, L"LIVE_TEXT_REMOVE_ALREADY_SUBMITTED");
       return;
   }

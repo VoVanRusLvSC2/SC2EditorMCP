@@ -53,8 +53,8 @@ internal static partial class LiveEditor {
     return args.Length==12&&args[0]=="memory-command"&&args[5]=="69"&&
         MemoryData.TriggerTextWriteField(args[7]);
   }
-  private static bool CreateTextRequest(string[] args) {
-    return args.Length==12&&args[0]=="memory-command"&&args[5]=="69"&&args[7]=="text_create";
+  private static bool TextEntryValueRequest(string[] args) {
+    return args.Length==12&&args[0]=="memory-command"&&args[5]=="69"&&MemoryData.TextEntryValueField(args[7]);
   }
   private static object Run(string[] args) {
     if(args.Length==2&&args[0]=="window")return Read(new IntPtr(Int64.Parse(args[1])));
@@ -64,7 +64,7 @@ internal static partial class LiveEditor {
         throw new Exception("LIVE_MAP_IDENTITY_WINDOW_CHANGED");
       return ReadArchiveIdentity(hwnd,w,args[5]);
     }
-    if((args.Length==5&&args[0]=="memory-inspect")||(args.Length==11&&args[0]=="memory-command")||TriggerTextWriteRequest(args)||CreateTextRequest(args)){
+    if((args.Length==5&&args[0]=="memory-inspect")||(args.Length==11&&args[0]=="memory-command")||TriggerTextWriteRequest(args)||TextEntryValueRequest(args)){
       uint operation=args.Length==5?0:UInt32.Parse(args[5]);
       IntPtr hwnd=new IntPtr(Int64.Parse(args[1]));Window w=Read(hwnd);
       if(operation==109) {
@@ -102,7 +102,7 @@ internal static partial class LiveEditor {
       bool regionCreate=operation==111;
       bool terrain=regionalTerrain||lighting||regionCreate||operation==105||(operation>=24&&operation<=26)||operation==63||(operation>=30&&operation<=39)||(operation>=43&&operation<=45);
       bool modalPlacement=operation==25||operation==30||operation==36||operation==38||(operation>=52&&operation<=54)||(operation>=56&&operation<=59);
-      bool textWrite=operation==69&&(args[7]=="font_style_set"||args[7]=="text_create_continue"||args[7]=="text_remove"||CreateTextRequest(args))&&w!=null&&w.title.StartsWith("Text - [");
+      bool textWrite=operation==69&&(args[7]=="font_style_set"||args[7]=="text_create_continue"||args[7]=="text_remove"||TextEntryValueRequest(args))&&w!=null&&w.title.StartsWith("Text - [");
       bool inspection=textWrite||(((operation>=50&&operation<=59)||(operation>=60&&operation<=62)||operation==64||operation==65)&&w!=null&&(w.title.StartsWith("Triggers - [")||w.title.StartsWith("UI - [")||w.title.StartsWith("Import - [")||w.title.StartsWith("Text - [")||w.title.StartsWith("Terrain - [")||w.title.StartsWith("Data - [")))||((operation==66||operation==67||operation==68||operation==69)&&w!=null&&w.title.StartsWith("Triggers - ["));
       if(w==null||w.processId.ToString()!=args[2]||w.processStart!=args[3]||w.title.Replace("*]","]")!=args[4].Replace("*]","]")||(!w.enabled&&(operation<4||operation>6)&&!modalPlacement)||(!inspection&&!w.title.StartsWith(terrain?"Terrain - [":"Data - [")))throw new Exception(terrain?"LIVE_EXACT_TERRAIN_WINDOW_REQUIRED":"LIVE_MEMORY_EXACT_DATA_WINDOW_REQUIRED");
       if(operation>=24&&operation<=26&&PortableRefreshEditor(w))
@@ -190,7 +190,7 @@ internal static partial class LiveEditor {
         try {
           if(line.Length>16384)throw new Exception("LIVE_MEMORY_REQUEST_BOUND");
           var request=Json.Deserialize<string[]>(line);
-          if(request==null||!((request.Length==11&&request[0]=="memory-command")||TriggerTextWriteRequest(request)||CreateTextRequest(request)||(request.Length==1&&request[0]=="list")||(request.Length==2&&request[0]=="window")||(request.Length==6&&(request[0]=="archive-owner"||request[0]=="open"))))throw new Exception("LIVE_MEMORY_REQUEST_INVALID");
+          if(request==null||!((request.Length==11&&request[0]=="memory-command")||TriggerTextWriteRequest(request)||TextEntryValueRequest(request)||(request.Length==1&&request[0]=="list")||(request.Length==2&&request[0]=="window")||(request.Length==6&&(request[0]=="archive-owner"||request[0]=="open"))))throw new Exception("LIVE_MEMORY_REQUEST_INVALID");
           Console.WriteLine(Json.Serialize(Run(request)));
         }catch(Exception error){Console.WriteLine(Json.Serialize(new {error=error.Message}));}
       }

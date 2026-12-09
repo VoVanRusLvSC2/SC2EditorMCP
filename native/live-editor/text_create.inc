@@ -14,6 +14,16 @@ static HWND TextInlineLabel(HWND root, HWND list) {
   return native ? native : TextVisibleControl(root, 65535, L"Edit");
 }
 
+static bool CommitTextEntryValue(HWND root, HWND entry, const std::wstring &value) {
+  if (!SendMessageW(entry, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(value.c_str()))) return false;
+  SendMessageW(entry, EM_SETMODIFY, TRUE, 0);
+  SendMessageW(root, WM_COMMAND, MAKEWPARAM(25, EN_CHANGE), reinterpret_cast<LPARAM>(entry));
+  SendMessageW(root, WM_COMMAND, MAKEWPARAM(25, EN_KILLFOCUS), reinterpret_cast<LPARAM>(entry));
+  if (Text(entry) != value || !DocumentRefreshInspect(root).dirty) return false;
+  SendMessageW(entry, EM_SETMODIFY, FALSE, 0);
+  return true;
+}
+
 // The original Text Editor records Add, Change ID and Edit Value separately.
 // Keep their order intact and use only that verified group while its view owns it.
 struct TextCreateHistory {
@@ -236,16 +246,9 @@ static void TextCreateContinue(LiveDataRequest *request, HWND root) {
   if (!IsWindowEnabled(entry) || (GetWindowLongW(entry, GWL_STYLE) & ES_READONLY)) {
     Fail(request, L"LIVE_TEXT_CREATE_VALUE_CONTROL_UNAVAILABLE"); return;
   }
-  if (!SendMessageW(entry, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(pending.value.c_str()))) {
+  if (!CommitTextEntryValue(root, entry, pending.value)) {
     Fail(request, L"LIVE_TEXT_CREATE_VALUE_UNCONFIRMED"); return;
   }
-  SendMessageW(entry, EM_SETMODIFY, TRUE, 0);
-  SendMessageW(root, WM_COMMAND, MAKEWPARAM(25, EN_CHANGE), reinterpret_cast<LPARAM>(entry));
-  SendMessageW(root, WM_COMMAND, MAKEWPARAM(25, EN_KILLFOCUS), reinterpret_cast<LPARAM>(entry));
-  if (Text(entry) != pending.value || !DocumentRefreshInspect(root).dirty) {
-    Fail(request, L"LIVE_TEXT_CREATE_VALUE_UNCONFIRMED"); return;
-  }
-  SendMessageW(entry, EM_SETMODIFY, FALSE, 0);
   textCreateHistory = {};
   if (TextHistoryAction(root, 80, L"Undo"))
     textCreateHistory = {root, PlacementTitle(Text(root)), id, pending.locale, pending.value, Cell(list, 0, 1)};

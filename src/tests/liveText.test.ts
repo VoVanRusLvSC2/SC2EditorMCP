@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
 import { Workspace } from "../core/workspace.js";
-import { LiveText, textCreateSchema, textLocaleSchema, textRemoveSchema } from "../modules/editorLive/text.js";
+import { LiveText, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema } from "../modules/editorLive/text.js";
 import { PendingText } from "../modules/editorLive/pendingText.js";
 import {
   parseNativeLocale,
@@ -65,6 +65,16 @@ test("active locale inspection can plan while native selection requires an expli
   const [step] = compileAuthorScript(select, "stage");
   assert.deepEqual(textLocaleSchema.parse(step.args).select, { locale: "ruRU", expectedActive: "enUS" });
   assert.throws(() => textLocaleSchema.parse({ ...step.args, select: { locale: "ruRU" } }));
+});
+
+test("native Text Entry set preserves literal whitespace and demands an explicit stage", () => {
+  const command = 'live text.set archive=Current.SC2Map windowId=42 locale=ruRU ' +
+    'key=DOCSTR_Mission/Arrival value="  Конвой прибыл = да  " expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.equal(step.tool, "live.text.set");
+  assert.equal(textSetSchema.parse(step.args).value, "  Конвой прибыл = да  ");
+  assert.throws(() => textSetSchema.parse({ ...step.args, value: "first\nsecond" }));
 });
 
 test("native localization codec retains literal spaces, markup, locale tables and entry-order equivalence", () => {

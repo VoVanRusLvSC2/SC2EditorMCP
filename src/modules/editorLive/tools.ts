@@ -83,7 +83,7 @@ import {
   appendConfiguredTrigger,
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
-import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textStyleSchema, textVerifySchema } from "./text.js";
+import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textVerifySchema } from "./text.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -951,6 +951,15 @@ export function registerEditorLiveTools(
       inputSchema: textCreateSchema,
     },
     async (a) => result(await live.text.create(a)),
+  );
+  server.registerTool(
+    "live.text.set",
+    {
+      description:
+        "Set one exact existing map-owned DOCSTR_ key in the active locale through the original Text Entry control. Provide the current clean archive hash and a single-line literal value. Native Undo and Redo remain available in the Text list. Use original Save followed by live.text.verify with the pendingId to confirm the new value and preservation of other locale files.",
+      inputSchema: textSetSchema,
+    },
+    async (a) => result(await live.text.set(a)),
   );
   server.registerTool(
     "live.text.remove",
