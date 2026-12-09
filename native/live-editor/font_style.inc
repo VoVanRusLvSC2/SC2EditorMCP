@@ -116,7 +116,6 @@ static void FontStyleExecute(LiveDataRequest *request, HWND root) {
   std::wstring fingerprint = PlacementTitle(Text(root)) + L":" + id + L":" + label;
   std::wstring fields = L"{";
   HWND edit = nullptr, spinner = nullptr;
-  int editId = 0;
   for (const auto &number : fontNumbers) {
     const auto field = FontControl(root, number.editId, L"Edit");
     const auto spin = FontControl(root, number.spinId, UPDOWN_CLASSW);
@@ -133,7 +132,6 @@ static void FontStyleExecute(LiveDataRequest *request, HWND root) {
     if (enabled && property == number.property) {
       edit = field;
       spinner = spin;
-      editId = number.editId;
     }
   }
   const auto hash = PlacementHash(fingerprint);
@@ -158,8 +156,8 @@ static void FontStyleExecute(LiveDataRequest *request, HWND root) {
   if (!SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(request->value))) {
     Fail(request, L"LIVE_FONT_STYLE_WRITE_UNCONFIRMED"); return;
   }
-  SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(editId, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
-  SendMessageW(GetParent(edit), WM_COMMAND, MAKEWPARAM(editId, EN_KILLFOCUS), reinterpret_cast<LPARAM>(edit));
+  // WM_SETTEXT on these original single-line controls produces EN_CHANGE.
+  // Sending another notification would insert an extra native Undo entry.
   if (Text(edit) != request->value || !DocumentRefreshInspect(root).dirty) {
     Fail(request, L"LIVE_FONT_STYLE_WRITE_UNCONFIRMED"); return;
   }
