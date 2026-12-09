@@ -68,14 +68,15 @@ const decorGroup = z.object({
       facing: z.enum(["match", "toward", "away"]).default("match"),
     }).strict(),
   ]),
-  formation: z.enum(["row", "grid"]).default("row"),
+  formation: z.enum(["row", "grid", "run"]).default("row"),
   material: id.optional(),
-  gap: z.number().min(0.25).max(6).default(0.5),
+  gap: z.number().min(0).max(6).default(0.5),
   tolerance: z.number().min(0).max(8).default(2),
   members: z.array(z.object({
     actor: id,
     variation: z.number().int().min(0).max(127).default(0),
     count: z.number().int().min(1).max(12).default(1),
+    alignLongAxis: z.boolean().optional(),
     rotationOffset: z.number().min(-360).max(360).default(0),
   }).strict()).min(1).max(8),
 }).strict();

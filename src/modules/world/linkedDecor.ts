@@ -1,5 +1,6 @@
 import type { DecorPalette } from "../placement/decorPalette.js";
 import type { PlacementObject } from "../placement/types.js";
+import { measuredMemberGeometry } from "../placement/compositionGeometry.js";
 import { areaDistance } from "../terrain/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { FitCourtDecor } from "./operationalCourts.js";
@@ -12,6 +13,21 @@ type Reservation = Point2 & { radius: number };
 type Group = WorldLayout["decorGroups"][number];
 type ResolveModel = (id: string, variation: number) => Promise<Awaited<ReturnType<DecorPalette["resolve"]>> | undefined>;
 const sideAngles = { front: 0, left: Math.PI / 2, back: Math.PI, right: -Math.PI / 2 };
+type DecorPose = { center: Point2; angle: number };
+
+export function decorPlacementFrame(rule: Group["placement"], zone: Point2, placed: Map<string, DecorPose>) {
+  if (rule.kind === "anchor") {
+    const axis = rule.heading * Math.PI / 180;
+    return { ideal: { x: zone.x + rule.offset.x, y: zone.y + rule.offset.y }, axis, facing: () => axis };
+  }
+  const parent = placed.get(rule.target)!;
+  const axis = parent.angle + sideAngles[rule.side];
+  return { ideal: offset(parent.center, axis, rule.distance), axis, parent, facing: (p: Point2) => {
+    if (rule.facing === "match") return parent.angle;
+    const bearing = Math.atan2(p.y - parent.center.y, p.x - parent.center.x);
+    return rule.facing === "toward" ? bearing + Math.PI : bearing;
+  } };
+}
 
 export function dominantMaterial(surface: TerrainState, x: number, y: number) {
   const weights = surface.masks!.weights(Math.floor(x * 8), Math.floor(y * 8));
@@ -51,6 +67,27 @@ function rowOffsets(count: number, formation: Group["formation"], spacing: numbe
   });
 }
 
+/** Place the first pivot at the anchor. Each following bounding face starts at
+ * the previous face plus the specified gap along the group's forward axis. */
+export function measuredRunOffsets(items: ReadonlyArray<{
+  min: readonly number[]; max: readonly number[]; member: { rotationOffset: number };
+}>, gap: number) {
+  let end = 0, centerline = 0;
+  return items.map(({ min, max, member }, index) => {
+    const origin = { x: 0, y: 0 };
+    const { corners } = measuredMemberGeometry(origin, 0, {
+      offset: origin, rotation: member.rotationOffset * Math.PI / 180, scale: 1,
+      boundsFrame: "member", horizontalBounds: { minX: min[0], maxX: max[0], minY: min[1], maxY: max[1] },
+    });
+    const xs = corners.map(p => p.x), ys = corners.map(p => p.y);
+    const middle = (Math.min(...ys) + Math.max(...ys)) / 2;
+    if (index === 0) centerline = middle;
+    const forward = index === 0 ? 0 : end + gap - Math.min(...xs);
+    end = forward + Math.max(...xs);
+    return { forward, left: centerline - middle };
+  });
+}
+
 export async function placeLinkedDecor(
   spec: WorldSpec,
   layout: WorldLayout,
@@ -79,23 +116,20 @@ export async function placeLinkedDecor(
         Math.max(Math.abs(min[0]), Math.abs(max[0])),
         Math.max(Math.abs(min[1]), Math.abs(max[1])),
       ));
-      for (let i = 0; i < member.count; i++) items.push({ member, model, radius, min, max });
+      const align = member.alignLongAxis && max[1] - min[1] > max[0] - min[0];
+      const oriented = align ? { ...member, rotationOffset: member.rotationOffset + 90 } : member;
+      for (let i = 0; i < member.count; i++) items.push({ member: oriented, model, radius, min, max });
     }
     const spacing = 2 * Math.max(...items.map(item => item.radius)) + group.gap;
-    const formation = rowOffsets(items.length, group.formation, spacing);
+    const formation = group.formation === "run" ? measuredRunOffsets(items, group.gap)
+      : rowOffsets(items.length, group.formation, spacing);
     const rule = group.placement;
-    const parent = rule.kind === "relative" ? placed.get(rule.target)! : undefined;
-    const axis = rule.kind === "relative" ? parent!.angle + sideAngles[rule.side] : rule.heading * Math.PI / 180;
-    const ideal = rule.kind === "relative" ? offset(parent!.center, axis, rule.distance) : {
-      x: zone.center.x + rule.offset.x, y: zone.center.y + rule.offset.y,
-    };
+    const { parent, axis, ideal, facing } = decorPlacementFrame(rule, zone.center, placed);
 
     for (const center of nearby(ideal, group.tolerance, axis)) {
       if (parent && (center.x - parent.center.x) * Math.cos(axis) +
           (center.y - parent.center.y) * Math.sin(axis) <= 0) continue;
-      const bearing = parent ? Math.atan2(center.y - parent.center.y, center.x - parent.center.x) : axis;
-      const angle = rule.kind === "anchor" ? axis : rule.facing === "match" ? parent!.angle :
-        rule.facing === "toward" ? bearing + Math.PI : bearing;
+      const angle = facing(center);
       const candidates = [];
       for (const [i, item] of items.entries()) {
         const p = offset(center, angle, formation[i].forward, formation[i].left);

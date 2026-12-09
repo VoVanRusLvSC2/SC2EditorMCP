@@ -9,6 +9,7 @@ import { architectureAtlas, atlasLayers, type ArchitectureAtlas } from "./archit
 import { briefingDirections, districtData, renderDistricts, renderMissionConcept } from "./campaignBriefing.js";
 import { architectureMaterialLegend, architectureStep } from "./architectureSurface.js";
 import { plannedScene } from "./missionArchitecture.js";
+import { equipmentPlanHtml, type planEquipment } from "./equipmentPlan.js";
 
 export const tacticalStyle = z.enum(["tactical", "architecture"]);
 export type TacticalStyle = z.infer<typeof tacticalStyle>;
@@ -550,7 +551,7 @@ export function surveyMaterialIds(survey: Survey) {
 }
 
 export async function renderTacticalSurvey(workspace: Workspace, source: Buffer, preserveSurvey = false,
-  style: TacticalStyle = "tactical", comparisonIds?: string[]) {
+  style: TacticalStyle = "tactical", comparisonIds?: string[], equipment?: ReturnType<typeof planEquipment>) {
   const survey = parseTacticalSurvey(source);
   const ids = style === "architecture" ? surveyMaterialIds(survey) : [];
   const [base, legend] = await Promise.all([terrainImage(survey), architectureMaterialLegend(ids,comparisonIds)]);
@@ -591,12 +592,14 @@ export async function renderTacticalSurvey(workspace: Workspace, source: Buffer,
       concept: ["Mission-Concept.png"],
       zoneLayout: ["Zone-Layout.png", "District-Materials.png", "District-Forces.png"],
       technicalAtlas: ["Grid-5x5.html", "Grid-5x5.json", ...(materials ? ["Materials.png"] : []),
-        ...(atlasImages ? ["Sectors-25x25.png", "Relief.png", "Atlas.json"] : [])],
+        ...(atlasImages ? ["Sectors-25x25.png", "Relief.png", "Atlas.json"] : []),
+        ...(equipment?.length ? ["Equipment.html"] : [])],
     } } : {}),
   };
   const rel = (name: string) => path.relative(workspace.root, path.join(dir, name)).replaceAll("\\", "/");
   await Promise.all([
     fs.writeFile(path.join(dir, "Tactical.png"), png),
+    ...(equipment?.length ? [fs.writeFile(path.join(dir, "Equipment.html"), equipmentPlanHtml(survey.name, equipment))] : []),
     fs.writeFile(path.join(dir, "Tactical.json"), JSON.stringify(result, null, 2) + "\n"),
     ...(layoutPreview ? [fs.writeFile(path.join(dir, "Zone-Layout.png"), layoutPreview)] : []),
     ...(conceptPreview ? [fs.writeFile(path.join(dir, "Mission-Concept.png"), conceptPreview)] : []),
@@ -623,6 +626,7 @@ export async function renderTacticalSurvey(workspace: Workspace, source: Buffer,
     }, null, 2) + "\n")] : []),
   ]);
   return { ...result, preview: rel("Tactical.png"), scheme: rel("Tactical.json"),
+    ...(equipment?.length ? { equipment: rel("Equipment.html") } : {}),
     ...(layoutPreview ? { layoutPreview: rel("Zone-Layout.png") } : {}),
     ...(conceptPreview ? { conceptPreview: rel("Mission-Concept.png") } : {}),
     ...(districtSheets ? { districtMaterials: rel("District-Materials.png"), districtForces: rel("District-Forces.png"),

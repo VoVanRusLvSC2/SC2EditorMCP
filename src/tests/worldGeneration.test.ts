@@ -30,6 +30,8 @@ import {
 import { templeAssaultTriggers, worldTriggers } from "../modules/world/gameplay.js";
 import type { DecorPalette } from "../modules/placement/decorPalette.js";
 import { plannedWorkYards, workYardPaint } from "../modules/world/workYards.js";
+import { planEquipment, equipmentPlanHtml } from "../modules/world/equipmentPlan.js";
+import { measuredRunOffsets } from "../modules/world/linkedDecor.js";
 
 const zones = Array.from({ length: 8 }, (_, i) => ({
   id: "Z" + i,
@@ -615,6 +617,19 @@ test("decor pockets use the requested material and common heading", async () => 
   layout.zones[0].composition!.pockets[0].material = "AbsentMaterial";
   await assert.rejects(worldDecor(request, layout, structures, palette, surface), /WORLD_DECOR_QUOTA/);
 });
+test("equipment runs align rotated asymmetrical bounds and preserve the first pivot", () => {
+  const parts = [
+    { min: [-2,-1,0], max: [3,3,2], member: { rotationOffset: 0 } },
+    { min: [-3,-0.25,0], max: [3,0.75,1], member: { rotationOffset: 90 } },
+    { min: [-1,0,0], max: [1,1,1], member: { rotationOffset: 0 } },
+  ];
+  const [first, second, third] = measuredRunOffsets(parts, 0.25);
+  assert.deepEqual(first, { forward: 0, left: 0 });
+  assert.ok(Math.abs(second.forward - 4) < 1e-8 && Math.abs(second.left - 1) < 1e-8);
+  assert.ok(Math.abs(third.forward - 5.5) < 1e-8 && third.left === 0.5);
+  assert.ok(Math.abs(measuredRunOffsets(parts, 0)[2].forward - 5) < 1e-8);
+});
+
 test("linked decor groups keep their ordered relationships beside an unpainted passage", async () => {
   const set = banks[0];
   const group = (id: string, target: string, side: "front" | "left", distance: number, count = 1) => ({
@@ -656,6 +671,13 @@ test("linked decor groups keep their ordered relationships beside an unpainted p
   assert.deepEqual(result.decorGroups.map(({ center }) => [Math.round(center.x), Math.round(center.y)]),
     [[29, 49], [39, 49], [39, 42]]);
   assert.equal(result.decorGroups[1].heading, 180);
+  const district = planEquipment(layout, structures);
+  assert.deepEqual(district.map(d => d.zone), ["Yard"]);
+  assert.deepEqual(district[0].groups.map(g => g.anchor), result.decorGroups.map(g => g.center));
+  assert.deepEqual(district[0].groups.map(g => g.headingDegrees), result.decorGroups.map(g => g.heading));
+  const sheet = equipmentPlanHtml("Ore & scrap", district);
+  assert.match(sheet, /Ore &amp; scrap/);
+  assert.match(sheet, /7 кл. слева от Loading/);
   assert.equal(result.decorGroups[2].relation?.actualDistance, 7);
   assert.ok(result.placements.every(o => Math.abs(o.position.z - 4) < 0.001));
   await assert.rejects(worldDecor(request, layout, structures, palette, surface, undefined, [],

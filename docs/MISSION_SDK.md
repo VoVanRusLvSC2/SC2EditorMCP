@@ -49,6 +49,17 @@ planning estimates. Choose geometry, routes, encounter composition and scenic
 clusters for the new mission. Each road through a planned court reserves its
 own lane for movement and dressing clearance.
 
+For connected machinery, use a site's `decor` group with `formation:"run"`.
+The first piece keeps its pivot at the group anchor. Pieces follow in list
+order along the heading. The generator aligns the sides and spaces the facing
+ends using the installed models' rotated horizontal bounds. Set `gap:0` for
+touching bounds. Set a pipe's `alignLongAxis:true` to orient its longest
+horizontal dimension along the run, then use `rotationOffset` for fine adjustment.
+This models the ground plan. Inspect joint height and socket shape in the Editor.
+When the design includes these groups, the technical plan also includes
+`Equipment.html`. Each yard diagram shows its reserved lanes, group anchors,
+headings, fit tolerance and the member order before the archive is built.
+
 1. Define the goal, playable bounds, start and sites. Each site has a purpose and
    an observable trace of what happens there. Use absolute SC2 coordinates or a
    relative sector such as `northwest`. Positive Y is north.

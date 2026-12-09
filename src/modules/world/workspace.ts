@@ -1,6 +1,7 @@
 import { renderReferenceScheme, type ReferenceSchemeInput } from "./referenceScheme.js";
 import { parseTacticalSurvey, renderTacticalScheme, renderTacticalSurvey, type ArchitectureBrief, type TacticalSchemeInput, type TacticalStyle } from "./tacticalScheme.js";
 import { readCampaignSurvey, studyCampaign } from "./campaignProfile.js";
+import { planEquipment } from "./equipmentPlan.js";
 import { facilitySides, partitionSpans } from "./facility.js";
 import { architecturePlacements, architectureStoryLayers, architectureTerrainObjects, compiledArchitectureSurvey, sampleArchitectureCliffs, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
 import { placeArchitectureForces } from "./architectureForces.js";
@@ -184,7 +185,8 @@ export class WorldWorkspace {
       ...(result.campaignPreflight && {preflight:result.campaignPreflight}),
       ...(sketch && {geometrySha256:sketch.geometrySha256, renderMs,
         levels:{concept:sketch.conceptPreview, districts:[sketch.layoutPreview,sketch.districtMaterials,sketch.districtForces],
-          technical:[sketch.gridPreview,sketch.materialsPreview,sketch.sectorPreview,sketch.reliefPreview,sketch.atlas]},
+          technical:[sketch.gridPreview,sketch.materialsPreview,sketch.sectorPreview,sketch.reliefPreview,sketch.atlas,
+            ...(sketch.equipment ? [sketch.equipment] : [])]},
         survey:sketch.survey}) };
   }
   async portConcept(input: unknown, profile: "compound" | "distributed" = "compound") {
@@ -240,7 +242,7 @@ export class WorldWorkspace {
     return this.renderSkeleton(await this.prepareSkeleton(planId, style, brief, compiled), style);
   }
   private async renderSkeleton(prepared: Awaited<ReturnType<WorldWorkspace["prepareSkeleton"]>>, style?: TacticalStyle) {
-    const rendered = await renderTacticalSurvey(this.workspace, prepared.source, true, style);
+    const rendered = await renderTacticalSurvey(this.workspace, prepared.source, true, style, undefined, prepared.equipment);
     return { ...rendered, ...prepared.metadata,
       ...(prepared.metadata.missionArchitecture && {conceptPng: rendered.conceptPreview}) };
   }
@@ -446,7 +448,8 @@ export class WorldWorkspace {
       ...architectureLayers,
     };
     const missionArchitecture = style === "architecture" && layout.architecture ? layout.architecture : undefined;
-    return { source: Buffer.from(JSON.stringify(survey) + "\n"), metadata: {
+    return { source: Buffer.from(JSON.stringify(survey) + "\n"),
+      equipment: missionArchitecture && layout.decorGroups.length ? planEquipment(layout, structures) : undefined, metadata: {
       ...(missionArchitecture && {missionArchitecture}), planId, ...(reliefSelection ? { reliefSelection } : {}), zoneCount: layout.zones.length, geometrySha256: geometrySha(files),
       ...(objectivePad ? { regionalObjectivePad: objectivePad } : {}),
       ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
