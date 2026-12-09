@@ -3,7 +3,7 @@ struct ModuleTreeView {
   std::wstring json, hash;
 };
 static ModuleTreeView ModuleTree(HWND tree, bool rootsOnly = false, int offset = 0,
-                                 bool paged = false) {
+                                 bool paged = false, size_t pageCharacters = 24000) {
   struct Node {
     HTREEITEM item, parent;
     int depth;
@@ -44,7 +44,7 @@ static ModuleTreeView ModuleTree(HWND tree, bool rootsOnly = false, int offset =
                std::wstring(item.state & TVIS_SELECTED ? L"true" : L"false") + L",\"stateImage\":" +
                std::to_wstring(check) + L"}";
     if (int(seen.size()) > offset && !pageFull) {
-      if (emitted >= 128 || (paged && items.size() + row.size() > 24000))
+      if (emitted >= 128 || (paged && items.size() + row.size() > pageCharacters))
         pageFull = true;
       else {
         if (emitted)
@@ -470,6 +470,7 @@ static void TriggerLocaleMenu(LiveDataRequest *request, HWND root) {
 #include "font_style.inc"
 #include "text_create.inc"
 #include "text_entry.inc"
+#include "cutscene_preview.inc"
 static void RemoveImportResource(LiveDataRequest *request, HWND root) {
   const auto stop = [&](const wchar_t *reason) {
     Result(request, L"{\"status\":\"stopped\",\"reason\":" + Quote(reason) + L"}");
@@ -566,6 +567,9 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   const std::wstring field = b->field;
+  if (b->operation == 50 && (field == L"cutscene_preview_read" || field == L"cutscene_preview_command")) {
+    CutscenePreviewExecute(b, root); return;
+  }
   if ((b->operation == 50 && field == L"text_create_prepare") ||
       (b->operation == 69 && field == L"text_create")) {
     TextCreateExecute(b, root); return;
@@ -656,6 +660,9 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   if ((b->operation == 50 || b->operation == 31) && std::wstring(b->field) == L"module") {
     const auto module = std::wstring(b->unit);
     const auto state = DocumentRefreshInspect(root);
+    if (module == L"Cutscenes" && b->operation == 31 && Text(root).rfind(L"Terrain - [", 0) == 0) {
+      OpenCutscenesModule(b, root, state); return;
+    }
     if ((module != L"Terrain" && module != L"Triggers" && module != L"Data" && module != L"UI" &&
          module != L"Text" && module != L"Import") ||
         state.pendingInput || state.pendingXml) {

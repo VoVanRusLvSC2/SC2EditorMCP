@@ -679,6 +679,8 @@ static void Execute(LiveDataRequest *b, HWND root) {
     if (operation == kLiveArchiveOpen && currentTitle == L"Terrain - StarCraft II Editor")
       CurrentArchiveOpen(b, root);
     else if ((operation == 50 && field == L"module") || (terrain && operation == 31 && field == L"module") ||
+        (operation == 50 && currentTitle.rfind(L"Cutscenes - [", 0) == 0 &&
+         (field == L"cutscene_preview_read" || field == L"cutscene_preview_command")) ||
         (currentTrigger && (operation == 50 || operation == 55 || (operation >= 66 && operation <= 68) ||
                             (operation == 69 && (field == L"preflight" || field == L"read" ||
                                                  field == L"create" || field == L"type" || field == L"subtype" ||
@@ -1159,7 +1161,8 @@ static DWORD StartLiveDispatch(void *argument, bool currentEditor, bool terrainO
   if (pid != GetCurrentProcessId() || _wcsicmp(name, L"SC2Editor_x64.exe") ||
       (!emptyTerrain && title.rfind(L"Data - [", 0) != 0 && title.rfind(L"Terrain - [", 0) != 0 &&
        title.rfind(L"Triggers - [", 0) != 0 && title.rfind(L"UI - [", 0) != 0 &&
-       title.rfind(L"Import - [", 0) != 0 && title.rfind(L"Text - [", 0) != 0))
+       title.rfind(L"Import - [", 0) != 0 && title.rfind(L"Text - [", 0) != 0 &&
+       title.rfind(L"Cutscenes - [", 0) != 0))
     return ERROR_INVALID_PARAMETER;
   if (windowProcedures.count(target) && currentEditor != (GetPropW(target, kLiveTerrainProfile) != nullptr))
     return ERROR_INVALID_STATE;

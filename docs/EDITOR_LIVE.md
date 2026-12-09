@@ -923,6 +923,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
 | Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and three numeric properties of existing map-local font styles. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings, direct style creation and linked component groups remain open. |
+| Cutscenes | Open the original module for the current map. Read the selected scene, camera, preview time and timeline. Step through frames or restart the preview. | Scene editing and scene import persistence need separate verification. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
@@ -1717,6 +1718,21 @@ the fingerprints from the read. The properties are `height`, `shadowOffset` and
 The adapter checks the saved ID against the native source and selection because
 the 98745 list can abbreviate names. Save through the original File > Save
 command to persist the edit.
+
+## Preview a cutscene in the open document
+
+Use `live.cutscene.preview` with `action="open"` to open the original Cutscenes
+module from the current map. With the module already open, `action="inspect"`
+reads its scene name, active camera, displayed time in milliseconds and bounded
+scene and timeline trees. Supply the returned `scene` and `timeMs` as
+`expectedScene` and `expectedTimeMs` with `next_frame`, `previous_frame` or
+`restart`. A changed scene or preview time requires reading again.
+
+Each command uses the original preview controls in Editor build `5.0.17.98745`.
+It leaves the map archive untouched and verifies the visible preview time.
+An `opening` or `unknown` result means the command was issued. Inspect the
+same module before taking another action. Scene editing and saving are separate
+operations.
 
 ## Immutable helper lifecycle
 

@@ -7,6 +7,7 @@ import { LiveDataShortcuts } from "./dataShortcuts.js";
 import { LiveTriggers } from "./triggers.js";
 import { LiveUi } from "./ui.js";
 import { LiveText } from "./text.js";
+import { LiveCutscenes } from "./cutscenes.js";
 import { LiveImports } from "./imports.js";
 import { LiveRefresh } from "./refresh.js";
 import { beginRefresh, refreshBeginSchema } from "./refreshBegin.js";
@@ -31,6 +32,7 @@ export class EditorLiveWorkspace {
   readonly triggerPatches: LiveTriggerPatches;
   readonly ui: LiveUi;
   readonly text: LiveText;
+  readonly cutscenes: LiveCutscenes;
   readonly imports: LiveImports;
   readonly refresh: LiveRefresh;
   private readonly providers: Array<{ busy: boolean; close(): Promise<void> }> = [];
@@ -77,6 +79,7 @@ export class EditorLiveWorkspace {
     );
     this.ui = new LiveUi(workspace, factory, undefined, unavailable);
     this.text = new LiveText(workspace, factory, undefined, unavailable);
+    this.cutscenes = new LiveCutscenes(workspace.root, undefined, unavailable);
     this.imports = new LiveImports(workspace, undefined, unavailable);
     this.refresh = new LiveRefresh(workspace, factory, undefined, unavailable);
     this.providers.push(
@@ -89,6 +92,7 @@ export class EditorLiveWorkspace {
       this.triggerPatches,
       this.ui,
       this.text,
+      this.cutscenes,
       this.imports,
       this.refresh,
     );
@@ -190,6 +194,10 @@ export class EditorLiveWorkspace {
       },
       ui: this.ui.capabilities(),
       text: this.text.capabilities(),
+      cutscenes: {
+        preview: "live.cutscene.preview", editorBuild: "5.0.17.98745",
+        scope: "Current scene, camera, time and bounded scene and timeline trees. Open the native module, step a frame or restart its preview.",
+      },
       imports: this.imports.capabilities(),
       settings: { options: "live.settings.options", player: "live.settings.player", variants: "live.settings.variants",
         editorBuild: "5.0.17.98745",

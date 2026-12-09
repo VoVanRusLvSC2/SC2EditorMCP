@@ -333,6 +333,7 @@ const directCommands = new Set([
   "live.ui.read",
   "live.ui.author",
   "live.ui.release",
+  "live.cutscene.preview",
   "live.text.read",
   "live.text.locale",
   "live.text.create",
@@ -1279,6 +1280,7 @@ function lifecycle(
         "live.import.verify",
       ].includes(command.tool) &&
       !(command.tool === "live.text.style" && command.args.change === undefined) &&
+      !(command.tool === "live.cutscene.preview" && command.args.action === "inspect") &&
       !(command.tool === "live.text.locale" && command.args.select === undefined)
     )
       throw new Error(
