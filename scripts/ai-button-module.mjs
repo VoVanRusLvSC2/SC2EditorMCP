@@ -32,7 +32,7 @@ export function aiButtonBuildId(pin) {
   const { revision, editorVersion, supportedEditorVersions, windowLayout } = pin;
   if (!/^[a-f0-9]{40}$/.test(revision ?? "") || editorVersion !== compatibleEditorVersions[0] ||
       (windowLayout !== undefined && !["right-sidebar-v1", "embedded-panel-v2", "embedded-workspace-v3", "embedded-workspace-v4",
-        "embedded-workspace-v5", "embedded-workspace-v6", "embedded-workspace-v7"].includes(windowLayout)))
+        "embedded-workspace-v5", "embedded-workspace-v6", "embedded-workspace-v7", "embedded-workspace-v8"].includes(windowLayout)))
     throw Error("AI_BUTTON_MANIFEST_INVALID");
   if (supportedEditorVersions !== undefined &&
       JSON.stringify(supportedEditorVersions) !== JSON.stringify(compatibleEditorVersions))

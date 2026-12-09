@@ -4,12 +4,14 @@
 already running StarCraft II Editor. Click **AI** on that Editor's toolbar to
 open the original resizable AI window. Choose **Embed in Editor** to move the
 same chat into the active Editor module. The embedded panel uses roughly the
-right third of the module between its tab strip and footer. It follows Terrain,
-Data and Triggers as you switch between them. The active **AI Assistant**
-button stays highlighted while the chat is visible. All workspace columns
-share the available width proportionally. Report headers and their values
-resize together. The chat stays within the usable screen area and leaves the
-native status row visible. In Triggers, wide
+right third of a wide module between its tab strip and footer. It narrows in a
+restored window to leave more room for the Editor. Native panes share the remaining
+width. Narrow columns such as **Text Entry** and Data field names and values keep
+room for their contents as the larger panes shrink. Hiding or detaching the chat
+restores the native layout. The active **AI Assistant** button stays highlighted
+as you switch modules. The panel sits above the native status row. The round
+**Send** button shows a paper plane and changes to **Stop** during a response.
+In Triggers, wide
 parameter expressions wrap within the workspace. The **Chats** button expands
 the chat history. **Hide** keeps the draft and conversation available from the Editor's
 **AI** button, and **Separate window** restores the original window and its
@@ -64,7 +66,7 @@ Windows SDK and Git are required. Alternatively pass the path of an existing
 clean checkout at that exact commit to `ai-button:build`.
 
 The module is installed locally in the ignored
-`native/bin/windows-x64/ai-button/<revision>-98745-embedded-workspace-v7` directory. Earlier builds
+`native/bin/windows-x64/ai-button/<revision>-98745-embedded-workspace-v8` directory. Earlier builds
 use separate paths. Packaging accepts a **new** destination
 directory. It copies only the
 declared runtime, bridge and notices; it excludes upstream C++ sources, debug

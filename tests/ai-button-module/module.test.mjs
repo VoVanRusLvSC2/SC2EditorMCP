@@ -52,7 +52,9 @@ test("module copy preserves pinned runtime but excludes source, secrets and debu
 
 test("the embedded panel has its own immutable build for both Editor versions", async (t) => {
   const f = await fixture(t);
-  assert.equal(aiButtonBuildId(f.manifest), pin.revision + "-98745-embedded-workspace-v7");
+  assert.equal(aiButtonBuildId(f.manifest), pin.revision + "-98745-embedded-workspace-v8");
+  assert.equal(aiButtonBuildId({ ...f.manifest, windowLayout: "embedded-workspace-v7" }),
+    pin.revision + "-98745-embedded-workspace-v7");
   assert.equal(aiButtonBuildId({ ...f.manifest, windowLayout: "embedded-workspace-v6" }),
     pin.revision + "-98745-embedded-workspace-v6");
   assert.equal(aiButtonBuildId({ ...f.manifest, windowLayout: "embedded-workspace-v5" }),

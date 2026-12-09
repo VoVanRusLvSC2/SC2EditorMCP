@@ -1,0 +1,616 @@
+diff --git a/src/ai_button.cpp b/src/ai_button.cpp
+index d074f67..1135160 100644
+--- a/src/ai_button.cpp
++++ b/src/ai_button.cpp
+@@ -108,7 +108,7 @@ constexpr ULONGLONG kMaxImagesBytes = 20ull * 1024 * 1024;
+ constexpr UINT kCommand = 60000;
+ constexpr UINT kUpdateEmbedding = WM_APP + 67;
+ constexpr UINT kRepaintEmbedded = WM_APP + 68;
+-constexpr int kSendButtonSize = 34;
++constexpr int kSendButtonSize = 36;
+ constexpr DWORD kFloatingStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+ constexpr DWORD kEmbeddedStyle = WS_CHILD | WS_BORDER | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
+ HMODULE moduleHandle = nullptr;
+@@ -179,8 +179,8 @@ struct Context {
+     HMENU floatingMenu;
+     WINDOWPLACEMENT floatingPlacement;
+     bool embedded;
+-    HWND clipHost;
+-    bool addedClipChildren, repaintPending;
++    HWND clipHost, movingPane;
++    bool addedClipChildren, repaintPending, paneUpdatePosted;
+     std::vector<EditorColumns> fittedColumns;
+     std::vector<EditorPane> fittedPanes;
+     std::vector<EditorClip> editorClips;
+@@ -711,37 +711,32 @@ void DrawSendButton(Context *ctx, const DRAWITEMSTRUCT &item) {
+
+     const bool disabled = (item.itemState & ODS_DISABLED) != 0;
+     const bool pressed = (item.itemState & ODS_SELECTED) != 0;
+-    COLORREF background = disabled ? RGB(230, 235, 242) : pressed ? RGB(17, 72, 131) : RGB(26, 99, 174);
+-    COLORREF foreground = disabled ? RGB(100, 111, 125) : RGB(255, 255, 255);
+-    HBRUSH fill = CreateSolidBrush(background);
+-    HPEN outline = CreatePen(PS_SOLID, 1, background);
+-    auto oldBrush = SelectObject(dc, fill);
+-    auto oldPen = SelectObject(dc, outline);
+-    RoundRect(dc, rect.left + 1, rect.top + 1, rect.right - 1, rect.bottom - 1, 12, 12);
+-    SelectObject(dc, oldPen);
+-    SelectObject(dc, oldBrush);
+-    DeleteObject(outline);
+-    DeleteObject(fill);
++    const bool hot = (item.itemState & ODS_HOTLIGHT) != 0 ||
++                     (SendMessageW(item.hwndItem, BM_GETSTATE, 0, 0) & BST_HOT) != 0;
++    COLORREF background = disabled ? RGB(230, 235, 242) : RGB(26, 99, 174);
++    if (!disabled && (hot || pressed))
++        background = pressed ? RGB(17, 72, 131) : RGB(32, 113, 193);
++    const COLORREF ink = disabled ? RGB(100, 111, 125) : RGB(255, 255, 255);
++    auto oldBrush = SelectObject(dc, GetStockObject(DC_BRUSH));
++    auto oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
++    const COLORREF oldColor = SetDCBrushColor(dc, background);
++    Ellipse(dc, rect.left + 2, rect.top + 2, rect.right - 2, rect.bottom - 2);
+
+     const int x = (rect.left + rect.right) / 2;
+-    const int y = (rect.top + rect.bottom) / 2;
+-    HBRUSH ink = CreateSolidBrush(foreground);
++    const int y = (rect.top + rect.bottom) / 2 + (pressed ? 1 : 0);
++    SetDCBrushColor(dc, ink);
+     if (ctx->busy && !ctx->awaitingAnswer) {
+-        RECT stop{x - 4, y - 4, x + 5, y + 5};
+-        FillRect(dc, &stop, ink);
++        RoundRect(dc, x - 5, y - 5, x + 5, y + 5, 3, 3);
+     } else {
+-        oldBrush = SelectObject(dc, ink);
+-        oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
+-        const POINT arrow[] = {{x, y - 8}, {x + 7, y - 1}, {x + 5, y + 1}, {x + 1, y - 3},
+-                               {x + 1, y + 7}, {x - 1, y + 7}, {x - 1, y - 3}, {x - 5, y + 1},
+-                               {x - 7, y - 1}};
+-        Polygon(dc, arrow, static_cast<int>(_countof(arrow)));
+-        SelectObject(dc, oldPen);
+-        SelectObject(dc, oldBrush);
++        const POINT plane[] = {{x - 9, y - 1}, {x + 9, y - 8}, {x + 4, y + 9},
++                               {x - 1, y + 4}, {x + 5, y - 3}, {x - 3, y + 2}};
++        Polygon(dc, plane, static_cast<int>(_countof(plane)));
+     }
+-    DeleteObject(ink);
+-    if (item.itemState & ODS_FOCUS) {
+-        InflateRect(&rect, -4, -4);
++    SetDCBrushColor(dc, oldColor);
++    SelectObject(dc, oldPen);
++    SelectObject(dc, oldBrush);
++    if ((item.itemState & (ODS_FOCUS | ODS_NOFOCUSRECT)) == ODS_FOCUS) {
++        InflateRect(&rect, -1, -1);
+         DrawFocusRect(dc, &rect);
+     }
+ }
+@@ -2298,9 +2293,13 @@ RECT EditorControlBounds(HWND host, HWND control) {
+     return bounds;
+ }
+
+-bool PositionEditorControl(HWND control, const RECT &bounds) {
+-    return SetWindowPos(control, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
+-                        bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER) != FALSE;
++bool PositionEditorControl(Context *ctx, HWND control, const RECT &bounds) {
++    HWND previous = ctx->movingPane;
++    ctx->movingPane = control;
++    const bool moved = SetWindowPos(control, nullptr, bounds.left, bounds.top, bounds.right - bounds.left,
++                                    bounds.bottom - bounds.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER) != FALSE;
++    ctx->movingPane = previous;
++    return moved;
+ }
+
+ bool BeginSiblingClipping(HWND window) {
+@@ -2317,30 +2316,73 @@ void EndSiblingClipping(HWND window, bool added) {
+     }
+ }
+
++// The Data grid can replay its own saved positions between two paints. Translate
++// a replay at the point Windows applies it. A genuinely new splitter position
++// still reaches the Editor and supplies the baseline for the next layout.
++LRESULT CALLBACK DockedPaneProc(HWND window, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
++    if (msg == WM_NCDESTROY)
++        RemoveWindowSubclass(window, DockedPaneProc, id);
++    LRESULT result = DefSubclassProc(window, msg, w, l);
++    if (msg != WM_WINDOWPOSCHANGING || !l)
++        return result;
++    auto ctx = OpenChatContext();
++    auto pos = reinterpret_cast<WINDOWPOS *>(l);
++    const bool move = !(pos->flags & SWP_NOMOVE), size = !(pos->flags & SWP_NOSIZE);
++    if ((!move && !size) || !ctx || !ctx->embedded || ctx->movingPane == window ||
++        ctx->clipHost != GetParent(window) || !IsWindowVisible(ctx->window))
++        return result;
++    auto pane = std::find_if(ctx->fittedPanes.begin(), ctx->fittedPanes.end(),
++                             [window](const EditorPane &item) { return item.window == window; });
++    if (pane == ctx->fittedPanes.end())
++        return result;
++    auto matches = [&](const RECT &rect) {
++        return (!move || (pos->x == rect.left && pos->y == rect.top)) &&
++               (!size || (pos->cx == rect.right - rect.left && pos->cy == rect.bottom - rect.top));
++    };
++    const RECT &fitted = pane->fittedBounds;
++    if (matches(pane->nativeBounds)) {
++        if (move) { pos->x = fitted.left; pos->y = fitted.top; }
++        if (size) { pos->cx = fitted.right - fitted.left; pos->cy = fitted.bottom - fitted.top; }
++    } else if (!matches(fitted) && !ctx->paneUpdatePosted) {
++        ctx->paneUpdatePosted = PostMessageW(ctx->window, kUpdateEmbedding, 0, 0) != FALSE;
++    }
++    return result;
++}
++
+ void RestoreEditorPanes(Context *ctx, HWND host) {
+     for (const auto &pane : ctx->fittedPanes) {
++        RemoveWindowSubclass(pane.window, DockedPaneProc, 1);
+         if (GetParent(pane.window) != host)
+             continue;
+         EndSiblingClipping(pane.window, pane.addedSiblingClip);
+         RECT current = EditorControlBounds(host, pane.window);
+         if (EqualRect(&current, &pane.fittedBounds))
+-            PositionEditorControl(pane.window, pane.nativeBounds);
++            PositionEditorControl(ctx, pane.window, pane.nativeBounds);
+     }
+     ctx->fittedPanes.clear();
+ }
+
+ struct EditorWorkspace {
+     LONG nativeWidth, left, right, toolbarBottom, footerTop, edgeGutter;
++    static constexpr LONG inset = 8;
++    struct Edge { LONG native, fitted; };
++    std::vector<Edge> columns;
+
+     LONG FitX(LONG x) const {
+         // Keep the outside padding and the vertical scrollbar in device pixels.
+-        constexpr LONG inset = 8;
+         if (x < inset)
+             return left + x;
+         if (x >= nativeWidth - edgeGutter)
+             return right + x - nativeWidth;
+-        return left + inset + MulDiv(x - inset, right - left - edgeGutter - inset,
+-                                     nativeWidth - edgeGutter - inset);
++        Edge start{inset, left + inset}, end{nativeWidth - edgeGutter, right - edgeGutter};
++        for (const Edge &edge : columns) {
++            if (x <= edge.native) {
++                end = edge;
++                break;
++            }
++            start = edge;
++        }
++        return start.fitted + MulDiv(x - start.native, end.fitted - start.fitted, end.native - start.native);
+     }
+ };
+
+@@ -2352,6 +2394,60 @@ RECT NativeEditorBounds(Context *ctx, HWND host, HWND window) {
+                ? pane->nativeBounds : current;
+ }
+
++// Detect a complete row of native work panes. Use the same horizontal mapping for
++// their splitters, labels, fields and scrollbars, including controls on other rows.
++void BalanceWorkspaceColumns(Context *ctx, HWND host, EditorWorkspace &workspace) {
++    const LONG sampleY = workspace.toolbarBottom + (workspace.footerTop - workspace.toolbarBottom) / 3;
++    std::vector<RECT> panes;
++    wchar_t kind[64]{};
++    for (HWND child = GetWindow(host, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
++        if (!IsWindowVisible(child) || !GetClassNameW(child, kind, static_cast<int>(_countof(kind))))
++            continue;
++        if (lstrcmpiW(kind, WC_LISTVIEWW) && lstrcmpiW(kind, WC_TREEVIEWW) &&
++            _wcsnicmp(kind, L"RichEdit", 8) && lstrcmpiW(kind, L"Scintilla") && lstrcmpiW(kind, L"GfxViewClass"))
++            continue;
++        RECT rect = NativeEditorBounds(ctx, host, child);
++        if (rect.top <= sampleY && sampleY < rect.bottom && rect.right - rect.left >= 64)
++            panes.push_back(rect);
++    }
++    if (panes.size() < 2)
++        return;
++    std::sort(panes.begin(), panes.end(), [](const RECT &a, const RECT &b) { return a.left < b.left; });
++    const LONG gutter = workspace.edgeGutter;
++    if (panes.front().left < -2 || panes.front().left > 2 * gutter ||
++        panes.back().right < workspace.nativeWidth - 2 * gutter || panes.back().right > workspace.nativeWidth + 2)
++        return;
++    for (size_t i = 1; i < panes.size(); ++i) {
++        const LONG gap = panes[i].left - panes[i - 1].right;
++        if (gap < -2 || gap > 2 * gutter)
++            return;
++    }
++
++    const LONG start = workspace.inset, end = workspace.nativeWidth - gutter;
++    const LONG room = workspace.right - workspace.left - gutter - start;
++    if (room <= 0 || room >= end - start || panes.back().left >= end)
++        return;
++    // Keep room for typical field names and values. Narrow stock panes can keep
++    // their full width; wider panes share the remaining space by their original size.
++    const LONG preferred = LOWORD(GetDialogBaseUnits()) * (panes.size() == 2 ? 44L : 32L);
++    const LONG minimum = (std::min)(preferred, room / static_cast<LONG>(panes.size()));
++    LONG totalFloor = 0, prev = start;
++    for (size_t i = 1; i <= panes.size(); ++i) {
++        const LONG next = i < panes.size() ? panes[i].left : end;
++        totalFloor += (std::min)(minimum, next - prev);
++        prev = next;
++    }
++    LONG floor = 0;
++    prev = start;
++    for (size_t i = 1; i < panes.size(); ++i) {
++        const LONG edge = panes[i].left;
++        floor += (std::min)(minimum, edge - prev);
++        const LONG extra = MulDiv(edge - start - floor, room - totalFloor, end - start - totalFloor);
++        workspace.columns.push_back({edge, workspace.left + start + floor + extra});
++        prev = edge;
++    }
++}
++
+ bool FitWorkSurface(const RECT &native, const EditorWorkspace &workspace, RECT &fitted) {
+     if (native.bottom <= workspace.toolbarBottom || native.top >= workspace.footerTop ||
+         native.right <= native.left || native.left < 0 || native.right > workspace.nativeWidth + 2)
+@@ -2423,8 +2519,12 @@ std::vector<EditorPane> WrapTriggerExpression(Context *ctx, HWND host, const Edi
+ void FitEditorPanes(Context *ctx, HWND host, const EditorWorkspace &workspace) {
+     auto &panes = ctx->fittedPanes;
+     const auto expression = WrapTriggerExpression(ctx, host, workspace);
+-    panes.erase(std::remove_if(panes.begin(), panes.end(),
+-                               [host](const EditorPane &pane) { return GetParent(pane.window) != host; }),
++    panes.erase(std::remove_if(panes.begin(), panes.end(), [host](const EditorPane &pane) {
++                    if (GetParent(pane.window) == host)
++                        return false;
++                    RemoveWindowSubclass(pane.window, DockedPaneProc, 1);
++                    return true;
++                }),
+                 panes.end());
+     for (HWND child = GetWindow(host, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+         if (child == ctx->window || !IsWindowVisible(child))
+@@ -2444,8 +2544,9 @@ void FitEditorPanes(Context *ctx, HWND host, const EditorWorkspace &workspace) {
+             fits = FitWorkSurface(native, workspace, fitted);
+         if (!fits) {
+             if (stillFitted)
+-                PositionEditorControl(child, native);
++                PositionEditorControl(ctx, child, native);
+             if (previous != panes.end()) {
++                RemoveWindowSubclass(child, DockedPaneProc, 1);
+                 EndSiblingClipping(child, previous->addedSiblingClip);
+                 panes.erase(previous);
+             }
+@@ -2465,13 +2566,15 @@ void FitEditorPanes(Context *ctx, HWND host, const EditorWorkspace &workspace) {
+         }
+         bool added = previous != panes.end() && previous->addedSiblingClip;
+         added = BeginSiblingClipping(child) || added;
+-        if (PositionEditorControl(child, fitted)) {
++        if (PositionEditorControl(ctx, child, fitted)) {
+             RECT applied = EditorControlBounds(host, child);
+             if (!EqualRect(&applied, &current)) {
+                 if (previous != panes.end())
+                     *previous = {child, native, applied, added};
+-                else
++                else {
+                     panes.push_back({child, native, applied, added});
++                    SetWindowSubclass(child, DockedPaneProc, 1, 0);
++                }
+                 continue;
+             }
+         }
+@@ -2778,9 +2881,12 @@ void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChange
+         visible.bottom = (std::min)(visible.bottom, work.bottom);
+     }
+     const LONG available = visible.right - visible.left;
+-    LONG width = (std::min)((std::max)(available * 35 / 100, 360L), available * 45 / 100);
++    const LONG preferredWidth = (std::max)(available * 35 / 100, 360L);
++    const LONG compactWidth = (std::min)(300L, available * 40 / 100);
++    const LONG width = (std::min)(preferredWidth, (std::max)(compactWidth, available - 920));
+     const LONG top = (std::max)(visible.top, strip.bottom);
+-    const LONG bottom = (std::min)(visible.bottom, footerTop) - 6;
++    const LONG footerGap = (std::min)(14L, (std::max)(0L, (visible.bottom - top) / 24));
++    const LONG bottom = (std::min)(visible.bottom, footerTop) - footerGap;
+     RECT desired{visible.right - width, top, visible.right, bottom};
+     if (desired.bottom <= desired.top || width <= 0) {
+         ReleaseEditorClips(ctx);
+@@ -2792,8 +2898,9 @@ void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChange
+         SetWindowPos(window, HWND_TOP, desired.left, desired.top, width, desired.bottom - desired.top,
+                      SWP_NOACTIVATE | (frameChanged ? SWP_FRAMECHANGED : 0));
+     if (IsWindowVisible(window)) {
+-        const EditorWorkspace workspace{client.right, visible.left, desired.left, toolbar.bottom,
+-                                        footerTop, GetSystemMetrics(SM_CXVSCROLL)};
++        EditorWorkspace workspace{client.right, visible.left, desired.left, toolbar.bottom,
++                                  footerTop, GetSystemMetrics(SM_CXVSCROLL), {}};
++        BalanceWorkspaceColumns(ctx, host, workspace);
+         ClipEditorBehindChat(ctx, host, desired, workspace);
+     } else {
+         ReleaseEditorClips(ctx);
+@@ -3018,6 +3125,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         return 0;
+     }
+     if (msg == kUpdateEmbedding && ctx) {
++        ctx->paneUpdatePosted = false;
+         PlaceEmbeddedChat(ctx, reinterpret_cast<HWND>(l));
+         return 0;
+     }
+@@ -3056,6 +3164,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+     }
+     if (msg == WM_NOTIFY && ctx && l) {
+         auto header = reinterpret_cast<NMHDR *>(l);
++        if (header->hwndFrom == ctx->send && header->code == BCN_HOTITEMCHANGE) {
++            InvalidateRect(ctx->send, nullptr, FALSE);
++            return 0;
++        }
+         if (header->hwndFrom == ctx->tooltip && header->code == TTN_GETDISPINFOW) {
+             auto info = reinterpret_cast<NMTTDISPINFOW *>(l);
+             GetWindowTextW(reinterpret_cast<HWND>(header->idFrom), ctx->tooltipText,
+diff --git a/tests/chat_color_test.cpp b/tests/chat_color_test.cpp
+index 6aceb8a..119b332 100644
+--- a/tests/chat_color_test.cpp
++++ b/tests/chat_color_test.cpp
+@@ -2,6 +2,9 @@
+ #define WIN32_LEAN_AND_MEAN
+ #include <windows.h>
+ #include <commctrl.h>
++#include <oleacc.h>
++#pragma comment(lib, "oleacc.lib")
++#pragma comment(lib, "ole32.lib")
+ #include <richedit.h>
+ #include <commdlg.h>
+ #include <cstdio>
+@@ -59,8 +62,10 @@ static DWORD WINAPI SelectFirstOutline(void *raw) {
+         if (!popup)
+             Sleep(20);
+     }
+-    if (!popup)
++    if (!popup) {
++        PostMessageW(ai, WM_CANCELMODE, 0, 0);
+         return 2;
++    }
+     probe->found = true;
+     auto menu = reinterpret_cast<HMENU>(SendMessageW(popup, 0x01e1, 0, 0));
+     wchar_t first[256]{}, second[256]{};
+@@ -69,11 +74,29 @@ static DWORD WINAPI SelectFirstOutline(void *raw) {
+         GetMenuStringW(menu, 1, second, 256, MF_BYPOSITION);
+         probe->labels = wcsstr(first, L"usertext") && wcsstr(second, L"secondrequest");
+     }
+-    PostMessageW(ai, WM_KEYDOWN, VK_DOWN, 0);
+-    PostMessageW(ai, WM_KEYDOWN, VK_RETURN, 0);
++    // A private desktop has no foreground keyboard. Invoke the menu item through
++    // its accessibility object so Windows routes the normal selection to the dialog.
++    const HRESULT initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
++    IAccessible *items = nullptr;
++    if (SUCCEEDED(AccessibleObjectFromWindow(popup, static_cast<DWORD>(OBJID_CLIENT),
++                                             IID_IAccessible, reinterpret_cast<void **>(&items)))) {
++        VARIANT firstItem{};
++        firstItem.vt = VT_I4;
++        firstItem.lVal = 1;
++        items->accDoDefaultAction(firstItem);
++        items->Release();
++    }
++    if (SUCCEEDED(initialized))
++        CoUninitialize();
++    if (IsWindow(popup)) {
++        HiliteMenuItem(ai, menu, 0, MF_BYPOSITION | MF_HILITE);
++        PostMessageW(ai, WM_KEYDOWN, VK_DOWN, 0x00500001);
++        Sleep(80);
++        PostMessageW(ai, WM_KEYDOWN, VK_RETURN, 0x001c0001);
++    }
+     Sleep(500);
+     if (IsWindow(popup))
+-        PostMessageW(popup, WM_CANCELMODE, 0, 0);
++        PostMessageW(ai, WM_CANCELMODE, 0, 0);
+     return 0;
+ }
+ static bool SavePreview(HWND window, const wchar_t *path) {
+@@ -129,8 +152,8 @@ static bool SavePreview(HWND window, const wchar_t *path) {
+ }
+ // Exercise full and clipped owner-draw repaints in a memory bitmap. A partially
+ // invalidated button must retain the same rounded surface and centered glyph.
+-static bool TestSendDrawing(HWND window) {
+-    constexpr int size = 34, center = size / 2;
++template <typename Emit> static bool TestSendDrawing(HWND window, const Emit &event) {
++    constexpr int size = 36, center = size / 2;
+     BITMAPINFO info{};
+     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+     info.bmiHeader.biWidth = size;
+@@ -162,9 +185,10 @@ static bool TestSendDrawing(HWND window) {
+     };
+     auto check = [&]() {
+         const COLORREF background = RGB(26, 99, 174);
+-        return GetPixel(dc, 0, 0) == RGB(255, 255, 255) && GetPixel(dc, 8, 8) == background &&
++        return GetPixel(dc, 4, 4) == RGB(255, 255, 255) && GetPixel(dc, 8, 8) == background &&
+                GetPixel(dc, 25, 8) == background && GetPixel(dc, 8, 25) == background &&
+-               GetPixel(dc, 25, 25) == background && GetPixel(dc, center, center) == RGB(255, 255, 255);
++               GetPixel(dc, 25, 25) == background && GetPixel(dc, center + 4, center + 1) == RGB(255, 255, 255) &&
++               GetPixel(dc, center - 3, center + 3) == background;
+     };
+     draw();
+     bool ok = check();
+@@ -196,14 +220,28 @@ static bool TestSendDrawing(HWND window) {
+             CloseHandle(out);
+         }
+     }
++    item.itemState = ODS_HOTLIGHT;
++    draw();
++    if (GetPixel(dc, 8, 8) != RGB(32, 113, 193))
++        ok = false;
+     item.itemState = ODS_SELECTED;
+     draw();
+     if (GetPixel(dc, 8, 8) != RGB(17, 72, 131))
+         ok = false;
+     item.itemState = ODS_DISABLED;
+     draw();
+-    if (GetPixel(dc, 8, 8) != RGB(230, 235, 242) || GetPixel(dc, center, center) != RGB(100, 111, 125))
++    if (GetPixel(dc, 8, 8) != RGB(230, 235, 242) || GetPixel(dc, center + 4, center + 1) != RGB(100, 111, 125))
+         ok = false;
++    item.itemState = 0;
++    event("busy", {L"1"});
++    draw();
++    wchar_t caption[32]{};
++    GetWindowTextW(item.hwndItem, caption, static_cast<int>(_countof(caption)));
++    if (lstrcmpW(caption, L"Stop") || GetPixel(dc, center - 3, center + 3) != RGB(255, 255, 255))
++        ok = false;
++    event("busy", {L"0"});
++    draw();
++    ok = ok && check();
+     SelectObject(dc, original);
+     DeleteObject(bitmap);
+     DeleteDC(dc);
+@@ -212,10 +250,7 @@ static bool TestSendDrawing(HWND window) {
+ int wmain() {
+     wchar_t name[80]{};
+     swprintf_s(name, L"SC2AIMultiTest-%lu", GetCurrentProcessId());
+-    HWINSTA station = CreateWindowStationW(name, 0, WINSTA_ALL_ACCESS, nullptr);
+-    if (!station || !SetProcessWindowStation(station))
+-        return 1;
+-    HDESK desktop = CreateDesktopW(L"ImageTest", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
++    HDESK desktop = CreateDesktopW(name, nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+     if (!desktop || !SetThreadDesktop(desktop))
+         return 2;
+     INITCOMMONCONTROLSEX common{sizeof(common), ICC_BAR_CLASSES};
+@@ -223,6 +258,7 @@ int wmain() {
+         return 3;
+     HWND owner = CreateWindowExW(0, L"STATIC", L"test", WS_OVERLAPPEDWINDOW, 0, 0, 900, 600, nullptr, nullptr,
+                                  nullptr, nullptr);
++    ShowWindow(owner, SW_SHOW);
+     HWND bar = CreateWindowExW(0, TOOLBARCLASSNAMEW, nullptr, WS_CHILD | WS_VISIBLE | TBSTYLE_FLAT, 0, 0, 900,
+                                30, owner, nullptr, nullptr, nullptr);
+     if (!owner || !bar)
+@@ -250,7 +286,7 @@ int wmain() {
+         auto e = new BridgeEvent{nullptr, kind, fields};
+         SendMessageW(ai, WM_AI_BRIDGE, 0, reinterpret_cast<LPARAM>(e));
+     };
+-    if (!TestSendDrawing(ai)) {
++    if (!TestSendDrawing(ai, event)) {
+         std::puts("send button repaint failed");
+         return 49;
+     }
+@@ -323,6 +359,9 @@ int wmain() {
+     CHARRANGE atEnd{-1, -1};
+     SendMessageW(edit, EM_EXSETSEL, 0, reinterpret_cast<LPARAM>(&atEnd));
+     PopupProbe probe{GetCurrentThreadId(), desktop, false, false};
++    ShowWindow(ai, SW_SHOW);
++    SetActiveWindow(ai);
++    SetFocus(GetDlgItem(ai, 123));
+     HANDLE thread = CreateThread(nullptr, 0, SelectFirstOutline, &probe, 0, nullptr);
+     if (!thread)
+         return 31;
+@@ -655,7 +694,6 @@ int wmain() {
+     DestroyWindow(ai);
+     DestroyWindow(owner);
+     CloseDesktop(desktop);
+-    CloseWindowStation(station);
+     std::puts("PASS: formatted chat, collapsed actions, streaming colors and model placement");
+     return 0;
+ }
+diff --git a/tests/toolbar_test.cpp b/tests/toolbar_test.cpp
+index 571ab2a..a7477bd 100644
+--- a/tests/toolbar_test.cpp
++++ b/tests/toolbar_test.cpp
+@@ -7,6 +7,7 @@
+ #include <algorithm>
+ #include <initializer_list>
+ #include <utility>
++#include <vector>
+
+ using Attach = BOOL(WINAPI *)(HWND, int, UINT);
+ using Detach = BOOL(WINAPI *)(HWND, UINT);
+@@ -18,6 +19,73 @@ static BOOL CALLBACK FindAI(HWND h, LPARAM) {
+         aiWindow = h;
+     return TRUE;
+ }
++// Exercise the persisted splitter positions that leave a narrow Text Entry or
++// Data Value column when the AI panel opens in a restored Editor window.
++static bool CheckCompactDetails(HWND parent, HWND toolbar, HWND presentation, const RECT &work) {
++    std::vector<HWND> hidden;
++    for (HWND child = GetWindow(parent, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
++        if (child != toolbar && IsWindowVisible(child)) {
++            hidden.push_back(child);
++            ShowWindow(child, SW_HIDE);
++        }
++    }
++    RECT original{};
++    GetWindowRect(parent, &original);
++    SetWindowPos(parent, nullptr, work.left + 4, work.top + 4, (std::min)(1050L, work.right - work.left - 8),
++                 540, SWP_NOZORDER | SWP_NOACTIVATE);
++    RECT client{};
++    GetClientRect(parent, &client);
++    bool ok = true;
++    for (int count : {2, 3}) {
++        const LONG detail = count == 2 ? 232 : 164;
++        const LONG detailStart = client.right - detail - 4;
++        std::vector<LONG> edges{4};
++        if (count == 3)
++            edges.push_back(client.right / 3);
++        edges.push_back(detailStart);
++        edges.push_back(client.right - 4);
++        HWND views[3]{};
++        RECT stock[3]{};
++        for (int i = 0; i < count; ++i) {
++            const wchar_t *kind = count == 2 && i == 1 ? L"RICHEDIT50W" : WC_LISTVIEWW;
++            views[i] = CreateWindowExW(0, kind, nullptr, WS_CHILD | WS_VISIBLE, edges[i], 52,
++                                       edges[i + 1] - edges[i] - 3, client.bottom - 60, parent,
++                                       nullptr, nullptr, nullptr);
++            ok = GetWindowRect(views[i], &stock[i]) && ok;
++        }
++        SendMessageW(presentation, BM_CLICK, 0, 0);
++        RECT dock{}, bounds{}, previous{};
++        GetWindowRect(aiWindow, &dock);
++        ok = GetParent(aiWindow) == parent && dock.right - dock.left <= 300 && ok;
++        for (int i = 0; i < count; ++i) {
++            GetWindowRect(views[i], &bounds);
++            if (bounds.right > dock.left || (i && bounds.left < previous.right) || bounds.right <= bounds.left)
++                ok = false;
++            previous = bounds;
++        }
++        if (bounds.right - bounds.left < detail - 6)
++            ok = false;
++        RECT replay = stock[count - 1], actual{};
++        MapWindowPoints(nullptr, parent, reinterpret_cast<POINT *>(&replay), 2);
++        SetWindowPos(views[count - 1], nullptr, replay.left, replay.top, replay.right - replay.left,
++                     replay.bottom - replay.top, SWP_NOZORDER | SWP_NOACTIVATE);
++        GetWindowRect(views[count - 1], &actual);
++        if (!EqualRect(&actual, &bounds))
++            ok = false;
++        SendMessageW(presentation, BM_CLICK, 0, 0);
++        for (int i = 0; i < count; ++i) {
++            GetWindowRect(views[i], &bounds);
++            ok = EqualRect(&bounds, &stock[i]) && ok;
++            DestroyWindow(views[i]);
++        }
++    }
++    SetWindowPos(parent, nullptr, original.left, original.top, original.right - original.left,
++                 original.bottom - original.top, SWP_NOZORDER | SWP_NOACTIVATE);
++    for (HWND child : hidden)
++        ShowWindow(child, SW_SHOWNA);
++    return ok;
++}
++
+ int wmain() {
+     if (!UsePrivateTestDesktop()) {
+         std::fprintf(stderr, "Could not isolate the test desktop.\n");
+@@ -79,7 +147,8 @@ int wmain() {
+     if (SendMessageW(list, LVM_INSERTCOLUMNW, 0, reinterpret_cast<LPARAM>(&field)) != 0 ||
+         SendMessageW(list, LVM_INSERTCOLUMNW, 1, reinterpret_cast<LPARAM>(&value)) != 1)
+         return 49;
+-    const LONG dockWidth = (std::min)((std::max)(workspace.right * 35 / 100, 360L), workspace.right * 45 / 100);
++    const LONG dockWidth = (std::min)((std::max)(workspace.right * 35 / 100, 360L),
++                                      (std::max)((std::min)(300L, workspace.right * 40 / 100), workspace.right - 920));
+     const LONG expressionLeft = workspace.right - dockWidth - 200;
+     const LONG expressionWidth = workspace.right - expressionLeft;
+     const LONG firstPartWidth = expressionWidth * 2 / 3;
+@@ -163,17 +232,17 @@ int wmain() {
+     GetClientRect(parent, &client);
+     const LONG clientWidth = client.right;
+     MapWindowPoints(parent, nullptr, reinterpret_cast<POINT *>(&client), 2);
+-    const LONG expectedWidth = (std::min)((std::max)(clientWidth * 35 / 100, 360L), clientWidth * 45 / 100);
+     RECT dockedFooter{}, sendRect{};
+     GetWindowRect(footer, &dockedFooter);
+     GetWindowRect(GetDlgItem(aiWindow, 108), &sendRect);
+-    if (!EqualRect(&dockedFooter, &stockFooter) || embedded.bottom != stockFooter.top - 6 ||
+-        sendRect.right - sendRect.left != 34 || sendRect.bottom >= embedded.bottom)
++    const LONG footerGap = (std::min)(14L, (client.bottom - embedded.top) / 24);
++    if (!EqualRect(&dockedFooter, &stockFooter) || embedded.bottom != stockFooter.top - footerGap ||
++        sendRect.right - sendRect.left != 36 || sendRect.bottom >= embedded.bottom)
+         return 53;
+     if (GetParent(aiWindow) != parent || !(GetWindowLongPtrW(aiWindow, GWL_STYLE) & WS_CHILD) ||
+         !(GetWindowLongPtrW(aiWindow, GWL_EXSTYLE) & WS_EX_COMPOSITED) ||
+         !EqualRect(&original, &editor) || embedded.right != client.right ||
+-        embedded.right - embedded.left != expectedWidth || IsWindowVisible(aiBar) ||
++        embedded.right - embedded.left != dockWidth || IsWindowVisible(aiBar) ||
+         IsWindowVisible(history) || !IsWindowVisible(toggle))
+         return 32;
+     SendMessageW(toolbar, TB_CHECKBUTTON, 500, FALSE);
+@@ -254,6 +323,8 @@ int wmain() {
+         !IsWindowVisible(aiBar) || lstrcmpW(draft, L"Preserve this draft") ||
+         GetWindowRgn(surface, currentRegion) == ERROR || !EqualRgn(originalRegion, currentRegion))
+         return 38;
++    if (!CheckCompactDetails(parent, toolbar, presentation, work))
++        return 54;
+     DeleteObject(originalRegion);
+     DeleteObject(currentRegion);
+     if (GetDlgItem(aiWindow, 114) || GetDlgItem(aiWindow, 115) || GetDlgItem(aiWindow, 116))

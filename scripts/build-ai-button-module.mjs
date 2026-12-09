@@ -56,6 +56,7 @@ try {
       ["embedded-workspace-v5", "ai-button-trigger-expression.patch"],
       ["embedded-workspace-v6", "ai-button-proportional-workspace.patch"],
       ["embedded-workspace-v7", "ai-button-composer.patch"],
+      ["embedded-workspace-v8", "ai-button-readable-columns.patch"],
     ]) {
       patches.push(patch);
       if (pin.windowLayout === layout) break;

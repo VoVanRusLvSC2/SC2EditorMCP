@@ -6,5 +6,5 @@
   "editorExecutable": "SC2Editor_x64.exe",
   "editorVersion": "5.0.17.98310",
   "supportedEditorVersions": ["5.0.17.98310", "5.0.17.98745"],
-  "windowLayout": "embedded-workspace-v7"
+  "windowLayout": "embedded-workspace-v8"
 }
