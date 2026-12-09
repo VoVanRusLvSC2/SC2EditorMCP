@@ -2170,3 +2170,17 @@ generators should produce the delta once and dispatch through a supported live
 provider. Unsupported components refuse before native application. Private
 Toolkit sources, instrumented games, maps, assets and binaries remain excluded
 from source publication.
+
+### Map font styles in the open Editor
+
+Use `live.refresh.author` in a same-file refresh session to create or edit the map's
+`Base.SC2Data/UI/FontStyles.SC2Style` with a command such as
+
+```text
+text style id=ConvoyRadio create=true template=StandardExtendedTemplate height=20
+```
+
+Apply the prepared revision and open **Text → Font Styles** with the map selected as
+the data source. Normal map export adds the native font component and its version
+marker when missing. Existing native version markers are preserved. The change
+can be reversed with the same-file refresh history.

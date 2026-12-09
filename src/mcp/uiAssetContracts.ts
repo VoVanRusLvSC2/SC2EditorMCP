@@ -1,6 +1,11 @@
-import {scanXml,decodeXmlValue} from '../core/xmlScanner.js';import {StyleDocument} from '../core/styleDocument.js';import {Workspace} from '../core/workspace.js';import {readVersion,versionMarker} from '../modules/document/codecs/metadata.js';import {TextSchemaRegistry} from '../modules/text/schemaRegistry.js';import * as z from 'zod/v4';import type {McpServer} from '@modelcontextprotocol/server';
+import { registerComponent as registerNativeComponent } from '../core/registerComponent.js';
+import {scanXml} from '../core/xmlScanner.js';import {StyleDocument} from '../core/styleDocument.js';import {Workspace} from '../core/workspace.js';import {readVersion,versionMarker} from '../modules/document/codecs/metadata.js';import {TextSchemaRegistry} from '../modules/text/schemaRegistry.js';import * as z from 'zod/v4';import type {McpServer} from '@modelcontextprotocol/server';
 const esc=(s:string)=>s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
-function registerComponent(source:string,type:string,value:string){const xml=scanXml(source||'<Components/>'),root=xml.nodes.find(n=>n.tag==='Components');if(!root||xml.diagnostics.some(d=>d.severity==='error'))throw new Error('UI_COMPONENT_MANIFEST_INVALID');const existing=xml.nodes.find(n=>n.tag==='DataComponent'&&n.attrs.Type===type);if(existing){const current=decodeXmlValue((source||'').slice(existing.startTagEnd,existing.endTagStart)).trim();if(current!==value)throw new Error('UI_COMPONENT_REGISTRATION_CONFLICT');return source;}const fragment=`<DataComponent Type="${type}">${esc(value)}</DataComponent>`;const initial=source||'<Components/>';return root.selfClosing?initial.slice(0,root.startTagEnd-2)+'>'+fragment+'</Components>'+initial.slice(root.end):initial.slice(0,root.endTagStart)+fragment+initial.slice(root.endTagStart);}
+function registerComponent(source: string, type: string, value: string) {
+  const manifest = registerNativeComponent(source, type, value);
+  if (manifest === undefined) throw Error("UI_COMPONENT_REGISTRATION_CONFLICT");
+  return manifest;
+}
 export class UiAssetContracts {
  constructor(readonly workspace:Workspace,readonly textSchema?:TextSchemaRegistry){}
  async register(layoutFile:string,styleFile:string|undefined,dryRun=true,stage=true,provided?:{layout:string;styles:string}){

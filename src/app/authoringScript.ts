@@ -2,6 +2,7 @@ import type { BatchStep, BatchTool } from "./mcpBatch.js";
 import { coalesceDataAuthoringSteps } from "./authoringDataGroups.js";
 import { coalesceAuthoringSteps } from "./authoringGroups.js";
 import { refreshAuthoringAllowed } from "../modules/editorLive/refreshPolicy.js";
+import { fontStyleFile } from "../modules/map/fontStyleLoad.js";
 
 export type AuthorMode = "plan" | "stage" | "save";
 export const authoringGuide = {
@@ -1122,7 +1123,7 @@ function shorthand(
     };
   }
   if (name === "text.style") {
-    const file = take(args, "file"),
+    const file = args.file === undefined ? fontStyleFile : take(args, "file"),
       id = take(args, "id"),
       template = take(args, "template"),
       create = take(args, "create");
