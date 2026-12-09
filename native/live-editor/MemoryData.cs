@@ -124,7 +124,9 @@ internal static class MemoryData {
     bool triggerTextWrite = operation == 69 && currentEditor &&
         TriggerTextWriteField(field) &&
         title.ToString().StartsWith("Triggers - [", StringComparison.Ordinal);
-    if ((guiOpen ? payload.Length == 0 || payload.Length > 4096 : triggerTextWrite ? payload.Length > (field == "trigger_script_set" ? 8192 : 499) : payload.Length != 0) ||
+    bool createText = operation == 69 && currentEditor && field == "text_create" &&
+        title.ToString().StartsWith("Text - [", StringComparison.Ordinal);
+    if ((guiOpen ? payload.Length == 0 || payload.Length > 4096 : triggerTextWrite || createText ? payload.Length > (field == "trigger_script_set" ? 8192 : 499) : payload.Length != 0) ||
         (!guiOpen && !historyMenu && !lighting && !regionCreate && !dataShortcuts && !triggerPatchHistory && !regionalTerrain && operation > 6 && (operation<91||operation>93) && (operation<24||operation>26) && operation!=63 && operation!=64 && operation!=65 && operation!=66 && operation!=67 && operation!=68 && operation!=69 && (operation < 60 || operation > 62) && (operation < 50 || operation > 59) && (operation < 30 || operation > 39) && (operation < 40 || operation > 45)) || title.Length >= 1023 || unit.Length >= 128 || field.Length >= 128 ||
         expected.Length >= 128 || value.Length >= 128 || token.Length >= 64)
       throw new Exception("LIVE_MEMORY_REQUEST_INVALID");

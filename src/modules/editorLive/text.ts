@@ -3,7 +3,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import type { Workspace } from "../../core/workspace.js";
-import { directoryManifest, readArchiveEntry } from "../../archive/archiveAdapter.js";
+import { directoryManifest, inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import { fontStyleFile } from "../map/fontStyleLoad.js";
 import { ComponentTransfer, ComponentTransferError } from "./componentTransfer.js";
@@ -50,6 +50,21 @@ export const textStyleSchema = textReadSchema.pick({ archive: true, windowId: tr
     expectedStyleHash: z.string().regex(/^\d+$/),
   }).strict().optional(),
 }).strict();
+export const textCreateSchema = textReadSchema.omit({ keys: true }).extend({
+  name: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$/).max(96)
+    .refine(name => !/^DOCSTR_/i.test(name), "Supply the name without the DOCSTR_ prefix"),
+  value: z.string().min(1).max(499).refine(value => !/[\x00-\x1F\x7F]/.test(value), "Use single-line text"),
+  expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+const createPreparation = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("pending") }),
+  z.object({ status: z.literal("ready"), guard: z.string().regex(/^\d+$/) }),
+]);
+const createResult = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("pending"), phase: z.string().optional(), count: z.number().optional(), selected: z.number().optional() }),
+  z.object({ status: z.literal("created"), id: z.string() }),
+  z.object({ status: z.literal("not_submitted") }),
+]);
 const styleField = z.object({ value: z.string().max(16), enabled: z.boolean() });
 const styleReadback = z.discriminatedUnion("status", [
   z.object({ status: z.literal("pending") }),
@@ -85,7 +100,7 @@ export class LiveText {
   capabilities() {
     return {
       backend: "original_locale_transfer",
-      tools: ["live.text.read", "live.text.author", "live.text.verify", "live.text.release", "live.text.style"],
+      tools: ["live.text.read", "live.text.author", "live.text.verify", "live.text.release", "live.text.style", "live.text.create"],
       scope:
         "One existing locale's exportable local text tables, including GUI names and hotkeys; existing Text generator and original import",
       copiesCreated: 0,
@@ -101,6 +116,7 @@ export class LiveText {
       verification:
         "Native locale exports stay stale until Save: retain shared pending guard, then live.text.verify; no import replay",
       nativeStyle: "Existing map-local height, shadow offset and outline width in a clean document",
+      nativeCreate: "New DOCSTR_ key with a single-line value in the active locale",
     };
   }
   private async run<T>(work: () => Promise<T>) {
@@ -127,6 +143,91 @@ export class LiveText {
     const result = await new ComponentTransfer(this.desktop, this.pause).locale(window, locale);
     if (result.source === undefined) throw Error("LIVE_TEXT_EXPORT_UNCONFIRMED");
     return { source: result.source, signature: nativeLocaleSignature(result.source) };
+  }
+  private async reserveTextChange(
+    window: EditorWindow, target: Pick<Target, "archive" | "locale">, archiveSha256: string,
+    pendingId: string, expectedFile: string, candidate: string, signature: string,
+  ) {
+    await fs.writeFile(expectedFile, candidate, { flag: "wx" });
+    await this.imports.reserve(window, {
+      id: pendingId, archive: target.archive, locale: target.locale,
+      processId: window.processId, processStart: window.processStart,
+      archiveSha256, expectedFile, expectedSha256: liveDigest(candidate), signature,
+    });
+  }
+  async create(input: z.infer<typeof textCreateSchema>) {
+    return this.run(async () => {
+      const { name, value, locale, expectedSha256, windowId, archive: file } = textCreateSchema.parse(input);
+      const { archive, sha256 } = await currentArchive(this.workspace.root, file);
+      if (expectedSha256 !== sha256) throw Error("LIVE_TEXT_ARCHIVE_CHANGED");
+      const target = { archive, windowId, locale }, key = "DOCSTR_" + name;
+      const window = await this.window(target);
+      return withEditorLease(window, async () => {
+        const pending = await this.imports.read(window, archive);
+        if (pending) throw Error("LIVE_TEXT_PENDING_SAVE_OR_VERIFY: " + pending.id);
+        if (documentDirty(window)) throw Error("LIVE_TEXT_CREATE_CLEAN_LOCALE_REQUIRED");
+        const captured = await this.capture(window, locale);
+        const normalized = key.toLowerCase();
+        if (parseNativeLocale(captured.source).some(entry => entry.key.toLowerCase() === normalized))
+          throw Error("LIVE_TEXT_CREATE_KEY_EXISTS");
+        // A text ID is shared by the document even when a value exists only in
+        // a different locale and is absent from the active locale's export.
+        const tables = (await inspectArchive(archive)).entries
+          .map(entry => entry.name.replaceAll("\\", "/"))
+          .filter(entry => /^[a-z]{2}[a-z]{2}\.sc2data\/localizeddata\/gamestrings\.txt$/i.test(entry));
+        if (tables.length > 32) throw Error("LIVE_TEXT_CREATE_LOCALE_BOUND");
+        for (const table of tables) {
+          const bytes = await readArchiveEntry(archive, table, { timeoutMs: 5000 });
+          if (bytes.toString("utf8").replace(/^\uFEFF/, "").split(/\r?\n/)
+              .some(line => line.slice(0, line.indexOf("=")).toLowerCase() === normalized))
+            throw Error("LIVE_TEXT_CREATE_KEY_EXISTS");
+        }
+        const candidate = captured.source.replace(/[\r\n]*$/, "") + "\r\n[LocalizedData/GameStrings.txt]" +
+          key + "=" + value + "\r\n";
+        const signature = nativeLocaleSignature(candidate);
+        const selection = { field: "text_create_prepare", unit: name, value: locale };
+        const deadline = performance.now() + 5000;
+        let native = createPreparation.parse(await this.desktop.command(window, 50, selection));
+        while (native.status === "pending" && performance.now() < deadline) {
+          await this.pause(120);
+          native = createPreparation.parse(await this.desktop.command(window, 50, selection));
+        }
+        if (native.status !== "ready") throw Error("LIVE_TEXT_CREATE_VIEW_UNCONFIRMED");
+        const fresh = await this.window(target, window);
+        if (documentDirty(fresh) || (await currentArchive(this.workspace.root, archive)).sha256 !== sha256)
+          throw Error("LIVE_TEXT_CREATE_CLEAN_LOCALE_REQUIRED");
+        const pendingId = randomUUID();
+        const directory = path.join(this.workspace.root, ".sc2mcp-output/editor-live/text", pendingId);
+        await fs.mkdir(directory, { recursive: true });
+        await this.reserveTextChange(fresh, target, sha256, pendingId,
+          path.join(directory, "ExpectedLocale.txt"), candidate, signature);
+        const receipt = { archive, windowId: target.windowId, locale, key, saved: false, copiesCreated: 0,
+          reopensMap: false, retryMutation: false };
+        try {
+          let result = createResult.parse(await this.desktop.command(fresh, 69, {
+            ...selection, field: "text_create", expected: native.guard, token: pendingId, payload: value,
+          }));
+          if (result.status === "not_submitted") {
+            await this.imports.release(fresh, archive, pendingId);
+            return { ...receipt, status: result.status };
+          }
+          const settleUntil = performance.now() + 12000;
+          while (result.status === "pending" && performance.now() < settleUntil) {
+            await this.pause(120);
+            result = createResult.parse(await this.desktop.command(fresh, 69, {
+              field: "text_create_continue", token: pendingId,
+            }));
+          }
+          if (result.status === "pending") throw Error("LIVE_TEXT_CREATE_DID_NOT_SETTLE: " + JSON.stringify(result));
+          if (result.status !== "created" || result.id !== key ||
+              (await currentArchive(this.workspace.root, archive)).sha256 !== sha256)
+            throw Error("LIVE_TEXT_CREATE_RESULT_CHANGED");
+          return { ...receipt, status: "create_submitted", pendingId, nativeSaveRequired: true };
+        } catch (error) {
+          return { ...receipt, status: "unknown", pendingId, error: String(error) };
+        }
+      });
+    });
   }
   async style(input: z.infer<typeof textStyleSchema>) {
     return this.run(async () => {
@@ -288,18 +389,7 @@ export class LiveText {
           this.snapshots.delete(args.snapshotId);
           const pendingId = randomUUID(),
             expectedFile = path.join(path.dirname(root), "ExpectedLocale.txt");
-          await fs.writeFile(expectedFile, candidate, { flag: "wx" });
-          await this.imports.reserve(w, {
-            id: pendingId,
-            archive: s.target.archive,
-            locale: s.target.locale,
-            processId: w.processId,
-            processStart: w.processStart,
-            archiveSha256: s.archiveSha256,
-            expectedFile,
-            expectedSha256: liveDigest(candidate),
-            signature,
-          });
+          await this.reserveTextChange(w, s.target, s.archiveSha256, pendingId, expectedFile, candidate, signature);
           try {
             const native = await new ComponentTransfer(this.desktop, this.pause).locale(
                 w,

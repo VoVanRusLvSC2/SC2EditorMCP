@@ -53,6 +53,9 @@ internal static partial class LiveEditor {
     return args.Length==12&&args[0]=="memory-command"&&args[5]=="69"&&
         MemoryData.TriggerTextWriteField(args[7]);
   }
+  private static bool CreateTextRequest(string[] args) {
+    return args.Length==12&&args[0]=="memory-command"&&args[5]=="69"&&args[7]=="text_create";
+  }
   private static object Run(string[] args) {
     if(args.Length==2&&args[0]=="window")return Read(new IntPtr(Int64.Parse(args[1])));
     if(args.Length==6&&args[0]=="archive-owner") {
@@ -61,7 +64,7 @@ internal static partial class LiveEditor {
         throw new Exception("LIVE_MAP_IDENTITY_WINDOW_CHANGED");
       return ReadArchiveIdentity(hwnd,w,args[5]);
     }
-    if((args.Length==5&&args[0]=="memory-inspect")||(args.Length==11&&args[0]=="memory-command")||TriggerTextWriteRequest(args)){
+    if((args.Length==5&&args[0]=="memory-inspect")||(args.Length==11&&args[0]=="memory-command")||TriggerTextWriteRequest(args)||CreateTextRequest(args)){
       uint operation=args.Length==5?0:UInt32.Parse(args[5]);
       IntPtr hwnd=new IntPtr(Int64.Parse(args[1]));Window w=Read(hwnd);
       if(operation==109) {
@@ -99,8 +102,8 @@ internal static partial class LiveEditor {
       bool regionCreate=operation==111;
       bool terrain=regionalTerrain||lighting||regionCreate||operation==105||(operation>=24&&operation<=26)||operation==63||(operation>=30&&operation<=39)||(operation>=43&&operation<=45);
       bool modalPlacement=operation==25||operation==30||operation==36||operation==38||(operation>=52&&operation<=54)||(operation>=56&&operation<=59);
-      bool fontStyleWrite=operation==69&&args[7]=="font_style_set"&&w!=null&&w.title.StartsWith("Text - [");
-      bool inspection=fontStyleWrite||(((operation>=50&&operation<=59)||(operation>=60&&operation<=62)||operation==64||operation==65)&&w!=null&&(w.title.StartsWith("Triggers - [")||w.title.StartsWith("UI - [")||w.title.StartsWith("Import - [")||w.title.StartsWith("Text - [")||w.title.StartsWith("Terrain - [")||w.title.StartsWith("Data - [")))||((operation==66||operation==67||operation==68||operation==69)&&w!=null&&w.title.StartsWith("Triggers - ["));
+      bool textWrite=operation==69&&(args[7]=="font_style_set"||args[7]=="text_create_continue"||CreateTextRequest(args))&&w!=null&&w.title.StartsWith("Text - [");
+      bool inspection=textWrite||(((operation>=50&&operation<=59)||(operation>=60&&operation<=62)||operation==64||operation==65)&&w!=null&&(w.title.StartsWith("Triggers - [")||w.title.StartsWith("UI - [")||w.title.StartsWith("Import - [")||w.title.StartsWith("Text - [")||w.title.StartsWith("Terrain - [")||w.title.StartsWith("Data - [")))||((operation==66||operation==67||operation==68||operation==69)&&w!=null&&w.title.StartsWith("Triggers - ["));
       if(w==null||w.processId.ToString()!=args[2]||w.processStart!=args[3]||w.title.Replace("*]","]")!=args[4].Replace("*]","]")||(!w.enabled&&(operation<4||operation>6)&&!modalPlacement)||(!inspection&&!w.title.StartsWith(terrain?"Terrain - [":"Data - [")))throw new Exception(terrain?"LIVE_EXACT_TERRAIN_WINDOW_REQUIRED":"LIVE_MEMORY_EXACT_DATA_WINDOW_REQUIRED");
       if(operation>=24&&operation<=26&&PortableRefreshEditor(w))
         return PortableDocumentCommand(hwnd,w,operation,args[8],args[10]);
@@ -137,8 +140,8 @@ internal static partial class LiveEditor {
           ((operation==51&&(args[7]=="data.unit_add"||args[7]=="data.effect_add"||
                             args[7]=="data.ability_add"||args[7]=="data.actor_add"))||
           (operation>=52&&operation<=54)||operation==58||operation==59);
-      bool currentEditor=regionalTerrain||lighting||regionCreate||((currentPlacement||currentTrigger||currentData||currentUi||currentFiles||currentSettings||currentDataAdd||fontStyleWrite)&&PortableRefreshEditor(w));
-      if(fontStyleWrite&&!currentEditor)throw new Exception("LIVE_FONT_STYLE_BUILD_UNSUPPORTED");
+      bool currentEditor=regionalTerrain||lighting||regionCreate||((currentPlacement||currentTrigger||currentData||currentUi||currentFiles||currentSettings||currentDataAdd||textWrite)&&PortableRefreshEditor(w));
+      if(textWrite&&!currentEditor)throw new Exception("LIVE_TEXT_WRITE_BUILD_UNSUPPORTED");
       if(operation==69&&MemoryData.TriggerTextWriteField(args[7])&&(!TriggerTextWriteRequest(args)||!currentEditor))
         throw new Exception(args[7]=="trigger_hint_set"?"LIVE_TRIGGER_HINT_BUILD_UNSUPPORTED":
             args[7].StartsWith("trigger_grammar_")?"LIVE_TRIGGER_GRAMMAR_BUILD_UNSUPPORTED":
@@ -187,7 +190,7 @@ internal static partial class LiveEditor {
         try {
           if(line.Length>16384)throw new Exception("LIVE_MEMORY_REQUEST_BOUND");
           var request=Json.Deserialize<string[]>(line);
-          if(request==null||!((request.Length==11&&request[0]=="memory-command")||TriggerTextWriteRequest(request)||(request.Length==1&&request[0]=="list")||(request.Length==2&&request[0]=="window")||(request.Length==6&&(request[0]=="archive-owner"||request[0]=="open"))))throw new Exception("LIVE_MEMORY_REQUEST_INVALID");
+          if(request==null||!((request.Length==11&&request[0]=="memory-command")||TriggerTextWriteRequest(request)||CreateTextRequest(request)||(request.Length==1&&request[0]=="list")||(request.Length==2&&request[0]=="window")||(request.Length==6&&(request[0]=="archive-owner"||request[0]=="open"))))throw new Exception("LIVE_MEMORY_REQUEST_INVALID");
           Console.WriteLine(Json.Serialize(Run(request)));
         }catch(Exception error){Console.WriteLine(Json.Serialize(new {error=error.Message}));}
       }

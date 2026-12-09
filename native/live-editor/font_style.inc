@@ -8,7 +8,7 @@ static constexpr FontNumberControl fontNumbers[] = {
   {L"height", 27, 28}, {L"shadowOffset", 43, 44}, {L"outlineWidth", 45, 46},
 };
 
-static HWND FontControl(HWND root, int id, const wchar_t *type) {
+static HWND TextVisibleControl(HWND root, int id, const wchar_t *type) {
   HWND found = nullptr;
   for (const auto hwnd : Children(root)) {
     if (GetDlgCtrlID(hwnd) != id || !IsWindowVisible(hwnd) || Class(hwnd) != type) continue;
@@ -18,8 +18,8 @@ static HWND FontControl(HWND root, int id, const wchar_t *type) {
   return found;
 }
 
-static bool FontStyleTab(HWND root, bool select) {
-  const auto tab = FontControl(root, 13, L"SysTabControl32");
+static bool TextSelectTab(HWND root, const wchar_t *name, bool select) {
+  const auto tab = TextVisibleControl(root, 13, L"SysTabControl32");
   if (!tab || !IsWindowVisible(tab) || !IsWindowEnabled(tab)) return false;
   const auto count = SendMessageW(tab, TCM_GETITEMCOUNT, 0, 0);
   if (count < 1 || count > 8) return false;
@@ -31,7 +31,7 @@ static bool FontStyleTab(HWND root, bool select) {
     item.pszText = text;
     item.cchTextMax = std::size(text);
     if (!SendMessageW(tab, TCM_GETITEMW, index, reinterpret_cast<LPARAM>(&item))) return false;
-    if (Clean(text) != L"Font Styles") continue;
+    if (Clean(text) != name) continue;
     if (target >= 0) return false;
     target = index;
   }
@@ -43,7 +43,7 @@ static bool FontStyleTab(HWND root, bool select) {
   return SendMessageW(tab, TCM_GETCURSEL, 0, 0) == target;
 }
 
-static bool FontStyleSource(HWND root, HWND box) {
+static bool TextChooseLocalSource(HWND root, HWND box) {
   const auto title = PlacementTitle(Text(root));
   const auto start = title.find(L'['), end = title.rfind(L']');
   if (start == title.npos || end == title.npos || end <= start + 1) return false;
@@ -79,17 +79,17 @@ static void FontStyleExecute(LiveDataRequest *request, HWND root) {
       })) {
     Fail(request, L"LIVE_FONT_STYLE_CLEAN_CONTEXT_REQUIRED"); return;
   }
-  if (!FontStyleTab(root, !write)) {
+  if (!TextSelectTab(root, L"Font Styles", !write)) {
     Fail(request, L"LIVE_FONT_STYLE_TAB_UNAVAILABLE"); return;
   }
-  const auto source = FontControl(root, 14, L"ComboBox"), search = FontControl(root, 16, L"Edit"),
-      list = FontControl(root, 24, L"SysListView32");
+  const auto source = TextVisibleControl(root, 14, L"ComboBox"), search = TextVisibleControl(root, 16, L"Edit"),
+      list = TextVisibleControl(root, 24, L"SysListView32");
   if (!source || !search || !list || !IsWindowVisible(source) || !IsWindowVisible(search) ||
       !IsWindowVisible(list) || !IsWindowEnabled(source) || !IsWindowEnabled(search) || !IsWindowEnabled(list)) {
     Fail(request, L"LIVE_FONT_STYLE_VIEW_UNAVAILABLE"); return;
   }
   if (!TriggerTextLocalSource(root, source)) {
-    if (write || !FontStyleSource(root, source)) {
+    if (write || !TextChooseLocalSource(root, source)) {
       Fail(request, L"LIVE_FONT_STYLE_SOURCE_UNCONFIRMED"); return;
     }
     Result(request, L"{\"status\":\"pending\"}"); return;
@@ -117,8 +117,8 @@ static void FontStyleExecute(LiveDataRequest *request, HWND root) {
   std::wstring fields = L"{";
   HWND edit = nullptr, spinner = nullptr;
   for (const auto &number : fontNumbers) {
-    const auto field = FontControl(root, number.editId, L"Edit");
-    const auto spin = FontControl(root, number.spinId, UPDOWN_CLASSW);
+    const auto field = TextVisibleControl(root, number.editId, L"Edit");
+    const auto spin = TextVisibleControl(root, number.spinId, UPDOWN_CLASSW);
     if (!field || !spin || !IsWindowVisible(field) || !IsWindowVisible(spin)) {
       Fail(request, L"LIVE_FONT_STYLE_CONTROL_UNAVAILABLE"); return;
     }

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
 import { Workspace } from "../core/workspace.js";
-import { LiveText } from "../modules/editorLive/text.js";
+import { LiveText, textCreateSchema } from "../modules/editorLive/text.js";
 import { PendingText } from "../modules/editorLive/pendingText.js";
 import {
   parseNativeLocale,
@@ -21,6 +21,19 @@ import { registerTextTools } from "../modules/text/tools.js";
 import { compileAuthorScript } from "../app/authoringScript.js";
 import { runMcpBatch, type BatchTool } from "../app/mcpBatch.js";
 import type { McpServer } from "@modelcontextprotocol/server";
+
+test("native Add Text preserves its suffix and literal value and requires explicit stage", () => {
+  const command = 'live text.create archive=Current.SC2Map windowId=42 locale=ruRU ' +
+    'name=Mission/Arrival value="  Конвой прибыл  " expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.equal(step.tool, "live.text.create");
+  const input = textCreateSchema.parse(step.args);
+  assert.equal(input.name, "Mission/Arrival");
+  assert.equal(input.value, "  Конвой прибыл  ");
+  assert.throws(() => textCreateSchema.parse({ ...input, name: "DOCSTR_Mission/Arrival" }));
+  assert.throws(() => textCreateSchema.parse({ ...input, value: "first\nsecond" }));
+});
 
 test("compact Font Styles reads can plan and changes require an explicit stage", () => {
   const command = "live text.style archive=Current.SC2Map windowId=42 id=ConvoyAlert";

@@ -334,6 +334,7 @@ const directCommands = new Set([
   "live.ui.author",
   "live.ui.release",
   "live.text.read",
+  "live.text.create",
   "live.text.style",
   "live.text.author",
   "live.text.verify",

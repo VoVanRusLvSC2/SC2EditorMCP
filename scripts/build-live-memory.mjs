@@ -30,6 +30,7 @@ try {
     "import_dialog.inc",
     "module_inspection.inc",
     "font_style.inc",
+    "text_create.inc",
     "trigger_script.inc",
     "trigger_localized_text.inc",
     "trigger_graph.inc",

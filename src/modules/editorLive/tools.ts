@@ -83,7 +83,7 @@ import {
   appendConfiguredTrigger,
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
-import { textReadSchema, textAuthorSchema, textStyleSchema, textVerifySchema } from "./text.js";
+import { textReadSchema, textAuthorSchema, textCreateSchema, textStyleSchema, textVerifySchema } from "./text.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -933,6 +933,15 @@ export function registerEditorLiveTools(
       inputSchema: textReadSchema,
     },
     async (a) => result(await live.text.read(a)),
+  );
+  server.registerTool(
+    "live.text.create",
+    {
+      description:
+        "Create a map-local text entry with the original Text Editor's Add Text and Change Text ID controls. Use the clean current archive hash from live.document.status, the active locale, a new name such as Mission/Arrival without the DOCSTR_ prefix, and a single-line value. Returns the exact key and pendingId. Request native File > Save and then live.text.verify. An uncertain submission never replays.",
+      inputSchema: textCreateSchema,
+    },
+    async (a) => result(await live.text.create(a)),
   );
   server.registerTool(
     "live.text.style",

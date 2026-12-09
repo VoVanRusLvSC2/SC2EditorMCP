@@ -384,7 +384,9 @@ static HMENU ModuleNamedSubmenu(HMENU menu, const wchar_t* name) {
 }
 
 static const wchar_t *ReadTriggerLocales(HWND root, std::wstring &active, std::wstring &registered) {
-  if (Text(root).rfind(L"Triggers - [", 0) != 0) return L"LIVE_TRIGGER_LOCALE_CONTEXT_REQUIRED";
+  const auto title = Text(root);
+  if (title.rfind(L"Triggers - [", 0) != 0 && title.rfind(L"Text - [", 0) != 0)
+    return L"LIVE_TRIGGER_LOCALE_CONTEXT_REQUIRED";
   const auto main = GetMenu(root);
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(main), 0);
   const auto locale = ModuleNamedSubmenu(ModuleNamedSubmenu(main, L"Map"), L"Locale");
@@ -428,6 +430,7 @@ static void TriggerLocaleMenu(LiveDataRequest *request, HWND root) {
 
 #include "trigger_localized_text.inc"
 #include "font_style.inc"
+#include "text_create.inc"
 static void RemoveImportResource(LiveDataRequest *request, HWND root) {
   const auto stop = [&](const wchar_t *reason) {
     Result(request, L"{\"status\":\"stopped\",\"reason\":" + Quote(reason) + L"}");
@@ -524,6 +527,13 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   const std::wstring field = b->field;
+  if ((b->operation == 50 && field == L"text_create_prepare") ||
+      (b->operation == 69 && field == L"text_create")) {
+    TextCreateExecute(b, root); return;
+  }
+  if (b->operation == 69 && field == L"text_create_continue") {
+    TextCreateContinue(b, root); return;
+  }
   if ((b->operation == 50 && field == L"font_style_read") ||
       (b->operation == 69 && field == L"font_style_set")) {
     FontStyleExecute(b, root); return;

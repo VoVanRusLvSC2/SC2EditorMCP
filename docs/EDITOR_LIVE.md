@@ -1645,6 +1645,16 @@ Undo and Redo restored the complete exact archive on its original path in the
 same frame. A separate duplicate trigger parameter key was discarded from its
 non-owning table by the original serializer and returned a verification failure.
 
+### Create a map-local text key
+
+Use `live.text.create` in a clean saved map, with its current archive hash
+from `live.document.status` and the active locale. Pass a name such as
+`Mission/Arrival` and a single-line value. The original Text Editor creates
+the entry and its `DOCSTR_Mission/Arrival` ID. The adapter verifies the inline
+ID and guards the submission with the usual Text pending record. Use native
+File > Save, then verify the complete locale export with `live.text.verify`
+and the returned `pendingId`.
+
 ### Map-local font styles
 
 Use `live.text.style` with the archive, a window ID for the same document, and
