@@ -19,6 +19,43 @@ const distance = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.y - b.y);
 const round = (n: number) => Math.round(n * 10) / 10;
 const adjacent = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
 
+const clearanceReach = 6;
+const clearanceDistance = Array.from({ length: clearanceReach + 1 }, (_, dy) =>
+  Array.from({ length: clearanceReach + 1 }, (_, dx) => spacing *
+    Math.hypot(Math.max(0, dx - .5), Math.max(0, dy - .5))));
+
+/** Match the nearest occupied half-cell, including the boundary of the grid. */
+export function measureMissionClearance(cells: Uint8Array, width: number, height: number) {
+  const horizontal = new Uint8Array(cells.length);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    let distance = 0;
+    for (let x = 0; x < width; x++) {
+      distance = cells[row + x] ? 0 : Math.min(clearanceReach + 1, distance + 1);
+      horizontal[row + x] = distance;
+    }
+    distance = 0;
+    for (let x = width - 1; x >= 0; x--) {
+      distance = cells[row + x] ? 0 : Math.min(clearanceReach + 1, distance + 1);
+      horizontal[row + x] = Math.min(horizontal[row + x], distance);
+    }
+  }
+  const result = new Float32Array(cells.length);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = y * width + x;
+    if (cells[i]) continue;
+    let nearest = horizontal[i] <= clearanceReach ? clearanceDistance[0][horizontal[i]] : Infinity;
+    for (let dy = 1; dy <= clearanceReach && clearanceDistance[dy][0] < nearest; dy++) {
+      const north = y + dy < height ? horizontal[i + dy * width] : 0;
+      const south = y >= dy ? horizontal[i - dy * width] : 0;
+      const dx = Math.min(north, south);
+      if (dx <= clearanceReach) nearest = Math.min(nearest, clearanceDistance[dy][dx]);
+    }
+    result[i] = nearest < Infinity ? nearest : 3;
+  }
+  return result;
+}
+
 export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitecture, terrain: TerrainState,
   footprints: Circle[], props: Pick<PlacementObject, "catalogId" | "position">[],
   lighting: string | undefined, economy: { id: string; base: Circle; deposit: Circle }[],
@@ -55,18 +92,8 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
             Math.max(Math.abs(f.x - p.x), Math.abs(f.y - p.y)) < f.halfWidth) solid[i] = 1;
         }
   }
-  const offsets = Array.from({ length: 169 }, (_, n) => {
-    const x = n % 13 - 6, y = Math.floor(n / 13) - 6;
-    return { x, y, d: spacing * Math.hypot(Math.max(0, Math.abs(x) - .5), Math.max(0, Math.abs(y) - .5)) };
-  }).sort((a, b) => a.d - b.d);
-  const measureClearance = (cells: Uint8Array) => Float32Array.from(cells, (blocked, i) => {
-    if (blocked) return 0;
-    const x = i % width, y = Math.floor(i / width);
-    return offsets.find(o => x + o.x < 0 || x + o.x >= width || y + o.y < 0 || y + o.y >= height ||
-      cells[(y + o.y) * width + x + o.x])?.d ?? 3;
-  });
-  const clearance = measureClearance(solid);
-  const terrainClearance = terrainSolid && measureClearance(terrainSolid);
+  const clearance = measureMissionClearance(solid, width, height);
+  const terrainClearance = terrainSolid && measureMissionClearance(terrainSolid, width, height);
   const heights = Float32Array.from(solid, (_, i) => terrain.heights.sample(coords(i)).height);
 
   function candidates(at: Point2, radius: number, accept: (i: number) => boolean, near = 2.5, free = clearance) {

@@ -297,6 +297,9 @@ export class SyncHeightMap {
 export class TextureMasks {
   readonly width: number;
   readonly height: number;
+  private readonly blend = new Float64Array(8);
+  private readonly fractions = new Float64Array(8);
+  private readonly quantized = new Int16Array(8);
   constructor(readonly bytes: Buffer) {
     header(bytes, "MASK", 102, 64);
     this.width = bytes.readUInt32LE(12);
@@ -360,14 +363,26 @@ export class TextureMasks {
     }
   }
   weights(x: number, y: number): number[] {
-    return Array.from({ length: 8 }, (_, l) => this.get(x, y, l));
+    const weights = new Array<number>(8);
+    const stride = (this.width * this.height) / 2;
+    const odd = x % 2;
+    let index = this.byteIndex(x, y, 0);
+    for (let layer = 0; layer < 8; layer++, index += stride) {
+      const value = this.bytes[index];
+      weights[layer] = odd ? value & 15 : value >>> 4;
+    }
+    return weights;
   }
   paint(x: number, y: number, layer: number, strength: number): void {
-    const old = this.weights(x, y);
-    const next = old.map(
-      (v, l) => v * (1 - strength) + (l === layer ? 15 * strength : 0),
-    );
-    this.setWeights(x, y, next);
+    const stride = (this.width * this.height) / 2;
+    const keep = 1 - strength;
+    const odd = x % 2;
+    let index = this.byteIndex(x, y, 0);
+    for (let slot = 0; slot < 8; slot++, index += stride) {
+      const value = this.bytes[index];
+      this.blend[slot] = (odd ? value & 15 : value >>> 4) * keep + (slot === layer ? 15 * strength : 0);
+    }
+    this.setWeights(x, y, this.blend);
   }
   replace(
     x: number,
@@ -382,11 +397,18 @@ export class TextureMasks {
     weights[toLayer] += amount;
     this.setWeights(x, y, weights);
   }
-  setWeights(x: number, y: number, next: number[]): void {
+  setWeights(x: number, y: number, next: number[] | Float64Array): void {
+    let sum = 0;
+    for (const weight of next) sum += weight;
+    if (next.length === 8 && sum <= Number.MAX_VALUE / 15 && next.every(weight => weight >= 0)) {
+      this.writeNormalized(x, y, next, sum);
+      return;
+    }
     let remainder = 15;
 
-    const total = next.reduce((a, b) => a + b, 0);
-    const normalized = next.map((v) => (total ? (v * 15) / total : 0));
+    const raw = Array.isArray(next) ? next : Array.from(next);
+    const total = raw.reduce((a, b) => a + b, 0);
+    const normalized = raw.map((v) => (total ? (v * 15) / total : 0));
     const result = normalized.map((v) => Math.floor(v));
     remainder -= result.reduce((a, b) => a + b, 0);
     for (const l of normalized
@@ -395,6 +417,25 @@ export class TextureMasks {
       .slice(0, remainder))
       result[l.l]++;
     for (let l = 0; l < 8; l++) this.set(x, y, l, result[l]);
+  }
+  private writeNormalized(x: number, y: number, weights: ArrayLike<number>, sum: number): void {
+    let remainder = 15;
+    for (let layer = 0; layer < 8; layer++) {
+      const value = sum ? (weights[layer] * 15) / sum : 0;
+      const whole = Math.floor(value);
+      this.quantized[layer] = whole;
+      this.fractions[layer] = value - whole;
+      remainder -= whole;
+    }
+    // At most one extra nibble per layer. Resolve exact ties by layer order.
+    for (let i = 0; i < Math.min(8, remainder); i++) {
+      let highest = 0;
+      for (let layer = 1; layer < 8; layer++)
+        if (this.fractions[layer] > this.fractions[highest]) highest = layer;
+      this.quantized[highest]++;
+      this.fractions[highest] = -1;
+    }
+    this.setQuantizedWeights(x, y, this.quantized);
   }
 }
 export class SyncTextureInfo {

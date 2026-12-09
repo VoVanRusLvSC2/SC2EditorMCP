@@ -6,7 +6,7 @@ import { auditBaseScale } from "../modules/world/baseScale.js";
 import type { Survey } from "../modules/world/tacticalScheme.js";
 import { missionArchitectureSchema, resolveArchitecture } from "../modules/world/missionArchitecture.js";
 import { architectureStoryLayers } from "../modules/world/architectureSurface.js";
-import { assertMissionCirculation, assertOperationalCourts, auditMissionArchitecture } from "../modules/world/missionArchitectureAudit.js";
+import { assertMissionCirculation, assertOperationalCourts, auditMissionArchitecture, measureMissionClearance } from "../modules/world/missionArchitectureAudit.js";
 import { protectCourtFloors, resolveOperationalCourts } from "../modules/world/operationalCourts.js";
 import { placeArchitectureForces } from "../modules/world/architectureForces.js";
 import { planWorld, resolveWorldSpec } from "../modules/world/plan.js";
@@ -16,6 +16,27 @@ import { decorDensityCells } from "../modules/world/missionFieldSheet.js";
 import { regionContours, spatialTriggerIndex } from "../modules/world/missionTriggerSheet.js";
 
 const start = { x: 16, y: 32 }, goal = { x: 48, y: 32 };
+
+test("mission clearance preserves the bounded stencil and exterior obstacle distances", () => {
+  for (const [width, height] of [[3, 5], [19, 26], [68, 51]]) {
+    const cells = new Uint8Array(width * height);
+    for (let i = 0; i < cells.length; i++) cells[i] = Number(i % 79 === 18 || i % 163 === 2);
+    const expected = Float32Array.from(cells, (blocked, i) => {
+      if (blocked) return 0;
+      const x = i % width, y = Math.floor(i / width);
+      let nearest = Infinity;
+      for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height || cells[ny * width + nx])
+          nearest = Math.min(nearest, .5 * Math.hypot(Math.max(0, Math.abs(dx) - .5),
+            Math.max(0, Math.abs(dy) - .5)));
+      }
+      return nearest === Infinity ? 3 : nearest;
+    });
+    assert.deepEqual(measureMissionClearance(cells, width, height), expected);
+  }
+});
+
 const layout = {
   zones: [{ id: "Start", center: start }, { id: "Goal", center: goal }],
   routes: [{ from: "Start", to: "Goal", points: [start, goal], width: 4 }],

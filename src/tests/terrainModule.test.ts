@@ -240,6 +240,25 @@ test("tiled mask addressing crosses 64-pixel boundaries without touching neighbo
     weights.forEach((weight, layer) => reference.set(x, 0, layer, weight));
   }
   assert.deepEqual(masks.bytes, reference.bytes);
+
+  // Compare to the original largest-remainder calculation, including ties,
+  // zero weights, odd/even writes and repeated layers crossing the tile seam.
+  for (const x of [62, 63, 64, 65]) for (const strength of [0, .13, .5, .61, 1]) {
+    for (const slot of [0, 7]) {
+      const weights = Array.from({length: 8}, (_, l) =>
+        reference.get(x, 0, l) * (1 - strength) + (l === slot ? 15 * strength : 0));
+      const sum = weights.reduce((a, b) => a + b, 0);
+      const normalized = weights.map(v => sum ? v * 15 / sum : 0);
+      const layers = normalized.map(Math.floor);
+      const missing = 15 - layers.reduce((a, b) => a + b, 0);
+      normalized.map((v, l) => ({l, fraction: v - layers[l]}))
+        .sort((a, b) => b.fraction - a.fraction || a.l - b.l)
+        .slice(0, missing).forEach(({l}) => layers[l]++);
+      layers.forEach((v, l) => reference.set(x, 0, l, v));
+      masks.paint(x, 0, slot, strength);
+      assert.deepEqual(masks.bytes, reference.bytes);
+    }
+  }
 });
 
 test("new palette assets resolve through browse; texture painting updates masks and sync names/indices", async () => {
