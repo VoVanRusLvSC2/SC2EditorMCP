@@ -8,6 +8,7 @@ import { resolveOperationalCourts } from "../modules/world/operationalCourts.js"
 import { areaDistance } from "../modules/terrain/geometry.js";
 import { stageTriggers } from "../modules/world/gameplay.js";
 import { escortWaypoints } from "../modules/world/stages.js";
+import { roadFlank, roadFlankContour } from "../modules/world/roadRelief.js";
 import { architectureStoryLayers } from "../modules/world/architectureSurface.js";
 
 const original = campaignDesign.parse(
@@ -18,6 +19,29 @@ const original = campaignDesign.parse(
     ),
   ),
 );
+
+test("a haul-road cutting follows the declared direction, survives a span starting near a bend and preserves the road", () => {
+  const flank = roadFlank.parse({ id: "HaulCut", purpose: "Excavated shoulder",
+    form: "cut", side: "right", span: [0.26, 0.70], setback: 5, depth: 7, material: "Valhalla1" });
+  const design = campaignDesign.parse({ ...original,
+    roads: original.roads.map(r => r.from === "Busbar" ? {...r, flanks: [flank]} : r) });
+  const spec = resolveWorldSpec(compileCampaignDesign(design, 49073));
+  const layout = planWorld(spec);
+  const cut = structureLayout(spec, layout).contours.find(c => c.id === flank.id)!;
+  assert.equal(cut.cliffLevel, 0);
+  assert.ok(cut.rows.length >= 5);
+  assert.throws(() => compileCampaignDesign(campaignDesign.parse({...design, terrain: [
+    ...(design.terrain ?? []), {id: "OccupiedPad", zone: "Busbar", purpose: "Maintenance pad",
+      material: "Valhalla1", points: cut.points},
+  ]}), 49073), /RELIEF_OVERLAP: HaulCut\/OccupiedPad/);
+  const road = layout.routes.find(r => r.from === "Busbar" && r.to === "Lift")!;
+  const reverse = roadFlankContour("Lift", [...road.points].reverse(), road.width, {
+    ...flank, side: "left", span: [1-flank.span[1], 1-flank.span[0]],
+  });
+  assert.deepEqual(new Set(reverse.points.map(p => p.x + "," + p.y)), new Set(cut.points.map(p => p.x + "," + p.y)));
+  assert.throws(() => roadFlankContour("Lift", [{x: 10,y: 10},{x: 30,y: 10},{x: 12,y: 10}], 4,
+    {...flank, span: [0,1]}), /RELIEF_HAIRPIN/);
+});
 
 test("escort binds a distinct participant and the ordered bends of the resolved road", () => {
   const design = campaignDesign.parse({

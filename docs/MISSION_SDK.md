@@ -57,6 +57,22 @@ planning estimates. Choose geometry, routes, encounter composition and scenic
 clusters for the new mission. Each road through a planned court reserves its
 own lane for movement and dressing clearance.
 
+With two surveys, `reliefAdjustments` measures playable ground and the scenic
+perimeter separately. Each row gives the candidate's current cell count, the
+reference proportion scaled to that region's capacity and the signed change.
+Bounds and cliff samples are required on both sides. A regional target is a
+composition measurement. Use the mission route to decide where it belongs.
+
+A road can carry a `flanks` array. The following item places a continuous cut on
+the right of a hauling road from 26% through 70% of its length. Distances are
+in SC2 cells. The setback starts at the reserved traffic edge, including stage
+width overrides. A ridge uses `form:"ridge"`. Both follow the declared road
+direction through its bends and compile into editable native cliff contours.
+
+```json
+{"id":"HaulCut","purpose":"Excavation beside the lower hauling road","form":"cut","side":"right","span":[0.26,0.70],"setback":5,"depth":7,"material":"Valhalla1"}
+```
+
 For connected machinery, use a site's `decor` group with `formation:"run"`.
 The first piece keeps its pivot at the group anchor. Pieces follow in list
 order along the heading. The generator aligns the sides and spaces the facing

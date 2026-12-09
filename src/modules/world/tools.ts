@@ -45,7 +45,7 @@ export function registerWorldTools(
     inputSchema:materialQuery,
   }, a => response(materialCatalog(a)));
   server.registerTool("world.study_campaign", {
-    description: "Measure campaign scale, encounters, altitude, material masks and spatial density from a survey. An optional second survey compares the same criteria, identifies estimates and reports coverage. Returns aggregate design targets without generating terrain.",
+    description: "Measure campaign scale, encounters, terrain, materials and density. Compare a second survey for coverage and reliefAdjustments (cell changes per tier inside the playable area and around its perimeter). Returns planning data.",
     inputSchema: z.object({referenceSurvey:z.string().min(1).max(512),candidateSurvey:z.string().min(1).max(512).optional(),
       targetSize:z.tuple([worldSize, worldSize]).optional()}).strict(),
   }, a => response(world.studyCampaign(a.referenceSurvey, a.candidateSurvey, a.targetSize)));

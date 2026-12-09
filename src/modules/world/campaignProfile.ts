@@ -105,11 +105,18 @@ export async function readCampaignSurvey(workspace: Workspace, filename: string)
 export function campaignProfile(s: Survey) {
   const area = s.width * s.height;
   const levels = new Map<number, number>();
+  const inside = new Map<number, number>(), outside = new Map<number, number>();
+  const b = s.source.evidence?.playable === "missing" ? undefined : s.playable;
   let cliffCells = 0;
   for (let y = 0; y < s.height; y++) {
     for (let x = 0; x < s.width; x++) {
       const level = s.cliffLevels[y][x];
       levels.set(level, (levels.get(level) ?? 0) + 1);
+      if (b) {
+        const segment = x + 0.5 >= b.left && x + 0.5 < b.right && y + 0.5 >= b.bottom && y + 0.5 < b.top
+          ? inside : outside;
+        segment.set(level, (segment.get(level) ?? 0) + 1);
+      }
       if (
         (x > 0 && s.cliffLevels[y][x - 1] !== level) ||
         (x + 1 < s.width && s.cliffLevels[y][x + 1] !== level) ||
@@ -145,7 +152,6 @@ export function campaignProfile(s: Survey) {
   const dressingKnown = objectsKnown && !preview;
   const forceCountsKnown = objectsKnown && (!preview || counts.Unit > 0);
   const cliffsKnown = s.source.evidence?.cliffs !== "missing";
-  const b = s.playable;
   const stops = s.firstLook?.stops;
   const routes = s.firstLook?.routes.filter((r) => r.kind === "advance") ?? [];
   const march = routes.reduce(
@@ -219,6 +225,7 @@ export function campaignProfile(s: Survey) {
         )
       : null,
     tierCells: cliffsKnown ? Object.fromEntries(levels) : null,
+    tierRegions: cliffsKnown && b ? { playable: Object.fromEntries(inside), perimeter: Object.fromEntries(outside) } : null,
     materialShare: Object.fromEntries(
       materials.map(([id, n]) => [id, round((100 * n) / totalWeight)]),
     ),
@@ -226,25 +233,29 @@ export function campaignProfile(s: Survey) {
   };
 }
 
-function layoutBudget(profile: ReturnType<typeof campaignProfile>, width: number, height: number) {
-  const cells = width * height;
-  const sourceCells = profile.size[0] * profile.size[1];
-  const scaledCount = (n: number | null) =>
-    n === null ? null : Math.round((n * cells) / sourceCells);
-  const shares = Object.entries(profile.tierCells ?? {})
+function distributeTiers(counts: Record<string, number>, cells: number) {
+  const sourceCells = Object.values(counts).reduce((a, b) => a + b, 0);
+  if (!sourceCells) return cells === 0 ? {} : null;
+  const shares = Object.entries(counts)
     .map(([tier, count]) => {
       const scaled = (count * cells) / sourceCells;
       return { tier, cells: Math.floor(scaled), remainder: scaled % 1 };
     })
     .sort((a, b) => b.remainder - a.remainder || Number(a.tier) - Number(b.tier));
   const leftover = cells - shares.reduce((sum, s) => sum + s.cells, 0);
+  return Object.fromEntries(shares.map((s, i) => [s.tier, s.cells + Number(i < leftover)]));
+}
+
+function layoutBudget(profile: ReturnType<typeof campaignProfile>, width: number, height: number) {
+  const cells = width * height;
+  const sourceCells = profile.size[0] * profile.size[1];
+  const scaledCount = (n: number | null) =>
+    n === null ? null : Math.round((n * cells) / sourceCells);
   const occupied = profile.metrics.occupied;
   return {
     size: [width, height],
     totalCells: cells,
-    tierCells:
-      profile.tierCells &&
-      Object.fromEntries(shares.map((s, i) => [s.tier, s.cells + Number(i < leftover)])),
+    tierCells: profile.tierCells && distributeTiers(profile.tierCells, cells),
     playableCells: profile.metrics.playable
       ? Math.round((profile.metrics.playable.value * cells) / 100)
       : null,
@@ -304,6 +315,15 @@ export function studyCampaign(
       targetSize?.[0] ?? candidate?.width ?? reference.width,
       targetSize?.[1] ?? candidate?.height ?? reference.height,
     ),
+    reliefAdjustments: baseline.tierRegions && proposed?.tierRegions ? Object.fromEntries(
+      (["playable", "perimeter"] as const).map(region => {
+        const current = proposed.tierRegions![region];
+        const capacity = Object.values(current).reduce((a, b) => a + b, 0);
+        const target = distributeTiers(baseline.tierRegions![region], capacity);
+        const tiers = [...new Set([...Object.keys(current), ...Object.keys(target ?? {})])].map(Number).sort((a,b) => a-b);
+        return [region, target && tiers.map(tier => ({ tier, current: current[tier] ?? 0, target: target[tier] ?? 0,
+          change: (target[tier] ?? 0) - (current[tier] ?? 0) }))];
+      })) : null,
     reference: header(baseline),
     ...(proposed && { candidate: header(proposed) }),
     rows,

@@ -1,10 +1,11 @@
 import { z } from "zod/v4";
 import type { Point2 } from "../terrain/types.js";
-import { areaDistance, polylineDistance } from "../terrain/geometry.js";
+import { areaDistance, gridAreaRows, polylineDistance } from "../terrain/geometry.js";
 import { worldId, worldSize, worldSpec, seedFor } from "./plan.js";
 import { routeKey, missionArchitectureSchema } from "./missionArchitecture.js";
 import { sectors } from "./sectors.js";
 import { measuredFacing } from "./facings.js";
+import { roadFlank, roadFlankContour } from "./roadRelief.js";
 
 const phrase = z.string().trim().min(1).max(170);
 const title = z.string().trim().min(1).max(48);
@@ -103,6 +104,7 @@ const link = z
     to: worldId,
     why: phrase,
     bends: z.array(coord).max(8).optional(),
+    flanks: z.array(roadFlank).max(4).optional(),
     width: road.width.optional(),
     kind: road.kind.default("road"),
     pavement: road.pavement,
@@ -285,6 +287,16 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
     throw Error("CAMPAIGN_NEEDS_DISTINCT_FINAL_SITE");
   const sites: Architecture["sites"] = Object.create(null);
   const contours: NonNullable<Spec["siteContours"]> = [...(design.terrain ?? [])];
+  const flankContours = [];
+  for (const road of roads.values()) {
+    if (!road.flanks?.length) continue;
+    const path = [center(road.from), ...(road.bends ?? []).map(point), center(road.to)];
+    const width = road.width ?? (road.role === "main" ? 6 : 4);
+    const key = routeKey(road.from, road.to);
+    const reserved = legs.reduce((w, stops, i) => stops.some((s, j) => j > 0 && routeKey(stops[j - 1], s) === key)
+      ? Math.max(w, design.beats[i].width ?? 4) : w, width);
+    for (const flank of road.flanks) flankContours.push(roadFlankContour(road.from, path, reserved, flank));
+  }
   const courts: NonNullable<Architecture["courts"]> = [];
   const groups: NonNullable<Architecture["forceGroups"]> = [];
   const zones: Spec["zones"] = [];
@@ -458,6 +470,19 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
         clueGroups: s.decor?.map((g) => g.id),
       },
     });
+  }
+  for (const flank of flankContours) {
+    if (flank.points.some(p => p.x < 4 || p.y < 4 || p.x > width - 4 || p.y > height - 4))
+      throw Error("CAMPAIGN_RELIEF_OUTSIDE_MAP: " + flank.id);
+    const area = { type: "polygon" as const, points: flank.points };
+    for (const row of gridAreaRows(area, 2)) for (let x = row.minX + 1; x < row.maxX; x += 2) {
+      const p = { x, y: row.minY + 1 };
+      const overlap = contours.find(c => areaDistance({ type: "polygon", points: c.points }, p) >= 0);
+      if (overlap) throw Error("CAMPAIGN_RELIEF_OVERLAP: " + flank.id + "/" + overlap.id);
+      const station = groups.find(g => g.position && Math.hypot(g.position.x - x, g.position.y - p.y) <= g.position.radius);
+      if (station) throw Error("CAMPAIGN_RELIEF_OCCUPIED: " + flank.id + "/" + station.id);
+    }
+    contours.push(flank);
   }
   const scenes = design.beats.map((b, i) => ({
     id: String(i + 1),

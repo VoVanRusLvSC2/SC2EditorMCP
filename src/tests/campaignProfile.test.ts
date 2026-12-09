@@ -119,3 +119,16 @@ test("layout budget preserves total terrain area and scales partially filled fiv
   assert.equal(missing.tierCells, null);
   assert.equal(missing.doodads, null);
 });
+
+test("tier adjustments compare the playable interior and scenic border at their own capacities", () => {
+  const original = fixture(), other = fixture();
+  other.playable = {left: 0, bottom: 0, right: 4, top: 4};
+  const result = studyCampaign(original, other);
+  assert.deepEqual(result.reference.tierRegions?.playable, {1: 40, 2: 24});
+  assert.deepEqual(result.reliefAdjustments?.playable, [
+    {tier: 1, current: 16, target: 10, change: -6}, {tier: 2, current: 0, target: 6, change: 6},
+  ]);
+  assert.equal(result.reliefAdjustments!.perimeter!.reduce((sum,r) => sum+r.change, 0), 0);
+  original.source.evidence = {playable:"missing"};
+  assert.equal(studyCampaign(original, other).reliefAdjustments, null);
+});
