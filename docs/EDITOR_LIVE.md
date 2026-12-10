@@ -1166,8 +1166,26 @@ When the selected domain opens a different XML view, MCP can use a supported
 saved catalog file to locate the owning dataspace. It then verifies the
 requested entry in a fresh native XML read. For this case the response returns
 the requested object as `requestedAnchor` and the selected local entry as
-`anchor`. This lookup has been exercised after a native Save. Use the existing
-shared anchor for a newly authored group before its first Save.
+`anchor`. This lookup has been exercised after a native Save.
+
+For mixed XML before Save, pass `dataspace` from `live.data.list` and the
+item's own `domain` and `id` (as `object`) to `live.data.read`. For example,
+an Effect declared in ObjectiveData.xml uses `domain=Effect dataspace=Objective`.
+The snapshot reports the logical record as `anchor` and the XML file as
+`component`. A missing or ambiguous record refuses the read. A confirmed
+MCP group can also locate an unsaved foreign-domain record automatically.
+Both routes verify the current native XML. For these snapshots,
+`live.data.author` and `live.data.append_xml` enable native model verification
+by default and register confirmed changes in Data group Undo and Redo.
+
+A native 98745 mission-map check added a damage Effect in ObjectiveData.xml
+and read its amount before Save. Changing 7 to 13, undoing and redoing
+the edit, then saving kept the Effect in ObjectiveData.xml. Reconnecting
+retained both history directions. Opening the saved test map in a fresh
+editor also allowed discovery, editing and Undo with no earlier MCP journal.
+A second foreign Effect appended through a dataspace snapshot disappeared
+after Ctrl+Z and returned after Ctrl+Y. The first Effect retained its edited
+amount throughout that keyboard check.
 
 `live.data.create_unit` adds a standard `CUnit` directly through the 98745
 Data Editor. Use the Terrain window ID, current archive SHA-256 and a unique `unit.id`,

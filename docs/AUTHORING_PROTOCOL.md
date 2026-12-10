@@ -114,7 +114,9 @@ remains the target; missing providers are unfinished work.
 
 When a local Data ID is unknown, use `live.data.list` with the dataspace domain
 and optional search text. It can read committed edits before Save. Use the
-returned ID and record domain for the subsequent `live.data.read`.
+returned ID and record domain for the subsequent `live.data.read`. Pass the
+list response's `dataspace` to read the record in that exact XML source,
+including foreign-domain declarations before the first Save.
 
 For broader live Data changes use `live.data.read/author`: existing compact Data
 commands prepare one catalog, then original Commit XML Changes applies it to the

@@ -743,6 +743,68 @@ test("a verified group can address an Ability created in another dataspace befor
   assert.deepEqual(await fs.readFile(archive), before);
 });
 
+test("explicit dataspace reads match the live domain and ID even without MCP history", async t => {
+  const { archive, live, state, target } = await fixture(t);
+  state.modified = false;
+  const input = { archive, windowId: target.windowId, domain: "Effect" as const, object: "Shared", dataspace: "Unit" as const };
+  const damage = '<CEffectDamage id="Shared"><Amount value="9"/></CEffectDamage>';
+  state.source = '<Catalog><CButton id="Shared"/>' + damage + '</Catalog>';
+  const found = await live.read({ ...input, fields: ["Amount"] });
+  assert.equal(found.declaredFields![0].xml, '<Amount value="9"/>');
+  assert.equal(found.component, dataComponent("Unit"));
+  live.release(found.snapshotId);
+  state.source = '<Catalog><CUnit id="Shared"><LifeMax value="88"/></CUnit></Catalog>';
+  const unit = await live.read({ archive, windowId: target.windowId, unit: "Shared", dataspace: "Unit", fields: ["LifeMax"] });
+  assert.equal(unit.declaredFields![0].xml, '<LifeMax value="88"/>');
+  live.release(unit.snapshotId);
+  state.source = '<Catalog>' + damage + damage + '</Catalog>';
+  await assert.rejects(live.read(input), /LOCAL_ANCHOR_AMBIGUOUS/);
+  state.source = '<Catalog><CButton id="Shared"/></Catalog>';
+  await assert.rejects(live.read(input), /LOCAL_ANCHOR_MISSING/);
+  assert.equal(state.writes, 0);
+});
+
+test("read and edit a foreign record in the discovered unsaved dataspace", {
+  skip: !archiveBackendAvailable(),
+}, async t => {
+  const catalogs = new Map([["Unit", initial], ["Effect", '<Catalog><CEffectDamage id="EarlierImpact"/></Catalog>']]);
+  const { archive, live, state, target } = await fixture(t, catalogs);
+  state.indexedBundle = true;
+  const document = { archive, windowId: target.windowId };
+  const creation = await live.authorGroup({ ...document, apply: true, edits: [
+    { domain: "Effect", object: "EarlierImpact", xml: linkedXml },
+  ] });
+  assert.equal(creation.status, "applied");
+  const list = await live.list({ ...document, domain: "Effect", text: "Strike" });
+  assert.equal(list.items[0].domain, "Abil");
+  const requested = { domain: "Abil" as const, object: "Strike" };
+  const input = { ...document, ...requested, fields: ["Effect[0]", "Range"] };
+  await assert.rejects(live.read({ ...input, dataspace: "Actor" }), /LOCAL_ANCHOR_MISSING/);
+  const discovered = await live.read(input);
+  assert.deepEqual(discovered.anchor, requested);
+  assert.equal(discovered.dataspace, "Effect");
+  assert.deepEqual(discovered.declaredFields?.[1], { path: "Range", xml: null });
+  live.release(discovered.snapshotId);
+  const snapshot = await live.read({ ...input, dataspace: list.dataspace });
+  assert.match(snapshot.declaredFields![0].xml!, /value="Impact"/);
+  const edit = await live.author({ snapshotId: snapshot.snapshotId,
+    script: "data set id=CAbilEffectTarget:Strike path=Range value=12", apply: true });
+  assert.equal(edit.status, "applied");
+  const history = await dataGroupJournal.read(state.window, archive);
+  assert.equal(history?.groups[1].entries[0].catalog, true);
+  assert.equal(history?.groups[1].entries[0].component, dataComponent("Effect"));
+  for (const [direction, expected] of [["undo", null], ["redo", "12"]] as const) {
+    const ticket = await live.groupHistory(document);
+    assert.ok(ticket?.status === "inspected");
+    const moved = await live.groupStep(direction, { ...document, historyId: ticket.historyId });
+    assert.equal(moved?.status, direction === "undo" ? "undone" : "redone");
+    const current = await live.read(input);
+    const xml = current.declaredFields![1].xml;
+    assert.equal(xml === null ? null : scanXml(xml).nodes[0].attrs.value, expected);
+    live.release(current.snapshotId);
+  }
+});
+
 test("verified original Add identities support grouped edits before their files exist on disk", {
   skip: !archiveBackendAvailable(),
 }, async (t) => {

@@ -37,7 +37,10 @@ const dataTarget = z
     windowId: z.string().regex(/^\d+$/),
   })
   .strict();
-const readTarget = dataTarget.extend({ fields: z.array(z.string().min(1).max(256)).min(1).max(12).optional() });
+const readTarget = dataTarget.extend({
+  fields: z.array(z.string().min(1).max(256)).min(1).max(12).optional(),
+  dataspace: liveDataAnchorDomain.optional(),
+});
 export const dataListSchema = dataTarget.extend({
   domain: liveDataAnchorDomain,
   text: z.string().trim().min(1).max(256).optional(),
@@ -55,7 +58,7 @@ export const dataAuthorSchema = z
     snapshotId: z.string().uuid(),
     script: z.string().min(1).max(65536),
     apply: z.boolean().default(false),
-    verifyModel: z.boolean().default(false),
+    verifyModel: z.boolean().optional(),
   })
   .strict();
 export const dataAppendXmlSchema = z
@@ -63,7 +66,7 @@ export const dataAppendXmlSchema = z
     snapshotId: z.string().uuid(),
     xml: z.string().min(1).max(limit),
     apply: z.boolean().default(false),
-    verifyModel: z.boolean().default(false),
+    verifyModel: z.boolean().optional(),
   })
   .strict();
 const groupAnchor = z.object({ domain: liveDataAnchorDomain, object: anchorId, catalog: z.literal(true).optional() }).strict();
@@ -87,6 +90,7 @@ type Target = z.infer<typeof dataTarget> & { object: string; domain: z.infer<typ
 type CatalogTarget = Pick<Target, "archive" | "windowId" | "domain"> & { catalog: true };
 interface Snapshot {
   target: Target;
+  catalogRecord?: Pick<Target, "domain" | "object">;
   window: EditorWindow;
   archiveSha256: string;
   source: string;
@@ -113,6 +117,12 @@ const newDataTimeline = (w: EditorWindow, archive: string, sha256: string): Data
 const includesAnchor = (source: string, anchor: Pick<Target, "domain" | "object">, type?: string) =>
   catalogEntries(source).some((entry) => entry.domain === anchor.domain && entry.object === anchor.object &&
     (type === undefined || entry.type === type));
+
+function retainedCatalogOwner(catalogs: ReturnType<typeof timelineCatalogs> | undefined, requested: Target) {
+  const owners = [...(catalogs?.values() ?? [])].filter(({ source }) => includesAnchor(source, requested));
+  if (owners.length > 1) throw Error(`LIVE_DATA_GROUP_ANCHOR_AMBIGUOUS: ${requested.domain}:${requested.object}`);
+  return owners.at(0);
+}
 
 function catalogEntries(source: string) {
   const parsed = scanXml(source);
@@ -763,6 +773,15 @@ export class LiveDataXml {
     }
     return owners.length === 1 ? owners[0] : undefined;
   }
+  private async captureCatalog(w: EditorWindow, target: CatalogTarget) {
+    return this.capture(await this.window(target, w), target).catch(async (error: unknown) => {
+      // The Windows bridge can wrap a native rejection in a JSON error envelope.
+      const required = "LIVE_DATA_XML_COMMITTED_LOCAL_SOURCE_REQUIRED";
+      if (!(error instanceof Error) || (error.message !== required && error.message !== JSON.stringify({ error: required }))) throw error;
+      await this.command(await this.window(target, w), 42, nativeXmlTarget(target));
+      return this.observeCommittedBuffer(w, target);
+    });
+  }
   async list(input: z.input<typeof dataListSchema>) {
     return this.run(async () => {
       const args = dataListSchema.parse(input);
@@ -770,13 +789,7 @@ export class LiveDataXml {
       const w = await resolveEditorModuleContext(this.desktop, { ...args, archive: archive.archive }, this.pause, "Data");
       const target: CatalogTarget = { archive: archive.archive, windowId: w.windowId, domain: args.domain, catalog: true };
       return withEditorLease(w, async () => {
-        const captured = await this.capture(await this.window(target, w), target).catch(async (error: unknown) => {
-          // The Windows bridge can wrap a native rejection in a JSON error envelope.
-          const required = "LIVE_DATA_XML_COMMITTED_LOCAL_SOURCE_REQUIRED";
-          if (!(error instanceof Error) || (error.message !== required && error.message !== JSON.stringify({ error: required }))) throw error;
-          await this.command(await this.window(target, w), 42, nativeXmlTarget(target));
-          return this.observeCommittedBuffer(w, target);
-        });
+        const captured = await this.captureCatalog(w, target);
         await this.window(target, w);
         if ((await this.archive(target.archive)).sha256 !== archive.sha256) throw Error("LIVE_DATA_ARCHIVE_CHANGED");
         const query = args.text?.toLowerCase() ?? "";
@@ -789,11 +802,36 @@ export class LiveDataXml {
           ...(node.attrs.parent !== undefined && { parent: node.attrs.parent }),
         }));
         const end = args.offset + items.length;
-        return { mode: "local_data_catalog", windowId: w.windowId, component: dataComponent(args.domain),
+        return { mode: "local_data_catalog", windowId: w.windowId, dataspace: args.domain, component: dataComponent(args.domain),
           catalogRevision, total: records.length, offset: args.offset, nextOffset: end < records.length ? end : null,
           items, mapMutation: false, saved: false };
       });
     });
+  }
+  private async captureRecord(w: EditorWindow, requested: Target, sha256: string,
+    allowCommittedSwitch: boolean, dataspace?: Target["domain"]) {
+    if (dataspace) {
+      const target = { ...requested, domain: dataspace, catalog: true as const };
+      const captured = await this.captureCatalog(w, target);
+      const matches = captured.declarations.filter(node => node.attrs.id === requested.object &&
+        dataDomainFromType(node.tag) === requested.domain);
+      if (!matches.length) throw Error("LIVE_DATA_LOCAL_ANCHOR_MISSING");
+      if (matches.length > 1) throw Error("LIVE_DATA_LOCAL_ANCHOR_AMBIGUOUS");
+      return { target, captured };
+    }
+    await this.selectAnchorWithRetry(w, requested, sha256, allowCommittedSwitch);
+    const fresh = await this.window(requested, w);
+    try {
+      return { target: requested, captured: await this.capture(fresh, requested) };
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "LIVE_DATA_LOCAL_ANCHOR_MISSING") throw error;
+      const owner = await this.savedDataspaceAnchor(requested);
+      if (!owner || (await this.archive(requested.archive)).sha256 !== sha256) throw error;
+      await this.selectAnchorWithRetry(fresh, owner, sha256, allowCommittedSwitch);
+      const captured = await this.capture(await this.window(owner, w), owner);
+      if (!includesAnchor(captured.source, requested)) throw error;
+      return { target: owner, captured };
+    }
   }
   async read(input: z.input<typeof dataReadSchema>) {
     return this.run(async () => {
@@ -805,25 +843,15 @@ export class LiveDataXml {
         : { object: request.object, domain: request.domain };
       const source = { archive: archive.archive, windowId: request.windowId };
       const w = await resolveEditorModuleContext(this.desktop, source, this.pause, "Data");
-      let target: Target = { archive: archive.archive, windowId: w.windowId, ...requestedAnchor };
+      const requested: Target = { archive: archive.archive, windowId: w.windowId, ...requestedAnchor };
       return withEditorLease(w, async () => {
         const history = await dataGroupJournal.read(w, archive.archive);
         const allowCommittedSwitch = history?.windowId === w.windowId && !history.pending;
-        await this.selectAnchorWithRetry(w, target, archive.sha256, allowCommittedSwitch);
-        let fresh = await this.window(target, w);
-        const captured = await this.capture(fresh, target).catch(async (error: unknown) => {
-          if (!(error instanceof Error) || error.message !== "LIVE_DATA_LOCAL_ANCHOR_MISSING")
-            throw error;
-          const owner = await this.savedDataspaceAnchor(target);
-          if (!owner || (await this.archive(target.archive)).sha256 !== archive.sha256) throw error;
-          await this.selectAnchorWithRetry(fresh, owner, archive.sha256, allowCommittedSwitch);
-          fresh = await this.window(owner, w);
-          const live = await this.capture(fresh, owner);
-          if (!catalogEntries(live.source).some((entry) =>
-            entry.domain === requestedAnchor.domain && entry.object === requestedAnchor.object)) throw error;
-          target = owner;
-          return live;
-        });
+        const retained = !request.dataspace && allowCommittedSwitch && history.sha256 === archive.sha256
+          ? retainedCatalogOwner(timelineCatalogs(history), requested) : undefined;
+        const dataspace = request.dataspace ?? (retained && retained.entry.domain !== requested.domain ? retained.entry.domain : undefined);
+        const { target, captured } = await this.captureRecord(w, requested, archive.sha256, allowCommittedSwitch, dataspace);
+        const fresh = await this.window(target, w);
         if ((await this.archive(target.archive)).sha256 !== archive.sha256)
           throw Error("LIVE_DATA_ARCHIVE_CHANGED");
         let declaredFields: { path: string; xml: string | null }[] | undefined;
@@ -842,6 +870,7 @@ export class LiveDataXml {
         const id = randomUUID();
         this.snapshots.set(id, {
           target,
+          ...(dataspace && { catalogRecord: requestedAnchor }),
           window: fresh,
           archiveSha256: archive.sha256,
           source: captured.source,
@@ -856,14 +885,15 @@ export class LiveDataXml {
           archive: target.archive,
           windowId: w.windowId,
           sourceWindowId: request.windowId,
-          anchor: { domain: target.domain, object: target.object },
+          anchor: dataspace ? requestedAnchor : { domain: target.domain, object: target.object },
+          ...(dataspace && { dataspace, component: dataComponent(dataspace) }),
           ...(declaredFields && { declaredFields }),
-          ...(target.domain !== requestedAnchor.domain && { requestedAnchor }),
+          ...(!dataspace && target.domain !== requestedAnchor.domain && { requestedAnchor }),
           file,
           application: "current_document",
           copiesCreated: 0,
           reopensMap: false,
-          scope: "Current XML dataspace only; pending typed XML is included in the snapshot",
+          scope: dataspace ? "Committed map-local XML dataspace" : "Current XML dataspace only; pending typed XML is included in the snapshot",
         };
       });
     });
@@ -873,7 +903,7 @@ export class LiveDataXml {
       const args = dataAuthorSchema.parse(input),
         s = this.snapshots.get(args.snapshotId);
       if (!s || s.expires < Date.now()) throw Error("LIVE_DATA_SNAPSHOT_EXPIRED");
-      const prepared = await this.prepareAuthor(s, args.script, args.verifyModel);
+      const prepared = await this.prepareAuthor(s, args.script, args.verifyModel ?? !!s.catalogRecord);
       if (prepared.status === "preparation_failed") return prepared;
       const { candidate, signature, receipt, changes, catalogReferences } = prepared;
       if (!args.apply) return { status: "prepared", ...receipt, nativeMutationAttempted: false };
@@ -926,8 +956,7 @@ export class LiveDataXml {
         throw Error("LIVE_DATA_MULTI_COMPONENT_BATCH_UNSUPPORTED");
       const candidate = await fs.readFile(path.join(root, file), "utf8"),
         signature = dataXmlSignature(candidate);
-      if (!catalogEntries(candidate).some((entry) =>
-        entry.domain === s.target.domain && entry.object === s.target.object))
+      if (!includesAnchor(candidate, s.catalogRecord ?? s.target))
         throw Error("LIVE_DATA_ANCHOR_REMOVAL_UNSUPPORTED");
       const changes = verifyModel ? dataModelChanges(s.source, candidate) : undefined;
       const catalogReferences = [...references.values()];
@@ -1189,9 +1218,7 @@ export class LiveDataXml {
           const object = "object" in edit ? edit.object : first!.entries[0].id;
           const requested: Target = { archive: archive.archive, windowId: w.windowId, domain, object,
             ...(edit.catalog && { catalog: edit.catalog }) };
-          const currentOwners = [...(expected?.values() ?? [])].filter(({ source }) => includesAnchor(source, requested));
-          if (currentOwners.length > 1) throw Error(`LIVE_DATA_GROUP_ANCHOR_AMBIGUOUS: ${domain}:${object}`);
-          const currentOwner = currentOwners.at(0);
+          const currentOwner = retainedCatalogOwner(expected, requested);
           if (requested.catalog && currentOwner && currentOwner.entry.component !== dataComponent(domain))
             throw Error("LIVE_DATA_GROUP_COMPONENT_UNCONFIRMED: " + dataComponent(domain));
           let target = requested.catalog ? requested : currentOwner && groupTarget(requested, currentOwner.entry);
@@ -1227,7 +1254,7 @@ export class LiveDataXml {
           const plan = "xml" in edit
             ? { status: "prepared" as const, candidate: first?.candidate ?? appendDataXml(snapshot.source, edit.xml).candidate,
                 catalogReferences: [] }
-            : await this.prepareAuthor(snapshot, edit.script, true);
+            : await this.prepareAuthor(target.catalog ? { ...snapshot, catalogRecord: requested } : snapshot, edit.script, true);
           if (plan.status === "preparation_failed") return { ...plan, component, ...groupScope };
           const unitError = unitXmlTransitionError(target.domain, snapshot.source, plan.candidate);
           if (unitError) throw Error(unitError);
@@ -1389,8 +1416,9 @@ export class LiveDataXml {
         saved: false,
       };
       if (!args.apply) return { status: "prepared", ...receipt, nativeMutationAttempted: false };
+      const verifyModel = args.verifyModel ?? !!snapshot.catalogRecord;
       return this.applyCandidate(args.snapshotId, snapshot, candidate, signature, receipt,
-        args.verifyModel ? entries.map(({ domain, id }) => ({ domain, id, operation: "create" })) : undefined);
+        verifyModel ? entries.map(({ domain, id }) => ({ domain, id, operation: "create" })) : undefined);
     });
   }
   private async preflightCandidate(s: Snapshot, w: EditorWindow, modelChanges: readonly DataModelChange[] | undefined,
@@ -1427,7 +1455,9 @@ export class LiveDataXml {
     if (retained) {
       if (dataXmlSignature(retained.source) !== dataXmlSignature(s.source))
         throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + component);
-    } else {
+    } else if (!s.target.catalog) {
+      // Row selection may expose another dataspace. Explicit catalog selection
+      // has already bound the original XML control to the exact map and domain.
       const manifest = await inspectArchive(archive).catch(() => undefined);
       const saved = manifest && await this.savedCatalog(archive, domain, manifest);
       if (!saved || !includesAnchor(saved, s.target)) {
@@ -1473,7 +1503,7 @@ export class LiveDataXml {
       const movement: DataGroupTransition | undefined = timeline && {
         kind: "new", desired: "after", group: { id: randomUUID(), entries: [{
           domain: s.target.domain, object: s.target.object, component: timeline.component,
-          before: s.source, after: candidate, references: [...catalogReferences],
+          before: s.source, after: candidate, references: [...catalogReferences], ...(s.target.catalog && { catalog: true }),
         }] },
       };
       let pending: DataGroupTimeline | undefined;

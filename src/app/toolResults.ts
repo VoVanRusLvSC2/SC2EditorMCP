@@ -13,6 +13,7 @@ const keys = [
   "sessionId",
   "snapshotId",
   "declaredFields",
+  "dataspace",
   "sceneHash",
   "scene",
   "layer",

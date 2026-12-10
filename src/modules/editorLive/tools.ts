@@ -117,7 +117,7 @@ export function registerEditorLiveTools(
     "live.data.append_xml",
     {
       description:
-        "Add 1–64 new Catalog XML entries to one live.data.read snapshot and optionally make one native XML commit. On Editor 98745, verifyModel=true checks native IDs before commit and reads back every new local object. A confirmed catalog file joins MCP Data history together with author and author_group. Uncommitted manual XML is preserved. Supports entries across catalogs, including Ability, Effect and Actor. Save separately. Native checks do not establish gameplay or visual playback.",
+        "Add 1–64 new Catalog XML entries to one live.data.read snapshot and optionally make one native XML commit. On Editor 98745, verifyModel=true checks native IDs before commit and reads back every new local object. Snapshots read by dataspace enable this check by default. A confirmed catalog file joins MCP Data history together with author and author_group. Uncommitted manual XML is preserved. Supports entries across catalogs, including Ability, Effect and Actor. Save separately. Native checks do not establish gameplay or visual playback.",
       inputSchema: dataAppendXmlSchema,
     },
     async (a) => result(await live.data.appendXml(a)),
@@ -1409,7 +1409,7 @@ export function registerEditorLiveTools(
     "live.data.read",
     {
       description:
-        "Snapshot one map-local XML dataspace in the current document. Accepts its Terrain or Data window. Use unit for an existing local Unit, or domain and object for an existing local catalog anchor. Optional fields returns exact XML for up to 12 declared field paths in that record, including pending typed edits. A null XML value means the field is absent from the local declaration. Use indexed or [#ordinal] selectors for arrays. See live.capabilities for Data domains. Unit supports English x64 Editor 5.0.17.98310 and 5.0.17.98745. Other domains use 5.0.17.98745.",
+        "Snapshot one map-local XML dataspace in the current document. Accepts its Terrain or Data window. Use unit for an existing local Unit, or domain and object for an existing local catalog anchor. To read a record found in another dataspace, pass dataspace from live.data.list with the record domain and object. This works before Save. Optional fields returns exact XML for up to 12 declared field paths in that record, including pending typed edits. A null XML value means the field is absent from the local declaration. Use indexed or [#ordinal] selectors for arrays. See live.capabilities for Data domains. Unit supports English x64 Editor 5.0.17.98310 and 5.0.17.98745. Other domains use 5.0.17.98745.",
       inputSchema: dataReadSchema,
     },
     async (a) => result(await live.data.read(a)),
@@ -1418,7 +1418,7 @@ export function registerEditorLiveTools(
     "live.data.author",
     {
       description:
-        "Reuse existing compact MCP Data recipes against a live.data.read snapshot. All data commands target its current XML dataspace; omit file=. Stages a validated catalog in an internal component workspace; no map archive copy. apply=false previews, apply=true commits once through original Commit XML Changes and verifies full native XML. When a typed link needs native lookup, a clean buffer and the same exact domain, ID and source are required before commit. On 98745, verifyModel=true checks each changed identity and adds a confirmed catalog file to the same MCP Undo and Redo history as author_group. Other component changes, anchor removal, stale buffers and cross-document writes refuse. No native Save. Native XML verification alone does not prove animation/model playback.",
+        "Reuse existing compact MCP Data recipes against a live.data.read snapshot. All data commands target its current XML dataspace; omit file=. Stages a validated catalog in an internal component workspace; no map archive copy. apply=false previews, apply=true commits once through original Commit XML Changes and verifies full native XML. When a typed link needs native lookup, a clean buffer and the same exact domain, ID and source are required before commit. On 98745, verifyModel=true checks each changed identity and adds a confirmed catalog file to the same MCP Undo and Redo history as author_group. Snapshots read by dataspace enable this check by default. Other component changes, anchor removal, stale buffers and cross-document writes refuse. No native Save. Native XML verification alone does not prove animation/model playback.",
       inputSchema: dataAuthorSchema,
     },
     async (a) => result(await live.data.author(a)),
