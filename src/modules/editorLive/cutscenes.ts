@@ -57,6 +57,9 @@ export const cutsceneRemoveNodeSchema = timelineTargetSchema.extend({ node: z.st
 export const cutsceneRotateNodeSchema = cutsceneRemoveNodeSchema.extend({
   direction: z.enum(["inspect", "left", "right"]),
 });
+export const cutsceneHeightOffsetSchema = cutsceneRemoveNodeSchema.extend({
+  direction: z.enum(["inspect", "raise", "lower"]),
+});
 export const cutsceneMoveNodeSchema = cutsceneRemoveNodeSchema.extend({
   direction: z.enum(["up", "down"]),
   expectedNeighbor: z.string().min(1).max(127),
@@ -104,13 +107,16 @@ type CutsceneAddModel = z.infer<typeof cutsceneAddModelSchema>;
 type CutsceneAddSound = z.infer<typeof cutsceneAddSoundSchema>;
 type CutsceneRemoveNode = z.infer<typeof cutsceneRemoveNodeSchema>;
 type CutsceneRotateNode = z.infer<typeof cutsceneRotateNodeSchema>;
+type CutsceneHeightOffset = z.infer<typeof cutsceneHeightOffsetSchema>;
+type CutsceneModelAdjustment = (CutsceneRotateNode & { property: "facing" }) |
+  (CutsceneHeightOffset & { property: "heightOffset" });
 type CutsceneMoveNode = z.infer<typeof cutsceneMoveNodeSchema>;
 type CutscenePreview = z.infer<typeof cutscenePreviewSchema>;
 type CutsceneAddNode = z.infer<typeof cutsceneAddNodeSchema>;
 type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
 type CutsceneCreate = z.infer<typeof cutsceneCreateSchema>;
 type CutsceneRequest = CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel |
-  CutsceneAddSound | CutsceneRemoveNode | CutsceneRotateNode | CutsceneMoveNode;
+  CutsceneAddSound | CutsceneRemoveNode | CutsceneModelAdjustment | CutsceneMoveNode;
 
 function documentSceneActive(view: z.infer<typeof sceneView>, scene: string) {
   const root = view.timeline?.items[0];
@@ -218,7 +224,11 @@ export class LiveCutscenes {
   }
 
   async rotateNode(input: CutsceneRotateNode) {
-    return this.run(cutsceneRotateNodeSchema.parse(input));
+    return this.run({ ...cutsceneRotateNodeSchema.parse(input), property: "facing" });
+  }
+
+  async heightOffset(input: CutsceneHeightOffset) {
+    return this.run({ ...cutsceneHeightOffsetSchema.parse(input), property: "heightOffset" });
   }
 
   async moveNode(input: CutsceneMoveNode) {
@@ -355,24 +365,26 @@ export class LiveCutscenes {
         } while (performance.now() < deadline);
         return { ...context, mapMutation: null, status: "unknown" };
       }
-      if ("direction" in args && !("expectedNeighbor" in args)) {
+      if ("property" in args) {
         const timeline = before.timeline;
         if (before.scene !== args.expectedScene || !timeline || timeline.fingerprint !== args.expectedTimelineFingerprint ||
             timeline.total !== timeline.items.length) throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
         if (!documentSceneActive(before, args.expectedScene)) throw Error("LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED");
-        const field = "cutscene_node_rotate";
+        const rotation = args.property === "facing";
+        const field = rotation ? "cutscene_node_rotate" : "cutscene_node_height_offset";
+        const valueKey = rotation ? "facingText" : "heightOffsetText";
         const command = { field, unit: args.node, value: args.expectedScene, expected: timeline.fingerprint };
-        const observeFacing = async (window: EditorWindow, expected = timeline.fingerprint) => z.object({
-          facingText: z.string().regex(/^-?\d+\.\d+$/),
-        }).parse(await this.desktop.command(window, 50, { ...command, expected, token: "inspect" })).facingText;
-        const facingBefore = await observeFacing(initial);
+        const observeValue = async (window: EditorWindow, expected = timeline.fingerprint) => z.object({
+          [valueKey]: z.string().regex(/^-?\d+\.\d+$/),
+        }).parse(await this.desktop.command(window, 50, { ...command, expected, token: "inspect" }))[valueKey];
+        const valueBefore = await observeValue(initial);
         if ((await currentArchive(this.root, archive)).sha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
         if (args.direction === "inspect")
-          return { ...context, ...before, node: args.node, facing: Number(facingBefore), status: "read" };
-        const stepDegrees = args.direction === "left" ? -45 : 45;
+          return { ...context, ...before, node: args.node, [args.property]: Number(valueBefore), status: "read" };
+        const step = rotation ? args.direction === "left" ? -45 : 45 : args.direction === "lower" ? -0.2 : 0.2;
         try {
           z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(initial, 50, {
-            ...command, token: `${args.direction}:${facingBefore}`,
+            ...command, token: `${args.direction}:${valueBefore}`,
           }));
         } catch (error) {
           if (!(error instanceof NativeMemoryTimeout) || error.field !== field || error.nativeState !== 1) throw error;
@@ -385,12 +397,15 @@ export class LiveCutscenes {
               const view = await snapshot(active);
               if (!documentSceneActive(view, args.expectedScene) || !view.timeline ||
                   view.timeline.total !== timeline.total || !sameTimelineRows(view.timeline.items, timeline.items)) break;
-              const facingAfter = await observeFacing(active, view.timeline.fingerprint);
-              const error = Number(facingAfter) - Number(facingBefore) - stepDegrees;
-              if (Math.abs(error - Math.round(error / 360) * 360) <= 0.2 &&
+              const valueAfter = await observeValue(active, view.timeline.fingerprint);
+              const deltaError = Number(valueAfter) - Number(valueBefore) - step;
+              const observed = rotation ? Math.abs(deltaError - Math.round(deltaError / 360) * 360) <= 0.2 :
+                Math.abs(deltaError) <= 0.01;
+              if (observed &&
                   (await currentArchive(this.root, archive)).sha256 === sha256) {
-                return { ...context, ...view, node: args.node, stepDegrees, facingBefore: Number(facingBefore),
-                  facing: Number(facingAfter), mapMutation: true, status: "applied" };
+                const change = rotation ? { stepDegrees: step, facingBefore: Number(valueBefore), facing: Number(valueAfter) } :
+                  { step, heightOffsetBefore: Number(valueBefore), heightOffset: Number(valueAfter) };
+                return { ...context, ...view, node: args.node, ...change, mapMutation: true, status: "applied" };
               }
             }
           } catch (error) {

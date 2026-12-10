@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textVerifySchema } from "./text.js";
-import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema } from "./cutscenes.js";
+import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -989,6 +989,16 @@ export function registerEditorLiveTools(
     },
     async (a) => result(await live.cutscenes.rotateNode(a)),
   );
+  server.registerTool(
+    "live.cutscene.node_height_offset",
+    {
+      description:
+        "Read or adjust Height Offset of a uniquely named top-level model in the open map-owned Cutscenes timeline. Pass node, expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview. Set direction to inspect, raise or lower. Each native Raise or Lower changes the offset by 0.2 and creates two 0.1 native undo steps. The Properties pane must be visible. Save separately.",
+      inputSchema: cutsceneHeightOffsetSchema,
+    },
+    async (a) => result(await live.cutscenes.heightOffset(a)),
+  );
+
   server.registerTool(
     "live.cutscene.node_move",
     {

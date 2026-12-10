@@ -468,36 +468,40 @@ static void CutsceneAssetCommand(LiveDataRequest *request, HWND root, const std:
   Result(request, L"{\"submitted\":true}");
 }
 
-static std::wstring CutsceneDisplayedModelFacing(HWND root) {
+static std::wstring CutsceneDisplayedModelNumber(HWND root, const wchar_t *prefix) {
   const auto properties = TextVisibleControl(root, 41, L"SysListView32");
   if (!properties || !IsWindowEnabled(properties)) return {};
   const int count = ListView_GetItemCount(properties);
   if (count < 1 || count > 128) return {};
-  int facing = -1;
+  int field = -1;
   bool isModel = false;
   for (int row = 0; row < count; ++row) {
     const auto name = Cell(properties, row, 0);
     if (name.rfind(L"Actor Model", 0) == 0) isModel = true;
     // The owner-data property list reports only a prefix of each label.
-    if (name != L"Object - Rotati") continue;
-    if (facing >= 0) return {};
-    facing = row;
+    if (name != prefix) continue;
+    if (field >= 0) return {};
+    field = row;
   }
-  if (!isModel || facing < 0) return {};
-  const auto value = Cell(properties, facing, 1);
+  if (!isModel || field < 0) return {};
+  const auto value = Cell(properties, field, 1);
   const auto point = value.find(L'.');
   if (point == value.npos || point + 1 >= value.size()) return {};
   wchar_t *tail = nullptr;
-  const auto angle = wcstod(value.c_str(), &tail);
-  if (!tail || *tail || !std::isfinite(angle) || std::abs(angle) > 3600) return {};
+  const auto number = wcstod(value.c_str(), &tail);
+  if (!tail || *tail || !std::isfinite(number)) return {};
   return value;
 }
 
 static void CutsceneObjectCommand(LiveDataRequest *request, HWND root, const std::wstring &scene) {
   const std::wstring name = request->unit;
   const bool rotate = !wcscmp(request->field, L"cutscene_node_rotate");
+  const bool heightOffset = !wcscmp(request->field, L"cutscene_node_height_offset");
+  const auto property = rotate ? L"Object - Rotati" : heightOffset ? L"Object - Hei" : nullptr;
+  const auto propertyChanged = rotate ? L"LIVE_CUTSCENE_MODEL_FACING_CHANGED" : L"LIVE_CUTSCENE_HEIGHT_OFFSET_CHANGED";
   const bool move = !wcscmp(request->field, L"cutscene_node_move");
-  const auto changed = move ? L"LIVE_CUTSCENE_NODE_MOVE_CONTEXT_CHANGED" : L"LIVE_CUTSCENE_NODE_REMOVE_CONTEXT_CHANGED";
+  const auto changed = move ? L"LIVE_CUTSCENE_NODE_MOVE_CONTEXT_CHANGED" :
+      heightOffset ? L"LIVE_CUTSCENE_HEIGHT_OFFSET_CONTEXT_CHANGED" : L"LIVE_CUTSCENE_NODE_REMOVE_CONTEXT_CHANGED";
   const auto files = Control(root, 33, L"SysTreeView32");
   const auto timeline = Control(root, 44, L"SysTreeView32");
   if (name.empty() || scene != request->value || !timeline || !IsWindowVisible(timeline) ||
@@ -526,22 +530,26 @@ static void CutsceneObjectCommand(LiveDataRequest *request, HWND root, const std
     Fail(request, move ? L"LIVE_CUTSCENE_NODE_MOVE_SELECTION_CHANGED" : L"LIVE_CUTSCENE_NODE_REMOVE_SELECTION_CHANGED"); return;
   }
   const wchar_t *menuLabel = L"Remove Object";
-  std::wstring facing;
+  std::wstring before;
   if (move) {
     const std::wstring direction = request->token;
     if (direction == L"up" && TreeView_GetPrevSibling(timeline, target)) menuLabel = L"Move Up";
     else if (direction == L"down" && TreeView_GetNextSibling(timeline, target)) menuLabel = L"Move Down";
     else { Fail(request, L"LIVE_CUTSCENE_NEIGHBOR_CHANGED"); return; }
-  } else if (rotate) {
+  } else if (property) {
     const std::wstring action = request->token;
-    facing = CutsceneDisplayedModelFacing(root);
-    if (facing.empty()) { Fail(request, L"LIVE_CUTSCENE_MODEL_FACING_UNAVAILABLE"); return; }
-    if (action == L"inspect") {
-      Result(request, L"{\"facingText\":" + Quote(facing) + L"}"); return;
+    before = CutsceneDisplayedModelNumber(root, property);
+    if (before.empty() || (rotate && std::abs(wcstod(before.c_str(), nullptr)) > 3600)) {
+      Fail(request, rotate ? L"LIVE_CUTSCENE_MODEL_FACING_UNAVAILABLE" : L"LIVE_CUTSCENE_HEIGHT_OFFSET_UNAVAILABLE"); return;
     }
-    if (action == L"left:" + facing) menuLabel = L"Rotate Model Left 45\u00b0";
-    else if (action == L"right:" + facing) menuLabel = L"Rotate Model Right 45\u00b0";
-    else { Fail(request, L"LIVE_CUTSCENE_MODEL_FACING_CHANGED"); return; }
+    if (action == L"inspect") {
+      Result(request, std::wstring(rotate ? L"{\"facingText\":" : L"{\"heightOffsetText\":") + Quote(before) + L"}"); return;
+    }
+    if (rotate && action == L"left:" + before) menuLabel = L"Rotate Model Left 45\u00b0";
+    else if (rotate && action == L"right:" + before) menuLabel = L"Rotate Model Right 45\u00b0";
+    else if (heightOffset && action == L"raise:" + before) menuLabel = L"Raise";
+    else if (heightOffset && action == L"lower:" + before) menuLabel = L"Lower";
+    else { Fail(request, propertyChanged); return; }
   }
   const auto menu = GetMenu(root);
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
@@ -551,15 +559,16 @@ static void CutsceneObjectCommand(LiveDataRequest *request, HWND root, const std
   const auto command = CutsceneDirectMenuItem(submenu, menuLabel);
   if (!command.id || command.id >= 65535 || GetSubMenu(command.menu, command.position)) {
     Fail(request, move ? L"LIVE_CUTSCENE_NODE_MOVE_UNAVAILABLE" :
-      rotate ? L"LIVE_CUTSCENE_NODE_ROTATE_UNAVAILABLE" : L"LIVE_CUTSCENE_NODE_REMOVE_UNAVAILABLE"); return;
+      rotate ? L"LIVE_CUTSCENE_NODE_ROTATE_UNAVAILABLE" :
+      heightOffset ? L"LIVE_CUTSCENE_HEIGHT_OFFSET_UNAVAILABLE" : L"LIVE_CUTSCENE_NODE_REMOVE_UNAVAILABLE"); return;
   }
   if (TreeView_GetSelection(timeline) != target || !TriggerGraphSingleSelection(timeline) ||
       SelectedCutsceneDocumentFile(files) != scene || CutscenePendingInput(root) ||
       ModuleTree(timeline, false, 0, true, 12000).hash != expected) {
     Fail(request, changed); return;
   }
-  if (rotate && CutsceneDisplayedModelFacing(root) != facing) {
-    Fail(request, L"LIVE_CUTSCENE_MODEL_FACING_CHANGED"); return;
+  if (property && CutsceneDisplayedModelNumber(root, property) != before) {
+    Fail(request, propertyChanged); return;
   }
   SendMessageW(root, WM_COMMAND, command.id, 0);
   Result(request, L"{\"submitted\":true}");
@@ -671,7 +680,7 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
     CutsceneAddNode(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_node_remove") || !wcscmp(request->field, L"cutscene_node_rotate") ||
-      !wcscmp(request->field, L"cutscene_node_move")) {
+      !wcscmp(request->field, L"cutscene_node_move") || !wcscmp(request->field, L"cutscene_node_height_offset")) {
     CutsceneObjectCommand(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_node_rename")) {
