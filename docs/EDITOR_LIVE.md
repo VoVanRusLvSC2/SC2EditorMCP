@@ -1444,8 +1444,17 @@ Painting the texture on the map is a separate terrain operation.
 On build 98745, native Save writes material friction, terrain texture height
 scale and camera maximum distance with six decimal places. Live Data recognizes
 exact zero padding for these fields when checking the saved group history.
-The same editor saved a fog-of-war `BlendSpeed` of 12 as 3. This changes the
-value, so the history check rejects it.
+Use integers from 0 through 3 for a fog-of-war record's `BlendSpeed`.
+On a test map the editor serialized −1 as 0 and 4 as 3. For an explicit 2
+it omitted the field. Live Data checks changed integer literals in both XML
+forms during preview and before applying a script, an XML addition or a group.
+In a group it checks the final staged value for each dataspace. An out-of-range
+value identifies the offending record and leaves the previous Undo available.
+A 98745 test rejected all three authoring paths. The rejected group also
+contained a valid camera edit, and its maximum distance stayed at 44. Ctrl+Z
+restored the preceding fog speed of 1, Ctrl+Y restored 3, and native Save
+retained 3. Camera data, triggers, placed objects, MapInfo and terrain still
+matched their original bytes.
 
 A separate seven-catalog edit changed these settings together. Ctrl+Z and
 Ctrl+Y restored the preceding and edited field values in the open editor.

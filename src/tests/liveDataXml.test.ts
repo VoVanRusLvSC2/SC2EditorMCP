@@ -641,7 +641,7 @@ test("same-process Save retains history across the original catalog field encodi
   await save(savedMover, savedTurret, true, "1.250001");
   const differentFade = await live.groupHistory(document);
   assert.ok(differentFade?.status === "blocked");
-  assert.match(differentFade.error, /LIVE_DATA_GROUP_ARCHIVE_CHANGED/);
+  assert.equal(differentFade.error, "Error: LIVE_DATA_GROUP_ARCHIVE_CHANGED: " + dataComponent("Alert"));
   await save(savedMover, savedTurret, true);
   const history = await live.groupHistory(document);
   assert.ok(history?.status === "inspected");
@@ -1136,6 +1136,41 @@ test("the original catalog view can edit an existing Unit file with a verified X
   assert.ok(group.status === "applied" && "components" in group);
   assert.deepEqual(group.components, ["Base.SC2Data/GameData/UnitData.xml"]);
   assert.match(state.source, /LifeMax value="180"/);
+});
+
+test("fog range checks cover XML attributes, scripts and mixed dataspaces without blocking unrelated edits", async (t) => {
+  const { live, state, target } = await fixture(t);
+  state.source = initial.replace("</Catalog>", '<CFoW id="Fog"><BlendSpeed value="-1"/></CFoW></Catalog>');
+  const { snapshotId } = await live.read(target);
+  const error = /LIVE_DATA_FIELD_OUT_OF_RANGE: CFoW:NewFog BlendSpeed=4/;
+  for (const apply of [false, true]) {
+    await assert.rejects(live.appendXml({ snapshotId, xml: '<Catalog><CFoW id="NewFog" BlendSpeed="4"/></Catalog>', apply }), error);
+    await assert.rejects(live.author({ snapshotId, script: "data set id=CFoW:Fog path=BlendSpeed value=-2", apply }),
+      /LIVE_DATA_FIELD_OUT_OF_RANGE: CFoW:Fog BlendSpeed=-2/);
+  }
+  assert.equal((await live.author({ snapshotId, script: "data set id=CUnit:Hero path=LifeMax value=130" })).status, "prepared");
+  assert.equal((await live.author({ snapshotId, script: "data set id=CFoW:Fog path=BlendSpeed value=0" })).status, "prepared");
+  assert.equal(state.writes, 0);
+});
+
+test("a group checks the final staged fog value before its first catalog write", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const { archive, live, state, target } = await fixture(t, new Map([["Unit", initial]]));
+  state.modelFromXml = true;
+  const document = { archive, windowId: target.windowId };
+  const edits = [
+    { domain: "Effect", catalog: true, xml: '<Catalog><CEffectDamage id="Impact"/></Catalog>' },
+    { domain: "FoW", catalog: true, xml: '<Catalog><CFoW id="Cloud"><BlendSpeed value="4"/></CFoW></Catalog>' },
+  ] as const;
+  await assert.rejects(live.authorGroup({ ...document, edits: [...edits], apply: true }),
+    /LIVE_DATA_FIELD_OUT_OF_RANGE: CFoW:Cloud BlendSpeed=4/);
+  assert.equal(state.writes, 0);
+  const result = await live.authorGroup({ ...document, edits: [...edits, {
+    domain: "FoW", dataspace: "FoW", object: "Cloud", script: "data set id=CFoW:Cloud path=BlendSpeed value=3",
+  }], apply: true });
+  assert.equal(result.status, "applied");
+  assert.equal(state.writes, 2);
 });
 
 test("the standalone Unit XML identity guard stops grouped commits and retained history before any native write", {

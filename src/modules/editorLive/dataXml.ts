@@ -338,6 +338,38 @@ export function dataXmlSignature(source: string, { implicitCommandCardIndex = fa
 
 export const isEmptyDataCatalog = (source: string) => dataXmlSignature(source) === dataXmlSignature("<Catalog/>");
 
+/** Build 98745 clamps literal fog blend speeds on Save, after the XML commit succeeds. */
+function outOfRangeFogSpeeds(source: string) {
+  const invalid = new Map<string, { id: string; literal: string; count: number }>();
+  if (!source.includes("<CFoW") || !source.includes("BlendSpeed")) return invalid;
+  const { parsed, root } = parseDataCatalog(source);
+  for (const index of root.childIds) {
+    const row = parsed.nodes[index];
+    if (row.tag !== "CFoW") continue;
+    const id = row.attrs.id ?? "(default)";
+    const fields = row.childIds.map(child => parsed.nodes[child]).filter(child => child.tag === "BlendSpeed");
+    for (const value of [row.attrs.BlendSpeed, ...fields.map(child => child.attrs.value)]) {
+      const literal = value?.trim();
+      if (!literal || !/^[+-]?\d+$/.test(literal)) continue;
+      const speed = Number(literal);
+      if (speed >= 0 && speed <= 3) continue;
+      const key = JSON.stringify([id, literal]);
+      invalid.set(key, { id, literal, count: (invalid.get(key)?.count ?? 0) + 1 });
+    }
+  }
+  return invalid;
+}
+
+function checkFogSpeedChanges(source: string, candidate: string) {
+  const invalid = outOfRangeFogSpeeds(candidate);
+  if (!invalid.size) return;
+  const previous = outOfRangeFogSpeeds(source);
+  for (const [key, { id, literal, count }] of invalid) {
+    if (count > (previous.get(key)?.count ?? 0))
+      throw Error(`LIVE_DATA_FIELD_OUT_OF_RANGE: CFoW:${id} BlendSpeed=${literal} (expected 0..3)`);
+  }
+}
+
 type SavedXmlEdit = Pick<XmlNode, "start" | "end"> & { text: string };
 
 /** Recognize the original serializer's dense form for one sparse command-card entry. */
@@ -968,6 +1000,7 @@ export class LiveDataXml {
       const prepared = await this.prepareAuthor(s, args.script, args.verifyModel ?? !!s.catalogRecord);
       if (prepared.status === "preparation_failed") return prepared;
       const { candidate, signature, receipt, changes, catalogReferences } = prepared;
+      checkFogSpeedChanges(s.source, candidate);
       if (!args.apply) return { status: "prepared", ...receipt, nativeMutationAttempted: false };
       return this.applyCandidate(args.snapshotId, s, candidate, signature, receipt, changes, catalogReferences);
     });
@@ -1120,7 +1153,7 @@ export class LiveDataXml {
       const savedSignature = dataXmlSignature(saved);
       if (savedSignature !== signature) {
         const differences = savedCatalogNormalization(source, saved, savedSignature);
-        if (!differences) throw Error("LIVE_DATA_GROUP_ARCHIVE_CHANGED");
+        if (!differences) throw Error("LIVE_DATA_GROUP_ARCHIVE_CHANGED: " + entry.component);
         if (differences.scalarOmissions) savedCatalogOmissions.push(entry.component);
         if (differences.commandCardLayout) savedCommandCardNormalizations.push(entry.component);
         if (differences.catalogFields) savedCatalogFieldNormalizations.push(entry.component);
@@ -1354,6 +1387,7 @@ export class LiveDataXml {
             throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + component);
           const plan = await this.prepareGroupCatalog(snapshot, batch, first?.candidate);
           if (plan.status === "preparation_failed") return { ...plan, component, ...groupScope };
+          checkFogSpeedChanges(snapshot.source, plan.candidate);
           const unitError = unitXmlTransitionError(target.domain, snapshot.source, plan.candidate);
           if (unitError) throw Error(unitError);
           for (const change of dataModelChanges(snapshot.source, plan.candidate)) {
@@ -1507,6 +1541,7 @@ export class LiveDataXml {
         snapshot = this.snapshots.get(args.snapshotId);
       if (!snapshot || snapshot.expires < Date.now()) throw Error("LIVE_DATA_SNAPSHOT_EXPIRED");
       const { candidate, entries } = appendDataXml(snapshot.source, args.xml);
+      checkFogSpeedChanges(snapshot.source, candidate);
       const signature = dataXmlSignature(candidate);
       const receipt = {
         candidateSha256: digest(candidate),
