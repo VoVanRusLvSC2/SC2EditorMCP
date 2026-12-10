@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema } from "../modules/editorLive/cutscenes.js";
+import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema } from "../modules/editorLive/cutscenes.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
   const command = "live cutscene.preview archive=Current.SC2Map windowId=42 action=";
@@ -79,6 +79,17 @@ test("sound insertion preserves an exact palette label and requires stage", () =
   const [step] = compileAuthorScript(command, "stage");
   assert.deepEqual(cutsceneAddSoundSchema.parse(step.args), {
     archive: "Current.SC2Map", windowId: "42", sound: "007", expectedScene: "001",
+    expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
+  });
+});
+
+test("cutscene removal requires stage and preserves the exact node label", () => {
+  const command = 'live cutscene.node_remove archive=Current.SC2Map windowId=42 node=007 ' +
+    'expectedScene=001 expectedTimelineFingerprint=18446744073709551615 expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.deepEqual(cutsceneRemoveNodeSchema.parse(step.args), {
+    archive: "Current.SC2Map", windowId: "42", node: "007", expectedScene: "001",
     expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
   });
 });

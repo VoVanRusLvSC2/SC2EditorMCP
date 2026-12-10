@@ -49,6 +49,7 @@ const paletteTargetSchema = timelineTargetSchema.extend({
 export const cutsceneAddModelSchema = paletteTargetSchema.extend({ model: paletteLabel });
 export const cutsceneAddSoundSchema = paletteTargetSchema.extend({ sound: paletteLabel });
 
+export const cutsceneRemoveNodeSchema = timelineTargetSchema.extend({ node: z.string().min(1).max(127) });
 export const cutsceneRenameSchema = timelineTargetSchema.extend({
   from: z.string().min(1).max(127),
   to: z.string().min(1).max(80).refine(name => name.trim() === name && !Array.from(name).some(c => c.charCodeAt(0) < 32)),
@@ -89,6 +90,7 @@ type PaletteCandidates = Extract<z.infer<typeof paletteChoices>, { ready: true }
 type PaletteAssetKind = "model" | "sound";
 type CutsceneAddModel = z.infer<typeof cutsceneAddModelSchema>;
 type CutsceneAddSound = z.infer<typeof cutsceneAddSoundSchema>;
+type CutsceneRemoveNode = z.infer<typeof cutsceneRemoveNodeSchema>;
 type CutscenePreview = z.infer<typeof cutscenePreviewSchema>;
 type CutsceneAddNode = z.infer<typeof cutsceneAddNodeSchema>;
 type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
@@ -125,6 +127,15 @@ function addedAssetNode(before: Timeline, after: Timeline, name: string) {
     if (sameTimelineRows([...after.items.slice(0, index), ...after.items.slice(index + size)], before.items))
       return node;
   }
+}
+
+function removeTimelineBranch(timeline: Timeline, name: string) {
+  const roots = timeline.items.flatMap((item, index) => item.depth === 1 && item.text === name ? [index] : []);
+  if (roots.length !== 1) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
+  const [start] = roots;
+  let end = start + 1;
+  while ((timeline.items[end]?.depth ?? 0) > 1) end++;
+  return timeline.items.slice(0, start).concat(timeline.items.slice(end));
 }
 
 function mapCaption(window: EditorWindow) {
@@ -172,6 +183,10 @@ export class LiveCutscenes {
     return this.run(cutsceneAddSoundSchema.parse(input));
   }
 
+  async removeNode(input: CutsceneRemoveNode) {
+    return this.run(cutsceneRemoveNodeSchema.parse(input));
+  }
+
   async rename(input: z.infer<typeof cutsceneRenameSchema>) {
     return this.run(cutsceneRenameSchema.parse(input));
   }
@@ -180,7 +195,7 @@ export class LiveCutscenes {
     return this.run(cutsceneCreateSchema.parse(input));
   }
 
-  private async run(input: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel | CutsceneAddSound) {
+  private async run(input: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel | CutsceneAddSound | CutsceneRemoveNode) {
     if (this.closed || this.busy || this.blocked()) throw Error("LIVE_CUTSCENE_BUSY");
     const result = this.perform(input);
     this.task = result.catch(() => {});
@@ -206,7 +221,7 @@ export class LiveCutscenes {
     throw Error(`LIVE_CUTSCENE_${asset.kind.toUpperCase()}_CHOICES_NOT_READY`);
   }
 
-  private async perform(args: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel | CutsceneAddSound) {
+  private async perform(args: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel | CutsceneAddSound | CutsceneRemoveNode) {
     const { archive, sha256 } = await currentArchive(this.root, args.archive);
     if ("expectedSha256" in args && args.expectedSha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
     const windows = await this.desktop.windows();
@@ -302,20 +317,21 @@ export class LiveCutscenes {
         } while (performance.now() < deadline);
         return { ...context, mapMutation: null, status: "unknown" };
       }
-      if ("from" in args || "kind" in args || "model" in args || "sound" in args) {
+      if ("from" in args || "kind" in args || "model" in args || "sound" in args || "node" in args) {
         const timeline = before.timeline;
         if (before.scene !== args.expectedScene || !timeline || timeline.fingerprint !== args.expectedTimelineFingerprint ||
             timeline.total !== timeline.items.length) throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
-        let rename: { depth: number; text: string }[] | undefined;
+        let expectedRows: { depth: number; text: string }[] | undefined;
         if ("from" in args) {
           const count = (name: string) => timeline.items.filter(item => item.depth > 0 && item.text === name).length;
           if (count(args.from) !== 1) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
           if (args.from === args.to) return { ...context, ...before, status: "unchanged" };
           if (count(args.to)) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
-          rename = timeline.items.map(({ depth, text }) => ({ depth, text: depth > 0 && text === args.from ? args.to : text }));
+          expectedRows = timeline.items.map(({ depth, text }) => ({ depth, text: depth > 0 && text === args.from ? args.to : text }));
         } else {
           if (!documentSceneActive(before, args.expectedScene)) throw Error("LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED");
-          if (timeline.total >= 128) throw Error("LIVE_CUTSCENE_TIMELINE_AT_LIMIT");
+          if ("node" in args) expectedRows = removeTimelineBranch(timeline, args.node);
+          else if (timeline.total >= 128) throw Error("LIVE_CUTSCENE_TIMELINE_AT_LIMIT");
         }
         const asset = "model" in args ? { kind: "model" as const, name: args.model } :
           "sound" in args ? { kind: "sound" as const, name: args.sound } : undefined;
@@ -337,9 +353,11 @@ export class LiveCutscenes {
             throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
           catalog = possible[0];
         }
-        const field = asset ? `cutscene_${asset.kind}_add` : "kind" in args ? "cutscene_node_add" : "cutscene_node_rename";
-        const unit = "from" in args ? args.from : args.expectedScene;
-        const value = "from" in args ? args.to : "kind" in args ? args.kind : "model" in args ? args.model : args.sound;
+        const field = asset ? `cutscene_${asset.kind}_add` : "node" in args ? "cutscene_node_remove" :
+          "kind" in args ? "cutscene_node_add" : "cutscene_node_rename";
+        const unit = "from" in args ? args.from : "node" in args ? args.node : args.expectedScene;
+        const value = "from" in args ? args.to : "node" in args ? args.expectedScene : "kind" in args ? args.kind :
+          "model" in args ? args.model : args.sound;
         try {
           z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(initial, 50, {
             field, unit, value, expected: timeline.fingerprint, ...(catalog && { token: catalog.ticket }),
@@ -359,10 +377,12 @@ export class LiveCutscenes {
                 const activeScene = documentSceneActive(after, args.expectedScene);
                 const node = activeScene && "kind" in args ? addedTimelineNode(timeline, afterTimeline, args.kind) :
                   activeScene && asset ? addedAssetNode(timeline, afterTimeline, asset.name) : undefined;
+                const existingEditVerified = expectedRows && sameTimelineRows(afterTimeline.items, expectedRows);
                 const change = node && "kind" in args ? { kind: args.kind, node } :
                   node && asset && catalog ? { [asset.kind]: asset.name, catalogPath: catalog.path, node } :
-                    "from" in args && rename && sameTimelineRows(afterTimeline.items, rename) ?
-                      { from: args.from, to: args.to } : undefined;
+                    existingEditVerified && "from" in args ? { from: args.from, to: args.to } :
+                      existingEditVerified && activeScene && "node" in args ?
+                        { removed: args.node, removedRows: timeline.total - afterTimeline.total } : undefined;
                 if (change && (await currentArchive(this.root, archive)).sha256 === sha256) {
                   return { ...context, ...after, ...change, mapMutation: true, status: "applied" };
                 }

@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textVerifySchema } from "./text.js";
-import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema } from "./cutscenes.js";
+import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -970,6 +970,15 @@ export function registerEditorLiveTools(
       inputSchema: cutsceneAddSoundSchema,
     },
     async (a) => result(await live.cutscenes.addSound(a)),
+  );
+  server.registerTool(
+    "live.cutscene.node_remove",
+    {
+      description:
+        "Remove one uniquely named top-level node and its nested rows from an active map-owned Cutscenes timeline. Pass node, expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview. Uses the original Object > Remove Object and verifies the remaining timeline. Native Undo and Save are separate. Inspect an unknown result before taking another action.",
+      inputSchema: cutsceneRemoveNodeSchema,
+    },
+    async (a) => result(await live.cutscenes.removeNode(a)),
   );
   server.registerTool(
     "live.cutscene.rename",

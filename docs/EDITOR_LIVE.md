@@ -923,7 +923,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
 | Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and three numeric properties of existing map-local font styles. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings, direct style creation and linked component groups remain open. |
-| Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time and timeline. Step frames, restart the preview, or add supported stock nodes, palette models and sounds, or rename nodes on the timeline. | General node property editing and timeline block editing remain open. |
+| Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time and timeline. Step frames, restart the preview, or add supported stock nodes, palette models and sounds, or rename and remove nodes on the timeline. | General node property editing and timeline block editing remain open. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
@@ -1829,7 +1829,30 @@ In Editor 98745, `Marine02_Fidget` and `Marine02_Talk` were added, undone and
 restored with the original shortcuts. Save persisted both `soundLink` values
 and kept the other scene, Objects, Triggers and MapInfo byte-identical.
 The existing end-locked text block extended from 5 to 5.333 seconds, as it
-did when using **Sounds > Add** manually. Audible playback remains open.
+did when using **Sounds > Add** manually. After opening the saved scene in a
+fresh Editor session, a stock export reported asset durations of 5.333 and
+5.033 seconds for the two clips. Audible playback remains open.
+
+## Remove a node from the live Cutscenes timeline
+
+Activate the current scene under **Document Files** and read it with
+`live.cutscene.preview action=inspect`. Call `live.cutscene.node_remove`
+with the exact top-level `node` label, `expectedScene`,
+`expectedTimelineFingerprint` and `expectedSha256`. The native
+**Object > Remove Object** command removes the target and its subtree.
+MCP checks the remaining rows and reports the number of removed rows.
+
+Use native Ctrl+Z and Ctrl+Y in the Cutscenes window, or use `live.history`
+and `live.undo` / `live.redo` with that window ID. Save the open map
+separately. Read the timeline before further changes. When the original
+Editor focuses a restored folder after Undo, run
+`live.cutscene.preview action=activate` with the same scene to show the full
+timeline again.
+
+Editor 98745 fixtures removed one model with its animation layer and one
+folder with a nested camera. Native shortcuts and MCP history restored and
+removed the branches again. Save preserved the other scene, Objects,
+Triggers and MapInfo in both fixtures.
 
 ## Rename a node in the live Cutscenes timeline
 

@@ -214,21 +214,27 @@ static void CutsceneDocumentFileCommand(LiveDataRequest *request, HWND root, boo
   SetActiveWindow(root);
   SetFocus(files);
   TreeView_SelectItem(files, target);
+  // Selecting the file of an already active scene can rebuild its nested
+  // Document Files rows. Confirm the full timeline directly in that case.
+  if (!create && GetActiveWindow() == root && IsWindowEnabled(root) &&
+      SelectedCutsceneDocumentFile(files) == name && !CutscenePendingInput(root)) {
+    std::wstring activeScene, camera;
+    long milliseconds = 0;
+    const auto timeline = Control(root, 44, L"SysTreeView32");
+    const auto item = timeline && IsWindowVisible(timeline) ? TreeView_GetRoot(timeline) : nullptr;
+    if (item && !TreeView_GetNextSibling(timeline, item) &&
+        CutscenePreviewStatus(root, activeScene, camera, milliseconds) && activeScene == name) {
+      const auto activeRows = TriggerGraphRows(timeline);
+      if (!activeRows.empty() && activeRows.front().text == name) {
+        Result(request, L"{\"submitted\":true}"); return;
+      }
+    }
+  }
   RECT rect{};
   if (GetActiveWindow() != root || GetFocus() != files || TreeView_GetSelection(files) != target ||
       !TreeView_GetItemRect(files, target, &rect, TRUE) || rect.right <= rect.left || rect.bottom <= rect.top ||
       ModuleTree(files, false, 0, true, 12000).hash != before.hash) {
     Fail(request, L"LIVE_CUTSCENE_ACTIVATION_SELECTION_CHANGED"); return;
-  }
-  if (!create) {
-    std::wstring activeScene, camera;
-    long milliseconds = 0;
-    const auto timeline = Control(root, 44, L"SysTreeView32");
-    const auto activeRows = timeline && IsWindowVisible(timeline) ? TriggerGraphRows(timeline) : std::vector<TriggerGraphRow>{};
-    if (CutscenePreviewStatus(root, activeScene, camera, milliseconds) && activeScene == name &&
-        !activeRows.empty() && activeRows.front().depth == 0 && activeRows.front().text == name) {
-      Result(request, L"{\"submitted\":true}"); return;
-    }
   }
   POINT point{rect.left + (rect.right - rect.left) / 2, rect.top + (rect.bottom - rect.top) / 2};
   if (!ClientToScreen(files, &point)) { Fail(request, L"LIVE_CUTSCENE_ACTIVATION_SELECTION_CHANGED"); return; }
@@ -462,6 +468,53 @@ static void CutsceneAssetCommand(LiveDataRequest *request, HWND root, const std:
   Result(request, L"{\"submitted\":true}");
 }
 
+static void CutsceneRemoveNode(LiveDataRequest *request, HWND root, const std::wstring &scene) {
+  const std::wstring name = request->unit;
+  const auto files = Control(root, 33, L"SysTreeView32");
+  const auto timeline = Control(root, 44, L"SysTreeView32");
+  if (name.empty() || scene != request->value || !timeline || !IsWindowVisible(timeline) ||
+      SelectedCutsceneDocumentFile(files) != scene || CutscenePendingInput(root)) {
+    Fail(request, L"LIVE_CUTSCENE_NODE_REMOVE_CONTEXT_CHANGED"); return;
+  }
+  const auto expected = ModuleTree(timeline, false, 0, true, 12000).hash;
+  if (expected.empty() || expected != request->expected || TreeView_GetCount(timeline) > 128) {
+    Fail(request, L"LIVE_CUTSCENE_TIMELINE_CHANGED"); return;
+  }
+  const auto rows = TriggerGraphRows(timeline);
+  if (rows.empty() || rows.front().text != scene || TreeView_GetNextSibling(timeline, rows.front().handle)) {
+    Fail(request, L"LIVE_CUTSCENE_NODE_REMOVE_CONTEXT_CHANGED"); return;
+  }
+  HTREEITEM target = nullptr;
+  for (const auto &row : rows) {
+    if (row.depth != 1 || row.text != name) continue;
+    if (target) { Fail(request, L"LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS"); return; }
+    target = row.handle;
+  }
+  if (!target) { Fail(request, L"LIVE_CUTSCENE_NODE_NAME_MISSING"); return; }
+  SetActiveWindow(root);
+  SetFocus(timeline);
+  if (!TreeView_SelectItem(timeline, target) || GetActiveWindow() != root || GetFocus() != timeline ||
+      TreeView_GetSelection(timeline) != target || !TriggerGraphSingleSelection(timeline)) {
+    Fail(request, L"LIVE_CUTSCENE_NODE_REMOVE_SELECTION_CHANGED"); return;
+  }
+  const auto menu = GetMenu(root);
+  SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
+  const auto object = CutsceneDirectMenuItem(menu, L"Object");
+  const auto submenu = object.menu ? GetSubMenu(object.menu, object.position) : nullptr;
+  if (submenu) SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(submenu), MAKELPARAM(object.position, FALSE));
+  const auto remove = CutsceneDirectMenuItem(submenu, L"Remove Object");
+  if (!remove.id || remove.id >= 65535 || GetSubMenu(remove.menu, remove.position)) {
+    Fail(request, L"LIVE_CUTSCENE_NODE_REMOVE_UNAVAILABLE"); return;
+  }
+  if (TreeView_GetSelection(timeline) != target || !TriggerGraphSingleSelection(timeline) ||
+      SelectedCutsceneDocumentFile(files) != scene || CutscenePendingInput(root) ||
+      ModuleTree(timeline, false, 0, true, 12000).hash != expected) {
+    Fail(request, L"LIVE_CUTSCENE_NODE_REMOVE_CONTEXT_CHANGED"); return;
+  }
+  SendMessageW(root, WM_COMMAND, remove.id, 0);
+  Result(request, L"{\"submitted\":true}");
+}
+
 static void CutsceneRenameNode(LiveDataRequest *request, HWND root, const std::wstring &scene) {
   const std::wstring from = request->unit, to = request->value;
   const auto timeline = Control(root, 44, L"SysTreeView32");
@@ -514,6 +567,9 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   }
   if (!wcscmp(request->field, L"cutscene_node_add")) {
     CutsceneAddNode(request, root, scene); return;
+  }
+  if (!wcscmp(request->field, L"cutscene_node_remove")) {
+    CutsceneRemoveNode(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_node_rename")) {
     CutsceneRenameNode(request, root, scene); return;
