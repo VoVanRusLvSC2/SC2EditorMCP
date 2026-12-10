@@ -201,6 +201,36 @@ test("terrain point returns an original pixel observation and rejects a replaced
   await assert.rejects(terrain.point(request), /LIVE_TERRAIN_INSPECTION_STALE/);
 });
 
+test("Terrain Cells batches guard every sample and retain unavailable ground readback", async (t) => {
+  const f = await fixture(t);
+  f.state.window.title = f.state.window.title.replace("*]", "]");
+  const points = [{ x: 14, y: 15, z: 8 }, { x: 29, y: 31, z: 9 }];
+  let submissions = 0;
+  const terrain = new LiveTerrain(f.root, {
+    ...f.desktop,
+    command: async (_window, operation, args) => {
+      assert.equal(operation, 107);
+      assert.deepEqual(args, { unit: "@batch", field: "", expected: "14,15,8;29,31,9", token: "hide" });
+      submissions++;
+      f.state.window.title = f.state.window.title.replace(".SC2Map]", ".SC2Map*]");
+      return { status: "visibility_edited", before: points[0], after: points[0], undoAvailable: true,
+        points: [{ before: points[0], after: points[0] }, { before: points[1], after: null }] };
+    },
+  }, undefined, async () => {});
+  t.after(() => terrain.close());
+  const request = { ...f.input, action: "hide" as const, points,
+    editableArea: { minX: 0, minY: 0, maxX: 40, maxY: 40 }, protectedAreas: [] };
+  await assert.rejects(terrain.visibilityBatch({ ...request, protectedAreas: [{ minX: 32, minY: 32, maxX: 35, maxY: 35 }] }),
+    /LIVE_TERRAIN_VISIBILITY_OUTSIDE_EDITABLE_AREA/);
+  assert.equal(submissions, 0);
+  const result = await terrain.visibilityBatch(request);
+  assert.ok(result.status === "visibility_edited" && "points" in result);
+  assert.deepEqual(result.points, [{ before: points[0], after: points[0] }, { before: points[1], after: null }]);
+  assert.equal(result.undoAvailable, true);
+  assert.equal(submissions, 1);
+  assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
+});
+
 test("the native Raise stroke checks ownership bounds and leaves the same document dirty", async (t) => {
   const f = await fixture(t);
   f.state.window.title = f.state.window.title.replace("*]", "]");

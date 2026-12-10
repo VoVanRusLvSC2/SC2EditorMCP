@@ -217,6 +217,15 @@ open map. Both use the native Edit menu's generic Undo and Redo actions.
 The MCP adapter captures the native mask for Redo and sends the original
 change notifications after history has advanced, so File > Save persists
 either version. The saved mask matched the corresponding revision byte-for-byte.
+`live.terrain.vision_batch` applies the same brush at two to four distinct
+world samples in one original Undo group. Use `live.terrain.world_point` to
+sample each location. Every point must have five units of clearance inside the
+editable area and outside protected areas.
+In the 98745 native fixture, each four-point Block Vision, Shrub Vision and
+Unrevealable group changed 90 cells. Clear restored the original masks. Ctrl+Z
+and Ctrl+Y moved the Block Vision and Unrevealable groups, and the MCP Undo and
+Redo tools moved the Shrub Vision group. Native Save retained the corresponding
+mask after each history step.
 
 `live.terrain.water_at` uses the original Water brush with seven world units
 of clearance for the brush and water grid alignment. Add requires the current
@@ -244,11 +253,20 @@ four distinct samples from `live.terrain.world_point` in one native history
 group. The original Pathing toolbar must be active. A 98745 test applied and
 removed No Pathing at four positions. Native Undo, Redo and Save restored
 the corresponding mask bytes for each complete group.
+On the same build, the original Ctrl+Z and Ctrl+Y commands moved a four-point
+No Pathing group and File > Save persisted each result. The adapter sends the
+original change notifications only after the same identified attribute group
+has moved in the editor's history.
 
 `live.terrain.visibility_at` uses the original Hide Terrain Cells or Show
 Terrain Cells brush in the Terrain toolbar. The tested 98745 stroke changed
 only bit 0x04 in 20 cells. Native Undo, Redo and Save restored each mask
 byte-for-byte. The ground projection remained available at the hidden point.
+`live.terrain.visibility_batch` groups two to four world samples with the same
+ownership and ground checks. `after` can be `null` at a sample where the original
+ground query is unavailable. Use native Save to verify the resulting cell flags.
+The 98745 four-point Hide group changed only bit 0x04 in 90 cells. Ctrl+Z,
+Ctrl+Y and Show restored the expected saved flags in the same open map.
 
 ## Undo and redo in the open document
 
@@ -919,7 +937,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files. Guarded Unit scalars, native Unit creation, removal and ability links. First entries and grouped history for Ability, Effect, Actor, Behavior, Validator, Upgrade, Button, Weapon, Model, Requirement, Requirement Node, Mover, Footprint, Sound and Turret | Additional catalog types, arbitrary deletion and history rebinding across unrecognized native Save rewrites remain to be qualified |
 | Objects | Native filtered-palette Doodad/Unit creation; duplication, coordinates/names and bounded original Clear | Direct deletion checks visible properties in layers up to 32 objects, but does not inspect GUI, Galaxy or other references; whole-document object serialization preservation remains unresolved |
 | Save | Original File > Save, same archive, related module captions/XML buffers and stable disk checks | Native errors, pending inline edits, dialogs and unknown outcomes must be retained |
-| Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog. Native water and pathing groups accept up to four world samples. | Broader brush families, additional cliff profiles and larger contours remain open for direct authoring. Component plans can author larger contours. |
+| Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog. Original vision, water, pathing and visibility groups accept up to four world samples. | Broader brush families, additional cliff profiles and larger contours remain open for direct authoring. Component plans can author larger contours. |
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout, Rename Layout and Remove Layout, current map-local XML buffers, typed UI operations and grouped compact commands | Whole-layout rename and removal use saved revision history. Additional linked Text/style/import files remain separate work. Buffer readback alone does not qualify persistence or rendering |
 | Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and create map-local font styles or edit their font, alignment, flags, numeric fields and RGB swatches. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings and linked component groups remain open. |

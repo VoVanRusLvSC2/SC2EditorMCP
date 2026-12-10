@@ -17,7 +17,8 @@ import { placementJobStartSchema } from "./placementJobs.js";
 import {
   liveTerrainCliffSchema, liveTerrainFlattenSchema, liveTerrainLayerSchema, liveTerrainLowerSchema, liveTerrainPaintBatchSchema, liveTerrainPaintSchema, liveTerrainPathingBatchSchema, liveTerrainPathingSchema,
   liveTerrainPointSchema, liveTerrainRaiseBatchSchema, liveTerrainRaiseSchema, liveTerrainSeedGenerateSchema, liveTerrainSeedPlanSchema,
-  liveTerrainVisibilitySchema, liveTerrainVisionSchema, liveTerrainWaterBatchSchema, liveTerrainWaterSchema,
+  liveTerrainVisibilityBatchSchema, liveTerrainVisibilitySchema, liveTerrainVisionBatchSchema, liveTerrainVisionSchema,
+  liveTerrainWaterBatchSchema, liveTerrainWaterSchema,
   liveTerrainWorldPointSchema,
 } from "./terrain.js";
 import { documentAttachUnitAbilitySchema, documentCreateDamageEffectSchema, documentCreateDataUnitSchema, documentCreateTypedDataSchema, documentHistoryActionSchema, documentLightingAmbientSchema, documentLightingPresetsSchema, documentMapCameraSchema, documentMapCamerasSchema, documentMapOptionsSchema, documentMapPlayerSchema, documentMapVariantsSchema, documentRegionCircleSchema, documentRegionCreateSchema, documentRegionDiamondSchema, documentRegionListSchema, documentRegionRectangleSchema, documentRegionRenameSchema, documentRegionShapesSchema, documentRemoveDataUnitSchema, documentTargetSchema, documentSaveRecoverySchema, documentSaveSchema } from "./document.js";
@@ -715,6 +716,14 @@ export function registerEditorLiveTools(
     async (a) => result(await live.terrain.visionAt(a)),
   );
   server.registerTool(
+    "live.terrain.vision_batch",
+    {
+      description: "Apply the original Block Vision, Shrub Vision, Unrevealable or Clear Vision brush at two to four distinct world samples in one native Undo group on Editor 5.0.17.98745. Supply native samples from live.terrain.world_point, the current archive SHA-256, editable bounds and protected areas. Uses stock Size 4.50 and five world units of clearance. Save separately to verify the vision masks.",
+      inputSchema: liveTerrainVisionBatchSchema,
+    },
+    async (a) => result(await live.terrain.visionBatch(a)),
+  );
+  server.registerTool(
     "live.terrain.water_at",
     {
       description: "Add or remove water planes in a small region of the clean open Terrain document using the original Water brush on Editor 5.0.17.98745. Add uses the exact selected material name and height label in the original panel. Carry the expected native world point and saved SHA from live.terrain.point. The stroke requires seven world units of editable clearance to cover the brush and water grid alignment. Save separately to verify the water archive.",
@@ -753,6 +762,14 @@ export function registerEditorLiveTools(
       inputSchema: liveTerrainVisibilitySchema,
     },
     async (a) => result(await live.terrain.visibilityAt(a)),
+  );
+  server.registerTool(
+    "live.terrain.visibility_batch",
+    {
+      description: "Apply the original Hide Terrain Cells or Show Terrain Cells brush at two to four distinct world samples in one native Undo group on Editor 5.0.17.98745. Supply native samples from live.terrain.world_point, the current archive SHA-256, editable bounds and protected areas. Uses stock Size 4.50 and five world units of clearance. A hidden point can return no ground readback. Save separately to verify the saved cell flags.",
+      inputSchema: liveTerrainVisibilityBatchSchema,
+    },
+    async (a) => result(await live.terrain.visibilityBatch(a)),
   );
   server.registerTool(
     "live.terrain.flatten_all",

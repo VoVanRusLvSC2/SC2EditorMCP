@@ -84,6 +84,7 @@ export const liveTerrainCliffSchema = liveTerrainRaiseSchema.extend({
 export const liveTerrainVisionSchema = liveTerrainRaiseSchema.extend({
   action: z.enum(["block", "shrub", "unrevealable", "clear"]),
 }).strict();
+export const liveTerrainVisionBatchSchema = liveTerrainRaiseBatchSchema.extend({ action: liveTerrainVisionSchema.shape.action });
 export const liveTerrainWaterSchema = liveTerrainRaiseSchema.extend(waterBrushFields)
   .refine(waterMaterialMatchesAction, waterMaterialMessage);
 export const liveTerrainWaterBatchSchema = liveTerrainRaiseBatchSchema.safeExtend(waterBrushFields)
@@ -95,6 +96,7 @@ const pathingBrushFields = {
 export const liveTerrainPathingSchema = liveTerrainRaiseSchema.extend(pathingBrushFields);
 export const liveTerrainPathingBatchSchema = liveTerrainRaiseBatchSchema.safeExtend(pathingBrushFields);
 export const liveTerrainVisibilitySchema = liveTerrainRaiseSchema.extend({ action: z.enum(["hide", "show"]) }).strict();
+export const liveTerrainVisibilityBatchSchema = liveTerrainRaiseBatchSchema.extend({ action: liveTerrainVisibilitySchema.shape.action });
 const raiseReadback = z.object({
   status: z.literal("raised"), before: worldPointSchema, after: worldPointSchema, undoAvailable: z.literal(true),
   undoAction: z.enum(["Undo", "Undo Terrain Brush"]).default("Undo Terrain Brush"),
@@ -138,6 +140,11 @@ const visibilityReadback = z.discriminatedUnion("status", [
   raiseReadback.omit({ undoAction: true }).extend({
     status: z.literal("unchanged"), undoAvailable: z.literal(false), after: worldPointSchema.nullable(),
   }),
+]);
+const visibilityBatchPointsReadback = z.array(batchPointsReadback.element.extend({ after: worldPointSchema.nullable() })).min(2).max(4);
+const visibilityBatchReadback = z.discriminatedUnion("status", [
+  visibilityReadback.options[0].extend({ points: visibilityBatchPointsReadback }),
+  visibilityReadback.options[1].extend({ points: visibilityBatchPointsReadback }),
 ]);
 
 const stockStrokeGuard = 5;
@@ -416,6 +423,13 @@ export class LiveTerrain {
     const result = await this.applyStroke(args, 102, paintReadback, { token: action });
     return { ...result, action };
   }
+  async visionBatch(input: z.infer<typeof liveTerrainVisionBatchSchema>) {
+    const { action, points, ...args } = liveTerrainVisionBatchSchema.parse(input);
+    const expectedWorld = points[0]!;
+    const result = await this.applyStroke({ ...args, x: expectedWorld.x, y: expectedWorld.y, coordinateSpace: "world", expectedWorld },
+      102, paintBatchReadback, { token: action }, points);
+    return { ...result, action };
+  }
   async waterAt(input: z.infer<typeof liveTerrainWaterSchema>) {
     const { action, material, ...args } = liveTerrainWaterSchema.parse(input);
     const result = await this.applyStroke(args, 104, waterReadback,
@@ -444,6 +458,13 @@ export class LiveTerrain {
   async visibilityAt(input: z.infer<typeof liveTerrainVisibilitySchema>) {
     const { action, ...args } = liveTerrainVisibilitySchema.parse(input);
     const result = await this.applyStroke(args, 107, visibilityReadback, { token: action });
+    return { ...result, action };
+  }
+  async visibilityBatch(input: z.infer<typeof liveTerrainVisibilityBatchSchema>) {
+    const { action, points, ...args } = liveTerrainVisibilityBatchSchema.parse(input);
+    const expectedWorld = points[0]!;
+    const result = await this.applyStroke({ ...args, x: expectedWorld.x, y: expectedWorld.y, coordinateSpace: "world", expectedWorld },
+      107, visibilityBatchReadback, { token: action }, points);
     return { ...result, action };
   }
   private async applyStroke<T extends { status: string }>(
@@ -496,7 +517,8 @@ export class LiveTerrain {
             ...nativeBrush,
           }));
           if (batch) {
-            const samples = batchPointsReadback.parse("points" in native ? native.points : undefined);
+            const pointReadback = operation === 107 ? visibilityBatchPointsReadback : batchPointsReadback;
+            const samples = pointReadback.parse("points" in native ? native.points : undefined);
             if (samples.length !== batch.length || samples.some(({ before }, index) => {
               const expected = batch[index]!;
               return Math.abs(before.x - expected.x) > 0.00005 || Math.abs(before.y - expected.y) > 0.00005 ||

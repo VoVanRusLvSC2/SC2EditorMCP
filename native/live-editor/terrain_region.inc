@@ -373,6 +373,49 @@ struct TerrainHistoryMark {
 };
 static TerrainHistoryMark terrainHistoryMark;
 
+struct TerrainHistoryView {
+  TerrainRegionContext context{};
+  uintptr_t document{}, manager{}, map{};
+  int cursor{}, entries{};
+
+  uintptr_t GroupAt(int index) const {
+    return index >= 0 && index < entries && entries <= 4096
+        ? TerrainRead<uintptr_t>(TerrainRead<uintptr_t>(manager, 0x18), index * sizeof(uintptr_t)) : 0;
+  }
+};
+
+static bool BindTerrainHistory(HWND root, TerrainHistoryView& view) {
+  if ((!TerrainLayerActive(root) && !TerrainLayerActive(root, L"Layer: Pathing")) || !TerrainRegionBind(root, view.context))
+    return false;
+  const auto image = view.context.image;
+  view.document = TerrainRead<uintptr_t>(view.context.controller, 0xe40);
+  const auto documentTable = TerrainRead<uintptr_t>(view.document, 0);
+  if (documentTable != image + 0x3528708 || TerrainRead<uintptr_t>(documentTable, 0x108) != image + 0x4997c0 ||
+      !TerrainEntry(image, 0x4997c0, "\x40\x53\x48\x83\xec\x20\x48\x83\xb9\x40\x01\x00\x00\x00") ||
+      !TerrainEntry(image, 0x483c90, "\x40\x53\x48\x83\xec\x20\x48\x8b\xd9") ||
+      !TerrainEntry(image, 0x2ee860, "\x40\x53\x48\x83\xec\x20\x80\xb9\x31\x01\x00\x00\x00")) {
+    return false;
+  }
+  view.manager = reinterpret_cast<uintptr_t (__fastcall *)(uintptr_t)>(image + 0x4997c0)(view.document);
+  view.cursor = TerrainRead<int>(view.manager, 4);
+  view.entries = TerrainRead<int>(view.manager, 8);
+  const auto toolset = TerrainRead<uintptr_t>(view.context.controller, 0xe58);
+  view.map = TerrainModel(image, TerrainRead<uintptr_t>(toolset, 0x28));
+  return view.manager && view.map;
+}
+
+static bool SameTerrainHistoryGroup(const TerrainHistoryView& view, const TerrainHistoryMark& mark) {
+  return view.document == mark.document && view.manager == mark.manager && view.map == mark.map &&
+      view.GroupAt(mark.index) == mark.group;
+}
+
+static void NotifyTerrainHistoryChanged(const TerrainHistoryView& view) {
+  // Attribute history changes the original mask without the Save notification.
+  reinterpret_cast<void (__fastcall *)(uintptr_t)>(view.context.image + 0x483c90)(view.map);
+  reinterpret_cast<void (__fastcall *)(uintptr_t)>(view.context.image + 0x2ee860)(view.document);
+  InvalidateRect(view.context.viewport, nullptr, FALSE);
+}
+
 static void TerrainAttributeHistory(LiveDataRequest* request, HWND root) {
   const bool undo = !wcscmp(request->unit, L"undo");
   const bool finish = !wcscmp(request->unit, L"finish");
@@ -382,58 +425,34 @@ static void TerrainAttributeHistory(LiveDataRequest* request, HWND root) {
     Fail(request, L"LIVE_HISTORY_TERRAIN_CONTEXT_CHANGED");
     return;
   }
-  TerrainRegionContext context{};
-  if ((!TerrainLayerActive(root) && !TerrainLayerActive(root, L"Layer: Pathing")) || !TerrainRegionBind(root, context)) {
+  TerrainHistoryView view;
+  if (!BindTerrainHistory(root, view)) {
     Result(request, L"{\"handled\":false}");
     return;
   }
-  const auto image = context.image;
-  const auto document = TerrainRead<uintptr_t>(context.controller, 0xe40);
-  const auto documentTable = TerrainRead<uintptr_t>(document, 0);
-  if (documentTable != image + 0x3528708 || TerrainRead<uintptr_t>(documentTable, 0x108) != image + 0x4997c0 ||
-      !TerrainEntry(image, 0x4997c0, "\x40\x53\x48\x83\xec\x20\x48\x83\xb9\x40\x01\x00\x00\x00") ||
-      !TerrainEntry(image, 0x483c90, "\x40\x53\x48\x83\xec\x20\x48\x8b\xd9") ||
-      !TerrainEntry(image, 0x2ee860, "\x40\x53\x48\x83\xec\x20\x80\xb9\x31\x01\x00\x00\x00")) {
-    Result(request, L"{\"handled\":false}");
-    return;
-  }
-  const auto manager = reinterpret_cast<uintptr_t (__fastcall *)(uintptr_t)>(image + 0x4997c0)(document);
-  const auto cursor = TerrainRead<int>(manager, 4);
-  const auto entries = TerrainRead<int>(manager, 8);
-  const auto groupAt = [&](int index) {
-    return index >= 0 && index < entries && entries <= 4096
-        ? TerrainRead<uintptr_t>(TerrainRead<uintptr_t>(manager, 0x18), index * sizeof(uintptr_t)) : 0;
-  };
-  const auto toolset = TerrainRead<uintptr_t>(context.controller, 0xe58);
-  const auto map = TerrainModel(image, TerrainRead<uintptr_t>(toolset, 0x28));
   if (finish) {
     const auto& pending = terrainHistoryMark;
-    if (pending.root != root || pending.token != request->token || pending.document != document ||
-        pending.manager != manager || pending.map != map || !map || GetTickCount64() >= pending.deadline ||
-        groupAt(pending.index) != pending.group) {
+    if (pending.root != root || pending.token != request->token || GetTickCount64() >= pending.deadline ||
+        !SameTerrainHistoryGroup(view, pending)) {
       Fail(request, L"LIVE_HISTORY_TERRAIN_SUBMISSION_UNCERTAIN");
       return;
     }
-    if (cursor == pending.cursor) {
+    if (view.cursor == pending.cursor) {
       Result(request, L"{\"settled\":false}");
       return;
     }
-    if (cursor != pending.cursor + pending.direction) {
+    if (view.cursor != pending.cursor + pending.direction) {
       Fail(request, L"LIVE_HISTORY_TERRAIN_SUBMISSION_UNCERTAIN");
       return;
     }
-    // Attribute history changes the original mask without the Save notification.
-    // Apply the original stroke's notifications after the same undo entry moved.
     terrainHistoryMark = {};
-    reinterpret_cast<void (__fastcall *)(uintptr_t)>(image + 0x483c90)(map);
-    reinterpret_cast<void (__fastcall *)(uintptr_t)>(image + 0x2ee860)(document);
-    InvalidateRect(context.viewport, nullptr, FALSE);
+    NotifyTerrainHistoryChanged(view);
     Result(request, L"{\"settled\":true}");
     return;
   }
-  const auto index = cursor + (undo ? 0 : 1);
-  const auto group = groupAt(index);
-  if (!TerrainCellHistoryItems(image, group, map, undo)) {
+  const auto index = view.cursor + (undo ? 0 : 1);
+  const auto group = view.GroupAt(index);
+  if (!TerrainCellHistoryItems(view.context.image, group, view.map, undo)) {
     Result(request, L"{\"handled\":false}");
     return;
   }
@@ -449,9 +468,45 @@ static void TerrainAttributeHistory(LiveDataRequest* request, HWND root) {
     Fail(request, L"LIVE_HISTORY_TERRAIN_INPUT_CHANGED");
     return;
   }
-  terrainHistoryMark = {root, document, manager, group, map, cursor, index,
+  terrainHistoryMark = {root, view.document, view.manager, group, view.map, view.cursor, index,
                         undo ? -1 : 1, GetTickCount64() + 15000, request->token};
   Result(request, L"{\"handled\":true}");
+}
+
+static constexpr UINT_PTR kTerrainHistorySubclass = 1;
+
+static LRESULT CALLBACK TerrainHistoryCommand(HWND root, UINT message, WPARAM wParam, LPARAM lParam,
+                                               UINT_PTR id, DWORD_PTR) {
+  if (message == WM_NCDESTROY)
+    RemoveWindowSubclass(root, TerrainHistoryCommand, id);
+  if (message != WM_COMMAND || lParam || !IsWindowEnabled(root) ||
+      (terrainHistoryMark.root == root && GetTickCount64() < terrainHistoryMark.deadline))
+    return DefSubclassProc(root, message, wParam, lParam);
+
+  const auto undoCommand = TerrainEditCommand(root, L"Undo");
+  const bool undo = undoCommand.id && LOWORD(wParam) == undoCommand.id;
+  const auto command = undo ? undoCommand : TerrainEditCommand(root, L"Redo");
+  if (!command.id || LOWORD(wParam) != command.id ||
+      (GetMenuState(command.menu, command.position, MF_BYPOSITION) & (MF_DISABLED | MF_GRAYED)))
+    return DefSubclassProc(root, message, wParam, lParam);
+
+  TerrainHistoryView before;
+  const auto title = Text(root);
+  if (title.rfind(L"Terrain - [", 0) != 0 || !BindTerrainHistory(root, before))
+    return DefSubclassProc(root, message, wParam, lParam);
+  const auto index = before.cursor + (undo ? 0 : 1);
+  const auto group = before.GroupAt(index);
+  if (!TerrainCellHistoryItems(before.context.image, group, before.map, undo))
+    return DefSubclassProc(root, message, wParam, lParam);
+
+  const TerrainHistoryMark mark{root, before.document, before.manager, group, before.map,
+                                before.cursor, index, undo ? -1 : 1};
+  const auto result = DefSubclassProc(root, message, wParam, lParam);
+  TerrainHistoryView after;
+  if (IsWindowEnabled(root) && PlacementTitle(Text(root)) == PlacementTitle(title) && BindTerrainHistory(root, after) &&
+      SameTerrainHistoryGroup(after, mark) && after.cursor == mark.cursor + mark.direction)
+    NotifyTerrainHistoryChanged(after);
+  return result;
 }
 
 static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
@@ -488,7 +543,7 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
   const bool attributeEdit = vision || pathing;
   const bool height = request->operation == kLiveTerrainRaise;
   const bool lower = height && !wcscmp(request->token, L"lower");
-  const bool worldBatch = (height || paint || water || pathing) && !wcscmp(request->unit, L"@batch");
+  const bool worldBatch = (height || paint || water || attributeEdit || visibility) && !wcscmp(request->unit, L"@batch");
   const bool observeUndo = !height || lower || worldBatch;
   const std::wstring prefix = lower ? L"LIVE_TERRAIN_LOWER_" : preset->errorPrefix;
   auto fail = [&](const wchar_t* reason) {
@@ -684,6 +739,10 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
     fail(L"HISTORY_UNAVAILABLE");
     return;
   }
+  if (attributeEdit && !SetWindowSubclass(root, TerrainHistoryCommand, kTerrainHistorySubclass, 0)) {
+    fail(L"HISTORY_UNAVAILABLE");
+    return;
+  }
   auto storage = reinterpret_cast<void* (__fastcall *)(size_t)>(image + 0x2b3c40)(0x30);
   if (!storage) {
     fail(L"HISTORY_UNAVAILABLE");
@@ -738,17 +797,20 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
     bool anyLowered = false;
     for (const auto& center : points) {
       auto changed = center;
-      if (!TerrainSampleWorld(context, changed) ||
+      const bool hit = TerrainSampleWorld(context, changed);
+      if ((!visibility && !hit) ||
           (height && !lower && changed.z <= center.z + 0.00005f) ||
           (lower && (changed.z > center.z || (empty && changed.z != center.z))) ||
-          ((paint || water || pathing) && (changed.x != center.x || changed.y != center.y || changed.z != center.z))) {
+          ((paint || water || attributeEdit || (visibility && hit)) &&
+           (changed.x != center.x || changed.y != center.y || changed.z != center.z))) {
         fail(L"READBACK_UNCERTAIN");
         return;
       }
       if (lower && changed.z < center.z - 0.00005f) anyLowered = true;
       if (&center != &points.front())
         batchReadback += L",";
-      batchReadback += L"{\"before\":" + TerrainWorldJson(center) + L",\"after\":" + TerrainWorldJson(changed) + L"}";
+      batchReadback += L"{\"before\":" + TerrainWorldJson(center) + L",\"after\":" +
+                       (hit ? TerrainWorldJson(changed) : L"null") + L"}";
     }
     if (lower && !empty && !anyLowered) {
       fail(L"READBACK_UNCERTAIN");
