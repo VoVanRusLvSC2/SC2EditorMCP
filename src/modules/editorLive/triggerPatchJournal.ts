@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { PendingComponent } from "./pendingComponent.js";
 import { patchId, stepSchema } from "./triggerPatchPlan.js";
+import { rowFlagScope } from "./triggerPaths.js";
 import { graphSchema } from "./triggerPatchGraph.js";
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const recordSchema = z.object({
@@ -14,7 +15,7 @@ const recordSchema = z.object({
   processStart: z.string(),
   path: z.string(),
   paths: z.array(z.string()).max(16),
-  rowStatePaths: z.array(z.string()).max(16).optional(),
+  rowStatePaths: z.array(rowFlagScope).max(16).optional(),
   steps: z.array(stepSchema).min(1).max(64),
   next: z.number().int().min(0).max(64),
   saveOnComplete: z.boolean(),

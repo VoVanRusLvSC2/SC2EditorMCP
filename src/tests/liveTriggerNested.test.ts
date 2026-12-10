@@ -9,11 +9,26 @@ import { LiveTriggers, triggerAppendActionSchema } from "../modules/editorLive/t
 import {
   triggerChildPath,
   triggerAncestors,
+  triggerFlagGroups,
   verifyTriggerInsertion,
   type TriggerTreeItem,
 } from "../modules/editorLive/triggerPaths.js";
 import { configureTrigger } from "../modules/editorLive/triggerConfigure.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
+
+test("row flags follow complete If, Then and Else groups only under action rows", () => {
+  const row = (parent: number, text: string) => ({ parent, text });
+  const rows = [
+    row(-1, "Owner"), row(0, "Actions"), row(1, "Conditional"), row(2, "If"), row(2, "Then"),
+    row(4, "Nested conditional"), row(5, "If"), row(5, "Then"), row(5, "Else"), row(2, "Else"),
+    row(0, "Conditions"), row(10, "Other"), row(11, "If"), row(11, "Then"), row(11, "Else"),
+  ];
+  const indexes = (nested: boolean) => [...triggerFlagGroups(rows, nested)].sort((a, b) => a - b);
+  assert.deepEqual(indexes(false), [1, 10]);
+  assert.deepEqual(indexes(true), [1, 3, 4, 6, 7, 8, 9, 10]);
+  rows[9].text = "Custom group";
+  assert.deepEqual(indexes(true), [1, 10]);
+});
 
 let nextPid = 950000;
 async function fixture(

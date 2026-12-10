@@ -1,3 +1,4 @@
+import type { RowFlagScope } from "./triggerPaths.js";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import * as z from "zod/v4";
@@ -370,7 +371,7 @@ interface Binding {
   window: Snapshot["window"];
   sha256: string;
   paths: string[];
-  rowStatePaths: string[];
+  rowStatePaths: RowFlagScope[];
   variablePaths: Set<string>;
   dirtyRoots: Set<string>;
   initialDeclarationModels: Map<string, { scope: DeclarationScope; model: string }>;
@@ -405,7 +406,7 @@ export class TriggerPatchHistory {
     }));
   }
 
-  async begin(id: string, target: Target, paths: string[], steps: Step[], before: Snapshot, rowStatePaths: string[] = []) {
+  async begin(id: string, target: Target, paths: string[], steps: Step[], before: Snapshot, rowStatePaths: RowFlagScope[] = []) {
     const variablePaths = new Set(steps.filter(step => isGroupedDeclarationEdit(step) && step.args.view === "variable")
       .map(step => declarationTarget(step).path));
     const dirtyRoots = new Set<string>();

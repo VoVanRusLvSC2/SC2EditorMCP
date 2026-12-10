@@ -343,10 +343,28 @@ static MenuCommand TriggerRowEnabledMenu(HWND root) {
   }
   return found;
 }
-static bool TriggerDirectFlagRow(const std::vector<TriggerGraphRow>& rows, const TriggerGraphRow& row) {
-  if (row.parent <= 0 || row.parent >= int(rows.size())) return false;
-  const auto& group = rows[row.parent];
-  return group.parent == 0 && (group.text == L"Events" || group.text == L"Actions" || group.text == L"Conditions");
+// A conditional is identified by its three structural branches, not by its
+// formatted action caption. Nested conditions cannot introduce action branches.
+static std::vector<bool> TriggerFlagGroups(const std::vector<TriggerGraphRow>& rows, bool nested) {
+  std::vector<bool> groups(rows.size()), actions(rows.size());
+  std::vector<std::vector<size_t>> children(rows.size());
+  for (size_t i = 0; i < rows.size(); ++i) {
+    const auto& row = rows[i];
+    if (row.parent >= 0 && nested) children[row.parent].push_back(i);
+    if (row.parent == 0) {
+      actions[i] = row.text == L"Actions";
+      groups[i] = actions[i] || row.text == L"Events" || row.text == L"Conditions";
+    }
+  }
+  if (nested) for (size_t i = 0; i < rows.size(); ++i) {
+    const auto parent = rows[i].parent;
+    const auto& branch = children[i];
+    if (parent < 0 || !actions[parent] || branch.size() != 3 ||
+        rows[branch[0]].text != L"If" || rows[branch[1]].text != L"Then" || rows[branch[2]].text != L"Else") continue;
+    groups[branch[0]] = groups[branch[1]] = groups[branch[2]] = true;
+    actions[branch[1]] = actions[branch[2]] = true;
+  }
+  return groups;
 }
 static bool SelectTriggerFlagRow(HWND tree, HTREEITEM item, const std::vector<TriggerGraphRow>& rows) {
   SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, reinterpret_cast<LPARAM>(item));
@@ -356,21 +374,23 @@ static bool SelectTriggerFlagRow(HWND tree, HTREEITEM item, const std::vector<Tr
             reinterpret_cast<WPARAM>(other.handle), TVIS_SELECTED) & TVIS_SELECTED);
       }) && (SendMessageW(tree, TVM_GETITEMSTATE, reinterpret_cast<WPARAM>(item), TVIS_SELECTED) & TVIS_SELECTED);
 }
-static void TriggerReadRowFlags(LiveDataRequest *request, HWND root) {
+static void TriggerReadRowFlags(LiveDataRequest *request, HWND root, bool nested) {
   const auto tree = TriggerControlTree(root, 134);
   if (Text(root).rfind(L"Triggers - [", 0) != 0 || !tree || !IsWindowVisible(tree) ||
       TriggerPendingUserInput(root) || ModuleTree(tree).hash != request->expected) {
     Fail(request, L"LIVE_TRIGGER_ROW_CONTEXT_CHANGED"); return;
   }
   const auto rows = TriggerGraphRows(tree);
-  if (rows.empty() || std::count_if(rows.begin(), rows.end(), [&](const TriggerGraphRow& row) {
-      return TriggerDirectFlagRow(rows, row); }) > 64) { Fail(request, L"LIVE_TRIGGER_ROW_STATE_BOUND"); return; }
+  const auto groups = TriggerFlagGroups(rows, nested);
+  const auto eligible = [&](const TriggerGraphRow& row) { return row.parent >= 0 && groups[row.parent]; };
+  if (rows.empty() || std::count_if(rows.begin(), rows.end(), eligible) > 64) { Fail(request, L"LIVE_TRIGGER_ROW_STATE_BOUND"); return; }
   const auto previous = SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0);
   if (previous && !TriggerGraphSingleSelection(tree)) { Fail(request, L"LIVE_TRIGGER_ROW_MULTISELECT"); return; }
   const auto firstVisible = SendMessageW(tree, TVM_GETNEXTITEM, TVGN_FIRSTVISIBLE, 0);
   std::vector<HTREEITEM> collapsed;
   for (const auto& row : rows) {
-    if (row.depth <= 1 && !(SendMessageW(tree, TVM_GETITEMSTATE, reinterpret_cast<WPARAM>(row.handle), TVIS_EXPANDED) & TVIS_EXPANDED))
+    if ((row.depth <= 1 || (nested && SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CHILD, reinterpret_cast<LPARAM>(row.handle)))) &&
+        !(SendMessageW(tree, TVM_GETITEMSTATE, reinterpret_cast<WPARAM>(row.handle), TVIS_EXPANDED) & TVIS_EXPANDED))
       collapsed.push_back(row.handle);
   }
   const auto focus = GetFocus();
@@ -378,7 +398,7 @@ static void TriggerReadRowFlags(LiveDataRequest *request, HWND root) {
   std::wstring flags;
   bool valid = true;
   for (size_t i = 0; i < rows.size(); ++i) {
-    if (!TriggerDirectFlagRow(rows, rows[i])) continue;
+    if (!eligible(rows[i])) continue;
     if (!SelectTriggerFlagRow(tree, rows[i].handle, rows)) { valid = false; break; }
     const auto cmd = TriggerRowEnabledMenu(root);
     const auto state = cmd.menu ? GetMenuState(cmd.menu, cmd.position, MF_BYPOSITION) : UINT(-1);
@@ -704,8 +724,8 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     SelectTextLocale(b, root);
     return;
   }
-  if (b->operation == 50 && field == L"trigger_row_flags") {
-    TriggerReadRowFlags(b, root); return;
+  if (b->operation == 50 && (field == L"trigger_row_flags" || field == L"trigger_nested_row_flags")) {
+    TriggerReadRowFlags(b, root, field == L"trigger_nested_row_flags"); return;
   }
   if ((b->operation == 50 && field == L"trigger_state_read") ||
       (b->operation == 69 && field == L"trigger_state_set")) {
@@ -824,8 +844,8 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
       if (action == L"enable" || action == L"disable") {
         const auto rows = TriggerGraphRows(tree);
         const auto row = std::find_if(rows.begin(), rows.end(), [&](const TriggerGraphRow& r) { return r.handle == target; });
-        if (Text(root).rfind(L"Triggers - [", 0) != 0 || id != 134 || row == rows.end() || !TriggerDirectFlagRow(rows, *row)) {
-          Fail(b, L"LIVE_TRIGGER_DIRECT_ROW_REQUIRED"); return;
+        if (Text(root).rfind(L"Triggers - [", 0) != 0 || id != 134 || row == rows.end() || row->parent < 0 || !TriggerFlagGroups(rows, true)[row->parent]) {
+          Fail(b, L"LIVE_TRIGGER_FLAG_BRANCH_REQUIRED"); return;
         }
         SetActiveWindow(root); SetFocus(tree);
         if (!SelectTriggerFlagRow(tree, target, rows)) { Fail(b, L"LIVE_TRIGGER_GRAPH_SELECTION_CHANGED"); return; }

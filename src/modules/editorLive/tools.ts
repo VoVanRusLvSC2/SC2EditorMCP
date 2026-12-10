@@ -454,7 +454,7 @@ export function registerEditorLiveTools(
     "live.trigger.edit",
     {
       description:
-        "Delete or reorder one existing GUI action/event/condition subtree through native Clear/Move Up/Down. Supply operation=delete|up|down, section, optional nested groupPath, itemIndex and expectedDetailHash. Protected structural groups refuse. Verifies the complete subtree and all other branches despite handle recycling. Use live.trigger.move for transfer to another branch. Boundary, incompatible destination or native confirmation can stop the command; inspect unknown outcomes instead of repeating. No Save, copy or reopen. Enable or disable a direct action, event or condition by passing operation=enable or disable. Each verifies the other direct row flags.",
+        "Delete or reorder one existing GUI action/event/condition subtree through native Clear/Move Up/Down. Supply operation=delete|up|down, section, optional nested groupPath, itemIndex and expectedDetailHash. Protected structural groups refuse. Verifies the complete subtree and all other branches despite handle recycling. Use live.trigger.move for transfer to another branch. Boundary, incompatible destination or native confirmation can stop the command; inspect unknown outcomes instead of repeating. No Save, copy or reopen. Use operation=enable or disable on a direct row or a condition or action inside an If/Then/Else branch. For conditional branches set section=actions and use groupPath from the tree. Each edit verifies the other watched row flags.",
       inputSchema: triggerGraphEditSchema,
     },
     async (a) => result(await live.triggers.editGraph(a)),
@@ -481,7 +481,7 @@ export function registerEditorLiveTools(
     "live.trigger.details",
     {
       description:
-        "Select a uniquely named existing trigger in the current Trigger Editor and page its actions, events or conditions with 1-based indices for editing. Optional groupPath=1/2 walks child indexes into a nested branch; item indexes are relative to that branch. expectedDetailHash rejects stale nested selection. includeDetail=true also returns the native Events, Conditions and Actions tree. Use includeEnabled=true for the Enabled flag of each direct row in this section (up to 64 direct rows across all sections). Selection changes only the editor view. At most 8192 tree nodes. No Save or map mutation.",
+        "Select a uniquely named existing trigger in the current Trigger Editor and page its actions, events or conditions with 1-based indices for editing. Optional groupPath=1/2 walks child indexes into a nested branch; item indexes are relative to that branch. expectedDetailHash rejects stale nested selection. includeDetail=true also returns the native Events, Conditions and Actions tree. Use includeEnabled=true to read the original Enabled checkboxes of direct rows or rows inside an If/Then/Else branch. A nested groupPath follows the action index and branch index at each level (1=If, 2=Then, 3=Else). One nested read watches up to 64 direct and conditional rows in that trigger. Selection changes only the editor view. At most 8192 tree nodes. No Save or map mutation.",
       inputSchema: triggerDetailsSchema,
       annotations: { readOnlyHint: true },
     },

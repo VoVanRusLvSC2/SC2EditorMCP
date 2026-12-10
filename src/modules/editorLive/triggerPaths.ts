@@ -25,6 +25,41 @@ export const triggerSectionLabel = {
   conditions: "Conditions",
 } as const;
 
+// A plain path in an existing journal watches direct rows. Nested watches are
+// explicit so a large unrelated branch cannot invalidate a direct-row edit.
+export const rowFlagScope = z.union([z.string(), z.object({ path: z.string(), nested: z.literal(true) })]);
+export type RowFlagScope = z.infer<typeof rowFlagScope>;
+
+export function conditionalGroupPath(section: string, path: readonly number[]) {
+  return section === "actions" && path.length > 0 && path.length % 2 === 0 &&
+    path.every((index, i) => i % 2 === 0 || (index <= 3 && (index >= 2 || i === path.length - 1)));
+}
+
+export function triggerFlagGroups(rows: readonly { parent: number; text: string }[], nested: boolean) {
+  const groups = new Set<number>(), actionGroups = new Set<number>();
+  const children = new Map<number, number[]>();
+  for (const [i, row] of rows.entries()) {
+    if (row.parent === 0 && ["Events", "Conditions", "Actions"].includes(row.text)) {
+      groups.add(i);
+      if (row.text === "Actions") actionGroups.add(i);
+    }
+    if (nested) {
+      const siblings = children.get(row.parent);
+      if (siblings) siblings.push(i);
+      else children.set(row.parent, [i]);
+    }
+  }
+  if (nested) for (const [i, row] of rows.entries()) {
+    const branch = children.get(i);
+    if (!actionGroups.has(row.parent) || branch?.length !== 3 ||
+        rows[branch[0]].text !== "If" || rows[branch[1]].text !== "Then" || rows[branch[2]].text !== "Else") continue;
+    for (const index of branch) groups.add(index);
+    actionGroups.add(branch[1]);
+    actionGroups.add(branch[2]);
+  }
+  return groups;
+}
+
 export interface TriggerTreeItem {
   handle: string;
   parent: string;

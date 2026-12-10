@@ -668,7 +668,22 @@ Each paged item includes its original Data > Enabled checkbox state. Use
 `live.trigger.edit` with `operation: "enable"` or `"disable"`, its section,
 item index and fresh detail hash. This supports direct events, conditions
 and actions in a trigger with up to 64 direct rows in total. The same edits
-can be grouped with `live.trigger.patch`. Nested rows have separate semantics.
+can be grouped with `live.trigger.patch`.
+
+For a condition in If or an action in Then or Else, use `section: "actions"`
+and a `groupPath` from the detail tree. Each pair selects an action and then
+its branch (1 for If, 2 for Then, 3 for Else). For example, `1/2/2/3`
+selects the second conditional's Else inside the first conditional's Then.
+The one-based `itemIndex` selects the row within that branch. The flag is
+the row's own checkbox. A disabled enclosing action still gates the branch.
+A nested edit watches up to 64 direct and conditional rows combined, including
+sibling branches. Grouped Undo and Redo verify the watched flags at each step.
+
+On a saved test map, a single Ctrl+Z and Ctrl+Y reverted and reapplied a
+three-row edit spanning an If condition, a Then action and a nested Else
+action. Disabling a compound action also suppressed both of its branches
+while preserving the child checkboxes. Enabling it again restored both the
+saved Triggers XML and the generated Galaxy script byte for byte.
 
 On Editor 5.0.17.98745, rebuilding the convoy map's dispatcher took eleven
 native GUI commands. One Ctrl+Z removed the group and one Ctrl+Y restored it.

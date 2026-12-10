@@ -13,13 +13,25 @@ import { withEditorLease, withEditorSequenceLease } from "../modules/editorLive/
 import { compileAuthorScript } from "../app/authoringScript.js";
 import { changedOwnerDirtyRoot, projectDirtyRoots, verifyUnrelated } from "../modules/editorLive/triggerPatchGraph.js";
 import { planTriggerStartup as planWithStates } from "../modules/editorLive/triggerStartup.js";
-import { triggerPatchRequestSchema } from "../modules/editorLive/triggerPatchPlan.js";
+import { editedRowStatePaths, triggerPatchRequestSchema } from "../modules/editorLive/triggerPatchPlan.js";
 
 function planTriggerStartup(input: Parameters<typeof planWithStates>[0], graph: Parameters<typeof planWithStates>[1]) {
   return planWithStates(input, graph, graph.bodies.map(({ path }) => ({ path, enabled: true, initiallyOn: true })));
 }
 
 const base = { archive: "Current.SC2Map", windowId: "1", path: "MAIN/Start" };
+test("a mixed row-state patch tracks the entire conditional tree only for affected owners", () => {
+  const plan = compileTriggerPatch({ ...base, groupHistory: true, script: [
+    "edit section=events itemIndex=1 operation=enable",
+    "edit section=actions groupPath=1/2/2/1 itemIndex=1 operation=disable",
+    "edit section=actions itemIndex=1 operation=enable",
+    "edit path=MAIN/Other section=conditions itemIndex=2 operation=disable",
+  ].join("\n") });
+  assert.deepEqual(editedRowStatePaths(plan.steps), [{ path: base.path, nested: true }, "MAIN/Other"]);
+  for (const bad of ["groupPath=1/4", "groupPath=1/1/1/2", "section=conditions groupPath=1/2"])
+    assert.throws(() => compileTriggerPatch({ ...base, script: "edit operation=disable itemIndex=1 " + bad }), /FLAG_BRANCH_REQUIRED/);
+});
+
 test("startup plans one ordered dispatcher and moves only the selected Map Initialization events", () => {
   const row = (parent: number, depth: number, text: string) => ({ parent, depth, text, stateImage: 0, enabled: depth === 2 ? true : undefined });
   const paths = ["MAIN/Escort", "ECONOMY/Mining"];
@@ -61,8 +73,8 @@ test("startup plans one ordered dispatcher and moves only the selected Map Initi
   assert.deepEqual(duplicate.steps.map(({ args }) => [args.section, args.operation, args.itemIndex]), [["events", "delete", 1]]);
   dispatch.items.pop();
   dispatch.items[2].enabled = true;
-  assert.throws(() => compileTriggerPatch({ ...base, script: "edit section=actions groupPath=1/2 itemIndex=1 operation=enable" }),
-    /DIRECT_ROW_REQUIRED/);
+  assert.throws(() => compileTriggerPatch({ ...base, script: "edit section=actions groupPath=1 itemIndex=1 operation=enable" }),
+    /FLAG_BRANCH_REQUIRED/);
   const states = ready.bodies.map(({ path }) => ({ path, enabled: path !== paths[0], initiallyOn: false }));
   assert.throws(() => planWithStates(input, ready, states), /STARTUP_INACTIVE/);
   assert.throws(() => planWithStates(input, ready, []), /STARTUP_STATE_UNAVAILABLE/);

@@ -1,3 +1,4 @@
+import type { RowFlagScope } from "./triggerPaths.js";
 import * as z from "zod/v4";
 import { compileAuthorScript } from "../../app/authoringScript.js";
 import {
@@ -248,8 +249,16 @@ export const isTriggerDurationSet = (command: string) =>
 export const isTriggerDurationAppend = (step: Step) =>
   (step.command === "append_action" && step.args.action === "wait") ||
   (step.command === "append_event" && step.args.event === "periodic");
-export const editedRowStatePaths = (steps: Step[]) => [...new Set(steps.filter(s => s.command === "edit" &&
-  (s.args.operation === "enable" || s.args.operation === "disable")).map(s => String(s.args.path)))];
+export function editedRowStatePaths(steps: Step[]): RowFlagScope[] {
+  const owners = new Map<string, RowFlagScope>();
+  for (const { command, args } of steps) {
+    if (command !== "edit" || (args.operation !== "enable" && args.operation !== "disable")) continue;
+    const path = String(args.path);
+    if (Array.isArray(args.groupPath) && args.groupPath.length) owners.set(path, { path, nested: true });
+    else if (!owners.has(path)) owners.set(path, path);
+  }
+  return [...owners.values()];
+}
 export const isTriggerPatchNoOp = (status: string) =>
   status === "unchanged" || status === "already_current" || status === "already_applied";
 export function isGroupedDeclarationEdit(step: Step) {
