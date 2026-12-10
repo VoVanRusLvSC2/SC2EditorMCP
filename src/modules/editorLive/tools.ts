@@ -74,7 +74,7 @@ import {
   triggerSetCameraSchema,
   triggerSetGameLinkSchema,
 } from "./triggers.js";
-import { uiReadSchema, uiAuthorSchema } from "./ui.js";
+import { uiReadSchema, uiAuthorSchema, uiRemoveSchema } from "./ui.js";
 import { appendNumericTrigger, triggerNumericAppendSchema } from "./triggerNumericAppend.js";
 import { createPeriodicIncome, triggerIncomeSchema } from "./triggerIncome.js";
 import { triggerCatalogSchema } from "./triggers.js";
@@ -1115,6 +1115,16 @@ export function registerEditorLiveTools(
       inputSchema: uiReadSchema,
     },
     async (a) => result(await live.ui.create(a)),
+  );
+  server.registerTool(
+    "live.ui.remove",
+    {
+      description:
+        "Remove one saved map-local layout through original Remove Layout in the current UI module. Requires a clean document and current archive SHA-256. Verifies the remaining layout roots. Save is separate. This original command has no native Undo/Redo; a later verified save revision supports same-file recovery.",
+      inputSchema: uiRemoveSchema,
+      annotations: { destructiveHint: true },
+    },
+    async (a) => result(await live.ui.remove(a)),
   );
   server.registerTool(
     "live.ui.read",

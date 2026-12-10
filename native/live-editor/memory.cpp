@@ -401,6 +401,7 @@ static bool UnitAbilityListChange(const std::wstring &current, const std::wstrin
 #include "data_shortcuts.inc"
 #include "trigger_patch_history.inc"
 #include "ui_xml.inc"
+#include "ui_layout_remove.inc"
 #include "catalog.inc"
 #include "terrain_region.inc"
 #include "placement_current.inc"
@@ -742,6 +743,16 @@ static void Execute(LiveDataRequest *b, HWND root) {
       return;
     }
     TerrainBrushExecute(b, root);
+    return;
+  }
+  if (operation == 50 && currentUi &&
+      (!wcscmp(b->field, L"ui_layout_remove") || !wcscmp(b->field, L"ui_layout_remove_status") ||
+       !wcscmp(b->field, L"ui_layout_remove_check"))) {
+    if (!currentEditor || activeEdit) {
+      Fail(b, L"LIVE_UI_REMOVE_UNAVAILABLE");
+      return;
+    }
+    UiLayoutRemovalExecute(b, root);
     return;
   }
   if ((b->operation >= 60 && b->operation <= 62) || b->operation == 65) {

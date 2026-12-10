@@ -150,6 +150,9 @@ internal static partial class LiveEditor {
                             args[7]=="data.ability_add"||args[7]=="data.actor_add"))||
           (operation>=52&&operation<=54)||operation==58||operation==59);
       bool currentEditor=regionalTerrain||lighting||regionCreate||((currentPlacement||currentTrigger||currentData||currentUi||currentFiles||currentSettings||currentDataAdd||textWrite)&&PortableRefreshEditor(w));
+      if(operation==50&&(args[7]=="ui_layout_remove"||args[7]=="ui_layout_remove_check"||args[7]=="ui_layout_remove_status")&&
+         (!currentEditor||!w.title.StartsWith("UI - [")))
+        throw new Exception("LIVE_UI_REMOVE_BUILD_UNSUPPORTED");
       if(textWrite&&!currentEditor)throw new Exception("LIVE_TEXT_WRITE_BUILD_UNSUPPORTED");
       if(cutscenePreview&&(args[7]=="cutscene_node_rename"||args[7]=="cutscene_node_add"||args[7]=="cutscene_node_remove"||args[7]=="cutscene_node_rotate"||args[7]=="cutscene_node_height_offset"||args[7]=="cutscene_node_move"||args[7]=="cutscene_model_filter"||args[7]=="cutscene_model_candidates"||args[7]=="cutscene_model_add"||args[7]=="cutscene_sound_filter"||args[7]=="cutscene_sound_candidates"||args[7]=="cutscene_sound_add"||args[7]=="cutscene_scene_activate"||args[7]=="cutscene_scene_create")&&!currentEditor)throw new Exception("LIVE_CUTSCENE_WRITE_BUILD_UNSUPPORTED");
       if(operation==69&&MemoryData.TriggerTextWriteField(args[7])&&(!TriggerTextWriteRequest(args)||!currentEditor))

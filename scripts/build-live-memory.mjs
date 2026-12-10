@@ -21,6 +21,7 @@ try {
     "xml_buffer.inc",
     "transfer_paths.inc",
     "ui_xml.inc",
+    "ui_layout_remove.inc",
     "file_dialog.inc",
     "region_properties.inc",
     "region_shapes.inc",

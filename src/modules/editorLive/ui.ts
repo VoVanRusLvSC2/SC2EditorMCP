@@ -4,7 +4,7 @@ import { transferDirectory } from "./transferDirectory.js";
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import type { Workspace } from "../../core/workspace.js";
-import { directoryManifest } from "../../archive/archiveAdapter.js";
+import { directoryManifest, inspectArchive } from "../../archive/archiveAdapter.js";
 import { ComponentTransfer } from "./componentTransfer.js";
 import { currentArchive, currentModuleWindow, liveDigest } from "./identity.js";
 import { layoutXmlSignature, layoutXmlLimit } from "./layoutXml.js";
@@ -28,6 +28,9 @@ export const uiAuthorSchema = z
     apply: z.boolean().default(false),
   })
   .strict();
+export const uiRemoveSchema = uiReadSchema.extend({
+  expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
 type Target = z.infer<typeof uiReadSchema>;
 interface Snapshot {
   target: Target;
@@ -63,9 +66,9 @@ export class LiveUi {
   capabilities() {
     return {
       backend: "original_ui_xml",
-      tools: ["live.ui.create", "live.ui.read", "live.ui.author", "live.ui.release"],
+      tools: ["live.ui.create", "live.ui.remove", "live.ui.read", "live.ui.author", "live.ui.release"],
       scope:
-        "Create a local layout or edit one existing current map-local UI XML buffer with existing typed UI operations",
+        "Create or remove a local layout, or edit the current map-local UI XML buffer with typed UI operations",
       copiesCreated: 0,
       reopensMap: false,
       savesMap: false,
@@ -74,6 +77,7 @@ export class LiveUi {
       unsupported: [
         "Additional localized Text/import/style files in the same batch",
         "Writes to dependency layouts",
+        "Native Ctrl+Z/Ctrl+Y for whole-layout removal",
         "Rendered/gameplay acceptance from XML alone",
       ],
       verification: "Native XML, native tree and same-file persistence remain distinct",
@@ -205,6 +209,76 @@ export class LiveUi {
             recovery:
               "Inspect the same current UI layout/dialog; never repeat creation or replace/reopen the map",
           };
+        }
+      });
+    });
+  }
+  async remove(input: z.infer<typeof uiRemoveSchema>) {
+    return this.run(async () => {
+      const { expectedSha256, ...parsed } = uiRemoveSchema.parse(input);
+      const archive = await currentArchive(this.workspace.root, parsed.archive);
+      if (archive.sha256 !== expectedSha256) throw Error("LIVE_UI_REMOVE_ARCHIVE_CHANGED");
+      if (parsed.layout.toLowerCase() === "descindex") throw Error("LIVE_UI_REMOVE_RESERVED_LAYOUT");
+      const prefix = "Base.SC2Data/UI/Layout/";
+      const file = prefix + parsed.layout + ".SC2Layout";
+      const entries = (await inspectArchive(archive.archive)).entries;
+      const matches = entries.filter((entry) => entry.localPath.toLowerCase() === file.toLowerCase());
+      if (matches.length !== 1 || matches[0].localPath !== file)
+        throw Error("LIVE_UI_REMOVE_SAVED_LAYOUT_REQUIRED");
+      const target = { ...parsed, archive: archive.archive };
+      const w = await this.window(target);
+      return withEditorLease(w, async () => {
+        await this.command(w, 50, { field: "ui_layout_remove_check" });
+        await this.select(w, target);
+        const before = await this.tree(w);
+        const retained = before.items.map((item) => label(item.text)).filter((name) => name !== target.layout);
+        if (retained.length !== before.items.length - 1) throw Error("LIVE_UI_REMOVE_TARGET_CHANGED");
+        if ((await currentArchive(this.workspace.root, target.archive)).sha256 !== expectedSha256)
+          throw Error("LIVE_UI_REMOVE_ARCHIVE_CHANGED");
+        const token = randomUUID();
+        const receipt = {
+          layout: target.layout,
+          windowId: target.windowId,
+          component: file,
+          nativeUndo: false,
+          saved: false,
+          reopensMap: false,
+          copiesCreated: 0,
+          retryMutation: false,
+        };
+        try {
+          await this.command(w, 50, {
+            unit: target.layout, field: "ui_layout_remove", expected: before.fingerprint,
+            value: path.basename(target.archive), token,
+          });
+          const deadline = Date.now() + 12000;
+          while (Date.now() < deadline) {
+            await this.pause(120);
+            const current = this.desktop.window ? await this.desktop.window(w.windowId) :
+              (await this.desktop.windows()).find((window) => window.windowId === w.windowId);
+            if (!current || current.processId !== w.processId || current.processStart !== w.processStart)
+              throw Error("LIVE_UI_REMOVE_CONTEXT_CHANGED");
+            if (!current.enabled) continue;
+            const { status, reason } = await this.command(current, 50, { field: "ui_layout_remove_status", token });
+            if (status === "opening") continue;
+            if (status === "not_submitted") return { ...receipt, status, reason };
+            const fresh = await this.window(target, w);
+            const after = await this.tree(fresh);
+            const nativeRootVerified = JSON.stringify(after.items.map((item) => label(item.text)).sort()) ===
+              JSON.stringify(retained.sort()) && fresh.title.includes("*]");
+            const archiveUnchanged = (await currentArchive(this.workspace.root, target.archive)).sha256 === expectedSha256;
+            if (nativeRootVerified && archiveUnchanged) {
+              for (const [id, snapshot] of this.snapshots)
+                if (snapshot.target.archive === target.archive && snapshot.target.layout === target.layout)
+                  this.snapshots.delete(id);
+            }
+            return { ...receipt, status: nativeRootVerified && archiveUnchanged ? "removed" : "verification_failed",
+              nativeRootVerified, archiveUnchanged };
+          }
+          throw Error("LIVE_UI_REMOVE_TIMEOUT");
+        } catch (error) {
+          return { ...receipt, status: "unknown", error: String(error),
+            recovery: "Inspect the same current UI layout tree before any further mutation" };
         }
       });
     });
