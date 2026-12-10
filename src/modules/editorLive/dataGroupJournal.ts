@@ -57,6 +57,7 @@ const timeline = z.object({
   pending: transition.nullable(),
   savedCatalogOmissions: z.array(z.string()).max(liveDataAnchorDomain.options.length).optional(),
   savedCommandCardNormalizations: z.array(z.string()).max(liveDataAnchorDomain.options.length).optional(),
+  savedCatalogFieldNormalizations: z.array(z.string()).max(liveDataAnchorDomain.options.length).optional(),
 }).strict().refine((value) => value.cursor <= value.groups.length &&
   (value.pending?.kind !== "step" || (
     value.pending.index < value.groups.length &&

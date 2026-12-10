@@ -1337,9 +1337,12 @@ restored them in the original Data window while the archive stayed unchanged.
 Native Save wrote all four catalogs and preserved the Mover phase, the Footprint
 and Sound parents, and their edited fields. It compacted the Mover phase and
 Footprint shape into attributes and stored the requested Turret yaw rate of 64
-as 63.9843. The next verified group edit refused with
-`LIVE_DATA_GROUP_ARCHIVE_CHANGED`. Rebinding history across these Save rewrites
-remains unqualified.
+as 63.9843. MCP recognized those Save rewrites in the same open document and
+the previous group remained in history when a second edit requested a yaw rate
+of 72. Both shortcuts moved that edit. MCP recovered the interrupted Save
+receipt from the verified archive without repeating Save. A third edit requested
+65 and the next Save confirmed the stored 64.8632, acknowledged the original
+XML buffer and retained all three groups.
 
 The same build also applied `CardLayouts[0].LayoutButtons[0]` to a new native
 Unit with a linked Ability. The command card retained its Button face and
@@ -1380,9 +1383,14 @@ continue if the original live XML still matches exactly and every saved XML
 difference matches a supported rewrite. `savedCatalogOmissions` names files
 with simple scalar omissions. `savedCommandCardNormalizations` names files
 where Save expanded one explicitly indexed command on a Unit's first card
-into unchanged command fields preceded by default empty buttons. These fields
-report how the archive was written. They do not establish reopened values or
-the effective index of an inherited button.
+into unchanged command fields preceded by default empty buttons.
+`savedCatalogFieldNormalizations` names files where Save compacted the driver,
+gravity and flight time of a single `CMoverMissile` phase or the radius of a
+`CFootprint` shape. It also names files where Save serialized a whole-degree
+`CTurret` yaw rate from 0 to 359 on its fixed-angle grid. The
+archived angle must match that grid step at the editor's decimal precision.
+MCP uses the same field comparison to acknowledge a saved, tool-owned grouped
+XML buffer. The original XML fingerprint must still match at acknowledgement.
 
 A 98745 fixture verified one history containing a standalone damage change,
 a two-file damage and range group, and a standalone ability addition. Three

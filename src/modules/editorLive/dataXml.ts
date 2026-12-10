@@ -279,11 +279,58 @@ function savedCommandCardEdit(layout: XmlNode, button: XmlNode | undefined, save
   return { start: button.start, end: button.end, text: saved.slice(buttons[0].start, last.end) };
 }
 
+/** Recognize the original serializer's attribute form of a single Mover phase or Footprint shape. */
+function savedPackedFieldEdit(entry: XmlNode, field: XmlNode, savedFields: XmlNode[],
+  expected: ParsedXml, source: string, saved: string): SavedXmlEdit | undefined {
+  const phase = entry.tag === "CMoverMissile" && field.tag === "MotionPhases";
+  const shape = entry.tag === "CFootprint" && field.tag === "Shape";
+  if ((!phase && !shape) || field.childIds.length === 0 ||
+      Object.entries(field.attrs).some(([key, value]) => !(phase && key === "index" && value === "0"))) return;
+  const matches = savedFields.filter(candidate => candidate.tag === field.tag);
+  if (matches.length !== 1) return;
+  const [packed] = matches;
+  if (!packed.selfClosing || Object.keys(packed.attrs).length !== field.childIds.length) return;
+  const permitted = phase ? ["Driver", "Gravity", "FlightTime"] : ["Radius"];
+  const seen = new Set<string>();
+  let cursor = field.startTagEnd;
+  for (const id of field.childIds) {
+    const child = expected.nodes[id];
+    if (!child.selfClosing || !permitted.includes(child.tag) || seen.has(child.tag) ||
+        Object.keys(child.attrs).length !== 1 || child.attrs.value === undefined ||
+        packed.attrs[child.tag] !== child.attrs.value || source.slice(cursor, child.start).trim()) return;
+    seen.add(child.tag);
+    cursor = child.end;
+  }
+  if (source.slice(cursor, field.endTagStart).trim()) return;
+  return { start: field.start, end: field.end, text: saved.slice(packed.start, packed.end) };
+}
+
+/** Recognize 98745's fixed-angle Save output for whole-degree Turret yaw rates. */
+function savedTurretYawRateEdit(entry: XmlNode, field: XmlNode, savedFields: XmlNode[], saved: string): SavedXmlEdit | undefined {
+  if (entry.tag !== "CTurret" || field.tag !== "YawRate" || !field.selfClosing ||
+      Object.keys(field.attrs).length !== 1 || !/^\d{1,3}$/.test(field.attrs.value ?? "")) return;
+  const requested = Number(field.attrs.value);
+  if (requested >= 360) return;
+  const matches = savedFields.filter(candidate => candidate.tag === "YawRate");
+  if (matches.length !== 1) return;
+  const [stored] = matches;
+  if (!stored.selfClosing || Object.keys(stored.attrs).length !== 1 ||
+      !/^\d{1,3}(?:\.\d{1,4})?$/.test(stored.attrs.value ?? "")) return;
+
+  // The archived decimal must describe the same 1/2048-turn step, to the
+  // native display precision. Adjacent angular steps cannot satisfy this check.
+  const angleSteps = Math.floor(requested * 2048 / 360);
+  const reported = Math.round(Number(stored.attrs.value) * 10_000);
+  if (Math.abs(reported * 2048 - angleSteps * 360 * 10_000) >= 2048) return;
+  if (Number(stored.attrs.value) === requested) return;
+  return { start: field.start, end: field.end, text: saved.slice(stored.start, stored.end) };
+}
+
 /** Identify supported original Save rewrites while keeping the live XML comparison exact. */
 function savedCatalogNormalization(source: string, saved: string, savedSignature: string) {
   const options = { implicitCommandCardIndex: true };
   if (dataXmlSignature(source, options) === dataXmlSignature(saved, options))
-    return { scalarOmissions: false, commandCardLayout: true };
+    return { scalarOmissions: false, commandCardLayout: true, catalogFields: false };
   const expected = scanXml(source), actual = scanXml(saved);
   const entries = (catalog: typeof expected) => catalog.nodes[catalog.rootIds[0]].childIds.map(id => catalog.nodes[id]);
   const savedFields = new Map<string, XmlNode[]>();
@@ -294,7 +341,7 @@ function savedCatalogNormalization(source: string, saved: string, savedSignature
     savedFields.set(key, node.childIds.map(id => actual.nodes[id]));
   }
   const edits: SavedXmlEdit[] = [];
-  let scalarOmissions = false, commandCardLayout = false;
+  let scalarOmissions = false, commandCardLayout = false, catalogFields = false;
   for (const node of entries(expected)) {
     const fields = savedFields.get(`${node.tag}:${node.attrs.id}`);
     if (!node.attrs.id || !fields) continue;
@@ -309,6 +356,11 @@ function savedCatalogNormalization(source: string, saved: string, savedSignature
       if (node.tag === "CUnit" && !repeated.has(field.tag) && field.tag === "CardLayouts") {
         const edit = savedCommandCardEdit(field, expected.nodes[field.childIds[0]], fields, actual, saved);
         if (edit) { edits.push(edit); commandCardLayout = true; }
+      }
+      if (!repeated.has(field.tag)) {
+        const edit = savedPackedFieldEdit(node, field, fields, expected, source, saved) ??
+          savedTurretYawRateEdit(node, field, fields, saved);
+        if (edit) { edits.push(edit); catalogFields = true; }
       }
       // 98745 drops this explicit default from the saved Validator catalog.
       const defaultValidatorTarget = node.tag === "CValidatorUnitCompareBehaviorCount" &&
@@ -325,7 +377,12 @@ function savedCatalogNormalization(source: string, saved: string, savedSignature
     retained += source.slice(cursor, edit.start) + edit.text;
     cursor = edit.end;
   }
-  if (dataXmlSignature(retained + source.slice(cursor)) === savedSignature) return { scalarOmissions, commandCardLayout };
+  if (dataXmlSignature(retained + source.slice(cursor)) === savedSignature) return { scalarOmissions, commandCardLayout, catalogFields };
+}
+
+export function matchesSavedCatalogFieldRewrites(source: string, saved: string) {
+  const changes = savedCatalogNormalization(source, saved, dataXmlSignature(saved));
+  return changes?.catalogFields === true && !changes.scalarOmissions && !changes.commandCardLayout;
 }
 
 function dataModelChanges(before: string, after: string): DataModelChange[] {
@@ -881,6 +938,7 @@ export class LiveDataXml {
     if (history.pending) throw Error("LIVE_DATA_GROUP_ARCHIVE_CHANGED");
     const savedCatalogOmissions: string[] = [];
     const savedCommandCardNormalizations: string[] = [];
+    const savedCatalogFieldNormalizations: string[] = [];
     // At an intermediate cursor, the saved state can use different groups'
     // values across affected files. Check each file's actual side at that cursor.
     for (const { entry, source } of timelineCatalogs(history).values()) {
@@ -894,16 +952,18 @@ export class LiveDataXml {
         if (!differences) throw Error("LIVE_DATA_GROUP_ARCHIVE_CHANGED");
         if (differences.scalarOmissions) savedCatalogOmissions.push(entry.component);
         if (differences.commandCardLayout) savedCommandCardNormalizations.push(entry.component);
+        if (differences.catalogFields) savedCatalogFieldNormalizations.push(entry.component);
       }
       const current = await this.groupSnapshot(w, groupTarget(history, entry), sha256);
       if (dataXmlSignature(current.source) !== signature)
         throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + entry.component);
     }
-    if ((savedCatalogOmissions.length || savedCommandCardNormalizations.length) &&
+    if ((savedCatalogOmissions.length || savedCommandCardNormalizations.length || savedCatalogFieldNormalizations.length) &&
         !await confirmedNativeSave(this.workspace.root, archive, history.sha256, sha256, w))
       throw Error("LIVE_DATA_GROUP_ARCHIVE_CHANGED");
     if ((await this.archive(archive)).sha256 !== sha256) throw Error("LIVE_DATA_GROUP_ARCHIVE_CHANGED");
-    const rebound = { ...history, sha256, revision: randomUUID(), savedCatalogOmissions, savedCommandCardNormalizations };
+    const rebound = { ...history, sha256, revision: randomUUID(),
+      savedCatalogOmissions, savedCommandCardNormalizations, savedCatalogFieldNormalizations };
     await dataGroupJournal.update(w, rebound);
     return rebound;
   }
@@ -1177,6 +1237,7 @@ export class LiveDataXml {
         return { status: "inspected" as const, ...boundary, groupId: (undo ?? redo)?.id, historyId, blocked: false,
           ...(history.savedCatalogOmissions?.length && { savedCatalogOmissions: history.savedCatalogOmissions }),
           ...(history.savedCommandCardNormalizations?.length && { savedCommandCardNormalizations: history.savedCommandCardNormalizations }),
+          ...(history.savedCatalogFieldNormalizations?.length && { savedCatalogFieldNormalizations: history.savedCatalogFieldNormalizations }),
           undoDepth: history.cursor, redoDepth: history.groups.length - history.cursor,
           undo: historyAction(undo, "undo"), redo: historyAction(redo, "redo") };
       } catch (error) {

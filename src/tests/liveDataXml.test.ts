@@ -557,6 +557,63 @@ test("same-process Save can serialize a sparse hero command card while live hist
   assert.equal(state.source, liveXml);
 });
 
+test("same-process Save can compact Mover and Footprint fields and quantize Turret yaw without losing history", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const { root, archive, live, state, target } = await fixture(t, new Map([["Unit", initial]]));
+  state.modelFromXml = true;
+  const document = { archive, windowId: target.windowId };
+  const before = await fs.readFile(archive);
+  const sha256 = await liveFileDigest(archive);
+  const mover = '<CMoverMissile id="Arc"><MotionPhases index="0"><Driver value="Ballistic"/>' +
+    '<Gravity value="11"/><FlightTime value="3"/></MotionPhases></CMoverMissile>';
+  const pad = '<CFootprint id="Pad"><Shape><Radius value="2.625"/></Shape></CFootprint>';
+  const rates = [[1, "0.879"], [16, "15.996"], [45, "45"], [63, "62.9296"], [64, "63.9843"],
+    [65, "64.8632"], [72, "71.8945"], [90, "90"], [120, "119.8828"], [180, "180"], [359, "358.9453"]] as const;
+  const turret = (id: number, rate: string | number) => `<CTurret id="Yaw${id}"><YawRate value="${rate}"/></CTurret>`;
+  const group = await live.authorGroup({ ...document, apply: true, edits: [
+    { domain: "Mover", catalog: true, xml: `<Catalog>${mover}</Catalog>` },
+    { domain: "Footprint", catalog: true, xml: `<Catalog>${pad}</Catalog>` },
+    { domain: "Turret", catalog: true, xml: `<Catalog>${rates.map(([rate]) => turret(rate, rate)).join("")}</Catalog>` },
+  ] });
+  assert.ok(group.status === "applied" && "groupId" in group);
+  const files = path.join(root, "Components");
+  const savedMover = '<Catalog><CMoverMissile id="Arc"><MotionPhases Driver="Ballistic" Gravity="11" FlightTime="3"/></CMoverMissile></Catalog>';
+  const savedPad = '<Catalog><CFootprint id="Pad"><Shape Radius="2.625"/></CFootprint></Catalog>';
+  const savedTurret = `<Catalog>${rates.map(([rate, stored]) => turret(rate, stored)).join("")}</Catalog>`;
+  const save = async (moverXml: string, turretXml: string, verified: boolean) => {
+    await fs.writeFile(archive, before);
+    const revision = verified && await beginSavedRevision(root, archive, sha256, state.window);
+    await fs.writeFile(path.join(files, dataComponent("Mover")), moverXml);
+    await fs.writeFile(path.join(files, dataComponent("Footprint")), savedPad);
+    await fs.writeFile(path.join(files, dataComponent("Turret")), turretXml);
+    await packArchive(files, archive, { backup: false });
+    if (revision) await finishSavedRevision(revision, await liveFileDigest(archive));
+  };
+  await save(savedMover, savedTurret, false);
+  const external = await live.groupHistory(document);
+  assert.ok(external?.status === "blocked");
+  assert.match(external.error, /LIVE_DATA_GROUP_ARCHIVE_CHANGED/);
+  await save(savedMover.replace('Gravity="11"', 'Gravity="12"'), savedTurret, true);
+  const changed = await live.groupHistory(document);
+  assert.ok(changed?.status === "blocked");
+  assert.match(changed.error, /LIVE_DATA_GROUP_ARCHIVE_CHANGED/);
+  await save(savedMover, savedTurret.replace('value="63.9843"', 'value="63.8085"'), true);
+  const differentAngle = await live.groupHistory(document);
+  assert.ok(differentAngle?.status === "blocked");
+  assert.match(differentAngle.error, /LIVE_DATA_GROUP_ARCHIVE_CHANGED/);
+  await save(savedMover, savedTurret, true);
+  const history = await live.groupHistory(document);
+  assert.ok(history?.status === "inspected");
+  assert.deepEqual(history.savedCatalogFieldNormalizations, (["Mover", "Footprint", "Turret"] as const).map(dataComponent));
+  assert.equal((await live.groupStep("undo", { ...document, historyId: history.historyId }))?.status, "undone");
+  assert.equal(state.catalog.size, 0);
+  const redo = await live.groupHistory(document);
+  assert.ok(redo?.status === "inspected");
+  assert.equal((await live.groupStep("redo", { ...document, historyId: redo.historyId }))?.status, "redone");
+  assert.deepEqual([...state.catalog.keys()].sort(), ["Footprint:Pad", "Mover:Arc", ...rates.map(([rate]) => `Turret:Yaw${rate}`).sort()]);
+});
+
 test("same-process Save retains Validator history for omission of the explicit default target", {
   skip: !archiveBackendAvailable(),
 }, async (t) => {

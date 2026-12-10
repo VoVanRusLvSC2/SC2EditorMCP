@@ -5,7 +5,7 @@ import * as z from "zod/v4";
 import { inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { documentDirty, type EditorWindow } from "./desktop.js";
-import { dataXmlSignature, isEmptyDataCatalog, liveDataAnchorDomain } from "./dataXml.js";
+import { dataXmlSignature, isEmptyDataCatalog, liveDataAnchorDomain, matchesSavedCatalogFieldRewrites } from "./dataXml.js";
 import { liveFileDigest } from "./identity.js";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import { transferDirectory } from "./transferDirectory.js";
@@ -51,7 +51,8 @@ export async function acknowledgeSavedDataBuffers(
         !entry.internal && entry.locale === 0 && entry.name.replaceAll("\\", "/").toLowerCase() === component.toLowerCase());
       const saved = absent ? "<Catalog/>" : (await readArchiveEntry(archive, component)).toString("utf8");
       const options = { implicitCommandCardIndex: grouped && domain === "Unit" };
-      if (dataXmlSignature(source, options) !== dataXmlSignature(saved, options)) {
+      if (dataXmlSignature(source, options) !== dataXmlSignature(saved, options) &&
+          !(grouped && matchesSavedCatalogFieldRewrites(source, saved))) {
         results.push({ unit, status: "preserved_unmatched_saved_catalog" });
         continue;
       }

@@ -14,6 +14,7 @@ import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 import { LiveTerrain } from "../modules/editorLive/terrain.js";
 import { loadRefreshRevision } from "../modules/editorLive/refreshHistory.js";
 import { savedTriggerLibraryIds, verifySavedTriggerArtifacts } from "../modules/editorLive/savedTriggerArtifacts.js";
+import { archiveBackendAvailable, packArchive } from "../archive/archiveAdapter.js";
 
 let processId = 920000;
 async function fixture(t: test.TestContext) {
@@ -68,6 +69,56 @@ async function fixture(t: test.TestContext) {
     root,
   };
 }
+
+test("native Save acknowledges the owned Turret XML after its yaw rate is serialized", {
+  skip: !archiveBackendAvailable(),
+}, async (t) => {
+  const f = await fixture(t);
+  const raw = '<Catalog><CTurret id="Arc"><YawRate value="72"/></CTurret></Catalog>';
+  const components = path.join(f.root, "components");
+  const gameData = path.join(components, "Base.SC2Data", "GameData");
+  await fs.mkdir(gameData, { recursive: true });
+  await fs.writeFile(path.join(gameData, "TurretData.xml"), raw.replace('value="72"', 'value="71.8945"'));
+  const packed = path.join(f.root, "Packed.SC2Map");
+  await packArchive(components, packed, { backup: false });
+  const transferRoot = path.join(f.root, "SC2EditorToolkit-live-data");
+  await fs.mkdir(transferRoot);
+  const data = { ...f.state.window, windowId: "124", title: f.state.window.title.replace("Terrain", "Data") };
+  f.state.relatedFrames.push(data);
+  let saved = false, clean = false, requests = 0;
+  const document = new LiveDocument(f.root, {
+    ...f.desktop,
+    temporaryDirectory: async () => f.root,
+    documentState: async () => ({ documentDirty: !saved, pendingXmlBuffers: clean ? 0 : 1,
+      pendingInput: false, dialogs: [] }),
+    command: async (window, op, args) => {
+      if (op === 24) {
+        assert.equal(window.windowId, f.state.window.windowId);
+        await fs.copyFile(packed, f.target.archive);
+        f.state.window.title = f.state.window.title.replace("*]", "]");
+        data.title = data.title.replace("*]", "]");
+        saved = true;
+        requests++;
+        return { saveRequested: true };
+      }
+      assert.equal(op, 40);
+      assert.equal(window.windowId, data.windowId);
+      if (args?.field === "persisted_status") return { unit: "Arc", domain: "Turret", grouped: true };
+      if (args?.field === "persisted_export") {
+        await fs.writeFile(path.join(transferRoot, args.token + ".xml"), raw);
+        return { snapshotExported: true, fingerprint: "owned-xml", bytes: Buffer.byteLength(raw) };
+      }
+      assert.deepEqual(args, { field: "mark_persisted", unit: "Arc", value: "Turret", expected: "owned-xml" });
+      clean = true;
+      return { persistedBufferAcknowledged: true };
+    },
+  }, undefined, async () => {});
+  t.after(() => document.close());
+  const result = await document.save(f.input);
+  assert.ok(result.status === "saved" && "revisionId" in result);
+  assert.deepEqual(result.savedDataBuffers, [{ unit: "Arc", status: "saved_buffer_acknowledged" }]);
+  assert.equal(requests, 1);
+});
 
 test("lighting waits for the original dirty notification without replaying the color edit", async (t) => {
   const f = await fixture(t);
