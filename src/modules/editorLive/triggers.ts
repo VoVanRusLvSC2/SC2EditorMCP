@@ -193,6 +193,7 @@ export const triggerLocalizedTextSchema = triggerHintSchema.extend({
   key: z.string().regex(/^Param\/Value\/(?:lib_(?:[0-9A-F]{8}|\d{1,8})_)?[0-9A-F]{8}$/),
   locale: z.string().regex(/^[a-z]{2}[A-Z]{2}$/),
 });
+// eslint-disable-next-line no-control-regex -- reject control characters in localized text
 const localizedValue = z.string().max(499).refine(value => !/[\x00-\x1f\x7f]/.test(value), "Use single-line Text");
 export const triggerLocalizedTextSetSchema = triggerLocalizedTextSchema.extend({
   text: localizedValue,
@@ -222,6 +223,7 @@ const nativeTriggerState = z.object({
 });
 export const triggerHintSetSchema = triggerHintSchema.extend({
   expectedHintHash: z.string().regex(/^\d+$/),
+  // eslint-disable-next-line no-control-regex -- reject control characters in hints
   text: z.string().max(499).refine((value) => !/[\x00-\x1f\x7f]/.test(value), "Use one line of Hint Text"),
 }).strict();
 export const triggerGrammarSchema = triggerHintSchema;
@@ -238,6 +240,7 @@ const nativeTriggerGrammar = z.object({
 export const triggerCustomScriptSchema = triggerHintSchema;
 export const triggerCustomScriptSetSchema = triggerCustomScriptSchema.extend({
   expectedScriptHash: z.string().regex(/^\d+:\d+$/),
+  // eslint-disable-next-line no-control-regex -- allow line breaks and tabs in Galaxy source
   code: z.string().max(8192).refine((value) => !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value), "Use Galaxy source text").optional(),
   enabled: z.boolean().optional(),
 }).strict().refine((value) => value.code !== undefined || value.enabled !== undefined, "Supply code, enabled or both");
@@ -799,6 +802,14 @@ export class LiveTriggers {
     return tree;
   }
   private async moduleTree(w: EditorWindow, id: number, additionalIds: readonly number[] = []) {
+    if (!additionalIds.length && this.desktop.triggerTree) {
+      try {
+        return await this.desktop.triggerTree(w, id);
+      } catch (error) {
+        if (!String(error).includes("LIVE_MODULE_TREE_UNREADABLE")) throw error;
+        throw Error("LIVE_TRIGGER_TREE_UNREADABLE_OR_TOO_LARGE", { cause: error });
+      }
+    }
     let value: { trees: Array<z.infer<typeof fullTreeSchema>> };
     try {
       value = z
@@ -820,7 +831,7 @@ export class LiveTriggers {
         }
       }
       if (candidates.length === 1) return candidates[0];
-      throw Error("LIVE_TRIGGER_TREE_UNREADABLE_OR_TOO_LARGE");
+      throw Error("LIVE_TRIGGER_TREE_UNREADABLE_OR_TOO_LARGE", { cause: error });
     }
     const ids = [...triggerTreeIds(id), ...additionalIds];
     const matches = value.trees.filter((t) => ids.includes(t.id));
@@ -864,7 +875,7 @@ export class LiveTriggers {
     let count = root.items.length;
     for (const path of [...new Set(paths)].sort()) {
       try {
-        const selected = await this.selectTriggerFromTree(window, root, path, null);
+        const selected = await this.selectTriggerFromTree(window, root, path, startupStates ? "Actions" : null);
         count += selected.detail.items.length;
         if (count > 32768) throw Error("LIVE_TRIGGER_SNAPSHOT_BOUND");
         const scope = rowStatePaths.find(scope => (typeof scope === "string" ? scope : scope.path) === path);
@@ -977,12 +988,14 @@ export class LiveTriggers {
     }
     throw Error("LIVE_TRIGGER_ACTION_GROUP_NOT_FOUND");
   }
-  async findWorkerOrder(target: Target, order: WorkerOrder) {
+  async findWorkerOrder(target: Target, order: WorkerOrder, guard?: (window: EditorWindow) => Promise<void>) {
     return this.run(async () => {
       const archive = await this.archive(target.archive);
       const w = await this.window({ ...target, archive: archive.archive });
       return withEditorLease(w, async () => {
-        const { detail, group } = await this.selectTrigger(w, order.path, "Actions", order.groupPath);
+        await guard?.(w);
+        const selected = await this.selectTrigger(w, order.path, "Actions", order.groupPath);
+        const { detail, group } = selected;
         const matches = triggerChildren(detail.items, group)
           .filter(row => workerCaptionMatches(row.text, order.player, order.regionName));
         if (!matches.length) return;
@@ -991,7 +1004,7 @@ export class LiveTriggers {
         const panel = await this.selectItemParameters(w, triggerParametersSchema.parse({
           ...target, path: order.path, groupPath: order.groupPath, section: "actions",
           itemIndex: row.index, expectedDetailHash: detail.fingerprint,
-        }));
+        }), selected);
         const parameters = triggerChildren(panel.parameters.items, panel.parameterGroup);
         if (panel.item.text !== row.text || !workerParametersMatch(panel.root.text, parameters, order.player, order.regionName))
           throw Error("LIVE_TRIGGER_WORKER_ORDER_PARAMETERS_UNCONFIRMED");
@@ -999,6 +1012,8 @@ export class LiveTriggers {
         const flags = await this.triggerRowsWithFlags(w, panel.detail, !!order.groupPath?.length, groupIndex);
         if (!flags[panel.detail.items.indexOf(panel.item)]?.enabled)
           throw Error("LIVE_TRIGGER_WORKER_ORDER_DISABLED");
+        if ((await this.archive(archive.archive)).sha256 !== archive.sha256)
+          throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
         return { itemIndex: row.index, nativeLabel: row.text };
       });
     });
@@ -1049,8 +1064,9 @@ export class LiveTriggers {
   private async selectItemParameters(
     w: EditorWindow,
     args: z.infer<typeof triggerParametersSchema>,
+    selection?: Awaited<ReturnType<LiveTriggers["selectTrigger"]>>,
   ) {
-    const selected = await this.selectTrigger(
+    const selected = selection ?? await this.selectTrigger(
       w,
       args.path,
       triggerSectionLabel[args.section],

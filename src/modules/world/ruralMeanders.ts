@@ -1,7 +1,8 @@
 import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { farmClearance, type FarmPlot } from "./agriaPlanting.js";
-import { routeEdgeDistance, seedFor, smoothstep, type WorldLayout, type WorldSpec } from "./plan.js";
+import { routeEdgeDistance, seedFor, smoothstep } from "./worldGeometry.js";
+import type { WorldLayout, WorldSpec } from "./plan.js";
 
 type Road = WorldLayout["routes"][number];
 type Bounds = NonNullable<WorldSpec["playableBounds"]>;

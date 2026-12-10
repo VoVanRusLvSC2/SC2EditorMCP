@@ -234,8 +234,12 @@ export class DataWorkspace {
     const identity = ({ domain, id }: DataAuthoringReference) => JSON.stringify([domain, id]);
     for (const verdict of verdicts) {
       for (const { code, reference } of verdict.diagnostics) {
-        if (!reference || (code !== "DATA_AUTHOR_REFERENCE_MISSING" &&
-                           code !== "DATA_AUTHOR_REFERENCE_SCOPE_INCOMPLETE")) continue;
+        if (
+          !reference ||
+          (code !== "DATA_AUTHOR_REFERENCE_MISSING" &&
+            code !== "DATA_AUTHOR_REFERENCE_SCOPE_INCOMPLETE")
+        )
+          continue;
         const entry = { domain: reference.kind, id: reference.value };
         pending.set(identity(entry), entry);
       }
@@ -1150,41 +1154,46 @@ export class DataWorkspace {
                 document: docs.get(file)!,
               });
           const objectIndex = timing.run("index", () => new CatalogObjectIndex(records));
-          let external: ReadonlyMap<string, ReadonlySet<string>> = await timing.measure("externalStrings", () =>
-            this.externalStringReferences(),
+          let external: ReadonlyMap<string, ReadonlySet<string>> = await timing.measure(
+            "externalStrings",
+            () => this.externalStringReferences(),
           );
-          const check = () => referenceSchema.withPinnedReads(() => {
-            const references = timing.run("references", () =>
-              this.references(records, "workspace", objectIndex),
-            );
-            const validation = timing.run("validation", () =>
-              validateDataDocuments(
-                targets[0],
-                records,
-                this.schema,
-                references,
-                external,
-                objectIndex,
-              ),
-            );
-            const verdicts = timing.run("authoring", () =>
-              targets.map((file) => ({
-                file,
-                authoring: validateDataAuthoring(
-                  file,
-                  original.get(file)!,
-                  docs.get(file)!,
+          const check = () =>
+            referenceSchema.withPinnedReads(() => {
+              const references = timing.run("references", () =>
+                this.references(records, "workspace", objectIndex),
+              );
+              const validation = timing.run("validation", () =>
+                validateDataDocuments(
+                  targets[0],
                   records,
-                  records.issues,
+                  this.schema,
+                  references,
                   external,
                   objectIndex,
                 ),
-              })),
-            );
-            return { validation, verdicts };
-          });
+              );
+              const verdicts = timing.run("authoring", () =>
+                targets.map((file) => ({
+                  file,
+                  authoring: validateDataAuthoring(
+                    file,
+                    original.get(file)!,
+                    docs.get(file)!,
+                    records,
+                    records.issues,
+                    external,
+                    objectIndex,
+                  ),
+                })),
+              );
+              return { validation, verdicts };
+            });
           let checked = check();
-          const resolved = await this.resolveAuthoringReferences(checked.verdicts.map(v => v.authoring), external);
+          const resolved = await this.resolveAuthoringReferences(
+            checked.verdicts.map((v) => v.authoring),
+            external,
+          );
           if (resolved !== external) {
             external = resolved;
             checked = check();
@@ -2073,37 +2082,38 @@ export class DataWorkspace {
           const external = await timing.measure("externalStrings", () =>
             this.externalStringReferences(),
           );
-          const check = (confirmed: ReadonlyMap<string, ReadonlySet<string>> = external) => referenceSchema.withPinnedReads(() => {
-            const index = timing.run(
-              "indexAfter",
-              () => new CatalogObjectIndex(validationRecords, initialIndex),
-            );
-            const refs = timing.run("referencesAfter", () =>
-              this.references(validationRecords, "workspace", index),
-            );
-            const validation = timing.run("validation", () =>
-              validateDataDocuments(
-                targetFile,
-                validationRecords,
-                this.schema,
-                refs,
-                confirmed === external ? new Map() : confirmed,
-                index,
-              ),
-            );
-            const authoring = timing.run("authoring", () =>
-              validateDataAuthoring(
-                targetFile,
-                originalDocument,
-                document,
-                validationRecords,
-                validationRecords.issues,
-                confirmed,
-                index,
-              ),
-            );
-            return { validation, authoring };
-          });
+          const check = (confirmed: ReadonlyMap<string, ReadonlySet<string>> = external) =>
+            referenceSchema.withPinnedReads(() => {
+              const index = timing.run(
+                "indexAfter",
+                () => new CatalogObjectIndex(validationRecords, initialIndex),
+              );
+              const refs = timing.run("referencesAfter", () =>
+                this.references(validationRecords, "workspace", index),
+              );
+              const validation = timing.run("validation", () =>
+                validateDataDocuments(
+                  targetFile,
+                  validationRecords,
+                  this.schema,
+                  refs,
+                  confirmed === external ? new Map() : confirmed,
+                  index,
+                ),
+              );
+              const authoring = timing.run("authoring", () =>
+                validateDataAuthoring(
+                  targetFile,
+                  originalDocument,
+                  document,
+                  validationRecords,
+                  validationRecords.issues,
+                  confirmed,
+                  index,
+                ),
+              );
+              return { validation, authoring };
+            });
           let checked = check();
           const resolved = await this.resolveAuthoringReferences([checked.authoring], external);
           if (resolved !== external) checked = check(resolved);

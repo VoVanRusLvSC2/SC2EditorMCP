@@ -834,7 +834,7 @@ export class LiveDataXml {
     } catch (error) {
       if (!/LIVE_DATA_SELECTION_NOT_READY|LIVE_MEMORY_NATIVE_TIMEOUT/.test(String(error))) throw error;
       // Only view selection is retried. The archive and process must still match.
-      if ((await this.archive(target.archive)).sha256 !== sha256) throw Error("LIVE_DATA_ARCHIVE_CHANGED");
+      if ((await this.archive(target.archive)).sha256 !== sha256) throw Error("LIVE_DATA_ARCHIVE_CHANGED", { cause: error });
       await this.selectAnchorXml(await this.window(target, w), target, allowCommittedSwitch);
     }
   }

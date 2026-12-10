@@ -403,16 +403,14 @@ export class LiveDocument {
     module?: "Data",
   ) {
     return this.run(async () => {
-      const before = await this.status({ archive: args.archive, windowId: args.windowId });
-      const target = { archive: before.archive, windowId: before.windowId };
+      const before = await this.archive(args.archive);
+      const target = { archive: before.archive, windowId: args.windowId };
       if (args.expectedSha256 && args.expectedSha256 !== before.sha256) throw Error("LIVE_DOCUMENT_COMPONENT_STALE_ARCHIVE");
       const window = await this.window(target);
-      if (window.processId !== before.processId || window.processStart !== before.processStart)
-        throw Error("LIVE_DOCUMENT_COMPONENT_WINDOW_CHANGED");
       const operationWindow = module ? await resolveEditorModuleContext(this.desktop, target, this.pause, module) : window;
       return withEditorLease(window, async () => {
         const latest = await this.status(target);
-        if (latest.sha256 !== before.sha256 || latest.processId !== before.processId || latest.processStart !== before.processStart)
+        if (latest.sha256 !== before.sha256 || latest.processId !== window.processId || latest.processStart !== window.processStart)
           throw Error("LIVE_DOCUMENT_COMPONENT_STALE_ARCHIVE");
         if (latest.dialogPresent || latest.pendingInput || latest.pendingXmlBuffers || (args.patch && latest.documentDirty && !allowDirty))
           throw Error("LIVE_DOCUMENT_COMPONENT_REQUIRES_READY_DOCUMENT");

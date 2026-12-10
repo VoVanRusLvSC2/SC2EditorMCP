@@ -79,7 +79,8 @@ export function registerCommandTools(
           });
         case "text":
           return textResult({
-            command: "text style id=MissionTitle create=true template=StandardExtendedTemplate height=24",
+            command:
+              "text style id=MissionTitle create=true template=StandardExtendedTemplate height=24",
             lookup: "text.context response=compact with the known styleFile",
             inspect:
               "text.inspect_styles reads up to 20 styles and skips consumer scans by default",

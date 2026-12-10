@@ -1,6 +1,7 @@
 import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
-import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
+import { routeEdgeDistance, seedFor } from "./worldGeometry.js";
+import type { WorldLayout, WorldSpec } from "./plan.js";
 import { nearPoolShore, poolOverlaps, type CampaignPool } from "./campaignPools.js";
 import { agriaHabitatSampler, type AgriaHabitat } from "./agriaHabitat.js";
 

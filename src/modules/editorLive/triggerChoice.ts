@@ -4,6 +4,7 @@ import type { MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
 
 export const triggerGameLinkDomain = z.string().trim().min(1).max(63)
+  // eslint-disable-next-line no-control-regex -- reject control characters in native labels
   .refine(value => !/[\x00-\x1f\x7f]/.test(value), "Use the native Game Link domain label");
 export const triggerNamedChoices = {
   point: { title: "Point", nameField: "pointName", identityField: "pointIdentity", defaultValue: "No Point" },

@@ -6,7 +6,8 @@ import { portFrontageArea } from "./portFrontages.js";
 import { portDistrictArea } from "./portDistricts.js";
 import { resolvePortFinishing } from "./portFinishing.js";
 import type { PortShorePassage } from "./portShorePassages.js";
-import { insidePlayableBounds, routeEdgeDistance, seedFor, type MeasuredWorldRoute, type WorldSpec } from "./plan.js";
+import { insidePlayableBounds, routeEdgeDistance, seedFor } from "./worldGeometry.js";
+import type { MeasuredWorldRoute, WorldSpec } from "./plan.js";
 
 const step = 5;
 const use = z.enum(["water", "bank", "ramp", "route", "yard", "equipment", "rim", "ground", "apron"]);

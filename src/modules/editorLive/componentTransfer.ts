@@ -27,10 +27,12 @@ const dialogSchema = z.object({
 export const liveMapOptionPatch = settingsOptionFields.omit({ waitForKey: true })
   .refine((value) => Object.keys(value).length > 0, "Empty map options patch");
 const livePlayerControl = z.enum(["User", "Computer"]);
+// eslint-disable-next-line no-control-regex -- reject control characters in native labels
 const playerChoiceLabel = z.string().min(1).max(123).regex(/^[^|\x00-\x1f]+$/);
 export const livePlayerPatch = z.object({
   control: livePlayerControl.optional(), color: playerChoiceLabel.optional(),
   race: playerChoiceLabel.optional(), startLocation: playerChoiceLabel.optional(),
+  // eslint-disable-next-line no-control-regex -- reject control characters in native names
   name: z.string().max(80).regex(/^[^|\x00-\x1f]*$/).optional(),
 }).strict().refine(value => Object.values(value).some(item => item !== undefined), "Player patch is empty");
 const lightingChannel = z.number().int().min(0).max(255);

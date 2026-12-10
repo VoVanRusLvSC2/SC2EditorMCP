@@ -50,6 +50,7 @@ const timelineTargetSchema = documentTargetSchema.extend({
 });
 export const cutsceneExportSchema = timelineTargetSchema.extend({
   expectedScene: timelineTargetSchema.shape.expectedScene.refine(name =>
+    // eslint-disable-next-line no-control-regex -- reject invalid Windows file-name characters
     !/[<>:"/\\|?*\x00-\x1f]|[.\s]$/u.test(name) &&
     !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3])(?:\s*\.|$)/iu.test(name)),
 });

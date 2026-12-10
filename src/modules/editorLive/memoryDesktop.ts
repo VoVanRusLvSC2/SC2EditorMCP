@@ -3,11 +3,13 @@ import { WindowsLiveDesktop, editorWindowSchema, type EditorWindow } from "./des
 import * as z from "zod/v4";
 import { existsSync } from "node:fs";
 import type { DocumentIdentityReader } from "./documentIdentity.js";
+import { readTriggerTreePages } from "./triggerTreePages.js";
 
 export interface MemoryDesktop extends DocumentIdentityReader {
   close?(): Promise<void>;
   windows(): Promise<EditorWindow[]>;
   window?(windowId: string): Promise<EditorWindow | undefined>;
+  triggerTree?(window: EditorWindow, id: number): ReturnType<typeof readTriggerTreePages>;
   temporaryDirectory?(window: EditorWindow): Promise<string>;
   componentDirectory?(window: EditorWindow): Promise<string>;
   documentState?(window: EditorWindow): Promise<unknown>;
@@ -145,6 +147,10 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
     if (!/^\d+$/.test(windowId)) throw Error("LIVE_WINDOW_ID_INVALID");
     const value = await this.request(["window", windowId]);
     return value == null ? undefined : editorWindowSchema.parse(value);
+  }
+
+  triggerTree(window: EditorWindow, id: number) {
+    return readTriggerTreePages(this, window, id);
   }
   override async present(window: EditorWindow, archive: string) {
     try {

@@ -3,7 +3,8 @@ import { areaDistance, cliffRowsFromCells, connectedCliffCells, gridAreaRows } f
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
-import { routeEdgeDistance, type MeasuredWorldRoute, type WorldLayout, type WorldSpec } from "./plan.js";
+import { routeEdgeDistance } from "./worldGeometry.js";
+import type { MeasuredWorldRoute, WorldLayout, WorldSpec } from "./plan.js";
 import { portDistrictArea } from "./portDistricts.js";
 import type { PortFloor } from "./portLandscape.js";
 

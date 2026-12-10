@@ -2,7 +2,8 @@ import * as z from "zod/v4";
 import { areaDistance } from "../terrain/geometry.js";
 import type { TerrainArea, TerrainOperation } from "../terrain/types.js";
 import type { PortFloor, PortProp } from "./portLandscape.js";
-import { insidePlayableBounds, routeEdgeDistance, type WorldLayout, type WorldSpec } from "./plan.js";
+import { insidePlayableBounds, routeEdgeDistance } from "./worldGeometry.js";
+import type { WorldLayout, WorldSpec } from "./plan.js";
 
 const point = z.object({ x: z.number().int().min(2), y: z.number().int().min(2) }).strict();
 export const portFrontagesSchema = z.array(z.object({

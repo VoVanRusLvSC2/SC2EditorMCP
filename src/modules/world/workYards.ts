@@ -1,7 +1,7 @@
 import { areaDistance, polylineDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 import type { planDefenseSkeleton } from "./defenseLayout.js";
-import { smoothstep } from "./plan.js";
+import { smoothstep } from "./worldGeometry.js";
 import type { MeasuredWorldRoute, WorldLayout, WorldSpec } from "./plan.js";
 
 type Road = MeasuredWorldRoute & { from: string; to: string; points: Point2[] };

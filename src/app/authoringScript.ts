@@ -654,29 +654,49 @@ function argumentsOf(tokens: string[], tool = ""): Args {
     const at = token.indexOf("=");
     if (at < 1) throw new Error("AUTHOR_EXPECT_KEY_VALUE: " + token);
     const enteredKey = token.slice(0, at),
-      stringValue = enteredKey === "stringValue" && (tool === "live.trigger.bind" || tool === "live.trigger.declaration_set"),
+      stringValue =
+        enteredKey === "stringValue" &&
+        (tool === "live.trigger.bind" || tool === "live.trigger.declaration_set"),
       key = stringValue ? "value" : enteredKey,
       value = token.slice(at + 1);
     let parsed: unknown;
-    if (stringValue || (tool === "live.trigger.member_delete" && key === "name") ||
-        ((tool === "live.trigger.hint_set" || tool === "live.trigger.grammar_set" ||
-          tool === "live.trigger.localized_text_set") && key === "text") ||
-        (tool === "live.cutscene.rename" && ["expectedScene", "expectedTimelineFingerprint", "from", "to"].includes(key)) ||
-        (tool === "live.cutscene.node_add" && ["expectedScene", "expectedTimelineFingerprint"].includes(key)) ||
-        (tool === "live.cutscene.animation_layer_add" && ["expectedScene", "expectedTimelineFingerprint", "actor", "layerName"].includes(key)) ||
-        (tool === "live.cutscene.property_layer_add" && ["expectedScene", "expectedTimelineFingerprint", "actor", "property"].includes(key)) ||
-        (tool === "live.cutscene.curve_open" && ["expectedScene", "expectedTimelineFingerprint", "actor", "layer"].includes(key)) ||
-        (tool === "live.cutscene.actor_flag" && ["expectedScene", "expectedTimelineFingerprint", "node"].includes(key)) ||
-        ((tool === "live.cutscene.node_remove" || tool === "live.cutscene.node_rotate" || tool === "live.cutscene.node_move" ||
-          tool === "live.cutscene.node_height_offset") &&
-          ["expectedScene", "expectedTimelineFingerprint", "node", "expectedNeighbor"].includes(key)) ||
-        (tool === "live.cutscene.model_add" && ["expectedScene", "expectedTimelineFingerprint", "model"].includes(key)) ||
-        (tool === "live.cutscene.sound_add" && ["expectedScene", "expectedTimelineFingerprint", "sound"].includes(key)) ||
-        (tool === "live.cutscene.create" && key === "expectedSceneTreeFingerprint") ||
-        (tool === "live.cutscene.preview" && ["expectedScene", "scene"].includes(key)) ||
-        (tool === "live.cutscene.export" && ["expectedScene", "expectedTimelineFingerprint"].includes(key)) ||
-        (tool === "live.text.style_create" && ["id", "template"].includes(key)) ||
-        (tool === "live.trigger.custom_script_set" && key === "code")) {
+    if (
+      stringValue ||
+      (tool === "live.trigger.member_delete" && key === "name") ||
+      ((tool === "live.trigger.hint_set" ||
+        tool === "live.trigger.grammar_set" ||
+        tool === "live.trigger.localized_text_set") &&
+        key === "text") ||
+      (tool === "live.cutscene.rename" &&
+        ["expectedScene", "expectedTimelineFingerprint", "from", "to"].includes(key)) ||
+      (tool === "live.cutscene.node_add" &&
+        ["expectedScene", "expectedTimelineFingerprint"].includes(key)) ||
+      (tool === "live.cutscene.animation_layer_add" &&
+        ["expectedScene", "expectedTimelineFingerprint", "actor", "layerName"].includes(key)) ||
+      (tool === "live.cutscene.property_layer_add" &&
+        ["expectedScene", "expectedTimelineFingerprint", "actor", "property"].includes(key)) ||
+      (tool === "live.cutscene.curve_open" &&
+        ["expectedScene", "expectedTimelineFingerprint", "actor", "layer"].includes(key)) ||
+      (tool === "live.cutscene.actor_flag" &&
+        ["expectedScene", "expectedTimelineFingerprint", "node"].includes(key)) ||
+      ((tool === "live.cutscene.node_remove" ||
+        tool === "live.cutscene.node_rotate" ||
+        tool === "live.cutscene.node_move" ||
+        tool === "live.cutscene.node_height_offset") &&
+        ["expectedScene", "expectedTimelineFingerprint", "node", "expectedNeighbor"].includes(
+          key,
+        )) ||
+      (tool === "live.cutscene.model_add" &&
+        ["expectedScene", "expectedTimelineFingerprint", "model"].includes(key)) ||
+      (tool === "live.cutscene.sound_add" &&
+        ["expectedScene", "expectedTimelineFingerprint", "sound"].includes(key)) ||
+      (tool === "live.cutscene.create" && key === "expectedSceneTreeFingerprint") ||
+      (tool === "live.cutscene.preview" && ["expectedScene", "scene"].includes(key)) ||
+      (tool === "live.cutscene.export" &&
+        ["expectedScene", "expectedTimelineFingerprint"].includes(key)) ||
+      (tool === "live.text.style_create" && ["id", "template"].includes(key)) ||
+      (tool === "live.trigger.custom_script_set" && key === "code")
+    ) {
       parsed = value;
     } else if (tool.startsWith("live.refresh.") && key === "sessionId" && value.startsWith("@")) {
       if (!/^@s[1-9]\d{0,3}\.sessionId$/.test(value))
@@ -818,24 +838,50 @@ function shorthand(
   if (name === "cutscene.edit" || name === "cutscene.apply") {
     const file = take(args, "file");
     const operations = block === undefined ? take(args, "operations") : JSON.parse(block);
-    if (typeof file !== "string" || !Array.isArray(operations) || !operations.length || operations.length > 250 ||
-        (block !== undefined && args.operations !== undefined)) throw Error("AUTHOR_CUTSCENE_EDIT_ARGS");
+    if (
+      typeof file !== "string" ||
+      !Array.isArray(operations) ||
+      !operations.length ||
+      operations.length > 250 ||
+      (block !== undefined && args.operations !== undefined)
+    )
+      throw Error("AUTHOR_CUTSCENE_EDIT_ARGS");
     return { tool: "cutscene.apply", args: { ...args, file, operations }, saveFile: file };
   }
   if (name === "cutscene.register" || name === "cutscene.register_document")
     return { tool: "cutscene.register_document", args, saveFile: "ComponentList.SC2Components" };
   if (name === "text.localized") {
-    const key = take(args, "key"), table = take(args, "table") ?? "GameStrings";
+    const key = take(args, "key"),
+      table = take(args, "table") ?? "GameStrings";
     const values: unknown = block === undefined ? take(args, "values") : JSON.parse(block);
-    if (typeof key !== "string" || !key || typeof table !== "string" || !/^[A-Za-z][A-Za-z0-9_]*$/.test(table) ||
-        !values || typeof values !== "object" || Array.isArray(values) || Object.keys(args).length)
+    if (
+      typeof key !== "string" ||
+      !key ||
+      typeof table !== "string" ||
+      !/^[A-Za-z][A-Za-z0-9_]*$/.test(table) ||
+      !values ||
+      typeof values !== "object" ||
+      Array.isArray(values) ||
+      Object.keys(args).length
+    )
       throw Error("AUTHOR_TEXT_LOCALIZED_ARGS");
     const locales = Object.entries(values);
-    if (!locales.length || locales.length > 32 || locales.some(([locale, value]) => !/^[a-z]{2}[A-Z]{2}$/.test(locale) || typeof value !== "string"))
+    if (
+      !locales.length ||
+      locales.length > 32 ||
+      locales.some(
+        ([locale, value]) => !/^[a-z]{2}[A-Z]{2}$/.test(locale) || typeof value !== "string",
+      )
+    )
       throw Error("AUTHOR_TEXT_LOCALIZED_VALUES");
-    const stringFiles = Object.fromEntries(locales.map(([locale]) => [locale, `${locale}.SC2Data/LocalizedData/${table}.txt`]));
-    return { tool: "text.apply", args: { stringFiles, operations: [{ op: "text.setLocalized", key, values }] },
-      saveFile: Object.values(stringFiles)[0] };
+    const stringFiles = Object.fromEntries(
+      locales.map(([locale]) => [locale, `${locale}.SC2Data/LocalizedData/${table}.txt`]),
+    );
+    return {
+      tool: "text.apply",
+      args: { stringFiles, operations: [{ op: "text.setLocalized", key, values }] },
+      saveFile: Object.values(stringFiles)[0],
+    };
   }
   if (name === "ui.apply" || name === "data.apply")
     return { tool: name, args, saveFile: typeof args.file === "string" ? args.file : undefined };
@@ -1319,8 +1365,11 @@ function lifecycle(
       !(command.tool === "live.text.style" && command.args.change === undefined) &&
       !(command.tool === "live.cutscene.preview" && command.args.action === "inspect") &&
       !(command.tool === "live.cutscene.actor_flag" && command.args.value === undefined) &&
-      !((command.tool === "live.cutscene.node_rotate" || command.tool === "live.cutscene.node_height_offset") &&
-        command.args.direction === "inspect") &&
+      !(
+        (command.tool === "live.cutscene.node_rotate" ||
+          command.tool === "live.cutscene.node_height_offset") &&
+        command.args.direction === "inspect"
+      ) &&
       !(command.tool === "live.text.locale" && command.args.select === undefined)
     )
       throw new Error(
@@ -1481,7 +1530,10 @@ function lifecycle(
     if (mode === "save")
       save = {
         id: base + "_save",
-        tool: command.tool === "ai.apply" || command.tool === "cutscene.register_document" ? "modkit.save" : "cutscene.save",
+        tool:
+          command.tool === "ai.apply" || command.tool === "cutscene.register_document"
+            ? "modkit.save"
+            : "cutscene.save",
         args: { file: command.saveFile ?? command.args.file },
       };
   } else if (command.tool === "ui.recipe_timer") {
@@ -1575,7 +1627,8 @@ export function compileAuthorScript(
     )
       throw new Error("AUTHOR_BLOCK_ONLY_GALAXY_OR_REFRESH");
     const args = argumentsOf(tokens, name);
-    if (defaults?.textLocale && name === "text.localized") throw Error("AUTHOR_TEXT_LOCALE_SCOPE_MISMATCH");
+    if (defaults?.textLocale && name === "text.localized")
+      throw Error("AUTHOR_TEXT_LOCALE_SCOPE_MISMATCH");
     const sessionReference = args.sessionId;
     if (
       name.startsWith("live.refresh.") &&
@@ -1665,7 +1718,9 @@ export function compileAuthorScript(
       ...new Set([
         ...strings(["file", "objectFile", "componentListFile", "styleFile"]),
         ...grouped
-          .flatMap((step) => Object.values((step.args.stringFiles ?? {}) as Record<string, unknown>))
+          .flatMap((step) =>
+            Object.values((step.args.stringFiles ?? {}) as Record<string, unknown>),
+          )
           .filter((file): file is string => typeof file === "string"),
       ]),
     ].sort(),

@@ -5,6 +5,7 @@ import type { EditorWindow } from "./desktop.js";
 import { readOwnedTriggerDialog } from "./triggerContext.js";
 import { triggerRealLiteral } from "./triggerNumber.js";
 
+// eslint-disable-next-line no-control-regex -- reject control characters in native string literals
 export const triggerStringValue = z.string().max(127).refine(value => !/[\x00-\x1f\x7f]/.test(value),
   "Use a single-line native String value");
 export const triggerStringMatches = (label: unknown, value: string) => label === `"${value}"`;

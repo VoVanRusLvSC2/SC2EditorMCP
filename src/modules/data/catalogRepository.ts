@@ -179,7 +179,10 @@ export class DataCatalogRepository {
       }
     }
     const lookup = new Map(
-      files.map((record) => [normalize(path.relative(base, record.absolute)).toLowerCase(), record]),
+      files.map((record) => [
+        normalize(path.relative(base, record.absolute)).toLowerCase(),
+        record,
+      ]),
     );
     const activationSources = new Map<string, { absolute: string; source: string }>();
     const activation = await catalogActivation(async (file) => {

@@ -2,7 +2,8 @@ import * as z from "zod/v4";
 import { areaBounds, areaDistance, areaWeight } from "../terrain/geometry.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 import type { PortProp } from "./portLandscape.js";
-import { routeEdgeDistance, type WorldLayout, type WorldSpec } from "./plan.js";
+import { routeEdgeDistance } from "./worldGeometry.js";
+import type { WorldLayout, WorldSpec } from "./plan.js";
 
 const point = z.object({ x: z.number().int().min(2), y: z.number().int().min(2) }).strict();
 const material = z.enum(["Dirt", "DirtCracked", "Tiles", "Rock", "Grating", "Junk", "ConveyorBelt", "Mesh"]);

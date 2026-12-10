@@ -166,10 +166,23 @@ export class LiveTriggerPatches {
     worker?: Parameters<LiveTriggers["findWorkerOrder"]>[1]) {
     return this.run(async () => {
       if (!worker) await this.patchHistory.stop();
-      const target = this.target(a),
-        before = await this.triggers.snapshot({ ...target, paths: plan.paths }, false, editedRowStatePaths(plan.steps));
+      const target = this.target(a);
+      if (worker) {
+        const found = await this.triggers.findWorkerOrder(target, worker, async window => {
+          if (await journal.read(window, target.archive))
+            throw Error("LIVE_TRIGGER_PATCH_PENDING_RECOVERY_REQUIRED");
+        });
+        if (found) return this.currentWorkerOrder(worker, found);
+      }
+      const before = await this.triggers.snapshot({ ...target, paths: plan.paths }, false, editedRowStatePaths(plan.steps));
       return this.applyPlan(a, plan, before, { worker });
     });
+  }
+
+  private currentWorkerOrder(worker: Parameters<LiveTriggers["findWorkerOrder"]>[1],
+    found: NonNullable<Awaited<ReturnType<LiveTriggers["findWorkerOrder"]>>>) {
+    return { status: "already_current" as const, ...worker, ...found,
+      mapMutation: false, saved: false, parametersVerified: true } as const;
   }
 
   async startup(input: z.input<typeof triggerStartupSchema>) {
@@ -214,8 +227,7 @@ export class LiveTriggerPatches {
       if (fresh.graph.missing.some((p) => !plan.future.includes(p)))
         throw Error("LIVE_TRIGGER_PATCH_OWNER_MISSING");
       if (worker) {
-        if (found) return { status: "already_current" as const, ...worker, ...found,
-          mapMutation: false, saved: false, parametersVerified: true } as const;
+        if (found) return this.currentWorkerOrder(worker, found);
         await this.patchHistory.stop();
       }
       if (a.groupHistory && plan.steps.some(step => step.command === "bind" && step.args.literalType === "Text")) {

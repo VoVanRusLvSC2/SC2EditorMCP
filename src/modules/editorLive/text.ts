@@ -27,6 +27,7 @@ import {
 
 const localeCode = z.string().regex(/^[a-z]{2}[A-Z]{2}$/);
 const fontStyleId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/);
+// eslint-disable-next-line no-control-regex -- reject control characters in native text
 const textEntryValue = z.string().min(1).max(499).refine(value => !/[\x00-\x1F\x7F]/.test(value), "Use single-line text");
 export const textReadSchema = z
   .object({
@@ -69,6 +70,7 @@ export const textStyleSchema = textReadSchema.pick({ archive: true, windowId: tr
   change: z.union([
     fontStyleGuards.extend({ property: fontNumberProperty, value: z.number().int().min(-256).max(2048) }),
     fontStyleGuards.extend({ property: fontColorProperty, value: rgbHex }),
+    // eslint-disable-next-line no-control-regex -- reject control characters in font names
     fontStyleGuards.extend({ property: fontChoiceProperty, value: z.string().min(1).max(127).regex(/^[^\x00-\x1F\x7F]+$/) }),
     fontStyleGuards.extend({ property: fontFlagProperty, value: z.boolean() }),
   ]).optional(),

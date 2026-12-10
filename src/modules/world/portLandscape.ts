@@ -10,7 +10,8 @@ import { portDistrictArea, portDistrictsSchema, validatePortDistricts } from "./
 import { portFinishingSchema, validatePortFinishing } from "./portFinishing.js";
 import { portShorePassagesSchema, validatePortShoreRelief } from "./portShorePassages.js";
 import { portSurfaceFootprint, portSurfaceWorksSchema } from "./portSurfaceWorks.js";
-import { insidePlayableBounds, routeEdgeDistance, seedFor, type MeasuredWorldRoute, type WorldLayout, type WorldSpec } from "./plan.js";
+import { insidePlayableBounds, routeEdgeDistance, seedFor } from "./worldGeometry.js";
+import type { MeasuredWorldRoute, WorldLayout, WorldSpec } from "./plan.js";
 
 const point = z.object({ x: z.number().int().min(2), y: z.number().int().min(2) }).strict();
 const outline = z.array(point).min(4).max(28);

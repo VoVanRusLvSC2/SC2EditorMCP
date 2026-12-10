@@ -95,6 +95,8 @@ export async function findLiveCatalogRow(
       try {
         z.object({ viewRestored: z.literal(true) }).parse(await desktop.command(window, 93, { token }));
       } catch (error) {
+        // A restore failure takes precedence only if the lookup itself succeeded.
+        // eslint-disable-next-line no-unsafe-finally -- preserve the original lookup failure
         if (!lookupFailed) throw error;
       }
     }

@@ -479,7 +479,11 @@ function compactGeneralResult(value: unknown) {
     out.headers = v.headers.slice(0, 16);
     out.rows = v.rows.slice(0, 16);
   }
-  if (v.kind === "trigger_startup_inspection" && Array.isArray(v.references) && Array.isArray(v.localTriggers)) {
+  if (
+    v.kind === "trigger_startup_inspection" &&
+    Array.isArray(v.references) &&
+    Array.isArray(v.localTriggers)
+  ) {
     out.references = v.references.slice(0, 16);
     out.localTriggers = v.localTriggers.slice(0, 16);
     out.totalReferences = v.totalReferences;
@@ -518,10 +522,11 @@ function compactGeneralResult(value: unknown) {
       const r = value as Record<string, unknown>;
       return { domain: r.domain, id: r.id, source: r.source };
     });
-    if (Array.isArray(v.missing)) out.missing = v.missing.slice(0, 32).map((value) => {
-      const r = value as Record<string, unknown>;
-      return { domain: r.domain, id: r.id };
-    });
+    if (Array.isArray(v.missing))
+      out.missing = v.missing.slice(0, 32).map((value) => {
+        const r = value as Record<string, unknown>;
+        return { domain: r.domain, id: r.id };
+      });
   }
   if (typeof v.value === "number" && Number.isFinite(v.value)) out.value = v.value;
   if (v.module === "editor-live" || v.module === "live") {
@@ -652,7 +657,11 @@ function compactGeneralResult(value: unknown) {
     out.changedTotal = v.changed.length;
     if (v.changed.length > 16) out.changedTruncated = true;
   }
-  if (typeof v.fingerprint === "string" && (v.mode === "local_data_catalog" || (v.application === "current_document" && v.snapshotId && v.anchor)))
+  if (
+    typeof v.fingerprint === "string" &&
+    (v.mode === "local_data_catalog" ||
+      (v.application === "current_document" && v.snapshotId && v.anchor))
+  )
     out.fingerprint = v.fingerprint;
   if (Array.isArray(v.diagnostics))
     out.diagnostics = v.diagnostics.slice(0, 8).map((item) => {
