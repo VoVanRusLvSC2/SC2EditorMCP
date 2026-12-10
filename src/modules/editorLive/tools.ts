@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textVerifySchema } from "./text.js";
-import { cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema } from "./cutscenes.js";
+import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -952,6 +952,15 @@ export function registerEditorLiveTools(
       inputSchema: cutsceneAddNodeSchema,
     },
     async (a) => result(await live.cutscenes.addNode(a)),
+  );
+  server.registerTool(
+    "live.cutscene.model_add",
+    {
+      description:
+        "Insert one model from the original visible Models palette under the root of the active map-owned Cutscenes timeline. Pass model as the exact display label with expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview. Filters the palette by model and verifies the inserted subtree. If model_choices is returned, pass one of its exact catalogPaths as catalogPath on a new call. Save separately. Inspect an unknown result before taking another action.",
+      inputSchema: cutsceneAddModelSchema,
+    },
+    async (a) => result(await live.cutscenes.addModel(a)),
   );
   server.registerTool(
     "live.cutscene.rename",

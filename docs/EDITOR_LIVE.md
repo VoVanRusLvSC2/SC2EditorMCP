@@ -923,7 +923,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
 | Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and three numeric properties of existing map-local font styles. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings, direct style creation and linked component groups remain open. |
-| Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time and timeline. Step frames, restart the preview, or add supported stock nodes and rename existing nodes on the timeline. | General node property editing and timeline block editing remain open. |
+| Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time and timeline. Step frames, restart the preview, or add supported stock nodes and palette models, or rename nodes on the timeline. | General node property editing and timeline block editing remain open. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
@@ -1789,6 +1789,27 @@ timeline to a new node after Redo. Use `live.cutscene.preview action=activate`
 with the current scene to restore its full timeline. Native keyboard shortcuts
 and MCP history both restored the three insertions. The other scene, Objects,
 Triggers and MapInfo matched the original bytes in each fixture.
+
+## Add a model from the live Cutscenes palette
+
+Activate a scene under **Document Files** and keep the **Models** palette
+visible. Read the timeline with `live.cutscene.preview action=inspect`. Call
+`live.cutscene.model_add` with the exact displayed `model` label and the
+returned `scene`, `timeline.fingerprint` and `sha256` as `expectedScene`,
+`expectedTimelineFingerprint` and `expectedSha256`.
+
+MCP filters the original palette, selects the matched model, and runs its
+**Add** button with the scene root selected. It verifies the new model subtree
+and keeps the palette filter visible. If it returns `model_choices`, choose
+one of the returned `catalogPaths` and pass that array as `catalogPath`. The
+model and its animation layer use the original Editor defaults. Save the map
+separately after the insertion.
+
+In the 98745 fixture, `Marine` and `Marine Corpse` each added an actor and its
+animation layer. Native Ctrl+Z and Ctrl+Y removed and restored both actors.
+Save wrote the links `Marine` and `MarineCorpse` to the scene and preserved
+the other scene, Objects, Triggers and MapInfo. A separate run inserted the
+same model twice and returned `model_not_found` for an absent label.
 
 ## Rename a node in the live Cutscenes timeline
 

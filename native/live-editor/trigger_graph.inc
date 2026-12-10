@@ -6,7 +6,7 @@ struct TriggerGraphRow {
   std::wstring text;
   unsigned stateImage = 0;
 };
-static std::vector<TriggerGraphRow> TriggerGraphRows(HWND tree) {
+static std::vector<TriggerGraphRow> TriggerGraphRows(HWND tree, size_t limit = 8192) {
   struct Pending {
     HTREEITEM handle;
     int parent, depth;
@@ -17,7 +17,7 @@ static std::vector<TriggerGraphRow> TriggerGraphRows(HWND tree) {
     pending.push_back({first, -1, 0});
   std::vector<TriggerGraphRow> rows;
   std::unordered_set<HTREEITEM> seen;
-  while (!pending.empty() && rows.size() < 8192) {
+  while (!pending.empty() && rows.size() < limit) {
     const auto node = pending.back();
     pending.pop_back();
     if (node.depth > 16 || !seen.insert(node.handle).second)
