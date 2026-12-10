@@ -1,19 +1,9 @@
 import type * as z from "zod/v4";
 import type { Graph } from "./triggerPatchGraph.js";
 import { compilePatchCommands, type Args, type triggerStartupSchema } from "./triggerPatchPlan.js";
+import { mapInit, runTrigger, sectionRows } from "./triggerStartupInspection.js";
 
 type Startup = z.output<typeof triggerStartupSchema>;
-const mapInit = /^Game\s*-\s*Map initialization$/i;
-const runTrigger = /^Trigger\s*-\s*Run (.+?)\s+\((Check|Ignore) Conditions,\s*(Don't )?Wait until it finishes\)$/i;
-
-function sectionRows(body: Graph["bodies"][number], section: string) {
-  const { items } = body;
-  const groups = items.map((item, index) => ({ item, index }))
-    .filter(({ item }) => item.parent === 0 && item.text === section);
-  if (items[0]?.parent !== -1 || groups.length !== 1)
-    throw Error("LIVE_TRIGGER_STARTUP_TRIGGER_REQUIRED: " + body.path);
-  return items.filter(item => item.parent === groups[0].index);
-}
 
 /** Keep a longest subsequence already in order so each remaining call moves at most once. */
 function orderStartupCalls(current: string[], desired: string[], add: (name: string, args: Args) => void) {

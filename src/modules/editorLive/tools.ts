@@ -39,6 +39,7 @@ import {
   triggerTargetSchema,
   triggerTreeSchema,
   triggerUsageLookupSchema,
+  triggerStartupInspectSchema,
   triggerDeclarationDeleteSchema,
   triggerHintSchema,
   triggerHintSetSchema,
@@ -169,6 +170,15 @@ export function registerEditorLiveTools(
       inputSchema: triggerRenameSchema,
     },
     async (a) => result(await live.triggers.rename(a)),
+  );
+  server.registerTool(
+    "live.trigger.startup_inspect",
+    {
+      description: "Inspect GUI Map Initialization references in the open English Trigger Editor and the ordered direct Run Trigger calls of uniquely named map owners. Returns declaration and event flags, condition and action counts, call flags and candidate target paths. Includes disabled or unresolved references. Page with nextOffset. Uses native View Usage, which can release grouped shortcuts.",
+      inputSchema: triggerStartupInspectSchema,
+      annotations: { readOnlyHint: true },
+    },
+    async a => result(await live.triggers.startupInspect(a)),
   );
   server.registerTool(
     "live.trigger.usage",

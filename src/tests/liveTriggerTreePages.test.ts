@@ -86,6 +86,16 @@ test("tree search ranks exact labels, pages matches and returns only usable qual
   assert.deepEqual(compactResult(usage), usage);
 });
 
+test("the authoring script preserves the startup references and call order in compact output", () => {
+  const [step] = compileAuthorScript("live trigger.startup_inspect archive=Current.SC2Map windowId=123 offset=16", "stage");
+  assert.equal(step.tool, "live.trigger.startup_inspect");
+  assert.equal(step.args.offset, 16);
+  const data = { kind: "trigger_startup_inspection", references: [{ name: "Init" }],
+    localTriggers: [{ path: "Init", directCalls: [{ name: "Start" }, { name: "Mine" }] }],
+    offset: 16, totalReferences: 17, nextOffset: null };
+  assert.deepEqual(compactResult(data), data);
+});
+
 test("a changed revision, incomplete page or duplicate handle cannot be assembled", async () => {
   for (const mode of ["changed", "incomplete", "duplicate"] as const) {
     const { desktop } = desktopFor(mode);

@@ -26,9 +26,8 @@ const pageSchema = z.object({
   }),
 });
 
-/** Search a whole guarded snapshot before paging. A path is usable only if
- * every ancestor is uniquely addressable by the Editor's slash syntax. */
-export function searchTriggerTree(items: readonly TriggerTreeItem[], query: string, offset: number, limit: number) {
+/** A path is usable only if each ancestor can be addressed by the Editor's slash syntax. */
+export function qualifiedTriggerPaths(items: readonly TriggerTreeItem[]) {
   const rows = structuralTree(items);
   const labels = rows.map(row => row.text.replace(/\*$/, ""));
   const siblingKeys = rows.map((row, i) => row.parent + ":" + labels[i]);
@@ -38,14 +37,21 @@ export function searchTriggerTree(items: readonly TriggerTreeItem[], query: stri
     seen.add(key);
   }
   const paths: (string | null)[] = [];
-  const exact: number[] = [], partial: number[] = [];
-  const needle = query.toLowerCase();
   for (const [i, row] of rows.entries()) {
     const label = labels[i];
     const parent = row.parent < 0 ? "" : paths[row.parent];
     const path = parent ? parent + "/" + label : label;
     paths.push(parent !== null && label.trim() && !label.includes("/") && row.depth < 16 &&
       path.length <= 1024 && !ambiguous.has(siblingKeys[i]) ? path : null);
+  }
+  return { labels, paths };
+}
+
+export function searchTriggerTree(items: readonly TriggerTreeItem[], query: string, offset: number, limit: number) {
+  const { labels, paths } = qualifiedTriggerPaths(items);
+  const exact: number[] = [], partial: number[] = [];
+  const needle = query.toLowerCase();
+  for (const [i, label] of labels.entries()) {
     const name = label.toLowerCase();
     if (name === needle) exact.push(i);
     else if (name.includes(needle)) partial.push(i);

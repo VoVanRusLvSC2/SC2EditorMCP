@@ -641,6 +641,20 @@ Editor was stopped afterward. No user document was changed or reopened.
 
 ## Start a mission from one GUI trigger
 
+Use `live.trigger.startup_inspect` with the open archive and window ID to see
+which GUI declarations reference Map Initialization. It reads the original
+View Usage table with its All filter, including disabled references. For each
+uniquely named map trigger on the page it reports the declaration flags,
+direct initialization events and direct Run Trigger calls in action order,
+including the condition-check and wait settings. A call target path is a
+match by map name. Duplicate names remain unresolved. Follow `nextOffset`
+for additional references. Nested calls and custom Galaxy registrations are
+outside this inspection. The tool does not save the document.
+
+```text
+live trigger.startup_inspect archive=Current.SC2Map windowId=456
+```
+
 Pass `startupTriggers` to `live.trigger.patch` to set up an ordered startup
 sequence in the open English Trigger Editor. Supply the open archive and window
 as usual. For example:

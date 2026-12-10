@@ -302,6 +302,7 @@ const directCommands = new Set([
   "live.trigger.declaration_rename",
   "live.trigger.declaration_delete",
   "live.trigger.usage",
+  "live.trigger.startup_inspect",
   "live.trigger.member_create",
   "live.trigger.member_delete",
   "live.trigger.member_list",

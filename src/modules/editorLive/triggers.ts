@@ -14,6 +14,7 @@ import { createTriggerLibrary, libraryLimit, triggerLibrarySignature } from "./t
 import { guiCallBodySchema, triggerPlanSchema } from "../trigger/schemas.js";
 import { nativeGuiProfile } from "../trigger/nativeProfile.js";
 import type { StartupTriggerFlags } from "./triggerStartup.js";
+import { startupBody, startupMapResolver } from "./triggerStartupInspection.js";
 import { directoryManifest, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { configureLiveWait, configureLivePeriodic } from "./triggerWait.js";
 import { editLiteralNumber, triggerRealLiteral } from "./triggerNumber.js";
@@ -166,6 +167,7 @@ export const triggerUsageSchema = triggerTargetSchema
 export const triggerDeclarationDeleteSchema = triggerUsageSchema.omit({ offset: true, member: true }).extend({
   expectedTreeHash: triggerTreeSchema.shape.expectedFingerprint.unwrap(),
 }).strict();
+export const triggerStartupInspectSchema = triggerTargetSchema.extend({ offset: triggerUsageSchema.shape.offset }).strict();
 export const triggerUsageLookupSchema = triggerUsageSchema.extend({
   path: triggerUsageSchema.shape.path.optional(),
   query: triggerTreeSchema.shape.query,
@@ -1771,6 +1773,34 @@ export class LiveTriggers {
       if (!first.path || (second && (!exact(first.text) || exact(second.text))))
         throw Error("LIVE_TRIGGER_USAGE_PATH_REQUIRED: inspect live.trigger.tree with the same query and source for matching paths.");
       return (await this.nativeUsage(context, { ...args, path: first.path, expectedTreeHash: tree.fingerprint }, false, historyToken)).receipt;
+    });
+  }
+  startupInspect(input: z.input<typeof triggerStartupInspectSchema>) {
+    const args = triggerStartupInspectSchema.parse(input);
+    return this.declarationOperation(args, async context => {
+      const reference = { ...args, path: "Built-In/Game/Game Settings/Map Initialization", source: "dependencies" as const };
+      const { receipt } = await this.nativeUsage(context, reference);
+      if (receipt.state !== "All" || receipt.headers.join("|") !== "Type|Name|Local|State|Count")
+        throw Error("LIVE_TRIGGER_STARTUP_USAGE_FILTER_OR_COLUMNS_CHANGED");
+      const tree = await this.fullTree(context.window);
+      const resolve = startupMapResolver(tree.items);
+      const references = receipt.rows.map(([kind, name, local, state, count]) => ({
+        kind, name, local, state, count, mapOwner: kind === "Trigger" ? resolve(name) : null,
+      }));
+      const paths = [...new Set(references.flatMap(row => row.mapOwner?.path ? [row.mapOwner.path] : []))];
+      const flags: StartupTriggerFlags[] = [];
+      const graph = await this.nativeGraph(context.window, paths, flags, paths);
+      if (graph.missing.length || flags.length !== paths.length) throw Error("LIVE_TRIGGER_STARTUP_OWNER_CHANGED");
+      const localTriggers = graph.bodies.map((body, i) => ({
+        ...flags[i], ...startupBody(body, resolve),
+      }));
+      const { receipt: checked } = await this.nativeUsage(context, { ...reference, expectedTreeHash: receipt.treeFingerprint });
+      if (tree.fingerprint !== (await this.fullTree(context.window)).fingerprint ||
+          checked.state !== receipt.state || checked.total !== receipt.total ||
+          JSON.stringify([checked.headers, checked.rows]) !== JSON.stringify([receipt.headers, receipt.rows]))
+        throw Error("LIVE_TRIGGER_STARTUP_USAGE_CHANGED");
+      return { kind: "trigger_startup_inspection", references, localTriggers, totalReferences: receipt.total, offset: args.offset,
+        nextOffset: receipt.nextOffset, mapMutation: false, saved: false };
     });
   }
   memberDelete(input: z.input<typeof triggerMemberDeleteSchema>) {

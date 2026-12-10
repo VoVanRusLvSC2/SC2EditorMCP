@@ -14,6 +14,7 @@ import { withEditorLease, withEditorSequenceLease } from "../modules/editorLive/
 import { compileAuthorScript } from "../app/authoringScript.js";
 import { changedOwnerDirtyRoot, projectDirtyRoots, verifyUnrelated } from "../modules/editorLive/triggerPatchGraph.js";
 import { planTriggerStartup as planWithStates } from "../modules/editorLive/triggerStartup.js";
+import { startupBody, startupMapResolver } from "../modules/editorLive/triggerStartupInspection.js";
 import { editedRowStatePaths, triggerPatchRequestSchema } from "../modules/editorLive/triggerPatchPlan.js";
 
 function planTriggerStartup(input: Parameters<typeof planWithStates>[0], graph: Parameters<typeof planWithStates>[1]) {
@@ -31,6 +32,29 @@ test("a mixed row-state patch tracks the entire conditional tree only for affect
   assert.deepEqual(editedRowStatePaths(plan.steps), [{ path: base.path, nested: true }, "MAIN/Other"]);
   for (const bad of ["groupPath=1/4", "groupPath=1/1/1/2", "section=conditions groupPath=1/2"])
     assert.throws(() => compileTriggerPatch({ ...base, script: "edit operation=disable itemIndex=1 " + bad }), /FLAG_BRANCH_REQUIRED/);
+});
+
+test("startup inspection preserves row positions, disabled states and unresolved map names", () => {
+  const tree = [
+    { handle: "1", parent: "0", depth: 0, text: "MISSION*" },
+    { handle: "2", parent: "1", depth: 1, text: "Mining" },
+    { handle: "3", parent: "1", depth: 1, text: "Scout" },
+    { handle: "4", parent: "0", depth: 0, text: "Other" },
+    { handle: "5", parent: "4", depth: 1, text: "Scout" },
+  ];
+  const resolve = startupMapResolver(tree);
+  assert.deepEqual(resolve("mine"), { resolution: "no_map_match", path: null });
+  assert.deepEqual(resolve("Scout"), { resolution: "ambiguous", path: null });
+  const row = (parent: number, depth: number, text: string, enabled = true) => ({ parent, depth, text, stateImage: 0, enabled });
+  const call = "Trigger - Run Mining (Ignore Conditions, Don't Wait until it finishes)";
+  const info = startupBody({ path: "MISSION/Start", items: [
+    row(-1, 0, "Start"), row(0, 1, "Events"), row(1, 2, "Timer"), row(1, 2, "Game - Map initialization", false),
+    row(0, 1, "Conditions"), row(4, 2, "Compare"), row(0, 1, "Actions"),
+    row(6, 2, "If"), row(7, 3, call), row(6, 2, call, false),
+  ] }, resolve);
+  assert.deepEqual(info, { mapInitializationEvents: [{ index: 2, enabled: false }], conditionCount: 1, actionCount: 2,
+    directCalls: [{ index: 2, name: "Mining", enabled: false, checkConditions: false, wait: false,
+      mapTarget: { resolution: "unique_map_name", path: "MISSION/Mining" } }] });
 });
 
 test("startup plans one ordered dispatcher and moves only the selected Map Initialization events", () => {

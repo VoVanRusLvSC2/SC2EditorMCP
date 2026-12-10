@@ -479,6 +479,13 @@ function compactGeneralResult(value: unknown) {
     out.headers = v.headers.slice(0, 16);
     out.rows = v.rows.slice(0, 16);
   }
+  if (v.kind === "trigger_startup_inspection" && Array.isArray(v.references) && Array.isArray(v.localTriggers)) {
+    out.references = v.references.slice(0, 16);
+    out.localTriggers = v.localTriggers.slice(0, 16);
+    out.totalReferences = v.totalReferences;
+    out.offset = v.offset;
+    out.nextOffset = v.nextOffset;
+  }
   if (v.kind === "tactical-scheme") {
     for (const key of [
       "preview",
