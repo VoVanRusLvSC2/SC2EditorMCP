@@ -64,6 +64,11 @@ const cutsceneNodeLabels = {
 export const cutsceneAddNodeSchema = timelineTargetSchema.extend({
   kind: z.enum(Object.keys(cutsceneNodeLabels) as (keyof typeof cutsceneNodeLabels)[]),
 });
+export const cutsceneAnimationLayerSchema = timelineTargetSchema.extend({
+  actor: z.string().min(1).max(127),
+  layerName: z.string().min(1).max(80).refine(name =>
+    name.trim() === name && !Array.from(name).some(ch => ch.charCodeAt(0) < 32)),
+});
 
 const paletteLabel = z.string().min(1).max(80).refine(name =>
   name.trim() === name && !Array.from(name).some(c => c.charCodeAt(0) < 32));
@@ -145,8 +150,9 @@ type CutscenePreview = z.infer<typeof cutscenePreviewSchema>;
 type CutsceneAddNode = z.infer<typeof cutsceneAddNodeSchema>;
 type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
 type CutsceneCreate = z.infer<typeof cutsceneCreateSchema>;
+type CutsceneAnimationLayer = z.infer<typeof cutsceneAnimationLayerSchema>;
 type CutsceneRequest = CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel |
-  CutsceneAddSound | CutsceneRemoveNode | CutsceneModelAdjustment | CutsceneMoveNode;
+  CutsceneAddSound | CutsceneRemoveNode | CutsceneModelAdjustment | CutsceneMoveNode | CutsceneAnimationLayer;
 
 function documentSceneActive(view: z.infer<typeof sceneView>, scene: string) {
   const root = view.timeline?.items[0];
@@ -188,6 +194,15 @@ function removeTimelineBranch(timeline: Timeline, name: string) {
   let end = start + 1;
   while ((timeline.items[end]?.depth ?? 0) > 1) end++;
   return timeline.items.slice(0, start).concat(timeline.items.slice(end));
+}
+
+function animationLayerAdded(before: Timeline, after: Timeline, actor: string, layer: string) {
+  if (after.total !== before.total + 1 || after.total !== after.items.length) return false;
+  const index = after.items.findIndex(item => item.depth === 2 && item.selected && item.text === layer);
+  if (index < 0) return false;
+  const parent = after.items.slice(0, index).reverse().find(item => item.depth <= 1);
+  return parent?.depth === 1 && parent.text === actor &&
+    sameTimelineRows([...after.items.slice(0, index), ...after.items.slice(index + 1)], before.items);
 }
 
 function moveTimelineBranch(timeline: Timeline, move: CutsceneMoveNode) {
@@ -239,6 +254,10 @@ export class LiveCutscenes {
 
   async addNode(input: CutsceneAddNode) {
     return this.run(cutsceneAddNodeSchema.parse(input));
+  }
+
+  async addAnimationLayer(input: CutsceneAnimationLayer) {
+    return this.run(cutsceneAnimationLayerSchema.parse(input));
   }
 
   async addModel(input: CutsceneAddModel) {
@@ -379,6 +398,40 @@ export class LiveCutscenes {
       if (!initial?.enabled) throw Error("LIVE_CUTSCENE_OPEN_OR_DIALOG_PENDING");
       const before = openingSnapshot ?? await snapshot(initial);
       const context = { ...receipt, windowId: initial.windowId };
+      if ("layerName" in args) {
+        const timeline = before.timeline;
+        if (!timeline || timeline.fingerprint !== args.expectedTimelineFingerprint || timeline.total !== timeline.items.length)
+          throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
+        if (!documentSceneActive(before, args.expectedScene))
+          throw Error("LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED");
+        const field = "cutscene_animation_layer_add";
+        const target = { actor: args.actor, layerName: args.layerName };
+        try {
+          const result = z.object({ status: z.enum(["submitted", "layer_created", "unknown"]) }).parse(
+            await this.desktop.command(initial, 50, {
+              field, unit: args.actor, value: args.expectedScene, expected: timeline.fingerprint, token: args.layerName,
+            }));
+          if (result.status !== "submitted") return {
+            ...context, ...target, status: result.status, mapMutation: result.status === "layer_created" ? true : null,
+          };
+        } catch (error) {
+          if (!(error instanceof NativeMemoryTimeout) || error.field !== field || error.nativeState !== 1) throw error;
+        }
+        const deadline = performance.now() + 3000;
+        do {
+          const active = await current();
+          if (active?.enabled && active.windowId === initial.windowId) {
+            const after = await snapshot(active);
+            if (!documentSceneActive(after, args.expectedScene)) break;
+            if (after.timeline && animationLayerAdded(timeline, after.timeline, args.actor, args.layerName) &&
+                (await currentArchive(this.root, archive)).sha256 === sha256) {
+              return { ...context, ...after, ...target, status: "applied", mapMutation: true };
+            }
+          }
+          await this.pause(90);
+        } while (performance.now() < deadline);
+        return { ...context, ...target, status: "unknown", mapMutation: null };
+      }
       if ("name" in args) {
         if (before.sceneTree?.fingerprint !== args.expectedSceneTreeFingerprint)
           throw Error("LIVE_CUTSCENE_SCENE_LIST_CHANGED");

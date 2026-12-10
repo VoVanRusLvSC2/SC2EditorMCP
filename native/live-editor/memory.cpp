@@ -686,8 +686,7 @@ static void Execute(LiveDataRequest *b, HWND root) {
     if (operation == kLiveArchiveOpen && currentTitle == L"Terrain - StarCraft II Editor")
       CurrentArchiveOpen(b, root);
     else if ((operation == 50 && field == L"module") || (terrain && operation == 31 && field == L"module") ||
-        (operation == 50 && currentTitle.rfind(L"Cutscenes - [", 0) == 0 &&
-         (field == L"cutscene_preview_read" || field == L"cutscene_preview_command" || field == L"cutscene_node_rename" || field == L"cutscene_node_add" || field == L"cutscene_node_remove" || field == L"cutscene_node_rotate" || field == L"cutscene_node_height_offset" || field == L"cutscene_node_move" || field == L"cutscene_model_filter" || field == L"cutscene_model_candidates" || field == L"cutscene_model_add" || field == L"cutscene_sound_filter" || field == L"cutscene_sound_candidates" || field == L"cutscene_sound_add" || field == L"cutscene_scene_activate" || field == L"cutscene_scene_create")) ||
+        (operation == 50 && currentTitle.rfind(L"Cutscenes - [", 0) == 0 && CutscenePreviewField(field)) ||
         (currentTrigger && (operation == 50 || operation == 55 || (operation >= 66 && operation <= 68) ||
                             (operation == 69 && (field == L"preflight" || field == L"read" ||
                                                  field == L"create" || field == L"type" || field == L"subtype" ||

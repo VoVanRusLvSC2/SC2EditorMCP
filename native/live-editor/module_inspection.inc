@@ -568,7 +568,7 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     return;
   }
   const std::wstring field = b->field;
-  if (b->operation == 50 && (field == L"cutscene_preview_read" || field == L"cutscene_preview_command" || field == L"cutscene_node_rename" || field == L"cutscene_node_add" || field == L"cutscene_node_remove" || field == L"cutscene_node_rotate" || field == L"cutscene_node_height_offset" || field == L"cutscene_node_move" || field == L"cutscene_model_filter" || field == L"cutscene_model_candidates" || field == L"cutscene_model_add" || field == L"cutscene_sound_filter" || field == L"cutscene_sound_candidates" || field == L"cutscene_sound_add" || field == L"cutscene_scene_activate" || field == L"cutscene_scene_create")) {
+  if (b->operation == 50 && CutscenePreviewField(field)) {
     CutscenePreviewExecute(b, root); return;
   }
   if ((b->operation == 50 && field == L"text_create_prepare") ||

@@ -336,6 +336,7 @@ const directCommands = new Set([
   "live.ui.author",
   "live.ui.release",
   "live.cutscene.preview",
+  "live.cutscene.animation_layer_add",
   "live.cutscene.create",
   "live.cutscene.rename",
   "live.cutscene.node_add",
@@ -653,6 +654,7 @@ function argumentsOf(tokens: string[], tool = ""): Args {
           tool === "live.trigger.localized_text_set") && key === "text") ||
         (tool === "live.cutscene.rename" && ["expectedScene", "expectedTimelineFingerprint", "from", "to"].includes(key)) ||
         (tool === "live.cutscene.node_add" && ["expectedScene", "expectedTimelineFingerprint"].includes(key)) ||
+        (tool === "live.cutscene.animation_layer_add" && ["expectedScene", "expectedTimelineFingerprint", "actor", "layerName"].includes(key)) ||
         ((tool === "live.cutscene.node_remove" || tool === "live.cutscene.node_rotate" || tool === "live.cutscene.node_move" ||
           tool === "live.cutscene.node_height_offset") &&
           ["expectedScene", "expectedTimelineFingerprint", "node", "expectedNeighbor"].includes(key)) ||

@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textStyleCreateSchema, textVerifySchema } from "./text.js";
-import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "./cutscenes.js";
+import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -934,6 +934,15 @@ export function registerEditorLiveTools(
       inputSchema: cutscenePreviewSchema,
     },
     async (a) => result(await live.cutscenes.preview(a)),
+  );
+  server.registerTool(
+    "live.cutscene.animation_layer_add",
+    {
+      description:
+        "Create and name one animation layer under an exact top-level model actor in the open document scene. Use expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview. Verifies the new native tree branch. Save is separate. Inspect a layer_created or unknown result before another mutation.",
+      inputSchema: cutsceneAnimationLayerSchema,
+    },
+    async (a) => result(await live.cutscenes.addAnimationLayer(a)),
   );
   server.registerTool(
     "live.cutscene.create",

@@ -196,7 +196,8 @@ export class EditorLiveWorkspace {
       text: this.text.capabilities(),
       cutscenes: {
         preview: "live.cutscene.preview", create: "live.cutscene.create", nodeAdd: "live.cutscene.node_add", modelAdd: "live.cutscene.model_add", soundAdd: "live.cutscene.sound_add", removeNode: "live.cutscene.node_remove", rotateNode: "live.cutscene.node_rotate", heightOffset: "live.cutscene.node_height_offset", moveNode: "live.cutscene.node_move", rename: "live.cutscene.rename", editorBuild: "5.0.17.98745",
-        scope: "Open the native module, create or activate a document scene, inspect and step the timeline, add a stock node, model or sound, and rotate models or rename and remove uniquely named nodes.",
+        animationLayerAdd: "live.cutscene.animation_layer_add",
+        scope: "Open the native module, create or activate a document scene, control the preview, add stock nodes, models, sounds or animation layers, and edit supported timeline nodes.",
       },
       imports: this.imports.capabilities(),
       settings: { options: "live.settings.options", player: "live.settings.player", variants: "live.settings.variants",

@@ -47,10 +47,10 @@ For offline component edits, point `SC2_UI_ROOT` at an unpacked map or mod. Use 
 
 Choose a focused profile such as `landscape`, `data`, `map-builder` or `editor-live`. Use `modkit.capabilities` to see which modules and runtimes are available in your session. `SC2_MCP_MODULES` overrides profile selection.
 
-The built server's MCP `tools/list` reports **615 tools** with the `all`
-profile, **35** with `workflow`, and **235** with `editor-live` using each
+The built server's MCP `tools/list` reports **616 tools** with the `all`
+profile, **35** with `workflow`, and **236** with `editor-live` using each
 profile's default modules. The `editor-live` profile includes **57**
-`live.trigger.*` tools and **10** `live.cutscene.*` tools.
+`live.trigger.*` tools and **11** `live.cutscene.*` tools.
 
 Start the optional browser workbench with `npm run gui` and open `http://127.0.0.1:4312`. For a portable Windows package, use `npm run windows:portable`. [Windows setup](windows/README-WINDOWS.md) · [Workbench guide](docs/GUI_WORKBENCH.md)
 

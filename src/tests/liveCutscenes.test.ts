@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { LiveCutscenes, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
+import { LiveCutscenes, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
 import { NativeMemoryTimeout } from "../modules/editorLive/memoryDesktop.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
@@ -127,6 +127,16 @@ test("preview speed edits require stage, the exact scene, archive and observed s
     speedCommand: "faster", expectedSpeed: 1.21, expectedSha256: "a".repeat(64),
   });
   assert.throws(() => cutscenePreviewSchema.parse({ ...step.args, expectedSpeed: 1.215 }));
+});
+test("native animation layer creation preserves its actor and requested name", () => {
+  const command = 'live cutscene.animation_layer_add archive=Current.SC2Map windowId=42 actor=007 layerName=004 ' +
+    'expectedScene=001 expectedTimelineFingerprint=18446744073709551615 expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.deepEqual(cutsceneAnimationLayerSchema.parse(step.args), {
+    archive: "Current.SC2Map", windowId: "42", actor: "007", layerName: "004",
+    expectedScene: "001", expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
+  });
 });
 
 test("timeline move requires stage and preserves the exact neighbor label", () => {
