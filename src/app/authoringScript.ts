@@ -337,6 +337,7 @@ const directCommands = new Set([
   "live.ui.release",
   "live.cutscene.preview",
   "live.cutscene.animation_layer_add",
+  "live.cutscene.actor_flag",
   "live.cutscene.create",
   "live.cutscene.rename",
   "live.cutscene.node_add",
@@ -655,6 +656,7 @@ function argumentsOf(tokens: string[], tool = ""): Args {
         (tool === "live.cutscene.rename" && ["expectedScene", "expectedTimelineFingerprint", "from", "to"].includes(key)) ||
         (tool === "live.cutscene.node_add" && ["expectedScene", "expectedTimelineFingerprint"].includes(key)) ||
         (tool === "live.cutscene.animation_layer_add" && ["expectedScene", "expectedTimelineFingerprint", "actor", "layerName"].includes(key)) ||
+        (tool === "live.cutscene.actor_flag" && ["expectedScene", "expectedTimelineFingerprint", "node"].includes(key)) ||
         ((tool === "live.cutscene.node_remove" || tool === "live.cutscene.node_rotate" || tool === "live.cutscene.node_move" ||
           tool === "live.cutscene.node_height_offset") &&
           ["expectedScene", "expectedTimelineFingerprint", "node", "expectedNeighbor"].includes(key)) ||
@@ -1305,6 +1307,7 @@ function lifecycle(
       ].includes(command.tool) &&
       !(command.tool === "live.text.style" && command.args.change === undefined) &&
       !(command.tool === "live.cutscene.preview" && command.args.action === "inspect") &&
+      !(command.tool === "live.cutscene.actor_flag" && command.args.value === undefined) &&
       !((command.tool === "live.cutscene.node_rotate" || command.tool === "live.cutscene.node_height_offset") &&
         command.args.direction === "inspect") &&
       !(command.tool === "live.text.locale" && command.args.select === undefined)

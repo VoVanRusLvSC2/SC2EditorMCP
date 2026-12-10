@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textStyleCreateSchema, textVerifySchema } from "./text.js";
-import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "./cutscenes.js";
+import { cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -934,6 +934,15 @@ export function registerEditorLiveTools(
       inputSchema: cutscenePreviewSchema,
     },
     async (a) => result(await live.cutscenes.preview(a)),
+  );
+  server.registerTool(
+    "live.cutscene.actor_flag",
+    {
+      description:
+        "Read or set enabled, locked or followTerrain on one exact model actor in the open Cutscenes document scene. Pass expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview. Omit value to read or pass a boolean to set. Lock inspection requires the visible Properties pane. Follow Terrain can require setting the previous value explicitly to restore it. Save is separate.",
+      inputSchema: cutsceneActorFlagSchema,
+    },
+    async (a) => result(await live.cutscenes.actorFlag(a)),
   );
   server.registerTool(
     "live.cutscene.animation_layer_add",

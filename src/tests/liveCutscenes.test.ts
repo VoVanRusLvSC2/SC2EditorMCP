@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { LiveCutscenes, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
+import { LiveCutscenes, cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
 import { NativeMemoryTimeout } from "../modules/editorLive/memoryDesktop.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
@@ -135,6 +135,20 @@ test("native animation layer creation preserves its actor and requested name", (
   const [step] = compileAuthorScript(command, "stage");
   assert.deepEqual(cutsceneAnimationLayerSchema.parse(step.args), {
     archive: "Current.SC2Map", windowId: "42", actor: "007", layerName: "004",
+    expectedScene: "001", expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
+  });
+});
+
+test("actor flags can be read in plan mode, while setting false requires stage", () => {
+  const command = 'live cutscene.actor_flag archive=Current.SC2Map windowId=42 node=007 flag=enabled ' +
+    'expectedScene=001 expectedTimelineFingerprint=18446744073709551615 expectedSha256=' + "a".repeat(64);
+  const [read] = compileAuthorScript(command, "plan");
+  assert.equal(cutsceneActorFlagSchema.parse(read.args).value, undefined);
+  const change = command + ' value=false';
+  assert.throws(() => compileAuthorScript(change, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [write] = compileAuthorScript(change, "stage");
+  assert.deepEqual(cutsceneActorFlagSchema.parse(write.args), {
+    archive: "Current.SC2Map", windowId: "42", node: "007", flag: "enabled", value: false,
     expectedScene: "001", expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
   });
 });

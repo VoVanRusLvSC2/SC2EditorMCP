@@ -85,6 +85,10 @@ export const cutsceneRotateNodeSchema = cutsceneRemoveNodeSchema.extend({
 export const cutsceneHeightOffsetSchema = cutsceneRemoveNodeSchema.extend({
   direction: z.enum(["inspect", "raise", "lower"]),
 });
+export const cutsceneActorFlagSchema = cutsceneRemoveNodeSchema.extend({
+  flag: z.enum(["enabled", "locked", "followTerrain"]),
+  value: z.boolean().optional(),
+});
 export const cutsceneMoveNodeSchema = cutsceneRemoveNodeSchema.extend({
   direction: z.enum(["up", "down"]),
   expectedNeighbor: z.string().min(1).max(127),
@@ -151,8 +155,9 @@ type CutsceneAddNode = z.infer<typeof cutsceneAddNodeSchema>;
 type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
 type CutsceneCreate = z.infer<typeof cutsceneCreateSchema>;
 type CutsceneAnimationLayer = z.infer<typeof cutsceneAnimationLayerSchema>;
+type CutsceneActorFlag = z.infer<typeof cutsceneActorFlagSchema>;
 type CutsceneRequest = CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel |
-  CutsceneAddSound | CutsceneRemoveNode | CutsceneModelAdjustment | CutsceneMoveNode | CutsceneAnimationLayer;
+  CutsceneAddSound | CutsceneRemoveNode | CutsceneModelAdjustment | CutsceneMoveNode | CutsceneAnimationLayer | CutsceneActorFlag;
 
 function documentSceneActive(view: z.infer<typeof sceneView>, scene: string) {
   const root = view.timeline?.items[0];
@@ -258,6 +263,10 @@ export class LiveCutscenes {
 
   async addAnimationLayer(input: CutsceneAnimationLayer) {
     return this.run(cutsceneAnimationLayerSchema.parse(input));
+  }
+
+  async actorFlag(input: CutsceneActorFlag) {
+    return this.run(cutsceneActorFlagSchema.parse(input));
   }
 
   async addModel(input: CutsceneAddModel) {
@@ -474,6 +483,49 @@ export class LiveCutscenes {
           await this.pause(120);
         } while (performance.now() < deadline);
         return { ...context, mapMutation: null, status: "unknown" };
+      }
+      if ("flag" in args) {
+        const timeline = before.timeline;
+        if (!timeline || timeline.fingerprint !== args.expectedTimelineFingerprint || timeline.total !== timeline.items.length)
+          throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
+        if (!documentSceneActive(before, args.expectedScene))
+          throw Error("LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED");
+        const field = "cutscene_actor_flag";
+        const command = { field, unit: args.node, value: args.expectedScene };
+        const target = { node: args.node, flag: args.flag };
+        const actorFlagResult = z.object({ value: z.boolean(), submitted: z.boolean() });
+        const invoke = async (window: EditorWindow, expected: string, operation: string) =>
+          actorFlagResult.parse(await this.desktop.command(window, 50, {
+            ...command, expected, token: `${args.flag}:${operation}`,
+          }));
+        const requested = args.value;
+        let prior: z.infer<typeof actorFlagResult> | undefined;
+        try {
+          prior = await invoke(initial, timeline.fingerprint, requested === undefined ? "inspect" : `${!requested}:${requested}`);
+        } catch (error) {
+          if (requested === undefined || !(error instanceof NativeMemoryTimeout) || error.field !== field || error.nativeState !== 1)
+            throw error;
+        }
+        if (prior && !prior.submitted) {
+          if ((await currentArchive(this.root, archive)).sha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
+          return { ...context, ...target, value: prior.value, status: requested === undefined ? "read" : "unchanged" };
+        }
+        const deadline = performance.now() + 3000;
+        do {
+          const active = await current();
+          if (active?.enabled && active.windowId === initial.windowId) {
+            const after = await snapshot(active);
+            if (!documentSceneActive(after, args.expectedScene) || !after.timeline ||
+                !sameTimelineRows(after.timeline.items, timeline.items)) break;
+            const result = await invoke(active, after.timeline.fingerprint, "inspect");
+            if (result.value === requested && (await currentArchive(this.root, archive)).sha256 === sha256) {
+              return { ...context, ...after, ...target, previousValue: prior?.value ?? !requested,
+                value: result.value, status: "applied", mapMutation: true };
+            }
+          }
+          await this.pause(90);
+        } while (performance.now() < deadline);
+        return { ...context, ...target, status: "unknown", mapMutation: null };
       }
       if ("property" in args) {
         const timeline = before.timeline;

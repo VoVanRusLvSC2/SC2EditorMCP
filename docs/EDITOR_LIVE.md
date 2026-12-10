@@ -923,7 +923,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout, Rename Layout and Remove Layout, current map-local XML buffers, typed UI operations and grouped compact commands | Whole-layout rename and removal use saved revision history. Additional linked Text/style/import files remain separate work. Buffer readback alone does not qualify persistence or rendering |
 | Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and create map-local font styles or edit their font, alignment, flags, numeric fields and RGB swatches. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings and linked component groups remain open. |
-| Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time, speed and timeline. Play, pause, restart, step frames, seek in the paused preview, or adjust playback speed. Add supported stock nodes, palette models and sounds, or new animation layers on model actors. Adjust model facing and height offset, and rename, reorder or remove nodes on the timeline. | General node property editing and animation block editing remain open. |
+| Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time, speed and timeline. Play, pause, restart, step frames, seek in the paused preview, or adjust playback speed. Add supported stock nodes, palette models and sounds, or new animation layers on model actors. Edit actor flags, facing and height offset, and rename, reorder or remove nodes on the timeline. | General node property editing and animation block editing remain open. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
@@ -1818,6 +1818,23 @@ In the Editor 98745 fixture, two new scenes were created before one Save in
 a map without a cuts component. The archive contained both scene files and
 the Editor's cuts registration. Objects, Triggers and MapInfo matched the
 original bytes.
+
+## Read or change actor flags
+
+`live.cutscene.actor_flag` reads or sets one Boolean on a uniquely named
+top-level model in the open document scene. Pass the actor label as `node`,
+then `flag=enabled|locked|followTerrain` and the current scene, timeline
+fingerprint and archive SHA-256 from `live.cutscene.preview`. Omit `value` to
+read. Setting the current value returns `unchanged`.
+
+The original actor menu determines the values. Lock inspection requires the
+visible Properties pane to verify the model, and a locked actor exposes its
+lock command in a reduced menu. Unlock it before changing its other flags.
+On Editor 98745, Ctrl+Z and Ctrl+Y reverted and reapplied `enabled` and
+`locked`. Disabling the model also disabled its child animation layer.
+**Toggle Follow Terrain** changes `blendToTerrain` and produced no Undo entry
+in the native test. Set the previous Boolean explicitly to restore it. Save
+the active map separately to persist the flags.
 
 ## Add a named animation layer to a live model
 

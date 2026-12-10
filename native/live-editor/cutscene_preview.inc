@@ -5,7 +5,7 @@ static bool CutscenePreviewField(const std::wstring &field) {
     L"cutscene_node_add", L"cutscene_node_remove", L"cutscene_node_rotate", L"cutscene_node_height_offset",
     L"cutscene_node_move", L"cutscene_model_filter", L"cutscene_model_candidates", L"cutscene_model_add",
     L"cutscene_sound_filter", L"cutscene_sound_candidates", L"cutscene_sound_add", L"cutscene_scene_activate",
-    L"cutscene_scene_create", L"cutscene_animation_layer_add"
+    L"cutscene_scene_create", L"cutscene_animation_layer_add", L"cutscene_actor_flag"
   };
   return std::find(std::begin(fields), std::end(fields), field) != std::end(fields);
 }
@@ -90,6 +90,8 @@ static std::wstring SelectedCutsceneDocumentFile(HWND files) {
   return CutsceneSelectedFile(files).name;
 }
 
+enum class CutscenePopupAction { Invoke, ReadCheck, SetCheck };
+
 struct CutsceneActivation {
   HWND root, files;
   HTREEITEM item;
@@ -100,6 +102,12 @@ struct CutsceneActivation {
   const wchar_t *command;
   bool submitted = false;
   bool confirmed = false;
+  CutscenePopupAction action = CutscenePopupAction::Invoke;
+  bool desired = false;
+  bool actorOnly = false;
+  bool lockFromMenu = false;
+  std::optional<bool> expected;
+  std::optional<bool> checked;
 };
 static thread_local CutsceneActivation *cutsceneActivation = nullptr;
 
@@ -145,17 +153,34 @@ static void CALLBACK CompleteCutsceneActivation(HWND, UINT, UINT_PTR timer, DWOR
   int wanted = -1;
   const int count = GetMenuItemCount(menu);
   if (count < 1 || count > 40) { EndMenu(); return; }
+  bool actorMenu = false;
+  bool expandMenu = false;
+  UINT flags = UINT(-1);
   for (int i = 0; i < count; ++i) {
     wchar_t label[128]{};
     GetMenuStringW(menu, i, label, std::size(label), MF_BYPOSITION);
-    if (Clean(label) != activation->command) continue;
-    const auto flags = GetMenuState(menu, i, MF_BYPOSITION);
-    if (wanted >= 0 || flags == UINT(-1) || (flags & (MF_DISABLED | MF_GRAYED)) || GetSubMenu(menu, i)) {
+    const auto name = Clean(label);
+    if (name == L"Show Model Data") actorMenu = true;
+    if (name == L"Expand/Collapse") expandMenu = true;
+    if (name != activation->command) continue;
+    flags = GetMenuState(menu, i, MF_BYPOSITION);
+    if (wanted >= 0 || flags == UINT(-1) || GetSubMenu(menu, i)) {
       EndMenu(); return;
     }
     wanted = i;
   }
-  if (wanted < 0) { EndMenu(); return; }
+  // Locked nodes expose only Toggle Lock and Expand/Collapse. The caller
+  // verifies the actor in the Properties pane before accepting this menu.
+  const bool lockedMenu = activation->lockFromMenu && count == 2 && expandMenu;
+  if (wanted < 0 || (activation->actorOnly && !actorMenu && !lockedMenu)) { EndMenu(); return; }
+  if (activation->action != CutscenePopupAction::Invoke) {
+    activation->checked = activation->lockFromMenu ? lockedMenu : (flags & MF_CHECKED) != 0;
+    if (activation->action == CutscenePopupAction::ReadCheck || activation->checked == activation->desired ||
+        activation->checked != activation->expected) {
+      EndMenu(); return;
+    }
+  }
+  if (flags & (MF_DISABLED | MF_GRAYED)) { EndMenu(); return; }
   // Select in the Win32 popup's active menu loop. A highlight alone does not set
   // the item that the menu loop returns to the original Editor command handler.
   constexpr UINT popupSelectItem = 0x01E5;
@@ -192,7 +217,8 @@ static bool InvokeCutsceneTreePopup(CutsceneActivation &activation) {
   SendMessageW(activation.files, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(activation.files), MAKELPARAM(point.x, point.y));
   KillTimer(nullptr, activation.timer);
   cutsceneActivation = nullptr;
-  return activation.submitted;
+  return activation.submitted || (activation.checked &&
+      (activation.action == CutscenePopupAction::ReadCheck || activation.checked == activation.desired));
 }
 
 static std::vector<std::wstring> CutsceneDocumentNames(const std::vector<TriggerGraphRow> &rows) {
@@ -511,14 +537,46 @@ static std::wstring CutsceneDisplayedModelNumber(HWND root, const wchar_t *prefi
   return value;
 }
 
+static void CutsceneActorFlag(LiveDataRequest *request, HWND root, HWND timeline, HTREEITEM item) {
+  const std::wstring token = request->token;
+  const auto separator = token.find(L':');
+  if (separator == token.npos) { Fail(request, L"LIVE_CUTSCENE_ACTOR_FLAG_INVALID"); return; }
+  const auto property = token.substr(0, separator), operation = token.substr(separator + 1);
+  const wchar_t *action = property == L"enabled" ? L"Enabled" : property == L"locked" ? L"Toggle Lock" :
+      property == L"followTerrain" ? L"Toggle Follow Terrain" : nullptr;
+  if (!action || (operation != L"inspect" && operation != L"false:true" && operation != L"true:false")) {
+    Fail(request, L"LIVE_CUTSCENE_ACTOR_FLAG_INVALID"); return;
+  }
+  if (property == L"locked" && CutsceneDisplayedModelNumber(root, L"Object - Rotati").empty()) {
+    Fail(request, L"LIVE_CUTSCENE_ACTOR_PROPERTIES_UNAVAILABLE"); return;
+  }
+  CutsceneActivation popup{root, timeline, item, 0, GetTickCount64() + 1800, false, {}, action};
+  popup.actorOnly = true;
+  popup.lockFromMenu = property == L"locked";
+  popup.action = operation == L"inspect" ? CutscenePopupAction::ReadCheck : CutscenePopupAction::SetCheck;
+  if (popup.action == CutscenePopupAction::SetCheck) {
+    popup.desired = operation == L"false:true";
+    popup.expected = !popup.desired;
+  }
+  const bool handled = InvokeCutsceneTreePopup(popup);
+  if (!handled || !popup.checked) {
+    Fail(request, popup.checked && popup.expected != popup.checked ?
+        L"LIVE_CUTSCENE_ACTOR_FLAG_CHANGED" : L"LIVE_CUTSCENE_ACTOR_FLAG_UNAVAILABLE");
+    return;
+  }
+  Result(request, L"{\"value\":" + std::wstring(*popup.checked ? L"true" : L"false") +
+      L",\"submitted\":" + (popup.submitted ? L"true" : L"false") + L"}");
+}
+
 static void CutsceneObjectCommand(LiveDataRequest *request, HWND root, const std::wstring &scene) {
   const std::wstring name = request->unit;
   const bool rotate = !wcscmp(request->field, L"cutscene_node_rotate");
   const bool heightOffset = !wcscmp(request->field, L"cutscene_node_height_offset");
+  const bool actorFlag = !wcscmp(request->field, L"cutscene_actor_flag");
   const auto property = rotate ? L"Object - Rotati" : heightOffset ? L"Object - Hei" : nullptr;
   const auto propertyChanged = rotate ? L"LIVE_CUTSCENE_MODEL_FACING_CHANGED" : L"LIVE_CUTSCENE_HEIGHT_OFFSET_CHANGED";
   const bool move = !wcscmp(request->field, L"cutscene_node_move");
-  const auto changed = move ? L"LIVE_CUTSCENE_NODE_MOVE_CONTEXT_CHANGED" :
+  const auto changed = actorFlag ? L"LIVE_CUTSCENE_ACTOR_FLAG_CONTEXT_CHANGED" : move ? L"LIVE_CUTSCENE_NODE_MOVE_CONTEXT_CHANGED" :
       heightOffset ? L"LIVE_CUTSCENE_HEIGHT_OFFSET_CONTEXT_CHANGED" : L"LIVE_CUTSCENE_NODE_REMOVE_CONTEXT_CHANGED";
   const auto files = Control(root, 33, L"SysTreeView32");
   const auto timeline = Control(root, 44, L"SysTreeView32");
@@ -546,6 +604,13 @@ static void CutsceneObjectCommand(LiveDataRequest *request, HWND root, const std
   if (!TreeView_SelectItem(timeline, target) || GetActiveWindow() != root || GetFocus() != timeline ||
       TreeView_GetSelection(timeline) != target || !TriggerGraphSingleSelection(timeline)) {
     Fail(request, move ? L"LIVE_CUTSCENE_NODE_MOVE_SELECTION_CHANGED" : L"LIVE_CUTSCENE_NODE_REMOVE_SELECTION_CHANGED"); return;
+  }
+  if (actorFlag) {
+    if (ModuleTree(timeline, false, 0, true, 12000).hash != expected ||
+        SelectedCutsceneDocumentFile(files) != scene || CutscenePendingInput(root)) {
+      Fail(request, changed); return;
+    }
+    CutsceneActorFlag(request, root, timeline, target); return;
   }
   const wchar_t *menuLabel = L"Remove Object";
   std::wstring before;
@@ -846,7 +911,8 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
     CutsceneAddNode(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_node_remove") || !wcscmp(request->field, L"cutscene_node_rotate") ||
-      !wcscmp(request->field, L"cutscene_node_move") || !wcscmp(request->field, L"cutscene_node_height_offset")) {
+      !wcscmp(request->field, L"cutscene_node_move") || !wcscmp(request->field, L"cutscene_node_height_offset") ||
+      !wcscmp(request->field, L"cutscene_actor_flag")) {
     CutsceneObjectCommand(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_node_rename")) {
