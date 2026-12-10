@@ -637,17 +637,18 @@ as usual. For example:
 ```
 
 The listed triggers must exist and have unique displayed names. The dispatcher
-can be new or can contain an initial part of the requested sequence. MCP creates
-one Map Initialization event on the dispatcher and appends the remaining Run
-Trigger actions in order. Each call checks conditions and waits for completion.
-It removes duplicate initialization events from the dispatcher and direct Map
-Initialization events from the listed triggers. Other events on those triggers
-are preserved. Triggers outside the list keep their own startup behavior.
+can be new or can already call any subset of the listed triggers. MCP adds
+missing calls and moves existing ones into the requested order. Each Run
+Trigger action checks conditions and waits for completion. The dispatcher
+receives one Map Initialization event. Direct Map Initialization events are
+removed from the listed triggers. Other events on those triggers and startup
+behavior outside the list are preserved.
 
-A matching sequence returns `already_current`. An unrelated event, condition
-or action on the dispatcher, or a conflicting call order, rejects the request
-before the patch starts. Changes use the ordinary patch journal. An unsaved
-startup request enables grouped Undo and Redo by default. Save separately.
+A matching sequence returns `already_current`. The request is rejected before
+editing if the dispatcher has unrelated events, conditions or actions, calls
+the same trigger twice, or calls a trigger omitted from the requested list.
+Changes use the ordinary patch journal. An unsaved startup request enables
+grouped Undo and Redo by default. Save separately.
 The `startupVerified` result checks the selected GUI bodies. This recipe
 uses the map's GUI declarations and requires no external trigger library.
 
@@ -657,6 +658,14 @@ After Save, the map's generated Galaxy script matched the original byte for
 byte. It registered one Map Initialization event, then called StartEscort,
 StartMining and BriefSignalCrew with both condition checking and waiting
 enabled. The map retained its library list, placed objects and terrain.
+
+On the same editor build, swapping two adjacent calls, moving the first call
+to the end, and moving the last call to the front each took one native move.
+Ctrl+Z restored the prior order and Ctrl+Y reapplied each change. After each
+save, only the order of the three calls changed in the generated Galaxy script.
+Restoring a missing StartMining call between StartEscort and BriefSignalCrew
+took four commands in one undo group. The resulting Galaxy script matched
+the original convoy map byte for byte.
 
 ## Existing parameter sources, types and GUI block edits
 

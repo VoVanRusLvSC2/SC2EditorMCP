@@ -15,6 +15,37 @@ function sectionRows(body: Graph["bodies"][number], section: string) {
   return items.filter(item => item.parent === groups[0].index);
 }
 
+/** Keep a longest subsequence already in order so each remaining call moves at most once. */
+function orderStartupCalls(current: string[], desired: string[], add: (name: string, args: Args) => void) {
+  if (current.every((name, i) => name === desired[i])) return;
+  const chains: string[][] = [];
+  let longest: string[] = [];
+  for (const name of current) {
+    let prefix: string[] = [];
+    const position = desired.indexOf(name);
+    for (const chain of chains) {
+      const last = chain[chain.length - 1];
+      if (chain.length > prefix.length && desired.indexOf(last) < position) prefix = chain;
+    }
+    const chain = [...prefix, name];
+    chains.push(chain);
+    if (chain.length > longest.length) longest = chain;
+  }
+  for (const [i, name] of desired.entries()) {
+    if (longest.includes(name)) continue;
+    const from = current.indexOf(name);
+    // The native move command addresses the predecessor before removing the source.
+    const afterIndex = i === 0 ? 0 : current.indexOf(desired[i - 1]) + 1;
+    const to = from < afterIndex ? afterIndex - 1 : afterIndex;
+    if (from === to) continue;
+    if (Math.abs(to - from) === 1)
+      add("edit", { section: "actions", itemIndex: from + 1, operation: to < from ? "up" : "down" });
+    else add("move", { section: "actions", itemIndex: from + 1, destinationSection: "actions", afterIndex });
+    current.splice(from, 1);
+    current.splice(to, 0, name);
+  }
+}
+
 /** Reconcile only the explicitly selected native trigger bodies. */
 export function planTriggerStartup(input: Startup, graph: Graph) {
   const { path, startupTriggers } = input;
@@ -46,25 +77,34 @@ export function planTriggerStartup(input: Startup, graph: Graph) {
   if (!events.length) add("append_event", { event: "builtin_default", eventName: "Map Initialization", useDefaults: true });
   for (let index = events.length; index > 1; --index)
     add("edit", { section: "events", itemIndex: index, operation: "delete" });
-  const calls = dispatcher ? sectionRows(dispatcher, "Actions").map(row => runTrigger.exec(row.text)) : [];
-  if (calls.some((call, i) => !names[i] || call?.[1] !== names[i]))
-    throw Error("LIVE_TRIGGER_STARTUP_CALL_ORDER_CONFLICT: " + path);
+  const current: string[] = [];
+  const needsWait = new Set<string>();
+  for (const row of dispatcher ? sectionRows(dispatcher, "Actions") : []) {
+    const call = runTrigger.exec(row.text);
+    if (!call || !names.includes(call[1]) || current.includes(call[1]))
+      throw Error("LIVE_TRIGGER_STARTUP_CALL_ORDER_CONFLICT: " + path);
+    current.push(call[1]);
+    if (call[2]) needsWait.add(call[1]);
+  }
   for (const [i, worker] of startupTriggers.entries()) {
     const body = rows.get(worker);
     if (!body) throw Error("LIVE_TRIGGER_STARTUP_TARGET_MISSING: " + worker);
     if (graph.root.filter(row => row.text.replace(/\*$/, "") === names[i]).length !== 1)
       throw Error("LIVE_TRIGGER_STARTUP_TARGET_AMBIGUOUS: " + worker);
     const workerEvents = sectionRows(body, "Events");
-    if (i >= calls.length) {
+    if (!current.includes(names[i])) {
       add("append_action", { action: "builtin_default", actionName: "Run Trigger", useDefaults: true });
       add("set_trigger", { itemIndex: "last", parameterIndex: 1, triggerName: names[i] });
+      current.push(names[i]);
+      needsWait.add(names[i]);
     }
-    if (i >= calls.length || calls[i]?.[2])
-      add("bind", { itemIndex: i + 1, parameterIndex: 3, source: "preset", name: "Wait" });
+    if (needsWait.has(names[i]))
+      add("bind", { itemIndex: current.indexOf(names[i]) + 1, parameterIndex: 3, source: "preset", name: "Wait" });
     for (let index = workerEvents.length; index > 0; --index) {
       if (mapInit.test(workerEvents[index - 1].text))
         add("edit", { path: worker, section: "events", itemIndex: index, operation: "delete" });
     }
   }
+  orderStartupCalls(current, names, add);
   return commands.length ? { ...compilePatchCommands(input, commands), paths } : undefined;
 }

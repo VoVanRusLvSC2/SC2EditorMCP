@@ -46,8 +46,45 @@ test("startup plans one ordered dispatcher and moves only the selected Map Initi
   assert.equal(planTriggerStartup(input, ready), undefined);
   calls[1].text = calls[1].text.replace("Wait until", "Don't Wait until");
   assert.deepEqual(planTriggerStartup(input, ready)?.steps.map(s => s.command), ["bind"]);
-  assert.throws(() => planTriggerStartup({ ...input, startupTriggers: [...paths].reverse() }, ready), /CALL_ORDER_CONFLICT/);
+  const reversed = planTriggerStartup({ ...input, startupTriggers: [...paths].reverse() }, ready)!;
+  assert.deepEqual(reversed.steps.map(s => s.command), ["bind", "edit"]);
+  assert.equal(reversed.steps[0].args.itemIndex, 2);
+  assert.equal(reversed.steps[1].args.operation, "up");
+  assert.throws(() => planTriggerStartup({ ...input, startupTriggers: paths.slice(0, 1) }, ready), /CALL_ORDER_CONFLICT/);
+  dispatch.items.push(calls[0]);
+  assert.throws(() => planTriggerStartup(input, ready), /CALL_ORDER_CONFLICT/);
 });
+test("startup rotations and insertions use native sibling indexes after each change", () => {
+  const row = (parent: number, depth: number, text: string) => ({ parent, depth, text, stateImage: 0 });
+  const names = ["A", "B", "C", "D"];
+  const workers = names.map(name => ({ path: name, items: [row(-1, 0, name), row(0, 1, "Events")] }));
+  for (const [initial, desired, expectedMoves] of [
+    ["ABCD", "BCDA", 1], ["ABCD", "DABC", 1], ["ABCD", "DCBA", 3],
+    ["BD", "ABCD", 2], ["ACD", "ABCD", 1], ["AC", "CADB", 1],
+  ] as const) {
+    const graph = { missing: [], root: ["Start", ...names].map(name => row(-1, 0, name)), bodies: [
+      ...workers, { path: "Start", items: [row(-1, 0, "Start"), row(0, 1, "Events"), row(1, 2, "Game -Map initialization"),
+        row(0, 1, "Conditions"), row(0, 1, "Actions"),
+        ...[...initial].map(name => row(4, 2, `Trigger -Run ${name} (Check Conditions, Wait until it finishes)`))] },
+    ] };
+    const current = [...initial];
+    const plan = planTriggerStartup({ ...base, path: "Start", startupTriggers: [...desired], groupHistory: true, saveOnComplete: false }, graph)!;
+    let moves = 0;
+    for (const step of plan.steps) {
+      const from = Number(step.args.itemIndex) - 1;
+      if (step.command === "set_trigger") current.push(String(step.args.triggerName));
+      if (step.command === "edit" || step.command === "move") {
+        const after = Number(step.args.afterIndex);
+        const to = step.command === "move" ? after - Number(from < after) : from + (step.args.operation === "up" ? -1 : 1);
+        current.splice(to, 0, ...current.splice(from, 1));
+        moves++;
+      }
+    }
+    assert.equal(current.join(""), desired);
+    assert.equal(moves, expectedMoves, initial + " to " + desired);
+  }
+});
+
 test("a grouped patch can create and address a new top-level GUI trigger", () => {
   const plan = compileTriggerPatch({
     ...base,
