@@ -1,0 +1,39 @@
+{
+  "scope": "Deterministic rules simulation against the exact generated Galaxy. Native movement, combat and visuals are simulated; runtime playtest is separate.",
+  "galaxySha256": "82baf60fbe26cee0aa982b11a36783b0797539394a02618a456167f114c747d0",
+  "completeRoutes": [
+    {
+      "clinic": true,
+      "lift": true,
+      "quiet": true,
+      "lights": true,
+      "waitForCrew": true,
+      "crewEvacuated": 5,
+      "seconds": 113,
+      "hostilesUsed": [
+        "Overlord",
+        "Zergling",
+        "Roach",
+        "Marauder",
+        "Marine"
+      ]
+    },
+    {
+      "clinic": false,
+      "lift": false,
+      "quiet": false,
+      "lights": false,
+      "waitForCrew": false,
+      "crewEvacuated": 3,
+      "seconds": 93,
+      "hostilesUsed": [
+        "Overlord",
+        "Zergling",
+        "Roach",
+        "Marauder",
+        "Marine"
+      ]
+    }
+  ],
+  "prototypeDeath": "defeat"
+}

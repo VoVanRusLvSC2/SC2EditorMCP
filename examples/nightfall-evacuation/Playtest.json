@@ -1,0 +1,331 @@
+{
+  "version": 1,
+  "map": "examples/nightfall-evacuation/NightfallEvacuation.SC2Map",
+  "label": "Nightfall Evacuation, down the spotter and choose the clinic before rescuing the crew",
+  "expectedGameBuild": "5.0.17.98745",
+  "game": {
+    "renderBackend": "vulkan",
+    "timeout": 100,
+    "capture": false,
+    "ready": {
+      "type": "RelayImmortal",
+      "owner": 1
+    },
+    "scenarios": [
+      {
+        "id": "intakeClinicBasin",
+        "steps": [
+          {
+            "id": "relay",
+            "method": "game.units.find",
+            "arguments": {
+              "type": "RelayImmortal",
+              "owner": 1,
+              "limit": 1
+            },
+            "expect": {
+              "units.0.type": "RelayImmortal"
+            }
+          },
+          {
+            "id": "inspectRelay",
+            "method": "game.units.inspect",
+            "arguments": {
+              "unit": {
+                "$ref": "relay.units.0.id"
+              }
+            },
+            "expect": {
+              "unit.life": 230,
+              "unit.alive": true
+            }
+          },
+          {
+            "id": "startFrame",
+            "method": "game.capture",
+            "arguments": {
+              "include_ui": true
+            }
+          },
+          {
+            "id": "beforeIntake",
+            "method": "game.events"
+          },
+          {
+            "id": "moveIntake",
+            "method": "game.order",
+            "arguments": {
+              "action": "move",
+              "unit": {
+                "$ref": "relay.units.0.id"
+              },
+              "x": 37,
+              "y": 34
+            },
+            "expect": {
+              "accepted": true
+            }
+          },
+          {
+            "id": "spotterArrived",
+            "method": "game.wait",
+            "arguments": {
+              "cursor": {
+                "$ref": "beforeIntake.cursor"
+              },
+              "timeout": 18,
+              "condition": {
+                "kind": "unit_created",
+                "source": "galaxy",
+                "unitType": "Overlord",
+                "owner": 15
+              }
+            }
+          },
+          {
+            "id": "inRange",
+            "method": "game.wait",
+            "arguments": {
+              "timeout": 8,
+              "condition": {
+                "kind": "at_point",
+                "unit": {
+                  "$ref": "relay.units.0.id"
+                },
+                "x": 37,
+                "y": 34,
+                "tolerance": 0.9
+              }
+            }
+          },
+          {
+            "id": "stationary",
+            "method": "game.wait",
+            "arguments": {
+              "timeout": 8,
+              "condition": {
+                "kind": "unit_idle",
+                "unit": {
+                  "$ref": "relay.units.0.id"
+                }
+              }
+            }
+          },
+          {
+            "id": "findSpotter",
+            "method": "game.units.find",
+            "arguments": {
+              "type": "Overlord",
+              "owner": 15,
+              "limit": 1
+            },
+            "expect": {
+              "units.0.type": "Overlord"
+            }
+          },
+          {
+            "id": "beforePulse",
+            "method": "game.events"
+          },
+          {
+            "id": "pulse",
+            "method": "game.order",
+            "arguments": {
+              "action": "ability",
+              "ability": "IonLance",
+              "command": 0,
+              "unit": {
+                "$ref": "relay.units.0.id"
+              }
+            },
+            "expect": {
+              "accepted": true
+            }
+          },
+          {
+            "id": "spotterLost",
+            "method": "game.wait",
+            "arguments": {
+              "cursor": {
+                "$ref": "beforePulse.cursor"
+              },
+              "timeout": 10,
+              "condition": {
+                "kind": "unit_died",
+                "source": "galaxy",
+                "unit": {
+                  "$ref": "findSpotter.units.0.id"
+                }
+              }
+            }
+          },
+          {
+            "id": "stalkerArrived",
+            "method": "game.wait",
+            "arguments": {
+              "cursor": {
+                "$ref": "beforePulse.cursor"
+              },
+              "timeout": 10,
+              "condition": {
+                "kind": "unit_created",
+                "source": "galaxy",
+                "unitType": "Stalker",
+                "owner": 1
+              }
+            }
+          },
+          {
+            "id": "moveTriage",
+            "method": "game.order",
+            "arguments": {
+              "action": "move",
+              "unit": {
+                "$ref": "relay.units.0.id"
+              },
+              "x": 33,
+              "y": 40
+            },
+            "expect": {
+              "accepted": true
+            }
+          },
+          {
+            "id": "atDesk",
+            "method": "game.wait",
+            "arguments": {
+              "timeout": 16,
+              "condition": {
+                "kind": "at_point",
+                "unit": {
+                  "$ref": "relay.units.0.id"
+                },
+                "x": 33,
+                "y": 40,
+                "tolerance": 0.75
+              }
+            }
+          },
+          {
+            "id": "moveClinic",
+            "method": "game.order",
+            "arguments": {
+              "action": "move",
+              "unit": {
+                "$ref": "relay.units.0.id"
+              },
+              "x": 30,
+              "y": 41
+            },
+            "expect": {
+              "accepted": true
+            }
+          },
+          {
+            "id": "atClinicPad",
+            "method": "game.wait",
+            "arguments": {
+              "timeout": 12,
+              "condition": {
+                "kind": "at_point",
+                "unit": {
+                  "$ref": "relay.units.0.id"
+                },
+                "x": 30,
+                "y": 41,
+                "tolerance": 0.8
+              }
+            }
+          },
+          {
+            "id": "clinicFrame",
+            "method": "game.capture",
+            "arguments": {
+              "include_ui": true
+            }
+          },
+          {
+            "id": "returnDesk",
+            "method": "game.order",
+            "arguments": {
+              "action": "move",
+              "unit": {
+                "$ref": "relay.units.0.id"
+              },
+              "x": 33,
+              "y": 40
+            },
+            "expect": {
+              "accepted": true
+            }
+          },
+          {
+            "id": "atReturnDesk",
+            "method": "game.wait",
+            "arguments": {
+              "timeout": 12,
+              "condition": {
+                "kind": "at_point",
+                "unit": {
+                  "$ref": "relay.units.0.id"
+                },
+                "x": 33,
+                "y": 40,
+                "tolerance": 0.8
+              }
+            }
+          },
+          {
+            "id": "beforeBasin",
+            "method": "game.events"
+          },
+          {
+            "id": "moveBasin",
+            "method": "game.order",
+            "arguments": {
+              "action": "move",
+              "unit": {
+                "$ref": "relay.units.0.id"
+              },
+              "x": 30,
+              "y": 46
+            },
+            "expect": {
+              "accepted": true
+            }
+          },
+          {
+            "id": "crewFound",
+            "method": "game.wait",
+            "arguments": {
+              "cursor": {
+                "$ref": "beforeBasin.cursor"
+              },
+              "timeout": 20,
+              "condition": {
+                "kind": "unit_created",
+                "source": "galaxy",
+                "unitType": "SCV",
+                "owner": 1
+              }
+            }
+          },
+          {
+            "id": "threeWorkers",
+            "method": "game.units.find",
+            "arguments": {
+              "type": "SCV",
+              "owner": 1,
+              "limit": 3
+            },
+            "expect": {
+              "units.0.type": "SCV",
+              "units.1.type": "SCV",
+              "units.2.type": "SCV"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "sourceMapSha256": "593ea76ccafb20b44c61571824b42183562c6dc14a065e37fba3ca34f9c338a2",
+  "privateMapSha256": "593ea76ccafb20b44c61571824b42183562c6dc14a065e37fba3ca34f9c338a2",
+  "sameArchiveComponents": true,
+  "toolkit": "1.2.0-rc.1",
+  "editorBuild": "5.0.17.98745",
+  "module": "Triggers",
+  "separateDesktop": true,
+  "desktopObservation": {
+    "visibleWindowsOnUserDesktopPeak": 0,
+    "editorForegroundSamples": 0,
+    "inputDesktopChanges": 0,
+    "inputInjectionUsed": false,
+    "desktopSwitchApiUsed": false
+  },
+  "nativeCompilePassed": true,
+  "compilerErrors": 0,
+  "rootLabels": [
+    {
+      "section": "MAIN",
+      "name": "Mission Setup",
+      "id": "B76F00A9",
+      "rgb": [
+        24,
+        91,
+        169
+      ]
+    },
+    {
+      "section": "GAMEPLAY",
+      "name": "Stage Mechanics",
+      "id": "FFB91B18",
+      "rgb": [
+        22,
+        120,
+        77
+      ]
+    },
+    {
+      "section": "OBJECTIVE",
+      "name": "Mission Objectives",
+      "id": "5B0CA263",
+      "rgb": [
+        170,
+        75,
+        0
+      ]
+    },
+    {
+      "section": "CINEMATIC",
+      "name": "Camera and Story",
+      "id": "7D320530",
+      "rgb": [
+        118,
+        60,
+        147
+      ]
+    },
+    {
+      "section": "FUNCTIONS",
+      "name": "Reusable Functions",
+      "id": "78D465B7",
+      "rgb": [
+        170,
+        36,
+        71
+      ]
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "TriggerEditor.png",
+      "sha256": "7f10b89575f4981523d00d8388eb3bbfdc88bd9260fb87ada2742950ad84ede6"
+    },
+    {
+      "file": "TriggerTree.png",
+      "sha256": "b3c32bb035f9363ccac78a18fda999146bffd29bd011c5a4b807dc21b2272086"
+    }
+  ]
+}

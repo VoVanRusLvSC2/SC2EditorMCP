@@ -1,0 +1,456 @@
+[
+  {
+    "id": 6010,
+    "kind": "camera",
+    "name": "Staging camera",
+    "x": 30,
+    "y": 28
+  },
+  {
+    "id": 6011,
+    "kind": "unit",
+    "name": "Relay prototype",
+    "x": 30,
+    "y": 28,
+    "unitType": "RelayImmortal",
+    "player": 1
+  },
+  {
+    "id": 6012,
+    "kind": "unit",
+    "name": "Staging vanguard",
+    "x": 29,
+    "y": 27,
+    "unitType": "Zealot",
+    "player": 1
+  },
+  {
+    "id": 6013,
+    "kind": "unit",
+    "name": "Staging shield technician",
+    "x": 31,
+    "y": 27,
+    "unitType": "Sentry",
+    "player": 1
+  },
+  {
+    "id": 6100,
+    "kind": "point",
+    "name": "Intake apron control plate",
+    "x": 37,
+    "y": 34
+  },
+  {
+    "id": 6101,
+    "kind": "point",
+    "name": "Intake apron garrison",
+    "x": 43,
+    "y": 36
+  },
+  {
+    "id": 6102,
+    "kind": "point",
+    "name": "Intake apron reserve lane",
+    "x": 43,
+    "y": 38
+  },
+  {
+    "id": 6103,
+    "kind": "point",
+    "name": "Intake apron field cache",
+    "x": 34,
+    "y": 34
+  },
+  {
+    "id": 6104,
+    "kind": "camera",
+    "name": "Intake apron camera",
+    "x": 37,
+    "y": 34
+  },
+  {
+    "id": 6110,
+    "kind": "point",
+    "name": "West weir control plate",
+    "x": 33,
+    "y": 40
+  },
+  {
+    "id": 6111,
+    "kind": "point",
+    "name": "West weir garrison",
+    "x": 37,
+    "y": 42
+  },
+  {
+    "id": 6112,
+    "kind": "point",
+    "name": "West weir reserve lane",
+    "x": 40,
+    "y": 41
+  },
+  {
+    "id": 6113,
+    "kind": "point",
+    "name": "West weir field cache",
+    "x": 30,
+    "y": 41
+  },
+  {
+    "id": 6114,
+    "kind": "camera",
+    "name": "West weir camera",
+    "x": 33,
+    "y": 40
+  },
+  {
+    "id": 6120,
+    "kind": "point",
+    "name": "Settling basin control plate",
+    "x": 30,
+    "y": 46
+  },
+  {
+    "id": 6121,
+    "kind": "point",
+    "name": "Settling basin garrison",
+    "x": 33,
+    "y": 49
+  },
+  {
+    "id": 6122,
+    "kind": "point",
+    "name": "Settling basin reserve lane",
+    "x": 35,
+    "y": 47
+  },
+  {
+    "id": 6123,
+    "kind": "point",
+    "name": "Settling basin field cache",
+    "x": 27,
+    "y": 46
+  },
+  {
+    "id": 6124,
+    "kind": "camera",
+    "name": "Settling basin camera",
+    "x": 30,
+    "y": 46
+  },
+  {
+    "id": 6130,
+    "kind": "point",
+    "name": "Sluice junction control plate",
+    "x": 35,
+    "y": 53
+  },
+  {
+    "id": 6131,
+    "kind": "point",
+    "name": "Sluice junction garrison",
+    "x": 36,
+    "y": 56
+  },
+  {
+    "id": 6132,
+    "kind": "point",
+    "name": "Sluice junction reserve lane",
+    "x": 39,
+    "y": 52
+  },
+  {
+    "id": 6133,
+    "kind": "point",
+    "name": "Sluice junction field cache",
+    "x": 32,
+    "y": 52
+  },
+  {
+    "id": 6134,
+    "kind": "camera",
+    "name": "Sluice junction camera",
+    "x": 35,
+    "y": 53
+  },
+  {
+    "id": 6140,
+    "kind": "point",
+    "name": "Spillway landing control plate",
+    "x": 41,
+    "y": 60
+  },
+  {
+    "id": 6141,
+    "kind": "point",
+    "name": "Spillway landing garrison",
+    "x": 45,
+    "y": 62
+  },
+  {
+    "id": 6142,
+    "kind": "point",
+    "name": "Spillway landing reserve lane",
+    "x": 42,
+    "y": 63
+  },
+  {
+    "id": 6143,
+    "kind": "point",
+    "name": "Spillway landing field cache",
+    "x": 39,
+    "y": 57
+  },
+  {
+    "id": 6144,
+    "kind": "camera",
+    "name": "Spillway landing camera",
+    "x": 41,
+    "y": 60
+  },
+  {
+    "id": 6150,
+    "kind": "point",
+    "name": "Bridge west switch control plate",
+    "x": 47,
+    "y": 62
+  },
+  {
+    "id": 6151,
+    "kind": "point",
+    "name": "Bridge west switch garrison",
+    "x": 50,
+    "y": 62
+  },
+  {
+    "id": 6152,
+    "kind": "point",
+    "name": "Bridge west switch reserve lane",
+    "x": 53,
+    "y": 62
+  },
+  {
+    "id": 6153,
+    "kind": "point",
+    "name": "Bridge west switch field cache",
+    "x": 44,
+    "y": 62
+  },
+  {
+    "id": 6154,
+    "kind": "camera",
+    "name": "Bridge west switch camera",
+    "x": 47,
+    "y": 62
+  },
+  {
+    "id": 6160,
+    "kind": "point",
+    "name": "Bridge balancing core control plate",
+    "x": 54,
+    "y": 62
+  },
+  {
+    "id": 6161,
+    "kind": "point",
+    "name": "Bridge balancing core garrison",
+    "x": 58,
+    "y": 62
+  },
+  {
+    "id": 6162,
+    "kind": "point",
+    "name": "Bridge balancing core reserve lane",
+    "x": 61,
+    "y": 62
+  },
+  {
+    "id": 6163,
+    "kind": "point",
+    "name": "Bridge balancing core field cache",
+    "x": 51,
+    "y": 62
+  },
+  {
+    "id": 6164,
+    "kind": "camera",
+    "name": "Bridge balancing core camera",
+    "x": 54,
+    "y": 62
+  },
+  {
+    "id": 6170,
+    "kind": "point",
+    "name": "Bridge east switch control plate",
+    "x": 62,
+    "y": 62
+  },
+  {
+    "id": 6171,
+    "kind": "point",
+    "name": "Bridge east switch garrison",
+    "x": 66,
+    "y": 62
+  },
+  {
+    "id": 6172,
+    "kind": "point",
+    "name": "Bridge east switch reserve lane",
+    "x": 69,
+    "y": 62
+  },
+  {
+    "id": 6173,
+    "kind": "point",
+    "name": "Bridge east switch field cache",
+    "x": 59,
+    "y": 62
+  },
+  {
+    "id": 6174,
+    "kind": "camera",
+    "name": "Bridge east switch camera",
+    "x": 62,
+    "y": 62
+  },
+  {
+    "id": 6180,
+    "kind": "point",
+    "name": "East power yard control plate",
+    "x": 71,
+    "y": 62
+  },
+  {
+    "id": 6181,
+    "kind": "point",
+    "name": "East power yard garrison",
+    "x": 75,
+    "y": 65
+  },
+  {
+    "id": 6182,
+    "kind": "point",
+    "name": "East power yard reserve lane",
+    "x": 77,
+    "y": 60
+  },
+  {
+    "id": 6183,
+    "kind": "point",
+    "name": "East power yard field cache",
+    "x": 70,
+    "y": 59
+  },
+  {
+    "id": 6184,
+    "kind": "camera",
+    "name": "East power yard camera",
+    "x": 71,
+    "y": 62
+  },
+  {
+    "id": 6190,
+    "kind": "point",
+    "name": "Upper conduit control plate",
+    "x": 79,
+    "y": 68
+  },
+  {
+    "id": 6191,
+    "kind": "point",
+    "name": "Upper conduit garrison",
+    "x": 82,
+    "y": 72
+  },
+  {
+    "id": 6192,
+    "kind": "point",
+    "name": "Upper conduit reserve lane",
+    "x": 84,
+    "y": 69
+  },
+  {
+    "id": 6193,
+    "kind": "point",
+    "name": "Upper conduit field cache",
+    "x": 76,
+    "y": 69
+  },
+  {
+    "id": 6194,
+    "kind": "camera",
+    "name": "Upper conduit camera",
+    "x": 79,
+    "y": 68
+  },
+  {
+    "id": 6200,
+    "kind": "point",
+    "name": "Turbine governor control plate",
+    "x": 85,
+    "y": 79
+  },
+  {
+    "id": 6201,
+    "kind": "point",
+    "name": "Turbine governor garrison",
+    "x": 88,
+    "y": 83
+  },
+  {
+    "id": 6202,
+    "kind": "point",
+    "name": "Turbine governor reserve lane",
+    "x": 90,
+    "y": 78
+  },
+  {
+    "id": 6203,
+    "kind": "point",
+    "name": "Turbine governor field cache",
+    "x": 81,
+    "y": 79
+  },
+  {
+    "id": 6204,
+    "kind": "camera",
+    "name": "Turbine governor camera",
+    "x": 85,
+    "y": 79
+  },
+  {
+    "id": 6210,
+    "kind": "point",
+    "name": "Flood dispatch tower control plate",
+    "x": 91,
+    "y": 90
+  },
+  {
+    "id": 6211,
+    "kind": "point",
+    "name": "Flood dispatch tower garrison",
+    "x": 94,
+    "y": 92
+  },
+  {
+    "id": 6212,
+    "kind": "point",
+    "name": "Flood dispatch tower reserve lane",
+    "x": 94,
+    "y": 88
+  },
+  {
+    "id": 6213,
+    "kind": "point",
+    "name": "Flood dispatch tower field cache",
+    "x": 87,
+    "y": 89
+  },
+  {
+    "id": 6214,
+    "kind": "camera",
+    "name": "Flood dispatch tower camera",
+    "x": 91,
+    "y": 90
+  }
+]

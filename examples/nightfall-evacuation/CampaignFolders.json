@@ -1,0 +1,106 @@
+{
+  "source": "Installed StarCraft II 5.0.17.98745, campaigns/void.sc2campaign",
+  "scope": "Map root category metadata only; excludes libraries and game content.",
+  "maps": [
+    {
+      "id": "pkorhal01",
+      "sha256": "a6bb4826ef8ca474d39576154a3b1f68f66e17adee38046fed263a0e79243fef",
+      "folders": 21,
+      "maxDepth": 2,
+      "roots": [
+        "MAIN",
+        "GAMEPLAY",
+        "OBJECTIVES",
+        "CINEMATIC"
+      ],
+      "examples": [
+        "MAIN/Global Variables",
+        "MAIN/Initialization",
+        "GAMEPLAY/Starting Sequence",
+        "GAMEPLAY/Teaching Moments",
+        "GAMEPLAY/Platform Stabilizers"
+      ],
+      "categoryColorFields": 0
+    },
+    {
+      "id": "pkorhal02",
+      "sha256": "23d97ae8e9c07309619cb9acd921f239d6763332a1051b2aa365eb9bcb3b127c",
+      "folders": 27,
+      "maxDepth": 3,
+      "roots": [
+        "MAIN",
+        "GAMEPLAY",
+        "OBJECTIVES",
+        "CINEMATIC"
+      ],
+      "examples": [
+        "MAIN/Global Variables",
+        "MAIN/Initialization",
+        "MAIN/Utility",
+        "GAMEPLAY/Starting Sequence",
+        "GAMEPLAY/Hybrid Disruption Cycle"
+      ],
+      "categoryColorFields": 0
+    },
+    {
+      "id": "paiur01",
+      "sha256": "aabf0dca02148c5e5b44a96246afeb71f045667145624f6c666cad8a0e4e38e4",
+      "folders": 24,
+      "maxDepth": 3,
+      "roots": [
+        "MAIN",
+        "GAMEPLAY",
+        "OBJECTIVES",
+        "CINEMATIC"
+      ],
+      "examples": [
+        "MAIN/Global Variables",
+        "MAIN/Initialization",
+        "MAIN/Debug",
+        "MAIN/Utility",
+        "GAMEPLAY/Performance"
+      ],
+      "categoryColorFields": 0
+    },
+    {
+      "id": "ppurifier02",
+      "sha256": "4627263e606a872c82e30eaf38e16f63348f2da1368006d51a89c9b76a82281d",
+      "folders": 29,
+      "maxDepth": 4,
+      "roots": [
+        "MAIN",
+        "GAMEPLAY",
+        "OBJECTIVES",
+        "CINEMATIC"
+      ],
+      "examples": [
+        "MAIN/Global Variables",
+        "MAIN/Initialization",
+        "MAIN/Debug",
+        "GAMEPLAY/Starting Sequence - Stage 01",
+        "GAMEPLAY/Starting Sequence - Stage 01/Variables"
+      ],
+      "categoryColorFields": 0
+    },
+    {
+      "id": "pshakuras01",
+      "sha256": "eb9059a0ad91d9c022e0149b00ae2171428112ee8265f3b3bbf0cd843c135acf",
+      "folders": 24,
+      "maxDepth": 2,
+      "roots": [
+        "MAIN",
+        "GAMEPLAY",
+        "OBJECTIVES",
+        "CINEMATIC"
+      ],
+      "examples": [
+        "MAIN/Global Variables",
+        "MAIN/Initialization",
+        "MAIN/Utility",
+        "GAMEPLAY/Starting Sequence",
+        "GAMEPLAY/Teaching Moments"
+      ],
+      "categoryColorFields": 0
+    }
+  ]
+}

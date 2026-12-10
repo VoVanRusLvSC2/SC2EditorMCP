@@ -1,0 +1,364 @@
+{
+  "archive": {
+    "file": "NightfallEvacuation.SC2Map",
+    "sha256": "593ea76ccafb20b44c61571824b42183562c6dc14a065e37fba3ca34f9c338a2"
+  },
+  "stats": {
+    "physical": 6471,
+    "nonblank": 6132,
+    "code": 5797,
+    "distinctTrimmedCode": 2199,
+    "ruleConditionsActionsAndFunctionBodyLines": 1822,
+    "triggers": 156,
+    "helpers": 21,
+    "chapters": [
+      {
+        "chapter": "INTAKE",
+        "rules": 9
+      },
+      {
+        "chapter": "TRIAGE",
+        "rules": 9
+      },
+      {
+        "chapter": "EVACUATION",
+        "rules": 10
+      },
+      {
+        "chapter": "SLUICE",
+        "rules": 11
+      },
+      {
+        "chapter": "SPILLWAY",
+        "rules": 9
+      },
+      {
+        "chapter": "BRIDGE WEST",
+        "rules": 11
+      },
+      {
+        "chapter": "BALANCE CORE",
+        "rules": 11
+      },
+      {
+        "chapter": "BRIDGE EAST",
+        "rules": 10
+      },
+      {
+        "chapter": "POWER YARD",
+        "rules": 10
+      },
+      {
+        "chapter": "CONDUIT",
+        "rules": 12
+      },
+      {
+        "chapter": "GOVERNOR",
+        "rules": 12
+      },
+      {
+        "chapter": "DISPATCH",
+        "rules": 16
+      }
+    ]
+  },
+  "objectReferences": 284,
+  "guiFolders": [
+    {
+      "path": "MAIN",
+      "id": "0CEBDEFA"
+    },
+    {
+      "path": "MAIN/Initialization",
+      "id": "6792355B"
+    },
+    {
+      "path": "MAIN/Mission Flow",
+      "id": "EC515385"
+    },
+    {
+      "path": "MAIN/Global Variables",
+      "id": "8EAB316C"
+    },
+    {
+      "path": "MAIN/Global Variables/Mission State",
+      "id": "3B91CCB9"
+    },
+    {
+      "path": "MAIN/Global Variables/Resources and Repairs",
+      "id": "EE88EECB"
+    },
+    {
+      "path": "MAIN/Global Variables/Convoy",
+      "id": "D83027B6"
+    },
+    {
+      "path": "MAIN/Global Variables/Encounters",
+      "id": "1D8222D9"
+    },
+    {
+      "path": "MAIN/One-time Events",
+      "id": "2570FED0"
+    },
+    {
+      "path": "MAIN/One-time Events/Global",
+      "id": "B57889CA"
+    },
+    {
+      "path": "MAIN/One-time Events/West Bank",
+      "id": "B99DB11A"
+    },
+    {
+      "path": "MAIN/One-time Events/Bridge Crossing",
+      "id": "72FCF2DC"
+    },
+    {
+      "path": "MAIN/One-time Events/East Bank",
+      "id": "ECFEC68E"
+    },
+    {
+      "path": "GAMEPLAY",
+      "id": "B8652C5B"
+    },
+    {
+      "path": "GAMEPLAY/Global Systems",
+      "id": "104E0A29"
+    },
+    {
+      "path": "GAMEPLAY/Global Systems/Resources and Repair",
+      "id": "C0C2EB9C"
+    },
+    {
+      "path": "GAMEPLAY/Global Systems/Convoy",
+      "id": "EF9F64BF"
+    },
+    {
+      "path": "GAMEPLAY/West Bank",
+      "id": "A923C01B"
+    },
+    {
+      "path": "GAMEPLAY/West Bank/Intake and Triage",
+      "id": "A7885FAE"
+    },
+    {
+      "path": "GAMEPLAY/West Bank/Basin Convoy",
+      "id": "A84A2D58"
+    },
+    {
+      "path": "GAMEPLAY/West Bank/Sluice Controls",
+      "id": "2EC88897"
+    },
+    {
+      "path": "GAMEPLAY/Bridge Crossing",
+      "id": "B8CBF75D"
+    },
+    {
+      "path": "GAMEPLAY/Bridge Crossing/Spillway Approach",
+      "id": "054305B6"
+    },
+    {
+      "path": "GAMEPLAY/Bridge Crossing/Bridge Demolition",
+      "id": "56F4F70A"
+    },
+    {
+      "path": "GAMEPLAY/Bridge Crossing/Balancing Core",
+      "id": "1B8D71F9"
+    },
+    {
+      "path": "GAMEPLAY/Bridge Crossing/East Bridge Rescue",
+      "id": "FCE9745C"
+    },
+    {
+      "path": "GAMEPLAY/East Bank",
+      "id": "D5C62FF4"
+    },
+    {
+      "path": "GAMEPLAY/East Bank/Power Yard",
+      "id": "FFC08D24"
+    },
+    {
+      "path": "GAMEPLAY/East Bank/Conduit Defense",
+      "id": "0C2923B6"
+    },
+    {
+      "path": "GAMEPLAY/East Bank/Governor Release",
+      "id": "DF1C6B14"
+    },
+    {
+      "path": "GAMEPLAY/East Bank/Dispatch Defense",
+      "id": "C6F5E9BA"
+    },
+    {
+      "path": "OBJECTIVE",
+      "id": "7C4468B0"
+    },
+    {
+      "path": "OBJECTIVE/Primary Objectives",
+      "id": "20F4F527"
+    },
+    {
+      "path": "OBJECTIVE/Primary Objectives/West Bank",
+      "id": "2B9C8A6E"
+    },
+    {
+      "path": "OBJECTIVE/Primary Objectives/Bridge Crossing",
+      "id": "C2C45850"
+    },
+    {
+      "path": "OBJECTIVE/Primary Objectives/East Bank",
+      "id": "141B0A7B"
+    },
+    {
+      "path": "OBJECTIVE/Bonus Objectives",
+      "id": "DD64E649"
+    },
+    {
+      "path": "OBJECTIVE/Bonus Objectives/Rescue and Boarding",
+      "id": "9606D50C"
+    },
+    {
+      "path": "OBJECTIVE/Bonus Objectives/Optional Rewards",
+      "id": "7524AE20"
+    },
+    {
+      "path": "OBJECTIVE/Outcome",
+      "id": "86A8BD5A"
+    },
+    {
+      "path": "CINEMATIC",
+      "id": "F0F70030"
+    },
+    {
+      "path": "CINEMATIC/Briefings",
+      "id": "15474B8A"
+    },
+    {
+      "path": "CINEMATIC/Radio",
+      "id": "F4D3E599"
+    },
+    {
+      "path": "CINEMATIC/Radio/Global",
+      "id": "54FC2BC8"
+    },
+    {
+      "path": "CINEMATIC/Radio/West Bank",
+      "id": "8AA2D81D"
+    },
+    {
+      "path": "CINEMATIC/Radio/Bridge Crossing",
+      "id": "11981E04"
+    },
+    {
+      "path": "CINEMATIC/Radio/East Bank",
+      "id": "ECE5F40D"
+    },
+    {
+      "path": "FUNCTIONS",
+      "id": "AD4C90D7"
+    },
+    {
+      "path": "FUNCTIONS/Mission Flow",
+      "id": "41EB169D"
+    },
+    {
+      "path": "FUNCTIONS/Encounter and Orders",
+      "id": "8B8437B4"
+    },
+    {
+      "path": "FUNCTIONS/Convoy",
+      "id": "A513B8F5"
+    },
+    {
+      "path": "FUNCTIONS/Resources",
+      "id": "D10D09BE"
+    },
+    {
+      "path": "FUNCTIONS/Camera and Radio",
+      "id": "B3260687"
+    }
+  ],
+  "folderLabels": [
+    {
+      "section": "MAIN",
+      "name": "Mission Setup",
+      "id": "B76F00A9",
+      "rgb": [
+        24,
+        91,
+        169
+      ]
+    },
+    {
+      "section": "GAMEPLAY",
+      "name": "Stage Mechanics",
+      "id": "FFB91B18",
+      "rgb": [
+        22,
+        120,
+        77
+      ]
+    },
+    {
+      "section": "OBJECTIVE",
+      "name": "Mission Objectives",
+      "id": "5B0CA263",
+      "rgb": [
+        170,
+        75,
+        0
+      ]
+    },
+    {
+      "section": "CINEMATIC",
+      "name": "Camera and Story",
+      "id": "7D320530",
+      "rgb": [
+        118,
+        60,
+        147
+      ]
+    },
+    {
+      "section": "FUNCTIONS",
+      "name": "Reusable Functions",
+      "id": "78D465B7",
+      "rgb": [
+        170,
+        36,
+        71
+      ]
+    }
+  ],
+  "timingMs": {
+    "prepare": 1584,
+    "connect": 5309,
+    "recovery": 34270,
+    "organize": 1508,
+    "verify": 564,
+    "total": 41714
+  },
+  "guiValidation": {
+    "valid": true,
+    "issues": [],
+    "nativeProfile": {
+      "status": "no_known_issues",
+      "compiler": "NOT_EXECUTED",
+      "issueCount": 0,
+      "issues": [],
+      "truncated": false,
+      "loweredZeroBounds": {
+        "total": 0,
+        "items": [],
+        "truncated": false
+      },
+      "scope": "Bounded static signatures from retained original-generator failures; no native compilation or universal GUI-validity claim"
+    },
+    "scope": "XML and local typed graph (not a compiler)",
+    "externalLibraries": [
+      "Ntve"
+    ],
+    "compiler": "NOT_EXECUTED"
+  },
+  "recoveryVersion": "3.2.5",
+  "recoveryRevision": "b604e69e9ba9a4f5c490f65ef65788783b891ffb"
+}

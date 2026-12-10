@@ -1,0 +1,477 @@
+{
+  "beforeArchiveSha256": "a11966a9d4ce700b2b77f4a850ffc842c087e1bafb62a0bcbfbf6977215d0c09",
+  "afterArchiveSha256": "593ea76ccafb20b44c61571824b42183562c6dc14a065e37fba3ca34f9c338a2",
+  "galaxySha256": "82baf60fbe26cee0aa982b11a36783b0797539394a02618a456167f114c747d0",
+  "changedComponents": [
+    "Triggers",
+    "deDE.SC2Data/LocalizedData/TriggerStrings.txt",
+    "enGB.SC2Data/LocalizedData/TriggerStrings.txt",
+    "enUS.SC2Data/LocalizedData/TriggerStrings.txt",
+    "esES.SC2Data/LocalizedData/TriggerStrings.txt",
+    "esMX.SC2Data/LocalizedData/TriggerStrings.txt",
+    "frFR.SC2Data/LocalizedData/TriggerStrings.txt",
+    "itIT.SC2Data/LocalizedData/TriggerStrings.txt",
+    "koKR.SC2Data/LocalizedData/TriggerStrings.txt",
+    "plPL.SC2Data/LocalizedData/TriggerStrings.txt",
+    "ptBR.SC2Data/LocalizedData/TriggerStrings.txt",
+    "ruRU.SC2Data/LocalizedData/TriggerStrings.txt",
+    "zhCN.SC2Data/LocalizedData/TriggerStrings.txt",
+    "zhTW.SC2Data/LocalizedData/TriggerStrings.txt"
+  ],
+  "unchangedComponents": 36,
+  "unchangedNonCategoryDefs": 8171,
+  "newRootLabelDefinitions": 5,
+  "rootLabels": [
+    {
+      "section": "MAIN",
+      "name": "Mission Setup",
+      "id": "B76F00A9",
+      "rgb": [
+        24,
+        91,
+        169
+      ]
+    },
+    {
+      "section": "GAMEPLAY",
+      "name": "Stage Mechanics",
+      "id": "FFB91B18",
+      "rgb": [
+        22,
+        120,
+        77
+      ]
+    },
+    {
+      "section": "OBJECTIVE",
+      "name": "Mission Objectives",
+      "id": "5B0CA263",
+      "rgb": [
+        170,
+        75,
+        0
+      ]
+    },
+    {
+      "section": "CINEMATIC",
+      "name": "Camera and Story",
+      "id": "7D320530",
+      "rgb": [
+        118,
+        60,
+        147
+      ]
+    },
+    {
+      "section": "FUNCTIONS",
+      "name": "Reusable Functions",
+      "id": "78D465B7",
+      "rgb": [
+        170,
+        36,
+        71
+      ]
+    }
+  ],
+  "folderCount": 53,
+  "maxDepth": 3,
+  "placedElements": 350,
+  "categories": [
+    {
+      "path": [
+        "MAIN"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "MAIN",
+        "Initialization"
+      ],
+      "items": 1
+    },
+    {
+      "path": [
+        "MAIN",
+        "Mission Flow"
+      ],
+      "items": 13
+    },
+    {
+      "path": [
+        "MAIN",
+        "Global Variables"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "MAIN",
+        "Global Variables",
+        "Mission State"
+      ],
+      "items": 20
+    },
+    {
+      "path": [
+        "MAIN",
+        "Global Variables",
+        "Resources and Repairs"
+      ],
+      "items": 8
+    },
+    {
+      "path": [
+        "MAIN",
+        "Global Variables",
+        "Convoy"
+      ],
+      "items": 10
+    },
+    {
+      "path": [
+        "MAIN",
+        "Global Variables",
+        "Encounters"
+      ],
+      "items": 15
+    },
+    {
+      "path": [
+        "MAIN",
+        "One-time Events"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "MAIN",
+        "One-time Events",
+        "Global"
+      ],
+      "items": 6
+    },
+    {
+      "path": [
+        "MAIN",
+        "One-time Events",
+        "West Bank"
+      ],
+      "items": 36
+    },
+    {
+      "path": [
+        "MAIN",
+        "One-time Events",
+        "Bridge Crossing"
+      ],
+      "items": 35
+    },
+    {
+      "path": [
+        "MAIN",
+        "One-time Events",
+        "East Bank"
+      ],
+      "items": 43
+    },
+    {
+      "path": [
+        "GAMEPLAY"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "Global Systems"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "Global Systems",
+        "Resources and Repair"
+      ],
+      "items": 5
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "Global Systems",
+        "Convoy"
+      ],
+      "items": 1
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "West Bank"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "West Bank",
+        "Intake and Triage"
+      ],
+      "items": 6
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "West Bank",
+        "Basin Convoy"
+      ],
+      "items": 4
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "West Bank",
+        "Sluice Controls"
+      ],
+      "items": 6
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "Bridge Crossing"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "Bridge Crossing",
+        "Spillway Approach"
+      ],
+      "items": 3
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "Bridge Crossing",
+        "Bridge Demolition"
+      ],
+      "items": 7
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "Bridge Crossing",
+        "Balancing Core"
+      ],
+      "items": 8
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "Bridge Crossing",
+        "East Bridge Rescue"
+      ],
+      "items": 5
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "East Bank"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "East Bank",
+        "Power Yard"
+      ],
+      "items": 5
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "East Bank",
+        "Conduit Defense"
+      ],
+      "items": 8
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "East Bank",
+        "Governor Release"
+      ],
+      "items": 5
+    },
+    {
+      "path": [
+        "GAMEPLAY",
+        "East Bank",
+        "Dispatch Defense"
+      ],
+      "items": 11
+    },
+    {
+      "path": [
+        "OBJECTIVE"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "OBJECTIVE",
+        "Primary Objectives"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "OBJECTIVE",
+        "Primary Objectives",
+        "West Bank"
+      ],
+      "items": 8
+    },
+    {
+      "path": [
+        "OBJECTIVE",
+        "Primary Objectives",
+        "Bridge Crossing"
+      ],
+      "items": 6
+    },
+    {
+      "path": [
+        "OBJECTIVE",
+        "Primary Objectives",
+        "East Bank"
+      ],
+      "items": 8
+    },
+    {
+      "path": [
+        "OBJECTIVE",
+        "Bonus Objectives"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "OBJECTIVE",
+        "Bonus Objectives",
+        "Rescue and Boarding"
+      ],
+      "items": 5
+    },
+    {
+      "path": [
+        "OBJECTIVE",
+        "Bonus Objectives",
+        "Optional Rewards"
+      ],
+      "items": 5
+    },
+    {
+      "path": [
+        "OBJECTIVE",
+        "Outcome"
+      ],
+      "items": 2
+    },
+    {
+      "path": [
+        "CINEMATIC"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "CINEMATIC",
+        "Briefings"
+      ],
+      "items": 12
+    },
+    {
+      "path": [
+        "CINEMATIC",
+        "Radio"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "CINEMATIC",
+        "Radio",
+        "Global"
+      ],
+      "items": 3
+    },
+    {
+      "path": [
+        "CINEMATIC",
+        "Radio",
+        "West Bank"
+      ],
+      "items": 8
+    },
+    {
+      "path": [
+        "CINEMATIC",
+        "Radio",
+        "Bridge Crossing"
+      ],
+      "items": 5
+    },
+    {
+      "path": [
+        "CINEMATIC",
+        "Radio",
+        "East Bank"
+      ],
+      "items": 6
+    },
+    {
+      "path": [
+        "FUNCTIONS"
+      ],
+      "items": 0
+    },
+    {
+      "path": [
+        "FUNCTIONS",
+        "Mission Flow"
+      ],
+      "items": 4
+    },
+    {
+      "path": [
+        "FUNCTIONS",
+        "Encounter and Orders"
+      ],
+      "items": 5
+    },
+    {
+      "path": [
+        "FUNCTIONS",
+        "Convoy"
+      ],
+      "items": 5
+    },
+    {
+      "path": [
+        "FUNCTIONS",
+        "Resources"
+      ],
+      "items": 4
+    },
+    {
+      "path": [
+        "FUNCTIONS",
+        "Camera and Radio"
+      ],
+      "items": 3
+    }
+  ]
+}

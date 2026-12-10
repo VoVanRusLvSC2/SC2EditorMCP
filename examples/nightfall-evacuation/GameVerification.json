@@ -1,0 +1,870 @@
+{
+  "outcome": "passed",
+  "sourceSha256": "a11966a9d4ce700b2b77f4a850ffc842c087e1bafb62a0bcbfbf6977215d0c09",
+  "evidenceValidForCurrentInputs": true,
+  "scope": "In-game intake interception with Ion Lance, clinic choice, and appearance of three crew members at the basin.",
+  "measuredWallSeconds": 39.615,
+  "nativeGameBuild": {
+    "observed": "5.0.17.98745"
+  },
+  "nativeChecks": [
+    {
+      "id": "storage:0",
+      "status": "passed"
+    },
+    {
+      "id": "archive",
+      "status": "passed"
+    },
+    {
+      "id": "map.terrain_load",
+      "status": "passed"
+    },
+    {
+      "id": "game.launch",
+      "status": "passed"
+    },
+    {
+      "id": "game.build",
+      "status": "passed"
+    },
+    {
+      "id": "game.ready",
+      "status": "passed"
+    },
+    {
+      "id": "scenario:intakeClinicBasin",
+      "status": "passed"
+    },
+    {
+      "id": "game.diagnostics",
+      "status": "inconclusive",
+      "reason": "No unexpected errors observed in available sources; diagnostic coverage is partial"
+    },
+    {
+      "id": "game.cleanup",
+      "status": "passed"
+    },
+    {
+      "id": "artifact.unchanged",
+      "status": "passed"
+    },
+    {
+      "id": "source.unchanged",
+      "status": "passed"
+    }
+  ],
+  "nativeSteps": [
+    {
+      "id": "relay",
+      "method": "game.units.find",
+      "status": "ok",
+      "gameTime": 3.125
+    },
+    {
+      "id": "inspectRelay",
+      "method": "game.units.inspect",
+      "status": "ok",
+      "gameTime": 3.25
+    },
+    {
+      "id": "startFrame",
+      "method": "game.capture",
+      "status": "ok",
+      "gameTime": 3.375,
+      "sha256": "eea1dd911e558bbce1277fd8c60dd1fe46ca429412a13f510e3764f0cb44ad9c"
+    },
+    {
+      "id": "beforeIntake",
+      "method": "game.events",
+      "status": "ok",
+      "gameTime": 3.5
+    },
+    {
+      "id": "moveIntake",
+      "method": "game.order",
+      "status": "ok",
+      "gameTime": 3.625
+    },
+    {
+      "id": "spotterArrived",
+      "method": "game.wait",
+      "status": "ok",
+      "gameTime": 7.125,
+      "matched": {
+        "sequence": 2,
+        "gameTime": 7,
+        "kind": "unit_created",
+        "unit": "d34934dc5f8c22a73b9758d4ee85b8d9:u:2",
+        "unitType": "Overlord",
+        "unitMetadataCurrent": true,
+        "owner": 15,
+        "position": {
+          "x": 43,
+          "y": 36
+        },
+        "unitMetadataGameTime": 7,
+        "source": "galaxy"
+      }
+    },
+    {
+      "id": "inRange",
+      "method": "game.wait",
+      "status": "ok",
+      "gameTime": 7.375,
+      "matched": {
+        "id": "d34934dc5f8c22a73b9758d4ee85b8d9:u:1",
+        "tag": 1,
+        "valid": true,
+        "alive": true,
+        "type": "RelayImmortal",
+        "owner": 1,
+        "position": {
+          "x": 36.3181,
+          "y": 33.521
+        },
+        "z": 0,
+        "life": 230,
+        "shields": 100,
+        "energy": 0,
+        "level": 0,
+        "invulnerable": false,
+        "order": {
+          "ability": "move",
+          "command": 0,
+          "targetType": 1,
+          "targetUnit": null,
+          "targetPoint": {
+            "x": 37,
+            "y": 34
+          }
+        },
+        "orderCount": 1,
+        "orders": [
+          {
+            "ability": "move",
+            "command": 0,
+            "targetType": 1,
+            "targetUnit": null,
+            "targetPoint": {
+              "x": 37,
+              "y": 34
+            }
+          }
+        ],
+        "ordersTruncated": false,
+        "behaviors": [
+          {
+            "id": "HardenedShield",
+            "count": 1,
+            "enabled": true
+          }
+        ],
+        "abilities": [
+          {
+            "id": "stop",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "move",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "attack",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "Warpable",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "IonLance",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "ok",
+              "schema": "direct_cost",
+              "catalogPath": "Cost[0]",
+              "cooldownLink": "IonLance",
+              "cooldownLocation": "Unit",
+              "cooldownLocationSupported": true,
+              "cooldownRemaining": 0,
+              "cooldownDuration": "5",
+              "chargeLink": "Abil/IonLance",
+              "chargeLocation": "Abil",
+              "chargeLocationSupported": true,
+              "chargesUsed": 0,
+              "catalogVitals": {
+                "life": "0",
+                "shields": "0",
+                "energy": "0"
+              },
+              "catalogResources": {
+                "minerals": "0",
+                "vespene": "0"
+              },
+              "chargesMax": 0,
+              "chargesPerUse": 0,
+              "chargesLeft": 0,
+              "chargeRegenRemaining": 0
+            }
+          }
+        ],
+        "name": "Immortal"
+      }
+    },
+    {
+      "id": "stationary",
+      "method": "game.wait",
+      "status": "ok",
+      "gameTime": 7.875,
+      "matched": {
+        "id": "d34934dc5f8c22a73b9758d4ee85b8d9:u:1",
+        "tag": 1,
+        "valid": true,
+        "alive": true,
+        "type": "RelayImmortal",
+        "owner": 1,
+        "position": {
+          "x": 37,
+          "y": 34
+        },
+        "z": 0,
+        "life": 230,
+        "shields": 100,
+        "energy": 0,
+        "level": 0,
+        "invulnerable": false,
+        "order": null,
+        "orderCount": 0,
+        "orders": [],
+        "ordersTruncated": false,
+        "behaviors": [
+          {
+            "id": "HardenedShield",
+            "count": 1,
+            "enabled": true
+          }
+        ],
+        "abilities": [
+          {
+            "id": "stop",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "move",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "attack",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "Warpable",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "IonLance",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "ok",
+              "schema": "direct_cost",
+              "catalogPath": "Cost[0]",
+              "cooldownLink": "IonLance",
+              "cooldownLocation": "Unit",
+              "cooldownLocationSupported": true,
+              "cooldownRemaining": 0,
+              "cooldownDuration": "5",
+              "chargeLink": "Abil/IonLance",
+              "chargeLocation": "Abil",
+              "chargeLocationSupported": true,
+              "chargesUsed": 0,
+              "catalogVitals": {
+                "life": "0",
+                "shields": "0",
+                "energy": "0"
+              },
+              "catalogResources": {
+                "minerals": "0",
+                "vespene": "0"
+              },
+              "chargesMax": 0,
+              "chargesPerUse": 0,
+              "chargesLeft": 0,
+              "chargeRegenRemaining": 0
+            }
+          }
+        ],
+        "name": "Immortal"
+      }
+    },
+    {
+      "id": "findSpotter",
+      "method": "game.units.find",
+      "status": "ok",
+      "gameTime": 8
+    },
+    {
+      "id": "beforePulse",
+      "method": "game.events",
+      "status": "ok",
+      "gameTime": 8.125
+    },
+    {
+      "id": "pulse",
+      "method": "game.order",
+      "status": "ok",
+      "gameTime": 8.25
+    },
+    {
+      "id": "spotterLost",
+      "method": "game.wait",
+      "status": "ok",
+      "gameTime": 8.375,
+      "matched": {
+        "sequence": 11,
+        "gameTime": 8.25,
+        "kind": "unit_died",
+        "unit": "d34934dc5f8c22a73b9758d4ee85b8d9:u:2",
+        "unitType": "Overlord",
+        "unitMetadataCurrent": true,
+        "owner": 15,
+        "position": {
+          "x": 43,
+          "y": 36
+        },
+        "unitMetadataGameTime": 8.25,
+        "source": "galaxy"
+      }
+    },
+    {
+      "id": "stalkerArrived",
+      "method": "game.wait",
+      "status": "ok",
+      "gameTime": 9.125,
+      "matched": {
+        "sequence": 14,
+        "gameTime": 9,
+        "kind": "unit_created",
+        "unit": "d34934dc5f8c22a73b9758d4ee85b8d9:u:3",
+        "unitType": "Stalker",
+        "unitMetadataCurrent": true,
+        "owner": 1,
+        "position": {
+          "x": 34,
+          "y": 34
+        },
+        "unitMetadataGameTime": 9,
+        "source": "galaxy"
+      }
+    },
+    {
+      "id": "moveTriage",
+      "method": "game.order",
+      "status": "ok",
+      "gameTime": 9.25
+    },
+    {
+      "id": "atDesk",
+      "method": "game.wait",
+      "status": "ok",
+      "gameTime": 12.25,
+      "matched": {
+        "id": "d34934dc5f8c22a73b9758d4ee85b8d9:u:1",
+        "tag": 1,
+        "valid": true,
+        "alive": true,
+        "type": "RelayImmortal",
+        "owner": 1,
+        "position": {
+          "x": 33.26,
+          "y": 39.6113
+        },
+        "z": 0,
+        "life": 230,
+        "shields": 100,
+        "energy": 0,
+        "level": 0,
+        "invulnerable": false,
+        "order": {
+          "ability": "move",
+          "command": 0,
+          "targetType": 1,
+          "targetUnit": null,
+          "targetPoint": {
+            "x": 33,
+            "y": 40
+          }
+        },
+        "orderCount": 1,
+        "orders": [
+          {
+            "ability": "move",
+            "command": 0,
+            "targetType": 1,
+            "targetUnit": null,
+            "targetPoint": {
+              "x": 33,
+              "y": 40
+            }
+          }
+        ],
+        "ordersTruncated": false,
+        "behaviors": [
+          {
+            "id": "HardenedShield",
+            "count": 1,
+            "enabled": true
+          }
+        ],
+        "abilities": [
+          {
+            "id": "stop",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "move",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "attack",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "Warpable",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "IonLance",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": true,
+            "cost": {
+              "status": "ok",
+              "schema": "direct_cost",
+              "catalogPath": "Cost[0]",
+              "cooldownLink": "IonLance",
+              "cooldownLocation": "Unit",
+              "cooldownLocationSupported": true,
+              "cooldownRemaining": 1,
+              "cooldownDuration": "5",
+              "chargeLink": "Abil/IonLance",
+              "chargeLocation": "Abil",
+              "chargeLocationSupported": true,
+              "chargesUsed": 0,
+              "catalogVitals": {
+                "life": "0",
+                "shields": "0",
+                "energy": "0"
+              },
+              "catalogResources": {
+                "minerals": "0",
+                "vespene": "0"
+              },
+              "chargesMax": 0,
+              "chargesPerUse": 0,
+              "chargesLeft": 0,
+              "chargeRegenRemaining": 0
+            }
+          }
+        ],
+        "name": "Immortal"
+      }
+    },
+    {
+      "id": "moveClinic",
+      "method": "game.order",
+      "status": "ok",
+      "gameTime": 12.375
+    },
+    {
+      "id": "atClinicPad",
+      "method": "game.wait",
+      "status": "ok",
+      "gameTime": 13.5,
+      "matched": {
+        "id": "d34934dc5f8c22a73b9758d4ee85b8d9:u:1",
+        "tag": 1,
+        "valid": true,
+        "alive": true,
+        "type": "RelayImmortal",
+        "owner": 1,
+        "position": {
+          "x": 30.7351,
+          "y": 40.7249
+        },
+        "z": 0,
+        "life": 230,
+        "shields": 100,
+        "energy": 0,
+        "level": 0,
+        "invulnerable": false,
+        "order": {
+          "ability": "move",
+          "command": 0,
+          "targetType": 1,
+          "targetUnit": null,
+          "targetPoint": {
+            "x": 30,
+            "y": 41
+          }
+        },
+        "orderCount": 1,
+        "orders": [
+          {
+            "ability": "move",
+            "command": 0,
+            "targetType": 1,
+            "targetUnit": null,
+            "targetPoint": {
+              "x": 30,
+              "y": 41
+            }
+          }
+        ],
+        "ordersTruncated": false,
+        "behaviors": [
+          {
+            "id": "HardenedShield",
+            "count": 1,
+            "enabled": true
+          }
+        ],
+        "abilities": [
+          {
+            "id": "stop",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "move",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "attack",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "Warpable",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "IonLance",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "ok",
+              "schema": "direct_cost",
+              "catalogPath": "Cost[0]",
+              "cooldownLink": "IonLance",
+              "cooldownLocation": "Unit",
+              "cooldownLocationSupported": true,
+              "cooldownRemaining": 0,
+              "cooldownDuration": "5",
+              "chargeLink": "Abil/IonLance",
+              "chargeLocation": "Abil",
+              "chargeLocationSupported": true,
+              "chargesUsed": 0,
+              "catalogVitals": {
+                "life": "0",
+                "shields": "0",
+                "energy": "0"
+              },
+              "catalogResources": {
+                "minerals": "0",
+                "vespene": "0"
+              },
+              "chargesMax": 0,
+              "chargesPerUse": 0,
+              "chargesLeft": 0,
+              "chargeRegenRemaining": 0
+            }
+          }
+        ],
+        "name": "Immortal"
+      }
+    },
+    {
+      "id": "clinicFrame",
+      "method": "game.capture",
+      "status": "ok",
+      "gameTime": 13.625,
+      "sha256": "c92350851356e518d5f3f55b26bba9529462611d7503a9a3dd7073d8bf9c9434"
+    },
+    {
+      "id": "returnDesk",
+      "method": "game.order",
+      "status": "ok",
+      "gameTime": 13.75
+    },
+    {
+      "id": "atReturnDesk",
+      "method": "game.wait",
+      "status": "ok",
+      "gameTime": 14.875,
+      "matched": {
+        "id": "d34934dc5f8c22a73b9758d4ee85b8d9:u:1",
+        "tag": 1,
+        "valid": true,
+        "alive": true,
+        "type": "RelayImmortal",
+        "owner": 1,
+        "position": {
+          "x": 32.6108,
+          "y": 40.1299
+        },
+        "z": 0,
+        "life": 230,
+        "shields": 100,
+        "energy": 0,
+        "level": 0,
+        "invulnerable": false,
+        "order": {
+          "ability": "move",
+          "command": 0,
+          "targetType": 1,
+          "targetUnit": null,
+          "targetPoint": {
+            "x": 33,
+            "y": 40
+          }
+        },
+        "orderCount": 1,
+        "orders": [
+          {
+            "ability": "move",
+            "command": 0,
+            "targetType": 1,
+            "targetUnit": null,
+            "targetPoint": {
+              "x": 33,
+              "y": 40
+            }
+          }
+        ],
+        "ordersTruncated": false,
+        "behaviors": [
+          {
+            "id": "HardenedShield",
+            "count": 1,
+            "enabled": true
+          }
+        ],
+        "abilities": [
+          {
+            "id": "stop",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "move",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "attack",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "Warpable",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "unsupported",
+              "reason": "cost_path_unavailable_for_command"
+            }
+          },
+          {
+            "id": "IonLance",
+            "enabled": true,
+            "level": 0,
+            "cooldownActive": false,
+            "cost": {
+              "status": "ok",
+              "schema": "direct_cost",
+              "catalogPath": "Cost[0]",
+              "cooldownLink": "IonLance",
+              "cooldownLocation": "Unit",
+              "cooldownLocationSupported": true,
+              "cooldownRemaining": 0,
+              "cooldownDuration": "5",
+              "chargeLink": "Abil/IonLance",
+              "chargeLocation": "Abil",
+              "chargeLocationSupported": true,
+              "chargesUsed": 0,
+              "catalogVitals": {
+                "life": "0",
+                "shields": "0",
+                "energy": "0"
+              },
+              "catalogResources": {
+                "minerals": "0",
+                "vespene": "0"
+              },
+              "chargesMax": 0,
+              "chargesPerUse": 0,
+              "chargesLeft": 0,
+              "chargeRegenRemaining": 0
+            }
+          }
+        ],
+        "name": "Immortal"
+      }
+    },
+    {
+      "id": "beforeBasin",
+      "method": "game.events",
+      "status": "ok",
+      "gameTime": 15
+    },
+    {
+      "id": "moveBasin",
+      "method": "game.order",
+      "status": "ok",
+      "gameTime": 15.125
+    },
+    {
+      "id": "crewFound",
+      "method": "game.wait",
+      "status": "ok",
+      "gameTime": 17.125,
+      "matched": {
+        "sequence": 22,
+        "gameTime": 17,
+        "kind": "unit_created",
+        "unit": "d34934dc5f8c22a73b9758d4ee85b8d9:u:4",
+        "unitType": "SCV",
+        "unitMetadataCurrent": true,
+        "owner": 1,
+        "position": {
+          "x": 27,
+          "y": 46
+        },
+        "unitMetadataGameTime": 17,
+        "source": "galaxy"
+      }
+    },
+    {
+      "id": "threeWorkers",
+      "method": "game.units.find",
+      "status": "ok",
+      "gameTime": 17.25
+    }
+  ]
+}

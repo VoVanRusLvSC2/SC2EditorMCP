@@ -1,0 +1,53 @@
+MAIN
+  Initialization (1)
+  Mission Flow (13)
+  Global Variables
+    Mission State (20)
+    Resources and Repairs (8)
+    Convoy (10)
+    Encounters (15)
+  One-time Events
+    Global (6)
+    West Bank (36)
+    Bridge Crossing (35)
+    East Bank (43)
+GAMEPLAY
+  Global Systems
+    Resources and Repair (5)
+    Convoy (1)
+  West Bank
+    Intake and Triage (6)
+    Basin Convoy (4)
+    Sluice Controls (6)
+  Bridge Crossing
+    Spillway Approach (3)
+    Bridge Demolition (7)
+    Balancing Core (8)
+    East Bridge Rescue (5)
+  East Bank
+    Power Yard (5)
+    Conduit Defense (8)
+    Governor Release (5)
+    Dispatch Defense (11)
+OBJECTIVE
+  Primary Objectives
+    West Bank (8)
+    Bridge Crossing (6)
+    East Bank (8)
+  Bonus Objectives
+    Rescue and Boarding (5)
+    Optional Rewards (5)
+  Outcome (2)
+CINEMATIC
+  Briefings (12)
+  Radio
+    Global (3)
+    West Bank (8)
+    Bridge Crossing (5)
+    East Bank (6)
+FUNCTIONS
+  Mission Flow (4)
+  Encounter and Orders (5)
+  Convoy (5)
+  Resources (4)
+  Camera and Radio (3)
