@@ -7,6 +7,8 @@ import { WindowsMemoryDesktop, type MemoryDesktop, NativeMemoryTimeout } from ".
 import type { EditorWindow } from "./desktop.js";
 import { readDocumentState } from "./documentState.js";
 import { inspectArchive } from "../../archive/archiveAdapter.js";
+import { ComponentTransfer } from "./componentTransfer.js";
+import { CutsceneDocument } from "../cutscene/document.js";
 
 const timeMs = z.number().int().min(0).max(86_400_000);
 const speedPresets = { slower: 60, slow: 80, normal: 100, fast: 120, faster: 140 } as const;
@@ -45,6 +47,11 @@ const timelineTargetSchema = documentTargetSchema.extend({
   expectedScene: z.string().min(1).max(127),
   expectedTimelineFingerprint: z.string().regex(/^\d+$/),
   expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export const cutsceneExportSchema = timelineTargetSchema.extend({
+  expectedScene: timelineTargetSchema.shape.expectedScene.refine(name =>
+    !/[<>:"/\\|?*\x00-\x1f]|[.\s]$/u.test(name) &&
+    !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9\u00b9\u00b2\u00b3])(?:\s*\.|$)/iu.test(name)),
 });
 const cutsceneNodeLabels = {
   director: "Director",
@@ -161,9 +168,10 @@ type CutsceneCreate = z.infer<typeof cutsceneCreateSchema>;
 type CutsceneAnimationLayer = z.infer<typeof cutsceneAnimationLayerSchema>;
 type CutscenePropertyLayer = z.infer<typeof cutscenePropertyLayerSchema>;
 type CutsceneActorFlag = z.infer<typeof cutsceneActorFlagSchema>;
+type CutsceneExport = z.infer<typeof cutsceneExportSchema> & { exportScene: true };
 type CutsceneRequest = CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel |
   CutsceneAddSound | CutsceneRemoveNode | CutsceneModelAdjustment | CutsceneMoveNode | CutsceneAnimationLayer |
-  CutscenePropertyLayer | CutsceneActorFlag;
+  CutscenePropertyLayer | CutsceneActorFlag | CutsceneExport;
 
 function documentSceneActive(view: z.infer<typeof sceneView>, scene: string) {
   const root = view.timeline?.items[0];
@@ -264,6 +272,10 @@ export class LiveCutscenes {
 
   async preview(input: z.infer<typeof cutscenePreviewSchema>) {
     return this.run(cutscenePreviewSchema.parse(input));
+  }
+
+  async exportScene(input: z.infer<typeof cutsceneExportSchema>) {
+    return this.run({ ...cutsceneExportSchema.parse(input), exportScene: true });
   }
 
   async addNode(input: CutsceneAddNode) {
@@ -420,6 +432,26 @@ export class LiveCutscenes {
       if (!initial?.enabled) throw Error("LIVE_CUTSCENE_OPEN_OR_DIALOG_PENDING");
       const before = openingSnapshot ?? await snapshot(initial);
       const context = { ...receipt, windowId: initial.windowId };
+      if ("exportScene" in args) {
+        const timeline = before.timeline;
+        if (!timeline || timeline.fingerprint !== args.expectedTimelineFingerprint || timeline.total !== timeline.items.length)
+          throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
+        if (!documentSceneActive(before, args.expectedScene) || before.playing !== false)
+          throw Error("LIVE_CUTSCENE_EXPORT_ACTIVE_PAUSED_SCENE_REQUIRED");
+        const exported = await new ComponentTransfer(this.desktop, this.pause).cutscene(initial, args.expectedScene, timeline.fingerprint);
+        const active = await current();
+        if (!active?.enabled || active.windowId !== initial.windowId ||
+            !await currentDocumentMatches(this.desktop, owner, archive) || (await currentArchive(this.root, archive)).sha256 !== sha256)
+          throw Error("LIVE_CUTSCENE_EXPORT_CONTEXT_CHANGED");
+        const after = await snapshot(active);
+        if (!documentSceneActive(after, args.expectedScene) || after.timeline?.fingerprint !== timeline.fingerprint ||
+            after.playing !== false || after.timeMs !== before.timeMs)
+          throw Error("LIVE_CUTSCENE_EXPORT_CONTEXT_CHANGED");
+        const document = new CutsceneDocument(exported.source);
+        if (document.root().tag !== "CutsceneState" || document.diagnostics.some(item => item.severity === "error"))
+          throw Error("LIVE_CUTSCENE_EXPORT_SOURCE_INVALID");
+        return { ...context, ...exported, scene: after.scene, status: "exported" as const };
+      }
       if ("actor" in args) {
         const timeline = before.timeline;
         if (!timeline || timeline.fingerprint !== args.expectedTimelineFingerprint || timeline.total !== timeline.items.length)

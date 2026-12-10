@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { LiveCutscenes, cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutscenePropertyLayerSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
+import { LiveCutscenes, cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutscenePropertyLayerSchema, cutsceneCreateSchema, cutsceneExportSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
 import { NativeMemoryTimeout } from "../modules/editorLive/memoryDesktop.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
@@ -28,6 +28,15 @@ test("activating an exact document scene requires stage and preserves its displa
     archive: "Current.SC2Map", windowId: "42", action: "activate", scene: "001",
   });
   assert.throws(() => cutscenePreviewSchema.parse({ ...step.args, scene: undefined }));
+});
+
+test("scene export uses the active scene as its safe native basename", () => {
+  const command = 'live cutscene.export archive=Current.SC2Map windowId=42 expectedScene="Рубеж 01" ' +
+    'expectedTimelineFingerprint=18446744073709551615 expectedSha256=' + "a".repeat(64);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.equal(cutsceneExportSchema.parse(step.args).expectedScene, "Рубеж 01");
+  for (const reserved of ["../Scene", "CONIN$", "LPT1.alternative", "Name.", "Name "])
+    assert.throws(() => cutsceneExportSchema.parse({ ...step.args, expectedScene: reserved }));
 });
 
 test("direct cutscene node rename requires the read timeline and archive identity", () => {

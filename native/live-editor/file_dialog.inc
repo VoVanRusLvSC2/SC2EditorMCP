@@ -8,6 +8,7 @@ struct ComponentDialogState {
   std::wstring regionListFingerprint, renameTarget, layoutName;
   std::wstring conditionSelection, conditionSnapshot;
   std::wstring parameterFingerprint, parameterSelection;
+  std::wstring cutsceneScene, cutsceneTimeline;
   HWND parameterLaunch = nullptr;
   std::vector<std::wstring> importNames;
   std::vector<HANDLE> importSources;
@@ -183,6 +184,7 @@ static const ComponentCommand *ComponentCommandFor(const std::wstring &mode) {
   static const ComponentCommand commands[] = {
       {L"library.export", L"Triggers", L"Export Library...", false},
       {L"library.import", L"Triggers", L"Import Library...", false},
+      {L"cutscene.export", L"Cutscenes", L"Export Cutscene...", true},
       {L"trigger.action", L"Triggers", L"New Action", true},
       {L"trigger.event", L"Triggers", L"New Event", true},
       {L"trigger.condition", L"Triggers", L"New Condition", true},
@@ -576,6 +578,29 @@ static bool TriggerLibraryFileMode(const std::wstring &mode) {
   return mode == L"library.import" || mode == L"library.export";
 }
 
+static bool CutsceneExportContext(HWND root, const std::wstring &scene, const std::wstring &fingerprint) {
+  std::wstring active, camera;
+  long time = 0;
+  const auto timeline = Control(root, 44, L"SysTreeView32");
+  const auto files = Control(root, 33, L"SysTreeView32");
+  return timeline && IsWindowVisible(timeline) && !fingerprint.empty() &&
+         CutscenePreviewStatus(root, active, camera, time) && active == scene &&
+         SelectedCutsceneDocumentFile(files) == scene &&
+         ModuleTree(timeline, false, 0, true, 12000).hash == fingerprint;
+}
+
+static bool CutsceneExportName(const std::wstring &name) {
+  if (name.empty() || name.size() > 127 || iswspace(name.back()) || name.back() == L'.' ||
+      name.find_first_of(L"<>:\"/\\|?*") != name.npos ||
+      std::any_of(name.begin(), name.end(), [](wchar_t ch) { return ch < 32; })) return false;
+  auto stem = name.substr(0, name.find(L'.'));
+  stem.resize(stem.find_last_not_of(L' ') + 1);
+  std::transform(stem.begin(), stem.end(), stem.begin(), [](wchar_t ch) { return towupper(ch); });
+  if (stem == L"CON" || stem == L"PRN" || stem == L"AUX" || stem == L"NUL" || stem == L"CONIN$" || stem == L"CONOUT$") return false;
+  return stem.size() != 4 || (stem.compare(0, 3, L"COM") && stem.compare(0, 3, L"LPT")) ||
+         std::wstring(L"123456789\u00b9\u00b2\u00b3").find(stem.back()) == stem.npos;
+}
+
 static HWND ComponentDialogWindow() {
   if (!componentDialog.input)
     return nullptr;
@@ -596,6 +621,9 @@ static HWND ComponentDialogWindow() {
         const auto expected = componentDialog.mode == L"library.import" ? L"Open" : L"Save";
         if (!accept || Class(accept) != L"Button" || Clean(Text(accept)) != expected) continue;
       }
+      if (componentDialog.mode == L"cutscene.export" &&
+          (Text(h) != L"Save Scene As..." || GetWindow(h, GW_OWNER) != componentDialog.root ||
+           !Control(h, 1001, L"Edit") || Clean(Text(Control(h, IDOK, L"Button"))) != L"Save")) continue;
       if (componentDialog.mode == L"settings.options" &&
           (Text(h) != L"Map Properties" || !Control(h, 36, L"SysTreeView32")))
         continue;
@@ -1120,6 +1148,12 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     return;
   }
   if (b->operation == 51) {
+    const bool exportingScene = mode == L"cutscene.export";
+    if (exportingScene && (!currentEditor || !CutsceneExportName(b->value) ||
+        !CutsceneExportContext(root, b->value, b->expected) || CutscenePendingInput(root) ||
+        CutscenePlaybackRunning(root) != std::optional<bool>(false))) {
+      Fail(b, L"LIVE_CUTSCENE_EXPORT_CONTEXT_CHANGED"); return;
+    }
     if (renameLayout && !currentEditor) {
       Fail(b, L"LIVE_UI_RENAME_BUILD_UNSUPPORTED"); return;
     }
@@ -1321,13 +1355,23 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     }
     const bool needsPath = !SettingsDialogMode(mode) && !renameLayout;
     std::wstring path = !needsPath ? L"" :
-        ComponentLibraryPath(b->unit, mode.rfind(L"locale.", 0) == 0 ? L".txt" : L".SC2Lib");
+        ComponentLibraryPath(b->unit, exportingScene ? L"" : mode.rfind(L"locale.", 0) == 0 ? L".txt" : L".SC2Lib");
     if (path.empty() && needsPath) {
       Fail(b, L"LIVE_COMPONENT_OPERATION_UNSUPPORTED");
       return;
     }
+    if (exportingScene) {
+      const auto filename = std::wstring(b->value) + L".SC2Cutscene";
+      if (path.size() + 1 + filename.size() >= MAX_PATH) {
+        Fail(b, L"LIVE_CUTSCENE_EXPORT_PATH_TOO_LONG"); return;
+      }
+      if (!CreateDirectoryW(LiveFilePath(path).c_str(), nullptr)) {
+        Fail(b, L"LIVE_CUTSCENE_EXPORT_DIRECTORY_UNAVAILABLE"); return;
+      }
+      path += L"\\" + filename;
+    }
     DWORD attrs = path.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(LiveFilePath(path).c_str());
-    bool exporting = mode == L"library.export" || mode == L"locale.export",
+    bool exporting = exportingScene || mode == L"library.export" || mode == L"locale.export",
          importing = mode == L"library.import" || mode == L"locale.import";
     if ((exporting && attrs != INVALID_FILE_ATTRIBUTES) ||
         (importing && (attrs == INVALID_FILE_ATTRIBUTES ||
@@ -1370,11 +1414,13 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.token = b->token;
     componentDialog.mode = mode == L"trigger.declaration" ? L"trigger.choice" : mode;
     componentDialog.path = path;
+    componentDialog.cutsceneScene = exportingScene ? b->value : L"";
+    componentDialog.cutsceneTimeline = exportingScene ? b->expected : L"";
     componentDialog.chosenPath.clear();
     componentDialog.locale = mode == L"locale.import" ? b->value : L"";
     componentDialog.historyReplay = !wcscmp(b->value, L"history_replay");
     componentDialog.before = Roots();
-    if (currentEditor && (renameLayout || mode == L"import.files" || mode == L"trigger.real" || mode == L"trigger.choice" ||
+    if (currentEditor && (exportingScene || renameLayout || mode == L"import.files" || mode == L"trigger.real" || mode == L"trigger.choice" ||
                           TriggerLibraryFileMode(mode))) {
       auto& before = componentDialog.before;
       // The Editor can reuse a previously hidden window for a native chooser.
@@ -1405,11 +1451,11 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     // Native dialogs may enumerate their lists before becoming visible.
     componentDialog.expires = GetTickCount64() + (mode == L"import.files" ? 125000 : DataAddMode(mode) ||
         renameLayout || mode == L"settings.player" || mode == L"settings.region_shapes" || mode == L"settings.region_name" || mode == L"trigger.real" ||
-        literalBinding || presetBinding || textBinding || TriggerPickerMode(mode) || TriggerLibraryFileMode(mode) ? 30000 : 5000);
+        literalBinding || presetBinding || textBinding || exportingScene || TriggerPickerMode(mode) || TriggerLibraryFileMode(mode) ? 30000 : 5000);
     componentDialog.input =
         SetWindowsHookExW(WH_GETMESSAGE, ComponentInput, nullptr, GetCurrentThreadId());
     // The modal loop may filter timers addressed to its disabled parent.
-    componentDialog.timerOwner = componentDialog.exposeTriggerEndpoint || renameLayout || mode == L"settings.player" ? nullptr : root;
+    componentDialog.timerOwner = componentDialog.exposeTriggerEndpoint || exportingScene || renameLayout || mode == L"settings.player" ? nullptr : root;
     componentDialog.timer = SetTimer(componentDialog.timerOwner, 0, 50, ComponentInitial);
     if (!componentDialog.input || !componentDialog.timer) {
       ComponentFinish();
@@ -1476,12 +1522,13 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
                     PostMessageW(tree, WM_KEYUP, VK_RETURN, 0);
         }
       }
-    } else if (mode == L"settings.player" || renameLayout) {
+    } else if (exportingScene || mode == L"settings.player" || renameLayout) {
       const auto menu = GetMenu(root);
       SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
       const auto command = Command(root, menu, spec->command);
       const auto flags = command.id ? GetMenuState(command.menu, command.position, MF_BYPOSITION) : UINT(-1);
       invoked = command.id < 0xffff && flags != UINT(-1) && !(flags & (MF_DISABLED | MF_GRAYED)) &&
+                (!exportingScene || CutsceneExportContext(root, b->value, b->expected)) &&
                 PostMessageW(root, WM_COMMAND, command.id, 0);
     } else if (RegionSettingsMode(mode) || mode == L"settings.camera")
       invoked = TerrainPropertiesCommand(root, true);
@@ -2499,6 +2546,9 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     return;
   }
   if (b->operation == 53) {
+    if (mode == L"cutscene.export" && !CutsceneExportContext(root, componentDialog.cutsceneScene, componentDialog.cutsceneTimeline)) {
+      Fail(b, L"LIVE_CUTSCENE_EXPORT_CONTEXT_CHANGED"); return;
+    }
     if (mode == L"import.files" && Text(dialog) == L"Browse For Folder") {
       HWND folder = Control(dialog, 14148, L"Edit"), accept = GetDlgItem(dialog, IDOK);
       const auto attrs = GetFileAttributesW(LiveFilePath(componentDialog.path).c_str());
@@ -2552,7 +2602,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       Fail(b, L"LIVE_COMPONENT_FILENAME_UNSUPPORTED");
       return;
     }
-    if ((componentDialog.mode == L"library.export" || componentDialog.mode == L"locale.export") &&
+    if ((mode == L"cutscene.export" || mode == L"library.export" || mode == L"locale.export") &&
         GetFileAttributesW(LiveFilePath(componentDialog.path).c_str()) != INVALID_FILE_ATTRIBUTES) {
       Fail(b, L"LIVE_COMPONENT_EXPORT_ALREADY_EXISTS");
       return;

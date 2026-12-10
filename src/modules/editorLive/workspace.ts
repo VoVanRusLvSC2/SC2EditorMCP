@@ -197,6 +197,7 @@ export class EditorLiveWorkspace {
       cutscenes: {
         preview: "live.cutscene.preview", create: "live.cutscene.create", nodeAdd: "live.cutscene.node_add", modelAdd: "live.cutscene.model_add", soundAdd: "live.cutscene.sound_add", removeNode: "live.cutscene.node_remove", rotateNode: "live.cutscene.node_rotate", heightOffset: "live.cutscene.node_height_offset", moveNode: "live.cutscene.node_move", rename: "live.cutscene.rename", editorBuild: "5.0.17.98745",
         animationLayerAdd: "live.cutscene.animation_layer_add",
+        exportScene: "live.cutscene.export",
         propertyLayerAdd: "live.cutscene.property_layer_add",
         actorFlag: "live.cutscene.actor_flag",
         scope: "Open the native module, create or activate a document scene, control the preview, add stock nodes, models, sounds or animation layers, and edit supported timeline nodes.",

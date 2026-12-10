@@ -336,6 +336,7 @@ const directCommands = new Set([
   "live.ui.author",
   "live.ui.release",
   "live.cutscene.preview",
+  "live.cutscene.export",
   "live.cutscene.animation_layer_add",
   "live.cutscene.property_layer_add",
   "live.cutscene.actor_flag",
@@ -666,6 +667,7 @@ function argumentsOf(tokens: string[], tool = ""): Args {
         (tool === "live.cutscene.sound_add" && ["expectedScene", "expectedTimelineFingerprint", "sound"].includes(key)) ||
         (tool === "live.cutscene.create" && key === "expectedSceneTreeFingerprint") ||
         (tool === "live.cutscene.preview" && ["expectedScene", "scene"].includes(key)) ||
+        (tool === "live.cutscene.export" && ["expectedScene", "expectedTimelineFingerprint"].includes(key)) ||
         (tool === "live.text.style_create" && ["id", "template"].includes(key)) ||
         (tool === "live.trigger.custom_script_set" && key === "code")) {
       parsed = value;

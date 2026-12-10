@@ -1799,6 +1799,25 @@ If the module first returns `opening`, wait for `inspect` to show the scene tree
 before requesting activation. An `unknown` result requires reading the active
 scene before deciding whether to issue another command.
 
+## Read the native XML of an open cutscene
+
+Activate and pause a scene under **Document Files**. Call `live.cutscene.export`
+with `expectedScene`, `expectedTimelineFingerprint` and `expectedSha256`
+from `live.cutscene.preview`. `source` contains the Editor's exported XML,
+including unsaved changes and property keys. `sceneSha256` hashes that export.
+An export is bounded to 1 MiB. The map archive stays open for subsequent edits
+and Save.
+
+The original **File > Export > Export Cutscene** handler writes into a private
+transfer directory using the active scene's filename. The Editor can change
+the active scene caption when exporting with a different basename.
+
+In Editor 98745, Export returned an unsaved model rename, a static height
+offset value and the initial Blend To Terrain key while the preview stayed
+at 0.99 seconds. Ctrl+Z and Ctrl+Y reverted and reapplied the rename. The
+original Save persisted it in the document scene. A separate export also
+returned a valid empty scene.
+
 ## Create a named scene in the open map
 
 Read `live.cutscene.preview` and pass `sceneTree.fingerprint`
@@ -1855,8 +1874,8 @@ original **Add Property Layer** menu label as `property` and the current
 scene, timeline fingerprint and archive SHA-256 from `live.cutscene.preview`.
 For `property="Object - Blend To Terrain"`, the Editor inserts **Property -
 Blend To Terrain** beneath the actor. The tool verifies the new branch and
-the order of the existing timeline rows. This creates a track for the selected
-property. The static property and its values are separate. Save separately
+the order of the existing timeline rows. The native export includes the
+default property key at time zero. Save separately
 and inspect an `unknown` result before another edit.
 
 In Editor 98745, Save persisted two **Blend To Terrain** tracks under

@@ -113,7 +113,9 @@ internal static partial class LiveEditor {
       bool textWrite=operation==69&&(args[7]=="font_style_set"||args[7]=="font_style_create"||args[7]=="text_create_continue"||args[7]=="text_remove"||TextEntryValueRequest(args))&&w!=null&&w.title.StartsWith("Text - [");
       bool cutsceneContext=operation==50&&(args[7]=="cutscene_animation_layer_add"||args[7]=="cutscene_property_layer_add"||args[7]=="cutscene_actor_flag")&&w!=null&&w.title.StartsWith("Cutscenes - [");
       bool cutscenePreview=cutsceneContext||(operation==50&&(args[7]=="cutscene_preview_read"||args[7]=="cutscene_preview_command"||args[7]=="cutscene_node_rename"||args[7]=="cutscene_node_add"||args[7]=="cutscene_node_remove"||args[7]=="cutscene_node_rotate"||args[7]=="cutscene_node_height_offset"||args[7]=="cutscene_node_move"||args[7]=="cutscene_model_filter"||args[7]=="cutscene_model_candidates"||args[7]=="cutscene_model_add"||args[7]=="cutscene_sound_filter"||args[7]=="cutscene_sound_candidates"||args[7]=="cutscene_sound_add"||args[7]=="cutscene_scene_activate"||args[7]=="cutscene_scene_create")&&w!=null&&w.title.StartsWith("Cutscenes - ["));
-      bool inspection=textWrite||cutscenePreview||(((operation>=50&&operation<=59)||(operation>=60&&operation<=62)||operation==64||operation==65)&&w!=null&&(w.title.StartsWith("Triggers - [")||w.title.StartsWith("UI - [")||w.title.StartsWith("Import - [")||w.title.StartsWith("Text - [")||w.title.StartsWith("Terrain - [")||w.title.StartsWith("Data - [")))||((operation==66||operation==67||operation==68||operation==69)&&w!=null&&w.title.StartsWith("Triggers - ["));
+      bool cutsceneTransfer=w!=null&&w.title.StartsWith("Cutscenes - [")&&
+          ((operation==51&&args[7]=="cutscene.export")||(operation>=52&&operation<=54)||operation==64);
+      bool inspection=textWrite||cutscenePreview||cutsceneTransfer||(((operation>=50&&operation<=59)||(operation>=60&&operation<=62)||operation==64||operation==65)&&w!=null&&(w.title.StartsWith("Triggers - [")||w.title.StartsWith("UI - [")||w.title.StartsWith("Import - [")||w.title.StartsWith("Text - [")||w.title.StartsWith("Terrain - [")||w.title.StartsWith("Data - [")))||((operation==66||operation==67||operation==68||operation==69)&&w!=null&&w.title.StartsWith("Triggers - ["));
       if(w==null||w.processId.ToString()!=args[2]||w.processStart!=args[3]||CurrentCaptionKey(w.title)!=CurrentCaptionKey(args[4])||(!w.enabled&&(operation<4||operation>6)&&!modalPlacement)||(!inspection&&!w.title.StartsWith(terrain?"Terrain - [":"Data - [")))throw new Exception(terrain?"LIVE_EXACT_TERRAIN_WINDOW_REQUIRED":"LIVE_MEMORY_EXACT_DATA_WINDOW_REQUIRED");
       if(operation>=24&&operation<=26&&PortableRefreshEditor(w))
         return PortableDocumentCommand(hwnd,w,operation,args[8],args[10]);
@@ -150,12 +152,13 @@ internal static partial class LiveEditor {
           ((operation==51&&(args[7]=="data.unit_add"||args[7]=="data.effect_add"||
                             args[7]=="data.ability_add"||args[7]=="data.actor_add"))||
           (operation>=52&&operation<=54)||operation==58||operation==59);
-      bool currentEditor=regionalTerrain||lighting||regionCreate||((currentPlacement||currentTrigger||currentData||currentUi||currentFiles||currentSettings||currentDataAdd||textWrite)&&PortableRefreshEditor(w));
+      bool currentEditor=regionalTerrain||lighting||regionCreate||((currentPlacement||currentTrigger||currentData||currentUi||currentFiles||currentSettings||currentDataAdd||textWrite||cutsceneTransfer)&&PortableRefreshEditor(w));
       if(operation==50&&(args[7]=="ui_layout_remove"||args[7]=="ui_layout_remove_check"||args[7]=="ui_layout_remove_status")&&
          (!currentEditor||!w.title.StartsWith("UI - [")))
         throw new Exception("LIVE_UI_REMOVE_BUILD_UNSUPPORTED");
       if(textWrite&&!currentEditor)throw new Exception("LIVE_TEXT_WRITE_BUILD_UNSUPPORTED");
       if(cutsceneContext&&!currentEditor)throw new Exception("LIVE_CUTSCENE_WRITE_BUILD_UNSUPPORTED");
+      if(cutsceneTransfer&&!currentEditor)throw new Exception("LIVE_CUTSCENE_EXPORT_BUILD_UNSUPPORTED");
       if(cutscenePreview&&(args[7]=="cutscene_node_rename"||args[7]=="cutscene_node_add"||args[7]=="cutscene_node_remove"||args[7]=="cutscene_node_rotate"||args[7]=="cutscene_node_height_offset"||args[7]=="cutscene_node_move"||args[7]=="cutscene_model_filter"||args[7]=="cutscene_model_candidates"||args[7]=="cutscene_model_add"||args[7]=="cutscene_sound_filter"||args[7]=="cutscene_sound_candidates"||args[7]=="cutscene_sound_add"||args[7]=="cutscene_scene_activate"||args[7]=="cutscene_scene_create")&&!currentEditor)throw new Exception("LIVE_CUTSCENE_WRITE_BUILD_UNSUPPORTED");
       if(operation==69&&MemoryData.TriggerTextWriteField(args[7])&&(!TriggerTextWriteRequest(args)||!currentEditor))
         throw new Exception(args[7]=="trigger_hint_set"?"LIVE_TRIGGER_HINT_BUILD_UNSUPPORTED":

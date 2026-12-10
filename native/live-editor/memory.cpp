@@ -680,7 +680,10 @@ static void Execute(LiveDataRequest *b, HWND root) {
       ((operation == 51 && SettingsDialogMode(b->field)) ||
        (SettingsDialogMode(componentDialog.mode) &&
         ((operation >= 52 && operation <= 54) || operation == 58 || operation == 59)));
-  if (currentEditor && !currentData && !currentUi && !currentLibrary && !currentGui && !currentFiles && !currentSettings) {
+  const bool currentCutsceneFiles = currentTitle.rfind(L"Cutscenes - [", 0) == 0 &&
+      (operation == 64 || (operation == 51 && !wcscmp(b->field, L"cutscene.export")) ||
+       (operation >= 52 && operation <= 54 && componentDialog.mode == L"cutscene.export"));
+  if (currentEditor && !currentData && !currentUi && !currentLibrary && !currentGui && !currentFiles && !currentSettings && !currentCutsceneFiles) {
     const std::wstring field = b->field;
     const bool terrain = currentTitle.rfind(L"Terrain - [", 0) == 0;
     if (operation == kLiveArchiveOpen && currentTitle == L"Terrain - StarCraft II Editor")

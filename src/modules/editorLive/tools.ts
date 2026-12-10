@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textStyleCreateSchema, textVerifySchema } from "./text.js";
-import { cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutscenePropertyLayerSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "./cutscenes.js";
+import { cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutscenePropertyLayerSchema, cutsceneCreateSchema, cutsceneExportSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -936,6 +936,15 @@ export function registerEditorLiveTools(
     async (a) => result(await live.cutscenes.preview(a)),
   );
   server.registerTool(
+    "live.cutscene.export",
+    {
+      description:
+        "Read the current native XML of an active paused document scene, including unsaved edits and property keys. Pass expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview. Uses the original Export Cutscene dialog and a private copy of the scene file with the same basename. The map is kept open without Save.",
+      inputSchema: cutsceneExportSchema,
+    },
+    async (a) => result(await live.cutscenes.exportScene(a)),
+  );
+  server.registerTool(
     "live.cutscene.actor_flag",
     {
       description:
@@ -957,7 +966,7 @@ export function registerEditorLiveTools(
     "live.cutscene.property_layer_add",
     {
       description:
-        "Create an empty property track under an exact top-level model actor. Pass the original Add Property Layer menu label, such as Object - Blend To Terrain, as property, and the scene, timeline fingerprint and archive hash from live.cutscene.preview. Verifies the insertion. Save separately.",
+        "Create a property track under an exact top-level model actor. Pass the original Add Property Layer menu label, such as Object - Blend To Terrain, as property, and the scene, timeline fingerprint and archive hash from live.cutscene.preview. Verifies the insertion. Save separately.",
       inputSchema: cutscenePropertyLayerSchema,
     },
     async (a) => result(await live.cutscenes.addPropertyLayer(a)),

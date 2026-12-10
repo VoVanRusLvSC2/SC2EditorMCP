@@ -1275,6 +1275,30 @@ export class ComponentTransfer {
       historyToken,
     );
     if (source !== undefined) return { submitted: true, file, retryMutation: false };
+    const bytes = await this.readStableExport(file, /<\/TriggerData>\s*$/u);
+    const text = bytes.toString("utf8");
+    triggerLibrarySignature(text);
+    return { submitted: true, file, source: text, retryMutation: false };
+  }
+  async cutscene(w: EditorWindow, scene: string, fingerprint: string) {
+    const id = randomUUID();
+    const directory = await this.location(w, id, "");
+    const file = path.join(directory, scene + ".SC2Cutscene");
+    await this.dialog(w, "cutscene.export", { unit: id, value: scene, expected: fingerprint }, (state) => {
+      const save = state.controls.filter(control => control.id === 1 && control.type === "Button" &&
+        control.text.replaceAll("&", "") === "Save");
+      if (state.title !== "Save Scene As..." || save.length !== 1) throw Error("LIVE_CUTSCENE_EXPORT_DIALOG_REQUIRED");
+      return { op: 53 };
+    });
+    const actual = await fs.realpath(directory);
+    if (path.resolve(actual).toLowerCase() !== path.resolve(directory).toLowerCase() ||
+        (await fs.lstat(directory)).isSymbolicLink()) throw Error("LIVE_TRANSFER_DIRECTORY_INVALID");
+    const bytes = await this.readStableExport(file, /(?:<\/CutsceneState>|<CutsceneState(?:\s[^<>]*)?\/>)\s*$/u);
+    return { source: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+      sceneSha256: createHash("sha256").update(bytes).digest("hex") };
+  }
+
+  private async readStableExport(file: string, complete: RegExp) {
     let previous: Buffer | undefined,
       stable = 0;
     for (let i = 0; i < 60; i++) {
@@ -1285,11 +1309,8 @@ export class ComponentTransfer {
         const bytes = await fs.readFile(file);
         stable = previous?.equals(bytes) ? stable + 1 : 0;
         previous = bytes;
-        if (stable >= 2 && bytes.toString("utf8").trimEnd().endsWith("</TriggerData>")) {
-          const text = bytes.toString("utf8");
-          triggerLibrarySignature(text);
-          return { submitted: true, file, source: text, retryMutation: false };
-        }
+        if (bytes.length > libraryLimit) throw Error("LIVE_COMPONENT_EXPORTED_FILE_INVALID");
+        if (stable >= 2 && complete.test(bytes.toString("utf8"))) return bytes;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
