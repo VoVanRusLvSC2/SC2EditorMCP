@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { LiveCutscenes, cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
+import { LiveCutscenes, cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutscenePropertyLayerSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
 import { NativeMemoryTimeout } from "../modules/editorLive/memoryDesktop.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
@@ -151,6 +151,19 @@ test("actor flags can be read in plan mode, while setting false requires stage",
     archive: "Current.SC2Map", windowId: "42", node: "007", flag: "enabled", value: false,
     expectedScene: "001", expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
   });
+});
+
+test("adding a property layer preserves the stock menu label and requires stage", () => {
+  const command = 'live cutscene.property_layer_add archive=Current.SC2Map windowId=42 actor=007 ' +
+    'property="Object - Blend To Terrain" expectedScene=001 expectedTimelineFingerprint=18446744073709551615 ' +
+    'expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.deepEqual(cutscenePropertyLayerSchema.parse(step.args), {
+    archive: "Current.SC2Map", windowId: "42", actor: "007", property: "Object - Blend To Terrain",
+    expectedScene: "001", expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
+  });
+  assert.throws(() => cutscenePropertyLayerSchema.parse({ ...step.args, property: "Blend To Terrain" }));
 });
 
 test("timeline move requires stage and preserves the exact neighbor label", () => {

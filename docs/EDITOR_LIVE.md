@@ -1848,6 +1848,23 @@ mutation. The editor can seed the layer with the model's default animation.
 On the 98745 Marine fixture it added a looping Stand block. Naming the layer
 and adding it are separate native Undo/Redo steps.
 
+## Add a property track to a live model
+
+Use `live.cutscene.property_layer_add` with the exact top-level `actor`, the
+original **Add Property Layer** menu label as `property` and the current
+scene, timeline fingerprint and archive SHA-256 from `live.cutscene.preview`.
+For `property="Object - Blend To Terrain"`, the Editor inserts **Property -
+Blend To Terrain** beneath the actor. The tool verifies the new branch and
+the order of the existing timeline rows. This creates a track for the selected
+property. The static property and its values are separate. Save separately
+and inspect an `unknown` result before another edit.
+
+In Editor 98745, Save persisted two **Blend To Terrain** tracks under
+different models and a **Height Offset** track under the second model.
+Ctrl+Z and Ctrl+Y removed and restored the second model's tracks. The first
+addition just after scene activation had no available Undo entry. Check
+`live.history` in the Cutscenes window before issuing a history command.
+
 ## Add a stock node to the live Cutscenes timeline
 
 Activate the scene under **Document Files** and read it with

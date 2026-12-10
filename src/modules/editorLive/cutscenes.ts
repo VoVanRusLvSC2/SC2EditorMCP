@@ -64,19 +64,23 @@ const cutsceneNodeLabels = {
 export const cutsceneAddNodeSchema = timelineTargetSchema.extend({
   kind: z.enum(Object.keys(cutsceneNodeLabels) as (keyof typeof cutsceneNodeLabels)[]),
 });
-export const cutsceneAnimationLayerSchema = timelineTargetSchema.extend({
+const cutsceneActorTarget = timelineTargetSchema.extend({
   actor: z.string().min(1).max(127),
-  layerName: z.string().min(1).max(80).refine(name =>
-    name.trim() === name && !Array.from(name).some(ch => ch.charCodeAt(0) < 32)),
+});
+const cutsceneLabel = z.string().min(1).max(80).refine(label =>
+  label.trim() === label && !Array.from(label).some(ch => ch.charCodeAt(0) < 32));
+export const cutsceneAnimationLayerSchema = cutsceneActorTarget.extend({
+  layerName: cutsceneLabel,
+});
+export const cutscenePropertyLayerSchema = cutsceneActorTarget.extend({
+  property: cutsceneLabel.refine(label => label.indexOf(" - ") > 0),
 });
 
-const paletteLabel = z.string().min(1).max(80).refine(name =>
-  name.trim() === name && !Array.from(name).some(c => c.charCodeAt(0) < 32));
 const paletteTargetSchema = timelineTargetSchema.extend({
   catalogPath: z.array(z.string().min(1).max(511)).min(1).max(17).optional(),
 });
-export const cutsceneAddModelSchema = paletteTargetSchema.extend({ model: paletteLabel });
-export const cutsceneAddSoundSchema = paletteTargetSchema.extend({ sound: paletteLabel });
+export const cutsceneAddModelSchema = paletteTargetSchema.extend({ model: cutsceneLabel });
+export const cutsceneAddSoundSchema = paletteTargetSchema.extend({ sound: cutsceneLabel });
 
 export const cutsceneRemoveNodeSchema = timelineTargetSchema.extend({ node: z.string().min(1).max(127) });
 export const cutsceneRotateNodeSchema = cutsceneRemoveNodeSchema.extend({
@@ -155,9 +159,11 @@ type CutsceneAddNode = z.infer<typeof cutsceneAddNodeSchema>;
 type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
 type CutsceneCreate = z.infer<typeof cutsceneCreateSchema>;
 type CutsceneAnimationLayer = z.infer<typeof cutsceneAnimationLayerSchema>;
+type CutscenePropertyLayer = z.infer<typeof cutscenePropertyLayerSchema>;
 type CutsceneActorFlag = z.infer<typeof cutsceneActorFlagSchema>;
 type CutsceneRequest = CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel |
-  CutsceneAddSound | CutsceneRemoveNode | CutsceneModelAdjustment | CutsceneMoveNode | CutsceneAnimationLayer | CutsceneActorFlag;
+  CutsceneAddSound | CutsceneRemoveNode | CutsceneModelAdjustment | CutsceneMoveNode | CutsceneAnimationLayer |
+  CutscenePropertyLayer | CutsceneActorFlag;
 
 function documentSceneActive(view: z.infer<typeof sceneView>, scene: string) {
   const root = view.timeline?.items[0];
@@ -201,13 +207,16 @@ function removeTimelineBranch(timeline: Timeline, name: string) {
   return timeline.items.slice(0, start).concat(timeline.items.slice(end));
 }
 
-function animationLayerAdded(before: Timeline, after: Timeline, actor: string, layer: string) {
+function actorLayerAdded(before: Timeline, after: Timeline, actor: string, layer: string, requireSelection: boolean) {
   if (after.total !== before.total + 1 || after.total !== after.items.length) return false;
-  const index = after.items.findIndex(item => item.depth === 2 && item.selected && item.text === layer);
+  const parent = after.items.findIndex(item => item.depth === 1 && item.text === actor);
+  if (parent < 0) return false;
+  let end = parent + 1;
+  while ((after.items[end]?.depth ?? 0) > 1) end++;
+  const index = after.items.findIndex((item, index) => index > parent && index < end && item.depth === 2 &&
+    (!requireSelection || item.selected) && item.text === layer);
   if (index < 0) return false;
-  const parent = after.items.slice(0, index).reverse().find(item => item.depth <= 1);
-  return parent?.depth === 1 && parent.text === actor &&
-    sameTimelineRows([...after.items.slice(0, index), ...after.items.slice(index + 1)], before.items);
+  return sameTimelineRows([...after.items.slice(0, index), ...after.items.slice(index + 1)], before.items);
 }
 
 function moveTimelineBranch(timeline: Timeline, move: CutsceneMoveNode) {
@@ -263,6 +272,10 @@ export class LiveCutscenes {
 
   async addAnimationLayer(input: CutsceneAnimationLayer) {
     return this.run(cutsceneAnimationLayerSchema.parse(input));
+  }
+
+  async addPropertyLayer(input: CutscenePropertyLayer) {
+    return this.run(cutscenePropertyLayerSchema.parse(input));
   }
 
   async actorFlag(input: CutsceneActorFlag) {
@@ -407,18 +420,21 @@ export class LiveCutscenes {
       if (!initial?.enabled) throw Error("LIVE_CUTSCENE_OPEN_OR_DIALOG_PENDING");
       const before = openingSnapshot ?? await snapshot(initial);
       const context = { ...receipt, windowId: initial.windowId };
-      if ("layerName" in args) {
+      if ("actor" in args) {
         const timeline = before.timeline;
         if (!timeline || timeline.fingerprint !== args.expectedTimelineFingerprint || timeline.total !== timeline.items.length)
           throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
         if (!documentSceneActive(before, args.expectedScene))
           throw Error("LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED");
-        const field = "cutscene_animation_layer_add";
-        const target = { actor: args.actor, layerName: args.layerName };
+        const propertyLayer = "property" in args;
+        const field = propertyLayer ? "cutscene_property_layer_add" : "cutscene_animation_layer_add";
+        const token = propertyLayer ? args.property : args.layerName;
+        const layerName = propertyLayer ? `Property - ${token.slice(token.indexOf(" - ") + 3)}` : token;
+        const target = { actor: args.actor, layerName, ...(propertyLayer && { property: args.property }) };
         try {
           const result = z.object({ status: z.enum(["submitted", "layer_created", "unknown"]) }).parse(
             await this.desktop.command(initial, 50, {
-              field, unit: args.actor, value: args.expectedScene, expected: timeline.fingerprint, token: args.layerName,
+              field, unit: args.actor, value: args.expectedScene, expected: timeline.fingerprint, token,
             }));
           if (result.status !== "submitted") return {
             ...context, ...target, status: result.status, mapMutation: result.status === "layer_created" ? true : null,
@@ -432,7 +448,7 @@ export class LiveCutscenes {
           if (active?.enabled && active.windowId === initial.windowId) {
             const after = await snapshot(active);
             if (!documentSceneActive(after, args.expectedScene)) break;
-            if (after.timeline && animationLayerAdded(timeline, after.timeline, args.actor, args.layerName) &&
+            if (after.timeline && actorLayerAdded(timeline, after.timeline, args.actor, layerName, !propertyLayer) &&
                 (await currentArchive(this.root, archive)).sha256 === sha256) {
               return { ...context, ...after, ...target, status: "applied", mapMutation: true };
             }

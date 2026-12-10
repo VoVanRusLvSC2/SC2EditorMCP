@@ -5,7 +5,7 @@ static bool CutscenePreviewField(const std::wstring &field) {
     L"cutscene_node_add", L"cutscene_node_remove", L"cutscene_node_rotate", L"cutscene_node_height_offset",
     L"cutscene_node_move", L"cutscene_model_filter", L"cutscene_model_candidates", L"cutscene_model_add",
     L"cutscene_sound_filter", L"cutscene_sound_candidates", L"cutscene_sound_add", L"cutscene_scene_activate",
-    L"cutscene_scene_create", L"cutscene_animation_layer_add", L"cutscene_actor_flag"
+    L"cutscene_scene_create", L"cutscene_animation_layer_add", L"cutscene_property_layer_add", L"cutscene_actor_flag"
   };
   return std::find(std::begin(fields), std::end(fields), field) != std::end(fields);
 }
@@ -108,6 +108,8 @@ struct CutsceneActivation {
   bool lockFromMenu = false;
   std::optional<bool> expected;
   std::optional<bool> checked;
+  std::wstring submenuCommand;
+  HMENU submenu = nullptr;
 };
 static thread_local CutsceneActivation *cutsceneActivation = nullptr;
 
@@ -145,11 +147,14 @@ static void CALLBACK CompleteCutsceneActivation(HWND, UINT, UINT_PTR timer, DWOR
     if (!IsWindowVisible(window) || Class(window) != L"#32768") continue;
     MENUBARINFO info{sizeof(MENUBARINFO)};
     if (!GetMenuBarInfo(window, OBJID_CLIENT, 0, &info) || !info.hMenu) continue;
+    if (activation->submenu && info.hMenu != activation->submenu) continue;
     if (popup) { EndMenu(); return; }
     popup = window;
     menu = info.hMenu;
   }
   if (!popup) return;
+  const bool openSubmenu = !activation->submenuCommand.empty() && !activation->submenu;
+  const std::wstring command = activation->submenu ? activation->submenuCommand : activation->command;
   int wanted = -1;
   const int count = GetMenuItemCount(menu);
   if (count < 1 || count > 40) { EndMenu(); return; }
@@ -162,9 +167,9 @@ static void CALLBACK CompleteCutsceneActivation(HWND, UINT, UINT_PTR timer, DWOR
     const auto name = Clean(label);
     if (name == L"Show Model Data") actorMenu = true;
     if (name == L"Expand/Collapse") expandMenu = true;
-    if (name != activation->command) continue;
+    if (name != command) continue;
     flags = GetMenuState(menu, i, MF_BYPOSITION);
-    if (wanted >= 0 || flags == UINT(-1) || GetSubMenu(menu, i)) {
+    if (wanted >= 0 || flags == UINT(-1) || (GetSubMenu(menu, i) != nullptr) != openSubmenu) {
       EndMenu(); return;
     }
     wanted = i;
@@ -172,7 +177,9 @@ static void CALLBACK CompleteCutsceneActivation(HWND, UINT, UINT_PTR timer, DWOR
   // Locked nodes expose only Toggle Lock and Expand/Collapse. The caller
   // verifies the actor in the Properties pane before accepting this menu.
   const bool lockedMenu = activation->lockFromMenu && count == 2 && expandMenu;
-  if (wanted < 0 || (activation->actorOnly && !actorMenu && !lockedMenu)) { EndMenu(); return; }
+  if (wanted < 0 || (activation->actorOnly && !activation->submenu && !actorMenu && !lockedMenu)) {
+    EndMenu(); return;
+  }
   if (activation->action != CutscenePopupAction::Invoke) {
     activation->checked = activation->lockFromMenu ? lockedMenu : (flags & MF_CHECKED) != 0;
     if (activation->action == CutscenePopupAction::ReadCheck || activation->checked == activation->desired ||
@@ -186,9 +193,14 @@ static void CALLBACK CompleteCutsceneActivation(HWND, UINT, UINT_PTR timer, DWOR
   constexpr UINT popupSelectItem = 0x01E5;
   SendMessageW(popup, popupSelectItem, wanted, 0);
   const auto selected = GetMenuState(menu, wanted, MF_BYPOSITION);
+  const auto key = openSubmenu ? VK_RIGHT : VK_RETURN;
   if (selected == UINT(-1) || !(selected & MF_HILITE) ||
-      !PostMessageW(input.hwndMenuOwner, WM_KEYDOWN, VK_RETURN, MAKELPARAM(1, MapVirtualKeyW(VK_RETURN, MAPVK_VK_TO_VSC)))) {
+      !PostMessageW(input.hwndMenuOwner, WM_KEYDOWN, key, MAKELPARAM(1, MapVirtualKeyW(key, MAPVK_VK_TO_VSC)))) {
     EndMenu(); return;
+  }
+  if (openSubmenu) {
+    activation->submenu = GetSubMenu(menu, wanted);
+    return;
   }
   activation->submitted = true;
   if (activation->create) activation->deadline = GetTickCount64() + 4000;
@@ -693,16 +705,20 @@ static void CutsceneRenameNode(LiveDataRequest *request, HWND root, const std::w
   Result(request, L"{\"submitted\":true}");
 }
 
-static void CutsceneAddAnimationLayer(LiveDataRequest *request, HWND root, const std::wstring &scene) {
-  const std::wstring actor = request->unit, name = request->token;
+static void CutsceneAddActorLayer(LiveDataRequest *request, HWND root, const std::wstring &scene, bool propertyLayer) {
+  const std::wstring actor = request->unit, label = request->token;
+  const auto delimiter = label.find(L" - ");
+  const auto contextChanged = propertyLayer ? L"LIVE_CUTSCENE_PROPERTY_LAYER_CONTEXT_CHANGED" :
+                                               L"LIVE_CUTSCENE_ANIMATION_LAYER_CONTEXT_CHANGED";
   const auto files = Control(root, 33, L"SysTreeView32"), timeline = Control(root, 44, L"SysTreeView32");
   GUITHREADINFO input{sizeof(input)};
-  if (actor.empty() || name.empty() || name.size() > 80 || iswspace(name.front()) || iswspace(name.back()) ||
-      std::any_of(name.begin(), name.end(), [](wchar_t ch) { return ch < 32; }) ||
+  if (actor.empty() || label.empty() || label.size() > 80 || iswspace(label.front()) || iswspace(label.back()) ||
+      std::any_of(label.begin(), label.end(), [](wchar_t ch) { return ch < 32; }) ||
+      (propertyLayer && (delimiter == label.npos || delimiter == 0 || delimiter + 3 >= label.size())) ||
       scene != request->value || SelectedCutsceneDocumentFile(files) != scene ||
       !timeline || !IsWindowVisible(timeline) || TreeView_GetCount(timeline) >= 128 ||
       !GetGUIThreadInfo(GetCurrentThreadId(), &input) || input.hwndMenuOwner || CutscenePendingInput(root)) {
-    Fail(request, L"LIVE_CUTSCENE_ANIMATION_LAYER_CONTEXT_CHANGED"); return;
+    Fail(request, contextChanged); return;
   }
   const auto fingerprint = ModuleTree(timeline, false, 0, true, 12000).hash;
   if (fingerprint.empty() || fingerprint != request->expected) {
@@ -710,7 +726,7 @@ static void CutsceneAddAnimationLayer(LiveDataRequest *request, HWND root, const
   }
   const auto rows = TriggerGraphRows(timeline);
   if (rows.empty() || rows.front().text != scene || TreeView_GetNextSibling(timeline, rows.front().handle)) {
-    Fail(request, L"LIVE_CUTSCENE_ANIMATION_LAYER_CONTEXT_CHANGED"); return;
+    Fail(request, contextChanged); return;
   }
   HTREEITEM target = nullptr;
   for (const auto &row : rows) {
@@ -719,10 +735,12 @@ static void CutsceneAddAnimationLayer(LiveDataRequest *request, HWND root, const
     target = row.handle;
   }
   if (!target) { Fail(request, L"LIVE_CUTSCENE_NODE_NAME_MISSING"); return; }
+  const std::wstring defaultName = propertyLayer ? L"Property - " + label.substr(delimiter + 3) : L"Animation Layer";
+  const auto &name = propertyLayer ? defaultName : label;
   for (const auto &row : rows)
     if (row.depth == 2 && row.parent >= 0 && rows[row.parent].handle == target &&
         !_wcsicmp(row.text.c_str(), name.c_str())) {
-      Fail(request, L"LIVE_CUTSCENE_ANIMATION_LAYER_NAME_EXISTS"); return;
+      Fail(request, propertyLayer ? L"LIVE_CUTSCENE_PROPERTY_LAYER_NAME_EXISTS" : L"LIVE_CUTSCENE_ANIMATION_LAYER_NAME_EXISTS"); return;
     }
 
   SetActiveWindow(root);
@@ -730,17 +748,24 @@ static void CutsceneAddAnimationLayer(LiveDataRequest *request, HWND root, const
   if (!TreeView_SelectItem(timeline, target) || GetActiveWindow() != root || GetFocus() != timeline ||
       TreeView_GetSelection(timeline) != target || !TriggerGraphSingleSelection(timeline) ||
       ModuleTree(timeline, false, 0, true, 12000).hash != fingerprint) {
-    Fail(request, L"LIVE_CUTSCENE_ANIMATION_LAYER_CONTEXT_CHANGED"); return;
+    Fail(request, contextChanged); return;
   }
-  CutsceneActivation operation{root, timeline, target, 0, GetTickCount64() + 1800, false, {}, L"Add Animation Layer"};
+  CutsceneActivation operation{root, timeline, target, 0, GetTickCount64() + 1800, false, {},
+                               propertyLayer ? L"Add Property Layer" : L"Add Animation Layer"};
+  if (propertyLayer) {
+    operation.actorOnly = true;
+    operation.submenuCommand = label;
+  }
   if (!InvokeCutsceneTreePopup(operation)) {
-    Fail(request, L"LIVE_CUTSCENE_ANIMATION_LAYER_UNAVAILABLE"); return;
+    Fail(request, propertyLayer ? L"LIVE_CUTSCENE_PROPERTY_LAYER_UNAVAILABLE" : L"LIVE_CUTSCENE_ANIMATION_LAYER_UNAVAILABLE"); return;
   }
   const auto after = TriggerGraphRows(timeline);
   const auto selected = TreeView_GetSelection(timeline);
-  const auto created = std::find_if(after.begin(), after.end(), [selected](const auto &row) { return row.handle == selected; });
-  if (after.size() != rows.size() + 1 || created == after.end() || created->depth != 2 || created->parent < 0 ||
-      after[created->parent].depth != 1 || after[created->parent].text != actor || created->text != L"Animation Layer") {
+  const auto created = std::find_if(after.begin(), after.end(), [&](const auto &row) {
+    return (propertyLayer || row.handle == selected) && row.depth == 2 && row.parent >= 0 &&
+           after[row.parent].depth == 1 && after[row.parent].text == actor && row.text == defaultName;
+  });
+  if (after.size() != rows.size() + 1 || created == after.end()) {
     Result(request, L"{\"status\":\"unknown\"}"); return;
   }
   size_t index = 0;
@@ -919,7 +944,10 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
     CutsceneRenameNode(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_animation_layer_add")) {
-    CutsceneAddAnimationLayer(request, root, scene); return;
+    CutsceneAddActorLayer(request, root, scene, false); return;
+  }
+  if (!wcscmp(request->field, L"cutscene_property_layer_add")) {
+    CutsceneAddActorLayer(request, root, scene, true); return;
   }
   if (previewRead) {
     const auto playing = CutscenePlaybackRunning(root);
