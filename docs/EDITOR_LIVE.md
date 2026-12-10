@@ -1771,8 +1771,9 @@ and `sha256` as `expectedScene`, `expectedTimelineFingerprint` and
 Select one `kind` per call. Supported kinds are `game_camera`,
 `target_camera`, `director`, `path`, `fog`, `render_to_target` and
 `halo_controller`. Lighting kinds are `omni_light`, `spot_light` and
-`environment_light`. The original **Object > Add Node** command adds it under the
-scene root with the Editor defaults. The tool verifies that the new node is
+`environment_light`. The other kinds are `folder`, `text`, and `sound_group`.
+The original **Object > Add Node** command adds the node under the scene root
+with the Editor defaults. The tool verifies that the new node is
 selected and that the previous bounded timeline still has the same rows.
 
 Use the returned Cutscenes `windowId` for `live.history mode=native`. Use a
@@ -1782,8 +1783,12 @@ scene before deciding what to do next.
 
 Editor 98745 fixtures verified native Ctrl+Z and Ctrl+Y in two sequences of
 seven and three additions. Save wrote the expected node classes to the active
-scene, including distinct Omni and Spot light types. The other scene, Objects,
-Triggers and MapInfo matched the original bytes in both fixtures.
+scene, including distinct Omni and Spot light types. A third fixture created
+a sound group, a text node and a folder. The original Editor can narrow the
+timeline to a new node after Redo. Use `live.cutscene.preview action=activate`
+with the current scene to restore its full timeline. Native keyboard shortcuts
+and MCP history both restored the three insertions. The other scene, Objects,
+Triggers and MapInfo matched the original bytes in each fixture.
 
 ## Rename a node in the live Cutscenes timeline
 

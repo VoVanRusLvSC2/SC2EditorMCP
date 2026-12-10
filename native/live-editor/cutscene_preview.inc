@@ -57,14 +57,26 @@ static bool CutscenePendingInput(HWND root) {
   return activeState.pendingInput || activeState.pendingXml;
 }
 
-static std::wstring SelectedCutsceneDocumentFile(HWND files) {
+struct CutsceneFileSelection {
+  HTREEITEM item = nullptr;
+  std::wstring name;
+};
+
+static CutsceneFileSelection CutsceneSelectedFile(HWND files, bool allowDescendant = false) {
   if (!files || !IsWindowVisible(files)) return {};
   const auto rows = TriggerGraphRows(files);
-  const auto selected = reinterpret_cast<HTREEITEM>(SendMessageW(files, TVM_GETNEXTITEM, TVGN_CARET, 0));
-  for (const auto &row : rows)
-    if (row.handle == selected && row.depth == 1 && row.parent >= 0 && rows[row.parent].text == L"Document Files")
-      return row.text;
-  return {};
+  const auto selected = TreeView_GetSelection(files);
+  const auto item = std::find_if(rows.begin(), rows.end(), [selected](const auto &row) { return row.handle == selected; });
+  if (item == rows.end()) return {};
+  const auto *scene = &*item;
+  while (allowDescendant && scene->depth > 1 && scene->parent >= 0)
+    scene = &rows[scene->parent];
+  if (scene->depth != 1 || scene->parent < 0 || rows[scene->parent].text != L"Document Files") return {};
+  return {scene->handle, scene->text};
+}
+
+static std::wstring SelectedCutsceneDocumentFile(HWND files) {
+  return CutsceneSelectedFile(files).name;
 }
 
 struct CutsceneActivation {
@@ -208,6 +220,16 @@ static void CutsceneDocumentFileCommand(LiveDataRequest *request, HWND root, boo
       ModuleTree(files, false, 0, true, 12000).hash != before.hash) {
     Fail(request, L"LIVE_CUTSCENE_ACTIVATION_SELECTION_CHANGED"); return;
   }
+  if (!create) {
+    std::wstring activeScene, camera;
+    long milliseconds = 0;
+    const auto timeline = Control(root, 44, L"SysTreeView32");
+    const auto activeRows = timeline && IsWindowVisible(timeline) ? TriggerGraphRows(timeline) : std::vector<TriggerGraphRow>{};
+    if (CutscenePreviewStatus(root, activeScene, camera, milliseconds) && activeScene == name &&
+        !activeRows.empty() && activeRows.front().depth == 0 && activeRows.front().text == name) {
+      Result(request, L"{\"submitted\":true}"); return;
+    }
+  }
   POINT point{rect.left + (rect.right - rect.left) / 2, rect.top + (rect.bottom - rect.top) / 2};
   if (!ClientToScreen(files, &point)) { Fail(request, L"LIVE_CUTSCENE_ACTIVATION_SELECTION_CHANGED"); return; }
   CutsceneActivation activation{root, files, target, 0, GetTickCount64() + 1800, create, Roots()};
@@ -260,7 +282,8 @@ static void CutsceneAddNode(LiveDataRequest *request, HWND root, const std::wstr
     kind == L"target_camera" ? L"Target Camera" : kind == L"director" ? L"Director" :
     kind == L"path" ? L"Path" : kind == L"fog" ? L"Fog" :
     kind == L"render_to_target" ? L"RTT (Render To Target)" :
-    kind == L"halo_controller" ? L"Halo Controller" : nullptr;
+    kind == L"halo_controller" ? L"Halo Controller" : kind == L"sound_group" ? L"Sound Group" :
+    kind == L"text" ? L"Add Text Node" : kind == L"folder" ? L"Add Folder" : nullptr;
   const auto files = Control(root, 33, L"SysTreeView32");
   const auto timeline = Control(root, 44, L"SysTreeView32");
   if (!label || scene != request->unit || !timeline || !IsWindowVisible(timeline) ||
@@ -298,6 +321,17 @@ static void CutsceneAddNode(LiveDataRequest *request, HWND root, const std::wstr
     Fail(request, L"LIVE_CUTSCENE_NODE_ADD_CONTEXT_CHANGED"); return;
   }
   SendMessageW(root, WM_COMMAND, action.id, 0);
+  // These additions select the object in Document Files and narrow the
+  // timeline to that selection. Return to the exact scene for full readback.
+  if ((kind == L"sound_group" || kind == L"text" || kind == L"folder") &&
+      IsWindowEnabled(root) && !CutscenePendingInput(root)) {
+    const auto selected = CutsceneSelectedFile(files, true);
+    std::wstring currentScene, camera;
+    long milliseconds = 0;
+    if (selected.name == scene && selected.item != TreeView_GetSelection(files) &&
+        CutscenePreviewStatus(root, currentScene, camera, milliseconds) && currentScene == scene)
+      TreeView_SelectItem(files, selected.item);
+  }
   Result(request, L"{\"submitted\":true}");
 }
 
