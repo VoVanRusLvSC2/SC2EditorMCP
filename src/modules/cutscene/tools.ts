@@ -5,6 +5,7 @@ import { cutsceneRuntimeCapabilities, generateCutsceneTrigger, runCutsceneRuntim
 import { CutsceneSchemaRegistry } from "./schemaRegistry.js";
 import type { CutsceneComposeSpec, CutsceneOperation, NativeNodeSpec } from "./types.js";
 import { CutsceneWorkspace } from "./workspace.js";
+import { inspectCutscenePlayback } from "./playbackBindings.js";
 
 function textResult(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
@@ -131,6 +132,12 @@ const operationFamilies = {
 
 export function registerCutsceneTools(server: McpServer, context: CutsceneToolContext): void {
   const { workspace, schema, assets } = context;
+
+  server.registerTool("cutscene.playback.inspect", {
+    description:"Check one existing document scene's registration and literal CutsceneCreate calls in the saved or staged Galaxy. Reports autoplay flags and unresolved dynamic paths before native playback.",
+    inputSchema:z.object({file:z.string().min(1).max(512),scriptFile:z.string().min(1).max(512).default("MapScript.galaxy")}).strict(),
+    annotations:{readOnlyHint:true},
+  },async args=>textResult(await inspectCutscenePlayback(workspace.workspace,args.file,args.scriptFile)));
 
   server.registerTool("cutscene.register_document", {
     description: "Register existing Base.SC2Data/Cutscenes scenes as the native cuts document component. Preserve all unrelated manifest bytes and existing Index.version; a missing version requires an exact Editor-produced versionTemplate within the workspace. Atomic dry-run/staging supported. Does not certify Editor opening or playback.",

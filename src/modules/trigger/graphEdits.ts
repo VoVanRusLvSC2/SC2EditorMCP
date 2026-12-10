@@ -29,6 +29,14 @@ export const triggerGraphEditSchema = z
         })
         .strict(),
       z.object({ op: z.literal("delete") }).strict(),
+      z.object({
+        op:z.literal("set_literals"),
+        changes:z.array(z.object({
+          parameterId:z.string().regex(/^[a-f0-9]{8}$/i),
+          expected:z.union([z.number(),z.boolean()]),
+          value:z.union([z.number(),z.boolean()]),
+        }).strict()).min(1).max(64),
+      }).strict(),
     ]),
     dryRun: z.boolean().default(true),
     stage: z.boolean().default(true),
@@ -124,9 +132,9 @@ export function editTriggerGraph(
   });
   if (memberships.length !== 1) throw Error("TRIGGER_EDIT_FOLDER_MEMBERSHIP_NOT_UNIQUE");
   const item = memberships[0].node;
-  if (operation.op === "delete") {
+  if (operation.op === "delete" || operation.op === "set_literals") {
     if (
-      (incoming.get(selectedKey) ?? []).some(
+      operation.op==="delete"&&(incoming.get(selectedKey) ?? []).some(
         ({ node, owner }) => node !== item && (!owner || !closure.has(owner)),
       )
     )
@@ -143,6 +151,37 @@ export function editTriggerGraph(
       if (k === selectedKey) throw Error("TRIGGER_EDIT_HAS_INCOMING_REFERENCES");
       retained.add(k);
       for (const ref of graph.refs(closure.get(k)!)) if (closure.has(ref.key)) shared.push(ref.key);
+    }
+    if(operation.op==="set_literals"){
+      const seen=new Set<string>();
+      const changes=operation.changes.map(change=>{
+        const k=identity(selected.library,"Param",change.parameterId);
+        const param=closure.get(k);
+        if(!param||retained.has(k)||seen.has(k))throw Error("TRIGGER_LITERAL_NOT_EXCLUSIVELY_OWNED: "+change.parameterId);
+        seen.add(k);
+        const children=param.node.childIds.map(id=>nodes[id]);
+        const type=children.find(child=>child.tag==="ValueType")?.attrs.Type;
+        const values=children.filter(child=>child.tag==="Value");
+        const literal=values[0];
+        if(values.length!==1||literal.selfClosing||literal.childIds.length||
+           children.some(child=>!["ValueType","Value","ParameterDef"].includes(child.tag)))
+          throw Error("TRIGGER_LITERAL_UNSUPPORTED: "+change.parameterId);
+        const current=source.slice(literal.startTagEnd,literal.endTagStart).trim();
+        if(type==="bool"){
+          if(!["true","false"].includes(current)||typeof change.value!=="boolean"||typeof change.expected!=="boolean")
+            throw Error("TRIGGER_LITERAL_TYPE_MISMATCH: "+change.parameterId);
+          if(String(change.expected)!==current)throw Error("TRIGGER_LITERAL_STALE: "+change.parameterId);
+        }else{
+          if(typeof change.value!=="number"||typeof change.expected!=="number"||
+             !/^[+-]?\d+(?:\.\d+)?$/.test(current)||
+             !(type==="int"&&Number.isInteger(change.value)&&change.value>=-2147483648&&change.value<=2147483647||
+               type==="fixed"&&change.value>=-524288&&change.value<524288))
+            throw Error("TRIGGER_LITERAL_TYPE_MISMATCH: "+change.parameterId);
+          if(Number(current)!==change.expected)throw Error("TRIGGER_LITERAL_STALE: "+change.parameterId);
+        }
+        return {start:literal.startTagEnd,end:literal.endTagStart,text:type==="fixed"?Number(change.value).toFixed(8):String(change.value)};
+      });
+      return {xml:splice(source,changes),removed:[],retainedCount:retained.size,cloned:[],changedLiterals:changes.length};
     }
     const removed = [...closure].filter(([k]) => !retained.has(k)).map(([, element]) => element);
     const changes = [item, ...removed.map(({ node }) => node)].map(({ start, end }) => ({

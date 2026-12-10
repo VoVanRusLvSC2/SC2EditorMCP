@@ -20,6 +20,7 @@ import {runPresentationCheck,readOwnedRecordingMedia} from './presentationChecks
 import {runRouteCheck} from './routeChecks.js';
 import {runCounterattack} from './counterattack.js';
 import {inspectVictoryFrames} from './visualVictory.js';
+import {observeResultScreen,resultCapture} from './resultScreen.js';
 import {preparePadProbe} from './padPreparation.js';
 import {observePadQueries} from './padChecks.js';
 import {planQuality,qualityPlanSchema} from './qualityPlan.js';
@@ -229,7 +230,7 @@ export class ProjectTestWorkspace {
     j.checks.push(check);if(check.status!=='passed')return;
    }
    if(m.game&&(m.game.pads.length||m.game.pathing.length)&&!await this.pads(j,runtime))return;
-   const mainGame=m.game&&(!(m.game.pads.length||m.game.pathing.length)||m.game.ready||m.game.startupEvents.length||m.game.routes.length||m.game.formations.length||m.game.combats.length||m.game.scenarios.length||m.game.counterattack||m.game.actions.length||m.game.presentations.length||m.game.views.length||m.game.capture||m.game.diagnostics.required);
+   const mainGame=m.game&&(!(m.game.pads.length||m.game.pathing.length)||m.game.ready||m.game.startupEvents.length||m.game.routes.length||m.game.formations.length||m.game.combats.length||m.game.scenarios.length||m.game.counterattack||m.game.actions.length||m.game.presentations.length||m.game.views.length||m.game.resultScreen||m.game.capture||m.game.diagnostics.required);
    if(m.game&&mainGame){this.checkCancel(j);j.phase='launch';const config=runtime.game.configuration();if(!config.configured||!config.launchEnabled){j.checks.push({id:'game.launch',status:'unsupported',required:m.game.required,reason:'Game runtime or explicit launch configuration unavailable'});return;}attemptedAttach=true;const attached=await runtime.game.attach(privateArchive,m.game.timeout,m.game.renderBackend);j.gameRuntime=runtime.game.configuration().runtimeIdentity;await this.record(j,'launch',attached);
     j.checks.push(gameLaunchCheck(attached,m.game.required));
     if(j.checks.at(-1)!.status!=='passed'){
@@ -271,6 +272,7 @@ export class ProjectTestWorkspace {
      j.checks.push({id:'game.ready',status:found?'passed':'failed',required:true,reason:found?undefined:'Named startup unit and any declared vitals were not observed before the deadline'});if(!found)return;
     }
     const before=await runtime.game.call('game.diagnostics',{limit:128});await this.record(j,'diagnostics_before',before);
+    const resultBaseline=m.game.resultScreen?await resultCapture(j.directory,'ResultBefore',(method,args)=>runtime!.game.call(method,args)).catch(()=>undefined):undefined;
     if(m.game.startupEvents.length){
      j.phase='startup_events';
      j.checks.push(...await observeStartupEvents(m.game.startupEvents,{call:(method,args)=>runtime!.game.call(method,args),body:testBody,checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,record:async(page,result)=>{const id='startup_events_'+page;await this.record(j,id,result);return path.join(j.directory,id+'.json');}}));
@@ -353,6 +355,12 @@ export class ProjectTestWorkspace {
       }catch(error){victory.evidence={...victory.evidence,visualError:String(error).slice(0,512)};}
      }
      j.checks.push(...counterattack);
+    }
+    if(m.game.resultScreen){
+     j.phase='result_screen';
+     if(m.game.scenarios.some(s=>s.required&&j.checks.find(c=>c.id==='scenario:'+s.id)?.status!=='passed'))
+      j.checks.push({id:'game.result_screen',status:'not_checked',required:m.game.resultScreen.required,reason:'A required scenario did not pass'});
+     else j.checks.push(await observeResultScreen(j.directory,m.game.resultScreen,(method,args)=>runtime!.game.call(method,args),()=>this.checkCancel(j),resultBaseline));
     }
    }
   }catch(e){const reason=e instanceof Error?e.message:String(e);if(reason!=='TEST_CANCEL_REQUESTED')j.checks.push({id:j.phase||'runner',status:'failed',required:true,reason});}

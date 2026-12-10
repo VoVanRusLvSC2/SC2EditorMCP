@@ -54,6 +54,29 @@ async function fixture(t:test.TestContext,options:{blocked?:boolean;detour?:bool
 }
 const manifest={version:1,map:'Map.SC2Map',expectedGameBuild:'5.0.17.98310',game:{capture:false,points:{start:{x:12,y:20},end:{x:19,y:22}},routes:[{id:'gate',from:'start',to:'end',type:'Marine',mobility:'ground',timeout:1}]}};
 
+test('result screen observes the retained game after scenarios and before cleanup',async t=>{
+ const f=await fixture(t),call=f.runtime.game.call;
+ let observed=0;
+ f.runtime.game.call=async(method,args)=>{
+  if(method==='game.ui.inspect'){
+   observed++;
+   assert(f.owned());
+   assert(f.calls.some(row=>row.method==='game.test.run'));
+   return ok({backend:'native',snapshotConsistent:true,truncated:false,controls:[
+    {visible:true,path:'GameUI/GameOver/Title',text:'Victory!'},
+   ]});
+  }
+  return call(method,args);
+ };
+ const p=await f.tests.plan({version:1,map:'Map.SC2Map',game:{capture:false,
+  scenarios:[{id:'win',steps:[{method:'game.status'}]}],resultScreen:{text:'Victory',timeout:1}}});
+ const r=await finished(f.tests,(await f.tests.run(p.planId)).jobId);
+ assert.equal(r.outcome,'passed');
+ assert.equal(r.checks.find(c=>c.id==='game.result_screen')?.evidence?.method,'native UI');
+ assert.equal(observed,1);
+ assert.equal(f.owned(),false);
+});
+
 test('missing native GUI context blocks explicit and saved-artifact compilation before any worker starts',async t=>{
  const f=await fixture(t);let nativeCalls=0;f.runtime.editor.check=async()=>{nativeCalls++;return {id:'unexpected'} as any;};
  for(const editor of [{checks:['compile']},{checks:['compile'],contextLabel:'   '},{checks:['save_reopen'],gameArtifact:'native_saved'}]){

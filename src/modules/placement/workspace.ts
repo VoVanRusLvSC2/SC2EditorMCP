@@ -11,6 +11,7 @@ import { editorPlacementPresence } from "./editorPresence.js";
 import { planPositions, seededRandom,placementAreaBounds,scatterClusters } from "./planner.js";
 import { DistanceIndex } from "./spatialIndex.js";
 import { compactPlacementPlan } from "./summary.js";
+import { assertNoObjectReferences } from "./objectReferences.js";
 import {
   scatterDoodadsSchema,
   snapObjectsSchema,
@@ -122,6 +123,7 @@ export class PlacementWorkspace {
       | "diskSha256"
     > & { request: unknown },
   ): Promise<PlacementPlan> {
+    await assertNoObjectReferences(this.workspace,input.operations.flatMap(op=>op.op==="remove"?[op.objectId]:[]),input.objectFile);
     const hash = requestHash(input.request);
     const existing = [...this.plans.values()].find(
       (plan) => plan.requestHash === hash,
@@ -762,7 +764,7 @@ export class PlacementWorkspace {
       warnings:
         args.op === "remove"
           ? [
-              "Trigger/Galaxy references to placed object IDs are not discoverable and are not updated.",
+              "Known local literal references block removal. Dynamic IDs and external includes remain unchecked.",
             ]
           : [],
       ...(args.bounds ? { bounds: args.bounds } : {}),
@@ -773,7 +775,7 @@ export class PlacementWorkspace {
     if(!args.objectIds.length||args.objectIds.length>5000||new Set(args.objectIds).size!==args.objectIds.length)throw new Error('INVALID_REMOVE_BATCH');
     const file=args.objectFile??'Objects',raw=await this.workspace.readRaw(file),document=new PlacementDocument(raw.text,file),present=new Set(document.list().map(o=>o.id));
     for(const id of args.objectIds)if(!Number.isInteger(id)||id<1||!present.has(id))throw new Error('REMOVE_OBJECT_MISSING: '+id);
-    return this.remember({request:args,objectFile:file,componentListFile:args.componentListFile??'ComponentList.SC2Components',operations:args.objectIds.map(objectId=>({op:'remove' as const,objectId})),candidates:[],evidence:['INFERRED'],warnings:['Trigger/Galaxy object references are not rewritten; callers must select disposable decoration IDs.']});
+    return this.remember({request:args,objectFile:file,componentListFile:args.componentListFile??'ComponentList.SC2Components',operations:args.objectIds.map(objectId=>({op:'remove' as const,objectId})),candidates:[],evidence:['INFERRED'],warnings:['Known local literal references block removal. Dynamic IDs and external includes remain unchecked.']});
   }
 
   async setVariations(args:{assignments:Array<{objectId:number;variation:number}>;objectFile?:string;componentListFile?:string}) {
@@ -1269,6 +1271,7 @@ export class PlacementWorkspace {
     const transaction = await this.workspace.applyRawTransaction(
       [plan.objectFile, plan.componentListFile],
       async (sources) => {
+        await assertNoObjectReferences(this.workspace,plan.operations.flatMap(op=>op.op==="remove"?[op.objectId]:[]),plan.objectFile);
         const next = new Map(sources);
         for(const file of Object.keys(plan.sourceSha256).filter(file=>file!==plan.objectFile&&file!==plan.componentListFile)){
           const effective=await this.workspace.binary.read(file),disk=await this.workspace.readBinaryDependency(this.workspace.resolveUserPath(file),true);

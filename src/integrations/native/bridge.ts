@@ -77,7 +77,7 @@ export class NativeEditorBridge {
   }
   configuration(){return {available:!!this.client||existsSync(path.join(this.home,'sc2-mcp-runtime.json'))||!!this.env.SC2_NATIVE_MCP_PATH,
     expectedVersion:this.expectedVersion,nativeProtocol:nativeRelease.nativeProtocol,runtimeHome:this.home,transport:'retained stdio MCP',launchPolicy:'Explicit editor.check/editor.capture may start an owned hidden Editor on private map copies',
-    stability:'Pinned1.1 release candidate with API contract1; native startup, compilation and rendering require local evidence',updatePolicy:'Pinned complete release; setup does not auto-upgrade or start an Editor',workerDirectory:this.workerDirectory(),storageLayout:'compact-owned-v1',artifactStorage:this.storage.external?'configured_external':'workspace_default',pathBudget:nativePathBudget(this.workerDirectory()),
+    stability:'Pinned release candidate with API contract 1; native startup, compilation and rendering require local evidence',updatePolicy:'Pinned complete release; setup does not auto-upgrade or start an Editor',workerDirectory:this.workerDirectory(),storageLayout:'compact-owned-v1',artifactStorage:this.storage.external?'configured_external':'workspace_default',pathBudget:nativePathBudget(this.workerDirectory()),
     setup:'npm run native:setup',gameplayValidation:false,fastMapPreview:'map.preview (ModKit)',terrainCameraControl:'Saved cameras or explicit target XYZ/angles/distance/FOV; fresh native readback required'};}
   private async connect(){
     return this.connecting??=this.connectImpl().catch(error=>{this.connecting=undefined;throw error;});

@@ -343,3 +343,16 @@ by owner and ID; foreign libraries and different base types remain errors.
 Event/Action argument selectors and nominal preset types keep their existing
 ParamDef and preset-owner validation. This does not create a Native definition
 or infer a conversion from a matching script-value string.
+## Existing mission edits and Galaxy recovery
+
+`trigger.graph.edit` accepts `set_literals` for an existing trigger. Use its
+library, trigger ID and current `Triggers` SHA-256. Supply `changes` containing
+`parameterId`, `expected` and `value` for each owned integer, fixed or boolean
+literal. Shared subgraphs and stale values reject the edit. The patch preserves
+IDs and folder membership. Regenerate or compile the saved runtime afterwards.
+
+`recovery.status` reports the explicit `SC2_TRIGGER_RECOVERY_ROOT` checkout.
+`recovery.build` recovers GUI into a separate candidate archive. Use
+`expectedRevision` to qualify an exact checkout and `benchmark: true` to
+request the prepared strict benchmark. It never updates the checkout or starts
+StarCraft II.

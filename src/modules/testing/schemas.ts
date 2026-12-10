@@ -33,6 +33,7 @@ export const testManifestSchema=z.object({
   combats:z.array(combatSchema).max(8).default([]),
   presentations:z.array(presentationSchema).max(4).default([]),
   scenarios:z.array(z.object({id:name,required:z.boolean().default(true),steps:z.array(step).min(1).max(32)}).strict()).max(16).default([]),
+  resultScreen:z.object({text:z.string().trim().min(1).max(64).default('Victory'),required:z.boolean().default(true),timeout:z.number().int().min(1).max(30).default(8)}).strict().optional(),
   counterattack:counterattackSchema.optional(),
   actions:z.array(actionCheckSchema).max(16).default([]),
   views:z.array(view).max(8).default([]),

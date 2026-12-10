@@ -25,6 +25,11 @@ Renderer v61 includes original DDS 2D/cube mip transport, qualified native UV/de
 4. Before archive export, stage document scenes under `Base.SC2Data/Cutscenes` and call `cutscene.register_document`. Standalone scene authoring does not automatically register the native document component.
 5. Use `cutscene.runtime.validate` only with an actual Editor/SC2 adapter.
 
+On an existing map, `cutscene.playback.inspect` checks the document scene's
+registration and finds exact literal `CutsceneCreate` calls in the selected
+Galaxy. It reports whether each call requests autoplay. Follow dynamic paths
+and manual play handles separately, then check playback in the game.
+
 `compose` and `apply` already validate and return semantic diff/status. Separate `validate` and `diff` calls are optional inspection tools, not mandatory steps.
 
 | Tool | Purpose |

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compile } from './mission.mjs';
 import { labelFolders } from './folder-labels.mjs';
@@ -28,8 +29,10 @@ const [
 const started = performance.now();
 const { galaxy, placements, folders, stats } = compile();
 const evidence = { stats, timingMs: {} };
-const scratch = await mkdtemp(join(here, '.build-'));
-const source = resolve(process.env.SC2_EVACUATION_TEMPLATE ?? join(here, 'NightfallEvacuation.SC2Map'));
+// Recovery's MPQ helper needs headroom below Windows legacy path limits.
+const scratch = await mkdtemp(join(tmpdir(), 'sc2-nightfall-'));
+assert(process.env.SC2_EVACUATION_TEMPLATE, 'Set SC2_EVACUATION_TEMPLATE to the original Nightfall Cascade template.');
+const source = resolve(process.env.SC2_EVACUATION_TEMPLATE);
 const components = join(scratch, 'source');
 const runtimeName = 'NightfallEvacuation-Runtime.SC2Map';
 const prepared = join(scratch, runtimeName);
@@ -115,8 +118,8 @@ async function organize(candidate) {
 const transport = new StdioClientTransport({
   command: process.execPath, args: ['dist/index.js'], cwd: mcpHome, stderr: 'inherit',
   env: {
-    ...process.env, SC2_UI_ROOT: scratch, SC2_MCP_PROFILE: 'recovery',
-    SC2_TRIGGER_RECOVERY_AUTO_UPDATE: '0', SC2_GAME_ALLOW_LAUNCH: '0',
+    ...process.env, SC2_UI_ROOT: scratch, SC2_MCP_PROFILE: 'workflow',
+    SC2_GAME_ALLOW_LAUNCH: '0',
   },
 });
 const client = new Client({ name: 'nightfall-evacuation-build', version: '1.0.0' });
@@ -124,7 +127,9 @@ let baseline;
 try {
   [baseline] = await Promise.all([time('prepare', prepare), time('connect', () => client.connect(transport))]);
   const recovery = await time('recovery', async () => {
-    const response = await client.callTool({ name: 'recovery.build', arguments: { map: runtimeName } }, { timeout: 280000 });
+    const response = await client.callTool({ name: 'recovery.build', arguments: {
+      map: runtimeName, benchmark: true, expectedRevision: 'b604e69e9ba9a4f5c490f65ef65788783b891ffb',
+    } }, { timeout: 280000 });
     const result = response.content[0]?.text;
     if (response.isError) throw Error(result);
     return JSON.parse(result);

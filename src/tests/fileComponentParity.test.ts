@@ -156,6 +156,31 @@ test("DocumentInfo dependencies and binary header share one guarded save", async
   assert.deepEqual(await f.read("DocumentHeader"), originalHeader);
 });
 
+test("GUI literal patch retains all IDs and rejects a shared or stale parameter", async (t) => {
+  const f=await fixture(t);
+  const original=[
+    '<TriggerData><Root><Item Type="Trigger" Id="A1111111"/><Item Type="Trigger" Id="A2222222"/></Root>',
+    '<Element Type="Trigger" Id="A1111111"><Action Type="FunctionCall" Id="B1111111"/><Action Type="FunctionCall" Id="B2222222"/></Element>',
+    '<Element Type="Trigger" Id="A2222222"><Action Type="FunctionCall" Id="B2222222"/></Element>',
+    '<Element Type="FunctionCall" Id="B1111111"><Parameter Type="Param" Id="C1111111"/></Element>',
+    '<Element Type="FunctionCall" Id="B2222222"><Parameter Type="Param" Id="C2222222"/></Element>',
+    '<Element Type="Param" Id="C1111111"><ValueType Type="int"/><Value>4</Value></Element>',
+    '<Element Type="Param" Id="C2222222"><ValueType Type="int"/><Value>7</Value></Element>',
+    '</TriggerData>',
+  ].join('\n');
+  await f.write("Triggers",original);
+  const before=await f.call("trigger.inspect");
+  const edit=(parameterId:string,expected:number)=>f.call("trigger.graph.edit",{
+    id:"A1111111",expectedSha256:before.sha256,dryRun:false,stage:false,
+    operation:{op:"set_literals",changes:[{parameterId,expected,value:5}]},
+  });
+  await assert.rejects(edit("C2222222",7),/TRIGGER_LITERAL_NOT_EXCLUSIVELY_OWNED/);
+  await assert.rejects(edit("C1111111",3),/TRIGGER_LITERAL_STALE/);
+  assert.equal((await f.read("Triggers")).toString(),original);
+  assert.equal((await edit("C1111111",4)).changedLiterals,1);
+  assert.equal((await f.read("Triggers")).toString(),original.replace("<Value>4</Value>","<Value>5</Value>"));
+});
+
 test("GUI trigger clone remaps owned references and delete retains shared nodes", async (t) => {
   const f = await fixture(t),
     strings = "enUS.SC2Data/LocalizedData/TriggerStrings.txt";

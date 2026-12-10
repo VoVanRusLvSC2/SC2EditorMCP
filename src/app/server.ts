@@ -20,6 +20,7 @@ import { registerCascTools } from "../modules/casc/tools.js";
 import { projectPreflight } from "./preflight.js";
 import { registerScriptTools } from "../modules/script/tools.js";
 import { registerTriggerTools } from "../modules/trigger/tools.js";
+import { registerRecoveryTools } from "../modules/triggerRecovery/tools.js";
 import { createUiServer } from "../mcp/uiServer.js";
 import { createProject, type Project } from "./project.js";
 import { registerLiveTools } from "../modules/live/tools.js";
@@ -112,6 +113,7 @@ export function createProjectServer(project: Project) {
     registerPreviewBatch(server, project.dialogPreview);
   }
   if (enabled("map")) registerMapTools(server, project.map);
+  if (enabled("script")) registerRecoveryTools(server, project.workspace);
   if (enabled("mission")) {
     registerWorldTools(
       server,

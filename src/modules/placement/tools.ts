@@ -13,6 +13,7 @@ import {
   snapObjectsSchema,
 } from "./decorationSchemas.js";
 import { compactPlacementPlan } from "./summary.js";
+import { inspectObjectReferences } from "./objectReferences.js";
 import type {
   PlacementBounds,
   PlacementLayout,
@@ -332,7 +333,7 @@ export function registerPlacementTools(server: McpServer, context: PlacementTool
     "placement.remove",
     {
       description:
-        "Create a minimal source-span removal plan. Trigger/Galaxy references cannot currently be proven and are warned about.",
+        "Create a minimal source-span removal plan. Known literal GUI/Galaxy references block removal. Dynamic IDs and external includes remain unchecked.",
       inputSchema: z.object({
         ...commonFiles,
         objectId: z.number().int().positive(),
@@ -340,11 +341,16 @@ export function registerPlacementTools(server: McpServer, context: PlacementTool
     },
     async (args) => textResult(await placement.mutate({ ...args, op: "remove" })),
   );
+  server.registerTool("placement.gui_unit_references", {
+    description: "Find known literal map-object references by ID in placed-unit, point and camera Galaxy calls, map-local Custom Script and typed GUI parameters. Report dynamic or external coverage limits.",
+    inputSchema: z.object({objectIds:z.array(z.number().int().positive().max(0xffffffff)).min(1).max(5000),objectFile:z.string().optional()}).strict(),
+    annotations: {readOnlyHint:true},
+  },async args=>textResult(await inspectObjectReferences(placement.workspace,args.objectIds,args.objectFile)));
   server.registerTool(
     "placement.removeBatch",
     {
       description:
-        "Plan atomic removal of 1–5000 exact existing object IDs. No mutation until placement.apply; stale source guards retained. Does not rewrite Trigger/Galaxy references.",
+        "Plan atomic removal of 1–5000 exact IDs. Known literal GUI/Galaxy references block planning and apply. Does not rewrite references.",
       inputSchema: z
         .object({
           ...commonFiles,

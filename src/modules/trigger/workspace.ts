@@ -332,7 +332,7 @@ export class TriggerWorkspace {
     const args = triggerGraphEditSchema.parse(input);
     const targetLocale = args.locale + ".SC2Data/LocalizedData/TriggerStrings.txt";
     const locales =
-      args.operation.op === "delete"
+      args.operation.op === "delete" || args.operation.op === "set_literals"
         ? []
         : [
             ...new Set([
@@ -376,7 +376,7 @@ export class TriggerWorkspace {
               updates.set(newKey, entry.value);
             }
           }
-          if (op.op !== "delete" && file === targetLocale)
+          if ((op.op === "rename" || op.op === "clone") && file === targetLocale)
             updates.set(
               this.nameKey("Trigger", args.library, graphEdit?.newId ?? args.id),
               op.name,
@@ -401,6 +401,7 @@ export class TriggerWorkspace {
       clonedNodes: graphEdit?.cloned.length ?? 0,
       removedNodes: graphEdit?.removed.length ?? 0,
       retainedSharedNodes: graphEdit?.retainedCount ?? 0,
+      changedLiterals: graphEdit?.changedLiterals ?? 0,
       requiresRuntimeRegeneration: args.operation.op !== "rename",
     };
   }

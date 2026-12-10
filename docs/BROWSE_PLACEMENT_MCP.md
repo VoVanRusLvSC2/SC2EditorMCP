@@ -167,3 +167,10 @@ These are request templates. Obtain the actual key from the current index; never
 ```
 
 Actual request/response traces for the fixture demonstration are in `examples/browse-placement/runs/demo-72Uc1f/DEMONSTRATION.json`; this is explicitly not a real-map/standard-assets proof.
+## Check references before removing objects
+
+Use `objects unit_refs ids=101,102` or `placement.gui_unit_references` with
+`objectIds`. The scanner reports literal map-local lookups from
+`MapScript.galaxy`, GUI parameters and Custom Script. Both placement remove
+planning and application reject referenced IDs. Dynamic IDs and external
+includes still require review.

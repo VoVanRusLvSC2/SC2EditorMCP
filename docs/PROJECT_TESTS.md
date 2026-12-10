@@ -869,3 +869,11 @@ MapInfo validation, game assertions and cleanup status. To exercise the
 derivative at runtime, add steps
 that place or create `DerivedUnit` and check its behavior. Include
 `game.capture` when the appearance needs review.
+## Verify the final result screen
+
+Add `"resultScreen": {"text":"Victory","timeout":8}` under `game` to require
+the native result screen after the declared steps. The suite captures a
+baseline and checks the result in the same game session. Windows OCR can
+confirm the title and standard result controls from hash-bound before and
+after frames when the native frame tree lacks the title. Unreadable proof
+leaves the check inconclusive. The report retains the final PNG.

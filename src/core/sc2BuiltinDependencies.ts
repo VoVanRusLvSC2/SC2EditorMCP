@@ -7,5 +7,5 @@ export const sc2BuiltinDependencies:Readonly<Record<string,readonly string[]>>={
 
 /** Stock catalogs loaded implicitly for recognized Blizzard package profiles. */
 export const implicitSc2CatalogFiles = [
-  "actordata.xml", "modeldata.xml", "unitdata.xml", "abildata.xml", "waterdata.xml", "footprintdata.xml", "lightdata.xml",
+  "actordata.xml", "modeldata.xml", "unitdata.xml", "abildata.xml", "waterdata.xml", "footprintdata.xml", "lightdata.xml", "sounddata.xml",
 ] as const;

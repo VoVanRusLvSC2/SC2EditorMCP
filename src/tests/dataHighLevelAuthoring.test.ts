@@ -85,6 +85,22 @@ async function fixture(t: test.TestContext, beforeCleanup?: () => Promise<void> 
 }
 const command = (body: string) => `data spell file=${file} ${body} model=Impact face=Face`;
 
+test("the public unit bundle builds two spells in one transaction and rejects duplicate cells", async t => {
+  const f=await fixture(t), tool=f.tools.get("data.unit.with_spells")!;
+  const spell={kind:"pulse",damage:25,model:"Impact",face:"Face"};
+  const request={file,dryRun:false,stage:false,unit:{id:"Hero",from:"Marine"},
+    spells:[{...spell,id:"Pulse",slot:10},{...spell,id:"Second",slot:11}]};
+  assert.throws(()=>tool.schema.parse({...request,spells:[request.spells[0],{...request.spells[1],slot:10}]}),/Duplicate spell ID or command-card cell/);
+  const result=await runMcpBatch([{id:"hero",tool:"data.unit.with_spells",args:request}],f.tools,{});
+  assert.equal(result.ok,true,JSON.stringify(result));
+  assert.deepEqual(f.calls,["data.unit.with_spells"]);
+  const doc=new DataDocument(await fs.readFile(path.join(f.root,file),"utf8"));
+  assert.ok(doc.objects().some(row=>row.domain==="Actor"&&row.id==="Hero"));
+  assert.match(doc.source,/AbilCmd="Pulse,Execute"/);
+  assert.match(doc.source,/AbilCmd="Second,Execute"/);
+  assert.deepEqual(f.workspace.draftFiles(),[]);
+});
+
 test("compact spell animation participates in the same verified-asset transaction and invalid sequences roll everything back", async (t) => {
   const f = await fixture(t);
   f.data.animationModelReader = async (resources) => ({

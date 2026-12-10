@@ -2,6 +2,28 @@ import test from 'node:test';import assert from 'node:assert/strict';import{prom
 import{Workspace}from'../core/workspace.js';import{BrowseWorkspace}from'../modules/browse/workspace.js';import{DataWorkspace}from'../modules/data/workspace.js';import{PlacementWorkspace}from'../modules/placement/workspace.js';
 import{registerPlacementTools}from'../modules/placement/tools.js';import{compactResult}from'../app/mcpBatch.js';import type{McpServer}from'@modelcontextprotocol/server';
 import{createProject}from'../app/project.js';import{createProjectServer}from'../app/server.js';import{projectToolRegistry}from'../app/toolServer.js';import{resolveModuleSelection}from'../app/moduleSelection.js';
+import { inspectObjectReferences } from '../modules/placement/objectReferences.js';
+
+test('literal object references block removal at planning and after a plan is created', async t => {
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-object-refs-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  await fs.cp('src/tests/fixtures/browse-placement-map',root,{recursive:true});
+  const workspace=new Workspace(root),placement=new PlacementWorkspace(workspace,new BrowseWorkspace(workspace,new DataWorkspace(workspace)));
+  const [id,free]=(await placement.scan()).objects.map(object=>object.id!);
+  const plan=await placement.removeBatch({objectIds:[id]});
+  await fs.writeFile(path.join(root,'MapScript.galaxy'),[
+    '// UnitFromId('+free+');',
+    'void Probe() { point a = PointFromId('+id+'); unit u = UnitFromId(variable); }',
+  ].join('\n'));
+  await fs.writeFile(path.join(root,'Triggers'),'<TriggerData><Element Type="Param" Id="P"><ValueType Type="unit"/><ValueId Id="'+id+'"/></Element><Element Type="CustomScript" Id="C"><ScriptCode>CameraInfoFromId('+id+');</ScriptCode></Element></TriggerData>');
+  const report=await inspectObjectReferences(workspace,[id,free]);
+  assert.equal(report.total,3);
+  assert.equal(report.unresolved,1);
+  assert.deepEqual(new Set(report.references.map(ref=>ref.kind)),new Set(['point','unit','camera']));
+  await assert.rejects(placement.removeBatch({objectIds:[id]}),/PLACEMENT_OBJECT_REFERENCED/);
+  await assert.rejects(placement.apply(plan.id,{dryRun:false,stage:false}),/PLACEMENT_OBJECT_REFERENCED/);
+  assert.equal((await placement.scan()).objects.some(object=>object.id===id),true);
+});
 test('compact removal applies and saves only the requested component IDs',async()=>{
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-remove-author-'));await fs.cp('src/tests/fixtures/browse-placement-map',root,{recursive:true});
 const project=await createProject(root,{selection:resolveModuleSelection({SC2_MCP_PROFILE:'workflow'})}),server=createProjectServer(project);

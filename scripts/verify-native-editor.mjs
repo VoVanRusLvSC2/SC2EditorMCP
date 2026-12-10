@@ -15,11 +15,14 @@ const project=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const args=process.argv.slice(2),values={},cameraIds=[];let live=false;
 for(let i=0;i<args.length;i++){
   const flag=args[i];if(flag==='--live'){live=true;continue;}
-  if(!['--workspace','--archive','--camera-id'].includes(flag)||!args[i+1])throw Error('Usage: node scripts/verify-native-editor.mjs [--workspace DIR] [--live --archive MAP [--camera-id ID ...]]');
+  if(!['--workspace','--archive','--camera-id','--checks'].includes(flag)||!args[i+1])throw Error('Usage: node scripts/verify-native-editor.mjs [--workspace DIR] [--live --archive MAP [--checks load,compile] [--camera-id ID ...]]');
   if(flag==='--camera-id')cameraIds.push(args[++i]);else values[flag]=args[++i];
 }
 if(live&&!values['--archive'])throw Error('--live requires a saved --archive');
 if(cameraIds.length>3||cameraIds.length&&!live)throw Error('Up to three --camera-id values require --live');
+const checks=values['--checks']?.split(',')??['load','save_reopen','compile'];
+if(values['--checks']&&(!live||new Set(checks).size!==checks.length||checks.some(check=>!['load','save_reopen','compile'].includes(check))))
+  throw Error('--checks requires --live and unique load,save_reopen,compile entries');
 const workspace=path.resolve(values['--workspace']??process.env.SC2_UI_ROOT??project);
 const archive=values['--archive'],input=archive?path.resolve(workspace,archive):undefined;
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
@@ -60,16 +63,20 @@ const record={mode:live?'live_native':'frontend_only',startedAt:new Date().toISO
 try{
   record.initialize=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'SC2EditorToolkit acceptance',version:'1'}});
   child.stdin.write(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'})+'\n');
-  record.tools=(await rpc('tools/list',{})).tools.map(t=>t.name).filter(n=>n.startsWith('editor.'));assert.equal(record.tools.length,9);
+  record.tools=(await rpc('tools/list',{})).tools.map(t=>t.name).filter(n=>n.startsWith('editor.'));
+  for(const name of ['status','check','capture','cameras','diagnostics','job','stop'])assert.ok(record.tools.includes('editor.'+name),'Missing editor.'+name);
   record.status=(await call('editor.status',{connect:true})).value;
-  assert.equal(record.status.frontend.server.version,record.status.expectedVersion);assert.equal(record.status.frontend.tools.length,18);
+  assert.equal(record.status.frontend.server.version,record.status.expectedVersion);
+  for(const name of ['sc2_editor_start','sc2_compile_all','sc2_save_reopen','sc2_list_map_cameras','sc2_capture_terrain','sc2_diagnostics'])
+    assert.ok(record.status.frontend.tools.includes(name),'Missing upstream '+name);
   if(live){
-    const checked=await run('editor.check',{archive,checks:['load','save_reopen','compile'],includeDiffs:true});
-    assert.equal(checked.result.outcome,'passed');assert.equal(checked.result.checks.compile.nativeCompilePassed,true);
-    assert.equal(checked.result.checks.save_reopen.componentComparison.savedToReopenedEqual,true);
-    if(/\.sc2map$/i.test(archive)){
+    const checked=await run('editor.check',{archive,checks,includeDiffs:true});
+    assert.equal(checked.result.outcome,'passed');
+    if(checks.includes('compile'))assert.equal(checked.result.checks.compile.nativeCompilePassed,true);
+    if(checks.includes('save_reopen'))assert.equal(checked.result.checks.save_reopen.componentComparison.savedToReopenedEqual,true);
+    if(/\.sc2map$/i.test(archive)&&(!values['--checks']||cameraIds.length)){
       await run('editor.cameras',{archive,limit:100});
-      const map=await run('editor.capture',{archive,mode:'map',size:1024});await image(map);
+      if(!values['--checks']){const map=await run('editor.capture',{archive,mode:'map',size:1024});await image(map);}
       for(const cameraId of cameraIds){const frame=await run('editor.capture',{archive,mode:'viewport',cameraId});assert.equal(frame.result.capture.mapCamera.nativeSelectionVerified,true);await image(frame);}
     }
     await run('editor.diagnostics',{});assert.equal(sha(await fs.readFile(input)),before);record.sourceUnchanged=true;

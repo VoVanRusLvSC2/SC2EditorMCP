@@ -666,3 +666,11 @@ The [2026-10-30 scoped presentation workflow record](verification/presentation-w
 contains public-MCP authoring, native Editor load/compile, one observed projectile
 hit and separate frame-review evidence. Timed animation/VFX and audible sound
 remain unverified by its camera-only still.
+## Build a unit and its spells in one call
+
+`data.unit.with_spells` accepts the existing Unit copy fields under `unit` and
+one to four spell recipes under `spells`. Set each spell's command-card `slot`
+and optional `page`. The Unit ID is bound automatically. Duplicate spell IDs
+or card cells reject the complete request before writing. Use the existing
+dry-run, stage and save flow. The receipt includes authoring timings. Native
+button placement, effect behavior and presentation need their own game check.

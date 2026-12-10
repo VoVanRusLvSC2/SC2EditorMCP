@@ -52,6 +52,8 @@ const builderTools = new Set([
   "trigger.save",
   "trigger.validate",
   "trigger.inspect",
+  "recovery.status",
+  "recovery.build",
   "terrain.plan_file",
   "terrain.inspect",
   "terrain.palette",
@@ -87,6 +89,7 @@ const builderTools = new Set([
   "data.query",
   "data.peek",
   "data.context",
+  "data.unit.with_spells",
   "data.resolve",
   "casc.search",
   "casc.file.inspect",
@@ -118,7 +121,13 @@ export class ToolVisibilityPolicy {
       ...projectHistoryTools,
       ...(selection.profile === "cutscene-preview"
         ? ["cutscene.preview", "cutscene.render"]
-        : ["ui.preview_batch", ...missionTools]),
+        : [
+            "ui.preview_batch",
+            "recovery.status",
+            "recovery.build",
+            "data.unit.with_spells",
+            ...missionTools,
+          ]),
     ]);
   }
 
