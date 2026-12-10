@@ -622,6 +622,42 @@ adapters built successfully. These are editor/model/persistence/compiler checks;
 whole-map gameplay and universal semantic equivalence are not claimed. The owned
 Editor was stopped afterward. No user document was changed or reopened.
 
+## Start a mission from one GUI trigger
+
+Pass `startupTriggers` to `live.trigger.patch` to set up an ordered startup
+sequence in the open English Trigger Editor. Supply the open archive and window
+as usual. For example:
+
+```json
+{
+  "path": "MISSION/InitializeMission",
+  "startupTriggers": ["MISSION/StartEscort", "ECONOMY/StartMining", "FIELD_RELAY/BriefSignalCrew"],
+  "groupHistory": true
+}
+```
+
+The listed triggers must exist and have unique displayed names. The dispatcher
+can be new or can contain an initial part of the requested sequence. MCP creates
+one Map Initialization event on the dispatcher and appends the remaining Run
+Trigger actions in order. Each call checks conditions and waits for completion.
+It removes duplicate initialization events from the dispatcher and direct Map
+Initialization events from the listed triggers. Other events on those triggers
+are preserved. Triggers outside the list keep their own startup behavior.
+
+A matching sequence returns `already_current`. An unrelated event, condition
+or action on the dispatcher, or a conflicting call order, rejects the request
+before the patch starts. Changes use the ordinary patch journal. An unsaved
+startup request enables grouped Undo and Redo by default. Save separately.
+The `startupVerified` result checks the selected GUI bodies. This recipe
+uses the map's GUI declarations and requires no external trigger library.
+
+On Editor 5.0.17.98745, rebuilding the convoy map's dispatcher took eleven
+native GUI commands. One Ctrl+Z removed the group and one Ctrl+Y restored it.
+After Save, the map's generated Galaxy script matched the original byte for
+byte. It registered one Map Initialization event, then called StartEscort,
+StartMining and BriefSignalCrew with both condition checking and waiting
+enabled. The map retained its library list, placed objects and terrain.
+
 ## Existing parameter sources, types and GUI block edits
 
 For a logical multi-step edit, prefer [current-document command patches](LIVE_TRIGGER_PATCH.md):

@@ -4,7 +4,8 @@ import * as z from "zod/v4";
 import type { EditorLiveWorkspace } from "./workspace.js";
 import { registerMemoryTools } from "./memoryTools.js";
 import { triggerMemberCreateSchema, triggerMemberDeleteSchema, triggerMemberListSchema, triggerMemberVerifySchema } from "./triggerMembers.js";
-import { triggerPatchSchema, triggerPatchRecoverSchema } from "./triggerPatch.js";
+import { triggerPatchRecoverSchema } from "./triggerPatch.js";
+import { triggerPatchRequestSchema } from "./triggerPatchPlan.js";
 import { triggerPatchHistorySchema } from "./triggerPatchHistory.js";
 import {
   triggerDeclarationSchema,
@@ -306,6 +307,7 @@ export function registerEditorLiveTools(
     {
       description: [
         "Apply 1–64 compact native GUI edit commands in the current document. Supply archive, windowId, default path, script and optional saveOnComplete.",
+        "Alternatively supply startupTriggers instead of script: an ordered list of existing trigger paths. The path names the startup dispatcher, which can be new. This recipe moves Map Initialization from the listed triggers to the dispatcher and calls them in order using Run Trigger. A matching dispatcher is left intact. Other trigger paths are outside its scope.",
         "Lines use bind, set_integer, set_real, set_unit, set_placed_unit, set_point, set_region, set_trigger, set_camera, set_game_link, set_wait, set_periodic, append_action, append_event, append_condition, edit, move, declaration_set, declaration_rename, declaration_delete, new_declaration, member_create, member_delete, state_set, hint_set, grammar_set, localized_text_set or custom_script_set with their existing arguments.",
         "Omit archive, windowId and expected hashes inside the script. MCP preflights static arguments, obtains fresh native guards, holds one process lease and journals each step before submission.",
         "Append aliases use as=Name, then itemIndex=@Name. itemIndex/actionIndex/eventIndex=last selects the last current sibling.",
@@ -315,9 +317,11 @@ export function registerEditorLiveTools(
         "Grouping also supports global/local and record-field initializers, types and array bounds, global Constant and subtype, parameter types, options and defaults, preset value default flags, function return types, Enabled and Initially On, Hint Text, Grammar Text and Custom Script. Grouped parameter creation checks the original grammar and other watched bodies. Grouped localized_text_set accepts an existing saved Param/Value key used in the current Galaxy, a locale matching the active Editor locale, and a single-line text value.",
         "Keep patchId/pendingId to recover an interrupted sequence without repeating it.",
       ].join(" "),
-      inputSchema: triggerPatchSchema,
+      inputSchema: triggerPatchRequestSchema,
     },
-    async (a) => result(await live.triggerPatches.start(a)),
+    async ({ startupTriggers, script, ...target }) => result(startupTriggers
+      ? await live.triggerPatches.startup({ ...target, startupTriggers })
+      : await live.triggerPatches.start({ ...target, script: script! })),
   );
   server.registerTool(
     "live.trigger.patch_history",

@@ -12,12 +12,14 @@ import {
   commands,
   section,
   triggerPatchSchema,
+  triggerStartupSchema,
   triggerPatchRecoverSchema,
   compileTriggerPatch,
   isTriggerPatchNoOp,
   type Step,
   type Args,
 } from "./triggerPatchPlan.js";
+import { planTriggerStartup } from "./triggerStartup.js";
 import { journal, history, readHistory, type PatchRecord } from "./triggerPatchJournal.js";
 import { TriggerPatchHistory, triggerPatchHistorySchema } from "./triggerPatchHistory.js";
 import {
@@ -153,61 +155,88 @@ export class LiveTriggerPatches {
       await this.patchHistory.stop();
       const target = this.target(a),
         before = await this.triggers.snapshot({ ...target, paths: plan.paths });
-      return withEditorSequenceLease(before.window, async () => {
-        if (await journal.read(before.window, target.archive))
-          throw Error("LIVE_TRIGGER_PATCH_PENDING_RECOVERY_REQUIRED");
-        const fresh = await this.triggers.snapshot({ ...target, paths: plan.paths });
-        if (fresh.sha256 !== before.sha256 || !same(fresh.graph, before.graph))
-          throw Error("LIVE_TRIGGER_PATCH_PREPARATION_CHANGED");
-        if (fresh.graph.missing.some((p) => !plan.future.includes(p)))
-          throw Error("LIVE_TRIGGER_PATCH_OWNER_MISSING");
-        if (a.groupHistory && plan.steps.some(step => step.command === "bind" && step.args.literalType === "Text")) {
-          const { active, registered } = await this.triggers.mapLocales(target);
-          // On the English Editor, stock Undo can replace a translated literal with the English value.
-          if (registered.length > 1 && active !== "enUS")
-            throw Error("LIVE_TRIGGER_PATCH_LOCALIZED_TEXT_HISTORY_REQUIRES_ENGLISH_OR_SINGLE_LOCALE");
-        }
-        if (a.groupHistory) {
-          for (const step of plan.steps) {
-            if (step.command === "localized_text_set") {
-              const { path, key, locale } = step.args;
-              await this.triggers.prepareLocalizedTriggerText(triggerLocalizedTextSchema.parse({ ...target, path, key, locale }));
-            }
+      return this.applyPlan(a, plan, before);
+    });
+  }
+
+  async startup(input: z.input<typeof triggerStartupSchema>) {
+    const a = triggerStartupSchema.parse({ ...input, groupHistory: input.groupHistory ?? !input.saveOnComplete });
+    return this.run(async () => {
+      const target = this.target(a);
+      const before = await this.triggers.snapshot({ ...target, paths: [a.path, ...a.startupTriggers] });
+      if (await journal.read(before.window, target.archive))
+        throw Error("LIVE_TRIGGER_PATCH_PENDING_RECOVERY_REQUIRED");
+      const plan = planTriggerStartup(a, before.graph);
+      if (!plan) return { status: "already_current" as const, path: a.path, startupTriggers: a.startupTriggers,
+        startupVerified: true, mapMutation: false, saved: false };
+      await this.patchHistory.stop();
+      return this.applyPlan(a, plan, before, a);
+    });
+  }
+
+  private applyPlan(a: Omit<z.output<typeof triggerPatchSchema>, "script">, plan: ReturnType<typeof compileTriggerPatch>,
+    before: Awaited<ReturnType<LiveTriggers["snapshot"]>>, startup?: z.output<typeof triggerStartupSchema>) {
+    const target = this.target(a);
+    return withEditorSequenceLease(before.window, async () => {
+      if (await journal.read(before.window, target.archive))
+        throw Error("LIVE_TRIGGER_PATCH_PENDING_RECOVERY_REQUIRED");
+      const fresh = await this.triggers.snapshot({ ...target, paths: plan.paths });
+      if (fresh.sha256 !== before.sha256 || !same(fresh.graph, before.graph))
+        throw Error("LIVE_TRIGGER_PATCH_PREPARATION_CHANGED");
+      if (fresh.graph.missing.some((p) => !plan.future.includes(p)))
+        throw Error("LIVE_TRIGGER_PATCH_OWNER_MISSING");
+      if (a.groupHistory && plan.steps.some(step => step.command === "bind" && step.args.literalType === "Text")) {
+        const { active, registered } = await this.triggers.mapLocales(target);
+        // On the English Editor, stock Undo can replace a translated literal with the English value.
+        if (registered.length > 1 && active !== "enUS")
+          throw Error("LIVE_TRIGGER_PATCH_LOCALIZED_TEXT_HISTORY_REQUIRES_ENGLISH_OR_SINGLE_LOCALE");
+      }
+      if (a.groupHistory) {
+        for (const step of plan.steps) {
+          if (step.command === "localized_text_set") {
+            const { path, key, locale } = step.args;
+            await this.triggers.prepareLocalizedTriggerText(triggerLocalizedTextSchema.parse({ ...target, path, key, locale }));
           }
         }
-        const r: PatchRecord = {
-          id: randomUUID(),
-          archive: target.archive,
-          sha256: fresh.sha256,
-          processId: fresh.window.processId,
-          processStart: fresh.window.processStart,
-          path: a.path,
-          paths: plan.paths,
-          steps: plan.steps,
-          next: 0,
-          saveOnComplete: a.saveOnComplete,
-          graph: fresh.graph,
-          aliases: {},
-          receipts: [],
-          validation: [],
-          status: "prepared",
-        };
-        try {
-          if (a.groupHistory) await this.patchHistory.begin(r.id, target, r.paths, r.steps, fresh);
-          await journal.reserve(fresh.window, r);
-          const result = await this.execute(target, r, fresh.window, a.groupHistory);
-          if (a.groupHistory && r.next === r.steps.length && !r.inflight &&
-              (r.status === "applied" || r.status === "needs_validation")) {
-            const groupedHistory = await this.patchHistory.finish(r.id, r.steps.length);
-            return { ...result, groupedHistory };
-          }
-          if (a.groupHistory) await this.patchHistory.stop();
-          return result;
-        } catch (error) {
-          if (a.groupHistory) await this.patchHistory.stop();
-          throw error;
+      }
+      const r: PatchRecord = {
+        id: randomUUID(),
+        archive: target.archive,
+        sha256: fresh.sha256,
+        processId: fresh.window.processId,
+        processStart: fresh.window.processStart,
+        path: a.path,
+        paths: plan.paths,
+        steps: plan.steps,
+        next: 0,
+        saveOnComplete: a.saveOnComplete,
+        graph: fresh.graph,
+        aliases: {},
+        receipts: [],
+        validation: [],
+        status: "prepared",
+      };
+      try {
+        if (a.groupHistory) await this.patchHistory.begin(r.id, target, r.paths, r.steps, fresh);
+        await journal.reserve(fresh.window, r);
+        const result = await this.execute(target, r, fresh.window, a.groupHistory);
+        let startupCheck: { startupVerified?: boolean; startupVerificationError?: string; status?: "needs_validation" } = {};
+        if (startup && r.next === r.steps.length && !r.inflight) {
+          try { startupCheck = { startupVerified: !planTriggerStartup(startup, r.graph) }; }
+          catch (error) { startupCheck = { startupVerified: false, startupVerificationError: String(error) }; }
+          if (!startupCheck.startupVerified && result.status === "applied") startupCheck.status = "needs_validation";
         }
-      });
+        if (a.groupHistory && r.next === r.steps.length && !r.inflight &&
+            (r.status === "applied" || r.status === "needs_validation")) {
+          const groupedHistory = await this.patchHistory.finish(r.id, r.steps.length);
+          return { ...result, ...startupCheck, groupedHistory };
+        }
+        if (a.groupHistory) await this.patchHistory.stop();
+        return { ...result, ...startupCheck };
+      } catch (error) {
+        if (a.groupHistory) await this.patchHistory.stop();
+        throw error;
+      }
     });
   }
   private async arguments(target: { archive: string; windowId: string }, r: PatchRecord, s: Step, groupHistory: boolean) {

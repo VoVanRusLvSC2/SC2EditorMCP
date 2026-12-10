@@ -12,8 +12,42 @@ import type { LiveTriggers } from "../modules/editorLive/triggers.js";
 import { withEditorLease, withEditorSequenceLease } from "../modules/editorLive/editorLease.js";
 import { compileAuthorScript } from "../app/authoringScript.js";
 import { changedOwnerDirtyRoot, projectDirtyRoots, verifyUnrelated } from "../modules/editorLive/triggerPatchGraph.js";
+import { planTriggerStartup } from "../modules/editorLive/triggerStartup.js";
+import { triggerPatchRequestSchema } from "../modules/editorLive/triggerPatchPlan.js";
 
 const base = { archive: "Current.SC2Map", windowId: "1", path: "MAIN/Start" };
+test("startup plans one ordered dispatcher and moves only the selected Map Initialization events", () => {
+  const row = (parent: number, depth: number, text: string) => ({ parent, depth, text, stateImage: 0 });
+  const paths = ["MAIN/Escort", "ECONOMY/Mining"];
+  const input = { ...base, startupTriggers: paths, groupHistory: true, saveOnComplete: false };
+  const init = "Game -Map initialization";
+  const bodies = paths.map(path => ({ path, items: [row(-1, 0, path.split("/")[1]), row(0, 1, "Events"),
+    row(1, 2, init), row(1, 2, "Timer -Elapsed time is 9.0 Game Time seconds"), row(1, 2, init), row(0, 1, "Actions")] }));
+  const graph = { bodies, missing: [base.path], root: [row(-1, 0, "MAIN"), row(0, 1, "Escort"),
+    row(-1, 0, "ECONOMY"), row(2, 1, "Mining")] };
+  const plan = planTriggerStartup(input, graph)!;
+  assert.ok(triggerPatchRequestSchema.safeParse(input).success);
+  assert.equal(triggerPatchRequestSchema.safeParse({ ...input, script: "append_action action=wait seconds=1" }).success, false);
+  assert.deepEqual(plan.paths, [base.path, ...paths]);
+  assert.equal(plan.steps[0].command, "new_declaration");
+  assert.equal(plan.steps.filter(s => s.command === "append_event").length, 1);
+  assert.deepEqual(plan.steps.filter(s => s.command === "set_trigger").map(s => s.args.triggerName), ["Escort", "Mining"]);
+  assert.deepEqual(plan.steps.filter(s => s.command === "bind").map(s => [s.args.itemIndex, s.args.name]), [[1, "Wait"], [2, "Wait"]]);
+  assert.deepEqual(plan.steps.filter(s => s.command === "edit").map(s => [s.args.path, s.args.itemIndex]),
+    [[paths[0], 3], [paths[0], 1], [paths[1], 3], [paths[1], 1]]);
+  assert.throws(() => planTriggerStartup({ ...input, startupTriggers: [base.path] }, graph), /TARGETS_NOT_UNIQUE/);
+  assert.throws(() => planTriggerStartup(input, { ...graph, bodies: bodies.slice(1) }), /TARGET_MISSING/);
+  assert.throws(() => planTriggerStartup(input, { ...graph, root: [...graph.root, row(2, 1, "Escort")] }), /TARGET_AMBIGUOUS/);
+  assert.throws(() => planTriggerStartup({ ...input, path: "Missing/Start" }, graph), /PARENT_NOT_UNIQUE_OR_MISSING/);
+  const calls = ["Escort", "Mining"].map(name => row(4, 2, "Trigger -Run " + name + "  (Check Conditions, Wait until it finishes)"));
+  const dispatch = { path: base.path, items: [row(-1, 0, "Start"), row(0, 1, "Events"), row(1, 2, init),
+    row(0, 1, "Conditions"), row(0, 1, "Actions"), ...calls] };
+  const ready = { ...graph, missing: [], bodies: [dispatch, ...bodies.map(b => ({ ...b, items: b.items.slice(0, 2) }))] };
+  assert.equal(planTriggerStartup(input, ready), undefined);
+  calls[1].text = calls[1].text.replace("Wait until", "Don't Wait until");
+  assert.deepEqual(planTriggerStartup(input, ready)?.steps.map(s => s.command), ["bind"]);
+  assert.throws(() => planTriggerStartup({ ...input, startupTriggers: [...paths].reverse() }, ready), /CALL_ORDER_CONFLICT/);
+});
 test("a grouped patch can create and address a new top-level GUI trigger", () => {
   const plan = compileTriggerPatch({
     ...base,

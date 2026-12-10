@@ -43,6 +43,14 @@ export const triggerPatchSchema = triggerTargetSchema
     groupHistory: z.boolean().default(false),
   })
   .strict();
+export const triggerStartupSchema = triggerPatchSchema.omit({ script: true }).extend({
+  startupTriggers: z.array(triggerPatchSchema.shape.path).min(1).max(15),
+});
+export const triggerPatchRequestSchema = triggerPatchSchema.partial({ script: true }).extend({
+  groupHistory: z.boolean().optional(),
+  startupTriggers: triggerStartupSchema.shape.startupTriggers.optional(),
+}).refine(value => (value.script !== undefined) !== (value.startupTriggers !== undefined),
+  "Supply either script or startupTriggers.");
 export const triggerPatchRecoverSchema = triggerTargetSchema
   .extend({
     patchId,
@@ -276,8 +284,7 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
   paths: string[];
   future: string[];
 } {
-  const a = triggerPatchSchema.parse(input),
-    labels = new Set<string>();
+  const a = triggerPatchSchema.parse(input);
   const source = a.script
     .split(/\r?\n/)
     .map((line) => {
@@ -292,8 +299,13 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
   const parsed = source
       .split("\n")
       .filter((line) => line.trim() && !line.trim().startsWith("#"))
-      .flatMap((line) => compileAuthorScript(line, "stage")),
-    steps: Step[] = [],
+      .flatMap((line) => compileAuthorScript(line, "stage"));
+  return compilePatchCommands(a, parsed);
+}
+
+export function compilePatchCommands(a: Omit<z.output<typeof triggerPatchSchema>, "script">,
+  parsed: { tool: string; args: Args }[]) {
+  const labels = new Set<string>(), steps: Step[] = [],
     paths = new Set<string>(),
     future = new Set<string>();
   if (!parsed.length || parsed.length > 64) throw Error("LIVE_TRIGGER_PATCH_STEP_BOUND");
