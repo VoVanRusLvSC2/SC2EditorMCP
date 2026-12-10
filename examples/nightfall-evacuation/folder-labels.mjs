@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
+const stockIcon = (name) => 'Assets\\Textures\\ui-editoricon-triggercategories_' + name + '.dds';
+
 export const folderPalette = [
-  { section: 'MAIN', name: 'Mission Setup', color: [24, 91, 169] },
-  { section: 'GAMEPLAY', name: 'Stage Mechanics', color: [22, 120, 77] },
-  { section: 'OBJECTIVE', name: 'Mission Objectives', color: [170, 75, 0] },
-  { section: 'CINEMATIC', name: 'Camera and Story', color: [118, 60, 147] },
-  { section: 'FUNCTIONS', name: 'Reusable Functions', color: [170, 36, 71] },
+  { section: 'MAIN', name: 'Mission Setup', color: [24, 91, 169], icon: stockIcon('general') },
+  { section: 'GAMEPLAY', name: 'Stage Mechanics', color: [22, 120, 77], icon: stockIcon('melee') },
+  { section: 'OBJECTIVE', name: 'Mission Objectives', color: [170, 75, 0], icon: stockIcon('objective') },
+  { section: 'CINEMATIC', name: 'Camera and Story', color: [163, 112, 0], icon: stockIcon('cinematics') },
+  { section: 'FUNCTIONS', name: 'Reusable Functions', color: [170, 36, 71], icon: stockIcon('function') },
 ];
 
 export function labelRootFolders(xml, parsed) {
@@ -35,7 +37,7 @@ export function labelRootFolders(xml, parsed) {
   const definitions = [];
   const names = [];
   const metadata = [];
-  for (const { section, name, color } of folderPalette) {
+  for (const { section, name, color, icon } of folderPalette) {
     const folder = categories.get(section);
     assert(folder, 'Missing category for label ' + section);
     assert(!folder.children.some((node) => node.tag === 'Label'), 'Category already has a label: ' + section);
@@ -50,9 +52,9 @@ export function labelRootFolders(xml, parsed) {
     edits.push({ anchor, text: '<Label Type="Label" Id="' + id + '"/>' });
     items.push('<Item Type="Label" Id="' + id + '"/>');
     definitions.push('<Element Type="Label" Id="' + id + '"><Color>' + [255, ...color].join(',')
-      + '</Color></Element>');
+      + '</Color><Icon>' + icon + '</Icon></Element>');
     names.push({ key: 'Label/Name/' + id, value: name });
-    metadata.push({ section, name, id, rgb: color });
+    metadata.push({ section, name, id, rgb: color, icon });
   }
   edits.push({ anchor: root.endTagStart, text: items.join('') });
   edits.push({ anchor: scope.endTagStart, text: definitions.join('') });

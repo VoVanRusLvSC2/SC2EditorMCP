@@ -1,7 +1,7 @@
 {
   "archive": {
     "file": "NightfallEvacuation.SC2Map",
-    "sha256": "593ea76ccafb20b44c61571824b42183562c6dc14a065e37fba3ca34f9c338a2"
+    "sha256": "0b9d6ebe32972a75aa649083bed9d1d89869d650903246a799e6b723f5f2fc97"
   },
   "stats": {
     "physical": 6471,
@@ -286,7 +286,8 @@
         24,
         91,
         169
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_general.dds"
     },
     {
       "section": "GAMEPLAY",
@@ -296,7 +297,8 @@
         22,
         120,
         77
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_melee.dds"
     },
     {
       "section": "OBJECTIVE",
@@ -306,17 +308,19 @@
         170,
         75,
         0
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_objective.dds"
     },
     {
       "section": "CINEMATIC",
       "name": "Camera and Story",
       "id": "7D320530",
       "rgb": [
-        118,
-        60,
-        147
-      ]
+        163,
+        112,
+        0
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_cinematics.dds"
     },
     {
       "section": "FUNCTIONS",
@@ -326,16 +330,17 @@
         170,
         36,
         71
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_function.dds"
     }
   ],
   "timingMs": {
-    "prepare": 1584,
-    "connect": 5309,
-    "recovery": 34270,
-    "organize": 1508,
-    "verify": 564,
-    "total": 41714
+    "prepare": 1201,
+    "connect": 4597,
+    "recovery": 27778,
+    "organize": 1458,
+    "verify": 501,
+    "total": 34394
   },
   "guiValidation": {
     "valid": true,

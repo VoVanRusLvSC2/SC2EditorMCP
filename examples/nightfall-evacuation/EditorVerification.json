@@ -1,6 +1,6 @@
 {
-  "sourceMapSha256": "593ea76ccafb20b44c61571824b42183562c6dc14a065e37fba3ca34f9c338a2",
-  "privateMapSha256": "593ea76ccafb20b44c61571824b42183562c6dc14a065e37fba3ca34f9c338a2",
+  "sourceMapSha256": "0b9d6ebe32972a75aa649083bed9d1d89869d650903246a799e6b723f5f2fc97",
+  "privateMapSha256": "0b9d6ebe32972a75aa649083bed9d1d89869d650903246a799e6b723f5f2fc97",
   "sameArchiveComponents": true,
   "toolkit": "1.2.0-rc.1",
   "editorBuild": "5.0.17.98745",
@@ -24,7 +24,8 @@
         24,
         91,
         169
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_general.dds"
     },
     {
       "section": "GAMEPLAY",
@@ -34,7 +35,8 @@
         22,
         120,
         77
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_melee.dds"
     },
     {
       "section": "OBJECTIVE",
@@ -44,17 +46,19 @@
         170,
         75,
         0
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_objective.dds"
     },
     {
       "section": "CINEMATIC",
       "name": "Camera and Story",
       "id": "7D320530",
       "rgb": [
-        118,
-        60,
-        147
-      ]
+        163,
+        112,
+        0
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_cinematics.dds"
     },
     {
       "section": "FUNCTIONS",
@@ -64,17 +68,24 @@
         170,
         36,
         71
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_function.dds"
     }
   ],
+  "appearanceOnlyDiff": {
+    "changedComponents": [
+      "Triggers"
+    ],
+    "labelDefinitions": 5
+  },
   "screenshots": [
     {
       "file": "TriggerEditor.png",
-      "sha256": "7f10b89575f4981523d00d8388eb3bbfdc88bd9260fb87ada2742950ad84ede6"
+      "sha256": "61f2708c020bfa0e3040815e845c240e2a8514da9dd69ae2c15b914746f15443"
     },
     {
       "file": "TriggerTree.png",
-      "sha256": "b3c32bb035f9363ccac78a18fda999146bffd29bd011c5a4b807dc21b2272086"
+      "sha256": "571c0c45eb20e133e53b6420f4d600210e1fc04e0476c972e3e59e270db1743a"
     }
   ]
 }

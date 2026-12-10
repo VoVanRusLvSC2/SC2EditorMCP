@@ -18,12 +18,12 @@ Use the mission's route order within each section. Add a third level when it sho
 
 The Editor colors folder names through Label references. Open Data → Modify Labels to create a named color, then right-click a folder and select it under Label. Ctrl+Y is Redo. Nightfall Evacuation saves five custom labels in the map.
 
-| Section | Label color |
-|---|---|
-| MAIN | Blue |
-| GAMEPLAY | Green |
-| OBJECTIVE | Amber |
-| CINEMATIC | Purple |
-| FUNCTIONS | Burgundy |
+| Section | Label color | Stock Editor icon |
+|---|---|---|
+| MAIN | Blue | General |
+| GAMEPLAY | Green | Melee |
+| OBJECTIVE | Amber | Objective |
+| CINEMATIC | Golden yellow | Cinematics |
+| FUNCTIONS | Burgundy | Function |
 
 [Editor tutorial on labels](https://s2editor-guides.readthedocs.io/New_Tutorials/03_Trigger_Editor/052_Trigger_Organization/) · [Expanded folder inventory](TriggerTree.txt) · [Archive comparison](FolderVerification.json)

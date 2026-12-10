@@ -1,6 +1,6 @@
 {
   "beforeArchiveSha256": "a11966a9d4ce700b2b77f4a850ffc842c087e1bafb62a0bcbfbf6977215d0c09",
-  "afterArchiveSha256": "593ea76ccafb20b44c61571824b42183562c6dc14a065e37fba3ca34f9c338a2",
+  "afterArchiveSha256": "0b9d6ebe32972a75aa649083bed9d1d89869d650903246a799e6b723f5f2fc97",
   "galaxySha256": "82baf60fbe26cee0aa982b11a36783b0797539394a02618a456167f114c747d0",
   "changedComponents": [
     "Triggers",
@@ -30,7 +30,8 @@
         24,
         91,
         169
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_general.dds"
     },
     {
       "section": "GAMEPLAY",
@@ -40,7 +41,8 @@
         22,
         120,
         77
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_melee.dds"
     },
     {
       "section": "OBJECTIVE",
@@ -50,17 +52,19 @@
         170,
         75,
         0
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_objective.dds"
     },
     {
       "section": "CINEMATIC",
       "name": "Camera and Story",
       "id": "7D320530",
       "rgb": [
-        118,
-        60,
-        147
-      ]
+        163,
+        112,
+        0
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_cinematics.dds"
     },
     {
       "section": "FUNCTIONS",
@@ -70,7 +74,8 @@
         170,
         36,
         71
-      ]
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_function.dds"
     }
   ],
   "folderCount": 53,
