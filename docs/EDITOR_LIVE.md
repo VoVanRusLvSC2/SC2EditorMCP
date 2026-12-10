@@ -238,11 +238,12 @@ Unrevealable group changed 90 cells. Clear restored the original masks. Ctrl+Z
 and Ctrl+Y moved the Block Vision and Unrevealable groups, and the MCP Undo and
 Redo tools moved the Shrub Vision group. Native Save retained the corresponding
 mask after each history step.
-Separate Clear Vision groups removed three overlapping masks at four and 16
-samples. Ctrl+Z restored all three saved masks in both runs. The editor kept
-Redo available, and Ctrl+Y did not produce a verified transition. The MCP Redo
-call for the 16-sample group returned an uncertain outcome. Full Redo for
-the combined case remains open.
+Clear Vision removed three overlapping masks at one, four and 16 samples.
+Each edit used one native history step. Ctrl+Z restored all three masks and
+Ctrl+Y reapplied the clear. The 16-sample group also passed MCP Undo and Redo
+in native mode. Native Save matched all three mask payloads after each step.
+An overlapping two-sample clear preserved distant Block Vision cells when
+the other two masks were empty. A repeated clear kept the same history step.
 
 `live.terrain.water_at` uses the original Water brush with seven world units
 of clearance for the brush and water grid alignment. Add requires the current

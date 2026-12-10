@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <cstring>
 #include <iterator>
+#include <unordered_map>
 
 static constexpr wchar_t kLiveTerrainProfile[] = L"SC2Live.Terrain98745." LIVE_WIDEN(SC2_LIVE_BUILD_TAG);
 static constexpr uintptr_t kViewportLookup = 0x1f297d0;
@@ -349,7 +350,71 @@ static MenuCommand TerrainEditCommand(HWND root, const wchar_t* expectedLabel) {
   return command;
 }
 
-static bool TerrainCellHistoryItems(uintptr_t image, uintptr_t group, uintptr_t map, bool capture) {
+struct TerrainCellHistoryRecord { uint32_t key, before, after; };
+static_assert(sizeof(TerrainCellHistoryRecord) == 12);
+
+static bool TerrainWritableRange(uintptr_t address, size_t count) {
+  if (!address || count > UINTPTR_MAX - address)
+    return false;
+  const auto end = address + count;
+  while (address < end) {
+    MEMORY_BASIC_INFORMATION memory{};
+    if (!TerrainReadable(address, 1, memory) || memory.Protect != PAGE_READWRITE)
+      return false;
+    const auto offset = address - reinterpret_cast<uintptr_t>(memory.BaseAddress);
+    address += std::min<size_t>(end - address, memory.RegionSize - offset);
+  }
+  return true;
+}
+
+static bool CaptureClearVisionRedo(uintptr_t capture, const uintptr_t* children, int count) {
+  struct CellHistory {
+    uint8_t* hasRedo;
+    uint32_t* length;
+    TerrainCellHistoryRecord* records;
+  };
+  std::vector<CellHistory> history;
+  history.reserve(count);
+  size_t recordsTotal = 0;
+  for (int item = 0; item < count; ++item) {
+    const auto child = children[item];
+    const auto records = TerrainRead<uintptr_t>(child, 0x40);
+    const auto length = TerrainRead<uint32_t>(child, 0x30);
+    if (length > 4096 || length > TerrainRead<uint32_t>(child, 0x38) ||
+        !TerrainWritableRange(child + 0x2d, 7) ||
+        (length && !TerrainWritableRange(records, length * sizeof(TerrainCellHistoryRecord))))
+      return false;
+    history.push_back({reinterpret_cast<uint8_t*>(child + 0x2d), reinterpret_cast<uint32_t*>(child + 0x30),
+                       reinterpret_cast<TerrainCellHistoryRecord*>(records)});
+    recordsTotal += length;
+  }
+
+  // Vision attributes share the full cell value. Capture the final value using the original editor,
+  // then recover each earlier child's intermediate value from the next child's undo record.
+  std::unordered_map<uint32_t, uint32_t> nextBefore;
+  nextBefore.reserve(recordsTotal);
+  for (int item = count - 1; item >= 0; --item) {
+    auto& child = history[item];
+    reinterpret_cast<void (__fastcall *)(uintptr_t)>(capture)(children[item]);
+    bool changed = false;
+    for (auto index = *child.length; index > 0; --index) {
+      auto& record = child.records[index - 1];
+      const auto [next, inserted] = nextBefore.try_emplace(record.key, record.before);
+      if (!inserted) {
+        record.after = next->second;
+        next->second = record.before;
+      }
+      changed = changed || record.after != record.before;
+    }
+    *child.hasRedo = changed;
+    // The native group's finalizer removes empty children. A no-op child would stop its Redo.
+    if (!changed)
+      *child.length = 0;
+  }
+  return true;
+}
+
+static bool TerrainCellHistoryItems(uintptr_t image, uintptr_t group, uintptr_t map, bool capture, bool clearVision = false) {
   const auto items = TerrainRead<int>(group, 0x18);
   const auto itemList = TerrainRead<uintptr_t>(group, 0x28);
   // Clear Vision can record all three vision attributes for each point.
@@ -357,15 +422,19 @@ static bool TerrainCellHistoryItems(uintptr_t image, uintptr_t group, uintptr_t 
   if (!map || !itemList || items < 1 || items > maxItems || TerrainRead<uintptr_t>(group, 0) != image + 0x3505dc8 ||
       !TerrainEntry(image, 0x7280e0, "\x40\x53\x41\x56\x48\x83\xec\x28\x48\x8b\x41\x10\x48\x8b\xd9"))
     return false;
+  uintptr_t children[maxItems]{};
   for (int item = 0; item < items; ++item) {
     const auto child = TerrainRead<uintptr_t>(itemList, item * sizeof(uintptr_t));
     const auto attribute = TerrainRead<int>(child, 0x28);
     if (TerrainRead<uintptr_t>(child, 0) != image + 0x35a4360 || TerrainRead<uintptr_t>(child, 0x10) != map ||
-        !((attribute >= 0 && attribute <= 6) || (attribute >= 9 && attribute <= 11)))
+        !((attribute >= 9 && attribute <= 11) || (!clearVision && attribute >= 0 && attribute <= 6)))
       return false;
+    children[item] = child;
   }
+  if (clearVision)
+    return CaptureClearVisionRedo(image + 0x7280e0, children, items);
   for (int item = 0; item < items; ++item) {
-    const auto child = TerrainRead<uintptr_t>(itemList, item * sizeof(uintptr_t));
+    const auto child = children[item];
     if (capture && !TerrainRead<uint8_t>(child, 0x2d))
       reinterpret_cast<void (__fastcall *)(uintptr_t)>(image + 0x7280e0)(child);
   }
@@ -781,9 +850,12 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
   }
   const auto undoTable = TerrainRead<uintptr_t>(reinterpret_cast<uintptr_t>(undo), 0);
   const bool inspectUndo = observeUndo && undoTable == image + 0x3505dc8 && TerrainRead<uintptr_t>(undoTable, 0x18) == image + 0x489ac0;
-  const bool empty = inspectUndo && reinterpret_cast<bool (__fastcall *)(void*)>(image + 0x489ac0)(undo);
-  const bool capturedCells = !attributeEdit || empty ||
-      TerrainCellHistoryItems(image, reinterpret_cast<uintptr_t>(undo), TerrainModel(image, source), true);
+  const bool emptyBeforeCapture = inspectUndo && reinterpret_cast<bool (__fastcall *)(void*)>(image + 0x489ac0)(undo);
+  const bool clearVision = vision && actionId == 727;
+  const bool capturedCells = !attributeEdit || emptyBeforeCapture ||
+      TerrainCellHistoryItems(image, reinterpret_cast<uintptr_t>(undo), TerrainModel(image, source), true, clearVision);
+  const bool empty = emptyBeforeCapture ||
+      (capturedCells && clearVision && inspectUndo && reinterpret_cast<bool (__fastcall *)(void*)>(image + 0x489ac0)(undo));
   reinterpret_cast<Finalize>(image + 0x2eb4d0)(documentInstance, undo);
   InvalidateRect(context.viewport, nullptr, FALSE);
   TerrainWorldPoint after{};
