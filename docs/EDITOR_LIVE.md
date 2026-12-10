@@ -1736,11 +1736,12 @@ scene clock and Pause kept it at the same time across successive reads.
 The map archive hash stayed the same throughout.
 
 For `action="seek"`, pause the preview and supply `targetTimeMs` along with
-`expectedScene` and `expectedTimeMs`. MCP confirms each original frame step
-and reports the observed `timeMs` and `framesMoved`. It stops within 20 ms of
-the target. A request can return `partial` with a verified intermediate time
-when it reaches the frame or time limit for one call. Read the preview before
-continuing from that time.
+`expectedScene` and `expectedTimeMs`. The Editor's GUI thread runs the original
+frame commands and confirms each step on its clock. MCP reports `timeMs` and
+`framesMoved` when the preview reaches within 20 ms of the target. A request can
+return `partial` with a verified intermediate time at 150 frames or 27 seconds.
+Read the preview before continuing from that time. Starting playback manually
+interrupts an active seek. Inspect the preview after an `unknown` result.
 
 An `opening` or `unknown` result means the command was issued. Inspect the
 same module before taking another action. Scene editing and saving are separate

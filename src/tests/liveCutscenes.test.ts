@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdtemp, realpath, rmdir, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
+import { LiveCutscenes, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
+import { NativeMemoryTimeout } from "../modules/editorLive/memoryDesktop.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
   const command = "live cutscene.preview archive=Current.SC2Map windowId=42 action=";
@@ -142,4 +146,48 @@ test("paused preview seek requires the observed clock and target time in stage m
   assert.deepEqual(cutscenePreviewSchema.parse(step.args), {
     archive: "Current.SC2Map", windowId: "42", action: "seek", expectedScene: "001", expectedTimeMs: 70, targetTimeMs: 400,
   });
+});
+
+test("seek continues to read the same native task after a lost start response", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "live-cutscene-seek-")));
+  const archive = path.join(root, "Preview.SC2Map");
+  await writeFile(archive, "archive identity fixture");
+  t.after(async () => { await unlink(archive); await rmdir(root); });
+  const scene = "Preview Scene";
+  const window = { enabled: true, acceptsFiles: true, processId: 55, processStart: "123" };
+  const terrain = { ...window, windowId: "42", title: `Terrain - [${archive}] - StarCraft II Editor` };
+  const cutscenes = { ...window, windowId: "43", title: `Cutscenes - [${archive} > ${scene}] - StarCraft II Editor` };
+  const calls: string[] = [];
+  let token: string | undefined;
+  let timeMs = 0;
+  let reads = 0;
+  const live = new LiveCutscenes(root, {
+    windows: async () => [terrain, cutscenes],
+    async command(target, operation, args) {
+      assert.equal(target.windowId, cutscenes.windowId);
+      assert.equal(operation, 50);
+      if (args?.field === "cutscene_preview_read") {
+        calls.push("read");
+        return { scene, camera: "Game View", playing: false, timeMs, sceneTree: null, timeline: null };
+      }
+      assert.equal(args?.field, "cutscene_preview_command");
+      if (args?.value === "seek:3751") {
+        calls.push("start");
+        assert.equal(args.expected, "0");
+        assert.ok(args.token);
+        token = args.token;
+        throw new NativeMemoryTimeout(50, args.field, 1);
+      }
+      assert.equal(args?.value, "seek_status");
+      assert.equal(args.token, token);
+      calls.push("status");
+      if (++reads === 1) return { status: "seeking", targetTimeMs: 3751, timeMs: 30, framesMoved: 1, toleranceMs: 20 };
+      timeMs = 3740;
+      return { status: "applied", targetTimeMs: 3751, timeMs, framesMoved: 113, toleranceMs: 20 };
+    },
+  }, undefined, async () => {});
+  const result = await live.preview({ archive, windowId: "42", action: "seek",
+    expectedScene: scene, expectedTimeMs: 0, targetTimeMs: 3751 });
+  assert.equal(result.status, "applied");
+  assert.deepEqual(calls, ["read", "start", "status", "status", "read"]);
 });

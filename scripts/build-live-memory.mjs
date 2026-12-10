@@ -33,6 +33,7 @@ try {
     "text_create.inc",
     "text_entry.inc",
     "cutscene_preview.inc",
+    "cutscene_seek.inc",
     "trigger_script.inc",
     "trigger_localized_text.inc",
     "trigger_graph.inc",

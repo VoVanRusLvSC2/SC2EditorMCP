@@ -1,4 +1,5 @@
 import * as z from "zod/v4";
+import { randomUUID } from "node:crypto";
 import { documentTargetSchema, currentDocumentMatches, cutsceneMapCaption, mapCaptionKey } from "./documentIdentity.js";
 import { currentArchive } from "./identity.js";
 import { withEditorLease } from "./editorLease.js";
@@ -109,7 +110,13 @@ const paletteChoices = z.discriminatedUnion("ready", [
     })).max(16),
   }),
 ]);
-const seekToleranceMs = 20;
+const seekProgress = z.object({
+  status: z.enum(["seeking", "applied", "unchanged", "partial", "unknown"]),
+  timeMs,
+  targetTimeMs: timeMs,
+  framesMoved: z.number().int().min(0).max(150),
+  toleranceMs: z.literal(20),
+});
 type PaletteCandidates = Extract<z.infer<typeof paletteChoices>, { ready: true }>;
 type PaletteAssetKind = "model" | "sound";
 type CutsceneAddModel = z.infer<typeof cutsceneAddModelSchema>;
@@ -280,40 +287,29 @@ export class LiveCutscenes {
 
   private async seekPausedPreview(window: EditorWindow, before: z.infer<typeof previewClock>, targetTimeMs: number) {
     if (before.playing !== false) throw Error("LIVE_CUTSCENE_SEEK_PAUSED_REQUIRED");
-    const deadline = performance.now() + 12000;
     const field = "cutscene_preview_command";
-    let time = before.timeMs;
-    let framesMoved = 0;
-    const receipt = () => ({ timeMs: time, framesMoved, targetTimeMs, toleranceMs: seekToleranceMs });
-    while (Math.abs(time - targetTimeMs) > seekToleranceMs && framesMoved < 90 && performance.now() < deadline) {
-      const direction = targetTimeMs > time ? 1 : -1;
-      const value = direction === 1 ? "next_frame" : "previous_frame";
-      try {
-        z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(window, 50, {
-          field, unit: before.scene, value, expected: String(time), token: "require_paused",
-        }));
-      } catch (error) {
-        if (!(error instanceof NativeMemoryTimeout) || error.field !== field || error.nativeState !== 1) throw error;
-      }
-      const stepDeadline = performance.now() + 900;
-      let advanced = false;
-      do {
-        const view = previewClock.parse(await this.desktop.command(window, 50, { field: "cutscene_preview_read", token: "clock" }));
-        if (view.scene !== before.scene || view.playing !== false) break;
-        const change = (view.timeMs - time) * direction;
-        if (change) {
-          if (change < 0 || change > seekToleranceMs * 2) break;
-          time = view.timeMs;
-          framesMoved++;
-          advanced = true;
-          break;
-        }
-        await this.pause(40);
-      } while (performance.now() < stepDeadline);
-      if (!advanced) return { ...receipt(), status: "unknown" };
+    const token = randomUUID();
+    const command = { field, token, unit: before.scene };
+    const deadline = performance.now() + 29000;
+    let progress: z.infer<typeof seekProgress> | undefined;
+    try {
+      progress = seekProgress.parse(await this.desktop.command(window, 50, {
+        ...command, value: `seek:${targetTimeMs}`, expected: String(before.timeMs),
+      }));
+    } catch (error) {
+      if (!(error instanceof NativeMemoryTimeout) || error.field !== field || error.nativeState !== 1) throw error;
     }
-    const reached = Math.abs(time - targetTimeMs) <= seekToleranceMs;
-    return { ...receipt(), status: reached ? framesMoved ? "applied" : "unchanged" : "partial" };
+    while ((!progress || progress.status === "seeking") && performance.now() < deadline) {
+      await this.pause(150);
+      try {
+        progress = seekProgress.parse(await this.desktop.command(window, 50, { ...command, value: "seek_status" }));
+      } catch (error) {
+        if (!progress && String(error).includes("LIVE_CUTSCENE_SEEK_NOT_FOUND")) break;
+        throw error;
+      }
+    }
+    if (progress?.targetTimeMs === targetTimeMs && progress.status !== "seeking") return progress;
+    return { targetTimeMs, timeMs: progress?.timeMs, status: "unknown" };
   }
 
   private async perform(args: CutsceneRequest) {

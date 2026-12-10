@@ -662,7 +662,20 @@ static std::optional<bool> CutscenePlaybackRunning(HWND root) {
   return std::nullopt;
 }
 
+#include "cutscene_seek.inc"
+
 static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
+  const bool previewCommand = !wcscmp(request->field, L"cutscene_preview_command");
+  const bool previewRead = !wcscmp(request->field, L"cutscene_preview_read");
+  if (previewCommand && !wcscmp(request->value, L"seek_status")) {
+    if (cutsceneSeek.root != root || cutsceneSeek.id.empty() || cutsceneSeek.id != request->token) {
+      Fail(request, L"LIVE_CUTSCENE_SEEK_NOT_FOUND"); return;
+    }
+    CutsceneSeekReceipt(request, cutsceneSeek); return;
+  }
+  if (cutsceneSeek.timer && cutsceneSeek.root == root && !previewRead) {
+    Fail(request, L"LIVE_CUTSCENE_SEEK_IN_PROGRESS"); return;
+  }
   std::wstring scene, camera;
   long milliseconds = 0;
   if (!CutscenePreviewStatus(root, scene, camera, milliseconds)) {
@@ -686,14 +699,11 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   if (!wcscmp(request->field, L"cutscene_node_rename")) {
     CutsceneRenameNode(request, root, scene); return;
   }
-  if (!wcscmp(request->field, L"cutscene_preview_read")) {
+  if (previewRead) {
     const auto playing = CutscenePlaybackRunning(root);
-    std::wstring clock = L"{\"scene\":" + Quote(scene) + L",\"playing\":" +
+    const std::wstring clock = L"{\"scene\":" + Quote(scene) + L",\"playing\":" +
         (playing ? (*playing ? L"true" : L"false") : L"null") + L",\"camera\":" + Quote(camera) +
         L",\"timeMs\":" + std::to_wstring(milliseconds);
-    if (!wcscmp(request->token, L"clock")) {
-      Result(request, clock + L"}"); return;
-    }
     const auto readTree = [root](int id) {
       const auto tree = Control(root, id, L"SysTreeView32");
       if (!tree || !IsWindowVisible(tree)) return std::wstring(L"null");
@@ -707,6 +717,9 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
     return;
   }
   const std::wstring action = request->value;
+  if (previewCommand && action.rfind(L"seek:", 0) == 0) {
+    CutsceneStartSeek(request, root, scene, milliseconds); return;
+  }
   if (action == L"play" || action == L"pause") {
     if (scene != request->unit || CutscenePendingInput(root)) {
       Fail(request, L"LIVE_CUTSCENE_PREVIEW_CHANGED"); return;
@@ -741,9 +754,6 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   }
   if (CutscenePendingInput(root)) {
     Fail(request, L"LIVE_CUTSCENE_PREVIEW_PENDING_INPUT"); return;
-  }
-  if (!wcscmp(request->token, L"require_paused") && CutscenePlaybackRunning(root) != std::optional<bool>(false)) {
-    Fail(request, L"LIVE_CUTSCENE_SEEK_PAUSED_REQUIRED"); return;
   }
   std::wstring currentScene, currentCamera;
   long currentTime = 0;
