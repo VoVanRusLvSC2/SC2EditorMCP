@@ -18,6 +18,7 @@ function unitAbilityIds(value: string) {
   return value.slice(1, -1).split("|");
 }
 const dialogSchema = z.object({
+  title: z.string().optional(),
   fingerprint: z.string(),
   initial: z.string(),
   manualInput: z.boolean(),
@@ -1219,10 +1220,22 @@ export class ComponentTransfer {
     }
   }
   async layout(w: EditorWindow, name: string) {
+    return this.nameLayout(w, name);
+  }
+  async renameLayout(w: EditorWindow, current: string, name: string, fingerprint: string, archiveLeaf: string) {
+    return this.nameLayout(w, name, { current, fingerprint, archiveLeaf });
+  }
+  private async nameLayout(w: EditorWindow, name: string, rename?: {
+    current: string; fingerprint: string; archiveLeaf: string;
+  }) {
     if (!/^[A-Za-z_][A-Za-z0-9_]{0,79}$/.test(name)) throw Error("LIVE_LAYOUT_NAME_INVALID");
-    return this.dialog(w, "layout.add", { unit: randomUUID() }, (state) => {
+    const args = rename
+      ? { unit: rename.current, expected: rename.fingerprint, value: rename.archiveLeaf }
+      : { unit: randomUUID() };
+    return this.dialog(w, rename ? "layout.rename" : "layout.add", args, (state) => {
+      const inputs = state.controls.filter((c) => c.id === 13 && c.type === "Edit");
       if (
-        state.controls.filter((c) => c.id === 13 && c.type === "Edit").length !== 1 ||
+        inputs.length !== 1 || (rename && (state.title !== "Rename Layout File" || inputs[0].text !== rename.current)) ||
         state.controls.filter(
           (c) => c.id === 11 && c.type === "Button" && c.text.replaceAll("&", "") === "OK",
         ).length !== 1

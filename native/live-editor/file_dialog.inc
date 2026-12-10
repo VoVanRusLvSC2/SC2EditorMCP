@@ -5,7 +5,7 @@ struct ComponentDialogState {
   HWND root = nullptr;
   HWND active = nullptr, parent = nullptr;
   std::wstring token, mode, path, chosenPath, locale, initial, importPrefix, placementName;
-  std::wstring regionListFingerprint, renameTarget;
+  std::wstring regionListFingerprint, renameTarget, layoutName;
   std::wstring conditionSelection, conditionSnapshot;
   std::wstring parameterFingerprint, parameterSelection;
   HWND parameterLaunch = nullptr;
@@ -65,6 +65,15 @@ struct ComponentCommand {
   const wchar_t *mode, *module, *command;
   bool deferred;
 };
+static std::wstring UiSelectedLayout(HWND tree);
+
+static bool LayoutComponentName(const std::wstring &name) {
+  return !name.empty() && name.size() <= 80 && !(name.front() >= L'0' && name.front() <= L'9') &&
+      std::all_of(name.begin(), name.end(), [](wchar_t c) {
+        return (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') ||
+               (c >= L'0' && c <= L'9') || c == L'_';
+      });
+}
 static bool TriggerPickerMode(const std::wstring &mode) {
   return mode == L"trigger.action" || mode == L"trigger.event" || mode == L"trigger.condition";
 }
@@ -185,6 +194,7 @@ static const ComponentCommand *ComponentCommandFor(const std::wstring &mode) {
       {L"trigger.preset_value", L"Triggers", L"New Preset Value", true},
       {L"trigger.record_field", L"Triggers", L"New Variable", true},
       {L"layout.add", L"UI", L"Add Layout...", true},
+      {L"layout.rename", L"UI", L"Rename Layout...", true},
       {L"terrain.heightfield", L"Terrain", L"Modify Height Field...", true},
       {L"settings.options", L"Terrain", L"Map Options...", true},
       {L"settings.player", L"Terrain", L"Player Properties...", true},
@@ -598,9 +608,9 @@ static HWND ComponentDialogWindow() {
       if (componentDialog.mode == L"import.files" && !componentDialog.active &&
           !ImportParent(componentDialog.root, h))
         continue;
-      if (componentDialog.mode == L"layout.add" &&
-          (Text(h) != L"Enter Layout File Name" || !Control(h, 13, L"Edit") || !GetDlgItem(h, 11) ||
-           !GetDlgItem(h, 12)))
+      if ((componentDialog.mode == L"layout.add" || componentDialog.mode == L"layout.rename") &&
+          (Text(h) != (componentDialog.mode == L"layout.rename" ? L"Rename Layout File" : L"Enter Layout File Name") ||
+           !Control(h, 13, L"Edit") || !GetDlgItem(h, 11) || !GetDlgItem(h, 12)))
         continue;
       if (componentDialog.mode == L"trigger.real" &&
           ((Text(h) != L"Real" && Text(h) != L"Integer" &&
@@ -1101,7 +1111,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     Fail(b, L"LIVE_COMPONENT_OPERATION_UNSUPPORTED");
     return;
   }
-  bool ui = mode == L"layout.add";
+  const bool renameLayout = mode == L"layout.rename", ui = mode == L"layout.add" || renameLayout;
   if (b->pid != GetCurrentProcessId() || !IsWindow(root) ||
       PlacementTitle(Text(root)) != PlacementTitle(b->title) ||
       Text(root).rfind(std::wstring(spec->module) + L" - [", 0) != 0 ||
@@ -1110,6 +1120,9 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     return;
   }
   if (b->operation == 51) {
+    if (renameLayout && !currentEditor) {
+      Fail(b, L"LIVE_UI_RENAME_BUILD_UNSUPPORTED"); return;
+    }
     if (SettingsDialogMode(mode) && !currentEditor) {
       Fail(b, L"LIVE_SETTINGS_BUILD_UNSUPPORTED");
       return;
@@ -1294,9 +1307,22 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
         return;
       }
     }
-    std::wstring path = SettingsDialogMode(mode) ? L"" :
+    if (renameLayout) {
+      const auto tree = Control(root, 18, L"SysTreeView32"), source = Control(root, 16, L"ComboBox"),
+          search = Control(root, 15, L"Edit");
+      const auto item = tree ? TreeView_GetSelection(tree) : nullptr;
+      if (!tree || !source || !search || !item || !IsWindowVisible(tree) || !IsWindowVisible(source) ||
+          !Text(search).empty() || TreeView_GetParent(tree, item) || TreeView_GetEditControl(tree) ||
+          !LayoutComponentName(b->unit) || !_wcsicmp(b->unit, L"DescIndex") || !b->value[0] ||
+          Text(source) != b->value || UiSelectedLayout(tree) != b->unit || !b->expected[0] ||
+          ModuleTree(tree, true).hash != b->expected || !DocumentRefreshInspect(root).ready || GetCapture()) {
+        Fail(b, L"LIVE_UI_RENAME_TARGET_CHANGED"); return;
+      }
+    }
+    const bool needsPath = !SettingsDialogMode(mode) && !renameLayout;
+    std::wstring path = !needsPath ? L"" :
         ComponentLibraryPath(b->unit, mode.rfind(L"locale.", 0) == 0 ? L".txt" : L".SC2Lib");
-    if (path.empty() && !SettingsDialogMode(mode)) {
+    if (path.empty() && needsPath) {
       Fail(b, L"LIVE_COMPONENT_OPERATION_UNSUPPORTED");
       return;
     }
@@ -1340,6 +1366,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
       return;
     }
     componentDialog.root = root;
+    componentDialog.layoutName = renameLayout ? b->unit : L"";
     componentDialog.token = b->token;
     componentDialog.mode = mode == L"trigger.declaration" ? L"trigger.choice" : mode;
     componentDialog.path = path;
@@ -1347,7 +1374,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.locale = mode == L"locale.import" ? b->value : L"";
     componentDialog.historyReplay = !wcscmp(b->value, L"history_replay");
     componentDialog.before = Roots();
-    if (currentEditor && (mode == L"import.files" || mode == L"trigger.real" || mode == L"trigger.choice" ||
+    if (currentEditor && (renameLayout || mode == L"import.files" || mode == L"trigger.real" || mode == L"trigger.choice" ||
                           TriggerLibraryFileMode(mode))) {
       auto& before = componentDialog.before;
       // The Editor can reuse a previously hidden window for a native chooser.
@@ -1377,12 +1404,12 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     componentDialog.opened = false;
     // Native dialogs may enumerate their lists before becoming visible.
     componentDialog.expires = GetTickCount64() + (mode == L"import.files" ? 125000 : DataAddMode(mode) ||
-        mode == L"settings.player" || mode == L"settings.region_shapes" || mode == L"settings.region_name" || mode == L"trigger.real" ||
+        renameLayout || mode == L"settings.player" || mode == L"settings.region_shapes" || mode == L"settings.region_name" || mode == L"trigger.real" ||
         literalBinding || presetBinding || textBinding || TriggerPickerMode(mode) || TriggerLibraryFileMode(mode) ? 30000 : 5000);
     componentDialog.input =
         SetWindowsHookExW(WH_GETMESSAGE, ComponentInput, nullptr, GetCurrentThreadId());
     // The modal loop may filter timers addressed to its disabled parent.
-    componentDialog.timerOwner = componentDialog.exposeTriggerEndpoint || mode == L"settings.player" ? nullptr : root;
+    componentDialog.timerOwner = componentDialog.exposeTriggerEndpoint || renameLayout || mode == L"settings.player" ? nullptr : root;
     componentDialog.timer = SetTimer(componentDialog.timerOwner, 0, 50, ComponentInitial);
     if (!componentDialog.input || !componentDialog.timer) {
       ComponentFinish();
@@ -1449,7 +1476,7 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
                     PostMessageW(tree, WM_KEYUP, VK_RETURN, 0);
         }
       }
-    } else if (mode == L"settings.player") {
+    } else if (mode == L"settings.player" || renameLayout) {
       const auto menu = GetMenu(root);
       SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
       const auto command = Command(root, menu, spec->command);
@@ -2427,26 +2454,26 @@ static void ComponentExecute(LiveDataRequest *b, HWND root, bool currentEditor) 
     return;
   }
   if (b->operation == 56) {
-    std::wstring name = b->value;
-    if (mode != L"layout.add" || name.empty() || name.size() > 80 ||
-        std::any_of(name.begin(), name.end(),
-                    [](wchar_t c) {
-                      return !(c >= L'A' && c <= L'Z') && !(c >= L'a' && c <= L'z') &&
-                             !(c >= L'0' && c <= L'9') && c != L'_';
-                    }) ||
-        (name[0] >= L'0' && name[0] <= L'9')) {
+    const std::wstring name = b->value;
+    if (!ui || !LayoutComponentName(name) ||
+        (renameLayout && (!_wcsicmp(name.c_str(), L"DescIndex") ||
+                          !_wcsicmp(name.c_str(), componentDialog.layoutName.c_str())))) {
       Fail(b, L"LIVE_LAYOUT_NAME_INVALID");
       return;
     }
     HWND edit = Control(dialog, 13, L"Edit"), accept = GetDlgItem(dialog, 11);
-    if (!edit || !accept || !IsWindowEnabled(accept) || Clean(Text(accept)) != L"OK") {
+    if (!edit || !accept || !IsWindowEnabled(accept) || Clean(Text(accept)) != L"OK" ||
+        (renameLayout && (!currentEditor || Text(edit) != componentDialog.layoutName))) {
       Fail(b, L"LIVE_LAYOUT_NAME_DIALOG_CHANGED");
       return;
     }
     SendMessageW(edit, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(name.c_str()));
     SendMessageW(dialog, WM_COMMAND, MAKEWPARAM(13, EN_CHANGE), reinterpret_cast<LPARAM>(edit));
-    PostMessageW(dialog, WM_COMMAND, MAKEWPARAM(11, BN_CLICKED), reinterpret_cast<LPARAM>(accept));
-    Result(b, L"{\"submitted\":true,\"retryMutation\":false,\"operation\":\"layout.add\"}");
+    if (Text(edit) != name || !IsWindowEnabled(accept) ||
+        !PostMessageW(dialog, WM_COMMAND, MAKEWPARAM(11, BN_CLICKED), reinterpret_cast<LPARAM>(accept))) {
+      Fail(b, L"LIVE_LAYOUT_NAME_SUBMISSION_UNCONFIRMED"); return;
+    }
+    Result(b, L"{\"submitted\":true,\"retryMutation\":false,\"operation\":" + Quote(mode) + L"}");
     return;
   }
   if (b->operation == 54) {

@@ -921,7 +921,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | Save | Original File > Save, same archive, related module captions/XML buffers and stable disk checks | Native errors, pending inline edits, dialogs and unknown outcomes must be retained |
 | Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog. Native water and pathing groups accept up to four world samples. | Broader brush families, additional cliff profiles and larger contours remain open for direct authoring. Component plans can author larger contours. |
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
-| UI | Original Add Layout and Remove Layout, current map-local XML buffers, typed UI operations and grouped compact commands | Whole-layout removal uses saved revision history. Additional linked Text/style/import files remain separate work. Buffer readback alone does not qualify persistence or rendering |
+| UI | Original Add Layout, Rename Layout and Remove Layout, current map-local XML buffers, typed UI operations and grouped compact commands | Whole-layout rename and removal use saved revision history. Additional linked Text/style/import files remain separate work. Buffer readback alone does not qualify persistence or rendering |
 | Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and create map-local font styles or edit their font, alignment, flags, numeric fields and RGB swatches. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings and linked component groups remain open. |
 | Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time and timeline. Play, pause, restart, step frames or seek in the paused preview. Add supported stock nodes, palette models and sounds, adjust model facing and height offset, and rename, reorder or remove nodes on the timeline. | General node property editing and timeline block editing remain open. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
@@ -1574,6 +1574,14 @@ restore the corresponding saved archive at the same path.
 In the 98745 fixture, Save removed the selected file and its DescIndex entry,
 updated the layout version and document header, and kept all other component
 bytes unchanged.
+
+`live.ui.rename` uses the original Rename Layout command on one saved
+map-local layout. Pass `layout`, an unused `name`, and the current archive
+SHA-256 from `live.document.status`. The clean-editor guard and the original
+name in the dialog pin the selected file. Readback checks the new root and its
+unchanged XML. Save separately to persist the file name and DescIndex entry.
+Stored revision history also covers this operation. References from other
+layouts or map components require separate verification.
 
 `live.ui.read` snapshots the current layout XML, including pending typed content.
 It selects the map-only source filter or another layout only if that preserves

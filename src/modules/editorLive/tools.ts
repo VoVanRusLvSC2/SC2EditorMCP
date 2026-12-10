@@ -74,7 +74,7 @@ import {
   triggerSetCameraSchema,
   triggerSetGameLinkSchema,
 } from "./triggers.js";
-import { uiReadSchema, uiAuthorSchema, uiRemoveSchema } from "./ui.js";
+import { uiReadSchema, uiAuthorSchema, uiRemoveSchema, uiRenameSchema } from "./ui.js";
 import { appendNumericTrigger, triggerNumericAppendSchema } from "./triggerNumericAppend.js";
 import { createPeriodicIncome, triggerIncomeSchema } from "./triggerIncome.js";
 import { triggerCatalogSchema } from "./triggers.js";
@@ -1125,6 +1125,15 @@ export function registerEditorLiveTools(
       annotations: { destructiveHint: true },
     },
     async (a) => result(await live.ui.remove(a)),
+  );
+  server.registerTool(
+    "live.ui.rename",
+    {
+      description:
+        "Rename one saved map-local layout through original Data > Rename Layout. Pass the current archive SHA-256, exact layout and unused name. Requires a clean document. Verifies the renamed native root and its XML. Save is separate. Whole-layout rename uses saved revision history for Undo and Redo.",
+      inputSchema: uiRenameSchema,
+    },
+    async (a) => result(await live.ui.rename(a)),
   );
   server.registerTool(
     "live.ui.read",

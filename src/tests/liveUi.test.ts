@@ -187,7 +187,7 @@ test("additional UI preparation components refuse before partial native applicat
   assert.equal(f.state.writes, 0);
 });
 
-function modal(manual = false, lost = false) {
+function modal(manual = false, lost = false, initialLayout?: string) {
   const calls: number[] = [],
     w = {
       windowId: "12",
@@ -201,14 +201,23 @@ function modal(manual = false, lost = false) {
     windows: async () => [w],
     command: async (_w, op, args) => {
       calls.push(op);
-      if (op === 51) return { status: "pending" };
+      if (op === 51) {
+        if (initialLayout !== undefined) {
+          assert.equal(args?.field, "layout.rename");
+          assert.equal(args?.unit, "CurrentLayout");
+          assert.equal(args?.expected, "roots");
+          assert.equal(args?.value, "Current.SC2Map");
+        }
+        return { status: "pending" };
+      }
       if (op === 52)
         return {
+          ...(initialLayout !== undefined && { title: "Rename Layout File" }),
           fingerprint: "same",
           initial: "same",
           manualInput: manual,
           controls: [
-            { id: 13, type: "Edit", text: "" },
+            { id: 13, type: "Edit", text: initialLayout ?? "" },
             { id: 11, type: "Button", text: "&OK" },
             { id: 12, type: "Button", text: "Cancel" },
           ],
@@ -236,4 +245,14 @@ test("manual input in an owned layout name dialog remains untouched", async () =
   const f = modal(true);
   await assert.rejects(f.transfer.layout(f.w, "LiveLayout"), /MANUAL_DIALOG_CHANGED/);
   assert.deepEqual(f.calls, [51, 52]);
+});
+test("rename only submits the native dialog for the pinned layout", async () => {
+  const rename = (f: ReturnType<typeof modal>) =>
+    f.transfer.renameLayout(f.w, "CurrentLayout", "LiveLayout", "roots", "Current.SC2Map");
+  const wrong = modal(false, false, "DifferentLayout");
+  await assert.rejects(rename(wrong), /LIVE_LAYOUT_NAME_DIALOG_REQUIRED/);
+  assert.deepEqual(wrong.calls, [51, 52, 54]);
+  const correct = modal(false, false, "CurrentLayout");
+  assert.equal((await rename(correct)).submitted, true);
+  assert.deepEqual(correct.calls, [51, 52, 56]);
 });

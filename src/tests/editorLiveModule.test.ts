@@ -82,6 +82,7 @@ test("editor-live profile exposes current-document tools without checkpoint impo
       "live.trigger.apply",
       "live.ui.create",
       "live.ui.remove",
+      "live.ui.rename",
       "live.ui.author",
       "live.text.author",
       "live.import.prepare",

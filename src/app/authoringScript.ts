@@ -331,6 +331,7 @@ const directCommands = new Set([
   "live.trigger.release",
   "live.ui.create",
   "live.ui.remove",
+  "live.ui.rename",
   "live.ui.read",
   "live.ui.author",
   "live.ui.release",
