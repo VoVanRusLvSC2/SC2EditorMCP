@@ -122,7 +122,7 @@ export const triggerCreateSchema = triggerTargetSchema
     "Provide either plan or trigger and/or definitions",
   );
 export const triggerCatalogSchema = triggerTargetSchema
-  .extend({ references: liveCatalogReferences })
+  .extend({ references: liveCatalogReferences, includeMissing: z.boolean().optional() })
   .strict();
 export const triggerVerifySchema = triggerTargetSchema
   .extend({ name: triggerPrepareSchema.shape.name, expectedFile: z.string().min(1).max(4096) })
@@ -2941,12 +2941,14 @@ export class LiveTriggers {
         { archive: archive.archive, windowId: args.windowId },
         args.references,
         this.pause,
+        args.includeMissing,
       );
       return {
         references: captured.identities,
         catalogRevision: captured.revision,
         catalogReferenceCount: captured.identities.length,
-        nativeCatalogVerified: true,
+        nativeCatalogVerified: captured.missing.length === 0,
+        ...(args.includeMissing && { missing: captured.missing }),
         scope: captured.scope,
         archive: archive.archive,
         windowId: captured.windowId,

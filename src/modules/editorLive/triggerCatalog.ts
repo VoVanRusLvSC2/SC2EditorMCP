@@ -35,6 +35,7 @@ const row = z.object({
   source: z.string().min(1),
   label: z.string(),
 });
+const waiting = z.object({ ready: z.literal(false), scannedRows: z.int().min(0).max(10000).optional() });
 /** Inspect one exact identity while the caller owns the Data-frame lease. */
 export async function findLiveCatalogEntry(
   desktop: MemoryDesktop,
@@ -62,6 +63,9 @@ export async function findLiveCatalogRow(
     restore = true;
     z.object({ prepared: z.literal(true) }).parse(prepared);
     // The original catalog finishes refreshing asynchronously after changing its filters.
+    let previousRows: number | undefined;
+    let stableMs = 0;
+    let delay = 100;
     for (let attempt = 0; attempt < 20; ++attempt) {
       const value = await desktop.command(window, 92, { token });
       const parsed = row.safeParse(value);
@@ -70,11 +74,18 @@ export async function findLiveCatalogRow(
         if (domain !== ref.domain || id !== ref.id) throw Error("LIVE_CATALOG_IDENTITY_MISMATCH");
         return parsed.data;
       }
-      if (!z.object({ ready: z.literal(false) }).safeParse(value).success)
-        throw Error("LIVE_CATALOG_LOOKUP_UNCONFIRMED");
-      await pause(100);
+      const observed = waiting.safeParse(value);
+      if (!observed.success) throw Error("LIVE_CATALOG_LOOKUP_UNCONFIRMED");
+      const count = observed.data.scannedRows;
+      // Only a complete scan of the requested domain can establish absence.
+      // A stale header, partially built list or changed count restarts the interval.
+      stableMs = count !== undefined && count === previousRows ? stableMs + delay : 0;
+      if (stableMs >= 2000) return undefined;
+      delay = stableMs > 0 ? Math.min(delay * 2, 500) : 100;
+      previousRows = count;
+      if (attempt < 19) await pause(delay);
     }
-    return undefined;
+    throw Error("LIVE_CATALOG_LOOKUP_UNCONFIRMED");
   } catch (error) {
     lookupFailed = true;
     if (error instanceof Error && error.message === "LIVE_MEMORY_NATIVE_TIMEOUT") restore = true;
@@ -96,6 +107,7 @@ export async function captureTriggerCatalog(
   target: { archive: string; windowId: string },
   values: readonly GuiCatalogReference[],
   pause: (ms: number) => Promise<void>,
+  includeMissing = false,
 ) {
   // Rechecks may receive identities with a source field. Only domain/ID belong
   // to the strict native request; source must be read again from the Editor.
@@ -103,6 +115,7 @@ export async function captureTriggerCatalog(
   const data = await resolveEditorModuleContext(desktop, target, pause, "Data");
   return withEditorLease(data, async () => {
     const identities: GuiCatalogIdentity[] = [];
+    const missing: GuiCatalogReference[] = [];
     for (const ref of refs) {
       const current = desktop.window
         ? await desktop.window(data.windowId)
@@ -115,13 +128,14 @@ export async function captureTriggerCatalog(
       )
         throw Error("LIVE_CATALOG_DOCUMENT_CHANGED");
       const identity = await findLiveCatalogEntry(desktop, current, ref, pause);
-      if (!identity)
-        throw Error("LIVE_CATALOG_REFERENCE_UNRESOLVED: " + ref.domain + ":" + ref.id);
-      identities.push(identity);
+      if (identity) identities.push(identity);
+      else if (includeMissing) missing.push(ref);
+      else throw Error("LIVE_CATALOG_REFERENCE_UNRESOLVED: " + ref.domain + ":" + ref.id);
     }
     const context = bindGuiCatalogContext(identities);
     return {
       identities,
+      missing,
       context,
       revision: context.revision,
       windowId: data.windowId,

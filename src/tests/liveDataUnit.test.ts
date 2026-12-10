@@ -45,7 +45,7 @@ test("native Unit removal requires a local row and submits at most one removal",
               if (outcome === "lost") throw Error("lost native acknowledgement");
               return { unitRemovalSubmitted: true };
             case 91: return { prepared: true };
-            case 92: return { ready: false };
+            case 92: return { ready: false, scannedRows: 0 };
             case 93: return { viewRestored: true };
             default: throw Error(`Unexpected operation ${operation}`);
           }

@@ -205,23 +205,28 @@ static void Dispatch(HWND window, WPARAM atom, HWND triggerDialog = nullptr);
 #include "camera_properties.inc"
 #include "file_dialog.inc"
 #include "lighting_current.inc"
-static int UnitRow(HWND root, const wchar_t *unit) {
-  auto list = Control(root, 1025, L"SysListView32");
-  if (!list)
-    return -1;
-  int found = -1, count = int(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0));
-  if (count < 0 || count > 10000)
-    return -1;
+enum class RawRowState { Found, Missing, Incomplete, Ambiguous };
+struct RawRowResult { RawRowState state; int index = -1; };
+static RawRowResult FindRawRow(HWND list, int count, const std::wstring &id) {
+  if (!list || count < 0 || count > 10000)
+    return {RawRowState::Incomplete};
+  int found = -1;
+  const auto annotated = id + L" (";
   for (int i = 0; i < count; i++) {
     auto label = Cell(list, i, 0);
-    std::wstring id = unit;
-    if (label != id && !(label.rfind(id + L" (", 0) == 0 && label.back() == L')'))
+    if (label.empty())
+      return {RawRowState::Incomplete};
+    if (label != id && !(label.rfind(annotated, 0) == 0 && label.back() == L')'))
       continue;
     if (found >= 0)
-      return -1;
+      return {RawRowState::Ambiguous};
     found = i;
   }
-  return found;
+  return {found < 0 ? RawRowState::Missing : RawRowState::Found, found};
+}
+static int UnitRow(HWND root, const wchar_t *unit) {
+  auto list = Control(root, 1025, L"SysListView32");
+  return FindRawRow(list, int(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0)), unit).index;
 }
 static std::wstring Raw(std::wstring name) {
   const std::wstring prefix = L"(Basic) ";

@@ -1092,6 +1092,12 @@ an empty generator workspace or a mirror of last-saved catalog XML. The adapter
 temporarily selects the native catalog, All Data and raw-ID search, requires an
 exact unique ID and source, then restores its owned filters. `live.trigger.catalog`
 accepts up to 32 domain/ID references and an AI/Terrain/Triggers/Data window ID.
+Pass `includeMissing=true` to survey a mixture of existing and proposed IDs
+in one call. The result lists confirmed identities with their sources in
+`references` and absent domain/ID pairs in `missing`. A missing ID requires
+complete scans of the requested table with a stable row count across at least
+two seconds. A stale header, unreadable list or ambiguous ID cannot authorize
+creation. Trigger import always requires every referenced ID to resolve.
 Loaded dependencies and committed unsaved local objects qualify. Pending XML,
 inline edits, changed filters, unavailable native domain views and unresolved IDs
 stop without dismissing input or submitting a trigger import.
@@ -1289,6 +1295,9 @@ standard catalog files. Supply the original open map and window, and one
 existing map-local anchor with a compact Data script or add-only `<Catalog>`
 XML for each file. The supplied order allows an Effect to be created before
 a new Ability or Actor links to it.
+The group checks every catalog before registering the transition. A rejected
+inherited ID leaves the previous Undo and Redo history available. An uncertain
+native commit retains its group recovery ID.
 With an existing `object`, `catalog=true` uses the full map-local Data Source
 view for the domain's standard file. MCP verifies the complete live XML against
 the retained history or saved file and checks that it contains the named object.

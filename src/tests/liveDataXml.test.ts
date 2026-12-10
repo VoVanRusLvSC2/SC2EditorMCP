@@ -158,7 +158,7 @@ async function fixture(t: test.TestContext, catalogs?: Map<string, string>) {
           assert.equal(lookup?.token, args.token);
           const current = lookup!;
           const source = state.catalog.get(`${current.domain}:${current.id}`);
-          return source ? { ...current, source, ready: true, label: current.id } : { ready: false };
+          return source ? { ...current, source, ready: true, label: current.id } : { ready: false, scannedRows: 0 };
         }
         if (op === 93) {
           assert.equal(lookup?.token, args.token);
@@ -329,6 +329,35 @@ test("a cross-file Data group observes a lost commit before recovery and moves b
   assert.equal((await live.groupHistory(document))?.status, "blocked");
   assert.equal(state.writes, 6);
   assert.deepEqual(await fs.readFile(archive), saved);
+});
+
+test("a group that collides with an inherited ID preserves the previous Undo and Redo", {
+  skip: !archiveBackendAvailable(),
+}, async t => {
+  const catalogs = new Map([["Unit", initial],
+    ["Effect", '<Catalog><CEffectDamage id="Impact"><Amount value="9"/></CEffectDamage></Catalog>']]);
+  const { archive, live, state, target } = await fixture(t, catalogs);
+  const document = { archive, windowId: target.windowId };
+  state.catalog.set("Unit:Hero", path.basename(archive));
+  state.catalog.set("Effect:Impact", path.basename(archive));
+  state.catalog.set("Effect:MarineBlast", "Liberty.SC2Mod");
+  const group = await live.authorGroup({ ...document, apply: true, edits: [
+    { domain: "Unit", object: "Hero", script: "data set id=Hero path=LifeMax value=120" },
+  ] });
+  assert.ok(group.status === "applied" && "groupId" in group);
+  const collide = () => live.authorGroup({ ...document, apply: true, edits: [
+    { domain: "Effect", object: "Impact", xml: '<Catalog><CEffectDamage id="MarineBlast"/></Catalog>' },
+  ] });
+  for (const direction of ["undo", "redo"] as const) {
+    const writes = state.writes;
+    await assert.rejects(collide(), /LIVE_DATA_BUNDLE_DUPLICATE_ID: Effect:MarineBlast/);
+    assert.equal(state.writes, writes);
+    const history = await live.groupHistory(document);
+    assert.ok(history?.status === "inspected");
+    assert.equal(history[direction].groupId, group.groupId);
+    assert.equal((await live.groupStep(direction, { ...document, historyId: history.historyId }))?.status,
+      direction === "undo" ? "undone" : "redone");
+  }
 });
 
 test("overlapping groups retain Undo and Redo across a Save at the middle of history", {

@@ -126,7 +126,7 @@ export function registerEditorLiveTools(
     "live.trigger.catalog",
     {
       description:
-        "Verify up to 32 exact domain/id Game Links against the current map's original Data lists, including committed unsaved local objects and loaded dependencies. Accepts AI/Terrain/Triggers/Data windowId. Temporarily selects raw Data catalog/search/source filters and restores owned filters; never saves, copies or reopens the map. Pending XML, manual edits, missing/ambiguous IDs or unavailable native domains refuse. Identity evidence only, not full Data validation or gameplay. live.trigger.create automatically performs these checks for inline Game Links and rechecks before import.",
+        "Look up up to 32 exact domain/id Game Links in the current map's original Data lists, including committed unsaved objects and loaded dependencies. Accepts an AI/Terrain/Triggers/Data windowId and restores owned filters after each lookup. By default a missing ID fails the request. Set includeMissing=true to return confirmed missing IDs alongside the identified records and their sources. Pending edits, ambiguous IDs and incomplete native lists stop either mode. live.trigger.create requires every Game Link and rechecks before import.",
       inputSchema: triggerCatalogSchema,
       annotations: { readOnlyHint: true },
     },

@@ -498,11 +498,16 @@ function compactGeneralResult(value: unknown) {
   if (v.kind === "world-plan-comparison") {
     for (const key of ["directory", "report", "manifest", "sheets"]) out[key] = v[key];
   }
-  if (v.nativeCatalogVerified === true && Array.isArray(v.references))
+  if (typeof v.nativeCatalogVerified === "boolean" && Array.isArray(v.references)) {
     out.references = v.references.slice(0, 32).map((value) => {
       const r = value as Record<string, unknown>;
       return { domain: r.domain, id: r.id, source: r.source };
     });
+    if (Array.isArray(v.missing)) out.missing = v.missing.slice(0, 32).map((value) => {
+      const r = value as Record<string, unknown>;
+      return { domain: r.domain, id: r.id };
+    });
+  }
   if (typeof v.value === "number" && Number.isFinite(v.value)) out.value = v.value;
   if (v.module === "editor-live" || v.module === "live") {
     const current =

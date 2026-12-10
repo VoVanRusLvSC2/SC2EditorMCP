@@ -1002,8 +1002,20 @@ export class LiveDataXml {
     let abilitySide = await this.groupUnitAbilitySide(w, group);
     if (status !== "recovered" && (abilitySide === desired || abilitySide === "created"))
       throw Error("LIVE_DATA_GROUP_UNIT_ABILITY_LIST_CHANGED");
-    const pending = await this.beginDataGroup(w, history, movement);
     const entries = desired === "before" ? [...group.entries].reverse() : group.entries;
+    // The sequence lease covers these read-only checks. Reserve the transition
+    // after they pass so a rejected duplicate leaves the current history usable.
+    for (const entry of [...entries].reverse()) {
+      const from = states.get(entry)!;
+      if (from === desired) continue;
+      const target = groupTarget(group, entry);
+      const s = await this.groupSnapshot(w, target, group.sha256);
+      if (dataXmlSignature(s.source) !== dataXmlSignature(entry[from]))
+        throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + entry.component);
+      await this.preflightCandidate(s, w, dataModelChanges(s.source, entry[desired]),
+        desired === "after" ? entry.references : [], true);
+    }
+    const pending = await this.beginDataGroup(w, history, movement);
     const receipts: Array<{ component: string; status: string; phase?: string }> = [];
     let failureComponent: string | undefined;
     let failurePhase = "preflight";
@@ -1041,17 +1053,6 @@ export class LiveDataXml {
       abilitySide = desired === "before" && group.createUnit ? "created" : desired;
     };
     try {
-      for (const entry of [...entries].reverse()) {
-        const from = states.get(entry)!;
-        if (from === desired) continue;
-        failureComponent = entry.component;
-        const target = groupTarget(group, entry);
-        const s = await this.groupSnapshot(w, target, group.sha256);
-        if (dataXmlSignature(s.source) !== dataXmlSignature(entry[from]))
-          throw Error("LIVE_DATA_GROUP_XML_CHANGED: " + entry.component);
-        await this.preflightCandidate(s, w, dataModelChanges(s.source, entry[desired]),
-          desired === "after" ? entry.references : [], true);
-      }
       if (desired === "before") await moveUnitAbility();
       else await moveCreatedUnit("add");
       for (const entry of entries) {

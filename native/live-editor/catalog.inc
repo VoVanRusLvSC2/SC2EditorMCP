@@ -6,7 +6,7 @@ struct LiveCatalogView {
       originalSourceText;
   ULONGLONG deadline = 0;
   bool originalTable = false, originalRaw = false;
-  bool lookupTable = false, lookupRaw = false;
+  bool lookupTable = false, lookupRaw = false, lookupModesKnown = false;
 };
 static LiveCatalogView catalogView;
 static constexpr ULONGLONG kCatalogIdleMs = 30000;
@@ -14,14 +14,31 @@ static constexpr ULONGLONG kCatalogIdleMs = 30000;
 static void DropCatalogView(HWND root) {
   if (catalogView.root == root) catalogView = {};
 }
-static bool CatalogChecked(HWND root, const wchar_t *label) {
+// Both switches are direct children of View. Refresh that popup once per
+// observation without initializing unrelated catalog and dependency menus.
+static HMENU CatalogViewMenu(HWND root) {
   auto menu = GetMenu(root);
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
-  const auto command = Command(root, menu, label);
-  if (!command.id)
-    return false;
-  const auto state = GetMenuState(command.menu, command.position, MF_BYPOSITION);
-  return state != UINT(-1) && (state & MF_CHECKED);
+  const auto parent = CutsceneDirectMenuItem(menu, L"View");
+  const auto view = parent.menu ? GetSubMenu(menu, parent.position) : nullptr;
+  if (!view) return nullptr;
+  SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(view), MAKELPARAM(parent.position, FALSE));
+  return GetSubMenu(menu, parent.position) == view ? view : nullptr;
+}
+static std::optional<bool> CatalogChecked(HMENU menu, const wchar_t *label) {
+  const auto command = CutsceneDirectMenuItem(menu, label);
+  if (!command.id) return std::nullopt;
+  const auto state = GetMenuState(menu, command.position, MF_BYPOSITION);
+  if (state == UINT(-1)) return std::nullopt;
+  return (state & MF_CHECKED) != 0;
+}
+static bool CatalogViewModes(HWND root, bool &table, bool &raw) {
+  const auto view = CatalogViewMenu(root);
+  const auto t = CatalogChecked(view, L"Table View"), r = CatalogChecked(view, L"View Raw Data");
+  if (!t || !r) return false;
+  table = *t;
+  raw = *r;
+  return true;
 }
 static std::wstring CatalogMenu(const std::wstring &display) {
   for (const auto& entry : kDataCatalogLabels)
@@ -30,16 +47,18 @@ static std::wstring CatalogMenu(const std::wstring &display) {
   return display + L"s";
 }
 static bool CatalogSetView(HWND root, const wchar_t *label, bool checked) {
-  return CatalogChecked(root, label) == checked || Invoke(root, label);
+  const auto current = CatalogChecked(CatalogViewMenu(root), label);
+  return current && (*current == checked || Invoke(root, label));
 }
 static bool CatalogViewOwned(HWND root) {
   // Restore only filters we still own. A manual filter change invalidates the
   // snapshot rather than being overwritten when the lookup finishes.
+  bool table = false, raw = false;
   return catalogView.root == root && PlacementTitle(Text(root)) == catalogView.title &&
          Text(Control(root, 18, L"Edit")) == catalogView.id &&
          Text(Control(root, 21, L"ComboBox")) == catalogView.expectedType &&
          Text(Control(root, 19, L"ComboBox")) == L"All Data" &&
-         CatalogChecked(root, L"Table View") && CatalogChecked(root, L"View Raw Data");
+         CatalogViewModes(root, table, raw) && table && raw;
 }
 static void CatalogCombo(HWND combo, int index) {
   SendMessageW(combo, CB_SETCURSEL, index, 0);
@@ -53,7 +72,7 @@ static void CatalogSearch(HWND edit, const std::wstring &text) {
 }
 static bool RestoreCatalogView(HWND root, const LiveCatalogView &saved) {
   bool restored = true;
-  if (Text(Control(root, 21, L"ComboBox")) == saved.expectedType) {
+  if (saved.lookupModesKnown && Text(Control(root, 21, L"ComboBox")) == saved.expectedType) {
     restored = CatalogSetView(root, L"View Raw Data", saved.lookupRaw);
     restored = CatalogSetView(root, L"Table View", saved.lookupTable) && restored;
   }
@@ -140,8 +159,11 @@ static void CatalogExecute(LiveDataRequest *b, HWND root) {
     catalogView.originalSearch = Text(search);
     catalogView.originalTypeText = Text(type);
     catalogView.originalSourceText = Text(source);
-    catalogView.originalTable = CatalogChecked(root, L"Table View");
-    catalogView.originalRaw = CatalogChecked(root, L"View Raw Data");
+    if (!CatalogViewModes(root, catalogView.originalTable, catalogView.originalRaw)) {
+      catalogView = {};
+      Fail(b, L"LIVE_CATALOG_NATIVE_VIEW_UNAVAILABLE");
+      return;
+    }
     // Raw IDs avoid localized-name matches; All Data includes loaded dependency
     // catalogs as well as committed, still-unsaved local objects.
     SetActiveWindow(root);
@@ -157,10 +179,9 @@ static void CatalogExecute(LiveDataRequest *b, HWND root) {
     // The target catalog can have different view settings. Apply the read
     // modes after switching, then reacquire controls rebuilt by that switch.
     catalogView.expectedType = Text(Control(root, 21, L"ComboBox"));
-    catalogView.lookupTable = CatalogChecked(root, L"Table View");
-    catalogView.lookupRaw = CatalogChecked(root, L"View Raw Data");
+    catalogView.lookupModesKnown = CatalogViewModes(root, catalogView.lookupTable, catalogView.lookupRaw);
     const bool targetSelected = catalogView.expectedType == display || catalogView.expectedType == domain;
-    const bool viewReady = targetSelected && CatalogSetView(root, L"Table View", true) &&
+    const bool viewReady = targetSelected && catalogView.lookupModesKnown && CatalogSetView(root, L"Table View", true) &&
         CatalogSetView(root, L"View Raw Data", true);
     source = Control(root, 19, L"ComboBox");
     search = Control(root, 18, L"Edit");
@@ -212,11 +233,21 @@ static void CatalogExecute(LiveDataRequest *b, HWND root) {
     Result(b, L"{\"ready\":false,\"mapMutation\":false}");
     return;
   }
-  int row = UnitRow(root, catalogView.id.c_str());
-  if (row < 0) {
+  const int count = int(SendMessageW(list, LVM_GETITEMCOUNT, 0, 0));
+  const auto match = FindRawRow(list, count, catalogView.id);
+  if (match.state == RawRowState::Ambiguous) {
+    Fail(b, L"LIVE_CATALOG_ID_AMBIGUOUS");
+    return;
+  }
+  if (match.state == RawRowState::Missing) {
+    Result(b, L"{\"ready\":false,\"scannedRows\":" + std::to_wstring(count) + L",\"mapMutation\":false}");
+    return;
+  }
+  if (match.state == RawRowState::Incomplete) {
     Result(b, L"{\"ready\":false,\"mapMutation\":false}");
     return;
   }
+  const auto row = match.index;
   auto origin = Cell(list, row, 1);
   if (origin.empty()) {
     Fail(b, L"LIVE_CATALOG_SOURCE_UNCONFIRMED");
