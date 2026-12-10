@@ -4,7 +4,7 @@ import { copyFile, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/pro
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { compile } from './mission.mjs';
-import { labelRootFolders } from './folder-labels.mjs';
+import { labelFolders } from './folder-labels.mjs';
 import { organizeRecovered } from './organize-recovered.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -95,8 +95,9 @@ async function organize(candidate) {
   const organized = organizeRecovered(unorganized, original, assignments, [
     'MAIN', 'GAMEPLAY', 'OBJECTIVE', 'CINEMATIC', 'FUNCTIONS',
   ]);
-  const labels = labelRootFolders(organized.xml, readTriggerXml(organized.xml));
+  const labels = labelFolders(organized.xml, readTriggerXml(organized.xml));
   evidence.folderLabels = labels.metadata;
+  evidence.nestedFolderLabels = labels.inherited;
   await Promise.all([
     writeFile(path, labels.xml),
     ...localeEntries.filter((entry) => entry.isDirectory() && /^[a-z]{4}\.SC2Data$/i.test(entry.name) && entry.name !== 'Base.SC2Data')

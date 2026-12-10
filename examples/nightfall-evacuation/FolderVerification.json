@@ -1,6 +1,6 @@
 {
   "beforeArchiveSha256": "a11966a9d4ce700b2b77f4a850ffc842c087e1bafb62a0bcbfbf6977215d0c09",
-  "afterArchiveSha256": "0b9d6ebe32972a75aa649083bed9d1d89869d650903246a799e6b723f5f2fc97",
+  "afterArchiveSha256": "ed2e39d0919cae075e455457e6d5f7d9821b50c8820714c6ae535607fa9ce3f6",
   "galaxySha256": "82baf60fbe26cee0aa982b11a36783b0797539394a02618a456167f114c747d0",
   "changedComponents": [
     "Triggers",
@@ -20,7 +20,7 @@
   ],
   "unchangedComponents": 36,
   "unchangedNonCategoryDefs": 8171,
-  "newRootLabelDefinitions": 5,
+  "newLabelDefinitions": 10,
   "rootLabels": [
     {
       "section": "MAIN",
@@ -76,6 +76,68 @@
         71
       ],
       "icon": "Assets\\Textures\\ui-editoricon-triggercategories_function.dds"
+    }
+  ],
+  "nestedLabels": [
+    {
+      "section": "MAIN",
+      "name": "Mission Setup Folders",
+      "id": "013FC74D",
+      "rgb": [
+        33,
+        85,
+        146
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_folder.dds",
+      "count": 12
+    },
+    {
+      "section": "GAMEPLAY",
+      "name": "Stage Mechanics Folders",
+      "id": "F8F1D5EE",
+      "rgb": [
+        31,
+        106,
+        77
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_folder.dds",
+      "count": 17
+    },
+    {
+      "section": "OBJECTIVE",
+      "name": "Mission Objectives Folders",
+      "id": "A438544B",
+      "rgb": [
+        142,
+        73,
+        19
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_folder.dds",
+      "count": 8
+    },
+    {
+      "section": "CINEMATIC",
+      "name": "Camera and Story Folders",
+      "id": "EBB2B6DF",
+      "rgb": [
+        137,
+        100,
+        19
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_folder.dds",
+      "count": 6
+    },
+    {
+      "section": "FUNCTIONS",
+      "name": "Reusable Functions Folders",
+      "id": "DF4D07E8",
+      "rgb": [
+        142,
+        43,
+        72
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_folder.dds",
+      "count": 5
     }
   ],
   "folderCount": 53,

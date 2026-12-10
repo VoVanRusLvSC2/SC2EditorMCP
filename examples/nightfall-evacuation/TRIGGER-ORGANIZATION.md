@@ -16,7 +16,9 @@ Use the mission's route order within each section. Add a third level when it sho
 
 ## Folder colors
 
-The Editor colors folder names through Label references. Open Data → Modify Labels to create a named color, then right-click a folder and select it under Label. Ctrl+Y is Redo. Nightfall Evacuation saves five custom labels in the map.
+The Editor colors folder names through Label references. Open Data → Modify Labels to create a named color, then right-click a folder and select it under Label. Ctrl+Y is Redo. Nightfall Evacuation saves five top-level labels in the map.
+
+The build also creates one shared label for the descendants of each section. All nested folders inherit a muted version of the section color and use the stock folder icon. Newly added folders get the same treatment on the next build. Top-level icons identify sections, while the folder icon helps identify the hierarchy at a glance.
 
 | Section | Label color | Stock Editor icon |
 |---|---|---|

@@ -1,6 +1,6 @@
 {
-  "sourceMapSha256": "0b9d6ebe32972a75aa649083bed9d1d89869d650903246a799e6b723f5f2fc97",
-  "privateMapSha256": "0b9d6ebe32972a75aa649083bed9d1d89869d650903246a799e6b723f5f2fc97",
+  "sourceMapSha256": "ed2e39d0919cae075e455457e6d5f7d9821b50c8820714c6ae535607fa9ce3f6",
+  "privateMapSha256": "ed2e39d0919cae075e455457e6d5f7d9821b50c8820714c6ae535607fa9ce3f6",
   "sameArchiveComponents": true,
   "toolkit": "1.2.0-rc.1",
   "editorBuild": "5.0.17.98745",
@@ -72,20 +72,96 @@
       "icon": "Assets\\Textures\\ui-editoricon-triggercategories_function.dds"
     }
   ],
+  "nestedLabels": [
+    {
+      "section": "MAIN",
+      "name": "Mission Setup Folders",
+      "id": "013FC74D",
+      "rgb": [
+        33,
+        85,
+        146
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_folder.dds",
+      "count": 12
+    },
+    {
+      "section": "GAMEPLAY",
+      "name": "Stage Mechanics Folders",
+      "id": "F8F1D5EE",
+      "rgb": [
+        31,
+        106,
+        77
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_folder.dds",
+      "count": 17
+    },
+    {
+      "section": "OBJECTIVE",
+      "name": "Mission Objectives Folders",
+      "id": "A438544B",
+      "rgb": [
+        142,
+        73,
+        19
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_folder.dds",
+      "count": 8
+    },
+    {
+      "section": "CINEMATIC",
+      "name": "Camera and Story Folders",
+      "id": "EBB2B6DF",
+      "rgb": [
+        137,
+        100,
+        19
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_folder.dds",
+      "count": 6
+    },
+    {
+      "section": "FUNCTIONS",
+      "name": "Reusable Functions Folders",
+      "id": "DF4D07E8",
+      "rgb": [
+        142,
+        43,
+        72
+      ],
+      "icon": "Assets\\Textures\\ui-editoricon-triggercategories_folder.dds",
+      "count": 5
+    }
+  ],
   "appearanceOnlyDiff": {
     "changedComponents": [
-      "Triggers"
+      "deDE.SC2Data/LocalizedData/TriggerStrings.txt",
+      "enGB.SC2Data/LocalizedData/TriggerStrings.txt",
+      "enUS.SC2Data/LocalizedData/TriggerStrings.txt",
+      "esES.SC2Data/LocalizedData/TriggerStrings.txt",
+      "esMX.SC2Data/LocalizedData/TriggerStrings.txt",
+      "frFR.SC2Data/LocalizedData/TriggerStrings.txt",
+      "itIT.SC2Data/LocalizedData/TriggerStrings.txt",
+      "koKR.SC2Data/LocalizedData/TriggerStrings.txt",
+      "plPL.SC2Data/LocalizedData/TriggerStrings.txt",
+      "ptBR.SC2Data/LocalizedData/TriggerStrings.txt",
+      "ruRU.SC2Data/LocalizedData/TriggerStrings.txt",
+      "Triggers",
+      "zhCN.SC2Data/LocalizedData/TriggerStrings.txt",
+      "zhTW.SC2Data/LocalizedData/TriggerStrings.txt"
     ],
-    "labelDefinitions": 5
+    "newLabelDefinitions": 5,
+    "nestedFoldersStyled": 48
   },
   "screenshots": [
     {
       "file": "TriggerEditor.png",
-      "sha256": "61f2708c020bfa0e3040815e845c240e2a8514da9dd69ae2c15b914746f15443"
+      "sha256": "5af88dc39db928c16d451cc8b9aeb1c5c2bcbd4745d8e10c80fcd1f8315cfc06"
     },
     {
       "file": "TriggerTree.png",
-      "sha256": "571c0c45eb20e133e53b6420f4d600210e1fc04e0476c972e3e59e270db1743a"
+      "sha256": "ba00899162a0dcb18bb71619b1e1069baf3bdcb6a0a144235d8b0276a951d304"
     }
   ]
 }
