@@ -156,18 +156,19 @@ export class LiveTriggerPatches {
   }
 
   gatherWorkers(input: z.input<typeof triggerGatherWorkersSchema>) {
-    const { player, regionName, groupPath, ...target } = triggerGatherWorkersSchema.parse(input);
+    const { player, regionName, groupPath, ifMissing, ...target } = triggerGatherWorkersSchema.parse(input);
     const a = { ...target, groupHistory: target.groupHistory ?? !target.saveOnComplete };
     const plan = compilePatchCommands(a, [{ tool: "live.trigger.gather_workers", args: { player, regionName, groupPath } }]);
-    return this.startPlan(a, plan);
+    return this.startPlan(a, plan, ifMissing ? { path: a.path, player, regionName, groupPath } : undefined);
   }
 
-  private startPlan(a: Omit<z.output<typeof triggerPatchSchema>, "script">, plan: ReturnType<typeof compileTriggerPatch>) {
+  private startPlan(a: Omit<z.output<typeof triggerPatchSchema>, "script">, plan: ReturnType<typeof compileTriggerPatch>,
+    worker?: Parameters<LiveTriggers["findWorkerOrder"]>[1]) {
     return this.run(async () => {
-      await this.patchHistory.stop();
+      if (!worker) await this.patchHistory.stop();
       const target = this.target(a),
         before = await this.triggers.snapshot({ ...target, paths: plan.paths }, false, editedRowStatePaths(plan.steps));
-      return this.applyPlan(a, plan, before);
+      return this.applyPlan(a, plan, before, { worker });
     });
   }
 
@@ -182,18 +183,23 @@ export class LiveTriggerPatches {
       if (!plan) return { status: "already_current" as const, path: a.path, startupTriggers: a.startupTriggers,
         startupVerified: true, mapMutation: false, saved: false };
       await this.patchHistory.stop();
-      return this.applyPlan(a, plan, before, a);
+      return this.applyPlan(a, plan, before, { startup: a });
     });
   }
 
   private applyPlan(a: Omit<z.output<typeof triggerPatchSchema>, "script">, plan: ReturnType<typeof compileTriggerPatch>,
-    before: Awaited<ReturnType<LiveTriggers["snapshot"]>>, startup?: z.output<typeof triggerStartupSchema>) {
+    before: Awaited<ReturnType<LiveTriggers["snapshot"]>>, { startup, worker }: {
+      startup?: z.output<typeof triggerStartupSchema>; worker?: Parameters<LiveTriggers["findWorkerOrder"]>[1];
+    }) {
     const target = this.target(a);
     return withEditorSequenceLease(before.window, async () => {
       if (await journal.read(before.window, target.archive))
         throw Error("LIVE_TRIGGER_PATCH_PENDING_RECOVERY_REQUIRED");
       const rowStatePaths = startup ? [startup.path] : editedRowStatePaths(plan.steps);
-      if (plan.requiredRegions?.length) {
+      // Reading the Terrain region palette releases the Trigger window's grouped shortcuts.
+      // An existing order already exposes its bound region in the native parameter pane.
+      const found = worker ? await this.triggers.findWorkerOrder(target, worker) : undefined;
+      if (!found && plan.requiredRegions?.length) {
         const regions = await this.document.listRegions(target);
         if (regions.status !== "inspected" || regions.sourceSha256 !== before.sha256 ||
             regions.table.count !== regions.table.rows.length || regions.table.headers[0] !== "Name")
@@ -207,6 +213,11 @@ export class LiveTriggerPatches {
         throw Error("LIVE_TRIGGER_PATCH_PREPARATION_CHANGED");
       if (fresh.graph.missing.some((p) => !plan.future.includes(p)))
         throw Error("LIVE_TRIGGER_PATCH_OWNER_MISSING");
+      if (worker) {
+        if (found) return { status: "already_current" as const, ...worker, ...found,
+          mapMutation: false, saved: false, parametersVerified: true } as const;
+        await this.patchHistory.stop();
+      }
       if (a.groupHistory && plan.steps.some(step => step.command === "bind" && step.args.literalType === "Text")) {
         const { active, registered } = await this.triggers.mapLocales(target);
         // On the English Editor, stock Undo can replace a translated literal with the English value.

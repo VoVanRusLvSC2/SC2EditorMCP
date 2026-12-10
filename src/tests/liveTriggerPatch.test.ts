@@ -584,6 +584,10 @@ async function fixture(
     calls: Array<{ name: string; args: any }> = [],
     ids = new Set<string>();
   const tr = {
+    findWorkerOrder: async (_target: unknown, order: { path: string; player: number; regionName?: string }) => {
+      calls.push({ name: "findWorkerOrder", args: order });
+      return { itemIndex: 1, nativeLabel: `Unit -Order workers in ${order.regionName ?? "(Entire map)"} owned by player ${order.player} to gather nearby resources` };
+    },
     tree: async () => ({ tree: { fingerprint: "10" } }),
     newDeclaration: async () => ({
       status: "stopped", submitted: false, mapMutation: false, reason: "LIVE_TRIGGER_DECLARATION_PARENT_CONTAINER_REQUIRED",
@@ -757,6 +761,19 @@ async function fixture(
     changeSibling: () => rows.push("Other Action"),
   };
 }
+
+test("reusing a verified worker order leaves the map and unrelated unsaved edits alone", async t => {
+  const f = await fixture(t);
+  const result = await f.patch.gatherWorkers({ ...f.input, regionName: "Ore Field", ifMissing: true, saveOnComplete: true });
+  assert.equal(result.status, "already_current");
+  assert.equal(result.saved, false);
+  assert.equal(f.counts().mutations, 0);
+  assert.equal(f.counts().saves, 0);
+  const lookup = f.calls.find(call => call.name === "findWorkerOrder");
+  assert.equal(lookup?.args.path, f.input.path);
+  assert.equal(lookup?.args.player, 1);
+  assert.equal(lookup?.args.regionName, "Ore Field");
+});
 
 test("a patch refreshes guards, skips unchanged values, uses inserted aliases and saves once", async (t) => {
   const f = await fixture(t),

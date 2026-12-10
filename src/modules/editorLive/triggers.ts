@@ -556,6 +556,24 @@ const treeSchema = z.object({
 });
 const rootsSchema = z.object({ trees: z.array(treeSchema) });
 type Target = z.infer<typeof triggerTargetSchema>;
+interface WorkerOrder {
+  path: string;
+  groupPath?: number[];
+  regionName?: string;
+  player: number;
+}
+const workerActionName = "Order Workers to Gather Nearby Resources";
+
+function workerCaptionMatches(text: string, player: number, regionName?: string) {
+  return /^Unit\s*-\s*(.*)$/.exec(text)?.[1] ===
+    `Order workers in ${regionName ?? "(Entire map)"} owned by player ${player} to gather nearby resources`;
+}
+
+function workerParametersMatch(root: string, rows: { text: string; hasChildren: boolean }[], player: number, regionName?: string) {
+  return root === workerActionName && rows.length === 2 &&
+    rows[0].text === "Region: " + (regionName ?? "Entire Map") && rows[1].text === "Player: " + player &&
+    rows.every(row => !row.hasChildren);
+}
 type Tree = z.infer<typeof treeSchema>;
 const fullTreeSchema = z.object({
   id: z.number(),
@@ -958,6 +976,32 @@ export class LiveTriggers {
       await this.pause(100);
     }
     throw Error("LIVE_TRIGGER_ACTION_GROUP_NOT_FOUND");
+  }
+  async findWorkerOrder(target: Target, order: WorkerOrder) {
+    return this.run(async () => {
+      const archive = await this.archive(target.archive);
+      const w = await this.window({ ...target, archive: archive.archive });
+      return withEditorLease(w, async () => {
+        const { detail, group } = await this.selectTrigger(w, order.path, "Actions", order.groupPath);
+        const matches = triggerChildren(detail.items, group)
+          .filter(row => workerCaptionMatches(row.text, order.player, order.regionName));
+        if (!matches.length) return;
+        if (matches.length > 1) throw Error("LIVE_TRIGGER_WORKER_ORDER_MULTIPLE_MATCHES");
+        const row = matches[0];
+        const panel = await this.selectItemParameters(w, triggerParametersSchema.parse({
+          ...target, path: order.path, groupPath: order.groupPath, section: "actions",
+          itemIndex: row.index, expectedDetailHash: detail.fingerprint,
+        }));
+        const parameters = triggerChildren(panel.parameters.items, panel.parameterGroup);
+        if (panel.item.text !== row.text || !workerParametersMatch(panel.root.text, parameters, order.player, order.regionName))
+          throw Error("LIVE_TRIGGER_WORKER_ORDER_PARAMETERS_UNCONFIRMED");
+        const groupIndex = panel.detail.items.indexOf(panel.group);
+        const flags = await this.triggerRowsWithFlags(w, panel.detail, !!order.groupPath?.length, groupIndex);
+        if (!flags[panel.detail.items.indexOf(panel.item)]?.enabled)
+          throw Error("LIVE_TRIGGER_WORKER_ORDER_DISABLED");
+        return { itemIndex: row.index, nativeLabel: row.text };
+      });
+    });
   }
   async details(input: z.input<typeof triggerDetailsSchema>) {
     return this.run(async () => {
@@ -2659,7 +2703,7 @@ export class LiveTriggers {
     if (args.action === "gather_workers")
       return this.appendGuiItem({
         kind: "action", verifyWorkerDefaults: true,
-        args: { ...args, action: "definition_default", actionName: "Order Workers to Gather Nearby Resources",
+        args: { ...args, action: "definition_default", actionName: workerActionName,
           category: "Unit", origin: "Liberty", useDefaults: true },
       });
     return this.appendGuiItem({ kind: "action", args });
@@ -2934,9 +2978,7 @@ export class LiveTriggers {
               }));
               const rows = triggerChildren(panel.parameters.items, panel.parameterGroup);
               workerDefaults = panel.item.text === addedRoot.text &&
-                /^Unit\s*-\s*Order workers in \(Entire map\) owned by player 1 to gather nearby resources$/i.test(panel.item.text) &&
-                rows.length === 2 && rows[0].text === "Region: Entire Map" && rows[1].text === "Player: 1" &&
-                rows.every(row => !row.hasChildren);
+                workerCaptionMatches(panel.item.text, 1) && workerParametersMatch(panel.root.text, rows, 1);
             } catch {
               // The editor already inserted the action. Report a partial edit if its parameters cannot be read.
             }

@@ -174,7 +174,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.trigger.gather_workers",
     {
-      description: "Append Liberty's Order Workers to Gather Nearby Resources to an existing GUI trigger in the open map. player defaults to 1, regionName defaults to the entire map. Optional groupPath addresses an action branch. Verifies a named map region before insertion. Groups native history by default for unsaved edits. Also accepted as gather_workers inside live.trigger.patch.",
+      description: "Append Liberty's Order Workers to Gather Nearby Resources to an existing GUI trigger in the open map. Defaults to player 1 and the entire map. Set regionName or groupPath to target a region or action branch. Set ifMissing=true to reuse a matching enabled order in this branch and preserve grouped history. Disabled or ambiguous matches require inspection. Groups unsaved edits by default. Patch scripts support the append form.",
       inputSchema: triggerGatherWorkersSchema,
     },
     async a => result(await live.triggerPatches.gatherWorkers(a)),

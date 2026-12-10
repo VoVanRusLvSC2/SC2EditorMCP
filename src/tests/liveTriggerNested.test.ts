@@ -8,6 +8,7 @@ import { Workspace } from "../core/workspace.js";
 import { LiveTriggers, triggerAppendActionSchema } from "../modules/editorLive/triggers.js";
 import {
   triggerChildPath,
+  triggerChildren,
   triggerAncestors,
   triggerFlagGroups,
   verifyTriggerInsertion,
@@ -15,6 +16,20 @@ import {
 } from "../modules/editorLive/triggerPaths.js";
 import { configureTrigger } from "../modules/editorLive/triggerConfigure.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
+
+test("direct trigger rows retain native order and resolve children by handle", () => {
+  const items = [
+    { handle: "1", parent: "0", depth: 0, text: "Actions" },
+    { handle: "2", parent: "1", depth: 1, text: "Order" },
+    { handle: "3", parent: "2", depth: 2, text: "Region" },
+    { handle: "4", parent: "1", depth: 1, text: "Order" },
+  ];
+  assert.deepEqual(triggerChildren(items, items[0]), [
+    { index: 1, text: "Order", hasChildren: true },
+    { index: 2, text: "Order", hasChildren: false },
+  ]);
+  assert.deepEqual(triggerChildren(items, items[3]), []);
+});
 
 test("row flags follow complete If, Then and Else groups only under action rows", () => {
   const row = (parent: number, text: string) => ({ parent, text });

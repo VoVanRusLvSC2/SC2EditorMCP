@@ -54,7 +54,7 @@ const gatherWorkerFields = {
   groupPath: triggerChildPath.optional(),
 };
 export const triggerGatherWorkersSchema = triggerPatchSchema.omit({ script: true }).extend({
-  ...gatherWorkerFields, groupHistory: z.boolean().optional(),
+  ...gatherWorkerFields, groupHistory: z.boolean().optional(), ifMissing: z.boolean().default(false),
 });
 const gatherWorkersStep = z.object({
   ...gatherWorkerFields, path: triggerPatchSchema.shape.path.optional(), as: z.string().regex(/^[A-Za-z_]\w{0,47}$/).optional(),

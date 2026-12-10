@@ -114,13 +114,15 @@ export function triggerAncestors(items: readonly TriggerTreeItem[], handle: stri
 }
 
 export function triggerChildren<T extends TriggerTreeItem>(items: readonly T[], parent: T) {
-  return items
-    .filter((item) => item.parent === parent.handle)
-    .map((item, index) => ({
-      index: index + 1,
-      text: item.text,
-      hasChildren: items.some((child) => child.parent === item.handle),
-    }));
+  const parents = new Set<string>();
+  const children: T[] = [];
+  for (const item of items) {
+    parents.add(item.parent);
+    if (item.parent === parent.handle) children.push(item);
+  }
+  return children.map((item, index) => ({
+    index: index + 1, text: item.text, hasChildren: parents.has(item.handle),
+  }));
 }
 
 /** Native condition commits can rebuild every tree handle. Compare structure,

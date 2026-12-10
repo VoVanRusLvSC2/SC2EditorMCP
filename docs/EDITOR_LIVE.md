@@ -669,7 +669,14 @@ live trigger.startup_inspect archive=Current.SC2Map windowId=456 includeNested=t
 to an existing GUI trigger. For example, target `ECONOMY/StartMining` and let the mission
 dispatcher run that trigger once. The default order covers player 1 across the entire map.
 The map must already provide the Liberty action. The editor checks the inserted action and
-its region and player parameters. A second call appends another order.
+its region and player parameters. A second call appends another order by default.
+
+For repeatable startup setup, pass `ifMissing=true` to the standalone command.
+It inspects direct actions in the selected branch. A single enabled row with the matching
+GUI label, parameter names and literal values returns `already_current` and its one-based
+`itemIndex`. This preserves grouped history and skips saving, including when
+`saveOnComplete=true`. A disabled match or several matches raise an error for inspection.
+A matching order in another branch leaves the selected branch eligible for insertion.
 
 Set `player` (1–15) or supply an exact, unique `regionName` to limit the order.
 The region lookup reads the open Regions layer before insertion. Use `groupPath` to insert
