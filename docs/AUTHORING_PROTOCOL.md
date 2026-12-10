@@ -112,6 +112,10 @@ remain failed coordinate verification until the same instance is inspected;
 never replay creation to compensate. Full current-document component coverage
 remains the target; missing providers are unfinished work.
 
+When a local Data ID is unknown, use `live.data.list` with the dataspace domain
+and optional search text. It can read committed edits before Save. Use the
+returned ID and record domain for the subsequent `live.data.read`.
+
 For broader live Data changes use `live.data.read/author`: existing compact Data
 commands prepare one catalog, then original Commit XML Changes applies it to the
 current document. Omit file= inside this authoring scope. Snapshot the complete

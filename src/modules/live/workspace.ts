@@ -179,6 +179,7 @@ export class LiveWorkspace {
         "live.placement.create",
         "live.placement.duplicate",
         "live.placement.move",
+        "live.data.list",
         "live.data.read",
         "live.data.author",
         "live.data.release",

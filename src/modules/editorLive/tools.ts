@@ -32,7 +32,7 @@ import {
   placementPointCreateSchema,
   placementDeleteSchema,
 } from "./placement.js";
-import { dataReadSchema, dataAuthorSchema, dataAppendXmlSchema, dataGroupSchema, dataGroupRecoverSchema } from "./dataXml.js";
+import { dataListSchema, dataReadSchema, dataAuthorSchema, dataAppendXmlSchema, dataGroupSchema, dataGroupRecoverSchema } from "./dataXml.js";
 import { dataShortcutsSchema } from "./dataShortcuts.js";
 import {
   triggerTargetSchema,
@@ -1395,6 +1395,15 @@ export function registerEditorLiveTools(
       inputSchema: z.object({ jobId: z.string().uuid() }).strict(),
     },
     async (a) => result(live.placementJobs.cancel(a.jobId)),
+  );
+  server.registerTool(
+    "live.data.list",
+    {
+      description:
+        "Discover map-local Data records by dataspace without knowing an object ID. English x64 Editor 98745. Reads the current committed XML including unsaved edits. May select the original map source and XML view. Optional text matches ID, XML type or parent. Continue with nextOffset as offset and catalogRevision as expectedRevision. Manual uncommitted input is protected.",
+      inputSchema: dataListSchema,
+    },
+    async (a) => result(await live.data.list(a)),
   );
   server.registerTool(
     "live.data.read",

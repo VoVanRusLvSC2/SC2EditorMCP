@@ -59,6 +59,7 @@ async function fixture(t: test.TestContext, catalogs?: Map<string, string>) {
     selectionRequests: 0,
     loseFirstSelection: false,
     manualAfterView: false,
+    manualCatalogInput: false,
     catalog: new Map<string, string>(),
     lookups: [] as string[],
     groupHistoryArmed: false,
@@ -201,6 +202,7 @@ async function fixture(t: test.TestContext, catalogs?: Map<string, string>) {
           return { selectionRequested: true, source: path.basename(archive) };
         }
         if (state.bootstrap && op === 42) {
+          if (args.field === "local_catalog" && state.manualCatalogInput) throw Error("LIVE_DATA_XML_UNCOMMITTED_USER_BUFFER");
           if (args.field === "local_catalog" && catalogs && state.domain !== args.value) {
             assert.equal(args.unit, path.basename(archive));
             catalogs.set(state.domain, state.source);
@@ -222,6 +224,8 @@ async function fixture(t: test.TestContext, catalogs?: Map<string, string>) {
             ? { side: "after", token: committedToken }
             : { side: "", token: "" };
         if (op === 40) {
+          if (args.field === "local_catalog" && (state.domain !== args.value || state.manualCatalogInput))
+            throw Error(JSON.stringify({ error: "LIVE_DATA_XML_COMMITTED_LOCAL_SOURCE_REQUIRED" }));
           if (state.writes && state.firstCommittedReadError) {
             const error = state.firstCommittedReadError;
             state.firstCommittedReadError = "";
@@ -1292,4 +1296,29 @@ test("native catalog regrouping is equivalent without reordering fields or repea
     dataXmlSignature(duplicate),
     dataXmlSignature(duplicate.replace('value="1"', 'value="3"')),
   );
+});
+
+test("local catalog discovery preserves pending input and binds continuation to the live view and filter", async t => {
+  const { archive, live, state, target } = await fixture(t);
+  const request = { archive, windowId: target.windowId, domain: "Unit" as const };
+  state.bootstrap = true;
+  const first = await live.list({ ...request, limit: 1 });
+  assert.equal(first.total, 2);
+  assert.deepEqual(first.items, [{ id: "Hero", type: "CUnit", domain: "Unit" }]);
+  assert.equal(first.nextOffset, 1);
+  const next = await live.list({ ...request, offset: 1, expectedRevision: first.catalogRevision });
+  assert.deepEqual(next.items, [{ id: "HeroActor", type: "CActorUnit", domain: "Actor" }]);
+  assert.equal(next.nextOffset, null);
+  await assert.rejects(live.list({ ...request, offset: 1 }), /Continuation/);
+  await assert.rejects(live.list({ ...request, text: "actor", expectedRevision: first.catalogRevision }), /REVISION_CHANGED/);
+  state.source = state.source.replace("</Catalog>", '<CUnit default="1" parent="TemplateUnit"/></Catalog>');
+  await assert.rejects(live.list({ ...request, offset: 1, expectedRevision: first.catalogRevision }), /REVISION_CHANGED/);
+  assert.deepEqual((await live.list({ ...request, text: "tEmPlAtE" })).items,
+    [{ id: null, type: "CUnit", domain: "Unit", parent: "TemplateUnit" }]);
+  state.manualCatalogInput = true;
+  const before = state.source;
+  await assert.rejects(live.list({ ...request, domain: "Effect" }), /UNCOMMITTED_USER_BUFFER/);
+  assert.equal(state.source, before);
+  assert.equal(state.domain, "Unit");
+  assert.equal(state.writes, 0);
 });

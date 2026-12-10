@@ -8,7 +8,7 @@ import * as z from "zod/v4";
 import { Workspace } from "../../core/workspace.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import type { ParsedXml, XmlNode } from "../../core/types.js";
-import { dataDomainFromType } from "../data/domains.js";
+import { dataDomainFromType, isDataObjectType } from "../data/domains.js";
 import { DataDocument } from "../data/document.js";
 import { directoryManifest, inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { type EditorWindow } from "./desktop.js";
@@ -38,6 +38,14 @@ const dataTarget = z
   })
   .strict();
 const readTarget = dataTarget.extend({ fields: z.array(z.string().min(1).max(256)).min(1).max(12).optional() });
+export const dataListSchema = dataTarget.extend({
+  domain: liveDataAnchorDomain,
+  text: z.string().trim().min(1).max(256).optional(),
+  offset: z.number().int().nonnegative().default(0),
+  limit: z.number().int().min(1).max(100).default(32),
+  expectedRevision: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+}).strict().refine(value => !value.offset || value.expectedRevision !== undefined,
+  "Continuation pages require the catalogRevision from the previous page");
 export const dataReadSchema = z.union([
   readTarget.extend({ unit: anchorId }).strict(),
   readTarget.extend({ object: anchorId, domain: liveDataAnchorDomain }).strict(),
@@ -76,6 +84,7 @@ export const dataGroupSchema = dataTarget.extend({
 export const dataGroupRecoverSchema = dataTarget.extend({ groupId: z.uuid(), restore: dataGroupSide }).strict();
 const dataGroupStepSchema = dataTarget.extend({ historyId: z.uuid() }).strict();
 type Target = z.infer<typeof dataTarget> & { object: string; domain: z.infer<typeof liveDataAnchorDomain>; catalog?: true };
+type CatalogTarget = Pick<Target, "archive" | "windowId" | "domain"> & { catalog: true };
 interface Snapshot {
   target: Target;
   window: EditorWindow;
@@ -94,7 +103,7 @@ const groupTarget = (group: Pick<DataGroupTimeline, "archive" | "windowId">, ent
   archive: group.archive, windowId: group.windowId, domain: entry.domain, object: entry.object,
   ...(entry.catalog && { catalog: entry.catalog }),
 });
-const nativeXmlTarget = (target: Target) => target.catalog
+const nativeXmlTarget = (target: Target | CatalogTarget) => target.catalog
   ? { unit: path.basename(target.archive), value: target.domain, field: "local_catalog" }
   : { unit: target.object, value: target.domain };
 const newDataTimeline = (w: EditorWindow, archive: string, sha256: string): DataGroupTimeline => ({
@@ -184,10 +193,7 @@ function uniformActorScale(value: string) {
     ? canonical[0] : value;
 }
 
-/** Conservative full-buffer comparison, including Actor token processing instructions.
- * Field/array order and non-whitespace content remain significant. The native
- * serializer may regroup uniquely identified catalog entries by domain. */
-export function dataXmlSignature(source: string, { implicitCommandCardIndex = false } = {}) {
+function parseDataCatalog(source: string) {
   if (Buffer.byteLength(source) > limit) throw Error("LIVE_DATA_XML_BUFFER_BOUND");
   const parsed = scanXml(source);
   const root = parsed.nodes[parsed.rootIds[0]];
@@ -197,6 +203,14 @@ export function dataXmlSignature(source: string, { implicitCommandCardIndex = fa
     parsed.diagnostics.some((d) => d.severity === "error")
   )
     throw Error("LIVE_DATA_XML_INVALID_CATALOG");
+  return { parsed, root };
+}
+
+/** Conservative full-buffer comparison, including Actor token processing instructions.
+ * Field/array order and non-whitespace content remain significant. The native
+ * serializer may regroup uniquely identified catalog entries by domain. */
+export function dataXmlSignature(source: string, { implicitCommandCardIndex = false } = {}) {
+  const { parsed, root } = parseDataCatalog(source);
   const render = (node: XmlNode): unknown => {
     const content: unknown[] = [];
     let cursor = node.startTagEnd;
@@ -503,7 +517,7 @@ export class LiveDataXml {
       firstEntryCatalogs: liveDataFirstEntryDomain.options,
       unitAbilityGroup: { field: "unitAbility", source: "Ability created in the group", target: dataComponent("Unit") },
       createUnitInGroup: { field: "createUnit", provider: "original Add and Remove Unit", requires: "unitAbility" },
-      tools: ["live.data.read", "live.data.author", "live.data.append_xml", "live.data.author_group", "live.data.group_recover", "live.data.release"],
+      tools: ["live.data.list", "live.data.read", "live.data.author", "live.data.append_xml", "live.data.author_group", "live.data.group_recover", "live.data.release"],
       nativeCommit: true,
       archiveCopiesCreated: 0,
       reopensMap: false,
@@ -549,7 +563,7 @@ export class LiveDataXml {
       throw Error("LIVE_DATA_LOCAL_ARCHIVE_REQUIRED");
     return { archive, sha256: await liveFileDigest(archive) };
   }
-  private async window(target: Target, previous?: EditorWindow, allowOwnedDialog = false) {
+  private async window(target: Pick<Target, "archive" | "windowId">, previous?: EditorWindow, allowOwnedDialog = false) {
     const w = this.desktop.window
       ? await this.desktop.window(target.windowId)
       : (await this.desktop.windows()).find((w) => w.windowId === target.windowId);
@@ -580,7 +594,7 @@ export class LiveDataXml {
       id + (candidate ? ".candidate.xml" : ".xml"),
     );
   }
-  private async capture(w: EditorWindow, target: Target) {
+  private async capture(w: EditorWindow, target: Target | CatalogTarget) {
     const id = randomUUID();
     const result = await this.command(w, 40, { ...nativeXmlTarget(target), token: id });
     if (result.snapshotExported !== true || typeof result.fingerprint !== "string")
@@ -589,13 +603,15 @@ export class LiveDataXml {
       stat = await fs.lstat(location);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.size > limit || stat.size !== result.bytes)
       throw Error("LIVE_DATA_SNAPSHOT_INVALID");
-    const source = await fs.readFile(location, "utf8");
-    dataXmlSignature(source);
-    if (!target.catalog && !includesAnchor(source, target))
+    const source = await fs.readFile(location, "utf8").finally(() => fs.unlink(location));
+    const { parsed, root } = parseDataCatalog(source);
+    const declarations = root.childIds.map(id => parsed.nodes[id]).filter(node => isDataObjectType(node.tag));
+    if (!target.catalog && !declarations.some(node =>
+      node.attrs.id === target.object && dataDomainFromType(node.tag) === target.domain))
       throw Error("LIVE_DATA_LOCAL_ANCHOR_MISSING");
-    return { source, fingerprint: result.fingerprint, bufferModified: result.bufferModified };
+    return { source, declarations, fingerprint: result.fingerprint, bufferModified: result.bufferModified };
   }
-  private async observeCommittedBuffer(window: EditorWindow, target: Target) {
+  private async observeCommittedBuffer(window: EditorWindow, target: Target | CatalogTarget) {
     for (let attempt = 0; ; ++attempt) {
       try {
         return await this.capture(await this.window(target, window), target);
@@ -747,6 +763,38 @@ export class LiveDataXml {
     }
     return owners.length === 1 ? owners[0] : undefined;
   }
+  async list(input: z.input<typeof dataListSchema>) {
+    return this.run(async () => {
+      const args = dataListSchema.parse(input);
+      const archive = await this.archive(args.archive);
+      const w = await resolveEditorModuleContext(this.desktop, { ...args, archive: archive.archive }, this.pause, "Data");
+      const target: CatalogTarget = { archive: archive.archive, windowId: w.windowId, domain: args.domain, catalog: true };
+      return withEditorLease(w, async () => {
+        const captured = await this.capture(await this.window(target, w), target).catch(async (error: unknown) => {
+          // The Windows bridge can wrap a native rejection in a JSON error envelope.
+          const required = "LIVE_DATA_XML_COMMITTED_LOCAL_SOURCE_REQUIRED";
+          if (!(error instanceof Error) || (error.message !== required && error.message !== JSON.stringify({ error: required }))) throw error;
+          await this.command(await this.window(target, w), 42, nativeXmlTarget(target));
+          return this.observeCommittedBuffer(w, target);
+        });
+        await this.window(target, w);
+        if ((await this.archive(target.archive)).sha256 !== archive.sha256) throw Error("LIVE_DATA_ARCHIVE_CHANGED");
+        const query = args.text?.toLowerCase() ?? "";
+        const catalogRevision = digest(JSON.stringify([target.archive, w.processStart, w.windowId, target.domain, query, captured.source]));
+        if (args.expectedRevision && args.expectedRevision !== catalogRevision) throw Error("LIVE_DATA_CATALOG_REVISION_CHANGED");
+        const records = captured.declarations.filter(node => !query ||
+          [node.tag, node.attrs.id, node.attrs.parent].some(value => value?.toLowerCase().includes(query)));
+        const items = records.slice(args.offset, args.offset + args.limit).map(node => ({
+          id: node.attrs.id ?? null, type: node.tag, domain: dataDomainFromType(node.tag) ?? null,
+          ...(node.attrs.parent !== undefined && { parent: node.attrs.parent }),
+        }));
+        const end = args.offset + items.length;
+        return { mode: "local_data_catalog", windowId: w.windowId, component: dataComponent(args.domain),
+          catalogRevision, total: records.length, offset: args.offset, nextOffset: end < records.length ? end : null,
+          items, mapMutation: false, saved: false };
+      });
+    });
+  }
   async read(input: z.input<typeof dataReadSchema>) {
     return this.run(async () => {
       if (this.snapshots.size >= 4)
@@ -796,7 +844,8 @@ export class LiveDataXml {
           target,
           window: fresh,
           archiveSha256: archive.sha256,
-          ...captured,
+          source: captured.source,
+          fingerprint: captured.fingerprint,
           expires: Date.now() + 600000,
         });
         return {
@@ -904,7 +953,7 @@ export class LiveDataXml {
     if (captured.bufferModified && !await this.ownsNativeXml(w, target))
       throw Error("LIVE_DATA_GROUP_REQUIRES_COMMITTED_XML");
     if ((await this.archive(target.archive)).sha256 !== sha256) throw Error("LIVE_DATA_ARCHIVE_CHANGED");
-    return { target, window: w, archiveSha256: sha256, ...captured, expires: 0 };
+    return { target, window: w, archiveSha256: sha256, source: captured.source, fingerprint: captured.fingerprint, expires: 0 };
   }
   private async groupFrame(input: z.infer<typeof dataTarget>) {
     const w = this.desktop.window

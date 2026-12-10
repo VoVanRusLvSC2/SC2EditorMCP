@@ -47,8 +47,8 @@ For offline component edits, point `SC2_UI_ROOT` at an unpacked map or mod. Use 
 
 Choose a focused profile such as `landscape`, `data`, `map-builder` or `editor-live`. Use `modkit.capabilities` to see which modules and runtimes are available in your session. `SC2_MCP_MODULES` overrides profile selection.
 
-The built server's MCP `tools/list` reports **622 tools** with the `all`
-profile, **35** with `workflow`, and **242** with `editor-live` using each
+The built server's MCP `tools/list` reports **623 tools** with the `all`
+profile, **35** with `workflow`, and **243** with `editor-live` using each
 profile's default modules. The `editor-live` profile includes **57**
 `live.trigger.*` tools and **15** `live.cutscene.*` tools.
 

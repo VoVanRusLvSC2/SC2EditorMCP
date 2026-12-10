@@ -272,6 +272,7 @@ const directCommands = new Set([
   "live.placement.duplicate",
   "live.placement.move",
   "live.placement.delete",
+  "live.data.list",
   "live.data.read",
   "live.data.author",
   "live.data.release",

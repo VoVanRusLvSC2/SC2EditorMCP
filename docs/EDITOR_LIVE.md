@@ -1133,6 +1133,25 @@ the complete committed buffer with the stable saved Unit catalog before
 acknowledging the retained XML modified flag. The saved revision can be used
 with same-file revision history. Native Data `Undo Typing` is XML text history.
 
+Use `live.data.list` on English x64 Editor 5.0.17.98745 to discover IDs before
+reading or authoring a record. Supply the open archive, its window ID and the
+dataspace domain (for example `Objective`). The tool can select the original
+Data XML view. It reads map-local declarations, including committed changes
+before Save. A manual uncommitted XML buffer blocks the view switch.
+
+Optional `text` matches ID, XML type or parent, ignoring case. Results follow
+declaration order. Each item reports its own type and domain, including mixed
+dataspaces. An ID-less declaration has `id: null`. Inherited records from other
+sources are outside this list. For another page, pass `nextOffset` as `offset`
+and `catalogRevision` as `expectedRevision`, with the same window, domain and
+filter. A changed revision requires a new first page. Listing creates no
+writable snapshot and does not save the map.
+
+A 98745 editor check compared all 46 supported dataspaces in a mission map.
+Twelve contained local records and 34 were empty. Adding two Objectives
+increased the live count from one to three. Undo restored one, Redo restored
+three, and the archive SHA-256 stayed the same throughout.
+
 `live.data.read` accepts the current Terrain or Data window and resolves the
 original Data module for that same document. Use `unit=Marine` for an existing
 local Unit, or `domain=Weapon` with an exact `object` ID for an existing local
