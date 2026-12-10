@@ -1400,7 +1400,7 @@ export function registerEditorLiveTools(
     "live.data.list",
     {
       description:
-        "Discover map-local Data records by dataspace without knowing an object ID. English x64 Editor 98745. Reads the current committed XML including unsaved edits. May select the original map source and XML view. Optional text matches ID, XML type or parent. Continue with nextOffset as offset and catalogRevision as expectedRevision. Manual uncommitted input is protected.",
+        "Discover map-local Data records by dataspace without knowing an object ID. English x64 Editor 98745. Reads the current committed XML including unsaved edits. May select the original map source and XML view. Optional text matches ID, XML type or parent. Use fingerprint as expectedFingerprint on a grouped edit. Continue with nextOffset as offset and catalogRevision as expectedRevision. Manual uncommitted input is protected.",
       inputSchema: dataListSchema,
     },
     async (a) => result(await live.data.list(a)),
@@ -1424,7 +1424,7 @@ export function registerEditorLiveTools(
     async (a) => result(await live.data.author(a)),
   );
   server.registerTool("live.data.author_group", {
-    description: "Prepare or apply one group across distinct native XML dataspaces in the same open map. Use a local anchor plus a Data script or add-only Catalog XML. To create first entries, use catalog=true with add-only XML and omit object. See live.capabilities for firstEntryCatalogs. Supply unitAbility to attach an Ability created in the group. Supply createUnit with the same Unit ID, name and race to include native Unit creation in the group. One MCP Undo or Redo covers the entire group. Use group recovery after an uncertain commit. Save separately.",
+    description: "Prepare or apply one group across distinct native XML dataspaces in the same open map. Use a local anchor plus a Data script or add-only Catalog XML. For a record returned by live.data.list, its domain/object identify the record and dataspace selects its XML file. Edits naming the same dataspace run in request order and commit that file once. Set expectedFingerprint per edit from the list, read or group preview to reject intervening changes. To create first entries, use catalog=true with add-only XML and omit object. See live.capabilities for firstEntryCatalogs. Supply unitAbility to attach an Ability created in the group. Supply createUnit with the same Unit ID, name and race to include native Unit creation in the group. One MCP Undo or Redo covers the entire group. Use group recovery after an uncertain commit. Save separately.",
     inputSchema: dataGroupSchema,
   }, async (a) => result(await live.data.authorGroup(a)));
   server.registerTool("live.data.group_recover", {

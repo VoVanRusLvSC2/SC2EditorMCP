@@ -718,6 +718,130 @@ test("a grouped edit can address a Unit stored in the Effect dataspace", {
   assert.equal(catalogs.get("Unit"), initial);
 });
 
+test("qualified group edits pin live mixed dataspaces and recover the same two buffers", {
+  skip: !archiveBackendAvailable(),
+}, async t => {
+  const catalogs = new Map([["Unit", initial]]);
+  const { archive, live, state, target } = await fixture(t, catalogs);
+  const document = { archive, windowId: target.windowId };
+  const saved = await fs.readFile(archive);
+  // Neither record nor its containing file exists in the saved archive or an MCP journal.
+  const effect = '<CEffectDamage id="Shared"><Amount value="9"/></CEffectDamage>';
+  catalogs.set("Objective", '<Catalog>' + effect + '</Catalog>');
+  catalogs.set("Map", '<Catalog><CObjective id="Shared"><RequiredCount value="4"/></CObjective></Catalog>');
+  state.catalog.set("Effect:Shared", path.basename(archive));
+  state.catalog.set("Objective:Shared", path.basename(archive));
+  const effectList = await live.list({ ...document, domain: "Objective" });
+  const goalList = await live.list({ ...document, domain: "Map" });
+  const damage = { domain: "Effect" as const, object: "Shared", dataspace: effectList.dataspace,
+    expectedFingerprint: effectList.fingerprint, script: "data set id=CEffectDamage:Shared path=Amount value=15" };
+  const goal = { domain: "Objective" as const, object: "Shared", dataspace: goalList.dataspace,
+    expectedFingerprint: goalList.fingerprint, script: "data set id=CObjective:Shared path=RequiredCount value=6" };
+  const preview = await live.authorGroup({ ...document, edits: [damage, goal] });
+  assert.ok(preview.status === "prepared" && "dataspaces" in preview);
+  assert.deepEqual(preview.dataspaces, [effectList, goalList].map(row => ({
+    domain: row.dataspace, component: row.component, fingerprint: row.fingerprint,
+  })));
+  const apply = (edits: (typeof damage | typeof goal)[]) => live.authorGroup({ ...document, edits, apply: true });
+  await assert.rejects(apply([damage, { ...goal, expectedFingerprint: effectList.fingerprint }]), /STALE_FINGERPRINT: .*MapData/);
+  await assert.rejects(apply([damage, { ...goal, dataspace: damage.dataspace, expectedFingerprint: damage.expectedFingerprint }]), /LOCAL_ANCHOR_MISSING/);
+  assert.equal(state.domain, "Objective");
+  const valid = state.source;
+  state.source = '<Catalog>' + effect + effect + '</Catalog>';
+  await assert.rejects(apply([damage, goal]), /LOCAL_ANCHOR_AMBIGUOUS/);
+  state.source = valid;
+  assert.equal(state.writes, 0);
+  assert.ok(!(await dataGroupJournal.read(state.window, archive)));
+
+  state.loseCommitIn = "Map";
+  const interrupted = await apply([damage, goal]);
+  assert.ok(interrupted.status === "unknown" && "groupId" in interrupted);
+  assert.equal(interrupted.failureComponent, dataComponent("Map"));
+  assert.equal(state.writes, 2);
+  assert.equal((await live.groupRecover({ ...document, groupId: interrupted.groupId, restore: "after" })).status, "recovered");
+  assert.equal(state.writes, 2);
+  for (const [direction, amount, count] of [["undo", "9", "4"], ["redo", "15", "6"]] as const) {
+    const ticket = await live.groupHistory(document);
+    assert.ok(ticket?.status === "inspected");
+    const moved = await live.groupStep(direction, { ...document, historyId: ticket.historyId });
+    assert.equal(moved?.status, direction === "undo" ? "undone" : "redone");
+    for (const [record, field, expected] of [[damage, "Amount", amount], [goal, "RequiredCount", count]] as const) {
+      const row = await live.read({ ...document, domain: record.domain, object: record.object,
+        dataspace: record.dataspace, fields: [field] });
+      assert.equal(scanXml(row.declaredFields![0].xml!).nodes[0].attrs.value, expected);
+      live.release(row.snapshotId);
+    }
+  }
+  assert.deepEqual(await fs.readFile(archive), saved);
+});
+
+test("interleaved edits to named dataspaces commit once per file and can refine new records", {
+  skip: !archiveBackendAvailable(),
+}, async t => {
+  const catalogs = new Map([["Unit", initial], ["Effect", '<Catalog><CEffectDamage id="Impact"><Amount value="9"/></CEffectDamage></Catalog>']]);
+  const { archive, live, state, target } = await fixture(t, catalogs);
+  state.modelFromXml = true;
+  const document = { archive, windowId: target.windowId };
+  const local = path.basename(archive);
+  for (const id of ["Effect:Impact", "Unit:Hero", "Actor:HeroActor"]) state.catalog.set(id, local);
+  const effect = { domain: "Effect" as const, dataspace: "Effect" as const, object: "Impact" };
+  const hero = { domain: "Unit" as const, dataspace: "Unit" as const, object: "Hero" };
+  const add = { ...effect, xml: '<Catalog><CEffectDamage id="Extra"><Amount value="1"/></CEffectDamage></Catalog>' };
+  const balance = { ...hero, script: 'data set id=Hero path=LifeMax value=125' };
+  const extra = { ...effect, object: "Extra", script: 'data set id=Extra path=Amount value=5' };
+  const damage = { ...effect, script: 'data set id=Impact path=Amount value=20' };
+  const edits = [add, balance, extra, damage];
+  await assert.rejects(live.authorGroup({ ...document, edits: [extra, balance, add] }), /LOCAL_ANCHOR_MISSING/);
+  await assert.rejects(live.authorGroup({ ...document, edits: [...edits, { ...extra, expectedFingerprint: '0'.repeat(64) }] }), /STALE_FINGERPRINT/);
+  const preview = await live.authorGroup({ ...document, edits });
+  assert.ok(preview.status === "prepared" && "dataspaces" in preview);
+  assert.deepEqual(preview.dataspaces.map(s => s.domain), ["Effect", "Unit"]);
+  assert.equal(state.writes, 0);
+  const result = await live.authorGroup({ ...document, edits, apply: true });
+  assert.ok(result.status === "applied" && "receipts" in result);
+  assert.equal(result.receipts.length, 2);
+  assert.equal(state.writes, 2);
+  const timeline = await dataGroupJournal.read(state.window, archive);
+  assert.equal(timeline?.cursor, 1);
+  assert.deepEqual(timeline?.groups[0].entries.map(e => e.component), [dataComponent("Effect"), dataComponent("Unit")]);
+  for (const [direction, extraCount, life] of [["undo", 0, "100"], ["redo", 1, "125"]] as const) {
+    const ticket = await live.groupHistory(document);
+    assert.ok(ticket?.status === "inspected");
+    const moved = await live.groupStep(direction, { ...document, historyId: ticket.historyId });
+    assert.equal(moved?.status, direction === "undo" ? "undone" : "redone");
+    assert.equal((await live.list({ ...document, domain: "Effect", text: "Extra" })).total, extraCount);
+    const unit = await live.read({ ...document, ...hero, fields: ["LifeMax"] });
+    assert.equal(scanXml(unit.declaredFields![0].xml!).nodes[0].attrs.value, life);
+    live.release(unit.snapshotId);
+  }
+  const last = await live.read({ ...document, ...effect, object: "Extra", fields: ["Amount"] });
+  assert.equal(scanXml(last.declaredFields![0].xml!).nodes[0].attrs.value, "5");
+  live.release(last.snapshotId);
+});
+
+test("an empty catalog can be created and refined in the same native group", {
+  skip: !archiveBackendAvailable(),
+}, async t => {
+  const { archive, live, state, target } = await fixture(t, new Map([["Unit", initial]]));
+  state.modelFromXml = true;
+  const document = { archive, windowId: target.windowId };
+  const create = { domain: "Effect" as const, catalog: true as const,
+    xml: '<Catalog><CEffectDamage id="NewImpact"><Amount value="1"/></CEffectDamage></Catalog>' };
+  const edit = { domain: "Effect" as const, object: "NewImpact", dataspace: "Effect" as const,
+    script: "data set id=NewImpact path=Amount value=8" };
+  await assert.rejects(live.authorGroup({ ...document, edits: [create, create], apply: true }), /CATALOG_NOT_EMPTY/);
+  assert.equal(state.writes, 0);
+  const applied = await live.authorGroup({ ...document, edits: [create, edit], apply: true });
+  assert.ok(applied.status === "applied" && "receipts" in applied);
+  assert.equal(applied.receipts.length, 1);
+  assert.equal(state.writes, 1);
+  assert.match(state.source, /Amount value="8"/);
+  const ticket = await live.groupHistory(document);
+  assert.ok(ticket?.status === "inspected");
+  assert.equal((await live.groupStep("undo", { ...document, historyId: ticket.historyId }))?.status, "undone");
+  assert.equal((await live.list({ ...document, domain: "Effect" })).total, 0);
+});
+
 test("a verified group can address an Ability created in another dataspace before Save", {
   skip: !archiveBackendAvailable(),
 }, async (t) => {
@@ -1099,6 +1223,19 @@ test("typed live Data resolves authored links through the exact current catalog 
   assert.deepEqual(state.lookups, ["Model:ExternalFixtureModel", "Model:ExternalFixtureModel"]);
   assert.match(state.source, /<Model value="ExternalFixtureModel"\/>/);
   assert.equal(state.writes, 1);
+});
+
+test("a missing localized tooltip reports its reference kind and key before any Data commit", async t => {
+  const { live, target, state } = await fixture(t);
+  state.modified = false;
+  state.source = initial.replace("</Catalog>", '<CButton id="Start"/></Catalog>');
+  const s = await live.read(target);
+  const result = await live.author({ snapshotId: s.snapshotId, apply: true,
+    script: "data set id=CButton:Start path=Tooltip value=Button/Tooltip/Unknown" });
+  assert.equal(result.status, "preparation_failed");
+  assert.match(JSON.stringify(result), /LIVE_DATA_REFERENCE_OUTSIDE_CATALOGS: String:Button\/Tooltip\/Unknown/);
+  assert.deepEqual(state.lookups, []);
+  assert.equal(state.writes, 0);
 });
 
 test("a missing or rebound live Data link cannot reach native Commit", async (t) => {

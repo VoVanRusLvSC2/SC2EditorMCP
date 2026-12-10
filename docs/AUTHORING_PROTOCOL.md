@@ -117,6 +117,9 @@ and optional search text. It can read committed edits before Save. Use the
 returned ID and record domain for the subsequent `live.data.read`. Pass the
 list response's `dataspace` to read the record in that exact XML source,
 including foreign-domain declarations before the first Save.
+Use those same selectors per edit in `live.data.author_group` for several
+files in one Undo step. Pin a reviewed list, read or group preview with each
+edit's `expectedFingerprint`.
 
 For broader live Data changes use `live.data.read/author`: existing compact Data
 commands prepare one catalog, then original Commit XML Changes applies it to the

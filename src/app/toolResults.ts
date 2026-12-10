@@ -14,6 +14,7 @@ const keys = [
   "snapshotId",
   "declaredFields",
   "dataspace",
+  "dataspaces",
   "sceneHash",
   "scene",
   "layer",
@@ -638,6 +639,8 @@ function compactGeneralResult(value: unknown) {
     out.changedTotal = v.changed.length;
     if (v.changed.length > 16) out.changedTruncated = true;
   }
+  if (typeof v.fingerprint === "string" && (v.mode === "local_data_catalog" || (v.application === "current_document" && v.snapshotId && v.anchor)))
+    out.fingerprint = v.fingerprint;
   if (Array.isArray(v.diagnostics))
     out.diagnostics = v.diagnostics.slice(0, 8).map((item) => {
       const text = JSON.stringify(item);

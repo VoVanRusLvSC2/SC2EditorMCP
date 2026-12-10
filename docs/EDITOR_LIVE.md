@@ -1345,6 +1345,35 @@ a new Ability or Actor links to it.
 The group checks every catalog before registering the transition. A rejected
 inherited ID leaves the previous Undo and Redo history available. An uncertain
 native commit retains its group recovery ID.
+
+For a mixed dataspace, pass the row's `domain` and `id` (as `object`), together
+with the `dataspace` from `live.data.list`, on that edit. For example, an
+Effect inside ObjectiveData.xml uses `domain=Effect dataspace=Objective`.
+Each edit can use its own script or add-only XML. Edits naming the same
+dataspace share one staged buffer and one native commit. File order follows
+first appearance and edit order within each file follows the request. A later
+edit can address a record added earlier in that file. Each anchor must resolve
+to exactly one matching domain and ID in the live or staged XML. This works
+with committed, unsaved records, including files absent from the archive and
+MCP history. A first-entry edit (`catalog=true`, no `object`) can start the
+batch for its domain. Following edits naming that dataspace can refine the new
+records before the first native commit.
+
+To apply the version you reviewed, set each edit's `expectedFingerprint` to
+the `fingerprint` from the list, read or group's preview. The preview returns
+one `dataspaces` item per file with its domain, component path and fingerprint.
+The fingerprint covers the complete XML buffer, including records omitted by
+a list filter. A mismatch rejects the group before its first native write.
+Use `catalogRevision` separately for list pagination.
+
+A 98745 editor check interleaved four edits across ObjectiveData.xml and
+MapData.xml. The group committed each file once. Ctrl+Z restored the prior
+damage and objective count and removed the new Effect. Ctrl+Y restored all
+three final values, including the damage set on the newly added Effect.
+Native Save preserved those values in their original dataspaces. A separate
+group created and refined the first entries in both AlertData.xml and
+EffectData.xml. One Undo returned both catalogs to zero local entries.
+
 To operate exclusively on the group stack, pass `mode=data_group` to
 `live.history`, then pass the returned mode, Data window ID and history ID to
 `live.undo` or `live.redo`. An unavailable group stack rejects the request.
