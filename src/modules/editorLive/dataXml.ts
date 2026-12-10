@@ -412,12 +412,13 @@ function savedTurretYawRateEdit(entry: XmlNode, field: XmlNode, savedFields: Xml
   return { start: field.start, end: field.end, text: saved.slice(stored.start, stored.end) };
 }
 
-/** The original Editor writes Alert Fade with six fractional digits. */
-function savedAlertFadeEdit(entry: XmlNode, field: XmlNode, savedFields: XmlNode[], saved: string): SavedXmlEdit | undefined {
-  if (entry.tag !== "CAlert" || field.tag !== "Fade" || !field.selfClosing || Object.keys(field.attrs).length !== 1)
+/** Scalar fields confirmed to use six fractional digits in the original Editor's saved XML. */
+const sixDecimalFields = new Set(["CAlert.Fade", "CPhysicsMaterial.Friction", "CTerrainTex.HeightMapScale", "CCamera.DistanceMax"]);
+function savedSixDecimalEdit(entry: XmlNode, field: XmlNode, savedFields: XmlNode[], saved: string): SavedXmlEdit | undefined {
+  if (!sixDecimalFields.has(`${entry.tag}.${field.tag}`) || !field.selfClosing || Object.keys(field.attrs).length !== 1)
     return;
   const requested = /^(0|[1-9]\d*)(?:\.(\d{1,6}))?$/.exec(field.attrs.value ?? "");
-  const matches = savedFields.filter(candidate => candidate.tag === "Fade");
+  const matches = savedFields.filter(candidate => candidate.tag === field.tag);
   if (!requested || matches.length !== 1) return;
   const [stored] = matches;
   const fixed = requested[1] + "." + (requested[2] ?? "").padEnd(6, "0");
@@ -459,7 +460,7 @@ function savedCatalogNormalization(source: string, saved: string, savedSignature
       }
       if (!repeated.has(field.tag)) {
         const edit = savedPackedFieldEdit(node, field, fields, expected, source, saved) ??
-          savedTurretYawRateEdit(node, field, fields, saved) ?? savedAlertFadeEdit(node, field, fields, saved);
+          savedTurretYawRateEdit(node, field, fields, saved) ?? savedSixDecimalEdit(node, field, fields, saved);
         if (edit) { edits.push(edit); catalogFields = true; }
       }
       // 98745 drops this explicit default from the saved Validator catalog.

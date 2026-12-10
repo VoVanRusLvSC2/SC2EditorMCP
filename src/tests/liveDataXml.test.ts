@@ -6,7 +6,7 @@ import path from "node:path";
 import os from "node:os";
 import * as z from "zod/v4";
 import { Workspace } from "../core/workspace.js";
-import { LiveDataXml, dataXmlSignature } from "../modules/live/dataXml.js";
+import { LiveDataXml, dataXmlSignature, matchesSavedCatalogFieldRewrites } from "../modules/live/dataXml.js";
 import { DataWorkspace } from "../modules/data/workspace.js";
 import { registerDataTools } from "../modules/data/tools.js";
 import { compileAuthorScript } from "../app/authoringScript.js";
@@ -654,6 +654,15 @@ test("same-process Save retains history across the original catalog field encodi
   assert.deepEqual([...state.catalog.keys()].sort(), ["Alert:Arrival", "Footprint:Pad", "Mover:Arc", ...rates.map(([rate]) => `Turret:Yaw${rate}`).sort()]);
 });
 
+test("saved environment decimals must retain the exact field and value", () => {
+  for (const [type, field] of [["CPhysicsMaterial", "Friction"], ["CTerrainTex", "HeightMapScale"], ["CCamera", "DistanceMax"]]) {
+    const xml = (value: string) => `<Catalog><${type} id="Local"><${field} value="${value}"/></${type}></Catalog>`;
+    assert.ok(matchesSavedCatalogFieldRewrites(xml("0.75"), xml("0.750000")));
+    assert.equal(matchesSavedCatalogFieldRewrites(xml("0.75"), xml("0.750001")), false);
+    assert.equal(matchesSavedCatalogFieldRewrites(xml("0.75"), xml("0.750000").replace('id="Local"', 'id="Other"')), false);
+  }
+});
+
 test("same-process Save retains Validator history for omission of the explicit default target", {
   skip: !archiveBackendAvailable(),
 }, async (t) => {
@@ -1045,6 +1054,14 @@ test("one grouped history action creates, removes and restores all entries in in
         { domain: "Footprint", catalog: true, xml: '<Catalog><CFootprint id="LandingPad" parent="Footprint3x3"/></Catalog>' },
         { domain: "Sound", catalog: true, xml: '<Catalog><CSound id="ArcSound" parent="Marine_AttackLaunch"/></Catalog>' },
         { domain: "Turret", catalog: true, xml: '<Catalog><CTurret id="ArcTurret"><YawRate value="61.5"/></CTurret></Catalog>' },
+      ],
+    },
+    {
+      label: "terrain texture referencing a new local physics material",
+      ids: ["PhysicsMaterial:Sand", "TerrainTex:Shore"],
+      edits: [
+        { domain: "PhysicsMaterial", catalog: true, xml: '<Catalog><CPhysicsMaterial id="Sand"><Friction value="0.75"/></CPhysicsMaterial></Catalog>' },
+        { domain: "TerrainTex", catalog: true, xml: '<Catalog><CTerrainTex id="Shore"><PhysicsMaterial value="Sand"/></CTerrainTex></Catalog>' },
       ],
     },
     {

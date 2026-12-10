@@ -61,6 +61,13 @@ static constexpr DataCatalogLabel kDataCatalogLabels[] = {
   {L"Location", L"Location", L"Locations"},
   {L"Map", L"Map", L"Maps"},
   {L"Objective", L"Objective", L"Objectives"},
+  {L"Light", L"Light", L"Lights"},
+  {L"TerrainTex", L"Terrain Texture", L"Terrain Textures"},
+  {L"Texture", L"Texture", L"Textures"},
+  {L"TextureSheet", L"Texture Sheet", L"Texture Sheets"},
+  {L"PhysicsMaterial", L"Physics Material", L"Physics Materials"},
+  {L"FoW", L"Fog of War Value", L"Fog of War Data"},
+  {L"Camera", L"Camera", L"Cameras"},
 };
 
 static std::wstring DataCatalogDisplay(const std::wstring &domain) {

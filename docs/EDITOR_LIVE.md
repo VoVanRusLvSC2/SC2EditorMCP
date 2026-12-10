@@ -1147,7 +1147,7 @@ and `catalogRevision` as `expectedRevision`, with the same window, domain and
 filter. A changed revision requires a new first page. Listing creates no
 writable snapshot and does not save the map.
 
-A 98745 editor check compared all 46 supported dataspaces in a mission map.
+A 98745 editor check compared 46 dataspaces in a mission map.
 Twelve contained local records and 34 were empty. Adding two Objectives
 increased the live count from one to three. Undo restored one, Redo restored
 three, and the archive SHA-256 stayed the same throughout.
@@ -1434,6 +1434,34 @@ roster, location and objective to a mission record and referred to that record
 from a bank condition. A five-catalog group added a conversation with a local
 speaker. Both groups passed keyboard Undo, Redo and same-file Save. The
 second Save preserved the first group's seven catalog files byte for byte.
+
+For environment settings, use `Light`, `Camera`, `FoW`, `PhysicsMaterial`,
+`TerrainTex`, `Texture` and `TextureSheet`. For example, create a
+`CPhysicsMaterial` and use its ID as the `PhysicsMaterial` of a new
+`CTerrainTex` in the same group. These operations edit catalog definitions.
+Painting the texture on the map is a separate terrain operation.
+
+On build 98745, native Save writes material friction, terrain texture height
+scale and camera maximum distance with six decimal places. Live Data recognizes
+exact zero padding for these fields when checking the saved group history.
+The same editor saved a fog-of-war `BlendSpeed` of 12 as 3. This changes the
+value, so the history check rejects it.
+
+A separate seven-catalog edit changed these settings together. Ctrl+Z and
+Ctrl+Y restored the preceding and edited field values in the open editor.
+Native Save retained the new lighting start time, camera distance, material
+friction, terrain texture height scale, texture prefix and texture sheet row
+count. It omitted the fog record's explicit `BlendSpeed=2` field. A new MCP
+connection listed all seven records and found the group's Undo available.
+A subsequent edit set `BlendSpeed=1`; native Save retained that value.
+Eighteen other components matched their original bytes, including the river
+catalog, terrain, placed objects and triggers.
+
+Water remains outside the supported Live Data catalog list. On build 98745,
+a test map already contained a local water record used by a river. The editor
+accepted a second water record in a multi-catalog group, then exited during
+Undo before MCP could confirm the Water XML readback. The saved map retained
+its original hash.
 
 This form records the first creations themselves in the group. Undo can
 restore the empty views and Redo can recreate the entries without Add dialogs.
