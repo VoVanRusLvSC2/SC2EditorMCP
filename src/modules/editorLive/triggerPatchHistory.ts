@@ -281,7 +281,8 @@ function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Ar
     return [{ label: "New Action", graph: after }];
   if (step.command === "edit" && receipt.status === "applied" && receipt.nativeTreeVerified === true &&
       receipt.operation === step.args.operation)
-    return [{ label: receipt.operation === "delete" ? "Remove Elements" : "Move Elements", graph: after }];
+    return [{ label: receipt.operation === "delete" ? "Remove Elements" :
+      receipt.operation === "enable" || receipt.operation === "disable" ? "Modify Elements" : "Move Elements", graph: after }];
   if (step.command === "move" && receipt.status === "applied" && receipt.nativeTreeVerified === true &&
       receipt.clipboardRestored === true && receipt.singlePaste === true)
     return [{ label: "Paste Elements", graph: after }];
@@ -369,6 +370,7 @@ interface Binding {
   window: Snapshot["window"];
   sha256: string;
   paths: string[];
+  rowStatePaths: string[];
   variablePaths: Set<string>;
   dirtyRoots: Set<string>;
   initialDeclarationModels: Map<string, { scope: DeclarationScope; model: string }>;
@@ -403,12 +405,12 @@ export class TriggerPatchHistory {
     }));
   }
 
-  async begin(id: string, target: Target, paths: string[], steps: Step[], before: Snapshot) {
+  async begin(id: string, target: Target, paths: string[], steps: Step[], before: Snapshot, rowStatePaths: string[] = []) {
     const variablePaths = new Set(steps.filter(step => isGroupedDeclarationEdit(step) && step.args.view === "variable")
       .map(step => declarationTarget(step).path));
     const dirtyRoots = new Set<string>();
     const binding: Binding = {
-      id, target, paths, variablePaths, dirtyRoots, initialDeclarationModels: new Map(), scriptCallers: [], window: before.window, sha256: before.sha256,
+      id, target, paths, rowStatePaths, variablePaths, dirtyRoots, initialDeclarationModels: new Map(), scriptCallers: [], window: before.window, sha256: before.sha256,
       states: [historyFingerprint(before.graph, { variablePaths, dirtyRoots })], entries: [], recorded: 0, cursor: 0, lastPoll: 0, status: "tracking",
     };
     this.binding = binding;
@@ -556,7 +558,7 @@ export class TriggerPatchHistory {
   }
 
   private async observe(binding: Binding, cursor: number, verifyModels = false) {
-    const read = () => this.triggers.snapshot({ ...binding.target, paths: binding.paths });
+    const read = () => this.triggers.snapshot({ ...binding.target, paths: binding.paths }, false, binding.rowStatePaths);
     const current = await read().catch(async (error: unknown) => {
       if (!(error instanceof NativeMemoryTimeout)) throw error;
       await delay(200);

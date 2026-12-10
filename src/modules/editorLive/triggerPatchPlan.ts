@@ -248,6 +248,8 @@ export const isTriggerDurationSet = (command: string) =>
 export const isTriggerDurationAppend = (step: Step) =>
   (step.command === "append_action" && step.args.action === "wait") ||
   (step.command === "append_event" && step.args.event === "periodic");
+export const editedRowStatePaths = (steps: Step[]) => [...new Set(steps.filter(s => s.command === "edit" &&
+  (s.args.operation === "enable" || s.args.operation === "disable")).map(s => String(s.args.path)))];
 export const isTriggerPatchNoOp = (status: string) =>
   status === "unchanged" || status === "already_current" || status === "already_applied";
 export function isGroupedDeclarationEdit(step: Step) {

@@ -21,7 +21,7 @@ function planTriggerStartup(input: Parameters<typeof planWithStates>[0], graph: 
 
 const base = { archive: "Current.SC2Map", windowId: "1", path: "MAIN/Start" };
 test("startup plans one ordered dispatcher and moves only the selected Map Initialization events", () => {
-  const row = (parent: number, depth: number, text: string) => ({ parent, depth, text, stateImage: 0 });
+  const row = (parent: number, depth: number, text: string) => ({ parent, depth, text, stateImage: 0, enabled: depth === 2 ? true : undefined });
   const paths = ["MAIN/Escort", "ECONOMY/Mining"];
   const input = { ...base, startupTriggers: paths, groupHistory: true, saveOnComplete: false };
   const init = "Game -Map initialization";
@@ -48,6 +48,21 @@ test("startup plans one ordered dispatcher and moves only the selected Map Initi
     row(0, 1, "Conditions"), row(0, 1, "Actions"), ...calls] };
   const ready = { ...graph, missing: [], bodies: [dispatch, ...bodies.map(b => ({ ...b, items: b.items.slice(0, 2) }))] };
   assert.equal(planTriggerStartup(input, ready), undefined);
+  calls[1].enabled = false;
+  assert.throws(() => planTriggerStartup(input, ready), /ROW_INACTIVE.*actions\[2\].*Mining/);
+  const repaired = planTriggerStartup({ ...input, activateStartupTriggers: true }, ready)!;
+  assert.deepEqual(repaired.steps.map(({ command, args }) => [command, args.operation, args.itemIndex]), [["edit", "enable", 2]]);
+  calls[1].enabled = undefined;
+  assert.throws(() => planTriggerStartup(input, ready), /ROW_STATE_UNAVAILABLE/);
+  calls[1].enabled = true;
+  dispatch.items[2].enabled = false;
+  dispatch.items.push(row(1, 2, init));
+  const duplicate = planTriggerStartup(input, ready)!;
+  assert.deepEqual(duplicate.steps.map(({ args }) => [args.section, args.operation, args.itemIndex]), [["events", "delete", 1]]);
+  dispatch.items.pop();
+  dispatch.items[2].enabled = true;
+  assert.throws(() => compileTriggerPatch({ ...base, script: "edit section=actions groupPath=1/2 itemIndex=1 operation=enable" }),
+    /DIRECT_ROW_REQUIRED/);
   const states = ready.bodies.map(({ path }) => ({ path, enabled: path !== paths[0], initiallyOn: false }));
   assert.throws(() => planWithStates(input, ready, states), /STARTUP_INACTIVE/);
   assert.throws(() => planWithStates(input, ready, []), /STARTUP_STATE_UNAVAILABLE/);
@@ -70,7 +85,7 @@ test("startup plans one ordered dispatcher and moves only the selected Map Initi
   assert.throws(() => planTriggerStartup(input, ready), /CALL_ORDER_CONFLICT/);
 });
 test("startup rotations and insertions use native sibling indexes after each change", () => {
-  const row = (parent: number, depth: number, text: string) => ({ parent, depth, text, stateImage: 0 });
+  const row = (parent: number, depth: number, text: string) => ({ parent, depth, text, stateImage: 0, enabled: depth === 2 ? true : undefined });
   const names = ["A", "B", "C", "D"];
   const workers = names.map(name => ({ path: name, items: [row(-1, 0, name), row(0, 1, "Events")] }));
   for (const [initial, desired, expectedMoves] of [

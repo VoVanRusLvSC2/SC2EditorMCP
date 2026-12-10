@@ -15,6 +15,7 @@ import {
   triggerStartupSchema,
   triggerPatchRecoverSchema,
   compileTriggerPatch,
+  editedRowStatePaths,
   isTriggerPatchNoOp,
   type Step,
   type Args,
@@ -154,7 +155,7 @@ export class LiveTriggerPatches {
     return this.run(async () => {
       await this.patchHistory.stop();
       const target = this.target(a),
-        before = await this.triggers.snapshot({ ...target, paths: plan.paths });
+        before = await this.triggers.snapshot({ ...target, paths: plan.paths }, false, editedRowStatePaths(plan.steps));
       return this.applyPlan(a, plan, before);
     });
   }
@@ -163,7 +164,7 @@ export class LiveTriggerPatches {
     const a = triggerStartupSchema.parse({ ...input, groupHistory: input.groupHistory ?? !input.saveOnComplete });
     return this.run(async () => {
       const target = this.target(a);
-      const before = await this.triggers.snapshot({ ...target, paths: [a.path, ...a.startupTriggers] }, true);
+      const before = await this.triggers.snapshot({ ...target, paths: [a.path, ...a.startupTriggers] }, true, [a.path]);
       if (await journal.read(before.window, target.archive))
         throw Error("LIVE_TRIGGER_PATCH_PENDING_RECOVERY_REQUIRED");
       const plan = planTriggerStartup(a, before.graph, before.startupStates);
@@ -180,7 +181,8 @@ export class LiveTriggerPatches {
     return withEditorSequenceLease(before.window, async () => {
       if (await journal.read(before.window, target.archive))
         throw Error("LIVE_TRIGGER_PATCH_PENDING_RECOVERY_REQUIRED");
-      const fresh = await this.triggers.snapshot({ ...target, paths: plan.paths }, !!startup);
+      const rowStatePaths = startup ? [startup.path] : editedRowStatePaths(plan.steps);
+      const fresh = await this.triggers.snapshot({ ...target, paths: plan.paths }, !!startup, rowStatePaths);
       if (fresh.sha256 !== before.sha256 || !same(fresh.graph, before.graph) || (startup && !same(fresh.startupStates, before.startupStates)))
         throw Error("LIVE_TRIGGER_PATCH_PREPARATION_CHANGED");
       if (fresh.graph.missing.some((p) => !plan.future.includes(p)))
@@ -207,6 +209,7 @@ export class LiveTriggerPatches {
         processStart: fresh.window.processStart,
         path: a.path,
         paths: plan.paths,
+        rowStatePaths,
         steps: plan.steps,
         next: 0,
         saveOnComplete: a.saveOnComplete,
@@ -217,13 +220,13 @@ export class LiveTriggerPatches {
         status: "prepared",
       };
       try {
-        if (a.groupHistory) await this.patchHistory.begin(r.id, target, r.paths, r.steps, fresh);
+        if (a.groupHistory) await this.patchHistory.begin(r.id, target, r.paths, r.steps, fresh, rowStatePaths);
         await journal.reserve(fresh.window, r);
         const result = await this.execute(target, r, fresh.window, a.groupHistory);
         let startupCheck: { startupVerified?: boolean; startupVerificationError?: string; status?: "needs_validation" } = {};
         if (startup && r.next === r.steps.length && !r.inflight) {
           try {
-            const checked = await this.triggers.snapshot({ ...target, paths: r.paths }, true);
+            const checked = await this.triggers.snapshot({ ...target, paths: r.paths }, true, r.rowStatePaths);
             startupCheck = { startupVerified: !planTriggerStartup(startup, checked.graph, checked.startupStates) };
           }
           catch (error) { startupCheck = { startupVerified: false, startupVerificationError: String(error) }; }
@@ -376,7 +379,7 @@ export class LiveTriggerPatches {
   ) {
     try {
       for (; r.next < r.steps.length;) {
-        const current = await this.triggers.snapshot({ ...target, paths: r.paths });
+        const current = await this.triggers.snapshot({ ...target, paths: r.paths }, false, r.rowStatePaths);
         if (current.sha256 !== r.sha256 || !same(current.graph, r.graph))
           throw Error("LIVE_TRIGGER_PATCH_CURRENT_GRAPH_CHANGED");
         const step = r.steps[r.next],
@@ -412,7 +415,7 @@ export class LiveTriggerPatches {
           if (step.command === "move" && receipt.status === "stopped" && receipt.phase === "paste_unavailable" &&
               receipt.nativeTreeVerified === true && receipt.clipboardRestored === true) {
             await this.checkpoint(r, w);
-            const fresh = await this.triggers.snapshot({ ...target, paths: r.paths });
+            const fresh = await this.triggers.snapshot({ ...target, paths: r.paths }, false, r.rowStatePaths);
             if (fresh.sha256 === r.sha256 && same(fresh.graph, r.graph)) {
               r.inflight = undefined;
               r.error = "LIVE_TRIGGER_TRANSFER_PASTE_UNAVAILABLE";
@@ -425,7 +428,7 @@ export class LiveTriggerPatches {
         }
         // Persist the native acknowledgment before making another editor call.
         await this.checkpoint(r, w);
-        const after = await this.triggers.snapshot({ ...target, paths: r.paths });
+        const after = await this.triggers.snapshot({ ...target, paths: r.paths }, false, r.rowStatePaths);
         if (after.sha256 !== r.sha256) throw Error("LIVE_TRIGGER_PATCH_ARCHIVE_CHANGED");
         if (noOp && !same(r.graph, after.graph)) throw Error("LIVE_TRIGGER_PATCH_NO_OP_GRAPH_CHANGED");
         verifyUnrelated(r.graph, after.graph, step);
@@ -530,7 +533,7 @@ export class LiveTriggerPatches {
         if (active?.id !== r.id) return { ...summary(r, false), history: true };
         if (!r.inflight && ["applied", "needs_validation"].includes(r.status))
           return this.finish(r, before.window);
-        const observed = await this.triggers.snapshot({ ...target, paths: r.paths }),
+        const observed = await this.triggers.snapshot({ ...target, paths: r.paths }, false, r.rowStatePaths),
           unchanged = observed.sha256 === r.sha256 && same(observed.graph, r.graph);
         if (a.action === "inspect")
           return { ...summary(r), currentGraphMatches: unchanged, replayAllowed: false };
@@ -559,7 +562,7 @@ export class LiveTriggerPatches {
               ? await this.observeAcknowledgedLiteralBinding(target, args, receipt)
               : undefined;
             if (binding) {
-              const confirmed = await this.triggers.snapshot({ ...target, paths: r.paths });
+              const confirmed = await this.triggers.snapshot({ ...target, paths: r.paths }, false, r.rowStatePaths);
               if (confirmed.sha256 !== r.sha256 || !same(confirmed.graph, observed.graph))
                 throw Error("LIVE_TRIGGER_PATCH_CURRENT_GRAPH_CHANGED");
             }

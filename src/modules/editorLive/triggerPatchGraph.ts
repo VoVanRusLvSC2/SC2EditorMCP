@@ -7,6 +7,7 @@ const graphRow = z.object({
   depth: z.number().int().min(0).max(16),
   text: z.string().max(512),
   stateImage: z.number().int().min(0).max(15),
+  enabled: z.boolean().optional(),
 });
 export const graphSchema = z.object({
   root: z.array(graphRow).max(8192),
@@ -51,7 +52,7 @@ export function verifyUnrelated(before: Graph, after: Graph, s: Step) {
       if (body.path !== s.args.path) {
         const current = after.bodies.find((x) => x.path === body.path);
         if (current && s.command === "grammar_set") {
-          const structure = (items: typeof body.items) => items.map(({ parent, depth, stateImage }) => ({ parent, depth, stateImage }));
+          const structure = (items: typeof body.items) => items.map(({ parent, depth, stateImage, enabled }) => ({ parent, depth, stateImage, enabled }));
           if (same(structure(body.items), structure(current.items))) continue;
         }
         if (!current || !same(body, current))
@@ -164,7 +165,7 @@ export function preservesBindingScope(before: Graph, after: Graph, args: Args) {
   const ancestors = triggerAncestors(items, target.handle);
   return old.items.every((item, index) => {
     const next = current.items[index];
-    return item.parent === next.parent && item.depth === next.depth && item.stateImage === next.stateImage &&
+    return item.parent === next.parent && item.depth === next.depth && item.stateImage === next.stateImage && item.enabled === next.enabled &&
       ((item.parent >= 0 && ancestors.has(items[index].handle)) || item.text === next.text);
   });
 }

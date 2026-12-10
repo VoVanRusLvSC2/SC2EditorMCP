@@ -14,6 +14,7 @@ const recordSchema = z.object({
   processStart: z.string(),
   path: z.string(),
   paths: z.array(z.string()).max(16),
+  rowStatePaths: z.array(z.string()).max(16).optional(),
   steps: z.array(stepSchema).min(1).max(64),
   next: z.number().int().min(0).max(64),
   saveOnComplete: z.boolean(),

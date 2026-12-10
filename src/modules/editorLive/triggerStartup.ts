@@ -89,15 +89,26 @@ export function planTriggerStartup(input: Startup, graph: Graph, states: readonl
   const events = dispatcher ? sectionRows(dispatcher, "Events") : [];
   if (events.some(event => !mapInit.test(event.text)) || (dispatcher && sectionRows(dispatcher, "Conditions").length))
     throw Error("LIVE_TRIGGER_STARTUP_DISPATCHER_HAS_OTHER_LOGIC: " + path);
+  const ensureRowEnabled = (row: typeof events[number], section: "events" | "actions", itemIndex: number) => {
+    if (row.enabled === undefined) throw Error("LIVE_TRIGGER_STARTUP_ROW_STATE_UNAVAILABLE: " + path);
+    if (row.enabled) return;
+    if (!input.activateStartupTriggers)
+      throw Error(`LIVE_TRIGGER_STARTUP_ROW_INACTIVE: ${path} / ${section}[${itemIndex}] ${row.text}. Supply activateStartupTriggers=true to activate it.`);
+    add("edit", { section, itemIndex, operation: "enable" });
+  };
   if (!events.length) add("append_event", { event: "builtin_default", eventName: "Map Initialization", useDefaults: true });
-  for (let index = events.length; index > 1; --index)
-    add("edit", { section: "events", itemIndex: index, operation: "delete" });
+  const keep = Math.max(0, events.findIndex(row => row.enabled === true));
+  if (events.length) ensureRowEnabled(events[keep], "events", keep + 1);
+  for (let index = events.length; index > 0; --index) {
+    if (index !== keep + 1) add("edit", { section: "events", itemIndex: index, operation: "delete" });
+  }
   const current: string[] = [];
   const needsWait = new Set<string>();
   for (const row of dispatcher ? sectionRows(dispatcher, "Actions") : []) {
     const call = runTrigger.exec(row.text);
     if (!call || !names.includes(call[1]) || current.includes(call[1]))
       throw Error("LIVE_TRIGGER_STARTUP_CALL_ORDER_CONFLICT: " + path);
+    ensureRowEnabled(row, "actions", current.length + 1);
     current.push(call[1]);
     if (call[2]) needsWait.add(call[1]);
   }

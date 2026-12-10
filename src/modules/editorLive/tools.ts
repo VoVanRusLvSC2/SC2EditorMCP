@@ -307,7 +307,7 @@ export function registerEditorLiveTools(
     {
       description: [
         "Apply 1–64 compact native GUI edit commands in the current document. Supply archive, windowId, default path, script and optional saveOnComplete.",
-        "Alternatively supply startupTriggers instead of script: an ordered list of existing trigger paths. The path names the startup dispatcher, which can be new. This recipe moves Map Initialization from the listed triggers to the dispatcher and calls them in order using Run Trigger. It adds missing calls and reorders existing ones. The dispatcher must be Enabled and Initially On, and workers must be Enabled. Supply activateStartupTriggers=true to repair these flags. Workers retain their Initially On setting. A matching dispatcher is left intact.",
+        "Alternatively supply startupTriggers instead of script: an ordered list of existing trigger paths. The path names the startup dispatcher, which can be new. This recipe moves Map Initialization from the listed triggers to the dispatcher and calls them in order using Run Trigger. It adds missing calls and reorders existing ones. The dispatcher must be Enabled and Initially On, and workers must be Enabled. The dispatcher event and its Run Trigger rows must also be enabled. Supply activateStartupTriggers=true to repair the declaration and row flags. Workers retain their Initially On setting. A matching dispatcher is left intact.",
         "Lines use bind, set_integer, set_real, set_unit, set_placed_unit, set_point, set_region, set_trigger, set_camera, set_game_link, set_wait, set_periodic, append_action, append_event, append_condition, edit, move, declaration_set, declaration_rename, declaration_delete, new_declaration, member_create, member_delete, state_set, hint_set, grammar_set, localized_text_set or custom_script_set with their existing arguments.",
         "Omit archive, windowId and expected hashes inside the script. MCP preflights static arguments, obtains fresh native guards, holds one process lease and journals each step before submission.",
         "Append aliases use as=Name, then itemIndex=@Name. itemIndex/actionIndex/eventIndex=last selects the last current sibling.",
@@ -454,7 +454,7 @@ export function registerEditorLiveTools(
     "live.trigger.edit",
     {
       description:
-        "Delete or reorder one existing GUI action/event/condition subtree through native Clear/Move Up/Down. Supply operation=delete|up|down, section, optional nested groupPath, itemIndex and expectedDetailHash. Protected structural groups refuse. Verifies the complete subtree and all other branches despite handle recycling. Use live.trigger.move for transfer to another branch. Boundary, incompatible destination or native confirmation can stop the command; inspect unknown outcomes instead of repeating. No Save, copy or reopen.",
+        "Delete or reorder one existing GUI action/event/condition subtree through native Clear/Move Up/Down. Supply operation=delete|up|down, section, optional nested groupPath, itemIndex and expectedDetailHash. Protected structural groups refuse. Verifies the complete subtree and all other branches despite handle recycling. Use live.trigger.move for transfer to another branch. Boundary, incompatible destination or native confirmation can stop the command; inspect unknown outcomes instead of repeating. No Save, copy or reopen. Enable or disable a direct action, event or condition by passing operation=enable or disable. Each verifies the other direct row flags.",
       inputSchema: triggerGraphEditSchema,
     },
     async (a) => result(await live.triggers.editGraph(a)),
@@ -481,7 +481,7 @@ export function registerEditorLiveTools(
     "live.trigger.details",
     {
       description:
-        "Select a uniquely named existing trigger in the current Trigger Editor and page its actions, events or conditions with 1-based indices for editing. Optional groupPath=1/2 walks child indexes into a nested branch; item indexes are relative to that branch. expectedDetailHash rejects stale nested selection. includeDetail=true also returns the native Events, Conditions and Actions tree. Selection changes only the editor view. At most 8192 tree nodes. No Save or map mutation.",
+        "Select a uniquely named existing trigger in the current Trigger Editor and page its actions, events or conditions with 1-based indices for editing. Optional groupPath=1/2 walks child indexes into a nested branch; item indexes are relative to that branch. expectedDetailHash rejects stale nested selection. includeDetail=true also returns the native Events, Conditions and Actions tree. Use includeEnabled=true for the Enabled flag of each direct row in this section (up to 64 direct rows across all sections). Selection changes only the editor view. At most 8192 tree nodes. No Save or map mutation.",
       inputSchema: triggerDetailsSchema,
       annotations: { readOnlyHint: true },
     },

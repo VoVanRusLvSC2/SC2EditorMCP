@@ -323,6 +323,80 @@ static HMENU ModuleNamedSubmenu(HMENU menu, const wchar_t* name, int *position =
   return match;
 }
 
+// The editor stores a row's enabled flag in its Data menu even when the tree
+// caption and state image are identical. Read the original menu on the UI thread.
+static MenuCommand TriggerRowEnabledMenu(HWND root) {
+  const auto main = GetMenu(root);
+  SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(main), 0);
+  int position = -1;
+  const auto data = ModuleNamedSubmenu(main, L"Data", &position);
+  if (!data) return {};
+  SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(data), MAKELPARAM(position, FALSE));
+  MenuCommand found;
+  for (int i = 0, count = GetMenuItemCount(data); i < count && count <= 128; ++i) {
+    wchar_t caption[128]{};
+    GetMenuStringW(data, i, caption, std::size(caption), MF_BYPOSITION);
+    if (Clean(caption) != L"Enabled") continue;
+    const UINT id = GetMenuItemID(data, i);
+    if (found.menu || !id || id >= 0xffff || GetSubMenu(data, i)) return {};
+    found = {data, i, id};
+  }
+  return found;
+}
+static bool TriggerDirectFlagRow(const std::vector<TriggerGraphRow>& rows, const TriggerGraphRow& row) {
+  if (row.parent <= 0 || row.parent >= int(rows.size())) return false;
+  const auto& group = rows[row.parent];
+  return group.parent == 0 && (group.text == L"Events" || group.text == L"Actions" || group.text == L"Conditions");
+}
+static bool SelectTriggerFlagRow(HWND tree, HTREEITEM item, const std::vector<TriggerGraphRow>& rows) {
+  SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, reinterpret_cast<LPARAM>(item));
+  return GetFocus() == tree && reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0)) == item &&
+      std::none_of(rows.begin(), rows.end(), [&](const TriggerGraphRow& other) {
+        return other.handle != item && (SendMessageW(tree, TVM_GETITEMSTATE,
+            reinterpret_cast<WPARAM>(other.handle), TVIS_SELECTED) & TVIS_SELECTED);
+      }) && (SendMessageW(tree, TVM_GETITEMSTATE, reinterpret_cast<WPARAM>(item), TVIS_SELECTED) & TVIS_SELECTED);
+}
+static void TriggerReadRowFlags(LiveDataRequest *request, HWND root) {
+  const auto tree = TriggerControlTree(root, 134);
+  if (Text(root).rfind(L"Triggers - [", 0) != 0 || !tree || !IsWindowVisible(tree) ||
+      TriggerPendingUserInput(root) || ModuleTree(tree).hash != request->expected) {
+    Fail(request, L"LIVE_TRIGGER_ROW_CONTEXT_CHANGED"); return;
+  }
+  const auto rows = TriggerGraphRows(tree);
+  if (rows.empty() || std::count_if(rows.begin(), rows.end(), [&](const TriggerGraphRow& row) {
+      return TriggerDirectFlagRow(rows, row); }) > 64) { Fail(request, L"LIVE_TRIGGER_ROW_STATE_BOUND"); return; }
+  const auto previous = SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0);
+  if (previous && !TriggerGraphSingleSelection(tree)) { Fail(request, L"LIVE_TRIGGER_ROW_MULTISELECT"); return; }
+  const auto firstVisible = SendMessageW(tree, TVM_GETNEXTITEM, TVGN_FIRSTVISIBLE, 0);
+  std::vector<HTREEITEM> collapsed;
+  for (const auto& row : rows) {
+    if (row.depth <= 1 && !(SendMessageW(tree, TVM_GETITEMSTATE, reinterpret_cast<WPARAM>(row.handle), TVIS_EXPANDED) & TVIS_EXPANDED))
+      collapsed.push_back(row.handle);
+  }
+  const auto focus = GetFocus();
+  SetFocus(tree);
+  std::wstring flags;
+  bool valid = true;
+  for (size_t i = 0; i < rows.size(); ++i) {
+    if (!TriggerDirectFlagRow(rows, rows[i])) continue;
+    if (!SelectTriggerFlagRow(tree, rows[i].handle, rows)) { valid = false; break; }
+    const auto cmd = TriggerRowEnabledMenu(root);
+    const auto state = cmd.menu ? GetMenuState(cmd.menu, cmd.position, MF_BYPOSITION) : UINT(-1);
+    if (state == UINT(-1)) { valid = false; break; }
+    if (!flags.empty()) flags += L",";
+    flags += L"{\"index\":" + std::to_wstring(i) + L",\"enabled\":" + (state & MF_CHECKED ? L"true}" : L"false}");
+  }
+  SendMessageW(tree, TVM_SELECTITEM, TVGN_CARET, previous);
+  for (auto it = collapsed.rbegin(); it != collapsed.rend(); ++it) {
+    if (SendMessageW(tree, TVM_GETITEMSTATE, reinterpret_cast<WPARAM>(*it), TVIS_EXPANDED) & TVIS_EXPANDED)
+      SendMessageW(tree, TVM_EXPAND, TVE_COLLAPSE, reinterpret_cast<LPARAM>(*it));
+  }
+  if (firstVisible) SendMessageW(tree, TVM_SELECTITEM, TVGN_FIRSTVISIBLE, firstVisible);
+  if (focus && IsWindow(focus)) SetFocus(focus);
+  if (!valid || ModuleTree(tree).hash != request->expected) { Fail(request, L"LIVE_TRIGGER_ROW_STATE_UNCONFIRMED"); return; }
+  Result(request, L"{\"rows\":[" + flags + L"]}");
+}
+
 static void TriggerStateField(LiveDataRequest *request, HWND root) {
   HWND left = TriggerControlTree(root, 28), detail = TriggerControlTree(root, 134);
   if (Text(root).rfind(L"Triggers - [", 0) != 0 || !left || !detail || TriggerPendingUserInput(root) ||
@@ -630,6 +704,9 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     SelectTextLocale(b, root);
     return;
   }
+  if (b->operation == 50 && field == L"trigger_row_flags") {
+    TriggerReadRowFlags(b, root); return;
+  }
   if ((b->operation == 50 && field == L"trigger_state_read") ||
       (b->operation == 69 && field == L"trigger_state_set")) {
     TriggerStateField(b, root);
@@ -744,6 +821,21 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     }
     if (editGraph) {
       const auto action = std::wstring(b->value);
+      if (action == L"enable" || action == L"disable") {
+        const auto rows = TriggerGraphRows(tree);
+        const auto row = std::find_if(rows.begin(), rows.end(), [&](const TriggerGraphRow& r) { return r.handle == target; });
+        if (Text(root).rfind(L"Triggers - [", 0) != 0 || id != 134 || row == rows.end() || !TriggerDirectFlagRow(rows, *row)) {
+          Fail(b, L"LIVE_TRIGGER_DIRECT_ROW_REQUIRED"); return;
+        }
+        SetActiveWindow(root); SetFocus(tree);
+        if (!SelectTriggerFlagRow(tree, target, rows)) { Fail(b, L"LIVE_TRIGGER_GRAPH_SELECTION_CHANGED"); return; }
+        const auto cmd = TriggerRowEnabledMenu(root);
+        const auto state = cmd.menu ? GetMenuState(cmd.menu, cmd.position, MF_BYPOSITION) : UINT(-1);
+        if (state == UINT(-1) || (state & (MF_DISABLED | MF_GRAYED))) { Fail(b, L"LIVE_TRIGGER_ROW_COMMAND_UNAVAILABLE"); return; }
+        if (bool(state & MF_CHECKED) == (action == L"enable")) { Result(b, L"{\"submitted\":false}"); return; }
+        SendMessageW(root, WM_COMMAND, cmd.id, 0);
+        Result(b, L"{\"submitted\":true}"); return;
+      }
       const bool deleteDeclaration = id == 28 && action == L"delete_declaration";
       const wchar_t *label = (action == L"delete" || deleteDeclaration) ? L"Clear"
                              : action == L"up"   ? L"Move Up"

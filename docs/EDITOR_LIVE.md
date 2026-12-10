@@ -656,10 +656,19 @@ conditions or actions, calls the same trigger twice, or calls a trigger omitted
 from the requested list.
 Changes use the ordinary patch journal. An unsaved startup request enables
 grouped Undo and Redo by default. Save separately.
-The `startupVerified` result checks declaration flags, event labels and calls
-in the selected GUI bodies. Enablement of individual event and action rows
-requires separate verification. This recipe uses the map's GUI declarations
-and requires no external trigger library.
+The dispatcher event and its direct Run Trigger actions must also be enabled.
+A disabled row reports its owner, section, one-based index and label.
+`activateStartupTriggers: true` enables that same row in place before
+reordering calls. If duplicate Map Initialization events exist, an enabled
+one is retained when available. `startupVerified` checks the resulting
+declaration flags, event and ordered calls in the open GUI.
+
+For a point edit, read `live.trigger.details` with `includeEnabled: true`.
+Each paged item includes its original Data > Enabled checkbox state. Use
+`live.trigger.edit` with `operation: "enable"` or `"disable"`, its section,
+item index and fresh detail hash. This supports direct events, conditions
+and actions in a trigger with up to 64 direct rows in total. The same edits
+can be grouped with `live.trigger.patch`. Nested rows have separate semantics.
 
 On Editor 5.0.17.98745, rebuilding the convoy map's dispatcher took eleven
 native GUI commands. One Ctrl+Z removed the group and one Ctrl+Y restored it.
@@ -681,6 +690,14 @@ the default request reported the inactive dispatcher before editing. Explicit
 activation repaired both settings and restored the call in six native history
 entries. One Ctrl+Z reverted the group and one Ctrl+Y restored it. The saved
 Galaxy script again matched the original convoy map byte for byte.
+
+On the same build, disabling the StartMining call left its GUI caption intact
+and removed its execution from the saved Galaxy. Disabling Map Initialization
+also removed its event registration. Explicit activation repaired both original
+rows in a single undo group. After Ctrl+Z, Ctrl+Y and Save, the generated
+Galaxy matched the original map byte for byte. A separate direct edit disabled
+and restored the `ProgressStage == 0` condition in RelayArrival; the other
+condition rows retained their labels and flags.
 
 ## Existing parameter sources, types and GUI block edits
 

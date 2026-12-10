@@ -383,6 +383,7 @@ export const triggerDetailsSchema = triggerTargetSchema
     offset: z.number().int().min(0).max(8192).default(0),
     limit: z.number().int().min(1).max(32).default(16),
     includeDetail: z.boolean().default(false),
+    includeEnabled: z.boolean().default(false),
   })
   .strict();
 export const triggerParametersSchema = triggerTargetSchema
@@ -402,12 +403,12 @@ export const triggerLocalizedTextKeySchema = triggerParametersSchema.extend({
   expectedParameterHash: z.string().regex(/^\d+$/),
 });
 
-export const triggerGraphEditSchema = triggerParametersSchema
-  .omit({ parameterPath: true, offset: true, limit: true })
-  .extend({ operation: z.enum(["delete", "up", "down"]) })
-  .strict();
-export const triggerMoveSchema = triggerGraphEditSchema
-  .omit({ operation: true })
+const triggerGraphTarget = triggerParametersSchema.omit({ parameterPath: true, offset: true, limit: true });
+export const triggerGraphEditSchema = triggerGraphTarget
+  .extend({ operation: z.enum(["delete", "up", "down", "enable", "disable"]) })
+  .strict().refine(a => !a.groupPath?.length || (a.operation !== "enable" && a.operation !== "disable"),
+    "LIVE_TRIGGER_DIRECT_ROW_REQUIRED");
+export const triggerMoveSchema = triggerGraphTarget
   .extend({
     destinationSection: triggerSection.default("actions"),
     destinationGroupPath: triggerChildPath.optional(),
@@ -798,7 +799,19 @@ export class LiveTriggers {
   private fullTree(w: EditorWindow) {
     return this.moduleTree(w, 28);
   }
-  private async nativeGraph(window: EditorWindow, paths: readonly string[], startupStates?: StartupTriggerFlags[]): Promise<Graph> {
+  private async triggerRowsWithFlags(window: EditorWindow, detail: FullTree) {
+    const { rows } = z.object({ rows: z.array(z.object({ index: z.number().int().nonnegative(), enabled: z.boolean() })).max(64) })
+      .parse(await this.desktop.command(window, 50, { field: "trigger_row_flags", expected: detail.fingerprint }));
+    const items: Graph["bodies"][number]["items"] = structuralTree(detail.items);
+    const required = items.flatMap((row, i) => row.depth === 2 && items[row.parent]?.parent === 0 &&
+      ["Events", "Conditions", "Actions"].includes(items[row.parent].text) ? [i] : []);
+    if (rows.length !== required.length || rows.some((row, i) => row.index !== required[i]))
+      throw Error("LIVE_TRIGGER_ROW_STATE_UNCONFIRMED");
+    for (const { index, enabled } of rows) items[index].enabled = enabled;
+    return items;
+  }
+  private async nativeGraph(window: EditorWindow, paths: readonly string[], startupStates?: StartupTriggerFlags[],
+    rowStatePaths: readonly string[] = []): Promise<Graph> {
     const root = await this.fullTree(window);
     const bodies: Graph["bodies"] = [], missing: string[] = [];
     let count = root.items.length;
@@ -807,7 +820,8 @@ export class LiveTriggers {
         const selected = await this.selectTriggerFromTree(window, root, path, null);
         count += selected.detail.items.length;
         if (count > 32768) throw Error("LIVE_TRIGGER_SNAPSHOT_BOUND");
-        bodies.push({ path, items: structuralTree(selected.detail.items) });
+        const items = rowStatePaths.includes(path) ? await this.triggerRowsWithFlags(window, selected.detail) : structuralTree(selected.detail.items);
+        bodies.push({ path, items });
         if (startupStates) {
           const { enabled, initiallyOn } = await this.selectedTriggerState(window, selected);
           startupStates.push({ path, enabled, initiallyOn });
@@ -823,7 +837,7 @@ export class LiveTriggers {
     return { root: structuralTree(root.items), bodies, missing };
   }
   /** Complete visible GUI graphs for a journalled current-document operation. */
-  snapshot(input: Target & { paths: string[] }, readStartupStates = false) {
+  snapshot(input: Target & { paths: string[] }, readStartupStates = false, rowStatePaths: readonly string[] = []) {
     const a = triggerTargetSchema
       .extend({ paths: z.array(z.string().min(1).max(1024)).max(16) })
       .strict()
@@ -837,7 +851,7 @@ export class LiveTriggers {
           await this.desktop.command(window, 69, { field: "preflight" }),
         );
         const startupStates: StartupTriggerFlags[] = [];
-        const graph = await this.nativeGraph(window, a.paths, readStartupStates ? startupStates : undefined);
+        const graph = await this.nativeGraph(window, a.paths, readStartupStates ? startupStates : undefined, rowStatePaths);
         if ((await this.archive(target.archive)).sha256 !== archive.sha256)
           throw Error("LIVE_TRIGGER_SNAPSHOT_CHANGED");
         return {
@@ -930,7 +944,11 @@ export class LiveTriggers {
           args.expectedDetailHash,
         );
         const allActions = triggerChildren(selected.detail.items, selected.group);
-        const actions = allActions.slice(args.offset, args.offset + args.limit);
+        if (args.includeEnabled && args.groupPath?.length) throw Error("LIVE_TRIGGER_DIRECT_ROW_REQUIRED");
+        const flagRows = args.includeEnabled ? (await this.triggerRowsWithFlags(w, selected.detail))
+          .filter(row => row.parent === selected.detail.items.indexOf(selected.group)) : undefined;
+        const actions = allActions.slice(args.offset, args.offset + args.limit).map(row =>
+          flagRows ? { ...row, enabled: flagRows[row.index - 1].enabled } : row);
         return {
           path: args.path,
           section: args.section,
@@ -2485,6 +2503,22 @@ export class LiveTriggers {
           throw Error("LIVE_TRIGGER_MOVE_BOUNDARY");
         if ((await this.archive(target.archive)).sha256 !== archive.sha256)
           throw Error("LIVE_TRIGGER_ARCHIVE_CHANGED");
+        if (args.operation === "enable" || args.operation === "disable") {
+          const before = await this.triggerRowsWithFlags(w, selected.detail);
+          const index = selected.detail.items.indexOf(item), enabled = args.operation === "enable";
+          if (before[index].enabled === undefined) throw Error("LIVE_TRIGGER_DIRECT_ROW_REQUIRED");
+          const meta = { path: args.path, operation: args.operation, section: args.section, itemIndex: args.itemIndex, saved: false, retryMutation: false };
+          if (before[index].enabled === enabled) return { ...meta, status: "unchanged", enabled, mapMutation: false };
+          try {
+            z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(w, 67, {
+              unit: "134", field: item.handle, expected: selected.detail.fingerprint, value: args.operation,
+            }));
+            const after = await this.triggerRowsWithFlags(w, await this.moduleTree(w, 134));
+            const expected = before.map((row, i) => i === index ? { ...row, enabled } : row);
+            if (JSON.stringify(after) !== JSON.stringify(expected)) throw Error("LIVE_TRIGGER_ROW_STATE_UNCONFIRMED");
+            return { ...meta, status: "applied", enabled, nativeTreeVerified: true };
+          } catch (error) { return { ...meta, status: "unknown", error: String(error) }; }
+        }
         let submitted = false;
         try {
           submitted = true;
