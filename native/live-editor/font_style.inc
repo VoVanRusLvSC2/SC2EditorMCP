@@ -74,6 +74,8 @@ static bool FontStyleIdentifier(const std::wstring &id) {
   });
 }
 
+#include "font_style_colors.inc"
+
 static void FontStyleExecute(LiveDataRequest *request, HWND root) {
   const std::wstring id = request->unit, property = request->token;
   const bool write = request->operation == 69;
@@ -137,14 +139,31 @@ static void FontStyleExecute(LiveDataRequest *request, HWND root) {
       spinner = spin;
     }
   }
+  std::wstring colors = L"{", beforeColor;
+  HWND colorButton = nullptr;
+  for (const auto &color : fontColors) {
+    const auto button = TextVisibleControl(root, color.id, L"Button");
+    const auto value = FontSwatchColor(button);
+    const bool enabled = !value.empty() && IsWindowEnabled(button);
+    fingerprint += L":" + value + (enabled ? L":1" : L":0");
+    if (colors.size() > 1) colors += L",";
+    colors += Quote(color.property) + L":{\"value\":" + (value.empty() ? L"null" : Quote(value)) +
+        L",\"enabled\":" + (enabled ? L"true}" : L"false}");
+    if (enabled && property == color.property) {
+      colorButton = button;
+      beforeColor = value;
+    }
+  }
   const auto hash = PlacementHash(fingerprint);
   if (!write) {
-    Result(request, L"{\"status\":\"read\",\"styleHash\":" + Quote(hash) + L",\"fields\":" + fields + L"}}");
+    Result(request, L"{\"status\":\"read\",\"styleHash\":" + Quote(hash) + L",\"fields\":" + fields +
+        L"},\"colors\":" + colors + L"}}");
     return;
   }
-  if (!edit || hash != request->expected) {
+  if ((!edit && !colorButton) || hash != request->expected) {
     Fail(request, L"LIVE_FONT_STYLE_STALE_OR_READ_ONLY"); return;
   }
+  if (colorButton) { SetFontColor(request, root, colorButton, beforeColor); return; }
   int low = 0, high = 0;
   SendMessageW(spinner, UDM_GETRANGE32, reinterpret_cast<WPARAM>(&low), reinterpret_cast<LPARAM>(&high));
   wchar_t *end = nullptr;

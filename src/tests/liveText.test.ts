@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
 import { Workspace } from "../core/workspace.js";
-import { LiveText, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleCreateSchema } from "../modules/editorLive/text.js";
+import { LiveText, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleCreateSchema, textStyleSchema } from "../modules/editorLive/text.js";
 import { PendingText } from "../modules/editorLive/pendingText.js";
 import {
   parseNativeLocale,
@@ -484,4 +484,15 @@ test("font style creation requires stage and preserves the exact style and templ
   assert.deepEqual(textStyleCreateSchema.parse(step.args), {
     archive: "Current.SC2Map", windowId: "42", id: "001", template: "002", expectedSha256: "a".repeat(64),
   });
+});
+
+test("font style color changes require RGB strings and retain numeric field input", () => {
+  const target = { archive: "Preview.SC2Map", windowId: "42", id: "Briefing" };
+  const guards = { expectedSha256: "a".repeat(64), expectedStyleHash: "123" };
+  const color = { ...guards, property: "textColorEnd", value: "3c91e5" };
+  assert.deepEqual(textStyleSchema.parse({ ...target, change: color }).change, color);
+  assert.equal(textStyleSchema.safeParse({ ...target, change: { ...color, value: 123456 } }).success, false);
+  assert.equal(textStyleSchema.safeParse({ ...target, change: { ...color, value: "#3C91E5" } }).success, false);
+  const height = { ...guards, property: "height", value: 24 };
+  assert.deepEqual(textStyleSchema.parse({ ...target, change: height }).change, height);
 });

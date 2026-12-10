@@ -47,14 +47,23 @@ export const textVerifySchema = textReadSchema
   .omit({ keys: true })
   .extend({ pendingId: z.string().uuid() })
   .strict();
+const fontNumberProperty = z.enum(["height", "shadowOffset", "outlineWidth"]);
+const fontColorProperty = z.enum([
+  "textColorStart", "textColorEnd", "disabledColorStart", "disabledColorEnd",
+  "highlightColorStart", "highlightColorEnd", "hotkeyColorStart", "hotkeyColorEnd",
+  "hyperlinkColorStart", "hyperlinkColorEnd", "glowColor",
+]);
+const fontStyleGuards = z.object({
+  expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  expectedStyleHash: z.string().regex(/^\d+$/),
+}).strict();
+const rgbHex = z.string().regex(/^[a-f0-9]{6}$/i);
 export const textStyleSchema = textReadSchema.pick({ archive: true, windowId: true }).extend({
   id: fontStyleId,
-  change: z.object({
-    property: z.enum(["height", "shadowOffset", "outlineWidth"]),
-    value: z.number().int().min(-256).max(2048),
-    expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
-    expectedStyleHash: z.string().regex(/^\d+$/),
-  }).strict().optional(),
+  change: z.union([
+    fontStyleGuards.extend({ property: fontNumberProperty, value: z.number().int().min(-256).max(2048) }),
+    fontStyleGuards.extend({ property: fontColorProperty, value: rgbHex }),
+  ]).optional(),
 }).strict();
 export const textStyleCreateSchema = textStyleSchema.omit({ change: true }).extend({
   expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -94,6 +103,7 @@ const styleReadback = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("read"), styleHash: z.string().regex(/^\d+$/),
     fields: z.object({ height: styleField, shadowOffset: styleField, outlineWidth: styleField }),
+    colors: z.partialRecord(fontColorProperty, z.object({ value: rgbHex.nullable(), enabled: z.boolean() })).optional(),
   }),
 ]);
 const styleCreation = z.object({ status: z.enum([
@@ -171,7 +181,7 @@ export class LiveText {
       ],
       verification:
         "Native locale exports stay stale until Save: retain shared pending guard, then live.text.verify; no import replay",
-      nativeStyle: "Create a local style from the original dialog or edit existing map-local height, shadow offset and outline width",
+      nativeStyle: "Create a local style from the original dialog or edit its height, shadow offset, outline width and RGB swatches",
       nativeCreate: "New DOCSTR_ key with a single-line value in the active locale",
       nativeSet: "Set one existing DOCSTR_ value through the original Text Entry control in the active locale",
       nativeRemove: "Exact existing DOCSTR_ value in the active locale, with saved text in other locales preserved",
@@ -468,16 +478,20 @@ export class LiveText {
           throw Error("LIVE_FONT_STYLE_CLEAN_CONTEXT_REQUIRED");
         const receipt = { archive, id, windowId: target.windowId, sha256, saved: false, copiesCreated: 0, reopensMap: false };
         if (!change) return { ...receipt, ...native, mapMutation: false };
-        if (change.expectedStyleHash !== native.styleHash || !native.fields[change.property].enabled)
+        const color = fontColorProperty.safeParse(change.property);
+        const enabled = color.success ? native.colors?.[color.data]?.enabled :
+          native.fields[fontNumberProperty.parse(change.property)].enabled;
+        if (change.expectedStyleHash !== native.styleHash || !enabled)
           throw Error("LIVE_FONT_STYLE_STALE_OR_READ_ONLY");
+        const value = typeof change.value === "string" ? change.value.toUpperCase() : change.value;
         try {
           const result = z.object({ status: z.enum(["applied", "unchanged"]) }).parse(
             await this.desktop.command(fresh, 69, {
               unit: id, field: "font_style_set", token: change.property,
-              expected: native.styleHash, value: String(change.value),
+              expected: native.styleHash, value: String(value),
             }),
           );
-          return { ...receipt, ...result, property: change.property, value: change.value, retryMutation: false };
+          return { ...receipt, ...result, property: change.property, value, retryMutation: false };
         } catch (error) {
           return { ...receipt, status: "unknown", error: String(error), retryMutation: false };
         }
