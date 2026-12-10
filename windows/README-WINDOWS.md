@@ -60,5 +60,31 @@ Guides: `docs\AUTHORING_PROTOCOL.md`, `docs\TERRAIN.md`, `docs\CASC.md`,
 for exact supported subsets. Native terrain editing and previews are available;
 engine navigation rebuilding and visual parity still require separate checks.
 
-Build from source with `npm ci` followed by `npm run windows:portable`. The GUI
-launcher selects a component directory and opens `http://127.0.0.1:4312`.
+## Build a portable package
+
+Install Node.js, CMake and the Visual Studio C++ toolchain for Windows x64.
+From the source checkout, build the two native helpers before packaging.
+
+```powershell
+npm ci
+npm run archive:build
+npm run casc:build
+npm run windows:portable
+```
+
+The package is written to `release\SC2-UI-Workbench-Windows`. On Windows the
+build copies the Node.js executable it was run with. The GUI launcher selects
+a component directory and opens `http://127.0.0.1:4312`.
+
+## Plan a map test from the package
+
+From the extracted package directory, point the included runner at a workspace
+containing the saved map and its [test manifest](https://github.com/VoVanRusLvSC2/SC2EditorMCP/blob/main/docs/PROJECT_TESTS.md).
+The command checks prerequisites and reads the plan without launching SC2.
+
+```powershell
+.\runtime\node.exe .\app\scripts\run-map-tests.mjs --workspace "C:\Maps\Trial" --manifest Playtest.json
+```
+
+Add `--live` after configuring the separately installed SC2GameToolkit and
+StarCraft II. The test job runs on its own map copy and closes its game session.

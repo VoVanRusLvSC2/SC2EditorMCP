@@ -29,6 +29,7 @@ await fs.copyFile(path.join(projectRoot,'native-toolkit-release.json'),path.join
 await fs.copyFile(path.join(projectRoot,'game-toolkit-release.json'),path.join(app,'game-toolkit-release.json'));
 await fs.copyFile(path.join(projectRoot,'scripts/setup-game-toolkit.mjs'),path.join(app,'scripts/setup-game-toolkit.mjs'));
 await fs.copyFile(path.join(projectRoot,'scripts/run-map-tests.mjs'),path.join(app,'scripts/run-map-tests.mjs'));
+await fs.copyFile(path.join(projectRoot,'scripts/test-storage.mjs'),path.join(app,'scripts/test-storage.mjs'));
 await fs.copyFile(path.join(projectRoot,'scripts/mcp-session.mjs'),path.join(app,'scripts/mcp-session.mjs'));
 await fs.copyFile(path.join(projectRoot,'scripts/verify-native-editor.mjs'),path.join(app,'scripts/verify-native-editor.mjs'));
 const runtimeSchemas=["cutscene-schema.json","text-font-style-schema.json","font-style-corpus.json","ai-module-schema.json","data-editor-schema.json","data-observed-schema.json", "galaxy-native-api.json", "trigger-authoring-registry.json", "trigger-skirmish-recipe.json", "o200k_base.tiktoken", "o200k_base.sha256", "TIKTOKEN_LICENSE.txt"];
