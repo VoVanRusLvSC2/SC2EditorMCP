@@ -5,7 +5,7 @@ import type { EditorLiveWorkspace } from "./workspace.js";
 import { registerMemoryTools } from "./memoryTools.js";
 import { triggerMemberCreateSchema, triggerMemberDeleteSchema, triggerMemberListSchema, triggerMemberVerifySchema } from "./triggerMembers.js";
 import { triggerPatchRecoverSchema } from "./triggerPatch.js";
-import { triggerPatchRequestSchema } from "./triggerPatchPlan.js";
+import { triggerGatherWorkersSchema, triggerPatchRequestSchema } from "./triggerPatchPlan.js";
 import { triggerPatchHistorySchema } from "./triggerPatchHistory.js";
 import {
   triggerDeclarationSchema,
@@ -170,6 +170,14 @@ export function registerEditorLiveTools(
       inputSchema: triggerRenameSchema,
     },
     async (a) => result(await live.triggers.rename(a)),
+  );
+  server.registerTool(
+    "live.trigger.gather_workers",
+    {
+      description: "Append Liberty's Order Workers to Gather Nearby Resources to an existing GUI trigger in the open map. player defaults to 1, regionName defaults to the entire map. Optional groupPath addresses an action branch. Verifies a named map region before insertion. Groups native history by default for unsaved edits. Also accepted as gather_workers inside live.trigger.patch.",
+      inputSchema: triggerGatherWorkersSchema,
+    },
+    async a => result(await live.triggerPatches.gatherWorkers(a)),
   );
   server.registerTool(
     "live.trigger.startup_inspect",

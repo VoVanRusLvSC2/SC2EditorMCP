@@ -665,6 +665,22 @@ The native enabled-state check supports up to 64 eligible rows per trigger.
 live trigger.startup_inspect archive=Current.SC2Map windowId=456 includeNested=true
 ```
 
+`live.trigger.gather_workers` appends Liberty's **Order Workers to Gather Nearby Resources**
+to an existing GUI trigger. For example, target `ECONOMY/StartMining` and let the mission
+dispatcher run that trigger once. The default order covers player 1 across the entire map.
+The map must already provide the Liberty action. The editor checks the inserted action and
+its region and player parameters. A second call appends another order.
+
+Set `player` (1–15) or supply an exact, unique `regionName` to limit the order.
+The region lookup reads the open Regions layer before insertion. Use `groupPath` to insert
+inside an existing action branch. The standalone command groups unsaved changes for Ctrl+Z
+and Ctrl+Y by default. To save after verification, pass `saveOnComplete=true`.
+Inside a `live.trigger.patch` script the same command takes this form:
+
+```text
+gather_workers path=ECONOMY/StartMining player=2 regionName="Region 001"
+```
+
 Pass `startupTriggers` to `live.trigger.patch` to set up an ordered startup
 sequence in the open English Trigger Editor. Supply the open archive and window
 as usual. For example:

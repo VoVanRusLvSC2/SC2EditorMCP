@@ -1,4 +1,4 @@
-import type { RowFlagScope } from "./triggerPaths.js";
+import { triggerChildPath, type RowFlagScope } from "./triggerPaths.js";
 import * as z from "zod/v4";
 import { compileAuthorScript } from "../../app/authoringScript.js";
 import {
@@ -48,6 +48,17 @@ export const triggerStartupSchema = triggerPatchSchema.omit({ script: true }).ex
   startupTriggers: z.array(triggerPatchSchema.shape.path).min(1).max(15),
   activateStartupTriggers: z.boolean().optional(),
 });
+const gatherWorkerFields = {
+  player: z.number().int().min(1).max(15).default(1),
+  regionName: triggerSetRegionSchema.shape.regionName.optional(),
+  groupPath: triggerChildPath.optional(),
+};
+export const triggerGatherWorkersSchema = triggerPatchSchema.omit({ script: true }).extend({
+  ...gatherWorkerFields, groupHistory: z.boolean().optional(),
+});
+const gatherWorkersStep = z.object({
+  ...gatherWorkerFields, path: triggerPatchSchema.shape.path.optional(), as: z.string().regex(/^[A-Za-z_]\w{0,47}$/).optional(),
+}).strict();
 export const triggerPatchRequestSchema = triggerPatchSchema.partial({ script: true }).extend({
   groupHistory: z.boolean().optional(),
   startupTriggers: triggerStartupSchema.shape.startupTriggers.optional(),
@@ -297,6 +308,7 @@ export function compileTriggerPatch(input: z.input<typeof triggerPatchSchema>): 
   steps: Step[];
   paths: string[];
   future: string[];
+  requiredRegions?: string[];
 } {
   const a = triggerPatchSchema.parse(input);
   const source = a.script
@@ -323,7 +335,34 @@ export function compilePatchCommands(a: Omit<z.output<typeof triggerPatchSchema>
     paths = new Set<string>(),
     future = new Set<string>();
   if (!parsed.length || parsed.length > 64) throw Error("LIVE_TRIGGER_PATCH_STEP_BOUND");
+  const expanded: typeof parsed = [], requiredRegions = new Set<string>();
+  const reserved = new Set(parsed.flatMap(({ args }) =>
+    [args.as, ...[args.itemIndex, args.actionIndex, args.eventIndex]
+      .filter((value): value is string => typeof value === "string" && value.startsWith("@"))
+      .map(value => value.slice(1))]));
+  let serial = 0;
   for (const line of parsed) {
+    if (line.tool !== "live.trigger.gather_workers") { expanded.push(line); continue; }
+    const { path, groupPath, as, player, regionName } = gatherWorkersStep.parse(line.args);
+    const location = { ...(path && { path }), ...(groupPath && { groupPath }) };
+    let alias = as;
+    if (!alias && (player !== 1 || regionName)) {
+      do { alias = "_workerOrder" + (++serial); } while (reserved.has(alias));
+    }
+    expanded.push({ tool: "live.trigger.append_action", args: {
+      ...location, ...(alias && { as: alias }), action: "gather_workers",
+    } });
+    if (!alias) continue;
+    const binding = { ...location, itemIndex: "@" + alias };
+    if (regionName) {
+      requiredRegions.add(regionName);
+      expanded.push({ tool: "live.trigger.set_region", args: { ...binding, parameterIndex: 1, regionName } });
+    }
+    if (player !== 1)
+      expanded.push({ tool: "live.trigger.set_integer", args: { ...binding, parameterIndex: 2, value: player } });
+  }
+  if (expanded.length > 64) throw Error("LIVE_TRIGGER_PATCH_STEP_BOUND");
+  for (const line of expanded) {
     const command = line.tool.replace(/^live\.trigger\./, ""),
       spec = commands[command];
     if (!line.tool.startsWith("live.trigger.") || !spec)
@@ -402,5 +441,6 @@ export function compilePatchCommands(a: Omit<z.output<typeof triggerPatchSchema>
       other !== subtype && other.args.path === subtype.args.path && other.args.member === subtype.args.member)))
       throw Error("LIVE_TRIGGER_PATCH_PARAMETER_SUBTYPE_REQUIRES_SEPARATE_EDIT");
   }
-  return { steps, paths: [...paths].sort(), future: [...future] };
+  return { steps, paths: [...paths].sort(), future: [...future],
+    ...(requiredRegions.size > 0 && { requiredRegions: [...requiredRegions] }) };
 }

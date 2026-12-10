@@ -22,6 +22,26 @@ function planTriggerStartup(input: Parameters<typeof planWithStates>[0], graph: 
 }
 
 const base = { archive: "Current.SC2Map", windowId: "1", path: "MAIN/Start" };
+test("worker orders expand only the requested native parameter edits", () => {
+  const plan = (script: string) => compileTriggerPatch({ ...base, script });
+  const whole = plan("gather_workers");
+  assert.deepEqual(whole.steps.map(s => [s.command, s.args.action]), [["append_action", "gather_workers"]]);
+  assert.equal(whole.requiredRegions, undefined);
+  const scoped = plan('gather_workers path=Economy/Mine groupPath=1/2 player=15 regionName="Ore Field" as=Mining');
+  assert.deepEqual(scoped.requiredRegions, ["Ore Field"]);
+  assert.deepEqual(scoped.steps.map(s => s.command), ["append_action", "set_region", "set_integer"]);
+  assert.equal(scoped.steps[0].alias, "Mining");
+  for (const step of scoped.steps) {
+    assert.equal(step.args.path, "Economy/Mine");
+    assert.deepEqual(step.args.groupPath, [1, 2]);
+  }
+  assert.deepEqual(scoped.steps.slice(1).map(s => [s.indexRef?.name, s.args.parameterIndex]), [["Mining", 1], ["Mining", 2]]);
+  assert.equal(scoped.steps[2].args.value, 15);
+  for (const bad of ["player=0", "player=16", "regionName=\"\"", "seconds=1"])
+    assert.throws(() => plan("gather_workers " + bad));
+  assert.throws(() => plan("gather_workers player=2\nset_integer itemIndex=@_workerOrder1 parameterIndex=2 value=4"), /INDEX_REFERENCE_INVALID/);
+  assert.throws(() => plan(Array(33).fill("gather_workers player=2").join("\n")), /STEP_BOUND/);
+});
 test("a mixed row-state patch tracks the entire conditional tree only for affected owners", () => {
   const plan = compileTriggerPatch({ ...base, groupHistory: true, script: [
     "edit section=events itemIndex=1 operation=enable",

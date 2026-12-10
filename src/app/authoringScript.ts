@@ -290,6 +290,7 @@ const directCommands = new Set([
   "live.trigger.tree",
   "live.trigger.rename",
   "live.trigger.append_action",
+  "live.trigger.gather_workers",
   "live.trigger.append_event",
   "live.trigger.append_condition",
   "live.trigger.binding_options",

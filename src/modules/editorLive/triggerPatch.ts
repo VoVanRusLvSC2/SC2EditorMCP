@@ -13,6 +13,7 @@ import {
   section,
   triggerPatchSchema,
   triggerStartupSchema,
+  triggerGatherWorkersSchema, compilePatchCommands,
   triggerPatchRecoverSchema,
   compileTriggerPatch,
   editedRowStatePaths,
@@ -99,7 +100,7 @@ export class LiveTriggerPatches {
   constructor(
     private readonly root: string,
     private readonly triggers: LiveTriggers,
-    private readonly document: Pick<LiveDocument, "status" | "save">,
+    private readonly document: Pick<LiveDocument, "status" | "save" | "listRegions">,
     private readonly enter: <T>(fn: () => Promise<T>) => Promise<T>,
     private readonly blocked: () => boolean,
   ) {
@@ -150,8 +151,18 @@ export class LiveTriggerPatches {
   }
 
   async start(input: z.input<typeof triggerPatchSchema>) {
-    const a = triggerPatchSchema.parse(input),
-      plan = compileTriggerPatch(a);
+    const a = triggerPatchSchema.parse(input);
+    return this.startPlan(a, compileTriggerPatch(a));
+  }
+
+  gatherWorkers(input: z.input<typeof triggerGatherWorkersSchema>) {
+    const { player, regionName, groupPath, ...target } = triggerGatherWorkersSchema.parse(input);
+    const a = { ...target, groupHistory: target.groupHistory ?? !target.saveOnComplete };
+    const plan = compilePatchCommands(a, [{ tool: "live.trigger.gather_workers", args: { player, regionName, groupPath } }]);
+    return this.startPlan(a, plan);
+  }
+
+  private startPlan(a: Omit<z.output<typeof triggerPatchSchema>, "script">, plan: ReturnType<typeof compileTriggerPatch>) {
     return this.run(async () => {
       await this.patchHistory.stop();
       const target = this.target(a),
@@ -182,6 +193,15 @@ export class LiveTriggerPatches {
       if (await journal.read(before.window, target.archive))
         throw Error("LIVE_TRIGGER_PATCH_PENDING_RECOVERY_REQUIRED");
       const rowStatePaths = startup ? [startup.path] : editedRowStatePaths(plan.steps);
+      if (plan.requiredRegions?.length) {
+        const regions = await this.document.listRegions(target);
+        if (regions.status !== "inspected" || regions.sourceSha256 !== before.sha256 ||
+            regions.table.count !== regions.table.rows.length || regions.table.headers[0] !== "Name")
+          throw Error("LIVE_TRIGGER_WORKER_REGIONS_UNCONFIRMED");
+        for (const name of plan.requiredRegions)
+          if (regions.table.rows.filter(row => row[0] === name).length !== 1)
+            throw Error("LIVE_TRIGGER_WORKER_REGION_NOT_UNIQUE_OR_MISSING: " + name);
+      }
       const fresh = await this.triggers.snapshot({ ...target, paths: plan.paths }, !!startup, rowStatePaths);
       if (fresh.sha256 !== before.sha256 || !same(fresh.graph, before.graph) || (startup && !same(fresh.startupStates, before.startupStates)))
         throw Error("LIVE_TRIGGER_PATCH_PREPARATION_CHANGED");

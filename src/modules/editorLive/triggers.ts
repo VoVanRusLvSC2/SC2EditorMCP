@@ -251,7 +251,7 @@ export const triggerAppendActionSchema = triggerTargetSchema
     path: triggerRenameSchema.shape.path,
     groupPath: triggerChildPath.optional(),
     expectedDetailHash: z.string().regex(/^\d+$/).optional(),
-    action: z.enum(["skip_remaining", "wait", "builtin_default", "definition_default"]),
+    action: z.enum(["skip_remaining", "wait", "builtin_default", "definition_default", "gather_workers"]),
     origin: z
       .string()
       .trim()
@@ -2655,7 +2655,14 @@ export class LiveTriggers {
     });
   }
   async appendAction(input: z.infer<typeof triggerAppendActionSchema>) {
-    return this.appendGuiItem({ kind: "action", args: triggerAppendActionSchema.parse(input) });
+    const args = triggerAppendActionSchema.parse(input);
+    if (args.action === "gather_workers")
+      return this.appendGuiItem({
+        kind: "action", verifyWorkerDefaults: true,
+        args: { ...args, action: "definition_default", actionName: "Order Workers to Gather Nearby Resources",
+          category: "Unit", origin: "Liberty", useDefaults: true },
+      });
+    return this.appendGuiItem({ kind: "action", args });
   }
   async appendEvent(input: z.input<typeof triggerAppendEventSchema>) {
     return this.appendGuiItem({ kind: "event", args: triggerAppendEventSchema.parse(input) });
@@ -2764,7 +2771,7 @@ export class LiveTriggers {
   }
   private async appendGuiItem(
     input:
-      | { kind: "action"; args: z.infer<typeof triggerAppendActionSchema> }
+      | { kind: "action"; args: z.infer<typeof triggerAppendActionSchema>; verifyWorkerDefaults?: true }
       | { kind: "event"; args: z.infer<typeof triggerAppendEventSchema> }
       | { kind: "condition"; args: z.infer<typeof triggerAppendConditionSchema> },
   ) {
@@ -2917,6 +2924,23 @@ export class LiveTriggers {
             };
           }
           const defaults = kind === "builtin_default" || kind === "definition_default";
+          let workerDefaults: boolean | undefined;
+          if (input.kind === "action" && input.verifyWorkerDefaults && addedRoot && verified) {
+            workerDefaults = false;
+            try {
+              const panel = await this.selectItemParameters(current, triggerParametersSchema.parse({
+                ...target, path: args.path, section: "actions", groupPath: nesting?.groupPath,
+                itemIndex: groupChildren.length, expectedDetailHash: after.fingerprint,
+              }));
+              const rows = triggerChildren(panel.parameters.items, panel.parameterGroup);
+              workerDefaults = panel.item.text === addedRoot.text &&
+                /^Unit\s*-\s*Order workers in \(Entire map\) owned by player 1 to gather nearby resources$/i.test(panel.item.text) &&
+                rows.length === 2 && rows[0].text === "Region: Entire Map" && rows[1].text === "Player: 1" &&
+                rows.every(row => !row.hasChildren);
+            } catch {
+              // The editor already inserted the action. Report a partial edit if its parameters cannot be read.
+            }
+          }
           return {
             status: placeholderInserted
               ? "partial"
@@ -2953,6 +2977,11 @@ export class LiveTriggers {
                 }
               : {}),
             nativeTreeVerified: verified,
+            ...(workerDefaults !== undefined && {
+              action: "gather_workers", status: workerDefaults ? "applied" : "partial",
+              parametersVerified: workerDefaults, parameterState: workerDefaults ? "verified" : "editor_defaults_unverified",
+              ...(!workerDefaults && { recovery: "Inspect the inserted worker order and both native parameters before continuing." }),
+            }),
             ...(verified
               ? {
                   itemIndex: groupChildren.length,
