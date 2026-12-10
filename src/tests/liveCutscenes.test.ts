@@ -117,6 +117,18 @@ test("live playback uses the current scene and requires stage", () => {
   });
 });
 
+test("preview speed edits require stage, the exact scene, archive and observed speed", () => {
+  const command = 'live cutscene.preview archive=Current.SC2Map windowId=42 action=speed expectedScene=001 ' +
+    'speedCommand=faster expectedSpeed=1.21 expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.deepEqual(cutscenePreviewSchema.parse(step.args), {
+    archive: "Current.SC2Map", windowId: "42", action: "speed", expectedScene: "001",
+    speedCommand: "faster", expectedSpeed: 1.21, expectedSha256: "a".repeat(64),
+  });
+  assert.throws(() => cutscenePreviewSchema.parse({ ...step.args, expectedSpeed: 1.215 }));
+});
+
 test("timeline move requires stage and preserves the exact neighbor label", () => {
   const command = 'live cutscene.node_move archive=Current.SC2Map windowId=42 node=007 ' +
     'direction=up expectedNeighbor=008 expectedScene=001 expectedTimelineFingerprint=18446744073709551615 ' +

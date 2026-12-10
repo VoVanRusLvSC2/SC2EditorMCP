@@ -664,6 +664,77 @@ static std::optional<bool> CutscenePlaybackRunning(HWND root) {
 
 #include "cutscene_seek.inc"
 
+static std::optional<long> CutscenePlaybackSpeed(HWND root) {
+  std::optional<long> found;
+  for (const auto control : Children(root)) {
+    if (!IsWindowVisible(control) || Class(control) != L"Static") continue;
+    const auto text = Text(control);
+    if (text.rfind(L"Speed: ", 0) != 0) continue;
+    if (found) return std::nullopt;
+    const auto value = text.substr(7);
+    const auto decimal = value.find(L'.');
+    if (decimal == 0 || decimal > 3 || decimal + 3 != value.size() ||
+        !std::all_of(value.begin(), value.begin() + decimal, [](wchar_t ch) { return ch >= L'0' && ch <= L'9'; }) ||
+        value[decimal + 1] < L'0' || value[decimal + 1] > L'9' ||
+        value[decimal + 2] < L'0' || value[decimal + 2] > L'9') return std::nullopt;
+    found = std::stol(value.substr(0, decimal)) * 100 + (value[decimal + 1] - L'0') * 10 +
+        value[decimal + 2] - L'0';
+  }
+  return found;
+}
+
+static void CutsceneSpeedCommand(LiveDataRequest *request, HWND root, const std::wstring &scene) {
+  if (scene != request->unit || CutscenePendingInput(root)) {
+    Fail(request, L"LIVE_CUTSCENE_SPEED_CONTEXT_CHANGED"); return;
+  }
+  const auto speed = CutscenePlaybackSpeed(root);
+  if (!speed) { Fail(request, L"LIVE_CUTSCENE_SPEED_UNAVAILABLE"); return; }
+  const auto menu = GetMenu(root);
+  SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
+  const auto animation = CutsceneDirectMenuItem(menu, L"Animation");
+  const auto actions = animation.menu ? GetSubMenu(animation.menu, animation.position) : nullptr;
+  if (actions) SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(actions), MAKELPARAM(animation.position, FALSE));
+  const auto game = CutsceneDirectMenuItem(actions, L"Game Speed");
+  const auto presets = game.menu ? GetSubMenu(game.menu, game.position) : nullptr;
+  if (presets) SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(presets), MAKELPARAM(game.position, FALSE));
+  const std::wstring action = request->value;
+  const auto step = action == L"speed:increase" ? L"Increase Speed" :
+                    action == L"speed:decrease" ? L"Decrease Speed" : nullptr;
+  MenuCommand command = step ? CutsceneDirectMenuItem(actions, step) : MenuCommand{};
+  const wchar_t *currentPreset = nullptr;
+  for (const auto &[id, label] : {
+         std::pair{L"slower", L"Slower"}, std::pair{L"slow", L"Slow"}, std::pair{L"normal", L"Normal"},
+         std::pair{L"fast", L"Fast"}, std::pair{L"faster", L"Faster"}}) {
+    const auto entry = CutsceneDirectMenuItem(presets, label);
+    if (!entry.id || entry.id >= 65535 || GetSubMenu(presets, entry.position)) {
+      Fail(request, L"LIVE_CUTSCENE_SPEED_UNAVAILABLE"); return;
+    }
+    if (GetMenuState(presets, entry.position, MF_BYPOSITION) & MF_CHECKED) {
+      if (currentPreset) { Fail(request, L"LIVE_CUTSCENE_SPEED_UNAVAILABLE"); return; }
+      currentPreset = id;
+    }
+    if (action == std::wstring(L"speed:") + id) command = entry;
+  }
+  std::wstring currentScene, camera;
+  long time = 0;
+  if (!currentPreset || !CutscenePreviewStatus(root, currentScene, camera, time) || currentScene != scene ||
+      CutscenePendingInput(root) || CutscenePlaybackSpeed(root) != speed) {
+    Fail(request, L"LIVE_CUTSCENE_SPEED_CONTEXT_CHANGED"); return;
+  }
+  if (action == L"speed:read") {
+    Result(request, L"{\"speedHundredths\":" + std::to_wstring(*speed) +
+        L",\"speedPreset\":" + Quote(currentPreset) + L"}"); return;
+  }
+  if (std::to_wstring(*speed) != request->expected) {
+    Fail(request, L"LIVE_CUTSCENE_SPEED_CHANGED"); return;
+  }
+  if (!command.id || command.id >= 65535 || GetSubMenu(command.menu, command.position)) {
+    Fail(request, L"LIVE_CUTSCENE_SPEED_UNAVAILABLE"); return;
+  }
+  SendMessageW(root, WM_COMMAND, command.id, 0);
+  Result(request, L"{\"submitted\":true}");
+}
+
 static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   const bool previewCommand = !wcscmp(request->field, L"cutscene_preview_command");
   const bool previewRead = !wcscmp(request->field, L"cutscene_preview_read");
@@ -701,6 +772,7 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   }
   if (previewRead) {
     const auto playing = CutscenePlaybackRunning(root);
+    const auto speed = CutscenePlaybackSpeed(root);
     const std::wstring clock = L"{\"scene\":" + Quote(scene) + L",\"playing\":" +
         (playing ? (*playing ? L"true" : L"false") : L"null") + L",\"camera\":" + Quote(camera) +
         L",\"timeMs\":" + std::to_wstring(milliseconds);
@@ -711,12 +783,16 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
       return view.json.empty() ? std::wstring(L"null") : std::move(view.json);
     };
     const auto documentFile = SelectedCutsceneDocumentFile(Control(root, 33, L"SysTreeView32"));
-    Result(request, clock + L",\"selectedDocumentScene\":" +
+    Result(request, clock + L",\"playbackSpeed\":" + (speed ? std::to_wstring(*speed / 100.0) : L"null") +
+        L",\"selectedDocumentScene\":" +
         (documentFile.empty() ? L"null" : Quote(documentFile)) + L",\"sceneTree\":" + readTree(33) +
         L",\"timeline\":" + readTree(44) + L"}");
     return;
   }
   const std::wstring action = request->value;
+  if (previewCommand && action.rfind(L"speed:", 0) == 0) {
+    CutsceneSpeedCommand(request, root, scene); return;
+  }
   if (previewCommand && action.rfind(L"seek:", 0) == 0) {
     CutsceneStartSeek(request, root, scene, milliseconds); return;
   }

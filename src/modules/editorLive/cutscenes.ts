@@ -9,6 +9,12 @@ import { readDocumentState } from "./documentState.js";
 import { inspectArchive } from "../../archive/archiveAdapter.js";
 
 const timeMs = z.number().int().min(0).max(86_400_000);
+const speedPresets = { slower: 60, slow: 80, normal: 100, fast: 120, faster: 140 } as const;
+const previewSpeed = z.number().min(0).max(100).multipleOf(0.01);
+const speedRead = z.object({
+  speedHundredths: z.number().int().min(0).max(10000),
+  speedPreset: z.enum(["slower", "slow", "normal", "fast", "faster"]),
+});
 export const cutscenePreviewSchema = z.union([
   documentTargetSchema.extend({ action: z.enum(["inspect", "open"]) }),
   documentTargetSchema.extend({ action: z.literal("activate"), scene: z.string().min(1).max(127) }),
@@ -26,6 +32,13 @@ export const cutscenePreviewSchema = z.union([
     expectedScene: z.string().min(1).max(127),
     expectedTimeMs: timeMs,
     targetTimeMs: timeMs,
+  }),
+  documentTargetSchema.extend({
+    action: z.literal("speed"),
+    expectedScene: z.string().min(1).max(127),
+    expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+    expectedSpeed: previewSpeed,
+    speedCommand: z.enum(["increase", "decrease", "slower", "slow", "normal", "fast", "faster"]),
   }),
 ]);
 const timelineTargetSchema = documentTargetSchema.extend({
@@ -93,6 +106,7 @@ const previewClock = z.object({
   timeMs,
 });
 const sceneView = previewClock.extend({
+  playbackSpeed: z.number().nonnegative().nullable().optional(),
   selectedDocumentScene: z.string().nullable().optional(),
   sceneTree: previewTree,
   timeline: previewTree,
@@ -572,6 +586,46 @@ export class LiveCutscenes {
         return { ...context, status: "unknown", requestedScene: args.scene };
       }
       if (!("expectedScene" in args)) return { ...context, ...before, status: "read" };
+      if (args.action === "speed") {
+        if (before.scene !== args.expectedScene) throw Error("LIVE_CUTSCENE_PREVIEW_CHANGED");
+        const field = "cutscene_preview_command";
+        const command = { field, unit: before.scene };
+        const readSpeed = async (w: EditorWindow) => speedRead.parse(
+          await this.desktop.command(w, 50, { ...command, value: "speed:read" }));
+        const observed = await readSpeed(initial);
+        const expected = Math.round(args.expectedSpeed * 100);
+        if (observed.speedHundredths !== expected) throw Error("LIVE_CUTSCENE_SPEED_CHANGED");
+        if ((await currentArchive(this.root, archive)).sha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
+        const { speedCommand } = args;
+        const preset = speedCommand === "increase" || speedCommand === "decrease" ? observed.speedPreset : speedCommand;
+        const target = speedCommand === "increase" ? expected + 1 : speedCommand === "decrease" ? expected - 1 : speedPresets[preset];
+        if (target < 0 || target > 10000) throw Error("LIVE_CUTSCENE_SPEED_OUT_OF_RANGE");
+        if (target === expected && preset === observed.speedPreset)
+          return { ...context, ...before, playbackSpeed: args.expectedSpeed, speedPreset: preset, status: "unchanged" };
+        try {
+          z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(initial, 50, {
+            ...command, value: `speed:${speedCommand}`, expected: String(expected),
+          }));
+        } catch (error) {
+          if (!(error instanceof NativeMemoryTimeout) || error.field !== field || error.nativeState !== 1) throw error;
+        }
+        const deadline = performance.now() + 3000;
+        do {
+          const active = await current();
+          if (active?.enabled && active.windowId === initial.windowId) {
+            const after = await snapshot(active);
+            if (after.scene !== before.scene) break;
+            const speed = await readSpeed(active);
+            if (speed.speedHundredths === target && speed.speedPreset === preset) {
+              if ((await currentArchive(this.root, archive)).sha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
+              return { ...context, ...after, playbackSpeed: target / 100,
+                previousPlaybackSpeed: args.expectedSpeed, speedPreset: preset, status: "applied" };
+            }
+          }
+          await this.pause(90);
+        } while (performance.now() < deadline);
+        return { ...context, previousPlaybackSpeed: args.expectedSpeed, status: "unknown" };
+      }
       if (!("expectedTimeMs" in args)) {
         if (before.scene !== args.expectedScene) throw Error("LIVE_CUTSCENE_PREVIEW_CHANGED");
         const shouldPlay = args.action === "play";
