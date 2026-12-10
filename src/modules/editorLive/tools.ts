@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textVerifySchema } from "./text.js";
-import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema } from "./cutscenes.js";
+import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -989,6 +989,16 @@ export function registerEditorLiveTools(
     },
     async (a) => result(await live.cutscenes.rotateNode(a)),
   );
+  server.registerTool(
+    "live.cutscene.node_move",
+    {
+      description:
+        "Move one uniquely named top-level node and its whole branch up or down by one position in an open map-owned Cutscenes timeline. Pass the exact expectedNeighbor and the expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview. Verifies the complete timeline after the original Object menu command. Native Undo and Save are separate.",
+      inputSchema: cutsceneMoveNodeSchema,
+    },
+    async (a) => result(await live.cutscenes.moveNode(a)),
+  );
+
   server.registerTool(
     "live.cutscene.rename",
     {

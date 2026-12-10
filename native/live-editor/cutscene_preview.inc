@@ -496,11 +496,13 @@ static std::wstring CutsceneDisplayedModelFacing(HWND root) {
 static void CutsceneObjectCommand(LiveDataRequest *request, HWND root, const std::wstring &scene) {
   const std::wstring name = request->unit;
   const bool rotate = !wcscmp(request->field, L"cutscene_node_rotate");
+  const bool move = !wcscmp(request->field, L"cutscene_node_move");
+  const auto changed = move ? L"LIVE_CUTSCENE_NODE_MOVE_CONTEXT_CHANGED" : L"LIVE_CUTSCENE_NODE_REMOVE_CONTEXT_CHANGED";
   const auto files = Control(root, 33, L"SysTreeView32");
   const auto timeline = Control(root, 44, L"SysTreeView32");
   if (name.empty() || scene != request->value || !timeline || !IsWindowVisible(timeline) ||
       SelectedCutsceneDocumentFile(files) != scene || CutscenePendingInput(root)) {
-    Fail(request, L"LIVE_CUTSCENE_NODE_REMOVE_CONTEXT_CHANGED"); return;
+    Fail(request, changed); return;
   }
   const auto expected = ModuleTree(timeline, false, 0, true, 12000).hash;
   if (expected.empty() || expected != request->expected || TreeView_GetCount(timeline) > 128) {
@@ -508,7 +510,7 @@ static void CutsceneObjectCommand(LiveDataRequest *request, HWND root, const std
   }
   const auto rows = TriggerGraphRows(timeline);
   if (rows.empty() || rows.front().text != scene || TreeView_GetNextSibling(timeline, rows.front().handle)) {
-    Fail(request, L"LIVE_CUTSCENE_NODE_REMOVE_CONTEXT_CHANGED"); return;
+    Fail(request, changed); return;
   }
   HTREEITEM target = nullptr;
   for (const auto &row : rows) {
@@ -521,11 +523,16 @@ static void CutsceneObjectCommand(LiveDataRequest *request, HWND root, const std
   SetFocus(timeline);
   if (!TreeView_SelectItem(timeline, target) || GetActiveWindow() != root || GetFocus() != timeline ||
       TreeView_GetSelection(timeline) != target || !TriggerGraphSingleSelection(timeline)) {
-    Fail(request, L"LIVE_CUTSCENE_NODE_REMOVE_SELECTION_CHANGED"); return;
+    Fail(request, move ? L"LIVE_CUTSCENE_NODE_MOVE_SELECTION_CHANGED" : L"LIVE_CUTSCENE_NODE_REMOVE_SELECTION_CHANGED"); return;
   }
   const wchar_t *menuLabel = L"Remove Object";
   std::wstring facing;
-  if (rotate) {
+  if (move) {
+    const std::wstring direction = request->token;
+    if (direction == L"up" && TreeView_GetPrevSibling(timeline, target)) menuLabel = L"Move Up";
+    else if (direction == L"down" && TreeView_GetNextSibling(timeline, target)) menuLabel = L"Move Down";
+    else { Fail(request, L"LIVE_CUTSCENE_NEIGHBOR_CHANGED"); return; }
+  } else if (rotate) {
     const std::wstring action = request->token;
     facing = CutsceneDisplayedModelFacing(root);
     if (facing.empty()) { Fail(request, L"LIVE_CUTSCENE_MODEL_FACING_UNAVAILABLE"); return; }
@@ -543,12 +550,13 @@ static void CutsceneObjectCommand(LiveDataRequest *request, HWND root, const std
   if (submenu) SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(submenu), MAKELPARAM(object.position, FALSE));
   const auto command = CutsceneDirectMenuItem(submenu, menuLabel);
   if (!command.id || command.id >= 65535 || GetSubMenu(command.menu, command.position)) {
-    Fail(request, rotate ? L"LIVE_CUTSCENE_NODE_ROTATE_UNAVAILABLE" : L"LIVE_CUTSCENE_NODE_REMOVE_UNAVAILABLE"); return;
+    Fail(request, move ? L"LIVE_CUTSCENE_NODE_MOVE_UNAVAILABLE" :
+      rotate ? L"LIVE_CUTSCENE_NODE_ROTATE_UNAVAILABLE" : L"LIVE_CUTSCENE_NODE_REMOVE_UNAVAILABLE"); return;
   }
   if (TreeView_GetSelection(timeline) != target || !TriggerGraphSingleSelection(timeline) ||
       SelectedCutsceneDocumentFile(files) != scene || CutscenePendingInput(root) ||
       ModuleTree(timeline, false, 0, true, 12000).hash != expected) {
-    Fail(request, L"LIVE_CUTSCENE_NODE_REMOVE_CONTEXT_CHANGED"); return;
+    Fail(request, changed); return;
   }
   if (rotate && CutsceneDisplayedModelFacing(root) != facing) {
     Fail(request, L"LIVE_CUTSCENE_MODEL_FACING_CHANGED"); return;
@@ -662,7 +670,8 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   if (!wcscmp(request->field, L"cutscene_node_add")) {
     CutsceneAddNode(request, root, scene); return;
   }
-  if (!wcscmp(request->field, L"cutscene_node_remove") || !wcscmp(request->field, L"cutscene_node_rotate")) {
+  if (!wcscmp(request->field, L"cutscene_node_remove") || !wcscmp(request->field, L"cutscene_node_rotate") ||
+      !wcscmp(request->field, L"cutscene_node_move")) {
     CutsceneObjectCommand(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_node_rename")) {

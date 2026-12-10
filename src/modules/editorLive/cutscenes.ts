@@ -57,6 +57,10 @@ export const cutsceneRemoveNodeSchema = timelineTargetSchema.extend({ node: z.st
 export const cutsceneRotateNodeSchema = cutsceneRemoveNodeSchema.extend({
   direction: z.enum(["inspect", "left", "right"]),
 });
+export const cutsceneMoveNodeSchema = cutsceneRemoveNodeSchema.extend({
+  direction: z.enum(["up", "down"]),
+  expectedNeighbor: z.string().min(1).max(127),
+});
 export const cutsceneRenameSchema = timelineTargetSchema.extend({
   from: z.string().min(1).max(127),
   to: z.string().min(1).max(80).refine(name => name.trim() === name && !Array.from(name).some(c => c.charCodeAt(0) < 32)),
@@ -100,10 +104,13 @@ type CutsceneAddModel = z.infer<typeof cutsceneAddModelSchema>;
 type CutsceneAddSound = z.infer<typeof cutsceneAddSoundSchema>;
 type CutsceneRemoveNode = z.infer<typeof cutsceneRemoveNodeSchema>;
 type CutsceneRotateNode = z.infer<typeof cutsceneRotateNodeSchema>;
+type CutsceneMoveNode = z.infer<typeof cutsceneMoveNodeSchema>;
 type CutscenePreview = z.infer<typeof cutscenePreviewSchema>;
 type CutsceneAddNode = z.infer<typeof cutsceneAddNodeSchema>;
 type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
 type CutsceneCreate = z.infer<typeof cutsceneCreateSchema>;
+type CutsceneRequest = CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel |
+  CutsceneAddSound | CutsceneRemoveNode | CutsceneRotateNode | CutsceneMoveNode;
 
 function documentSceneActive(view: z.infer<typeof sceneView>, scene: string) {
   const root = view.timeline?.items[0];
@@ -145,6 +152,20 @@ function removeTimelineBranch(timeline: Timeline, name: string) {
   let end = start + 1;
   while ((timeline.items[end]?.depth ?? 0) > 1) end++;
   return timeline.items.slice(0, start).concat(timeline.items.slice(end));
+}
+
+function moveTimelineBranch(timeline: Timeline, move: CutsceneMoveNode) {
+  const rows = timeline.items;
+  const starts = rows.flatMap((row, i) => row.depth === 1 ? [i] : []);
+  const matches = starts.filter(start => rows[start].text === move.node);
+  if (matches.length !== 1) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
+  const current = starts.indexOf(matches[0]);
+  const neighbor = current + (move.direction === "up" ? -1 : 1);
+  if (rows[starts[neighbor]]?.text !== move.expectedNeighbor) throw Error("LIVE_CUTSCENE_NEIGHBOR_CHANGED");
+  const first = Math.min(current, neighbor);
+  const [left, right] = starts.slice(first, first + 2);
+  const end = starts[first + 2] ?? rows.length;
+  return [...rows.slice(0, left), ...rows.slice(right, end), ...rows.slice(left, right), ...rows.slice(end)];
 }
 
 function mapCaption(window: EditorWindow) {
@@ -200,6 +221,10 @@ export class LiveCutscenes {
     return this.run(cutsceneRotateNodeSchema.parse(input));
   }
 
+  async moveNode(input: CutsceneMoveNode) {
+    return this.run(cutsceneMoveNodeSchema.parse(input));
+  }
+
   async rename(input: z.infer<typeof cutsceneRenameSchema>) {
     return this.run(cutsceneRenameSchema.parse(input));
   }
@@ -208,7 +233,7 @@ export class LiveCutscenes {
     return this.run(cutsceneCreateSchema.parse(input));
   }
 
-  private async run(input: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel | CutsceneAddSound | CutsceneRemoveNode | CutsceneRotateNode) {
+  private async run(input: CutsceneRequest) {
     if (this.closed || this.busy || this.blocked()) throw Error("LIVE_CUTSCENE_BUSY");
     const result = this.perform(input);
     this.task = result.catch(() => {});
@@ -234,7 +259,7 @@ export class LiveCutscenes {
     throw Error(`LIVE_CUTSCENE_${asset.kind.toUpperCase()}_CHOICES_NOT_READY`);
   }
 
-  private async perform(args: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel | CutsceneAddSound | CutsceneRemoveNode | CutsceneRotateNode) {
+  private async perform(args: CutsceneRequest) {
     const { archive, sha256 } = await currentArchive(this.root, args.archive);
     if ("expectedSha256" in args && args.expectedSha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
     const windows = await this.desktop.windows();
@@ -330,7 +355,7 @@ export class LiveCutscenes {
         } while (performance.now() < deadline);
         return { ...context, mapMutation: null, status: "unknown" };
       }
-      if ("direction" in args) {
+      if ("direction" in args && !("expectedNeighbor" in args)) {
         const timeline = before.timeline;
         if (before.scene !== args.expectedScene || !timeline || timeline.fingerprint !== args.expectedTimelineFingerprint ||
             timeline.total !== timeline.items.length) throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
@@ -380,6 +405,7 @@ export class LiveCutscenes {
         const timeline = before.timeline;
         if (before.scene !== args.expectedScene || !timeline || timeline.fingerprint !== args.expectedTimelineFingerprint ||
             timeline.total !== timeline.items.length) throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
+        const branchMove = "expectedNeighbor" in args ? args : undefined;
         let expectedRows: { depth: number; text: string }[] | undefined;
         if ("from" in args) {
           const count = (name: string) => timeline.items.filter(item => item.depth > 0 && item.text === name).length;
@@ -389,7 +415,8 @@ export class LiveCutscenes {
           expectedRows = timeline.items.map(({ depth, text }) => ({ depth, text: depth > 0 && text === args.from ? args.to : text }));
         } else {
           if (!documentSceneActive(before, args.expectedScene)) throw Error("LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED");
-          if ("node" in args) expectedRows = removeTimelineBranch(timeline, args.node);
+          if (branchMove) expectedRows = moveTimelineBranch(timeline, branchMove);
+          else if ("node" in args) expectedRows = removeTimelineBranch(timeline, args.node);
           else if (timeline.total >= 128) throw Error("LIVE_CUTSCENE_TIMELINE_AT_LIMIT");
         }
         const asset = "model" in args ? { kind: "model" as const, name: args.model } :
@@ -412,14 +439,16 @@ export class LiveCutscenes {
             throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
           catalog = possible[0];
         }
-        const field = asset ? `cutscene_${asset.kind}_add` : "node" in args ? "cutscene_node_remove" :
+        const field = asset ? `cutscene_${asset.kind}_add` : branchMove ? "cutscene_node_move" :
+          "node" in args ? "cutscene_node_remove" :
           "kind" in args ? "cutscene_node_add" : "cutscene_node_rename";
         const unit = "from" in args ? args.from : "node" in args ? args.node : args.expectedScene;
         const value = "from" in args ? args.to : "node" in args ? args.expectedScene : "kind" in args ? args.kind :
           "model" in args ? args.model : args.sound;
         try {
           z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(initial, 50, {
-            field, unit, value, expected: timeline.fingerprint, ...(catalog && { token: catalog.ticket }),
+            field, unit, value, expected: timeline.fingerprint,
+            token: branchMove?.direction ?? catalog?.ticket,
           }));
         } catch (error) {
           if (!(error instanceof NativeMemoryTimeout) || error.field !== field || error.nativeState !== 1) throw error;
@@ -441,7 +470,8 @@ export class LiveCutscenes {
                   node && asset && catalog ? { [asset.kind]: asset.name, catalogPath: catalog.path, node } :
                     existingEditVerified && "from" in args ? { from: args.from, to: args.to } :
                       existingEditVerified && activeScene && "node" in args ?
-                        { removed: args.node, removedRows: timeline.total - afterTimeline.total } : undefined;
+                        (branchMove ? { moved: args.node, direction: branchMove.direction, neighbor: branchMove.expectedNeighbor } :
+                          { removed: args.node, removedRows: timeline.total - afterTimeline.total }) : undefined;
                 if (change && (await currentArchive(this.root, archive)).sha256 === sha256) {
                   return { ...context, ...after, ...change, mapMutation: true, status: "applied" };
                 }

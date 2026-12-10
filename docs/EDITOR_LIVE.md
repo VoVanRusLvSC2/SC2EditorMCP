@@ -923,7 +923,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
 | Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and three numeric properties of existing map-local font styles. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings, direct style creation and linked component groups remain open. |
-| Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time and timeline. Step frames, restart the preview, or add supported stock nodes, palette models and sounds, rotate models, and rename or remove nodes on the timeline. | General node property editing and timeline block editing remain open. |
+| Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time and timeline. Play, pause, restart or step frames. Add supported stock nodes, palette models and sounds, rotate models, and rename, reorder or remove nodes on the timeline. | General node property editing and timeline block editing remain open. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
@@ -1852,6 +1852,19 @@ command. Use native Ctrl+Z and Ctrl+Y in the Cutscenes window and Save
 separately. In the 98745 fixture, `Marine` turned from −90 to −135 degrees
 and `Marine Corpse` turned from −90 to −45 degrees. Both directions were
 undone and restored, and the original Save wrote both exact angles.
+
+## Reorder a branch in the live Cutscenes timeline
+
+Activate a scene under **Document Files** and read it with
+`live.cutscene.preview action=inspect`. Pass the exact top-level `node`, its
+adjacent `expectedNeighbor`, and `direction="up"` or `direction="down"` to
+`live.cutscene.node_move`. Use `scene`, `timeline.fingerprint` and `sha256` from
+the read as `expectedScene`, `expectedTimelineFingerprint` and `expectedSha256`.
+
+The original **Object** menu moves the node and its descendants by one
+position. MCP checks the complete resulting order. If the neighbor or
+fingerprint has changed, read the timeline again. Use the Cutscenes window for
+native undo and redo. Save the map separately to persist the order.
 
 ## Remove a node from the live Cutscenes timeline
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema } from "../modules/editorLive/cutscenes.js";
+import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema } from "../modules/editorLive/cutscenes.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
   const command = "live cutscene.preview archive=Current.SC2Map windowId=42 action=";
@@ -110,5 +110,17 @@ test("live playback uses the current scene and requires stage", () => {
   const [step] = compileAuthorScript(command, "stage");
   assert.deepEqual(cutscenePreviewSchema.parse(step.args), {
     archive: "Current.SC2Map", windowId: "42", action: "play", expectedScene: "001",
+  });
+});
+
+test("timeline move requires stage and preserves the exact neighbor label", () => {
+  const command = 'live cutscene.node_move archive=Current.SC2Map windowId=42 node=007 ' +
+    'direction=up expectedNeighbor=008 expectedScene=001 expectedTimelineFingerprint=18446744073709551615 ' +
+    'expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.deepEqual(cutsceneMoveNodeSchema.parse(step.args), {
+    archive: "Current.SC2Map", windowId: "42", node: "007", direction: "up", expectedNeighbor: "008",
+    expectedScene: "001", expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
   });
 });
