@@ -75,6 +75,7 @@ static bool FontStyleIdentifier(const std::wstring &id) {
 }
 
 #include "font_style_colors.inc"
+#include "font_style_layout.inc"
 
 static void FontStyleExecute(LiveDataRequest *request, HWND root) {
   const std::wstring id = request->unit, property = request->token;
@@ -154,16 +155,47 @@ static void FontStyleExecute(LiveDataRequest *request, HWND root) {
       beforeColor = value;
     }
   }
+  std::wstring choices = L"{";
+  FontChoiceView targetChoice;
+  for (const auto &choice : fontChoices) {
+    auto view = ReadFontChoice(root, choice);
+    const auto value = view.selected < 0 ? L"null" : Quote(view.values[view.selected]);
+    std::wstring options;
+    for (const auto &label : view.values) {
+      if (!options.empty()) options += L",";
+      options += Quote(label);
+    }
+    fingerprint += L":" + value + L":" + options;
+    if (choices.size() > 1) choices += L",";
+    choices += Quote(choice.property) + L":{\"value\":" + value + L",\"enabled\":" +
+        (view.box ? L"true" : L"false") + L",\"options\":[" + options + L"]}";
+    if (property == choice.property) targetChoice = std::move(view);
+  }
+  const auto flagTree = TextVisibleControl(root, 29, L"SysTreeView32");
+  const bool flagsEnabled = flagTree && IsWindowEnabled(flagTree) && (GetWindowLongW(flagTree, GWL_STYLE) & TVS_CHECKBOXES);
+  const auto flagRows = flagsEnabled ? TriggerGraphRows(flagTree, 64) : std::vector<TriggerGraphRow>{};
+  const TriggerGraphRow *targetFlag = nullptr;
+  std::wstring flags = L"{";
+  for (const auto &control : fontFlags) {
+    const auto flag = FindFontFlag(flagRows, control.label);
+    const auto value = flag ? (flag->stateImage == 2 ? L"true" : L"false") : L"null";
+    fingerprint += std::wstring(L":") + value;
+    if (flags.size() > 1) flags += L",";
+    flags += Quote(control.property) + L":{\"value\":" + value + L",\"enabled\":" + (flag ? L"true}" : L"false}");
+    if (property == control.property) targetFlag = flag;
+  }
   const auto hash = PlacementHash(fingerprint);
   if (!write) {
     Result(request, L"{\"status\":\"read\",\"styleHash\":" + Quote(hash) + L",\"fields\":" + fields +
-        L"},\"colors\":" + colors + L"}}");
+        L"},\"colors\":" + colors + L"},\"choices\":" + choices + L"},\"flags\":" + flags + L"}}");
     return;
   }
-  if ((!edit && !colorButton) || hash != request->expected) {
+  if ((!edit && !colorButton && !targetChoice.box && !targetFlag) || hash != request->expected) {
     Fail(request, L"LIVE_FONT_STYLE_STALE_OR_READ_ONLY"); return;
   }
   if (colorButton) { SetFontColor(request, root, colorButton, beforeColor); return; }
+  if (targetChoice.box) { SetFontChoice(request, root, targetChoice); return; }
+  if (targetFlag) { SetFontFlag(request, root, flagTree, *targetFlag); return; }
   int low = 0, high = 0;
   SendMessageW(spinner, UDM_GETRANGE32, reinterpret_cast<WPARAM>(&low), reinterpret_cast<LPARAM>(&high));
   wchar_t *end = nullptr;

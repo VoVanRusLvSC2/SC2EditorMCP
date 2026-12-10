@@ -922,7 +922,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog. Native water and pathing groups accept up to four world samples. | Broader brush families, additional cliff profiles and larger contours remain open for direct authoring. Component plans can author larger contours. |
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
-| Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and create map-local font styles or edit their height, shadow offset, outline width and RGB swatches. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings and linked component groups remain open. |
+| Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and create map-local font styles or edit their font, alignment, flags, numeric fields and RGB swatches. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings and linked component groups remain open. |
 | Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time and timeline. Play, pause, restart, step frames or seek in the paused preview. Add supported stock nodes, palette models and sounds, adjust model facing and height offset, and rename, reorder or remove nodes on the timeline. | General node property editing and timeline block editing remain open. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
@@ -1717,8 +1717,9 @@ first style also creates the map's own `FontStyles.SC2Style` component.
 
 Use `live.text.style` with the archive, a window ID for the same document, and
 the exact saved style `id`. It selects the original Font Styles tab, the current
-map's Data Source and the matching row. The read returns the numeric `fields`,
-the `colors` swatches, whether each supports editing, and the fingerprints.
+map's Data Source and the matching row. The read returns numeric `fields`,
+RGB `colors`, the native list `choices`, the style `flags`, whether each
+supports editing, and the fingerprints.
 
 To edit, pass `change={property,value,expectedSha256,expectedStyleHash}` using
 the fingerprints from the read. `height`, `shadowOffset` and `outlineWidth`
@@ -1726,6 +1727,11 @@ take numbers. Colors use six RGB hex digits without a prefix. Pick either end
 of the text, disabled, highlight, hotkey or hyperlink gradient, such as
 `textColorStart` or `textColorEnd`. `glowColor` has one swatch. Each color
 change uses the native **Color** dialog and verifies the resulting swatch.
+
+For `font`, `horizontalJustify` or `verticalJustify`, pass the exact string from
+that control's `options`. Use a boolean for a flag such as `bold`, `italic`,
+`outline` or `shadow`. The native Editor applies any relationships between
+hinting flags. Read the style again after Save to see the resulting state.
 
 Use a clean saved document with the standard map stylesheet. The adapter checks
 the saved ID against the native source and selection because the 98745 list can

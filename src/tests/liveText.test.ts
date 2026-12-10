@@ -496,3 +496,13 @@ test("font style color changes require RGB strings and retain numeric field inpu
   const height = { ...guards, property: "height", value: 24 };
   assert.deepEqual(textStyleSchema.parse({ ...target, change: height }).change, height);
 });
+
+test("font style layout preserves native choices and requires boolean flags", () => {
+  const target = { archive: "Preview.SC2Map", windowId: "42", id: "Briefing" };
+  const guards = { expectedSha256: "a".repeat(64), expectedStyleHash: "123" };
+  const font = { ...guards, property: "font", value: "UI\\Fonts\\Eurostile-Reg.otf" };
+  assert.deepEqual(textStyleSchema.parse({ ...target, change: font }).change, font);
+  const italic = { ...guards, property: "italic", value: false };
+  assert.deepEqual(textStyleSchema.parse({ ...target, change: italic }).change, italic);
+  assert.equal(textStyleSchema.safeParse({ ...target, change: { ...italic, value: "false" } }).success, false);
+});

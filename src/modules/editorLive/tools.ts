@@ -1067,7 +1067,7 @@ export function registerEditorLiveTools(
     "live.text.style",
     {
       description:
-        "Read or change one property of an existing map-local Font Style through the original Text Editor. Use a clean saved map and the exact style ID. Read height, shadowOffset, outlineWidth and the RGB color swatches. To change one field, pass change={property,value,expectedSha256,expectedStyleHash}. Use six hex digits for a color and select the start or end of its gradient. Native Save is separate. Unknown writes never replay.",
+        "Read or change one property of an existing map-local Font Style through the original Text Editor. Use a clean saved map and the exact style ID. Read the font and alignment choices, style flags, numeric fields and RGB swatches. Pass change={property,value,expectedSha256,expectedStyleHash}. Use an exact option for font or alignment, a boolean for a flag, and six hex digits for a color. Native Save is separate. Unknown writes never replay.",
       inputSchema: textStyleSchema,
     },
     async (a) => result(await live.text.style(a)),

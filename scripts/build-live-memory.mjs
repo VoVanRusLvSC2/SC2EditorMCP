@@ -31,6 +31,7 @@ try {
     "module_inspection.inc",
     "font_style.inc",
     "font_style_colors.inc",
+    "font_style_layout.inc",
     "font_style_create.inc",
     "text_create.inc",
     "text_entry.inc",

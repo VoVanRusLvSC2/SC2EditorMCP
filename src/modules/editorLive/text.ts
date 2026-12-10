@@ -53,6 +53,12 @@ const fontColorProperty = z.enum([
   "highlightColorStart", "highlightColorEnd", "hotkeyColorStart", "hotkeyColorEnd",
   "hyperlinkColorStart", "hyperlinkColorEnd", "glowColor",
 ]);
+const fontChoiceProperty = z.enum(["font", "horizontalJustify", "verticalJustify"]);
+const fontFlagProperty = z.enum([
+  "bold", "glow", "hintStyleLcd", "hintStyleLcdVertical", "hintStyleLight", "hintStyleNormal",
+  "hintingAuto", "hintingDefault", "hintingOff", "inlineJustification", "italic", "outline",
+  "shadow", "tightGradient", "uppercase",
+]);
 const fontStyleGuards = z.object({
   expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
   expectedStyleHash: z.string().regex(/^\d+$/),
@@ -63,6 +69,8 @@ export const textStyleSchema = textReadSchema.pick({ archive: true, windowId: tr
   change: z.union([
     fontStyleGuards.extend({ property: fontNumberProperty, value: z.number().int().min(-256).max(2048) }),
     fontStyleGuards.extend({ property: fontColorProperty, value: rgbHex }),
+    fontStyleGuards.extend({ property: fontChoiceProperty, value: z.string().min(1).max(127).regex(/^[^\x00-\x1F\x7F]+$/) }),
+    fontStyleGuards.extend({ property: fontFlagProperty, value: z.boolean() }),
   ]).optional(),
 }).strict();
 export const textStyleCreateSchema = textStyleSchema.omit({ change: true }).extend({
@@ -104,6 +112,10 @@ const styleReadback = z.discriminatedUnion("status", [
     status: z.literal("read"), styleHash: z.string().regex(/^\d+$/),
     fields: z.object({ height: styleField, shadowOffset: styleField, outlineWidth: styleField }),
     colors: z.partialRecord(fontColorProperty, z.object({ value: rgbHex.nullable(), enabled: z.boolean() })).optional(),
+    choices: z.partialRecord(fontChoiceProperty, z.object({
+      value: z.string().max(511).nullable(), enabled: z.boolean(), options: z.array(z.string().max(511)).max(128),
+    })).optional(),
+    flags: z.partialRecord(fontFlagProperty, z.object({ value: z.boolean().nullable(), enabled: z.boolean() })).optional(),
   }),
 ]);
 const styleCreation = z.object({ status: z.enum([
@@ -181,7 +193,7 @@ export class LiveText {
       ],
       verification:
         "Native locale exports stay stale until Save: retain shared pending guard, then live.text.verify; no import replay",
-      nativeStyle: "Create a local style from the original dialog or edit its height, shadow offset, outline width and RGB swatches",
+      nativeStyle: "Create a local style from the original dialog or edit its font, alignment, flags, numeric fields and RGB swatches",
       nativeCreate: "New DOCSTR_ key with a single-line value in the active locale",
       nativeSet: "Set one existing DOCSTR_ value through the original Text Entry control in the active locale",
       nativeRemove: "Exact existing DOCSTR_ value in the active locale, with saved text in other locales preserved",
@@ -479,11 +491,14 @@ export class LiveText {
         const receipt = { archive, id, windowId: target.windowId, sha256, saved: false, copiesCreated: 0, reopensMap: false };
         if (!change) return { ...receipt, ...native, mapMutation: false };
         const color = fontColorProperty.safeParse(change.property);
+        const choice = fontChoiceProperty.safeParse(change.property);
+        const flag = fontFlagProperty.safeParse(change.property);
         const enabled = color.success ? native.colors?.[color.data]?.enabled :
-          native.fields[fontNumberProperty.parse(change.property)].enabled;
+          choice.success ? native.choices?.[choice.data]?.enabled : flag.success ? native.flags?.[flag.data]?.enabled :
+            native.fields[fontNumberProperty.parse(change.property)].enabled;
         if (change.expectedStyleHash !== native.styleHash || !enabled)
           throw Error("LIVE_FONT_STYLE_STALE_OR_READ_ONLY");
-        const value = typeof change.value === "string" ? change.value.toUpperCase() : change.value;
+        const value = color.success ? String(change.value).toUpperCase() : change.value;
         try {
           const result = z.object({ status: z.enum(["applied", "unchanged"]) }).parse(
             await this.desktop.command(fresh, 69, {
