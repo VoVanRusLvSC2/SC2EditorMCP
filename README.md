@@ -47,10 +47,10 @@ For offline component edits, point `SC2_UI_ROOT` at an unpacked map or mod. Use 
 
 Choose a focused profile such as `landscape`, `data`, `map-builder` or `editor-live`. Use `modkit.capabilities` to see which modules and runtimes are available in your session. `SC2_MCP_MODULES` overrides profile selection.
 
-The built server's MCP `tools/list` reports **609 tools** with the `all`
-profile, **35** with `workflow`, and **229** with `editor-live` using each
+The built server's MCP `tools/list` reports **610 tools** with the `all`
+profile, **35** with `workflow`, and **230** with `editor-live` using each
 profile's default modules. The `editor-live` profile includes **57**
-`live.trigger.*` tools and **7** `live.cutscene.*` tools.
+`live.trigger.*` tools and **8** `live.cutscene.*` tools.
 
 Start the optional browser workbench with `npm run gui` and open `http://127.0.0.1:4312`. For a portable Windows package, use `npm run windows:portable`. [Windows setup](windows/README-WINDOWS.md) · [Workbench guide](docs/GUI_WORKBENCH.md)
 
@@ -78,7 +78,7 @@ Use the `editor-live` profile for the open map. Supported tools operate through 
 
 - **Terrain.** Editor 5.0.17.98745 has verified native regional brushes for height, textures, cliffs and ramps, vision, water, painted pathing and ground visibility. Native grouped edits verified three 4×4 water tiles and four painted pathing positions with one Undo or Redo per group. Use component authoring for larger contours. [Native terrain tools and evidence](docs/LIVE_GENERATION_ACCEPTANCE.md#regional-water-pathing-and-visibility)
 - **Live triggers.** Use `live.trigger.create` to build a complete GUI trigger, reusable definitions, or both in one call. Set `groupHistory: true` to remove or restore a new library with one Ctrl+Z or Ctrl+Y. Use `live.trigger.patch` for batches of edits to the existing graph and individual tools for targeted changes. On Editor 5.0.17.98745, one Ctrl+Z and one Ctrl+Y verified a function return, condition order, a preset and a numeric argument in one patch inside a trigger library. A separate library patch verified the same shortcuts for creating `Text Message` and binding a new localized key. Original Save persisted both tests in their open maps. [Live Trigger creation](docs/EDITOR_LIVE.md#create-a-gui-system-in-one-call) · [Live Trigger patches](docs/LIVE_TRIGGER_PATCH.md) · [Verified coverage and remaining work](docs/LIVE_TRIGGER_COMPLETION.md)
-- **Live cutscenes.** Create or activate a map scene and rename or remove timeline nodes. Add cameras, lights, folders, text nodes and sound groups, plus models and sound clips from the native palettes. Original Ctrl+Z, Ctrl+Y and Save were verified for the node and model additions. [Live Cutscenes](docs/EDITOR_LIVE.md#preview-a-cutscene-in-the-open-document)
+- **Live cutscenes.** Create or activate a map scene and rename or remove timeline nodes. Add cameras, lights, folders, text nodes and sound groups, plus models and sound clips from the native palettes. Turn a model by 45 degrees in either direction. Original Ctrl+Z, Ctrl+Y and Save were verified for the node and model additions. [Live Cutscenes](docs/EDITOR_LIVE.md#preview-a-cutscene-in-the-open-document)
 - **Same-file refresh.** Prepare broader component changes and reload the same archive in the same Editor window. Reloading resets native Undo. [Component support and refresh procedure](docs/COMPONENT_EDITOR_PARITY.md)
 
 ### Live Data

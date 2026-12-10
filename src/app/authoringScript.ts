@@ -338,6 +338,7 @@ const directCommands = new Set([
   "live.cutscene.rename",
   "live.cutscene.node_add",
   "live.cutscene.node_remove",
+  "live.cutscene.node_rotate",
   "live.cutscene.model_add",
   "live.cutscene.sound_add",
   "live.text.read",
@@ -647,7 +648,8 @@ function argumentsOf(tokens: string[], tool = ""): Args {
           tool === "live.trigger.localized_text_set") && key === "text") ||
         (tool === "live.cutscene.rename" && ["expectedScene", "expectedTimelineFingerprint", "from", "to"].includes(key)) ||
         (tool === "live.cutscene.node_add" && ["expectedScene", "expectedTimelineFingerprint"].includes(key)) ||
-        (tool === "live.cutscene.node_remove" && ["expectedScene", "expectedTimelineFingerprint", "node"].includes(key)) ||
+        ((tool === "live.cutscene.node_remove" || tool === "live.cutscene.node_rotate") &&
+          ["expectedScene", "expectedTimelineFingerprint", "node"].includes(key)) ||
         (tool === "live.cutscene.model_add" && ["expectedScene", "expectedTimelineFingerprint", "model"].includes(key)) ||
         (tool === "live.cutscene.sound_add" && ["expectedScene", "expectedTimelineFingerprint", "sound"].includes(key)) ||
         (tool === "live.cutscene.create" && key === "expectedSceneTreeFingerprint") ||
@@ -1294,6 +1296,7 @@ function lifecycle(
       ].includes(command.tool) &&
       !(command.tool === "live.text.style" && command.args.change === undefined) &&
       !(command.tool === "live.cutscene.preview" && command.args.action === "inspect") &&
+      !(command.tool === "live.cutscene.node_rotate" && command.args.direction === "inspect") &&
       !(command.tool === "live.text.locale" && command.args.select === undefined)
     )
       throw new Error(

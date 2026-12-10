@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema } from "../modules/editorLive/cutscenes.js";
+import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema } from "../modules/editorLive/cutscenes.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
   const command = "live cutscene.preview archive=Current.SC2Map windowId=42 action=";
@@ -92,4 +92,14 @@ test("cutscene removal requires stage and preserves the exact node label", () =>
     archive: "Current.SC2Map", windowId: "42", node: "007", expectedScene: "001",
     expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
   });
+});
+
+test("model facing can be read in plan mode, and a turn requires stage", () => {
+  const command = 'live cutscene.node_rotate archive=Current.SC2Map windowId=42 node=007 ' +
+    'expectedScene=001 expectedTimelineFingerprint=18446744073709551615 expectedSha256=' + "a".repeat(64);
+  const [read] = compileAuthorScript(command + ' direction=inspect', "plan");
+  assert.equal(cutsceneRotateNodeSchema.parse(read.args).node, "007");
+  assert.throws(() => compileAuthorScript(command + ' direction=left', "plan"), /LIVE_REQUIRES_STAGE/);
+  const [turn] = compileAuthorScript(command + ' direction=left', "stage");
+  assert.equal(cutsceneRotateNodeSchema.parse(turn.args).direction, "left");
 });

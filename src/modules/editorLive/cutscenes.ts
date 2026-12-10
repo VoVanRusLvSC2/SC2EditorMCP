@@ -50,6 +50,9 @@ export const cutsceneAddModelSchema = paletteTargetSchema.extend({ model: palett
 export const cutsceneAddSoundSchema = paletteTargetSchema.extend({ sound: paletteLabel });
 
 export const cutsceneRemoveNodeSchema = timelineTargetSchema.extend({ node: z.string().min(1).max(127) });
+export const cutsceneRotateNodeSchema = cutsceneRemoveNodeSchema.extend({
+  direction: z.enum(["inspect", "left", "right"]),
+});
 export const cutsceneRenameSchema = timelineTargetSchema.extend({
   from: z.string().min(1).max(127),
   to: z.string().min(1).max(80).refine(name => name.trim() === name && !Array.from(name).some(c => c.charCodeAt(0) < 32)),
@@ -91,6 +94,7 @@ type PaletteAssetKind = "model" | "sound";
 type CutsceneAddModel = z.infer<typeof cutsceneAddModelSchema>;
 type CutsceneAddSound = z.infer<typeof cutsceneAddSoundSchema>;
 type CutsceneRemoveNode = z.infer<typeof cutsceneRemoveNodeSchema>;
+type CutsceneRotateNode = z.infer<typeof cutsceneRotateNodeSchema>;
 type CutscenePreview = z.infer<typeof cutscenePreviewSchema>;
 type CutsceneAddNode = z.infer<typeof cutsceneAddNodeSchema>;
 type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
@@ -187,6 +191,10 @@ export class LiveCutscenes {
     return this.run(cutsceneRemoveNodeSchema.parse(input));
   }
 
+  async rotateNode(input: CutsceneRotateNode) {
+    return this.run(cutsceneRotateNodeSchema.parse(input));
+  }
+
   async rename(input: z.infer<typeof cutsceneRenameSchema>) {
     return this.run(cutsceneRenameSchema.parse(input));
   }
@@ -195,7 +203,7 @@ export class LiveCutscenes {
     return this.run(cutsceneCreateSchema.parse(input));
   }
 
-  private async run(input: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel | CutsceneAddSound | CutsceneRemoveNode) {
+  private async run(input: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel | CutsceneAddSound | CutsceneRemoveNode | CutsceneRotateNode) {
     if (this.closed || this.busy || this.blocked()) throw Error("LIVE_CUTSCENE_BUSY");
     const result = this.perform(input);
     this.task = result.catch(() => {});
@@ -221,7 +229,7 @@ export class LiveCutscenes {
     throw Error(`LIVE_CUTSCENE_${asset.kind.toUpperCase()}_CHOICES_NOT_READY`);
   }
 
-  private async perform(args: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel | CutsceneAddSound | CutsceneRemoveNode) {
+  private async perform(args: CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel | CutsceneAddSound | CutsceneRemoveNode | CutsceneRotateNode) {
     const { archive, sha256 } = await currentArchive(this.root, args.archive);
     if ("expectedSha256" in args && args.expectedSha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
     const windows = await this.desktop.windows();
@@ -316,6 +324,52 @@ export class LiveCutscenes {
           await this.pause(120);
         } while (performance.now() < deadline);
         return { ...context, mapMutation: null, status: "unknown" };
+      }
+      if ("direction" in args) {
+        const timeline = before.timeline;
+        if (before.scene !== args.expectedScene || !timeline || timeline.fingerprint !== args.expectedTimelineFingerprint ||
+            timeline.total !== timeline.items.length) throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
+        if (!documentSceneActive(before, args.expectedScene)) throw Error("LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED");
+        const field = "cutscene_node_rotate";
+        const command = { field, unit: args.node, value: args.expectedScene, expected: timeline.fingerprint };
+        const observeFacing = async (window: EditorWindow, expected = timeline.fingerprint) => z.object({
+          facingText: z.string().regex(/^-?\d+\.\d+$/),
+        }).parse(await this.desktop.command(window, 50, { ...command, expected, token: "inspect" })).facingText;
+        const facingBefore = await observeFacing(initial);
+        if ((await currentArchive(this.root, archive)).sha256 !== sha256) throw Error("LIVE_CUTSCENE_ARCHIVE_CHANGED");
+        if (args.direction === "inspect")
+          return { ...context, ...before, node: args.node, facing: Number(facingBefore), status: "read" };
+        const stepDegrees = args.direction === "left" ? -45 : 45;
+        try {
+          z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(initial, 50, {
+            ...command, token: `${args.direction}:${facingBefore}`,
+          }));
+        } catch (error) {
+          if (!(error instanceof NativeMemoryTimeout) || error.field !== field || error.nativeState !== 1) throw error;
+        }
+        const deadline = performance.now() + 3000;
+        do {
+          try {
+            const active = await current();
+            if (active?.enabled && active.windowId === initial.windowId) {
+              const view = await snapshot(active);
+              if (!documentSceneActive(view, args.expectedScene) || !view.timeline ||
+                  view.timeline.total !== timeline.total || !sameTimelineRows(view.timeline.items, timeline.items)) break;
+              const facingAfter = await observeFacing(active, view.timeline.fingerprint);
+              const error = Number(facingAfter) - Number(facingBefore) - stepDegrees;
+              if (Math.abs(error - Math.round(error / 360) * 360) <= 0.2 &&
+                  (await currentArchive(this.root, archive)).sha256 === sha256) {
+                return { ...context, ...view, node: args.node, stepDegrees, facingBefore: Number(facingBefore),
+                  facing: Number(facingAfter), mapMutation: true, status: "applied" };
+              }
+            }
+          } catch (error) {
+            if (!/LIVE_(MEMORY_EXACT_DATA_WINDOW_REQUIRED|MODULE_CONTEXT_CHANGED|CUTSCENE_PREVIEW_VIEW_UNCONFIRMED)/.test(String(error)))
+              return { ...context, node: args.node, mapMutation: null, status: "unknown", error: String(error) };
+          }
+          await this.pause(90);
+        } while (performance.now() < deadline);
+        return { ...context, node: args.node, mapMutation: null, status: "unknown" };
       }
       if ("from" in args || "kind" in args || "model" in args || "sound" in args || "node" in args) {
         const timeline = before.timeline;
