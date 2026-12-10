@@ -1,3 +1,6 @@
+// Describe the narrow workspace runtime that live providers use to reuse offline authoring
+// tools in their staged document.
+
 import type { Workspace } from "../../core/workspace.js";
 import type { DataAuthoringReferenceResolver } from "../data/authoringValidation.js";
 import type { GuiCatalogContext } from "../trigger/catalogContext.js";

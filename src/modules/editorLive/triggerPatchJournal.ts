@@ -1,3 +1,6 @@
+// Store the patch cursor and the pending native command so a restarted server can inspect the
+// graph without replaying an uncertain submission.
+
 import * as z from "zod/v4";
 import { promises as fs } from "node:fs";
 import os from "node:os";

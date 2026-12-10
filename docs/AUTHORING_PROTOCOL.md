@@ -13,6 +13,13 @@ Current-document application belongs to the separate `editorLive` module and
 providers. See [Editor live module](EDITOR_LIVE.md); its native API extension
 requirements are not completed capabilities. Existing-template Unit duplication
 and movement use the same bounded placement provider as Doodads.
+
+For mission startup, inspect references with `live.trigger.startup_inspect`
+before adding or repairing the dispatcher. Use `startupTriggers` in
+`live.trigger.patch` to set the startup order. Use the standalone
+`live.trigger.gather_workers` with `ifMissing: true` to retain one enabled
+matching order when repeating setup.
+[Mission startup commands](EDITOR_LIVE.md#start-a-mission-from-one-gui-trigger)
 Self-contained new GUI libraries now use the existing typed generator and the
 original current-document Import Library path. Prefer `live.trigger.create` with
 an inline typed plan (`live.trigger.income` for periodic mineral income).

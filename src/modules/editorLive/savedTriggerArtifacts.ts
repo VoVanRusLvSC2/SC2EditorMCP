@@ -1,3 +1,6 @@
+// Check saved GUI definitions and generated script as separate trigger artifacts. A verified
+// in-memory graph can still fail to persist or compile.
+
 import { readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { scanXml } from "../../core/xmlScanner.js";
 

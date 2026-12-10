@@ -2,6 +2,11 @@
 
 For current cross-module rules, start with [AUTHORING_PROTOCOL.md](AUTHORING_PROTOCOL.md). Version-specific statements below describe the historical UI workflow; current Trigger/Terrain capabilities are documented in their module guides.
 
+For the currently open map, start with the `editor-live` profile and attach the
+archive path and window ID to each request. The current guide covers supported
+native operations, Save and grouped keyboard history.
+[Edit the open document](EDITOR_LIVE.md#first-edit-in-the-open-editor)
+
 The alpha.7 server also contains Data/Text/Cutscene/Browse/Placement and native A.I. Module. [AI instruction manual](AI_CODEX_GUIDE.md): CustomAI + ComponentList only, read-only Trigger bindings; Trigger Editor and surface not yet enabled. XML editing does not replace Editor/runtime tests.
 
 In alpha.6, separate `browse.*` and `placement.*` are added, including the universal `placement.createLocation`. For assets, dependencies and secure placement, see [Instructions Browse/Placement](BROWSE_PLACEMENT_CODEX.md). This does not replace UI APIs and does not confirm editor/runtime compatibility.

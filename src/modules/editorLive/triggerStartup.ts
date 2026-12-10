@@ -1,3 +1,6 @@
+// Plan the single Map Initialization dispatcher from current rows and activation flags.
+// Preserve startup commands and events that are outside the requested change.
+
 import type * as z from "zod/v4";
 import type { Graph } from "./triggerPatchGraph.js";
 import { compilePatchCommands, type Args, type triggerStartupSchema } from "./triggerPatchPlan.js";

@@ -1,3 +1,6 @@
+// Read document state and submit native Save, history and component commands. The saved
+// archive identity and the Editor's pending input are checked separately.
+
 import { currentDocumentMatches, cutsceneMapCaption, documentTargetSchema, mapCaptionKey } from "./documentIdentity.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -409,6 +412,7 @@ export class LiveDocument {
       const window = await this.window(target);
       const operationWindow = module ? await resolveEditorModuleContext(this.desktop, target, this.pause, module) : window;
       return withEditorLease(window, async () => {
+        // Check pending user input only after claiming the lease, immediately before native work.
         const latest = await this.status(target);
         if (latest.sha256 !== before.sha256 || latest.processId !== window.processId || latest.processStart !== window.processStart)
           throw Error("LIVE_DOCUMENT_COMPONENT_STALE_ARCHIVE");

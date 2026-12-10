@@ -1,3 +1,6 @@
+// Stage and compare exact archive revisions for a same-file refresh. The checked candidate and
+// its component manifest travel together.
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import * as z from "zod/v4";

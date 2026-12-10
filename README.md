@@ -76,10 +76,21 @@ The open Terrain module can generate a seeded ridge or basin, paint one material
 
 Use the `editor-live` profile for the open map. Supported tools operate through the original Editor controls for placement, Data XML, GUI triggers, layouts, localized text, resource imports and same-file Save. The optional AI toolbar button opens a chat connected to your configured MCP server. [Current-document tools](docs/EDITOR_LIVE.md) · [AI button setup](docs/AI_BUTTON_MODULE.md)
 
+Start with `live.windows` and identify the window for your open map. Then use
+`live.document.status` to check the archive and pending edits. After authoring,
+read the changed items back in the same module. Use native Save when you are
+ready to persist the document, including any manual edits already in memory.
+[First edit, Save and Undo](docs/EDITOR_LIVE.md#first-edit-in-the-open-editor)
+
 - **Terrain.** Editor 5.0.17.98745 has verified native regional brushes for height, textures, cliffs and ramps, vision, water, painted pathing and ground visibility. Native grouped edits verified three 4×4 water tiles and four painted pathing positions with one Undo or Redo per group. Use component authoring for larger contours. [Native terrain tools and evidence](docs/LIVE_GENERATION_ACCEPTANCE.md#regional-water-pathing-and-visibility)
 - **Live triggers.** Use `live.trigger.create` to build a complete GUI trigger, reusable definitions, or both in one call. Set `groupHistory: true` to remove or restore a new library with one Ctrl+Z or Ctrl+Y. Use `live.trigger.patch` for batches of edits to the existing graph and individual tools for targeted changes. On Editor 5.0.17.98745, one Ctrl+Z and one Ctrl+Y verified a function return, condition order, a preset and a numeric argument in one patch inside a trigger library. A separate library patch verified the same shortcuts for creating `Text Message` and binding a new localized key. Original Save persisted both tests in their open maps. [Live Trigger creation](docs/EDITOR_LIVE.md#create-a-gui-system-in-one-call) · [Live Trigger patches](docs/LIVE_TRIGGER_PATCH.md) · [Verified coverage and remaining work](docs/LIVE_TRIGGER_COMPLETION.md)
 - **Live cutscenes.** Create or activate a map scene and rename or remove timeline nodes. Add cameras, lights, folders, text nodes and sound groups, plus models and sound clips from the native palettes. Turn a model by 45 degrees in either direction. Original Ctrl+Z, Ctrl+Y and Save were verified for the node and model additions. [Live Cutscenes](docs/EDITOR_LIVE.md#preview-a-cutscene-in-the-open-document)
 - **Same-file refresh.** Prepare broader component changes and reload the same archive in the same Editor window. Reloading resets native Undo. [Component support and refresh procedure](docs/COMPONENT_EDITOR_PARITY.md)
+
+For mission startup, inspect the existing `Map Initialization` references and
+order the startup triggers with `live.trigger.patch`. Use the stock worker
+gathering command with `ifMissing: true` so repeating setup reuses the same
+order. [Startup and worker orders](docs/EDITOR_LIVE.md#start-a-mission-from-one-gui-trigger)
 
 ### Live Data
 
@@ -92,6 +103,17 @@ Use the `editor-live` profile for the open map. Supported tools operate through 
 Review the plan and diff, then save the complete group of related changes. Supported workflows check source revisions and dependencies, preserve unrelated XML, and provide backups or recovery records. Four-height cliff junctions remain outside the authoring profile. Native water body and wave payloads are preserved as opaque data. Review visuals in the Editor and test navigation, combat and triggers in SC2. [Authoring protocol](docs/AUTHORING_PROTOCOL.md) · [Transactions](docs/ARCHITECTURE.md#transactions) · [Verification matrix](docs/VERIFICATION.md)
 
 SC2EditorMCP can use the optional native Editor integration for compilation, diagnostics and captures. [SC2EditorToolkit](https://github.com/VoVanRusLvSC2/SC2EditorToolkit)
+
+## Documentation
+
+| What you want to do | Where to start |
+| --- | --- |
+| Connect an MCP client on Windows | [Installation and profiles](windows/README-WINDOWS.md) |
+| Edit the open map and save or undo changes | [Live Editor](docs/EDITOR_LIVE.md#first-edit-in-the-open-editor) |
+| Create gameplay and mission logic | [Data](docs/DATA_MCP.md) · [Triggers](docs/TRIGGER_MCP.md) · [Live trigger patches](docs/LIVE_TRIGGER_PATCH.md) |
+| Build worlds and place units or scenery | [World generation](docs/WORLD_GENERATION.md) · [Terrain](docs/TERRAIN_MCP.md) · [Placement](docs/BROWSE_PLACEMENT_MCP.md) |
+| Work on presentation | [Cutscenes](docs/CUTSCENE_MCP.md) · [UI layouts](docs/UI_APPLY_TRANSACTION.md) · [Localized Text](docs/TEXT_MCP.md) |
+| Understand the implementation and verified scope | [Architecture](docs/ARCHITECTURE.md) · [Repository layout](docs/REPOSITORY_STRUCTURE.md) · [Verification](docs/VERIFICATION.md) |
 
 ## Development
 

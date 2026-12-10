@@ -1,3 +1,6 @@
+// Compare structural snapshots around a trigger edit. Match by ownership, ancestry and order
+// because native tree handles can change after a commit.
+
 import * as z from "zod/v4";
 import { changedLibraryCaption, projectLibraryCaptions, triggerAncestors, triggerItemAtPath, triggerSectionLabel, verifyTriggerInsertion, type TriggerTreeItem } from "./triggerPaths.js";
 import { commands, section, type Step, type Args } from "./triggerPatchPlan.js";

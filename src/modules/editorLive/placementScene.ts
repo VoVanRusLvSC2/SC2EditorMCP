@@ -1,3 +1,6 @@
+// Assemble paged native scene rows using a single fingerprint. Reordering or changing scene
+// rows invalidates the snapshot and its object keys.
+
 import * as z from "zod/v4";
 
 export const placementObjectSchema = z.object({

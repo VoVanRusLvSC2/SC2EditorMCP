@@ -1,3 +1,6 @@
+// Choose a native transfer directory that the current editor process can see. The editor and
+// MCP must refer to the same staged files.
+
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";

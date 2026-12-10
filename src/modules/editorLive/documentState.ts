@@ -1,3 +1,6 @@
+// Combine signals from the related Editor modules into the current document state. Pending
+// inline input, XML commits and Save state have separate meanings.
+
 import * as z from "zod/v4";
 import { documentDirty, type EditorWindow } from "./desktop.js";
 import type { MemoryDesktop } from "./memoryDesktop.js";

@@ -1,3 +1,6 @@
+// Build the standard periodic income trigger as a typed GUI plan and hand it to the native
+// library creation workflow.
+
 import * as z from "zod/v4";
 import { triggerPrepareSchema, triggerTargetSchema, type LiveTriggers } from "./triggers.js";
 import { triggerPlanSchema } from "../trigger/schemas.js";

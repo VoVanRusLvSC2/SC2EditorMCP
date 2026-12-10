@@ -1,3 +1,6 @@
+// Drive the editor's component dialogs. Each transfer keeps the owned dialog and its observed
+// state together so a timeout can be inspected without repeating the command.
+
 import { promises as fs } from "node:fs";
 import { transferDirectory } from "./transferDirectory.js";
 import path from "node:path";

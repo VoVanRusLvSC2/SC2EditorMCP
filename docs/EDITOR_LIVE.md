@@ -5,10 +5,50 @@ SC2 Editor document. Select `SC2_MCP_PROFILE=editor-live`. It exposes the existi
 `live.*` current-document tool names without the saved-checkpoint tools. The
 legacy `live` profile retains explicitly requested checkpoint collaboration.
 
-Complete current-document coverage is the requested target. The scope below is
-progress toward that target, not acceptance of a permanently limited live mode.
-See [live generation acceptance](LIVE_GENERATION_ACCEPTANCE.md) for the component
-matrix and end-to-end generation checks.
+The [direct mode table](#direct-mode-scope) lists supported operations and
+remaining boundaries. The [live generation acceptance report](LIVE_GENERATION_ACCEPTANCE.md)
+records the maps, editor builds and checks behind that coverage.
+
+## First edit in the open editor
+
+1. Connect the MCP client using `SC2_MCP_PROFILE=editor-live` and open the map
+   in StarCraft II Editor. Use `live.windows` to get its `windowId` and
+   `live.capabilities` to see the actions available on your setup.
+2. Pass the archive path and window ID to `live.document.status`. Check the
+   identified file, dirty state and any pending dialogs or input.
+3. Use the inspection command for the module you are editing. Keep its latest
+   fingerprint or snapshot ID for the edit. For example, read `live.trigger.details`
+   before selecting an action by index.
+4. Read back the changed item. Inspect the reported recovery state if the edit
+   returned `unknown`, `stopped` or `partial`. Repeating a submitted operation
+   can create a second object or overwrite a later edit.
+5. To persist changes, read `live.document.status` again and pass its `sha256`
+   to `live.document.save` as `expectedSha256`. Save includes manual edits.
+   Use [the history mode for your operation](#undo-and-redo-in-the-open-document)
+   when you need to reverse it.
+
+## Live response times
+
+The December 10, 2026 run compared the builds before and after the latency
+changes on the same convoy map in SC2 Editor 5.0.17.98745, with the modules
+already open. Times include the MCP call and the original editor response.
+Each value is the median of five calls after a warm-up.
+
+| Operation | Before | After |
+| --- | ---: | ---: |
+| Reuse an existing worker order | 4.72 s | 1.38 s |
+| Read regions | 1.97 s | 1.11 s |
+| Read trigger actions | 734 ms | 574 ms |
+| Read action parameters | 1.46 s | 1.26 s |
+| Inspect mission startup | 5.29 s | 4.96 s |
+
+The trigger path requests the needed tree directly. Reusing an existing worker
+order verifies the GUI row and its parameters before planning any mutation.
+Component commands read full document state under the process lease. Native
+editor state also affects timing. The same run measured 2.61 s for Text read
+through native locale export and 1.71 s for Terrain inspection.
+
+[Performance changes](https://github.com/VoVanRusLvSC2/SC2EditorMCP/commit/44b2cb1b86886717b17f624561a655008805ab21)
 
 ## Place a small group in the open document
 

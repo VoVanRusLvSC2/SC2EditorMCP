@@ -1,3 +1,6 @@
+// Retain verified archive revisions for same-file Undo and Redo. This history is separate from
+// the Editor's Edit menu history.
+
 import { promises as fs } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";

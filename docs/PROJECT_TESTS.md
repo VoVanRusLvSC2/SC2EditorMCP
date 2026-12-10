@@ -1,5 +1,10 @@
 # Reusable map tests through MCP
 
+For Live latency comparisons, keep the same map, Editor build and open modules.
+Warm each read once, then record the median and individual request-to-response
+times. Use a disposable map fixture for mutation and shortcut checks.
+[Recorded Live benchmark](EDITOR_LIVE.md#live-response-times)
+
 ## Local test storage
 
 Set `SC2_MCP_TEST_ROOT` or create a git-ignored `.sc2mcp-test-root` file at the

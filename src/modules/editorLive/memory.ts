@@ -1,3 +1,6 @@
+// Read and edit a bounded scalar field through the original Data control. Prepare, submit and
+// verify are separate so a lost response does not trigger a second write.
+
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { liveFileDigest } from "./identity.js";
 import { promises as fs } from "node:fs";

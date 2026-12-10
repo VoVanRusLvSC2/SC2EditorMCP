@@ -1,3 +1,6 @@
+// Connect the Data window's Ctrl+Z and Ctrl+Y to a verified group. The binding is scoped to
+// the window and expires when the tracked state changes.
+
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import * as z from "zod/v4";

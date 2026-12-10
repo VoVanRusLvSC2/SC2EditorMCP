@@ -1,3 +1,6 @@
+// Resolve the Windows bridge selected by the installation. An explicit override is useful when
+// comparing builds against the same editor.
+
 import path from "node:path";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";

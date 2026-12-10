@@ -1,3 +1,6 @@
+// Append a native trigger item and apply its numeric arguments within the same guarded
+// sequence.
+
 import * as z from "zod/v4";
 import { triggerTargetSchema } from "./triggers.js";
 import type { LiveTriggers } from "./triggers.js";

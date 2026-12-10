@@ -49,6 +49,12 @@ On 5.0.17.98745, Live Data can create an Ability, Effect and Actor as one group
 and route `Ctrl+Z` and `Ctrl+Y` to that group in the Data window. Native Save
 persists the changes in the open map. [Live Data setup and supported operations](../docs/EDITOR_LIVE.md)
 
+For the Live profile, use a workspace containing the map archive and set
+`SC2_MCP_PROFILE` to `editor-live` in the client configuration. After opening
+the map, get its window ID from `live.windows` and check its saved archive and
+pending editor state with `live.document.status`.
+[First live edit, Save and Undo](../docs/EDITOR_LIVE.md#first-edit-in-the-open-editor)
+
 Guides: `docs\AUTHORING_PROTOCOL.md`, `docs\TERRAIN.md`, `docs\CASC.md`,
 `docs\SETTINGS.md`, and `docs\DOCUMENT_CREATION.md`. Consult capability reports
 for exact supported subsets. Native terrain editing and previews are available;

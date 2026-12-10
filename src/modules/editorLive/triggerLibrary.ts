@@ -1,3 +1,6 @@
+// Prepare and verify the XML and strings used for original Trigger Library import and export.
+// References are kept with the library that owns them.
+
 import { createHash } from "node:crypto";
 import { decodeXmlValue, scanXml } from "../../core/xmlScanner.js";
 import type { XmlNode } from "../../core/types.js";

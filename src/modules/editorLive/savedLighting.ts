@@ -1,3 +1,6 @@
+// Read the saved lighting component for native round-trip checks. Use the exact preset when
+// comparing its serialized color.
+
 import { readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { scanXml } from "../../core/xmlScanner.js";
 

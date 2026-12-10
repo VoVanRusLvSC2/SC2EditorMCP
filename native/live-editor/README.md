@@ -1,5 +1,11 @@
 # Visible Editor adapters
 
+TypeScript requests the specific native trigger tree through paged inspection.
+Pages carry the real control ID and a fingerprint of the complete tree, even
+when the response contains only a subset of its rows. The caller verifies the
+fingerprint across pages before binding a row or parameter.
+[Live response times](../../docs/EDITOR_LIVE.md#live-response-times)
+
 These are original project-owned optional adapters. They do not contain private
 SC2GameToolkit/SC2EditorToolkit sources or replace the hidden acceptance bridge.
 

@@ -1,3 +1,6 @@
+// Validate local archives and hash a stable file handle. Rechecking the path catches a file
+// replaced during the hash.
+
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { createHash } from "node:crypto";

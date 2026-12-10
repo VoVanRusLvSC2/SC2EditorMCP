@@ -1,3 +1,6 @@
+// Wire Live providers to a shared availability check. The active patch or placement
+// job can use its own providers through its async context while competing calls stop.
+
 import type { Workspace } from "../../core/workspace.js";
 import { LiveMemory } from "./memory.js";
 import { LiveDocument } from "./document.js";
@@ -45,6 +48,7 @@ export class EditorLiveWorkspace {
     blocked: () => boolean = () => false,
     readonly desktop: LiveDesktop = new WindowsLiveDesktop(),
   ) {
+    // Let an active job call its providers without opening access to unrelated MCP requests.
     const jobContext = new AsyncLocalStorage<boolean>();
     const patchContext = new AsyncLocalStorage<boolean>();
     const providersBusy = () =>

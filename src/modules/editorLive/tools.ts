@@ -1,3 +1,6 @@
+// Register Live schemas and dispatch to the current workspace providers. Keep tool
+// descriptions aligned with the checks enforced by the provider.
+
 import type { McpServer } from "@modelcontextprotocol/server";
 import { CallToolResultSchema } from "@modelcontextprotocol/core";
 import * as z from "zod/v4";

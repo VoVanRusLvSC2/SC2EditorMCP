@@ -1,5 +1,10 @@
 # Text MCP
 
+For strings in the open Editor, `live.text.locale` identifies the active locale.
+`live.text.read` exports a selected locale from the current document so it can
+include unsaved text. Direct entry and font style commands have separate native
+readbacks. [Live Text and font styles](EDITOR_LIVE.md#current-localized-text-application)
+
 Version: `1.1.0-alpha.5`. Editor evidence is pinned to SC2Editor `5.0.16.97563`, SHA-256 `9cab25db2b7dcfaaad207978b4eac07ec694f1f7cdbee4257d0db0845e14a164`.
 
 `text.*` is a top-level module in the same MCP server. It owns shared SC2 Font Styles, style constants/font groups, localized string tables, font discovery/import and SC2 rich-text markup. UI and Cutscene remain separate consumers.

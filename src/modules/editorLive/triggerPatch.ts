@@ -1,3 +1,6 @@
+// Execute an ordered set of guarded edits against the open GUI graph. Journal the next native
+// submission before dispatch and reconcile it from readback.
+
 import * as z from "zod/v4";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -168,12 +171,14 @@ export class LiveTriggerPatches {
       if (!worker) await this.patchHistory.stop();
       const target = this.target(a);
       if (worker) {
+        // A verified match has no patch to run. Check the journal even on this fast path.
         const found = await this.triggers.findWorkerOrder(target, worker, async window => {
           if (await journal.read(window, target.archive))
             throw Error("LIVE_TRIGGER_PATCH_PENDING_RECOVERY_REQUIRED");
         });
         if (found) return this.currentWorkerOrder(worker, found);
       }
+      // When the order is absent, applyPlan checks again under the mutation lease.
       const before = await this.triggers.snapshot({ ...target, paths: plan.paths }, false, editedRowStatePaths(plan.steps));
       return this.applyPlan(a, plan, before, { worker });
     });

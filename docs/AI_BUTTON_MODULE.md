@@ -51,6 +51,11 @@ powershell -NoProfile -File .\SC2EditorToolkit.ps1 -ValidateOnly
 provider. Hashes detect mismatched/corrupt module files; the manifest is not a
 cryptographic signature or a replacement for trusting the package source.
 
+Once attached, use `live.windows` and `live.capabilities` in the configured
+MCP session to check that it can see the open map and expose the tools for your
+editor build. For an edit, carry the archive path and window ID for that document.
+[First live edit and Save](EDITOR_LIVE.md#first-edit-in-the-open-editor)
+
 ## Build and package
 
 ```powershell

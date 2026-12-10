@@ -1,3 +1,6 @@
+// Parse the native localized-text export. Keep the table and key together because GameStrings,
+// object strings and hotkeys share the transfer format.
+
 import { liveDigest } from "./identity.js";
 
 export const nativeLocaleLimit = 1024 * 1024;

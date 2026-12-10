@@ -1,3 +1,6 @@
+// Record the expected locale and text state before submission. A later export can then verify
+// the same edit without resending it.
+
 import * as z from "zod/v4";
 import { PendingComponent } from "./pendingComponent.js";
 

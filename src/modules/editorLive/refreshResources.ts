@@ -1,3 +1,6 @@
+// Prepare resource files in a refresh project while checking the requested destinations and
+// source identity.
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import * as z from "zod/v4";

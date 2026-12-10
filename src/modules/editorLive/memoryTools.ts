@@ -1,3 +1,6 @@
+// Expose the scalar Data workflow through MCP with separate inspect, apply and recovery entry
+// points.
+
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { memoryReadSchema, memoryValueSchema, type LiveMemory } from "./memory.js";

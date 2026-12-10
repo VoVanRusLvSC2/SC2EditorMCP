@@ -1,3 +1,6 @@
+// Resolve literal choices by the exact labels offered by the original picker. Game Links
+// include a domain so an identical label in another catalog stays distinct.
+
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import type { MemoryDesktop } from "./memoryDesktop.js";

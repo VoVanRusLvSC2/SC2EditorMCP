@@ -1,3 +1,6 @@
+// Resolve the exact document's module before reading or editing it. Opening a related module
+// is asynchronous and requires a fresh window check.
+
 import { currentDocumentMatches } from "./documentIdentity.js";
 import type { EditorWindow } from "./desktop.js";
 import { NativeMemoryTimeout, type MemoryDesktop } from "./memoryDesktop.js";

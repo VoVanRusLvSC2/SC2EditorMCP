@@ -1,3 +1,6 @@
+// Compare the structure of native layout XML across editor serialization. This lets readback
+// tolerate formatting changes while retaining frame and property checks.
+
 import { decodeXmlValue, scanXml } from "../../core/xmlScanner.js";
 import { liveDigest } from "./identity.js";
 export const layoutXmlLimit = 1024 * 1024;

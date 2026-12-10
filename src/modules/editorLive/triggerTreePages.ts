@@ -1,3 +1,6 @@
+// Read or search a single native tree at a time. Every page must carry the same fingerprint
+// and control identity before rows can be combined.
+
 import * as z from "zod/v4";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";

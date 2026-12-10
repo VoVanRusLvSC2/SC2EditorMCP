@@ -1,5 +1,9 @@
 # SC2 UI Workbench
 
+The browser workbench edits a workspace's map components. Use the
+`editor-live` MCP profile for a layout already open in StarCraft II Editor.
+[Use the native UI editor](EDITOR_LIVE.md#current-ui-layout-application)
+
 ## Purpose
 
 The workbench is the first visual client for SC2 UI MCP. It is not a separate raw XML editor and it is not an HTML imitation of the SC2 renderer. It exposes the same semantic operations used by MCP:

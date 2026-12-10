@@ -1,3 +1,6 @@
+// Validate every requested parameter edit before applying the first one. Carry updated
+// fingerprints forward as each edit changes the open tree.
+
 import * as z from "zod/v4";
 import {
   triggerParametersSchema,

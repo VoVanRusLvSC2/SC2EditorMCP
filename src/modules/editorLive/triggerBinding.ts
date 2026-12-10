@@ -1,3 +1,6 @@
+// Bind one parameter through the original Value, Variable, Function or Preset picker. Verify
+// the selected binding in the native parameter tree.
+
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import { NativeMemoryTimeout, type MemoryDesktop } from "./memoryDesktop.js";

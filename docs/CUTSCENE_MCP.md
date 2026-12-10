@@ -1,5 +1,10 @@
 # Cutscene MCP guide
 
+In an open map, `live.cutscene.preview` reads the original scene and timeline.
+Use the scene name and timeline fingerprint from that read when editing nodes.
+Preview and timeline controls are documented with their native readback and
+Save boundaries. [Live Cutscenes](EDITOR_LIVE.md#preview-a-cutscene-in-the-open-document)
+
 ## Preview and frame capture
 
 `cutscene.preview` produces a local interactive WebGL2 player. `cutscene.render` builds the same player and returns a PNG frame plus renderer diagnostics through MCP:

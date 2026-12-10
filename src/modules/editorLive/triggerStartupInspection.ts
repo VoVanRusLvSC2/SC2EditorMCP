@@ -1,3 +1,6 @@
+// Interpret native Map Initialization and Run Trigger captions. Report ambiguous references
+// and distinguish row enablement from conditions evaluated in game.
+
 import type { Graph } from "./triggerPatchGraph.js";
 import { conditionalBranches, type TriggerTreeItem } from "./triggerPaths.js";
 import { qualifiedTriggerPaths } from "./triggerTreePages.js";

@@ -1,3 +1,6 @@
+// Prepare resource changes, run the original Import dialog and verify the saved entries by
+// path and bytes. The prepare receipt binds the request to the current document.
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";

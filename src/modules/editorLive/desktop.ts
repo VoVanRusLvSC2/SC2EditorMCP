@@ -1,3 +1,6 @@
+// List Editor windows and send a file-open handoff. This transport also serves connectivity
+// checks that need no access to the document's native controls.
+
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";

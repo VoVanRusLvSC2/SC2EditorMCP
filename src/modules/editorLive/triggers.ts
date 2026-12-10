@@ -1,3 +1,6 @@
+// Operate on the original Trigger Editor tree and dialogs. Read the current owner and selected
+// pane before applying a guarded native change.
+
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { liveFileDigest } from "./identity.js";
 import { promises as fs } from "node:fs";
@@ -802,6 +805,7 @@ export class LiveTriggers {
     return tree;
   }
   private async moduleTree(w: EditorWindow, id: number, additionalIds: readonly number[] = []) {
+    // Ordinary triggers have a known control. Declaration views can expose a different pane.
     if (!additionalIds.length && this.desktop.triggerTree) {
       try {
         return await this.desktop.triggerTree(w, id);
@@ -1066,6 +1070,8 @@ export class LiveTriggers {
     args: z.infer<typeof triggerParametersSchema>,
     selection?: Awaited<ReturnType<LiveTriggers["selectTrigger"]>>,
   ) {
+    // A caller may already hold this selection under the editor lease. The native
+    // selection command still checks its fingerprint before changing the caret.
     const selected = selection ?? await this.selectTrigger(
       w,
       args.path,

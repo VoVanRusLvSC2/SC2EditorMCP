@@ -12,6 +12,7 @@ The composition root is `src/app/project.ts` and server registration is in
 | `src/app/` | Module assembly, server, profiles, capability/coverage checks |
 | `src/core/` | XML source spans, Workspace, text/binary drafts, group entry, stale guards and recovery journal |
 | `src/modules/` | Map and mod authoring modules for world generation, terrain, placement, Data, triggers, Galaxy, cutscenes, UI, and text |
+| `src/modules/editorLive/` | Open-document MCP tools, native control coordination, guarded Save, and Live history |
 | `src/mcp/` | MCP server construction and UI tool registration. Other tool groups register through `src/app/server.ts` and their modules |
 | `src/gui/` | HTTP API and browser-based workbench |
 | `src/schema/`, `schema/` | Runtime Registry and UI Schemes |
@@ -27,6 +28,14 @@ The composition root is `src/app/project.ts` and server registration is in
 | `AGENTS.md`, `.agents/skills/` | Portable English project rules and scoped authoring workflows |
 
 Most `generated/` files are `data-xsd-index`: manifest and small XSD shards that actually read `DataXsdRegistry`. These are the necessary runtime data. Galaxy, Trigger, AI, Cutscene, Text and Data registries are also used by code/generated build. The name itself does not mean garbage.
+
+## Live Editor
+
+Start at [workspace.ts](../src/modules/editorLive/workspace.ts) for provider
+assembly and [tools.ts](../src/modules/editorLive/tools.ts) for public requests.
+The [native adapter](../native/live-editor/README.md) implements the original
+Editor operations. Read [the current scope](EDITOR_LIVE.md#direct-mode-scope)
+before choosing between a direct edit and an explicit same-file refresh.
 
 ## CASC
 

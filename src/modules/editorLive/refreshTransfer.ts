@@ -1,3 +1,6 @@
+// Submit the native close and reopen steps for same-file refresh. Recovery inspects which step
+// completed before permitting another handoff.
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import * as z from "zod/v4";

@@ -1,3 +1,6 @@
+// Stage and verify the bytes used by native Import. The original source path and its intended
+// internal archive path are distinct.
+
 import { promises as fs } from "node:fs";
 import { transferDirectory } from "./transferDirectory.js";
 import path from "node:path";

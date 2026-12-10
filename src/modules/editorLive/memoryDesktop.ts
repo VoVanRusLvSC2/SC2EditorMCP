@@ -1,3 +1,6 @@
+// Send one native request at a time over the Windows bridge. A lost or ambiguous response
+// makes the transport stop accepting new requests.
+
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { WindowsLiveDesktop, editorWindowSchema, type EditorWindow } from "./desktop.js";
 import * as z from "zod/v4";

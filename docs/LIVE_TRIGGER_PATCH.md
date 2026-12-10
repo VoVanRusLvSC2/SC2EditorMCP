@@ -13,6 +13,12 @@ for another component of the same document. Schema arguments are checked for
 every command before the first mutation. Native target/source compatibility is
 then checked against the evolving current document before each step.
 
+Use `startupTriggers` for a single Map Initialization dispatcher and ordered
+Run Trigger calls. A script can append a worker order with
+`gather_workers path=ECONOMY/StartMining player=1`. For repeatable worker setup
+call `live.trigger.gather_workers` separately with `ifMissing: true`.
+[Startup inspection and examples](EDITOR_LIVE.md#start-a-mission-from-one-gui-trigger)
+
 ```text
 live trigger.patch archive=Current.SC2Map windowId=123 path="MAIN/Start" saveOnComplete=true <<EDITS
 bind itemIndex=1 parameterPath=2 parameterIndex=1 source=value value=9

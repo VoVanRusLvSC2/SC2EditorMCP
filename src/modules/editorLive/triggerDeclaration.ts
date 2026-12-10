@@ -1,3 +1,6 @@
+// Address native declaration panes by the selected definition and member type. Verify
+// properties through the pane that owns the edited field.
+
 import { createHash } from "node:crypto";
 import * as z from "zod/v4";
 import type { EditorWindow } from "./desktop.js";

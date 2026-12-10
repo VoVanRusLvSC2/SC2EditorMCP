@@ -1,5 +1,10 @@
 # MCP GUI Triggers and the AST Model
 
+For an open map, use the native GUI tools in the `editor-live` profile. A
+patch edits the selected trigger or function in place. Start with
+`live.trigger.details` for its current action indexes and fingerprint.
+[Native trigger patches](LIVE_TRIGGER_PATCH.md) · [Mission startup](EDITOR_LIVE.md#start-a-mission-from-one-gui-trigger)
+
 ## Complete hero selection
 
 `trigger.recipe_hero_select` plans native editable elements in

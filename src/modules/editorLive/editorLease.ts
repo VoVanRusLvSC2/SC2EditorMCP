@@ -1,3 +1,6 @@
+// Serialize native operations by process ID and start time. A logical edit may lend its lease
+// to one existing provider at a time.
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";

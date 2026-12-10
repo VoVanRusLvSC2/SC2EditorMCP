@@ -1,3 +1,6 @@
+// Edit one native numeric literal and compare its readback at the editor's supported
+// precision.
+
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import type { MemoryDesktop } from "./memoryDesktop.js";

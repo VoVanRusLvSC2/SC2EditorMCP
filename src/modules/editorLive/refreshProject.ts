@@ -1,3 +1,6 @@
+// Scope and attest a refresh project to the component revision the compiler actually read. The
+// attestation ties the produced script to those exact inputs.
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";

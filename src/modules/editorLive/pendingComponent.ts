@@ -1,3 +1,6 @@
+// Persist the identity and state of an unfinished component operation. Recovery uses the
+// record to observe the original request after a server restart.
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";

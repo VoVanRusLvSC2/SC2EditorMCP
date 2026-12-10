@@ -1,5 +1,10 @@
 # Terrain MCP
 
+For an open map, start with `live.terrain.select_layer` and `live.terrain.inspect`.
+The Live brush commands work against the original viewport or exact world
+coordinates. Supported groups accept up to sixteen points.
+[Native Terrain brushes](EDITOR_LIVE.md#sample-original-terrain-in-the-open-document)
+
 Rendering metadata such as sampled `protected` or `nativeMeshHole` is not a
 building-placement verdict. A measured high plateau point with those flags was
 accepted by the native SupplyDepot predicate. Use an explicit native placement

@@ -1,3 +1,6 @@
+// Control the original Cutscenes preview and timeline. Preview actions check the scene and
+// clock, while timeline edits also check its fingerprint.
+
 import * as z from "zod/v4";
 import { randomUUID } from "node:crypto";
 import { documentTargetSchema, currentDocumentMatches, cutsceneMapCaption, mapCaptionKey } from "./documentIdentity.js";

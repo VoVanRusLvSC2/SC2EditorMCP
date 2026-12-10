@@ -1,3 +1,6 @@
+// Validate and expand patch commands before editing. Internal aliases refer to the exact
+// inserted row even when other actions have the same caption.
+
 import { triggerChildPath, type RowFlagScope } from "./triggerPaths.js";
 import * as z from "zod/v4";
 import { compileAuthorScript } from "../../app/authoringScript.js";

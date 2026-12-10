@@ -1,5 +1,10 @@
 # Data Editor MCP
 
+For edits in the original Data Editor, use `live.data.list` or `live.data.read`
+to resolve the open XML dataspace. `live.data.author_group` can apply linked
+changes across supported dataspaces. `live.capabilities` reports which catalogs
+support first entries on your editor build. [Live Data](EDITOR_LIVE.md#grouped-data-catalogs-in-the-open-editor)
+
 `data.*` edits the native StarCraft II Data Editor catalogs: unit, actor, ability, effect, weapon, and other catalog definitions stored in `<Catalog>` files below `GameData`.
 
 Presentation includes the unit's main `CActorUnit` animation handling, in addition

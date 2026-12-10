@@ -1,3 +1,6 @@
+// Prepare a bounded group of placement coordinates and preflight the palette and scene
+// capacity. Each successful object is verified before advancing.
+
 import * as z from "zod/v4";
 import { documentTargetSchema } from "./document.js";
 import { placementNameSchema, type LivePlacement } from "./placement.js";

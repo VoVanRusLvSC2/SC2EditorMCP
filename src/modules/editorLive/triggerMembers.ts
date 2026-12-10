@@ -1,3 +1,6 @@
+// Edit members of the selected definition. Snapshot the owning pane so duplicate names
+// elsewhere in the map cannot select the wrong row.
+
 import * as z from "zod/v4";
 import { randomUUID } from "node:crypto";
 import path from "node:path";

@@ -7,6 +7,11 @@ The [upstream capability matrix](https://github.com/erivgout/sc2-map-editor-mcp/
 and registered tools were checked against the starting SC2EditorMCP revision
 `5cd9e83`.
 
+For operations supported directly in the open document, start with the
+[current-document support table](EDITOR_LIVE.md#direct-mode-scope). Choose
+same-file refresh explicitly when a broader component plan requires a reload.
+Use that revision's history for Undo or Redo after refresh.
+
 | Area | Starting coverage | Added in this revision |
 | --- | --- | --- |
 | Component manifest | Foundation generation and automatic registration by individual writers | `document.components.inspect/apply` resolves payloads and adds, edits type/path/locale or removes a declaration by exact revision. Removal keeps the files. |

@@ -6,6 +6,12 @@ archive. A checkpoint, external graph replacement or automatic reopen is not a
 substitute. This checklist tracks the complete request; a passing subset does not
 complete the goal.
 
+The current native workflows also include a single Map Initialization
+dispatcher, inspection of nested Run Trigger calls, and worker gathering by
+player and named region. The worker command has a repeatable mode that verifies
+the existing action and leaves grouped history active.
+[Use these tools on an open map](EDITOR_LIVE.md#start-a-mission-from-one-gui-trigger)
+
 1. **Declarations and functions:** create and edit global/local variables,
    types, arrays, initial values, function parameters and return values. Preserve
    reference identity when renaming; detect uses before destructive changes.

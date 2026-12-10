@@ -1,3 +1,6 @@
+// Decide whether an explicit refresh can start from the current revision. A dirty document
+// needs an authorized and confirmed native Save first.
+
 import * as z from "zod/v4";
 import { documentTargetSchema, type LiveDocument } from "./document.js";
 import type { LiveRefresh } from "./refresh.js";

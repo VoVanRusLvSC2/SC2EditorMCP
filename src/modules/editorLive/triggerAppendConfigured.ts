@@ -1,3 +1,6 @@
+// Append a GUI definition and configure it with guarded native parameter edits. Preserve the
+// insertion receipt if configuration stops partway.
+
 import * as z from "zod/v4";
 import {
   triggerTargetSchema,

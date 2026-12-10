@@ -1,3 +1,6 @@
+// Track the native Edit entries that belong to one logical trigger patch. Stop intercepting
+// shortcuts when readback no longer matches the tracked cursor.
+
 import type { RowFlagScope } from "./triggerPaths.js";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";

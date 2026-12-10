@@ -1,5 +1,10 @@
 # Browse / Placement MCP
 
+To edit placements in an open map, select the layer with `live.placement.prepare`
+and inspect the current scene with `live.placement.inspect`. Refresh the
+snapshot after a move, creation or deletion before reusing a row key.
+[Live placement and region workflows](EDITOR_LIVE.md#place-a-small-group-in-the-open-document)
+
 ## Architecture
 
 Unit add/batch/move plans automatically check their affected pivots against a

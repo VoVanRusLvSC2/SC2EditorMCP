@@ -1,3 +1,6 @@
+// Read and edit the map-local XML held by the Data Editor. Archive bytes are used for saved
+// verification, while the open buffer supplies the current values.
+
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { liveFileDigest } from "./identity.js";
 import { promises as fs } from "node:fs";

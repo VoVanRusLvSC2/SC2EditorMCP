@@ -1,3 +1,6 @@
+// Apply qualified terrain operations in the current viewport or at exact world coordinates.
+// Native readback and history determine which changes count as applied.
+
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import type { EditorWindow } from "./desktop.js";

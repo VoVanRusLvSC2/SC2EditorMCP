@@ -5,6 +5,12 @@ document, followed by a second generation request against that document.
 Run the same scenarios once with same-file refresh and once with direct
 application. Record the exact Editor and game build for each observed result.
 
+For the commands available in a running editor, see the
+[current-document support table](EDITOR_LIVE.md#direct-mode-scope).
+[Live response times](EDITOR_LIVE.md#live-response-times) record MCP and editor
+latency on one fixture. Generation acceptance below tracks map contents,
+saved revisions and gameplay separately.
+
 | Component | Prepared same-file refresh | Direct current document | Acceptance still required |
 | --- | --- | --- | --- |
 | Height and textures | Terrain plans and named ownership. A local raised surface was observed in the Editor and crossed by one Marine. | `live.terrain.raise_at` passed direct native Save, Undo and reply-loss recovery in one 98745 frame. `live.terrain.paint_at` passed native Save, Undo, Redo and viewport readback. | Qualify additional materials, maps and full repeat generation through a direct workflow. |

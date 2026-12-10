@@ -1,5 +1,10 @@
 # `ui.apply` transaction API
 
+For a layout in the open UI Editor, use `live.ui.read` to capture its current
+XML buffer and snapshot ID. `live.ui.author` applies supported buffer edits.
+Use native Save to persist and verify the corresponding archive entry.
+[Live UI layouts](EDITOR_LIVE.md#current-ui-layout-application)
+
 ## Purpose
 
 Codex should not spend one MCP round trip per XML property. `ui.apply` sends one ordered semantic plan, executes it on a private `LayoutDocument`, validates the final candidate, and returns the minimal diff in the same response.

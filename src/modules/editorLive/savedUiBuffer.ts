@@ -1,3 +1,6 @@
+// Check that native Save persisted the verified UI layout buffer into the expected archive
+// entry.
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";

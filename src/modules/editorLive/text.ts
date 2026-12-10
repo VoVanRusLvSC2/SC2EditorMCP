@@ -1,3 +1,6 @@
+// Work with the open Text Editor and its active locale. Direct entries and font styles use
+// native controls, and locale exports verify the current table contents.
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";

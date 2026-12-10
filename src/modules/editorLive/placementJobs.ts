@@ -1,3 +1,6 @@
+// Track a placement series within this MCP process. Cancellation takes effect between native
+// submissions, and an optional Save runs after the series finishes.
+
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import { createPlacementGroup, placementJobSchema } from "./placementGroup.js";

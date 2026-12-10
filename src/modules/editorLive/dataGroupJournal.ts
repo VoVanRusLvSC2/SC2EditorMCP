@@ -1,3 +1,6 @@
+// Track grouped Data changes by physical dataspace. A record's catalog type alone does not
+// identify which file the editor will save.
+
 import * as z from "zod/v4";
 import { randomUUID } from "node:crypto";
 import { PendingComponent } from "./pendingComponent.js";

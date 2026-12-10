@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Inspect and organize mission startup with one Map Initialization dispatcher,
+  ordered Run Trigger calls and visibility into conditional branches.
+- Add the native worker gathering action by player and region. Repeatable setup
+  verifies an existing order and keeps grouped Undo and Redo available.
+- Read only the requested trigger pane and avoid redundant document-state
+  reads. On the benchmark map, the median repeat worker-order check fell from
+  4.72 seconds to 1.38 seconds.
+- Restore the lint, formatting and architecture gates for GitHub Actions.
+
+[Current-document workflow and benchmark](docs/EDITOR_LIVE.md)
+
 ## 2026-10-30 — Guarded authoring performance, alpha.21
 
 - Coalesce compatible Text, Settings, Terrain and Placement commands alongside

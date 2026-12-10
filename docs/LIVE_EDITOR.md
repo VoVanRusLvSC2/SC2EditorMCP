@@ -18,8 +18,10 @@ archive. The pinned hidden-test Toolkit is not repurposed for this mode.
 
 The default is the currently open document, without a new map copy. Checkpoint
 authoring below is an explicitly selected alternative, never an automatic fallback.
-The [current-document provider](EDITOR_LIVE.md) covers native placement, bounded
-Terrain brushes, and supported edits to existing GUI branches and bindings.
+The [current-document provider](EDITOR_LIVE.md#first-edit-in-the-open-editor)
+covers native placement, bounded Terrain brushes, GUI triggers, map-local Data
+XML, Text, layout buffers, asset imports and Cutscenes operations. Use the
+`editor-live` profile and discover the available subset with `live.capabilities`.
 For wider component changes, use [same-file refresh](COMPONENT_EDITOR_PARITY.md).
 
 `live.document.status archive=... windowId=...` reads the exact Terrain window

@@ -1,3 +1,6 @@
+// Resolve catalog IDs against the current native Data source. Restore the editor view after
+// the lookup and retain the original error if both steps fail.
+
 import * as z from "zod/v4";
 import { randomUUID } from "node:crypto";
 import { DATA_CATALOG_DOMAINS } from "../data/domains.js";

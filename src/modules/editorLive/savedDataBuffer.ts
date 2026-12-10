@@ -1,3 +1,6 @@
+// Reconcile open Data XML with the archive after native Save. A clean title alone cannot prove
+// that the typed XML reached disk.
+
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";

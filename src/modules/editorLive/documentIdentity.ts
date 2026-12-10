@@ -1,3 +1,6 @@
+// Identify an open archive by its full caption or native ownership proof. Short captions only
+// identify a candidate since different maps can share a filename.
+
 import path from "node:path";
 import * as z from "zod/v4";
 import { documentMatches, type EditorWindow } from "./desktop.js";

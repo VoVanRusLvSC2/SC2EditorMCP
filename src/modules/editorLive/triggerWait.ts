@@ -1,3 +1,6 @@
+// Configure the original Wait and Periodic Event values. Verify both the parameter and
+// resulting item label after the editor commits it.
+
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
 import { editLiteralNumber } from "./triggerNumber.js";

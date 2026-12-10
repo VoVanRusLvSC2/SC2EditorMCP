@@ -1,6 +1,6 @@
 # Architecture
 
-Updated 2026-10-28. This is a modular monolith with MCP and localhost GUI adapters,
+Updated 2026-12-10. This is a modular monolith with MCP and localhost GUI adapters,
 shared authoring state and optional retained external Toolkits. Older alpha audits
 are historical; current code and scoped verification describe current behavior.
 
@@ -84,6 +84,18 @@ scripts/modkit; migration of that packaging boundary is deferred. Private Toolki
 sources and instrumented copies stay outside distributed map content.
 
 ## Transactions
+
+For `editor-live`, [EditorLiveWorkspace](../src/modules/editorLive/workspace.ts)
+owns the providers for an open document. Before a native operation, they bind
+the requested archive to an editor process and window. The process lease
+serializes native operations across MCP clients. Readback uses the current
+module's fingerprint or native ownership proof. An uncertain mutation keeps
+its recovery record so a later call can inspect the original submission.
+
+Live Save and history have distinct scopes. The original Edit menu applies to
+the current document and module. Grouped shortcuts coordinate a verified set of
+native history entries. A confirmed same-file refresh has separate archive
+revision history. [Live history and Save](EDITOR_LIVE.md#undo-and-redo-in-the-open-document)
 
 Text/binary candidates share Workspace coordination. Bytes, existence, dependency
 reads and group identity guard plans and staged saves. Partial coupled saves are

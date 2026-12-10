@@ -1,11 +1,19 @@
 # SC2EditorMCP: verified scope
 
 For the current public feature inventory, commands and links to scoped evidence,
-start with [README capabilities](../README.md#capabilities-and-confirmation),
-reviewed on 2026-11-20. The records below retain their original artifact, runtime
+start with [README capabilities](../README.md#capabilities-and-confirmation).
+The records below retain their original artifact, runtime
 and observation scopes. Tool availability, static validity, original compilation,
 rendering and gameplay are separate kinds of confirmation; this documentation
 review does not renew historical native runs on newer code or runtimes.
+
+- The December 10, 2026 Live optimization compared 13 operations on an open
+  convoy map in SC2 Editor 5.0.17.98745. Native checks covered creation of a
+  worker order, repeat setup, Ctrl+Z and Ctrl+Y. The local run passed 499
+  tests across Live, campaign and rail planning. GitHub Actions passed the
+  build, lint, formatting, architecture and offline tests for that revision.
+  [Benchmark and method](EDITOR_LIVE.md#live-response-times) ·
+  [CI run](https://github.com/VoVanRusLvSC2/SC2EditorMCP/actions/runs/48541835332)
 
 - The [current-document record](verification/live-current-document-2026-11-07.json)
   qualifies native same-file Save after an MCP Unit scalar change/restoration in the

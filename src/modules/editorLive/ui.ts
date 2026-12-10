@@ -1,3 +1,6 @@
+// Edit map-local layouts through the original UI editor. Verify the current XML buffer before
+// Save and check the archive separately after Save.
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { transferDirectory } from "./transferDirectory.js";

@@ -1,3 +1,6 @@
+// Operate on original Terrain placement controls. Row keys are valid only for the native scene
+// snapshot that produced them.
+
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";

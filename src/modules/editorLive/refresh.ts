@@ -1,3 +1,6 @@
+// Coordinate explicit same-file refresh sessions. Prepare offline against a pinned revision,
+// then use the native handoff and verify the reopened document.
+
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";

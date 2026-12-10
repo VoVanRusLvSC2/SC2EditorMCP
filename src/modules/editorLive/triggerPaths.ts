@@ -1,3 +1,6 @@
+// Translate one-based selectors into native tree rows. Structural comparisons retain parentage
+// and sibling order without relying on persistent handles.
+
 import * as z from "zod/v4";
 
 /** One-based child indexes, always relative to a fingerprinted native snapshot. */
