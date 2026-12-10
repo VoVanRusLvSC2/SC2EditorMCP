@@ -155,7 +155,7 @@ export function registerEditorLiveTools(
     "live.trigger.tree",
     {
       description:
-        "Read one page of the current Trigger Editor's GUI tree with parent/child relations and current UI snapshot handles. source=map reads local declarations (default). source=dependencies reads the Built-In and dependent library definitions. Use offset/limit and nextOffset for trees up to 8192 nodes; pass the first tree fingerprint as expectedFingerprint on later pages to reject changes. No changes or Save.",
+        "Browse the current Trigger Editor tree or search row names with query. source=map reads local declarations (default); source=dependencies reads Built-In and dependent libraries. Search is case-insensitive, exact names first, then substring matches. Hits include the qualified path for live.trigger.usage, or null if unaddressable. tree.count is the tree size; tree.total counts matches. Use nextOffset with the same query, source and expectedFingerprint from the first page. Up to 8192 nodes.",
       inputSchema: triggerTreeSchema,
       annotations: { readOnlyHint: true },
     },
@@ -174,7 +174,7 @@ export function registerEditorLiveTools(
     "live.trigger.usage",
     {
       description:
-        "Read the original Trigger Editor View Usage list for an exact path in the current document. Use source=dependencies for definitions such as Built-In/Game/Game Settings/Map Initialization. For a map-local member pass the owning path, member.view and member.name. Accepts expectedTreeHash from the same source of live.trigger.tree and member.expectedDetailHash from live.trigger.member_list. Returns the native State, table columns, total and nextOffset. Opening the usage window can release an armed patch shortcut.",
+        "Read the original Trigger Editor View Usage list by exact path or name query. A query resolves one exact name or one unique substring; inspect live.trigger.tree for ambiguous matches. Use source=dependencies for definitions such as Map Initialization. For a map-local member pass the owning path, member.view and member.name. Accepts expectedTreeHash from the same source of live.trigger.tree and member.expectedDetailHash from live.trigger.member_list. Returns the resolved path, native State, table columns, total and nextOffset. Opening the usage window can release an armed patch shortcut.",
       inputSchema: triggerUsageLookupSchema,
       annotations: { readOnlyHint: true },
     },

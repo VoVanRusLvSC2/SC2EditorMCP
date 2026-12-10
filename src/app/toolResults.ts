@@ -474,6 +474,11 @@ function compactGeneralResult(value: unknown) {
     };
   }
   for (const key of keys) if (v[key] !== undefined) out[key] = v[key];
+  if (v.kind === "trigger_usage" && Array.isArray(v.headers) && Array.isArray(v.rows)) {
+    out.source = v.source;
+    out.headers = v.headers.slice(0, 16);
+    out.rows = v.rows.slice(0, 16);
+  }
   if (v.kind === "tactical-scheme") {
     for (const key of [
       "preview",
@@ -611,11 +616,12 @@ function compactGeneralResult(value: unknown) {
       fields.filter((k) => source[k] !== undefined).map((k) => [k, source[k]]),
     );
     if (key === "tree" && Array.isArray(source.items)) {
+      if (v.source === "map" || v.source === "dependencies") out.source = v.source;
       (out[key] as Record<string, unknown>).items = source.items.slice(0, 128).map((row) => {
         if (!row || typeof row !== "object" || Array.isArray(row)) return {};
         const node = row as Record<string, unknown>;
         return Object.fromEntries(
-          ["handle", "parent", "depth", "text"]
+          ["handle", "parent", "depth", "text", "path"]
             .filter((k) => node[k] !== undefined)
             .map((k) => [k, node[k]]),
         );

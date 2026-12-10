@@ -50,7 +50,7 @@ import {
   type TriggerChoiceKind,
 } from "./triggerChoice.js";
 import type { Graph } from "./triggerPatchGraph.js";
-import { readTriggerTreePage, readTriggerTreePages, triggerTreeIds } from "./triggerTreePages.js";
+import { readTriggerTreePage, readTriggerTreePages, searchTriggerTree, triggerTreeIds } from "./triggerTreePages.js";
 import { readOwnedTriggerDialog, resolveEditorModuleContext, resolveTriggerContext } from "./triggerContext.js";
 import { collectGuiValues } from "../trigger/authoring.js";
 import type { GuiCatalogIdentity } from "../trigger/catalogContext.js";
@@ -80,6 +80,7 @@ export const triggerTargetSchema = z
 export const triggerTreeSchema = triggerTargetSchema
   .extend({
     source: z.enum(["map", "dependencies"]).optional(),
+    query: z.string().trim().min(1).max(128).optional(),
     offset: z.number().int().min(0).max(8192).default(0),
     limit: z.number().int().min(1).max(128).default(128),
     expectedFingerprint: z.string().regex(/^\d+$/).optional(),
@@ -166,8 +167,11 @@ export const triggerDeclarationDeleteSchema = triggerUsageSchema.omit({ offset: 
   expectedTreeHash: triggerTreeSchema.shape.expectedFingerprint.unwrap(),
 }).strict();
 export const triggerUsageLookupSchema = triggerUsageSchema.extend({
+  path: triggerUsageSchema.shape.path.optional(),
+  query: triggerTreeSchema.shape.query,
   source: triggerTreeSchema.shape.source,
-}).refine(a => a.source !== "dependencies" || !a.member, "Member lookup requires the current map tree");
+}).refine(a => (a.path === undefined) !== (a.query === undefined), "Supply one declaration path or name query")
+  .refine(a => !a.member || (a.source !== "dependencies" && a.path !== undefined), "Member lookup requires its exact map owner path");
 const usageTable = z.object({
   count: z.number().int().min(0).max(200000),
   headers: z.array(z.string()).max(16),
@@ -1438,13 +1442,15 @@ export class LiveTriggers {
       const target = { archive: archive.archive, windowId: args.windowId },
         w = await this.window(target);
       return withEditorLease(w, async () => {
-        const page = await readTriggerTreePage(
-          this.desktop,
-          w,
-          args.source === "dependencies" ? 18 : 28,
-          args.offset,
-          args.expectedFingerprint,
-        );
+        const id = args.source === "dependencies" ? 18 : 28;
+        let page;
+        if (args.query) {
+          const tree = id === 18 ? await this.dependencyDefinitions(w, args.expectedFingerprint)
+            : await readTriggerTreePages(this.desktop, w, id, args.expectedFingerprint);
+          page = { ...tree, offset: args.offset, ...searchTriggerTree(tree.items, args.query, args.offset, args.limit) };
+        } else {
+          page = await readTriggerTreePage(this.desktop, w, id, args.offset, args.expectedFingerprint);
+        }
         const items = page.items.slice(0, args.limit);
         return {
           tree: { ...page, items, truncated: items.length !== page.total },
@@ -1677,7 +1683,7 @@ export class LiveTriggers {
     });
   }
 
-  private async nativeUsage(context: DeclarationContext, args: z.output<typeof triggerUsageLookupSchema>, leafOnly = false, historyToken?: string) {
+  private async nativeUsage(context: DeclarationContext, args: z.output<typeof triggerUsageSchema> & { source?: "map" | "dependencies" }, leafOnly = false, historyToken?: string) {
     const { window } = context;
     const dependency = args.source === "dependencies";
     const select = async (checkExpected: boolean) => {
@@ -1743,7 +1749,7 @@ export class LiveTriggers {
     await context.guardArchive();
     const next = args.offset + native.uses.rows.length;
     return { ...after, receipt: {
-      path: args.path, source: args.source ?? "map", element: native.selection, state: native.state,
+      kind: "trigger_usage", path: args.path, source: args.source ?? "map", element: native.selection, state: native.state,
       ...(args.member && { member: args.member.name, view: args.member.view, detailFingerprint: after.tree.fingerprint }),
       headers: native.uses.headers, rows: native.uses.rows, total: native.uses.count,
       offset: args.offset, nextOffset: next < native.uses.count ? next : null,
@@ -1752,7 +1758,20 @@ export class LiveTriggers {
   }
   usage(input: z.input<typeof triggerUsageLookupSchema>, historyToken?: string) {
     const args = triggerUsageLookupSchema.parse(input);
-    return this.declarationOperation(args, async (context) => (await this.nativeUsage(context, args, false, historyToken)).receipt);
+    return this.declarationOperation(args, async (context) => {
+      if (args.path !== undefined)
+        return (await this.nativeUsage(context, { ...args, path: args.path }, false, historyToken)).receipt;
+      const query = args.query!;
+      const tree = args.source === "dependencies" ? await this.dependencyDefinitions(context.window, args.expectedTreeHash)
+        : await readTriggerTreePages(this.desktop, context.window, 28, args.expectedTreeHash);
+      const hits = searchTriggerTree(tree.items, query, 0, 2);
+      if (!hits.total) throw Error("LIVE_TRIGGER_USAGE_NAME_NOT_FOUND: " + query);
+      const [first, second] = hits.items;
+      const exact = (text: string) => text.replace(/\*$/, "").toLowerCase() === query.toLowerCase();
+      if (!first.path || (second && (!exact(first.text) || exact(second.text))))
+        throw Error("LIVE_TRIGGER_USAGE_PATH_REQUIRED: inspect live.trigger.tree with the same query and source for matching paths.");
+      return (await this.nativeUsage(context, { ...args, path: first.path, expectedTreeHash: tree.fingerprint }, false, historyToken)).receipt;
+    });
   }
   memberDelete(input: z.input<typeof triggerMemberDeleteSchema>) {
     const args = triggerMemberDeleteSchema.parse(input);

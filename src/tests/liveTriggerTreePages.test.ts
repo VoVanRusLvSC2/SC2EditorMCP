@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readTriggerTreePages } from "../modules/editorLive/triggerTreePages.js";
+import { readTriggerTreePages, searchTriggerTree } from "../modules/editorLive/triggerTreePages.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
 import { compileAuthorScript } from "../app/authoringScript.js";
 import { compactResult } from "../app/toolResults.js";
@@ -59,6 +59,31 @@ test("large native trigger trees are assembled across guarded pages", async () =
     calls.map((c) => c.expected),
     ["", "original", "original"],
   );
+});
+
+test("tree search ranks exact labels, pages matches and returns only usable qualified paths", () => {
+  const tree = [
+    { handle: "1", parent: "0", depth: 0, text: "MISSION*" },
+    { handle: "2", parent: "1", depth: 1, text: "_Start" },
+    { handle: "3", parent: "1", depth: 1, text: "Start" },
+    { handle: "4", parent: "0", depth: 0, text: "Bad/Folder" },
+    { handle: "5", parent: "4", depth: 1, text: "Start" },
+    { handle: "6", parent: "0", depth: 0, text: "Duplicate" },
+    { handle: "7", parent: "6", depth: 1, text: "Start" },
+    { handle: "8", parent: "0", depth: 0, text: "Duplicate" },
+  ];
+  const page = searchTriggerTree(tree, "START", 0, 3);
+  assert.equal(page.total, 4);
+  assert.deepEqual(page.items.map(row => row.path), ["MISSION/Start", null, null]);
+  assert.deepEqual(searchTriggerTree(tree, "Start", 3, 10).items.map(row => row.path), ["MISSION/_Start"]);
+  assert.deepEqual(searchTriggerTree(tree, "absent", 0, 1), { total: 0, items: [] });
+  assert.throws(() => searchTriggerTree(tree, "Start", 5, 1), /OFFSET_OUT_OF_RANGE/);
+  const compact = compactResult({ source: "dependencies", tree: page }) as Record<string, any>;
+  assert.equal(compact.source, "dependencies");
+  assert.deepEqual(compact.tree.items.map((row: { path: string | null }) => row.path), ["MISSION/Start", null, null]);
+  const usage = { kind: "trigger_usage", source: "dependencies", path: "Liberty/Unit/Gather",
+    headers: ["Name", "State"], rows: [["StartMining", "Enabled"]], state: "All", total: 1, nextOffset: null };
+  assert.deepEqual(compactResult(usage), usage);
 });
 
 test("a changed revision, incomplete page or duplicate handle cannot be assembled", async () => {

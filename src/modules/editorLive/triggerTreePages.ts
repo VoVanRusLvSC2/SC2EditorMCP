@@ -1,6 +1,7 @@
 import * as z from "zod/v4";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import type { EditorWindow } from "./desktop.js";
+import { structuralTree, type TriggerTreeItem } from "./triggerPaths.js";
 
 /** Native custom definitions have different controls from ordinary triggers. */
 export const triggerTreeIds = (id: number) =>
@@ -24,6 +25,35 @@ const pageSchema = z.object({
     items: z.array(item).max(128),
   }),
 });
+
+/** Search a whole guarded snapshot before paging. A path is usable only if
+ * every ancestor is uniquely addressable by the Editor's slash syntax. */
+export function searchTriggerTree(items: readonly TriggerTreeItem[], query: string, offset: number, limit: number) {
+  const rows = structuralTree(items);
+  const labels = rows.map(row => row.text.replace(/\*$/, ""));
+  const siblingKeys = rows.map((row, i) => row.parent + ":" + labels[i]);
+  const seen = new Set<string>(), ambiguous = new Set<string>();
+  for (const key of siblingKeys) {
+    if (seen.has(key)) ambiguous.add(key);
+    seen.add(key);
+  }
+  const paths: (string | null)[] = [];
+  const exact: number[] = [], partial: number[] = [];
+  const needle = query.toLowerCase();
+  for (const [i, row] of rows.entries()) {
+    const label = labels[i];
+    const parent = row.parent < 0 ? "" : paths[row.parent];
+    const path = parent ? parent + "/" + label : label;
+    paths.push(parent !== null && label.trim() && !label.includes("/") && row.depth < 16 &&
+      path.length <= 1024 && !ambiguous.has(siblingKeys[i]) ? path : null);
+    const name = label.toLowerCase();
+    if (name === needle) exact.push(i);
+    else if (name.includes(needle)) partial.push(i);
+  }
+  const matches = exact.concat(partial);
+  if (offset > matches.length) throw Error("LIVE_TRIGGER_SEARCH_OFFSET_OUT_OF_RANGE");
+  return { total: matches.length, items: matches.slice(offset, offset + limit).map(i => ({ ...items[i], path: paths[i] })) };
+}
 
 export async function readTriggerTreePage(
   desktop: MemoryDesktop,

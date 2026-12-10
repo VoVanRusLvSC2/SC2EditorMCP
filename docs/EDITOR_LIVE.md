@@ -524,6 +524,18 @@ Use `source: "dependencies"` with either `live.trigger.tree` or
 map's dependencies. Pass fingerprints from the same tree. The native usage
 table can include references inside dependencies as well as local triggers.
 Its State filter and Count column matter when interpreting multiple uses.
+To find a path by name, pass `query: "gather nearby"` and
+`source: "dependencies"` to `live.trigger.tree`. Matching ignores case
+and ranks exact names before substrings. Pass a hit's `path`, the same
+source and `tree.fingerprint` (as `expectedTreeHash`) to `live.trigger.usage`.
+A null path indicates an ambiguous or unrepresentable path. For a search,
+`tree.total` counts matches and `tree.count` counts all nodes. Page through
+matches with the same query and source, using `nextOffset` and
+`expectedFingerprint`. Omit the query to browse the original GUI order.
+For a single request, pass `query: "gather nearby"` directly to
+`live.trigger.usage` with `source: "dependencies"`. It uses a unique
+exact name first, then a unique substring, and returns the resolved path.
+For ambiguous names use the tree search to choose a qualified path.
 `live.trigger.hint` reads a definition's current Hint Text and fingerprint.
 Pass that fingerprint as `expectedHintHash` to `live.trigger.hint_set` to
 replace a single line of Hint Text. Use the original same-file Save to persist
