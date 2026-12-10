@@ -339,6 +339,7 @@ const directCommands = new Set([
   "live.cutscene.export",
   "live.cutscene.animation_layer_add",
   "live.cutscene.property_layer_add",
+  "live.cutscene.curve_open",
   "live.cutscene.actor_flag",
   "live.cutscene.create",
   "live.cutscene.rename",
@@ -659,6 +660,7 @@ function argumentsOf(tokens: string[], tool = ""): Args {
         (tool === "live.cutscene.node_add" && ["expectedScene", "expectedTimelineFingerprint"].includes(key)) ||
         (tool === "live.cutscene.animation_layer_add" && ["expectedScene", "expectedTimelineFingerprint", "actor", "layerName"].includes(key)) ||
         (tool === "live.cutscene.property_layer_add" && ["expectedScene", "expectedTimelineFingerprint", "actor", "property"].includes(key)) ||
+        (tool === "live.cutscene.curve_open" && ["expectedScene", "expectedTimelineFingerprint", "actor", "layer"].includes(key)) ||
         (tool === "live.cutscene.actor_flag" && ["expectedScene", "expectedTimelineFingerprint", "node"].includes(key)) ||
         ((tool === "live.cutscene.node_remove" || tool === "live.cutscene.node_rotate" || tool === "live.cutscene.node_move" ||
           tool === "live.cutscene.node_height_offset") &&

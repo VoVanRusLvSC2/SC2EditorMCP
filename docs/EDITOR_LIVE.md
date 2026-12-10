@@ -1884,6 +1884,22 @@ Ctrl+Z and Ctrl+Y removed and restored the second model's tracks. The first
 addition just after scene activation had no available Undo entry. Check
 `live.history` in the Cutscenes window before issuing a history command.
 
+## Open the editor for an existing property curve
+
+Use `live.cutscene.curve_open` with the exact top-level model `actor` and
+the displayed property `layer`. Supply `expectedScene`,
+`expectedTimelineFingerprint` and `expectedSha256` from
+`live.cutscene.preview`. Keep the native **Properties** pane visible to verify
+the selection. The stock **Curve Editor** opens on that track and the tool
+returns `curveWindowId`. A repeat request returns `already_open` while the
+same track is selected. An open Curve Editor on a different selection needs
+to be closed before opening the requested track. Native key editing is a
+separate capability.
+
+In Editor 98745, **Property - Blend To Terrain** opened under each of two
+different models with that layer name. A repeat reused the existing window.
+The saved map SHA-256 stayed the same throughout.
+
 ## Add a stock node to the live Cutscenes timeline
 
 Activate the scene under **Document Files** and read it with

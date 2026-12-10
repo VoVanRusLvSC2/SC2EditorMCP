@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textStyleCreateSchema, textVerifySchema } from "./text.js";
-import { cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutscenePropertyLayerSchema, cutsceneCreateSchema, cutsceneExportSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "./cutscenes.js";
+import { cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutscenePropertyLayerSchema, cutsceneCurveOpenSchema, cutsceneCreateSchema, cutsceneExportSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -970,6 +970,15 @@ export function registerEditorLiveTools(
       inputSchema: cutscenePropertyLayerSchema,
     },
     async (a) => result(await live.cutscenes.addPropertyLayer(a)),
+  );
+  server.registerTool(
+    "live.cutscene.curve_open",
+    {
+      description:
+        "Open the stock Curve Editor for an exact property track under a top-level actor in the active document scene. Pass actor, the displayed layer, and the scene, timeline fingerprint and archive hash from live.cutscene.preview. Keep the Properties pane visible so MCP can verify the track type. The tool selects the track and opens its graph without editing keys.",
+      inputSchema: cutsceneCurveOpenSchema,
+    },
+    async (a) => result(await live.cutscenes.openCurve(a)),
   );
   server.registerTool(
     "live.cutscene.create",

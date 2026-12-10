@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { compileAuthorScript } from "../app/authoringScript.js";
-import { LiveCutscenes, cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutscenePropertyLayerSchema, cutsceneCreateSchema, cutsceneExportSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
+import { LiveCutscenes, cutsceneActorFlagSchema, cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneAnimationLayerSchema, cutscenePropertyLayerSchema, cutsceneCurveOpenSchema, cutsceneCreateSchema, cutsceneExportSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "../modules/editorLive/cutscenes.js";
 import { NativeMemoryTimeout } from "../modules/editorLive/memoryDesktop.js";
 
 test("cutscene inspection can plan while preview commands require stage and a current scene", () => {
@@ -173,6 +173,18 @@ test("adding a property layer preserves the stock menu label and requires stage"
     expectedScene: "001", expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
   });
   assert.throws(() => cutscenePropertyLayerSchema.parse({ ...step.args, property: "Blend To Terrain" }));
+});
+
+test("curve opening preserves actor and layer labels and requires a fresh timeline in stage mode", () => {
+  const command = 'live cutscene.curve_open archive=Current.SC2Map windowId=42 actor=007 ' +
+    'layer="Property - Blend To Terrain" expectedScene=001 expectedTimelineFingerprint=18446744073709551615 ' +
+    'expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.deepEqual(cutsceneCurveOpenSchema.parse(step.args), {
+    archive: "Current.SC2Map", windowId: "42", actor: "007", layer: "Property - Blend To Terrain",
+    expectedScene: "001", expectedTimelineFingerprint: "18446744073709551615", expectedSha256: "a".repeat(64),
+  });
 });
 
 test("timeline move requires stage and preserves the exact neighbor label", () => {

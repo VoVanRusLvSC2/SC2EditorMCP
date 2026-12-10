@@ -82,6 +82,7 @@ export const cutsceneAnimationLayerSchema = cutsceneActorTarget.extend({
 export const cutscenePropertyLayerSchema = cutsceneActorTarget.extend({
   property: cutsceneLabel.refine(label => label.indexOf(" - ") > 0),
 });
+export const cutsceneCurveOpenSchema = cutsceneActorTarget.extend({ layer: cutsceneLabel });
 
 const paletteTargetSchema = timelineTargetSchema.extend({
   catalogPath: z.array(z.string().min(1).max(511)).min(1).max(17).optional(),
@@ -167,11 +168,12 @@ type CutsceneRename = z.infer<typeof cutsceneRenameSchema>;
 type CutsceneCreate = z.infer<typeof cutsceneCreateSchema>;
 type CutsceneAnimationLayer = z.infer<typeof cutsceneAnimationLayerSchema>;
 type CutscenePropertyLayer = z.infer<typeof cutscenePropertyLayerSchema>;
+type CutsceneCurveOpen = z.infer<typeof cutsceneCurveOpenSchema>;
 type CutsceneActorFlag = z.infer<typeof cutsceneActorFlagSchema>;
 type CutsceneExport = z.infer<typeof cutsceneExportSchema> & { exportScene: true };
 type CutsceneRequest = CutscenePreview | CutsceneRename | CutsceneCreate | CutsceneAddNode | CutsceneAddModel |
   CutsceneAddSound | CutsceneRemoveNode | CutsceneModelAdjustment | CutsceneMoveNode | CutsceneAnimationLayer |
-  CutscenePropertyLayer | CutsceneActorFlag | CutsceneExport;
+  CutscenePropertyLayer | CutsceneActorFlag | CutsceneExport | CutsceneCurveOpen;
 
 function documentSceneActive(view: z.infer<typeof sceneView>, scene: string) {
   const root = view.timeline?.items[0];
@@ -288,6 +290,10 @@ export class LiveCutscenes {
 
   async addPropertyLayer(input: CutscenePropertyLayer) {
     return this.run(cutscenePropertyLayerSchema.parse(input));
+  }
+
+  async openCurve(input: CutsceneCurveOpen) {
+    return this.run(cutsceneCurveOpenSchema.parse(input));
   }
 
   async actorFlag(input: CutsceneActorFlag) {
@@ -451,6 +457,26 @@ export class LiveCutscenes {
         if (document.root().tag !== "CutsceneState" || document.diagnostics.some(item => item.severity === "error"))
           throw Error("LIVE_CUTSCENE_EXPORT_SOURCE_INVALID");
         return { ...context, ...exported, scene: after.scene, status: "exported" as const };
+      }
+      if ("layer" in args) {
+        const timeline = before.timeline;
+        if (!timeline || timeline.fingerprint !== args.expectedTimelineFingerprint || timeline.total !== timeline.items.length)
+          throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
+        if (!documentSceneActive(before, args.expectedScene)) throw Error("LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED");
+        const opened = z.union([
+          z.object({ status: z.enum(["opened", "already_open"]), curveWindowId: z.string().regex(/^\d+$/) }),
+          z.object({ status: z.literal("unknown") }),
+        ]).parse(await this.desktop.command(initial, 50, {
+          field: "cutscene_curve_open", unit: args.actor, token: args.layer, value: args.expectedScene,
+          expected: timeline.fingerprint,
+        }));
+        const active = await current();
+        if (!active?.enabled || active.windowId !== initial.windowId || (await currentArchive(this.root, archive)).sha256 !== sha256)
+          throw Error("LIVE_CUTSCENE_CURVE_CONTEXT_CHANGED");
+        const after = await snapshot(active);
+        if (!documentSceneActive(after, args.expectedScene) || after.timeline?.fingerprint !== timeline.fingerprint)
+          throw Error("LIVE_CUTSCENE_CURVE_CONTEXT_CHANGED");
+        return { ...context, ...opened, scene: after.scene, actor: args.actor, layer: args.layer };
       }
       if ("actor" in args) {
         const timeline = before.timeline;

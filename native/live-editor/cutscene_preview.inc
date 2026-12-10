@@ -5,7 +5,8 @@ static bool CutscenePreviewField(const std::wstring &field) {
     L"cutscene_node_add", L"cutscene_node_remove", L"cutscene_node_rotate", L"cutscene_node_height_offset",
     L"cutscene_node_move", L"cutscene_model_filter", L"cutscene_model_candidates", L"cutscene_model_add",
     L"cutscene_sound_filter", L"cutscene_sound_candidates", L"cutscene_sound_add", L"cutscene_scene_activate",
-    L"cutscene_scene_create", L"cutscene_animation_layer_add", L"cutscene_property_layer_add", L"cutscene_actor_flag"
+    L"cutscene_scene_create", L"cutscene_animation_layer_add", L"cutscene_property_layer_add", L"cutscene_actor_flag",
+    L"cutscene_curve_open"
   };
   return std::find(std::begin(fields), std::end(fields), field) != std::end(fields);
 }
@@ -705,6 +706,99 @@ static void CutsceneRenameNode(LiveDataRequest *request, HWND root, const std::w
   Result(request, L"{\"submitted\":true}");
 }
 
+static HWND CutsceneCurveWindow(bool &ambiguous) {
+  HWND result = nullptr;
+  ambiguous = false;
+  for (const auto window : Roots()) {
+    if (!IsWindowVisible(window) || Text(window) != L"Curve Editor - StarCraft II Editor") continue;
+    if (result || GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId() ||
+        Class(window) != L"#32770" || !IsWindowEnabled(window) ||
+        !Control(window, 14, L"StaticImageClass") || !Control(window, 16, L"StaticImageClass") ||
+        !Control(window, 10, L"ToolbarWindow32")) {
+      ambiguous = true;
+      return nullptr;
+    }
+    result = window;
+  }
+  return result;
+}
+
+static void CutsceneOpenCurve(LiveDataRequest *request, HWND root, const std::wstring &scene) {
+  const auto files = Control(root, 33, L"SysTreeView32"), timeline = Control(root, 44, L"SysTreeView32");
+  const auto properties = TextVisibleControl(root, 41, L"SysListView32");
+  if (scene != request->value || SelectedCutsceneDocumentFile(files) != scene ||
+      !timeline || !IsWindowVisible(timeline) || !properties || !IsWindowEnabled(properties) || CutscenePendingInput(root)) {
+    Fail(request, L"LIVE_CUTSCENE_CURVE_CONTEXT_CHANGED"); return;
+  }
+  const auto fingerprint = ModuleTree(timeline, false, 0, true, 12000).hash;
+  if (fingerprint.empty() || fingerprint != request->expected) {
+    Fail(request, L"LIVE_CUTSCENE_TIMELINE_CHANGED"); return;
+  }
+  const auto rows = TriggerGraphRows(timeline);
+  if (rows.empty() || rows.front().text != scene || TreeView_GetNextSibling(timeline, rows.front().handle)) {
+    Fail(request, L"LIVE_CUTSCENE_CURVE_CONTEXT_CHANGED"); return;
+  }
+  HTREEITEM actor = nullptr, track = nullptr;
+  for (const auto &row : rows) {
+    if (row.depth == 1 && row.text == request->unit) {
+      if (actor) { Fail(request, L"LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS"); return; }
+      actor = row.handle;
+    }
+    if (actor && row.depth == 2 && row.parent >= 0 && rows[row.parent].handle == actor && row.text == request->token) {
+      if (track) { Fail(request, L"LIVE_CUTSCENE_CURVE_TRACK_AMBIGUOUS"); return; }
+      track = row.handle;
+    }
+  }
+  if (!track) { Fail(request, L"LIVE_CUTSCENE_CURVE_TRACK_MISSING"); return; }
+  bool ambiguous = false;
+  const auto existing = CutsceneCurveWindow(ambiguous);
+  if (ambiguous || (existing && TreeView_GetSelection(timeline) != track)) {
+    Fail(request, L"LIVE_CUTSCENE_CURVE_WINDOW_IN_USE"); return;
+  }
+  SetActiveWindow(root);
+  SetFocus(timeline);
+  if (!TreeView_SelectItem(timeline, track) || TreeView_GetSelection(timeline) != track ||
+      !TriggerGraphSingleSelection(timeline) || GetActiveWindow() != root || GetFocus() != timeline ||
+      ModuleTree(timeline, false, 0, true, 12000).hash != fingerprint || SelectedCutsceneDocumentFile(files) != scene) {
+    Fail(request, L"LIVE_CUTSCENE_CURVE_SELECTION_CHANGED"); return;
+  }
+  const auto total = ListView_GetItemCount(properties);
+  int propertyRows = 0;
+  for (int row = 0; row < total && row < 128; ++row)
+    if (Cell(properties, row, 0).rfind(L"Property -", 0) == 0 && !Cell(properties, row, 1).empty()) ++propertyRows;
+  if (total > 128 || propertyRows != 1 || CutscenePendingInput(root)) {
+    Fail(request, L"LIVE_CUTSCENE_CURVE_PROPERTY_TRACK_REQUIRED"); return;
+  }
+  HWND curve = existing;
+  if (!curve) {
+    const auto toolbar = Control(root, 10, L"ToolbarWindow32");
+    TBBUTTON button{};
+    RECT rect{}, bounds{};
+    // The pinned build's Curve Editor button uses its unmodified toolbar command and image.
+    constexpr int command = 30, image = 61;
+    const auto index = toolbar ? SendMessageW(toolbar, TB_COMMANDTOINDEX, command, 0) : -1;
+    if (!toolbar || !IsWindowVisible(toolbar) || !IsWindowEnabled(toolbar) || index < 0 ||
+        !SendMessageW(toolbar, TB_GETBUTTON, index, reinterpret_cast<LPARAM>(&button)) ||
+        button.idCommand != command || button.iBitmap != image || (button.fsStyle & BTNS_SEP) ||
+        !(button.fsState & TBSTATE_ENABLED) || (button.fsState & TBSTATE_HIDDEN) ||
+        !SendMessageW(toolbar, TB_GETITEMRECT, index, reinterpret_cast<LPARAM>(&rect)) ||
+        !GetClientRect(toolbar, &bounds) || !IntersectRect(&rect, &rect, &bounds)) {
+      Fail(request, L"LIVE_CUTSCENE_CURVE_COMMAND_UNAVAILABLE"); return;
+    }
+    const auto point = MAKELPARAM((rect.left + rect.right) / 2, (rect.top + rect.bottom) / 2);
+    SendMessageW(toolbar, WM_LBUTTONDOWN, MK_LBUTTON, point);
+    SendMessageW(toolbar, WM_LBUTTONUP, 0, point);
+    curve = CutsceneCurveWindow(ambiguous);
+  }
+  if (!curve || ambiguous || TreeView_GetSelection(timeline) != track ||
+      SelectedCutsceneDocumentFile(files) != scene) {
+    Result(request, L"{\"status\":\"unknown\"}"); return;
+  }
+  SetActiveWindow(curve);
+  Result(request, std::wstring(L"{\"status\":\"") + (existing ? L"already_open" : L"opened") +
+      L"\",\"curveWindowId\":" + Quote(std::to_wstring(reinterpret_cast<uintptr_t>(curve))) + L"}");
+}
+
 static void CutsceneAddActorLayer(LiveDataRequest *request, HWND root, const std::wstring &scene, bool propertyLayer) {
   const std::wstring actor = request->unit, label = request->token;
   const auto delimiter = label.find(L" - ");
@@ -942,6 +1036,9 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   }
   if (!wcscmp(request->field, L"cutscene_node_rename")) {
     CutsceneRenameNode(request, root, scene); return;
+  }
+  if (!wcscmp(request->field, L"cutscene_curve_open")) {
+    CutsceneOpenCurve(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_animation_layer_add")) {
     CutsceneAddActorLayer(request, root, scene, false); return;

@@ -199,6 +199,7 @@ export class EditorLiveWorkspace {
         animationLayerAdd: "live.cutscene.animation_layer_add",
         exportScene: "live.cutscene.export",
         propertyLayerAdd: "live.cutscene.property_layer_add",
+        curveOpen: "live.cutscene.curve_open",
         actorFlag: "live.cutscene.actor_flag",
         scope: "Open the native module, create or activate a document scene, control the preview, add stock nodes, models, sounds or animation layers, and edit supported timeline nodes.",
       },
