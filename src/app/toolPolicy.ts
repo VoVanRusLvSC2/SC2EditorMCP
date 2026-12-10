@@ -32,6 +32,9 @@ const builderTools = new Set([
   ...missionTools,
   ...projectHistoryTools,
   "map.preview",
+  "recovery.status",
+  "recovery.build",
+  "data.unit.with_spells",
   "data.modkit.query",
   "document.inspect",
   "document.plan_file",
@@ -118,7 +121,7 @@ export class ToolVisibilityPolicy {
       ...projectHistoryTools,
       ...(selection.profile === "cutscene-preview"
         ? ["cutscene.preview", "cutscene.render"]
-        : ["ui.preview_batch", ...missionTools]),
+        : ["ui.preview_batch", "recovery.status", "recovery.build", "data.unit.with_spells", ...missionTools]),
     ]);
   }
 

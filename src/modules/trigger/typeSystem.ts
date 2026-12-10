@@ -15,11 +15,14 @@ const xmlCache=new Map<string,GuiDefinitions>();
 export function parseGuiDefinitions(xml:string,library=''):GuiDefinitions{
  const cacheKey=library+'\0'+xml,old=xmlCache.get(cacheKey);if(old)return old;
  const p=scanXml(xml),defs=emptyDefinitions();
+ const standardLibrary = p.nodes.find(node => node.tag === 'Standard')?.attrs.Id ?? '';
  const children=(n:XmlNode)=>n.childIds.map(i=>p.nodes[i]);
- const libOf=(n:XmlNode)=>{let c=n;while(c.parentId!==null){c=p.nodes[c.parentId];if(c.tag==='Library')return c.attrs.Id??'';}return p.nodes.find(n=>n.tag==='Standard')?.attrs.Id??'';};
+ const libOf=(n:XmlNode)=>{let c=n;while(c.parentId!==null){c=p.nodes[c.parentId];if(c.tag==='Library')return c.attrs.Id??'';}return standardLibrary;};
  const text=(n:XmlNode,tag:string)=>{const c=children(n).find(c=>c.tag===tag);return c?decodeXmlValue(xml.slice(c.startTagEnd,c.endTagStart)):undefined;};
  const ref=(n:XmlNode):ElementRefJson=>({id:n.attrs.Id,type:n.attrs.Type,library:n.attrs.Library??libOf(n)});
- for(const n of p.nodes.filter(n=>n.tag==='Element'&&libOf(n)===library)){
+ for (const n of p.nodes) {
+  if (n.tag !== 'Element' || !['Preset', 'PresetValue', 'Structure', 'Variable'].includes(n.attrs.Type)
+      || libOf(n) !== library) continue;
   const cs=children(n),base={id:n.attrs.Id,library,name:text(n,'Identifier'),identifier:text(n,'Identifier')};
   if(n.attrs.Type==='Preset')defs.presets.push({...base,type:'Preset',baseType:cs.find(c=>c.tag==='BaseType')?.attrs.Value,asBits:cs.some(c=>c.tag==='PresetAsBits'),integer:cs.some(c=>c.tag==='PresetInteger'),generateConstants:cs.some(c=>c.tag==='PresetGenConstVar'),values:cs.filter(c=>c.tag==='Item'&&c.attrs.Type==='PresetValue').map(ref)});
   if(n.attrs.Type==='PresetValue')defs.presetValues.push({...base,type:'PresetValue',value:text(n,'Value'),definesDefault:cs.some(c=>c.tag==='DefinesDefault')});

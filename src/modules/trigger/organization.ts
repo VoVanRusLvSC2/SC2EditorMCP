@@ -7,7 +7,7 @@ import type {XmlNode} from '../../core/types.js';
 export const missionFolders=['INITIALIZATION','GAMEPLAY','MAIN OBJECTIVES','CINEMATIC','FUNCTIONS'] as const;
 export const genreFolders:Record<string,string[]>={mission:[...missionFolders],coop:[...missionFolders],melee:['FUNCTIONS','MAIN','GAMEPLAY','ECONOMY','BASES','TECH','VICTORY','AI'],tower_defense:['FUNCTIONS','MAIN','GAMEPLAY','PATHS','WAVES','TOWERS','UPGRADES','LIVES'],survival:['FUNCTIONS','MAIN','GAMEPLAY','SPAWNING','WAVES','BASE_DEFENSE','SCALING','BOSSES'],rpg:['FUNCTIONS','MAIN','GAMEPLAY','HEROES','ABILITIES','QUESTS','INVENTORY','LOOT','PROGRESSION','DUNGEONS'],moba:['FUNCTIONS','MAIN','GAMEPLAY','HERO_SELECTION','LANES','CREEPS','JUNGLE','SHOPS','RESPAWN','MATCH_FLOW'],arena:['FUNCTIONS','MAIN','GAMEPLAY','LOADOUTS','ROUNDS','SCORING','RESPAWN','ARENA_EVENTS'],auto_battler:['FUNCTIONS','MAIN','GAMEPLAY','DRAFT','BOARD','SYNERGIES','COMBAT','ROUNDS','ECONOMY'],puzzle:['FUNCTIONS','MAIN','GAMEPLAY','PUZZLES','INTERACTIONS','ROOMS','TRAPS','HINTS','CHECKPOINTS'],racing:['FUNCTIONS','MAIN','GAMEPLAY','MOVEMENT','TRACKS','CHECKPOINTS','TIMERS','PLACEMENT'],party:['FUNCTIONS','MAIN','GAMEPLAY','MINIGAMES','ROTATION','ROUNDS','SCORING','VOTING']};
 export const folderPath=z.string().max(256).refine(v=>v.split('/').every(s=>/^[A-Z][A-Z0-9_]*( [A-Z0-9_]+)*$/.test(s)),'Expected uppercase folder names separated by slashes').refine(v=>!v.split('/').some(s=>['OTHER','MISC','NEW_FOLDER'].includes(s)),'Catch-all folders are not allowed');
-export const organizationSchema=z.object({genre:z.enum(['mission','coop','melee','tower_defense','survival','rpg','moba','arena','auto_battler','puzzle','racing','party']).default('mission'),library:z.string().max(128).default(''),folders:z.array(folderPath).max(100).default([]),assignments:z.array(z.object({type:z.enum(['Trigger','FunctionDef','Variable','CustomScript','Preset','Structure','Comment']),id:z.string().min(1).max(128),folder:folderPath}).strict()).max(1000).default([]),order:z.array(z.object({folder:folderPath,items:z.array(z.object({type:z.enum(['Category','Trigger','FunctionDef','Variable','CustomScript','Preset','Structure','Comment']),id:z.string().min(1).max(128)}).strict()).min(1).max(1000)}).strict()).max(40).default([]),dryRun:z.boolean().default(true),stage:z.boolean().default(true)}).strict();
+export const organizationSchema=z.object({genre:z.enum(['mission','coop','melee','tower_defense','survival','rpg','moba','arena','auto_battler','puzzle','racing','party']).default('mission'),library:z.string().max(128).default(''),folders:z.array(folderPath).max(100).default([]),rootOrder:z.array(folderPath.refine(name=>!name.includes('/'))).max(100).default([]),assignments:z.array(z.object({type:z.enum(['Trigger','FunctionDef','Variable','CustomScript','Preset','Structure','Comment']),id:z.string().min(1).max(128),folder:folderPath}).strict()).max(1000).default([]),order:z.array(z.object({folder:folderPath,items:z.array(z.object({type:z.enum(['Category','Trigger','FunctionDef','Variable','CustomScript','Preset','Structure','Comment']),id:z.string().min(1).max(128)}).strict()).min(1).max(1000)}).strict()).max(40).default([]),dryRun:z.boolean().default(true),stage:z.boolean().default(true)}).strict();
 export type OrganizationArgs=z.input<typeof organizationSchema>;
 const enc=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 
@@ -53,12 +53,59 @@ export function organizeTriggerXml(source:string,input:OrganizationArgs,names:Re
   const parent=i===1?t.root!:t.paths.get(parts.slice(0,i-1).join('/'))!;append(parent,item('Category',id));
   const current=parse();append(current.scope,`<Element Type="Category" Id="${id}"><Identifier>${enc(parts[i-1])}</Identifier></Element>`);created.push({id,name:parts[i-1],path:full});
  }}
- for(const assignment of args.assignments){let t=tree();const key=assignment.type+':'+assignment.id;if(!t.byKey.has(key))throw new Error('ORGANIZATION_ELEMENT_MISSING: '+key);const target=t.paths.get(assignment.folder)!;const owner=t.owners.get(key);if(owner?.attrs.Id===target.attrs.Id)continue;
-  if(owner){const ref=owner.childIds.map(i=>t.p.nodes[i]).find(n=>n.tag==='Item'&&n.attrs.Type===assignment.type&&n.attrs.Id===assignment.id&&(n.attrs.Library??args.library)===args.library)!;xml=xml.slice(0,ref.start)+xml.slice(ref.end);}
-  t=tree();append(t.paths.get(assignment.folder)!,item(assignment.type,assignment.id));moved.push(assignment);
+ if (args.assignments.length) {
+  const snapshot = tree();
+  const removals = new Map<number, XmlNode>();
+  const additions = new Map<number, { folder: XmlNode; members: Map<string, string> }>();
+  const pendingOwners = new Map<string, number>();
+  for (const assignment of args.assignments) {
+   const key = assignment.type + ':' + assignment.id;
+   if (!snapshot.byKey.has(key)) throw new Error('ORGANIZATION_ELEMENT_MISSING: ' + key);
+   const target = snapshot.paths.get(assignment.folder)!;
+   const pendingOwner = pendingOwners.get(key);
+   if (pendingOwner !== undefined) {
+    if (pendingOwner === target.id) continue;
+    additions.get(pendingOwner)!.members.delete(key);
+   } else {
+    const owner = snapshot.owners.get(key);
+    if (owner?.id === target.id) continue;
+    if (owner) {
+     const ref = owner.childIds.map(id => snapshot.p.nodes[id]).find(node =>
+      node.tag === 'Item' && node.attrs.Type === assignment.type && node.attrs.Id === assignment.id
+      && (node.attrs.Library ?? args.library) === args.library)!;
+     removals.set(ref.id, ref);
+    }
+   }
+   const destination = additions.get(target.id) ?? { folder: target, members: new Map<string, string>() };
+   destination.members.set(key, item(assignment.type, assignment.id));
+   additions.set(target.id, destination);
+   pendingOwners.set(key, target.id);
+   moved.push(assignment);
+  }
+  const edits = [...removals.values()].map(node => ({ start: node.start, end: node.end, text: '' }));
+  for (const { folder, members } of additions.values()) {
+   if (!members.size) continue;
+   const text = [...members.values()].join('');
+   edits.push(folder.selfClosing
+    ? { start: folder.start, end: folder.end,
+        text: xml.slice(folder.start, xml.lastIndexOf('/', folder.startTagEnd - 1)) + '>' + text + '</' + folder.tag + '>' }
+    : { start: folder.endTagStart, end: folder.endTagStart, text });
+  }
+  const pieces: string[] = [];
+  let cursor = 0;
+  for (const edit of edits.sort((a, b) => a.start - b.start)) {
+   pieces.push(xml.slice(cursor, edit.start), edit.text);
+   cursor = edit.end;
+  }
+  pieces.push(xml.slice(cursor));
+  xml = pieces.join('');
  }
  for(const order of args.order){const t=tree(),folder=t.paths.get(order.folder)!,refs=folder.childIds.map(i=>t.p.nodes[i]).filter(n=>n.tag==='Item'),keys=order.items.map(i=>i.type+':'+i.id);if(new Set(keys).size!==keys.length)throw new Error('ORGANIZATION_DUPLICATE_ORDER');const keyOf=(n:XmlNode)=>n.attrs.Type+':'+n.attrs.Id;for(const k of keys)if(!refs.some(n=>keyOf(n)===k&&(n.attrs.Library??args.library)===args.library))throw new Error('ORGANIZATION_ORDER_MEMBER_NOT_IN_FOLDER: '+k);const sorted=[...keys.map(k=>refs.find(n=>keyOf(n)===k)!),...refs.filter(n=>!keys.includes(keyOf(n)))],texts=sorted.map(n=>xml.slice(n.start,n.end));for(let i=refs.length-1;i>=0;i--)xml=xml.slice(0,refs[i].start)+texts[i]+xml.slice(refs[i].end);}
- {const t=tree();if(t.root){const refs=t.root.childIds.map(i=>t.p.nodes[i]).filter(n=>n.tag==='Item'&&n.attrs.Type==='Category'&&(n.attrs.Library??args.library)===args.library);const rank=new Map((genreFolders[args.genre]??[...missionFolders]).map((name,i)=>[t.paths.get(name)?.attrs.Id,i]));const known=refs.filter(n=>rank.has(n.attrs.Id));const sorted=[...known].sort((a,b)=>rank.get(a.attrs.Id)!-rank.get(b.attrs.Id)!);const replacements=sorted.map(n=>xml.slice(n.start,n.end));for(let i=known.length-1;i>=0;i--)xml=xml.slice(0,known[i].start)+replacements[i]+xml.slice(known[i].end);}}
+ {const t=tree();if(t.root){const refs=t.root.childIds.map(i=>t.p.nodes[i]).filter(n=>n.tag==='Item'&&n.attrs.Type==='Category'&&(n.attrs.Library??args.library)===args.library);const rank=new Map((args.rootOrder.length?args.rootOrder:genreFolders[args.genre]??[...missionFolders]).map((name,i)=>[t.paths.get(name)?.attrs.Id,i]));const known=refs.filter(n=>rank.has(n.attrs.Id));const sorted=[...known].sort((a,b)=>rank.get(a.attrs.Id)!-rank.get(b.attrs.Id)!);
+ if (args.rootOrder.length) sorted.push(...refs.filter(n=>!rank.has(n.attrs.Id)));
+ const slots=args.rootOrder.length?refs:known;
+ const replacements=sorted.map(n=>xml.slice(n.start,n.end));
+ for(let i=slots.length-1;i>=0;i--)xml=xml.slice(0,slots[i].start)+replacements[i]+xml.slice(slots[i].end);}}
  const t=tree(),issues:string[]=[];
  for(const n of t.elements){if(t.root&&t.owners.get(n.attrs.Type+':'+n.attrs.Id)===t.root&&['Trigger','FunctionDef','Variable','CustomScript','Preset','Structure'].includes(n.attrs.Type))issues.push('ROOT_ELEMENT: '+n.attrs.Type+':'+n.attrs.Id);if(['Trigger','FunctionDef','Variable','CustomScript','Preset','Structure'].includes(n.attrs.Type)&&!t.owners.has(n.attrs.Type+':'+n.attrs.Id)){
   // Local variables and nested definitions are owned by executable elements, not folders.

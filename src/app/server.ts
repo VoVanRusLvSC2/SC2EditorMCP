@@ -20,6 +20,7 @@ import { registerCascTools } from "../modules/casc/tools.js";
 import { projectPreflight } from "./preflight.js";
 import { registerScriptTools } from "../modules/script/tools.js";
 import { registerTriggerTools } from "../modules/trigger/tools.js";
+import { registerRecoveryTools } from "../modules/triggerRecovery/tools.js";
 import { createUiServer } from "../mcp/uiServer.js";
 import { createProject, type Project } from "./project.js";
 import { registerLiveTools } from "../modules/live/tools.js";
@@ -273,6 +274,7 @@ export function createProjectServer(project: Project) {
     );
   if (enabled("script")) registerScriptTools(server, project.script);
   if (enabled("script")) registerTriggerTools(server, project.trigger);
+  if (enabled("recovery")) registerRecoveryTools(server, project.workspace);
   registerAuthoringTools(server, project, {
     script: enabled("script"),
     terrain: enabled("terrain") && enabled("placement") && enabled("browse"),

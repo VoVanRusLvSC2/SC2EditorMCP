@@ -119,6 +119,36 @@ test("compact spell animation participates in the same verified-asset transactio
   assert.deepEqual(f.workspace.draftFiles(), []);
 });
 
+test("one Data tool creates a derived unit, spells and their cards as one transaction", async (t) => {
+  const f = await fixture(t);
+  const tool = f.tools.get("data.unit.with_spells")!;
+  const request = {
+    file, dryRun: false, stage: false, backup: false,
+    unit: { from: "Marine", id: "FieldImmortal" },
+    spells: [
+      { kind: "damage", id: "FieldCannon", damage: 200, model: "Impact", face: "Face", slot: 10 },
+      { kind: "pulse", id: "FieldPulse", damage: 35, model: "Impact", face: "Face", slot: 11 },
+    ],
+  };
+  const failed = await tool.invoke(tool.schema.parse({
+    ...request, spells: [request.spells[0], { ...request.spells[1], slot: 10 }],
+  }), {});
+  assert.equal((failed as { isError?: boolean }).isError, true);
+  assert.equal(await fs.readFile(path.join(f.root, file), "utf8"), original);
+  const applied = await tool.invoke(tool.schema.parse({...request, spells: [
+    request.spells[0], { ...request.spells[1], face: "PulseFace" },
+  ]}), {});
+  assert.equal((applied as { isError?: boolean }).isError, true, JSON.stringify(applied));
+  assert.equal(await fs.readFile(path.join(f.root, file), "utf8"), original);
+  const successful = await tool.invoke(tool.schema.parse({...request, spells: [request.spells[0]]}), {});
+  assert.notEqual((successful as { isError?: boolean }).isError, true, JSON.stringify(successful));
+  const saved = await fs.readFile(path.join(f.root, file), "utf8");
+  assert.match(saved, /<CUnit id="FieldImmortal" parent="Marine"/);
+  assert.match(saved, /<CActorUnit id="FieldImmortal"/);
+  assert.match(saved, /<CEffectDamage id="FieldCannonDamage"/);
+  assert.match(saved, /AbilCmd="FieldCannon,Execute"/);
+});
+
 test("projectile spell expands native travel and impact presentation with explicit source templates", () => {
   const ops = expandSpellRecipe(
     spellRecipeSchema.parse({
@@ -177,13 +207,14 @@ test("compact projectile saves launch, native missile, impact and unit card atom
 </Catalog>`,
     );
   await fs.writeFile(path.join(f.root, file), source);
-  const script =
-    `data unit file=${file} id=Hero from=Marine\n` +
-    command(
-      "id=Bolt kind=projectile damage=40 sourceEffect=NativeLaunch sourceActor=NativeAction unit=Hero slot=11",
-    );
-  const result = await runMcpBatch(compileAuthorScript(script, "save", f.tools), f.tools, {});
-  assert.equal(result.ok, true, JSON.stringify(result));
+  const tool = f.tools.get("data.unit.with_spells")!;
+  const request = tool.schema.parse({
+    file, dryRun: false, stage: false, backup: false, unit: { from: "Marine", id: "Hero" },
+    spells: [{ id: "Bolt", kind: "projectile", damage: 40, sourceEffect: "NativeLaunch",
+      sourceActor: "NativeAction", slot: 11, model: "Impact", face: "Face" }],
+  });
+  const result = await tool.invoke(request, {});
+  assert.notEqual((result as { isError?: boolean }).isError, true, JSON.stringify(result));
   const saved = await fs.readFile(path.join(f.root, file), "utf8"),
     document = new DataDocument(saved),
     objects = document.objects();

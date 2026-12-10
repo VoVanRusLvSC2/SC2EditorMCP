@@ -657,6 +657,15 @@ GenericAttack selectors and named missile/beam Model links. Both are declared
 profile audits: a resolved link does not prove model loading, animation, sound
 or visible impact. Native frames and timed gameplay observations remain required.
 
+For a derived combat unit with a new card, call data.unit.with_spells once.
+Supply the unit-copy parameters in unit and one to four spell definitions in
+spells. Provide an explicit command-card slot for each spell. The tool fills in
+the derived unit ID, expands the same spell recipes and validates the whole
+group in a single transaction. Use exact source asset IDs; unsupported missile
+profiles or card collisions reject the whole candidate. A compact projectile
+can reuse its native missile and sound templates, with exact timing for more
+complex sequences requiring the detailed Data operations.
+
 These are creation-only presets. Detailed tools author nonstandard graphs or
 modify existing entries. Up to500 **expanded** native operations may share a
 Data apply. Missing dependencies and unsupported profiles remain errors. Static

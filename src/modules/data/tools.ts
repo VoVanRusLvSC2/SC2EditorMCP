@@ -245,6 +245,20 @@ export function registerDataTools(server: McpServer, context: DataToolContext): 
     description:'Create a derived Unit and one independent main Actor from a unique active source. Few scalar parameters: id/from and optional life/shields/energy/speed/scale/heroic. Auto-selects the source main Actor and pins its Model and identity-dependent presentation, retaining movement/attack/death fields. Native weapons/abilities/morphs remain shared; this is not a recursive graph clone. Ambiguous/layered concrete Actors and existing IDs reject. Atomic Data/preload group, dry-run by default; save the whole group. Static validity does not prove playback.',
     inputSchema:unitCopySchema.extend(bundleLifecycle),
   },async({file,dryRun,stage,backup,...recipe})=>authorResult(bundleResult({file,dryRun,stage,backup,operations:[{op:'recipe.unitCopy',...recipe}]})));
+  server.registerTool('data.unit.with_spells', {
+    description: 'Create a derived Unit, an independent main Actor, and one to four spells in one guarded catalog transaction. Each spell binds an explicit command card slot. Reuses all unit-copy and native spell rules. Dry-run by default; reports build timing without starting StarCraft II.',
+    inputSchema: z.object({
+      unit: unitCopySchema,
+      spells: z.array(z.object(spellRecipeSchema.shape).omit({ unit: true })
+        .extend({ slot: z.number().int().min(0).max(14) }).strict()).min(1).max(4),
+      ...bundleLifecycle,
+    }).strict(),
+  }, async ({ unit, spells, ...lifecycle }) => authorResult(bundleResult({
+    ...lifecycle,
+    operations: [{ op: 'recipe.unitCopy', ...unit },
+      ...spells.map(spell => ({ op: 'recipe.spell' as const,
+        ...spellRecipeSchema.parse({ ...spell, unit: unit.id }) }))],
+  })));
   server.registerTool('data.spell',{
     description:'One complete native spell graph: damage, pulse, line, ring, burn or projectile. Required id/kind/damage/model/face use exact catalog IDs; scalar options tune mechanics. Projectile requires sourceEffect+sourceActor from a supported native missile/GenericAttack profile, retaining ammo/mover/travel and sounds. Optional unit+slot binds a guarded 3x5 card; cast/channel/finish add verified real sequences to that unit main Actor in the same transaction (optional actor selects it, loopCast defaults false). Delay requires warningModel; model is impact feedback, sound optional. Area hits enemy ground units with an overlap lock; burn damage is per tick. Templates: pulse Stimpack, line/ring EMP, others Snipe; sourceAbility changes inherited targeting. Localization remains separate. Creation only, no silent overwrite. Atomic, dry-run by default; native playback/balance unverified.',
     inputSchema:spellRecipeSchema.safeExtend(bundleLifecycle),

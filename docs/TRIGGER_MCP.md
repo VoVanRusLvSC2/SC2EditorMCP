@@ -43,6 +43,33 @@ deliberately reorganized diagnostic fixture is separate evidence from the
 original graph's equivalence. Native compilation, save/reopen and execution of
 the exact saved artifact remain distinct checks.
 
+## Build editable GUI from a saved Galaxy source
+
+The separate recovery module is available in the recovery, script, workflow,
+map-builder and all profiles. Use recovery.status to inspect the prepared local
+SC2 Galaxy Trigger Recovery checkout. SC2_TRIGGER_RECOVERY_ROOT overrides its
+location. SC2_CASC_ROOT selects the installed game. The module checks the
+official stable release on the first recovery build and at most every
+30 minutes per retained process. It fast-forwards only the clean main branch
+of the expected checkout and keeps local ahead, divergent, or dirty checkouts.
+An unavailable upstream or a release requiring a dependency setup leaves the
+local runtime in use and records the reason. SC2_TRIGGER_RECOVERY_AUTO_UPDATE=0
+disables the release check.
+
+Use recovery.build with a workspace-relative packed map. Optionally add a
+saved galaxy file to replace the template logic on a private copy. Write source
+comments that explain rules, state transitions and execution order. The source
+and its hash are retained in the build evidence. Editor-compiled Galaxy and GUI
+comment recovery have their own format and coverage.
+
+Optional folder assignments take a GUI element type, exact recovered name or
+ID, optional library ID and a destination rooted in FUNCTIONS, MAIN, GAMEPLAY,
+OBJECTIVE or CINEMATIC. The original executable elements stay intact when
+moving category references. The strict comparison runs by default when its
+pinned benchmark is installed. A review result may still include an inspectable
+candidate in the job directory. Compile and test it separately after reviewing
+the offline report. The module never starts the Editor or the game.
+
 ## Reviewed Trigger Revize imports
 
 `trigger.import_revised` stages a reviewed XML file from the workspace with its

@@ -113,3 +113,21 @@ test('polygon scatter respects concavity, reserved paths and reproducible seed',
 test('compact commands compile project and terrain lifecycle without JSON scaffolding',()=>{
  const steps=compileAuthorScript('project organize genre=mission\nterrain compose zone=west tileset=Agria rect=10,10,20,20 count=5','save');assert.equal(steps[0].tool,'project.organize');assert.equal(steps[1].tool,'modkit.save');assert.equal(steps[2].tool,'terrain.compose');assert.deepEqual(steps[2].args.area,{type:'rectangle',minX:10,minY:10,maxX:20,maxY:20});assert.equal(steps[2].args.dryRun,false);
 });
+
+test('one ordered batch moves 120 trigger references and preserves every definition', () => {
+ const roots=['FUNCTIONS','MAIN','GAMEPLAY','OBJECTIVE','CINEMATIC'];
+ const ids=Array.from({length:120},(_,i)=>'T'+i);
+ const definitions=ids.map(id=>'<Element Type="Trigger" Id="'+id+'"><Identifier>'+id+'</Identifier></Element>').join('');
+ const items=ids.map(id=>'<Item Type="Trigger" Id="'+id+'"/>').join('');
+ const initial='<TriggerData><Root><Item Type="Category" Id="UNRELATED"/>'+items+'</Root>'
+  + '<Element Type="Category" Id="UNRELATED"><Identifier>LEGACY</Identifier></Element>'
+  + definitions+'</TriggerData>';
+ const assignments=ids.map((id,i)=>({type:'Trigger' as const,id,folder:roots[i%roots.length]}));
+ const args={folders:[...roots].reverse(),rootOrder:roots,assignments};
+ const organized=organizeTriggerXml(initial,args);
+ assert.equal(organized.moved.length,120);
+ assert.equal(organized.issues.length,0);
+ assert.deepEqual(organized.folders.map(f=>f.path),[...roots,'LEGACY']);
+ assert.ok(organized.xml.includes(definitions));
+ assert.equal(organizeTriggerXml(organized.xml,args).changed,false);
+});
