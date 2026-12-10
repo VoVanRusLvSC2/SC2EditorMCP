@@ -25,6 +25,8 @@ export const aiButtonFiles = [
 ];
 
 export const aiButtonDigest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+export const aiButtonFilesFor = ({ windowLayout }) => windowLayout === "embedded-workspace-v9"
+  ? [...aiButtonFiles, "bridge/live_panel.mjs"] : aiButtonFiles;
 
 const compatibleEditorVersions = ["5.0.17.98310", "5.0.17.98745"];
 
@@ -32,7 +34,8 @@ export function aiButtonBuildId(pin) {
   const { revision, editorVersion, supportedEditorVersions, windowLayout } = pin;
   if (!/^[a-f0-9]{40}$/.test(revision ?? "") || editorVersion !== compatibleEditorVersions[0] ||
       (windowLayout !== undefined && !["right-sidebar-v1", "embedded-panel-v2", "embedded-workspace-v3", "embedded-workspace-v4",
-        "embedded-workspace-v5", "embedded-workspace-v6", "embedded-workspace-v7", "embedded-workspace-v8"].includes(windowLayout)))
+        "embedded-workspace-v5", "embedded-workspace-v6", "embedded-workspace-v7", "embedded-workspace-v8",
+        "embedded-workspace-v9"].includes(windowLayout)))
     throw Error("AI_BUTTON_MANIFEST_INVALID");
   if (supportedEditorVersions !== undefined &&
       JSON.stringify(supportedEditorVersions) !== JSON.stringify(compatibleEditorVersions))
@@ -52,6 +55,7 @@ export async function inspectAiButtonModule(directory) {
     throw Error("AI_BUTTON_MANIFEST_INVALID");
   const manifest = JSON.parse(await fs.readFile(manifestFile, "utf8"));
   aiButtonBuildId(manifest);
+  const expectedFiles = aiButtonFilesFor(manifest);
   if (
     manifest.schemaVersion !== 1 ||
     manifest.id !== "editor-ai-button" ||
@@ -59,11 +63,11 @@ export async function inspectAiButtonModule(directory) {
     manifest.editorExecutable !== "SC2Editor_x64.exe" ||
     !manifest.files ||
     Array.isArray(manifest.files) ||
-    Object.keys(manifest.files).sort().join("\n") !== [...aiButtonFiles].sort().join("\n")
+    Object.keys(manifest.files).sort().join("\n") !== [...expectedFiles].sort().join("\n")
   )
     throw Error("AI_BUTTON_MANIFEST_INVALID");
   let bytes = 0;
-  for (const file of aiButtonFiles) {
+  for (const file of expectedFiles) {
     const target = path.join(root, file);
     const info = await fs.lstat(target);
     const relative = path.relative(realRoot, await fs.realpath(target));
@@ -85,7 +89,7 @@ export async function inspectAiButtonModule(directory) {
 export async function copyAiButtonModule(source, destination) {
   const manifest = await inspectAiButtonModule(source);
   await fs.mkdir(destination, { recursive: true });
-  for (const file of [...aiButtonFiles, "module.json"]) {
+  for (const file of [...aiButtonFilesFor(manifest), "module.json"]) {
     const target = path.join(destination, file);
     await fs.mkdir(path.dirname(target), { recursive: true });
     // A fresh output directory avoids overwriting a DLL in an active Editor.

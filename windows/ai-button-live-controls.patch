@@ -1,0 +1,1741 @@
+diff --git a/bridge/live_panel.mjs b/bridge/live_panel.mjs
+new file mode 100644
+index 0000000..6eda837
+--- /dev/null
++++ b/bridge/live_panel.mjs
+@@ -0,0 +1,130 @@
++import { spawn } from 'node:child_process';
++import { createInterface } from 'node:readline';
++import { existsSync } from 'node:fs';
++import path from 'node:path';
++
++const samePath = (a, b) => typeof a === 'string' && typeof b === 'string' &&
++  path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase();
++const readOnly = new Set(['live.document.status', 'live.history']);
++const panelTools = new Set([...readOnly, 'live.undo', 'live.redo']);
++const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
++
++export function connectionIssue(config) {
++  if (!config) return 'SC2 MCP is missing or disabled in Codex settings.';
++  if (config.type !== 'stdio') return 'Panel checks require a local stdio SC2 MCP.';
++  if (!config.command) return 'The configured SC2 MCP launch command is empty.';
++  if (config.cwd && !existsSync(config.cwd)) return 'The configured SC2 MCP working directory is missing.';
++  if (path.isAbsolute(config.command) && !existsSync(config.command)) return 'The configured SC2 MCP executable is missing.';
++  if (config.args?.some(arg => path.isAbsolute(arg) && /\.(?:mjs|cjs|js)$/i.test(arg) && !existsSync(arg)))
++    return 'The configured SC2 MCP entry script is missing. Build the server or update its path.';
++  if (config.env?.SC2_UI_ROOT && !existsSync(config.env.SC2_UI_ROOT)) return 'The configured SC2 MCP workspace is missing.';
++  return '';
++}
++
++// Use a short-lived, separate MCP session. A Data history ticket is consumed in
++// the same session that inspected it. Never replay a mutation on timeout.
++export async function withLiveMcp(config, work) {
++  const issue = connectionIssue(config);
++  if (issue) throw Error(issue);
++  const env = { ...process.env, ...config.env, SC2_MCP_PROFILE: 'editor-live' };
++  delete env.SC2_MCP_MODULES;
++  const child = spawn(config.command, config.args || [], {
++    cwd: config.cwd || undefined, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'],
++    env,
++  });
++  let number = 0, closed = false;
++  const pending = new Map();
++  const finish = error => {
++    closed = true;
++    for (const { reject } of pending.values()) reject(error);
++    pending.clear();
++  };
++  child.on('error', () => finish(Error('Could not launch the configured SC2 MCP.')));
++  child.stdin.on('error', () => finish(Error('SC2 MCP closed its input.')));
++  child.on('close', () => finish(Error('SC2 MCP exited before replying.')));
++  const output = createInterface({ input: child.stdout });
++  output.on('line', line => {
++    if (line.length > 1024 * 1024) return;
++    try {
++      const reply = JSON.parse(line);
++      const ticket = pending.get(reply.id);
++      if (!ticket) return;
++      pending.delete(reply.id);
++      if (reply.error) ticket.reject(Error('SC2 MCP rejected the panel request.'));
++      else ticket.resolve(reply.result);
++    } catch { /* Wait for the bounded request deadline. */ }
++  });
++  const send = msg => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n');
++  const request = (method, params) => new Promise((resolve, reject) => {
++    if (closed) return reject(Error('SC2 MCP is disconnected.'));
++    const id = ++number;
++    pending.set(id, { resolve, reject });
++    send({ id, method, params });
++  });
++  const timer = setTimeout(() => {
++    finish(Error('SC2 MCP did not respond in time. Inspect the map before repeating an edit.'));
++    child.kill();
++  }, 20000);
++  try {
++    await request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'sc2-live-panel', version: '1' } });
++    send({ method: 'notifications/initialized' });
++    return await work(async (name, args) => {
++      if (!panelTools.has(name)) throw Error('Unsupported panel command.');
++      const reply = await request('tools/call', { name, arguments: args });
++      if (reply?.isError) throw Error(reply.content?.[0]?.text?.slice(0, 300) || 'SC2 MCP rejected the operation.');
++      return reply.structuredContent ?? JSON.parse(reply.content[0].text);
++    });
++  } finally {
++    clearTimeout(timer);
++    output.close();
++    child.stdin.end();
++    if (!closed) setTimeout(() => { if (!closed) child.kill(); }, 2000).unref();
++  }
++}
++
++export async function verifyDocument(call, context) {
++  if (!context.path || !/^\d+$/.test(context.windowId) || !/^\d+$/.test(context.processId))
++    throw Error('The active map path could not be verified.');
++  const state = await call('live.document.status', { archive: context.path, windowId: context.windowId });
++  if (!samePath(state.archive, context.path) || String(state.processId) !== context.processId ||
++      typeof state.documentDirty !== 'boolean') throw Error('SC2 MCP reported a different document.');
++  return { dirty: state.documentDirty, ready: !(state.dialogPresent || state.pendingInput || state.pendingXmlBuffers) };
++}
++
++const liveEdits = /^(?:live\.(?:data\.(?:author|append_xml|create_|remove_|attach_|detach_)|trigger\.(?:patch$|create$|gather_workers$|append_|set_|bind$|edit$|move$|rename$|new_declaration$)|terrain\.(?:raise|lower|paint|cliff|vision|water|pathing|visibility|flatten)|placement\.(?:create|move$|delete$|duplicate$|region_(?!shapes$))|text\.(?:set$|remove$|create$|author$|style)|ui\.(?:create$|remove$|rename$|author$)|cutscene\.(?:create$|rename$|node_|actor_flag$|animation_layer_add$|property_layer_add$)|document\.save$|import\.(?:apply$|remove$)))/;
++const accepted = new Set(['applied', 'created', 'saved', 'removed', 'renamed', 'buffer_applied', 'partial', 'unknown',
++  'needs_validation', 'stopped', 'already_current', 'undone', 'redone']);
++
++export function liveReceipt(item, context) {
++  if (!item || item.type !== 'mcpToolCall' || item.server !== 'sc2editor' || !liveEdits.test(item.tool)) return;
++  let value = item.result?.structuredContent;
++  try { value ??= JSON.parse(item.result?.content?.find(c => c.type === 'text')?.text ?? 'null'); } catch { return; }
++  if (!value || !accepted.has(value.status) || !samePath(value.archive ?? item.arguments?.archive, context.path)) return;
++  const windowId = String(value.windowId ?? item.arguments?.windowId ?? '');
++  const groupId = /^live\.data\./.test(item.tool) && value.status === 'applied' && !value.pendingId &&
++    uuid.test(value.groupId ?? '') && /^\d+$/.test(windowId) ? value.groupId : '';
++  return {
++    tool: item.tool, status: value.status, saved: value.saved === true,
++    item: String(value.path ?? value.name ?? '').slice(0, 100),
++    completed: Number.isSafeInteger(value.completed) ? value.completed : null,
++    groupId, windowId, direction: groupId ? 'undo' : '',
++  };
++}
++
++export async function moveDataGroup(call, context, receipt, direction) {
++  if (!receipt?.groupId || receipt.direction !== direction || !['undo', 'redo'].includes(direction))
++    throw Error('This change has no matching Data history entry.');
++  const state = await verifyDocument(call, context);
++  if (!state.ready) throw Error('Finish the open editor input before using history.');
++  const target = { archive: context.path, windowId: receipt.windowId, mode: 'data_group' };
++  const history = await call('live.history', target);
++  if (history.status !== 'inspected' || history.blocked || history[direction]?.enabled !== true ||
++      history[direction].groupId !== receipt.groupId || !uuid.test(history.historyId ?? '') ||
++      !samePath(history.archive, context.path) || String(history.processId) !== context.processId) {
++    throw Error('The Data history changed. Inspect the current editor state.');
++  }
++  const moved = await call('live.' + direction, { ...target, historyId: history.historyId });
++  if (moved.status !== (direction === 'undo' ? 'undone' : 'redone'))
++    throw Error('Could not verify the history step. Inspect the map before retrying.');
++  return { ...receipt, status: moved.status, saved: false, direction: direction === 'undo' ? 'redo' : 'undo' };
++}
+diff --git a/bridge/main.mjs b/bridge/main.mjs
+index ad912e2..90b67ce 100644
+--- a/bridge/main.mjs
++++ b/bridge/main.mjs
+@@ -14,6 +14,7 @@ import path from 'node:path';
+ import os from 'node:os';
+ import { pathToFileURL, fileURLToPath } from 'node:url';
+ import { createMcpFreshener } from './mcp_refresh.mjs';
++import { connectionIssue, liveReceipt, moveDataGroup, verifyDocument, withLiveMcp } from './live_panel.mjs';
+ import { chatTitle, compactTitle, firstUserTitle, isContextTitle } from './chat_titles.mjs';
+ import { recordTurnDiff, listChanges, changeDiff, revertChange, workspaceRoot } from './file_changes.mjs';
+ import { snapshotWorkspace, observedDiff } from './workspace_snapshot.mjs';
+@@ -38,25 +39,62 @@ let provider = 'codex',
+   selected = '',
+   running = null,
+   generation = 0;
+-let mapContext = { path: '', dirty: false, caption: '', windowId: '', processId: '', inferred: false },
++let mapContext = { path: '', dirty: false, caption: '', windowId: '', processId: '', inferred: false, module: '' },
+   mcpStatus = tr('SC2 MCP: проверка...', 'SC2 MCP: checking...');
++let confirmedDocument, documentError = '', mcpError = '', activeReceipt, historyBusy = false;
++let probeVersion = 0, probeRunning = false, probeQueued = false, reconnecting = false;
+ // Display the MCP status and detected map name. This does not confirm that MCP is bound to the
+ // map in memory.
+ function showContext() {
+-  const name = mapContext.path ? path.basename(mapContext.path) : '';
++  const name = path.win32.basename(mapContext.path || mapContext.caption);
++  const dirty = confirmedDocument?.dirty ?? mapContext.dirty;
++  const identity = confirmedDocument ? tr('подтверждена', 'verified') : tr('не подтверждена', 'unverified');
+   emit(
+     'mcp',
+     mcpStatus +
+       ' · ' +
+       (name
+-        ? `${tr('карта', 'map')}: ${name}${mapContext.inferred ? tr(' (по истории редактора)', ' (from editor history)') : ''}${mapContext.dirty ? tr(' (есть несохранённые изменения)', ' (unsaved changes)') : ''}`
++        ? `${name} · ${mapContext.module || 'Editor'} · ${identity}${dirty ? tr(' · не сохранена', ' · unsaved') : ''}`
+         : tr('карта не определена', 'map not identified')),
+   );
+ }
++function showLiveReceipt() {
++  const r = activeReceipt;
++  const state = r?.saved ? tr('сохранено', 'saved') : confirmedDocument?.dirty ?
++    tr('в редакторе, не сохранено', 'in editor, unsaved') : tr('сверьте сохранение', 'verify Save status');
++  emit('live_receipt', r ? [r.tool.replace(/^live\./, ''), r.status, r.item, state].filter(Boolean).join(' · ') : '',
++    r?.direction === 'undo' && confirmedDocument?.ready ? '1' : '',
++    r?.direction === 'redo' && confirmedDocument?.ready ? '1' : '');
++}
++
++async function probeDocument() {
++  probeQueued = true;
++  if (probeRunning || running || historyBusy) return;
++  probeRunning = true;
++  try {
++    while (probeQueued && !running && !historyBusy) {
++      probeQueued = false;
++      const request = mapContext;
++      const version = probeVersion;
++      try {
++        const proof = request.path ? await withLiveMcp(sc2Config(true)?.sc2editor, call => verifyDocument(call, request)) : null;
++        if (version !== probeVersion) continue;
++        confirmedDocument = proof;
++        documentError = proof ? '' : tr('Полный путь карты не определён.', 'The full map path is unavailable.');
++      } catch (error) {
++        if (version !== probeVersion) continue;
++        confirmedDocument = undefined;
++        documentError = String(error.message || error).slice(0, 300);
++      }
++      showContext();
++      showLiveReceipt();
++    }
++  } finally { probeRunning = false; }
++}
+ // Add editor context and map instructions to the model prompt. This text does not itself grant
+ // map access or replace MCP verification.
+ function mapPrompt(text) {
+-  const map = mapContext.path
++  const map = confirmedDocument && mapContext.path
+     ? `Document in this SC2 Editor window: ${JSON.stringify(mapContext.path)}. ${mapContext.inferred ? 'The path was inferred from an abbreviated title and Editor history; verify the window identity through MCP. ' : ''}${mapContext.dirty ? 'The Editor contains unsaved changes; the saved file may differ.' : 'This identifies the saved file; inspect the Editor for unsaved changes.'}`
+     : `The exact open-map path is unresolved (title: ${JSON.stringify(mapContext.caption)}). Do not guess another map. Read-only connectivity inspection does not require a map path; resolve the explicit path before any edit.`;
+   return `[Контекст SC2 Editor]\n${map}\nEditor identity: windowId=${JSON.stringify(mapContext.windowId)}, processId=${JSON.stringify(mapContext.processId)}. Work on this map by default. Default editing workflow: change this current open document, then use live.document.status and live.document.save for a requested same-file save, and summarize the applied changes. Never create, export or open another map/checkpoint/Save As copy unless the user explicitly requests a copy. If a requested in-memory operation (including object placement) is unsupported, report that gap and do not silently substitute checkpoint authoring. A missing save or placement tool may be an old connection: inspect live.capabilities.apiVersion and refresh/reconnect before concluding. Native save includes all current unsaved user edits. The MCP workspace may point elsewhere; do not treat it as the current map. Author map content through MCP. For a connectivity-only test, discover/enable live.windows and live.capabilities or live.memory.capabilities through modkit.tools/modkit.enable_tools in focused profiles, then inspect them read-only. If those discovery helpers are absent, use the tools already exposed by the profile; a missing discovery helper does not establish that live APIs are absent. Do not ask the user to save or call live.connect merely to test connectivity; an unsaved document is not a connection failure. For requested direct-memory Unit scalar edits, discover live.memory.read/set and select the matching Data window from the same process/document, even if this panel belongs to Terrain. These tools accept unsaved document values and do not require live.connect. These numeric memory tools edit existing local Unit fields. Discover other current-document operations from actual live.capabilities and tool schemas: live.placement.*, live.terrain.*, live.trigger.*, live.data.*, live.ui.* and live.text.* are separate providers with their own supported subsets. For new self-contained GUI triggers prefer live.trigger.create with an inline typed plan or live.trigger.income; use live.trigger.catalog for exact Game Link identities. The AI window can remain open: supported trigger tools resolve the matching native module in the same process/document. Do not ask the user to close this AI panel, change the MCP workspace or create a plan file merely to submit an inline trigger. Never infer that a provider is unavailable from an older prompt description; discover the actual connected tools first. If live.memory.* is absent, report the unavailable/stale MCP connection or profile and reconnect it to the updated server; saving will not expose missing tools. live.connect is ONLY the separately selected saved-checkpoint workflow, which imports a private copy and requires a saved file. Use the explicit map path and exact window/process identity; do not infer unsupported capabilities or silently replace either workflow. Preserve unsaved work, user dialogs and uncertain results. Do not claim a memory edit was applied until native value readback confirms it. A title/history path match alone is not authoritative in-memory document binding.\n\n[Сообщение пользователя]\n${text}`;
+@@ -227,6 +265,13 @@ class AppServer {
+     if (m.method === 'item/agentMessage/delta') emit('delta', p.delta || '');
+     if (m.method === 'item/started' && p.item?.type === 'mcpToolCall')
+       emit('event', `MCP: ${p.item.server} / ${p.item.tool}`);
++    if (m.method === 'item/completed' && running?.provider === 'codex') {
++      const receipt = liveReceipt(p.item, mapContext);
++      if (receipt) {
++        activeReceipt = receipt;
++        showLiveReceipt();
++      }
++    }
+     if (m.method === 'item/started' && p.item?.type === 'commandExecution')
+       emit('event', tr('Выполняется команда', 'Running a command'));
+     if (m.method === 'turn/completed') {
+@@ -389,10 +434,10 @@ async function codexConnect(gen) {
+     codex = new AppServer(codexPath);
+     await codex.start();
+   }
+-  const [account, models, mcp] = await Promise.all([
+-    codex.request('account/read', { refreshToken: false }),
+-    codex.request('model/list', { limit: 100 }),
+-    codex.request('mcpServerStatus/list', { limit: 100 }),
++  const connection = codex;
++  const [account, models] = await Promise.all([
++    connection.request('account/read', { refreshToken: false }),
++    connection.request('model/list', { limit: 100 }),
+   ]);
+   if (gen !== generation || provider !== 'codex') return;
+   emit(
+@@ -403,7 +448,28 @@ async function codexConnect(gen) {
+   for (const m of models.data || [])
+     emit('model', m.model || m.id, m.displayName || m.model || m.id, m.isDefault ? '1' : '0');
+   emit('models_end');
++  // A slow MCP status query must not block chat or write a stale error into the transcript.
++  void checkCodexMcp(connection, gen);
++  await listCodex(gen);
++  if (gen === generation && connection === codex && provider === 'codex') emit('ready', '1');
++}
++async function checkCodexMcp(connection, gen) {
++  let mcp;
++  try {
++    mcp = await connection.request('mcpServerStatus/list', { limit: 100 });
++  } catch (error) {
++    if (gen !== generation || connection !== codex || provider !== 'codex') return;
++    mcpError = String(error.message || error).slice(0, 300);
++    mcpStatus = tr('SC2 MCP: статус недоступен', 'SC2 MCP: status unavailable');
++    showContext();
++    void probeDocument();
++    return;
++  }
++  if (gen !== generation || connection !== codex || provider !== 'codex') return;
+   const server = (mcp.data || []).find((x) => x.name === 'sc2editor');
++  mcpError = server?.toolsError
++    ? connectionIssue(sc2Config(true)?.sc2editor) || 'The configured server did not return its tool list.'
++    : server ? '' : 'SC2 MCP is not configured in Codex.';
+   mcpStatus = server
+     ? server.toolsError
+       ? tr('SC2 MCP: ошибка подключения', 'SC2 MCP: connection error')
+@@ -412,8 +478,7 @@ async function codexConnect(gen) {
+         : tr('SC2 MCP настроен', 'SC2 MCP configured')
+     : tr('SC2 MCP не найден в настройках Codex', 'SC2 MCP not found in Codex settings');
+   showContext();
+-  await listCodex(gen);
+-  if (gen === generation && provider === 'codex') emit('ready', '1');
++  void probeDocument();
+ }
+ // Fetch local app-server chats and associate them with Codex desktop projects and colors.
+ async function listCodex(gen = generation) {
+@@ -636,7 +701,7 @@ async function sendCodex(text, images) {
+         'MCP refresh queued before the turn; inspect tools for actual capabilities',
+       ),
+     );
+-  const turnCwd = mapContext.path ? path.dirname(mapContext.path) : cwd;
++  const turnCwd = confirmedDocument && mapContext.path ? path.dirname(mapContext.path) : cwd;
+   running.cwd = turnCwd;
+   try {
+     running.root = workspaceRoot(turnCwd);
+@@ -746,7 +811,7 @@ function sc2RuntimeFingerprint() {
+ }
+ // Read sc2editor configuration from Codex for Claude and the MCP version check. Support stdio
+ // and HTTP, with a wrapper when a cwd is specified.
+-function sc2Config() {
++function sc2Config(raw = false) {
+   if (!codexPath) return undefined;
+   try {
+     const config = JSON.parse(
+@@ -762,6 +827,7 @@ function sc2Config() {
+     if (t.type === 'stdio') {
+       const env = { ...process.env, ...(t.env || {}) };
+       for (const n of t.env_vars || []) if (process.env[n] !== undefined) env[n] = process.env[n];
++      if (raw) return { sc2editor: { type: 'stdio', command: t.command, args: t.args || [], cwd: t.cwd, env } };
+       if (t.cwd) {
+         const wrapper = path.join(path.dirname(fileURLToPath(import.meta.url)), 'mcp_spawn.mjs');
+         env.SC2_AI_MCP_SPEC = Buffer.from(
+@@ -1047,6 +1113,7 @@ async function finishCodexTurn(completed, turn) {
+   }
+   running = null;
+   emit('busy', '0');
++  void probeDocument();
+   emit(
+     'status',
+     turn.status === 'completed'
+@@ -1118,15 +1185,82 @@ async function handle(line) {
+     emit('login_url', url.href);
+     emit('status', tr('Завершите вход в браузере', 'Finish sign-in in your browser'));
+   } else if (cmd === 'map') {
+-    mapContext = {
++    const updated = {
+       path: a[0] || '',
+       dirty: a[1] === '1',
+       caption: a[2] || '',
+       windowId: a[3] || '',
+       processId: a[4] || '',
+       inferred: a[5] === '1',
++      module: a[6] || '',
+     };
++    const changed = updated.path !== mapContext.path || updated.caption !== mapContext.caption ||
++      updated.processId !== mapContext.processId;
++    const dirtyChanged = updated.dirty !== mapContext.dirty;
++    const moduleChanged = updated.windowId !== mapContext.windowId || updated.module !== mapContext.module;
++    if (changed) {
++      confirmedDocument = undefined;
++      activeReceipt = undefined;
++      documentError = '';
++      probeVersion++;
++    } else if (moduleChanged) {
++      probeVersion++;
++    }
++    mapContext = updated;
++    showContext();
++    showLiveReceipt();
++    if (changed || moduleChanged || dirtyChanged || (!confirmedDocument && !documentError)) void probeDocument();
++  } else if (cmd === 'mcp_details') {
++    emit('mcp_details', [mcpStatus, mcpError, mapContext.module, mapContext.path || mapContext.caption,
++      confirmedDocument ? tr('Карта подтверждена MCP.', 'MCP verified the open document.') : documentError]
++      .filter(Boolean).join('\r\n'));
++  } else if (cmd === 'mcp_reconnect') {
++    if (running || historyBusy || reconnecting) return;
++    reconnecting = true;
++    confirmedDocument = undefined;
++    probeVersion++;
++    mcpError = '';
++    documentError = '';
++    mcpStatus = tr('SC2 MCP: проверка...', 'SC2 MCP: checking...');
+     showContext();
++    showLiveReceipt();
++    emit('ready', '0');
++    emit('status', tr('Подключение...', 'Connecting...'));
++    try {
++      if (provider === 'codex') {
++        codex?.close();
++        codex = undefined;
++        sectionPromise = null;
++        await codexConnect(generation);
++      } else await claudeConnect(generation);
++    } catch (error) {
++      mcpError = String(error.message || error).slice(0, 300);
++      mcpStatus = tr('SC2 MCP: ошибка подключения', 'SC2 MCP: connection error');
++      emit('status', tr('Ошибка связи', 'Connection error'));
++      showContext();
++    } finally {
++      reconnecting = false;
++      void probeDocument();
++    }
++  } else if (cmd === 'live_history') {
++    if (running || historyBusy || !confirmedDocument?.ready || !activeReceipt?.direction) return;
++    const current = activeReceipt;
++    const target = mapContext;
++    const version = probeVersion;
++    historyBusy = true;
++    activeReceipt = { ...current, direction: '' };
++    showLiveReceipt();
++    try {
++      const moved = await withLiveMcp(sc2Config(true)?.sc2editor,
++        call => moveDataGroup(call, target, current, a[0]));
++      if (version === probeVersion) activeReceipt = moved;
++    } catch (error) {
++      emit('mcp_details', String(error.message || error).slice(0, 400));
++    } finally {
++      historyBusy = false;
++      showLiveReceipt();
++      void probeDocument();
++    }
+   } else if (cmd === 'refresh') {
+     if (provider === 'codex') await listCodex();
+     else await listClaude();
+@@ -1211,7 +1345,7 @@ async function handle(line) {
+     questionRequest.answers[q.id] = { answers: [a[0] || ''] };
+     askNext();
+   } else if (cmd === 'send') {
+-    if (running) throw Error(tr('Дождитесь завершения ответа.', 'Wait for the response to finish.'));
++    if (running || historyBusy || reconnecting) return;
+     const images = loadAttachedImages(a.slice(1).filter(Boolean));
+     if (!a[0]?.trim() && !images.length) return;
+     provider === 'codex' ? await sendCodex(a[0] || '', images) : await sendClaude(a[0] || '', images);
+diff --git a/build.ps1 b/build.ps1
+index 5eabdfb..e681266 100644
+--- a/build.ps1
++++ b/build.ps1
+@@ -165,5 +165,7 @@ try {
+     if ($LASTEXITCODE) { throw 'Map context test failed.' }
+     & .\image_attachment_test.exe
+     if ($LASTEXITCODE) { throw 'Image attachment test failed.' }
++    node --test (Join-Path $PSScriptRoot 'tests\live_panel.test.mjs')
++    if ($LASTEXITCODE) { throw 'Live panel test failed.' }
+ }
+ finally { Pop-Location }
+diff --git a/src/ai_button.cpp b/src/ai_button.cpp
+index 1135160..f2303dc 100644
+--- a/src/ai_button.cpp
++++ b/src/ai_button.cpp
+@@ -21,6 +21,7 @@
+ #include "locales_generated.h"
+ #include "chat_markdown.h"
+ #include "chat_outline.h"
++#include "panel_context.h"
+ 
+ // Versioned properties and class names identify old DLL instances after an in-place update and
+ // help prevent duplicate buttons.
+@@ -63,7 +64,10 @@ constexpr wchar_t kLegacyProperty35[] = L"SC2AIButton.context.v35";
+ constexpr wchar_t kLegacyProperty36[] = L"SC2AIButton.context.v36";
+ constexpr wchar_t kLegacyProperty37[] = L"SC2AIButton.context.v37";
+ constexpr wchar_t kLegacyProperty38[] = L"SC2AIButton.context.v38";
+-constexpr wchar_t kProperty[] = L"SC2AIButton.context.v39";
++constexpr wchar_t kLegacyProperty39[] = L"SC2AIButton.context.v39";
++constexpr wchar_t kLegacyProperty40[] = L"SC2AIButton.context.v40";
++constexpr wchar_t kLegacyProperty41[] = L"SC2AIButton.context.v41";
++constexpr wchar_t kProperty[] = L"SC2AIButton.context.v42";
+ constexpr wchar_t kLegacyWindowClass1[] = L"SC2AIButton.Window.v1";
+ constexpr wchar_t kLegacyWindowClass2[] = L"SC2AIButton.Window.v2";
+ constexpr wchar_t kLegacyWindowClass3[] = L"SC2AIButton.Window.v3";
+@@ -102,7 +106,10 @@ constexpr wchar_t kLegacyWindowClass35[] = L"SC2AIButton.Window.v35";
+ constexpr wchar_t kLegacyWindowClass36[] = L"SC2AIButton.Window.v36";
+ constexpr wchar_t kLegacyWindowClass37[] = L"SC2AIButton.Window.v37";
+ constexpr wchar_t kLegacyWindowClass38[] = L"SC2AIButton.Window.v38";
+-constexpr wchar_t kWindowClass[] = L"SC2AIButton.Window.v39";
++constexpr wchar_t kLegacyWindowClass39[] = L"SC2AIButton.Window.v39";
++constexpr wchar_t kLegacyWindowClass40[] = L"SC2AIButton.Window.v40";
++constexpr wchar_t kLegacyWindowClass41[] = L"SC2AIButton.Window.v41";
++constexpr wchar_t kWindowClass[] = L"SC2AIButton.Window.v42";
+ constexpr size_t kMaxImages = 5;
+ constexpr ULONGLONG kMaxImagesBytes = 20ull * 1024 * 1024;
+ constexpr UINT kCommand = 60000;
+@@ -192,8 +199,13 @@ struct Context {
+     TBBUTTONINFOW original;
+     // Controls owned by the separate AI window.
+     HWND aiToolbar, codex, claude, heading, status, description, history, input, send, placeholder;
+-    HWND settings, model, config, showAll, showEditor, deleteChat, outlineButton, changesButton;
+-    HWND chatHistoryToggle, presentationToggle, hidePanel;
++    HWND settings, model, config, showAll, showEditor, deleteChat, outlineButton;
++    HWND presentationToggle, hidePanel;
++    HWND liveCard, liveUndo, liveRedo;
++    HWND contextHost = nullptr, dragHost = nullptr;
++    std::wstring contextTitle, widthModule;
++    LONG preferredPanelWidth = 0, dragRight = 0, dragOffset = 0, dragOriginalWidth = 0;
++    bool hasLiveCard = false, cardUndo = false, cardRedo = false;
+     bool claudeSelected, allChats, historyOpen;
+     int fileCommands[3];
+     HIMAGELIST aiImages;
+@@ -698,6 +710,12 @@ enum : int {
+     kChatHistoryToggle = 126,
+     kPresentationToggle = 127,
+     kHidePanel = 128,
++    kMcpReconnect = 150,
++    kMcpDetails = 151,
++    kAddSelection = 152,
++    kLiveCard = 153,
++    kLiveUndo = 154,
++    kLiveRedo = 155,
+     kPreviewBase = 130,
+     kRemoveImageBase = 140
+ };
+@@ -750,9 +768,8 @@ void DrawIconButton(Context *ctx, const DRAWITEMSTRUCT &item) {
+         return;
+     }
+     bool disabled = (item.itemState & ODS_DISABLED) != 0;
+-    bool active = (id == kShowAll && ctx->allChats) || (id == kShowEditor && !ctx->allChats) ||
+-                  (id == kChatHistoryToggle && ctx->historyOpen);
+-    if (id == kPresentationToggle || id == kChatHistoryToggle || id == kHidePanel) {
++    bool active = (id == kShowAll && ctx->allChats) || (id == kShowEditor && !ctx->allChats);
++    if (id == kPresentationToggle || id == kHidePanel) {
+         FillRect(dc, &r, ctx->embedded && ctx->panelBrush ? ctx->panelBrush : GetSysColorBrush(COLOR_WINDOW));
+         COLORREF fill = active || (item.itemState & ODS_SELECTED) ? RGB(218, 234, 250) : RGB(255, 255, 255);
+         HBRUSH background = CreateSolidBrush(fill);
+@@ -777,7 +794,7 @@ void DrawIconButton(Context *ctx, const DRAWITEMSTRUCT &item) {
+             SelectObject(dc, oldFont);
+         return;
+     }
+-    const bool onHeader = id == kSettings || id == kOutline || id == kChanges || id == kShowAll ||
++    const bool onHeader = id == kSettings || id == kOutline || id == kShowAll ||
+                           id == kShowEditor || id == kDeleteChat;
+     COLORREF bg = active ? RGB(230, 239, 250)
+                          : onHeader && ctx->embedded ? RGB(246, 249, 253) : RGB(255, 255, 255);
+@@ -825,15 +842,6 @@ void DrawIconButton(Context *ctx, const DRAWITEMSTRUCT &item) {
+             line(-7, y, -5, y);
+             line(-2, y, 8, y);
+         }
+-    } else if (id == kChanges) {
+-        line(-6, -8, 4, -8);
+-        line(4, -8, 8, -4);
+-        line(8, -4, 8, 8);
+-        line(8, 8, -6, 8);
+-        line(-6, 8, -6, -8);
+-        line(-3, -2, 5, -2);
+-        line(-3, 2, 5, 2);
+-        line(-3, 6, 3, 6);
+     } else if (id == kSettings) {
+         Ellipse(dc, cx - 5, cy - 5, cx + 6, cy + 6);
+         for (int i = 0; i < 8; ++i) {
+@@ -885,6 +893,22 @@ void SelectProvider(Context *ctx, bool claude) {
+     }
+     SetWindowTextW(ctx->heading, claude ? L"Claude" : L"Codex");
+ }
++void LayoutControls(Context *ctx, HWND window);
++void SendMapContext(Context *ctx, bool force);
++void ShowFileChanges(Context *ctx, HWND window);
++void AddEditorSelection(Context *ctx);
++void UpdateSettingsActions(Context *ctx) {
++    if (!IsWindow(ctx->settings))
++        return;
++    EnableWindow(GetDlgItem(ctx->settings, kMcpReconnect), !ctx->busy);
++    EnableWindow(GetDlgItem(ctx->settings, kAddSelection), !ctx->busy && ctx->ready);
++    EnableWindow(GetDlgItem(ctx->settings, kChanges), !ctx->changes.empty());
++    LONG length = GetWindowTextLengthW(ctx->mcp);
++    std::wstring status(static_cast<size_t>(length) + 1, L'\0');
++    GetWindowTextW(ctx->mcp, status.data(), length + 1);
++    SetDlgItemTextW(ctx->settings, kMcp, status.c_str());
++}
++
+ // Handle provider selection and sign-in from Settings. Do not switch providers during an
+ // active response.
+ LRESULT CALLBACK SettingsProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+@@ -906,10 +930,62 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         MoveWindow(ctx->codex, 20, 54, 150, 26, TRUE);
+         MoveWindow(ctx->claude, 20, 86, 150, 26, TRUE);
+         MoveWindow(login, 20, 123, 220, 30, TRUE);
+-        MoveWindow(note, 20, 166, 340, 65, TRUE);
++        MoveWindow(note, 20, 158, 390, 48, TRUE);
++        Control(window, L"STATIC", L"SC2 MCP", SS_LEFT, 113);
++        MoveWindow(GetDlgItem(window, 113), 20, 220, 390, 22, TRUE);
++        HWND mcp = Control(window, L"STATIC", L"", SS_LEFT | SS_ENDELLIPSIS, kMcp);
++        MoveWindow(mcp, 20, 247, 390, 21, TRUE);
++        Control(window, L"STATIC", Tr(ctx, L"Чат", L"Chat"), SS_LEFT, 114);
++        MoveWindow(GetDlgItem(window, 114), 20, 320, 390, 22, TRUE);
++        struct SettingAction { int id, x, y; const wchar_t *label; };
++        const SettingAction actions[] = {
++            {kMcpReconnect, 20, 275, Tr(ctx, L"Переподключить MCP", L"Reconnect MCP")},
++            {kMcpDetails, 219, 275, Tr(ctx, L"Диагностика", L"Diagnostics")},
++            {kChatHistoryToggle, 20, 348, ctx->historyOpen ? Tr(ctx, L"Скрыть чаты", L"Hide chats")
++                                                       : Tr(ctx, L"Показать чаты", L"Show chats")},
++            {kChanges, 219, 348, Tr(ctx, L"Изменения файлов", L"File changes")},
++            {kAddSelection, 20, 385, Tr(ctx, L"Вставить выделение", L"Add selection")},
++        };
++        for (const auto &action : actions) {
++            HWND button = Control(window, L"BUTTON", action.label, BS_PUSHBUTTON | WS_TABSTOP, action.id);
++            if (!button)
++                return -1;
++            MoveWindow(button, action.x, action.y, 191, 28, TRUE);
++        }
++        ShowWindow(GetDlgItem(window, kChatHistoryToggle), ctx->embedded ? SW_SHOWNA : SW_HIDE);
+         SelectProvider(ctx, ctx->claudeSelected);
++        UpdateSettingsActions(ctx);
+         return 0;
+     }
++    if (msg == WM_COMMAND && ctx && HIWORD(w) == BN_CLICKED &&
++        l && reinterpret_cast<HWND>(l) == GetDlgItem(window, LOWORD(w))) {
++        switch (LOWORD(w)) {
++        case kMcpReconnect:
++            if (!ctx->busy) {
++                SendMapContext(ctx, true);
++                SendBridge(ctx->bridge, "mcp_reconnect");
++            }
++            return 0;
++        case kMcpDetails:
++            SendBridge(ctx->bridge, "mcp_details");
++            return 0;
++        case kChatHistoryToggle:
++            ctx->historyOpen = !ctx->historyOpen;
++            LayoutControls(ctx, ctx->window);
++            InvalidateRect(ctx->window, nullptr, TRUE);
++            DestroyWindow(window);
++            return 0;
++        case kChanges:
++            ShowFileChanges(ctx, window);
++            return 0;
++        case kAddSelection:
++            if (!ctx->busy && ctx->ready) {
++                DestroyWindow(window);
++                AddEditorSelection(ctx);
++            }
++            return 0;
++        }
++    }
+     if (msg == WM_COMMAND && ctx && LOWORD(w) == kLogin) {
+         if (ctx->claudeSelected) {
+             if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open",
+@@ -960,15 +1036,21 @@ void OpenSettings(Context *ctx, HWND owner) {
+     wc.cbSize = sizeof(wc);
+     wc.lpfnWndProc = SettingsProc;
+     wc.hInstance = moduleHandle;
+-    wc.lpszClassName = L"SC2AIButton.Settings.v39";
++    wc.lpszClassName = L"SC2AIButton.Settings.v42";
+     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+         return;
+     RECT r{};
+     GetWindowRect(owner, &r);
++    MONITORINFO monitor{sizeof(monitor)};
++    GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &monitor);
++    constexpr LONG width = 442, height = 468;
++    const auto &work = monitor.rcWork;
++    const LONG x = (std::max)(work.left, (std::min)(r.right - width - 18, work.right - width));
++    const LONG y = (std::max)(work.top, (std::min)(r.top + 40, work.bottom - height));
+     CreateWindowExW(WS_EX_DLGMODALFRAME, wc.lpszClassName, Tr(ctx, L"Настройки AI", L"AI Settings"),
+-                    WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, r.left + 40, r.top + 40, 400, 280, owner,
++                    WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, x, y, width, height, owner,
+                     nullptr, moduleHandle, ctx);
+ }
+ 
+@@ -1205,29 +1287,35 @@ void LayoutControls(Context *ctx, HWND window) {
+     const int headingY = top;
+     MoveWindow(ctx->heading, mainX, headingY, headingW, 27, TRUE);
+     MoveWindow(ctx->status, mainX + headingW + 8, headingY,
+-               (std::max)(1, mainW - headingW - 116), 27, TRUE);
++               (std::max)(1, mainW - headingW - 82), 27, TRUE);
+     MoveWindow(ctx->config, mainX + mainW - 30, headingY, 30, 27, TRUE);
+     MoveWindow(ctx->outlineButton, mainX + mainW - 64, headingY, 30, 27, TRUE);
+-    MoveWindow(ctx->changesButton, mainX + mainW - 98, headingY, 30, 27, TRUE);
+     const int actionWidth = (std::max)(24, (mainW - 16) / 3);
+     const int modeW = compact ? (std::min)(actionWidth, ControlTextWidth(ctx->presentationToggle) + 24)
+                               : ControlTextWidth(ctx->presentationToggle) + 24;
+     if (compact) {
+         const int hideW = (std::min)(actionWidth, ControlTextWidth(ctx->hidePanel) + 24);
+-        const int chatW = (std::min)(actionWidth, ControlTextWidth(ctx->chatHistoryToggle) + 24);
+-        MoveWindow(ctx->chatHistoryToggle, mainX, top + 34, chatW, 27, TRUE);
+-        MoveWindow(ctx->presentationToggle, mainX + chatW + 8, top + 34, modeW, 27, TRUE);
++        MoveWindow(ctx->presentationToggle, mainX, top + 34, modeW, 27, TRUE);
+         MoveWindow(ctx->hidePanel, mainX + mainW - hideW, top + 34, hideW, 27, TRUE);
+         MoveWindow(ctx->mcp, mainX, top + 69, mainW, 22, TRUE);
+     } else {
+         MoveWindow(ctx->presentationToggle, mainX + mainW - modeW, top + 32, modeW, 27, TRUE);
+         MoveWindow(ctx->mcp, mainX, top + 34, (std::max)(1, mainW - modeW - 12), 22, TRUE);
+     }
+-    ShowWindow(ctx->chatHistoryToggle, compact ? SW_SHOWNA : SW_HIDE);
+     ShowWindow(ctx->hidePanel, compact ? SW_SHOWNA : SW_HIDE);
+ 
++    const int historyButtonWidth = 52;
++    const int liveCardY = top + (compact ? 94 : 64);
++    MoveWindow(ctx->liveCard, mainX, liveCardY, (std::max)(1, mainW - 2 * historyButtonWidth - 8), 25, TRUE);
++    MoveWindow(ctx->liveUndo, mainX + mainW - 2 * historyButtonWidth - 4, liveCardY, historyButtonWidth, 25, TRUE);
++    MoveWindow(ctx->liveRedo, mainX + mainW - historyButtonWidth, liveCardY, historyButtonWidth, 25, TRUE);
++    for (const auto control : {ctx->liveCard, ctx->liveUndo, ctx->liveRedo})
++        ShowWindow(control, ctx->hasLiveCard ? SW_SHOWNA : SW_HIDE);
++    EnableWindow(ctx->liveUndo, ctx->cardUndo && !ctx->busy);
++    EnableWindow(ctx->liveRedo, ctx->cardRedo && !ctx->busy);
++
+     const bool showHistory = !compact || ctx->historyOpen;
+-    const int transcriptTop = top + (compact ? 101 : 60);
++    const int transcriptTop = liveCardY + (ctx->hasLiveCard ? 32 : 4);
+     int historyTop = compact ? transcriptTop : top - 4;
+     int listHeight = compact ? (std::max)(44, (std::min)(152, (height - historyTop) / 4))
+                              : (std::max)(1, height - top - 44);
+@@ -1499,12 +1587,43 @@ std::wstring Workspace(HWND owner) {
+ }
+ // Send the map path, unsaved flag, and window/process IDs to the bridge. The path alone does
+ // not prove MCP is bound to the in-memory document.
+-void SendMapContext(Context *ctx) {
+-    auto map = ReadMapContext(ctx->owner);
+-    SendBridge(ctx->bridge, "map",
+-               {map.path, map.dirty ? L"1" : L"0", map.caption,
+-                std::to_wstring(reinterpret_cast<UINT_PTR>(ctx->owner)),
+-                std::to_wstring(GetCurrentProcessId()), map.inferred ? L"1" : L"0"});
++void SendMapContext(Context *ctx, bool force = false) {
++    const HWND host = IsWindow(ctx->activeEditor) ? ctx->activeEditor : ctx->owner;
++    const auto title = panel::Title(host);
++    if (!force && ctx->contextHost == host && ctx->contextTitle == title) return;
++    const auto map = ReadMapContext(host);
++    const auto module = panel::Module(title);
++    // Document status can resolve from the standard editor frames. Specialized
++    // frames such as Cutscenes use the owning editor as their identity anchor.
++    const auto anchor = module == L"Cutscenes" || module == L"Overview Manager" ? ctx->owner : host;
++    if (!SendBridge(ctx->bridge, "map",
++                   {map.path, map.dirty ? L"1" : L"0", map.caption,
++                    std::to_wstring(reinterpret_cast<UINT_PTR>(anchor)),
++                    std::to_wstring(GetCurrentProcessId()), map.inferred ? L"1" : L"0", module})) return;
++    ctx->contextHost = host;
++    ctx->contextTitle = title;
++}
++
++void AddEditorSelection(Context *ctx) {
++    const auto host = IsWindow(ctx->activeEditor) ? ctx->activeEditor : ctx->owner;
++    const auto selection = panel::Selection(host, panel::Module(panel::Title(host)));
++    if (selection.empty()) {
++        SetWindowTextW(ctx->status, Tr(ctx, L"Выберите одну строку в редакторе", L"Select one editor row"));
++        return;
++    }
++    const auto map = ReadMapContext(host);
++    if (map.caption.empty()) return;
++    const auto slash = map.caption.find_last_of(L"\\/");
++    const auto name = slash == map.caption.npos ? map.caption : map.caption.substr(slash + 1);
++    const auto length = GetWindowTextLengthW(ctx->input);
++    const auto line = std::wstring(length ? L"\r\n" : L"") + L"[SC2 · " + name + L"] " + selection + L"\r\n";
++    if (static_cast<size_t>(length) + line.size() > 12000) {
++        SetWindowTextW(ctx->status, Tr(ctx, L"Черновик слишком длинный", L"Draft is too long"));
++        return;
++    }
++    SendMessageW(ctx->input, EM_SETSEL, length, length);
++    SendMessageW(ctx->input, EM_REPLACESEL, TRUE, reinterpret_cast<LPARAM>(line.c_str()));
++    SetFocus(ctx->input);
+ }
+ constexpr COLORREF kAIColor = RGB(0, 105, 170);
+ constexpr COLORREF kUserColor = RGB(35, 40, 46);
+@@ -1852,7 +1971,9 @@ void UpdateControls(Context *ctx) {
+                                                                : Tr(ctx, L"Отправить", L"Send")));
+     InvalidateRect(ctx->send, nullptr, TRUE);
+     EnableWindow(ctx->model, ctx->ready && !ctx->busy && !ctx->modelIds.empty());
+-    EnableWindow(ctx->changesButton, !ctx->changes.empty());
++    UpdateSettingsActions(ctx);
++    EnableWindow(ctx->liveUndo, ctx->cardUndo && !ctx->busy);
++    EnableWindow(ctx->liveRedo, ctx->cardRedo && !ctx->busy);
+     EnableWindow(ctx->chatList, ctx->ready && !ctx->busy);
+     EnableWindow(ctx->showAll, ctx->ready && !ctx->busy);
+     EnableWindow(ctx->showEditor, ctx->ready && !ctx->busy);
+@@ -2040,7 +2161,7 @@ void ShowDiffWindow(Context *ctx, const std::wstring &patch) {
+     wc.hInstance = moduleHandle;
+     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+-    wc.lpszClassName = L"SC2AIButton.Diff.v39";
++    wc.lpszClassName = L"SC2AIButton.Diff.v42";
+     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+         return;
+     std::wstring display;
+@@ -2089,7 +2210,7 @@ void ShowFileChanges(Context *ctx, HWND window) {
+         AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(actions), label.c_str());
+     }
+     RECT r{};
+-    GetWindowRect(ctx->changesButton, &r);
++    GetWindowRect(GetDlgItem(window, kChanges), &r);
+     UINT picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTALIGN | TPM_LEFTBUTTON,
+                                  r.right, r.bottom, 0, window, nullptr);
+     DestroyMenu(menu);
+@@ -2125,8 +2246,19 @@ void OnBridge(Context *ctx, const BridgeEvent &e) {
+                 L"Codex", MB_OK | MB_ICONERROR);
+     } else if (e.kind == "status")
+         SetWindowTextW(ctx->status, value(0).c_str());
+-    else if (e.kind == "mcp")
++    else if (e.kind == "mcp") {
+         SetWindowTextW(ctx->mcp, value(0).c_str());
++        UpdateSettingsActions(ctx);
++    } else if (e.kind == "mcp_details")
++        MessageBoxW(IsWindow(ctx->settings) ? ctx->settings : ctx->window, value(0).c_str(),
++                    L"SC2 MCP", MB_OK | MB_ICONINFORMATION);
++    else if (e.kind == "live_receipt") {
++        ctx->hasLiveCard = !value(0).empty();
++        ctx->cardUndo = value(1) == L"1";
++        ctx->cardRedo = value(2) == L"1";
++        SetWindowTextW(ctx->liveCard, value(0).c_str());
++        LayoutControls(ctx, ctx->window);
++    }
+     else if (e.kind == "error") {
+         AddTranscript(ctx, TranscriptKind::Error,
+                       std::wstring(Tr(ctx, L"[Ошибка] ", L"[Error] ")) + value(0));
+@@ -2158,15 +2290,15 @@ void OnBridge(Context *ctx, const BridgeEvent &e) {
+         ++ctx->historyRevision;
+         ctx->transcript.clear();
+         ctx->changes.clear();
+-        EnableWindow(ctx->changesButton, FALSE);
++        UpdateSettingsActions(ctx);
+         RenderTranscript(ctx);
+     } else if (e.kind == "changes_begin") {
+         ctx->changes.clear();
+-        EnableWindow(ctx->changesButton, FALSE);
++        UpdateSettingsActions(ctx);
+     } else if (e.kind == "change") {
+         ctx->changes.push_back({value(0), value(1), value(2), value(3), value(4) == L"1"});
+     } else if (e.kind == "changes_end") {
+-        EnableWindow(ctx->changesButton, !ctx->changes.empty());
++        UpdateSettingsActions(ctx);
+     } else if (e.kind == "change_diff" && value(0) == ctx->selectedId) {
+         ShowDiffWindow(ctx, value(2));
+     } else if (e.kind == "history")
+@@ -2883,7 +3015,15 @@ void PlaceEmbeddedChat(Context *ctx, HWND preference = nullptr, bool frameChange
+     const LONG available = visible.right - visible.left;
+     const LONG preferredWidth = (std::max)(available * 35 / 100, 360L);
+     const LONG compactWidth = (std::min)(300L, available * 40 / 100);
+-    const LONG width = (std::min)(preferredWidth, (std::max)(compactWidth, available - 920));
++    const auto module = panel::Module(panel::Title(host));
++    if (ctx->widthModule != module) {
++        ctx->widthModule = module;
++        ctx->preferredPanelWidth = panel::ReadWidth(module);
++    }
++    const LONG maximum = (std::min)(2400L, (std::max)(compactWidth, available - (std::min)(780L, available * 3 / 5)));
++    const LONG width = ctx->preferredPanelWidth > 0
++        ? std::clamp(ctx->preferredPanelWidth, compactWidth, maximum)
++        : (std::min)(preferredWidth, (std::max)(compactWidth, available - 920));
+     const LONG top = (std::max)(visible.top, strip.bottom);
+     const LONG footerGap = (std::min)(14L, (std::max)(0L, (visible.bottom - top) / 24));
+     const LONG bottom = (std::min)(visible.bottom, footerTop) - footerGap;
+@@ -2980,12 +3120,13 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         if (ctx->rich)
+             SendMessageW(ctx->description, EM_SETEVENTMASK, 0, ENM_LINK);
+         ctx->historyOpen = false;
+-        ctx->chatHistoryToggle = Control(window, L"BUTTON", Tr(ctx, L"Чаты", L"Chats"),
+-                                         BS_OWNERDRAW | WS_TABSTOP, kChatHistoryToggle);
+         ctx->presentationToggle = Control(window, L"BUTTON", Tr(ctx, L"Панель в редакторе", L"Embed in Editor"),
+                                           BS_OWNERDRAW | WS_TABSTOP, kPresentationToggle);
+         ctx->hidePanel = Control(window, L"BUTTON", Tr(ctx, L"Скрыть", L"Hide"),
+                                  BS_OWNERDRAW | WS_TABSTOP, kHidePanel);
++        ctx->liveCard = Control(window, L"STATIC", L"", SS_CENTERIMAGE | SS_ENDELLIPSIS, kLiveCard);
++        ctx->liveUndo = Control(window, L"BUTTON", Tr(ctx, L"Отмена", L"Undo"), BS_PUSHBUTTON | WS_TABSTOP, kLiveUndo);
++        ctx->liveRedo = Control(window, L"BUTTON", Tr(ctx, L"Повтор", L"Redo"), BS_PUSHBUTTON | WS_TABSTOP, kLiveRedo);
+         ctx->history =
+             Control(window, L"STATIC", Tr(ctx, L"ЧАТЫ", L"CHATS"), SS_LEFT | SS_CENTERIMAGE, kHistory);
+         ctx->showAll = Control(window, L"BUTTON", Tr(ctx, L"Все", L"All"),
+@@ -3013,9 +3154,6 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+                               BS_OWNERDRAW | WS_TABSTOP, kSettings);
+         ctx->outlineButton = Control(window, L"BUTTON", Tr(ctx, L"Оглавление", L"Contents"),
+                                      BS_OWNERDRAW | WS_TABSTOP, kOutline);
+-        ctx->changesButton = Control(window, L"BUTTON", Tr(ctx, L"Изменения файлов", L"File changes"),
+-                                     BS_OWNERDRAW | WS_TABSTOP, kChanges);
+-        EnableWindow(ctx->changesButton, FALSE);
+         EnableWindow(ctx->outlineButton, FALSE);
+         ctx->input = Control(window, L"EDIT", L"", ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL, kInput);
+         ctx->placeholder = Control(window, L"STATIC", Tr(ctx, L"Сообщение для AI…", L"Message AI…"),
+@@ -3041,12 +3179,12 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         if (ctx->headerFont)
+             SendMessageW(ctx->heading, WM_SETFONT, reinterpret_cast<WPARAM>(ctx->headerFont), FALSE);
+         if (ctx->labelFont)
+-            for (HWND label : {ctx->status, ctx->mcp, ctx->chatHistoryToggle, ctx->presentationToggle,
++            for (HWND label : {ctx->status, ctx->mcp, ctx->presentationToggle,
+                                ctx->hidePanel})
+                 SendMessageW(label, WM_SETFONT, reinterpret_cast<WPARAM>(ctx->labelFont), FALSE);
+         SendMessageW(ctx->input, EM_SETLIMITTEXT, 12000, 0);
+         ctx->attach =
+-            Control(window, L"BUTTON", Tr(ctx, L"Картинка", L"Image"), BS_OWNERDRAW | WS_TABSTOP, kAttach);
++            Control(window, L"BUTTON", Tr(ctx, L"Добавить в сообщение", L"Add to message"), BS_OWNERDRAW | WS_TABSTOP, kAttach);
+         for (size_t i = 0; i < kMaxImages; ++i) {
+             ctx->previews[i] = Control(window, L"STATIC", L"", SS_BITMAP | SS_CENTERIMAGE,
+                                        kPreviewBase + static_cast<int>(i));
+@@ -3061,8 +3199,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             Control(window, L"BUTTON", Tr(ctx, L"Отправить", L"Send"), BS_OWNERDRAW | WS_TABSTOP, kSend);
+         if (!ctx->heading || !ctx->status || !ctx->description || !ctx->history || !ctx->input ||
+             !ctx->placeholder || !ctx->send || !ctx->model || !ctx->config || !ctx->outlineButton ||
+-            !ctx->changesButton || !ctx->chatList || !ctx->mcp || !ctx->attach || !ctx->showAll ||
+-            !ctx->showEditor || !ctx->deleteChat || !ctx->chatHistoryToggle || !ctx->presentationToggle ||
++            !ctx->chatList || !ctx->mcp || !ctx->attach || !ctx->showAll ||
++            !ctx->showEditor || !ctx->deleteChat || !ctx->presentationToggle ||
+             !ctx->hidePanel)
+             return -1;
+         ctx->tooltip = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_ALWAYSTIP,
+@@ -3070,7 +3208,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+                                        nullptr, moduleHandle, nullptr);
+         if (ctx->tooltip) {
+             HWND buttons[] = {ctx->attach,     ctx->send,   ctx->showAll,       ctx->showEditor,
+-                              ctx->deleteChat, ctx->config, ctx->outlineButton, ctx->changesButton,
++                              ctx->deleteChat, ctx->config, ctx->outlineButton,
+                               ctx->mcp, ctx->status};
+             for (HWND button : buttons) {
+                 TOOLINFOW info{};
+@@ -3138,6 +3276,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+     if (msg == WM_TIMER && w == 1 && ctx) {
+         SyncFileCommands(ctx);
+         SyncEditorTitle(ctx);
++        if (IsWindowVisible(window))
++            SendMapContext(ctx);
+         return 0;
+     }
+     if (msg == WM_TIMER && w == 2 && ctx) {
+@@ -3146,6 +3286,60 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         FlushTranscript(ctx);
+         return 0;
+     }
++    // The left inset is outside all child controls. Capture only that gutter so
++    // native splitters, chat selection and text editing keep their own input.
++    if (ctx && ctx->embedded && (msg == WM_SETCURSOR || msg == WM_LBUTTONDOWN ||
++        msg == WM_MOUSEMOVE || msg == WM_LBUTTONUP || msg == WM_CAPTURECHANGED)) {
++        POINT point{};
++        if (msg == WM_SETCURSOR) {
++            GetCursorPos(&point);
++        } else {
++            point = {static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l))};
++            ClientToScreen(window, &point);
++        }
++        RECT panelRect{};
++        GetWindowRect(window, &panelRect);
++        const bool gutter = point.x >= panelRect.left && point.x < panelRect.left + 11 &&
++            point.y > panelRect.top + 5 && point.y < panelRect.bottom - 5;
++        if (msg == WM_SETCURSOR && (gutter || ctx->dragHost)) {
++            SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
++            return TRUE;
++        }
++        if (msg == WM_LBUTTONDOWN && gutter && GetParent(window) == ctx->activeEditor) {
++            ctx->dragHost = ctx->activeEditor;
++            ctx->dragRight = panelRect.right;
++            ctx->dragOriginalWidth = ctx->preferredPanelWidth;
++            ctx->dragOffset = point.x - panelRect.left;
++            SetCapture(window);
++            return 0;
++        }
++        if (msg == WM_MOUSEMOVE && ctx->dragHost && (w & MK_LBUTTON)) {
++            if (ctx->dragHost == GetParent(window)) {
++                ctx->preferredPanelWidth = std::clamp(ctx->dragRight - point.x + ctx->dragOffset, 220L, 2400L);
++                PlaceEmbeddedChat(ctx);
++            }
++            return 0;
++        }
++        if (msg == WM_LBUTTONUP && ctx->dragHost) {
++            if (ctx->dragHost == GetParent(window)) {
++                ctx->preferredPanelWidth = std::clamp(ctx->dragRight - point.x + ctx->dragOffset, 220L, 2400L);
++                PlaceEmbeddedChat(ctx);
++                GetWindowRect(window, &panelRect);
++                ctx->preferredPanelWidth = panelRect.right - panelRect.left;
++                panel::SaveWidth(ctx->widthModule, ctx->preferredPanelWidth);
++            }
++            ctx->dragHost = nullptr;
++            ReleaseCapture();
++            return 0;
++        }
++        if (msg == WM_CAPTURECHANGED && ctx->dragHost) {
++            if (ctx->dragHost == GetParent(window)) {
++                ctx->preferredPanelWidth = ctx->dragOriginalWidth;
++                PlaceEmbeddedChat(ctx);
++            }
++            ctx->dragHost = nullptr;
++        }
++    }
+     if (msg == WM_MEASUREITEM && w == kChatList) {
+         auto item = reinterpret_cast<MEASUREITEMSTRUCT *>(l);
+         item->itemHeight = 22;
+@@ -3157,8 +3351,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+     }
+     if (msg == WM_DRAWITEM && ctx &&
+         (w == kAttach || w == kSend || w == kShowAll || w == kShowEditor || w == kDeleteChat ||
+-         w == kSettings || w == kOutline || w == kChanges || w == kPresentationToggle ||
+-         w == kChatHistoryToggle || w == kHidePanel)) {
++         w == kSettings || w == kOutline || w == kPresentationToggle || w == kHidePanel)) {
+         DrawIconButton(ctx, *reinterpret_cast<DRAWITEMSTRUCT *>(l));
+         return TRUE;
+     }
+@@ -3210,8 +3403,11 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         HDC dc = BeginPaint(window, &ps);
+         RECT r{};
+         GetClientRect(window, &r);
+-        if (ctx && ctx->embedded && ctx->panelBrush)
++        if (ctx && ctx->embedded && ctx->panelBrush) {
+             FillRect(dc, &ps.rcPaint, ctx->panelBrush);
++            RECT grip{4, r.bottom / 2 - 14, 6, r.bottom / 2 + 14};
++            FillRect(dc, &grip, GetSysColorBrush(COLOR_3DSHADOW));
++        }
+         // Mark the upper edge of the scrolling conversation without covering its text.
+         if (ctx && IsWindow(ctx->description)) {
+             RECT chat{};
+@@ -3262,7 +3458,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         if (ctx && control == ctx->placeholder) {
+             SetTextColor(dc, RGB(122, 132, 145));
+         } else if (ctx && ctx->embedded && ctx->panelBrush &&
+-                   (control == ctx->heading || control == ctx->status || control == ctx->mcp ||
++                   (control == ctx->heading || control == ctx->status || control == ctx->mcp || control == ctx->liveCard ||
+                     control == ctx->history)) {
+             SetBkColor(dc, RGB(246, 249, 253));
+             SetTextColor(dc, control == ctx->heading ? RGB(22, 43, 64) : RGB(62, 79, 97));
+@@ -3282,10 +3478,6 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             ShowOutline(ctx, window);
+             return 0;
+         }
+-        if (id == kChanges && source == ctx->changesButton) {
+-            ShowFileChanges(ctx, window);
+-            return 0;
+-        }
+         if (id == kPlaceholder && source == ctx->placeholder && HIWORD(w) == STN_CLICKED) {
+             SetFocus(ctx->input);
+             return 0;
+@@ -3304,6 +3496,14 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+                 UpdatePromptPlaceholder(ctx);
+             return 0;
+         }
++        if (HIWORD(w) == BN_CLICKED && !ctx->busy) {
++            if ((id == kLiveUndo && source == ctx->liveUndo && ctx->cardUndo) ||
++                (id == kLiveRedo && source == ctx->liveRedo && ctx->cardRedo)) {
++                SendMapContext(ctx, true);
++                SendBridge(ctx->bridge, "live_history", {id == kLiveUndo ? L"undo" : L"redo"});
++                return 0;
++            }
++        }
+         if (id == kPresentationToggle && source == ctx->presentationToggle && HIWORD(w) == BN_CLICKED) {
+             SetChatPresentation(ctx, !ctx->embedded);
+             return 0;
+@@ -3315,13 +3515,6 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             SetFocus(ctx->activeEditor);
+             return 0;
+         }
+-        if (id == kChatHistoryToggle && source == ctx->chatHistoryToggle && HIWORD(w) == BN_CLICKED) {
+-            ctx->historyOpen = !ctx->historyOpen;
+-            InvalidateRect(source, nullptr, TRUE);
+-            LayoutControls(ctx, window);
+-            InvalidateRect(window, nullptr, TRUE);
+-            return 0;
+-        }
+         if ((id == kShowAll && source == ctx->showAll) || (id == kShowEditor && source == ctx->showEditor)) {
+             ctx->allChats = id == kShowAll;
+             InvalidateRect(ctx->showAll, nullptr, TRUE);
+@@ -3349,7 +3542,20 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+             return 0;
+         }
+         if (id == kAttach && source == ctx->attach && !ctx->busy) {
+-            ChooseImage(ctx);
++            HMENU menu = CreatePopupMenu();
++            if (!menu)
++                return 0;
++            AppendMenuW(menu, MF_STRING, 1, Tr(ctx, L"Добавить изображение…", L"Add image…"));
++            AppendMenuW(menu, MF_STRING, 2, Tr(ctx, L"Вставить выделение редактора", L"Add editor selection"));
++            RECT anchor{};
++            GetWindowRect(ctx->attach, &anchor);
++            UINT choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN,
++                                         anchor.left, anchor.top, 0, window, nullptr);
++            DestroyMenu(menu);
++            if (choice == 1)
++                ChooseImage(ctx);
++            else if (choice == 2)
++                AddEditorSelection(ctx);
+             return 0;
+         }
+         if (id >= kRemoveImageBase && id < kRemoveImageBase + kMaxImages &&
+@@ -3369,7 +3575,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+                 text.resize(length);
+                 bool answer = ctx->awaitingAnswer;
+                 if (!answer)
+-                    SendMapContext(ctx);
++                    SendMapContext(ctx, true);
+                 std::vector<std::wstring> fields{text};
+                 if (!answer)
+                     for (const auto &image : ctx->attachments)
+@@ -3481,7 +3687,6 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
+         ctx->aiToolbar = nullptr;
+         ctx->placeholder = nullptr;
+         ctx->outlineButton = nullptr;
+-        ctx->changesButton = nullptr;
+         ctx->changes.clear();
+         ++ctx->historyRevision;
+         ctx->transcript.clear();
+@@ -3705,7 +3910,9 @@ BOOL CALLBACK CheckLegacyChatWindow(HWND window, LPARAM raw) {
+         !lstrcmpW(cls, L"SC2AIButton.Settings.v31") || !lstrcmpW(cls, L"SC2AIButton.Settings.v32") ||
+         !lstrcmpW(cls, L"SC2AIButton.Settings.v33") || !lstrcmpW(cls, L"SC2AIButton.Settings.v34") ||
+         !lstrcmpW(cls, L"SC2AIButton.Settings.v35") || !lstrcmpW(cls, L"SC2AIButton.Settings.v36") ||
+-        !lstrcmpW(cls, L"SC2AIButton.Settings.v37") || !lstrcmpW(cls, L"SC2AIButton.Settings.v38")) {
++        !lstrcmpW(cls, L"SC2AIButton.Settings.v37") || !lstrcmpW(cls, L"SC2AIButton.Settings.v38") ||
++        !lstrcmpW(cls, L"SC2AIButton.Settings.v39") || !lstrcmpW(cls, L"SC2AIButton.Settings.v40") ||
++        !lstrcmpW(cls, L"SC2AIButton.Settings.v41")) {
+         *safe = false;
+         return FALSE;
+     }
+@@ -3717,8 +3924,13 @@ BOOL CALLBACK CheckLegacyChatWindow(HWND window, LPARAM raw) {
+         lstrcmpW(cls, kLegacyWindowClass31) && lstrcmpW(cls, kLegacyWindowClass32) &&
+         lstrcmpW(cls, kLegacyWindowClass33) && lstrcmpW(cls, kLegacyWindowClass34) &&
+         lstrcmpW(cls, kLegacyWindowClass35) && lstrcmpW(cls, kLegacyWindowClass36) &&
+-        lstrcmpW(cls, kLegacyWindowClass37) && lstrcmpW(cls, kLegacyWindowClass38))
+-        return TRUE;
++        lstrcmpW(cls, kLegacyWindowClass37) && lstrcmpW(cls, kLegacyWindowClass38) &&
++        lstrcmpW(cls, kLegacyWindowClass39) && lstrcmpW(cls, kLegacyWindowClass40) &&
++        lstrcmpW(cls, kLegacyWindowClass41)) {
++        if (EditorModuleToolbar(window))
++            EnumChildWindows(window, CheckLegacyChatWindow, raw);
++        return *safe ? TRUE : FALSE;
++    }
+     HWND input = GetDlgItem(window, kInput), history = GetDlgItem(window, kDescription),
+          list = GetDlgItem(window, kChatList), send = GetDlgItem(window, kSend);
+     wchar_t label[64]{};
+@@ -3761,7 +3973,8 @@ BOOL CALLBACK CloseLegacyWindow(HWND window, LPARAM raw) {
+           !lstrcmpW(cls, kLegacyWindowClass31) || !lstrcmpW(cls, kLegacyWindowClass32) ||
+           !lstrcmpW(cls, kLegacyWindowClass33) || !lstrcmpW(cls, kLegacyWindowClass34) ||
+           !lstrcmpW(cls, kLegacyWindowClass35) || !lstrcmpW(cls, kLegacyWindowClass36) ||
+-          !lstrcmpW(cls, kLegacyWindowClass37) || !lstrcmpW(cls, kLegacyWindowClass38)) &&
++          !lstrcmpW(cls, kLegacyWindowClass37) || !lstrcmpW(cls, kLegacyWindowClass38) ||
++          !lstrcmpW(cls, kLegacyWindowClass39) || !lstrcmpW(cls, kLegacyWindowClass40) || !lstrcmpW(cls, kLegacyWindowClass41)) &&
+          !GetWindow(window, GW_OWNER)) ||
+         ((!lstrcmpW(cls, kLegacyWindowClass1) || !lstrcmpW(cls, kLegacyWindowClass2) ||
+           !lstrcmpW(cls, kLegacyWindowClass4) || !lstrcmpW(cls, kLegacyWindowClass5) ||
+@@ -3769,6 +3982,9 @@ BOOL CALLBACK CloseLegacyWindow(HWND window, LPARAM raw) {
+          GetWindow(window, GW_OWNER) == state->ctx->owner)) {
+         state->wasOpen = true;
+         DestroyWindow(window);
++    } else if (EditorModuleToolbar(window)) {
++        // Recent versions can dock their chat under any open editor module.
++        EnumChildWindows(window, CloseLegacyWindow, raw);
+     }
+     return TRUE;
+ }
+@@ -3802,9 +4018,10 @@ unsigned long long LegacyMask(HWND toolbar) {
+         kLegacyProperty21, kLegacyProperty22, kLegacyProperty23, kLegacyProperty24, kLegacyProperty25,
+         kLegacyProperty26, kLegacyProperty27, kLegacyProperty28, kLegacyProperty29, kLegacyProperty30,
+         kLegacyProperty31, kLegacyProperty32, kLegacyProperty33, kLegacyProperty34, kLegacyProperty35,
+-        kLegacyProperty36, kLegacyProperty37, kLegacyProperty38};
++        kLegacyProperty36, kLegacyProperty37, kLegacyProperty38, kLegacyProperty39,
++        kLegacyProperty40, kLegacyProperty41};
+     unsigned long long mask = 0;
+-    for (unsigned i = 0; i < 38; ++i)
++    for (unsigned i = 0; i < ARRAYSIZE(props); ++i)
+         if (GetPropW(toolbar, props[i]))
+             mask |= 1ull << i;
+     return mask;
+@@ -3845,12 +4062,8 @@ extern "C" __declspec(dllexport) BOOL WINAPI SC2AI_Attach(HWND toolbar, int inde
+     LRESULT count = SendMessageW(toolbar, TB_BUTTONCOUNT, 0, 0);
+     LRESULT current = SendMessageW(toolbar, TB_COMMANDTOINDEX, command, 0);
+     int legacy = 0;
+-    unsigned long long legacyMask = LegacyMask(toolbar);
+-    for (int version = 38; version >= 1; --version)
+-        if (legacyMask & (1ull << (version - 1))) {
+-            legacy = version;
+-            break;
+-        }
++    for (auto versions = LegacyMask(toolbar); versions; versions >>= 1)
++        ++legacy;
+     if (legacy >= 21) {
+         bool safe = true;
+         EnumThreadWindows(GetCurrentThreadId(), CheckLegacyChatWindow, reinterpret_cast<LPARAM>(&safe));
+@@ -3891,7 +4104,7 @@ extern "C" __declspec(dllexport) BOOL WINAPI SC2AI_Attach(HWND toolbar, int inde
+         return FALSE;
+     }
+     if (!normalizeMessage)
+-        normalizeMessage = RegisterWindowMessageW(L"SC2AIButton.Normalize.v39");
++        normalizeMessage = RegisterWindowMessageW(L"SC2AIButton.Normalize.v42");
+     if (!SetWindowSubclass(toolbar, NativeToolbarProc, reinterpret_cast<UINT_PTR>(ctx),
+                            reinterpret_cast<DWORD_PTR>(ctx))) {
+         RemoveWindowSubclass(owner, OwnerProc, reinterpret_cast<UINT_PTR>(ctx));
+@@ -4124,7 +4337,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI SC2AI_Start(void *) {
+         return ERROR_BAD_EXE_FORMAT;
+     if (InterlockedCompareExchange(&started, 1, 0) != 0)
+         return ERROR_ALREADY_EXISTS;
+-    scanMessage = RegisterWindowMessageW(L"SC2AIButton.Scan.v39");
++    scanMessage = RegisterWindowMessageW(L"SC2AIButton.Scan.v42");
+     if (!scanMessage) {
+         InterlockedExchange(&started, 0);
+         return GetLastError();
+diff --git a/src/panel_context.h b/src/panel_context.h
+new file mode 100644
+index 0000000..b82a716
+--- /dev/null
++++ b/src/panel_context.h
+@@ -0,0 +1,199 @@
++#pragma once
++#include <windows.h>
++#include <commctrl.h>
++#include <string>
++#include <vector>
++#include <algorithm>
++
++namespace panel {
++inline std::wstring Title(HWND window) {
++    wchar_t text[2048]{};
++    GetWindowTextW(window, text, ARRAYSIZE(text));
++    return text;
++}
++
++inline std::wstring Module(const std::wstring &title) {
++    const auto end = title.find(L" - [");
++    return end == std::wstring::npos ? L"" : title.substr(0, end);
++}
++
++// Use a qualified editor control, never the chat window's own caret.
++struct Search {
++    int id;
++    const wchar_t *controlClass;
++    HWND found = nullptr;
++    bool ambiguous = false;
++};
++inline BOOL CALLBACK FindControl(HWND window, LPARAM parameter) {
++    auto &search = *reinterpret_cast<Search *>(parameter);
++    wchar_t cls[64]{};
++    if (!IsWindowVisible(window) || (search.id && GetDlgCtrlID(window) != search.id) ||
++        !GetClassNameW(window, cls, ARRAYSIZE(cls)) || lstrcmpW(cls, search.controlClass)) return TRUE;
++    if (search.found) {
++        search.ambiguous = true;
++        return FALSE;
++    }
++    search.found = window;
++    return TRUE;
++}
++inline HWND Control(HWND host, int id, const wchar_t *controlClass) {
++    Search search{id, controlClass};
++    EnumChildWindows(host, FindControl, reinterpret_cast<LPARAM>(&search));
++    return search.ambiguous ? nullptr : search.found;
++}
++
++inline std::wstring TreeLabel(HWND tree, HTREEITEM item) {
++    wchar_t text[512]{};
++    TVITEMW request{};
++    request.mask = TVIF_TEXT;
++    request.hItem = item;
++    request.pszText = text;
++    request.cchTextMax = ARRAYSIZE(text);
++    if (!SendMessageW(tree, TVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&request)) ||
++        wcslen(text) >= ARRAYSIZE(text) - 1) return {};
++    std::wstring label(text);
++    if (!label.empty() && label.back() == L'*') label.pop_back();
++    return label;
++}
++
++inline std::wstring TriggerSelection(HWND host) {
++    const auto tree = Control(host, 28, L"SysTreeView32");
++    if (!tree) return {};
++    auto item = reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0));
++    std::vector<std::wstring> parts;
++    size_t visited = 0;
++    while (item && parts.size() < 16) {
++        const auto label = TreeLabel(tree, item);
++        if (label.empty() || label.find_first_of(L"/\r\n") != label.npos) return {};
++        const auto parent = reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, TVGN_PARENT, reinterpret_cast<LPARAM>(item)));
++        auto sibling = reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, parent ? TVGN_CHILD : TVGN_ROOT,
++            reinterpret_cast<LPARAM>(parent)));
++        unsigned matches = 0;
++        for (; sibling && ++visited <= 8192; sibling = reinterpret_cast<HTREEITEM>(
++            SendMessageW(tree, TVM_GETNEXTITEM, TVGN_NEXT, reinterpret_cast<LPARAM>(sibling))))
++            if (TreeLabel(tree, sibling) == label) ++matches;
++        if (sibling || matches != 1) return {};
++        parts.push_back(label);
++        item = parent;
++    }
++    if (item || parts.empty()) return {};
++    std::wstring result;
++    for (auto p = parts.rbegin(); p != parts.rend(); ++p) {
++        if (!result.empty()) result += L"/";
++        result += *p;
++    }
++    if (result.size() > 1024) return {};
++    return L"Trigger Editor path: " + result;
++}
++
++inline std::wstring Column(HWND list, int column) {
++    wchar_t text[96]{};
++    HDITEMW item{};
++    item.mask = HDI_TEXT;
++    item.pszText = text;
++    item.cchTextMax = ARRAYSIZE(text);
++    const auto header = SendMessageW(list, LVM_GETHEADER, 0, 0);
++    return header && SendMessageW(reinterpret_cast<HWND>(header), HDM_GETITEMW, column,
++        reinterpret_cast<LPARAM>(&item)) ? text : L"";
++}
++
++inline std::wstring Cell(HWND list, int row, int column) {
++    wchar_t text[384]{};
++    LVITEMW item{};
++    item.iSubItem = column;
++    item.pszText = text;
++    item.cchTextMax = ARRAYSIZE(text);
++    auto length = SendMessageW(list, LVM_GETITEMTEXTW, row, reinterpret_cast<LPARAM>(&item));
++    return length > 0 && length < ARRAYSIZE(text) - 1 ? text : L"";
++}
++
++inline int SelectedRow(HWND list) {
++    if (!list || SendMessageW(list, LVM_GETSELECTEDCOUNT, 0, 0) != 1) return -1;
++    return static_cast<int>(SendMessageW(list, LVM_GETNEXTITEM, WPARAM(-1), LVNI_SELECTED));
++}
++
++inline std::wstring DataSelection(HWND host) {
++    const auto list = Control(host, 1025, L"SysListView32");
++    const auto row = SelectedRow(list);
++    if (row < 0) return {};
++    for (int col = 0; col < 16; ++col) {
++        if (Column(list, col) != L"ID") continue;
++        const auto id = Cell(list, row, col);
++        if (!id.empty()) return L"Data ID: " + id + L" · " + Cell(list, row, 0);
++    }
++    // The default table may only show the localized name. Label it accurately.
++    const auto name = Cell(list, row, 0);
++    return name.empty() ? L"" : L"Selected Data row: " + name + L" (resolve its ID before editing)";
++}
++
++inline std::wstring TerrainSelection(HWND host) {
++    const auto regions = Control(host, 1142, L"SysListView32");
++    if (regions && Column(regions, 0) == L"Name") {
++        const auto row = SelectedRow(regions);
++        const auto name = row >= 0 ? Cell(regions, row, 0) : L"";
++        const auto count = SendMessageW(regions, LVM_GETITEMCOUNT, 0, 0);
++        if (name.empty() || count > 8192) return {};
++        unsigned matches = 0;
++        for (int i = 0; i < count; ++i) if (Cell(regions, i, 0) == name) ++matches;
++        if (matches == 1) return L"Region name: " + name;
++        return {};
++    }
++    // Find the instance list by its native headers, avoiding the palette.
++    struct Match { HWND list = nullptr; bool ambiguous = false; } match;
++    EnumChildWindows(host, [](HWND window, LPARAM l) -> BOOL {
++        auto &m = *reinterpret_cast<Match *>(l);
++        wchar_t cls[64]{};
++        if (!IsWindowVisible(window) || !GetClassNameW(window, cls, ARRAYSIZE(cls)) ||
++            lstrcmpW(cls, WC_LISTVIEWW) || Column(window, 0) != L"Type" || Column(window, 1) != L"Name")
++            return TRUE;
++        if (m.list) { m.ambiguous = true; return FALSE; }
++        m.list = window;
++        return TRUE;
++    }, reinterpret_cast<LPARAM>(&match));
++    const auto row = match.ambiguous ? -1 : SelectedRow(match.list);
++    if (row < 0) return {};
++    const auto type = Cell(match.list, row, 0), name = Cell(match.list, row, 1);
++    if (type.empty()) return {};
++    const auto key = SendMessageW(match.list, LVM_MAPINDEXTOID, row, 0);
++    if (key == -1) return {};
++    return L"Placed object: " + type + (name.empty() ? L"" : L" · " + name) +
++        L" · current scene row key " + std::to_wstring(static_cast<unsigned long>(key)) +
++        L" (inspect the current scene before editing)";
++}
++
++inline std::wstring Selection(HWND host, const std::wstring &module) {
++    if (!host || !IsWindowEnabled(host) || GetWindowThreadProcessId(host, nullptr) != GetCurrentThreadId()) return {};
++    if (module == L"Triggers") return TriggerSelection(host);
++    if (module == L"Data") return DataSelection(host);
++    if (module == L"Terrain") return TerrainSelection(host);
++    return {};
++}
++
++inline const wchar_t *WidthKey(const std::wstring &module) {
++    if (module == L"Terrain") return L"Terrain";
++    if (module == L"Triggers") return L"Triggers";
++    if (module == L"Data") return L"Data";
++    if (module == L"Text") return L"Text";
++    if (module == L"UI") return L"UI";
++    if (module == L"Cutscenes") return L"Cutscenes";
++    return L"Other";
++}
++
++inline constexpr wchar_t widthPath[] = L"Software\\SC2Editor-AI-Button\\PanelWidth";
++inline LONG ReadWidth(const std::wstring &module) {
++    DWORD width = 0, bytes = sizeof(width);
++    if (RegGetValueW(HKEY_CURRENT_USER, widthPath, WidthKey(module), RRF_RT_REG_DWORD,
++        nullptr, &width, &bytes) != ERROR_SUCCESS || width < 220 || width > 2400) return 0;
++    return static_cast<LONG>(width);
++}
++inline void SaveWidth(const std::wstring &module, LONG width) {
++    HKEY key = nullptr;
++    if (RegCreateKeyExW(HKEY_CURRENT_USER, widthPath, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr)
++        != ERROR_SUCCESS) return;
++    if (width > 0) {
++        DWORD value = static_cast<DWORD>(width);
++        RegSetValueExW(key, WidthKey(module), 0, REG_DWORD, reinterpret_cast<const BYTE *>(&value), sizeof(value));
++    } else RegDeleteValueW(key, WidthKey(module));
++    RegCloseKey(key);
++}
++}  // namespace panel
+diff --git a/tests/ai_bridge_debug.cpp b/tests/ai_bridge_debug.cpp
+index ab01f93..25d55e8 100644
+--- a/tests/ai_bridge_debug.cpp
++++ b/tests/ai_bridge_debug.cpp
+@@ -13,7 +13,7 @@ static BOOL CALLBACK Find(HWND h, LPARAM) {
+         return TRUE;
+     wchar_t c[128]{};
+     GetClassNameW(h, c, 128);
+-    if (!lstrcmpW(c, L"SC2AIButton.Window.v39") || !lstrcmpW(c, L"SC2AIButton.Window.v23") ||
++    if (!lstrcmpW(c, L"SC2AIButton.Window.v42") || !lstrcmpW(c, L"SC2AIButton.Window.v23") ||
+         !lstrcmpW(c, L"SC2AIButton.Window.v22") || !lstrcmpW(c, L"SC2AIButton.Window.v21") ||
+         !lstrcmpW(c, L"SC2AIButton.Window.v20") || !lstrcmpW(c, L"SC2AIButton.Window.v19") ||
+         !lstrcmpW(c, L"SC2AIButton.Window.v18") || !lstrcmpW(c, L"SC2AIButton.Window.v17") ||
+diff --git a/tests/ai_bridge_live.cpp b/tests/ai_bridge_live.cpp
+index f72c1b3..420837b 100644
+--- a/tests/ai_bridge_live.cpp
++++ b/tests/ai_bridge_live.cpp
+@@ -15,7 +15,7 @@ static BOOL CALLBACK Find(HWND h, LPARAM) {
+     wchar_t cls[128]{}, title[1024]{};
+     GetClassNameW(h, cls, 128);
+     GetWindowTextW(h, title, 1024);
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39"))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42"))
+         ai = h;
+     if (!lstrcmpW(cls, L"#32770") && !wcsncmp(title, L"Terrain - ", 10)) {
+         HWND candidate = GetDlgItem(h, 10);
+diff --git a/tests/ai_switch_test.cpp b/tests/ai_switch_test.cpp
+index c96f4a1..d4cf0f5 100644
+--- a/tests/ai_switch_test.cpp
++++ b/tests/ai_switch_test.cpp
+@@ -14,7 +14,7 @@ static BOOL CALLBACK Find(HWND h, LPARAM) {
+     wchar_t cls[128]{}, title[1024]{};
+     GetClassNameW(h, cls, 128);
+     GetWindowTextW(h, title, 1024);
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39")) {
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42")) {
+         ai = h;
+         aiBar = GetDlgItem(h, 100);
+     }
+diff --git a/tests/chat_color_test.cpp b/tests/chat_color_test.cpp
+index 119b332..0a236bc 100644
+--- a/tests/chat_color_test.cpp
++++ b/tests/chat_color_test.cpp
+@@ -14,14 +14,14 @@ static HWND ai, diffWindow;
+ static BOOL CALLBACK FindDiff(HWND h, LPARAM) {
+     wchar_t cls[128]{};
+     GetClassNameW(h, cls, 128);
+-    if (!lstrcmpW(cls, L"SC2AIButton.Diff.v39"))
++    if (!lstrcmpW(cls, L"SC2AIButton.Diff.v42"))
+         diffWindow = h;
+     return TRUE;
+ }
+ static BOOL CALLBACK Find(HWND h, LPARAM) {
+     wchar_t cls[128]{};
+     GetClassNameW(h, cls, 128);
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39"))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42"))
+         ai = h;
+     return TRUE;
+ }
+@@ -291,7 +291,7 @@ int wmain() {
+         return 49;
+     }
+     HWND edit = GetDlgItem(ai, 105);
+-    HWND composer = GetDlgItem(ai, 107), changes = GetDlgItem(ai, 124), placeholder = GetDlgItem(ai, 125);
++    HWND composer = GetDlgItem(ai, 107), placeholder = GetDlgItem(ai, 125);
+     RECT smallRect{}, largeRect{}, shrunkRect{};
+     if (!placeholder || !(GetWindowLongPtrW(placeholder, GWL_STYLE) & WS_VISIBLE))
+         return 46;
+@@ -313,6 +313,9 @@ int wmain() {
+     GetWindowRect(composer, &shrunkRect);
+     if (shrunkRect.bottom - shrunkRect.top != smallRect.bottom - smallRect.top)
+         return 41;
++    SendMessageW(GetDlgItem(ai, 109), BM_CLICK, 0, 0);
++    HWND settings = FindWindowExW(nullptr, nullptr, L"SC2AIButton.Settings.v42", nullptr);
++    HWND changes = GetDlgItem(settings, 124);
+     if (!changes || IsWindowEnabled(changes))
+         return 42;
+     event("changes_begin");
+diff --git a/tests/collision_ui_test.cpp b/tests/collision_ui_test.cpp
+index b28d904..501e1a5 100644
+--- a/tests/collision_ui_test.cpp
++++ b/tests/collision_ui_test.cpp
+@@ -9,7 +9,7 @@ static HWND ai;
+ static BOOL CALLBACK Find(HWND h, LPARAM) {
+     wchar_t cls[128]{};
+     GetClassNameW(h, cls, 128);
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39"))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42"))
+         ai = h;
+     return TRUE;
+ }
+diff --git a/tests/file_toolbar_test.cpp b/tests/file_toolbar_test.cpp
+index fdbd73b..42348fb 100644
+--- a/tests/file_toolbar_test.cpp
++++ b/tests/file_toolbar_test.cpp
+@@ -20,7 +20,7 @@ static LRESULT CALLBACK OwnerProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+ static BOOL CALLBACK Find(HWND h, LPARAM) {
+     wchar_t cls[128]{};
+     GetClassNameW(h, cls, 128);
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39"))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42"))
+         ai = h;
+     return TRUE;
+ }
+diff --git a/tests/group_ui_test.cpp b/tests/group_ui_test.cpp
+index fe99b44..830b988 100644
+--- a/tests/group_ui_test.cpp
++++ b/tests/group_ui_test.cpp
+@@ -9,7 +9,7 @@ static HWND ai;
+ static BOOL CALLBACK Find(HWND h, LPARAM) {
+     wchar_t cls[128]{};
+     GetClassNameW(h, cls, 128);
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39"))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42"))
+         ai = h;
+     return TRUE;
+ }
+diff --git a/tests/image_ui_test.cpp b/tests/image_ui_test.cpp
+index 7132a3e..3cbc79d 100644
+--- a/tests/image_ui_test.cpp
++++ b/tests/image_ui_test.cpp
+@@ -8,7 +8,7 @@ static HWND ai;
+ static BOOL CALLBACK Find(HWND h, LPARAM) {
+     wchar_t cls[128]{};
+     GetClassNameW(h, cls, 128);
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39"))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42"))
+         ai = h;
+     return TRUE;
+ }
+diff --git a/tests/late_legacy_test.cpp b/tests/late_legacy_test.cpp
+index e8878e3..e080c9b 100644
+--- a/tests/late_legacy_test.cpp
++++ b/tests/late_legacy_test.cpp
+@@ -12,7 +12,7 @@ static BOOL CALLBACK Find(HWND h, LPARAM owner) {
+     GetClassNameW(h, cls, 128);
+     if (!lstrcmpW(cls, L"SC2AIButton.Window.v6") && GetWindow(h, GW_OWNER) == reinterpret_cast<HWND>(owner))
+         legacy = h;
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39") && !GetWindow(h, GW_OWNER))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42") && !GetWindow(h, GW_OWNER))
+         latest = h;
+     return TRUE;
+ }
+diff --git a/tests/legacy_upgrade_test.cpp b/tests/legacy_upgrade_test.cpp
+index 92fbb91..925f222 100644
+--- a/tests/legacy_upgrade_test.cpp
++++ b/tests/legacy_upgrade_test.cpp
+@@ -31,10 +31,11 @@ static BOOL CALLBACK Find(HWND h, LPARAM owner) {
+          !lstrcmpW(cls, L"SC2AIButton.Window.v31") || !lstrcmpW(cls, L"SC2AIButton.Window.v32") ||
+          !lstrcmpW(cls, L"SC2AIButton.Window.v33") || !lstrcmpW(cls, L"SC2AIButton.Window.v34") ||
+          !lstrcmpW(cls, L"SC2AIButton.Window.v35") || !lstrcmpW(cls, L"SC2AIButton.Window.v36") ||
+-         !lstrcmpW(cls, L"SC2AIButton.Window.v37") || !lstrcmpW(cls, L"SC2AIButton.Window.v38")) &&
++         !lstrcmpW(cls, L"SC2AIButton.Window.v37") || !lstrcmpW(cls, L"SC2AIButton.Window.v38") ||
++         !lstrcmpW(cls, L"SC2AIButton.Window.v39") || !lstrcmpW(cls, L"SC2AIButton.Window.v40")) &&
+         !GetWindow(h, GW_OWNER))
+         oldWindow = h;
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39"))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42"))
+         newWindow = h;
+     return TRUE;
+ }
+@@ -106,7 +107,8 @@ int wmain(int argc, wchar_t **argv) {
+         !lstrcmpW(oldClass, L"SC2AIButton.Window.v31") || !lstrcmpW(oldClass, L"SC2AIButton.Window.v32") ||
+         !lstrcmpW(oldClass, L"SC2AIButton.Window.v33") || !lstrcmpW(oldClass, L"SC2AIButton.Window.v34") ||
+         !lstrcmpW(oldClass, L"SC2AIButton.Window.v35") || !lstrcmpW(oldClass, L"SC2AIButton.Window.v36") ||
+-        !lstrcmpW(oldClass, L"SC2AIButton.Window.v37") || !lstrcmpW(oldClass, L"SC2AIButton.Window.v38")) {
++        !lstrcmpW(oldClass, L"SC2AIButton.Window.v37") || !lstrcmpW(oldClass, L"SC2AIButton.Window.v38") ||
++        !lstrcmpW(oldClass, L"SC2AIButton.Window.v39") || !lstrcmpW(oldClass, L"SC2AIButton.Window.v40")) {
+         for (int i = 0; i < 300 && !IsWindowEnabled(GetDlgItem(oldWindow, 107)); ++i) {
+             MSG msg{};
+             while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+diff --git a/tests/live_click.cpp b/tests/live_click.cpp
+index 9380015..d2a1c61 100644
+--- a/tests/live_click.cpp
++++ b/tests/live_click.cpp
+@@ -24,7 +24,7 @@ static BOOL CALLBACK Find(HWND h, LPARAM) {
+     wchar_t cls[128]{}, title[1024]{};
+     GetClassNameW(h, cls, 128);
+     GetWindowTextW(h, title, 1024);
+-    if (!legacyOpen && !lstrcmpW(cls, L"SC2AIButton.Window.v39"))
++    if (!legacyOpen && !lstrcmpW(cls, L"SC2AIButton.Window.v42"))
+         aiWindow = h;
+     if (legacyOpen == 4 && !lstrcmpW(cls, L"SC2AIButton.Window.v4"))
+         aiWindow = h;
+diff --git a/tests/live_panel.test.mjs b/tests/live_panel.test.mjs
+new file mode 100644
+index 0000000..7d5d8f1
+--- /dev/null
++++ b/tests/live_panel.test.mjs
+@@ -0,0 +1,64 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { connectionIssue, liveReceipt, moveDataGroup, verifyDocument } from '../bridge/live_panel.mjs';
++
++const context = { path: 'C:/Maps/Current.SC2Map', windowId: '4', processId: '5' };
++const groupId = 'eeb2b1ad-39a4-4c95-8c3d-1a02577105c0';
++const historyId = '7aa366df-52b0-4521-a080-f6d59023f063';
++const status = { archive: context.path, processId: 5, documentDirty: true };
++const dataGroup = (extra = {}) => ({
++  type: 'mcpToolCall', server: 'sc2editor', tool: 'live.data.author_group',
++  arguments: { archive: context.path, windowId: '4' },
++  result: { content: [{ type: 'text', text: JSON.stringify({ status: 'applied', groupId, windowId: '7', ...extra }) }] },
++});
++
++test('diagnostics distinguish missing configuration and a missing runtime', () => {
++  assert.match(connectionIssue(undefined), /missing or disabled/);
++  assert.match(connectionIssue({ type: 'http' }), /local stdio/);
++  assert.match(connectionIssue({ type: 'stdio', command: process.execPath,
++    args: [new URL('./missing-mcp.js', import.meta.url).pathname.replace(/^\/([A-Z]:)/i, '$1')] }), /entry script is missing/);
++});
++
++test('verify the archive and process before marking a switched map as verified', async () => {
++  assert.deepEqual(await verifyDocument(async () => status, context), { dirty: true, ready: true });
++  assert.equal((await verifyDocument(async () => ({ ...status, pendingXmlBuffers: 1 }), context)).ready, false);
++  await assert.rejects(verifyDocument(async () => ({ ...status, processId: 6 }), context), /different document/);
++  await assert.rejects(verifyDocument(async () => ({ ...status, archive: 'C:/Other/Current.SC2Map' }), context), /different document/);
++});
++
++test('only applied receipts for the current archive offer group history', () => {
++  assert.equal(liveReceipt(dataGroup(), context).direction, 'undo');
++  assert.equal(liveReceipt(dataGroup({ pendingId: groupId }), context).direction, '');
++  assert.equal(liveReceipt(dataGroup({ status: 'unknown' }), context).direction, '');
++  assert.equal(liveReceipt(dataGroup({ archive: 'C:/Other/Current.SC2Map' }), context), undefined);
++  assert.equal(liveReceipt({ ...dataGroup(), tool: 'live.data.list' }, context), undefined);
++});
++
++test('Undo and Redo recheck the original group and never step another group', async () => {
++  const receipt = liveReceipt(dataGroup(), context);
++  const invocations = [];
++  let step = 'undo';
++  const call = async (name, args) => {
++    invocations.push({ name, args });
++    if (name === 'live.document.status') return status;
++    if (name === 'live.history') return { status: 'inspected', historyId, processId: 5, archive: context.path,
++      [step]: { groupId, enabled: true } };
++    assert.deepEqual(args, { archive: context.path, windowId: '7', mode: 'data_group', historyId });
++    return { status: step === 'undo' ? 'undone' : 'redone' };
++  };
++  const undone = await moveDataGroup(call, context, receipt, step);
++  assert.equal(undone.direction, 'redo');
++  step = 'redo';
++  const redone = await moveDataGroup(call, context, undone, step);
++  assert.equal(redone.direction, 'undo');
++  assert.deepEqual(invocations.map(x => x.name), [
++    'live.document.status', 'live.history', 'live.undo',
++    'live.document.status', 'live.history', 'live.redo',
++  ]);
++  await assert.rejects(moveDataGroup(async name => {
++    if (name === 'live.document.status') return status;
++    assert.equal(name, 'live.history');
++    return { status: 'inspected', historyId, processId: 5, archive: context.path,
++      undo: { groupId: historyId, enabled: true } };
++  }, context, receipt, 'undo'), /history changed/);
++});
+diff --git a/tests/locale_ui_test.cpp b/tests/locale_ui_test.cpp
+index 2df6dbe..e622a7e 100644
+--- a/tests/locale_ui_test.cpp
++++ b/tests/locale_ui_test.cpp
+@@ -13,7 +13,7 @@ static HWND ai;
+ static BOOL CALLBACK Find(HWND h, LPARAM) {
+     wchar_t cls[128]{};
+     GetClassNameW(h, cls, 128);
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39"))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42"))
+         ai = h;
+     return TRUE;
+ }
+diff --git a/tests/multi_upgrade_test.cpp b/tests/multi_upgrade_test.cpp
+index 022a7b6..07f9e8b 100644
+--- a/tests/multi_upgrade_test.cpp
++++ b/tests/multi_upgrade_test.cpp
+@@ -22,7 +22,7 @@ static BOOL CALLBACK Child(HWND h, LPARAM) {
+ static BOOL CALLBACK Top(HWND h, LPARAM) {
+     wchar_t cls[128]{};
+     GetClassNameW(h, cls, 128);
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39") && !GetWindow(h, GW_OWNER))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42") && !GetWindow(h, GW_OWNER))
+         newPanel = h;
+     if (!lstrcmpW(cls, L"SC2AIButton.Window.v21") && !GetWindow(h, GW_OWNER))
+         version21Panel = h;
+diff --git a/tests/overview_toolbar_test.cpp b/tests/overview_toolbar_test.cpp
+index b09a78a..988acea 100644
+--- a/tests/overview_toolbar_test.cpp
++++ b/tests/overview_toolbar_test.cpp
+@@ -12,7 +12,7 @@ static BOOL CALLBACK Find(HWND h, LPARAM) {
+     GetClassNameW(h, cls, 128);
+     if (!lstrcmpW(cls, L"SC2AIButton.Window.v23"))
+         oldWindow = h;
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39"))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42"))
+         newWindow = h;
+     return TRUE;
+ }
+diff --git a/tests/toolbar_test.cpp b/tests/toolbar_test.cpp
+index a7477bd..0e88ded 100644
+--- a/tests/toolbar_test.cpp
++++ b/tests/toolbar_test.cpp
+@@ -15,7 +15,7 @@ static HWND aiWindow;
+ static BOOL CALLBACK FindAI(HWND h, LPARAM) {
+     wchar_t cls[128]{};
+     GetClassNameW(h, cls, 128);
+-    if (!lstrcmpW(cls, L"SC2AIButton.Window.v39") && !GetWindow(h, GW_OWNER))
++    if (!lstrcmpW(cls, L"SC2AIButton.Window.v42") && !GetWindow(h, GW_OWNER))
+         aiWindow = h;
+     return TRUE;
+ }
+@@ -218,7 +218,7 @@ int wmain() {
+     GetWindowRect(aiWindow, &normal);
+     HWND presentation = GetDlgItem(aiWindow, 127);
+     HWND history = GetDlgItem(aiWindow, 113);
+-    HWND toggle = GetDlgItem(aiWindow, 126);
++    HWND settingsButton = GetDlgItem(aiWindow, 109);
+     HWND input = GetDlgItem(aiWindow, 107);
+     HMENU chatMenu = GetMenu(aiWindow);
+     if (!IsWindowVisible(presentation) || !IsWindowVisible(aiBar) || !chatMenu || !IsWindowVisible(history) ||
+@@ -243,7 +243,7 @@ int wmain() {
+         !(GetWindowLongPtrW(aiWindow, GWL_EXSTYLE) & WS_EX_COMPOSITED) ||
+         !EqualRect(&original, &editor) || embedded.right != client.right ||
+         embedded.right - embedded.left != dockWidth || IsWindowVisible(aiBar) ||
+-        IsWindowVisible(history) || !IsWindowVisible(toggle))
++        IsWindowVisible(history) || GetDlgItem(aiWindow, 126))
+         return 32;
+     SendMessageW(toolbar, TB_CHECKBUTTON, 500, FALSE);
+     SendMessageW(toolbar, TB_SETSTATE, 500, MAKELPARAM(TBSTATE_ENABLED, 0));
+@@ -261,7 +261,7 @@ int wmain() {
+         fieldWidth + valueWidth > listClient.right || !valueWidth ||
+         !(SendMessageW(toolbar, TB_GETSTATE, 500, 0) & TBSTATE_CHECKED))
+         return 44;
+-    for (auto pair : {std::pair<int, int>{103, 104}, {104, 124}, {126, 127}, {127, 128}, {127, 117}}) {
++    for (auto pair : {std::pair<int, int>{103, 104}, {104, 123}, {127, 128}, {127, 117}}) {
+         RECT first{}, second{}, overlap{};
+         if (!GetWindowRect(GetDlgItem(aiWindow, pair.first), &first) ||
+             !GetWindowRect(GetDlgItem(aiWindow, pair.second), &second) ||
+@@ -282,12 +282,40 @@ int wmain() {
+     RedrawWindow(surface, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
+     if (GetWindowRgn(surface, currentRegion) == ERROR || PtInRegion(currentRegion, dockWidth - 12, 35))
+         return 42;
+-    SendMessageW(toggle, BM_CLICK, 0, 0);
+-    if (!IsWindowVisible(history))
++    // The Settings window owns the actions formerly shown above the transcript.
++    for (int id : {124, 126, 150, 151, 152})
++        if (GetDlgItem(aiWindow, id)) {
++            std::printf("Unexpected header control %d\n", id);
++            return 54;
++        }
++    SendMessageW(aiWindow, WM_COMMAND, MAKEWPARAM(109, BN_CLICKED), reinterpret_cast<LPARAM>(settingsButton));
++    HWND chatSettings = FindWindowExW(nullptr, nullptr, L"SC2AIButton.Settings.v42", nullptr);
++    if (!chatSettings || !GetDlgItem(chatSettings, 124) || !GetDlgItem(chatSettings, 150) ||
++        !GetDlgItem(chatSettings, 151) || !GetDlgItem(chatSettings, 152))
++        return 57;
++    SendMessageW(chatSettings, WM_COMMAND, MAKEWPARAM(126, BN_CLICKED),
++                 reinterpret_cast<LPARAM>(GetDlgItem(chatSettings, 126)));
++    if (!IsWindowVisible(history) || IsWindow(chatSettings))
+         return 33;
+-    SendMessageW(toggle, BM_CLICK, 0, 0);
++    SendMessageW(aiWindow, WM_COMMAND, MAKEWPARAM(109, BN_CLICKED), reinterpret_cast<LPARAM>(settingsButton));
++    chatSettings = FindWindowExW(nullptr, nullptr, L"SC2AIButton.Settings.v42", nullptr);
++    SendMessageW(chatSettings, WM_COMMAND, MAKEWPARAM(126, BN_CLICKED),
++                 reinterpret_cast<LPARAM>(GetDlgItem(chatSettings, 126)));
+     if (IsWindowVisible(history))
+         return 34;
++    // Drive the splitter using native event coordinates on the private desktop.
++    RECT resized{};
++    SendMessageW(aiWindow, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(4, 150));
++    SendMessageW(aiWindow, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(-46, 150));
++    GetWindowRect(aiWindow, &resized);
++    if (resized.left != embedded.left - 50 || resized.right != embedded.right)
++        return 55;
++    SendMessageW(aiWindow, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(54, 150));
++    ReleaseCapture();
++    SendMessageW(aiWindow, WM_CAPTURECHANGED, 0, 0);
++    GetWindowRect(aiWindow, &resized);
++    if (!EqualRect(&resized, &embedded))
++        return 56;
+     SendMessageW(aiWindow, WM_COMMAND, MAKEWPARAM(128, BN_CLICKED),
+                  reinterpret_cast<LPARAM>(GetDlgItem(aiWindow, 128)));
+     GetWindowRect(list, &listBounds);
+@@ -361,7 +389,7 @@ int wmain() {
+ 
+     SendMessageW(aiWindow, WM_COMMAND, MAKEWPARAM(109, BN_CLICKED),
+                  reinterpret_cast<LPARAM>(GetDlgItem(aiWindow, 109)));
+-    HWND settings = FindWindowExW(nullptr, nullptr, L"SC2AIButton.Settings.v39", nullptr);
++    HWND settings = FindWindowExW(nullptr, nullptr, L"SC2AIButton.Settings.v42", nullptr);
+     if (!settings || GetWindow(settings, GW_OWNER) != aiWindow || !GetDlgItem(settings, 102) ||
+         !GetDlgItem(settings, 118))
+         return 16;

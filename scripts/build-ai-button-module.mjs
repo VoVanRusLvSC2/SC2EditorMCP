@@ -3,7 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { aiButtonFiles, aiButtonDigest, aiButtonBuildId, inspectAiButtonModule } from "./ai-button-module.mjs";
+import { aiButtonFilesFor, aiButtonDigest, aiButtonBuildId, inspectAiButtonModule } from "./ai-button-module.mjs";
 
 if (process.platform !== "win32") throw Error("AI_BUTTON_WINDOWS_REQUIRED");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -57,6 +57,7 @@ try {
       ["embedded-workspace-v6", "ai-button-proportional-workspace.patch"],
       ["embedded-workspace-v7", "ai-button-composer.patch"],
       ["embedded-workspace-v8", "ai-button-readable-columns.patch"],
+      ["embedded-workspace-v9", "ai-button-live-controls.patch"],
     ]) {
       patches.push(patch);
       if (pin.windowLayout === layout) break;
@@ -87,7 +88,7 @@ try {
   const temporary = output + ".building-" + process.pid;
   await fs.mkdir(temporary, { recursive: true });
   const files = {};
-  for (const file of aiButtonFiles) {
+  for (const file of aiButtonFilesFor(pin)) {
     const from = path.join(
       buildSource,
       file.endsWith(".dll") || file.endsWith(".exe") ? "build" : "",

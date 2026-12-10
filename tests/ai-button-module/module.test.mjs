@@ -6,7 +6,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
-  aiButtonFiles,
+  aiButtonFilesFor,
   aiButtonDigest,
   aiButtonBuildId,
   inspectAiButtonModule,
@@ -27,7 +27,7 @@ async function fixture(t) {
   });
   const module = path.join(directory, "module");
   const manifest = { schemaVersion: 1, ...pin, loader: "SC2AILoader.exe", files: {} };
-  for (const file of aiButtonFiles) {
+  for (const file of aiButtonFilesFor(manifest)) {
     const target = path.join(module, file),
       bytes = Buffer.from("fixture:" + file);
     await fs.mkdir(path.dirname(target), { recursive: true });
@@ -52,7 +52,7 @@ test("module copy preserves pinned runtime but excludes source, secrets and debu
 
 test("the embedded panel has its own immutable build for both Editor versions", async (t) => {
   const f = await fixture(t);
-  assert.equal(aiButtonBuildId(f.manifest), pin.revision + "-98745-embedded-workspace-v8");
+  assert.equal(aiButtonBuildId(f.manifest), pin.revision + "-98745-embedded-workspace-v9");
   assert.equal(aiButtonBuildId({ ...f.manifest, windowLayout: "embedded-workspace-v7" }),
     pin.revision + "-98745-embedded-workspace-v7");
   assert.equal(aiButtonBuildId({ ...f.manifest, windowLayout: "embedded-workspace-v6" }),
@@ -67,6 +67,8 @@ test("the embedded panel has its own immutable build for both Editor versions", 
     pin.revision + "-98745-right-sidebar-v1");
   const legacy = { ...f.manifest };
   delete legacy.windowLayout;
+  legacy.files = { ...legacy.files };
+  delete legacy.files["bridge/live_panel.mjs"];
   assert.equal(aiButtonBuildId(legacy), pin.revision + "-98745");
   assert.throws(() => aiButtonBuildId({ ...legacy, windowLayout: "wrong-layout" }), /MANIFEST_INVALID/);
   delete legacy.supportedEditorVersions;

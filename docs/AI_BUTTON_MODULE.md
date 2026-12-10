@@ -11,9 +11,9 @@ room for their contents as the larger panes shrink. Hiding or detaching the chat
 restores the native layout. The active **AI Assistant** button stays highlighted
 as you switch modules. The panel sits above the native status row. The round
 **Send** button shows a paper plane and changes to **Stop** during a response.
-In Triggers, wide
-parameter expressions wrap within the workspace. The **Chats** button expands
-the chat history. **Hide** keeps the draft and conversation available from the Editor's
+In Triggers, wide parameter expressions wrap within the workspace. Open **AI
+Settings** and choose **Show chats** to expand the embedded history. **Hide**
+keeps the draft and conversation available from the Editor's
 **AI** button, and **Separate window** restores the original window and its
 placement. The module reuses the existing configured `sc2editor` MCP server,
 provider accounts and current-document tools; it does not install or replace
@@ -22,6 +22,22 @@ that server or create a map copy.
 `ai-button-release.json` pins the upstream extension and the embedded panel
 layout. The DLL, loader and bridge live under `modules/ai-button`. The chat
 can run in a floating window or inside the native Editor modules.
+
+The Live header follows the active module and checks the archive against the
+running editor. In **AI Settings**, **Diagnostics** explains an unverified map or
+unavailable MCP, **Reconnect MCP** restarts the connection while retaining the
+chat and draft, and **File changes** opens the recorded workspace changes.
+Choose **Add selection** in Settings or **Add editor selection** from **+**
+to insert the current Trigger Editor path, Data row, named region or placed
+object into the draft. The same **+** menu attaches images. A Data row shows a raw ID when its
+native table exposes one. Placed object row keys are valid within the current
+scene and require a fresh inspection before editing.
+
+The latest confirmed Live edit appears above the transcript. For an eligible
+Data group, **Undo** and **Redo** recheck the exact history group before stepping
+it. Save is an independent editor action. Drag the embedded pane's left edge to
+set the width for the active module. The preferred width is stored locally
+and clamped to the available editor space.
 
 ## Requirements and use
 
@@ -71,7 +87,7 @@ Windows SDK and Git are required. Alternatively pass the path of an existing
 clean checkout at that exact commit to `ai-button:build`.
 
 The module is installed locally in the ignored
-`native/bin/windows-x64/ai-button/<revision>-98745-embedded-workspace-v8` directory. Earlier builds
+`native/bin/windows-x64/ai-button/<revision>-98745-embedded-workspace-v9` directory. Earlier builds
 use separate paths. Packaging accepts a **new** destination
 directory. It copies only the
 declared runtime, bridge and notices; it excludes upstream C++ sources, debug

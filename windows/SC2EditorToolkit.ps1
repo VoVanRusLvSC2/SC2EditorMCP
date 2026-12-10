@@ -32,12 +32,15 @@ function Test-AiModule([string]$Root) {
     $knownEditorVersions = '5.0.17.98310,5.0.17.98745'
     $versionList = $manifest.PSObject.Properties['supportedEditorVersions']
     $layout = $manifest.PSObject.Properties['windowLayout']
+    if ($layout -and $layout.Value -ceq 'embedded-workspace-v9') {
+        $expected += 'bridge/live_panel.mjs'
+    }
     if ($manifest.schemaVersion -ne 1 -or $manifest.id -cne 'editor-ai-button' -or
         $manifest.loader -cne 'SC2AILoader.exe' -or $manifest.revision -cnotmatch '^[a-f0-9]{40}$' -or
         $manifest.editorExecutable -cne 'SC2Editor_x64.exe' -or
         $manifest.editorVersion -cne '5.0.17.98310' -or
         ($layout -and ($layout.Value -isnot [string] -or
-            $layout.Value -cnotin @('right-sidebar-v1', 'embedded-panel-v2', 'embedded-workspace-v3', 'embedded-workspace-v4', 'embedded-workspace-v5', 'embedded-workspace-v6', 'embedded-workspace-v7', 'embedded-workspace-v8'))) -or
+            $layout.Value -cnotin @('right-sidebar-v1', 'embedded-panel-v2', 'embedded-workspace-v3', 'embedded-workspace-v4', 'embedded-workspace-v5', 'embedded-workspace-v6', 'embedded-workspace-v7', 'embedded-workspace-v8', 'embedded-workspace-v9'))) -or
         ($versionList -and ($versionList.Value -isnot [Array] -or ($versionList.Value -join ',') -cne $knownEditorVersions)) -or
         (($expected | Sort-Object) -join "`n") -cne (($names | Sort-Object) -join "`n")) {
         throw 'Invalid AI Button module manifest.'
