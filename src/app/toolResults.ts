@@ -12,6 +12,7 @@ const keys = [
   "jobId",
   "sessionId",
   "snapshotId",
+  "declaredFields",
   "sceneHash",
   "scene",
   "layer",

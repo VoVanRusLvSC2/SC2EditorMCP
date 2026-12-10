@@ -1234,6 +1234,16 @@ with the structured operations of `data.apply`. The selected XML snapshot
 pins the target file. This supports operations such as adding Actor event
 nodes with the normal XML writer.
 
+To read a value before editing, pass `fields` with the anchor to
+`live.data.read`. For example, read `RequiredCount` on an Objective or
+`ObjectiveArray` and `Location` on a Map record. Each `declaredFields` result
+contains the requested path and the exact field XML from the captured buffer.
+A null XML value means the path has no local declaration. Dependency defaults
+and inheritance require a separate effective-value lookup. The read accepts
+up to 12 paths and 16 KiB of field XML. Indexed selectors such as
+`CardLayouts[1].LayoutButtons` and zero-based ordinal selectors such as
+`AbilArray[#1]` also work on pending typed XML.
+
 `live.data.append_xml` adds 1–64 new entries in one `live.data.read` snapshot.
 Start from an existing local catalog anchor. To create a linked group on 98745,
 supply one `<Catalog>` with the new entries and set `verifyModel=true`.
@@ -1298,6 +1308,9 @@ a new Ability or Actor links to it.
 The group checks every catalog before registering the transition. A rejected
 inherited ID leaves the previous Undo and Redo history available. An uncertain
 native commit retains its group recovery ID.
+To operate exclusively on the group stack, pass `mode=data_group` to
+`live.history`, then pass the returned mode, Data window ID and history ID to
+`live.undo` or `live.redo`. An unavailable group stack rejects the request.
 With an existing `object`, `catalog=true` uses the full map-local Data Source
 view for the domain's standard file. MCP verifies the complete live XML against
 the retained history or saved file and checks that it contains the named object.
@@ -1347,6 +1360,15 @@ Race and User Type entries. The same Editor session restored history after the
 preceding Save, passed both shortcuts and saved all five files. A separate
 anchored edit changed the existing Item Container's `ModelWidth` from 125 to
 160 and saved that change in the same open map.
+
+Campaign Data on 98745 also supports Army Category, Army Unit, Army Upgrade,
+Bank Condition, Campaign, Character, Commander, Conversation, Conversation
+State, Location, Map and Objective. A seven-catalog group linked an army
+roster, location and objective to a mission record and referred to that record
+from a bank condition. A five-catalog group added a conversation with a local
+speaker. Both groups passed keyboard Undo, Redo and same-file Save. The
+second Save preserved the first group's seven catalog files byte for byte.
+
 This form records the first creations themselves in the group. Undo can
 restore the empty views and Redo can recreate the entries without Add dialogs.
 When a commit temporarily disables the Data frame with the original Activity

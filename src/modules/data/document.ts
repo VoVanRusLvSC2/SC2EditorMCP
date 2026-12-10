@@ -135,7 +135,8 @@ export class DataDocument {
     return candidates[0];
   }
 
-  private fieldNode(entry: XmlNode, path: string): XmlNode | undefined {
+  /** Resolve a field declared on this entry, using the same selectors as setField. */
+  fieldNode(entry: XmlNode, path: string): XmlNode | undefined {
     const segments = parseDataFieldPath(path);
     let parent = entry;
     for (const segment of segments) {

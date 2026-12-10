@@ -858,6 +858,24 @@ test("one grouped history action creates, removes and restores all entries in in
       ],
     },
     {
+      label: "campaign Map, Location and Objective",
+      ids: ["Location:Depot", "Objective:Delivery", "Map:RelayMission"],
+      edits: [
+        { domain: "Location", catalog: true, xml: '<Catalog><CLocation id="Depot"/></Catalog>' },
+        { domain: "Objective", catalog: true, xml: '<Catalog><CObjective id="Delivery"><RequiredCount value="4"/></CObjective></Catalog>' },
+        { domain: "Map", catalog: true, xml: '<Catalog><CMap id="RelayMission"><Location value="Depot"/><ObjectiveArray value="Delivery"/></CMap></Catalog>' },
+      ],
+    },
+    {
+      label: "Conversation State and a Conversation with a local Character",
+      ids: ["Character:Operator", "ConversationState:Signal", "Conversation:CheckIn"],
+      edits: [
+        { domain: "Character", catalog: true, xml: '<Catalog><CCharacter id="Operator"><Age value="37"/></CCharacter></Catalog>' },
+        { domain: "ConversationState", catalog: true, xml: '<Catalog><CConversationState id="Signal"/></Catalog>' },
+        { domain: "Conversation", catalog: true, xml: '<Catalog><CConversation id="CheckIn"><DefaultSpeaker1 value="Operator"/></CConversation></Catalog>' },
+      ],
+    },
+    {
       label: "linked Item, Item Class, Item Container and Loot",
       ids: ["ItemClass:SupplyClass", "ItemContainer:SupplyPouch", "Item:Supply", "Loot:SupplyDrop"],
       edits: [
@@ -1060,6 +1078,26 @@ test("a transient bridge failure observing a completed native commit retries onl
       assert.equal(state.writes, 1);
     });
   }
+});
+
+test("live field reads return exact pending declarations, indexed children and explicit misses", async t => {
+  const { live, target, state } = await fixture(t);
+  state.source = '<Catalog><CUnit id="Hero"><LifeMax value="104"/><AbilArray Link="A"/>' +
+    '<AbilArray Link="B"/><CardLayouts index="1"><LayoutButtons Row="2"/></CardLayouts>' +
+    '<Large value="' + "X".repeat(16384) + '"/></CUnit><CActorUnit id="Hero"><OnlyActor value="1"/></CActorUnit></Catalog>';
+  await assert.rejects(live.read({ ...target, fields: ["AbilArray"] }), /FIELD_SELECTOR_AMBIGUOUS/);
+  await assert.rejects(live.read({ ...target, fields: ["Large"] }), /LIVE_DATA_FIELD_OUTPUT_BOUND/);
+  const fields = ["LifeMax", "AbilArray[#1]", "CardLayouts[1].LayoutButtons", "OnlyActor"];
+  const snapshot = await live.read({ ...target, fields });
+  assert.equal(snapshot.bufferModified, true);
+  assert.deepEqual(snapshot.declaredFields, [
+    { path: fields[0], xml: '<LifeMax value="104"/>' },
+    { path: fields[1], xml: '<AbilArray Link="B"/>' },
+    { path: fields[2], xml: '<LayoutButtons Row="2"/>' },
+    { path: fields[3], xml: null },
+  ]);
+  assert.equal(live.release(snapshot.snapshotId).released, true);
+  assert.equal(state.writes, 0);
 });
 
 test("live Data reuses existing recipe compiler and preserves pending manual XML in one native commit", async (t) => {

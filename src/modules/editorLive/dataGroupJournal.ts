@@ -12,6 +12,8 @@ export const liveDataFirstEntryDomain = z.enum([
   "Requirement", "RequirementNode", "Mover", "Footprint", "Sound", "Turret",
   "Item", "ItemClass", "ItemContainer", "Loot", "Kinetic", "TargetFind", "TargetSort", "Alert", "Race",
   "User", "Hero", "HeroAbil", "HeroStat", "Talent", "TalentProfile", "Accumulator", "PlayerResponse", "DataCollection",
+  "ArmyCategory", "ArmyUnit", "ArmyUpgrade", "BankCondition", "Campaign", "Character",
+  "Commander", "Conversation", "ConversationState", "Location", "Map", "Objective",
 ]);
 export const liveDataAnchorDomain = z.enum(["Unit", ...liveDataFirstEntryDomain.options]);
 export const liveDataGroupCatalogLimit = liveDataAnchorDomain.options.length;

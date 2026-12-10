@@ -1400,7 +1400,7 @@ export function registerEditorLiveTools(
     "live.data.read",
     {
       description:
-        "Snapshot one map-local XML dataspace in the current document. Accepts its Terrain or Data window and resolves the original Data module. Use unit for an existing local Unit, or domain and object for an existing local catalog anchor. See live.capabilities for the available Data domains. Preserves pending typed XML. Unit supports English x64 Editor 5.0.17.98310 and 5.0.17.98745. Other domains use 5.0.17.98745. Leaves the map open.",
+        "Snapshot one map-local XML dataspace in the current document. Accepts its Terrain or Data window. Use unit for an existing local Unit, or domain and object for an existing local catalog anchor. Optional fields returns exact XML for up to 12 declared field paths in that record, including pending typed edits. A null XML value means the field is absent from the local declaration. Use indexed or [#ordinal] selectors for arrays. See live.capabilities for Data domains. Unit supports English x64 Editor 5.0.17.98310 and 5.0.17.98745. Other domains use 5.0.17.98745.",
       inputSchema: dataReadSchema,
     },
     async (a) => result(await live.data.read(a)),
@@ -1491,28 +1491,31 @@ export function registerEditorLiveTools(
     },
     async (a) => result(await live.placement.move(a)),
   );
-  const nativeHistoryMode = { mode: z.literal("native") };
+  const historyMode = { mode: z.enum(["native", "data_group"]).optional() };
   const historyAction = z.union([
-    documentHistoryActionSchema, documentHistoryActionSchema.extend(nativeHistoryMode), refreshHistoryActionSchema,
+    documentHistoryActionSchema.extend(historyMode), refreshHistoryActionSchema,
   ]);
   const stepHistory = async (direction: "undo" | "redo", a: z.infer<typeof historyAction>) => {
     if ("revisionId" in a) return live.refresh.stepHistory(direction, a);
-    if ("mode" in a) {
-      const { archive, windowId, historyId } = a;
-      return live.document.stepHistory(direction, { archive, windowId, historyId });
-    }
-    return await live.data.groupStep(direction, a) ?? await live.document.stepHistory(direction, a);
+    const { mode, ...target } = a;
+    if (mode === "native") return live.document.stepHistory(direction, target);
+    const group = await live.data.groupStep(direction, target);
+    if (!group && mode === "data_group") throw Error("LIVE_DATA_GROUP_HISTORY_UNAVAILABLE");
+    return group ?? await live.document.stepHistory(direction, target);
   };
   server.registerTool(
     "live.history",
     {
-      description: "Inspect Undo and Redo for the current document on Editor 5.0.17.98745. Reports MCP Data groups when available. Choose mode=native to inspect the original Edit menu. Pass the fresh historyId and the same mode to live.undo or live.redo. Read-only map inspection.",
-      inputSchema: z.union([documentTargetSchema, documentTargetSchema.extend(nativeHistoryMode)]),
+      description: "Inspect Undo and Redo for the current document on Editor 5.0.17.98745. The default prefers MCP Data groups when available. Use mode=data_group for MCP Data history only or mode=native for the original Edit menu. Pass the fresh historyId and mode to live.undo or live.redo.",
+      inputSchema: documentTargetSchema.extend(historyMode),
       annotations: { readOnlyHint: true },
     },
-    async (a) => result("mode" in a
-      ? await live.document.history({ archive: a.archive, windowId: a.windowId })
-      : await live.data.groupHistory(a) ?? await live.document.history(a)),
+    async ({ mode, ...target }) => {
+      if (mode === "native") return result(await live.document.history(target));
+      const group = await live.data.groupHistory(target);
+      if (!group && mode === "data_group") throw Error("LIVE_DATA_GROUP_HISTORY_UNAVAILABLE");
+      return result(group ?? await live.document.history(target));
+    },
   );
   server.registerTool(
     "live.refresh.history",
@@ -1526,7 +1529,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.undo",
     {
-      description: "Undo one change using a fresh historyId from live.history. Pass mode=native when the ID came from the original Edit menu. The native stack can include the user's own edits and leaves Save separate. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId to restore the earlier archive and reopen its path in the same Editor.",
+      description: "Undo one change with a fresh historyId from live.history. Pass mode=data_group for MCP Data history or mode=native for the original Edit menu. The native stack can include the user's own edits. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId to restore the earlier archive and reopen its path in the same Editor.",
       inputSchema: historyAction,
     },
     async (a) => result(await stepHistory("undo", a)),
@@ -1534,7 +1537,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.redo",
     {
-      description: "Redo one change using a fresh historyId from live.history. Pass mode=native when the ID came from the original Edit menu. Save stays separate. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId to restore the published archive and reopen its path in the same Editor.",
+      description: "Redo one change with a fresh historyId from live.history. Pass mode=data_group for MCP Data history or mode=native for the original Edit menu. Save stays separate. For a confirmed same-file publication, supply mode=same_file_refresh and its revisionId to restore the published archive and reopen its path in the same Editor.",
       inputSchema: historyAction,
     },
     async (a) => result(await stepHistory("redo", a)),

@@ -49,6 +49,18 @@ static constexpr DataCatalogLabel kDataCatalogLabels[] = {
   {L"Accumulator", L"Accumulator", L"Accumulators"},
   {L"PlayerResponse", L"Player Response", L"Player Responses"},
   {L"DataCollection", L"Data Collection", L"Data Collections"},
+  {L"ArmyCategory", L"Army Category", L"Army Categories"},
+  {L"ArmyUnit", L"Army Unit", L"Army Units"},
+  {L"ArmyUpgrade", L"Army Upgrade", L"Army Upgrades"},
+  {L"BankCondition", L"Bank Condition", L"Bank Conditions"},
+  {L"Campaign", L"Campaign", L"Campaigns"},
+  {L"Character", L"Character", L"Characters"},
+  {L"Commander", L"Commander", L"Commanders"},
+  {L"Conversation", L"Conversation", L"Conversations"},
+  {L"ConversationState", L"Conversation State", L"Conversation States"},
+  {L"Location", L"Location", L"Locations"},
+  {L"Map", L"Map", L"Maps"},
+  {L"Objective", L"Objective", L"Objectives"},
 };
 
 static std::wstring DataCatalogDisplay(const std::wstring &domain) {

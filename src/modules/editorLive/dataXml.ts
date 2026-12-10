@@ -9,6 +9,7 @@ import { Workspace } from "../../core/workspace.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import type { ParsedXml, XmlNode } from "../../core/types.js";
 import { dataDomainFromType } from "../data/domains.js";
+import { DataDocument } from "../data/document.js";
 import { directoryManifest, inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { type EditorWindow } from "./desktop.js";
 import { withEditorLease, withEditorSequenceLease } from "./editorLease.js";
@@ -36,9 +37,10 @@ const dataTarget = z
     windowId: z.string().regex(/^\d+$/),
   })
   .strict();
+const readTarget = dataTarget.extend({ fields: z.array(z.string().min(1).max(256)).min(1).max(12).optional() });
 export const dataReadSchema = z.union([
-  dataTarget.extend({ unit: anchorId }).strict(),
-  dataTarget.extend({ object: anchorId, domain: liveDataAnchorDomain }).strict(),
+  readTarget.extend({ unit: anchorId }).strict(),
+  readTarget.extend({ object: anchorId, domain: liveDataAnchorDomain }).strict(),
 ]);
 export const dataAuthorSchema = z
   .object({
@@ -776,6 +778,19 @@ export class LiveDataXml {
         });
         if ((await this.archive(target.archive)).sha256 !== archive.sha256)
           throw Error("LIVE_DATA_ARCHIVE_CHANGED");
+        let declaredFields: { path: string; xml: string | null }[] | undefined;
+        if (request.fields) {
+          const document = new DataDocument(captured.source);
+          const record = document.resolve({ domain: requestedAnchor.domain, id: requestedAnchor.object });
+          let bytes = 0;
+          declaredFields = request.fields.map(path => {
+            const field = document.fieldNode(record, path);
+            const xml = field ? captured.source.slice(field.start, field.end) : null;
+            bytes += Buffer.byteLength(xml ?? "");
+            if (bytes > 16384) throw Error("LIVE_DATA_FIELD_OUTPUT_BOUND: request fewer or narrower field paths");
+            return { path, xml };
+          });
+        }
         const id = randomUUID();
         this.snapshots.set(id, {
           target,
@@ -793,6 +808,7 @@ export class LiveDataXml {
           windowId: w.windowId,
           sourceWindowId: request.windowId,
           anchor: { domain: target.domain, object: target.object },
+          ...(declaredFields && { declaredFields }),
           ...(target.domain !== requestedAnchor.domain && { requestedAnchor }),
           file,
           application: "current_document",
