@@ -86,7 +86,13 @@ test("startup plans one ordered dispatcher and moves only the selected Map Initi
     ["state_set", input.path, "initially_on"], ["state_set", paths[0], "enabled"],
   ]);
   assert.equal(triggerPatchRequestSchema.safeParse({ ...base, script: "edit", activateStartupTriggers: true }).success, false);
+  calls[1].text = calls[1].text.replace("Check Conditions", "Ignore Conditions");
+  assert.deepEqual(planTriggerStartup(input, ready)?.steps.map(s => [s.command, s.args.itemIndex, s.args.parameterIndex, s.args.name]),
+    [["bind", 2, 2, "Check Conditions"]]);
   calls[1].text = calls[1].text.replace("Wait until", "Don't Wait until");
+  assert.deepEqual(planTriggerStartup(input, ready)?.steps.map(s => [s.args.parameterIndex, s.args.name]),
+    [[2, "Check Conditions"], [3, "Wait"]]);
+  calls[1].text = calls[1].text.replace("Ignore Conditions", "Check Conditions");
   assert.deepEqual(planTriggerStartup(input, ready)?.steps.map(s => s.command), ["bind"]);
   const reversed = planTriggerStartup({ ...input, startupTriggers: [...paths].reverse() }, ready)!;
   assert.deepEqual(reversed.steps.map(s => s.command), ["bind", "edit"]);

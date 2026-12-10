@@ -639,7 +639,9 @@ as usual. For example:
 The listed triggers must exist and have unique displayed names. The dispatcher
 can be new or can already call any subset of the listed triggers. MCP adds
 missing calls and moves existing ones into the requested order. Each Run
-Trigger action checks conditions and waits for completion. The dispatcher
+Trigger action checks conditions and waits for completion. If an existing
+call uses Ignore Conditions or Don't Wait, the patch changes just those
+parameters in the original call before moving it. The dispatcher
 receives one Map Initialization event. Direct Map Initialization events are
 removed from the listed triggers. Other events on those triggers and startup
 behavior outside the list are preserved.
@@ -691,6 +693,11 @@ After Save, the map's generated Galaxy script matched the original byte for
 byte. It registered one Map Initialization event, then called StartEscort,
 StartMining and BriefSignalCrew with both condition checking and waiting
 enabled. The map retained its library list, placed objects and terrain.
+
+On the convoy test map, repairing a StartMining call set to Ignore Conditions
+and Don't Wait took two parameter edits. One Ctrl+Z restored both settings
+and Ctrl+Y reapplied both edits. After Save, the Triggers XML and generated
+Galaxy matched the original mission byte for byte.
 
 On the same editor build, swapping two adjacent calls, moving the first call
 to the end, and moving the last call to the front each took one native move.

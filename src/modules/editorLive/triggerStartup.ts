@@ -4,7 +4,7 @@ import { compilePatchCommands, type Args, type triggerStartupSchema } from "./tr
 
 type Startup = z.output<typeof triggerStartupSchema>;
 const mapInit = /^Game\s*-\s*Map initialization$/i;
-const runTrigger = /^Trigger\s*-\s*Run (.+?)\s+\(Check Conditions,\s*(Don't )?Wait until it finishes\)$/i;
+const runTrigger = /^Trigger\s*-\s*Run (.+?)\s+\((Check|Ignore) Conditions,\s*(Don't )?Wait until it finishes\)$/i;
 
 function sectionRows(body: Graph["bodies"][number], section: string) {
   const { items } = body;
@@ -103,14 +103,16 @@ export function planTriggerStartup(input: Startup, graph: Graph, states: readonl
     if (index !== keep + 1) add("edit", { section: "events", itemIndex: index, operation: "delete" });
   }
   const current: string[] = [];
-  const needsWait = new Set<string>();
   for (const row of dispatcher ? sectionRows(dispatcher, "Actions") : []) {
     const call = runTrigger.exec(row.text);
     if (!call || !names.includes(call[1]) || current.includes(call[1]))
       throw Error("LIVE_TRIGGER_STARTUP_CALL_ORDER_CONFLICT: " + path);
     ensureRowEnabled(row, "actions", current.length + 1);
     current.push(call[1]);
-    if (call[2]) needsWait.add(call[1]);
+    if (call[2].toLowerCase() === "ignore")
+      add("bind", { itemIndex: current.length, parameterIndex: 2, source: "preset", name: "Check Conditions" });
+    if (call[3])
+      add("bind", { itemIndex: current.length, parameterIndex: 3, source: "preset", name: "Wait" });
   }
   for (const [i, worker] of startupTriggers.entries()) {
     const body = rows.get(worker);
@@ -122,10 +124,8 @@ export function planTriggerStartup(input: Startup, graph: Graph, states: readonl
       add("append_action", { action: "builtin_default", actionName: "Run Trigger", useDefaults: true });
       add("set_trigger", { itemIndex: "last", parameterIndex: 1, triggerName: names[i] });
       current.push(names[i]);
-      needsWait.add(names[i]);
+      add("bind", { itemIndex: current.length, parameterIndex: 3, source: "preset", name: "Wait" });
     }
-    if (needsWait.has(names[i]))
-      add("bind", { itemIndex: current.indexOf(names[i]) + 1, parameterIndex: 3, source: "preset", name: "Wait" });
     for (let index = workerEvents.length; index > 0; --index) {
       if (mapInit.test(workerEvents[index - 1].text))
         add("edit", { path: worker, section: "events", itemIndex: index, operation: "delete" });
