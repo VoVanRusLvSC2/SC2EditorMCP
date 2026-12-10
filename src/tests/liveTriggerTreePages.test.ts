@@ -87,9 +87,10 @@ test("tree search ranks exact labels, pages matches and returns only usable qual
 });
 
 test("the authoring script preserves the startup references and call order in compact output", () => {
-  const [step] = compileAuthorScript("live trigger.startup_inspect archive=Current.SC2Map windowId=123 offset=16", "stage");
+  const [step] = compileAuthorScript("live trigger.startup_inspect archive=Current.SC2Map windowId=123 offset=16 includeNested=true", "stage");
   assert.equal(step.tool, "live.trigger.startup_inspect");
   assert.equal(step.args.offset, 16);
+  assert.equal(step.args.includeNested, true);
   const data = { kind: "trigger_startup_inspection", references: [{ name: "Init" }],
     localTriggers: [{ path: "Init", directCalls: [{ name: "Start" }, { name: "Mine" }] }],
     offset: 16, totalReferences: 17, nextOffset: null };

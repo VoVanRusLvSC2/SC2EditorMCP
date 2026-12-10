@@ -167,7 +167,9 @@ export const triggerUsageSchema = triggerTargetSchema
 export const triggerDeclarationDeleteSchema = triggerUsageSchema.omit({ offset: true, member: true }).extend({
   expectedTreeHash: triggerTreeSchema.shape.expectedFingerprint.unwrap(),
 }).strict();
-export const triggerStartupInspectSchema = triggerTargetSchema.extend({ offset: triggerUsageSchema.shape.offset }).strict();
+export const triggerStartupInspectSchema = triggerTargetSchema.extend({
+  offset: triggerUsageSchema.shape.offset, includeNested: z.boolean().default(false),
+}).strict();
 export const triggerUsageLookupSchema = triggerUsageSchema.extend({
   path: triggerUsageSchema.shape.path.optional(),
   query: triggerTreeSchema.shape.query,
@@ -1789,10 +1791,11 @@ export class LiveTriggers {
       }));
       const paths = [...new Set(references.flatMap(row => row.mapOwner?.path ? [row.mapOwner.path] : []))];
       const flags: StartupTriggerFlags[] = [];
-      const graph = await this.nativeGraph(context.window, paths, flags, paths);
+      const scopes: RowFlagScope[] = args.includeNested ? paths.map(path => ({ path, nested: true })) : paths;
+      const graph = await this.nativeGraph(context.window, paths, flags, scopes);
       if (graph.missing.length || flags.length !== paths.length) throw Error("LIVE_TRIGGER_STARTUP_OWNER_CHANGED");
       const localTriggers = graph.bodies.map((body, i) => ({
-        ...flags[i], ...startupBody(body, resolve),
+        ...flags[i], ...startupBody(body, resolve, args.includeNested),
       }));
       const { receipt: checked } = await this.nativeUsage(context, { ...reference, expectedTreeHash: receipt.treeFingerprint });
       if (tree.fingerprint !== (await this.fullTree(context.window)).fingerprint ||

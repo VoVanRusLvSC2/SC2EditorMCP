@@ -57,6 +57,28 @@ test("startup inspection preserves row positions, disabled states and unresolved
       mapTarget: { resolution: "unique_map_name", path: "MISSION/Mining" } }] });
 });
 
+test("nested startup inspection uses structural branches and keeps call, conditional and predicate flags separate", () => {
+  const call = "Trigger - Run Scout (Check Conditions, Wait until it finishes)";
+  const row = (parent: number, depth: number, text: string, enabled = true) => ({ parent, depth, text, stateImage: 0, enabled });
+  const body = { path: "Init", items: [
+    row(-1, 0, "Init"), row(0, 1, "Events"), row(0, 1, "Conditions"), row(0, 1, "Actions"),
+    row(3, 2, "Branch", false), row(4, 3, "If"), row(5, 4, call, false), row(4, 3, "Then"),
+    row(7, 4, "Wait"), row(7, 4, call), row(4, 3, "Else"), row(10, 4, "Branch"),
+    row(11, 5, "If"), row(11, 5, "Then"), row(11, 5, "Else"), row(14, 6, call, false),
+    row(3, 2, "Loop"), row(16, 3, "Then"), row(17, 4, call),
+  ] };
+  const resolve = startupMapResolver([]);
+  const found = startupBody(body, resolve, true).nestedCalls!;
+  assert.deepEqual(found.map(hit => [hit.groupPath, hit.index, hit.enabled, hit.enabledByRows]), [
+    [[1, 2], 2, true, false], [[1, 3, 1, 3], 1, false, false],
+  ]);
+  assert.deepEqual(found[1].branches.map(b => [b.branch, b.conditionalEnabled, b.conditions]),
+    [["Else", false, [{ text: call, enabled: false }]], ["Else", true, []]]);
+  body.items[4].enabled = true;
+  assert.deepEqual(startupBody(body, resolve, true).nestedCalls?.map(hit => hit.enabledByRows), [true, false]);
+  assert.equal(startupBody(body, resolve).nestedCalls, undefined);
+});
+
 test("startup plans one ordered dispatcher and moves only the selected Map Initialization events", () => {
   const row = (parent: number, depth: number, text: string) => ({ parent, depth, text, stateImage: 0, enabled: depth === 2 ? true : undefined });
   const paths = ["MAIN/Escort", "ECONOMY/Mining"];

@@ -648,11 +648,21 @@ uniquely named map trigger on the page it reports the declaration flags,
 direct initialization events and direct Run Trigger calls in action order,
 including the condition-check and wait settings. A call target path is a
 match by map name. Duplicate names remain unresolved. Follow `nextOffset`
-for additional references. Nested calls and custom Galaxy registrations are
-outside this inspection. The tool does not save the document.
+for additional references. Inspection reads the open document without saving.
+
+Set `includeNested=true` to also inspect Run Trigger actions inside the native
+If/Then/Else structure. Each `nestedCalls` entry includes its one-based
+`groupPath` and `index`, suitable for `live.trigger.details` and
+`live.trigger.edit` (use `itemIndex` for the edit). Its `branches` list runs
+from the outermost conditional to the innermost and reports each branch's
+condition labels and checkmarks. `enabledByRows` checks the call and its
+enclosing action rows. Actual execution also depends on the trigger, events,
+conditions and game state. This inspection covers GUI calls in these branches;
+custom Galaxy registrations and other control-flow structures are outside its scope.
+The native enabled-state check supports up to 64 eligible rows per trigger.
 
 ```text
-live trigger.startup_inspect archive=Current.SC2Map windowId=456
+live trigger.startup_inspect archive=Current.SC2Map windowId=456 includeNested=true
 ```
 
 Pass `startupTriggers` to `live.trigger.patch` to set up an ordered startup

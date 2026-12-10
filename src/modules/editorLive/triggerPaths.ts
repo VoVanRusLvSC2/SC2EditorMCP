@@ -35,6 +35,13 @@ export function conditionalGroupPath(section: string, path: readonly number[]) {
     path.every((index, i) => i % 2 === 0 || (index <= 3 && (index >= 2 || i === path.length - 1)));
 }
 
+export function conditionalBranches(rows: readonly { text: string }[], children?: readonly number[]) {
+  if (children?.length !== 3) return;
+  const [condition, thenGroup, elseGroup] = children;
+  if (rows[condition].text === "If" && rows[thenGroup].text === "Then" && rows[elseGroup].text === "Else")
+    return [condition, thenGroup, elseGroup] as const;
+}
+
 export function triggerFlagGroups(rows: readonly { parent: number; text: string }[], nested: boolean) {
   const groups = new Set<number>(), actionGroups = new Set<number>();
   const children = new Map<number, number[]>();
@@ -50,9 +57,9 @@ export function triggerFlagGroups(rows: readonly { parent: number; text: string 
     }
   }
   if (nested) for (const [i, row] of rows.entries()) {
-    const branch = children.get(i);
-    if (!actionGroups.has(row.parent) || branch?.length !== 3 ||
-        rows[branch[0]].text !== "If" || rows[branch[1]].text !== "Then" || rows[branch[2]].text !== "Else") continue;
+    if (!actionGroups.has(row.parent)) continue;
+    const branch = conditionalBranches(rows, children.get(i));
+    if (!branch) continue;
     for (const index of branch) groups.add(index);
     actionGroups.add(branch[1]);
     actionGroups.add(branch[2]);
