@@ -607,15 +607,28 @@ export async function newDeclaration(
   if (tree.items.some((x) => x.parent === parentHandle && nameOf(x.text) === a.name))
     throw Error("LIVE_TRIGGER_DECLARATION_NAME_EXISTS");
   await c.guardArchive();
-  z.object({ ready: z.literal(true) }).parse(
-    await c.desktop.command(c.window, 69, { field: "preflight" }),
-  );
-  if (parentHandle !== "0")
-    await c.desktop.command(c.window, 55, {
-      unit: "28",
-      field: parentHandle,
-      expected: tree.fingerprint,
-    });
+  const guard = { unit: parentHandle, expected: tree.fingerprint };
+  const inspect = z.object({ targetReady: z.boolean() });
+  let target = inspect.parse(await c.desktop.command(c.window, 69, { ...guard, field: "prepare_create" }));
+  if (!target.targetReady && parentHandle !== "0") {
+    // On returning from Liberty, the caret may already name the folder while
+    // its tab still belongs to the previous selection. Make a fresh transition.
+    const cleared = inspect.parse(await c.desktop.command(c.window, 69, {
+      ...guard, unit: "0", field: "prepare_create",
+    }));
+    if (cleared.targetReady)
+      target = inspect.parse(await c.desktop.command(c.window, 69, { ...guard, field: "prepare_create" }));
+  }
+  // The caret can arrive before the Editor replaces an open dependency tab.
+  for (let i = 0; !target.targetReady && i < 12; i++) {
+    await c.pause(80);
+    target = inspect.parse(await c.desktop.command(c.window, 69, { ...guard, field: "inspect_create" }));
+  }
+  if (!target.targetReady)
+    return { status: "stopped", submitted: false, reason: parentHandle === "0" ?
+      "LIVE_TRIGGER_DECLARATION_ROOT_SELECTION_UNCONFIRMED" : "LIVE_TRIGGER_DECLARATION_PARENT_CONTAINER_REQUIRED",
+      mapMutation: false, ...flags };
+  await c.guardArchive();
   let submitted = false;
   try {
     submitted = true; // An exception may lose the original command's reply.

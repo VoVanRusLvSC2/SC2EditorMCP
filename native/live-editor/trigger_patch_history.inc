@@ -146,7 +146,7 @@ static bool ObserveTriggerPatchHistoryOperation(LiveDataRequest *request, HWND r
   if (!lease.armed || lease.dispatched || !lease.invalid.empty()) return true;
   if ((op == 50 && field != L"module") || op == 55 ||
       (op == 64 && root == lease.root && lease.libraryReplay != Replay::None) ||
-      (op == 69 && (field == L"preflight" || field == L"read")) ||
+      (op == 69 && (field == L"preflight" || field == L"read" || field == L"prepare_create" || field == L"inspect_create")) ||
       (op == kLiveHistoryMenu && root == lease.root && field.empty())) return true;
   lease.invalid = L"operation_" + std::to_wstring(op);
   return true;

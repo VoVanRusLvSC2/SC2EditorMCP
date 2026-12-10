@@ -1,4 +1,5 @@
 import test from "node:test";
+import { rootTriggerRedoGraph } from "../modules/editorLive/triggerPatchHistory.js";
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -517,6 +518,10 @@ async function fixture(
     calls: Array<{ name: string; args: any }> = [],
     ids = new Set<string>();
   const tr = {
+    tree: async () => ({ tree: { fingerprint: "10" } }),
+    newDeclaration: async () => ({
+      status: "stopped", submitted: false, mapMutation: false, reason: "LIVE_TRIGGER_DECLARATION_PARENT_CONTAINER_REQUIRED",
+    }),
     mapLocales: async () => ({ active: options.activeLocale ?? "enUS", registered: ["enUS", "ruRU"] }),
     snapshot: async (a: any) => {
       snapshots++;
@@ -753,6 +758,29 @@ test("lost native edits are journalled across clients and never repeated", async
   );
   const release = await other.recover({ ...f.recovery, patchId: r.patchId, action: "release" });
   assert.equal("unresolvedMutation" in release && release.unresolvedMutation, true);
+});
+
+test("native root Redo can move only its unique appended trigger and preserves every other relationship", () => {
+  const texts = ["MISSION", "Start", "Inner", "ECONOMY", "New"];
+  const root = texts.map((text, i) => ({ text, parent: [-1, 0, 1, -1, -1][i], depth: [0, 1, 2, 0, 0][i], stateImage: i }));
+  const graph = { root, missing: [], bodies: [{ path: "MISSION/Start", items: [root[0]] }] };
+  const moved = rootTriggerRedoGraph(graph, 4);
+  assert.deepEqual(moved?.root, [root[4], root[0], { ...root[1], parent: 1 }, { ...root[2], parent: 2 }, root[3]]);
+  assert.deepEqual(moved?.bodies, graph.bodies);
+  assert.equal(rootTriggerRedoGraph(graph, 3), undefined);
+  assert.equal(rootTriggerRedoGraph({ ...graph, root: [...root, root[1]] }, 5), undefined);
+  assert.equal(rootTriggerRedoGraph({ ...graph, root: [...root, root[4]] }, 5), undefined);
+});
+
+test("a refused declaration releases the patch only after verifying the original graph", async (t) => {
+  const f = await fixture(t);
+  const result = f.observe(await f.patch.start({ ...f.input, script: "new_declaration kind=trigger name=NewChild" }));
+  assert.equal(result.status, "stopped");
+  assert.equal(result.error, "LIVE_TRIGGER_DECLARATION_PARENT_CONTAINER_REQUIRED");
+  assert.equal(result.pendingId, undefined);
+  assert.equal(result.inflightStep, undefined);
+  assert.equal(result.completed, 0);
+  assert.equal(f.counts().mutations, 0);
 });
 
 test("an unavailable Paste releases a stopped patch after verifying the original graph", async (t) => {

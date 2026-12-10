@@ -412,13 +412,15 @@ export class LiveTriggerPatches {
             receipt.status === "unknown" || receipt.status === "pending_native"
               ? "unknown"
               : "stopped";
-          if (step.command === "move" && receipt.status === "stopped" && receipt.phase === "paste_unavailable" &&
-              receipt.nativeTreeVerified === true && receipt.clipboardRestored === true) {
+          const stoppedMove = step.command === "move" && receipt.phase === "paste_unavailable" &&
+            receipt.nativeTreeVerified === true && receipt.clipboardRestored === true;
+          const stoppedCreate = step.command === "new_declaration" && receipt.submitted === false && receipt.mapMutation === false;
+          if (receipt.status === "stopped" && (stoppedMove || stoppedCreate)) {
             await this.checkpoint(r, w);
             const fresh = await this.triggers.snapshot({ ...target, paths: r.paths }, false, r.rowStatePaths);
             if (fresh.sha256 === r.sha256 && same(fresh.graph, r.graph)) {
               r.inflight = undefined;
-              r.error = "LIVE_TRIGGER_TRANSFER_PASTE_UNAVAILABLE";
+              r.error = stoppedMove ? "LIVE_TRIGGER_TRANSFER_PASTE_UNAVAILABLE" : String(receipt.reason);
               await this.checkpoint(r, w);
               return this.finish(r, w);
             }

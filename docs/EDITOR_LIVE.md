@@ -799,6 +799,22 @@ new sibling. `kind=trigger` creates an ordinary trigger in the same way. Native
 defaults return `needs_parameters`, never implied gameplay readiness. A non-void
 function must contain a valid Return action before Save.
 
+After viewing a dependency, the map tree can highlight a folder while the
+details pane still shows the previous trigger or library action. Before invoking
+New, the adapter focuses the map tree and checks the destination. If needed,
+it clears and reselects the folder so the Editor can update its details pane.
+For `path=/`, it checks that the map tree has no selected row. If the destination
+remains unconfirmed, the command returns `stopped` with `submitted: false`.
+A patch releases this stopped step once the archive hash and trigger graph
+match their pre-command values.
+
+On Editor build 98745, Redo can restore a newly created map-root trigger at
+the start of the tree even when New originally appended it. For a grouped
+patch containing just that creation, history checks the complete graph in
+this position after native Redo. Every other row must retain its order and
+parent. `live.trigger.patch_history action=status` reports
+`redoRootPosition: "first"` when the Editor uses this placement.
+
 `live.trigger.member_create` adds one `kind=local|parameter` using the owning
 `path`, exact `name` and fresh `expectedDetailHash`. A journal is reserved before
 original New. If submission or observation is uncertain, retain its `pendingId`

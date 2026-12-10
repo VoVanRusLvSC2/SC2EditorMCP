@@ -697,6 +697,7 @@ static void Execute(LiveDataRequest *b, HWND root) {
         (operation == 50 && currentTitle.rfind(L"Cutscenes - [", 0) == 0 && CutscenePreviewField(field)) ||
         (currentTrigger && (operation == 50 || operation == 55 || (operation >= 66 && operation <= 68) ||
                             (operation == 69 && (field == L"preflight" || field == L"read" ||
+                                                 field == L"prepare_create" || field == L"inspect_create" ||
                                                  field == L"create" || field == L"type" || field == L"subtype" ||
                                                  field == L"constant" || field == L"option" || field == L"array" ||
                                                  field == L"dimensions" || field == L"size" ||

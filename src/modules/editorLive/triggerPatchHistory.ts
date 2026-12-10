@@ -41,6 +41,16 @@ function projectVariables(graph: Graph, variables: ReadonlySet<string>) {
 const fingerprint = (graph: Graph & { libraryPresent?: boolean }) =>
   createHash("sha256").update(JSON.stringify(graph)).digest("hex");
 
+// Build 98745 can redo an appended root trigger at the first row.
+export function rootTriggerRedoGraph(graph: Graph, index: number): Graph | undefined {
+  const created = graph.root[index];
+  if (index <= 0 || index !== graph.root.length - 1 || created?.parent !== -1) return;
+  const existing = graph.root.slice(0, index);
+  if (existing.some(row => row.parent === -1 && row.text === created.text)) return;
+  const root = [created, ...existing.map(row => row.parent < 0 ? row : { ...row, parent: row.parent + 1 })];
+  return { ...graph, root };
+}
+
 function fingerprintLibraryHistory(graph: Graph, name?: string) {
   if (name === undefined) return fingerprint(graph);
   // Import verifies the complete new library by re-export. In the GUI tree its
@@ -379,6 +389,7 @@ interface Binding {
   restoreLibrary?: TriggerLibraryHistoryCapture["restore"];
   libraryName?: string;
   sourceWindowId?: string;
+  rootTriggerRedo?: { firstRowHashes: Map<number, string>; observed: boolean };
   states: string[];
   entries: HistoryEntry[];
   recorded: number;
@@ -410,7 +421,10 @@ export class TriggerPatchHistory {
     const variablePaths = new Set(steps.filter(step => isGroupedDeclarationEdit(step) && step.args.view === "variable")
       .map(step => declarationTarget(step).path));
     const dirtyRoots = new Set<string>();
+    const rootTrigger = steps.length === 1 && steps[0].command === "new_declaration" &&
+      steps[0].args.kind === "trigger" && steps[0].args.path === "/";
     const binding: Binding = {
+      ...(rootTrigger && { rootTriggerRedo: { firstRowHashes: new Map<number, string>(), observed: false } }),
       id, target, paths, rowStatePaths, variablePaths, dirtyRoots, initialDeclarationModels: new Map(), scriptCallers: [], window: before.window, sha256: before.sha256,
       states: [historyFingerprint(before.graph, { variablePaths, dirtyRoots })], entries: [], recorded: 0, cursor: 0, lastPoll: 0, status: "tracking",
     };
@@ -490,6 +504,11 @@ export class TriggerPatchHistory {
         binding.entries.push(entry);
         binding.states.push(state);
         binding.cursor++;
+        if (binding.rootTriggerRedo) {
+          const index = declarationCreation.parse(receipt.nativeCreation).rootIndex;
+          const first = rootTriggerRedoGraph(graph, index);
+          if (first) binding.rootTriggerRedo.firstRowHashes.set(binding.cursor, historyFingerprint(first, binding));
+        }
       }
       binding.recorded++;
     } catch (error) {
@@ -544,6 +563,7 @@ export class TriggerPatchHistory {
     return {
       status: binding.status, patchId: binding.id, triggerWindowId: binding.window.windowId,
       cursor: binding.cursor, total: binding.entries.length,
+      ...(binding.rootTriggerRedo?.observed && { redoRootPosition: "first" }),
       ...(binding.last && { last: binding.last }), ...(binding.error && { error: binding.error }),
     };
   }
@@ -558,7 +578,7 @@ export class TriggerPatchHistory {
     return this.status(binding);
   }
 
-  private async observe(binding: Binding, cursor: number, verifyModels = false) {
+  private async observe(binding: Binding, cursor: number, verifyModels = false, afterRedo = false) {
     const read = () => this.triggers.snapshot({ ...binding.target, paths: binding.paths }, false, binding.rowStatePaths);
     const current = await read().catch(async (error: unknown) => {
       if (!(error instanceof NativeMemoryTimeout)) throw error;
@@ -571,7 +591,11 @@ export class TriggerPatchHistory {
       throw Error("LIVE_TRIGGER_PATCH_HISTORY_CONTEXT_CHANGED");
     const observed = projectVariables(projectDirtyRoots(current.graph, binding.dirtyRoots), binding.variablePaths);
     const expectedGraph = binding.states[cursor];
-    if (fingerprintLibraryHistory(observed.graph, binding.libraryName) !== expectedGraph) {
+    const observedHash = fingerprintLibraryHistory(observed.graph, binding.libraryName);
+    if (afterRedo && binding.rootTriggerRedo?.firstRowHashes.get(cursor) === observedHash) {
+      binding.states[cursor] = observedHash;
+      binding.rootTriggerRedo.observed = true;
+    } else if (observedHash !== expectedGraph) {
       // The action tree can retain a caller caption from the other Custom Script mode.
       const caller = binding.scriptCallers.find(candidate => {
         const alternate = alternateScriptCaller(observed.graph, candidate);
@@ -701,9 +725,9 @@ export class TriggerPatchHistory {
               direction === "undo" ? triggerState.before : triggerState.after))
             throw Error("LIVE_TRIGGER_PATCH_HISTORY_TRIGGER_STATE_UNVERIFIED");
           // A read may settle one GUI update. Never submit the native command again.
-          if (!await this.observe(binding, next, next === destination)) {
+          if (!await this.observe(binding, next, next === destination, direction === "redo")) {
             await delay(120);
-            if (!await this.observe(binding, next, next === destination))
+            if (!await this.observe(binding, next, next === destination, direction === "redo"))
               throw Error("LIVE_TRIGGER_PATCH_HISTORY_STEP_UNVERIFIED");
           }
           binding.cursor = next;

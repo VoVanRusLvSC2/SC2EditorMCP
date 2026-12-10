@@ -24,6 +24,7 @@ function fixture(
     lost?: boolean;
     collateral?: boolean;
     manual?: boolean;
+    pendingTargetReads?: number;
     indeterminate?: boolean;
     stuckFlag?: boolean;
     dirtyLibrary?: "owner" | "neighbor";
@@ -98,6 +99,12 @@ function fixture(
         if (options.manual) throw Error("LIVE_TRIGGER_DECLARATION_MANUAL_BUFFER_PRESERVED");
         return { ready: true };
       }
+      if (args.field === "prepare_create" || args.field === "inspect_create") {
+        assert.equal(args.expected, String(revision));
+        if (options.manual) throw Error("LIVE_TRIGGER_DECLARATION_MANUAL_BUFFER_PRESERVED");
+        const checks = calls.filter(call => call.args.field === "inspect_create").length;
+        return { targetReady: args.unit === "0" || checks >= (options.pendingTargetReads ?? 0) };
+      }
       if (args.field === "read")
         return {
           kind: "variable",
@@ -164,6 +171,23 @@ test("native creation at map root uses no folder selection and verifies a top-le
   assert.equal(receipt.path, "OBJECTIVES");
   assert.deepEqual(f.rows().at(-1), row("4", "0", 0, "OBJECTIVES"));
   assert.equal(f.calls.some(({ op }) => op === 55), false);
+});
+test("native New runs once after its destination settles, or stops before submission", async () => {
+  const input = { ...target, path: "MAIN", kind: "trigger" as const, name: "AfterView", expectedTreeHash: "10" };
+  const ready = fixture({ pendingTargetReads: 2 });
+  const created = await newDeclaration(ready.c, input);
+  assert.equal(created.status, "needs_parameters");
+  assert.deepEqual(ready.calls.filter(call => call.op === 69).map(call => call.args.field),
+    ["prepare_create", "prepare_create", "prepare_create", "inspect_create", "inspect_create", "create"]);
+  assert.deepEqual(ready.calls.filter(call => call.args.field === "prepare_create").map(call => call.args.unit),
+    ["1", "0", "1"]);
+
+  const blocked = fixture({ pendingTargetReads: 20 });
+  const refused = await newDeclaration(blocked.c, input);
+  assert.equal(refused.status, "stopped");
+  assert.ok("submitted" in refused && refused.submitted === false);
+  assert.equal(blocked.rows().length, 3);
+  assert.ok(blocked.calls.every(call => call.args.field !== "create"));
 });
 test("already-current Real and Boolean initializers leave native history alone", async () => {
   for (const [type, text, value] of [["Real", "0.0", 0], ["Boolean", "False", false]] as const) {
