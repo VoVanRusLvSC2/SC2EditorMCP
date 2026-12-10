@@ -12,8 +12,12 @@ import type { LiveTriggers } from "../modules/editorLive/triggers.js";
 import { withEditorLease, withEditorSequenceLease } from "../modules/editorLive/editorLease.js";
 import { compileAuthorScript } from "../app/authoringScript.js";
 import { changedOwnerDirtyRoot, projectDirtyRoots, verifyUnrelated } from "../modules/editorLive/triggerPatchGraph.js";
-import { planTriggerStartup } from "../modules/editorLive/triggerStartup.js";
+import { planTriggerStartup as planWithStates } from "../modules/editorLive/triggerStartup.js";
 import { triggerPatchRequestSchema } from "../modules/editorLive/triggerPatchPlan.js";
+
+function planTriggerStartup(input: Parameters<typeof planWithStates>[0], graph: Parameters<typeof planWithStates>[1]) {
+  return planWithStates(input, graph, graph.bodies.map(({ path }) => ({ path, enabled: true, initiallyOn: true })));
+}
 
 const base = { archive: "Current.SC2Map", windowId: "1", path: "MAIN/Start" };
 test("startup plans one ordered dispatcher and moves only the selected Map Initialization events", () => {
@@ -44,6 +48,17 @@ test("startup plans one ordered dispatcher and moves only the selected Map Initi
     row(0, 1, "Conditions"), row(0, 1, "Actions"), ...calls] };
   const ready = { ...graph, missing: [], bodies: [dispatch, ...bodies.map(b => ({ ...b, items: b.items.slice(0, 2) }))] };
   assert.equal(planTriggerStartup(input, ready), undefined);
+  const states = ready.bodies.map(({ path }) => ({ path, enabled: path !== paths[0], initiallyOn: false }));
+  assert.throws(() => planWithStates(input, ready, states), /STARTUP_INACTIVE/);
+  assert.throws(() => planWithStates(input, ready, []), /STARTUP_STATE_UNAVAILABLE/);
+  const inactiveWorkers = bodies.map(({ path }) => ({ path, enabled: false, initiallyOn: true }));
+  const build = planWithStates({ ...input, activateStartupTriggers: true }, graph, inactiveWorkers)!;
+  assert.deepEqual(build.steps.slice(0, 3).map(s => s.command), ["new_declaration", "state_set", "state_set"]);
+  const activation = planWithStates({ ...input, activateStartupTriggers: true }, ready, states)!;
+  assert.deepEqual(activation.steps.map(s => [s.command, s.args.path, s.args.field]), [
+    ["state_set", input.path, "initially_on"], ["state_set", paths[0], "enabled"],
+  ]);
+  assert.equal(triggerPatchRequestSchema.safeParse({ ...base, script: "edit", activateStartupTriggers: true }).success, false);
   calls[1].text = calls[1].text.replace("Wait until", "Don't Wait until");
   assert.deepEqual(planTriggerStartup(input, ready)?.steps.map(s => s.command), ["bind"]);
   const reversed = planTriggerStartup({ ...input, startupTriggers: [...paths].reverse() }, ready)!;

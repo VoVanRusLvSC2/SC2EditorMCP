@@ -46,8 +46,9 @@ function orderStartupCalls(current: string[], desired: string[], add: (name: str
   }
 }
 
+export type StartupTriggerFlags = { path: string; enabled: boolean; initiallyOn: boolean };
 /** Reconcile only the explicitly selected native trigger bodies. */
-export function planTriggerStartup(input: Startup, graph: Graph) {
+export function planTriggerStartup(input: Startup, graph: Graph, states: readonly StartupTriggerFlags[]) {
   const { path, startupTriggers } = input;
   const paths = [path, ...startupTriggers];
   const names = startupTriggers.map(worker => worker.split("/").at(-1)!);
@@ -70,6 +71,20 @@ export function planTriggerStartup(input: Startup, graph: Graph) {
         graph.root.some(row => row.parent === parent && row.text.replace(/\*$/, "") === name))
       throw Error("LIVE_TRIGGER_STARTUP_DISPATCHER_AMBIGUOUS: " + path);
     add("new_declaration", { path: parts.join("/") || "/", kind: "trigger", name });
+  }
+  for (const owner of paths) {
+    if (!rows.has(owner)) continue; // Newly created triggers use the Editor defaults.
+    const state = states.find(item => item.path === owner);
+    if (!state) throw Error("LIVE_TRIGGER_STARTUP_STATE_UNAVAILABLE: " + owner);
+    // A worker can have other events deliberately turned off. Only the dispatcher needs
+    // Initially On to receive the Map Initialization event.
+    const activate = (field: "enabled" | "initially_on") => {
+      if (!input.activateStartupTriggers)
+        throw Error("LIVE_TRIGGER_STARTUP_INACTIVE: " + owner + " (" + field + "). Supply activateStartupTriggers=true to activate it.");
+      add("state_set", { path: owner, field, value: true });
+    };
+    if (!state.enabled) activate("enabled");
+    if (owner === path && !state.initiallyOn) activate("initially_on");
   }
   const events = dispatcher ? sectionRows(dispatcher, "Events") : [];
   if (events.some(event => !mapInit.test(event.text)) || (dispatcher && sectionRows(dispatcher, "Conditions").length))

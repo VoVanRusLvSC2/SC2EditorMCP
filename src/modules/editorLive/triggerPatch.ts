@@ -163,10 +163,10 @@ export class LiveTriggerPatches {
     const a = triggerStartupSchema.parse({ ...input, groupHistory: input.groupHistory ?? !input.saveOnComplete });
     return this.run(async () => {
       const target = this.target(a);
-      const before = await this.triggers.snapshot({ ...target, paths: [a.path, ...a.startupTriggers] });
+      const before = await this.triggers.snapshot({ ...target, paths: [a.path, ...a.startupTriggers] }, true);
       if (await journal.read(before.window, target.archive))
         throw Error("LIVE_TRIGGER_PATCH_PENDING_RECOVERY_REQUIRED");
-      const plan = planTriggerStartup(a, before.graph);
+      const plan = planTriggerStartup(a, before.graph, before.startupStates);
       if (!plan) return { status: "already_current" as const, path: a.path, startupTriggers: a.startupTriggers,
         startupVerified: true, mapMutation: false, saved: false };
       await this.patchHistory.stop();
@@ -180,8 +180,8 @@ export class LiveTriggerPatches {
     return withEditorSequenceLease(before.window, async () => {
       if (await journal.read(before.window, target.archive))
         throw Error("LIVE_TRIGGER_PATCH_PENDING_RECOVERY_REQUIRED");
-      const fresh = await this.triggers.snapshot({ ...target, paths: plan.paths });
-      if (fresh.sha256 !== before.sha256 || !same(fresh.graph, before.graph))
+      const fresh = await this.triggers.snapshot({ ...target, paths: plan.paths }, !!startup);
+      if (fresh.sha256 !== before.sha256 || !same(fresh.graph, before.graph) || (startup && !same(fresh.startupStates, before.startupStates)))
         throw Error("LIVE_TRIGGER_PATCH_PREPARATION_CHANGED");
       if (fresh.graph.missing.some((p) => !plan.future.includes(p)))
         throw Error("LIVE_TRIGGER_PATCH_OWNER_MISSING");
@@ -222,7 +222,10 @@ export class LiveTriggerPatches {
         const result = await this.execute(target, r, fresh.window, a.groupHistory);
         let startupCheck: { startupVerified?: boolean; startupVerificationError?: string; status?: "needs_validation" } = {};
         if (startup && r.next === r.steps.length && !r.inflight) {
-          try { startupCheck = { startupVerified: !planTriggerStartup(startup, r.graph) }; }
+          try {
+            const checked = await this.triggers.snapshot({ ...target, paths: r.paths }, true);
+            startupCheck = { startupVerified: !planTriggerStartup(startup, checked.graph, checked.startupStates) };
+          }
           catch (error) { startupCheck = { startupVerified: false, startupVerificationError: String(error) }; }
           if (!startupCheck.startupVerified && result.status === "applied") startupCheck.status = "needs_validation";
         }

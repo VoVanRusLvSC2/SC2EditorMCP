@@ -45,12 +45,15 @@ export const triggerPatchSchema = triggerTargetSchema
   .strict();
 export const triggerStartupSchema = triggerPatchSchema.omit({ script: true }).extend({
   startupTriggers: z.array(triggerPatchSchema.shape.path).min(1).max(15),
+  activateStartupTriggers: z.boolean().optional(),
 });
 export const triggerPatchRequestSchema = triggerPatchSchema.partial({ script: true }).extend({
   groupHistory: z.boolean().optional(),
   startupTriggers: triggerStartupSchema.shape.startupTriggers.optional(),
+  activateStartupTriggers: triggerStartupSchema.shape.activateStartupTriggers,
 }).refine(value => (value.script !== undefined) !== (value.startupTriggers !== undefined),
-  "Supply either script or startupTriggers.");
+  "Supply either script or startupTriggers.").refine(value => value.activateStartupTriggers === undefined || value.startupTriggers !== undefined,
+  "activateStartupTriggers requires startupTriggers.");
 export const triggerPatchRecoverSchema = triggerTargetSchema
   .extend({
     patchId,

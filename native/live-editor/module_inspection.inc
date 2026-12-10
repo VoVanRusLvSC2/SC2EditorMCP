@@ -310,6 +310,19 @@ static void TriggerDefinitionText(LiveDataRequest *request, HWND root) {
                             L"{\"status\":\"submitted\",\"retryMutation\":false}");
 }
 #include "trigger_script.inc"
+static HMENU ModuleNamedSubmenu(HMENU menu, const wchar_t* name, int *position = nullptr) {
+  HMENU match = nullptr;
+  for (int i = 0, count = GetMenuItemCount(menu); i < count && count <= 128; i++) {
+    wchar_t label[256]{};
+    GetMenuStringW(menu, i, label, std::size(label), MF_BYPOSITION);
+    if (Clean(label) != name) continue;
+    if (match) return nullptr;
+    match = GetSubMenu(menu, i);
+    if (position) *position = i;
+  }
+  return match;
+}
+
 static void TriggerStateField(LiveDataRequest *request, HWND root) {
   HWND left = TriggerControlTree(root, 28), detail = TriggerControlTree(root, 134);
   if (Text(root).rfind(L"Triggers - [", 0) != 0 || !left || !detail || TriggerPendingUserInput(root) ||
@@ -336,16 +349,23 @@ static void TriggerStateField(LiveDataRequest *request, HWND root) {
   }
   const auto menu = GetMenu(root);
   SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
-  const auto enabled = Command(root, menu, L"Enabled"), initiallyOn = Command(root, menu, L"Initially On");
-  if (enabled.id != 611 || initiallyOn.id != 612) { Fail(request, L"LIVE_TRIGGER_STATE_MENU_UNAVAILABLE"); return; }
+  int dataPosition = -1;
+  const auto data = ModuleNamedSubmenu(menu, L"Data", &dataPosition);
+  if (!data) { Fail(request, L"LIVE_TRIGGER_STATE_MENU_UNAVAILABLE"); return; }
+  SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(data), MAKELPARAM(dataPosition, FALSE));
+  const auto enabled = Command(root, data, L"Enabled"), initiallyOn = Command(root, data, L"Initially On");
+  if (enabled.menu != data || initiallyOn.menu != data || !enabled.id || !initiallyOn.id ||
+      enabled.id >= 0xffff || initiallyOn.id >= 0xffff || enabled.id == initiallyOn.id) {
+    Fail(request, L"LIVE_TRIGGER_STATE_MENU_UNAVAILABLE"); return;
+  }
   const auto enabledStatus = GetMenuState(enabled.menu, enabled.position, MF_BYPOSITION),
       initiallyOnStatus = GetMenuState(initiallyOn.menu, initiallyOn.position, MF_BYPOSITION);
   if (enabledStatus == UINT(-1) || initiallyOnStatus == UINT(-1)) {
     Fail(request, L"LIVE_TRIGGER_STATE_MENU_UNAVAILABLE"); return;
   }
   const auto selection = leftHash + L":" + detailHash;
-  const auto fingerprint = PlacementHash(selection + L":" + std::to_wstring(enabledStatus) +
-      L":" + std::to_wstring(initiallyOnStatus));
+  const auto fingerprint = PlacementHash(selection + L":" + std::to_wstring(enabled.id) + L":" +
+      std::to_wstring(enabledStatus) + L":" + std::to_wstring(initiallyOn.id) + L":" + std::to_wstring(initiallyOnStatus));
   const auto checked = [](UINT state) { return state & MF_CHECKED ? L"true" : L"false"; };
   const auto available = [](UINT state) { return !(state & (MF_DISABLED | MF_GRAYED)); };
   if (request->operation == 50) {
@@ -371,17 +391,7 @@ static void TriggerStateField(LiveDataRequest *request, HWND root) {
   SendMessageW(root, WM_COMMAND, editEnabled ? enabled.id : initiallyOn.id, 0);
   Result(request, L"{\"submitted\":true,\"retryMutation\":false}");
 }
-static HMENU ModuleNamedSubmenu(HMENU menu, const wchar_t* name) {
-  HMENU match = nullptr;
-  for (int i = 0, count = GetMenuItemCount(menu); i < count && count <= 128; i++) {
-    wchar_t label[256]{};
-    GetMenuStringW(menu, i, label, std::size(label), MF_BYPOSITION);
-    if (Clean(label) != name) continue;
-    if (match) return nullptr;
-    match = GetSubMenu(menu, i);
-  }
-  return match;
-}
+
 
 static const wchar_t *ReadTriggerLocales(HWND root, std::wstring &active, std::wstring &registered,
                                          bool refresh = true, const std::wstring &requested = L"",

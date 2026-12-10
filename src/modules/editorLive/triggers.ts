@@ -13,6 +13,7 @@ import { ComponentTransfer } from "./componentTransfer.js";
 import { createTriggerLibrary, libraryLimit, triggerLibrarySignature } from "./triggerLibrary.js";
 import { guiCallBodySchema, triggerPlanSchema } from "../trigger/schemas.js";
 import { nativeGuiProfile } from "../trigger/nativeProfile.js";
+import type { StartupTriggerFlags } from "./triggerStartup.js";
 import { directoryManifest, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { configureLiveWait, configureLivePeriodic } from "./triggerWait.js";
 import { editLiteralNumber, triggerRealLiteral } from "./triggerNumber.js";
@@ -797,7 +798,7 @@ export class LiveTriggers {
   private fullTree(w: EditorWindow) {
     return this.moduleTree(w, 28);
   }
-  private async nativeGraph(window: EditorWindow, paths: readonly string[]): Promise<Graph> {
+  private async nativeGraph(window: EditorWindow, paths: readonly string[], startupStates?: StartupTriggerFlags[]): Promise<Graph> {
     const root = await this.fullTree(window);
     const bodies: Graph["bodies"] = [], missing: string[] = [];
     let count = root.items.length;
@@ -807,6 +808,10 @@ export class LiveTriggers {
         count += selected.detail.items.length;
         if (count > 32768) throw Error("LIVE_TRIGGER_SNAPSHOT_BOUND");
         bodies.push({ path, items: structuralTree(selected.detail.items) });
+        if (startupStates) {
+          const { enabled, initiallyOn } = await this.selectedTriggerState(window, selected);
+          startupStates.push({ path, enabled, initiallyOn });
+        }
       } catch (error) {
         if (String(error).includes("PATH_NOT_UNIQUE_OR_MISSING") || String(error).includes("PATH_NOT_FOUND"))
           missing.push(path);
@@ -818,7 +823,7 @@ export class LiveTriggers {
     return { root: structuralTree(root.items), bodies, missing };
   }
   /** Complete visible GUI graphs for a journalled current-document operation. */
-  snapshot(input: Target & { paths: string[] }) {
+  snapshot(input: Target & { paths: string[] }, readStartupStates = false) {
     const a = triggerTargetSchema
       .extend({ paths: z.array(z.string().min(1).max(1024)).max(16) })
       .strict()
@@ -831,7 +836,8 @@ export class LiveTriggers {
         z.object({ ready: z.literal(true) }).parse(
           await this.desktop.command(window, 69, { field: "preflight" }),
         );
-        const graph = await this.nativeGraph(window, a.paths);
+        const startupStates: StartupTriggerFlags[] = [];
+        const graph = await this.nativeGraph(window, a.paths, readStartupStates ? startupStates : undefined);
         if ((await this.archive(target.archive)).sha256 !== archive.sha256)
           throw Error("LIVE_TRIGGER_SNAPSHOT_CHANGED");
         return {
@@ -839,6 +845,7 @@ export class LiveTriggers {
           sha256: archive.sha256,
           window,
           graph,
+          startupStates,
           mapMutation: false,
         };
       });
@@ -1574,13 +1581,16 @@ export class LiveTriggers {
     });
   }
 
-  private async readTriggerState(window: EditorWindow, path: string) {
-    const selection = await this.selectTrigger(window, path, null);
-    const state = nativeTriggerState.parse(await this.desktop.command(window, 50, {
+  private async selectedTriggerState(window: EditorWindow, selection: Awaited<ReturnType<LiveTriggers["selectTrigger"]>>) {
+    return nativeTriggerState.parse(await this.desktop.command(window, 50, {
       unit: selection.trigger.handle, field: "trigger_state_read",
       expected: `${selection.left.fingerprint}:${selection.detail.fingerprint}`,
     }));
-    return { selection, state };
+  }
+
+  private async readTriggerState(window: EditorWindow, path: string) {
+    const selection = await this.selectTrigger(window, path, null);
+    return { selection, state: await this.selectedTriggerState(window, selection) };
   }
 
   triggerState(input: z.input<typeof triggerStateSchema>) {

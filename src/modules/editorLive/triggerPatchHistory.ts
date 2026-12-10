@@ -19,7 +19,7 @@ const response = z.object({
 });
 type Direction = z.infer<typeof directionSchema>;
 type Target = z.infer<typeof triggerTargetSchema>;
-type Snapshot = Awaited<ReturnType<LiveTriggers["snapshot"]>>;
+type Snapshot = Omit<Awaited<ReturnType<LiveTriggers["snapshot"]>>, "startupStates">;
 function projectVariables(graph: Graph, variables: ReadonlySet<string>) {
   const found = new Set<string>();
   if (!variables.size) return { graph, found };

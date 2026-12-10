@@ -644,13 +644,22 @@ receives one Map Initialization event. Direct Map Initialization events are
 removed from the listed triggers. Other events on those triggers and startup
 behavior outside the list are preserved.
 
-A matching sequence returns `already_current`. The request is rejected before
-editing if the dispatcher has unrelated events, conditions or actions, calls
-the same trigger twice, or calls a trigger omitted from the requested list.
+Before returning `already_current`, MCP reads the original trigger menu for
+each selected declaration. The dispatcher must be Enabled and Initially On.
+Each worker must be Enabled. A dormant declaration reports its path and flag
+before any edit. Set `activateStartupTriggers: true` to include the necessary
+flag changes in the same patch and undo group. Workers keep their individual
+Initially On settings for any other events they receive.
+
+The request is rejected before editing if the dispatcher has unrelated events,
+conditions or actions, calls the same trigger twice, or calls a trigger omitted
+from the requested list.
 Changes use the ordinary patch journal. An unsaved startup request enables
 grouped Undo and Redo by default. Save separately.
-The `startupVerified` result checks the selected GUI bodies. This recipe
-uses the map's GUI declarations and requires no external trigger library.
+The `startupVerified` result checks declaration flags, event labels and calls
+in the selected GUI bodies. Enablement of individual event and action rows
+requires separate verification. This recipe uses the map's GUI declarations
+and requires no external trigger library.
 
 On Editor 5.0.17.98745, rebuilding the convoy map's dispatcher took eleven
 native GUI commands. One Ctrl+Z removed the group and one Ctrl+Y restored it.
@@ -666,6 +675,12 @@ save, only the order of the three calls changed in the generated Galaxy script.
 Restoring a missing StartMining call between StartEscort and BriefSignalCrew
 took four commands in one undo group. The resulting Galaxy script matched
 the original convoy map byte for byte.
+
+With InitializeMission initially off, StartMining disabled and its call missing,
+the default request reported the inactive dispatcher before editing. Explicit
+activation repaired both settings and restored the call in six native history
+entries. One Ctrl+Z reverted the group and one Ctrl+Y restored it. The saved
+Galaxy script again matched the original convoy map byte for byte.
 
 ## Existing parameter sources, types and GUI block edits
 
