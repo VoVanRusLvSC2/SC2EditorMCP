@@ -67,12 +67,14 @@ async function fixture(t: test.TestContext, catalogs?: Map<string, string>) {
     modelFromXml: false,
     changeReferenceSourceAfterLookup: false,
     firstCommittedReadError: "",
+    emptyCatalogActivityReads: 0,
     loseCommitIn: "",
     loseCatalogPrepare: false,
   };
   let lookup: { domain: string; id: string; token: string } | undefined;
   let committedToken: string | undefined;
   let committedSource: string | undefined;
+  let activityReads = 0;
   const transfers: string[] = [];
   const location = (token: string, candidate = false) =>
     path.join(
@@ -136,7 +138,11 @@ async function fixture(t: test.TestContext, catalogs?: Map<string, string>) {
     () => factory,
     {
       windows: async () => [structuredClone(state.window)],
-      window: async () => structuredClone(state.window),
+      window: async () => {
+        if (activityReads === 0) return structuredClone(state.window);
+        activityReads--;
+        return { ...state.window, enabled: false };
+      },
       command: async (_w, op, args = {}) => {
         if (op === 91) {
           assert.equal(lookup, undefined);
@@ -242,7 +248,11 @@ async function fixture(t: test.TestContext, catalogs?: Map<string, string>) {
         };
         if (state.modelFromXml) for (const id of catalogIds(state.source)) state.catalog.delete(id);
         state.source = await fs.readFile(file, "utf8");
-        if (state.modelFromXml) for (const id of catalogIds(state.source)) state.catalog.set(id, path.basename(archive));
+        if (state.modelFromXml) {
+          const ids = catalogIds(state.source);
+          for (const id of ids) state.catalog.set(id, path.basename(archive));
+          if (ids.length === 0) activityReads = state.emptyCatalogActivityReads;
+        }
         state.writes++;
         committedToken = args.token;
         if (state.indexedBundle) {
@@ -744,11 +754,22 @@ test("one grouped history action creates, removes and restores all entries in in
         { domain: "Abil", catalog: true, xml: '<Catalog><CAbilEffectTarget id="Strike"><Effect index="0" value="Impact"/><CmdButtonArray index="Execute" DefaultButtonFace="Snipe" Requirements="CanStrike"/></CAbilEffectTarget></Catalog>' },
       ],
     },
+    {
+      label: "Mover, Footprint, Sound and Turret",
+      ids: ["Mover:ArcMover", "Footprint:LandingPad", "Sound:ArcSound", "Turret:ArcTurret"],
+      edits: [
+        { domain: "Mover", catalog: true, xml: '<Catalog><CMoverMissile id="ArcMover"><MotionPhases index="0"><Driver value="Ballistic"/></MotionPhases></CMoverMissile></Catalog>' },
+        { domain: "Footprint", catalog: true, xml: '<Catalog><CFootprint id="LandingPad" parent="Footprint3x3"/></Catalog>' },
+        { domain: "Sound", catalog: true, xml: '<Catalog><CSound id="ArcSound" parent="Marine_AttackLaunch"/></Catalog>' },
+        { domain: "Turret", catalog: true, xml: '<Catalog><CTurret id="ArcTurret"><YawRate value="61.5"/></CTurret></Catalog>' },
+      ],
+    },
   ] as const;
   for (const { label, ids, edits } of cases) {
     await t.test(label, async (caseTest) => {
       const { archive, live, state, target } = await fixture(caseTest, new Map([["Unit", initial]]));
       state.modelFromXml = true;
+      if (edits[0].domain === "Mover") state.emptyCatalogActivityReads = 12;
       const document = { archive, windowId: target.windowId };
       const before = await fs.readFile(archive);
       await assert.rejects(live.authorGroup({ ...document, edits: [{ ...edits[0], xml: edits[1].xml }] }), /CATALOG_DOMAIN_MISMATCH/);

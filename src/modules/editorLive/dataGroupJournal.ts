@@ -9,7 +9,7 @@ export const dataGroupSide = z.enum(["before", "after"]);
 export type DataGroupSide = z.infer<typeof dataGroupSide>;
 export const liveDataFirstEntryDomain = z.enum([
   "Weapon", "Effect", "Abil", "Actor", "Behavior", "Validator", "Upgrade", "Button", "Model",
-  "Requirement", "RequirementNode",
+  "Requirement", "RequirementNode", "Mover", "Footprint", "Sound", "Turret",
 ]);
 export const liveDataAnchorDomain = z.enum(["Unit", ...liveDataFirstEntryDomain.options]);
 export const liveDataGroupCatalogLimit = liveDataAnchorDomain.options.length;

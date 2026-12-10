@@ -916,7 +916,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 
 | Component | Available application | Remaining boundary |
 | --- | --- | --- |
-| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files. Guarded Unit scalars, native Unit creation, removal and ability links. First entries and grouped history for Ability, Effect, Actor, Behavior, Validator, Upgrade, Button, Weapon, Model, Requirement and Requirement Node | Additional catalog types and arbitrary deletion across catalogs remain to be qualified |
+| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files. Guarded Unit scalars, native Unit creation, removal and ability links. First entries and grouped history for Ability, Effect, Actor, Behavior, Validator, Upgrade, Button, Weapon, Model, Requirement, Requirement Node, Mover, Footprint, Sound and Turret | Additional catalog types, arbitrary deletion and history rebinding across unrecognized native Save rewrites remain to be qualified |
 | Objects | Native filtered-palette Doodad/Unit creation; duplication, coordinates/names and bounded original Clear | Direct deletion checks visible properties in layers up to 32 objects, but does not inspect GUI, Galaxy or other references; whole-document object serialization preservation remains unresolved |
 | Save | Original File > Save, same archive, related module captions/XML buffers and stable disk checks | Native errors, pending inline edits, dialogs and unknown outcomes must be retained |
 | Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog. Native water and pathing groups accept up to four world samples. | Broader brush families, additional cliff profiles and larger contours remain open for direct authoring. Component plans can author larger contours. |
@@ -1090,7 +1090,8 @@ comparison uses the corresponding catalog component before acknowledging a
 saved buffer.
 
 On 98745, use `domain=Abil`, `Actor`, `Behavior`, `Validator`, `Upgrade`, `Button`,
-`Model`, `Requirement` or `RequirementNode` with an exact map-local ID in
+`Model`, `Requirement`, `RequirementNode`, `Mover`, `Footprint`, `Sound` or
+`Turret` with an exact map-local ID in
 that catalog.
 When the selected domain opens a different XML view, MCP can use a supported
 saved catalog file to locate the owning dataspace. It then verifies the
@@ -1273,12 +1274,15 @@ moved the entire group after Save in the same process, including the Unit link.
 A subsequent key cycle passed before saving a second group. Undo kept the
 Unit's first ability in place, and Redo appended the new link again.
 For an empty map-local Ability, Effect, Actor, Behavior, Validator, Upgrade,
-Button, Weapon, Model, Requirement or Requirement Node
+Button, Weapon, Model, Requirement, Requirement Node, Mover, Footprint, Sound or Turret
 catalog, use `catalog=true` with `domain` and add-only `xml`. Omit `object`.
 The original XML view is bound to the map's own Data Source and must be empty
 before preparation.
 This form records the first creations themselves in the group. Undo can
 restore the empty views and Redo can recreate the entries without Add dialogs.
+When a commit temporarily disables the Data frame with the original Activity
+dialog, MCP retries readback in the same window and preserves pending recovery
+if the expected XML cannot be confirmed.
 The 98745 fixture verified that one Undo removed the first Ability, Effect and
 Actor from the original Data catalog lists. One Redo restored all three.
 The archive stayed unchanged until native Save, which wrote all three files.
@@ -1326,6 +1330,16 @@ An owned game fixture derived from that Save added test units and a normal
 Research command. The Ability command was disabled before research and
 the target stayed at 400 life. After research the command became available
 and reduced the target's life to 385, including the Upgrade's damage bonus.
+
+A four-catalog 98745 group created the first local entries in Mover,
+Footprint, Sound and Turret. Ctrl+Z removed all four entries and Ctrl+Y
+restored them in the original Data window while the archive stayed unchanged.
+Native Save wrote all four catalogs and preserved the Mover phase, the Footprint
+and Sound parents, and their edited fields. It compacted the Mover phase and
+Footprint shape into attributes and stored the requested Turret yaw rate of 64
+as 63.9843. The next verified group edit refused with
+`LIVE_DATA_GROUP_ARCHIVE_CHANGED`. Rebinding history across these Save rewrites
+remains unqualified.
 
 The same build also applied `CardLayouts[0].LayoutButtons[0]` to a new native
 Unit with a linked Ability. The command card retained its Button face and

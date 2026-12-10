@@ -528,10 +528,12 @@ export class LiveDataXml {
         return await this.capture(await this.window(target, window), target);
       } catch (error) {
         const message = String(error);
-        const transient = /LIVE_(DATA_(EXACT_DATA_WINDOW_REQUIRED|XML_CONTEXT_CHANGED)|MEMORY_(EXACT_DATA_WINDOW_REQUIRED|NATIVE_TIMEOUT))/.test(message) ||
+        const frameUnavailable = /LIVE_(DATA|MEMORY)_EXACT_DATA_WINDOW_REQUIRED/.test(message);
+        const transient = frameUnavailable || /LIVE_(DATA_XML_CONTEXT_CHANGED|MEMORY_NATIVE_TIMEOUT)/.test(message) ||
           (target.catalog && message.includes("LIVE_DATA_XML_COMMITTED_LOCAL_SOURCE_REQUIRED"));
-        if (attempt === 7 || !transient) throw error;
-        // The native commit can briefly disable the exact Data frame.
+        if (attempt >= (frameUnavailable ? 32 : 7) || !transient) throw error;
+        // The original Activity dialog can outlast the other readback retries,
+        // particularly after removing the last record from a local catalog.
         await this.pause(120);
       }
     }

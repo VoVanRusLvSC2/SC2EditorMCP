@@ -36,6 +36,10 @@ static const wchar_t* DataXmlDomainMenu(const std::wstring &domain, bool current
   if (domain == L"Upgrade") return L"Upgrades";
   if (domain == L"Requirement") return L"Requirements";
   if (domain == L"RequirementNode") return L"Requirement Nodes";
+  if (domain == L"Mover") return L"Movers";
+  if (domain == L"Footprint") return L"Footprints";
+  if (domain == L"Sound") return L"Sounds";
+  if (domain == L"Turret") return L"Turrets";
   return nullptr;
 }
 
