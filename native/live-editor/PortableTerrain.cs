@@ -68,10 +68,10 @@ internal static partial class LiveEditor {
     SendMessageTimeout(root,0x111,new IntPtr(commandId),IntPtr.Zero,0x22,1500,out result);
     for(int attempt=0;attempt<15;attempt++) {
       var current=Read(root);
-      if(current==null||!current.enabled||current.title!=window.title||
+      if(current==null||current.title!=window.title||
          current.processId!=window.processId||current.processStart!=window.processStart)
         throw new Exception("LIVE_TERRAIN_LAYER_WINDOW_CHANGED");
-      if(CurrentTerrainLayer(root)==layer) return new {layer,changed=true};
+      if(current.enabled&&CurrentTerrainLayer(root)==layer) return new {layer,changed=true};
       Thread.Sleep(50);
     }
     throw new Exception("LIVE_TERRAIN_LAYER_NOT_CONFIRMED");

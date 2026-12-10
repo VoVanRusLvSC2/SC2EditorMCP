@@ -40,7 +40,9 @@ export const liveTerrainRaiseSchema = liveTerrainPointSchema.extend({
   editableArea: terrainBoundsSchema,
   protectedAreas: z.array(terrainBoundsSchema).max(64).default([]),
 }).strict();
-const strokePoints = (minimum: 1 | 2) => z.array(worldPointSchema.strict()).min(minimum).max(4)
+const terrainBatchPointLimit = 16;
+const terrainBatchPayloadLimit = 2048;
+const strokePoints = (minimum: 1 | 2) => z.array(worldPointSchema.strict()).min(minimum).max(terrainBatchPointLimit)
   .refine((points) => new Set(points.map(({ x, y }) => `${x},${y}`)).size === points.length, "Stroke points must be distinct");
 export const liveTerrainRaiseBatchSchema = liveTerrainRaiseSchema.omit({
   x: true, y: true, expectedWorld: true, coordinateSpace: true,
@@ -53,12 +55,13 @@ export const liveTerrainLowerSchema = liveTerrainRaiseBatchSchema.extend({
 export const liveTerrainSeedPlanSchema = documentTargetSchema.extend({
   seed: z.number().int().min(0).max(0xffffffff),
   landform: z.enum(["ridge", "basin"]).optional(),
+  sampleCount: z.number().int().min(4).max(terrainBatchPointLimit).optional(),
   editableArea: terrainBoundsSchema,
   protectedAreas: z.array(terrainBoundsSchema).max(64).default([]),
   generation: z.object({
     revisionId: z.uuid(),
     intentSha256: z.string().regex(/^[a-f0-9]{64}$/),
-    points: z.array(worldPointSchema.strict()).length(4),
+    points: z.array(worldPointSchema.strict()).min(4).max(terrainBatchPointLimit),
   }).strict().optional(),
 }).strict();
 export const liveTerrainSeedGenerateSchema = liveTerrainSeedPlanSchema.extend({
@@ -101,7 +104,7 @@ const raiseReadback = z.object({
   status: z.literal("raised"), before: worldPointSchema, after: worldPointSchema, undoAvailable: z.literal(true),
   undoAction: z.enum(["Undo", "Undo Terrain Brush"]).default("Undo Terrain Brush"),
 });
-const batchPointsReadback = z.array(z.object({ before: worldPointSchema, after: worldPointSchema })).min(2).max(4);
+const batchPointsReadback = z.array(z.object({ before: worldPointSchema, after: worldPointSchema })).min(2).max(terrainBatchPointLimit);
 const raiseBatchReadback = raiseReadback.extend({ points: batchPointsReadback });
 const lowerReadback = z.discriminatedUnion("status", [
   raiseReadback.extend({ status: z.literal("lowered") }),
@@ -141,7 +144,8 @@ const visibilityReadback = z.discriminatedUnion("status", [
     status: z.literal("unchanged"), undoAvailable: z.literal(false), after: worldPointSchema.nullable(),
   }),
 ]);
-const visibilityBatchPointsReadback = z.array(batchPointsReadback.element.extend({ after: worldPointSchema.nullable() })).min(2).max(4);
+const visibilityBatchPointsReadback = z.array(batchPointsReadback.element.extend({ after: worldPointSchema.nullable() }))
+  .min(2).max(terrainBatchPointLimit);
 const visibilityBatchReadback = z.discriminatedUnion("status", [
   visibilityReadback.options[0].extend({ points: visibilityBatchPointsReadback }),
   visibilityReadback.options[1].extend({ points: visibilityBatchPointsReadback }),
@@ -157,26 +161,29 @@ function strokeFits(point: { x: number; y: number }, editable: Bounds, protected
     protectedAreas.every((area) => left > area.maxX || right < area.minX || bottom > area.maxY || top < area.minY);
 }
 
-function reliefCenters(seed: number, area: Bounds, protectedAreas: Bounds[]) {
+function reliefCenters(seed: number, area: Bounds, protectedAreas: Bounds[], sampleCount: number) {
   const halfWidth = (area.maxX - area.minX) / 2 - stockStrokeGuard;
   const halfHeight = (area.maxY - area.minY) / 2 - stockStrokeGuard;
   const available = Math.min(halfWidth, halfHeight);
   if (available < 2.5) throw Error("LIVE_TERRAIN_SEED_AREA_TOO_SMALL");
-  const spacing = Math.min(2.4, available / 2.2);
+  const halfSamples = sampleCount / 2;
+  const spacing = Math.min(2.4, available / (halfSamples + 0.2));
   const centerX = (area.minX + area.maxX) / 2, centerY = (area.minY + area.maxY) / 2;
   const snap = (value: number) => Math.round(value * 4) / 4;
   for (let attempt = 0; attempt < 12; ++attempt) {
     const angle = Math.PI * valueNoise(attempt, 1, seed);
-    const offsetX = (halfWidth - 2 * spacing) * valueNoise(attempt, 2, seed);
-    const offsetY = (halfHeight - 2 * spacing) * valueNoise(attempt, 3, seed);
-    const centers = [-1.5, -0.5, 0.5, 1.5].map((step, index) => {
+    const offsetX = (halfWidth - halfSamples * spacing) * valueNoise(attempt, 2, seed);
+    const offsetY = (halfHeight - halfSamples * spacing) * valueNoise(attempt, 3, seed);
+    const centers = Array.from({ length: sampleCount }, (_, index) => {
+      const step = index - (sampleCount - 1) / 2;
       const bend = 0.5 * valueNoise(attempt, 4 + index, seed);
       return {
         x: snap(centerX + offsetX + step * spacing * Math.cos(angle) - bend * Math.sin(angle)),
         y: snap(centerY + offsetY + step * spacing * Math.sin(angle) + bend * Math.cos(angle)),
       };
     });
-    if (centers.every((center) => strokeFits(center, area, protectedAreas, stockStrokeGuard)))
+    if (new Set(centers.map(({ x, y }) => `${x},${y}`)).size === sampleCount &&
+        centers.every((center) => strokeFits(center, area, protectedAreas, stockStrokeGuard)))
       return centers;
   }
   throw Error("LIVE_TERRAIN_SEED_PROTECTED_AREA_OVERLAP");
@@ -320,10 +327,12 @@ export class LiveTerrain {
   async planSeed(input: z.infer<typeof liveTerrainSeedPlanSchema>) {
     const args = liveTerrainSeedPlanSchema.parse(input);
     const { seed, editableArea, protectedAreas, generation } = args;
-    const centers = reliefCenters(seed, editableArea, protectedAreas);
+    const sampleCount = args.sampleCount ?? 4;
+    const centers = reliefCenters(seed, editableArea, protectedAreas, sampleCount);
     const landform = args.landform ?? "ridge";
     // Keep saved ridge receipts from earlier versions usable.
-    const intent = {version: 1, seed, editableArea, protectedAreas, centers, ...(landform === "basin" && { landform })};
+    const intent = {version: 1, seed, editableArea, protectedAreas, centers,
+      ...(landform === "basin" && { landform }), ...(sampleCount !== 4 && { sampleCount })};
     const intentSha256 = liveDigest(Buffer.from(JSON.stringify(intent)));
     const { observation: points, ...source } = await this.inspectCurrent(
       { archive: args.archive, windowId: args.windowId }, async (window) => {
@@ -342,16 +351,16 @@ export class LiveTerrain {
         throw Error("LIVE_TERRAIN_SEED_GENERATION_STALE");
       if (source.sha256 === revision.afterSha256) {
         if (intentSha256 !== generation.intentSha256)
-          return { ...source, status: "replace_baseline_required" as const, landform, seed, intentSha256, revisionId: revision.id };
-        if (!points.every((point, index) => {
+          return { ...source, status: "replace_baseline_required" as const, landform, seed, sampleCount, intentSha256, revisionId: revision.id };
+        if (points.length !== generation.points.length || !points.every((point, index) => {
           const previous = generation.points[index]!;
           return point.x === previous.x && point.y === previous.y && Math.abs(point.z - previous.z) <= 0.0005;
         })) throw Error("LIVE_TERRAIN_SEED_GENERATION_STALE");
-        return { ...source, status: "already_current" as const, landform, seed, intentSha256, revisionId: revision.id };
+        return { ...source, status: "already_current" as const, landform, seed, sampleCount, intentSha256, revisionId: revision.id };
       }
     }
     return {
-      ...source, status: "planned" as const, seed, landform, intentSha256,
+      ...source, status: "planned" as const, seed, landform, sampleCount, intentSha256,
       strokeTool: landform === "basin" ? "live.terrain.lower" : "live.terrain.raise_batch",
       stroke: { archive: source.archive, windowId: source.windowId, expectedSha256: source.sha256, editableArea, protectedAreas, points },
     };
@@ -385,7 +394,7 @@ export class LiveTerrain {
         throw Error("LIVE_TERRAIN_SEED_GENERATION_STALE");
       if (plan.status !== "planned") return { ...plan, saved: false, reopensMap: false };
       const stroke = plan.landform === "basin" ? await this.lower(plan.stroke) : await this.raiseBatch(plan.stroke);
-      const receipt = { ...stroke, seed: plan.seed, landform: plan.landform, intentSha256: plan.intentSha256 };
+      const receipt = { ...stroke, seed: plan.seed, landform: plan.landform, sampleCount: plan.sampleCount, intentSha256: plan.intentSha256 };
       if ((stroke.status !== "raised" && stroke.status !== "lowered") || !save) return receipt;
       try {
         const persistence = await this.document.save({ ...target, expectedSha256 });
@@ -480,8 +489,9 @@ export class LiveTerrain {
     const { x, y, expectedWorld, editableArea } = args;
     const worldCoordinates = args.coordinateSpace === "world";
     const batchPacket = batch?.map(({ x, y, z }) => [x, y, z].join(",")).join(";");
-    if (batchPacket && batchPacket.length >= 128)
+    if (batchPacket && batchPacket.length >= terrainBatchPayloadLimit)
       throw Error(prefix + "BATCH_COORDINATE_PAYLOAD_TOO_LONG");
+    const extended = batchPacket !== undefined && (batchPacket.length >= 128 || (batch?.length ?? 0) > 4);
     if (worldCoordinates
       ? Math.abs(x - expectedWorld.x) > 0.00005 || Math.abs(y - expectedWorld.y) > 0.00005
       : !Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x > 32767 || y > 32767)
@@ -513,7 +523,7 @@ export class LiveTerrain {
         try {
           const native = readback.parse(await this.desktop.command(window, operation, {
             unit: batch ? "@batch" : worldCoordinates ? `@${x}` : String(x), field: batch ? "" : String(y),
-            expected: batchPacket ?? [expectedWorld.x, expectedWorld.y, expectedWorld.z].join(","),
+            ...(extended ? { payload: batchPacket } : { expected: batchPacket ?? [expectedWorld.x, expectedWorld.y, expectedWorld.z].join(",") }),
             ...nativeBrush,
           }));
           if (batch) {

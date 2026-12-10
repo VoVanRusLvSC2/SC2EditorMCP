@@ -653,7 +653,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.terrain.seed_plan",
     {
-      description: "Plan a seeded ridge or basin in the open terrain model. The same seed and bounds select the same four world positions. Use strokeTool with its returned stroke arguments. Pass the previous generation receipt to recognize an exact repeat or a changed seed or landform.",
+      description: "Plan a seeded ridge or basin in the open terrain model. sampleCount selects four to sixteen world positions and defaults to four. The same seed, bounds and count reproduce the positions. Use strokeTool with its returned stroke arguments or pass the previous generation receipt to inspect an exact repeat or a changed plan.",
       inputSchema: liveTerrainSeedPlanSchema,
       annotations: { readOnlyHint: true },
     },
@@ -662,7 +662,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.terrain.seed_generate",
     {
-      description: "Generate a seeded local ridge (default) or basin with landform=basin using four grouped native height strokes in the open 98745 map. Supply the saved archive SHA-256, editable bounds and protected areas. With save=true, retain a native saved revision and the generation receipt for an exact repeat check. A different seed or landform on that revision requires restoring its baseline separately. Never replay an unknown result.",
+      description: "Generate a seeded ridge (default) or basin with landform=basin using four to sixteen grouped native height strokes in the open 98745 map. sampleCount defaults to four. Supply the saved archive SHA-256, editable bounds and protected areas. With save=true, retain the native revision and the generation receipt for exact repeat checks. A different plan on that revision requires restoring its baseline separately. Never replay an unknown result.",
       inputSchema: liveTerrainSeedGenerateSchema,
     },
     async (a) => result(await live.terrain.generateSeed(a)),
@@ -670,7 +670,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.terrain.lower",
     {
-      description: "Lower terrain at one to four native world samples in a clean open 98745 map. Use world_point observations, the current archive SHA-256 and editable/protected bounds. The original Height brush groups the samples into one Undo and reports each resulting height. Save separately.",
+      description: "Lower terrain at one to sixteen native world samples in a clean open 98745 map. Use world_point observations, the current archive SHA-256 and editable/protected bounds. The original Height brush groups the samples into one Undo and reports each resulting height. Save separately.",
       inputSchema: liveTerrainLowerSchema,
     },
     async (a) => result(await live.terrain.lower(a)),
@@ -678,7 +678,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.terrain.raise_batch",
     {
-      description: "Apply two to four original Raise strokes at exact world samples in one native Terrain Brush Undo group on qualified Editor 5.0.17.98745. Provide the common current archive SHA-256, editable bounds and protected areas. Every point is validated before the group applies. Save separately.",
+      description: "Apply two to sixteen original Raise strokes at exact world samples in one native Terrain Brush Undo group on qualified Editor 5.0.17.98745. Provide the common current archive SHA-256, editable bounds and protected areas. Every point is validated before the group applies. Save separately.",
       inputSchema: liveTerrainRaiseBatchSchema,
     },
     async (a) => result(await live.terrain.raiseBatch(a)),
@@ -694,7 +694,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.terrain.paint_batch",
     {
-      description: "Blend the selected palette texture at two to four native world samples in one original Terrain Brush Undo group. Supply the verified set, slot, displayed material, current archive SHA-256, editable bounds and protected areas. The clean open 98745 map stays open. Save separately to verify the texture mask.",
+      description: "Blend the selected palette texture at two to sixteen native world samples in one original Terrain Brush Undo group. Supply the verified set, slot, displayed material, current archive SHA-256, editable bounds and protected areas. The clean open 98745 map stays open. Save separately to verify the texture mask.",
       inputSchema: liveTerrainPaintBatchSchema,
     },
     async (a) => result(await live.terrain.paintBatch(a)),
@@ -718,7 +718,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.terrain.vision_batch",
     {
-      description: "Apply the original Block Vision, Shrub Vision, Unrevealable or Clear Vision brush at two to four distinct world samples in one native Undo group on Editor 5.0.17.98745. Supply native samples from live.terrain.world_point, the current archive SHA-256, editable bounds and protected areas. Uses stock Size 4.50 and five world units of clearance. Save separately to verify the vision masks.",
+      description: "Apply the original Block Vision, Shrub Vision, Unrevealable or Clear Vision brush at two to sixteen distinct world samples in one native Undo group on Editor 5.0.17.98745. Supply native samples from live.terrain.world_point, the current archive SHA-256, editable bounds and protected areas. Uses stock Size 4.50 and five world units of clearance. Save separately to verify the vision masks.",
       inputSchema: liveTerrainVisionBatchSchema,
     },
     async (a) => result(await live.terrain.visionBatch(a)),
@@ -734,7 +734,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.terrain.water_batch",
     {
-      description: "Apply the original Add Water or Remove Water brush at two to four distinct world samples on the same clean open Terrain document in Editor 5.0.17.98745. Use live.terrain.world_point for each point and the current archive SHA-256. Add verifies the exact selected material and height. The group uses one native Undo entry. All samples require seven units of clearance from bounds and protected areas. Save separately and verify the resulting water planes in the archive.",
+      description: "Apply the original Add Water or Remove Water brush at two to sixteen distinct world samples on the same clean open Terrain document in Editor 5.0.17.98745. Use live.terrain.world_point for each point and the current archive SHA-256. Add verifies the exact selected material and height. The group uses one native Undo entry. All samples require seven units of clearance from bounds and protected areas. Save separately and verify the resulting water planes in the archive.",
       inputSchema: liveTerrainWaterBatchSchema,
     },
     async (a) => result(await live.terrain.waterBatch(a)),
@@ -750,7 +750,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.terrain.pathing_batch",
     {
-      description: "Apply the original Painted Pathing Add or Remove brush at two to four distinct world samples in the active Pathing layer on Editor 5.0.17.98745. Supply native samples from live.terrain.world_point and the current archive SHA-256. Uses stock Size 1.00 and one native Undo entry. Save separately to verify the painted movement mask.",
+      description: "Apply the original Painted Pathing Add or Remove brush at two to sixteen distinct world samples in the active Pathing layer on Editor 5.0.17.98745. Supply native samples from live.terrain.world_point and the current archive SHA-256. Uses stock Size 1.00 and one native Undo entry. Save separately to verify the painted movement mask.",
       inputSchema: liveTerrainPathingBatchSchema,
     },
     async (a) => result(await live.terrain.pathingBatch(a)),
@@ -766,7 +766,7 @@ export function registerEditorLiveTools(
   server.registerTool(
     "live.terrain.visibility_batch",
     {
-      description: "Apply the original Hide Terrain Cells or Show Terrain Cells brush at two to four distinct world samples in one native Undo group on Editor 5.0.17.98745. Supply native samples from live.terrain.world_point, the current archive SHA-256, editable bounds and protected areas. Uses stock Size 4.50 and five world units of clearance. A hidden point can return no ground readback. Save separately to verify the saved cell flags.",
+      description: "Apply the original Hide Terrain Cells or Show Terrain Cells brush at two to sixteen distinct world samples in one native Undo group on Editor 5.0.17.98745. Supply native samples from live.terrain.world_point, the current archive SHA-256, editable bounds and protected areas. Uses stock Size 4.50 and five world units of clearance. A hidden point can return no ground readback. Save separately to verify the saved cell flags.",
       inputSchema: liveTerrainVisibilityBatchSchema,
     },
     async (a) => result(await live.terrain.visibilityBatch(a)),

@@ -202,12 +202,18 @@ static bool TerrainExpectedPoint(const wchar_t* text, TerrainWorldPoint& point) 
   return true;
 }
 
-static bool TerrainExpectedBatch(const TerrainRegionContext& context, const wchar_t* text,
+static constexpr size_t kTerrainBatchPointLimit = 16;
+static constexpr size_t kTerrainBatchPayloadLimit = 2048;
+
+static bool TerrainExpectedBatch(const TerrainRegionContext& context, const wchar_t* text, size_t capacity,
                                  std::vector<TerrainWorldPoint>& points) {
-  const std::wstring packet(text);
+  const auto terminator = wmemchr(text, L'\0', capacity);
+  if (!terminator || terminator == text)
+    return false;
+  const std::wstring packet(text, terminator);
   size_t start = 0;
   for (;;) {
-    if (points.size() == 4)
+    if (points.size() == kTerrainBatchPointLimit)
       return false;
     const auto end = packet.find(L';', start);
     TerrainWorldPoint expected{};
@@ -346,7 +352,9 @@ static MenuCommand TerrainEditCommand(HWND root, const wchar_t* expectedLabel) {
 static bool TerrainCellHistoryItems(uintptr_t image, uintptr_t group, uintptr_t map, bool capture) {
   const auto items = TerrainRead<int>(group, 0x18);
   const auto itemList = TerrainRead<uintptr_t>(group, 0x28);
-  if (!map || !itemList || items < 1 || items > 12 || TerrainRead<uintptr_t>(group, 0) != image + 0x3505dc8 ||
+  // Clear Vision can record all three vision attributes for each point.
+  constexpr int maxItems = 3 * static_cast<int>(kTerrainBatchPointLimit);
+  if (!map || !itemList || items < 1 || items > maxItems || TerrainRead<uintptr_t>(group, 0) != image + 0x3505dc8 ||
       !TerrainEntry(image, 0x7280e0, "\x40\x53\x41\x56\x48\x83\xec\x28\x48\x8b\x41\x10\x48\x8b\xd9"))
     return false;
   for (int item = 0; item < items; ++item) {
@@ -614,7 +622,8 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
   }
   if (request->pid != GetCurrentProcessId() || !IsWindowEnabled(root) || Text(root) != request->title ||
       Text(root).find(L"*]") != std::wstring::npos || !TerrainLayerActive(root, pathing ? L"Layer: Pathing" : L"Layer: Terrain") ||
-      (height && (request->value[0] || (request->token[0] && !lower))) || (worldBatch && request->field[0])) {
+      (height && (request->value[0] || (request->token[0] && !lower))) || (worldBatch && request->field[0]) ||
+      (request->result[0] && (!worldBatch || request->expected[0]))) {
     fail(L"CONTEXT_CHANGED");
     return;
   }
@@ -635,7 +644,9 @@ static void TerrainRegionStroke(LiveDataRequest* request, HWND root) {
   std::vector<TerrainWorldPoint> points;
   bool pointHit = false;
   if (worldBatch) {
-    if (!TerrainExpectedBatch(context, request->expected, points)) {
+    const bool extended = request->result[0] != 0;
+    if (!TerrainExpectedBatch(context, extended ? request->result : request->expected,
+                             extended ? kTerrainBatchPayloadLimit : std::size(request->expected), points)) {
       fail(L"STALE_POINT");
       return;
     }

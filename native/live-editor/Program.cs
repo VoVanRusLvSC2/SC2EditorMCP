@@ -56,6 +56,11 @@ internal static partial class LiveEditor {
   private static bool TextEntryValueRequest(string[] args) {
     return args.Length==12&&args[0]=="memory-command"&&args[5]=="69"&&MemoryData.TextEntryValueField(args[7]);
   }
+  private static bool TerrainBatchRequest(string[] args) {
+    uint operation;
+    return args.Length==12&&args[0]=="memory-command"&&UInt32.TryParse(args[5],out operation)&&
+        MemoryData.TerrainBatchOperation(operation)&&args[6]=="@batch"&&args[7]==""&&args[8]=="";
+  }
   private static string CurrentCaptionKey(string title) {
     var caption = title.Replace("*]", "]");
     if (caption.StartsWith("Cutscenes - [",StringComparison.Ordinal)) {
@@ -72,7 +77,7 @@ internal static partial class LiveEditor {
         throw new Exception("LIVE_MAP_IDENTITY_WINDOW_CHANGED");
       return ReadArchiveIdentity(hwnd,w,args[5]);
     }
-    if((args.Length==5&&args[0]=="memory-inspect")||(args.Length==11&&args[0]=="memory-command")||TriggerTextWriteRequest(args)||TextEntryValueRequest(args)){
+    if((args.Length==5&&args[0]=="memory-inspect")||(args.Length==11&&args[0]=="memory-command")||TriggerTextWriteRequest(args)||TextEntryValueRequest(args)||TerrainBatchRequest(args)){
       uint operation=args.Length==5?0:UInt32.Parse(args[5]);
       IntPtr hwnd=new IntPtr(Int64.Parse(args[1]));Window w=Read(hwnd);
       if(operation==109) {
@@ -208,7 +213,7 @@ internal static partial class LiveEditor {
         try {
           if(line.Length>16384)throw new Exception("LIVE_MEMORY_REQUEST_BOUND");
           var request=Json.Deserialize<string[]>(line);
-          if(request==null||!((request.Length==11&&request[0]=="memory-command")||TriggerTextWriteRequest(request)||TextEntryValueRequest(request)||(request.Length==1&&request[0]=="list")||(request.Length==2&&request[0]=="window")||(request.Length==6&&(request[0]=="archive-owner"||request[0]=="open"))))throw new Exception("LIVE_MEMORY_REQUEST_INVALID");
+          if(request==null||!((request.Length==11&&request[0]=="memory-command")||TriggerTextWriteRequest(request)||TextEntryValueRequest(request)||TerrainBatchRequest(request)||(request.Length==1&&request[0]=="list")||(request.Length==2&&request[0]=="window")||(request.Length==6&&(request[0]=="archive-owner"||request[0]=="open"))))throw new Exception("LIVE_MEMORY_REQUEST_INVALID");
           Console.WriteLine(Json.Serialize(Run(request)));
         }catch(Exception error){Console.WriteLine(Json.Serialize(new {error=error.Message}));}
       }

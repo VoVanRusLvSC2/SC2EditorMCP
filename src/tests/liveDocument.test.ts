@@ -354,6 +354,47 @@ test("a truncated native paint group stays uncertain and never replays", async (
   assert.equal(submissions, 1);
 });
 
+test("seeded relief retains the four-point plan and sends sixteen sampled points without truncation", async (t) => {
+  const f = await fixture(t);
+  f.state.window.title = f.state.window.title.replace("*]", "]");
+  let submissions = 0;
+  const terrain = new LiveTerrain(f.root, { ...f.desktop, command: async (_window, operation, args) => {
+    if (operation === 95) return { hit: true, world: { x: Number(args?.unit?.slice(1)), y: Number(args?.field), z: 4 } };
+    assert.equal(operation, 96);
+    assert.equal(args?.unit, "@batch");
+    assert.equal(args?.expected, undefined);
+    assert.ok(args.payload && args.payload.length >= 128);
+    const points = args.payload.split(";").map((source) => {
+      const [x, y, z] = source.split(",").map(Number);
+      return { before: { x, y, z }, after: { x, y, z: z + 0.125 } };
+    });
+    assert.equal(points.length, 16);
+    submissions++;
+    f.state.window.title = f.state.window.title.replace(".SC2Map]", ".SC2Map*]");
+    return { status: "raised", before: points[0].before, after: points[0].after, undoAvailable: true, points };
+  } }, undefined, async () => {});
+  t.after(() => terrain.close());
+  const request = { ...f.target, seed: 417, editableArea: { minX: 12, minY: 12, maxX: 96, maxY: 96 },
+    protectedAreas: [{minX: 13, minY: 73, maxX: 17, maxY: 77}] };
+  const old = await terrain.planSeed(request);
+  const explicit = await terrain.planSeed({ ...request, sampleCount: 4 });
+  const wide = await terrain.planSeed({ ...request, sampleCount: 16 });
+  const repeated = await terrain.planSeed({ ...request, sampleCount: 16 });
+  assert.ok(old.status === "planned" && explicit.status === "planned" && wide.status === "planned" && repeated.status === "planned");
+  assert.equal(old.intentSha256, explicit.intentSha256);
+  assert.deepEqual(old.stroke.points, explicit.stroke.points);
+  assert.equal(wide.sampleCount, 16);
+  assert.equal(wide.stroke.points.length, 16);
+  assert.equal(wide.intentSha256, repeated.intentSha256);
+  assert.deepEqual(wide.stroke.points, repeated.stroke.points);
+  await assert.rejects(terrain.raiseBatch({ ...wide.stroke, points: [...wide.stroke.points, { x: 90, y: 90, z: 4 }] }));
+  assert.equal(submissions, 0);
+  const raised = await terrain.raiseBatch(wide.stroke);
+  assert.ok(raised.status === "raised" && "points" in raised);
+  assert.deepEqual(raised.points.map(point => point.before), wide.stroke.points);
+  assert.equal(submissions, 1);
+});
+
 test("native history uses one fresh observation for one undo or redo, with no Save", async (t) => {
   const f = await fixture(t);
   const undo = { label: "Undo Terrain Brush", id: 75, enabled: true };
