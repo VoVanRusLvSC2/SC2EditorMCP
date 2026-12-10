@@ -923,7 +923,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
 | Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and three numeric properties of existing map-local font styles. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings, direct style creation and linked component groups remain open. |
-| Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time and timeline. Play, pause, restart or step frames. Add supported stock nodes, palette models and sounds, adjust model facing and height offset, and rename, reorder or remove nodes on the timeline. | General node property editing and timeline block editing remain open. |
+| Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time and timeline. Play, pause, restart, step frames or seek in the paused preview. Add supported stock nodes, palette models and sounds, adjust model facing and height offset, and rename, reorder or remove nodes on the timeline. | General node property editing and timeline block editing remain open. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
 For Units, explicitly select `live.placement.prepare layer=Units` before inspection.
@@ -1734,6 +1734,13 @@ open timeline. A repeat request returns `unchanged` if the preview already has
 the requested state. In the Editor `5.0.17.98745` fixture, Play advanced the
 scene clock and Pause kept it at the same time across successive reads.
 The map archive hash stayed the same throughout.
+
+For `action="seek"`, pause the preview and supply `targetTimeMs` along with
+`expectedScene` and `expectedTimeMs`. MCP confirms each original frame step
+and reports the observed `timeMs` and `framesMoved`. It stops within 20 ms of
+the target. A request can return `partial` with a verified intermediate time
+when it reaches the frame or time limit for one call. Read the preview before
+continuing from that time.
 
 An `opening` or `unknown` result means the command was issued. Inspect the
 same module before taking another action. Scene editing and saving are separate

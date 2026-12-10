@@ -930,7 +930,7 @@ export function registerEditorLiveTools(
     "live.cutscene.preview",
     {
       description:
-        "Read the current scene, camera, preview time and bounded scene and timeline trees in the original Cutscenes editor. Use action=open to open the module or action=activate with the exact scene label from Document Files. Use next_frame, previous_frame or restart with expectedScene and expectedTimeMs from a read. No map changes or save. An opening or unknown receipt requires a fresh inspection. Play and pause use expectedScene and verify the original playback control.",
+        "Read the current scene, camera, preview time and bounded scene and timeline trees in the original Cutscenes editor. Open or activate a scene from Document Files. Play and pause use expectedScene. Next frame, previous frame, restart and seek also use expectedTimeMs from a read. Seek takes targetTimeMs, requires paused playback and confirms each original frame step. Inspect an opening, partial or unknown result before continuing. Preview controls leave the map archive untouched.",
       inputSchema: cutscenePreviewSchema,
     },
     async (a) => result(await live.cutscenes.preview(a)),

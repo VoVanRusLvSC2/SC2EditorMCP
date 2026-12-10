@@ -687,6 +687,13 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
     CutsceneRenameNode(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_preview_read")) {
+    const auto playing = CutscenePlaybackRunning(root);
+    std::wstring clock = L"{\"scene\":" + Quote(scene) + L",\"playing\":" +
+        (playing ? (*playing ? L"true" : L"false") : L"null") + L",\"camera\":" + Quote(camera) +
+        L",\"timeMs\":" + std::to_wstring(milliseconds);
+    if (!wcscmp(request->token, L"clock")) {
+      Result(request, clock + L"}"); return;
+    }
     const auto readTree = [root](int id) {
       const auto tree = Control(root, id, L"SysTreeView32");
       if (!tree || !IsWindowVisible(tree)) return std::wstring(L"null");
@@ -694,11 +701,8 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
       return view.json.empty() ? std::wstring(L"null") : std::move(view.json);
     };
     const auto documentFile = SelectedCutsceneDocumentFile(Control(root, 33, L"SysTreeView32"));
-    const auto playing = CutscenePlaybackRunning(root);
-    Result(request, L"{\"scene\":" + Quote(scene) + L",\"playing\":" +
-        (playing ? (*playing ? L"true" : L"false") : L"null") + L",\"selectedDocumentScene\":" +
-        (documentFile.empty() ? L"null" : Quote(documentFile)) + L",\"camera\":" + Quote(camera) +
-        L",\"timeMs\":" + std::to_wstring(milliseconds) + L",\"sceneTree\":" + readTree(33) +
+    Result(request, clock + L",\"selectedDocumentScene\":" +
+        (documentFile.empty() ? L"null" : Quote(documentFile)) + L",\"sceneTree\":" + readTree(33) +
         L",\"timeline\":" + readTree(44) + L"}");
     return;
   }
@@ -737,6 +741,9 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   }
   if (CutscenePendingInput(root)) {
     Fail(request, L"LIVE_CUTSCENE_PREVIEW_PENDING_INPUT"); return;
+  }
+  if (!wcscmp(request->token, L"require_paused") && CutscenePlaybackRunning(root) != std::optional<bool>(false)) {
+    Fail(request, L"LIVE_CUTSCENE_SEEK_PAUSED_REQUIRED"); return;
   }
   std::wstring currentScene, currentCamera;
   long currentTime = 0;

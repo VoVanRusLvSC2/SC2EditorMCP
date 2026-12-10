@@ -20,6 +20,12 @@ export const cutscenePreviewSchema = z.union([
     expectedScene: z.string().min(1).max(127),
     expectedTimeMs: timeMs,
   }),
+  documentTargetSchema.extend({
+    action: z.literal("seek"),
+    expectedScene: z.string().min(1).max(127),
+    expectedTimeMs: timeMs,
+    targetTimeMs: timeMs,
+  }),
 ]);
 const timelineTargetSchema = documentTargetSchema.extend({
   expectedScene: z.string().min(1).max(127),
@@ -79,12 +85,14 @@ const previewTree = z.object({
   fingerprint: z.string().regex(/^\d+$/),
   items: z.array(z.object({ depth: z.number().int().nonnegative(), text: z.string(), selected: z.boolean() })).max(128),
 }).nullable();
-const sceneView = z.object({
+const previewClock = z.object({
   scene: z.string().min(1),
-  selectedDocumentScene: z.string().nullable().optional(),
   camera: z.string().min(1),
   playing: z.boolean().nullable().optional(),
   timeMs,
+});
+const sceneView = previewClock.extend({
+  selectedDocumentScene: z.string().nullable().optional(),
   sceneTree: previewTree,
   timeline: previewTree,
 });
@@ -101,6 +109,7 @@ const paletteChoices = z.discriminatedUnion("ready", [
     })).max(16),
   }),
 ]);
+const seekToleranceMs = 20;
 type PaletteCandidates = Extract<z.infer<typeof paletteChoices>, { ready: true }>;
 type PaletteAssetKind = "model" | "sound";
 type CutsceneAddModel = z.infer<typeof cutsceneAddModelSchema>;
@@ -267,6 +276,44 @@ export class LiveCutscenes {
       await this.pause(180);
     } while (performance.now() < deadline);
     throw Error(`LIVE_CUTSCENE_${asset.kind.toUpperCase()}_CHOICES_NOT_READY`);
+  }
+
+  private async seekPausedPreview(window: EditorWindow, before: z.infer<typeof previewClock>, targetTimeMs: number) {
+    if (before.playing !== false) throw Error("LIVE_CUTSCENE_SEEK_PAUSED_REQUIRED");
+    const deadline = performance.now() + 12000;
+    const field = "cutscene_preview_command";
+    let time = before.timeMs;
+    let framesMoved = 0;
+    const receipt = () => ({ timeMs: time, framesMoved, targetTimeMs, toleranceMs: seekToleranceMs });
+    while (Math.abs(time - targetTimeMs) > seekToleranceMs && framesMoved < 90 && performance.now() < deadline) {
+      const direction = targetTimeMs > time ? 1 : -1;
+      const value = direction === 1 ? "next_frame" : "previous_frame";
+      try {
+        z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(window, 50, {
+          field, unit: before.scene, value, expected: String(time), token: "require_paused",
+        }));
+      } catch (error) {
+        if (!(error instanceof NativeMemoryTimeout) || error.field !== field || error.nativeState !== 1) throw error;
+      }
+      const stepDeadline = performance.now() + 900;
+      let advanced = false;
+      do {
+        const view = previewClock.parse(await this.desktop.command(window, 50, { field: "cutscene_preview_read", token: "clock" }));
+        if (view.scene !== before.scene || view.playing !== false) break;
+        const change = (view.timeMs - time) * direction;
+        if (change) {
+          if (change < 0 || change > seekToleranceMs * 2) break;
+          time = view.timeMs;
+          framesMoved++;
+          advanced = true;
+          break;
+        }
+        await this.pause(40);
+      } while (performance.now() < stepDeadline);
+      if (!advanced) return { ...receipt(), status: "unknown" };
+    }
+    const reached = Math.abs(time - targetTimeMs) <= seekToleranceMs;
+    return { ...receipt(), status: reached ? framesMoved ? "applied" : "unchanged" : "partial" };
   }
 
   private async perform(args: CutsceneRequest) {
@@ -558,6 +605,18 @@ export class LiveCutscenes {
       }
       if (before.scene !== args.expectedScene || before.timeMs !== args.expectedTimeMs)
         throw Error("LIVE_CUTSCENE_PREVIEW_CHANGED");
+      if (args.action === "seek") {
+        const seek = await this.seekPausedPreview(initial, before, args.targetTimeMs);
+        const active = await current();
+        if (active?.enabled && active.windowId === initial.windowId) {
+          const after = await snapshot(active);
+          if (after.scene === before.scene && after.playing === false && after.timeMs === seek.timeMs &&
+              (await currentArchive(this.root, archive)).sha256 === sha256) {
+            return { ...context, ...after, ...seek, previousTimeMs: before.timeMs };
+          }
+        }
+        return { ...context, status: "unknown", targetTimeMs: args.targetTimeMs, previousTimeMs: before.timeMs };
+      }
       if (before.timeMs === 0 && args.action !== "next_frame") return { ...context, ...before, status: "unchanged" };
       try {
         z.object({ submitted: z.literal(true) }).parse(await this.desktop.command(initial, 50, {

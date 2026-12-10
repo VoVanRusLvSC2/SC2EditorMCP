@@ -134,3 +134,12 @@ test("height offset can be read in plan mode, and an adjustment requires stage",
   const [write] = compileAuthorScript(command + ' direction=lower', "stage");
   assert.equal(cutsceneHeightOffsetSchema.parse(write.args).direction, "lower");
 });
+
+test("paused preview seek requires the observed clock and target time in stage mode", () => {
+  const command = 'live cutscene.preview archive=Current.SC2Map windowId=42 action=seek expectedScene=001 expectedTimeMs=70 targetTimeMs=400';
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.deepEqual(cutscenePreviewSchema.parse(step.args), {
+    archive: "Current.SC2Map", windowId: "42", action: "seek", expectedScene: "001", expectedTimeMs: 70, targetTimeMs: 400,
+  });
+});
