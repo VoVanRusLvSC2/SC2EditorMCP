@@ -519,6 +519,11 @@ next page. For an existing nested group, pass `groupPath` and the current
 `live.trigger.usage` reads the original View Usage list for a declaration path
 in the current map. It returns the displayed State filter and pages its rows.
 Read the current root first if a specific `expectedTreeHash` is required.
+Use `source: "dependencies"` with either `live.trigger.tree` or
+`live.trigger.usage` to inspect definitions in Built-In and the current
+map's dependencies. Pass fingerprints from the same tree. The native usage
+table can include references inside dependencies as well as local triggers.
+Its State filter and Count column matter when interpreting multiple uses.
 `live.trigger.hint` reads a definition's current Hint Text and fingerprint.
 Pass that fingerprint as `expectedHintHash` to `live.trigger.hint_set` to
 replace a single line of Hint Text. Use the original same-file Save to persist
@@ -635,6 +640,20 @@ as usual. For example:
   "groupHistory": true
 }
 ```
+
+To find other uses before or after changing the dispatcher, call
+`live.trigger.usage` with `source: "dependencies"` and
+`path: "Built-In/Game/Game Settings/Map Initialization"`. Read all pages
+with the State filter set to All. On the convoy map the original usage
+window listed InitializeMission as Enabled and the internal dependency
+trigger `_Map Initialization` as Disabled. Adding a second event to StartMining
+appeared immediately. Disabling that event changed its reported state to
+Disabled, and removing it removed its row, all before Save. The usage table
+reports GUI references and does not enumerate hand-written Galaxy registrations.
+Looking up `Liberty/Unit/Order Workers to Gather Nearby Resources` in the
+same session identified one enabled call in StartMining for player 1 on the
+entire map. The definition tree is reused while its native fingerprint
+matches. Every lookup reads the usage rows again from the Editor.
 
 The listed triggers must exist and have unique displayed names. The dispatcher
 can be new or can already call any subset of the listed triggers. MCP adds

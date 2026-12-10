@@ -11,6 +11,8 @@ import {
   triggerAppendEventSchema,
   triggerPickerSchema,
   triggerUsageSchema,
+  triggerUsageLookupSchema,
+  triggerDeclarationDeleteSchema,
   triggerHintSetSchema,
 } from "../modules/editorLive/triggers.js";
 import type { MemoryDesktop } from "../modules/editorLive/memoryDesktop.js";
@@ -210,6 +212,10 @@ test("native usage accepts an exact declaration path and bounded page offsets", 
   );
   const member = triggerUsageSchema.parse(lookup.args);
   assert.deepEqual(member.member, { view: "local", name: "Budget", expectedDetailHash: "42" });
+  const dependency = { ...target, path: "Built-In/Game/Game Settings/Map Initialization", source: "dependencies", expectedTreeHash: "42" };
+  assert.ok(triggerUsageLookupSchema.safeParse(dependency).success);
+  assert.equal(triggerUsageLookupSchema.safeParse({ ...dependency, member: member.member }).success, false);
+  assert.equal(triggerDeclarationDeleteSchema.safeParse(dependency).success, false);
 });
 
 test("native hint write requires a fresh fingerprint and a bounded single line", () => {

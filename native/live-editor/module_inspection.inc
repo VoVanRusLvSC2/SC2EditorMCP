@@ -137,7 +137,8 @@ static HWND TriggerMemberTarget(const LiveDataRequest *request, HWND root) {
 static void TriggerUsageRead(LiveDataRequest *request, HWND root) {
   wchar_t *end = nullptr;
   const auto offset = wcstol(request->value, &end, 10);
-  HWND tree = Control(root, 28, L"SysTreeView32");
+  const bool dependency = std::wstring(request->field) == L"trigger_dependency_usage";
+  HWND tree = Control(root, dependency ? 18 : 28, L"SysTreeView32");
   const bool member = std::wstring(request->field) == L"trigger_member_usage";
   const auto before = tree && !member ? ModuleTree(tree) : ModuleTreeView{};
   const auto selected = tree && !member ? SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CARET, 0) : 0;
@@ -756,7 +757,7 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
     TriggerDeclarationExecute(b, root);
     return;
   }
-  if (b->operation == 50 && (field == L"trigger_usage" || field == L"trigger_member_usage")) {
+  if (b->operation == 50 && (field == L"trigger_usage" || field == L"trigger_member_usage" || field == L"trigger_dependency_usage")) {
     TriggerUsageRead(b, root);
     return;
   }
