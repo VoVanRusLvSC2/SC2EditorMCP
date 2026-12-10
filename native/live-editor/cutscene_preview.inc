@@ -335,25 +335,39 @@ static void CutsceneAddNode(LiveDataRequest *request, HWND root, const std::wstr
   Result(request, L"{\"submitted\":true}");
 }
 
-static void CutsceneModelCommand(LiveDataRequest *request, HWND root, const std::wstring &scene) {
+static bool CutsceneAssetTab(HWND root, const wchar_t *label, bool select) {
+  const auto tabs = Control(root, 44, L"SysTabControl32");
+  if (!tabs || !IsWindowVisible(tabs) || !IsWindowEnabled(tabs)) return false;
+  const auto count = TabCtrl_GetItemCount(tabs);
+  if (count < 1 || count > 16) return false;
+  int wanted = -1;
+  for (int i = 0; i < count; ++i) {
+    wchar_t text[64]{};
+    TCITEMW item{};
+    item.mask = TCIF_TEXT;
+    item.pszText = text;
+    item.cchTextMax = std::size(text);
+    if (!SendMessageW(tabs, TCM_GETITEMW, i, reinterpret_cast<LPARAM>(&item))) return false;
+    if (Clean(text) != label) continue;
+    if (wanted >= 0) return false;
+    wanted = i;
+  }
+  if (wanted < 0) return false;
+  if (TabCtrl_GetCurSel(tabs) == wanted) return true;
+  if (!select || TabCtrl_SetCurSel(tabs, wanted) < 0) return false;
+  NMHDR changed{tabs, static_cast<UINT_PTR>(GetDlgCtrlID(tabs)), TCN_SELCHANGE};
+  SendMessageW(GetParent(tabs), WM_NOTIFY, changed.idFrom, reinterpret_cast<LPARAM>(&changed));
+  return TabCtrl_GetCurSel(tabs) == wanted;
+}
+
+static void CutsceneAssetCommand(LiveDataRequest *request, HWND root, const std::wstring &scene) {
   const std::wstring operation = request->field, name = request->value;
   const auto files = Control(root, 33, L"SysTreeView32");
   const auto timeline = Control(root, 44, L"SysTreeView32");
-  const auto palette = Control(root, 25, L"SysTreeView32");
-  const auto search = Control(root, 40, L"Edit");
-  const auto button = Control(root, 38, L"Button");
-  const auto paletteTabs = Control(root, 44, L"SysTabControl32");
-  wchar_t tabText[32]{};
-  TCITEMW tab{};
-  tab.mask = TCIF_TEXT;
-  tab.pszText = tabText;
-  tab.cchTextMax = std::size(tabText);
-  if (!paletteTabs || !IsWindowVisible(paletteTabs) || TabCtrl_GetCurSel(paletteTabs) != 0 ||
-      !SendMessageW(paletteTabs, TCM_GETITEMW, 0, reinterpret_cast<LPARAM>(&tab)) || wcscmp(tabText, L"Models") ||
-      !palette || !IsWindowVisible(palette) || !search || !IsWindowVisible(search) || !IsWindowEnabled(search) ||
-      !button || !IsWindowVisible(button)) {
-    Fail(request, L"LIVE_CUTSCENE_MODELS_PANE_REQUIRED"); return;
-  }
+  const bool sound = operation.rfind(L"cutscene_sound_", 0) == 0;
+  const bool filter = operation == L"cutscene_model_filter" || operation == L"cutscene_sound_filter";
+  const bool lookup = operation == L"cutscene_model_candidates" || operation == L"cutscene_sound_candidates";
+  const auto tab = sound ? L"Sounds" : L"Models";
   if (name.empty() || name.size() > 80 ||
       std::any_of(name.begin(), name.end(), [](wchar_t ch) { return ch < 32; }) ||
       scene != request->unit || !timeline || !IsWindowVisible(timeline) ||
@@ -367,7 +381,17 @@ static void CutsceneModelCommand(LiveDataRequest *request, HWND root, const std:
     Fail(request, L"LIVE_CUTSCENE_TIMELINE_CHANGED"); return;
   }
 
-  if (operation == L"cutscene_model_filter") {
+  if (!CutsceneAssetTab(root, tab, filter && sound)) {
+    Fail(request, sound ? L"LIVE_CUTSCENE_SOUNDS_PANE_REQUIRED" : L"LIVE_CUTSCENE_MODELS_PANE_REQUIRED"); return;
+  }
+  const auto palette = TextVisibleControl(root, sound ? 27 : 25, L"SysTreeView32");
+  const auto search = Control(root, 40, L"Edit");
+  const auto button = Control(root, 38, L"Button");
+  if (!palette || !IsWindowVisible(palette) || !search || !IsWindowVisible(search) || !IsWindowEnabled(search) ||
+      !button || !IsWindowVisible(button)) {
+    Fail(request, L"LIVE_CUTSCENE_ASSET_PALETTE_REQUIRED"); return;
+  }
+  if (filter) {
     const bool changed = Text(search) != name;
     if (changed && (!SetWindowTextW(search, name.c_str()) || Text(search) != name)) {
       Fail(request, L"LIVE_CUTSCENE_MODEL_FILTER_UNCONFIRMED"); return;
@@ -380,7 +404,7 @@ static void CutsceneModelCommand(LiveDataRequest *request, HWND root, const std:
   const auto count = TreeView_GetCount(palette);
   constexpr size_t catalogLimit = 32768;
   if (count > catalogLimit) {
-    if (operation == L"cutscene_model_candidates") { Result(request, L"{\"ready\":false}"); return; }
+    if (lookup) { Result(request, L"{\"ready\":false}"); return; }
     Fail(request, L"LIVE_CUTSCENE_MODEL_CHOICES_CHANGED"); return;
   }
   // With no filter matches, the Editor can keep the full palette visible.
@@ -410,7 +434,7 @@ static void CutsceneModelCommand(LiveDataRequest *request, HWND root, const std:
   HTREEITEM chosen = nullptr;
   for (const auto &candidate : candidates) {
     const auto ticket = catalog + L":" + std::to_wstring(candidate.index);
-    if (operation == L"cutscene_model_add") {
+    if (!lookup) {
       if (ticket == request->token) chosen = rows[candidate.index].handle;
       continue;
     }
@@ -418,7 +442,7 @@ static void CutsceneModelCommand(LiveDataRequest *request, HWND root, const std:
     if (emitted++) choices += L",";
     choices += L"{\"ticket\":" + Quote(ticket) + L",\"path\":[" + candidate.path + L"]}";
   }
-  if (operation == L"cutscene_model_candidates") {
+  if (lookup) {
     Result(request, L"{\"ready\":true,\"fingerprint\":" + Quote(catalog) +
       L",\"totalMatches\":" + std::to_wstring(matches) + L",\"choices\":" + choices + L"]}");
     return;
@@ -484,8 +508,9 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
     CutsceneDocumentFileCommand(request, root, !wcscmp(request->field, L"cutscene_scene_create")); return;
   }
   if (!wcscmp(request->field, L"cutscene_model_filter") || !wcscmp(request->field, L"cutscene_model_candidates") ||
-      !wcscmp(request->field, L"cutscene_model_add")) {
-    CutsceneModelCommand(request, root, scene); return;
+      !wcscmp(request->field, L"cutscene_model_add") || !wcscmp(request->field, L"cutscene_sound_filter") ||
+      !wcscmp(request->field, L"cutscene_sound_candidates") || !wcscmp(request->field, L"cutscene_sound_add")) {
+    CutsceneAssetCommand(request, root, scene); return;
   }
   if (!wcscmp(request->field, L"cutscene_node_add")) {
     CutsceneAddNode(request, root, scene); return;

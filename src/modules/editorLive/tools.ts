@@ -84,7 +84,7 @@ import {
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
 import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textVerifySchema } from "./text.js";
-import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema } from "./cutscenes.js";
+import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
   refreshPrepareSchema,
@@ -961,6 +961,15 @@ export function registerEditorLiveTools(
       inputSchema: cutsceneAddModelSchema,
     },
     async (a) => result(await live.cutscenes.addModel(a)),
+  );
+  server.registerTool(
+    "live.cutscene.sound_add",
+    {
+      description:
+        "Insert one sound from the original Sounds palette at the root of the active map-owned Cutscenes timeline. Pass the exact sound label with expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview. Opens and filters the stock Sounds tab, then verifies one inserted timeline node. If sound_choices is returned, pass one of its exact catalogPaths as catalogPath on a new call. Save separately. Inspect an unknown result before taking another action.",
+      inputSchema: cutsceneAddSoundSchema,
+    },
+    async (a) => result(await live.cutscenes.addSound(a)),
   );
   server.registerTool(
     "live.cutscene.rename",
