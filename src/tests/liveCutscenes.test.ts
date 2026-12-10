@@ -103,3 +103,12 @@ test("model facing can be read in plan mode, and a turn requires stage", () => {
   const [turn] = compileAuthorScript(command + ' direction=left', "stage");
   assert.equal(cutsceneRotateNodeSchema.parse(turn.args).direction, "left");
 });
+
+test("live playback uses the current scene and requires stage", () => {
+  const command = 'live cutscene.preview archive=Current.SC2Map windowId=42 action=play expectedScene="001"';
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.deepEqual(cutscenePreviewSchema.parse(step.args), {
+    archive: "Current.SC2Map", windowId: "42", action: "play", expectedScene: "001",
+  });
+});

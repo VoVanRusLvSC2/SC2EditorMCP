@@ -1724,12 +1724,17 @@ command to persist the edit.
 Use `live.cutscene.preview` with `action="open"` to open the original Cutscenes
 module from the current map. With the module already open, `action="inspect"`
 reads its scene name, active camera, displayed time in milliseconds and bounded
-scene and timeline trees. Supply the returned `scene` and `timeMs` as
+scene and timeline trees. The `playing` field reflects the stock preview
+button and is `null` when its state is unavailable. Supply the returned `scene` and `timeMs` as
 `expectedScene` and `expectedTimeMs` with `next_frame`, `previous_frame` or
 `restart`. A changed scene or preview time requires reading again.
 
-Each command uses the original preview controls in Editor build `5.0.17.98745`.
-It leaves the map archive untouched and verifies the visible preview time.
+Use `play` or `pause` with the exact `expectedScene` to set playback in the
+open timeline. A repeat request returns `unchanged` if the preview already has
+the requested state. In the Editor `5.0.17.98745` fixture, Play advanced the
+scene clock and Pause kept it at the same time across successive reads.
+The map archive hash stayed the same throughout.
+
 An `opening` or `unknown` result means the command was issued. Inspect the
 same module before taking another action. Scene editing and saving are separate
 operations.

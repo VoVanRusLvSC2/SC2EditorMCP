@@ -593,6 +593,58 @@ static void CutsceneRenameNode(LiveDataRequest *request, HWND root, const std::w
   Result(request, L"{\"submitted\":true}");
 }
 
+// The stock Play/Pause command is a toggle. Read its original button glyph
+// before invoking it so a repeated Play or Pause cannot invert the state.
+static std::optional<bool> CutscenePlaybackRunning(HWND root) {
+  const auto button = TextVisibleControl(root, 47, L"Button");
+  if (!button || !IsWindowEnabled(button) || !(GetWindowLongW(button, GWL_STYLE) & BS_BITMAP))
+    return std::nullopt;
+  const auto glyph = reinterpret_cast<HBITMAP>(SendMessageW(button, BM_GETIMAGE, IMAGE_BITMAP, 0));
+  BITMAP bitmap{};
+  if (!glyph || GetObjectW(glyph, sizeof(bitmap), &bitmap) != sizeof(bitmap) ||
+      bitmap.bmWidth < 8 || bitmap.bmWidth > 128 || bitmap.bmHeight < 8 || bitmap.bmHeight > 128)
+    return std::nullopt;
+
+  BITMAPINFO info{};
+  info.bmiHeader.biSize = sizeof(info.bmiHeader);
+  info.bmiHeader.biWidth = bitmap.bmWidth;
+  info.bmiHeader.biHeight = -bitmap.bmHeight;
+  info.bmiHeader.biPlanes = 1;
+  info.bmiHeader.biBitCount = 32;
+  info.bmiHeader.biCompression = BI_RGB;
+  std::vector<RGBQUAD> pixels(size_t(bitmap.bmWidth) * bitmap.bmHeight);
+  const auto dc = GetDC(button);
+  if (!dc) return std::nullopt;
+  const int lines = GetDIBits(dc, glyph, 0, bitmap.bmHeight, pixels.data(), &info, DIB_RGB_COLORS);
+  ReleaseDC(button, dc);
+  if (lines != bitmap.bmHeight) return std::nullopt;
+
+  std::vector<int> columns(bitmap.bmWidth);
+  for (size_t i = 0; i < pixels.size(); ++i) {
+    const auto &p = pixels[i];
+    if (p.rgbGreen > 45 && 10 * p.rgbGreen > 13 * (std::max)(p.rgbRed, p.rgbBlue))
+      ++columns[i % columns.size()];
+  }
+  std::vector<std::vector<int>> bands;
+  bool green = false;
+  for (const int height : columns) {
+    if (height < 2) { green = false; continue; }
+    if (!green) bands.emplace_back();
+    bands.back().push_back(height);
+    green = true;
+  }
+  if (bands.size() == 1 && bands[0].size() >= 4 &&
+      bands[0].front() >= 6 && 2 * bands[0].back() < bands[0].front()) return false;
+  if (bands.size() == 2 && bands[0].size() >= 2 && bands[1].size() >= 2) {
+    const auto left = std::minmax_element(bands[0].begin(), bands[0].end());
+    const auto right = std::minmax_element(bands[1].begin(), bands[1].end());
+    if (*left.first >= 6 && *right.first >= 6 &&
+        4 * *left.first >= 3 * *left.second && 4 * *right.first >= 3 * *right.second &&
+        std::abs(*left.second - *right.second) <= 2) return true;
+  }
+  return std::nullopt;
+}
+
 static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
   std::wstring scene, camera;
   long milliseconds = 0;
@@ -624,13 +676,42 @@ static void CutscenePreviewExecute(LiveDataRequest *request, HWND root) {
       return view.json.empty() ? std::wstring(L"null") : std::move(view.json);
     };
     const auto documentFile = SelectedCutsceneDocumentFile(Control(root, 33, L"SysTreeView32"));
-    Result(request, L"{\"scene\":" + Quote(scene) + L",\"selectedDocumentScene\":" +
+    const auto playing = CutscenePlaybackRunning(root);
+    Result(request, L"{\"scene\":" + Quote(scene) + L",\"playing\":" +
+        (playing ? (*playing ? L"true" : L"false") : L"null") + L",\"selectedDocumentScene\":" +
         (documentFile.empty() ? L"null" : Quote(documentFile)) + L",\"camera\":" + Quote(camera) +
         L",\"timeMs\":" + std::to_wstring(milliseconds) + L",\"sceneTree\":" + readTree(33) +
         L",\"timeline\":" + readTree(44) + L"}");
     return;
   }
   const std::wstring action = request->value;
+  if (action == L"play" || action == L"pause") {
+    if (scene != request->unit || CutscenePendingInput(root)) {
+      Fail(request, L"LIVE_CUTSCENE_PREVIEW_CHANGED"); return;
+    }
+    const auto playing = CutscenePlaybackRunning(root);
+    if (!playing) { Fail(request, L"LIVE_CUTSCENE_PLAYBACK_STATE_UNAVAILABLE"); return; }
+    if (*playing == (action == L"play")) {
+      Result(request, L"{\"submitted\":true,\"changed\":false}"); return;
+    }
+    const auto menu = GetMenu(root);
+    SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
+    const auto animation = CutsceneDirectMenuItem(menu, L"Animation");
+    const auto submenu = animation.menu ? GetSubMenu(animation.menu, animation.position) : nullptr;
+    if (submenu) SendMessageW(root, WM_INITMENUPOPUP, reinterpret_cast<WPARAM>(submenu), MAKELPARAM(animation.position, FALSE));
+    const auto toggle = CutsceneDirectMenuItem(submenu, L"Play/Pause Scene");
+    if (!toggle.id || toggle.id >= 65535 || GetSubMenu(toggle.menu, toggle.position)) {
+      Fail(request, L"LIVE_CUTSCENE_PREVIEW_COMMAND_UNAVAILABLE"); return;
+    }
+    std::wstring currentScene, currentCamera;
+    long currentTime = 0;
+    if (!CutscenePreviewStatus(root, currentScene, currentCamera, currentTime) || currentScene != scene ||
+        CutscenePendingInput(root) || CutscenePlaybackRunning(root) != playing) {
+      Fail(request, L"LIVE_CUTSCENE_PREVIEW_CHANGED"); return;
+    }
+    SendMessageW(root, WM_COMMAND, toggle.id, 0);
+    Result(request, L"{\"submitted\":true,\"changed\":true}"); return;
+  }
   const wchar_t *command = action == L"next_frame" ? L"Next Frame" :
       action == L"previous_frame" ? L"Previous Frame" : action == L"restart" ? L"Restart Scene" : nullptr;
   if (!command || scene != request->unit || std::to_wstring(milliseconds) != request->expected || GetCapture()) {

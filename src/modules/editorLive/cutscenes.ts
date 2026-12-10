@@ -12,6 +12,10 @@ export const cutscenePreviewSchema = z.union([
   documentTargetSchema.extend({ action: z.enum(["inspect", "open"]) }),
   documentTargetSchema.extend({ action: z.literal("activate"), scene: z.string().min(1).max(127) }),
   documentTargetSchema.extend({
+    action: z.enum(["play", "pause"]),
+    expectedScene: z.string().min(1).max(127),
+  }),
+  documentTargetSchema.extend({
     action: z.enum(["next_frame", "previous_frame", "restart"]),
     expectedScene: z.string().min(1).max(127),
     expectedTimeMs: timeMs,
@@ -72,6 +76,7 @@ const sceneView = z.object({
   scene: z.string().min(1),
   selectedDocumentScene: z.string().nullable().optional(),
   camera: z.string().min(1),
+  playing: z.boolean().nullable().optional(),
   timeMs,
   sceneTree: previewTree,
   timeline: previewTree,
@@ -479,6 +484,33 @@ export class LiveCutscenes {
         return { ...context, status: "unknown", requestedScene: args.scene };
       }
       if (!("expectedScene" in args)) return { ...context, ...before, status: "read" };
+      if (!("expectedTimeMs" in args)) {
+        if (before.scene !== args.expectedScene) throw Error("LIVE_CUTSCENE_PREVIEW_CHANGED");
+        const shouldPlay = args.action === "play";
+        let changed: boolean | undefined;
+        try {
+          ({ changed } = z.object({ submitted: z.literal(true), changed: z.boolean() }).parse(
+            await this.desktop.command(initial, 50, {
+              field: "cutscene_preview_command", unit: args.expectedScene, value: args.action,
+            })));
+        } catch (error) {
+          if (!(error instanceof NativeMemoryTimeout) || error.field !== "cutscene_preview_command" || error.nativeState !== 1) throw error;
+        }
+        const deadline = performance.now() + 3000;
+        do {
+          const active = await current();
+          if (active?.enabled && active.windowId === initial.windowId) {
+            const after = await snapshot(active);
+            if (after.scene !== before.scene) break;
+            if (after.playing === shouldPlay && (await currentArchive(this.root, archive)).sha256 === sha256) {
+              return { ...context, ...after, previousTimeMs: before.timeMs,
+                status: changed === false ? "unchanged" : "applied" };
+            }
+          }
+          await this.pause(90);
+        } while (performance.now() < deadline);
+        return { ...context, status: "unknown", previousTimeMs: before.timeMs };
+      }
       if (before.scene !== args.expectedScene || before.timeMs !== args.expectedTimeMs)
         throw Error("LIVE_CUTSCENE_PREVIEW_CHANGED");
       if (before.timeMs === 0 && args.action !== "next_frame") return { ...context, ...before, status: "unchanged" };
