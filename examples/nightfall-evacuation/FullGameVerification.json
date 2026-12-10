@@ -1,0 +1,36 @@
+{
+  "outcome": "victory",
+  "map": "NightfallEvacuation.SC2Map",
+  "sourceSha256": "ed2e39d0919cae075e455457e6d5f7d9821b50c8820714c6ae535607fa9ce3f6",
+  "galaxySha256": "82baf60fbe26cee0aa982b11a36783b0797539394a02618a456167f114c747d0",
+  "nativeGameBuild": "5.0.17.98745",
+  "startedAt": "2026-12-10T21:09:40.796Z",
+  "victoryCaptureAt": "2026-12-10T21:15:34.556Z",
+  "wallSecondsFromRunnerStartToVictoryCapture": 353.8,
+  "wallSecondsToGameReady": 26.9,
+  "gameClockAtVictory": "4:05",
+  "gameSessions": 1,
+  "hidden": true,
+  "sourceUnchanged": true,
+  "ownedGameStopped": true,
+  "mainObjectivesCompleted": 13,
+  "stagesCompleted": 12,
+  "finalAssaultWavesObserved": [
+    ["Zergling", "Marine"],
+    ["Roach"],
+    ["Marauder", "Zergling"]
+  ],
+  "livingWorkersWithinLandingRadius": 4,
+  "relayLifeAfterFinalAssault": 159,
+  "resultScreen": {
+    "method": "Windows OCR en-US",
+    "openingSha256": "7bec0978ce399375f2e19ad74a1aadfff67175afa95761dcd86ffb78372e8d15",
+    "victorySha256": "09c1d652b87d3a9251bc7d425004eeea3028f5cc059153a63ea5380b009ac0ae",
+    "recognizedText": ["VICTORY!", "Local Player", "SCORE SCREEN", "RETURN TO GAME"]
+  },
+  "execution": {
+    "mode": "Operator-assisted MCP playthrough with normal game orders",
+    "recoveryStages": [1, 6, 8, 10, 11, 12],
+    "detail": "Some target-specific attack orders lost their target between observation and submission. The operator checked the live state, continued with game orders in the same session, and verified the result using the opening and victory captures."
+  }
+}
