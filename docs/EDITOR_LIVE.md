@@ -962,7 +962,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 
 | Component | Available application | Remaining boundary |
 | --- | --- | --- |
-| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files. Guarded Unit scalars, native Unit creation, removal and ability links. First entries and grouped history for Ability, Effect, Actor, Behavior, Validator, Upgrade, Button, Weapon, Model, Requirement, Requirement Node, Mover, Footprint, Sound and Turret | Additional catalog types, arbitrary deletion and history rebinding across unrecognized native Save rewrites remain to be qualified |
+| Data | Current map-local XML through existing MCP recipes, including grouped edits across standard catalog files. Guarded Unit scalars, native Unit creation, removal and ability links. First entries and grouped history for [supported catalogs](#grouped-data-catalogs-in-the-open-editor) | Additional catalog types, arbitrary deletion and history rebinding across unrecognized native Save rewrites remain to be qualified |
 | Objects | Native filtered-palette Doodad/Unit creation; duplication, coordinates/names and bounded original Clear | Direct deletion checks visible properties in layers up to 32 objects, but does not inspect GUI, Galaxy or other references; whole-document object serialization preservation remains unresolved |
 | Save | Original File > Save, same archive, related module captions/XML buffers and stable disk checks | Native errors, pending inline edits, dialogs and unknown outcomes must be retained |
 | Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog. Original height, texture, vision, water, pathing and visibility groups accept up to sixteen world samples. | Broader brush families, additional cliff profiles and contours beyond the direct group limit remain open for direct authoring. Component plans can author larger contours. |
@@ -1135,10 +1135,8 @@ range and saved it through the native XML commit path. The stable archive
 comparison uses the corresponding catalog component before acknowledging a
 saved buffer.
 
-On 98745, use `domain=Abil`, `Actor`, `Behavior`, `Validator`, `Upgrade`, `Button`,
-`Model`, `Requirement`, `RequirementNode`, `Mover`, `Footprint`, `Sound` or
-`Turret` with an exact map-local ID in
-that catalog.
+On 98745, use a domain from `anchorCatalogs` in `live.capabilities` with an
+exact map-local ID in that catalog.
 When the selected domain opens a different XML view, MCP can use a supported
 saved catalog file to locate the owning dataspace. It then verifies the
 requested entry in a fresh native XML read. For this case the response returns
@@ -1284,6 +1282,8 @@ range in `WeaponData.xml` with two Live Data calls. Both edits remained
 readable in the same open document before the archive changed, and one native
 Save persisted both files.
 
+### Grouped Data catalogs in the open Editor
+
 Use `live.data.author_group` for one MCP history action across distinct supported
 standard catalog files. Supply the original open map and window, and one
 existing map-local anchor with a compact Data script or add-only `<Catalog>`
@@ -1319,11 +1319,25 @@ before and after native Save. The Data window's `Ctrl+Z` and `Ctrl+Y` also
 moved the entire group after Save in the same process, including the Unit link.
 A subsequent key cycle passed before saving a second group. Undo kept the
 Unit's first ability in place, and Redo appended the new link again.
-For an empty map-local Ability, Effect, Actor, Behavior, Validator, Upgrade,
-Button, Weapon, Model, Requirement, Requirement Node, Mover, Footprint, Sound or Turret
-catalog, use `catalog=true` with `domain` and add-only `xml`. Omit `object`.
+For an empty map-local catalog, use `catalog=true` with `domain` and add-only
+`xml`. Omit `object`. `firstEntryCatalogs` in `live.capabilities` lists the
+supported domain IDs. `anchorCatalogs` also includes existing Units.
 The original XML view is bound to the map's own Data Source and must be empty
 before preparation.
+
+A 98745 group created the first Item Class, Item Container, Item, Loot,
+Target Sort, Target Find and Kinetic entries in one open map. Ctrl+Z and Ctrl+Y
+moved all seven entries, and native Save retained the Item's class and
+container references, the Loot class and the tested targeting and rotation fields.
+Another group created a Button, Hero, Hero Ability, Hero Statistic, Talent,
+Talent Profile and Alert in the same map. It passed both shortcuts and native
+Save. The saved Talent referenced the new Button, and the Hero Ability kept
+its icon. The preceding group's seven files still matched their saved bytes.
+A third group created the first Accumulator, Player Response, Data Collection,
+Race and User Type entries. The same Editor session restored history after the
+preceding Save, passed both shortcuts and saved all five files. A separate
+anchored edit changed the existing Item Container's `ModelWidth` from 125 to
+160 and saved that change in the same open map.
 This form records the first creations themselves in the group. Undo can
 restore the empty views and Redo can recreate the entries without Add dialogs.
 When a commit temporarily disables the Data frame with the original Activity
@@ -1435,6 +1449,8 @@ gravity and flight time of a single `CMoverMissile` phase or the radius of a
 `CFootprint` shape. It also names files where Save serialized a whole-degree
 `CTurret` yaw rate from 0 to 359 on its fixed-angle grid. The
 archived angle must match that grid step at the editor's decimal precision.
+For `CAlert.Fade`, the saved six-digit fraction must represent the exact
+original decimal value.
 MCP uses the same field comparison to acknowledge a saved, tool-owned grouped
 XML buffer. The original XML fingerprint must still match at acknowledgement.
 

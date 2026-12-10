@@ -13,9 +13,48 @@ struct DataXmlCommit {
 };
 static std::map<HWND, DataXmlCommit> liveCommittedXml;
 
+struct DataCatalogLabel { const wchar_t *domain, *display, *menu; };
+static constexpr DataCatalogLabel kDataCatalogLabels[] = {
+  {L"Unit", L"Unit", L"Units"},
+  {L"Weapon", L"Weapon", L"Weapons"},
+  {L"Effect", L"Effect", L"Effects"},
+  {L"Abil", L"Ability", L"Abilities"},
+  {L"Actor", L"Actor", L"Actors"},
+  {L"Button", L"Button", L"Buttons"},
+  {L"Model", L"Model", L"Models"},
+  {L"Behavior", L"Behavior", L"Behaviors"},
+  {L"Validator", L"Validator", L"Validators"},
+  {L"Upgrade", L"Upgrade", L"Upgrades"},
+  {L"Requirement", L"Requirement", L"Requirements"},
+  {L"RequirementNode", L"Requirement Node", L"Requirement Nodes"},
+  {L"Mover", L"Mover", L"Movers"},
+  {L"Footprint", L"Footprint", L"Footprints"},
+  {L"Sound", L"Sound", L"Sounds"},
+  {L"Turret", L"Turret", L"Turrets"},
+  {L"Item", L"Item", L"Items"},
+  {L"ItemClass", L"Item Class", L"Item Classes"},
+  {L"ItemContainer", L"Item Container", L"Item Containers"},
+  {L"Loot", L"Loot", L"Loot"},
+  {L"Kinetic", L"Kinetic", L"Kinetics"},
+  {L"TargetFind", L"Target Find", L"Target Finds"},
+  {L"TargetSort", L"Target Sort", L"Target Sorts"},
+  {L"Alert", L"Alert", L"Alerts"},
+  {L"Race", L"Race", L"Races"},
+  {L"User", L"User Type", L"User Types"},
+  {L"Hero", L"Hero", L"Heroes"},
+  {L"HeroAbil", L"Hero Ability", L"Hero Abilities"},
+  {L"HeroStat", L"Hero Statistic", L"Hero Statistics"},
+  {L"Talent", L"Talent", L"Talents"},
+  {L"TalentProfile", L"Talent Profile", L"Talent Profiles"},
+  {L"Accumulator", L"Accumulator", L"Accumulators"},
+  {L"PlayerResponse", L"Player Response", L"Player Responses"},
+  {L"DataCollection", L"Data Collection", L"Data Collections"},
+};
+
 static std::wstring DataCatalogDisplay(const std::wstring &domain) {
-  if (domain == L"Abil") return L"Ability";
-  if (domain == L"RequirementNode") return L"Requirement Node";
+  for (const auto& entry : kDataCatalogLabels)
+    if (domain == entry.domain)
+      return entry.display;
   return domain;
 }
 
@@ -23,23 +62,10 @@ static bool DataXmlDomainSelected(HWND root, const std::wstring &domain) {
   return Text(Control(root, 21, L"ComboBox")) == DataCatalogDisplay(domain);
 }
 static const wchar_t* DataXmlDomainMenu(const std::wstring &domain, bool currentEditor) {
-  if (domain == L"Unit") return L"Units";
-  if (!currentEditor) return nullptr;
-  if (domain == L"Weapon") return L"Weapons";
-  if (domain == L"Effect") return L"Effects";
-  if (domain == L"Abil") return L"Abilities";
-  if (domain == L"Actor") return L"Actors";
-  if (domain == L"Button") return L"Buttons";
-  if (domain == L"Model") return L"Models";
-  if (domain == L"Behavior") return L"Behaviors";
-  if (domain == L"Validator") return L"Validators";
-  if (domain == L"Upgrade") return L"Upgrades";
-  if (domain == L"Requirement") return L"Requirements";
-  if (domain == L"RequirementNode") return L"Requirement Nodes";
-  if (domain == L"Mover") return L"Movers";
-  if (domain == L"Footprint") return L"Footprints";
-  if (domain == L"Sound") return L"Sounds";
-  if (domain == L"Turret") return L"Turrets";
+  if (!currentEditor && domain != L"Unit") return nullptr;
+  for (const auto& entry : kDataCatalogLabels)
+    if (domain == entry.domain)
+      return entry.menu;
   return nullptr;
 }
 

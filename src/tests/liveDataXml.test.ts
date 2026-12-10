@@ -557,7 +557,7 @@ test("same-process Save can serialize a sparse hero command card while live hist
   assert.equal(state.source, liveXml);
 });
 
-test("same-process Save can compact Mover and Footprint fields and quantize Turret yaw without losing history", {
+test("same-process Save retains history across the original catalog field encodings", {
   skip: !archiveBackendAvailable(),
 }, async (t) => {
   const { root, archive, live, state, target } = await fixture(t, new Map([["Unit", initial]]));
@@ -571,22 +571,25 @@ test("same-process Save can compact Mover and Footprint fields and quantize Turr
   const rates = [[1, "0.879"], [16, "15.996"], [45, "45"], [63, "62.9296"], [64, "63.9843"],
     [65, "64.8632"], [72, "71.8945"], [90, "90"], [120, "119.8828"], [180, "180"], [359, "358.9453"]] as const;
   const turret = (id: number, rate: string | number) => `<CTurret id="Yaw${id}"><YawRate value="${rate}"/></CTurret>`;
+  const alert = (fade: string) => `<Catalog><CAlert id="Arrival"><Fade value="${fade}"/></CAlert></Catalog>`;
   const group = await live.authorGroup({ ...document, apply: true, edits: [
     { domain: "Mover", catalog: true, xml: `<Catalog>${mover}</Catalog>` },
     { domain: "Footprint", catalog: true, xml: `<Catalog>${pad}</Catalog>` },
     { domain: "Turret", catalog: true, xml: `<Catalog>${rates.map(([rate]) => turret(rate, rate)).join("")}</Catalog>` },
+    { domain: "Alert", catalog: true, xml: alert("1.25") },
   ] });
   assert.ok(group.status === "applied" && "groupId" in group);
   const files = path.join(root, "Components");
   const savedMover = '<Catalog><CMoverMissile id="Arc"><MotionPhases Driver="Ballistic" Gravity="11" FlightTime="3"/></CMoverMissile></Catalog>';
   const savedPad = '<Catalog><CFootprint id="Pad"><Shape Radius="2.625"/></CFootprint></Catalog>';
   const savedTurret = `<Catalog>${rates.map(([rate, stored]) => turret(rate, stored)).join("")}</Catalog>`;
-  const save = async (moverXml: string, turretXml: string, verified: boolean) => {
+  const save = async (moverXml: string, turretXml: string, verified: boolean, fade = "1.250000") => {
     await fs.writeFile(archive, before);
     const revision = verified && await beginSavedRevision(root, archive, sha256, state.window);
     await fs.writeFile(path.join(files, dataComponent("Mover")), moverXml);
     await fs.writeFile(path.join(files, dataComponent("Footprint")), savedPad);
     await fs.writeFile(path.join(files, dataComponent("Turret")), turretXml);
+    await fs.writeFile(path.join(files, dataComponent("Alert")), alert(fade));
     await packArchive(files, archive, { backup: false });
     if (revision) await finishSavedRevision(revision, await liveFileDigest(archive));
   };
@@ -602,16 +605,20 @@ test("same-process Save can compact Mover and Footprint fields and quantize Turr
   const differentAngle = await live.groupHistory(document);
   assert.ok(differentAngle?.status === "blocked");
   assert.match(differentAngle.error, /LIVE_DATA_GROUP_ARCHIVE_CHANGED/);
+  await save(savedMover, savedTurret, true, "1.250001");
+  const differentFade = await live.groupHistory(document);
+  assert.ok(differentFade?.status === "blocked");
+  assert.match(differentFade.error, /LIVE_DATA_GROUP_ARCHIVE_CHANGED/);
   await save(savedMover, savedTurret, true);
   const history = await live.groupHistory(document);
   assert.ok(history?.status === "inspected");
-  assert.deepEqual(history.savedCatalogFieldNormalizations, (["Mover", "Footprint", "Turret"] as const).map(dataComponent));
+  assert.deepEqual(history.savedCatalogFieldNormalizations, (["Mover", "Footprint", "Turret", "Alert"] as const).map(dataComponent));
   assert.equal((await live.groupStep("undo", { ...document, historyId: history.historyId }))?.status, "undone");
   assert.equal(state.catalog.size, 0);
   const redo = await live.groupHistory(document);
   assert.ok(redo?.status === "inspected");
   assert.equal((await live.groupStep("redo", { ...document, historyId: redo.historyId }))?.status, "redone");
-  assert.deepEqual([...state.catalog.keys()].sort(), ["Footprint:Pad", "Mover:Arc", ...rates.map(([rate]) => `Turret:Yaw${rate}`).sort()]);
+  assert.deepEqual([...state.catalog.keys()].sort(), ["Alert:Arrival", "Footprint:Pad", "Mover:Arc", ...rates.map(([rate]) => `Turret:Yaw${rate}`).sort()]);
 });
 
 test("same-process Save retains Validator history for omission of the explicit default target", {
@@ -819,6 +826,16 @@ test("one grouped history action creates, removes and restores all entries in in
         { domain: "Footprint", catalog: true, xml: '<Catalog><CFootprint id="LandingPad" parent="Footprint3x3"/></Catalog>' },
         { domain: "Sound", catalog: true, xml: '<Catalog><CSound id="ArcSound" parent="Marine_AttackLaunch"/></Catalog>' },
         { domain: "Turret", catalog: true, xml: '<Catalog><CTurret id="ArcTurret"><YawRate value="61.5"/></CTurret></Catalog>' },
+      ],
+    },
+    {
+      label: "linked Item, Item Class, Item Container and Loot",
+      ids: ["ItemClass:SupplyClass", "ItemContainer:SupplyPouch", "Item:Supply", "Loot:SupplyDrop"],
+      edits: [
+        { domain: "ItemClass", catalog: true, xml: '<Catalog><CItemClass id="SupplyClass"/></Catalog>' },
+        { domain: "ItemContainer", catalog: true, xml: '<Catalog><CItemContainer id="SupplyPouch"><ModelWidth value="125"/></CItemContainer></Catalog>' },
+        { domain: "Item", catalog: true, xml: '<Catalog><CItem id="Supply"><Class value="SupplyClass"/><Container value="SupplyPouch"/></CItem></Catalog>' },
+        { domain: "Loot", catalog: true, xml: '<Catalog><CLootItem id="SupplyDrop"><ClassArray value="SupplyClass"/></CLootItem></Catalog>' },
       ],
     },
   ] as const;

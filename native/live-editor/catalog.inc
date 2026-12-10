@@ -24,8 +24,9 @@ static bool CatalogChecked(HWND root, const wchar_t *label) {
   return state != UINT(-1) && (state & MF_CHECKED);
 }
 static std::wstring CatalogMenu(const std::wstring &display) {
-  if (display == L"Ability")
-    return L"Abilities";
+  for (const auto& entry : kDataCatalogLabels)
+    if (display == entry.display)
+      return entry.menu;
   return display + L"s";
 }
 static bool CatalogSetView(HWND root, const wchar_t *label, bool checked) {

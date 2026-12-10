@@ -326,6 +326,20 @@ function savedTurretYawRateEdit(entry: XmlNode, field: XmlNode, savedFields: Xml
   return { start: field.start, end: field.end, text: saved.slice(stored.start, stored.end) };
 }
 
+/** The original Editor writes Alert Fade with six fractional digits. */
+function savedAlertFadeEdit(entry: XmlNode, field: XmlNode, savedFields: XmlNode[], saved: string): SavedXmlEdit | undefined {
+  if (entry.tag !== "CAlert" || field.tag !== "Fade" || !field.selfClosing || Object.keys(field.attrs).length !== 1)
+    return;
+  const requested = /^(0|[1-9]\d*)(?:\.(\d{1,6}))?$/.exec(field.attrs.value ?? "");
+  const matches = savedFields.filter(candidate => candidate.tag === "Fade");
+  if (!requested || matches.length !== 1) return;
+  const [stored] = matches;
+  const fixed = requested[1] + "." + (requested[2] ?? "").padEnd(6, "0");
+  if (!stored.selfClosing || Object.keys(stored.attrs).length !== 1 || stored.attrs.value !== fixed || fixed === field.attrs.value)
+    return;
+  return { start: field.start, end: field.end, text: saved.slice(stored.start, stored.end) };
+}
+
 /** Identify supported original Save rewrites while keeping the live XML comparison exact. */
 function savedCatalogNormalization(source: string, saved: string, savedSignature: string) {
   const options = { implicitCommandCardIndex: true };
@@ -359,7 +373,7 @@ function savedCatalogNormalization(source: string, saved: string, savedSignature
       }
       if (!repeated.has(field.tag)) {
         const edit = savedPackedFieldEdit(node, field, fields, expected, source, saved) ??
-          savedTurretYawRateEdit(node, field, fields, saved);
+          savedTurretYawRateEdit(node, field, fields, saved) ?? savedAlertFadeEdit(node, field, fields, saved);
         if (edit) { edits.push(edit); catalogFields = true; }
       }
       // 98745 drops this explicit default from the saved Validator catalog.
