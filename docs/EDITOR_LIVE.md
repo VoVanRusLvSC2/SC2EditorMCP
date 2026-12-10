@@ -922,7 +922,7 @@ an update. The updated panel and MCP must both be running for the guard to apply
 | Terrain | Bounded original height, texture, cliff/ramp, vision, water, painted pathing and visibility brushes on 98745, plus the whole height-field Flatten dialog. Native water and pathing groups accept up to four world samples. | Broader brush families, additional cliff profiles and larger contours remain open for direct authoring. Component plans can author larger contours. |
 | GUI triggers | Original Import Library and export verification for new libraries. Inspect, bind, configure and move supported existing subtrees, including through journalled `live.trigger.patch`. | Atomic whole-graph replacement, broader localization and map-instance reference migration remain open. Reviewed full-graph import is available for map components. |
 | UI | Original Add Layout and current map-local XML buffers; existing typed UI operations and grouped compact commands | Additional linked Text/style/import files remain separate work; buffer readback alone does not qualify native persistence/rendering |
-| Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and three numeric properties of existing map-local font styles. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings, direct style creation and linked component groups remain open. |
+| Text | Original locale export/import, native create, edit and remove for map-owned `DOCSTR_` entries in the active locale, and create map-local font styles or edit three of their numeric properties. Native same-file Save verifies the resulting locale. | One exportable locale per batch. Cross-locale mutations in one action, unexported strings and linked component groups remain open. |
 | Cutscenes | Open the original module, create a named empty scene or activate one from Document Files. Read its camera, preview time and timeline. Play, pause, restart, step frames or seek in the paused preview. Add supported stock nodes, palette models and sounds, adjust model facing and height offset, and rename, reorder or remove nodes on the timeline. | General node property editing and timeline block editing remain open. |
 | Imports | Original Import Files adds or replaces resources under Assets. Original Remove Files removes one exact saved Assets file. Native Save verifies the requested bytes or the removed path's absence. | Flat staging, 16 files/16 MiB each/64 MiB total. Linked application remains open. |
 
@@ -1706,6 +1706,14 @@ On 98745, `live.undo` with native history also restored the original ID and
 Unicode value after the deletion had been saved in the same open document.
 
 ### Map-local font styles
+
+Use `live.text.style_create` with the open map, a new style `id`, and the saved
+map's `expectedSha256`. Optionally give an exact `template` ID from the native
+Style Properties dialog. Omitting it selects **(None)**. Once MCP finds the
+new style in the map's Font Styles list, the result is `created`. The native
+**Add Font Style** action supports Ctrl+Z and Ctrl+Y. Use Save separately to
+persist the new style, then read or edit it with `live.text.style`. Saving the
+first style also creates the map's own `FontStyles.SC2Style` component.
 
 Use `live.text.style` with the archive, a window ID for the same document, and
 the exact saved style `id`. It selects the original Font Styles tab, the current

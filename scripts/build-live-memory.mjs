@@ -30,6 +30,7 @@ try {
     "import_dialog.inc",
     "module_inspection.inc",
     "font_style.inc",
+    "font_style_create.inc",
     "text_create.inc",
     "text_entry.inc",
     "cutscene_preview.inc",

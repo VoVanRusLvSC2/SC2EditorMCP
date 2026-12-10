@@ -83,7 +83,7 @@ import {
   appendConfiguredTrigger,
   triggerAppendConfiguredSchema,
 } from "./triggerAppendConfigured.js";
-import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textVerifySchema } from "./text.js";
+import { textReadSchema, textAuthorSchema, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleSchema, textStyleCreateSchema, textVerifySchema } from "./text.js";
 import { cutsceneAddModelSchema, cutsceneAddNodeSchema, cutsceneCreateSchema, cutscenePreviewSchema, cutsceneRenameSchema, cutsceneAddSoundSchema, cutsceneRemoveNodeSchema, cutsceneRotateNodeSchema, cutsceneMoveNodeSchema, cutsceneHeightOffsetSchema } from "./cutscenes.js";
 import { importPrepareSchema, importApplySchema, importRemoveSchema, importVerifySchema } from "./imports.js";
 import {
@@ -1071,6 +1071,15 @@ export function registerEditorLiveTools(
       inputSchema: textStyleSchema,
     },
     async (a) => result(await live.text.style(a)),
+  );
+  server.registerTool(
+    "live.text.style_create",
+    {
+      description:
+        "Create one local Font Style in the open map through the original Text Editor's Add Style dialog. Pass a new exact id and expectedSha256 for a clean map. Omit template for the stock (None) selection or pass an exact template ID from the dialog. Native Undo and Save are separate. Inspect an unknown result before continuing.",
+      inputSchema: textStyleCreateSchema,
+    },
+    async (a) => result(await live.text.createStyle(a)),
   );
   server.registerTool(
     "live.text.author",

@@ -26,6 +26,7 @@ import {
 } from "./nativeLocale.js";
 
 const localeCode = z.string().regex(/^[a-z]{2}[A-Z]{2}$/);
+const fontStyleId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/);
 const textEntryValue = z.string().min(1).max(499).refine(value => !/[\x00-\x1F\x7F]/.test(value), "Use single-line text");
 export const textReadSchema = z
   .object({
@@ -47,13 +48,17 @@ export const textVerifySchema = textReadSchema
   .extend({ pendingId: z.string().uuid() })
   .strict();
 export const textStyleSchema = textReadSchema.pick({ archive: true, windowId: true }).extend({
-  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/),
+  id: fontStyleId,
   change: z.object({
     property: z.enum(["height", "shadowOffset", "outlineWidth"]),
     value: z.number().int().min(-256).max(2048),
     expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
     expectedStyleHash: z.string().regex(/^\d+$/),
   }).strict().optional(),
+}).strict();
+export const textStyleCreateSchema = textStyleSchema.omit({ change: true }).extend({
+  expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  template: fontStyleId.optional(),
 }).strict();
 export const textCreateSchema = textReadSchema.omit({ keys: true }).extend({
   name: z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$/).max(96)
@@ -91,6 +96,9 @@ const styleReadback = z.discriminatedUnion("status", [
     fields: z.object({ height: styleField, shadowOffset: styleField, outlineWidth: styleField }),
   }),
 ]);
+const styleCreation = z.object({ status: z.enum([
+  "opening", "submitted", "not_submitted", "template_not_found", "id_exists", "unknown",
+]) });
 type Target = z.infer<typeof textReadSchema>;
 type TextEntryArchive = NonNullable<PendingTextRecord["entryChange"]>;
 interface Snapshot {
@@ -100,6 +108,15 @@ interface Snapshot {
   source: string;
   signature: string;
   expires: number;
+}
+
+async function savedFontStyleIds(archive: string) {
+  const source = await readArchiveEntry(archive, fontStyleFile, { timeoutMs: 5000 });
+  const { rootIds, nodes, diagnostics } = scanXml(source.toString("utf8"));
+  const root = nodes[rootIds[0]];
+  if (rootIds.length !== 1 || root?.tag !== "StyleFile" || diagnostics.some(d => d.severity === "error"))
+    throw Error("LIVE_FONT_STYLE_COMPONENT_INVALID");
+  return root.childIds.map(index => nodes[index]).filter(node => node.tag === "Style").map(node => node.attrs.name);
 }
 
 async function savedEntryLocales(archive: string, activeLocale: string) {
@@ -139,7 +156,7 @@ export class LiveText {
   capabilities() {
     return {
       backend: "original_locale_transfer",
-      tools: ["live.text.locale", "live.text.read", "live.text.author", "live.text.verify", "live.text.release", "live.text.style", "live.text.create", "live.text.set", "live.text.remove"],
+      tools: ["live.text.locale", "live.text.read", "live.text.author", "live.text.verify", "live.text.release", "live.text.style", "live.text.style_create", "live.text.create", "live.text.set", "live.text.remove"],
       scope:
         "One existing locale's exportable local text tables, including GUI names and hotkeys; existing Text generator and original import",
       copiesCreated: 0,
@@ -154,7 +171,7 @@ export class LiveText {
       ],
       verification:
         "Native locale exports stay stale until Save: retain shared pending guard, then live.text.verify; no import replay",
-      nativeStyle: "Existing map-local height, shadow offset and outline width in a clean document",
+      nativeStyle: "Create a local style from the original dialog or edit existing map-local height, shadow offset and outline width",
       nativeCreate: "New DOCSTR_ key with a single-line value in the active locale",
       nativeSet: "Set one existing DOCSTR_ value through the original Text Entry control in the active locale",
       nativeRemove: "Exact existing DOCSTR_ value in the active locale, with saved text in other locales preserved",
@@ -435,14 +452,8 @@ export class LiveText {
         if (pending) throw Error("LIVE_TEXT_PENDING_SAVE_OR_VERIFY: " + pending.id);
         // The 98745 list view can return abbreviated labels. Pin the exact
         // map-local identifier and disambiguate substring search in saved XML.
-        const source = await readArchiveEntry(archive, fontStyleFile, { timeoutMs: 5000 });
-        const { rootIds, nodes, diagnostics } = scanXml(source.toString("utf8"));
-        const root = nodes[rootIds[0]];
-        if (rootIds.length !== 1 || root?.tag !== "StyleFile" || diagnostics.some(d => d.severity === "error"))
-          throw Error("LIVE_FONT_STYLE_COMPONENT_INVALID");
-        const matches = root.childIds.map(index => nodes[index])
-          .filter(node => node.tag === "Style" && node.attrs.name?.toLowerCase().includes(id.toLowerCase()));
-        if (matches.length !== 1 || matches[0].attrs.name !== id)
+        const matches = (await savedFontStyleIds(archive)).filter(name => name?.toLowerCase().includes(id.toLowerCase()));
+        if (matches.length !== 1 || matches[0] !== id)
           throw Error("LIVE_FONT_STYLE_EXACT_UNAMBIGUOUS_ID_REQUIRED");
         const command = { unit: id, field: "font_style_read" };
         const deadline = performance.now() + 5000;
@@ -469,6 +480,75 @@ export class LiveText {
           return { ...receipt, ...result, property: change.property, value: change.value, retryMutation: false };
         } catch (error) {
           return { ...receipt, status: "unknown", error: String(error), retryMutation: false };
+        }
+      });
+    });
+  }
+  async createStyle(input: z.infer<typeof textStyleCreateSchema>) {
+    return this.run(async () => {
+      const { id, template, expectedSha256, ...args } = textStyleCreateSchema.parse(input);
+      const { archive, sha256 } = await currentArchive(this.workspace.root, args.archive);
+      if (expectedSha256 !== sha256) throw Error("LIVE_FONT_STYLE_ARCHIVE_CHANGED");
+      const target = { ...args, archive };
+      const window = await this.window(target);
+      return withEditorLease(window, async () => {
+        const pending = await this.imports.read(window, archive);
+        if (pending) throw Error("LIVE_TEXT_PENDING_SAVE_OR_VERIFY: " + pending.id);
+        if (documentDirty(window)) throw Error("LIVE_FONT_STYLE_CLEAN_CONTEXT_REQUIRED");
+        const component = (await inspectArchive(archive)).entries.some(({ name }) =>
+          name.replaceAll("\\", "/").toLowerCase() === fontStyleFile.toLowerCase());
+        const ids = component ? await savedFontStyleIds(archive) : [];
+        if (ids.length >= 512) throw Error("LIVE_FONT_STYLE_LIST_AT_LIMIT");
+        if (ids.some(name => name?.toLowerCase() === id.toLowerCase())) throw Error("LIVE_FONT_STYLE_ID_EXISTS");
+        const prepare = { unit: id, field: "font_style_create_prepare", expected: String(ids.length) };
+        const deadline = performance.now() + 5000;
+        let context = createPreparation.parse(await this.desktop.command(window, 50, prepare));
+        while (context.status === "pending" && performance.now() < deadline) {
+          await this.pause(120);
+          context = createPreparation.parse(await this.desktop.command(window, 50, prepare));
+        }
+        if (context.status !== "ready") throw Error("LIVE_FONT_STYLE_CREATE_CONTEXT_UNCONFIRMED");
+        const fresh = await this.window(target, window);
+        if (documentDirty(fresh) || (await currentArchive(this.workspace.root, archive)).sha256 !== sha256)
+          throw Error("LIVE_FONT_STYLE_CLEAN_CONTEXT_REQUIRED");
+        const receipt = { archive, id, template: template ?? null, sha256, windowId: fresh.windowId,
+          saved: false, copiesCreated: 0, reopensMap: false, retryMutation: false };
+        try {
+          const field = "font_style_create";
+          const token = randomUUID();
+          let opening: z.infer<typeof styleCreation> | undefined;
+          try {
+            opening = styleCreation.parse(await this.desktop.command(fresh, 69, {
+              field, unit: id, value: template, expected: context.guard, token,
+            }));
+          } catch (error) {
+            if (!(error instanceof NativeMemoryTimeout) || error.field !== field || error.nativeState !== 1) throw error;
+          }
+          const formDeadline = performance.now() + 12000;
+          while ((!opening || opening.status === "opening") && performance.now() < formDeadline) {
+            await this.pause(140);
+            const active = (await this.desktop.windows()).find(w => w.windowId === fresh.windowId && w.enabled &&
+              w.processId === fresh.processId && w.processStart === fresh.processStart);
+            if (active) opening = styleCreation.parse(await this.desktop.command(active, 50, {
+              field: "font_style_create_status", unit: id, token,
+            }));
+          }
+          if (opening?.status === "not_submitted" || opening?.status === "id_exists" || opening?.status === "template_not_found")
+            return { ...receipt, ...opening, mapMutation: false };
+          const observation = { unit: id, field: "font_style_create_verify", expected: String(ids.length + 1) };
+          const limit = performance.now() + 5000;
+          const verify = z.object({ status: z.enum(["pending", "created"]) });
+          do {
+            const active = await this.window(target, window);
+            if (documentDirty(active) && verify.parse(await this.desktop.command(active, 50, observation)).status === "created" &&
+                (await currentArchive(this.workspace.root, archive)).sha256 === sha256) {
+              return { ...receipt, status: "created", mapMutation: true };
+            }
+            await this.pause(120);
+          } while (performance.now() < limit);
+          return { ...receipt, status: "unknown", mapMutation: null, submitted: opening?.status === "submitted" };
+        } catch (error) {
+          return { ...receipt, status: "unknown", mapMutation: null, error: String(error) };
         }
       });
     });

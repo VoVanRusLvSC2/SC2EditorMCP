@@ -471,6 +471,7 @@ static void TriggerLocaleMenu(LiveDataRequest *request, HWND root) {
 #include "text_create.inc"
 #include "text_entry.inc"
 #include "cutscene_preview.inc"
+#include "font_style_create.inc"
 static void RemoveImportResource(LiveDataRequest *request, HWND root) {
   const auto stop = [&](const wchar_t *reason) {
     Result(request, L"{\"status\":\"stopped\",\"reason\":" + Quote(reason) + L"}");
@@ -585,6 +586,10 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
   if ((b->operation == 50 && field == L"font_style_read") ||
       (b->operation == 69 && field == L"font_style_set")) {
     FontStyleExecute(b, root); return;
+  }
+  if ((b->operation == 50 && (field == L"font_style_create_prepare" || field == L"font_style_create_verify" || field == L"font_style_create_status")) ||
+      (b->operation == 69 && field == L"font_style_create")) {
+    FontStyleCreateExecute(b, root); return;
   }
   if (b->operation == 50 && field == L"import_remove") {
     RemoveImportResource(b, root);

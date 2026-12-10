@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import * as z from "zod/v4";
 import { Workspace } from "../core/workspace.js";
-import { LiveText, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema } from "../modules/editorLive/text.js";
+import { LiveText, textCreateSchema, textLocaleSchema, textRemoveSchema, textSetSchema, textStyleCreateSchema } from "../modules/editorLive/text.js";
 import { PendingText } from "../modules/editorLive/pendingText.js";
 import {
   parseNativeLocale,
@@ -475,4 +475,13 @@ test("a rejected locale choice closes its unchanged export dialog", async (t) =>
   assert.equal(f.state.imports, 0);
   const current = await f.live.read(f.target);
   assert.equal(current.values[0].value, "Before");
+});
+
+test("font style creation requires stage and preserves the exact style and template IDs", () => {
+  const command = 'live text.style_create archive=Current.SC2Map windowId=42 id=001 template=002 expectedSha256=' + "a".repeat(64);
+  assert.throws(() => compileAuthorScript(command, "plan"), /LIVE_REQUIRES_STAGE/);
+  const [step] = compileAuthorScript(command, "stage");
+  assert.deepEqual(textStyleCreateSchema.parse(step.args), {
+    archive: "Current.SC2Map", windowId: "42", id: "001", template: "002", expectedSha256: "a".repeat(64),
+  });
 });

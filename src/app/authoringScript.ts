@@ -349,6 +349,7 @@ const directCommands = new Set([
   "live.text.set",
   "live.text.remove",
   "live.text.style",
+  "live.text.style_create",
   "live.text.author",
   "live.text.verify",
   "live.text.release",
@@ -657,6 +658,7 @@ function argumentsOf(tokens: string[], tool = ""): Args {
         (tool === "live.cutscene.sound_add" && ["expectedScene", "expectedTimelineFingerprint", "sound"].includes(key)) ||
         (tool === "live.cutscene.create" && key === "expectedSceneTreeFingerprint") ||
         (tool === "live.cutscene.preview" && ["expectedScene", "scene"].includes(key)) ||
+        (tool === "live.text.style_create" && ["id", "template"].includes(key)) ||
         (tool === "live.trigger.custom_script_set" && key === "code")) {
       parsed = value;
     } else if (tool.startsWith("live.refresh.") && key === "sessionId" && value.startsWith("@")) {

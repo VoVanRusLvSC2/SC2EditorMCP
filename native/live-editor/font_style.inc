@@ -67,16 +67,19 @@ static bool TextChooseLocalSource(HWND root, HWND box) {
   return TriggerTextLocalSource(root, box);
 }
 
+static bool FontStyleIdentifier(const std::wstring &id) {
+  return !id.empty() && id.size() <= 96 && std::all_of(id.begin(), id.end(), [](wchar_t c) {
+    return (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') ||
+        (c >= L'0' && c <= L'9') || c == L'_' || c == L'.' || c == L'-';
+  });
+}
+
 static void FontStyleExecute(LiveDataRequest *request, HWND root) {
   const std::wstring id = request->unit, property = request->token;
   const bool write = request->operation == 69;
   const auto state = DocumentRefreshInspect(root);
   if (Text(root).rfind(L"Text - [", 0) != 0 || state.dirty || state.pendingXml || state.pendingInput ||
-      GetCapture() || id.empty() || id.size() > 96 ||
-      std::any_of(id.begin(), id.end(), [](wchar_t c) {
-        return !(c >= L'A' && c <= L'Z') && !(c >= L'a' && c <= L'z') &&
-               !(c >= L'0' && c <= L'9') && c != L'_' && c != L'.' && c != L'-';
-      })) {
+      GetCapture() || !FontStyleIdentifier(id)) {
     Fail(request, L"LIVE_FONT_STYLE_CLEAN_CONTEXT_REQUIRED"); return;
   }
   if (!TextSelectTab(root, L"Font Styles", !write)) {
