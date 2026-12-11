@@ -12,6 +12,7 @@ const output = path.join(root, "work", "publication", "audit.json");
 const roots = new Set(policy.rootFiles);
 const docs = new Set(policy.documentation.map(name => `docs/${name}`));
 const fixtures = new Set(policy.sourceFixtures);
+const authoringExamples = new Set(policy.authoringExamples);
 const generated = new Set(policy.runtimeGeneratedFiles.map(name => `generated/${name}`));
 const inDirectory = (file, directories) => directories.some(dir => file.startsWith(dir));
 const entry = (category, reason) => ({ category, reason });
@@ -20,6 +21,8 @@ const isLocalDirectory = file => inDirectory(file, policy.localDirectories)
   || /(^|\/)(node_modules|__pycache__|\.git|build|CMakeFiles)(?:\/|$)/.test(file);
 
 function classify(file) {
+  if (authoringExamples.has(file))
+    return entry("candidate", "Runnable authoring example referenced by the module guide");
   if (isLocalDirectory(file))
     return entry("local", "Local outputs, fixtures, inputs or build/cache directory");
   if (file.startsWith('resources/authoring-catalog/'))
@@ -65,7 +68,7 @@ async function visit(directory = "") {
       records.push({ file, bytes: 0, ...entry("local", "Symlink not followed") });
     } else if (item.isDirectory()) {
       const dir = `${file}/`;
-      if (isLocalDirectory(dir))
+      if (isLocalDirectory(dir) && !policy.authoringExamples.some(example => example.startsWith(dir)))
         skippedDirectories.push(dir);
       else await visit(file);
     } else if (item.isFile()) {
@@ -75,7 +78,7 @@ async function visit(directory = "") {
 }
 await visit();
 records.sort((a, b) => a.file.localeCompare(b.file, "en"));
-const required = [...policy.rootFiles, ...generated, "generated/data-xsd-index/manifest.json",
+const required = [...policy.rootFiles, ...authoringExamples, ...generated, "generated/data-xsd-index/manifest.json",
   'resources/authoring-catalog/manifest.json','resources/authoring-catalog/IMPORT.json',
   'docs/verification/native-editor-0.9.2.json',
   'docs/verification/toolkit-update-2026-10-21.json',

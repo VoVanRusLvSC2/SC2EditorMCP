@@ -1,6 +1,6 @@
 # SC2 MCP development and authoring
 
-Read `docs/AUTHORING_PROTOCOL.md` first, then only the relevant subsystem guides.
+Read [the authoring protocol](docs/AUTHORING_PROTOCOL.md) first. Use the [module index](docs/AUTHORING_MODULES.md#module-index) to open the guide for your task.
 Explicit user requirements override project defaults. Maintained documentation,
 agent instructions and tool descriptions are English. Preserve requested map
 localization, resource IDs and original catalog source annotations.

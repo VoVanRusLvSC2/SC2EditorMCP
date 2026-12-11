@@ -875,5 +875,7 @@ Add `"resultScreen": {"text":"Victory","timeout":8}` under `game` to require
 the native result screen after the declared steps. The suite captures a
 baseline and checks the result in the same game session. Windows OCR can
 confirm the title and standard result controls from hash-bound before and
-after frames when the native frame tree lacks the title. Unreadable proof
+after frames when the native frame tree lacks the title. The English score
+menu uses Score Screen and Return to Game. A campaign Defeat menu can instead
+be identified by its Defeat title and the Load and Rewind controls. Unreadable proof
 leaves the check inconclusive. The report retains the final PNG.

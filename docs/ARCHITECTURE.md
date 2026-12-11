@@ -33,7 +33,10 @@ before retained bridges close. Native handlers keep graceful EOF and ownership.
 | toolPolicy.ts | Profile visibility; not an authorization boundary |
 | toolExecutor.ts | Common invocation and parent/child execution spans |
 | commandTools.ts | Compact authoring, discovery, usage and batch tools |
-| authoringScript.ts | Compact commands to existing typed tool steps |
+| authoringGuide.ts | Task-specific help and examples |
+| authoringArguments.ts | Tokenize quoted commands, preserve literal identifiers and parse typed arguments |
+| authoringScript.ts / authoringLifecycle.ts | Resolve authoring commands, expand plan, stage or save steps, then group compatible operations |
+| dataRecipeCommands.ts | Compact Data command to recipe mapping shared by parsing, lifecycle and grouping |
 | mcpBatch.ts | Schema preflight, ordering, result references and stopping |
 | batchTypes.ts / batchReferences.ts | Shared step contracts and guarded references to earlier results |
 | batchMedia.ts | Explicit image forwarding and shared response budgets |

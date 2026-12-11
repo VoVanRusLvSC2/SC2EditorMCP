@@ -1,21 +1,8 @@
 import type { BatchStep, BatchTool } from "./mcpBatch.js";
 import { expandSpellRecipe, type SpellRecipe } from "../modules/data/spellRecipe.js";
 
-const recipes = new Map([
-  ["data.unit.configure", "recipe.unitConfigure"],
-  ["data.spell.configure", "recipe.spellConfigure"],
-  ["data.unit.presentation.repair", "recipe.unitPresentationRepair"],
-  ["data.unit.copy", "recipe.unitCopy"],
-  ["data.spell", "recipe.spell"],
-  ["data.ability.instant", "recipe.instantAbility"],
-  ["data.ability.target", "recipe.targetAbility"],
-  ["data.ability.charges", "recipe.abilityCharges"],
-  ["data.effect.projectile", "recipe.projectileEffect"],
-  ["data.hero.veterancy", "recipe.veterancy"],
-  ["data.xp.search", "recipe.xpSearch"],
-  ["data.hero.learn", "recipe.learn"],
-  ["data.actor.ability_animation", "recipe.unitAbilityAnimation"],
-]);
+import { dataRecipeCommands } from "./dataRecipeCommands.js";
+
 type Candidate = {
   step: BatchStep;
   save?: BatchStep;
@@ -41,7 +28,7 @@ export function coalesceDataAuthoringSteps(
   );
   const candidate = (index: number): Candidate | undefined => {
     const step = steps[index],
-      recipe = recipes.get(step.tool);
+      recipe = dataRecipeCommands.get(step.tool);
     if (
       step.select ||
       (!recipe && step.tool !== "data.apply") ||

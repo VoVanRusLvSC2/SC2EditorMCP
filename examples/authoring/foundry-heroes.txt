@@ -1,0 +1,4 @@
+data unit id=FoundryWarden from=Immortal heroic=true life=240
+data spell id=FoundryPulse kind=pulse unit=FoundryWarden slot=14 damage=80 radius=8 model=ImmortalAttackImpact face=OdinEMPBurst energy=0 cooldown=4
+data unit id=FoundryScout from=Immortal heroic=true life=180
+data spell id=FoundryFlare kind=pulse delay=0.75 warningModel=ImmortalAttackImpact radius=5 unit=FoundryScout slot=13 damage=110 model=ImmortalAttackImpact face=NovaSnipe energy=0 cooldown=3

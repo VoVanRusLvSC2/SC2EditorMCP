@@ -29,11 +29,20 @@ test("script profile omits unrelated MCP tool schemas while retaining the public
   });
   await call("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "focused-profile-test", version: "1" } });
   child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
-  const listed = await call("tools/list", {}), names = listed.tools.map((tool: { name: string }) => tool.name);
+  const names: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await call("tools/list", cursor ? { cursor } : {});
+    names.push(...page.tools.map((tool: { name: string }) => tool.name));
+    cursor = page.nextCursor;
+  } while (cursor);
   assert.ok(names.includes("modkit.capabilities"));
   assert.ok(names.includes("script.inspect"));
   assert.ok(names.includes("ui.read_layout"));
-  assert.ok(names.every((name: string) => /^(?:ui|script|trigger|project|modkit)\./.test(name)), "script profile exposes an unrelated tool namespace");
+  const recovery = names.filter(name => name.startsWith("recovery.")).sort();
+  assert.deepEqual(recovery, ["recovery.build", "recovery.status"]);
+  const unrelated = names.filter(name => !/^(?:ui|script|trigger|project|modkit|recovery)\./.test(name));
+  assert.deepEqual(unrelated, [], "script profile exposes unrelated tools");
   t.diagnostic(`script profile tool count: ${names.length}`);
   const capabilities = await call("tools/call", { name: "modkit.capabilities", arguments: {} });
   assert.deepEqual(JSON.parse(capabilities.content[0].text).selection.modules, ["ui", "script"]);

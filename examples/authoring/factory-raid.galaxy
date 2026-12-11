@@ -1,0 +1,124 @@
+// Factory Raid on the bundled Aegis Foundry map.
+include "TriggerLibs/NativeLib"
+include "TriggerLibs/LibertyLib"
+include "TriggerLibs/natives"
+
+int gv_Stage;
+trigger gt_Briefing;
+trigger gt_EastFactory;
+trigger gt_NorthFactory;
+trigger gt_BarracksLost;
+
+void InitLibs () {
+    libNtve_InitLib();
+    libLbty_InitLib();
+}
+
+void InitGlobals () {
+}
+
+void gf_Signal (text lp_Message) {
+    UIDisplayMessage(PlayerGroupSingle(1), c_messageAreaWarning, lp_Message);
+}
+
+bool gt_Briefing_Func (bool testConds, bool runActions) {
+    if (!runActions) {
+        return true;
+    }
+    PlayerSetAlliance(1, c_allianceIdPassive, 2, false);
+    PlayerSetAlliance(2, c_allianceIdPassive, 1, false);
+    gf_Signal(StringToText("Protect the barracks. Destroy the eastern factory."));
+    return true;
+}
+
+void gt_Briefing_Init () {
+    gt_Briefing = TriggerCreate("gt_Briefing_Func");
+    TriggerAddEventMapInit(gt_Briefing);
+}
+
+bool gt_EastFactory_Func (bool testConds, bool runActions) {
+    if (testConds) {
+        if (!((gv_Stage == 0))) {
+            return false;
+        }
+        if (!((UnitIsAlive(UnitFromId(1)) == true))) {
+            return false;
+        }
+        if (!((UnitIsAlive(UnitFromId(5)) == false))) {
+            return false;
+        }
+    }
+    if (!runActions) {
+        return true;
+    }
+    gv_Stage = 1;
+    gf_Signal(StringToText("The eastern factory is down. Destroy the northern factory."));
+    return true;
+}
+
+void gt_EastFactory_Init () {
+    gt_EastFactory = TriggerCreate("gt_EastFactory_Func");
+    TriggerAddEventTimePeriodic(gt_EastFactory, 1.0, c_timeGame);
+}
+
+bool gt_NorthFactory_Func (bool testConds, bool runActions) {
+    if (testConds) {
+        if (!((gv_Stage == 1))) {
+            return false;
+        }
+        if (!((UnitIsAlive(UnitFromId(1)) == true))) {
+            return false;
+        }
+        if (!((UnitIsAlive(UnitFromId(6)) == false))) {
+            return false;
+        }
+    }
+    if (!runActions) {
+        return true;
+    }
+    gv_Stage = 2;
+    gf_Signal(StringToText("Both factories are offline."));
+    GameOver(1, c_gameOverVictory, true, true);
+    return true;
+}
+
+void gt_NorthFactory_Init () {
+    gt_NorthFactory = TriggerCreate("gt_NorthFactory_Func");
+    TriggerAddEventTimePeriodic(gt_NorthFactory, 1.0, c_timeGame);
+}
+
+bool gt_BarracksLost_Func (bool testConds, bool runActions) {
+    if (testConds) {
+        if (!((gv_Stage < 2))) {
+            return false;
+        }
+        if (!((UnitIsAlive(UnitFromId(1)) == false))) {
+            return false;
+        }
+    }
+    if (!runActions) {
+        return true;
+    }
+    gv_Stage = 2;
+    gf_Signal(StringToText("Our barracks fell."));
+    GameOver(1, c_gameOverDefeat, true, true);
+    return true;
+}
+
+void gt_BarracksLost_Init () {
+    gt_BarracksLost = TriggerCreate("gt_BarracksLost_Func");
+    TriggerAddEventTimePeriodic(gt_BarracksLost, 1.0, c_timeGame);
+}
+
+void InitTriggers () {
+    gt_Briefing_Init();
+    gt_EastFactory_Init();
+    gt_NorthFactory_Init();
+    gt_BarracksLost_Init();
+}
+
+void InitMap () {
+    InitLibs();
+    InitGlobals();
+    InitTriggers();
+}

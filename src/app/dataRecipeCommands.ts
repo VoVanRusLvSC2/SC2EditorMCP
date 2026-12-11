@@ -1,0 +1,15 @@
+export const dataRecipeCommands: ReadonlyMap<string, string> = new Map([
+  ["data.unit.configure", "recipe.unitConfigure"],
+  ["data.spell.configure", "recipe.spellConfigure"],
+  ["data.unit.presentation.repair", "recipe.unitPresentationRepair"],
+  ["data.unit.copy", "recipe.unitCopy"],
+  ["data.spell", "recipe.spell"],
+  ["data.ability.instant", "recipe.instantAbility"],
+  ["data.ability.target", "recipe.targetAbility"],
+  ["data.ability.charges", "recipe.abilityCharges"],
+  ["data.effect.projectile", "recipe.projectileEffect"],
+  ["data.hero.veterancy", "recipe.veterancy"],
+  ["data.xp.search", "recipe.xpSearch"],
+  ["data.hero.learn", "recipe.learn"],
+  ["data.actor.ability_animation", "recipe.unitAbilityAnimation"],
+]);

@@ -1,0 +1,228 @@
+{
+  "version": 1,
+  "map": "FoundryHeroes.SC2Map",
+  "label": "Foundry heroes: two native abilities",
+  "expectedGameBuild": "5.0.17.98745",
+  "game": {
+    "renderBackend": "vulkan",
+    "timeout": 90,
+    "ready": {
+      "type": "Barracks",
+      "owner": 1
+    },
+    "scenarios": [
+      {
+        "id": "foundryHeroes",
+        "steps": [
+          {
+            "id": "pulseHero",
+            "method": "game.fixture",
+            "arguments": {
+              "action": "create",
+              "type": "FoundryWarden",
+              "owner": 1,
+              "x": 35,
+              "y": 31
+            },
+            "expect": {
+              "unit.type": "FoundryWarden"
+            }
+          },
+          {
+            "id": "pulseTarget",
+            "method": "game.fixture",
+            "arguments": {
+              "action": "create",
+              "type": "Ultralisk",
+              "owner": 2,
+              "x": 38,
+              "y": 31
+            },
+            "expect": {
+              "unit.type": "Ultralisk"
+            }
+          },
+          {
+            "id": "pulseEvents",
+            "method": "game.events",
+            "arguments": {}
+          },
+          {
+            "id": "pulseOrder",
+            "method": "game.order",
+            "arguments": {
+              "unit": {
+                "$ref": "pulseHero.unit.id"
+              },
+              "action": "ability",
+              "ability": "FoundryPulse",
+              "command": 0
+            },
+            "expect": {
+              "accepted": true
+            }
+          },
+          {
+            "id": "pulseCast",
+            "method": "game.wait",
+            "arguments": {
+              "cursor": {
+                "$ref": "pulseEvents.cursor"
+              },
+              "timeout": 8,
+              "condition": {
+                "kind": "ability",
+                "source": "galaxy",
+                "ability": "FoundryPulse",
+                "stageName": "execute",
+                "unit": {
+                  "$ref": "pulseHero.unit.id"
+                }
+              }
+            }
+          },
+          {
+            "id": "pulseDamage",
+            "method": "game.wait",
+            "arguments": {
+              "cursor": {
+                "$ref": "pulseEvents.cursor"
+              },
+              "timeout": 8,
+              "condition": {
+                "kind": "damage",
+                "source": "galaxy",
+                "unit": {
+                  "$ref": "pulseTarget.unit.id"
+                },
+                "sourceUnit": {
+                  "$ref": "pulseHero.unit.id"
+                },
+                "amount": 80
+              }
+            }
+          },
+          {
+            "id": "pulseImpact",
+            "method": "game.wait",
+            "arguments": {
+              "cursor": {
+                "$ref": "pulseEvents.cursor"
+              },
+              "timeout": 8,
+              "condition": {
+                "kind": "actor_created",
+                "source": "engine",
+                "actorDataId": "FoundryPulseImpact"
+              }
+            }
+          },
+          {
+            "id": "flareHero",
+            "method": "game.fixture",
+            "arguments": {
+              "action": "create",
+              "type": "FoundryScout",
+              "owner": 1,
+              "x": 80,
+              "y": 88
+            },
+            "expect": {
+              "unit.type": "FoundryScout"
+            }
+          },
+          {
+            "id": "flareTarget",
+            "method": "game.fixture",
+            "arguments": {
+              "action": "create",
+              "type": "Ultralisk",
+              "owner": 2,
+              "x": 83,
+              "y": 88
+            },
+            "expect": {
+              "unit.type": "Ultralisk"
+            }
+          },
+          {
+            "id": "flareEvents",
+            "method": "game.events",
+            "arguments": {}
+          },
+          {
+            "id": "flareOrder",
+            "method": "game.order",
+            "arguments": {
+              "unit": {
+                "$ref": "flareHero.unit.id"
+              },
+              "action": "ability",
+              "ability": "FoundryFlare",
+              "command": 0
+            },
+            "expect": {
+              "accepted": true
+            }
+          },
+          {
+            "id": "flareCast",
+            "method": "game.wait",
+            "arguments": {
+              "cursor": {
+                "$ref": "flareEvents.cursor"
+              },
+              "timeout": 8,
+              "condition": {
+                "kind": "ability",
+                "source": "galaxy",
+                "ability": "FoundryFlare",
+                "stageName": "execute",
+                "unit": {
+                  "$ref": "flareHero.unit.id"
+                }
+              }
+            }
+          },
+          {
+            "id": "flareDamage",
+            "method": "game.wait",
+            "arguments": {
+              "cursor": {
+                "$ref": "flareEvents.cursor"
+              },
+              "timeout": 8,
+              "condition": {
+                "kind": "damage",
+                "source": "galaxy",
+                "unit": {
+                  "$ref": "flareTarget.unit.id"
+                },
+                "sourceUnit": {
+                  "$ref": "flareHero.unit.id"
+                },
+                "amount": 110
+              }
+            }
+          },
+          {
+            "id": "flareImpact",
+            "method": "game.wait",
+            "arguments": {
+              "cursor": {
+                "$ref": "flareEvents.cursor"
+              },
+              "timeout": 8,
+              "condition": {
+                "kind": "actor_created",
+                "source": "engine",
+                "actorDataId": "FoundryFlareImpact"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "capture": true
+  }
+}

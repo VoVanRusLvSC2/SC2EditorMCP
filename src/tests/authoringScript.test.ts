@@ -2,6 +2,18 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {compileAuthorScript} from '../app/authoringScript.js';
 
+test('compact commands preserve numeric-looking scene names and literal text during parsing', () => {
+  const [rename, bind] = compileAuthorScript([
+    'live cutscene.rename windowId=007 expectedScene=001 from=010 to=011',
+    'live trigger.bind windowId=007 stringValue=false',
+  ].join('\n'), 'stage');
+  assert.equal(rename.args.windowId, '007');
+  assert.equal(rename.args.expectedScene, '001');
+  assert.equal(rename.args.from, '010');
+  assert.equal(rename.args.to, '011');
+  assert.equal(bind.args.value, 'false');
+});
+
 test('compact style commands default to the native map stylesheet and retain explicit targets', () => {
   const command = 'text style id=Radio template=StandardExtendedTemplate height=20';
   const canonical = 'Base.SC2Data/UI/FontStyles.SC2Style';

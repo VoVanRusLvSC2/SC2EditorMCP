@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "map": "FactoryRaid.SC2Map",
+  "label": "Factory Raid victory",
+  "expectedGameBuild": "5.0.17.98745",
+  "game": {
+    "renderBackend": "vulkan",
+    "timeout": 90,
+    "ready": {"type":"Barracks","owner":1},
+    "scenarios": [{"id":"victoryRoute","steps":[
+      {"id":"target1","method":"game.units.find","arguments":{"type":"Factory","owner":2,"area":{"xmin":128.9,"xmax":132.1,"ymin":140.9,"ymax":144.1},"limit":2},"expect":{"units.0.alive":true,"units.1":null}},
+      {"id":"target2","method":"game.units.find","arguments":{"type":"Factory","owner":2,"area":{"xmin":133.9,"xmax":137.1,"ymin":140.9,"ymax":144.1},"limit":2},"expect":{"units.0.alive":true,"units.1":null}},
+      {"id":"ship1_1","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":129,"y":139},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order1_1","method":"game.order","arguments":{"unit":{"$ref":"ship1_1.unit.id"},"action":"attack","target_unit":{"$ref":"target1.units.0.id"}},"expect":{"accepted":true}},
+      {"id":"ship1_2","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":130.5,"y":139},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order1_2","method":"game.order","arguments":{"unit":{"$ref":"ship1_2.unit.id"},"action":"attack","target_unit":{"$ref":"target1.units.0.id"}},"expect":{"accepted":true}},
+      {"id":"ship1_3","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":132,"y":139},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order1_3","method":"game.order","arguments":{"unit":{"$ref":"ship1_3.unit.id"},"action":"attack","target_unit":{"$ref":"target1.units.0.id"}},"expect":{"accepted":true}},
+      {"id":"ship1_4","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":129,"y":138},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order1_4","method":"game.order","arguments":{"unit":{"$ref":"ship1_4.unit.id"},"action":"attack","target_unit":{"$ref":"target1.units.0.id"}},"expect":{"accepted":true}},
+      {"id":"ship1_5","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":130.5,"y":138},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order1_5","method":"game.order","arguments":{"unit":{"$ref":"ship1_5.unit.id"},"action":"attack","target_unit":{"$ref":"target1.units.0.id"}},"expect":{"accepted":true}},
+      {"id":"ship1_6","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":132,"y":138},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order1_6","method":"game.order","arguments":{"unit":{"$ref":"ship1_6.unit.id"},"action":"attack","target_unit":{"$ref":"target1.units.0.id"}},"expect":{"accepted":true}},
+      {"id":"ship2_1","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":134,"y":139},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order2_1","method":"game.order","arguments":{"unit":{"$ref":"ship2_1.unit.id"},"action":"attack","target_unit":{"$ref":"target2.units.0.id"}},"expect":{"accepted":true}},
+      {"id":"ship2_2","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":135.5,"y":139},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order2_2","method":"game.order","arguments":{"unit":{"$ref":"ship2_2.unit.id"},"action":"attack","target_unit":{"$ref":"target2.units.0.id"}},"expect":{"accepted":true}},
+      {"id":"ship2_3","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":137,"y":139},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order2_3","method":"game.order","arguments":{"unit":{"$ref":"ship2_3.unit.id"},"action":"attack","target_unit":{"$ref":"target2.units.0.id"}},"expect":{"accepted":true}},
+      {"id":"ship2_4","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":134,"y":138},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order2_4","method":"game.order","arguments":{"unit":{"$ref":"ship2_4.unit.id"},"action":"attack","target_unit":{"$ref":"target2.units.0.id"}},"expect":{"accepted":true}},
+      {"id":"ship2_5","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":135.5,"y":138},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order2_5","method":"game.order","arguments":{"unit":{"$ref":"ship2_5.unit.id"},"action":"attack","target_unit":{"$ref":"target2.units.0.id"}},"expect":{"accepted":true}},
+      {"id":"ship2_6","method":"game.fixture","arguments":{"action":"create","type":"Battlecruiser","owner":1,"x":137,"y":138},"expect":{"unit.type":"Battlecruiser"}},
+      {"id":"order2_6","method":"game.order","arguments":{"unit":{"$ref":"ship2_6.unit.id"},"action":"attack","target_unit":{"$ref":"target2.units.0.id"}},"expect":{"accepted":true}}
+    ]}],
+    "resultScreen": {"text":"Victory","timeout":30}
+  }
+}

@@ -3,6 +3,7 @@ import { promises as fs, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
 import os from "node:os";
 import path from "node:path";
 import { assertSnapshots, readSnapshot } from "../core/fileTransactions.js";
@@ -229,11 +230,24 @@ export async function extractArchive(archive: string, componentDirectory: string
   const temporary = await fs.mkdtemp(path.join(path.dirname(destination), ".sc2mcp-extract-"));
   try {
     const { files } = await extractTo(adapter, source, temporary, options.timeoutMs);
-    await assertSnapshots(file => file, new Map([[source, original]]));
-    await assertMissing(destination); await fs.rename(temporary, destination);
+    const sourceSnapshot = new Map([[source, original]]);
+    // Windows can briefly retain handles to newly extracted components.
+    // Recheck both paths before every attempt to publish the same directory.
+    for (let attempt = 0; ; attempt++) {
+      await assertSnapshots(file => file, sourceSnapshot);
+      await assertMissing(destination);
+      try {
+        await fs.rename(temporary, destination);
+        break;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (process.platform !== "win32" || attempt >= 3 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
+        await delay(50 * (attempt + 1));
+      }
+    }
     return { operation: "extract", archive: source, componentDirectory: destination, adapter: adapter.path,
       verification: { entryCount: files.length, contentSha256: Object.fromEntries(files.map(f => [f.file,f.sha256])), reopened: false } };
-  } finally { await fs.rm(temporary, { recursive: true, force: true }); }
+  } finally { await fs.rm(temporary, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); }
 }
 export async function packArchive(
   componentDirectory: string,

@@ -1,5 +1,7 @@
 # Compact commands for AI
 
+Call `modkit.author_help` with `section=index` for the available topics, then request one section. Mission, Galaxy, heroes and verification each have a short workflow. Omitting the section returns the complete reference. [Runnable examples and module index](AUTHORING_MODULES.md)
+
 The bounded Galaxy checker accepts nullable strings and string/text `+=`
 concatenation. Array/member selection and unsupported bitwise expressions retain
 an `INCOMPLETE` verdict; it does not infer a selected field's type from its

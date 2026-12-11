@@ -668,6 +668,8 @@ hit and separate frame-review evidence. Timed animation/VFX and audible sound
 remain unverified by its camera-only still.
 ## Build a unit and its spells in one call
 
+For several heroes in one catalog, see the [two-hero batch](AUTHORING_MODULES.md#hero-batch).
+
 `data.unit.with_spells` accepts the existing Unit copy fields under `unit` and
 one to four spell recipes under `spells`. Set each spell's command-card `slot`
 and optional `page`. The Unit ID is bound automatically. Duplicate spell IDs

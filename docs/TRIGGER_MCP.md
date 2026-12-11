@@ -345,6 +345,8 @@ ParamDef and preset-owner validation. This does not create a Native definition
 or infer a conversion from a matching script-value string.
 ## Existing mission edits and Galaxy recovery
 
+[Factory Raid](AUTHORING_MODULES.md#factory-raid) includes the complete source, placed object IDs and a recovery request.
+
 `trigger.graph.edit` accepts `set_literals` for an existing trigger. Use its
 library, trigger ID and current `Triggers` SHA-256. Supply `changes` containing
 `parameterId`, `expected` and `value` for each owned integer, fixed or boolean
@@ -356,3 +358,5 @@ IDs and folder membership. Regenerate or compile the saved runtime afterwards.
 `expectedRevision` to qualify an exact checkout and `benchmark: true` to
 request the prepared strict benchmark. It never updates the checkout or starts
 StarCraft II.
+
+Use up to 1,000 assignments for one mission. Identify each element by library, type and identifier, localized name or ID. Ambiguous names and repeat assignments reject the request. The receipt carries the selected variant's `strictExact`, `typedComplete` and `recoveredCandidateSha256` when supplied by Recovery. Use `candidateSha256` to identify the packed output after folder edits.

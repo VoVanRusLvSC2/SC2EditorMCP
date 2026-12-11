@@ -7,29 +7,21 @@ import { promisify } from "node:util";
 import * as z from "zod/v4";
 import { extractArchive, packArchive } from "../../archive/archiveAdapter.js";
 import { Workspace } from "../../core/workspace.js";
-import { decodeXmlValue } from "../../core/xmlScanner.js";
+import { assignmentSchema, resolveFolderAssignments } from "./folders.js";
 import { GalaxyDocument } from "../script/document.js";
 import { StringTableDocument } from "../text/stringTable.js";
-import { folderPath, type OrganizationArgs } from "../trigger/organization.js";
 import { readTriggerXml } from "../trigger/preparedXml.js";
 import { TriggerWorkspace } from "../trigger/workspace.js";
 import { RecoveryRuntime } from "./runtime.js";
 
 const execute = promisify(execFile);
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
-const roots = ["FUNCTIONS", "MAIN", "GAMEPLAY", "OBJECTIVE", "CINEMATIC"];
 const inputPath = z.string().min(1).max(1024);
-const assignmentSchema = z.object({
-  library: z.string().max(128).default(""),
-  type: z.enum(["Trigger", "FunctionDef", "Variable", "Preset", "Structure", "Comment"]),
-  name: z.string().min(1).max(256),
-  folder: folderPath.refine(folder => roots.includes(folder.split("/")[0])),
-}).strict();
 const buildSchema = z.object({
   map: inputPath,
   galaxy: inputPath.optional(),
   libraries: z.array(inputPath).max(8).default([]),
-  folders: z.array(assignmentSchema).max(256).default([]),
+  folders: z.array(assignmentSchema).max(1000).default([]),
   benchmark: z.boolean().optional(),
   expectedRevision: z.string().regex(/^[a-f0-9]{40}$/).optional(),
 }).strict();
@@ -45,28 +37,7 @@ async function arrange(componentDir: string, folders: Build["folders"]) {
   const parsed = readTriggerXml(xml);
   const labels = new StringTableDocument((await workspace.readRaw(
     "enUS.SC2Data/LocalizedData/TriggerStrings.txt")).text);
-  const assignments = new Map<string, NonNullable<OrganizationArgs["assignments"]>>();
-  const assigned = new Set<string>();
-  for (const row of folders) {
-    const matches = parsed.nodes.filter(node => {
-      if (node.tag !== "Element" || node.attrs.Type !== row.type || node.parentId === null) return false;
-      const owner = parsed.nodes[node.parentId];
-      if (row.library ? owner.tag !== "Library" || owner.attrs.Id !== row.library : owner.tag !== "TriggerData")
-        return false;
-      const identifier = node.childIds.map(id => parsed.nodes[id]).find(child => child.tag === "Identifier");
-      const name = identifier ? decodeXmlValue(xml.slice(identifier.startTagEnd, identifier.endTagStart)) : "";
-      const key = row.type + "/Name/" + (row.library ? "lib_" + row.library + "_" : "") + node.attrs.Id;
-      return name === row.name || node.attrs.Id === row.name || labels.get(key)?.value === row.name;
-    });
-    if (matches.length !== 1) throw Error("RECOVERY_FOLDER_OWNER_UNRESOLVED: " + row.name);
-    const id = matches[0].attrs.Id;
-    const owner = JSON.stringify([row.library, row.type, id]);
-    if (assigned.has(owner)) throw Error("RECOVERY_FOLDER_OWNER_DUPLICATE: " + row.name);
-    assigned.add(owner);
-    const group = assignments.get(row.library) ?? [];
-    group.push({ type: row.type, id, folder: row.folder });
-    assignments.set(row.library, group);
-  }
+  const assignments = resolveFolderAssignments(xml, parsed, labels, folders);
   const applied = [];
   for (const [library, members] of assignments) {
     applied.push(await trigger.organize({
@@ -160,7 +131,8 @@ async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build
       status: z.string(),
       variants: z.array(z.object({ candidate: z.string().optional(), candidateSha256: z.string().optional(),
         status: z.string(), staticEquivalent: z.boolean().optional(),
-        comparison: z.object({ equivalent: z.boolean().optional() }).optional(),
+        typedComplete: z.boolean().optional(),
+        comparison: z.object({ equivalent: z.boolean().optional(), strictExact: z.boolean().optional() }).optional(),
         needsCatalogApiQualification: z.boolean().optional() })),
     }).parse(JSON.parse(await fs.readFile(detail, "utf8")));
     const candidate = report.variants.find(row => row.candidate && row.staticEquivalent) ??
@@ -187,6 +159,8 @@ async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build
     }
     return { ...receipt, status: candidate.staticEquivalent ? "static_match" : "review",
       recoveryStatus: candidate.status, offlineProgramMatch: candidate.comparison?.equivalent,
+      recoveredCandidateSha256: candidate.candidateSha256, strictExact: candidate.comparison?.strictExact,
+      typedComplete: candidate.typedComplete,
       needsCatalogApiQualification: candidate.needsCatalogApiQualification,
       strictBenchmarkRequested: cliArgs.includes("--benchmark"), candidate: relative(archive),
       candidateSha256: digest(await fs.readFile(archive)), folders: folderReport,

@@ -1,0 +1,36 @@
+{
+  "map": "maps/aegis-foundry/Aegis-Foundry.SC2Map",
+  "galaxy": "examples/authoring/factory-raid.galaxy",
+  "folders": [
+    {
+      "type": "FunctionDef",
+      "name": "Signal",
+      "folder": "FUNCTIONS/RADIO"
+    },
+    {
+      "type": "Variable",
+      "name": "Stage",
+      "folder": "MAIN/MISSION STATE"
+    },
+    {
+      "type": "Trigger",
+      "name": "Briefing",
+      "folder": "MAIN/BRIEFING"
+    },
+    {
+      "type": "Trigger",
+      "name": "EastFactory",
+      "folder": "OBJECTIVE/EAST FACTORY"
+    },
+    {
+      "type": "Trigger",
+      "name": "NorthFactory",
+      "folder": "OBJECTIVE/NORTH FACTORY"
+    },
+    {
+      "type": "Trigger",
+      "name": "BarracksLost",
+      "folder": "OBJECTIVE/BARRACKS"
+    }
+  ]
+}

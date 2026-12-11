@@ -37,6 +37,14 @@
     ".agents/skills/",
     ".github/workflows/"
   ],
+  "authoringExamples": [
+    "examples/authoring/factory-raid.galaxy",
+    "examples/authoring/factory-raid.json",
+    "examples/authoring/factory-raid-victory.json",
+    "examples/authoring/factory-raid-defeat.json",
+    "examples/authoring/foundry-heroes.txt",
+    "examples/authoring/foundry-playtest.json"
+  ],
   "sourceFixtures": [
     "tests/fixtures/data/native-class-load-controls-98745.json",
     "tests/fixtures/terrain-native/cliff-saddle-reference.json",
@@ -96,6 +104,7 @@
     "AI_MODULE_FORMAT_REPORT.md",
     "ARCHITECTURE.md",
     "ASSETS_PREVIEW.html",
+    "AUTHORING_MODULES.md",
     "AUTHORING_PROTOCOL.md",
     "BLIZZARD_TEMPLATES_AND_CLIPPING.md",
     "BROWSE_PLACEMENT_CODEX.md",

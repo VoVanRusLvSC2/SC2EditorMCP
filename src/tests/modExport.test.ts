@@ -51,6 +51,30 @@ for (const modType of ["dependent", "extension"] as const) test(`authored ${modT
   assert.deepEqual(await directoryManifest(f.source), before);
 });
 
+test("a Windows sharing violation retries extraction publication and preserves a competing destination", {
+  skip: process.platform !== "win32" || !archiveBackendAvailable(),
+}, async t => {
+  const f = await fixture(t);
+  const archive = path.join(f.root, "out.SC2Mod");
+  await f.map.export("mod", "out.SC2Mod", false);
+  const reopened = path.join(f.root, "reopened");
+  const competing = path.join(f.root, "competing");
+  const rename = fs.rename;
+  let attempts = 0;
+  t.mock.method(fs, "rename", async (from: string, to: string) => {
+    if (to === competing) await fs.mkdir(competing);
+    if ((to === reopened && ++attempts === 1) || to === competing)
+      throw Object.assign(new Error("Temporary sharing violation"), { code: "EPERM" });
+    await rename(from, to);
+  });
+  await extractArchive(archive, reopened);
+  assert.equal(attempts, 2);
+  assert.deepEqual(await directoryManifest(reopened), await directoryManifest(f.source));
+  await assert.rejects(extractArchive(archive, competing), /DESTINATION_EXISTS/);
+  assert.deepEqual(await fs.readdir(competing), []);
+  assert.equal((await fs.readdir(f.root)).some(name => name.startsWith(".sc2mcp-extract-")), false);
+});
+
 test("mod export preserves locale identities and existing output backups under the root output guard", { skip:!archiveBackendAvailable() }, async t => {
   const f = await fixture(t), map = new MapWorkspace(new Workspace(f.source));
   await fs.mkdir(path.join(f.source, ".sc2mcp-locales/1033"), { recursive:true });

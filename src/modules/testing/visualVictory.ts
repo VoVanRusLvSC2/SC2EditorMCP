@@ -63,15 +63,21 @@ async function readFrame(directory: string, frame: Frame) {
   return { ...frame, lines: lines as string[] };
 }
 
+export function matchesResultDialog(title: string, before: string[], after: string[]): boolean {
+  const normalize = (text: string) => text.trim().replace(/[!.]+$/, "").trim().toLowerCase();
+  const expected = normalize(title);
+  const beforeLines = before.map(normalize);
+  const afterLines = new Set(after.map(normalize));
+  if (!beforeLines.length || beforeLines.includes(expected) || !afterLines.has(expected)) return false;
+  const scoreMenu = afterLines.has("score screen") && afterLines.has("return to game");
+  const defeatMenu = expected === "defeat" && afterLines.has("load") && afterLines.has("rewind");
+  return scoreMenu || defeatMenu;
+}
+
 /** Match the English native result dialog in two hash-bound game captures. */
 export async function inspectVictoryFrames(directory: string, title: string, before: Frame, after: Frame) {
   if (process.platform !== "win32") return;
   const start = await readFrame(directory, before), finish = await readFrame(directory, after);
-  const normalize = (text: string) => text.trim().replace(/[!.]+$/, "").trim().toLowerCase();
-  const expected = normalize(title);
-  const beforeLines = start.lines.map(normalize), afterLines = finish.lines.map(normalize);
-  const confirmed = beforeLines.length > 0 && !beforeLines.includes(expected) &&
-    afterLines.includes(expected) && afterLines.includes("score screen") &&
-    afterLines.includes("return to game");
+  const confirmed = matchesResultDialog(title, start.lines, finish.lines);
   return { method: "Windows OCR en-US", expected: title, confirmed, before: start, after: finish };
 }

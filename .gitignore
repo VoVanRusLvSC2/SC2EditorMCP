@@ -47,6 +47,14 @@ __pycache__/
 /examples/mission-sdk/*
 !/examples/mission-sdk/last-shift.campaign.json
 !/examples/mission-sdk/quiet-spillway.campaign.json
+!/examples/authoring/
+/examples/authoring/*
+!/examples/authoring/foundry-heroes.txt
+!/examples/authoring/foundry-playtest.json
+!/examples/authoring/factory-raid.galaxy
+!/examples/authoring/factory-raid.json
+!/examples/authoring/factory-raid-victory.json
+!/examples/authoring/factory-raid-defeat.json
 !/examples/triggers/
 /examples/triggers/*
 !/examples/triggers/custom-gui-functions.json
