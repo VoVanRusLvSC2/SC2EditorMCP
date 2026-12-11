@@ -39,6 +39,7 @@ function renderField(spec: DataNativeFieldSpec, indent: string, newline: string)
 export const referenceSchema = new DataXsdRegistry();
 export interface DocumentReference { object: string; path: string; carrier: string; value: string; targetDomain?: string; sourceSpan: {start:number;end:number}; evidence: "NATIVE_TYPED_ATTRIBUTE" | "TARGET_TYPE_UNRESOLVED"; rule?:{schemaSha256?:string;ownerType:string;member:string;source:string}; rewritePolicy?:"exactSpan"|"unknown"; rawExpression?:string; resolution?:"resolved"|"unknown"; }
 
+/** Reads and edits catalog XML entries and tracks diagnostics across source replacements. */
 export class DataDocument {
   private parsedCache?:ReturnType<typeof scanXml>;
   private parsedSource?: string;

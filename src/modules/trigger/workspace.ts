@@ -301,6 +301,7 @@ function graft(
   return { xml, copied: closure.length, rootId };
 }
 
+/** Reads the GUI trigger graph and applies folder, element and string edits to its component files. */
 export class TriggerWorkspace {
   guiCatalogContext?: GuiCatalogContext;
   nativeGuiArtifact?: (jobId: string) => Promise<NativeGuiEvidence>;
@@ -434,7 +435,7 @@ export class TriggerWorkspace {
         dryRun: args.dryRun,
         stage: args.stage,
         backup: true,
-        summary: "Organize GUI folders without changing executable elements",
+        summary: "Organize GUI folders and label custom definitions",
       },
     );
     return {
@@ -547,7 +548,7 @@ export class TriggerWorkspace {
       truncated: offset + limit < selected.length,
       labels: selected.slice(offset, offset + limit),
       mutation:
-        "UNSUPPORTED: Editor-saved FunctionCall before/after and None/default encoding required",
+        "Use trigger.organize for missing folder and custom definition labels. Direct call label overrides are unsupported.",
     };
   }
   async labelOf(target: { library: string; type: string; id: string }) {
@@ -1085,6 +1086,7 @@ export class TriggerWorkspace {
       await this.data.dependencyRefresh?.();
     }
     const source = this.workspace;
+    /** Reads through to the source workspace while isolating trigger drafts produced during planning. */
     class PlanningWorkspace extends Workspace {
       override async readRaw(file: string, includeDraft = true) {
         return includeDraft && this.hasDraft(file)
@@ -1411,7 +1413,7 @@ export class TriggerWorkspace {
     );
     xml = userTypes.xml;
     names.push(...userTypes.names);
-    const headers = declareFunctions(xml, request.functions ?? [], scope, nextId, schema);
+    const headers = declareFunctions(xml, request.functions ?? [], scope, nextId, schema, request.create?.folder);
     xml = headers.xml;
     names.push(...headers.names);
     const declared = declareVariables(

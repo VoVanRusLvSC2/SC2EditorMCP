@@ -293,6 +293,7 @@ async function writeState(root: string, state: State) {
   }
 }
 
+/** Builds and verifies mission revisions and manages the workspace checkpoints used by mission tools. */
 export class MissionWorkspace {
   constructor(
     private readonly workspace: Workspace,

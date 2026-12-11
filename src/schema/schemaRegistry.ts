@@ -209,6 +209,7 @@ function mergeCounts(target: Map<string, number>, source?: Record<string, number
   for (const [key, count] of Object.entries(source ?? {})) target.set(key, (target.get(key) ?? 0) + count);
 }
 
+/** Groups schema entries by two keys so callers can enumerate a single row. */
 class MapMap<K1, K2, V> {
   private readonly rows = new Map<K1, Map<K2, V>>();
 
@@ -226,6 +227,7 @@ class MapMap<K1, K2, V> {
   }
 }
 
+/** Loads SC2 UI schemas and resolves the frame classes, properties and types used by layout validation. */
 export class SchemaRegistry {
   readonly simpleTypes = new Map<string, SimpleTypeSchema>();
   readonly complexTypes = new Map<string, ComplexTypeSchema>();

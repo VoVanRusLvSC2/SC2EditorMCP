@@ -53,6 +53,7 @@ const MODEL_EXTENSIONS = /\.(?:m3|m3a)$/i;
 const LOOSE_ASSET_EXTENSIONS = /\.(?:dds|tga|png|jpg|jpeg|ogg|wav|mp3|flac|mp4|ogv|webm)$/i;
 const SKIPPED_DIRECTORIES = new Set(["node_modules", "dist", "release", ".git", ".svn"]);
 
+/** Indexes scene, model and catalog sources so cutscene references can be looked up by asset. */
 export class CutsceneAssetIndex {
   readonly roots: string[];
   private entries?: CinematicAssetEntry[];

@@ -14,6 +14,7 @@ interface Plan {
     source: Record<string, string>;
     operations: SettingsOperation[];
 }
+/** Reads player slots and map settings and plans changes against the saved components. */
 export class SettingsWorkspace {
     private readonly plans = new Map<string, Plan>();
     constructor(readonly workspace: Workspace) { }

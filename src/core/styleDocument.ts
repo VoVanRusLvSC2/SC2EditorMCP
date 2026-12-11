@@ -44,6 +44,7 @@ function newlineOf(source: string): string {
   return source.includes("\r\n") ? "\r\n" : "\n";
 }
 
+/** Reads and edits font-style XML while keeping the document source available for staged writes. */
 export class StyleDocument {
   private parsed;
 

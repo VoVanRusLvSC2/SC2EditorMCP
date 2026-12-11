@@ -136,6 +136,7 @@ function rootForObject(object: { layer: string; provenance: string[] }, roots: R
     ?? roots[0]!;
 }
 
+/** Indexes local and dependency catalogs for entry lookup, localized names and cross-catalog queries. */
 export class BrowseWorkspace {
   private readonly definitionIndexes = new BrowseDefinitionIndexes();
   private readonly operationSnapshots=new AsyncLocalStorage<{snapshot?:Promise<BrowseIndexSnapshot>}>();

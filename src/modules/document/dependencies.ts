@@ -39,6 +39,7 @@ export interface DependencyResolution {
 }
 const builtinNames: Record<string, string> = { 'liberty': 'Liberty', 'swarm': 'Swarm', 'void': 'Void' };
 const spec = (entry: DependencyEntry) => (entry.bnet ? 'bnet:' + entry.bnet + ',' : '') + 'file:' + entry.file;
+/** Resolves map and mod dependency presets and verifies the resulting package declarations. */
 export class DocumentDependencies {
     constructor(readonly workspace: Workspace, readonly casc: CascWorkspace) { }
     presets() { return Object.entries(builtinNames).map(([id, name]) => ({ id, name, mod: { file: `Mods/${name}.SC2Mod`, bnet: `${name} (Mod)/0.0/999` }, campaign: { file: `Campaigns/${name}.SC2Campaign`, bnet: `${name} (Campaign)/0.0/999` } })); }

@@ -50,6 +50,7 @@ export interface ToolMetric {
   parentSpanId?: string;
   origin?: "direct" | "internal";
 }
+/** Aggregates tool call counts, timings and response sizes for the usage report. */
 export class ToolTelemetry {
   private records: ToolMetric[] = [];
   private pending = Promise.resolve();

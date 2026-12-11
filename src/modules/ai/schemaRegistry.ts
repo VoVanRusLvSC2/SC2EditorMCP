@@ -7,6 +7,7 @@ function projectPath(relative: string): string {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../", relative);
 }
 
+/** Looks up the supported AI node kinds and the properties each kind accepts. */
 export class AiSchemaRegistry {
   private readonly properties = new Map<string, AiSchemaProperty>();
 

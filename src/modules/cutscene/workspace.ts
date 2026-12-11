@@ -23,6 +23,7 @@ function composeNativeTime(value: string): string | undefined {
   throw new Error(`Cannot serialize '${value}' until discovery determines this Editor build's native time base. Use exact native ticks.`);
 }
 
+/** Opens, validates and edits saved cutscene components within a map workspace. */
 export class CutsceneWorkspace {
   private readonly sceneListScope = {};
   readonly root: string;

@@ -2,6 +2,7 @@ import { scanXml } from "../../core/xmlScanner.js";
 import type { XmlNode } from "../../core/types.js";
 import type { SettingsOperation } from "./schemas.js";
 export const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&apos;").replaceAll("\r", "&#13;").replaceAll("\n", "&#10;").replaceAll("\t", "&#9;");
+/** Provides the XML child, attribute and source-edit operations used by settings documents. */
 export class SettingsXml {
     readonly parsed: ReturnType<typeof scanXml>;
     readonly root: XmlNode;
@@ -38,6 +39,7 @@ export class SettingsXml {
     }
     setField(parent: XmlNode, tag: string, value: string) { const node = this.one(parent, tag); return node ? this.attr(node, "Value", value) : this.insert(parent, `<${tag} Value="${escape(value)}"/>`); }
 }
+/** Reads attribute definitions and variants and changes the corresponding map defaults. */
 export class AttributesDocument extends SettingsXml {
     readonly definitions: XmlNode[];
     readonly variants: XmlNode[];

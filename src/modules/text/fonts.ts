@@ -27,6 +27,7 @@ async function walk(root: string, output: FontAsset[]): Promise<void> {
   }
 }
 
+/** Searches workspace font files and identifies game fonts known only from observed references. */
 export class FontAssetIndex {
   constructor(private readonly root: string, private readonly observedPaths: string[] = []) {}
 

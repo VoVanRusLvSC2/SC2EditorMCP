@@ -54,6 +54,7 @@ function localeFromPath(file: string): string | undefined {
   return match ? `${match[1].toLowerCase()}${match[2].toUpperCase()}` : undefined;
 }
 
+/** Resolves localized strings and font styles and applies related edits in a workspace transaction. */
 export class TextWorkspace {
   readonly fonts: FontAssetIndex;
 

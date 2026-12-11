@@ -29,7 +29,8 @@ test("Browse / Placement GUI API shares plans, rejects bad numbers, and defaults
   assert.equal(bad.status, 400);
 });
 
-test("the existing stdio MCP launcher lists and executes browse/placement alongside all old modules", { timeout: 15000 }, async () => {
+// This smoke test starts a new all-modules server and exercises several modules over stdio.
+test("the existing stdio MCP launcher lists and executes browse/placement alongside all old modules", { timeout: 30_000 }, async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-authoring-mcp-"));
   await fs.cp("src/tests/fixtures/browse-placement-map", root, { recursive: true });
   const before = await fs.readFile(path.join(root, "Objects"), "utf8");

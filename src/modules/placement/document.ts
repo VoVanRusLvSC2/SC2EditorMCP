@@ -64,6 +64,7 @@ export interface PlacedObjectRecord {
   cameraValues?: Record<string, string>;
 }
 
+/** Parses the map's Objects XML and edits individual placements by source span. */
 export class PlacementDocument {
   private parsed = scanXml("");
   constructor(

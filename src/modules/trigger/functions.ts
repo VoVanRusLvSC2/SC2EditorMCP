@@ -1,3 +1,4 @@
+import { defaultLabel } from "./defaultLabels.js";
 import {serializeAstElement} from './ast/codec.js';
 import {scanXml} from '../../core/xmlScanner.js';
 import {encode,localRef,inspectGuiFunctions,withGuiFunctions,renderCalls,resolveFunction,type GuiFunction,type Registry,type GuiText,type GuiCall,type GuiType} from './authoring.js';
@@ -6,7 +7,7 @@ import {resolveGuiType} from './typeSystem.js';
 import {renderInitializer} from './authoring.js';
 import {declareVariables,guiContainer,appendGui} from './variables.js';
 
-export function declareFunctions(xml:string,declarations:GuiFunction[],library:string,nextId:()=>string,r?:Registry){
+export function declareFunctions(xml:string,declarations:GuiFunction[],library:string,nextId:()=>string,r?:Registry,folder = ''){
  const names:GuiText[]=[],functions:Array<{id:string;name:string;kind:GuiFunction['kind'];parameters:Array<{id:string;name:string;type:string}>;returnType?:GuiType}>=[];
  for(const f of declarations){
   if(inspectGuiFunctions(xml,library).some(existing=>existing.name===f.name))throw new Error('GUI_FUNCTION_NAME_EXISTS: '+f.name);
@@ -19,7 +20,7 @@ export function declareFunctions(xml:string,declarations:GuiFunction[],library:s
   const id=nextId(),parameters=(f.parameters??[]).map(p=>({...p,...resolveGuiType(p,xml,library,r),id:nextId()}));
   const flag=f.kind==='Function'?'Call':f.kind;
   const fragment=parameters.map(p=>`<Element Type="ParamDef" Id="${p.id}"><Identifier>${encode(p.name)}</Identifier><ParameterType>${typeElementFragment(p,xml,library,r??{functions:[],schemaVersion:1,build:0,source:'map',sha256:''})}</ParameterType>${p.reference?'<ParamFlagReference/>':''}${p.multiple?'<ParamFlagMultiple/>':''}${p.variableOnly?'<ParamFlagVariableOnly/>':''}${p.preload?'<ParamFlagPreload/>':''}${p.matchConstant?'<ParamFlagMatchConst/>':''}${p.alternateDisplay?'<ParamFlagAltDisplay/>':''}${p.limits?`<Limits Value="${encode(p.limits)}"/>`:''}</Element>`).join('')+
-   `<Element Type="FunctionDef" Id="${id}"><Identifier>${encode(f.name)}</Identifier><Flag${flag}/>${(f.flags??[]).map(flag=>`<Flag${flag}/>`).join('')}${f.kind==='Condition'?'<FlagCall/>':''}<ReturnType>${typeElementFragment(returnType??{type:'void'},xml,library,r??{functions:[],schemaVersion:1,build:0,source:'map',sha256:''})}</ReturnType>${parameters.map(p=>`<Parameter Type="ParamDef"${localRef(library)} Id="${p.id}"/>`).join('')}</Element>`;
+   `<Element Type="FunctionDef" Id="${id}"><Identifier>${encode(f.name)}</Identifier>${defaultLabel(folder, f.kind)}<Flag${flag}/>${(f.flags??[]).map(flag=>`<Flag${flag}/>`).join('')}${f.kind==='Condition'?'<FlagCall/>':''}<ReturnType>${typeElementFragment(returnType??{type:'void'},xml,library,r??{functions:[],schemaVersion:1,build:0,source:'map',sha256:''})}</ReturnType>${parameters.map(p=>`<Parameter Type="ParamDef"${localRef(library)} Id="${p.id}"/>`).join('')}</Element>`;
   xml=appendGui(xml,guiContainer(xml,library),fragment);
   const parsed=scanXml(xml),container=guiContainer(xml,library),root=parsed.nodes.find(n=>n.tag==='Root'&&n.parentId===container.id),item=`<Item Type="FunctionDef"${localRef(library)} Id="${id}"/>`;
   xml=root?appendGui(xml,root,item):appendGui(xml,container,'<Root>'+item+'</Root>');

@@ -103,6 +103,7 @@ function positionInBounds(
   );
 }
 
+/** Resolves placeable objects and manages placement edits against the map's Objects component. */
 export class PlacementWorkspace {
   terrain?: Pick<TerrainWorkspace, "sample" | "surface" | "state" | "createLocation">;
   private readonly plans = new Map<string, PlacementPlan>();

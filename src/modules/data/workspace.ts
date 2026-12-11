@@ -78,6 +78,7 @@ type DataContextQuery = {
   limit?: number;
 };
 
+/** Coordinates catalog loading, dependency resolution, validation and staged edits for Data tools. */
 export class DataWorkspace {
   private readonly catalogRepository: DataCatalogRepository;
   private readonly referenceGraph: DataReferenceGraph;

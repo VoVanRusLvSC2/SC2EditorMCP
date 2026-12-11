@@ -34,6 +34,7 @@ export function definitions(xml: string, source: string, preparation?: UiPreview
   };
 }
 export function mergeDefinition(base:Definition,own:Definition):Definition{const allAnchor=own.properties.some(p=>p.tag==='Anchor'&&!p.attrs.side),key=(p:Definition['properties'][number])=>p.tag+':'+(p.tag==='Anchor'?p.attrs.side??'All':p.attrs.layer??'0'),properties=new Map(base.properties.filter(p=>!(allAnchor&&p.tag==='Anchor')).map(p=>[key(p),p]));for(const p of own.properties)properties.set(key(p),p);const children=base.children.map(c=>own.children.some(o=>o.name===c.name)?mergeDefinition(c,own.children.find(o=>o.name===c.name)!):c);children.push(...own.children.filter(o=>!base.children.some(c=>c.name===o.name)));return {...own,attrs:{...base.attrs,...own.attrs},type:own.attrs.type??base.type,properties:[...properties.values()],children};}
+/** Resolves preview values, templates and styles against local files and game assets. */
 export class PreviewSources{
  readonly issues:PreviewIssue[]=[];readonly references:Array<{file:string;sha256:string;size:number}>=[];readonly constants=new Map<string,string>();readonly aliases=new Map<string,string>();readonly styles=new Map<string,XmlAttrs>();readonly textures=new Map<string,ReturnType<typeof decodeDds>>();private templates=new Map<string,Definition>();private build?:string;private templateReads=0;
  constructor(

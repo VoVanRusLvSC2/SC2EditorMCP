@@ -315,6 +315,7 @@ function readCameraPose(state: z.infer<typeof cameraDialog>, keys: readonly (key
     return [key, Number(text)] as const;
   }));
 }
+/** Reports a live component transfer failure with the native operation details available to the caller. */
 export class ComponentTransferError extends Error {
   constructor(
     readonly recoveryContext: {

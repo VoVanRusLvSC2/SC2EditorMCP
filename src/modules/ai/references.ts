@@ -41,6 +41,7 @@ function provenance(file: string): string[] {
   return layers.length ? layers : ["workspace"];
 }
 
+/** Indexes the workspace and its dependencies to resolve references made by custom AI definitions. */
 export class AiReferenceResolver {
   private cached?: { fingerprint: string; bundle: ReferenceBundle };
   private preparationScope = {};

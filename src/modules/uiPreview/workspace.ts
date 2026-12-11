@@ -2,6 +2,7 @@ import { UiPreviewPreparation } from "./preparation.js";
 import {promises as fs} from 'node:fs';import path from 'node:path';import {createHash} from 'node:crypto';import {Workspace} from '../../core/workspace.js';import {CascWorkspace} from '../casc/workspace.js';import {TextSchemaRegistry} from '../text/schemaRegistry.js';import {PreviewSources,definitions,type Definition,type PreviewIssue} from './sources.js';import {compileScene,type Rect} from './scene.js';
 export interface UiPreviewRequest {file:string;framePath:string;width?:number;height?:number;rootRect?:Rect;texts?:Record<string,string>;race?:'Terr'|'Prot'|'Zerg';styleFile?:string;packages?:string[];backgroundFile?:string;states?:Record<string,'normal'|'hover'|'pressed'|'disabled'>}
 const esc=(s:string)=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+/** Resolves layout preview inputs from the workspace and tracks the files read for the preview. */
 export class UiPreviewWorkspace{
  private readonly preparation = new UiPreviewPreparation();
  constructor(readonly workspace:Workspace,readonly casc:CascWorkspace,readonly textSchema:TextSchemaRegistry){}

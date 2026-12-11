@@ -9,6 +9,7 @@ import { readAnimationInventory, type AnimationAssetSource } from "./animationIn
 import { inspectDds, decodeDds, pngThumbnail } from "./dds.js";
 import { modelPage, texturePage } from "./viewer.js";
 
+/** Searches assets and exposes their metadata, animation inventories and previews to authoring tools. */
 export class AssetWorkspace {
   readonly measurements: ModelMeasurements;
   private readonly previews = new VerifiedArtifactCache<{

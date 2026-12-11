@@ -14,6 +14,7 @@ function newlineOf(source: string): string {
   return source.includes("\r\n") ? "\r\n" : "\n";
 }
 
+/** Reads and updates localized key/value entries while retaining the surrounding string-table source. */
 export class StringTableDocument {
   private entries: StringTableEntry[] = [];
   private firstEntries = new Map<string, StringTableEntry>();

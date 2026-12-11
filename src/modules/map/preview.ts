@@ -32,6 +32,7 @@ export const worldReviver=`(_key,v)=>{
     return v.$modkit==='ArrayBuffer'?bytes.buffer:new types[v.$modkit](bytes.buffer);
   }return v;
 }`;
+/** Builds map previews and rebuilds the minimap from workspace components. */
 export class MapPreviewWorkspace {
   private cache?: {
     key: string;

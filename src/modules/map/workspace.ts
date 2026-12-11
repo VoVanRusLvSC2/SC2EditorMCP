@@ -34,6 +34,7 @@ interface CreateMapRequest {
 }
 
 interface MapMetadataPlan { id:string; directory:string; file:string; snapshot:DirectoryEntry[]; sourceSha256:string; afterSha256:string; patch:MapInfoPatch; next:Buffer }
+/** Coordinates map inspection, validation and blueprint operations for the selected workspace. */
 export class MapWorkspace {
   private readonly plans = new Map<string,MapMetadataPlan>();
   constructor(readonly workspace: Workspace, readonly terrain = new TerrainWorkspace(workspace)) {}

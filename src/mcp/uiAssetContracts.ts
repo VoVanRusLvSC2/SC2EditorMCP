@@ -6,6 +6,7 @@ function registerComponent(source: string, type: string, value: string) {
   if (manifest === undefined) throw Error("UI_COMPONENT_REGISTRATION_CONFLICT");
   return manifest;
 }
+/** Registers layout and style files together and checks the frame hookups required by UI recipes. */
 export class UiAssetContracts {
  constructor(readonly workspace:Workspace,readonly textSchema?:TextSchemaRegistry){}
  async register(layoutFile:string,styleFile:string|undefined,dryRun=true,stage=true,provided?:{layout:string;styles:string}){

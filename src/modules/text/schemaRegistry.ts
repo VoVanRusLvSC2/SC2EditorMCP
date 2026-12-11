@@ -22,6 +22,7 @@ function projectPath(relative: string): string {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../", relative);
 }
 
+/** Describes supported text style properties and resolves styles shipped with the schema. */
 export class TextSchemaRegistry {
   readonly properties = new Map<string, FontStylePropertySchema>();
   readonly styles = new Map<string, BundledStyle>();

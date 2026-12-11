@@ -52,6 +52,7 @@ export interface ObservedField {
   catalogReferenceConfidence?: number;
 }
 
+/** Combines catalog schema definitions with observed Editor field types for Data validation. */
 export class DataSchemaRegistry {
   private _editorEvidence?: DataEditorEvidence;
   private _observedSchema?: DataObservedSchema;

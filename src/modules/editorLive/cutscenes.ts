@@ -259,6 +259,7 @@ function sceneForMap(windows: EditorWindow[], owner: EditorWindow) {
   return matches[0];
 }
 
+/** Drives the native Cutscene Editor to inspect scenes and edit their nodes, layers and properties. */
 export class LiveCutscenes {
   private task?: Promise<unknown>;
   private closed = false;

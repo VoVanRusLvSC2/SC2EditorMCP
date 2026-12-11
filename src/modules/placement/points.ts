@@ -11,6 +11,7 @@ export const pointPlanSchema=z.object({directory:z.string().default(""),operatio
  z.object({op:z.literal("remove"),id}).strict()
 ])).min(1).max(500)}).strict();
 interface PointPlan {file:string;manifest:string;before:string;manifestBefore:string;after:string;manifestAfter:string;removed:number[]}
+/** Inspects map points and plans or applies edits against their placed object identities. */
 export class PointWorkspace {
  private plans=new Map<string,PointPlan>();
  constructor(readonly workspace:Workspace){}

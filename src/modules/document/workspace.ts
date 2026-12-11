@@ -20,6 +20,7 @@ interface StoredPlan {
     archiveDestination: string;
 }
 const recordFile = '.sc2mcp-document.json';
+/** Creates and inspects map and mod documents and coordinates their component and dependency plans. */
 export class DocumentWorkspace {
     private readonly plans = new Map<string, StoredPlan>();
     readonly dependencies: DocumentDependencies;

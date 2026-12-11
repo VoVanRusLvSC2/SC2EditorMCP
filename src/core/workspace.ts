@@ -62,6 +62,7 @@ interface TextDraftState {
 type ReadSet = Map<string, FileSnapshot> & { effective: Map<string, string>;directories:Map<string,DirectoryRead> };
 export interface WorkspaceReadMemo {readonly kind:'workspace-read-memo'}
 
+/** Owns component paths, dependency reads, staged drafts and transactional writes for one project root. */
 export class Workspace {
   readonly root: string;
   readonly binary: BinaryTransactions;

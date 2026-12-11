@@ -110,6 +110,7 @@ type Write = z.infer<typeof placementWriteSchema>;
 // Full native-property comparison is bounded to limit editor work per mutation.
 const templateGroupLimit = 64;
 
+/** Targets a specific Editor window for placement commands and verifies the active scene before editing. */
 export class LivePlacement {
   busy = false;
   private closed = false;

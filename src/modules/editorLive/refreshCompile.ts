@@ -53,6 +53,7 @@ function compilerMessages(value: unknown) {
   });
 }
 
+/** Starts and polls the native compile job associated with a prepared live refresh. */
 export class RefreshCompiler {
   private readonly runs = new Map<string, Run>();
   constructor(private readonly port: RefreshCompilerPort) {}

@@ -101,14 +101,14 @@
     "live:memory:build": "node scripts/build-live-memory.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/server": "^2.0.0",
+    "@modelcontextprotocol/server": "^2.5.0",
     "@xmldom/xmldom": "0.9.12",
     "sharp": "^0.35.5",
-    "zod": "^4.0.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@modelcontextprotocol/client": "2.0.0",
+    "@modelcontextprotocol/client": "2.5.0",
     "@types/node": "^22.0.0",
     "eslint": "^10.10.0",
     "prettier": "3.9.10",

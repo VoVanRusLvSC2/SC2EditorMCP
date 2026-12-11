@@ -13,7 +13,7 @@ review does not renew historical native runs on newer code or runtimes.
 | --- | --- | --- |
 | Compact commands, Data batches, recovery-folder matching, result dialogs and guide links | `npm ci`, then `npm run test:authoring` | Source checkout and Node.js dependencies |
 | TypeScript and module boundaries | `npm run build:release` and `npm run architecture:check` | Source checkout and Node.js dependencies |
-| Developer regressions across all modules | `npm run test:fixtures`, then `npm test` | A Git clone with the historical fixture revision. The setup command restores missing map components, UI and cutscene examples, and Editor reference catalogs to their original local paths. |
+| Developer regressions across all modules | `npm run test:fixtures`, `npm run archive:build`, `npm run casc:build`, then `npm test` | A Git clone with the historical fixture revision. The setup command restores missing map components, UI and cutscene examples, and Editor reference catalogs to their original local paths. |
 | Recovered mission and playable abilities | [Factory Raid and hero manifests](AUTHORING_MODULES.md) | Installed game, configured Recovery/MPQ and native Toolkits, and the map revision named in the test report |
 
 ## Retained results

@@ -5,6 +5,7 @@ import { withWorkspaceLock } from "./workspaceLock.js";
 import { prepareFileJournal, commitFileJournal, discardFileJournal, type FileJournal } from "./recoveryJournal.js";
 
 export interface FileSnapshot { bytes: Buffer; exists: boolean }
+/** Records which writes completed and which files were restored after a transaction failed. */
 export class FileTransactionFailure extends Error {
   readonly code="FILE_TRANSACTION_FAILED";
   readonly causeCode:string|null;
@@ -14,6 +15,7 @@ export class FileTransactionFailure extends Error {
     this.causeCode=causeCode;
   }
 }
+/** Serializes workspace commits and runs recovery under the workspace lock before starting the next write. */
 export class TransactionQueue {
   private pending: Promise<unknown> = Promise.resolve();
   constructor(private readonly root?:string,private readonly recover?:() => Promise<unknown>) {}

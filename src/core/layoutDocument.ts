@@ -101,6 +101,7 @@ function attrsToObject(attrs: XmlAttrs): XmlAttrs {
   return { ...attrs };
 }
 
+/** Parses one SC2Layout file and applies source edits to layout nodes and includes. */
 export class LayoutDocument {
   private parsed: ParsedXml;
   private preparedFrames?: {

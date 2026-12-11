@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 
 const execute = promisify(execFile);
 
+/** Checks the identity, revision and tracked files of the configured Galaxy recovery checkout before use. */
 export class RecoveryRuntime {
   private readonly configuredRoot = process.env.SC2_TRIGGER_RECOVERY_ROOT;
   readonly root = this.configuredRoot ?? "";

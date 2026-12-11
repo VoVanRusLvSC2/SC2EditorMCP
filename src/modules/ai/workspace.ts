@@ -64,6 +64,7 @@ function nativeStructureAllowed(schema: AiSchemaRegistry, spec: AiNativeNodeSpec
   for (const child of spec.children ?? []) nativeStructureAllowed(schema, child, spec.nativeType, allowUnconfirmed);
 }
 
+/** Reads AI definitions and wave graphs, then validates and applies edits against the active workspace. */
 export class AiWorkspace {
   readonly references: AiReferenceResolver;
 

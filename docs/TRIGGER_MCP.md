@@ -5,6 +5,12 @@ patch edits the selected trigger or function in place. Start with
 `live.trigger.details` for its current action indexes and fingerprint.
 [Native trigger patches](LIVE_TRIGGER_PATCH.md) · [Mission startup](EDITOR_LIVE.md#start-a-mission-from-one-gui-trigger)
 
+## Default GUI labels
+
+New GUI folders and custom functions receive built-in Editor labels. The nearest recognized folder in a path supplies the role. For example, `OBJECTIVE/EAST FACTORY` uses **Objective**, and `FUNCTIONS/RADIO` and its **Signal** action use **UI**. A generic function folder uses **Function** and its definitions use their own action, condition, event or function kind. Unrecognized folders use **General**.
+
+`trigger.organize` fills missing labels on requested paths and the custom functions assigned to them. It preserves explicit labels, native definitions and call sites. In the Editor, right-click the folder or definition and check **Label**. With MCP, inspect the definition using `trigger.label_of` and resolve its ID with `trigger.labels`.
+
 ## Complete hero selection
 
 `trigger.recipe_hero_select` plans native editable elements in

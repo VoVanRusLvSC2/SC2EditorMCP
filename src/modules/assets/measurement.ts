@@ -69,6 +69,7 @@ export interface MeasuredModel {
   attachments?: ReturnType<typeof attachmentMeasurements>;
   cacheHit: boolean;
 }
+/** Combines model metadata, geometry and attachment measurements into per-model inspection results. */
 export class ModelMeasurements {
   private readonly derived = new VerifiedArtifactCache<Record<string, never>>(256);
   private cache = new Map<string, Geometry>();

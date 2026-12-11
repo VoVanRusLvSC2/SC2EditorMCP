@@ -33,6 +33,7 @@ export function redactGameSecrets(value:any):any {
   if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,/token|secret|nonce/i.test(k)?'[redacted]':redactGameSecrets(v)]));
   return value;
 }
+/** Connects to the configured game toolkit and dispatches native game operations through its MCP client. */
 export class NativeGameBridge {
   private client?:GameClient;
   private tail:Promise<unknown>=Promise.resolve();

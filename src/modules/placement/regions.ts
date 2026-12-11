@@ -221,6 +221,7 @@ function hasRegionReference(sources: string[], id: number, name: string | undefi
   });
 }
 
+/** Inspects and edits named map regions and checks references before changing their definitions. */
 export class RegionWorkspace {
   constructor(private readonly workspace: Workspace) {}
 

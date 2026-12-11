@@ -31,6 +31,7 @@ export interface MemoryDesktop extends DocumentIdentityReader {
   ): Promise<unknown>;
 }
 
+/** Carries the operation, field and last native state when a live Editor request times out. */
 export class NativeMemoryTimeout extends Error {
   constructor(readonly operation: number, readonly field: string, readonly nativeState: number) {
     super("LIVE_MEMORY_NATIVE_TIMEOUT");

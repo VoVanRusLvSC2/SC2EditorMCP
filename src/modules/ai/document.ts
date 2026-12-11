@@ -32,6 +32,7 @@ function serializeNode(spec: AiNativeNodeSpec, indent: string, newline: string):
   return `${indent}<${spec.nativeType}${attrs}${valueAttr}>${newline}${children}${newline}${indent}</${spec.nativeType}>`;
 }
 
+/** Reads and edits nodes in one custom AI XML component while retaining source positions for subsequent edits. */
 export class AiDocument {
   private irCache = new Map<
     boolean,

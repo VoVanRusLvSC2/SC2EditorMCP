@@ -37,6 +37,7 @@ interface Options {
 }
 type State='passed'|'failed'|'unsupported'|'inconclusive';
 export interface ActionCheckReport {id:string;status:State;actionSubmitted:boolean|'unknown';reason?:string;queries:Array<{id:string;phase:'before'|'after';status:State;reason?:string}>;observation?:ActionEventsReport&{report?:string};scope:string}
+/** Marks invalid action-check input so the runner can report it separately from a game observation. */
 class InputError extends Error {}
 /** New local $from scope. Legacy upstream $ref scenarios are never split,
  * reinterpreted or routed through this executor. */

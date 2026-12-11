@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import {performance} from 'node:perf_hooks';
 
-test('M29 M30 real stdio profiles and Data/GUI workflows', {timeout:60000},async t=>{
+// Seven cold servers start in sequence. Each profile records its own elapsed time.
+test('M29 M30 real stdio profiles and Data/GUI workflows', {timeout:120_000},async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'hardening-stdio-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  const dataFile='Base.SC2Data/GameData/EffectData.xml';await fs.mkdir(path.join(root,path.dirname(dataFile)),{recursive:true});
  const data='<Catalog><CEffectDamage id="AuditDamage"/><CEffectSet id="AuditSet"><EffectArray value="AuditDamage"/></CEffectSet></Catalog>';

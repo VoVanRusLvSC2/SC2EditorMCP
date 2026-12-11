@@ -38,6 +38,7 @@ function serializeSpec(spec: NativeNodeSpec, indent: string, newline: string): s
   return `${indent}<${spec.nativeType}${attrs}>${newline}${children}${newline}${indent}</${spec.nativeType}>`;
 }
 
+/** Parses a cutscene component and tracks XML nodes and diagnostics as scene elements change. */
 export class CutsceneDocument {
   private parsed = scanXml("");
 

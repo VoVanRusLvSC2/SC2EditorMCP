@@ -12,6 +12,8 @@ The [bundled Aegis Foundry](../maps/aegis-foundry/README.md) provides the placed
 | Factory | 5 | 2 | First target |
 | Factory | 6 | 2 | Second target |
 
+For the complete Windows commands, start with [Build your first mission](../README.md#build-your-first-mission-on-windows).
+
 1. Set the workspace to the repository root, or copy the map and source to a workspace retaining their relative paths. Configure the MPQ helper and set `SC2_TRIGGER_RECOVERY_ROOT` to the prepared Recovery checkout. Call `recovery.status` and record the revision.
 2. Pass the contents of [factory-raid.json](../examples/authoring/factory-raid.json) as the arguments to `recovery.build`. Each trigger, variable and shared function has a named destination. The source binds to placed objects with `UnitFromId`.
 3. Open the returned `candidate`. Check the opening under MAIN, both factory conditions and the loss condition under OBJECTIVE, and the shared Signal function under FUNCTIONS. Its calls should have an editable message argument.

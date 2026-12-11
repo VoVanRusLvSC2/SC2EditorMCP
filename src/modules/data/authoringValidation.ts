@@ -169,6 +169,7 @@ export function validateDataAuthoring(file:string,before:DataDocument,after:Data
   return {parse:'PASS',completeness:incomplete?'INCOMPLETE':'COMPLETE',executionPolicy:'STRICT',status:accepted?(incomplete?'INCOMPLETE':'VERIFIED_STATIC'):incomplete&&diagnostics.every(d=>d.code==='DATA_AUTHOR_REFERENCE_SCOPE_INCOMPLETE')?'INCOMPLETE':'REJECTED',accepted,staticValidation:accepted?'PASS':incomplete?'INCOMPLETE':'FAIL',editor:'NOT_RUN',runtime:'NOT_RUN',diagnostics,scope:'XSD declarations and typed references in the active loaded catalog; Editor and runtime not executed'};
 }
 
+/** Carries a structured validation failure from a high-level Data authoring operation. */
 export class DataAuthoringError extends Error {
   readonly code='DATA_AUTHORING_REJECTED';
   constructor(readonly verdict:DataAuthoringVerdict){super(`DATA_AUTHORING_${verdict.status}: ${verdict.diagnostics.slice(0,5).map(d=>`${d.code} ${d.path}: ${d.message}`).join('; ')}`);}

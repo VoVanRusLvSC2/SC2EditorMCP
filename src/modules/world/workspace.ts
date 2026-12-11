@@ -136,6 +136,7 @@ const summarizeCoverage = (coverage: DecorCoverage) => ({
     ...(trainingSources.length ? { trainingSources } : {}),
   })),
 });
+/** Builds campaign and mission plans from map surveys and exposes their build and verification steps. */
 export class WorldWorkspace {
   constructor(
     private workspace: Workspace,

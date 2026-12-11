@@ -14,6 +14,7 @@ import type { DataObject, DataReference } from "./types.js";
 import type { CatalogRecord } from "./catalogTypes.js";
 import type { CatalogObjectIndex } from "./catalogIndex.js";
 import { normalizeCatalogPath as normalize, CATALOG_SKIP as SKIP } from "./catalogSupport.js";
+/** Indexes references between catalog records and reports unresolved or inconsistent actor links. */
 export class DataReferenceGraph {
   private consumerCache?: {
     draftFiles: string;

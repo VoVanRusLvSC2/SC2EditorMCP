@@ -3,7 +3,7 @@ import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 import { authoringGuide, helpFor, helpSections } from "../app/authoringGuide.js";
 
-test("the complete guide stays compatible and every task can request bounded help", () => {
+test("the complete guide stays compatible and every task can request bounded help", async () => {
   assert.equal(helpFor(), authoringGuide);
   assert.equal(helpFor("all"), authoringGuide);
   for (const section of helpSections) {
@@ -13,6 +13,12 @@ test("the complete guide stays compatible and every task can request bounded hel
       assert.ok(JSON.stringify(body).length < JSON.stringify(authoringGuide).length);
   }
   assert.match(JSON.stringify(helpFor("mission")), /factory-raid\.json/);
+  const galaxy = helpFor("galaxy");
+  assert.ok("example" in galaxy && "source" in galaxy);
+  const request = JSON.parse(await readFile(new URL("../../" + galaxy.example, import.meta.url), "utf8"));
+  assert.equal(request.galaxy, galaxy.source);
+  assert.ok(request.folders.length > 0);
+  await access(new URL("../../" + request.map, import.meta.url));
 });
 
 test("the startup and module guides link to files supplied by the checkout", async () => {

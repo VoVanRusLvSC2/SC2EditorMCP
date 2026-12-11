@@ -26,9 +26,9 @@ Run `npm run native:setup` on Windows. This downloads the pinned
 `v1.1.0-rc.1` package (native protocol 16), checks its published SHA-256 and preserves all notices in
 the ignored `.native-toolkit-runtime/` directory. The executable hash is recorded
 and checked before use. Setup does not launch the Editor. Windows `tar.exe` is
-used for extraction. An explicit `SC2_NATIVE_MCP_PATH` can select another local
-1.1.0-rc.1 MCP executable; that override is version-checked, but has no package pin.
-Older frontends are rejected instead of mixing incompatible native protocols.
+used for extraction. The pinned release targets Editor build 5.0.17.98310.
+An explicit `SC2_NATIVE_MCP_PATH` selects a local executable. The bridge checks
+its version and protocol. The package checksum pin applies only to managed installs.
 
 `SC2_NATIVE_TOOLKIT_HOME` selects an absolute external directory for the complete
 pinned package, including its receipt and archive. Setup and runtime discovery use
@@ -55,8 +55,26 @@ Updates are explicit: edit the release pin after compatibility review, run
 `npm run native:setup`, then restart the MCP connection. Starting an authoring
 session does not download or automatically upgrade executable dependencies.
 
+### Editor build 98745
+
+For StarCraft II Editor 5.0.17.98745, use a complete local Toolkit
+`1.2.0-rc.1` installation with the portable profile for that build. Check the
+version and supported profiles in its `BUILD.json`. Set both variables in the
+environment that launches the MCP server and restart the connection.
+
+```powershell
+$env:SC2_NATIVE_MCP_PATH = 'E:\Tools\SC2EditorToolkit\SC2NativeMCP.exe'
+$env:SC2_NATIVE_TOOLKIT_VERSION = '1.2.0-rc.1'
+```
+
+Replace the example path with the installed executable. Keep the matching
+`SC2StartupBootstrap.dll` and `SC2NativeBridge.dll` with that release.
+The visible Editor uses a separate [live adapter](EDITOR_LIVE.md).
+
+## Native data audit
+
 Version 0.14 introduced `sc2_audit_data` / queued `audit_data`. Version 1.0
-retains that operation and extends the guarded allowlist to31 operations. `editor.data.audit` submits a full effective Data
+retains that operation and extends the guarded allowlist to 31 operations. `editor.data.audit` submits a full effective Data
 traversal on a private saved archive with an explicit native deadline. Poll its
 outer `editor.job`, then observe the returned native job through
 `editor.call(method="sc2_job_status", arguments={job_id: ...})` or wait/cancel.

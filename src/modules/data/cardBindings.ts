@@ -68,6 +68,7 @@ export function reviewCardBinding(objects:readonly DataObject[],unit:string,prop
  const blocked=conflicts.filter(c=>c.code==='CARD_SLOT_OCCUPIED'||c.code==='CARD_CONFLICT_REASON_EMPTY'||!exception);
  return {unit,lineage:state.lineage,layoutResolved:state.layoutResolved,...state.declaredSpeed?{declaredSpeed:state.declaredSpeed}:{},accepted:state.layoutResolved&&blocked.length===0,bindings:state.bindings,conflicts,warnings,unresolved:state.issues,...exception?{exception:{reason:exception,scope:'Explicit intent only; conditional visibility/hotkey behavior still requires native verification'}}:{},nativePresentation:'not_checked' as const};
 }
+/** Reports invalid command-card bindings during ability and button authoring. */
 export class DataCardBindingError extends Error {
  readonly code='DATA_CARD_BINDING_REJECTED';
  constructor(readonly review:ReturnType<typeof reviewCardBinding>){super('DATA_CARD_BINDING_REJECTED: '+[...review.unresolved,...review.conflicts].map(c=>c.code).join(', '));}

@@ -64,6 +64,7 @@ interface Readback {
   vitalsUnavailableAfterDeath?: boolean;
   deathEvent?: Record<string, unknown>;
 }
+/** Signals that the observed game state did not establish the requested combat outcome. */
 class CombatUnconfirmed extends Error {}
 const total = (unit: Readback) => unit.life + unit.shields;
 

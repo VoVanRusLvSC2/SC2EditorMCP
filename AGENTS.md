@@ -12,6 +12,15 @@ workspaces on the configured volume. See [project tests](docs/PROJECT_TESTS.md).
 
 ## Working defaults
 
+- For ordinary GUI review, open the candidate in the visible Editor and press F6.
+  For MCP readback use the matching Triggers window with the editor-live profile
+  and its sc2-mcp-live-data.dll adapter. SC2AIButton.dll provides the optional chat panel.
+  For private save/reopen and compile checks, use the hidden Toolkit worker
+  with SC2StartupBootstrap.dll and SC2NativeBridge.dll. See the [mode table](README.md#which-editor-mode-do-i-need).
+- Assign native labels to new GUI folders and custom functions by role. Preserve
+  explicit labels and check the definition and its calls after recovery.
+  See [default GUI labels](docs/TRIGGER_MCP.md#default-gui-labels).
+
 - Visible-editor authoring defaults to the current open document.
   The target is complete current-document authoring across all map components;
   unsupported components are outstanding implementation work, not an accepted

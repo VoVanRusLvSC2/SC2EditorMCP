@@ -29,6 +29,7 @@ function descriptorName(file: string): string {
   return path.basename(file).replace(/\.(?:SC2Layout|StormLayout)$/i, "");
 }
 
+/** Resolves layout includes, frame templates, hookups and style references across workspace files. */
 export class CrossFileResolver {
   readonly layouts = new Map<string, LayoutIndexEntry>();
   readonly styles = new Set<string>();

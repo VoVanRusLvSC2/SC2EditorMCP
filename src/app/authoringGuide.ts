@@ -183,17 +183,19 @@ const taskHelp = {
     input: "A saved map and its placed unit, point and camera IDs",
     steps: [
       "Define each stage, its activation event, win and loss conditions.",
-      "Bind the script to the placed IDs. Keep repeated actions in named functions.",
+      "Bind the script to placed IDs. Put shared functions in role-specific folders such as FUNCTIONS/RADIO so recovery can assign native labels.",
       "Use recovery.build for authored Galaxy or trigger.author for a typed GUI request.",
     ],
     example: "examples/authoring/factory-raid.json",
   },
   galaxy: {
     first: "recovery.status",
-    build: "Pass map, galaxy and folders to recovery.build. Use its returned candidate and report.",
+    setup: "If recovery.status is unavailable, follow README.md#build-your-first-mission-on-windows.",
+    build: "Load example as JSON arguments for recovery.build and pass expectedRevision from recovery.status. Paths are relative to the workspace root.",
     check:
-      "Inspect typedComplete and comparison.strictExact on the selected recovery variant. Compile the candidate in the native Editor.",
-    example: "examples/authoring/factory-raid.galaxy",
+      "Read strictExact, typedComplete and folders.issues in the build receipt. If a candidate exists, open that path in the Editor and choose Module > Triggers. Keep review status until the requested native checks are complete.",
+    example: "examples/authoring/factory-raid.json",
+    source: "examples/authoring/factory-raid.galaxy",
   },
   heroes: {
     tool: "modkit.author",

@@ -12,6 +12,7 @@ export interface DocumentBuild {
 export function buildTuple(version: string): DocumentBuild { const m = version.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/); if (!m)
     throw new Error("DOCUMENT_BUILD_VERSION_UNSUPPORTED"); const [major, minor, patch, build] = m.slice(1).map(Number); if ([major, minor, patch].some(v => v > 255) || build > 0xffffffff)
     throw new Error("DOCUMENT_BUILD_RANGE"); return { major, minor, patch, build }; }
+/** Encodes little-endian numeric fields and length-prefixed or terminated strings for document metadata. */
 export class Writer {
     private parts: Buffer[] = [];
     u8(v: number) { const b = Buffer.alloc(1); b.writeUInt8(v); this.parts.push(b); return this; }
@@ -25,6 +26,7 @@ export class Writer {
         throw new Error("DOCUMENT_BINARY_STRING_INVALID"); const n = Buffer.alloc(2); n.writeUInt16LE(b.length); return this.raw(n).raw(b); }
     done() { return Buffer.concat(this.parts); }
 }
+/** Decodes document metadata fields in order and checks input bounds before consuming bytes. */
 export class Reader {
     offset = 0;
     constructor(readonly bytes: Buffer) { }

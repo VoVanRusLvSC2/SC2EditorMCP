@@ -1,3 +1,4 @@
+import { defaultLabel, labelOrganizedItems } from "./defaultLabels.js";
 import {createHash} from 'node:crypto';
 import * as z from 'zod/v4';
 import { decodeXmlValue } from "../../core/xmlScanner.js";
@@ -17,17 +18,18 @@ export function ensureTriggerFolder(source:string,library:string,path:string,nex
  let xml=source,parentId:string|undefined;const created:Array<{id:string;name:string}>=[];
  const append=(node:XmlNode,text:string)=>{xml=node.selfClosing?xml.slice(0,node.start)+xml.slice(node.start,node.startTagEnd).replace(/\/\s*>$/,'>')+text+`</${node.tag}>`+xml.slice(node.end):xml.slice(0,node.endTagStart)+text+xml.slice(node.endTagStart);};
  const scope=()=>{const p=scanXml(xml),matches=p.nodes.filter(n=>library?n.tag==='Library'&&n.attrs.Id===library:n.tag==='TriggerData'&&n.parentId===null);if(matches.length!==1)throw new Error('GUI_FOLDER_SCOPE_NOT_UNIQUE');return {p,container:matches[0]};};
- for(const name of path.split('/')){
+ const parts = path.split('/');
+ for(const [index, name] of parts.entries()){
   let {p,container}=scope(),parent=parentId?p.nodes.find(n=>n.tag==='Element'&&n.attrs.Type==='Category'&&n.attrs.Id===parentId&&n.parentId===container.id):p.nodes.find(n=>n.tag==='Root'&&n.parentId===container.id);
   if(!parent){append(container,'<Root/>');({p,container}=scope());parent=p.nodes.find(n=>n.tag==='Root'&&n.parentId===container.id)!;}
   const candidates=parent.childIds.map(i=>p.nodes[i]).filter(n=>n.tag==='Item'&&n.attrs.Type==='Category'&&(n.attrs.Library??library)===library).flatMap(ref=>p.nodes.filter(n=>n.tag==='Element'&&n.attrs.Type==='Category'&&n.attrs.Id===ref.attrs.Id&&n.parentId===container.id)).filter(n=>names.get('Category/Name/'+(library?'lib_'+library+'_':'')+n.attrs.Id)===name||n.childIds.map(i=>p.nodes[i]).some(c=>c.tag==='Identifier'&&decodeXmlValue(xml.slice(c.startTagEnd,c.endTagStart))===name));
   if(candidates.length>1)throw new Error('GUI_FOLDER_DUPLICATE: '+name);if(candidates.length){parentId=candidates[0].attrs.Id;continue;}
-  const id=nextId();append(parent,`<Item Type="Category"${library?` Library="${enc(library)}"`:''} Id="${id}"/>`);append(scope().container,`<Element Type="Category" Id="${id}"><Identifier>${enc(name)}</Identifier></Element>`);created.push({id,name});parentId=id;
+  const id=nextId();append(parent,`<Item Type="Category"${library?` Library="${enc(library)}"`:''} Id="${id}"/>`);append(scope().container,`<Element Type="Category" Id="${id}"><Identifier>${enc(name)}</Identifier>${defaultLabel(parts.slice(0, index + 1).join('/'))}</Element>`);created.push({id,name});parentId=id;
  }
  return {xml,id:parentId!,created};
 }
 
-/** Edit only category definitions and Item references; executable elements stay byte-identical. */
+/** Organize GUI items and label the requested folders and user functions without rewriting calls. */
 export function organizeTriggerXml(source:string,input:OrganizationArgs,names:ReadonlyMap<string,string>=new Map()){
  const args=organizationSchema.parse(input),created:Array<{id:string;name:string;path:string}>=[],moved:Array<{type:string;id:string;folder:string}>=[];
  let xml=source||'<TriggerData><Root/></TriggerData>';
@@ -65,5 +67,19 @@ export function organizeTriggerXml(source:string,input:OrganizationArgs,names:Re
   const referenced=t.p.nodes.some(r=>r.tag!=='Element'&&r.tag!=='Item'&&r.attrs.Type===n.attrs.Type&&r.attrs.Id===n.attrs.Id&&(r.attrs.Library??args.library)===args.library);
   if(!referenced)issues.push('UNASSIGNED: '+n.attrs.Type+':'+n.attrs.Id);
  }}
+ const targets = new Map<XmlNode, string>();
+ for (const path of requested) {
+   const parts = path.split("/");
+   for (let depth = 1; depth <= parts.length; depth++) {
+     const prefix = parts.slice(0, depth).join("/");
+     targets.set(t.paths.get(prefix)!, prefix);
+   }
+ }
+ for (const assignment of args.assignments) {
+   if (assignment.type === "FunctionDef") {
+     targets.set(t.byKey.get("FunctionDef:" + assignment.id)!, assignment.folder);
+   }
+ }
+ xml = labelOrganizedItems(xml, t.p, targets);
  return {xml,created,moved,folders:[...t.paths].map(([path,n])=>({path,id:n.attrs.Id})),issues,changed:xml!==source};
 }

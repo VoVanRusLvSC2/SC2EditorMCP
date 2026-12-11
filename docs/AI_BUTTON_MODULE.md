@@ -39,6 +39,14 @@ it. Save is an independent editor action. Drag the embedded pane's left edge to
 set the width for the active module. The preferred width is stored locally
 and clamped to the available editor space.
 
+## Inspect a mission trigger
+
+Open the [Factory Raid example](../README.md#build-your-first-mission-on-windows) and choose **Module > Triggers**. Select **MAIN > BRIEFING > Briefing**. In the AI panel, use **+ > Add editor selection** to attach the current trigger path to your draft.
+
+> Inspect the selected trigger. List its event, its actions in order, and the message passed to Signal. Show the folder and parameter of the shared function.
+
+For a new selection, attach its path again. If the Live header cannot identify the map, open **AI Settings > Diagnostics** before asking for edits.
+
 ## Requirements and use
 
 - Windows x64 and Editor **5.0.17.98310** or **5.0.17.98745** with a visible window.

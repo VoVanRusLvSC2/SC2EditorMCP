@@ -113,6 +113,7 @@ function mergeSchema(base: CutsceneSchemaData, extra: CutsceneSchemaData): Cutsc
   };
 }
 
+/** Describes supported scene nodes and track properties using schema and observed Editor data. */
 export class CutsceneSchemaRegistry {
   readonly data: CutsceneSchemaData;
   private readonly nodes: Map<string, CutsceneSchemaNode>;

@@ -7,9 +7,22 @@ import {spawn} from 'node:child_process';
 import {gunzipSync} from 'node:zlib';
 
 test('workflow MCP discovers and executes organization/catalog through compact author commands',{timeout:30000},async t=>{
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-author-protocol-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));await fs.cp('src/tests/fixtures/browse-placement-map',root,{recursive:true});
+ const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sc2-author-protocol-'));
+ let closeServer: (() => Promise<void>) | undefined;
+ t.after(async () => {
+   // The server flushes telemetry into the fixture when its stdio input closes.
+   await closeServer?.();
+   await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
+ });
+ await fs.cp('src/tests/fixtures/browse-placement-map', root, { recursive: true });
  const child=spawn(process.execPath,['dist/index.js'],{env:{...process.env,SC2_UI_ROOT:root,SC2_MCP_PROFILE:'workflow',SC2_ASSET_ROOTS:'',SC2_BROWSE_INSTALLED_ROOTS:''},stdio:['pipe','pipe','pipe']});
- t.after(()=>{child.stdin.end();child.kill();});let id=0,buffer='',stderr='';
+ const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
+ closeServer = async () => {
+   child.stdin.end();
+   const timer = setTimeout(() => child.kill(), 3000);
+   try { await closed; } finally { clearTimeout(timer); }
+ };
+ let id=0,buffer='',stderr='';
  const pending=new Map<number,{resolve:(r:any)=>void;reject:(e:Error)=>void}>();child.stderr.on('data',d=>stderr+=d);
  child.on('exit',()=>{for(const p of pending.values())p.reject(new Error(stderr));pending.clear();});
  child.stdout.on('data',d=>{buffer+=d;let end;while((end=buffer.indexOf('\n'))>=0){const message=JSON.parse(buffer.slice(0,end));buffer=buffer.slice(end+1);const p=pending.get(message.id);if(p){pending.delete(message.id);if(message.error)p.reject(new Error(JSON.stringify(message.error)));else p.resolve(message.result);}}});

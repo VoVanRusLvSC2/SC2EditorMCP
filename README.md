@@ -2,7 +2,52 @@
 
 Build and edit StarCraft II maps and mods through an MCP client. You can turn a Galaxy mission into editable trigger folders, create heroes with native abilities, or edit a map already open in the Galaxy Editor. The server runs locally.
 
-## Quick start
+## Build your first mission on Windows
+
+Factory Raid is a small playable mission. You protect a barracks and destroy two factories. The example builds a new map from the included Galaxy script and opens it in the StarCraft II Editor.
+
+**Install once.** You need StarCraft II with its Editor, Git, Node.js **24.x**, Python 3.10+ on PATH as `python`, and Visual Studio C++ Build Tools with CMake 3.25+. Use Developer PowerShell for Visual Studio. Start in the SC2EditorMCP checkout.
+
+```powershell
+npm ci
+npm run build
+npm run archive:build
+git clone --branch v3.2.5 --depth 1 https://github.com/VoVanRusLvSC2/SC2-Galaxy-Trigger-Recovery.git work/trigger-recovery
+npm --prefix work/trigger-recovery run setup:public
+```
+
+The archive build also checks Visual Studio for CMake. To select a specific installation, set `SC2_MCP_CMAKE` to the full path of the Visual Studio CMake executable and rerun `npm run archive:build`.
+
+**Build and open.** Run the following in the same checkout. For a custom game installation, set `SC2_CASC_ROOT` to the folder containing `StarCraft II Editor_x64.exe`.
+
+```powershell
+$env:SC2_TRIGGER_RECOVERY_ROOT = (Resolve-Path work/trigger-recovery).Path
+if (!$env:SC2_CASC_ROOT) { $env:SC2_CASC_ROOT = Join-Path ${env:ProgramFiles(x86)} 'StarCraft II' }
+$mission = node scripts/build-factory-raid.mjs | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$mission.candidate) { throw 'Mission build failed. Read the error above.' }
+$mission | Select-Object candidate, status, strictExact, typedComplete, folders
+& (Join-Path $env:SC2_CASC_ROOT 'StarCraft II Editor_x64.exe') $mission.candidate
+```
+
+**Find the triggers.** In the Editor, choose **Module > Triggers** (F6). Expand **MAIN > BRIEFING** and select **Briefing**. Its Actions list should include a **UI - Signal** call with the opening message. Look under **OBJECTIVE** for the two factories and the barracks, and under **FUNCTIONS > RADIO** for **Signal** and its message parameter.
+
+With the optional **AI Assistant** panel, select **Briefing**, choose **+ > Add editor selection**, and ask it to list the event, actions and message passed to **Signal**. [Using the panel](docs/AI_BUTTON_MODULE.md#inspect-a-mission-trigger)
+
+The expected receipt has `strictExact=true`, `typedComplete=true`, six moved elements and an empty `folders.issues` list. A `review` receipt with a candidate means a map is available for inspection. Open `$mission.report` for the detailed comparison. Compiling in the Editor and playing each ending are separate checks.
+
+## Which Editor mode do I need?
+
+| Task | Mode and components |
+| --- | --- |
+| Open a map and press F6 yourself | The standard StarCraft II Editor opens the generated GUI directly. |
+| Inspect or edit the open document with MCP | Use `editor-live`. Build the window bridge with `npm run live:build` and the visible Editor adapter with `npm run live:memory:build`. The trigger tree and detail tools use `sc2-mcp-live-data.dll`. The optional chat panel uses `SC2AIButton.dll`. |
+| Compile or test save/reopen on a private copy | Run `npm run native:setup`. The pinned Toolkit manages a hidden Editor with `SC2StartupBootstrap.dll` and `SC2NativeBridge.dll`. Use `editor.check` and poll `editor.job`. |
+
+**Check the Editor build before starting a hidden worker.** The pinned Toolkit targets build 98310. For build 98745, use the [local Toolkit 1.2 configuration](docs/NATIVE_EDITOR.md#editor-build-98745). Opening the map manually with F6 requires no Toolkit.
+
+For a GUI review, use `live.windows` to match the **Triggers** window to the candidate path, then read `live.trigger.tree` and `live.trigger.details`. [Visible Editor](docs/EDITOR_LIVE.md) · [Hidden checks](docs/NATIVE_EDITOR.md) · [AI Assistant](docs/AI_BUTTON_MODULE.md)
+
+## Connect an MCP client
 
 Install Node.js 20 or later. From a source checkout run:
 
@@ -45,7 +90,7 @@ For another task, use the [module index](docs/AUTHORING_MODULES.md#module-index)
 | [src/core](src/core) | Workspace, drafts, saved revisions and grouped writes |
 | [src/tests](src/tests) | Regression tests for server and module behavior |
 
-Run `npm run test:authoring` for command parsing, hero recipes and recovery-folder lookup. For the full developer suite, run `npm run test:fixtures` once in a clone with full history, then `npm test`. Native integration tests also need their external runtimes. Reconnect the client after rebuilding. [Test setup](docs/VERIFICATION.md#reproduce-the-authoring-checks) · [Architecture](docs/ARCHITECTURE.md) · [Repository layout](docs/REPOSITORY_STRUCTURE.md) · [Browser workbench](docs/GUI_WORKBENCH.md) · [Publication](PUBLISHING.md)
+Run `npm run test:authoring` for command parsing, hero recipes and recovery-folder lookup. For the full developer suite, run `npm run test:fixtures` once in a clone with full history, build the native helpers with `npm run archive:build` and `npm run casc:build`, then run `npm test`. The CASC build downloads the pinned CascLib source. Integrations that use an external Editor or game toolkit also need their respective runtimes. Reconnect the client after rebuilding. [Test setup](docs/VERIFICATION.md#reproduce-the-authoring-checks) · [Architecture](docs/ARCHITECTURE.md) · [Repository layout](docs/REPOSITORY_STRUCTURE.md) · [Browser workbench](docs/GUI_WORKBENCH.md) · [Publication](PUBLISHING.md)
 
 ## License and credits
 

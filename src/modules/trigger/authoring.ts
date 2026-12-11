@@ -666,6 +666,7 @@ function canonicalScalarDefaultString(value: unknown) {
   }
 }
 
+/** Turns a typed trigger authoring request into native GUI elements and their parameter references. */
 class Renderer {
   readonly elements: string[] = [];
   private nodes = 0;

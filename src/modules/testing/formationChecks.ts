@@ -17,6 +17,7 @@ interface Hooks {
  delay?:(ms:number)=>Promise<void>;
 }
 interface Member {index:number;unit?:string;from:Point;to:Point;initial?:Record<string,any>;last?:Record<string,any>;arrived:boolean;maxDeviation:number}
+/** Carries the reason a formation check could not establish the requested observation. */
 class FormationObservationError extends Error {}
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
 const validPoint=(p:any):p is Point=>typeof p?.x==='number'&&Number.isFinite(p.x)&&typeof p?.y==='number'&&Number.isFinite(p.y);
