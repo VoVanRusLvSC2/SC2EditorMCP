@@ -1,4 +1,4 @@
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainOperation } from "../terrain/types.js";
 import { poolWaterAreas } from "./campaignPools.js";

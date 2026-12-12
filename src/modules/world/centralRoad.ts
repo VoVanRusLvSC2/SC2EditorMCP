@@ -1,4 +1,4 @@
-import { segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainOperation } from "../terrain/types.js";
 
 type Road = { points: Point2[]; width: number; central?: boolean; kind?: string };

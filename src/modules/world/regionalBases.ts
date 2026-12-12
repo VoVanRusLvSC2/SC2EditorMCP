@@ -1,4 +1,4 @@
-import { segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 
 export const zergBaseProfiles = {

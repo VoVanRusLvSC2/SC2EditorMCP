@@ -5,7 +5,7 @@ import type {TerrainState} from './operations.js';
 import type {TerrainOperation} from './types.js';
 import {CARDINAL_RAMP_VERTICES,CARDINAL_RAMP_CELLS,RAMP_INSERTION_RADIUS,rampFrameOverlaps} from './rampProfile.js';
 import {MAX_NATIVE_CLIFF_LEVEL,nativeCliffSyncLevels,nativeCliffFineLevels,nativeCliffFineSyncLevels} from './cliffProfile.js';
-import {areaBounds, gridAreaRows} from './geometry.js';
+import {areaBounds, gridAreaRows} from '../../core/geometry.js';
 
 export interface NativeGeometryReport {walls:number;ramps:number;changedVertices:number;changedCells:number;profile:string;engineValidated:false}
 export interface NativeGeometryCoverage {vertices:ReadonlySet<number>;cells:ReadonlySet<number>}

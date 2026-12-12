@@ -8,7 +8,7 @@ import { renderTacticalSurvey, parseTacticalSurvey, surveyMaterialIds, type Surv
 import { renderTriggerScheme, triggerSchemeInput, plannedTriggerSchemeInput } from "./triggerSchemeWorkspace.js";
 import { missionFieldChecklist } from "./missionFieldChecklist.js";
 import { architectureMaterialLegend } from "./architectureSurface.js";
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance } from "../../core/geometry.js";
 import { measureBaseScale } from "./baseScale.js";
 import { surveyWorldArchive } from "./archiveSurvey.js";
 import { objectCategory } from "./architectureGrid.js";

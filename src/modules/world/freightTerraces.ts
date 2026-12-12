@@ -1,5 +1,5 @@
 import type { Point2 } from "../terrain/types.js";
-import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, valueNoise } from "../../core/geometry.js";
 import { editNativeGeometry } from "../terrain/nativeGeometry.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
 import { insidePlayableBounds, routeEdgeDistance } from "./plan.js";

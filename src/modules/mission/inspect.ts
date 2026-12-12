@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 import { inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { decodeUtf8 } from "../../core/fileTransactions.js";
 import { decodeXmlValue, scanXml } from "../../core/xmlScanner.js";
-import { readDocumentInfo } from "../document/codecs/metadata.js";
+import { readDocumentInfo } from "../../core/documentMetadata.js";
 import { PlacementDocument } from "../placement/document.js";
 import { inspectRegionXml } from "../placement/regions.js";
 import { archiveSchema, projectIdSchema, sha256Schema } from "./spec.js";

@@ -1,7 +1,7 @@
 import { materialStudies } from "./materialStudies.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
 import { routeEdgeDistance } from "./worldGeometry.js";
-import { areaDistance, gridAreaRows } from "../terrain/geometry.js";
+import { areaDistance, gridAreaRows } from "../../core/geometry.js";
 type Point = { x: number; y: number };
 type Mark = NonNullable<WorldSpec["siteContours"]>[number];
 

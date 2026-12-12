@@ -7,7 +7,7 @@ import { planIntentFacility } from "./intentFacility.js";
 import { structureLayout } from "./structures.js";
 import { readWorldStyles } from "./missionLandscape.js";
 import { planWorld, resolveWorldSpec, routeEdgeDistance, seedFor, worldId, worldSize, worldSpec } from "./plan.js";
-import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, valueNoise } from "../../core/geometry.js";
 import { roomPassport } from "./workstations.js";
 import { resolveSharedPalette, selectSharedPalette, worldTerrainSets } from "./palettes.js";
 import { campaignPoolShape, poolDepth, poolOverlaps, poolShape, type CampaignPool } from "./campaignPools.js";

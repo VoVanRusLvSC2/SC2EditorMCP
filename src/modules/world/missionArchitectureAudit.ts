@@ -1,4 +1,4 @@
-import { areaBounds, areaDistance, polylineDistance } from "../terrain/geometry.js";
+import { areaBounds, areaDistance, polylineDistance } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import { readCellAttribute } from "../terrain/surface/format/formats/cell-attribute.js";
 import { pathingFiles } from "../terrain/paintedCellMasks.js";

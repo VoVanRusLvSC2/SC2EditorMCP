@@ -1,4 +1,4 @@
-import {areaBounds, areaWeight} from "./geometry.js";
+import {areaBounds, areaWeight} from "../../core/geometry.js";
 import type {TerrainState} from "./operations.js";
 import {readCellAttribute, writeCellAttribute} from "./surface/format/formats/cell-attribute.js";
 import {readSyncCliffLevel} from "./surface/format/formats/sync-cliff-level.js";

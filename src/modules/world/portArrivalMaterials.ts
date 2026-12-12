@@ -1,4 +1,4 @@
-import { areaBounds, areaDistance, polylineDistance } from "../terrain/geometry.js";
+import { areaBounds, areaDistance, polylineDistance } from "../../core/geometry.js";
 import { applyOperations, type TerrainState } from "../terrain/operations.js";
 import type { TerrainOperation } from "../terrain/types.js";
 import type { PortUnit } from "./portGarrisons.js";

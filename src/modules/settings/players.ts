@@ -1,4 +1,4 @@
-import { MapInfoDocument } from "../map/mapInfo.js";
+import { MapInfoDocument } from "../../core/mapInfo.js";
 import type { SettingsOperation } from "./schemas.js";
 const controls = ["None", "User", "Computer", "Neutral", "Hostile"] as const;
 const flags = { disableReplay: 1, waitForKey: 2, disableTriggerPreload: 4, horizontalFov: 16, hideErrorsTest: 32, disableObservers: 64, staggerEvents: 512, showErrorsOnline: 4096, showCountdown: 8192, allUnitsUseBaseHeight: 16384, disableViewEveryone: 32768, disableTakeCommand: 65536, disableRecoverGame: 131072 };

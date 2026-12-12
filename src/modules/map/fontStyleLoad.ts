@@ -1,6 +1,6 @@
 import { registerComponent } from "../../core/registerComponent.js";
 import { scanXml } from "../../core/xmlScanner.js";
-import { readVersion, versionMarker } from "../document/codecs/metadata.js";
+import { readVersion, versionMarker } from "../../core/documentMetadata.js";
 
 const runtimePath = "UI/FontStyles.SC2Style";
 export const fontStyleFile = "Base.SC2Data/" + runtimePath;

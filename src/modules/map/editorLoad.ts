@@ -1,6 +1,6 @@
 import {scanXml} from '../../core/xmlScanner.js';
 import {PlacementDocument,componentListWithObjects} from '../placement/document.js';
-import {readVersion,versionMarker} from '../document/codecs/metadata.js';
+import {readVersion,versionMarker} from '../../core/documentMetadata.js';
 import {fontStyleFile,fontVersionFile,prepareFontStyleLoad} from './fontStyleLoad.js';
 
 export const editorLoadFiles=['Objects','Preload.xml','Objects.version','MapInfo.version','t3Terrain.version','DocumentInfo.version','t3Terrain.xml','ComponentList.SC2Components',fontStyleFile,fontVersionFile];

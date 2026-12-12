@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance } from "../../core/geometry.js";
 import type { TerrainArea, TerrainOperation } from "../terrain/types.js";
 import type { PortFloor, PortProp } from "./portLandscape.js";
 import { insidePlayableBounds, routeEdgeDistance } from "./worldGeometry.js";

@@ -1,4 +1,4 @@
-import { areaDistance, cliffRowsFromCells, polylineDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, cliffRowsFromCells, polylineDistance, segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { CampaignPool } from "./campaignPools.js";
 import type { WorldLayout } from "./plan.js";

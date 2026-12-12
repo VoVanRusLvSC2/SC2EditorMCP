@@ -1,4 +1,4 @@
-import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { farmClearance, type FarmPlot } from "./agriaPlanting.js";
 import { routeEdgeDistance, seedFor, smoothstep } from "./worldGeometry.js";

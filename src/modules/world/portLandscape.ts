@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { areaDistance, cliffRowsFromCells, connectedCliffCells, gridAreaRows, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, cliffRowsFromCells, connectedCliffCells, gridAreaRows, valueNoise } from "../../core/geometry.js";
 import { editNativeGeometry } from "../terrain/nativeGeometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";

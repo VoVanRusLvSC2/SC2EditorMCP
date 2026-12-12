@@ -1,8 +1,8 @@
 import * as z from "zod/v4";
-import { readDocumentInfo } from "../document/codecs/metadata.js";
+import { readDocumentInfo } from "../../core/documentMetadata.js";
 import { MapInfoDocument } from "../map/mapInfo.js";
 import { PlacementDocument } from "../placement/document.js";
-import { corridorWithinArea, polylineDistance } from "../terrain/geometry.js";
+import { corridorWithinArea, polylineDistance } from "../../core/geometry.js";
 import { landscapeUnitSchema, landscapeZoneSchema } from "../terrain/landscapeOwnership.js";
 import { nativeTopologyIntentSchema } from "../terrain/schemas.js";
 import type { Point2 } from "../terrain/types.js";

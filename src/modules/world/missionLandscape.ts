@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import { projectPath } from "../../app/paths.js";
 import type { TerrainSet } from "../document/codecs/flatTerrainFactory.js";
-import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, valueNoise } from "../../core/geometry.js";
 import type { TerrainArea } from "../terrain/types.js";
 import { routeEdgeDistance, seedFor, type WorldLayout, type WorldSpec } from "./plan.js";
 import { roomDistance, structureLayout, riverDepth } from "./structures.js";

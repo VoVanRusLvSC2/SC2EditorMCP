@@ -8,7 +8,7 @@ import { decodeUtf8 } from "../../core/fileTransactions.js";
 import type { XmlNode } from "../../core/types.js";
 import type { Workspace } from "../../core/workspace.js";
 import { decodeXmlValue, scanXml } from "../../core/xmlScanner.js";
-import { Reader, Writer, readDocumentHeader, readDocumentInfo } from "./codecs/metadata.js";
+import { Reader, Writer, readDocumentHeader, readDocumentInfo } from "../../core/documentMetadata.js";
 import { escapeXml } from "./schemas.js";
 
 const manifestName = "ComponentList.SC2Components";

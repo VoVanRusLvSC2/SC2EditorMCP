@@ -1,4 +1,4 @@
-import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, valueNoise } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainOperation } from "../terrain/types.js";
 import { routeEdgeDistance, type WorldLayout, type WorldSpec } from "./plan.js";

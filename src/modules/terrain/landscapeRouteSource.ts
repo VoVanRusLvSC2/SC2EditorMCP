@@ -8,7 +8,7 @@ import type {LocationRoute,ExclusionZone} from '../placement/types.js';
 import type {PlacementDocument} from '../placement/document.js';
 import {measuredMemberGeometry} from '../placement/compositionGeometry.js';
 import {checkGroupClearance} from '../placement/groupClearance.js';
-import {areaDistance} from './geometry.js';
+import {areaDistance} from '../../core/geometry.js';
 import type {LandscapeState} from './landscapeOwnership.js';
 import type {TerrainArea} from './types.js';
 import {containsReservedCenter} from './landscapePadSource.js';

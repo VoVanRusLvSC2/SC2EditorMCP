@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 import { edgePattern, type EdgeDressing } from "./edgeDressing.js";
 

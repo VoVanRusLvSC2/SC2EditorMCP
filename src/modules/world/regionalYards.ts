@@ -1,6 +1,6 @@
 import type { DecorPalette } from "../placement/decorPalette.js";
 import type { PlacementObject } from "../placement/types.js";
-import { areaBounds, areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaBounds, areaDistance, segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { planDefenseLayout } from "./defenseLayout.js";

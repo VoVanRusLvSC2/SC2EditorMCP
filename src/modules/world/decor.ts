@@ -14,7 +14,7 @@ import { railClearWidth, railDistance } from "./railways.js";
 import { agriaRoadWoodland, farmMarginDetails, regionalFronts } from "./regionalFronts.js";
 import type { DecorPalette } from "../placement/decorPalette.js";
 import type { PlacementObject } from "../placement/types.js";
-import { areaDistance, gridAreaRows, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, gridAreaRows, segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import { fittedPanel, riverDepth, roomDistance, type Structures } from "./structures.js";
 import { readDoodadDescriptions } from "../browse/doodadDescriptions.js";

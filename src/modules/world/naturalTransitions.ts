@@ -1,4 +1,4 @@
-import { valueNoise } from "../terrain/geometry.js";
+import { valueNoise } from "../../core/geometry.js";
 import { seedFor, smoothstep, zoneTerrainDistance, type WorldLayout, type WorldSpec } from "./plan.js";
 import type { Structures } from "./structures.js";
 

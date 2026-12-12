@@ -1,7 +1,7 @@
 import {defaultSiteRole,inferSurroundings} from "./surroundings.js";
 import { approachProposal } from "./approachStudies.js";
 import { spacingEvidence } from "./eventSpacing.js";
-import { gridAreaRows } from "../terrain/geometry.js";
+import { gridAreaRows } from "../../core/geometry.js";
 import { measureRoute, routeEdgeDistance } from "./worldGeometry.js";
 import type { Survey } from "./tacticalScheme.js";
 import { createHash } from "node:crypto";

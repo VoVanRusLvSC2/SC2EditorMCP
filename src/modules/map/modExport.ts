@@ -4,7 +4,7 @@ import { bytesHash } from "../../core/binaryTransactions.js";
 import { decodeUtf8 } from "../../core/fileTransactions.js";
 import { decodeXmlValue, scanXml } from "../../core/xmlScanner.js";
 import { safeArchivePath, type DirectoryEntry } from "../../archive/archiveAdapter.js";
-import { readDocumentHeader, readDocumentInfo, readVersion } from "../document/codecs/metadata.js";
+import { readDocumentHeader, readDocumentInfo, readVersion } from "../../core/documentMetadata.js";
 
 /** Validate authored local mods without treating the original empty foundation as current content. */
 export async function inspectModExport(root: string, files: DirectoryEntry[]) {

@@ -1,5 +1,5 @@
 import type { WorldLayout, WorldSpec } from "./plan.js";
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance } from "../../core/geometry.js";
 import type { TerrainOperation } from "../terrain/types.js";
 import { studiedEdge } from "./vergeFinish.js";
 

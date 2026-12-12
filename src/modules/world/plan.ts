@@ -13,7 +13,7 @@ import { validatePortDistrictAccess } from "./portDistricts.js";
 import { planPortShorePassages } from "./portShorePassages.js";
 import { validatePortSurfaceWorks, valhallaFloorObjectsSchema } from "./portSurfaceWorks.js";
 import { dependencySchema } from "../document/schemas.js";
-import { valueNoise } from "../terrain/geometry.js";
+import { valueNoise } from "../../core/geometry.js";
 import { campaignPool, campaignPoolShape } from "./campaignPools.js";
 import { fortifiedAccessSchema } from "./fortifiedAccess.js";
 import { barracksAddon, planDefenseSkeleton, worldDefenseBrief, zergBaseRole } from "./defenseLayout.js";

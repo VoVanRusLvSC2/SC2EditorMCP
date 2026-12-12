@@ -1,4 +1,4 @@
-import { cliffRowsFromCells, valueNoise } from "../terrain/geometry.js";
+import { cliffRowsFromCells, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 
 type Rect = Extract<TerrainArea, { type: "rectangle" }>;

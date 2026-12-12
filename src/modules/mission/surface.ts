@@ -1,4 +1,4 @@
-import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 import { groundShapes, type MissionLayout } from "./layout.js";
 import type { MissionBuildSpec } from "./buildSpec.js";

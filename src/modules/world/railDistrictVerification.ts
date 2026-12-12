@@ -5,7 +5,7 @@ import { readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { PlacementDocument } from "../placement/document.js";
 import { PlayersDocument } from "../settings/players.js";
 import { readWater } from "../terrain/surface/format/formats/water.js";
-import { gridAreaRows } from "../terrain/geometry.js";
+import { gridAreaRows } from "../../core/geometry.js";
 import type { planFreightArchitecture } from "./freightArchitecture.js";
 import { verifyWorkYardApproach, verifyWorkYardObjects } from "./workYardVerification.js";
 

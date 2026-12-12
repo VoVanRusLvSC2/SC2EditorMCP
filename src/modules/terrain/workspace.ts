@@ -47,7 +47,7 @@ import {
   terrainGenerateSchema, terrainLandscapeSchema, terrainVisibilitySchema,
   terrainFeatureSchema,
 } from "./schemas.js";
-import { areaWeight,areaDistance,areaBounds,corridorWithinArea } from "./geometry.js";
+import { areaWeight,areaDistance,areaBounds,corridorWithinArea } from "../../core/geometry.js";
 import { inspectNativeIntegrity } from "./nativeIntegrity.js";
 import {inspectTerrainLoadContract} from './loadContract.js';
 import {modkitAvailable} from '../../integrations/modkit/runtime.js';
@@ -57,7 +57,7 @@ import {supportsWaterCopy, waterCopyBounds} from "./waterCopy.js";
 import {geometryCopyComponents, supportsGeometryCopy} from "./geometryCopy.js";
 import { supportsTerrainTextures } from "./textureCopy.js";
 import {anchorTerrainObjects} from "./objectAnchors.js";
-import { readDocumentHeader } from "../document/codecs/metadata.js";
+import { readDocumentHeader } from "../../core/documentMetadata.js";
 import {landscapeIntentSchema,landscapeStateSchema,landscapeOrder,landscapeClosure,landscapeAncestors,landscapeHash,landscapeContext,objectFingerprints,restoreLandscapePatch,LandscapeTouches,LANDSCAPE_RECIPE_REVISION,type LandscapeState} from './landscapeOwnership.js';
 import {prepareNativeGeometryFoundation} from './nativeGeometry.js';
 import {restoreTopologyPatch,topologyConflicts} from './nativeTopologyOwnership.js';

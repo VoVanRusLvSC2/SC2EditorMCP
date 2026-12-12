@@ -1,5 +1,5 @@
 import type { Point2 } from "../terrain/types.js";
-import { valueNoise } from "../terrain/geometry.js";
+import { valueNoise } from "../../core/geometry.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
 import { seedFor } from "./worldGeometry.js";
 import { measuredReferences } from "./referenceMeasurements.js";

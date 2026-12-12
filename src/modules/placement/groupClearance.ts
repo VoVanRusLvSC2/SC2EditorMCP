@@ -1,4 +1,4 @@
-import {areaDistance,corridorWithinArea,segmentDistance} from '../terrain/geometry.js';
+import {areaDistance,corridorWithinArea,segmentDistance} from '../../core/geometry.js';
 import type {TerrainArea,Point2} from '../terrain/types.js';
 import type {ExclusionZone,LocationRoute} from './types.js';
 

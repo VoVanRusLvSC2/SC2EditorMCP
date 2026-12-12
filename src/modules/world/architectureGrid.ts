@@ -1,4 +1,4 @@
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance } from "../../core/geometry.js";
 import { cliffInventory, clipSegment, isTierEdge, type ArchitectureAtlas, type atlasLayers } from "./architectureAtlas.js";
 import { architectureStep as step, type architectureMaterialLegend } from "./architectureSurface.js";
 import type { ArchitectureBrief, Survey } from "./tacticalScheme.js";

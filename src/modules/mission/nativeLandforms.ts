@@ -1,4 +1,4 @@
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance } from "../../core/geometry.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 
 type Rect = Extract<TerrainArea, { type: "rectangle" }>;

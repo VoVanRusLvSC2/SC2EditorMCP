@@ -2,7 +2,7 @@ import {surroundingsEvidence} from "./surroundings.js";
 import type { ResolvedArchitecture } from "./missionArchitecture.js";
 import type { MissionArchitectureAudit } from "./missionArchitectureAudit.js";
 import type { compiledArchitectureSurvey } from "./architectureSurface.js";
-import { areaBounds, areaDistance, polylineDistance } from "../terrain/geometry.js";
+import { areaBounds, areaDistance, polylineDistance } from "../../core/geometry.js";
 import type { PlacedObjectRecord } from "../placement/document.js";
 
 type Survey = ReturnType<typeof compiledArchitectureSurvey>;

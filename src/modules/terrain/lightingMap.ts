@@ -1,4 +1,4 @@
-import { areaBounds, areaWeight } from "./geometry.js";
+import { areaBounds, areaWeight } from "../../core/geometry.js";
 import type { TerrainDescriptor } from "./document.js";
 import type { TerrainArea } from "./types.js";
 

@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { segmentDistance } from "../terrain/geometry.js";
+import { segmentDistance } from "../../core/geometry.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 
 const point = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();

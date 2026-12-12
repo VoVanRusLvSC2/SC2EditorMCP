@@ -1,18 +1,5 @@
-export interface Point2 {
-  x: number;
-  y: number;
-}
-export type TerrainArea =
-  | {
-      type: "rectangle";
-      minX: number;
-      minY: number;
-      maxX: number;
-      maxY: number;
-    }
-  | { type: "circle"; center: Point2; radius: number }
-  | { type: "polygon"; points: Point2[] }
-  | { type: "corridor"; points: Point2[]; width: number };
+import type { Point2, TerrainArea } from "../../core/geometry.js";
+export type { Point2, TerrainArea } from "../../core/geometry.js";
 export interface Brush {
   strength?: number;
   edgeBlend?: number;

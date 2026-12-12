@@ -1,4 +1,4 @@
-import { valueNoise } from "../terrain/geometry.js";
+import { valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
 

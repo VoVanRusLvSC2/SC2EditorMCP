@@ -1,3 +1,5 @@
+import { registerLocalizationTools } from "../modules/localization/tools.js";
+import { registerOptimizerTools } from "../modules/optimizer/tools.js";
 import {resolveModuleSelection,type ModuleSelection} from '../app/moduleSelection.js';
 import {formatUiXml} from '../core/uiXmlFormat.js';
 import {reviewProfile} from './uiHookups.js';
@@ -854,8 +856,14 @@ export function createUiServer(workspace: Workspace, schema: SchemaRegistry, cut
 
   }
   if (cutscene) registerCutsceneTools(server, cutscene);
-  if (text) registerTextTools(server, text);
-  if (data) registerDataTools(server, data);
+  if (text) {
+    registerLocalizationTools(server, text.workspace.workspace);
+    registerTextTools(server, text);
+  }
+  if (data) {
+    registerOptimizerTools(server, data.workspace.workspace);
+    registerDataTools(server, data);
+  }
   if (browse) registerBrowseTools(server, browse);
   if (placement) registerPlacementTools(server, placement);
   if (ai) registerAiTools(server, ai);

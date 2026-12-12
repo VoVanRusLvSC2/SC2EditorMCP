@@ -1,4 +1,4 @@
-import { Reader } from "../document/codecs/metadata.js";
+import { Reader } from "../../core/documentMetadata.js";
 import { PlayersDocument } from "../settings/players.js";
 import { legacyMapInfoPrefix } from "./mapInfo.js";
 

@@ -8,7 +8,7 @@ import type { TerrainArea, TerrainIssue, TerrainPlanSummary, TerrainPlanRequest 
 import { featureRecipe, type GenerateArgs } from "./recipes.js";
 import type { LocationRoute } from "../placement/types.js";
 import { terrainLocationSchema } from "./schemas.js";
-import { corridorWithinArea } from "./geometry.js";
+import { corridorWithinArea } from "../../core/geometry.js";
 
 export type TerrainLocationRequest = Parameters<PlacementWorkspace["createLocation"]>[0] & {
   terrain: Omit<GenerateArgs, "area"> & { routes?: LocationRoute[] };

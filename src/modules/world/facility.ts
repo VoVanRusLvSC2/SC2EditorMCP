@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { areaDistance, segmentDistance } from "../terrain/geometry.js";
+import { areaDistance, segmentDistance } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { cargoBay, cargoBayFixtures } from "./cargo.js";
 import {

@@ -1,5 +1,5 @@
 import type { WorldSpec } from "./plan.js";
-import { areaDistance, gridAreaRows } from "../terrain/geometry.js";
+import { areaDistance, gridAreaRows } from "../../core/geometry.js";
 
 // Dress only repeated yard finishes. Align wear with the actual entrance,
 // never with the map grid. Keep the requested floor dominant under every mark.

@@ -2,7 +2,7 @@ import { bytesHash } from "../../core/binaryTransactions.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import { parseState } from "../terrain/operations.js";
 import { inspectNativeIntegrity } from "../terrain/nativeIntegrity.js";
-import { readDocumentHeader, readDocumentInfo, readVersion } from "./codecs/metadata.js";
+import { readDocumentHeader, readDocumentInfo, readVersion } from "../../core/documentMetadata.js";
 import { validateTerrainLoadContract } from "./codecs/terrainLoadContract.js";
 import { validateEmptyMapInfo } from "./codecs/mapInfoFactory.js";
 import type { FoundationManifest } from "./manifest.js";

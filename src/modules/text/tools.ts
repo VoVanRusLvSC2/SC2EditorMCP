@@ -1,7 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { TextApplyRequest, TextOperation } from "./types.js";
-import { registerLocalizationTools } from "../localization/tools.js";
 import { TextWorkspace } from "./workspace.js";
 
 function textResult(value: unknown) {
@@ -33,7 +32,6 @@ export interface TextToolContext { workspace: TextWorkspace }
 
 export function registerTextTools(server: McpServer, context: TextToolContext): void {
   const text = context.workspace;
-  registerLocalizationTools(server, text.workspace);
 
   server.registerTool("text.context", {
     description: "Batch look up Font Styles, fonts and localized keys. response=compact returns bounded deduplicated identities and text; full adds declarations, schema coverage and operations.",

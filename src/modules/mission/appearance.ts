@@ -9,7 +9,7 @@ import { checkGroupClearance } from "../placement/groupClearance.js";
 import { measuredMemberGeometry } from "../placement/compositionGeometry.js";
 import { PlacementWorkspace } from "../placement/workspace.js";
 import type { LocationRoute, ExclusionZone } from "../placement/types.js";
-import { valueNoise } from "../terrain/geometry.js";
+import { valueNoise } from "../../core/geometry.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
 import type { Point2 } from "../terrain/types.js";
 import type { MissionBuildSpec } from "./buildSpec.js";

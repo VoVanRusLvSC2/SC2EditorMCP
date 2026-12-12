@@ -9,7 +9,7 @@ import { currentDocumentMatches } from "./documentIdentity.js";
 import { liveDigest, liveFileDigest } from "./identity.js";
 import { withEditorLease, withEditorSequenceLease } from "./editorLease.js";
 import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
-import { valueNoise } from "../terrain/geometry.js";
+import { valueNoise } from "../../core/geometry.js";
 import { loadRefreshRevision } from "./refreshHistory.js";
 
 export const liveTerrainFlattenSchema = documentTargetSchema

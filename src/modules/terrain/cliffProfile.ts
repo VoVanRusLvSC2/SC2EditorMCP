@@ -1,4 +1,5 @@
-export const MAX_NATIVE_CLIFF_LEVEL = 15;
+import { MAX_NATIVE_CLIFF_LEVEL } from "../../core/cliffLimits.js";
+export { MAX_NATIVE_CLIFF_LEVEL };
 
 function cornerProfile(corners: readonly number[]) {
   if (corners.length !== 4 || corners.some(level => !Number.isInteger(level) || level < 0 || level > MAX_NATIVE_CLIFF_LEVEL)) {

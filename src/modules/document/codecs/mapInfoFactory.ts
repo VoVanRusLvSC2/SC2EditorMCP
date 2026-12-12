@@ -1,6 +1,6 @@
 import { MapInfoDocument } from "../../map/mapInfo.js";
 import { PlayersDocument } from "../../settings/players.js";
-import { Reader, Writer } from "./metadata.js";
+import { Reader, Writer } from "../../../core/documentMetadata.js";
 export function createMapInfo(width: number, height: number, label: string, baseHeight: number, timestamp: number, terrain = true) {
     const bounds = { left: 8, bottom: 8, right: width - 8, top: height - 8 }, flags = 0x4000;
     const dx = bounds.right - bounds.left, dy = bounds.top - bounds.bottom;

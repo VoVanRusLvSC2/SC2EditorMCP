@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import {terrainLocationSchema} from "../terrain/schemas.js";
+import {terrainLocationSchema} from "../../core/landscapeSchemas.js";
 
 export const position = z.object({
   x: z.number().finite(),

@@ -1,3 +1,4 @@
+import { registerOptimizerTools } from "../modules/optimizer/tools.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type { Workspace } from "../core/workspace.js";
 import type { ResourceScope } from "../core/resourceScope.js";
@@ -26,6 +27,7 @@ export function focusedData(
   return {
     services,
     register(server: McpServer) {
+      registerOptimizerTools(server, services.data.workspace);
       registerDataTools(server, { workspace: services.data });
       registerModkitIntegrationTools(server, services.modkit, { data: true, map: false });
     },

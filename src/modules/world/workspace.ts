@@ -61,7 +61,7 @@ import { fitJungleSites } from "./jungleSites.js";
 import { templeWallBlocks } from "./jungleTempleComplex.js";
 import { selectDecorCoverage, type DecorCoverage } from "./decorCoverage.js";
 import { loadRoomRecipes } from "./roomDressing.js";
-import {documentInfo} from "../document/codecs/metadata.js";
+import {documentInfo} from "../../core/documentMetadata.js";
 import {spillRepair} from "./sceneSpill.js";
 import {fitSceneMarkers,type MarkerSize} from "./frameMarker.js";
 import { DecorPalette } from "../placement/decorPalette.js";

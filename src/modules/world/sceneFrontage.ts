@@ -4,7 +4,7 @@ import { jointPlacement } from "./jointPlacement.js";
 import { measuredFacing } from "./facings.js";
 import type { WorldLayout } from "./plan.js";
 import { placeLinkedDecor } from "./linkedDecor.js";
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance } from "../../core/geometry.js";
 type Args = Parameters<typeof placeLinkedDecor>;
 type XY = { x: number; y: number };
 type Group = WorldLayout["decorGroups"][number];

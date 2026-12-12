@@ -1,4 +1,4 @@
-import { connectedCliffCells, valueNoise } from "../terrain/geometry.js";
+import { connectedCliffCells, valueNoise } from "../../core/geometry.js";
 import type { Point2 } from "../terrain/types.js";
 
 const key = (x: number, y: number) => x + "/" + y;

@@ -1,25 +1,15 @@
 import * as z from 'zod/v4';
 import {createHash} from 'node:crypto';
-import {createLocationSchema} from '../placement/locationSchemas.js';
-import {terrainLandscapeSchema,terrainLocationSchema} from './schemas.js';
+import {terrainLandscapeSchema} from './schemas.js';
 import type {TerrainState,TerrainTouches} from './operations.js';
 import type {PlacementDocument} from '../placement/document.js';
-import {measuredGroupSchema} from '../placement/measuredGroups.js';
 import {nativeTopologyPatchSchema,captureTopologyPatch} from './nativeTopologyOwnership.js';
 import type {NativeGeometryCoverage} from './nativeGeometry.js';
 import {landscapeRouteSourceSchema,landscapeRouteBindingSchema} from './landscapeRouteSource.js';
 import {landscapePadSourceSchema,landscapePadBindingSchema} from './landscapePadSource.js';
 
-const name=z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
-export const landscapeUnitSchema = z.object({
-  slot: name,
-  id: z.string().min(1).max(160),
-  owner: z.number().int().min(0).max(15),
-  position: z.object({ x: z.number().finite(), y: z.number().finite() }).strict(),
-  clearance: z.number().finite().min(0.25).max(8),
-}).strict();
-export const landscapeConfigSchema=createLocationSchema.extend({terrain:terrainLocationSchema,includeUnits:z.literal(false).default(false),objectCount:z.number().int().min(0).max(5000).optional(),groups:z.array(measuredGroupSchema).max(16).default([]),units:z.array(landscapeUnitSchema).max(64).optional()}).strict();
-export const landscapeZoneSchema=z.object({id:name,dependsOn:z.array(name).max(31).default([]),purpose:z.string().max(160).default(''),condition:z.enum(['operational','abandoned','damaged','destroyed']).default('operational'),config:landscapeConfigSchema}).strict();
+import { landscapeZoneSchema } from "../placement/zoneSchema.js";
+export { landscapeZoneSchema, landscapeUnitSchema, landscapeConfigSchema } from "../placement/zoneSchema.js";
 export const landscapeIntentSchema=z.object({zones:z.array(landscapeZoneSchema).min(1).max(32),routeSource:landscapeRouteSourceSchema.nullable().optional(),padSource:landscapePadSourceSchema.nullable().optional(),lighting:z.string().min(1).max(255).optional()}).strict();
 export const landscapePlanSchema=z.union([terrainLandscapeSchema,z.object({intent:landscapeIntentSchema}).strict()]);
 export const LANDSCAPE_RECIPE_REVISION=4;

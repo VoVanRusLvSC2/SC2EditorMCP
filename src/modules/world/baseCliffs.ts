@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance } from "../../core/geometry.js";
 import { CLIFF_CELL_RAMP, CLIFF_CELL_WALL, parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2 } from "../terrain/types.js";

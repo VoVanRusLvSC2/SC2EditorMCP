@@ -1,4 +1,4 @@
-import {valueNoise} from './geometry.js';
+import {valueNoise} from '../../core/geometry.js';
 import type {Point2,TerrainOperation,TexturePattern} from './types.js';
 
 type PaintRule = Extract<TerrainOperation, { op: "texture.paint_rules" }>["rules"][number];

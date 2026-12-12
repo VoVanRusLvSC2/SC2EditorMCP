@@ -7,9 +7,9 @@ import { checkGroupClearance } from "./groupClearance.js";
 import { seededRandom } from "./planner.js";
 import { measuredObjects, type MeasuredSurface } from "./measuredGroups.js";
 import { exclusion } from "./locationSchemas.js";
-import { landscapeZoneSchema } from "../terrain/landscapeOwnership.js";
-import { nativeTopologyIntentSchema } from "../terrain/schemas.js";
-import { corridorWithinArea, segmentDistance } from "../terrain/geometry.js";
+import { landscapeZoneSchema } from "./zoneSchema.js";
+import { nativeTopologyIntentSchema } from "../../core/landscapeSchemas.js";
+import { corridorWithinArea, segmentDistance } from "../../core/geometry.js";
 import type { LocationRoute } from "./types.js";
 import type { PlacementDocument } from "./document.js";
 

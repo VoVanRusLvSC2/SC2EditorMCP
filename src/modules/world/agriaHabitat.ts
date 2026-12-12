@@ -1,4 +1,4 @@
-import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, valueNoise } from "../../core/geometry.js";
 import { seedFor, smoothstep } from "./worldGeometry.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
 import type { CampaignPool } from "./campaignPools.js";

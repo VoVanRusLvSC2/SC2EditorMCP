@@ -1,4 +1,4 @@
-import { segmentDistance } from "../terrain/geometry.js";
+import { segmentDistance } from "../../core/geometry.js";
 import type { HeightMap } from "../terrain/document.js";
 import type { TerrainState } from "../terrain/operations.js";
 import { Writer } from "../terrain/surface/format/binary.js";

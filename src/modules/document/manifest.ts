@@ -1,4 +1,4 @@
-import { buildTuple, contentIdentity, documentHeader, documentInfo, versionMarker, type DocumentBuild, type HeaderString } from "./codecs/metadata.js";
+import { buildTuple, contentIdentity, documentHeader, documentInfo, versionMarker, type DocumentBuild, type HeaderString } from "../../core/documentMetadata.js";
 import { createMapInfo } from "./codecs/mapInfoFactory.js";
 import { createFlatTerrain, type TerrainSet } from "./codecs/flatTerrainFactory.js";
 import type { DocumentRequest } from "./schemas.js";

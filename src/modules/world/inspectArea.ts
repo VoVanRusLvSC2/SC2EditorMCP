@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { compiledArchitectureSurvey } from "./architectureSurface.js";
 import type { sceneAudit } from "./sceneAudit.js";
 import type { ViewRequest } from "./sceneReview.js";
-import { polylineDistance } from "../terrain/geometry.js";
+import { polylineDistance } from "../../core/geometry.js";
 const index = z.number().int().min(0).max(255);
 const span = z.number().int().min(1).max(32).default(1);
 export const inspectionArea = z.object({ x: index, y: index, width: span, height: span }).strict();

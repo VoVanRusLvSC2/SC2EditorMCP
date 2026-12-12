@@ -1,4 +1,4 @@
-import { areaDistance, cliffRowsFromCells, segmentDistance } from "../terrain/geometry.js";
+import { areaDistance, cliffRowsFromCells, segmentDistance } from "../../core/geometry.js";
 import type { Point2 } from "../terrain/types.js";
 import { farmClearance } from "./agriaPlanting.js";
 import { poolOverlaps } from "./campaignPools.js";

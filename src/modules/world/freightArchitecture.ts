@@ -1,4 +1,4 @@
-import { polylineDistance, valueNoise } from "../terrain/geometry.js";
+import { polylineDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { planDefenseSkeleton } from "./defenseLayout.js";
 import type { MeasuredWorldRoute, WorldSpec } from "./plan.js";

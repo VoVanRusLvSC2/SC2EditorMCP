@@ -1,7 +1,7 @@
 import { sceneRole } from "./sceneEvidence.js";
 import { z } from "zod/v4";
 import type { Point2 } from "../terrain/types.js";
-import { areaDistance, gridAreaRows, polylineDistance } from "../terrain/geometry.js";
+import { areaDistance, gridAreaRows, polylineDistance } from "../../core/geometry.js";
 import { worldId, worldSize, worldSpec, seedFor } from "./plan.js";
 import { routeKey, missionArchitectureSchema } from "./missionArchitecture.js";
 import { sectors } from "./sectors.js";

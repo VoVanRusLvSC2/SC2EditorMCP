@@ -1,4 +1,4 @@
-import { areaDistance, cliffRowsFromCells, connectedCliffCells, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, cliffRowsFromCells, connectedCliffCells, segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { poolOverlaps, poolWaterAreas, type CampaignPool } from "./campaignPools.js";
 import { shapeCliffFootprint } from "./cliffFootprint.js";

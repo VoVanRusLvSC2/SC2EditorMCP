@@ -16,4 +16,5 @@ export const documentPlanSchema = z.discriminatedUnion("kind", [
 export type DependencyRequest = z.infer<typeof dependencySchema>;
 export type DependencyEntry = z.infer<typeof dependencyEntrySchema>;
 export type DocumentRequest = z.infer<typeof documentPlanSchema>;
-export const escapeXml = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
+import { escapeXml } from "../../core/xmlEscape.js";
+export { escapeXml };

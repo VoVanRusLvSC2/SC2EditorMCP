@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import type { composeScene } from "./scenePlanner.js";
 import type { TerrainState } from "../terrain/operations.js";
-import { segmentDistance } from "../terrain/geometry.js";
+import { segmentDistance } from "../../core/geometry.js";
 
 type Scene = ReturnType<typeof composeScene>;
 /** A schematic for quick layout review; deliberately not presented as an engine screenshot. */

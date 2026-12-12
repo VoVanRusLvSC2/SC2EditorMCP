@@ -7,7 +7,7 @@ import { bytesHash } from "../../core/binaryTransactions.js";
 import { XmlParseCache } from "../../core/xmlParseCache.js";
 const preparedTerrainXml = new XmlParseCache(8, 8 * 1024 * 1024);
 const scanXml = (source: string) => preparedTerrainXml.read(source);
-import { readDocumentInfo } from "./codecs/metadata.js";
+import { readDocumentInfo } from "../../core/documentMetadata.js";
 import type { DependencyRequest, DependencyEntry } from "./schemas.js";
 import type { TerrainSet } from "./codecs/flatTerrainFactory.js";
 import {sc2BuiltinDependencies as builtinParents} from '../../core/sc2BuiltinDependencies.js';

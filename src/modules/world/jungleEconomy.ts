@@ -1,5 +1,5 @@
 import type { Point2 } from "../terrain/types.js";
-import { segmentDistance } from "../terrain/geometry.js";
+import { segmentDistance } from "../../core/geometry.js";
 
 type Faction = "expedition" | "garrison";
 export type JungleUnit = Point2 & { catalogId: string; owner: number; radius: number };

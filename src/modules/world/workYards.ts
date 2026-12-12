@@ -1,4 +1,4 @@
-import { areaDistance, polylineDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, polylineDistance, segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 import type { planDefenseSkeleton } from "./defenseLayout.js";
 import { smoothstep } from "./worldGeometry.js";

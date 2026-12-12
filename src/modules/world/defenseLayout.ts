@@ -1,7 +1,7 @@
 import type { PlacedObjectRecord } from "../placement/document.js";
 import { jointPlacement } from "./jointPlacement.js";
 import * as z from "zod/v4";
-import { segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { segmentDistance, valueNoise } from "../../core/geometry.js";
 import { RAMP_INSERTION_RADIUS, rampFrameOverlaps } from "../terrain/rampProfile.js";
 import type { Point2 } from "../terrain/types.js";
 import type { TerrainOperation } from "../terrain/types.js";

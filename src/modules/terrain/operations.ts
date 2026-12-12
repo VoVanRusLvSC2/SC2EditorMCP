@@ -7,7 +7,7 @@ import { componentListWithGameData, gameDataIndexWithCatalog } from "../data/cat
 import { LightingCatalog } from "./lighting.js";
 import { lightingMapFile, paintLightingMap } from "./lightingMap.js";
 import { WaterCatalog } from "./waterCatalog.js";
-import { areaBounds, areaDistance, areaWeight, gridAreaRows, valueNoise } from "./geometry.js";
+import { areaBounds, areaDistance, areaWeight, gridAreaRows, valueNoise } from "../../core/geometry.js";
 import { materialPatternWeight, selectTerrainMaterial } from "./materialPattern.js";
 import { copyTextureRegion } from "./textureCopy.js";
 import { generateFoliage, paintFoliage } from "./foliage.js";

@@ -18,7 +18,7 @@ import { gradeRedstoneCauseway, planRedstoneCauseway, redstoneCausewayPaint } fr
 import { createFlatTerrain, type TerrainSet } from "../document/codecs/flatTerrainFactory.js";
 import { applyOperations, parseState } from "../terrain/operations.js";
 import { riverDepth, roomDistance, shorelineWeight, structureLayout } from "./structures.js";
-import { areaDistance, cliffRowsFromCells, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, cliffRowsFromCells, segmentDistance, valueNoise } from "../../core/geometry.js";
 import { editNativeGeometry } from "../terrain/nativeGeometry.js";
 import type { CampaignLandscape } from "./missionLandscape.js";
 import { facilityPassageDistance, facilitySpaceDistance } from "./facility.js";

@@ -1,7 +1,7 @@
 import { sampleArchitectureCliffs, sampleArchitectureWater } from "./architectureSurface.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
 import { insidePlayableBounds, routeEdgeDistance } from "./worldGeometry.js";
-import { polylineDistance } from "../terrain/geometry.js";
+import { polylineDistance } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2 } from "../terrain/types.js";
 import { interfaceEnvelope } from "./gameSilhouette.js";

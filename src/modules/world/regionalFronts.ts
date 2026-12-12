@@ -1,4 +1,4 @@
-import { areaDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2 } from "../terrain/types.js";
 import { farmBed, farmClearance } from "./agriaPlanting.js";

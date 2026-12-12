@@ -1,7 +1,7 @@
 import type { DecorPalette } from "../placement/decorPalette.js";
 import type { PlacementObject } from "../placement/types.js";
 import { measuredMemberGeometry } from "../placement/compositionGeometry.js";
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { FitCourtDecor } from "./operationalCourts.js";
 import type { Point2 } from "../terrain/types.js";

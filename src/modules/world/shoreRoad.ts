@@ -1,4 +1,4 @@
-import { areaDistance, polylineDistance, segmentDistance } from "../terrain/geometry.js";
+import { areaDistance, polylineDistance, segmentDistance } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { poolOverlaps, type CampaignPool } from "./campaignPools.js";
 

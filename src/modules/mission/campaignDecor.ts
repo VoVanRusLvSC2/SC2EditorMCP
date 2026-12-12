@@ -8,7 +8,7 @@ import { checkGroupClearance } from "../placement/groupClearance.js";
 import type { CatalogRow, StyleCatalog } from "../placement/styleCatalog.js";
 import type { ExclusionZone } from "../placement/types.js";
 import { PlacementWorkspace } from "../placement/workspace.js";
-import { valueNoise } from "../terrain/geometry.js";
+import { valueNoise } from "../../core/geometry.js";
 import type { Point2 } from "../terrain/types.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
 import type { MissionBuildSpec } from "./buildSpec.js";

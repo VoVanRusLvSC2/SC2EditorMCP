@@ -14,7 +14,7 @@ import type { PlacementObject, Position3 } from "../placement/types.js";
 import type { GuiRequest, GuiValue } from "../trigger/authoring.js";
 import type { Point2, TerrainOperation } from "../terrain/types.js";
 import type { DecorPalette } from "../placement/decorPalette.js";
-import { areaDistance, gridAreaRows, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, gridAreaRows, segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { FloorJoint } from "./floorJoints.js";
 import { createRoomDresser, loadRoomRecipes } from "./roomDressing.js";
 import { wallCourseHeight, wallSections, wallSpansWithGates, workDeckArea } from "./composition.js";

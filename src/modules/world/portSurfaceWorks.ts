@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import { attributesXml, patchGeometrySection } from "../terrain/nativeGeometry.js";
 import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";

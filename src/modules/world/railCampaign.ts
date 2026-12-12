@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { areaDistance, polylineDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, polylineDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 
 type Polygon = Extract<TerrainArea, { type: "polygon" }>;

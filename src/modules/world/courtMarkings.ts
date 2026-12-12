@@ -1,5 +1,5 @@
 import type { WorldSpec } from "./plan.js";
-import { areaDistance } from "../terrain/geometry.js";
+import { areaDistance } from "../../core/geometry.js";
 
 export class CourtMarkingConflict extends Error {
   constructor(

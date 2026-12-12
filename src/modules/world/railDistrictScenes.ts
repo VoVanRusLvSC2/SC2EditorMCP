@@ -1,6 +1,6 @@
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
-import { areaDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, valueNoise } from "../../core/geometry.js";
 import type { FreightYard } from "./freightArchitecture.js";
 
 type Kind = "cut" | "freight" | "workshop";

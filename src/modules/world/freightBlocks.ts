@@ -1,4 +1,4 @@
-import { areaDistance, gridAreaRows, polylineDistance, segmentDistance, valueNoise } from "../terrain/geometry.js";
+import { areaDistance, gridAreaRows, polylineDistance, segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { planDefenseSkeleton } from "./defenseLayout.js";
 import type { FreightYard } from "./freightArchitecture.js";

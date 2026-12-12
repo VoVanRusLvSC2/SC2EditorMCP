@@ -1,4 +1,4 @@
-import { valueNoise } from "../terrain/geometry.js";
+import { valueNoise } from "../../core/geometry.js";
 import { seedFor, smoothstep, type RouteFootprint, type WorldSpec } from "./plan.js";
 
 import { ruralWoodlandPalette } from "./woodlandPalette.js";

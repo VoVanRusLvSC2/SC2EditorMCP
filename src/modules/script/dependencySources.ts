@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import type { Workspace } from "../../core/workspace.js";
 import { sc2BuiltinDependencies } from "../../core/sc2BuiltinDependencies.js";
 import type { CascWorkspace } from "../casc/workspace.js";
-import { readDocumentInfo } from "../document/codecs/metadata.js";
+import { readDocumentInfo } from "../../core/documentMetadata.js";
 import { DocumentDependencies, type ResolvedDependency } from "../document/dependencies.js";
 import type { DirectoryEntry } from "../../archive/archiveAdapter.js";
 import {
