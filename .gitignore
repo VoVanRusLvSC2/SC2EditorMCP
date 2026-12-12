@@ -48,6 +48,8 @@ __pycache__/
 !/examples/mission-sdk/
 /examples/mission-sdk/*
 !/examples/mission-sdk/last-shift.campaign.json
+!/examples/mission-sdk/last-shift-interface.campaign.json
+!/examples/mission-sdk/glass-orchard.campaign.json
 !/examples/mission-sdk/quiet-spillway.campaign.json
 !/examples/authoring/
 /examples/authoring/*

@@ -23,8 +23,23 @@ export function regionalDepthFog(theme: string, stockPort = false): TerrainDepth
   return Object.hasOwn(campaignFog, theme) ? campaignFog[theme] : undefined;
 }
 
+export function supportsCampaignFill(spec: WorldSpec) {
+  return !!spec.architecture?.referenceMode && !!spec.stages && spec.zones.length > 0 &&
+    spec.zones.every(zone => zone.tileSet === spec.zones[0].tileSet) &&
+    ["Valhalla", "Tarsonis", "Agria", "BelShir", "Redstone"].includes(spec.zones[0].tileSet);
+}
+
+function ambientFill(gain = 1): [number, number, number] {
+  const scale = (channel: number) => Math.round(channel * gain * 10000) / 10000;
+  return [scale(.42), scale(.45), scale(.48)];
+}
+
 /** Bind the stock light where it fits, or apply a map-local overlay to that preset. */
 export function regionalLighting(spec: WorldSpec): Preset | Binding | undefined {
+  if (spec.architecture?.exposureRepair && supportsCampaignFill(spec))
+    return {op:"lighting.preset",id:"CampaignFill",parent:spec.zones[0].tileSet,
+      ambientColor:ambientFill(spec.architecture.ambientRepair),exposure:spec.architecture.exposureRepair,whitePoint:1.9,
+      directional:[{index:"Fill",color:[.65,.72,.82],intensity:.7}]};
   if (spec.portLandscape?.lighting === "campaign") return { op: "lighting.assign", id: "PortZion" };
   if (spec.portLandscape?.lighting === "districts") return {
     op: "lighting.preset", id: "PortDistrictLighting", parent: "PortZion",

@@ -71,7 +71,7 @@ type SideObjectiveBinding = {
 };
 
 export function stageTriggers(id: number, stages: StageBinding[], guide = false,
-  sideObjectives: SideObjectiveBinding[] = []): GuiRequest[] {
+  sideObjectives: SideObjectiveBinding[] = [], markers?:ReadonlyMap<Point2,number>): GuiRequest[] {
   if (!id || !stages.length) throw Error("WORLD_GAMEPLAY_BINDINGS");
   const phase = "WorldStageIndex",
     elapsed = "WorldStageTime",
@@ -81,7 +81,12 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false,
   const title = (value: string): GuiValue => ({ kind: "text", value });
   const tick = event("TriggerAddEventTimePeriodic", { dur: fixed(1), timeType: preset("game") });
   const waypoint = "WorldEscortWaypoint";
-  const point = (p: Point2) => call("Point", { x: fixed(p.x), y: fixed(p.y) });
+  const point = (p: Point2):GuiValue => {
+    if(!markers)return call("Point", { x: fixed(p.x), y: fixed(p.y) });
+    const objectId=markers.get(p);
+    if(!objectId)throw Error("WORLD_STAGE_POINT_UNBOUND");
+    return {kind:"point",objectId};
+  };
   const distanceTo = (actor: number, p: Point2) => call("DistanceBetweenPoints", {
     p1: call("UnitGetPosition", { u: { kind: "unit", objectId: actor } }), p2: point(p),
   });
@@ -101,7 +106,7 @@ export function stageTriggers(id: number, stages: StageBinding[], guide = false,
   });
   const mark = (p: Point2) => action("MinimapPing", {
     players: call("PlayerGroupSingle", { p: int(1) }),
-    pos: call("Point", { x: fixed(p.x), y: fixed(p.y) }), dur: fixed(10),
+    pos: point(p), dur: fixed(10),
     color: call("Color", { r: fixed(85), g: fixed(88), b: fixed(42) }),
   });
   const hostile = (from: number, to: number) => action("PlayerSetAlliance", {

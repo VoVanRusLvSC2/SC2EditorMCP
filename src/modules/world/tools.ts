@@ -1,3 +1,6 @@
+import {studiesInput} from "./campaignStudies.js";
+import { workplaceProbes } from "./workplaceAccess.js";
+import {inspectionArea} from "./inspectArea.js";
 import { defenseBrief } from "./defenseLayout.js";
 import { referenceSchemeInput } from "./referenceScheme.js";
 import { architectureBrief, tacticalSchemeInput, tacticalStyle } from "./tacticalScheme.js";
@@ -45,20 +48,21 @@ export function registerWorldTools(
     inputSchema:materialQuery,
   }, a => response(materialCatalog(a)));
   server.registerTool("world.study_campaign", {
-    description: "Measure campaign scale, encounters, terrain, materials and density. Compare a second survey for coverage and reliefAdjustments (cell changes per tier inside the playable area and around its perimeter). Returns planning data.",
-    inputSchema: z.object({referenceSurvey:z.string().min(1).max(512),candidateSurvey:z.string().min(1).max(512).optional(),
-      targetSize:z.tuple([worldSize, worldSize]).optional()}).strict(),
-  }, a => response(world.studyCampaign(a.referenceSurvey, a.candidateSurvey, a.targetSize)));
+    description: "Set catalog=wol_main to list revision-pinned sources and optionally verify studies against local archives. Otherwise measure campaign scale, encounters, terrain, materials and density. Compare a second survey for coverage and reliefAdjustments (cell changes per tier inside the playable area and around its perimeter). Returns planning data.",
+    inputSchema: z.object({catalog:z.literal("wol_main").optional(),studies:studiesInput.optional(),referenceSurvey:z.string().min(1).max(512).optional(),candidateSurvey:z.string().min(1).max(512).optional(),
+      targetSize:z.tuple([worldSize, worldSize]).optional()}).strict().refine(a=>a.catalog?
+        !a.referenceSurvey&&!a.candidateSurvey&&!a.targetSize:!!a.referenceSurvey&&!a.studies,"Choose catalog or referenceSurvey"),
+  }, a => response(a.catalog?world.studySources(a.studies??[]):world.studyCampaign(a.referenceSurvey!, a.candidateSurvey, a.targetSize)));
   server.registerTool("world.compare_plans", {
-    description: "Compare an archived reference and its architecture survey against either an archived map or a saved world plan and its world.skeleton survey. Renders a mission overview, district layout, material pairs and force concentrations, a technical atlas, spatial trigger bindings and a portable HTML and JSON report. Reference is always left. Reviewed events and an actorPath with ordered event IDs are optional.",
+    description: "Compare an archived reference and its architecture survey against either an archived map or a saved world plan and its world.skeleton survey. Compares normalized cliff, relief, land and water masks across eight orientations. Renders a mission overview, district layout, material pairs and force concentrations, a technical atlas, spatial trigger bindings and a portable HTML and JSON report. Reference is always left. Reviewed events and an actorPath with ordered event IDs are optional.",
     inputSchema: comparePlansInput,
   }, a => response(world.comparePlans(a)));
   server.registerTool("world.critic", {
-    description: "Review a saved campaign build against pinned native captures and an eight-axis art critique. Creates a portable key-zone sheet with matched viewports and local findings. With release=true, copy a deliverable only after technical checks, all key zones and the eight art axes pass.",
+    description: "Review a saved campaign build against pinned native captures and an eight-axis art critique. Optional terrainOverviewId verifies a paired north-up 88-90 degree viewport against both packed height grids and four image borders for route and edge review. Filtered export remains separate. Creates a portable key-zone sheet with matched viewports and local findings. With release=true, copy a deliverable only after technical checks, all key zones and the eight art axes pass.",
     inputSchema: campaignCriticInput,
   }, a => response(world.critic(a)));
   server.registerTool("world.critic_refine", {
-    description: "Rebuild a revised campaign plan against a verified critic review. Preserves seed, map extent, campaign objectives and required encounters. Returns a draft for a new native review.",
+    description: "Rebuild a revised campaign plan against a verified critic review. Supply candidatePlanId or autoComposition=true for low-detail scenes (preferDressing=true skips ground trials, previousSurface supplies a paired review to recheck a prior material trial before rebuilding, previousDressing accepts up to three paired accent trials) or autoLighting=true with review.gameReport for a bounded focal light repair. Preserves seed, map extent, campaign objectives and required encounters. Returns a draft for a new native review.",
     inputSchema: campaignRefinementInput,
   }, (a, context) => response(world.refineCampaign(a, context.mcpReq.signal)));
   server.registerTool("world.survey_archive", {
@@ -136,7 +140,7 @@ export function registerWorldTools(
     (a) => response(world.portConcept(a.spec, a.profile)),
   );
   server.registerTool("world.plan_campaign", {
-    description: "Plan an original scripted campaign mission from one design. Ordered beats reserve the player's actual route, local courts, guards, surfaces and sightlines before decoration. Opens no map. Returns a compact preflight and three levels of drawings by default. Pass the same planId to world.build when ready.",
+    description: "Plan an original scripted campaign mission from one design. Optional design.compositionSearch fits main WoL scene relationships and tries alternative layouts before decoration. Select composition for the decision report. Ordered beats reserve the player's actual route, local courts, guards, surfaces and sightlines before decoration. Opens no map. Returns a compact preflight and three levels of drawings by default. Pass the same planId to world.build when ready.",
     inputSchema:z.object({ design:campaignDesign.optional(),file:z.string().min(1).max(512).optional(),
       seed:intentSeed,views:z.boolean().default(true),referenceSurvey:z.string().min(1).max(512).optional() }).strict().refine(a=>!!a.design !== !!a.file, "Supply one design or project-relative JSON file"),
   }, a=>response(world.planCampaign(a.design ?? a.file!,a.seed,a.views,a.referenceSurvey)));
@@ -190,25 +194,29 @@ export function registerWorldTools(
     "world.verify",
     {
       description:
-        "Check the archive hash. Optionally plan or run original Editor and ground-route tests on that revision. Poll project.test.status/report for native results.",
+        "Check the archive hash. With inspectArea, read the primary role and overlapping intent memberships per cell, plus local vertices and objects. Optionally plan or run original Editor and ground-route tests on that revision. Use cameraReview with game to isolate initial zone views from route probes and combat. Poll project.test.status/report for native results.",
       inputSchema: z
         .object({
           planId: hash,
           revision: hash,
+          inspectArea:inspectionArea.optional(),
+          sightlines:z.boolean().optional(),
           editor: z.boolean().default(false),
           game: z.boolean().default(false),
+          cameraReview: z.boolean().optional(),
           run: z.boolean().default(false),
           court: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/).optional(),
           probeOwner: z.number().int().min(1).max(15).default(1),
           gameBuild: z.string().min(1).max(80).optional(),
           gameRenderer: z.enum(["auto", "legacy", "vulkan"]).default("auto"),
         })
-        .strict().refine(input => !input.court || input.game, "Court selection requires a game suite"),
+        .strict().refine(input=>!input.cameraReview || (input.game && !input.court),"Camera review requires game without a court probe")
+        .refine(input => !input.court || input.game, "Court selection requires a game suite"),
     },
     (a) =>
       response(
         (async () => {
-          const receipt = await world.verify(a.planId, a.revision);
+          const receipt = await world.verify(a.planId, a.revision,a.inspectArea,a.sightlines);
           if (!a.editor && !a.game) return receipt;
           const layout = await world.layout(a.planId);
           const court = a.court && layout.architecture?.courts?.find(court => court.id === a.court);
@@ -230,7 +238,9 @@ export function registerWorldTools(
           const courtRoutes = approachChecks.filter(row => row.profile !== "column")
             .map(({ profile: _profile, offsets: _offsets, ...row }) => row);
           const formations = approachChecks.filter(row => row.profile === "column").map(({ profile: _profile, ...row }) => row);
-          if (a.game && (court ? courtRoutes.length > 16 || formations.length > 8 : layout.routes.length > 16))
+          const operator = workplaceProbes(court?[court]:layout.architecture?.courts??[],receipt.verifiedWorkplaces,
+            a.probeOwner, court?Object.keys(courtPoints):layout.zones.map(z=>z.id));
+          if (a.game && !a.cameraReview && ((court?courtRoutes.length:layout.routes.length)+operator.routes.length>16 || formations.length>8))
             throw Error("WORLD_TEST_ROUTE_LIMIT: use project.test.plan to select up to 16 routes");
           const probe = a.game && receipt.scope === "layout" ?
             await world.prepareLayoutProbe(receipt.archive, a.revision) : undefined;
@@ -244,17 +254,19 @@ export function registerWorldTools(
               ? {
                   game: {
                     renderBackend: a.gameRenderer,
-                    points: court ? courtPoints : Object.fromEntries(layout.zones.map((z) => [z.id, z.center])),
-                    routes: court ? courtRoutes : layout.routes.map((r, i) => ({
+                    ...(a.cameraReview?{}:{
+                    points: { ...(court ? courtPoints : Object.fromEntries(layout.zones.map((z) => [z.id, z.center]))), ...operator.points },
+                    routes: [...(court ? courtRoutes : layout.routes.map((r, i) => ({
                       id: "route" + i,
                       from: r.from,
                       to: r.to,
-                      mobility: "ground",
+                      mobility: "ground" as const,
                       type: "Marine",
                       owner: a.probeOwner,
                       timeout: 60,
-                    })),
+                    }))),...operator.routes],
                     ...(court && { formations }),
+                    }),
                     views: court ? [] : layout.zones.slice(0, 8).map((z, i) => ({
                       id: "zone" + i,
                       camera: { ...z.center, pitch: 55, yaw: 0, distance: 28 },

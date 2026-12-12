@@ -80,6 +80,6 @@ export function nativeFramePair(reference: Awaited<ReturnType<typeof inspectNati
       deltaTonalRange: region.tonalRange - other.tonalRange,
       deltaEdgeContrast: Math.round(100 * (region.edgeContrast - other.edgeContrast)) / 100 }] : [];
   });
-  return { kind: reference.overview ? "full-map" : "matched-viewport",
+  return { kind: reference.overview ? "full-map" as const : "matched-viewport" as const,
     reference: referenceData, candidate: candidateData, deltas, artReview: "pending" as const };
 }

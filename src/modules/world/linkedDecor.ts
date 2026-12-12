@@ -71,8 +71,8 @@ function rowOffsets(count: number, formation: Group["formation"], spacing: numbe
  * the previous face plus the specified gap along the group's forward axis. */
 export function measuredRunOffsets(items: ReadonlyArray<{
   min: readonly number[]; max: readonly number[]; member: { rotationOffset: number };
-}>, gap: number) {
-  let end = 0, centerline = 0;
+}>, gap: number, minPivotDistance?: number) {
+  let end = 0, centerline = 0, lastForward = 0, lastLeft = 0;
   return items.map(({ min, max, member }, index) => {
     const origin = { x: 0, y: 0 };
     const { corners } = measuredMemberGeometry(origin, 0, {
@@ -82,9 +82,18 @@ export function measuredRunOffsets(items: ReadonlyArray<{
     const xs = corners.map(p => p.x), ys = corners.map(p => p.y);
     const middle = (Math.min(...ys) + Math.max(...ys)) / 2;
     if (index === 0) centerline = middle;
-    const forward = index === 0 ? 0 : end + gap - Math.min(...xs);
+    const left = centerline - middle;
+    let forward = index === 0 ? 0 : end + gap - Math.min(...xs);
+    if (index && minPivotDistance) {
+      // Respect the measured distance between adjacent pivots without
+      // sacrificing the clear gap between rotated model bounds.
+      const along = Math.sqrt(Math.max(0, minPivotDistance ** 2 - (left - lastLeft) ** 2));
+      forward = Math.max(forward, lastForward + along);
+    }
     end = forward + Math.max(...xs);
-    return { forward, left: centerline - middle };
+    lastForward = forward;
+    lastLeft = left;
+    return { forward, left };
   });
 }
 
@@ -121,7 +130,7 @@ export async function placeLinkedDecor(
       for (let i = 0; i < member.count; i++) items.push({ member: oriented, model, radius, min, max });
     }
     const spacing = 2 * Math.max(...items.map(item => item.radius)) + group.gap;
-    const formation = group.formation === "run" ? measuredRunOffsets(items, group.gap)
+    const formation = group.formation === "run" ? measuredRunOffsets(items, group.gap, group.minPivotDistance)
       : rowOffsets(items.length, group.formation, spacing);
     const rule = group.placement;
     const { parent, axis, ideal, facing } = decorPlacementFrame(rule, zone.center, placed);

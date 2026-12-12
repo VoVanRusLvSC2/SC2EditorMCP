@@ -1,0 +1,1115 @@
+{
+  "version": 1,
+  "name": "Стеклянный сад",
+  "goal": "Проведите инженера через заброшенный посёлок и спасите коллекцию семян.",
+  "size": [
+    144,
+    120
+  ],
+  "bounds": {
+    "left": 8,
+    "right": 136,
+    "bottom": 8,
+    "top": 112
+  },
+  "tileSet": "Agria",
+  "start": "FieldDepot",
+  "lead": "Keeper",
+  "dependencies": {
+    "mode": "standard",
+    "expansion": "liberty",
+    "campaign": true
+  },
+  "material": {
+    "ground": "AgriaGrassGreen",
+    "road": "AgriaDirt",
+    "trim": "AgriaDirtRough",
+    "scatter": [
+      "AgriaGrassYellow",
+      "AgriaFoliage",
+      "AgriaRock"
+    ],
+    "continuousGround": true
+  },
+  "reliefDressing": {
+    "large": [
+      "RockLarge",
+      "ChiseledRockLarge"
+    ],
+    "small": [
+      "RockSmall",
+      "Brambles"
+    ],
+    "limit": 110
+  },
+  "playerColors": [
+    {
+      "player": 1,
+      "color": 2
+    },
+    {
+      "player": 2,
+      "color": 1
+    }
+  ],
+  "decorBudget": {
+    "min": 38,
+    "max": 65
+  },
+  "sites": [
+    {
+      "id": "FieldDepot",
+      "at": [
+        24,
+        31
+      ],
+      "title": "Полевая база",
+      "purpose": "Сбор группы перед выходом из ремонтного двора.",
+      "trace": "За сломанным тягачом начинается лесная дорога.",
+      "biome": "engineered",
+      "groups": [
+        {
+          "id": "Keeper",
+          "purpose": "Старший инженер ведёт колонну.",
+          "owner": 1,
+          "role": "reserve",
+          "at": [
+            5,
+            1
+          ],
+          "radius": 3,
+          "members": [
+            {
+              "catalogId": "Marauder",
+              "count": 1,
+              "radius": 0.65
+            }
+          ]
+        },
+        {
+          "id": "Escort",
+          "purpose": "Сопровождение инженера.",
+          "owner": 1,
+          "role": "reserve",
+          "at": [
+            -5,
+            1
+          ],
+          "radius": 3,
+          "members": [
+            {
+              "catalogId": "Marine",
+              "count": 6,
+              "radius": 0.5
+            },
+            {
+              "catalogId": "Medic",
+              "count": 1,
+              "radius": 0.5
+            }
+          ]
+        }
+      ],
+      "dressing": {
+        "actors": [
+          "PipesStack",
+          "PipesCorner",
+          "FanVent",
+          "SupplyTanks",
+          "WaterTank",
+          "Floodlight",
+          "SignsWarning",
+          "PipesShort",
+          "BraxisAlphaBarrels",
+          "LandingLights",
+          "CableLight",
+          "ChainLinkFencePost",
+          "LandingTower",
+          "PipesLong45",
+          "SpacePlatformBarrier",
+          "WaterTankTall",
+          "PowerLine",
+          "Garage",
+          "BraxisAlphaBioDome",
+          "PortZionTower",
+          "TRaynor01RadarDish",
+          "SecurityFenceDiagonal",
+          "ChainLinkFenceStraight",
+          "PipesSmallLong",
+          "PipesSmallCorner",
+          "WreckedMule",
+          "PortZionTires",
+          "MetalWallCorner",
+          "ValhallaCabinet",
+          "AlarmLight",
+          "MetalWall",
+          "MetalWallDiagonal",
+          "PortZionBarrel",
+          "SpacePlatformHatch",
+          "SpacePlatformWallLight",
+          "AgriaTree"
+        ],
+        "density": 0.9,
+        "clusters": [
+          {
+            "at": [
+              -10,
+              4
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              9,
+              1
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              -9,
+              -6
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              10,
+              9
+            ],
+            "radius": 7
+          }
+        ]
+      },
+      "landmark": {
+        "actor": "WreckedCargoTruck",
+        "offset": {
+          "x": -7,
+          "y": 5
+        }
+      },
+      "yard": {
+        "width": 24,
+        "depth": 21,
+        "floor": "AgriaConcrete",
+        "aisle": 5,
+        "clearArea": 65
+      },
+      "lights": [
+        {
+          "actor": "LightOmniYellow",
+          "at": [
+            -5,
+            3
+          ],
+          "heightAboveGround": 2,
+          "purpose": "Подсветка рабочей стороны со стороны входа."
+        }
+      ]
+    },
+    {
+      "id": "OldGrove",
+      "at": [
+        48,
+        59
+      ],
+      "title": "Старая роща",
+      "purpose": "Здесь можно свернуть к домику связистов.",
+      "trace": "Камни обрамляют просвет на развилке.",
+      "biome": "natural",
+      "groups": [],
+      "dressing": {
+        "actors": [
+          "AgriaTree",
+          "AgriaUnderbrush",
+          "RockSmall",
+          "Brambles",
+          "Rock",
+          "RockLarge",
+          "AgriaCrops",
+          "AgriaFoliage",
+          "AgriaShrub",
+          "Bush",
+          "Vines",
+          "RockArch",
+          "RockGiant",
+          "RockTower",
+          "Spires",
+          "ChiseledRock",
+          "BrokenRocks",
+          "ChiseledRockLarge"
+        ],
+        "density": 0.9,
+        "clusters": [
+          {
+            "at": [
+              -10,
+              4
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              9,
+              1
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              -9,
+              -6
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              10,
+              9
+            ],
+            "radius": 7
+          }
+        ]
+      },
+      "landform": "plain",
+      "relief": 0.28
+    },
+    {
+      "id": "Refuge",
+      "at": [
+        26,
+        91
+      ],
+      "title": "Пост связистов",
+      "purpose": "Уцелевший патруль ждёт помощи.",
+      "trace": "Среди деревьев видна крыша убежища.",
+      "biome": "natural",
+      "groups": [
+        {
+          "id": "Scouts",
+          "purpose": "Союзный дозор.",
+          "owner": 0,
+          "role": "reserve",
+          "at": [
+            4,
+            1
+          ],
+          "radius": 3,
+          "members": [
+            {
+              "catalogId": "Marine",
+              "count": 2,
+              "radius": 0.5
+            }
+          ]
+        }
+      ],
+      "dressing": {
+        "actors": [
+          "AgriaTree",
+          "AgriaUnderbrush",
+          "RockSmall",
+          "Brambles",
+          "Rock",
+          "RockLarge",
+          "AgriaCrops",
+          "AgriaFoliage",
+          "AgriaShrub",
+          "Bush",
+          "Vines",
+          "RockArch",
+          "RockGiant",
+          "RockTower",
+          "Spires",
+          "ChiseledRock",
+          "BrokenRocks",
+          "ChiseledRockLarge"
+        ],
+        "density": 0.9,
+        "clusters": [
+          {
+            "at": [
+              -10,
+              4
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              9,
+              1
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              -9,
+              -6
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              10,
+              9
+            ],
+            "radius": 7
+          }
+        ]
+      },
+      "landmark": {
+        "actor": "ColonistHutDoodad",
+        "offset": {
+          "x": -7,
+          "y": 5
+        }
+      },
+      "landform": "plain",
+      "relief": 0.28
+    },
+    {
+      "id": "OrchardEdge",
+      "at": [
+        74,
+        87
+      ],
+      "title": "Окраина сада",
+      "purpose": "Выход из посадок к северной стене поселения.",
+      "trace": "Трава сменяется обломками ограды и указателями.",
+      "biome": "natural",
+      "groups": [],
+      "dressing": {
+        "actors": [
+          "AgriaTree",
+          "AgriaUnderbrush",
+          "RockSmall",
+          "Brambles",
+          "Rock",
+          "RockLarge",
+          "AgriaCrops",
+          "AgriaFoliage",
+          "AgriaShrub",
+          "Bush",
+          "Vines",
+          "RockArch",
+          "RockGiant",
+          "RockTower",
+          "Spires",
+          "ChiseledRock",
+          "BrokenRocks",
+          "ChiseledRockLarge",
+          "SignsWarning",
+          "PipesStack"
+        ],
+        "density": 0.9,
+        "clusters": [
+          {
+            "at": [
+              -10,
+              4
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              9,
+              1
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              -9,
+              -6
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              10,
+              9
+            ],
+            "radius": 7
+          }
+        ]
+      },
+      "landmark": {
+        "actor": "SignsWarning",
+        "offset": {
+          "x": -7,
+          "y": 5
+        }
+      },
+      "landform": "plain",
+      "relief": 0.28
+    },
+    {
+      "id": "Market",
+      "at": [
+        109,
+        84
+      ],
+      "title": "Рыночная площадь",
+      "purpose": "Патруль перекрывает путь в лабораторный квартал.",
+      "trace": "Над площадью видна башня, вдоль проезда стоят склады.",
+      "biome": "engineered",
+      "groups": [
+        {
+          "id": "MarketWatch",
+          "purpose": "Охрана рыночных ворот.",
+          "owner": 2,
+          "role": "checkpoint",
+          "at": [
+            6,
+            2
+          ],
+          "radius": 3,
+          "members": [
+            {
+              "catalogId": "Marine",
+              "count": 4,
+              "radius": 0.5
+            }
+          ]
+        }
+      ],
+      "dressing": {
+        "actors": [
+          "ColonistHutDoodad",
+          "PortZionStorage",
+          "PipesStack",
+          "PipesCorner",
+          "FanVent",
+          "SupplyTanks",
+          "WaterTank",
+          "Floodlight",
+          "SignsWarning",
+          "PipesShort",
+          "BraxisAlphaBarrels",
+          "LandingLights",
+          "CableLight",
+          "ChainLinkFencePost",
+          "LandingTower",
+          "PipesLong45",
+          "SpacePlatformBarrier",
+          "WaterTankTall",
+          "PowerLine",
+          "Garage",
+          "BraxisAlphaBioDome",
+          "PortZionTower",
+          "TRaynor01RadarDish",
+          "SecurityFenceDiagonal",
+          "ChainLinkFenceStraight",
+          "PipesSmallLong",
+          "PipesSmallCorner",
+          "WreckedMule",
+          "PortZionTires",
+          "MetalWallCorner",
+          "ValhallaCabinet",
+          "AlarmLight",
+          "MetalWall",
+          "MetalWallDiagonal",
+          "PortZionBarrel",
+          "SpacePlatformHatch",
+          "SpacePlatformWallLight"
+        ],
+        "density": 0.9,
+        "clusters": [
+          {
+            "at": [
+              -10,
+              4
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              9,
+              1
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              -9,
+              -6
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              10,
+              9
+            ],
+            "radius": 7
+          }
+        ]
+      },
+      "landmark": {
+        "actor": "SpacePlatformSignTowerLarge",
+        "offset": {
+          "x": -7,
+          "y": 5
+        }
+      },
+      "yard": {
+        "width": 26,
+        "depth": 22,
+        "floor": "AgriaConcrete",
+        "aisle": 5,
+        "clearArea": 65
+      },
+      "lights": [
+        {
+          "actor": "LightOmniYellow",
+          "at": [
+            -5,
+            3
+          ],
+          "heightAboveGround": 2,
+          "purpose": "Подсветка рабочей стороны со стороны входа."
+        }
+      ]
+    },
+    {
+      "id": "Glasshouse",
+      "at": [
+        105,
+        43
+      ],
+      "title": "Стеклянная станция",
+      "purpose": "Восстановите питание хранилища семян.",
+      "trace": "Водяной контур и вытяжки образуют два ряда вдоль испытательной площадки.",
+      "biome": "engineered",
+      "groups": [],
+      "dressing": {
+        "actors": [
+          "PipesStack",
+          "PipesCorner",
+          "FanVent",
+          "SupplyTanks",
+          "WaterTank",
+          "Floodlight",
+          "SignsWarning",
+          "PipesShort",
+          "BraxisAlphaBarrels",
+          "LandingLights",
+          "CableLight",
+          "ChainLinkFencePost",
+          "LandingTower",
+          "PipesLong45",
+          "SpacePlatformBarrier",
+          "WaterTankTall",
+          "PowerLine",
+          "Garage",
+          "BraxisAlphaBioDome",
+          "PortZionTower",
+          "TRaynor01RadarDish",
+          "SecurityFenceDiagonal",
+          "ChainLinkFenceStraight",
+          "PipesSmallLong",
+          "PipesSmallCorner",
+          "WreckedMule",
+          "PortZionTires",
+          "MetalWallCorner",
+          "ValhallaCabinet",
+          "AlarmLight",
+          "MetalWall",
+          "MetalWallDiagonal",
+          "PortZionBarrel",
+          "SpacePlatformHatch",
+          "SpacePlatformWallLight"
+        ],
+        "density": 0.9,
+        "clusters": [
+          {
+            "at": [
+              -10,
+              4
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              9,
+              1
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              -9,
+              -6
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              10,
+              9
+            ],
+            "radius": 7
+          }
+        ]
+      },
+      "landmark": {
+        "actor": "WaterTank",
+        "offset": {
+          "x": -7,
+          "y": 5
+        }
+      },
+      "yard": {
+        "width": 24,
+        "depth": 24,
+        "floor": "AgriaConcrete",
+        "aisle": 5,
+        "clearArea": 65
+      },
+      "lights": [
+        {
+          "actor": "LightOmniYellow",
+          "at": [
+            -5,
+            3
+          ],
+          "heightAboveGround": 2,
+          "purpose": "Подсветка рабочей стороны со стороны входа."
+        }
+      ]
+    },
+    {
+      "id": "Railhead",
+      "at": [
+        67,
+        24
+      ],
+      "title": "Погрузка",
+      "purpose": "Доставьте семена к заброшенному терминалу.",
+      "trace": "Сигнальные огни обозначают свободный погрузочный карман.",
+      "biome": "engineered",
+      "groups": [],
+      "dressing": {
+        "actors": [
+          "PipesStack",
+          "PipesCorner",
+          "FanVent",
+          "SupplyTanks",
+          "WaterTank",
+          "Floodlight",
+          "SignsWarning",
+          "PipesShort",
+          "BraxisAlphaBarrels",
+          "LandingLights",
+          "CableLight",
+          "ChainLinkFencePost",
+          "LandingTower",
+          "PipesLong45",
+          "SpacePlatformBarrier",
+          "WaterTankTall",
+          "PowerLine",
+          "Garage",
+          "BraxisAlphaBioDome",
+          "PortZionTower",
+          "TRaynor01RadarDish",
+          "SecurityFenceDiagonal",
+          "ChainLinkFenceStraight",
+          "PipesSmallLong",
+          "PipesSmallCorner",
+          "WreckedMule",
+          "PortZionTires",
+          "MetalWallCorner",
+          "ValhallaCabinet",
+          "AlarmLight",
+          "MetalWall",
+          "MetalWallDiagonal",
+          "PortZionBarrel",
+          "SpacePlatformHatch",
+          "SpacePlatformWallLight"
+        ],
+        "density": 0.9,
+        "clusters": [
+          {
+            "at": [
+              -10,
+              4
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              9,
+              1
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              -9,
+              -6
+            ],
+            "radius": 7
+          },
+          {
+            "at": [
+              10,
+              9
+            ],
+            "radius": 7
+          }
+        ]
+      },
+      "landmark": {
+        "actor": "PortZionStorage",
+        "offset": {
+          "x": -7,
+          "y": 5
+        }
+      },
+      "yard": {
+        "width": 24,
+        "depth": 18,
+        "floor": "AgriaConcrete",
+        "aisle": 5,
+        "clearArea": 65
+      },
+      "lights": [
+        {
+          "actor": "LightOmniYellow",
+          "at": [
+            -5,
+            3
+          ],
+          "heightAboveGround": 2,
+          "purpose": "Подсветка рабочей стороны со стороны входа."
+        }
+      ]
+    }
+  ],
+  "roads": [
+    {
+      "from": "FieldDepot",
+      "to": "OldGrove",
+      "bends": [
+        [
+          36,
+          40
+        ]
+      ],
+      "width": 5,
+      "why": "Камни обрамляют просвет на развилке."
+    },
+    {
+      "from": "OldGrove",
+      "to": "OrchardEdge",
+      "bends": [
+        [
+          57,
+          76
+        ]
+      ],
+      "width": 5,
+      "why": "Трава сменяется обломками ограды и указателями."
+    },
+    {
+      "from": "OrchardEdge",
+      "to": "Market",
+      "bends": [
+        [
+          92,
+          89
+        ]
+      ],
+      "width": 5,
+      "why": "Над площадью видна башня, вдоль проезда стоят склады."
+    },
+    {
+      "from": "Market",
+      "to": "Glasshouse",
+      "bends": [
+        [
+          116,
+          62
+        ]
+      ],
+      "width": 5,
+      "why": "Водяной контур и вытяжки образуют два ряда вдоль испытательной площадки."
+    },
+    {
+      "from": "Glasshouse",
+      "to": "Railhead",
+      "bends": [
+        [
+          89,
+          30
+        ]
+      ],
+      "width": 5,
+      "why": "Сигнальные огни обозначают свободный погрузочный карман."
+    },
+    {
+      "from": "OldGrove",
+      "to": "Refuge",
+      "bends": [
+        [
+          31,
+          73
+        ]
+      ],
+      "width": 5,
+      "why": "Среди деревьев видна крыша убежища.",
+      "role": "reward"
+    }
+  ],
+  "beats": [
+    {
+      "id": "ClearMarket",
+      "site": "Market",
+      "through": [
+        "OldGrove",
+        "OrchardEdge"
+      ],
+      "title": "Освободите рыночную площадь",
+      "task": {
+        "kind": "clear",
+        "group": "MarketWatch"
+      },
+      "outcome": "Открыт проход к лаборатории.",
+      "why": "Патруль перекрывает путь в лабораторный квартал."
+    },
+    {
+      "id": "Restart",
+      "site": "Glasshouse",
+      "through": [],
+      "title": "Запитайте хранилище",
+      "task": {
+        "kind": "hold",
+        "seconds": 10
+      },
+      "outcome": "Образцы готовы к отправке.",
+      "why": "Восстановите питание хранилища семян."
+    },
+    {
+      "id": "Depart",
+      "site": "Railhead",
+      "through": [],
+      "title": "Выйдите к погрузочному терминалу",
+      "task": {
+        "kind": "reach"
+      },
+      "outcome": "Семена вывезены.",
+      "why": "Доставьте семена к заброшенному терминалу."
+    }
+  ],
+  "sideObjectives": [
+    {
+      "id": "FindScouts",
+      "site": "Refuge",
+      "through": [
+        "OldGrove"
+      ],
+      "title": "Найдите связистов",
+      "description": "Сверните к дому на опушке.",
+      "rescueGroup": "Scouts",
+      "reward": "Патруль присоединится к группе."
+    }
+  ],
+  "pools": [
+    {
+      "outline": [
+        {
+          "x": 57,
+          "y": 49
+        },
+        {
+          "x": 71,
+          "y": 41
+        },
+        {
+          "x": 86,
+          "y": 49
+        },
+        {
+          "x": 88,
+          "y": 62
+        },
+        {
+          "x": 81,
+          "y": 72
+        },
+        {
+          "x": 68,
+          "y": 68
+        }
+      ],
+      "bankWidth": 3
+    }
+  ],
+  "compositionSearch": {
+    "sites": {
+      "FieldDepot": {
+        "role": "base",
+        "vary": [
+          "form",
+          "clusters",
+          "proportions"
+        ],
+        "surroundings": "service"
+      },
+      "OldGrove": {
+        "role": "forest",
+        "vary": [
+          "clusters"
+        ],
+        "surroundings": "woodland"
+      },
+      "Refuge": {
+        "role": "forest",
+        "vary": [
+          "clusters"
+        ],
+        "surroundings": "pasture"
+      },
+      "OrchardEdge": {
+        "role": "transition",
+        "vary": [
+          "clusters"
+        ],
+        "surroundings": "buffer"
+      },
+      "Market": {
+        "role": "city",
+        "vary": [
+          "form",
+          "clusters",
+          "proportions",
+          "stations"
+        ],
+        "surroundings": "settlement"
+      },
+      "Glasshouse": {
+        "role": "laboratory",
+        "vary": [
+          "form",
+          "clusters",
+          "proportions"
+        ],
+        "surroundings": "service"
+      },
+      "Railhead": {
+        "role": "loading",
+        "vary": [
+          "form",
+          "clusters",
+          "proportions"
+        ],
+        "surroundings": "service"
+      }
+    }
+  },
+  "terrain": [
+    {
+      "id": "NorthSpine",
+      "zone": "OrchardEdge",
+      "purpose": "Каменная гряда огибает сад с севера и обрывается над рынком.",
+      "points": [
+        {
+          "x": 40,
+          "y": 106
+        },
+        {
+          "x": 58,
+          "y": 98
+        },
+        {
+          "x": 77,
+          "y": 103
+        },
+        {
+          "x": 93,
+          "y": 101
+        },
+        {
+          "x": 108,
+          "y": 110
+        },
+        {
+          "x": 96,
+          "y": 116
+        },
+        {
+          "x": 47,
+          "y": 116
+        }
+      ],
+      "cliffLevel": 2,
+      "material": "AgriaRock"
+    },
+    {
+      "id": "WesternWall",
+      "zone": "OldGrove",
+      "purpose": "Старая стенка карьера отделяет поселение от речного берега.",
+      "points": [
+        {
+          "x": 5,
+          "y": 46
+        },
+        {
+          "x": 14,
+          "y": 45
+        },
+        {
+          "x": 22,
+          "y": 53
+        },
+        {
+          "x": 21,
+          "y": 66
+        },
+        {
+          "x": 14,
+          "y": 74
+        },
+        {
+          "x": 6,
+          "y": 70
+        }
+      ],
+      "cliffLevel": 2,
+      "material": "AgriaRock"
+    },
+    {
+      "id": "EastQuarry",
+      "zone": "Glasshouse",
+      "purpose": "Срез карьера закрывает тыл станции.",
+      "points": [
+        {
+          "x": 126,
+          "y": 21
+        },
+        {
+          "x": 137,
+          "y": 17
+        },
+        {
+          "x": 140,
+          "y": 34
+        },
+        {
+          "x": 136,
+          "y": 59
+        },
+        {
+          "x": 128,
+          "y": 57
+        },
+        {
+          "x": 124,
+          "y": 41
+        }
+      ],
+      "cliffLevel": 2,
+      "material": "AgriaRock"
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { compareGeography, geographyOverlays } from "./geographyComparison.js";
 import path from "node:path";
 import sharp from "sharp";
 import { z } from "zod";
@@ -258,6 +259,21 @@ export async function compareWorldPlans(
   const reference = await analyze(workspace, input.reference, path.join(dir, "reference"),left,comparisonIds);
   const candidate = await analyze(workspace, input.candidate, path.join(dir, "candidate"),right,comparisonIds);
   const sides = [reference, candidate];
+  const geography = compareGeography(left.survey,right.survey);
+  const pose = geography.selected;
+  const overlays = geographyOverlays(left.survey,right.survey,pose.op)
+    .filter(p=>pose.masks[p.layer]!==null);
+  for (const {layer,data,size} of overlays)
+    await sharp(data,{raw:{width:size,height:size,channels:3}}).png().toFile(path.join(dir,"Mask-"+layer+".png"));
+  const areaPercent = (v:number|null) => v===null ? "—" : (100*v).toFixed(2)+"%";
+  const spatial = [
+    ["Пропорции после приведения масштаба",pose.masks.extent],
+    ["Возвышенности",pose.masks.raised],
+    ["Впадины",pose.masks.lowered],
+    ["Уступы",pose.masks.cliff],
+    ["Вода",pose.masks.water],
+    ["Суша",pose.masks.land],
+  ] as const;
   const nativeFrames = [];
   if (input.nativeFrames) {
     const originalRevision = left.survey.source.sha256;
@@ -419,6 +435,18 @@ export async function compareWorldPlans(
   ${nativeFrames.length ? '<h2>Кадры Galaxy Editor</h2><p><a href="Native-Review.json">Хеши кадров, условия сравнения и замеры контраста</a></p><div class="gallery">' + nativeFrames.map(frame =>
     '<figure><a href="' + frame.file + '"><img loading="lazy" src="' + frame.file + '" alt="' + esc(frame.title) +
     '"></a><figcaption><b>' + esc(frame.title) + '</b> · ' + esc(frame.purpose) + '</figcaption></figure>').join("") + '</div>' : ''}
+  <h2>Пространственное сравнение рельефа</h2>
+  <p>Карты совмещены по центру и длинной стороне. Из восьми ориентаций выбрано общее положение для всех слоёв.
+  ${pose.mirror?"Отражение по X, затем поворот":"Поворот"} на ${pose.turnDegrees}° против часовой стрелки.</p>
+  ${overlays.length ? '<p><span style="color:#ffb665;background:#182636;padding:4px 8px">Только исходная</span> <span style="color:#52cfdb;background:#182636;padding:4px 8px">Только сравниваемая</span> <span style="color:#f6f5e9;background:#182636;padding:4px 8px">Совпадение</span></p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px">'+overlays.map(({layer})=>{
+    const title=({raised:"Возвышенности",lowered:"Впадины",cliff:"Уступы",water:"Вода"} as Record<string,string>)[layer];
+    return `<div><a href="Mask-${layer}.png"><img style="width:100%" loading="lazy" src="Mask-${layer}.png" alt="${title}"></a><b>${title}</b> · ${areaPercent(pose.masks[layer])}</div>`;
+  }).join("")+'</div>' : ''}
+  <table><thead><tr><th>Слой</th><th>Различие по площади</th></tr></thead><tbody>
+  ${spatial.map(([label,value])=>`<tr><th>${label}</th><td>${areaPercent(value)}</td></tr>`).join("")}</tbody></table>
+  <p>Различие равно доле несовпадающей площади в объединении двух масок. Возвышенности и впадины отсчитываются от медианы высоты каждой карты с порогом в одну единицу.
+  Прочерк означает пустой или непроверенный слой. ${geography.liquidKnown?"":"Суша и вода исключены из сравнения из-за неполных данных о воде."}
+  <a href="Geography.json">Все восемь ориентаций</a></p>
   <h2 id="counts">Показатели карт</h2><table><thead><tr><th>Параметр</th>${names.map((n) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
   <p><small>¹ В архиве сюда входят здания, ресурсы и служебные объекты. Маршруты взяты из пространственного плана. Скриптовые связи проверены по прямым ссылкам Galaxy. Срабатывание в игре требует отдельной проверки.</small></p>
   <h3>Юниты и здания на листе расстановки</h3><table><thead><tr><th>Владелец</th>${names.map((n) => `<th>${n}</th>`).join("")}</tr></thead><tbody>${ownerRows}</tbody></table>
@@ -464,13 +492,15 @@ export async function compareWorldPlans(
       JSON.stringify({ version: 1, frames: nativeFrames }, null, 2))] : []),
     fs.writeFile(
       path.join(dir, "Comparison.json"),
-      JSON.stringify({ version: 1, maps, sheets, ...(encounters.length ? { encounters } : {}),
+      JSON.stringify({ version: 1, maps, sheets, geography, geographyOverlays: overlays.map(({layer})=>"Mask-"+layer+".png"), ...(encounters.length ? { encounters } : {}),
         ...(nativeFrames.length && { nativeFrames: nativeFrames.map(({ id, title, kind, file }) => ({ id, title, kind, file })) }) }, null, 2),
     ),
   ]);
+  await fs.writeFile(path.join(dir,"Geography.json"),JSON.stringify(geography,null,2));
   const root = path.relative(workspace.root, dir).replaceAll("\\", "/");
   return {
     kind: "world-plan-comparison",
+    geography,
     directory: root,
     report: root + "/Report.html",
     manifest: root + "/Comparison.json",

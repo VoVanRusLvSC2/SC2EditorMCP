@@ -1,3 +1,4 @@
+import { bendVerge } from "./vergeFinish.js";
 import { buildFreightTerraces } from "./freightTerraces.js";
 import { buildPortRelief, portPaint, portUniformPaint } from "./portLandscape.js";
 import { portCellGrade, portCellPaint } from "./portCells.js";
@@ -9,6 +10,7 @@ import { finishPortArrivalMaterials } from "./portArrivalMaterials.js";
 import { placePortGarrisons } from "./portGarrisons.js";
 import { freightPlanClearance } from "./freightArchitecture.js";
 import { gradeWorkYard, plannedWorkYards, workYardClearance, workYardPaint } from "./workYards.js";
+import { holdPaint } from "./holdBoundary.js";
 import { writeTerrainShade } from "../terrain/surface/format/formats/vertex-color.js";
 import { compileRailways, railClearWidth, railDistance, railSegmentsNear } from "./railways.js";
 import { shapeRedstoneLavaArms } from "./redstoneLavaArms.js";
@@ -243,6 +245,13 @@ export function compileWorldSurface(
   const ruralRoads = !!woodland;
   const operationalCourtZones = new Set((plan.architecture?.courts ?? []).map(court => court.site));
   const roadFootprint: RegionalRoadFootprint = { halfWidth: 0, along: 0, through: false, fromJunction: 0 };
+  const bends = plan.zones.map(zone => {
+    const bend=bendVerge(spec,plan,zone.id);
+    if(!bend)return;
+    const slot=sets[zone.bank].textures.indexOf(bend.material);
+    return slot<0?undefined:{...bend,slot};
+  });
+  const mixGround = continuousGroundMixer(spec, plan, paletteRoles);
   const groundFields = new Map(plan.zones
     .filter(zone => zone.biome === "natural" && zone.materials?.continuousGround)
     .map(zone => [zone.tileSet, { seed: seedFor(spec.seed, zone.tileSet + "/ground"), relief: zone.relief }]));
@@ -966,7 +975,8 @@ export function compileWorldSurface(
           (paving !== undefined
             ? Math.max(Math.abs(x + 0.5 - zone.center.x), Math.abs(y + 0.5 - zone.center.y)) <
               paving
-            : roles.engineering &&
+            : !(spec.architecture?.referenceMode && zone.materials?.continuousGround &&
+                operationalCourtZones.has(zone.id) && groundFields.has(zone.tileSet)) && roles.engineering &&
               (!roles.mixed ||
                 Math.max(Math.abs(x + 0.5 - zone.center.x), Math.abs(y + 0.5 - zone.center.y)) <
                   12)));
@@ -991,9 +1001,11 @@ export function compileWorldSurface(
       const roadDetail = roadSurface && !onPad && terraceSlot === undefined && !localGround &&
         shoreSlot < 0 && cellRoadEdge < (ruralRoads ? 4.62 : 3.05) && !((state.visibility?.raw(x, y) ?? 0) & 5);
       const groundField = zone.materials?.continuousGround ? groundFields.get(zone.tileSet) : undefined;
+      const bend = groundField && !onPad && bends[zoneIndex];
+      const mixContinuous = groundField && !onPad ? mixGround?.(zoneIndex, x, y) : undefined;
       const refineEdge =
         roles.base !== undefined &&
-        (roles.featheredForest
+        (roles.featheredForest || (groundField && spec.architecture?.referenceMode)
           ? Math.abs(cellRoadEdge) < 6
           : cellRoadEdge > (redstoneShoulder ? -1.5 : -0.75) && cellRoadEdge < 3);
       const totals = new Uint16Array(8);
@@ -1248,18 +1260,22 @@ export function compileWorldSurface(
             }
           } else if ((roles.featheredForest || (groundField && !onPad)) &&
                      roles.base !== undefined && !facilitySpace) {
-            fillForestWeights(
-              weights,
-              px,
-              py,
-              roadEdge,
-              roles.base,
-              roles.slots,
-              roles.road,
-              groundField?.seed ?? zone.terrainSeed,
-              shoreSlot,
-              shoreBlend * (0.78 + 0.18 * valueNoise(px / 4, py / 4, zone.terrainSeed + 4)),
-            );
+            const soilSeed = groundField?.seed ?? zone.terrainSeed;
+            const rock = shoreBlend * (0.78 + 0.18 * valueNoise(px / 4, py / 4,
+              (spec.architecture?.referenceMode && groundField ? groundField.seed : zone.terrainSeed) + 4));
+            fillForestWeights(weights, px, py, roadEdge, roles.base, roles.slots, roles.road, soilSeed, shoreSlot, rock);
+            mixContinuous?.(weights, px, py, roadEdge, soilSeed, shoreSlot, rock);
+            if (bend && !basinWeight && roadEdge>bend.shoulder && roadEdge<7 && !shoreBlend) {
+              const reach = smoothstep((bend.radius-Math.hypot(px-bend.center.x,py-bend.center.y))/5);
+              const fade = bend.span + .8*valueNoise(px/3,py/3,soilSeed);
+              const inset = roadEdge-bend.shoulder;
+              const amount = reach*smoothstep(inset/.8)*smoothstep((fade+1-inset)/1.4);
+              if(amount>0) {
+                neighborWeights.fill(0);
+                neighborWeights[bend.slot]=15;
+                blendTerrainWeights(weights,neighborWeights,.86*amount);
+              }
+            }
             if (basinWeight) {
               neighborWeights.fill(0);
               neighborWeights[basinSlot] = 15;
@@ -1412,6 +1428,7 @@ export function compileWorldSurface(
     pocketPaint.push({ op: "texture.blend", area: deck.area, texture: deck.trim, strength: .88, edgeBlend: 1.1 },
       { op: "texture.blend", area: deck.floor, texture: deck.material, strength: .93, edgeBlend: .8 });
   }
+  pocketPaint.push(...holdPaint(spec, plan));
   if (plan.portCells) pocketPaint.push(...portCellPaint(spec, plan.portCells, plan.routes));
   pocketPaint.push(...portPaint(spec, plan, state));
   if (spec.portLandscape?.districts) pocketPaint.push(...portDistrictPaint(spec.portLandscape.districts));
@@ -1798,4 +1815,60 @@ function fillForestWeights(
       (l === a ? scatterWeight - adjacentWeight : 0) +
       (l === b ? adjacentWeight : 0);
   }
+}
+
+// Sample the four nearest block centers in map space. Only the ground paint
+// crosses the boundary. Placement, room surfaces and bank ownership stay local.
+function continuousGroundMixer(spec: WorldSpec, layout: WorldLayout, roles: TerrainPaintRoles[]) {
+  if (!spec.architecture?.referenceMode) return;
+  const keys = layout.zones.map((zone, i) => zone.materials?.continuousGround && roles[i].base !== undefined
+    ? JSON.stringify([zone.tileSet, zone.bank, roles[i].base, roles[i].slots, roles[i].road])
+    : undefined);
+  if (new Set(keys.filter(Boolean)).size < 2) return;
+  const columns = spec.width / 8;
+  const rows = spec.height / 8;
+  const other = new Int16Array(8);
+  const total = new Float64Array(8);
+  return (owner: number, x: number, y: number) => {
+    if (!keys[owner]) return;
+    const left = Math.floor((x - 4) / 8);
+    const bottom = Math.floor((y - 4) / 8);
+    const zone = layout.zones[owner];
+    const corners: { j: number; i: number }[] = [];
+    let mixed = false;
+    for (let j = 0; j < 4; j++) {
+      const col = Math.max(0, Math.min(columns - 1, left + (j & 1)));
+      const row = Math.max(0, Math.min(rows - 1, bottom + (j >> 1)));
+      const i = layout.blocks[row * columns + col];
+      if (!keys[i] || layout.zones[i].tileSet !== zone.tileSet || layout.zones[i].bank !== zone.bank)
+        continue;
+      mixed ||= keys[i] !== keys[owner];
+      corners.push({ j, i });
+    }
+    if (!mixed) return;
+    return (out: Int16Array, px: number, py: number, edge: number, seed: number, shore: number, rock: number) => {
+      const u = smoothstep((px - 4) / 8 - left);
+      const v = smoothstep((py - 4) / 8 - bottom);
+      let mass = 0;
+      total.fill(0);
+      for (const { j, i } of corners) {
+        const share = (j & 1 ? u : 1 - u) * (j & 2 ? v : 1 - v);
+        if (!share) continue;
+        const paint = roles[i];
+        if (keys[i] !== keys[owner])
+          fillForestWeights(other, px, py, edge, paint.base!, paint.slots, paint.road, seed, shore, rock);
+        const source = keys[i] === keys[owner] ? out : other;
+        mass += share;
+        for (let k = 0; k < 8; k++) total[k] += share * source[k];
+      }
+      // Cumulative rounding preserves the native 15 weight units at triple joins.
+      let cumulative = 0, emitted = 0;
+      for (let k = 0; k < 8; k++) {
+        cumulative += total[k];
+        const next = Math.round(cumulative / mass);
+        out[k] = next - emitted;
+        emitted = next;
+      }
+    };
+  };
 }

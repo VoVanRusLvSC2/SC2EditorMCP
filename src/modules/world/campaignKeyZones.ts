@@ -17,7 +17,7 @@ export const keyZoneFindings = z.array(z.object({
 type Note = z.output<typeof keyZoneFindings>[number];
 type Input = z.output<typeof nativeComparisonInput>[number];
 type Pair = ReturnType<typeof nativeFramePair>;
-export type KeyZoneFrame = Pick<Input, "id" | "title" | "purpose"> & Pair;
+export type KeyZoneFrame = Pick<Input, "id" | "title" | "purpose"> & Omit<Pair,"kind"> & {kind:Pair["kind"]|"terrain-overview"};
 const escape = (value: string) => value.replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[char]!);

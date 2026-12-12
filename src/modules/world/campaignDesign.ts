@@ -1,3 +1,4 @@
+import { sceneRole } from "./sceneEvidence.js";
 import { z } from "zod/v4";
 import type { Point2 } from "../terrain/types.js";
 import { areaDistance, gridAreaRows, polylineDistance } from "../terrain/geometry.js";
@@ -39,6 +40,7 @@ const yard = z
     outline: z.array(coord).min(3).max(32).optional(),
     aisle: z.number().min(3).max(10).default(5),
     clearArea: z.number().positive().optional(),
+    workplaces: missionArchitectureSchema.shape.courts.unwrap().element.shape.workplaces,
     floorShare: z.number().gt(0).max(1).optional(),
   })
   .strict();
@@ -124,6 +126,26 @@ export const campaignDesign = z
     version: z.literal(1),
     name: worldSpec.shape.name,
     goal: phrase,
+    compositionSearch: z.object({
+      mode:z.enum(["fast","explore"]).default("explore"),
+      inferSurroundings:z.literal(true).optional(),
+      attempts:z.number().int().min(1).max(16).default(6),
+      budgetMs:z.number().int().positive().max(3600000).optional(),
+      eventStudy:z.string().regex(/^[a-z0-9_]{1,48}$/).optional(),
+      concepts:z.number().int().min(1).max(3).optional(),
+      previousPlanIds:z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(32).optional(),
+      minimumDifference:z.number().min(.01).max(1).optional(),
+      optionalLinks:z.array(link).max(4).optional(),
+      excludeStructures:z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(512).optional(),
+      sites:z.record(worldId,z.object({
+        role:sceneRole, surroundings:z.enum(["woodland","buffer","service","settlement","pasture"]).optional(),
+        vary:z.array(z.enum(["form","proportions","clusters","approach","stations","landform","frontage","landmark","landmarkSide"])).max(9).default([])
+          .refine(v=>!v.includes("landmarkSide")||v.includes("landmark"),"landmarkSide requires landmark freedom"),
+        reference:z.object({mission:z.string().regex(/^[a-z0-9_]{1,48}$/),revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict().optional(),
+        rule:z.object({source:phrase,revision:z.string().regex(/^[a-f0-9]{64}$/),
+          widthDepthRatio:z.number().min(.4).max(2.5),required:z.boolean().default(false)}).strict().optional(),
+      }).strict()),
+    }).strict().optional(),
     size: z.tuple([worldSize, worldSize]),
     tileSet: worldId,
     material: zone.materials,
@@ -470,6 +492,7 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
         footprint: s.id,
         purpose: s.purpose,
         minimumClearArea: y.clearArea,
+        ...(y.workplaces&&{workplaces:y.workplaces}),
         ...(y.floorShare && {
           finishes: [{ material: y.floor, purpose: s.purpose, minimumShare: y.floorShare }],
         }),

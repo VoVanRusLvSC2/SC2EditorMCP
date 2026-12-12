@@ -1,3 +1,7 @@
+import {courtMarkings,CourtMarkingConflict} from "./courtMarkings.js";
+import {propFrame} from "./gameSilhouette.js";
+import {markerBackdrop} from "./frameMarker.js";
+import {tryAccents,type RetryAccent} from "./accentTrials.js";
 import { railDistrictEnsemble } from "./railDistrictScenes.js";
 import { portApproachProps, portDeckMarkings, portDetailGroups, portDressing, portServiceStops } from "./portLandscape.js";
 import { portFrontageGroups } from "./portFrontages.js";
@@ -39,6 +43,9 @@ import { jungleRampPoint, jungleReservoirProps, jungleSiteClearance, jungleSiteP
 import { stoneworkClearance, type planJungleStonework } from "./jungleStonework.js";
 import { waterworksClearance, type planJungleWaterworks } from "./jungleWaterworks.js";
 import type { planJungleExpedition } from "./jungleExpedition.js";
+import { sceneFrontage } from "./sceneFrontage.js";
+import {fringeProposals} from "./rockFringe.js";
+import { woodlandSamples, woodlandOrder, crownClearance } from "./sceneWoodland.js";
 import { ruralWoodlandPalette } from "./woodlandPalette.js";
 import { drainageMarkerOptions, homesteadFenceOptions, roadsideAisles, roadsideProps,
   type planAgriaRoadside, type shapeRedstoneDrainage } from "./roadside.js";
@@ -85,6 +92,7 @@ export async function worldDecor(
   jungleExpedition?: ReturnType<typeof planJungleExpedition>,
   fitCourtDecor?: FitCourtDecor,
   shoreWater?: readonly (readonly number[])[],
+  retryAccent?:RetryAccent,
 ) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
@@ -98,7 +106,8 @@ export async function worldDecor(
   const reservedYardClearance = (p: { x: number; y: number }) => plan.freightArchitecture
     ? freightPlanClearance(plan.freightArchitecture, p) : workYardClearance(workYards, p);
   const used = [...reserved, ...tarsonisClearings];
-  const initialReservations = used.length;
+  let initialReservations = used.length;
+  const looseLights: {site:string;object:PlacementObject;support:typeof used[number]}[]=[];
   const localLimits = plan.architecture?.sites.flatMap(site => site.actionArea && site.scene?.actorCaps ?
     [{ area: site.actionArea, caps: site.scene.actorCaps }] : []) ?? [];
   const respectsScene = (actor: string, position: { x: number; y: number }) => localLimits.every(({ area, caps }) => {
@@ -140,7 +149,22 @@ export async function worldDecor(
     }
     return measured.get(key);
   }
-  const linked = await placeLinkedDecor(spec, plan, structures, surface, measuredActor, used, fitCourtDecor);
+  // Reserve authored groups first. Refinement groups must fit the finished
+  // scene without competing for the original selection or moving its props.
+  const accents = plan.decorGroups.filter(group => group.afterDressing);
+  const basePlan = accents.length ? { ...plan, decorGroups: plan.decorGroups.filter(group => !group.afterDressing) } : plan;
+  const linked = await placeLinkedDecor(spec, basePlan, structures, surface, measuredActor, used, fitCourtDecor);
+  for(const zone of plan.zones){
+    const m=zone.landmark;
+    if(!m||spec.architecture?.sites[zone.id]?.composition?.landmarkFrame!=="east28")continue;
+    const asset=await measuredActor(m.actor,m.variation??0);
+    if(!asset)throw Error("WORLD_MARKER_ASSET_CHANGED: "+zone.id);
+    const {min,max}=asset.measured.measurement.bounds;
+    const radius=Math.hypot(Math.max(Math.abs(min[0]),Math.abs(max[0])),Math.max(Math.abs(min[1]),Math.abs(max[1])));
+    const guard=markerBackdrop({x:zone.center.x+m.offset.x,y:zone.center.y+m.offset.y,radius},max[2]);
+    used.splice(initialReservations,0,...guard);
+    initialReservations+=guard.length;
+  }
   placements.push(...linked.objects);
   const linkedTypes = new Set(linked.objects.map(object => object.catalogId));
   for (const id of linkedTypes) {
@@ -210,7 +234,9 @@ export async function worldDecor(
       const junctionGrove = prop.role === "woodland-junction-grove";
       const junctionUnderstory = prop.role === "woodland-junction-understory";
       const islandRock = prop.role === "redstone-lava-island";
-      const woodlandTree = woodland && prop.actor === woodlandPalette?.tree;
+      const sceneCrown = prop.role === "woodland-scenic-crown";
+      const woodlandTree = sceneCrown || (woodland && prop.actor === woodlandPalette?.tree);
+      if (sceneCrown && plan.routes.some(route => !crownClearance(width,depth,prop.scale,routeEdgeDistance(prop,route)))) continue;
       const softPlants = jungle && !jungleCanopy && !jungleScene || woodland && !woodlandTree || prop.role === "agria-bank" ||
         ["agria-crest-grove", "agria-slope-belt"].includes(prop.role) && prop.actor === "AgriaUnderbrush" ||
         prop.role === "agria-understory" && !prop.actor.startsWith("Rock") || redstone && plants;
@@ -979,6 +1005,9 @@ export async function worldDecor(
     const failures: string[] = [];
     const blocks = plan.blocks.flatMap((owner, i) => (owner === index ? [i] : []));
     const composed = spec.mode === "mission";
+    const framedCourt = composed && !natural && mirror < 0 &&
+      spec.architecture?.sites[zone.id]?.composition?.landmarkFrame === "east28";
+    const courtZ = framedCourt ? surface.heights.sample(zone.center).height : 0;
     // Cargo comes from measured rows in storage bays or at room edges.
     const placedCargo = new Set(
       structures.facility.spaces
@@ -1360,6 +1389,14 @@ export async function worldDecor(
         const facing =
           (pocket?.facing === undefined ? angleToRoute : pocket.facing * Math.PI / 180) ??
           (composed && !natural ? Math.floor(noise(4) * 4) / 4 : noise(4)) * Math.PI * 2;
+        // Filter before fitCourtDecor commits the footprint. Authored groups, natural
+        // boundaries and explicit actor pockets keep their own placement rules.
+        if (framedCourt && pocket && !pocket.actors && !pocket.paint && !role &&
+            (radius >= 1 || size.height * scale >= 2)) {
+          const frame = propFrame([zone.center.x,zone.center.y,courtZ],
+            {at:[x,y,sample.height],scale:[scale,scale,scale],rotation:facing},bounds);
+          if (frame === "rim") continue;
+        }
         if (styled?.spatial === "temple" && role === "landmark" && !monument) monument = point;
         if (!positions.every(position => respectsScene(model.actor.id, position)) ||
             fitCourtDecor?.(positions.map(position => ({ ...position, radius }))) === false) continue;
@@ -1379,6 +1416,11 @@ export async function worldDecor(
             ...(scale === 1 ? {} : { scale: { x: scale, y: scale, z: scale } }),
           });
           used.push({ ...position, radius });
+          if (framedCourt && pocket && !pocket.actors && !pocket.paint &&
+              pocket.facing===undefined && !align && !role && scale===1 &&
+              model.actor.id==="Floodlight" && model.variation===2) {
+            looseLights.push({site:zone.id,object:placements.at(-1)!,support:used.at(-1)!});
+          }
         }
         if (
           natural &&
@@ -1561,6 +1603,13 @@ export async function worldDecor(
       await appendLandscape(props, count);
     }
   }
+  if (spec.architecture?.referenceMode && !spec.decorTarget) {
+    const samples = woodlandSamples(spec,plan,{left:0,bottom:0,right:spec.width,top:spec.height}).sort(woodlandOrder);
+    // Keep an understory reserve. Explicit pockets and stations have already won their space.
+    const treeLimit = Math.min(420,Math.ceil(samples.length * .21));
+    await appendLandscape(samples.filter(p=>p.role==="woodland-scenic-crown"),treeLimit);
+    await appendLandscape(samples.filter(p=>p.role==="woodland-scenic-edge"),Math.min(610,Math.ceil(samples.length*.39)));
+  }
   if (spec.reliefDressing) {
     const { large, small, limit } = spec.reliefDressing;
     const ridgeline: (Omit<MarsaraProp, "role"> & { role: string })[] = [];
@@ -1590,6 +1639,9 @@ export async function worldDecor(
     await appendLandscape(ridgeline, Math.floor(limit * .45));
     await appendLandscape(chips, limit - (marsaraDetails["relief-ridge"] ?? 0));
   }
+  if (spec.architecture?.referenceMode && !spec.decorTarget)
+    for (const fringe of fringeProposals(spec,plan,placements))
+      await appendLandscape(fringe.props,fringe.limit);
   if (spec.decorTarget !== undefined) {
     const tileSet = plan.zones[0].tileSet;
     const woodlandBounds = focusWoodland && (spec.playableBounds ??
@@ -1724,6 +1776,64 @@ export async function worldDecor(
     const count = structureActors.length + placements.length;
     if (count < spec.decorTarget) throw Error(`WORLD_DECOR_TARGET_SHORTFALL: placed ${count} of ${spec.decorTarget}`);
   }
+  const frontage = await sceneFrontage([spec,plan,structures,surface,measuredActor,used,fitCourtDecor],
+    scenicTypes,campaign?.decorBudget.max??Infinity);
+  for(const {catalogId} of frontage.objects){
+    scenicTypes.add(catalogId);
+    if(evidence && scenicActor(evidence,catalogId))qualifying.add(catalogId);
+  }
+  placements.push(...frontage.objects);
+  linked.groups.push(...frontage.groups);
+  if (accents.length) {
+    const fit = (groups: typeof accents) => placeLinkedDecor(spec, { ...plan, decorGroups: groups }, structures,
+      surface, measuredActor, used, fitCourtDecor);
+    const extra: Awaited<ReturnType<typeof fit>> = {objects:[],groups:[]};
+    for(const part of await tryAccents(accents,fit,retryAccent)){
+      extra.objects.push(...part.objects);
+      extra.groups.push(...part.groups);
+    }
+    for (const {catalogId} of extra.objects) {
+      scenicTypes.add(catalogId);
+      if (evidence && scenicActor(evidence, catalogId)) qualifying.add(catalogId);
+    }
+    if (campaign && scenicTypes.size > campaign.decorBudget.max)
+      throw Error("WORLD_DECOR_GROUP_BUDGET: accents exceed " + campaign.decorBudget.max);
+    placements.push(...extra.objects);
+    linked.groups.push(...extra.groups);
+  }
+  for(const zone of spec.zones.filter(z=>z.courtMarkings)){
+    const rejected:Record<string,number>={};
+    const reject=(why:string)=>{rejected[why]=(rejected[why]??0)+1;return false;};
+    const paint=courtMarkings(spec,zone.id,(p,material)=>{
+      const x=Math.floor(p.x),y=Math.floor(p.y);
+      if(x<1||y<1||x>=spec.width-1||y>=spec.height-1)return reject("bounds");
+      if(dominantMaterial(surface,p.x,p.y)!==material)return reject("material");
+      if(surface.heights.sample(p).slope>.24)return reject("slope");
+      if((surface.visibility?.raw(x,y)??0)&5)return reject("flags");
+      if(riverDepth(p.x,p.y,structures)>.1||canyonLiquid?.(p.x,p.y))return reject("water");
+      if(used.some(q=>Math.hypot(q.x-p.x,q.y-p.y)<q.radius+.18))return reject("reserved");
+      if(placements.some(q=>q.catalogId==="Decal"&&Math.hypot(q.position.x-p.x,q.position.y-p.y)<1))
+        return reject("overlap");
+      return true;
+    });
+    if(!paint.length)throw new CourtMarkingConflict(zone.id,"NO_SUPPORT",rejected);
+    if(paint.length>roadsideBudget())throw new CourtMarkingConflict(zone.id,"BUDGET");
+    for(const variation of new Set(paint.map(p=>p.variation))){
+      const {actor}=await palette.resolveAsset("Decal",variation);
+      if(campaign&&!scenicTypes.has(actor.id)&&scenicTypes.size>=campaign.decorBudget.max)
+        throw new CourtMarkingConflict(zone.id,"BUDGET");
+      scenicTypes.add(actor.id);
+      if(evidence&&scenicActor(evidence,actor.id))qualifying.add(actor.id);
+      const row=paint.filter(p=>p.variation===variation);
+      for(const p of row){
+        if(!respectsScene(actor.id,p))throw new CourtMarkingConflict(zone.id,"CAP");
+        placements.push({kind:"Doodad",catalogId:actor.id,variation,
+        position:{x:p.x,y:p.y,z:surface.heights.sample(p).height+.015},
+        flags:{HeightAbsolute:"1"},rotation:p.rotation});
+      }
+      markings.push({from:zone.id,to:zone.id,material:dominantMaterial(surface,row[0].x,row[0].y)!,variation,count:row.length});
+    }
+  }
   const qualifyingByRole: Record<string, number> = {};
   const farmPlots = plan.farmPlots?.map(plot => {
     const bed = farmBed(plot);
@@ -1736,8 +1846,24 @@ export async function worldDecor(
     const role = evidence!.actors[id]!.role;
     qualifyingByRole[role] = 1 + (qualifyingByRole[role] ?? 0);
   }
+  // Finalize after layout so a removed lamp cannot reroll later groups.
+  const spares: import("./sceneSpill.js").LooseLight[]=[];
+  for(const light of looseLights){
+    const {site,object,support}=light;
+    const {x,y,z}=object.position;
+    const omit=spec.architecture?.sites[site]?.composition?.omitSpareLight;
+    if(omit && Math.hypot(x-omit.x,y-omit.y)<0.001 &&
+       looseLights.some(o=>o.site===site && o.object!==object)){
+      const index=placements.indexOf(object),foot=used.indexOf(support);
+      if(index<0||foot<initialReservations)throw Error("WORLD_LIGHT_SUPPORT_CHANGED");
+      placements.splice(index,1);
+      used.splice(foot,1);
+    }else spares.push({site,x,y,z:z??0,rotation:object.rotation??0});
+  }
   return {
+    spares,
     placements,
+    measuredActor,
     architectureFootprints: plan.architecture ? used.slice(initialReservations) : [],
     workDecks,
     ...(farmPlots ? { farmPlots } : {}),
@@ -1747,6 +1873,7 @@ export async function worldDecor(
     jungleDetails,
     redstoneWaysideDecor, roadsideDecor, woodlandDecor,
     landscapeVariants, builtPortFloors, builtPortApproaches, builtPortFrontages, builtPortDistricts, builtPortFinishing,
+    frontage: frontage.decisions,
     decorGroups: linked.groups,
     cliffDressing,
     shoreDressing,

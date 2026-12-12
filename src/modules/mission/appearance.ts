@@ -20,16 +20,20 @@ type Foundation = Awaited<ReturnType<DocumentWorkspace["plan"]>>;
 export async function prepareMissionCatalog(
   copy: Workspace,
   casc: CascWorkspace,
-  foundation: Foundation,
+  foundation: Pick<Foundation,"resolvedDependencies">,
   nativeCatalogFiles: ReadonlySet<string>,
 ) {
   const data = new DataWorkspace(copy);
   data.nativeCatalogFiles = nativeCatalogFiles;
   const browse = new BrowseWorkspace(copy, data);
-  for (const dependency of foundation.resolvedDependencies.ordered) {
+  const ordered = foundation.resolvedDependencies.ordered;
+  const builtins = ordered.filter(dependency => dependency.source === "builtin");
+  const mounts = await casc.ensurePackages(builtins.map(dependency => dependency.file), ["catalogs"], []);
+  let index = 0;
+  for (const dependency of ordered) {
     const root =
       dependency.source === "builtin"
-        ? (await casc.ensurePackage(dependency.file.toLowerCase(), ["catalogs"], [])).root
+        ? mounts[index++].root
         : dependency.root!;
     data.addDependencyRoot(root, dependency.file.toLowerCase());
     browse.addDependencyRoot(root);

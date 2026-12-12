@@ -1,3 +1,5 @@
+import { pathingFiles } from "../terrain/paintedCellMasks.js";
+import { worldCoverage } from "./worldCoverage.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -27,7 +29,7 @@ export async function surveyWorldArchive(workspace: Workspace, input: z.output<t
     const revision = await archiveSha();
     await extractArchive(archive, extracted);
     const files = new Map<string, Buffer>();
-    await Promise.all(["Objects", "MapInfo", "t3Terrain.xml", "t3HeightMap", "t3CellFlags",
+    await Promise.all([...Object.values(pathingFiles), "Objects", "MapInfo", "t3Terrain.xml", "t3HeightMap", "t3CellFlags",
       "t3SyncTextureInfo", "t3TextureMasks", "t3Water", "Base.SC2Data/GameData/WaterData.xml"].map(async name => {
       try { files.set(name, await fs.readFile(path.join(extracted, name))); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -59,10 +61,11 @@ export async function surveyWorldArchive(workspace: Workspace, input: z.output<t
       source: { gridOrigin: "southwest", sha256: revision, evidence, mapInfoVersion },
       playable, ...terrain, ...texture, ...water, ...input.annotations,
     }));
-    parseTacticalSurvey(bytes);
+    const coverage = worldCoverage(parseTacticalSurvey(bytes));
+    const components = Object.fromEntries([...files].map(([key,data])=>[key,createHash("sha256").update(data).digest("hex")]));
     const file = path.join(folder, "Survey.json");
     await fs.writeFile(file, bytes, { flag: "wx" });
-    return { survey: path.relative(workspace.root, file).replaceAll("\\", "/"), archiveSha256: revision, evidence,
+    return { survey: path.relative(workspace.root, file).replaceAll("\\", "/"), archiveSha256: revision, evidence, coverage, components,
       mapInfoVersion, width: terrain.width, height: terrain.height };
   } finally {
     await fs.rm(extracted, { recursive: true, force: true });

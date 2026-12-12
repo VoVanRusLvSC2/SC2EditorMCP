@@ -2,15 +2,16 @@ import { readDecorEvidence, scenicActor, type DecorEvidence } from "../placement
 import { readWorldStyles } from "./missionLandscape.js";
 import type { WorldLayout } from "./plan.js";
 
-export async function selectDecorCoverage(layout: WorldLayout, reference: string) {
+export async function selectDecorCoverage(layout: WorldLayout, reference: string, mode?: "wol_main") {
   const [evidence, registry] = await Promise.all([readDecorEvidence(), readWorldStyles()]);
   const stock = Object.entries(evidence.missions).flatMap(([id, mission]) =>
     mission?.status === "measured" && mission.actors && mission.tileset
       ? [{ ...mission, id, actors: mission.actors, tileset: mission.tileset }]
       : [],
   );
-  const references = stock.filter((map) => map.mapRole !== "test");
-  const named = stock.filter((map) => map.id === reference);
+  const eligible = mode === "wol_main" ? stock.filter(m=>m.campaign==="wol"&&m.mapRole==="main") : stock;
+  const references = eligible.filter((map) => map.mapRole !== "test");
+  const named = eligible.filter((map) => map.id === reference);
   if (reference !== "auto" && !named.length)
     throw Error("WORLD_DECOR_REFERENCE_UNAVAILABLE: " + reference);
   const zones = layout.zones.map((zone) => {

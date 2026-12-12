@@ -1,3 +1,5 @@
+import type { PlacedObjectRecord } from "../placement/document.js";
+import { jointPlacement } from "./jointPlacement.js";
 import * as z from "zod/v4";
 import { segmentDistance, valueNoise } from "../terrain/geometry.js";
 import { RAMP_INSERTION_RADIUS, rampFrameOverlaps } from "../terrain/rampProfile.js";
@@ -13,6 +15,49 @@ import { baseGateCount, regionalDeckRows, regionalGarrisonTargets, regionalSuppo
 export const zergBaseRole = z.enum(["stronghold", "brood", "satellite", "relay"]);
 
 const point = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
+export const barracksAddon = z.object({
+  offset: point,
+  radius: z.number().positive().max(4),
+}).strict().refine(({offset,radius}) =>
+  Math.abs(offset.x) <= 6 && Math.abs(offset.y) <= 6 &&
+  Math.max(Math.abs(offset.x), Math.abs(offset.y)) >= 2.5 &&
+  radius <= Math.hypot(offset.x,offset.y),
+  "Expected an adjacent pad outside the production building");
+
+// The brief specifies the envelope, including any desired safety margin.
+// Round only the final center. The slot and readback checks use the same grid.
+export function addonPad(anchor: Point2, request: z.output<typeof barracksAddon>) {
+  return {x:Math.round(anchor.x+request.offset.x), y:Math.round(anchor.y+request.offset.y), radius:request.radius};
+}
+type ReservedPad = ReturnType<typeof addonPad>;
+export function assertAddonClear(site:string, pad:ReservedPad, neighbours:readonly ReservedPad[]) {
+  if (neighbours.some(q => !(Math.hypot(q.x-pad.x,q.y-pad.y) >= pad.radius+q.radius+.25)))
+    throw Error("WORLD_DEFENSE_ADDON_COLLISION: "+site);
+}
+
+export function assertSavedAddon(
+  site: string,
+  pad: ReservedPad,
+  request: z.output<typeof barracksAddon>,
+  parent: number,
+  radii: ReadonlyMap<number, number>,
+  objects: readonly Pick<PlacedObjectRecord, "kind" | "id" | "catalogId" | "position">[],
+) {
+  const units = objects.filter(o => o.kind === "ObjectUnit");
+  const building = units.find(o => o.id === parent && o.catalogId === "Barracks");
+  const [x,y] = building?.position?.split(",").map(Number) ?? [];
+  const at = addonPad({x,y}, request);
+  if (at.x !== pad.x || at.y !== pad.y ||
+    [...radii.keys()].some(id => !units.some(u => u.id === id)))
+    throw Error("WORLD_DEFENSE_ADDON_READBACK: " + site);
+  const neighbours = objects.flatMap(o => {
+    if (o === building || (o.kind !== "ObjectUnit" && o.kind !== "ObjectDoodad")) return [];
+    const [x,y] = o.position?.split(",").map(Number) ?? [];
+    const radius = o.kind === "ObjectUnit" && o.id !== undefined ? radii.get(o.id) ?? 0 : 0;
+    return [{x,y,radius}];
+  });
+  assertAddonClear(site,pad,neighbours);
+}
 const base = z
   .object({
     id: z.string().min(1).max(64),
@@ -20,6 +65,8 @@ const base = z
     faction: z.enum(["terran", "zerg"]),
     zergBase: zergBaseRole.optional(),
     productionYard: z.literal(true).optional(),
+    barracksAddon: barracksAddon.optional(),
+    supportLayout: z.enum(["vary","complete"]).optional(),
     zergGarrison: z.literal(true).optional(),
     zergEconomy: z.literal(true).optional(),
     // Approach points lie outside the base and may come from an authored road.
@@ -319,15 +366,14 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
   const taken = [...fixed, { ...c, radius: 3 }];
   const relocations: { objectId: number; position: Point2 }[] = [];
   const support: { id: string; position: Point2; neutral: boolean }[] = [];
-  function slot(radius: number, target: Point2) {
-    let found: Point2 | undefined,
-      nearest = Infinity;
+  function* slots(radius: number, target?: Point2) {
+    let nearest = Infinity;
     for (let y = bounds.minY + 3.5; y <= bounds.maxY - 3.5; y++)
       for (let x = bounds.minX + 3.5; x <= bounds.maxX - 3.5; x++) {
-        const p = { x, y },
-          distance = dist(p, target);
+        const p = { x, y };
+        const distance = target ? dist(p, target) : 0;
+        if (target && distance >= nearest) continue;
         if (
-          distance >= nearest ||
           !usable(p, radius) ||
           taken.some((q) => dist(q, p) < q.radius + radius + 0.25) ||
           best.some((q) => dist(q, p) < radius + 1.2 || segmentDistance(p, q, c) < radius + 0.7) ||
@@ -335,9 +381,13 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
           !(naturalDeck ? onDeck(p, radius + .5) : deck.some((s) => inside(p, s.area)))
         )
           continue;
-        found = p;
         nearest = distance;
+        yield p;
       }
+  }
+  function slot(radius: number, target: Point2) {
+    let found: Point2 | undefined;
+    for (const p of slots(radius, target)) found = p;
     if (found) taken.push({ ...found, radius });
     return found;
   }
@@ -382,6 +432,9 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
     const preferred = targetsFor?.(id === "Factory" ? "EngineeringBay" : id) ?? legacy;
     return legacy.flatMap((target, i) => i < existing ? [] : [{ id, radius, target, preferred: preferred[i] }]);
   });
+  const annex = site.barracksAddon;
+  if (annex && (site.faction!=="terran" || !requests.some(r=>r.id==="Barracks")))
+    throw Error("WORLD_DEFENSE_ADDON_REQUIRES_GENERATED_BARRACKS: "+site.id);
   const fixedSlots = taken.length;
   const indices = requests.map((_, i) => i);
   function fitSupport(order: number[], oriented: boolean) {
@@ -404,6 +457,51 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
       if (prior.positions.size >= fit.positions.size) fit = prior;
     }
   }
+  let search: {status:string; nodes:number; domains:number[]}|undefined;
+  const secondDepot = regional && site.faction === "terran" && !brief.obstacles.some(o=>o.type==="SupplyDepot" && inside(o,bounds)) && requests.find(r=>r.id==="SupplyDepot");
+  if (annex || site.supportLayout || fit.positions.size < requests.length) {
+    taken.length = fixedSlots;
+    const tasks = secondDepot ? [...requests,secondDepot] : requests;
+    // Rotate service wings around the headquarters while retaining the defended gate for bunkers.
+    const sector = brief.seed % 8;
+    function padFits(anchor:Point2){
+      const p=addonPad(anchor,annex!);
+      const r=p.radius;
+      return usable(p,r) && onDeck(p,r) &&
+        Math.max(Math.abs(p.x-anchor.x),Math.abs(p.y-anchor.y)) >= 2.5 &&
+        !taken.some(q=>dist(p,q)<r+q.radius+.25) &&
+        !best.some(q=>dist(p,q)<r+1.2 || segmentDistance(p,q,c)<r+.7) &&
+        !gates.some(g=>segmentDistance(p,g.center,c)<r+1.8);
+    }
+    const domains = tasks.map(({id,radius,target,preferred},i) => {
+      const angle = Math.PI * (sector + (id==="SupplyDepot" ? (i===requests.length ? 6 : 2) :
+        id==="EngineeringBay" ? 1 : id==="VespeneGeyser" ? 4 : 0)) / 4;
+      const goal = site.supportLayout && id!=="Bunker" && id!=="SpineCrawler"
+        ? {x:c.x+7*Math.cos(angle),y:c.y+7*Math.sin(angle)} : preferred;
+      return [...slots(radius)].filter(p=>!annex || id!=="Barracks" || padFits(p))
+        .filter(p=>id!=="Bunker" || dist(p,target)<=6)
+        .sort((a,b)=>dist(a,goal)-dist(b,goal));
+    });
+    const compatible = (p:Point2,q:Point2,i:number,j:number) =>
+      dist(p,q)>=tasks[i].radius+tasks[j].radius+.25 &&
+      (!annex || tasks[i].id!=="Barracks" || dist(addonPad(p,annex),q)>=annex.radius+tasks[j].radius+.25) &&
+      (!annex || tasks[j].id!=="Barracks" || dist(addonPad(q,annex),p)>=annex.radius+tasks[i].radius+.25);
+    let result=jointPlacement(domains,compatible);
+    let nodes=result.nodes;
+    if ((annex || site.supportLayout==="complete") && result.status!=="solved")
+      throw Error("WORLD_DEFENSE_SUPPORT_"+result.status+": "+JSON.stringify({
+        site:site.id,nodes,reconsider:"support targets or court boundary",
+        domains:tasks.map((t,i)=>({role:t.id,slots:domains[i].length}))}));
+    if (secondDepot && result.status!=="solved") {
+      result=jointPlacement(domains.slice(0,-1),compatible);
+      nodes+=result.nodes;
+    }
+    search={status:result.status,nodes,domains:domains.map(d=>d.length)};
+    if(result.status==="solved"){
+      if(secondDepot && result.selected.size>requests.length)requests.push(secondDepot);
+      fit={positions:result.selected,footprints:requests.map(({radius},i)=>({...result.selected.get(i)!,radius}))};
+    }
+  }
   taken.splice(fixedSlots, taken.length - fixedSlots, ...fit.footprints);
   for (const [i, { id }] of requests.entries()) {
     const position = fit.positions.get(i);
@@ -413,7 +511,7 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
     else if (site.zergEconomy && id === "VespeneGeyser")
       throw Error("WORLD_DEFENSE_SUPPORT_CLEARANCE: " + site.id + "/" + id);
   }
-  if (regional && site.faction === "terran" && support.some(building => building.id === "SupplyDepot")) {
+  if (regional && site.faction === "terran" && support.filter(building => building.id === "SupplyDepot").length === 1) {
     const existing = brief.obstacles.some(o => o.type === "SupplyDepot" && inside(o, bounds));
     const position = existing ? undefined : slot(1.3, targetsFor?.("SupplyDepot")?.[0] ?? c);
     if (position) support.push({ id: "SupplyDepot", position, neutral: false });
@@ -447,6 +545,9 @@ function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: R
     minerals: best,
     workers,
     support,
+    ...(annex && {addon:addonPad(support.find(s=>s.id==="Barracks")!.position,annex),
+      supportRadii:support.map(s=>templates.find(([id])=>id===s.id)![1])}),
+    ...(search && { search: {...search, missing:requests.flatMap(({id},i)=>fit.positions.has(i)?[]:[id])} }),
     relocations,
     strokes,
   };
@@ -789,11 +890,14 @@ export function worldDefenseBrief(
     roads: layout.routes.map((r) => ({ points: r.points, width: r.width, central:r.central, kind:r.kind })),
     bases: layout.zones.flatMap(({ id, center, artRole, zergBase, zergGarrison, zergEconomy }) => {
       if (artRole !== "terran" && artRole !== "zerg") return [];
+      const zone = spec.zones.find(z=>z.id===id);
       const footprint = zergBase && zergBaseProfiles[zergBase];
       const compactBrood = spec.landscape === "campaign" && zergBase === "brood" &&
         Math.max(spec.width, spec.height) <= 88;
       return [{
         id, center, faction: artRole, zergBase,
+        ...(zone?.supportLayout && {supportLayout:zone.supportLayout}),
+        ...(zone?.barracksAddon && {barracksAddon:zone.barracksAddon}),
         ...(spec.districtDrainage && spec.starts.includes(id) ? {productionYard:true} : {}),
         ...(zergGarrison ? { zergGarrison } : {}),
         ...(zergEconomy ? { zergEconomy } : {}),
