@@ -10,7 +10,6 @@ import process from "node:process";
 import console from "node:console";
 import { performance } from "node:perf_hooks";
 
-const root = await mkdtemp(join(tmpdir(), "sc2-profiles-"));
 const profiles = process.argv.slice(2);
 if (profiles.includes("--profiles")) {
   const { moduleProfiles } = await import(
@@ -18,8 +17,8 @@ if (profiles.includes("--profiles")) {
   );
   profiles.splice(0, profiles.length, ...Object.keys(moduleProfiles()));
 }
-const repeats = Number(process.env.SC2_BENCH_REPEATS ?? 0);
-if (!Number.isSafeInteger(repeats) || repeats < 0 || repeats > 1000)
+const requested = Number(process.env.SC2_BENCH_REPEATS ?? 0);
+if (!Number.isSafeInteger(requested) || requested < 0 || requested > 1000)
   throw Error("Invalid repeat count");
 const probe = `import * as mod from "node:module";
 import {pathToFileURL} from "node:url";
@@ -28,10 +27,15 @@ const prefix=pathToFileURL(resolve("dist")).href+"/", files=new Set();
 mod.registerHooks?.({load(url,ctx,next){const r=next(url,ctx); if(url.startsWith(prefix)) files.add(url); return r;}});
 await import("./dist/index.js");
 console.error("startup="+JSON.stringify({rss:process.memoryUsage().rss,files:mod.registerHooks?files.size:null,cpu:process.cpuUsage()}));`;
+const root = await mkdtemp(join(tmpdir(), "sc2-profiles-"));
 try {
   for (const profile of profiles.length
     ? profiles
     : ["minimal", "focused-data", "workflow", "all"]) {
+    // Only the four comparable profiles have a defined first-call workload.
+    const repeats = ["minimal", "focused-data", "workflow", "all"].includes(profile)
+      ? requested
+      : 0;
     const start = performance.now();
     const child = spawn(process.execPath, ["--input-type=module", "-e", probe], {
       env: {
