@@ -97,6 +97,16 @@ For another task, use the [module index](docs/AUTHORING_MODULES.md#module-index)
 
 Run `npm run test:authoring` for command parsing, hero recipes and recovery-folder lookup. For the full developer suite, run `npm run test:fixtures` once in a clone with full history, build the native helpers with `npm run archive:build` and `npm run casc:build`, then run `npm test`. The CASC build downloads the pinned CascLib source. Integrations that use an external Editor or game toolkit also need their respective runtimes. Reconnect the client after rebuilding. [Test setup](docs/VERIFICATION.md#reproduce-the-authoring-checks) · [Architecture](docs/ARCHITECTURE.md) · [Repository layout](docs/REPOSITORY_STRUCTURE.md) · [Browser workbench](docs/GUI_WORKBENCH.md) · [Publication](PUBLISHING.md)
 
+## Boss encounters on existing maps
+
+See [encounter authoring and checks](docs/BOSS_ENCOUNTERS.md) for AI declarations,
+shared Data links, an independent pulse, native GUI phases and boss bars.
+Install the optional [pinned encounter libraries](docs/BOSS_ENCOUNTERS.md#offline-dependencies)
+to enable ModKit entity cards, graph analysis and historical Galaxy/UI comparisons.
+Source acknowledgments from the project owner: **vise** and **tavl**
+(**Talv** in the existing research credits), alongside the ModKit contributors.
+See [credits and source boundaries](CREDITS.md).
+
 ## License and credits
 
 Original code: Copyright (c) 2026 **VoVanRusLvSC2**

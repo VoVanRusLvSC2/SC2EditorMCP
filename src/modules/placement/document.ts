@@ -595,6 +595,16 @@ export class PlacementDocument {
         case "rotate":
           this.rotate(operation.objectId, operation.rotation);
           break;
+        case "retypeUnit": {
+          const node = this.objectNode(operation.objectId);
+          if (this.root().attrs.Version !== "27" || node.tag !== "ObjectUnit" ||
+            node.attrs.UnitType !== operation.from || node.attrs.Player !== String(operation.owner) ||
+            !/^[A-Za-z_][A-Za-z0-9_]*$/.test(operation.to) || operation.from === operation.to ||
+            this.list().filter(o => o.id === operation.objectId).length !== 1)
+            throw Error("PLACEMENT_RETYPE_SOURCE_MISMATCH");
+          this.setAttribute(operation.objectId, "UnitType", operation.to);
+          break;
+        }
         case "scale":
           this.scale(operation.objectId, operation.scale);
           break;

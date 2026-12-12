@@ -3,7 +3,13 @@ import * as z from 'zod/v4';
 import { ScriptWorkspace, scriptPlanSchema } from './workspace.js';
 const file = z.string().min(1), name = z.string().regex(/^[A-Za-z_][A-Za-z_0-9]*$/), limit = z.number().int().min(1).max(500).default(50);
 const result = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] });
-export function registerScriptTools(server: McpServer, s: ScriptWorkspace) {
+import type {CascWorkspace} from '../casc/workspace.js';
+import {aiNativeSearch} from './aiNatives.js';
+export function registerScriptTools(server: McpServer, s: ScriptWorkspace, getCasc?:()=>CascWorkspace) {
+    server.registerTool('script.ai_natives',{description:'Search installed Core AI and tactical native signatures. Optional entryFile checks identical resolved include sources. Does not enable calls or run the game.',inputSchema:z.object({query:z.string().max(128).default(''),entryFile:file.optional(),offset:z.number().int().min(0).max(100000).default(0),limit:z.number().int().min(1).max(100).default(25)}).strict(),annotations:{readOnlyHint:true}},async args=>{
+      if(!getCasc)throw Error('AI_LIBRARY_CASC_UNAVAILABLE');
+      return result(await aiNativeSearch(getCasc(),args,await s.baseNativeNames(),args.entryFile?await s.linkedLibraries(args.entryFile):undefined));
+    });
     server.registerTool('script.inspect', { description: 'Read-only Galaxy index, file hashes, Includes, diagnostics, native provenance and bounded cache status. Not a target compiler.', inputSchema: z.object({}).strict() }, async () => result(await s.inspect()));
     server.registerTool('script.symbols', { description: 'Paginated function/prototype/global/struct signatures without full files.', inputSchema: z.object({ file: file.optional(), query: z.string().optional(), offset: z.number().int().min(0).default(0), limit }).strict() }, async (a) => result(await s.symbols(a)));
     server.registerTool('script.references', { description: 'Token and string candidates. Supply an entryFile and a declaration/use file and offset for optional symbol bindings from Galaxy Toolkit.', inputSchema: z.object({ name, limit, entryFile:file.optional(), file:file.optional(), offset:z.number().int().nonnegative().optional() }).strict() }, async ({name,limit,...scope}) => result(await s.references(name,limit,Object.values(scope).some(v=>v!==undefined)?scope:undefined)));

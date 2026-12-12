@@ -87,7 +87,9 @@ export function createProjectServer(project: Project) {
     enabled("text") ? { workspace: project.text } : undefined,
     enabled("data") ? { workspace: project.data } : undefined,
     enabled("browse") ? { workspace: project.browse } : undefined,
-    enabled("placement") ? { workspace: project.placement } : undefined,
+    enabled("placement")
+      ? { workspace: project.placement, data: enabled("data") ? project.data : undefined }
+      : undefined,
     enabled("ai") ? { workspace: project.ai } : undefined,
     enabled("terrain") ? { workspace: project.terrain } : undefined,
     enabled("ui"),
@@ -273,7 +275,7 @@ export function createProjectServer(project: Project) {
       { data: enabled("data"), map: enabled("map") },
       project.mapPreview,
     );
-  if (enabled("script")) registerScriptTools(server, project.script);
+  if (enabled("script")) registerScriptTools(server, project.script, () => project.casc);
   if (enabled("script")) registerTriggerTools(server, project.trigger);
   registerAuthoringTools(server, project, {
     script: enabled("script"),

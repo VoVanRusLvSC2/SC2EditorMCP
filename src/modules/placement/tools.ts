@@ -1,3 +1,5 @@
+import type {DataWorkspace} from "../data/workspace.js";
+import {inspectCatalog} from "../data/encounterCatalog.js";
 import {checkPlacementGeometry} from './geometryCheck.js';
 import {editorVisibility} from './editorVisibility.js';
 import {PointWorkspace,pointPlanSchema} from "./points.js";
@@ -82,6 +84,7 @@ const addCommon = {
   bounds: bounds.optional(),
 };
 export interface PlacementToolContext {
+  data?:DataWorkspace;
   workspace: PlacementWorkspace;
 }
 export const addPlacementSchema = z.object(addCommon);
@@ -312,6 +315,15 @@ export function registerPlacementTools(server: McpServer, context: PlacementTool
         >[0]),
       ),
   );
+  server.registerTool("placement.retype_unit",{
+    description:"Plan a guarded Objects v27 UnitType replacement. Match original Unit ID and owner, resolve the new catalog Unit and preserve the placed ID used by triggers. Apply through placement.apply.",
+    inputSchema:z.object({...commonFiles,objectId:z.number().int().positive(),owner:z.number().int().min(0).max(15),
+      includeEntityCard:z.boolean().default(false),from:z.string().min(1).max(128),to:z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/).max(128)}).strict()
+  }, async ({includeEntityCard,...args})=>{
+      const plan=await placement.retypeUnit(args);
+      if(!includeEntityCard)return textResult(plan);
+      return textResult({...plan,entity:context.data?await inspectCatalog(context.data,"Unit",args.to):{state:"data_profile_disabled"}});
+    });
   server.registerTool(
     "placement.scale",
     {

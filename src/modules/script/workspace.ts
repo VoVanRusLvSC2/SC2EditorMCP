@@ -1,3 +1,4 @@
+import {compareNativeCalls} from "./aiNatives.js";
 import * as z from 'zod/v4';
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -123,6 +124,13 @@ export class ScriptWorkspace {
         exists.set(file, raw.exists || raw.staged);
         docs.set(file, this.document(file, raw.text));
     } return { sources, exists, docs, fingerprint: hash(JSON.stringify([...sources].map(([f, s]) => [f, exists.get(f), hash(s)]))) }; }
+    async baseNativeNames() {return new Set((await this.api()).functions.map(fn=>fn.name));}
+    async linkedLibraries(file: string) {
+        const entry=this.key(file), state=await this.snapshot();
+        if (!state.sources.has(entry)) throw Error('SCRIPT_FILE_NOT_FOUND');
+        if (!this.dependencySources) throw Error('SCRIPT_DEPENDENCY_RESOLVER_UNAVAILABLE');
+        return this.dependencySources(state.sources,entry);
+    }
     async inspect() { const s = await this.snapshot(), api = await this.api(); return { fingerprint: s.fingerprint, files: [...s.docs].map(([file, d]) => ({ file, sha256: hash(d.source), bytes: Buffer.byteLength(d.source), symbols: d.symbols.length, includes: d.includes, diagnostics: d.diagnostics })), nativeFunctions: api.functions.length, nativeEvidence: api.provenance, semanticCoverage: 'PARTIAL', compiler: 'NOT_EXECUTED', cache: { entries: this.cache.size, sourceBytes: this.cacheBytes, maxEntries: 128, maxSourceBytes: 32 * 1024 * 1024 } }; }
     async symbols(args: {
         file?: string;
@@ -230,7 +238,7 @@ export class ScriptWorkspace {
         const calls = [...s.docs].flatMap(([file, d]) => d.calls().filter(x => !x.member).map(c => ({ file, ...c, resolution: declarations.has(c.name) ? 'LOCAL_CANDIDATE' : native.has(c.name) ? 'PINNED_NATIVE' : 'UNRESOLVED' })));
         return { valid: !diagnostics.some(x => x.severity === 'error'), validationScope: 'LEXICAL_STRUCTURAL_AND_BOUNDED_TYPECHECK', semanticCoverage: 'PARTIAL', diagnostics, typecheck:{status:typed.some(x=>x.status==='REJECTED')?'REJECTED':typed.some(x=>x.status==='INCOMPLETE')?'INCOMPLETE':'VERIFIED_SUBSET',files:typed.map(x=>({file:x.file,status:x.status,checked:x.checked,unknown:x.unknown})),scope:typed[0]?.scope??'No Galaxy files'}, includes, callSummary: { total: calls.length, unresolved: calls.filter(x => x.resolution === 'UNRESOLVED').length }, unresolvedCalls: calls.filter(x => x.resolution === 'UNRESOLVED').slice(0, 100), unresolvedRules: ['Complex expression and assignment type checking', 'Native runtime/target-build compatibility', 'Include activation, local scope binding and external library resolution', 'Dynamic string function references and map resource links'], compiler: 'NOT_EXECUTED' };
     }
-    async validateSource(source:string){const api=await this.api(),doc=new GalaxyDocument(source),typecheck=checkGalaxyTypes(doc,api.byName);const diagnostics=[...doc.diagnostics,...typecheck.diagnostics];return {valid:!diagnostics.some(d=>d.severity==='error'),diagnostics,typecheck,compiler:'NOT_EXECUTED'};}
+    async validateSource(source:string){const api=await this.api(),doc=new GalaxyDocument(source),typecheck=checkGalaxyTypes(doc,api.byName);const diagnostics=[...doc.diagnostics,...typecheck.diagnostics];return {valid:!diagnostics.some(d=>d.severity==='error'),diagnostics,typecheck,nativeComparison:compareNativeCalls(doc),compiler:'NOT_EXECUTED'};}
     private async compareToolkit(s: Snapshot, requested?: string, focus?: GalaxyFocus, limit?: number) {
       if (!this.toolkit || !s.sources.size) return undefined;
       try {

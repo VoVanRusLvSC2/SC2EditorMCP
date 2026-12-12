@@ -1,3 +1,4 @@
+import {dependencyFile,modkitVersion,researchVersion} from "../encounter.js";
 import type {McpServer} from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import {promises as fs} from 'node:fs';
@@ -13,7 +14,11 @@ export function registerModkitIntegrationTools(server:McpServer,integration:Modk
     description:'Rebuild standard textured Minimap.tga using the original SC2 Editor by default. dryRun=false queues an owned full-map capture; poll editor.job, then repeat with jobId to stage its image. Source/dependency/archive revisions and native filters are guarded. Save with map.save. backend=overview explicitly selects a draft gray ModKit overview. Never changes vision/fog; in-game appearance requires observation.',
     inputSchema:z.object({directory:z.string().min(1).default('.'),backend:z.enum(['native','overview']).default('native'),jobId:z.string().uuid().optional(),size:z.union([z.literal(64),z.literal(128),z.literal(256),z.literal(512)]).default(256),dryRun:z.boolean().default(true),stage:z.boolean().default(true),backup:z.boolean().default(true)}).strict(),
   },args=>modkitToolResult(()=>preview.rebuildMinimap(args)));
-  server.registerTool('modkit.runtime',{description:'Report optional pinned ModKit runtime, Data/map/CASC adapters and setup requirements. Does not launch SC2.',inputSchema:z.object({}).strict(),annotations},()=>modkitToolResult(()=>integration.provenance()));
+  server.registerTool('modkit.runtime',{description:'Report optional pinned ModKit runtime, Data/map/CASC adapters, separate encounter dependencies and setup requirements. Does not launch SC2.',inputSchema:z.object({}).strict(),annotations},()=>modkitToolResult(async()=>({...await integration.provenance(),encounter:{
+    modkit:{state:dependencyFile("modkit.cjs").state,revision:modkitVersion},
+    research:{state:dependencyFile("reference.json").state,revision:researchVersion,build:96921},
+    setup:"npm run encounter:setup -- <modkit.zip> <research.zip> then restart MCP"
+  }})));
   if(enabled.data)server.registerTool('data.modkit.query',{
     description:'Read effective Data through the original ModKit SC2 ModContext and installed CASC/dependencies. Selected entities/fields or paged IDs; source provenance and unresolved mods remain explicit. Existing data.plan/apply writer is separate. Committed bytes only.',
     inputSchema:z.object({directory:z.string().min(1).default('.'),view:z.enum(['entities','authoring','ids','exists']).default('entities'),

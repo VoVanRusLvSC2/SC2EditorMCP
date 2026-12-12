@@ -21,6 +21,20 @@ their MapInfo and terrain format research and on their game-time experiments
 with missile, damage and movement events. The MCP implementation and acceptance
 scenarios were written here using the existing archive and game toolkits.
 
+## Encounter authoring and validation
+
+The project owner credits **vise** and **tavl** (also spelled **Talv** in
+the existing research credit above) for the source work used as references.
+The [ModKit Blizzard contributors](https://github.com/hometlt/ModKit-Blizzard)
+provided the typed catalog, entity cards, relation graph and isolation analysis. The reviewed archive
+was d4218ef890064108384e8b871081a02acaa86c87. The optional runtime retains
+its [existing pins and notices](docs/MODKIT_INTEGRATION.md).
+The sc2-ida-mcp-setup research snapshot 0c3e5bac69598d1e8a9139e1e1ff2e5377494b6a
+supplies the optional local 96921 UI, timing and Galaxy reference data.
+The offline installer retains ModKit and XML parser licenses alongside its build.
+SC2EditorMCP implements its own checks and loads declarations from local Core.
+No research binaries, address tables or dependency bundles are included here.
+
 Third-party implementations keep their own authorship and licenses:
 
 - ModKit contributors: static texture filtering adapted from `@modkit/scene`;

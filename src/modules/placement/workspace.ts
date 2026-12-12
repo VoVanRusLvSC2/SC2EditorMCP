@@ -722,6 +722,22 @@ export class PlacementWorkspace {
     return { plan, objects: args.objectIds.length, groundSnapping: true };
   }
 
+  async retypeUnit(args: { objectId:number; owner:number; from:string; to:string; objectFile:string; componentListFile:string }) {
+    const target = await this.resolvePlaceable("Unit",{id:args.to});
+    if (target.id !== args.to) throw Error("PLACEMENT_RETYPE_TARGET_MISMATCH");
+    const op:PlacementMutation={op:"retypeUnit",objectId:args.objectId,owner:args.owner,
+      from:args.from,to:target.id,sourceKey:target.key};
+    const raw=await this.workspace.readRaw(args.objectFile);
+    new PlacementDocument(raw.text,args.objectFile).apply([op]);
+    const plan=await this.remember({
+      request: { ...args, op }, objectFile:args.objectFile,componentListFile:args.componentListFile,
+      operations:[op], candidates:[], evidence:["OBSERVED_CATALOG_XML"],
+      warnings:["Object ID, owner and position retained. Check unit-specific overrides, footprint and existing trigger assumptions."],
+    });
+    if(!plan.applied && plan.sourceSha256[raw.file]!==textHash(raw.text))throw Error("OBJECTS_CHANGED_DURING_PLANNING");
+    return plan;
+  }
+
   async mutate(args: {
     outsidePlayableReason?:string;
     op: "move" | "rotate" | "scale" | "remove";
@@ -1141,7 +1157,7 @@ export class PlacementWorkspace {
         });
       const keys = new Set(
         plan.operations.flatMap((op) =>
-          op.op === "add" && op.object.sourceKey ? [op.object.sourceKey] : [],
+          op.op === "retypeUnit" ? [op.sourceKey] : op.op === "add" && op.object.sourceKey ? [op.object.sourceKey] : [],
         ),
       );
       const current = await this.browse.index();

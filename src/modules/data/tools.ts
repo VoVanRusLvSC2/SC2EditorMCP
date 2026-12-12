@@ -4,6 +4,9 @@ import { unitCopySchema } from './unitCopyRecipe.js';
 import { unitConfigureSchema, spellConfigureSchema } from "./configureRecipes.js";
 import {checkEffectPresentation,presentationSchema} from './presentation.js';
 import {checkUnitPresentation,unitPresentationSchema} from './unitPresentation.js';
+import {inspectCatalog} from "./encounterCatalog.js";
+import {reviewPulse} from "./pulseReview.js";
+import {isolationSchema,isolationReview} from "./isolation.js";
 import {compactDataBatch,compactDataValidation,DataResponseStore} from './responseStore.js';
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
@@ -276,9 +279,19 @@ export function registerDataTools(server: McpServer, context: DataToolContext): 
     inputSchema:spellRecipeSchema.safeExtend(bundleLifecycle),
   },async({file,dryRun,stage,backup,...recipe})=>authorResult(bundleResult({file,dryRun,stage,backup,operations:[{op:'recipe.spell',...recipe}]})));
   server.registerTool('data.peek',{description:'Cheap bounded Data lookup: ids/types and only requested effective fields. No raw XML, span trees or cross-reference scan. Map declarations by default; dependencies explicit. Pagination/provenance/unknown inheritance retained.',inputSchema:z.object({text:z.string().max(128).optional(),ids:z.array(z.string().max(128)).max(8).optional(),domain:z.string().max(128).optional(),fields:z.array(z.string().max(256)).max(12).default([]),includeDependencies:z.boolean().default(false),offset:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(20).default(8)}).strict()},async ({domain,...args})=>({content:[{type:'text' as const,text:JSON.stringify(await data.peek({...args,domains:domain?[domain]:undefined}))}]}));
+  server.registerTool("data.entity_card",{description:"Assemble an optional ModKit entity card from staged GameData and declared available dependencies. Includes relations, vitals, abilities and producers where available. Use data.context if unavailable.",inputSchema:z.object({domain:z.string().min(1).max(64),id:z.string().min(1).max(256),locale:z.string().regex(/^[a-z]{2}[A-Z]{2}$/).default("enUS")}).strict(),annotations:{readOnlyHint:true}},async a=>textResult(await inspectCatalog(data,a.domain,a.id,"card",undefined,a.locale)));
+  server.registerTool("data.pulse_check",{description:"Audit one local generated delayed pulse from the unit to damage, warning actor and cooldown. Static, includes staged XML. No game launch.",inputSchema:z.object({unit:dataId,id:dataId,file:z.string().min(1).default("Base.SC2Data/GameData/UnitData.xml")}).strict(),annotations:{readOnlyHint:true}},async a=>textResult(reviewPulse((await data.workspace.readRaw(a.file)).text,a.unit,a.id)));
   server.registerTool("data.references",{description:"Paged typed XML references with domains, spans and explicit coverage limits.",inputSchema:z.object({id:z.string().optional(),domain:z.string().optional(),direction:z.enum(["incoming","outgoing","both"]).default("both"),issueOffset:z.number().int().min(0).default(0),issueLimit:z.number().int().min(1).max(500).default(100),offset:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(500).default(100)}).strict()},async args=>textResult(await data.referenceQuery(args)));
   server.registerTool("data.resolve",{description:"Selective available-parent effective fields and provenance; runtime layer equivalence is not claimed.",inputSchema:z.object({id:z.string().min(1),domain:z.string().min(1),fields:z.array(z.string()).max(200).optional()}).strict()},async args=>textResult(await data.resolveFields(args)));
-  server.registerTool("data.explain_usage",{description:"Explain known incoming references or unknown usage within the loaded XML scope.",inputSchema:z.object({id:z.string().min(1),domain:z.string().min(1)}).strict()},async args=>{const r=await data.referenceQuery({...args,direction:"incoming"});return textResult({...r,status:r.total?"used":"unknown",reason:r.total?"Known typed incoming reference":"No known XML reference; external/dynamic consumers are not proven absent"});});
+  server.registerTool("data.explain_usage",{
+    description:"Explain incoming references. Use reviewIsolation or an exact owner (object/path/file from data.references) to distinguish shared catalog links from GUI and placement uses. Partial coverage cannot authorize in-place edits.",
+    inputSchema:isolationSchema,annotations:{readOnlyHint:true}
+  },async args=>{
+    const report=await data.referenceQuery({id:args.id,domain:args.domain,direction:"incoming"});
+    const isolation=args.reviewIsolation||args.owner?isolationReview(report,args):undefined;
+    return textResult({...report,status:report.total?"used":"unknown",reason:report.total?"Known typed incoming reference":"No known XML reference; external/dynamic consumers are not proven absent",
+      ...(isolation?{isolation:{...isolation,modkit:await inspectCatalog(data,args.domain,args.id,"graph",isolation.selected)}}:{})});
+  });
   server.registerTool("data.context", {
     description: "Selective one-call context for SC2 Data Editor Catalog objects, inheritance, fields, references, dependencies and diagnostics.",
     inputSchema: z.object({ text:z.string().optional(),parent:z.string().optional(),link:z.string().optional(),file: z.string().optional(), ids: z.array(z.string()).max(500).optional(), ctypes: z.array(z.string()).max(200).optional(), domains: z.array(z.string()).max(200).optional(), fields: z.array(z.string()).max(200).optional(), activeOnly:z.boolean().default(false), offset:z.number().int().min(0).default(0), includeRaw: z.boolean().default(false), includeInherited: z.boolean().default(true), includeDependencies: z.boolean().default(true), includeReferences: z.boolean().default(true), limit: z.number().int().min(1).max(5000).default(200) }).strict(),

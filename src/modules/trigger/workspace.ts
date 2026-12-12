@@ -6,6 +6,8 @@ import {
 } from "./organization.js";
 import { dataDomainFromType } from "../data/domains.js";
 import { skirmishRecipe, type SkirmishOptions } from "./recipes/skirmish.js";
+import {timingEvidence} from "../../integrations/encounter.js";
+import { bossRecipe, bossSchema, bossTick } from "./recipes/boss.js";
 import { heroSelectionRecipe, heroSelectionSchema } from "./recipes/heroSelection.js";
 import type * as z from "zod/v4";
 import { ScriptWorkspace } from "../script/workspace.js";
@@ -911,6 +913,32 @@ export class TriggerWorkspace {
       converterUsed: false,
     };
   }
+  async recipeBoss(input: z.input<typeof bossSchema>) {
+    const args = bossSchema.parse(input);
+    return this.workspace.withReadSet(async () => {
+      const objects = (await this.workspace.readRaw("Objects")).text;
+      const units = new PlacementDocument(objects).list();
+      for (const [id, player] of [
+        [args.bossObjectId, args.enemy],
+        [args.heroObjectId, args.player],
+      ]) {
+        const unit = units.find((o) => o.id === id && o.kind === "ObjectUnit");
+        if (!unit || unit.attributes.Player !== String(player))
+          throw Error("BOSS_PLACED_OWNER_MISMATCH: " + id);
+      }
+      const requests = bossRecipe(args);
+      const plan = await this.planBatchTracked(requests);
+      if (this.plans.get(plan.planId)?.objectsRevision !== digest(objects)) {
+        this.plans.delete(plan.planId);
+        throw Error("BOSS_PLACEMENT_CHANGED");
+      }
+      return { ...plan, system: { barId: args.barId, target: args.heroObjectId,
+        thresholds: [args.first, args.second], cooldownSource: args.ability,
+        tick:timingEvidence(bossTick,"TriggerAddEventTimePeriodic"),
+        scope: "Placed IDs and owners checked. Verify the unit ability, bar slot and local pulse with data.pulse_check." } };
+    });
+  }
+
   recipeSkirmish(options: SkirmishOptions) {
     return this.planBatch(skirmishRecipe(options));
   }
@@ -1147,6 +1175,7 @@ export class TriggerWorkspace {
       planId,
       revision: before,
       steps: steps.length,
+      nativeProfile: steps.at(-1)?.nativeProfile,
       triggerIds: steps.map((s) => s.triggerId).filter(Boolean),
       variables: steps.flatMap((s) => s.variables),
       functions: steps.flatMap((s) => s.functions),

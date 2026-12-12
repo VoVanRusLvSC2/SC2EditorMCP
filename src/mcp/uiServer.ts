@@ -1,5 +1,6 @@
 import {resolveModuleSelection,type ModuleSelection} from '../app/moduleSelection.js';
 import {formatUiXml} from '../core/uiXmlFormat.js';
+import {reviewProfile} from './uiHookups.js';
 import {registerUiAssetTools} from './uiAssetContracts.js';
 import {createToolServer} from '../app/toolServer.js';
 import type { GalaxyToolkitRuntime } from "../integrations/galaxyToolkit/runtime.js";
@@ -288,6 +289,21 @@ export function createUiServer(workspace: Workspace, schema: SchemaRegistry, cut
   }, async ({ file, framePath }) => {
     const { doc } = await workspace.read(file);
     return textResult({ file, sha256: doc.sha256, frame: doc.getFrame(framePath) });
+  });
+
+  server.registerTool("ui.review_hookups",{
+    description:"Compare selected fields or page through all hookups and class properties with the optional 96921 profile. Supply file and framePath together for local children. Leaves normal template/schema validation intact.",
+    inputSchema:z.object({type:z.string().min(1).optional(),file:z.string().min(1).optional(),framePath:z.string().min(1).optional(),
+      section:z.enum(["selected","hookups","properties"]).default("selected"),offset:z.number().int().min(0).default(0),limit:z.number().int().min(1).max(100).default(30),differencesOnly:z.boolean().default(false)}).strict(),
+    annotations:{readOnlyHint:true}
+  },async ({file,framePath,type,...options})=>{
+    if(Boolean(file)!==Boolean(framePath))throw Error("UI_REVIEW_FILE_AND_FRAME_REQUIRED");
+    if(!file||!framePath)return textResult(reviewProfile(schema,type,undefined,options));
+    const {doc}=await workspace.read(file);
+    const frames=doc.listFrames(),frame=frames.find(f=>f.path===framePath);
+    if(!frame||type&&type!==frame.type)throw Error("UI_REVIEW_FRAME_MISMATCH");
+    const children=frames.filter(f=>f.path.startsWith(framePath+"/")).map(f=>f.path.slice(framePath.length+1));
+    return textResult({file,framePath,template:frame.template, ...reviewProfile(schema,frame.type,children,options)});
   });
 
   server.registerTool("ui.describe_type", {

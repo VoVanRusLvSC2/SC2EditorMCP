@@ -77,6 +77,7 @@ export type PlacementMutation =
   | { op: "add"; object: PlacementObject }
   | { op: "move"; objectId: number; position: Position3 }
   | { op: "rotate"; objectId: number; rotation: number }
+  | { op: "retypeUnit"; objectId: number; from: string; to: string; owner: number; sourceKey: string }
   | { op: "scale"; objectId: number; scale: Scale3 }
   | { op: "variation"; objectId: number; variation: number }
   | ({ op: "tint" } & TintAssignment)

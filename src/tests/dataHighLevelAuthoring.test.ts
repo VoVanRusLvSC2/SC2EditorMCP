@@ -11,6 +11,7 @@ import { DataDocument } from "../modules/data/document.js";
 import { compileAuthorScript } from "../app/authoringScript.js";
 import { runMcpBatch, type BatchTool } from "../app/mcpBatch.js";
 import { spellRecipeSchema } from "../modules/data/spellRecipe.js";
+import {reviewPulse} from "../modules/data/pulseReview.js";
 import { expandSpellRecipe } from "../modules/data/spellRecipe.js";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
@@ -84,6 +85,22 @@ async function fixture(t: test.TestContext, beforeCleanup?: () => Promise<void> 
   return { root, workspace, data, tools, calls };
 }
 const command = (body: string) => `data spell file=${file} ${body} model=Impact face=Face`;
+
+test("pulse review follows independent Data and detects warning drift", async t => {
+  const f=await fixture(t);
+  const request={file,dryRun:false,stage:false,unit:{id:"Warden",from:"Marine"},
+    spells:[{kind:"pulse",id:"Burst",slot:10,damage:18,model:"Impact",face:"Face",delay:1.5,warningModel:"Warning",cooldown:8,radius:5}]};
+  const result=await runMcpBatch([{id:"hero",tool:"data.unit.with_spells",args:request}],f.tools,{});
+  assert.equal(result.ok,true,JSON.stringify(result));
+  const xml=await fs.readFile(path.join(f.root,file),"utf8");
+  const report=reviewPulse(xml,"Warden","Burst");
+  assert.equal(report.passed,true,JSON.stringify(report));assert.equal(report.referenceSteps,24);
+  assert.equal(report.amount,18); assert.equal(report.cooldown,8);
+  assert.ok(xml.includes(original.split("\n")[1]));
+  assert.equal(reviewPulse(xml.replace("TimerSet 1.5","TimerSet 1.25"),"Warden","Burst").passed,false);
+  assert.equal(reviewPulse(xml.replace('TimeUse="8"','TimeUse="0.5"'),"Warden","Burst").passed,false);
+  assert.equal(reviewPulse(xml,"Marine","Burst").passed,false);
+});
 
 test("the public unit bundle builds two spells in one transaction and rejects duplicate cells", async t => {
   const f=await fixture(t), tool=f.tools.get("data.unit.with_spells")!;
