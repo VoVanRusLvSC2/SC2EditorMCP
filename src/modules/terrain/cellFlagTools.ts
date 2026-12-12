@@ -5,7 +5,7 @@ import { bytesHash } from "../../core/binaryTransactions.js";
 import type { Workspace } from "../../core/workspace.js";
 import { MapInfoDocument } from "../../core/mapInfo.js";
 import { readCellFlags, writeCellFlags } from "./surface/format/formats/cell-flags.js";
-import { decodeComponent } from "./surface/core/registry.js";
+import type { decodeComponent } from "./surface/core/registry.js";
 
 const directory = z.string().max(1024).default("");
 const cell = z
@@ -35,8 +35,12 @@ function index(x: number, y: number, width: number, height: number) {
   return y * width + x;
 }
 
-function validateRaw(component: z.infer<typeof terrainComponent>, bytes: Buffer) {
-  const parsed = decodeComponent(component, bytes);
+function validateRaw(
+  decode: typeof decodeComponent,
+  component: z.infer<typeof terrainComponent>,
+  bytes: Buffer,
+) {
+  const parsed = decode(component, bytes);
   if (parsed.status !== "parsed" && parsed.status !== "partial")
     throw Error(
       "TERRAIN_BINARY_PROFILE_UNSUPPORTED: " + parsed.status + " " + parsed.diagnostics.join(", "),
@@ -98,6 +102,7 @@ export function registerTerrainBinaryTools(server: McpServer, workspace: Workspa
     async (args) => {
       const file = fileOf(args.directory, args.component);
       const patch = Buffer.from(args.hex, "hex");
+      const { decodeComponent } = await import("./surface/core/registry.js");
       const transaction = await workspace.binary.apply(
         [file],
         (sources) => {
@@ -105,10 +110,10 @@ export function registerTerrainBinaryTools(server: McpServer, workspace: Workspa
           if (bytesHash(source) !== args.expectedSha256)
             throw Error("TERRAIN_BINARY_REVISION_STALE");
           if (args.offset + patch.length > source.length) throw Error("TERRAIN_BINARY_RANGE");
-          const profile = validateRaw(args.component, source);
+          const profile = validateRaw(decodeComponent, args.component, source);
           const next = Buffer.from(source);
           patch.copy(next, args.offset);
-          if (validateRaw(args.component, next) !== profile)
+          if (validateRaw(decodeComponent, args.component, next) !== profile)
             throw Error("TERRAIN_BINARY_PROFILE_CHANGED");
           return new Map([[file, next]]);
         },
