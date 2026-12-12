@@ -152,9 +152,10 @@ async function buildMain(info: Version, dir: string) {
   const app = path.join(dir, "portable");
   await fs.mkdir(app);
   await fs.copyFile(path.join(bin, exe), path.join(app, exe));
-  await fs.cp(path.join(source, "resources", "config"), path.join(app, "resources", "config"), {
-    recursive: true,
-  });
+  // CMake puts the schema, type index, link rules and GUI bindings next to
+  // the configuration files. Without these the native analyzer runs in partial mode.
+  await fs.cp(path.join(build, "resources"), path.join(app, "resources"), { recursive: true });
+  await fs.cp(path.join(build, "scripts"), path.join(app, "scripts"), { recursive: true });
   await run(
     qt ? path.join(qt, "bin", "windeployqt.exe") : "windeployqt.exe",
     ["--release", "--no-translations", path.join(app, exe)],
@@ -169,7 +170,7 @@ async function smoke(app: string, dir: string) {
   await fs.mkdir(data, { recursive: true });
   await fs.writeFile(
     path.join(data, "UnitData.xml"),
-    '<Catalog><CUnit id="Check"/><CDataCollectionUnit id="Group"/></Catalog>',
+    '<Catalog><CUnit id="Check"/><CDataCollectionUnit id="Group"/><CEffectDamage id="UnusedProbe"/></Catalog>',
   );
   const request = path.join(dir, "request.json");
   const call = async (args: string[]) =>
@@ -191,7 +192,9 @@ async function smoke(app: string, dir: string) {
     if (
       !report.dryRun ||
       (action === "unused"
-        ? !Array.isArray(report.candidates)
+        ? report.allowed !== true ||
+          !Array.isArray(report.candidates) ||
+          !report.candidates.includes("Effect,UnusedProbe")
         : !report.added?.includes("Unit,Check"))
     )
       throw Error("Data Helper self-test failed for " + action);
@@ -221,6 +224,11 @@ export async function refresh(
       : undefined;
   const usable =
     cached &&
+    (channel !== "main" ||
+      (await fs.access(path.join(path.dirname(cached), "resources", "catalogsData.xsd")).then(
+        () => true,
+        () => false,
+      ))) &&
     (await fs
       .readFile(cached)
       .then(sha)
