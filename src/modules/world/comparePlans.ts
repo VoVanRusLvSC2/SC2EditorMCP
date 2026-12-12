@@ -1,3 +1,5 @@
+import { side, comparePlansInput } from "./comparePlansInputs.js";
+export { comparePlansInput } from "./comparePlansInputs.js";
 import fs from "node:fs/promises";
 import { compareGeography, geographyOverlays } from "./geographyComparison.js";
 import path from "node:path";
@@ -5,18 +7,14 @@ import sharp from "sharp";
 import { z } from "zod";
 import type { Workspace } from "../../core/workspace.js";
 import { renderTacticalSurvey, parseTacticalSurvey, surveyMaterialIds, type Survey } from "./tacticalScheme.js";
-import { renderTriggerScheme, triggerSchemeInput, plannedTriggerSchemeInput } from "./triggerSchemeWorkspace.js";
+import { renderTriggerScheme } from "./triggerSchemeWorkspace.js";
 import { missionFieldChecklist } from "./missionFieldChecklist.js";
 import { architectureMaterialLegend } from "./architectureSurface.js";
 import { areaDistance } from "../../core/geometry.js";
 import { measureBaseScale } from "./baseScale.js";
 import { surveyWorldArchive } from "./archiveSurvey.js";
 import { objectCategory } from "./architectureGrid.js";
-import { inspectNativeFrame, nativeComparisonInput, nativeFramePair } from "./nativeComparison.js";
-
-const side = triggerSchemeInput;
-export const comparePlansInput = z.object({ reference: side, candidate: z.union([side, plannedTriggerSchemeInput]),
-  nativeFrames: nativeComparisonInput.optional() }).strict();
+import { inspectNativeFrame, nativeFramePair } from "./nativeComparison.js";
 type Side = z.output<typeof comparePlansInput>["candidate"];
 const esc = (s: string) =>
   s.replace(

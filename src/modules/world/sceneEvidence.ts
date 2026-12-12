@@ -1,4 +1,6 @@
-import {rockAssociation} from "./rockFringe.js";
+import { sceneRole } from "./sceneEvidenceInputs.js";
+export { sceneRole } from "./sceneEvidenceInputs.js";
+import { rockAssociation } from "./rockFringe.js";
 import { approachStudies } from "./approachStudies.js";
 import { rampStudies } from "./rampStudies.js";
 import { regionStudies } from "./eventSpacing.js";
@@ -9,8 +11,6 @@ import { gunzipSync } from "node:zlib";
 import { projectPath } from "../../app/paths.js";
 import { readDecorEvidence } from "../placement/decorEvidence.js";
 import { z } from "zod";
-
-export const sceneRole = z.enum(["base", "loading", "forest", "laboratory", "city", "transition"]);
 type Role = z.infer<typeof sceneRole>;
 const indicators: Record<Role, string[]> = {
   base: ["near_gameplay_buildings", "perimeter_fragment"],

@@ -1,24 +1,23 @@
-import {studiesInput} from "./campaignStudies.js";
-import { workplaceProbes } from "./workplaceAccess.js";
-import {inspectionArea} from "./inspectArea.js";
-import { defenseBrief } from "./defenseLayout.js";
+import { studiesInput } from "./campaignStudiesInputs.js";
+import { inspectionArea } from "./inspectArea.js";
+import { defenseBrief } from "./defenseLayoutInputs.js";
 import { referenceSchemeInput } from "./referenceScheme.js";
-import { architectureBrief, tacticalSchemeInput, tacticalStyle } from "./tacticalScheme.js";
-import { triggerSchemeInput } from "./triggerSchemeWorkspace.js";
-import { comparePlansInput } from "./comparePlans.js";
-import { campaignCriticInput, campaignRefinementInput } from "./campaignCritic.js";
-import { archiveSurveyInput } from "./archiveSurvey.js";
-import {materialCatalog,materialQuery} from "../terrain/materialSemantics.js";
+import { architectureBrief, tacticalSchemeInput, tacticalStyle } from "./tacticalSchemeInputs.js";
+import { triggerSchemeInput } from "./triggerSchemeWorkspaceInputs.js";
+import { comparePlansInput } from "./comparePlansInputs.js";
+import { campaignCriticInput, campaignRefinementInput } from "./campaignCriticInputs.js";
+import { archiveSurveyInput } from "./archiveSurveyInputs.js";
+import { materialCatalog, materialQuery } from "../terrain/materialSemantics.js";
 import { marsaraArtInput, planMarsaraArt } from "./marsaraArt.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { ProjectTestWorkspace } from "../testing/workspace.js";
-import { intentSeed, worldIntent } from "./intent.js";
-import { worldPlanInput, worldSize, worldSpec } from "./plan.js";
-import { campaignDesign } from "./campaignDesign.js";
+import { intentSeed, worldIntent } from "./intentInputs.js";
+import { worldPlanInput, worldSize, worldSpec } from "./planInputs.js";
+import { campaignDesign } from "./campaignDesignInputs.js";
 import type { WorldWorkspace } from "./workspace.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
-import { currentRouteSchema, planCurrentRoute } from "./currentRoute.js";
+import { currentRouteSchema } from "./currentRouteInputs.js";
 import { currentOutpostMissionSchema, planCurrentOutpostMission } from "./currentOutpostMission.js";
 import type { TriggerWorkspace } from "../trigger/workspace.js";
 
@@ -73,7 +72,7 @@ export function registerWorldTools(
   server.registerTool("world.route_current", {
     description: "Plan a seeded road on the current map, optionally with a native plateau, ramp and named defenders. Uses playable bounds, active palette and specified existing-object clearances. Returns one owned Terrain plan. Replanning the same zone can move the road, terrain and defenders together. Available inside live.refresh.call.",
     inputSchema: currentRouteSchema,
-  }, (a) => response(planCurrentRoute(terrain(), a)));
+  }, (a) => response(import("./currentRoute.js").then(({planCurrentRoute}) => planCurrentRoute(terrain(), a))));
   server.registerTool("world.outpost_mission", {
     description: "Plan editable GUI for a saved outpost. Binds the existing player 1 scout and owned player 15 guard, then uses the mission recipe for capture, counterattack and victory. The wave follows the guard position read during initialization. Requires a unique trigger prefix, the exact zone request hash and a wave spawn. Apply the GUI plan and generate or adopt the runtime before publication.",
     inputSchema: currentOutpostMissionSchema,
@@ -240,6 +239,7 @@ export function registerWorldTools(
           const courtRoutes = approachChecks.filter(row => row.profile !== "column")
             .map(({ profile: _profile, offsets: _offsets, ...row }) => row);
           const formations = approachChecks.filter(row => row.profile === "column").map(({ profile: _profile, ...row }) => row);
+          const { workplaceProbes } = await import("./workplaceAccess.js");
           const operator = workplaceProbes(court?[court]:layout.architecture?.courts??[],receipt.verifiedWorkplaces,
             a.probeOwner, court?Object.keys(courtPoints):layout.zones.map(z=>z.id));
           if (a.game && !a.cameraReview && ((court?courtRoutes.length:layout.routes.length)+operator.routes.length>16 || formations.length>8))

@@ -1,3 +1,5 @@
+import { archiveSurveyInput } from "./archiveSurveyInputs.js";
+export { archiveSurveyInput } from "./archiveSurveyInputs.js";
 import { pathingFiles } from "../terrain/paintedCellMasks.js";
 import { worldCoverage } from "./worldCoverage.js";
 import { createHash } from "node:crypto";
@@ -10,13 +12,7 @@ import { surveyMapInfoBounds } from "../map/mapInfo.js";
 import { PlacementDocument } from "../placement/document.js";
 import { parseState } from "../terrain/operations.js";
 import { archiveArchitectureGeometry, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
-import { parseTacticalSurvey, surveyAnnotations } from "./tacticalScheme.js";
-
-export const archiveSurveyInput = z.object({
-  archive: z.string().min(1).max(512),
-  title: z.string().trim().min(1).max(64).optional(),
-  annotations: surveyAnnotations.optional(),
-}).strict();
+import { parseTacticalSurvey } from "./tacticalScheme.js";
 
 export async function surveyWorldArchive(workspace: Workspace, input: z.output<typeof archiveSurveyInput>) {
   const archive = workspace.resolveUserPath(input.archive);
