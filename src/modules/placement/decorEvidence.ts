@@ -21,7 +21,7 @@ export interface ActorGuide {
   factions?: string[];
   size?: string;
 }
-interface MissionDecor {
+export interface MissionDecor {
   name?: string;
   campaign?: string;
   mapRole?: string;
