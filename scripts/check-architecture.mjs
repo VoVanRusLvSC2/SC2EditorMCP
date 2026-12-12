@@ -128,6 +128,25 @@ export async function checkArchitecture(root) {
     for (const target of targets)
       if (target.startsWith("src/modules/world/")) violations.push({ file, target });
   }
+  // A barrel re-export can make a lazy entry point load an entire project.
+  const lightweight = [
+    "src/app/project.ts",
+    "src/app/server.ts",
+    "src/modules/world/workspace.ts",
+    "src/modules/terrain/workspace.ts",
+    "src/modules/placement/workspace.ts",
+  ];
+  for (const [file, blocked] of Object.entries({
+    "src/index.ts": [...lightweight, "src/app/focusedData.ts"],
+    "src/app/minimal.ts": [...lightweight, "src/modules/data/workspace.ts"],
+    "src/app/focusedData.ts": lightweight,
+    "src/app/server.ts": ["src/modules/world/workspace.ts"],
+  })) {
+    const reachable = new Set([file]);
+    for (const source of reachable)
+      for (const target of graph.get(source) ?? []) reachable.add(target);
+    for (const target of blocked) if (reachable.has(target)) violations.push({ file, target });
+  }
   const cycles = dependencyCycles(graph);
   return {
     ok: !cycles.length && !violations.length,

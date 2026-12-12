@@ -38,11 +38,12 @@ async function response(task: Promise<unknown>) {
 }
 export function registerWorldTools(
   server: McpServer,
-  world: WorldWorkspace,
+  loadWorld: () => Promise<WorldWorkspace>,
   tests: () => ProjectTestWorkspace,
   terrain: () => TerrainWorkspace,
   triggers: () => TriggerWorkspace,
 ) {
+  const withWorld = (run: (world: WorldWorkspace) => Promise<unknown>) => response(loadWorld().then(run));
   server.registerTool("world.materials", {
     description:"Query a tileset's surface roles, intended uses and evidence. Set landscapeScene.surfaces by semantic role or use an explicit materials ID on a zone.",
     inputSchema:materialQuery,
@@ -52,23 +53,23 @@ export function registerWorldTools(
     inputSchema: z.object({catalog:z.literal("wol_main").optional(),studies:studiesInput.optional(),referenceSurvey:z.string().min(1).max(512).optional(),candidateSurvey:z.string().min(1).max(512).optional(),
       targetSize:z.tuple([worldSize, worldSize]).optional()}).strict().refine(a=>a.catalog?
         !a.referenceSurvey&&!a.candidateSurvey&&!a.targetSize:!!a.referenceSurvey&&!a.studies,"Choose catalog or referenceSurvey"),
-  }, a => response(a.catalog?world.studySources(a.studies??[]):world.studyCampaign(a.referenceSurvey!, a.candidateSurvey, a.targetSize)));
+  }, a => withWorld(world => a.catalog?world.studySources(a.studies??[]):world.studyCampaign(a.referenceSurvey!, a.candidateSurvey, a.targetSize)));
   server.registerTool("world.compare_plans", {
     description: "Compare an archived reference and its architecture survey against either an archived map or a saved world plan and its world.skeleton survey. Compares normalized cliff, relief, land and water masks across eight orientations. Renders a mission overview, district layout, material pairs and force concentrations, a technical atlas, spatial trigger bindings and a portable HTML and JSON report. Reference is always left. Reviewed events and an actorPath with ordered event IDs are optional.",
     inputSchema: comparePlansInput,
-  }, a => response(world.comparePlans(a)));
+  }, a => withWorld(world => world.comparePlans(a)));
   server.registerTool("world.critic", {
     description: "Review a saved campaign build against pinned native captures and an eight-axis art critique. Optional terrainOverviewId verifies a paired north-up 88-90 degree viewport against both packed height grids and four image borders for route and edge review. Filtered export remains separate. Creates a portable key-zone sheet with matched viewports and local findings. With release=true, copy a deliverable only after technical checks, all key zones and the eight art axes pass.",
     inputSchema: campaignCriticInput,
-  }, a => response(world.critic(a)));
+  }, a => withWorld(world => world.critic(a)));
   server.registerTool("world.critic_refine", {
     description: "Rebuild a revised campaign plan against a verified critic review. Supply candidatePlanId or autoComposition=true for low-detail scenes (preferDressing=true skips ground trials, previousSurface supplies a paired review to recheck a prior material trial before rebuilding, previousDressing accepts up to three paired accent trials) or autoLighting=true with review.gameReport for a bounded focal light repair. Preserves seed, map extent, campaign objectives and required encounters. Returns a draft for a new native review.",
     inputSchema: campaignRefinementInput,
-  }, (a, context) => response(world.refineCampaign(a, context.mcpReq.signal)));
+  }, (a, context) => withWorld(world => world.refineCampaign(a, context.mcpReq.signal)));
   server.registerTool("world.survey_archive", {
     description: "Read a saved SC2 map into the same tactical survey used for generated maps. Retain the archive hash and evidence for terrain, masks and placements. Optional annotations interpret gameplay without changing the map.",
     inputSchema: archiveSurveyInput,
-  }, a => response(world.surveyArchive(a)));
+  }, a => withWorld(world => world.surveyArchive(a)));
   server.registerTool("world.route_current", {
     description: "Plan a seeded road on the current map, optionally with a native plateau, ramp and named defenders. Uses playable bounds, active palette and specified existing-object clearances. Returns one owned Terrain plan. Replanning the same zone can move the road, terrain and defenders together. Available inside live.refresh.call.",
     inputSchema: currentRouteSchema,
@@ -83,7 +84,7 @@ export function registerWorldTools(
       description: "Make a full-resolution monochrome map study from a verified full-map SC2 Editor PNG. Validates the receipt and image hash. Writes a detailed PNG and JSON with source provenance and optional reviewed zone labels.",
       inputSchema: referenceSchemeInput,
     },
-    (a) => response(world.referenceScheme(a)),
+    (a) => withWorld(world => world.referenceScheme(a)),
   );
   server.registerTool(
     "world.tactical_scheme",
@@ -91,7 +92,7 @@ export function registerWorldTools(
       description: "Render a top-down briefing from a version-1 terrain survey JSON. Architecture style groups outputs into a concept, a 25-cell zone layout and a technical atlas with 5-cell blocks, measured routes, placements, slopes and water. Returns images, an interactive viewer and a source hash receipt.",
       inputSchema: tacticalSchemeInput,
     },
-    (a) => response(world.tacticalScheme(a)),
+    (a) => withWorld(world => world.tacticalScheme(a)),
   );
   server.registerTool(
     "world.trigger_scheme",
@@ -99,7 +100,7 @@ export function registerWorldTools(
       description: "Draw points, regions and cameras together on one map from an SC2Map archive. A separate map shows their use by events. A matching survey can supply the terrain backdrop. Indexes literal references and source lines. Optional reviewed events add causal scene labels. Returns PNG sheets, a searchable scene catalog and JSON.",
       inputSchema: triggerSchemeInput,
     },
-    (a) => response(world.triggerScheme(a)),
+    (a) => withWorld(world => world.triggerScheme(a)),
   );
   server.registerTool(
     "world.skeleton",
@@ -108,12 +109,12 @@ export function registerWorldTools(
       inputSchema: z.object({ planId: hash, style: tacticalStyle.optional(), brief: architectureBrief.optional() })
         .strict().refine(input => !input.brief || input.style === "architecture", "Brief requires architecture style"),
     },
-    (a) => response(world.skeleton(a.planId, a.style, a.brief)),
+    (a) => withWorld(world => world.skeleton(a.planId, a.style, a.brief)),
   );
   server.registerTool("world.defense_layout", {
     description: "Fit raised faction bases, two Terran ramps, mineral fans and attached canyon spurs to an existing terrain skeleton. Returns ordered native cliff and ramp operations, resource positions and routed lanes. Does not edit the source.",
     inputSchema:z.object({directory:z.string().max(512).default(""),brief:defenseBrief}).strict(),
-  }, a=>response(world.defenseLayout(a.directory,a.brief)));
+  }, a=>withWorld(world => world.defenseLayout(a.directory,a.brief)));
   server.registerTool(
     "world.marsara_art_plan",
     {
@@ -129,7 +130,7 @@ export function registerWorldTools(
         "Plan a seeded world with zones and reserved connections. Define the gameplay idea, spatial layout and major relief before assigning decoration. Use landscapeScene for purpose, visible traces, material roles and linked decor in mission and arcade zones. Missions support unpainted passages, road markings, Tarsonis railways, sculpted shores, facilities with perimeters, gates and terraces, and decor budgets from measured references. For an original three-line Tarsonis mission from scratch, supply spec {generator: rail-interception, name, seed, width, height}. Anchors run west to east and south to north.",
       inputSchema: z.object({ spec: worldPlanInput, packFile, plugin }).strict(),
     },
-    (a) => response(world.plan(a.spec, a.packFile, a.plugin)),
+    (a) => withWorld(world => world.plan(a.spec, a.packFile, a.plugin)),
   );
   server.registerTool(
     "world.port_concept",
@@ -137,13 +138,13 @@ export function registerWorldTools(
       description: "Assemble a Port Zion concept and an editable 5×5 cell sheet from the terrain, rooms and routes in a Port Zion world spec. Compound keeps three staffed bases and treats the other sites as industrial scenery. Materialize the cell sheet into the world plan and return the normal planId for world.skeleton and world.build.",
       inputSchema: z.object({ spec: worldSpec, profile: z.enum(["compound", "distributed"]).default("compound") }).strict(),
     },
-    (a) => response(world.portConcept(a.spec, a.profile)),
+    (a) => withWorld(world => world.portConcept(a.spec, a.profile)),
   );
   server.registerTool("world.plan_campaign", {
     description: "Plan an original scripted campaign mission from one design. Optional design.compositionSearch fits main WoL scene relationships and tries alternative layouts before decoration. Select composition for the decision report. Ordered beats reserve the player's actual route, local courts, guards, surfaces and sightlines before decoration. Opens no map. Returns a compact preflight and three levels of drawings by default. Pass the same planId to world.build when ready.",
     inputSchema:z.object({ design:campaignDesign.optional(),file:z.string().min(1).max(512).optional(),
       seed:intentSeed,views:z.boolean().default(true),referenceSurvey:z.string().min(1).max(512).optional() }).strict().refine(a=>!!a.design !== !!a.file, "Supply one design or project-relative JSON file"),
-  }, a=>response(world.planCampaign(a.design ?? a.file!,a.seed,a.views,a.referenceSurvey)));
+  }, a=>withWorld(world => world.planCampaign(a.design ?? a.file!,a.seed,a.views,a.referenceSurvey)));
   server.registerTool(
     "world.plan_intent",
     {
@@ -151,7 +152,7 @@ export function registerWorldTools(
         "Generate a seeded SC2 layout from a brief with sectors, biomes, links and room roles. Start with the gameplay idea and fit the architecture, main landforms and access together. Use landscapeScene to bind purpose and visible traces to material roles and decorGroups in the fitted spaces. Optional layoutVariants change the sectors, links or pools selected by the seed. Missions accept sector basins, Tarsonis railways, base and farm roles, decor densities, linked decor, shared natural palettes and unpainted passages. Use mirrored zones and links for ladder.",
       inputSchema: z.object({ intent: worldIntent, seed: intentSeed, packFile, plugin }).strict(),
     },
-    (a) => response(world.planIntent(a.intent, a.seed, a.packFile, a.plugin)),
+    (a) => withWorld(world => world.planIntent(a.intent, a.seed, a.packFile, a.plugin)),
   );
   server.registerTool(
     "world.build",
@@ -161,7 +162,7 @@ export function registerWorldTools(
       inputSchema: z.object({ planId: hash, minimap: z.enum(["terrain", "native"]).default("terrain"),
         scope: z.enum(["full", "landscape", "layout"]).default("full") }).strict(),
     },
-    (a, context) => response(world.build(a.planId, a.minimap, context.mcpReq.signal, a.scope)),
+    (a, context) => withWorld(world => world.build(a.planId, a.minimap, context.mcpReq.signal, a.scope)),
   );
   server.registerTool(
     "world.replay_archive",
@@ -170,7 +171,7 @@ export function registerWorldTools(
         "Resolve a previously generated SC2Map by its saved workspace receipt, rerun its world plan, and compare packed terrain, ramps, textures and doodads. Returns a new archive and leaves the source unchanged.",
       inputSchema: z.object({ archive: z.string().min(1).max(512) }).strict(),
     },
-    (a, context) => response(world.replayArchive(a.archive, context.mcpReq.signal)),
+    (a, context) => withWorld(world => world.replayArchive(a.archive, context.mcpReq.signal)),
   );
   server.registerTool(
     "world.rebuild",
@@ -188,7 +189,7 @@ export function registerWorldTools(
         })
         .strict(),
     },
-    (a) => response(world.rebuild(a)),
+    (a) => withWorld(world => world.rebuild(a)),
   );
   server.registerTool(
     "world.verify",
@@ -216,6 +217,7 @@ export function registerWorldTools(
     (a) =>
       response(
         (async () => {
+          const world = await loadWorld();
           const receipt = await world.verify(a.planId, a.revision,a.inspectArea,a.sightlines);
           if (!a.editor && !a.game) return receipt;
           const layout = await world.layout(a.planId);

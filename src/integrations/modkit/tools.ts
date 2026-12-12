@@ -9,8 +9,9 @@ const locales=z.array(z.string().regex(/^[a-z]{2}[A-Z]{2}$/)).min(1).max(4).defa
 const annotations={readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 const text=(value:unknown)=>({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 export async function modkitToolResult(work:()=>Promise<unknown>){try{return text(await work());}catch(e){return {isError:true,...text({error:e instanceof Error?e.message:String(e)})};}}
-export function registerModkitIntegrationTools(server:McpServer,integration:ModkitIntegration,enabled:{data:boolean;map:boolean},provider:MapPreviewWorkspace|(()=>MapPreviewWorkspace)){
-  const preview=()=>typeof provider==="function"?provider():provider;
+export function registerModkitIntegrationTools(server:McpServer,integration:ModkitIntegration,enabled:{data:boolean;map:boolean},provider?:MapPreviewWorkspace|(()=>MapPreviewWorkspace)){
+  if(enabled.map && !provider) throw Error("MODKIT_MAP_PREVIEW_REQUIRED");
+  const preview=()=>typeof provider==="function"?provider():provider!;
   if(enabled.map)server.registerTool('map.minimap.rebuild',{
     description:'Rebuild standard textured Minimap.tga using the original SC2 Editor by default. dryRun=false queues an owned full-map capture; poll editor.job, then repeat with jobId to stage its image. Source/dependency/archive revisions and native filters are guarded. Save with map.save. backend=overview explicitly selects a draft gray ModKit overview. Never changes vision/fog; in-game appearance requires observation.',
     inputSchema:z.object({directory:z.string().min(1).default('.'),backend:z.enum(['native','overview']).default('native'),jobId:z.string().uuid().optional(),size:z.union([z.literal(64),z.literal(128),z.literal(256),z.literal(512)]).default(256),dryRun:z.boolean().default(true),stage:z.boolean().default(true),backup:z.boolean().default(true)}).strict(),

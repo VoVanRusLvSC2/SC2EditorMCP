@@ -22,6 +22,11 @@ export class ModuleContainer<T extends object> {
             const value = factories[name]();
             // Cache only successful construction; a failed factory can retry.
             this.values.set(name, value);
+            // Concurrent callers share pending imports. A failed import can be retried.
+            if (value instanceof Promise)
+              void value.catch(() => {
+                if (this.values.get(name) === value) this.values.delete(name);
+              });
             return value;
           } finally {
             this.constructing.delete(name);

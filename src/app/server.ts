@@ -120,7 +120,7 @@ export function createProjectServer(project: Project) {
   if (enabled("mission")) {
     registerWorldTools(
       server,
-      project.world,
+      () => project.world,
       () => project.testing,
       () => project.terrain,
       () => project.trigger,

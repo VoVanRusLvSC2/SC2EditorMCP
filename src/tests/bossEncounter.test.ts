@@ -286,87 +286,119 @@ test("an older placement ID never points to a replacement revision", async (t) =
   assert.throws(() => placement.plan(first.id), /not found/);
   assert.equal((await placement.retypeUnit(input)).id, next.id);
 });
+async function stdioClient(t: test.TestContext, root: string, profile: string) {
+  const client = new Client({ name: "encounter-regression", version: "1" });
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  );
+  Object.assign(env, {
+    SC2_UI_ROOT: root,
+    SC2_GAME_ALLOW_LAUNCH: "0",
+    SC2_CASC_ROOT: path.join(root, "missing-client"),
+    SC2_CASC_CACHE: path.join(root, ".sc2mcp-casc-cache"),
+    SC2_MCP_PROFILE: profile,
+    SC2_MCP_MODULES: "",
+    SC2_ASSET_ROOTS: "",
+    SC2_BROWSE_INSTALLED_ROOTS: "",
+  });
+  t.after(() => client.close());
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [path.resolve("dist/index.js")],
+      env,
+      stderr: "pipe",
+    }),
+  );
+  async function invoke(name: string, input: Record<string, unknown>) {
+    const response = await client.callTool({ name, arguments: input });
+    const raw =
+      (response.content as { type: string; text?: string }[]).find((c) => c.type === "text")
+        ?.text ?? "{}";
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return { error: raw };
+    }
+  }
+
+  return { client, invoke };
+}
+
+test(
+  "focused-data keeps its workspace and catalog through capability discovery",
+  { timeout: 90000 },
+  async (t) => {
+    const { root } = await fixture(t);
+    const { client, invoke } = await stdioClient(t, root, "focused-data");
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    assert.ok(names.includes("modkit.batch") && names.includes("data.query"));
+    assert.ok(!names.some((name) => name.startsWith("world.") || name.startsWith("terrain.")));
+    const args = { ids: ["Warden"], includeDependencies: false };
+    const query = await invoke("data.query", args);
+    assert.equal(query.objects?.[0]?.id, "Warden", JSON.stringify(query).slice(0, 240));
+    const card = await invoke("data.entity_card", { id: "Warden", domain: "Unit" });
+    assert.equal((await invoke("modkit.capabilities", {})).selection.profile, "focused-data");
+    const batch = await invoke("modkit.batch", {
+      steps: [{ tool: "data.query", id: "find", args, select: ["objects"] }],
+    });
+    assert.equal(batch.ok, true, JSON.stringify(batch).slice(0, 240));
+    assert.deepEqual(batch.steps[0].result.objects, query.objects);
+    const after = await invoke("data.entity_card", { id: "Warden", domain: "Unit" });
+    assert.equal(after.state, card.state);
+    if (card.state === "ready") assert.deepEqual(after.card, card.card);
+    assert.deepEqual(
+      (await client.listTools()).tools.map((tool) => tool.name),
+      names,
+    );
+  },
+);
+
 test(
   "stdio and batch preserve encounter checks and stop before a dependent step",
   { timeout: 90000 },
   async (t) => {
     const { root } = await fixture(t);
-    const client = new Client({ name: "encounter-regression", version: "1" });
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string",
-      ),
-    );
-    Object.assign(env, {
-      SC2_UI_ROOT: root,
-      SC2_GAME_ALLOW_LAUNCH: "0",
-      SC2_CASC_ROOT: path.join(root, "missing-client"),
-      SC2_CASC_CACHE: path.join(root, ".sc2mcp-casc-cache"),
-      SC2_MCP_PROFILE: "all",
-      SC2_MCP_MODULES: "",
-      SC2_ASSET_ROOTS: "",
-      SC2_BROWSE_INSTALLED_ROOTS: "",
-    });
-    try {
-      await client.connect(
-        new StdioClientTransport({
-          command: process.execPath,
-          args: [path.resolve("dist/index.js")],
-          env,
-          stderr: "pipe",
-        }),
-      );
-      async function invoke(name: string, input: Record<string, unknown>) {
-        const response = await client.callTool({ name, arguments: input });
-        const raw =
-          (response.content as { type: string; text?: string }[]).find((c) => c.type === "text")
-            ?.text ?? "{}";
-        try {
-          return JSON.parse(raw);
-        } catch {
-          return { error: raw };
-        }
-      }
-      const calls: [string, Record<string, unknown>, string][] = [
-        ["modkit.runtime", {}, "encounter"],
-        ["data.entity_card", { id: "Warden", domain: "Unit" }, "state"],
-        ["ui.review_hookups", { type: "UnitButton" }, "rows"],
-        ["data.explain_usage", { id: "Pulse", domain: "Abil", reviewIsolation: true }, "isolation"],
-        ["placement.retype_unit", { objectId: 8, owner: 2, from: "Warden", to: "Guard" }, "id"],
-        ["trigger.recipe_boss", args, "system"],
-        ["script.ai_natives", { limit: 1 }, "reference"],
-      ];
-      for (const [tool, input, field] of calls) {
-        const direct = await invoke(tool, input);
-        const batch = await invoke("modkit.batch", {
-          steps: [{ tool, id: "review", args: input }],
-        });
-        if (tool === "script.ai_natives" && direct.error) {
-          assert.equal(batch.ok, false);
-          continue;
-        }
-        assert.ok(field in direct, tool + " " + JSON.stringify(direct).slice(0, 320));
-        assert.equal(batch.ok, true, JSON.stringify(batch).slice(0, 320));
-        assert.ok(field in batch.steps[0].result, tool);
-        if (tool === "data.entity_card" && direct.state === "ready")
-          assert.deepEqual(batch.steps[0].result.card, direct.card);
-      }
-      const pulse = {
-        tool: "data.pulse_check",
-        id: "pulse",
-        args: { unit: "Warden", id: "Pulse" },
-      };
-      assert.equal((await invoke(pulse.tool, pulse.args)).passed, false);
-      const failed = await invoke("modkit.batch", {
-        steps: [pulse, { tool: "modkit.runtime", id: "next", args: {} }],
+    const { invoke } = await stdioClient(t, root, "all");
+    const calls: [string, Record<string, unknown>, string][] = [
+      ["modkit.runtime", {}, "encounter"],
+      ["data.entity_card", { id: "Warden", domain: "Unit" }, "state"],
+      ["ui.review_hookups", { type: "UnitButton" }, "rows"],
+      ["data.explain_usage", { id: "Pulse", domain: "Abil", reviewIsolation: true }, "isolation"],
+      ["placement.retype_unit", { objectId: 8, owner: 2, from: "Warden", to: "Guard" }, "id"],
+      ["trigger.recipe_boss", args, "system"],
+      ["script.ai_natives", { limit: 1 }, "reference"],
+    ];
+    for (const [tool, input, field] of calls) {
+      const direct = await invoke(tool, input);
+      const batch = await invoke("modkit.batch", {
+        steps: [{ tool, id: "review", args: input }],
       });
-      assert.equal(failed.ok, false);
-      assert.equal(failed.failed, "pulse");
-      assert.equal(failed.steps.length, 1);
-      assert.equal(failed.steps[0].result.passed, false);
-    } finally {
-      await client.close();
+      if (tool === "script.ai_natives" && direct.error) {
+        assert.equal(batch.ok, false);
+        continue;
+      }
+      assert.ok(field in direct, tool + " " + JSON.stringify(direct).slice(0, 320));
+      assert.equal(batch.ok, true, JSON.stringify(batch).slice(0, 320));
+      assert.ok(field in batch.steps[0].result, tool);
+      if (tool === "data.entity_card" && direct.state === "ready")
+        assert.deepEqual(batch.steps[0].result.card, direct.card);
     }
+    const pulse = {
+      tool: "data.pulse_check",
+      id: "pulse",
+      args: { unit: "Warden", id: "Pulse" },
+    };
+    assert.equal((await invoke(pulse.tool, pulse.args)).passed, false);
+    const failed = await invoke("modkit.batch", {
+      steps: [pulse, { tool: "modkit.runtime", id: "next", args: {} }],
+    });
+    assert.equal(failed.ok, false);
+    assert.equal(failed.failed, "pulse");
+    assert.equal(failed.steps.length, 1);
+    assert.equal(failed.steps[0].result.passed, false);
   },
 );
 

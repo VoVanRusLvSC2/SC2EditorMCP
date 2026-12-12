@@ -5,7 +5,7 @@ import { resolveModuleSelection } from "./app/moduleSelection.js";
 const selection = resolveModuleSelection();
 const root = process.env.SC2_UI_ROOT ?? process.cwd();
 async function startup() {
-  if (selection.profile === "minimal") {
+  if (selection.profile === "minimal" || selection.profile === "focused-data") {
     const { minimalSession } = await import("./app/minimal.js");
     return minimalSession(root, selection);
   }

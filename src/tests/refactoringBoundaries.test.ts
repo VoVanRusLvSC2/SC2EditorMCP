@@ -15,6 +15,7 @@ import { resolveModuleSelection } from "../app/moduleSelection.js";
 import { runMcpBatch } from "../app/mcpBatch.js";
 import { createProject } from "../app/project.js";
 import { createProjectServer } from "../app/server.js";
+import { projectToolRegistry } from "../app/toolServer.js";
 
 test("disposal drains dependents first and closes every resource once despite errors", async () => {
   const scope = new ResourceScope(),
@@ -173,4 +174,38 @@ test("focused script project avoids unrelated providers before a capability requ
   await server.close();
   await project.close();
   await project.close();
+});
+
+test("workflow defers the world workspace until a command needs a plan", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-world-provider-"));
+  const project = await createProject(root, {
+    selection: resolveModuleSelection({ SC2_MCP_PROFILE: "workflow" }),
+  });
+  const server = createProjectServer(project);
+  t.after(async () => {
+    await server.close();
+    await project.close();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const { batchTools } = projectToolRegistry(server);
+  assert.equal(project.initializedModules().includes("world"), false);
+  const tool = batchTools.get("world.skeleton")!;
+  const result = await tool.invoke(tool.schema.parse({ planId: "0".repeat(64) }), {});
+  assert.match(JSON.stringify(result), /ENOENT/);
+  assert.equal(project.initializedModules().includes("world"), true);
+  assert.equal(await project.world, await project.world);
+});
+
+test("async providers coalesce pending work and retry after rejection", async () => {
+  let count = 0;
+  const container = new ModuleContainer<{ module: Promise<number> }>({
+    module: async () => {
+      if (++count === 1) throw Error("unavailable");
+      return count;
+    },
+  });
+  const pending = container.services.module;
+  assert.equal(container.services.module, pending);
+  await assert.rejects(pending, /unavailable/);
+  assert.equal(await container.services.module, 2);
 });

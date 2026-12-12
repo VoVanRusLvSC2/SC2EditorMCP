@@ -28,9 +28,17 @@ before retained bridges close. Native handlers keep graceful EOF and ownership.
 The stdio entry point resolves the profile before importing project modules.
 For `minimal`, [minimal.ts](../src/app/minimal.ts) recovers a Workspace and
 registers only the shared history and project handlers. Capability discovery
-can load the full project using the same Workspace. Other profiles still load
-the general registration modules. ModKit receives a preview factory so a Data
-session can register tools without starting the terrain preview stack.
+can load the full project using the same Workspace. The focused-data profile
+adds [Data registration](../src/app/focusedData.ts) and shares its catalog,
+ModKit, CASC and Browse providers with the expanded project. Capability and
+model inventory calls can trigger expansion. Only the original scope closes
+the shared providers. Preview services remain lazy.
+
+General profiles register the world schemas without importing WorldWorkspace.
+The first command that needs a world plan starts a shared asynchronous import.
+The module container drops rejected promises so a later call can retry.
+The architecture check follows transitive static imports of both lightweight
+paths and protects the deferred world provider.
 
 ## Tool dispatch
 
