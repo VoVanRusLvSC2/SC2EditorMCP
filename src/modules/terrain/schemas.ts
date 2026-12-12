@@ -4,7 +4,6 @@ const number = z.number().finite();
 import * as z from "zod/v4";
 import { terrainLightParameters } from "./lighting.js";
 import {pathingBrushLayers} from "./paintedCellMasks.js";
-import {MAX_NATIVE_CLIFF_LEVEL} from "./cliffProfile.js";
 const lightingRegionIndex = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 const lightColor = z.tuple([number.min(0).max(4), number.min(0).max(4), number.min(0).max(4)]);
 const lightingRegions = z.array(z.object({

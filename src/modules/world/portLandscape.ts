@@ -1,4 +1,4 @@
-import { point, outline, industry, portFloor } from "./portLandscapeInputs.js";
+import { industry, portFloor } from "./portLandscapeInputs.js";
 export { portLandscapeSchema } from "./portLandscapeInputs.js";
 import * as z from "zod/v4";
 import { areaDistance, cliffRowsFromCells, connectedCliffCells, gridAreaRows, valueNoise } from "../../core/geometry.js";

@@ -8,7 +8,6 @@ import type { AiValidationReport } from "./types.js";
 import { validateAiDocument } from "./validator.js";
 import type { DataWorkspace } from "../data/workspace.js";
 import type { BrowseWorkspace } from "../browse/workspace.js";
-import path from "node:path";
 
 /** Reads AI definitions and wave graphs, then validates and applies edits against the active workspace. */
 export class AiWorkspace {

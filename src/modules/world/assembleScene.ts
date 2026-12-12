@@ -15,7 +15,6 @@ import { worldDecor } from "./decor.js";
 import { templeWallBlocks } from "./jungleTempleComplex.js";
 import { TerrainWorkspace } from "../terrain/workspace.js";
 import { riverDepth, worldPathing, structureObjects, waterOperations } from "./structures.js";
-import type * as z from "zod/v4";
 import { portDistrictLights } from "./regionalLighting.js";
 import { assertMissionCirculation, auditMissionArchitecture } from "./missionArchitectureAudit.js";
 import { portSurfaceWorkBlocks } from "./portSurfaceWorks.js";

@@ -1,4 +1,4 @@
-import { id, zoneSpec, edge, decorTargetSchema, worldSpec } from "./planInputs.js";
+import { zoneSpec, decorTargetSchema, worldSpec } from "./planInputs.js";
 export { worldId, worldSize, railwaySchema, worldSpec, worldPlanInput } from "./planInputs.js";
 import { railCampaignBrief, railCampaignSpec } from "./railCampaign.js";
 import type { TerrainArea } from "../terrain/types.js";
@@ -16,7 +16,7 @@ import { validatePortSurfaceWorks } from "./portSurfaceWorks.js";
 import { dependencySchema } from "../document/schemas.js";
 import { valueNoise } from "../../core/geometry.js";
 import { campaignPoolShape } from "./campaignPools.js";
-import { barracksAddon, planDefenseSkeleton, worldDefenseBrief } from "./defenseLayout.js";
+import { planDefenseSkeleton, worldDefenseBrief } from "./defenseLayout.js";
 import { sharedTerrainId } from "./palettes.js";
 import { agriaFarmTarget, planAgriaPlots, type FarmPlot } from "./agriaPlanting.js";
 import { fitShoreRoad } from "./shoreRoad.js";

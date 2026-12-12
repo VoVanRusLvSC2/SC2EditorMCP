@@ -4,7 +4,6 @@ import { facilityRole } from "./facility.js";
 import { worldId, worldSize, worldSpec } from "./planInputs.js";
 import { roomPassport } from "./workstations.js";
 import { poolShape } from "./campaignPools.js";
-import { sectors } from "./sectors.js";
 const cardinalSector = z.enum(["north", "south", "east", "west"]);
 const sector = z.enum([
   ...cardinalSector.options,

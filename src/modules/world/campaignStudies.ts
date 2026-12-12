@@ -1,4 +1,4 @@
-import { file, hash, token, studiesInput } from "./campaignStudiesInputs.js";
+import { hash, token, studiesInput } from "./campaignStudiesInputs.js";
 export { studiesInput } from "./campaignStudiesInputs.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";

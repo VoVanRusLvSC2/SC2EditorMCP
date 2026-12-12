@@ -12,7 +12,6 @@ import { ModelMeasurements } from "../assets/measurement.js";
 import { parseState } from "../terrain/operations.js";
 import { compileWorldSurface } from "./surface.js";
 import { DecorPalette } from "../placement/decorPalette.js";
-import type * as z from "zod/v4";
 import { regionalDepthFog, regionalLighting } from "./regionalLighting.js";
 import type { BuildInputs } from "./workspace.js";
 

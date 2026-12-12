@@ -75,7 +75,6 @@ import {
   verticalPalette,
   verticalTrials,
 } from "./gameComposition.js";
-import { requiredViews } from "./sceneReview.js";
 import { seedFor } from "./plan.js";
 import { editableRelief } from "./editableRelief.js";
 import { layoutProfile, compareLayouts } from "./layoutSimilarity.js";
@@ -104,7 +103,6 @@ import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
 import { campaignDesign, compileCampaignDesign, type CampaignDesign } from "./campaignDesign.js";
 import {
   digest,
-  generatorVersion,
   hasCampaignStages,
   versionFor,
   legacyRoster,

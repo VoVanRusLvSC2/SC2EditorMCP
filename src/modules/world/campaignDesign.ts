@@ -1,4 +1,4 @@
-import { title, zone, road, group, yard, site, task, beat, link, campaignDesign } from "./campaignDesignInputs.js";
+import { yard, link, campaignDesign } from "./campaignDesignInputs.js";
 export { campaignDesign } from "./campaignDesignInputs.js";
 import { z } from "zod/v4";
 import type { Point2 } from "../terrain/types.js";

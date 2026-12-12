@@ -1,4 +1,4 @@
-import { tacticalStyle, architectureBrief, tacticalSchemeInput, point, feature, trace, surveySchema } from "./tacticalSchemeInputs.js";
+import { tacticalStyle, architectureBrief, tacticalSchemeInput, point, surveySchema } from "./tacticalSchemeInputs.js";
 export { tacticalStyle, architectureBrief, tacticalSchemeInput, surveyAnnotations } from "./tacticalSchemeInputs.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";

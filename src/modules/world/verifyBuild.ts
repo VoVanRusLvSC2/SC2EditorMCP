@@ -14,7 +14,6 @@ import { verifyRailDistrict } from "./railDistrictVerification.js";
 import { verifyWorkYardArchive } from "./workYardVerification.js";
 import { tarsonisRailTerminals } from "./tarsonisDressing.js";
 import { assertSavedAddon } from "./defenseLayout.js";
-import type * as z from "zod/v4";
 import { sceneAudit, savedRoster } from "./sceneAudit.js";
 import { requiredViews } from "./sceneReview.js";
 import { textureCoverage, coveragePlacements } from "./worldCoverage.js";
@@ -27,7 +26,7 @@ import {
 } from "./missionFieldSheet.js";
 import { missionFieldChecklist } from "./missionFieldChecklist.js";
 import { describeBaseCliffs } from "./baseCliffs.js";
-import { digest, generatorVersion } from "./buildSupport.js";
+import { digest } from "./buildSupport.js";
 import type { BuildInputs } from "./workspace.js";
 import type { buildFoundation } from "./buildFoundation.js";
 import type { assembleScene } from "./assembleScene.js";

@@ -1,4 +1,4 @@
-import { cardinalSector, sector, basin, zone, links, basins, layoutVariant, worldIntent } from "./intentInputs.js";
+import { cardinalSector, worldIntent } from "./intentInputs.js";
 export { worldIntent, intentSeed } from "./intentInputs.js";
 import * as z from "zod/v4";
 import type { TerrainSet } from "../document/codecs/flatTerrainFactory.js";

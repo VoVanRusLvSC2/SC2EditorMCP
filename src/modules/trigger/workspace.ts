@@ -24,7 +24,6 @@ import {
   registry,
   registryDigest,
   digest,
-  encode,
   type GuiRequest,
   functionSupport,
   registrationSupport,

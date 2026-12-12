@@ -9,7 +9,6 @@ import { TriggerWorkspace } from "../trigger/workspace.js";
 import { interceptionAccess } from "./interceptionAccess.js";
 import { railTrafficTriggers } from "./railTraffic.js";
 import { gateRequests } from "./structures.js";
-import type * as z from "zod/v4";
 import { MapInfoDocument } from "../../core/mapInfo.js";
 import {
   freightDispatchMission,

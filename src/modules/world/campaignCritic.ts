@@ -1,4 +1,4 @@
-import { file, atlasAxis, observations, campaignCriticInput } from "./campaignCriticInputs.js";
+import { atlasAxis, campaignCriticInput } from "./campaignCriticInputs.js";
 export { campaignCriticInput, campaignRefinementInput } from "./campaignCriticInputs.js";
 import { weakHold } from "./holdBoundary.js";
 import { compareTerrainExtent } from "./terrainOverview.js";

@@ -1,4 +1,4 @@
-import { point, barracksAddon, base, defenseBrief } from "./defenseLayoutInputs.js";
+import { barracksAddon, defenseBrief } from "./defenseLayoutInputs.js";
 export { zergBaseRole, barracksAddon, defenseBrief } from "./defenseLayoutInputs.js";
 import type { PlacedObjectRecord } from "../placement/document.js";
 import { jointPlacement } from "./jointPlacement.js";

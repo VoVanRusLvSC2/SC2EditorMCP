@@ -4,7 +4,6 @@ import { type WorldSpec } from "./plan.js";
 import { compileWorldSurface } from "./surface.js";
 import { type DecorCoverage } from "./decorCoverage.js";
 import { type Structures, waterOperations } from "./structures.js";
-import type * as z from "zod/v4";
 
 export const digest = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 export const generatorVersion = 200;
