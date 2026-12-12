@@ -40,6 +40,13 @@ const STOPPING_LIVE_STATUSES = new Set([
 ]);
 
 const compactReadFields: Partial<Record<string, string[]>> = {
+  "text.localizer_status": ["channel", "version", "updated", "warning", "providers"],
+  "text.localization_inspect": ["locales", "supported", "file", "total", "items", "nextOffset"],
+  "text.translate_map": [
+    "sourceLocale", "targetLocale", "provider", "runtime", "dryRun", "staged", "saved",
+    "translated", "copied", "skipped", "unresolved", "missing", "preview", "files",
+    "output", "reopened", "entryCount",
+  ],
   "data.optimizer_status": ["channel", "version", "updated", "warning"],
   "data.family_layout": ["dryRun", "manifest", "output", "catalogs"],
   "data.collection_add": [

@@ -22,6 +22,8 @@ await fs.cp(path.join(projectRoot,"vendor","blizzard-models"),path.join(app,"ven
 await fs.cp(path.join(projectRoot,"vendor","modkit-scene"),path.join(app,"vendor","modkit-scene"),{recursive:true});
 await fs.mkdir(path.join(app,'scripts'),{recursive:true});
 await fs.cp(path.join(projectRoot,'scripts/modkit'),path.join(app,'scripts/modkit'),{recursive:true});
+for(const script of ["localization", "localizer-update.mjs", "optimizer-update.mjs"])
+  await fs.cp(path.join(projectRoot,"scripts",script),path.join(app,"scripts",script),{recursive:true});
 await fs.copyFile(path.join(projectRoot,'scripts/setup-modkit-runtime.mjs'),path.join(app,'scripts/setup-modkit-runtime.mjs'));
 await fs.copyFile(path.join(projectRoot,'scripts/setup-native-toolkit.mjs'),path.join(app,'scripts/setup-native-toolkit.mjs'));
 await fs.copyFile(path.join(projectRoot,'scripts/native-release-assets.mjs'),path.join(app,'scripts/native-release-assets.mjs'));
