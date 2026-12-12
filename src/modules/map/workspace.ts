@@ -1,3 +1,4 @@
+import { PlanStore } from "../../core/planStore.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -36,7 +37,7 @@ interface CreateMapRequest {
 interface MapMetadataPlan { id:string; directory:string; file:string; snapshot:DirectoryEntry[]; sourceSha256:string; afterSha256:string; patch:MapInfoPatch; next:Buffer }
 /** Coordinates map inspection, validation and blueprint operations for the selected workspace. */
 export class MapWorkspace {
-  private readonly plans = new Map<string,MapMetadataPlan>();
+  private readonly plans = new PlanStore<MapMetadataPlan>(16, 128 * 1024 * 1024, "MAP_PLAN_BYTE_LIMIT");
   constructor(readonly workspace: Workspace, readonly terrain = new TerrainWorkspace(workspace)) {}
   capabilities() {
     return { module:"map",archiveBackendAvailable:archiveBackendAvailable(),
@@ -268,7 +269,6 @@ export class MapWorkspace {
     const payload = JSON.stringify({ directory,patch,snapshot:inspected.files,source:bytesHash(source),next:bytesHash(next) });
     const id = "map_"+createHash("sha256").update(payload).digest("hex").slice(0,24);
     this.plans.set(id,{ id,directory,file,snapshot:inspected.files,sourceSha256:bytesHash(source),afterSha256:bytesHash(next),patch:structuredClone(patch),next });
-    while(this.plans.size > 16) this.plans.delete(this.plans.keys().next().value!);
     return { id,directory,file,patch,sourceSha256:bytesHash(source),afterSha256:bytesHash(next),after:new MapInfoDocument(next).inspect(),valid:true,editorValidation:"NOT_EXECUTED" };
   }
   async applyMetadata(planId: string, options: ByteOptions = {}) {

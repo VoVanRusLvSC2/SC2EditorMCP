@@ -1,3 +1,4 @@
+import { PlanStore } from "../../core/planStore.js";
 import {compareNativeCalls} from "./aiNatives.js";
 import * as z from 'zod/v4';
 import { createHash } from 'node:crypto';
@@ -82,7 +83,10 @@ export class ScriptWorkspace {
         document: GalaxyDocument;
     }>();
     private cacheBytes = 0;
-    private plans = new Map<string, Plan>();
+    private readonly plans = new PlanStore<Plan>(8, 128 * 1024 * 1024, "SCRIPT_PLAN_BYTE_LIMIT", undefined,
+      ({ before, after }) => [...before.sources.values(), ...after.values()].reduce(
+        (total, text) => total + Buffer.byteLength(text), 0,
+      ));
     private staged = new Map<string, {
         fingerprint: string;
         files: string[];
@@ -460,21 +464,6 @@ export class ScriptWorkspace {
         24,
       );
     this.plans.set(planId, { before, after, changed, schemaHash });
-    while (
-      this.plans.size > 8 ||
-      [...this.plans.values()].reduce(
-        (n, p) =>
-          n +
-          [...p.before.sources.values(), ...p.after.values()].reduce(
-            (m, t) => m + Buffer.byteLength(t),
-            0,
-          ),
-        0,
-      ) >
-        128 * 1024 * 1024
-    )
-      this.plans.delete(this.plans.keys().next().value!);
-    if (!this.plans.has(planId)) throw new Error("SCRIPT_PLAN_BYTE_LIMIT");
     return {
       planId,
       changedFiles: changed.map((file) => ({

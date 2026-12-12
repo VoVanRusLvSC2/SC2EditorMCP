@@ -1,3 +1,4 @@
+import { PlanStore, componentPlanBytes } from "../../core/planStore.js";
 import path from "node:path";
 import { Workspace } from "../../core/workspace.js";
 import { bytesHash, type ByteOptions } from "../../core/binaryTransactions.js";
@@ -16,7 +17,7 @@ interface Plan {
 }
 /** Reads player slots and map settings and plans changes against the saved components. */
 export class SettingsWorkspace {
-    private readonly plans = new Map<string, Plan>();
+    private readonly plans = new PlanStore<Plan>(16, 128 * 1024 * 1024, "SETTINGS_PLAN_BYTE_LIMIT", undefined, ({ next, ...metadata }) => componentPlanBytes(metadata, next));
     constructor(readonly workspace: Workspace) { }
     capabilities() { return { module: "settings", mapInfoVersion: 39, attributes: ["create definition with values in one plan", "set name/access/visibility/availability", "upsert values", "set scoped defaults"], variants: ["inspect", "clone existing native variant", "set mode/category/team-size fields", "edit defaults/locks and visibility of existing attribute bindings"], players: ["control", "aiName", "color", "registered startLocation", "decal", "exact contiguous human range and selected lobby defaults"], options: 13, losslessPatches: true, stagedTransactions: true, editorValidation: "NOT_EXECUTED", gaps: ["No arbitrary player renumbering or team/alliance matrix rebuild", "No standard-attribute enum inference or new namespace bindings", "No default-variant regeneration, arbitrary MapInfo versions or from-scratch variant defaults", "Names/descriptions are localization keys; write localized text with existing Text tools", "No Editor/engine validation for settings"] }; }
     private file(directory: string, name: string) { return this.workspace.binary.key(path.join(directory, name)); }
@@ -182,7 +183,6 @@ export class SettingsWorkspace {
       source,
       operations: structuredClone(operations),
     });
-    while (this.plans.size > 16) this.plans.delete(this.plans.keys().next().value!);
     return {
       id,
       directory,

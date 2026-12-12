@@ -1,3 +1,4 @@
+import { PlanStore, componentPlanBytes } from "../../core/planStore.js";
 import {terrainCapabilityManifest} from './capabilities.js';
 import path from 'node:path';
 import {promises as fs} from 'node:fs';
@@ -15,7 +16,7 @@ const outputComponents=[...MODKIT_TERRAIN_COMPONENTS,...guards.filter(f=>f!=='Ma
 interface HeldPlan {directory:string;next:Map<string,Buffer>;source:Record<string,string>;disk:Record<string,string>;summary:Record<string,any>;applied?:boolean}
 /** Add missing native format owners; retain existing coherent terrain brushes and transaction coordinator. */
 export class ModkitTerrainWorkspace {
-  private plans=new Map<string,HeldPlan>();
+  private readonly plans = new PlanStore<HeldPlan>(16, 512 * 1024 * 1024, "MODKIT_TERRAIN_PLAN_BYTE_LIMIT", undefined, ({ next, ...metadata }) => componentPlanBytes(metadata, next));
   constructor(readonly integration:ModkitIntegration){}
   get workspace(){return this.integration.workspace;}
   private key(directory:string,name:string){return this.workspace.binary.key(path.join(directory,name));}
@@ -85,7 +86,6 @@ export class ModkitTerrainWorkspace {
       const id='modkit_terrain_'+randomUUID(),summary={planId:id,backend:'ModKit',directory:request.directory,valid:true,
         files:[...next].map(([file,bytes])=>({file,bytes:bytes.length,beforeSha256:loaded.source[file],afterSha256:bytesHash(bytes)})),operations:result.reports,warnings:result.warnings,engineValidated:false};
       this.plans.set(id,{directory:request.directory,next,source:loaded.source,disk:loaded.disk,summary});
-      while(this.plans.size>16)this.plans.delete(this.plans.keys().next().value!);
       return summary;
     });
   }

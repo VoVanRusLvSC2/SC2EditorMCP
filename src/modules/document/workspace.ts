@@ -1,3 +1,4 @@
+import { PlanStore, componentPlanBytes } from "../../core/planStore.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -22,7 +23,7 @@ interface StoredPlan {
 const recordFile = '.sc2mcp-document.json';
 /** Creates and inspects map and mod documents and coordinates their component and dependency plans. */
 export class DocumentWorkspace {
-    private readonly plans = new Map<string, StoredPlan>();
+    private readonly plans = new PlanStore<StoredPlan>(4, 512 * 1024 * 1024, "DOCUMENT_PLAN_BYTE_LIMIT", undefined, ({ files, ...metadata }) => componentPlanBytes(metadata, files));
     readonly dependencies: DocumentDependencies;
     constructor(readonly workspace: Workspace, readonly casc: CascWorkspace) { this.dependencies = new DocumentDependencies(workspace, casc); }
     capabilities() { return { module: 'document', creationFromScratch: true, templatesRequired: false, kinds: ['dependent-mod', 'extension-mod', 'empty-arcade-map'], mapInfoVersion: 39, terrainVersion: 115, dimensions: { minimum: 32, maximum: 256, step: 8, rectangles: true }, initialTerrain: 'flat height and one texture; no authored cliffs/ramps/objects', outputs: ['components', 'packed'], editorValidation: 'NOT_EXECUTED', runtimeValidation: 'NOT_EXECUTED', nativeExactDefaults: 'PARTIAL', headerProfile: 'H2CS v8 native local unpublished document; fresh content stamp', gaps: ['Melee/Training gameplay profiles are not enabled', 'Header identity semantics and complete Editor default fidelity remain uncertified', 'No nav/collision, cliff/ramp/border rebuild or authored gameplay scripts', 'Only bounded CTerrain inheritance/array/token rules; ambiguous required data is rejected', 'Custom local dependencies require component directories; remote-only references and downloads are not supported'] }; }
@@ -89,8 +90,6 @@ export class DocumentWorkspace {
         this.draftGuard(resolution.source);
         const id = 'document_' + createHash('sha256').update(JSON.stringify({ manifest, build: resolution.source.build, destinations })).digest('hex').slice(0, 24);
         this.plans.set(id, { id, request, resolution, files: generated.files, manifest, ...destinations });
-        while (this.plans.size > 4)
-            this.plans.delete(this.plans.keys().next().value!);
         const heights = manifest.terrain ? parseState(generated.files).heights : undefined;
         const range = heights?.editableRange(0, 0), initial = heights?.z(0, 0);
         const heightEditing = heights && range && initial !== undefined ? {

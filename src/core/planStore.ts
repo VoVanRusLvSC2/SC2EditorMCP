@@ -1,5 +1,20 @@
 import { serialize } from "node:v8";
 
+// Measure binary components without making a second copy of the map.
+export function componentPlanBytes(metadata: unknown, ...sets: ReadonlyMap<string, Buffer>[]) {
+  let total = serialize(metadata).byteLength;
+  const seen = new Set<Buffer>();
+  for (const files of sets) {
+    for (const [file, bytes] of files) {
+      total += Buffer.byteLength(file);
+      if (seen.has(bytes)) continue;
+      seen.add(bytes);
+      total += bytes.byteLength;
+    }
+  }
+  return total;
+}
+
 // FIFO by creation, not reads. Never evict a valid plan for an oversized candidate.
 export class PlanStore<T> {
   private readonly entries = new Map<string, { value: T; bytes: number }>();
@@ -9,6 +24,7 @@ export class PlanStore<T> {
     private readonly maxBytes: number,
     private readonly errorCode: string,
     private readonly onDelete?: (id: string) => void,
+    private readonly measure: (value: T) => number = (value) => serialize(value).byteLength,
   ) {
     if (
       !Number.isSafeInteger(maxCount) ||
@@ -42,8 +58,9 @@ export class PlanStore<T> {
     return true;
   }
   set(id: string, value: T) {
-    const bytes = serialize(value).byteLength;
-    if (bytes > this.maxBytes) throw Error(this.errorCode);
+    const bytes = this.measure(value);
+    if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > this.maxBytes)
+      throw Error(this.errorCode);
     this.delete(id);
     while (this.size >= this.maxCount || this.used + bytes > this.maxBytes)
       this.delete(this.entries.keys().next().value!);

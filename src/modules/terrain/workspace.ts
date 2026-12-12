@@ -1,3 +1,4 @@
+import { PlanStore, componentPlanBytes } from "../../core/planStore.js";
 import {terrainCapabilityManifest} from './capabilities.js';
 import {planTerrainLocation,type TerrainLocationRequest,type LocationPlacementPort} from './locationPlanner.js';
 import {landscapeZonePlanSchema,landscapeInspectSchema,editLandscapeZone,inspectLandscapeState} from './landscapeEditing.js';
@@ -77,7 +78,7 @@ interface StoredPlan {
   transactionId?: string;
 }
 export class TerrainWorkspace {
-  private plans = new Map<string, StoredPlan>();
+  private readonly plans = new PlanStore<StoredPlan>(8, 512 * 1024 * 1024, "TERRAIN_PLAN_BYTE_LIMIT", undefined, ({ before, next, ...metadata }) => componentPlanBytes(metadata, before, next));
   constructor(
     readonly workspace: Workspace,
     readonly browse?: BrowseWorkspace,
@@ -753,8 +754,6 @@ export class TerrainWorkspace {
     };
     if (!this.plans.has(id))
       this.plans.set(id, { summary, before, next, dependencyHashes });
-    while (this.plans.size > 8)
-      this.plans.delete(this.plans.keys().next().value!);
     return this.plans.get(id)!.summary;
   }
   private async assertRouteSource(p:StoredPlan){

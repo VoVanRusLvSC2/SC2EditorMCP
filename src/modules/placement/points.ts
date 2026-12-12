@@ -1,3 +1,4 @@
+import { PlanStore } from "../../core/planStore.js";
 import * as z from "zod/v4";
 import {Workspace} from "../../core/workspace.js";
 import {PlacementDocument,componentListWithObjects} from "./document.js";
@@ -13,7 +14,7 @@ export const pointPlanSchema=z.object({directory:z.string().default(""),operatio
 interface PointPlan {file:string;manifest:string;before:string;manifestBefore:string;after:string;manifestAfter:string;removed:number[]}
 /** Inspects map points and plans or applies edits against their placed object identities. */
 export class PointWorkspace {
- private plans=new Map<string,PointPlan>();
+ private readonly plans = new PlanStore<PointPlan>(16, 128 * 1024 * 1024, "PLACEMENT_PLAN_BYTE_LIMIT");
  constructor(readonly workspace:Workspace){}
  async inspect(directory=""){const file=directory?`${directory}/Objects`:"Objects";const raw=await this.workspace.readRaw(file);const doc=raw.exists||raw.staged?new PlacementDocument(raw.text):PlacementDocument.create();return {file,points:doc.list().filter(o=>o.kind==="ObjectPoint"),editorVerified:false};}
  async plan(input:z.input<typeof pointPlanSchema>){
@@ -33,7 +34,6 @@ export class PointWorkspace {
   const {createHash}=await import("node:crypto");
   const planId="points_"+createHash("sha256").update(JSON.stringify([file,raw.text,list.text,doc.source,afterList])).digest("hex").slice(0,24);
   this.plans.set(planId,{file,manifest,before:raw.text,manifestBefore:list.text,after:doc.source,manifestAfter:afterList,removed:deleted});
-  while(this.plans.size>16)this.plans.delete(this.plans.keys().next().value!);
   return {planId,file,createdIds:ids,points:doc.list().filter(o=>o.kind==="ObjectPoint"),editorVerified:false};
  }
  async apply(planId:string,dryRun=true){
