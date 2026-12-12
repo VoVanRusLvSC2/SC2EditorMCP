@@ -1,3 +1,4 @@
+import { registerHistory } from "./projectCore.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { Project } from "./project.js";
@@ -38,47 +39,7 @@ export function registerAuthoringTools(
   project: Project,
   enabled: { script: boolean; terrain: boolean },
 ) {
-  server.registerTool(
-    "project.history",
-    {
-      description:
-        "List durable component revisions in this workspace. Use mode=draft to inspect the next Undo and Redo for unsaved text and binary groups in this MCP session. The revisionId identifies an entire group. Read-only.",
-      inputSchema: z.union([
-        z.object({ mode: z.literal("draft") }).strict(),
-        z
-          .object({
-            mode: z.literal("saved").optional(),
-            offset: z.number().int().nonnegative().default(0),
-            limit: z.number().int().min(1).max(100).default(20),
-          })
-          .strict(),
-      ]),
-      annotations: { readOnlyHint: true },
-    },
-    async (args) =>
-      result(
-        args.mode === "draft"
-          ? await project.workspace.draftHistory.inspect()
-          : await project.workspace.history.list(args.offset, args.limit),
-      ),
-  );
-  for (const direction of ["undo", "redo"] as const) {
-    server.registerTool(
-      `project.${direction}`,
-      {
-        description: `${direction === "undo" ? "Undo" : "Redo"} one complete workspace revision from project.history. The default restores committed component bytes. Use mode=draft with the current draft revisionId to restore staged content without writing files. Open SC2 archives use the live document workflow.`,
-        inputSchema: z
-          .object({ revisionId: z.uuid(), mode: z.enum(["saved", "draft"]).optional() })
-          .strict(),
-      },
-      async ({ revisionId, mode }) =>
-        result(
-          mode === "draft"
-            ? await project.workspace.draftHistory.step(direction, revisionId)
-            : await project.workspace.history.step(direction, revisionId),
-        ),
-    );
-  }
+  registerHistory(server, project);
   if (enabled.script) {
     server.registerTool(
       "project.toolkit.audit",

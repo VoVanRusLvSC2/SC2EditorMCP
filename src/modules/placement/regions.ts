@@ -5,7 +5,7 @@ import { decodeUtf8 } from "../../core/fileTransactions.js";
 import { decodeXmlValue, scanXml } from "../../core/xmlScanner.js";
 import type { XmlNode } from "../../core/types.js";
 import { readVersion, versionMarker } from "../document/codecs/metadata.js";
-import { MapInfoDocument } from "../map/mapInfo.js";
+import { MapInfoDocument } from "../../core/mapInfo.js";
 
 const coordinate = z.number().min(0).max(256);
 const name = z

@@ -83,7 +83,12 @@ interface ProjectServices {
 /** Shared composition; providers are initialized by actual consumers, not hidden tool count. */
 export async function createProject(
   root: string,
-  options: { loadUiSchema?: boolean; selection?: ModuleSelection; cascCacheRoot?: string } = {},
+  options: {
+    loadUiSchema?: boolean;
+    workspace?: Workspace;
+    selection?: ModuleSelection;
+    cascCacheRoot?: string;
+  } = {},
 ) {
   const selection = options.selection ?? resolveModuleSelection();
   const [schema, cutsceneSchema, textSchema, dataSchema, aiSchema] = await Promise.all([
@@ -95,9 +100,9 @@ export async function createProject(
     Promise.resolve(DataSchemaRegistry.lazy()),
     AiSchemaRegistry.load(),
   ]);
-  const workspace = new Workspace(root, schema),
+  const workspace = options.workspace ?? new Workspace(root, schema),
     scope = new ResourceScope();
-  await workspace.recover();
+  if (!options.workspace) await workspace.recover();
   let initialCatalog: Promise<void> | undefined;
   let catalogInitialized = false;
   const initializeCatalog = () => {
@@ -188,6 +193,7 @@ export async function createProject(
     },
     data: () => {
       const data = new DataWorkspace(workspace, dataSchema);
+      scope.own("ModKit catalog", data.catalogSession);
       data.dependencyRefresh = refreshCasc;
       data.animationModelReader = (resources, sources) =>
         services.assets.modelAnimationInventory(resources, sources);

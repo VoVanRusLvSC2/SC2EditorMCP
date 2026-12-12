@@ -1,4 +1,5 @@
-import { Worker } from "node:worker_threads";
+import { catalogRevision } from "./catalogRevision.js";
+import type { CatalogRecords } from "./catalogTypes.js";
 import { dependencyFile, modkitVersion } from "../../integrations/encounter.js";
 import type { DataWorkspace } from "./workspace.js";
 import { dataDomainFromType } from "./domains.js";
@@ -21,7 +22,9 @@ export async function inspectCatalog(
   mode: CatalogInput["mode"] = "card",
   selected?: { object: string; path: string },
   locale = "enUS",
+  snapshot?: CatalogRecords,
 ) {
+  const start = performance.now();
   const source = dependencyFile("modkit.cjs");
   const base = {
     revision: modkitVersion,
@@ -30,7 +33,7 @@ export async function inspectCatalog(
       "Active local GameData and declared available dependencies. No dynamic consumers, GUI, external templates or engine defaults guaranteed.",
   };
   if (source.state !== "ready") return { ...base, state: source.state };
-  const records = await data.catalog();
+  const records = snapshot ?? (await data.catalog());
   const active = records
     .filter(
       (r) =>
@@ -89,27 +92,12 @@ export async function inspectCatalog(
     complete:
       !records.issues.length && !warnings.length && active.every((r) => r.engineActive === true),
   };
-  const result = await new Promise<Record<string, unknown>>((resolve) => {
-    const worker = new Worker(new URL("./encounterWorker.js", import.meta.url), {
-      workerData: input,
-      resourceLimits: { maxOldGenerationSizeMb: 1536 },
-    });
-    const timer = setTimeout(() => {
-      resolve({ state: "timeout" });
-      void worker.terminate();
-    }, 45000);
-    worker.once("message", (value) => {
-      clearTimeout(timer);
-      resolve(value);
-    });
-    worker.once("error", () => {
-      clearTimeout(timer);
-      resolve({ state: "worker_error" });
-    });
-    worker.once("exit", () => {
-      clearTimeout(timer);
-      resolve({ state: "worker_exit" });
-    });
-  });
-  return { ...info, ...result };
+  const revision = catalogRevision(active, [modkitVersion, records.issues]);
+  const prepareMs = performance.now() - start;
+  const result = await data.catalogSession.request(revision, input);
+  return {
+    ...info,
+    ...result,
+    timing: { prepareMs, ...(result.timing as Record<string, number> | undefined) },
+  };
 }

@@ -1,4 +1,4 @@
-import {seededRandom} from "../placement/planner.js";
+import {seededRandom} from "../../core/seededRandom.js";
 import {areaBounds, areaWeight} from "./geometry.js";
 import type {TerrainState} from "./operations.js";
 import {DLFT_HEADER_BYTES, DLFT_V103_MAX_RECORDS, DLFT_V103_RECORD_BYTES, FLUFF_DOODAD_MAGIC} from "./surface/format/formats/fluff-doodad.js";

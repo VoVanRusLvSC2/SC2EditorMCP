@@ -1,5 +1,5 @@
 import { StringTableDocument } from "../text/stringTable.js";
-import { parentPort, workerData } from "node:worker_threads";
+import { parentPort } from "node:worker_threads";
 import { createRequire } from "node:module";
 import { dependencyFile } from "../../integrations/encounter.js";
 import type { CatalogInput } from "./encounterCatalog.js";
@@ -22,17 +22,31 @@ interface Library {
   };
   analyzeStarcraft2GraphIsolation(snapshot: unknown, request: unknown): Record<string, unknown>;
 }
-function inspect({ documents, domain, id, mode, owner, complete, locale, strings }: CatalogInput) {
-  const file = dependencyFile("modkit.cjs");
-  if (file.state !== "ready") return { state: file.state };
-  const api = createRequire(import.meta.url)(file.file) as Library;
-  const c = new api.TypedCatalog({ schema: api.createBuiltinRegistry() });
-  for (const mod of new Set(documents.map((d) => d.layer))) {
-    const entries = documents
-      .filter((d) => d.layer === mod)
-      .map((d) => api.parseCatalogXml(d.xml, { filePath: d.file, trackSource: true }));
-    c.loadFromFiles(entries, { mod });
+let catalog: Catalog | undefined,
+  library: Library | undefined,
+  relationsIndex: ReturnType<Library["cardGraphOfCatalog"]> | undefined;
+function inspect(
+  { documents, domain, id, mode, owner, complete, locale, strings }: CatalogInput,
+  timing: { parseMs: number; graphMs: number },
+) {
+  if (!catalog || !library) {
+    const began = performance.now();
+    const file = dependencyFile("modkit.cjs");
+    if (file.state !== "ready") return { state: file.state };
+    const api = createRequire(import.meta.url)(file.file) as Library;
+    const c = new api.TypedCatalog({ schema: api.createBuiltinRegistry() });
+    for (const mod of new Set(documents.map((d) => d.layer))) {
+      const entries = documents
+        .filter((d) => d.layer === mod)
+        .map((d) => api.parseCatalogXml(d.xml, { filePath: d.file, trackSource: true }));
+      c.loadFromFiles(entries, { mod });
+    }
+    catalog = c;
+    library = api;
+    timing.parseMs = performance.now() - began;
   }
+  const c = catalog,
+    api = library;
   if (!c.get(domain, id)) return { state: "not_in_catalog" };
   if (mode === "card") {
     const locales = new Map();
@@ -52,14 +66,16 @@ function inspect({ documents, domain, id, mode, owner, complete, locale, strings
     };
   }
   const target = { namespace: domain, entityId: id };
-  const relations = api
-    .cardGraphOfCatalog(c)
-    .incoming(domain, id)
-    .map(({ to, path }) => ({
-      from: { namespace: to.namespace, entityId: to.id },
-      to: target,
-      role: path,
-    }));
+  if (!relationsIndex) {
+    const start = performance.now();
+    relationsIndex = api.cardGraphOfCatalog(c);
+    timing.graphMs = performance.now() - start;
+  }
+  const relations = relationsIndex.incoming(domain, id).map(({ to, path }) => ({
+    from: { namespace: to.namespace, entityId: to.id },
+    to: target,
+    role: path,
+  }));
   const graph = {
     state: "ready",
     incoming: relations.length,
@@ -95,12 +111,17 @@ function inspect({ documents, domain, id, mode, owner, complete, locale, strings
       isolation.state === "unavailable" ? { ...isolation, cloneRequired: null } : isolation,
   };
 }
-try {
-  const output = inspect(workerData);
-  const encoded = JSON.stringify(output);
-  parentPort?.postMessage(
-    encoded.length <= 128 * 1024 ? JSON.parse(encoded) : { state: "output_limit" },
-  );
-} catch (e) {
-  parentPort?.postMessage({ state: "catalog_error", reason: String(e).slice(0, 180) });
-}
+parentPort?.on("message", (input: CatalogInput) => {
+  try {
+    const started = performance.now(),
+      timing = { parseMs: 0, graphMs: 0, queryMs: 0 };
+    const output = { ...inspect(input, timing), timing };
+    timing.queryMs = performance.now() - started - timing.parseMs - timing.graphMs;
+    const encoded = JSON.stringify(output);
+    parentPort?.postMessage(
+      encoded.length <= 128 * 1024 ? JSON.parse(encoded) : { state: "output_limit" },
+    );
+  } catch (e) {
+    parentPort?.postMessage({ state: "catalog_error", reason: String(e).slice(0, 180) });
+  }
+});

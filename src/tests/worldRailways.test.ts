@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { createFlatTerrain } from "../modules/document/codecs/flatTerrainFactory.js";
 import { parseState } from "../modules/terrain/operations.js";
 import { readHardTile } from "../modules/terrain/surface/format/formats/hard-tile.js";
@@ -56,6 +57,10 @@ test("world surface grades the track and paints ballast without a campaign palet
     id: "Tarsonis", cliffs: ["TarsonisCliff0"],
     textures: ["TarsonisDirt", "TarsonisRubble", "TarsonisDetail"], sourcePaths: [],
   }]);
+  // Golden output from af070d43, including component names, order and binary data.
+  const hash = createHash("sha256");
+  for (const [name, bytes] of result.files) hash.update(name).update(bytes);
+  assert.equal(hash.digest("hex"), "407a8bae9926821aa4c59eb9435a6a1a429fbc2e52d51e200ec3c889a03d77de");
   const { heights, masks } = parseState(result.files);
   assert.ok(Math.abs(heights.sample(point(32, 12)).height - 4) < .001);
   assert.ok(masks!.get(32 * 8, 12 * 8, 1) + masks!.get(32 * 8, 12 * 8, 2) >= 10);

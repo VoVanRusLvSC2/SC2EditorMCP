@@ -9,11 +9,12 @@ const locales=z.array(z.string().regex(/^[a-z]{2}[A-Z]{2}$/)).min(1).max(4).defa
 const annotations={readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 const text=(value:unknown)=>({content:[{type:'text' as const,text:JSON.stringify(value)}]});
 export async function modkitToolResult(work:()=>Promise<unknown>){try{return text(await work());}catch(e){return {isError:true,...text({error:e instanceof Error?e.message:String(e)})};}}
-export function registerModkitIntegrationTools(server:McpServer,integration:ModkitIntegration,enabled:{data:boolean;map:boolean},preview:MapPreviewWorkspace){
+export function registerModkitIntegrationTools(server:McpServer,integration:ModkitIntegration,enabled:{data:boolean;map:boolean},provider:MapPreviewWorkspace|(()=>MapPreviewWorkspace)){
+  const preview=()=>typeof provider==="function"?provider():provider;
   if(enabled.map)server.registerTool('map.minimap.rebuild',{
     description:'Rebuild standard textured Minimap.tga using the original SC2 Editor by default. dryRun=false queues an owned full-map capture; poll editor.job, then repeat with jobId to stage its image. Source/dependency/archive revisions and native filters are guarded. Save with map.save. backend=overview explicitly selects a draft gray ModKit overview. Never changes vision/fog; in-game appearance requires observation.',
     inputSchema:z.object({directory:z.string().min(1).default('.'),backend:z.enum(['native','overview']).default('native'),jobId:z.string().uuid().optional(),size:z.union([z.literal(64),z.literal(128),z.literal(256),z.literal(512)]).default(256),dryRun:z.boolean().default(true),stage:z.boolean().default(true),backup:z.boolean().default(true)}).strict(),
-  },args=>modkitToolResult(()=>preview.rebuildMinimap(args)));
+  },args=>modkitToolResult(()=>preview().rebuildMinimap(args)));
   server.registerTool('modkit.runtime',{description:'Report optional pinned ModKit runtime, Data/map/CASC adapters, separate encounter dependencies and setup requirements. Does not launch SC2.',inputSchema:z.object({}).strict(),annotations},()=>modkitToolResult(async()=>({...await integration.provenance(),encounter:{
     modkit:{state:dependencyFile("modkit.cjs").state,revision:modkitVersion},
     research:{state:dependencyFile("reference.json").state,revision:researchVersion,build:96921},
@@ -40,7 +41,7 @@ export function registerModkitIntegrationTools(server:McpServer,integration:Modk
   },async args=>{
     try{
       if(args.includeImage&&args.output==='html')throw Error('MAP_PREVIEW_IMAGE_REQUIRES_PNG_OUTPUT');
-      const result=await preview.preview(args),content:Array<{type:'text';text:string}|{type:'image';mimeType:'image/png';data:string}>=[{type:'text',text:JSON.stringify(result)}];
+      const result=await preview().preview(args),content:Array<{type:'text';text:string}|{type:'image';mimeType:'image/png';data:string}>=[{type:'text',text:JSON.stringify(result)}];
       if(args.includeImage&&result.files.png){const bytes=await fs.readFile(result.files.png);if(bytes.length>3*1024*1024)throw Error('MAP_PREVIEW_MCP_IMAGE_LIMIT');content.push({type:'image',mimeType:'image/png',data:bytes.toString('base64')});}
       return {content};
     }catch(error){return {isError:true,...text({error:error instanceof Error?error.message:String(error)})};}

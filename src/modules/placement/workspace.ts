@@ -1,8 +1,9 @@
 import type { TerrainWorkspace } from "../terrain/workspace.js";
-import { createHash } from "node:crypto";
+import {PlanStore} from "../../core/planStore.js";
+import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from 'node:path';
-import {MapInfoDocument} from '../map/mapInfo.js';
+import {MapInfoDocument} from '../../core/mapInfo.js';
 import { Workspace } from "../../core/workspace.js";
 import { BrowseWorkspace } from "../browse/workspace.js";
 import type { BrowseSearchResult } from "../browse/types.js";
@@ -106,7 +107,7 @@ function positionInBounds(
 /** Resolves placeable objects and manages placement edits against the map's Objects component. */
 export class PlacementWorkspace {
   terrain?: Pick<TerrainWorkspace, "sample" | "surface" | "state" | "createLocation">;
-  private readonly plans = new Map<string, PlacementPlan>();
+  private readonly plans = new PlanStore<PlacementPlan>(64, 32 * 1024 * 1024, "PLACEMENT_PLAN_BYTE_LIMIT", id => this.appliedSources.delete(id));
   private readonly appliedSources = new Map<string, Record<string, string>>();
   constructor(
     readonly workspace: Workspace,
@@ -136,7 +137,7 @@ export class PlacementWorkspace {
       for(const [file,sha]of Object.entries(expected!))if(textHash((await this.workspace.binary.read(file)).bytes)!==sha){current=false;break;}
       if(current)return existing;
       this.plans.delete(existing.id);
-      this.appliedSources.delete(existing.id);
+
     }
     const sourceSha256: Record<string, string> = {};
     const diskSha256: Record<string, string> = {};
@@ -165,7 +166,7 @@ export class PlacementWorkspace {
       diskSha256[disk.file] = textHash(disk.text);
     }
     const plan: PlacementPlan = {
-      id: planId(hash),
+      id: planId(requestHash([hash, sourceSha256, diskSha256, randomUUID()])),
       requestHash: hash,
       createdAt: new Date().toISOString(),
       objectFile: input.objectFile,
@@ -1331,7 +1332,7 @@ export class PlacementWorkspace {
       plan.appliedAt = new Date().toISOString();
       const sources:Record<string,string>={};
       for(const file of Object.keys(plan.sourceSha256))sources[file]=textHash((await this.workspace.binary.read(file)).bytes);
-      this.appliedSources.set(plan.id,sources);
+      if(this.plans.has(plan.id))this.appliedSources.set(plan.id,sources);
     }
     return {
       accepted: true,

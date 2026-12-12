@@ -78,6 +78,37 @@ export async function checkArchitecture(root) {
     graph.set(file, emittedDependencies(file, await fs.readFile(path.join(root, file), "utf8")));
   const violations = [];
   const boundaries = {
+    "src/core/mapInfo.ts": [],
+    "src/core/seededRandom.ts": [],
+    "src/core/planStore.ts": [],
+    "src/app/batchReview.ts": ["src/app/toolResults.ts"],
+    "src/app/projectCore.ts": ["src/app/moduleSelection.ts"],
+    "src/modules/data/catalogSession.ts": [],
+    "src/modules/data/catalogRevision.ts": [],
+    "src/modules/data/encounterWorker.ts": [
+      "src/integrations/encounter.ts",
+      "src/modules/text/stringTable.ts",
+    ],
+    "src/modules/data/referenceEdits.ts": [
+      "src/modules/data/crossReferences.ts",
+      "src/modules/data/document.ts",
+      "src/modules/data/domains.ts",
+    ],
+    "src/modules/data/animationRecipe.ts": [
+      "src/modules/data/effectiveData.ts",
+      "src/modules/data/unitAnimations.ts",
+    ],
+    "src/modules/data/mutationPreflight.ts": [
+      "src/modules/data/catalogSupport.ts",
+      "src/modules/data/domains.ts",
+      "src/modules/data/document.ts",
+    ],
+    "src/modules/trigger/planInputs.ts": [
+      "src/modules/text/stringTable.ts",
+      "src/modules/placement/regions.ts",
+      "src/modules/placement/document.ts",
+      "src/modules/trigger/authoring.ts",
+    ],
     "src/app/batchTypes.ts": [],
     "src/app/batchReferences.ts": [],
     "src/app/batchMedia.ts": [],
@@ -92,6 +123,11 @@ export async function checkArchitecture(root) {
   for (const [file, allowed] of Object.entries(boundaries))
     for (const target of graph.get(file) ?? [])
       if (!allowed.includes(target)) violations.push({ file, target });
+  for (const [file, targets] of graph) {
+    if (!/^src\/modules\/(placement|terrain|map)\//.test(file)) continue;
+    for (const target of targets)
+      if (target.startsWith("src/modules/world/")) violations.push({ file, target });
+  }
   const cycles = dependencyCycles(graph);
   return {
     ok: !cycles.length && !violations.length,

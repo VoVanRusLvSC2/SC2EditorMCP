@@ -12,10 +12,31 @@ import {
 } from "./crossReferences.js";
 import type { DataObject, DataReference } from "./types.js";
 import type { CatalogRecord } from "./catalogTypes.js";
-import type { CatalogObjectIndex } from "./catalogIndex.js";
+import { catalogRevision } from "./catalogRevision.js";
+import { CatalogObjectIndex } from "./catalogIndex.js";
 import { normalizeCatalogPath as normalize, CATALOG_SKIP as SKIP } from "./catalogSupport.js";
 /** Indexes references between catalog records and reports unresolved or inconsistent actor links. */
 export class DataReferenceGraph {
+  private reviewCache?: {
+    revision: string;
+    references: DataReference[];
+    issues: ReturnType<DataReferenceGraph["actorIssues"]>;
+  };
+  // Mutation paths still use their own transaction index. Consumers recheck GUI/Objects separately.
+  review(records: CatalogRecord[]) {
+    const revision = catalogRevision(records, referenceSchema.sources());
+    if (this.reviewCache?.revision === revision) return this.reviewCache;
+    this.reviewCache = undefined;
+    const index = new CatalogObjectIndex(records);
+    const review = {
+      revision,
+      references: this.references(records, "all", index),
+      issues: this.actorIssues(records, index),
+    };
+    if (review.references.length <= 250000 && review.issues.length <= 10000)
+      this.reviewCache = review;
+    return review;
+  }
   private consumerCache?: {
     draftFiles: string;
     memo: WorkspaceReadMemo;

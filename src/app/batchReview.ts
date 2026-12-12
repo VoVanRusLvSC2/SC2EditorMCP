@@ -1,0 +1,107 @@
+// Preserve advisory findings separately from blocking validation failures.
+import { compactResult } from "./toolResults.js";
+
+const fields: Record<string, string[]> = {
+  "data.entity_card": [
+    "state",
+    "card",
+    "locale",
+    "hasLocalStrings",
+    "activationWarnings",
+    "cache",
+    "timing",
+    "revision",
+    "coverage",
+    "scope",
+    "issues",
+    "reason",
+    "bytes",
+    "files",
+  ],
+  "data.pulse_check": [
+    "unit",
+    "id",
+    "passed",
+    "issues",
+    "radius",
+    "amount",
+    "delay",
+    "duration",
+    "cooldown",
+    "model",
+    "referenceSteps",
+    "comparison",
+    "scope",
+  ],
+  "data.explain_usage": [
+    "isolation",
+    "total",
+    "status",
+    "coverage",
+    "scope",
+    "reason",
+    "truncated",
+    "next",
+    "issuePagination",
+  ],
+  "ui.review_hookups": [
+    "source",
+    "reference",
+    "mode",
+    "section",
+    "examined",
+    "unknown",
+    "differences",
+    "total",
+    "rows",
+    "next",
+    "progressProperties",
+    "scope",
+    "file",
+    "framePath",
+    "template",
+  ],
+  "script.ai_natives": [
+    "items",
+    "unique",
+    "overlap",
+    "total",
+    "next",
+    "version",
+    "issues",
+    "reference",
+    "entryFile",
+    "scope",
+    "compiler",
+  ],
+  "modkit.runtime": ["available", "encounter", "restartRequired", "setup", "nodeSupported"],
+  "trigger.recipe_boss": ["system", "planId", "nativeProfile", "compiler"],
+  "placement.retype_unit": ["id", "warnings", "entity"],
+};
+
+export function compactToolResult(tool: string, value: unknown) {
+  const out = compactResult(value);
+  if (!Object.hasOwn(fields, tool) || !value || typeof value !== "object") return out;
+  const row = value as Record<string, unknown>;
+  const extra = Object.fromEntries(
+    fields[tool].filter((k) => Object.hasOwn(row, k)).map((k) => [k, row[k]]),
+  );
+  if (!Object.keys(extra).length) return out;
+  const result: Record<string, unknown> = { ...(out as Record<string, unknown>), ...extra };
+  delete result.resultAvailable;
+  return result;
+}
+export function validationFailed(tool: string, value: unknown) {
+  const result = value as {
+    valid?: boolean;
+    ok?: boolean;
+    accepted?: boolean;
+    passed?: boolean;
+  } | null;
+  return (
+    result?.valid === false ||
+    result?.ok === false ||
+    result?.accepted === false ||
+    (tool === "data.pulse_check" && result?.passed === false)
+  );
+}

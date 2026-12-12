@@ -34,9 +34,12 @@ export interface Research {
 }
 let cached: Research | undefined;
 export function research() {
+  const source = dependencyFile("reference.json");
+  if (source.state !== "ready") {
+    cached = undefined;
+    return { state: source.state, revision: researchVersion };
+  }
   if (!cached) {
-    const source = dependencyFile("reference.json");
-    if (source.state !== "ready") return { state: source.state, revision: researchVersion };
     cached = JSON.parse(source.bytes.toString("utf8")) as Research;
   }
   return { state: "ready" as const, revision: researchVersion, data: cached };

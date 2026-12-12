@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { bytesHash } from "../../core/binaryTransactions.js";
 import type { Workspace } from "../../core/workspace.js";
-import { MapInfoDocument } from "../map/mapInfo.js";
+import { MapInfoDocument } from "../../core/mapInfo.js";
 import { readCellFlags, writeCellFlags } from "./surface/format/formats/cell-flags.js";
 import { decodeComponent } from "./surface/core/registry.js";
 

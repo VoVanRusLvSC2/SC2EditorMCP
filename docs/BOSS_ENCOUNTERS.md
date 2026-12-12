@@ -137,6 +137,10 @@ object IDs, mission triggers, objectives and terrain after reopening.
   with historical observations from 96921 S2C. Use `{"type":"UnitButton"}` or
   `file` and `framePath`. Local presence excludes inherited templates.
   Existing `ui.validate` rules stay authoritative. Native appearance is unverified.
+- In `modkit.batch`, a pulse check with `passed: false` stops subsequent steps.
+  Earlier commits are retained. Card and isolation requests expose cache state
+  and timings. Repeated reads in the same project reuse the catalog while the
+  effective revision remains current.
 - Run the focused tests after building with
   `node --import ./scripts/test-storage.mjs --test dist/tests/bossEncounter.test.js dist/tests/dataHighLevelAuthoring.test.js`.
   Verify the bar, timing, interruption during casting, targeting, placement and

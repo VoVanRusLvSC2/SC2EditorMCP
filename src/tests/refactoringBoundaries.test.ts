@@ -135,6 +135,22 @@ test("usage excludes internal payloads from model-facing totals", async (t) => {
   assert.equal(summary.actualModelUsage, null);
 });
 
+test("focused data registration keeps the map preview stack lazy", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-refactor-data-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const project = await createProject(root, {
+    loadUiSchema: false,
+    selection: resolveModuleSelection({ SC2_MCP_PROFILE: "focused-data" }),
+  });
+  t.after(() => project.close());
+  const server = createProjectServer(project);
+  t.after(() => server.close());
+  const initialized = project.initializedModules();
+  assert.ok(initialized.includes("data"));
+  for (const name of ["map", "terrain", "placement", "lighting", "nativeEditor", "mapPreview"])
+    assert.equal(initialized.includes(name), false, name);
+});
+
 test("focused script project avoids unrelated providers before a capability request and closes idempotently", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-refactor-project-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));

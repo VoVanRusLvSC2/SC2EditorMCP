@@ -34,7 +34,25 @@ function measureText(
     worker!.postMessage({ id, input, output });
   });
 }
+function catalogTiming(tool: string, output: string) {
+  if (tool !== "data.entity_card" && tool !== "data.explain_usage") return undefined;
+  try {
+    const result = JSON.parse(output);
+    const review = tool === "data.entity_card" ? result : result.isolation?.modkit;
+    if (!review?.timing) return undefined;
+    const times: Record<string, number> = {};
+    for (const name of ["prepareMs", "parseMs", "graphMs", "queryMs"]) {
+      const value = review.timing[name];
+      if (Number.isFinite(value) && value >= 0) times[name] = Math.round(value * 1000) / 1000;
+    }
+    return { hit: review.cache === "result", ...times };
+  } catch {
+    return undefined;
+  }
+}
+
 export interface ToolMetric {
+  catalogTiming?: Record<string, number | boolean>;
   at: string;
   tool: string;
   durationMs: number;
@@ -81,6 +99,7 @@ export class ToolTelemetry {
       isError: !!(result as { isError?: boolean })?.isError,
       encoding: "o200k_base",
       actualModelUsage: null,
+      catalogTiming: catalogTiming(tool, output),
       ...span,
     };
     this.records.push(metric);

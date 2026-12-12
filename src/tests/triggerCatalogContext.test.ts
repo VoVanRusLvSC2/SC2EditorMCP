@@ -69,6 +69,19 @@ test("batch planning inherits the exact catalog evidence and stale identities st
   ]);
   await assert.rejects(trigger.applyPlan(batch.planId, false), /DEPENDENCY_STALE/);
 });
+test("batch and single trigger plans share one bounded workspace store", async (t) => {
+  const { trigger } = await fixture(t);
+  trigger.guiCatalogContext = bindGuiCatalogContext([
+    { domain: "Unit", id: "Marine", source: "Core" },
+  ]);
+  const first = await trigger.plan(spawn("Marine"));
+  const oldestBatch = await trigger.planBatch([spawn("Marine")]);
+  for (let i = 0; i < 31; i++) await trigger.planBatch([spawn("Marine")]);
+  await assert.rejects(trigger.applyPlan(first.planId, true), /GUI_PLAN_NOT_FOUND/);
+  await trigger.applyPlan(oldestBatch.planId, true);
+  await trigger.plan(spawn("Marine"));
+  await assert.rejects(trigger.applyPlan(oldestBatch.planId, true), /GUI_PLAN_NOT_FOUND/);
+});
 test("catalog evidence cannot authorize another domain or change through its source array", () => {
   const rows = [{ domain: "Unit", id: "Same", source: "Map" }],
     bound = bindGuiCatalogContext(rows);

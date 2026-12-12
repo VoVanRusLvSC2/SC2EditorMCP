@@ -4,6 +4,7 @@ import {
   organizationSchema,
   type OrganizationArgs,
 } from "./organization.js";
+import {PlanStore} from "../../core/planStore.js";
 import { dataDomainFromType } from "../data/domains.js";
 import { skirmishRecipe, type SkirmishOptions } from "./recipes/skirmish.js";
 import {timingEvidence} from "../../integrations/encounter.js";
@@ -45,7 +46,7 @@ import { declareVariables } from "./variables.js";
 import { declareGuiTypes } from "./declarations.js";
 import { declareFunctions, populateFunctions } from "./functions.js";
 import { PlacementDocument } from "../placement/document.js";
-import { inspectRegionXml } from "../placement/regions.js";
+import { planLinks, planLocalizedText } from "./planInputs.js";
 import { randomBytes } from "node:crypto";
 import { Workspace } from "../../core/workspace.js";
 import { decodeXmlValue } from "../../core/xmlScanner.js";
@@ -741,8 +742,7 @@ export class TriggerWorkspace {
     );
     return { ...transaction, copiedElements: result?.copied, eventOrActionId: result?.rootId };
   }
-  private readonly plans = new Map<
-    string,
+  private readonly plans = new PlanStore<
     {
       before: string;
       xml: string;
@@ -757,7 +757,7 @@ export class TriggerWorkspace {
       libraryRevision?: string;
       needsCatalogs?: boolean;
     }
-  >();
+  >(32,32*1024*1024,"GUI_PLAN_BYTE_LIMIT");
   searchFunctions(query = "", offset = 0, limit = 50) {
     const r = registry(this.registryFile),
       needle = query.toLowerCase(),
@@ -1319,36 +1319,7 @@ export class TriggerWorkspace {
   async plan(request: GuiRequest) {
     validateGuiRequestSize(request);
     request = triggerPlanSchema.parse(request);
-    const values = collectGuiValues(request);
-    const gamelinks = values.filter((v) => v.kind === "gamelink") as Array<{
-      kind: "gamelink";
-      domain: string;
-      id: string;
-    }>;
-    const placed = values.filter(v => v.kind === "unit" || v.kind === "point");
-    const regions = values.filter(v => v.kind === "region");
-    let objectsRevision: string | undefined;
-    let regionsRevision: string | undefined;
-    if (placed.length) {
-      const raw = (await this.workspace.readRaw("Objects")).text,
-        objects = new PlacementDocument(raw);
-      if (objects.validate().some((d) => d.severity === "error"))
-        throw new Error("GUI_OBJECTS_INVALID");
-      const byId = new Map(objects.list().map(object => [object.id, object.kind]));
-      for (const value of placed) {
-        const kind = value.kind === "unit" ? "ObjectUnit" : "ObjectPoint";
-        if (byId.get(value.objectId) !== kind)
-          throw new Error("GUI_PLACED_" + value.kind.toUpperCase() + "_UNRESOLVED: " + value.objectId);
-      }
-      objectsRevision = digest(raw);
-    }
-    if (regions.length) {
-      const source = await this.workspace.readRaw("Regions");
-      const ids = new Set(source.exists || source.staged ? inspectRegionXml(source.text).map(region => region.id) : []);
-      for (const region of regions)
-        if (!ids.has(region.regionId)) throw Error("GUI_REGION_UNRESOLVED: " + region.regionId);
-      regionsRevision = digest(source.text);
-    }
+    const {gamelinks,objectsRevision,regionsRevision}=await planLinks(this.workspace,request);
     const libraryContext = await this.libraries.context(
         registry(this.registryFile),
         gamelinks.length > 0 && !this.guiCatalogContext,
@@ -1542,44 +1513,7 @@ export class TriggerWorkspace {
       for (const r of result.refs(e))
         if (r.library === e.library && !result.byKey.has(r.key))
           throw new Error("GUI_PLAN_DANGLING_REFERENCE: " + r.key);
-    const strings = new Map<string, string>(),
-      stringRevisions = new Map<string, string>();
-    const stringFiles = request.stringFiles ?? (names.length ? await this.stringFiles() : []);
-    if ((names.length || texts.length) && !stringFiles.length)
-      stringFiles.push("enUS.SC2Data/LocalizedData/TriggerStrings.txt");
-    const requestedLocales = new Set(
-      [...names, ...texts].flatMap((n) => Object.keys(n.translations ?? {})),
-    );
-    for (const locale of requestedLocales)
-      if (!stringFiles.some((f) => f.startsWith(locale + ".SC2Data/")))
-        stringFiles.push(locale + ".SC2Data/LocalizedData/TriggerStrings.txt");
-    for (const file of [...new Set(stringFiles)]) {
-      if (
-        /^Base\.SC2Data\//i.test(file) ||
-        !/^[a-z]{4}\.SC2Data\/LocalizedData\/TriggerStrings\.txt$/i.test(file)
-      )
-        throw new Error("GUI_STRING_FILE_SCOPE_INVALID");
-      const source = (await this.workspace.readRaw(file)).text,
-        table = new StringTableDocument(source);
-      stringRevisions.set(file, digest(source));
-      const locale = file.slice(0, 4);
-      table.setMany(
-        [...names, ...texts].map((entry) => ({
-          key: entry.key,
-          value: entry.translations?.[locale] ?? entry.value,
-        })),
-      );
-      strings.set(file, table.source);
-      if (texts.length) {
-        const gameFile = file.replace(/TriggerStrings\.txt$/, "GameStrings.txt"),
-          gameSource = (await this.workspace.readRaw(gameFile)).text,
-          gameTable = new StringTableDocument(gameSource);
-        stringRevisions.set(gameFile, digest(gameSource));
-        for (const entry of texts)
-          gameTable.set(entry.key, entry.translations?.[locale] ?? entry.value);
-        strings.set(gameFile, gameTable.source);
-      }
-    }
+    const {strings,stringRevisions}=await planLocalizedText(this.workspace,request.stringFiles ?? (names.length ? await this.stringFiles() : []),names,texts);
     const planId = randomBytes(16).toString("hex");
     this.plans.set(planId, {
       before: digest(before),
@@ -1595,19 +1529,6 @@ export class TriggerWorkspace {
       libraryRevision: libraryContext.revision,
       needsCatalogs: gamelinks.length > 0 && !this.guiCatalogContext,
     });
-    while (
-      this.plans.size > 32 ||
-      [...this.plans.values()].reduce(
-        (bytes, p) =>
-          bytes +
-          Buffer.byteLength(p.xml) +
-          [...p.strings.values()].reduce((n, s) => n + Buffer.byteLength(s), 0),
-        0,
-      ) >
-        32 * 1024 * 1024
-    )
-      this.plans.delete(this.plans.keys().next().value!);
-    if (!this.plans.has(planId)) throw new Error("GUI_PLAN_BYTE_LIMIT");
     return {
       planId,
       nativeProfile: nativeGuiProfile(xml, result.parsed),

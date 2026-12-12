@@ -3,7 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { BatchStep, BatchTool } from "./batchTypes.js";
 import { BatchMediaCollector } from "./batchMedia.js";
 import { resolveBatchReferences, hasBatchReference } from "./batchReferences.js";
-import { compactResult } from "./toolResults.js";
+import { compactToolResult, validationFailed } from "./batchReview.js";
 
 // Keep the original import surface for existing SDK and internal consumers.
 export type { BatchStep, BatchTool } from "./batchTypes.js";
@@ -209,9 +209,7 @@ export async function runMcpBatch(
         json = jsonResult(result);
       if (
         (result as { isError?: boolean })?.isError ||
-        (json as { valid?: boolean; ok?: boolean })?.valid === false ||
-        (json as { ok?: boolean })?.ok === false ||
-        (json as { accepted?: boolean })?.accepted === false ||
+        validationFailed(s.tool, json) ||
         // Live providers can return a partial/unknown receipt without throwing.
         // Stop dependent steps; earlier native mutations cannot be rolled back
         // by treating this batch as an ordinary failed JSON request.
@@ -223,7 +221,7 @@ export async function runMcpBatch(
           tool: s.tool,
           ok: false,
           ms: Math.round(performance.now() - start),
-          result: compactResult(json),
+          result: compactToolResult(s.tool, json),
         });
         return {
           ok: false,
@@ -247,7 +245,7 @@ export async function runMcpBatch(
         ms: Math.round(performance.now() - start),
         result: selection
           ? Object.fromEntries(selection.map((k) => [k, (json as Record<string, unknown>)?.[k]]))
-          : compactResult(json),
+          : compactToolResult(s.tool, json),
       });
     } catch (e) {
       rows.push({

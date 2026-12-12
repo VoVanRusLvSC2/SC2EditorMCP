@@ -1,3 +1,5 @@
+import { prepareBatch, referenceEditFiles } from "./mutationPreflight.js";
+import { CatalogSession } from "./catalogSession.js";
 import { compactDataContext } from "./peek.js";
 import type { DataNativeFieldSpec } from "./types.js";
 import { expandSpellRecipe, spellPreloads } from "./spellRecipe.js";
@@ -19,8 +21,9 @@ import { componentListWithGameData, gameDataIndexWithCatalog } from "./catalogRe
 export { componentListWithGameData, gameDataIndexWithCatalog } from "./catalogRegistration.js";
 import { createHash } from "node:crypto";
 import { StringTableDocument } from "../text/stringTable.js";
-import { galaxyReferences, guiReferences, objectReferences } from "./crossReferences.js";
+import { applyReferenceEdit, selectorAlias } from "./referenceEdits.js";
 import { dataDomainFromType } from "./domains.js";
+import { PlanStore } from "../../core/planStore.js";
 import path from "node:path";
 import { Workspace } from "../../core/workspace.js";
 import { scanXml } from "../../core/xmlScanner.js";
@@ -29,11 +32,7 @@ import { DataSchemaRegistry } from "./schemaRegistry.js";
 import { validateDataDocuments } from "./validator.js";
 import { partitionExistingDataErrors } from "./validationBaseline.js";
 import { nativeClassObservations } from "./nativeClasses.js";
-import { unitAbilityAnimationRecipe } from "./unitAnimations.js";
-import type {
-  AnimationAssetSource,
-  AnimationModelInventory,
-} from "../assets/animationInventory.js";
+import { applyAnimationRecipe, type AnimationReader } from "./animationRecipe.js";
 import {
   validateDataAuthoring,
   DataAuthoringError,
@@ -41,24 +40,7 @@ import {
   type DataAuthoringReferenceResolver,
   type DataAuthoringVerdict,
 } from "./authoringValidation.js";
-import type {
-  DataObject,
-  DataObjectSelector,
-  DataOperation,
-  DataValidationReport,
-} from "./types.js";
-
-function selectorAlias(
-  selector: DataObjectSelector,
-  aliases: Map<string, string>,
-): DataObjectSelector {
-  if (typeof selector === "string" && selector.startsWith("@")) {
-    const value = aliases.get(selector.slice(1));
-    if (!value) throw new Error(`Unknown Data operation alias '${selector}'`);
-    return value;
-  }
-  return selector;
-}
+import type { DataObject, DataOperation, DataValidationReport } from "./types.js";
 
 type DataContextQuery = {
   text?: string;
@@ -80,6 +62,7 @@ type DataContextQuery = {
 
 /** Coordinates catalog loading, dependency resolution, validation and staged edits for Data tools. */
 export class DataWorkspace {
+  readonly catalogSession = new CatalogSession();
   private readonly catalogRepository: DataCatalogRepository;
   private readonly referenceGraph: DataReferenceGraph;
   get extraRoots() {
@@ -107,9 +90,6 @@ export class DataWorkspace {
     await this.dependencyRefresh?.();
     return this.catalogRepository.catalog(overrides);
   }
-  private referenceTokenResolver(objects: DataObject[]) {
-    return this.referenceGraph.referenceTokenResolver(objects);
-  }
   private actorIssues(records: CatalogRecord[], preparedIndex?: CatalogObjectIndex) {
     return this.referenceGraph.actorIssues(records, preparedIndex);
   }
@@ -124,14 +104,11 @@ export class DataWorkspace {
     return this.referenceGraph.crossReferences();
   }
 
-  private plans = new Map<
-    string,
-    {
-      request: Parameters<DataWorkspace["applyTracked"]>[0];
-      fingerprint: string;
-      schemaSources: Array<{ file: string; sha256: string }>;
-    }
-  >();
+  private plans = new PlanStore<{
+    request: Parameters<DataWorkspace["applyTracked"]>[0];
+    fingerprint: string;
+    schemaSources: Array<{ file: string; sha256: string }>;
+  }>(64, 32 * 1024 * 1024, "DATA_PLAN_BYTE_LIMIT");
 
   constructor(
     readonly workspace: Workspace,
@@ -142,10 +119,7 @@ export class DataWorkspace {
     this.referenceGraph = new DataReferenceGraph(workspace);
   }
   dependencyRefresh?: () => Promise<void>;
-  animationModelReader?: (
-    resources: string[],
-    sources: AnimationAssetSource[],
-  ) => Promise<AnimationModelInventory>;
+  animationModelReader?: AnimationReader;
   async open(file = "Base.SC2Data/GameData/UnitData.xml") {
     const raw = await this.workspace.readRaw(file);
     return {
@@ -743,9 +717,6 @@ export class DataWorkspace {
         "one data.context + one data.apply; data.apply includes validation, minimal diff, backup and atomic commit",
     };
   }
-  private referenceTokens(objects: DataObject[], ctype: string, id?: string) {
-    return this.referenceTokenResolver(objects)(ctype, id);
-  }
 
   async referenceQuery(
     args: {
@@ -757,11 +728,13 @@ export class DataWorkspace {
       issueOffset?: number;
       issueLimit?: number;
     } = {},
+    snapshot?: Awaited<ReturnType<DataWorkspace["catalog"]>>,
   ) {
-    const records = await this.catalog();
+    const records = snapshot ?? (await this.catalog());
     const cross = await this.crossReferences();
-    cross.issues.push(...this.actorIssues(records));
-    const all = [...this.references(records), ...cross.references].filter((r) => {
+    const review = this.referenceGraph.review(records);
+    cross.issues.push(...review.issues);
+    const all = [...review.references, ...cross.references].filter((r) => {
       const incoming =
         (!args.id || r.value === args.id) &&
         (!args.domain || !r.targetDomain || r.targetDomain === args.domain);
@@ -791,7 +764,7 @@ export class DataWorkspace {
       schema: referenceSchema.manifest()?.source,
       scope: "Loaded GameData XML, supported Galaxy catalog calls, GUI gamelinks and Objects v27",
       coverage: "PARTIAL",
-      issues: coverageIssues.slice(issueOffset, issueOffset + issueLimit),
+      issues: structuredClone(coverageIssues.slice(issueOffset, issueOffset + issueLimit)),
       issuePagination: {
         total: coverageIssues.length,
         offset: issueOffset,
@@ -799,7 +772,7 @@ export class DataWorkspace {
         next: issueOffset + issueLimit < coverageIssues.length ? issueOffset + issueLimit : null,
       },
       total: all.length,
-      items: all.slice(offset, offset + limit),
+      items: structuredClone(all.slice(offset, offset + limit)),
       truncated: offset + limit < all.length,
       next: offset + limit < all.length ? offset + limit : null,
     };
@@ -947,36 +920,13 @@ export class DataWorkspace {
   }) {
     const timing = new DataTiming();
     return this.workspace.withReadSet(async () => {
-      if (!request.changes.length || request.changes.length > 48)
-        throw new Error("DATA_BATCH_FILE_LIMIT");
-      if (request.changes.reduce((n, c) => n + c.operations.length, 0) > 1000)
-        throw new Error("DATA_BATCH_OPERATION_LIMIT");
-      const targets = request.changes.map((c) => normalize(c.file));
-      for (const target of targets) {
-        const absolute = this.workspace.resolveUserPath(target);
-        if (
-          this.extraRoots.some((root) => absolute === root || absolute.startsWith(root + path.sep))
-        )
-          throw new Error("DATA_DEPENDENCY_READ_ONLY");
-      }
-      if (new Set(targets).size !== targets.length) throw new Error("DATA_BATCH_DUPLICATE_FILE");
-      for (const target of targets)
-        if (!/(?:^|\/)GameData\/[^/]+\.xml$/i.test(target))
-          throw new Error("DATA_BATCH_CATALOG_PATH_REQUIRED: " + target);
-      const component = normalize(request.componentListFile ?? "ComponentList.SC2Components"),
-        index = normalize(request.gameDataIndexFile ?? "Base.SC2Data/GameData.xml");
-      const files = this.workspace.coupledDraftFiles([...targets, component, index]);
-      if (files.length > 64) throw new Error("DATA_BATCH_FILE_LIMIT");
+      const { targets, component, index, files, futureAliases } = prepareBatch(
+        this.workspace,
+        this.extraRoots,
+        request,
+      );
       const aliases = new Map<string, { file: string; key: string; id: string }>(),
         applied: Array<{ file: string; op: string; target: string }> = [];
-      const futureAliases = new Map<string, string>();
-      for (const group of request.changes)
-        for (const op of group.operations)
-          if ("as" in op && op.as) {
-            if (futureAliases.has(op.as)) throw new Error("DATA_BATCH_ALIAS_DUPLICATE: " + op.as);
-            if (op.op === "object.create" || op.op === "object.clone")
-              futureAliases.set(op.as, op.id);
-          }
       let verdicts: Array<{ file: string; authoring: DataAuthoringVerdict }> = [],
         validation: DataValidationReport | undefined;
       let validationDelta:
@@ -1350,7 +1300,7 @@ export class DataWorkspace {
       fingerprint: after,
       schemaSources: referenceSchema.sources(),
     });
-    while (this.plans.size > 64) this.plans.delete(this.plans.keys().next().value!);
+
     return {
       planId,
       fingerprint: after,
@@ -1462,75 +1412,14 @@ export class DataWorkspace {
       if (createHash("sha256").update(source).digest("hex") !== schema.sha256)
         throw new Error("STALE_DATA_SCHEMA_TRANSACTION");
     }
-    const referenceFiles = new Set((request.referenceFiles ?? []).map(normalize));
-    for (const operation of request.operations) {
-      if (operation.op !== "object.rename" && operation.op !== "object.delete") continue;
-      if (typeof operation.object === "string" && operation.object.startsWith("@")) continue;
-      const opened = await this.open(targetFile);
-      const node = opened.document.resolve(operation.object);
-      const oldId = node.attrs.id;
-      if (!oldId) continue;
-      const domain = dataDomainFromType(node.tag);
-      if (!referenceSchema.manifest()) throw new Error("DATA_SCHEMA_UNAVAILABLE");
-      if (
-        allReferences.some(
-          (ref) =>
-            ref.resolution === "unknown" && (!ref.targetDomain || ref.targetDomain === domain),
-        )
-      )
-        throw new Error(
-          "DATA_REFERENCE_COVERAGE_UNKNOWN: unresolved token reference in affected domain",
-        );
-      if (records.issues.length)
-        throw new Error(
-          "DATA_REFERENCE_COVERAGE_UNKNOWN: unreadable or malformed catalog: " +
-            records.issues[0].file,
-        );
-      if (cross.issues.some((issue) => !issue.targetDomain || issue.targetDomain === domain))
-        throw new Error("DATA_REFERENCE_COVERAGE_UNKNOWN: dynamic consumer in affected domain");
-      if (
-        operation.op === "object.rename" &&
-        allReferences.some(
-          (ref) =>
-            ref.value === oldId &&
-            (!ref.targetDomain || ref.targetDomain === domain) &&
-            ref.rewritePolicy === "readOnly",
-        )
-      )
-        throw new Error(
-          "DATA_REFERENCE_REWRITE_UNSUPPORTED: inherited token context requires local field materialization",
-        );
-      if (
-        cross.references.some(
-          (ref) => ref.value === oldId && ref.targetDomain === domain && ref.rewrite === "readOnly",
-        ) &&
-        operation.op === "object.rename"
-      )
-        throw new Error("DATA_REFERENCE_REWRITE_UNSUPPORTED: computed or embedded script consumer");
-      const incoming = allReferences.filter(
-        (reference) =>
-          reference.value === oldId &&
-          (!reference.targetDomain || reference.targetDomain === dataDomainFromType(node.tag)) &&
-          reference.file !== targetFile,
-      );
-      if (incoming.length && operation.op === "object.rename" && !operation.updateReferences)
-        throw new Error(
-          `Data object '${oldId}' has ${incoming.length} incoming reference(s); set updateReferences=true`,
-        );
-      if (incoming.length && operation.op === "object.delete" && !operation.force)
-        throw new Error(
-          `Data object '${oldId}' has ${incoming.length} incoming reference(s); delete is blocked unless force=true`,
-        );
-      if (operation.op === "object.rename" && operation.updateReferences)
-        for (const reference of incoming)
-          if (
-            records.some(
-              (record) => record.layer === "workspace" && record.file === reference.file,
-            ) ||
-            cross.references.some((ref) => ref.file === reference.file)
-          )
-            referenceFiles.add(reference.file);
-    }
+    const referenceFiles = await referenceEditFiles(
+      request,
+      targetFile,
+      records,
+      cross,
+      allReferences,
+      () => this.open(targetFile),
+    );
     const visualRecipes = request.operations.filter(
       (o): o is Extract<DataOperation, { op: "recipe.effectModel" }> =>
         o.op === "recipe.effectModel",
@@ -1556,12 +1445,7 @@ export class DataWorkspace {
       index: number;
       op: string;
       target?: string;
-      animation?: ReturnType<typeof unitAbilityAnimationRecipe> & {
-        assetRevision: string;
-        assets: Array<{ resource: string; sha256: string; build?: string }>;
-        supplementalCoverage: string;
-        warnings: string[];
-      };
+      animation?: Awaited<ReturnType<typeof applyAnimationRecipe>>;
     }> = [];
     const cardReviews: Array<{ operation: number; review: ReturnType<typeof cardReviewSummary> }> =
       [];
@@ -1576,44 +1460,6 @@ export class DataWorkspace {
         const document = sources.get(targetFile)
           ? new DataDocument(sources.get(targetFile)!, targetFile)
           : DataDocument.create(targetFile);
-        const liveGraph = () => {
-          const live = records.map((record) =>
-            record.layer === "workspace"
-              ? {
-                  ...record,
-                  document:
-                    record.file === targetFile
-                      ? document
-                      : next.has(record.file)
-                        ? new DataDocument(next.get(record.file)!, record.file)
-                        : record.document,
-                }
-              : record,
-          );
-          if (!live.some((r) => r.layer === "workspace" && r.file === targetFile))
-            live.push({
-              file: targetFile,
-              absolute: this.workspace.resolveUserPath(targetFile),
-              layer: "workspace",
-              provenance: ["workspace"],
-              document,
-            });
-          const refs = [
-            ...this.references(live),
-            ...cross.references.filter((r) => !next.has(r.file)),
-          ];
-          for (const [file, text] of next) {
-            const result = /\.galaxy$/i.test(file)
-              ? galaxyReferences(file, text)
-              : file === "Triggers"
-                ? guiReferences(file, text)
-                : file === "Objects"
-                  ? objectReferences(file, text)
-                  : undefined;
-            if (result) refs.push(...result.references);
-          }
-          return { references: refs, issues: this.actorIssues(live) };
-        };
         const aliasMap = new Map<string, string>();
         applied = [];
         cardReviews.length = 0;
@@ -1638,118 +1484,17 @@ export class DataWorkspace {
           else
             switch (operation.op) {
               case "recipe.unitAbilityAnimation": {
-                if (!this.animationModelReader)
-                  throw Error("UNIT_ANIMATION_ASSET_RESOLVER_UNAVAILABLE");
-                const absolute = this.workspace.resolveUserPath(targetFile);
-                const active = [
-                  ...records
-                    .filter(
-                      (r) =>
-                        r.engineActive !== false &&
-                        !(r.layer === "workspace" && r.absolute === absolute),
-                    )
-                    .flatMap((r) =>
-                      r.document.objects().map((o) => ({
-                        ...o,
-                        file: r.absolute,
-                        layer: r.layer,
-                        engineActive: r.engineActive,
-                      })),
-                    ),
-                  ...document
-                    .objects()
-                    .map((o) => ({ ...o, file: absolute, layer: "workspace", engineActive: true })),
-                ];
-                const unique = (domain: string, id: string) => {
-                  const matches = active.filter((o) => o.domain === domain && o.id === id);
-                  if (matches.length !== 1)
-                    throw Error("UNIT_ANIMATION_DECLARATION_UNRESOLVED: " + domain + ":" + id);
-                  return matches[0];
-                };
-                const actor = unique("Actor", operation.actor),
-                  actorState = resolveEffectiveData(actor, active),
-                  actorModel = actorState.fields.Model;
-                if (
-                  actorState.unresolvedParents.length ||
-                  actorModel?.status !== "resolved" ||
-                  !actorModel.value
-                )
-                  throw Error("UNIT_ANIMATION_ACTOR_MODEL_UNRESOLVED");
-                const model = unique("Model", actorModel.value),
-                  modelState = resolveEffectiveData(model, active),
-                  resource = modelState.fields.Model;
-                if (
-                  modelState.unresolvedParents.length ||
-                  resource?.status !== "resolved" ||
-                  !resource.value
-                )
-                  throw Error("UNIT_ANIMATION_MODEL_RESOURCE_UNRESOLVED");
-                const required = Object.values(modelState.fields).filter((f) =>
-                    /^RequiredAnims(?:\[|$)/.test(f.path),
-                  ),
-                  unresolved = required.filter((f) => f.status === "unknown");
-                const resources = [
-                  ...new Set([
-                    resource.value,
-                    ...required
-                      .filter((f) => f.status === "resolved" && f.value)
-                      .map((f) => f.value!),
-                  ]),
-                ];
-                const roots = this.extraRoots
-                  .map((root) => ({
-                    root,
-                    order: Math.max(
-                      -1,
-                      ...records
-                        .filter(
-                          (r) =>
-                            r.layer === "dependency" &&
-                            r.dependencyAvailability === "DECLARED_AVAILABLE" &&
-                            (r.absolute === root || r.absolute.startsWith(root + path.sep)),
-                        )
-                        .map((r) => r.declarationOrder ?? -1),
-                    ),
-                  }))
-                  .filter((r) => r.order >= 0)
-                  .sort((a, b) => b.order - a.order);
-                const inventory = await this.animationModelReader(resources, [
-                  { root: this.workspace.root },
-                  ...roots.map((r) => ({
-                    root: r.root,
-                    package: this.nativePackageProfile(r.root),
-                  })),
-                ]);
-                if (
-                  operation.expectedAssetRevision !== undefined &&
-                  operation.expectedAssetRevision !== inventory.revision
-                )
-                  throw Error("UNIT_ANIMATION_STALE_ASSET_REVISION");
-                const written = unitAbilityAnimationRecipe(document, active, operation, {
-                  actor: operation.actor,
-                  unit: operation.unit,
-                  actorModel: actorModel.value,
-                  file: inventory.file,
-                  sha256: inventory.sha256,
-                  animations: inventory.animations,
+                animation = await applyAnimationRecipe({
+                  workspace: this.workspace,
+                  targetFile,
+                  records,
+                  document,
+                  operation,
+                  extraRoots: this.extraRoots,
+                  nativePackageProfile: (root) => this.nativePackageProfile(root),
+                  readModels: this.animationModelReader,
                 });
-                target = written.target;
-                animation = {
-                  ...written,
-                  assetRevision: inventory.revision,
-                  assets: inventory.assets.map(({ resource, sha256, build }) => ({
-                    resource,
-                    sha256,
-                    ...(build ? { build } : {}),
-                  })),
-                  supplementalCoverage: unresolved.length
-                    ? "partial"
-                    : inventory.supplementalCoverage,
-                  warnings: [
-                    ...inventory.warnings,
-                    ...unresolved.map((f) => "Unresolved supplemental animation field: " + f.path),
-                  ].slice(0, 8),
-                };
+                target = animation.target;
                 break;
               }
               case "object.create": {
@@ -1766,217 +1511,21 @@ export class DataWorkspace {
                 target = document.objectKey(node);
                 break;
               }
-              case "object.rename": {
-                const live = liveGraph(),
-                  currentReferences = live.references;
-                const selector = selectorAlias(operation.object, aliasMap);
-                const before = document.resolve(selector);
-                const beforeId = before.attrs.id;
-                if (!beforeId)
-                  throw new Error(`Cannot rename ${document.objectKey(before)} without id`);
-                if (
-                  records.issues.length ||
-                  currentReferences.some(
-                    (ref) =>
-                      ref.resolution === "unknown" &&
-                      (!ref.targetDomain || ref.targetDomain === dataDomainFromType(before.tag)),
-                  )
-                )
-                  throw new Error("DATA_REFERENCE_COVERAGE_UNKNOWN");
-                if (
-                  [...cross.issues, ...live.issues].some(
-                    (issue) =>
-                      !issue.targetDomain || issue.targetDomain === dataDomainFromType(before.tag),
-                  )
-                )
-                  throw new Error("DATA_REFERENCE_COVERAGE_UNKNOWN");
-                if (
-                  currentReferences.some(
-                    (ref) =>
-                      ref.value === beforeId &&
-                      (!ref.targetDomain || ref.targetDomain === dataDomainFromType(before.tag)) &&
-                      ref.rewritePolicy === "readOnly",
-                  )
-                )
-                  throw new Error("DATA_REFERENCE_REWRITE_UNSUPPORTED: inherited token context");
-                const externalIncoming = currentReferences.filter(
-                  (ref) =>
-                    ref.file !== targetFile &&
-                    ref.value === beforeId &&
-                    (!ref.targetDomain || ref.targetDomain === dataDomainFromType(before.tag)),
-                );
-                if (externalIncoming.length && !operation.updateReferences)
-                  throw new Error(
-                    "Data object has incoming reference(s); set updateReferences=true",
-                  );
-                if (externalIncoming.some((ref) => !referenceFiles.has(ref.file)))
-                  throw new Error("DATA_REFERENCE_BATCH_SCOPE_UNRESOLVED");
-                if (
-                  cross.references.some(
-                    (ref) =>
-                      ref.value === beforeId &&
-                      ref.targetDomain === dataDomainFromType(before.tag) &&
-                      ref.rewrite === "readOnly",
-                  )
-                )
-                  throw new Error("DATA_REFERENCE_REWRITE_UNSUPPORTED");
-                const internalIncoming = currentReferences
-                  .filter((r) => r.file === targetFile)
-                  .filter(
-                    (reference) =>
-                      reference.value === beforeId &&
-                      (!reference.targetDomain ||
-                        reference.targetDomain === dataDomainFromType(before.tag)) &&
-                      reference.object !== document.objectKey(before),
-                  );
-                if (internalIncoming.length && !operation.updateReferences)
-                  throw new Error(
-                    `Data object '${beforeId}' has ${internalIncoming.length} incoming reference(s); set updateReferences=true`,
-                  );
-                const candidateDomains = new Set([
-                  ...records
-                    .flatMap((record) => record.document.objects())
-                    .filter((object) => object.id === beforeId)
-                    .map((object) => object.domain ?? object.ctype),
-                  ...document
-                    .objects()
-                    .filter((object) => object.id === beforeId)
-                    .map((object) => object.domain ?? object.ctype),
-                ]);
-                const hasLinkReferences =
-                  internalIncoming.some((reference) => reference.carrier === "Link") ||
-                  currentReferences.some(
-                    (reference) => reference.value === beforeId && reference.carrier === "Link",
-                  );
-                if (operation.updateReferences && hasLinkReferences && candidateDomains.size > 1)
-                  throw new Error(
-                    `Cannot safely rename ambiguous catalog id '${beforeId}': native Link references exist and the id occurs in ${candidateDomains.size} domains`,
-                  );
-                const result = document.renameObject(selector, operation.newId);
-                if (operation.updateReferences) {
-                  document.patchReferences(
-                    result.oldId,
-                    operation.newId,
-                    result.domain,
-                    true,
-                    (entry) =>
-                      this.referenceTokens(
-                        [
-                          ...records
-                            .filter((r) => r.file !== targetFile)
-                            .flatMap((r) => r.document.objects()),
-                          ...document.objects(),
-                        ],
-                        entry.tag,
-                        entry.attrs.id,
-                      ),
-                  );
-                  for (const file of referenceFiles) {
-                    if (file === targetFile) continue;
-                    const currentExternal = /\.galaxy$/i.test(file)
-                      ? galaxyReferences(file, next.get(file)!).references
-                      : file === "Triggers"
-                        ? guiReferences(file, next.get(file)!).references
-                        : file === "Objects"
-                          ? objectReferences(file, next.get(file)!).references
-                          : [];
-                    const external = currentExternal.filter(
-                      (ref) => ref.value === result.oldId && ref.targetDomain === result.domain,
-                    );
-                    if (external.length) {
-                      let text = next.get(file)!;
-                      for (const ref of external.sort(
-                        (a, b) => b.sourceSpan!.start - a.sourceSpan!.start,
-                      )) {
-                        const span = ref.sourceSpan!;
-                        const replacement =
-                          ref.rewrite === "galaxyLiteral"
-                            ? JSON.stringify(operation.newId)
-                            : operation.newId
-                                .replaceAll("&", "&amp;")
-                                .replaceAll("<", "&lt;")
-                                .replaceAll('"', "&quot;")
-                                .replaceAll("'", "&apos;");
-                        text = text.slice(0, span.start) + replacement + text.slice(span.end);
-                      }
-                      next.set(file, text);
-                      continue;
-                    }
-                    const referenced = new DataDocument(next.get(file) ?? "", file);
-                    referenced.patchReferences(
-                      result.oldId,
-                      operation.newId,
-                      result.domain,
-                      true,
-                      (entry) =>
-                        this.referenceTokens(
-                          [
-                            ...records
-                              .filter((r) => r.file !== file)
-                              .flatMap((r) => r.document.objects()),
-                            ...referenced.objects(),
-                          ],
-                          entry.tag,
-                          entry.attrs.id,
-                        ),
-                    );
-                    next.set(file, referenced.source);
-                  }
-                }
-                target = `${result.ctype}:${operation.newId}`;
-                for (const [alias, value] of aliasMap)
-                  if (value === `${result.ctype}:${result.oldId}`) aliasMap.set(alias, target);
+              case "object.rename":
+              case "object.delete":
+                target = applyReferenceEdit({
+                  operation,
+                  aliasMap,
+                  workspace: this.workspace,
+                  records,
+                  cross,
+                  document,
+                  targetFile,
+                  next,
+                  referenceFiles,
+                  graph: this.referenceGraph,
+                });
                 break;
-              }
-              case "object.delete": {
-                const live = liveGraph(),
-                  currentReferences = live.references;
-                const selector = selectorAlias(operation.object, aliasMap);
-                const node = document.resolve(selector);
-                target = document.objectKey(node);
-                if (
-                  records.issues.length ||
-                  currentReferences.some(
-                    (ref) =>
-                      ref.resolution === "unknown" &&
-                      (!ref.targetDomain || ref.targetDomain === dataDomainFromType(node.tag)),
-                  )
-                )
-                  throw new Error("DATA_REFERENCE_COVERAGE_UNKNOWN");
-                if (
-                  [...cross.issues, ...live.issues].some(
-                    (issue) =>
-                      !issue.targetDomain || issue.targetDomain === dataDomainFromType(node.tag),
-                  )
-                )
-                  throw new Error("DATA_REFERENCE_COVERAGE_UNKNOWN");
-                const externalIncoming = currentReferences.filter(
-                  (ref) =>
-                    ref.file !== targetFile &&
-                    ref.value === node.attrs.id &&
-                    (!ref.targetDomain || ref.targetDomain === dataDomainFromType(node.tag)),
-                );
-                if (externalIncoming.length && !operation.force)
-                  throw new Error("Data object has incoming reference(s); delete blocked");
-                const id = node.attrs.id;
-                const incoming = id
-                  ? currentReferences
-                      .filter((r) => r.file === targetFile)
-                      .filter(
-                        (reference) =>
-                          reference.value === id &&
-                          (!reference.targetDomain ||
-                            reference.targetDomain === dataDomainFromType(node.tag)) &&
-                          reference.object !== target,
-                      )
-                  : [];
-                if (incoming.length && !operation.force)
-                  throw new Error(
-                    `Data object '${id}' has ${incoming.length} incoming reference(s); delete is blocked unless force=true`,
-                  );
-                document.removeObject(selector);
-                break;
-              }
               case "object.setParent": {
                 const selector = selectorAlias(operation.object, aliasMap);
                 document.setParent(selector, operation.parent);

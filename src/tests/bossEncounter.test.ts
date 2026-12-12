@@ -1,8 +1,14 @@
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { PlanStore } from "../core/planStore.js";
+import { PlacementWorkspace } from "../modules/placement/workspace.js";
+import { BrowseWorkspace } from "../modules/browse/workspace.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { pathToFileURL } from "node:url";
 import { runInNewContext } from "node:vm";
 import { Workspace } from "../core/workspace.js";
 import { DataWorkspace } from "../modules/data/workspace.js";
@@ -141,12 +147,14 @@ test("ModKit resolves exact owner indexes and detects a second owner without rew
   const read = async () =>
     JSON.parse(JSON.stringify(await inspectCatalog(data, "Abil", "Pulse", "graph", field)));
   const initial = await read();
+  t.after(() => data.catalogSession.close());
   if (dependencyFile("modkit.cjs").state === "missing") {
     assert.equal(initial.state, "missing");
     return;
   }
   assert.equal(initial.isolation?.state, "ready", JSON.stringify(initial));
   assert.equal(initial.isolation.cloneRequired, false);
+  assert.equal((await read()).cache, "result");
   assert.deepEqual(initial.isolation.rewireFieldPaths, [["AbilArray", "0", "Link"]]);
   const file = path.join(root, "Base.SC2Data/GameData/UnitData.xml");
   const xml = (await fs.readFile(file, "utf8")).replace(
@@ -155,6 +163,7 @@ test("ModKit resolves exact owner indexes and detects a second owner without rew
   );
   await fs.writeFile(file, xml);
   const updated = await read();
+  assert.equal(updated.cache, "cold");
   assert.equal(updated.isolation.cloneRequired, true);
   assert.equal(updated.isolation.otherReferrers[0].entityId, "Guard");
   await fs.writeFile(
@@ -162,9 +171,18 @@ test("ModKit resolves exact owner indexes and detects a second owner without rew
     "Unit/Name/Warden=Gate Keeper\n",
   );
   const card = await inspectCatalog(data, "Unit", "Warden");
+  assert.equal("cache" in card && card.cache, "catalog");
   assert.equal("card" in card && (card.card as { name: string }).name, "Gate Keeper");
   assert.equal("card" in card && JSON.stringify(card.card).includes("Pulse"), true);
   assert.equal(await fs.readFile(file, "utf8"), xml);
+  await fs.writeFile(
+    path.join(root, "enUS.SC2Data/LocalizedData/GameStrings.txt"),
+    "Unit/Name/Warden=New Keeper\n",
+  );
+  const changed = await inspectCatalog(data, "Unit", "Warden");
+  assert.equal("card" in changed && (changed.card as { name: string }).name, "New Keeper");
+  assert.equal("cache" in changed && changed.cache, "catalog");
+  assert.equal((await read()).cache, "result");
 });
 
 test("historical comparisons are optional, bounded and do not conflate timing sources", async () => {
@@ -199,6 +217,158 @@ test("historical comparisons are optional, bounded and do not conflate timing so
     timingEvidence(0.07, "buff Period").samples?.[0].gapLoopsHistogram,
   );
 });
+
+test("optional dependency probes notice removal, replacement and recovery in one process", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-dependencies-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 3 }));
+  const pkg = path.join(root, ".modkit-runtime/encounter");
+  await fs.mkdir(pkg, { recursive: true });
+  await fs.writeFile(path.join(root, "package.json"), '{"type":"module"}');
+  // Exercise the real path resolver without modifying the installed package.
+  for (const file of ["app/paths.js", "integrations/encounter.js"]) {
+    const target = path.join(root, "dist", file);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    await fs.copyFile(new URL("../" + file, import.meta.url), target);
+  }
+  const probe: typeof import("../integrations/encounter.js") = await import(
+    pathToFileURL(path.join(root, "dist/integrations/encounter.js")).href
+  );
+  for (const name of ["reference.json", "modkit.cjs"] as const) {
+    const state = () =>
+      name === "reference.json" ? probe.research().state : probe.dependencyFile(name).state;
+    const target = path.join(pkg, name);
+    const installed = dependencyFile(name);
+    assert.equal(state(), "missing");
+    await fs.writeFile(target, "broken");
+    assert.equal(state(), "checksum_mismatch");
+    if (installed.state === "ready") {
+      await fs.writeFile(target, installed.bytes);
+      assert.equal(state(), "ready");
+      await fs.appendFile(target, " ");
+      assert.equal(state(), "checksum_mismatch");
+      await fs.writeFile(target, installed.bytes);
+      assert.equal(state(), "ready");
+    }
+    await fs.unlink(target);
+    assert.equal(state(), "missing");
+  }
+});
+
+test("bounded plans reject oversized requests without sacrificing live entries", () => {
+  const removed: string[] = [];
+  const store = new PlanStore<{ xml: string }>(2, 100, "LIMIT", (id) => removed.push(id));
+  store.set("a", { xml: "1" });
+  store.set("b", { xml: "2" });
+  assert.throws(() => store.set("c", { xml: "x".repeat(120) }), /LIMIT/);
+  assert.equal(store.size, 2);
+  store.set("c", { xml: "3" });
+  assert.deepEqual(removed, ["a"]);
+  store.clear();
+  assert.equal(store.bytes, 0);
+  assert.deepEqual(removed, ["a", "b", "c"]);
+});
+test("an older placement ID never points to a replacement revision", async (t) => {
+  const { ws, data, root } = await fixture(t);
+  const placement = new PlacementWorkspace(ws, new BrowseWorkspace(ws, data));
+  const input = {
+    objectFile: "Objects",
+    componentListFile: "ComponentList.SC2Components",
+    objectId: 8,
+    from: "Warden",
+    to: "Guard",
+    owner: 2,
+  };
+  const first = await placement.retypeUnit(input);
+  const file = path.join(root, "Objects");
+  await fs.writeFile(file, (await fs.readFile(file, "utf8")).replace("3,4,0", "8,4,0"));
+  const next = await placement.retypeUnit(input);
+  assert.notEqual(first.id, next.id);
+  assert.throws(() => placement.plan(first.id), /not found/);
+  assert.equal((await placement.retypeUnit(input)).id, next.id);
+});
+test(
+  "stdio and batch preserve encounter checks and stop before a dependent step",
+  { timeout: 90000 },
+  async (t) => {
+    const { root } = await fixture(t);
+    const client = new Client({ name: "encounter-regression", version: "1" });
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+    Object.assign(env, {
+      SC2_UI_ROOT: root,
+      SC2_GAME_ALLOW_LAUNCH: "0",
+      SC2_CASC_ROOT: path.join(root, "missing-client"),
+      SC2_CASC_CACHE: path.join(root, ".sc2mcp-casc-cache"),
+      SC2_MCP_PROFILE: "all",
+      SC2_MCP_MODULES: "",
+      SC2_ASSET_ROOTS: "",
+      SC2_BROWSE_INSTALLED_ROOTS: "",
+    });
+    try {
+      await client.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: [path.resolve("dist/index.js")],
+          env,
+          stderr: "pipe",
+        }),
+      );
+      async function invoke(name: string, input: Record<string, unknown>) {
+        const response = await client.callTool({ name, arguments: input });
+        const raw =
+          (response.content as { type: string; text?: string }[]).find((c) => c.type === "text")
+            ?.text ?? "{}";
+        try {
+          return JSON.parse(raw);
+        } catch {
+          return { error: raw };
+        }
+      }
+      const calls: [string, Record<string, unknown>, string][] = [
+        ["modkit.runtime", {}, "encounter"],
+        ["data.entity_card", { id: "Warden", domain: "Unit" }, "state"],
+        ["ui.review_hookups", { type: "UnitButton" }, "rows"],
+        ["data.explain_usage", { id: "Pulse", domain: "Abil", reviewIsolation: true }, "isolation"],
+        ["placement.retype_unit", { objectId: 8, owner: 2, from: "Warden", to: "Guard" }, "id"],
+        ["trigger.recipe_boss", args, "system"],
+        ["script.ai_natives", { limit: 1 }, "reference"],
+      ];
+      for (const [tool, input, field] of calls) {
+        const direct = await invoke(tool, input);
+        const batch = await invoke("modkit.batch", {
+          steps: [{ tool, id: "review", args: input }],
+        });
+        if (tool === "script.ai_natives" && direct.error) {
+          assert.equal(batch.ok, false);
+          continue;
+        }
+        assert.ok(field in direct, tool + " " + JSON.stringify(direct).slice(0, 320));
+        assert.equal(batch.ok, true, JSON.stringify(batch).slice(0, 320));
+        assert.ok(field in batch.steps[0].result, tool);
+        if (tool === "data.entity_card" && direct.state === "ready")
+          assert.deepEqual(batch.steps[0].result.card, direct.card);
+      }
+      const pulse = {
+        tool: "data.pulse_check",
+        id: "pulse",
+        args: { unit: "Warden", id: "Pulse" },
+      };
+      assert.equal((await invoke(pulse.tool, pulse.args)).passed, false);
+      const failed = await invoke("modkit.batch", {
+        steps: [pulse, { tool: "modkit.runtime", id: "next", args: {} }],
+      });
+      assert.equal(failed.ok, false);
+      assert.equal(failed.failed, "pulse");
+      assert.equal(failed.steps.length, 1);
+      assert.equal(failed.steps[0].result.passed, false);
+    } finally {
+      await client.close();
+    }
+  },
+);
 
 test("editable encounter survives regeneration, handles a double threshold, honors Data cooldown, cleans up and restarts", async (t) => {
   const { tr, ws } = await fixture(t);

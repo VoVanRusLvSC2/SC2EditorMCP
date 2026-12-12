@@ -287,10 +287,11 @@ export function registerDataTools(server: McpServer, context: DataToolContext): 
     description:"Explain incoming references. Use reviewIsolation or an exact owner (object/path/file from data.references) to distinguish shared catalog links from GUI and placement uses. Partial coverage cannot authorize in-place edits.",
     inputSchema:isolationSchema,annotations:{readOnlyHint:true}
   },async args=>{
-    const report=await data.referenceQuery({id:args.id,domain:args.domain,direction:"incoming"});
+    const snapshot=await data.catalog();
+    const report=await data.referenceQuery({id:args.id,domain:args.domain,direction:"incoming"},snapshot);
     const isolation=args.reviewIsolation||args.owner?isolationReview(report,args):undefined;
     return textResult({...report,status:report.total?"used":"unknown",reason:report.total?"Known typed incoming reference":"No known XML reference; external/dynamic consumers are not proven absent",
-      ...(isolation?{isolation:{...isolation,modkit:await inspectCatalog(data,args.domain,args.id,"graph",isolation.selected)}}:{})});
+      ...(isolation?{isolation:{...isolation,modkit:await inspectCatalog(data,args.domain,args.id,"graph",isolation.selected,"enUS",snapshot)}}:{})});
   });
   server.registerTool("data.context", {
     description: "Selective one-call context for SC2 Data Editor Catalog objects, inheritance, fields, references, dependencies and diagnostics.",

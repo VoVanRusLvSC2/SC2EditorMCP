@@ -1,6 +1,6 @@
 # Architecture
 
-Updated 2026-12-10. This is a modular monolith with MCP and localhost GUI adapters,
+Updated 2026-12-12. This is a modular monolith with MCP and localhost GUI adapters,
 shared authoring state and optional retained external Toolkits. Older alpha audits
 are historical; current code and scoped verification describe current behavior.
 
@@ -24,6 +24,13 @@ publication and recovery remain serialized.
 dependency order and collects errors without skipping later cleanup.
 Project.close() is idempotent and shared by MCP and GUI. Test workflows drain
 before retained bridges close. Native handlers keep graceful EOF and ownership.
+
+The stdio entry point resolves the profile before importing project modules.
+For `minimal`, [minimal.ts](../src/app/minimal.ts) recovers a Workspace and
+registers only the shared history and project handlers. Capability discovery
+can load the full project using the same Workspace. Other profiles still load
+the general registration modules. ModKit receives a preview factory so a Data
+session can register tools without starting the terrain preview stack.
 
 ## Tool dispatch
 
@@ -75,6 +82,23 @@ back-reference. The larger owned-landscape planner remains in TerrainWorkspace.
 Asset transforms live in a pure module shared by triangle and attachment
 measurement, without the former measurement import cycle.
 
+[PlanStore](../src/core/planStore.ts) limits retained Data and Placement plans
+to 64 each and Trigger plans to 32, including batches. Each store also has a
+32 MiB budget measured by V8 serialization at insertion. This estimates payload
+size and does not cap total heap usage. Plans expire in insertion order. An
+oversized candidate is refused before eviction. Source and disk validation
+remain in the domain that applies the plan. A new Placement plan has a fresh
+identifier even when the same request is repeated after a source change.
+
+Data preflight, candidate reference edits, animation resolution and Trigger
+input resolution have independent modules. Rename and delete rebuild the
+candidate graph after earlier operations within the same transaction.
+World preparation, force placement, preview and receipt generation run in
+sequence. [buildForces](../src/modules/world/buildForces.ts) owns the force
+stage. Surface and decoration stages retain local state and deterministic
+random draw order. MapInfo and seeded random helpers live in core with
+re-exports from their original paths.
+
 ## External runtimes
 
 integrations/jsonLineProcess.ts shares child-process lifecycle, JSON-line framing,
@@ -85,6 +109,18 @@ does not authorize replay. The transport does not add a cancellation/timeout pol
 ModKit stays optional and retained. Runtime JavaScript still lives under
 scripts/modkit; migration of that packaging boundary is deferred. Private Toolkit
 sources and instrumented copies stay outside distributed map content.
+
+The optional encounter package is separate from the full ModKit runtime.
+[CatalogSession](../src/modules/data/catalogSession.ts) owns one worker per
+Data workspace and serializes up to four pending requests. It retains a single
+catalog revision, a lazy relations graph and up to 16 successful query results.
+A different effective XML digest, activation metadata, dependency order,
+diagnostics or package revision replaces the session data. Locale and the
+digest of GameStrings are part of the card cache key so localized names can
+change without rebuilding XML or the graph. Dependency checksums are verified even for cache hits. Idle workers expire after
+60 seconds. A worker request times out after 45 seconds. Timings distinguish
+preparation, parsing, graph construction and the query. These are diagnostic
+measurements and exclude some transport and queuing costs.
 
 ## Transactions
 
@@ -113,6 +149,11 @@ changes retain explicit limitations.
 A tool batch is a sequence of guarded operations. Earlier committed groups remain
 saved if a later command fails; the batch is not one all-or-nothing transaction.
 
+Batch validation runs before result projection. A failed `data.pulse_check`
+stops the batch. Advisory comparisons can still report incomplete coverage.
+[batchReview](../src/app/batchReview.ts) preserves tool-specific evidence in
+compact results. Use explicit `select` for custom projections.
+
 ## Capabilities and checks
 
 Terrain's operation manifest is shared by registration and capability summaries.
@@ -126,6 +167,16 @@ boundary, excluding vendored codecs and paused renderer research. Architecture
 checks inspect static value imports after type erasure, rejecting cycles and
 violations of the extracted pure boundaries. Dynamic imports and external runtime
 internals are outside that scan.
+
+After building, run `node scripts/benchmark-profiles.mjs` from the repository
+root. Each profile uses a fresh Node process with an empty workspace. The
+script reports time to the first tools/list response, RSS measured immediately
+after startup and the SHA-256 of the entire tool list. Repeat profile names
+to collect a median, e.g. `node scripts/benchmark-profiles.mjs minimal minimal minimal`.
+Compare builds on the same host. For catalog timing use a single server session
+and map, issue identical requests within 60 seconds and record cold and warm
+latencies separately. The rail surface regression checks ordered bytes against
+the pre-refactor seed 17 fixture.
 
 See [refactoring plan](ARCHITECTURE_REFACTOR_PLAN.md),
 [authoring protocol](AUTHORING_PROTOCOL.md) and
