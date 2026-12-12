@@ -1,29 +1,31 @@
+import { textHash } from "./placementSupport.js";
+import {
+  planPlacementLocation,
+  type PlanPlacementLocationRequest,
+} from "./planPlacementLocation.js";
+import { planScatter } from "./planScatter.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
-import {PlanStore} from "../../core/planStore.js";
+import { PlanStore } from "../../core/planStore.js";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
-import path from 'node:path';
-import {MapInfoDocument} from '../../core/mapInfo.js';
+import path from "node:path";
+import { MapInfoDocument } from "../../core/mapInfo.js";
 import { Workspace } from "../../core/workspace.js";
 import { BrowseWorkspace } from "../browse/workspace.js";
 import type { BrowseSearchResult } from "../browse/types.js";
 import { componentListWithObjects, PlacementDocument } from "./document.js";
 import { editorPlacementPresence } from "./editorPresence.js";
-import { planPositions, seededRandom,placementAreaBounds,scatterClusters } from "./planner.js";
+import { planPositions } from "./planner.js";
 import { DistanceIndex } from "./spatialIndex.js";
 import { compactPlacementPlan } from "./summary.js";
 import { assertNoObjectReferences } from "./objectReferences.js";
 import {
-  scatterDoodadsSchema,
   snapObjectsSchema,
   type ScatterDoodadsArgs,
   type SnapObjectsArgs,
 } from "./decorationSchemas.js";
 import type {
   DoodadTint,
-  ExclusionZone,
-  LocationType,
-  PlacementArea,
   PlacementBounds,
   PlacementLayout,
   PlacementMutation,
@@ -34,24 +36,6 @@ import type {
   Scale3,
   TintAssignment,
 } from "./types.js";
-
-const LOCATION_TERMS: Record<LocationType, string[]> = {
-  forest: ["tree", "plant", "bush", "rock", "log"],
-  desert: ["desert", "dune", "rock", "dry", "debris"],
-  city: ["city", "building", "street", "light", "crate", "vehicle"],
-  village: ["house", "hut", "fence", "tree", "crate"],
-  industrial: ["industrial", "pipe", "platform", "machine", "container"],
-  militaryBase: ["bunker", "military", "barrier", "turret", "light"],
-  ruins: ["ruin", "wreck", "debris", "broken", "fire"],
-  swamp: ["swamp", "plant", "tree", "water", "rock"],
-  cave: ["cave", "rock", "crystal", "stalagmite"],
-  alien: ["alien", "organic", "crystal", "plant"],
-  terran: ["terran", "crate", "light", "building", "debris"],
-  protoss: ["protoss", "aiur", "crystal", "temple"],
-  zerg: ["zerg", "creep", "organic", "bone"],
-  mixedNature: ["tree", "plant", "rock", "grass", "log"],
-  custom: [],
-};
 
 interface PlanObjectArgs {
   outsidePlayableReason?: string;
@@ -81,19 +65,13 @@ function normalizedScale(scale?: number | Scale3): Scale3 | undefined {
   return typeof scale === "number" ? { x: scale, y: scale, z: scale } : scale;
 }
 
-function textHash(value: string|Buffer): string {
-  return createHash("sha256").update(value).digest("hex");
-}
 function requestHash(value: unknown): string {
   return textHash(JSON.stringify(value));
 }
 function planId(hash: string): string {
   return `placement_${hash.slice(0, 20)}`;
 }
-function positionInBounds(
-  position: Position3,
-  bounds: PlacementBounds,
-): boolean {
+function positionInBounds(position: Position3, bounds: PlacementBounds): boolean {
   return (
     position.x >= bounds.minX &&
     position.x <= bounds.maxX &&
@@ -107,7 +85,12 @@ function positionInBounds(
 /** Resolves placeable objects and manages placement edits against the map's Objects component. */
 export class PlacementWorkspace {
   terrain?: Pick<TerrainWorkspace, "sample" | "surface" | "state" | "createLocation">;
-  private readonly plans = new PlanStore<PlacementPlan>(64, 32 * 1024 * 1024, "PLACEMENT_PLAN_BYTE_LIMIT", id => this.appliedSources.delete(id));
+  private readonly plans = new PlanStore<PlacementPlan>(
+    64,
+    32 * 1024 * 1024,
+    "PLACEMENT_PLAN_BYTE_LIMIT",
+    (id) => this.appliedSources.delete(id),
+  );
   private readonly appliedSources = new Map<string, Record<string, string>>();
   constructor(
     readonly workspace: Workspace,
@@ -117,45 +100,89 @@ export class PlacementWorkspace {
   private async remember(
     input: Omit<
       PlacementPlan,
-      | "id"
-      | "requestHash"
-      | "createdAt"
-      | "applied"
-      | "sourceSha256"
-      | "diskSha256"
+      "id" | "requestHash" | "createdAt" | "applied" | "sourceSha256" | "diskSha256"
     > & { request: unknown },
   ): Promise<PlacementPlan> {
-    await assertNoObjectReferences(this.workspace,input.operations.flatMap(op=>op.op==="remove"?[op.objectId]:[]),input.objectFile);
-    const hash = requestHash(input.request);
-    const existing = [...this.plans.values()].find(
-      (plan) => plan.requestHash === hash,
+    await assertNoObjectReferences(
+      this.workspace,
+      input.operations.flatMap((op) => (op.op === "remove" ? [op.objectId] : [])),
+      input.objectFile,
     );
+    const hash = requestHash(input.request);
+    const existing = [...this.plans.values()].find((plan) => plan.requestHash === hash);
     if (existing) {
-      const expected=existing.applied?this.appliedSources.get(existing.id):existing.sourceSha256;
-      if(existing.applied&&!expected)return existing;
-      let current=true;
-      for(const [file,sha]of Object.entries(expected!))if(textHash((await this.workspace.binary.read(file)).bytes)!==sha){current=false;break;}
-      if(current)return existing;
+      const expected = existing.applied
+        ? this.appliedSources.get(existing.id)
+        : existing.sourceSha256;
+      if (existing.applied && !expected) return existing;
+      let current = true;
+      for (const [file, sha] of Object.entries(expected!))
+        if (textHash((await this.workspace.binary.read(file)).bytes) !== sha) {
+          current = false;
+          break;
+        }
+      if (current) return existing;
       this.plans.delete(existing.id);
-
     }
     const sourceSha256: Record<string, string> = {};
     const diskSha256: Record<string, string> = {};
-    const unitPositions:Position3[]=[];
-    const moved=input.operations.filter((op):op is Extract<PlacementMutation,{op:'move'}>=>op.op==='move');
-    const placed=moved.length?new PlacementDocument((await this.workspace.readRaw(input.objectFile)).text,input.objectFile).list():[];
-    for(const op of input.operations){if(op.op==='add'&&op.object.kind==='Unit')unitPositions.push(op.object.position);else if(op.op==='move'&&placed.find(o=>o.id===op.objectId)?.kind==='ObjectUnit')unitPositions.push(op.position);}
-    const playableWarnings:string[]=[];
-    if(unitPositions.length){
-      const file=path.posix.join(path.posix.dirname(input.objectFile.replaceAll('\\','/')),'MapInfo'),effective=await this.workspace.binary.read(file),disk=await this.workspace.binary.read(file,false);
-      sourceSha256[file]=textHash(effective.bytes);diskSha256[file]=textHash(disk.bytes);
-      let info:MapInfoDocument|undefined;try{info=new MapInfoDocument(effective.bytes);}catch{playableWarnings.push('Unit playable-bound check unavailable: missing or unsupported MapInfo. Engine clamping and footprint clearance remain unverified.');}
-      if(info){
-        const b=info.playableBounds,outside=unitPositions.filter(p=>p.x<b.left||p.x>=b.right||p.y<b.bottom||p.y>=b.top);
-        const reason=(input.request as {outsidePlayableReason?:unknown}).outsidePlayableReason;
-        if(outside.length){
-          if(typeof reason!=='string'||!reason.trim()||reason.length>160)throw Error('UNIT_OUTSIDE_PLAYABLE_BOUNDS: '+JSON.stringify({bounds:b,positions:outside.slice(0,8),outsideCount:outside.length})+'; select playable coordinates or provide outsidePlayableReason for an intentional off-area placement. Engine clamping is not disabled by that exception.');
-          playableWarnings.push('Explicit outsidePlayableReason: '+reason.trim()+'. '+outside.length+' Unit pivots lie outside MapInfo playable bounds; native clamping remains possible.');
+    const unitPositions: Position3[] = [];
+    const moved = input.operations.filter(
+      (op): op is Extract<PlacementMutation, { op: "move" }> => op.op === "move",
+    );
+    const placed = moved.length
+      ? new PlacementDocument(
+          (await this.workspace.readRaw(input.objectFile)).text,
+          input.objectFile,
+        ).list()
+      : [];
+    for (const op of input.operations) {
+      if (op.op === "add" && op.object.kind === "Unit") unitPositions.push(op.object.position);
+      else if (op.op === "move" && placed.find((o) => o.id === op.objectId)?.kind === "ObjectUnit")
+        unitPositions.push(op.position);
+    }
+    const playableWarnings: string[] = [];
+    if (unitPositions.length) {
+      const file = path.posix.join(
+          path.posix.dirname(input.objectFile.replaceAll("\\", "/")),
+          "MapInfo",
+        ),
+        effective = await this.workspace.binary.read(file),
+        disk = await this.workspace.binary.read(file, false);
+      sourceSha256[file] = textHash(effective.bytes);
+      diskSha256[file] = textHash(disk.bytes);
+      let info: MapInfoDocument | undefined;
+      try {
+        info = new MapInfoDocument(effective.bytes);
+      } catch {
+        playableWarnings.push(
+          "Unit playable-bound check unavailable: missing or unsupported MapInfo. Engine clamping and footprint clearance remain unverified.",
+        );
+      }
+      if (info) {
+        const b = info.playableBounds,
+          outside = unitPositions.filter(
+            (p) => p.x < b.left || p.x >= b.right || p.y < b.bottom || p.y >= b.top,
+          );
+        const reason = (input.request as { outsidePlayableReason?: unknown }).outsidePlayableReason;
+        if (outside.length) {
+          if (typeof reason !== "string" || !reason.trim() || reason.length > 160)
+            throw Error(
+              "UNIT_OUTSIDE_PLAYABLE_BOUNDS: " +
+                JSON.stringify({
+                  bounds: b,
+                  positions: outside.slice(0, 8),
+                  outsideCount: outside.length,
+                }) +
+                "; select playable coordinates or provide outsidePlayableReason for an intentional off-area placement. Engine clamping is not disabled by that exception.",
+            );
+          playableWarnings.push(
+            "Explicit outsidePlayableReason: " +
+              reason.trim() +
+              ". " +
+              outside.length +
+              " Unit pivots lie outside MapInfo playable bounds; native clamping remains possible.",
+          );
         }
       }
     }
@@ -192,9 +219,7 @@ export class PlacementWorkspace {
       sourceSha256,
       diskSha256,
       ...(input.seed !== undefined ? { seed: input.seed } : {}),
-      ...(input.minimumDistance !== undefined
-        ? { minimumDistance: input.minimumDistance }
-        : {}),
+      ...(input.minimumDistance !== undefined ? { minimumDistance: input.minimumDistance } : {}),
       ...(input.bounds ? { bounds: input.bounds } : {}),
     };
     this.plans.set(plan.id, plan);
@@ -217,13 +242,8 @@ export class PlacementWorkspace {
       );
     const object = result.object;
     if (!object) throw new Error(`Resolved ${kind} has no indexed object`);
-    if (
-      !result.placeableRepresentation ||
-      result.placeableRepresentation.kind !== kind
-    )
-      throw new Error(
-        `${object.catalogType}:${object.id} is not an indexed placeable ${kind}`,
-      );
+    if (!result.placeableRepresentation || result.placeableRepresentation.kind !== kind)
+      throw new Error(`${object.catalogType}:${object.id} is not an indexed placeable ${kind}`);
     if (!result.dependencyReady)
       throw new Error(
         `${object.id} is ${object.availability}; declare its dependency before placement`,
@@ -231,10 +251,7 @@ export class PlacementWorkspace {
     return object;
   }
 
-  private async addKind(
-    kind: "Unit" | "Doodad",
-    args: PlanObjectArgs,
-  ): Promise<PlacementPlan> {
+  private async addKind(kind: "Unit" | "Doodad", args: PlanObjectArgs): Promise<PlacementPlan> {
     const resolved = await this.resolvePlaceable(kind, args);
     const count = args.count ?? 1;
     const layout = args.layout ?? { type: "single" as const };
@@ -247,19 +264,15 @@ export class PlacementWorkspace {
       | undefined;
     if (args.snapToTerrain) {
       if (!this.terrain) throw new Error("Terrain context is unavailable");
-      const sampled = await this.terrain.sample(
-        positions,
-        args.terrainDirectory,
-      );
+      const sampled = await this.terrain.sample(positions, args.terrainDirectory);
       terrainHashes = sampled;
       for (const [i, point] of sampled.samples.entries()) {
         if (
-          (point.mask === 0 || point.hidden) ||
+          point.mask === 0 ||
+          point.hidden ||
           (args.maxSlope !== undefined && point.slope > args.maxSlope)
         )
-          throw new Error(
-            "Placement point is on a terrain hole or excessive slope",
-          );
+          throw new Error("Placement point is on a terrain hole or excessive slope");
         // Unit Z is an offset from terrain in Editor; Doodads use HeightAbsolute.
         positions[i].z = kind === "Unit" ? 0 : point.height;
       }
@@ -272,12 +285,8 @@ export class PlacementWorkspace {
         sourceKey: resolved.key,
         position,
         ...(args.rotation !== undefined ? { rotation: args.rotation } : {}),
-        ...(normalizedScale(args.scale)
-          ? { scale: normalizedScale(args.scale)! }
-          : {}),
-        ...(kind === "Unit" && args.owner !== undefined
-          ? { owner: args.owner }
-          : {}),
+        ...(normalizedScale(args.scale) ? { scale: normalizedScale(args.scale)! } : {}),
+        ...(kind === "Unit" && args.owner !== undefined ? { owner: args.owner } : {}),
         ...(args.variation !== undefined ? { variation: args.variation } : {}),
         ...(args.tint !== undefined ? { tint: args.tint } : {}),
         ...(args.snapToTerrain && kind === "Doodad"
@@ -295,8 +304,7 @@ export class PlacementWorkspace {
         terrainHashes,
       },
       objectFile: args.objectFile ?? "Objects",
-      componentListFile:
-        args.componentListFile ?? "ComponentList.SC2Components",
+      componentListFile: args.componentListFile ?? "ComponentList.SC2Components",
       operations,
       candidates: [
         (
@@ -458,209 +466,16 @@ export class PlacementWorkspace {
   }
 
   async scatterDoodads(input: ScatterDoodadsArgs) {
-    const args = scatterDoodadsSchema.parse(input);
-    if (!this.terrain) throw new Error("Terrain context is unavailable");
-    const surface = await this.terrain.surface(args.terrainDirectory);
-    if (args.avoidWater && !surface.waterCoverageKnown)
-      throw new Error("TERRAIN_WATER_COVERAGE_UNAVAILABLE");
-    if (args.textures && !surface.texturesKnown)
-      throw new Error("TERRAIN_TEXTURE_COVERAGE_UNAVAILABLE");
-    const b = placementAreaBounds(args.area);
-    if (
-      b.minX < surface.bounds.minX ||
-      b.minY < surface.bounds.minY ||
-      b.maxX > surface.bounds.maxX ||
-      b.maxY > surface.bounds.maxY
-    )
-      throw new Error("DECORATION_AREA_OUT_OF_TERRAIN_BOUNDS");
-    const choices: Array<{
-      resolved: Awaited<ReturnType<PlacementWorkspace["resolvePlaceable"]>>;
-      weight: number;
-    }> = [];
-    const candidates: BrowseSearchResult[] = [];
-    for (const object of args.objects) {
-      const resolved = await this.resolvePlaceable("Doodad", object);
-      choices.push({ resolved, weight: object.weight });
-      if (!candidates.some((c) => c.key === resolved.key)) {
-        const compact = await this.browse.search({
-          ids: [resolved.id],
-          catalogType: resolved.catalogType,
-          dependency: resolved.dependency,
-          limit: 1,
-        });
-        if (compact.results[0]) candidates.push(compact.results[0]);
-      }
-    }
-    const raw = await this.workspace.readRaw(args.objectFile);
-    const document = raw.text
-      ? new PlacementDocument(raw.text, args.objectFile)
-      : PlacementDocument.create(args.objectFile);
-    if (document.validate().some((i) => i.severity === "error"))
-      throw new Error("INVALID_EXISTING_OBJECTS");
-    const replacementKinds = new Map(document.list().map((object) => [object.id, object.kind]));
-    const removedIds = new Set<number>();
-    for (const id of args.replaceObjectIds) {
-      if (replacementKinds.get(id) !== "ObjectDoodad" || removedIds.has(id))
-        throw new Error("REPLACEMENT_REQUIRES_DOODAD: " + id);
-      removedIds.add(id);
-    }
-    document.removeMany(args.replaceObjectIds);
-    const existingPoints = args.avoidExisting
-      ? document
-          .list()
-          .filter((o) => ["ObjectDoodad", "ObjectUnit"].includes(o.kind) && o.position)
-          .map((o) => {
-            const [x, y, z] = o.position!.split(",").map(Number);
-            return { x, y, z };
-          })
-      : [];
-    let attempts = 0;
-    const clusters = scatterClusters(
-      args.area,
-      args.seed,
-      args.clusterCount,
-      args.clusterRadius,
-      args.exclusionZones,
-      undefined,
-      args.clusterSeparation,
-    );
-    const rejected = {
-      holes: 0,
-      protected: 0,
-      water: 0,
-      height: 0,
-      slope: 0,
-      texture: 0,
-    };
-    const positions = planPositions(
-      { x: b.minX, y: b.minY, z: 0 },
-      args.count,
+    return planScatter(
       {
-        type: "scatter",
-        area: args.area,
-        minimumDistance: args.minimumDistance,
-        seed: args.seed,
-        exclusionZones: args.exclusionZones,
+        terrain: this.terrain,
+        resolvePlaceable: this.resolvePlaceable.bind(this),
+        browse: this.browse,
+        workspace: this.workspace,
+        remember: this.remember.bind(this),
       },
-      {
-        existingPoints,
-        maxAttempts: args.maxAttempts,
-        acceptPoint: (p) => {
-          attempts++;
-          if (!clusters.accepts(p)) return false;
-          const point = args.textures ? surface.sample(p) : surface.sampleGround(p);
-          if (point.mask === 0 || point.hidden) {
-            rejected.holes++;
-            return false;
-          }
-          if (args.avoidProtected && point.protected) {
-            rejected.protected++;
-            return false;
-          }
-          if (args.avoidWater && point.water?.length) {
-            rejected.water++;
-            return false;
-          }
-          if (
-            (args.minHeight !== undefined && point.height < args.minHeight) ||
-            (args.maxHeight !== undefined && point.height > args.maxHeight)
-          ) {
-            rejected.height++;
-            return false;
-          }
-          if (
-            point.slope > args.maxSlope ||
-            (args.minSlope !== undefined && point.slope < args.minSlope)
-          ) {
-            rejected.slope++;
-            return false;
-          }
-          if (
-            args.textures &&
-            !args.textures.some((t) =>
-              point.textures?.some((v) => v.id === t.id && v.weight >= t.minWeight),
-            )
-          ) {
-            rejected.texture++;
-            return false;
-          }
-          p.z = point.height + args.heightOffset;
-          return true;
-        },
-      },
+      input,
     );
-    const random = seededRandom(args.seed ^ 0x51c2),
-      totalWeight = choices.reduce((n, c) => n + c.weight, 0);
-    const additions: PlacementMutation[] = positions.map((position) => {
-      const roll = random() * totalWeight;
-      let sum = 0;
-      let choice = choices[choices.length - 1]!;
-      for (const candidate of choices) {
-        sum += candidate.weight;
-        if (roll < sum) {
-          choice = candidate;
-          break;
-        }
-      }
-      const scale = args.scaleRange.min + random() * (args.scaleRange.max - args.scaleRange.min);
-      return {
-        op: "add",
-        object: {
-          kind: "Doodad",
-          catalogId: choice.resolved.id,
-          sourceKey: choice.resolved.key,
-          position,
-          rotation:
-            args.rotationRange.min + random() * (args.rotationRange.max - args.rotationRange.min),
-          scale: { x: scale, y: scale, z: scale },
-          flags: { HeightAbsolute: "1" },
-        },
-      };
-    });
-    const operations: PlacementMutation[] = [
-      ...args.replaceObjectIds.map((objectId) => ({ op: "remove" as const, objectId })),
-      ...additions,
-    ];
-    const plan = await this.remember({
-      request: {
-        type: "scatterDoodads",
-        ...args,
-        candidates: choices.map((c) => c.resolved.key),
-        terrainHashes: surface.sourceSha256,
-        terrainDiskHashes: surface.diskSha256,
-      },
-      objectFile: args.objectFile,
-      componentListFile: args.componentListFile,
-      operations,
-      candidates,
-      seed: args.seed,
-      minimumDistance: args.minimumDistance,
-      bounds: surface.bounds,
-      evidence: ["OBSERVED_CATALOG_XML", "INFERRED"],
-      warnings: [
-        "Ground height, slope, palette and rectangular water are diagnostics; native pathing/model footprints and runtime collisions remain unverified.",
-        "Doodads use the observed HeightAbsolute=1 flag and sampled world Z.",
-      ],
-    });
-    if (!plan.applied && plan.sourceSha256[raw.file] !== textHash(raw.text))
-      throw new Error("OBJECTS_CHANGED_DURING_PLANNING");
-    Object.assign(plan.sourceSha256, surface.sourceSha256);
-    Object.assign(plan.diskSha256, surface.diskSha256);
-    return {
-      plan,
-      summary: {
-        objects: positions.length,
-        surfaceCandidatesChecked: attempts,
-        rejected,
-        seed: args.seed,
-        minimumDistance: args.minimumDistance,
-        avoidExisting: args.avoidExisting,
-        waterCoverage: surface.waterCoverageKnown
-          ? "decoded rectangular entries"
-          : "unavailable; filter explicitly disabled",
-        collision: "UNAVAILABLE",
-      },
-    };
   }
 
   async snapObjects(input: SnapObjectsArgs) {
@@ -677,15 +492,13 @@ export class PlacementWorkspace {
     const operations: PlacementMutation[] = [];
     for (const objectId of args.objectIds) {
       const object = objects.get(objectId);
-      if (
-        !object?.position ||
-        !["ObjectUnit", "ObjectDoodad"].includes(object.kind)
-      )
+      if (!object?.position || !["ObjectUnit", "ObjectDoodad"].includes(object.kind))
         throw new Error(`SNAP_OBJECT_NOT_PLACEABLE: ${objectId}`);
       const [x, y] = object.position.split(",").map(Number),
         point = surface.sampleGround({ x, y });
       if (
-        (point.mask === 0 || point.hidden) ||
+        point.mask === 0 ||
+        point.hidden ||
         point.slope > args.maxSlope ||
         (args.avoidWater && point.water?.length)
       )
@@ -693,7 +506,11 @@ export class PlacementWorkspace {
       operations.push({
         op: "move",
         objectId,
-        position: { x, y, z: (object.kind === "ObjectUnit" ? 0 : point.height) + args.heightOffset },
+        position: {
+          x,
+          y,
+          z: (object.kind === "ObjectUnit" ? 0 : point.height) + args.heightOffset,
+        },
       });
       if (object.kind === "ObjectDoodad" && object.flags.HeightAbsolute !== "1")
         operations.push({ op: "setHeightAbsolute", objectId, value: true });
@@ -723,24 +540,44 @@ export class PlacementWorkspace {
     return { plan, objects: args.objectIds.length, groundSnapping: true };
   }
 
-  async retypeUnit(args: { objectId:number; owner:number; from:string; to:string; objectFile:string; componentListFile:string }) {
-    const target = await this.resolvePlaceable("Unit",{id:args.to});
+  async retypeUnit(args: {
+    objectId: number;
+    owner: number;
+    from: string;
+    to: string;
+    objectFile: string;
+    componentListFile: string;
+  }) {
+    const target = await this.resolvePlaceable("Unit", { id: args.to });
     if (target.id !== args.to) throw Error("PLACEMENT_RETYPE_TARGET_MISMATCH");
-    const op:PlacementMutation={op:"retypeUnit",objectId:args.objectId,owner:args.owner,
-      from:args.from,to:target.id,sourceKey:target.key};
-    const raw=await this.workspace.readRaw(args.objectFile);
-    new PlacementDocument(raw.text,args.objectFile).apply([op]);
-    const plan=await this.remember({
-      request: { ...args, op }, objectFile:args.objectFile,componentListFile:args.componentListFile,
-      operations:[op], candidates:[], evidence:["OBSERVED_CATALOG_XML"],
-      warnings:["Object ID, owner and position retained. Check unit-specific overrides, footprint and existing trigger assumptions."],
+    const op: PlacementMutation = {
+      op: "retypeUnit",
+      objectId: args.objectId,
+      owner: args.owner,
+      from: args.from,
+      to: target.id,
+      sourceKey: target.key,
+    };
+    const raw = await this.workspace.readRaw(args.objectFile);
+    new PlacementDocument(raw.text, args.objectFile).apply([op]);
+    const plan = await this.remember({
+      request: { ...args, op },
+      objectFile: args.objectFile,
+      componentListFile: args.componentListFile,
+      operations: [op],
+      candidates: [],
+      evidence: ["OBSERVED_CATALOG_XML"],
+      warnings: [
+        "Object ID, owner and position retained. Check unit-specific overrides, footprint and existing trigger assumptions.",
+      ],
     });
-    if(!plan.applied && plan.sourceSha256[raw.file]!==textHash(raw.text))throw Error("OBJECTS_CHANGED_DURING_PLANNING");
+    if (!plan.applied && plan.sourceSha256[raw.file] !== textHash(raw.text))
+      throw Error("OBJECTS_CHANGED_DURING_PLANNING");
     return plan;
   }
 
   async mutate(args: {
-    outsidePlayableReason?:string;
+    outsidePlayableReason?: string;
     op: "move" | "rotate" | "scale" | "remove";
     objectFile?: string;
     componentListFile?: string;
@@ -759,8 +596,7 @@ export class PlacementWorkspace {
         position: args.position,
       };
     } else if (args.op === "rotate") {
-      if (args.rotation === undefined)
-        throw new Error("rotate requires rotation");
+      if (args.rotation === undefined) throw new Error("rotate requires rotation");
       operation = {
         op: "rotate",
         objectId: args.objectId,
@@ -774,8 +610,7 @@ export class PlacementWorkspace {
     return this.remember({
       request: args,
       objectFile: args.objectFile ?? "Objects",
-      componentListFile:
-        args.componentListFile ?? "ComponentList.SC2Components",
+      componentListFile: args.componentListFile ?? "ComponentList.SC2Components",
       operations: [operation],
       candidates: [],
       evidence: ["PROVEN_BY_REAL_MAP"],
@@ -789,19 +624,61 @@ export class PlacementWorkspace {
     });
   }
 
-  async removeBatch(args:{objectIds:number[];objectFile?:string;componentListFile?:string}) {
-    if(!args.objectIds.length||args.objectIds.length>5000||new Set(args.objectIds).size!==args.objectIds.length)throw new Error('INVALID_REMOVE_BATCH');
-    const file=args.objectFile??'Objects',raw=await this.workspace.readRaw(file),document=new PlacementDocument(raw.text,file),present=new Set(document.list().map(o=>o.id));
-    for(const id of args.objectIds)if(!Number.isInteger(id)||id<1||!present.has(id))throw new Error('REMOVE_OBJECT_MISSING: '+id);
-    return this.remember({request:args,objectFile:file,componentListFile:args.componentListFile??'ComponentList.SC2Components',operations:args.objectIds.map(objectId=>({op:'remove' as const,objectId})),candidates:[],evidence:['INFERRED'],warnings:['Known local literal references block removal. Dynamic IDs and external includes remain unchecked.']});
+  async removeBatch(args: {
+    objectIds: number[];
+    objectFile?: string;
+    componentListFile?: string;
+  }) {
+    if (
+      !args.objectIds.length ||
+      args.objectIds.length > 5000 ||
+      new Set(args.objectIds).size !== args.objectIds.length
+    )
+      throw new Error("INVALID_REMOVE_BATCH");
+    const file = args.objectFile ?? "Objects",
+      raw = await this.workspace.readRaw(file),
+      document = new PlacementDocument(raw.text, file),
+      present = new Set(document.list().map((o) => o.id));
+    for (const id of args.objectIds)
+      if (!Number.isInteger(id) || id < 1 || !present.has(id))
+        throw new Error("REMOVE_OBJECT_MISSING: " + id);
+    return this.remember({
+      request: args,
+      objectFile: file,
+      componentListFile: args.componentListFile ?? "ComponentList.SC2Components",
+      operations: args.objectIds.map((objectId) => ({ op: "remove" as const, objectId })),
+      candidates: [],
+      evidence: ["INFERRED"],
+      warnings: [
+        "Known local literal references block removal. Dynamic IDs and external includes remain unchecked.",
+      ],
+    });
   }
 
-  async setVariations(args:{assignments:Array<{objectId:number;variation:number}>;objectFile?:string;componentListFile?:string}) {
-    if(!args.assignments.length||args.assignments.length>5000)throw Error('INVALID_VARIATION_BATCH');
-    const file=args.objectFile??'Objects',raw=await this.workspace.readRaw(file),document=new PlacementDocument(raw.text,file);
+  async setVariations(args: {
+    assignments: Array<{ objectId: number; variation: number }>;
+    objectFile?: string;
+    componentListFile?: string;
+  }) {
+    if (!args.assignments.length || args.assignments.length > 5000)
+      throw Error("INVALID_VARIATION_BATCH");
+    const file = args.objectFile ?? "Objects",
+      raw = await this.workspace.readRaw(file),
+      document = new PlacementDocument(raw.text, file);
     document.setVariations(args.assignments);
-    const plan=await this.remember({request:args,objectFile:file,componentListFile:args.componentListFile??'ComponentList.SC2Components',operations:args.assignments.map(a=>({op:'variation' as const,...a})),candidates:[],evidence:['PROVEN_BY_REAL_MAP'],warnings:['Variation is an observed Unit/Doodad attribute. Available model variants, changed visual bounds and native playback require separate measurement/review; this plan does not infer them. Existing IDs and references are preserved. Editing an owned composition intentionally becomes a manual change guarded against later regeneration.']});
-    if(!plan.applied&&plan.sourceSha256[raw.file]!==textHash(raw.text))throw Error('OBJECTS_CHANGED_DURING_PLANNING');
+    const plan = await this.remember({
+      request: args,
+      objectFile: file,
+      componentListFile: args.componentListFile ?? "ComponentList.SC2Components",
+      operations: args.assignments.map((a) => ({ op: "variation" as const, ...a })),
+      candidates: [],
+      evidence: ["PROVEN_BY_REAL_MAP"],
+      warnings: [
+        "Variation is an observed Unit/Doodad attribute. Available model variants, changed visual bounds and native playback require separate measurement/review; this plan does not infer them. Existing IDs and references are preserved. Editing an owned composition intentionally becomes a manual change guarded against later regeneration.",
+      ],
+    });
+    if (!plan.applied && plan.sourceSha256[raw.file] !== textHash(raw.text))
+      throw Error("OBJECTS_CHANGED_DURING_PLANNING");
     return plan;
   }
 
@@ -810,16 +687,17 @@ export class PlacementWorkspace {
     objectFile?: string;
     componentListFile?: string;
   }) {
-    if (!args.assignments.length || args.assignments.length > 5000) throw Error("INVALID_TINT_BATCH");
+    if (!args.assignments.length || args.assignments.length > 5000)
+      throw Error("INVALID_TINT_BATCH");
     const file = args.objectFile ?? "Objects";
     const raw = await this.workspace.readRaw(file);
     const document = new PlacementDocument(raw.text, file);
     document.setTints(args.assignments);
     const plan = await this.remember({
-      request: {type: "setTints", ...args},
+      request: { type: "setTints", ...args },
       objectFile: file,
       componentListFile: args.componentListFile ?? "ComponentList.SC2Components",
-      operations: args.assignments.map(assignment => ({op: "tint", ...assignment})),
+      operations: args.assignments.map((assignment) => ({ op: "tint", ...assignment })),
       candidates: [],
       evidence: ["PROVEN_BY_REAL_MAP"],
       warnings: [],
@@ -855,225 +733,19 @@ export class PlacementWorkspace {
     };
   }
 
-  async createLocation(args: {
-    locationType: LocationType;
-    candidateIds?:string[];
-    queries?: string[];
-    area: PlacementArea;
-    objectCount?: number;
-    objectBudget?: number;
-    density?: number;
-    seed?: number;
-    minimumDistance?: number;
-    clusterCount?: number;
-    clusterRadius?: number;
-    clusterSeparation?:number;
-    scaleRange?: { min: number; max: number };
-    rotationRange?: { min: number; max: number };
-    exclusionZones?: ExclusionZone[];
-    reservedCorridors?:Array<{points:Array<{x:number;y:number}>;width:number}>;
-    candidateOverrides?: string[];
-    excludedObjects?: string[];
-    dependency?: string;
-    objectFile?: string;
-    componentListFile?: string;
-    bounds?: PlacementBounds;
-    landmarkCount?: number;
-    includeUnits?: boolean;
-  },foundation?:PlacementDocument) {
-    if (args.includeUnits)
-      throw new Error(
-        "createLocation includeUnits is not enabled in this evidence tier; add units explicitly with placement.addUnit",
-      );
-    const queries = [
-      ...(args.queries ?? []),
-      ...LOCATION_TERMS[args.locationType],
-      ...(args.candidateOverrides ?? []),
-    ];
-    if (!queries.length&&!args.candidateIds?.length)
-      throw new Error("custom location requires queries or candidateOverrides");
-    const excluded = new Set(
-      (args.excludedObjects ?? []).map((value) => value.toLowerCase()),
-    );
-    const candidateMap = new Map<string, BrowseSearchResult>();
-    const searches: Array<{ query: string; total: number; accepted: number }> =
-      [];
-    if(args.candidateIds?.length){
-      if(args.queries?.length||args.candidateOverrides?.length)throw Error('LOCATION_CANDIDATE_SELECTION_CONFLICT: use exact candidateIds or query selection');
-      for(const id of uniqueStrings(args.candidateIds)){const resolved=await this.resolvePlaceable('Doodad',{id,catalogType:'Actor'});if(excluded.has(id.toLowerCase()))continue;const candidate=(await this.browse.search({ids:[id],catalogType:'Actor',dependency:resolved.dependency,limit:40})).results.find(c=>c.key===resolved.key);if(!candidate)throw Error('LOCATION_EXACT_CANDIDATE_NOT_INDEXED: '+id);candidateMap.set(candidate.key,candidate);searches.push({query:id,total:1,accepted:1});}
-    }
-    for (const query of args.candidateIds?.length?[]:uniqueStrings(queries)) {
-      const result = await this.browse.search({
-        query,
-        objectKind: "Doodad",
-        dependency: args.dependency,
-        placeable: true,
-        limit: 40,
-      });
-      let accepted = 0;
-      for (const candidate of result.results) {
-        if (excluded.has(candidate.id.toLowerCase())) continue;
-        if (
-          !["MAP_LOCAL", "AVAILABLE_THROUGH_DEPENDENCY"].includes(
-            candidate.availability,
-          )
-        )
-          continue;
-        candidateMap.set(candidate.key, candidate);
-        accepted++;
-      }
-      searches.push({ query, total: result.total, accepted });
-    }
-    const candidates = [...candidateMap.values()].sort(
-      (a, b) => b.score - a.score || a.id.localeCompare(b.id),
-    );
-    if (!candidates.length)
-      throw new Error(
-        `No dependency-ready placeable Doodads found for ${args.locationType}; searches=${JSON.stringify(searches)}`,
-      );
-    const objectCount =
-      args.objectCount ??
-      args.objectBudget ??
-      Math.max(
-        1,
-        Math.floor(
-          areaMeasure(args.area) * Math.max(0.001, args.density ?? 0.02),
-        ),
-      );
-    if (
-      !Number.isInteger(objectCount) ||
-      objectCount < 1 ||
-      objectCount > 5_000
-    )
-      throw new Error("createLocation object count must be 1..5000");
-    const seed = args.seed ?? 1;
-    const random = seededRandom(seed);
-    const settlement = [
-      "city",
-      "village",
-      "industrial",
-      "militaryBase",
-    ].includes(args.locationType);
-    const areaBounds = placementAreaBounds(args.area);
-    const centerX = (areaBounds.minX + areaBounds.maxX) / 2;
-    const centerY = (areaBounds.minY + areaBounds.maxY) / 2;
-    const corridorHalfWidth =
-      Math.min(
-        areaBounds.maxX - areaBounds.minX,
-        areaBounds.maxY - areaBounds.minY,
-      ) * 0.04;
-    const reservedPaths: ExclusionZone[] = settlement
-      ? [
-          {
-            type: "rectangle",
-            minX: areaBounds.minX,
-            maxX: areaBounds.maxX,
-            minY: centerY - corridorHalfWidth,
-            maxY: centerY + corridorHalfWidth,
-          },
-          {
-            type: "rectangle",
-            minX: centerX - corridorHalfWidth,
-            maxX: centerX + corridorHalfWidth,
-            minY: areaBounds.minY,
-            maxY: areaBounds.maxY,
-          },
-        ]
-      : [];
-    const exclusionZones = [...(args.exclusionZones ?? []), ...reservedPaths];
-    const outsideCorridors=(p:Position3)=>(args.reservedCorridors??[]).every(route=>route.points.slice(1).every((b,i)=>{
-      const a=route.points[i],dx=b.x-a.x,dy=b.y-a.y,n=dx*dx+dy*dy,t=n?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/n)):0;
-      return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy)>=route.width/2;
-    }));
-    const clusters=scatterClusters(args.area,seed,args.clusterCount,args.clusterRadius,exclusionZones,outsideCorridors,args.clusterSeparation);
-    const positions = planPositions(
-      args.area.type === "circle"
-        ? args.area.center
-        : { x: areaBounds.minX, y: areaBounds.minY, z: args.area.z },
-      objectCount,
+  async createLocation(args: PlanPlacementLocationRequest, foundation?: PlacementDocument) {
+    return planPlacementLocation(
       {
-        type: "scatter",
-        area: args.area,
-        minimumDistance: args.minimumDistance ?? 0,
-        seed,
-        exclusionZones,
+        resolvePlaceable: this.resolvePlaceable.bind(this),
+        browse: this.browse,
+        remember: this.remember.bind(this),
       },
-      {existingPoints:foundation?.list().flatMap(o=>{if(!o.position||!['ObjectDoodad','ObjectUnit'].includes(o.kind))return [];const [x,y,z]=o.position.split(',').map(Number);return [{x,y,z}];}),acceptPoint:p=>outsideCorridors(p)&&clusters.accepts(p)},
+      args,
+      foundation,
     );
-    const scaleMin = args.scaleRange?.min ?? 1;
-    const scaleMax = args.scaleRange?.max ?? scaleMin;
-    const rotationMin = args.rotationRange?.min ?? 0;
-    const rotationMax = args.rotationRange?.max ?? Math.PI * 2;
-    if (scaleMin <= 0 || scaleMax < scaleMin)
-      throw new Error("Invalid scaleRange");
-    const landmarkCount = Math.max(
-      0,
-      Math.min(args.landmarkCount ?? 0, objectCount),
-    );
-    const operations: PlacementMutation[] = positions.map((position, index) => {
-      const candidate = candidates[Math.floor(random() * candidates.length)]!;
-      const scaleValue = scaleMin + random() * (scaleMax - scaleMin);
-      const landmarkScale =
-        index < landmarkCount ? scaleValue * 1.25 : scaleValue;
-      return {
-        op: "add",
-        object: {
-          kind: "Doodad",
-          catalogId: candidate.id,
-          sourceKey: candidate.key,
-          position,
-          rotation: rotationMin + random() * (rotationMax - rotationMin),
-          scale: { x: landmarkScale, y: landmarkScale, z: landmarkScale },
-        },
-      };
-    });
-    const plan = this.remember({
-      request: {
-        type: "createLocation",
-        ...args,
-        ...(foundation?{foundationHash:textHash(foundation.source)}:{}),
-        candidateKeys: candidates.map((entry) => entry.key),
-      },
-      objectFile: args.objectFile ?? "Objects",
-      componentListFile:
-        args.componentListFile ?? "ComponentList.SC2Components",
-      operations,
-      candidates,
-      seed,
-      minimumDistance: args.minimumDistance ?? 0,
-      evidence: ["PROVEN_BY_REAL_MAP", "OBSERVED_CATALOG_XML"],
-      warnings: [
-        "This is an object-based location layout. Terrain textures, cliffs, pathing and ground-height sampling are not modified.",
-        "Paths and runtime collision are not claimed unless supplied as exclusion zones.",
-      ],
-      ...(args.bounds ? { bounds: args.bounds } : {}),
-    });
-    return {
-      plan: await plan,
-      searches,
-      composition: {
-        mode: settlement
-          ? "settlement-quadrants-with-reserved-crossroads"
-          : "object-based-location",
-        locationType: args.locationType,
-        objects: operations.length,
-        candidates: candidates.length,
-        ...(clusters.centers.length?{clustering:{count:clusters.centers.length,radius:clusters.radius,centers:clusters.centers,...args.clusterSeparation===undefined?{}:{minimumCenterDistance:args.clusterSeparation}}}:{}),
-        landmarks: landmarkCount,
-        reservedPaths,
-        exclusionZones,
-        pathingProof:
-          "UNAVAILABLE: corridors constrain object centers, not model footprints",
-      },
-    };
   }
 
-  async decorate(
-    args: Omit<
-      Parameters<PlacementWorkspace["createLocation"]>[0],
-      "locationType"
-    >,
-  ) {
+  async decorate(args: Omit<Parameters<PlacementWorkspace["createLocation"]>[0], "locationType">) {
     return this.createLocation({ ...args, locationType: "custom" });
   }
 
@@ -1095,10 +767,8 @@ export class PlacementWorkspace {
         const effective = await this.workspace.binary.read(file);
         const disk = await this.workspace.binary.read(file, false);
         if (
-          createHash("sha256").update(effective.bytes).digest("hex") !==
-            plan.sourceSha256[file] ||
-          createHash("sha256").update(disk.bytes).digest("hex") !==
-            plan.diskSha256[file]
+          createHash("sha256").update(effective.bytes).digest("hex") !== plan.sourceSha256[file] ||
+          createHash("sha256").update(disk.bytes).digest("hex") !== plan.diskSha256[file]
         )
           throw new Error(`STALE_PLACEMENT_PLAN: terrain ${file}`);
         continue;
@@ -1158,7 +828,11 @@ export class PlacementWorkspace {
         });
       const keys = new Set(
         plan.operations.flatMap((op) =>
-          op.op === "retypeUnit" ? [op.sourceKey] : op.op === "add" && op.object.sourceKey ? [op.object.sourceKey] : [],
+          op.op === "retypeUnit"
+            ? [op.sourceKey]
+            : op.op === "add" && op.object.sourceKey
+              ? [op.object.sourceKey]
+              : [],
         ),
       );
       const current = await this.browse.index();
@@ -1167,9 +841,7 @@ export class PlacementWorkspace {
         if (
           !candidate ||
           !candidate.placeable ||
-          !["MAP_LOCAL", "AVAILABLE_THROUGH_DEPENDENCY"].includes(
-            candidate.availability,
-          )
+          !["MAP_LOCAL", "AVAILABLE_THROUGH_DEPENDENCY"].includes(candidate.availability)
         )
           issues.push({
             severity: "error",
@@ -1197,9 +869,7 @@ export class PlacementWorkspace {
       const positions = plan.operations.flatMap((operation) =>
         operation.op === "add" ? [operation.object.position] : [],
       );
-      const index = new DistanceIndex<Position3 & { index: number }>(
-        plan.minimumDistance,
-      );
+      const index = new DistanceIndex<Position3 & { index: number }>(plan.minimumDistance);
       let distanceErrors = 0;
       for (const [right, point] of positions.entries()) {
         for (const other of index.near(point))
@@ -1213,29 +883,25 @@ export class PlacementWorkspace {
       }
     }
     const errors = issues.filter((entry) => entry.severity === "error").length;
-    const warnings = issues.filter(
-      (entry) => entry.severity === "warning",
-    ).length;
+    const warnings = issues.filter((entry) => entry.severity === "warning").length;
     return {
       valid: errors === 0,
       errors,
       warnings,
       issues,
-      editorVisibility: editorPlacementPresence((() => {
-        try {
-          if (issues.some((issue) => issue.code === "MALFORMED_XML")) return undefined;
-          return document.list();
-        } catch {
-          return undefined;
-        }
-      })()),
+      editorVisibility: editorPlacementPresence(
+        (() => {
+          try {
+            if (issues.some((issue) => issue.code === "MALFORMED_XML")) return undefined;
+            return document.list();
+          } catch {
+            return undefined;
+          }
+        })(),
+      ),
       checks: {
-        xml: issues.some((entry) => entry.code === "MALFORMED_XML")
-          ? "FAIL"
-          : "PASS",
-        duplicateIds: issues.some(
-          (entry) => entry.code === "DUPLICATE_OBJECT_ID",
-        )
+        xml: issues.some((entry) => entry.code === "MALFORMED_XML") ? "FAIL" : "PASS",
+        duplicateIds: issues.some((entry) => entry.code === "DUPLICATE_OBJECT_ID")
           ? "FAIL"
           : "PASS",
         bounds: plan?.bounds
@@ -1289,11 +955,25 @@ export class PlacementWorkspace {
     const transaction = await this.workspace.applyRawTransaction(
       [plan.objectFile, plan.componentListFile],
       async (sources) => {
-        await assertNoObjectReferences(this.workspace,plan.operations.flatMap(op=>op.op==="remove"?[op.objectId]:[]),plan.objectFile);
+        await assertNoObjectReferences(
+          this.workspace,
+          plan.operations.flatMap((op) => (op.op === "remove" ? [op.objectId] : [])),
+          plan.objectFile,
+        );
         const next = new Map(sources);
-        for(const file of Object.keys(plan.sourceSha256).filter(file=>file!==plan.objectFile&&file!==plan.componentListFile)){
-          const effective=await this.workspace.binary.read(file),disk=await this.workspace.readBinaryDependency(this.workspace.resolveUserPath(file),true);
-          if(textHash(effective.bytes)!==plan.sourceSha256[file]||textHash(disk)!==plan.diskSha256[file])throw Error('STALE_PLACEMENT_PLAN: '+file);
+        for (const file of Object.keys(plan.sourceSha256).filter(
+          (file) => file !== plan.objectFile && file !== plan.componentListFile,
+        )) {
+          const effective = await this.workspace.binary.read(file),
+            disk = await this.workspace.readBinaryDependency(
+              this.workspace.resolveUserPath(file),
+              true,
+            );
+          if (
+            textHash(effective.bytes) !== plan.sourceSha256[file] ||
+            textHash(disk) !== plan.diskSha256[file]
+          )
+            throw Error("STALE_PLACEMENT_PLAN: " + file);
         }
         const source = sources.get(plan.objectFile) ?? "";
         const document = source
@@ -1303,10 +983,7 @@ export class PlacementWorkspace {
           if (textHash(sourceText) !== plan.sourceSha256[file])
             throw new Error(`STALE_PLACEMENT_PLAN: ${file}`);
         document.apply(plan.operations);
-        const reparsed = new PlacementDocument(
-          document.source,
-          plan.objectFile,
-        );
+        const reparsed = new PlacementDocument(document.source, plan.objectFile);
         const issues = reparsed.validate();
         if (issues.some((entry) => entry.severity === "error"))
           throw new Error(
@@ -1330,9 +1007,10 @@ export class PlacementWorkspace {
     if (!(options.dryRun ?? true)) {
       plan.applied = true;
       plan.appliedAt = new Date().toISOString();
-      const sources:Record<string,string>={};
-      for(const file of Object.keys(plan.sourceSha256))sources[file]=textHash((await this.workspace.binary.read(file)).bytes);
-      if(this.plans.has(plan.id))this.appliedSources.set(plan.id,sources);
+      const sources: Record<string, string> = {};
+      for (const file of Object.keys(plan.sourceSha256))
+        sources[file] = textHash((await this.workspace.binary.read(file)).bytes);
+      if (this.plans.has(plan.id)) this.appliedSources.set(plan.id, sources);
     }
     return {
       accepted: true,
@@ -1350,9 +1028,9 @@ export class PlacementWorkspace {
     dryRun = true,
   ) {
     const files = [objectFile, componentListFile];
-    const staged = (
-      await Promise.all(files.map((file) => this.workspace.readRaw(file)))
-    ).filter((raw) => raw.staged);
+    const staged = (await Promise.all(files.map((file) => this.workspace.readRaw(file)))).filter(
+      (raw) => raw.staged,
+    );
     if (staged.length) {
       if (!dryRun) for (const raw of staged) this.workspace.discard(raw.file);
       return {
@@ -1364,17 +1042,12 @@ export class PlacementWorkspace {
     }
     const backupPath = `${this.workspace.resolveUserPath(objectFile)}.sc2uimcp.bak`;
     const backup = await fs.readFile(backupPath, "utf8").catch(() => undefined);
-    if (backup === undefined)
-      throw new Error(`No staged draft or backup exists for ${objectFile}`);
+    if (backup === undefined) throw new Error(`No staged draft or backup exists for ${objectFile}`);
     const restores = new Map([[objectFile, backup]]);
     const componentBackup = await fs
-      .readFile(
-        `${this.workspace.resolveUserPath(componentListFile)}.sc2uimcp.bak`,
-        "utf8",
-      )
+      .readFile(`${this.workspace.resolveUserPath(componentListFile)}.sc2uimcp.bak`, "utf8")
       .catch(() => undefined);
-    if (componentBackup !== undefined)
-      restores.set(componentListFile, componentBackup);
+    if (componentBackup !== undefined) restores.set(componentListFile, componentBackup);
     const transaction = await this.workspace.applyRawTransaction(
       [...restores.keys()],
       (sources) => new Map([...sources, ...restores]),
@@ -1389,19 +1062,8 @@ export class PlacementWorkspace {
   }
 }
 
-function uniqueStrings(values: string[]): string[] {
-  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
-}
-function areaMeasure(area: PlacementArea): number {
-  if(area.type==='polygon')return Math.abs(area.points.reduce((s,p,i)=>{const q=area.points[(i+1)%area.points.length];return s+p.x*q.y-q.x*p.y;},0))/2;
-  return area.type === "circle"
-    ? Math.PI * area.radius * area.radius
-    : Math.abs((area.maxX - area.minX) * (area.maxY - area.minY));
-}
 function scanVersion(source: string): string | null {
-  return (
-    source.match(/<PlacedObjects\b[^>]*\bVersion=["']([^"']+)/i)?.[1] ?? null
-  );
+  return source.match(/<PlacedObjects\b[^>]*\bVersion=["']([^"']+)/i)?.[1] ?? null;
 }
 function sourceDiff(
   before: string,
@@ -1420,11 +1082,7 @@ function sourceDiff(
       preview: "No changes",
     };
   let prefix = 0;
-  while (
-    prefix < before.length &&
-    prefix < after.length &&
-    before[prefix] === after[prefix]
-  )
+  while (prefix < before.length && prefix < after.length && before[prefix] === after[prefix])
     prefix++;
   let suffix = 0;
   while (
