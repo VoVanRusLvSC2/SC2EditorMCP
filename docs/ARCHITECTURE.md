@@ -1,6 +1,6 @@
 # Architecture
 
-Updated 2026-12-12. This is a modular monolith with MCP and localhost GUI adapters,
+Updated 2026-12-13. This is a modular monolith with MCP and localhost GUI adapters,
 shared authoring state and optional retained external Toolkits. Older alpha audits
 are historical; current code and scoped verification describe current behavior.
 
@@ -38,7 +38,14 @@ General profiles register the world schemas without importing WorldWorkspace.
 The first command that needs a world plan starts a shared asynchronous import.
 The module container drops rejected promises so a later call can retry.
 The architecture check follows transitive static imports of both lightweight
-paths and protects the deferred world provider.
+paths and protects the deferred world provider. General profiles import
+World input schemas separately from the generators. Cutscene preview loads
+its engine on first use and retains one cache per project. Terrain inspection
+loads the binary registry only when decoding is requested.
+
+The GUI dispatcher keeps error mapping at the request boundary. Map and
+Terrain have separate handlers. Other routes dispatch by HTTP method.
+EditorLive registration groups handlers by domain in the original order.
 
 ## Tool dispatch
 
@@ -85,7 +92,11 @@ equivalence remain separate.
 Terrain and Placement retain native codecs, seeded algorithms and ownership.
 locationPlanner.ts coordinates combined terrain/object plans through narrow ports.
 Placement receives a delegated terrain context instead of a direct workspace
-back-reference. The larger owned-landscape planner remains in TerrainWorkspace.
+back-reference. The owned-landscape planner receives its read, draft,
+surface and plan services from TerrainWorkspace. Placement has separate
+scatter and location planners. Common area geometry, landscape input schemas
+and document metadata live in core. Placement owns the zone configuration
+and Terrain owns the stored landscape state.
 
 Asset transforms live in a pure module shared by triangle and attachment
 measurement, without the former measurement import cycle.
@@ -98,14 +109,44 @@ oversized candidate is refused before eviction. Source and disk validation
 remain in the domain that applies the plan. A new Placement plan has a fresh
 identifier even when the same request is repeated after a source change.
 
+Additional plan budgets apply per workspace.
+
+| Payload | Count | MiB |
+| --- | ---: | ---: |
+| Document | 4 | 512 |
+| Terrain | 8 | 512 |
+| ModKit terrain | 16 | 512 |
+| Map metadata, settings and points | 16 each | 128 each |
+| Galaxy script | 8 | 128 |
+
+The component estimators measure metadata plus filenames and binary data.
+An identical Buffer object used on both sides of one plan counts once.
+Script plans count the UTF-8 bytes of both source sets. Estimates apply at
+insertion. Later verification fields, process overhead and live editor jobs
+are outside these budgets.
+
+Data batch execution, AI validation and GUI trigger planning use separate
+modules. Their workspace entry points supply just the collaborators used by
+each action. Trigger graph views still share a per-parse cache.
+
 Data preflight, candidate reference edits, animation resolution and Trigger
 input resolution have independent modules. Rename and delete rebuild the
 candidate graph after earlier operations within the same transaction.
-World preparation, force placement, preview and receipt generation run in
-sequence. [buildForces](../src/modules/world/buildForces.ts) owns the force
-stage. Surface and decoration stages retain local state and deterministic
-random draw order. MapInfo and seeded random helpers live in core with
-re-exports from their original paths.
+### World generation
+
+The public entry points retain positional arguments and defaults. Each pass
+receives typed results from preceding passes. Shallow context objects preserve
+shared arrays, terrain buffers and random generators throughout a build.
+
+| Entry point | Execution order |
+| --- | --- |
+| [WorldWorkspace.build](../src/modules/world/workspace.ts) | Check inputs, build foundation and forces, assemble scene, add mission, render previews, pack and verify, persist receipt |
+| [compileWorldSurface](../src/modules/world/surface.ts) | Prepare inputs, shape relief, paint materials, finish districts, serialize files |
+| [worldDecor](../src/modules/world/decor.ts) | Prepare reservations, place districts and markings, dress zones and details, finish dressing |
+
+Keep the passes sequential. The build owns removal of its attempt directory
+on failure. A new stage must preserve draw order, catalog snapshot lifetime,
+transaction guards and the order of emitted components.
 
 ## External runtimes
 
@@ -119,6 +160,10 @@ scripts/modkit; migration of that packaging boundary is deferred. Private Toolki
 sources and instrumented copies stay outside distributed map content.
 
 The optional encounter package is separate from the full ModKit runtime.
+The full runtime probe checks the installation receipt version and revision
+format before loading the backend. A receipt change after loading requires
+a restart. A valid receipt alone does not demonstrate that rendering or
+navigation works. Encounter probes check the pinned bundle hashes separately.
 [CatalogSession](../src/modules/data/catalogSession.ts) owns one worker per
 Data workspace and serializes up to four pending requests. It retains a single
 catalog revision, a lazy relations graph and up to 16 successful query results.
@@ -173,18 +218,51 @@ Run npm run build, relevant regressions, npm run lint, npm run format:check and
 npm run architecture:check for changed scope. Formatting covers the extracted
 boundary, excluding vendored codecs and paused renderer research. Architecture
 checks inspect static value imports after type erasure, rejecting cycles and
-violations of the extracted pure boundaries. Dynamic imports and external runtime
+violations of the extracted pure boundaries. The same check rejects mutual
+module imports across distinct file pairs. It also limits the number of files
+statically reachable from each entry point. The stdio runtime count includes
+dynamically loaded files and can differ from this static count. Dynamic imports and external runtime
 internals are outside that scan.
 
-After building, run `node scripts/benchmark-profiles.mjs` from the repository
-root. Each profile uses a fresh Node process with an empty workspace. The
-script reports time to the first tools/list response, RSS measured immediately
-after startup and the SHA-256 of the entire tool list. Repeat profile names
-to collect a median, e.g. `node scripts/benchmark-profiles.mjs minimal minimal minimal`.
-Compare builds on the same host. For catalog timing use a single server session
-and map, issue identical requests within 60 seconds and record cold and warm
-latencies separately. The rail surface regression checks ordered bytes against
-the pre-refactor seed 17 fixture.
+### Measuring changes
+
+Run the following commands in PowerShell from the built checkout.
+
+~~~powershell
+node scripts/benchmark-profiles.mjs --profiles
+$env:SC2_BENCH_REPEATS = "30"
+node scripts/benchmark-profiles.mjs minimal focused-data workflow all
+Remove-Item Env:SC2_BENCH_REPEATS
+~~~
+
+Each profile uses a fresh Node process with an empty workspace. The script
+records time to tools/list, RSS after startup, startup CPU time and SHA-256 of
+the tool list. Node releases supporting module hooks also report loaded project
+files. With repeats enabled, firstMs includes startup and the first completed
+request. The minimal profile reads draft history. Other measured profiles
+query Data without dependencies, using a batch for workflow. warmMs contains
+individual repeat latencies. Compare alternating old and new processes on the
+same host. Compare actual catalog preparation separately using one map and
+one server session within the 60 second worker lifetime.
+
+Run the catalog benchmark with a local component directory and an active
+catalog entry. For example, use the following command on a private map copy
+that contains the specified unit. The encounter bundle must be installed.
+
+~~~powershell
+node scripts/benchmark-catalog.mjs ".\TestMap" Unit Warden card 30
+~~~
+
+Replace card with graph to measure reference indexing. The benchmark checks
+that each warm result matches the cold result, including coverage diagnostics.
+The worker uses a temporary read view for sparse unit command slots if the
+pinned renderer cannot read an empty slot. It never writes placeholders to
+the catalog or map.
+
+The [rail surface regression](../src/tests/worldRailways.test.ts) checks ten
+seed and biome combinations against baseline component names, order and bytes.
+This fixture covers a synthetic rail map. It cannot certify every campaign or
+the in-game appearance of a generated map.
 
 See [refactoring plan](ARCHITECTURE_REFACTOR_PLAN.md),
 [authoring protocol](AUTHORING_PROTOCOL.md) and

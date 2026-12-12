@@ -62,6 +62,30 @@ export function dependencyCycles(graph) {
   return cycles;
 }
 
+// Count file pairs once, even when a file imports multiple symbols from its peer.
+export function moduleRelationships(graph) {
+  const links = new Map();
+  const domain = (file) => /^src\/modules\/([^/]+)\//.exec(file)?.[1];
+  let edges = 0;
+  for (const [file, targets] of graph) {
+    const from = domain(file);
+    if (!from) continue;
+    for (const target of new Set(targets)) {
+      const to = domain(target);
+      if (!to || from === to) continue;
+      edges++;
+      links.set(from + "/" + to, { file, target });
+    }
+  }
+  const mutual = [];
+  for (const [pair, forward] of links) {
+    const [a, b] = pair.split("/");
+    const reverse = links.get(b + "/" + a);
+    if (a < b && reverse) mutual.push({ ...forward, reverse });
+  }
+  return { edges, mutual };
+}
+
 export async function checkArchitecture(root) {
   const files = [];
   async function walk(directory) {
@@ -76,9 +100,20 @@ export async function checkArchitecture(root) {
   const graph = new Map();
   for (const file of files.sort())
     graph.set(file, emittedDependencies(file, await fs.readFile(path.join(root, file), "utf8")));
-  const violations = [];
+  const { edges, mutual } = moduleRelationships(graph);
+  const violations = [...mutual];
+  const entryFiles = {};
+  const limits = {
+    "src/index.ts": 55,
+    "src/app/minimal.ts": 55,
+    "src/app/focusedData.ts": 130,
+    "src/app/server.ts": 550,
+  };
   const boundaries = {
     "src/core/mapInfo.ts": [],
+    "src/core/geometry.ts": [],
+    "src/core/landscapeSchemas.ts": ["src/core/cliffLimits.ts"],
+    "src/core/documentMetadata.ts": ["src/core/xmlEscape.ts", "src/core/xmlParseCache.ts"],
     "src/core/seededRandom.ts": [],
     "src/core/planStore.ts": [],
     "src/app/batchReview.ts": ["src/app/toolResults.ts"],
@@ -140,17 +175,28 @@ export async function checkArchitecture(root) {
     "src/index.ts": [...lightweight, "src/app/focusedData.ts"],
     "src/app/minimal.ts": [...lightweight, "src/modules/data/workspace.ts"],
     "src/app/focusedData.ts": lightweight,
-    "src/app/server.ts": ["src/modules/world/workspace.ts"],
+    "src/app/server.ts": [
+      "src/modules/world/workspace.ts",
+      "src/modules/world/plan.ts",
+      "src/modules/world/surface.ts",
+      "src/modules/terrain/surface/core/registry.ts",
+      "src/modules/cutscenePreview/previewEngine.ts",
+    ],
   })) {
     const reachable = new Set([file]);
     for (const source of reachable)
       for (const target of graph.get(source) ?? []) reachable.add(target);
+    entryFiles[file] = reachable.size;
+    if (!graph.has(file) || reachable.size > limits[file])
+      violations.push({ file, reachable: reachable.size, limit: limits[file] });
     for (const target of blocked) if (reachable.has(target)) violations.push({ file, target });
   }
   const cycles = dependencyCycles(graph);
   return {
     ok: !cycles.length && !violations.length,
     files: files.length,
+    moduleEdges: edges,
+    entryFiles,
     cycles,
     violations,
     scope:
