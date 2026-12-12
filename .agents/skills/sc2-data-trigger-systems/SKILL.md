@@ -6,6 +6,9 @@ description: Implement or review SC2 abilities, progression, gameplay coordinati
 # Native Data and coordinating logic
 
 Read `docs/AUTHORING_PROTOCOL.md`, then only the guide for the requested operation.
+For family export, collection membership or unused record analysis on extracted
+maps, see `docs/DATA_FAMILY_LAYOUT.md`. Preview first and use exact Catalog,ID
+pairs for edits. Never infer permission to delete from a candidate listing.
 Data work uses `docs/DATA_MCP.md`; GUI organization uses
 `docs/TRIGGER_ORGANIZATION_PROTOCOL.md`. Read `docs/NATIVE_EDITOR.md` when doing
 original Editor checks. Inspect actual tool schemas before using recipes.

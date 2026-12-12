@@ -32,6 +32,13 @@ Full or None; the inherited Header mode requires a compatible attach volume.
 
 ## Public tools
 
+### SC2 Data Helper 4.0 Beta 4
+
+On an extracted map, preview or export a new catalog tree with
+`data.family_layout`. Use `data.collection_add` for existing Data Collections
+and `data.helper_unused` to review candidates or remove exact records.
+All three default to preview. [Setup and transaction examples](DATA_FAMILY_LAYOUT.md).
+
 ### Discovery and performance
 
 `data.query` and `data.context` reject unknown parameters before catalog access.

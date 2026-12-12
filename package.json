@@ -29,6 +29,7 @@
     "publication:prepare": "node scripts/prepare-publication.mjs",
     "project:audit": "node --import tsx scripts/audit-project.ts",
     "project:test-map": "node scripts/run-map-tests.mjs",
+    "optimizer:update": "node scripts/optimizer-update.mjs",
     "build": "tsc -p tsconfig.json",
     "lint": "eslint src scripts",
     "start": "node dist/index.js",
