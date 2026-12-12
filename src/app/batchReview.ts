@@ -74,7 +74,16 @@ const fields: Record<string, string[]> = {
     "scope",
     "compiler",
   ],
-  "modkit.runtime": ["available", "encounter", "restartRequired", "setup", "nodeSupported"],
+  "modkit.runtime": [
+    "available",
+    "state",
+    "receiptSha256",
+    "loadedReceiptSha256",
+    "encounter",
+    "restartRequired",
+    "setup",
+    "nodeSupported",
+  ],
   "trigger.recipe_boss": ["system", "planId", "nativeProfile", "compiler"],
   "placement.retype_unit": ["id", "warnings", "entity"],
 };
