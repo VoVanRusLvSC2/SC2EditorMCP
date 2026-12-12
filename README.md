@@ -4,6 +4,8 @@ Build and edit StarCraft II maps and mods through an MCP client. You can turn a 
 
 **[SC2 Data Helper optimizer](docs/DATA_FAMILY_LAYOUT.md)** updates automatically on Windows. Use `data.optimizer_status` to check the installed version, then preview family export, collection edits, unused records, duplicate consolidation or GameData imports from another project.
 
+**[Localization Editor SC2 KSP](docs/LOCALIZATION.md)** automatically tracks the latest stable release. Use `text.localization_inspect` and `text.translate_map` for component folders and packed SC2Map or SC2Mod files. `text.localizer_status` checks the engine and available providers.
+
 ## Build your first mission on Windows
 
 Factory Raid is a small playable mission. You protect a barracks and destroy two factories. The example builds a new map from the included Galaxy script and opens it in the StarCraft II Editor.

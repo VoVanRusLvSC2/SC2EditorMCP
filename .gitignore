@@ -16,6 +16,7 @@ generated/*.log
 /.sc2mcp-test-root
 /.sc2-data-helper-probe
 /.data-helper-runtime/
+/.localizer-runtime/
 
 # Verified local game bytes and semantic caches
 .sc2mcp-casc-cache/
