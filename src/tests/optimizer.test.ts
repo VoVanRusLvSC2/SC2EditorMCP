@@ -195,3 +195,35 @@ test("unknown consumers are never silently changed or orphaned", async (t) => {
   assert.equal(await read(file), original);
   assert.equal(ws.draftFiles().length, 0);
 });
+
+test("a main build without runtime schemas is replaced even if the upstream commit did not change", async (t) => {
+  const dir = await folder(t);
+  let downloads = 0;
+  const version = "a".repeat(40);
+  const check = () =>
+    refresh(
+      dir,
+      "main",
+      false,
+      async () => ({ version }),
+      async (_info, temp) => {
+        downloads++;
+        const app = path.join(temp, "app");
+        await fs.mkdir(path.join(app, "resources"), { recursive: true });
+        await fs.writeFile(path.join(app, "SC2DataCollectionProbe.exe"), "mock executable");
+        await fs.writeFile(path.join(app, "resources", "catalogsData.xsd"), "mock catalog");
+        return app;
+      },
+      async (app) =>
+        createHash("sha256")
+          .update(await fs.readFile(path.join(app, "SC2DataCollectionProbe.exe")))
+          .digest("hex"),
+    );
+  const first = await check();
+  assert.equal((await check()).updated, false);
+  await fs.unlink(path.join(path.dirname(first.probe), "resources", "catalogsData.xsd"));
+  const fixed = await check();
+  assert.equal(fixed.updated, true);
+  assert.notEqual(fixed.probe, first.probe);
+  assert.equal(downloads, 2);
+});

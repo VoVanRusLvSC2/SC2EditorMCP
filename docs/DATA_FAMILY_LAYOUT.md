@@ -35,12 +35,12 @@ Set `SC2_DATA_HELPER_CHANNEL=main` in the server environment to follow the
 upstream main branch across restarts. This opt-in channel clones the verified
 HEAD into a temporary directory, builds the probe with Git, CMake 3.24+,
 Visual Studio C++ tools and Qt 6.5+ including LinguistTools, deploys Qt and
-the bundled rules, and runs the same self-tests. Set `CMAKE_COMMAND` to the
+the catalog schemas, GUI bindings and rules, and runs the same self-tests. Set `CMAKE_COMMAND` to the
 CMake executable if needed. Release and main caches are independent.
 A local absolute path in `SC2_DATA_HELPER_PROBE` or a one-line
 `.sc2-data-helper-probe` file pins a specific executable and disables automatic
 downloads. The environment variable takes precedence. Keep the Qt runtime and
-resources/config next to a pinned executable.
+the complete resources directory next to a pinned executable.
 
 ## Commands
 
