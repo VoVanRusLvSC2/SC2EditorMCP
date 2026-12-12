@@ -682,6 +682,19 @@ test("linked decor groups keep their ordered relationships beside an unpainted p
   assert.ok(result.placements.every(o => Math.abs(o.position.z - 4) < 0.001));
   await assert.rejects(worldDecor(request, layout, structures, palette, surface, undefined, [],
     [{ x: 29, y: 49, radius: 1 }]), /WORLD_DECOR_GROUP_NO_CLEARANCE: Crane/);
+  const refined = structuredClone(request);
+  const extra = refined.zones[1].decorGroups!;
+  extra[0].afterDressing = true;
+  assert.throws(() => planWorld(refined), /WORLD_DECOR_GROUP_PHASE: Cargo/);
+  delete extra[0].afterDressing;
+  const accent = { ...extra[2], afterDressing: true as const, id: "Accent" };
+  extra.push(accent);
+  await assert.rejects(worldDecor(refined, planWorld(refined), structures, palette, surface),
+    /WORLD_DECOR_GROUP_NO_CLEARANCE: Accent/);
+  accent.placement = { kind: "anchor", heading: 0, offset: { x: -18, y: 7 } };
+  const changed = await worldDecor(refined, planWorld(refined), structures, palette, surface);
+  assert.deepEqual(changed.placements.slice(0, -1), result.placements);
+  assert.equal(changed.decorGroups.at(-1)?.id, "Accent");
   const reversed = structuredClone(request);
   const groups = reversed.zones[1].decorGroups!;
   assert.equal(groups[1].placement.kind, "relative");
@@ -1018,7 +1031,7 @@ test("a facility closes its perimeter around route openings and can face walls b
   assert.throws(() => structureLayout(blocked, planWorld(blocked)), /FACILITY_BLOCKS_WORLD_ROUTE/);
 });
 test("facility terraces build a native rise and reserve stair lanes through the cliff rim", async () => {
-  const { auditMissionArchitecture } = await import("../modules/world/missionArchitectureAudit.js");
+  const { auditMissionArchitecture,assertMissionCirculation } = await import("../modules/world/missionArchitectureAudit.js");
   const mission = resolveWorldSpec({
     ...spec,
     width: 96,
@@ -1085,6 +1098,25 @@ test("facility terraces build a native rise and reserve stair lanes through the 
   const blocked = auditMissionArchitecture(mission, layout.architecture!, terrain, [{ x: 65, y: 54, radius: 2 }],
     [], undefined, [], structures.facility.terraces);
   assert.equal(blocked.terraceAccess[0].passed, false);
+  // T01 remove only the saved ramp descriptor, leaving height, pathing and the plan intact.
+  const xml=terrain.descriptor.source;
+  const noRamp=xml.replace(/<rampList\b[^>]*>[\s\S]*?<\/rampList>/,"<rampList/>");
+  assert.notEqual(noRamp,xml);
+  const files=new Map(terrain.sources);
+  files.set("t3Terrain.xml",Buffer.from(noRamp));
+  const absent=auditMissionArchitecture(mission,layout.architecture!,parseState(files),[],[],undefined,[],structures.facility.terraces);
+  assert.equal(absent.terraceAccess[0].ramps[0].native,false);
+  assert.throws(()=>assertMissionCirculation(absent),/Lab\/Deck\/south\/65/);
+  // T02 block only the top landing of the existing ramp.
+  const top=access.terraceAccess[0].ramps[0].high;
+  const sealed=auditMissionArchitecture(mission,layout.architecture!,terrain,[{...top,radius:2}],[],undefined,[],structures.facility.terraces);
+  assert.equal(sealed.terraceAccess[0].ramps[0].native,true);
+  assert.throws(()=>assertMissionCirculation(sealed),/Lab\/Deck\/south\/65/);
+  for(const lost of [[],[{...structures.facility.terraces[0],stairs:[]}],
+    [{...structures.facility.terraces[0],accessProfiles:["infantry" as const]}]]){
+    assert.throws(()=>auditMissionArchitecture(mission,layout.architecture!,terrain,[],[],undefined,[],lost),
+      /WORLD_TERRACE_OBLIGATION_MISSING.*Deck/);
+  }
   const offGrid = structuredClone(mission);
   offGrid.zones[1].facility!.terraces[0].stairs[0].at = 64;
   assert.throws(() => structureLayout(offGrid, planWorld(offGrid)), /FACILITY_STAIR_GRID/);
@@ -1522,4 +1554,35 @@ test("compact work decks and scenic basins respect native grids", () => {
   assert.deepEqual(basin.bounds, { type: "rectangle", minX: 32, minY: 8, maxX: 56, maxY: 24 });
   assert.equal(basin.water[1].op, "water.create");
   assert.throws(() => planScenicBasin({ ...params, surfaceHeight: 5 }), /SUBMERGED_FLOOR/);
+});
+
+import { materialSeams } from "../modules/world/materialSeams.js";
+test("continuous ground mixes four base palettes at native block corners and preserves an authored floor", () => {
+  const set = banks[0];
+  const spec = resolveWorldSpec({
+    version: 1, name: "Four clearings", mode: "mission", landscape: "custom", width:64, height:64, seed:420,
+    zones: [0,1,2,3].map(i=>({
+      id:"Place"+i, anchor:{x:i % 2 ? .8 : .2, y:i >= 2 ? .8 : .2}, biome:"natural", tileSet:set.id,
+      materials:{ground:set.textures[i], scatter:[set.textures[i]], road:set.textures[4], continuousGround:true}
+    })),
+    starts:["Place0"], objective:"Place3",
+    connections:[[0,1],[1,3],[3,2]].map(([i,j])=>({from:"Place"+i,to:"Place"+j,kind:"road",width:4})),
+    architecture:{goal:"Reach the clearings",referenceMode:"wol_main",sites:{},
+      phases:[{id:"Start",goal:"Reach the end",front:"Place3",changes:[]}],variation:{fixed:["Floor"],variable:[]}},
+    siteContours:[{id:"Floor",zone:"Place0",purpose:"Loading platform",material:set.textures[5],
+      points:[{x:10,y:11},{x:20,y:11},{x:20,y:20},{x:10,y:20}]}],
+  });
+  const plan=planWorld(spec);
+  for(let i=0;i<64;i++) plan.blocks[i]=Number(i%8>=4)+2*Number(i>=32);
+  const state=parseState(compileWorldSurface(spec,plan,[set]).files);
+  const result=materialSeams(state,{left:2,bottom:2,right:62,top:62});
+  assert.equal(result.status,"clear",JSON.stringify(result));
+  assert.ok(state.masks!.get(14*8,15*8,5)>10);
+  for(let y=251;y<=261;y++) for(let x=251;x<=261;x++){
+    const samples=Array.from({length:8},(_,k)=>state.masks!.get(x,y,k));
+    assert.equal(samples.reduce((a,b)=>a+b),15);
+    assert.ok(samples.slice(0,4).every(n=>n>0));
+  }
+  for(const [x,y,i] of [[6,6,0],[56,6,1],[6,56,2],[56,56,3]])
+    assert.equal(state.masks!.get(x*8,y*8,i),15);
 });

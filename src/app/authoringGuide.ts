@@ -190,8 +190,10 @@ const taskHelp = {
   },
   galaxy: {
     first: "recovery.status",
-    setup: "If recovery.status is unavailable, follow README.md#build-your-first-mission-on-windows.",
-    build: "Load example as JSON arguments for recovery.build and pass expectedRevision from recovery.status. Paths are relative to the workspace root.",
+    setup:
+      "If recovery.status is unavailable, follow README.md#build-your-first-mission-on-windows.",
+    build:
+      "Load example as JSON arguments for recovery.build and pass expectedRevision from recovery.status. Paths are relative to the workspace root.",
     check:
       "Read strictExact, typedComplete and folders.issues in the build receipt. If a candidate exists, open that path in the Editor and choose Module > Triggers. Keep review status until the requested native checks are complete.",
     example: "examples/authoring/factory-raid.json",

@@ -24,4 +24,6 @@ jobs:
       - run: npm run architecture:check
       - name: Self-contained dispatch, lifecycle and batch contracts
         run: node --test dist/tests/refactoringBoundaries.test.js dist/tests/mcpBatch.test.js
+      - name: Campaign planning, coverage and review regressions
+        run: node --test dist/tests/campaignSearch.test.js dist/tests/worldArchitecture.test.js dist/tests/localCoverage.test.js scripts/world-*.test.mjs
       # Original Editor/game acceptance needs an authorized native host.

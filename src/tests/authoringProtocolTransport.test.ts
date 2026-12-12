@@ -8,20 +8,20 @@ import {gunzipSync} from 'node:zlib';
 
 test('workflow MCP discovers and executes organization/catalog through compact author commands',{timeout:30000},async t=>{
  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sc2-author-protocol-'));
- let closeServer: (() => Promise<void>) | undefined;
- t.after(async () => {
-   // The server flushes telemetry into the fixture when its stdio input closes.
-   await closeServer?.();
-   await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
- });
  await fs.cp('src/tests/fixtures/browse-placement-map', root, { recursive: true });
  const child=spawn(process.execPath,['dist/index.js'],{env:{...process.env,SC2_UI_ROOT:root,SC2_MCP_PROFILE:'workflow',SC2_ASSET_ROOTS:'',SC2_BROWSE_INSTALLED_ROOTS:''},stdio:['pipe','pipe','pipe']});
  const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
- closeServer = async () => {
+ t.after(async () => {
+   // Wait for the server to flush telemetry before removing the fixture.
    child.stdin.end();
    const timer = setTimeout(() => child.kill(), 3000);
-   try { await closed; } finally { clearTimeout(timer); }
- };
+   try {
+     await closed;
+   } finally {
+     clearTimeout(timer);
+     await fs.rm(root, { recursive: true, force: true, maxRetries: 3 });
+   }
+ });
  let id=0,buffer='',stderr='';
  const pending=new Map<number,{resolve:(r:any)=>void;reject:(e:Error)=>void}>();child.stderr.on('data',d=>stderr+=d);
  child.on('exit',()=>{for(const p of pending.values())p.reject(new Error(stderr));pending.clear();});

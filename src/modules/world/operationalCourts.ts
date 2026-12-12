@@ -40,7 +40,41 @@ export type CourtFloor = {
   points: Point2[];
   spacing: number;
   minimumCells: number;
+  access?: Point2[];
+  stepAllowed?: (a:Point2,b:Point2)=>boolean;
 };
+
+// Only count contiguous space shared by all authored entrance endpoints.
+// Sparse half-tile indices also support clipped and concave court footprints.
+export function connectedCourtFloor(points:Point2[],spacing:number,access:Point2[],
+  stepAllowed?:(a:Point2,b:Point2)=>boolean) {
+  const keys=new Map<number,Point2>();
+  const stride=65536;
+  for(const p of points)keys.set(Math.round(p.y/spacing-.5)*stride+Math.round(p.x/spacing-.5),p);
+  let largest=0,usable=0,components=0;
+  for(const [seed,start] of keys){
+    components++;
+    let count=0;
+    const queue:[number,Point2][]=[[seed,start]];
+    keys.delete(seed);
+    const reached=new Set<number>();
+    while(queue.length){
+      const [index,at]=queue.pop()!;
+      count++;
+      for(const [j,end] of access.entries())
+        if(!reached.has(j)&&Math.hypot(end.x-at.x,end.y-at.y)<=1)reached.add(j);
+      for(const n of [index-1,index+1,index-stride,index+stride]){
+        const next=keys.get(n);
+        if(!next||(stepAllowed&&!stepAllowed(at,next)))continue;
+        keys.delete(n);
+        queue.push([n,next]);
+      }
+    }
+    largest=Math.max(largest,count);
+    if(reached.size===access.length)usable=Math.max(usable,count);
+  }
+  return {components,largest,usable,isolated:points.length-usable};
+}
 
 type DecorFootprint = Point2 & { radius: number };
 export type FitCourtDecor = (footprints: readonly DecorFootprint[]) => boolean;
@@ -57,6 +91,7 @@ export function protectCourtFloors(floors: CourtFloor[]): FitCourtDecor {
       const points = floor.points.filter(point => nearby.every(prop =>
         Math.hypot(prop.x - point.x, prop.y - point.y) >= prop.reach));
       if (points.length < floor.minimumCells) return false;
+      if(floor.access && connectedCourtFloor(points,floor.spacing,floor.access,floor.stepAllowed).usable<floor.minimumCells)return false;
       changes.push({ floor, points });
     }
     for (const { floor, points } of changes) floor.points = points;

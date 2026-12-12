@@ -369,3 +369,18 @@ test('CASC campaign mount ignores embedded map catalogs and retains earlier kind
 });
 
 test("Internal preview read streams large CASC binaries and keeps default budget unchanged",async t=>{const {casc,backend}=await fixture(t);const large="mods/core.sc2mod/base.sc2assets/large.m3",bytes=Buffer.alloc(17*1024*1024,23);backend.files.set(large,bytes);await assert.rejects(casc.read(large),/FULL_FILE_BYTE_BUDGET/);assert.equal(backend.reads,0);const result=await casc.readLimited(large,32*1024*1024);assert.deepEqual(result.bytes,bytes);assert.equal(backend.reads,5);await assert.rejects(casc.read(large),/FULL_FILE_BYTE_BUDGET/);assert.equal((await casc.readLimited(large,32*1024*1024)).cacheHit,true);});
+
+test("mission catalog batches retain dependency order and recheck all mounted files between calls", async t => {
+  const f = await fixture(t), second = "mods/void.sc2mod", core = "mods/core.sc2mod";
+  f.backend.files.set(second + "/base.sc2data/gamedata/unitdata.xml", Buffer.from('<Catalog/>'));
+  const load = (names: string[]) => f.casc.ensurePackages(names, ["catalogs"], []);
+  assert.deepEqual(await load([]), []);
+  const initial = await load([core, second]);
+  assert.deepEqual(initial.map(m => m.cacheHit), [false, false]);
+  const warm = await load([second, core.toUpperCase(), second]);
+  assert.deepEqual(warm.map(m => m.root), [initial[1].root, initial[0].root, initial[1].root]);
+  assert.ok(warm.every(m => m.cacheHit));
+  assert.deepEqual(await f.casc.restoreMounts(), initial.map(m => m.root));
+  await fs.writeFile(path.join(initial[0].root, "Base.SC2Data/GameData/unitdata.xml"), "<Catalog/>");
+  await assert.rejects(load([second]), /VIEW_CORRUPTED/);
+});

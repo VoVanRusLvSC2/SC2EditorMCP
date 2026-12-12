@@ -123,6 +123,7 @@ export function planCampaignLandscape(
     rotation?: number;
     strokes: CliffStroke[];
     peak?: CliffStroke[];
+    fit?: {tested: number; compactFallback: boolean; contourConflicts: number};
   }[] = [];
   for (const [index, zone] of zones.entries()) {
     const form = layout.zones[index].landform;
@@ -151,17 +152,27 @@ export function planCampaignLandscape(
     const compact = Math.min(spec.width, spec.height) <= 80 || shortMarSara || railDistrict ||
       ((!!form || !!layout.defense) && Math.max(spec.width, spec.height) <= 120);
     const count = shape === "volcanic" && blocks.length >= (regionalRock ? 56 : 80) ? 2 : 1;
-    for (let slot = 0; slot < count; slot++)
-      for (let attempt = 0; attempt < (form ? 210 : 90); attempt++) {
+    const fit = !!form && spec.architecture?.sites[zone.id]?.composition?.fitRelief;
+    const locked = fit ? structures.contours.filter(c => c.cliffLevel !== undefined || c.grade) : [];
+    const standard = form ? 210 : 90;
+    // Keep the normal search first. Then enumerate all even centres in the
+    // owned 8x8 blocks, small enough for a narrow pocket beside a route.
+    const extra = fit ? blocks.length * 16 : 0;
+    for (let slot = 0; slot < count; slot++) {
+      let contourConflicts = 0;
+      for (let attempt = 0; attempt < standard + extra; attempt++) {
         const n = 6 * (90 * slot + attempt);
-        const block = blocks[Math.min(blocks.length - 1, Math.floor(random(n) * blocks.length))];
+        const fallback = attempt >= standard;
+        const cell = fallback ? (attempt - standard + (seed >>> 0)) % extra : 0;
+        const block = blocks[fallback ? Math.floor(cell / 16) : Math.min(blocks.length - 1, Math.floor(random(n) * blocks.length))];
         const offset = (key: number) => form || regionalRock ? 2 * (Math.floor(random(key) * 3) - 1) : 0;
         const focus = regionalRock && form && attempt < 16 ? layout.zones[index].center : undefined;
         const x = focus ? 2 * Math.round(focus.x / 2) + 2 * (attempt % 4 - 1)
-          : (block % columns) * 8 + 4 + offset(n + 3);
+          : (block % columns) * 8 + (fallback ? 2 * (cell % 4) : 4 + offset(n + 3));
         const y = focus ? 2 * Math.round(focus.y / 2) + 2 * (Math.floor(attempt / 4) - 1)
-          : Math.floor(block / columns) * 8 + 4 + offset(n + 4);
+          : Math.floor(block / columns) * 8 + (fallback ? 2 * (Math.floor(cell / 4) % 4) : 4 + offset(n + 4));
         const size = (radius: number) => {
+          if (fallback) return 4;
           const fitted = compact ? Math.max(4, 2 * Math.floor(radius / 3)) : radius;
           if ((regionalRock || railDistrict) && attempt >= 28) {
             // Narrow strips between lava, roads and decks can still hold meaningful rock formations.
@@ -176,6 +187,8 @@ export function planCampaignLandscape(
             ? 6 + 2 * Math.floor(3 * random(n + 2))
             : 8 + 2 * Math.floor(4 * random(n + 2)),
         );
+        if (fit && (x < rx + 6 || y < ry + 6 || x > spec.width - rx - 6 || y > spec.height - ry - 6 ||
+          layout.zones.some(z => Math.hypot(x-z.center.x,y-z.center.y) < (compact ? 8 : 11)))) continue;
         const strokes: CliffStroke[] = [];
         const phase = random(n + 5) * Math.PI * 2;
         const weathered = layout.zones[index].tileSet === "MarSara" && layout.zones[index].biome === "natural";
@@ -254,6 +267,12 @@ export function planCampaignLandscape(
           )
         )
           continue;
+        // Native contour cliffs are applied after sculpting and can flatten
+        // an entire proposal. Reserve the authored footprint and its fringe.
+        if (locked.length && points.some(p => locked.some(c => areaDistance(c.area, p) >= -2))) {
+          contourConflicts++;
+          continue;
+        }
         let peak = form === "massif" ? bands(Math.max(2, rx - 4), Math.max(2, ry - 4)) : undefined;
         if ((weathered || regionalRock) && peak) peak = peak.flatMap(row => {
           const shoulder = strokes.find(s => s.minY <= row.minY && s.maxY >= row.maxY);
@@ -263,6 +282,7 @@ export function planCampaignLandscape(
         });
         features.push({
           zone: zone.id,
+          ...(fit && { fit: { tested: attempt + 1, compactFallback: fallback, contourConflicts } }),
           x,
           y,
           rx,
@@ -276,6 +296,7 @@ export function planCampaignLandscape(
         });
         break;
       }
+    }
     if (form && before === features.length)
       throw Error("WORLD_LANDFORM_CLEARANCE: " + zone.id + "/" + form);
   }

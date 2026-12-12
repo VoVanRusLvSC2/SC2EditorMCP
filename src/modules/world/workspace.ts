@@ -1,3 +1,14 @@
+import {verifyHoldMission} from "./holdMission.js";
+import {holdFloor} from "./holdBoundary.js";
+import {CourtMarkingConflict,dropCourtTrial} from "./courtMarkings.js";
+import {ReplanAccents,type RetryAccent} from "./accentTrials.js";
+import { readFrontage } from "./sceneFrontage.js";
+import { readWorkplaces } from "./workplaceAccess.js";
+import {sceneVisibility,sightAssets,warmSightAssets} from "./sceneVisibility.js";
+import {inspectRepairScope} from "./repairScope.js";
+import {inspectArea} from "./inspectArea.js";
+import {materialSeams} from "./materialSeams.js";
+import {placeCampaignMarkers,verifyCampaignMarkers} from "./campaignMarkers.js";
 import { renderReferenceScheme, type ReferenceSchemeInput } from "./referenceScheme.js";
 import { parseTacticalSurvey, renderTacticalScheme, renderTacticalSurvey, type ArchitectureBrief, type TacticalSchemeInput, type TacticalStyle } from "./tacticalScheme.js";
 import { readCampaignSurvey, studyCampaign } from "./campaignProfile.js";
@@ -52,6 +63,9 @@ import { fitJungleSites, jungleSiteUnits } from "./jungleSites.js";
 import { templeWallBlocks } from "./jungleTempleComplex.js";
 import { selectDecorCoverage, type DecorCoverage } from "./decorCoverage.js";
 import { loadRoomRecipes } from "./roomDressing.js";
+import {documentInfo} from "../document/codecs/metadata.js";
+import {spillRepair} from "./sceneSpill.js";
+import {fitSceneMarkers,type MarkerSize} from "./frameMarker.js";
 import { DecorPalette } from "../placement/decorPalette.js";
 import { TerrainWorkspace } from "../terrain/workspace.js";
 import {
@@ -67,12 +81,21 @@ import { loadMissionPlugin } from "./plugin.js";
 import { compareWorldArchives } from "./archiveReplay.js";
 import { mergeWorldComponents } from "./rebuild.js";
 import { defineMissionPack, type MissionPack } from "../../mission-sdk.js";
-import { planDefenseLayout, type defenseBrief } from "./defenseLayout.js";
+import { addonPad, assertSavedAddon, planDefenseLayout, type defenseBrief } from "./defenseLayout.js";
 import type * as z from "zod/v4";
 import { MapInfoDocument } from "../map/mapInfo.js";
 import { portDistrictLights, regionalDepthFog, regionalLighting } from "./regionalLighting.js";
 import { placePortGarrisons } from "./portGarrisons.js";
 import { portMiningLanes } from "./portOutposts.js";
+import { inspectGameComposition,exhaustedSurface,exhaustedAccents,lightRepair,compositionRepair,reduceAccents,accentOptions,verticalPalette,verticalTrials } from "./gameComposition.js";
+import {sceneAudit,savedRoster} from "./sceneAudit.js";
+import { requiredViews } from "./sceneReview.js";
+import {seedFor} from "./plan.js";
+import {editableRelief} from "./editableRelief.js";
+import {layoutProfile,compareLayouts} from "./layoutSimilarity.js";
+import { studySources } from "./campaignStudies.js";
+import { campaignCandidates, planningDeadline } from "./campaignSearch.js";
+import { CoverageCache,textureCoverage,coveragePlacements } from "./worldCoverage.js";
 import { assertMissionCirculation, assertOperationalCourts, auditMissionArchitecture } from "./missionArchitectureAudit.js";
 import { architectureCameraReview, architectureViewFiles } from "./missionArchitectureViews.js";
 import { emptyMapBootstrap } from "../document/manifest.js";
@@ -113,13 +136,18 @@ const previousVersionFor = (spec: WorldSpec) => spec.architecture?.eastPerimeter
   spec.architecture?.firstLook?.stops.some(stop => stop.scaleTarget) ? 204 :
   spec.siteContours ? 203 : spec.architecture ? 202 : generatorVersion;
 const hasCampaignStages = (spec: WorldSpec) => !!spec.missionLead || spec.stages?.some(s => s.via || s.clearGroup || s.waves);
-const versionFor = (spec: WorldSpec) => hasCampaignStages(spec) || spec.architecture?.forces?.length ||
+const versionFor = (spec: WorldSpec) => spec.architecture && Object.values(spec.architecture.sites).some(s=>s.composition?.interfaceFrame) ? 221 :
+  spec.architecture && Object.values(spec.architecture.sites).some(s=>s.composition?.rockFringe) ? 220 :
+  spec.architecture && Object.values(spec.architecture.sites).some(s=>s.composition?.surroundingsBasis) ? 219 :
+  spec.zones.some(z=>z.holdApron) ? 218 : spec.architecture && Object.values(spec.architecture.sites).some(s=>s.composition?.fitRelief) ? 217 :
+  spec.architecture?.courts?.some(c=>c.workplaces?.length) ? 216 : spec.architecture && Object.values(spec.architecture.sites).some(s=>s.composition?.frontage) ? 215 :
+  spec.architecture?.placedMarkers ? 214 : spec.architecture?.referenceMode ? 213 : hasCampaignStages(spec) || spec.architecture?.forces?.length ||
   spec.architecture?.forceGroups?.length || spec.architecture?.playerColors?.length ? 212 : previousVersionFor(spec);
 const legacyRoster = (spec: WorldSpec, version: number) => !hasCampaignStages(spec) &&
   version !== versionFor(spec) && version === previousVersionFor(spec);
 const geometryKeys = ["t3HeightMap", "t3SyncCliffLevel", "t3CellFlags"];
 type CompiledWorldSurface = ReturnType<typeof compileWorldSurface>;
-type CaptureSurface = (surface: CompiledWorldSurface) => void;
+type CaptureSurface = (surface: CompiledWorldSurface, inputs: Parameters<typeof compileWorldSurface>) => void;
 const geometrySha = (files: ReadonlyMap<string, Buffer>) => digest(JSON.stringify(geometryKeys.map(name => [name, digest(files.get(name)!)])));
 function plannedTerrain(spec: WorldSpec, structures: Structures, files: ReadonlyMap<string, Buffer>) {
   const terrain = parseState(new Map(files));
@@ -138,6 +166,7 @@ const summarizeCoverage = (coverage: DecorCoverage) => ({
 });
 /** Builds campaign and mission plans from map surveys and exposes their build and verification steps. */
 export class WorldWorkspace {
+  private readonly coverageCache = new CoverageCache();
   constructor(
     private workspace: Workspace,
     private providers: () => MissionBuildProviders,
@@ -166,6 +195,9 @@ export class WorldWorkspace {
   triggerScheme(request: z.output<typeof triggerSchemeInput>) {
     return renderTriggerScheme(this.workspace, request);
   }
+  studySources(entries:Parameters<typeof studySources>[1]) {
+    return studySources(this.workspace,entries);
+  }
   async studyCampaign(reference: string, candidate?: string, targetSize?: [number, number]) {
     const [baseline, proposed] = await Promise.all([readCampaignSurvey(this.workspace, reference),
       candidate ? readCampaignSurvey(this.workspace, candidate) : undefined]);
@@ -182,7 +214,141 @@ export class WorldWorkspace {
     const reference = referenceSurvey ? await readCampaignSurvey(this.workspace, referenceSurvey) : undefined;
     const started = performance.now();
     let surface: CompiledWorldSurface | undefined;
-    const specification = compileCampaignDesign(design, seed);
+    const deadline=planningDeadline(design.compositionSearch?.budgetMs);
+    const search=design.compositionSearch ? await campaignCandidates(design,seed,reference,deadline) : undefined;
+    const alternatives=search?.variants.map(({spec,...details})=>details);
+    const candidates=search?.variants??[{spec:compileCampaignDesign(design,seed),index:0}];
+    const options=design.compositionSearch;
+    const editable=new Set(Object.entries(options?.sites??{}).filter(([,s])=>s.vary.includes("landmark")).map(([id])=>id));
+    // All candidates in one search share the same declared packages and site actors.
+    const flexible=new Set([...editable].filter(id=>options?.sites[id].vary.includes("landmarkSide")));
+    const markerSizes=new Map<string,MarkerSize>();
+    const markerTrials:{index:number;decisions:ReturnType<typeof fitSceneMarkers>}[]=[];
+    const requested=options?.concepts??1;
+    const useDiversity=!!(options?.concepts||options?.previousPlanIds?.length);
+    const threshold=options?.minimumDifference??.15;
+    const measureRelief=useDiversity&&design.sites.some(s=>s.biome==="natural"&&options?.sites[s.id]?.vary.includes("landform"));
+    const history:{planId:string;profile:ReturnType<typeof layoutProfile>}[]=[];
+    for(const planId of new Set(options?.previousPlanIds??[])){
+      deadline.check("history");
+      const saved=measureRelief?await this.loadSurfaceInputs(planId):undefined;
+      const previous=saved?.spec??await this.planSpec(planId);
+      if(!previous.architecture?.referenceMode)throw Error("WORLD_SIMILARITY_REQUIRES_CAMPAIGN "+planId);
+      const profile=layoutProfile(previous,design);
+      if(saved){
+        const {spec,layout,sets,campaign,structures,zonePalettes}=saved;
+        profile.relief=editableRelief(profile.editableSites,[spec,layout,sets,campaign,structures,zonePalettes]);
+        deadline.check("history relief");
+      }
+      history.push({planId,profile});
+    }
+    const decorationVariants:{index:number;planId:string;artifact:string}[]=[];
+    const concepts:{index:number;planId:string;artifact:string;summary:ReturnType<typeof layoutProfile>["summary"];nearest?:ReturnType<typeof compareLayouts>&{planId:string}}[]=[];
+    const select=async()=>{
+      let primary;
+      const measured=new Map<number,{result:Awaited<ReturnType<WorldWorkspace["plan"]>>;surface?:CompiledWorldSurface}>();
+      const ranked=candidates.map(c=>({...c,profile:useDiversity?layoutProfile(c.spec,design):undefined,
+        nearest:undefined as (typeof concepts)[number]["nearest"],
+        cost:search?.variants.find(v=>v.index===c.index)?.cost??0}));
+      const compareTo=(h:(typeof history)[number],list=ranked)=>{
+        for(const candidate of list){
+          const profile=candidate.profile;
+          if(!profile || !Object.values(profile.permission).some(Boolean))continue;
+          const distance=compareLayouts(profile,h.profile);
+          if(!candidate.nearest||distance.difference<candidate.nearest.difference)
+            candidate.nearest={planId:h.planId,...distance};
+        }
+      };
+      for(const previous of history) compareTo(previous);
+      while(ranked.length){
+        deadline.check("ranking");
+        const minCost=Math.min(...ranked.map(v=>v.cost));
+        // Preserve the best fit. Within a narrow tolerance choose reproducibly
+        // among different families, favouring distance from every accepted plan.
+        if(useDiversity)ranked.sort((a,b)=>Number(a.cost>minCost+.15)-Number(b.cost>minCost+.15)||
+          // An unmeasured relief can still reach distance 1. Its label only orders probes.
+          (measureRelief ? (b.profile?.relief?b.nearest?.difference??1:1)-(a.profile?.relief?a.nearest?.difference??1:1)
+            || Number(!!b.profile?.relief)-Number(!!a.profile?.relief) : 0)||
+          (b.nearest?.difference??1)-(a.nearest?.difference??1)||
+          (seedFor(seed,"concept/"+a.index)>>>0)-(seedFor(seed,"concept/"+b.index)>>>0)||a.index-b.index);
+        const candidate=ranked.shift()!;
+        const {spec,index,profile,nearest}=candidate;
+        const cached=measured.get(index);
+        measured.delete(index);
+        const decorationOnly=profile && concepts.length>0 && !Object.values(profile.permission).some(Boolean);
+        if(decorationOnly && decorationVariants.length+1>=requested)break;
+        if(nearest&&(!measureRelief||cached)&&nearest.difference<threshold){
+          search!.rejected.push({index,reason:"similar to "+nearest.planId+" "+JSON.stringify(nearest)});
+          continue;
+        }
+        try {
+          if(!cached&&editable.size&&spec.zones.some(z=>z.landmark&&editable.has(z.id))){
+            const resolved=resolveWorldSpec(spec);
+            const decisions=await this.frameCampaignMarkers(resolved,editable,markerSizes,flexible);
+            markerTrials.push({index,decisions});
+            for(const trial of decisions){
+              const composition=spec.architecture!.sites[trial.site].composition;
+              if(composition)composition.landmarkFrame="east28";
+              if(composition && flexible.has(trial.site))composition.interfaceFrame="standard16x9";
+              if(!trial.changed)continue;
+              const zone=spec.zones.find(z=>z.id===trial.site)!;
+              zone.landmark!.offset=trial.selected;
+              spec.architecture!.sites[trial.site].view!.target=resolved.architecture!.sites[trial.site].view!.target;
+            }
+            deadline.check("landmarks");
+          }
+          let captured=cached?.surface;
+          let inputs:Parameters<typeof compileWorldSurface>|undefined;
+          const render:boolean=!primary&&(views || !!reference);
+          const result:Awaited<ReturnType<WorldWorkspace["plan"]>> = cached?.result ?? await this.plan(spec, undefined, undefined,
+            render||measureRelief ? (compiled,args) => { captured=compiled;inputs=args; } : undefined);
+          deadline.check("preflight");
+          if(measureRelief && profile && !cached){
+            if(!inputs||!captured)throw Error("WORLD_TERRAIN_RELIEF_PREFLIGHT");
+            profile.relief=editableRelief(profile.editableSites,inputs,captured);
+            profile.summary.reliefCells=profile.relief.counts;
+            const change=inputs[3]?.features.find(f=>f.fit && profile.editableSites.has(f.zone));
+            if(change&&!Object.values(profile.relief.counts).some(Boolean))
+              throw Error("WORLD_LANDFORM_NO_VISIBLE_RELIEF: "+change.zone+"/"+change.form);
+            deadline.check("relief");
+            // Discard provisional scores and re-rank against all accepted plans.
+            // Retain only the surface needed for a possible primary preview.
+            if(history.length){
+              candidate.nearest=undefined;
+              for(const previous of history) compareTo(previous,[candidate]);
+              measured.set(index,{result,surface:render?captured:undefined});
+              ranked.push(candidate);
+              continue;
+            }
+          }
+          if(render)surface=captured;
+          if(decorationOnly){
+            if(!concepts.some(c=>c.planId===result.planId)&&!decorationVariants.some(c=>c.planId===result.planId))
+              decorationVariants.push({index,planId:result.planId,artifact:this.key(path.join(this.root(),result.planId,"plan.json"))});
+            continue;
+          }
+          primary??={specification:spec,result,index};
+          if(profile){
+            if(concepts.length+1<requested){
+              const accepted={planId:result.planId,profile};
+              history.push(accepted);
+              compareTo(accepted);
+            }
+            concepts.push({index,planId:result.planId,artifact:this.key(path.join(this.root(),result.planId,"plan.json")),summary:profile.summary,nearest});
+          }
+          if(!profile||concepts.length>=requested)return primary;
+        } catch(error) {
+          if(!search || !(error instanceof Error) ||
+            !/^WORLD_(ARCHITECTURE|COURT|SITE|ZONE|ROUTE|CONTOUR|FORCE|LANDFORM|CAMPAIGN|TERRAIN|ROAD|LAYOUT|DECOR|STAGE)/.test(error.message))throw error;
+          search.rejected.push({index,reason:error.message.slice(0,600)});
+          if(!primary)surface=undefined;
+        }
+      }
+      deadline.check("selection");
+      if(primary)return primary;
+      throw Error("WORLD_COMPOSITION_SEARCH_FAILED: "+JSON.stringify(search?.rejected));
+    };
+    const {specification,result,index}=await select();
     const stations = (edge: Parameters<typeof edgeStations>[0]) => edgeStations(edge).map(([{actor, x, y}]) =>
       ({ actor, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }));
     const cliffDressing = (specification.siteContours ?? []).flatMap(contour => contour.dressing
@@ -191,8 +357,7 @@ export class WorldWorkspace {
       (campaignPoolShape(campaignPool.parse(pool), seed).shore ?? []).map(shore => ({
         pool: i, id: shore.id, purpose: shore.purpose, stations: stations(shore),
       })));
-    const result = await this.plan(specification, undefined, undefined,
-      views || reference ? compiled => { surface = compiled; } : undefined);
+
     const plannedMs = Math.round(performance.now()-started);
     const artifact = this.key(path.join(this.root(), result.planId, "plan.json"));
     const prepared = views || reference ? await this.prepareSkeleton(result.planId, "architecture", undefined, surface) : undefined;
@@ -200,6 +365,12 @@ export class WorldWorkspace {
     const renderMs = sketch ? Math.round(performance.now()-started)-plannedMs : undefined;
     const benchmark = reference && prepared ? studyCampaign(reference, parseTacticalSurvey(prepared.source)) : undefined;
     return { planId:result.planId, name:design.name, seed, stages:design.beats.length,
+      ...(search && {composition:{selected:index,...(markerTrials.length&&{markerTrials}),...(useDiversity&&{concepts,decorationVariants,requested,threshold,scope:"preflight plans, normalized editable features, eight orientations",
+          ...(measureRelief&&{reliefScope:"Compiled editable feature delta against identical terrain without those features. Cell mean +/-1 or changed cliff. Pooled Jaccard at the layout orientation."})}),referenceSurvey:search.referenceSurvey,
+        structuralFamilies:useDiversity?concepts.length:new Set(alternatives?.map(a=>a.fingerprint.structure)).size,
+        ...(useDiversity&&{candidateFamilies:new Set(alternatives?.map(a=>a.fingerprint.structure)).size,
+          ...(concepts.length<requested&&{shortfall:requested-concepts.length,reason:decorationVariants.length?"Fixed layout. Alternatives vary only in dressing or stations.":"No more eligible candidates within the search budget. See rejected candidates."})}),
+        alternatives,rejected:search.rejected,policy:"wol_main"}}),
       phase:"planned", artifact, plannedMs, ...(benchmark && {benchmark}),
       ...(cliffDressing.length ? {cliffDressing} : {}),
       ...(shoreDressing.length ? {shoreDressing} : {}),
@@ -271,7 +442,7 @@ export class WorldWorkspace {
     return { ...rendered, ...prepared.metadata,
       ...(prepared.metadata.missionArchitecture && {conceptPng: rendered.conceptPreview}) };
   }
-  private async prepareSkeleton(planId: string, style?: TacticalStyle, brief?: ArchitectureBrief, compiled?: CompiledWorldSurface) {
+  private async loadSurfaceInputs(planId:string) {
     if (!/^[a-f0-9]{64}$/.test(planId)) throw Error("WORLD_INVALID_PLAN_ID");
     const payload = await fs.readFile(path.join(this.root(), planId, "plan.json"), "utf8");
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
@@ -283,6 +454,10 @@ export class WorldWorkspace {
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
     if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId) throw Error("WORLD_PLAN_INPUTS_CHANGED");
+    return {spec,layout,sets,campaign,structures,zonePalettes};
+  }
+  private async prepareSkeleton(planId: string, style?: TacticalStyle, brief?: ArchitectureBrief, compiled?: CompiledWorldSurface) {
+    const {spec,layout,sets,campaign,structures,zonePalettes}=await this.loadSurfaceInputs(planId);
     const { files, defense, ridges, regionalMassif, regionalRanges, regionalUplands, regionalOutcrops, valleyWall, regionalHills, hillTerraces, naturalEscarpments, regionalDryFloors, volcanicLowlands, volcanicRims, objectivePad, redstoneTalus, redstoneWaysides, redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards, redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, reliefSelection, jungleSites, portUnits } =
       compiled ?? compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
     const terrainState = plannedTerrain(spec, structures, files);
@@ -569,7 +744,7 @@ export class WorldWorkspace {
     if (spec.decorBudget && spec.decorReference)
       throw Error("WORLD_DECOR_BUDGET_REFERENCE_CONFLICT");
     const reference = spec.decorReference ?? (campaign && !spec.decorBudget ? "auto" : undefined);
-    const coverage = reference ? await selectDecorCoverage(layout, reference) : undefined;
+    const coverage = reference ? await selectDecorCoverage(layout, reference, spec.architecture?.referenceMode) : undefined;
     if (coverage && campaign)
       coverage.minimum = Math.max(coverage.minimum, campaign.decorBudget.min);
     return {
@@ -662,6 +837,38 @@ export class WorldWorkspace {
     fitJungleSites(spec, layout, structures);
     return this.savePlan(spec, layout, structures,resolution, undefined, undefined, captureSurface);
   }
+  private async frameCampaignMarkers(spec:WorldSpec,editable:Set<string>,sizes:Map<string,MarkerSize>,flexible:Set<string>){
+    const providers=this.providers();
+    const resolution=await providers.document.dependencies.resolve(spec.dependencies,true);
+    const layout=planWorld(spec), structures=structureLayout(spec,layout);
+    const {sets,campaign,zonePalettes}=await this.resources(spec,layout,structures,resolution);
+    const surface=compileWorldSurface(spec,layout,sets,campaign,structures,zonePalettes);
+    const terrain=plannedTerrain(spec,structures,surface.files);
+    const forces=placeArchitectureForces(spec,layout,structures,terrain);
+    if(spec.zones.every(z=>!z.landmark||sizes.has(z.id)))
+      return fitSceneMarkers(spec,layout,structures,terrain,forces,sizes,editable,flexible);
+    await fs.mkdir(this.root(),{recursive:true});
+    const tmp=await fs.mkdtemp(path.join(this.root(),"marker-"));
+    try{
+      const declared=resolution.direct.map(e=>e.specification);
+      await fs.writeFile(path.join(tmp,"DocumentInfo"),documentInfo(declared,false));
+      const copy=new Workspace(tmp);
+      const native=new Set([...implicitSc2CatalogFiles,...await providers.catalogFiles(),"actordata.xml","modeldata.xml"]);
+      const browse=await prepareMissionCatalog(copy,providers.casc,{resolvedDependencies:resolution},native);
+      const palette=new DecorPalette(browse,new ModelMeasurements(copy,providers.casc),undefined,true);
+      await browse.withSnapshot(async()=>{
+        for(const z of spec.zones){
+          const m=z.landmark;
+          if(!m)continue;
+          const asset=await palette.resolve({id:m.actor,variation:m.variation??0,preview:false});
+          const {min,max}=asset.measured.measurement.bounds;
+          sizes.set(z.id,{radius:Math.hypot(Math.max(Math.abs(min[0]),Math.abs(max[0])),
+            Math.max(Math.abs(min[1]),Math.abs(max[1]))),roof:max[2]});
+        }
+      });
+      return fitSceneMarkers(spec,layout,structures,terrain,forces,sizes,editable,flexible);
+    }finally{await fs.rm(tmp,{recursive:true,force:true});}
+  }
   private async planTempleAssault(spec: WorldSpec, resolved?: DependencyResolution) {
     const resolution = resolved ?? await this.providers().document.dependencies.resolve(spec.dependencies, true);
     const failures: { seed: number; issue: string }[] = [];
@@ -698,7 +905,7 @@ export class WorldWorkspace {
       const surface = compileWorldSurface(spec, layout, sets, campaign, structures, zonePalettes);
       // The audit adds a pathing mask. Keep the reusable render inputs pristine.
       const terrain = plannedTerrain(spec, structures, surface.files);
-      captureSurface?.(surface);
+      captureSurface?.(surface,[spec,layout,sets,campaign,structures,zonePalettes]);
       const authored = placeArchitectureForces(spec, layout, structures, terrain);
       const baseScale = hasBaseTargets ? auditBaseScale(spec, layout, structures, authored) : undefined;
       if (!courts.length && !stagePlan) return { baseScale, operationalCourts:undefined, campaignPreflight:undefined };
@@ -815,10 +1022,17 @@ export class WorldWorkspace {
     return planWorld(resolveWorldSpec(JSON.parse(payload).spec));
   }
   async build(planId: string, minimapMode: "terrain" | "native" = "terrain", signal?: AbortSignal,
-    scope: "full" | "landscape" | "layout" = "full") {
+    scope: "full" | "landscape" | "layout" = "full",retryAccent?:RetryAccent) {
     const landscapeOnly = scope === "landscape";
     const draftLayout = scope === "layout";
     const elapsedMs: Record<string, number> = {};
+    const revalidationMs:Record<string,number>={};
+    let priorCheck=0;
+    const sampled=(key:string)=>{
+      const now=performance.now();
+      revalidationMs[key]=Math.round(now-priorCheck);
+      priorCheck=now;
+    };
     let started = performance.now();
     const finishStage = (stage: string) => {
       const now = performance.now();
@@ -904,6 +1118,7 @@ export class WorldWorkspace {
       const railSegments = layout.railways?.flatMap(route => route.segments) ?? [];
       const workYards = plannedWorkYards(layout);
       const freightBlocks = layout.freightArchitecture?.blocks ?? [];
+      const addonChecks: {site:string; pad:ReturnType<typeof addonPad>; parent:number; radii:Map<number,number>}[]=[];
       const defenseReserved: { x: number; y: number; radius: number; passage?: true }[] =
         (layout.railways ?? []).flatMap(route => route.knots.map(({ x, y }) =>
           ({ x, y, radius: railClearWidth, passage: true })));
@@ -1192,8 +1407,12 @@ export class WorldWorkspace {
           { ...gate.top, radius: 3, passage: true },
         );
         const guards: { objectId: number; catalogId: string; position: Point2 }[] = [];
-        for (const s of b.support) {
+        const radii = new Map<number,number>();
+        let parent=0;
+        for (const [index,s] of b.support.entries()) {
           const objectId = addGroundUnit(s.id, s.neutral ? 0 : owner, s.position);
+          if (s.id==="Barracks") parent=objectId;
+          if (b.supportRadii) radii.set(objectId,b.supportRadii[index]);
           if (captureSites.has(b.id) && (s.id === "SpineCrawler" || s.id === "SporeCrawler"))
             guards.push({ objectId, catalogId: s.id, position: s.position });
           defenseReserved.push({...s.position,radius:2.5});
@@ -1201,6 +1420,10 @@ export class WorldWorkspace {
             defenseReserved.push({ x: (s.position.x + b.center.x) / 2, y: (s.position.y + b.center.y) / 2,
               radius: 1.5, passage: true });
           }
+        }
+        if (b.addon) {
+          defenseReserved.push({...b.addon,passage:true});
+          addonChecks.push({site:b.id,pad:b.addon,parent,radii});
         }
         for (const unit of b.garrison ?? []) {
           const objectId = addGroundUnit(unit.id, owner, unit.position);
@@ -1297,7 +1520,7 @@ export class WorldWorkspace {
         return addGroundUnit(catalogId, 0, position);
       });
       const outposts: { zone: string; position: { x: number; y: number } }[] = [];
-      const { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava, architecturePreflight } = await browse.withSnapshot(async () => {
+      const { assembled, decoration, sightModels, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava, architecturePreflight } = await browse.withSnapshot(async () => {
         const assembled = await structureObjects(
           structures,
           palette,
@@ -1546,12 +1769,15 @@ export class WorldWorkspace {
           surface.jungleWaterworks,
           surface.jungleExpedition,
           protectCourtFloors(courtFloors),
-          shoreWater,
+          shoreWater,retryAccent,
         );
-        return { assembled, decoration, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava, architecturePreflight };
+        objects.addMany(decoration.placements);
+        const sightModels=sightAssets(palette,decoration.measuredActor);
+        if(spec.architecture?.referenceMode)await warmSightAssets(objects.list(),sightModels,signal);
+        return { assembled, decoration, sightModels, gates, relays, baseScenes, baseYards, yardMarkings, routeYard, canyonLava, architecturePreflight };
       });
       const decor = decoration.placements;
-      objects.addMany(decor);
+
       const scenicTypes = new Set(decoration.scenicTypes);
       if (resources.coverage) {
         const placed = decoration.qualifyingTypes.length;
@@ -1575,6 +1801,33 @@ export class WorldWorkspace {
             (draftLayout && (authoredIds.has(object.id) || starts.includes(object.id)))) continue;
         objects.remove(object.id);
       }
+      const stages = spec.stages?.map((stage, index, stages) => {
+        let escort;
+        if (scope === "full" && stage.escortGroup) {
+          const ids = placedGroups.get(stage.escortGroup);
+          if (ids?.length !== 1) throw Error("WORLD_ESCORT_NOT_PLACED: " + stage.escortGroup);
+          const from = index ? stages[index - 1].zone : spec.starts[0];
+          escort = { id: ids[0], points: escortWaypoints([from, ...(stage.via ?? []), stage.zone], layout.routes) };
+        }
+        const ids = stage.clearGroup && scope === "full" ? placedGroups.get(stage.clearGroup) : undefined;
+        if (scope === "full" && stage.clearGroup && !ids?.length)
+          throw Error("WORLD_STAGE_GROUP_NOT_PLACED: " + stage.clearGroup);
+        const waves = scope === "full" ? stage.waves?.map(wave => ({
+          ...wave, points: escortWaypoints([wave.from, ...wave.through, stage.zone], layout.routes),
+        })) : undefined;
+        return { ...spec.missionPack!.mechanics.find(m => m.id === stage.mechanic)!, ...stage, escort, waves,
+          point: layout.zones.find(z => z.id === stage.zone)!.center, ...(ids && { clearUnitIds: ids,
+            hostileOwner:spec.architecture!.forceGroups!.find(group => group.id === stage.clearGroup)!.owner }) };
+      });
+      const sideObjectives = scope === "full" ? spec.sideObjectives?.map(objective => {
+        const squad = placedGroups.get(objective.rescueGroup);
+        if (!squad?.length) throw Error("WORLD_SIDE_SQUAD_NOT_PLACED: " + objective.rescueGroup);
+        return { ...objective, squad,
+          point: layout.zones.find(zone => zone.id === objective.zone)!.center,
+          activePhase: objective.after ? stages!.findIndex(stage => stage.id === objective.after) + 1 : 0 };
+      }) : undefined;
+      const stageMarkers=scope==="full" && stages && spec.architecture?.placedMarkers
+        ? placeCampaignMarkers(objects,stages,sideObjectives??[]) : undefined;
       await fs.writeFile(path.join(dir, "Objects"), objects.source);
       const manifest = path.join(dir, "ComponentList.SC2Components");
       let components = componentListWithObjects(await fs.readFile(manifest, "utf8"));
@@ -1626,38 +1879,13 @@ export class WorldWorkspace {
         const settingsPlan = await settings.plan({ operations });
         await settings.apply(settingsPlan.id, { dryRun: false, stage: false, backup: false });
       }
-      const stages = spec.stages?.map((stage, index, stages) => {
-        let escort;
-        if (scope === "full" && stage.escortGroup) {
-          const ids = placedGroups.get(stage.escortGroup);
-          if (ids?.length !== 1) throw Error("WORLD_ESCORT_NOT_PLACED: " + stage.escortGroup);
-          const from = index ? stages[index - 1].zone : spec.starts[0];
-          escort = { id: ids[0], points: escortWaypoints([from, ...(stage.via ?? []), stage.zone], layout.routes) };
-        }
-        const ids = stage.clearGroup && scope === "full" ? placedGroups.get(stage.clearGroup) : undefined;
-        if (scope === "full" && stage.clearGroup && !ids?.length)
-          throw Error("WORLD_STAGE_GROUP_NOT_PLACED: " + stage.clearGroup);
-        const waves = scope === "full" ? stage.waves?.map(wave => ({
-          ...wave, points: escortWaypoints([wave.from, ...wave.through, stage.zone], layout.routes),
-        })) : undefined;
-        return { ...spec.missionPack!.mechanics.find(m => m.id === stage.mechanic)!, ...stage, escort, waves,
-          point: layout.zones.find(z => z.id === stage.zone)!.center, ...(ids && { clearUnitIds: ids,
-            hostileOwner:spec.architecture!.forceGroups!.find(group => group.id === stage.clearGroup)!.owner }) };
-      });
-      const sideObjectives = scope === "full" ? spec.sideObjectives?.map(objective => {
-        const squad = placedGroups.get(objective.rescueGroup);
-        if (!squad?.length) throw Error("WORLD_SIDE_SQUAD_NOT_PLACED: " + objective.rescueGroup);
-        return { ...objective, squad,
-          point: layout.zones.find(zone => zone.id === objective.zone)!.center,
-          activePhase: objective.after ? stages!.findIndex(stage => stage.id === objective.after) + 1 : 0 };
-      }) : undefined;
       if (scope === "full" && !spec.portLandscape) {
         const triggers = new TriggerWorkspace(copy, undefined, browse.data, providers.casc);
         const gui = await triggers.planBatch([
           ...(templeAssault
             ? templeAssaultTriggers(templeAssault)
             : stages
-            ? stageTriggers(roster[0], stages, !!hasCampaignStages(spec), sideObjectives)
+            ? stageTriggers(roster[0], stages, !!hasCampaignStages(spec), sideObjectives,stageMarkers?.bindings)
             : spec.districtDrainage && regionalHeadquarters
               ? freightDispatchMission(regionalHeadquarters,interceptionAccess(layout,spec.starts[0]),surface.signalTerraces)
             : regionalHeadquarters && goal
@@ -1701,6 +1929,7 @@ export class WorldWorkspace {
       signal?.throwIfAborted();
       const packed = await providers.map.export(this.key(dir), this.key(archive), false, false);
       finishStage("packAndReopen");
+      priorCheck=started;
       if (
         JSON.stringify(await resolveInputs()) !== JSON.stringify(resources)
       )
@@ -1713,6 +1942,13 @@ export class WorldWorkspace {
           layout.freightArchitecture) : undefined;
       const workYardVerification = layout.workYards ? await verifyWorkYardArchive(archive, layout.workYards) : undefined;
       const revision = digest(await fs.readFile(archive));
+      if(addonChecks.length){
+        const xml=await fs.readFile(path.join(dir,"Objects"));
+        if(packed.verification.contentSha256.Objects!==digest(xml))throw Error("WORLD_DEFENSE_OBJECTS_CHANGED");
+        const saved = new PlacementDocument(xml.toString("utf8")).list();
+        for (const {site,pad,parent,radii} of addonChecks)
+          assertSavedAddon(site,pad,spec.zones.find(z=>z.id===site)!.barracksAddon!,parent,radii,saved);
+      }
       const needsAtlas = architecture || spec.zones.some(zone => zone.landscapeScene);
       const finished = needsAtlas && await (async () => {
         const files = new Map(state.sources);
@@ -1733,8 +1969,15 @@ export class WorldWorkspace {
         }));
         const terrain = parseState(files);
         const savedObjects = new PlacementDocument(files.get("Objects")!.toString("utf8")).list();
+        if(stageMarkers){
+          const galaxy=await fs.readFile(path.join(dir,"MapScript.galaxy"));
+          if(packed.verification.contentSha256["MapScript.galaxy"]!==digest(galaxy))throw Error("WORLD_MARKER_SCRIPT_CHANGED");
+          verifyCampaignMarkers(stageMarkers.markers,savedObjects,galaxy.toString("utf8"));
+        }
+        sampled("readArchive");
         const survey = compiledArchitectureSurvey(spec, layout, structures, terrain, savedObjects, planId, revision);
         const atlas = await renderTacticalSurvey(this.workspace, Buffer.from(JSON.stringify(survey)), true, "architecture");
+        sampled("atlas");
         return {files,terrain,survey,atlas,savedObjects,revalidateArchive};
       })();
       const architectureOutput = architecture && finished && await (async () => {
@@ -1743,10 +1986,46 @@ export class WorldWorkspace {
         const baseScale = landscapeOnly ? [] : auditBaseScale(spec, layout, structures, units);
         const movement = auditMissionArchitecture(spec, architecture, auditState,
           [...assembled.reserved, ...permanentFootprints, ...decoration.architectureFootprints], decor, lighting?.id, economy, structures.facility.terraces,
-          courts, landscapeOnly ? undefined : units);
-        assertMissionCirculation(movement);
-        const audit = { ...movement, ...(baseScale.length && { baseScale }),
+          courts, landscapeOnly ? undefined : units,undefined,readWorkplaces(spec,decoration.decorGroups,savedObjects));
+        const views = spec.architecture?.referenceMode ? requiredViews(architecture,movement,at=>auditState.heights.sample(at).height) : undefined;
+        sampled("movement");
+        const {coverage,work:coverageWork} = this.coverageCache.check(survey,revision,views?coveragePlacements(savedObjects,survey.placements):[],views);
+        sampled("coverage");
+        const compositionAudit=spec.architecture?.referenceMode ? {
+          ...sceneAudit(architecture,survey,movement,layout),
+          ...(decoration.spares.length && {spares:decoration.spares.map(light=>{
+            const matches=savedObjects.flatMap(o=>{
+              if(o.kind!=="ObjectDoodad"||o.catalogId!=="Floodlight"||Number(o.variation)!==2)return [];
+              const [x,y,z]=(o.position??"").split(",").map(Number);
+              const rotation=Number(o.rotation??0),delta=rotation-light.rotation;
+              return Math.hypot(x-light.x,y-light.y,z-light.z)<0.001 &&
+                Math.abs(Math.atan2(Math.sin(delta),Math.cos(delta)))<0.001
+                ? [{site:light.site,x,y,z,rotation}]:[];
+            });
+            if(matches.length!==1)throw Error("WORLD_ARCHIVED_LIGHT_CHANGED");
+            return matches[0];
+          })}),
+          ...(decoration.frontage.length&&{frontage: readFrontage(spec,decoration.frontage,savedObjects)}),
+          coverageWork,
+          sightlines: await (async()=>{
+            sampled("composition");
+            // The archive is closed and the working components are read-only here.
+            // Reuse the catalogue index only within this revision's sightline pass.
+            const visibility=await browse.withSnapshot(()=>sceneVisibility(spec,views??[],savedObjects,palette,survey,signal,sightModels));
+            sampled("sightlines");
+            return visibility;
+          })(),
+          materialSeams:materialSeams(auditState,survey.playable??{left:0,bottom:0,right:survey.width,top:survey.height}),
+          ...(stageMarkers&&{markers:stageMarkers.markers}),
+          roster:savedRoster(authoredForces,authoredIds,savedObjects),
+          generatorVersion:resources.generatorVersion,
+          policyVersion:1,
+        } : undefined;
+        const audit = { ...movement, ...(views && {requiredViews:views,compositionAudit,
+          textureCoverage:textureCoverage(auditState.masks,survey.width,survey.height)}), coverage, components: packed.verification.contentSha256, ...(baseScale.length && { baseScale }),
           ...(revalidateArchive && { archiveComponentsVerified: true as const }) };
+        sampled("materialsAndRoster");
+        assertMissionCirculation(audit);
         const cameraReview = architectureCameraReview(architecture, at => auditState.heights.sample(at).height);
         const reportedArchitecture = { ...architecture, cameraReview, ...(baseScale.length && { baseScale }) };
         const result = await architectureViewFiles(attempt, reportedArchitecture, audit, revision, this.workspace.resolveUserPath(atlas.conceptPreview!));
@@ -1784,8 +2063,10 @@ export class WorldWorkspace {
             cameraReview, cards: fieldInput.cards, checklist: missionFieldChecklist }, null, 2)),
         ]);
         return { ...Object.fromEntries(Object.entries(result).map(([id, file]) => [id, this.key(file)])), atlas,
+          ...(views && {requiredViews:views}), coverage, auditSha256: digest(await fs.readFile(result.audit)),
           field: this.key(field), fieldData: this.key(fieldData), ...(baseCliffs && { baseCliffs: this.key(baseCliffs) }) };
       })();
+      sampled("reports");
       finishStage("revalidate");
       const receipt = {
         planId,
@@ -1946,6 +2227,7 @@ export class WorldWorkspace {
           : {}),
         previews,
         elapsedMs,
+        ...(architecture&&{revalidationMs}),
         zones: layout.zones.map((zone, i) => {
           const placed = decor.filter(d =>
             layout.blocks[
@@ -1972,6 +2254,7 @@ export class WorldWorkspace {
         ...(spec.decorTarget === undefined ? {} : { decorTarget: spec.decorTarget,
           doodads: objects.list().filter(row => row.kind === "ObjectDoodad").length }),
         ...(decoration.markings.length ? { markings: decoration.markings } : {}),
+        ...(decoration.frontage.length ? {frontage:decoration.frontage} : {}),
         ...(decoration.decorGroups.length ? { decorGroups: decoration.decorGroups } : {}),
         ...(decoration.cliffDressing.length ? { cliffDressing: decoration.cliffDressing } : {}),
         ...(decoration.shoreDressing.length ? { shoreDressing: decoration.shoreDressing } : {}),
@@ -2139,7 +2422,7 @@ export class WorldWorkspace {
     }
   }
 
-  async verify(planId: string, revision: string) {
+  async verify(planId: string, revision: string, area?:Parameters<typeof inspectArea>[0], sightlines=false) {
     if (![planId, revision].every((id) => /^[a-f0-9]{64}$/.test(id)))
       throw Error("WORLD_INVALID_REVISION");
     const root = path.join(this.root(), planId);
@@ -2153,10 +2436,83 @@ export class WorldWorkspace {
       if (!raw) continue;
       const receipt = JSON.parse(raw);
       if (receipt.revision !== revision) continue;
+      let inspection,visibility,textureProof;
+      const verifiedWorkplaces:import("./workplaceAccess.js").WorkTarget[]=[];
       if (digest(await fs.readFile(path.join(dir, "world.SC2Map"))) !== revision)
         throw Error("WORLD_REVISION_CHANGED");
+      if (receipt.architecture?.auditSha256) {
+        const bytes = await fs.readFile(this.workspace.resolveUserPath(receipt.architecture.audit));
+        if (digest(bytes) !== receipt.architecture.auditSha256) throw Error("WORLD_AUDIT_CHANGED");
+        const audit = JSON.parse(bytes.toString("utf8"));
+        if (audit.archiveSha256 !== revision || !audit.archiveComponentsVerified) throw Error("WORLD_AUDIT_STALE");
+        if(audit.compositionAudit&&audit.coverage){
+          textureProof=audit.textureCoverage;
+          if(!textureProof&&audit.components?.t3TextureMasks){
+            const raw=await fs.readFile(path.join(dir,"components","t3TextureMasks"));
+            if(digest(raw)!==audit.components.t3TextureMasks)throw Error("WORLD_REPAIR_MASK_CHANGED");
+            textureProof=textureCoverage(new (await import("../terrain/document.js")).TextureMasks(raw),audit.coverage.width,audit.coverage.height);
+            audit.textureCoverage=textureProof;
+          }
+        }
+        assertMissionCirculation(audit);
+        for(const c of audit.operationalCourts??[])for(const w of c.workplaces??[]){
+          if(!w.passed||!w.target||w.target.court!==c.id||!w.path?.length)throw Error("WORLD_WORKPLACE_EVIDENCE_MISSING: "+c.id+"/"+w.id);
+          const start=c.approaches.find((a:{id:string})=>a.id===w.approach)?.points.at(-1);
+          if(!start)throw Error("WORLD_WORKPLACE_UNKNOWN_GATE: "+c.id+"/"+w.id);
+          verifiedWorkplaces.push({...w.target,start});
+        }
+        const spec=await this.planSpec(planId);
+        if(spec.architecture?.referenceMode&&(!audit.compositionAudit||!audit.coverage||
+          audit.coverage.width!==spec.width||audit.coverage.height!==spec.height))
+          throw Error("WORLD_ARCHITECTURE_COVERAGE_GRID_MISMATCH");
+        const expected=(spec.architecture?.courts??[]).flatMap(c=>(c.workplaces??[]).map(w=>({...w,court:c.id})));
+        if(expected.length!==verifiedWorkplaces.length||expected.some(w=>!verifiedWorkplaces.some(v=>
+          v.court===w.court&&v.id===w.id&&v.approach===w.approach&&v.group===w.group)))
+          throw Error("WORLD_WORKPLACE_EVIDENCE_MISSING");
+        if(sightlines&&audit.requiredViews?.length){
+          const providers=this.providers();
+          const resolution=await providers.document.dependencies.resolve(spec.dependencies,true);
+          const layout=planWorld(spec);
+          const resources=await this.resources(spec,layout,structureLayout(spec,layout),resolution);
+          if(digest(JSON.stringify({spec,resources,layout}))!==planId)throw Error("WORLD_PLAN_INPUTS_CHANGED");
+          const temp=await fs.mkdtemp(path.join(this.root(),"visibility-"));
+          try{
+            const restored=path.join(temp,"components");
+            const imported=await providers.map.import(this.key(path.join(dir,"world.SC2Map")),this.key(restored),false);
+            if(!("verification" in imported)||!audit.components||!audit.components.Objects||
+               Object.keys(imported.verification.contentSha256).length!==Object.keys(audit.components).length||
+               Object.entries(audit.components).some(([k,v])=>imported.verification.contentSha256[k]!==v))
+              throw Error("WORLD_VISIBILITY_COMPONENTS_CHANGED");
+            const copy=new Workspace(restored);
+            const native=new Set([...implicitSc2CatalogFiles,...await providers.catalogFiles(),"actordata.xml","modeldata.xml","unitdata.xml","abildata.xml","waterdata.xml","footprintdata.xml","lightdata.xml"]);
+            const browse=await prepareMissionCatalog(copy,providers.casc,{resolvedDependencies:resolution},native);
+            const objects=new PlacementDocument(await fs.readFile(path.join(restored,"Objects"),"utf8")).list();
+            const atlas=receipt.architecture.atlas;
+            const source=await fs.readFile(this.workspace.resolveUserPath(atlas.survey));
+            if(digest(source)!==atlas.surveySha256)throw Error("WORLD_VISIBILITY_SURVEY_CHANGED");
+            const survey=JSON.parse(source.toString("utf8"));
+            if(survey.source?.sha256!==revision||survey.source?.planId!==planId)throw Error("WORLD_VISIBILITY_SURVEY_REVISION");
+            // The extracted archive is private to this read-only verification.
+            // Share one catalogue index within it, never across revisions.
+            const views=audit.requiredViews;
+            const palette=new DecorPalette(browse,new ModelMeasurements(copy,providers.casc),undefined,true);
+            visibility=await browse.withSnapshot(()=>sceneVisibility(spec,views,objects,palette,survey));
+            if(digest(await fs.readFile(path.join(dir,"world.SC2Map")))!==revision)throw Error("WORLD_REVISION_CHANGED");
+          }finally{await fs.rm(temp,{recursive:true,force:true});}
+        }
+        if(area&&audit.compositionAudit&&receipt.architecture.atlas?.survey){
+          const atlas=receipt.architecture.atlas;
+          const source=await fs.readFile(this.workspace.resolveUserPath(atlas.survey));
+          if(digest(source)!==atlas.surveySha256)throw Error("WORLD_AREA_SURVEY_CHANGED");
+          const survey=JSON.parse(source.toString("utf8"));
+          if(survey.source?.planId!==planId||survey.source?.sha256!==revision||survey.source.gridOrigin!=="southwest")throw Error("WORLD_AREA_SURVEY_REVISION");
+          inspection=inspectArea(area,survey,audit.compositionAudit,audit.requiredViews??[]);
+        }
+      }
+      if(sightlines&&!visibility)throw Error("WORLD_VISIBILITY_REQUIRES_CAMERAS");
+      if(area&&!inspection)throw Error("WORLD_AREA_REQUIRES_COMPOSITION_AUDIT");
       return {
-        ...receipt,
+        ...receipt,verifiedWorkplaces,...(textureProof&&{textureCoverage:textureProof}),...(inspection&&{inspection}),...(visibility&&{sightlines:visibility}),
         archive: this.key(path.join(dir, "world.SC2Map")),
         verifiedArchiveHash: true,
       };
@@ -2164,23 +2520,175 @@ export class WorldWorkspace {
     throw Error("WORLD_REVISION_NOT_FOUND");
   }
   async critic(input: z.output<typeof campaignCriticInput>) {
-    const build = await this.verify(input.planId, input.revision);
-    return reviewCampaignBuild(this.workspace, input, build, file => this.key(file));
+    const build = await this.verify(input.planId, input.revision,undefined,input.sightlines);
+    const spec=await this.planSpec(input.planId);
+    const gameplay=input.gameReport && await inspectGameComposition(this.workspace,input.gameReport,input.revision,
+      build.architecture?.auditSha256 ? JSON.parse(await fs.readFile(this.workspace.resolveUserPath(build.architecture.audit),"utf8")).components : undefined,
+      (await this.layout(input.planId)).zones.map(z=>({...z,holdRadius:holdFloor(spec,z.id,z.center)?.radius})),async file=>{
+        const dir=await fs.mkdtemp(path.join(this.root(),"check-probe-"));
+        try{
+          const result=await this.providers().map.import(file,this.key(path.join(dir,"components")),false);
+          if(!("verification" in result))throw Error("WORLD_PROBE_IMPORT_UNVERIFIED");
+          return result.verification.contentSha256;
+        }finally{await fs.rm(dir,{recursive:true,force:true});}
+      },build.verifiedWorkplaces,input.repeatGameReport);
+    const requestedFrontages=spec.zones.filter(z=>spec.architecture?.sites[z.id]?.composition?.frontage).map(z=>z.id);
+    return reviewCampaignBuild(this.workspace, input, {...build,requestedFrontages}, file => this.key(file),gameplay||undefined);
   }
 
   async refineCampaign(input: z.output<typeof campaignRefinementInput>, signal?: AbortSignal) {
     const baseline = await this.critic({ ...input.review, release: false });
     if (baseline.status !== "revise") throw Error("WORLD_CRITIC_REFINEMENT_REQUIRES_FINDINGS");
-    if (input.candidatePlanId === input.review.planId) throw Error("WORLD_CRITIC_REFINEMENT_REQUIRES_NEW_PLAN");
-    const [source, candidate, original] = await Promise.all([
-      this.verify(input.review.planId, input.review.revision),
-      this.planSpec(input.candidatePlanId),
-      this.planSpec(input.review.planId),
-    ]);
-    assertCampaignRefinement(original, candidate);
-    const built = await this.build(input.candidatePlanId, "terrain", signal, source.scope ?? "full");
-    return { status: "needs_review", planId: input.candidatePlanId, revision: built.revision,
-      draftArchive: built.archive, baselineReview: baseline.report, repairs: baseline.repairs };
+    const [source,original]=await Promise.all([this.verify(input.review.planId,input.review.revision),this.planSpec(input.review.planId)]);
+    const confirmed=baseline.gameplay?.repeat?.stable??baseline.gameplay?.views??[];
+    let dressing=input.preferDressing;
+    let previousSurfaceDecision: {planId:string;revision:string;report:string;lower:number;upper:number}|undefined;
+    const clusters=input.autoComposition && baseline.gameplay?.repeat && !confirmed.some(v=>v.repair)
+      ? (await (await import("./sceneEvidence.js")).campaignIndex()).sources.flatMap(s=>s.clusters??[]) : [];
+    let repair=input.autoComposition ? compositionRepair(original,confirmed,planWorld(original),true,dressing,0,clusters) : input.autoLighting ?
+      (baseline.spill.length&&!confirmed.some(v=>v.repair)
+        ? spillRepair(original,baseline.spill) : lightRepair(original,confirmed,baseline.gameplay?.repeat?.run.views)) : undefined;
+    let preparedPlan:string|undefined;
+    const prior=input.previousSurface;
+    if (prior && baseline.gameplay?.repeat && !baseline.technicalFailures.length && repair &&
+        repair.changes.length && repair.changes.every(c=>"id" in c && /^(Wear|Verge|Hold)[0-9]+G/.test(c.id))){
+      preparedPlan=(await this.plan(repair.candidate)).planId;
+      if (preparedPlan===prior.planId) {
+        const previous=await this.critic({...prior,observations:[],keyZones:[],release:false});
+        if (!previous.technicalFailures.length && previous.gameplay?.repeat &&
+            exhaustedSurface(baseline.gameplay,previous.gameplay)) {
+          const impact=await inspectRepairScope(this.workspace,source,await this.verify(prior.planId,prior.revision),
+            repair.changes.map(c=>c.site));
+          if (!impact.unrequested.length && !impact.regions.length && !impact.surface.length && impact.materials.texels>0) {
+            previousSurfaceDecision={planId:prior.planId,revision:prior.revision,report:previous.report,
+              lower:previous.gameplay.repeat.lower,upper:baseline.gameplay.repeat.upper};
+            const rimOnly=repair.changes.every(c=>"id" in c && /^Hold[0-9]+G0$/.test(c.id));
+            dressing=rimOnly?undefined:true;
+            preparedPlan=undefined;
+            repair=compositionRepair(original,confirmed,planWorld(original),true,dressing,0,[],rimOnly);
+          }
+        }
+      }
+    }
+    const previousDressingDecisions:{planId:string;revision:string;report:string;sites:string[]}[]=[];
+    const pastDressing=input.previousDressing??[];
+    while (previousDressingDecisions.length<pastDressing.length && baseline.gameplay?.repeat &&
+        !baseline.technicalFailures.length && repair?.changes.length &&
+        repair.changes.every(c=>"id" in c && /^Accent[0-9]+$/.test(c.id) && "sector" in c && c.sector)) {
+      preparedPlan??=(await this.plan(repair.candidate)).planId;
+      const match=pastDressing.find(r=>r.planId===preparedPlan);
+      if(!match || previousDressingDecisions.some(d=>d.planId===preparedPlan))break;
+      const previous=await this.critic({...match,observations:[],keyZones:[],release:false});
+      const sites=repair.changes.map(c=>c.site);
+      if(previous.technicalFailures.length || !previous.gameplay?.repeat ||
+         !exhaustedAccents(baseline.gameplay,previous.gameplay,sites))break;
+      const impact=await inspectRepairScope(this.workspace,source,await this.verify(match.planId,match.revision),sites);
+      const additions=repair.changes.map(c=>({site:c.site,count:"actors" in c?c.actors.length:0}));
+      if(impact.unrequested.length || impact.surface.length || impact.materials.texels ||
+         impact.regions.length!==sites.length ||
+         !additions.every(c=>c.count && impact.regions.some(r=>r.site===c.site && r.requested &&
+             r.removed===0 && r.added===c.count)))break;
+      previousDressingDecisions.push({planId:match.planId,revision:match.revision,report:previous.report,sites});
+      preparedPlan=undefined;
+      repair=compositionRepair(original,confirmed,planWorld(original),true,dressing,previousDressingDecisions.length,clusters);
+    }
+    const reductions:ReturnType<typeof reduceAccents>=[];
+    const options=new Map<string,ReturnType<typeof accentOptions>>();
+    const retry:RetryAccent=(group,attempt)=>{
+      if(!input.autoComposition||!repair||signal?.aborted||!/^(?:Accent|Spire)[0-9]+$/.test(group.id))return;
+      const index=repair.changes.findIndex(c=>"id" in c && c.id===group.id && c.site===group.zone);
+      if(index<0)return;
+      const item=repair.changes[index];
+      const targeted="sector" in item && item.sector?[group.id]:[];
+      if("sector" in item && item.sector){
+        const zone=repair.candidate.zones.find(z=>z.id===group.zone);
+        const anchor=zone?.decorGroups?.find(g=>g.id===group.id && g.afterDressing);
+        const view=confirmed.find(v=>v.site===group.zone);
+        if(!view||!anchor||anchor.placement.kind!=="anchor")throw Error("WORLD_INVALID_ACCENT_RETRY");
+        let choices=options.get(group.id);
+        if(!choices){
+          choices=zone && group.id.startsWith("Spire") && "role" in item
+            ? verticalTrials(view,verticalPalette(item.role,zone),zone.landmark?.offset)
+            : accentOptions(view,anchor,zone?.landmark?.offset);
+          if (previousDressingDecisions.length || "pair" in item) {
+            const {offset,heading}=anchor.placement;
+            const start=choices.findIndex(o=>o.placement.offset.x===offset.x &&
+              o.placement.offset.y===offset.y && o.placement.heading===heading);
+            if(start>0)choices=[...choices.slice(start),...choices.slice(0,start)];
+          }
+          options.set(group.id,choices);
+        }
+        const next=choices[attempt+1];
+        if(next){
+          const trial={site:group.zone,id:group.id,before:anchor.members.map(m=>m.actor),
+            after:next.members.map(m=>m.actor),reason:"insufficient clearance",attempt,
+            rejected:anchor.placement,proposed:next.placement};
+          reductions.push(trial);
+          anchor.members=next.members;
+          anchor.placement=next.placement;
+          item.actors=trial.after;
+          item.sector=next.sector;
+          item.offset=next.placement.offset;
+          return {...structuredClone(anchor),zone:group.zone};
+        }
+      }
+      const [change]=reduceAccents(repair.candidate,[group.id],attempt,targeted);
+      if(!change)return;
+      reductions.push(change);
+      if(!change.after.length){
+        repair.changes.splice(index,1);
+        return null;
+      }
+      const updated=repair.candidate.zones.find(z=>z.id===change.site)?.decorGroups?.find(g=>g.id===change.id);
+      if(!updated||!("actors" in item))throw Error("WORLD_INVALID_ACCENT_RETRY");
+      item.actors=change.after;
+      if("offset" in item&&updated.placement.kind==="anchor")item.offset=updated.placement.offset;
+      return {...structuredClone(updated),zone:group.zone};
+    };
+    const construct=async()=>{
+      for(let attempt=0;;attempt++){
+        const planId=preparedPlan ?? (repair ? (await this.plan(repair.candidate)).planId : input.candidatePlanId!);
+        preparedPlan=undefined;
+        if(planId===input.review.planId)throw Error(repair?"WORLD_REPAIR_NO_NEW_CHANGE":"WORLD_CRITIC_REFINEMENT_REQUIRES_NEW_PLAN");
+        assertCampaignRefinement(original,await this.planSpec(planId));
+        try{
+          const built=await this.build(planId,"terrain",signal,source.scope??"full",
+            attempt===0&&input.autoComposition?retry:undefined);
+          return {built,planId};
+        }catch(error){
+          if(error instanceof CourtMarkingConflict && input.autoComposition && repair && !signal?.aborted){
+            const index=repair.changes.findIndex(c=>c.site===error.site && "id" in c && c.id.startsWith("CourtMarkings"));
+            if(index<0||!dropCourtTrial(repair.candidate,original,error.site))throw error;
+            const [rejected]=repair.changes.splice(index,1);
+            reductions.push({site:error.site,id:"id" in rejected?rejected.id:"",before:["Decal"],after:[],attempt,reason:error.message});
+            if(!repair.changes.length)throw Error("WORLD_REPAIR_NO_NEW_CHANGE "+JSON.stringify(reductions), { cause: error });
+            continue;
+          }
+          if(!(error instanceof ReplanAccents)||attempt!==0||!repair||signal?.aborted)throw error;
+          // All vertical placements were blocked. Keep the existing surface/detail fallback reachable.
+          if(!repair.changes.length && reductions.length && reductions.every(r=>/^Spire[0-9]+$/.test(r.id))){
+            repair=compositionRepair(original,confirmed,planWorld(original),false,dressing);
+            continue;
+          }
+          if(!repair.changes.length)throw Error("WORLD_REPAIR_NO_NEW_CHANGE "+JSON.stringify(reductions), { cause: error });
+        }
+      }
+    };
+    const {planId,built}=await construct();
+    const verified=repair&&await this.verify(planId,built.revision);
+    const impact=repair&&await inspectRepairScope(this.workspace,source,verified,repair.changes.map(c=>c.site));
+    let missionProof;
+    if(repair?.changes.some(c=>"id" in c && /^Hold[0-9]+G[01]$/.test(c.id)) && (source.scope??"full")==="full"){
+      const [before,after]=await Promise.all([
+        verifyHoldMission(this.workspace,source.architecture,input.review.revision),
+        verifyHoldMission(this.workspace,verified.architecture,built.revision),
+      ]);
+      if(!before.objects||before.objects!==after.objects||before.sha256!==after.sha256)
+        throw Error("WORLD_HOLD_GAMEPLAY_CHANGED");
+      missionProof=before;
+    }
+    return { status: "needs_review", planId, revision: built.revision, ...(missionProof&&{missionProof}), ...(repair&&{changes:repair.changes,impact,reductions}),
+      draftArchive: built.archive, ...(previousSurfaceDecision && {previousSurfaceDecision}), ...(previousDressingDecisions.length && {previousDressingDecisions}), baselineReview: baseline.report, repairs: baseline.repairs };
   }
 
   private async planSpec(planId: string) {

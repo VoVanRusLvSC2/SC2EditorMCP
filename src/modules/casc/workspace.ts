@@ -245,22 +245,40 @@ export class CascWorkspace {
     }
     return { build, selectedCount, totalBytes, reports, dependencyOrder: "Existing Data/Browse DocumentInfo resolver; unlisted implicit dependencies remain unknown" };
   }
-  ensurePackage(pkg:string,kinds:CascKind[],locales:string[]){
-    return this.serializeMounts(()=>this.ensureRegisteredPackage(pkg,kinds,locales));
+  async ensurePackage(pkg: string, kinds: CascKind[], locales: string[]) {
+    return (await this.ensurePackages([pkg], kinds, locales))[0];
   }
-  private async ensureRegisteredPackage(pkg:string,kinds:CascKind[],locales:string[]){
-    // A trigger plan can add kinds to several mounted packages in the same
-    // operation. Track the finished views when consumers read them.
-    await this.restoreRegisteredMounts(false);
-    pkg=safeCascPath(pkg);const build=await this.source(),file=this.cachePath(`${build.buildKey}/mounts/${sha(pkg)}.json`);
-    let record:MountRecord|undefined;try{record=JSON.parse(await fs.readFile(file,'utf8'));}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT'&&!(error instanceof SyntaxError))throw error;}
-    if(record&&record.build.buildKey===build.buildKey&&record.root===this.cachePath(`${build.buildKey}/views/${pkg}`)&&kinds.every(k=>record!.kinds?.includes(k))&&(!kinds.includes('strings')||locales.every(l=>record!.locales?.includes(l)))){
-      if(record.files.length>2000)throw new Error('CASC_MOUNT_MANIFEST_INVALID');for(const item of record.files){safeCascPath(item.file);const bytes=await fs.readFile(this.cachePath(`${build.buildKey}/views/${pkg}/${item.file}`));if(sha(bytes)!==item.sha256)throw new Error('CASC_MOUNT_VIEW_CORRUPTED');}
-      this.syncBuild(build);this.registerView(record.root);return {root:record.root,cacheHit:true,build};
-    }
-    const requestedKinds=[...new Set([...(record?.kinds??[]),...kinds])],requestedLocales=[...new Set([...(record?.locales??[]),...locales])];const mounted=await this.mountPackages([pkg],requestedKinds,requestedLocales,2000),report=mounted.reports[0];if(report?.status!=='MOUNTED')throw new Error('CASC_PACKAGE_NOT_MOUNTED: '+pkg);return {root:String(report.root),cacheHit:false,build};
+
+  // A verified view belongs to one serialized request only. Never reuse this
+  // snapshot across plans, where the install or mounted files may have changed.
+  ensurePackages(packages: string[], kinds: CascKind[], locales: string[]) {
+    return this.serializeMounts(async () => {
+      const names = packages.map(pkg => safeCascPath(pkg));
+      if (!names.length) return [];
+      if (new Set(names).size > 16) throw new Error("CASC_MOUNT_BUDGET");
+      const { verified, build } = await this.restoreRegisteredMounts(false);
+      const results = new Map<string, { root: string; cacheHit: boolean; build: CascBuild }>();
+      for (const pkg of new Set(names)) {
+        const record = verified.get(pkg);
+        if (record && kinds.every(k => record.kinds?.includes(k)) &&
+            (!kinds.includes("strings") || locales.every(l => record.locales?.includes(l)))) {
+          results.set(pkg, { root: record.root, cacheHit: true, build });
+          continue;
+        }
+        const requestedKinds = [...new Set([...(record?.kinds ?? []), ...kinds])];
+        const requestedLocales = [...new Set([...(record?.locales ?? []), ...locales])];
+        const mounted = await this.mountPackages([pkg], requestedKinds, requestedLocales, 2000);
+        const report = mounted.reports[0];
+        if (report?.status !== "MOUNTED") throw new Error("CASC_PACKAGE_NOT_MOUNTED: " + pkg);
+        results.set(pkg, { root: String(report.root), cacheHit: false, build });
+      }
+      if ((await this.source()).buildKey !== build.buildKey) throw new Error("CASC_BUILD_CHANGED");
+      return names.map(pkg => results.get(pkg)!);
+    });
   }
-  restoreMounts() {return this.serializeMounts(()=>this.restoreRegisteredMounts());}
+  restoreMounts() {
+    return this.serializeMounts(async () => (await this.restoreRegisteredMounts()).mounted);
+  }
   private async restoreRegisteredMounts(track = true) {
     const build = await this.source();
     this.syncBuild(build);
@@ -289,6 +307,7 @@ export class CascWorkspace {
       const pkg = safeCascPath(record.package),
         expectedRoot = this.cachePath(`${build.buildKey}/views/${pkg}`);
       if (
+        name !== sha(pkg) + ".json" ||
         record.build.buildKey !== build.buildKey ||
         record.root !== expectedRoot ||
         record.files.length > 2000
@@ -337,7 +356,8 @@ export class CascWorkspace {
       this.registerView(record.root);
       mounted.push(record.root);
     }
-    return mounted;
+    const verified = new Map(records.map(({ record }) => [safeCascPath(record.package), record] as const));
+    return { mounted, verified, build };
   }
   async symbols(file: string, query = "", offset = 0, limit = 30) {
     file = safeCascPath(file);

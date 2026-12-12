@@ -73,6 +73,7 @@ Connect and call **`modkit.capabilities` with `{}`**. Confirm that `selection.pr
 
 | Goal | Start here | Result |
 | --- | --- | --- |
+| Generate an original campaign map | Follow the [campaign composition walkthrough](docs/WORLD_COMPOSITION_SEARCH.md#resuming-from-a-clean-checkout) with the supplied brief and a separate output directory. | Packed map, planning decisions and a static quality report. Editor and game checks are separate. |
 | Write a mission on an existing map | Read the [Factory Raid walkthrough](docs/AUTHORING_MODULES.md#factory-raid). Inspect placed IDs and define the stages and outcomes. | Mission source, shared radio function and folder assignments for a bundled map |
 | Convert Galaxy to GUI | Call `recovery.status`, then `recovery.build` with the [example request](examples/authoring/factory-raid.json). | A separate editable candidate archive, its hash and the comparison report |
 | Create a batch of heroes | Pass the [hero commands](examples/authoring/foundry-heroes.txt) to `modkit.author` in plan mode, then save. [Inputs and checks](docs/AUTHORING_MODULES.md#hero-batch) | Two derived units, independent actors, abilities, buttons and card bindings |

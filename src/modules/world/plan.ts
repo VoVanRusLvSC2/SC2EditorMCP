@@ -16,7 +16,7 @@ import { dependencySchema } from "../document/schemas.js";
 import { valueNoise } from "../terrain/geometry.js";
 import { campaignPool, campaignPoolShape } from "./campaignPools.js";
 import { fortifiedAccessSchema } from "./fortifiedAccess.js";
-import { planDefenseSkeleton, worldDefenseBrief, zergBaseRole } from "./defenseLayout.js";
+import { barracksAddon, planDefenseSkeleton, worldDefenseBrief, zergBaseRole } from "./defenseLayout.js";
 import { marsaraSiteRole } from "./marsaraArt.js";
 import { worldFacility } from "./facility.js";
 import { doodadTintSchema } from "../placement/decorationSchemas.js";
@@ -29,6 +29,7 @@ import { planRailInterchanges } from "./railInterchanges.js";
 import { planRailways, railDistance, railClearWidth } from "./railways.js";
 import { planFreightArchitecture } from "./freightArchitecture.js";
 import { planMarSaraWorkYards } from "./workYards.js";
+import { supportsCampaignFill } from "./regionalLighting.js";
 import { missionArchitectureSchema, resolveArchitecture } from "./missionArchitecture.js";
 import { landscapeScene } from "./landscapeSemantics.js";
 import { edgePattern } from "./edgeDressing.js";
@@ -57,6 +58,7 @@ const mapPoint = z
   .strict();
 const decorGroup = z.object({
   id,
+  afterDressing: z.literal(true).optional(),
   placement: z.discriminatedUnion("kind", [
     z.object({
       kind: z.literal("anchor"),
@@ -75,6 +77,7 @@ const decorGroup = z.object({
   formation: z.enum(["row", "grid", "run"]).default("row"),
   material: id.optional(),
   gap: z.number().min(0).max(6).default(0.5),
+  minPivotDistance: z.number().positive().max(6).optional(),
   tolerance: z.number().min(0).max(8).default(2),
   members: z.array(z.object({
     actor: id,
@@ -111,6 +114,8 @@ const zoneSpec = z
       width: z.number().int().min(24).max(48).multipleOf(4),
       depth: z.number().int().min(24).max(48).multipleOf(4),
     }).strict().optional(),
+    supportLayout: z.enum(["vary","complete"]).optional(),
+    barracksAddon: barracksAddon.optional(),
     zergBase: zergBaseRole.optional(),
     zergGarrison: z.literal(true).optional(),
     zergEconomy: z.literal(true).optional(),
@@ -198,6 +203,8 @@ const zoneSpec = z
       .optional(),
     actors: z.array(id).max(128).default([]),
     decorTints: z.record(id, doodadTintSchema).refine(value => Object.keys(value).length <= 128).optional(),
+    courtMarkings: z.literal(true).optional(),
+    holdApron: z.union([z.literal(true),z.literal("rim")]).optional(),
     decorGroups: z.array(decorGroup).min(1).max(16).optional(),
     landscapeScene: landscapeScene.optional(),
     distinctActors: z.number().int().min(0).max(64).default(0),
@@ -567,6 +574,9 @@ function resolveDetailedSpec(input:unknown) {
     throw Error("WORLD_FORTIFIED_BASES_REQUIRE_OPEN_CAMPAIGN_MISSION");
   if (spec.fortifiedAccess && !marsaraMission) throw Error("WORLD_FORTIFIED_ACCESS_REQUIRES_MARSARA");
   const fortifiedBases = spec.fortifiedBases ?? (marsaraMission && hasBases && openGround ? true : undefined);
+  if (spec.zones.some(zone => (zone.supportLayout || zone.barracksAddon) &&
+      !(fortifiedBases && zone.artRole==="terran")))
+    throw Error("WORLD_SUPPORT_REQUIRES_FORTIFIED_TERRAN_ZONE");
   if (spec.zones.some(zone => zone.defensePost) && !(fortifiedBases && supportedCampaignGround))
     throw Error("WORLD_DEFENSE_POST_REQUIRES_REGIONAL_CAMPAIGN");
   if (spec.zones.some(zone => zone.zergEconomy && !zone.zergBase))
@@ -624,6 +634,8 @@ export function zoneTerrainDistance(zone: TerrainZoneDistance, x: number, y: num
 }
 
 export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
+  if (spec.architecture?.ambientRepair && (!spec.architecture.exposureRepair || !supportsCampaignFill(spec)))
+    throw Error("WORLD_AMBIENT_REPAIR_REQUIRES_CAMPAIGN_FILL");
   if (spec.blendNaturalBoundaries && (!spec.sharedPalette || spec.mode !== "mission"))
     throw Error("WORLD_NATURAL_TRANSITIONS_REQUIRE_SHARED_MISSION");
   const railways = spec.railways && planRailways(spec.railways, spec.width, spec.height);
@@ -943,12 +955,14 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
   const visiting = new Set<string>();
   const complete = new Set<string>();
   function orderGroup(group: (typeof groups)[number]) {
+    if (group.minPivotDistance && group.formation !== "run") throw Error("WORLD_PIVOT_SPACING_REQUIRES_RUN");
     if (complete.has(group.id)) return;
     if (visiting.has(group.id)) throw Error("WORLD_DECOR_GROUP_CYCLE: " + group.id);
     visiting.add(group.id);
     if (group.placement.kind === "relative") {
       const parent = groupById.get(group.placement.target);
       if (!parent) throw Error("WORLD_UNKNOWN_DECOR_GROUP_TARGET: " + group.placement.target);
+      if (parent.afterDressing !== group.afterDressing) throw Error("WORLD_DECOR_GROUP_PHASE: " + group.id);
       orderGroup(parent);
     }
     visiting.delete(group.id);

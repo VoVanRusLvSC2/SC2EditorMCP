@@ -17,6 +17,7 @@ const courtSchema = z.object({
   footprint: key,
   purpose: text,
   minimumClearArea: z.number().positive().optional(),
+  workplaces:z.array(z.object({id:key,group:key,approach:key}).strict()).min(1).max(12).optional(),
   finishes: z.array(z.object({
     material: key, purpose: text, minimumShare: z.number().gt(0).max(1),
   }).strict()).max(8).optional(),
@@ -60,10 +61,18 @@ const baseScaleTarget = z.object({
 export { landscapeBrief as missionBrief } from "./landscapeSemantics.js";
 export const missionArchitectureSchema = z.object({
   goal: text,
+  referenceMode: z.literal("wol_main").optional(),
+  placedMarkers: z.literal(true).optional(),
+  exposureRepair:z.number().min(1).max(1.8).optional(),
+  ambientRepair:z.number().min(1.05).max(1.35).optional(),
   phases: z.array(z.object({ id: key, goal: text, front: key,
     changes: z.array(text).max(8) }).strict()).min(1).max(12),
   sites: z.record(key, z.object({
-    title: text.optional(), purpose: text, action: text, actionArea: area.optional(),
+    composition:z.object({rockFringe:z.object({rocks:z.number().int().positive(),plants:z.number().int().positive(),
+        near:z.number().nonnegative(),median:z.number().nonnegative(),far:z.number().nonnegative()}).strict().optional(),surroundingsBasis:z.enum(["rockPass","grove","staffedCourt"]).optional(),fitRelief:z.literal(true).optional(),roadVerge:z.enum(["contact","trim"]).optional(),omitSpareLight:z.object({x:z.number().finite(),y:z.number().finite(),sha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict().optional(),landmarkFrame:z.literal("east28").optional(),interfaceFrame:z.literal("standard16x9").optional(),gameFrame:z.literal("east28").optional(),rampStudy:z.string().regex(/^[0-9a-f]{64}$/).optional(),frontage:z.literal(true).optional(),surroundings:z.enum(["woodland","buffer","service","settlement","pasture"]).optional(),surveyRevision:z.string().regex(/^[0-9a-f]{64}$/).optional(),role:z.string().max(32),source:text,revision:text,relationship:text,
+      evidence:z.enum(["measured","author","unknown"]),family:text,requestedRatio:z.number().positive().optional(),
+      observedRatio:z.number().positive().optional(),reason:text}).strict().optional(),
+    title: text.optional(), purpose: text, action: text, actionArea: area.optional(), minimumClearCells: z.number().int().positive().optional(),
     view: z.object({ from: point, target: point, landmark: text, lighting: text }).strict().optional(),
     encounter: z.object({ entry: point, retreat: point, pressure: text }).strict().optional(),
     economy: z.object({ kind: z.enum(["mining", "salvage", "production"]), from: point, to: point }).strict().optional(),
@@ -131,6 +140,7 @@ export const missionArchitectureSchema = z.object({
       vehicle: z.number().min(.75).max(2.5).optional(),
       column: z.number().min(1.35).max(2.5).optional(),
     }).strict().optional(),
+    routePolicy:z.enum(["primary","any","all"]).optional(),
     required: z.boolean().default(false),
     requiredProfiles: z.array(z.enum(["infantry", "vehicle", "column"])).max(3).default([]),
   }).strict()).max(12).default([]),
@@ -204,6 +214,14 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
     known(court.site);
     if (!spec.siteContours?.some(contour => contour.id === court.footprint && contour.zone === court.site))
       throw Error("WORLD_ARCHITECTURE_UNKNOWN_COURT_FOOTPRINT: " + court.id + "/" + court.footprint);
+    if(court.workplaces){
+      if(!unique(court.workplaces.map(w=>w.id))||!unique(court.workplaces.map(w=>w.group)))throw Error("WORLD_COURT_DUPLICATE_WORKPLACE: "+court.id);
+      for(const work of court.workplaces){
+        const group=spec.zones.find(z=>z.id===court.site)?.decorGroups?.find(g=>g.id===work.group);
+        if(!group||group.members.length!==1||group.members[0].count!==1||!court.approaches.some(a=>a.id===work.approach))
+          throw Error("WORLD_COURT_WORKPLACE_REFERENCE: "+court.id+"/"+work.id);
+      }
+    }
     if (!unique(court.approaches.map(approach => approach.id)))
       throw Error("WORLD_ARCHITECTURE_DUPLICATE_COURT_APPROACH: " + court.id);
     if (court.finishes && (!unique(court.finishes.map(finish => finish.material)) ||
@@ -305,7 +323,7 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
           usedRoutes.reduce((sum, route) => sum + route.risk!, 0),
         rewards: [...new Set(usedRoutes.flatMap(route => route.reward ? [route.reward] : []))] };
     });
-    return { id: journey.id, title: journey.title, required: journey.required, requiredProfiles: journey.requiredProfiles,
+    return { id: journey.id, title: journey.title, ...(journey.routePolicy && {routePolicy:journey.routePolicy}), required: journey.required, requiredProfiles: journey.requiredProfiles,
       profiles: journey.profiles, ...(journey.profileRadii && { profileRadii: journey.profileRadii }),
       ...(journey.startRadius !== undefined && {startRadius: journey.startRadius}), options };
   });
