@@ -41,26 +41,48 @@ test("railway curves serialize as independent native TarsonisRail groups", () =>
     /WAYPOINT_CLEARANCE/);
 });
 
-test("world surface grades the track and paints ballast without a campaign palette", () => {
+function railSurface(seed: number, biome: "natural" | "engineered") {
   const materials = { ground: "TarsonisDirt", road: "TarsonisDirt", scatter: ["TarsonisDirt"] };
   const spec = resolveWorldSpec({
-    version: 1, name: "Rail bed", seed: 17, mode: "mission", landscape: "custom",
+    version: 1, name: "Rail bed", seed, mode: "mission", landscape: "custom",
     width: 64, height: 64, starts: ["Home"], objective: "Depot",
     zones: [
-      { id: "Home", biome: "natural", tileSet: "Tarsonis", anchor: point(.23, .72), materials },
-      { id: "Depot", biome: "natural", tileSet: "Tarsonis", anchor: point(.79, .72), materials },
+      { id: "Home", biome: biome, tileSet: "Tarsonis", anchor: point(.23, .72), materials },
+      { id: "Depot", biome: biome, tileSet: "Tarsonis", anchor: point(.79, .72), materials },
     ],
     connections: [{ from: "Home", to: "Depot", kind: "road" }],
     railways: [{ id: "Track", points: [point(3, 12), point(61, 12)] }],
   });
-  const result = compileWorldSurface(spec, planWorld(spec), [{
+  return compileWorldSurface(spec, planWorld(spec), [{
     id: "Tarsonis", cliffs: ["TarsonisCliff0"],
     textures: ["TarsonisDirt", "TarsonisRubble", "TarsonisDetail"], sourcePaths: [],
   }]);
-  // Golden output from af070d43, including component names, order and binary data.
-  const hash = createHash("sha256");
-  for (const [name, bytes] of result.files) hash.update(name).update(bytes);
-  assert.equal(hash.digest("hex"), "407a8bae9926821aa4c59eb9435a6a1a429fbc2e52d51e200ec3c889a03d77de");
+}
+
+// Captured from 2892377a. Order and filenames are part of the output contract.
+for (const [seed, biome, digest] of [
+  [17, "natural", "407a8bae9926821aa4c59eb9435a6a1a429fbc2e52d51e200ec3c889a03d77de"],
+  [71, "natural", "526eebbfce95df3910be398dffc8f6b639dd85727d2d5bc33d08545f1a365474"],
+  [122, "natural", "9798b621c016724827b85f32b653ce878ea9c7038e4ce52862da1469157620a6"],
+  [0, "natural", "c16fdd62d0c8c7abc50b9fa171dd8f8771ac819669d7d615e8d8864b4fa9421e"],
+  [1, "natural", "17d3a71d25cdb2cbd54a100a7c66b6370bf70ad1a5ea42e04da4f3b346ee1c43"],
+  [42, "natural", "79c269f715d9557c9f4f25de87ed2d8bf53b564f86023b26aee7cad4eb672f79"],
+  [99, "engineered", "2ee36f771ae7996642b3a9d01b91b8d3d4e1216d46bc178c2d5700e5217be5ff"],
+  [500, "engineered", "38d27b92347ccd55994a7ac8fa7ce2b4b8c821fe3208eb79fb883d0fa7faa8cd"],
+  [700, "engineered", "efb8348b89a543ff4395f50c38e306b81cc5f529aab013d014c5e0fb3edb9ef5"],
+  [888, "engineered", "77817dbd4637a48ab06422f8497c65d920b2fba70ac05192eba065329146af32"],
+] as const) {
+  test('rail surface components for ' + biome + ' seed ' + seed, () => {
+    const { files } = railSurface(seed, biome);
+    assert.equal(files.size, 11);
+    const hash = createHash("sha256");
+    for (const [name, bytes] of files) hash.update(name).update(bytes);
+    assert.equal(hash.digest("hex"), digest);
+  });
+}
+
+test("world surface grades the track and paints ballast without a campaign palette", () => {
+  const result = railSurface(17, "natural");
   const { heights, masks } = parseState(result.files);
   assert.ok(Math.abs(heights.sample(point(32, 12)).height - 4) < .001);
   assert.ok(masks!.get(32 * 8, 12 * 8, 1) + masks!.get(32 * 8, 12 * 8, 2) >= 10);

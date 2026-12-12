@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
@@ -11,29 +12,37 @@ import { performance } from "node:perf_hooks";
 
 const root = await mkdtemp(join(tmpdir(), "sc2-profiles-"));
 const profiles = process.argv.slice(2);
+if (profiles.includes("--profiles")) {
+  const { moduleProfiles } = await import(
+    pathToFileURL(join(process.cwd(), "dist/app/moduleSelection.js")).href
+  );
+  profiles.splice(0, profiles.length, ...Object.keys(moduleProfiles()));
+}
+const repeats = Number(process.env.SC2_BENCH_REPEATS ?? 0);
+if (!Number.isSafeInteger(repeats) || repeats < 0 || repeats > 1000)
+  throw Error("Invalid repeat count");
+const probe = `import * as mod from "node:module";
+import {pathToFileURL} from "node:url";
+import {resolve} from "node:path";
+const prefix=pathToFileURL(resolve("dist")).href+"/", files=new Set();
+mod.registerHooks?.({load(url,ctx,next){const r=next(url,ctx); if(url.startsWith(prefix)) files.add(url); return r;}});
+await import("./dist/index.js");
+console.error("startup="+JSON.stringify({rss:process.memoryUsage().rss,files:mod.registerHooks?files.size:null,cpu:process.cpuUsage()}));`;
 try {
   for (const profile of profiles.length
     ? profiles
     : ["minimal", "focused-data", "workflow", "all"]) {
     const start = performance.now();
-    const child = spawn(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        "await import('./dist/index.js'); process.stderr.write('rss='+process.memoryUsage().rss+'\\n')",
-      ],
-      {
-        env: {
-          ...process.env,
-          SC2_UI_ROOT: root,
-          SC2_MCP_PROFILE: profile,
-          SC2_MCP_MODULES: "",
-          SC2_GAME_ALLOW_LAUNCH: "0",
-        },
-        stdio: "pipe",
+    const child = spawn(process.execPath, ["--input-type=module", "-e", probe], {
+      env: {
+        ...process.env,
+        SC2_UI_ROOT: root,
+        SC2_MCP_PROFILE: profile,
+        SC2_MCP_MODULES: "",
+        SC2_GAME_ALLOW_LAUNCH: "0",
       },
-    );
+      stdio: "pipe",
+    });
     const done = once(child, "exit");
     let err = "";
     child.stderr.on("data", (s) => (err += s));
@@ -45,16 +54,52 @@ try {
       clientInfo: { name: "local-probe", version: "1" },
     });
     let seen = false;
-    for await (const line of createInterface({ input: child.stdout })) {
-      const msg = JSON.parse(line);
-      if (msg.error) throw Error(msg.error.message);
-      if (msg.id === 1) {
-        send("notifications/initialized");
-        send("tools/list", 2);
-      }
-      if (msg.id === 2) {
-        const tools = msg.result.tools;
-        const ms = Math.round(performance.now() - start);
+    let tools, ms, firstMs, begin;
+    const warmMs = [];
+    const request =
+      profile === "minimal"
+        ? { name: "project.history", arguments: { mode: "draft" } }
+        : { name: "data.query", arguments: { ids: ["Example"], includeDependencies: false } };
+    const invoke = () => {
+      begin = performance.now();
+      send(
+        "tools/call",
+        3,
+        profile === "workflow"
+          ? {
+              name: "modkit.batch",
+              arguments: { steps: [{ id: "lookup", tool: request.name, args: request.arguments }] },
+            }
+          : request,
+      );
+    };
+    try {
+      for await (const line of createInterface({ input: child.stdout })) {
+        const msg = JSON.parse(line);
+        if (msg.error) throw Error(msg.error.message);
+        if (msg.id === 1) {
+          send("notifications/initialized");
+          send("tools/list", 2);
+        }
+        if (msg.id === 2) {
+          tools = msg.result.tools;
+          ms = Math.round(performance.now() - start);
+          if (repeats) {
+            invoke();
+            continue;
+          }
+        } else if (msg.id === 3) {
+          const elapsed = performance.now() - begin;
+          if (msg.result.isError || JSON.parse(msg.result.content[0].text)?.ok === false)
+            throw Error(JSON.stringify(msg.result).slice(0, 240));
+          if (firstMs === undefined) firstMs = Math.round(performance.now() - start);
+          else warmMs.push(Number(elapsed.toFixed(3)));
+          if (warmMs.length < repeats) {
+            invoke();
+            continue;
+          }
+        } else continue;
+        const stats = JSON.parse(/startup=(\{[^\n]+\})/.exec(err)?.[1] ?? "{}");
         child.stdin.end();
         seen = true;
         const [exit] = await done;
@@ -63,15 +108,21 @@ try {
           JSON.stringify({
             profile,
             ms,
-            rssMiB: Math.round(Number(/rss=(\d+)/.exec(err)?.[1]) / 1048576),
+            rssMiB: Math.round(stats.rss / 1048576),
+            loaded: stats.files,
+            startupCpuMs: stats.cpu && Math.round((stats.cpu.user + stats.cpu.system) / 1000),
+            firstMs,
+            warmMs: repeats ? warmMs : undefined,
             visible: tools.length,
             sha: createHash("sha256").update(JSON.stringify(tools)).digest("hex"),
           }),
         );
         break;
       }
+      if (!seen) throw Error(err);
+    } finally {
+      if (!seen) child.stdin.end();
     }
-    if (!seen) throw Error(err);
   }
 } finally {
   await rm(root, { recursive: true, force: true });
