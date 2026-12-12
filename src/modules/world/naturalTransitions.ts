@@ -2,7 +2,7 @@ import { valueNoise } from "../../core/geometry.js";
 import { seedFor, smoothstep, zoneTerrainDistance, type WorldLayout, type WorldSpec } from "./plan.js";
 import type { Structures } from "./structures.js";
 
-interface BoundarySide {
+export interface BoundarySide {
   neighbor: number;
   weight(x: number, y: number): number;
 }
