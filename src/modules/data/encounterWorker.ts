@@ -22,6 +22,65 @@ interface Library {
   };
   analyzeStarcraft2GraphIsolation(snapshot: unknown, request: unknown): Record<string, unknown>;
 }
+type Row = Record<string, unknown>;
+function isRow(value: unknown): value is Row {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// A single indexed XML element may be a scalar. Supply empty index records
+// only for gaps. Keep the original declarations and inherited fields intact.
+function indexedSlots(value: unknown, prepare: (row: Row) => Row) {
+  const rows = Array.isArray(value) ? value : [value];
+  const occupied = new Set<number>();
+  for (const row of rows) {
+    if (!isRow(row) || !/^\d+$/.test(String(row.index))) return value;
+    const index = Number(row.index);
+    if (index > 255) return value;
+    occupied.add(index);
+  }
+  const slots: Row[] = [];
+  const last = Math.max(...occupied);
+  for (let i = 0; i < last; ++i) if (!occupied.has(i)) slots.push({ index: String(i) });
+  return [...slots, ...rows.map(prepare)];
+}
+
+function unitCardView(entry: unknown) {
+  if (!isRow(entry) || !isRow(entry.data) || !entry.data.CardLayouts) return entry;
+  const layouts = indexedSlots(entry.data.CardLayouts, (layout) =>
+    layout.LayoutButtons
+      ? { ...layout, LayoutButtons: indexedSlots(layout.LayoutButtons, (row) => row) }
+      : layout,
+  );
+  return { ...entry, data: { ...entry.data, CardLayouts: layouts } };
+}
+
+function readCard(api: Library, source: Catalog, domain: string, id: string, options: unknown) {
+  try {
+    return api.entityCard(source, domain, id, options);
+  } catch (error) {
+    // The pinned card renderer dereferences empty resolved slots. Retry
+    // this specific failure without mutating the shared catalog or graph.
+    if (
+      domain !== "Unit" ||
+      !(error instanceof TypeError) ||
+      !/Cannot read properties of (null|undefined) .*'(Face|CardId)'/.test(error.message)
+    )
+      throw error;
+    const view = new Proxy(source, {
+      get(target, key) {
+        if (key === "get")
+          return (ns: string, keyId: string) => {
+            const entry = target.get(ns, keyId);
+            return ns === "Unit" ? unitCardView(entry) : entry;
+          };
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    return api.entityCard(view, domain, id, options);
+  }
+}
+
 let catalog: Catalog | undefined,
   library: Library | undefined,
   relationsIndex: ReturnType<Library["cardGraphOfCatalog"]> | undefined;
@@ -62,7 +121,7 @@ function inspect(
       state: "ready",
       locale,
       hasLocalStrings: !!strings,
-      card: api.entityCard(c, domain, id, { locale, locales }),
+      card: readCard(api, c, domain, id, { locale, locales }),
     };
   }
   const target = { namespace: domain, entityId: id };
