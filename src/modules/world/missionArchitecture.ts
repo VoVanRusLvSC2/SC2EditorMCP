@@ -1,3 +1,4 @@
+import { campaignCatalog } from "./campaignCatalog.js";
 import { z } from "zod";
 import type { Point2 } from "../terrain/types.js";
 import type { WorldSpec } from "./plan.js";
@@ -61,7 +62,7 @@ const baseScaleTarget = z.object({
 export { landscapeBrief as missionBrief } from "./landscapeSemantics.js";
 export const missionArchitectureSchema = z.object({
   goal: text,
-  referenceMode: z.literal("wol_main").optional(),
+  referenceMode: campaignCatalog.optional(),
   placedMarkers: z.literal(true).optional(),
   exposureRepair:z.number().min(1).max(1.8).optional(),
   ambientRepair:z.number().min(1.05).max(1.35).optional(),

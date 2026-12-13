@@ -1,3 +1,4 @@
+import { campaignKey, type CampaignCatalog } from "./campaignCatalog.js";
 import { sceneRole } from "./sceneEvidenceInputs.js";
 export { sceneRole } from "./sceneEvidenceInputs.js";
 import { rockAssociation } from "./rockFringe.js";
@@ -9,7 +10,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { projectPath } from "../../app/paths.js";
-import { readDecorEvidence } from "../placement/decorEvidence.js";
+import { freshDecorRevision, readDecorEvidence } from "../placement/decorEvidence.js";
 import { z } from "zod";
 type Role = z.infer<typeof sceneRole>;
 const indicators: Record<Role, string[]> = {
@@ -121,20 +122,21 @@ export function clusterEvidence(source:string, revision:string, objects:SurveyPr
   return evidence.sort((a,b)=>b.close/b.samples-a.close/a.samples||b.close-a.close);
 }
 
-async function indexCampaign() {
+async function indexCampaign(catalog:CampaignCatalog) {
+  const campaign=campaignKey(catalog);
   const evidence = await readDecorEvidence();
   const rules: ReferenceRule[] = [];
   const sources = [];
   const root = "resources/authoring-catalog/";
-  const specialized = await readFile(
+  const specialized = campaign==="wol" ? await readFile(
     projectPath(root + "style_rules/wol_opening_composition.json"),
-  );
+  ) : Buffer.from('{"missions":[]}');
   const studies = JSON.parse(specialized.toString()).missions as {
     id: string;
     sourceObjectsSha256: string;
   }[];
   for (const [id, m] of Object.entries(evidence.missions)) {
-    if (m?.campaign !== "wol") continue;
+    if (m?.campaign !== campaign) continue;
     if (m.mapRole !== "main" || m.status !== "measured" || !m.tileset) {
       sources.push({
         id,
@@ -145,9 +147,9 @@ async function indexCampaign() {
     }
     if (!/^[a-z0-9_]+$/i.test(id)) throw Error("WORLD_REFERENCE_ID");
     const paths = [
-      "locations/source_maps/wol/" + id + ".json.gz",
-      "locations/candidates/wol/" + id + ".json.gz",
-      "campaigns/wol/main/" + id + ".json",
+      "locations/source_maps/" + campaign + "/" + id + ".json.gz",
+      "locations/candidates/" + campaign + "/" + id + ".json.gz",
+      "campaigns/" + campaign + "/main/" + id + ".json",
     ];
     const [objects, groups, catalog] = await Promise.all(
       paths.map((f) => readFile(projectPath(root + f))),
@@ -215,12 +217,36 @@ async function indexCampaign() {
   }
   return { sources, rules };
 }
-let cached: ReturnType<typeof indexCampaign> | undefined;
-export function campaignIndex() {
-  return (cached ??= indexCampaign().catch((e) => {
-    cached = undefined;
-    throw e;
-  }));
+const cached = new Map<CampaignCatalog,ReturnType<typeof indexCampaign>>();
+export function campaignIndex(catalog:CampaignCatalog="wol_main") {
+  let index=cached.get(catalog);
+  if(!index){
+    index=indexCampaign(catalog).catch(error=>{cached.delete(catalog);throw error});
+    cached.set(catalog,index);
+  }
+  return index;
+}
+/** Re-read source bytes before accepting a persisted decision, even on a warm MCP process. */
+export async function campaignRevision(policy:CampaignCatalog) {
+  const {sources}=await campaignIndex(policy);
+  const root="resources/authoring-catalog/";
+  try{
+    const revision=await freshDecorRevision();
+    const specialized=policy==="wol_main"?await readFile(projectPath(root+"style_rules/wol_opening_composition.json")):undefined;
+    const studies=new Set<string>(specialized?JSON.parse(specialized.toString()).missions.map((s:{id:string})=>s.id):[]);
+    for(const source of sources) {
+      if(!source.paths)continue;
+      const hash=createHash("sha256");
+      for(const file of source.paths)hash.update(await readFile(projectPath(root+file)));
+      hash.update(revision);
+      if(studies.has(source.id)&&specialized)hash.update(specialized);
+      if(hash.digest("hex")!==source.revision)throw Error("WORLD_REFERENCE_CHANGED: "+source.id);
+    }
+    return createHash("sha256").update(JSON.stringify(sources.map(s=>[s.id,s.revision]))).digest("hex");
+  }catch(error){
+    cached.delete(policy);
+    throw error;
+  }
 }
 export function selectSceneReference(rules: ReferenceRule[], role: Role, tileSet: string) {
   return rules

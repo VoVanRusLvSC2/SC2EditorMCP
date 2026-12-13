@@ -1,3 +1,4 @@
+import type { CampaignCatalog } from "./campaignCatalog.js";
 import { hash, token, studiesInput } from "./campaignStudiesInputs.js";
 export { studiesInput } from "./campaignStudiesInputs.js";
 import { createHash } from "node:crypto";
@@ -52,8 +53,8 @@ export function verifyStudyFrame(
     reviewer: claim?.reviewer,
   };
 }
-export async function studySources(workspace: Workspace, entries: z.output<typeof studiesInput>) {
-  const { sources, rules } = await campaignIndex();
+export async function studySources(workspace: Workspace, entries: z.output<typeof studiesInput>, policy:CampaignCatalog="wol_main") {
+  const { sources, rules } = await campaignIndex(policy);
   const main = sources.filter((s) => "revision" in s && !!s.revision);
   async function read(file: string, max: number) {
     const p = workspace.resolveUserPath(file);
@@ -134,7 +135,7 @@ export async function studySources(workspace: Workspace, entries: z.output<typeo
   }
   const catalog = main.map((s) => ({
     mission: s.id,
-    revision: studyRevision(rules, s.id),
+    revision: rules.some(r=>r.id===s.id)?studyRevision(rules, s.id):undefined,
     sourceRevision: s.revision,
     objects: s.objects,
     groups: s.groups,
@@ -165,6 +166,7 @@ export async function studySources(workspace: Workspace, entries: z.output<typeo
   const data = Buffer.from(
     JSON.stringify({
       version: 1,
+      policy,
       scope,
       counts,
       catalog,
@@ -178,6 +180,7 @@ export async function studySources(workspace: Workspace, entries: z.output<typeo
   );
   await fs.writeFile(target, data, { flag: "wx" });
   return {
+    policy,
     catalog,
     counts,
     scope,

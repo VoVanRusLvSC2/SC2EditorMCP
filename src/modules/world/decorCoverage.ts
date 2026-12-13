@@ -1,15 +1,16 @@
+import { campaignKey, type CampaignCatalog } from "./campaignCatalog.js";
 import { readDecorEvidence, scenicActor, type DecorEvidence } from "../placement/decorEvidence.js";
 import { readWorldStyles } from "./missionLandscape.js";
 import type { WorldLayout } from "./plan.js";
 
-export async function selectDecorCoverage(layout: WorldLayout, reference: string, mode?: "wol_main") {
+export async function selectDecorCoverage(layout: WorldLayout, reference: string, mode?: CampaignCatalog) {
   const [evidence, registry] = await Promise.all([readDecorEvidence(), readWorldStyles()]);
   const stock = Object.entries(evidence.missions).flatMap(([id, mission]) =>
     mission?.status === "measured" && mission.actors && mission.tileset
       ? [{ ...mission, id, actors: mission.actors, tileset: mission.tileset }]
       : [],
   );
-  const eligible = mode === "wol_main" ? stock.filter(m=>m.campaign==="wol"&&m.mapRole==="main") : stock;
+  const eligible = mode ? stock.filter(m=>m.campaign===campaignKey(mode)&&m.mapRole==="main") : stock;
   const references = eligible.filter((map) => map.mapRole !== "test");
   const named = eligible.filter((map) => map.id === reference);
   if (reference !== "auto" && !named.length)

@@ -63,6 +63,14 @@ async function load() {
   };
 }
 
+// A long-running World session can outlive a local authoring catalogue update.
+export async function freshDecorRevision() {
+  const prior=await readDecorEvidence();
+  const next=await load();
+  if(next.revision!==prior.revision)cache=Promise.resolve(next);
+  return next.revision;
+}
+
 export function readDecorEvidence() {
   return (cache ??= load().catch((error: unknown) => {
     cache = undefined;

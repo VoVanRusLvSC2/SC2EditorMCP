@@ -1,3 +1,4 @@
+import { campaignCatalog } from "./campaignCatalog.js";
 import { sceneRole } from "./sceneEvidenceInputs.js";
 import { z } from "zod/v4";
 import { worldId, worldSize, worldSpec } from "./planInputs.js";
@@ -130,6 +131,7 @@ export const campaignDesign = z
     goal: phrase,
     compositionSearch: z
       .object({
+        catalog: campaignCatalog.optional(),
         mode: z.enum(["fast", "explore"]).default("explore"),
         inferSurroundings: z.literal(true).optional(),
         attempts: z.number().int().min(1).max(16).default(6),

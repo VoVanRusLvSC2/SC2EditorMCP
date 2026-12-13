@@ -452,7 +452,7 @@ export async function campaignCandidates(
 ) {
   const search = design.compositionSearch!;
   deadline.check("start");
-  const { rules, sources } = await campaignIndex();
+  const { rules, sources } = await campaignIndex(search.catalog);
   deadline.check("references");
   const reference = sources.find((s) => s.id === search.eventStudy);
   const study = reference && "eventRegions" in reference ? reference.eventRegions : undefined;
@@ -614,7 +614,7 @@ export async function campaignCandidates(
         changedRoads || (search.concepts && addedLinks.length)
           ? compileCampaignDesign(d, seed)
           : initial;
-      spec.architecture!.referenceMode = "wol_main";
+      spec.architecture!.referenceMode = search.catalog??"wol_main";
       spec.architecture!.placedMarkers = true;
       const margins = fitPocketMargins(d, spec);
       const spacing = study ? spacingEvidence(design, d, study) : undefined;
