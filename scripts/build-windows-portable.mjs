@@ -124,5 +124,6 @@ await fs.copyFile(path.join(projectRoot,"SC2MCP.ps1"),path.join(output,"SC2MCP.p
 const privacy=await checkDistributionPrivacy(output,{privateRoots:process.env.SC2_GAME_TOOLKIT_HOME?[process.env.SC2_GAME_TOOLKIT_HOME]:[]});
 await fs.writeFile(path.join(output,'PRIVACY-CHECK.json'),JSON.stringify(privacy,null,2)+'\n');
 if(!privacy.passed)throw Error('PORTABLE_PRIVACY_CHECK_FAILED: '+privacy.violations.map(v=>v.file).join(', '));
+await fs.copyFile(path.join(projectRoot,"SC2MCP-Setup.ps1"),path.join(output,"SC2MCP-Setup.ps1"));
 const manifestSha256=await sealPackage(output);
 process.stdout.write(`${JSON.stringify({ output, bundledNode, privacy, manifestSha256 }, null, 2)}\n`);

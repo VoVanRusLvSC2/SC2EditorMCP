@@ -66,3 +66,16 @@ test("unsafe pointers and simultaneous changes are rejected", async (t) => {
   );
   await assert.rejects(invoke("doctor"), /INVALID_INSTALL_POINTER/);
 });
+
+test("toolkit provisioning fails closed before activation on absent pins or unavailable tools", async (t) => {
+  const { home, make, state, invoke } = await setup(t);
+  const first = await make("current"),
+    second = await make("next");
+  const before = await invoke("install", first);
+  const update = (pin) =>
+    manage("update", home, second.dir, pin, async () => {}, { toolkits: true });
+  await assert.rejects(update(), /TRUSTED_PACKAGE_SHA_REQUIRED/);
+  // Keep the fixture inert even on platforms which try to execute unrecognized files.
+  await assert.rejects(update(second.sha), /NATIVE_SETUP_FAILED/);
+  assert.equal((await state()).active.id, before.id);
+});

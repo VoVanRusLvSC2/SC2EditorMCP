@@ -18,7 +18,14 @@ if(installed){
 }else{
  const download=path.join(base,pin.version+'-download');await fs.mkdir(download,{recursive:true});
  const archive=path.join(download,pin.asset);
- try{await fs.access(archive);}catch(e){if(e.code!=='ENOENT')throw e;execFileSync('gh',['release','download','v'+pin.version,'--repo',pin.repository,'--pattern',pin.asset,'--dir',download],{stdio:['ignore','pipe','pipe'],windowsHide:true});}
+ try{await fs.access(archive);}catch(e){if(e.code!=='ENOENT')throw e;
+ if(process.env.SC2_ARCHIVE_CACHE)await fs.copyFile(path.join(process.env.SC2_ARCHIVE_CACHE,pin.asset),archive);
+ else if(process.env.SC2_MANAGED_SETUP==='1'){
+ const response=await globalThis.fetch('https://github.com/'+pin.repository+'/releases/download/v'+pin.version+'/'+pin.asset,{signal:globalThis.AbortSignal.timeout(60000)});
+ if(!response.ok)throw Error('GAME_AUTHORIZED_ARCHIVE_REQUIRED HTTP '+response.status);
+ await fs.writeFile(archive,new Uint8Array(await response.arrayBuffer()),{flag:'wx'});
+ }
+ else execFileSync('gh',['release','download','v'+pin.version,'--repo',pin.repository,'--pattern',pin.asset,'--dir',download],{stdio:['ignore','pipe','pipe'],windowsHide:true});}
  const bytes=await fs.readFile(archive);
  if(createHash('sha256').update(bytes).digest('hex')!==pin.archiveSha256)throw Error('GAME_RELEASE_ARCHIVE_CHANGED');
  const entries=execFileSync('tar.exe',['-tf',archive],{encoding:'utf8',windowsHide:true}).trim().split(/\r?\n/);

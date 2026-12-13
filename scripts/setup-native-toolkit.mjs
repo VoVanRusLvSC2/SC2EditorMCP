@@ -30,9 +30,10 @@ if(existing){
  console.log(JSON.stringify({ready:true,alreadyInstalled:true,home,...receipt}));
 }else{
 const staging=home+'-staging-'+randomUUID();await fs.mkdir(staging,{recursive:true});
-const expected=nativePublishedChecksum((await get(checksumUrl)).toString('utf8'),name,allowBareChecksum);
+const cached=process.env.SC2_ARCHIVE_CACHE&&await fs.access(path.join(process.env.SC2_ARCHIVE_CACHE,name)).then(()=>process.env.SC2_ARCHIVE_CACHE,e=>{if(e.code!=='ENOENT')throw e;});
+const expected=cached?pin.archiveSha256:nativePublishedChecksum((await get(checksumUrl)).toString('utf8'),name,allowBareChecksum);
 if(expected!==pin.archiveSha256)throw Error('NATIVE_PUBLISHED_CHECKSUM_CHANGED');
-const bytes=await get(url);
+const bytes=cached?await fs.readFile(path.join(cached,name)):await get(url);
 if(sha(bytes)!==expected)throw Error('NATIVE_CHECKSUM_MISMATCH');
 const archive=path.join(staging,name);await fs.writeFile(archive,bytes);
 // Paths are arguments, never shell-interpolated. Extraction preserves all notices.

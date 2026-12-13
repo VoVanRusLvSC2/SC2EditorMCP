@@ -43,7 +43,7 @@ export async function sealPackage(dir) {
   await fs.writeFile(path.join(dir, receipt), data, { flag: "wx" });
   return digest(data);
 }
-async function verify(dir, pin) {
+export async function verify(dir, pin) {
   await regular(dir);
   const raw = await fs.readFile(path.join(dir, receipt), "utf8");
   if (pin && digest(raw) !== pin) throw Error("MANIFEST_CHANGED");
@@ -174,7 +174,41 @@ async function inspectRuntime(dir) {
     notes.gameHint = "Set SC2_GAME_EXE to the verified client build before running a game test.";
   return notes;
 }
-export async function manage(action, home, source, pin, check = smoke) {
+// Enrich only a private, unactivated slot. Never change the portable download.
+async function installToolkits(dir, cache) {
+  const app = path.join(dir, "app");
+  for (const kind of ["native", "game"]) {
+    const env = {
+      ...process.env,
+      NODE_OPTIONS: "",
+      SC2_GAME_ALLOW_LAUNCH: "0",
+      SC2_ARCHIVE_CACHE: cache || "",
+      SC2_MANAGED_SETUP: "1",
+    };
+    delete env.SC2_NATIVE_TOOLKIT_HOME;
+    delete env.SC2_GAME_TOOLKIT_HOME;
+    const result = spawnSync(
+      path.join(dir, "runtime/node.exe"),
+      [path.join(app, "scripts", "setup-" + kind + "-toolkit.mjs")],
+      { cwd: app, env, timeout: 180000, windowsHide: true, encoding: "utf8" },
+    );
+    if (result.status !== 0)
+      throw Error(
+        kind.toUpperCase() + "_SETUP_FAILED " + String(result.error ?? result.stderr).slice(0, 800),
+      );
+    if (JSON.parse(result.stdout)?.ready !== true) throw Error("TOOLKIT_READBACK_FAILED");
+  }
+  if (!cache) throw Error("AUTHORIZED_CATALOG_CACHE_REQUIRED");
+  const dep = await import(pathToFileURL(path.join(app, "dist/integrations/encounter.js")).href);
+  for (const name of ["reference.json", "modkit.cjs"]) {
+    const file = path.join(app, ".modkit-runtime", "encounter", name);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.copyFile(path.resolve(cache, name), file);
+    if (dep.dependencyFile(name).state !== "ready")
+      throw Error("VERIFIED_CATALOG_REQUIRED " + name);
+  }
+}
+export async function manage(action, home, source, pin, check = smoke, options = {}) {
   if (!["doctor", "install", "update", "repair", "rollback"].includes(action))
     throw Error("UNKNOWN_ACTION");
   home = path.resolve(home);
@@ -217,17 +251,36 @@ export async function manage(action, home, source, pin, check = smoke) {
       if (!rel || (!rel.startsWith(".." + path.sep) && rel !== ".." && !path.isAbsolute(rel)))
         throw Error("NESTED_INSTALL_DIRECTORY");
       if (action === "repair") {
-        pin = state.active.sha256;
+        pin = state.active.sourceSha256 ?? state.active.sha256;
         previous = state.previous;
       }
+      const toolkits = options.toolkits || (action === "repair" && state.active.toolkits);
+      if (toolkits && !pin) throw Error("TRUSTED_PACKAGE_SHA_REQUIRED");
       const meta = await verify(source, pin);
       const id = randomUUID(),
         dir = path.join(home, id);
       await fs.cp(source, dir, { recursive: true, errorOnExist: true, force: false });
       await verify(dir, meta.sha256);
-      await check(dir);
-      await verify(dir, meta.sha256);
       active = { ...meta, id };
+      if (toolkits) {
+        const manifest = await fs.readFile(path.join(dir, receipt), "utf8");
+        if (digest(manifest) !== meta.sha256) throw Error("MANIFEST_CHANGED");
+        await installToolkits(dir, options.cache);
+        // Reject replacement or removal of any original package file.
+        const tree = new Map(await scan(dir));
+        for (const [name, sum] of JSON.parse(manifest)) {
+          if (tree.get(name) !== sum) throw Error("PACKAGE_CONTENT_CHANGED");
+        }
+        await fs.unlink(path.join(dir, receipt));
+        active = {
+          ...active,
+          sourceSha256: meta.sha256,
+          sha256: await sealPackage(dir),
+          toolkits: true,
+        };
+      }
+      await check(dir);
+      await verify(dir, active.sha256);
     }
     const tmp = path.join(home, randomUUID() + ".tmp");
     await fs.writeFile(tmp, JSON.stringify({ active, previous }), { flag: "wx" });
@@ -244,5 +297,18 @@ export async function manage(action, home, source, pin, check = smoke) {
   }
 }
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
-  console.log(JSON.stringify(await manage(...process.argv.slice(2, 6)), null, 2));
+  console.log(
+    JSON.stringify(
+      await manage(
+        process.argv[2],
+        process.argv[3],
+        process.argv[4],
+        process.argv[5] || undefined,
+        smoke,
+        { toolkits: process.argv[6] === "toolkits", cache: process.argv[7] },
+      ),
+      null,
+      2,
+    ),
+  );
 }
