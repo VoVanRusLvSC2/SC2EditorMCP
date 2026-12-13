@@ -358,6 +358,7 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
               center: { x: Math.round(p.x), y: Math.round(p.y) },
               radius: cluster.radius,
               ...(cluster.actors && { actors: cluster.actors }),
+              ...(cluster.understory && { understory: true as const }),
             };
           }),
         },

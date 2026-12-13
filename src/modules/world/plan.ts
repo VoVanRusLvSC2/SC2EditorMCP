@@ -454,9 +454,12 @@ export function planWorld(spec: WorldSpec, fitRegionalTerrain = true) {
         throw Error("WORLD_COMPOSITION_REQUIRES_COMPATIBLE_MISSION_ZONE: " + zone.id);
       if (zone.composition.pavingTexture && !zone.composition.pavingRadius)
         throw Error("WORLD_COMPOSITION_PAVING_REQUIRES_RADIUS: " + zone.id);
-      for (const pocket of zone.composition.pockets)
+      for (const pocket of zone.composition.pockets) {
+        if (pocket.understory && (zone.biome !== "natural" || !spec.architecture?.sites[zone.id]?.actionArea))
+          throw Error("WORLD_UNDERSTORY_REQUIRES_NATURAL_ACTION: " + zone.id);
         if (!inBounds(pocket.center))
           throw Error("WORLD_COMPOSITION_POCKET_OUT_OF_BOUNDS: " + zone.id);
+      }
       for (const run of zone.composition.edges) {
         if (!run.points.every(inBounds)) throw Error("WORLD_EDGE_OUT_OF_BOUNDS: " + zone.id);
         for (let i = 1; i < run.points.length; i++) {

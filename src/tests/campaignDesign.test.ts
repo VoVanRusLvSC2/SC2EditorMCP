@@ -13,6 +13,9 @@ import { edgeStations } from "../modules/world/edgeDressing.js";
 import { campaignPool, campaignPoolShape, poolShorePaint } from "../modules/world/campaignPools.js";
 import { architectureStoryLayers } from "../modules/world/architectureSurface.js";
 
+import { fitsUnderstory } from "../modules/world/decorGeometry.js";
+import { versionFor } from "../modules/world/buildSupport.js";
+
 const original = campaignDesign.parse(
   JSON.parse(
     readFileSync(
@@ -40,6 +43,40 @@ test("a yard finish and a dedicated service cluster survive compilation", () => 
   assert.deepEqual(result.composition?.pockets?.map((p) => p.actors), [undefined, ["LandingLights"]]);
   lift.dressing.clusters[1].actors = [];
   assert.equal(campaignDesign.safeParse(design).success, false);
+});
+
+test("low foliage around a natural action respects its full radius and the measured model", () => {
+  const centre = { x: 25, y: 62, radius: 4 };
+  assert.ok(fitsUnderstory(centre, 31.5, 62, 1.5, 2));
+  assert.equal(fitsUnderstory(centre, 31.49, 62, 1.5, 2), false);
+  assert.equal(fitsUnderstory(centre, 31.5, 62, 1.5, 2.01), false);
+  assert.equal(fitsUnderstory(centre, 33, 62, 1.51, 2), false);
+  assert.equal(fitsUnderstory(undefined, 34, 62, 1, 1), false);
+  const design = campaignDesign.parse(
+    JSON.parse(
+      readFileSync(new URL("../../examples/mission-sdk/glass-orchard.campaign.json", import.meta.url), "utf8"),
+    ),
+  );
+  const refuge = design.sites.find((site) => site.id === "Refuge")!;
+  refuge.dressing = {
+    actors: ["Bush"],
+    density: 0.8,
+    clusters: [{ at: [0, 0], radius: 10, actors: ["Bush"], understory: true }],
+  };
+  const make = () => resolveWorldSpec(compileCampaignDesign(campaignDesign.parse(design), 49073));
+  const spec = make();
+  assert.equal(versionFor(spec), 222);
+  planWorld(spec);
+  spec.zones.find((z) => z.id === "Refuge")!.biome = "engineered";
+  assert.throws(() => planWorld(spec), /WORLD_UNDERSTORY_REQUIRES_NATURAL_ACTION/);
+  const cluster = refuge.dressing.clusters[0];
+  delete cluster.actors;
+  assert.equal(campaignDesign.safeParse(design).success, false);
+  cluster.actors = Array.from({ length: 33 }, (_, i) => "Plant" + i);
+  assert.equal(campaignDesign.safeParse(design).success, false);
+  cluster.actors = ["Bush"];
+  delete cluster.understory;
+  assert.ok(versionFor(make()) < 222);
 });
 
 test("shore equipment and pavement follow the dry side for either contour direction", () => {

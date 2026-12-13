@@ -110,6 +110,7 @@ const edgeRun = z
     "Gates require a blocking wall on the existing terrain",
   );
 export const courtFinish = z.enum(["safety", "freight", "landing"]);
+export const pocketActors = z.array(id).min(1).max(32);
 const zoneSpec = z
   .object({
     id,
@@ -180,7 +181,8 @@ const zoneSpec = z
               .object({
                 center: mapPoint,
                 radius: z.number().min(4).max(24),
-                actors: z.array(id).min(1).max(32).optional(),
+                actors: pocketActors.optional(),
+                understory: z.literal(true).optional(),
                 count: z.number().int().min(2).max(80).optional(),
                 material: id.optional(),
                 paint: z.literal(true).optional(),
@@ -196,6 +198,10 @@ const zoneSpec = z
                 facing: z.number().min(-360).max(360).optional(),
               })
               .strict()
+              .refine(
+                (pocket) => !pocket.understory || (pocket.actors && !pocket.paint && !pocket.count),
+                "Understory requires an explicit palette without paint or fixed counts",
+              )
               .refine(
                 (pocket) => !pocket.paint || pocket.material,
                 "Painted pockets require a material",

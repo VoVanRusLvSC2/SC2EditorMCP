@@ -98,7 +98,23 @@ The operation rejects missing support, repeat edits and exceeded budgets.
 
 Each `dressing.clusters[]` can optionally specify `actors` to reserve that
 cluster for particular props. Leave at least one general cluster for the
-remaining actors. The native placement checks still apply to every cluster.
+remaining actors. A cluster accepts up to 32 actor IDs. The native placement
+checks still apply to every cluster.
+
+On a natural site with an action area, set `understory: true` on a cluster to
+bring small props closer to the action. Supply an explicit palette. For example,
+use this cluster alongside the general clusters on a forest site.
+
+```json
+{"at":[0,0],"radius":10,"actors":["RockSmall","AgriaShrub","AgriaUnderbrush","Bush"],"understory":true}
+```
+
+The measured footprint radius must be at most 1.5 cells and the height at most
+two units at the actual scale. The full footprint stays at least one cell
+outside the action disc. Road clearance, terrain support and reserved positions
+still apply. Each requested cluster needs at least one accepted placement.
+If no model fits, planning reports `WORLD_UNDERSTORY_NO_SUPPORT`. Check the
+site and cluster coordinates, then adjust the palette or move the cluster.
 
 To add a measured group without moving the existing scene, pass `addGroups`
 to `world.skeleton` on an architecture atlas. Each entry takes a zone ID and

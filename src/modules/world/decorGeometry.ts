@@ -8,6 +8,21 @@ export function modelVariationIndices(files: readonly string[]) {
   ].sort((a, b) => a - b);
 }
 
+// Only measured ground-level scenery can use the inner band around an
+// action. Reserve one extra cell outside the full footprint for the squad.
+export function fitsUnderstory(
+  action: { x: number; y: number; radius: number } | undefined,
+  x: number,
+  y: number,
+  radius: number,
+  height: number,
+) {
+  return !!action &&
+    radius > 0 && radius <= 1.5 &&
+    height >= 0 && height <= 2 &&
+    Math.hypot(x - action.x, y - action.y) >= action.radius + radius + 1;
+}
+
 export function monumentalFace(id: string) {
   return /Temple|Altar|Archway|Statue|Inlay|Facade|Wall|Banner/.test(id);
 }

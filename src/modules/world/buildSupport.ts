@@ -31,6 +31,10 @@ export const previousVersionFor = (spec: WorldSpec) =>
 export const hasCampaignStages = (spec: WorldSpec) =>
   !!spec.missionLead || spec.stages?.some((s) => s.via || s.clearGroup || s.waves);
 export const versionFor = (spec: WorldSpec) =>
+  spec.zones.some((zone) => zone.composition?.pockets.some((p) => p.understory))
+    ? 222
+    : priorCompositionVersion(spec);
+const priorCompositionVersion = (spec: WorldSpec) =>
   spec.architecture &&
   Object.values(spec.architecture.sites).some((s) => s.composition?.interfaceFrame)
     ? 221

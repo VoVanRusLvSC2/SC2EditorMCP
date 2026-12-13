@@ -13,7 +13,7 @@ import { routeEdgeDistance, seedFor } from "./plan.js";
 import { isCargoProp } from "./cargo.js";
 import { companionPoint } from "./composition.js";
 import { dominantMaterial } from "./linkedDecor.js";
-import { modelVariationIndices, monumentalFace, facingNearestRoute } from "./decorGeometry.js";
+import { modelVariationIndices, monumentalFace, facingNearestRoute, fitsUnderstory } from "./decorGeometry.js";
 import type { prepareDecor } from "./prepareDecor.js";
 
 export async function dressZones({
@@ -55,7 +55,10 @@ export async function dressZones({
     const reference = coverage?.zones[index];
     const natural = zone.biome === "natural";
     const forest = (styled?.profile ?? reference?.profile) === "forest" && natural;
-    if (!zone.distinctActors && !styled && !reference) continue;
+    const understory = zone.composition?.pockets.filter((p) => p.understory) ?? [];
+    const planted = new Set<(typeof understory)[number]>();
+    const action = spec.architecture?.sites[zone.id]?.actionArea;
+    if (!zone.distinctActors && !styled && !reference && !understory.length) continue;
     const mirror =
       spec.mode === "ladder"
         ? plan.zones.findIndex(
@@ -443,6 +446,8 @@ export async function dressZones({
         const owner = plan.blocks[Math.floor(y / 8) * (spec.width / 8) + Math.floor(x / 8)];
         if (owner !== index && (!interior || !room.room)) continue;
         if (pocket?.material && dominantMaterial(surface, x, y) !== pocket.material) continue;
+        if (pocket?.understory && !fitsUnderstory(action, x, y, radius, size.height * scale))
+          continue;
         if (inFarmPlot(x, y, radius)) continue;
         if (canopy && /Tree|Canopy|Palm/i.test(id)) {
           const boundary = naturalBoundary?.(index, x, y);
@@ -561,10 +566,10 @@ export async function dressZones({
           ) ||
           Math.min(x, y, spec.width - x, spec.height - y) < radius + 2 ||
           plan.zones.some((z) => {
-            const authoredYard = pocket?.paint && z === zone;
+            const closeDressing = (pocket?.paint || pocket?.understory) && z === zone;
             return (
               Math.hypot(x - z.center.x, y - z.center.y) <
-              radius + (authoredYard || (composed && !natural) ? 4 : 9)
+              radius + (closeDressing || (composed && !natural) ? 4 : 9)
             );
           }) ||
           plan.expansions.some((p) => Math.hypot(x - p.x, y - p.y) < radius + 10) ||
@@ -701,6 +706,7 @@ export async function dressZones({
           landscapeAnchors.push({ point, radius });
         }
         if (placementRole) placedInZone.push({ x, y, radius, role: placementRole });
+        if (pocket?.understory) planted.add(pocket);
         if (interior) interiorProps++;
         placed++;
         actors.add(model.actor.id);
@@ -795,6 +801,16 @@ export async function dressZones({
             " " +
             [...rule.actors, ...compactActors].join(", "),
         );
+    }
+    // A requested cluster must get support before optional filler uses up the budget.
+    for (const pocket of understory) {
+      for (const id of pocket.actors!) {
+        if (!edgeActors.has(id) && !actors.has(id)) await place(id);
+      }
+    }
+    for (const pocket of understory) {
+      if (!planted.has(pocket))
+        throw Error("WORLD_UNDERSTORY_NO_SUPPORT: " + zone.id + "/" + JSON.stringify(pocket.center));
     }
     const padActors = new Set(
       pockets?.flatMap((pocket) => (pocket.paint ? (pocket.actors ?? []) : [])) ?? [],

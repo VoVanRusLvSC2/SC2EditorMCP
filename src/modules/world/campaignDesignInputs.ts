@@ -1,7 +1,7 @@
 import { campaignCatalog } from "./campaignCatalog.js";
 import { sceneRole } from "./sceneEvidenceInputs.js";
 import { z } from "zod/v4";
-import { courtFinish, worldId, worldSize, worldSpec } from "./planInputs.js";
+import { courtFinish, pocketActors, worldId, worldSize, worldSpec } from "./planInputs.js";
 import { missionArchitectureSchema } from "./missionArchitecture.js";
 import { sectors } from "./sectors.js";
 import { roadFlank } from "./roadReliefInputs.js";
@@ -65,9 +65,11 @@ const site = z
               .object({
                 at: coord,
                 radius: z.number().min(4).max(24),
-                actors: z.array(worldId).min(1).max(128).optional(),
+                actors: pocketActors.optional(),
+                understory: z.literal(true).optional(),
               })
-              .strict(),
+              .strict()
+              .refine((cluster) => !cluster.understory || !!cluster.actors, "Understory needs actors"),
           )
           .min(1)
           .max(12),
