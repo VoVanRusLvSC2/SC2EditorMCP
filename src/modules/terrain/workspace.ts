@@ -39,7 +39,7 @@ import {
 } from "./operations.js";
 import {
   featureRecipe,
-  generateRecipe,
+  generateOperations,
   TERRAIN_STYLES,
   type FeatureArgs,
   type GenerateArgs,
@@ -1146,7 +1146,7 @@ export class TerrainWorkspace {
     return this.plan({
       directory: generate.directory,
       operations: [
-        ...this.generateOperations(generate, state),
+        ...generateOperations(generate, state),
         ...(lighting ? [{ op: "lighting.assign" as const, id: lighting }] : []),
       ],
     });
@@ -1199,7 +1199,7 @@ export class TerrainWorkspace {
         browse: this.browse,
         workspace: this.workspace,
         load: this.load.bind(this),
-        generateOperations: this.generateOperations.bind(this),
+        generateOperations,
         plan: this.plan.bind(this),
         checked: this.checked.bind(this),
         surface: this.surface.bind(this),
@@ -1212,25 +1212,7 @@ export class TerrainWorkspace {
   async generate(args: GenerateArgs) {
     args = terrainGenerateSchema.parse(args);
     const s = await this.state(args.directory);
-    return this.plan({ directory: args.directory, operations: this.generateOperations(args, s) });
-  }
-  private generateOperations(args: GenerateArgs, s: TerrainState) {
-    if (args.textureMode === "preserve") return generateRecipe(args);
-    for (const patch of args.materials?.patches ?? [])
-      if (!s.descriptor.textures.some((t) => t.id === patch.texture))
-        throw Error("TEXTURE_NOT_IN_ACTIVE_PALETTE: " + patch.texture);
-    if (args.materials?.patches?.length && !args.materials.base) return generateRecipe(args);
-    let texture = args.materials?.base;
-    const style = TERRAIN_STYLES[args.style];
-    if (!texture)
-      texture = s.descriptor.textures.find(
-        (t) => t.id && style.terms.some((term) => t.id.toLowerCase().includes(term)),
-      )?.id;
-    if (!texture)
-      throw new Error(
-        `STYLE_MATERIAL_UNRESOLVED: ${args.style}; use terrain.assets and palette.update, or supply an existing materials.base texture`,
-      );
-    return generateRecipe(args, texture);
+    return this.plan({ directory: args.directory, operations: generateOperations(args, s) });
   }
   async feature(name: string, args: FeatureArgs) {
     args = terrainFeatureSchema.parse(args);
@@ -1248,7 +1230,7 @@ export class TerrainWorkspace {
         state: this.state.bind(this),
         plan: this.plan.bind(this),
         checked: this.checked.bind(this),
-        generateOperations: this.generateOperations.bind(this),
+        generateOperations,
         remember: this.remember.bind(this),
         pinBrowseFingerprint: (id, fingerprint) => {
           this.plans.get(id)!.browseFingerprint = fingerprint;

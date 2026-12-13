@@ -1,3 +1,4 @@
+import type { TerrainState } from "./operations.js";
 import type {
   Brush,
   Point2,
@@ -218,3 +219,22 @@ export function featureRecipe(
   }
   return operations;
 }
+
+export function generateOperations(args: GenerateArgs, s: TerrainState) {
+    if (args.textureMode === "preserve") return generateRecipe(args);
+    for (const patch of args.materials?.patches ?? [])
+      if (!s.descriptor.textures.some((t) => t.id === patch.texture))
+        throw Error("TEXTURE_NOT_IN_ACTIVE_PALETTE: " + patch.texture);
+    if (args.materials?.patches?.length && !args.materials.base) return generateRecipe(args);
+    let texture = args.materials?.base;
+    const style = TERRAIN_STYLES[args.style];
+    if (!texture)
+      texture = s.descriptor.textures.find(
+        (t) => t.id && style.terms.some((term) => t.id.toLowerCase().includes(term)),
+      )?.id;
+    if (!texture)
+      throw new Error(
+        `STYLE_MATERIAL_UNRESOLVED: ${args.style}; use terrain.assets and palette.update, or supply an existing materials.base texture`,
+      );
+    return generateRecipe(args, texture);
+  }
