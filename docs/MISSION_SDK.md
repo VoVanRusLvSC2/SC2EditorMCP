@@ -198,6 +198,16 @@ hashes the atlas, reopens each archive and checks its components. Only the
 build-time minimap is covered exclusively by the archive hash. A passing run
 provides technical evidence. Independent visual review is still required.
 
+For the Reserve Line controls, keep each playthrough in `CONTROLS/Play/CASE_ID`
+with `Run.json` and the six original `Scene0.png` through `Scene5.png` captures.
+Run `node scripts/world-quality-play.mjs CONTROLS` to check the five spatial
+objectives, observed camera poses, hashes and the English Victory dialog.
+Windows OCR reads the frames before and after the final movement. A missing
+run, unavailable OCR or unconfirmed dialog leaves the result unknown.
+Diagnostics can have partial coverage. The audit reports observed errors
+and keeps coverage separate. The finale sample uses the final approach,
+before the dialog obscures the scene. The script never launches the game.
+
 Run `node scripts/world-quality-score.mjs` to emit the 60-case schedule. For each
 case collect the candidate and reference capture hashes, archive revision, shared
 camera and event phase, technical outcome and two independent absolute ratings.
