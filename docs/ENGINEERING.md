@@ -1,5 +1,7 @@
 # Engineering guide
 
+See [alpha.22 workflow examples, startup and installation checks](ALPHA22_VALIDATION.md) for the candidate.
+
 Start with the [authoring protocol](AUTHORING_PROTOCOL.md) and [module index](AUTHORING_MODULES.md). Use this page for the current entry points, ownership and release checks. Reports under `work/` describe individual runs against their recorded inputs. The running server's `tools/list` is authoritative for the active profile.
 
 ## Start a session

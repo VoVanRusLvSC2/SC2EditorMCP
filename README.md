@@ -1,5 +1,8 @@
 # SC2EditorMCP
 
+[Engineering guide, workflow examples and Windows diagnostics](docs/ENGINEERING.md)
+
+
 [Current engineering guide](docs/ENGINEERING.md) · [Session status and task guides](docs/ENGINEERING.md#start-a-session) · [Windows installation and rollback](docs/ENGINEERING.md#windows-lifecycle)
 
 Build and edit StarCraft II maps and mods through an MCP client. You can turn a Galaxy mission into editable trigger folders, create heroes with native abilities, or edit a map already open in the Galaxy Editor. The server runs locally.

@@ -1,5 +1,7 @@
 # Release candidate verification
 
+See [engineering, client examples and setup](ALPHA22_VALIDATION.md).
+
 The Windows baseline is 7cdddc50, Node 24, seven fresh processes per profile and 30 warm calls each. Collect emitted tool definitions with SC2_BENCH_CONTRACTS=1 and compare all 23 profiles with the same benchmark script. Preserve the existing 646 all-profile commands. A new measurement cannot replace a failed test on a different revision.
 
 | Profile | First response baseline / target (ms) | Baseline p95 (ms) | Peak target (MiB) |
