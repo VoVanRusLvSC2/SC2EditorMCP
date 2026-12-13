@@ -14,7 +14,7 @@ import { acknowledgeSavedUiBuffers } from "./savedUiBuffer.js";
 import { acknowledgeSavedDataBuffers } from "./savedDataBuffer.js";
 import { dataGroupJournal, liveDataAnchorId, rememberNativeDataAnchor, transitionGroup } from "./dataGroupJournal.js";
 import { savedMidnightRgb } from "./savedLighting.js";
-import { savedInventory, compareInventory } from "./savedInventory.js";
+import { savedInventory, compareInventory, inspectLocales } from "./savedInventory.js";
 import { savedTriggerLibraryIds, verifySavedTriggerArtifacts } from "./savedTriggerArtifacts.js";
 import { readDocumentState } from "./documentState.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
@@ -219,6 +219,7 @@ export class LiveDocument {
       windowId: w.windowId,
       processId: w.processId,
       processStart: w.processStart,
+      localeRisk: await inspectLocales(archive.archive),
       documentDirty: state.needsSave,
       stateComplete: state.complete,
       pendingXmlBuffers: state.pendingXmlBuffers,
@@ -654,6 +655,11 @@ export class LiveDocument {
         ? await savedTriggerLibraryIds(target.archive).catch(() => undefined)
         : undefined;
       const inventory = await savedInventory(target.archive);
+      if (inventory?.risk.multiple) {
+        return {...receipt, status:"stopped" as const, saved:false,
+          localeRisk: inventory.risk, error:"LIVE_SAVE_MULTIPLE_LOCALES",
+          recovery:"Keep the document open. Review all affected locales before saving. Native Save can drop inactive translations."};
+      }
       const revision = await beginSavedRevision(this.root, target.archive, before.sha256, latest);
       if ((await this.archive(target.archive)).sha256 !== before.sha256)
         throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED");
@@ -757,7 +763,7 @@ export class LiveDocument {
               const triggerArtifacts = priorTriggerIds
                 ? await verifySavedTriggerArtifacts(target.archive, priorTriggerIds).catch(() => unavailable)
                 : watchTriggerArtifacts ? unavailable : undefined;
-              const componentInventory = compareInventory(inventory, inventory ? await savedInventory(target.archive) : undefined);
+              const componentInventory = compareInventory(inventory?.rows, inventory ? (await savedInventory(target.archive))?.rows : undefined);
               if ((inventory || watchTriggerArtifacts || bufferReceipt.refreshedModuleCaptions?.length) &&
                   (await this.archive(target.archive)).sha256 !== after.sha256)
                 throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED_AFTER_NATIVE_SAVE");
@@ -789,6 +795,7 @@ export class LiveDocument {
           status: "unknown" as const,
           saved: false,
           pendingRevisionId: revision.id,
+          recoverySteps: ["live.document.status", "live.document.history_recover", "live.history", "live.undo"],
           error: String(error),
           recovery:
             "Inspect live.document.status and native dialogs; do not automatically repeat Save",
