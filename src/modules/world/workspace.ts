@@ -9,7 +9,6 @@ import {
 } from "./atlasGroups.js";
 import {
   lightAdditions,
-  repairSteps,
   verifyComponents,
   publishPlan,
   readPlan,
@@ -2462,22 +2461,13 @@ export class WorldWorkspace {
     const requestedFrontages = spec.zones
       .filter((z) => spec.architecture?.sites[z.id]?.composition?.frontage)
       .map((z) => z.id);
-    const reviewed = await reviewCampaignBuild(
+    return reviewCampaignBuild(
       this.workspace,
       input,
       { ...build, requestedFrontages },
       (file) => this.key(file),
       gameplay || undefined,
     );
-    if (!build.stage) return reviewed;
-    return {
-      ...reviewed,
-      repairPlan: reviewed.repairs.map(({ axis, title }) => ({
-        axis,
-        title,
-        levels: repairSteps(axis),
-      })),
-    };
   }
 
   async refineCampaign(input: z.output<typeof campaignRefinementInput>, signal?: AbortSignal) {
@@ -2885,7 +2875,7 @@ export class WorldWorkspace {
       ...(previousSurfaceDecision && { previousSurfaceDecision }),
       ...(previousDressingDecisions.length && { previousDressingDecisions }),
       ...(stagedRepair && {
-        repairPlan: "repairPlan" in baseline ? baseline.repairPlan : [],
+        repairPlan: baseline.repairPlan ?? [],
         localLightEdit: !!additions,
         campaignFillEdit: !!fill,
         localGroups,

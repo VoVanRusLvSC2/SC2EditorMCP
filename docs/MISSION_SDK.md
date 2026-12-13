@@ -162,7 +162,11 @@ cell. Its route cross-section in MCP reports the widest continuous gap between
 known footprints. Terrain and actor clearance still require the movement audit.
 
 For staged reviews, `world.critic` maps observations that need rework to
-their earliest affected level. `world.critic_refine` can apply an additive
+their earliest affected level. The response and saved review include the same
+`repairPlan`, including camera, lighting and gameplay findings. A free-form
+zone correction or a technical failure has `needsClassification: true` and
+empty `levels` until the cause is known. Missing evidence alone does not
+trigger an edit. `world.critic_refine` can apply an additive
 lighting change directly to the chosen atlas. Other automatic composition
 changes rebuild the scene and replay local paint in order. A supplied
 candidate plan controls its own surface. The result still needs visual review.

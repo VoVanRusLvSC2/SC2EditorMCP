@@ -1,6 +1,6 @@
 import { atlasAxis, campaignCriticInput } from "./campaignCriticInputs.js";
 export { campaignCriticInput, campaignRefinementInput } from "./campaignCriticInputs.js";
-import { weakHold } from "./holdBoundary.js";
+import { planReviewRepairs } from "./reviewStages.js";
 import { compareTerrainExtent } from "./terrainOverview.js";
 import { reviewSpill, type LooseLight } from "./sceneSpill.js";
 import { silhouetteReview, frontageReview } from "./gameSilhouette.js";
@@ -28,7 +28,7 @@ type Audit = MissionArchitectureAudit & {
   coverage?:ReturnType<typeof import("./worldCoverage.js").worldCoverage>;
   requiredViews?: ViewRequest[]; archiveSha256?: string; archiveComponentsVerified?: boolean };
 export type CampaignCriticBuild = Parameters<typeof inspectPlaythrough>[4] & { textureCoverage?:ReturnType<typeof import('./worldCoverage.js').textureCoverage>;requestedFrontages?:string[];sightlines?:Sightlines;archive: string; revision: string; scope?: string;
-  archiveReopened?: boolean; architecture?: { audit: string;atlas?:{survey:string;surveySha256:string} } };
+  stage?: { level: number }; archiveReopened?: boolean; architecture?: { audit: string;atlas?:{survey:string;surveySha256:string} } };
 
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 async function readArchive(workspace: Workspace, filename: string, revision: string) {
@@ -210,10 +210,13 @@ export async function reviewCampaignBuild(workspace: Workspace, input: CriticInp
     ...(playthrough?.diagnostics==="inconclusive"?["playthrough diagnostics"]:[]),
     ...missingPhases.map(v=>"playthrough "+v.id),
   ]:[];
-  const status = spill.length||borders.some(b=>b.status==="review")||technicalFailures.length || zoneRepairs.length || viewReview.repairs.length || gameplay?.views.some(v=>v.repair||v.findings.includes(weakHold)||v.findings.includes("little_spatial_detail_variation")) ? "revise" :
+  const repairPlan = planReviewRepairs({
+    repairs: baseDecision.repairs, zoneRepairs, technicalFailures, spill, viewReview, gameplay,
+  });
+  const status = repairPlan.length ? "revise" :
     baseDecision.status==="accepted"&&(viewReview.missing.length||pendingEvidence.length)?"needs_review":
     baseDecision.status === "accepted" && missingZoneFindings.length ? "needs_review" : baseDecision.status;
-  const decision = { ...baseDecision, status, spill,...(build.textureCoverage&&{textureCoverage:build.textureCoverage}), ...(sightlines&&{sightlines}),...(seams&&{materialSeams:seams}), ...(sceneChecks&&{sceneChecks}), ...(playthrough && {playthrough}), ...(pendingEvidence.length&&{pendingEvidence}), ...(gameplay && {gameplay}), ...(audit?.requiredViews && {viewReview}) } as const;
+  const decision = { ...baseDecision, status, ...(build.stage && { repairPlan }), spill,...(build.textureCoverage&&{textureCoverage:build.textureCoverage}), ...(sightlines&&{sightlines}),...(seams&&{materialSeams:seams}), ...(sceneChecks&&{sceneChecks}), ...(playthrough && {playthrough}), ...(pendingEvidence.length&&{pendingEvidence}), ...(gameplay && {gameplay}), ...(audit?.requiredViews && {viewReview}) } as const;
   const root = workspace.resolveUserPath(".sc2mcp-output/campaign-reviews");
   await fs.mkdir(root, { recursive: true });
   const directory = await fs.mkdtemp(path.join(root, "review-"));

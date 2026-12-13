@@ -201,23 +201,7 @@ export function zoneDecisions({ spec, layout }: Pick<Inputs, "spec" | "layout">)
 }
 
 // Map the critic's existing observation axes to the earliest decision they invalidate.
-export function repairSteps(axis: string) {
-  switch (axis) {
-    case "mission-route":
-    case "storytelling":
-      return [1, 2, 3] as const;
-    case "terrain":
-    case "encounters":
-      return [2, 3] as const;
-    case "materials":
-    case "functional-props":
-    case "lighting":
-    case "map-edge":
-      return [3] as const;
-    default:
-      throw Error("WORLD_UNKNOWN_REVIEW_AXIS: " + axis);
-  }
-}
+export { repairSteps } from "./reviewStages.js";
 
 // Do not treat global exposure or removal of an existing light as an append-only edit.
 export function lightAdditions(before: WorldSpec, after: WorldSpec) {

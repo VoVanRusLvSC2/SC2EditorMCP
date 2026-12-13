@@ -1,3 +1,4 @@
+import { planReviewRepairs } from "../modules/world/reviewStages.js";
 import { matchReferences } from "../modules/world/stageReferences.js";
 import { groupLayout, addedGroups, type GroupEdit } from "../modules/world/atlasGroups.js";
 import assert from "node:assert/strict";
@@ -404,4 +405,34 @@ test("crossing cells link both approaches, waypoint events and reverse traversal
   assert.ok(c.neighbors.some((n) => n.transition));
   spec.stages = [{ id: "Rescue", zone: "East", via: ["West"], title: "Rescue", mechanic: "Reach" }];
   assert.equal(at(1, 1).events?.[0].id, "Rescue");
+});
+
+test("automatic review findings reach the staged repair plan without author observations", () => {
+  const view = { id: "LiftExit", site: "Lift" };
+  const clean = {
+    repairs: [], zoneRepairs: [], technicalFailures: [], spill: [],
+    viewReview: { repairs: [], borders: [{ ...view, status: "reframed" }] },
+  };
+  assert.deepEqual(planReviewRepairs(clean), []);
+  const plan = planReviewRepairs({
+    ...clean,
+    viewReview: { repairs: [{ ...view, reason: "predominantly_dark" }], borders: [{ ...view, status: "review" }] },
+    gameplay: { views: [{ ...view, repair: "review_focal_light",
+      findings: ["indistinct_hold_boundary", "little_spatial_detail_variation"] }] },
+    spill: [{ light: view, hits: [{ view: "Exit" }, { view: "Entrance" }] }],
+  });
+  assert.deepEqual(plan.map(p => p.axis), [
+    "lighting", "lighting", "map-edge", "lighting", "materials", "functional-props",
+  ]);
+  assert.deepEqual(plan[0].frames, ["Exit", "Entrance"]);
+  for (const item of plan) {
+    assert.equal(item.site, "Lift");
+    assert.deepEqual(item.levels, [3]);
+  }
+  const unclassified = planReviewRepairs({
+    ...clean, technicalFailures: ["Runtime errors in playthrough"],
+    zoneRepairs: [{ frame: "Gate", change: "Restore the arrival" }],
+  });
+  assert.equal(unclassified.length, 2);
+  assert.ok(unclassified.every(item => item.needsClassification && !item.levels.length));
 });
