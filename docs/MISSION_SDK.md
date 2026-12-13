@@ -57,6 +57,24 @@ the plan's dependencies, checks existing placements, repeats the movement
 audit and rejects changes outside Objects and Preload.xml. The old atlas stays
 available.
 
+To add a measured group without moving the existing scene, pass `addGroups`
+to `world.skeleton` on an architecture atlas. Each entry takes a zone ID and
+the usual decor group properties. Groups run after dressing. For a relative
+group, include its target in the same request. For example, a Valhalla
+site named Lift can use this patch.
+
+```json
+{"planId":"<atlas>","addGroups":[{"zone":"Lift","id":"LiftApproach","placement":{"kind":"anchor","offset":{"x":-7,"y":0},"heading":90},"members":[{"actor":"LandingLights","count":2}]}]}
+```
+
+The new plan preserves the original concept and district decisions. The
+solver checks the models against the existing objects, working floors and
+access routes. A successful edit changes only Objects and optionally the
+preload list. `stage.indexedCells` counts newly indexed cells. Older atlases
+without footprint contact records receive a full index scan. Circulation
+is always checked across the map. A cell can also return the IDs of groups
+whose footprints cover it.
+
 For a local material edit, call `world.skeleton` on a frozen plan with a
 `paint` array of 1–32 terrain texture brushes. For example, on a Valhalla
 plan whose local bank contains the selected material, use this request.

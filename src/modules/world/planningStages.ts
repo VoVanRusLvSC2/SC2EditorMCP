@@ -12,6 +12,13 @@ export type Planning = {
 };
 export type Frozen = {
   sha256: string;
+  indexedCells?: number;
+  groupRevision?: {
+    basedOn: string;
+    changed: string[];
+    count: number;
+    groups: { zone: string; id: string }[];
+  };
   paintHistory?: Omit<import("./frozenScene.js").SurfaceBrush, "directory">[][];
   surfaceRevision?: {
     basedOn: string;
@@ -123,9 +130,11 @@ export function summary(planId: string, stage: Stage) {
     scope: stage.scope,
     buildable: stage.level === 3,
     coverage: stage.frozen?.coverage,
+    indexedCells: stage.frozen?.indexedCells,
     snapshotSha256: stage.frozen?.sha256,
     lightingRevision: stage.frozen?.lightingRevision,
     surfaceRevision: stage.frozen?.surfaceRevision,
+    groupRevision: stage.frozen?.groupRevision,
   };
 }
 

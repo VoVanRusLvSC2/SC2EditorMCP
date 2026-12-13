@@ -59,7 +59,7 @@ export async function describeBuild({
   state,
   key,
 }: BuildInputs &
-  Omit<Awaited<ReturnType<typeof restoreScene>>, "description"> &
+  Omit<Awaited<ReturnType<typeof restoreScene>>, "description" | "previousIndex"> &
   Awaited<ReturnType<typeof renderBuildPreviews>> &
   Awaited<ReturnType<typeof verifyBuild>>) {
   const receipt = {

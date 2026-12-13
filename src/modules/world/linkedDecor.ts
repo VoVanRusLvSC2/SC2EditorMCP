@@ -9,7 +9,7 @@ import { facilityPassageDistance, facilitySpaceDistance, perimeterBlocks } from 
 import { routeEdgeDistance, type WorldLayout, type WorldSpec } from "./plan.js";
 import { riverDepth, roomDistance, type Structures } from "./structures.js";
 
-type Reservation = Point2 & { radius: number };
+type Reservation = Point2 & { radius: number; group?:string };
 type Group = WorldLayout["decorGroups"][number];
 type ResolveModel = (id: string, variation: number) => Promise<Awaited<ReturnType<DecorPalette["resolve"]>> | undefined>;
 const sideAngles = { front: 0, left: Math.PI / 2, back: Math.PI, right: -Math.PI / 2 };
@@ -173,7 +173,7 @@ export async function placeLinkedDecor(
           position: { ...p, z: height }, rotation, flags: { HeightAbsolute: "1" },
           ...(tint ? { tint } : {}),
         });
-        used.push({ ...p, radius: item.radius });
+        used.push({ ...p, radius: item.radius, group:group.id });
       }
       placed.set(group.id, { center, angle });
       groups.push({

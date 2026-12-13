@@ -519,6 +519,8 @@ export function architectureGridHtml(grid: ReturnType<typeof architectureGrid>, 
         ["Флаги вершин",h.map(j=>cells.flags[j]).join(" / ")],["Маска запрета",blocked?"Закрыто":"Нет запрета в маске"],
         ["Вода",["Нет","Есть","Уровень неизвестен"][water]]]);
       surface.replaceChildren(label("h3","Текстуры · 8×8"));
+      const groups=[...new Set((cells.index.occupied[i]??[]).map(id=>cells.index.footprints[id].group).filter(Boolean))];
+      if(groups.length)details.append(label("dt","Группы объектов"),label("dd",groups.join(" · ")));
       const weights=atob(cells.patterns[cells.masks[i]]);
       for(let k=0;k<8;k++){
         const values=Array.from({length:64},(_,n)=>weights.charCodeAt(8*n+k));

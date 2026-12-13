@@ -1,3 +1,6 @@
+import { fitGroups, type GroupEdit } from "./atlasGroups.js";
+import type { RetryAccent } from "./accentTrials.js";
+import type { CourtFloor } from "./operationalCourts.js";
 import { PlanStore } from "../../core/planStore.js";
 import { editorLoadFiles, editorLoadPath, prepareEditorLoad } from "../map/editorLoad.js";
 import { promises as fs } from "node:fs";
@@ -21,7 +24,7 @@ import { buildMission } from "./buildMission.js";
 import { sightAssets } from "./sceneVisibility.js";
 import { verifyComponents, type Frozen } from "./planningStages.js";
 import type { BuildInputs } from "./workspace.js";
-import { compileCellIndex } from "./cellIndex.js";
+import { compileCellIndex, extendCellIndex } from "./cellIndex.js";
 
 const maxBytes = 192 * 1024 * 1024;
 const compress = promisify(gzip),
@@ -154,7 +157,7 @@ export async function reviseLights(inputs: BuildInputs, lights: Lights) {
   )
     throw Error("WORLD_LIGHT_CHANGED_PLACEMENTS");
   await fs.writeFile(path.join(s.dir, "Objects"), s.objects.source);
-  const sealed = await sealScene(inputs, s, s.description);
+  const sealed = await sealScene(inputs, s, s.description, initial.length);
   const before = inputs.frozen.components,
     after = sealed.frozen.components;
   const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
@@ -165,6 +168,7 @@ export async function reviseLights(inputs: BuildInputs, lights: Lights) {
     changed.some((name) => !["Objects", "Preload.xml"].includes(name))
   )
     throw Error("WORLD_LIGHT_CHANGED_COMPONENTS: " + changed.join(","));
+  sealed.frozen.groupRevision = inputs.frozen.groupRevision;
   sealed.frozen.surfaceRevision = inputs.frozen.surfaceRevision;
   sealed.frozen.paintHistory = inputs.frozen.paintHistory;
   sealed.frozen.lightingRevision = {
@@ -220,6 +224,7 @@ export async function reviseSurface(
   );
   if (!changed.includes("t3TextureMasks") || changed.some((name) => !keys.includes(name)))
     throw Error("WORLD_SURFACE_CHANGED_COMPONENTS: " + changed.join(","));
+  sealed.frozen.groupRevision = inputs.frozen.groupRevision;
   sealed.frozen.lightingRevision = inputs.frozen.lightingRevision;
   if (!inputs.frozen.surfaceRevision || inputs.frozen.paintHistory)
     sealed.frozen.paintHistory = [...(inputs.frozen.paintHistory ?? []), brushes];
@@ -232,12 +237,88 @@ export async function reviseSurface(
   return sealed;
 }
 
+function auditCirculation(
+  inputs: BuildInputs,
+  s: Scene | Restored,
+  state: Restored["state"],
+  objects: ReturnType<PlacementDocument["list"]>,
+  reserveFloor?: (floor: CourtFloor) => void,
+) {
+  const { architecture, spec, structures, courts, landscapeOnly } = inputs;
+  const footprints = [
+    ...s.assembled.reserved,
+    ...s.permanentFootprints,
+    ...s.decoration.architectureFootprints,
+  ];
+  if (architecture) {
+    const units = architecturePlacements(objects, spec.width, spec.height).filter(
+      (u) => u.kind === "Unit",
+    );
+    assertMissionCirculation(
+      auditMissionArchitecture(
+        spec,
+        architecture,
+        state,
+        footprints,
+        s.decor,
+        s.lighting?.id,
+        s.economy,
+        structures.facility.terraces,
+        courts,
+        landscapeOnly ? undefined : units,
+        reserveFloor,
+        readWorkplaces(spec, s.decoration.decorGroups, objects),
+      ),
+    );
+  }
+  return footprints;
+}
+
+export async function reviseGroups(inputs: BuildInputs, groups: GroupEdit[], retry?: RetryAccent) {
+  if (!inputs.frozen) throw Error("WORLD_ATLAS_REQUIRED");
+  const s = await restoreScene(inputs, inputs.frozen);
+  const floors: CourtFloor[] = [];
+  const initial = s.objects.list();
+  auditCirculation(inputs, s, s.state, initial, (floor) => floors.push(floor));
+  const fitted = await fitGroups(inputs, s, groups, floors, retry);
+  const result = s.objects.list();
+  if (
+    result.length !== initial.length + fitted.count ||
+    JSON.stringify(initial) !== JSON.stringify(result.slice(0, initial.length))
+  )
+    throw Error("WORLD_GROUP_CHANGED_PLACEMENTS");
+  await fs.writeFile(path.join(s.dir, "Objects"), s.objects.source);
+  inputs.finishStage("fitGroups");
+  const sealed = await sealScene(inputs, s, s.description, initial.length);
+  const before = inputs.frozen.components,
+    after = sealed.frozen.components;
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+    (name) => before[name] !== after[name],
+  );
+  if (
+    !changed.includes("Objects") ||
+    changed.some((name) => !["Objects", "Preload.xml"].includes(name))
+  )
+    throw Error("WORLD_GROUP_CHANGED_COMPONENTS: " + changed.join(","));
+  sealed.frozen.lightingRevision = inputs.frozen.lightingRevision;
+  sealed.frozen.surfaceRevision = inputs.frozen.surfaceRevision;
+  sealed.frozen.paintHistory = inputs.frozen.paintHistory;
+  sealed.frozen.groupRevision = {
+    basedOn: inputs.planId,
+    changed,
+    count: fitted.count,
+    groups: fitted.groups.map(({ zone, id }) => ({ zone, id })),
+  };
+  return sealed;
+}
+
 async function sealScene(
   inputs: BuildInputs,
   s: Scene | Restored,
   description: Snapshot["evidence"],
+  priorObjects?: number,
 ) {
-  const { spec, layout, architecture, courts, structures, landscapeOnly, signal } = inputs;
+  const { spec, layout, signal } = inputs;
   const manifest = (await directoryManifest(s.dir)).filter((e) => e.file !== "Minimap.tga");
   if (manifest.reduce((sum, e) => sum + e.size, 0) > maxBytes / 2)
     throw Error("WORLD_ATLAS_SIZE_LIMIT");
@@ -261,32 +342,12 @@ async function sealScene(
   for (const name of load.changed) files.set(editorLoadPath(name, names), load.next.get(name)!);
   const state = parseState(files);
   const objects = new PlacementDocument(files.get("Objects")!.toString("utf8")).list();
-  const footprints = [
-    ...s.assembled.reserved,
-    ...s.permanentFootprints,
-    ...s.decoration.architectureFootprints,
-  ];
-  if (architecture) {
-    const units = architecturePlacements(objects, spec.width, spec.height).filter(
-      (u) => u.kind === "Unit",
-    );
-    const audit = auditMissionArchitecture(
-      spec,
-      architecture,
-      state,
-      footprints,
-      s.decor,
-      s.lighting?.id,
-      s.economy,
-      structures.facility.terraces,
-      courts,
-      landscapeOnly ? undefined : units,
-      undefined,
-      readWorkplaces(spec, s.decoration.decorGroups, objects),
-    );
-    assertMissionCirculation(audit);
-  }
-  const index = compileCellIndex(spec, layout, state, objects, footprints);
+  const footprints = auditCirculation(inputs, s, state, objects);
+  const incremental =
+    priorObjects !== undefined && "previousIndex" in s && s.previousIndex.routeContacts
+      ? extendCellIndex(spec, layout, objects, footprints, s.previousIndex, priorObjects)
+      : undefined;
+  const index = incremental?.index ?? compileCellIndex(spec, layout, state, objects, footprints);
   const snapshot: Snapshot = {
     files: [...files].map(([file, data]) => [file, data.toString("base64")]),
     evidence: description,
@@ -301,6 +362,7 @@ async function sealScene(
   const frozen: Frozen = {
     sha256: digest(bytes),
     coverage: index.coverage,
+    indexedCells: incremental?.updated ?? index.coverage.cells,
     components: Object.fromEntries([...files].map(([name, value]) => [name, digest(value)])),
   };
   if (JSON.stringify(await inputs.resolveInputs()) !== JSON.stringify(inputs.resources))
@@ -374,6 +436,7 @@ export async function restoreScene(inputs: BuildInputs, frozen: Frozen) {
     state,
     objects,
     preflight,
+    index: previousIndex,
     evidence: e,
   } = await openScene(path.dirname(attempt), frozen);
   const dir = path.join(attempt, "components"),
@@ -407,6 +470,7 @@ export async function restoreScene(inputs: BuildInputs, frozen: Frozen) {
   inputs.finishStage("restoreAtlas");
   return {
     ...e,
+    previousIndex,
     description: e,
     state,
     objects,

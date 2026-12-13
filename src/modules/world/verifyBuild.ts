@@ -68,7 +68,7 @@ export async function verifyBuild({
   beginVerification,
   workspace,
   coverageCache,
-}: BuildInputs & Omit<Awaited<ReturnType<typeof restoreScene>>, "description">) {
+}: BuildInputs & Omit<Awaited<ReturnType<typeof restoreScene>>, "description" | "previousIndex">) {
   const packed = await providers.map.export(key(dir), key(archive), false, false);
   finishStage("packAndReopen");
   beginVerification();

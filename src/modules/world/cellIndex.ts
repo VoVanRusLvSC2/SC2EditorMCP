@@ -6,7 +6,7 @@ import { movementMasks, type auditMissionArchitecture } from "./missionArchitect
 import type { BuildInputs } from "./workspace.js";
 
 type Objects = ReturnType<PlacementDocument["list"]>;
-type Footprints = Parameters<typeof auditMissionArchitecture>[3];
+type Footprints = (Parameters<typeof auditMissionArchitecture>[3][number] & { group?: string })[];
 type Spec = BuildInputs["spec"];
 type Layout = BuildInputs["layout"];
 export type Cell = { x: number; y: number };
@@ -118,6 +118,37 @@ export function assertRouteOpen(layout: Layout, objects: Objects, footprints: Fo
   }
 }
 
+function indexPlacements(
+  w: number,
+  h: number,
+  objects: Objects,
+  footprints: Footprints,
+  objectOffset = 0,
+  footprintOffset = 0,
+) {
+  const byCell: Record<number, number[]> = {},
+    occupied: Record<number, number[]> = {};
+  objects.forEach((o, i) => {
+    if (!o.position) return;
+    const [x, y] = o.position.split(",").map(Number);
+    if (x >= 0 && y >= 0 && x <= w && y <= h)
+      (byCell[Math.min(h - 1, Math.floor(y)) * w + Math.min(w - 1, Math.floor(x))] ??= []).push(
+        i + objectOffset,
+      );
+  });
+  footprints.forEach((f, i) => {
+    const radius = f.halfWidth ?? f.radius;
+    for (let y = Math.max(0, Math.floor(f.y - radius)); y < Math.min(h, f.y + radius); y++)
+      for (let x = Math.max(0, Math.floor(f.x - radius)); x < Math.min(w, f.x + radius); x++) {
+        const dx = Math.max(0, Math.abs(f.x - x - 0.5) - 0.5),
+          dy = Math.max(0, Math.abs(f.y - y - 0.5) - 0.5);
+        if ((f.halfWidth === undefined ? Math.hypot(dx, dy) : Math.max(dx, dy)) < radius)
+          (occupied[y * w + x] ??= []).push(i + footprintOffset);
+      }
+  });
+  return { byCell, occupied };
+}
+
 export function compileCellIndex(
   spec: Spec,
   layout: Layout,
@@ -136,24 +167,7 @@ export function compileCellIndex(
     throw Error("WORLD_ATLAS_PATHING_UNKNOWN");
   const cliffs = new Map(sampleArchitectureCliffs(state).cliffTiles.map((t) => [t.y * w + t.x, t]));
   const sites = layout.architecture?.sites ?? [];
-  const byCell: Record<number, number[]> = {},
-    occupied: Record<number, number[]> = {};
-  objects.forEach((o, i) => {
-    if (!o.position) return;
-    const [x, y] = o.position.split(",").map(Number);
-    if (x >= 0 && y >= 0 && x <= w && y <= h)
-      (byCell[Math.min(h - 1, Math.floor(y)) * w + Math.min(w - 1, Math.floor(x))] ??= []).push(i);
-  });
-  footprints.forEach((f, i) => {
-    const radius = f.halfWidth ?? f.radius;
-    for (let y = Math.max(0, Math.floor(f.y - radius)); y < Math.min(h, f.y + radius); y++)
-      for (let x = Math.max(0, Math.floor(f.x - radius)); x < Math.min(w, f.x + radius); x++) {
-        const dx = Math.max(0, Math.abs(f.x - x - 0.5) - 0.5),
-          dy = Math.max(0, Math.abs(f.y - y - 0.5) - 0.5);
-        if ((f.halfWidth === undefined ? Math.hypot(dx, dy) : Math.max(dx, dy)) < radius)
-          (occupied[y * w + x] ??= []).push(i);
-      }
-  });
+  const { byCell, occupied } = indexPlacements(w, h, objects, footprints);
   let vertices = 0,
     internalEdges = 0,
     maskSamples = 0;
@@ -270,6 +284,70 @@ export function compileCellIndex(
   };
 }
 
+type CellIndex = ReturnType<typeof compileCellIndex>;
+
+// A caller may use this only for an append to Objects with unchanged native terrain,
+// zone decisions and existing placements. Validate the full route network anyway.
+export function extendCellIndex(
+  spec: Spec,
+  layout: Layout,
+  objects: Objects,
+  footprints: Footprints,
+  previous: CellIndex,
+  priorObjects: number,
+) {
+  const { width: w, height: h } = spec;
+  if (
+    previous.rows.length !== w * h ||
+    priorObjects > objects.length ||
+    previous.footprints.length > footprints.length ||
+    JSON.stringify(previous.footprints) !==
+      JSON.stringify(footprints.slice(0, previous.footprints.length))
+  )
+    throw Error("WORLD_GROUP_CHANGED_SUPPORT");
+  assertRouteOpen(layout, objects, footprints);
+  const change = indexPlacements(
+    w,
+    h,
+    objects.slice(priorObjects),
+    footprints.slice(previous.footprints.length),
+    priorObjects,
+    previous.footprints.length,
+  );
+  const touched = new Set(
+    [...Object.keys(change.byCell), ...Object.keys(change.occupied)].map(Number),
+  );
+  const byCell = { ...previous.byCell },
+    occupied = { ...previous.occupied },
+    rows = previous.rows.slice(),
+    uses = previous.uses.slice();
+  const routeContacts = previous.routeContacts.filter((c) => !touched.has(c.y * w + c.x));
+  for (const i of touched) {
+    if (change.byCell[i]) byCell[i] = [...(byCell[i] ?? []), ...change.byCell[i]];
+    if (change.occupied[i]) occupied[i] = [...(occupied[i] ?? []), ...change.occupied[i]];
+    const [, u, route] = rows[i];
+    if (!["perimeter", "action", "passage", "water", "relief"].includes(uses[u])) {
+      const role = occupied[i] ? "footprint" : "placement";
+      if (!uses.includes(role)) uses.push(role);
+      rows[i] = rows[i].slice();
+      rows[i][1] = uses.indexOf(role);
+    }
+    if (route >= 0 && occupied[i])
+      routeContacts.push({
+        x: i % w,
+        y: Math.floor(i / w),
+        route,
+        objects: byCell[i] ?? [],
+        footprints: occupied[i],
+      });
+  }
+  routeContacts.sort((a, b) => a.y - b.y || a.x - b.x);
+  return {
+    index: { ...previous, uses, rows, footprints, byCell, occupied, routeContacts },
+    updated: touched.size,
+  };
+}
+
 export function inspectCell(
   { x, y }: Cell,
   spec: Spec,
@@ -345,6 +423,13 @@ export function inspectCell(
       ),
     ),
     objects: (index.byCell[i] ?? []).map((id) => objects[id]),
+    groups: [
+      ...new Set(
+        (index.occupied[i] ?? [])
+          .map((id) => index.footprints[id].group)
+          .filter((g): g is string => !!g),
+      ),
+    ],
     footprints: (index.occupied[i] ?? []).map((id) => index.footprints[id]),
   };
 }

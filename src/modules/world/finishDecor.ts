@@ -88,6 +88,7 @@ export async function finishDecor({
     spares,
     placements,
     measuredActor,
+    reservedBeforeDecor: plan.architecture ? used.slice(0, initialReservations) : [],
     architectureFootprints: plan.architecture ? used.slice(initialReservations) : [],
     workDecks,
     ...(farmPlots ? { farmPlots } : {}),

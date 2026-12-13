@@ -1,3 +1,4 @@
+import { addedGroups, groupLayout, type GroupEdit } from "./atlasGroups.js";
 import {
   lightAdditions,
   repairSteps,
@@ -14,6 +15,7 @@ import {
 } from "./planningStages.js";
 import {
   AtlasReader,
+  reviseGroups,
   reviseLights,
   reviseSurface,
   type SurfaceBrush,
@@ -819,6 +821,67 @@ export class WorldWorkspace {
         : undefined,
       cellViewerData(spec, layout, state, objects.list(), index),
     );
+  }
+  async addGroups(planId: string, patch: GroupEdit[], signal?: AbortSignal, retry?: RetryAccent) {
+    const saved = await readPlan(this.root(), planId);
+    if (!saved.stage?.frozen) throw Error("WORLD_ATLAS_REQUIRED");
+    const { scope, references } = saved.stage;
+    const { spec, layout, groups } = groupLayout(saved.spec, saved.layout, patch);
+    const decisions = [conceptDecisions, zoneDecisions] as const;
+    for (const select of decisions)
+      if (JSON.stringify(select(saved)) !== JSON.stringify(select({ spec, layout })))
+        throw Error("WORLD_GROUP_LAYOUT_CHANGED");
+    const inputs = await this.prepareBuild(planId, "terrain", signal, scope);
+    try {
+      const structures = structureLayout(spec, layout);
+      const resolveInputs = () => this.resources(spec, layout, structures);
+      const resources = await resolveInputs();
+      if (JSON.stringify(resources) !== JSON.stringify(saved.resources))
+        throw Error("WORLD_GROUP_RESOURCES_CHANGED");
+      const { frozen, bytes } = await reviseGroups(
+        {
+          ...inputs,
+          spec,
+          layout,
+          structures,
+          architecture: layout.architecture,
+          resources,
+          resolveInputs,
+        },
+        groups,
+        retry,
+      );
+      if (references !== (await this.campaignDigest(spec))) throw Error("WORLD_REFERENCE_CHANGED");
+      const planningHistory = [];
+      let parent: string | undefined;
+      // The spec includes the group definitions. Republish its ancestry without running surface generation.
+      for (const level of [1, 2, 3] as const) {
+        signal?.throwIfAborted();
+        const stage: Stage = {
+          version: 1,
+          level,
+          scope,
+          parent,
+          references,
+          decisions: level === 3 ? undefined : decisions[level - 1]({ spec, layout }),
+          frozen: level === 3 ? frozen : undefined,
+        };
+        parent = await publishPlan(
+          this.root(),
+          JSON.stringify({ spec, resources, layout, stage }),
+          level === 3 ? bytes : undefined,
+        );
+        planningHistory.push(summary(parent, stage));
+      }
+      return {
+        planId: parent!,
+        stage: planningHistory.at(-1)!,
+        planningHistory,
+        timings: inputs.elapsedMs,
+      };
+    } finally {
+      await fs.rm(inputs.attempt, { recursive: true, force: true });
+    }
   }
   async reviseAtlas(
     planId: string,
@@ -2650,19 +2713,41 @@ export class WorldWorkspace {
     // Explicit candidate IDs always describe exactly the author's chosen surface.
     const replayPaint = repair && !additions && frozen?.surfaceRevision;
     if (replayPaint && !frozen?.paintHistory?.length) throw Error("WORLD_MISSING_PAINT_HISTORY");
+    let localGroups = false;
     const construct = async () => {
       for (let attempt = 0; ; attempt++) {
         if (stagedRepair && attempt >= 3) throw Error("WORLD_REPAIR_BUDGET_EXHAUSTED");
-        let planId =
-          preparedPlan ??
-          (repair ? (await this.plan(repair.candidate)).planId : input.candidatePlanId!);
-        preparedPlan = undefined;
-        if (planId === input.review.planId)
-          throw Error(
-            repair ? "WORLD_REPAIR_NO_NEW_CHANGE" : "WORLD_CRITIC_REFINEMENT_REQUIRES_NEW_PLAN",
-          );
-        assertCampaignRefinement(original, await this.planSpec(planId));
+        const groups =
+          stagedRepair && repair && input.autoComposition
+            ? addedGroups(original, repair.candidate)
+            : undefined;
         try {
+          if (groups) {
+            assertCampaignRefinement(original, repair!.candidate);
+            const edited = await this.addGroups(
+              input.review.planId,
+              groups,
+              signal,
+              attempt === 0 ? retry : undefined,
+            );
+            const built = await this.build(
+              edited.planId,
+              "terrain",
+              signal,
+              source.scope ?? "full",
+            );
+            localGroups = true;
+            return { built, planId: edited.planId };
+          }
+          let planId =
+            preparedPlan ??
+            (repair ? (await this.plan(repair.candidate)).planId : input.candidatePlanId!);
+          preparedPlan = undefined;
+          if (planId === input.review.planId)
+            throw Error(
+              repair ? "WORLD_REPAIR_NO_NEW_CHANGE" : "WORLD_CRITIC_REFINEMENT_REQUIRES_NEW_PLAN",
+            );
+          assertCampaignRefinement(original, await this.planSpec(planId));
           const retryAccent = attempt === 0 && input.autoComposition ? retry : undefined;
           if (stagedRepair) {
             const candidate = await readPlan(this.root(), planId);
@@ -2772,6 +2857,7 @@ export class WorldWorkspace {
       ...(stagedRepair && {
         repairPlan: "repairPlan" in baseline ? baseline.repairPlan : [],
         localLightEdit: !!additions,
+        localGroups,
       }),
       baselineReview: baseline.report,
       repairs: baseline.repairs,

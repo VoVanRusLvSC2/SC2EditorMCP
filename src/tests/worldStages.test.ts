@@ -1,3 +1,4 @@
+import { groupLayout, addedGroups, type GroupEdit } from "../modules/world/atlasGroups.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { promises as fs } from "node:fs";
@@ -6,6 +7,7 @@ import os from "node:os";
 import { compactToolResult } from "../app/batchReview.js";
 import { parseState } from "../modules/terrain/operations.js";
 import {
+  extendCellIndex,
   assertRouteOpen,
   routeSection,
   compileCellIndex,
@@ -228,4 +230,105 @@ test("review routes by level and only isolated light additions may reuse the atl
   assert.equal(lightAdditions(after, before), undefined);
   after.architecture!.exposureRepair = 1.5;
   assert.equal(lightAdditions(before, after), undefined);
+});
+
+test("zone-only decoration edits preserve the fixed decisions and require a complete local dependency chain", () => {
+  const { spec: base } = inputs(64);
+  const spec = resolveWorldSpec({
+    ...base,
+    architecture: {
+      goal: "Reach the far side",
+      phases: [{ id: "Start", goal: "Cross the pass", front: "East", changes: [] }],
+      sites: {
+        West: { purpose: "Entry", action: "Start here" },
+        East: { purpose: "Exit", action: "Reach here" },
+      },
+      routes: [
+        { between: ["West", "East"], role: "main", risk: 0, reason: "Reach the eastern gate" },
+      ],
+      variation: { fixed: ["Route"], variable: [] },
+    },
+  });
+  const layout = planWorld(spec);
+  const patch: GroupEdit = {
+    zone: "East",
+    id: "ServiceSign",
+    formation: "row",
+    placement: { kind: "anchor", offset: { x: -7, y: 2 }, heading: 90 },
+    tolerance: 2,
+    gap: 1,
+    members: [{ actor: "SignsWarning", count: 1, variation: 0, rotationOffset: 0 }],
+  };
+  const result = groupLayout(spec, layout, [patch]);
+  assert.deepEqual(addedGroups(spec, result.spec), result.groups);
+  assert.deepEqual(conceptDecisions(result), conceptDecisions({ spec, layout }));
+  assert.deepEqual(zoneDecisions(result), zoneDecisions({ spec, layout }));
+  assert.equal(addedGroups(spec, { ...result.spec, seed: 10 }), undefined);
+  assert.equal(addedGroups(result.spec, spec), undefined);
+  assert.throws(
+    () => groupLayout(spec, layout, [{ ...patch, zone: "missing" }]),
+    /UNKNOWN_GROUP_ZONE/,
+  );
+  assert.throws(() => groupLayout(spec, layout, [patch, patch]), /DUPLICATE_DECOR_GROUP/);
+  assert.throws(
+    () =>
+      groupLayout(result.spec, result.layout, [
+        {
+          ...patch,
+          id: "Facing",
+          placement: {
+            kind: "relative",
+            target: "ServiceSign",
+            side: "front",
+            distance: 4,
+            facing: "match",
+          },
+        },
+      ]),
+    /PARENT_NOT_IN_PATCH/,
+  );
+});
+
+test("incremental indexing matches a full scan including partial footprints and group references", () => {
+  const { spec, layout } = inputs(64);
+  const state = parseState(compileWorldSurface(spec, layout, [terrain]).files);
+  const original = [{ x: 6.25, y: 7, radius: 1 }];
+  const index = compileCellIndex(spec, layout, state, [], original);
+  const serialized = JSON.stringify(index);
+  const footprints = [
+    ...original,
+    { x: 7.5, y: 7.5, radius: 1.75, group: "ServiceSign" },
+    { x: 63.5, y: 63.5, radius: 1 },
+  ];
+  const list = [
+    {
+      nodeId: 1,
+      kind: "ObjectDoodad",
+      catalogId: "SignsWarning",
+      position: "7.5,7.5,4",
+      attributes: {},
+      flags: {},
+    },
+    {
+      nodeId: 2,
+      kind: "ObjectDoodad",
+      catalogId: "Lamp",
+      position: "63.5,63.5,4",
+      attributes: {},
+      flags: {},
+    },
+  ];
+  const expected = compileCellIndex(spec, layout, state, list, footprints);
+  const change = extendCellIndex(spec, layout, list, footprints, index, 0);
+  assert.ok(change.updated > 1 && change.updated < 40);
+  assert.equal(JSON.stringify(index), serialized);
+  assert.strictEqual(change.index.rows[500], index.rows[500]);
+  const expand = (v: typeof index) => v.rows.map(([z, u, ...rest]) => [z, v.uses[u], ...rest]);
+  assert.deepEqual(expand(change.index), expand(expected));
+  for (const key of ["byCell", "occupied", "routeContacts", "coverage"] as const)
+    assert.deepEqual(change.index[key], expected[key]);
+  assert.deepEqual(inspectCell({ x: 8, y: 7 }, spec, layout, state, list, change.index).groups, [
+    "ServiceSign",
+  ]);
+  assert.throws(() => extendCellIndex(spec, layout, list, [], index, 0), /CHANGED_SUPPORT/);
 });
