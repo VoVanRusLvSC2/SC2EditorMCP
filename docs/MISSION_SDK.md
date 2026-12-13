@@ -136,6 +136,23 @@ edits and verified builds in that workspace. The first call and repeat
 percentiles are separate. Peak RSS covers the MCP process. Use a disposable
 workspace since each build saves evidence.
 
+After building TypeScript, run `node scripts/world-quality-plans.mjs CONTROLS`
+with a new output directory to exercise all 60 scheduled concept and district
+cases. Each case records its design, decisions, source profile and resolved
+specification hash. The control mission uses three fixed routes, one per seed.
+Its five checkpoints cover approach, transition, reveal, interaction and finale.
+The focused checkpoint gets a wider entrance. The four campaigns contribute
+16 terrain palettes. The depot, woodland and settlement props are held constant
+from the Glass Orchard fixture to isolate the terrain changes. The same source
+role is pinned across the route. These inputs are intended for validation.
+The report counts distinct specifications, not distinct geographies.
+
+To continue one case in a local workspace with the game data installed, run
+`node scripts/world-autobuild.mjs CONTROLS base-approach-49073.campaign.json 49073 --staged`.
+This recomputes the plan with native resources, prepares the atlas, builds and
+checks the archive. Keep the tests separate from the held-out gameplay captures.
+Offline success cannot certify the third stage or the artistic target.
+
 Run `node scripts/world-quality-score.mjs` to emit the 60-case schedule. For each
 case collect the candidate and reference capture hashes, archive revision, shared
 camera and event phase, technical outcome and two independent absolute ratings.
