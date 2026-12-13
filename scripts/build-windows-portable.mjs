@@ -1,3 +1,4 @@
+import { sealPackage } from "./manage-install.mjs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -59,7 +60,7 @@ await fs.copyFile(path.join(projectRoot,"native","README.md"),path.join(app,"nat
 await fs.copyFile(path.join(projectRoot,"native","casc","LICENSE-CascLib.txt"),path.join(app,"native","CascLib-LICENSE.txt"));
 await fs.copyFile(path.join(projectRoot,"native","casc","CASC-REVISION.json"),path.join(app,"native","CASC-REVISION.json"));
 
-for (const dependency of ["@modelcontextprotocol/server", "@modelcontextprotocol/core", "zod", "@xmldom/xmldom", "sharp", "@img/colour", "@img/sharp-win32-x64", "detect-libc", "semver"]) {
+for (const dependency of ["@opentelemetry/api", "@modelcontextprotocol/server", "@modelcontextprotocol/core", "zod", "@xmldom/xmldom", "sharp", "@img/colour", "@img/sharp-win32-x64", "detect-libc", "semver"]) {
   const source = path.join(projectRoot, "node_modules", ...dependency.split("/"));
   const destination = path.join(app, "node_modules", ...dependency.split("/"));
   await fs.mkdir(path.dirname(destination), { recursive: true });
@@ -106,7 +107,7 @@ await fs.writeFile(path.join(output, "BUILD-INFO.json"), `${JSON.stringify({
   version,
   bundledArchiveBackend: true,
   bundledCascBackend: true,
-  publicModules: 18,
+  publicModules: (await import("../dist-runtime/app/moduleSelection.js")).publicModules.length,
   aiButtonModule: aiButtonModule ?? null,
   privateGameToolkitBundled: false,
   mcpLauncher: "SC2-MCP.cmd",
@@ -118,7 +119,10 @@ await fs.writeFile(path.join(output, "BUILD-INFO.json"), `${JSON.stringify({
   requiresInstalledNode: !bundledNode,
   launcher: "SC2-UI-Workbench.exe",
 }, null, 2)}\n`, "utf8");
+await fs.copyFile(path.join(projectRoot,"scripts","manage-install.mjs"),path.join(output,"manage-install.mjs"));
+await fs.copyFile(path.join(projectRoot,"SC2MCP.ps1"),path.join(output,"SC2MCP.ps1"));
 const privacy=await checkDistributionPrivacy(output,{privateRoots:process.env.SC2_GAME_TOOLKIT_HOME?[process.env.SC2_GAME_TOOLKIT_HOME]:[]});
 await fs.writeFile(path.join(output,'PRIVACY-CHECK.json'),JSON.stringify(privacy,null,2)+'\n');
 if(!privacy.passed)throw Error('PORTABLE_PRIVACY_CHECK_FAILED: '+privacy.violations.map(v=>v.file).join(', '));
-process.stdout.write(`${JSON.stringify({ output, bundledNode, privacy }, null, 2)}\n`);
+const manifestSha256=await sealPackage(output);
+process.stdout.write(`${JSON.stringify({ output, bundledNode, privacy, manifestSha256 }, null, 2)}\n`);
