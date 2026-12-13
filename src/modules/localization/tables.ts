@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import { Workspace } from "../../core/workspace.js";
 import { scanXml } from "../../core/xmlScanner.js";
-import { StringTableDocument, type StringTableEntry } from "../text/stringTable.js";
+import { StringTableDocument, type StringTableEntry } from "../../core/formats/stringTable.js";
 import { providers, translate, type TranslationRequest } from "./runtime.js";
 
 export const locales = [

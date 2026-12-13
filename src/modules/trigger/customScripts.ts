@@ -2,7 +2,7 @@ import * as z from 'zod/v4';
 import {createHash} from 'node:crypto';
 import {scanXml,decodeXmlValue} from '../../core/xmlScanner.js';
 import type {XmlNode} from '../../core/types.js';
-import {GalaxyDocument} from '../script/document.js';
+import {GalaxyDocument} from '../../core/formats/galaxyDocument.js';
 import {organizationSchema,folderPath,organizeTriggerXml} from './organization.js';
 import {normalizeCustomScriptLayout} from './scriptLayout.js';
 

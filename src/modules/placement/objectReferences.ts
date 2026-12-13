@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { Workspace } from "../../core/workspace.js";
 import { decodeXmlValue, scanXml } from "../../core/xmlScanner.js";
-import { GalaxyDocument } from "../script/document.js";
+import { GalaxyDocument } from "../../core/formats/galaxyDocument.js";
 
 const lookups = {
   UnitFromId: "unit", PointFromId: "point", CameraInfoFromId: "camera", DoodadFromId: "doodad",

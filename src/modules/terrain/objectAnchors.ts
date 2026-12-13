@@ -1,4 +1,4 @@
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import type { TerrainState } from "./operations.js";
 import type { Point2, TerrainObjectAnchor } from "./types.js";
 

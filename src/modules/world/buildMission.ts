@@ -2,7 +2,7 @@ import { placeCampaignMarkers } from "./campaignMarkers.js";
 import { escortWaypoints } from "./stages.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { componentListWithObjects } from "../placement/document.js";
+import { componentListWithObjects } from "../../core/formats/placementDocument.js";
 import { SettingsWorkspace } from "../settings/workspace.js";
 import type { SettingsOperation } from "../settings/schemas.js";
 import { TriggerWorkspace } from "../trigger/workspace.js";

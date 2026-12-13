@@ -11,7 +11,7 @@ import { archiveBackendAvailable, archiveMetadataFile, directoryManifest, extrac
 import { TerrainWorkspace } from "../terrain/workspace.js";
 import { SyncTextureInfo } from "../terrain/document.js";
 import { legacyMapInfoPrefix, MapInfoDocument, type MapInfoPatch } from "./mapInfo.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { terrainPlanSchema } from "../terrain/schemas.js";
 import type { TerrainOperation } from "../terrain/types.js";
 import type { GenerateArgs } from "../terrain/recipes.js";

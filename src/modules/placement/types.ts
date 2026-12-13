@@ -1,15 +1,19 @@
 import type { BrowseEvidence, BrowseSearchResult } from "../browse/types.js";
 
-export interface Position3 {
-  x: number;
-  y: number;
-  z: number;
-}
-export interface Scale3 {
-  x: number;
-  y: number;
-  z: number;
-}
+import type {
+  Position3,
+  PlacementMutation,
+  PlacementValidationIssue,
+} from "../../core/formats/placementTypes.js";
+export type {
+  Position3,
+  Scale3,
+  DoodadTint,
+  TintAssignment,
+  PlacementObject,
+  PlacementMutation,
+  PlacementValidationIssue,
+} from "../../core/formats/placementTypes.js";
 export interface PlacementBounds {
   minX: number;
   minY: number;
@@ -19,7 +23,7 @@ export interface PlacementBounds {
   maxZ?: number;
 }
 export type PlacementArea =
-  | {type:'polygon';points:Array<{x:number;y:number}>;z:number}
+  | { type: "polygon"; points: Array<{ x: number; y: number }>; z: number }
   | { type: "circle"; center: Position3; radius: number }
   | {
       type: "rectangle";
@@ -40,55 +44,12 @@ export type ExclusionZone =
     };
 
 export interface LocationRoute {
-  points:Array<{x:number;y:number}>;
-  width:number;
-  texture?:string;
-  flatten?:boolean;
-  height?:number;
-  edgeBlend?:number;
-}
-
-export interface DoodadTint {
-  rgb: [number, number, number] | null;
-  hdrMultiplier: number;
-}
-
-export interface TintAssignment {
-  objectId: number;
-  tint: DoodadTint | null;
-}
-
-export interface PlacementObject {
-  objectId?: number;
-  kind: "Unit" | "Doodad";
-  catalogId: string;
-  sourceKey?: string;
-  position: Position3;
-  rotation?: number;
-  scale?: Scale3;
-  owner?: number;
-  variation?: number;
-  tint?: DoodadTint;
-  flags?: Record<string, string>;
-  customAttributes?: Record<string, string>;
-}
-
-export type PlacementMutation =
-  | { op: "add"; object: PlacementObject }
-  | { op: "move"; objectId: number; position: Position3 }
-  | { op: "rotate"; objectId: number; rotation: number }
-  | { op: "retypeUnit"; objectId: number; from: string; to: string; owner: number; sourceKey: string }
-  | { op: "scale"; objectId: number; scale: Scale3 }
-  | { op: "variation"; objectId: number; variation: number }
-  | ({ op: "tint" } & TintAssignment)
-  | { op: "setHeightAbsolute"; objectId: number; value: boolean }
-  | { op: "remove"; objectId: number };
-
-export interface PlacementValidationIssue {
-  severity: "error" | "warning" | "info";
-  code: string;
-  message: string;
-  objectId?: number;
+  points: Array<{ x: number; y: number }>;
+  width: number;
+  texture?: string;
+  flatten?: boolean;
+  height?: number;
+  edgeBlend?: number;
 }
 
 export interface PlacementValidationReport {

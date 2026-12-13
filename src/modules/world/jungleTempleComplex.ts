@@ -1,7 +1,7 @@
 import { areaDistance, segmentDistance } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
-import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
+import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/terrainVisibility.js";
 import { basinWaterHeight, poolOverlaps, type CampaignPool } from "./campaignPools.js";
 import { routeEdgeDistance, smoothstep, type WorldLayout, type WorldSpec } from "./plan.js";
 

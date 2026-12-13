@@ -2,7 +2,7 @@ import * as z from "zod/v4";
 import { areaDistance, cliffRowsFromCells, connectedCliffCells, gridAreaRows } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
-import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
+import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/terrainVisibility.js";
 import { routeEdgeDistance } from "./worldGeometry.js";
 import type { MeasuredWorldRoute, WorldLayout, WorldSpec } from "./plan.js";
 import { portDistrictArea } from "./portDistricts.js";

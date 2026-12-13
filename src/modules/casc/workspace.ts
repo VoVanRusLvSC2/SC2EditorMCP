@@ -1,7 +1,7 @@
 import { promises as fs, existsSync, lstatSync } from "node:fs";
 import path from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
-import { GalaxyDocument } from "../script/document.js";
+import { GalaxyDocument } from "../../core/formats/galaxyDocument.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Workspace } from "../../core/workspace.js";
 import { NativeCascBackend, bundledCascHelper, type CascBackend, type CascEntry } from "./backend.js";

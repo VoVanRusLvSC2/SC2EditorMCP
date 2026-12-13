@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import * as z from "zod/v4";
 import { decodeUtf8 } from "../../core/fileTransactions.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { objectIdSchema, sha256Schema, type MissionSpec } from "./spec.js";
 
 export const digest = (value: string | Uint8Array) =>

@@ -3,7 +3,7 @@ import { inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.j
 import { decodeUtf8 } from "../../core/fileTransactions.js";
 import { decodeXmlValue, scanXml } from "../../core/xmlScanner.js";
 import { readDocumentInfo } from "../../core/documentMetadata.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { inspectRegionXml } from "../placement/regions.js";
 import { archiveSchema, projectIdSchema, sha256Schema } from "./spec.js";
 

@@ -1,5 +1,5 @@
 import {scanXml} from '../../core/xmlScanner.js';
-import {PlacementDocument,componentListWithObjects} from '../placement/document.js';
+import {PlacementDocument,componentListWithObjects} from '../../core/formats/placementDocument.js';
 import {readVersion,versionMarker} from '../../core/documentMetadata.js';
 import {fontStyleFile,fontVersionFile,prepareFontStyleLoad} from './fontStyleLoad.js';
 

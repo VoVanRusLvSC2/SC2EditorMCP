@@ -2,7 +2,7 @@ import * as z from 'zod/v4';
 import {createHash} from 'node:crypto';
 import {terrainLandscapeSchema} from './schemas.js';
 import type {TerrainState,TerrainTouches} from './operations.js';
-import type {PlacementDocument} from '../placement/document.js';
+import type {PlacementDocument} from '../../core/formats/placementDocument.js';
 import {nativeTopologyPatchSchema,captureTopologyPatch} from './nativeTopologyOwnership.js';
 import type {NativeGeometryCoverage} from './nativeGeometry.js';
 import {landscapeRouteSourceSchema,landscapeRouteBindingSchema} from './landscapeRouteSource.js';

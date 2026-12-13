@@ -2,7 +2,7 @@ import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
 import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
 import type { Point2 } from "../terrain/types.js";
 import { readArchiveEntry } from "../../archive/archiveAdapter.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { PlayersDocument } from "../settings/players.js";
 import { readWater } from "../terrain/surface/format/formats/water.js";
 import { gridAreaRows } from "../../core/geometry.js";

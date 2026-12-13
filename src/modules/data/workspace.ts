@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { PlanStore } from "../../core/planStore.js";
 import { Workspace } from "../../core/workspace.js";
-import { StringTableDocument } from "../text/stringTable.js";
+import { StringTableDocument } from "../../core/formats/stringTable.js";
 import { type AnimationReader } from "./animationRecipe.js";
 import {
   type DataAuthoringReference,

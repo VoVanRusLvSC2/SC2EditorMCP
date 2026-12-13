@@ -1,6 +1,6 @@
 import { Workspace } from "../../core/workspace.js";
 import { bytesHash } from "../../core/binaryTransactions.js";
-import { PlacementDocument, componentListWithObjects } from "../placement/document.js";
+import { PlacementDocument, componentListWithObjects } from "../../core/formats/placementDocument.js";
 import type { PlacementWorkspace } from "../placement/workspace.js";
 import type { BrowseWorkspace } from "../browse/workspace.js";
 import type { TerrainState } from "./operations.js";

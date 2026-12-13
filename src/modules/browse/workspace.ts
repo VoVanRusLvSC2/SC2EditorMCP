@@ -13,7 +13,7 @@ import {mergeAssetEntries} from './assetIndex.js';
 import { BrowseDefinitionIndexes } from "./definitionIndex.js";
 import { doodadDescriptionSource, doodadWords, matchesDoodadFacets, readDoodadDescriptions } from "./doodadDescriptions.js";
 import type { DataField, DataObject } from "../data/types.js";
-import { StringTableDocument } from "../text/stringTable.js";
+import { StringTableDocument } from "../../core/formats/stringTable.js";
 import type {
   BrowseAvailability,
   BrowseEntry,

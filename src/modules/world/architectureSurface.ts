@@ -1,4 +1,4 @@
-import type { PlacedObjectRecord } from "../placement/document.js";
+import type { PlacedObjectRecord } from "../../core/formats/placementDocument.js";
 import type { Point2 } from "../terrain/types.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
 import type { TextureNote } from "../mission/materialStyles.js";

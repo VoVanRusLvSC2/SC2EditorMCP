@@ -1,7 +1,7 @@
 import { areaDistance, segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainOperation } from "../terrain/types.js";
-import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
+import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/terrainVisibility.js";
 import { farmClearance } from "./agriaPlanting.js";
 import type { MarsaraProp } from "./marsaraArt.js";
 import { routeEdgeDistance, seedFor, smoothstep, type WorldLayout, type WorldSpec } from "./plan.js";

@@ -21,7 +21,7 @@ import { resolveEditorModuleContext } from "./triggerContext.js";
 import { beginSavedRevision, finishSavedRevision, pendingSavedRevisions, recoverSavedRevision } from "./refreshHistory.js";
 import { ComponentTransfer, liveCameraPosePatch, liveCircleGeometry, liveCreateDamageEffect, liveCreateTypedData, liveCreateUnitData, liveDiamondGeometry, liveLightingPatch, liveMapOptionPatch, livePlayerPatch, liveRectangleBounds, liveRegionCreateShape, liveRegionShapePatch } from "./componentTransfer.js";
 import { readArchiveEntry } from "../../archive/archiveAdapter.js";
-import { MapInfoDocument } from "../map/mapInfo.js";
+import { MapInfoDocument } from "../../core/mapInfo.js";
 
 export { documentTargetSchema } from "./documentIdentity.js";
 export const documentSaveSchema = documentTargetSchema

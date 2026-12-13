@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {readArchiveEntry} from '../../archive/archiveAdapter.js';
-import {MapInfoDocument} from '../map/mapInfo.js';
+import {MapInfoDocument} from '../../core/mapInfo.js';
 import type {TestManifest,TestCheck} from './schemas.js';
 import {pathingPointNames} from './padQueries.js';
 

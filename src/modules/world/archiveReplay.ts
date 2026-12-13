@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { TerrainDescriptor } from "../terrain/document.js";
 
 const ordered = (attributes: Record<string, string>) =>

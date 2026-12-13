@@ -1,7 +1,7 @@
 import { cellPurpose, approachCard, missionTrips } from "./cellPurpose.js";
 import { siteReference } from "./stageReferences.js";
 import { polylineDistance } from "../../core/geometry.js";
-import type { PlacementDocument } from "../placement/document.js";
+import type { PlacementDocument } from "../../core/formats/placementDocument.js";
 import type { TerrainState } from "../terrain/operations.js";
 import { sampleArchitectureWater, sampleArchitectureCliffs } from "./architectureSurface.js";
 import { movementMasks, type auditMissionArchitecture } from "./missionArchitectureAudit.js";

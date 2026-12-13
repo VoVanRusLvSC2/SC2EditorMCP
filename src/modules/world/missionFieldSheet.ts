@@ -3,7 +3,7 @@ import { objectCategory } from "./architectureGrid.js";
 import { architectureBackdrop } from "./missionArchitectureViews.js";
 import { spatialStyles } from "./missionTriggerSheet.js";
 import { readCellAttribute } from "../terrain/surface/format/formats/cell-attribute.js";
-import type { PlacedObjectRecord } from "../placement/document.js";
+import type { PlacedObjectRecord } from "../../core/formats/placementDocument.js";
 import type { Survey } from "./tacticalScheme.js";
 
 type XY = readonly [number, number];

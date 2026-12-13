@@ -5,7 +5,7 @@ import { areaDistance, cliffRowsFromCells, connectedCliffCells, gridAreaRows, va
 import { editNativeGeometry } from "../terrain/nativeGeometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
-import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
+import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/terrainVisibility.js";
 import { portCellAt } from "./portCells.js";
 import { portDistrictArea, validatePortDistricts } from "./portDistricts.js";
 import { validatePortFinishing } from "./portFinishing.js";

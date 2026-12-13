@@ -5,7 +5,7 @@ import { Workspace } from "../../core/workspace.js";
 import { ModelMeasurements } from "../assets/measurement.js";
 import { prepareMissionCatalog } from "../mission/appearance.js";
 import { DecorPalette } from "../placement/decorPalette.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { compareWorldArchives } from "./archiveReplay.js";
 import { digest } from "./buildSupport.js";
 import { openScene } from "./frozenScene.js";

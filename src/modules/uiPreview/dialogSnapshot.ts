@@ -1,4 +1,4 @@
-import {GalaxyDocument,decodeGalaxyString,type Token,type Symbol as GalaxySymbol} from '../script/document.js';
+import {GalaxyDocument,decodeGalaxyString,type Token,type Symbol as GalaxySymbol} from '../../core/formats/galaxyDocument.js';
 import type {Definition,PreviewIssue} from './sources.js';
 import type {Rect} from './scene.js';
 const unknown=Symbol('unknown');

@@ -35,7 +35,7 @@ import { naturalBoundarySampler } from "./naturalTransitions.js";
 import type { FitCourtDecor } from "./operationalCourts.js";
 import { dominantMaterial, placeLinkedDecor } from "./linkedDecor.js";
 import { marsaraRouteClearance, type MarsaraArtInput, type MarsaraProp } from "./marsaraArt.js";
-import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
+import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/terrainVisibility.js";
 import { modelVariationIndices } from "./decorGeometry.js";
 export async function prepareDecor(
   spec: WorldSpec,

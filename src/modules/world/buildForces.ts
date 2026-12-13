@@ -1,7 +1,7 @@
 import { facilitySides } from "./facility.js";
 import { placeArchitectureForces } from "./architectureForces.js";
 import { reserveCourtApproaches, resolveOperationalCourts } from "./operationalCourts.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import type { Point2 } from "../terrain/types.js";
 import { insidePlayableBounds, planWorld, routeEdgeDistance, type WorldSpec } from "./plan.js";
 import { railClearWidth, railDistance } from "./railways.js";

@@ -17,7 +17,7 @@ import type { CascWorkspace } from "../casc/workspace.js";
 import { GUI_TYPE_CODES, GUI_VARIABLE_TYPES, definitionsFor } from "./typeSystem.js";
 import { DataWorkspace } from "../data/workspace.js";
 import { promises as fs } from "node:fs";
-import { StringTableDocument } from "../text/stringTable.js";
+import { StringTableDocument } from "../../core/formats/stringTable.js";
 import { projectPath } from "../../app/paths.js";
 import {
   describeFunction,
@@ -34,7 +34,7 @@ import {
   resolveFunction,
 } from "./authoring.js";
 import { nativeGuiProfile } from "./nativeProfile.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { randomBytes } from "node:crypto";
 import { Workspace } from "../../core/workspace.js";
 import { decodeXmlValue } from "../../core/xmlScanner.js";
@@ -387,11 +387,13 @@ export class TriggerWorkspace {
       rawScript: true,
     };
   }
-  private async localizedNames(){return localizedNames(this.workspace,await this.stringFiles());}
+  private async localizedNames() {
+    return localizedNames(this.workspace, await this.stringFiles());
+  }
   async labels(query = "", offset = 0, limit = 100) {
     const { text } = await this.workspace.readRaw("Triggers"),
       g = graph(text);
-    const localized=await labelTables(this.workspace,await this.stringFiles());
+    const localized = await labelTables(this.workspace, await this.stringFiles());
     const native = (registry(this.registryFile).labels ?? []).map((label) => ({
       ...label,
       source: "NativeLib97563",

@@ -3,7 +3,7 @@ import type { Workspace } from "../../core/workspace.js";
 import type { CascWorkspace } from "../casc/workspace.js";
 import type { BrowseWorkspace } from "../browse/workspace.js";
 import { PlacementWorkspace } from "../placement/workspace.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
 import type { Point2 } from "../terrain/types.js";
 import type { GuiCall, GuiRequest, GuiValue } from "../trigger/authoring.js";

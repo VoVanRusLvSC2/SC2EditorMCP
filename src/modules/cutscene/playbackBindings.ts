@@ -1,5 +1,5 @@
 import type { Workspace } from "../../core/workspace.js";
-import { GalaxyDocument, decodeGalaxyString } from "../script/document.js";
+import { GalaxyDocument, decodeGalaxyString } from "../../core/formats/galaxyDocument.js";
 import {
   cutsceneComponentFile, cutsceneVersionFile, registerCutsceneComponent, requireNativeCutsceneVersion,
 } from "./documentRegistration.js";

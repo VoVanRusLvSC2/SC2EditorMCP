@@ -3,7 +3,7 @@ import type { PlacementPlan, PlacementMutation, ExclusionZone } from "../placeme
 import { measuredObjects } from "../placement/measuredGroups.js";
 import { checkGroupClearance } from "../placement/groupClearance.js";
 import { verifyLandscapeUnit } from "./landscapeUnits.js";
-import { PlacementDocument, componentListWithObjects } from "../placement/document.js";
+import { PlacementDocument, componentListWithObjects } from "../../core/formats/placementDocument.js";
 import type { TerrainArea, TerrainIssue, TerrainPlanRequest } from "./types.js";
 import { parseState, TERRAIN_COMPONENTS } from "./operations.js";
 import { featureRecipe, TERRAIN_STYLES } from "./recipes.js";
@@ -43,7 +43,7 @@ interface PlanOwnedLandscapeServices {
   browse: TerrainWorkspace["browse"];
   workspace: TerrainWorkspace["workspace"];
   load: TerrainWorkspace["load"];
-  generateOperations: TerrainWorkspace["generateOperations"];
+  generateOperations: typeof import("./recipes.js").generateOperations;
   plan: TerrainWorkspace["plan"];
   checked: TerrainWorkspace["checked"];
   surface: TerrainWorkspace["surface"];

@@ -1,6 +1,6 @@
 import sharp from "sharp";
 import { readRegions, type RegionShape } from "../terrain/surface/format/formats/regions.js";
-import type { PlacedObjectRecord } from "../placement/document.js";
+import type { PlacedObjectRecord } from "../../core/formats/placementDocument.js";
 import { architectureBackdrop } from "./missionArchitectureViews.js";
 
 export type XY = readonly [number, number];

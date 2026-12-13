@@ -1,5 +1,5 @@
 import type { WorldSpec } from "./plan.js";
-import type { PlacedObjectRecord } from "../placement/document.js";
+import type { PlacedObjectRecord } from "../../core/formats/placementDocument.js";
 import { measuredFacing } from "./facings.js";
 import type { Point2 } from "../terrain/types.js";
 

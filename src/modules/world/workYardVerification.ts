@@ -1,8 +1,8 @@
 import { readArchiveEntry } from "../../archive/archiveAdapter.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { parseState } from "../terrain/operations.js";
 import type { HeightMap } from "../terrain/document.js";
-import type { TerrainVisibility } from "../terrain/visibility.js";
+import type { TerrainVisibility } from "../../core/formats/terrainVisibility.js";
 import type { WorkYard } from "./workYards.js";
 
 type Props = WorkYard["props"];

@@ -5,7 +5,7 @@ import { currentDocumentMatches } from "./documentIdentity.js";
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import { readArchiveEntry } from "../../archive/archiveAdapter.js";
-import { MapInfoDocument } from "../map/mapInfo.js";
+import { MapInfoDocument } from "../../core/mapInfo.js";
 import { LiveDocument, documentTargetSchema } from "./document.js";
 import { documentDirty, type EditorWindow } from "./desktop.js";
 import { withEditorLease } from "./editorLease.js";

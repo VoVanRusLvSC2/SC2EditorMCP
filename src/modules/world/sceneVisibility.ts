@@ -1,7 +1,7 @@
 import {gameSilhouette} from "./gameSilhouette.js";
 import type { Geometry, Vec3 } from "../assets/measurement.js";
 import { catalogScale, type DecorPalette, type DecorModel } from "../placement/decorPalette.js";
-import type { PlacedObjectRecord } from "../placement/document.js";
+import type { PlacedObjectRecord } from "../../core/formats/placementDocument.js";
 import type { ViewRequest } from "./sceneReview.js";
 import type { WorldSpec } from "./plan.js";
 

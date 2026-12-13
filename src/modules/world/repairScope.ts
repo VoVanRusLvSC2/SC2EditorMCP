@@ -1,5 +1,5 @@
 import path from "node:path";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { coveragePlacements } from "./worldCoverage.js";
 import { TextureMasks, SyncTextureInfo } from "../terrain/document.js";
 import type { compiledArchitectureSurvey } from "./architectureSurface.js";

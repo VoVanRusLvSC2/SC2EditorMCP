@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import type { ParsedXml } from "../../core/types.js";
 import { decodeXmlValue } from "../../core/xmlScanner.js";
-import type { StringTableDocument } from "../text/stringTable.js";
+import type { StringTableDocument } from "../../core/formats/stringTable.js";
 import { folderPath, type OrganizationArgs } from "../trigger/organization.js";
 
 const roots = ["FUNCTIONS", "MAIN", "GAMEPLAY", "OBJECTIVE", "CINEMATIC"];

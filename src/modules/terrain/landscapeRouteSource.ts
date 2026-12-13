@@ -5,7 +5,7 @@ import {readJsonPlanFile} from '../../core/jsonPlanFile.js';
 import {bytesHash} from '../../core/binaryTransactions.js';
 import {testManifestSchema} from '../testing/schemas.js';
 import type {LocationRoute,ExclusionZone} from '../placement/types.js';
-import type {PlacementDocument} from '../placement/document.js';
+import type {PlacementDocument} from '../../core/formats/placementDocument.js';
 import {measuredMemberGeometry} from '../placement/compositionGeometry.js';
 import {checkGroupClearance} from '../placement/groupClearance.js';
 import {areaDistance} from '../../core/geometry.js';

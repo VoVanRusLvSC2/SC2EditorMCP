@@ -1,4 +1,4 @@
-import {GalaxyDocument,decodeGalaxyString,type Token} from '../script/document.js';
+import {GalaxyDocument,decodeGalaxyString,type Token} from '../../core/formats/galaxyDocument.js';
 import {scanXml} from '../../core/xmlScanner.js';
 import type {DataReference} from './types.js';
 export interface CrossReference extends DataReference {rewrite:'galaxyLiteral'|'xmlValue'|'readOnly';rawExpression:string}

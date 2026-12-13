@@ -1,4 +1,4 @@
-import { StringTableDocument } from "../text/stringTable.js";
+import { StringTableDocument } from "../../core/formats/stringTable.js";
 import { parentPort } from "node:worker_threads";
 import { createRequire } from "node:module";
 import { dependencyFile } from "../../integrations/encounter.js";

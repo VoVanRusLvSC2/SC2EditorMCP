@@ -1,6 +1,6 @@
 import { barracksAddon, defenseBrief } from "./defenseLayoutInputs.js";
 export { zergBaseRole, barracksAddon, defenseBrief } from "./defenseLayoutInputs.js";
-import type { PlacedObjectRecord } from "../placement/document.js";
+import type { PlacedObjectRecord } from "../../core/formats/placementDocument.js";
 import { jointPlacement } from "./jointPlacement.js";
 import * as z from "zod/v4";
 import { segmentDistance, valueNoise } from "../../core/geometry.js";

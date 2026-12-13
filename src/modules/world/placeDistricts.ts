@@ -48,7 +48,7 @@ import { wallCourseHeight, wallSections } from "./composition.js";
 import { templeWallWidth } from "./jungleTempleComplex.js";
 import { dominantMaterial } from "./linkedDecor.js";
 import { marsaraDressing, marsaraRouteClearance } from "./marsaraArt.js";
-import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
+import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/terrainVisibility.js";
 import { edgeStations } from "./edgeDressing.js";
 import type { prepareDecor } from "./prepareDecor.js";
 

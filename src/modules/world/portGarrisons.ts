@@ -1,7 +1,7 @@
 import { areaDistance, segmentDistance } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2 } from "../terrain/types.js";
-import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../terrain/visibility.js";
+import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/terrainVisibility.js";
 import { insidePlayableBounds, routeEdgeDistance, type WorldLayout, type WorldSpec } from "./plan.js";
 import type { PortFloor } from "./portLandscape.js";
 import { placePortOutpost } from "./portOutposts.js";

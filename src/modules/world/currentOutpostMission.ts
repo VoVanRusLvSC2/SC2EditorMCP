@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 import { gameplayRequests, gameplaySchema } from "../mission/gameplay.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { definitionHash } from "../terrain/landscapeEditing.js";
 import {
   landscapeStateSchema,

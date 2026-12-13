@@ -1,7 +1,7 @@
 import type { Workspace } from "../../core/workspace.js";
-import { StringTableDocument } from "../text/stringTable.js";
+import { StringTableDocument } from "../../core/formats/stringTable.js";
 import { inspectRegionXml } from "../placement/regions.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { collectGuiValues, digest, type GuiText, type GuiRequest } from "./authoring.js";
 
 export async function planLinks(workspace: Workspace, request: GuiRequest) {

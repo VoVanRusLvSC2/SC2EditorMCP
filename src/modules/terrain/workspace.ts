@@ -20,7 +20,7 @@ import path from "node:path";
 import { Workspace } from "../../core/workspace.js";
 import { bytesHash, type ByteOptions } from "../../core/binaryTransactions.js";
 import type { BrowseWorkspace } from "../browse/workspace.js";
-import { PlacementDocument } from "../placement/document.js";
+import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import type {
   Point2,
   HeightSetResult,

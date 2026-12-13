@@ -1,4 +1,4 @@
-import type { PlacementDocument, PlacedObjectRecord } from "../placement/document.js";
+import type { PlacementDocument, PlacedObjectRecord } from "../../core/formats/placementDocument.js";
 import type { Point2 } from "../terrain/types.js";
 
 type Route = { points: Point2[] };

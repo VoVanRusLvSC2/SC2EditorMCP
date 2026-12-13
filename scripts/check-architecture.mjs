@@ -102,12 +102,18 @@ export async function checkArchitecture(root) {
     graph.set(file, emittedDependencies(file, await fs.readFile(path.join(root, file), "utf8")));
   const { edges, mutual } = moduleRelationships(graph);
   const violations = [...mutual];
+  if (edges > 260) violations.push({ moduleEdges: edges, limit: 260 });
+  for (const [file, targets] of graph) {
+    if (!file.startsWith("src/core/formats/")) continue;
+    for (const target of targets)
+      if (!target.startsWith("src/core/")) violations.push({ file, target });
+  }
   const entryFiles = {};
   const limits = {
     "src/index.ts": 55,
     "src/app/minimal.ts": 55,
-    "src/app/focusedData.ts": 130,
-    "src/app/server.ts": 550,
+    "src/app/focusedData.ts": 90,
+    "src/app/server.ts": 540,
   };
   const boundaries = {
     "src/core/mapInfo.ts": [],
@@ -122,7 +128,7 @@ export async function checkArchitecture(root) {
     "src/modules/data/catalogRevision.ts": [],
     "src/modules/data/encounterWorker.ts": [
       "src/integrations/encounter.ts",
-      "src/modules/text/stringTable.ts",
+      "src/core/formats/stringTable.ts",
     ],
     "src/modules/data/referenceEdits.ts": [
       "src/modules/data/crossReferences.ts",
@@ -139,9 +145,9 @@ export async function checkArchitecture(root) {
       "src/modules/data/document.ts",
     ],
     "src/modules/trigger/planInputs.ts": [
-      "src/modules/text/stringTable.ts",
+      "src/core/formats/stringTable.ts",
       "src/modules/placement/regions.ts",
-      "src/modules/placement/document.ts",
+      "src/core/formats/placementDocument.ts",
       "src/modules/trigger/authoring.ts",
     ],
     "src/app/batchTypes.ts": [],
