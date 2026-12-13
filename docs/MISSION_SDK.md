@@ -82,6 +82,24 @@ campaign lighting policy supports Agria, BelShir, Redstone, Tarsonis and
 Valhalla. Compare every camera again after changing exposure, even when
 only one scene looked dark.
 
+For a paved engineered yard, set `yard.markings` to `safety`, `freight` or
+`landing` in the campaign design. To add paint to an unmarked level 3 court
+after reviewing its approach, call `world.skeleton` with a separate patch.
+
+```json
+{"planId":"<atlas>","markCourt":{"zone":"Lift","style":"landing"}}
+```
+
+This creates a child plan. Check `stage.courtRevision` for the number of
+decals and changed components. The pair of stripes follows the final approach
+and keeps the interaction disc clear. Landing brackets require support on both
+sides. Confirm the floor material before explicitly marking a numbered slot.
+The operation rejects missing support, repeat edits and exceeded budgets.
+
+Each `dressing.clusters[]` can optionally specify `actors` to reserve that
+cluster for particular props. Leave at least one general cluster for the
+remaining actors. The native placement checks still apply to every cluster.
+
 To add a measured group without moving the existing scene, pass `addGroups`
 to `world.skeleton` on an architecture atlas. Each entry takes a zone ID and
 the usual decor group properties. Groups run after dressing. For a relative
@@ -107,6 +125,15 @@ plan whose local bank contains the selected material, use this request.
 ```json
 {"planId":"<atlas>","paint":[{"texture":"Valhalla7","area":{"type":"corridor","points":[{"x":80,"y":28},{"x":88,"y":28}],"width":4},"strength":1,"edgeBlend":0.15}]}
 ```
+
+On low graphics settings, projected decals may disappear. To preview a
+textured landing strip, run
+`node scripts/world-yard-inlay.mjs path/to/plan.json Lift Valhalla5 Valhalla4 Valhalla8`.
+This prints a `world.skeleton` request for a level 3 plan. Substitute the site
+ID and deck, lane and trim materials from its terrain bank. The template uses
+the final approach tangent and checks the mask samples against the court and
+gate. Use it on flat engineered yards with an approach at least six cells wide.
+Review the result in the game before accepting the new plan.
 
 The revision reports texture mask and sync changes. Check its warning codes
 and compare images in the game before choosing the revision. Lighting and
@@ -151,8 +178,9 @@ cases. Each case records its design, decisions, source profile and resolved
 specification hash. The control mission uses three fixed routes, one per seed.
 Its five checkpoints cover approach, transition, reveal, interaction and finale.
 The focused checkpoint gets a wider entrance. The four campaigns contribute
-16 terrain palettes. The depot, woodland and settlement props are held constant
-from the Glass Orchard fixture to isolate the terrain changes. The same source
+16 terrain palettes. The depot, woodland and settlement props come from the
+Glass Orchard fixture. DominionLab has dedicated service clusters and a forest
+finale moves the second service yard to the preceding checkpoint. The same source
 role is pinned across the route. These inputs are intended for validation.
 The report counts distinct specifications, not distinct geographies.
 
@@ -161,6 +189,14 @@ To continue one case in a local workspace with the game data installed, run
 This recomputes the plan with native resources, prepares the atlas, builds and
 checks the archive. Keep the tests separate from the held-out gameplay captures.
 Offline success cannot certify the third stage or the artistic target.
+
+For a completed portable control set with `Builds.json`, run
+`node scripts/world-quality-verify.mjs CONTROLS` with the native archive adapter.
+Keep the input designs, decision files, archives and the hidden
+`.sc2mcp-output/world` directory together. The check walks each plan chain,
+hashes the atlas, reopens each archive and checks its components. Only the
+build-time minimap is covered exclusively by the archive hash. A passing run
+provides technical evidence. Independent visual review is still required.
 
 Run `node scripts/world-quality-score.mjs` to emit the 60-case schedule. For each
 case collect the candidate and reference capture hashes, archive revision, shared
