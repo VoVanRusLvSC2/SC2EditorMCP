@@ -12,4 +12,7 @@ test("the native result must appear with the controls for its dialog", () => {
   assert.equal(matchesResultDialog("Defeat", playing, ["Defeat", "Load"]), false);
   assert.equal(matchesResultDialog("Defeat", defeat, defeat), false);
   assert.equal(matchesResultDialog("Defeat", [], defeat), false);
+  assert.equal(matchesResultDialog("Victory", ["  ", "..."], victory), false);
+  assert.equal(matchesResultDialog("Victory", ["Main Objectives", "Menu"], victory), true);
+  assert.equal(matchesResultDialog("Victory", ["Main Objectives", "VICTORY!"], victory), false);
 });

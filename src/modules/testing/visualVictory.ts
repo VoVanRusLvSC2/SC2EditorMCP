@@ -35,8 +35,24 @@ try {
   $bitmap=ReadAsync ($decoder.GetSoftwareBitmapAsync()) $bitmapType
   try {
     $result=ReadAsync ($engine.RecognizeAsync($bitmap)) $resultType
-    ConvertTo-Json -Compress -InputObject @($result.Lines | ForEach-Object { $_.Text })
   } finally { $bitmap.Dispose() }
+  # A dark frame may have only a few small HUD labels. Re-read the same stream once.
+  if (@($result.Lines | ForEach-Object { $_.Text }).Count -eq 0 -and
+      [long]$decoder.PixelWidth * $decoder.PixelHeight -le 2500000 -and
+      2 * [Math]::Max($decoder.PixelWidth,$decoder.PixelHeight) -le $ocr::MaxImageDimension) {
+    $scale=[Windows.Graphics.Imaging.BitmapTransform,Windows.Graphics.Imaging,ContentType=WindowsRuntime]::new()
+    $scale.ScaledWidth=$decoder.PixelWidth * 2
+    $scale.ScaledHeight=$decoder.PixelHeight * 2
+    $format=[Windows.Graphics.Imaging.BitmapPixelFormat,Windows.Graphics.Imaging,ContentType=WindowsRuntime]::Bgra8
+    $alpha=[Windows.Graphics.Imaging.BitmapAlphaMode,Windows.Graphics.Imaging,ContentType=WindowsRuntime]::Ignore
+    $orientation=[Windows.Graphics.Imaging.ExifOrientationMode,Windows.Graphics.Imaging,ContentType=WindowsRuntime]::IgnoreExifOrientation
+    $color=[Windows.Graphics.Imaging.ColorManagementMode,Windows.Graphics.Imaging,ContentType=WindowsRuntime]::DoNotColorManage
+    $scaled=ReadAsync ($decoder.GetSoftwareBitmapAsync($format,$alpha,$scale,$orientation,$color)) $bitmapType
+    try {
+      $result=ReadAsync ($engine.RecognizeAsync($scaled)) $resultType
+    } finally { $scaled.Dispose() }
+  }
+  ConvertTo-Json -Compress -InputObject @($result.Lines | ForEach-Object { $_.Text })
 } finally { $stream.Dispose() }
 `;
 
@@ -66,7 +82,7 @@ async function readFrame(directory: string, frame: Frame) {
 export function matchesResultDialog(title: string, before: string[], after: string[]): boolean {
   const normalize = (text: string) => text.trim().replace(/[!.]+$/, "").trim().toLowerCase();
   const expected = normalize(title);
-  const beforeLines = before.map(normalize);
+  const beforeLines = before.map(normalize).filter(Boolean);
   const afterLines = new Set(after.map(normalize));
   if (!beforeLines.length || beforeLines.includes(expected) || !afterLines.has(expected)) return false;
   const scoreMenu = afterLines.has("score screen") && afterLines.has("return to game");
