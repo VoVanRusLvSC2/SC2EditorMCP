@@ -22,7 +22,7 @@ if(installed){
  if(process.env.SC2_ARCHIVE_CACHE)await fs.copyFile(path.join(process.env.SC2_ARCHIVE_CACHE,pin.asset),archive);
  else if(process.env.SC2_MANAGED_SETUP==='1'){
  const response=await globalThis.fetch('https://github.com/'+pin.repository+'/releases/download/v'+pin.version+'/'+pin.asset,{signal:globalThis.AbortSignal.timeout(60000)});
- if(!response.ok)throw Error('GAME_AUTHORIZED_ARCHIVE_REQUIRED HTTP '+response.status);
+ if(!response.ok)throw Error('GAME_AUTHORIZED_ARCHIVE_REQUIRED HTTP '+response.status,{cause:e});
  await fs.writeFile(archive,new Uint8Array(await response.arrayBuffer()),{flag:'wx'});
  }
  else execFileSync('gh',['release','download','v'+pin.version,'--repo',pin.repository,'--pattern',pin.asset,'--dir',download],{stdio:['ignore','pipe','pipe'],windowsHide:true});}
