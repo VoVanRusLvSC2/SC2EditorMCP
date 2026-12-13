@@ -13,7 +13,7 @@ function measureText(
   output: string,
 ): Promise<{ input: number | null; output: number | null }> {
   if (!worker) {
-    worker = new Worker(new URL("./tokenWorker.js", import.meta.url));
+    worker = new Worker(new URL("./tokenWorker.js", import.meta.url), { execArgv: [] });
     worker.on("message", (message) => {
       const resolve = pendingTokens.get(message.id);
       pendingTokens.delete(message.id);

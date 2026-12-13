@@ -127,7 +127,7 @@ export async function reviseLights(inputs: BuildInputs, lights: Lights) {
   const added = inputs.frozen.lightingRevision?.additions ?? [];
   if (s.placedLocalLights.length + lights.length > 40) throw Error("WORLD_LOCAL_LIGHT_LIMIT");
   const initial = s.objects.list();
-  await s.browse.withSnapshot(async () => {
+  await s.browse.withLightDefinitions(lights.map(light => light.actor), async () => {
     for (const { at, actor, heightAboveGround, purpose } of lights) {
       if (at.x < 0 || at.y < 0 || at.x >= inputs.spec.width || at.y >= inputs.spec.height)
         throw Error("WORLD_LOCAL_LIGHT_OUTSIDE_MAP");

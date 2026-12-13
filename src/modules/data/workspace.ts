@@ -432,6 +432,12 @@ export class DataWorkspace {
     );
   }
 
+  /** Same page and inheritance as context, without unrelated diagnostics and consumer scans. */
+  async browseObjects(args: Pick<DataContextQuery, "domains" | "ids"> = {}) {
+    const { objects } = await this.contextPage({ ...args, limit: 500_000 });
+    return objects;
+  }
+
   async context(args: DataContextQuery = {}) {
     const {
       records,

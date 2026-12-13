@@ -143,7 +143,15 @@ export class BrowseWorkspace {
   withSnapshot<T>(work:()=>Promise<T>):Promise<T>{return this.operationSnapshots.getStore()?work():this.operationSnapshots.run({},work);}
   // Only for the read-only, reopened scene. Never publish this partial index to
   // Browse clients or share it across archive revisions.
-  private readonly modelReads = new AsyncLocalStorage<{ index?: Promise<BrowseIndexSnapshot> }>();
+  private readonly modelReads = new AsyncLocalStorage<{
+    index?: Promise<BrowseIndexSnapshot>;
+    requested?: Set<string>;
+    partial?: Map<string, Promise<BrowseIndexSnapshot>>;
+  }>();
+  /** A local lighting edit only needs the selected Actor and its referenced Model. */
+  withLightDefinitions<T>(actors: string[], read: () => Promise<T>): Promise<T> {
+    return this.modelReads.run({requested:new Set(actors.map(id=>id.toLowerCase())),partial:new Map()}, read);
+  }
   withModelDefinitions<T>(read: () => Promise<T>): Promise<T> {
     return this.modelReads.run({}, read);
   }
@@ -257,7 +265,7 @@ export class BrowseWorkspace {
       .digest("hex");
     this.snapshotReads=captured.memo;return captured.value;
   }
-  private async buildCapturedIndex(force = false, modelsOnly = false): Promise<BrowseIndexSnapshot> {
+  private async buildCapturedIndex(force = false, modelsOnly = false, ids?:string[]): Promise<BrowseIndexSnapshot> {
     // Lazy native metadata may register Data/Browse roots. Prepare it before
     // enumerating files and assigning availability, not halfway through context.
     await this.data.dependencyRefresh?.();
@@ -273,16 +281,13 @@ export class BrowseWorkspace {
     // Browse constructs catalog links from the object fields below. The separate
     // Data consumer-reference scan is unused here and couples the catalog cache
     // to every Objects/Triggers edit.
-    const context = await this.indexedData.context({
-      ...(modelsOnly ? { domains: ["Actor", "Model"] } : {}),
-      includeRaw: false,
-      includeInherited: true,
-      includeDependencies: true,
-      includeReferences: false,
-      limit: 500_000,
-    });
-    type ContextObject = (typeof context.objects)[number];
-    const entries: BrowseEntry[] = context.objects.flatMap((object: ContextObject): BrowseEntry[] => {
+    const objects = await this.indexedData.browseObjects(modelsOnly ? { domains: ["Actor","Model"], ids } : {});
+    const fieldCatalogs = new Map<string,string|undefined>();
+    const fieldType = (name:string) => {
+      if(!fieldCatalogs.has(name)) fieldCatalogs.set(name,catalogForField(name));
+      return fieldCatalogs.get(name);
+    };
+    const entries: BrowseEntry[] = objects.flatMap((object): BrowseEntry[] => {
       if (!object.id) return [];
       const root = rootForObject(object, this.roots);
       const catalogType = objectCatalogType(object);
@@ -302,11 +307,11 @@ export class BrowseWorkspace {
       for (const field of fields) {
         const id = field.link ?? field.value;
         if (!id || ASSET_VALUE.test(id)) continue;
-        const target = catalogForField(field.path);
+        const target = fieldType(field.path);
         if (field.link || target) outgoing.push({ direction: "outgoing", field: field.path, catalogType: target, id, source: field.link ? "Link" : "typed-field", evidence: field.link ? "OBSERVED_CATALOG_XML" : "INFERRED" });
       }
       for (const field of effectiveFields) {
-        const id = field.link ?? field.value; const target = catalogForField(field.path);
+        const id = field.link ?? field.value; const target = fieldType(field.path);
         if (id && !ASSET_VALUE.test(id) && (field.link || target) && !outgoing.some((ref) => ref.field === field.path && ref.id === id)) outgoing.push({ direction: "outgoing", field: field.path, catalogType: target, id, source: field.link ? "Link" : "typed-field", evidence: "INFERRED" });
       }
       const placeableRepresentation = placeableFor(object);
@@ -464,8 +469,16 @@ export class BrowseWorkspace {
   }) {
     const scope = this.modelReads.getStore();
     const model = selector.catalogType === "Actor" || selector.catalogType === "Model";
+    const requested = selector.id?.toLowerCase();
+    const partial = scope?.partial;
+    if (model && requested && !selector.key && !selector.includeRaw && partial && scope?.requested && !partial.has(requested)) {
+      // Only share exact IDs inside this operation. Unknown model links get a separate page.
+      const ids = scope.requested.has(requested) ? [...scope.requested] : [requested];
+      const page = this.buildCapturedIndex(true,true,ids);
+      for (const id of ids) partial.set(id,page);
+    }
     const index = scope && model && !selector.includeRaw
-      ? await (scope.index ??= this.buildCapturedIndex(true, true))
+      ? await ((requested && !selector.key ? partial?.get(requested) : undefined) ?? (scope.index ??= this.buildCapturedIndex(true, true)))
       : await this.index();
     const prepared = this.definitionIndexes.read(index);
     const candidates = selector.key
