@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -26,10 +26,14 @@ import {resolve} from "node:path";
 const prefix=pathToFileURL(resolve("dist")).href+"/", files=new Set();
 mod.registerHooks?.({load(url,ctx,next){const r=next(url,ctx); if(url.startsWith(prefix)) files.add(url); return r;}});
 process.once("exit",()=>console.error("peakKiB="+process.resourceUsage().maxRSS));
-await import("./dist/index.js");
+await import(pathToFileURL(resolve("dist/index.js")).href);
 console.error("startup="+JSON.stringify({rss:process.memoryUsage().rss,files:mod.registerHooks?files.size:null,cpu:process.cpuUsage()}));`;
 const root = await mkdtemp(join(tmpdir(), "sc2-profiles-"));
 try {
+  // A file entry point prevents --input-type leaking into file-based workers
+  // on older revisions. Keep the workload identical across checkouts.
+  const entry = join(root, "profile-probe.mjs");
+  await writeFile(entry, probe);
   for (const profile of profiles.length
     ? profiles
     : ["minimal", "focused-data", "workflow", "all"]) {
@@ -38,7 +42,7 @@ try {
       ? requested
       : 0;
     const start = performance.now();
-    const child = spawn(process.execPath, ["--input-type=module", "-e", probe], {
+    const child = spawn(process.execPath, [entry], {
       env: {
         ...process.env,
         SC2_UI_ROOT: root,
@@ -116,8 +120,15 @@ try {
             rssMiB: Math.round(stats.rss / 1048576),
             peakKiB: Number(/peakKiB=(\d+)/.exec(err)?.[1]) || null,
             loaded: stats.files,
-            contracts: process.env.SC2_BENCH_CONTRACTS === "1" ?
-              Object.fromEntries(tools.map(tool => [tool.name,createHash("sha256").update(JSON.stringify(tool)).digest("hex")])) : undefined,
+            contracts:
+              process.env.SC2_BENCH_CONTRACTS === "1"
+                ? Object.fromEntries(
+                    tools.map((tool) => [
+                      tool.name,
+                      createHash("sha256").update(JSON.stringify(tool)).digest("hex"),
+                    ]),
+                  )
+                : undefined,
             startupCpuMs: stats.cpu && Math.round((stats.cpu.user + stats.cpu.system) / 1000),
             firstMs,
             warmMs: repeats ? warmMs : undefined,
