@@ -74,7 +74,13 @@ export async function designFor({ campaign, theme, seed, task }) {
     import.meta.url,
   );
   const palette = JSON.parse(await readFile(source, "utf8"));
-  const slots = [...new Set(palette.texture_slots.map((t) => t.name).filter(Boolean))].slice(0, 5);
+  // Campaign maps can import slots from another bank (e.g. KorhalPlatform3 in
+  // DominionLab). The controls only use the selected terrain family's own slots.
+  const family = (id) => id.replaceAll("_", "").toLowerCase();
+  const nativeSlots = palette.texture_slots
+    .map((t) => t.name)
+    .filter((name) => name && family(name).startsWith(family(tileSet)));
+  const slots = [...new Set(nativeSlots)].slice(0, 5);
   if (palette.tileset !== tileSet || slots.length < 4)
     throw Error("WORLD_MISSING_PALETTE " + rule.id);
   const [ground, road, trim, ...scatter] = slots;

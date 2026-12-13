@@ -17,6 +17,9 @@ test("the campaign controls use the scheduled seed, matched palette and physical
     assert.equal(target.role, sample.theme);
     assert.equal(target.sourceTileSet, design.tileSet);
     assert.ok(target.samples > 0);
+    if (design.tileSet === "DominionLab") {
+      assert.deepEqual(design.material.scatter, ["DominionLab4", "DominionLab5"]);
+    }
     assert.equal(concept.objective, "Finale");
     assert.equal(concept.progression.length, 5);
     assert.ok(districts.approaches.some((a) => a.to === focus && a.width === 7));
