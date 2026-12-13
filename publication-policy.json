@@ -2,87 +2,91 @@
   "schemaVersion": 1,
   "purpose": "Source publication inventory only; no automatic staging, deletion or push",
   "componentReview": [
-    [
-      "ModKit",
-      "7e3c856ba290b8abde55b1f7e4d93383179e8b9f",
-      "hometlt/ModKit",
-      "ModKit contributors",
-      null
-    ],
-    [
-      "ModKit-Blizzard runtime",
-      "78104889bed092d901516044bd90734df8d5caac",
-      "hometlt/ModKit-Blizzard",
-      "ModKit contributors",
-      null
-    ],
-    [
-      "ModKit-Blizzard catalog",
-      "d4218ef890064108384e8b871081a02acaa86c87",
-      "hometlt/ModKit-Blizzard",
-      "ModKit contributors",
-      "MIT",
-      "modkit.cjs",
-      "9371985f5d83e6b83b1a66c4e7eb998fff56a99d3405cdae7710496af7ec4163"
-    ],
-    [
-      "SC2 IDA",
-      "0c3e5bac69598d1e8a9139e1e1ff2e5377494b6a",
-      "sc2-ida-mcp-setup",
-      "tavl/Talv and contributors",
-      null,
-      "reference.json",
-      "0110742f445730fac5b08bf6d11cd93defa811b4e63b99676580bb1a1bf7d255"
-    ],
-    [
-      "Galaxy Toolkit",
-      "95d1ff82b8e89fb0078c4b8e5e6622271b927b94",
-      "sc2-arcade-watcher/sc2-galaxy-toolkit",
-      "Galaxy Toolkit contributors",
-      null
-    ],
-    [
-      "Data Helper",
-      null,
-      null,
-      null,
-      null
-    ],
-    [
-      "Localization Editor",
-      null,
-      null,
-      null,
-      null
-    ],
-    [
-      "Surface Toolkit",
-      null,
-      "src/modules/terrain/surface/NOTICE.md",
-      "vise",
-      null
-    ],
-    [
-      "Renderer",
-      null,
-      "THIRD_PARTY_LICENSES.md",
-      "See renderer notices",
-      "GPL-2.0-only"
-    ],
-    [
-      "SC2 derived data",
-      null,
-      "generated/",
-      "See original data notices",
-      null
-    ],
-    [
-      "StarCraft II and Editor",
-      null,
-      "User installation",
-      "Blizzard Entertainment",
-      "External installation only"
-    ]
+    {
+      "name": "ModKit",
+      "version": "7e3c856ba290b8abde55b1f7e4d93383179e8b9f",
+      "origin": "hometlt/ModKit",
+      "author": "ModKit contributors",
+      "license": null
+    },
+    {
+      "name": "ModKit-Blizzard runtime",
+      "version": "78104889bed092d901516044bd90734df8d5caac",
+      "origin": "hometlt/ModKit-Blizzard",
+      "author": "ModKit contributors",
+      "license": null
+    },
+    {
+      "name": "ModKit-Blizzard catalog",
+      "version": "d4218ef890064108384e8b871081a02acaa86c87",
+      "origin": "hometlt/ModKit-Blizzard",
+      "author": "ModKit contributors",
+      "license": "MIT",
+      "encounterFile": "modkit.cjs",
+      "sha256": "9371985f5d83e6b83b1a66c4e7eb998fff56a99d3405cdae7710496af7ec4163"
+    },
+    {
+      "name": "SC2 IDA",
+      "version": "0c3e5bac69598d1e8a9139e1e1ff2e5377494b6a",
+      "origin": "sc2-ida-mcp-setup",
+      "author": "tavl/Talv and contributors",
+      "license": null,
+      "encounterFile": "reference.json",
+      "sha256": "0110742f445730fac5b08bf6d11cd93defa811b4e63b99676580bb1a1bf7d255"
+    },
+    {
+      "name": "Galaxy Toolkit",
+      "version": "95d1ff82b8e89fb0078c4b8e5e6622271b927b94",
+      "origin": "sc2-arcade-watcher/sc2-galaxy-toolkit",
+      "author": "Galaxy Toolkit contributors",
+      "license": null
+    },
+    {
+      "name": "Data Helper",
+      "version": "v4.0.0-beta.4",
+      "origin": "https://github.com/VoVanRusLvSC2/StarCraft-II-Data-Helper/releases/tag/v4.0.0-beta.4",
+      "author": "VoVanRusLvSC2",
+      "license": "Apache-2.0 (repository metadata)",
+      "candidateAsset": "SC2DataHelper-4.0.0-beta.4-win64.zip",
+      "sha256": "a3553b798e7b0e704f4b3e93e1a76c1415e95710781b0180d0941398c7f0b338"
+    },
+    {
+      "name": "Localization Editor",
+      "version": "v2.4.1",
+      "origin": "https://github.com/VoVanRusLvSC2/Localization-Editor-SC2-KSP/tree/be30d369b0e0d162d38f0e44b03b357aa1a7f949",
+      "author": "VoVanRusLvSC2",
+      "license": "MIT (repository metadata)",
+      "candidateAsset": "Localization-Editor-SC2-KSP-2.4.1-setup.exe",
+      "sha256": "c804dd83dea84080bd29ddbc92c1ac12ec71b24aa54c011b8c6a67d9c22e9e0e"
+    },
+    {
+      "name": "Surface Toolkit",
+      "version": null,
+      "origin": "src/modules/terrain/surface/NOTICE.md",
+      "author": "vise",
+      "license": null
+    },
+    {
+      "name": "Renderer",
+      "version": null,
+      "origin": "THIRD_PARTY_LICENSES.md",
+      "author": "See renderer notices",
+      "license": "GPL-2.0-only"
+    },
+    {
+      "name": "SC2 derived data",
+      "version": null,
+      "origin": "generated/",
+      "author": "See original data notices",
+      "license": null
+    },
+    {
+      "name": "StarCraft II and Editor",
+      "version": null,
+      "origin": "User installation",
+      "author": "Blizzard Entertainment",
+      "license": "External installation only"
+    }
   ],
   "rootFiles": [
     ".gitattributes",

@@ -48,7 +48,7 @@ record(
 );
 record(
   "Node.js",
-  null,
+  hash(bytes(process.execPath)) === manifest.get("runtime/node.exe") ? process.version : null,
   "https://nodejs.org",
   "Node.js contributors",
   "MIT and third party terms",
@@ -86,13 +86,23 @@ for (const [id, file] of [
     info.version,
     "https://github.com/" + info.repository,
     "VoVanRusLvSC2",
-    null,
+    "SC2 Native Toolkit Attribution License 1.0",
     [file, "CREDITS.md"],
     info.archiveSha256,
     observed,
   );
 }
-for (const [name, version, origin, author, license, asset, expected] of policy.componentReview) {
+for (const {
+  name,
+  version,
+  origin,
+  author,
+  license,
+  encounterFile: asset,
+  candidateAsset,
+  sha256: expected,
+} of policy.componentReview) {
+  if (candidateAsset) holds.push(name + "-runtime-verification-pending");
   const sha256 = asset
     ? extras.find(([f]) => f === "app/.modkit-runtime/encounter/" + asset)?.[1]
     : null;
@@ -103,10 +113,11 @@ for (const [name, version, origin, author, license, asset, expected] of policy.c
     origin,
     author,
     license,
-    ["CREDITS.md", "THIRD_PARTY_LICENSES.md"],
+    ["CREDITS.md", "THIRD_PARTY_LICENSES.md", "publication-policy.json"],
     expected ?? null,
     !!sha256 && sha256 === expected,
   );
+  if (candidateAsset) components.at(-1).candidateAsset = candidateAsset;
 }
 const dependencies = [];
 for (const [file] of manifest) {
