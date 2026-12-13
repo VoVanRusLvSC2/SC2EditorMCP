@@ -14,7 +14,7 @@ import {
 import { writeQuality } from "./world-quality.mjs";
 import { repairFraming, framingInput } from "./world-framing.mjs";
 import { inspectCourts } from "./world-court-checks.mjs";
-import { buildConcept } from "./world-concept-build.mjs";
+import { buildConcept, inspectFrozenArchive } from "./world-concept-build.mjs";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -25,6 +25,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import process from "node:process";
 
 const [rootArg, file, seedText, ...flags] = process.argv.slice(2);
+const staged=flags.includes("--staged");
+if(staged)flags.splice(flags.indexOf("--staged"),1);
 const resumeFlag = flags.find((f) => /^--resume=[0-9a-f-]{36},[0-9a-f-]{36}$/.test(f));
 if (resumeFlag) flags.splice(flags.indexOf(resumeFlag), 1);
 const resume = resumeFlag?.slice(9).split(",");
@@ -63,6 +65,7 @@ if (fixEdges) flags.splice(flags.indexOf("--repair-views"), 1);
 const editorViews = flags.includes("--editor-views") || !!savedFrames;
 if (
   (requested && (!flags.includes("--game") || flags.includes("--layout") || new Set(requested).size!==requested.length)) ||
+  (staged&&(resume||flags.includes("--existing"))) ||
   (reframe && (resume || flags.includes("--existing") || flags.includes("--layout"))) ||
   (cameraReview && (!repeat || flags.includes("--layout"))) ||
   (resume &&
@@ -102,7 +105,7 @@ if (
   )
 )
   throw Error(
-    "Usage: node scripts/world-autobuild.mjs ROOT DESIGN.json SEED [--layout | --repair-framing] [--game --courts=Site,Other] [--editor-views [--repair-glare] [--overview=REFERENCE_DIR]] [--game [--game-build=X.Y.Z.BUILD] [--repeat-game [--camera-review]] [--views]] or ROOT PLAN_ID REVISION --game --existing --views or ROOT PLAN_ID REVISION --game --repeat-game --resume=JOB1,JOB2 [--game-build=X.Y.Z.BUILD] [--repairs=0|1|2]",
+    "Usage: node scripts/world-autobuild.mjs ROOT DESIGN.json SEED [--staged] [--layout | --repair-framing] [--game --courts=Site,Other] [--editor-views [--repair-glare] [--overview=REFERENCE_DIR]] [--game [--game-build=X.Y.Z.BUILD] [--repeat-game [--camera-review]] [--views]] or ROOT PLAN_ID REVISION --game --existing --views or ROOT PLAN_ID REVISION --game --repeat-game --resume=JOB1,JOB2 [--game-build=X.Y.Z.BUILD] [--repairs=0|1|2]",
   );
 const root = path.resolve(rootArg);
 const folder = await fs.mkdtemp(path.join(root, "world-review-"));
@@ -116,8 +119,13 @@ const lines = createInterface({ input: client.stdout, crlfDelay: Infinity })[
 ]();
 const history = [];
 const buildAttempts = [];
+const plannedSurveys = new Map();
 let sequence = 0;
 async function call(tool, args, select) {
+  if(staged&&tool==="world.plan_campaign"){
+    args={...args,planning:{scope:flags.includes("--layout")?"layout":"full"}};
+    select=[...new Set([...(select??[]),"stage","planningHistory","timings","survey"])];
+  }
   const id = ++sequence;
   client.stdin.write(JSON.stringify({ id, tool, args, select }) + "\n");
   const next = await lines.next();
@@ -129,6 +137,8 @@ async function call(tool, args, select) {
     JSON.stringify({ tool, args, reply }) + "\n",
   );
   if (!reply.ok) throw Error(reply.result?.error ?? JSON.stringify(reply));
+  if (staged && tool === "world.plan_campaign" && reply.result.stage?.level === 3)
+    plannedSurveys.set(reply.result.planId, reply.result.survey);
   return reply.result;
 }
 async function waitForJob(initial) {
@@ -768,9 +778,16 @@ try {
     const final = await call("world.verify", { planId: best.planId, revision: best.revision }, [
       "verifiedArchiveHash",
       "archive",
+      ...(staged ? ["stage"] : []),
     ]);
     if (!final.verifiedArchiveHash || final.archive !== best.archive)
       throw Error("WORLD_FINAL_ARCHIVE_MISMATCH");
+    if (staged) {
+      if (final.stage?.planId !== best.planId || !final.stage.buildable)
+        throw Error("WORLD_INVALID_FROZEN_PLAN");
+      const audit = await inspectFrozenArchive(best, call, plannedSurveys.get(best.planId));
+      await fs.writeFile(path.join(folder, "ArchiveReview.json"), JSON.stringify(audit, null, 2));
+    }
     if (flags.includes("--views") || editorViews || play || requested) await captureManifest(best);
     completed = true;
     console.log(

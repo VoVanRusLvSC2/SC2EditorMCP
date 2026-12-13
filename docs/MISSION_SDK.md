@@ -19,6 +19,98 @@ the whole operation, district routes/materials/forces, and the technical grid,
 sectors and relief. Set `views:false` when you only need the plan ID and the
 preflight measurements. Rendering a plan creates no map archive.
 
+### Freeze a campaign before writing the archive
+
+Use the optional `planning` object on `world.plan_campaign`, `world.plan` or
+`world.plan_intent`. Existing calls without it retain their build behavior.
+For an end-to-end run use `node scripts/world-autobuild.mjs ROOT DESIGN.json 49073 --staged`.
+Choose `--layout` at planning time for the matching layout build.
+
+| Tool | Example arguments | Result |
+| --- | --- | --- |
+| `world.plan_campaign` | `{"file":"last-shift.campaign.json","seed":49073,"planning":{"throughLevel":1}}` | A concept and a revision for the selected route graph |
+| `world.skeleton` | `{"planId":"<concept>","planning":{"throughLevel":2}}` | Approach geometry, courts, reservations and the three district sheets |
+| `world.skeleton` | `{"planId":"<districts>","planning":{"throughLevel":3}}` | Final components, native cell data and planned placements |
+| `world.skeleton` | `{"planId":"<atlas>","cell":{"x":82,"y":78}}` | Vertex heights, eight mask layers, object records, local action and route |
+| `world.build` | `{"planId":"<atlas>"}` | Archive from the approved snapshot with full component readback |
+| `world.verify` | `{"planId":"<atlas>","revision":"<archive hash>"}` | Identity and available audit evidence |
+
+Replace placeholders with the returned hex IDs. With `planning:{}` World continues
+automatically through level 3. It tries up to three distinct concepts supplied by
+the composition search when a spatial check vetoes the first choice. Continuing
+an explicit ID pins that choice. Unavailable resources and integrity failures
+stop the operation. Set `planning.views:false` to skip drawings while keeping
+the same checks. Select a scope of `full`, `layout` or `landscape` on the first
+request. The scope is immutable for that chain.
+
+Open `Grid-5x5.html`, select the 1×1 inspection mode and choose a block, then a
+cell. The first row on screen is north. MCP mask values are indexed south to
+north, then west to east, then by texture slot. Reserved space can be empty.
+The movement mask is one input to clearance checks. Use the architecture audit
+for the actual group and route. Planned events still require archive and game
+evidence.
+
+To add a light without regenerating the surface, call `world.skeleton` on an
+atlas with `addLights:[{actor:"LightOmniYellow",at:{x:88,y:28},heightAboveGround:2,purpose:"Lift entry"}]`.
+Use the returned revision for the next build. World resolves the actor against
+the plan's dependencies, checks existing placements, repeats the movement
+audit and rejects changes outside Objects and Preload.xml. The old atlas stays
+available.
+
+For a local material edit, call `world.skeleton` on a frozen plan with a
+`paint` array of 1–32 terrain texture brushes. For example, on a Valhalla
+plan whose local bank contains the selected material, use this request.
+
+```json
+{"planId":"<atlas>","paint":[{"texture":"Valhalla7","area":{"type":"corridor","points":[{"x":80,"y":28},{"x":88,"y":28}],"width":4},"strength":1,"edgeBlend":0.15}]}
+```
+
+The revision reports texture mask and sync changes. Check its warning codes
+and compare images in the game before choosing the revision. Lighting and
+painting are separate edits. Chain them by passing the new ID. To inspect
+a result without rebuilding, open its grid and select a planned task, then a
+cell. Its route cross-section in MCP reports the widest continuous gap between
+known footprints. Terrain and actor clearance still require the movement audit.
+
+For staged reviews, `world.critic` maps observations that need rework to
+their earliest affected level. `world.critic_refine` can apply an additive
+lighting change directly to the chosen atlas. Other automatic composition
+changes rebuild the scene and replay local paint in order. A supplied
+candidate plan controls its own surface. The result still needs visual review.
+
+The staged autobuilder saves `ArchiveReview.json` with the final archive
+survey, tactical and event sheets, and the archive-to-plan comparison. It
+rejects mismatched archive revisions. Runtime events require a separate
+gameplay check.
+
+The final plan owns its compressed `atlas.gz`. Keep it with `plan.json` and both
+parent directories. Planning uses temporary components and creates no SC2Map.
+The snapshot excludes the selectable minimap backend. Build generates that
+preview and checks the packed component manifest including the selected minimap.
+Two independent plans may have different generated localization IDs and native
+version records. Rebuild the same frozen revision for exact content comparisons.
+
+Use `compositionSearch.catalog` or `world.study_campaign.catalog` to select
+`wol_main`, `hots_main`, `lotv_main` or `nova_main`. The default is `wol_main`.
+Measured role coverage varies by campaign. Optional archive and frame verification
+requires the corresponding source evidence.
+
+For timing, run `node scripts/world-stages-benchmark.mjs --root ROOT --plan ID --x 82 --y 78 --samples 21`.
+Use `--design FILE --seed 49073` in place of `--plan ID` to include campaign
+planning. Optional `--lights JSON_ARRAY` and `--build` also measure local
+edits and verified builds in that workspace. The first call and repeat
+percentiles are separate. Peak RSS covers the MCP process. Use a disposable
+workspace since each build saves evidence.
+
+Run `node scripts/world-quality-score.mjs` to emit the 60-case schedule. For each
+case collect the candidate and reference capture hashes, archive revision, shared
+camera and event phase, technical outcome and two independent absolute ratings.
+Use `node scripts/world-quality-score.mjs ratings.json` for the weighted report.
+The input schema and weights are in the script. Missing cases produce an unknown
+result. The acceptance threshold is 95 overall and 90 in every campaign, with
+no technical failures. Record A/B preference separately with
+`scripts/world-blind-review.mjs`.
+
 The [Quiet Spillway design](../examples/mission-sdk/quiet-spillway.campaign.json)
 is an Agria example with a central basin, an escort around the east bank, a
 rescue on the west bank and a counterattack during a hold. The preview

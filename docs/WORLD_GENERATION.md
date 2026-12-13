@@ -5,6 +5,12 @@ The MCP client turns the user's description into a versioned world specification
 For a new campaign, use [the campaign design workflow](MISSION_SDK.md#plan-a-complete-campaign-before-building).
 One `world.plan_campaign` call fits the intended route, functional yards and forces, checks their clearance and draws three plan scales before the first map build.
 
+Add [staged planning](MISSION_SDK.md#freeze-a-campaign-before-writing-the-archive) to freeze the
+surface, objects and mission components before export. A `planning` object
+opts in. Use `world.skeleton` to resume a level, inspect a native cell or
+create a local revision. In this mode only level 3 is buildable. Without
+that object the existing command flow below is unchanged.
+
 ## Seeded freight interception mission
 
 Call `world.plan` with the following input, then call `world.build` with its returned `planId`. The client supplies no previous map, railway points, or zone coordinates.
