@@ -4,6 +4,7 @@
   "rootFiles": [
     ".gitattributes",
     ".gitignore",
+    "SC2MCP.ps1",
     "package.json",
     "package-lock.json",
     "tsconfig.json",

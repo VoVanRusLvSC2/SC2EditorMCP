@@ -19,11 +19,11 @@ async function fixture(t:test.TestContext,call:NativeClient['call']){
  const client:NativeClient={start:async()=>{},close:async()=>{},info:()=>({connected:true}),describe:()=>upstream.tools,call:async(name,args)=>{calls.push({name,args});return call(name,args);}};
  const bridge=new NativeEditorBridge(new Workspace(root),{client,env:{}});t.after(()=>bridge.close());return{root,bridge,calls};
 }
-test('release1.1 RC pin uses the exact published archive and actual BUILD metadata layout',async()=>{
+test('release1.2 RC pin uses the exact published archive and actual BUILD metadata layout',async()=>{
  const pin=JSON.parse(readFileSync(path.resolve('native-toolkit-release.json'),'utf8'));
- assert.equal(pin.version,'1.1.0-rc.1');assert.equal(pin.nativeProtocol,16);assert.equal(pin.archiveSha256,'5e93bb7c1d92e4b69823478c7ccc1afc2470ec2cbf9ad98bafcafeecbbd5c055');assert.equal(pin.buildMetadata,'BUILD.json');
+ assert.equal(pin.version,'1.2.0-rc.1');assert.equal(pin.nativeProtocol,16);assert.equal(pin.archiveSha256,'cd1b1140cde2fc954a64e989cd16bdba628835201576665077a68dceb61077e5');assert.equal(pin.buildMetadata,'BUILD.json');
  const {nativeReleaseAssets,nativeBuildMetadata}=await import(pathToFileURL(path.resolve('scripts/native-release-assets.mjs')).href);
- assert.equal(nativeReleaseAssets(pin).name,'SC2EditorToolkit-v1.1.0-rc.1-win64.zip');assert.equal(nativeBuildMetadata(pin,{version:'1.1.0-rc.1',nativeProtocol:16,sourceCommit:'d06739cb75a3e89bbdcaf072fcccaade01e25850'}).sourceCommit,'d06739cb75a3e89bbdcaf072fcccaade01e25850');
+ assert.equal(nativeReleaseAssets(pin).name,'SC2EditorToolkit-v1.2.0-rc.1-win64.zip');assert.equal(nativeBuildMetadata(pin,{version:'1.2.0-rc.1',nativeProtocol:16,sourceCommit:'ecda0a7d777634f474ecf89a512b96b46df5f423'}).sourceCommit,'ecda0a7d777634f474ecf89a512b96b46df5f423');
  assert.throws(()=>nativeBuildMetadata(pin,{version:'1.0.0',nativeProtocol:15}));
 });
 test('all 31 tagged public v1 methods retain their fields and requirements alongside local extensions',()=>{

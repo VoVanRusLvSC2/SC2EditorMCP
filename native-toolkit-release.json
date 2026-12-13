@@ -1,10 +1,10 @@
 {
-  "version": "1.1.0-rc.1",
+  "version": "1.2.0-rc.1",
   "nativeProtocol": 16,
-  "archiveSha256": "5e93bb7c1d92e4b69823478c7ccc1afc2470ec2cbf9ad98bafcafeecbbd5c055",
+  "archiveSha256": "cd1b1140cde2fc954a64e989cd16bdba628835201576665077a68dceb61077e5",
   "repository": "VoVanRusLvSC2/SC2EditorToolkit",
   "assetPrefix": "SC2EditorToolkit",
-  "asset": "SC2EditorToolkit-v1.1.0-rc.1-win64.zip",
+  "asset": "SC2EditorToolkit-v1.2.0-rc.1-win64.zip",
   "checksumAsset": "SHA256SUMS.txt",
   "buildMetadata": "BUILD.json"
 }
