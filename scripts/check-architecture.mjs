@@ -124,7 +124,7 @@ export async function checkArchitecture(root) {
     "src/core/planStore.ts": [],
     "src/app/batchReview.ts": ["src/app/toolResults.ts"],
     "src/app/projectCore.ts": ["src/app/moduleSelection.ts"],
-    "src/modules/data/catalogSession.ts": [],
+    "src/modules/data/catalogSession.ts": ["src/core/planStore.ts"],
     "src/modules/data/catalogRevision.ts": [],
     "src/modules/data/encounterWorker.ts": [
       "src/integrations/encounter.ts",

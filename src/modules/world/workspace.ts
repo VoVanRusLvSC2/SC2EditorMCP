@@ -3,6 +3,7 @@ import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type * as z from "zod/v4";
 import { MapInfoDocument } from "../../core/mapInfo.js";
+import { PlanStore } from "../../core/planStore.js";
 import { Workspace } from "../../core/workspace.js";
 import { defineMissionPack, type MissionPack } from "../../mission-sdk.js";
 import type { DependencyResolution } from "../document/dependencies.js";
@@ -142,6 +143,28 @@ export class WorldWorkspace {
   }
 
   private readonly coverageCache = new CoverageCache();
+  // Store only immutable plan IDs. Level two already commits to level one,
+  // resolved design, seed, layout, references, dependency trees and generator.
+  private readonly frozenIds = new PlanStore<string>(32, 8192, "WORLD_PLAN_ID_LIMIT");
+  private cacheable() {
+    return !this.workspace.draftFiles().length && !this.workspace.binary.draftFiles().length;
+  }
+  private async cachedScene(key: string, signal?: AbortSignal) {
+    const id = this.frozenIds.get(key);
+    if (!id || !this.cacheable()) return;
+    signal?.throwIfAborted();
+    try {
+      const { stage } = await readPlan(this.root(), id, 3);
+      if (!stage?.frozen) throw Error("WORLD_ATLAS_REQUIRED");
+      await this.atlasReader.read(path.join(this.root(), id), stage.frozen);
+      signal?.throwIfAborted();
+      return { id, stage };
+    } catch (error) {
+      this.frozenIds.delete(key);
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return;
+    }
+  }
   private readonly atlasReader = new AtlasReader();
   constructor(
     private workspace: Workspace,
@@ -308,10 +331,23 @@ export class WorldWorkspace {
       signal?.throwIfAborted();
       const parent = stage ? planId : undefined;
       let snapshot;
+      let cacheKey: string | undefined;
       if (level === 2) this.preflightArchitecture(spec, current, structures, refreshed);
       if (level === 3) {
         const inputs = await this.prepareBuild(planId, "terrain", signal, scope, retryAccent, true);
         try {
+          if (!retryAccent && this.cacheable()) {
+            cacheKey = digest(JSON.stringify(["freeze", planId, options, scope, references]));
+            const cached = await this.cachedScene(cacheKey, signal);
+            if (cached) {
+              stage = cached.stage;
+              planId = cached.id;
+              stages.push(summary(planId, stage));
+              inputs.finishStage("revalidateFrozen");
+              timings = inputs.elapsedMs;
+              continue;
+            }
+          }
           snapshot = await freezeScene(inputs);
           timings = inputs.elapsedMs;
         } finally {
@@ -326,6 +362,7 @@ export class WorldWorkspace {
         JSON.stringify({ spec, resources, layout, stage }),
         snapshot?.bytes,
       );
+      if (cacheKey && this.cacheable()) this.frozenIds.set(cacheKey, planId);
       stages.push(summary(planId, stage));
     }
     const sketch = options.views === false ? undefined : await this.stageView(planId, stage!);
@@ -473,6 +510,23 @@ export class WorldWorkspace {
     if (!stage?.frozen) throw Error("WORLD_ATLAS_REQUIRED");
     const inputs = await this.prepareBuild(planId, "terrain", signal, stage.scope);
     try {
+      const key =
+        "lights" in patch && this.cacheable()
+          ? digest(JSON.stringify(["lights", planId, patch]))
+          : undefined;
+      if (key) {
+        // A derived light revision must never mask damage to the source atlas.
+        await this.atlasReader.read(path.join(this.root(), planId), stage.frozen);
+        const cached = await this.cachedScene(key, signal);
+        if (cached) {
+          inputs.finishStage("revalidateLights");
+          return {
+            planId: cached.id,
+            stage: { ...summary(cached.id, cached.stage), profile: await campaignProfile(spec) },
+            timings: inputs.elapsedMs,
+          };
+        }
+      }
       const { bytes, frozen } =
         "lights" in patch
           ? await reviseLights(inputs, patch.lights)
@@ -483,6 +537,7 @@ export class WorldWorkspace {
         JSON.stringify({ spec, resources, layout, stage: next }),
         bytes,
       );
+      if (key && this.cacheable()) this.frozenIds.set(key, nextId);
       return {
         planId: nextId,
         stage: { ...summary(nextId, next), profile: await campaignProfile(spec) },

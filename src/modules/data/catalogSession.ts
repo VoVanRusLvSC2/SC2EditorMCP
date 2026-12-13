@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { PlanStore } from "../../core/planStore.js";
 import { Worker } from "node:worker_threads";
 import type { CatalogInput } from "./encounterCatalog.js";
 
@@ -11,12 +12,27 @@ export class CatalogSession {
   private tail: Promise<void> = Promise.resolve();
   private pending = 0;
   private closed = false;
-  private results = new Map<string, Result>();
+  private readonly results = new PlanStore<Result>(16, 8 * 1024 * 1024, "CATALOG_RESULT_TOO_LARGE");
+  private readonly inFlight = new Map<string, Promise<Result>>();
+  private key(input: CatalogInput) {
+    const { mode, domain, id, owner, locale, strings, complete } = input;
+    const query = { mode, domain, id, owner, locale, strings, complete };
+    return createHash("sha256").update(JSON.stringify(query)).digest("hex");
+  }
   request(revision: string, input: CatalogInput): Promise<Result> {
     if (this.closed) return Promise.resolve({ state: "closed" });
+    const token = JSON.stringify([revision, this.key(input)]);
+    const shared = this.inFlight.get(token);
+    if (shared) return shared.then((value) => structuredClone(value));
     if (this.pending >= 4) return Promise.resolve({ state: "busy" });
     this.pending++;
-    const next = this.tail.then(() => this.execute(revision, input)).finally(() => this.pending--);
+    const next = this.tail
+      .then(() => this.execute(revision, input))
+      .finally(() => {
+        this.inFlight.delete(token);
+        this.pending--;
+      });
+    this.inFlight.set(token, next);
     this.tail = next.then(
       () => undefined,
       () => undefined,
@@ -40,16 +56,7 @@ export class CatalogSession {
     if (this.closed) return { state: "closed" };
     clearTimeout(this.idle);
     const { documents, ...query } = input;
-    const key = JSON.stringify([
-      query.mode,
-      query.domain,
-      query.id,
-      query.owner,
-      query.locale,
-      // Localized names affect the card, never XML parsing or graph edges.
-      query.strings ? createHash("sha256").update(query.strings).digest("hex") : null,
-      query.complete,
-    ]);
+    const key = this.key(input);
     if (this.revision !== revision) await this.release();
     try {
       const prior = this.results.get(key);
@@ -90,8 +97,12 @@ export class CatalogSession {
         worker.postMessage(cold ? { ...query, documents } : query);
       });
       if (response.state === "ready") {
-        if (this.results.size >= 16) this.results.delete(this.results.keys().next().value!);
-        this.results.set(key, structuredClone(response));
+        try {
+          this.results.set(key, structuredClone(response));
+        } catch (error) {
+          if (!(error instanceof Error && error.message === "CATALOG_RESULT_TOO_LARGE"))
+            throw error;
+        }
       } else if (response.state !== "not_in_catalog" && response.state !== "output_limit")
         await this.release();
       return { ...response, cache: cold ? "cold" : "catalog" };
