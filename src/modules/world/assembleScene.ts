@@ -13,13 +13,11 @@ import { freightBlockClearance } from "./freightBlocks.js";
 import { traceFacilityFloorJoints } from "./floorJoints.js";
 import { worldDecor } from "./decor.js";
 import { templeWallBlocks } from "./jungleTempleComplex.js";
-import { TerrainWorkspace } from "../terrain/workspace.js";
+import { applyEnvironment } from "./applyEnvironment.js";
 import { riverDepth, worldPathing, structureObjects, waterOperations } from "./structures.js";
-import { portDistrictLights } from "./regionalLighting.js";
 import { assertMissionCirculation, auditMissionArchitecture } from "./missionArchitectureAudit.js";
 import { portSurfaceWorkBlocks } from "./portSurfaceWorks.js";
 import { portSceneryBlockers } from "./portLandscape.js";
-import { LightingCatalog } from "../terrain/lighting.js";
 import { regionalBaseProps } from "./regionalBases.js";
 import { redstoneWaysideAisles } from "./redstoneWaysides.js";
 import { roadsideAisles } from "./roadside.js";
@@ -402,37 +400,7 @@ export async function assembleScene({
       ...(arms?.operations ?? []),
       ...(canyonLava?.operations ?? []),
     ];
-    if (water.length || lighting) {
-      const terrain = new TerrainWorkspace(copy, browse);
-      const planned = await terrain.plan({
-        operations: [
-          ...water,
-          ...(lighting?.op === "lighting.preset"
-            ? [lighting, { op: "lighting.assign" as const, id: lighting.id }]
-            : lighting
-              ? [lighting]
-              : []),
-          ...portDistrictLights(spec, layout),
-        ],
-      });
-      if (!planned.valid)
-        throw Error(
-          (lighting ? "WORLD_LANDSCAPE_INVALID: " : "WORLD_WATER_INVALID: ") +
-            JSON.stringify(planned.issues),
-        );
-      const result = await terrain.apply(planned.id, {
-        dryRun: false,
-        stage: false,
-        backup: false,
-      });
-      if (!result.accepted)
-        throw Error(lighting ? "WORLD_LANDSCAPE_APPLY_FAILED" : "WORLD_WATER_APPLY_FAILED");
-      if (depthFog) {
-        const terrainData = path.join(dir, "Base.SC2Data/GameData/TerrainData.xml");
-        const catalog = new LightingCatalog(await fs.readFile(terrainData, "utf8"), "CTerrain");
-        await fs.writeFile(terrainData, catalog.depthFog(spec.zones[0].tileSet, depthFog), "utf8");
-      }
-    }
+    await applyEnvironment({ copy, browse, dir, lighting, depthFog, spec, layout }, water);
     finishStage("structuresAndWater");
     let architecturePreflight;
     const hasShoreDressing = structures.pools.some((pool) => pool.shore?.length);

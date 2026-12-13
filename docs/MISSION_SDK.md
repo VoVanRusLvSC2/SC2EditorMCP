@@ -57,6 +57,15 @@ the plan's dependencies, checks existing placements, repeats the movement
 audit and rejects changes outside Objects and Preload.xml. The old atlas stays
 available.
 
+To test scene-wide lighting on a supported single-tileset campaign, use
+`world.skeleton` with `campaignFill:{"exposure":1.5,"ambientGain":1.15}`.
+This creates a map-local light preset and updates the tileset binding.
+Exposure can range from 1 to 1.8. The optional ambient multiplier ranges
+from 1.05 to 1.35. Omit it to preserve the previous setting. The existing
+campaign lighting policy supports Agria, BelShir, Redstone, Tarsonis and
+Valhalla. Compare every camera again after changing exposure, even when
+only one scene looked dark.
+
 To add a measured group without moving the existing scene, pass `addGroups`
 to `world.skeleton` on an architecture atlas. Each entry takes a zone ID and
 the usual decor group properties. Groups run after dressing. For a relative

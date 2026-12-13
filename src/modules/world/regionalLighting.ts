@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { TerrainOperation } from "../terrain/types.js";
 import type { TerrainDepthFog } from "../terrain/lighting.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
@@ -124,4 +125,23 @@ export function portDistrictLights(spec: WorldSpec, layout: WorldLayout): Terrai
       area: { type: "circle", center: site.center, radius } });
   }
   return areas;
+}
+export type CampaignFill={exposure:number;ambientGain?:number};
+
+export function withCampaignFill(original:WorldSpec,patch:CampaignFill){
+ if(!supportsCampaignFill(original)||!original.architecture)throw Error("WORLD_CAMPAIGN_FILL_UNAVAILABLE");
+ const candidate=structuredClone(original);
+ candidate.architecture!.exposureRepair=patch.exposure;
+ if(patch.ambientGain!==undefined)candidate.architecture!.ambientRepair=patch.ambientGain;
+ if(original.architecture.exposureRepair===patch.exposure && original.architecture.ambientRepair===candidate.architecture!.ambientRepair)
+   throw Error("WORLD_CAMPAIGN_FILL_UNCHANGED");
+ return candidate;
+}
+
+export function onlyCampaignFill(before:WorldSpec,after:WorldSpec):CampaignFill|undefined {
+ const exposure=after.architecture?.exposureRepair,ambientGain=after.architecture?.ambientRepair;
+ if(!exposure || !supportsCampaignFill(before)||
+ (exposure===before.architecture?.exposureRepair && ambientGain===before.architecture?.ambientRepair))return;
+ const patch={exposure,ambientGain};
+ return isDeepStrictEqual(withCampaignFill(before,patch),after)?patch:undefined;
 }

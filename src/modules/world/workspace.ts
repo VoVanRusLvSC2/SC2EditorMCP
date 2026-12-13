@@ -1,3 +1,4 @@
+import { onlyCampaignFill, withCampaignFill, type CampaignFill } from "./regionalLighting.js";
 import { addedGroups, groupLayout, type GroupEdit } from "./atlasGroups.js";
 import {
   lightAdditions,
@@ -15,6 +16,7 @@ import {
 } from "./planningStages.js";
 import {
   AtlasReader,
+  reviseFill,
   reviseGroups,
   reviseLights,
   reviseSurface,
@@ -822,11 +824,21 @@ export class WorldWorkspace {
       cellViewerData(spec, layout, state, objects.list(), index),
     );
   }
-  async addGroups(planId: string, patch: GroupEdit[], signal?: AbortSignal, retry?: RetryAccent) {
+  async reviseComposition(
+    planId: string,
+    patch: GroupEdit[] | CampaignFill,
+    signal?: AbortSignal,
+    retry?: RetryAccent,
+  ) {
     const saved = await readPlan(this.root(), planId);
     if (!saved.stage?.frozen) throw Error("WORLD_ATLAS_REQUIRED");
     const { scope, references } = saved.stage;
-    const { spec, layout, groups } = groupLayout(saved.spec, saved.layout, patch);
+    const { spec, layout, groups } = Array.isArray(patch)
+      ? groupLayout(saved.spec, saved.layout, patch)
+      : (() => {
+          const spec = resolveWorldSpec(withCampaignFill(saved.spec, patch));
+          return { spec, layout: planWorld(spec), groups: undefined };
+        })();
     const decisions = [conceptDecisions, zoneDecisions] as const;
     for (const select of decisions)
       if (JSON.stringify(select(saved)) !== JSON.stringify(select({ spec, layout })))
@@ -838,23 +850,22 @@ export class WorldWorkspace {
       const resources = await resolveInputs();
       if (JSON.stringify(resources) !== JSON.stringify(saved.resources))
         throw Error("WORLD_GROUP_RESOURCES_CHANGED");
-      const { frozen, bytes } = await reviseGroups(
-        {
-          ...inputs,
-          spec,
-          layout,
-          structures,
-          architecture: layout.architecture,
-          resources,
-          resolveInputs,
-        },
-        groups,
-        retry,
-      );
+      const revised = {
+        ...inputs,
+        spec,
+        layout,
+        structures,
+        architecture: layout.architecture,
+        resources,
+        resolveInputs,
+      };
+      const { frozen, bytes } = groups
+        ? await reviseGroups(revised, groups, retry)
+        : await reviseFill(revised);
       if (references !== (await this.campaignDigest(spec))) throw Error("WORLD_REFERENCE_CHANGED");
       const planningHistory = [];
       let parent: string | undefined;
-      // The spec includes the group definitions. Republish its ancestry without running surface generation.
+      // The spec includes the new composition. Republish its ancestry without running surface generation.
       for (const level of [1, 2, 3] as const) {
         signal?.throwIfAborted();
         const stage: Stage = {
@@ -2704,6 +2715,12 @@ export class WorldWorkspace {
       frozen && input.autoLighting && repair
         ? lightAdditions(original, repair.candidate)
         : undefined;
+    const fill =
+      frozen && input.autoLighting && repair
+        ? onlyCampaignFill(original, repair.candidate)
+        : undefined;
+    if (fill)
+      preparedPlan = (await this.reviseComposition(input.review.planId, fill, signal)).planId;
     if (additions) {
       assertCampaignRefinement(original, repair!.candidate);
       preparedPlan = (await this.reviseAtlas(input.review.planId, { lights: additions }, signal))
@@ -2711,7 +2728,7 @@ export class WorldWorkspace {
     }
     // Replay the original local brush groups only after an automatic replan.
     // Explicit candidate IDs always describe exactly the author's chosen surface.
-    const replayPaint = repair && !additions && frozen?.surfaceRevision;
+    const replayPaint = repair && !additions && !fill && frozen?.surfaceRevision;
     if (replayPaint && !frozen?.paintHistory?.length) throw Error("WORLD_MISSING_PAINT_HISTORY");
     let localGroups = false;
     const construct = async () => {
@@ -2724,7 +2741,7 @@ export class WorldWorkspace {
         try {
           if (groups) {
             assertCampaignRefinement(original, repair!.candidate);
-            const edited = await this.addGroups(
+            const edited = await this.reviseComposition(
               input.review.planId,
               groups,
               signal,
@@ -2857,6 +2874,7 @@ export class WorldWorkspace {
       ...(stagedRepair && {
         repairPlan: "repairPlan" in baseline ? baseline.repairPlan : [],
         localLightEdit: !!additions,
+        campaignFillEdit: !!fill,
         localGroups,
       }),
       baselineReview: baseline.report,

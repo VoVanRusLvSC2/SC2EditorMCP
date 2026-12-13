@@ -1,4 +1,4 @@
-import { regionalLighting as campaignLighting } from "../modules/world/regionalLighting.js";
+import { onlyCampaignFill, withCampaignFill, regionalLighting as campaignLighting } from "../modules/world/regionalLighting.js";
 import { planWorld as validateLightingPlan } from "../modules/world/plan.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -180,6 +180,13 @@ test("lighting repair is immutable, bounded and requires evidence for ambient fi
   const paired = views.map((v,i) => ({ ...v, repair:i ? null : v.repair, median:i ? 59 : 30, p99Luma:88 }));
   const raised = lightRepair(second.candidate, paired, paired);
   assert.equal(raised.candidate.architecture?.ambientRepair, 1.27);
+  const patch = onlyCampaignFill(second.candidate, raised.candidate);
+  assert.deepEqual(patch, { exposure: 1.5, ambientGain: 1.27 });
+  assert.deepEqual(withCampaignFill(second.candidate, patch!), raised.candidate);
+  assert.equal(onlyCampaignFill(second.candidate, { ...raised.candidate, seed: 351 }), undefined);
+  assert.equal(onlyCampaignFill(spec, first.candidate), undefined);
+  assert.throws(() => withCampaignFill(raised.candidate, patch!), /FILL_UNCHANGED/);
+  assert.throws(() => withCampaignFill({ ...spec, stages: undefined }, patch!), /FILL_UNAVAILABLE/);
   const preset = campaignLighting(raised.candidate);
   assert.ok(preset?.op === "lighting.preset");
   assert.deepEqual(preset.ambientColor, [.5334, .5715, .6096]);

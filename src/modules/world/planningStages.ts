@@ -13,6 +13,7 @@ export type Planning = {
 export type Frozen = {
   sha256: string;
   indexedCells?: number;
+  fillRevision?: { basedOn: string; changed: string[]; exposure: number; ambientGain?: number };
   groupRevision?: {
     basedOn: string;
     changed: string[];
@@ -135,6 +136,7 @@ export function summary(planId: string, stage: Stage) {
     lightingRevision: stage.frozen?.lightingRevision,
     surfaceRevision: stage.frozen?.surfaceRevision,
     groupRevision: stage.frozen?.groupRevision,
+    fillRevision: stage.frozen?.fillRevision,
   };
 }
 

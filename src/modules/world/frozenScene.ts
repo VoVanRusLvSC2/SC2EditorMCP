@@ -1,3 +1,5 @@
+import { applyEnvironment } from "./applyEnvironment.js";
+import { regionalDepthFog, regionalLighting } from "./regionalLighting.js";
 import { fitGroups, type GroupEdit } from "./atlasGroups.js";
 import type { RetryAccent } from "./accentTrials.js";
 import type { CourtFloor } from "./operationalCourts.js";
@@ -168,6 +170,7 @@ export async function reviseLights(inputs: BuildInputs, lights: Lights) {
     changed.some((name) => !["Objects", "Preload.xml"].includes(name))
   )
     throw Error("WORLD_LIGHT_CHANGED_COMPONENTS: " + changed.join(","));
+  sealed.frozen.fillRevision = inputs.frozen.fillRevision;
   sealed.frozen.groupRevision = inputs.frozen.groupRevision;
   sealed.frozen.surfaceRevision = inputs.frozen.surfaceRevision;
   sealed.frozen.paintHistory = inputs.frozen.paintHistory;
@@ -224,6 +227,7 @@ export async function reviseSurface(
   );
   if (!changed.includes("t3TextureMasks") || changed.some((name) => !keys.includes(name)))
     throw Error("WORLD_SURFACE_CHANGED_COMPONENTS: " + changed.join(","));
+  sealed.frozen.fillRevision = inputs.frozen.fillRevision;
   sealed.frozen.groupRevision = inputs.frozen.groupRevision;
   sealed.frozen.lightingRevision = inputs.frozen.lightingRevision;
   if (!inputs.frozen.surfaceRevision || inputs.frozen.paintHistory)
@@ -303,11 +307,53 @@ export async function reviseGroups(inputs: BuildInputs, groups: GroupEdit[], ret
   sealed.frozen.lightingRevision = inputs.frozen.lightingRevision;
   sealed.frozen.surfaceRevision = inputs.frozen.surfaceRevision;
   sealed.frozen.paintHistory = inputs.frozen.paintHistory;
+  sealed.frozen.fillRevision = inputs.frozen.fillRevision;
   sealed.frozen.groupRevision = {
     basedOn: inputs.planId,
     changed,
     count: fitted.count,
     groups: fitted.groups.map(({ zone, id }) => ({ zone, id })),
+  };
+  return sealed;
+}
+
+export async function reviseFill(inputs: BuildInputs) {
+  const frozen = inputs.frozen;
+  if (!frozen) throw Error("WORLD_ATLAS_REQUIRED");
+  const { spec, layout } = inputs;
+  const lighting = regionalLighting(spec);
+  if (lighting?.op !== "lighting.preset" || lighting.id !== "CampaignFill")
+    throw Error("WORLD_CAMPAIGN_FILL_UNAVAILABLE");
+  const s = await restoreScene(inputs, frozen);
+  const depthFog = regionalDepthFog(spec.zones[0].tileSet);
+  await s.browse.withSnapshot(() => applyEnvironment({ ...s, spec, layout, lighting, depthFog }));
+  s.lighting = s.description.lighting = lighting;
+  s.depthFog = s.description.depthFog = depthFog;
+  inputs.finishStage("campaignFill");
+  const sealed = await sealScene(inputs, s, s.description, s.objects.list().length);
+  const before = frozen.components,
+    after = sealed.frozen.components;
+  const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+    (name) => before[name] !== after[name],
+  );
+  const allowed = [
+    "Base.SC2Data/GameData/LightData.xml",
+    "Base.SC2Data/GameData/TerrainData.xml",
+    "Base.SC2Data/GameData.xml",
+    "ComponentList.SC2Components",
+    "Preload.xml",
+  ];
+  if (!changed.includes(allowed[0]) || changed.some((name) => !allowed.includes(name)))
+    throw Error("WORLD_FILL_CHANGED_COMPONENTS: " + changed.join(","));
+  sealed.frozen.lightingRevision = frozen.lightingRevision;
+  sealed.frozen.surfaceRevision = frozen.surfaceRevision;
+  sealed.frozen.paintHistory = frozen.paintHistory;
+  sealed.frozen.groupRevision = frozen.groupRevision;
+  sealed.frozen.fillRevision = {
+    basedOn: inputs.planId,
+    changed,
+    exposure: spec.architecture!.exposureRepair!,
+    ambientGain: spec.architecture!.ambientRepair,
   };
   return sealed;
 }
@@ -459,7 +505,7 @@ export async function restoreScene(inputs: BuildInputs, frozen: Frozen) {
     copy,
     providers.casc,
     { resolvedDependencies },
-    await nativeCatalogs(providers, !!e.lighting),
+    await nativeCatalogs(providers, !!e.lighting || !!spec.architecture?.exposureRepair),
   );
   const palette = new DecorPalette(
     browse,
