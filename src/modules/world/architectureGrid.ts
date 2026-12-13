@@ -227,13 +227,13 @@ export function architectureGridHtml(grid: ReturnType<typeof architectureGrid>, 
     @media(min-width:1050px){aside{position:sticky;top:14px;max-height:calc(100vh - 60px);overflow:auto}}
     @media(max-width:850px){main{grid-template-columns:1fr}}
   </style><h1>${escape(grid.name)} · ${atlas ? "Детальное приближение" : "План 5×5"}</h1>
-  ${missionGoal(grid.brief)}<p>${atlas ? "Нажмите на карту, чтобы раскрыть сектор 25×25 или блок 5×5." : "Выберите блок на карте, чтобы посмотреть его рельеф, материалы и проходы."}</p>
+  ${missionGoal(grid.brief)}<p>${native ? "Выберите задачу или блок на карте. В режиме 1×1 нажмите на клетку, чтобы увидеть её назначение и маршруты." : atlas ? "Нажмите на карту, чтобы раскрыть сектор 25×25 или блок 5×5." : "Выберите блок на карте, чтобы посмотреть его рельеф, материалы и проходы."}</p>
   ${atlasControls}
   ${raster ? `<div class="coverage-tools"><button id="coverage-toggle" type="button" aria-controls="coverage coverage-key" aria-pressed="false">Покрытие карты</button>${coverageKey}</div>` : ""}
   <main><div class="map"><img alt="Архитектурная схема карты" src="data:image/png;base64,${png.toString("base64")}">${coverage}${atlasGraphics}
   ${raster ? '<div id="selection-tiles" class="selection-tiles" hidden></div><div id="selection-label" class="selection-label" hidden></div>' : ""}
   ${buttons}</div>
-  <aside aria-live="polite"><h2 id="heading">${atlas ? "Сектор карты" : "Блок карты"}</h2><div id="cell-picker"></div><dl id="details"></dl>
+  <aside aria-live="polite"><h2 id="heading">${atlas ? "Сектор карты" : "Блок карты"}</h2><div id="cell-picker"></div>${native?'<a id="open-cell" hidden style="color:#9cebd9" target="_blank" rel="noopener">Открыть клетку отдельно</a>':""}<dl id="details"></dl>
     <section id="surface"></section><section id="objects"></section></aside></main>
   <script type="application/json" id="data">${JSON.stringify(grid).replace(/</g,"\\u003c")}</script>
   ${atlas ? `<script type="application/json" id="atlas-data">${JSON.stringify(atlas.data).replace(/</g,"\\u003c")}</script>` : ""}
@@ -467,11 +467,15 @@ export function architectureGridHtml(grid: ReturnType<typeof architectureGrid>, 
     const nativeData=document.querySelector("#native-cells");
     const cells=nativeData?JSON.parse(nativeData.textContent):null;
     const eventPicker=document.querySelector("#event-picker"),eventCells=document.querySelector("#event-cells");
+    const cellLink=document.querySelector("#open-cell");
+    function openCell(x,y){
+      if(!cells||!Number.isInteger(x)||!Number.isInteger(y)||x<0||x>=data.width||y<0||y>=data.height)return;
+      inspectBy.value="cell";
+      const k=Math.floor(y/5)*Math.ceil(data.width/5)+Math.floor(x/5);
+      choose(document.querySelector('.map button[data-index="'+k+'"]'),[x,y]);
+    }
     function matchingEvents(i){
-      const [zone,,route,site]=cells.index.rows[i];
-      const to=cells.routes[route]?.to;
-      return cells.events.filter(e=>e.zone===cells.zones[zone].id||e.zone===cells.sites[site]?.id||
-        (to&&(e.zone===to||e.via?.includes(to))));
+      return cells.contexts[cells.links[i]].events.map(n=>cells.events[n]);
     }
     if(eventPicker){
       for(const event of cells.events){
@@ -490,31 +494,52 @@ export function architectureGridHtml(grid: ReturnType<typeof architectureGrid>, 
         document.querySelectorAll(".map button[data-index]").forEach(b=>b.style.background=blocks.has(+b.dataset.index)?"#e8c35a44":"");
         if(!blocks.size)return;
         const rows=[...blocks.values()].flat();
+        const aim=cells.events.find(e=>e.id===eventPicker.value)?.zone;
+        const center=cells.sites.find(s=>s.id===aim)?.center;
         const go=label("select","");go.setAttribute("aria-label","Клетки задачи");
-        for(const [x,y] of rows)go.append(label("option",x+" · "+y));
-        const open=()=>{
-          const [x,y]=rows[go.selectedIndex];
-          inspectBy.value="cell";
-          const k=Math.floor(y/5)*Math.ceil(data.width/5)+Math.floor(x/5);
-          choose(document.querySelector('.map button[data-index="'+k+'"]'));
-          const [x0,,x1,y1]=data.cells[k].bounds;
-          document.querySelector("#cell-picker").children[(y1-y-1)*(x1-x0)+x-x0].click();
-        };
+        for(const [x,y] of rows){
+          const option=label("option",x+" · "+y);
+          option.value=String(y*data.width+x);
+          option.selected=!!center&&Math.floor(center.x)===x&&Math.floor(center.y)===y;
+          go.append(option);
+        }
+        const open=()=>{if(go.selectedIndex>=0)openCell(...rows[go.selectedIndex]);};
         go.addEventListener("change",open);
         eventCells.append("Клетки ("+rows.length+") ",go);open();
       });
     }
     function inspectNative(x,y){
       const i=y*data.width+x;
-      const [zone,use,route,site,bank,water,blocked]=cells.index.rows[i];
-      const z=cells.zones[zone],r=cells.routes[route],a=cells.sites[site];
+      const [zone,use,,site,bank,water,blocked]=cells.index.rows[i];
+      cellLink.hidden=false;
+      cellLink.href="#cell="+x+","+y;
+      const picker=eventCells?.querySelector("select");
+      if(picker)picker.value=String(i);
+      const z=cells.zones[zone],a=cells.sites[site];
+      const local=cells.contexts[cells.links[i]],design=cells.zones.find(d=>d.id===a?.id)??z;
+      const passages=local.routes.map((n,j)=>{
+        const road=cells.routes[n];
+        return road.from+" → "+road.to+" · "+precise.format(cells.widths[i][j])+" / "+road.width;
+      });
+      const transitions=[];
+      for(const [u,v] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]){
+        if(u<0||u>=data.width||v<0||v>=data.height)continue;
+        const [other,,,,b]=cells.index.rows[v*data.width+u];
+        if(other!==zone||b!==bank)transitions.push(cells.zones[other].id+" ("+u+", "+v+")");
+      }
       heading.textContent="X "+x+" · Y "+y;
       const reasons={passage:"Проход отряда",action:"Рабочая площадка",footprint:"Занято объектом",
         placement:"Размещение",landscape:"Окружение",reserve:"Резерв для действий",verge:"Обочина",
         pocket:"Карман композиции",shore:"Берег",transition:"Стык зон",openGround:"Открытый участок зоны",relief:"Перепад высоты",water:"Вода",barrier:"Преграда",perimeter:"За игровой границей"};
       const v=i+y, h=[v,v+1,v+data.width+2,v+data.width+1];
-      showRows([["Место",z.id],["Задача",a?.action??z.purpose??"—"],
-        ["План событий",matchingEvents(i).map(e=>e.title||e.id).join(" · ")||"—"],["Назначение",reasons[cells.index.uses[use]]],["Маршрут",r?r.from+" → "+r.to+" · "+r.width:"—"],
+      showRows([["Место",z.id],["Задача",a?.action??design.action??"—"],
+        ["План событий",matchingEvents(i).map(e=>e.title||e.id).join(" · ")||"—"],["Назначение",reasons[cells.index.uses[use]]],["Свободно от объектов / ширина пути",passages.join(" · ")||"—"],
+        ["Назначение зоны",design.purpose??"—"],["Ориентир",design.landmark?.actor??design.reveal?.landmark??"—"],
+        ["Входы",design.approaches.join(" · ")||"—"],["Выходы",design.exits.join(" · ")||"—"],
+        ["Планируемый результат",design.plannedScenes?.map(s=>s.effect).join(" · ")||"—"],
+        ["Рабочие площадки",local.actions.join(" · ")||"—"],
+        ["Линии обзора",local.sightlines.join(" · ")||"—"],
+        ["Стыки с соседями",transitions.join(" · ")||"—"],
         ["Высоты вершин",h.map(j=>precise.format(cells.heights[j])).join(" / ")],
         ["Флаги вершин",h.map(j=>cells.flags[j]).join(" / ")],["Маска запрета",blocked?"Закрыто":"Нет запрета в маске"],
         ["Вода",["Нет","Есть","Уровень неизвестен"][water]]]);
@@ -537,7 +562,7 @@ export function architectureGridHtml(grid: ReturnType<typeof architectureGrid>, 
       objects.replaceChildren(label("h3","Размещения и опоры"),...([...placed,...bounds].map(row=>label("p",JSON.stringify(row)))));
       if(!placed.length&&!bounds.length)objects.append(label("small","Свободно от зарегистрированных опор"));
     }
-    function chooseNative(c){
+    function chooseNative(c,point){
       const [x,y,a,b]=c.bounds;
       const selector=document.querySelector("#cell-picker");
       selector.replaceChildren();
@@ -553,9 +578,11 @@ export function architectureGridHtml(grid: ReturnType<typeof architectureGrid>, 
         });
         selector.append(item);
       }
-      selector.firstElementChild.click();
+      const selected=point?(b-point[1]-1)*(a-x)+(point[0]-x):0;
+      selector.children[selected].click();
     }
-    function choose(button){
+    function choose(button,point){
+      if(cellLink)cellLink.hidden=true;
       document.querySelector("#cell-picker").replaceChildren();
       if(active)active.removeAttribute("aria-pressed");
       active=button;
@@ -570,7 +597,7 @@ export function architectureGridHtml(grid: ReturnType<typeof architectureGrid>, 
       if(sectorPicker)sectorPicker.value="";
       const owned=Object.entries(c.zones), primary=zones.get(owned[0]?.[0]);
       showOnMap(c,button,primary);
-      if(cells&&inspectBy?.value==="cell"){chooseNative(c);return;}
+      if(cells&&inspectBy?.value==="cell"){chooseNative(c,point);return;}
       document.querySelector("#heading").textContent="X "+x+"–"+a+" · Y "+y+"–"+b;
       const rows=[
         ["Зоны",names(owned.map(([id,n])=>(zones.get(id)?.title??id)+" ("+n+")"))],
@@ -586,5 +613,11 @@ export function architectureGridHtml(grid: ReturnType<typeof architectureGrid>, 
       showObjects(c);
     }
     document.querySelector(".map").addEventListener("click",event=>{if(event.target.matches("button[data-index]"))choose(event.target);});
+    function jump(){
+      const match=/^#cell=([0-9]+),([0-9]+)$/.exec(location.hash);
+      if(match)openCell(Number(match[1]),Number(match[2]));
+    }
+    window.addEventListener("hashchange",jump);
+    jump();
   </script></html>`;
 }

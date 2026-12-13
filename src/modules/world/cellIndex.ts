@@ -1,3 +1,4 @@
+import { cellPurpose, approachCard, missionTrips } from "./cellPurpose.js";
 import { siteReference } from "./stageReferences.js";
 import { polylineDistance } from "../../core/geometry.js";
 import type { PlacementDocument } from "../placement/document.js";
@@ -372,15 +373,36 @@ export function inspectCell(
     route = layout.routes[r],
     site = layout.architecture?.sites[s];
   const { heights, masks, syncTextures } = state;
-  const links = layout.routes.filter(
-    (r) => polylineDistance({ x: x + 0.5, y: y + 0.5 }, r.points) <= r.width / 2,
-  );
-  const related = spec.stages?.filter(
-    (stage) =>
-      stage.zone === site?.id ||
-      stage.zone === zone.id ||
-      links.some((link) => link.to === stage.zone || stage.via?.includes(link.to)),
-  );
+  const context = cellPurpose(spec, layout, zone.id, x, y);
+  const links = context.routes.map((n) => layout.routes[n]);
+  const related = spec.stages?.filter((_, n) => context.events.includes(n));
+  const passages = links.map((r) => ({
+    from: r.from,
+    to: r.to,
+    width: r.width,
+    section: routeSection(r, { x: x + 0.5, y: y + 0.5 }, index.footprints),
+  }));
+  const neighbors = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ].flatMap(([dx, dy]) => {
+    const u = x + dx,
+      v = y + dy;
+    if (u < 0 || u >= spec.width || v < 0 || v >= spec.height) return [];
+    const [z2, purpose, , , bank2] = index.rows[v * spec.width + u];
+    return [
+      {
+        x: u,
+        y: v,
+        zone: layout.zones[z2].id,
+        purpose: index.uses[purpose],
+        bank: bank2,
+        transition: z !== z2 || bank !== bank2,
+      },
+    ];
+  });
   return {
     x,
     y,
@@ -388,6 +410,11 @@ export function inspectCell(
     sector: [Math.floor(x / 25), Math.floor(y / 25)],
     zone: zone.id,
     purpose: index.uses[use],
+    design: approachCard(spec, layout, site?.id ?? zone.id),
+    neighbors,
+    passages,
+    actionAreas: context.actions,
+    reviewSightlines: context.sightlines,
     action: site?.action,
     site: site?.id,
     mission: spec.name,
@@ -403,7 +430,7 @@ export function inspectCell(
       (l) => Math.floor(l.at.x) === x && Math.floor(l.at.y) === y,
     ),
     route: route && { from: route.from, to: route.to, width: route.width },
-    section: route && routeSection(route, { x: x + 0.5, y: y + 0.5 }, index.footprints),
+    section: passages.find((p) => p.from === route?.from && p.to === route?.to)?.section,
     keepClear: !!site || !!route || index.uses[use] === "reserve",
     reservedFor:
       site?.id ??
@@ -464,15 +491,38 @@ export function cellViewerData(
       if (!patterns.has(key)) patterns.set(key, patterns.size);
       masks.push(patterns.get(key)!);
     }
+  const unique = new Map<string, number>();
+  const contexts: ReturnType<typeof cellPurpose>[] = [];
+  const widths: Record<number, number[]> = {};
+  const journeys = missionTrips(spec, layout);
+  const links = index.rows.map(([z], i) => {
+    const x = i % spec.width,
+      y = Math.floor(i / spec.width);
+    const context = cellPurpose(spec, layout, layout.zones[z].id, x, y, journeys);
+    if (context.routes.length)
+      widths[i] = context.routes.map(
+        (n) =>
+          routeSection(layout.routes[n], { x: x + 0.5, y: y + 0.5 }, index.footprints)
+            .freeOfFootprints,
+      );
+    const key = JSON.stringify(context);
+    const found = unique.get(key);
+    if (found !== undefined) return found;
+    unique.set(key, contexts.length);
+    return contexts.push(context) - 1;
+  });
   return {
     index,
+    contexts,
+    links,
+    widths,
     heights,
     flags,
     masks,
     patterns: [...patterns.keys()],
     names: state.syncTextures!.names,
     objects,
-    zones: spec.zones.map((z) => ({ id: z.id, purpose: z.landscapeScene?.purpose })),
+    zones: spec.zones.map((z) => approachCard(spec, layout, z.id)),
     events: (spec.stages ?? []).map(({ id, zone, title, via }) => ({ id, zone, title, via })),
     sites: layout.architecture?.sites ?? [],
     routes: layout.routes.map(({ from, to, width }) => ({ from, to, width })),

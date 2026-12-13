@@ -35,6 +35,15 @@ Choose `--layout` at planning time for the matching layout build.
 | `world.build` | `{"planId":"<atlas>"}` | Archive from the approved snapshot with full component readback |
 | `world.verify` | `{"planId":"<atlas>","revision":"<archive hash>"}` | Identity and available audit evidence |
 
+The cell result includes `design` (entries, landmark, reveal, action and exits)
+and `passages` for every road crossing the cell. The legacy `route` and `section`
+still describe the primary road. Section widths measure clearance from placed
+footprints. Check terrain pathing and squad movement separately. An entry in
+`reviewSightlines` identifies a planned camera line for inspection. It does
+not prove a visible landmark. Events include intermediate waypoints and
+return trips. The event picker starts at the objective centre when possible.
+Use `Grid-5x5.html#cell=82,78` for a direct link in an exported atlas.
+
 For campaigns with a reference policy, `stage.profile` checks each site's
 declared source, role, revision and tile set against the installed catalog.
 Only `measured` matches contribute to `matched`. Inspect `sites` for author

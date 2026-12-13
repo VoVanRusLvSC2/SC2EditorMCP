@@ -359,3 +359,49 @@ test("an authored or mismatched reference cannot count as measured same-environm
   composition.revision = "pin";
   assert.equal(lookup().matched, 1);
 });
+
+test("crossing cells link both approaches, waypoint events and reverse traversal in MCP and the viewer", () => {
+  const { spec, layout } = inputs(64);
+  const state = parseState(compileWorldSurface(spec, layout, [terrain]).files);
+  const original = layout.routes[0];
+  function road(from: string, to: string, x: number, y: number, dx: number, dy: number) {
+    return {
+      ...original,
+      from,
+      to,
+      width: 4,
+      points: [
+        { x, y },
+        { x: x + dx, y: y + dy },
+      ],
+      segments: [{ from: { x, y }, dx, dy, length: Math.hypot(dx, dy), offset: 0 }],
+    };
+  }
+  layout.routes = [road("Gate", "West", 10, 32, 44, 0), road("East", "Gate", 32, 10, 0, 44)];
+  spec.stages = [
+    { id: "Panel", zone: "Gate", mechanic: "Switch", title: "Power up" },
+    { id: "Extract", zone: "East", mechanic: "Reach", title: "Exit" },
+  ];
+  const index = compileCellIndex(spec, layout, state, [], []);
+  const view = cellViewerData(spec, layout, state, [], index);
+  const at = (x: number, y: number) => inspectCell({ x, y }, spec, layout, state, [], index);
+  const c = at(32, 32),
+    i = 32 * 64 + 32;
+  assert.deepEqual(
+    c.events?.map((e) => e.id),
+    ["Panel", "Extract"],
+  );
+  assert.deepEqual(view.contexts[view.links[i]].events, [0, 1]);
+  assert.deepEqual(
+    c.passages.map((p) => p.section.freeOfFootprints),
+    view.widths[i],
+  );
+  assert.equal(c.passages.length, 2);
+  assert.deepEqual(view.zones[0].exits, ["Gate"]);
+  assert.deepEqual(view.zones[1].approaches, ["Gate"]);
+  assert.equal(c.neighbors.length, 4);
+  assert.equal(at(0, 0).neighbors.length, 2);
+  assert.ok(c.neighbors.some((n) => n.transition));
+  spec.stages = [{ id: "Rescue", zone: "East", via: ["West"], title: "Rescue", mechanic: "Reach" }];
+  assert.equal(at(1, 1).events?.[0].id, "Rescue");
+});
