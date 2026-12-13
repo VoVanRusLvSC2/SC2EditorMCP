@@ -17,7 +17,17 @@ test("the campaign controls use the scheduled seed, matched palette and physical
     assert.equal(target.role, sample.theme);
     assert.equal(target.sourceTileSet, design.tileSet);
     assert.ok(target.samples > 0);
+    assert.deepEqual(design.decorBudget, { min: 38, max: 65 });
+    if (sample.theme === "forest") {
+      assert.equal(design.sites.find((s) => s.id === focus).biome, "natural");
+      assert.equal(design.sites.filter((s) => s.biome === "engineered").length, 2);
+    }
     if (design.tileSet === "DominionLab") {
+      assert.ok(
+        design.sites.every((s) =>
+          s.dressing.clusters.some((c) => c.actors?.includes("UmojanLabFloodLights")),
+        ),
+      );
       assert.deepEqual(design.material.scatter, ["DominionLab4", "DominionLab5"]);
     }
     assert.equal(concept.objective, "Finale");

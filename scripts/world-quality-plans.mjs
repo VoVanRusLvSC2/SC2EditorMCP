@@ -96,10 +96,31 @@ export async function designFor({ campaign, theme, seed, task }) {
     ),
   );
   const dressingFor = (id) => fixture.sites.find((s) => s.id === id).dressing;
+  // Reserve two engineered yards, moving the second off a woodland finale.
+  const service = focus === checkpoints.length - 1 ? 4 : 5;
   const sites = checkpoints.map(([id, purpose], i) => {
     // Use the mission's common depot, woodland and settlement dressing as controls.
-    const natural =
-      theme === "forest" ? (i !== 0 && i !== 5) || i === focus : i === (focus === 2 ? 3 : 2);
+    const natural = theme === "forest" ? i !== 0 && i !== service : i === (focus === 2 ? 3 : 2);
+    const props = dressingFor(natural ? "OldGrove" : i === 0 ? "FieldDepot" : "Market");
+    const dressing =
+      tileSet === "DominionLab"
+        ? {
+            ...props,
+            clusters: [
+              ...props.clusters,
+              ...[
+                [-11, -9],
+                [10, -9],
+                [-10, 10],
+                [10, 10],
+              ].map((at) => ({
+                at,
+                radius: 9,
+                actors: ["UmojanLabPowerConduit", "UmojanLabZergCrates", "UmojanLabFloodLights"],
+              })),
+            ],
+          }
+        : props;
     return {
       id,
       title: id,
@@ -110,7 +131,7 @@ export async function designFor({ campaign, theme, seed, task }) {
           : "Keep the service corridor clear.",
       at: positions[i],
       biome: natural ? "natural" : "engineered",
-      dressing: dressingFor(natural ? "OldGrove" : i === 0 ? "FieldDepot" : "Market"),
+      dressing,
       ...(theme !== "forest" && focus === i ? { yard: { width: 18, depth: 16, floor: trim } } : {}),
       groups: i
         ? []
