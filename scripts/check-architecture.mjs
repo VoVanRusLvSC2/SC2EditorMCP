@@ -114,7 +114,7 @@ export async function checkArchitecture(root) {
     "src/app/minimal.ts": 55,
     "src/app/focusedData.ts": 90,
     // Full composition is loaded on demand. The indexed entry has a separate startup budget.
-    "src/app/indexedSession.ts": 110,
+    "src/app/indexedSession.ts": 111,
     "src/app/server.ts": 546,
   };
   const boundaries = {

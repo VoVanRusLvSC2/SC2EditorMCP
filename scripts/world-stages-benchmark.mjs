@@ -78,9 +78,13 @@ async function call(name, params, label, batch = false) {
   const text = response.content[0].text;
   if (response.isError) throw Error(text);
   const data = JSON.parse(text);
+  const value = batch ? data.steps[0]?.result : data;
+  if (value?.timings || value?.performance)
+    phases.push({ label, timings: value.timings, performance: value.performance });
   if (batch && !data.ok) throw Error(text);
   return batch ? data.steps[0].result : data;
 }
+const phases = [];
 try {
   await rpc("initialize", {
     protocolVersion: "2025-03-26",
@@ -140,7 +144,7 @@ try {
     const quantile = (q) => Math.round(sorted[Math.ceil(sorted.length * q) - 1] * 100) / 100;
     metrics[key] = { samples: values.length, p50: quantile(0.5), p95: quantile(0.95) };
   }
-  console.log(JSON.stringify({ planId, peakKiB, cell, unit: "ms", metrics }, null, 2));
+  console.log(JSON.stringify({ planId, peakKiB, cell, unit: "ms", metrics, phases }, null, 2));
 } finally {
   server.stdin.end();
   await done;

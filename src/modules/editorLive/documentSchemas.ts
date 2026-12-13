@@ -70,11 +70,11 @@ export const documentRegionRectangleSchema = documentTargetSchema
       (value) => /\.SC2Map$/i.test(value),
       "Regions require the current map archive",
     ),
-    // eslint-disable-next-line no-control-regex -- reject control characters in user input
     name: z
       .string()
       .min(1)
       .max(80)
+      // eslint-disable-next-line no-control-regex -- reject control characters in user input
       .refine((name) => name.trim().length > 0 && !/[\x00-\x1f]/.test(name)),
     expectedSha256: documentSaveSchema.shape.expectedSha256.optional(),
     patch: z.object({ bounds: liveRectangleBounds }).strict().optional(),

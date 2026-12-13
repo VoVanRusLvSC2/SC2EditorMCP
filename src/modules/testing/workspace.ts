@@ -7,7 +7,6 @@ import {createHash,randomUUID} from 'node:crypto';
 import {Workspace} from '../../core/workspace.js';
 import {NativeGameBridge} from '../../integrations/game/bridge.js';
 import {NativeEditorBridge} from '../../integrations/native/bridge.js';
-import type {GameResult} from '../../integrations/game/transport.js';
 import {inspectArchive} from '../../archive/archiveAdapter.js';
 import {readArchiveTerrainLoadContract} from '../../archive/terrainLoadContract.js';
 import {testManifestSchema,testVerdict,type TestManifest,type TestCheck,type CheckState} from './schemas.js';

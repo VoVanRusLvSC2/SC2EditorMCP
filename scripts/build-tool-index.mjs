@@ -1,3 +1,4 @@
+import { setTimeout, clearTimeout } from "node:timers";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
@@ -23,6 +24,7 @@ async function list(profile) {
     stdio: ["pipe", "pipe", "inherit"],
   });
   const done = once(child, "exit");
+  let result, code;
   const timer = setTimeout(() => child.kill(), 120000);
   const send = (method, id, params = {}) =>
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method, id, params }) + "\n");
@@ -39,15 +41,19 @@ async function list(profile) {
         send("notifications/initialized");
         send("tools/list", 2);
       }
-      if (msg.id === 2) return msg.result.tools;
+      if (msg.id === 2) {
+        result = msg.result.tools;
+        break;
+      }
     }
-    throw Error("TOOL_INDEX_EOF");
+    if (!result) throw Error("TOOL_INDEX_EOF");
   } finally {
     child.stdin.end();
-    const [code] = await done;
+    [code] = await done;
     clearTimeout(timer);
-    if (code !== 0) throw Error("TOOL_INDEX_EXIT");
   }
+  if (code !== 0) throw Error("TOOL_INDEX_EXIT");
+  return result;
 }
 try {
   const all = await list("all"),

@@ -2,11 +2,13 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 
 import { resolveModuleSelection } from "./app/moduleSelection.js";
 
+if (process.env.SC2_BENCH_REPEATS) performance.mark("sc2.entry");
 const selection = resolveModuleSelection();
 const root = process.env.SC2_UI_ROOT ?? process.cwd();
 async function startup() {
   if (selection.profile === "minimal" || selection.profile === "focused-data") {
     const { minimalSession } = await import("./app/minimal.js");
+    if (process.env.SC2_BENCH_REPEATS) performance.mark("sc2.minimal");
     return minimalSession(root, selection);
   }
   if (
@@ -15,6 +17,7 @@ async function startup() {
     !selection.unknown.length
   ) {
     const { indexedSession } = await import("./app/indexedSession.js");
+    if (process.env.SC2_BENCH_REPEATS) performance.mark("sc2.indexed");
     const indexed = await indexedSession(root, selection);
     if (indexed) return indexed;
   }
@@ -22,6 +25,7 @@ async function startup() {
     import("./app/project.js"),
     import("./app/server.js"),
   ]);
+  if (process.env.SC2_BENCH_REPEATS) performance.mark("sc2.eager");
   const project = await createProject(root, {
     loadUiSchema: selection.modules.has("ui"),
     selection,
@@ -32,12 +36,15 @@ async function startup() {
     server: () => createProjectServer(project),
   };
 }
+if (process.env.SC2_BENCH_REPEATS) performance.mark("sc2.start");
 const project = await startup();
 // stdout is reserved for MCP protocol traffic.
 console.error(
   `[sc2editor-mcp] workspace: ${project.workspace.root}; profile=${selection.profile}; modules=${[...selection.modules].join(",")}; shared transaction coordinator`,
 );
+if (process.env.SC2_BENCH_REPEATS) performance.mark("sc2.ready");
 const handle = serveStdio(project.server);
+if (process.env.SC2_BENCH_REPEATS) performance.mark("sc2.registered");
 let closing = false;
 const close = async () => {
   if (closing) return;

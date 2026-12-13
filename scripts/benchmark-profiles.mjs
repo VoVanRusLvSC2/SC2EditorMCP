@@ -20,6 +20,18 @@ if (profiles.includes("--profiles")) {
 const requested = Number(process.env.SC2_BENCH_REPEATS ?? 0);
 if (!Number.isSafeInteger(requested) || requested < 0 || requested > 1000)
   throw Error("Invalid repeat count");
+function legacyBatchHash(tools) {
+  const tool = JSON.parse(JSON.stringify(tools.find((t) => t.name === "modkit.batch") ?? null));
+  const input = tool?.inputSchema;
+  if (
+    !input?.properties?.preflight ||
+    input.required?.includes("preflight") ||
+    JSON.stringify(input.properties.preflight) !== '{"type":"boolean"}'
+  )
+    return;
+  delete input.properties.preflight;
+  return createHash("sha256").update(JSON.stringify(tool)).digest("hex");
+}
 const probe = `import * as mod from "node:module";
 import {pathToFileURL} from "node:url";
 import {resolve} from "node:path";
@@ -27,7 +39,7 @@ const prefix=pathToFileURL(resolve("dist")).href+"/", files=new Set();
 mod.registerHooks?.({load(url,ctx,next){const r=next(url,ctx); if(url.startsWith(prefix)) files.add(url); return r;}});
 process.once("exit",()=>console.error("peakKiB="+process.resourceUsage().maxRSS));
 await import(pathToFileURL(resolve("dist/index.js")).href);
-console.error("startup="+JSON.stringify({rss:process.memoryUsage().rss,files:mod.registerHooks?files.size:null,cpu:process.cpuUsage()}));`;
+console.error("startup="+JSON.stringify({phases:performance.getEntriesByType("mark").filter(m=>m.name.startsWith("sc2.")).map(m=>[m.name,m.startTime]),rss:process.memoryUsage().rss,files:mod.registerHooks?files.size:null,cpu:process.cpuUsage()}));`;
 const root = await mkdtemp(join(tmpdir(), "sc2-profiles-"));
 try {
   // A file entry point prevents --input-type leaking into file-based workers
@@ -120,6 +132,21 @@ try {
             rssMiB: Math.round(stats.rss / 1048576),
             peakKiB: Number(/peakKiB=(\d+)/.exec(err)?.[1]) || null,
             loaded: stats.files,
+            phases: stats.phases,
+            previousEditorPin:
+              process.env.SC2_BENCH_CONTRACTS === "1" &&
+              tools.some((t) => t.name === "editor.status")
+                ? createHash("sha256")
+                    .update(
+                      JSON.stringify(tools.find((t) => t.name === "editor.status")).replace(
+                        "SC2NativeToolkit 1.2.0-rc.1 backend (native protocol 16)",
+                        "SC2NativeToolkit 1.1.0-rc.1 backend (native protocol 16)",
+                      ),
+                    )
+                    .digest("hex")
+                : undefined,
+            legacyBatch:
+              process.env.SC2_BENCH_CONTRACTS === "1" ? legacyBatchHash(tools) : undefined,
             contracts:
               process.env.SC2_BENCH_CONTRACTS === "1"
                 ? Object.fromEntries(
