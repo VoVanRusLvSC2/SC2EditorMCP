@@ -22,7 +22,7 @@ export async function minimalSession(root: string, selection: ModuleSelection) {
         loaded = undefined;
         throw error;
       }));
-  // Keep the data tool schemas out of the six-command minimal profile.
+  // Keep the data tool schemas out of the minimal profile.
   const data =
     selection.profile === "focused-data"
       ? (await import("./focusedData.js")).focusedData(workspace, scope, load)

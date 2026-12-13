@@ -28,7 +28,12 @@ test('M29 M30 real stdio profiles and Data/GUI workflows', {timeout:120_000},asy
    assert.ok(names.includes('modkit.capabilities'));
    const cap=await tool('modkit.capabilities');assert.equal(cap.error,false);
    const coldMs=performance.now()-begin;
-   if(profile==='minimal')assert.deepEqual(names,['project.history','project.undo','project.redo','modkit.save','modkit.discard','modkit.capabilities']);
+   if(profile==='minimal')assert.deepEqual(names,['project.history','project.undo','project.redo','project.status','modkit.save','modkit.discard','modkit.capabilities']);
+   const state=await tool('project.status',{task:'inspect'});
+   assert.equal(state.error,false);
+   assert.equal(state.value.profile,profile);
+   assert.equal(state.value.mutation,false);
+   assert.deepEqual(state.value.guide.steps,['map.inspect','document.dependencies.list']);
    if(profile.startsWith('focused-'))assert.equal(names.some((x:string)=>x.startsWith('ui.')),false);
    if(profile==='focused-authoring'){
     assert.ok(names.includes('trigger.labels')&&names.includes('trigger.label_of'));
