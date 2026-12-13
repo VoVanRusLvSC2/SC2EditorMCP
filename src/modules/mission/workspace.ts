@@ -5,7 +5,7 @@ import * as z from "zod/v4";
 import { extractArchive, packArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { Workspace } from "../../core/workspace.js";
 import { withWorkspaceLock } from "../../core/workspaceLock.js";
-import { componentListWithObjects } from "../placement/document.js";
+import { componentListWithObjects } from "../../core/formats/placementDocument.js";
 import { compilePoints, digest, pointCompilationSchema } from "./pointCompiler.js";
 import { missionBuildInput, missionBuildSpecSchema } from "./buildSpec.js";
 import type { MissionBuildProviders } from "./buildMap.js";
@@ -604,14 +604,24 @@ export class MissionWorkspace {
       await assertRevision(snapshot, plan.baseSha256);
       const before = await extractArchive(snapshot, components);
       const workspace = new Workspace(components);
-      const registration = "ComponentList.SC2Components";
+      // CASC paths may be lowercase. Keep the original spelling on disk and in the MPQ.
+      const oldEntries = before.verification.contentSha256;
+      const component = (canonical: string) => {
+        const matches = Object.keys(oldEntries).filter(
+          (key) => key.toLowerCase() === canonical.toLowerCase(),
+        );
+        if (matches.length > 1) throw Error("MISSION_AMBIGUOUS_COMPONENT: " + canonical);
+        return matches[0] ?? canonical;
+      };
+      const objects = component("Objects");
+      const registration = component("ComponentList.SC2Components");
       await workspace.applyRawTransaction(
-        ["Objects", registration],
+        [objects, registration],
         (sources) => {
-          if (digest(sources.get("Objects")!) !== compiled.originalSha256)
+          if (digest(sources.get(objects)!) !== compiled.originalSha256)
             throw Error("MISSION_PRIVATE_OBJECTS_CHANGED");
           return new Map([
-            ["Objects", compiled.source],
+            [objects, compiled.source],
             [registration, componentListWithObjects(sources.get(registration)!)],
           ]);
         },
@@ -623,7 +633,6 @@ export class MissionWorkspace {
         },
       );
       const packed = await packArchive(components, candidate, { backup: false });
-      const oldEntries = before.verification.contentSha256;
       const newEntries = packed.verification.contentSha256;
       const changedComponents = [
         ...new Set([...Object.keys(oldEntries), ...Object.keys(newEntries)]),
@@ -631,15 +640,18 @@ export class MissionWorkspace {
         .filter((entry) => oldEntries[entry] !== newEntries[entry])
         .sort();
       if (
-        newEntries.Objects !== plan.diff.objectsSha256 ||
-        changedComponents.some(
-          (entry) => entry !== "Objects" && entry !== "ComponentList.SC2Components",
-        )
+        newEntries[objects] !== plan.diff.objectsSha256 ||
+        changedComponents.some((entry) => entry !== objects && entry !== registration)
       )
         throw Error("MISSION_UNEXPECTED_COMPONENT_DIFF");
       const sha256 = await sealedHash(candidate);
       verified = true;
-      return { revision: { archive: this.key(candidate), sha256 }, changedComponents };
+      return {
+        revision: { archive: this.key(candidate), sha256 },
+        changedComponents: changedComponents
+          .map((entry) => (entry === objects ? "Objects" : "ComponentList.SC2Components"))
+          .sort(),
+      };
     } finally {
       if (!verified) {
         await fs.rm(attempt, { recursive: true, force: true }).catch(() => undefined);

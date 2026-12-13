@@ -222,7 +222,7 @@ async function exercise(root: string, sourceArchive: string) {
   assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
   assert.deepEqual(
     Object.keys(before).filter((file) => before[file] !== after[file]),
-    ["Objects"],
+    [Object.keys(before).find(name => name.toLowerCase() === "objects")],
   );
 
   const doc = new PlacementDocument(
@@ -296,9 +296,9 @@ test(
     t.after(() => fs.rm(root, { recursive: true, force: true }));
     const components = path.join(root, "fixture");
     await fs.mkdir(components);
-    await fs.writeFile(path.join(components, "Objects"), PlacementDocument.create().source);
+    await fs.writeFile(path.join(components, "objects"), PlacementDocument.create().source);
     await fs.writeFile(
-      path.join(components, "ComponentList.SC2Components"),
+      path.join(components, "componentlist.sc2components"),
       componentListWithObjects(""),
     );
     await fs.writeFile(path.join(components, "Unrelated"), "keep exact bytes");
