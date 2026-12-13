@@ -16,7 +16,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { ProjectTestWorkspace } from "../testing/workspace.js";
 import { intentSeed, worldIntent } from "./intentInputs.js";
-import { worldPlanInput, worldSize, worldSpec,zoneSpec } from "./planInputs.js";
+import { worldPlanInput, worldSize, worldSpec,zoneSpec,courtFinish } from "./planInputs.js";
 import { campaignDesign } from "./campaignDesignInputs.js";
 import type { WorldWorkspace } from "./workspace.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
@@ -117,21 +117,23 @@ export function registerWorldTools(
   server.registerTool(
     "world.skeleton",
     {
-      description: "Draw the tactical skeleton of an immutable world plan before building its SC2Map. Use style=architecture for the overview, five-cell grid, terrain survey and the mission concept from spec.architecture. A brief adds narrative annotations. Pass planning.throughLevel to advance a staged plan, or cell={x,y} to inspect frozen level 3 data. addLights creates an immutable lighting revision without moving existing objects. Use campaignFill for a map-wide exposure trial on a supported campaign. Use paint for an isolated atlas revision with texture blend brushes. addGroups fits measured decor groups in named zones while preserving prior placements and all terrain.",
+      description: "Draw the tactical skeleton of an immutable world plan before building its SC2Map. Use style=architecture for the overview, five-cell grid, terrain survey and the mission concept from spec.architecture. A brief adds narrative annotations. Pass planning.throughLevel to advance a staged plan, or cell={x,y} to inspect frozen level 3 data. addLights creates an immutable lighting revision without moving existing objects. Use campaignFill for a map-wide exposure trial on a supported campaign. Use paint for an isolated atlas revision with texture blend brushes. markCourt adds supported safety, freight or landing decals around an existing engineered court. addGroups fits measured decor groups in named zones while preserving prior placements and all terrain.",
       inputSchema: z.object({
         planId:hash,style:tacticalStyle.optional(),brief:architectureBrief.optional(),planning,
         addLights:missionArchitectureSchema.shape.localLights,
         campaignFill:z.object({exposure:z.number().min(1).max(1.8),ambientGain:z.number().min(1.05).max(1.35).optional()}).strict().optional(),
+        markCourt:z.object({zone:zoneSpec.shape.id,style:courtFinish}).strict().optional(),
         addGroups:z.array(zoneSpec.shape.decorGroups.unwrap().element.extend({zone:zoneSpec.shape.id})).min(1).max(16).optional(),
         paint:z.array(terrainTextureBrushSchema.omit({directory:true})).min(1).max(32).optional(),
         cell:z.object({x:z.number().int().nonnegative(),y:z.number().int().nonnegative()}).strict().optional()
-      }).strict().refine(a=>[a.planning,a.cell,a.addLights,a.paint,a.addGroups,a.campaignFill,a.style||a.brief].filter(Boolean).length<=1,
-        "Choose a drawing, a planning level, a cell, lighting, decor groups or surface paint")
+      }).strict().refine(a=>[a.planning,a.cell,a.addLights,a.paint,a.markCourt,a.addGroups,a.campaignFill,a.style||a.brief].filter(Boolean).length<=1,
+        "Choose a drawing, a planning level, a cell, lighting, court markings, decor groups or surface paint")
         .refine(input=>!input.brief||input.style==="architecture","Brief requires architecture style"),
     },
     (a,c)=>withWorld(world=>{
       const signal=c?.mcpReq?.signal;
       if(a.campaignFill)return world.reviseComposition(a.planId,a.campaignFill,signal);
+      if(a.markCourt)return world.reviseComposition(a.planId,a.markCourt,signal);
       if(a.addGroups)return world.reviseComposition(a.planId,a.addGroups,signal);
       if(a.addLights)return world.reviseAtlas(a.planId,{lights:a.addLights},signal);
       if(a.paint)return world.reviseAtlas(a.planId,{paint:a.paint},signal);

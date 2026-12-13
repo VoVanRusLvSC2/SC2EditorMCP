@@ -1,3 +1,5 @@
+import { paintCourt } from "./paintCourt.js";
+import { sceneLimits } from "./prepareDecor.js";
 import { isDeepStrictEqual } from "node:util";
 import { readDecorEvidence, scenicActor } from "../placement/decorEvidence.js";
 import { resolveWorldSpec, planWorld, type WorldLayout, type WorldSpec } from "./plan.js";
@@ -8,6 +10,10 @@ import type { BuildInputs } from "./workspace.js";
 import type { restoreScene } from "./frozenScene.js";
 
 export type GroupEdit = WorldLayout["decorGroups"][number];
+export type CourtEdit = {
+  zone: string;
+  style: Extract<WorldSpec["zones"][number]["courtMarkings"], string>;
+};
 type Restored = Awaited<ReturnType<typeof restoreScene>>;
 
 // Compare normalized JSON: a parsed spec can contain explicit undefined fields.
@@ -65,17 +71,7 @@ export async function fitGroups(
 ) {
   const { spec, layout, structures, resources, signal } = inputs;
   const decoration = s.decoration;
-  const used = [
-    ...(decoration.reservedBeforeDecor ?? s.assembled.reserved),
-    ...s.permanentFootprints,
-    ...decoration.architectureFootprints,
-  ];
-  // Keep all existing point placements, including mobile start positions, clear of new scenery.
-  for (const o of s.objects.list()) {
-    if (!o.position || !["ObjectUnit", "ObjectDoodad"].includes(o.kind)) continue;
-    const [x, y] = o.position.split(",").map(Number);
-    if (Number.isFinite(x) && Number.isFinite(y)) used.push({ x, y, radius: 0.35 });
-  }
+  const used = occupiedSpace(s);
   const first = used.length;
   const protect = protectCourtFloors(floors);
   const fit = (batch: GroupEdit[]) =>
@@ -119,4 +115,79 @@ export async function fitGroups(
   decoration.decorGroups.push(...parts.flatMap((p) => p.groups));
   s.objects.addMany(objects);
   return { count: objects.length, groups: parts.flatMap((p) => p.groups) };
+}
+
+function occupiedSpace(s: Restored) {
+  const decoration = s.decoration;
+  const used = [
+    ...(decoration.reservedBeforeDecor ?? s.assembled.reserved),
+    ...s.permanentFootprints,
+    ...decoration.architectureFootprints,
+  ];
+  // Keep all existing point placements, including mobile start positions, clear of new scenery.
+  for (const o of s.objects.list()) {
+    if (!o.position || !["ObjectUnit", "ObjectDoodad"].includes(o.kind)) continue;
+    const [x, y] = o.position.split(",").map(Number);
+    if (Number.isFinite(x) && Number.isFinite(y)) used.push({ x, y, radius: 0.35 });
+  }
+
+  return used;
+}
+
+export function markedLayout(before: WorldSpec, patch: CourtEdit) {
+  const next = structuredClone(before);
+  const zone = next.zones.find((z) => z.id === patch.zone);
+  if (!zone || !next.architecture?.courts?.some((c) => c.site === patch.zone))
+    throw Error("WORLD_MARKING_NO_COURT: " + patch.zone);
+  if (zone.courtMarkings) throw Error("WORLD_MARKING_EXISTS: " + patch.zone);
+  zone.courtMarkings = patch.style;
+  const spec = resolveWorldSpec(next);
+  return { spec, layout: planWorld(spec), groups: patch };
+}
+
+export async function fitCourtPaint(inputs: BuildInputs, s: Restored, edit: CourtEdit) {
+  const { spec, layout, structures, resources } = inputs;
+  const { decoration, palette, scenicTypes, state } = s;
+  const { placements, markings } = decoration;
+  const start = placements.length;
+  const evidence = resources.coverage || resources.campaign ? await readDecorEvidence() : undefined;
+  const qualifying = new Set(decoration.qualifyingTypes);
+  const used = occupiedSpace(s);
+  const present = s.objects.list().filter((o) => o.kind === "ObjectDoodad").length;
+  const liquid = (x: number, y: number) =>
+    s.previousIndex.rows[Math.floor(y) * spec.width + Math.floor(x)][5] !== 0;
+  await s.browse.withModelDefinitions(() =>
+    paintCourt(edit.zone, {
+      spec,
+      structures,
+      surface: state,
+      used,
+      placements,
+      markings,
+      palette,
+      campaign: resources.campaign,
+      scenicTypes,
+      evidence,
+      qualifying,
+      respectsScene: sceneLimits(layout, placements),
+      canyonLiquid: liquid,
+      roadsideBudget: () => Math.max(0, (spec.decorTarget ?? Infinity) - present),
+    }),
+  );
+  const added = placements.slice(start);
+  if (!added.length) throw Error("WORLD_MARKING_EMPTY");
+  for (const id of scenicTypes)
+    if (!decoration.scenicTypes.includes(id)) {
+      decoration.scenicTypes.push(id);
+      s.description.scenicTypes.push(id);
+    }
+  if (evidence)
+    for (const id of qualifying)
+      if (!decoration.qualifyingTypes.includes(id)) {
+        const role = evidence.actors[id]!.role;
+        decoration.qualifyingTypes.push(id);
+        decoration.qualifyingByRole[role] = (decoration.qualifyingByRole[role] ?? 0) + 1;
+      }
+  s.objects.addMany(added);
+  return { count: added.length, groups: [] };
 }

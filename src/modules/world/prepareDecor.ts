@@ -83,22 +83,7 @@ export async function prepareDecor(
   let initialReservations = used.length;
   const looseLights: { site: string; object: PlacementObject; support: (typeof used)[number] }[] =
     [];
-  const localLimits =
-    plan.architecture?.sites.flatMap((site) =>
-      site.actionArea && site.scene?.actorCaps
-        ? [{ area: site.actionArea, caps: site.scene.actorCaps }]
-        : [],
-    ) ?? [];
-  const respectsScene = (actor: string, position: { x: number; y: number }) =>
-    localLimits.every(({ area, caps }) => {
-      if (!Object.hasOwn(caps, actor)) return true;
-      const contains = (p: { x: number; y: number }) =>
-        Math.hypot(p.x - area.x, p.y - area.y) <= area.radius + 3;
-      return (
-        !contains(position) ||
-        placements.filter((p) => p.catalogId === actor && contains(p.position)).length < caps[actor]
-      );
-    });
+  const respectsScene = sceneLimits(plan, placements);
   const railSegments = plan.railways?.flatMap((route) => route.segments) ?? [];
   const railBlocks = (point: { x: number; y: number }, radius: number) =>
     railDistance(point, railSegments) < railClearWidth + radius;
@@ -590,4 +575,23 @@ export async function prepareDecor(
     landscapeVariants,
     tarsonisClearings,
   };
+}
+
+export function sceneLimits(plan:WorldLayout,placements:PlacementObject[]) {
+  const localLimits =
+    plan.architecture?.sites.flatMap((site) =>
+      site.actionArea && site.scene?.actorCaps
+        ? [{ area: site.actionArea, caps: site.scene.actorCaps }]
+        : [],
+    ) ?? [];
+  return (actor: string, position: { x: number; y: number }) =>
+    localLimits.every(({ area, caps }) => {
+      if (!Object.hasOwn(caps, actor)) return true;
+      const contains = (p: { x: number; y: number }) =>
+        Math.hypot(p.x - area.x, p.y - area.y) <= area.radius + 3;
+      return (
+        !contains(position) ||
+        placements.filter((p) => p.catalogId === actor && contains(p.position)).length < caps[actor]
+      );
+    });
 }

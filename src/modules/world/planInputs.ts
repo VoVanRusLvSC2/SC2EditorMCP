@@ -109,6 +109,7 @@ const edgeRun = z
     (run) => run.gateClearance === undefined || (run.blocking && !run.ledge),
     "Gates require a blocking wall on the existing terrain",
   );
+export const courtFinish = z.enum(["safety", "freight", "landing"]);
 const zoneSpec = z
   .object({
     id,
@@ -232,7 +233,7 @@ const zoneSpec = z
       .record(id, doodadTintSchema)
       .refine((value) => Object.keys(value).length <= 128)
       .optional(),
-    courtMarkings: z.literal(true).optional(),
+    courtMarkings: z.union([z.literal(true), courtFinish]).optional(),
     holdApron: z.union([z.literal(true), z.literal("rim")]).optional(),
     decorGroups: z.array(decorGroup).min(1).max(16).optional(),
     landscapeScene: landscapeScene.optional(),

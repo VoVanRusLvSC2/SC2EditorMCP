@@ -1,6 +1,6 @@
 import { applyEnvironment } from "./applyEnvironment.js";
 import { regionalDepthFog, regionalLighting } from "./regionalLighting.js";
-import { fitGroups, type GroupEdit } from "./atlasGroups.js";
+import { fitGroups, fitCourtPaint, type CourtEdit, type GroupEdit } from "./atlasGroups.js";
 import type { RetryAccent } from "./accentTrials.js";
 import type { CourtFloor } from "./operationalCourts.js";
 import { PlanStore } from "../../core/planStore.js";
@@ -172,6 +172,7 @@ export async function reviseLights(inputs: BuildInputs, lights: Lights) {
     throw Error("WORLD_LIGHT_CHANGED_COMPONENTS: " + changed.join(","));
   sealed.frozen.fillRevision = inputs.frozen.fillRevision;
   sealed.frozen.groupRevision = inputs.frozen.groupRevision;
+  sealed.frozen.courtRevision = inputs.frozen.courtRevision;
   sealed.frozen.surfaceRevision = inputs.frozen.surfaceRevision;
   sealed.frozen.paintHistory = inputs.frozen.paintHistory;
   sealed.frozen.lightingRevision = {
@@ -229,6 +230,7 @@ export async function reviseSurface(
     throw Error("WORLD_SURFACE_CHANGED_COMPONENTS: " + changed.join(","));
   sealed.frozen.fillRevision = inputs.frozen.fillRevision;
   sealed.frozen.groupRevision = inputs.frozen.groupRevision;
+  sealed.frozen.courtRevision = inputs.frozen.courtRevision;
   sealed.frozen.lightingRevision = inputs.frozen.lightingRevision;
   if (!inputs.frozen.surfaceRevision || inputs.frozen.paintHistory)
     sealed.frozen.paintHistory = [...(inputs.frozen.paintHistory ?? []), brushes];
@@ -278,13 +280,19 @@ function auditCirculation(
   return footprints;
 }
 
-export async function reviseGroups(inputs: BuildInputs, groups: GroupEdit[], retry?: RetryAccent) {
+export async function reviseGroups(
+  inputs: BuildInputs,
+  groups: GroupEdit[] | CourtEdit,
+  retry?: RetryAccent,
+) {
   if (!inputs.frozen) throw Error("WORLD_ATLAS_REQUIRED");
   const s = await restoreScene(inputs, inputs.frozen);
   const floors: CourtFloor[] = [];
   const initial = s.objects.list();
   auditCirculation(inputs, s, s.state, initial, (floor) => floors.push(floor));
-  const fitted = await fitGroups(inputs, s, groups, floors, retry);
+  const fitted = Array.isArray(groups)
+    ? await fitGroups(inputs, s, groups, floors, retry)
+    : await fitCourtPaint(inputs, s, groups);
   const result = s.objects.list();
   if (
     result.length !== initial.length + fitted.count ||
@@ -292,7 +300,7 @@ export async function reviseGroups(inputs: BuildInputs, groups: GroupEdit[], ret
   )
     throw Error("WORLD_GROUP_CHANGED_PLACEMENTS");
   await fs.writeFile(path.join(s.dir, "Objects"), s.objects.source);
-  inputs.finishStage("fitGroups");
+  inputs.finishStage(Array.isArray(groups) ? "fitGroups" : "markCourt");
   const sealed = await sealScene(inputs, s, s.description, initial.length);
   const before = inputs.frozen.components,
     after = sealed.frozen.components;
@@ -308,6 +316,17 @@ export async function reviseGroups(inputs: BuildInputs, groups: GroupEdit[], ret
   sealed.frozen.surfaceRevision = inputs.frozen.surfaceRevision;
   sealed.frozen.paintHistory = inputs.frozen.paintHistory;
   sealed.frozen.fillRevision = inputs.frozen.fillRevision;
+  if (!Array.isArray(groups)) {
+    sealed.frozen.groupRevision = inputs.frozen.groupRevision;
+    sealed.frozen.courtRevision = {
+      basedOn: inputs.planId,
+      changed,
+      count: fitted.count,
+      ...groups,
+    };
+    return sealed;
+  }
+  sealed.frozen.courtRevision = inputs.frozen.courtRevision;
   sealed.frozen.groupRevision = {
     basedOn: inputs.planId,
     changed,
@@ -349,6 +368,7 @@ export async function reviseFill(inputs: BuildInputs) {
   sealed.frozen.surfaceRevision = frozen.surfaceRevision;
   sealed.frozen.paintHistory = frozen.paintHistory;
   sealed.frozen.groupRevision = frozen.groupRevision;
+  sealed.frozen.courtRevision = frozen.courtRevision;
   sealed.frozen.fillRevision = {
     basedOn: inputs.planId,
     changed,

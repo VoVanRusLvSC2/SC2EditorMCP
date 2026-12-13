@@ -1,6 +1,12 @@
 import { campaignProfile } from "./stageReferences.js";
 import { onlyCampaignFill, withCampaignFill, type CampaignFill } from "./regionalLighting.js";
-import { addedGroups, groupLayout, type GroupEdit } from "./atlasGroups.js";
+import {
+  addedGroups,
+  groupLayout,
+  markedLayout,
+  type CourtEdit,
+  type GroupEdit,
+} from "./atlasGroups.js";
 import {
   lightAdditions,
   repairSteps,
@@ -827,7 +833,7 @@ export class WorldWorkspace {
   }
   async reviseComposition(
     planId: string,
-    patch: GroupEdit[] | CampaignFill,
+    patch: GroupEdit[] | CampaignFill | CourtEdit,
     signal?: AbortSignal,
     retry?: RetryAccent,
   ) {
@@ -836,10 +842,12 @@ export class WorldWorkspace {
     const { scope, references } = saved.stage;
     const { spec, layout, groups } = Array.isArray(patch)
       ? groupLayout(saved.spec, saved.layout, patch)
-      : (() => {
-          const spec = resolveWorldSpec(withCampaignFill(saved.spec, patch));
-          return { spec, layout: planWorld(spec), groups: undefined };
-        })();
+      : "style" in patch
+        ? markedLayout(saved.spec, patch)
+        : (() => {
+            const spec = resolveWorldSpec(withCampaignFill(saved.spec, patch));
+            return { spec, layout: planWorld(spec), groups: undefined };
+          })();
     const decisions = [conceptDecisions, zoneDecisions] as const;
     for (const select of decisions)
       if (JSON.stringify(select(saved)) !== JSON.stringify(select({ spec, layout })))

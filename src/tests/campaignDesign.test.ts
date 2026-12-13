@@ -22,6 +22,26 @@ const original = campaignDesign.parse(
   ),
 );
 
+test("a yard finish and a dedicated service cluster survive compilation", () => {
+  const design = structuredClone(original);
+  const lift = design.sites.find((site) => site.id === "Lift")!;
+  lift.yard!.markings = "landing";
+  lift.dressing = {
+    actors: ["PipesShort"],
+    density: 0.9,
+    clusters: [
+      { at: [-8, 6], radius: 5 },
+      { at: [9, 8], radius: 6, actors: ["LandingLights"] },
+    ],
+  };
+  const spec = resolveWorldSpec(compileCampaignDesign(campaignDesign.parse(design), 49073));
+  const result = spec.zones.find((z) => z.id === "Lift")!;
+  assert.equal(result.courtMarkings, "landing");
+  assert.deepEqual(result.composition?.pockets?.map((p) => p.actors), [undefined, ["LandingLights"]]);
+  lift.dressing.clusters[1].actors = [];
+  assert.equal(campaignDesign.safeParse(design).success, false);
+});
+
 test("shore equipment and pavement follow the dry side for either contour direction", () => {
   const outline = [{x:20,y:20},{x:36,y:20},{x:36,y:36},{x:20,y:36}];
   const shore = {id:"Intake",segment:0,purpose:"Mark the service edge",

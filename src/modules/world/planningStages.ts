@@ -14,6 +14,13 @@ export type Frozen = {
   sha256: string;
   indexedCells?: number;
   fillRevision?: { basedOn: string; changed: string[]; exposure: number; ambientGain?: number };
+  courtRevision?: {
+    basedOn: string;
+    zone: string;
+    style: string;
+    count: number;
+    changed: string[];
+  };
   groupRevision?: {
     basedOn: string;
     changed: string[];
@@ -137,6 +144,7 @@ export function summary(planId: string, stage: Stage) {
     lightingRevision: stage.frozen?.lightingRevision,
     surfaceRevision: stage.frozen?.surfaceRevision,
     groupRevision: stage.frozen?.groupRevision,
+    courtRevision: stage.frozen?.courtRevision,
     fillRevision: stage.frozen?.fillRevision,
   };
 }

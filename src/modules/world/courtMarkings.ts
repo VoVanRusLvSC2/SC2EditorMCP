@@ -35,6 +35,13 @@ export function courtMarkings(
   const architecture = spec.architecture;
   const site = architecture?.sites[id];
   const role = site?.composition?.role;
+  const zone = spec.zones.find((z) => z.id === id);
+  const preset = typeof zone?.courtMarkings === "string" ? zone.courtMarkings : undefined;
+  // Only an explicit paved-yard brief can classify an opaque native slot name.
+  const explicit =
+    !!preset &&
+    zone?.biome === "engineered" &&
+    ["base", "laboratory", "loading", "city"].includes(role ?? "");
   const court = architecture?.courts?.find((c) => c.site === id);
   const floor = spec.siteContours?.find((f) => f.zone === id && f.id === court?.footprint);
   if (
@@ -43,12 +50,14 @@ export function courtMarkings(
     floor.grade ||
     floor.cliffLevel !== undefined ||
     !site?.actionArea ||
-    !/Concrete|Pavement|Tiles|Grating|Mesh/i.test(floor.material) ||
-    (role !== "laboratory" && role !== "loading")
+    (preset
+      ? !explicit
+      : !/Concrete|Pavement|Tiles|Grating|Mesh/i.test(floor.material) ||
+        (role !== "laboratory" && role !== "loading"))
   )
     return [];
   const area = { type: "polygon" as const, points: floor.points };
-  const lab = role === "laboratory";
+  const lab = preset ? preset === "safety" : role === "laboratory";
   for (const gate of court.approaches) {
     const [a, b] = gate.points.slice(-2);
     if (!a || !b || Math.hypot(b.x - site.actionArea.x, b.y - site.actionArea.y) > 0.5) continue;
@@ -81,7 +90,23 @@ export function courtMarkings(
       if (best.length === 12) break;
     }
     if (best.length < 6) continue;
-    if (!lab) {
+    if (preset === "landing") {
+      // Bracket the destination on the cross axis. Each pair is atomic and
+      // remains outside the interaction disc, even on a diagonal approach.
+      const offset = site.actionArea.radius + 1;
+      for (const depth of [-1.6, 0, 1.6]) {
+        const pair = [point(depth, -offset), point(depth, offset)];
+        if (
+          pair.every(
+            (p) =>
+              areaDistance(area, p) >= 1.25 &&
+              supported(p, floor.material) &&
+              best.every((q) => Math.hypot(p.x - q.x, p.y - q.y) >= 1.2),
+          )
+        )
+          best.push(...pair.map((p) => ({ ...p, rotation, variation: 1 })));
+      }
+    } else if (!lab) {
       for (const [index, side] of [-1, 1].entries()) {
         const base = best[index ? 5 : 0];
         const at = { x: base.x - 2 * side * dy, y: base.y + 2 * side * dx };

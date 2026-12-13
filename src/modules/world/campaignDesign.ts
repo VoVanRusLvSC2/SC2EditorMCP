@@ -354,11 +354,16 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
         composition: {
           pockets: s.dressing.clusters.map((cluster) => {
             const p = local(cluster.at);
-            return { center: { x: Math.round(p.x), y: Math.round(p.y) }, radius: cluster.radius };
+            return {
+              center: { x: Math.round(p.x), y: Math.round(p.y) },
+              radius: cluster.radius,
+              ...(cluster.actors && { actors: cluster.actors }),
+            };
           }),
         },
       }),
       landmark: s.landmark,
+      ...(s.yard?.markings && { courtMarkings: s.yard.markings }),
       decorGroups: s.decor,
       facility: s.facility,
       artRole: s.artRole,

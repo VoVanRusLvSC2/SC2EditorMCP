@@ -1,7 +1,7 @@
 import { campaignCatalog } from "./campaignCatalog.js";
 import { sceneRole } from "./sceneEvidenceInputs.js";
 import { z } from "zod/v4";
-import { worldId, worldSize, worldSpec } from "./planInputs.js";
+import { courtFinish, worldId, worldSize, worldSpec } from "./planInputs.js";
 import { missionArchitectureSchema } from "./missionArchitecture.js";
 import { sectors } from "./sectors.js";
 import { roadFlank } from "./roadReliefInputs.js";
@@ -33,6 +33,7 @@ const yard = z
     width: z.number().min(10).max(52),
     depth: z.number().min(10).max(48),
     floor: worldId,
+    markings: courtFinish.optional(),
     form: z.enum(["apron", "dogleg", "fork"]).default("apron"),
     outline: z.array(coord).min(3).max(32).optional(),
     aisle: z.number().min(3).max(10).default(5),
@@ -59,7 +60,15 @@ const site = z
         actors: z.array(worldId).min(1).max(128),
         density: zone.density,
         clusters: z
-          .array(z.object({ at: coord, radius: z.number().min(4).max(24) }).strict())
+          .array(
+            z
+              .object({
+                at: coord,
+                radius: z.number().min(4).max(24),
+                actors: z.array(worldId).min(1).max(128).optional(),
+              })
+              .strict(),
+          )
           .min(1)
           .max(12),
       })
