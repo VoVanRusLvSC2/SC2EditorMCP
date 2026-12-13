@@ -1,5 +1,7 @@
 # SC2EditorMCP
 
+[Current engineering guide](docs/ENGINEERING.md) · [Session status and task guides](docs/ENGINEERING.md#start-a-session) · [Windows installation and rollback](docs/ENGINEERING.md#windows-lifecycle)
+
 Build and edit StarCraft II maps and mods through an MCP client. You can turn a Galaxy mission into editable trigger folders, create heroes with native abilities, or edit a map already open in the Galaxy Editor. The server runs locally.
 
 **[SC2 Data Helper optimizer](docs/DATA_FAMILY_LAYOUT.md)** updates automatically on Windows. Use `data.optimizer_status` to check the installed version, then preview family export, collection edits, unused records, duplicate consolidation or GameData imports from another project.
