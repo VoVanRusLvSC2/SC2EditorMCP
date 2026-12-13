@@ -27,6 +27,19 @@ type Group = {
   role_counts: Record<string, number>;
   source_bbox: { min: number[]; max: number[] };
 };
+// Source measurements and review locations must use the same role criteria.
+// Keep the original file order for equal aspect ratios.
+export function sceneGroups<T extends Group>(groups: T[], role: Role) {
+  return groups.flatMap((group) => {
+    if (!indicators[role].some((k) => group.hints.includes(k) || group.role_counts[k]))
+      return [];
+    const [x, y] = group.source_bbox.max.map((n, i) => n - group.source_bbox.min[i]);
+    return x >= 2 && y >= 2
+      ? [{ group, id: group.id, aspect: Math.max(x, y) / Math.min(x, y) }]
+      : [];
+  });
+}
+
 export type ReferenceRule = {
   rockFringe?: ReturnType<typeof rockAssociation>;
   flank?: (typeof rampStudies)[number];
@@ -189,15 +202,9 @@ async function indexCampaign(catalog:CampaignCatalog) {
       status: "measured",
     });
     for (const role of sceneRole.options) {
-      const relevant = (candidates.groups as Group[]).filter((g) =>
-        indicators[role].some((k) => g.hints.includes(k) || g.role_counts[k]),
+      const shapes = sceneGroups(candidates.groups as Group[], role).sort(
+        (a, b) => a.aspect - b.aspect,
       );
-      const shapes = relevant
-        .flatMap((g) => {
-          const [x, y] = g.source_bbox.max.map((n, i) => n - g.source_bbox.min[i]);
-          return x >= 2 && y >= 2 ? [{ id: g.id, aspect: Math.max(x, y) / Math.min(x, y) }] : [];
-        })
-        .sort((a, b) => a.aspect - b.aspect);
       const median = shapes[Math.floor(shapes.length / 2)];
       if (!median) continue;
       rules.push({
