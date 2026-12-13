@@ -72,6 +72,8 @@ async function createTriggerLibraryRuntime(project: Project, root: string): Prom
   };
 }
 
+import { deferredReceiver } from "./moduleContainer.js";
+
 export function createProjectServer(project: Project) {
   const selection = project.selection;
   const enabled = (name: (typeof publicModules)[number]) => selection.modules.has(name);
@@ -82,23 +84,34 @@ export function createProjectServer(project: Project) {
       ? {
           workspace: project.cutscene,
           schema: project.cutsceneSchema,
-          assets: project.cutsceneAssets,
+          assets: deferredReceiver(() => project.cutsceneAssets),
         }
       : undefined,
     enabled("text") ? { workspace: project.text } : undefined,
     enabled("data") ? { workspace: project.data } : undefined,
     enabled("browse") ? { workspace: project.browse } : undefined,
     enabled("placement")
-      ? { workspace: project.placement, data: enabled("data") ? project.data : undefined }
+      ? {
+          workspace: deferredReceiver(() => project.placement),
+          data: enabled("data") ? project.data : undefined,
+        }
       : undefined,
-    enabled("ai") ? { workspace: project.ai } : undefined,
-    enabled("terrain") ? { workspace: project.terrain } : undefined,
+    enabled("ai") ? { workspace: deferredReceiver(() => project.ai) } : undefined,
+    enabled("terrain") ? { workspace: deferredReceiver(() => project.terrain) } : undefined,
     enabled("ui"),
     selection,
     enabled("ui") ? project.galaxyToolkit : undefined,
   );
-  if (enabled("document")) registerDocumentTools(server, project.document);
-  if (enabled("settings")) registerSettingsTools(server, project.settings);
+  if (enabled("document"))
+    registerDocumentTools(
+      server,
+      deferredReceiver(() => project.document),
+    );
+  if (enabled("settings"))
+    registerSettingsTools(
+      server,
+      deferredReceiver(() => project.settings),
+    );
   if (enabled("casc")) registerCascTools(server, project.casc);
   if (
     enabled("lighting") ||
@@ -106,16 +119,39 @@ export function createProjectServer(project: Project) {
     enabled("cutscene") ||
     enabled("cutscene-preview")
   )
-    registerLightingTools(server, project.lighting);
+    registerLightingTools(
+      server,
+      deferredReceiver(() => project.lighting),
+    );
   if (enabled("cutscene") || enabled("cutscene-preview"))
-    registerCutscenePreviewTools(server, project.cutscenePreview);
-  if (enabled("assets")) registerAssetTools(server, project.assets);
+    registerCutscenePreviewTools(
+      server,
+      deferredReceiver(() => project.cutscenePreview),
+    );
+  if (enabled("assets"))
+    registerAssetTools(
+      server,
+      deferredReceiver(() => project.assets),
+    );
   if (enabled("ui")) {
-    registerUiPreviewTools(server, project.uiPreview);
-    registerDialogPreviewTools(server, project.dialogPreview);
-    registerPreviewBatch(server, project.dialogPreview);
+    registerUiPreviewTools(
+      server,
+      deferredReceiver(() => project.uiPreview),
+    );
+    registerDialogPreviewTools(
+      server,
+      deferredReceiver(() => project.dialogPreview),
+    );
+    registerPreviewBatch(
+      server,
+      deferredReceiver(() => project.dialogPreview),
+    );
   }
-  if (enabled("map")) registerMapTools(server, project.map);
+  if (enabled("map"))
+    registerMapTools(
+      server,
+      deferredReceiver(() => project.map),
+    );
   if (enabled("script")) registerRecoveryTools(server, project.workspace);
   if (enabled("mission")) {
     registerWorldTools(
@@ -125,10 +161,14 @@ export function createProjectServer(project: Project) {
       () => project.terrain,
       () => project.trigger,
     );
-    registerMissionTools(server, project.mission, {
-      tests: () => project.testing,
-      editor: () => project.nativeGate.protect(project.nativeEditor),
-    });
+    registerMissionTools(
+      server,
+      deferredReceiver(() => project.mission),
+      {
+        tests: () => project.testing,
+        editor: () => project.nativeGate.protect(project.nativeEditor),
+      },
+    );
   }
   if (enabled("live") || enabled("editor-live"))
     project.live.current.refresh.nativeCompiled = (id) =>
@@ -263,12 +303,26 @@ export function createProjectServer(project: Project) {
     );
   if (enabled("live") || enabled("editor-live")) registerLiveCompileTools(server, project);
   if (enabled("editor"))
-    registerNativeEditorTools(server, project.nativeGate.protect(project.nativeEditor));
+    registerNativeEditorTools(
+      server,
+      deferredReceiver(() => project.nativeGate.protect(project.nativeEditor)),
+    );
   if (enabled("game"))
-    registerNativeGameTools(server, project.nativeGate.protect(project.nativeGame));
-  if (enabled("game") || enabled("editor")) registerProjectTestTools(server, project.testing);
+    registerNativeGameTools(
+      server,
+      deferredReceiver(() => project.nativeGate.protect(project.nativeGame)),
+    );
+  if (enabled("game") || enabled("editor"))
+    registerProjectTestTools(
+      server,
+      deferredReceiver(() => project.testing),
+    );
   if (enabled("terrain"))
-    registerModkitTerrainTools(server, project.modkitTerrain, project.placement);
+    registerModkitTerrainTools(
+      server,
+      deferredReceiver(() => project.modkitTerrain),
+      deferredReceiver(() => project.placement),
+    );
   if (enabled("map") || enabled("data") || enabled("casc"))
     registerModkitIntegrationTools(
       server,

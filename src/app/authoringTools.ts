@@ -1,3 +1,4 @@
+import { deferredReceiver } from "./moduleContainer.js";
 import { registerHistory } from "./projectCore.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
@@ -82,15 +83,20 @@ export function registerAuthoringTools(
   }
   if (enabled.terrain) {
     const catalog = new StyleCatalog(),
-      compositions = new CompositionWorkspace(
-        project.workspace,
-        project.placement,
-        project.browse,
-        project.terrain,
-        catalog,
+      compositions = deferredReceiver(
+        () =>
+          new CompositionWorkspace(
+            project.workspace,
+            project.placement,
+            project.browse,
+            project.terrain,
+            catalog,
+          ),
       );
-    const palette = new DecorPalette(project.browse, project.assets.measurements, catalog),
-      prefabs = new DecorPrefabs(palette);
+    const palette = deferredReceiver(
+        () => new DecorPalette(project.browse, project.assets.measurements, catalog),
+      ),
+      prefabs = deferredReceiver(() => new DecorPrefabs(palette));
     const visual = async (work: () => Promise<{ pngFile?: string }>, includeImage: boolean) => {
       try {
         const value = await work();

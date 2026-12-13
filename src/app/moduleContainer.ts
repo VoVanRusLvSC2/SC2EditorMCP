@@ -43,3 +43,20 @@ export class ModuleContainer<T extends object> {
     this.closed = true;
   }
 }
+
+/** Method receiver for tool callbacks only. Construction is postponed until a handler
+ * reads a member. Bind against the actual service so private fields still work. */
+export function deferredReceiver<T extends object>(factory: () => T): T {
+  let service: T | undefined;
+  return new Proxy({} as T, {
+    get(_target, key) {
+      const instance = (service ??= factory());
+      const member = Reflect.get(instance, key, instance);
+      return typeof member === "function" ? member.bind(instance) : member;
+    },
+    set(_target, key, value) {
+      const instance = (service ??= factory());
+      return Reflect.set(instance, key, value, instance);
+    },
+  });
+}

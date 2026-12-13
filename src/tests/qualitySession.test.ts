@@ -8,6 +8,7 @@ import { createProjectServer } from "../app/server.js";
 import { projectToolRegistry } from "../app/toolServer.js";
 import { resolveModuleSelection } from "../app/moduleSelection.js";
 import { runMcpBatch } from "../app/mcpBatch.js";
+import { deferredReceiver } from "../app/moduleContainer.js";
 import { routes } from "../app/sessionStatus.js";
 import { compareInventory, inventory } from "../modules/editorLive/savedInventory.js";
 
@@ -64,4 +65,27 @@ test("save verification catches dropped locale files and reports unknown coverag
     compareInventory(before, inventory([{ ...entry, name: entry.name.toUpperCase() }])).status,
     "present",
   );
+});
+
+test("tool receivers wait until first access and preserve private state after a failed start", () => {
+  class Service {
+    #value = 0;
+    set value(v: number) {
+      this.#value = v;
+    }
+    current() {
+      return this.#value;
+    }
+  }
+  let attempts = 0;
+  const receiver = deferredReceiver(() => {
+    if (++attempts === 1) throw Error("not ready");
+    return new Service();
+  });
+  assert.equal(attempts, 0);
+  assert.throws(() => receiver.current(), /not ready/);
+  receiver.value = 12;
+  const detached = receiver.current;
+  assert.equal(detached(), 12);
+  assert.equal(attempts, 2);
 });
