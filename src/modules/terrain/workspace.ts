@@ -1,3 +1,4 @@
+import { terrainSupport } from "./terrainSupport.js";
 import { planOwnedLandscape } from "./planOwnedLandscape.js";
 import { PlanStore, componentPlanBytes } from "../../core/planStore.js";
 import { terrainCapabilityManifest } from "./capabilities.js";
@@ -30,20 +31,8 @@ import type {
   TerrainPlanSummary,
   TerrainVisibilityRequest,
 } from "./types.js";
-import {
-  applyOperations,
-  parseState,
-  TERRAIN_COMPONENTS,
-  type TerrainState,
-  type TerrainTouches,
-} from "./operations.js";
-import {
-  featureRecipe,
-  generateOperations,
-  TERRAIN_STYLES,
-  type FeatureArgs,
-  type GenerateArgs,
-} from "./recipes.js";
+import { applyOperations, parseState, TERRAIN_COMPONENTS, type TerrainState, type TerrainTouches } from "./operations.js";
+import { featureRecipe, generateOperations, TERRAIN_STYLES, type FeatureArgs, type GenerateArgs } from "./recipes.js";
 import { renderTerrainPng, type PreviewMode } from "./preview.js";
 import {
   terrainPlanSchema,
@@ -55,21 +44,11 @@ import {
 import { areaWeight } from "../../core/geometry.js";
 import { inspectNativeIntegrity } from "./nativeIntegrity.js";
 import { inspectTerrainLoadContract } from "./loadContract.js";
-import { modkitAvailable } from "../../integrations/modkit/runtime.js";
-import {
-  creepFiles,
-  inspectPaintedCreep,
-  inspectPaintedPathing,
-  inspectPaintedVision,
-  pathingFiles,
-  supportsPaintedCreep,
-  supportsPaintedPathing,
-  supportsPaintedVision,
-  visionFiles,
-} from "./paintedCellMasks.js";
-import { inspectFoliage, supportsFoliageBrush, supportsFoliageGeneration } from "./foliage.js";
-import { supportsWaterCopy, waterCopyBounds } from "./waterCopy.js";
-import { geometryCopyComponents, supportsGeometryCopy } from "./geometryCopy.js";
+
+import { creepFiles, inspectPaintedCreep, inspectPaintedPathing, inspectPaintedVision, pathingFiles, visionFiles } from "./paintedCellMasks.js";
+import { inspectFoliage } from "./foliage.js";
+import { waterCopyBounds } from "./waterCopy.js";
+import { geometryCopyComponents } from "./geometryCopy.js";
 import { supportsTerrainTextures } from "./textureCopy.js";
 import { anchorTerrainObjects } from "./objectAnchors.js";
 import { readDocumentHeader } from "../../core/documentMetadata.js";
@@ -176,7 +155,7 @@ export class TerrainWorkspace {
         waterMaterials: state.waterCatalog?.list(),
         nativeIntegrity: inspectNativeIntegrity(data.sources, d.width - 1, d.height - 1),
         nativeLoad: inspectTerrainLoadContract(data.sources),
-        capabilities: this.support(state),
+        capabilities: terrainSupport(state),
         nativeEditorVerified: false,
       };
     } catch (error) {
@@ -188,64 +167,6 @@ export class TerrainWorkspace {
         nativeEditorVerified: false,
       };
     }
-  }
-  private support(state: TerrainState) {
-    const textureEditing = supportsTerrainTextures(state);
-    return {
-      read: true,
-      heightBrush:
-        !!state.sync &&
-        state.descriptor.scale.every((v) => v === 1) &&
-        [114, 115].includes(state.descriptor.version),
-      textureBrush: textureEditing,
-      textureRegionCopy: textureEditing,
-      paletteUpdate:
-        !!state.syncTextures && ([114, 115].includes(state.descriptor.version) || textureEditing),
-      hideTerrain:
-        !!state.visibility &&
-        state.descriptor.scale.every((v) => v === 1) &&
-        [114, 115].includes(state.descriptor.version),
-      showTerrain:
-        !!state.visibility &&
-        state.descriptor.scale.every((v) => v === 1) &&
-        [114, 115].includes(state.descriptor.version),
-      paintedVisionEditing: supportsPaintedVision(state),
-      paintedCreepEditing: supportsPaintedCreep(state),
-      foliagePermissionEditing: supportsFoliageBrush(state),
-      foliageGeneration: supportsFoliageGeneration(state),
-      waterTableRead: state.water?.simple ?? false,
-      waterEntries: state.water?.coverageKnown ?? false,
-      waterBodyEditing: false,
-      flatWaterRectangleEditing: state.water?.coverageKnown ?? false,
-      waterRegionCopy: supportsWaterCopy(state),
-      waterMaterialEditing: true,
-      lightingPresetAssignment: true,
-      lightingAmbientHDRDirectionalEditing: true,
-      lightingCycleEditing: true,
-      engineLightingPreview: false,
-      waterCoverageKnown: state.water?.coverageKnown ?? false,
-      proceduralStyles: Object.keys(TERRAIN_STYLES),
-      wholeMapStamp: true,
-      structuralCliffEditing:
-        state.descriptor.version === 115 && !!state.sync && !!state.visibility,
-      geometryRegionCopy: supportsGeometryCopy(state),
-      nativeGeometryProfile:
-        "v115 identity; rectangular two-cell lattice; adjacent cliff levels 0..15, including measured level 0/1 non-saddle edges and corners; saddles at positive levels; cardinal width-4 ramps from 1/2 through 14/15",
-      nativeRampEditing: state.descriptor.version === 115 && !!state.sync && !!state.visibility,
-      nativeSyncLevelLabels:
-        "SMAP low-byte levels follow HMAP; saddle height correction is independent; upper SMAP bits are preserved",
-      pathingPainting: supportsPaintedPathing(state),
-      modkitTerrainToolsAvailable: modkitAvailable(),
-      pathingPaintingTool:
-        "terrain.pathing.brush/fill_region/copy_region; native CellAttribute masks. terrain.pathing.paint/fill remain raw ModKit tools.",
-      nativeScalarColorEditingTool:
-        "terrain.modkit.plan vertexColor.set; existing stroke bytes, not arbitrary RGBA",
-      arbitraryWaterLevel: true,
-      vertexColorPainting: false,
-      syncStrategy: "preserve native residuals + quantized delta; dominant texture rule",
-      editorOracle: "not run",
-      runtimePathingProof: "unavailable",
-    };
   }
   async capabilities(directory = "") {
     const inspected = await this.inspect(directory);

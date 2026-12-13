@@ -225,7 +225,7 @@ test("optional dependency probes notice removal, replacement and recovery in one
   await fs.mkdir(pkg, { recursive: true });
   await fs.writeFile(path.join(root, "package.json"), '{"type":"module"}');
   // Exercise the real path resolver without modifying the installed package.
-  for (const file of ["app/paths.js", "integrations/encounter.js"]) {
+  for (const file of ["app/paths.js", "core/paths.js", "integrations/encounter.js"]) {
     const target = path.join(root, "dist", file);
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.copyFile(new URL("../" + file, import.meta.url), target);

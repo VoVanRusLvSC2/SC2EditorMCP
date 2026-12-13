@@ -1,3 +1,5 @@
+import {testBody,gameLaunchCheck,responseState,runtimeReason} from "./runtimeChecks.js";
+export {testBody,gameLaunchCheck} from "./runtimeChecks.js";
 import {promises as fs} from 'node:fs';
 import type * as z from 'zod/v4';
 import path from 'node:path';
@@ -33,28 +35,8 @@ interface Runtime {game:Game;editor:Editor}
 interface Identity {file:string;sha256:string;id?:string}
 interface Plan {id:string;manifest:TestManifest;manifestSha256:string;manifestFile?:Identity;source:Identity;dependencies:Identity[];issues:TestCheck[];capabilities:Record<string,unknown>}
 interface Job {id:string;plan:Plan;state:'queued'|'running'|'completed'|'cancelled';phase:string;cancelRequested:boolean;createdAt:string;finishedAt?:string;checks:TestCheck[];directory:string;reportPersistence?:'memory_only'|'workspace_file';error?:string;gameRuntime?:ReturnType<NativeGameBridge['configuration']>['runtimeIdentity'];testedArtifact?:Identity&{origin:'source'|'native_saved'};nativeProgress?:{jobId:string;state:string;phase:string;startedAt?:string;deadlineExceeded:boolean}}
-export const testBody=(r:GameResult):Record<string,any>=>{
- if(r.structuredContent)return r.structuredContent;
- for(const c of r.content)if(c.type==='text'){try{return JSON.parse(c.text);}catch{/* Preserve unreadable status as inconclusive. */}}
- return {status:'inconclusive',reason:'No structured runtime response'};
-};
 const digest=(b:Buffer|string)=>createHash('sha256').update(b).digest('hex');
 const delay=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
-function responseState(r:GameResult):CheckState {const s=testBody(r).status;return s==='unsupported'?'unsupported':s==='inconclusive'||s==='timeout'?'inconclusive':r.isError||s==='failed'?'failed':s==='ok'||s==='passed'?'passed':'inconclusive';}
-function runtimeReason(body:Record<string,any>,fallback:string):string {
- const message=[body.reason,body.error,body.message].find(v=>typeof v==='string'&&v.trim());
- return (typeof message==='string'?message:fallback).replace(/\p{Cc}/gu,' ').trim().slice(0,640);
-}
-export function gameLaunchCheck(r:GameResult,required:boolean):TestCheck {
- const body=testBody(r),upstream=responseState(r),confirmed=body.mapConfirmed===true;
- const status=upstream==='passed'&&!confirmed?'inconclusive':upstream;
- const reason=status==='passed'?undefined:runtimeReason(body,status==='unsupported'?'The runtime does not support this launch request':status==='inconclusive'?'The runtime did not confirm the requested map with a live Galaxy handshake':'The runtime reported an error while attaching the requested map');
- // Adjacent Script code lines may contain private instrumentation. Promote only
- // bounded compiler summary lines; keep the complete response local.
- const compilerDiagnostics=body.error==='map_compile_failed'&&typeof body.details==='string'?body.details.split(/\r?\n/).filter((s:string)=>/^\s*Script compile error:/i.test(s)).slice(0,3).map((s:string)=>s.replace(/\p{Cc}/gu,' ').trim().slice(0,640)):[];
- return {id:'game.launch',status,required,reason,evidence:{mapConfirmed:confirmed,hidden:body.hidden===true,nativeStatus:typeof body.status==='string'?body.status.slice(0,32):'unknown',runtimeError:r.isError===true,confirmation:confirmed?'confirmed':'unconfirmed',...(compilerDiagnostics.length?{compilerDiagnostics}:{})}};
-}
-
 /** Reusable map suites lease the project's retained bridges and use private archives. */
 export class ProjectTestWorkspace {
  private visualContext(id: string, historical = false): VisualReviewContext {

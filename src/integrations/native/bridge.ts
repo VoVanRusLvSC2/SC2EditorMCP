@@ -1,8 +1,9 @@
+import { nativeFlag, nativeHome, nativeOperations, dataInspectionMethods, dataInspectionKeys } from "./contract.js";
+export {nativeHome,nativeOperations} from "./contract.js";
 import {parseNativeArguments,nativeArgumentSchemas,terrainCameraSchema,type NativeTerrainCamera} from './contracts.js';
 import {nativeOutcome} from './outcome.js';
 import {existsSync,promises as fs} from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import type {Workspace} from '../../core/workspace.js';
 import {NativeStdioClient,type NativeClient} from './transport.js';
@@ -15,25 +16,11 @@ import {NativeStorage,nativePathBudget} from './storage.js';
 import {nativeSubmission,nativeControl,nativeJobIdentity,observeNativeJob,nativeJobControls,nativeJobTerminal,nativeFileOnly,nativeDocumentFree,nativeQueuedMethods,nativeExtendedSummary,type NativeBackgroundBinding,type NativeSource} from './background.js';
 
 const hash=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
-// DLL JSON uses integer flags; accept only its exact 0/1 and boolean forms.
-const nativeFlag=(value:unknown)=>value===true||value===1?true:value===false||value===0?false:null;
-export const nativeHome=(env:NodeJS.ProcessEnv=process.env)=>{
-  const configured=env.SC2_NATIVE_TOOLKIT_HOME;
-  if(configured!==undefined){
-    if(!configured.trim()||!path.isAbsolute(configured))throw Error('NATIVE_RUNTIME_HOME_ABSOLUTE_REQUIRED');
-    return path.resolve(configured);
-  }
-  return fileURLToPath(new URL(`../../../.native-toolkit-runtime/${nativeRelease.version}/`,import.meta.url));
-};
 type Check='load'|'compile'|'save_reopen';
 interface Job {id:string;state:'queued'|'running'|'completed'|'failed';operation:string;phase:string;createdAt:string;startedAt?:string;finishedAt?:string;deadlineSeconds:number;report:string;reportPersistence?:'memory_only'|'workspace_file';result?:Record<string,any>;error?:string}
 type Source=NativeSource;
 interface DataDocument {source:Source;snapshot:Source;jobId:string}
-const dataInspectionMethods=new Set(['sc2_read_data','sc2_data_links','sc2_check_resources']);
-const dataInspectionKeys=new Set(['map','template','catalog','object_id','field_offset','field_limit','include_xml','query','offset','limit']);
 interface Options {client?:NativeClient;home?:string;env?:NodeJS.ProcessEnv}
-export const nativeOperations=['sc2_modules','sc2_editor_start','sc2_open_document','sc2_convert_xml','sc2_compile_all','sc2_export_galaxy','sc2_diagnostics','sc2_cutscene_open','sc2_cutscene_seek','sc2_capture_frame','sc2_capture_terrain','sc2_list_map_cameras','sc2_export_map_image','sc2_export_video','sc2_search_objects','sc2_capture_map_region','sc2_validate_document','sc2_save_reopen','sc2_bake_static_shadows','sc2_modify_height_field','sc2_adjust_cliff_level','sc2_submit_job','sc2_job_status','sc2_job_wait','sc2_job_cancel','sc2_check_map','sc2_read_data','sc2_data_links','sc2_check_resources','sc2_audit_data','sc2_doctor','sc2_query_audit','sc2_find_object_uses','sc2_compare_audits'] as const;
-
 /** Optional native oracle. All map authoring remains in the existing modules. */
 export class NativeEditorBridge {
   private client?:NativeClient;
