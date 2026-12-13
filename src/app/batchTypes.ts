@@ -1,4 +1,5 @@
 export interface BatchTool {
+  prepare?: () => Promise<void>;
   schema: { parse: (value: unknown) => unknown };
   invoke: (args: unknown, context: unknown) => Promise<unknown>;
 }

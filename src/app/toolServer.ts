@@ -21,11 +21,13 @@ export function createToolServer(
   root: string,
   selection: ModuleSelection = resolveModuleSelection(),
   exposeCommands = selection.modules.size > 0,
+  deferHidden = false,
 ): McpServer {
   const telemetry = new ToolTelemetry(root);
   const registry = new ToolRegistry(
     new ToolExecutor(telemetry),
     new ToolVisibilityPolicy(selection),
+    deferHidden,
   );
   const server = registry.bind(raw);
   registries.set(server, registry);

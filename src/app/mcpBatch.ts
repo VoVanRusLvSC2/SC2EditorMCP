@@ -153,6 +153,7 @@ export async function runMcpBatch(
       throw new Error("MCP_BATCH_PREFLIGHT: " + s.id + " " + s.tool);
     ids.add(s.id);
   }
+  for (const name of new Set(steps.map(s=>s.tool))) await tools.get(name)!.prepare?.();
   const staticInputs = new Map<string, unknown>();
   const results = new Map<string, unknown>();
   for (const s of steps) {

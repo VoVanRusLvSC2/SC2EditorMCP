@@ -9,6 +9,15 @@ async function startup() {
     const { minimalSession } = await import("./app/minimal.js");
     return minimalSession(root, selection);
   }
+  if (
+    (selection.profile === "workflow" || selection.profile === "all") &&
+    process.env.SC2_MCP_EAGER !== "1" &&
+    !selection.unknown.length
+  ) {
+    const { indexedSession } = await import("./app/indexedSession.js");
+    const indexed = await indexedSession(root, selection);
+    if (indexed) return indexed;
+  }
   const [{ createProject }, { createProjectServer }] = await Promise.all([
     import("./app/project.js"),
     import("./app/server.js"),

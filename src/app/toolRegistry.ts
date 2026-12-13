@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/server";
+import type { McpServer, Tool, CallToolResult } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { BatchTool } from "./mcpBatch.js";
 import { ToolExecutor, type ToolCallback } from "./toolExecutor.js";
@@ -9,19 +9,25 @@ interface ToolConfiguration {
   description?: string;
   inputSchema?: unknown;
 }
+interface Original {
+  schema: BatchTool["schema"];
+  callback: ToolCallback;
+}
 interface ToolEntry {
   description: string;
-  registered: Registered;
+  registered: Pick<Registered, "enabled" | "enable">;
 }
 
 /** SDK typing is isolated here; callers retain the SDK's generic registerTool API. */
 export class ToolRegistry {
+  readonly originals = new Map<string, Original>();
   readonly batchTools = new Map<string, BatchTool>();
   private readonly entries = new Map<string, ToolEntry>();
 
   constructor(
     private readonly executor: ToolExecutor,
     readonly policy: ToolVisibilityPolicy,
+    readonly deferHidden = false,
   ) {}
 
   bind(server: McpServer): McpServer {
@@ -31,19 +37,32 @@ export class ToolRegistry {
       callback: ToolCallback,
     ) => Registered;
     const registerTool = (name: string, config: ToolConfiguration, callback: ToolCallback) => {
-      const registered = register(name, config, (args, context) =>
-        this.executor.invoke(name, callback, args, context, "direct"),
-      );
+      const attach = () =>
+        register(name, config, (args, context) =>
+          this.executor.invoke(name, callback, args, context, "direct"),
+        );
+      const visible = this.policy.visible(name);
+      let active = this.deferHidden && !visible ? undefined : attach();
+      const registered = active ?? {
+        get enabled() {
+          return !!active?.enabled;
+        },
+        enable: () => {
+          active ??= attach();
+          return active.enable();
+        },
+      };
       this.entries.set(name, { description: config.description ?? "", registered });
       const schema =
         config.inputSchema && typeof (config.inputSchema as z.ZodType).parse === "function"
           ? (config.inputSchema as z.ZodType)
           : z.object((config.inputSchema ?? {}) as z.ZodRawShape).strict();
+      this.originals.set(name, { callback, schema });
       this.batchTools.set(name, {
         schema,
         invoke: (args, context) => this.executor.invoke(name, callback, args, context, "internal"),
       });
-      if (!this.policy.visible(name)) registered.disable();
+      if (!visible) active?.disable();
       return registered;
     };
     // Keep SDK instance/private-field receivers intact without changing its methods.
@@ -66,6 +85,48 @@ export class ToolRegistry {
     });
   }
 
+  installIndex(
+    server: McpServer,
+    manifest: { all: Tool[]; workflow: Tool[]; hidden: string[] },
+    resolve: (name: string) => Promise<Original>,
+  ) {
+    const workflow = this.policy.selection.profile === "workflow";
+    const listing = workflow
+      ? [...manifest.workflow, ...manifest.all.filter((t) => manifest.hidden.includes(t.name))]
+      : manifest.all;
+    for (const { name, description } of listing) {
+      if (this.batchTools.has(name)) continue;
+      let original: Original | undefined;
+      const prepare = async () => {
+        original ??= await resolve(name);
+      };
+      const requireOriginal = () => {
+        if (!original) throw Error("MCP_HANDLER_NOT_READY: " + name);
+        return original;
+      };
+      server.registerTool(
+        name,
+        { description, inputSchema: z.looseObject({}) },
+        async (args, context) => {
+          await prepare();
+          const target = requireOriginal();
+          return (await target.callback(target.schema.parse(args), context)) as CallToolResult;
+        },
+      );
+      this.batchTools.set(name, {
+        prepare,
+        schema: { parse: (value) => requireOriginal().schema.parse(value) },
+        invoke: (args, context) =>
+          this.executor.invoke(name, requireOriginal().callback, args, context, "internal"),
+      });
+    }
+    const names = new Set(listing.map((t) => t.name));
+    if (names.size !== this.entries.size || [...this.entries.keys()].some((n) => !names.has(n)))
+      throw Error("MCP_INDEX_STALE");
+    server.server.setRequestHandler("tools/list", () => ({
+      tools: listing.filter((t) => this.entries.get(t.name)?.registered.enabled),
+    }));
+  }
   find(query: string, offset: number, limit: number) {
     const search = query.toLowerCase();
     const matches = [...this.entries].filter(([name, entry]) =>
