@@ -25,6 +25,7 @@ import {pathToFileURL} from "node:url";
 import {resolve} from "node:path";
 const prefix=pathToFileURL(resolve("dist")).href+"/", files=new Set();
 mod.registerHooks?.({load(url,ctx,next){const r=next(url,ctx); if(url.startsWith(prefix)) files.add(url); return r;}});
+process.once("exit",()=>console.error("peakKiB="+process.resourceUsage().maxRSS));
 await import("./dist/index.js");
 console.error("startup="+JSON.stringify({rss:process.memoryUsage().rss,files:mod.registerHooks?files.size:null,cpu:process.cpuUsage()}));`;
 const root = await mkdtemp(join(tmpdir(), "sc2-profiles-"));
@@ -113,7 +114,10 @@ try {
             profile,
             ms,
             rssMiB: Math.round(stats.rss / 1048576),
+            peakKiB: Number(/peakKiB=(\d+)/.exec(err)?.[1]) || null,
             loaded: stats.files,
+            contracts: process.env.SC2_BENCH_CONTRACTS === "1" ?
+              Object.fromEntries(tools.map(tool => [tool.name,createHash("sha256").update(JSON.stringify(tool)).digest("hex")])) : undefined,
             startupCpuMs: stats.cpu && Math.round((stats.cpu.user + stats.cpu.system) / 1000),
             firstMs,
             warmMs: repeats ? warmMs : undefined,
