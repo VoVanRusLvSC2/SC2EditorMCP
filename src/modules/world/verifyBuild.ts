@@ -245,7 +245,7 @@ export async function verifyBuild({
               sampled("composition");
               // The archive is closed and the working components are read-only here.
               // Reuse the catalogue index only within this revision's sightline pass.
-              const visibility = await browse.withSnapshot(() =>
+              const inspect = () =>
                 sceneVisibility(
                   spec,
                   views ?? [],
@@ -254,8 +254,10 @@ export async function verifyBuild({
                   survey,
                   signal,
                   sightModels,
-                ),
-              );
+                );
+              const visibility = frozen
+                ? await browse.withModelDefinitions(inspect)
+                : await browse.withSnapshot(inspect);
               sampled("sightlines");
               return visibility;
             })(),

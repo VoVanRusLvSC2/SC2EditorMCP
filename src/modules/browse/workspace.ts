@@ -141,6 +141,13 @@ export class BrowseWorkspace {
   private readonly definitionIndexes = new BrowseDefinitionIndexes();
   private readonly operationSnapshots=new AsyncLocalStorage<{snapshot?:Promise<BrowseIndexSnapshot>}>();
   withSnapshot<T>(work:()=>Promise<T>):Promise<T>{return this.operationSnapshots.getStore()?work():this.operationSnapshots.run({},work);}
+  // Only for the read-only, reopened scene. Never publish this partial index to
+  // Browse clients or share it across archive revisions.
+  private readonly modelReads = new AsyncLocalStorage<{ index?: Promise<BrowseIndexSnapshot> }>();
+  withModelDefinitions<T>(read: () => Promise<T>): Promise<T> {
+    return this.modelReads.run({}, read);
+  }
+
   private snapshot?: BrowseIndexSnapshot;
   private snapshotReads?:import('../../core/workspace.js').WorkspaceReadMemo;
   private snapshotCacheKey?:string;
@@ -250,7 +257,7 @@ export class BrowseWorkspace {
       .digest("hex");
     this.snapshotReads=captured.memo;return captured.value;
   }
-  private async buildCapturedIndex(force=false):Promise<BrowseIndexSnapshot>{
+  private async buildCapturedIndex(force = false, modelsOnly = false): Promise<BrowseIndexSnapshot> {
     // Lazy native metadata may register Data/Browse roots. Prepare it before
     // enumerating files and assigning availability, not halfway through context.
     await this.data.dependencyRefresh?.();
@@ -260,13 +267,20 @@ export class BrowseWorkspace {
     const fingerprint = createHash("sha256").update(this.fingerprint(files) + draftHashes.join(":" )).digest("hex");
     if (!force && this.snapshot && this.snapshotCacheKey===fingerprint && this.snapshotReads && await this.workspace.reuseReads(this.snapshotReads)) return this.snapshot;
     const warnings = await this.resolveDependencyDeclarations();
-    const text = await this.textIndex(files);
+    const text = modelsOnly ? [] : await this.textIndex(files);
     const textByKey = new Map<string, IndexedText[]>();
     for (const label of text) textByKey.set(label.key, [...(textByKey.get(label.key) ?? []), label]);
     // Browse constructs catalog links from the object fields below. The separate
     // Data consumer-reference scan is unused here and couples the catalog cache
     // to every Objects/Triggers edit.
-    const context = await this.indexedData.context({ includeRaw: false, includeInherited: true, includeDependencies: true, includeReferences: false, limit: 500_000 });
+    const context = await this.indexedData.context({
+      ...(modelsOnly ? { domains: ["Actor", "Model"] } : {}),
+      includeRaw: false,
+      includeInherited: true,
+      includeDependencies: true,
+      includeReferences: false,
+      limit: 500_000,
+    });
     type ContextObject = (typeof context.objects)[number];
     const entries: BrowseEntry[] = context.objects.flatMap((object: ContextObject): BrowseEntry[] => {
       if (!object.id) return [];
@@ -322,6 +336,10 @@ export class BrowseWorkspace {
       }];
     });
 
+    if (modelsOnly) {
+      await this.checkReferenceSchema();
+      return { fingerprint, builtAt: new Date().toISOString(), entries, assets: [], files, warnings };
+    }
     const byId = new Map<string, BrowseEntry[]>();
     for (const entry of entries) byId.set(entry.id.toLowerCase(), [...(byId.get(entry.id.toLowerCase()) ?? []), entry]);
     for (const source of entries) for (const reference of source.outgoing) {
@@ -350,13 +368,17 @@ export class BrowseWorkspace {
       evidence: ["OBSERVED_CATALOG_XML", "OBSERVED_ASSET_PATH"],
     })));
     const assets = mergeAssetEntries([...physical, ...referenced]);
+    await this.checkReferenceSchema();
+    this.snapshot = { fingerprint, builtAt: new Date().toISOString(), entries, assets, files, warnings };
+    this.snapshotCacheKey=fingerprint;
+    return this.snapshot;
+  }
+
+  private async checkReferenceSchema() {
     // Absence is also a dependency: installing the optional schema must invalidate
     // an index built without it, even when no catalog files changed.
     await this.workspace.readBinaryDependency(referenceSchema.manifestFile,true);
     for(const source of referenceSchema.sources()){const bytes=await this.workspace.readBinaryDependency(source.file);if(createHash('sha256').update(bytes).digest('hex')!==source.sha256)throw Error('BROWSE_SCHEMA_CHANGED_RESTART_REQUIRED');}
-    this.snapshot = { fingerprint, builtAt: new Date().toISOString(), entries, assets, files, warnings };
-    this.snapshotCacheKey=fingerprint;
-    return this.snapshot;
   }
 
   async refresh() { this.snapshot = undefined; return this.status(await this.index(true)); }
@@ -440,7 +462,11 @@ export class BrowseWorkspace {
     dependency?: string;
     includeRaw?: boolean;
   }) {
-    const index = await this.index();
+    const scope = this.modelReads.getStore();
+    const model = selector.catalogType === "Actor" || selector.catalogType === "Model";
+    const index = scope && model && !selector.includeRaw
+      ? await (scope.index ??= this.buildCapturedIndex(true, true))
+      : await this.index();
     const prepared = this.definitionIndexes.read(index);
     const candidates = selector.key
       ? (prepared.byKey.get(selector.key) ?? [])

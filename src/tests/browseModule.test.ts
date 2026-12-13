@@ -145,3 +145,32 @@ test("a configured catalog root without a dependency declaration is not placemen
   const result = await browse.resolve({ id: "Marine", catalogType: "Unit" });
   assert.equal(result.dependencyReady, false);
 });
+
+test("frozen sightline lookups preserve placement data without replacing the complete Browse snapshot", async (t) => {
+  const { root, browse } = await fixture();
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const read = async () => Promise.all([
+    browse.get({ id: "AgriaTree", catalogType: "Actor" }),
+    browse.get({ id: "AgriaTreeModel", catalogType: "Model" }),
+  ].map(async result => (await result).definitions.map(e => ({
+    key: e.key, availability: e.availability, definition: e.definition, effective: e.effective,
+    placeable: e.placeableRepresentation, modelAssets: e.catalogType === "Model" ? e.assetPaths : undefined
+  }))));
+  const reduced = await browse.withModelDefinitions(read);
+  const full = await browse.withSnapshot(read);
+  assert.deepEqual(reduced, full);
+  const current = await browse.index();
+  assert.ok(current.entries.some(e => e.catalogType === "Unit"));
+  await browse.withModelDefinitions(async () => {
+    assert.deepEqual(await read(), full);
+    assert.ok((await browse.get({ id: "Marine", catalogType: "Unit" })).definitions.length);
+  });
+  assert.equal(await browse.index(), current);
+
+  const pathToModel = path.join(root, "Base.SC2Data/GameData/ModelData.xml");
+  const source = await fs.readFile(pathToModel, "utf8");
+  await fs.writeFile(pathToModel, source.replace("AgriaTree.m3", "NewTree.m3"));
+  const changed = await browse.withModelDefinitions(read);
+  assert.notDeepEqual(changed, full);
+  assert.deepEqual(changed, await browse.withSnapshot(read));
+});
