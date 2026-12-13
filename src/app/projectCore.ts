@@ -75,9 +75,14 @@ export function registerProjectCore(
     },
     async (args) => {
       const { sessionStatus } = await import("./sessionStatus.js");
+      const registry = (await import("./toolServer.js")).projectToolRegistry(server);
       return result(
-        await sessionStatus(project, args, roots, async (target) =>
-          (await load()).live.document.status(target),
+        await sessionStatus(
+          project,
+          args,
+          roots,
+          async (target) => (await load()).live.document.status(target),
+          (name) => registry.access(name),
         ),
       );
     },

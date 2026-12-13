@@ -127,6 +127,11 @@ export class ToolRegistry {
       tools: listing.filter((t) => this.entries.get(t.name)?.registered.enabled),
     }));
   }
+  access(name: string) {
+    const entry = this.entries.get(name);
+    return !entry ? "unavailable" : entry.registered.enabled ? "direct" : "batch";
+  }
+
   find(query: string, offset: number, limit: number) {
     const search = query.toLowerCase();
     const matches = [...this.entries].filter(([name, entry]) =>

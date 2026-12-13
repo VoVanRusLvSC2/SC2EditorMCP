@@ -29,6 +29,7 @@ export async function sessionStatus(
   inspect: (
     target: NonNullable<typeof args.editor>,
   ) => ReturnType<Project["live"]["document"]["status"]>,
+  access: (name: string) => "direct" | "batch" | "unavailable",
 ) {
   const { workspace, selection } = project;
   const live = selection.modules.has("editor-live") || selection.modules.has("live");
@@ -40,6 +41,7 @@ export async function sessionStatus(
   const issues: string[] = [];
   if (args.editor && !live) issues.push("LIVE_PROFILE_REQUIRED");
   if (document) {
+    if (document.localeRisk?.multiple) issues.push("LIVE_SAVE_MULTIPLE_LOCALES");
     if (!document.stateComplete) issues.push("INCOMPLETE_STATE");
     if (document.pendingInput || document.pendingXmlBuffers || document.dialogPresent)
       issues.push("PENDING_EDITOR_INPUT");
@@ -49,15 +51,50 @@ export async function sessionStatus(
   const task =
     args.task && Object.hasOwn(routes, args.task) ? (args.task as keyof typeof routes) : undefined;
   if (args.task && !task) issues.push("UNKNOWN_TASK");
+  const steps = task ? routes[task] : [];
+  const required =
+    task === "editor"
+      ? ["SC2 Editor", "EditorLive adapter"]
+      : task === "play"
+        ? ["SC2 client", "Game Toolkit"]
+        : task && ["export", "archive", "mission"].includes(task)
+          ? ["archive backend"]
+          : task === "unit" || task === "ability"
+            ? ["ModKit encounter for extended analysis"]
+            : [];
+  const direct = steps.filter((name) => access(name) === "direct");
+  const batch = steps.filter((name) => access(name) === "batch");
+  const missing = steps.filter((name) => access(name) === "unavailable");
+  const blockers = [...issues, ...missing.map((tool) => "PROFILE_REQUIRED: " + tool)];
+  const first = steps.find((name) => name !== "project.status");
   const next = issues.length
     ? "Review issues before any write"
     : files.length
       ? "project.history"
-      : task
-        ? routes[task].find((step) => step !== "project.status")
-        : "modkit.capabilities";
+      : !first || missing.length
+        ? "modkit.capabilities"
+        : access(first) === "batch"
+          ? "modkit.batch"
+          : first;
+  const recovery = issues.length
+    ? {
+        automaticRetry: false,
+        inspect: document ? "live.document.status" : "project.status",
+        reason: issues[0],
+      }
+    : missing.length
+      ? { profile: "workflow", inspect: "modkit.capabilities" }
+      : files.length
+        ? { inspect: "project.history", mode: "draft" }
+        : null;
   return {
     ok: issues.length === 0,
+    capabilities: { direct, batch, missing, required, verifiedRuntime: false },
+    blockers,
+    nextActions: issues.length
+      ? []
+      : [next === "modkit.batch" ? { tool: next, step: first } : { tool: next }],
+    recovery,
     mutation: false,
     root: workspace.root,
     profile: selection.profile,

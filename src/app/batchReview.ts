@@ -4,6 +4,8 @@ import { compactResult } from "./toolResults.js";
 const fields: Record<string, string[]> = {
   "live.document.save": [
     "componentInventory",
+    "localeRisk",
+    "recoverySteps",
     "triggerArtifacts",
     "pendingRevisionId",
     "recovery",
@@ -13,6 +15,10 @@ const fields: Record<string, string[]> = {
     "sha256",
   ],
   "project.status": [
+    "capabilities",
+    "blockers",
+    "nextActions",
+    "recovery",
     "ok",
     "root",
     "profile",

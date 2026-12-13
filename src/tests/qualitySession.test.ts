@@ -10,7 +10,12 @@ import { resolveModuleSelection } from "../app/moduleSelection.js";
 import { runMcpBatch } from "../app/mcpBatch.js";
 import { deferredReceiver } from "../app/moduleContainer.js";
 import { routes } from "../app/sessionStatus.js";
-import { compareInventory, inventory } from "../modules/editorLive/savedInventory.js";
+import {
+  compareInventory,
+  inventory,
+  emptyIncludes,
+  localeRisk,
+} from "../modules/editorLive/savedInventory.js";
 
 test("session routes exist and status remains read-only in a compact batch", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "quality-session-"));
@@ -72,6 +77,19 @@ test("save verification catches dropped locale files and reports unknown coverag
     fileTime: "",
     internal: false,
   };
+  assert.ok(localeRisk([entry, { ...entry, name: entry.name.replace("ruRU", "enUS") }]).multiple);
+  const index = inventory([{ ...entry, name: "Base.SC2Data/GameData.xml" }]);
+  assert.throws(() => compareInventory(index, new Map()), /MISSING/);
+  const row = index.values().next().value!;
+  row.emptyIndex = emptyIncludes(
+    Buffer.from('<?xml version="1.0" encoding="utf-8"?>\r\n<Includes/>'),
+  );
+  assert.deepEqual(compareInventory(index, new Map()).normalized, ["0:base.sc2data/gamedata.xml"]);
+  assert.equal(
+    emptyIncludes(Buffer.from('<Includes><Catalog path="UnitData.xml"/></Includes>')),
+    false,
+  );
+  assert.equal(emptyIncludes(Buffer.from("<Includes/>ignored")), false);
   const before = inventory([entry]);
   assert.throws(
     () => compareInventory(before, inventory([{ ...entry, locale: 1 }])),
@@ -110,4 +128,24 @@ test("tool receivers wait until first access and preserve private state after a 
   const detached = receiver.current;
   assert.equal(detached(), 12);
   assert.equal(attempts, 2);
+});
+
+test("batch preflight checks order and static schemas without running callbacks", async () => {
+  let runs = 0;
+  const tools = new Map([
+    ["write", { schema: { parse: (v: unknown) => v }, invoke: async () => ++runs }],
+  ]);
+  const steps = [
+    { id: "first", tool: "write", args: {} },
+    { id: "second", tool: "write", args: { id: { $from: "first.id" } } },
+  ];
+  const review = await runMcpBatch(steps, tools, {}, undefined, true);
+  assert.equal(review.ok, true);
+  assert.equal(review.completed, 0);
+  assert.equal(review.steps[1].preflight, true);
+  await assert.rejects(
+    runMcpBatch([...steps].reverse(), tools, {}, undefined, true),
+    /REFERENCE_INVALID/,
+  );
+  assert.equal(runs, 0);
 });

@@ -138,6 +138,26 @@ function jsonResult(result: unknown) {
   }
 }
 
+function checkReferences(value: unknown, ids: Set<string>, depth = 0) {
+  if (depth > 30) throw Error("MCP_BATCH_DEPTH");
+  if (!value || typeof value !== "object") return;
+  for (const [key, item] of Object.entries(value)) {
+    if (["__proto__", "prototype", "constructor"].includes(key))
+      throw Error("MCP_BATCH_KEY_UNSAFE");
+    if (key === "$from") {
+      if (typeof item !== "string" || Object.keys(value).length !== 1)
+        throw Error("MCP_BATCH_REFERENCE_INVALID");
+      const parts = item.split(".");
+      if (
+        !ids.has(parts[0]) ||
+        parts.length > 12 ||
+        parts.some((p) => !/^\w+$/.test(p) || ["__proto__", "prototype", "constructor"].includes(p))
+      )
+        throw Error("MCP_BATCH_REFERENCE_INVALID: " + item);
+    } else checkReferences(item, ids, depth + 1);
+  }
+}
+
 /** Validate static arguments before invoking any step. Result-dependent arguments
  * are validated just before use; earlier committed steps are never rolled back. */
 export async function runMcpBatch(
@@ -145,15 +165,17 @@ export async function runMcpBatch(
   tools: ReadonlyMap<string, BatchTool>,
   context: unknown,
   media?: BatchMediaCollector,
+  preflight = false,
 ) {
   if (JSON.stringify(steps).length > 131072) throw new Error("MCP_BATCH_INPUT_BUDGET");
   const ids = new Set<string>();
   for (const s of steps) {
     if (ids.has(s.id) || !tools.has(s.tool) || s.tool === "modkit.batch")
       throw new Error("MCP_BATCH_PREFLIGHT: " + s.id + " " + s.tool);
+    if (preflight) checkReferences(s.args, ids);
     ids.add(s.id);
   }
-  for (const name of new Set(steps.map(s=>s.tool))) await tools.get(name)!.prepare?.();
+  for (const name of new Set(steps.map((s) => s.tool))) await tools.get(name)!.prepare?.();
   const staticInputs = new Map<string, unknown>();
   const results = new Map<string, unknown>();
   for (const s of steps) {
@@ -190,6 +212,12 @@ export async function runMcpBatch(
               tool: s.tool,
               ok: false,
               preflight: true,
+              recovery: {
+                tool: s.tool,
+                invoked: false,
+                retryMutation: false,
+                action: "Correct static arguments and repeat preflight",
+              },
               error: error instanceof Error ? error.message : String(error),
             },
           ],
@@ -198,6 +226,23 @@ export async function runMcpBatch(
       }
     }
   }
+  if (preflight)
+    return {
+      ok: true,
+      preflight: true,
+      completed: 0,
+      mutation: false,
+      steps: steps.map((s) => ({
+        id: s.id,
+        tool: s.tool,
+        ok: true,
+        preflight: true,
+        validation: staticInputs.has(s.id) ? "schema" : "deferred_reference",
+        result: undefined,
+      })),
+      scope:
+        "Static input and reference order only. Dynamic arguments, runtime availability and revisions are checked on execution.",
+    };
   const rows: Array<Record<string, unknown>> = [];
   for (const s of steps) {
     const start = performance.now();
@@ -254,6 +299,11 @@ export async function runMcpBatch(
         tool: s.tool,
         ok: false,
         ms: Math.round(performance.now() - start),
+        recovery: {
+          tool: s.tool,
+          retryMutation: false,
+          action: "Inspect the affected component and previous receipts before retrying",
+        },
         error: e instanceof Error ? e.message : String(e),
       });
       return {
@@ -275,6 +325,7 @@ export function registerMcpBatch(server: McpServer, tools: ReadonlyMap<string, B
         'Run 1–20 existing SC2 MCP tools sequentially in one request. Exact original schemas/defaults/stale guards apply. Args can use {"$from":"stepId.planId"} from earlier JSON results. Stops on first failure; earlier saves remain committed. Returns compact summaries, not full XML/schemas. Use for plan→apply→save→validate→preview→export. No shell execution.',
       inputSchema: z
         .object({
+          preflight: z.boolean().optional(),
           steps: z
             .array(
               z
@@ -306,7 +357,7 @@ export function registerMcpBatch(server: McpServer, tools: ReadonlyMap<string, B
     },
     async (a, context) => {
       const media = new BatchMediaCollector();
-      const result = await runMcpBatch(a.steps, tools, context, media);
+      const result = await runMcpBatch(a.steps, tools, context, media, a.preflight);
       return {
         isError: !result.ok,
         content: [
