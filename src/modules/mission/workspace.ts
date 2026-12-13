@@ -8,7 +8,7 @@ import { withWorkspaceLock } from "../../core/workspaceLock.js";
 import { componentListWithObjects } from "../placement/document.js";
 import { compilePoints, digest, pointCompilationSchema } from "./pointCompiler.js";
 import { missionBuildInput, missionBuildSpecSchema } from "./buildSpec.js";
-import { buildMissionMap, type MissionBuildProviders } from "./buildMap.js";
+import type { MissionBuildProviders } from "./buildMap.js";
 import { planMissionLayouts } from "./layout.js";
 import { terrainPointSchema } from "../terrain/schemas.js";
 import {
@@ -326,6 +326,7 @@ export class MissionWorkspace {
       const attempt = await fs.mkdtemp(path.join(root, "r-"));
       let published = false;
       try {
+        const { buildMissionMap } = await import("./buildMap.js");
         const built = await buildMissionMap(this.workspace, this.builder(), spec, layout, attempt);
         const sha256 = await sealedHash(this.workspace.resolveUserPath(built.archive));
         const current = { archive: built.archive, sha256 };

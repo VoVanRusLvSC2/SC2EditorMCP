@@ -1,66 +1,70 @@
+import { createHash } from "node:crypto";
+import path from "node:path";
+import { PlanStore } from "../../core/planStore.js";
+import { Workspace } from "../../core/workspace.js";
+import { StringTableDocument } from "../text/stringTable.js";
+import { type AnimationReader } from "./animationRecipe.js";
+import {
+  type DataAuthoringReference,
+  type DataAuthoringReferenceResolver,
+  type DataAuthoringVerdict,
+} from "./authoringValidation.js";
 import { batchDataChanges, type BatchDataChangesRequest } from "./batchDataChanges.js";
-import { referenceEditFiles } from "./mutationPreflight.js";
-import { CatalogSession } from "./catalogSession.js";
-import { compactDataContext } from "./peek.js";
-import { expandSpellRecipe, spellPreloads } from "./spellRecipe.js";
-import { visualRecipePreloads } from "./actorRecipes.js";
-import type { CatalogPreload } from "./projectileRecipe.js";
-import { reviewCardBinding, cardReviewSummary } from "./cardBindings.js";
-import { applyDataRecipe } from "./recipePlanner.js";
-import { DataCatalogRepository } from "./catalogRepository.js";
-import { DataReferenceGraph } from "./referenceGraph.js";
+import { cardReviewSummary, reviewCardBinding } from "./cardBindings.js";
 import { CatalogObjectIndex } from "./catalogIndex.js";
-import { DataTiming } from "./timing.js";
-import { flattenDataFields, resolveEffectiveData } from "./effectiveData.js";
+import { DataCatalogRepository } from "./catalogRepository.js";
+import { CatalogSession } from "./catalogSession.js";
 import {
   normalizeCatalogPath as normalize,
   catalogProvenance as provenance,
 } from "./catalogSupport.js";
 import type { CatalogRecord } from "./catalogTypes.js";
-import { componentListWithGameData, gameDataIndexWithCatalog } from "./catalogRegistration.js";
-export { componentListWithGameData, gameDataIndexWithCatalog } from "./catalogRegistration.js";
-import { createHash } from "node:crypto";
-import { StringTableDocument } from "../text/stringTable.js";
-import { applyReferenceEdit, selectorAlias } from "./referenceEdits.js";
-import { dataDomainFromType } from "./domains.js";
-import { PlanStore } from "../../core/planStore.js";
-import path from "node:path";
-import { Workspace } from "../../core/workspace.js";
-import { scanXml } from "../../core/xmlScanner.js";
+import { DataContextQuery } from "./contextQuery.js";
 import { DataDocument, referenceSchema } from "./document.js";
-import { DataSchemaRegistry } from "./schemaRegistry.js";
-import { validateDataDocuments } from "./validator.js";
+import { dataDomainFromType } from "./domains.js";
+import { flattenDataFields, resolveEffectiveData } from "./effectiveData.js";
 import { nativeClassObservations } from "./nativeClasses.js";
-import { applyAnimationRecipe, type AnimationReader } from "./animationRecipe.js";
-import {
-  validateDataAuthoring,
-  DataAuthoringError,
-  type DataAuthoringReference,
-  type DataAuthoringReferenceResolver,
-  type DataAuthoringVerdict,
-} from "./authoringValidation.js";
+import { compactDataContext } from "./peek.js";
+import { DataReferenceGraph } from "./referenceGraph.js";
+import { DataSchemaRegistry } from "./schemaRegistry.js";
 import type { DataObject, DataOperation, DataValidationReport } from "./types.js";
+import { validateDataDocuments } from "./validator.js";
+export {} from "./contextQuery.js";
 
-type DataContextQuery = {
-  text?: string;
-  parent?: string;
-  link?: string;
-  file?: string;
-  ids?: string[];
-  ctypes?: string[];
-  domains?: string[];
-  fields?: string[];
-  includeRaw?: boolean;
-  includeInherited?: boolean;
-  includeDependencies?: boolean;
-  includeReferences?: boolean;
-  activeOnly?: boolean;
-  offset?: number;
-  limit?: number;
-};
+export { componentListWithGameData, gameDataIndexWithCatalog } from "./catalogRegistration.js";
 
 /** Coordinates catalog loading, dependency resolution, validation and staged edits for Data tools. */
+import type * as applyChanges from "./applyChanges.js";
+import type * as contextReport from "./contextReport.js";
 export class DataWorkspace {
+  private contextReportContext(): contextReport.ContextReportContext {
+    return {
+      actorIssues: this.actorIssues.bind(this),
+      contextPage: this.contextPage.bind(this),
+      crossReferences: this.crossReferences.bind(this),
+      references: this.references.bind(this),
+      schema: this.schema,
+      validate: this.validate.bind(this),
+    };
+  }
+  private applyChangesContext(): applyChanges.ApplyChangesContext {
+    return {
+      actorIssues: this.actorIssues.bind(this),
+      animationModelReader: this.animationModelReader,
+      catalog: this.catalog.bind(this),
+      crossReferences: this.crossReferences.bind(this),
+      externalStringReferences: this.externalStringReferences.bind(this),
+      extraRoots: this.extraRoots,
+      nativePackageProfile: this.nativePackageProfile.bind(this),
+      open: this.open.bind(this),
+      referenceGraph: this.referenceGraph,
+      references: this.references.bind(this),
+      resolveAuthoringReferences: this.resolveAuthoringReferences.bind(this),
+      schema: this.schema,
+      workspace: this.workspace,
+    };
+  }
+
   readonly catalogSession = new CatalogSession();
   private readonly catalogRepository: DataCatalogRepository;
   private readonly referenceGraph: DataReferenceGraph;
@@ -439,288 +443,7 @@ export class DataWorkspace {
   }
 
   async context(args: DataContextQuery = {}) {
-    const {
-      records,
-      requested,
-      all,
-      filtered,
-      ids,
-      ctypes,
-      domains,
-      needles,
-      linkReferences,
-      objects,
-      pagination,
-    } = await this.contextPage(args);
-    const selective = Boolean(
-      requested ||
-      ids.size ||
-      ctypes.size ||
-      domains.size ||
-      needles.length ||
-      args.text ||
-      args.parent ||
-      args.link,
-    );
-    const selectedRecordKeys = new Set(filtered.map((object) => object.recordKey));
-    const selectedIds = new Set(
-      filtered.flatMap((object) => (object.id ? [object.id.toLowerCase()] : [])),
-    );
-    const selectedObjects = new Set(
-      filtered.map((object) => `${object.ctype}:${object.id ?? ""}`.toLowerCase()),
-    );
-    const cross = args.includeReferences === false ? undefined : await this.crossReferences();
-    if (cross) cross.issues.push(...this.actorIssues(records));
-    const allReferences =
-      args.includeReferences === false
-        ? undefined
-        : [...(linkReferences ?? this.references(records)), ...(cross?.references ?? [])];
-    const matchingReferences = allReferences?.filter(
-      (reference) =>
-        !selective ||
-        (selectedIds.has(reference.value.toLowerCase()) &&
-          (!domains.size ||
-            !reference.targetDomain ||
-            domains.has(reference.targetDomain.toLowerCase()))) ||
-        selectedObjects.has(reference.object.toLowerCase()),
-    );
-    const references = matchingReferences?.slice(0, args.limit ?? 200);
-    const visibleRecords = selective
-      ? records.filter((record) => selectedRecordKeys.has(`${record.layer}:${record.absolute}`))
-      : records;
-    return {
-      files: visibleRecords
-        .filter((record) => args.includeDependencies !== false || record.layer === "workspace")
-        .map((record) => ({
-          file: record.file,
-          layer: record.layer,
-          provenance: record.provenance,
-          objects: record.document.entries().length,
-          sha256: record.document.sha256,
-          engineActive: record.engineActive,
-          activationMode: record.activationMode,
-          activationWarnings: record.activationWarnings,
-          dependencyAvailability: record.dependencyAvailability,
-          declarationOrder: record.declarationOrder,
-        })),
-      corpusSummary: {
-        files: records.length,
-        objects: all.length,
-        objectTypes: new Set(all.map((entry) => entry.ctype)).size,
-      },
-      objects,
-      references,
-      pagination,
-      referencePagination: {
-        total: matchingReferences?.length ?? 0,
-        truncated: (matchingReferences?.length ?? 0) > (references?.length ?? 0),
-        scope:
-          "Loaded GameData XML; use data.references for complete paginated cross-domain queries",
-      },
-      coverageIssues: [...records.issues, ...(cross?.issues ?? [])].slice(0, 200),
-      coveragePagination: {
-        total: records.issues.length + (cross?.issues.length ?? 0),
-        truncated: records.issues.length + (cross?.issues.length ?? 0) > 200,
-        details: "data.references issueOffset/issueLimit",
-      },
-      diagnostics: requested
-        ? (await this.validate(requested)).diagnostics.slice(0, args.limit ?? 200)
-        : [],
-      schema: {
-        mode: "observed-bundled-plus-dynamic",
-        activeObjectTypes: new Set(
-          all.filter((entry) => entry.engineActive === true).map((entry) => entry.ctype),
-        ).size,
-        activeFieldPaths: new Set(
-          all
-            .filter((entry) => entry.engineActive === true)
-            .flatMap((entry) =>
-              flattenDataFields([entry]).map((field) => `${entry.ctype}.${field.path}`),
-            ),
-        ).size,
-        coverage: this.schema.coverage(),
-      },
-      operations: [
-        "recipe.unitConfigure",
-        "recipe.spellConfigure",
-        "recipe.unitCopy",
-        "recipe.spell",
-        "object.create",
-        "object.clone",
-        "object.rename",
-        "object.delete",
-        "object.setParent",
-        "object.setType",
-        "object.setAttribute",
-        "object.removeAttribute",
-        "field.set",
-        "field.setLink",
-        "field.setAttribute",
-        "field.removeAttribute",
-        "field.remove",
-        "array.append",
-        "native.add",
-        "recipe.weaponBurn",
-        "recipe.unitTextureByVital",
-        "recipe.unitActor",
-        "recipe.effectModel",
-        "recipe.instantAbility",
-        "recipe.targetAbility",
-        "recipe.abilityCharges",
-        "recipe.projectileEffect",
-        "recipe.veterancy",
-        "recipe.xpSearch",
-        "recipe.learn",
-        "recipe.unitAbilityAnimation",
-      ],
-      recipes: {
-        "recipe.unitConfigure": {
-          tool: "data.unit.configure",
-          updates: ["local Unit scalar fields", "optional local main Actor scale"],
-          limits:
-            "Explicit changes only; shared mechanics and animations preserved. Does not create missing units or Actors.",
-        },
-        "recipe.spellConfigure": {
-          tool: "data.spell.configure",
-          updates: ["compact spell damage/cost/cooldown/range", "burn timing"],
-          limits:
-            "Explicit local recipe graph and private cooldown required. Does not replace shape, targeting, cards or presentation.",
-        },
-        "recipe.unitCopy": {
-          tool: "data.unit.copy",
-          creates: ["derived CUnit", "independent main CActorUnit", "visual preloads"],
-          limits:
-            "Unique GenericUnit source profile only. Existing weapons/abilities/morphs remain shared. Creation-only; native playback untested.",
-        },
-        "recipe.spell": {
-          tool: "data.spell",
-          creates: [
-            "native damage/pulse/line/ring/burn graph",
-            "ability",
-            "derived Button",
-            "Model/Sound Actors",
-            "preloads",
-          ],
-          limits:
-            "Creation-only, exact active Model/Button IDs. Delay requires warningModel. Existing targeting/card/reference guards remain. Static validation is not native playback.",
-        },
-        "recipe.learn": {
-          tool: "data.hero.learn",
-          requires:
-            "Bound explicit unparented CBehaviorVeterancy table, local instant/target abilities with explicit Levels, valid distinct learn cards",
-          semantics:
-            "Native CAbilLearn points and per-level gains, Learn1..Learn20 commands, minimum/skip rank gates; execution Data remains separate",
-          limits:
-            "No competing learn pool, unknown inherited veterancy or implicit rank count. Native point/rank/UI behavior needs gameplay testing",
-        },
-        "recipe.abilityCharges": {
-          tool: "data.ability.charges",
-          requires: "One unambiguous local CAbilEffectInstant/Target with direct indexed Cost[0]",
-          semantics:
-            "Own the native Charge subtree; preserve effects, energy, cooldown and command card. Explicit Abil/Unit/Player/Global scope, own/default link and optional natural recovery; max0 disables the charge gate",
-          limits:
-            "Direct level-zero execution abilities only; shared state and recovery require native gameplay checks; no Behavior/OffCost or unindexed local costs",
-        },
-        "recipe.projectileEffect": {
-          tool: "data.effect.projectile",
-          creates: ["CEffectLaunchMissile", "CActorAction", "merged Preload.xml dependencies"],
-          requires:
-            "Explicit matching GenericAttack launch/impact source tokens, one ActionDamage event, unique native ammo/Missile Actor/Model, impact Effect, Damage Effect and impact Model",
-          semantics:
-            "Retain native ammo/mover, rebind launch/impact/damage and pin missile/impact/sound presentation instead of implicit new-ID asset lookups",
-          limits:
-            "Observed GenericAttack/GenericAttackMissile profile only; body animation, visual/audio playback and mechanics require native checks; single-catalog only",
-        },
-        "recipe.unitAbilityAnimation": {
-          tool: "data.actor.ability_animation",
-          creates: ["Owned ability phase events on one existing local main CActorUnit"],
-          requires:
-            "Unique active unit/ability/main Actor and resolved effective Model; actual installed/imported M3 sequence metadata",
-          semantics:
-            "Cast/channel/finish phase bindings, stop/death/movement cleanup; unrelated native events remain intact. Saved plans pin observed asset revision.",
-          limits:
-            "Single catalog; conservative ownership/parent guards; sequence existence does not establish native playback or artistic suitability",
-        },
-        "recipe.xpSearch": {
-          tool: "data.xp.search",
-          creates: ["CGame:Dflt VeterancySearchRadius override"],
-          requires: "Explicit radius; replace:true when changing an existing local radius",
-          semantics:
-            "Map-wide native kill-XP recipient search; radius0 disables nearby automatic recipients",
-          limits:
-            "Does not override behavior-level sharing or native XP eligibility; not a per-hero setting",
-        },
-        "recipe.veterancy": {
-          tool: "data.hero.veterancy",
-          creates: ["CBehaviorVeterancy", "local unit behavior binding and Hero flag"],
-          requires:
-            "Local unit with resolvable unambiguous parents and no other known veterancy; existing level Effect",
-          semantics:
-            "Native kill XP; cumulative XP thresholds become native per-transition costs; level entries start at0 for displayed level1; cumulative life and four damage-kind deltas",
-          limits:
-            "Per-behavior sharing disabled; map-wide CGame search remains inherited unless data.xp.search explicitly changes it. Presentation and actual native level/stat behavior require separate engine checks; single-catalog only",
-        },
-        "recipe.instantAbility": {
-          tool: "data.ability.instant",
-          creates: ["CAbilEffectInstant", "optional local-unit ability/card binding"],
-          requires:
-            "One active same-class native template; existing effect and button; explicit indexed card when binding a local unit",
-          semantics:
-            "Inherit native execution defaults, set energy and unit cooldown, neutralize inherited life/resource cost and optionally research requirements. Existing ability replacement is explicit.",
-          limits:
-            "Single catalog only; other inherited behavior, native execution and presentation still require target tests",
-        },
-        "recipe.targetAbility": {
-          tool: "data.ability.target",
-          creates: ["CAbilEffectTarget", "optional local-unit ability/card binding"],
-          requires:
-            "Explicit active same-class source template, existing effect/button, explicit indexed local unit/card when binding",
-          semantics:
-            "Native inherited target/filter/cursor semantics; optional range, energy, unit cooldown. Does not infer unit/point target behavior.",
-          limits:
-            "Single catalog only; valid/invalid targeting, execution and presentation require native tests",
-        },
-        "recipe.unitActor": {
-          tool: "data.apply",
-          creates: ["native-class unit Actor"],
-          requires: "One native source Actor with a GenericUnit template; explicit unit and Model",
-          semantics:
-            "Copy authored presentation, rebind unit events, pin display/build/placement Model and retain the source native class. replace:true explicitly rebuilds an existing Actor.",
-          limits: "Concrete source layer overlays and full native rendering are not simulated",
-        },
-        "recipe.effectModel": {
-          tool: "data.apply",
-          creates: ["CActorModel", "merged Preload.xml dependencies"],
-          semantics:
-            "Native Start/Stop event, Source/Caster/Target context, host/site operation, inherited scale and one-shot orphan policy are explicit. stopEffect/stopEvent close the bracket. Model/Actor/Effect and related sound preloads are committed atomically. replace:true rebuilds an existing Actor.",
-          limits: "Model existence is checked; engine playback remains a separate test",
-        },
-        "recipe.weaponBurn": {
-          creates: [
-            "CEffectDamage",
-            "CBehaviorBuff",
-            "CEffectApplyBehavior",
-            "CEffectSet",
-            "CActorModel",
-          ],
-          patches: "carrierEffect.carrierPath",
-          defaults: {
-            carrierCtype: "CEffectCreatePersistent",
-            carrierPath: "PeriodicEffectArray[0]",
-            attachSite: "SOpAttachHead",
-          },
-        },
-        "recipe.unitTextureByVital": {
-          creates: ["2x CTexture per slot", "CValidatorUnitCompareVital", "CActorStateMonitor"],
-          semantics:
-            "fractional Life threshold with reversible healthy/damaged TextureSelectById states",
-          defaults: { pollInterval: 0.5 },
-          requires: "healthy and damaged DDS paths for every declared model material slot",
-        },
-      },
-      recommendedWorkflow:
-        "one data.context + one data.apply; data.apply includes validation, minimal diff, backup and atomic commit",
-    };
+    return (await import("./contextReport.js")).context(this.contextReportContext(), args);
   }
 
   async referenceQuery(
@@ -1035,415 +758,7 @@ export class DataWorkspace {
     expectedSha256?: Record<string, string>;
     authoringPolicy?: "strict" | "compatibility";
   }) {
-    const timing = new DataTiming();
-    const authoredOperationCount = request.operations.length;
-    const spells = request.operations.filter(
-      (o): o is Extract<DataOperation, { op: "recipe.spell" }> => o.op === "recipe.spell",
-    );
-    const bundlePreloads = spells.flatMap(spellPreloads);
-    request = {
-      ...request,
-      operations: request.operations.flatMap((o) => {
-        if (o.op !== "recipe.spell") return [o];
-        const { op: _op, ...spell } = o;
-        void _op;
-        return expandSpellRecipe(spell);
-      }),
-    };
-    const target = this.workspace.resolveUserPath(
-      request.file ?? "Base.SC2Data/GameData/UnitData.xml",
-    );
-    if (this.extraRoots.some((root) => target === root || target.startsWith(root + path.sep)))
-      throw new Error("DATA_DEPENDENCY_READ_ONLY");
-    if (!request.operations.length) throw new Error("data.apply requires at least one operation");
-    if (request.operations.length > 500)
-      throw new Error("data.apply accepts at most 500 operations");
-    const targetFile = normalize(request.file ?? "Base.SC2Data/GameData/UnitData.xml");
-    const componentFile = normalize(request.componentListFile ?? "ComponentList.SC2Components");
-    const indexFile = normalize(request.gameDataIndexFile ?? "Base.SC2Data/GameData.xml");
-    const records = await timing.measure("catalogBefore", () => this.catalog());
-    const initialIndex = timing.run("indexBefore", () => new CatalogObjectIndex(records));
-    const actorRecipeObjects = request.operations.some(
-      (o) =>
-        o.op === "recipe.unitActor" ||
-        o.op === "recipe.effectModel" ||
-        o.op === "recipe.instantAbility" ||
-        o.op === "recipe.targetAbility" ||
-        o.op === "recipe.veterancy",
-    )
-      ? records
-          .filter((r) => r.engineActive !== false)
-          .flatMap((r) => initialIndex.objectsFor(r.document))
-      : [];
-    const cross = await timing.measure("consumerReferences", () => this.crossReferences());
-    // Incoming-reference preflight is consumed only by rename/delete below.
-    // Keep consumer reads/guards for every operation and full final validation.
-    const hasReferenceEdits = request.operations.some(
-      (operation) => operation.op === "object.rename" || operation.op === "object.delete",
-    );
-    cross.issues.push(
-      ...timing.run("actorCoverage", () =>
-        hasReferenceEdits ? this.actorIssues(records, initialIndex) : [],
-      ),
-    );
-    const allReferences = [
-      ...timing.run("referencesBefore", () =>
-        hasReferenceEdits ? this.references(records, "all", initialIndex) : [],
-      ),
-      ...cross.references,
-    ];
-    for (const schema of referenceSchema.sources()) {
-      const source = await this.workspace.readDependency(schema.file);
-      if (createHash("sha256").update(source).digest("hex") !== schema.sha256)
-        throw new Error("STALE_DATA_SCHEMA_TRANSACTION");
-    }
-    const referenceFiles = await referenceEditFiles(
-      request,
-      targetFile,
-      records,
-      cross,
-      allReferences,
-      () => this.open(targetFile),
-    );
-    const visualRecipes = request.operations.filter(
-      (o): o is Extract<DataOperation, { op: "recipe.effectModel" }> =>
-        o.op === "recipe.effectModel",
-    );
-    const hasProjectiles = request.operations.some((o) => o.op === "recipe.projectileEffect");
-    const hasUnitCopies = request.operations.some((o) => o.op === "recipe.unitCopy");
-    const preloadFile = path.posix.join(path.posix.dirname(componentFile), "Preload.xml");
-    const files = this.workspace.coupledDraftFiles([
-      targetFile,
-      componentFile,
-      indexFile,
-      ...referenceFiles,
-      ...(visualRecipes.length || hasProjectiles || hasUnitCopies ? [preloadFile] : []),
-    ]);
-    if (files.length > 64)
-      throw new Error(
-        `Atomic Data rename touches ${files.length} files; narrow referenceFiles to at most 61 catalog files`,
-      );
-    let validation: DataValidationReport | undefined;
-    let authoring: DataAuthoringVerdict | undefined;
-    let aliases: Record<string, string> = {};
-    let applied: Array<{
-      index: number;
-      op: string;
-      target?: string;
-      animation?: Awaited<ReturnType<typeof applyAnimationRecipe>>;
-    }> = [];
-    const cardReviews: Array<{ operation: number; review: ReturnType<typeof cardReviewSummary> }> =
-      [];
-    const transaction = await this.workspace.applyRawTransaction(
-      files,
-      async (sources) => {
-        const next = new Map(sources);
-        const projectilePreloads: CatalogPreload[] = [...bundlePreloads];
-        const originalDocument = sources.get(targetFile)
-          ? new DataDocument(sources.get(targetFile)!, targetFile)
-          : DataDocument.create(targetFile);
-        const document = sources.get(targetFile)
-          ? new DataDocument(sources.get(targetFile)!, targetFile)
-          : DataDocument.create(targetFile);
-        const aliasMap = new Map<string, string>();
-        applied = [];
-        cardReviews.length = 0;
-        for (let index = 0; index < request.operations.length; index++) {
-          const operation = request.operations[index];
-          let target: string | undefined;
-          let animation: (typeof applied)[number]["animation"];
-          const recipe = applyDataRecipe(
-            {
-              workspace: this.workspace,
-              document,
-              records,
-              targetFile,
-              actorRecipeObjects,
-              projectilePreloads,
-              index,
-              cardReviews,
-            },
-            operation,
-          );
-          if (recipe) target = recipe.target;
-          else
-            switch (operation.op) {
-              case "recipe.unitAbilityAnimation": {
-                animation = await applyAnimationRecipe({
-                  workspace: this.workspace,
-                  targetFile,
-                  records,
-                  document,
-                  operation,
-                  extraRoots: this.extraRoots,
-                  nativePackageProfile: (root) => this.nativePackageProfile(root),
-                  readModels: this.animationModelReader,
-                });
-                target = animation.target;
-                break;
-              }
-              case "object.create": {
-                const node = document.createObject(operation.ctype, operation.id, operation);
-                target = document.objectKey(node);
-                break;
-              }
-              case "object.clone": {
-                const node = document.cloneObject(
-                  selectorAlias(operation.object, aliasMap),
-                  operation.id,
-                  operation.parent,
-                );
-                target = document.objectKey(node);
-                break;
-              }
-              case "object.rename":
-              case "object.delete":
-                target = applyReferenceEdit({
-                  operation,
-                  aliasMap,
-                  workspace: this.workspace,
-                  records,
-                  cross,
-                  document,
-                  targetFile,
-                  next,
-                  referenceFiles,
-                  graph: this.referenceGraph,
-                });
-                break;
-              case "object.setParent": {
-                const selector = selectorAlias(operation.object, aliasMap);
-                document.setParent(selector, operation.parent);
-                target = document.objectKey(document.resolve(selector));
-                break;
-              }
-              case "object.setType": {
-                const selector = selectorAlias(operation.object, aliasMap),
-                  before = document.objectKey(document.resolve(selector));
-                target = document.objectKey(document.setType(selector, operation.ctype));
-                for (const [alias, value] of aliasMap)
-                  if (value === before) aliasMap.set(alias, target);
-                break;
-              }
-              case "object.setAttribute": {
-                const selector = selectorAlias(operation.object, aliasMap);
-                document.setObjectAttribute(selector, operation.attribute, operation.value);
-                target = `${document.objectKey(document.resolve(selector))}@${operation.attribute}`;
-                break;
-              }
-              case "object.removeAttribute": {
-                const selector = selectorAlias(operation.object, aliasMap);
-                document.removeObjectAttribute(selector, operation.attribute);
-                target = `${document.objectKey(document.resolve(selector))}@${operation.attribute}`;
-                break;
-              }
-              case "field.set": {
-                const selector = selectorAlias(operation.object, aliasMap);
-                document.setField(selector, operation.path, "value", operation.value);
-                target = `${document.objectKey(document.resolve(selector))}.${operation.path}`;
-                break;
-              }
-              case "field.setLink": {
-                const selector = selectorAlias(operation.object, aliasMap);
-                document.setField(selector, operation.path, "Link", operation.link);
-                target = `${document.objectKey(document.resolve(selector))}.${operation.path}`;
-                break;
-              }
-              case "field.setAttribute": {
-                const selector = selectorAlias(operation.object, aliasMap);
-                document.setField(selector, operation.path, operation.attribute, operation.value);
-                target = `${document.objectKey(document.resolve(selector))}.${operation.path}@${operation.attribute}`;
-                break;
-              }
-              case "field.removeAttribute": {
-                const selector = selectorAlias(operation.object, aliasMap);
-                document.removeFieldAttribute(selector, operation.path, operation.attribute);
-                target = `${document.objectKey(document.resolve(selector))}.${operation.path}@${operation.attribute}`;
-                break;
-              }
-              case "field.remove": {
-                const selector = selectorAlias(operation.object, aliasMap);
-                document.removeField(selector, operation.path);
-                target = `${document.objectKey(document.resolve(selector))}.${operation.path}`;
-                break;
-              }
-              case "array.append": {
-                const selector = selectorAlias(operation.object, aliasMap);
-                const added = document.appendArray(selector, operation.path, operation);
-                target = `${document.objectKey(document.resolve(selector))}.${added}`;
-                break;
-              }
-              case "native.add": {
-                const selector = selectorAlias(operation.object, aliasMap);
-                document.addNative(selector, operation.parentPath, operation.field);
-                target = `${document.objectKey(document.resolve(selector))}.${operation.field.name}`;
-                break;
-              }
-            }
-          if ("as" in operation && operation.as) {
-            if (!target) throw new Error(`Operation ${index} did not produce an alias target`);
-            const objectTarget = target.split(".", 1)[0];
-            aliasMap.set(operation.as, objectTarget);
-          }
-          applied.push({ index, op: operation.op, target, ...(animation ? { animation } : {}) });
-        }
-        next.set(targetFile, document.source);
-        if (visualRecipes.length || projectilePreloads.length)
-          next.set(
-            preloadFile,
-            visualRecipePreloads(
-              sources.get(preloadFile) ?? "",
-              document,
-              visualRecipes,
-              projectilePreloads,
-            ),
-          );
-        next.set(componentFile, componentListWithGameData(next.get(componentFile) ?? ""));
-        next.set(indexFile, gameDataIndexWithCatalog(next.get(indexFile) ?? "", targetFile));
-        if ((request.validate ?? true) || request.authoringPolicy !== "compatibility") {
-          const validationRecords = await timing.measure("catalogAfter", () => this.catalog(next));
-          if (
-            !validationRecords.some(
-              (record) => record.layer === "workspace" && record.file === targetFile,
-            )
-          )
-            validationRecords.unshift({
-              file: targetFile,
-              absolute: this.workspace.resolveUserPath(targetFile),
-              layer: "workspace",
-              provenance: ["workspace"],
-              document,
-            });
-          const external = await timing.measure("externalStrings", () =>
-            this.externalStringReferences(),
-          );
-          const check = (confirmed: ReadonlyMap<string, ReadonlySet<string>> = external) =>
-            referenceSchema.withPinnedReads(() => {
-              const index = timing.run(
-                "indexAfter",
-                () => new CatalogObjectIndex(validationRecords, initialIndex),
-              );
-              const refs = timing.run("referencesAfter", () =>
-                this.references(validationRecords, "workspace", index),
-              );
-              const validation = timing.run("validation", () =>
-                validateDataDocuments(
-                  targetFile,
-                  validationRecords,
-                  this.schema,
-                  refs,
-                  confirmed === external ? new Map() : confirmed,
-                  index,
-                ),
-              );
-              const authoring = timing.run("authoring", () =>
-                validateDataAuthoring(
-                  targetFile,
-                  originalDocument,
-                  document,
-                  validationRecords,
-                  validationRecords.issues,
-                  confirmed,
-                  index,
-                ),
-              );
-              return { validation, authoring };
-            });
-          let checked = check();
-          const resolved = await this.resolveAuthoringReferences([checked.authoring], external);
-          if (resolved !== external) checked = check(resolved);
-          validation = checked.validation;
-          authoring = checked.authoring;
-          if (request.authoringPolicy !== "compatibility" && !authoring.accepted)
-            throw new DataAuthoringError(authoring);
-          if (!validation.valid && !request.allowInvalid)
-            throw new Error(
-              `Data validation failed with ${validation.errors} error(s): ${validation.diagnostics
-                .filter((entry) => entry.severity === "error")
-                .slice(0, 5)
-                .map((entry) => `${entry.path}: ${entry.message}`)
-                .join("; ")}`,
-            );
-        }
-        for (const [file, text] of next)
-          if (
-            file === targetFile ||
-            file === componentFile ||
-            file === indexFile ||
-            /\.xml$/i.test(file) ||
-            file === "Triggers" ||
-            file === "Objects"
-          )
-            if (scanXml(text).diagnostics.some((d) => d.severity === "error"))
-              throw new Error("DATA_XML_INVALID: " + file);
-        for (const schema of referenceSchema.sources()) {
-          const source = await this.workspace.readDependency(schema.file);
-          if (createHash("sha256").update(source).digest("hex") !== schema.sha256)
-            throw new Error("STALE_DATA_SCHEMA_TRANSACTION");
-        }
-        aliases = Object.fromEntries([...aliasMap].map(([name, value]) => [`@${name}`, value]));
-        return next;
-      },
-      {
-        dryRun: request.dryRun ?? true,
-        stage: request.stage ?? true,
-        backup: request.backup ?? true,
-        expectedSha256: request.expectedSha256,
-        summary: `Apply ${request.operations.length} Data operations atomically`,
-      },
-    );
-    const nativeMutations = request.operations.reduce(
-      (total, operation) =>
-        total +
-        (operation.op === "recipe.weaponBurn"
-          ? 6
-          : operation.op === "recipe.unitTextureByVital"
-            ? operation.textures.length * 2 + 2
-            : 1),
-      0,
-    );
-    return {
-      ...transaction,
-      applied,
-      aliases,
-      validation,
-      ...(cardReviews.length
-        ? { cardReviews: cardReviews.slice(0, 16), cardReviewCount: cardReviews.length }
-        : {}),
-      authoring: authoring
-        ? {
-            ...authoring,
-            executionPolicy:
-              request.authoringPolicy === "compatibility" ? "COMPATIBILITY" : "STRICT",
-          }
-        : {
-            status: "INCOMPLETE",
-            accepted: false,
-            parse: "PASS",
-            completeness: "INCOMPLETE",
-            executionPolicy: "COMPATIBILITY",
-            staticValidation: "INCOMPLETE",
-            editor: "NOT_RUN",
-            runtime: "NOT_RUN",
-            diagnostics: [],
-            scope: "Authoring validation disabled",
-          },
-      authoringPolicy: request.authoringPolicy ?? "strict",
-      timing: timing.report(),
-      referenceCoverage: "PARTIAL",
-      referenceScope:
-        "Declared XSD XML carriers, supported actor selectors/messages, GUI gamelinks, Objects v27 and supported native Galaxy arguments within configured roots",
-      excludedScope: ["Unknown free-text/custom carriers", "Unconfigured external consumers"],
-      efficiency: {
-        toolCalls: 1,
-        authoredOperations: authoredOperationCount,
-        operations: request.operations.length,
-        nativeMutations,
-        files: transaction.files.length,
-        includesValidation: request.validate ?? true,
-        includesDiff: true,
-      },
-    };
+    return (await import("./applyChanges.js")).applyTracked(this.applyChangesContext(), request);
   }
 
   async cardCheck(unit: string, offset = 0, limit = 25) {

@@ -1,6 +1,6 @@
+import { localizedNames, labelTables } from "./labelTables.js";
 import { key, graph, trigger } from "./guiGraph.js";
 export type { TriggerGraph } from "./guiGraph.js";
-import { planGuiTriggers } from "./planGuiTriggers.js";
 import { organizeTriggerXml, organizationSchema, type OrganizationArgs } from "./organization.js";
 import { PlanStore } from "../../core/planStore.js";
 import { dataDomainFromType } from "../data/domains.js";
@@ -387,28 +387,11 @@ export class TriggerWorkspace {
       rawScript: true,
     };
   }
-  private async localizedNames() {
-    const files = await this.stringFiles();
-    const table = new Map<string, string>();
-    for (const file of files) {
-      const raw = await this.workspace.readRaw(file);
-      for (const entry of new StringTableDocument(raw.text).list(undefined, 100000))
-        if (!table.has(entry.key)) table.set(entry.key, entry.value);
-    }
-    return table;
-  }
+  private async localizedNames(){return localizedNames(this.workspace,await this.stringFiles());}
   async labels(query = "", offset = 0, limit = 100) {
     const { text } = await this.workspace.readRaw("Triggers"),
       g = graph(text);
-    const localized = new Map<string, Map<string, string>>();
-    for (const file of await this.stringFiles()) {
-      const locale = file.slice(0, 4).toLowerCase(),
-        entries = new Map<string, string>();
-      const raw = await this.workspace.readRaw(file);
-      for (const item of new StringTableDocument(raw.text).list(undefined, 100000))
-        entries.set(item.key, item.value);
-      localized.set(locale, entries);
-    }
+    const localized=await labelTables(this.workspace,await this.stringFiles());
     const native = (registry(this.registryFile).labels ?? []).map((label) => ({
       ...label,
       source: "NativeLib97563",
@@ -1223,6 +1206,7 @@ export class TriggerWorkspace {
     );
   }
   async plan(request: GuiRequest) {
+    const { planGuiTriggers } = await import("./planGuiTriggers.js");
     return planGuiTriggers(
       {
         workspace: this.workspace,
