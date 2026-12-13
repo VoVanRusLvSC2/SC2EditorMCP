@@ -1,3 +1,4 @@
+import { siteReference } from "./stageReferences.js";
 import { polylineDistance } from "../../core/geometry.js";
 import type { PlacementDocument } from "../placement/document.js";
 import type { TerrainState } from "../terrain/operations.js";
@@ -392,6 +393,9 @@ export function inspectCell(
     mission: spec.name,
     objective: spec.objective,
     story: spec.zones[z].landscapeScene,
+    reference: spec.architecture?.referenceMode
+      ? { catalog: spec.architecture.referenceMode, ...siteReference(spec, site?.id ?? zone.id) }
+      : undefined,
     events: related?.map(({ id, zone, title }) => ({ id, zone, title, status: "design-only" })),
     approaches: links.map(({ from, to, width }) => ({ from, to, width })),
     view: site?.view,

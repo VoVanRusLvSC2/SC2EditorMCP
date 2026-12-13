@@ -130,6 +130,7 @@ export function summary(planId: string, stage: Stage) {
     parent: stage.parent,
     scope: stage.scope,
     buildable: stage.level === 3,
+    referenceRevision: stage.references,
     coverage: stage.frozen?.coverage,
     indexedCells: stage.frozen?.indexedCells,
     snapshotSha256: stage.frozen?.sha256,

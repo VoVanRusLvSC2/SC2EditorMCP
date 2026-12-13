@@ -1,3 +1,4 @@
+import { matchReferences } from "../modules/world/stageReferences.js";
 import { groupLayout, addedGroups, type GroupEdit } from "../modules/world/atlasGroups.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -331,4 +332,30 @@ test("incremental indexing matches a full scan including partial footprints and 
     "ServiceSign",
   ]);
   assert.throws(() => extendCellIndex(spec, layout, list, [], index, 0), /CHANGED_SUPPORT/);
+});
+
+test("an authored or mismatched reference cannot count as measured same-environment coverage", async () => {
+  const { spec } = inputs(64);
+  const { rules } = await campaignIndex("nova_main");
+  const source = rules[0];
+  const composition = {
+    source: source.id,
+    role: source.role,
+    revision: source.revision,
+    evidence: "measured",
+  };
+  spec.architecture = {
+    referenceMode: "nova_main",
+    sites: { West: { composition }, East: { composition: { ...composition, evidence: "author" } } },
+  } as unknown as typeof spec.architecture;
+  const lookup = () => matchReferences(spec, rules, () => "pin");
+  assert.equal(lookup().sites[0].status, "other_tileset");
+  spec.zones[0].tileSet = source.tileSet;
+  assert.equal(lookup().matched, 1);
+  assert.equal(lookup().complete, false);
+  assert.equal(lookup().sites[1].status, "author");
+  composition.revision = "bad";
+  assert.equal(lookup().sites[0].status, "revision_mismatch");
+  composition.revision = "pin";
+  assert.equal(lookup().matched, 1);
 });

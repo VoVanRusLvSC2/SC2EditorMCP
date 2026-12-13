@@ -1,3 +1,4 @@
+import { campaignProfile } from "./stageReferences.js";
 import { onlyCampaignFill, withCampaignFill, type CampaignFill } from "./regionalLighting.js";
 import { addedGroups, groupLayout, type GroupEdit } from "./atlasGroups.js";
 import {
@@ -763,7 +764,7 @@ export class WorldWorkspace {
     const sketch = options.views === false ? undefined : await this.stageView(planId, stage!);
     return {
       planId,
-      stage: summary(planId, stage!),
+      stage: { ...summary(planId, stage!), profile: await campaignProfile(spec) },
       planningHistory: stages,
       timings,
       artifact: this.key(path.join(this.root(), planId, "plan.json")),
@@ -886,7 +887,7 @@ export class WorldWorkspace {
       }
       return {
         planId: parent!,
-        stage: planningHistory.at(-1)!,
+        stage: { ...planningHistory.at(-1)!, profile: await campaignProfile(spec) },
         planningHistory,
         timings: inputs.elapsedMs,
       };
@@ -913,7 +914,11 @@ export class WorldWorkspace {
         JSON.stringify({ spec, resources, layout, stage: next }),
         bytes,
       );
-      return { planId: nextId, stage: summary(nextId, next), timings: inputs.elapsedMs };
+      return {
+        planId: nextId,
+        stage: { ...summary(nextId, next), profile: await campaignProfile(spec) },
+        timings: inputs.elapsedMs,
+      };
     } finally {
       await fs.rm(inputs.attempt, { recursive: true, force: true });
     }

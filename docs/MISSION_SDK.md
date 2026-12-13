@@ -35,6 +35,13 @@ Choose `--layout` at planning time for the matching layout build.
 | `world.build` | `{"planId":"<atlas>"}` | Archive from the approved snapshot with full component readback |
 | `world.verify` | `{"planId":"<atlas>","revision":"<archive hash>"}` | Identity and available audit evidence |
 
+For campaigns with a reference policy, `stage.profile` checks each site's
+declared source, role, revision and tile set against the installed catalog.
+Only `measured` matches contribute to `matched`. Inspect `sites` for author
+choices, unknown sources, outdated revisions and tile set mismatches.
+A cell's `reference` records the design choice. Use the stage profile to
+check its provenance. A complete profile carries no artistic score.
+
 Replace placeholders with the returned hex IDs. With `planning:{}` World continues
 automatically through level 3. It tries up to three distinct concepts supplied by
 the composition search when a spatial check vetoes the first choice. Continuing
