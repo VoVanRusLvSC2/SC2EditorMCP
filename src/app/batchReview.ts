@@ -13,6 +13,7 @@ const fields: Record<string, string[]> = {
     "sha256",
   ],
   "project.status": [
+    "ok",
     "root",
     "profile",
     "modules",

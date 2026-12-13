@@ -48,14 +48,16 @@ export async function sessionStatus(
   if (selection.unknown.length) issues.push("UNKNOWN_SELECTION");
   const task =
     args.task && Object.hasOwn(routes, args.task) ? (args.task as keyof typeof routes) : undefined;
+  if (args.task && !task) issues.push("UNKNOWN_TASK");
   const next = issues.length
     ? "Review issues before any write"
     : files.length
       ? "project.history"
       : task
-        ? routes[task][0]
+        ? routes[task].find((step) => step !== "project.status")
         : "modkit.capabilities";
   return {
+    ok: issues.length === 0,
     mutation: false,
     root: workspace.root,
     profile: selection.profile,

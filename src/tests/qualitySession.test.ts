@@ -38,6 +38,28 @@ test("session routes exist and status remains read-only in a compact batch", asy
   assert.equal(status.saved.count, 0);
   assert.equal(status.editor.observed, false);
   assert.deepEqual(status.guide.steps, routes.unit);
+  for (const task of Object.keys(routes)) {
+    const row = await runMcpBatch(
+      [{ id: "status", tool: "project.status", args: { task } }],
+      tools,
+      {},
+    );
+    assert.equal(row.ok, true);
+    const value = JSON.parse(JSON.stringify(row.steps[0].result));
+    assert.deepEqual(value.guide.steps, routes[task as keyof typeof routes]);
+    assert.notEqual(value.next, "project.status");
+  }
+  const rejected = await runMcpBatch(
+    [
+      { id: "bad", tool: "project.status", args: { task: "typo" } },
+      { id: "unused", tool: "project.status", args: { task: "unit" } },
+    ],
+    tools,
+    {},
+  );
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.steps.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(rejected.steps[0].result)).issues, ["UNKNOWN_TASK"]);
   assert.deepEqual(project.initializedModules(), before);
 });
 test("save verification catches dropped locale files and reports unknown coverage", () => {
