@@ -1,10 +1,94 @@
 {
   "schemaVersion": 1,
   "purpose": "Source publication inventory only; no automatic staging, deletion or push",
+  "componentReview": [
+    [
+      "ModKit",
+      "7e3c856ba290b8abde55b1f7e4d93383179e8b9f",
+      "hometlt/ModKit",
+      "ModKit contributors",
+      null
+    ],
+    [
+      "ModKit-Blizzard runtime",
+      "78104889bed092d901516044bd90734df8d5caac",
+      "hometlt/ModKit-Blizzard",
+      "ModKit contributors",
+      null
+    ],
+    [
+      "ModKit-Blizzard catalog",
+      "d4218ef890064108384e8b871081a02acaa86c87",
+      "hometlt/ModKit-Blizzard",
+      "ModKit contributors",
+      "MIT",
+      "modkit.cjs",
+      "9371985f5d83e6b83b1a66c4e7eb998fff56a99d3405cdae7710496af7ec4163"
+    ],
+    [
+      "SC2 IDA",
+      "0c3e5bac69598d1e8a9139e1e1ff2e5377494b6a",
+      "sc2-ida-mcp-setup",
+      "tavl/Talv and contributors",
+      null,
+      "reference.json",
+      "0110742f445730fac5b08bf6d11cd93defa811b4e63b99676580bb1a1bf7d255"
+    ],
+    [
+      "Galaxy Toolkit",
+      "95d1ff82b8e89fb0078c4b8e5e6622271b927b94",
+      "sc2-arcade-watcher/sc2-galaxy-toolkit",
+      "Galaxy Toolkit contributors",
+      null
+    ],
+    [
+      "Data Helper",
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Localization Editor",
+      null,
+      null,
+      null,
+      null
+    ],
+    [
+      "Surface Toolkit",
+      null,
+      "src/modules/terrain/surface/NOTICE.md",
+      "vise",
+      null
+    ],
+    [
+      "Renderer",
+      null,
+      "THIRD_PARTY_LICENSES.md",
+      "See renderer notices",
+      "GPL-2.0-only"
+    ],
+    [
+      "SC2 derived data",
+      null,
+      "generated/",
+      "See original data notices",
+      null
+    ],
+    [
+      "StarCraft II and Editor",
+      null,
+      "User installation",
+      "Blizzard Entertainment",
+      "External installation only"
+    ]
+  ],
   "rootFiles": [
     ".gitattributes",
     ".gitignore",
     "SC2MCP.ps1",
+    "SC2MCP-Setup.ps1",
     "package.json",
     "package-lock.json",
     "tsconfig.json",

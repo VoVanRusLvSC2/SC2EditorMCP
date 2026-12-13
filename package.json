@@ -25,6 +25,7 @@
     "ai-button:package": "node scripts/package-ai-button-module.mjs",
     "ai-button:test": "node --import ./scripts/test-storage.mjs --test tests/ai-button-module/*.test.mjs",
     "live:build": "node scripts/build-live-editor.mjs",
+    "publication:review": "node scripts/review-distribution.mjs",
     "publication:audit": "node scripts/audit-publication.mjs",
     "publication:prepare": "node scripts/prepare-publication.mjs",
     "project:audit": "node --import tsx scripts/audit-project.ts",
