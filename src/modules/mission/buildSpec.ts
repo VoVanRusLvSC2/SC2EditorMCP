@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { dependencySchema } from "../document/schemas.js";
+import { dependencySchema } from "../../core/formats/documentSchemas.js";
 import { projectIdSchema } from "./spec.js";
 import { gameplaySchema } from "./gameplay.js";
 import { campaignStyleId } from "./campaignStyles.js";

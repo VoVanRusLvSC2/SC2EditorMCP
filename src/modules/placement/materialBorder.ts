@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
 import type { Point2 } from "../terrain/types.js";
-import { measuredMemberGeometry } from "./compositionGeometry.js";
+import { measuredMemberGeometry } from "../../core/compositionGeometry.js";
 import type { DecorModel, DecorPalette } from "./decorPalette.js";
 
 const coordinate = z.number().min(0).max(256);

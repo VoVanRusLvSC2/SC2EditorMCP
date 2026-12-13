@@ -3,7 +3,7 @@ import { tryAccents } from "./accentTrials.js";
 import { tarsonisDressing } from "./tarsonisDressing.js";
 import { valueNoise } from "../../core/geometry.js";
 import { riverDepth } from "./structures.js";
-import { scenicActor } from "../placement/decorEvidence.js";
+import { scenicActor } from "../../core/authoring/decorEvidence.js";
 import { routeEdgeDistance, seedFor } from "./plan.js";
 import {
   redstoneCliffDressing,

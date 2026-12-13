@@ -4,7 +4,7 @@ import * as z from "zod/v4";
 import { Workspace } from "../../core/workspace.js";
 import { DataDocument } from "../data/document.js";
 import type { DataField, DataNativeFieldSpec } from "../data/types.js";
-import { dependencySchema } from "../document/schemas.js";
+import { dependencySchema } from "../../core/formats/documentSchemas.js";
 import type { MissionBuildProviders } from "./buildMap.js";
 import { prepareMissionCatalog } from "./appearance.js";
 import { projectIdSchema } from "./spec.js";

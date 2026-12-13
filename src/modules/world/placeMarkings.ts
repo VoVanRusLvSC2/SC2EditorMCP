@@ -1,5 +1,5 @@
 import { riverDepth } from "./structures.js";
-import { scenicActor } from "../placement/decorEvidence.js";
+import { scenicActor } from "../../core/authoring/decorEvidence.js";
 import { dominantMaterial } from "./linkedDecor.js";
 import type { prepareDecor } from "./prepareDecor.js";
 

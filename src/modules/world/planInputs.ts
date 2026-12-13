@@ -7,7 +7,7 @@ import {
 import * as z from "zod/v4";
 import { portLandscapeSchema } from "./portLandscapeInputs.js";
 import { valhallaFloorObjectsSchema } from "./portSurfaceWorks.js";
-import { dependencySchema } from "../document/schemas.js";
+import { dependencySchema } from "../../core/formats/documentSchemas.js";
 import { campaignPool } from "./campaignPools.js";
 import { fortifiedAccessSchema } from "./fortifiedAccess.js";
 import { barracksAddon, zergBaseRole } from "./defenseLayoutInputs.js";

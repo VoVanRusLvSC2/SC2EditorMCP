@@ -6,7 +6,7 @@ import path from "node:path";
 import * as z from "zod/v4";
 import type { ParsedXml, XmlNode } from "../../core/types.js";
 import { scanXml } from "../../core/xmlScanner.js";
-import { dataDomainFromType } from "../data/domains.js";
+import { dataDomainFromType } from "../../core/formats/catalogDomains.js";
 import type { GuiCatalogReference } from "../trigger/catalogContext.js";
 import { liveCreateUnitData } from "./componentTransfer.js";
 import {

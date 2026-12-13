@@ -3,7 +3,7 @@ import type { Workspace } from "../../core/workspace.js";
 import { normalizeCatalogPath as normalize } from "./catalogSupport.js";
 import type { DataOperation, DataReference } from "./types.js";
 import type { CatalogRecords } from "./catalogTypes.js";
-import { dataDomainFromType } from "./domains.js";
+import { dataDomainFromType } from "../../core/formats/catalogDomains.js";
 import { referenceSchema, type DataDocument } from "./document.js";
 import type { CrossReference, CrossIssue } from "./crossReferences.js";
 

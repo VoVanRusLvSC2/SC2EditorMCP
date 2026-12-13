@@ -1,7 +1,7 @@
 import { bytesHash } from "../../core/binaryTransactions.js";
 import type { PlacementPlan, PlacementMutation, ExclusionZone } from "../placement/types.js";
 import { measuredObjects } from "../placement/measuredGroups.js";
-import { checkGroupClearance } from "../placement/groupClearance.js";
+import { checkGroupClearance } from "../../core/groupClearance.js";
 import { verifyLandscapeUnit } from "./landscapeUnits.js";
 import { PlacementDocument, componentListWithObjects } from "../../core/formats/placementDocument.js";
 import type { TerrainArea, TerrainIssue, TerrainPlanRequest } from "./types.js";

@@ -8,7 +8,7 @@ import { XmlParseCache } from "../../core/xmlParseCache.js";
 const preparedTerrainXml = new XmlParseCache(8, 8 * 1024 * 1024);
 const scanXml = (source: string) => preparedTerrainXml.read(source);
 import { readDocumentInfo } from "../../core/documentMetadata.js";
-import type { DependencyRequest, DependencyEntry } from "./schemas.js";
+import type { DependencyRequest, DependencyEntry } from "../../core/formats/documentSchemas.js";
 import type { TerrainSet } from "./codecs/flatTerrainFactory.js";
 import {sc2BuiltinDependencies as builtinParents} from '../../core/sc2BuiltinDependencies.js';
 export interface DocumentSource {

@@ -4,7 +4,7 @@ import type {BrowseWorkspace} from '../browse/workspace.js';
 import type {BrowseEntry} from '../browse/types.js';
 import type {DataField} from '../data/types.js';
 import {PlacementDocument} from './document.js';
-import {StyleCatalog} from './styleCatalog.js';
+import {StyleCatalog} from '../../core/authoring/styleCatalog.js';
 import {ModelMeasurements,type MeasuredModel,type Vec3} from '../assets/measurement.js';
 import {modelSheetPng,type View,type ModelCard} from '../assets/measurementRender.js';
 

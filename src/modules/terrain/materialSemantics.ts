@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { StyleCatalog } from "../placement/styleCatalog.js";
+import { StyleCatalog } from "../../core/authoring/styleCatalog.js";
 
 export const materialRoles = ["ground", "trail", "rock", "vegetation", "floor", "trim"] as const;
 const roles = materialRoles;

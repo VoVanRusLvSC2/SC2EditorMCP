@@ -9,7 +9,7 @@ import type { XmlNode } from "../../core/types.js";
 import type { Workspace } from "../../core/workspace.js";
 import { decodeXmlValue, scanXml } from "../../core/xmlScanner.js";
 import { Reader, Writer, readDocumentHeader, readDocumentInfo } from "../../core/documentMetadata.js";
-import { escapeXml } from "./schemas.js";
+import { escapeXml } from "../../core/formats/documentSchemas.js";
 
 const manifestName = "ComponentList.SC2Components";
 const directory = z.string().max(1024).default("");

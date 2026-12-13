@@ -102,7 +102,7 @@ export async function checkArchitecture(root) {
     graph.set(file, emittedDependencies(file, await fs.readFile(path.join(root, file), "utf8")));
   const { edges, mutual } = moduleRelationships(graph);
   const violations = [...mutual];
-  if (edges > 260) violations.push({ moduleEdges: edges, limit: 260 });
+  if (edges > 200) violations.push({ moduleEdges: edges, limit: 200 });
   for (const [file, targets] of graph) {
     if (!file.startsWith("src/core/formats/")) continue;
     for (const target of targets)
@@ -133,7 +133,7 @@ export async function checkArchitecture(root) {
     "src/modules/data/referenceEdits.ts": [
       "src/modules/data/crossReferences.ts",
       "src/modules/data/document.ts",
-      "src/modules/data/domains.ts",
+      "src/core/formats/catalogDomains.ts",
     ],
     "src/modules/data/animationRecipe.ts": [
       "src/modules/data/effectiveData.ts",
@@ -141,7 +141,7 @@ export async function checkArchitecture(root) {
     ],
     "src/modules/data/mutationPreflight.ts": [
       "src/modules/data/catalogSupport.ts",
-      "src/modules/data/domains.ts",
+      "src/core/formats/catalogDomains.ts",
       "src/modules/data/document.ts",
     ],
     "src/modules/trigger/planInputs.ts": [

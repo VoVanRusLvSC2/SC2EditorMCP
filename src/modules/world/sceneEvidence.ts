@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { projectPath } from "../../app/paths.js";
-import { freshDecorRevision, readDecorEvidence } from "../placement/decorEvidence.js";
+import { freshDecorRevision, readDecorEvidence } from "../../core/authoring/decorEvidence.js";
 import { z } from "zod";
 type Role = z.infer<typeof sceneRole>;
 const indicators: Record<Role, string[]> = {

@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import * as z from "zod/v4";
 import type { Workspace } from "../../core/workspace.js";
-import { safeCascPath, type CascWorkspace } from "../casc/workspace.js";
+import { safeCascPath } from "../../core/formats/cascPath.js";import { type CascWorkspace } from "../casc/workspace.js";
 import { readM3Geometry } from "./m3.js";
 import { readM3Metadata } from "../cutscene/assets.js";
 import { attachmentMeasurements } from "./attachmentMeasurements.js";

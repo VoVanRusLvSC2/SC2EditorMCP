@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { TerrainSet } from "../document/codecs/flatTerrainFactory.js";
-import { escapeXml } from "../document/schemas.js";
+import { escapeXml } from "../../core/formats/documentSchemas.js";
 import type { WorldSpec } from "./plan.js";
 
 type SharedPalette = NonNullable<WorldSpec["sharedPalette"]>;

@@ -5,7 +5,7 @@ import {scanXml} from '../../core/xmlScanner.js';
 import type {Workspace} from '../../core/workspace.js';
 import type {DataWorkspace} from '../data/workspace.js';
 import type {CascWorkspace} from '../casc/workspace.js';
-import {safeCascPath} from '../casc/workspace.js';
+import { safeCascPath } from "../../core/formats/cascPath.js";
 import {digest,registryDigest,type Registry} from './authoring.js';
 import {indexTriggerSources,type TriggerSource} from './libraryIndex.js';
 export interface LibraryContext {registry:Registry;revision:string;sources:Array<{file:string;sha256:string}>;libraries:string[];cacheHit:boolean;build?:string}

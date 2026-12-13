@@ -19,7 +19,7 @@ import { ModelMeasurements } from "../assets/measurement.js";
 import { DecorPalette } from "../placement/decorPalette.js";
 import { fitMaterialBorder, measureBorderKit } from "../placement/materialBorder.js";
 import { PlacementWorkspace } from "../placement/workspace.js";
-import { StyleCatalog } from "../placement/styleCatalog.js";
+import { StyleCatalog } from "../../core/authoring/styleCatalog.js";
 import { missionStylePack } from "./campaignStyles.js";
 import { decorateCampaignRiver } from "./campaignDecor.js";
 import { reviewMissionRiver } from "./river.js";

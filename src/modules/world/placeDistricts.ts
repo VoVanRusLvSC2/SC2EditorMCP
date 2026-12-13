@@ -28,7 +28,7 @@ import { agriaRoadWoodland, farmMarginDetails, regionalFronts } from "./regional
 import type { PlacementObject } from "../placement/types.js";
 import { gridAreaRows } from "../../core/geometry.js";
 import { fittedPanel, riverDepth } from "./structures.js";
-import { scenicActor } from "../placement/decorEvidence.js";
+import { scenicActor } from "../../core/authoring/decorEvidence.js";
 import { insidePlayableBounds, routeEdgeDistance, seedFor } from "./plan.js";
 import { redstoneWaysideAisles, redstoneWaysideProps } from "./redstoneWaysides.js";
 import { redstoneTalusProps } from "./redstoneDressing.js";

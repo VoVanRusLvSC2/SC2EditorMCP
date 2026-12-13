@@ -13,7 +13,7 @@ import { validatePortFrontages } from "./portFrontages.js";
 import { validatePortDistrictAccess } from "./portDistricts.js";
 import { planPortShorePassages } from "./portShorePassages.js";
 import { validatePortSurfaceWorks } from "./portSurfaceWorks.js";
-import { dependencySchema } from "../document/schemas.js";
+import { dependencySchema } from "../../core/formats/documentSchemas.js";
 import { valueNoise } from "../../core/geometry.js";
 import { campaignPoolShape } from "./campaignPools.js";
 import { planDefenseSkeleton, worldDefenseBrief } from "./defenseLayout.js";

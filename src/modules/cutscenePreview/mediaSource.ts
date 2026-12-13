@@ -1,4 +1,4 @@
-import {safeCascPath} from '../casc/workspace.js';
+import { safeCascPath } from "../../core/formats/cascPath.js";
 
 /** Locale assets can also live under Assets/Textures, not only LocalizedData.
  * Resolve each dependency's selected locale before its base assets. */

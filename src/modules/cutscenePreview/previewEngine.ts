@@ -33,7 +33,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import type { Workspace } from "../../core/workspace.js";
 import { scanXml } from "../../core/xmlScanner.js";
-import { safeCascPath, type CascWorkspace } from "../casc/workspace.js";
+import { safeCascPath } from "../../core/formats/cascPath.js";import { type CascWorkspace } from "../casc/workspace.js";
 import { parsePreviewScene } from "./scene.js";
 import { readM3Rig } from "./m3Rig.js";
 import { readM3Geometry } from "../assets/m3.js";

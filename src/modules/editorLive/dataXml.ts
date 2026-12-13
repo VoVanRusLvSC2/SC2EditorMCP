@@ -12,7 +12,7 @@ import {
 } from "../../archive/archiveAdapter.js";
 import { Workspace } from "../../core/workspace.js";
 import { DataDocument } from "../data/document.js";
-import { dataDomainFromType, isDataObjectType } from "../data/domains.js";
+import { dataDomainFromType, isDataObjectType } from "../../core/formats/catalogDomains.js";
 import type { GuiCatalogIdentity, GuiCatalogReference } from "../trigger/catalogContext.js";
 import {
   appendDataXml,

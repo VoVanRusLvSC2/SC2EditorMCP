@@ -3,7 +3,7 @@ import type { DataDiagnostic, DataField, DataObject, DataReference } from './typ
 import type { DataXsdField, DataXsdType } from './xsdRegistry.js';
 import {parentClassCompatibility} from './parentClasses.js';
 import {concreteActorCreateConflict} from './actorConstruction.js';
-import {dataDomainFromType} from './domains.js';
+import {dataDomainFromType} from '../../core/formats/catalogDomains.js';
 import {nativeClassInstanceFinding} from './nativeClasses.js';
 import {CatalogObjectIndex} from './catalogIndex.js';
 

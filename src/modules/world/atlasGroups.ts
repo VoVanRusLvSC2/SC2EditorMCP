@@ -1,7 +1,7 @@
 import { paintCourt } from "./paintCourt.js";
 import { sceneLimits } from "./prepareDecor.js";
 import { isDeepStrictEqual } from "node:util";
-import { readDecorEvidence, scenicActor } from "../placement/decorEvidence.js";
+import { readDecorEvidence, scenicActor } from "../../core/authoring/decorEvidence.js";
 import { resolveWorldSpec, planWorld, type WorldLayout, type WorldSpec } from "./plan.js";
 import { tryAccents, type RetryAccent } from "./accentTrials.js";
 import { placeLinkedDecor } from "./linkedDecor.js";

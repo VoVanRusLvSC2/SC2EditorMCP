@@ -3,7 +3,7 @@ import { key, graph, trigger } from "./guiGraph.js";
 export type { TriggerGraph } from "./guiGraph.js";
 import { organizeTriggerXml, organizationSchema, type OrganizationArgs } from "./organization.js";
 import { PlanStore } from "../../core/planStore.js";
-import { dataDomainFromType } from "../data/domains.js";
+import { dataDomainFromType } from "../../core/formats/catalogDomains.js";
 import { skirmishRecipe, type SkirmishOptions } from "./recipes/skirmish.js";
 import { timingEvidence } from "../../integrations/encounter.js";
 import { bossRecipe, bossSchema, bossTick } from "./recipes/boss.js";

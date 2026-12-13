@@ -2,7 +2,7 @@ import type { Workspace } from "../../core/workspace.js";
 import type { CatalogRecords } from "./catalogTypes.js";
 import type { DataObject, DataObjectSelector, DataOperation } from "./types.js";
 import { DataDocument } from "./document.js";
-import { dataDomainFromType } from "./domains.js";
+import { dataDomainFromType } from "../../core/formats/catalogDomains.js";
 import { galaxyReferences, guiReferences, objectReferences } from "./crossReferences.js";
 import type { DataReferenceGraph } from "./referenceGraph.js";
 

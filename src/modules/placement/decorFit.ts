@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import { terrainAreaSchema, terrainPointSchema } from "../../core/landscapeSchemas.js";
 import type { TerrainWorkspace } from "../terrain/workspace.js";
-import { checkGroupClearance, measuredFootprintsIntersect } from "./groupClearance.js";
+import { checkGroupClearance, measuredFootprintsIntersect } from "../../core/groupClearance.js";
 import { measuredObjects } from "./measuredGroups.js";
 import { exclusion } from "./locationSchemas.js";
 import type { DecorPalette } from "./decorPalette.js";

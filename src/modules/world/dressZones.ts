@@ -1,7 +1,7 @@
 import { propFrame } from "./gameSilhouette.js";
 import { areaDistance, valueNoise } from "../../core/geometry.js";
 import { riverDepth, roomDistance } from "./structures.js";
-import { scenicActor } from "../placement/decorEvidence.js";
+import { scenicActor } from "../../core/authoring/decorEvidence.js";
 import { acceptsAutomaticDecor, fitsAgriaHabitat } from "./decorCoverage.js";
 import {
   facilityPassageDistance,

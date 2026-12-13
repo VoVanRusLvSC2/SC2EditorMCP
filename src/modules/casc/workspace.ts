@@ -16,13 +16,8 @@ export function parseCascBuildInfo(source: string): CascBuild {
   if (!/^[a-f0-9]{32}$/i.test(row["Build Key"] ?? "")) throw new Error("CASC_BUILD_KEY_INVALID");
   return { version: row.Version ?? "unknown", buildKey: row["Build Key"].toLowerCase(), cdnKey: row["CDN Key"] ?? "", buildInfoSha256: sha(source) };
 }
-export function safeCascPath(value: string, allowEmpty = false): string {
-  if (allowEmpty && !value) return "";
-  const normalized = value.replaceAll("\\", "/").toLowerCase();
-  if (!normalized || normalized.length > 1024 || path.posix.isAbsolute(normalized) || [...normalized].some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127) || /[:*?"<>|]/.test(normalized)) throw new Error("CASC_PATH_UNSAFE");
-  if (normalized.split("/").some(part => !part || part === "." || part === ".." || /[. ]$/.test(part) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) throw new Error("CASC_PATH_UNSAFE");
-  return normalized;
-}
+import { safeCascPath } from "../../core/formats/cascPath.js";
+export {safeCascPath};
 interface CacheMetadata extends CascBuild { schemaVersion: 1; path: string; sha256: string; contentKey: string; encodingKey: string; size: number }
 interface MountRecord { registrationOrder?:number;kinds?:CascKind[];locales?:string[];package: string; root: string; build: CascBuild; files: Array<{ logicalPath: string; file: string; sha256: string }> }
 export type CascKind = "catalogs" | "triggers" | "strings" | "schemas" | "layouts";

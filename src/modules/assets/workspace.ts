@@ -3,7 +3,7 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { Workspace } from "../../core/workspace.js";
 import { VerifiedArtifactCache } from "../../core/verifiedArtifacts.js";
-import { CascWorkspace, safeCascPath } from "../casc/workspace.js";
+import { safeCascPath } from "../../core/formats/cascPath.js";import { CascWorkspace } from "../casc/workspace.js";
 import { ModelMeasurements } from "./measurement.js";
 import { readAnimationInventory, type AnimationAssetSource } from "./animationInventory.js";
 import { inspectDds, decodeDds, pngThumbnail } from "./dds.js";

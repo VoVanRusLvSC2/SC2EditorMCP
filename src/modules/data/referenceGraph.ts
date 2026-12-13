@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { Workspace, type WorkspaceReadMemo } from "../../core/workspace.js";
 import { referenceSchema } from "./document.js";
-import { dataDomainFromType } from "./domains.js";
+import { dataDomainFromType } from "../../core/formats/catalogDomains.js";
 import {
   galaxyReferences,
   guiReferences,

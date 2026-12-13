@@ -7,7 +7,7 @@ import { bytesHash } from "../../core/binaryTransactions.js";
 import { directoryManifest, packArchive } from "../../archive/archiveAdapter.js";
 import type { CascWorkspace } from "../casc/workspace.js";
 import { DocumentDependencies, type DependencyResolution } from "./dependencies.js";
-import { documentPlanSchema, type DocumentRequest, type DependencyRequest } from "./schemas.js";
+import { documentPlanSchema, type DocumentRequest, type DependencyRequest } from "../../core/formats/documentSchemas.js";
 import { generateFoundation, type FoundationManifest } from "./manifest.js";
 import { validateFoundation } from "./validation.js";
 import { parseState } from "../terrain/operations.js";

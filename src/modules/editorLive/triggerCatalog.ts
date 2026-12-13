@@ -3,7 +3,7 @@
 
 import * as z from "zod/v4";
 import { randomUUID } from "node:crypto";
-import { DATA_CATALOG_DOMAINS } from "../data/domains.js";
+import { DATA_CATALOG_DOMAINS } from "../../core/formats/catalogDomains.js";
 import {
   bindGuiCatalogContext,
   type GuiCatalogIdentity,

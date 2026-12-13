@@ -1,5 +1,5 @@
 import * as z from 'zod/v4';
-import {measuredMemberGeometry} from './compositionGeometry.js';
+import {measuredMemberGeometry} from '../../core/compositionGeometry.js';
 
 const point=z.object({x:z.number().finite(),y:z.number().finite()}).strict();
 export const horizontalBoundsSchema=z.object({minX:z.number().finite(),maxX:z.number().finite(),minY:z.number().finite(),maxY:z.number().finite()}).strict().refine(b=>b.minX<=b.maxX&&b.minY<=b.maxY);

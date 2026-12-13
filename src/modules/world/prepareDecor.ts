@@ -11,7 +11,7 @@ import type { TerrainState } from "../terrain/operations.js";
 import { riverDepth, roomDistance, type Structures } from "./structures.js";
 import { readDoodadDescriptions } from "../browse/doodadDescriptions.js";
 import type { CampaignLandscape } from "./missionLandscape.js";
-import { readDecorEvidence, scenicActor } from "../placement/decorEvidence.js";
+import { readDecorEvidence, scenicActor } from "../../core/authoring/decorEvidence.js";
 import { type DecorCoverage } from "./decorCoverage.js";
 import { facilityPassageDistance, facilitySpaceDistance, perimeterBlocks } from "./facility.js";
 import { routeEdgeDistance, seedFor, type WorldSpec, type WorldLayout } from "./plan.js";

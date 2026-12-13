@@ -1,7 +1,7 @@
 import { buildTuple, contentIdentity, documentHeader, documentInfo, versionMarker, type DocumentBuild, type HeaderString } from "../../core/documentMetadata.js";
 import { createMapInfo } from "./codecs/mapInfoFactory.js";
 import { createFlatTerrain, type TerrainSet } from "./codecs/flatTerrainFactory.js";
-import type { DocumentRequest } from "./schemas.js";
+import type { DocumentRequest } from "../../core/formats/documentSchemas.js";
 import { minimapTga } from '../map/minimap.js';
 export const emptyMapBootstrap = '// Empty document bootstrap; gameplay is authored separately.\r\nvoid InitMap () { }\r\n';
 export interface FoundationManifest {

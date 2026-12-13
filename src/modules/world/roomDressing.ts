@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { projectPath } from "../../app/paths.js";
-import { measuredMemberGeometry } from "../placement/compositionGeometry.js";
-import { readDecorEvidence, scenicActor } from "../placement/decorEvidence.js";
+import { measuredMemberGeometry } from "../../core/compositionGeometry.js";
+import { readDecorEvidence, scenicActor } from "../../core/authoring/decorEvidence.js";
 import type { DecorModel, DecorPalette } from "../placement/decorPalette.js";
-import { checkGroupClearance } from "../placement/groupClearance.js";
+import { checkGroupClearance } from "../../core/groupClearance.js";
 import type {
   ExclusionZone,
   LocationRoute,

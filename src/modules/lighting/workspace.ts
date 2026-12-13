@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import type {Workspace} from '../../core/workspace.js';
-import {CascWorkspace,safeCascPath} from '../casc/workspace.js';
+import { safeCascPath } from "../../core/formats/cascPath.js";import { CascWorkspace } from "../casc/workspace.js";
 import {resolveGlobalLighting} from './catalog.js';
 import {decodeAmbientCube} from './cube.js';
 import { PreparedValueCache } from "../../core/preparedValues.js";

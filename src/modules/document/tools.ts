@@ -2,7 +2,7 @@ import {readJsonPlanFile} from '../../core/jsonPlanFile.js';
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { DocumentWorkspace } from "./workspace.js";
-import { dependencySchema, documentPlanSchema } from "./schemas.js";
+import { dependencySchema, documentPlanSchema } from "../../core/formats/documentSchemas.js";
 import { registerExistingDocumentTools } from "./existingDocument.js";
 const result = (value: unknown) => { const text = JSON.stringify(value, null, 2); if (text.length > 64000)
     throw new Error('DOCUMENT_RESPONSE_LIMIT'); return { content: [{ type: 'text' as const, text }] }; };

@@ -2,7 +2,7 @@ import type { PlacedObjectRecord } from "../../core/formats/placementDocument.js
 import type { Point2 } from "../terrain/types.js";
 import type { WorldLayout, WorldSpec } from "./plan.js";
 import type { TextureNote } from "../mission/materialStyles.js";
-import { StyleCatalog } from "../placement/styleCatalog.js";
+import { StyleCatalog } from "../../core/authoring/styleCatalog.js";
 import type { TerrainState } from "../terrain/operations.js";
 import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
 import { dominantMaterial } from "./linkedDecor.js";

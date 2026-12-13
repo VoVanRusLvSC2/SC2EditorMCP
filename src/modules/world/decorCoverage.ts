@@ -1,5 +1,5 @@
 import { campaignKey, type CampaignCatalog } from "./campaignCatalog.js";
-import { readDecorEvidence, scenicActor, type DecorEvidence } from "../placement/decorEvidence.js";
+import { readDecorEvidence, scenicActor, type DecorEvidence } from "../../core/authoring/decorEvidence.js";
 import { readWorldStyles } from "./missionLandscape.js";
 import type { WorldLayout } from "./plan.js";
 

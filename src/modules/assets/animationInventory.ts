@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import type {Workspace} from '../../core/workspace.js';
-import {safeCascPath,type CascWorkspace} from '../casc/workspace.js';
+import { safeCascPath } from "../../core/formats/cascPath.js";import { type CascWorkspace } from "../casc/workspace.js";
 import {readM3Metadata} from '../cutscene/assets.js';
 
 export interface AnimationAssetSource {root:string;package?:string}

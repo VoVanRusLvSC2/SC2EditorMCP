@@ -3,7 +3,7 @@ import { DataXsdRegistry } from "./xsdRegistry.js";
 import { createHash } from "node:crypto";
 import { scanXml } from "../../core/xmlScanner.js";
 import type { XmlNode } from "../../core/types.js";
-import { dataDomainFromType, isDataObjectType } from "./domains.js";
+import { dataDomainFromType, isDataObjectType } from "../../core/formats/catalogDomains.js";
 import { formatDataFieldPath, parseDataFieldPath } from "./fieldPath.js";
 import type { DataField, DataFieldPathSegment, DataNativeFieldSpec, DataObject, DataObjectSelector, DataScalar } from "./types.js";
 

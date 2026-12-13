@@ -2,7 +2,7 @@ import { z } from "zod/v4";
 import { materialRoles, materialCatalog, chooseMaterial } from "../terrain/materialSemantics.js";
 import type { TerrainSet } from "../document/codecs/flatTerrainFactory.js";
 import type { WorldSpec } from "./plan.js";
-import { readDecorEvidence } from "../placement/decorEvidence.js";
+import { readDecorEvidence } from "../../core/authoring/decorEvidence.js";
 
 const phrase = z.string().trim().min(1).max(170);
 const role = z.enum(materialRoles);

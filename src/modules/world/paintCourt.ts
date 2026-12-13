@@ -1,7 +1,7 @@
 import { courtMarkings, CourtMarkingConflict } from "./courtMarkings.js";
 import { riverDepth } from "./structures.js";
 import { dominantMaterial } from "./linkedDecor.js";
-import { scenicActor } from "../placement/decorEvidence.js";
+import { scenicActor } from "../../core/authoring/decorEvidence.js";
 import type { prepareDecor } from "./prepareDecor.js";
 import type { placeMarkings } from "./placeMarkings.js";
 type Input = Pick<

@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { StyleCatalog } from "../placement/styleCatalog.js";
+import { StyleCatalog } from "../../core/authoring/styleCatalog.js";
 import { campaignStyleId } from "./campaignStyles.js";
 
 export const missionDecorDensityInput = z

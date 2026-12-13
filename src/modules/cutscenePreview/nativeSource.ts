@@ -1,5 +1,5 @@
 import path from 'node:path';import {createHash} from 'node:crypto';
-import type {Workspace} from '../../core/workspace.js';import type {CascWorkspace} from '../casc/workspace.js';import {safeCascPath} from '../casc/workspace.js';import {CutsceneDocument} from '../cutscene/document.js';import type {NativeNodeSpec} from '../cutscene/types.js';import type {PreviewIssue} from './types.js';
+import type {Workspace} from '../../core/workspace.js';import type {CascWorkspace} from '../casc/workspace.js';import { safeCascPath } from "../../core/formats/cascPath.js";import {CutsceneDocument} from '../cutscene/document.js';import type {NativeNodeSpec} from '../cutscene/types.js';import type {PreviewIssue} from './types.js';
 export function sceneSourcePackages(file:string){
  if(!file.startsWith('casc:'))return undefined;
  const source=safeCascPath(file.slice(5)),pack=source.match(/^((?:mods|campaigns)\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.sc2(?:mod|campaign))\//)?.[1],base=['mods/core.sc2mod','mods/liberty.sc2mod'];

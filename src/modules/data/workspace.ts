@@ -21,7 +21,7 @@ import {
 import type { CatalogRecord } from "./catalogTypes.js";
 import { DataContextQuery } from "./contextQuery.js";
 import { DataDocument, referenceSchema } from "./document.js";
-import { dataDomainFromType } from "./domains.js";
+import { dataDomainFromType } from "../../core/formats/catalogDomains.js";
 import { flattenDataFields, resolveEffectiveData } from "./effectiveData.js";
 import { nativeClassObservations } from "./nativeClasses.js";
 import { compactDataContext } from "./peek.js";

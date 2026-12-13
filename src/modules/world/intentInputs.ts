@@ -1,5 +1,5 @@
 import * as z from "zod/v4";
-import { dependencySchema } from "../document/schemas.js";
+import { dependencySchema } from "../../core/formats/documentSchemas.js";
 import { facilityRole } from "./facility.js";
 import { worldId, worldSize, worldSpec } from "./planInputs.js";
 import { roomPassport } from "./workstations.js";

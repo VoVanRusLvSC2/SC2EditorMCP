@@ -6,7 +6,7 @@ import type {TerrainWorkspace} from '../terrain/workspace.js';
 import type {PlacementWorkspace} from './workspace.js';
 import {PlacementDocument,componentListWithObjects} from './document.js';
 import {scatterDoodadsSchema} from './decorationSchemas.js';
-import {StyleCatalog,structuralDamageHint} from './styleCatalog.js';
+import {StyleCatalog,structuralDamageHint} from '../../core/authoring/styleCatalog.js';
 import type {PlacementPlan} from './types.js';
 import {measuredMemberSchema,measuredObjects} from './measuredGroups.js';
 import {prefabRecipeSchema} from './decorPrefabs.js';

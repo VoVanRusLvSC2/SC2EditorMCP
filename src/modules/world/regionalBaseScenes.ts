@@ -1,5 +1,5 @@
 import type { DecorModel, DecorPalette } from "../placement/decorPalette.js";
-import { measuredFootprintsIntersect } from "../placement/groupClearance.js";
+import { measuredFootprintsIntersect } from "../../core/groupClearance.js";
 import { areaDistance, segmentDistance } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2 } from "../terrain/types.js";

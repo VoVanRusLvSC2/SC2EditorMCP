@@ -3,7 +3,7 @@ import { z } from "zod/v4";
 import { Workspace } from "../../core/workspace.js";
 import type { XmlNode } from "../../core/types.js";
 import { DataDocument } from "../data/document.js";
-import { dataDomainFromType } from "../data/domains.js";
+import { dataDomainFromType } from "../../core/formats/catalogDomains.js";
 import { catalogActivation } from "../data/activation.js";
 import { DataReferenceGraph } from "../data/referenceGraph.js";
 

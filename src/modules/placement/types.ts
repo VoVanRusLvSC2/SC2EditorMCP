@@ -33,25 +33,8 @@ export type PlacementArea =
       maxY: number;
       z: number;
     };
-export type ExclusionZone =
-  | { type: "circle"; center: { x: number; y: number }; radius: number }
-  | {
-      type: "rectangle";
-      minX: number;
-      minY: number;
-      maxX: number;
-      maxY: number;
-    };
-
-export interface LocationRoute {
-  points: Array<{ x: number; y: number }>;
-  width: number;
-  texture?: string;
-  flatten?: boolean;
-  height?: number;
-  edgeBlend?: number;
-}
-
+import type { ExclusionZone } from "../../core/clearanceTypes.js";
+export type { ExclusionZone, LocationRoute } from "../../core/clearanceTypes.js";
 export interface PlacementValidationReport {
   valid: boolean;
   errors: number;

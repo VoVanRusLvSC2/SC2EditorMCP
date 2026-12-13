@@ -2,7 +2,7 @@ import { catalogRevision } from "./catalogRevision.js";
 import type { CatalogRecords } from "./catalogTypes.js";
 import { dependencyFile, modkitVersion } from "../../integrations/encounter.js";
 import type { DataWorkspace } from "./workspace.js";
-import { dataDomainFromType } from "./domains.js";
+import { dataDomainFromType } from "../../core/formats/catalogDomains.js";
 
 export interface CatalogInput {
   documents: { file: string; layer: string; xml: string }[];

@@ -1,7 +1,7 @@
 import * as z from 'zod/v4';
 import {createHash} from 'node:crypto';
 import {DecorPalette,type DecorModel} from './decorPalette.js';
-import {structuralDamageHint} from './styleCatalog.js';
+import {structuralDamageHint} from '../../core/authoring/styleCatalog.js';
 import {measureGeometry,transformPoint,type Geometry,type MeasuredModel} from '../assets/measurement.js';
 
 export const prefabRecipeSchema=z.enum(['base_entrance','service_yard','landing_pad','forest_edge','woodland_cluster','supply_cluster','checkpoint','forest_clearing']);

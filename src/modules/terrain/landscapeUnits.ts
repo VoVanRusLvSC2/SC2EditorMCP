@@ -1,5 +1,5 @@
 import type * as z from "zod/v4";
-import { checkGroupClearance } from "../placement/groupClearance.js";
+import { checkGroupClearance } from "../../core/groupClearance.js";
 import type { MeasuredSurface } from "../placement/measuredGroups.js";
 import type { ExclusionZone, LocationRoute } from "../placement/types.js";
 import type { TerrainArea } from "./types.js";

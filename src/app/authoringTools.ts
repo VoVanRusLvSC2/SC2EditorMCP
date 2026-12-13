@@ -8,7 +8,7 @@ import {
   projectOrganizationSchema,
   checkProjectOrganization,
 } from "./projectOrganization.js";
-import { StyleCatalog, catalogQuerySchema } from "../modules/placement/styleCatalog.js";
+import { StyleCatalog, catalogQuerySchema } from "../core/authoring/styleCatalog.js";
 import {
   CompositionWorkspace,
   compositionSchema,

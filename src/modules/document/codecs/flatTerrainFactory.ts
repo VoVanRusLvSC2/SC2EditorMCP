@@ -1,6 +1,6 @@
 import { parseState } from "../../terrain/operations.js";
 import { inspectNativeIntegrity } from "../../terrain/nativeIntegrity.js";
-import { escapeXml } from "../schemas.js";
+import { escapeXml } from "../../../core/formats/documentSchemas.js";
 export interface TerrainSet {
     id: string;
     textures: string[];

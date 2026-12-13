@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 import { prefabSchema, type DecorPrefabs } from "./decorPrefabs.js";
-import { measuredMemberGeometry } from "./compositionGeometry.js";
+import { measuredMemberGeometry } from "../../core/compositionGeometry.js";
 import { landscapeZoneSchema } from "./zoneSchema.js";
 
 /** One designed site, using the existing measured prefab and owned landscape systems. */
