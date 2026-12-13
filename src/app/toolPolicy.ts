@@ -26,7 +26,7 @@ const missionTools = [
   "mission.verify",
   "mission.views",
 ];
-const projectHistoryTools = ["project.history", "project.undo", "project.redo"];
+const projectHistoryTools = ["project.status", "project.history", "project.undo", "project.redo"];
 
 const builderTools = new Set([
   ...missionTools,

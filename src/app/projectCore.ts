@@ -52,9 +52,36 @@ export function registerProjectCore(
   server: McpServer,
   project: Pick<Project, "workspace" | "selection">,
   load: () => Project | Promise<Project>,
+  roots: () => string[] | undefined = () => undefined,
 ) {
   const { selection } = project;
   const enabled = (name: (typeof publicModules)[number]) => selection.modules.has(name);
+  server.registerTool(
+    "project.status",
+    {
+      description:
+        "Inspect workspace, draft undo/redo, enabled modules and next steps. Pass saved for disk history, editor for explicit current-document readback, or task for a workflow. Never launches or saves.",
+      annotations: { readOnlyHint: true },
+      inputSchema: z
+        .object({
+          task: z.string().min(1).max(64).optional(),
+          saved: z.boolean().optional(),
+          editor: z
+            .object({ archive: z.string().min(1).max(4096), windowId: z.string().regex(/^\d+$/) })
+            .strict()
+            .optional(),
+        })
+        .strict(),
+    },
+    async (args) => {
+      const { sessionStatus } = await import("./sessionStatus.js");
+      return result(
+        await sessionStatus(project, args, roots, async (target) =>
+          (await load()).live.document.status(target),
+        ),
+      );
+    },
+  );
   server.registerTool(
     "modkit.save",
     {
@@ -110,6 +137,7 @@ export function registerProjectCore(
             type: "text" as const,
             text: JSON.stringify(
               {
+                statusTool: "project.status",
                 protocol: "public-mk3-compat-1",
                 selection: {
                   profile: selection.profile,

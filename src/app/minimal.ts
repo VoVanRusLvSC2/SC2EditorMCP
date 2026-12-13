@@ -38,7 +38,9 @@ export async function minimalSession(root: string, selection: ModuleSelection) {
       );
       data?.register(server);
       registerHistory(server, { workspace });
-      registerProjectCore(server, { workspace, selection }, load);
+      registerProjectCore(server, { workspace, selection }, load, () =>
+        catalog ? [...catalog.data.extraRoots] : undefined,
+      );
       return server;
     },
     async close() {

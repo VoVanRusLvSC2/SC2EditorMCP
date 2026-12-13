@@ -1,4 +1,6 @@
 export const authoringGuide = {
+  start:
+    "Read project.status for draft, saved and current-document boundaries. Supply a listed task to see its steps. Use modkit.batch for compatible steps and review before any write.",
   liveQuickStart: {
     section: "live",
     scope:

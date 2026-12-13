@@ -14,6 +14,7 @@ import { acknowledgeSavedUiBuffers } from "./savedUiBuffer.js";
 import { acknowledgeSavedDataBuffers } from "./savedDataBuffer.js";
 import { dataGroupJournal, liveDataAnchorId, rememberNativeDataAnchor, transitionGroup } from "./dataGroupJournal.js";
 import { savedMidnightRgb } from "./savedLighting.js";
+import { savedInventory, compareInventory } from "./savedInventory.js";
 import { savedTriggerLibraryIds, verifySavedTriggerArtifacts } from "./savedTriggerArtifacts.js";
 import { readDocumentState } from "./documentState.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
@@ -652,12 +653,18 @@ export class LiveDocument {
       const priorTriggerIds = watchTriggerArtifacts
         ? await savedTriggerLibraryIds(target.archive).catch(() => undefined)
         : undefined;
+      const inventory = await savedInventory(target.archive);
       const revision = await beginSavedRevision(this.root, target.archive, before.sha256, latest);
       if ((await this.archive(target.archive)).sha256 !== before.sha256)
         throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED");
       const ready = await this.window(target, latest);
       if (!ready.enabled)
         throw Error("LIVE_DOCUMENT_WINDOW_CHANGED");
+      const confirmed = await this.observeSaveState(target,ready);
+      if (confirmed.documentDirty !== state.documentDirty || confirmed.pendingXmlBuffers !== state.pendingXmlBuffers)
+        throw Error("LIVE_DOCUMENT_STATE_CHANGED_BEFORE_SAVE");
+      if ((await this.archive(target.archive)).sha256 !== before.sha256)
+        throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED");
       // From this point a lost reply must never replay File > Save automatically.
       let requested: unknown;
       try {
@@ -750,7 +757,8 @@ export class LiveDocument {
               const triggerArtifacts = priorTriggerIds
                 ? await verifySavedTriggerArtifacts(target.archive, priorTriggerIds).catch(() => unavailable)
                 : watchTriggerArtifacts ? unavailable : undefined;
-              if ((watchTriggerArtifacts || bufferReceipt.refreshedModuleCaptions?.length) &&
+              const componentInventory = compareInventory(inventory, inventory ? await savedInventory(target.archive) : undefined);
+              if ((inventory || watchTriggerArtifacts || bufferReceipt.refreshedModuleCaptions?.length) &&
                   (await this.archive(target.archive)).sha256 !== after.sha256)
                 throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED_AFTER_NATIVE_SAVE");
               const retained = await finishSavedRevision(revision, after.sha256)
@@ -758,6 +766,7 @@ export class LiveDocument {
                 .catch((error: unknown) => ({ pendingRevisionId: revision.id, revisionError: String(error) }));
               return {
                 ...receipt,
+                componentInventory,
                 status: "saved" as const,
                 saved: true,
                 documentDirty: false,

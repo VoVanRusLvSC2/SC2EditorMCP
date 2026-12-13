@@ -282,7 +282,13 @@ export function createProjectServer(project: Project) {
     script: enabled("script"),
     terrain: enabled("terrain") && enabled("placement") && enabled("browse"),
   });
-  registerProjectCore(server, project, () => project);
+  registerProjectCore(
+    server,
+    project,
+    () => project,
+    () =>
+      project.initializedModules().includes("data") ? [...project.data.extraRoots] : undefined,
+  );
   if (enabled("ui")) {
     server.registerTool(
       "ui.project_status",

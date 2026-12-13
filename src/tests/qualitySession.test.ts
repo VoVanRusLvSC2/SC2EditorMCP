@@ -1,0 +1,67 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createProject } from "../app/project.js";
+import { createProjectServer } from "../app/server.js";
+import { projectToolRegistry } from "../app/toolServer.js";
+import { resolveModuleSelection } from "../app/moduleSelection.js";
+import { runMcpBatch } from "../app/mcpBatch.js";
+import { routes } from "../app/sessionStatus.js";
+import { compareInventory, inventory } from "../modules/editorLive/savedInventory.js";
+
+test("session routes exist and status remains read-only in a compact batch", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "quality-session-"));
+  const project = await createProject(root, {
+    selection: resolveModuleSelection({ SC2_MCP_PROFILE: "all" }),
+  });
+  const server = createProjectServer(project);
+  t.after(async () => {
+    await server.close();
+    await project.close();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const tools = projectToolRegistry(server).batchTools;
+  for (const name of Object.values(routes).flat()) assert.ok(tools.has(name), name);
+  const before = project.initializedModules();
+  const response = await runMcpBatch(
+    [{ id: "status", tool: "project.status", args: { task: "unit", saved: true } }],
+    tools,
+    {},
+  );
+  assert.equal(response.ok, true);
+  const status = JSON.parse(JSON.stringify(response.steps[0].result));
+  assert.equal(status.mutation, false);
+  assert.equal(status.root, root);
+  assert.equal(status.saved.count, 0);
+  assert.equal(status.editor.observed, false);
+  assert.deepEqual(status.guide.steps, routes.unit);
+  assert.deepEqual(project.initializedModules(), before);
+});
+test("save verification catches dropped locale files and reports unknown coverage", () => {
+  const entry = {
+    name: "ruRU.SC2Data\\LocalizedData\\GameStrings.txt",
+    localPath: "",
+    locale: 0,
+    flags: 0,
+    size: 8,
+    fileTime: "",
+    internal: false,
+  };
+  const before = inventory([entry]);
+  assert.throws(
+    () => compareInventory(before, inventory([{ ...entry, locale: 1 }])),
+    /COMPONENTS_MISSING/,
+  );
+  assert.throws(
+    () => compareInventory(before, inventory([{ ...entry, size: 0 }])),
+    /COMPONENTS_MISSING/,
+  );
+  assert.throws(() => compareInventory(before, undefined), /UNREADABLE/);
+  assert.equal(compareInventory(undefined, undefined).status, "unavailable");
+  assert.equal(
+    compareInventory(before, inventory([{ ...entry, name: entry.name.toUpperCase() }])).status,
+    "present",
+  );
+});

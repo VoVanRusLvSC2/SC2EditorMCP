@@ -2,6 +2,31 @@
 import { compactResult } from "./toolResults.js";
 
 const fields: Record<string, string[]> = {
+  "live.document.save": [
+    "componentInventory",
+    "triggerArtifacts",
+    "pendingRevisionId",
+    "recovery",
+    "retryMutation",
+    "verification",
+    "saved",
+    "sha256",
+  ],
+  "project.status": [
+    "root",
+    "profile",
+    "modules",
+    "unknown",
+    "dependencies",
+    "drafts",
+    "saved",
+    "editor",
+    "issues",
+    "next",
+    "guide",
+    "scope",
+    "mutation",
+  ],
   "world.verify": ["stage", "verifiedArchiveHash"],
   "world.critic": ["repairPlan", "status", "report"],
   "world.critic_refine": [

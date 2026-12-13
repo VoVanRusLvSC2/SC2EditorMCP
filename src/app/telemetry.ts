@@ -91,7 +91,13 @@ export class ToolTelemetry {
         "null";
     const memory = process.env.SC2_MCP_MEMORY_METRICS === "1" ? process.memoryUsage() : undefined;
     const metric: ToolMetric = {
-      ...(memory && { processMemory: { rssBytes: memory.rss, heapUsedBytes: memory.heapUsed, externalBytes: memory.external } }),
+      ...(memory && {
+        processMemory: {
+          rssBytes: memory.rss,
+          heapUsedBytes: memory.heapUsed,
+          externalBytes: memory.external,
+        },
+      }),
       at: new Date().toISOString(),
       tool,
       durationMs: Number(durationMs.toFixed(3)),
