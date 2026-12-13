@@ -13,7 +13,12 @@ import { routeEdgeDistance, seedFor } from "./plan.js";
 import { isCargoProp } from "./cargo.js";
 import { companionPoint } from "./composition.js";
 import { dominantMaterial } from "./linkedDecor.js";
-import { modelVariationIndices, monumentalFace, facingNearestRoute, fitsUnderstory } from "./decorGeometry.js";
+import {
+  modelVariationIndices,
+  monumentalFace,
+  facingNearestRoute,
+  fitsUnderstory,
+} from "./decorGeometry.js";
 import type { prepareDecor } from "./prepareDecor.js";
 
 export async function dressZones({
@@ -50,13 +55,13 @@ export async function dressZones({
   edgeActors,
   backfill,
 }: Awaited<ReturnType<typeof prepareDecor>>) {
+  const planting: Array<() => Promise<void>> = [];
   for (const [index, zone] of plan.zones.entries()) {
     const styled = campaign?.zones[index];
     const reference = coverage?.zones[index];
     const natural = zone.biome === "natural";
     const forest = (styled?.profile ?? reference?.profile) === "forest" && natural;
     const understory = zone.composition?.pockets.filter((p) => p.understory) ?? [];
-    const planted = new Set<(typeof understory)[number]>();
     const action = spec.architecture?.sites[zone.id]?.actionArea;
     if (!zone.distinctActors && !styled && !reference && !understory.length) continue;
     const mirror =
@@ -68,7 +73,9 @@ export async function dressZones({
           )
         : -1;
     if (mirror >= 0 && mirror < index) continue;
-    const pockets = zone.composition?.pockets?.filter((pocket) => !pocket.count);
+    const pockets = zone.composition?.pockets?.filter(
+      (pocket) => !pocket.count && !pocket.understory,
+    );
     const assignedActors = pockets?.flatMap((pocket) => pocket.actors ?? []) ?? [];
     let candidates = [...new Set([...zone.actors, ...assignedActors])];
     if (styled && !candidates.length) {
@@ -300,14 +307,22 @@ export async function dressZones({
         : [];
     let monument: { x: number; y: number } | undefined;
     const landscapeAnchors: { point: { x: number; y: number }; radius: number }[] = [];
-    const place = async (id: string, role?: string, supplement?: number, fitScale?: number) => {
-      const authored = pockets?.filter((pocket) => pocket.actors?.includes(id));
+    const place = async (
+      id: string,
+      role?: string,
+      supplement?: number,
+      fitScale?: number,
+      cluster?: (typeof understory)[number],
+    ) => {
+      const authored = cluster
+        ? [cluster]
+        : pockets?.filter((pocket) => pocket.actors?.includes(id));
       const localPockets = authored?.length
         ? authored
         : pockets?.filter((pocket) => !pocket.actors);
       if (spec.districtDrainage && id === "TarsonisArrow") return false;
       if (
-        actors.has(id) ||
+        (!cluster && actors.has(id)) ||
         (linkedTypes.has(id) && !authored?.length && !zone.actors.includes(id)) ||
         (pockets && !localPockets?.length) ||
         (!natural && isCargoProp(id) && !authored?.length)
@@ -321,7 +336,11 @@ export async function dressZones({
           ? placedInZone.filter((p) => evidence!.rules[placementRole].groupWith.includes(p.role))
           : [];
       const candidateIndex =
-        styled || reference ? seedFor(zone.decorSeed, id) & 0xffff : candidates.indexOf(id);
+        styled || reference
+          ? seedFor(zone.decorSeed, id) & 0xffff
+          : cluster
+            ? cluster.actors!.indexOf(id)
+            : candidates.indexOf(id);
       let model = await measuredActor(id, 0);
       if (!model) {
         failures.push(id);
@@ -706,7 +725,6 @@ export async function dressZones({
           landscapeAnchors.push({ point, radius });
         }
         if (placementRole) placedInZone.push({ x, y, radius, role: placementRole });
-        if (pocket?.understory) planted.add(pocket);
         if (interior) interiorProps++;
         placed++;
         actors.add(model.actor.id);
@@ -802,15 +820,20 @@ export async function dressZones({
             [...rule.actors, ...compactActors].join(", "),
         );
     }
-    // A requested cluster must get support before optional filler uses up the budget.
+    // Finish the shared palette and all zone quotas before adding local detail.
+    // The same actor may already exist in a different cluster.
     for (const pocket of understory) {
-      for (const id of pocket.actors!) {
-        if (!edgeActors.has(id) && !actors.has(id)) await place(id);
-      }
-    }
-    for (const pocket of understory) {
-      if (!planted.has(pocket))
-        throw Error("WORLD_UNDERSTORY_NO_SUPPORT: " + zone.id + "/" + JSON.stringify(pocket.center));
+      planting.push(async () => {
+        let supported = false;
+        for (const id of new Set(pocket.actors!)) {
+          if (!edgeActors.has(id) && (await place(id, undefined, undefined, undefined, pocket)))
+            supported = true;
+        }
+        if (!supported)
+          throw Error(
+            "WORLD_UNDERSTORY_NO_SUPPORT: " + zone.id + "/" + JSON.stringify(pocket.center),
+          );
+      });
     }
     const padActors = new Set(
       pockets?.flatMap((pocket) => (pocket.paint ? (pocket.actors ?? []) : [])) ?? [],
@@ -866,4 +889,5 @@ export async function dressZones({
       );
   }
   for (const fill of backfill) await fill();
+  return planting;
 }

@@ -112,7 +112,10 @@ use this cluster alongside the general clusters on a forest site.
 The measured footprint radius must be at most 1.5 cells and the height at most
 two units at the actual scale. The full footprint stays at least one cell
 outside the action disc. Road clearance, terrain support and reserved positions
-still apply. Each requested cluster needs at least one accepted placement.
+still apply. World places these clusters after ordinary dressing, quota
+backfill, frontage and accents. They do not fill the regular zone quota.
+The same small prop can appear in several clusters. Each requested cluster
+needs at least one accepted placement.
 If no model fits, planning reports `WORLD_UNDERSTORY_NO_SUPPORT`. Check the
 site and cluster coordinates, then adjust the palette or move the cluster.
 

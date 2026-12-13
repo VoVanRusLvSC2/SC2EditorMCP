@@ -65,7 +65,7 @@ test("low foliage around a natural action respects its full radius and the measu
   };
   const make = () => resolveWorldSpec(compileCampaignDesign(campaignDesign.parse(design), 49073));
   const spec = make();
-  assert.equal(versionFor(spec), 222);
+  assert.equal(versionFor(spec), 224);
   planWorld(spec);
   spec.zones.find((z) => z.id === "Refuge")!.biome = "engineered";
   assert.throws(() => planWorld(spec), /WORLD_UNDERSTORY_REQUIRES_NATURAL_ACTION/);

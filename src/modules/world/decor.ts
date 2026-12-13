@@ -84,7 +84,9 @@ export async function worldDecor(
   );
   const districts = await placeDistricts(inputs);
   const markings = await placeMarkings(inputs);
-  await dressZones(inputs);
+  const planting = await dressZones(inputs);
   const details = await dressDetails({ ...inputs, ...districts, ...markings });
+  // Occupy only space left by the original scene, including frontage and accents.
+  for (const plant of planting) await plant();
   return await finishDecor({ ...inputs, ...districts, ...markings, ...details });
 }

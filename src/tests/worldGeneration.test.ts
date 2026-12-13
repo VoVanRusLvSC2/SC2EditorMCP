@@ -614,6 +614,23 @@ test("decor pockets use the requested material and common heading", async () => 
     const weights = surface.masks!.weights(Math.floor(placement.position.x * 8), Math.floor(placement.position.y * 8));
     assert.equal(weights.indexOf(Math.max(...weights)), 0);
   }
+  // This fixture supplies the resolved action disc directly to the decoration pass.
+  const scene = { ...request, architecture: {
+    sites: { Entry: { actionArea: { x: 16, y: 25, radius: 4 } } },
+  } } as unknown as typeof request;
+  const clusters = layout.zones[0].composition!.pockets;
+  for (const y of [16, 34]) {
+    clusters.push({ center: { x: 16, y }, radius: 3, actors: ["TestProp"], understory: true });
+  }
+  const dressed = await worldDecor(scene, layout, structures, palette, surface);
+  assert.deepEqual(dressed.placements.slice(0, result.placements.length), result.placements);
+  const added = dressed.placements.slice(result.placements.length);
+  for (const { center } of clusters.slice(1)) {
+    assert.ok(added.some(({ position }) => Math.hypot(position.x - center.x, position.y - center.y) < 3));
+  }
+  clusters.push({ ...clusters[1], center: { x: 16, y: 25 } });
+  await assert.rejects(worldDecor(scene, layout, structures, palette, surface), /WORLD_UNDERSTORY_NO_SUPPORT/);
+  clusters.length = 1;
   layout.zones[0].composition!.pockets[0].material = "AbsentMaterial";
   await assert.rejects(worldDecor(request, layout, structures, palette, surface), /WORLD_DECOR_QUOTA/);
 });
