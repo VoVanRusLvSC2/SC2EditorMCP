@@ -1,3 +1,30 @@
+import {
+  lightAdditions,
+  repairSteps,
+  verifyComponents,
+  publishPlan,
+  readPlan,
+  conceptDecisions,
+  zoneDecisions,
+  assertInputs,
+  summary,
+  type Stage,
+  type Planning,
+  type Level,
+} from "./planningStages.js";
+import {
+  AtlasReader,
+  reviseLights,
+  reviseSurface,
+  type SurfaceBrush,
+  type Lights,
+  freezeScene,
+  openScene,
+  resolveScene,
+  restoreScene,
+} from "./frozenScene.js";
+import { cellViewerData, inspectCell, type Cell } from "./cellIndex.js";
+import { compiledArchitectureSurvey as frozenSurvey } from "./architectureSurface.js";
 import { verifyHoldMission } from "./holdMission.js";
 import { holdFloor } from "./holdBoundary.js";
 import { CourtMarkingConflict, dropCourtTrial } from "./courtMarkings.js";
@@ -112,14 +139,12 @@ import {
   plannedTerrain,
   summarizeCoverage,
 } from "./buildSupport.js";
-import { buildFoundation } from "./buildFoundation.js";
-import { assembleScene } from "./assembleScene.js";
-import { buildMission } from "./buildMission.js";
 import { renderBuildPreviews } from "./renderBuildPreviews.js";
 import { verifyBuild } from "./verifyBuild.js";
 import { describeBuild } from "./describeBuild.js";
 export class WorldWorkspace {
   private readonly coverageCache = new CoverageCache();
+  private readonly atlasReader = new AtlasReader();
   constructor(
     private workspace: Workspace,
     private providers: () => MissionBuildProviders,
@@ -155,8 +180,11 @@ export class WorldWorkspace {
   triggerScheme(request: z.output<typeof triggerSchemeInput>) {
     return renderTriggerScheme(this.workspace, request);
   }
-  studySources(entries: Parameters<typeof studySources>[1]) {
-    return studySources(this.workspace, entries);
+  studySources(
+    entries: Parameters<typeof studySources>[1],
+    catalog?: Parameters<typeof studySources>[2],
+  ) {
+    return studySources(this.workspace, entries, catalog);
   }
   async studyCampaign(reference: string, candidate?: string, targetSize?: [number, number]) {
     const [baseline, proposed] = await Promise.all([
@@ -476,7 +504,7 @@ export class WorldWorkspace {
           }),
           alternatives,
           rejected: search.rejected,
-          policy: "wol_main",
+          policy: options?.catalog ?? "wol_main",
         },
       }),
       phase: "planned",
@@ -608,7 +636,238 @@ export class WorldWorkspace {
       step: cells.step,
     };
   }
+  private async campaignDigest(spec: WorldSpec) {
+    const policy = spec.architecture?.referenceMode;
+    if (!policy) return;
+    return (await import("./sceneEvidence.js")).campaignRevision(policy);
+  }
+  async planCampaignStages(
+    source: CampaignDesign | string,
+    seed: number,
+    reference: string | undefined,
+    options: Planning,
+    signal?: AbortSignal,
+  ) {
+    const plan = await this.planCampaign(source, seed, false, reference);
+    const candidates = plan.composition?.concepts?.length
+      ? plan.composition.concepts
+      : [{ planId: plan.planId, index: plan.composition?.selected }];
+    // Every advertised alternative is itself a concept, including dressing variants.
+    const concept = async <T extends { planId: string }>(entry: T) => {
+      const first = await this.advance(
+        entry.planId,
+        { ...options, throughLevel: 1, views: false },
+        signal,
+      );
+      return { ...entry, planId: first.planId, artifact: first.artifact };
+    };
+    const choices = [];
+    for (const entry of candidates.slice(0, 3)) choices.push(await concept(entry));
+    const variants = [];
+    for (const entry of plan.composition?.decorationVariants ?? [])
+      variants.push(await concept(entry));
+    const rejected: { index: number | undefined; reason: string }[] = [];
+    for (const candidate of choices) {
+      try {
+        const resolved = await this.advance(candidate.planId, options, signal);
+        const composition = plan.composition && {
+          ...plan.composition,
+          selected: candidate.index,
+          concepts: choices,
+          decorationVariants: variants,
+          spatialRejections: rejected,
+        };
+        if (candidate === choices[0]) return { ...plan, ...resolved, composition };
+        // The primary candidate's measurements never describe a fallback.
+        return {
+          ...resolved,
+          composition,
+          name: plan.name,
+          seed,
+          phase: plan.phase,
+          stages: plan.stages,
+        };
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          !/^WORLD_(ATLAS_PASSAGE_BLOCKED|ARCHITECTURE_(COURT_FAILED|SITE_BLOCKED|ACTION_SPACE|JOURNEY_BLOCKED|ACTOR_CAP)):/.test(
+            error.message,
+          )
+        )
+          throw error;
+        rejected.push({ index: candidate.index, reason: error.message });
+      }
+    }
+    throw Error("WORLD_NO_ACCESSIBLE_CONCEPT: " + JSON.stringify(rejected));
+  }
+  async advance(
+    planId: string,
+    options: Planning = {},
+    signal?: AbortSignal,
+    retryAccent?: RetryAccent,
+  ) {
+    const saved = await readPlan(this.root(), planId);
+    const { spec, layout, resources } = saved;
+    const target = options.throughLevel ?? 3,
+      scope = options.scope ?? saved.stage?.scope ?? "full";
+    if (saved.stage && (scope !== saved.stage.scope || target < saved.stage.level))
+      throw Error("WORLD_INVALID_STAGE_TRANSITION");
+    const current = planWorld(resolveWorldSpec(spec));
+    const structures = structureLayout(spec, current);
+    const refreshed = await this.resources(spec, current, structures);
+    assertInputs(planId, { spec, layout: current, resources: refreshed }, saved.stage);
+    const references = await this.campaignDigest(spec);
+    if (saved.stage && saved.stage.references !== references)
+      throw Error("WORLD_REFERENCE_CHANGED");
+    const stages = [];
+    let stage = saved.stage;
+    if (stage) {
+      stages.push(summary(planId, stage));
+      let parent = stage.parent;
+      while (parent) {
+        const previous = await readPlan(this.root(), parent);
+        stages.unshift(summary(parent, previous.stage!));
+        parent = previous.stage!.parent;
+      }
+    }
+    let timings;
+    for (const level of [1, 2, 3] as const) {
+      if (level > target || level <= (stage?.level ?? 0)) continue;
+      signal?.throwIfAborted();
+      const parent = stage ? planId : undefined;
+      let snapshot;
+      if (level === 2) this.preflightArchitecture(spec, current, structures, refreshed);
+      if (level === 3) {
+        const inputs = await this.prepareBuild(planId, "terrain", signal, scope, retryAccent, true);
+        try {
+          snapshot = await freezeScene(inputs);
+          timings = inputs.elapsedMs;
+        } finally {
+          await fs.rm(inputs.attempt, { recursive: true, force: true });
+        }
+      }
+      const decisions =
+        level === 1 ? conceptDecisions(saved) : level === 2 ? zoneDecisions(saved) : undefined;
+      stage = { version: 1, level, scope, parent, references, decisions, frozen: snapshot?.frozen };
+      planId = await publishPlan(
+        this.root(),
+        JSON.stringify({ spec, resources, layout, stage }),
+        snapshot?.bytes,
+      );
+      stages.push(summary(planId, stage));
+    }
+    const sketch = options.views === false ? undefined : await this.stageView(planId, stage!);
+    return {
+      planId,
+      stage: summary(planId, stage!),
+      planningHistory: stages,
+      timings,
+      artifact: this.key(path.join(this.root(), planId, "plan.json")),
+      ...(sketch && {
+        levels: {
+          concept: sketch.conceptPreview,
+          ...(target >= 2 && {
+            districts: [sketch.layoutPreview, sketch.districtMaterials, sketch.districtForces],
+          }),
+          ...(target === 3 && {
+            technical: [
+              sketch.gridPreview,
+              sketch.materialsPreview,
+              sketch.sectorPreview,
+              sketch.reliefPreview,
+              sketch.atlas,
+              sketch.equipment,
+            ].filter(Boolean),
+          }),
+        },
+        survey: sketch.survey,
+      }),
+    };
+  }
+  private async stageView(planId: string, stage: Stage) {
+    if (!stage.frozen)
+      return this.renderSkeleton(
+        await this.prepareSkeleton(planId, "architecture"),
+        "architecture",
+        stage.level,
+      );
+    const { spec, layout } = await readPlan(this.root(), planId);
+    const structures = structureLayout(spec, layout);
+    const { state, objects, index } = await this.atlasReader.read(
+      path.join(this.root(), planId),
+      stage.frozen,
+    );
+    const survey = frozenSurvey(
+      spec,
+      layout,
+      structures,
+      state,
+      objects.list(),
+      planId,
+      stage.frozen.sha256,
+    );
+    // A plan has no archive revision. In particular it must never attest to trigger execution.
+    const source = { ...survey, source: { gridOrigin: "southwest", planId } };
+    return renderTacticalSurvey(
+      this.workspace,
+      Buffer.from(JSON.stringify(source)),
+      true,
+      "architecture",
+      undefined,
+      layout.architecture && layout.decorGroups.length
+        ? planEquipment(layout, structures)
+        : undefined,
+      cellViewerData(spec, layout, state, objects.list(), index),
+    );
+  }
+  async reviseAtlas(
+    planId: string,
+    patch: { lights: Lights } | { paint: Omit<SurfaceBrush, "directory">[] },
+    signal?: AbortSignal,
+  ) {
+    const { stage, spec, resources, layout } = await readPlan(this.root(), planId);
+    if (!stage?.frozen) throw Error("WORLD_ATLAS_REQUIRED");
+    const inputs = await this.prepareBuild(planId, "terrain", signal, stage.scope);
+    try {
+      const { bytes, frozen } =
+        "lights" in patch
+          ? await reviseLights(inputs, patch.lights)
+          : await reviseSurface(inputs, patch.paint);
+      const next = { ...stage, frozen };
+      const nextId = await publishPlan(
+        this.root(),
+        JSON.stringify({ spec, resources, layout, stage: next }),
+        bytes,
+      );
+      return { planId: nextId, stage: summary(nextId, next), timings: inputs.elapsedMs };
+    } finally {
+      await fs.rm(inputs.attempt, { recursive: true, force: true });
+    }
+  }
+  async cell(planId: string, at: Cell) {
+    const { stage, spec, layout } = await readPlan(this.root(), planId);
+    if (!stage?.frozen) throw Error("WORLD_ATLAS_REQUIRED");
+    const { state, objects, index } = await this.atlasReader.read(
+      path.join(this.root(), planId),
+      stage.frozen,
+    );
+    if (stage.frozen.lightingRevision && spec.architecture)
+      spec.architecture.localLights = [
+        ...(spec.architecture.localLights ?? []),
+        ...stage.frozen.lightingRevision.additions,
+      ];
+    return {
+      planId,
+      stage: summary(planId, stage),
+      cell: inspectCell(at, spec, layout, state, objects.list(), index),
+    };
+  }
   async skeleton(planId: string, style?: TacticalStyle, brief?: ArchitectureBrief) {
+    const { stage } = await readPlan(this.root(), planId);
+    if (stage) {
+      if (brief) throw Error("WORLD_ATLAS_BRIEF_ALREADY_RESOLVED");
+      return this.stageView(planId, stage);
+    }
     return this.drawSkeleton(planId, style, brief);
   }
   private async drawSkeleton(
@@ -622,6 +881,7 @@ export class WorldWorkspace {
   private async renderSkeleton(
     prepared: Awaited<ReturnType<WorldWorkspace["prepareSkeleton"]>>,
     style?: TacticalStyle,
+    throughLevel: Level = 3,
   ) {
     const rendered = await renderTacticalSurvey(
       this.workspace,
@@ -630,6 +890,8 @@ export class WorldWorkspace {
       style,
       undefined,
       prepared.equipment,
+      undefined,
+      throughLevel,
     );
     return {
       ...rendered,
@@ -643,6 +905,7 @@ export class WorldWorkspace {
     if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
     const saved = JSON.parse(payload) as {
       spec: unknown;
+      stage?: Stage;
       resources: Awaited<ReturnType<WorldWorkspace["resources"]>>;
     };
     const spec = resolveWorldSpec(saved.spec);
@@ -654,8 +917,7 @@ export class WorldWorkspace {
     const layout = planWorld(spec);
     const structures = structureLayout(spec, layout);
     const { sets, campaign, zonePalettes } = saved.resources;
-    if (digest(JSON.stringify({ spec, resources: saved.resources, layout })) !== planId)
-      throw Error("WORLD_PLAN_INPUTS_CHANGED");
+    assertInputs(planId, { spec, resources: saved.resources, layout }, saved.stage);
     return { spec, layout, sets, campaign, structures, zonePalettes };
   }
   private async prepareSkeleton(
@@ -1554,22 +1816,7 @@ export class WorldWorkspace {
       preparedPreflight ??
       this.preflightArchitecture(spec, layout, structures, resources, captureSurface);
     const payload = JSON.stringify({ spec, resources, layout });
-    const planId = digest(payload),
-      root = this.root();
-    await fs.mkdir(root, { recursive: true });
-    const draft = await fs.mkdtemp(path.join(root, "pending-"));
-    try {
-      await fs.writeFile(path.join(draft, "plan.json"), payload);
-      await fs.rename(draft, path.join(root, planId)).catch(async (error) => {
-        if (
-          !["EEXIST", "ENOTEMPTY", "EPERM"].includes(error.code) ||
-          (await fs.readFile(path.join(root, planId, "plan.json"), "utf8")) !== payload
-        )
-          throw error;
-      });
-    } finally {
-      await fs.rm(draft, { recursive: true, force: true });
-    }
+    const planId = await publishPlan(this.root(), payload);
     return {
       planId,
       mode: spec.mode,
@@ -1648,6 +1895,7 @@ export class WorldWorkspace {
     signal?: AbortSignal,
     scope: "full" | "landscape" | "layout" = "full",
     retryAccent?: RetryAccent,
+    staging = false,
   ) {
     const landscapeOnly = scope === "landscape";
     const draftLayout = scope === "layout";
@@ -1671,9 +1919,15 @@ export class WorldWorkspace {
     if (minimapMode === "native" && !nativeMinimap?.editor.configuration().available)
       throw Error("WORLD_NATIVE_MINIMAP_EDITOR_UNAVAILABLE");
     const parent = path.join(this.root(), planId);
-    const payload = await fs.readFile(path.join(parent, "plan.json"), "utf8");
-    if (digest(payload) !== planId) throw Error("WORLD_STALE_PLAN");
-    const saved = JSON.parse(payload);
+    const saved = await readPlan(this.root(), planId);
+    if (staging && saved.stage?.level !== 2) throw Error("WORLD_EXPECTED_ZONE_LAYOUT");
+    if (saved.stage) {
+      if (saved.stage.references !== (await this.campaignDigest(saved.spec)))
+        throw Error("WORLD_REFERENCE_CHANGED");
+      if (!staging && saved.stage.level !== 3) throw Error("WORLD_ATLAS_REQUIRED");
+      if (scope !== saved.stage.scope || (!staging && retryAccent))
+        throw Error("WORLD_ATLAS_SCOPE_CHANGED");
+    }
     const spec = resolveWorldSpec(saved.spec),
       layout = planWorld(spec);
     const structures = structureLayout(spec, layout);
@@ -1691,9 +1945,8 @@ export class WorldWorkspace {
       );
     const resources = await resolveInputs();
     finishStage("resolveDependencies");
-    if (digest(JSON.stringify({ spec, resources, layout })) !== planId)
-      throw Error("WORLD_PLAN_INPUTS_CHANGED");
-    const attempt = await fs.mkdtemp(path.join(parent, "build-"));
+    assertInputs(planId, { spec, resources, layout }, saved.stage);
+    const attempt = await fs.mkdtemp(path.join(parent, staging ? "staging-" : "build-"));
     const key = (file: string) => this.key(file),
       getProviders = () => this.providers();
     const beginVerification = () => {
@@ -1702,6 +1955,7 @@ export class WorldWorkspace {
     const { workspace, coverageCache } = this;
     return {
       attempt,
+      frozen: saved.stage?.frozen,
       spec,
       finishStage,
       layout,
@@ -1739,19 +1993,13 @@ export class WorldWorkspace {
     const inputs = await this.prepareBuild(planId, minimapMode, signal, scope, retryAccent);
     const { attempt } = inputs;
     try {
-      const foundation = await buildFoundation(inputs);
-      const scene = await assembleScene({ ...inputs, ...foundation });
-      const mission = await buildMission({ ...inputs, ...foundation, ...scene });
-      const previews = await renderBuildPreviews({ ...inputs, ...foundation });
-      const verification = await verifyBuild({ ...inputs, ...foundation, ...scene, ...mission });
-      const receipt = await describeBuild({
-        ...inputs,
-        ...foundation,
-        ...scene,
-        ...mission,
-        ...previews,
-        ...verification,
-      });
+      const prepared = inputs.frozen
+        ? await restoreScene(inputs, inputs.frozen)
+        : await resolveScene(inputs);
+      const context = { ...inputs, ...prepared };
+      const previews = await renderBuildPreviews(context);
+      const verification = await verifyBuild(context);
+      const receipt = await describeBuild({ ...context, ...previews, ...verification });
       await fs.writeFile(path.join(attempt, "receipt.json"), JSON.stringify(receipt));
       return receipt;
     } catch (error) {
@@ -1911,10 +2159,22 @@ export class WorldWorkspace {
       const verifiedWorkplaces: import("./workplaceAccess.js").WorkTarget[] = [];
       if (digest(await fs.readFile(path.join(dir, "world.SC2Map"))) !== revision)
         throw Error("WORLD_REVISION_CHANGED");
+      const { stage } = await readPlan(this.root(), planId);
+      const frozen = receipt.rebuild ? undefined : stage?.frozen;
+      if (frozen) {
+        if (receipt.planId !== planId || stage?.scope !== (receipt.scope ?? "full"))
+          throw Error("WORLD_ATLAS_RECEIPT_MISMATCH");
+        await openScene(root, frozen);
+      }
       if (receipt.architecture?.auditSha256) {
         const bytes = await fs.readFile(this.workspace.resolveUserPath(receipt.architecture.audit));
         if (digest(bytes) !== receipt.architecture.auditSha256) throw Error("WORLD_AUDIT_CHANGED");
         const audit = JSON.parse(bytes.toString("utf8"));
+        if (frozen)
+          verifyComponents(
+            { ...frozen.components, "Minimap.tga": receipt.minimap.sha256 },
+            audit.components ?? {},
+          );
         if (audit.archiveSha256 !== revision || !audit.archiveComponentsVerified)
           throw Error("WORLD_AUDIT_STALE");
         if (audit.compositionAudit && audit.coverage) {
@@ -1978,8 +2238,11 @@ export class WorldWorkspace {
             structureLayout(spec, layout),
             resolution,
           );
-          if (digest(JSON.stringify({ spec, resources, layout })) !== planId)
-            throw Error("WORLD_PLAN_INPUTS_CHANGED");
+          assertInputs(
+            planId,
+            { spec, resources, layout },
+            (await readPlan(this.root(), planId)).stage,
+          );
           const temp = await fs.mkdtemp(path.join(this.root(), "visibility-"));
           try {
             const restored = path.join(temp, "components");
@@ -2064,6 +2327,7 @@ export class WorldWorkspace {
       return {
         ...receipt,
         verifiedWorkplaces,
+        ...(stage && frozen && { stage: summary(planId, stage) }),
         ...(textureProof && { textureCoverage: textureProof }),
         ...(inspection && { inspection }),
         ...(visibility && { sightlines: visibility }),
@@ -2111,13 +2375,22 @@ export class WorldWorkspace {
     const requestedFrontages = spec.zones
       .filter((z) => spec.architecture?.sites[z.id]?.composition?.frontage)
       .map((z) => z.id);
-    return reviewCampaignBuild(
+    const reviewed = await reviewCampaignBuild(
       this.workspace,
       input,
       { ...build, requestedFrontages },
       (file) => this.key(file),
       gameplay || undefined,
     );
+    if (!build.stage) return reviewed;
+    return {
+      ...reviewed,
+      repairPlan: reviewed.repairs.map(({ axis, title }) => ({
+        axis,
+        title,
+        levels: repairSteps(axis),
+      })),
+    };
   }
 
   async refineCampaign(input: z.output<typeof campaignRefinementInput>, signal?: AbortSignal) {
@@ -2127,6 +2400,13 @@ export class WorldWorkspace {
       this.verify(input.review.planId, input.review.revision),
       this.planSpec(input.review.planId),
     ]);
+    const reviewedStage = (await readPlan(this.root(), input.review.planId)).stage;
+    const frozen = reviewedStage?.frozen;
+    if (frozen?.lightingRevision && original.architecture)
+      original.architecture.localLights = [
+        ...(original.architecture.localLights ?? []),
+        ...frozen.lightingRevision.additions,
+      ];
     const confirmed = baseline.gameplay?.repeat?.stable ?? baseline.gameplay?.views ?? [];
     let dressing = input.preferDressing;
     let previousSurfaceDecision:
@@ -2134,9 +2414,11 @@ export class WorldWorkspace {
       | undefined;
     const clusters =
       input.autoComposition && baseline.gameplay?.repeat && !confirmed.some((v) => v.repair)
-        ? (await (await import("./sceneEvidence.js")).campaignIndex()).sources.flatMap(
-            (s) => s.clusters ?? [],
-          )
+        ? (
+            await (
+              await import("./sceneEvidence.js")
+            ).campaignIndex(original.architecture?.referenceMode)
+          ).sources.flatMap((s) => s.clusters ?? [])
         : [];
     let repair = input.autoComposition
       ? compositionRepair(original, confirmed, planWorld(original), true, dressing, 0, clusters)
@@ -2354,9 +2636,24 @@ export class WorldWorkspace {
         item.offset = updated.placement.offset;
       return { ...structuredClone(updated), zone: group.zone };
     };
+    const stagedRepair = !!reviewedStage;
+    const additions =
+      frozen && input.autoLighting && repair
+        ? lightAdditions(original, repair.candidate)
+        : undefined;
+    if (additions) {
+      assertCampaignRefinement(original, repair!.candidate);
+      preparedPlan = (await this.reviseAtlas(input.review.planId, { lights: additions }, signal))
+        .planId;
+    }
+    // Replay the original local brush groups only after an automatic replan.
+    // Explicit candidate IDs always describe exactly the author's chosen surface.
+    const replayPaint = repair && !additions && frozen?.surfaceRevision;
+    if (replayPaint && !frozen?.paintHistory?.length) throw Error("WORLD_MISSING_PAINT_HISTORY");
     const construct = async () => {
       for (let attempt = 0; ; attempt++) {
-        const planId =
+        if (stagedRepair && attempt >= 3) throw Error("WORLD_REPAIR_BUDGET_EXHAUSTED");
+        let planId =
           preparedPlan ??
           (repair ? (await this.plan(repair.candidate)).planId : input.candidatePlanId!);
         preparedPlan = undefined;
@@ -2366,12 +2663,34 @@ export class WorldWorkspace {
           );
         assertCampaignRefinement(original, await this.planSpec(planId));
         try {
+          const retryAccent = attempt === 0 && input.autoComposition ? retry : undefined;
+          if (stagedRepair) {
+            const candidate = await readPlan(this.root(), planId);
+            if (
+              !candidate.stage?.frozen &&
+              JSON.stringify(candidate.spec) === JSON.stringify(original)
+            )
+              throw Error("WORLD_REPAIR_NO_NEW_CHANGE");
+            planId = (
+              await this.advance(
+                planId,
+                { throughLevel: 3, scope: source.scope ?? "full", views: false },
+                signal,
+                retryAccent,
+              )
+            ).planId;
+            if (replayPaint)
+              for (const paint of frozen!.paintHistory!) {
+                signal?.throwIfAborted();
+                planId = (await this.reviseAtlas(planId, { paint }, signal)).planId;
+              }
+          }
           const built = await this.build(
             planId,
             "terrain",
             signal,
             source.scope ?? "full",
-            attempt === 0 && input.autoComposition ? retry : undefined,
+            stagedRepair ? undefined : retryAccent,
           );
           return { built, planId };
         } catch (error) {
@@ -2450,6 +2769,10 @@ export class WorldWorkspace {
       draftArchive: built.archive,
       ...(previousSurfaceDecision && { previousSurfaceDecision }),
       ...(previousDressingDecisions.length && { previousDressingDecisions }),
+      ...(stagedRepair && {
+        repairPlan: "repairPlan" in baseline ? baseline.repairPlan : [],
+        localLightEdit: !!additions,
+      }),
       baselineReview: baseline.report,
       repairs: baseline.repairs,
     };

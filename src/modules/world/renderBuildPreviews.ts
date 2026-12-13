@@ -19,7 +19,8 @@ export async function renderBuildPreviews({
   spec,
   minimapMode,
   key,
-}: BuildInputs & Awaited<ReturnType<typeof buildFoundation>>) {
+}: BuildInputs &
+  Pick<Awaited<ReturnType<typeof buildFoundation>>, "copy" | "browse" | "dir" | "state">) {
   const renderBuildPreviews = async () => {
     const previews: Record<string, string> = {};
     const previewTerrain = new TerrainWorkspace(copy, browse);

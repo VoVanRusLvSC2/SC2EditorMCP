@@ -1,3 +1,4 @@
+import { verifyComponents } from "./planningStages.js";
 import { readFrontage } from "./sceneFrontage.js";
 import { readWorkplaces } from "./workplaceAccess.js";
 import { sceneVisibility } from "./sceneVisibility.js";
@@ -28,11 +29,10 @@ import { missionFieldChecklist } from "./missionFieldChecklist.js";
 import { describeBaseCliffs } from "./baseCliffs.js";
 import { digest } from "./buildSupport.js";
 import type { BuildInputs } from "./workspace.js";
-import type { buildFoundation } from "./buildFoundation.js";
-import type { assembleScene } from "./assembleScene.js";
-import type { buildMission } from "./buildMission.js";
+import type { restoreScene } from "./frozenScene.js";
 
 export async function verifyBuild({
+  frozen,
   providers,
   dir,
   archive,
@@ -68,10 +68,7 @@ export async function verifyBuild({
   beginVerification,
   workspace,
   coverageCache,
-}: BuildInputs &
-  Awaited<ReturnType<typeof buildFoundation>> &
-  Awaited<ReturnType<typeof assembleScene>> &
-  Awaited<ReturnType<typeof buildMission>>) {
+}: BuildInputs & Omit<Awaited<ReturnType<typeof restoreScene>>, "description">) {
   const packed = await providers.map.export(key(dir), key(archive), false, false);
   finishStage("packAndReopen");
   beginVerification();
@@ -79,6 +76,14 @@ export async function verifyBuild({
     throw Error("WORLD_PLAN_INPUTS_CHANGED");
   if (!("verification" in packed) || !packed.verification.reopened)
     throw Error("WORLD_PACK_VERIFICATION_FAILED");
+  if (frozen)
+    verifyComponents(
+      {
+        ...frozen.components,
+        "Minimap.tga": digest(await fs.readFile(path.join(dir, "Minimap.tga"))),
+      },
+      packed.verification.contentSha256,
+    );
   const districtVerification = spec.districtDrainage
     ? await verifyRailDistrict(
         archive,

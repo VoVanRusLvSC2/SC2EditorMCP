@@ -76,22 +76,8 @@ export async function buildFoundation({
     const depthFog =
       lighting &&
       regionalDepthFog(spec.zones[0].tileSet, spec.portLandscape?.lighting === "campaign");
-    const nativeCatalogs = new Set([
-      ...implicitSc2CatalogFiles,
-      ...(await providers.catalogFiles()),
-    ]);
-    if (lighting) nativeCatalogs.add("lightdata.xml");
-    // These stock catalogs are loaded implicitly from declared Blizzard packages.
-    for (const file of [
-      "actordata.xml",
-      "modeldata.xml",
-      "unitdata.xml",
-      "abildata.xml",
-      "waterdata.xml",
-      "footprintdata.xml",
-    ])
-      nativeCatalogs.add(file);
-    const browse = await prepareMissionCatalog(copy, providers.casc, foundation, nativeCatalogs);
+    const native = await nativeCatalogs(providers, !!lighting);
+    const browse = await prepareMissionCatalog(copy, providers.casc, foundation, native);
     finishStage("catalog");
     return { state, surface, copy, browse, lighting, depthFog };
   };
@@ -195,4 +181,23 @@ export async function buildFoundation({
     neutralRailStation,
     tarsonisPosts,
   };
+}
+
+export async function nativeCatalogs(
+  providers: ReturnType<BuildInputs["getProviders"]>,
+  lighting: boolean,
+) {
+  const nativeCatalogs = new Set([...implicitSc2CatalogFiles, ...(await providers.catalogFiles())]);
+  if (lighting) nativeCatalogs.add("lightdata.xml");
+  // These stock catalogs are loaded implicitly from declared Blizzard packages.
+  for (const file of [
+    "actordata.xml",
+    "modeldata.xml",
+    "unitdata.xml",
+    "abildata.xml",
+    "waterdata.xml",
+    "footprintdata.xml",
+  ])
+    nativeCatalogs.add(file);
+  return nativeCatalogs;
 }

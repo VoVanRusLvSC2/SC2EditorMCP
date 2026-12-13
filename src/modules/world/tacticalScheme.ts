@@ -462,7 +462,9 @@ export function surveyMaterialIds(survey: Survey) {
 }
 
 export async function renderTacticalSurvey(workspace: Workspace, source: Buffer, preserveSurvey = false,
-  style: TacticalStyle = "tactical", comparisonIds?: string[], equipment?: ReturnType<typeof planEquipment>) {
+  style: TacticalStyle = "tactical", comparisonIds?: string[], equipment?: ReturnType<typeof planEquipment>, native?:import("./cellIndex.js").CellViewerData, throughLevel:1|2|3=3) {
+  const technical = throughLevel===3;
+  if(!technical) equipment=undefined;
   const survey = parseTacticalSurvey(source);
   const ids = style === "architecture" ? surveyMaterialIds(survey) : [];
   const [base, legend] = await Promise.all([terrainImage(survey), architectureMaterialLegend(ids,comparisonIds)]);
@@ -472,18 +474,18 @@ export async function renderTacticalSurvey(workspace: Workspace, source: Buffer,
   const raster = grid && ids.length ? await materialRaster(survey, legend) : undefined;
   const { svg, symbolCount, frame } = tacticalSvg(survey, base, style);
   const png = await sharp(Buffer.from(svg)).png().toBuffer();
-  const materials = raster && grid ?
+  const materials = technical && raster && grid ?
     await sharp(Buffer.from(tacticalSvg(survey, base, style, { raster, legend, grid }, undefined, layers?.water).svg)).png().toBuffer() : undefined;
-  const atlasImages = atlas && layers ?
+  const atlasImages = technical && atlas && layers ?
     await Promise.all((["sectors", "relief"] as const).map(async mode => {
       const picture = tacticalSvg(survey, base, style, undefined, { data: atlas.data, layers, mode }, layers.water);
       return sharp(Buffer.from(picture.svg)).png().toBuffer();
     })) : undefined;
-  const layoutPreview = atlas && layers ? await sharp(Buffer.from(tacticalSvg(survey, base, style,
+  const layoutPreview = throughLevel>=2 && atlas && layers ? await sharp(Buffer.from(tacticalSvg(survey, base, style,
     undefined, { data: atlas.data, layers, mode: "layout" }, layers.water).svg)).png().toBuffer() : undefined;
   const overview = layers ? tacticalSvg(survey, base, "architecture", undefined, undefined, layers.water, true, raster) : undefined;
   const conceptPreview = overview ? await renderMissionConcept(survey, await sharp(Buffer.from(overview.svg)).png().toBuffer(), frame) : undefined;
-  const districts = grid && atlas ? districtData(grid, atlas.data) : undefined;
+  const districts = throughLevel>=2 && grid && atlas ? districtData(grid, atlas.data) : undefined;
   const districtSheets = districts && layers && atlas ? await Promise.all((["materials", "forces"] as const).map(mode =>
     renderDistricts(survey, atlas.data, districts, base, frame, layers.water, mode))) : undefined;
   const home = workspace.resolveUserPath(".sc2mcp-output/tactical-schemes");
@@ -499,12 +501,12 @@ export async function renderTacticalSurvey(workspace: Workspace, source: Buffer,
     surveySha256: sha(source), declaredArchiveSha256: survey.source.sha256,
     ...(survey.source.planId ? { sourcePlanId: survey.source.planId } : {}), previewSha256: sha(png),
     ...(materials ? { materialsPreviewSha256: sha(materials) } : {}),
-    ...(layoutPreview ? { planLevels: {
+    ...(conceptPreview ? { planLevels: {
       concept: ["Mission-Concept.png"],
-      zoneLayout: ["Zone-Layout.png", "District-Materials.png", "District-Forces.png"],
-      technicalAtlas: ["Grid-5x5.html", "Grid-5x5.json", ...(materials ? ["Materials.png"] : []),
+      zoneLayout: layoutPreview?["Zone-Layout.png", "District-Materials.png", "District-Forces.png"]:[],
+      technicalAtlas: technical?["Grid-5x5.html", "Grid-5x5.json", ...(materials ? ["Materials.png"] : []),
         ...(atlasImages ? ["Sectors-25x25.png", "Relief.png", "Atlas.json"] : []),
-        ...(equipment?.length ? ["Equipment.html"] : [])],
+        ...(equipment?.length ? ["Equipment.html"] : [])]:[],
     } } : {}),
   };
   const rel = (name: string) => path.relative(workspace.root, path.join(dir, name)).replaceAll("\\", "/");
@@ -521,10 +523,10 @@ export async function renderTacticalSurvey(workspace: Workspace, source: Buffer,
         materialSampling: survey.textureBlocks ? "sector mask weights" : "dominant cell centers" }, null, 2)),
     ] : []),
     ...(preserveSurvey ? [fs.writeFile(path.join(dir, "Survey.json"), source)] : []),
-    ...(grid ? [
-      fs.writeFile(path.join(dir, "Grid-5x5.json"), JSON.stringify(grid, null, 2) + "\n"),
+    ...(technical && grid ? [
+      fs.writeFile(path.join(dir, "Grid-5x5.json"), JSON.stringify(native?{...grid,native}:grid, null, native?0:2) + "\n"),
       fs.writeFile(path.join(dir, "Grid-5x5.html"), architectureGridHtml(grid, png, frame, raster,
-        atlas && layers ? { data: atlas.data, layers } : undefined)),
+        atlas && layers ? { data: atlas.data, layers } : undefined, native)),
     ] : []),
     ...(materials ? [fs.writeFile(path.join(dir, "Materials.png"), materials)] : []),
     ...(atlas && atlasImages ? [
@@ -542,7 +544,7 @@ export async function renderTacticalSurvey(workspace: Workspace, source: Buffer,
     ...(conceptPreview ? { conceptPreview: rel("Mission-Concept.png") } : {}),
     ...(districtSheets ? { districtMaterials: rel("District-Materials.png"), districtForces: rel("District-Forces.png"),
       briefing: rel("Briefing.json") } : {}),
-    ...(grid ? { grid: rel("Grid-5x5.json"), gridPreview: rel("Grid-5x5.html") } : {}),
+    ...(technical && grid ? { grid: rel("Grid-5x5.json"), gridPreview: rel("Grid-5x5.html") } : {}),
     ...(materials ? { materialsPreview: rel("Materials.png") } : {}),
     ...(atlasImages ? { atlas: rel("Atlas.json"), sectorPreview: rel("Sectors-25x25.png"), reliefPreview: rel("Relief.png") } : {}),
     ...(survey.brief && grid ? { concept: rel("Concept.json") } : {}),

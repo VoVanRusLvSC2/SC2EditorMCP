@@ -2,9 +2,7 @@ import { interceptionAccess } from "./interceptionAccess.js";
 import { landscapeStories } from "./landscapeSemantics.js";
 import { digest, geometrySha, summarizeCoverage } from "./buildSupport.js";
 import type { BuildInputs } from "./workspace.js";
-import type { buildFoundation } from "./buildFoundation.js";
-import type { assembleScene } from "./assembleScene.js";
-import type { buildMission } from "./buildMission.js";
+import type { restoreScene } from "./frozenScene.js";
 import type { renderBuildPreviews } from "./renderBuildPreviews.js";
 import type { verifyBuild } from "./verifyBuild.js";
 
@@ -61,9 +59,7 @@ export async function describeBuild({
   state,
   key,
 }: BuildInputs &
-  Awaited<ReturnType<typeof buildFoundation>> &
-  Awaited<ReturnType<typeof assembleScene>> &
-  Awaited<ReturnType<typeof buildMission>> &
+  Omit<Awaited<ReturnType<typeof restoreScene>>, "description"> &
   Awaited<ReturnType<typeof renderBuildPreviews>> &
   Awaited<ReturnType<typeof verifyBuild>>) {
   const receipt = {

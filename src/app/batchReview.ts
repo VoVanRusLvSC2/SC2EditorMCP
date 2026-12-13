@@ -2,6 +2,13 @@
 import { compactResult } from "./toolResults.js";
 
 const fields: Record<string, string[]> = {
+  "world.verify": ["stage", "verifiedArchiveHash"],
+  "world.critic": ["repairPlan", "status", "report"],
+  "world.critic_refine": ["repairPlan", "localLightEdit", "draftArchive", "status"],
+  "world.plan": ["stage", "planningHistory", "levels", "survey", "timings"],
+  "world.plan_intent": ["stage", "planningHistory", "levels", "survey", "timings"],
+  "world.plan_campaign": ["stage", "planningHistory", "levels", "survey", "timings"],
+  "world.skeleton": ["stage", "planningHistory", "levels", "survey", "timings", "cell"],
   "data.entity_card": [
     "state",
     "card",
