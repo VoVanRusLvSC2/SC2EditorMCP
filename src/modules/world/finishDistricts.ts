@@ -26,7 +26,132 @@ import type { prepareSurface } from "./prepareSurface.js";
 import type { shapeRelief } from "./shapeRelief.js";
 import type { paintMaterials } from "./paintMaterials.js";
 
-export function finishDistricts({
+export function finishDistricts(input: ReturnType<typeof prepareSurface> &
+  ReturnType<typeof shapeRelief> &
+  ReturnType<typeof paintMaterials>) {
+  const districtFloorsStage = paintDistrictFloors(input);
+  const freightMaterialsStage = finishFreightMaterials(districtFloorsStage);
+  const {
+    jungleWaterworks, jungleStonework, pocketPaint, spec, plan, jungleSites, jungleExpedition, region,
+    structures, defense, ruralWoodland, uniformPortDecks, sets, volcanic, state, woodland, redstoneTalus,
+    redstoneWaysides, roadsideYards, redstoneDrainage, redstoneCauseway, pavedBaseDecks, basinWaterAreas,
+    textureBanks, masks, blocks, width
+  } = freightMaterialsStage;
+  const waterworksPaint = jungleWaterworks?.paint ?? [];
+  const stoneworkPaint = jungleStonework?.paint ?? [];
+  pocketPaint.push(
+    ...(spec.templeAssault?.gateRelays
+      ? [...stoneworkPaint, ...waterworksPaint]
+      : [...waterworksPaint, ...stoneworkPaint]),
+    ...jungleSitePaint(plan, jungleSites),
+    ...(jungleExpedition?.paint ?? []),
+  );
+  if (region === "BelShir")
+    for (const pool of jungleReservoirs(structures)) {
+      const { minX, minY, maxX, maxY } = pool.bounds;
+      pocketPaint.push({
+        op: "texture.blend",
+        area: {
+          type: "rectangle",
+          minX: minX - 1.45,
+          minY: minY - 1.45,
+          maxX: maxX + 1.45,
+          maxY: maxY + 1.45,
+        },
+        texture: "BelShirBricksSmall",
+        strength: 0.94,
+        edgeBlend: 0.92,
+      });
+    }
+  for (const plot of plan.farmPlots ?? []) {
+    if (plot.access)
+      pocketPaint.push({
+        op: "texture.blend",
+        area: { type: "corridor", width: 2.4, points: [plot.access.from, plot.access.entrance] },
+        texture: "AgriaDirt",
+        strength: 0.74,
+        edgeBlend: 0.9,
+      });
+    pocketPaint.push({
+      op: "texture.blend",
+      area: farmBed(plot),
+      texture: "AgriaCrops",
+      strength: 0.92,
+      edgeBlend: plot.rows ? Math.min(1.55, plot.rows.halfWidth * 0.49) : 2.5,
+    });
+  }
+  if (
+    defense ||
+    structures.pools.length ||
+    pocketPaint.length ||
+    ruralWoodland.length ||
+    uniformPortDecks.length
+  ) {
+    const available = new Set(sets[0].textures);
+    const bankSurfaces = poolShorePaint(structures.pools);
+    for (const op of bankSurfaces)
+      if ("texture" in op && !available.has(op.texture))
+        throw Error("WORLD_POOL_SHORE_MATERIAL_UNAVAILABLE: " + op.texture);
+    const supported = (op: TerrainOperation) => "texture" in op && available.has(op.texture);
+    const bed = volcanic
+      ? "RedstoneLavaCracks"
+      : region === "BelShir"
+        ? "BelShirBrush"
+        : region === "Tarsonis"
+          ? "TarsonisRubble"
+          : region === "PortZion"
+            ? "PortZionRock"
+            : "AgriaRock";
+    applyOperations(state, [
+      ...(defense?.materials ?? []).filter(supported),
+      ...pocketPaint,
+      ...(woodland ? ruralWoodlandPaint(ruralWoodland, woodland.floor).filter(supported) : []),
+      ...redstoneTalusPaint(redstoneTalus).filter(supported),
+      ...redstoneWaysidePaint(redstoneWaysides).filter(supported),
+      ...roadsidePaint(roadsideYards, redstoneDrainage).filter(supported),
+      ...redstoneCausewayPaint(redstoneCauseway).filter(supported),
+      ...poolMaterial(structures.dryCuts ?? [], "TarsonisCracks").filter(supported),
+      ...poolMaterial(
+        structures.pools.filter((pool) => pool.shape !== "temple"),
+        bed,
+      ).filter(supported),
+      ...poolMaterial(
+        structures.pools.filter((pool) => pool.shape === "temple"),
+        "BelShirBricksLarge",
+      ).filter(supported),
+      ...bankSurfaces,
+      ...pavedBaseDecks,
+      ...uniformPortDecks.filter(supported),
+    ]);
+  }
+  const portSurfaceWorks = placePortSurfaceWorks(spec, state, basinWaterAreas);
+  const valhallaFloorObjects = placeValhallaFloorObjects(spec, state, plan.routes);
+  const portUnits = spec.portLandscape?.arrivalTilesOnly
+    ? placePortGarrisons(spec, plan, state)
+    : undefined;
+  if (portUnits) finishPortArrivalMaterials(state, plan, portUnits);
+  if (
+    defense ||
+    structures.pools.length ||
+    pocketPaint.length ||
+    ruralWoodland.length ||
+    uniformPortDecks.length ||
+    portUnits
+  ) {
+    // Material strokes modify the final masks. Report totals from those same bytes.
+    for (const bank of textureBanks) for (const layer of bank.layers) layer.maskWeight = 0;
+    for (let y = 0; y < masks.height; y++)
+      for (let x = 0; x < masks.width; x++) {
+        const bank = textureBanks[blocks[Math.floor(y / 64) * (width / 8) + Math.floor(x / 64)]];
+        for (let i = 0; i < bank.layers.length; i++)
+          bank.layers[i].maskWeight += masks.get(x, y, i);
+      }
+  }
+  return { portSurfaceWorks, valhallaFloorObjects, portUnits };
+}
+
+
+function paintDistrictFloors({
   plan,
   paintedRoutes,
   sets,
@@ -206,6 +331,23 @@ export function finishDistricts({
       edgeBlend: 1.6,
     });
   }
+  return {
+    interchangeDecks, pocketPaint, structures, freightSoil, urbanLots, width, height, signalTerraces,
+    workYards, region, freightBlocks, defense, jungleWaterworks, jungleStonework, spec, plan,
+    jungleSites, jungleExpedition, ruralWoodland, uniformPortDecks, sets, volcanic, state, woodland,
+    redstoneTalus, redstoneWaysides, roadsideYards, redstoneDrainage, redstoneCauseway, basinWaterAreas,
+    textureBanks, masks, blocks
+  };
+}
+
+function finishFreightMaterials(stageInput: ReturnType<typeof paintDistrictFloors>) {
+  const {
+    interchangeDecks, pocketPaint, structures, freightSoil, urbanLots, width, height, signalTerraces,
+    workYards, region, freightBlocks, defense, jungleWaterworks, jungleStonework, spec, plan,
+    jungleSites, jungleExpedition, ruralWoodland, uniformPortDecks, sets, volcanic, state, woodland,
+    redstoneTalus, redstoneWaysides, roadsideYards, redstoneDrainage, redstoneCauseway, basinWaterAreas,
+    textureBanks, masks, blocks
+  } = stageInput;
   for (const area of interchangeDecks)
     pocketPaint.push({
       op: "texture.blend",
@@ -357,115 +499,10 @@ export function finishDistricts({
         edgeBlend: 1.65,
       });
     }
-  const waterworksPaint = jungleWaterworks?.paint ?? [];
-  const stoneworkPaint = jungleStonework?.paint ?? [];
-  pocketPaint.push(
-    ...(spec.templeAssault?.gateRelays
-      ? [...stoneworkPaint, ...waterworksPaint]
-      : [...waterworksPaint, ...stoneworkPaint]),
-    ...jungleSitePaint(plan, jungleSites),
-    ...(jungleExpedition?.paint ?? []),
-  );
-  if (region === "BelShir")
-    for (const pool of jungleReservoirs(structures)) {
-      const { minX, minY, maxX, maxY } = pool.bounds;
-      pocketPaint.push({
-        op: "texture.blend",
-        area: {
-          type: "rectangle",
-          minX: minX - 1.45,
-          minY: minY - 1.45,
-          maxX: maxX + 1.45,
-          maxY: maxY + 1.45,
-        },
-        texture: "BelShirBricksSmall",
-        strength: 0.94,
-        edgeBlend: 0.92,
-      });
-    }
-  for (const plot of plan.farmPlots ?? []) {
-    if (plot.access)
-      pocketPaint.push({
-        op: "texture.blend",
-        area: { type: "corridor", width: 2.4, points: [plot.access.from, plot.access.entrance] },
-        texture: "AgriaDirt",
-        strength: 0.74,
-        edgeBlend: 0.9,
-      });
-    pocketPaint.push({
-      op: "texture.blend",
-      area: farmBed(plot),
-      texture: "AgriaCrops",
-      strength: 0.92,
-      edgeBlend: plot.rows ? Math.min(1.55, plot.rows.halfWidth * 0.49) : 2.5,
-    });
-  }
-  if (
-    defense ||
-    structures.pools.length ||
-    pocketPaint.length ||
-    ruralWoodland.length ||
-    uniformPortDecks.length
-  ) {
-    const available = new Set(sets[0].textures);
-    const bankSurfaces = poolShorePaint(structures.pools);
-    for (const op of bankSurfaces)
-      if ("texture" in op && !available.has(op.texture))
-        throw Error("WORLD_POOL_SHORE_MATERIAL_UNAVAILABLE: " + op.texture);
-    const supported = (op: TerrainOperation) => "texture" in op && available.has(op.texture);
-    const bed = volcanic
-      ? "RedstoneLavaCracks"
-      : region === "BelShir"
-        ? "BelShirBrush"
-        : region === "Tarsonis"
-          ? "TarsonisRubble"
-          : region === "PortZion"
-            ? "PortZionRock"
-            : "AgriaRock";
-    applyOperations(state, [
-      ...(defense?.materials ?? []).filter(supported),
-      ...pocketPaint,
-      ...(woodland ? ruralWoodlandPaint(ruralWoodland, woodland.floor).filter(supported) : []),
-      ...redstoneTalusPaint(redstoneTalus).filter(supported),
-      ...redstoneWaysidePaint(redstoneWaysides).filter(supported),
-      ...roadsidePaint(roadsideYards, redstoneDrainage).filter(supported),
-      ...redstoneCausewayPaint(redstoneCauseway).filter(supported),
-      ...poolMaterial(structures.dryCuts ?? [], "TarsonisCracks").filter(supported),
-      ...poolMaterial(
-        structures.pools.filter((pool) => pool.shape !== "temple"),
-        bed,
-      ).filter(supported),
-      ...poolMaterial(
-        structures.pools.filter((pool) => pool.shape === "temple"),
-        "BelShirBricksLarge",
-      ).filter(supported),
-      ...bankSurfaces,
-      ...pavedBaseDecks,
-      ...uniformPortDecks.filter(supported),
-    ]);
-  }
-  const portSurfaceWorks = placePortSurfaceWorks(spec, state, basinWaterAreas);
-  const valhallaFloorObjects = placeValhallaFloorObjects(spec, state, plan.routes);
-  const portUnits = spec.portLandscape?.arrivalTilesOnly
-    ? placePortGarrisons(spec, plan, state)
-    : undefined;
-  if (portUnits) finishPortArrivalMaterials(state, plan, portUnits);
-  if (
-    defense ||
-    structures.pools.length ||
-    pocketPaint.length ||
-    ruralWoodland.length ||
-    uniformPortDecks.length ||
-    portUnits
-  ) {
-    // Material strokes modify the final masks. Report totals from those same bytes.
-    for (const bank of textureBanks) for (const layer of bank.layers) layer.maskWeight = 0;
-    for (let y = 0; y < masks.height; y++)
-      for (let x = 0; x < masks.width; x++) {
-        const bank = textureBanks[blocks[Math.floor(y / 64) * (width / 8) + Math.floor(x / 64)]];
-        for (let i = 0; i < bank.layers.length; i++)
-          bank.layers[i].maskWeight += masks.get(x, y, i);
-      }
-  }
-  return { portSurfaceWorks, valhallaFloorObjects, portUnits };
+  return {
+    jungleWaterworks, jungleStonework, pocketPaint, spec, plan, jungleSites, jungleExpedition, region,
+    structures, defense, ruralWoodland, uniformPortDecks, sets, volcanic, state, woodland, redstoneTalus,
+    redstoneWaysides, roadsideYards, redstoneDrainage, redstoneCauseway, pavedBaseDecks, basinWaterAreas,
+    textureBanks, masks, blocks, width
+  };
 }

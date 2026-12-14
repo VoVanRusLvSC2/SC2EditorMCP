@@ -6,7 +6,120 @@ import type { restoreScene } from "./frozenScene.js";
 import type { renderBuildPreviews } from "./renderBuildPreviews.js";
 import type { verifyBuild } from "./verifyBuild.js";
 
-export async function describeBuild({
+export async function describeBuild(input: BuildInputs &
+  Omit<Awaited<ReturnType<typeof restoreScene>>, "description" | "previousIndex"> &
+  Awaited<ReturnType<typeof renderBuildPreviews>> &
+  Awaited<ReturnType<typeof verifyBuild>>) {
+  const campaignInputsStage = await describeCampaignInputs(input);
+  const terrainDetailsStage = describeTerrainDetails(campaignInputsStage);
+  const regionalFeaturesStage = describeRegionalFeatures(terrainDetailsStage);
+  const {
+    assembled, structures, previews, elapsedMs, architecture, revalidationMs, layout, decor, spec,
+    decoration, objects, resources, scenicTypes, state, receipt, surfaceDetails, regionalFeatures
+  } = regionalFeaturesStage;
+  const placedStructures = {
+    ...(assembled.edgeObjects.length ? { edgeObjects: assembled.edgeObjects } : {}),
+    ...(assembled.rampFlanks.length ? { rampFlanks: assembled.rampFlanks } : {}),
+    ...(assembled.floorJointObjects.length
+      ? { facilityFloorJoints: assembled.floorJointObjects }
+      : {}),
+    ...(assembled.facilityObjects.length ? { facilityObjects: assembled.facilityObjects } : {}),
+    ...(assembled.roomCompositions.length ? { roomCompositions: assembled.roomCompositions } : {}),
+    ...(assembled.perimeterObjects.length ? { facilityPerimeter: assembled.perimeterObjects } : {}),
+    ...(structures.facility.terraces.length
+      ? {
+          facilityTerraces: structures.facility.terraces.map((t) => ({
+            id: t.id,
+            stairs: t.stairs.length,
+          })),
+        }
+      : {}),
+    previews,
+    elapsedMs,
+    ...(architecture && { revalidationMs }),
+    zones: layout.zones.map((zone, i) => {
+      const placed = decor.filter(
+        (d) =>
+          layout.blocks[
+            (Math.floor(d.position.y / 8) * spec.width) / 8 + Math.floor(d.position.x / 8)
+          ] === i,
+      );
+      return {
+        id: zone.id,
+        distinctActors: new Set(placed.map((d) => d.catalogId)).size,
+        ...(zone.decorTints
+          ? {
+              decorTintCounts: Object.fromEntries(
+                Object.keys(zone.decorTints).map((actor) => [
+                  actor,
+                  placed.filter((d) => d.catalogId === actor && d.tint !== undefined).length,
+                ]),
+              ),
+            }
+          : {}),
+      };
+    }),
+    decorTypes: [...new Set(decor.map((d) => d.catalogId))],
+    ...(Object.keys(decoration.marsaraDetails).length
+      ? { marsaraDetails: decoration.marsaraDetails }
+      : {}),
+    ...(Object.keys(decoration.agriaDetails).length
+      ? { agriaDetails: decoration.agriaDetails }
+      : {}),
+    ...(decoration.farmPlots ? { farmPlots: decoration.farmPlots } : {}),
+    ...(Object.keys(decoration.redstoneDetails).length
+      ? { redstoneDetails: decoration.redstoneDetails }
+      : {}),
+    ...(Object.keys(decoration.jungleDetails).length
+      ? { jungleDetails: decoration.jungleDetails }
+      : {}),
+    ...(Object.keys(decoration.landscapeVariants).length
+      ? { landscapeVariants: decoration.landscapeVariants }
+      : {}),
+    ...(spec.decorTarget === undefined
+      ? {}
+      : {
+          decorTarget: spec.decorTarget,
+          doodads: objects.list().filter((row) => row.kind === "ObjectDoodad").length,
+        }),
+    ...(decoration.markings.length ? { markings: decoration.markings } : {}),
+    ...(decoration.frontage.length ? { frontage: decoration.frontage } : {}),
+    ...(decoration.decorGroups.length ? { decorGroups: decoration.decorGroups } : {}),
+    ...(decoration.cliffDressing.length ? { cliffDressing: decoration.cliffDressing } : {}),
+    ...(decoration.shoreDressing.length ? { shoreDressing: decoration.shoreDressing } : {}),
+    ...(resources.coverage
+      ? {
+          decorCoverage: {
+            ...summarizeCoverage(resources.coverage),
+            placedTypes: decoration.qualifyingTypes.length,
+            placedByRole: decoration.qualifyingByRole,
+            types: decoration.qualifyingTypes,
+          },
+        }
+      : {}),
+    ...(resources.campaign
+      ? {
+          landscape: {
+            distinctScenicTypes: scenicTypes.size,
+            ...(resources.coverage ? {} : { decorBudget: resources.campaign.decorBudget }),
+            requiredDecor: decoration.requiredDecor,
+            nativeCliffCells: state.descriptor.parsed.nodes.filter((n) => n.tag === "cc").length,
+            nativeCliffFeatures: resources.campaign.features
+              .filter((f) => f.strokes.length)
+              .map(({ strokes, peak, rotation, ...feature }) => feature),
+          },
+        }
+      : {}),
+    objects: objects.list().length,
+    archiveReopened: true,
+    editorVerification: "not_run",
+    gameVerification: "not_run",
+  };
+  return { ...receipt, ...surfaceDetails, ...regionalFeatures, ...placedStructures };
+}
+
+
+async function describeCampaignInputs({
   planId,
   revision,
   scope,
@@ -139,6 +252,25 @@ export async function describeBuild({
           },
         }
       : {}),
+  };
+  return {
+    spec, minimap, frame, decoration, baseYards, routeYard, surface, stages, sideObjectives, layout,
+    structures, neutralRailStation, tarsonisPosts, jungleUnits, templeAssault, templeRescue, canyonLava,
+    placedLocalLights, authoredForces, lighting, depthFog, outposts, baseScenes, yardMarkings, relays,
+    assembled, previews, elapsedMs, architecture, revalidationMs, decor, objects, resources, scenicTypes,
+    state, receipt
+  };
+}
+
+function describeTerrainDetails(stageInput: Awaited<ReturnType<typeof describeCampaignInputs>>) {
+  const {
+    spec, minimap, frame, decoration, baseYards, routeYard, surface, stages, sideObjectives, layout,
+    structures, neutralRailStation, tarsonisPosts, jungleUnits, templeAssault, templeRescue, canyonLava,
+    placedLocalLights, authoredForces, lighting, depthFog, outposts, baseScenes, yardMarkings, relays,
+    assembled, previews, elapsedMs, architecture, revalidationMs, decor, objects, resources, scenicTypes,
+    state, receipt
+  } = stageInput;
+  const surfaceDetails = {
     ...(spec.playableBounds ? { playableBounds: spec.playableBounds } : {}),
     minimap,
     visualQuality: frame?.visualReview ?? { status: "native_frame_not_requested" },
@@ -244,6 +376,23 @@ export async function describeBuild({
           },
         }
       : {}),
+  };
+  return {
+    surface, layout, canyonLava, decoration, placedLocalLights, structures, spec, authoredForces,
+    lighting, depthFog, outposts, baseScenes, routeYard, baseYards, yardMarkings, relays, assembled,
+    previews, elapsedMs, architecture, revalidationMs, decor, objects, resources, scenicTypes, state,
+    receipt, surfaceDetails
+  };
+}
+
+function describeRegionalFeatures(stageInput: ReturnType<typeof describeTerrainDetails>) {
+  const {
+    surface, layout, canyonLava, decoration, placedLocalLights, structures, spec, authoredForces,
+    lighting, depthFog, outposts, baseScenes, routeYard, baseYards, yardMarkings, relays, assembled,
+    previews, elapsedMs, architecture, revalidationMs, decor, objects, resources, scenicTypes, state,
+    receipt, surfaceDetails
+  } = stageInput;
+  const regionalFeatures = {
     ...(surface.jungleWaterworks
       ? {
           jungleWaterworks: {
@@ -404,102 +553,9 @@ export async function describeBuild({
     ...(surface.redstoneGroundTexels !== undefined
       ? { redstoneGroundTexels: surface.redstoneGroundTexels }
       : {}),
-    ...(assembled.edgeObjects.length ? { edgeObjects: assembled.edgeObjects } : {}),
-    ...(assembled.rampFlanks.length ? { rampFlanks: assembled.rampFlanks } : {}),
-    ...(assembled.floorJointObjects.length
-      ? { facilityFloorJoints: assembled.floorJointObjects }
-      : {}),
-    ...(assembled.facilityObjects.length ? { facilityObjects: assembled.facilityObjects } : {}),
-    ...(assembled.roomCompositions.length ? { roomCompositions: assembled.roomCompositions } : {}),
-    ...(assembled.perimeterObjects.length ? { facilityPerimeter: assembled.perimeterObjects } : {}),
-    ...(structures.facility.terraces.length
-      ? {
-          facilityTerraces: structures.facility.terraces.map((t) => ({
-            id: t.id,
-            stairs: t.stairs.length,
-          })),
-        }
-      : {}),
-    previews,
-    elapsedMs,
-    ...(architecture && { revalidationMs }),
-    zones: layout.zones.map((zone, i) => {
-      const placed = decor.filter(
-        (d) =>
-          layout.blocks[
-            (Math.floor(d.position.y / 8) * spec.width) / 8 + Math.floor(d.position.x / 8)
-          ] === i,
-      );
-      return {
-        id: zone.id,
-        distinctActors: new Set(placed.map((d) => d.catalogId)).size,
-        ...(zone.decorTints
-          ? {
-              decorTintCounts: Object.fromEntries(
-                Object.keys(zone.decorTints).map((actor) => [
-                  actor,
-                  placed.filter((d) => d.catalogId === actor && d.tint !== undefined).length,
-                ]),
-              ),
-            }
-          : {}),
-      };
-    }),
-    decorTypes: [...new Set(decor.map((d) => d.catalogId))],
-    ...(Object.keys(decoration.marsaraDetails).length
-      ? { marsaraDetails: decoration.marsaraDetails }
-      : {}),
-    ...(Object.keys(decoration.agriaDetails).length
-      ? { agriaDetails: decoration.agriaDetails }
-      : {}),
-    ...(decoration.farmPlots ? { farmPlots: decoration.farmPlots } : {}),
-    ...(Object.keys(decoration.redstoneDetails).length
-      ? { redstoneDetails: decoration.redstoneDetails }
-      : {}),
-    ...(Object.keys(decoration.jungleDetails).length
-      ? { jungleDetails: decoration.jungleDetails }
-      : {}),
-    ...(Object.keys(decoration.landscapeVariants).length
-      ? { landscapeVariants: decoration.landscapeVariants }
-      : {}),
-    ...(spec.decorTarget === undefined
-      ? {}
-      : {
-          decorTarget: spec.decorTarget,
-          doodads: objects.list().filter((row) => row.kind === "ObjectDoodad").length,
-        }),
-    ...(decoration.markings.length ? { markings: decoration.markings } : {}),
-    ...(decoration.frontage.length ? { frontage: decoration.frontage } : {}),
-    ...(decoration.decorGroups.length ? { decorGroups: decoration.decorGroups } : {}),
-    ...(decoration.cliffDressing.length ? { cliffDressing: decoration.cliffDressing } : {}),
-    ...(decoration.shoreDressing.length ? { shoreDressing: decoration.shoreDressing } : {}),
-    ...(resources.coverage
-      ? {
-          decorCoverage: {
-            ...summarizeCoverage(resources.coverage),
-            placedTypes: decoration.qualifyingTypes.length,
-            placedByRole: decoration.qualifyingByRole,
-            types: decoration.qualifyingTypes,
-          },
-        }
-      : {}),
-    ...(resources.campaign
-      ? {
-          landscape: {
-            distinctScenicTypes: scenicTypes.size,
-            ...(resources.coverage ? {} : { decorBudget: resources.campaign.decorBudget }),
-            requiredDecor: decoration.requiredDecor,
-            nativeCliffCells: state.descriptor.parsed.nodes.filter((n) => n.tag === "cc").length,
-            nativeCliffFeatures: resources.campaign.features
-              .filter((f) => f.strokes.length)
-              .map(({ strokes, peak, rotation, ...feature }) => feature),
-          },
-        }
-      : {}),
-    objects: objects.list().length,
-    archiveReopened: true,
-    editorVerification: "not_run",
-    gameVerification: "not_run",
   };
-  return receipt;
+  return {
+    assembled, structures, previews, elapsedMs, architecture, revalidationMs, layout, decor, spec,
+    decoration, objects, resources, scenicTypes, state, receipt, surfaceDetails, regionalFeatures
+  };
 }

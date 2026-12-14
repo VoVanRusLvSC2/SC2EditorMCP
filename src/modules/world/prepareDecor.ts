@@ -66,6 +66,147 @@ export async function prepareDecor(
   shoreWater?: readonly (readonly number[])[],
   retryAccent?: RetryAccent,
 ) {
+  const landscapeReservationsStage = await prepareLandscapeReservations(spec, plan, structures, palette, surface, campaign, structureActors, reserved, coverage, ridges, regionalPavedYards, talus, canyons, forestCrests, waysides, ruralWoodland, roadsideYards, redstoneDrainage, canyonLiquid, lavaShore, jungleSites, jungleStonework, jungleWaterworks, jungleExpedition, fitCourtDecor, shoreWater, retryAccent);
+  const {
+    feedback, scenicTypes, redstoneDetails, agriaDetails, crestBudget, measuredActor, woodlandPalette,
+    inDressedCut, respectsScene, inFarmPlot, routes, railBlocks, used, placements, landscapeVariants,
+    evidence, qualifying, jungleDetails, marsaraDetails, dressedEdges, workYards, freightBlocks, sites,
+    marsaraInput, railSegments, catalog, browse, descriptions, focusWoodland, sourceTileSets, target,
+    linked, linkedTypes, naturalBoundary, looseLights, requiredDecor, edgeActors, backfill, habitat,
+    accents, initialReservations, tarsonisClearings
+  } = landscapeReservationsStage;
+  const appendLandscape = async (
+    props: (Omit<MarsaraProp, "role"> & { role: string })[],
+    limit: number,
+    site?: Pick<WorkYard, "floor"> & Partial<Pick<WorkYard, "approach">>,
+  ) => {
+    let placed = 0;
+    for (const prop of props) {
+      if (placed >= limit) break;
+      if(await placeLandscapeProp(landscapeReservationsStage,prop,site,feedback)) placed++;
+    }
+  };
+  const rejectionReason = () => feedback.reason;
+  return {
+    dressedEdges,
+    placements,
+    appendLandscape,
+    surface,
+    structures,
+    spec,
+    plan,
+    rejectionReason,
+    palette,
+    used,
+    scenicTypes,
+    marsaraDetails,
+    workYards,
+    freightBlocks,
+    waysides,
+    roadsideYards,
+    redstoneDrainage,
+    structureActors,
+    jungleExpedition,
+    jungleSites,
+    measuredActor,
+    evidence,
+    qualifying,
+    jungleDetails,
+    jungleWaterworks,
+    jungleStonework,
+    woodlandPalette,
+    reserved,
+    ruralWoodland,
+    lavaShore,
+    canyonLiquid,
+    talus,
+    canyons,
+    campaign,
+    sites,
+    routes,
+    marsaraInput,
+    railSegments,
+    coverage,
+    catalog,
+    browse,
+    descriptions,
+    focusWoodland,
+    sourceTileSets,
+    target,
+    linked,
+    inFarmPlot,
+    linkedTypes,
+    naturalBoundary,
+    inDressedCut,
+    railBlocks,
+    respectsScene,
+    fitCourtDecor,
+    looseLights,
+    requiredDecor,
+    edgeActors,
+    backfill,
+    forestCrests,
+    crestBudget,
+    habitat,
+    ridges,
+    accents,
+    retryAccent,
+    initialReservations,
+    agriaDetails,
+    redstoneDetails,
+    landscapeVariants,
+    tarsonisClearings,
+  };
+}
+
+export function sceneLimits(plan:WorldLayout,placements:PlacementObject[]) {
+  const localLimits =
+    plan.architecture?.sites.flatMap((site) =>
+      site.actionArea && site.scene?.actorCaps
+        ? [{ area: site.actionArea, caps: site.scene.actorCaps }]
+        : [],
+    ) ?? [];
+  return (actor: string, position: { x: number; y: number }) =>
+    localLimits.every(({ area, caps }) => {
+      if (!Object.hasOwn(caps, actor)) return true;
+      const contains = (p: { x: number; y: number }) =>
+        Math.hypot(p.x - area.x, p.y - area.y) <= area.radius + 3;
+      return (
+        !contains(position) ||
+        placements.filter((p) => p.catalogId === actor && contains(p.position)).length < caps[actor]
+      );
+    });
+}
+
+
+async function prepareLandscapeReservations(
+  spec: WorldSpec,
+  plan: WorldLayout,
+  structures: Structures,
+  palette: DecorPalette,
+  surface: TerrainState,
+  campaign?: CampaignLandscape,
+  structureActors: string[] = [],
+  reserved: { x: number; y: number; radius: number }[] = [],
+  coverage?: DecorCoverage,
+  ridges: RedstoneRidge[] = [],
+  regionalPavedYards = false,
+  talus: ReturnType<typeof planRedstoneTalus> = [],
+  canyons: ReturnType<typeof planRedstoneCanyons>["cuts"] = [],
+  forestCrests: ReturnType<typeof planAgriaForestCrests> = [],
+  waysides: ReturnType<typeof planRedstoneWaysides> = [],
+  ruralWoodland: ReturnType<typeof shapeRuralWoodland> = [],
+  roadsideYards: ReturnType<typeof planAgriaRoadside> = [],
+  redstoneDrainage?: ReturnType<typeof shapeRedstoneDrainage>,
+  canyonLiquid?: (x: number, y: number) => boolean,
+  lavaShore?: ReturnType<typeof shapeRedstoneShore>,
+  jungleSites: ReturnType<typeof fitJungleSites> = [],
+  jungleStonework?: ReturnType<typeof planJungleStonework>,
+  jungleWaterworks?: ReturnType<typeof planJungleWaterworks>,
+  jungleExpedition?: ReturnType<typeof planJungleExpedition>,
+  fitCourtDecor?: FitCourtDecor,
+  shoreWater?: readonly (readonly number[])[],
+  retryAccent?: RetryAccent,) {
   const { browse, catalog } = palette;
   const placements: PlacementObject[] = [];
   const dressedEdges = structures.contours.filter((contour) => contour.dressing);
@@ -179,39 +320,222 @@ export async function prepareDecor(
       road.from === junction || road.to === junction ? ruralRouteProfile(road, junction) : road,
     );
   const crestBudget = Math.round((spec.decorTarget ?? 0) * 0.16);
-  let sitingRejection = "";
-  const appendLandscape = async (
-    props: (Omit<MarsaraProp, "role"> & { role: string })[],
-    limit: number,
-    site?: Pick<WorkYard, "floor"> & Partial<Pick<WorkYard, "approach">>,
-  ) => {
-    let placed = 0;
-    for (const prop of props) {
-      if (placed >= limit) break;
-      sitingRejection = "actor unavailable or outside decor budget";
+  const feedback = {reason:""};
+  return {
+    feedback, campaign, scenicTypes, surface, redstoneDetails, spec, agriaDetails, crestBudget,
+    measuredActor, availableVariants, woodlandPalette, plan, inDressedCut, respectsScene,
+    reservedYardClearance, inFarmPlot, junctionRoads, routes, railBlocks, structures, reserved, used,
+    jungleSites, jungleStonework, jungleWaterworks, shoreWater, lavaShore, canyonLiquid,
+    regionalPavedYards, fitCourtDecor, placements, landscapeVariants, evidence, qualifying,
+    jungleDetails, marsaraDetails, dressedEdges, palette, workYards, freightBlocks, waysides,
+    roadsideYards, redstoneDrainage, structureActors, jungleExpedition, ruralWoodland, talus, canyons,
+    sites, marsaraInput, railSegments, coverage, catalog, browse, descriptions, focusWoodland,
+    sourceTileSets, target, linked, linkedTypes, naturalBoundary, looseLights, requiredDecor, edgeActors,
+    backfill, forestCrests, habitat, ridges, accents, retryAccent, initialReservations, tarsonisClearings
+  };
+}
+
+
+async function placeLandscapeProp(context:Awaited<ReturnType<typeof prepareLandscapeReservations>>, prop:Omit<MarsaraProp, "role"> & {role:string}, site:Pick<WorkYard,"floor"> & Partial<Pick<WorkYard,"approach">> | undefined, feedback:{reason:string}) {
+  const landscapeModelStage = await resolveLandscapeModel(context, prop, site, feedback);
+  if (landscapeModelStage.done) return landscapeModelStage.result;
+  const landscapeClearanceStage = measureLandscapeClearance(landscapeModelStage.value);
+  if (landscapeClearanceStage.done) return landscapeClearanceStage.result;
+  const {
+    surface, orientedFootprint, bounds, width, depth, x, y, quarter, spec, railBlocks,
+    reservedYardClearance, structures, port, reserved, plan, used, radius, clearance, ruin, jungleScene,
+    jungleSites, jungleStonework, jungleWaterworks, workPocket, points, frontage, shoreEquipment,
+    shoreWater, poolIslet, islandRock, lavaShore, canyonLiquid, regionalPavedYards, agria, redstone,
+    cityWoodland, jungleCanopy, woodlandTree, shorelineDetail, cliffEquipment, fitCourtDecor, placements,
+    model, natural, landscapeVariants, scenicTypes, evidence, qualifying, agriaDetails, redstoneDetails,
+    jungle, jungleDetails, marsaraDetails
+  } = landscapeClearanceStage.value;
+      const ground = surface.heights.sample(prop);
+      if (orientedFootprint) {
+        const footprint = [];
+        const cos = Math.cos(prop.rotation),
+          sin = Math.sin(prop.rotation);
+        for (let j = 0; j <= 4; j++)
+          for (let i = 0; i <= 4; i++) {
+            const u = prop.scale * (bounds.min[0] + (width * i) / 4);
+            const v = prop.scale * (bounds.min[1] + (depth * j) / 4);
+            const point = { x: x + u * cos - v * sin, y: y + u * sin + v * cos };
+            if (
+              quarter ||
+              (point.x > 0 && point.x < spec.width && point.y > 0 && point.y < spec.height)
+            )
+              footprint.push(point);
+          }
+        if (
+          footprint.some(
+            (p) =>
+              railBlocks(p, 1.2) ||
+              (site &&
+                (areaDistance(site.floor, p) < 0 ||
+                  (site.approach && areaDistance(site.approach, p) >= 0))) ||
+              (!site && reservedYardClearance(p) < 0.35) ||
+              (quarter &&
+                (p.x < 1 ||
+                  p.y < 1 ||
+                  p.x > spec.width - 1 ||
+                  p.y > spec.height - 1 ||
+                  riverDepth(p.x, p.y, structures) > 0.12)) ||
+              (port &&
+                (Math.abs(surface.heights.sample(p).height - ground.height) > 1.15 ||
+                  ((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & 5) !== 0 ||
+                  reserved.some((unit) => Math.hypot(unit.x - p.x, unit.y - p.y) < unit.radius))) ||
+              plan.routes.some((route) => routeEdgeDistance(p, route) < 1.35) ||
+              plan.defense?.bases.some((base) => areaDistance(base.bounds, p) > -2.5),
+          )
+        )
+          return false;
+      }
+      const overlap = used.find((p) => Math.hypot(p.x - x, p.y - y) < p.radius + radius);
+      feedback.reason = overlap
+        ? "occupied near " + JSON.stringify(overlap)
+        : "clearance or hidden terrain";
+      if (
+        (!orientedFootprint && (clearance < radius + 0.48 || railBlocks(prop, radius))) ||
+        (ruin &&
+          plan.defense?.bases.some((base) => areaDistance(base.bounds, prop) > -radius - 2)) ||
+        (!jungleScene && jungleSiteClearance(jungleSites, prop) < radius) ||
+        (!jungleScene && jungleStonework && stoneworkClearance(jungleStonework, prop) < radius) ||
+        (!jungleScene &&
+          jungleWaterworks &&
+          waterworksClearance(jungleWaterworks, prop) < radius) ||
+        plan.zones.some((z) => Math.hypot(z.center.x - x, z.center.y - y) < radius + 3.5) ||
+        overlap ||
+        structures.facility.spaces.some((space) => facilitySpaceDistance(space, prop) > -radius) ||
+        structures.facility.passages.some((pass) => facilityPassageDistance(pass, prop) < radius) ||
+        structures.perimeter.some((edge) => perimeterBlocks(edge, prop, radius)) ||
+        (!workPocket &&
+          structures.facility.grounds.some(
+            (ground) => areaDistance(ground.area, prop) > -radius,
+          )) ||
+        structures.chambers.some((room) => roomDistance(room, x, y) < radius) ||
+        points.some((p) => {
+          if (p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1)
+            return !frontage;
+          return (
+            ((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) &
+              (TERRAIN_CLIFF_HOLE_BIT | TERRAIN_HIDDEN_BIT)) !==
+              0 ||
+            (shoreEquipment && !!shoreWater?.[Math.floor(p.y)]?.[Math.floor(p.x)]) ||
+            (poolIslet
+              ? (surface.heights.sample(p).mask & 255) !== 2
+              : islandRock
+                ? !lavaShore?.dryIsland(p.x, p.y)
+                : riverDepth(p.x, p.y, structures) > 0.1) ||
+            canyonLiquid?.(p.x, p.y)
+          );
+        })
+      )
+        return false;
+      if (
+        regionalPavedYards &&
+        (agria || (redstone && prop.role !== "redstone-work-yard")) &&
+        ["AgriaConcrete", "RedstonePanels"].includes(dominantMaterial(surface, x, y) ?? "")
+      )
+        return false;
+      const rootedTree =
+        cityWoodland ||
+        jungleCanopy ||
+        woodlandTree ||
+        (prop.actor === "AgriaTree" &&
+          ["agria-slope-belt", "agria-crest-grove", "agria-road-woodland"].includes(prop.role));
+      const maxSlope =
+        rootedTree || orientedFootprint ? 0.53 : shorelineDetail ? 0.47 : ruin ? 0.44 : 0.33;
+      feedback.reason = "slope or elevation change";
+      if (
+        ground.slope > maxSlope ||
+        points.some((p) => {
+          if (frontage && (p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1))
+            return false;
+          const sample = surface.heights.sample(p);
+          return (
+            Math.abs(sample.height - ground.height) >
+              (orientedFootprint
+                ? 1.15
+                : rootedTree
+                  ? 0.8
+                  : ruin
+                    ? 0.82
+                    : shorelineDetail
+                      ? 0.72
+                      : 0.62) ||
+            ((rootedTree || cliffEquipment || shoreEquipment) &&
+              (sample.mask & 255) !== (ground.mask & 255))
+          );
+        })
+      )
+        return false;
+      if (fitCourtDecor?.([{ x, y, radius }]) === false) {
+        feedback.reason = "operational court clearance";
+        return false;
+      }
+      const { scale } = prop;
+      placements.push({
+        kind: "Doodad",
+        catalogId: model.actor.id,
+        variation: model.variation ?? 0,
+        position: { x, y, z: ground.height },
+        rotation: prop.rotation % (Math.PI * 2),
+        flags: { HeightAbsolute: "1" },
+        scale: { x: scale, y: scale, z: scale },
+      });
+      used.push({ x, y, radius });
+      if (natural) {
+        const counts = (landscapeVariants[model.actor.id] ??= {});
+        const variant = model.variation ?? 0;
+        counts[variant] = (counts[variant] ?? 0) + 1;
+      }
+      scenicTypes.add(model.actor.id);
+      if (evidence && scenicActor(evidence, model.actor.id)) qualifying.add(model.actor.id);
+      const details = agria
+        ? agriaDetails
+        : redstone
+          ? redstoneDetails
+          : jungle
+            ? jungleDetails
+            : marsaraDetails;
+      details[prop.role] = (details[prop.role] ?? 0) + 1;
+      if (redstone && prop.actor === "RedstoneTree") details.tree = (details.tree ?? 0) + 1;
+ return true;
+}
+
+
+async function resolveLandscapeModel(context:Awaited<ReturnType<typeof prepareLandscapeReservations>>, prop:Omit<MarsaraProp, "role"> & {role:string}, site:Pick<WorkYard,"floor"> & Partial<Pick<WorkYard,"approach">> | undefined, feedback:{reason:string}) {
+  const {
+    campaign, scenicTypes, surface, redstoneDetails, spec, agriaDetails, crestBudget, measuredActor,
+    availableVariants, woodlandPalette, plan, inDressedCut, respectsScene, reservedYardClearance,
+    inFarmPlot, junctionRoads, routes, railBlocks, structures, reserved, used, jungleSites,
+    jungleStonework, jungleWaterworks, shoreWater, lavaShore, canyonLiquid, regionalPavedYards,
+    fitCourtDecor, placements, landscapeVariants, evidence, qualifying, jungleDetails, marsaraDetails
+  } = context;
+      feedback.reason = "actor unavailable or outside decor budget";
       if (campaign && !scenicTypes.has(prop.actor) && scenicTypes.size >= campaign.decorBudget.max)
-        continue;
+        return { done: true as const, result: false };
       if (
         prop.role === "grove" &&
         ["MarSaraConcrete", "MarSaraPanels"].includes(
           dominantMaterial(surface, prop.x, prop.y) ?? "",
         )
       )
-        continue;
+        return { done: true as const, result: false };
       if (
         prop.actor === "RedstoneTree" &&
         (redstoneDetails["tree"] ?? 0) >= (spec.decorTarget ?? 0) * 0.11
       )
-        continue;
+        return { done: true as const, result: false };
       if (
         prop.role === "agria-canopy" &&
         (agriaDetails[prop.role] ?? 0) >= (spec.decorTarget ?? 0) * 0.67
       )
-        continue;
+        return { done: true as const, result: false };
       if (prop.role === "agria-crest-grove" && (agriaDetails[prop.role] ?? 0) >= crestBudget)
-        continue;
+        return { done: true as const, result: false };
       let model = await measuredActor(prop.actor, 0);
-      if (!model) continue;
+      if (!model) return { done: true as const, result: false };
       const agria = prop.role.startsWith("agria-");
       const redstone = prop.role.startsWith("redstone-");
       const woodland = prop.role.startsWith("woodland-");
@@ -281,7 +605,7 @@ export async function prepareDecor(
           (route) => !crownClearance(width, depth, prop.scale, routeEdgeDistance(prop, route)),
         )
       )
-        continue;
+        return { done: true as const, result: false };
       const softPlants =
         (jungle && !jungleCanopy && !jungleScene) ||
         (woodland && !woodlandTree) ||
@@ -326,13 +650,27 @@ export async function prepareDecor(
                   Math.hypot(width, depth) *
                   (junctionGrove ? 0.1 : islandRock ? 0.31 : plantingFootprint),
               );
+  return { done: false as const, value:  { prop, inDressedCut, radius, respectsScene, model, site, reservedYardClearance, inFarmPlot, junctionGrove, junctionUnderstory, junctionRoads, tarsonisStructure, jungle, shorelineDetail, plan, routes, feedback, surface, orientedFootprint, bounds, width, depth, quarter, spec, railBlocks, structures, port, reserved, used, ruin, jungleScene, jungleSites, jungleStonework, jungleWaterworks, workPocket, frontage, shoreWater, poolIslet, islandRock, lavaShore, canyonLiquid, regionalPavedYards, agria, redstone, cityWoodland, jungleCanopy, woodlandTree, fitCourtDecor, placements, natural, landscapeVariants, scenicTypes, evidence, qualifying, agriaDetails, redstoneDetails, jungleDetails, marsaraDetails } };
+}
+
+function measureLandscapeClearance(stageInput: Extract<Awaited<ReturnType<typeof resolveLandscapeModel>>, {done:false}>["value"]) {
+  const {
+    prop, inDressedCut, radius, respectsScene, model, site, reservedYardClearance, inFarmPlot,
+    junctionGrove, junctionUnderstory, junctionRoads, tarsonisStructure, jungle, shorelineDetail, plan,
+    routes, feedback, surface, orientedFootprint, bounds, width, depth, quarter, spec, railBlocks,
+    structures, port, reserved, used, ruin, jungleScene, jungleSites, jungleStonework, jungleWaterworks,
+    workPocket, frontage, shoreWater, poolIslet, islandRock, lavaShore, canyonLiquid, regionalPavedYards,
+    agria, redstone, cityWoodland, jungleCanopy, woodlandTree, fitCourtDecor, placements, natural,
+    landscapeVariants, scenicTypes, evidence, qualifying, agriaDetails, redstoneDetails, jungleDetails,
+    marsaraDetails
+  } = stageInput;
       const { x, y } = prop;
       const cliffEquipment = prop.role === "cliff-edge-equipment";
       const shoreEquipment = prop.role === "shore-equipment";
-      if (inDressedCut(prop, radius)) continue;
-      if (!respectsScene(model.actor.id, prop)) continue;
-      if (!site && reservedYardClearance(prop) < radius + 0.5) continue;
-      if (prop.role !== "agria-crop" && inFarmPlot(x, y, radius)) continue;
+      if (inDressedCut(prop, radius)) return { done: true as const, result: false };
+      if (!respectsScene(model.actor.id, prop)) return { done: true as const, result: false };
+      if (!site && reservedYardClearance(prop) < radius + 0.5) return { done: true as const, result: false };
+      if (prop.role !== "agria-crop" && inFarmPlot(x, y, radius)) return { done: true as const, result: false };
       const points = [
         { x, y },
         { x: x + radius, y },
@@ -350,248 +688,6 @@ export async function prepareDecor(
               shorelineDetail
             ? Math.min(...plan.routes.map((route) => routeEdgeDistance(prop, route)))
             : marsaraRouteClearance(prop, routes);
-      sitingRejection = "footprint";
-      const ground = surface.heights.sample(prop);
-      if (orientedFootprint) {
-        const footprint = [];
-        const cos = Math.cos(prop.rotation),
-          sin = Math.sin(prop.rotation);
-        for (let j = 0; j <= 4; j++)
-          for (let i = 0; i <= 4; i++) {
-            const u = prop.scale * (bounds.min[0] + (width * i) / 4);
-            const v = prop.scale * (bounds.min[1] + (depth * j) / 4);
-            const point = { x: x + u * cos - v * sin, y: y + u * sin + v * cos };
-            if (
-              quarter ||
-              (point.x > 0 && point.x < spec.width && point.y > 0 && point.y < spec.height)
-            )
-              footprint.push(point);
-          }
-        if (
-          footprint.some(
-            (p) =>
-              railBlocks(p, 1.2) ||
-              (site &&
-                (areaDistance(site.floor, p) < 0 ||
-                  (site.approach && areaDistance(site.approach, p) >= 0))) ||
-              (!site && reservedYardClearance(p) < 0.35) ||
-              (quarter &&
-                (p.x < 1 ||
-                  p.y < 1 ||
-                  p.x > spec.width - 1 ||
-                  p.y > spec.height - 1 ||
-                  riverDepth(p.x, p.y, structures) > 0.12)) ||
-              (port &&
-                (Math.abs(surface.heights.sample(p).height - ground.height) > 1.15 ||
-                  ((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & 5) !== 0 ||
-                  reserved.some((unit) => Math.hypot(unit.x - p.x, unit.y - p.y) < unit.radius))) ||
-              plan.routes.some((route) => routeEdgeDistance(p, route) < 1.35) ||
-              plan.defense?.bases.some((base) => areaDistance(base.bounds, p) > -2.5),
-          )
-        )
-          continue;
-      }
-      const overlap = used.find((p) => Math.hypot(p.x - x, p.y - y) < p.radius + radius);
-      sitingRejection = overlap
-        ? "occupied near " + JSON.stringify(overlap)
-        : "clearance or hidden terrain";
-      if (
-        (!orientedFootprint && (clearance < radius + 0.48 || railBlocks(prop, radius))) ||
-        (ruin &&
-          plan.defense?.bases.some((base) => areaDistance(base.bounds, prop) > -radius - 2)) ||
-        (!jungleScene && jungleSiteClearance(jungleSites, prop) < radius) ||
-        (!jungleScene && jungleStonework && stoneworkClearance(jungleStonework, prop) < radius) ||
-        (!jungleScene &&
-          jungleWaterworks &&
-          waterworksClearance(jungleWaterworks, prop) < radius) ||
-        plan.zones.some((z) => Math.hypot(z.center.x - x, z.center.y - y) < radius + 3.5) ||
-        overlap ||
-        structures.facility.spaces.some((space) => facilitySpaceDistance(space, prop) > -radius) ||
-        structures.facility.passages.some((pass) => facilityPassageDistance(pass, prop) < radius) ||
-        structures.perimeter.some((edge) => perimeterBlocks(edge, prop, radius)) ||
-        (!workPocket &&
-          structures.facility.grounds.some(
-            (ground) => areaDistance(ground.area, prop) > -radius,
-          )) ||
-        structures.chambers.some((room) => roomDistance(room, x, y) < radius) ||
-        points.some((p) => {
-          if (p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1)
-            return !frontage;
-          return (
-            ((surface.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) &
-              (TERRAIN_CLIFF_HOLE_BIT | TERRAIN_HIDDEN_BIT)) !==
-              0 ||
-            (shoreEquipment && !!shoreWater?.[Math.floor(p.y)]?.[Math.floor(p.x)]) ||
-            (poolIslet
-              ? (surface.heights.sample(p).mask & 255) !== 2
-              : islandRock
-                ? !lavaShore?.dryIsland(p.x, p.y)
-                : riverDepth(p.x, p.y, structures) > 0.1) ||
-            canyonLiquid?.(p.x, p.y)
-          );
-        })
-      )
-        continue;
-      if (
-        regionalPavedYards &&
-        (agria || (redstone && prop.role !== "redstone-work-yard")) &&
-        ["AgriaConcrete", "RedstonePanels"].includes(dominantMaterial(surface, x, y) ?? "")
-      )
-        continue;
-      const rootedTree =
-        cityWoodland ||
-        jungleCanopy ||
-        woodlandTree ||
-        (prop.actor === "AgriaTree" &&
-          ["agria-slope-belt", "agria-crest-grove", "agria-road-woodland"].includes(prop.role));
-      const maxSlope =
-        rootedTree || orientedFootprint ? 0.53 : shorelineDetail ? 0.47 : ruin ? 0.44 : 0.33;
-      sitingRejection = "slope or elevation change";
-      if (
-        ground.slope > maxSlope ||
-        points.some((p) => {
-          if (frontage && (p.x < 1 || p.y < 1 || p.x >= spec.width - 1 || p.y >= spec.height - 1))
-            return false;
-          const sample = surface.heights.sample(p);
-          return (
-            Math.abs(sample.height - ground.height) >
-              (orientedFootprint
-                ? 1.15
-                : rootedTree
-                  ? 0.8
-                  : ruin
-                    ? 0.82
-                    : shorelineDetail
-                      ? 0.72
-                      : 0.62) ||
-            ((rootedTree || cliffEquipment || shoreEquipment) &&
-              (sample.mask & 255) !== (ground.mask & 255))
-          );
-        })
-      )
-        continue;
-      if (fitCourtDecor?.([{ x, y, radius }]) === false) {
-        sitingRejection = "operational court clearance";
-        continue;
-      }
-      const { scale } = prop;
-      placements.push({
-        kind: "Doodad",
-        catalogId: model.actor.id,
-        variation: model.variation ?? 0,
-        position: { x, y, z: ground.height },
-        rotation: prop.rotation % (Math.PI * 2),
-        flags: { HeightAbsolute: "1" },
-        scale: { x: scale, y: scale, z: scale },
-      });
-      used.push({ x, y, radius });
-      if (natural) {
-        const counts = (landscapeVariants[model.actor.id] ??= {});
-        const variant = model.variation ?? 0;
-        counts[variant] = (counts[variant] ?? 0) + 1;
-      }
-      scenicTypes.add(model.actor.id);
-      if (evidence && scenicActor(evidence, model.actor.id)) qualifying.add(model.actor.id);
-      const details = agria
-        ? agriaDetails
-        : redstone
-          ? redstoneDetails
-          : jungle
-            ? jungleDetails
-            : marsaraDetails;
-      details[prop.role] = (details[prop.role] ?? 0) + 1;
-      if (redstone && prop.actor === "RedstoneTree") details.tree = (details.tree ?? 0) + 1;
-      placed++;
-    }
-  };
-  const rejectionReason = () => sitingRejection;
-  return {
-    dressedEdges,
-    placements,
-    appendLandscape,
-    surface,
-    structures,
-    spec,
-    plan,
-    rejectionReason,
-    palette,
-    used,
-    scenicTypes,
-    marsaraDetails,
-    workYards,
-    freightBlocks,
-    waysides,
-    roadsideYards,
-    redstoneDrainage,
-    structureActors,
-    jungleExpedition,
-    jungleSites,
-    measuredActor,
-    evidence,
-    qualifying,
-    jungleDetails,
-    jungleWaterworks,
-    jungleStonework,
-    woodlandPalette,
-    reserved,
-    ruralWoodland,
-    lavaShore,
-    canyonLiquid,
-    talus,
-    canyons,
-    campaign,
-    sites,
-    routes,
-    marsaraInput,
-    railSegments,
-    coverage,
-    catalog,
-    browse,
-    descriptions,
-    focusWoodland,
-    sourceTileSets,
-    target,
-    linked,
-    inFarmPlot,
-    linkedTypes,
-    naturalBoundary,
-    inDressedCut,
-    railBlocks,
-    respectsScene,
-    fitCourtDecor,
-    looseLights,
-    requiredDecor,
-    edgeActors,
-    backfill,
-    forestCrests,
-    crestBudget,
-    habitat,
-    ridges,
-    accents,
-    retryAccent,
-    initialReservations,
-    agriaDetails,
-    redstoneDetails,
-    landscapeVariants,
-    tarsonisClearings,
-  };
-}
-
-export function sceneLimits(plan:WorldLayout,placements:PlacementObject[]) {
-  const localLimits =
-    plan.architecture?.sites.flatMap((site) =>
-      site.actionArea && site.scene?.actorCaps
-        ? [{ area: site.actionArea, caps: site.scene.actorCaps }]
-        : [],
-    ) ?? [];
-  return (actor: string, position: { x: number; y: number }) =>
-    localLimits.every(({ area, caps }) => {
-      if (!Object.hasOwn(caps, actor)) return true;
-      const contains = (p: { x: number; y: number }) =>
-        Math.hypot(p.x - area.x, p.y - area.y) <= area.radius + 3;
-      return (
-        !contains(position) ||
-        placements.filter((p) => p.catalogId === actor && contains(p.position)).length < caps[actor]
-      );
-    });
+      feedback.reason = "footprint";
+  return { done: false as const, value:  { surface, orientedFootprint, bounds, width, depth, x, y, quarter, spec, railBlocks, reservedYardClearance, structures, port, reserved, plan, used, radius, clearance, ruin, jungleScene, jungleSites, jungleStonework, jungleWaterworks, workPocket, points, frontage, shoreEquipment, shoreWater, poolIslet, islandRock, lavaShore, canyonLiquid, regionalPavedYards, agria, redstone, cityWoodland, jungleCanopy, woodlandTree, shorelineDetail, cliffEquipment, fitCourtDecor, placements, model, natural, landscapeVariants, scenicTypes, evidence, qualifying, agriaDetails, redstoneDetails, jungle, jungleDetails, marsaraDetails } };
 }

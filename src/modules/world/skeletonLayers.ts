@@ -27,6 +27,181 @@ export async function prepareSkeleton(
   brief?: ArchitectureBrief,
   compiled?: CompiledWorldSurface,
 ) {
+  const skeletonFeaturesStage = await indexSkeletonFeatures(ctx, planId, style, brief, compiled);
+  const surveyGeometryStage = collectSurveyGeometry(skeletonFeaturesStage);
+  const {
+    spec, width, height, grid, heights, visibility, cropPlots, architecture, defense, portUnits, layout,
+    terrainState, plannedForces, jungleSites, facilities, xy, features, priorities, architectureLayers,
+    structures, reliefSelection, files, objectivePad, regionalMassif, valleyWall, naturalEscarpments,
+    regionalDryFloors, volcanicLowlands, volcanicRims, redstoneTalus, redstoneWaysides,
+    redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards,
+    redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, ridges, regionalRanges,
+    regionalUplands, regionalOutcrops, regionalHills, hillTerraces
+  } = surveyGeometryStage;
+  const survey = {
+    version: 1,
+    name: spec.name.slice(0, 64),
+    source: { gridOrigin: "southwest", planId },
+    width,
+    height,
+    heightRows: grid(width + 1, height + 1, (x, y) => heights.z(x, y)),
+    cliffLevels: grid(width + 1, height + 1, (x, y) => heights.mask(x, y)),
+    cliffMeshCells: grid(width, height, (x, y) => (visibility?.raw(x, y) ?? 0) & 1),
+    ...(cropPlots.length
+      ? {
+          cropPlots: cropPlots.map((plot) => {
+            const bed = farmBed(plot);
+            return {
+              center: [plot.center.x, plot.center.y],
+              radius: plot.radius,
+              ...(bed.type === "polygon" ? { outline: bed.points.map(({ x, y }) => [x, y]) } : {}),
+            };
+          }),
+        }
+      : {}),
+    ...(architecture || defense
+      ? {
+          placements: [
+            ...(defense?.bases ?? []).flatMap((base) => [
+              { kind: "Unit", id: base.townHall, ...base.center },
+              ...base.minerals.map((point) => ({ kind: "Unit", id: "MineralField", ...point })),
+              ...base.support.map(({ id, position }) => ({ kind: "Unit", id, ...position })),
+              ...(base.garrison ?? []).map(({ id, position }) => ({
+                kind: "Unit",
+                id,
+                ...position,
+              })),
+            ]),
+            ...(architecture
+              ? [
+                  ...(portUnits ?? placePortGarrisons(spec, layout, terrainState)).map((unit) => ({
+                    kind: "Unit",
+                    id: unit.catalogId,
+                    x: unit.x,
+                    y: unit.y,
+                    owner: unit.owner,
+                  })),
+                  ...plannedForces,
+                  ...architectureTerrainObjects(terrainState),
+                ]
+              : []),
+          ],
+        }
+      : {}),
+    roads: Object.fromEntries([
+      ...layout.routes.map((route, i) => [
+        route.from + "-" + route.to + "-" + i,
+        route.points.map((p) => [p.x, p.y]),
+      ]),
+      ...(layout.railways ?? []).map((rail) => [rail.id, rail.knots.map((p) => [p.x, p.y])]),
+      ...jungleSites.map((site) => [
+        site.zone + "-approach",
+        [
+          layout.zones.find((zone) => zone.id === site.zone)!.center,
+          site.apron,
+          site.entrance,
+          site.center,
+        ].map((p) => [p.x, p.y]),
+      ]),
+      ...(architecture
+        ? facilities.passages.map((passage) => [
+            "facility-" + passage.zone + "-" + passage.id,
+            passage.points.map(xy),
+          ])
+        : []),
+    ]),
+    features: features.slice(0, 12).map((row) => {
+      if (!architecture) return row;
+      const id = row.title.split(" / ")[0];
+      const role = spec.starts.includes(id)
+        ? "entry"
+        : id === spec.objective
+          ? "objective"
+          : /gate|checkpoint/i.test(id)
+            ? "checkpoint"
+            : priorities.has(id)
+              ? "base"
+              : "terrain";
+      const title = row.title.replace(/([a-z])([A-Z])/g, "$1 $2");
+      return { ...row, role, title: title.slice(0, 60) };
+    }),
+    ...architectureLayers,
+  };
+  const missionArchitecture =
+    style === "architecture" && layout.architecture ? layout.architecture : undefined;
+  return {
+    source: Buffer.from(JSON.stringify(survey) + "\n"),
+    equipment:
+      missionArchitecture && layout.decorGroups.length
+        ? planEquipment(layout, structures)
+        : undefined,
+    metadata: {
+      ...(missionArchitecture && { missionArchitecture }),
+      planId,
+      ...(reliefSelection ? { reliefSelection } : {}),
+      zoneCount: layout.zones.length,
+      geometrySha256: geometrySha(files),
+      ...(objectivePad ? { regionalObjectivePad: objectivePad } : {}),
+      ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
+      ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
+      ...(regionalMassif ? { regionalMassif } : {}),
+      ...(valleyWall ? { valleyWall } : {}),
+      ...(naturalEscarpments ? { naturalEscarpments } : {}),
+      ...(regionalDryFloors.length ? { regionalDryFloors } : {}),
+      ...(volcanicLowlands ? { volcanicLowlands } : {}),
+      ...(volcanicRims ? { volcanicRims } : {}),
+      ...(redstoneTalus.length ? { redstoneTalus } : {}),
+      ...(redstoneWaysides.length ? { redstoneWaysides } : {}),
+      ...(redstoneCliffFinish ? { redstoneCliffFinish } : {}),
+      ...(redstoneCanyons.length ? { redstoneCanyons } : {}),
+      ...(agriaForestCrests.length ? { agriaForestCrests } : {}),
+      ...(ruralWoodland.length
+        ? {
+            ruralWoodland,
+            ...(spec.zones[0].tileSet === "Agria" ? { agriaCenter: ruralWoodland } : {}),
+          }
+        : {}),
+      ...(roadsideYards.length ? { roadsideYards } : {}),
+      ...(layout.ruralMeanders ? { ruralMeanders: layout.ruralMeanders } : {}),
+      ...(jungleSites.length ? { jungleSites } : {}),
+      ...(layout.agriaMeanders ? { agriaMeanders: layout.agriaMeanders } : {}),
+      ...(redstoneDrainage ? { redstoneDrainage } : {}),
+      ...(redstoneCauseway ? { redstoneCauseway } : {}),
+      ...(redstoneLavaArms
+        ? {
+            redstoneLavaArms: {
+              arms: redstoneLavaArms.arms,
+              centralCells: redstoneLavaArms.centralCells,
+              islands: redstoneLavaArms.shoreline.islands,
+              bankVertices: redstoneLavaArms.shoreline.bankVertices,
+              sharpBanks: redstoneLavaArms.sharpBanks,
+            },
+          }
+        : {}),
+      ...(regionalBaseContours.length ? { regionalBaseContours } : {}),
+      ...(ridges.length ? { regionalRidges: ridges.map(({ rows, ...ridge }) => ridge) } : {}),
+      ...(regionalRanges.length
+        ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) }
+        : {}),
+      ...(regionalUplands.length
+        ? { regionalUplands: regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) }
+        : {}),
+      ...(regionalOutcrops.length
+        ? { regionalOutcrops: regionalOutcrops.map(({ rows, ...form }) => form) }
+        : {}),
+      ...(regionalHills?.length ? { regionalHills, hillTerraces } : {}),
+      phase: "before-build",
+    },
+  };
+}
+
+
+async function indexSkeletonFeatures(
+  ctx: SkeletonLayersContext,
+  planId: string,
+  style?: TacticalStyle,
+  brief?: ArchitectureBrief,
+  compiled?: CompiledWorldSurface,) {
   const { spec, layout, sets, campaign, structures, zonePalettes } =
     await ctx.loadSurfaceInputs(planId);
   const {
@@ -179,6 +354,27 @@ export async function prepareSkeleton(
         : {}),
     };
   });
+  return {
+    spec, structures, portFloors, features, defense, jungleSites, architecture, layout, brief,
+    terrainState, width, height, grid, heights, visibility, portUnits, plannedForces, priorities,
+    reliefSelection, files, objectivePad, regionalMassif, valleyWall, naturalEscarpments,
+    regionalDryFloors, volcanicLowlands, volcanicRims, redstoneTalus, redstoneWaysides,
+    redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards,
+    redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, ridges, regionalRanges,
+    regionalUplands, regionalOutcrops, regionalHills, hillTerraces
+  };
+}
+
+function collectSurveyGeometry(stageInput: Awaited<ReturnType<typeof indexSkeletonFeatures>>) {
+  const {
+    spec, structures, portFloors, features, defense, jungleSites, architecture, layout, brief,
+    terrainState, width, height, grid, heights, visibility, portUnits, plannedForces, priorities,
+    reliefSelection, files, objectivePad, regionalMassif, valleyWall, naturalEscarpments,
+    regionalDryFloors, volcanicLowlands, volcanicRims, redstoneTalus, redstoneWaysides,
+    redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards,
+    redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, ridges, regionalRanges,
+    regionalUplands, regionalOutcrops, regionalHills, hillTerraces
+  } = stageInput;
   const liquid = spec.portLandscape
     ? "Runoff basin"
     : spec.zones[0].tileSet === "Redstone"
@@ -368,159 +564,13 @@ export async function prepareSkeleton(
         }),
       }
     : {};
-  const survey = {
-    version: 1,
-    name: spec.name.slice(0, 64),
-    source: { gridOrigin: "southwest", planId },
-    width,
-    height,
-    heightRows: grid(width + 1, height + 1, (x, y) => heights.z(x, y)),
-    cliffLevels: grid(width + 1, height + 1, (x, y) => heights.mask(x, y)),
-    cliffMeshCells: grid(width, height, (x, y) => (visibility?.raw(x, y) ?? 0) & 1),
-    ...(cropPlots.length
-      ? {
-          cropPlots: cropPlots.map((plot) => {
-            const bed = farmBed(plot);
-            return {
-              center: [plot.center.x, plot.center.y],
-              radius: plot.radius,
-              ...(bed.type === "polygon" ? { outline: bed.points.map(({ x, y }) => [x, y]) } : {}),
-            };
-          }),
-        }
-      : {}),
-    ...(architecture || defense
-      ? {
-          placements: [
-            ...(defense?.bases ?? []).flatMap((base) => [
-              { kind: "Unit", id: base.townHall, ...base.center },
-              ...base.minerals.map((point) => ({ kind: "Unit", id: "MineralField", ...point })),
-              ...base.support.map(({ id, position }) => ({ kind: "Unit", id, ...position })),
-              ...(base.garrison ?? []).map(({ id, position }) => ({
-                kind: "Unit",
-                id,
-                ...position,
-              })),
-            ]),
-            ...(architecture
-              ? [
-                  ...(portUnits ?? placePortGarrisons(spec, layout, terrainState)).map((unit) => ({
-                    kind: "Unit",
-                    id: unit.catalogId,
-                    x: unit.x,
-                    y: unit.y,
-                    owner: unit.owner,
-                  })),
-                  ...plannedForces,
-                  ...architectureTerrainObjects(terrainState),
-                ]
-              : []),
-          ],
-        }
-      : {}),
-    roads: Object.fromEntries([
-      ...layout.routes.map((route, i) => [
-        route.from + "-" + route.to + "-" + i,
-        route.points.map((p) => [p.x, p.y]),
-      ]),
-      ...(layout.railways ?? []).map((rail) => [rail.id, rail.knots.map((p) => [p.x, p.y])]),
-      ...jungleSites.map((site) => [
-        site.zone + "-approach",
-        [
-          layout.zones.find((zone) => zone.id === site.zone)!.center,
-          site.apron,
-          site.entrance,
-          site.center,
-        ].map((p) => [p.x, p.y]),
-      ]),
-      ...(architecture
-        ? facilities.passages.map((passage) => [
-            "facility-" + passage.zone + "-" + passage.id,
-            passage.points.map(xy),
-          ])
-        : []),
-    ]),
-    features: features.slice(0, 12).map((row) => {
-      if (!architecture) return row;
-      const id = row.title.split(" / ")[0];
-      const role = spec.starts.includes(id)
-        ? "entry"
-        : id === spec.objective
-          ? "objective"
-          : /gate|checkpoint/i.test(id)
-            ? "checkpoint"
-            : priorities.has(id)
-              ? "base"
-              : "terrain";
-      const title = row.title.replace(/([a-z])([A-Z])/g, "$1 $2");
-      return { ...row, role, title: title.slice(0, 60) };
-    }),
-    ...architectureLayers,
-  };
-  const missionArchitecture =
-    style === "architecture" && layout.architecture ? layout.architecture : undefined;
   return {
-    source: Buffer.from(JSON.stringify(survey) + "\n"),
-    equipment:
-      missionArchitecture && layout.decorGroups.length
-        ? planEquipment(layout, structures)
-        : undefined,
-    metadata: {
-      ...(missionArchitecture && { missionArchitecture }),
-      planId,
-      ...(reliefSelection ? { reliefSelection } : {}),
-      zoneCount: layout.zones.length,
-      geometrySha256: geometrySha(files),
-      ...(objectivePad ? { regionalObjectivePad: objectivePad } : {}),
-      ...(layout.farmPlots ? { farmPlots: layout.farmPlots } : {}),
-      ...(layout.shoreRoad ? { shoreRoad: layout.shoreRoad } : {}),
-      ...(regionalMassif ? { regionalMassif } : {}),
-      ...(valleyWall ? { valleyWall } : {}),
-      ...(naturalEscarpments ? { naturalEscarpments } : {}),
-      ...(regionalDryFloors.length ? { regionalDryFloors } : {}),
-      ...(volcanicLowlands ? { volcanicLowlands } : {}),
-      ...(volcanicRims ? { volcanicRims } : {}),
-      ...(redstoneTalus.length ? { redstoneTalus } : {}),
-      ...(redstoneWaysides.length ? { redstoneWaysides } : {}),
-      ...(redstoneCliffFinish ? { redstoneCliffFinish } : {}),
-      ...(redstoneCanyons.length ? { redstoneCanyons } : {}),
-      ...(agriaForestCrests.length ? { agriaForestCrests } : {}),
-      ...(ruralWoodland.length
-        ? {
-            ruralWoodland,
-            ...(spec.zones[0].tileSet === "Agria" ? { agriaCenter: ruralWoodland } : {}),
-          }
-        : {}),
-      ...(roadsideYards.length ? { roadsideYards } : {}),
-      ...(layout.ruralMeanders ? { ruralMeanders: layout.ruralMeanders } : {}),
-      ...(jungleSites.length ? { jungleSites } : {}),
-      ...(layout.agriaMeanders ? { agriaMeanders: layout.agriaMeanders } : {}),
-      ...(redstoneDrainage ? { redstoneDrainage } : {}),
-      ...(redstoneCauseway ? { redstoneCauseway } : {}),
-      ...(redstoneLavaArms
-        ? {
-            redstoneLavaArms: {
-              arms: redstoneLavaArms.arms,
-              centralCells: redstoneLavaArms.centralCells,
-              islands: redstoneLavaArms.shoreline.islands,
-              bankVertices: redstoneLavaArms.shoreline.bankVertices,
-              sharpBanks: redstoneLavaArms.sharpBanks,
-            },
-          }
-        : {}),
-      ...(regionalBaseContours.length ? { regionalBaseContours } : {}),
-      ...(ridges.length ? { regionalRidges: ridges.map(({ rows, ...ridge }) => ridge) } : {}),
-      ...(regionalRanges.length
-        ? { regionalRanges: regionalRanges.map(({ rows, ...range }) => range) }
-        : {}),
-      ...(regionalUplands.length
-        ? { regionalUplands: regionalUplands.map(({ anchor, cells }) => ({ anchor, cells })) }
-        : {}),
-      ...(regionalOutcrops.length
-        ? { regionalOutcrops: regionalOutcrops.map(({ rows, ...form }) => form) }
-        : {}),
-      ...(regionalHills?.length ? { regionalHills, hillTerraces } : {}),
-      phase: "before-build",
-    },
+    spec, width, height, grid, heights, visibility, cropPlots, architecture, defense, portUnits, layout,
+    terrainState, plannedForces, jungleSites, facilities, xy, features, priorities, architectureLayers,
+    structures, reliefSelection, files, objectivePad, regionalMassif, valleyWall, naturalEscarpments,
+    regionalDryFloors, volcanicLowlands, volcanicRims, redstoneTalus, redstoneWaysides,
+    redstoneCliffFinish, redstoneCanyons, agriaForestCrests, ruralWoodland, roadsideYards,
+    redstoneDrainage, redstoneCauseway, redstoneLavaArms, regionalBaseContours, ridges, regionalRanges,
+    regionalUplands, regionalOutcrops, regionalHills, hillTerraces
   };
 }

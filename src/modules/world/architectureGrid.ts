@@ -256,182 +256,13 @@ export function architectureGridHtml(grid: ReturnType<typeof architectureGrid>, 
     const localRoutes=new Map(atlas?.routes.map(r=>[r.id,r])??[]);
     const sectors=new Map(atlas?.sectors.map(s=>[s.id,s])??[]);
     const layerButtons=new Map();
-    function setLayer(key,visible){
-      layerButtons.get(key)?.setAttribute("aria-pressed",String(visible));
-      document.querySelector("#layer-"+key)?.classList.toggle("atlas-hidden",!visible);
-    }
-    if(atlas)for(const button of document.querySelectorAll(".layer-toggle")){
-      const {layer}=button.dataset;
-      layerButtons.set(layer,button);
-      button.addEventListener("click",()=>setLayer(layer,button.getAttribute("aria-pressed")!=="true"));
-    }
-    coverageToggle?.addEventListener("click",()=>{
-      const visible=coverageLayer.hidden;
-      coverageLayer.hidden=!visible;
-      coverageLegend.hidden=!visible;
-      coverageToggle.setAttribute("aria-pressed",String(visible));
-    });
-    let active;
-    const coords=([x,y])=>"("+precise.format(x)+", "+precise.format(y)+")";
-    const extent=([x,y,a,b])=>"X "+precise.format(x)+"–"+precise.format(a)+" · Y "+precise.format(y)+"–"+precise.format(b);
-    const size=([x,y,a,b])=>precise.format(a-x)+" × "+precise.format(b-y)+" кл.";
-    const length=value=>precise.format(value)+" кл.";
-    const cliffName=({set,walls,rampTiles,heightDelta})=>(set??"Неизвестный набор")+
-      " · "+walls+" плиток обрыва · "+rampTiles+" плиток рамп"+
-      (heightDelta?" · ΔZ "+heightDelta.map(z=>precise.format(z)).join("–"):"");
-    function showRows(rows){
-      details.replaceChildren(...rows.flatMap(([key,value])=>[label("dt",key),label("dd",value)]));
-    }
-    function listItems(rows){
-      const list=document.createElement("ul");
-      for(const row of rows)list.append(typeof row==="string"?label("li",row):row);
-      return list;
-    }
-    function disclosure(title,body,open=false){
-      const group=document.createElement("details");group.open=open;
-      group.append(label("summary",title),body);return group;
-    }
-    function hideBlock(){
-      document.querySelector("#cell-picker").replaceChildren();
-      active?.removeAttribute("aria-pressed");
-      if(selectionTiles)selectionTiles.hidden=true;
-      if(selectionLabel)selectionLabel.hidden=true;
-    }
-    function showSector(id){
-      const s=sectors.get(id);
-      if(!s)return;
-      hideBlock();
-      inspectBy.value="sector"; sectorPicker.value=id; routePicker.value="";
-      highlightRoute("");
-      setLayer("sectors",true);
-      const [x,y,a,b]=s.bounds, area=(a-x)*(b-y), ground=s.ground;
-      for(const [key,value] of Object.entries({x,y:data.height-b,width:a-x,height:b-y}))sectorHighlight.setAttribute(key,value);
-      sectorHighlight.classList.remove("atlas-hidden");
-      heading.textContent="Сектор "+s.id+" · "+extent(s.bounds);
-      const territory=Object.entries(s.zones);
-      const mainZones=territory.slice(0,4).map(([id,count])=>(zones.get(id)?.title??id)+" · "+count+" кл.");
-      const countObjects=category=>s.objects.filter(o=>o.category===category).reduce((sum,g)=>sum+g.count,0);
-      const coverage=Object.entries(s.materials), weights=coverage.reduce((sum,[,n])=>sum+n,0);
-      showRows([
-        ["Размер и игровая зона",size(s.bounds)+" · игровая "+s.playable+" из "+area+" кл."],
-        ["Отметки",countObjects("Юниты")+" юнитов · "+countObjects("Постройки")+" зданий · "+countObjects("Ресурсы")+" ресурсов"],
-        ["Высота",s.elevation.map(value=>format.format(value)).join("–")],
-        ["Ярусы",Object.entries(ground.tierCounts).map(([tier,n])=>tier+" ("+n+" кл.)").join(" · ")],
-        ["Уступы и рампы",names(ground.landings)+" / "+names(s.ramps)],
-        ["Склоны и клифы",ground.slopeCells[1]+" кл. 8–22° · "+ground.slopeCells[2]+" кл. от 22° · "+ground.slopeCells[3]+" кл. кромки"],
-        ["Вода",ground.waterCells===undefined?"Нет данных":ground.waterCells+" кл."+
-          (ground.unknownWaterCells?" · ещё "+ground.unknownWaterCells+" кл. в маске без уровня":"")],
-      ]);
-      const notes=territory.flatMap(([id])=>data.brief?.zones?.[id]?
-        [(zones.get(id)?.title??id)+". "+data.brief.zones[id]]:[]);
-      const roads=s.routes.map(r=>{
-        const road=localRoutes.get(r.id), row=document.createElement("li"), link=label("button",r.id+" · "+road.name);
-        link.className="route-link";link.type="button";link.addEventListener("click",()=>showRoute(r.id));
-        row.append(link,label("small"," — "+length(r.length)+" внутри сектора · "+extent(r.bounds)));return row;
-      });
-      const cliffs=ground.cliffTypes?.map(cliffName);
-      surface.replaceChildren(label("h3","Что находится в секторе"),
-        listItems(mainZones.length?mainZones:["Участок вне размеченных зон."]),
-        ...(notes.length?[disclosure("Замысел и назначение зон",listItems(notes),true)]:[]),
-        ...(cliffs?.length?[disclosure("Типы и перепады обрывов",listItems(cliffs),true)]:[]),
-        disclosure("Покрытия и доли",listItems(coverage.map(([id,n])=>material(id).name+" · "+format.format(100*n/weights)+"%"))),
-        disclosure("Проезды через сектор ("+roads.length+")",listItems(roads.length?roads:["Оси проездов в сектор не входят."]),true));
-      const groups=new Map();
-      for(const group of s.objects){
-        if(!groups.has(group.category))groups.set(group.category,[]);
-        groups.get(group.category).push(group.id+" ×"+group.count+(group.owner!==undefined?" · игрок "+group.owner:""));
-      }
-      objects.replaceChildren(label("h3","Расстановка по типам"),...([...groups].map(([category,rows])=>
-        disclosure(category+" ("+rows.length+" тип.)",listItems(rows),category==="Юниты"||category==="Постройки"))));
-      if(!groups.size)objects.append(label("small","Внутри сектора нет центров размещённых объектов."));
-    }
-    function highlightRoute(id){
-      const layer=document.querySelector("#layer-roads");
-      if(!layer)return;
-      layer.classList.toggle("has-route",Boolean(id));
-      for(const route of layer.querySelectorAll("[data-route]"))route.classList.toggle("active",route.dataset.route===id);
-    }
-    function routeProfile(road){
-      const ns="http://www.w3.org/2000/svg", svg=document.createElementNS(ns,"svg");
-      svg.setAttribute("viewBox","0 0 320 112");svg.setAttribute("class","profile");
-      svg.setAttribute("role","img");svg.setAttribute("aria-label","Профиль высоты вдоль проезда");
-      const levels=road.profile.map(p=>p[1]), low=Math.min(...levels), high=Math.max(...levels);
-      const span=Math.max(.1,high-low), path=document.createElementNS(ns,"polyline");
-      const baseline=document.createElementNS(ns,"path");
-      baseline.setAttribute("d","M12 12V88H308");baseline.setAttribute("fill","none");baseline.setAttribute("stroke","#4a6f5f");
-      path.setAttribute("points",road.profile.map(([d,z])=>(12+296*d/Math.max(1,road.length)).toFixed(1)+","+
-        (82-60*(z-low)/span).toFixed(1)).join(" "));
-      path.setAttribute("fill","none");path.setAttribute("stroke","#9ae6df");path.setAttribute("stroke-width","2");
-      const caption=document.createElementNS(ns,"text");
-      caption.setAttribute("x","14");caption.setAttribute("y","105");caption.setAttribute("fill","#c7ddd5");caption.setAttribute("font-size","11");
-      caption.textContent="0 — "+length(road.length)+" · высоты "+format.format(low)+"–"+format.format(high);
-      svg.append(baseline,path,caption);return svg;
-    }
-    function showRoute(id){
-      const road=localRoutes.get(id);
-      highlightRoute(road?.id??"");
-      if(!road)return;
-      routePicker.value=id;
-      setLayer("roads",true);
-      hideBlock();sectorHighlight.classList.add("atlas-hidden"); sectorPicker.value="";
-      heading.textContent=road.id+" · "+road.name;
-      showRows([
-        ["Старт → финиш",coords(road.points[0])+" → "+coords(road.points.at(-1))],
-        ["Длина по оси",length(road.length)],
-        ["Координаты оси",extent(road.bounds)+" · "+size(road.bounds)],
-        ["Ширина",road.width?length(road.width):"Есть трассировка оси. Ширина не измерена."],
-        ...(road.extent?[["Границы полосы по плану",extent(road.extent)+" · "+size(road.extent)]]:[]),
-      ]);
-      surface.replaceChildren(label("h3","Продольный профиль"),routeProfile(road),
-        disclosure("Координаты оси ("+road.points.length+")",listItems(road.points.map(coords))));
-      const rows=atlas.sectors.flatMap(s=>s.routes.filter(r=>r.id===id).map(r=>
-        s.id+" · "+length(r.length)+" · "+extent(r.bounds)));
-      objects.replaceChildren(label("h3","Через какие секторы проходит"),listItems(rows));
-    }
-    sectorPicker?.addEventListener("change",()=>showSector(sectorPicker.value));
-    routePicker?.addEventListener("change",()=>showRoute(routePicker.value));
-    inspectBy?.addEventListener("change",()=>{if(active)choose(active);});
-    if(atlas){
-      showRows([
-        ["Секторы",atlas.sectors.length+" · сетка "+atlas.sectorStep+"×"+atlas.sectorStep],
-        ["Расстановка",atlas.unitMarkers+" отметок юнитов и зданий"],
-        ["Подъёмы и уступы",atlas.rampCount+" рамп · "+atlas.sites.length+" площадок выше яруса "+atlas.baseLevel+" от 9 клеток"],
-        ["Кромка клифа",atlas.cliffCells+" кл."],
-        ["Вода",atlas.waterCells===undefined?"Нет данных":atlas.waterCells+" кл."+
-          (atlas.unknownWaterCells?" · ещё "+atlas.unknownWaterCells+" кл. в маске без уровня":"")],
-      ]);
-    }
-    function paintTiles(c,tiles){
-      tiles.replaceChildren();
-      if(!c.materialTiles?.length)return;
-      tiles.style.gridTemplateColumns="repeat("+c.materialTiles[0].length+",1fr)";
-      const [left,bottom]=c.bounds;
-      for(let y=c.materialTiles.length-1;y>=0;y--)for(const [x,id] of c.materialTiles[y].entries()){
-        const item=document.createElement("span");item.style.background=material(id).color;
-        item.title=(left+x)+", "+(bottom+y)+" · "+material(id).name+" · "+id; tiles.append(item);
-      }
-    }
-    function showOnMap(c,button,primary){
-      if(!selectionTiles||!selectionLabel)return;
-      const visible=Boolean(c.materialTiles?.some(row=>row.some(Boolean)));
-      selectionTiles.hidden=!visible;
-      selectionLabel.hidden=!visible;
-      if(!visible)return;
-      paintTiles(c,selectionTiles);
-      for(const prop of ["left","top","width","height"])selectionTiles.style[prop]=button.style[prop];
-      const x=parseFloat(button.style.left), y=parseFloat(button.style.top), west=x>43;
-      selectionLabel.dataset.side=west?"left":"right";
-      selectionLabel.style.left=(x+(west?-.9:parseFloat(button.style.width)+.9))+"%";
-      selectionLabel.style.top=Math.min(90,y)+"%";
-      const layers=Object.entries(c.textureMix?.weights??{}), total=layers.reduce((sum,[,weight])=>sum+weight,0);
-      const [id,weight]=layers[0]??Object.entries(c.materials)[0]??[];
-      const name=id?material(id).name:"Покрытие";
-      const share=total?" · "+format.format(100*weight/total)+"%":"";
-      const [left,bottom,right,top]=c.bounds;
-      selectionLabel.replaceChildren(label("strong",primary?.title??"Выбранный участок"),label("small",name+share),
-        label("small","X "+left+"–"+right+" · Y "+bottom+"–"+top));
-    }
-    function showSurface(c){
+${sectorNavigatorScript}
+${cellInspectorScript}
+  </script></html>`;
+}
+
+
+const cellInspectorScript = `    function showSurface(c){
       const tiles=document.createElement("div"); tiles.className="material-tiles";
       paintTiles(c,tiles);
       const mix=c.textureMix, layers=Object.entries(mix?.weights??{});
@@ -618,6 +449,180 @@ export function architectureGridHtml(grid: ReturnType<typeof architectureGrid>, 
       if(match)openCell(Number(match[1]),Number(match[2]));
     }
     window.addEventListener("hashchange",jump);
-    jump();
-  </script></html>`;
-}
+    jump();`;
+
+const sectorNavigatorScript = `    function setLayer(key,visible){
+      layerButtons.get(key)?.setAttribute("aria-pressed",String(visible));
+      document.querySelector("#layer-"+key)?.classList.toggle("atlas-hidden",!visible);
+    }
+    if(atlas)for(const button of document.querySelectorAll(".layer-toggle")){
+      const {layer}=button.dataset;
+      layerButtons.set(layer,button);
+      button.addEventListener("click",()=>setLayer(layer,button.getAttribute("aria-pressed")!=="true"));
+    }
+    coverageToggle?.addEventListener("click",()=>{
+      const visible=coverageLayer.hidden;
+      coverageLayer.hidden=!visible;
+      coverageLegend.hidden=!visible;
+      coverageToggle.setAttribute("aria-pressed",String(visible));
+    });
+    let active;
+    const coords=([x,y])=>"("+precise.format(x)+", "+precise.format(y)+")";
+    const extent=([x,y,a,b])=>"X "+precise.format(x)+"–"+precise.format(a)+" · Y "+precise.format(y)+"–"+precise.format(b);
+    const size=([x,y,a,b])=>precise.format(a-x)+" × "+precise.format(b-y)+" кл.";
+    const length=value=>precise.format(value)+" кл.";
+    const cliffName=({set,walls,rampTiles,heightDelta})=>(set??"Неизвестный набор")+
+      " · "+walls+" плиток обрыва · "+rampTiles+" плиток рамп"+
+      (heightDelta?" · ΔZ "+heightDelta.map(z=>precise.format(z)).join("–"):"");
+    function showRows(rows){
+      details.replaceChildren(...rows.flatMap(([key,value])=>[label("dt",key),label("dd",value)]));
+    }
+    function listItems(rows){
+      const list=document.createElement("ul");
+      for(const row of rows)list.append(typeof row==="string"?label("li",row):row);
+      return list;
+    }
+    function disclosure(title,body,open=false){
+      const group=document.createElement("details");group.open=open;
+      group.append(label("summary",title),body);return group;
+    }
+    function hideBlock(){
+      document.querySelector("#cell-picker").replaceChildren();
+      active?.removeAttribute("aria-pressed");
+      if(selectionTiles)selectionTiles.hidden=true;
+      if(selectionLabel)selectionLabel.hidden=true;
+    }
+    function showSector(id){
+      const s=sectors.get(id);
+      if(!s)return;
+      hideBlock();
+      inspectBy.value="sector"; sectorPicker.value=id; routePicker.value="";
+      highlightRoute("");
+      setLayer("sectors",true);
+      const [x,y,a,b]=s.bounds, area=(a-x)*(b-y), ground=s.ground;
+      for(const [key,value] of Object.entries({x,y:data.height-b,width:a-x,height:b-y}))sectorHighlight.setAttribute(key,value);
+      sectorHighlight.classList.remove("atlas-hidden");
+      heading.textContent="Сектор "+s.id+" · "+extent(s.bounds);
+      const territory=Object.entries(s.zones);
+      const mainZones=territory.slice(0,4).map(([id,count])=>(zones.get(id)?.title??id)+" · "+count+" кл.");
+      const countObjects=category=>s.objects.filter(o=>o.category===category).reduce((sum,g)=>sum+g.count,0);
+      const coverage=Object.entries(s.materials), weights=coverage.reduce((sum,[,n])=>sum+n,0);
+      showRows([
+        ["Размер и игровая зона",size(s.bounds)+" · игровая "+s.playable+" из "+area+" кл."],
+        ["Отметки",countObjects("Юниты")+" юнитов · "+countObjects("Постройки")+" зданий · "+countObjects("Ресурсы")+" ресурсов"],
+        ["Высота",s.elevation.map(value=>format.format(value)).join("–")],
+        ["Ярусы",Object.entries(ground.tierCounts).map(([tier,n])=>tier+" ("+n+" кл.)").join(" · ")],
+        ["Уступы и рампы",names(ground.landings)+" / "+names(s.ramps)],
+        ["Склоны и клифы",ground.slopeCells[1]+" кл. 8–22° · "+ground.slopeCells[2]+" кл. от 22° · "+ground.slopeCells[3]+" кл. кромки"],
+        ["Вода",ground.waterCells===undefined?"Нет данных":ground.waterCells+" кл."+
+          (ground.unknownWaterCells?" · ещё "+ground.unknownWaterCells+" кл. в маске без уровня":"")],
+      ]);
+      const notes=territory.flatMap(([id])=>data.brief?.zones?.[id]?
+        [(zones.get(id)?.title??id)+". "+data.brief.zones[id]]:[]);
+      const roads=s.routes.map(r=>{
+        const road=localRoutes.get(r.id), row=document.createElement("li"), link=label("button",r.id+" · "+road.name);
+        link.className="route-link";link.type="button";link.addEventListener("click",()=>showRoute(r.id));
+        row.append(link,label("small"," — "+length(r.length)+" внутри сектора · "+extent(r.bounds)));return row;
+      });
+      const cliffs=ground.cliffTypes?.map(cliffName);
+      surface.replaceChildren(label("h3","Что находится в секторе"),
+        listItems(mainZones.length?mainZones:["Участок вне размеченных зон."]),
+        ...(notes.length?[disclosure("Замысел и назначение зон",listItems(notes),true)]:[]),
+        ...(cliffs?.length?[disclosure("Типы и перепады обрывов",listItems(cliffs),true)]:[]),
+        disclosure("Покрытия и доли",listItems(coverage.map(([id,n])=>material(id).name+" · "+format.format(100*n/weights)+"%"))),
+        disclosure("Проезды через сектор ("+roads.length+")",listItems(roads.length?roads:["Оси проездов в сектор не входят."]),true));
+      const groups=new Map();
+      for(const group of s.objects){
+        if(!groups.has(group.category))groups.set(group.category,[]);
+        groups.get(group.category).push(group.id+" ×"+group.count+(group.owner!==undefined?" · игрок "+group.owner:""));
+      }
+      objects.replaceChildren(label("h3","Расстановка по типам"),...([...groups].map(([category,rows])=>
+        disclosure(category+" ("+rows.length+" тип.)",listItems(rows),category==="Юниты"||category==="Постройки"))));
+      if(!groups.size)objects.append(label("small","Внутри сектора нет центров размещённых объектов."));
+    }
+    function highlightRoute(id){
+      const layer=document.querySelector("#layer-roads");
+      if(!layer)return;
+      layer.classList.toggle("has-route",Boolean(id));
+      for(const route of layer.querySelectorAll("[data-route]"))route.classList.toggle("active",route.dataset.route===id);
+    }
+    function routeProfile(road){
+      const ns="http://www.w3.org/2000/svg", svg=document.createElementNS(ns,"svg");
+      svg.setAttribute("viewBox","0 0 320 112");svg.setAttribute("class","profile");
+      svg.setAttribute("role","img");svg.setAttribute("aria-label","Профиль высоты вдоль проезда");
+      const levels=road.profile.map(p=>p[1]), low=Math.min(...levels), high=Math.max(...levels);
+      const span=Math.max(.1,high-low), path=document.createElementNS(ns,"polyline");
+      const baseline=document.createElementNS(ns,"path");
+      baseline.setAttribute("d","M12 12V88H308");baseline.setAttribute("fill","none");baseline.setAttribute("stroke","#4a6f5f");
+      path.setAttribute("points",road.profile.map(([d,z])=>(12+296*d/Math.max(1,road.length)).toFixed(1)+","+
+        (82-60*(z-low)/span).toFixed(1)).join(" "));
+      path.setAttribute("fill","none");path.setAttribute("stroke","#9ae6df");path.setAttribute("stroke-width","2");
+      const caption=document.createElementNS(ns,"text");
+      caption.setAttribute("x","14");caption.setAttribute("y","105");caption.setAttribute("fill","#c7ddd5");caption.setAttribute("font-size","11");
+      caption.textContent="0 — "+length(road.length)+" · высоты "+format.format(low)+"–"+format.format(high);
+      svg.append(baseline,path,caption);return svg;
+    }
+    function showRoute(id){
+      const road=localRoutes.get(id);
+      highlightRoute(road?.id??"");
+      if(!road)return;
+      routePicker.value=id;
+      setLayer("roads",true);
+      hideBlock();sectorHighlight.classList.add("atlas-hidden"); sectorPicker.value="";
+      heading.textContent=road.id+" · "+road.name;
+      showRows([
+        ["Старт → финиш",coords(road.points[0])+" → "+coords(road.points.at(-1))],
+        ["Длина по оси",length(road.length)],
+        ["Координаты оси",extent(road.bounds)+" · "+size(road.bounds)],
+        ["Ширина",road.width?length(road.width):"Есть трассировка оси. Ширина не измерена."],
+        ...(road.extent?[["Границы полосы по плану",extent(road.extent)+" · "+size(road.extent)]]:[]),
+      ]);
+      surface.replaceChildren(label("h3","Продольный профиль"),routeProfile(road),
+        disclosure("Координаты оси ("+road.points.length+")",listItems(road.points.map(coords))));
+      const rows=atlas.sectors.flatMap(s=>s.routes.filter(r=>r.id===id).map(r=>
+        s.id+" · "+length(r.length)+" · "+extent(r.bounds)));
+      objects.replaceChildren(label("h3","Через какие секторы проходит"),listItems(rows));
+    }
+    sectorPicker?.addEventListener("change",()=>showSector(sectorPicker.value));
+    routePicker?.addEventListener("change",()=>showRoute(routePicker.value));
+    inspectBy?.addEventListener("change",()=>{if(active)choose(active);});
+    if(atlas){
+      showRows([
+        ["Секторы",atlas.sectors.length+" · сетка "+atlas.sectorStep+"×"+atlas.sectorStep],
+        ["Расстановка",atlas.unitMarkers+" отметок юнитов и зданий"],
+        ["Подъёмы и уступы",atlas.rampCount+" рамп · "+atlas.sites.length+" площадок выше яруса "+atlas.baseLevel+" от 9 клеток"],
+        ["Кромка клифа",atlas.cliffCells+" кл."],
+        ["Вода",atlas.waterCells===undefined?"Нет данных":atlas.waterCells+" кл."+
+          (atlas.unknownWaterCells?" · ещё "+atlas.unknownWaterCells+" кл. в маске без уровня":"")],
+      ]);
+    }
+    function paintTiles(c,tiles){
+      tiles.replaceChildren();
+      if(!c.materialTiles?.length)return;
+      tiles.style.gridTemplateColumns="repeat("+c.materialTiles[0].length+",1fr)";
+      const [left,bottom]=c.bounds;
+      for(let y=c.materialTiles.length-1;y>=0;y--)for(const [x,id] of c.materialTiles[y].entries()){
+        const item=document.createElement("span");item.style.background=material(id).color;
+        item.title=(left+x)+", "+(bottom+y)+" · "+material(id).name+" · "+id; tiles.append(item);
+      }
+    }
+    function showOnMap(c,button,primary){
+      if(!selectionTiles||!selectionLabel)return;
+      const visible=Boolean(c.materialTiles?.some(row=>row.some(Boolean)));
+      selectionTiles.hidden=!visible;
+      selectionLabel.hidden=!visible;
+      if(!visible)return;
+      paintTiles(c,selectionTiles);
+      for(const prop of ["left","top","width","height"])selectionTiles.style[prop]=button.style[prop];
+      const x=parseFloat(button.style.left), y=parseFloat(button.style.top), west=x>43;
+      selectionLabel.dataset.side=west?"left":"right";
+      selectionLabel.style.left=(x+(west?-.9:parseFloat(button.style.width)+.9))+"%";
+      selectionLabel.style.top=Math.min(90,y)+"%";
+      const layers=Object.entries(c.textureMix?.weights??{}), total=layers.reduce((sum,[,weight])=>sum+weight,0);
+      const [id,weight]=layers[0]??Object.entries(c.materials)[0]??[];
+      const name=id?material(id).name:"Покрытие";
+      const share=total?" · "+format.format(100*weight/total)+"%":"";
+      const [left,bottom,right,top]=c.bounds;
+      selectionLabel.replaceChildren(label("strong",primary?.title??"Выбранный участок"),label("small",name+share),
+        label("small","X "+left+"–"+right+" · Y "+bottom+"–"+top));
+    }`;

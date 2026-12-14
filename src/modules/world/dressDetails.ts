@@ -23,7 +23,61 @@ import type { prepareDecor } from "./prepareDecor.js";
 import type { placeDistricts } from "./placeDistricts.js";
 import type { placeMarkings } from "./placeMarkings.js";
 
-export async function dressDetails({
+export async function dressDetails(input: Awaited<ReturnType<typeof prepareDecor>> &
+  Awaited<ReturnType<typeof placeDistricts>> &
+  Awaited<ReturnType<typeof placeMarkings>>) {
+  const routeApproachesStage = await dressRouteApproaches(input);
+  const landscapeDetailsStage = await dressLandscapeDetails(routeApproachesStage);
+  const {
+    spec, plan, structures, surface, measuredActor, used, fitCourtDecor, scenicTypes, campaign, evidence,
+    qualifying, placements, linked, accents, retryAccent, markings, palette, respectsScene, canyonLiquid,
+    roadsideBudget, workDecks
+  } = landscapeDetailsStage;
+  const frontage = await sceneFrontage(
+    [spec, plan, structures, surface, measuredActor, used, fitCourtDecor],
+    scenicTypes,
+    campaign?.decorBudget.max ?? Infinity,
+  );
+  for (const { catalogId } of frontage.objects) {
+    scenicTypes.add(catalogId);
+    if (evidence && scenicActor(evidence, catalogId)) qualifying.add(catalogId);
+  }
+  placements.push(...frontage.objects);
+  linked.groups.push(...frontage.groups);
+  if (accents.length) {
+    const fit = (groups: typeof accents) =>
+      placeLinkedDecor(
+        spec,
+        { ...plan, decorGroups: groups },
+        structures,
+        surface,
+        measuredActor,
+        used,
+        fitCourtDecor,
+      );
+    const extra: Awaited<ReturnType<typeof fit>> = { objects: [], groups: [] };
+    for (const part of await tryAccents(accents, fit, retryAccent)) {
+      extra.objects.push(...part.objects);
+      extra.groups.push(...part.groups);
+    }
+    for (const { catalogId } of extra.objects) {
+      scenicTypes.add(catalogId);
+      if (evidence && scenicActor(evidence, catalogId)) qualifying.add(catalogId);
+    }
+    if (campaign && scenicTypes.size > campaign.decorBudget.max)
+      throw Error("WORLD_DECOR_GROUP_BUDGET: accents exceed " + campaign.decorBudget.max);
+    placements.push(...extra.objects);
+    linked.groups.push(...extra.groups);
+  }
+  for (const zone of spec.zones.filter(z=>z.courtMarkings)){
+    await paintCourt(zone.id,{spec,structures,surface,used,placements,markings,palette,campaign,scenicTypes,
+      evidence,qualifying,respectsScene,canyonLiquid,roadsideBudget});
+  }
+  return { workDecks, frontage };
+}
+
+
+async function dressRouteApproaches({
   structures,
   placements,
   appendLandscape,
@@ -199,6 +253,21 @@ export async function dressDetails({
   if (spec.architecture?.referenceMode && !spec.decorTarget)
     for (const fringe of fringeProposals(spec, plan, placements))
       await appendLandscape(fringe.props, fringe.limit);
+  return {
+    spec, plan, focusWoodland, appendLandscape, structureActors, placements, structures, forestCrests,
+    crestBudget, habitat, jungleLayer, roadsideBudget, ridges, surface, marsaraInput, reserved,
+    canyonLiquid, measuredActor, used, fitCourtDecor, scenicTypes, campaign, evidence, qualifying,
+    linked, accents, retryAccent, markings, palette, respectsScene, workDecks
+  };
+}
+
+async function dressLandscapeDetails(stageInput: Awaited<ReturnType<typeof dressRouteApproaches>>) {
+  const {
+    spec, plan, focusWoodland, appendLandscape, structureActors, placements, structures, forestCrests,
+    crestBudget, habitat, jungleLayer, roadsideBudget, ridges, surface, marsaraInput, reserved,
+    canyonLiquid, measuredActor, used, fitCourtDecor, scenicTypes, campaign, evidence, qualifying,
+    linked, accents, retryAccent, markings, palette, respectsScene, workDecks
+  } = stageInput;
   if (spec.decorTarget !== undefined) {
     const tileSet = plan.zones[0].tileSet;
     const woodlandBounds =
@@ -408,45 +477,9 @@ export async function dressDetails({
     if (count < spec.decorTarget)
       throw Error(`WORLD_DECOR_TARGET_SHORTFALL: placed ${count} of ${spec.decorTarget}`);
   }
-  const frontage = await sceneFrontage(
-    [spec, plan, structures, surface, measuredActor, used, fitCourtDecor],
-    scenicTypes,
-    campaign?.decorBudget.max ?? Infinity,
-  );
-  for (const { catalogId } of frontage.objects) {
-    scenicTypes.add(catalogId);
-    if (evidence && scenicActor(evidence, catalogId)) qualifying.add(catalogId);
-  }
-  placements.push(...frontage.objects);
-  linked.groups.push(...frontage.groups);
-  if (accents.length) {
-    const fit = (groups: typeof accents) =>
-      placeLinkedDecor(
-        spec,
-        { ...plan, decorGroups: groups },
-        structures,
-        surface,
-        measuredActor,
-        used,
-        fitCourtDecor,
-      );
-    const extra: Awaited<ReturnType<typeof fit>> = { objects: [], groups: [] };
-    for (const part of await tryAccents(accents, fit, retryAccent)) {
-      extra.objects.push(...part.objects);
-      extra.groups.push(...part.groups);
-    }
-    for (const { catalogId } of extra.objects) {
-      scenicTypes.add(catalogId);
-      if (evidence && scenicActor(evidence, catalogId)) qualifying.add(catalogId);
-    }
-    if (campaign && scenicTypes.size > campaign.decorBudget.max)
-      throw Error("WORLD_DECOR_GROUP_BUDGET: accents exceed " + campaign.decorBudget.max);
-    placements.push(...extra.objects);
-    linked.groups.push(...extra.groups);
-  }
-  for (const zone of spec.zones.filter(z=>z.courtMarkings)){
-    await paintCourt(zone.id,{spec,structures,surface,used,placements,markings,palette,campaign,scenicTypes,
-      evidence,qualifying,respectsScene,canyonLiquid,roadsideBudget});
-  }
-  return { workDecks, frontage };
+  return {
+    spec, plan, structures, surface, measuredActor, used, fitCourtDecor, scenicTypes, campaign, evidence,
+    qualifying, placements, linked, accents, retryAccent, markings, palette, respectsScene, canyonLiquid,
+    roadsideBudget, workDecks
+  };
 }

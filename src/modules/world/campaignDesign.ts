@@ -60,322 +60,12 @@ const yardOutlines: Record<z.output<typeof yard>["form"], XY[]> = {
 
 /** Lower a single authored mission into the same editable, hash-pinned WorldSpec used by the map writer. */
 export function compileCampaignDesign(design: CampaignDesign, seed: number): Spec {
-  const [width, height] = design.size;
-  const bounds = design.bounds ?? { left: 0, bottom: 0, right: width, top: height };
-  const positions = new Map<string, Point2>();
-  const sitesById = new Map(design.sites.map((s) => [s.id, s]));
-  if (sitesById.size !== design.sites.length) throw Error("CAMPAIGN_DUPLICATE_SITE");
-  if (new Set(design.beats.map((b) => b.id)).size !== design.beats.length)
-    throw Error("CAMPAIGN_DUPLICATE_BEAT");
-  const center = (id: string) => {
-    const p = positions.get(id);
-    if (!p) throw Error("CAMPAIGN_UNKNOWN_SITE: " + id);
-    return p;
-  };
-  // Pinned sites have priority. Relative sites fit into their requested sector on this seed.
-  for (const s of [...design.sites].sort(
-    (a, b) => Number(typeof a.at === "string") - Number(typeof b.at === "string"),
-  )) {
-    const candidate = (i: number): Point2 => {
-      if (typeof s.at !== "string") return point(s.at);
-      const [x, y] = sectors[s.at];
-      const drift = (axis: string, span: number) => {
-        const range = Math.max(2, Math.floor(span * 0.085));
-        return ((seedFor(seed, s.id + "/" + i + "/" + axis) >>> 0) % (2 * range + 1)) - range;
-      };
-      return {
-        x: Math.round(bounds.left + x * (bounds.right - bounds.left)) + drift("x", width),
-        y: Math.round(bounds.bottom + y * (bounds.top - bounds.bottom)) + drift("y", height),
-      };
-    };
-    const radius = (s: CampaignDesign["sites"][number]) =>
-      s.yard?.outline
-        ? Math.max(...s.yard.outline.map(([x, y]) => Math.hypot(x, y)))
-        : s.yard
-          ? Math.hypot(s.yard.width, s.yard.depth) / 2
-          : 3;
-    const margin = typeof s.at === "string" && s.yard ? Math.ceil(radius(s)) : 0;
-    const free = (p: Point2) =>
-      Number.isInteger(p.x) &&
-      Number.isInteger(p.y) &&
-      p.x >= 10 &&
-      p.x <= width - 10 &&
-      p.y >= 10 &&
-      p.y <= height - 10 &&
-      p.x >= bounds.left + margin &&
-      p.x < bounds.right - margin &&
-      p.y >= bounds.bottom + margin &&
-      p.y < bounds.top - margin &&
-      [...positions].every(
-        ([id, q]) => Math.hypot(p.x - q.x, p.y - q.y) > radius(s) + radius(sitesById.get(id)!),
-      );
-    let at = candidate(0);
-    for (let i = 1; typeof s.at === "string" && !free(at) && i < 64; i++) at = candidate(i);
-    if (!free(at)) throw Error("CAMPAIGN_SITE_DOES_NOT_FIT: " + s.id);
-    positions.set(s.id, at);
-  }
-  center(design.start);
-  const roads = new Map<string, z.output<typeof link>>();
-  function addRoad(r: z.output<typeof link>) {
-    center(r.from);
-    center(r.to);
-    const key = routeKey(r.from, r.to);
-    if (r.from === r.to || roads.has(key)) throw Error("CAMPAIGN_DUPLICATE_OR_LOOP_ROAD: " + key);
-    roads.set(key, r);
-  }
-  design.roads.forEach(addRoad);
-  const march = [design.start];
-  const arrivals = new Map<string, Map<string, { points: Point2[]; why: string }>>();
-  function arrival(from: string, to: string) {
-    const r = roads.get(routeKey(from, to))!;
-    const bends = (r.bends ?? []).map(point);
-    if (r.from !== from) bends.reverse();
-    function register(site: string, neighbor: string, points: Point2[]) {
-      const links = arrivals.get(site) ?? new Map();
-      links.set(neighbor, { points, why: r.why });
-      arrivals.set(site, links);
-    }
-    register(from, to, [...bends, center(to)]);
-    register(to, from, [...bends.reverse(), center(from)]);
-  }
-  const legs = design.beats.map((b) => {
-    const stops = [march.at(-1)!, ...b.through, b.site];
-    stops.forEach(center);
-    for (let i = 1; i < stops.length; i++) {
-      const from = stops[i - 1],
-        to = stops[i];
-      if (from === to && stops.length === 2) continue;
-      if (!roads.has(routeKey(from, to)))
-        addRoad({ from, to, why: b.why, risk: b.risk, kind: "road", role: "main" });
-      arrival(from, to);
-      march.push(to);
-    }
-    return stops;
-  });
-  const sideLegs = design.sideObjectives.map(objective => {
-    const activation = objective.after && design.beats.find(b => b.id === objective.after);
-    if (objective.after && (!activation || activation === design.beats.at(-1)))
-      throw Error("CAMPAIGN_SIDE_OBJECTIVE_ACTIVATION: " + objective.id);
-    const stops = [activation ? activation.site : design.start, ...objective.through, objective.site];
-    if (new Set(stops).size !== stops.length)
-      throw Error("CAMPAIGN_SIDE_OBJECTIVE_LOOP: " + objective.id);
-    for (let i = 1; i < stops.length; i++) {
-      const from = stops[i - 1], to = stops[i];
-      if (!roads.has(routeKey(from, to))) addRoad({ from, to, kind: "road", role: "reward", risk: 0,
-        why: objective.title, reward: objective.reward });
-    }
-    return stops;
-  });
-  const attackWaves = design.beats.flatMap(beat => beat.task.kind === "hold" ?
-    (beat.task.waves ?? []).map(wave => ({wave, beat, stops: [wave.from, ...wave.through, beat.site]})) : []);
-  if (attackWaves.length > 3) throw Error("CAMPAIGN_TOO_MANY_WAVES");
-  for (const {wave, stops} of attackWaves) {
-    if (new Set(stops).size !== stops.length) throw Error("CAMPAIGN_WAVE_ROUTE_LOOP: " + wave.id);
-    for (let i = 1; i < stops.length; i++) {
-      const from = stops[i - 1], to = stops[i];
-      if (!roads.has(routeKey(from, to))) addRoad({ from, to, kind: "road", role: "reinforcement",
-        width: wave.profile === "vehicle" ? 5 : 4, risk: 2, why: wave.title });
-    }
-  }
-  for (const r of roads.values()) arrival(r.from, r.to);
-  if (march.length < 2 || march.at(-1) === design.start)
-    throw Error("CAMPAIGN_NEEDS_DISTINCT_FINAL_SITE");
-  const sites: Architecture["sites"] = Object.create(null);
-  const contours: NonNullable<Spec["siteContours"]> = [...(design.terrain ?? [])];
-  const flankContours = [];
-  for (const road of roads.values()) {
-    if (!road.flanks?.length) continue;
-    const path = [center(road.from), ...(road.bends ?? []).map(point), center(road.to)];
-    const width = road.width ?? (road.role === "main" ? 6 : 4);
-    const key = routeKey(road.from, road.to);
-    const reserved = legs.reduce((w, stops, i) => stops.some((s, j) => j > 0 && routeKey(stops[j - 1], s) === key)
-      ? Math.max(w, design.beats[i].width ?? 4) : w, width);
-    for (const flank of road.flanks) flankContours.push(roadFlankContour(road.from, path, reserved, flank));
-  }
-  const courts: NonNullable<Architecture["courts"]> = [];
-  const groups: NonNullable<Architecture["forceGroups"]> = [];
-  const lights: NonNullable<Architecture["localLights"]> = [];
-  const zones: Spec["zones"] = [];
-  for (const s of design.sites) {
-    const at = center(s.id);
-    if (
-      s.landmark?.faceZone &&
-      !measuredFacing(s.landmark.actor, s.landmark.variation ?? 0, design.facings)
-    )
-      throw Error("WORLD_LANDMARK_FACING_UNRESOLVED: " + s.landmark.actor);
-    const entrances = [...(arrivals.get(s.id)?.values() ?? [])];
-    const near = entrances[0]?.points.find((p) => p.x !== at.x || p.y !== at.y);
-    if (!near) throw Error("CAMPAIGN_UNUSED_SITE: " + s.id);
-    const forward = towards(near, at);
-    const local = ([u, v]: XY): Point2 => ({
-      x: Math.round(100 * (at.x + forward.y * u + forward.x * v)) / 100,
-      y: Math.round(100 * (at.y - forward.x * u + forward.y * v)) / 100,
-    });
-    const stage = design.beats.find((b) => b.site === s.id);
-    for (const light of s.lights ?? []) lights.push({...light, at: local(light.at)});
-    const secondary = design.sideObjectives.find(objective => objective.site === s.id);
-    const y = s.yard;
-    const localApproach = local([
-      0,
-      -Math.min(Math.hypot(at.x - near.x, at.y - near.y), (y?.depth ?? 12) / 2 + 5),
-    ]);
-    sites[s.id] = {
-      title: s.title,
-      purpose: s.purpose,
-      action: stage?.title ?? secondary?.title ?? s.purpose,
-      ...((stage || secondary) && {
-        actionArea: {
-          ...at,
-          radius: Math.max(...[...design.beats, ...design.sideObjectives].filter(b => b.site === s.id).map(b => b.radius)),
-        },
-      }),
-      view: {
-        from: localApproach,
-        target: s.landmark ? { x: at.x + s.landmark.offset.x, y: at.y + s.landmark.offset.y } : at,
-        landmark: s.trace,
-        lighting: s.viewLight ?? "Use the local terrain lighting.",
-      },
-      scene: {
-        focus: s.trace,
-        support: s.groups.map((g) => g.purpose).slice(0, 8),
-        contrast: s.purpose,
-      },
-    };
-    const stationRows: NonNullable<Architecture["courts"]>[number]["stations"] = [];
-    for (const g of s.groups) {
-      const bounded = y && g.owner > 0;
-      const position = { ...local(g.at), radius: g.radius };
-      const members = g.members.map((m) => ({ ...m, plots: m.plots?.map(local) }));
-      groups.push({
-        id: g.id,
-        site: s.id,
-        owner: g.owner,
-        role: g.role,
-        members,
-        position,
-        ...(g.resourceLine && { resourceLine: true }),
-        ...(bounded && { station: g.id }),
-      });
-      if (bounded)
-        stationRows.push({
-          id: g.id,
-          purpose: g.purpose,
-          area: position,
-          owner: g.owner,
-          minimum: members.reduce((n, m) => n + m.count, 0),
-          catalogIds: [...new Set(members.map((m) => m.catalogId))],
-        });
-    }
-    if (y) {
-      const points = (
-        y.outline ??
-        yardOutlines[y.form].map(([u, v]): XY => [(u * y.width) / 2, (v * y.depth) / 2])
-      )
-        .map(local)
-        .map(({ x, y }) => ({ x: Math.round(x), y: Math.round(y) }));
-      const polygon = { type: "polygon" as const, points };
-      if (
-        areaDistance(polygon, at) <= 0 ||
-        points.some(
-          (p) =>
-            p.x < bounds.left || p.x >= bounds.right || p.y < bounds.bottom || p.y >= bounds.top,
-        )
-      )
-        throw Error("CAMPAIGN_COURT_OUTSIDE_PLAYABLE_OR_CENTER: " + s.id);
-      contours.push({ id: s.id, zone: s.id, purpose: s.purpose, material: y.floor, points });
-      // Follow the physical road back past the rim, keeping bends that fall inside the court.
-      const approaches: NonNullable<Architecture["courts"]>[number]["approaches"] = [];
-      for (const entrance of entrances) {
-        const approach = [at];
-        let outside = false;
-        for (const end of entrance.points) {
-          const start = approach.at(-1)!;
-          const samples = Math.ceil(Math.hypot(end.x - start.x, end.y - start.y));
-          for (let step = 1; step <= samples; step++) {
-            const t = step / samples;
-            const p = { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t };
-            if (areaDistance(polygon, p) <= -y.aisle / 2) {
-              approach.push(p);
-              outside = true;
-              break;
-            }
-          }
-          if (outside) break;
-          if (samples > 0) approach.push(end);
-        }
-        if (!outside) throw Error("CAMPAIGN_ROAD_NEVER_LEAVES_COURT: " + s.id);
-        approach.reverse();
-        if (
-          !approaches.some(
-            (gate) =>
-              Math.hypot(gate.points[0].x - approach[0].x, gate.points[0].y - approach[0].y) <= 1 &&
-              gate.points.every((p) => polylineDistance(p, approach) <= 1) &&
-              approach.every((p) => polylineDistance(p, gate.points) <= 1),
-          )
-        ) {
-          approaches.push({
-            id: approaches.length ? "Gate" + (approaches.length + 1) : "Gate",
-            purpose: approaches.length ? entrance.why : sites[s.id].action,
-            points: approach,
-            width: y.aisle,
-            profiles: design.profiles,
-          });
-        }
-      }
-      sites[s.id].view!.from = approaches[0].points[0];
-      courts.push({
-        id: s.id,
-        site: s.id,
-        footprint: s.id,
-        purpose: s.purpose,
-        minimumClearArea: y.clearArea,
-        ...(y.workplaces&&{workplaces:y.workplaces}),
-        ...(y.floorShare && {
-          finishes: [{ material: y.floor, purpose: s.purpose, minimumShare: y.floorShare }],
-        }),
-        approaches,
-        stations: stationRows,
-      });
-    }
-    zones.push({
-      id: s.id,
-      biome: s.biome,
-      tileSet: s.tileSet ?? design.tileSet,
-      anchor: { x: (at.x - 10) / (width - 20), y: (at.y - 10) / (height - 20) },
-      relief: s.relief,
-      landform: s.landform,
-      materials:
-        (!s.tileSet || s.tileSet === design.tileSet) && design.material
-          ? { ...design.material, ...s.material }
-          : s.material,
-      ...(s.dressing && {
-        actors: s.dressing.actors,
-        density: s.dressing.density,
-        composition: {
-          pockets: s.dressing.clusters.map((cluster) => {
-            const p = local(cluster.at);
-            return {
-              center: { x: Math.round(p.x), y: Math.round(p.y) },
-              radius: cluster.radius,
-              ...(cluster.actors && { actors: cluster.actors }),
-              ...(cluster.understory && { understory: true as const }),
-            };
-          }),
-        },
-      }),
-      landmark: s.landmark,
-      ...(s.yard?.markings && { courtMarkings: s.yard.markings }),
-      decorGroups: s.decor,
-      facility: s.facility,
-      artRole: s.artRole,
-      landscapeScene: {
-        purpose: s.purpose,
-        trace: s.trace,
-        surfaces: s.surfaces,
-        clueGroups: s.decor?.map((g) => g.id),
-      },
-    });
-  }
+  const campaignRoadsStage = planCampaignRoads(design, seed);
+  const campaignSitesStage = compileCampaignSites(campaignRoadsStage);
+  const {
+    flankContours, width, height, contours, groups, legs, march, sites, attackWaves, sideLegs, roads,
+    sitesById, courts, lights, zones, bounds
+  } = campaignSitesStage;
   for (const flank of flankContours) {
     if (flank.points.some(p => p.x < 4 || p.y < 4 || p.x > width - 4 || p.y > height - 4))
       throw Error("CAMPAIGN_RELIEF_OUTSIDE_MAP: " + flank.id);
@@ -572,4 +262,330 @@ export function compileCampaignDesign(design: CampaignDesign, seed: number): Spe
       ...(b.task.kind === "hold" && b.task.waves && { waves: b.task.waves }),
     })),
   };
+}
+
+
+function planCampaignRoads(design: CampaignDesign, seed: number) {
+  const [width, height] = design.size;
+  const bounds = design.bounds ?? { left: 0, bottom: 0, right: width, top: height };
+  const positions = new Map<string, Point2>();
+  const sitesById = new Map(design.sites.map((s) => [s.id, s]));
+  if (sitesById.size !== design.sites.length) throw Error("CAMPAIGN_DUPLICATE_SITE");
+  if (new Set(design.beats.map((b) => b.id)).size !== design.beats.length)
+    throw Error("CAMPAIGN_DUPLICATE_BEAT");
+  const center = (id: string) => {
+    const p = positions.get(id);
+    if (!p) throw Error("CAMPAIGN_UNKNOWN_SITE: " + id);
+    return p;
+  };
+  // Pinned sites have priority. Relative sites fit into their requested sector on this seed.
+  for (const s of [...design.sites].sort(
+    (a, b) => Number(typeof a.at === "string") - Number(typeof b.at === "string"),
+  )) {
+    const candidate = (i: number): Point2 => {
+      if (typeof s.at !== "string") return point(s.at);
+      const [x, y] = sectors[s.at];
+      const drift = (axis: string, span: number) => {
+        const range = Math.max(2, Math.floor(span * 0.085));
+        return ((seedFor(seed, s.id + "/" + i + "/" + axis) >>> 0) % (2 * range + 1)) - range;
+      };
+      return {
+        x: Math.round(bounds.left + x * (bounds.right - bounds.left)) + drift("x", width),
+        y: Math.round(bounds.bottom + y * (bounds.top - bounds.bottom)) + drift("y", height),
+      };
+    };
+    const radius = (s: CampaignDesign["sites"][number]) =>
+      s.yard?.outline
+        ? Math.max(...s.yard.outline.map(([x, y]) => Math.hypot(x, y)))
+        : s.yard
+          ? Math.hypot(s.yard.width, s.yard.depth) / 2
+          : 3;
+    const margin = typeof s.at === "string" && s.yard ? Math.ceil(radius(s)) : 0;
+    const free = (p: Point2) =>
+      Number.isInteger(p.x) &&
+      Number.isInteger(p.y) &&
+      p.x >= 10 &&
+      p.x <= width - 10 &&
+      p.y >= 10 &&
+      p.y <= height - 10 &&
+      p.x >= bounds.left + margin &&
+      p.x < bounds.right - margin &&
+      p.y >= bounds.bottom + margin &&
+      p.y < bounds.top - margin &&
+      [...positions].every(
+        ([id, q]) => Math.hypot(p.x - q.x, p.y - q.y) > radius(s) + radius(sitesById.get(id)!),
+      );
+    let at = candidate(0);
+    for (let i = 1; typeof s.at === "string" && !free(at) && i < 64; i++) at = candidate(i);
+    if (!free(at)) throw Error("CAMPAIGN_SITE_DOES_NOT_FIT: " + s.id);
+    positions.set(s.id, at);
+  }
+  center(design.start);
+  const roads = new Map<string, z.output<typeof link>>();
+  function addRoad(r: z.output<typeof link>) {
+    center(r.from);
+    center(r.to);
+    const key = routeKey(r.from, r.to);
+    if (r.from === r.to || roads.has(key)) throw Error("CAMPAIGN_DUPLICATE_OR_LOOP_ROAD: " + key);
+    roads.set(key, r);
+  }
+  design.roads.forEach(addRoad);
+  const march = [design.start];
+  const arrivals = new Map<string, Map<string, { points: Point2[]; why: string }>>();
+  function arrival(from: string, to: string) {
+    const r = roads.get(routeKey(from, to))!;
+    const bends = (r.bends ?? []).map(point);
+    if (r.from !== from) bends.reverse();
+    function register(site: string, neighbor: string, points: Point2[]) {
+      const links = arrivals.get(site) ?? new Map();
+      links.set(neighbor, { points, why: r.why });
+      arrivals.set(site, links);
+    }
+    register(from, to, [...bends, center(to)]);
+    register(to, from, [...bends.reverse(), center(from)]);
+  }
+  const legs = design.beats.map((b) => {
+    const stops = [march.at(-1)!, ...b.through, b.site];
+    stops.forEach(center);
+    for (let i = 1; i < stops.length; i++) {
+      const from = stops[i - 1],
+        to = stops[i];
+      if (from === to && stops.length === 2) continue;
+      if (!roads.has(routeKey(from, to)))
+        addRoad({ from, to, why: b.why, risk: b.risk, kind: "road", role: "main" });
+      arrival(from, to);
+      march.push(to);
+    }
+    return stops;
+  });
+  const sideLegs = design.sideObjectives.map(objective => {
+    const activation = objective.after && design.beats.find(b => b.id === objective.after);
+    if (objective.after && (!activation || activation === design.beats.at(-1)))
+      throw Error("CAMPAIGN_SIDE_OBJECTIVE_ACTIVATION: " + objective.id);
+    const stops = [activation ? activation.site : design.start, ...objective.through, objective.site];
+    if (new Set(stops).size !== stops.length)
+      throw Error("CAMPAIGN_SIDE_OBJECTIVE_LOOP: " + objective.id);
+    for (let i = 1; i < stops.length; i++) {
+      const from = stops[i - 1], to = stops[i];
+      if (!roads.has(routeKey(from, to))) addRoad({ from, to, kind: "road", role: "reward", risk: 0,
+        why: objective.title, reward: objective.reward });
+    }
+    return stops;
+  });
+  const attackWaves = design.beats.flatMap(beat => beat.task.kind === "hold" ?
+    (beat.task.waves ?? []).map(wave => ({wave, beat, stops: [wave.from, ...wave.through, beat.site]})) : []);
+  if (attackWaves.length > 3) throw Error("CAMPAIGN_TOO_MANY_WAVES");
+  for (const {wave, stops} of attackWaves) {
+    if (new Set(stops).size !== stops.length) throw Error("CAMPAIGN_WAVE_ROUTE_LOOP: " + wave.id);
+    for (let i = 1; i < stops.length; i++) {
+      const from = stops[i - 1], to = stops[i];
+      if (!roads.has(routeKey(from, to))) addRoad({ from, to, kind: "road", role: "reinforcement",
+        width: wave.profile === "vehicle" ? 5 : 4, risk: 2, why: wave.title });
+    }
+  }
+  for (const r of roads.values()) arrival(r.from, r.to);
+  if (march.length < 2 || march.at(-1) === design.start)
+    throw Error("CAMPAIGN_NEEDS_DISTINCT_FINAL_SITE");
+  return { design, roads, center, legs, arrivals, bounds, width, height, march, attackWaves, sideLegs, sitesById };
+}
+
+function compileCampaignSites(stageInput: ReturnType<typeof planCampaignRoads>) {
+  const { design, roads, center, legs, arrivals, bounds, width, height, march, attackWaves, sideLegs, sitesById } = stageInput;
+  const sites: Architecture["sites"] = Object.create(null);
+  const contours: NonNullable<Spec["siteContours"]> = [...(design.terrain ?? [])];
+  const flankContours = [];
+  for (const road of roads.values()) {
+    if (!road.flanks?.length) continue;
+    const path = [center(road.from), ...(road.bends ?? []).map(point), center(road.to)];
+    const width = road.width ?? (road.role === "main" ? 6 : 4);
+    const key = routeKey(road.from, road.to);
+    const reserved = legs.reduce((w, stops, i) => stops.some((s, j) => j > 0 && routeKey(stops[j - 1], s) === key)
+      ? Math.max(w, design.beats[i].width ?? 4) : w, width);
+    for (const flank of road.flanks) flankContours.push(roadFlankContour(road.from, path, reserved, flank));
+  }
+  const courts: NonNullable<Architecture["courts"]> = [];
+  const groups: NonNullable<Architecture["forceGroups"]> = [];
+  const lights: NonNullable<Architecture["localLights"]> = [];
+  const zones: Spec["zones"] = [];
+  for (const s of design.sites) {
+    const at = center(s.id);
+    if (
+      s.landmark?.faceZone &&
+      !measuredFacing(s.landmark.actor, s.landmark.variation ?? 0, design.facings)
+    )
+      throw Error("WORLD_LANDMARK_FACING_UNRESOLVED: " + s.landmark.actor);
+    const entrances = [...(arrivals.get(s.id)?.values() ?? [])];
+    const near = entrances[0]?.points.find((p) => p.x !== at.x || p.y !== at.y);
+    if (!near) throw Error("CAMPAIGN_UNUSED_SITE: " + s.id);
+    const forward = towards(near, at);
+    const local = ([u, v]: XY): Point2 => ({
+      x: Math.round(100 * (at.x + forward.y * u + forward.x * v)) / 100,
+      y: Math.round(100 * (at.y - forward.x * u + forward.y * v)) / 100,
+    });
+    const stage = design.beats.find((b) => b.site === s.id);
+    for (const light of s.lights ?? []) lights.push({...light, at: local(light.at)});
+    const secondary = design.sideObjectives.find(objective => objective.site === s.id);
+    const y = s.yard;
+    const localApproach = local([
+      0,
+      -Math.min(Math.hypot(at.x - near.x, at.y - near.y), (y?.depth ?? 12) / 2 + 5),
+    ]);
+    sites[s.id] = {
+      title: s.title,
+      purpose: s.purpose,
+      action: stage?.title ?? secondary?.title ?? s.purpose,
+      ...((stage || secondary) && {
+        actionArea: {
+          ...at,
+          radius: Math.max(...[...design.beats, ...design.sideObjectives].filter(b => b.site === s.id).map(b => b.radius)),
+        },
+      }),
+      view: {
+        from: localApproach,
+        target: s.landmark ? { x: at.x + s.landmark.offset.x, y: at.y + s.landmark.offset.y } : at,
+        landmark: s.trace,
+        lighting: s.viewLight ?? "Use the local terrain lighting.",
+      },
+      scene: {
+        focus: s.trace,
+        support: s.groups.map((g) => g.purpose).slice(0, 8),
+        contrast: s.purpose,
+      },
+    };
+    const stationRows: NonNullable<Architecture["courts"]>[number]["stations"] = [];
+    for (const g of s.groups) {
+      const bounded = y && g.owner > 0;
+      const position = { ...local(g.at), radius: g.radius };
+      const members = g.members.map((m) => ({ ...m, plots: m.plots?.map(local) }));
+      groups.push({
+        id: g.id,
+        site: s.id,
+        owner: g.owner,
+        role: g.role,
+        members,
+        position,
+        ...(g.resourceLine && { resourceLine: true }),
+        ...(bounded && { station: g.id }),
+      });
+      if (bounded)
+        stationRows.push({
+          id: g.id,
+          purpose: g.purpose,
+          area: position,
+          owner: g.owner,
+          minimum: members.reduce((n, m) => n + m.count, 0),
+          catalogIds: [...new Set(members.map((m) => m.catalogId))],
+        });
+    }
+    if (y) {
+      const points = (
+        y.outline ??
+        yardOutlines[y.form].map(([u, v]): XY => [(u * y.width) / 2, (v * y.depth) / 2])
+      )
+        .map(local)
+        .map(({ x, y }) => ({ x: Math.round(x), y: Math.round(y) }));
+      const polygon = { type: "polygon" as const, points };
+      if (
+        areaDistance(polygon, at) <= 0 ||
+        points.some(
+          (p) =>
+            p.x < bounds.left || p.x >= bounds.right || p.y < bounds.bottom || p.y >= bounds.top,
+        )
+      )
+        throw Error("CAMPAIGN_COURT_OUTSIDE_PLAYABLE_OR_CENTER: " + s.id);
+      contours.push({ id: s.id, zone: s.id, purpose: s.purpose, material: y.floor, points });
+      // Follow the physical road back past the rim, keeping bends that fall inside the court.
+      const approaches: NonNullable<Architecture["courts"]>[number]["approaches"] = [];
+      for (const entrance of entrances) {
+        const approach = [at];
+        let outside = false;
+        for (const end of entrance.points) {
+          const start = approach.at(-1)!;
+          const samples = Math.ceil(Math.hypot(end.x - start.x, end.y - start.y));
+          for (let step = 1; step <= samples; step++) {
+            const t = step / samples;
+            const p = { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t };
+            if (areaDistance(polygon, p) <= -y.aisle / 2) {
+              approach.push(p);
+              outside = true;
+              break;
+            }
+          }
+          if (outside) break;
+          if (samples > 0) approach.push(end);
+        }
+        if (!outside) throw Error("CAMPAIGN_ROAD_NEVER_LEAVES_COURT: " + s.id);
+        approach.reverse();
+        if (
+          !approaches.some(
+            (gate) =>
+              Math.hypot(gate.points[0].x - approach[0].x, gate.points[0].y - approach[0].y) <= 1 &&
+              gate.points.every((p) => polylineDistance(p, approach) <= 1) &&
+              approach.every((p) => polylineDistance(p, gate.points) <= 1),
+          )
+        ) {
+          approaches.push({
+            id: approaches.length ? "Gate" + (approaches.length + 1) : "Gate",
+            purpose: approaches.length ? entrance.why : sites[s.id].action,
+            points: approach,
+            width: y.aisle,
+            profiles: design.profiles,
+          });
+        }
+      }
+      sites[s.id].view!.from = approaches[0].points[0];
+      courts.push({
+        id: s.id,
+        site: s.id,
+        footprint: s.id,
+        purpose: s.purpose,
+        minimumClearArea: y.clearArea,
+        ...(y.workplaces&&{workplaces:y.workplaces}),
+        ...(y.floorShare && {
+          finishes: [{ material: y.floor, purpose: s.purpose, minimumShare: y.floorShare }],
+        }),
+        approaches,
+        stations: stationRows,
+      });
+    }
+    zones.push({
+      id: s.id,
+      biome: s.biome,
+      tileSet: s.tileSet ?? design.tileSet,
+      anchor: { x: (at.x - 10) / (width - 20), y: (at.y - 10) / (height - 20) },
+      relief: s.relief,
+      landform: s.landform,
+      materials:
+        (!s.tileSet || s.tileSet === design.tileSet) && design.material
+          ? { ...design.material, ...s.material }
+          : s.material,
+      ...(s.dressing && {
+        actors: s.dressing.actors,
+        density: s.dressing.density,
+        composition: {
+          pockets: s.dressing.clusters.map((cluster) => {
+            const p = local(cluster.at);
+            return {
+              center: { x: Math.round(p.x), y: Math.round(p.y) },
+              radius: cluster.radius,
+              ...(cluster.actors && { actors: cluster.actors }),
+              ...(cluster.understory && { understory: true as const }),
+            };
+          }),
+        },
+      }),
+      landmark: s.landmark,
+      ...(s.yard?.markings && { courtMarkings: s.yard.markings }),
+      decorGroups: s.decor,
+      facility: s.facility,
+      artRole: s.artRole,
+      landscapeScene: {
+        purpose: s.purpose,
+        trace: s.trace,
+        surfaces: s.surfaces,
+        clueGroups: s.decor?.map((g) => g.id),
+      },
+    });
+  }
+  return { flankContours, width, height, contours, groups, legs, march, sites, attackWaves, sideLegs, roads, sitesById, courts, lights, zones, bounds };
 }

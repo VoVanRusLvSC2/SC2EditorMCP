@@ -550,214 +550,12 @@ export function compositionRepair(
   clusters:readonly ClusterEvidence[] = [],
   rimOnly=false,
 ) {
-  const candidate = structuredClone(spec);
-  if (!candidate.architecture?.referenceMode) throw Error("WORLD_REPAIR_NEEDS_SCENE_PLAN");
-  const changes = [];
-  if(layout && !accentRank && !preferDressing){
-    for(const v of views){
-      if(!v.confirmedHold || !v.findings.includes(weakHold))continue;
-      const zone=candidate.zones.find(z=>z.id===v.site);
-      const center=layout.zones.find(z=>z.id===v.site)?.center;
-      const floor=center&&holdFloor(candidate,v.site,center);
-      if(!zone||zone.holdApron||!floor)continue;
-      zone.holdApron=rimOnly?"rim":true;
-      changes.push({site:v.site,id:"Hold"+candidate.zones.indexOf(zone)+(rimOnly?"G1":"G0"),actors:[] as string[],...floor,
-        ...(rimOnly&&{core:"unchanged",reference:{...floor.reference,innerContacts:floor.reference.outerContacts}})});
-    }
-    if(changes.length)return {candidate,changes};
-  }
-  // Confirmed dim scenes need light first. Once lit, try a measured pair
-  // on the quiet readable flank before changing the road material again.
-  if (accentRank <= 1 && allowVertical && clusters.length) {
-    for (const v of views) {
-      if (!v.findings.includes("little_spatial_detail_variation")) continue;
-      const c=candidate.architecture.sites[v.site]?.composition;
-      const zone=candidate.zones.find(z=>z.id===v.site);
-      if (!zone || c?.evidence!=="measured" || !["transition","forest"].includes(c.role) ||
-          zone.decorGroups?.length) continue;
-      const pair=clusters.find(p=>p.source===c.source && p.revision===c.revision &&
-        zone.actors.includes(p.actor) && zone.landmark?.actor!==p.actor);
-      if(!pair) continue;
-      const sector=Array.from({length:6},(_,i)=>quietFlank(v,zone.landmark?.offset,i)).find(s=>
-        s && (v.sectors?.find(t=>t.row===s.row&&t.column===s.column)?.minimumLuma??0)>=32);
-      if(!sector)continue;
-      const id="Accent"+candidate.zones.indexOf(zone);
-      if(candidate.zones.some(z=>z.decorGroups?.some(g=>g.id===id)))continue;
-      const actors=pair.variants.map(()=>pair.actor);
-      const offset={...sector.offset};
-      // After a verified unsuccessful run along the viewing direction,
-      // separate the silhouettes laterally using the survey pivot spacing.
-      const lateral = accentRank === 1;
-      const heading = lateral ? (sector.column===0 ? -90 : 90) : (sector.row===0?180:0);
-      zone.decorGroups=[{
-        id,afterDressing:true,placement:{kind:"anchor",offset,heading},
-        ...(lateral && {minPivotDistance:Math.max(.1,pair.distance)}),
-        formation:"run",gap:Math.min(.6,Math.max(.1,pair.distance*.12)),tolerance:3,
-        members:pair.variants.map((variation,i)=>({actor:pair.actor,variation,count:1,
-          rotationOffset:i ? pair.turn : 0})),
-      }];
-      changes.push({site:v.site,id,actors,offset,role:c.role,sector,pair});
-    }
-    if(changes.length)return {candidate,changes};
-  }
-  // Keep the first intervention independent of the shared prop budget.
-  // Terrain wear and new actors must be judged on separate revisions.
-  for (const v of views) {
-    if (!v.findings.includes("little_spatial_detail_variation")) continue;
-    const site = candidate.architecture.sites[v.site];
-    if (!site?.composition) continue;
-    if (preferDressing) continue;
-    const marks = courtWear(candidate, v.site);
-    if (marks.length) {
-      candidate.siteContours!.push(...marks);
-      changes.push({
-        site: v.site,
-        id: marks[0].id,
-        actors: [],
-        role: site.composition.role,
-        marks: marks.map((m) => m.id),
-      });
-    }
-  }
-  if (changes.length) return { candidate, changes };
-  // Keep the road, clearances and distant ground unchanged. Only a
-  // previously measured bend may try a contrasting contact material.
-  if (!preferDressing && layout) {
-    for (const v of views) {
-      const c = candidate.architecture.sites[v.site]?.composition;
-      if (c?.roadVerge !== "contact" || !v.findings.includes("little_spatial_detail_variation")) continue;
-      const previous = bendVerge(candidate,layout,v.site);
-      if (!previous) continue;
-      c.roadVerge = "trim";
-      const next = bendVerge(candidate,layout,v.site);
-      if (!next || next.material === previous.material) {
-        c.roadVerge = "contact";
-        continue;
-      }
-      changes.push({
-        site:v.site,id:"Verge"+candidate.zones.findIndex(z=>z.id===v.site)+"G1",
-        actors:[],role:c.role,source:c.source,from:previous.material,to:next.material,
-        purpose:"Separate the road shoulder from the surrounding ground at the bend",
-      });
-    }
-    if (changes.length) return {candidate,changes};
-  }
-  const palettes: Record<string, string[]> = {
-    forest: ["AgriaTree", "AgriaShrub", "Brambles", "AgriaUnderbrush", "RockSmall"],
-    city: ["Floodlight", "PortZionBarrel", "SignsWarning", "PortZionTires"],
-    loading: ["PipesStack", "BraxisAlphaBarrels", "LandingLights"],
-    base: ["SupplyTanks", "SignsWarning", "PipesShort"],
-    transition: ["AgriaCrops", "AgriaShrub", "RockSmall"],
-    laboratory: ["WaterTank", "ValhallaCabinet", "CableLight", "SupplyTanks"],
-  };
-  for (const v of views) {
-    if (!v.findings.includes("little_spatial_detail_variation")) continue;
-    const site: NonNullable<WorldSpec["architecture"]>["sites"][string] =
-      candidate.architecture.sites[v.site];
-    const zone = candidate.zones.find((z) => z.id === v.site);
-    if (!site?.composition || !zone) continue;
-    if (
-      zone.decorGroups?.length &&
-      (!site.composition.frontage ||
-        zone.decorGroups.length >= 16 ||
-        zone.decorGroups.some((g) => g.afterDressing))
-    )
-      continue;
-    const role = site.composition.role;
-    // A material-only trial can be imperceptible. On its alternate branch
-    // use props already authorized in the local palette and the measured flank.
-    let sector = quietFlank(v, zone.landmark?.offset);
-    const alternatives:Record<string,string[]> = {
-      loading: ["ValhallaCabinet","PortZionBarrel","PipesSmallCorner","SignsWarning"],
-      transition: ["ChiseledRock","BrokenRocks","RockSmall"],
-    };
-    const fallback=preferDressing && sector && site.composition.evidence==="measured" ?
-      alternatives[role] : undefined;
-    let actors = (fallback?[...new Set([...fallback,...(palettes[role]??[])])]:palettes[role])
-      ?.filter((a) => zone.actors.includes(a) && a !== zone.landmark?.actor)
-      .slice(0, 2);
-    if (!actors?.length) continue;
-    if (accentRank) {
-      // Prefer a new silhouette at a readable flank. Do not spend a new
-      // attempt merely reversing the same pair on the same patch.
-      if (!sector || site.composition.evidence !== "measured") continue;
-      const options = role === "transition"
-        ? ["ChiseledRockLarge","ShearedRocksDesert","RockLarge","Spires"]
-        : [...verticalPalette(role,zone),...(alternatives[role]??[]),...(palettes[role]??[])];
-      const available=[...new Set(options)].filter(a=>zone.actors.includes(a) &&
-        a!==zone.landmark?.actor && !actors!.includes(a));
-      const actor=available[accentRank-1];
-      if (!actor) continue;
-      const choices=alternateFlanks(v,zone.landmark?.offset);
-      sector=choices[(accentRank-1)%choices.length];
-      if (!sector) continue;
-      actors=[actor];
-    }
-    const sign = sector ? Math.sign(sector.offset.x) : (zone.landmark?.offset.x ?? -1) < 0 ? 1 : -1;
-    const offset = sector ? { ...sector.offset } : { x: sign * 5, y: 2 };
-    const id = "Accent" + candidate.zones.indexOf(zone);
-    if (candidate.zones.some((z) => z.decorGroups?.some((g) => g.id === id))) continue;
-    zone.decorGroups = [
-      ...(zone.decorGroups ?? []),
-      {
-        id,
-        afterDressing: true,
-        placement: {
-          kind: "anchor",
-          offset,
-          heading: sector ? (sector.row === 0 ? 180 : 0) : sign * 25,
-        },
-        formation: "run",
-        gap: 0.25,
-        tolerance: sector ? 3 : 8,
-        members: actors.map((actor) => ({ actor, variation: 0, count: 1, rotationOffset: 0 })),
-      },
-    ];
-    changes.push({ site: v.site, id, actors, offset, role, ...(sector && { sector }) });
-  }
-  if (accentRank && !changes.length) throw Error("WORLD_REPAIR_NO_NEW_CHANGE");
-  if (allowVertical && !changes.length && layout) {
-    for (const v of views) {
-      const zone = candidate.zones.find((z) => z.id === v.site);
-      const center = layout.zones.find((z) => z.id === v.site)?.center;
-      const role = candidate.architecture.sites[v.site]?.composition?.role;
-      if (
-        !zone ||
-        !center ||
-        !role ||
-        !v.camera ||
-        !v.findings.includes("little_spatial_detail_variation") ||
-        Math.hypot(center.x - v.camera.target.x, center.y - v.camera.target.y) > 0.5 ||
-        !zone.decorGroups?.some((g) => g.afterDressing) ||
-        zone.decorGroups.length >= 16
-      )
-        continue;
-      const id = "Spire" + candidate.zones.indexOf(zone);
-      if (candidate.zones.some((z) => z.decorGroups?.some((g) => g.id === id))) continue;
-      const actors = verticalPalette(role, zone);
-      const first = verticalTrials(v, actors, zone.landmark?.offset)[0];
-      if (!first) continue;
-      const { placement, sector, members } = first;
-      zone.decorGroups.push({
-        id,
-        afterDressing: true,
-        placement,
-        formation: "run",
-        gap: 0.25,
-        tolerance: 1.75,
-        members,
-      });
-      changes.push({
-        site: v.site,
-        id,
-        actors: [members[0].actor],
-        offset: placement.offset,
-        role,
-        sector,
-      });
-    }
-  }
-  if (!changes.length && layout) {
+  const sceneAccentsStage = repairSceneAccents(spec, views, layout, allowVertical, preferDressing, accentRank, clusters, rimOnly);
+  if (sceneAccentsStage.done) return sceneAccentsStage.result;
+  const sceneSilhouettesStage = repairSceneSilhouettes(sceneAccentsStage.value);
+  if (sceneSilhouettesStage.done) return sceneSilhouettesStage.result;
+  const { candidate } = sceneSilhouettesStage.value;
+  const changes = [];   if (layout) {
     for (const v of views) {
       const site = candidate.architecture.sites[v.site];
       const sector = quietFlank(v);
@@ -933,4 +731,230 @@ export function verticalTrials(
       };
     }),
   );
+}
+
+
+function repairSceneAccents(
+  spec: WorldSpec,
+  views: Framing[],
+  layout?: import("./plan.js").WorldLayout,
+  allowVertical = true,
+  preferDressing = false,
+  accentRank = 0,
+  clusters:readonly ClusterEvidence[] = [],
+  rimOnly=false,) {
+  const copy = structuredClone(spec);
+  if (!copy.architecture?.referenceMode) throw Error("WORLD_REPAIR_NEEDS_SCENE_PLAN");const candidate = {...copy,architecture:copy.architecture};
+  const surfaceChanges = [];
+  if(layout && !accentRank && !preferDressing){
+    for(const v of views){
+      if(!v.confirmedHold || !v.findings.includes(weakHold))continue;
+      const zone=candidate.zones.find(z=>z.id===v.site);
+      const center=layout.zones.find(z=>z.id===v.site)?.center;
+      const floor=center&&holdFloor(candidate,v.site,center);
+      if(!zone||zone.holdApron||!floor)continue;
+      zone.holdApron=rimOnly?"rim":true;
+      surfaceChanges.push({site:v.site,id:"Hold"+candidate.zones.indexOf(zone)+(rimOnly?"G1":"G0"),actors:[] as string[],...floor,
+        ...(rimOnly&&{core:"unchanged",reference:{...floor.reference,innerContacts:floor.reference.outerContacts}})});
+    }
+    if(surfaceChanges.length)return { done: true as const, result: {candidate,changes:surfaceChanges} };
+  }
+  // Confirmed dim scenes need light first. Once lit, try a measured pair
+  // on the quiet readable flank before changing the road material again.
+  if (accentRank <= 1 && allowVertical && clusters.length) {
+    for (const v of views) {
+      if (!v.findings.includes("little_spatial_detail_variation")) continue;
+      const c=candidate.architecture.sites[v.site]?.composition;
+      const zone=candidate.zones.find(z=>z.id===v.site);
+      if (!zone || c?.evidence!=="measured" || !["transition","forest"].includes(c.role) ||
+          zone.decorGroups?.length) continue;
+      const pair=clusters.find(p=>p.source===c.source && p.revision===c.revision &&
+        zone.actors.includes(p.actor) && zone.landmark?.actor!==p.actor);
+      if(!pair) continue;
+      const sector=Array.from({length:6},(_,i)=>quietFlank(v,zone.landmark?.offset,i)).find(s=>
+        s && (v.sectors?.find(t=>t.row===s.row&&t.column===s.column)?.minimumLuma??0)>=32);
+      if(!sector)continue;
+      const id="Accent"+candidate.zones.indexOf(zone);
+      if(candidate.zones.some(z=>z.decorGroups?.some(g=>g.id===id)))continue;
+      const actors=pair.variants.map(()=>pair.actor);
+      const offset={...sector.offset};
+      // After a verified unsuccessful run along the viewing direction,
+      // separate the silhouettes laterally using the survey pivot spacing.
+      const lateral = accentRank === 1;
+      const heading = lateral ? (sector.column===0 ? -90 : 90) : (sector.row===0?180:0);
+      zone.decorGroups=[{
+        id,afterDressing:true,placement:{kind:"anchor",offset,heading},
+        ...(lateral && {minPivotDistance:Math.max(.1,pair.distance)}),
+        formation:"run",gap:Math.min(.6,Math.max(.1,pair.distance*.12)),tolerance:3,
+        members:pair.variants.map((variation,i)=>({actor:pair.actor,variation,count:1,
+          rotationOffset:i ? pair.turn : 0})),
+      }];
+      surfaceChanges.push({site:v.site,id,actors,offset,role:c.role,sector,pair});
+    }
+    if(surfaceChanges.length)return { done: true as const, result: {candidate,changes:surfaceChanges} };
+  }
+  // Keep the first intervention independent of the shared prop budget.
+  // Terrain wear and new actors must be judged on separate revisions.
+  for (const v of views) {
+    if (!v.findings.includes("little_spatial_detail_variation")) continue;
+    const site = candidate.architecture.sites[v.site];
+    if (!site?.composition) continue;
+    if (preferDressing) continue;
+    const marks = courtWear(candidate, v.site);
+    if (marks.length) {
+      candidate.siteContours!.push(...marks);
+      surfaceChanges.push({
+        site: v.site,
+        id: marks[0].id,
+        actors: [],
+        role: site.composition.role,
+        marks: marks.map((m) => m.id),
+      });
+    }
+  }
+  if (surfaceChanges.length) return { done: true as const, result: { candidate,changes:surfaceChanges } };
+  // Keep the road, clearances and distant ground unchanged. Only a
+  // previously measured bend may try a contrasting contact material.
+  if (!preferDressing && layout) {
+    for (const v of views) {
+      const c = candidate.architecture.sites[v.site]?.composition;
+      if (c?.roadVerge !== "contact" || !v.findings.includes("little_spatial_detail_variation")) continue;
+      const previous = bendVerge(candidate,layout,v.site);
+      if (!previous) continue;
+      c.roadVerge = "trim";
+      const next = bendVerge(candidate,layout,v.site);
+      if (!next || next.material === previous.material) {
+        c.roadVerge = "contact";
+        continue;
+      }
+      surfaceChanges.push({
+        site:v.site,id:"Verge"+candidate.zones.findIndex(z=>z.id===v.site)+"G1",
+        actors:[],role:c.role,source:c.source,from:previous.material,to:next.material,
+        purpose:"Separate the road shoulder from the surrounding ground at the bend",
+      });
+    }
+    if (surfaceChanges.length) return { done: true as const, result: {candidate,changes:surfaceChanges} };
+  }
+  return { done: false as const, value:  { views, candidate, preferDressing, accentRank, allowVertical, layout } };
+}
+
+function repairSceneSilhouettes(stageInput: Extract<ReturnType<typeof repairSceneAccents>, {done:false}>["value"]) {
+  const { views, candidate, preferDressing, accentRank, allowVertical, layout } = stageInput;
+  const silhouetteChanges = [];   const palettes: Record<string, string[]> = {
+    forest: ["AgriaTree", "AgriaShrub", "Brambles", "AgriaUnderbrush", "RockSmall"],
+    city: ["Floodlight", "PortZionBarrel", "SignsWarning", "PortZionTires"],
+    loading: ["PipesStack", "BraxisAlphaBarrels", "LandingLights"],
+    base: ["SupplyTanks", "SignsWarning", "PipesShort"],
+    transition: ["AgriaCrops", "AgriaShrub", "RockSmall"],
+    laboratory: ["WaterTank", "ValhallaCabinet", "CableLight", "SupplyTanks"],
+  };
+  for (const v of views) {
+    if (!v.findings.includes("little_spatial_detail_variation")) continue;
+    const site: NonNullable<WorldSpec["architecture"]>["sites"][string] =
+      candidate.architecture.sites[v.site];
+    const zone = candidate.zones.find((z) => z.id === v.site);
+    if (!site?.composition || !zone) continue;
+    if (
+      zone.decorGroups?.length &&
+      (!site.composition.frontage ||
+        zone.decorGroups.length >= 16 ||
+        zone.decorGroups.some((g) => g.afterDressing))
+    )
+      continue;
+    const role = site.composition.role;
+    // A material-only trial can be imperceptible. On its alternate branch
+    // use props already authorized in the local palette and the measured flank.
+    let sector = quietFlank(v, zone.landmark?.offset);
+    const alternatives:Record<string,string[]> = {
+      loading: ["ValhallaCabinet","PortZionBarrel","PipesSmallCorner","SignsWarning"],
+      transition: ["ChiseledRock","BrokenRocks","RockSmall"],
+    };
+    const fallback=preferDressing && sector && site.composition.evidence==="measured" ?
+      alternatives[role] : undefined;
+    let actors = (fallback?[...new Set([...fallback,...(palettes[role]??[])])]:palettes[role])
+      ?.filter((a) => zone.actors.includes(a) && a !== zone.landmark?.actor)
+      .slice(0, 2);
+    if (!actors?.length) continue;
+    if (accentRank) {
+      // Prefer a new silhouette at a readable flank. Do not spend a new
+      // attempt merely reversing the same pair on the same patch.
+      if (!sector || site.composition.evidence !== "measured") continue;
+      const options = role === "transition"
+        ? ["ChiseledRockLarge","ShearedRocksDesert","RockLarge","Spires"]
+        : [...verticalPalette(role,zone),...(alternatives[role]??[]),...(palettes[role]??[])];
+      const available=[...new Set(options)].filter(a=>zone.actors.includes(a) &&
+        a!==zone.landmark?.actor && !actors!.includes(a));
+      const actor=available[accentRank-1];
+      if (!actor) continue;
+      const choices=alternateFlanks(v,zone.landmark?.offset);
+      sector=choices[(accentRank-1)%choices.length];
+      if (!sector) continue;
+      actors=[actor];
+    }
+    const sign = sector ? Math.sign(sector.offset.x) : (zone.landmark?.offset.x ?? -1) < 0 ? 1 : -1;
+    const offset = sector ? { ...sector.offset } : { x: sign * 5, y: 2 };
+    const id = "Accent" + candidate.zones.indexOf(zone);
+    if (candidate.zones.some((z) => z.decorGroups?.some((g) => g.id === id))) continue;
+    zone.decorGroups = [
+      ...(zone.decorGroups ?? []),
+      {
+        id,
+        afterDressing: true,
+        placement: {
+          kind: "anchor",
+          offset,
+          heading: sector ? (sector.row === 0 ? 180 : 0) : sign * 25,
+        },
+        formation: "run",
+        gap: 0.25,
+        tolerance: sector ? 3 : 8,
+        members: actors.map((actor) => ({ actor, variation: 0, count: 1, rotationOffset: 0 })),
+      },
+    ];
+    silhouetteChanges.push({ site: v.site, id, actors, offset, role, ...(sector && { sector }) });
+  }
+  if (accentRank && !silhouetteChanges.length) throw Error("WORLD_REPAIR_NO_NEW_CHANGE");
+  if (allowVertical && !silhouetteChanges.length && layout) {
+    for (const v of views) {
+      const zone = candidate.zones.find((z) => z.id === v.site);
+      const center = layout.zones.find((z) => z.id === v.site)?.center;
+      const role = candidate.architecture.sites[v.site]?.composition?.role;
+      if (
+        !zone ||
+        !center ||
+        !role ||
+        !v.camera ||
+        !v.findings.includes("little_spatial_detail_variation") ||
+        Math.hypot(center.x - v.camera.target.x, center.y - v.camera.target.y) > 0.5 ||
+        !zone.decorGroups?.some((g) => g.afterDressing) ||
+        zone.decorGroups.length >= 16
+      )
+        continue;
+      const id = "Spire" + candidate.zones.indexOf(zone);
+      if (candidate.zones.some((z) => z.decorGroups?.some((g) => g.id === id))) continue;
+      const actors = verticalPalette(role, zone);
+      const first = verticalTrials(v, actors, zone.landmark?.offset)[0];
+      if (!first) continue;
+      const { placement, sector, members } = first;
+      zone.decorGroups.push({
+        id,
+        afterDressing: true,
+        placement,
+        formation: "run",
+        gap: 0.25,
+        tolerance: 1.75,
+        members,
+      });
+      silhouetteChanges.push({
+        site: v.site,
+        id,
+        actors: [members[0].actor],
+        offset: placement.offset,
+        role,
+        sector,
+      });
+    }
+  }
+  if (silhouetteChanges.length) return { done: true as const, result: { candidate, changes: silhouetteChanges } };
+  return { done: false as const, value:  { candidate } };
 }

@@ -43,13 +43,13 @@ function connected(start: Point2, cells: Map<string, Point2>) {
   return result;
 }
 
-export function redstoneRidges(
+function ridgeGeometry(
   spec: WorldSpec, layout: WorldLayout, pools: CampaignPool[],
   levelAt: (x: number, y: number) => number,
   objectivePad?: ReturnType<typeof regionalObjectivePad>,
   compact?: CompactRidgeStep,
   stagePadClearance: (p: Point2) => number = () => Infinity,
-): RedstoneRidge[] {
+) {
   const { bases, central } = layout.defense!;
   const { left, right, bottom, top } = spec.playableBounds ??
     { left: 4, right: spec.width - 4, bottom: 4, top: spec.height - 4 };
@@ -124,8 +124,23 @@ export function redstoneRidges(
     return { x: segment.from.x + segment.dx * k, y: segment.from.y + segment.dy * k };
   }
 
+  return {
+    bases, central, left, right, bottom, top, reserved, clearance, gates, pads, clearFeatures,
+    insidePlayable, free, shape, record, supportedCrown, crown, at
+  };
+}
+
+export function redstoneRidges(
+  spec: WorldSpec, layout: WorldLayout, pools: CampaignPool[],
+  levelAt: (x: number, y: number) => number,
+  objectivePad?: ReturnType<typeof regionalObjectivePad>,
+  compact?: CompactRidgeStep,
+  stagePadClearance: (p: Point2) => number = () => Infinity,
+): RedstoneRidge[] {
+  const geometry=ridgeGeometry(spec, layout, pools, levelAt, objectivePad, compact, stagePadClearance);
+  const { bases, central, free, shape, record, crown, at }=geometry;
   const centralRoad = layout.routes[central];
-  if (compact) return fitCompactRidges(compact);
+  if (compact) return fitCompactRidges(compact, geometry, spec, layout, levelAt, objectivePad, centralRoad);
 
   const result: RedstoneRidge[] = [];
   if (centralRoad && centralRoad.length >= 20) {
@@ -185,7 +200,10 @@ export function redstoneRidges(
   }
   return result;
 
-  function fitCompactRidges(step: CompactRidgeStep) {
+}
+
+  function fitCompactRidges(step: CompactRidgeStep, geometry:ReturnType<typeof ridgeGeometry>, spec:WorldSpec, layout:WorldLayout, levelAt:(x:number,y:number)=>number, objectivePad:ReturnType<typeof regionalObjectivePad>|undefined, centralRoad:WorldLayout['routes'][number]) {
+  const { bases, left, right, bottom, top, reserved, gates, clearFeatures, insidePlayable, free, shape, record, supportedCrown, crown }=geometry;
     const existing = step.stage === "finish" ? step.ridges : [];
     const nativeLevel = step.stage === "finish" ? step.nativeLevel : levelAt;
     const additions: RedstoneRidge[] = [];
@@ -377,4 +395,3 @@ export function redstoneRidges(
     }
     return additions;
   }
-}

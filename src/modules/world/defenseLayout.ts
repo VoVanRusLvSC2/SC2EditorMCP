@@ -89,216 +89,9 @@ function rampInsertionOverlaps(prior: RampFrame, { x, y }: Point2) {
 }
 
 function baseLayout(site: Brief["bases"][number], brief: Brief, reservedRamps: RampFrame[]) {
-  const { center: c } = site;
-  const playable = brief.playable ?? {
-    left: 8,
-    bottom: 8,
-    right: brief.width - 8,
-    top: brief.height - 8,
-  };
-  const usable = (p: Point2, margin: number) =>
-    p.x >= playable.left + margin &&
-    p.x < playable.right - margin &&
-    p.y >= playable.bottom + margin &&
-    p.y < playable.top - margin;
-  if (!usable(c, 2.5)) throw Error("WORLD_DEFENSE_TOWNHALL_OUTSIDE_PLAYABLE: " + site.id);
-  const bounds = rect(
-    Math.max(2, even(c.x - site.halfWidth)),
-    Math.max(2, even(c.y - site.halfHeight)),
-    Math.min(brief.width - 2, even(c.x + site.halfWidth)),
-    Math.min(brief.height - 2, even(c.y + site.halfHeight)),
-  );
-  if (!inside(c, bounds, -5)) throw Error("WORLD_DEFENSE_BASE_MARGIN: " + site.id);
-  const strokes: Stroke[] = [];
-  const normalOf = (p: Point2) => {
-    const dx = (p.x - c.x) / site.halfWidth,
-      dy = (p.y - c.y) / site.halfHeight;
-    return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "east" : "west") : dy > 0 ? "north" : "south";
-  };
-  const approaches = site.approaches.length
-    ? site.approaches
-    : brief.roads.flatMap((road) => {
-        const pts =
-          dist(road.points[0], c) < dist(road.points.at(-1)!, c)
-            ? road.points
-            : [...road.points].reverse();
-        if (!inside(pts[0], bounds, 2)) return [];
-        const exit = pts.find((p) => !inside(p, bounds, 2));
-        return exit ? [exit] : [];
-      });
-  const preferred = [...new Set(approaches.map(normalOf))];
-  const ordered = [
-    ...new Set([
-      ...preferred,
-      ...sides.slice().sort((a, b) => {
-        const focus = approaches[0] ?? { x: brief.width / 2, y: brief.height / 2 };
-        return (
-          (normals[b].x - normals[a].x) * (focus.x - c.x) +
-          (normals[b].y - normals[a].y) * (focus.y - c.y)
-        );
-      }),
-    ]),
-  ];
-  const gates = ordered
-    .flatMap((side) => {
-      const n = normals[side],
-        horizontal = n.y !== 0;
-      const face =
-        side === "east"
-          ? bounds.maxX
-          : side === "west"
-            ? bounds.minX
-            : side === "north"
-              ? bounds.maxY
-              : bounds.minY;
-      const entry = approaches.find((p) => normalOf(p) === side) ?? c;
-      const low = horizontal ? bounds.minX : bounds.minY,
-        high = horizontal ? bounds.maxX : bounds.maxY;
-      const across = odd(Math.min(high - 5, Math.max(low + 5, horizontal ? entry.x : entry.y)));
-      const rampCenter = (along: number) =>
-        horizontal ? { x: along, y: face + 2 * n.y } : { x: face + 2 * n.x, y: along };
-      let at = rampCenter(across);
-      if (brief.tileSet !== "MarSara" && Math.max(brief.width, brief.height) <= 104 &&
-          reservedRamps.some(prior => rampInsertionOverlaps(prior, at))) {
-        // Keep the same deck face and move along it on the native lattice.
-        // This lets opposite ramps share a narrow valley at separate points.
-        const center = horizontal ? brief.width / 2 : brief.height / 2;
-        const offsets = Array.from({ length: Math.max(0, (high - low - 8) / 2) },
-          (_, i) => low + 5 + i * 2).sort((a, b) =>
-          Math.abs(a - across) - Math.abs(b - across) || Math.abs(a - center) - Math.abs(b - center));
-        const clear = offsets.map(rampCenter).find(candidate =>
-          !reservedRamps.some(prior => rampInsertionOverlaps(prior, candidate)) &&
-          usable({ x: candidate.x + n.x * 4, y: candidate.y + n.y * 4 }, 1));
-        if (clear) at = clear;
-      }
-      const landing = { x: at.x + n.x * 4, y: at.y + n.y * 4 };
-      const top = { x: at.x - n.x * 4, y: at.y - n.y * 4 };
-      if (
-        !usable(landing, 1) ||
-        landing.x < 4 ||
-        landing.y < 4 ||
-        landing.x > brief.width - 4 ||
-        landing.y > brief.height - 4
-      )
-        return [];
-      return [{ center: at, direction: opposite[side], landing, top }];
-    })
-    .slice(0, baseGateCount(site.faction, site.zergBase));
-  if (gates.length !== baseGateCount(site.faction, site.zergBase))
-    throw Error("WORLD_DEFENSE_GATE_CLEARANCE: " + site.id);
-  for (const g of gates) {
-    const p = g.landing;
-    strokes.push(stroke(rect(even(p.x - 4), even(p.y - 4), even(p.x + 4), even(p.y + 4)), 1));
-  }
-  const naturalDeck = site.faction === "zerg" && brief.tileSet !== "MarSara";
-  const halfX = (bounds.maxX - bounds.minX) / 2;
-  const halfY = (bounds.maxY - bounds.minY) / 2;
-  for (let y = bounds.minY; y < bounds.maxY; y += 2) {
-    const edge = Math.min(y - bounds.minY, bounds.maxY - y - 2);
-    let left = bounds.minX + (edge === 0 ? 4 : edge === 2 ? 2 : 0);
-    let right = bounds.maxX - (edge < 2 ? 4 : 0);
-    if (naturalDeck) {
-      const t = (y + 1 - bounds.minY - halfY) / halfY;
-      const inset = halfX * (1 - Math.sqrt(1 - t * t));
-      const profile = (side: number) => Math.max(0, Math.min(2 * Math.floor((halfX - 4) / 2), even(
-        inset + 1 + 3 * valueNoise(c.x / 11 + side * 9, (y + 1) / 6, brief.seed),
-      )));
-      left = bounds.minX + profile(-1);
-      right = bounds.maxX - profile(1);
-    }
-    if (brief.tileSet !== "MarSara") {
-      // Keep a straight cliff shoulder past each side cap before beveling the deck.
-      for (const gate of gates) {
-        if (gate.direction === "east" && Math.abs(gate.center.y - y - 1) <= 4) left = bounds.minX;
-        if (gate.direction === "west" && Math.abs(gate.center.y - y - 1) <= 4) right = bounds.maxX;
-        if (gate.top.x === gate.landing.x && Math.abs(gate.top.y - y - 1) <= 6) {
-          left = Math.max(bounds.minX, Math.min(left, even(gate.center.x - 5)));
-          right = Math.min(bounds.maxX, Math.max(right, even(gate.center.x + 5)));
-        }
-      }
-    }
-    const area = rect(left, y, right, y + 2);
-    const prev = strokes.at(-1);
-    if (
-      prev?.parameters.level === 2 &&
-      prev.area.minX === area.minX &&
-      prev.area.maxX === area.maxX
-    )
-      prev.area.maxY = y + 2;
-    else strokes.push(stroke(area, 2));
-  }
-  const deck = strokes.filter(s => s.parameters.level === 2);
-  const onDeck = (p: Point2, radius: number) =>
-    [p.y - radius, p.y, p.y + radius].every(y =>
-      deck.some(({ area }) => y >= area.minY && y <= area.maxY &&
-        p.x - radius >= area.minX && p.x + radius <= area.maxX),
-    );
-  // A fan at the back of the town hall, fitted as one economic unit.
-  let best: Point2[] = [],
-    score = -Infinity;
-  const conflicts = (p: Point2, q: Brief["obstacles"][number]) =>
-    dist(q, p) < q.radius + 0.9 || segmentDistance(q, c, p) < q.radius + 0.4;
-  const needsMinerals = !site.zergGarrison || site.zergEconomy;
-  const fanSpans = site.zergEconomy ? [2.72, 2.42, 2.18, 1.87, 1.65, 1.46] : [2.42, 2.18, 1.87, 1.65, 1.46];
-  const fanRadii = site.zergEconomy ? [7, 7.6, 6.6, 6, 5.65] : [7, 7.6, 6.6, 8.2];
-  const mineralCounts = site.zergEconomy && site.minerals > 4 ? [site.minerals, 4] : [site.minerals];
-  for (const count of needsMinerals ? mineralCounts : []) {
-    if (best.length) break;
-    for (const span of fanSpans)
-      for (const radius of fanRadii)
-        for (let turn = 0; turn < 144; turn++) {
-          const angle = (turn * Math.PI) / 72;
-          const field = Array.from({ length: count }, (_, i) => {
-            const theta = angle + (i / (count - 1) - 0.5) * span;
-            const r = radius + (i % 2 ? 0.85 : -0.45);
-            return {
-              x: Math.round(c.x + r * Math.cos(theta)),
-              y: Math.floor(c.y + r * Math.sin(theta)) + 0.5,
-            };
-          });
-          if (
-            field.some(
-              (p, i) =>
-                !usable(p, 0.5) ||
-                !inside(p, bounds, site.zergEconomy ? -1.75 : -2) ||
-                (naturalDeck && !onDeck(p, 1.25)) ||
-                gates.some((g) => segmentDistance(p, g.top, c) < 2.6) ||
-                field.slice(0, i).some((q) => Math.abs(q.x - p.x) < 2 && Math.abs(q.y - p.y) < 1) ||
-                brief.obstacles.some((q) => !q.relocatable && conflicts(p, q)),
-            )
-          )
-            continue;
-          // Quantization can turn a mathematically curved fan into one straight row.
-          // Measure visible depth against the chord in the snapped native positions.
-          const middle = field.slice(Math.floor(field.length / 3), Math.ceil((2 * field.length) / 3));
-          const depth =
-            middle.reduce((n, p) => n + segmentDistance(p, field[0], field.at(-1)!), 0) /
-            middle.length;
-          if (depth < (site.faction === "terran" ? 1.8 : count < site.minerals ? .85 : 1.25)) continue;
-          const back = gates.reduce(
-            (s, g) =>
-              s +
-              (Math.cos(angle) * (c.x - g.center.x) + Math.sin(angle) * (c.y - g.center.y)) /
-                dist(c, g.center),
-            0,
-          );
-          const moves = brief.obstacles.filter(
-            (q) => q.relocatable && field.some((p) => conflicts(p, q)),
-          ).length;
-          const clearance =
-            Math.min(...gates.flatMap((g) => field.map((p) => dist(p, g.top)))) +
-            back * 4 +
-            span * 4 +
-            Math.min(3, depth) * 3 -
-            moves * 0.8 -
-            Math.abs(radius - 7) * 0.5;
-          if (clearance > score) {
-            best = field;
-            score = clearance;
-          }
-        }
-  }
-  if (needsMinerals && !best.length) throw Error("WORLD_DEFENSE_NO_MINERAL_SECTOR: " + site.id);
+  const baseGatewaysStage = fitBaseGateways(site, brief, reservedRamps);
+  const mineralFanStage = planMineralFan(baseGatewaysStage);
+  const { best, conflicts, c, bounds, usable, gates, naturalDeck, onDeck, deck, strokes } = mineralFanStage;
   const moving = brief.obstacles.filter((q) => q.relocatable && best.some((p) => conflicts(p, q)));
   const fixed = brief.obstacles.filter((q) => !moving.includes(q));
   const taken = [...fixed, { ...c, radius: 3 }];
@@ -844,4 +637,224 @@ export function worldDefenseBrief(
       }];
     }),
   });
+}
+
+
+function fitBaseGateways(site: Brief["bases"][number], brief: Brief, reservedRamps: RampFrame[]) {
+  const { center: c } = site;
+  const playable = brief.playable ?? {
+    left: 8,
+    bottom: 8,
+    right: brief.width - 8,
+    top: brief.height - 8,
+  };
+  const usable = (p: Point2, margin: number) =>
+    p.x >= playable.left + margin &&
+    p.x < playable.right - margin &&
+    p.y >= playable.bottom + margin &&
+    p.y < playable.top - margin;
+  if (!usable(c, 2.5)) throw Error("WORLD_DEFENSE_TOWNHALL_OUTSIDE_PLAYABLE: " + site.id);
+  const bounds = rect(
+    Math.max(2, even(c.x - site.halfWidth)),
+    Math.max(2, even(c.y - site.halfHeight)),
+    Math.min(brief.width - 2, even(c.x + site.halfWidth)),
+    Math.min(brief.height - 2, even(c.y + site.halfHeight)),
+  );
+  if (!inside(c, bounds, -5)) throw Error("WORLD_DEFENSE_BASE_MARGIN: " + site.id);
+  const strokes: Stroke[] = [];
+  const normalOf = (p: Point2) => {
+    const dx = (p.x - c.x) / site.halfWidth,
+      dy = (p.y - c.y) / site.halfHeight;
+    return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "east" : "west") : dy > 0 ? "north" : "south";
+  };
+  const approaches = site.approaches.length
+    ? site.approaches
+    : brief.roads.flatMap((road) => {
+        const pts =
+          dist(road.points[0], c) < dist(road.points.at(-1)!, c)
+            ? road.points
+            : [...road.points].reverse();
+        if (!inside(pts[0], bounds, 2)) return [];
+        const exit = pts.find((p) => !inside(p, bounds, 2));
+        return exit ? [exit] : [];
+      });
+  const preferred = [...new Set(approaches.map(normalOf))];
+  const ordered = [
+    ...new Set([
+      ...preferred,
+      ...sides.slice().sort((a, b) => {
+        const focus = approaches[0] ?? { x: brief.width / 2, y: brief.height / 2 };
+        return (
+          (normals[b].x - normals[a].x) * (focus.x - c.x) +
+          (normals[b].y - normals[a].y) * (focus.y - c.y)
+        );
+      }),
+    ]),
+  ];
+  const gates = ordered
+    .flatMap((side) => {
+      const n = normals[side],
+        horizontal = n.y !== 0;
+      const face =
+        side === "east"
+          ? bounds.maxX
+          : side === "west"
+            ? bounds.minX
+            : side === "north"
+              ? bounds.maxY
+              : bounds.minY;
+      const entry = approaches.find((p) => normalOf(p) === side) ?? c;
+      const low = horizontal ? bounds.minX : bounds.minY,
+        high = horizontal ? bounds.maxX : bounds.maxY;
+      const across = odd(Math.min(high - 5, Math.max(low + 5, horizontal ? entry.x : entry.y)));
+      const rampCenter = (along: number) =>
+        horizontal ? { x: along, y: face + 2 * n.y } : { x: face + 2 * n.x, y: along };
+      let at = rampCenter(across);
+      if (brief.tileSet !== "MarSara" && Math.max(brief.width, brief.height) <= 104 &&
+          reservedRamps.some(prior => rampInsertionOverlaps(prior, at))) {
+        // Keep the same deck face and move along it on the native lattice.
+        // This lets opposite ramps share a narrow valley at separate points.
+        const center = horizontal ? brief.width / 2 : brief.height / 2;
+        const offsets = Array.from({ length: Math.max(0, (high - low - 8) / 2) },
+          (_, i) => low + 5 + i * 2).sort((a, b) =>
+          Math.abs(a - across) - Math.abs(b - across) || Math.abs(a - center) - Math.abs(b - center));
+        const clear = offsets.map(rampCenter).find(candidate =>
+          !reservedRamps.some(prior => rampInsertionOverlaps(prior, candidate)) &&
+          usable({ x: candidate.x + n.x * 4, y: candidate.y + n.y * 4 }, 1));
+        if (clear) at = clear;
+      }
+      const landing = { x: at.x + n.x * 4, y: at.y + n.y * 4 };
+      const top = { x: at.x - n.x * 4, y: at.y - n.y * 4 };
+      if (
+        !usable(landing, 1) ||
+        landing.x < 4 ||
+        landing.y < 4 ||
+        landing.x > brief.width - 4 ||
+        landing.y > brief.height - 4
+      )
+        return [];
+      return [{ center: at, direction: opposite[side], landing, top }];
+    })
+    .slice(0, baseGateCount(site.faction, site.zergBase));
+  if (gates.length !== baseGateCount(site.faction, site.zergBase))
+    throw Error("WORLD_DEFENSE_GATE_CLEARANCE: " + site.id);
+  for (const g of gates) {
+    const p = g.landing;
+    strokes.push(stroke(rect(even(p.x - 4), even(p.y - 4), even(p.x + 4), even(p.y + 4)), 1));
+  }
+  return { site, brief, bounds, c, gates, strokes, usable };
+}
+
+function planMineralFan(stageInput: ReturnType<typeof fitBaseGateways>) {
+  const { site, brief, bounds, c, gates, strokes, usable } = stageInput;
+  const naturalDeck = site.faction === "zerg" && brief.tileSet !== "MarSara";
+  const halfX = (bounds.maxX - bounds.minX) / 2;
+  const halfY = (bounds.maxY - bounds.minY) / 2;
+  for (let y = bounds.minY; y < bounds.maxY; y += 2) {
+    const edge = Math.min(y - bounds.minY, bounds.maxY - y - 2);
+    let left = bounds.minX + (edge === 0 ? 4 : edge === 2 ? 2 : 0);
+    let right = bounds.maxX - (edge < 2 ? 4 : 0);
+    if (naturalDeck) {
+      const t = (y + 1 - bounds.minY - halfY) / halfY;
+      const inset = halfX * (1 - Math.sqrt(1 - t * t));
+      const profile = (side: number) => Math.max(0, Math.min(2 * Math.floor((halfX - 4) / 2), even(
+        inset + 1 + 3 * valueNoise(c.x / 11 + side * 9, (y + 1) / 6, brief.seed),
+      )));
+      left = bounds.minX + profile(-1);
+      right = bounds.maxX - profile(1);
+    }
+    if (brief.tileSet !== "MarSara") {
+      // Keep a straight cliff shoulder past each side cap before beveling the deck.
+      for (const gate of gates) {
+        if (gate.direction === "east" && Math.abs(gate.center.y - y - 1) <= 4) left = bounds.minX;
+        if (gate.direction === "west" && Math.abs(gate.center.y - y - 1) <= 4) right = bounds.maxX;
+        if (gate.top.x === gate.landing.x && Math.abs(gate.top.y - y - 1) <= 6) {
+          left = Math.max(bounds.minX, Math.min(left, even(gate.center.x - 5)));
+          right = Math.min(bounds.maxX, Math.max(right, even(gate.center.x + 5)));
+        }
+      }
+    }
+    const area = rect(left, y, right, y + 2);
+    const prev = strokes.at(-1);
+    if (
+      prev?.parameters.level === 2 &&
+      prev.area.minX === area.minX &&
+      prev.area.maxX === area.maxX
+    )
+      prev.area.maxY = y + 2;
+    else strokes.push(stroke(area, 2));
+  }
+  const deck = strokes.filter(s => s.parameters.level === 2);
+  const onDeck = (p: Point2, radius: number) =>
+    [p.y - radius, p.y, p.y + radius].every(y =>
+      deck.some(({ area }) => y >= area.minY && y <= area.maxY &&
+        p.x - radius >= area.minX && p.x + radius <= area.maxX),
+    );
+  // A fan at the back of the town hall, fitted as one economic unit.
+  let best: Point2[] = [],
+    score = -Infinity;
+  const conflicts = (p: Point2, q: Brief["obstacles"][number]) =>
+    dist(q, p) < q.radius + 0.9 || segmentDistance(q, c, p) < q.radius + 0.4;
+  const needsMinerals = !site.zergGarrison || site.zergEconomy;
+  const fanSpans = site.zergEconomy ? [2.72, 2.42, 2.18, 1.87, 1.65, 1.46] : [2.42, 2.18, 1.87, 1.65, 1.46];
+  const fanRadii = site.zergEconomy ? [7, 7.6, 6.6, 6, 5.65] : [7, 7.6, 6.6, 8.2];
+  const mineralCounts = site.zergEconomy && site.minerals > 4 ? [site.minerals, 4] : [site.minerals];
+  for (const count of needsMinerals ? mineralCounts : []) {
+    if (best.length) break;
+    for (const span of fanSpans)
+      for (const radius of fanRadii)
+        for (let turn = 0; turn < 144; turn++) {
+          const angle = (turn * Math.PI) / 72;
+          const field = Array.from({ length: count }, (_, i) => {
+            const theta = angle + (i / (count - 1) - 0.5) * span;
+            const r = radius + (i % 2 ? 0.85 : -0.45);
+            return {
+              x: Math.round(c.x + r * Math.cos(theta)),
+              y: Math.floor(c.y + r * Math.sin(theta)) + 0.5,
+            };
+          });
+          if (
+            field.some(
+              (p, i) =>
+                !usable(p, 0.5) ||
+                !inside(p, bounds, site.zergEconomy ? -1.75 : -2) ||
+                (naturalDeck && !onDeck(p, 1.25)) ||
+                gates.some((g) => segmentDistance(p, g.top, c) < 2.6) ||
+                field.slice(0, i).some((q) => Math.abs(q.x - p.x) < 2 && Math.abs(q.y - p.y) < 1) ||
+                brief.obstacles.some((q) => !q.relocatable && conflicts(p, q)),
+            )
+          )
+            continue;
+          // Quantization can turn a mathematically curved fan into one straight row.
+          // Measure visible depth against the chord in the snapped native positions.
+          const middle = field.slice(Math.floor(field.length / 3), Math.ceil((2 * field.length) / 3));
+          const depth =
+            middle.reduce((n, p) => n + segmentDistance(p, field[0], field.at(-1)!), 0) /
+            middle.length;
+          if (depth < (site.faction === "terran" ? 1.8 : count < site.minerals ? .85 : 1.25)) continue;
+          const back = gates.reduce(
+            (s, g) =>
+              s +
+              (Math.cos(angle) * (c.x - g.center.x) + Math.sin(angle) * (c.y - g.center.y)) /
+                dist(c, g.center),
+            0,
+          );
+          const moves = brief.obstacles.filter(
+            (q) => q.relocatable && field.some((p) => conflicts(p, q)),
+          ).length;
+          const clearance =
+            Math.min(...gates.flatMap((g) => field.map((p) => dist(p, g.top)))) +
+            back * 4 +
+            span * 4 +
+            Math.min(3, depth) * 3 -
+            moves * 0.8 -
+            Math.abs(radius - 7) * 0.5;
+          if (clearance > score) {
+            best = field;
+            score = clearance;
+          }
+        }
+  }
+  if (needsMinerals && !best.length) throw Error("WORLD_DEFENSE_NO_MINERAL_SECTOR: " + site.id);
+  return { best, conflicts, c, bounds, usable, gates, naturalDeck, onDeck, deck, strokes };
 }

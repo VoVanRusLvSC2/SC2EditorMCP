@@ -1,3 +1,4 @@
+import { lightAisles, boundsOf, partitionBounds, overlap, clearGap, workApproaches, rect, pattern, upperPoints, containmentBays, stationRow } from "./roomGeometry.js";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { projectPath } from "../../app/paths.js";
@@ -5,29 +6,18 @@ import { measuredMemberGeometry } from "../../core/compositionGeometry.js";
 import { readDecorEvidence, scenicActor } from "../../core/authoring/decorEvidence.js";
 import type { DecorModel, DecorPalette } from "../placement/decorPalette.js";
 import { checkGroupClearance } from "../../core/groupClearance.js";
-import type {
-  ExclusionZone,
-  LocationRoute,
-  PlacementObject,
-  Position3,
-} from "../placement/types.js";
+import type { LocationRoute, PlacementObject, Position3 } from "../placement/types.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
-import {
-  facilityFace,
-  facilitySides,
-  facilitySpaceDistance,
-  partitionSpans,
-  type FacilityLayout,
-} from "./facility.js";
+import { facilityFace, facilitySides, facilitySpaceDistance, type FacilityLayout } from "./facility.js";
 import { seedFor } from "./plan.js";
 import type { RoomPassport } from "./workstations.js";
 
 type Space = FacilityLayout["spaces"][number];
-type Terrace = FacilityLayout["terraces"][number];
+
 type Footprint = ReturnType<typeof checkGroupClearance>;
 type Reserve = Point2 & { radius: number };
 type Side = RoomPassport["side"];
-type Aisle = NonNullable<Space["aisles"]>[number];
+
 type Sample = { side: Side; points: Point2[] };
 type LightRun = { from: Point2; to: Point2; side: number; spacing: number; positions: Position3[] };
 type Asset = { id: string; variation?: number; scale?: number; wallFacing?: boolean };
@@ -95,176 +85,8 @@ const accentSlots = new Set([
   "pathLight",
   "labEquipment",
 ]);
-const rect = (minX: number, minY: number, maxX: number, maxY: number) =>
-  ({ type: "rectangle", minX, minY, maxX, maxY }) as const;
-const boundsOf = (space: Space) =>
-  rect(
-    space.center.x - space.width / 2 + 0.65,
-    space.center.y - space.height / 2 + 0.65,
-    space.center.x + space.width / 2 - 0.65,
-    space.center.y + space.height / 2 - 0.65,
-  );
-const overlap = (a: Footprint, b: Footprint) =>
-  Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) > -0.18 &&
-  Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY) > -0.18;
-const clearGap = (a: Footprint, b: Footprint) =>
-  Math.hypot(
-    Math.max(0, a.minX - b.maxX, b.minX - a.maxX),
-    Math.max(0, a.minY - b.maxY, b.minY - a.maxY),
-  );
 
-function partitionBounds(space: Space): ExclusionZone[] {
-  return space.partitions.flatMap((part) =>
-    partitionSpans(part).map(([from, to]) =>
-      part.from.x === part.to.x
-        ? rect(part.from.x - 0.78, from, part.from.x + 0.78, to)
-        : rect(from, part.from.y - 0.78, to, part.from.y + 0.78),
-    ),
-  );
-}
-
-function pattern(
-  space: Space,
-  passport: RoomPassport,
-  side: RoomPassport["side"],
-  island: boolean,
-) {
-  const normal = facilitySides[side];
-  const halfSpan = (normal.x ? space.height : space.width) / 2;
-  const halfDepth = (normal.x ? space.width : space.height) / 2;
-  const direction = passport.seed % 2 ? 1 : -1;
-  const offsets = [0, 0.29, -0.29, 0.56, -0.56, 0.76, -0.76];
-  const depths = island
-    ? [halfDepth, halfDepth - 2.3, halfDepth + 2.3, 3.3]
-    : passport.activity === "circulation"
-      ? [1.35, 1.8, 2.35, 3.3]
-      : [2.6, 3.8, 5, 6.4];
-  return depths.flatMap((depth) =>
-    offsets.map((offset) => {
-      const wall = facilityFace(space, side, direction * offset * halfSpan);
-      return { x: wall.x - normal.x * depth, y: wall.y - normal.y * depth };
-    }),
-  );
-}
-
-function containmentBays(space: Space, stair: Terrace["stairs"][number], order: Side[]): Sample[] {
-  const rear = facilitySides[stair.direction];
-  const lateral: Side[] = rear.x ? ["south", "north"] : ["west", "east"];
-  const entrance = space.openings.find(({ side }) => lateral.includes(side))?.side;
-  const sides = [
-    ...new Set([
-      ...(entrance ? [entrance] : []),
-      ...order.filter((side) => lateral.includes(side)),
-    ]),
-  ];
-  const half = (rear.x ? space.width : space.height) / 2;
-  return sides.map((side) => {
-    const outward = facilitySides[side];
-    const points = [3.6, 4.2, 3.2, 4.8].flatMap((inset) =>
-      [0.66, 0.56, 0.73, 0.44, 0.31].map((offset) => {
-        const p = facilityFace(space, side, half * offset * (rear.x || rear.y));
-        return { x: p.x - outward.x * inset, y: p.y - outward.y * inset };
-      }),
-    );
-    return { side, points };
-  });
-}
-
-function upperPoints(area: Terrace["area"]) {
-  const cx = (area.minX + area.maxX) / 2,
-    cy = (area.minY + area.maxY) / 2;
-  const w = area.maxX - area.minX,
-    h = area.maxY - area.minY;
-  return [0, -0.24, 0.24, -0.32, 0.32].flatMap((x) =>
-    [0, 0.18, -0.18].map((y) => ({ x: cx + w * x, y: cy + h * y })),
-  );
-}
-
-function stationRow(
-  station: { position: Point2; side: Side },
-  index: number,
-  cargo: boolean,
-): Sample[] {
-  const { position, side } = station;
-  const normal = facilitySides[side];
-  const direction = index % 2 ? -1 : 1;
-  const offsets = cargo ? [0, 1.5, -1.5, 3, -3, 4.5, -4.5] : [0, 2.4, -2.4, 4, -4, 6, -6];
-  const depths = cargo ? [0, 1.8, -1.8] : [0, -2.4, 2.4, -4.8, 4.8, -6.8, 6.8];
-  return [
-    {
-      side,
-      points: depths.flatMap((depth) =>
-        offsets.map((offset) => ({
-          x: position.x + normal.x * depth - normal.y * offset * direction,
-          y: position.y + normal.y * depth + normal.x * offset * direction,
-        })),
-      ),
-    },
-  ];
-}
-
-function lightAisles(aisles: Aisle[]): Aisle[] {
-  const merged: Aisle[] = [];
-  for (const { from, to, width } of aisles) {
-    const dx = to.x - from.x,
-      dy = to.y - from.y;
-    const length = Math.hypot(dx, dy);
-    if (!length) continue;
-    const ux = dx / length,
-      uy = dy / length;
-    const aside = (p: Point2) => (p.x - from.x) * uy - (p.y - from.y) * ux;
-    const along = (p: Point2) => (p.x - from.x) * ux + (p.y - from.y) * uy;
-    let first = 0,
-      last = length;
-    for (let i = 0; i < merged.length;) {
-      const old = merged[i];
-      const a = along(old.from),
-        b = along(old.to);
-      if (
-        old.width === width &&
-        Math.abs(aside(old.from)) < 1e-6 &&
-        Math.abs(aside(old.to)) < 1e-6 &&
-        Math.min(a, b) <= last + 1e-6 &&
-        Math.max(a, b) >= first - 1e-6
-      ) {
-        first = Math.min(first, a, b);
-        last = Math.max(last, a, b);
-        merged.splice(i, 1);
-        i = 0;
-      } else i++;
-    }
-    merged.push({
-      from: { x: from.x + ux * first, y: from.y + uy * first },
-      to: { x: from.x + ux * last, y: from.y + uy * last },
-      width,
-    });
-  }
-  return merged;
-}
-
-function workApproaches(area: Footprint, wall: RoomPassport["side"], operator: boolean) {
-  const cx = (area.minX + area.maxX) / 2;
-  const cy = (area.minY + area.maxY) / 2;
-  const length = 1.65;
-  const half = 0.9;
-  const aprons = {
-    south: rect(cx - half, area.minY - length, cx + half, area.minY),
-    north: rect(cx - half, area.maxY, cx + half, area.maxY + length),
-    west: rect(area.minX - length, cy - half, area.minX, cy + half),
-    east: rect(area.maxX, cy - half, area.maxX + length, cy + half),
-  };
-  return (
-    operator
-      ? [opposite[wall]]
-      : [
-          opposite[wall],
-          ...sideOrder.filter((side) => side !== wall && side !== opposite[wall]),
-          wall,
-        ]
-  ).map((side) => aprons[side]);
-}
-
-export function createRoomDresser(
+function roomModelLibrary(
   palette: DecorPalette,
   recipes: Recipes,
   facings?: MissionPack["facings"],
@@ -347,8 +169,25 @@ export function createRoomDresser(
       );
     return fromCatalog.get(key)!;
   };
+  return {wallRotation,cornersAtOrigin,stockAssets,recipes,palette,facings,measure};
+}
 
-  return async function dress(
+export function createRoomDresser(
+  palette: DecorPalette,
+  recipes: Recipes,
+  facings?: MissionPack["facings"],
+) {
+  const library=roomModelLibrary(palette,recipes,facings);
+  return (
+    space: Space,
+    passport: RoomPassport,
+    facility: FacilityLayout,
+    routes: LocationRoute[],
+    reserved: Reserve[],
+    pointOnGround: (p: Point2) => Position3,)=>dress(library,space,passport,facility,routes,reserved,pointOnGround);
+}
+
+async function dress(library:ReturnType<typeof roomModelLibrary>,
     space: Space,
     passport: RoomPassport,
     facility: FacilityLayout,
@@ -356,6 +195,221 @@ export function createRoomDresser(
     reserved: Reserve[],
     pointOnGround: (p: Point2) => Position3,
   ) {
+  const roomFittingStage = prepareRoomFitting(library, space, passport, facility, routes, reserved, pointOnGround);
+  const roomWallsStage = fitRoomWalls(roomFittingStage);
+  const primaryStationStage = await dressPrimaryStation(roomWallsStage);
+  const supportStationsStage = await placeSupportStations(primaryStationStage);
+  const {
+    recipes, order, fitWallRow, roomShape, upper, labGround, measure, objects, deck, fitLightPair,
+    compact, dressEntryLights, entryObjects, fitted, entryFixtures, entryLights, isGallery, site,
+    footprints, fit, focus, access, secondaryApproach, postOutline, postDecal, missing
+  } = supportStationsStage;
+    const clearWallRuns = (side: Side) => {
+      const span = (facilitySides[side].x ? space.height : space.width) / 2;
+      const wall = facilityFace(space, side, 0);
+      const gates = space.openings
+        .filter((opening) => opening.side === side)
+        .map(({ offset, width }) => [offset - width / 2 - 1.2, offset + width / 2 + 1.2])
+        .sort(([a], [b]) => a - b);
+      const segments: Array<{ length: number; center: Point2 }> = [];
+      let cursor = -span + 1.3;
+      for (const [start, end] of [...gates, [span - 1.3, span]]) {
+        const stop = Math.min(start, span - 1.3);
+        if (stop - cursor >= 2.8) {
+          const middle = (cursor + stop) / 2;
+          segments.push({
+            length: stop - cursor,
+            center: facilitySides[side].x
+              ? { x: wall.x, y: wall.y + middle }
+              : { x: wall.x + middle, y: wall.y },
+          });
+        }
+        cursor = Math.max(cursor, end);
+      }
+      return segments.sort((a, b) => b.length - a.length);
+    };
+    const banks = recipes.wallBanks?.[passport.tileSet]?.[passport.activity] ?? [];
+    const occupiedWalls = new Set<Side>();
+    for (const { slot, count, pitch } of banks) {
+      for (const side of order) {
+        if (occupiedWalls.has(side)) continue;
+        let row;
+        for (const { length, center } of clearWallRuns(side)) {
+          const fitCount = Math.min(count, Math.floor(length / pitch));
+          if (fitCount < 2) continue;
+          row = await fitWallRow(
+            slot,
+            side,
+            center,
+            { span: length, seam: 0.45 },
+            [2.1, 2.7, 3.3],
+            roomShape,
+            {
+              counts: Array.from({ length: fitCount - 1 }, (_, i) => fitCount - i),
+              ...(upper ? { onFloor: labGround } : {}),
+            },
+          );
+          if (row) break;
+        }
+        if (row) {
+          occupiedWalls.add(side);
+          break;
+        }
+      }
+    }
+    // Stock Slayn keeps the flame actor on the brazier's own placement pivot.
+    if (passport.tileSet === "Slayn" || passport.tileSet === "SlaynTemple") {
+      const flame = await measure({ id: "Slayn_Brazier_Fire" });
+      if (flame) {
+        for (const base of objects.filter(({ catalogId }) => catalogId === "Slayn_Braziers")) {
+          objects.push({ ...base, catalogId: flame.actor.id, variation: flame.variation ?? 0 });
+        }
+      }
+    }
+    const lightRuns: LightRun[] = [];
+    const stairLights: Position3[][] = [];
+    const galleryLights: Position3[][] = [];
+    if (passport.condition !== "abandoned") {
+      const { spacing, edgeOffset, stairSideOffset, upperLandingDepth } = recipes.wayfinding;
+      for (const stair of deck?.stairs ?? []) {
+        const inward = facilitySides[stair.direction];
+        for (const depth of [-2.7, upperLandingDepth]) {
+          const pair = await fitLightPair(
+            [-stairSideOffset, stairSideOffset].map((edge) => ({
+              side: stair.side,
+              points: [
+                {
+                  x: stair.center.x + inward.x * depth - inward.y * edge,
+                  y: stair.center.y + inward.y * depth + inward.x * edge,
+                },
+              ],
+            })),
+          );
+          if (pair) stairLights.push(pair);
+        }
+      }
+      if (deck && !compact) await dressEntryLights();
+      objects.push(...entryObjects);
+      fitted.push(...entryFixtures);
+      const markers = [...stairLights.flat(), ...entryLights.flat()];
+      for (const { from, to, width } of lightAisles(space.aisles ?? [])) {
+        const dx = to.x - from.x,
+          dy = to.y - from.y;
+        const length = Math.hypot(dx, dy);
+        const galleryAxis =
+          isGallery &&
+          site &&
+          (space.height > space.width
+            ? dx === 0 && from.x === space.center.x && length >= space.height - 0.1
+            : dy === 0 && from.y === space.center.y && length >= space.width - 0.1);
+        const floorHalfWidth = galleryAxis ? Math.min(space.width, space.height) / 2 : width / 2;
+        const lightSurface = galleryAxis ? site.area : roomShape;
+        const count = 1 + Math.floor((length - 1.6) / spacing);
+        if (count < 2) continue;
+        const first = (length - (count - 1) * spacing) / 2;
+        if (galleryAxis) {
+          const edge = floorHalfWidth + edgeOffset;
+          for (let i = 0; i < count; i++) {
+            const t = (first + i * spacing) / length;
+            const axis = { x: from.x + dx * t, y: from.y + dy * t };
+            const positions = [-1, 1].map((sign) => ({
+              x: axis.x - ((sign * dy) / length) * edge,
+              y: axis.y + ((sign * dx) / length) * edge,
+            }));
+            if (
+              positions.some(
+                (p) =>
+                  Math.abs(pointOnGround(p).z - pointOnGround(axis).z) > 0.18 ||
+                  facility.spaces.some(
+                    (other) => other !== space && facilitySpaceDistance(other, p) > -0.65,
+                  ),
+              )
+            )
+              continue;
+            const pair = await fitLightPair(
+              positions.map((p) => ({
+                side:
+                  dx === 0 ? (p.x < axis.x ? "west" : "east") : p.y < axis.y ? "south" : "north",
+                points: [p],
+              })),
+              lightSurface,
+            );
+            if (pair) galleryLights.push(pair);
+          }
+          continue;
+        }
+        for (const edge of [1, -1]) {
+          const firstRun = lightRuns.length;
+          let positions: Position3[] = [];
+          const finishRun = () => {
+            if (positions.length >= 2) lightRuns.push({ from, to, side: edge, spacing, positions });
+            else if (positions.length === 1) {
+              objects.pop();
+              footprints.pop();
+              fitted.pop();
+            }
+            positions = [];
+          };
+          for (let i = 0; i < count; i++) {
+            const t = (first + i * spacing) / length;
+            const offset = (edge * (floorHalfWidth + edgeOffset)) / length;
+            const p = { x: from.x + dx * t - dy * offset, y: from.y + dy * t + dx * offset };
+            const z = pointOnGround(p).z;
+            const laneHeight = pointOnGround({ x: from.x + dx * t, y: from.y + dy * t }).z;
+            const onLanding =
+              Math.abs(laneHeight - z) <= 0.18 &&
+              [0.45, -0.45].every(
+                (shift) =>
+                  Math.abs(
+                    pointOnGround({
+                      x: p.x + (shift * dx) / length,
+                      y: p.y + (shift * dy) / length,
+                    }).z - z,
+                  ) <= 0.18,
+              );
+            const light =
+              onLanding && markers.every((m) => Math.hypot(m.x - p.x, m.y - p.y) >= 1.4)
+                ? await fit("pathLight", 0, [{ side: passport.side, points: [p] }], lightSurface)
+                : undefined;
+            if (light) positions.push(light.position);
+            else finishRun();
+          }
+          finishRun();
+          if (lightRuns.length > firstRun) break;
+        }
+      }
+    }
+    return {
+      objects,
+      footprints,
+      report: {
+        activity: passport.activity,
+        condition: passport.condition,
+        placement: passport.placement,
+        density: passport.density,
+        fit: focus ? "placed" : "unfitted",
+        ...(access.workApproach ? { workApproach:access.workApproach } : {}),
+        ...(secondaryApproach ? { secondaryApproach } : {}),
+        lightRuns,
+        stairLights,
+        entryLights,
+        galleryLights,
+        ...(postOutline ? { postOutline } : {}),
+        ...(postDecal ? { postDecal } : {}),
+        fitted,
+        missing,
+      },
+    };
+}
+
+function prepareRoomFitting(library:ReturnType<typeof roomModelLibrary>,
+    space: Space,
+    passport: RoomPassport,
+    facility: FacilityLayout,
+    routes: LocationRoute[],
+    reserved: Reserve[],
+    pointOnGround: (p: Point2) => Position3,) {
+  const {wallRotation,cornersAtOrigin,stockAssets,recipes,palette,measure}=library;
     const recipe = recipes.activities[passport.activity];
     const theme = recipes.palettes[passport.tileSet];
     const paletteSlots = typeof theme === "string" ? recipes.palettes[theme] : theme;
@@ -417,7 +471,7 @@ export function createRoomDresser(
       operator?: { front: RoomPassport["side"]; footprint: Footprint; approach: Footprint };
     }[] = [];
     const missing: string[] = [];
-    let workApproach: Footprint | undefined;
+    const access: {workApproach?:Footprint} = {};
 
     async function fit(
       slot: string,
@@ -522,7 +576,7 @@ export function createRoomDresser(
                     return true;
                   });
                   if (!approach) continue;
-                  if (i < 0 && group === "primary") workApproach = approach;
+                  if (i < 0 && group === "primary") access.workApproach = approach;
                   exclusions.push(approach);
                 }
                 const object: PlacementObject = {
@@ -561,6 +615,19 @@ export function createRoomDresser(
         (await stockAssets(passport.tileSet, slot)).filter(({ id }) => !attempted.has(id)),
       );
     }
+  return {
+    paletteSlots, stockAssets, passport, objects, footprints, fitted, consoles, exclusions, measure,
+    cornersAtOrigin, wallRotation, fit, roomShape, recipes, space, deck, facility, order, pointOnGround,
+    recipe, missing, area, palette, access
+  };
+}
+
+function fitRoomWalls(stageInput: ReturnType<typeof prepareRoomFitting>) {
+  const {
+    paletteSlots, stockAssets, passport, objects, footprints, fitted, consoles, exclusions, measure,
+    cornersAtOrigin, wallRotation, fit, roomShape, recipes, space, deck, facility, order, pointOnGround,
+    recipe, missing, area, palette, access
+  } = stageInput;
 
     async function fitWallRow(
       slot: string,
@@ -704,6 +771,19 @@ export function createRoomDresser(
           }
         }
     };
+  return {
+    facility, space, deck, dressEntryLights, objects, fitted, passport, recipes, order, pointOnGround,
+    recipe, roomShape, fit, missing, area, paletteSlots, palette, fitWallRow, measure, fitLightPair,
+    entryLights, footprints, access
+  };
+}
+
+async function dressPrimaryStation(stageInput: ReturnType<typeof fitRoomWalls>) {
+  const {
+    facility, space, deck, dressEntryLights, objects, fitted, passport, recipes, order, pointOnGround,
+    recipe, roomShape, fit, missing, area, paletteSlots, palette, fitWallRow, measure, fitLightPair,
+    entryLights, footprints, access
+  } = stageInput;
     // Ordinary rooms reserve both jamb fixtures before fitting their equipment.
     const site = facility.grounds.find(({ zone }) => zone === space.zone);
     const compact =
@@ -843,6 +923,21 @@ export function createRoomDresser(
         "primary",
         raisedLab ? labGround : undefined,
       );
+  return {
+    raisedLab, recipe, space, passport, focus, upper, labGround, order, fit, roomShape, missing,
+    fitSupport, upperArea, fitWallRow, compact, isGallery, paletteSlots, ground, elevated, fitted,
+    recipes, measure, objects, deck, fitLightPair, dressEntryLights, entryObjects, entryFixtures,
+    entryLights, site, footprints, access, postOutline, postDecal
+  };
+}
+
+async function placeSupportStations(stageInput: Awaited<ReturnType<typeof dressPrimaryStation>>) {
+  const {
+    raisedLab, recipe, space, passport, focus, upper, labGround, order, fit, roomShape, missing,
+    fitSupport, upperArea, fitWallRow, compact, isGallery, paletteSlots, ground, elevated, fitted,
+    recipes, measure, objects, deck, fitLightPair, dressEntryLights, entryObjects, entryFixtures,
+    entryLights, site, footprints, access, postOutline, postDecal
+  } = stageInput;
     let secondaryApproach: Footprint | undefined;
     let prepPosition: Point2 | undefined;
     const secondary = raisedLab ? raisedLab.samplePrep : recipe.secondary;
@@ -1060,201 +1155,9 @@ export function createRoomDresser(
         }
       }
     }
-    const clearWallRuns = (side: Side) => {
-      const span = (facilitySides[side].x ? space.height : space.width) / 2;
-      const wall = facilityFace(space, side, 0);
-      const gates = space.openings
-        .filter((opening) => opening.side === side)
-        .map(({ offset, width }) => [offset - width / 2 - 1.2, offset + width / 2 + 1.2])
-        .sort(([a], [b]) => a - b);
-      const segments: Array<{ length: number; center: Point2 }> = [];
-      let cursor = -span + 1.3;
-      for (const [start, end] of [...gates, [span - 1.3, span]]) {
-        const stop = Math.min(start, span - 1.3);
-        if (stop - cursor >= 2.8) {
-          const middle = (cursor + stop) / 2;
-          segments.push({
-            length: stop - cursor,
-            center: facilitySides[side].x
-              ? { x: wall.x, y: wall.y + middle }
-              : { x: wall.x + middle, y: wall.y },
-          });
-        }
-        cursor = Math.max(cursor, end);
-      }
-      return segments.sort((a, b) => b.length - a.length);
-    };
-    const banks = recipes.wallBanks?.[passport.tileSet]?.[passport.activity] ?? [];
-    const occupiedWalls = new Set<Side>();
-    for (const { slot, count, pitch } of banks) {
-      for (const side of order) {
-        if (occupiedWalls.has(side)) continue;
-        let row;
-        for (const { length, center } of clearWallRuns(side)) {
-          const fitCount = Math.min(count, Math.floor(length / pitch));
-          if (fitCount < 2) continue;
-          row = await fitWallRow(
-            slot,
-            side,
-            center,
-            { span: length, seam: 0.45 },
-            [2.1, 2.7, 3.3],
-            roomShape,
-            {
-              counts: Array.from({ length: fitCount - 1 }, (_, i) => fitCount - i),
-              ...(upper ? { onFloor: labGround } : {}),
-            },
-          );
-          if (row) break;
-        }
-        if (row) {
-          occupiedWalls.add(side);
-          break;
-        }
-      }
-    }
-    // Stock Slayn keeps the flame actor on the brazier's own placement pivot.
-    if (passport.tileSet === "Slayn" || passport.tileSet === "SlaynTemple") {
-      const flame = await measure({ id: "Slayn_Brazier_Fire" });
-      if (flame) {
-        for (const base of objects.filter(({ catalogId }) => catalogId === "Slayn_Braziers")) {
-          objects.push({ ...base, catalogId: flame.actor.id, variation: flame.variation ?? 0 });
-        }
-      }
-    }
-    const lightRuns: LightRun[] = [];
-    const stairLights: Position3[][] = [];
-    const galleryLights: Position3[][] = [];
-    if (passport.condition !== "abandoned") {
-      const { spacing, edgeOffset, stairSideOffset, upperLandingDepth } = recipes.wayfinding;
-      for (const stair of deck?.stairs ?? []) {
-        const inward = facilitySides[stair.direction];
-        for (const depth of [-2.7, upperLandingDepth]) {
-          const pair = await fitLightPair(
-            [-stairSideOffset, stairSideOffset].map((edge) => ({
-              side: stair.side,
-              points: [
-                {
-                  x: stair.center.x + inward.x * depth - inward.y * edge,
-                  y: stair.center.y + inward.y * depth + inward.x * edge,
-                },
-              ],
-            })),
-          );
-          if (pair) stairLights.push(pair);
-        }
-      }
-      if (deck && !compact) await dressEntryLights();
-      objects.push(...entryObjects);
-      fitted.push(...entryFixtures);
-      const markers = [...stairLights.flat(), ...entryLights.flat()];
-      for (const { from, to, width } of lightAisles(space.aisles ?? [])) {
-        const dx = to.x - from.x,
-          dy = to.y - from.y;
-        const length = Math.hypot(dx, dy);
-        const galleryAxis =
-          isGallery &&
-          site &&
-          (space.height > space.width
-            ? dx === 0 && from.x === space.center.x && length >= space.height - 0.1
-            : dy === 0 && from.y === space.center.y && length >= space.width - 0.1);
-        const floorHalfWidth = galleryAxis ? Math.min(space.width, space.height) / 2 : width / 2;
-        const lightSurface = galleryAxis ? site.area : roomShape;
-        const count = 1 + Math.floor((length - 1.6) / spacing);
-        if (count < 2) continue;
-        const first = (length - (count - 1) * spacing) / 2;
-        if (galleryAxis) {
-          const edge = floorHalfWidth + edgeOffset;
-          for (let i = 0; i < count; i++) {
-            const t = (first + i * spacing) / length;
-            const axis = { x: from.x + dx * t, y: from.y + dy * t };
-            const positions = [-1, 1].map((sign) => ({
-              x: axis.x - ((sign * dy) / length) * edge,
-              y: axis.y + ((sign * dx) / length) * edge,
-            }));
-            if (
-              positions.some(
-                (p) =>
-                  Math.abs(pointOnGround(p).z - pointOnGround(axis).z) > 0.18 ||
-                  facility.spaces.some(
-                    (other) => other !== space && facilitySpaceDistance(other, p) > -0.65,
-                  ),
-              )
-            )
-              continue;
-            const pair = await fitLightPair(
-              positions.map((p) => ({
-                side:
-                  dx === 0 ? (p.x < axis.x ? "west" : "east") : p.y < axis.y ? "south" : "north",
-                points: [p],
-              })),
-              lightSurface,
-            );
-            if (pair) galleryLights.push(pair);
-          }
-          continue;
-        }
-        for (const edge of [1, -1]) {
-          const firstRun = lightRuns.length;
-          let positions: Position3[] = [];
-          const finishRun = () => {
-            if (positions.length >= 2) lightRuns.push({ from, to, side: edge, spacing, positions });
-            else if (positions.length === 1) {
-              objects.pop();
-              footprints.pop();
-              fitted.pop();
-            }
-            positions = [];
-          };
-          for (let i = 0; i < count; i++) {
-            const t = (first + i * spacing) / length;
-            const offset = (edge * (floorHalfWidth + edgeOffset)) / length;
-            const p = { x: from.x + dx * t - dy * offset, y: from.y + dy * t + dx * offset };
-            const z = pointOnGround(p).z;
-            const laneHeight = pointOnGround({ x: from.x + dx * t, y: from.y + dy * t }).z;
-            const onLanding =
-              Math.abs(laneHeight - z) <= 0.18 &&
-              [0.45, -0.45].every(
-                (shift) =>
-                  Math.abs(
-                    pointOnGround({
-                      x: p.x + (shift * dx) / length,
-                      y: p.y + (shift * dy) / length,
-                    }).z - z,
-                  ) <= 0.18,
-              );
-            const light =
-              onLanding && markers.every((m) => Math.hypot(m.x - p.x, m.y - p.y) >= 1.4)
-                ? await fit("pathLight", 0, [{ side: passport.side, points: [p] }], lightSurface)
-                : undefined;
-            if (light) positions.push(light.position);
-            else finishRun();
-          }
-          finishRun();
-          if (lightRuns.length > firstRun) break;
-        }
-      }
-    }
-    return {
-      objects,
-      footprints,
-      report: {
-        activity: passport.activity,
-        condition: passport.condition,
-        placement: passport.placement,
-        density: passport.density,
-        fit: focus ? "placed" : "unfitted",
-        ...(workApproach ? { workApproach } : {}),
-        ...(secondaryApproach ? { secondaryApproach } : {}),
-        lightRuns,
-        stairLights,
-        entryLights,
-        galleryLights,
-        ...(postOutline ? { postOutline } : {}),
-        ...(postDecal ? { postDecal } : {}),
-        fitted,
-        missing,
-      },
-    };
+  return {
+    recipes, order, fitWallRow, roomShape, upper, labGround, measure, objects, deck, fitLightPair,
+    compact, dressEntryLights, entryObjects, fitted, entryFixtures, entryLights, isGallery, site,
+    footprints, fit, focus, access, secondaryApproach, postOutline, postDecal, missing
   };
 }

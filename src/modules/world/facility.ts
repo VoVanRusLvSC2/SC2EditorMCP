@@ -418,6 +418,102 @@ type Passage = Facility["passages"][number] & {
 };
 
 export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
+  const facilitySitesStage = prepareFacilitySites(spec, layout);
+  const { terraces, grounds, spaces, passages } = facilitySitesStage;
+  for(const zone of layout.zones) buildZoneFacility(facilitySitesStage, zone);
+  for (const space of spaces) {
+    const passport = space.roomComposition;
+    if (!passport || !("activity" in passport)) continue;
+    const stairs = terraces
+      .filter(
+        (t) =>
+          t.zone === space.zone &&
+          facilitySpaceDistance(space, { x: t.area.minX, y: t.area.minY }) >= 0 &&
+          facilitySpaceDistance(space, { x: t.area.maxX, y: t.area.maxY }) >= 0,
+      )
+      .flatMap((t) => t.stairs);
+    if (passport.placement === "upper" && !stairs.length)
+      throw Error("WORLD_ROOM_UPPER_REQUIRES_STAIRS: " + space.id);
+    const aisles = [...(space.aisles ?? [])];
+    const add = (from: Point2, to: Point2, width = passport.aisleWidth) => {
+      if (from.x !== to.x || from.y !== to.y) aisles.push({ from, to, width });
+    };
+    const corridor = passport.activity === "circulation";
+    const vertical = space.height > space.width;
+    const first = space.openings[0];
+    const hub = { ...space.center };
+    if (space.openings.length === 1 && !stairs.length) {
+      const normal = facilitySides[first.side];
+      hub.x += normal.x * 3;
+      hub.y += normal.y * 3;
+    }
+    if (corridor) {
+      const from = facilityFace(space, vertical ? "south" : "west", 0);
+      const to = facilityFace(space, vertical ? "north" : "east", 0);
+      add(from, to);
+    }
+    const automatic = !space.aisles?.length || corridor;
+    for (const opening of space.openings) {
+      const from = facilityFace(space, opening.side, opening.offset);
+      const normal = facilitySides[opening.side];
+      const landing = corridor ? 2 : 4;
+      const throat = { x: from.x - normal.x * landing, y: from.y - normal.y * landing };
+      const width = Math.min(passport.aisleWidth, opening.width);
+      add(from, throat, width);
+      if (automatic)
+        add(
+          throat,
+          corridor ? (vertical ? { x: hub.x, y: throat.y } : { x: throat.x, y: hub.y }) : hub,
+          width,
+        );
+    }
+    for (const stair of stairs) {
+      const normal = facilitySides[stair.direction];
+      if (automatic) add(hub, stair.center);
+      add(stair.center, { x: stair.center.x + normal.x * 5, y: stair.center.y + normal.y * 5 }, 4);
+    }
+    space.aisles = aisles;
+  }
+  for (const pass of passages)
+    for (const space of spaces) {
+      if (space.zone === pass.zone) continue;
+      for (let y = space.center.y - space.height / 2; y <= space.center.y + space.height / 2; y++)
+        for (let x = space.center.x - space.width / 2; x <= space.center.x + space.width / 2; x++)
+          if (
+            facilitySpaceDistance(space, { x, y }) > 0 &&
+            facilityPassageDistance(pass, { x, y }) < 0
+          )
+            throw Error("WORLD_FACILITY_PASSAGE_CROSSES_SPACE: " + pass.id + "/" + space.id);
+    }
+    return { spaces, passages, grounds, terraces };
+}
+
+export type FacilityLayout = ReturnType<typeof planFacilities>;
+
+export function facilityRimBlocks(space: FacilitySpace, point: Point2) {
+  if (space.partitions.some((part) => partitionDistance(part, point) <= 0.51)) return true;
+  if (!space.walls || Math.abs(facilitySpaceDistance(space, point)) > 0.5) return false;
+  return space.walls.sides.some((side) => {
+    const normal = facilitySides[side];
+    const wall = facilityFace(space, side, 0);
+    const fixed = normal.x ? "x" : "y",
+      along = normal.x ? "y" : "x";
+    const offset = point[along] - space.center[along];
+    return (
+      Math.abs(point[fixed] - wall[fixed]) <= 0.5 &&
+      !space.openings.some((o) => o.side === side && Math.abs(o.offset - offset) < o.width / 2)
+    );
+  });
+}
+
+export function facilityPassageDistance(passage: Passage, point: Point2) {
+  let edge = -Infinity;
+  for (const part of passage.parts) edge = Math.max(edge, areaDistance(part, point));
+  return -edge;
+}
+
+
+function prepareFacilitySites(spec: WorldSpec, layout: WorldLayout) {
   const terraces: Terrace[] = [];
   const spaces: FacilitySpace[] = [],
     passages: Passage[] = [];
@@ -456,7 +552,85 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
     if (t.sharedBaseSites!.some(site => !bases.has(site)))
       throw Error("WORLD_TERRACE_SHARED_BASE_UNKNOWN: " + t.id);
   }
-  for (const zone of layout.zones) {
+  return { layout, bases, cliffPolicy, shared, spec, assertSurface, terraces, grounds, spaces, passages };
+}
+
+
+function buildZoneFacility(context:ReturnType<typeof prepareFacilitySites>, zone:WorldLayout["zones"][number]) {
+  const zoneTerracesStage = resolveZoneTerraces(context, zone);
+  if (zoneTerracesStage.done) return zoneTerracesStage.result;
+  const terraceStairsStage = buildTerraceStairs(zoneTerracesStage.value);
+  if (terraceStairsStage.done) return terraceStairsStage.result;
+  const facilitySpacesStage = buildFacilitySpaces(terraceStairsStage.value);
+  const { base, byId, assertSurface, spaces, passages } = facilitySpacesStage;
+    const ids = new Set<string>();
+    for (const link of base.passages) {
+      if (ids.has(link.id)) throw Error("WORLD_FACILITY_DUPLICATE_PASSAGE: " + link.id);
+      ids.add(link.id);
+      const faces = link.to ? [link.from, link.to] : [link.from];
+      const ports = faces.map((f: Face) => {
+        const space = byId.get(f.space);
+        if (
+          !space ||
+          space.shape !== "rectangle" ||
+          Math.abs(f.offset) + link.width / 2 + (link.jamb ? 2 : 0.5) >=
+            (facilitySides[f.side].x ? space.height : space.width) / 2 ||
+          space.openings.some(
+            (other) =>
+              other.side === f.side &&
+              Math.abs(other.offset - f.offset) < (other.width + link.width) / 2 + 1,
+          )
+        )
+          throw Error("WORLD_FACILITY_BAD_GATE: " + link.id + "/" + f.space);
+        space.openings.push({ offset: f.offset, width: link.width, side: f.side });
+        return { space, side: f.side, point: facilityFace(space, f.side, f.offset) };
+      });
+      const points = [
+        ports[0].point,
+        ...link.waypoints,
+        ...ports.slice(1).map((port) => port.point),
+      ];
+      const outside = ({ point, side }: Port, next: Point2) =>
+        (next.x - point.x) * facilitySides[side].x + (next.y - point.y) * facilitySides[side].y > 0;
+      if (
+        ports[0].space === ports[1]?.space ||
+        points.length < 2 ||
+        !outside(ports[0], points[1]) ||
+        (ports[1] && !outside(ports[1], points.at(-2)!))
+      )
+        throw Error("WORLD_FACILITY_PASSAGE_DIRECTION: " + link.id);
+      const parts: Passage["parts"] = [];
+      for (const [i, a] of points.slice(0, -1).entries()) {
+        const b = points[i + 1];
+        if ((a.x === b.x) === (a.y === b.y))
+          throw Error("WORLD_FACILITY_ORTHOGONAL_PASSAGE: " + link.id);
+        const half = link.width / 2;
+        const insetA = i === 0 ? 0 : half;
+        const insetB = i === points.length - 2 ? 0 : half;
+        const area = {
+          type: "rectangle" as const,
+          minX: Math.min(a.x, b.x) - (a.x === b.x ? half : a.x < b.x ? insetA : insetB),
+          maxX: Math.max(a.x, b.x) + (a.x === b.x ? half : a.x < b.x ? insetB : insetA),
+          minY: Math.min(a.y, b.y) - (a.y === b.y ? half : a.y < b.y ? insetA : insetB),
+          maxY: Math.max(a.y, b.y) + (a.y === b.y ? half : a.y < b.y ? insetB : insetA),
+        };
+        parts.push(area);
+        for (let y = area.minY; y <= area.maxY; y += 0.5)
+          for (let x = area.minX; x <= area.maxX; x += 0.5) {
+            const p = { x, y };
+            assertSurface(p, zone.tileSet, link.id);
+            for (const space of spaces)
+              if (facilitySpaceDistance(space, p) > 0)
+                throw Error("WORLD_FACILITY_PASSAGE_CROSSES_SPACE: " + link.id + "/" + space.id);
+          }
+      }
+      passages.push({ ...link, zone: zone.id, bank: zone.bank, ports, points, parts });
+    }
+}
+
+
+function resolveZoneTerraces(context:ReturnType<typeof prepareFacilitySites>, zone:WorldLayout["zones"][number]) {
+  const { layout, bases, cliffPolicy, shared, spec, assertSurface, terraces, grounds, spaces, passages } = context;
     const base = zone.facility;
     const halls = bases.get(zone.id);
     const policy = cliffPolicy?.sites[zone.id];
@@ -480,9 +654,14 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
         cornerCut: design?.outline ? undefined : 2, accessProfiles: ["infantry", "vehicle"],
         stairs: design?.ramps ?? [automaticBaseRamp(min, max, layout.routes, zone.id)] });
     }
-    if (!base && !plannedTerraces.length) continue;
+    if (!base && !plannedTerraces.length) return { done: true as const, result: undefined };
     if (spec.mode !== "mission" || zone.room || zone.walls || zone.wallActor)
       throw Error("WORLD_FACILITY_REQUIRES_MISSION_AND_OWN_LAYOUT: " + zone.id);
+  return { done: false as const, value:  { plannedTerraces, assertSurface, zone, terraces, spec, base, grounds, spaces, passages } };
+}
+
+function buildTerraceStairs(stageInput: Extract<ReturnType<typeof resolveZoneTerraces>, {done:false}>["value"]) {
+  const { plannedTerraces, assertSurface, zone, terraces, spec, base, grounds, spaces, passages } = stageInput;
     const terraceIds = new Set<string>();
     for (const t of plannedTerraces) {
       if (terraceIds.has(t.id)) throw Error("WORLD_FACILITY_DUPLICATE_TERRACE: " + t.id);
@@ -588,7 +767,12 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
         stairs,
       });
     }
-    if (!base) continue;
+    if (!base) return { done: true as const, result: undefined };
+  return { done: false as const, value:  { base, zone, assertSurface, grounds, spaces, passages } };
+}
+
+function buildFacilitySpaces(stageInput: Extract<ReturnType<typeof buildTerraceStairs>, {done:false}>["value"]) {
+  const { base, zone, assertSurface, grounds, spaces, passages } = stageInput;
     const site = base.grounds;
     if (site) {
       if (site.min.x >= site.max.x || site.min.y >= site.max.y)
@@ -711,157 +895,5 @@ export function planFacilities(spec: WorldSpec, layout: WorldLayout) {
       byId.set(space.id, space);
       spaces.push(space);
     }
-    const ids = new Set<string>();
-    for (const link of base.passages) {
-      if (ids.has(link.id)) throw Error("WORLD_FACILITY_DUPLICATE_PASSAGE: " + link.id);
-      ids.add(link.id);
-      const faces = link.to ? [link.from, link.to] : [link.from];
-      const ports = faces.map((f: Face) => {
-        const space = byId.get(f.space);
-        if (
-          !space ||
-          space.shape !== "rectangle" ||
-          Math.abs(f.offset) + link.width / 2 + (link.jamb ? 2 : 0.5) >=
-            (facilitySides[f.side].x ? space.height : space.width) / 2 ||
-          space.openings.some(
-            (other) =>
-              other.side === f.side &&
-              Math.abs(other.offset - f.offset) < (other.width + link.width) / 2 + 1,
-          )
-        )
-          throw Error("WORLD_FACILITY_BAD_GATE: " + link.id + "/" + f.space);
-        space.openings.push({ offset: f.offset, width: link.width, side: f.side });
-        return { space, side: f.side, point: facilityFace(space, f.side, f.offset) };
-      });
-      const points = [
-        ports[0].point,
-        ...link.waypoints,
-        ...ports.slice(1).map((port) => port.point),
-      ];
-      const outside = ({ point, side }: Port, next: Point2) =>
-        (next.x - point.x) * facilitySides[side].x + (next.y - point.y) * facilitySides[side].y > 0;
-      if (
-        ports[0].space === ports[1]?.space ||
-        points.length < 2 ||
-        !outside(ports[0], points[1]) ||
-        (ports[1] && !outside(ports[1], points.at(-2)!))
-      )
-        throw Error("WORLD_FACILITY_PASSAGE_DIRECTION: " + link.id);
-      const parts: Passage["parts"] = [];
-      for (const [i, a] of points.slice(0, -1).entries()) {
-        const b = points[i + 1];
-        if ((a.x === b.x) === (a.y === b.y))
-          throw Error("WORLD_FACILITY_ORTHOGONAL_PASSAGE: " + link.id);
-        const half = link.width / 2;
-        const insetA = i === 0 ? 0 : half;
-        const insetB = i === points.length - 2 ? 0 : half;
-        const area = {
-          type: "rectangle" as const,
-          minX: Math.min(a.x, b.x) - (a.x === b.x ? half : a.x < b.x ? insetA : insetB),
-          maxX: Math.max(a.x, b.x) + (a.x === b.x ? half : a.x < b.x ? insetB : insetA),
-          minY: Math.min(a.y, b.y) - (a.y === b.y ? half : a.y < b.y ? insetA : insetB),
-          maxY: Math.max(a.y, b.y) + (a.y === b.y ? half : a.y < b.y ? insetB : insetA),
-        };
-        parts.push(area);
-        for (let y = area.minY; y <= area.maxY; y += 0.5)
-          for (let x = area.minX; x <= area.maxX; x += 0.5) {
-            const p = { x, y };
-            assertSurface(p, zone.tileSet, link.id);
-            for (const space of spaces)
-              if (facilitySpaceDistance(space, p) > 0)
-                throw Error("WORLD_FACILITY_PASSAGE_CROSSES_SPACE: " + link.id + "/" + space.id);
-          }
-      }
-      passages.push({ ...link, zone: zone.id, bank: zone.bank, ports, points, parts });
-    }
-  }
-  for (const space of spaces) {
-    const passport = space.roomComposition;
-    if (!passport || !("activity" in passport)) continue;
-    const stairs = terraces
-      .filter(
-        (t) =>
-          t.zone === space.zone &&
-          facilitySpaceDistance(space, { x: t.area.minX, y: t.area.minY }) >= 0 &&
-          facilitySpaceDistance(space, { x: t.area.maxX, y: t.area.maxY }) >= 0,
-      )
-      .flatMap((t) => t.stairs);
-    if (passport.placement === "upper" && !stairs.length)
-      throw Error("WORLD_ROOM_UPPER_REQUIRES_STAIRS: " + space.id);
-    const aisles = [...(space.aisles ?? [])];
-    const add = (from: Point2, to: Point2, width = passport.aisleWidth) => {
-      if (from.x !== to.x || from.y !== to.y) aisles.push({ from, to, width });
-    };
-    const corridor = passport.activity === "circulation";
-    const vertical = space.height > space.width;
-    const first = space.openings[0];
-    const hub = { ...space.center };
-    if (space.openings.length === 1 && !stairs.length) {
-      const normal = facilitySides[first.side];
-      hub.x += normal.x * 3;
-      hub.y += normal.y * 3;
-    }
-    if (corridor) {
-      const from = facilityFace(space, vertical ? "south" : "west", 0);
-      const to = facilityFace(space, vertical ? "north" : "east", 0);
-      add(from, to);
-    }
-    const automatic = !space.aisles?.length || corridor;
-    for (const opening of space.openings) {
-      const from = facilityFace(space, opening.side, opening.offset);
-      const normal = facilitySides[opening.side];
-      const landing = corridor ? 2 : 4;
-      const throat = { x: from.x - normal.x * landing, y: from.y - normal.y * landing };
-      const width = Math.min(passport.aisleWidth, opening.width);
-      add(from, throat, width);
-      if (automatic)
-        add(
-          throat,
-          corridor ? (vertical ? { x: hub.x, y: throat.y } : { x: throat.x, y: hub.y }) : hub,
-          width,
-        );
-    }
-    for (const stair of stairs) {
-      const normal = facilitySides[stair.direction];
-      if (automatic) add(hub, stair.center);
-      add(stair.center, { x: stair.center.x + normal.x * 5, y: stair.center.y + normal.y * 5 }, 4);
-    }
-    space.aisles = aisles;
-  }
-  for (const pass of passages)
-    for (const space of spaces) {
-      if (space.zone === pass.zone) continue;
-      for (let y = space.center.y - space.height / 2; y <= space.center.y + space.height / 2; y++)
-        for (let x = space.center.x - space.width / 2; x <= space.center.x + space.width / 2; x++)
-          if (
-            facilitySpaceDistance(space, { x, y }) > 0 &&
-            facilityPassageDistance(pass, { x, y }) < 0
-          )
-            throw Error("WORLD_FACILITY_PASSAGE_CROSSES_SPACE: " + pass.id + "/" + space.id);
-    }
-  return { spaces, passages, grounds, terraces };
-}
-
-export type FacilityLayout = ReturnType<typeof planFacilities>;
-
-export function facilityRimBlocks(space: FacilitySpace, point: Point2) {
-  if (space.partitions.some((part) => partitionDistance(part, point) <= 0.51)) return true;
-  if (!space.walls || Math.abs(facilitySpaceDistance(space, point)) > 0.5) return false;
-  return space.walls.sides.some((side) => {
-    const normal = facilitySides[side];
-    const wall = facilityFace(space, side, 0);
-    const fixed = normal.x ? "x" : "y",
-      along = normal.x ? "y" : "x";
-    const offset = point[along] - space.center[along];
-    return (
-      Math.abs(point[fixed] - wall[fixed]) <= 0.5 &&
-      !space.openings.some((o) => o.side === side && Math.abs(o.offset - offset) < o.width / 2)
-    );
-  });
-}
-
-export function facilityPassageDistance(passage: Passage, point: Point2) {
-  let edge = -Infinity;
-  for (const part of passage.parts) edge = Math.max(edge, areaDistance(part, point));
-  return -edge;
+  return { base, byId, assertSurface, spaces, passages };
 }

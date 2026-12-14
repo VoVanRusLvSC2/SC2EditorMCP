@@ -32,7 +32,218 @@ import { plannedTerrain, summarizeCoverage } from "./buildSupport.js";
 import type { BuildInputs } from "./workspace.js";
 import type { buildFoundation } from "./buildFoundation.js";
 
-export async function assembleScene({
+type AssemblyInputs = BuildInputs & Awaited<ReturnType<typeof buildFoundation>>;
+export async function assembleScene(input: AssemblyInputs){
+  const {browse,resources,scope,objects,authoredIds,starts,draftLayout}=input;
+  const {
+    assembled,
+    decoration,
+    sightModels,
+    gates,
+    relays,
+    baseScenes,
+    baseYards,
+    yardMarkings,
+    routeYard,
+    canyonLava,
+    architecturePreflight,
+  } = await browse.withSnapshot(() => assembleFromSnapshot(input));
+  const decor = decoration.placements;
+
+  const scenicTypes = new Set(decoration.scenicTypes);
+  if (resources.coverage) {
+    const placed = decoration.qualifyingTypes.length;
+    if (placed < resources.coverage.minimum)
+      throw Error(
+        "WORLD_DECOR_REFERENCE_SHORTFALL: " +
+          JSON.stringify({
+            ...summarizeCoverage(resources.coverage),
+            placed,
+          }),
+      );
+  } else if (resources.campaign) {
+    const { min, max } = resources.campaign.decorBudget;
+    if (scenicTypes.size < min || scenicTypes.size > max)
+      throw Error(
+        "WORLD_CAMPAIGN_DECOR_BUDGET: " + scenicTypes.size + " expected " + min + ".." + max,
+      );
+  }
+  if (scope !== "full")
+    for (const object of objects.list()) {
+      if (
+        object.id === undefined ||
+        object.kind === "ObjectDoodad" ||
+        (draftLayout && (authoredIds.has(object.id) || starts.includes(object.id)))
+      )
+        continue;
+      objects.remove(object.id);
+    }
+  return {
+    relays,
+    gates,
+    assembled,
+    decoration,
+    decor,
+    sightModels,
+    architecturePreflight,
+    baseYards,
+    routeYard,
+    canyonLava,
+    baseScenes,
+    yardMarkings,
+    scenicTypes,
+  };
+}
+
+async function assembleFromSnapshot(input:AssemblyInputs){
+  const structuralObjectsStage = await assembleStructuralObjects(input);
+  const sceneYardsStage = await placeSceneYards(structuralObjectsStage);
+  const {
+    arms, canyonLava, surface, layout, spec, structures, dir, copy, browse, lighting, depthFog,
+    finishStage, architecture, state, signal, baseYards, routeYard, scope, objects, authoredForces,
+    landscapeOnly, assembled, permanentFootprints, economy, courts, attempt, planId, key, palette,
+    resources, defenseReserved, retryAccent, gates, relays, baseScenes, yardMarkings
+  } = sceneYardsStage;
+    const liquid =
+      arms || canyonLava
+        ? (x: number, y: number) =>
+            arms?.contains(x, y) === true || canyonLava?.contains(x, y) === true
+        : undefined;
+    const templeWalls =
+      surface.jungleWaterworks?.complexes.flatMap((complex) => complex.walls) ?? [];
+    const sceneryBlocked = portSceneryBlockers(layout);
+    const pathBlocked =
+      templeWalls.length || sceneryBlocked || surface.portSurfaceWorks.length
+        ? (x: number, y: number) =>
+            templeWallBlocks({ x, y }, templeWalls) ||
+            sceneryBlocked?.(x, y) === true ||
+            portSurfaceWorkBlocks({ x, y }, surface.portSurfaceWorks) ||
+            liquid?.(x, y) === true
+        : liquid;
+    const pathing = worldPathing(spec, structures, pathBlocked);
+    await fs.writeFile(path.join(dir, pathingFiles.noPathing), pathing);
+    const water = [
+      ...waterOperations(spec, structures),
+      ...(arms?.operations ?? []),
+      ...(canyonLava?.operations ?? []),
+    ];
+    await applyEnvironment({ copy, browse, dir, lighting, depthFog, spec, layout }, water);
+    finishStage("structuresAndWater");
+    let architecturePreflight;
+    const hasShoreDressing = structures.pools.some((pool) => pool.shore?.length);
+    let shoreWater: ReturnType<typeof sampleArchitectureWater>["waterCells"];
+    if (hasShoreDressing && !architecture)
+      shoreWater = sampleArchitectureWater(
+        plannedTerrain(spec, structures, state.sources),
+      ).waterCells;
+    const courtFloors: CourtFloor[] = [];
+    if (architecture) {
+      signal?.throwIfAborted();
+      const files = new Map(state.sources);
+      files.set(pathingFiles.noPathing, pathing);
+      const changedComponents = [
+        ...(baseYards.length || routeYard ? ["t3TextureMasks", "t3SyncTextureInfo"] : []),
+        ...(water.length
+          ? [
+              "t3Water",
+              "Base.SC2Data/GameData/WaterData.xml",
+              pathingFiles.cliffBlocking,
+              pathingFiles.deepWater,
+            ]
+          : []),
+      ];
+      await Promise.all(
+        changedComponents.map(async (file) => {
+          try {
+            files.set(file, await fs.readFile(path.join(dir, file)));
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            files.delete(file);
+          }
+        }),
+      );
+      // Scope filtering later removes supplemental units in scenery and layout builds.
+      const units =
+        scope === "full"
+          ? architecturePlacements(objects.list(), spec.width, spec.height).filter(
+              (unit) => unit.kind === "Unit",
+            )
+          : authoredForces.map((unit) => ({ ...unit, id: unit.catalogId }));
+      const baseScale = landscapeOnly ? [] : auditBaseScale(spec, layout, structures, units);
+      const terrain = parseState(files);
+      if (hasShoreDressing) shoreWater = sampleArchitectureWater(terrain).waterCells;
+      const movement = auditMissionArchitecture(
+        spec,
+        architecture,
+        terrain,
+        [...assembled.reserved, ...permanentFootprints],
+        [],
+        lighting?.id,
+        economy,
+        structures.facility.terraces,
+        courts,
+        landscapeOnly ? undefined : units,
+        (floor) => courtFloors.push(floor),
+      );
+      assertMissionCirculation(movement);
+      const file = path.join(attempt, "Architecture-Preflight.json");
+      await fs.writeFile(
+        file,
+        JSON.stringify({ ...movement, stage: "beforeDecoration", planId, baseScale }),
+      );
+      architecturePreflight = key(file);
+      finishStage("architecturePreflight");
+    }
+    const decoration = await worldDecor(
+      spec,
+      layout,
+      structures,
+      palette,
+      state,
+      resources.campaign,
+      assembled.objects.map((o) => o.catalogId),
+      [...assembled.reserved, ...defenseReserved],
+      resources.coverage,
+      surface.ridges,
+      baseYards.length > 0,
+      surface.redstoneTalus,
+      surface.redstoneCanyons,
+      surface.agriaForestCrests,
+      surface.redstoneWaysides,
+      surface.ruralWoodland,
+      surface.roadsideYards,
+      surface.redstoneDrainage,
+      liquid,
+      arms?.shoreline,
+      surface.jungleSites,
+      surface.jungleStonework,
+      surface.jungleWaterworks,
+      surface.jungleExpedition,
+      protectCourtFloors(courtFloors),
+      shoreWater,
+      retryAccent,
+    );
+    objects.addMany(decoration.placements);
+    const sightModels = sightAssets(palette, decoration.measuredActor);
+    if (spec.architecture?.referenceMode)
+      await warmSightAssets(objects.list(), sightModels, signal);
+    return {
+      assembled,
+      decoration,
+      sightModels,
+      gates,
+      relays,
+      baseScenes,
+      baseYards,
+      yardMarkings,
+      routeYard,
+      canyonLava,
+      architecturePreflight,
+    };
+}
+
+
+async function assembleStructuralObjects({
   browse,
   structures,
   palette,
@@ -68,24 +279,11 @@ export async function assembleScene({
   attempt,
   planId,
   retryAccent,
-  draftLayout,
-  authoredIds,
-  starts,
+
+
+
   key,
-}: BuildInputs & Awaited<ReturnType<typeof buildFoundation>>) {
-  const {
-    assembled,
-    decoration,
-    sightModels,
-    gates,
-    relays,
-    baseScenes,
-    baseYards,
-    yardMarkings,
-    routeYard,
-    canyonLava,
-    architecturePreflight,
-  } = await browse.withSnapshot(async () => {
+}:AssemblyInputs) {
     const assembled = await structureObjects(
       structures,
       palette,
@@ -231,6 +429,23 @@ export async function assembleScene({
       top: spec.height,
     };
     const startCenter = layout.zones.find((zone) => zone.id === spec.starts[0])!.center;
+  return {
+    layout, startCenter, bounds, state, freightBlocks, structures, assembled, defenseReserved,
+    addGroundUnit, garrisonDefenders, resources, surface, spec, palette, pointOnGround, dir,
+    railSegments, objects, copy, browse, lighting, depthFog, finishStage, architecture, signal, scope,
+    authoredForces, landscapeOnly, permanentFootprints, economy, courts, attempt, planId, key,
+    retryAccent
+  };
+}
+
+async function placeSceneYards(stageInput: Awaited<ReturnType<typeof assembleStructuralObjects>>) {
+  const {
+    layout, startCenter, bounds, state, freightBlocks, structures, assembled, defenseReserved,
+    addGroundUnit, garrisonDefenders, resources, surface, spec, palette, pointOnGround, dir,
+    railSegments, objects, copy, browse, lighting, depthFog, finishStage, architecture, signal, scope,
+    authoredForces, landscapeOnly, permanentFootprints, economy, courts, attempt, planId, key,
+    retryAccent
+  } = stageInput;
     const relays = layout.campaignRelays?.map((relay) => {
       const { x, y } = relay.position;
       const facing = Math.atan2(startCenter.y - y, startCenter.x - x);
@@ -377,186 +592,10 @@ export async function assembleScene({
       surface.redstoneWaysides,
       arms?.covers,
     );
-    const liquid =
-      arms || canyonLava
-        ? (x: number, y: number) =>
-            arms?.contains(x, y) === true || canyonLava?.contains(x, y) === true
-        : undefined;
-    const templeWalls =
-      surface.jungleWaterworks?.complexes.flatMap((complex) => complex.walls) ?? [];
-    const sceneryBlocked = portSceneryBlockers(layout);
-    const pathBlocked =
-      templeWalls.length || sceneryBlocked || surface.portSurfaceWorks.length
-        ? (x: number, y: number) =>
-            templeWallBlocks({ x, y }, templeWalls) ||
-            sceneryBlocked?.(x, y) === true ||
-            portSurfaceWorkBlocks({ x, y }, surface.portSurfaceWorks) ||
-            liquid?.(x, y) === true
-        : liquid;
-    const pathing = worldPathing(spec, structures, pathBlocked);
-    await fs.writeFile(path.join(dir, pathingFiles.noPathing), pathing);
-    const water = [
-      ...waterOperations(spec, structures),
-      ...(arms?.operations ?? []),
-      ...(canyonLava?.operations ?? []),
-    ];
-    await applyEnvironment({ copy, browse, dir, lighting, depthFog, spec, layout }, water);
-    finishStage("structuresAndWater");
-    let architecturePreflight;
-    const hasShoreDressing = structures.pools.some((pool) => pool.shore?.length);
-    let shoreWater: ReturnType<typeof sampleArchitectureWater>["waterCells"];
-    if (hasShoreDressing && !architecture)
-      shoreWater = sampleArchitectureWater(
-        plannedTerrain(spec, structures, state.sources),
-      ).waterCells;
-    const courtFloors: CourtFloor[] = [];
-    if (architecture) {
-      signal?.throwIfAborted();
-      const files = new Map(state.sources);
-      files.set(pathingFiles.noPathing, pathing);
-      const changedComponents = [
-        ...(baseYards.length || routeYard ? ["t3TextureMasks", "t3SyncTextureInfo"] : []),
-        ...(water.length
-          ? [
-              "t3Water",
-              "Base.SC2Data/GameData/WaterData.xml",
-              pathingFiles.cliffBlocking,
-              pathingFiles.deepWater,
-            ]
-          : []),
-      ];
-      await Promise.all(
-        changedComponents.map(async (file) => {
-          try {
-            files.set(file, await fs.readFile(path.join(dir, file)));
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-            files.delete(file);
-          }
-        }),
-      );
-      // Scope filtering later removes supplemental units in scenery and layout builds.
-      const units =
-        scope === "full"
-          ? architecturePlacements(objects.list(), spec.width, spec.height).filter(
-              (unit) => unit.kind === "Unit",
-            )
-          : authoredForces.map((unit) => ({ ...unit, id: unit.catalogId }));
-      const baseScale = landscapeOnly ? [] : auditBaseScale(spec, layout, structures, units);
-      const terrain = parseState(files);
-      if (hasShoreDressing) shoreWater = sampleArchitectureWater(terrain).waterCells;
-      const movement = auditMissionArchitecture(
-        spec,
-        architecture,
-        terrain,
-        [...assembled.reserved, ...permanentFootprints],
-        [],
-        lighting?.id,
-        economy,
-        structures.facility.terraces,
-        courts,
-        landscapeOnly ? undefined : units,
-        (floor) => courtFloors.push(floor),
-      );
-      assertMissionCirculation(movement);
-      const file = path.join(attempt, "Architecture-Preflight.json");
-      await fs.writeFile(
-        file,
-        JSON.stringify({ ...movement, stage: "beforeDecoration", planId, baseScale }),
-      );
-      architecturePreflight = key(file);
-      finishStage("architecturePreflight");
-    }
-    const decoration = await worldDecor(
-      spec,
-      layout,
-      structures,
-      palette,
-      state,
-      resources.campaign,
-      assembled.objects.map((o) => o.catalogId),
-      [...assembled.reserved, ...defenseReserved],
-      resources.coverage,
-      surface.ridges,
-      baseYards.length > 0,
-      surface.redstoneTalus,
-      surface.redstoneCanyons,
-      surface.agriaForestCrests,
-      surface.redstoneWaysides,
-      surface.ruralWoodland,
-      surface.roadsideYards,
-      surface.redstoneDrainage,
-      liquid,
-      arms?.shoreline,
-      surface.jungleSites,
-      surface.jungleStonework,
-      surface.jungleWaterworks,
-      surface.jungleExpedition,
-      protectCourtFloors(courtFloors),
-      shoreWater,
-      retryAccent,
-    );
-    objects.addMany(decoration.placements);
-    const sightModels = sightAssets(palette, decoration.measuredActor);
-    if (spec.architecture?.referenceMode)
-      await warmSightAssets(objects.list(), sightModels, signal);
-    return {
-      assembled,
-      decoration,
-      sightModels,
-      gates,
-      relays,
-      baseScenes,
-      baseYards,
-      yardMarkings,
-      routeYard,
-      canyonLava,
-      architecturePreflight,
-    };
-  });
-  const decor = decoration.placements;
-
-  const scenicTypes = new Set(decoration.scenicTypes);
-  if (resources.coverage) {
-    const placed = decoration.qualifyingTypes.length;
-    if (placed < resources.coverage.minimum)
-      throw Error(
-        "WORLD_DECOR_REFERENCE_SHORTFALL: " +
-          JSON.stringify({
-            ...summarizeCoverage(resources.coverage),
-            placed,
-          }),
-      );
-  } else if (resources.campaign) {
-    const { min, max } = resources.campaign.decorBudget;
-    if (scenicTypes.size < min || scenicTypes.size > max)
-      throw Error(
-        "WORLD_CAMPAIGN_DECOR_BUDGET: " + scenicTypes.size + " expected " + min + ".." + max,
-      );
-  }
-  if (scope !== "full")
-    for (const object of objects.list()) {
-      if (
-        object.id === undefined ||
-        object.kind === "ObjectDoodad" ||
-        (draftLayout && (authoredIds.has(object.id) || starts.includes(object.id)))
-      )
-        continue;
-      objects.remove(object.id);
-    }
   return {
-    relays,
-    gates,
-    assembled,
-    decoration,
-    decor,
-    sightModels,
-    architecturePreflight,
-    baseYards,
-    routeYard,
-    canyonLava,
-    baseScenes,
-    yardMarkings,
-    scenicTypes,
+    arms, canyonLava, surface, layout, spec, structures, dir, copy, browse, lighting, depthFog,
+    finishStage, architecture, state, signal, baseYards, routeYard, scope, objects, authoredForces,
+    landscapeOnly, assembled, permanentFootprints, economy, courts, attempt, planId, key, palette,
+    resources, defenseReserved, retryAccent, gates, relays, baseScenes, yardMarkings
   };
 }

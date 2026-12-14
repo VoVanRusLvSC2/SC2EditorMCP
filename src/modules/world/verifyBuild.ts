@@ -31,7 +31,17 @@ import { digest } from "./buildSupport.js";
 import type { BuildInputs } from "./workspace.js";
 import type { restoreScene } from "./frozenScene.js";
 
-export async function verifyBuild({
+export async function verifyBuild(input: BuildInputs & Omit<Awaited<ReturnType<typeof restoreScene>>, "description" | "previousIndex">) {
+  const packedComponentsStage = await verifyPackedComponents(input);
+  const architectureEvidenceStage = await writeArchitectureEvidence(packedComponentsStage);
+  const { sampled, finishStage, revision, architectureOutput, finished, districtVerification, workYardVerification } = architectureEvidenceStage;
+  sampled("reports");
+  finishStage("revalidate");
+  return { revision, architectureOutput, finished, districtVerification, workYardVerification };
+}
+
+
+async function verifyPackedComponents({
   frozen,
   providers,
   dir,
@@ -174,6 +184,21 @@ export async function verifyBuild({
       sampled("atlas");
       return { files, terrain, survey, atlas, savedObjects, revalidateArchive };
     })());
+  return {
+    architecture, finished, landscapeOnly, spec, layout, structures, assembled, permanentFootprints,
+    decoration, decor, lighting, economy, courts, sampled, coverageCache, revision, palette, signal,
+    sightModels, frozen, browse, stageMarkers, authoredForces, authoredIds, resources, packed, attempt,
+    workspace, key, finishStage, districtVerification, workYardVerification
+  };
+}
+
+async function writeArchitectureEvidence(stageInput: Awaited<ReturnType<typeof verifyPackedComponents>>) {
+  const {
+    architecture, finished, landscapeOnly, spec, layout, structures, assembled, permanentFootprints,
+    decoration, decor, lighting, economy, courts, sampled, coverageCache, revision, palette, signal,
+    sightModels, frozen, browse, stageMarkers, authoredForces, authoredIds, resources, packed, attempt,
+    workspace, key, finishStage, districtVerification, workYardVerification
+  } = stageInput;
   const architectureOutput =
     architecture &&
     finished &&
@@ -404,7 +429,5 @@ export async function verifyBuild({
         ...(baseCliffs && { baseCliffs: key(baseCliffs) }),
       };
     })());
-  sampled("reports");
-  finishStage("revalidate");
-  return { revision, architectureOutput, finished, districtVerification, workYardVerification };
+  return { sampled, finishStage, revision, architectureOutput, finished, districtVerification, workYardVerification };
 }

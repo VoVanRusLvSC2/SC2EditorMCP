@@ -141,172 +141,12 @@ function resolveIntentLayout(
   shore?: ShoreReservation,
   useShoreMargin = false,
 ) {
-  const { width, height, mode } = intent;
-  const locations = new Map<string, Point2>();
-  const reserved = new Set<string>();
-  const toAnchor = (p: Point2) => ({ x: (p.x - 10) / (width - 20), y: (p.y - 10) / (height - 20) });
-  const sideOf = (fraction: number) => Math.sign(fraction - .5);
-  const shoreAxes = shore?.sectors.map(name => sectors[name].map(sideOf));
-  for (const [index, z] of intent.zones.entries()) {
-    if (z.mirrorOf) continue;
-    const [x, y] = z.sector
-      ? sectors[z.sector]
-      : [0.5 + 0.27 * Math.cos(index * 2.4), 0.5 + 0.27 * Math.sin(index * 2.4)];
-    const next = (axis: string, size: number, fraction: number) =>
-      Math.min(
-        size - 10,
-        Math.max(10, Math.round(size * fraction) + intentChoice(seed, z.id + "/" + axis, 13) - 6),
-      );
-    const point =
-      mode === "ladder" && z.sector === "center"
-        ? { x: width / 2, y: height / 2 }
-        : { x: next("x", width, x), y: next("y", height, y) };
-    if (shore && shoreAxes) {
-      if (shoreAxes.some(([horizontal]) => horizontal === sideOf(x))) point.x -= shore.inset * sideOf(x);
-      if (shoreAxes.some(([, vertical]) => vertical === sideOf(y))) point.y -= shore.inset * sideOf(y);
-    }
-    // Advance by terrain blocks when two requests compete for the same sector.
-    for (let n = 0; n < 15 && reserved.has(blockKey(point)); n++) {
-      point.x = 10 + ((point.x - 10 + 8) % (width - 19));
-      if (n % 4 === 3) point.y = 10 + ((point.y - 10 + 8) % (height - 19));
-    }
-    if (reserved.has(blockKey(point))) throw Error("WORLD_INTENT_ZONE_CLEARANCE: " + z.id);
-    locations.set(z.id, point);
-    reserved.add(blockKey(point));
-  }
-  for (const z of intent.zones.filter((z) => z.mirrorOf)) {
-    const peer = zones.get(z.mirrorOf!);
-    const at = locations.get(z.mirrorOf!);
-    if (mode !== "ladder" || !peer || !at || peer.tileSet !== z.tileSet || peer.biome !== z.biome)
-      throw Error("WORLD_INTENT_BAD_MIRROR: " + z.id);
-    locations.set(z.id, { x: width - at.x, y: height - at.y });
-  }
-
-  const styleOf = (z: Zone) => z.style ?? registry.tilesets[z.tileSet]?.profile;
-  const layoutOf = (z: Zone) =>
-    z.layout ??
-    (z.biome !== "engineered"
-      ? "open"
-      : z.rooms || z.raised
-        ? "lab"
-        : styleOf(z) === "city"
-          ? "city"
-          : styleOf(z) === "interior" || z.tileSet === "UmojaEx3"
-            ? "lab"
-            : ["Aiur4City", "Slayn", "SlaynTemple"].includes(z.tileSet)
-              ? "base"
-              : "open");
-  // Compact, single-bank sites use one aligned approach and a separate floor plan.
-  const site = intent.zones.find((z) => z.id === intent.objective);
-  const start = intent.zones.find((z) => z.id === intent.starts[0]);
-  const compactSide = cardinalSector.safeParse(start?.sector).data ?? "south";
-  const compact =
-    mode === "mission" &&
-    width === 64 &&
-    height === 64 &&
-    intent.zones.length === 2 &&
-    intent.links.length === 1 &&
-    intent.links[0].kind === "route" &&
-    site?.biome === "engineered" &&
-    start?.layout === "open" &&
-    site.tileSet === start.tileSet &&
-    (site.rooms?.length ?? 4) === 4 &&
-    intent.links[0].character !== "trail" &&
-    layoutOf(site) !== "open";
-  if (compact) {
-    const axis = compactSide === "north" || compactSide === "south" ? "y" : "x";
-    const positive = compactSide === "north" || compactSide === "east";
-    locations.set(start.id, { x: 32, y: 32, [axis]: positive ? 54 : 10 });
-    locations.set(site.id, { x: 32, y: 32, [axis]: positive ? 30 : 34 });
-  }
-
-  const bridges = intent.links.filter((link) => link.kind === "bridge");
-  if (bridges.length > 1 && mode === "mission")
-    throw Error("WORLD_INTENT_CROSSING_LIMIT: one independent river per mission");
-  const approaches: SpecInput["zones"] = [];
-  const arrivals = new Map<string, { side: "north" | "south" | "east" | "west"; bank: number }>();
-  const crossing = new Map<(typeof bridges)[number], Link>();
-  const trails = new Map<(typeof bridges)[number], Link>();
-  for (const link of intent.links) {
-    if (!zones.has(link.from) || !zones.has(link.to) || link.from === link.to)
-      throw Error("WORLD_INTENT_BAD_LINK: " + link.from + "/" + link.to);
-    if (
-      link.kind !== "bridge" ||
-      mode !== "mission" ||
-      zones.get(link.from)!.biome === zones.get(link.to)!.biome
-    )
-      continue;
-    const from = zones.get(link.from)!;
-    const to = zones.get(link.to)!;
-    const wild = from.biome === "natural" ? from : to;
-    const site = from.biome === "engineered" ? from : to;
-    const a = locations.get(wild.id)!;
-    const b = locations.get(site.id)!;
-    const alongY = Math.abs(b.y - a.y) >= Math.abs(b.x - a.x);
-    const axis = alongY ? "y" : "x",
-      lateral = alongY ? "x" : "y";
-    const length = alongY ? height : width,
-      span = alongY ? width : height;
-    const sign = b[axis] >= a[axis] ? 1 : -1;
-    const bank =
-      8 * Math.round((length * 0.46 + 8 * intentChoice(seed, "river/position", 3) - 8) / 8);
-    const mid =
-      Math.floor(span * 0.25) +
-      8 * intentChoice(seed, "river/crossing", Math.max(1, Math.floor(span / 16)));
-    const shift = Math.max(10, Math.round(length * 0.24));
-    const land = { ...a, [axis]: bank + 4 - sign * 15, [lateral]: mid };
-    a[axis] = sign > 0 ? Math.min(a[axis], land[axis] - 18) : Math.max(a[axis], land[axis] + 18);
-    const clamp = (n: number) => Math.max(10, Math.min(length - 10, n));
-    a[axis] = clamp(a[axis]);
-    land[axis] = clamp(land[axis]);
-    // Keep the bridge's authored segment cardinal. The trail leads onto it independently.
-    b[axis] = clamp(bank + 4 + sign * shift);
-    b[lateral] = mid;
-    let approach = "CrossingApproach";
-    while (zones.has(approach)) approach += "_";
-    const side = alongY ? (sign > 0 ? "south" : "north") : sign > 0 ? "west" : "east";
-    arrivals.set(site.id, { side, bank: sign > 0 ? bank + 8 : bank });
-    approaches.push({
-      id: approach,
-      biome: "natural",
-      tileSet: wild.tileSet,
-      anchor: toAnchor(land),
-      density: wild.density ?? 0.4,
-      relief: wild.relief ?? 0.8,
-      style: wild.style,
-      influence: 0.5,
-    });
-    crossing.set(link, {
-      from: approach,
-      to: site.id,
-      kind: "bridge",
-      bankBoundary: true,
-      bankStart: bank,
-      width: 6,
-    });
-    const corridor = Math.abs(a[axis] - land[axis]);
-    if (corridor < 4 && Math.abs(a[lateral] - mid) < 8)
-      throw Error("WORLD_INTENT_CROSSING_CLEARANCE: enlarge the natural approach");
-    const detour =
-      (intentChoice(seed, "river/trailSide", 2) ? 1 : -1) *
-      (9 + intentChoice(seed, "river/trailBend", 10));
-    const weave = (progress: number, offset: number): Point2 => ({
-      ...a,
-      [axis]: Math.round(a[axis] + progress * (land[axis] - a[axis])),
-      [lateral]: Math.max(
-        10,
-        Math.min(span - 10, Math.round(a[lateral] + progress * (mid - a[lateral]) + offset)),
-      ),
-    });
-    trails.set(link, {
-      from: wild.id,
-      to: approach,
-      kind: "road",
-      width: 5,
-      waypoints: [weave(0.3, detour), weave(0.68, -Math.round(detour / 2))],
-      trail: trailProfile(seed, wild.id + "/approach"),
-    });
-  }
+  const intentSitesStage = locateIntentSites(intent, worldSeed, seed, zones, selectedSets, registry, shared, shore);
+  const intentCrossingsStage = routeIntentCrossings(intentSitesStage);
+  const {
+    mode, styleOf, width, height, toAnchor, locations, approaches, crossing, trails, bridges, layoutOf,
+    arrivals, compact, site, compactSide
+  } = intentCrossingsStage;
 
   const campaign = mode === "mission" && intent.zones.every((z) => styleOf(z));
   const rural = campaign && woodlandPalette(intent.zones);
@@ -465,7 +305,7 @@ function resolveIntentLayout(
       seed,
       materials: entry?.materials ?? {},
       arrival: arrivals.get(z.id),
-      ...(compact && site.id === z.id ? { compactSide, topologySeed: worldSeed } : {}),
+      ...(compact && site?.id === z.id ? { compactSide, topologySeed: worldSeed } : {}),
     });
     Object.assign(specInput.zones[index], facility);
   }
@@ -691,4 +531,189 @@ function trailProfile(seed: number, key: string) {
     { at: 0.63, width: 3 + intentChoice(seed, key + "/narrow", 3) },
     { at: 1, width: 5 },
   ];
+}
+
+
+function locateIntentSites(
+  intent: WorldIntent,
+  worldSeed: number,
+  seed: number,
+  zones: Map<string, Zone>,
+  selectedSets: TerrainSet[],
+  registry: Awaited<ReturnType<typeof readWorldStyles>>,
+  shared?: ReturnType<typeof selectSharedPalette>,
+  shore?: ShoreReservation,
+) {
+  const { width, height, mode } = intent;
+  const locations = new Map<string, Point2>();
+  const reserved = new Set<string>();
+  const toAnchor = (p: Point2) => ({ x: (p.x - 10) / (width - 20), y: (p.y - 10) / (height - 20) });
+  const sideOf = (fraction: number) => Math.sign(fraction - .5);
+  const shoreAxes = shore?.sectors.map(name => sectors[name].map(sideOf));
+  for (const [index, z] of intent.zones.entries()) {
+    if (z.mirrorOf) continue;
+    const [x, y] = z.sector
+      ? sectors[z.sector]
+      : [0.5 + 0.27 * Math.cos(index * 2.4), 0.5 + 0.27 * Math.sin(index * 2.4)];
+    const next = (axis: string, size: number, fraction: number) =>
+      Math.min(
+        size - 10,
+        Math.max(10, Math.round(size * fraction) + intentChoice(seed, z.id + "/" + axis, 13) - 6),
+      );
+    const point =
+      mode === "ladder" && z.sector === "center"
+        ? { x: width / 2, y: height / 2 }
+        : { x: next("x", width, x), y: next("y", height, y) };
+    if (shore && shoreAxes) {
+      if (shoreAxes.some(([horizontal]) => horizontal === sideOf(x))) point.x -= shore.inset * sideOf(x);
+      if (shoreAxes.some(([, vertical]) => vertical === sideOf(y))) point.y -= shore.inset * sideOf(y);
+    }
+    // Advance by terrain blocks when two requests compete for the same sector.
+    for (let n = 0; n < 15 && reserved.has(blockKey(point)); n++) {
+      point.x = 10 + ((point.x - 10 + 8) % (width - 19));
+      if (n % 4 === 3) point.y = 10 + ((point.y - 10 + 8) % (height - 19));
+    }
+    if (reserved.has(blockKey(point))) throw Error("WORLD_INTENT_ZONE_CLEARANCE: " + z.id);
+    locations.set(z.id, point);
+    reserved.add(blockKey(point));
+  }
+  for (const z of intent.zones.filter((z) => z.mirrorOf)) {
+    const peer = zones.get(z.mirrorOf!);
+    const at = locations.get(z.mirrorOf!);
+    if (mode !== "ladder" || !peer || !at || peer.tileSet !== z.tileSet || peer.biome !== z.biome)
+      throw Error("WORLD_INTENT_BAD_MIRROR: " + z.id);
+    locations.set(z.id, { x: width - at.x, y: height - at.y });
+  }
+
+  const styleOf = (z: Zone) => z.style ?? registry.tilesets[z.tileSet]?.profile;
+  const layoutOf = (z: Zone) =>
+    z.layout ??
+    (z.biome !== "engineered"
+      ? "open"
+      : z.rooms || z.raised
+        ? "lab"
+        : styleOf(z) === "city"
+          ? "city"
+          : styleOf(z) === "interior" || z.tileSet === "UmojaEx3"
+            ? "lab"
+            : ["Aiur4City", "Slayn", "SlaynTemple"].includes(z.tileSet)
+              ? "base"
+              : "open");
+  // Compact, single-bank sites use one aligned approach and a separate floor plan.
+  const site = intent.zones.find((z) => z.id === intent.objective);
+  const start = intent.zones.find((z) => z.id === intent.starts[0]);
+  const compactSide = cardinalSector.safeParse(start?.sector).data ?? "south";
+  const compact =
+    mode === "mission" &&
+    width === 64 &&
+    height === 64 &&
+    intent.zones.length === 2 &&
+    intent.links.length === 1 &&
+    intent.links[0].kind === "route" &&
+    site?.biome === "engineered" &&
+    start?.layout === "open" &&
+    site.tileSet === start.tileSet &&
+    (site.rooms?.length ?? 4) === 4 &&
+    intent.links[0].character !== "trail" &&
+    layoutOf(site) !== "open";
+  if (compact) {
+    const axis = compactSide === "north" || compactSide === "south" ? "y" : "x";
+    const positive = compactSide === "north" || compactSide === "east";
+    locations.set(start.id, { x: 32, y: 32, [axis]: positive ? 54 : 10 });
+    locations.set(site.id, { x: 32, y: 32, [axis]: positive ? 30 : 34 });
+  }
+  return { intent, mode, zones, locations, height, width, seed, toAnchor, styleOf, layoutOf, compact, site, compactSide };
+}
+
+function routeIntentCrossings(stageInput: ReturnType<typeof locateIntentSites>) {
+  const { intent, mode, zones, locations, height, width, seed, toAnchor, styleOf, layoutOf, compact, site, compactSide } = stageInput;
+
+  const bridges = intent.links.filter((link) => link.kind === "bridge");
+  if (bridges.length > 1 && mode === "mission")
+    throw Error("WORLD_INTENT_CROSSING_LIMIT: one independent river per mission");
+  const approaches: SpecInput["zones"] = [];
+  const arrivals = new Map<string, { side: "north" | "south" | "east" | "west"; bank: number }>();
+  const crossing = new Map<(typeof bridges)[number], Link>();
+  const trails = new Map<(typeof bridges)[number], Link>();
+  for (const link of intent.links) {
+    if (!zones.has(link.from) || !zones.has(link.to) || link.from === link.to)
+      throw Error("WORLD_INTENT_BAD_LINK: " + link.from + "/" + link.to);
+    if (
+      link.kind !== "bridge" ||
+      mode !== "mission" ||
+      zones.get(link.from)!.biome === zones.get(link.to)!.biome
+    )
+      continue;
+    const from = zones.get(link.from)!;
+    const to = zones.get(link.to)!;
+    const wild = from.biome === "natural" ? from : to;
+    const site = from.biome === "engineered" ? from : to;
+    const a = locations.get(wild.id)!;
+    const b = locations.get(site.id)!;
+    const alongY = Math.abs(b.y - a.y) >= Math.abs(b.x - a.x);
+    const axis = alongY ? "y" : "x",
+      lateral = alongY ? "x" : "y";
+    const length = alongY ? height : width,
+      span = alongY ? width : height;
+    const sign = b[axis] >= a[axis] ? 1 : -1;
+    const bank =
+      8 * Math.round((length * 0.46 + 8 * intentChoice(seed, "river/position", 3) - 8) / 8);
+    const mid =
+      Math.floor(span * 0.25) +
+      8 * intentChoice(seed, "river/crossing", Math.max(1, Math.floor(span / 16)));
+    const shift = Math.max(10, Math.round(length * 0.24));
+    const land = { ...a, [axis]: bank + 4 - sign * 15, [lateral]: mid };
+    a[axis] = sign > 0 ? Math.min(a[axis], land[axis] - 18) : Math.max(a[axis], land[axis] + 18);
+    const clamp = (n: number) => Math.max(10, Math.min(length - 10, n));
+    a[axis] = clamp(a[axis]);
+    land[axis] = clamp(land[axis]);
+    // Keep the bridge's authored segment cardinal. The trail leads onto it independently.
+    b[axis] = clamp(bank + 4 + sign * shift);
+    b[lateral] = mid;
+    let approach = "CrossingApproach";
+    while (zones.has(approach)) approach += "_";
+    const side = alongY ? (sign > 0 ? "south" : "north") : sign > 0 ? "west" : "east";
+    arrivals.set(site.id, { side, bank: sign > 0 ? bank + 8 : bank });
+    approaches.push({
+      id: approach,
+      biome: "natural",
+      tileSet: wild.tileSet,
+      anchor: toAnchor(land),
+      density: wild.density ?? 0.4,
+      relief: wild.relief ?? 0.8,
+      style: wild.style,
+      influence: 0.5,
+    });
+    crossing.set(link, {
+      from: approach,
+      to: site.id,
+      kind: "bridge",
+      bankBoundary: true,
+      bankStart: bank,
+      width: 6,
+    });
+    const corridor = Math.abs(a[axis] - land[axis]);
+    if (corridor < 4 && Math.abs(a[lateral] - mid) < 8)
+      throw Error("WORLD_INTENT_CROSSING_CLEARANCE: enlarge the natural approach");
+    const detour =
+      (intentChoice(seed, "river/trailSide", 2) ? 1 : -1) *
+      (9 + intentChoice(seed, "river/trailBend", 10));
+    const weave = (progress: number, offset: number): Point2 => ({
+      ...a,
+      [axis]: Math.round(a[axis] + progress * (land[axis] - a[axis])),
+      [lateral]: Math.max(
+        10,
+        Math.min(span - 10, Math.round(a[lateral] + progress * (mid - a[lateral]) + offset)),
+      ),
+    });
+    trails.set(link, {
+      from: wild.id,
+      to: approach,
+      kind: "road",
+      width: 5,
+      waypoints: [weave(0.3, detour), weave(0.68, -Math.round(detour / 2))],
+      trail: trailProfile(seed, wild.id + "/approach"),
+    });
+  }
+  return { mode, styleOf, width, height, toAnchor, locations, approaches, crossing, trails, bridges, layoutOf, arrivals, compact, site, compactSide };
 }

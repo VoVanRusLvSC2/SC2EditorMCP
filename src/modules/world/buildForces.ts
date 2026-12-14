@@ -33,7 +33,116 @@ interface ForceInputs {
 }
 
 // Reserve structures and place units before dressing. Insertion order defines object IDs.
-export function buildForces({
+export function buildForces(input: ForceInputs) {
+  const forceFootprintsStage = reserveForceFootprints(input);
+  const missionForcesStage = placeMissionForces(forceFootprintsStage);
+  const regionalGarrisonsStage = placeRegionalGarrisons(missionForcesStage);
+  const {
+    spec, structures, railSegments, layout, defenseReserved, state, addGroundUnit, surface,
+    freightBlocks, roster, pointOnGround, garrisonDefenders, objects, authoredForces,
+    permanentFootprints, economy, authoredIds, starts, placedGroups, regionalMission, jungleUnits,
+    templeAssault, regionalHeadquarters, goal, miningOrders, templeRescue, addonChecks, workYards,
+    portUnits, tarsonisPosts
+  } = regionalGarrisonsStage;
+  let neutralRailStation;
+  if (spec.districtDrainage) {
+    const pads = structures.railScenes
+      .filter((s) => !s.atCrossing && !s.architecture && s.kind !== "cut")
+      .sort((a, b) => Number(!!b.neutralStation) - Number(!!a.neutralStation));
+    for (const pad of pads) {
+      const crew = fitNeutralRailStation(pad, (p, r) => {
+        if (
+          railDistance(p, railSegments) < railClearWidth + r + 1 ||
+          freightPlanClearance(layout.freightArchitecture, p) < r + 1 ||
+          layout.routes.some((road) => routeEdgeDistance(p, road) < r + 1) ||
+          defenseReserved.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < q.radius + r + 0.5)
+        )
+          return false;
+        const center = state.heights.sample(p);
+        return [-r, 0, r].every((dx) =>
+          [-r, 0, r].every((dy) => {
+            const at = { x: p.x + dx, y: p.y + dy },
+              sample = state.heights.sample(at);
+            return (
+              insidePlayableBounds(spec.playableBounds, at) &&
+              (sample.mask & 255) === 1 &&
+              Math.abs(sample.height - center.height) < 0.3 &&
+              riverDepth(at.x, at.y, structures) < 0.05 &&
+              !((state.visibility?.raw(Math.floor(at.x), Math.floor(at.y)) ?? 0) & 5)
+            );
+          }),
+        );
+      });
+      if (!crew) continue;
+      for (const s of structures.railScenes) s.neutralStation = s === pad;
+      const units = crew.map(({ id, position, radius }) => {
+        defenseReserved.push({ ...position, radius: radius + 0.5 });
+        return { catalogId: id, position, objectId: addGroundUnit(id, 0, position) };
+      });
+      neutralRailStation = { center: pad.center, street: pad.street, owner: 0, units };
+      break;
+    }
+    if (!neutralRailStation) throw Error("WORLD_DISTRICT_NEUTRAL_STATION_CLEARANCE");
+  }
+  if (spec.districtDrainage) {
+    const base = surface.defense!.bases.find((b) => b.id === spec.starts[0])!;
+    const yard = base.gates[0].landing;
+    const spaces = [];
+    for (let dy = -13; dy <= 13; dy += 2)
+      for (let dx = -13; dx <= 13; dx += 2) spaces.push({ x: yard.x + dx, y: yard.y + dy });
+    spaces.sort(
+      (a, b) => Math.hypot(a.x - yard.x, a.y - yard.y) - Math.hypot(b.x - yard.x, b.y - yard.y),
+    );
+    for (const catalogId of ["Diamondback", "Marine", "Marine", "Marine"]) {
+      const radius = catalogId === "Diamondback" ? 1.65 : 0.85;
+      const spot = spaces.find(
+        (p) =>
+          insidePlayableBounds(spec.playableBounds, p) &&
+          (state.heights.sample(p).mask & 255) === 1 &&
+          state.heights.sample(p).slope < 0.26 &&
+          riverDepth(p.x, p.y, structures) < 0.05 &&
+          freightBlockClearance(freightBlocks, p) > radius + 0.5 &&
+          !((state.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & 5) &&
+          defenseReserved.every((q) => Math.hypot(p.x - q.x, p.y - q.y) > q.radius + radius + 0.5),
+      );
+      if (!spot) throw Error("WORLD_DISTRICT_STARTING_FORCE_CLEARANCE");
+      roster.push(addGroundUnit(catalogId, 1, spot));
+      defenseReserved.push({ ...spot, radius });
+    }
+  }
+
+  return {
+    defenseReserved,
+    addGroundUnit,
+    pointOnGround,
+    freightBlocks,
+    garrisonDefenders,
+    railSegments,
+    objects,
+    authoredForces,
+    permanentFootprints,
+    economy,
+    authoredIds,
+    starts,
+    placedGroups,
+    regionalMission,
+    jungleUnits,
+    templeAssault,
+    roster,
+    regionalHeadquarters,
+    goal,
+    miningOrders,
+    templeRescue,
+    addonChecks,
+    workYards,
+    portUnits,
+    neutralRailStation,
+    tarsonisPosts,
+  };
+}
+
+
+function reserveForceFootprints({
   layout,
   courts,
   structures,
@@ -182,6 +291,19 @@ export function buildForces({
       name: terminal.route + "_" + terminal.end,
       position: pointOnGround(terminal.point),
     });
+  return {
+    spec, layout, surface, objects, pointOnGround, defenseReserved, addGroundUnit, placedGroups,
+    landscapeOnly, state, structures, addonChecks, freightBlocks, railSegments, authoredForces,
+    permanentFootprints, economy, authoredIds, workYards, portUnits
+  };
+}
+
+function placeMissionForces(stageInput: ReturnType<typeof reserveForceFootprints>) {
+  const {
+    spec, layout, surface, objects, pointOnGround, defenseReserved, addGroundUnit, placedGroups,
+    landscapeOnly, state, structures, addonChecks, freightBlocks, railSegments, authoredForces,
+    permanentFootprints, economy, authoredIds, workYards, portUnits
+  } = stageInput;
   const starts = spec.starts.map((name) => {
     const zone = layout.zones.find((zone) => zone.id === name)!;
     const base = spec.templeAssault && surface.jungleSites.find((site) => site.zone === name);
@@ -417,6 +539,21 @@ export function buildForces({
       accessRelays,
     };
   }
+  return {
+    surface, defenseReserved, layout, spec, starts, addGroundUnit, addonChecks, miningOrders, state,
+    freightBlocks, structures, railSegments, roster, pointOnGround, objects, authoredForces,
+    permanentFootprints, economy, authoredIds, placedGroups, jungleUnits, templeAssault, goal,
+    templeRescue, workYards, portUnits
+  };
+}
+
+function placeRegionalGarrisons(stageInput: ReturnType<typeof placeMissionForces>) {
+  const {
+    surface, defenseReserved, layout, spec, starts, addGroundUnit, addonChecks, miningOrders, state,
+    freightBlocks, structures, railSegments, roster, pointOnGround, objects, authoredForces,
+    permanentFootprints, economy, authoredIds, placedGroups, jungleUnits, templeAssault, goal,
+    templeRescue, workYards, portUnits
+  } = stageInput;
   if (surface.redstoneCauseway) {
     const { approach } = surface.redstoneCauseway;
     for (const [i, b] of approach.slice(1).entries()) {
@@ -570,99 +707,11 @@ export function buildForces({
         units,
       });
     }
-  let neutralRailStation;
-  if (spec.districtDrainage) {
-    const pads = structures.railScenes
-      .filter((s) => !s.atCrossing && !s.architecture && s.kind !== "cut")
-      .sort((a, b) => Number(!!b.neutralStation) - Number(!!a.neutralStation));
-    for (const pad of pads) {
-      const crew = fitNeutralRailStation(pad, (p, r) => {
-        if (
-          railDistance(p, railSegments) < railClearWidth + r + 1 ||
-          freightPlanClearance(layout.freightArchitecture, p) < r + 1 ||
-          layout.routes.some((road) => routeEdgeDistance(p, road) < r + 1) ||
-          defenseReserved.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < q.radius + r + 0.5)
-        )
-          return false;
-        const center = state.heights.sample(p);
-        return [-r, 0, r].every((dx) =>
-          [-r, 0, r].every((dy) => {
-            const at = { x: p.x + dx, y: p.y + dy },
-              sample = state.heights.sample(at);
-            return (
-              insidePlayableBounds(spec.playableBounds, at) &&
-              (sample.mask & 255) === 1 &&
-              Math.abs(sample.height - center.height) < 0.3 &&
-              riverDepth(at.x, at.y, structures) < 0.05 &&
-              !((state.visibility?.raw(Math.floor(at.x), Math.floor(at.y)) ?? 0) & 5)
-            );
-          }),
-        );
-      });
-      if (!crew) continue;
-      for (const s of structures.railScenes) s.neutralStation = s === pad;
-      const units = crew.map(({ id, position, radius }) => {
-        defenseReserved.push({ ...position, radius: radius + 0.5 });
-        return { catalogId: id, position, objectId: addGroundUnit(id, 0, position) };
-      });
-      neutralRailStation = { center: pad.center, street: pad.street, owner: 0, units };
-      break;
-    }
-    if (!neutralRailStation) throw Error("WORLD_DISTRICT_NEUTRAL_STATION_CLEARANCE");
-  }
-  if (spec.districtDrainage) {
-    const base = surface.defense!.bases.find((b) => b.id === spec.starts[0])!;
-    const yard = base.gates[0].landing;
-    const spaces = [];
-    for (let dy = -13; dy <= 13; dy += 2)
-      for (let dx = -13; dx <= 13; dx += 2) spaces.push({ x: yard.x + dx, y: yard.y + dy });
-    spaces.sort(
-      (a, b) => Math.hypot(a.x - yard.x, a.y - yard.y) - Math.hypot(b.x - yard.x, b.y - yard.y),
-    );
-    for (const catalogId of ["Diamondback", "Marine", "Marine", "Marine"]) {
-      const radius = catalogId === "Diamondback" ? 1.65 : 0.85;
-      const spot = spaces.find(
-        (p) =>
-          insidePlayableBounds(spec.playableBounds, p) &&
-          (state.heights.sample(p).mask & 255) === 1 &&
-          state.heights.sample(p).slope < 0.26 &&
-          riverDepth(p.x, p.y, structures) < 0.05 &&
-          freightBlockClearance(freightBlocks, p) > radius + 0.5 &&
-          !((state.visibility?.raw(Math.floor(p.x), Math.floor(p.y)) ?? 0) & 5) &&
-          defenseReserved.every((q) => Math.hypot(p.x - q.x, p.y - q.y) > q.radius + radius + 0.5),
-      );
-      if (!spot) throw Error("WORLD_DISTRICT_STARTING_FORCE_CLEARANCE");
-      roster.push(addGroundUnit(catalogId, 1, spot));
-      defenseReserved.push({ ...spot, radius });
-    }
-  }
-
   return {
-    defenseReserved,
-    addGroundUnit,
-    pointOnGround,
-    freightBlocks,
-    garrisonDefenders,
-    railSegments,
-    objects,
-    authoredForces,
-    permanentFootprints,
-    economy,
-    authoredIds,
-    starts,
-    placedGroups,
-    regionalMission,
-    jungleUnits,
-    templeAssault,
-    roster,
-    regionalHeadquarters,
-    goal,
-    miningOrders,
-    templeRescue,
-    addonChecks,
-    workYards,
-    portUnits,
-    neutralRailStation,
-    tarsonisPosts,
+    spec, structures, railSegments, layout, defenseReserved, state, addGroundUnit, surface,
+    freightBlocks, roster, pointOnGround, garrisonDefenders, objects, authoredForces,
+    permanentFootprints, economy, authoredIds, starts, placedGroups, regionalMission, jungleUnits,
+    templeAssault, regionalHeadquarters, goal, miningOrders, templeRescue, addonChecks, workYards,
+    portUnits, tarsonisPosts
   };
 }

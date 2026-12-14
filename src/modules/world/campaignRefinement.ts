@@ -38,6 +38,164 @@ export async function refineCampaign(
   input: z.output<typeof campaignRefinementInput>,
   signal?: AbortSignal,
 ) {
+  const campaignReviewStage = await readCampaignReview(ctx, input, signal);
+  const campaignRepairsStage = await selectCampaignRepairs(campaignReviewStage);
+  const {
+    stagedRepair, original, retry, source, replayPaint, frozen, reductions, confirmed, dressing,
+    previousSurfaceDecision, previousDressingDecisions, baseline, additions, fill
+  } = campaignRepairsStage;
+  let { repair, localGroups, preparedPlan } = campaignRepairsStage;
+  const construct = async () => {
+    for (let attempt = 0; ; attempt++) {
+      if (stagedRepair && attempt >= 3) throw Error("WORLD_REPAIR_BUDGET_EXHAUSTED");
+      const groups =
+        stagedRepair && repair && input.autoComposition
+          ? addedGroups(original, repair.candidate)
+          : undefined;
+      try {
+        if (groups) {
+          assertCampaignRefinement(original, repair!.candidate);
+          const edited = await ctx.reviseComposition(
+            input.review.planId,
+            groups,
+            signal,
+            attempt === 0 ? retry : undefined,
+          );
+          const built = await ctx.build(edited.planId, "terrain", signal, source.scope ?? "full");
+          localGroups = true;
+          return { built, planId: edited.planId };
+        }
+        let planId =
+          preparedPlan ??
+          (repair ? (await ctx.plan(repair.candidate)).planId : input.candidatePlanId!);
+        preparedPlan = undefined;
+        if (planId === input.review.planId)
+          throw Error(
+            repair ? "WORLD_REPAIR_NO_NEW_CHANGE" : "WORLD_CRITIC_REFINEMENT_REQUIRES_NEW_PLAN",
+          );
+        assertCampaignRefinement(original, await ctx.planSpec(planId));
+        const retryAccent = attempt === 0 && input.autoComposition ? retry : undefined;
+        if (stagedRepair) {
+          const candidate = await readPlan(ctx.root(), planId);
+          if (
+            !candidate.stage?.frozen &&
+            JSON.stringify(candidate.spec) === JSON.stringify(original)
+          )
+            throw Error("WORLD_REPAIR_NO_NEW_CHANGE");
+          planId = (
+            await ctx.advance(
+              planId,
+              { throughLevel: 3, scope: source.scope ?? "full", views: false },
+              signal,
+              retryAccent,
+            )
+          ).planId;
+          if (replayPaint)
+            for (const paint of frozen!.paintHistory!) {
+              signal?.throwIfAborted();
+              planId = (await ctx.reviseAtlas(planId, { paint }, signal)).planId;
+            }
+        }
+        const built = await ctx.build(
+          planId,
+          "terrain",
+          signal,
+          source.scope ?? "full",
+          stagedRepair ? undefined : retryAccent,
+        );
+        return { built, planId };
+      } catch (error) {
+        if (
+          error instanceof CourtMarkingConflict &&
+          input.autoComposition &&
+          repair &&
+          !signal?.aborted
+        ) {
+          const index = repair.changes.findIndex(
+            (c) => c.site === error.site && "id" in c && c.id.startsWith("CourtMarkings"),
+          );
+          if (index < 0 || !dropCourtTrial(repair.candidate, original, error.site)) throw error;
+          const [rejected] = repair.changes.splice(index, 1);
+          reductions.push({
+            site: error.site,
+            id: "id" in rejected ? rejected.id : "",
+            before: ["Decal"],
+            after: [],
+            attempt,
+            reason: error.message,
+          });
+          if (!repair.changes.length)
+            throw Error("WORLD_REPAIR_NO_NEW_CHANGE " + JSON.stringify(reductions), {
+              cause: error,
+            });
+          continue;
+        }
+        if (!(error instanceof ReplanAccents) || attempt !== 0 || !repair || signal?.aborted)
+          throw error;
+        // All vertical placements were blocked. Keep the existing surface/detail fallback reachable.
+        if (
+          !repair.changes.length &&
+          reductions.length &&
+          reductions.every((r) => /^Spire[0-9]+$/.test(r.id))
+        ) {
+          repair = compositionRepair(original, confirmed, planWorld(original), false, dressing);
+          continue;
+        }
+        if (!repair.changes.length)
+          throw Error("WORLD_REPAIR_NO_NEW_CHANGE " + JSON.stringify(reductions), {
+            cause: error,
+          });
+      }
+    }
+  };
+  const { planId, built } = await construct();
+  const verified = repair && (await ctx.verify(planId, built.revision));
+  const impact =
+    repair &&
+    (await inspectRepairScope(
+      ctx.workspace,
+      source,
+      verified,
+      repair.changes.map((c) => c.site),
+    ));
+  let missionProof;
+  if (
+    repair?.changes.some((c) => "id" in c && /^Hold[0-9]+G[01]$/.test(c.id)) &&
+    (source.scope ?? "full") === "full"
+  ) {
+    const [before, after] = await Promise.all([
+      verifyHoldMission(ctx.workspace, source.architecture, input.review.revision),
+      verifyHoldMission(ctx.workspace, verified.architecture, built.revision),
+    ]);
+    if (!before.objects || before.objects !== after.objects || before.sha256 !== after.sha256)
+      throw Error("WORLD_HOLD_GAMEPLAY_CHANGED");
+    missionProof = before;
+  }
+  return {
+    status: "needs_review",
+    planId,
+    revision: built.revision,
+    ...(missionProof && { missionProof }),
+    ...(repair && { changes: repair.changes, impact, reductions }),
+    draftArchive: built.archive,
+    ...(previousSurfaceDecision && { previousSurfaceDecision }),
+    ...(previousDressingDecisions.length && { previousDressingDecisions }),
+    ...(stagedRepair && {
+      repairPlan: baseline.repairPlan ?? [],
+      localLightEdit: !!additions,
+      campaignFillEdit: !!fill,
+      localGroups,
+    }),
+    baselineReview: baseline.report,
+    repairs: baseline.repairs,
+  };
+}
+
+
+async function readCampaignReview(
+  ctx: CampaignRefinementContext,
+  input: z.output<typeof campaignRefinementInput>,
+  signal?: AbortSignal,) {
   const baseline = await ctx.critic({ ...input.review, release: false });
   if (baseline.status !== "revise") throw Error("WORLD_CRITIC_REFINEMENT_REQUIRES_FINDINGS");
   const [source, original] = await Promise.all([
@@ -135,6 +293,18 @@ export async function refineCampaign(
     report: string;
     sites: string[];
   }[] = [];
+  return {
+    input, previousDressingDecisions, baseline, repair, preparedPlan, ctx, source, original, confirmed,
+    dressing, clusters, signal, reviewedStage, frozen, previousSurfaceDecision
+  };
+}
+
+async function selectCampaignRepairs(stageInput: Awaited<ReturnType<typeof readCampaignReview>>) {
+  const {
+    input, previousDressingDecisions, baseline, ctx, source, original, confirmed, dressing, clusters,
+    signal, reviewedStage, frozen, previousSurfaceDecision
+  } = stageInput;
+  let { repair, preparedPlan } = stageInput;
   const pastDressing = input.previousDressing ?? [];
   while (
     previousDressingDecisions.length < pastDressing.length &&
@@ -296,149 +466,10 @@ export async function refineCampaign(
   // Explicit candidate IDs always describe exactly the author's chosen surface.
   const replayPaint = repair && !additions && !fill && frozen?.surfaceRevision;
   if (replayPaint && !frozen?.paintHistory?.length) throw Error("WORLD_MISSING_PAINT_HISTORY");
-  let localGroups = false;
-  const construct = async () => {
-    for (let attempt = 0; ; attempt++) {
-      if (stagedRepair && attempt >= 3) throw Error("WORLD_REPAIR_BUDGET_EXHAUSTED");
-      const groups =
-        stagedRepair && repair && input.autoComposition
-          ? addedGroups(original, repair.candidate)
-          : undefined;
-      try {
-        if (groups) {
-          assertCampaignRefinement(original, repair!.candidate);
-          const edited = await ctx.reviseComposition(
-            input.review.planId,
-            groups,
-            signal,
-            attempt === 0 ? retry : undefined,
-          );
-          const built = await ctx.build(edited.planId, "terrain", signal, source.scope ?? "full");
-          localGroups = true;
-          return { built, planId: edited.planId };
-        }
-        let planId =
-          preparedPlan ??
-          (repair ? (await ctx.plan(repair.candidate)).planId : input.candidatePlanId!);
-        preparedPlan = undefined;
-        if (planId === input.review.planId)
-          throw Error(
-            repair ? "WORLD_REPAIR_NO_NEW_CHANGE" : "WORLD_CRITIC_REFINEMENT_REQUIRES_NEW_PLAN",
-          );
-        assertCampaignRefinement(original, await ctx.planSpec(planId));
-        const retryAccent = attempt === 0 && input.autoComposition ? retry : undefined;
-        if (stagedRepair) {
-          const candidate = await readPlan(ctx.root(), planId);
-          if (
-            !candidate.stage?.frozen &&
-            JSON.stringify(candidate.spec) === JSON.stringify(original)
-          )
-            throw Error("WORLD_REPAIR_NO_NEW_CHANGE");
-          planId = (
-            await ctx.advance(
-              planId,
-              { throughLevel: 3, scope: source.scope ?? "full", views: false },
-              signal,
-              retryAccent,
-            )
-          ).planId;
-          if (replayPaint)
-            for (const paint of frozen!.paintHistory!) {
-              signal?.throwIfAborted();
-              planId = (await ctx.reviseAtlas(planId, { paint }, signal)).planId;
-            }
-        }
-        const built = await ctx.build(
-          planId,
-          "terrain",
-          signal,
-          source.scope ?? "full",
-          stagedRepair ? undefined : retryAccent,
-        );
-        return { built, planId };
-      } catch (error) {
-        if (
-          error instanceof CourtMarkingConflict &&
-          input.autoComposition &&
-          repair &&
-          !signal?.aborted
-        ) {
-          const index = repair.changes.findIndex(
-            (c) => c.site === error.site && "id" in c && c.id.startsWith("CourtMarkings"),
-          );
-          if (index < 0 || !dropCourtTrial(repair.candidate, original, error.site)) throw error;
-          const [rejected] = repair.changes.splice(index, 1);
-          reductions.push({
-            site: error.site,
-            id: "id" in rejected ? rejected.id : "",
-            before: ["Decal"],
-            after: [],
-            attempt,
-            reason: error.message,
-          });
-          if (!repair.changes.length)
-            throw Error("WORLD_REPAIR_NO_NEW_CHANGE " + JSON.stringify(reductions), {
-              cause: error,
-            });
-          continue;
-        }
-        if (!(error instanceof ReplanAccents) || attempt !== 0 || !repair || signal?.aborted)
-          throw error;
-        // All vertical placements were blocked. Keep the existing surface/detail fallback reachable.
-        if (
-          !repair.changes.length &&
-          reductions.length &&
-          reductions.every((r) => /^Spire[0-9]+$/.test(r.id))
-        ) {
-          repair = compositionRepair(original, confirmed, planWorld(original), false, dressing);
-          continue;
-        }
-        if (!repair.changes.length)
-          throw Error("WORLD_REPAIR_NO_NEW_CHANGE " + JSON.stringify(reductions), {
-            cause: error,
-          });
-      }
-    }
-  };
-  const { planId, built } = await construct();
-  const verified = repair && (await ctx.verify(planId, built.revision));
-  const impact =
-    repair &&
-    (await inspectRepairScope(
-      ctx.workspace,
-      source,
-      verified,
-      repair.changes.map((c) => c.site),
-    ));
-  let missionProof;
-  if (
-    repair?.changes.some((c) => "id" in c && /^Hold[0-9]+G[01]$/.test(c.id)) &&
-    (source.scope ?? "full") === "full"
-  ) {
-    const [before, after] = await Promise.all([
-      verifyHoldMission(ctx.workspace, source.architecture, input.review.revision),
-      verifyHoldMission(ctx.workspace, verified.architecture, built.revision),
-    ]);
-    if (!before.objects || before.objects !== after.objects || before.sha256 !== after.sha256)
-      throw Error("WORLD_HOLD_GAMEPLAY_CHANGED");
-    missionProof = before;
-  }
+  const localGroups = false;
   return {
-    status: "needs_review",
-    planId,
-    revision: built.revision,
-    ...(missionProof && { missionProof }),
-    ...(repair && { changes: repair.changes, impact, reductions }),
-    draftArchive: built.archive,
-    ...(previousSurfaceDecision && { previousSurfaceDecision }),
-    ...(previousDressingDecisions.length && { previousDressingDecisions }),
-    ...(stagedRepair && {
-      repairPlan: baseline.repairPlan ?? [],
-      localLightEdit: !!additions,
-      campaignFillEdit: !!fill,
-      localGroups,
-    }),
-    baselineReview: baseline.report,
-    repairs: baseline.repairs,
+    stagedRepair, repair, original, retry, source, localGroups, preparedPlan, replayPaint, frozen,
+    reductions, confirmed, dressing, previousSurfaceDecision, previousDressingDecisions, baseline,
+    additions, fill
   };
 }

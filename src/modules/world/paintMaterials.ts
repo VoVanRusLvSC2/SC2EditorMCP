@@ -30,7 +30,30 @@ import {
 import type { prepareSurface } from "./prepareSurface.js";
 import type { shapeRelief } from "./shapeRelief.js";
 
-export function paintMaterials({
+export function paintMaterials(input: ReturnType<typeof prepareSurface> & ReturnType<typeof shapeRelief>) {
+  const biomesStage = prepareBiomes(input);
+  const terrainBrushStage = prepareTerrainBrush(biomesStage);
+  const {
+    height, width, freightSoil, redstoneLavaArms, painted, jungleWaterworks, jungleStonework,
+    jungleExpedition, ruralWoodland, roadsideYards, redstoneDrainage
+  } = terrainBrushStage;
+  for(let y=0;y<height;y++) for(let x=0;x<width;x++) paintCell(terrainBrushStage,x,y);
+  return {
+    freightSoil,
+    jungleWaterworks,
+    jungleStonework,
+    jungleExpedition,
+    ruralWoodland,
+    roadsideYards,
+    redstoneDrainage,
+    redstoneLavaArms,
+    transitionTexels:painted.transitionTexels,
+    regionalGroundTexels:painted.regionalGroundTexels,
+  };
+}
+
+
+function prepareBiomes({
   regionalHills,
   regionalGround,
   defense,
@@ -176,6 +199,33 @@ export function paintMaterials({
     jungleSites,
     (point) => waterworksClearance(jungleWaterworks, point),
   );
+  return {
+    structures, state, volcanic, sets, ridges, regionalRanges, regionalUplands, regionalOutcrops,
+    escarpments, volcanicRims, valleyWall, massifRows, regionalBaseContours, woodland, regionalHills,
+    regionalGround, width, height, crestTops, region, campaignRoadside, fields, spec, railSegments,
+    weights, masks, zoneAt, plan, paletteRoles, sourceTileSets, naturalBoundary, terraceMaterials,
+    facilityGrounds, facilitySpaces, facilityPassages, shorelines, shoreSlots, rooms,
+    operationalCourtZones, groundFields, distanceToRoutes, terrainLevel, roadSurface, ruralRoads, bends,
+    mixGround, featureDistance, sculpted, sculptedWeight, canyons, hillSamples, paintedRoutes,
+    roadFootprint, railDistrictGround, neighborWeights, dryFloors, dryFloorSlot, lowlands,
+    redstoneLavaArms, weatherMarSara, sync, textureBanks, jungleWaterworks, jungleStonework,
+    jungleExpedition, ruralWoodland, roadsideYards, redstoneDrainage
+  };
+}
+
+function prepareTerrainBrush(stageInput: ReturnType<typeof prepareBiomes>) {
+  const {
+    structures, state, volcanic, sets, ridges, regionalRanges, regionalUplands, regionalOutcrops,
+    escarpments, volcanicRims, valleyWall, massifRows, regionalBaseContours, woodland, regionalHills,
+    regionalGround, width, height, crestTops, region, campaignRoadside, fields, spec, railSegments,
+    weights, masks, zoneAt, plan, paletteRoles, sourceTileSets, naturalBoundary, terraceMaterials,
+    facilityGrounds, facilitySpaces, facilityPassages, shorelines, shoreSlots, rooms,
+    operationalCourtZones, groundFields, distanceToRoutes, terrainLevel, roadSurface, ruralRoads, bends,
+    mixGround, featureDistance, sculpted, sculptedWeight, canyons, hillSamples, paintedRoutes,
+    roadFootprint, railDistrictGround, neighborWeights, dryFloors, dryFloorSlot, lowlands,
+    redstoneLavaArms, weatherMarSara, sync, textureBanks, jungleWaterworks, jungleStonework,
+    jungleExpedition, ruralWoodland, roadsideYards, redstoneDrainage
+  } = stageInput;
   const contourGrades: TerrainOperation[] = structures.contours.flatMap(({ area, grade }) =>
     grade
       ? [
@@ -189,8 +239,8 @@ export function paintMaterials({
       : [],
   );
   if (contourGrades.length) applyOperations(state, contourGrades);
-  let transitionTexels = 0;
-  let regionalGroundTexels = 0;
+  const painted = {transitionTexels:0,regionalGroundTexels:0};
+
   const volcanicStone = volcanic ? sets[0].textures.indexOf("RedstoneRock") : -1;
   const crackSlot = volcanic ? sets[0].textures.indexOf("RedstoneLavaCracks") : -1;
   const ridgeRows = [...ridges, ...regionalRanges, ...regionalUplands, ...regionalOutcrops]
@@ -262,9 +312,9 @@ export function paintMaterials({
     )
   )
     throw Error("WORLD_DISTRICT_GROUND_UNAVAILABLE");
-  let vergeShare = 0;
+  const brush = {vergeShare:0, railCell:[] as typeof railSegments};
   const railBed = new Int16Array(8);
-  let railCell: typeof railSegments = [];
+
   if (railSegments.length) {
     const gravel = sets[0].textures.indexOf("TarsonisRubble"),
       wear = sets[0].textures.indexOf("TarsonisDetail");
@@ -273,7 +323,7 @@ export function paintMaterials({
     railBed[wear] = 6;
   }
   const writeWeights = (x: number, y: number, totals: Uint16Array) => {
-    if (freightSoil && vergeShare > 0) {
+    if (freightSoil && brush.vergeShare > 0) {
       const px = (x + 0.5) / 8,
         py = (y + 0.5) / 8;
       const broad = valueNoise(px / 15, py / 12, freightSoil.seed);
@@ -281,12 +331,12 @@ export function paintMaterials({
       const grass = Math.round(15 * smoothstep(0.6 + 0.99 * broad + 0.39 * broken));
       freightSoil.weights[freightSoil.grass] = grass;
       freightSoil.weights[freightSoil.dirt] = 15 - grass;
-      blendTerrainWeights(weights, freightSoil.weights, vergeShare);
+      blendTerrainWeights(weights, freightSoil.weights, brush.vergeShare);
     }
-    if (railCell.length) {
+    if (brush.railCell.length) {
       const px = (x + 0.5) / 8,
         py = (y + 0.5) / 8;
-      const edge = railDistance({ x: px, y: py }, railCell);
+      const edge = railDistance({ x: px, y: py }, brush.railCell);
       const wear = valueNoise(px / 4, py / 4, spec.seed);
       const share = 0.77 * (1 - smoothstep((edge - 1.25 + 0.35 * wear) / 2.85));
       if (share > 0) blendTerrainWeights(weights, railBed, share);
@@ -301,150 +351,31 @@ export function paintMaterials({
     for (let l = 0; l < 8; l++) totals[l] += weights[l];
     masks.setQuantizedWeights(x, y, weights);
   };
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      const reflect = spec.mode === "ladder" && y >= height / 2;
-      const zone = zoneAt(reflect ? width - 1 - x : x, reflect ? height - 1 - y : y);
-      const zoneIndex = plan.zones.indexOf(zone);
-      const roles = paletteRoles[zoneIndex];
-      const sameSurface = (id: string) => sourceTileSets.get(id) === zone.tileSet;
-      const cell = { x: x + 0.5, y: y + 0.5 };
-      if (railSegments.length) railCell = railSegmentsNear(cell, railSegments, 5);
-      const boundary = naturalBoundary?.(zoneIndex, cell.x, cell.y);
-      const terraceSlot = terraceMaterials.find(
-        (terrace) =>
-          sameSurface(terrace.zone) && areaDistance(terrace.footprint ?? terrace.area, cell) >= 0,
-      )?.slot;
-      let groundDist = -Infinity;
-      const localGround = facilityGrounds.reduce<(typeof facilityGrounds)[number] | undefined>(
-        (closest, g) => {
-          if (!sameSurface(g.zone)) return closest;
-          const d = areaDistance(g.area, cell);
-          if (d <= groundDist || (g.exteriorReach !== undefined && d < -g.exteriorReach - 1))
-            return closest;
-          groundDist = d;
-          return g;
-        },
-        undefined,
-      );
-      const hardGround = localGround?.floorJoints && groundDist >= 0;
-      const localSpaces = facilitySpaces.filter(
-        (f) => sameSurface(f.space.zone) && facilitySpaceDistance(f.space, cell) >= -1,
-      );
-      const localPasses = facilityPassages.filter(
-        (p) => sameSurface(p.pass.zone) && facilityPassageDistance(p.pass, cell) <= 1,
-      );
-      let shoreSlot = -1,
-        shoreBlend = 0;
-      for (const [i, bank] of shorelines.entries()) {
-        const weight = shorelineWeight(bank, x + 0.5, y + 0.5);
-        if (shoreSlots[i][zoneIndex] < 0 || weight <= shoreBlend) continue;
-        shoreSlot = shoreSlots[i][zoneIndex];
-        shoreBlend = weight;
-      }
-      const room = rooms.find((entry) => roomDistance(entry, x + 0.5, y + 0.5) < 0);
-      const constructed = rooms.some((entry) => sameSurface(entry.id));
-      const engineeredComposition = zone.biome === "engineered" ? zone.composition : undefined;
-      const paving = engineeredComposition?.pavingRadius;
-      const onPad =
-        room !== undefined ||
-        (!zone.facility &&
-          (paving !== undefined
-            ? Math.max(Math.abs(x + 0.5 - zone.center.x), Math.abs(y + 0.5 - zone.center.y)) <
-              paving
-            : !(
-                spec.architecture?.referenceMode &&
-                zone.materials?.continuousGround &&
-                operationalCourtZones.has(zone.id) &&
-                groundFields.has(zone.tileSet)
-              ) &&
-              roles.engineering &&
-              (!roles.mixed ||
-                Math.max(Math.abs(x + 0.5 - zone.center.x), Math.abs(y + 0.5 - zone.center.y)) <
-                  12)));
-      const redstoneShoulder =
-        !!plan.defense &&
-        zone.tileSet === "Redstone" &&
-        zone.biome === "natural" &&
-        !onPad &&
-        sets[zone.bank].textures[roles.road] !== "RedstonePanels";
-      const cellRoadEdge = distanceToRoutes(x + 0.5, y + 0.5);
-      if (freightSoil) {
-        const baseMargin = Math.min(
-          ...(plan.defense?.bases ?? []).map((b) => -areaDistance(b.bounds, cell)),
-        );
-        const shoulder = smoothstep((cellRoadEdge + 1.1) / 4.6);
-        vergeShare = 0.82 * shoulder * smoothstep((baseMargin + 1) / 4);
-      }
-      const fieldVerge =
-        cellRoadEdge > 0.35 && !((state.visibility?.raw(x, y) ?? 0) & 5)
-          ? fieldBeds.filter(({ area }) => {
-              const distance = areaDistance(area, { x: x + 0.5, y: y + 0.5 });
-              return distance < 0.25 && distance > -4.3;
-            })
-          : [];
+  return {
+    height, width, spec, zoneAt, plan, paletteRoles, sourceTileSets, railSegments, brush,
+    naturalBoundary, terraceMaterials, facilityGrounds, facilitySpaces, facilityPassages, shorelines,
+    shoreSlots, rooms, operationalCourtZones, groundFields, sets, distanceToRoutes, freightSoil, state,
+    fieldBeds, landformMarginSlot, terrainLevel, roadSurface, ruralRoads, bends, mixGround,
+    featureDistance, sculpted, sculptedWeight, regionalGround, crackSlot, ridgeShoulders, canyons,
+    hillSamples, hillSlot, paintedRoutes, roadFootprint, weights, masks, railDistrictGround,
+    writeWeights, volcanic, crackSeed, neighborWeights, ridgeSlot, dryFloors, dryFloorSlot, lowlands,
+    redstoneLavaArms, volcanicStone, crestCover, foliageSlot, crestSeed, landformMarginSeed,
+    fieldVergeSeed, fieldVergeSlot, painted, weatherMarSara, sync, textureBanks, jungleWaterworks,
+    jungleStonework, jungleExpedition, ruralWoodland, roadsideYards, redstoneDrainage
+  };
+}
 
-      const rimAtRoute =
-        landformMarginSlot >= 0 &&
-        x > 3 &&
-        y > 3 &&
-        x < width - 4 &&
-        y < height - 4 &&
-        cellRoadEdge > 0.5 &&
-        cellRoadEdge < 8.25 &&
-        !((state.visibility?.raw(x, y) ?? 0) & 5) &&
-        [
-          terrainLevel(x - 3, y),
-          terrainLevel(x + 3, y),
-          terrainLevel(x, y - 3),
-          terrainLevel(x, y + 3),
-        ].some((level) => level !== terrainLevel(x, y));
-      const roadDetail =
-        roadSurface &&
-        !onPad &&
-        terraceSlot === undefined &&
-        !localGround &&
-        shoreSlot < 0 &&
-        cellRoadEdge < (ruralRoads ? 4.62 : 3.05) &&
-        !((state.visibility?.raw(x, y) ?? 0) & 5);
-      const groundField = zone.materials?.continuousGround
-        ? groundFields.get(zone.tileSet)
-        : undefined;
-      const bend = groundField && !onPad && bends[zoneIndex];
-      const mixContinuous = groundField && !onPad ? mixGround?.(zoneIndex, x, y) : undefined;
-      const refineEdge =
-        roles.base !== undefined &&
-        (roles.featheredForest || (groundField && spec.architecture?.referenceMode)
-          ? Math.abs(cellRoadEdge) < 6
-          : cellRoadEdge > (redstoneShoulder ? -1.5 : -0.75) && cellRoadEdge < 3);
-      const totals = new Uint16Array(8);
-      const ridgeEdge = roles.accents.length
-        ? featureDistance(x + 0.5, y + 0.5, zone.id)
-        : Infinity;
-      const basin = sculpted.find((f) => f.form === "basin" && f.zone === zone.id);
-      const basinWeight =
-        basin && cellRoadEdge > 2.25 && !onPad
-          ? Math.round(11 * sculptedWeight(basin, cell.x, cell.y))
-          : 0;
-      const basinSlot =
-        roles.accents[0] ?? roles.slots.find((slot) => slot !== roles.base) ?? roles.road;
-      const volcanicRim =
-        regionalGround && crackSlot >= 0 && cellRoadEdge > 2
-          ? featureDistance(cell.x, cell.y)
-          : Infinity;
-      // Treat the cliff rows as one footprint so material never fades along an internal row edge.
-      const ridgeGround = cellRoadEdge > 1 ? (ridgeShoulders?.[y * width + x] ?? 0) : 0;
-      const canyonFloor =
-        canyons &&
-        !((state.visibility?.raw(x, y) ?? 0) & 5) &&
-        [
-          terrainLevel(x, y),
-          terrainLevel(x + 1, y),
-          terrainLevel(x, y + 1),
-          terrainLevel(x + 1, y + 1),
-        ].every((level) => level === 0);
-      const lift =
-        hillSamples && hillSlot >= 0 && cellRoadEdge > 1.1 ? hillSamples[y * (width + 1) + x] : 0;
+
+function paintCell(context:ReturnType<typeof prepareTerrainBrush>, x:number, y:number) {
+  const materialCellStage = sampleMaterialCell(context, x, y);
+  const {
+    reflect, width, height, roadDetail, distanceToRoutes, paintedRoutes, roadFootprint, refineEdge,
+    boundary, cellRoadEdge, regionalGround, localSpaces, localPasses, terraceSlot, weights, masks,
+    totals, railDistrictGround, room, localGround, shoreSlot, writeWeights, neighborWeights, painted,
+    roles, zone, paletteRoles, plan, sync, textureBanks
+  } = materialCellStage;
+  const applyGround=createGroundPainter(materialCellStage);
+  const applyRegion=createRegionPainter(materialCellStage);
       for (let dy = 0; dy < 8; dy++)
         for (let dx = 0; dx < 8; dx++) {
           const rawX = x + (dx + 0.5) / 8,
@@ -517,6 +448,217 @@ export function paintMaterials({
             writeWeights(x * 8 + dx, y * 8 + dy, totals);
             continue;
           }
+          if(applyRegion(dx,dy,rawX,rawY,px,py,point,roadEdge,facilitySpace)) continue;
+          const crossWeight =
+            boundary &&
+            !room &&
+            terraceSlot === undefined &&
+            !localGround &&
+            !facilitySpace &&
+            shoreSlot < 0
+              ? boundary.weight(px, py)
+              : 0;
+          if (crossWeight > 0 && boundary) {
+            fillNaturalWeights(weights, roles, px, py, roadEdge, zone.terrainSeed);
+            fillNaturalWeights(
+              neighborWeights,
+              paletteRoles[boundary.neighbor],
+              px,
+              py,
+              roadEdge,
+              plan.zones[boundary.neighbor].terrainSeed,
+            );
+            blendTerrainWeights(weights, neighborWeights, crossWeight);
+            writeWeights(x * 8 + dx, y * 8 + dy, totals);
+            if (crossWeight < 1) painted.transitionTexels++;
+            continue;
+          }
+          applyGround(dx,dy,rawX,rawY,px,py,point,roadEdge,facilitySpace,facilitySlot,padEdge);
+        }
+      const dominant = totals.indexOf(Math.max(...totals));
+      sync.set(x, y, zone.bank * 8 + dominant);
+      for (const layer of textureBanks[zone.bank].layers) layer.maskWeight += totals[layer.slot];
+}
+
+
+function sampleMaterialCell(context:ReturnType<typeof prepareTerrainBrush>, x:number, y:number) {
+  const {
+    height, width, spec, zoneAt, plan, paletteRoles, sourceTileSets, railSegments, brush,
+    naturalBoundary, terraceMaterials, facilityGrounds, facilitySpaces, facilityPassages, shorelines,
+    shoreSlots, rooms, operationalCourtZones, groundFields, sets, distanceToRoutes, freightSoil, state,
+    fieldBeds, landformMarginSlot, terrainLevel, roadSurface, ruralRoads, bends, mixGround,
+    featureDistance, sculpted, sculptedWeight, regionalGround, crackSlot, ridgeShoulders, canyons,
+    hillSamples, hillSlot, paintedRoutes, roadFootprint, weights, masks, railDistrictGround,
+    writeWeights, volcanic, crackSeed, neighborWeights, ridgeSlot, dryFloors, dryFloorSlot, lowlands,
+    redstoneLavaArms, volcanicStone, crestCover, foliageSlot, crestSeed, landformMarginSeed,
+    fieldVergeSeed, fieldVergeSlot, painted, weatherMarSara, sync, textureBanks
+  } = context;
+      const reflect = spec.mode === "ladder" && y >= height / 2;
+      const zone = zoneAt(reflect ? width - 1 - x : x, reflect ? height - 1 - y : y);
+      const zoneIndex = plan.zones.indexOf(zone);
+      const roles = paletteRoles[zoneIndex];
+      const sameSurface = (id: string) => sourceTileSets.get(id) === zone.tileSet;
+      const cell = { x: x + 0.5, y: y + 0.5 };
+      if (railSegments.length) brush.railCell = railSegmentsNear(cell, railSegments, 5);
+      const boundary = naturalBoundary?.(zoneIndex, cell.x, cell.y);
+      const terraceSlot = terraceMaterials.find(
+        (terrace) =>
+          sameSurface(terrace.zone) && areaDistance(terrace.footprint ?? terrace.area, cell) >= 0,
+      )?.slot;
+      let groundDist = -Infinity;
+      const localGround = facilityGrounds.reduce<(typeof facilityGrounds)[number] | undefined>(
+        (closest, g) => {
+          if (!sameSurface(g.zone)) return closest;
+          const d = areaDistance(g.area, cell);
+          if (d <= groundDist || (g.exteriorReach !== undefined && d < -g.exteriorReach - 1))
+            return closest;
+          groundDist = d;
+          return g;
+        },
+        undefined,
+      );
+      const hardGround = localGround?.floorJoints && groundDist >= 0;
+      const localSpaces = facilitySpaces.filter(
+        (f) => sameSurface(f.space.zone) && facilitySpaceDistance(f.space, cell) >= -1,
+      );
+      const localPasses = facilityPassages.filter(
+        (p) => sameSurface(p.pass.zone) && facilityPassageDistance(p.pass, cell) <= 1,
+      );
+      let shoreSlot = -1,
+        shoreBlend = 0;
+      for (const [i, bank] of shorelines.entries()) {
+        const weight = shorelineWeight(bank, x + 0.5, y + 0.5);
+        if (shoreSlots[i][zoneIndex] < 0 || weight <= shoreBlend) continue;
+        shoreSlot = shoreSlots[i][zoneIndex];
+        shoreBlend = weight;
+      }
+      const room = rooms.find((entry) => roomDistance(entry, x + 0.5, y + 0.5) < 0);
+      const constructed = rooms.some((entry) => sameSurface(entry.id));
+      const engineeredComposition = zone.biome === "engineered" ? zone.composition : undefined;
+      const paving = engineeredComposition?.pavingRadius;
+      const onPad =
+        room !== undefined ||
+        (!zone.facility &&
+          (paving !== undefined
+            ? Math.max(Math.abs(x + 0.5 - zone.center.x), Math.abs(y + 0.5 - zone.center.y)) <
+              paving
+            : !(
+                spec.architecture?.referenceMode &&
+                zone.materials?.continuousGround &&
+                operationalCourtZones.has(zone.id) &&
+                groundFields.has(zone.tileSet)
+              ) &&
+              roles.engineering &&
+              (!roles.mixed ||
+                Math.max(Math.abs(x + 0.5 - zone.center.x), Math.abs(y + 0.5 - zone.center.y)) <
+                  12)));
+      const redstoneShoulder =
+        !!plan.defense &&
+        zone.tileSet === "Redstone" &&
+        zone.biome === "natural" &&
+        !onPad &&
+        sets[zone.bank].textures[roles.road] !== "RedstonePanels";
+      const cellRoadEdge = distanceToRoutes(x + 0.5, y + 0.5);
+      if (freightSoil) {
+        const baseMargin = Math.min(
+          ...(plan.defense?.bases ?? []).map((b) => -areaDistance(b.bounds, cell)),
+        );
+        const shoulder = smoothstep((cellRoadEdge + 1.1) / 4.6);
+        brush.vergeShare = 0.82 * shoulder * smoothstep((baseMargin + 1) / 4);
+      }
+      const fieldVerge =
+        cellRoadEdge > 0.35 && !((state.visibility?.raw(x, y) ?? 0) & 5)
+          ? fieldBeds.filter(({ area }) => {
+              const distance = areaDistance(area, { x: x + 0.5, y: y + 0.5 });
+              return distance < 0.25 && distance > -4.3;
+            })
+          : [];
+
+      const rimAtRoute =
+        landformMarginSlot >= 0 &&
+        x > 3 &&
+        y > 3 &&
+        x < width - 4 &&
+        y < height - 4 &&
+        cellRoadEdge > 0.5 &&
+        cellRoadEdge < 8.25 &&
+        !((state.visibility?.raw(x, y) ?? 0) & 5) &&
+        [
+          terrainLevel(x - 3, y),
+          terrainLevel(x + 3, y),
+          terrainLevel(x, y - 3),
+          terrainLevel(x, y + 3),
+        ].some((level) => level !== terrainLevel(x, y));
+      const roadDetail =
+        roadSurface &&
+        !onPad &&
+        terraceSlot === undefined &&
+        !localGround &&
+        shoreSlot < 0 &&
+        cellRoadEdge < (ruralRoads ? 4.62 : 3.05) &&
+        !((state.visibility?.raw(x, y) ?? 0) & 5);
+      const groundField = zone.materials?.continuousGround
+        ? groundFields.get(zone.tileSet)
+        : undefined;
+      const bend = groundField && !onPad && bends[zoneIndex];
+      const mixContinuous = groundField && !onPad ? mixGround?.(zoneIndex, x, y) : undefined;
+      const refineEdge =
+        roles.base !== undefined &&
+        (roles.featheredForest || (groundField && spec.architecture?.referenceMode)
+          ? Math.abs(cellRoadEdge) < 6
+          : cellRoadEdge > (redstoneShoulder ? -1.5 : -0.75) && cellRoadEdge < 3);
+      const totals = new Uint16Array(8);
+      const ridgeEdge = roles.accents.length
+        ? featureDistance(x + 0.5, y + 0.5, zone.id)
+        : Infinity;
+      const basin = sculpted.find((f) => f.form === "basin" && f.zone === zone.id);
+      const basinWeight =
+        basin && cellRoadEdge > 2.25 && !onPad
+          ? Math.round(11 * sculptedWeight(basin, cell.x, cell.y))
+          : 0;
+      const basinSlot =
+        roles.accents[0] ?? roles.slots.find((slot) => slot !== roles.base) ?? roles.road;
+      const volcanicRim =
+        regionalGround && crackSlot >= 0 && cellRoadEdge > 2
+          ? featureDistance(cell.x, cell.y)
+          : Infinity;
+      // Treat the cliff rows as one footprint so material never fades along an internal row edge.
+      const ridgeGround = cellRoadEdge > 1 ? (ridgeShoulders?.[y * width + x] ?? 0) : 0;
+      const canyonFloor =
+        canyons &&
+        !((state.visibility?.raw(x, y) ?? 0) & 5) &&
+        [
+          terrainLevel(x, y),
+          terrainLevel(x + 1, y),
+          terrainLevel(x, y + 1),
+          terrainLevel(x + 1, y + 1),
+        ].every((level) => level === 0);
+      const lift =
+        hillSamples && hillSlot >= 0 && cellRoadEdge > 1.1 ? hillSamples[y * (width + 1) + x] : 0;
+  return {
+    x, y, reflect, width, height, roadDetail, distanceToRoutes, paintedRoutes, roadFootprint, refineEdge,
+    boundary, cellRoadEdge, regionalGround, localSpaces, localPasses, terraceSlot, weights, masks,
+    totals, railDistrictGround, room, localGround, shoreSlot, writeWeights, onPad, volcanic, basinWeight,
+    ridgeEdge, volcanicRim, crackSeed, neighborWeights, basinSlot, crackSlot, ridgeGround, ridgeSlot,
+    lift, hillSlot, dryFloors, dryFloorSlot, lowlands, redstoneLavaArms, volcanicStone, canyonFloor,
+    crestCover, foliageSlot, crestSeed, rimAtRoute, landformMarginSeed, landformMarginSlot, fieldVerge,
+    fieldVergeSeed, fieldVergeSlot, roadSurface, painted, roles, zone, paletteRoles, plan, groundField,
+    shoreBlend, spec, mixContinuous, bend, redstoneShoulder, engineeredComposition, weatherMarSara, sets,
+    constructed, paving, operationalCourtZones, hardGround, sync, textureBanks
+  };
+}
+
+
+function createRegionPainter(context:ReturnType<typeof sampleMaterialCell>) {
+  const {
+    x, y, width, roadDetail, roadFootprint, regionalGround, terraceSlot, weights, totals, localGround,
+    shoreSlot, writeWeights, onPad, volcanic, basinWeight, ridgeEdge, volcanicRim, crackSeed,
+    neighborWeights, basinSlot, crackSlot, ridgeGround, ridgeSlot, lift, hillSlot, dryFloors,
+    dryFloorSlot, lowlands, redstoneLavaArms, volcanicStone, canyonFloor, crestCover, foliageSlot,
+    crestSeed, rimAtRoute, landformMarginSeed, landformMarginSlot, fieldVerge, fieldVergeSeed,
+    fieldVergeSlot, roadSurface, painted
+  } = context;
+return (dx:number, dy:number, rawX:number, rawY:number, px:number, py:number, point:{x:number;y:number}, roadEdge:number, facilitySpace:ReturnType<typeof sampleMaterialCell>["localSpaces"][number]|undefined)=> {
           if (
             regionalGround &&
             !onPad &&
@@ -663,7 +805,7 @@ export function paintMaterials({
                 cover * (0.49 + 0.2 * grain) * smoothstep(roadEdge),
               );
             }
-            if (roadDetail && roadEdge < (roadFootprint.rural ? 4.45 : 2.95)) {
+            if (roadSurface && roadDetail && roadEdge < (roadFootprint.rural ? 4.45 : 2.95)) {
               const { worn, body, shoulder, vegetation } = roadSurface.sample(
                 px,
                 py,
@@ -688,169 +830,23 @@ export function paintMaterials({
               }
             }
             writeWeights(x * 8 + dx, y * 8 + dy, totals);
-            regionalGroundTexels++;
-            continue;
+            painted.regionalGroundTexels++;
+            return true;
           }
-          const crossWeight =
-            boundary &&
-            !room &&
-            terraceSlot === undefined &&
-            !localGround &&
-            !facilitySpace &&
-            shoreSlot < 0
-              ? boundary.weight(px, py)
-              : 0;
-          if (crossWeight > 0 && boundary) {
-            fillNaturalWeights(weights, roles, px, py, roadEdge, zone.terrainSeed);
-            fillNaturalWeights(
-              neighborWeights,
-              paletteRoles[boundary.neighbor],
-              px,
-              py,
-              roadEdge,
-              plan.zones[boundary.neighbor].terrainSeed,
-            );
-            blendTerrainWeights(weights, neighborWeights, crossWeight);
-            writeWeights(x * 8 + dx, y * 8 + dy, totals);
-            if (crossWeight < 1) transitionTexels++;
-            continue;
-          }
-          let index: number,
-            mix = 0,
-            next: number | undefined;
-          if (room) {
-            index = roomDistance(room, rawX, rawY) >= -1 ? room.trim : room.floor;
-          } else if (terraceSlot !== undefined) {
-            index = terraceSlot;
-          } else if (localGround) {
-            if (localGround.surfaceOutline && roadEdge > 0) {
-              const weathering = valueNoise(px / 3.2, py / 3.2, zone.terrainSeed) - 0.5;
-              const edge = areaDistance(localGround.surfaceOutline, point) + 1.8 * weathering;
-              fillNaturalWeights(weights, roles, px, py, roadEdge, zone.terrainSeed);
-              neighborWeights.fill(0);
-              neighborWeights[localGround.floorSlot] = Math.round(
-                15 * smoothstep((edge + 0.3) / 2.8),
-              );
-              neighborWeights[localGround.trimSlot] += 15 - neighborWeights[localGround.floorSlot];
-              blendTerrainWeights(weights, neighborWeights, smoothstep((edge + 1.7) / 2.35));
-              writeWeights(x * 8 + dx, y * 8 + dy, totals);
-              continue;
-            }
-            const yardEdge = areaDistance(localGround.area, point);
-            if (roadEdge <= 0) index = roles.road;
-            else if (yardEdge >= 0)
-              index = yardEdge < 0.95 ? localGround.trimSlot : localGround.floorSlot;
-            else if (localGround.exteriorReach === undefined) index = localGround.exteriorSlot;
-            else {
-              [index, next, mix] = groundScatter(roles, px, py, zone.terrainSeed);
-              const edge = smoothstep((yardEdge + localGround.exteriorReach) / 1.5);
-              const baseWeight = Math.round((15 - mix) * (1 - edge));
-              const scatterWeight = Math.round(mix * (1 - edge));
-              weights.fill(0);
-              weights[index] = baseWeight;
-              weights[next] += scatterWeight;
-              weights[localGround.exteriorSlot] += 15 - baseWeight - scatterWeight;
-              writeWeights(x * 8 + dx, y * 8 + dy, totals);
-              continue;
-            }
-          } else if (
-            (roles.featheredForest || (groundField && !onPad)) &&
-            roles.base !== undefined &&
-            !facilitySpace
-          ) {
-            const soilSeed = groundField?.seed ?? zone.terrainSeed;
-            const rock =
-              shoreBlend *
-              (0.78 +
-                0.18 *
-                  valueNoise(
-                    px / 4,
-                    py / 4,
-                    (spec.architecture?.referenceMode && groundField
-                      ? groundField.seed
-                      : zone.terrainSeed) + 4,
-                  ));
-            fillForestWeights(
-              weights,
-              px,
-              py,
-              roadEdge,
-              roles.base,
-              roles.slots,
-              roles.road,
-              soilSeed,
-              shoreSlot,
-              rock,
-            );
-            mixContinuous?.(weights, px, py, roadEdge, soilSeed, shoreSlot, rock);
-            if (bend && !basinWeight && roadEdge > bend.shoulder && roadEdge < 7 && !shoreBlend) {
-              const reach = smoothstep(
-                (bend.radius - Math.hypot(px - bend.center.x, py - bend.center.y)) / 5,
-              );
-              const fade = bend.span + 0.8 * valueNoise(px / 3, py / 3, soilSeed);
-              const inset = roadEdge - bend.shoulder;
-              const amount = reach * smoothstep(inset / 0.8) * smoothstep((fade + 1 - inset) / 1.4);
-              if (amount > 0) {
-                neighborWeights.fill(0);
-                neighborWeights[bend.slot] = 15;
-                blendTerrainWeights(weights, neighborWeights, 0.86 * amount);
-              }
-            }
-            if (basinWeight) {
-              neighborWeights.fill(0);
-              neighborWeights[basinSlot] = 15;
-              blendTerrainWeights(weights, neighborWeights, basinWeight / 15);
-            }
-            writeWeights(x * 8 + dx, y * 8 + dy, totals);
-            continue;
-          } else if (redstoneShoulder && roadEdge > -1 && roadEdge < 2.6) {
-            [index] = groundScatter(roles, px, py, zone.terrainSeed);
-            next = roles.road;
-            const edgeNoise = 0.22 * valueNoise(px / 4, py / 4, zone.terrainSeed);
-            mix = Math.round(15 * (1 - smoothstep((roadEdge + 0.78 + edgeNoise) / 3.15)));
-          } else if (roadEdge <= 0 && (!engineeredComposition || onPad)) {
-            index = onPad && roadEdge >= -0.56 ? (roles.roadEdge ?? roles.road) : roles.road;
-            if (weatherMarSara && !onPad && !zone.materials?.road && shoreSlot < 0) {
-              const sand = sets[zone.bank].textures.indexOf("MarSaraDarkSand");
-              if (sand !== -1) {
-                next = sand;
-                mix = marsaraRoadPatina(px, py, roadEdge, zone.terrainSeed);
-              }
-            }
-          } else if (constructed && onPad) index = roles.base ?? roles.slots[0];
-          else if (onPad && paving !== undefined && engineeredComposition?.pavingTexture) {
-            const inset =
-              paving - Math.max(Math.abs(px - zone.center.x), Math.abs(py - zone.center.y));
-            index =
-              inset < 0.7
-                ? roles.trim
-                : sets[zone.bank].textures.indexOf(engineeredComposition.pavingTexture);
-          } else if (onPad && operationalCourtZones.has(zone.id) && roles.base !== undefined) {
-            // Authored court masks add their own finishes over a continuous
-            // ground layer. Generic panel rectangles would show through them.
-            index = roles.base;
-          } else if (onPad) {
-            const panelWidth = 5 + ((zone.terrainSeed >>> 0) % 4);
-            const panelHeight = 6 + ((zone.terrainSeed >>> 4) % 4);
-            const u = px - zone.center.x + width,
-              v = py - zone.center.y + height;
-            const seam = u % panelWidth < 0.25 || v % panelHeight < 0.25;
-            const panelX = Math.floor(u / panelWidth),
-              panelY = Math.floor(v / panelHeight);
-            const accent = roles.slots[(panelX + 3 * panelY) % roles.slots.length];
-            index =
-              roles.base !== undefined
-                ? seam
-                  ? roles.trim
-                  : valueNoise(panelX / 2, panelY / 2, zone.terrainSeed) > 0.3
-                    ? accent
-                    : roles.base
-                : seam
-                  ? roles.trim
-                  : accent;
-          } else {
-            [index, next, mix] = groundScatter(roles, px, py, zone.terrainSeed);
-          }
+  return false;
+};
+}
+
+
+function createGroundPainter(context:ReturnType<typeof sampleMaterialCell>) {
+  const {x,y}=context;
+  const {
+    width, height, terraceSlot, weights, totals, room, localGround, shoreSlot, writeWeights, onPad,
+    basinWeight, ridgeEdge, neighborWeights, basinSlot, roles, zone, groundField, shoreBlend, spec,
+    mixContinuous, bend, redstoneShoulder, engineeredComposition, weatherMarSara, sets, constructed,
+    paving, operationalCourtZones, hardGround
+  } = context;
+function finishGroundWeights(index:number,next:number|undefined,mix:number,px:number,py:number,roadEdge:number,facilitySpace:ReturnType<typeof sampleMaterialCell>["localSpaces"][number]|undefined,padEdge:number,facilitySlot:number|undefined,dx:number,dy:number){
           if (
             !onPad &&
             roles.accents.length &&
@@ -919,21 +915,145 @@ export function paintMaterials({
             weights[l] = weight;
           }
           writeWeights(x * 8 + dx, y * 8 + dy, totals);
-        }
-      const dominant = totals.indexOf(Math.max(...totals));
-      sync.set(x, y, zone.bank * 8 + dominant);
-      for (const layer of textureBanks[zone.bank].layers) layer.maskWeight += totals[layer.slot];
-    }
-  return {
-    freightSoil,
-    jungleWaterworks,
-    jungleStonework,
-    jungleExpedition,
-    ruralWoodland,
-    roadsideYards,
-    redstoneDrainage,
-    redstoneLavaArms,
-    transitionTexels,
-    regionalGroundTexels,
-  };
+}
+return (dx:number, dy:number, rawX:number, rawY:number, px:number, py:number, point:{x:number;y:number}, roadEdge:number, facilitySpace:ReturnType<typeof sampleMaterialCell>["localSpaces"][number]|undefined,facilitySlot:number|undefined,padEdge:number)=> {
+          let index: number,
+            mix = 0,
+            next: number | undefined;
+          if (room) {
+            index = roomDistance(room, rawX, rawY) >= -1 ? room.trim : room.floor;
+          } else if (terraceSlot !== undefined) {
+            index = terraceSlot;
+          } else if (localGround) {
+            if (localGround.surfaceOutline && roadEdge > 0) {
+              const weathering = valueNoise(px / 3.2, py / 3.2, zone.terrainSeed) - 0.5;
+              const edge = areaDistance(localGround.surfaceOutline, point) + 1.8 * weathering;
+              fillNaturalWeights(weights, roles, px, py, roadEdge, zone.terrainSeed);
+              neighborWeights.fill(0);
+              neighborWeights[localGround.floorSlot] = Math.round(
+                15 * smoothstep((edge + 0.3) / 2.8),
+              );
+              neighborWeights[localGround.trimSlot] += 15 - neighborWeights[localGround.floorSlot];
+              blendTerrainWeights(weights, neighborWeights, smoothstep((edge + 1.7) / 2.35));
+              writeWeights(x * 8 + dx, y * 8 + dy, totals);
+              return;
+            }
+            const yardEdge = areaDistance(localGround.area, point);
+            if (roadEdge <= 0) index = roles.road;
+            else if (yardEdge >= 0)
+              index = yardEdge < 0.95 ? localGround.trimSlot : localGround.floorSlot;
+            else if (localGround.exteriorReach === undefined) index = localGround.exteriorSlot;
+            else {
+              [index, next, mix] = groundScatter(roles, px, py, zone.terrainSeed);
+              const edge = smoothstep((yardEdge + localGround.exteriorReach) / 1.5);
+              const baseWeight = Math.round((15 - mix) * (1 - edge));
+              const scatterWeight = Math.round(mix * (1 - edge));
+              weights.fill(0);
+              weights[index] = baseWeight;
+              weights[next] += scatterWeight;
+              weights[localGround.exteriorSlot] += 15 - baseWeight - scatterWeight;
+              writeWeights(x * 8 + dx, y * 8 + dy, totals);
+              return;
+            }
+          } else if (
+            (roles.featheredForest || (groundField && !onPad)) &&
+            roles.base !== undefined &&
+            !facilitySpace
+          ) {
+            const soilSeed = groundField?.seed ?? zone.terrainSeed;
+            const rock =
+              shoreBlend *
+              (0.78 +
+                0.18 *
+                  valueNoise(
+                    px / 4,
+                    py / 4,
+                    (spec.architecture?.referenceMode && groundField
+                      ? groundField.seed
+                      : zone.terrainSeed) + 4,
+                  ));
+            fillForestWeights(
+              weights,
+              px,
+              py,
+              roadEdge,
+              roles.base,
+              roles.slots,
+              roles.road,
+              soilSeed,
+              shoreSlot,
+              rock,
+            );
+            mixContinuous?.(weights, px, py, roadEdge, soilSeed, shoreSlot, rock);
+            if (bend && !basinWeight && roadEdge > bend.shoulder && roadEdge < 7 && !shoreBlend) {
+              const reach = smoothstep(
+                (bend.radius - Math.hypot(px - bend.center.x, py - bend.center.y)) / 5,
+              );
+              const fade = bend.span + 0.8 * valueNoise(px / 3, py / 3, soilSeed);
+              const inset = roadEdge - bend.shoulder;
+              const amount = reach * smoothstep(inset / 0.8) * smoothstep((fade + 1 - inset) / 1.4);
+              if (amount > 0) {
+                neighborWeights.fill(0);
+                neighborWeights[bend.slot] = 15;
+                blendTerrainWeights(weights, neighborWeights, 0.86 * amount);
+              }
+            }
+            if (basinWeight) {
+              neighborWeights.fill(0);
+              neighborWeights[basinSlot] = 15;
+              blendTerrainWeights(weights, neighborWeights, basinWeight / 15);
+            }
+            writeWeights(x * 8 + dx, y * 8 + dy, totals);
+            return;
+          } else if (redstoneShoulder && roadEdge > -1 && roadEdge < 2.6) {
+            [index] = groundScatter(roles, px, py, zone.terrainSeed);
+            next = roles.road;
+            const edgeNoise = 0.22 * valueNoise(px / 4, py / 4, zone.terrainSeed);
+            mix = Math.round(15 * (1 - smoothstep((roadEdge + 0.78 + edgeNoise) / 3.15)));
+          } else if (roadEdge <= 0 && (!engineeredComposition || onPad)) {
+            index = onPad && roadEdge >= -0.56 ? (roles.roadEdge ?? roles.road) : roles.road;
+            if (weatherMarSara && !onPad && !zone.materials?.road && shoreSlot < 0) {
+              const sand = sets[zone.bank].textures.indexOf("MarSaraDarkSand");
+              if (sand !== -1) {
+                next = sand;
+                mix = marsaraRoadPatina(px, py, roadEdge, zone.terrainSeed);
+              }
+            }
+          } else if (constructed && onPad) index = roles.base ?? roles.slots[0];
+          else if (onPad && paving !== undefined && engineeredComposition?.pavingTexture) {
+            const inset =
+              paving - Math.max(Math.abs(px - zone.center.x), Math.abs(py - zone.center.y));
+            index =
+              inset < 0.7
+                ? roles.trim
+                : sets[zone.bank].textures.indexOf(engineeredComposition.pavingTexture);
+          } else if (onPad && operationalCourtZones.has(zone.id) && roles.base !== undefined) {
+            // Authored court masks add their own finishes over a continuous
+            // ground layer. Generic panel rectangles would show through them.
+            index = roles.base;
+          } else if (onPad) {
+            const panelWidth = 5 + ((zone.terrainSeed >>> 0) % 4);
+            const panelHeight = 6 + ((zone.terrainSeed >>> 4) % 4);
+            const u = px - zone.center.x + width,
+              v = py - zone.center.y + height;
+            const seam = u % panelWidth < 0.25 || v % panelHeight < 0.25;
+            const panelX = Math.floor(u / panelWidth),
+              panelY = Math.floor(v / panelHeight);
+            const accent = roles.slots[(panelX + 3 * panelY) % roles.slots.length];
+            index =
+              roles.base !== undefined
+                ? seam
+                  ? roles.trim
+                  : valueNoise(panelX / 2, panelY / 2, zone.terrainSeed) > 0.3
+                    ? accent
+                    : roles.base
+                : seam
+                  ? roles.trim
+                  : accent;
+          } else {
+            [index, next, mix] = groundScatter(roles, px, py, zone.terrainSeed);
+          }
+          finishGroundWeights(index,next,mix,px,py,roadEdge,facilitySpace,padEdge,facilitySlot,dx,dy);
+
+};
 }

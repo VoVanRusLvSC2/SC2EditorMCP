@@ -52,7 +52,178 @@ import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/t
 import { edgeStations } from "./edgeDressing.js";
 import type { prepareDecor } from "./prepareDecor.js";
 
-export async function placeDistricts({
+export async function placeDistricts(input: Awaited<ReturnType<typeof prepareDecor>>) {
+  const portAndShoreStage = await placePortAndShore(input);
+  const workYardDistrictsStage = await placeWorkYardDistricts(portAndShoreStage);
+  const freightAndExpeditionStage = await placeFreightAndExpedition(workYardDistrictsStage);
+  const regionalSceneryStage = await placeRegionalScenery(freightAndExpeditionStage);
+  const {
+    campaign, plan, spec, sites, routes, appendLandscape, marsaraInput, structures, placements,
+    roadsideBudget, addedActors, used, railSegments, jungleLayer, redstoneWaysideDecor, roadsideDecor,
+    woodlandDecor, builtPortFloors, builtPortApproaches, builtPortFrontages, builtPortDistricts,
+    builtPortFinishing, cliffDressing, shoreDressing, builtWorkYards, builtFreightBlocks
+  } = regionalSceneryStage;
+  if (campaign && plan.zones.every((zone) => zone.tileSet === "MarSara")) {
+    for (const [index, zone] of plan.zones.entries()) {
+      if (zone.density <= 0) continue;
+      const role = zone.artRole ?? (spec.starts.includes(zone.id) ? "terran" : undefined);
+      if (role && !plan.workYards?.some((yard) => yard.zone === zone.id))
+        sites.push({ role, center: zone.center, radius: role === "terran" ? 12 : 9 });
+      if (zone.biome !== "natural" || role === "zerg") continue;
+      const candidates = plan.blocks
+        .flatMap((owner, i) => {
+          if (owner !== index) return [];
+          const columns = spec.width / 8;
+          const center = { x: (i % columns) * 8 + 4, y: Math.floor(i / columns) * 8 + 4 };
+          return marsaraRouteClearance(center, routes) > 4 &&
+            Math.hypot(center.x - zone.center.x, center.y - zone.center.y) > 10
+            ? [{ center, rank: seedFor(zone.decorSeed, String(i)) }]
+            : [];
+        })
+        .sort((a, b) => a.rank - b.rank);
+      for (const { center } of candidates.slice(0, role === "grove" ? 3 : 2))
+        sites.push({ role: "grove", center, radius: 8 });
+    }
+    await appendLandscape(marsaraDressing(marsaraInput), Infinity);
+  }
+  const railScenes = [];
+  for (const scene of structures.railScenes) {
+    if (scene.architecture) continue;
+    const first = placements.length;
+    for (const options of railDistrictEnsemble(scene))
+      await appendLandscape(options, Math.min(1, roadsideBudget()));
+    railScenes.push({
+      route: scene.route,
+      kind: scene.kind,
+      center: scene.center,
+      atCrossing: scene.atCrossing,
+      ...(scene.street ? { street: scene.street } : {}),
+      ...(scene.neutralStation ? { neutralStation: true } : {}),
+      members: addedActors(first),
+    });
+  }
+  const tarsonisQuarters = [];
+  for (const lot of structures.tarsonisQuarters) {
+    const [main, ...details] = tarsonisQuarterProps(lot);
+    const first = placements.length;
+    await appendLandscape(main, Math.min(1, roadsideBudget()));
+    if (placements.length === first) continue;
+    for (const options of details) await appendLandscape(options, Math.min(1, roadsideBudget()));
+    const objects = placements.slice(first);
+    tarsonisQuarters.push({
+      ...lot,
+      anchor: objects[0].catalogId,
+      members: objects.map((o) => o.catalogId),
+    });
+  }
+  const tarsonisBanks = [];
+  for (const bank of structures.tarsonisBanks) {
+    const first = placements.length;
+    for (const props of tarsonisBankProps(bank))
+      await appendLandscape(props, Math.min(1, roadsideBudget()));
+    tarsonisBanks.push({ ...bank, members: placements.slice(first).map((p) => p.catalogId) });
+  }
+  const tarsonisSites = [];
+  if (plan.railways)
+    for (const site of [...tarsonisRailTerminals(plan), ...tarsonisBaseApproaches(plan)]) {
+      const first = placements.length;
+      for (const options of site.props)
+        await appendLandscape(options, Math.min(1, roadsideBudget()));
+      const members = placements.length - first;
+      tarsonisSites.push(
+        "route" in site
+          ? { route: site.route, end: site.end, members }
+          : { base: site.base, members },
+      );
+    }
+  const frontages = spec.railInterchanges
+    ? tarsonisRuinedFrontages(spec, plan, structures.pools)
+    : [];
+  if (spec.districtDrainage === "dry")
+    for (const frontage of frontages)
+      await appendLandscape(frontage, Math.min(1, roadsideBudget()));
+  const tarsonisBlocks = [];
+  for (const block of structures.tarsonisBlocks) {
+    const first = placements.length;
+    await appendLandscape(tarsonisCornerBlockProps(block), Math.min(1, roadsideBudget()));
+    const placed = placements[first];
+    if (placed)
+      tarsonisBlocks.push({
+        corner: block.corner,
+        habitat: block.habitat,
+        position: placed.position,
+        actor: placed.catalogId,
+      });
+  }
+  if (spec.districtDrainage !== "dry")
+    for (const frontage of frontages)
+      await appendLandscape(frontage, Math.min(1, roadsideBudget()));
+  const tarsonisRuins: {
+    band: "rim" | "shoulder";
+    center: PlacementObject["position"];
+    anchor: string;
+    members: number;
+    railGap: number;
+    roadGap: number;
+  }[] = [];
+  if (plan.railways)
+    for (const group of tarsonisRuinGroups(spec, plan, structures.pools)) {
+      if (
+        tarsonisRuins.some(
+          ({ center }) =>
+            Math.hypot(center.x - group.center.x, center.y - group.center.y) <
+            (group.band === "rim" ? 8.5 : 15),
+        )
+      )
+        continue;
+      const first = placements.length;
+      await appendLandscape(group.anchors, Math.min(1, roadsideBudget()));
+      const anchor = placements[first];
+      if (!anchor) continue;
+      for (const options of group.companions(anchor.position))
+        await appendLandscape(options, Math.min(1, roadsideBudget()));
+      const footprints = used.slice(used.length - (placements.length - first));
+      tarsonisRuins.push({
+        band: group.band,
+        center: anchor.position,
+        anchor: anchor.catalogId,
+        members: placements.length - first,
+        railGap: Math.min(
+          ...footprints.map((p) => railDistance(p, railSegments) - p.radius - railClearWidth),
+        ),
+        roadGap: Math.min(
+          ...footprints.flatMap((p) =>
+            plan.routes.map((route) => routeEdgeDistance(p, route) - p.radius),
+          ),
+        ),
+      });
+    }
+  return {
+    jungleLayer,
+    roadsideBudget,
+    redstoneWaysideDecor,
+    roadsideDecor,
+    woodlandDecor,
+    builtPortFloors,
+    builtPortApproaches,
+    builtPortFrontages,
+    builtPortDistricts,
+    builtPortFinishing,
+    cliffDressing,
+    shoreDressing,
+    tarsonisRuins,
+    tarsonisSites,
+    railScenes,
+    tarsonisQuarters,
+    builtWorkYards,
+    builtFreightBlocks,
+    tarsonisBanks,
+    tarsonisBlocks,
+  };
+}
+
+
+async function placePortAndShore({
   dressedEdges,
   placements,
   appendLandscape,
@@ -213,6 +384,27 @@ export async function placeDistricts({
     builtPortFloors[index].props += placements.length - start;
   }
   const portTarget = spec.portLandscape?.referenceDoodads;
+  return {
+    portTarget, portFloors, placements, appendLandscape, builtPortFloors, spec, plan, finishRuns,
+    palette, surface, used, scenicTypes, marsaraDetails, finishProtected, workYards, rejectionReason,
+    freightBlocks, waysides, roadsideYards, redstoneDrainage, structureActors, jungleExpedition,
+    jungleSites, measuredActor, structures, evidence, qualifying, jungleDetails, jungleWaterworks,
+    jungleStonework, woodlandPalette, reserved, ruralWoodland, lavaShore, canyonLiquid, talus, canyons,
+    campaign, sites, routes, marsaraInput, railSegments, builtPortApproaches, builtPortFrontages,
+    builtPortDistricts, cliffDressing, shoreDressing
+  };
+}
+
+async function placeWorkYardDistricts(stageInput: Awaited<ReturnType<typeof placePortAndShore>>) {
+  const {
+    portTarget, portFloors, placements, appendLandscape, builtPortFloors, spec, plan, finishRuns,
+    palette, surface, used, scenicTypes, marsaraDetails, finishProtected, workYards, rejectionReason,
+    freightBlocks, waysides, roadsideYards, redstoneDrainage, structureActors, jungleExpedition,
+    jungleSites, measuredActor, structures, evidence, qualifying, jungleDetails, jungleWaterworks,
+    jungleStonework, woodlandPalette, reserved, ruralWoodland, lavaShore, canyonLiquid, talus, canyons,
+    campaign, sites, routes, marsaraInput, railSegments, builtPortApproaches, builtPortFrontages,
+    builtPortDistricts, cliffDressing, shoreDressing
+  } = stageInput;
   if (portTarget) {
     const rounds = Math.max(0, ...portFloors.map(({ apron }) => apron.length));
     for (let round = 0; round < rounds && placements.length < portTarget; round++)
@@ -364,6 +556,25 @@ export async function placeDistricts({
         })),
     });
   }
+  return {
+    freightBlocks, placements, appendLandscape, rejectionReason, surface, used, waysides, roadsideYards,
+    redstoneDrainage, spec, structureActors, jungleExpedition, jungleSites, measuredActor, structures,
+    scenicTypes, evidence, qualifying, jungleDetails, jungleWaterworks, jungleStonework, woodlandPalette,
+    plan, reserved, ruralWoodland, lavaShore, canyonLiquid, talus, canyons, campaign, sites, routes,
+    marsaraInput, railSegments, builtPortFloors, builtPortApproaches, builtPortFrontages,
+    builtPortDistricts, builtPortFinishing, cliffDressing, shoreDressing, builtWorkYards
+  };
+}
+
+async function placeFreightAndExpedition(stageInput: Awaited<ReturnType<typeof placeWorkYardDistricts>>) {
+  const {
+    freightBlocks, placements, appendLandscape, rejectionReason, surface, used, waysides, roadsideYards,
+    redstoneDrainage, spec, structureActors, jungleExpedition, jungleSites, measuredActor, structures,
+    scenicTypes, evidence, qualifying, jungleDetails, jungleWaterworks, jungleStonework, woodlandPalette,
+    plan, reserved, ruralWoodland, lavaShore, canyonLiquid, talus, canyons, campaign, sites, routes,
+    marsaraInput, railSegments, builtPortFloors, builtPortApproaches, builtPortFrontages,
+    builtPortDistricts, builtPortFinishing, cliffDressing, shoreDressing, builtWorkYards
+  } = stageInput;
   const builtFreightBlocks = [];
   for (const block of freightBlocks) {
     const first = placements.length;
@@ -440,11 +651,11 @@ export async function placeDistricts({
     });
   }
   used.push(...redstoneWaysideAisles(waysides), ...roadsideAisles(roadsideYards, redstoneDrainage));
-  const roadsideDecor = [];
+
   const roadsideBudget = () =>
     Math.max(0, (spec.decorTarget ?? Infinity) - structureActors.length - placements.length);
   const addedActors = (first: number) => placements.slice(first).map(({ catalogId }) => catalogId);
-  const woodlandDecor = [];
+
   if (jungleExpedition) {
     for (const path of jungleExpedition.passages)
       for (let i = 1; i < path.length; i++) {
@@ -580,6 +791,25 @@ export async function placeDistricts({
     }
   }
   await appendLandscape(jungleSiteProps(jungleSites), roadsideBudget());
+  return {
+    jungleWaterworks, measuredActor, placements, roadsideBudget, surface, used, scenicTypes, evidence,
+    qualifying, jungleDetails, appendLandscape, jungleStonework, woodlandPalette, structures, spec, plan,
+    reserved, ruralWoodland, addedActors, lavaShore, roadsideYards, redstoneDrainage, waysides,
+    canyonLiquid, structureActors, talus, canyons, campaign, sites, routes, marsaraInput, railSegments,
+    builtPortFloors, builtPortApproaches, builtPortFrontages, builtPortDistricts, builtPortFinishing,
+    cliffDressing, shoreDressing, builtWorkYards, builtFreightBlocks
+  };
+}
+
+async function placeRegionalScenery(stageInput: Awaited<ReturnType<typeof placeFreightAndExpedition>>) {
+  const {
+    jungleWaterworks, measuredActor, placements, roadsideBudget, surface, used, scenicTypes, evidence,
+    qualifying, jungleDetails, appendLandscape, jungleStonework, woodlandPalette, structures, spec, plan,
+    reserved, ruralWoodland, addedActors, lavaShore, roadsideYards, redstoneDrainage, waysides,
+    canyonLiquid, structureActors, talus, canyons, campaign, sites, routes, marsaraInput, railSegments,
+    builtPortFloors, builtPortApproaches, builtPortFrontages, builtPortDistricts, builtPortFinishing,
+    cliffDressing, shoreDressing, builtWorkYards, builtFreightBlocks
+  } = stageInput;
   if (jungleWaterworks?.complexes.length) {
     const wall = await measuredActor("TempleWall90", 0);
     if (!wall) throw Error("WORLD_TEMPLE_WALL_UNAVAILABLE");
@@ -629,7 +859,7 @@ export async function placeDistricts({
     if (evidence && scenicActor(evidence, wall.actor.id)) qualifying.add(wall.actor.id);
     jungleDetails["temple-wall-sections"] = placements.length - before;
   }
-  if (jungleWaterworks) await appendLandscape(jungleWaterworks.props, roadsideBudget());
+  const roadsideDecor = [], woodlandDecor = []; if (jungleWaterworks) await appendLandscape(jungleWaterworks.props, roadsideBudget());
   if (jungleStonework) await appendLandscape(jungleStonework.props, roadsideBudget());
   if (woodlandPalette?.tree === "BelShirTree")
     await appendLandscape(jungleReservoirProps(structures), roadsideBudget());
@@ -766,161 +996,10 @@ export async function placeDistricts({
       if (structureActors.length + placements.length >= spec.decorTarget) break;
       await appendLandscape(station, 1);
     }
-  if (campaign && plan.zones.every((zone) => zone.tileSet === "MarSara")) {
-    for (const [index, zone] of plan.zones.entries()) {
-      if (zone.density <= 0) continue;
-      const role = zone.artRole ?? (spec.starts.includes(zone.id) ? "terran" : undefined);
-      if (role && !plan.workYards?.some((yard) => yard.zone === zone.id))
-        sites.push({ role, center: zone.center, radius: role === "terran" ? 12 : 9 });
-      if (zone.biome !== "natural" || role === "zerg") continue;
-      const candidates = plan.blocks
-        .flatMap((owner, i) => {
-          if (owner !== index) return [];
-          const columns = spec.width / 8;
-          const center = { x: (i % columns) * 8 + 4, y: Math.floor(i / columns) * 8 + 4 };
-          return marsaraRouteClearance(center, routes) > 4 &&
-            Math.hypot(center.x - zone.center.x, center.y - zone.center.y) > 10
-            ? [{ center, rank: seedFor(zone.decorSeed, String(i)) }]
-            : [];
-        })
-        .sort((a, b) => a.rank - b.rank);
-      for (const { center } of candidates.slice(0, role === "grove" ? 3 : 2))
-        sites.push({ role: "grove", center, radius: 8 });
-    }
-    await appendLandscape(marsaraDressing(marsaraInput), Infinity);
-  }
-  const railScenes = [];
-  for (const scene of structures.railScenes) {
-    if (scene.architecture) continue;
-    const first = placements.length;
-    for (const options of railDistrictEnsemble(scene))
-      await appendLandscape(options, Math.min(1, roadsideBudget()));
-    railScenes.push({
-      route: scene.route,
-      kind: scene.kind,
-      center: scene.center,
-      atCrossing: scene.atCrossing,
-      ...(scene.street ? { street: scene.street } : {}),
-      ...(scene.neutralStation ? { neutralStation: true } : {}),
-      members: addedActors(first),
-    });
-  }
-  const tarsonisQuarters = [];
-  for (const lot of structures.tarsonisQuarters) {
-    const [main, ...details] = tarsonisQuarterProps(lot);
-    const first = placements.length;
-    await appendLandscape(main, Math.min(1, roadsideBudget()));
-    if (placements.length === first) continue;
-    for (const options of details) await appendLandscape(options, Math.min(1, roadsideBudget()));
-    const objects = placements.slice(first);
-    tarsonisQuarters.push({
-      ...lot,
-      anchor: objects[0].catalogId,
-      members: objects.map((o) => o.catalogId),
-    });
-  }
-  const tarsonisBanks = [];
-  for (const bank of structures.tarsonisBanks) {
-    const first = placements.length;
-    for (const props of tarsonisBankProps(bank))
-      await appendLandscape(props, Math.min(1, roadsideBudget()));
-    tarsonisBanks.push({ ...bank, members: placements.slice(first).map((p) => p.catalogId) });
-  }
-  const tarsonisSites = [];
-  if (plan.railways)
-    for (const site of [...tarsonisRailTerminals(plan), ...tarsonisBaseApproaches(plan)]) {
-      const first = placements.length;
-      for (const options of site.props)
-        await appendLandscape(options, Math.min(1, roadsideBudget()));
-      const members = placements.length - first;
-      tarsonisSites.push(
-        "route" in site
-          ? { route: site.route, end: site.end, members }
-          : { base: site.base, members },
-      );
-    }
-  const frontages = spec.railInterchanges
-    ? tarsonisRuinedFrontages(spec, plan, structures.pools)
-    : [];
-  if (spec.districtDrainage === "dry")
-    for (const frontage of frontages)
-      await appendLandscape(frontage, Math.min(1, roadsideBudget()));
-  const tarsonisBlocks = [];
-  for (const block of structures.tarsonisBlocks) {
-    const first = placements.length;
-    await appendLandscape(tarsonisCornerBlockProps(block), Math.min(1, roadsideBudget()));
-    const placed = placements[first];
-    if (placed)
-      tarsonisBlocks.push({
-        corner: block.corner,
-        habitat: block.habitat,
-        position: placed.position,
-        actor: placed.catalogId,
-      });
-  }
-  if (spec.districtDrainage !== "dry")
-    for (const frontage of frontages)
-      await appendLandscape(frontage, Math.min(1, roadsideBudget()));
-  const tarsonisRuins: {
-    band: "rim" | "shoulder";
-    center: PlacementObject["position"];
-    anchor: string;
-    members: number;
-    railGap: number;
-    roadGap: number;
-  }[] = [];
-  if (plan.railways)
-    for (const group of tarsonisRuinGroups(spec, plan, structures.pools)) {
-      if (
-        tarsonisRuins.some(
-          ({ center }) =>
-            Math.hypot(center.x - group.center.x, center.y - group.center.y) <
-            (group.band === "rim" ? 8.5 : 15),
-        )
-      )
-        continue;
-      const first = placements.length;
-      await appendLandscape(group.anchors, Math.min(1, roadsideBudget()));
-      const anchor = placements[first];
-      if (!anchor) continue;
-      for (const options of group.companions(anchor.position))
-        await appendLandscape(options, Math.min(1, roadsideBudget()));
-      const footprints = used.slice(used.length - (placements.length - first));
-      tarsonisRuins.push({
-        band: group.band,
-        center: anchor.position,
-        anchor: anchor.catalogId,
-        members: placements.length - first,
-        railGap: Math.min(
-          ...footprints.map((p) => railDistance(p, railSegments) - p.radius - railClearWidth),
-        ),
-        roadGap: Math.min(
-          ...footprints.flatMap((p) =>
-            plan.routes.map((route) => routeEdgeDistance(p, route) - p.radius),
-          ),
-        ),
-      });
-    }
   return {
-    jungleLayer,
-    roadsideBudget,
-    redstoneWaysideDecor,
-    roadsideDecor,
-    woodlandDecor,
-    builtPortFloors,
-    builtPortApproaches,
-    builtPortFrontages,
-    builtPortDistricts,
-    builtPortFinishing,
-    cliffDressing,
-    shoreDressing,
-    tarsonisRuins,
-    tarsonisSites,
-    railScenes,
-    tarsonisQuarters,
-    builtWorkYards,
-    builtFreightBlocks,
-    tarsonisBanks,
-    tarsonisBlocks,
+    campaign, plan, spec, sites, routes, appendLandscape, marsaraInput, structures, placements,
+    roadsideBudget, addedActors, used, railSegments, jungleLayer, redstoneWaysideDecor, roadsideDecor,
+    woodlandDecor, builtPortFloors, builtPortApproaches, builtPortFrontages, builtPortDistricts,
+    builtPortFinishing, cliffDressing, shoreDressing, builtWorkYards, builtFreightBlocks
   };
 }
