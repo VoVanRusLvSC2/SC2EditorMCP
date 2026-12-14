@@ -8,6 +8,7 @@ export function timeline(doc: CutsceneDocument, schema: CutsceneSchemaRegistry) 
   const issues: CutsceneValidationDiagnostic[] = [];
   const times = new Map<number, { start: number; end: number }>();
   const uncertain = new Set<number>();
+  const missingAnchors = new Map<number, string[]>();
   const nodes = doc.nodes.filter(
     (n) => /^CCutscene(Element|Node)/.test(n.tag) && schema.getNode(n.tag),
   );
@@ -112,9 +113,24 @@ export function timeline(doc: CutsceneDocument, schema: CutsceneSchemaRegistry) 
       );
       blocked = true;
     }
-    if (blocked) for (const n of group) uncertain.add(n.id);
+    if (blocked) {
+      // Unresolved links affect their whole timing group, including indirect consumers.
+      const missing = [
+        ...new Set(
+          group.flatMap(({ attrs }) =>
+            [attrs.startLinkGuid, attrs.endLinkGuid].filter(
+              (guid) => guid && guid !== "0" && !guids.has(guid),
+            ),
+          ),
+        ),
+      ];
+      for (const n of group) {
+        uncertain.add(n.id);
+        if (missing.length) missingAnchors.set(n.id, missing);
+      }
+    }
   }
-  return { times, issues, uncertain };
+  return { times, issues, uncertain, missingAnchors };
 }
 
 export interface TimelineFilter {
@@ -128,7 +144,7 @@ export function timelineView(
   mode: "inspect" | "conflicts" | "curves",
   { track, offset = 0, limit = 100 }: TimelineFilter = {},
 ) {
-  const { times, issues } = timeline(doc, schema);
+  const { times, issues, missingAnchors } = timeline(doc, schema);
   const events = doc.nodes
     .filter((n) => n.tag.startsWith("CCutsceneElement") && n.parentId !== null)
     .flatMap((n) => {
@@ -150,6 +166,12 @@ export function timelineView(
           start: t?.start ?? null,
           end: t?.end ?? null,
           duration: t ? t.end - t.start : null,
+          ...(missingAnchors.has(n.id)
+            ? {
+                unresolvedAnchorCount: missingAnchors.get(n.id)!.length,
+                unresolvedAnchors: missingAnchors.get(n.id)!.slice(0, 8),
+              }
+            : {}),
           links: Object.fromEntries(Object.entries(a).filter(([k]) => /^(start|end)Link/.test(k))),
           key:
             mode === "curves"
@@ -193,6 +215,10 @@ export function timelineView(
   return {
     unit: "native",
     issues,
+    unresolvedTiming: {
+      events: events.filter((event) => event.start === null).length,
+      affectedByMissingAnchors: events.filter((event) => missingAnchors.has(event.nodeId)).length,
+    },
     total: list.length,
     items: list.slice(offset, offset + limit),
     nextOffset: offset + limit < list.length ? offset + limit : null,

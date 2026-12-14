@@ -135,3 +135,23 @@ test("Old error survives unrelated change, new error rolls back group", async (t
   assert.equal(result.accepted, false);
   assert.ok(!(await w.open(file)).staged);
 });
+
+test("unknown anchors are reported on direct and indirect clips without losing an independent track", () => {
+  const target = "5707838880599711187";
+  const d = scene(
+    clip("1", 'start="5" duration="10" startLinkGuid="' + target + '"') +
+      linked +
+      clip("3", 'start="55" duration="3"'),
+  );
+  const source = d.source;
+  const r = timelineView(d, schema, "inspect");
+  assert.deepEqual(r.unresolvedTiming, { events: 2, affectedByMissingAnchors: 2 });
+  for (const id of ["1", "2"]) {
+    const row = r.items.find((item) => "guid" in item && item.guid === id);
+    assert.ok(row && "unresolvedAnchors" in row);
+    assert.deepEqual(row.unresolvedAnchors, [target]);
+    assert.equal(row.start, null);
+  }
+  assert.equal(d.source, source);
+  assert.equal(timeline(d, schema).times.get(d.resolve({ guid: "3" }).id)?.start, 55);
+});
