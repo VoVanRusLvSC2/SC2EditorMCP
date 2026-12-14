@@ -47,6 +47,7 @@ export async function verifyComponents(root, receipt, terrainOnly) {
   const items = [
     ...registry.vendor.map((e) => ({ ...e, file: "vendor/" + e.file })),
     ...registry.hostPatches,
+    ...registry.terrainEntries,
     { file: ramp.source, sha256: ramp.sourceSha256 },
     { file: ramp.output, sha256: ramp.sha256 },
   ];

@@ -71,5 +71,19 @@
       7
     ]
   },
-  "compatibilityPatchSha256": "ae119f9edaeba9173804803315a613a6d1582838d8331d73160e43f868937a92"
+  "compatibilityPatchSha256": "ae119f9edaeba9173804803315a613a6d1582838d8331d73160e43f868937a92",
+  "terrainEntries": [
+    {
+      "file": "starcraft2/dist/modules/map/shared/format/index.js",
+      "sha256": "e467ceb0bd977740b3c71284c08a2f0bebb19b1a7bbe19d746f599316edd97a2"
+    },
+    {
+      "file": "starcraft2/dist/modules/map/shared/navigation/index.js",
+      "sha256": "38729fc5b67e5ec07bfc874538c482b14387e404623c92ac7d6259f51aca380a"
+    },
+    {
+      "file": "starcraft2/dist/modules/map/shared/image/overview.js",
+      "sha256": "52dc8447d702054364187b46097c63e029e9dcd6b9ac4c92c860d57f9fa6ee7b"
+    }
+  ]
 }

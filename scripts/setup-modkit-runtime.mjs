@@ -39,7 +39,11 @@ function pnpm(args,cwd){
 }
 await fs.mkdir(home,{recursive:true});
 await clone('ModKit-Blizzard',pins.blizzard,blizzard);
-if(!terrainOnly)await clone('ModKit',pins.core,core,['/extensions/images/','/extensions/models/','/LICENSE*','/licenses/']);
+if(!terrainOnly){
+  await clone('ModKit',pins.core,core,['/extensions/images/','/extensions/models/','/LICENSE*','/licenses/']);
+  const modified=execFileSync('git',['status','--porcelain','--untracked-files=all','--','extensions/images','extensions/models'],{cwd:core,encoding:'utf8'});
+  if(modified.trim())throw Error('MODKIT_CORE_DIRTY');
+}
 const patch=path.join(project,'scripts','modkit','compatibility.patch');
 const patchBytes=(await fs.readFile(patch,'utf8')).replaceAll('\r\n','\n');
 const apply=(...args)=>execFileSync('git',['apply',...args,'-'],{cwd:blizzard,input:patchBytes,stdio:'pipe',windowsHide:true});
@@ -56,8 +60,17 @@ if(!process.argv.includes('--finalize-only')){
     pnpm(['exec','tsc','-p','starcraft2/'+config],blizzard);
   pnpm(['--dir','starcraft2','exec','vite','build','--config','vite.sc2-map-portable.config.mjs'],blizzard);
 }
-if(!terrainOnly)for(const name of ['images','models'])await fs.cp(path.join(core,'extensions',name),path.join(blizzard,'.modkit-core-extensions',name),{
-  recursive:true,filter:p=>!p.split(path.sep).some(s=>['node_modules','test','tests'].includes(s))});
+if(!terrainOnly)for(const name of ['images','models']){
+  // Only install tracked sources. Ignored build output may belong to another revision.
+  const paths=execFileSync("git",["ls-files","-z","--","extensions/"+name],{cwd:core,encoding:"utf8"}).split("\0").filter(Boolean);
+  if(!paths.length)throw Error("MODKIT_EXTENSION_MISSING:"+name);
+  for(const tracked of paths){
+    if(tracked.split("/").some(part=>["node_modules","test","tests"].includes(part)))continue;
+    const dest=path.join(blizzard,".modkit-core-extensions",tracked.slice("extensions/".length));
+    await fs.mkdir(path.dirname(dest),{recursive:true});
+    await fs.copyFile(path.join(core,tracked),dest);
+  }
+}
 const hostPatches=await patchHostArtifacts(blizzard);
 const require=createRequire(path.join(blizzard,'package.json'));
 const {build}=await import(pathToFileURL(require.resolve('esbuild')).href);
