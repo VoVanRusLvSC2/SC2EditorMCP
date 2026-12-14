@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { hostname } from "node:os";
 import { execFile } from "node:child_process";
@@ -64,7 +64,10 @@ async function owner(file: string): Promise<Owner | undefined> {
       const stat = await fs.lstat(file);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 8192)
         throw new Error("INVALID_WORKSPACE_LOCK");
-      if (stat.size === 0) return undefined; // Another process may be initializing its exclusive lock.
+      if (stat.size === 0) {
+        if (file.endsWith(".reclaim")) throw new Error("INVALID_WORKSPACE_LOCK_RECLAIM");
+        return undefined;
+      } // Another process may be initializing its exclusive lock.
       const parsed = JSON.parse(await fs.readFile(file, "utf8")) as Owner;
       if (
         !Number.isSafeInteger(parsed.pid) ||
@@ -106,10 +109,10 @@ async function ownerGone(token: Owner, probes: Map<number, number | undefined>) 
   const current = probes.get(token.pid);
   return current !== undefined && current > token.observedAtMs;
 }
-async function acquire(root: string, timeoutMs = 5000) {
+async function acquire(root: string, timeoutMs = 5000, name = ".sc2mcp-lock.json") {
   await fs.mkdir(root, { recursive: true });
   if ((await fs.lstat(root)).isSymbolicLink()) throw new Error("WORKSPACE_SYMLINK_ROOT");
-  const file = path.join(root, ".sc2mcp-lock.json"),
+  const file = path.join(root, name),
     reclaim = `${file}.reclaim`,
     token: Owner = {
       pid: process.pid,
@@ -126,9 +129,9 @@ async function acquire(root: string, timeoutMs = 5000) {
   } finally {
     await handle.close();
   }
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   try {
-    while (Date.now() <= deadline) {
+    while (performance.now() <= deadline) {
       const claiming = await owner(reclaim);
       if (claiming) {
         if (await ownerGone(claiming, probes))
@@ -177,7 +180,23 @@ async function release(lock: { file: string; token: Owner }) {
   await fs.unlink(lock.file);
 }
 export async function withWorkspaceLock<T>(root: string, work: () => Promise<T>): Promise<T> {
-  const lock = await acquire(root);
+  return runLocked(await acquire(root), work);
+}
+
+/** Independent namespace so exporting into the current workspace cannot self-deadlock. */
+export async function withArchiveLock<T>(destination: string, work: () => Promise<T>): Promise<T> {
+  const name = path.basename(destination).toLowerCase();
+  const id = createHash("sha256").update(name).digest("hex");
+  return runLocked(
+    await acquire(path.dirname(destination), 15000, ".sc2mcp-archive-" + id + ".lock"),
+    work,
+  );
+}
+
+async function runLocked<T>(
+  lock: Awaited<ReturnType<typeof acquire>>,
+  work: () => Promise<T>,
+): Promise<T> {
   try {
     return await work();
   } finally {

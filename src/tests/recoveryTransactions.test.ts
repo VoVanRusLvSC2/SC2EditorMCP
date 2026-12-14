@@ -40,6 +40,15 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { Workspace } from ${JSON.stringify(moduleUrl)};
 const root=process.argv[2],w=new Workspace(root),rename=fs.rename;
+const link = fs.link;
+fs.link=async(from,to)=>{
+ await link(from,to);
+ if(String(to)===path.join(root,process.argv[3])) {
+  process.stdout.write('FIRST_RENAMED');
+  setInterval(()=>{},1000);
+  await new Promise(()=>{});
+ }
+};
 fs.rename=async(from,to)=>{
  if(process.argv[3]==='history'&&path.dirname(String(to))===path.join(root,'.sc2mcp-history')) {
   process.stdout.write('FIRST_RENAMED\\n');
@@ -261,15 +270,15 @@ test("transient EPERM while reading a linked workspace lock does not mean unlock
  assert.equal(denied,3);assert.equal(await fs.readFile(path.join(root,'b'),'utf8'),'new b');
 });
 
-test("target rename failure compensates an earlier file and preserves the stage",async t=>{
- const root=await fixture(t),ws=new Workspace(root),originalRename=fs.rename;
+test("target link failure compensates an earlier file and preserves the stage",async t=>{
+ const root=await fixture(t),ws=new Workspace(root),originalLink=fs.link;
  await ws.applyRawTransaction(['b','new'],()=>new Map([['b','new b'],['new','new file']]),{dryRun:false,stage:true});
- fs.rename=async(from,to)=>{
-  if(String(to)===path.join(root,'new'))throw Object.assign(new Error('injected target rename refusal'),{code:'EACCES'});
-  return originalRename(from,to);
+ fs.link=async(from,to)=>{
+  if(String(to)===path.join(root,'new'))throw Object.assign(new Error('injected target link refusal'),{code:'EACCES'});
+  return originalLink(from,to);
  };
- try{await assert.rejects(ws.applyRawTransaction(['b','new'],m=>new Map(m),{dryRun:false,stage:false,backup:false}),/EACCES|rename refusal/);}
- finally{fs.rename=originalRename;}
+ try{await assert.rejects(ws.applyRawTransaction(['b','new'],m=>new Map(m),{dryRun:false,stage:false,backup:false}),/EACCES|link refusal/);}
+ finally{fs.link=originalLink;}
  assert.equal(await fs.readFile(path.join(root,'b'),'utf8'),'original b');
  await assert.rejects(fs.stat(path.join(root,'new')),/ENOENT/);
  assert.equal((await ws.readRaw('b')).text,'new b');
@@ -298,4 +307,34 @@ test("empty or corrupt recovery manifest is reported without changing project fi
  await assert.rejects(new Workspace(root).recover(),/INVALID_RECOVERY_JOURNAL_JSON/);
  assert.equal(await fs.readFile(path.join(root,'b'),'utf8'),'original b');
  assert.equal(await fs.readFile(path.join(dir,'manifest.json'),'utf8'),'');
+});
+
+test("a manual edit during a group write is preserved and earlier writes are compensated", async t=>{
+  const root=await fixture(t), ws=new Workspace(root), rename=fs.rename;
+  let injected=false;
+  fs.rename=async(from,to)=>{
+    await rename(from,to);
+    if(!injected && String(to)===path.join(root,"a")){
+      injected=true; await fs.writeFile(path.join(root,"b"),"manual");
+    }
+  };
+  try{
+    await assert.rejects(ws.binary.apply(["a","b"],()=>new Map([["a",Buffer.from("one")],["b",Buffer.from("two")]]),
+       {dryRun:false,stage:false,backup:false}),/STALE_FILE_TRANSACTION/);
+  }finally{fs.rename=rename;}
+  assert.ok(injected);
+  assert.deepEqual(await fs.readFile(path.join(root,"a")),Buffer.from([255,0,128]));
+  assert.equal(await fs.readFile(path.join(root,"b"),"utf8"),"manual");
+  await ws.recover();
+});
+
+for (const stage of [".sc2mcp-lock.json","b"]) test("restart after forced exit at "+stage+" restores a single original state", async t=>{
+  const root=await fixture(t);
+  await killedCommit(root,stage);
+  const ws=new Workspace(root);
+  await ws.recover();await ws.recover();
+  assert.deepEqual(await fs.readFile(path.join(root,"a")),Buffer.from([255,0,128]));
+  assert.equal(await fs.readFile(path.join(root,"b"),"utf8"),"original b");
+  await assert.rejects(fs.stat(path.join(root,"new")),/ENOENT/);
+  await assert.rejects(fs.stat(path.join(root,".sc2mcp-lock.json")),/ENOENT/);
 });

@@ -88,3 +88,18 @@ test("an invalid identity never authorizes recovery or replaces an existing lock
   );
   assert.equal(await fs.readFile(file, "utf8"), invalid);
 });
+
+test("interrupted reclaim never admits a writer or removes ambiguous locks", async (t) => {
+  const { root, file } = await setup(t);
+  const marker = file + ".reclaim";
+  const stopped = JSON.stringify({ pid: 2100000000, nonce: "dead", host: os.hostname() });
+  for (const body of ["", stopped]) {
+    await fs.writeFile(marker, body);
+    await assert.rejects(
+      withWorkspaceLock(root, async () => assert.fail()),
+      /WORKSPACE_LOCK_RECLAIM/,
+    );
+    assert.equal(await fs.readFile(marker, "utf8"), body);
+    assert.deepEqual(await fs.readdir(root), [path.basename(marker)]);
+  }
+});

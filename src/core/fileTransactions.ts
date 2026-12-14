@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { withWorkspaceLock } from "./workspaceLock.js";
-import { prepareFileJournal, commitFileJournal, discardFileJournal, type FileJournal } from "./recoveryJournal.js";
+import { restoreSnapshot, prepareFileJournal, commitFileJournal, discardFileJournal, type FileJournal } from "./recoveryJournal.js";
 
 import type { FileSnapshot } from "./fileSnapshot.js";
 export type { FileSnapshot } from "./fileSnapshot.js";
@@ -99,7 +99,12 @@ export async function commitFiles(
     if(options.journalRoot) journal = await prepareFileJournal(options.journalRoot,resolve,originals,new Map(changed.map(file => [file,next.get(file)!])),removed,options.retainHistory);
     await assertSnapshots(resolve,originals); await options.verify?.(); options.guard?.();
     for (const file of changed) {
-      if (removed.has(file)) await fs.unlink(resolve(file)); else await fs.rename(temps.get(file)!, resolve(file));
+      const original = originals.get(file)!;
+      await assertSnapshots(resolve, new Map([[file, original]]));
+      options.guard?.();
+      if (removed.has(file)) await fs.unlink(resolve(file));
+      else if (!original.exists) await fs.link(temps.get(file)!, resolve(file));
+      else await fs.rename(temps.get(file)!, resolve(file));
       renamed.push(file);
     }
     await commitFileJournal(journal);
@@ -109,10 +114,8 @@ export async function commitFiles(
     const failures: string[] = [];
     for (const file of [...renamed].reverse()) {
       try {
-        const disk = await readSnapshot(resolve(file));
-        if (removed.has(file) ? disk.exists : !disk.exists || !disk.bytes.equals(next.get(file)!)) throw new Error("File changed during compensation", { cause: error });
-        const original = originals.get(file)!;
-        if (original.exists) await fs.writeFile(resolve(file), original.bytes); else if (disk.exists) await fs.unlink(resolve(file));
+        await restoreSnapshot(resolve(file), originals.get(file)!, removed.has(file) ? undefined : next.get(file)!,
+          "File changed during compensation");
         restored.push(file);
       } catch (restoreError) { failures.push(file+": "+String(restoreError)); }
     }

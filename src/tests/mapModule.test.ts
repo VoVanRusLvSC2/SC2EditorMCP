@@ -185,12 +185,18 @@ test("MCP map export supports a root workspace via reserved output and verifies 
 });
 
 test("failed archive reopening cannot replace a pre-existing map",async t => {
-  if(process.platform === "win32") { t.skip("shell fixture"); return; }
   const root = await fs.mkdtemp(path.join(os.tmpdir(),"sc2-bad-adapter-")); t.after(() => fs.rm(root,{ recursive:true,force:true }));
-  const source = path.join(root,"source"), target = path.join(root,"Map.SC2Map"), adapter = path.join(root,"bad.sh");
+  const source = path.join(root,"source"), target = path.join(root,"Map.SC2Map");
   await fs.mkdir(source); await fs.writeFile(path.join(source,"a"),"expected"); await fs.writeFile(target,"original map");
-  await fs.writeFile(adapter,'#!/bin/sh\nif [ "$1" = "pack" ]; then printf "bad archive" > "$3"; else printf "wrong" > "$3/a"; fi\n'); await fs.chmod(adapter,0o755);
-  await assert.rejects(packArchive(source,target,{ adapter }),/VERIFICATION_FAILED/);
+  // Node consumes the adapter verb as a script name on every platform.
+  await fs.writeFile(path.join(root,"pack"),'require("node:fs").writeFileSync(process.argv[3],"bad archive")');
+  await fs.writeFile(path.join(root,"extract"),'require("node:fs").writeFileSync(require("node:path").join(process.argv[3],"a"),"wrong")');
+  const cwd = process.cwd();
+  try {
+    process.chdir(root);
+    await assert.rejects(packArchive(source,target,{adapter:process.execPath}),/ARCHIVE_CONTENT_VERIFICATION_FAILED/);
+  } finally { process.chdir(cwd); }
+  assert.deepEqual((await fs.readdir(root)).sort(), ["Map.SC2Map","extract","pack","source"]);
   assert.equal(await fs.readFile(target,"utf8"),"original map");
 });
 
@@ -198,4 +204,31 @@ test("portable archive names reject traversal, ADS, controls, Windows aliases an
   for(const name of ["../evil","a/../evil","/evil","C:\\evil","a\nfile","a//b","CON.txt","a/COM1","a."]) assert.throws(() => safeArchivePath(name),/UNSAFE/);
   const root = await fs.mkdtemp(path.join(os.tmpdir(),"sc2-name-collision-")); t.after(() => fs.rm(root,{ recursive:true,force:true }));
   if(process.platform !== "win32") { await fs.writeFile(path.join(root,"a"),"a"); await fs.writeFile(path.join(root,"A"),"b"); await assert.rejects(directoryManifest(root),/COLLISION/); }
+});
+
+for(const side of ["source","target"])test("last archive callback cannot overwrite a manual edit to "+side,{skip:!archiveBackendAvailable()},async t=>{
+ const {root,source}=await fixture(t),target=path.join(root,"original.SC2Map");
+ await fs.writeFile(target,"previous");await fs.writeFile(target+".sc2uimcp.bak","earlier");
+ let calls=0;
+ await assert.rejects(packArchive(source,target,{beforePublish:async()=>{
+   if(++calls===2)await fs.writeFile(side==="target"?target:path.join(source,"MapInfo"),"manual");
+ }}),/STALE_ARCHIVE_SOURCE|STALE_FILE_TRANSACTION/);
+ assert.equal(calls,2);
+ assert.equal(await fs.readFile(target,"utf8"),side==="target"?"manual":"previous");
+ assert.equal(await fs.readFile(target+".sc2uimcp.bak","utf8"),"earlier");
+});
+
+test("two simultaneous exports cannot both replace the same revision",{skip:!archiveBackendAvailable()},async t=>{
+ const {root,source}=await fixture(t),target=path.join(root,"original.SC2Map");
+ await fs.writeFile(target,"previous");
+ let first=0,unblock!:()=>void;
+ const gate=new Promise<void>(resolve=>{unblock=resolve;});
+ const run=async()=>{let calls=0;return packArchive(source,target,{beforePublish:async()=>{
+   if(++calls===1){if(++first===2)unblock();await gate;}
+ }});};
+ const results=await Promise.allSettled([run(),run()]);
+ assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+ assert.match(String((results.find(r=>r.status==="rejected") as PromiseRejectedResult).reason),/STALE_FILE_TRANSACTION/);
+ assert.equal(await fs.readFile(target+".sc2uimcp.bak","utf8"),"previous");
+ await inspectArchive(target);
 });

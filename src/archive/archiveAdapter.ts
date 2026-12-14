@@ -1,3 +1,4 @@
+import { withArchiveLock } from "../core/workspaceLock.js";
 import { execFile, spawn } from "node:child_process";
 import { promises as fs, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -348,26 +349,31 @@ export async function packArchive(
       )
         throw new Error("ARCHIVE_ENTRY_IDENTITY_CHANGED");
     }
-    assertManifestEqual(
-      files,
-      await phase("finalSourceManifest", () => directoryManifest(source)),
-      "STALE_ARCHIVE_SOURCE",
-    );
-    await assertSnapshots(
-      (file) => file,
-      new Map([
-        [destination, original],
+    if (options.beforePublish) await phase("callerFreshness", options.beforePublish);
+    await withArchiveLock(destination, async () => {
+      await assertSnapshots((file) => file, new Map([[destination, original]]));
+      const stagedBackup = path.join(outputRoot, "original.bak");
+      if (original.exists && (options.backup ?? true)) {
+        backup = destination + ".sc2uimcp.bak";
+        await fs.writeFile(stagedBackup, original.bytes, { flag: "wx" });
+      }
+      if (options.beforePublish) await phase("callerFreshness", options.beforePublish);
+      assertManifestEqual(
+        files,
+        await phase("finalSourceManifest", () => directoryManifest(source)),
+        "STALE_ARCHIVE_SOURCE",
+      );
+      await assertSnapshots((file) => file, new Map([
         [path.join(source, archiveMetadataFile), meta.snapshot],
-      ]),
-    );
-    if (options.beforePublish) await phase("callerFreshness", options.beforePublish);
-    if (original.exists && (options.backup ?? true)) {
-      backup = `${destination}.sc2uimcp.bak`;
-      await fs.writeFile(backup, original.bytes);
-    }
-    await assertSnapshots((file) => file, new Map([[destination, original]]));
-    if (options.beforePublish) await phase("callerFreshness", options.beforePublish);
-    await phase("publication", () => fs.rename(packed, destination));
+        [destination, original],
+      ]));
+      if (backup) await fs.rename(stagedBackup, backup);
+      await phase("publication", async () => {
+        if (!original.exists) return fs.link(packed, destination);
+        await assertSnapshots((file) => file, new Map([[destination, original]]));
+        await fs.rename(packed, destination);
+      });
+    });
     return {
       operation: "pack",
       archive: destination,

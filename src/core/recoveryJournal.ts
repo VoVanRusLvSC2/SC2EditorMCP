@@ -178,16 +178,36 @@ export async function recoverFileJournals(root: string, resolve: (file:string) =
     for(const original of originals) {
       // A non-MCP writer can race after the group preflight. Verify again
       // immediately before each restore; retain the journal on conflict.
-      const current=await readOptional(original.target);
-      if((current!==undefined)!==original.diskExists||!sameBytes(current,original.diskExists?original.disk:undefined))throw new Error("RECOVERY_CONFLICT: "+path.relative(root,original.target)+"; external content preserved");
-      if(!original.exists) { await fs.rm(original.target,{ force:true }); continue; }
-      await fs.mkdir(path.dirname(original.target),{ recursive:true });
-      const temporary = `${original.target}.sc2uimcp.recover.${randomUUID()}.tmp`;
-      await durable(temporary,original.bytes); await fs.rename(temporary,original.target);
+      await restoreSnapshot(original.target, original, original.diskExists ? original.disk : undefined,
+        "RECOVERY_CONFLICT: " + path.relative(root,original.target) + "; external content preserved");
     }
     recovered++;
     await cleanup(journal);
   }
   await fs.rmdir(journalRoot).catch(e => { if(!["ENOENT","ENOTEMPTY"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e; });
   return { recovered };
+}
+
+
+/** Stage the original without truncating the live component. Recheck after the slow write. */
+export async function restoreSnapshot(target: string, original: FileSnapshot, expected: Buffer | undefined, conflict: string) {
+  const verify = async () => {
+    await noSymlink(target);
+    if (!sameBytes(await readOptional(target), expected)) throw new Error(conflict);
+  };
+  if (!original.exists) {
+    await verify();
+    if (expected !== undefined) await fs.unlink(target);
+    return;
+  }
+  await fs.mkdir(path.dirname(target), {recursive:true});
+  const temporary = target + ".sc2uimcp.recover." + randomUUID() + ".tmp";
+  try {
+    await durable(temporary,original.bytes);
+    await verify();
+    if (expected === undefined) await fs.link(temporary,target);
+    else await fs.rename(temporary,target);
+  } finally {
+    await fs.rm(temporary, {force:true});
+  }
 }
