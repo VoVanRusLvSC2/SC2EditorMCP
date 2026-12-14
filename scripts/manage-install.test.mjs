@@ -1,3 +1,4 @@
+import { URL } from "node:url";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
@@ -78,4 +79,74 @@ test("toolkit provisioning fails closed before activation on absent pins or unav
   // Keep the fixture inert even on platforms which try to execute unrecognized files.
   await assert.rejects(update(second.sha), /NATIVE_SETUP_FAILED/);
   assert.equal((await state()).active.id, before.id);
+});
+import { spawnSync } from "node:child_process";
+import process from "node:process";
+
+test("a terminated installer leaves the current slot intact and its owner is recovered once", async (t) => {
+  const { home, make, state, invoke } = await setup(t);
+  const old = await invoke("install", await make("current")),
+    next = await make("staged");
+  const manager = new URL("./manage-install.mjs", import.meta.url).href;
+  const code =
+    "import {manage} from " +
+    JSON.stringify(manager) +
+    "; await manage('update',...process.argv.slice(1),async()=>process.exit(37));";
+  const child = spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", code, home, next.dir, next.sha],
+    { timeout: 10000, windowsHide: true },
+  );
+  assert.equal(child.status, 37, child.stderr?.toString());
+  assert.equal((await state()).active.id, old.id);
+  const lock = JSON.parse(await fs.readFile(path.join(home, "change.lock"), "utf8"));
+  assert.equal(lock.pid, child.pid);
+  await invoke("update", next);
+  const log = (await fs.readFile(path.join(home, "changes.jsonl"), "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    log.filter((x) => x.stage === "recover").map((x) => x.prior),
+    [lock.token],
+  );
+  assert.equal(log.at(-1).id, (await state()).active.id);
+});
+test("an ambiguous or live lock is never stolen", async (t) => {
+  const { home, make, invoke } = await setup(t);
+  const pkg = await make("new");
+  await fs.mkdir(home);
+  for (const data of [
+    "",
+    "{}",
+    JSON.stringify({ host: os.hostname(), pid: process.pid, token: "live" }),
+  ]) {
+    const file = path.join(home, "change.lock");
+    await fs.writeFile(file, data);
+    await assert.rejects(invoke("install", pkg), /INSTALL_OWNER/);
+    assert.equal(await fs.readFile(file, "utf8"), data);
+  }
+});
+test("offline, missing source and denied writes leave the active installation unchanged", async (t) => {
+  const { home, make, state, invoke } = await setup(t);
+  const old = await invoke("install", await make("alpha")),
+    pkg = await make("beta");
+  await assert.rejects(invoke("update", { dir: path.join(home, "missing") }), { code: "ENOENT" });
+  for (const code of ["ENETUNREACH", "EACCES", "ECONNREFUSED"]) {
+    await assert.rejects(
+      invoke("update", pkg, async () => {
+        throw Object.assign(Error(code), { code });
+      }),
+      { code },
+    );
+    assert.equal((await state()).active.id, old.id);
+  }
+  await invoke("update", pkg);
+  await assert.rejects(
+    invoke("rollback", null, async (slot) =>
+      fs.writeFile(path.join(slot, "runtime/node.exe"), "damaged"),
+    ),
+    /PACKAGE_CONTENT_CHANGED/,
+  );
+  assert.equal((await state()).active.version, "beta");
 });

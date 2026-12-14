@@ -1,4 +1,5 @@
 // Trusted local portable packages only. The digest checks integrity, not publisher identity.
+import { createServer } from "node:net";
 import os from "node:os";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -208,6 +209,120 @@ async function installToolkits(dir, cache) {
       throw Error("VERIFIED_CATALOG_REQUIRED " + name);
   }
 }
+// Serialize owner checks with an OS-managed handle. A crash releases this
+// handle even if the durable change.lock still exists.
+async function enterChange(home, action) {
+  const guard = createServer((socket) => socket.destroy());
+  const name = "sc2mcp-install-" + digest((await fs.realpath(home)).toLowerCase());
+  const endpoint =
+    process.platform === "win32"
+      ? "\\\\.\\pipe\\" + name
+      : process.platform === "linux"
+        ? "\0" + name
+        : path.join(os.tmpdir(), name + ".sock");
+  await new Promise((resolve, reject) => {
+    guard.once("error", (error) => {
+      if (error.code === "EADDRINUSE") error.code = "EEXIST";
+      reject(error);
+    });
+    guard.listen(endpoint, resolve);
+  });
+  const token = randomUUID(),
+    owner = {
+      pid: process.pid,
+      token,
+      action,
+      host: os.hostname(),
+      started: new Date().toISOString(),
+    };
+  const file = path.join(home, "change.lock"),
+    candidate = path.join(home, token + ".owner");
+  const journal = async (stage, details = {}) =>
+    fs.appendFile(
+      path.join(home, "changes.jsonl"),
+      JSON.stringify({ ...owner, stage, at: new Date().toISOString(), ...details }) + "\n",
+      { flush: true },
+    );
+  async function release() {
+    try {
+      const latest = JSON.parse(await fs.readFile(file, "utf8"));
+      if (latest.token !== token) throw Error("INSTALL_LOCK_REPLACED");
+      await fs.unlink(file);
+    } finally {
+      guard.close();
+    }
+  }
+  try {
+    const previous = await fs.readFile(file, "utf8").catch((e) => {
+      if (e.code !== "ENOENT") throw e;
+    });
+    if (previous !== undefined) {
+      let last;
+      try {
+        last = JSON.parse(previous);
+      } catch {
+        throw Error("INSTALL_OWNER_UNKNOWN");
+      }
+      if (
+        last?.host !== os.hostname() ||
+        typeof last.token !== "string" ||
+        !Number.isSafeInteger(last.pid) ||
+        last.pid <= 0
+      )
+        throw Error("INSTALL_OWNER_UNKNOWN");
+      try {
+        process.kill(last.pid, 0);
+        throw Object.assign(Error("INSTALL_OWNER_ACTIVE"), { code: "EEXIST" });
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+      }
+      await journal("recover", { prior: last.token });
+      if ((await fs.readFile(file, "utf8")) !== previous) throw Error("INSTALL_LOCK_REPLACED");
+      await fs.unlink(file);
+    }
+    await fs.writeFile(candidate, JSON.stringify(owner), { flag: "wx", flush: true });
+    await fs.link(candidate, file);
+    return { release, journal };
+  } catch (error) {
+    guard.close();
+    throw error;
+  } finally {
+    await fs.unlink(candidate).catch(() => {});
+  }
+}
+
+// Reuse only verified payloads when both releases and catalog pins agree.
+async function carryToolkits(home, slot, dir) {
+  const old = resolveSlot(home, slot);
+  await verify(old, slot.sha256);
+  const receipts = await fs.readFile(path.join(old, receipt), "utf8");
+  if (digest(receipts) !== slot.sha256) throw Error("MANIFEST_CHANGED");
+  for (const name of [
+    "native-toolkit-release.json",
+    "game-toolkit-release.json",
+    "dist/integrations/encounter.js",
+  ]) {
+    const read = (root) => fs.readFile(path.join(root, "app", name));
+    if (!(await read(old)).equals(await read(dir))) return false;
+  }
+  const roots = [
+    "app/.native-toolkit-runtime/",
+    "app/.game-toolkit-runtime/",
+    "app/.modkit-runtime/encounter/",
+  ];
+  const files = JSON.parse(receipts);
+  if (!roots.every((root) => files.some(([name]) => name.startsWith(root)))) return false;
+  for (const [name, sum] of files) {
+    if (!roots.some((root) => name.startsWith(root))) continue;
+    const dest = path.join(dir, name);
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    const bytes = await fs.readFile(path.join(old, name));
+    if (digest(bytes) !== sum) throw Error("TOOLKIT_CONTENT_CHANGED");
+    await fs.writeFile(dest, bytes, { flag: "wx" });
+  }
+  return true;
+}
+
 export async function manage(action, home, source, pin, check = smoke, options = {}) {
   if (!["doctor", "install", "update", "repair", "rollback"].includes(action))
     throw Error("UNKNOWN_ACTION");
@@ -218,6 +333,8 @@ export async function manage(action, home, source, pin, check = smoke, options =
     await regular(home);
     const dir = resolveSlot(home, state.active);
     const metadata = await verify(dir, state.active.sha256);
+    await check(dir);
+    await verify(dir, state.active.sha256);
     return {
       installed: true,
       optional: await inspectRuntime(dir),
@@ -228,9 +345,9 @@ export async function manage(action, home, source, pin, check = smoke, options =
   }
   await fs.mkdir(home, { recursive: true });
   await regular(home);
-  const lock = path.join(home, "change.lock");
-  const exclusive = await fs.open(lock, "wx");
+  const { release, journal } = await enterChange(home, action);
   try {
+    await journal("begin");
     const state = await current(home);
     if (state) resolveSlot(home, state.active);
     if (action === "install" && state) throw Error("ALREADY_INSTALLED");
@@ -243,6 +360,7 @@ export async function manage(action, home, source, pin, check = smoke, options =
       const dir = resolveSlot(home, active);
       await verify(dir, active.sha256);
       await check(dir);
+      await verify(dir, active.sha256);
     } else {
       source = path.resolve(source);
       const from = await fs.realpath(source),
@@ -254,18 +372,24 @@ export async function manage(action, home, source, pin, check = smoke, options =
         pin = state.active.sourceSha256 ?? state.active.sha256;
         previous = state.previous;
       }
-      const toolkits = options.toolkits || (action === "repair" && state.active.toolkits);
+      const toolkits = options.toolkits || state?.active.toolkits;
       if (toolkits && !pin) throw Error("TRUSTED_PACKAGE_SHA_REQUIRED");
       const meta = await verify(source, pin);
       const id = randomUUID(),
         dir = path.join(home, id);
+      await journal("stage", { id });
       await fs.cp(source, dir, { recursive: true, errorOnExist: true, force: false });
       await verify(dir, meta.sha256);
       active = { ...meta, id };
       if (toolkits) {
         const manifest = await fs.readFile(path.join(dir, receipt), "utf8");
         if (digest(manifest) !== meta.sha256) throw Error("MANIFEST_CHANGED");
-        await installToolkits(dir, options.cache);
+        await journal("dependencies", { id });
+        const carried =
+          action === "update" &&
+          state.active.toolkits &&
+          (await carryToolkits(home, state.active, dir));
+        if (!carried) await installToolkits(dir, options.cache);
         // Reject replacement or removal of any original package file.
         const tree = new Map(await scan(dir));
         for (const [name, sum] of JSON.parse(manifest)) {
@@ -282,18 +406,26 @@ export async function manage(action, home, source, pin, check = smoke, options =
       await check(dir);
       await verify(dir, active.sha256);
     }
+    await journal("verified", { id: active.id });
     const tmp = path.join(home, randomUUID() + ".tmp");
-    await fs.writeFile(tmp, JSON.stringify({ active, previous }), { flag: "wx" });
+    await fs.writeFile(tmp, JSON.stringify({ active, previous }), { flag: "wx", flush: true });
     await fs.rename(tmp, path.join(home, "current.json"));
+    const logged = await journal("active", { id: active.id }).then(
+      () => true,
+      () => false,
+    );
     return {
       action,
       ...active,
+      logged,
       launcher: path.join(resolveSlot(home, active), "SC2-MCP.cmd"),
       previous: previous?.version,
     };
+  } catch (error) {
+    await journal("aborted", { code: error.code ?? "CHECK_FAILED" }).catch(() => {});
+    throw error;
   } finally {
-    await exclusive.close();
-    await fs.unlink(lock);
+    await release();
   }
 }
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {

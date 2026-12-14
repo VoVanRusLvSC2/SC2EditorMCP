@@ -56,5 +56,20 @@ jobs:
       - run: npm run modkit:setup -- --terrain-only
       - name: Run every offline suite and reject unexpected skips
         run: npm run test:offline
+      - name: Verify the portable tool contract and managed rollback
+        run: |
+          npm run build:release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/smoke-project-portable.mjs .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test scripts/manage-install.test.mjs
+      - name: Reopen and compare 15 seeded component archives
+        run: |
+          $log = node scripts/check-world-parity.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $log
+          $folder = ($log | Where-Object { $_ -like 'artifacts *' }) -replace '^artifacts ', ''
+          if (-not $folder) { throw 'Missing control set' }
+          node scripts/check-world-parity.mjs (Join-Path $folder components.json)
       - name: Check historical record integrity separately
         run: node scripts/check-verification-evidence.mjs --integrity-only
