@@ -165,6 +165,10 @@ export async function ensureRefreshRollback(archive: string, rollback: string, s
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
   }
+  await verifyRefreshRollback(rollback,sha256);
+}
+
+export async function verifyRefreshRollback(rollback:string, sha256:string){
   const stat = await fs.lstat(rollback);
   if (
     !stat.isFile() ||

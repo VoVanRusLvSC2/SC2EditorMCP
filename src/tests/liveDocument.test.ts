@@ -836,3 +836,26 @@ test("saved trigger artifacts distinguish a persisted GUI graph from stale gener
     libraries: [{ id: "5", galaxyInitializer: "present", enUsLibraryName: "unavailable" }],
   });
 });
+
+for(const reason of ["timeout","connection_or_submission_uncertain","incomplete_response","unverified_result"]){
+  test("native Save protects the rollback and never retries after "+reason,async t=>{
+    const f=await fixture(t);
+    let attempts=0;
+    f.desktop.command=async (_window,operation)=>{
+      assert.equal(operation,24);
+      attempts++;
+      if(reason==="timeout")throw Error("LIVE_MEMORY_NATIVE_TIMEOUT");
+      if(reason==="connection_or_submission_uncertain")throw Error("connection lost");
+      if(reason==="incomplete_response")return {};
+      f.desktop.windows=async()=>{throw Error("readback unavailable");};
+      return {saveRequested:true};
+    };
+    const result=await f.document.save(f.input);
+    assert.equal(result.status,"unknown");
+    if(result.status!=="unknown")throw Error("missing uncertain receipt");
+    assert.equal(result.reason,reason);
+    assert.equal(result.backupVerified,true);
+    assert.equal(result.safeToRetry,false);
+    assert.equal(attempts,1);
+  });
+}

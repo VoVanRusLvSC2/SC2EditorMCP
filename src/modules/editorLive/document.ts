@@ -7,6 +7,7 @@ import { currentDocumentMatches, cutsceneMapCaption, documentTargetSchema, mapCa
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { verifyRefreshRollback } from "./refreshPackage.js";
 import { liveFileDigest } from "./identity.js";
 import * as z from "zod/v4";
 import { documentDirty, type EditorWindow } from "./desktop.js";
@@ -556,7 +557,7 @@ export class LiveDocument {
       const inventory = await savedInventory(target.archive);
       if (inventory?.risk.multiple) {
         return {...receipt, status:"stopped" as const, saved:false,
-          localeRisk: inventory.risk, error:"LIVE_SAVE_MULTIPLE_LOCALES",
+          localeRisk: inventory.risk, error:"LIVE_SAVE_MULTIPLE_LOCALES", reason:"multiple_locales", safeToRetry:false,
           recovery:"Keep the document open. Review all affected locales before saving. Native Save can drop inactive translations."};
       }
       const revision = await beginSavedRevision(this.root, target.archive, before.sha256, latest);
@@ -572,13 +573,16 @@ export class LiveDocument {
         throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED");
       // From this point a lost reply must never replay File > Save automatically.
       let requested: unknown;
+      let phase: "submit" | "acknowledgement" | "readback" = "submit";
       try {
         requested = await this.desktop.command(ready, 24);
+        phase = "acknowledgement";
         const ack = z
           .object({ saveRequested: z.literal(true) })
           .passthrough()
           .safeParse(requested);
         if (!ack.success) throw Error("LIVE_DOCUMENT_SAVE_ACK_UNCERTAIN");
+        phase = "readback";
         let stable: string | undefined;
         let reconciledStamp: string | undefined;
         let captionStamp: string | undefined;
@@ -666,6 +670,7 @@ export class LiveDocument {
               if ((inventory || watchTriggerArtifacts || bufferReceipt.refreshedModuleCaptions?.length) &&
                   (await this.archive(target.archive)).sha256 !== after.sha256)
                 throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED_AFTER_NATIVE_SAVE");
+              await verifyRefreshRollback(revision.rollback, before.sha256);
               const retained = await finishSavedRevision(revision, after.sha256)
                 .then((id) => id ? { revisionId: id } : {})
                 .catch((error: unknown) => ({ pendingRevisionId: revision.id, revisionError: String(error) }));
@@ -694,6 +699,10 @@ export class LiveDocument {
           status: "unknown" as const,
           saved: false,
           pendingRevisionId: revision.id,
+          safeToRetry: false,
+          phase,
+          reason: saveFailureReason(error, phase),
+          backupVerified: await verifyRefreshRollback(revision.rollback,before.sha256).then(()=>true,()=>false),
           recoverySteps: ["live.document.status", "live.document.history_recover", "live.history", "live.undo"],
           error: String(error),
           recovery:
@@ -728,4 +737,15 @@ export class LiveDocument {
       receipt.recovery = "Saved archive is retained; inspect the original buffer before another edit or Save.";
     return receipt;
   }
+}
+
+function saveFailureReason(error:unknown,phase:string){
+  const message=error instanceof Error?error.message:String(error);
+  if(message.startsWith("LIVE_SAVED_COMPONENTS_MISSING"))return "component_loss";
+  if(message.includes("ROLLBACK_INVALID"))return "rollback_invalid";
+  if(message.includes("ARCHIVE_CHANGED"))return "archive_changed";
+  if(/timeout|timed out/i.test(message))return "timeout";
+  if(phase==="acknowledgement")return "incomplete_response";
+  if(phase==="readback")return "unverified_result";
+  return "connection_or_submission_uncertain";
 }
