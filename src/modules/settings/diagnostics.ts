@@ -218,7 +218,12 @@ export async function inspectSettings(
         component: ref.component,
         code: "PLAYER_" + status.toUpperCase(),
         detail: (ref.id ?? "?") + "." + ref.field + " -> " + ref.value,
-        severity: status === "unknown" ? "unknown" : status === "disabled" ? "warning" : "error",
+        severity:
+          status === "unknown"
+            ? "unknown"
+            : status === "disabled" || (status === "missing" && ref.component === "Objects")
+              ? "warning"
+              : "error",
       });
     return { ...ref, control, status };
   });

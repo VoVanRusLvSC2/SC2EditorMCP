@@ -122,3 +122,12 @@ test("Settings identifies repeated variant default slots", () => {
   );
   assert.ok(checkAttributes(doc).some((d) => d.code === "DUPLICATE_DEFAULT_SLOT"));
 });
+
+test("Absent owner in a preserved campaign is advisory while invalid IDs are errors", async (t) => {
+  const { settings } = await fixture(t, "15");
+  const r = await inspectSettings(settings, "validate", {});
+  assert.ok(
+    r.diagnostics.items.some((d) => d.code === "PLAYER_MISSING" && d.severity === "warning"),
+  );
+  assert.equal(r.errors, 0);
+});

@@ -46,7 +46,12 @@ export class AiReferenceResolver {
   private cached?: { fingerprint: string; bundle: ReferenceBundle };
   private preparationScope = {};
 
-  constructor(readonly root: string, readonly extraRoots = (process.env.SC2_ASSET_ROOTS ?? "").split(path.delimiter).filter(Boolean), readonly workspace?: Workspace, readonly browse?: BrowseWorkspace) {}
+  constructor(
+    readonly root: string,
+    readonly extraRoots = (process.env.SC2_ASSET_ROOTS ?? "").split(path.delimiter).filter(Boolean),
+    readonly workspace?: Workspace,
+    readonly browse?: BrowseWorkspace,
+  ) {}
 
   async refresh(): Promise<void> {
     this.cached = undefined;
@@ -202,6 +207,22 @@ export class AiReferenceResolver {
         }
         const relative = path.relative(base, full).replaceAll("\\", "/");
         const local = path.resolve(base) === path.resolve(this.root);
+        if (entry.name === "MapInfo" && local) {
+          const bytes = this.workspace
+            ? (await this.workspace.binary.read(relative)).bytes
+            : await fs.readFile(full);
+          const { PlayersDocument } = await import("../settings/players.js");
+          for (const player of new PlayersDocument(bytes).players)
+            references.push({
+              kind: "player",
+              id: String(player.id),
+              file: relative,
+              source: "workspace",
+              nativeType: "MapInfo.v39",
+              provenance: provenance(full),
+            });
+          continue;
+        }
         const source =
           local && this.workspace
             ? (await this.workspace.readRaw(relative)).text
@@ -223,7 +244,7 @@ export class AiReferenceResolver {
               provenance: provenance(full),
               metrics: unitMetrics(parsed.nodes, node.id),
             });
-          if (/Point/i.test(node.tag) && id)
+          if (entry.name !== "CustomAI" && /Point/i.test(node.tag) && id)
             references.push({
               kind: "point",
               id,
@@ -250,7 +271,12 @@ export class AiReferenceResolver {
               nativeType: node.tag,
               provenance: provenance(full),
             });
-          if (/trigger/i.test(entry.name) && node.attrs.Type === "Trigger" && id)
+          if (
+            /trigger/i.test(entry.name) &&
+            node.attrs.Type === "Trigger" &&
+            id &&
+            node.tag === "Element"
+          )
             references.push({
               kind: "trigger",
               id,
@@ -266,7 +292,17 @@ export class AiReferenceResolver {
             node.attrs.valueType,
           ].find((value) => value === "aidef" || value === "aidefwave");
           if (local && (triggerType === "aidef" || triggerType === "aidefwave")) {
-            const value = node.attrs.Value ?? node.attrs.value ?? node.attrs.Id ?? node.attrs.id;
+            let value = node.attrs.Value ?? node.attrs.value ?? node.attrs.Id ?? node.attrs.id;
+            if (value === undefined && node.tag === "ValueType" && node.parentId !== null) {
+              const siblings = parsed.nodes[node.parentId].childIds
+                .map((i) => parsed.nodes[i])
+                .filter((n) => n.tag === "Value" && !n.childIds.length && !n.selfClosing);
+              if (siblings.length === 1) {
+                const raw = source.slice(siblings[0].startTagEnd, siblings[0].endTagStart).trim();
+                value =
+                  triggerType === "aidef" && /^ai[0-9A-Fa-f]{8}$/.test(raw) ? raw.slice(2) : raw;
+              }
+            }
             bindings.push({
               file: relative,
               referenceKind: triggerType,
@@ -371,21 +407,33 @@ export class AiReferenceResolver {
 
 function dedupe(entries: AiResolvedReference[]): AiResolvedReference[] {
   const seen = new Set<string>();
-  return entries.filter((entry) => { const key = `${entry.kind}\0${entry.id}\0${entry.file}`.toLowerCase(); if (seen.has(key)) return false; seen.add(key); return true; });
+  return entries.filter((entry) => {
+    const key = `${entry.kind}\0${entry.id}\0${entry.file}`.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
-function unitMetrics(nodes: ReturnType<typeof scanXml>["nodes"], unitId: number): AiResolvedReference["metrics"] {
+function unitMetrics(
+  nodes: ReturnType<typeof scanXml>["nodes"],
+  unitId: number,
+): AiResolvedReference["metrics"] {
   const values: Array<{ tag: string; index?: string; value: number }> = [];
   const visit = (id: number) => {
     for (const childId of nodes[id].childIds) {
       const child = nodes[childId];
       const value = Number(child.attrs.value ?? child.attrs.Value);
-      if (Number.isFinite(value)) values.push({ tag: child.tag, index: child.attrs.index ?? child.attrs.Index, value });
+      if (Number.isFinite(value))
+        values.push({ tag: child.tag, index: child.attrs.index ?? child.attrs.Index, value });
       visit(childId);
     }
   };
   visit(unitId);
-  const find = (patterns: RegExp[]) => values.find((entry) => patterns.some((pattern) => pattern.test(`${entry.tag}:${entry.index ?? ""}`)))?.value;
+  const find = (patterns: RegExp[]) =>
+    values.find((entry) =>
+      patterns.some((pattern) => pattern.test(`${entry.tag}:${entry.index ?? ""}`)),
+    )?.value;
   const metrics = {
     minerals: find([/CostResource:Minerals/i, /Mineral/i]),
     vespene: find([/CostResource:(?:Vespene|Gas)/i, /Vespene|GasCost/i]),

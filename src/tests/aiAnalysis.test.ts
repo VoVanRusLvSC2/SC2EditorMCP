@@ -235,3 +235,20 @@ test("Nova malformed duration produces a field diagnostic", async (t) => {
     ),
   );
 });
+
+test("Nova GUI sibling Value and typed prefix guard definition renames", async (t) => {
+  const ai = await setup(t, "", '<Definition Id="AB123456"/>');
+  await fs.writeFile(
+    path.join(ai.workspace.root, "Triggers"),
+    '<TriggerData><Element Type="Param" Id="P"><Value>aiAB123456</Value><ValueType Type="aidef"/></Element></TriggerData>',
+  );
+  assert.ok((await ai.references.triggerBindings()).some((b) => b.value === "AB123456"));
+  await assert.rejects(
+    ai.apply({ operations: [{ op: "definition.rename", definition: "AB123456", newId: "Other" }] }),
+    /AI_TRIGGER_EDITING_DISABLED/,
+  );
+});
+test("A Nova point reference cannot resolve to itself", async (t) => {
+  const ai = await setup(t, "", '<Definition Id="B">' + step + "</Definition>");
+  assert.deepEqual(await ai.references.resolve("point", "12"), []);
+});
