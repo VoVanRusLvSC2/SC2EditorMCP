@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { manage, sealPackage } from "./manage-install.mjs";
+import { createHash } from "node:crypto";
+import { manage, sealPackage, inspectToolkit } from "./manage-install.mjs";
 
 async function setup(t) {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), "sc2 teams 9-"));
   t.after(() => fs.rm(base, { recursive: true, force: true }));
   const home = path.join(base, "installed");
-  const make = async (version) => {
+  const make = async (version, extra = {}) => {
     const dir = path.join(base, version);
     for (const name of ["app/dist/index.js", "runtime/node.exe", "SC2-MCP.cmd"]) {
       const p = path.join(dir, name);
@@ -22,6 +23,11 @@ async function setup(t) {
       JSON.stringify({ platformBuiltOn: "win32", version, bundledNode: true }),
     );
     await fs.writeFile(path.join(dir, "PRIVACY-CHECK.json"), JSON.stringify({ passed: true }));
+    for (const [name, content] of Object.entries(extra)) {
+      const file = path.join(dir, name);
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, content);
+    }
     return { dir, sha: await sealPackage(dir) };
   };
   const state = async () => JSON.parse(await fs.readFile(path.join(home, "current.json"), "utf8"));
@@ -76,8 +82,7 @@ test("toolkit provisioning fails closed before activation on absent pins or unav
   const update = (pin) =>
     manage("update", home, second.dir, pin, async () => {}, { toolkits: true });
   await assert.rejects(update(), /TRUSTED_PACKAGE_SHA_REQUIRED/);
-  // Keep the fixture inert even on platforms which try to execute unrecognized files.
-  await assert.rejects(update(second.sha), /NATIVE_SETUP_FAILED/);
+  await assert.rejects(update(second.sha), /AUTHORIZED_CATALOG_CACHE_REQUIRED/);
   assert.equal((await state()).active.id, before.id);
 });
 import { spawnSync } from "node:child_process";
@@ -149,4 +154,63 @@ test("offline, missing source and denied writes leave the active installation un
     /PACKAGE_CONTENT_CHANGED/,
   );
   assert.equal((await state()).active.version, "beta");
+});
+
+const sha = (s) => createHash("sha256").update(s).digest("hex");
+test("offline setup rejects corrupt Game and catalog cache files before starting any provisioner", async (t) => {
+  const { home, make, invoke, state } = await setup(t);
+  const old = await invoke("install", await make("current"));
+  const cache = path.join(home, "cache");
+  await fs.mkdir(cache);
+  const asset = "SC2GameToolkit-0.1.0-dev.zip";
+  const pkg = await make("new", {
+    "app/game-toolkit-release.json": JSON.stringify({ asset, archiveSha256: sha("authorized") }),
+    "app/package.json": JSON.stringify({ type: "module" }),
+    "app/dist/integrations/encounter.js":
+      'export function dependencyFile(name){return {state:name==="reference.json"?"ready":"checksum_mismatch"}}',
+  });
+  const update = () =>
+    manage("update", home, pkg.dir, pkg.sha, async () => {}, { toolkits: true, cache });
+  const archive = path.join(cache, asset);
+  await fs.writeFile(archive, "broken");
+  await assert.rejects(update(), /GAME_CACHE_CHECKSUM_MISMATCH/);
+  await fs.writeFile(archive, "authorized");
+  for (const name of ["reference.json", "modkit.cjs"])
+    await fs.writeFile(path.join(cache, name), "corrupt");
+  await assert.rejects(update(), /VERIFIED_CATALOG_REQUIRED modkit.cjs/);
+  assert.equal((await state()).active.id, old.id);
+});
+test("Doctor rejects a changed native protocol, executable or archive without launching the binary", async (t) => {
+  const { home } = await setup(t);
+  const root = path.join(home, "native");
+  await fs.mkdir(root, { recursive: true });
+  await fs.mkdir(path.join(home, "scripts"));
+  await fs.copyFile(
+    new URL("./native-release-assets.mjs", import.meta.url),
+    path.join(home, "scripts/native-release-assets.mjs"),
+  );
+  const pin = {
+    version: "1.2.0-rc.1",
+    nativeProtocol: 16,
+    archiveSha256: sha("approved"),
+    asset: "Toolkit.zip",
+  };
+  const meta = { ...pin, executable: "probe.exe", executableSha256: sha("fixture") };
+  const write = (name, data) =>
+    fs.writeFile(path.join(root, name), typeof data === "string" ? data : JSON.stringify(data));
+  const probe = () => inspectToolkit(home, "native", root);
+  await fs.writeFile(path.join(home, "native-toolkit-release.json"), JSON.stringify(pin));
+  await write("BUILD.json", pin);
+  await write("sc2-mcp-runtime.json", meta);
+  await write("probe.exe", "fixture");
+  await write(pin.asset, "approved");
+  assert.equal((await probe()).state, "verified");
+  await write("BUILD.json", { ...pin, nativeProtocol: 15 });
+  assert.equal((await probe()).reason, "NATIVE_PACKAGE_PROTOCOL_MISMATCH");
+  await write("BUILD.json", pin);
+  await write("probe.exe", "changed");
+  assert.equal((await probe()).reason, "NATIVE_CHECKSUM_MISMATCH");
+  await write("probe.exe", "fixture");
+  await write(pin.asset, "changed");
+  assert.equal((await probe()).reason, "NATIVE_CHECKSUM_MISMATCH");
 });

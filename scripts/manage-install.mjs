@@ -101,7 +101,7 @@ async function current(home) {
     throw e;
   }
 }
-async function inspectToolkit(app, kind, externalRoot) {
+export async function inspectToolkit(app, kind, externalRoot) {
   const readJson = async (file) => JSON.parse(await fs.readFile(file, "utf8"));
   const pin = await readJson(path.join(app, kind + "-toolkit-release.json"));
   const folder = path.join(app, "." + kind + "-toolkit-runtime", pin.version);
@@ -180,6 +180,25 @@ async function inspectRuntime(dir) {
       revision: encounter.researchVersion,
     },
   };
+  const { GalaxyToolkitRuntime, toolkitRevision } = await load(
+    "integrations/galaxyToolkit/runtime.js",
+  );
+  const galaxy = new GalaxyToolkitRuntime();
+  try {
+    const configured = await galaxy.config();
+    const schema = configured && (await galaxy.layoutSchema());
+    if (
+      configured &&
+      (!schema ||
+        typeof schema !== "object" ||
+        Array.isArray(schema) ||
+        !Object.keys(schema).length)
+    )
+      throw Error("INVALID_GALAXY_LAYOUT_SCHEMA");
+    notes.galaxy = { pinned: toolkitRevision, state: configured ? "schema_readable" : "missing" };
+  } catch (error) {
+    notes.galaxy = { pinned: toolkitRevision, state: "invalid", reason: error.message };
+  }
   for (const [kind, env] of [
     ["native", "SC2_NATIVE_TOOLKIT_HOME"],
     ["game", "SC2_GAME_TOOLKIT_HOME"],
@@ -226,12 +245,33 @@ async function inspectRuntime(dir) {
 // Enrich only a private, unactivated slot. Never change the portable download.
 async function installToolkits(dir, cache) {
   const app = path.join(dir, "app");
+  if (!cache) throw Error("AUTHORIZED_CATALOG_CACHE_REQUIRED");
+  cache = path.resolve(cache);
+  await regular(cache);
+  // A missing private payload must fail before attempting any public download.
+  const game = JSON.parse(await fs.readFile(path.join(app, "game-toolkit-release.json"), "utf8"));
+  if (!/^SC2GameToolkit-[A-Za-z0-9.-]+\.zip$/.test(game.asset))
+    throw Error("GAME_RELEASE_PIN_INVALID");
+  const archive = path.join(cache, game.asset);
+  if (
+    !(await fs.lstat(archive)).isFile() ||
+    digest(await fs.readFile(archive)) !== game.archiveSha256
+  )
+    throw Error("GAME_CACHE_CHECKSUM_MISMATCH");
+  const dep = await import(pathToFileURL(path.join(app, "dist/integrations/encounter.js")).href);
+  for (const name of ["reference.json", "modkit.cjs"]) {
+    const file = path.join(app, ".modkit-runtime", "encounter", name);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.copyFile(path.resolve(cache, name), file);
+    if (dep.dependencyFile(name).state !== "ready")
+      throw Error("VERIFIED_CATALOG_REQUIRED " + name);
+  }
   for (const kind of ["native", "game"]) {
     const env = {
       ...process.env,
       NODE_OPTIONS: "",
       SC2_GAME_ALLOW_LAUNCH: "0",
-      SC2_ARCHIVE_CACHE: cache || "",
+      SC2_ARCHIVE_CACHE: cache,
       SC2_MANAGED_SETUP: "1",
     };
     delete env.SC2_NATIVE_TOOLKIT_HOME;
@@ -246,15 +286,6 @@ async function installToolkits(dir, cache) {
         kind.toUpperCase() + "_SETUP_FAILED " + String(result.error ?? result.stderr).slice(0, 800),
       );
     if (JSON.parse(result.stdout)?.ready !== true) throw Error("TOOLKIT_READBACK_FAILED");
-  }
-  if (!cache) throw Error("AUTHORIZED_CATALOG_CACHE_REQUIRED");
-  const dep = await import(pathToFileURL(path.join(app, "dist/integrations/encounter.js")).href);
-  for (const name of ["reference.json", "modkit.cjs"]) {
-    const file = path.join(app, ".modkit-runtime", "encounter", name);
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    await fs.copyFile(path.resolve(cache, name), file);
-    if (dep.dependencyFile(name).state !== "ready")
-      throw Error("VERIFIED_CATALOG_REQUIRED " + name);
   }
 }
 // Serialize owner checks with an OS-managed handle. A crash releases this
