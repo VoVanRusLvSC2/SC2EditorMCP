@@ -27,29 +27,29 @@ import {
   type DataGroupTimeline,
   type DataGroupTransition,
 } from "./dataGroupJournal.js";
-import type { LiveDataXml } from "./dataXml.js";
+import type { DataSession } from "./dataSession.js";
 import { type EditorWindow } from "./desktop.js";
 import { withEditorLease } from "./editorLease.js";
 import { NativeMemoryTimeout } from "./memoryDesktop.js";
 import { findLiveCatalogEntry } from "./triggerCatalog.js";
 export type DataCommitContext = {
-  readonly archive: LiveDataXml["archive"];
-  readonly beginDataGroup: LiveDataXml["beginDataGroup"];
-  readonly checkSnapshot: LiveDataXml["checkSnapshot"];
-  readonly command: LiveDataXml["command"];
-  readonly currentTimeline: LiveDataXml["currentTimeline"];
-  readonly desktop: LiveDataXml["desktop"];
-  readonly groupTickets: LiveDataXml["groupTickets"];
-  readonly observeCommittedBuffer: LiveDataXml["observeCommittedBuffer"];
-  readonly ownsNativeXml: LiveDataXml["ownsNativeXml"];
-  readonly pause: LiveDataXml["pause"];
-  readonly preflightCandidate: LiveDataXml["preflightCandidate"];
-  readonly savedCatalog: LiveDataXml["savedCatalog"];
-  readonly selectAnchorXml: LiveDataXml["selectAnchorXml"];
-  readonly snapshotTimeline: LiveDataXml["snapshotTimeline"];
-  readonly snapshots: LiveDataXml["snapshots"];
-  readonly transfer: LiveDataXml["transfer"];
-  readonly window: LiveDataXml["window"];
+  readonly archive: DataSession["archive"];
+  readonly beginDataGroup: DataSession["beginDataGroup"];
+  readonly checkSnapshot: DataSession["checkSnapshot"];
+  readonly command: DataSession["command"];
+  readonly currentTimeline: DataSession["currentTimeline"];
+  readonly desktop: DataSession["desktop"];
+  readonly groupTickets: DataSession["groupTickets"];
+  readonly observeCommittedBuffer: DataSession["observeCommittedBuffer"];
+  readonly ownsNativeXml: DataSession["ownsNativeXml"];
+  readonly pause: DataSession["pause"];
+  readonly preflightCandidate: DataSession["preflightCandidate"];
+  readonly savedCatalog: DataSession["savedCatalog"];
+  readonly selectAnchorXml: DataSession["selectAnchorXml"];
+  readonly snapshotTimeline: DataSession["snapshotTimeline"];
+  readonly snapshots: DataSession["snapshots"];
+  readonly transfer: DataSession["transfer"];
+  readonly window: DataSession["window"];
 };
 
 export async function preflightCandidate(

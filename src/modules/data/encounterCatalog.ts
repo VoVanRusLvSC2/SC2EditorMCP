@@ -1,22 +1,13 @@
 import { catalogRevision } from "./catalogRevision.js";
 import type { CatalogRecords } from "./catalogTypes.js";
 import { dependencyFile, modkitVersion } from "../../integrations/encounter.js";
-import type { DataWorkspace } from "./workspace.js";
+import type { CatalogAccess } from "./catalogAccess.js";
 import { dataDomainFromType } from "../../core/formats/catalogDomains.js";
 
-export interface CatalogInput {
-  documents: { file: string; layer: string; xml: string }[];
-  domain: string;
-  id: string;
-  owner?: { domain: string; id: string; field: string };
-  mode: "card" | "graph";
-  complete: boolean;
-  locale: string;
-  strings?: string;
-}
-
+import type {CatalogInput} from "./catalogTypes.js";
+export type {CatalogInput} from "./catalogTypes.js";
 export async function inspectCatalog(
-  data: DataWorkspace,
+  data: CatalogAccess,
   domain: string,
   id: string,
   mode: CatalogInput["mode"] = "card",

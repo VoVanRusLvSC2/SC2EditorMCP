@@ -26,19 +26,19 @@ import {
   triggerSectionLabel,
   verifyTriggerInsertion,
 } from "./triggerPaths.js";
-import type { LiveTriggers } from "./triggers.js";
+import type { TriggerSession } from "./triggerSession.js";
 import { configureLivePeriodic, configureLiveWait } from "./triggerWait.js";
 export type TriggerInsertionContext = {
-  readonly archive: LiveTriggers["archive"];
-  readonly desktop: LiveTriggers["desktop"];
-  readonly fullTree: LiveTriggers["fullTree"];
-  readonly moduleTree: LiveTriggers["moduleTree"];
-  readonly pause: LiveTriggers["pause"];
-  readonly prepareTriggerPicker: LiveTriggers["prepareTriggerPicker"];
-  readonly run: LiveTriggers["run"];
-  readonly selectItemParameters: LiveTriggers["selectItemParameters"];
-  readonly selectTrigger: LiveTriggers["selectTrigger"];
-  readonly window: LiveTriggers["window"];
+  readonly archive: TriggerSession["archive"];
+  readonly desktop: TriggerSession["desktop"];
+  readonly fullTree: TriggerSession["fullTree"];
+  readonly moduleTree: TriggerSession["moduleTree"];
+  readonly pause: TriggerSession["pause"];
+  readonly prepareTriggerPicker: TriggerSession["prepareTriggerPicker"];
+  readonly run: TriggerSession["run"];
+  readonly selectItemParameters: TriggerSession["selectItemParameters"];
+  readonly selectTrigger: TriggerSession["selectTrigger"];
+  readonly window: TriggerSession["window"];
 };
 
 export async function prepareTriggerPicker(

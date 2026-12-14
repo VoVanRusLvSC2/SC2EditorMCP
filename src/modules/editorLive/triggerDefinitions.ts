@@ -56,7 +56,7 @@ import {
 } from "./triggerMembers.js";
 import type { Graph } from "./triggerPatchGraph.js";
 import { structuralTree, triggerAncestors, type RowFlagScope } from "./triggerPaths.js";
-import type { LiveTriggers } from "./triggers.js";
+import type { TriggerSession } from "./triggerSession.js";
 import type { StartupTriggerFlags } from "./triggerStartup.js";
 import { startupBody, startupMapResolver } from "./triggerStartupInspection.js";
 import {
@@ -65,26 +65,26 @@ import {
   searchTriggerTree,
 } from "./triggerTreePages.js";
 export type TriggerDefinitionsContext = {
-  readonly archive: LiveTriggers["archive"];
-  readonly declarationOperation: LiveTriggers["declarationOperation"];
-  readonly definitionField: LiveTriggers["definitionField"];
-  readonly dependencyDefinitions: LiveTriggers["dependencyDefinitions"];
-  readonly desktop: LiveTriggers["desktop"];
-  readonly fullTree: LiveTriggers["fullTree"];
-  readonly nativeGrammar: LiveTriggers["nativeGrammar"];
-  readonly nativeGraph: LiveTriggers["nativeGraph"];
-  readonly nativeHint: LiveTriggers["nativeHint"];
-  readonly nativeLocalizedTriggerText: LiveTriggers["nativeLocalizedTriggerText"];
-  readonly nativeUsage: LiveTriggers["nativeUsage"];
-  readonly pause: LiveTriggers["pause"];
-  readonly readScript: LiveTriggers["readScript"];
-  readonly readScriptCode: LiveTriggers["readScriptCode"];
-  readonly readScriptMode: LiveTriggers["readScriptMode"];
-  readonly readTriggerState: LiveTriggers["readTriggerState"];
-  readonly run: LiveTriggers["run"];
-  readonly selectTrigger: LiveTriggers["selectTrigger"];
-  readonly selectedTriggerState: LiveTriggers["selectedTriggerState"];
-  readonly window: LiveTriggers["window"];
+  readonly archive: TriggerSession["archive"];
+  readonly declarationOperation: TriggerSession["declarationOperation"];
+  readonly definitionField: TriggerSession["definitionField"];
+  readonly dependencyDefinitions: TriggerSession["dependencyDefinitions"];
+  readonly desktop: TriggerSession["desktop"];
+  readonly fullTree: TriggerSession["fullTree"];
+  readonly nativeGrammar: TriggerSession["nativeGrammar"];
+  readonly nativeGraph: TriggerSession["nativeGraph"];
+  readonly nativeHint: TriggerSession["nativeHint"];
+  readonly nativeLocalizedTriggerText: TriggerSession["nativeLocalizedTriggerText"];
+  readonly nativeUsage: TriggerSession["nativeUsage"];
+  readonly pause: TriggerSession["pause"];
+  readonly readScript: TriggerSession["readScript"];
+  readonly readScriptCode: TriggerSession["readScriptCode"];
+  readonly readScriptMode: TriggerSession["readScriptMode"];
+  readonly readTriggerState: TriggerSession["readTriggerState"];
+  readonly run: TriggerSession["run"];
+  readonly selectTrigger: TriggerSession["selectTrigger"];
+  readonly selectedTriggerState: TriggerSession["selectedTriggerState"];
+  readonly window: TriggerSession["window"];
 };
 
 export async function nativeLocalizedTriggerText(
@@ -237,7 +237,7 @@ export function localizedTriggerTextSet(
 export async function selectedTriggerState(
   ctx: TriggerDefinitionsContext,
   window: EditorWindow,
-  selection: Awaited<ReturnType<LiveTriggers["selectTrigger"]>>,
+  selection: Awaited<ReturnType<TriggerSession["selectTrigger"]>>,
 ) {
   return nativeTriggerState.parse(
     await ctx.desktop.command(window, 50, {

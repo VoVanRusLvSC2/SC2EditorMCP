@@ -24,18 +24,18 @@ import {
   triggerSectionLabel,
   verifyParameterRebind,
 } from "./triggerPaths.js";
-import type { LiveTriggers } from "./triggers.js";
+import type { TriggerSession } from "./triggerSession.js";
 export type TriggerGraphEditsContext = {
-  readonly archive: LiveTriggers["archive"];
-  readonly bindingImpl: LiveTriggers["bindingImpl"];
-  readonly desktop: LiveTriggers["desktop"];
-  readonly fullTree: LiveTriggers["fullTree"];
-  readonly moduleTree: LiveTriggers["moduleTree"];
-  readonly pause: LiveTriggers["pause"];
-  readonly run: LiveTriggers["run"];
-  readonly selectItemParameters: LiveTriggers["selectItemParameters"];
-  readonly selectTrigger: LiveTriggers["selectTrigger"];
-  readonly window: LiveTriggers["window"];
+  readonly archive: TriggerSession["archive"];
+  readonly bindingImpl: TriggerSession["bindingImpl"];
+  readonly desktop: TriggerSession["desktop"];
+  readonly fullTree: TriggerSession["fullTree"];
+  readonly moduleTree: TriggerSession["moduleTree"];
+  readonly pause: TriggerSession["pause"];
+  readonly run: TriggerSession["run"];
+  readonly selectItemParameters: TriggerSession["selectItemParameters"];
+  readonly selectTrigger: TriggerSession["selectTrigger"];
+  readonly window: TriggerSession["window"];
 };
 
 export async function rename(

@@ -24,24 +24,24 @@ import {
   triggerSectionLabel,
   type RowFlagScope,
 } from "./triggerPaths.js";
-import type { LiveTriggers } from "./triggers.js";
+import type { TriggerSession } from "./triggerSession.js";
 import type { StartupTriggerFlags } from "./triggerStartup.js";
 import { readTriggerTreePage, readTriggerTreePages, triggerTreeIds } from "./triggerTreePages.js";
 export type TriggerInspectionContext = {
-  readonly archive: LiveTriggers["archive"];
-  readonly dependencyTree: LiveTriggers["dependencyTree"];
-  readonly desktop: LiveTriggers["desktop"];
-  readonly fullTree: LiveTriggers["fullTree"];
-  readonly moduleTree: LiveTriggers["moduleTree"];
-  readonly nativeGraph: LiveTriggers["nativeGraph"];
-  readonly pause: LiveTriggers["pause"];
-  readonly run: LiveTriggers["run"];
-  readonly selectItemParameters: LiveTriggers["selectItemParameters"];
-  readonly selectTrigger: LiveTriggers["selectTrigger"];
-  readonly selectTriggerFromTree: LiveTriggers["selectTriggerFromTree"];
-  readonly selectedTriggerState: LiveTriggers["selectedTriggerState"];
-  readonly triggerRowsWithFlags: LiveTriggers["triggerRowsWithFlags"];
-  readonly window: LiveTriggers["window"];
+  readonly archive: TriggerSession["archive"];
+  readonly dependencyTree: TriggerSession["dependencyTree"];
+  readonly desktop: TriggerSession["desktop"];
+  readonly fullTree: TriggerSession["fullTree"];
+  readonly moduleTree: TriggerSession["moduleTree"];
+  readonly nativeGraph: TriggerSession["nativeGraph"];
+  readonly pause: TriggerSession["pause"];
+  readonly run: TriggerSession["run"];
+  readonly selectItemParameters: TriggerSession["selectItemParameters"];
+  readonly selectTrigger: TriggerSession["selectTrigger"];
+  readonly selectTriggerFromTree: TriggerSession["selectTriggerFromTree"];
+  readonly selectedTriggerState: TriggerSession["selectedTriggerState"];
+  readonly triggerRowsWithFlags: TriggerSession["triggerRowsWithFlags"];
+  readonly window: TriggerSession["window"];
 };
 
 export async function roots(ctx: TriggerInspectionContext, w: EditorWindow) {
@@ -376,7 +376,7 @@ export async function selectItemParameters(
   ctx: TriggerInspectionContext,
   w: EditorWindow,
   args: z.infer<typeof triggerParametersSchema>,
-  selection?: Awaited<ReturnType<LiveTriggers["selectTrigger"]>>,
+  selection?: Awaited<ReturnType<TriggerSession["selectTrigger"]>>,
 ) {
   // A caller may already hold this selection under the editor lease. The native
   // selection command still checks its fingerprint before changing the caret.
@@ -401,7 +401,7 @@ export async function selectItemParameters(
       expected: selected.detail.fingerprint,
     }),
   );
-  let parameters: Awaited<ReturnType<LiveTriggers["moduleTree"]>> | undefined;
+  let parameters: Awaited<ReturnType<TriggerSession["moduleTree"]>> | undefined;
   let previous = "",
     stable = false;
   for (let i = 0; i < 30; i++) {

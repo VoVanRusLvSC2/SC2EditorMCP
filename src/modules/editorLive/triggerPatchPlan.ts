@@ -29,7 +29,7 @@ import {
   triggerDeclarationDeleteSchema,
   triggerCustomScriptSetSchema,
   triggerStateSetSchema,
-} from "./triggers.js";
+} from "./triggerContracts.js";
 import {
   triggerDeclarationSetSchema,
   triggerDeclarationRenameSchema,

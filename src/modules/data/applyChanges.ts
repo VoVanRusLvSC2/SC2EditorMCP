@@ -21,21 +21,21 @@ import { expandSpellRecipe, spellPreloads } from "./spellRecipe.js";
 import { DataTiming } from "./timing.js";
 import type { DataOperation, DataValidationReport } from "./types.js";
 import { validateDataDocuments } from "./validator.js";
-import type { DataWorkspace } from "./workspace.js";
+import type { CatalogAccess } from "./catalogAccess.js";
 export type ApplyChangesContext = {
-  readonly actorIssues: DataWorkspace["actorIssues"];
-  readonly animationModelReader: DataWorkspace["animationModelReader"];
-  readonly catalog: DataWorkspace["catalog"];
-  readonly crossReferences: DataWorkspace["crossReferences"];
-  readonly externalStringReferences: DataWorkspace["externalStringReferences"];
-  readonly extraRoots: DataWorkspace["extraRoots"];
-  readonly nativePackageProfile: DataWorkspace["nativePackageProfile"];
-  readonly open: DataWorkspace["open"];
-  readonly referenceGraph: DataWorkspace["referenceGraph"];
-  readonly references: DataWorkspace["references"];
-  readonly resolveAuthoringReferences: DataWorkspace["resolveAuthoringReferences"];
-  readonly schema: DataWorkspace["schema"];
-  readonly workspace: DataWorkspace["workspace"];
+  readonly actorIssues: CatalogAccess["actorIssues"];
+  readonly animationModelReader: CatalogAccess["animationModelReader"];
+  readonly catalog: CatalogAccess["catalog"];
+  readonly crossReferences: CatalogAccess["crossReferences"];
+  readonly externalStringReferences: CatalogAccess["externalStringReferences"];
+  readonly extraRoots: CatalogAccess["extraRoots"];
+  readonly nativePackageProfile: CatalogAccess["nativePackageProfile"];
+  readonly open: CatalogAccess["open"];
+  readonly referenceGraph: CatalogAccess["referenceGraph"];
+  readonly references: CatalogAccess["references"];
+  readonly resolveAuthoringReferences: CatalogAccess["resolveAuthoringReferences"];
+  readonly schema: CatalogAccess["schema"];
+  readonly workspace: CatalogAccess["workspace"];
 };
 
 export async function applyTracked(
@@ -122,7 +122,6 @@ export async function applyTracked(
     },
   };
 }
-
 
 async function prepareTrackedChanges(
   ctx: ApplyChangesContext,

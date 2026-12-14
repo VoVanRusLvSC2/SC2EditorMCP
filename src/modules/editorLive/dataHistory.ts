@@ -35,30 +35,30 @@ import {
   type DataGroupTimeline,
   type DataGroupTransition,
 } from "./dataGroupJournal.js";
-import type { LiveDataXml } from "./dataXml.js";
+import type { DataSession } from "./dataSession.js";
 import { type EditorWindow } from "./desktop.js";
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { NativeMemoryTimeout } from "./memoryDesktop.js";
 import { confirmedNativeSave } from "./refreshHistory.js";
 import { findLiveCatalogRow } from "./triggerCatalog.js";
 export type DataHistoryContext = {
-  readonly applyCandidate: LiveDataXml["applyCandidate"];
-  readonly archive: LiveDataXml["archive"];
-  readonly beginDataGroup: LiveDataXml["beginDataGroup"];
-  readonly desktop: LiveDataXml["desktop"];
-  readonly groupSnapshot: LiveDataXml["groupSnapshot"];
-  readonly groupStates: LiveDataXml["groupStates"];
-  readonly groupTickets: LiveDataXml["groupTickets"];
-  readonly groupUnitAbilityContext: LiveDataXml["groupUnitAbilityContext"];
-  readonly groupUnitAbilitySide: LiveDataXml["groupUnitAbilitySide"];
-  readonly observeCommittedBuffer: LiveDataXml["observeCommittedBuffer"];
-  readonly ownsNativeXml: LiveDataXml["ownsNativeXml"];
-  readonly pause: LiveDataXml["pause"];
-  readonly preflightCandidate: LiveDataXml["preflightCandidate"];
-  readonly savedCatalog: LiveDataXml["savedCatalog"];
-  readonly selectAnchorWithRetry: LiveDataXml["selectAnchorWithRetry"];
-  readonly window: LiveDataXml["window"];
-  readonly workspace: LiveDataXml["workspace"];
+  readonly applyCandidate: DataSession["applyCandidate"];
+  readonly archive: DataSession["archive"];
+  readonly beginDataGroup: DataSession["beginDataGroup"];
+  readonly desktop: DataSession["desktop"];
+  readonly groupSnapshot: DataSession["groupSnapshot"];
+  readonly groupStates: DataSession["groupStates"];
+  readonly groupTickets: DataSession["groupTickets"];
+  readonly groupUnitAbilityContext: DataSession["groupUnitAbilityContext"];
+  readonly groupUnitAbilitySide: DataSession["groupUnitAbilitySide"];
+  readonly observeCommittedBuffer: DataSession["observeCommittedBuffer"];
+  readonly ownsNativeXml: DataSession["ownsNativeXml"];
+  readonly pause: DataSession["pause"];
+  readonly preflightCandidate: DataSession["preflightCandidate"];
+  readonly savedCatalog: DataSession["savedCatalog"];
+  readonly selectAnchorWithRetry: DataSession["selectAnchorWithRetry"];
+  readonly window: DataSession["window"];
+  readonly workspace: DataSession["workspace"];
 };
 
 export async function groupSnapshot(

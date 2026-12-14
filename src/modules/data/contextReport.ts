@@ -1,13 +1,13 @@
 import { DataContextQuery } from "./contextQuery.js";
 import { flattenDataFields } from "./effectiveData.js";
-import type { DataWorkspace } from "./workspace.js";
+import type { CatalogAccess } from "./catalogAccess.js";
 export type ContextReportContext = {
-  readonly actorIssues: DataWorkspace["actorIssues"];
-  readonly contextPage: DataWorkspace["contextPage"];
-  readonly crossReferences: DataWorkspace["crossReferences"];
-  readonly references: DataWorkspace["references"];
-  readonly schema: DataWorkspace["schema"];
-  readonly validate: DataWorkspace["validate"];
+  readonly actorIssues: CatalogAccess["actorIssues"];
+  readonly contextPage: CatalogAccess["contextPage"];
+  readonly crossReferences: CatalogAccess["crossReferences"];
+  readonly references: CatalogAccess["references"];
+  readonly schema: CatalogAccess["schema"];
+  readonly validate: CatalogAccess["validate"];
 };
 
 export async function context(ctx: ContextReportContext, args: DataContextQuery = {}) {

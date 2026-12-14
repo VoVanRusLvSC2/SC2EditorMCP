@@ -17,3 +17,14 @@ export interface CatalogRecord {
   dependencyAvailability?: string;
   declarationOrder?: number;
 }
+
+export interface CatalogInput {
+  documents: { file: string; layer: string; xml: string }[];
+  domain: string;
+  id: string;
+  owner?: { domain: string; id: string; field: string };
+  mode: "card" | "graph";
+  complete: boolean;
+  locale: string;
+  strings?: string;
+}

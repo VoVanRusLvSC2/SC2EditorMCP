@@ -15,7 +15,7 @@ import {
   type DataAuthoringVerdict,
 } from "./authoringValidation.js";
 import type { DataOperation, DataValidationReport } from "./types.js";
-import type { DataWorkspace } from "./workspace.js";
+import type { CatalogAccess } from "./catalogAccess.js";
 export type BatchDataChangesRequest = {
   changes: Array<{ file: string; operations: DataOperation[] }>;
   componentListFile?: string;
@@ -28,13 +28,13 @@ export type BatchDataChangesRequest = {
 };
 
 interface BatchDataChangesServices {
-  workspace: DataWorkspace["workspace"];
-  extraRoots: DataWorkspace["extraRoots"];
-  catalog: DataWorkspace["catalog"];
-  externalStringReferences: DataWorkspace["externalStringReferences"];
-  references: DataWorkspace["references"];
-  schema: DataWorkspace["schema"];
-  resolveAuthoringReferences: DataWorkspace["resolveAuthoringReferences"];
+  workspace: CatalogAccess["workspace"];
+  extraRoots: CatalogAccess["extraRoots"];
+  catalog: CatalogAccess["catalog"];
+  externalStringReferences: CatalogAccess["externalStringReferences"];
+  references: CatalogAccess["references"];
+  schema: CatalogAccess["schema"];
+  resolveAuthoringReferences: CatalogAccess["resolveAuthoringReferences"];
 }
 export async function batchDataChanges(
   services: BatchDataChangesServices,

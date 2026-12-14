@@ -27,22 +27,22 @@ import {
   triggerVerifySchema,
 } from "./triggerContracts.js";
 import { createTriggerLibrary, libraryLimit, triggerLibrarySignature } from "./triggerLibrary.js";
-import type { LiveTriggers } from "./triggers.js";
+import type { TriggerSession } from "./triggerSession.js";
 export type TriggerLibraryImportContext = {
-  readonly applyImpl: LiveTriggers["applyImpl"];
-  readonly archive: LiveTriggers["archive"];
-  readonly desktop: LiveTriggers["desktop"];
-  readonly factory: LiveTriggers["factory"];
-  readonly nativeGraph: LiveTriggers["nativeGraph"];
-  readonly pause: LiveTriggers["pause"];
-  readonly plans: LiveTriggers["plans"];
-  readonly prepareImpl: LiveTriggers["prepareImpl"];
-  readonly readImportedLibrary: LiveTriggers["readImportedLibrary"];
-  readonly restoreImportedLibrary: LiveTriggers["restoreImportedLibrary"];
-  readonly roots: LiveTriggers["roots"];
-  readonly run: LiveTriggers["run"];
-  readonly window: LiveTriggers["window"];
-  readonly workspace: LiveTriggers["workspace"];
+  readonly applyImpl: TriggerSession["applyImpl"];
+  readonly archive: TriggerSession["archive"];
+  readonly desktop: TriggerSession["desktop"];
+  readonly factory: TriggerSession["factory"];
+  readonly nativeGraph: TriggerSession["nativeGraph"];
+  readonly pause: TriggerSession["pause"];
+  readonly plans: TriggerSession["plans"];
+  readonly prepareImpl: TriggerSession["prepareImpl"];
+  readonly readImportedLibrary: TriggerSession["readImportedLibrary"];
+  readonly restoreImportedLibrary: TriggerSession["restoreImportedLibrary"];
+  readonly roots: TriggerSession["roots"];
+  readonly run: TriggerSession["run"];
+  readonly window: TriggerSession["window"];
+  readonly workspace: TriggerSession["workspace"];
 };
 
 export async function create(

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { PlanStore } from "../../core/planStore.js";
 import { Worker } from "node:worker_threads";
-import type { CatalogInput } from "./encounterCatalog.js";
+import type { CatalogInput } from "./catalogTypes.js";
 
 type Result = Record<string, unknown>;
 // Serial requests share one immutable revision. Bound live data and release idle workers.

@@ -1,6 +1,6 @@
-import type { DataWorkspace } from "./workspace.js";
+import type { context } from "./contextReport.js";
 
-type DataContext = Awaited<ReturnType<DataWorkspace["context"]>>;
+type DataContext = Awaited<ReturnType<typeof context>>;
 type PeekContext = Pick<DataContext, "objects" | "pagination" | "coverageIssues"> & {
   coveragePagination?: { total: number };
 };

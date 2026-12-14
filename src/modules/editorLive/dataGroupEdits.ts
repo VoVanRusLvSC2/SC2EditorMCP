@@ -40,28 +40,28 @@ import {
   transitionGroup,
   type DataGroup,
 } from "./dataGroupJournal.js";
-import type { LiveDataXml } from "./dataXml.js";
+import type { DataSession } from "./dataSession.js";
 import { withEditorSequenceLease } from "./editorLease.js";
 import { findLiveCatalogEntry, liveCatalogReferenceLimit } from "./triggerCatalog.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
 export type DataGroupEditsContext = {
-  readonly archive: LiveDataXml["archive"];
-  readonly currentTimeline: LiveDataXml["currentTimeline"];
-  readonly desktop: LiveDataXml["desktop"];
-  readonly groupFrame: LiveDataXml["groupFrame"];
-  readonly groupSnapshot: LiveDataXml["groupSnapshot"];
-  readonly groupStates: LiveDataXml["groupStates"];
-  readonly groupTickets: LiveDataXml["groupTickets"];
-  readonly groupUnitAbilityContext: LiveDataXml["groupUnitAbilityContext"];
-  readonly groupUnitAbilitySide: LiveDataXml["groupUnitAbilitySide"];
-  readonly moveGroup: LiveDataXml["moveGroup"];
-  readonly pause: LiveDataXml["pause"];
-  readonly prepareAuthor: LiveDataXml["prepareAuthor"];
-  readonly prepareGroupCatalog: LiveDataXml["prepareGroupCatalog"];
-  readonly run: LiveDataXml["run"];
-  readonly savedCatalog: LiveDataXml["savedCatalog"];
-  readonly savedDataspaceAnchor: LiveDataXml["savedDataspaceAnchor"];
-  readonly window: LiveDataXml["window"];
+  readonly archive: DataSession["archive"];
+  readonly currentTimeline: DataSession["currentTimeline"];
+  readonly desktop: DataSession["desktop"];
+  readonly groupFrame: DataSession["groupFrame"];
+  readonly groupSnapshot: DataSession["groupSnapshot"];
+  readonly groupStates: DataSession["groupStates"];
+  readonly groupTickets: DataSession["groupTickets"];
+  readonly groupUnitAbilityContext: DataSession["groupUnitAbilityContext"];
+  readonly groupUnitAbilitySide: DataSession["groupUnitAbilitySide"];
+  readonly moveGroup: DataSession["moveGroup"];
+  readonly pause: DataSession["pause"];
+  readonly prepareAuthor: DataSession["prepareAuthor"];
+  readonly prepareGroupCatalog: DataSession["prepareGroupCatalog"];
+  readonly run: DataSession["run"];
+  readonly savedCatalog: DataSession["savedCatalog"];
+  readonly savedDataspaceAnchor: DataSession["savedDataspaceAnchor"];
+  readonly window: DataSession["window"];
 };
 
 export async function prepareGroupCatalog(

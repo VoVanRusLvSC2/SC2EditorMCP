@@ -18,7 +18,7 @@ import {
   triggerChildPath,
   triggerSection,
 } from "./triggerPaths.js";
-import type { LiveTriggers } from "./triggers.js";
+import type { Graph } from "./triggerGraphSchema.js";
 
 export const triggerTargetSchema = z
   .object({ archive: z.string().min(1).max(4096), windowId: z.string().regex(/^\d+$/) })
@@ -705,7 +705,7 @@ export interface PreparedLibrary {
   expires: number;
   nativeProfile: unknown;
 }
-export type TriggerGraph = Awaited<ReturnType<LiveTriggers["snapshot"]>>["graph"];
+export type TriggerGraph = Graph;
 export interface TriggerLibraryHistoryCapture {
   name: string;
   target: Target;
