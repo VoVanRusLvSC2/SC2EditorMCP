@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID, createHash } from "node:crypto";
-import type { FileSnapshot } from "./fileTransactions.js";
+import type { FileSnapshot } from "./fileSnapshot.js";
 
 interface JournalEntry { file:string; originalExists:boolean; afterExists:boolean; originalSha256:string; afterSha256:string; before:string; after?:string }
 interface JournalManifest { version:1; state:"prepared"|"committed"; entries:JournalEntry[]; revisionId?:string; committedAt?:number }

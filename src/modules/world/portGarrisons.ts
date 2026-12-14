@@ -7,7 +7,8 @@ import type { PortFloor } from "./portLandscape.js";
 import { placePortOutpost } from "./portOutposts.js";
 
 type Site = PortFloor["role"] | "lowerFort";
-export type PortUnit = Point2 & { catalogId: string; owner: number; radius: number; site: Site | "patrol"; post?: string };
+import type { PortUnit } from "./portOutposts.js";
+export type { PortUnit } from "./portOutposts.js";
 const camp: Partial<Record<Site, { owner: number; buildings: string[]; guards: string[]; minerals?: number }>> = {
   arrival: { owner: 1, buildings: ["CommandCenter", "Barracks", "Factory", "SupplyDepot", "SupplyDepot"],
     guards: ["SCV", "SCV", "SCV", "SCV", "Marine", "Marine", "Marine", "Marine", "Medic"], minerals: 7 },

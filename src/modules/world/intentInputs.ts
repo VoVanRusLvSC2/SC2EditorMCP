@@ -173,3 +173,5 @@ export const worldIntent = z
   });
 export const intentSeed = z.number().int().nonnegative().max(0x7fffffff);
 export { cardinalSector, sector, basin, zone, links, basins, layoutVariant };
+
+export type WorldIntent = z.output<typeof worldIntent>;

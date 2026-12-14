@@ -22,6 +22,11 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run architecture:check
+      - name: Retained record integrity and offline stability
+        run: |
+          node scripts/check-verification-evidence.mjs --integrity-only
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test dist/tests/releaseAcceptance.test.js dist/tests/qualityPlan.test.js dist/tests/previewCache.test.js dist/tests/workspaceLock.test.js dist/tests/aiAnalysis.test.js dist/tests/cutsceneTimelinePlan.test.js
       - name: Self-contained dispatch, lifecycle and batch contracts
         run: node --test dist/tests/refactoringBoundaries.test.js dist/tests/qualitySession.test.js scripts/manage-install.test.mjs dist/tests/mcpBatch.test.js dist/tests/planStore.test.js dist/tests/modkitReceipt.test.js scripts/architecture.test.mjs scripts/workflow-index.test.mjs
       - name: Campaign planning, coverage and review regressions

@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 import type { GameResult } from "../../integrations/game/transport.js";
-import type { TestCheck, CheckState } from "./schemas.js";
+import type { TestCheck, CheckState } from "./checkTypes.js";
 import { MovementClock } from "./movementClock.js";
 
 const name = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);

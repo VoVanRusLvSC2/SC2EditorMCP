@@ -78,8 +78,8 @@ export const testManifestSchema=z.object({
  for(const v of m.game?.views??[]){if(ids.has(v.id))c.addIssue({code:'custom',message:'Duplicate check ID: '+v.id});ids.add(v.id);}
 });
 export type TestManifest=z.infer<typeof testManifestSchema>;
-export type CheckState='passed'|'failed'|'unsupported'|'inconclusive'|'not_checked';
-export interface TestCheck {id:string;status:CheckState;required:boolean;reason?:string;evidence?:Record<string,unknown>}
+import type { CheckState, TestCheck } from "./checkTypes.js";
+export type { CheckState, TestCheck } from "./checkTypes.js";
 export function testVerdict(checks:TestCheck[]):CheckState {
  const required=checks.filter(c=>c.required);
  if(checks.some(c=>c.status==='failed'))return 'failed';

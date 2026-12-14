@@ -1,4 +1,4 @@
-import { cardinalSector, worldIntent } from "./intentInputs.js";
+import { cardinalSector, type WorldIntent } from "./intentInputs.js";
 export { worldIntent, intentSeed } from "./intentInputs.js";
 import * as z from "zod/v4";
 import type { TerrainSet } from "../document/codecs/flatTerrainFactory.js";
@@ -15,7 +15,7 @@ import { fitRegionalBasin } from "./regionalBasins.js";
 import { fitJungleSites } from "./jungleSites.js";
 import { resolveLandscapeZones } from "./landscapeSemantics.js";
 import { sectors } from "./sectors.js";
-export type WorldIntent = z.output<typeof worldIntent>;
+export type { WorldIntent } from "./intentInputs.js";
 type Zone = WorldIntent["zones"][number];
 type SpecInput = z.input<typeof worldSpec>;
 type Link = SpecInput["connections"][number];

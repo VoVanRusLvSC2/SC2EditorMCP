@@ -102,70 +102,7 @@ export function createProjectServer(project: Project) {
     selection,
     enabled("ui") ? project.galaxyToolkit : undefined,
   );
-  if (enabled("document"))
-    registerDocumentTools(
-      server,
-      deferredReceiver(() => project.document),
-    );
-  if (enabled("settings"))
-    registerSettingsTools(
-      server,
-      deferredReceiver(() => project.settings),
-    );
-  if (enabled("casc")) registerCascTools(server, project.casc);
-  if (
-    enabled("lighting") ||
-    enabled("terrain") ||
-    enabled("cutscene") ||
-    enabled("cutscene-preview")
-  )
-    registerLightingTools(
-      server,
-      deferredReceiver(() => project.lighting),
-    );
-  if (enabled("cutscene") || enabled("cutscene-preview"))
-    registerCutscenePreviewTools(
-      server,
-      deferredReceiver(() => project.cutscenePreview),
-    );
-  if (enabled("assets"))
-    registerAssetTools(
-      server,
-      deferredReceiver(() => project.assets),
-      deferredReceiver(() => project.cutscenePreview),
-    );
-  if (enabled("ui")) {
-    registerUiPreviewTools(
-      server,
-      deferredReceiver(() => project.uiPreview),
-    );
-    const dialogs = deferredReceiver(() => project.dialogPreview);
-    registerDialogPreviewTools(server, dialogs);
-    registerPreviewBatch(server, dialogs);
-  }
-  if (enabled("map"))
-    registerMapTools(
-      server,
-      deferredReceiver(() => project.map),
-    );
-  if (enabled("script")) registerRecoveryTools(server, project.workspace);
-  if (enabled("mission")) {
-    registerWorldTools(
-      server,
-      () => project.world,
-      () => project.testing,
-      () => project.terrain,
-      () => project.trigger,
-    );
-    registerMissionTools(
-      server,
-      deferredReceiver(() => project.mission),
-      {
-        tests: () => project.testing,
-        editor: () => project.nativeGate.protect(project.nativeEditor),
-      },
-    );
-  }
+  registerOfflineFeatures(server, project, enabled);
   if (enabled("live") || enabled("editor-live"))
     project.live.current.refresh.nativeCompiled = (id) =>
       project.nativeGate.protect(project.nativeEditor).compiledGalaxy(id);
@@ -366,4 +303,75 @@ export function createProjectServer(project: Project) {
     );
   }
   return server;
+}
+
+function registerOfflineFeatures(
+  server: McpServer,
+  project: Project,
+  enabled: (name: (typeof publicModules)[number]) => boolean,
+) {
+  if (enabled("document"))
+    registerDocumentTools(
+      server,
+      deferredReceiver(() => project.document),
+    );
+  if (enabled("settings"))
+    registerSettingsTools(
+      server,
+      deferredReceiver(() => project.settings),
+    );
+  if (enabled("casc")) registerCascTools(server, project.casc);
+  if (
+    enabled("lighting") ||
+    enabled("terrain") ||
+    enabled("cutscene") ||
+    enabled("cutscene-preview")
+  )
+    registerLightingTools(
+      server,
+      deferredReceiver(() => project.lighting),
+    );
+  if (enabled("cutscene") || enabled("cutscene-preview"))
+    registerCutscenePreviewTools(
+      server,
+      deferredReceiver(() => project.cutscenePreview),
+    );
+  if (enabled("assets"))
+    registerAssetTools(
+      server,
+      deferredReceiver(() => project.assets),
+      deferredReceiver(() => project.cutscenePreview),
+    );
+  if (enabled("ui")) {
+    registerUiPreviewTools(
+      server,
+      deferredReceiver(() => project.uiPreview),
+    );
+    const dialogs = deferredReceiver(() => project.dialogPreview);
+    registerDialogPreviewTools(server, dialogs);
+    registerPreviewBatch(server, dialogs);
+  }
+  if (enabled("map"))
+    registerMapTools(
+      server,
+      deferredReceiver(() => project.map),
+    );
+  if (enabled("script")) registerRecoveryTools(server, project.workspace);
+  if (enabled("mission")) {
+    registerWorldTools(
+      server,
+      () => project.world,
+      () => project.testing,
+      () => project.terrain,
+      () => project.trigger,
+    );
+    registerMissionTools(
+      server,
+      deferredReceiver(() => project.mission),
+      {
+        tests: () => project.testing,
+        editor: () => project.nativeGate.protect(project.nativeEditor),
+      },
+    );
+  }
 }

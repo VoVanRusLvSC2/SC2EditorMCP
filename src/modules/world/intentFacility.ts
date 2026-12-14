@@ -2,7 +2,7 @@ import type { input } from "zod/v4";
 import type { TerrainSet } from "../document/codecs/flatTerrainFactory.js";
 import type { Point2 } from "../terrain/types.js";
 import type { worldFacility } from "./facility.js";
-import type { WorldIntent } from "./intent.js";
+import type { WorldIntent } from "./intentInputs.js";
 import { seedFor, type WorldLayout } from "./plan.js";
 import type { RoomPassport } from "./workstations.js";
 import {

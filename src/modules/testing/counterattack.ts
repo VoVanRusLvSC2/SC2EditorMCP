@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import { gameBody } from "../../integrations/game/actionEvents.js";
 import type { GameResult } from "../../integrations/game/transport.js";
-import type { TestCheck } from "./schemas.js";
+import type { TestCheck } from "./checkTypes.js";
 
 const point = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
 const unitType = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,127}$/);

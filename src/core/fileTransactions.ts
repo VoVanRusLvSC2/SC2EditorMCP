@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { withWorkspaceLock } from "./workspaceLock.js";
 import { prepareFileJournal, commitFileJournal, discardFileJournal, type FileJournal } from "./recoveryJournal.js";
 
-export interface FileSnapshot { bytes: Buffer; exists: boolean }
+import type { FileSnapshot } from "./fileSnapshot.js";
+export type { FileSnapshot } from "./fileSnapshot.js";
 /** Records which writes completed and which files were restored after a transaction failed. */
 export class FileTransactionFailure extends Error {
   readonly code="FILE_TRANSACTION_FAILED";

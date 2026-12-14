@@ -1,3 +1,4 @@
+import { buildToolIndex, checkPortableTools } from "./tool-contract.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -95,4 +96,24 @@ test("workflow SDK preserves every route and the hidden handler contract across 
     await exit;
     clearTimeout(timer);
   }
+});
+
+test("portable discovery checks schemas and identities independently of counts and ordering", () => {
+  const tool = (name) => ({ name, inputSchema: { type: "object" } });
+  const a = tool("read"),
+    b = tool("edit"),
+    c = tool("review");
+  const index = buildToolIndex([a, b], [a]);
+  checkPortableTools(index, [b, a]);
+  assert.throws(() => checkPortableTools(index, [a, c]), /Missing SDK tool: edit/);
+  assert.throws(() => checkPortableTools(index, [a, b, c]), /Unindexed SDK tools/);
+  assert.throws(() => checkPortableTools(index, [a, a]), /Duplicate tool/);
+  assert.throws(
+    () =>
+      checkPortableTools(index, [a, { ...b, inputSchema: { type: "object", required: ["id"] } }]),
+    /contract mismatch/,
+  );
+  assert.throws(() => checkPortableTools({ ...index, hidden: [] }, [a, b]), /Stale hidden/);
+  assert.throws(() => buildToolIndex([a, b], [c]), /Workflow contract/);
+  assert.throws(() => buildToolIndex([a, b], [a, a]), /Duplicate tool/);
 });

@@ -2,7 +2,6 @@
   "sizes": {
     "src/modules/cutscenePreview/gpu.ts": 55782,
     "src/modules/cutscenePreview/manualCoverage.ts": 72371,
-    "src/modules/cutscenePreview/previewEngine.ts": 67029,
     "src/modules/world/materialStudies.ts": 59883
   },
   "large": {
@@ -13,18 +12,6 @@
     "src/app/authoringScript.ts:.shorthand#1": {
       "lines": 487,
       "complexity": 218
-    },
-    "src/app/authoringTools.ts:.registerAuthoringTools#1": {
-      "lines": 304,
-      "complexity": 3
-    },
-    "src/app/server.ts:.createProjectServer#1": {
-      "lines": 297,
-      "complexity": 43
-    },
-    "src/app/toolResults.ts:.compactGeneralResult#1": {
-      "lines": 273,
-      "complexity": 89
     },
     "src/gui/api.ts:.writeApi#1": {
       "lines": 295,
@@ -42,14 +29,6 @@
       "lines": 682,
       "complexity": 10
     },
-    "src/modules/ai/applyAiChanges.ts:.applyAiChanges.undefined#2": {
-      "lines": 380,
-      "complexity": 106
-    },
-    "src/modules/ai/applyAiChanges.ts:.applyAiChanges#1": {
-      "lines": 429,
-      "complexity": 10
-    },
     "src/modules/cutscenePreview/gpu.ts:.createGpuRenderer.draw#1": {
       "lines": 36,
       "complexity": 92
@@ -57,10 +36,6 @@
     "src/modules/cutscenePreview/materialTextures.ts:.createMaterialTextureAdapter#1": {
       "lines": 432,
       "complexity": 1
-    },
-    "src/modules/cutscenePreview/previewEngine.ts:PreviewEngine.previewTracked#1": {
-      "lines": 1478,
-      "complexity": 348
     },
     "src/modules/cutscenePreview/render.ts:.renderCutscene#1": {
       "lines": 15,
@@ -392,9 +367,6 @@
     }
   },
   "cycles": [
-    "src/app/telemetry.ts | src/app/toolExecutor.ts",
-    "src/core/fileTransactions.ts | src/core/recoveryJournal.ts",
-    "src/modules/ai/applyAiChanges.ts | src/modules/ai/workspace.ts",
     "src/modules/data/abilityCharges.ts | src/modules/data/abilityRecipes.ts | src/modules/data/actorRecipes.ts | src/modules/data/cardBindings.ts | src/modules/data/configureRecipes.ts | src/modules/data/document.ts | src/modules/data/fieldPath.ts | src/modules/data/learnRecipe.ts | src/modules/data/projectileRecipe.ts | src/modules/data/spellRecipe.ts | src/modules/data/types.ts | src/modules/data/unitAnimations.ts | src/modules/data/unitCopyRecipe.ts | src/modules/data/veterancyRecipe.ts | src/modules/data/xpSearchRecipe.ts",
     "src/modules/data/applyChanges.ts | src/modules/data/batchDataChanges.ts | src/modules/data/catalogSession.ts | src/modules/data/contextReport.ts | src/modules/data/encounterCatalog.ts | src/modules/data/peek.ts | src/modules/data/workspace.ts",
     "src/modules/editorLive/componentTransfer.ts | src/modules/editorLive/regionTransfer.ts | src/modules/editorLive/settingsTransfer.ts",
@@ -404,15 +376,9 @@
     "src/modules/mission/buildSpec.ts | src/modules/mission/gameplay.ts | src/modules/mission/layout.ts",
     "src/modules/placement/planPlacementLocation.ts | src/modules/placement/planScatter.ts | src/modules/placement/workspace.ts | src/modules/terrain/locationPlanner.ts | src/modules/terrain/planOwnedLandscape.ts | src/modules/terrain/workspace.ts",
     "src/modules/terrain/cliffDoodad.ts | src/modules/terrain/document.ts | src/modules/terrain/foliage.ts | src/modules/terrain/geometryCopy.ts | src/modules/terrain/lighting.ts | src/modules/terrain/lightingMap.ts | src/modules/terrain/loadContract.ts | src/modules/terrain/materialPattern.ts | src/modules/terrain/nativeGeometry.ts | src/modules/terrain/operations.ts | src/modules/terrain/paintedCellMasks.ts | src/modules/terrain/textureCopy.ts | src/modules/terrain/types.ts | src/modules/terrain/waterCopy.ts",
-    "src/modules/terrain/landscapeOwnership.ts | src/modules/terrain/landscapeRouteSource.ts",
-    "src/modules/terrain/surface/tools.ts | src/modules/terrain/tools.ts",
-    "src/modules/testing/combatChecks.ts | src/modules/testing/counterattack.ts | src/modules/testing/presentationChecks.ts | src/modules/testing/schemas.ts",
     "src/modules/trigger/authoring.ts | src/modules/trigger/guiRegistry.ts | src/modules/trigger/registration.ts | src/modules/trigger/typeSystem.ts | src/modules/trigger/xmlFragments.ts",
     "src/modules/trigger/graphEdits.ts | src/modules/trigger/planGuiTriggers.ts | src/modules/trigger/workspace.ts",
     "src/modules/world/agriaHabitat.ts | src/modules/world/agriaPlanting.ts | src/modules/world/baseCliffs.ts | src/modules/world/defenseLayout.ts | src/modules/world/eastPerimeter.ts | src/modules/world/facility.ts | src/modules/world/floorJoints.ts | src/modules/world/freightArchitecture.ts | src/modules/world/freightBlocks.ts | src/modules/world/landscapeSemantics.ts | src/modules/world/missionArchitecture.ts | src/modules/world/palettes.ts | src/modules/world/plan.ts | src/modules/world/planInputs.ts | src/modules/world/portCells.ts | src/modules/world/portDistricts.ts | src/modules/world/portFinishing.ts | src/modules/world/portFrontages.ts | src/modules/world/portLandscape.ts | src/modules/world/portLandscapeInputs.ts | src/modules/world/portShorePassages.ts | src/modules/world/portSurfaceWorks.ts | src/modules/world/railDistrictScenes.ts | src/modules/world/railInterchanges.ts | src/modules/world/regionalLighting.ts | src/modules/world/regionalMassif.ts | src/modules/world/roomDressing.ts | src/modules/world/ruralMeanders.ts | src/modules/world/structureLayout.ts | src/modules/world/structures.ts | src/modules/world/tarsonisDressing.ts | src/modules/world/woodlandPalette.ts | src/modules/world/workYards.ts | src/modules/world/worldGeometry.ts",
-    "src/modules/world/applyEnvironment.ts | src/modules/world/architectureAtlas.ts | src/modules/world/architectureGrid.ts | src/modules/world/archiveSurvey.ts | src/modules/world/archiveVerification.ts | src/modules/world/assembleScene.ts | src/modules/world/atlasGroups.ts | src/modules/world/buildFoundation.ts | src/modules/world/buildMission.ts | src/modules/world/campaignBriefing.ts | src/modules/world/campaignConcept.ts | src/modules/world/campaignCritic.ts | src/modules/world/campaignProfile.ts | src/modules/world/campaignRefinement.ts | src/modules/world/campaignSearch.ts | src/modules/world/campaignStudies.ts | src/modules/world/cellIndex.ts | src/modules/world/cellPurpose.ts | src/modules/world/comparePlans.ts | src/modules/world/describeBuild.ts | src/modules/world/frozenScene.ts | src/modules/world/geographyComparison.ts | src/modules/world/layoutSimilarity.ts | src/modules/world/missionArchitectureViews.ts | src/modules/world/missionFieldSheet.ts | src/modules/world/missionTriggerSheet.ts | src/modules/world/planningStages.ts | src/modules/world/renderBuildPreviews.ts | src/modules/world/reviewStages.ts | src/modules/world/skeletonLayers.ts | src/modules/world/spatialEntityAtlas.ts | src/modules/world/tacticalScheme.ts | src/modules/world/triggerSchemeWorkspace.ts | src/modules/world/verifyBuild.ts | src/modules/world/workspace.ts | src/modules/world/zonePlanning.ts",
-    "src/modules/world/gameSilhouette.ts | src/modules/world/sceneVisibility.ts",
-    "src/modules/world/intent.ts | src/modules/world/intentFacility.ts",
-    "src/modules/world/portGarrisons.ts | src/modules/world/portOutposts.ts"
+    "src/modules/world/applyEnvironment.ts | src/modules/world/architectureAtlas.ts | src/modules/world/architectureGrid.ts | src/modules/world/archiveSurvey.ts | src/modules/world/archiveVerification.ts | src/modules/world/assembleScene.ts | src/modules/world/atlasGroups.ts | src/modules/world/buildFoundation.ts | src/modules/world/buildMission.ts | src/modules/world/campaignBriefing.ts | src/modules/world/campaignConcept.ts | src/modules/world/campaignCritic.ts | src/modules/world/campaignProfile.ts | src/modules/world/campaignRefinement.ts | src/modules/world/campaignSearch.ts | src/modules/world/campaignStudies.ts | src/modules/world/cellIndex.ts | src/modules/world/cellPurpose.ts | src/modules/world/comparePlans.ts | src/modules/world/describeBuild.ts | src/modules/world/frozenScene.ts | src/modules/world/geographyComparison.ts | src/modules/world/layoutSimilarity.ts | src/modules/world/missionArchitectureViews.ts | src/modules/world/missionFieldSheet.ts | src/modules/world/missionTriggerSheet.ts | src/modules/world/planningStages.ts | src/modules/world/renderBuildPreviews.ts | src/modules/world/reviewStages.ts | src/modules/world/skeletonLayers.ts | src/modules/world/spatialEntityAtlas.ts | src/modules/world/tacticalScheme.ts | src/modules/world/triggerSchemeWorkspace.ts | src/modules/world/verifyBuild.ts | src/modules/world/workspace.ts | src/modules/world/zonePlanning.ts"
   ]
 }

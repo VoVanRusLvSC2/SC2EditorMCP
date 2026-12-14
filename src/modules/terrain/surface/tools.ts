@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import type { TerrainToolContext } from "../tools.js";
+import type { Workspace } from "../../../core/workspace.js";
 import type { SurfaceSnapshot, CellEdit } from "./core/index.js";
 const scope = { directory: z.string().max(512).default("") };
 const coordinate = { x: z.number().int().min(0), y: z.number().int().min(0) };
@@ -65,7 +65,10 @@ function response(result: unknown, isError = false) {
   }
   return { isError, content: [{ type: "text" as const, text }] };
 }
-export function registerTerrainSurfaceTools(server: McpServer, context: TerrainToolContext): void {
+export function registerTerrainSurfaceTools(
+  server: McpServer,
+  context: { workspace: { workspace: Workspace } },
+): void {
   async function run(directory: string, work: (snapshot: SurfaceSnapshot) => unknown) {
     try {
       const { TerrainSurfaceWorkspace } = await import("./workspace.js");

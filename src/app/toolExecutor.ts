@@ -1,6 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { performance } from "node:perf_hooks";
-import type { ToolTelemetry } from "./telemetry.js";
 
 export type ToolCallback = (args: unknown, context: unknown) => unknown | Promise<unknown>;
 export interface InvocationSpan {
@@ -9,16 +8,24 @@ export interface InvocationSpan {
   origin: "direct" | "internal";
 }
 
+export interface InvocationRecorder {
+  record(
+    tool: string,
+    args: unknown,
+    result: unknown,
+    durationMs: number,
+    span?: InvocationSpan,
+  ): void;
+  flush?(): Promise<void>;
+}
+
 /** Both MCP and batch invocations pass through this boundary after schema parsing. */
 export class ToolExecutor {
   private readonly spans = new AsyncLocalStorage<InvocationSpan>();
   private readonly running = new Set<Promise<unknown>>();
   private sequence = 0;
 
-  constructor(
-    private readonly telemetry: Pick<ToolTelemetry, "record"> &
-      Partial<Pick<ToolTelemetry, "flush">>,
-  ) {}
+  constructor(private readonly telemetry: InvocationRecorder) {}
 
   async drain() {
     // An active invocation can still start nested work while shutdown waits.

@@ -1,12 +1,12 @@
 import {gameSilhouette} from "./gameSilhouette.js";
-import type { Geometry, Vec3 } from "../assets/measurement.js";
+import type { Vec3 } from "../assets/measurement.js";
 import { catalogScale, type DecorPalette, type DecorModel } from "../placement/decorPalette.js";
 import type { PlacedObjectRecord } from "../../core/formats/placementDocument.js";
 import type { ViewRequest } from "./sceneReview.js";
 import type { WorldSpec } from "./plan.js";
 
-type Mesh = Pick<Geometry, "positions" | "indices" | "bounds">;
-export type Instance = { id: number; actor: string; at: Vec3; scale: Vec3; rotation: number; mesh: Mesh };
+import type { Instance } from "./gameSilhouette.js";
+export type { Instance } from "./gameSilhouette.js";
 const minus = (p: Vec3, q: Vec3): Vec3 => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
 const dot = (p: Vec3, q: Vec3) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
 const cross = (p: Vec3, q: Vec3): Vec3 => [

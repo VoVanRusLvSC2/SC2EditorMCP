@@ -1,3 +1,4 @@
+import { buildToolIndex } from "./tool-contract.mjs";
 import { setTimeout, clearTimeout } from "node:timers";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -58,16 +59,9 @@ async function list(profile) {
 try {
   const all = await list("all"),
     workflow = await list("workflow");
-  const names = new Set(all.map((t) => t.name));
-  if (!all.length || !workflow.length || names.size !== all.length)
-    throw Error("TOOL_INDEX_INVALID");
   await writeFile(
     join(dist, "app", "tool-index.json"),
-    JSON.stringify({
-      all,
-      workflow,
-      hidden: all.filter((t) => !workflow.some((w) => w.name === t.name)).map((t) => t.name),
-    }),
+    JSON.stringify(buildToolIndex(all, workflow)),
   );
 } finally {
   await rm(root, { recursive: true, force: true });

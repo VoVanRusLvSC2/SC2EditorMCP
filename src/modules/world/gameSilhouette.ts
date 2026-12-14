@@ -1,5 +1,7 @@
-import type { Vec3 } from "../assets/measurement.js";
-import type { Instance } from "./sceneVisibility.js";
+import type { Geometry, Vec3 } from "../assets/measurement.js";
+type Mesh = Pick<Geometry, "positions" | "indices" | "bounds">;
+export type Instance = { id: number; actor: string; at: Vec3; scale: Vec3; rotation: number; mesh: Mesh };
+
 
 const width = 320,
   height = 180,

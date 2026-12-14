@@ -555,6 +555,71 @@ function compactGeneralResult(value: unknown) {
       );
     }
   }
+  appendOperationalSummary(v, out);
+  for (const key of ["plan", "transaction"])
+    if (v[key] && typeof v[key] === "object") out[key] = compactResult(v[key]);
+  if (Array.isArray(v.changed) && v.changed.every((item) => typeof item === "string")) {
+    out.changed = v.changed.slice(0, 16).map((item: string) => item.slice(0, 1024));
+    out.changedTotal = v.changed.length;
+    if (v.changed.length > 16) out.changedTruncated = true;
+  }
+  if (
+    typeof v.fingerprint === "string" &&
+    (v.mode === "local_data_catalog" ||
+      (v.application === "current_document" && v.snapshotId && v.anchor))
+  )
+    out.fingerprint = v.fingerprint;
+  if (Array.isArray(v.diagnostics))
+    out.diagnostics = v.diagnostics.slice(0, 8).map((item) => {
+      const text = JSON.stringify(item);
+      return text.length <= 4000 ? item : { truncated: true, preview: text.slice(0, 1000) };
+    });
+  if (Array.isArray(v.files)) {
+    out.filesTotal = v.files.length;
+    out.files = v.files
+      .slice(0, 8)
+      .map((item) =>
+        typeof item === "string"
+          ? item
+          : item && typeof item === "object"
+            ? Object.fromEntries(
+                Object.entries(item).filter(
+                  ([key, val]) =>
+                    ["file", "path", "name", "action", "sha256", "bytes", "changed"].includes(
+                      key,
+                    ) && typeof val !== "object",
+                ),
+              )
+            : item,
+      );
+    if (v.files.length > 8) out.filesTruncated = true;
+  }
+  if (Array.isArray(v.variants)) out.variants = v.variants.slice(0, 8).map(compactResult);
+  if (Array.isArray(v.items))
+    out.items = v.items.slice(0, 8).map((item) => {
+      const raw = JSON.stringify(item);
+      return raw.length <= 2000 ? item : { truncated: true, preview: raw.slice(0, 1000) };
+    });
+  if (Array.isArray(v.players)) out.players = v.players.slice(0, 16);
+  if (Array.isArray(v.objects))
+    out.objects = v.objects.slice(0, 8).map((item) => {
+      const raw = JSON.stringify(item);
+      return raw.length <= 3000 ? item : { truncated: true, preview: raw.slice(0, 1000) };
+    });
+  if (Array.isArray(v.items) && v.items.length > 8 && typeof v.offset === "number") {
+    out.nextOffset = v.offset + 8;
+    out.responseTruncated = true;
+  }
+  if (Array.isArray(v.objects) && v.objects.length > 8 && typeof v.offset === "number") {
+    out.nextOffset = v.offset + 8;
+    out.responseTruncated = true;
+  }
+  if (typeof v.objects === "number") out.objects = v.objects;
+  if (!Object.keys(out).length) out.resultAvailable = true;
+  return out;
+}
+
+function appendOperationalSummary(v: Record<string, unknown>, out: Record<string, unknown>) {
   if (v.status === "preparation_failed" && v.result && typeof v.result === "object") {
     const nested = v.result as Record<string, unknown>;
     const failedStep = Array.isArray(nested.steps)
@@ -650,65 +715,4 @@ function compactGeneralResult(value: unknown) {
       if (source.nextOffset !== undefined) receipt.nextOffset = source.nextOffset;
     }
   }
-  for (const key of ["plan", "transaction"])
-    if (v[key] && typeof v[key] === "object") out[key] = compactResult(v[key]);
-  if (Array.isArray(v.changed) && v.changed.every((item) => typeof item === "string")) {
-    out.changed = v.changed.slice(0, 16).map((item: string) => item.slice(0, 1024));
-    out.changedTotal = v.changed.length;
-    if (v.changed.length > 16) out.changedTruncated = true;
-  }
-  if (
-    typeof v.fingerprint === "string" &&
-    (v.mode === "local_data_catalog" ||
-      (v.application === "current_document" && v.snapshotId && v.anchor))
-  )
-    out.fingerprint = v.fingerprint;
-  if (Array.isArray(v.diagnostics))
-    out.diagnostics = v.diagnostics.slice(0, 8).map((item) => {
-      const text = JSON.stringify(item);
-      return text.length <= 4000 ? item : { truncated: true, preview: text.slice(0, 1000) };
-    });
-  if (Array.isArray(v.files)) {
-    out.filesTotal = v.files.length;
-    out.files = v.files
-      .slice(0, 8)
-      .map((item) =>
-        typeof item === "string"
-          ? item
-          : item && typeof item === "object"
-            ? Object.fromEntries(
-                Object.entries(item).filter(
-                  ([key, val]) =>
-                    ["file", "path", "name", "action", "sha256", "bytes", "changed"].includes(
-                      key,
-                    ) && typeof val !== "object",
-                ),
-              )
-            : item,
-      );
-    if (v.files.length > 8) out.filesTruncated = true;
-  }
-  if (Array.isArray(v.variants)) out.variants = v.variants.slice(0, 8).map(compactResult);
-  if (Array.isArray(v.items))
-    out.items = v.items.slice(0, 8).map((item) => {
-      const raw = JSON.stringify(item);
-      return raw.length <= 2000 ? item : { truncated: true, preview: raw.slice(0, 1000) };
-    });
-  if (Array.isArray(v.players)) out.players = v.players.slice(0, 16);
-  if (Array.isArray(v.objects))
-    out.objects = v.objects.slice(0, 8).map((item) => {
-      const raw = JSON.stringify(item);
-      return raw.length <= 3000 ? item : { truncated: true, preview: raw.slice(0, 1000) };
-    });
-  if (Array.isArray(v.items) && v.items.length > 8 && typeof v.offset === "number") {
-    out.nextOffset = v.offset + 8;
-    out.responseTruncated = true;
-  }
-  if (Array.isArray(v.objects) && v.objects.length > 8 && typeof v.offset === "number") {
-    out.nextOffset = v.offset + 8;
-    out.responseTruncated = true;
-  }
-  if (typeof v.objects === "number") out.objects = v.objects;
-  if (!Object.keys(out).length) out.resultAvailable = true;
-  return out;
 }

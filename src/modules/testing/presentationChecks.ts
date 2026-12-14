@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import type { GameResult } from "../../integrations/game/transport.js";
 import { actionCheckSchema } from "./actionChecks.js";
 import { resolveBatchReferences } from "../../app/mcpBatch.js";
-import type { TestCheck, CheckState } from "./schemas.js";
+import type { TestCheck, CheckState } from "./checkTypes.js";
 import { isDeepStrictEqual } from "node:util";
 import { actionEventsSchema } from "../../integrations/game/actionEvents.js";
 

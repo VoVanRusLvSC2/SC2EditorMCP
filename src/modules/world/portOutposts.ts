@@ -3,7 +3,8 @@ import type { TerrainState } from "../terrain/operations.js";
 import type { Point2 } from "../terrain/types.js";
 import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/terrainVisibility.js";
 import { insidePlayableBounds, routeEdgeDistance, type WorldLayout, type WorldSpec } from "./plan.js";
-import type { PortUnit } from "./portGarrisons.js";
+import type { PortFloor } from "./portLandscape.js";
+export type PortUnit = Point2 & { catalogId: string; owner: number; radius: number; site: PortFloor["role"] | "lowerFort" | "patrol"; post?: string };
 import { portSceneryBlockers } from "./portLandscape.js";
 
 type Outpost = NonNullable<NonNullable<NonNullable<WorldSpec["portLandscape"]>["garrisons"]>["outposts"]>[number];
