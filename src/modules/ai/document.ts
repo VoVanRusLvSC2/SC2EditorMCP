@@ -134,7 +134,7 @@ export class AiDocument {
     const parent = this.resolve(parentSelector);
     const existing = parent.childIds.map((id) => this.parsed.nodes[id]).find((node) => node.tag.toLowerCase() === property.toLowerCase());
     if (!existing) {
-      this.addNode(this.publicId(parent), { nativeType: property, value });
+      this.addNode({nodeId:parent.id}, { nativeType: property, value });
       return;
     }
     const attr = existing.attrSpans.find((entry) => ["Value", "value", "val"].includes(entry.name));
@@ -153,8 +153,7 @@ export class AiDocument {
     if (parent.selfClosing) {
       const open = this.source.slice(parent.start, parent.startTagEnd).replace(/\/\s*>$/, ">");
       this.replace(parent.start, parent.end, `${open}${newline}${rendered}${newline}${parentIndent}</${parent.tag}>`);
-      const matches = this.parsed.nodes.filter((node) => node.tag === spec.nativeType && (spec.attrs?.Id === undefined || node.attrs.Id === scalar(spec.attrs.Id)));
-      return matches[matches.length - 1];
+      return this.parsed.nodes[this.parsed.nodes[parent.id].childIds.at(-1)!];
     }
     const hasChildren = parent.childIds.length > 0;
     const offset = hasChildren ? this.parsed.nodes[parent.childIds[parent.childIds.length - 1]].end : parent.endTagStart;
@@ -162,8 +161,7 @@ export class AiDocument {
     const needsLeadingNewline = !hasChildren && this.source.slice(lineStart, offset).trim().length > 0;
     const insertion = hasChildren ? `${newline}${rendered}` : `${needsLeadingNewline ? newline : ""}${rendered}${newline}${parentIndent}`;
     this.replace(offset, offset, insertion);
-    const matches = this.parsed.nodes.filter((node) => node.tag === spec.nativeType && (spec.attrs?.Id === undefined || node.attrs.Id === scalar(spec.attrs.Id)));
-    return matches[matches.length - 1];
+    return this.parsed.nodes[this.parsed.nodes[parent.id].childIds.at(-1)!];
   }
 
   removeNode(selector: AiSelector): void {
@@ -298,13 +296,13 @@ export class AiDocument {
             .filter(
               (child) =>
                 /unit/i.test(child.tag) &&
-                Boolean(
+                undefined !== (
                   child.attrs.Type ??
                   child.attrs.type ??
                   child.attrs.Unit ??
                   child.attrs.unit ??
                   child.attrs.Link ??
-                  child.attrs.link,
+                  child.attrs.link
                 ),
             )
             .map((child) => ({
@@ -315,21 +313,7 @@ export class AiDocument {
                 child.attrs.unit ??
                 child.attrs.Link ??
                 child.attrs.link,
-              quantity: Number.isFinite(
-                Number(
-                  child.attrs.Count ??
-                    child.attrs.count ??
-                    child.attrs.Quantity ??
-                    child.attrs.quantity,
-                ),
-              )
-                ? Number(
-                    child.attrs.Count ??
-                      child.attrs.count ??
-                      child.attrs.Quantity ??
-                      child.attrs.quantity,
-                  )
-                : undefined,
+              ...quantityOf(child),
               nativeType: child.tag,
               path: this.pathOf(child),
               evidence: (schema.node(child.tag)?.evidence ??
@@ -364,4 +348,11 @@ export class AiDocument {
       });
     return { root: root.tag, definitions, waves, nativeNodes, diagnostics };
   }
+}
+
+function quantityOf(child: XmlNode){
+ const raw=child.attrs.Count??child.attrs.count??child.attrs.Quantity??child.attrs.quantity;
+ if(raw===undefined)return {quantity:undefined};
+ const n=Number(raw);
+ return /^\d+$/.test(raw.trim())&&Number.isSafeInteger(n)?{quantity:n}:{quantity:undefined,invalidQuantity:raw};
 }

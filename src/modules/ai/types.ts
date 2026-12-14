@@ -53,7 +53,7 @@ export interface AiWave {
   personalityId: string;
   order: number;
   properties: Record<string, string | undefined>;
-  composition: Array<{ unit: string; quantity?: number; nativeType: string; path: string; evidence: AiEvidence }>;
+  composition: Array<{ unit: string; quantity?: number; invalidQuantity?:string; nativeType: string; path: string; evidence: AiEvidence }>;
   unknownChildren: string[];
   rawSource?: string;
 }

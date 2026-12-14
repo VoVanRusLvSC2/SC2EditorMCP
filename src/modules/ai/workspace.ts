@@ -1,3 +1,4 @@
+import { army, waveTiming } from "./waveFacts.js";
 import { aiFilePath } from "./mutationChecks.js";
 import { applyAiChanges, type ApplyAiChangesRequest } from "./applyAiChanges.js";
 import { Workspace } from "../../core/workspace.js";
@@ -79,7 +80,12 @@ export class AiWorkspace {
       },
       definitions,
       waves: await Promise.all(
-        waves.map(async (wave) => ({ ...wave, graph: await this.waveGraph(wave) })),
+        waves.map(async (wave) => ({
+          ...wave,
+          army: army(wave),
+          timing: waveTiming(wave),
+          graph: await this.waveGraph(wave),
+        })),
       ),
       nativeNodes: args.includeNative ? ir.nativeNodes.slice(0, limit) : undefined,
       units,
@@ -127,7 +133,7 @@ export class AiWorkspace {
     };
   }
 
-  private async waveGraph(wave: ReturnType<AiDocument["toIR"]>["waves"][number]) {
+  async waveGraph(wave: ReturnType<AiDocument["toIR"]>["waves"][number]) {
     let minerals = 0;
     let vespene = 0;
     let supply = 0;
@@ -211,7 +217,12 @@ export class AiWorkspace {
         args.kind && args.kind !== "waves"
           ? undefined
           : await Promise.all(
-              waves.map(async (wave) => ({ ...wave, graph: await this.waveGraph(wave) })),
+              waves.map(async (wave) => ({
+                ...wave,
+                army: army(wave),
+                timing: waveTiming(wave),
+                graph: await this.waveGraph(wave),
+              })),
             ),
       references:
         args.kind === "references"

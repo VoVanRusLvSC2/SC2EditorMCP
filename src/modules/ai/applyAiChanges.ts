@@ -1,3 +1,4 @@
+import { newErrors } from "../../core/newDiagnostics.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import { AiDocument } from "./document.js";
 import type { AiNativeNodeSpec, AiOperation, AiValidationReport } from "./types.js";
@@ -113,7 +114,7 @@ export async function applyAiChanges(
               throw new Error(`definition.update requires Definition, received ${node.tag}`);
             for (const [name, value] of Object.entries(operation.properties)) {
               propertyAllowed(services.schema, name, operation.allowUnconfirmedStructure);
-              document.setProperty(document.publicId(node), name, value);
+              document.setProperty({ nodeId: node.id }, name, value);
             }
             target = document.publicId(document.resolve(selector));
             break;
@@ -220,7 +221,7 @@ export async function applyAiChanges(
               throw new Error(`wave.update requires Wave, received ${node.tag}`);
             for (const [name, value] of Object.entries(operation.properties)) {
               propertyAllowed(services.schema, name, operation.allowUnconfirmedStructure);
-              document.setProperty(document.publicId(node), name, value);
+              document.setProperty({ nodeId: node.id }, name, value);
             }
             target = document.publicId(document.resolve(selector));
             break;
@@ -305,14 +306,14 @@ export async function applyAiChanges(
                   );
             if (operation.mode !== "remove") {
               let container = document
-                .descendants(document.resolve(document.publicId(wave)))
+                .descendants(document.resolve({ nodeId: wave.id }))
                 .find((node) => node.tag === "CreateUnits");
               const pending = [...operation.units];
               if (!container) {
                 const first = pending.shift();
                 if (first)
                   container = document.addNode(
-                    document.publicId(document.resolve(document.publicId(wave))),
+                    document.publicId(document.resolve({ nodeId: wave.id })),
                     {
                       nativeType: "CreateUnits",
                       children: [
@@ -417,21 +418,14 @@ export async function applyAiChanges(
       }
       next.set(componentFile, componentListWithAi(next.get(componentFile) ?? ""));
       if (request.validate ?? true) {
-        validation = await validateAiDocument(
+        validation = await checkCandidate(
+          services,
           aiFile,
           document,
-          services.schema,
-          services.references,
+          sources.get(aiFile),
           validationBindings,
+          request.allowInvalid,
         );
-        if (!validation.valid && !request.allowInvalid)
-          throw new Error(
-            `AI validation failed with ${validation.errors} error(s): ${validation.diagnostics
-              .filter((entry) => entry.severity === "error")
-              .slice(0, 5)
-              .map((entry) => `${entry.path}: ${entry.message}`)
-              .join("; ")}`,
-          );
       }
       aliases = Object.fromEntries([...aliasMap].map(([name, value]) => [`@${name}`, value]));
       return next;
@@ -458,4 +452,43 @@ export async function applyAiChanges(
       includesDiff: true,
     },
   };
+}
+
+async function checkCandidate(
+  services: ApplyAiChangesServices,
+  aiFile: string,
+  document: AiDocument,
+  original: string | undefined,
+  validationBindings: Awaited<ReturnType<AiWorkspace["references"]["triggerBindings"]>>,
+  allowInvalid?: boolean,
+) {
+  const validation = await validateAiDocument(
+    aiFile,
+    document,
+    services.schema,
+    services.references,
+    validationBindings,
+  );
+  if (!validation.valid && !allowInvalid) {
+    const prior = await validateAiDocument(
+      aiFile,
+      original ? new AiDocument(original, aiFile) : AiDocument.create(),
+      services.schema,
+      services.references,
+      validationBindings,
+    );
+    const added = newErrors(prior.diagnostics, validation.diagnostics, (d) =>
+      JSON.stringify([d.file, d.path, d.code, d.message]),
+    );
+    if (added.length)
+      throw new Error(
+        `AI validation failed with ${added.length} error(s): ${added
+          .filter((entry) => entry.severity === "error")
+          .slice(0, 5)
+          .map((entry) => `${entry.path}: ${entry.message}`)
+          .join("; ")}`,
+      );
+  }
+
+  return validation;
 }
