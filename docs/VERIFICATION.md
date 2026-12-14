@@ -7,6 +7,45 @@ and observation scopes. Tool availability, static validity, original compilation
 rendering and gameplay are separate kinds of confirmation; this documentation
 review does not renew historical native runs on newer code or runtimes.
 
+## Full offline regression suite
+
+Use a full Git checkout and the supported Windows build environment with Node.js
+24.14.1. Run `npm ci`, `npm run test:fixtures`, `npm run archive:build` and
+`npm run casc:build` before `npm run modkit:setup -- --terrain-only`. Provisioning
+requires access to the pinned sources. The terrain setup installs the terrain
+adapter from the pinned Blizzard extension. It does not certify Core,
+image codecs, or the full ModKit runtime.
+
+Run `npm run test:offline` to build and execute the same suites as `npm test`.
+The runner disables game launch and reports skipped cases separately. Unexpected
+skips, TODOs and empty runs fail the job. The hosted runner permits only the
+following named optional cases when their corresponding inputs are absent.
+
+| Input | Cases |
+| --- | --- |
+| `SC2_DATA_HELPER_PROBE` | Saved mixed catalogs and staged collection transactions |
+| `SC2_GALAXY_TOOLKIT_CONFIG` | Pinned Galaxy Toolkit entry points and resources |
+| `SC2_MISSION_ACCEPTANCE_SOURCE` | Restart on a private copy of Smash and Grab |
+
+For local acceptance, supply the inputs above and set `SC2_MCP_REQUIRE_ALL=1`.
+Use a private working copy and keep game content out of source control. Any
+skipped test now fails the run. Record the test totals and current commit
+separately from `node scripts/check-verification-evidence.mjs --integrity-only`.
+That command checks retained evidence. Release readiness, clean-machine setup
+and native Editor/game acceptance require independent verification.
+
+## Preview and timeline diagnostics
+
+Use the returned `htmlFile`, `reportFile` and optional `pngFile` paths. Each
+completed bundle has its own digest directory under `.sc2mcp-cutscene-preview`.
+Earlier previews remain available. Concurrent requests for identical content
+reuse verified files. If a file changed on disk, preserve that directory for
+inspection and use a clean workspace to regenerate the preview.
+
+Timeline inspection reports missing link GUIDs for affected timing groups.
+An unresolved start or end remains unknown. Recover the referenced source
+before relying on absolute clip times.
+
 ## Reproduce the authoring checks
 
 | What to verify | Command or input | Requirements |

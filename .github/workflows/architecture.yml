@@ -32,3 +32,29 @@ jobs:
       - name: Campaign planning, coverage and review regressions
         run: node --test dist/tests/campaignSearch.test.js dist/tests/worldArchitecture.test.js dist/tests/worldRailways.test.js dist/tests/localCoverage.test.js scripts/world-*.test.mjs
       # Original Editor/game acceptance needs an authorized native host.
+
+  full-offline:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      SC2_GAME_ALLOW_LAUNCH: "0"
+      SC2_MCP_TEST_ROOT: D:\sc2-tests
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.1
+          cache: npm
+      - run: npm ci
+      - run: npm run test:fixtures
+      - run: npm run archive:build
+      - run: npm run casc:build
+      - run: npm run modkit:setup -- --terrain-only
+      - name: Run every offline suite and reject unexpected skips
+        run: npm run test:offline
+      - name: Check historical record integrity separately
+        run: node scripts/check-verification-evidence.mjs --integrity-only
