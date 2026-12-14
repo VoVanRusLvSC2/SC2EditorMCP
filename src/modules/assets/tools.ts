@@ -1,8 +1,21 @@
-import {promises as fs} from 'node:fs';
-import {measurementSchema} from './measurement.js';
-import {modelSheetPng} from './measurementRender.js';
-import type {McpServer} from '@modelcontextprotocol/server';import * as z from 'zod/v4';import type {AssetWorkspace} from './workspace.js';
-export function registerAssetTools(server: McpServer, assets: AssetWorkspace) {
+import { promises as fs } from "node:fs";
+import { measurementSchema } from "./measurement.js";
+import { modelSheetPng } from "./measurementRender.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod/v4";
+import type { AssetWorkspace } from "./workspace.js";
+interface PreviewPort {
+  modelSection(
+    kind: "materials" | "animations" | "attachments" | "dependencies",
+    args: { file: string; packages?: string[]; offset?: number; limit?: number },
+  ): Promise<unknown>;
+  previewModel(file: string, sequence?: string): Promise<unknown>;
+}
+export function registerAssetTools(
+  server: McpServer,
+  assets: AssetWorkspace,
+  preview?: PreviewPort,
+) {
   server.registerTool(
     "assets.measure",
     {
@@ -77,6 +90,33 @@ export function registerAssetTools(server: McpServer, assets: AssetWorkspace) {
       }
     },
     annotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+  const modelSchema = z
+    .object({
+      file,
+      packages: z.array(z.string().min(1)).max(12).optional(),
+      offset: z.number().int().min(0).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    })
+    .strict();
+  for (const [kind, description] of [
+    ["materials", "M3 materials, layers, texture references and UV source."],
+    ["animations", "Embedded M3 animation names and sequence ranges."],
+    [
+      "attachments",
+      "M3 attachment points, bone names and parent indices. Page the two tables independently.",
+    ],
+    ["dependencies", "Check direct M3 texture availability in workspace and local CASC layers."],
+  ] as const) {
+    server.registerTool(
+      "assets." + kind,
+      { description, inputSchema: modelSchema, annotations },
+      (args) =>
+        run(async () => {
+          if (!preview) throw new Error("MODEL_ADAPTER_UNAVAILABLE");
+          return preview.modelSection(kind, args);
+        }),
+    );
+  }
   server.registerTool(
     "assets.search",
     {
@@ -119,12 +159,25 @@ export function registerAssetTools(server: McpServer, assets: AssetWorkspace) {
     "assets.preview",
     {
       description:
-        "Generate a standalone offline HTML preview and return local paths: DDS thumbnail or rotating M3 static wireframe/surface. No materials/animation, first mesh division only. Writes derived previews under .sc2mcp-assets-preview; no map/game writes.",
+        "Generate a standalone offline HTML preview and return local paths: DDS thumbnail or rotating M3 static wireframe/surface. Choose renderer=cutscene for an M3 orbit preview with materials and optional sequence. Static is the default. Writes derived previews under .sc2mcp-assets-preview; no map/game writes.",
       inputSchema: z
-        .object({ file, maxSize: z.number().int().min(64).max(1024).default(512) })
+        .object({
+          file,
+          renderer: z.enum(["static", "cutscene"]).optional(),
+          sequence: z.string().min(1).max(128).optional(),
+          maxSize: z.number().int().min(64).max(1024).default(512),
+        })
         .strict(),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
-    (a) => run(() => assets.preview(a.file, a.maxSize)),
+    (a) =>
+      run(async () => {
+        if (a.renderer === "cutscene") {
+          if (!preview) throw new Error("MODEL_ADAPTER_UNAVAILABLE");
+          return preview.previewModel(a.file, a.sequence);
+        }
+        if (a.sequence) throw new Error("SEQUENCE_REQUIRES_CUTSCENE_RENDERER");
+        return assets.preview(a.file, a.maxSize);
+      }),
   );
 }

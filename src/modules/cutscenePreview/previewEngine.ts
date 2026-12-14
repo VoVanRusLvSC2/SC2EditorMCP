@@ -1,3 +1,4 @@
+import {modelScene,modelInput,inspectSection,type ModelSection,type ModelOptions} from "./modelInspection.js";
 import { decodeAmbientCube } from "../lighting/cube.js";
 import { packPreviewTexture2D } from "../assets/texture2D.js";
 import { resolveGameMedia } from "./mediaSource.js";
@@ -74,53 +75,16 @@ export class PreviewEngine {
     readonly workspace: Workspace,
     readonly casc: CascWorkspace,
   ) {}
-  async rigInfo(
-    asset: string,
-    packages = ["mods/core.sc2mod", "mods/liberty.sc2mod", "campaigns/liberty.sc2campaign"],
-  ) {
-    const logical = safeCascPath(asset);
-    if (!/\.m3$/i.test(logical)) throw new Error("CUTSCENE_RIG_REQUIRES_M3_PATH");
-    if (
-      packages.length > 12 ||
-      packages.some(
-        (p) => !/^(mods|campaigns)\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.sc2(mod|campaign)$/.test(p),
-      )
-    )
-      throw new Error("CUTSCENE_PREVIEW_PACKAGES");
-    let bytes: Buffer | undefined,
-      source = logical,
-      build: string | undefined;
-    for (const file of ["Base.SC2Assets/" + logical, logical])
-      try {
-        const full = this.workspace.resolveUserPath(file),
-          stat = await fs.stat(full);
-        if (stat.size > 32 * 1024 * 1024) throw new Error("M3_RIG_BYTE_BUDGET");
-        bytes = await fs.readFile(full);
-        source = file;
-        break;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-      }
-    if (!bytes)
-      for (const file of /^(mods|campaigns)\//.test(logical)
-        ? [logical]
-        : [...packages].reverse().map((p) => p + "/base.sc2assets/" + logical))
-        try {
-          const r = await this.casc.read(file);
-          bytes = r.bytes;
-          build = r.metadata.buildKey;
-          source = file;
-          break;
-        } catch (e) {
-          if (String(e).includes("BUILD_CHANGED")) throw e;
-        }
-    if (!bytes) throw new Error("CUTSCENE_RIG_ASSET_MISSING");
-    const rig = await inspectNativeRig(bytes),
-      boneNames = new Map(rig.bones.map((b) => [b.index, b.name]));
-    if (build && (await this.casc.refreshBuild()).build.buildKey !== build)
-      throw new Error("CUTSCENE_PREVIEW_BUILD_CHANGED");
-    if (!build && sha(await fs.readFile(this.workspace.resolveUserPath(source))) !== sha(bytes))
-      throw new Error("CUTSCENE_PREVIEW_LOCAL_ASSET_CHANGED");
+  async modelSection(kind:ModelSection,options:ModelOptions){
+    const {bytes,source,build,verify,packages}=await modelInput(this.workspace,this.casc,options.file,options.packages??sceneSourcePackages("casc:"+options.file));
+    const details=await inspectSection(this.workspace,this.casc,bytes,kind,options,packages,build);
+    await verify();
+    return {file:options.file,source,build,sha256:sha(bytes),kind,engineValidated:false,...details};
+  }
+  async rigInfo(asset:string,packages?:string[]){
+    const {bytes,source,build,verify}=await modelInput(this.workspace,this.casc,asset,packages);
+    const rig=await inspectNativeRig(bytes),boneNames=new Map(rig.bones.map(b=>[b.index,b.name]));
+    await verify();
     return {
       asset,
       source,
@@ -202,18 +166,25 @@ export class PreviewEngine {
       engineValidated: false,
     };
   }
-  async preview(request: CutscenePreviewRequest) {
-    return this.workspace.withReadSet(() => this.previewTracked(request));
+  async previewModel(file:string,sequence?:string){
+    const {asset,text}=modelScene(file,sequence);
+    const virtual="asset-"+sha(text).slice(0,20)+".SC2Cutscene";
+    const packages=sceneSourcePackages("casc:"+asset);
+    return this.workspace.withReadSet(async()=>{
+      const result=await this.previewTracked({file:virtual,camera:"orbit",packages,width:512,height:512,times:[0]},{
+        raw:{file:virtual,text,exists:false,staged:false},text,references:[],issues:[],expandedReferences:0,build:undefined,verify:async()=>{}
+      });
+      if(!result.loadedModels)throw new Error("MODEL_PREVIEW_UNRESOLVED");
+      return {...result,file:asset,renderer:"cutscene",sequence};
+    });
   }
-  private async previewTracked(request: CutscenePreviewRequest) {
-    const start = performance.now(),
-      source = await loadPreviewSource(
-        request.file,
-        this.workspace,
-        this.casc,
-        request.packages ?? sceneSourcePackages(request.file),
-      ),
-      raw = source.raw;
+  async preview(request: CutscenePreviewRequest) {
+    return this.workspace.withReadSet(async () => this.previewTracked(request,await loadPreviewSource(
+        request.file,this.workspace,this.casc,request.packages??sceneSourcePackages(request.file)
+    )));
+  }
+  private async previewTracked(request: CutscenePreviewRequest,source:Awaited<ReturnType<typeof loadPreviewSource>>) {
+    const start=performance.now(),raw=source.raw;
     const scene = parsePreviewScene(source.text, raw.file, request),
       width = request.width ?? 960,
       height = request.height ?? 540,

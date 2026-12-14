@@ -19,6 +19,12 @@ export class CutscenePreviewWorkspace {
   async preview(request: CutscenePreviewRequest) {
     return (await this.load()).preview(request);
   }
+  async modelSection(...args: Parameters<PreviewEngine["modelSection"]>) {
+    return (await this.load()).modelSection(...args);
+  }
+  async previewModel(file: string, sequence?: string) {
+    return (await this.load()).previewModel(file, sequence);
+  }
   async rigInfo(asset: string, packages?: string[]) {
     return (await this.load()).rigInfo(asset, packages);
   }

@@ -58,3 +58,9 @@ export async function inspectNativeRig(bytes:Buffer){if(bytes.length<32||bytes.l
 
 /** Header-only result. Uses all incoming STCs, independently of selected clip names. */
 export async function inspectNativeAnimationHeaders(bytes:Buffer){if(bytes.length<32||bytes.length>32*1024*1024)throw new Error('M3_HEADER_BYTE_BUDGET');const at=bytes.readUInt32LE(4),count=bytes.readUInt32LE(8);if(count>250000||at+count*16>bytes.length)throw new Error('M3_HEADER_INDEX_BUDGET');return (await getRuntime()).headers(bytes);}
+
+export async function inspectNativeMaterials(bytes:Buffer){
+ validateNativeRenderBounds(bytes);
+ const data=await (await getRuntime()).decode(bytes);
+ return {materials:data.materials,effects:[...(data.effects?.particles??[]),...(data.effects?.ribbons??[])].map(e=>e.texturePath),issues:[...(data.metadata?.materialDiagnostics??[]),...(data.metadata?.m3EffectDiagnostics??[])]};
+}

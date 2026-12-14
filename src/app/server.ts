@@ -132,20 +132,16 @@ export function createProjectServer(project: Project) {
     registerAssetTools(
       server,
       deferredReceiver(() => project.assets),
+      deferredReceiver(() => project.cutscenePreview),
     );
   if (enabled("ui")) {
     registerUiPreviewTools(
       server,
       deferredReceiver(() => project.uiPreview),
     );
-    registerDialogPreviewTools(
-      server,
-      deferredReceiver(() => project.dialogPreview),
-    );
-    registerPreviewBatch(
-      server,
-      deferredReceiver(() => project.dialogPreview),
-    );
+    const dialogs = deferredReceiver(() => project.dialogPreview);
+    registerDialogPreviewTools(server, dialogs);
+    registerPreviewBatch(server, dialogs);
   }
   if (enabled("map"))
     registerMapTools(
