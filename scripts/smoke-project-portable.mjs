@@ -55,8 +55,23 @@ try {
     cwd: root,
     stdio: ["pipe", "pipe", "pipe"],
   });
-  child.stderr.resume();
+  let diagnostic = "";
   const pending = new Map();
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
+    diagnostic = (diagnostic + chunk).slice(-2000);
+  });
+  function terminatePending(reason) {
+    for (const waiter of pending.values()) {
+      clearTimeout(waiter.timer);
+      waiter.reject(reason);
+    }
+    pending.clear();
+  }
+  child.once("error", terminatePending);
+  child.once("close", (code, signal) =>
+    terminatePending(Error("PORTABLE_CHILD_CLOSED " + (signal ?? code) + " " + diagnostic)),
+  );
   let id = 0;
   createInterface({ input: child.stdout }).on("line", (line) => {
     const response = JSON.parse(line),
@@ -342,14 +357,17 @@ try {
   if (gui) await gui.close();
   if (child) {
     child.stdin.end();
-    if (child.exitCode === null)
+    if (child.pid && child.exitCode === null && child.signalCode === null)
       await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error("PORTABLE_CHILD_EXIT_TIMEOUT")), 3000);
         child.once("exit", () => {
           clearTimeout(timer);
           resolve();
         });
-        child.kill();
+        if (!child.kill() && (child.exitCode !== null || child.signalCode !== null)) {
+          clearTimeout(timer);
+          resolve();
+        }
       });
   }
   await fs.rm(root, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });

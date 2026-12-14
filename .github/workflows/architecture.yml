@@ -60,8 +60,12 @@ jobs:
         run: |
           npm run build:release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node scripts/smoke-project-portable.mjs .
+          $manifest = node scripts/build-windows-portable.mjs release/ci-local
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = ($manifest -join [Environment]::NewLine) | ConvertFrom-Json
+          node scripts/smoke-project-portable.mjs release/ci-local/app "$env:RUNNER_TEMP/portable.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/test-windows-install.ps1 -DeveloperHost -Package $package.output -ManifestSha256 $package.manifestSha256
           node --test scripts/manage-install.test.mjs
       - name: Reopen and compare 15 seeded component archives
         run: |

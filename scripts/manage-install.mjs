@@ -101,6 +101,63 @@ async function current(home) {
     throw e;
   }
 }
+async function inspectToolkit(app, kind, externalRoot) {
+  const readJson = async (file) => JSON.parse(await fs.readFile(file, "utf8"));
+  const pin = await readJson(path.join(app, kind + "-toolkit-release.json"));
+  const folder = path.join(app, "." + kind + "-toolkit-runtime", pin.version);
+  const root =
+    externalRoot || (kind === "game" ? path.join(folder, pin.asset.slice(0, -4)) : folder);
+  const result = { pinned: pin.version, root, verify: "npm run " + kind + ":verify" };
+  try {
+    await regular(root);
+  } catch (error) {
+    return {
+      ...result,
+      state: error.code === "ENOENT" ? "missing" : "invalid",
+      reason: error.message,
+    };
+  }
+  try {
+    if (kind === "game") {
+      const { verifyGameRuntime } = await import(
+        pathToFileURL(path.join(app, "dist/integrations/game/runtime.js")).href
+      );
+      const identity = await verifyGameRuntime(root, undefined, {
+        requiredRelease: "v" + pin.version,
+        pin,
+      });
+      return { ...result, state: "verified", identity };
+    }
+    const meta = await readJson(path.join(root, "sc2-mcp-runtime.json"));
+    if (
+      meta.version !== pin.version ||
+      meta.nativeProtocol !== pin.nativeProtocol ||
+      meta.archiveSha256 !== pin.archiveSha256
+    )
+      throw Error("NATIVE_EXISTING_RUNTIME_MISMATCH");
+    const { nativeBuildMetadata, nativeReleaseAssets } = await import(
+      pathToFileURL(path.join(app, "scripts/native-release-assets.mjs")).href
+    );
+    const { name } = nativeReleaseAssets(pin);
+    nativeBuildMetadata(
+      pin,
+      pin.buildMetadata === "embedded" ? undefined : await readJson(path.join(root, "BUILD.json")),
+    );
+    const executable = await fs.realpath(path.resolve(root, meta.executable));
+    const rel = path.relative(await fs.realpath(root), executable);
+    if (!rel || path.isAbsolute(rel) || rel === ".." || rel.startsWith(".." + path.sep))
+      throw Error("NATIVE_MANIFEST_PATH_INVALID");
+    if (
+      digest(await fs.readFile(executable)) !== meta.executableSha256 ||
+      digest(await fs.readFile(path.join(root, name))) !== pin.archiveSha256
+    )
+      throw Error("NATIVE_CHECKSUM_MISMATCH");
+    return { ...result, state: "verified", protocol: pin.nativeProtocol };
+  } catch (error) {
+    return { ...result, state: "invalid", reason: error.message };
+  }
+}
+
 async function inspectRuntime(dir) {
   const load = (file) => import(pathToFileURL(path.join(dir, "app/dist/", file)).href);
   const encounter = await load("integrations/encounter.js");
@@ -109,7 +166,11 @@ async function inspectRuntime(dir) {
     node: process.version,
     editorLaunched: false,
     gameLaunched: false,
-    modkit: await kit.readModkitReceipt(kit.modkitHome()),
+    modkit: await kit.readModkitReceipt(
+      kit.modkitHome(),
+      undefined,
+      !kit.modkitAvailable() && kit.modkitTerrainAvailable(),
+    ),
     catalog: {
       state: encounter.dependencyFile("modkit.cjs").state,
       revision: encounter.modkitVersion,
@@ -123,20 +184,7 @@ async function inspectRuntime(dir) {
     ["native", "SC2_NATIVE_TOOLKIT_HOME"],
     ["game", "SC2_GAME_TOOLKIT_HOME"],
   ]) {
-    const pin = JSON.parse(
-      await fs.readFile(path.join(dir, "app", kind + "-toolkit-release.json"), "utf8"),
-    );
-    const root =
-      process.env[env] || path.join(dir, "app", "." + kind + "-toolkit-runtime", pin.version);
-    notes[kind] = {
-      pinned: pin.version,
-      root,
-      state: await fs.access(root).then(
-        () => "detected",
-        () => "missing",
-      ),
-      verify: "npm run " + kind + ":verify",
-    };
+    notes[kind] = await inspectToolkit(path.join(dir, "app"), kind, process.env[env]);
   }
   for (const name of [
     "SC2_DATA_HELPER_PROBE",
@@ -390,6 +438,11 @@ export async function manage(action, home, source, pin, check = smoke, options =
           state.active.toolkits &&
           (await carryToolkits(home, state.active, dir));
         if (!carried) await installToolkits(dir, options.cache);
+        for (const kind of ["native", "game"]) {
+          const probe = await inspectToolkit(path.join(dir, "app"), kind);
+          if (probe.state !== "verified")
+            throw Error("TOOLKIT_READBACK_FAILED " + kind + " " + probe.reason);
+        }
         // Reject replacement or removal of any original package file.
         const tree = new Map(await scan(dir));
         for (const [name, sum] of JSON.parse(manifest)) {
