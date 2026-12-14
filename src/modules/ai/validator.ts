@@ -194,10 +194,14 @@ export async function validateAiDocument(
   }
 
   const definitionIds = new Set(ir.definitions.map((entry) => entry.id));
-  const waveIds = new Set(ir.waves.map((entry) => entry.id));
+
   for (const binding of triggerBindings ?? (await references.triggerBindings())) {
     if (!binding.value) continue;
-    if (binding.referenceKind === "aidefwave" && (owners.get(binding.value)?.length ?? 0) > 1)
+    const matching =
+      owners
+        .get(binding.value)
+        ?.filter((id) => !binding.definitionId || id === binding.definitionId) ?? [];
+    if (binding.referenceKind === "aidefwave" && matching.length > 1)
       diagnostics.push({
         level: "L3",
         severity: "warning",
@@ -216,7 +220,7 @@ export async function validateAiDocument(
         path: binding.sourcePath,
         reference: { kind: "personality", value: binding.value },
       });
-    if (binding.referenceKind === "aidefwave" && !waveIds.has(binding.value))
+    if (binding.referenceKind === "aidefwave" && !matching.length)
       diagnostics.push({
         level: "L3",
         severity: "error",

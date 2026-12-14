@@ -295,3 +295,39 @@ test("A malformed point stays unresolved and does not crash reference search", a
   const r = await analyzeAi(ai, "references", {});
   assert.ok(r.links?.items.some((l) => l.kind === "point" && l.status === "unresolved"));
 });
+
+test("ValueContext binds a shared native wave ID to the correct definition and protects its owner", async (t) => {
+  const ai = await setup(
+    t,
+    "",
+    '<Definition Id="DEADBEEF">' +
+      step +
+      '</Definition><Definition Id="AABBCCDD">' +
+      step +
+      "</Definition>",
+  );
+  await fs.writeFile(
+    path.join(ai.workspace.root, "Triggers"),
+    '<TriggerData><Element Type="Param" Id="P"><Value>1</Value><ValueType Type="aidefwave"/><ValueContext Value="aiAABBCCDD"/></Element></TriggerData>',
+  );
+  const result = await analyzeAi(ai, "references", { wave: "1" });
+  assert.deepEqual(result.bindings?.items[0].definitions, ["AABBCCDD"]);
+  assert.equal(result.bindings?.items[0].status, "resolved");
+  assert.ok(!(await ai.validate()).diagnostics.some((d) => d.code === "AI_TRIGGER_WAVE_AMBIGUOUS"));
+  await assert.rejects(
+    ai.apply({
+      operations: [{ op: "definition.delete", definition: "AABBCCDD", force: true }],
+      validate: false,
+    }),
+    /AI_TRIGGER_EDITING_DISABLED/,
+  );
+  await ai.apply({ operations: [{ op: "definition.delete", definition: "DEADBEEF" }] });
+});
+test("A matching wave under a different owner cannot conceal a broken ValueContext", async (t) => {
+  const ai = await setup(t, "", '<Definition Id="DEADBEEF">' + step + "</Definition>");
+  await fs.writeFile(
+    path.join(ai.workspace.root, "Triggers"),
+    '<TriggerData><Element><Value>1</Value><ValueType Type="aidefwave"/><ValueContext Value="aiAABBCCDD"/></Element></TriggerData>',
+  );
+  assert.ok((await ai.validate()).diagnostics.some((d) => d.code === "AI_TRIGGER_WAVE_MISSING"));
+});

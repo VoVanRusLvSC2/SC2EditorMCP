@@ -4,7 +4,7 @@ Use `modkit.tools` to discover commands outside the current profile. A workflow 
 
 ## Wave editing
 
-Start with `ai.inspect`. Supply an exact `definition` and `wave` for a narrow view. Use `offset` and `limit` on each page. Definition IDs are part of the wave identity. Reuse an inspected node index only against the same source revision. `ai.references` separates inbound GUI bindings from outgoing unit, point, player and trigger links. A missing catalog can prevent resolution. A bare wave ID shared by several definitions is ambiguous.
+Start with `ai.inspect`. Supply an exact `definition` and `wave` for a narrow view. Use `offset` and `limit` on each page. Definition IDs are part of the wave identity. Reuse an inspected node index only against the same source revision. `ai.references` separates inbound GUI bindings from outgoing unit, point, player and trigger links. A missing catalog can prevent resolution. An observed GUI ValueContext qualifies a wave with its definition. A bare wave ID shared by several definitions is ambiguous.
 
 `ai.schedule` reports the source order, explicit values and per-difficulty counts, cost and timing. A null value means insufficient evidence. Missing Count rows remain unknown. A cost needs complete metrics for every contributing unit. `Time Type="Arrival"` stores a table of durations. Actual arrival can depend on scripts and other conditions. `ai.query` time bounds apply to a single Arrival row at a time for this format. Optional `projection.rows` models separately supplied editor lanes. Each row has up to 32 entries with `active`, `flags` and `delta`. An optional `previous` array seeds a continuation. Lane numbers have no asserted mapping to difficulty or seconds.
 

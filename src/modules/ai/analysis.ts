@@ -149,7 +149,7 @@ export async function analyzeAi(
     .map((b) => {
       const candidates =
         b.referenceKind === "aidefwave"
-          ? owners.get(b.value ?? "")
+          ? owners.get(b.value ?? "")?.filter((id) => !b.definitionId || id === b.definitionId)
           : b.referenceKind === "aidef"
             ? ir.definitions.filter((d) => d.id === b.value).map((d) => d.id)
             : undefined;
@@ -168,7 +168,9 @@ export async function analyzeAi(
     })
     .filter(
       (b) =>
-        (!args.definition || b.definitions.includes(args.definition)) &&
+        (!args.definition ||
+          b.definitionId === args.definition ||
+          b.definitions.includes(args.definition)) &&
         (!args.wave || (b.referenceKind === "aidefwave" && b.value === args.wave)),
     );
   const links = [];

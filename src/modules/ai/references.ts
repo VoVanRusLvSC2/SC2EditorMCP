@@ -20,6 +20,7 @@ export interface AiTriggerBinding {
   file: string;
   triggerId?: string;
   triggerName?: string;
+  definitionId?: string;
   referenceKind: "aidef" | "aidefwave" | "custom-ai-function";
   value?: string;
   sourcePath: string;
@@ -292,8 +293,16 @@ export class AiReferenceResolver {
             node.attrs.valueType,
           ].find((value) => value === "aidef" || value === "aidefwave");
           if (local && (triggerType === "aidef" || triggerType === "aidefwave")) {
+            let definitionId: string | undefined;
             let value = node.attrs.Value ?? node.attrs.value ?? node.attrs.Id ?? node.attrs.id;
             if (value === undefined && node.tag === "ValueType" && node.parentId !== null) {
+              if (triggerType === "aidefwave") {
+                const contexts = parsed.nodes[node.parentId].childIds
+                  .map((i) => parsed.nodes[i])
+                  .filter((n) => n.tag === "ValueContext");
+                const raw = contexts.length === 1 ? contexts[0].attrs.Value : undefined;
+                if (raw && /^ai[0-9A-Fa-f]{8}$/.test(raw)) definitionId = raw.slice(2);
+              }
               const siblings = parsed.nodes[node.parentId].childIds
                 .map((i) => parsed.nodes[i])
                 .filter((n) => n.tag === "Value" && !n.childIds.length && !n.selfClosing);
@@ -306,6 +315,7 @@ export class AiReferenceResolver {
             bindings.push({
               file: relative,
               referenceKind: triggerType,
+              ...(definitionId ? { definitionId } : {}),
               value,
               sourcePath: `${node.tag}[${node.id}]`,
               runtimeOverride: false,

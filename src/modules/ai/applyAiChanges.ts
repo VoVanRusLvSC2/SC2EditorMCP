@@ -1,4 +1,6 @@
 import { editStep, isWave } from "./nativeSteps.js";
+import type { AiTriggerBinding } from "./references.js";
+import type { AiDocumentIR } from "./types.js";
 import { newErrors } from "../../core/newDiagnostics.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import { AiDocument } from "./document.js";
@@ -130,8 +132,8 @@ export async function applyAiChanges(
             const oldId = node.attrs.Id ?? node.attrs.id;
             if (!oldId) throw new Error("Cannot rename a Definition without Id");
             const incoming = document.incomingReferences(oldId, services.schema, "personality");
-            const triggerIncoming = bindings.filter(
-              (entry) => entry.referenceKind === "aidef" && entry.value === oldId,
+            const triggerIncoming = bindings.filter((entry) =>
+              hasDefinitionReference(entry, oldId),
             );
             if (triggerIncoming.length)
               throw new Error(
@@ -170,9 +172,7 @@ export async function applyAiChanges(
             const node = document.resolve(selector);
             const id = node.attrs.Id ?? node.attrs.id ?? document.publicId(node);
             const incoming = document.incomingReferences(id, services.schema, "personality");
-            const triggerIncoming = bindings.filter(
-              (entry) => entry.referenceKind === "aidef" && entry.value === id,
-            );
+            const triggerIncoming = bindings.filter((entry) => hasDefinitionReference(entry, id));
             if (triggerIncoming.length)
               throw new Error(
                 "AI_TRIGGER_EDITING_DISABLED: definition has read-only Trigger incoming reference(s); delete is blocked even with force",
@@ -399,28 +399,7 @@ export async function applyAiChanges(
         reparsed.diagnostics.some((entry) => entry.severity === "error")
       )
         throw new Error("AI_XML_INVALID: final CustomAI must reparse with exactly one AIData root");
-      for (const binding of bindings) {
-        const before =
-          binding.referenceKind === "aidef"
-            ? beforeIr.definitions
-            : binding.referenceKind === "aidefwave"
-              ? beforeIr.waves
-              : [];
-        const after =
-          binding.referenceKind === "aidef"
-            ? afterIr.definitions
-            : binding.referenceKind === "aidefwave"
-              ? afterIr.waves
-              : [];
-        if (
-          binding.value &&
-          before.some((entry) => entry.id === binding.value) &&
-          !after.some((entry) => entry.id === binding.value)
-        )
-          throw new Error(
-            "AI_TRIGGER_EDITING_DISABLED: operation would break a read-only Trigger reference",
-          );
-      }
+      assertBindings(bindings, beforeIr, afterIr);
       next.set(componentFile, componentListWithAi(next.get(componentFile) ?? ""));
       if (request.validate ?? true) {
         validation = await checkCandidate(
@@ -496,4 +475,27 @@ async function checkCandidate(
   }
 
   return validation;
+}
+
+function hasDefinitionReference(binding: AiTriggerBinding, id: string) {
+  return (binding.referenceKind === "aidef" && binding.value === id) || binding.definitionId === id;
+}
+function assertBindings(bindings: AiTriggerBinding[], before: AiDocumentIR, after: AiDocumentIR) {
+  for (const b of bindings) {
+    if (!b.value || b.referenceKind === "custom-ai-function") continue;
+    const targets = (ir: AiDocumentIR) =>
+      b.referenceKind === "aidef"
+        ? ir.definitions.filter((d) => d.id === b.value).map((d) => d.id)
+        : ir.waves
+            .filter(
+              (w) => w.id === b.value && (!b.definitionId || w.personalityId === b.definitionId),
+            )
+            .map((w) => w.personalityId);
+    const old = targets(before),
+      next = targets(after);
+    if (old.some((id) => !next.includes(id)) || (old.length === 1 && next.length > 1))
+      throw new Error(
+        "AI_TRIGGER_EDITING_DISABLED: operation would break a read-only Trigger reference or make it ambiguous",
+      );
+  }
 }
