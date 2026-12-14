@@ -49,14 +49,14 @@ export class ModkitTerrainWorkspace {
   async inspect(request:{directory:string;component:string;offset:number;limit:number;blockIndex?:number}){
     if(!MODKIT_TERRAIN_COMPONENTS.includes(request.component as typeof MODKIT_TERRAIN_COMPONENTS[number]))throw Error('MODKIT_TERRAIN_COMPONENT_REFUSED');
     return this.integration.exclusive(async()=>{
-      const loaded=await this.load(request.directory),backend=await this.integration.terrainPort();
+      const loaded=await this.load(request.directory),backend=await this.integration.port('terrain');
       const result=await backend.terrain('inspect',loaded.files,request);
       if(Buffer.byteLength(JSON.stringify(result))>48000)throw Error('MODKIT_TERRAIN_OUTPUT_LIMIT: reduce limit');
       return {backend:'ModKit',...result};
     });
   }
   async fit(request:{donorDirectory:string;rampIndex:number;bounds:{minX:number;minY:number;maxX:number;maxY:number};crossings:{x:number;y:number}[];uphill:{x:number;y:number}}){
-    return this.integration.exclusive(async()=>{const data=await this.load(request.donorDirectory);return {backend:'ModKit',...await (await this.integration.terrainPort()).terrain('fit',data.files,request)};});
+    return this.integration.exclusive(async()=>{const data=await this.load(request.donorDirectory);return {backend:'ModKit',...await (await this.integration.port('terrain')).terrain('fit',data.files,request)};});
   }
   async place(input:ModkitRampPlace){
     const {directory,...operation}=modkitRampPlaceSchema.parse(input);
@@ -66,7 +66,7 @@ export class ModkitTerrainWorkspace {
     const request=modkitTerrainPlanSchema.parse(input);
     if(Buffer.byteLength(JSON.stringify(request))>1024*1024)throw Error('MODKIT_TERRAIN_REQUEST_BYTE_LIMIT');
     return this.integration.exclusive(async()=>{
-      const loaded=await this.load(request.directory,request.templates),backend=await this.integration.terrainPort();
+      const loaded=await this.load(request.directory,request.templates),backend=await this.integration.port('terrain');
       const donors=[...new Set(request.operations.filter(o=>(o.op==='ramp.template'||o.op==='ramp.place')).map(o=>o.donorDirectory))];if(donors.length>4)throw Error('MODKIT_TERRAIN_DONOR_LIMIT');
       for(const directory of donors){const donor=await this.load(directory);Object.assign(loaded.source,donor.source);Object.assign(loaded.disk,donor.disk);for(const[name,bytes]of donor.files)loaded.files.set('@donor:'+directory+':'+name,bytes);}
       if([...loaded.files.values()].reduce((n,b)=>n+b.length,0)>256*1024*1024)throw Error('MODKIT_TERRAIN_TOTAL_BYTE_LIMIT');
@@ -113,7 +113,7 @@ export class ModkitTerrainWorkspace {
       if(request.catalog!==false&&this.workspace.binary.draftFiles().some(catalogDraft))throw Error('MODKIT_NAVIGATION_CATALOG_DRAFT: save changed Objects/Data/dependencies or use catalog=false');
       if(request.planId){const p=await this.checked(request.planId);if(p.directory!==request.directory)throw Error('MODKIT_TERRAIN_PLAN_DIRECTORY_MISMATCH');if(request.catalog!==false&&[...p.next.keys()].some(catalogDraft))throw Error('MODKIT_NAVIGATION_CATALOG_PLAN: save changed catalog files or use catalog=false');for(const[file,bytes]of p.next)loaded.files.set(relative(file),bytes);}
       const snapshot=request.catalog===false?{}:await this.integration.snapshot(request.directory);
-      const result=await (await this.integration.terrainPort()).terrain('navigation',loaded.files,{...request,...snapshot});
+      const result=await (await this.integration.port('terrain')).terrain('navigation',loaded.files,{...request,...snapshot});
       const hash=createHash('sha256').update(JSON.stringify([...loaded.files].map(([name,bytes])=>[name,bytesHash(bytes)]))+JSON.stringify(request)+JSON.stringify(snapshot)).digest('hex').slice(0,24);
       const file=this.workspace.resolveUserPath(path.join('.sc2mcp-output','terrain-navigation',hash+'.png'));await fs.mkdir(path.dirname(file),{recursive:true});await fs.writeFile(file,result.png);
       return {...result.summary,backend:'ModKit',pngFile:file};

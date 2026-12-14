@@ -132,13 +132,10 @@ export class ModkitIntegration {
       ...(!terrainOnly && receipt.state === "ready" ? {} : { setup: "npm run modkit:setup" }),
     };
   }
-  async terrainPort(): Promise<Pick<Backend, "terrain">> {
-    return this.loadBackend(!modkitAvailable() && modkitTerrainAvailable());
-  }
-  async port(): Promise<Backend> {
-    return this.loadBackend(false);
-  }
-  private async loadBackend(terrainOnly: boolean): Promise<Backend> {
+  port(scope: "terrain"): Promise<Pick<Backend, "terrain">>;
+  port(): Promise<Backend>;
+  async port(scope?: "terrain"): Promise<Backend> {
+    const terrainOnly = scope === "terrain" && !modkitAvailable() && modkitTerrainAvailable();
     const runtimeRoot = modkitHome();
     const receipt = await readModkitReceipt(runtimeRoot, this.runtimeDigest, terrainOnly);
     if (receipt.state === "missing")
