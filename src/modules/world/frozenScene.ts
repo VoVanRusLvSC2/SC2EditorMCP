@@ -1,118 +1,33 @@
+export {AtlasReader,openScene,restoreScene} from "./sceneReader.js";
+import { restoreScene } from "./sceneReader.js";
 import { applyEnvironment } from "./applyEnvironment.js";
 import { regionalDepthFog, regionalLighting } from "./regionalLighting.js";
 import { fitGroups, fitCourtPaint, type CourtEdit, type GroupEdit } from "./atlasGroups.js";
 import type { RetryAccent } from "./accentTrials.js";
 import type { CourtFloor } from "./operationalCourts.js";
-import { PlanStore } from "../../core/planStore.js";
+
 import { editorLoadFiles, editorLoadPath, prepareEditorLoad } from "../map/editorLoad.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { gzip, gunzip } from "node:zlib";
+import { gzip } from "node:zlib";
 import { promisify } from "node:util";
-import { directoryManifest, safeArchivePath } from "../../archive/archiveAdapter.js";
-import { Workspace } from "../../core/workspace.js";
-import { ModelMeasurements } from "../assets/measurement.js";
-import { prepareMissionCatalog } from "../mission/appearance.js";
-import { DecorPalette } from "../placement/decorPalette.js";
+import { directoryManifest } from "../../archive/archiveAdapter.js";
+
 import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { applyOperations, parseState } from "./terrainAccess.js";
 import { architecturePlacements } from "./architectureSurface.js";
 import { auditMissionArchitecture, assertMissionCirculation } from "./missionArchitectureAudit.js";
 import { readWorkplaces } from "./workplaceAccess.js";
 import { digest } from "./buildSupport.js";
-import { buildFoundation, nativeCatalogs } from "./buildFoundation.js";
-import { assembleScene } from "./assembleScene.js";
-import { buildMission } from "./buildMission.js";
-import { sightAssets } from "./sceneVisibility.js";
-import { verifyComponents, type Frozen } from "./planningStages.js";
-import type { BuildInputs } from "./workspace.js";
+
+import { type Frozen } from "./planningStages.js";
+import type {BuildInputs} from "./planSession.js";
 import { compileCellIndex, extendCellIndex } from "./cellIndex.js";
 
-const maxBytes = 192 * 1024 * 1024;
-const compress = promisify(gzip),
-  decompress = promisify(gunzip);
-export async function resolveScene(inputs: BuildInputs) {
-  const foundation = await buildFoundation(inputs);
-  const scene = await assembleScene({ ...inputs, ...foundation });
-  const mission = await buildMission({ ...inputs, ...foundation, ...scene });
-  return { ...foundation, ...scene, ...mission };
-}
-type Scene = Awaited<ReturnType<typeof resolveScene>>;
-
-// Persist only description and audit inputs. Never serialize services, callbacks or handles.
-function evidence(s: Scene) {
-  const { files, ...surface } = s.surface;
-  const { measuredActor, ...decoration } = s.decoration;
-  const {
-    authoredForces,
-    permanentFootprints,
-    economy,
-    addonChecks,
-    lighting,
-    depthFog,
-    placedLocalLights,
-    outposts,
-    workYards,
-    portUnits,
-    neutralRailStation,
-    tarsonisPosts,
-    jungleUnits,
-    templeAssault,
-    templeRescue,
-    relays,
-    assembled,
-    baseYards,
-    routeYard,
-    canyonLava,
-    baseScenes,
-    yardMarkings,
-    stageMarkers,
-    architectureColors,
-    colors,
-    stages,
-    sideObjectives,
-  } = s;
-  return {
-    surface,
-    decoration,
-    authoredIds: [...s.authoredIds],
-    scenicTypes: [...s.scenicTypes],
-    authoredForces,
-    permanentFootprints,
-    economy,
-    addonChecks,
-    lighting,
-    depthFog,
-    placedLocalLights,
-    outposts,
-    workYards,
-    portUnits,
-    neutralRailStation,
-    tarsonisPosts,
-    jungleUnits,
-    templeAssault,
-    templeRescue,
-    relays,
-    assembled,
-    baseYards,
-    routeYard,
-    canyonLava,
-    baseScenes,
-    yardMarkings,
-    stageMarkers,
-    architectureColors,
-    colors,
-    stages,
-    sideObjectives,
-  };
-}
-type Snapshot = {
-  files: [string, string][];
-  evidence: ReturnType<typeof evidence>;
-  index: ReturnType<typeof compileCellIndex>;
-  preflight?: string;
-};
-
+import {resolveScene,evidence,type Snapshot,type Scene} from "./sceneSnapshot.js";
+export {resolveScene} from "./sceneSnapshot.js";
+import {maxBytes} from "./sceneReader.js";
+const compress = promisify(gzip);
 export async function freezeScene(inputs: BuildInputs) {
   const s = await resolveScene(inputs);
   return sealScene(inputs, s, evidence(s));
@@ -183,9 +98,8 @@ export async function reviseLights(inputs: BuildInputs, lights: Lights) {
   return sealed;
 }
 
-export type SurfaceBrush = import("zod").output<
-  typeof import("../terrain/schemas.js").terrainTextureBrushSchema
->;
+import type {SurfaceBrush} from "./planningStages.js";
+export type {SurfaceBrush} from "./planningStages.js";
 export async function reviseSurface(
   inputs: BuildInputs,
   brushes: Omit<SurfaceBrush, "directory">[],
@@ -435,123 +349,4 @@ async function sealScene(
     throw Error("WORLD_PLAN_INPUTS_CHANGED");
   inputs.finishStage("freeze");
   return { bytes, frozen };
-}
-
-async function checkedBytes(parent: string, frozen: Frozen) {
-  const file = path.join(parent, "atlas.gz");
-  if ((await fs.stat(file)).size > maxBytes) throw Error("WORLD_ATLAS_SIZE_LIMIT");
-  const bytes = await fs.readFile(file);
-  if (digest(bytes) !== frozen.sha256) throw Error("WORLD_STALE_ATLAS");
-  return bytes;
-}
-
-export async function openScene(parent: string, frozen: Frozen) {
-  return decodeScene(await checkedBytes(parent, frozen), frozen);
-}
-
-async function decodeScene(bytes: Buffer, frozen: Frozen) {
-  const raw = await decompress(bytes, { maxOutputLength: maxBytes });
-  const data: Snapshot = JSON.parse(raw.toString("utf8"));
-  const files = new Map<string, Buffer>(
-    data.files.map(([name, value]) => [safeArchivePath(name), Buffer.from(value, "base64")]),
-  );
-  verifyComponents(
-    frozen.components,
-    Object.fromEntries([...files].map(([name, value]) => [name, digest(value)])),
-  );
-  const state = parseState(files);
-  const objects = new PlacementDocument(files.get("Objects")!.toString("utf8"));
-  return {
-    bytes: raw.length * 3,
-    hashes: frozen.components,
-    state,
-    objects,
-    files,
-    index: data.index,
-    preflight: data.preflight,
-    evidence: data.evidence,
-  };
-}
-
-// Only read-only lookups share decoded state. Build and verify always reopen an independent copy.
-export class AtlasReader {
-  private readonly cache = new PlanStore<Awaited<ReturnType<typeof decodeScene>>>(
-    3,
-    96 * 1024 * 1024,
-    "WORLD_ATLAS_CACHE_LIMIT",
-    undefined,
-    (scene) => scene.bytes,
-  );
-  async read(parent: string, frozen: Frozen) {
-    const bytes = await checkedBytes(parent, frozen);
-    const hit = this.cache.get(frozen.sha256);
-    if (hit) {
-      verifyComponents(frozen.components, hit.hashes);
-      return hit;
-    }
-    const scene = await decodeScene(bytes, frozen);
-    if (scene.bytes <= 96 * 1024 * 1024) this.cache.set(frozen.sha256, scene);
-    return scene;
-  }
-}
-
-export async function restoreScene(inputs: BuildInputs, frozen: Frozen) {
-  const { attempt, spec, key, signal, planId } = inputs;
-  const {
-    files,
-    state,
-    objects,
-    preflight,
-    index: previousIndex,
-    evidence: e,
-  } = await openScene(path.dirname(attempt), frozen);
-  const dir = path.join(attempt, "components"),
-    archive = path.join(attempt, "world.SC2Map");
-  for (const [name, value] of files) {
-    signal?.throwIfAborted();
-    const target = path.join(dir, name);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, value, { flag: "wx" });
-  }
-  const audit = path.join(attempt, "Architecture-Preflight.json");
-  if (preflight) await fs.writeFile(audit, JSON.stringify({ ...JSON.parse(preflight), planId }));
-  const providers = inputs.getProviders();
-  const copy = new Workspace(dir);
-  const resolvedDependencies = await providers.document.dependencies.resolve(
-    spec.dependencies,
-    true,
-  );
-  const browse = await prepareMissionCatalog(
-    copy,
-    providers.casc,
-    { resolvedDependencies },
-    await nativeCatalogs(providers, !!e.lighting || !!spec.architecture?.exposureRepair),
-  );
-  const palette = new DecorPalette(
-    browse,
-    new ModelMeasurements(copy, providers.casc),
-    undefined,
-    true,
-  );
-  inputs.finishStage("restoreAtlas");
-  return {
-    ...e,
-    previousIndex,
-    description: e,
-    state,
-    objects,
-    dir,
-    archive,
-    providers,
-    copy,
-    browse,
-    palette,
-    surface: { ...e.surface, files },
-    decoration: e.decoration,
-    decor: e.decoration.placements,
-    sightModels: sightAssets(palette),
-    authoredIds: new Set(e.authoredIds),
-    scenicTypes: new Set(e.scenicTypes),
-    architecturePreflight: preflight ? key(audit) : undefined,
-  };
 }

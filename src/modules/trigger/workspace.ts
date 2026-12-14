@@ -1,3 +1,4 @@
+import { inspectRevisedGui } from "./revisedImport.js";
 import type { GuiTriggerPlan } from "./planGuiTriggers.js";
 import { type Kind, list, libraryId, graft } from "./triggerTransfer.js";
 import { localizedNames, labelTables } from "./labelTables.js";
@@ -47,8 +48,6 @@ import {
   customScriptsSchema,
   type CustomScriptsArgs,
 } from "./customScripts.js";
-import { inspectRevisedGui } from "./revisedImport.js";
-import { bindNativeGuiContext } from "./nativeImport.js";
 import type { NativeGuiEvidence } from "../../integrations/native/guiEvidence.js";
 import { editTriggerGraph, triggerGraphEditSchema } from "./graphEdits.js";
 
@@ -729,6 +728,7 @@ export class TriggerWorkspace {
         throw Error("GUI_NATIVE_COMPILER_NOT_CONFIGURED: use a profile with editor and script");
       const proof = await this.nativeGuiArtifact(args.nativeJobId);
       if (proof.xmlSha256 !== digest(input.text)) throw Error("GUI_NATIVE_XML_MISMATCH");
+      const {bindNativeGuiContext}=await import("./nativeImport.js");
       const bound = await bindNativeGuiContext(this.workspace, proof);
       generated = { source: bound.source };
       nativeContext = bound.context;

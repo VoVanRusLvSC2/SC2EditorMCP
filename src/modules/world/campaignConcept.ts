@@ -15,17 +15,17 @@ import { designPortCells } from "./portCells.js";
 import { resolvePortFinishing } from "./portFinishing.js";
 import { compileWorldSurface } from "./surface.js";
 import { parseTacticalSurvey } from "./tacticalScheme.js";
-import type { WorldWorkspace } from "./workspace.js";
+import type { WorldGeneration } from "./generation.js";
 export type CampaignConceptContext = {
-  readonly frameCampaignMarkers: WorldWorkspace["frameCampaignMarkers"];
-  readonly key: WorldWorkspace["key"];
-  readonly loadSurfaceInputs: WorldWorkspace["loadSurfaceInputs"];
-  readonly plan: WorldWorkspace["plan"];
-  readonly planSpec: WorldWorkspace["planSpec"];
-  readonly prepareSkeleton: WorldWorkspace["prepareSkeleton"];
-  readonly renderSkeleton: WorldWorkspace["renderSkeleton"];
-  readonly root: WorldWorkspace["root"];
-  readonly workspace: WorldWorkspace["workspace"];
+  readonly frameCampaignMarkers: WorldGeneration["frameCampaignMarkers"];
+  readonly key: WorldGeneration["key"];
+  readonly loadSurfaceInputs: WorldGeneration["loadSurfaceInputs"];
+  readonly plan: WorldGeneration["plan"];
+  readonly planSpec: WorldGeneration["planSpec"];
+  readonly prepareSkeleton: WorldGeneration["prepareSkeleton"];
+  readonly renderSkeleton: WorldGeneration["renderSkeleton"];
+  readonly root: WorldGeneration["root"];
+  readonly workspace: WorldGeneration["workspace"];
 };
 
 export async function planCampaign(
@@ -244,7 +244,6 @@ export async function portConcept(
   };
 }
 
-
 async function prepareCampaignSearch(
   ctx: CampaignConceptContext,
   source: CampaignDesign | string,
@@ -338,7 +337,7 @@ async function selectCampaignConcept(stageInput: Awaited<ReturnType<typeof prepa
     let primary;
     const measured = new Map<
       number,
-      { result: Awaited<ReturnType<WorldWorkspace["plan"]>>; surface?: CompiledWorldSurface }
+      { result: Awaited<ReturnType<WorldGeneration["plan"]>>; surface?: CompiledWorldSurface }
     >();
     const ranked = candidates.map((c) => ({
       ...c,
@@ -416,7 +415,7 @@ async function selectCampaignConcept(stageInput: Awaited<ReturnType<typeof prepa
         let captured = cached?.surface;
         let inputs: Parameters<typeof compileWorldSurface> | undefined;
         const render: boolean = !primary && (views || !!reference);
-        const result: Awaited<ReturnType<WorldWorkspace["plan"]>> =
+        const result: Awaited<ReturnType<WorldGeneration["plan"]>> =
           cached?.result ??
           (await ctx.plan(
             spec,

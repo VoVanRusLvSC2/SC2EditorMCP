@@ -1,7 +1,7 @@
 import { interceptionAccess } from "./interceptionAccess.js";
 import { landscapeStories } from "./landscapeSemantics.js";
 import { digest, geometrySha, summarizeCoverage } from "./buildSupport.js";
-import type { BuildInputs } from "./workspace.js";
+import type {BuildInputs} from "./planSession.js";
 import type { restoreScene } from "./frozenScene.js";
 import type { renderBuildPreviews } from "./renderBuildPreviews.js";
 import type { verifyBuild } from "./verifyBuild.js";
@@ -117,7 +117,6 @@ export async function describeBuild(input: BuildInputs &
   };
   return { ...receipt, ...surfaceDetails, ...regionalFeatures, ...placedStructures };
 }
-
 
 async function describeCampaignInputs({
   planId,

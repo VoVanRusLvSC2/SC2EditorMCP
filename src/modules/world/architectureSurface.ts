@@ -4,7 +4,7 @@ import type { WorldLayout, WorldSpec } from "./plan.js";
 import type { TextureNote } from "../mission/materialStyles.js";
 import { StyleCatalog } from "../../core/authoring/styleCatalog.js";
 import type { TerrainState } from "../terrain/operations.js";
-import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
+import { terrainCliffs } from "./terrainAccess.js";
 import { dominantMaterial } from "./linkedDecor.js";
 import { landscapeBrief } from "./landscapeSemantics.js";
 import { portSurfaceFootprint } from "./portSurfaceWorks.js";
@@ -17,7 +17,7 @@ const maskTexels = 8;
 /** Read the native 2×2 cliff and ramp records, including the selected CCliff set. */
 export function sampleArchitectureCliffs(state: TerrainState) {
   const { descriptor } = state;
-  const { cliffCells, cliffSets } = parseTerrainXml(descriptor.source);
+  const { cliffCells, cliffSets } = terrainCliffs(descriptor.source);
   const columns = Math.floor((descriptor.width - 1) / 2), rows = Math.floor((descriptor.height - 1) / 2);
   return { cliffTiles: (cliffCells ?? []).flatMap(({ index, flags, cliffSetIndex, variation }) => {
     if (!(flags & 3) || index >= columns * rows) return [];

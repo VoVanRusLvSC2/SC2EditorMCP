@@ -1,5 +1,5 @@
 import { weakHold } from "./holdBoundary.js";
-import type { Level } from "./planningStages.js";
+export type Level = 1 | 2 | 3;
 
 export function repairSteps(axis: string) {
   switch (axis) {

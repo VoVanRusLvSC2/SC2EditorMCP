@@ -1,6 +1,6 @@
 import type { Point2 } from "../terrain/types.js";
 import type { TerrainState } from "../terrain/operations.js";
-import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
+import { terrainRamps } from "./terrainAccess.js";
 import { baseGateCount, type ZergBaseRole } from "./regionalBases.js";
 
 export interface FortifiedGround {
@@ -23,7 +23,7 @@ export function verifyDefenseGround(layout: FortifiedGround, state: TerrainState
   if (!visibility) throw Error("WORLD_DEFENSE_VISIBILITY_REQUIRED");
   const width = heights.width - 1,
     height = heights.height - 1;
-  const ramps = parseTerrainXml(state.sources.get("t3Terrain.xml")!.toString("utf8")).ramps ?? [];
+  const ramps = terrainRamps(state.sources.get("t3Terrain.xml")!.toString("utf8"));
   const reachable = new Uint8Array(width * height),
     queue = new Int32Array(width * height);
   const cell = (p: Point2) => Math.floor(p.y) * width + Math.floor(p.x);

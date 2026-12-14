@@ -1,4 +1,4 @@
-import { tacticalStyle, architectureBrief, tacticalSchemeInput, point, surveySchema } from "./tacticalSchemeInputs.js";
+import { point, surveySchema } from "./tacticalSchemeInputs.js";
 export { tacticalStyle, architectureBrief, tacticalSchemeInput, surveyAnnotations } from "./tacticalSchemeInputs.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -11,10 +11,8 @@ import { architectureAtlas, atlasLayers, type ArchitectureAtlas } from "./archit
 import { briefingDirections, districtData, renderDistricts, renderMissionConcept } from "./campaignBriefing.js";
 import { architectureMaterialLegend, architectureStep } from "./architectureSurface.js";
 import { equipmentPlanHtml, type planEquipment } from "./equipmentPlan.js";
-export type TacticalStyle = z.infer<typeof tacticalStyle>;
-export type ArchitectureBrief = z.infer<typeof architectureBrief>;
-export type TacticalSchemeInput = z.infer<typeof tacticalSchemeInput>;
-export type Survey = z.infer<typeof surveySchema>;
+import type { TacticalStyle, TacticalSchemeInput, Survey } from "./tacticalSchemeInputs.js";
+export type {TacticalStyle,ArchitectureBrief,TacticalSchemeInput,Survey} from "./tacticalSchemeInputs.js";
 type Point = z.infer<typeof point>;
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const escape = (value: string) => value.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[ch]!);

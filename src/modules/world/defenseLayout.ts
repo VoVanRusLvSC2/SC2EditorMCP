@@ -11,7 +11,8 @@ import { selectCentralRoad, shapeCentralRoad, reclaimCentralRoad, roundRoadTurns
 import { poolOverlaps, type CampaignPool } from "./campaignPools.js";
 import { accessComposition, routeViaCrossing } from "./fortifiedAccess.js";
 import { marsaraRoadPaint } from "./marsaraArt.js";
-import type { WorldSpec } from "./plan.js";
+import type {WorldSpec} from "./layoutContracts.js";
+
 import { baseGateCount, regionalDeckRows, regionalGarrisonTargets, regionalSupportTargets, zergBaseProfiles, type ZergBaseRole } from "./regionalBases.js";
 
 // The brief specifies the envelope, including any desired safety margin.
@@ -638,7 +639,6 @@ export function worldDefenseBrief(
     }),
   });
 }
-
 
 function fitBaseGateways(site: Brief["bases"][number], brief: Brief, reservedRamps: RampFrame[]) {
   const { center: c } = site;

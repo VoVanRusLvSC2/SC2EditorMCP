@@ -1,8 +1,10 @@
 import { areaDistance, gridAreaRows, polylineDistance, segmentDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { planDefenseSkeleton } from "./defenseLayout.js";
-import type { FreightYard } from "./freightArchitecture.js";
-import type { MeasuredWorldRoute, WorldSpec } from "./plan.js";
+import type { FreightYard } from "./workYards.js";
+import type {MeasuredWorldRoute} from "./worldGeometry.js";
+import type {WorldSpec} from "./layoutContracts.js";
+
 import { railClearWidth, railDistance, type RailRoute } from "./railways.js";
 
 type Road = MeasuredWorldRoute & { from: string; to: string; points: Point2[] };

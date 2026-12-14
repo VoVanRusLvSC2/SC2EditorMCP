@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { TerrainSet } from "../document/codecs/flatTerrainFactory.js";
 import { escapeXml } from "../../core/formats/documentSchemas.js";
-import type { WorldSpec } from "./plan.js";
+import type {WorldSpec} from "./layoutContracts.js";
 
 type SharedPalette = NonNullable<WorldSpec["sharedPalette"]>;
 type MaterialPreferences = Partial<Record<"ground" | "path" | "floor" | "accent" | "scatter", string[]>>;

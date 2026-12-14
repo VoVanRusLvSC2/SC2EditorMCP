@@ -5,7 +5,7 @@ import type { PlacementDocument } from "../../core/formats/placementDocument.js"
 import type { TerrainState } from "../terrain/operations.js";
 import { sampleArchitectureWater, sampleArchitectureCliffs } from "./architectureSurface.js";
 import { movementMasks, type auditMissionArchitecture } from "./missionArchitectureAudit.js";
-import type { BuildInputs } from "./workspace.js";
+import type {BuildInputs} from "./planSession.js";
 
 type Objects = ReturnType<PlacementDocument["list"]>;
 type Footprints = (Parameters<typeof auditMissionArchitecture>[3][number] & { group?: string })[];

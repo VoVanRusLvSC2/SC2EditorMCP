@@ -2,7 +2,8 @@ import { areaDistance, polylineDistance, segmentDistance, valueNoise } from "../
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 import type { planDefenseSkeleton } from "./defenseLayout.js";
 import { smoothstep } from "./worldGeometry.js";
-import type { MeasuredWorldRoute, WorldLayout, WorldSpec } from "./plan.js";
+import type {MeasuredWorldRoute} from "./worldGeometry.js";
+import type { WorldSpec } from "./layoutContracts.js";
 
 type Road = MeasuredWorldRoute & { from: string; to: string; points: Point2[] };
 type Area<T extends TerrainArea["type"]> = Extract<TerrainArea, { type: T }>;
@@ -136,7 +137,7 @@ export function gradeWorkYard(yard: WorkYard, point: Point2, height: number) {
   return lane + yardWeight * (4.32 - lane);
 }
 
-export function plannedWorkYards(layout: WorldLayout) {
+export function plannedWorkYards(layout: {freightArchitecture?:{yards:FreightYard[]};workYards?:(WorkYard & {zone:string})[]}) {
   return layout.freightArchitecture?.yards ?? layout.workYards ?? [];
 }
 
@@ -203,3 +204,5 @@ export function planMarSaraWorkYards(
   }
   return result;
 }
+
+export type FreightYard=WorkYard & {role:"repair"|"transfer";base:string;route:string};

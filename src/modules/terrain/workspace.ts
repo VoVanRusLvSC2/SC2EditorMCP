@@ -1,9 +1,7 @@
 import { terrainSupport } from "./terrainSupport.js";
-import { planOwnedLandscape } from "./planOwnedLandscape.js";
 import { PlanStore, componentPlanBytes } from "../../core/planStore.js";
 import { terrainCapabilityManifest } from "./capabilities.js";
 import {
-  planTerrainLocation,
   type TerrainLocationRequest,
   type LocationPlacementPort,
 } from "./locationPlanner.js";
@@ -33,7 +31,7 @@ import type {
 } from "./types.js";
 import { applyOperations, parseState, TERRAIN_COMPONENTS, type TerrainState, type TerrainTouches } from "./operations.js";
 import { featureRecipe, generateOperations, TERRAIN_STYLES, type FeatureArgs, type GenerateArgs } from "./recipes.js";
-import { renderTerrainPng, type PreviewMode } from "./preview.js";
+import type { PreviewMode } from "./preview.js";
 import {
   terrainPlanSchema,
   terrainGenerateSchema,
@@ -764,6 +762,7 @@ export class TerrainWorkspace {
             engineValidated: false,
           };
     }
+    const {renderTerrainPng}=await import("./preview.js");
     const image = renderTerrainPng(s, mode, size, lighting?.lighting);
     return {
       plan: p?.summary,
@@ -1012,6 +1011,7 @@ export class TerrainWorkspace {
   private async ownedLandscapePlan(
     selectIntent: (old: LandscapeState) => z.input<typeof landscapeIntentSchema>,
   ) {
+    const {planOwnedLandscape}=await import("./planOwnedLandscape.js");
     return planOwnedLandscape(
       {
         placement: this.placement,
@@ -1041,6 +1041,7 @@ export class TerrainWorkspace {
     });
   }
   async createLocation(args: TerrainLocationRequest) {
+    const {planTerrainLocation}=await import("./locationPlanner.js");
     return planTerrainLocation(
       {
         workspace: this.workspace,

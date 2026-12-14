@@ -1,6 +1,6 @@
 import { valueNoise } from "../../core/geometry.js";
 import { smoothstep } from "./worldGeometry.js";
-import type { WorldSpec } from "./plan.js";
+import type {WorldSpec} from "./layoutContracts.js";
 
 export function jungleGroveCover(x: number, y: number, seed: number) {
   const warp = 4 * valueNoise(x / 9, y / 9, seed + 1);

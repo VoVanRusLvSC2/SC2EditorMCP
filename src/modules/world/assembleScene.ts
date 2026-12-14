@@ -29,7 +29,7 @@ import {
   placeRegionalYardMarkings,
 } from "./regionalYards.js";
 import { plannedTerrain, summarizeCoverage } from "./buildSupport.js";
-import type { BuildInputs } from "./workspace.js";
+import type {BuildInputs} from "./planSession.js";
 import type { buildFoundation } from "./buildFoundation.js";
 
 type AssemblyInputs = BuildInputs & Awaited<ReturnType<typeof buildFoundation>>;
@@ -242,7 +242,6 @@ async function assembleFromSnapshot(input:AssemblyInputs){
     };
 }
 
-
 async function assembleStructuralObjects({
   browse,
   structures,
@@ -279,8 +278,6 @@ async function assembleStructuralObjects({
   attempt,
   planId,
   retryAccent,
-
-
 
   key,
 }:AssemblyInputs) {

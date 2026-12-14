@@ -1,4 +1,4 @@
-import { industry, portFloor } from "./portLandscapeInputs.js";
+import { industry } from "./portLandscapeInputs.js";
 export { portLandscapeSchema } from "./portLandscapeInputs.js";
 import * as z from "zod/v4";
 import { areaDistance, cliffRowsFromCells, connectedCliffCells, gridAreaRows, valueNoise } from "../../core/geometry.js";
@@ -12,9 +12,17 @@ import { validatePortFinishing } from "./portFinishing.js";
 import { validatePortShoreRelief } from "./portShorePassages.js";
 import { portSurfaceFootprint } from "./portSurfaceWorks.js";
 import { insidePlayableBounds, routeEdgeDistance, seedFor } from "./worldGeometry.js";
-import type { MeasuredWorldRoute, WorldLayout, WorldSpec } from "./plan.js";
+import type {MeasuredWorldRoute} from "./worldGeometry.js";
+import type {WorldSpec, GroundLayout} from "./layoutContracts.js";
+type WorldLayout = GroundLayout & {
+  portFloors?: PortFloor[];
+  portDrains?: ReturnType<typeof planPortDrains>;
+  portCells?: import("./portCellsInputs.js").PortCells;
+  portShorePassages?: import("./portShorePassages.js").PortShorePassage[];
+};
 
-export type PortFloor = z.infer<typeof portFloor>;
+import type { PortFloor, PortProp } from "./portTypes.js";
+export type { PortFloor, PortProp } from "./portTypes.js";
 type Floor = PortFloor;
 const polygon = (floor: Floor): Extract<TerrainArea, { type: "polygon" }> =>
   ({ type: "polygon", points: floor.outline });
@@ -350,7 +358,6 @@ export function portUniformPaint(plan: WorldLayout): TerrainOperation[] {
   }] : []) ?? [];
 }
 
-export interface PortProp extends Point2 { actor: string; scale: number; rotation: number; role: string }
 const anchors: Record<Floor["role"], string[]> = {
   arrival: ["CommandCenterWrecked", "GarageLarge", "WaterTank", "BarracksWrecked", "SpacePlatformGenerator"],
   exchange: ["SpacePlatformSignTowerLarge", "PortZionTower", "GarageLarge", "PortZionStorage", "PortZionCrane"],

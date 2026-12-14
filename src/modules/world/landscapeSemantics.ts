@@ -1,25 +1,10 @@
-import { z } from "zod/v4";
-import { materialRoles, materialCatalog, chooseMaterial } from "../terrain/materialSemantics.js";
-import type { TerrainSet } from "../document/codecs/flatTerrainFactory.js";
-import type { WorldSpec } from "./plan.js";
-import { readDecorEvidence } from "../../core/authoring/decorEvidence.js";
+export { landscapeScene } from "./landscapeSemanticsInputs.js";
 
-const phrase = z.string().trim().min(1).max(170);
-const role = z.enum(materialRoles);
-export const landscapeScene = z
-  .object({
-    purpose: phrase,
-    trace: phrase,
-    clueGroups: z
-      .array(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/))
-      .max(16)
-      .optional(),
-    surfaces: z
-      .object({ ground: role.optional(), road: role.optional(), trim: role.optional() })
-      .strict()
-      .optional(),
-  })
-  .strict();
+import { materialCatalog, chooseMaterial } from "../terrain/materialSemantics.js";
+import type { TerrainSet } from "../document/codecs/flatTerrainFactory.js";
+import type {WorldSpec} from "./layoutContracts.js";
+
+import { readDecorEvidence } from "../../core/authoring/decorEvidence.js";
 
 type SceneZone = Pick<
   WorldSpec["zones"][number],

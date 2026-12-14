@@ -1,5 +1,5 @@
 import { polylineDistance } from "../../core/geometry.js";
-import type { BuildInputs } from "./workspace.js";
+import type {BuildInputs} from "./planSession.js";
 
 type Spec = BuildInputs["spec"];
 type Layout = BuildInputs["layout"];

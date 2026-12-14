@@ -1,10 +1,10 @@
 import { areaDistance, valueNoise } from "../../core/geometry.js";
 import { seedFor, smoothstep } from "./worldGeometry.js";
-import type { WorldLayout, WorldSpec } from "./plan.js";
-import type { CampaignPool } from "./campaignPools.js";
-import type { Structures } from "./structures.js";
+import type {WorldSpec, GroundLayout as WorldLayout} from "./layoutContracts.js";
 
-export function agriaHabitat(spec: WorldSpec, plan: WorldLayout, structures: Structures) {
+import type { CampaignPool } from "./campaignPools.js";
+
+export function agriaHabitat(spec: WorldSpec, plan: WorldLayout, structures: {crossings: readonly unknown[];pools:CampaignPool[]}) {
   if (spec.landscape !== "campaign" || spec.mode !== "mission" || spec.stages || spec.sharedPalette ||
       structures.crossings.length || spec.zones.some(zone => zone.materials) ||
       plan.zones.some(zone => zone.tileSet !== "Agria" || zone.biome !== "natural" || zone.composition)) return;

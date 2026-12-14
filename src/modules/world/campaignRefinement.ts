@@ -19,18 +19,18 @@ import { lightAdditions, readPlan } from "./planningStages.js";
 import { onlyCampaignFill } from "./regionalLighting.js";
 import { inspectRepairScope } from "./repairScope.js";
 import { spillRepair } from "./sceneSpill.js";
-import type { WorldWorkspace } from "./workspace.js";
+import type { WorldReview } from "./worldReview.js";
 export type CampaignRefinementContext = {
-  readonly advance: WorldWorkspace["advance"];
-  readonly build: WorldWorkspace["build"];
-  readonly critic: WorldWorkspace["critic"];
-  readonly plan: WorldWorkspace["plan"];
-  readonly planSpec: WorldWorkspace["planSpec"];
-  readonly reviseAtlas: WorldWorkspace["reviseAtlas"];
-  readonly reviseComposition: WorldWorkspace["reviseComposition"];
-  readonly root: WorldWorkspace["root"];
-  readonly verify: WorldWorkspace["verify"];
-  readonly workspace: WorldWorkspace["workspace"];
+  readonly advance: WorldReview["advance"];
+  readonly build: WorldReview["build"];
+  readonly critic: WorldReview["critic"];
+  readonly plan: WorldReview["plan"];
+  readonly planSpec: WorldReview["planSpec"];
+  readonly reviseAtlas: WorldReview["reviseAtlas"];
+  readonly reviseComposition: WorldReview["reviseComposition"];
+  readonly root: WorldReview["root"];
+  readonly verify: WorldReview["verify"];
+  readonly workspace: WorldReview["workspace"];
 };
 
 export async function refineCampaign(
@@ -190,7 +190,6 @@ export async function refineCampaign(
     repairs: baseline.repairs,
   };
 }
-
 
 async function readCampaignReview(
   ctx: CampaignRefinementContext,

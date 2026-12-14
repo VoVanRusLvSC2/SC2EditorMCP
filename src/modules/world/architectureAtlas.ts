@@ -1,38 +1,19 @@
-import type { architectureGrid } from "./architectureGrid.js";
-import type { Survey } from "./tacticalScheme.js";
+import type { architectureGrid } from "./gridCells.js";
+import type { Survey } from "./tacticalSchemeInputs.js";
 
 type Point = [number, number];
 type Bounds = [number, number, number, number];
 type Grid = ReturnType<typeof architectureGrid>;
 type ObjectGroup = Grid["cells"][number]["objects"][number];
-type CliffTile = NonNullable<Survey["cliffTiles"]>[number];
 const sectorStep = 25;
-const round = (n: number) => Number(n.toFixed(2));
+
 const ordered = (counts: Map<string, number>) =>
   Object.fromEntries([...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])));
 const escape = (text: string) => text.replace(/[&<>"']/g, ch =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
 
-export function clipSegment([ax, ay]: Point, [bx, by]: Point, [left, bottom, right, top]: Bounds): [Point, Point] | undefined {
-  let low = 0, high = 1;
-  for (const [from, to, min, max] of [[ax, bx, left, right], [ay, by, bottom, top]]) {
-    if (from === to) {
-      if (from < min || from > max) return;
-      continue;
-    }
-    const a = (min - from) / (to - from), b = (max - from) / (to - from);
-    low = Math.max(low, Math.min(a, b));
-    high = Math.min(high, Math.max(a, b));
-    if (low > high) return;
-  }
-  return [[ax + low * (bx - ax), ay + low * (by - ay)], [ax + high * (bx - ax), ay + high * (by - ay)]];
-}
-
-export function isTierEdge(levels: number[][], x: number, y: number) {
-  const level = levels[y][x];
-  return level !== levels[y][x + 1] || level !== levels[y + 1][x] || level !== levels[y + 1][x + 1];
-}
-
+import {cliffInventory,clipSegment,isTierEdge,round} from "./gridGeometry.js";
+export {cliffInventory,clipSegment,isTierEdge} from "./gridGeometry.js";
 function boundsOf(points: Point[]): Bounds {
   const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
   return [round(Math.min(...xs)), round(Math.min(...ys)), round(Math.max(...xs)), round(Math.max(...ys))];
@@ -46,24 +27,6 @@ const ownerColors = ["#eaefec", "#63bfff", "#ffa15b", "#f795cb", "#cea2ff", "#ff
   "#ee8795", "#9eacff", "#a9d98d", "#73ddd9", "#c5a985", "#afc151", "#ab9bb8", "#ec9d91", "#abd0e4", "#e7b6fc"];
 const colorOf = (owner?: number) => owner === undefined ? "#e4eceb" : ownerColors[owner];
 const isMarker = (group: ObjectGroup) => group.kind === "Unit" && group.category !== "Ресурсы" && group.category !== "Служебные";
-
-export function cliffInventory(tiles: CliffTile[], heights: number[][]) {
-  const grouped = new Map<string | null, { set: string | null; walls: number; rampTiles: number; heightDelta: [number, number] | null }>();
-  for (const tile of tiles) {
-    const { x, y, set, flags } = tile;
-    const group = grouped.get(set) ?? { set, walls: 0, rampTiles: 0, heightDelta: null };
-    if (flags & 2) group.rampTiles++;
-    else {
-      group.walls++;
-      const z = heights.slice(y, y + 3).flatMap(row => row.slice(x, x + 3));
-      const delta = round(Math.max(...z) - Math.min(...z));
-      group.heightDelta = group.heightDelta ?
-        [Math.min(delta, group.heightDelta[0]), Math.max(delta, group.heightDelta[1])] : [delta, delta];
-    }
-    grouped.set(set, group);
-  }
-  return [...grouped.values()].sort((a, b) => (a.set ?? "").localeCompare(b.set ?? ""));
-}
 
 export function architectureAtlas(survey: Survey, grid: Grid) {
   const { width, height, cliffLevels, heightRows, waterCells, cliffTiles } = survey;

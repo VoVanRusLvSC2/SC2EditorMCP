@@ -1,16 +1,19 @@
 import { polylineDistance, valueNoise } from "../../core/geometry.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import type { planDefenseSkeleton } from "./defenseLayout.js";
-import type { MeasuredWorldRoute, WorldSpec } from "./plan.js";
+import type {MeasuredWorldRoute} from "./worldGeometry.js";
+import type {WorldSpec} from "./layoutContracts.js";
+
 import { railClearWidth, railDistance, type RailRoute } from "./railways.js";
 import { freightBlockClearance, planFreightBlocks, type FreightBlock } from "./freightBlocks.js";
-import { fitWorkYardProps, workYardClearance, workYardSites, workYardTerritory, type WorkYard } from "./workYards.js";
+import { fitWorkYardProps, workYardClearance, workYardSites, workYardTerritory } from "./workYards.js";
 
 type Road = MeasuredWorldRoute & { from: string; to: string; points: Point2[] };
 type Base = ReturnType<typeof planDefenseSkeleton>["bases"][number];
 type YardRole = "repair" | "transfer";
 const pointDistance = (a: Point2, b: Point2) => Math.hypot(a.x - b.x, a.y - b.y);
-export type FreightYard = WorkYard & { role: YardRole; base: string; route: string };
+import type {FreightYard} from "./workYards.js";
+export type {FreightYard} from "./workYards.js";
 
 function roadDistances(roads: Road[], start: string) {
   const pending = new Set(roads.flatMap(r => [r.from, r.to]));

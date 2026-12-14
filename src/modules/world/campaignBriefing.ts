@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import type { ArchitectureAtlas } from "./architectureAtlas.js";
 import type { architectureGrid } from "./architectureGrid.js";
-import type { Survey } from "./tacticalScheme.js";
+import type { Survey } from "./tacticalSchemeInputs.js";
 
 type Point = [number, number];
 type Grid = ReturnType<typeof architectureGrid>;

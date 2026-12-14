@@ -102,7 +102,7 @@ export async function checkArchitecture(root) {
     graph.set(file, emittedDependencies(file, await fs.readFile(path.join(root, file), "utf8")));
   const { edges, mutual } = moduleRelationships(graph);
   const violations = [...mutual];
-  if (edges > 175) violations.push({ moduleEdges: edges, limit: 175 });
+  if (edges > 160) violations.push({ moduleEdges: edges, limit: 160 });
   for (const [file, targets] of graph) {
     if (!file.startsWith("src/core/formats/")) continue;
     for (const target of targets)

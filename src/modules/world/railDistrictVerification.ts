@@ -1,5 +1,5 @@
-import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
-import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
+import { terrainRamps } from "./terrainAccess.js";
+import { worldGround } from "./terrainAccess.js";
 import type { Point2 } from "../terrain/types.js";
 import { readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { PlacementDocument } from "../../core/formats/placementDocument.js";
@@ -120,8 +120,8 @@ export async function verifyRailDistrict(
     ? await Promise.all(["t3Terrain.xml", "t3HeightMap"].map(name => readArchiveEntry(archive, name)))
     : undefined;
   const source = terrain?.[0].toString("utf8");
-  const ground = source ? new HeightMap(terrain![1], new TerrainDescriptor(source)) : undefined;
-  const ramps = source ? parseTerrainXml(source).ramps ?? [] : [];
+  const ground = source ? worldGround(source,terrain![1]) : undefined;
+  const ramps = source ? terrainRamps(source) : [];
   if (architecture) {
     const blocked = await readArchiveEntry(archive, "CellAttribute_Pnp");
     for (const base of architecture.bases) for (const { top, landing } of base.gates) {

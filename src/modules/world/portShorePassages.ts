@@ -1,24 +1,16 @@
+export { portShorePassagesSchema } from "./portShorePassagesInputs.js";
+import { portShorePassagesSchema } from "./portShorePassagesInputs.js";
 import * as z from "zod/v4";
 import { areaDistance, cliffRowsFromCells, connectedCliffCells, gridAreaRows } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/terrainVisibility.js";
 import { routeEdgeDistance } from "./worldGeometry.js";
-import type { MeasuredWorldRoute, WorldLayout, WorldSpec } from "./plan.js";
+import type {MeasuredWorldRoute} from "./worldGeometry.js";
+import type { WorldSpec } from "./layoutContracts.js";
+type WorldLayout = {portShorePassages?:PortShorePassage[]};
 import { portDistrictArea } from "./portDistricts.js";
-import type { PortFloor } from "./portLandscape.js";
-
-const point = z.object({ x: z.number().int().min(2), y: z.number().int().min(2) }).strict();
-export const portShorePassagesSchema = z.array(z.object({
-  id: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,47}$/),
-  basin: z.string(),
-  terrace: z.string(),
-  yard: z.string(),
-  route: z.tuple([z.string(), z.string()]),
-  at: point,
-  opening: point,
-  minWidth: z.number().min(3).max(7),
-}).strict()).min(1).max(8);
+import type { PortFloor } from "./portTypes.js";
 
 type Frame = { point: Point2; tangent: Point2 };
 type Route = MeasuredWorldRoute & { from: string; to: string };

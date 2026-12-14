@@ -2,9 +2,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { implicitSc2CatalogFiles } from "../../core/sc2BuiltinDependencies.js";
 import { Workspace } from "../../core/workspace.js";
-import { ModelMeasurements } from "../assets/measurement.js";
+import {worldPalette} from "./worldPalette.js";
 import { prepareMissionCatalog } from "../mission/appearance.js";
-import { DecorPalette } from "../placement/decorPalette.js";
 import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { compareWorldArchives } from "./archiveReplay.js";
 import { digest } from "./buildSupport.js";
@@ -16,17 +15,17 @@ import { assertInputs, readPlan, summary, verifyComponents } from "./planningSta
 import { mergeWorldComponents } from "./rebuild.js";
 import { sceneVisibility } from "./sceneVisibility.js";
 import { structureLayout } from "./structures.js";
-import type { WorldWorkspace } from "./workspace.js";
+import type { WorldGeneration } from "./generation.js";
 import { textureCoverage } from "./worldCoverage.js";
 export type ArchiveVerificationContext = {
-  readonly build: WorldWorkspace["build"];
-  readonly key: WorldWorkspace["key"];
-  readonly planSpec: WorldWorkspace["planSpec"];
-  readonly providers: WorldWorkspace["providers"];
-  readonly resources: WorldWorkspace["resources"];
-  readonly root: WorldWorkspace["root"];
-  readonly verify: WorldWorkspace["verify"];
-  readonly workspace: WorldWorkspace["workspace"];
+  readonly build: WorldGeneration["build"];
+  readonly key: WorldGeneration["key"];
+  readonly planSpec: WorldGeneration["planSpec"];
+  readonly providers: WorldGeneration["providers"];
+  readonly resources: WorldGeneration["resources"];
+  readonly root: WorldGeneration["root"];
+  readonly verify: (planId:string,revision:string,area?:Parameters<typeof verify>[3],sightlines?:boolean)=>ReturnType<typeof verify>;
+  readonly workspace: WorldGeneration["workspace"];
 };
 
 export async function replayArchive(
@@ -319,12 +318,7 @@ export async function verify(
           // The extracted archive is private to this read-only verification.
           // Share one catalogue index within it, never across revisions.
           const views = audit.requiredViews;
-          const palette = new DecorPalette(
-            browse,
-            new ModelMeasurements(copy, providers.casc),
-            undefined,
-            true,
-          );
+          const palette = worldPalette(browse,copy,providers.casc);
           visibility = await browse.withSnapshot(() =>
             sceneVisibility(spec, views, objects, palette, survey),
           );

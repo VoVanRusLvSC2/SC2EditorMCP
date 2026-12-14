@@ -1,4 +1,6 @@
-import * as z from "zod/v4";
+export { portSurfaceWorksSchema, PortSurfaceWork, valhallaFloorObjectsSchema } from "./portSurfaceWorksInputs.js";
+import { PortSurfaceWork, profile, valhallaFloors } from "./portSurfaceWorksInputs.js";
+
 import { attributesXml, patchGeometrySection } from "../terrain/nativeGeometry.js";
 import { HeightMap, TerrainDescriptor } from "../terrain/document.js";
 import { areaDistance } from "../../core/geometry.js";
@@ -7,42 +9,10 @@ import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js"
 import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/terrainVisibility.js";
 import { portDistrictArea } from "./portDistricts.js";
 import { routeEdgeDistance } from "./worldGeometry.js";
-import type { WorldLayout, WorldSpec } from "./plan.js";
+import type {WorldSpec, GroundLayout as WorldLayout} from "./layoutContracts.js";
 
 // Cutthroat uses both Port Zion grid shapes on a native 8×8 cutout, with
 // the second catalog variant sitting one native cliff level higher.
-const profile = {
-  PortZionGridFloorTO1: 1,
-  PortZionGridFloorTO2: 2,
-  PortZionGridFloorTO3: 3,
-  PortZionGridFloorCircleTO1: 1,
-  PortZionGridFloorCircleTO2: 2,
-} as const;
-const valhallaFloors = {
-  ValhallaGlassFloor1: 1,
-  ValhallaGlassFloor2: 2,
-  ValhallaGridFloor1: 1,
-  ValhallaGridFloor2: 2,
-  ValhallaGrid45Floor1: 1,
-  ValhallaGrid45Floor3: 3,
-} as const;
-const point = z.object({ x: z.number().int().min(2), y: z.number().int().min(2) }).strict();
-export const portSurfaceWorksSchema = z.array(z.object({
-  name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,47}$/),
-  object: z.enum(Object.keys(profile) as (keyof typeof profile)[]),
-  center: point,
-  towards: point,
-  finish: z.enum(["Tiles", "Grating", "Mesh"]),
-}).strict()).min(1).max(12);
-
-export type PortSurfaceWork = z.infer<typeof portSurfaceWorksSchema>[number];
-
-export const valhallaFloorObjectsSchema = z.array(z.object({
-  name: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,47}$/),
-  object: z.enum(Object.keys(valhallaFloors) as (keyof typeof valhallaFloors)[]),
-  center: point,
-}).strict()).min(1).max(16);
-
 export function portSurfaceFootprint({ center: { x, y } }: Pick<PortSurfaceWork, "center">): Extract<TerrainArea, { type: "rectangle" }> {
   return { type: "rectangle", minX: x - 4, minY: y - 4, maxX: x + 4, maxY: y + 4 };
 }

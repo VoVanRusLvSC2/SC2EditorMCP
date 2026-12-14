@@ -8,12 +8,11 @@ import {
   gameDataIndexWithCatalog,
 } from "../data/catalogRegistration.js";
 import { prepareMissionCatalog } from "../mission/appearance.js";
-import { ModelMeasurements } from "../assets/measurement.js";
+import {worldPalette} from "./worldPalette.js";
 import { parseState } from "./terrainAccess.js";
 import { compileWorldSurface } from "./surface.js";
-import { DecorPalette } from "../placement/decorPalette.js";
 import { regionalDepthFog, regionalLighting } from "./regionalLighting.js";
-import type { BuildInputs } from "./workspace.js";
+import type {BuildInputs} from "./planSession.js";
 
 export async function buildFoundation({
   attempt,
@@ -121,8 +120,7 @@ export async function buildFoundation({
     legacy,
     landscapeOnly,
   });
-  const measurements = new ModelMeasurements(copy, providers.casc);
-  const palette = new DecorPalette(browse, measurements, undefined, true);
+  const palette=worldPalette(browse,copy,providers.casc);
   const localLights = spec.architecture?.localLights ?? [];
   const placedLocalLights: {
     actor: string;

@@ -1,5 +1,5 @@
 import type { TerrainState } from "../terrain/operations.js";
-import type { Structures } from "./structures.js";
+import type { Structures } from "./structureLayout.js";
 import { facilityRimBlocks, perimeterBlocks } from "./facility.js";
 
 type JointStyle = NonNullable<Structures["facility"]["grounds"][number]["floorJoints"]>;

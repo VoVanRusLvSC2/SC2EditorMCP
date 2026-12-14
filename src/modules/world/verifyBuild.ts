@@ -28,7 +28,7 @@ import {
 import { missionFieldChecklist } from "./missionFieldChecklist.js";
 import { describeBaseCliffs } from "./baseCliffs.js";
 import { digest } from "./buildSupport.js";
-import type { BuildInputs } from "./workspace.js";
+import type {BuildInputs} from "./planSession.js";
 import type { restoreScene } from "./frozenScene.js";
 
 export async function verifyBuild(input: BuildInputs & Omit<Awaited<ReturnType<typeof restoreScene>>, "description" | "previousIndex">) {
@@ -39,7 +39,6 @@ export async function verifyBuild(input: BuildInputs & Omit<Awaited<ReturnType<t
   finishStage("revalidate");
   return { revision, architectureOutput, finished, districtVerification, workYardVerification };
 }
-
 
 async function verifyPackedComponents({
   frozen,

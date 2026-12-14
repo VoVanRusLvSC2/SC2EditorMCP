@@ -2,9 +2,13 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { digest } from "./buildSupport.js";
 import type { WorldSpec, WorldLayout } from "./plan.js";
-import type { WorldWorkspace } from "./workspace.js";
+import type {resources} from "./resourcePlan.js";
 
-export type Level = 1 | 2 | 3;
+export type SurfaceBrush = import("zod").output<
+  typeof import("../terrain/schemas.js").terrainTextureBrushSchema
+>;
+import type {Level} from "./reviewStages.js";
+export type {Level} from "./reviewStages.js";
 export type Planning = {
   throughLevel?: Level;
   scope?: "full" | "layout" | "landscape";
@@ -27,7 +31,7 @@ export type Frozen = {
     count: number;
     groups: { zone: string; id: string }[];
   };
-  paintHistory?: Omit<import("./frozenScene.js").SurfaceBrush, "directory">[][];
+  paintHistory?: Omit<SurfaceBrush, "directory">[][];
   surfaceRevision?: {
     basedOn: string;
     changed: string[];
@@ -54,7 +58,7 @@ export type Stage = {
 export type Inputs = {
   spec: WorldSpec;
   layout: WorldLayout;
-  resources: Awaited<ReturnType<WorldWorkspace["resources"]>>;
+  resources: Awaited<ReturnType<typeof resources>>;
 };
 
 export async function readPlan(

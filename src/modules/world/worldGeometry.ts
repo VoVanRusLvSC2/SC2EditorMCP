@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Point2 } from "../terrain/types.js";
-import type { WorldSpec } from "./plan.js";
+import type {worldSpec} from "./planInputs.js";
+import type * as z from "zod/v4";
 
 export function smoothstep(value: number) {
   const t = Math.max(0, Math.min(1, value));
@@ -67,7 +68,7 @@ export function seedFor(seed: number, key: string) {
     .readInt32LE();
 }
 
-export function insidePlayableBounds(bounds: WorldSpec["playableBounds"], point: { x: number; y: number }) {
+export function insidePlayableBounds(bounds: z.output<typeof worldSpec>["playableBounds"], point: { x: number; y: number }) {
   return !bounds || (point.x >= bounds.left && point.x < bounds.right &&
     point.y >= bounds.bottom && point.y < bounds.top);
 }

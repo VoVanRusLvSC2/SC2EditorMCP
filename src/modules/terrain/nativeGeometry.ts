@@ -242,3 +242,14 @@ function repairRamp({s, operation, p, b, initial, cells, ramps, at, adjustment, 
   return {walls:[...cells.values()].filter(c=>c.flags===1).length,ramps:ramps.length,changedVertices:0,changedCells:0,profile:'native-v115-cardinal-width4-p-98310',engineValidated:false};
  }
 }
+
+export function worldGround(source:string|TerrainDescriptor,bytes:Buffer){
+  return new HeightMap(bytes,typeof source==="string"?new TerrainDescriptor(source):source);
+}
+export function terrainRamps(source:string){
+  return parseTerrainXml(source).ramps??[];
+}
+export function terrainCliffs(source:string){
+  const {cliffCells,cliffSets}=parseTerrainXml(source);
+  return {cliffCells,cliffSets};
+}

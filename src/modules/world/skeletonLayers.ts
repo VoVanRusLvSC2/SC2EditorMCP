@@ -15,9 +15,9 @@ import { landscapeBrief } from "./landscapeSemantics.js";
 import { placePortGarrisons } from "./portGarrisons.js";
 import { compileWorldSurface } from "./surface.js";
 import { type ArchitectureBrief, type TacticalStyle } from "./tacticalScheme.js";
-import type { WorldWorkspace } from "./workspace.js";
+import type { WorldPlanSession } from "./planSession.js";
 export type SkeletonLayersContext = {
-  readonly loadSurfaceInputs: WorldWorkspace["loadSurfaceInputs"];
+  readonly loadSurfaceInputs: WorldPlanSession["loadSurfaceInputs"];
 };
 
 export async function prepareSkeleton(
@@ -194,7 +194,6 @@ export async function prepareSkeleton(
     },
   };
 }
-
 
 async function indexSkeletonFeatures(
   ctx: SkeletonLayersContext,

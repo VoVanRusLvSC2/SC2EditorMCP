@@ -20,7 +20,7 @@ import {
   worldTriggers,
 } from "./gameplay.js";
 import { hasCampaignStages } from "./buildSupport.js";
-import type { BuildInputs } from "./workspace.js";
+import type {BuildInputs} from "./planSession.js";
 import type { buildFoundation } from "./buildFoundation.js";
 import type { assembleScene } from "./assembleScene.js";
 

@@ -1,23 +1,11 @@
-import * as z from "zod/v4";
+export { portFinishingSchema, PortFinishRun } from "./portFinishingInputs.js";
+import { PortFinishRun } from "./portFinishingInputs.js";
+
 import { areaDistance } from "../../core/geometry.js";
 import type { Point2 } from "../terrain/types.js";
-import type { PortFloor, PortProp } from "./portLandscape.js";
-import type { WorldSpec } from "./plan.js";
+import type { PortFloor, PortProp } from "./portTypes.js";
+import type {WorldSpec} from "./layoutContracts.js";
 
-const point = z.object({ x: z.number().finite(), y: z.number().finite() }).strict();
-const styles = z.enum(["stripe", "bay", "pad", "fence", "utilities", "scrap", "shore"]);
-const line = z.object({
-  id: z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,47}$/),
-  style: styles,
-  trace: z.array(point).min(2).max(12),
-  spacing: z.number().min(1.05).max(9).optional(),
-}).strict();
-export const portFinishingSchema = z.object({
-  rampMarkings: z.literal(true).optional(),
-  runs: z.array(line).min(1).max(56),
-}).strict();
-
-export type PortFinishRun = z.infer<typeof line>;
 const markings: Partial<Record<PortFinishRun["style"], number>> = { stripe: 1, bay: 21, pad: 3 };
 const palette = {
   fence: ["ChainLinkFenceStraight", "ChainLinkFencePost", "ChainLinkFenceDiagonal", "SpacePlatformBarrier"],

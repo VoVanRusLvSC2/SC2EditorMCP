@@ -2,7 +2,9 @@ import { areaDistance } from "../../core/geometry.js";
 import type { PlacementObject } from "../placement/types.js";
 import type { Point2, TerrainArea } from "../terrain/types.js";
 import { routeEdgeDistance } from "./worldGeometry.js";
-import type { MeasuredWorldRoute, WorldSpec } from "./plan.js";
+import type {MeasuredWorldRoute} from "./worldGeometry.js";
+import type {WorldSpec} from "./layoutContracts.js";
+
 import type { planDefenseSkeleton } from "./defenseLayout.js";
 import { railDistance, type RailRoute } from "./railways.js";
 

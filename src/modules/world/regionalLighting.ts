@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import type { TerrainOperation } from "../terrain/types.js";
 import type { TerrainDepthFog } from "../terrain/lighting.js";
-import type { WorldLayout, WorldSpec } from "./plan.js";
+import type {WorldSpec, GroundLayout} from "./layoutContracts.js";
+type WorldLayout = GroundLayout & {portFloors?:import("./portTypes.js").PortFloor[]};
 
 type Preset = Extract<TerrainOperation, { op: "lighting.preset" }>;
 type Binding = Extract<TerrainOperation, { op: "lighting.assign" }> & { parent?: never };

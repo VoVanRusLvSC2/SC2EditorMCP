@@ -1,5 +1,5 @@
 import { terrainTextureBrushSchema } from "../terrain/schemas.js";
-import { missionArchitectureSchema } from "./missionArchitecture.js";
+import { missionArchitectureSchema } from "./missionArchitectureInputs.js";
 import { campaignCatalog } from "./campaignCatalog.js";
 import { studiesInput } from "./campaignStudiesInputs.js";
 import { inspectionArea } from "./inspectArea.js";

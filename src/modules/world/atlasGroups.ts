@@ -6,8 +6,8 @@ import { resolveWorldSpec, planWorld, type WorldLayout, type WorldSpec } from ".
 import { tryAccents, type RetryAccent } from "./accentTrials.js";
 import { placeLinkedDecor } from "./linkedDecor.js";
 import { protectCourtFloors, type CourtFloor } from "./operationalCourts.js";
-import type { BuildInputs } from "./workspace.js";
-import type { restoreScene } from "./frozenScene.js";
+import type {BuildInputs} from "./planSession.js";
+import type { restoreScene } from "./sceneReader.js";
 
 export type GroupEdit = WorldLayout["decorGroups"][number];
 export type CourtEdit = {

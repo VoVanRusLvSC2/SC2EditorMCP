@@ -1,10 +1,10 @@
 import * as z from "zod/v4";
-import { portCellPlanSchema } from "./portCells.js";
-import { portFrontagesSchema } from "./portFrontages.js";
-import { portDistrictsSchema } from "./portDistricts.js";
-import { portFinishingSchema } from "./portFinishing.js";
-import { portShorePassagesSchema } from "./portShorePassages.js";
-import { portSurfaceWorksSchema } from "./portSurfaceWorks.js";
+import { portCellPlanSchema } from "./portCellsInputs.js";
+import { portFrontagesSchema } from "./portFrontagesInputs.js";
+import { portDistrictsSchema } from "./portDistrictsInputs.js";
+import { portFinishingSchema } from "./portFinishingInputs.js";
+import { portShorePassagesSchema } from "./portShorePassagesInputs.js";
+import { portSurfaceWorksSchema } from "./portSurfaceWorksInputs.js";
 
 const point = z.object({ x: z.number().int().min(2), y: z.number().int().min(2) }).strict();
 const outline = z.array(point).min(4).max(28);

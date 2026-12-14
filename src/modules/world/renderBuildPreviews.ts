@@ -3,7 +3,7 @@ import path from "node:path";
 import { TerrainWorkspace } from "../terrain/workspace.js";
 import { worldTerrainMinimap } from "./minimap.js";
 import { digest } from "./buildSupport.js";
-import type { BuildInputs } from "./workspace.js";
+import type {BuildInputs} from "./planSession.js";
 import type { buildFoundation } from "./buildFoundation.js";
 
 export async function renderBuildPreviews({

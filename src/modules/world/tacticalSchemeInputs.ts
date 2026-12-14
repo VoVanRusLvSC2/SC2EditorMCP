@@ -223,3 +223,8 @@ export const surveyAnnotations = surveySchema
   .partial()
   .strict();
 export { point, feature, trace, surveySchema };
+
+export type TacticalStyle = z.infer<typeof tacticalStyle>;
+export type ArchitectureBrief = z.infer<typeof architectureBrief>;
+export type TacticalSchemeInput = z.infer<typeof tacticalSchemeInput>;
+export type Survey = z.infer<typeof surveySchema>;

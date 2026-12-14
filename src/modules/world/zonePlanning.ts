@@ -1,129 +1,38 @@
+import type { MissionBuildProviders } from "../mission/buildMap.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { documentInfo } from "../../core/documentMetadata.js";
 import { implicitSc2CatalogFiles } from "../../core/sc2BuiltinDependencies.js";
 import { Workspace } from "../../core/workspace.js";
-import { ModelMeasurements } from "../assets/measurement.js";
+import {worldPalette} from "./worldPalette.js";
 import type { DependencyResolution } from "../document/dependencies.js";
 import { prepareMissionCatalog } from "../mission/appearance.js";
-import { DecorPalette } from "../placement/decorPalette.js";
 import { placeArchitectureForces } from "./architectureForces.js";
 import { auditBaseScale } from "./baseScale.js";
-import {
-  CaptureSurface,
-  digest,
-  hasCampaignStages,
-  plannedTerrain,
-  summarizeCoverage,
-  versionFor,
-} from "./buildSupport.js";
-import { selectDecorCoverage } from "./decorCoverage.js";
+import { CaptureSurface, hasCampaignStages, plannedTerrain, summarizeCoverage } from "./buildSupport.js";
+
 import { fitSceneMarkers, type MarkerSize } from "./frameMarker.js";
 import { interceptionAccess } from "./interceptionAccess.js";
 import { fitJungleSites } from "./jungleSites.js";
 import { landscapeStories } from "./landscapeSemantics.js";
-import {
-  assertMissionCirculation,
-  assertOperationalCourts,
-  auditMissionArchitecture,
-} from "./missionArchitectureAudit.js";
-import { campaignLandscapeEnabled, loadCampaignLandscape } from "./missionLandscape.js";
+import { assertMissionCirculation, assertOperationalCourts, auditMissionArchitecture } from "./missionArchitectureAudit.js";
+
 import { resolveOperationalCourts } from "./operationalCourts.js";
-import { resolveSharedPalette, sharedTerrainCatalog, worldTerrainSets } from "./palettes.js";
+
 import { planWorld, type WorldSpec } from "./plan.js";
 import { publishPlan } from "./planningStages.js";
-import { loadRoomRecipes } from "./roomDressing.js";
+
 import { structureLayout, worldPathing, type Structures } from "./structures.js";
 import { compileWorldSurface } from "./surface.js";
-import type { WorldWorkspace } from "./workspace.js";
-export type ZonePlanningContext = {
-  readonly preflightArchitecture: WorldWorkspace["preflightArchitecture"];
-  readonly providers: WorldWorkspace["providers"];
-  readonly resources: WorldWorkspace["resources"];
-  readonly root: WorldWorkspace["root"];
-  readonly savePlan: WorldWorkspace["savePlan"];
-};
-
-export async function resources(
-  ctx: ZonePlanningContext,
-  spec: WorldSpec,
-  layout: ReturnType<typeof planWorld>,
-  structures: Structures,
-  resolved?: DependencyResolution,
-  version = versionFor(spec),
-) {
-  const resolution =
-    resolved ?? (await ctx.providers().document.dependencies.resolve(spec.dependencies, true));
-  const sourceSets = worldTerrainSets(
-    layout.zones.map((zone) => zone.tileSet),
-    resolution.terrainSets,
-  );
-  const shared = spec.sharedPalette
-    ? resolveSharedPalette(sourceSets, spec.sharedPalette)
-    : undefined;
-  const sets = shared?.physical ?? sourceSets;
-  const sharedCatalog = shared ? sharedTerrainCatalog(sets[0], sourceSets[0]) : undefined;
-  if (shared && resolution.terrainSets.some((set) => set.id === sets[0].id))
-    throw Error("WORLD_SHARED_TERRAIN_ID_CONFLICT: " + sets[0].id);
-  for (const zone of layout.zones) {
-    const materials = zone.materials;
-    if (zone.landform && (!campaignLandscapeEnabled(spec) || zone.biome !== "natural"))
-      throw Error("WORLD_LANDFORM_REQUIRES_NATURAL_CAMPAIGN_ZONE: " + zone.id);
-    if (zone.room && zone.biome !== "engineered")
-      throw Error("WORLD_ROOM_REQUIRES_ENGINEERED_ZONE: " + zone.id);
-    const required = [
-      materials?.ground,
-      materials?.road,
-      materials?.roadEdge,
-      materials?.trim,
-      zone.composition?.pavingTexture,
-      ...(zone.composition?.pockets.flatMap((pocket) => (pocket.paint ? [pocket.material] : [])) ??
-        []),
-      ...(materials?.scatter ?? []),
-      zone.room?.floor,
-      zone.room?.trim,
-      ...(zone.decorGroups?.map((group) => group.material) ?? []),
-      ...(zone.facility?.spaces.flatMap((part) => [
-        part.floor,
-        part.trim,
-        ...part.inlays.map((inlay) => inlay.floor),
-      ]) ?? []),
-      ...(zone.facility?.passages.flatMap((part) => [part.floor, part.trim]) ?? []),
-      zone.facility?.grounds?.floor,
-      zone.facility?.grounds?.trim,
-      zone.facility?.grounds?.exterior,
-      ...(zone.facility?.terraces.flatMap((terrace) => (terrace.floor ? [terrace.floor] : [])) ??
-        []),
-    ];
-    for (const id of required)
-      if (id && !sets[zone.bank].textures.includes(id))
-        throw Error("WORLD_MATERIAL_UNAVAILABLE: " + zone.id + "/" + id);
-  }
-  const campaign = await loadCampaignLandscape(spec, layout, sets, structures, shared?.logical);
-  if (spec.decorBudget && spec.decorReference) throw Error("WORLD_DECOR_BUDGET_REFERENCE_CONFLICT");
-  const reference = spec.decorReference ?? (campaign && !spec.decorBudget ? "auto" : undefined);
-  const coverage = reference
-    ? await selectDecorCoverage(layout, reference, spec.architecture?.referenceMode)
-    : undefined;
-  if (coverage && campaign) coverage.minimum = Math.max(coverage.minimum, campaign.decorBudget.min);
-  return {
-    sets,
-    ...(shared ? { zonePalettes: shared.logical, sharedCatalog } : {}),
-    generatorVersion: version,
-    ...(structures.facility.spaces.some(
-      ({ roomComposition }) => roomComposition && "activity" in roomComposition,
-    )
-      ? { roomRecipeRevision: (await loadRoomRecipes()).revision }
-      : {}),
-    campaign,
-    coverage,
-    localDependencies: resolution.source.localTrees.map((t) => ({
-      root: t.root,
-      sha256: digest(JSON.stringify(t.manifest)),
-    })),
-    build: resolution.source.build,
-    dependencies: resolution.ordered.map((d) => d.file),
-  };
+import type {resources as resolveResources} from "./resourcePlan.js";
+export {resources} from "./resourcePlan.js";
+type Bound<T> = T extends (ctx:infer _Context,...args:infer A)=>infer R ? (...args:A)=>R : never;
+export interface ZonePlanningContext {
+  readonly providers:()=>MissionBuildProviders;
+  readonly root:()=>string;
+  readonly resources: Bound<typeof resolveResources>;
+  readonly preflightArchitecture: Bound<typeof preflightArchitecture>;
+  readonly savePlan: Bound<typeof savePlan>;
 }
 
 export async function frameCampaignMarkers(
@@ -166,12 +75,7 @@ export async function frameCampaignMarkers(
       { resolvedDependencies: resolution },
       native,
     );
-    const palette = new DecorPalette(
-      browse,
-      new ModelMeasurements(copy, providers.casc),
-      undefined,
-      true,
-    );
+    const palette = worldPalette(browse,copy,providers.casc);
     await browse.withSnapshot(async () => {
       for (const z of spec.zones) {
         const m = z.landmark;
@@ -248,7 +152,7 @@ export function preflightArchitecture(
   spec: WorldSpec,
   layout: ReturnType<typeof planWorld>,
   structures: Structures,
-  resources: Awaited<ReturnType<WorldWorkspace["resources"]>>,
+  resources: Awaited<ReturnType<typeof resolveResources>>,
   captureSurface?: CaptureSurface,
 ) {
   const architecture = layout.architecture;
@@ -312,8 +216,8 @@ export async function savePlan(
   layout: ReturnType<typeof planWorld>,
   structures: Structures,
   resolved?: DependencyResolution,
-  prepared?: Awaited<ReturnType<WorldWorkspace["resources"]>>,
-  preparedPreflight?: ReturnType<WorldWorkspace["preflightArchitecture"]>,
+  prepared?: Awaited<ReturnType<typeof resolveResources>>,
+  preparedPreflight?: ReturnType<typeof preflightArchitecture>,
   captureSurface?: CaptureSurface,
 ) {
   const resources = prepared ?? (await ctx.resources(spec, layout, structures, resolved));

@@ -8,7 +8,7 @@ import { sampleArchitectureCliffs, sampleArchitectureWater } from "./architectur
 import type { ResolvedArchitecture } from "./missionArchitecture.js";
 import type { WorldSpec } from "./plan.js";
 import { facilitySides, type FacilityLayout } from "./facility.js";
-import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
+import { terrainRamps } from "./terrainAccess.js";
 import { connectedCourtFloor, courtStationInventory, type CourtFloor, type OperationalCourts } from "./operationalCourts.js";
 import { coverageIssues } from "./worldCoverage.js";
 import { dominantMaterial } from "./linkedDecor.js";
@@ -130,7 +130,7 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
         zone:zone.id,id:intent.id,required:intent.accessProfiles,
         stairs:missing.map(s=>({side:s.side,at:s.at})),matches:matches.length}));
   }
-  const nativeRamps = inspectedTerraces.length ? parseTerrainXml(terrain.descriptor.source).ramps ?? [] : [];
+  const nativeRamps = inspectedTerraces.length ? terrainRamps(terrain.descriptor.source) : [];
   const tierAt = (p: Point2) => terrain.heights.sample(p).mask & 255;
   const terraceAccess = inspectedTerraces.map(terrace => {
     const approaches = terrace.stairs.map(({ center, side, direction }) => {
