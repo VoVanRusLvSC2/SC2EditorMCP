@@ -172,147 +172,14 @@ export function composeScene(
     center: { x: centerX, y: b.minY + height * 0.23 },
     radius: a.clearance * 0.65,
   };
-  if (a.exclusions.some((e) => routeInExclusion(road, e)))
-    throw Error(
-      "SCENE_MAIN_ROUTE_IN_EXCLUSION: move the scene bounds or use an explicit landscape intent for a different route",
-    );
-  try {
-    const p = plaza.center,
-      r = plaza.radius;
-    checkGroupClearance(
-      {
-        position: p,
-        corners: [
-          { x: p.x - r, y: p.y - r },
-          { x: p.x + r, y: p.y - r },
-          { x: p.x - r, y: p.y + r },
-          { x: p.x + r, y: p.y + r },
-        ],
-      },
-      area,
-      [],
-      a.exclusions,
-    );
-  } catch (error) {
-    if (!String(error).includes("IN_EXCLUSION")) throw error;
-    throw Error("SCENE_PLAZA_IN_EXCLUSION: move the scene bounds or use explicit landscape zones", { cause: error });
-  }
-  if (
-    a.topology?.cliffs.some((c) =>
-      a.exclusions.some((e) =>
-        e.type === "rectangle"
-          ? overlaps(c.area, e)
-          : Math.hypot(
-              e.center.x - Math.max(c.area.minX, Math.min(c.area.maxX, e.center.x)),
-              e.center.y - Math.max(c.area.minY, Math.min(c.area.maxY, e.center.y)),
-            ) <= e.radius,
-      ),
-    ) ||
-    (a.topology?.ramps.length && a.exclusions.length)
-  )
-    throw Error(
-      "SCENE_TOPOLOGY_EXCLUSION_REVIEW_REQUIRED: use the existing guarded topology tools for a protected layout",
-    );
-  const exclusions = [...a.exclusions, plaza],
-    routes = [road],
-    occupied: Rect[] = [],
-    roles: Array<{ id: string; role: string; bounds: Rect; members: number; anchor: Point }> = [];
-  const groups: z.infer<typeof landscapeZoneSchema>["config"]["groups"] = [];
-  const fit = (
-    id: string,
-    role: string,
-    template: Template,
-    candidates: Array<{ anchor: Point; angle: number }>,
-    connect: boolean,
-  ) => {
-    let attempts = 0;
-    for (const candidate of candidates) {
-      attempts++;
-      const group = {
-        id,
-        anchor: candidate.anchor,
-        angle: candidate.angle,
-        maxSlope: a.maxSlope,
-        members: template.members,
-      };
-      let boxes: Rect[], branch: LocationRoute | undefined;
-      if (connect) {
-        const r = template.reserved[0];
-        // Supply groups approach from local negative Y. Their apron stays clear.
-        if (!r) throw Error("SCENE_SUPPORT_APRON_REQUIRED");
-        const c = Math.cos(candidate.angle),
-          s = Math.sin(candidate.angle),
-          rx = (r.minX + r.maxX) / 2,
-          ry = (r.minY + r.maxY) / 2;
-        const endpoint = {
-          x: candidate.anchor.x + c * rx - s * ry,
-          y: candidate.anchor.y + s * rx + c * ry,
-        };
-        branch = {
-          points: [{ x: centerX, y: endpoint.y }, endpoint],
-          width: a.clearance,
-          texture: a.pathTexture,
-          flatten: false,
-          edgeBlend: 0.6,
-        };
-        if (
-          !corridorWithinArea(area, branch.points, branch.width) ||
-          Math.abs(endpoint.x - centerX) < a.clearance ||
-          a.exclusions.some((e) => routeInExclusion(branch!, e))
-        )
-          continue;
-      }
-      try {
-        if (surface) measuredObjects(group, surface);
-        const activeRoutes = branch ? [...routes, branch] : routes;
-        boxes = group.members.map((m) =>
-          checkGroupClearance(
-            measuredMemberGeometry(group.anchor, group.angle, m),
-            area,
-            activeRoutes,
-            exclusions,
-          ),
-        );
-        if (boxes.some((r) => occupied.some((o) => overlaps(r, o, 0.65)))) continue;
-        if (branch)
-          for (const old of groups)
-            for (const member of old.members)
-              checkGroupClearance(
-                measuredMemberGeometry(old.anchor, old.angle, member),
-                area,
-                [branch],
-                a.exclusions,
-              );
-      } catch (error) {
-        if (
-          !/LANDSCAPE_GROUP_(OUTSIDE_ZONE|IN_RESERVED_ROUTE|IN_EXCLUSION)|COMPOSITION_MEMBER_(UNSUITABLE_GROUND|BOUNDS_UNSUITABLE_GROUND|OUTSIDE_TERRAIN)/.test(
-            String(error),
-          )
-        )
-          throw error;
-        continue;
-      }
-      occupied.push(...boxes);
-      groups.push(group);
-      if (branch) routes.push(branch);
-      roles.push({
-        id,
-        role,
-        bounds: envelope(
-          boxes.flatMap((r) => [
-            { x: r.minX, y: r.minY },
-            { x: r.maxX, y: r.maxY },
-          ]),
-        ),
-        members: group.members.length,
-        anchor: group.anchor,
-      });
-      return attempts;
-    }
-    throw Error(
-      `SCENE_MEASURED_GROUP_DOES_NOT_FIT: ${id}; enlarge bounds, reduce density or choose smaller verified models. No model was scaled and no group was silently dropped.`,
-    );
-  };
+  const { fit, groups, occupied, roles, routes, exclusions } = createSceneFitter(
+    a,
+    centerX,
+    area,
+    plaza,
+    road,
+    surface,
+  );
   const focalShift = (random() - 0.5) * 0.035;
   let attempts = fit(
     "focal",
@@ -533,4 +400,158 @@ export async function designScene(
       perGroupImages: 0,
     },
   };
+}
+
+function createSceneFitter(
+  a: z.infer<typeof sceneSchema>,
+  centerX: number,
+  area: Rect & { type: "rectangle" },
+  plaza: { type: "circle"; center: Point; radius: number },
+  road: LocationRoute,
+  surface?: MeasuredSurface,
+) {
+  if (a.exclusions.some((e) => routeInExclusion(road, e)))
+    throw Error(
+      "SCENE_MAIN_ROUTE_IN_EXCLUSION: move the scene bounds or use an explicit landscape intent for a different route",
+    );
+  try {
+    const p = plaza.center,
+      r = plaza.radius;
+    checkGroupClearance(
+      {
+        position: p,
+        corners: [
+          { x: p.x - r, y: p.y - r },
+          { x: p.x + r, y: p.y - r },
+          { x: p.x - r, y: p.y + r },
+          { x: p.x + r, y: p.y + r },
+        ],
+      },
+      area,
+      [],
+      a.exclusions,
+    );
+  } catch (error) {
+    if (!String(error).includes("IN_EXCLUSION")) throw error;
+    throw Error("SCENE_PLAZA_IN_EXCLUSION: move the scene bounds or use explicit landscape zones", {
+      cause: error,
+    });
+  }
+  if (
+    a.topology?.cliffs.some((c) =>
+      a.exclusions.some((e) =>
+        e.type === "rectangle"
+          ? overlaps(c.area, e)
+          : Math.hypot(
+              e.center.x - Math.max(c.area.minX, Math.min(c.area.maxX, e.center.x)),
+              e.center.y - Math.max(c.area.minY, Math.min(c.area.maxY, e.center.y)),
+            ) <= e.radius,
+      ),
+    ) ||
+    (a.topology?.ramps.length && a.exclusions.length)
+  )
+    throw Error(
+      "SCENE_TOPOLOGY_EXCLUSION_REVIEW_REQUIRED: use the existing guarded topology tools for a protected layout",
+    );
+  const exclusions = [...a.exclusions, plaza],
+    routes = [road],
+    occupied: Rect[] = [],
+    roles: Array<{ id: string; role: string; bounds: Rect; members: number; anchor: Point }> = [];
+  const groups: z.infer<typeof landscapeZoneSchema>["config"]["groups"] = [];
+  const fit = (
+    id: string,
+    role: string,
+    template: Template,
+    candidates: Array<{ anchor: Point; angle: number }>,
+    connect: boolean,
+  ) => {
+    let attempts = 0;
+    for (const candidate of candidates) {
+      attempts++;
+      const group = {
+        id,
+        anchor: candidate.anchor,
+        angle: candidate.angle,
+        maxSlope: a.maxSlope,
+        members: template.members,
+      };
+      let boxes: Rect[], branch: LocationRoute | undefined;
+      if (connect) {
+        const r = template.reserved[0];
+        // Supply groups approach from local negative Y. Their apron stays clear.
+        if (!r) throw Error("SCENE_SUPPORT_APRON_REQUIRED");
+        const c = Math.cos(candidate.angle),
+          s = Math.sin(candidate.angle),
+          rx = (r.minX + r.maxX) / 2,
+          ry = (r.minY + r.maxY) / 2;
+        const endpoint = {
+          x: candidate.anchor.x + c * rx - s * ry,
+          y: candidate.anchor.y + s * rx + c * ry,
+        };
+        branch = {
+          points: [{ x: centerX, y: endpoint.y }, endpoint],
+          width: a.clearance,
+          texture: a.pathTexture,
+          flatten: false,
+          edgeBlend: 0.6,
+        };
+        if (
+          !corridorWithinArea(area, branch.points, branch.width) ||
+          Math.abs(endpoint.x - centerX) < a.clearance ||
+          a.exclusions.some((e) => routeInExclusion(branch!, e))
+        )
+          continue;
+      }
+      try {
+        if (surface) measuredObjects(group, surface);
+        const activeRoutes = branch ? [...routes, branch] : routes;
+        boxes = group.members.map((m) =>
+          checkGroupClearance(
+            measuredMemberGeometry(group.anchor, group.angle, m),
+            area,
+            activeRoutes,
+            exclusions,
+          ),
+        );
+        if (boxes.some((r) => occupied.some((o) => overlaps(r, o, 0.65)))) continue;
+        if (branch)
+          for (const old of groups)
+            for (const member of old.members)
+              checkGroupClearance(
+                measuredMemberGeometry(old.anchor, old.angle, member),
+                area,
+                [branch],
+                a.exclusions,
+              );
+      } catch (error) {
+        if (
+          !/LANDSCAPE_GROUP_(OUTSIDE_ZONE|IN_RESERVED_ROUTE|IN_EXCLUSION)|COMPOSITION_MEMBER_(UNSUITABLE_GROUND|BOUNDS_UNSUITABLE_GROUND|OUTSIDE_TERRAIN)/.test(
+            String(error),
+          )
+        )
+          throw error;
+        continue;
+      }
+      occupied.push(...boxes);
+      groups.push(group);
+      if (branch) routes.push(branch);
+      roles.push({
+        id,
+        role,
+        bounds: envelope(
+          boxes.flatMap((r) => [
+            { x: r.minX, y: r.minY },
+            { x: r.maxX, y: r.maxY },
+          ]),
+        ),
+        members: group.members.length,
+        anchor: group.anchor,
+      });
+      return attempts;
+    }
+    throw Error(
+      `SCENE_MEASURED_GROUP_DOES_NOT_FIT: ${id}; enlarge bounds, reduce density or choose smaller verified models. No model was scaled and no group was silently dropped.`,
+    );
+  };
+  return { fit, groups, occupied, roles, routes, exclusions };
 }

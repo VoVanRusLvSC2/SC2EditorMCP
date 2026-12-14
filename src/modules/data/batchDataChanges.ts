@@ -78,136 +78,7 @@ export async function batchDataChanges(
                 : DataDocument.create(file),
             ]),
           );
-        const resolveAlias = (value: string) =>
-          value.startsWith("@")
-            ? (aliases.get(value.slice(1))?.id ??
-              futureAliases.get(value.slice(1)) ??
-              (() => {
-                throw new Error("DATA_BATCH_ALIAS_UNKNOWN: " + value);
-              })())
-            : value;
-        const resolveFields = (fields: DataNativeFieldSpec[]): DataNativeFieldSpec[] =>
-          fields.map((f) => ({
-            ...f,
-            value: typeof f.value === "string" ? resolveAlias(f.value) : f.value,
-            link: f.link ? resolveAlias(f.link) : undefined,
-            children: f.children ? resolveFields(f.children) : undefined,
-          }));
-        for (let i = 0; i < request.changes.length; i++) {
-          const file = targets[i],
-            doc = docs.get(file)!;
-          for (const operation of request.changes[i].operations) {
-            const selector =
-              "object" in operation
-                ? selectorAlias(
-                    operation.object,
-                    new Map(
-                      [...aliases]
-                        .filter(([, v]) => v.file === file)
-                        .map(([name, v]) => [name, v.key]),
-                    ),
-                  )
-                : undefined;
-            let target: string;
-            switch (operation.op) {
-              case "object.create": {
-                const node = doc.createObject(operation.ctype, operation.id, {
-                  ...operation,
-                  fields: operation.fields ? resolveFields(operation.fields) : undefined,
-                });
-                target = doc.objectKey(node);
-                break;
-              }
-              case "object.clone": {
-                const node = doc.cloneObject(selector!, operation.id, operation.parent);
-                target = doc.objectKey(node);
-                break;
-              }
-              case "object.setParent":
-                doc.setParent(
-                  selector!,
-                  operation.parent ? resolveAlias(operation.parent) : undefined,
-                );
-                target = doc.objectKey(doc.resolve(selector!));
-                break;
-              case "object.setType": {
-                const previous = doc.objectKey(doc.resolve(selector!));
-                target = doc.objectKey(doc.setType(selector!, operation.ctype));
-                for (const [name, value] of aliases)
-                  if (value.file === file && value.key === previous)
-                    aliases.set(name, { ...value, key: target });
-                break;
-              }
-              case "object.setAttribute":
-                doc.setObjectAttribute(selector!, operation.attribute, operation.value);
-                target = doc.objectKey(doc.resolve(selector!));
-                break;
-              case "object.removeAttribute":
-                doc.removeObjectAttribute(selector!, operation.attribute);
-                target = doc.objectKey(doc.resolve(selector!));
-                break;
-              case "field.set":
-                doc.setField(
-                  selector!,
-                  operation.path,
-                  "value",
-                  typeof operation.value === "string"
-                    ? resolveAlias(operation.value)
-                    : operation.value,
-                );
-                target = doc.objectKey(doc.resolve(selector!));
-                break;
-              case "field.setLink":
-                doc.setField(selector!, operation.path, "Link", resolveAlias(operation.link));
-                target = doc.objectKey(doc.resolve(selector!));
-                break;
-              case "field.setAttribute":
-                doc.setField(
-                  selector!,
-                  operation.path,
-                  operation.attribute,
-                  typeof operation.value === "string"
-                    ? resolveAlias(operation.value)
-                    : operation.value,
-                );
-                target = doc.objectKey(doc.resolve(selector!));
-                break;
-              case "field.removeAttribute":
-                doc.removeFieldAttribute(selector!, operation.path, operation.attribute);
-                target = doc.objectKey(doc.resolve(selector!));
-                break;
-              case "field.remove":
-                doc.removeField(selector!, operation.path);
-                target = doc.objectKey(doc.resolve(selector!));
-                break;
-              case "array.append":
-                doc.appendArray(selector!, operation.path, {
-                  ...operation,
-                  value:
-                    typeof operation.value === "string"
-                      ? resolveAlias(operation.value)
-                      : operation.value,
-                  link: operation.link ? resolveAlias(operation.link) : undefined,
-                });
-                target = doc.objectKey(doc.resolve(selector!));
-                break;
-              case "native.add":
-                doc.addNative(selector!, operation.parentPath, resolveFields([operation.field])[0]);
-                target = doc.objectKey(doc.resolve(selector!));
-                break;
-              default:
-                throw new Error("DATA_BATCH_OPERATION_UNSUPPORTED: " + operation.op);
-            }
-            if ("as" in operation && operation.as) {
-              if (aliases.has(operation.as))
-                throw new Error("DATA_BATCH_ALIAS_DUPLICATE: " + operation.as);
-              const object = doc.resolve(target);
-              aliases.set(operation.as, { file, key: target, id: object.attrs.id });
-            }
-            applied.push({ file, op: operation.op, target });
-          }
-          next.set(file, doc.source);
-        }
+        editBatchDocuments(request, targets, futureAliases, docs, next, aliases, applied);
         next.set(component, componentListWithGameData(next.get(component) ?? ""));
         let include = next.get(index) ?? "";
         for (const file of targets) include = gameDataIndexWithCatalog(include, file);
@@ -359,4 +230,135 @@ export async function batchDataChanges(
       timing: timing.report(),
     };
   });
+}
+
+/** Resolve aliases in request order and edit the isolated documents. No workspace writes. */
+function editBatchDocuments(
+  request: BatchDataChangesRequest,
+  targets: string[],
+  futureAliases: Map<string, string>,
+  docs: Map<string, DataDocument>,
+  next: Map<string, string>,
+  aliases: Map<string, { file: string; key: string; id: string }>,
+  applied: Array<{ file: string; op: string; target: string }>,
+) {
+  const resolveAlias = (value: string) =>
+    value.startsWith("@")
+      ? (aliases.get(value.slice(1))?.id ??
+        futureAliases.get(value.slice(1)) ??
+        (() => {
+          throw new Error("DATA_BATCH_ALIAS_UNKNOWN: " + value);
+        })())
+      : value;
+  const resolveFields = (fields: DataNativeFieldSpec[]): DataNativeFieldSpec[] =>
+    fields.map((f) => ({
+      ...f,
+      value: typeof f.value === "string" ? resolveAlias(f.value) : f.value,
+      link: f.link ? resolveAlias(f.link) : undefined,
+      children: f.children ? resolveFields(f.children) : undefined,
+    }));
+  for (let i = 0; i < request.changes.length; i++) {
+    const file = targets[i],
+      doc = docs.get(file)!;
+    for (const operation of request.changes[i].operations) {
+      const selector =
+        "object" in operation
+          ? selectorAlias(
+              operation.object,
+              new Map(
+                [...aliases].filter(([, v]) => v.file === file).map(([name, v]) => [name, v.key]),
+              ),
+            )
+          : undefined;
+      let target: string;
+      switch (operation.op) {
+        case "object.create": {
+          const node = doc.createObject(operation.ctype, operation.id, {
+            ...operation,
+            fields: operation.fields ? resolveFields(operation.fields) : undefined,
+          });
+          target = doc.objectKey(node);
+          break;
+        }
+        case "object.clone": {
+          const node = doc.cloneObject(selector!, operation.id, operation.parent);
+          target = doc.objectKey(node);
+          break;
+        }
+        case "object.setParent":
+          doc.setParent(selector!, operation.parent ? resolveAlias(operation.parent) : undefined);
+          target = doc.objectKey(doc.resolve(selector!));
+          break;
+        case "object.setType": {
+          const previous = doc.objectKey(doc.resolve(selector!));
+          target = doc.objectKey(doc.setType(selector!, operation.ctype));
+          for (const [name, value] of aliases)
+            if (value.file === file && value.key === previous)
+              aliases.set(name, { ...value, key: target });
+          break;
+        }
+        case "object.setAttribute":
+          doc.setObjectAttribute(selector!, operation.attribute, operation.value);
+          target = doc.objectKey(doc.resolve(selector!));
+          break;
+        case "object.removeAttribute":
+          doc.removeObjectAttribute(selector!, operation.attribute);
+          target = doc.objectKey(doc.resolve(selector!));
+          break;
+        case "field.set":
+          doc.setField(
+            selector!,
+            operation.path,
+            "value",
+            typeof operation.value === "string" ? resolveAlias(operation.value) : operation.value,
+          );
+          target = doc.objectKey(doc.resolve(selector!));
+          break;
+        case "field.setLink":
+          doc.setField(selector!, operation.path, "Link", resolveAlias(operation.link));
+          target = doc.objectKey(doc.resolve(selector!));
+          break;
+        case "field.setAttribute":
+          doc.setField(
+            selector!,
+            operation.path,
+            operation.attribute,
+            typeof operation.value === "string" ? resolveAlias(operation.value) : operation.value,
+          );
+          target = doc.objectKey(doc.resolve(selector!));
+          break;
+        case "field.removeAttribute":
+          doc.removeFieldAttribute(selector!, operation.path, operation.attribute);
+          target = doc.objectKey(doc.resolve(selector!));
+          break;
+        case "field.remove":
+          doc.removeField(selector!, operation.path);
+          target = doc.objectKey(doc.resolve(selector!));
+          break;
+        case "array.append":
+          doc.appendArray(selector!, operation.path, {
+            ...operation,
+            value:
+              typeof operation.value === "string" ? resolveAlias(operation.value) : operation.value,
+            link: operation.link ? resolveAlias(operation.link) : undefined,
+          });
+          target = doc.objectKey(doc.resolve(selector!));
+          break;
+        case "native.add":
+          doc.addNative(selector!, operation.parentPath, resolveFields([operation.field])[0]);
+          target = doc.objectKey(doc.resolve(selector!));
+          break;
+        default:
+          throw new Error("DATA_BATCH_OPERATION_UNSUPPORTED: " + operation.op);
+      }
+      if ("as" in operation && operation.as) {
+        if (aliases.has(operation.as))
+          throw new Error("DATA_BATCH_ALIAS_DUPLICATE: " + operation.as);
+        const object = doc.resolve(target);
+        aliases.set(operation.as, { file, key: target, id: object.attrs.id });
+      }
+      applied.push({ file, op: operation.op, target });
+    }
+    next.set(file, doc.source);
+  }
 }

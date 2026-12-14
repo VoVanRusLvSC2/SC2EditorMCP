@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { applyOperations, parseState } from "../terrain/operations.js";
+import { applyOperations, parseState } from "./terrainAccess.js";
 import { type WorldSpec } from "./plan.js";
 import { compileWorldSurface } from "./surface.js";
 import { type DecorCoverage } from "./decorCoverage.js";

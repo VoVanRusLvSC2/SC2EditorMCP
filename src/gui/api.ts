@@ -706,53 +706,7 @@ async function writeApi({
     return { status: 200, body: { created } };
   }
   if (request.pathname === "/api/frame/create") {
-    const file = asString(body.file, "file");
-    const type = asString(body.type, "type");
-    const typeSchema = schema.getFrameType(type);
-    if (!typeSchema) throw new Error(`Unknown frame type '${type}'`);
-    if (typeSchema.blizzardOnly && !asBoolean(body.allowBlizzardOnly, false)) {
-      throw new Error(
-        `Frame type '${type}' is Blizzard-only/locked; explicit override is required`,
-      );
-    }
-    const properties = parseProperties(body.properties);
-    const template = optionalString(body.template, "template");
-    const result = await workspace.mutate(
-      file,
-      mutationOptions(body, `Create ${type} ${String(body.name)}`),
-      (doc) => {
-        const parentPath = optionalString(body.parentPath, "parentPath");
-        const name = asString(body.name, "name");
-        validateProperties(
-          schema,
-          schema.layoutFrameType(
-            {
-              path: parentPath ? `${parentPath}/${name}` : name,
-              type,
-              template,
-            },
-            doc.listFrames(),
-          ),
-          properties,
-        );
-        doc.createFrame({
-          parentPath,
-          type,
-          name,
-          template,
-          frameFile: optionalString(body.frameFile, "frameFile"),
-          properties,
-          anchors: parseAnchors(body.anchors),
-        });
-      },
-    );
-    return {
-      status: 200,
-      body: {
-        ...result,
-        templateUsage: template ? schema.assessTemplateUsage(type, template) : undefined,
-      },
-    };
+    return createLayoutFrame(body, workspace, schema);
   }
   if (request.pathname === "/api/frame/delete") {
     const file = asString(body.file, "file");
@@ -857,4 +811,56 @@ async function writeApi({
     return { status: 200, body: { file, discarded: workspace.discard(file) } };
   }
   return unknownEndpoint();
+}
+
+async function createLayoutFrame(
+  body: ReturnType<typeof asObject>,
+  workspace: RouteContext["workspace"],
+  schema: RouteContext["schema"],
+): Promise<GuiApiResponse> {
+  const file = asString(body.file, "file");
+  const type = asString(body.type, "type");
+  const typeSchema = schema.getFrameType(type);
+  if (!typeSchema) throw new Error(`Unknown frame type '${type}'`);
+  if (typeSchema.blizzardOnly && !asBoolean(body.allowBlizzardOnly, false)) {
+    throw new Error(`Frame type '${type}' is Blizzard-only/locked; explicit override is required`);
+  }
+  const properties = parseProperties(body.properties);
+  const template = optionalString(body.template, "template");
+  const result = await workspace.mutate(
+    file,
+    mutationOptions(body, `Create ${type} ${String(body.name)}`),
+    (doc) => {
+      const parentPath = optionalString(body.parentPath, "parentPath");
+      const name = asString(body.name, "name");
+      validateProperties(
+        schema,
+        schema.layoutFrameType(
+          {
+            path: parentPath ? `${parentPath}/${name}` : name,
+            type,
+            template,
+          },
+          doc.listFrames(),
+        ),
+        properties,
+      );
+      doc.createFrame({
+        parentPath,
+        type,
+        name,
+        template,
+        frameFile: optionalString(body.frameFile, "frameFile"),
+        properties,
+        anchors: parseAnchors(body.anchors),
+      });
+    },
+  );
+  return {
+    status: 200,
+    body: {
+      ...result,
+      templateUsage: template ? schema.assessTemplateUsage(type, template) : undefined,
+    },
+  };
 }

@@ -242,17 +242,8 @@ function candidate(spec: MissionBuildSpec, index: number) {
     (!Number.isFinite(minSeparation) || minSeparation < layout.routeWidth + 1)
   )
     return;
-  let score: number;
-  if (pattern === "basinFork") {
-    const lengthRatio = routes[1].length / routes[0].length;
-    if (lengthRatio < 1.06) return;
-    score = Math.round(1000 * (1 - Math.abs(lengthRatio - 1.23)) + minSeparation);
-  } else {
-    const direct = distance(routes[0].points[0], routes[0].points.at(-1)!);
-    score = Math.round(
-      (1000 * direct) / routes[0].length + (Number.isFinite(minSeparation) ? minSeparation : 0),
-    );
-  }
+  const score = scoreRoutes(routes,pattern,minSeparation);
+  if(score===undefined)return;
   const views = [
     { id: "start" as const, target: zones[0].center, yaw: 0 },
     {
@@ -309,4 +300,19 @@ export function groundShapes(layout: MissionLayout) {
     radius,
   }));
   return { corridors, pads };
+}
+
+function scoreRoutes(routes:{length:number;points:Point2[]}[],pattern:string,minSeparation:number){
+  let score: number;
+  if (pattern === "basinFork") {
+    const lengthRatio = routes[1].length / routes[0].length;
+    if (lengthRatio < 1.06) return;
+    score = Math.round(1000 * (1 - Math.abs(lengthRatio - 1.23)) + minSeparation);
+  } else {
+    const direct = distance(routes[0].points[0], routes[0].points.at(-1)!);
+    score = Math.round(
+      (1000 * direct) / routes[0].length + (Number.isFinite(minSeparation) ? minSeparation : 0),
+    );
+  }
+  return score;
 }

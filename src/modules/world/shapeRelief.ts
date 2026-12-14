@@ -13,7 +13,7 @@ import {
   segmentDistance,
   valueNoise,
 } from "../../core/geometry.js";
-import { editNativeGeometry } from "../terrain/nativeGeometry.js";
+import { editNativeGeometry } from "./terrainAccess.js";
 import { routeEdgeDistance, seedFor, smoothstep } from "./plan.js";
 import { poolDepth } from "./campaignPools.js";
 import { planDefenseLayout, worldDefenseBrief } from "./defenseLayout.js";

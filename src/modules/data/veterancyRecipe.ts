@@ -1,5 +1,5 @@
 import {DataDocument} from './document.js';
-import type {DataObject,DataNativeFieldSpec} from './types.js';
+import type {DataObject,DataNativeFieldSpec} from './fieldContracts.js';
 export interface VeterancyLevel {xp:number;lifeDelta?:number;damageDelta?:number}
 export interface VeterancyRecipe {id:string;unit:string;levelEffect:string;levels:VeterancyLevel[];xpFraction?:number;replace?:boolean}
 

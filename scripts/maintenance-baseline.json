@@ -5,29 +5,9 @@
     "src/modules/world/materialStudies.ts": 59883
   },
   "large": {
-    "src/app/authoringLifecycle.ts:.expandAuthoringCommand#1": {
-      "lines": 287,
-      "complexity": 106
-    },
-    "src/app/authoringScript.ts:.shorthand#1": {
-      "lines": 487,
-      "complexity": 218
-    },
-    "src/gui/api.ts:.writeApi#1": {
-      "lines": 295,
-      "complexity": 49
-    },
-    "src/integrations/galaxyToolkit/metadata.ts:.auditToolkitMetadata#1": {
-      "lines": 277,
-      "complexity": 53
-    },
     "src/integrations/native/bridge.ts:NativeEditorBridge.call.undefined#1": {
       "lines": 61,
       "complexity": 120
-    },
-    "src/mcp/uiServer.ts:.createUiServer#1": {
-      "lines": 682,
-      "complexity": 10
     },
     "src/modules/cutscenePreview/gpu.ts:.createGpuRenderer.draw#1": {
       "lines": 36,
@@ -36,10 +16,6 @@
     "src/modules/cutscenePreview/materialTextures.ts:.createMaterialTextureAdapter#1": {
       "lines": 432,
       "complexity": 1
-    },
-    "src/modules/cutscenePreview/render.ts:.renderCutscene#1": {
-      "lines": 15,
-      "complexity": 84
     },
     "src/modules/cutscene/operations.ts:.applyCutsceneOperations.undefined#1": {
       "lines": 413,
@@ -53,26 +29,6 @@
       "lines": 424,
       "complexity": 23
     },
-    "src/modules/data/batchDataChanges.ts:.batchDataChanges.undefined.undefined#1": {
-      "lines": 279,
-      "complexity": 47
-    },
-    "src/modules/data/batchDataChanges.ts:.batchDataChanges.undefined#1": {
-      "lines": 318,
-      "complexity": 4
-    },
-    "src/modules/data/batchDataChanges.ts:.batchDataChanges#1": {
-      "lines": 324,
-      "complexity": 1
-    },
-    "src/modules/data/contextReport.ts:.context#1": {
-      "lines": 283,
-      "complexity": 23
-    },
-    "src/modules/data/recipePlanner.ts:.applyDataRecipe#1": {
-      "lines": 337,
-      "complexity": 41
-    },
     "src/modules/editorLive/cutscenes.ts:LiveCutscenes.perform.undefined#3": {
       "lines": 474,
       "complexity": 288
@@ -81,53 +37,13 @@
       "lines": 487,
       "complexity": 7
     },
-    "src/modules/editorLive/objectTools.ts:.registerObjectTools#1": {
-      "lines": 367,
-      "complexity": 1
-    },
-    "src/modules/editorLive/triggerAuthoringTools.ts:.registerTriggerAuthoringTools#1": {
-      "lines": 252,
-      "complexity": 1
-    },
-    "src/modules/editorLive/triggerInsertion.ts:.appendGuiItem.undefined#1": {
-      "lines": 265,
-      "complexity": 23
-    },
-    "src/modules/editorLive/triggerInsertion.ts:.appendGuiItem#1": {
-      "lines": 277,
-      "complexity": 1
-    },
     "src/modules/editorLive/triggerPatchHistory.ts:.historyTransitions#1": {
       "lines": 197,
       "complexity": 199
     },
-    "src/modules/editorLive/triggerPatchHistory.ts:TriggerPatchHistory.move.undefined.undefined#1": {
-      "lines": 89,
-      "complexity": 82
-    },
     "src/modules/mission/buildMap.ts:.buildMissionMap#1": {
       "lines": 378,
       "complexity": 94
-    },
-    "src/modules/mission/campaignDecor.ts:.decorateCampaignRiver#1": {
-      "lines": 309,
-      "complexity": 38
-    },
-    "src/modules/mission/layout.ts:.candidate#1": {
-      "lines": 255,
-      "complexity": 54
-    },
-    "src/modules/mission/surface.ts:.sculptMissionSurface#1": {
-      "lines": 282,
-      "complexity": 55
-    },
-    "src/modules/placement/scenePlanner.ts:.composeScene#1": {
-      "lines": 344,
-      "complexity": 27
-    },
-    "src/modules/placement/tools.ts:.registerPlacementTools#1": {
-      "lines": 409,
-      "complexity": 1
     },
     "src/modules/terrain/nativeGeometry.ts:.editNativeGeometry#1": {
       "lines": 125,
@@ -149,37 +65,9 @@
       "lines": 928,
       "complexity": 3
     },
-    "src/modules/terrain/tools.ts:.registerTerrainTools#1": {
-      "lines": 383,
-      "complexity": 8
-    },
-    "src/modules/terrain/workspace.ts:TerrainWorkspace.planTracked#1": {
-      "lines": 268,
-      "complexity": 73
-    },
-    "src/modules/testing/combatChecks.ts:.runCombatCheck#1": {
-      "lines": 322,
-      "complexity": 67
-    },
-    "src/modules/testing/counterattack.ts:.runCounterattack#1": {
-      "lines": 260,
-      "complexity": 45
-    },
-    "src/modules/testing/schemas.ts:.undefined#5": {
-      "lines": 37,
-      "complexity": 81
-    },
     "src/modules/testing/workspace.ts:ProjectTestWorkspace.execute#1": {
       "lines": 209,
       "complexity": 208
-    },
-    "src/modules/trigger/ast/codec.ts:.commonElementLines#1": {
-      "lines": 179,
-      "complexity": 107
-    },
-    "src/modules/trigger/planGuiTriggers.ts:.planGuiTriggers#1": {
-      "lines": 267,
-      "complexity": 47
     },
     "src/modules/uiPreview/dialogSnapshot.ts:.snapshotDialogs.call#1": {
       "lines": 6,
@@ -209,10 +97,6 @@
       "lines": 342,
       "complexity": 44
     },
-    "src/modules/world/campaignCritic.ts:.reviewCampaignBuild#1": {
-      "lines": 175,
-      "complexity": 108
-    },
     "src/modules/world/campaignDesign.ts:.compileCampaignDesign#1": {
       "lines": 514,
       "complexity": 87
@@ -220,14 +104,6 @@
     "src/modules/world/campaignRefinement.ts:.refineCampaign#1": {
       "lines": 409,
       "complexity": 72
-    },
-    "src/modules/world/campaignSearch.ts:.campaignCandidates#1": {
-      "lines": 272,
-      "complexity": 60
-    },
-    "src/modules/world/comparePlans.ts:.compareWorldPlans#1": {
-      "lines": 263,
-      "complexity": 27
     },
     "src/modules/world/defenseLayout.ts:.baseLayout#1": {
       "lines": 402,
@@ -261,10 +137,6 @@
       "lines": 330,
       "complexity": 143
     },
-    "src/modules/world/gameplay.ts:.templeAssaultTriggers#1": {
-      "lines": 269,
-      "complexity": 17
-    },
     "src/modules/world/intent.ts:.resolveIntentLayout#1": {
       "lines": 346,
       "complexity": 98
@@ -272,18 +144,6 @@
     "src/modules/world/intentFacility.ts:.planIntentFacility#1": {
       "lines": 548,
       "complexity": 162
-    },
-    "src/modules/world/missionArchitecture.ts:.resolveArchitecture#1": {
-      "lines": 203,
-      "complexity": 105
-    },
-    "src/modules/world/missionArchitectureAudit.ts:.auditMissionArchitecture#1": {
-      "lines": 304,
-      "complexity": 44
-    },
-    "src/modules/world/missionLandscape.ts:.planCampaignLandscape#1": {
-      "lines": 266,
-      "complexity": 81
     },
     "src/modules/world/paintMaterials.ts:.paintMaterials#1": {
       "lines": 907,
@@ -313,10 +173,6 @@
       "lines": 400,
       "complexity": 50
     },
-    "src/modules/world/railCampaign.ts:.railCampaignSpec#1": {
-      "lines": 285,
-      "complexity": 21
-    },
     "src/modules/world/redstoneRidges.ts:.redstoneRidges#1": {
       "lines": 335,
       "complexity": 35
@@ -328,14 +184,6 @@
     "src/modules/world/roomDressing.ts:.createRoomDresser#1": {
       "lines": 994,
       "complexity": 1
-    },
-    "src/modules/world/sceneAudit.ts:.sceneAudit#1": {
-      "lines": 263,
-      "complexity": 39
-    },
-    "src/modules/world/sceneFrontage.ts:.sceneFrontage#1": {
-      "lines": 269,
-      "complexity": 57
     },
     "src/modules/world/shapeRelief.ts:.shapeRelief#1": {
       "lines": 876,
@@ -353,31 +201,15 @@
       "lines": 825,
       "complexity": 167
     },
-    "src/modules/world/tacticalScheme.ts:.tacticalSvg#1": {
-      "lines": 235,
-      "complexity": 117
-    },
-    "src/modules/world/tools.ts:.registerWorldTools#1": {
-      "lines": 273,
-      "complexity": 1
-    },
     "src/modules/world/verifyBuild.ts:.verifyBuild#1": {
       "lines": 377,
       "complexity": 15
     }
   },
   "cycles": [
-    "src/modules/data/abilityCharges.ts | src/modules/data/abilityRecipes.ts | src/modules/data/actorRecipes.ts | src/modules/data/cardBindings.ts | src/modules/data/configureRecipes.ts | src/modules/data/document.ts | src/modules/data/fieldPath.ts | src/modules/data/learnRecipe.ts | src/modules/data/projectileRecipe.ts | src/modules/data/spellRecipe.ts | src/modules/data/types.ts | src/modules/data/unitAnimations.ts | src/modules/data/unitCopyRecipe.ts | src/modules/data/veterancyRecipe.ts | src/modules/data/xpSearchRecipe.ts",
     "src/modules/data/applyChanges.ts | src/modules/data/batchDataChanges.ts | src/modules/data/catalogSession.ts | src/modules/data/contextReport.ts | src/modules/data/encounterCatalog.ts | src/modules/data/peek.ts | src/modules/data/workspace.ts",
-    "src/modules/editorLive/componentTransfer.ts | src/modules/editorLive/regionTransfer.ts | src/modules/editorLive/settingsTransfer.ts",
     "src/modules/editorLive/dataCommit.ts | src/modules/editorLive/dataGroupEdits.ts | src/modules/editorLive/dataHistory.ts | src/modules/editorLive/dataXml.ts",
-    "src/modules/editorLive/memoryDesktop.ts | src/modules/editorLive/triggerTreePages.ts",
     "src/modules/editorLive/triggerContracts.ts | src/modules/editorLive/triggerDefinitions.ts | src/modules/editorLive/triggerGraphEdits.ts | src/modules/editorLive/triggerInsertion.ts | src/modules/editorLive/triggerInspection.ts | src/modules/editorLive/triggerLibraryImport.ts | src/modules/editorLive/triggerParameterEdits.ts | src/modules/editorLive/triggerPatchGraph.ts | src/modules/editorLive/triggerPatchPlan.ts | src/modules/editorLive/triggerStartup.ts | src/modules/editorLive/triggerStartupInspection.ts | src/modules/editorLive/triggers.ts",
-    "src/modules/mission/buildSpec.ts | src/modules/mission/gameplay.ts | src/modules/mission/layout.ts",
-    "src/modules/placement/planPlacementLocation.ts | src/modules/placement/planScatter.ts | src/modules/placement/workspace.ts | src/modules/terrain/locationPlanner.ts | src/modules/terrain/planOwnedLandscape.ts | src/modules/terrain/workspace.ts",
-    "src/modules/terrain/cliffDoodad.ts | src/modules/terrain/document.ts | src/modules/terrain/foliage.ts | src/modules/terrain/geometryCopy.ts | src/modules/terrain/lighting.ts | src/modules/terrain/lightingMap.ts | src/modules/terrain/loadContract.ts | src/modules/terrain/materialPattern.ts | src/modules/terrain/nativeGeometry.ts | src/modules/terrain/operations.ts | src/modules/terrain/paintedCellMasks.ts | src/modules/terrain/textureCopy.ts | src/modules/terrain/types.ts | src/modules/terrain/waterCopy.ts",
-    "src/modules/trigger/authoring.ts | src/modules/trigger/guiRegistry.ts | src/modules/trigger/registration.ts | src/modules/trigger/typeSystem.ts | src/modules/trigger/xmlFragments.ts",
-    "src/modules/trigger/graphEdits.ts | src/modules/trigger/planGuiTriggers.ts | src/modules/trigger/workspace.ts",
     "src/modules/world/agriaHabitat.ts | src/modules/world/agriaPlanting.ts | src/modules/world/baseCliffs.ts | src/modules/world/defenseLayout.ts | src/modules/world/eastPerimeter.ts | src/modules/world/facility.ts | src/modules/world/floorJoints.ts | src/modules/world/freightArchitecture.ts | src/modules/world/freightBlocks.ts | src/modules/world/landscapeSemantics.ts | src/modules/world/missionArchitecture.ts | src/modules/world/palettes.ts | src/modules/world/plan.ts | src/modules/world/planInputs.ts | src/modules/world/portCells.ts | src/modules/world/portDistricts.ts | src/modules/world/portFinishing.ts | src/modules/world/portFrontages.ts | src/modules/world/portLandscape.ts | src/modules/world/portLandscapeInputs.ts | src/modules/world/portShorePassages.ts | src/modules/world/portSurfaceWorks.ts | src/modules/world/railDistrictScenes.ts | src/modules/world/railInterchanges.ts | src/modules/world/regionalLighting.ts | src/modules/world/regionalMassif.ts | src/modules/world/roomDressing.ts | src/modules/world/ruralMeanders.ts | src/modules/world/structureLayout.ts | src/modules/world/structures.ts | src/modules/world/tarsonisDressing.ts | src/modules/world/woodlandPalette.ts | src/modules/world/workYards.ts | src/modules/world/worldGeometry.ts",
     "src/modules/world/applyEnvironment.ts | src/modules/world/architectureAtlas.ts | src/modules/world/architectureGrid.ts | src/modules/world/archiveSurvey.ts | src/modules/world/archiveVerification.ts | src/modules/world/assembleScene.ts | src/modules/world/atlasGroups.ts | src/modules/world/buildFoundation.ts | src/modules/world/buildMission.ts | src/modules/world/campaignBriefing.ts | src/modules/world/campaignConcept.ts | src/modules/world/campaignCritic.ts | src/modules/world/campaignProfile.ts | src/modules/world/campaignRefinement.ts | src/modules/world/campaignSearch.ts | src/modules/world/campaignStudies.ts | src/modules/world/cellIndex.ts | src/modules/world/cellPurpose.ts | src/modules/world/comparePlans.ts | src/modules/world/describeBuild.ts | src/modules/world/frozenScene.ts | src/modules/world/geographyComparison.ts | src/modules/world/layoutSimilarity.ts | src/modules/world/missionArchitectureViews.ts | src/modules/world/missionFieldSheet.ts | src/modules/world/missionTriggerSheet.ts | src/modules/world/planningStages.ts | src/modules/world/renderBuildPreviews.ts | src/modules/world/reviewStages.ts | src/modules/world/skeletonLayers.ts | src/modules/world/spatialEntityAtlas.ts | src/modules/world/tacticalScheme.ts | src/modules/world/triggerSchemeWorkspace.ts | src/modules/world/verifyBuild.ts | src/modules/world/workspace.ts | src/modules/world/zonePlanning.ts"
   ]

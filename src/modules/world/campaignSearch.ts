@@ -454,36 +454,9 @@ export async function campaignCandidates(
   deadline.check("start");
   const { rules, sources } = await campaignIndex(search.catalog);
   deadline.check("references");
-  const reference = sources.find((s) => s.id === search.eventStudy);
-  const study = reference && "eventRegions" in reference ? reference.eventRegions : undefined;
-  if (search.eventStudy && !study) throw Error("WORLD_UNKNOWN_EVENT_STUDY: " + search.eventStudy);
-  const referenceWidths = Object.values(survey?.roadWidths ?? {}).sort((a, b) => a - b);
-  const roadWidth = referenceWidths[Math.floor(referenceWidths.length / 2)];
-  for (const key of Object.keys(search.sites))
-    if (!design.sites.some((s) => s.id === key)) throw Error("WORLD_UNKNOWN_SCENE: " + key);
-  const pinned = new Map<string, ReferenceRule>();
-  for (const [site, option] of Object.entries(search.sites)) {
-    const ref = option.reference;
-    if (!ref) continue;
-    if (option.rule) throw Error("WORLD_AMBIGUOUS_SCENE_REFERENCE " + site);
-    const rule = rules.find(
-      (r) =>
-        r.id === ref.mission &&
-        r.role === option.role &&
-        studyRevision(rules, ref.mission) === ref.revision,
-    );
-    if (!rule)
-      throw Error("WORLD_SCENE_REFERENCE_MISMATCH " + site + "/" + ref.mission + "/" + option.role);
-    pinned.set(site, { ...rule, revision: ref.revision });
-  }
-  const reliefSites = design.sites
-    .filter((s) => s.biome === "natural" && search.sites[s.id]?.vary.includes("landform"))
-    .map((s) => s.id)
-    .sort(
-      (a, b) =>
-        (seedFor(seed, "relief/" + a) >>> 0) - (seedFor(seed, "relief/" + b) >>> 0) ||
-        a.localeCompare(b),
-    );
+  const { study, roadWidth, pinned, reliefSites } = resolveCandidateReferences(
+    design, seed, survey, rules, sources,
+  );
   // Keep the original terrain available with alternate station placement.
   // Otherwise one failed garrison could rule out the entire original relief.
   const stationControl =
@@ -715,4 +688,43 @@ export async function campaignCandidates(
         }
       : undefined,
   };
+}
+
+function resolveCandidateReferences(
+  design: CampaignDesign, seed: number, survey: Survey | undefined,
+  rules: Awaited<ReturnType<typeof campaignIndex>>["rules"],
+  sources: Awaited<ReturnType<typeof campaignIndex>>["sources"],
+) {
+  const search = design.compositionSearch!;
+  const reference = sources.find((s) => s.id === search.eventStudy);
+  const study = reference && "eventRegions" in reference ? reference.eventRegions : undefined;
+  if (search.eventStudy && !study) throw Error("WORLD_UNKNOWN_EVENT_STUDY: " + search.eventStudy);
+  const referenceWidths = Object.values(survey?.roadWidths ?? {}).sort((a, b) => a - b);
+  const roadWidth = referenceWidths[Math.floor(referenceWidths.length / 2)];
+  for (const key of Object.keys(search.sites))
+    if (!design.sites.some((s) => s.id === key)) throw Error("WORLD_UNKNOWN_SCENE: " + key);
+  const pinned = new Map<string, ReferenceRule>();
+  for (const [site, option] of Object.entries(search.sites)) {
+    const ref = option.reference;
+    if (!ref) continue;
+    if (option.rule) throw Error("WORLD_AMBIGUOUS_SCENE_REFERENCE " + site);
+    const rule = rules.find(
+      (r) =>
+        r.id === ref.mission &&
+        r.role === option.role &&
+        studyRevision(rules, ref.mission) === ref.revision,
+    );
+    if (!rule)
+      throw Error("WORLD_SCENE_REFERENCE_MISMATCH " + site + "/" + ref.mission + "/" + option.role);
+    pinned.set(site, { ...rule, revision: ref.revision });
+  }
+  const reliefSites = design.sites
+    .filter((s) => s.biome === "natural" && search.sites[s.id]?.vary.includes("landform"))
+    .map((s) => s.id)
+    .sort(
+      (a, b) =>
+        (seedFor(seed, "relief/" + a) >>> 0) - (seedFor(seed, "relief/" + b) >>> 0) ||
+        a.localeCompare(b),
+    );
+  return { study, roadWidth, pinned, reliefSites };
 }

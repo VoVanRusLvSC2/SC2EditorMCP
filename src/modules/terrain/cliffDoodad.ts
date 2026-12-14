@@ -1,7 +1,7 @@
 import { scanXml } from "../../core/xmlScanner.js";
 import { HeightMap, TerrainDescriptor } from "./document.js";
 import { attributesXml, patchGeometrySection } from "./nativeGeometry.js";
-import type { TerrainState } from "./operations.js";
+import type { TerrainState } from "./terrainState.js";
 import type { Point2 } from "./types.js";
 import { TERRAIN_CLIFF_HOLE_BIT } from "./visibility.js";
 

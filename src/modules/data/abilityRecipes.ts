@@ -1,5 +1,5 @@
 import {DataDocument} from './document.js';
-import type {DataObject} from './types.js';
+import type {DataObject} from './fieldContracts.js';
 
 export interface InstantAbilityRecipe {
   id: string;

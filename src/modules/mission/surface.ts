@@ -283,6 +283,60 @@ export function sculptMissionSurface(
       protectedAreas: nativeReservations,
     });
 
+  paintMaterialAccents(operations,material,layout,{wetland,seed,base,depth,summit,boundary,pads});
+  operations.push({
+    op: "texture.blend",
+    area: pads[0],
+    texture: material.trail,
+    strength: 0.69,
+    edgeBlend: 5,
+  });
+  for (const [index, corridor] of corridors.entries())
+    operations.push({
+      op: "texture.blend",
+      area: { ...corridor, width: corridor.width + (index === 0 ? 5 : 3.8) },
+      texture: material.trail,
+      strength: index === 0 ? 0.82 : 0.58,
+      edgeBlend: index === 0 ? 4.4 : 3.8,
+      pattern: { wavelength: 6, threshold: -0.63, transition: 0.9, seed: (seed + index * 37) | 0 },
+    });
+  for (const area of mainClearings)
+    operations.push({
+      op: "texture.blend",
+      area,
+      texture: material.trail,
+      strength: 0.84,
+      edgeBlend: 5,
+      pattern: { wavelength: 9, threshold: -0.66, transition: 0.8, seed: (seed + 817) | 0 },
+    });
+  // Grade the approach with material masks. Native side-cap cutouts and the
+  // ramp's topology stay owned by the cardinal ramp writer.
+  for (const [index, ramp] of (layout.landform?.ramps ?? []).entries()) {
+    const rampSeed = (seed + index * 491) | 0;
+    const rotation = ramp.direction === "east" ? 0 : Math.PI / 2;
+    const along =
+      ramp.direction === "east"
+        ? Math.min(ramp.center.x - playable.minX, playable.maxX - ramp.center.x)
+        : Math.min(ramp.center.y - playable.minY, playable.maxY - ramp.center.y);
+    operations.push({
+      op: "texture.blend",
+      area: outline(ramp.center, Math.min(9, along * 0.9), 5.6, rampSeed, 2, rotation),
+      texture: material.trail,
+      strength: 0.82,
+      edgeBlend: 4.1,
+      pattern: { wavelength: 5, threshold: -0.6, transition: 0.9, seed: rampSeed },
+      protectedAreas: pads,
+    });
+  }
+  return { operations, waterLevel: base - depth * (wetland ? 0.5 : 0.58) };
+}
+
+function paintMaterialAccents(operations:TerrainOperation[], material:Material,layout:MissionLayout,
+  {wetland,seed,base,depth,summit,boundary,pads}:{
+    wetland:boolean;seed:number;base:number;depth:number;summit:number;boundary:TerrainArea;
+    pads:ReturnType<typeof groundShapes>["pads"]
+  }){
+  const {playable}=layout;
   if (material.detail)
     operations.push({
       op: "texture.paint_rules",
@@ -331,49 +385,4 @@ export function sculptMissionSurface(
         edgeBlend: 5.2,
       },
     );
-  operations.push({
-    op: "texture.blend",
-    area: pads[0],
-    texture: material.trail,
-    strength: 0.69,
-    edgeBlend: 5,
-  });
-  for (const [index, corridor] of corridors.entries())
-    operations.push({
-      op: "texture.blend",
-      area: { ...corridor, width: corridor.width + (index === 0 ? 5 : 3.8) },
-      texture: material.trail,
-      strength: index === 0 ? 0.82 : 0.58,
-      edgeBlend: index === 0 ? 4.4 : 3.8,
-      pattern: { wavelength: 6, threshold: -0.63, transition: 0.9, seed: (seed + index * 37) | 0 },
-    });
-  for (const area of mainClearings)
-    operations.push({
-      op: "texture.blend",
-      area,
-      texture: material.trail,
-      strength: 0.84,
-      edgeBlend: 5,
-      pattern: { wavelength: 9, threshold: -0.66, transition: 0.8, seed: (seed + 817) | 0 },
-    });
-  // Grade the approach with material masks. Native side-cap cutouts and the
-  // ramp's topology stay owned by the cardinal ramp writer.
-  for (const [index, ramp] of (layout.landform?.ramps ?? []).entries()) {
-    const rampSeed = (seed + index * 491) | 0;
-    const rotation = ramp.direction === "east" ? 0 : Math.PI / 2;
-    const along =
-      ramp.direction === "east"
-        ? Math.min(ramp.center.x - playable.minX, playable.maxX - ramp.center.x)
-        : Math.min(ramp.center.y - playable.minY, playable.maxY - ramp.center.y);
-    operations.push({
-      op: "texture.blend",
-      area: outline(ramp.center, Math.min(9, along * 0.9), 5.6, rampSeed, 2, rotation),
-      texture: material.trail,
-      strength: 0.82,
-      edgeBlend: 4.1,
-      pattern: { wavelength: 5, threshold: -0.6, transition: 0.9, seed: rampSeed },
-      protectedAreas: pads,
-    });
-  }
-  return { operations, waterLevel: base - depth * (wetland ? 0.5 : 0.58) };
 }

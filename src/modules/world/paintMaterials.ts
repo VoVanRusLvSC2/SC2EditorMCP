@@ -1,6 +1,6 @@
 import { railDistance, railSegmentsNear } from "./railways.js";
 import { shapeRedstoneLavaArms } from "./redstoneLavaArms.js";
-import { applyOperations } from "../terrain/operations.js";
+import { applyOperations } from "./terrainAccess.js";
 import { roomDistance, shorelineWeight } from "./structures.js";
 import { areaDistance, segmentDistance, valueNoise } from "../../core/geometry.js";
 import { facilityPassageDistance, facilitySpaceDistance } from "./facility.js";

@@ -193,6 +193,28 @@ export function createUiServer(workspace: Workspace, schema: SchemaRegistry, cut
   if(includeUi)registerUiAssetTools(server,workspace);
 
   if (includeUi) {
+    registerLayoutInspection(server, workspace, schema);
+    registerFrameCreation(server, workspace, schema);
+    registerFrameEditing(server, workspace, schema);
+    registerLayoutStateAndStyles(server, workspace, schema, toolkitRuntime);
+  }
+  if (cutscene) registerCutsceneTools(server, cutscene);
+  if (text) {
+    registerLocalizationTools(server, text.workspace.workspace);
+    registerTextTools(server, text);
+  }
+  if (data) {
+    registerOptimizerTools(server, data.workspace.workspace);
+    registerDataTools(server, data);
+  }
+  if (browse) registerBrowseTools(server, browse);
+  if (placement) registerPlacementTools(server, placement);
+  if (ai) registerAiTools(server, ai);
+  if (terrain) registerTerrainTools(server, terrain);
+  return server;
+}
+
+function registerLayoutInspection(server:McpServer, workspace:Workspace, schema:SchemaRegistry) {
   server.registerTool("ui.list_files", {
     description: "List SC2Layout, StormLayout and SC2Style files in the configured VFS root.",
     inputSchema: z.object({}),
@@ -397,7 +419,9 @@ export function createUiServer(workspace: Workspace, schema: SchemaRegistry, cut
       usage: schema.assessTemplateUsage(effectiveTarget, reference),
     });
   });
+}
 
+function registerFrameCreation(server:McpServer, workspace:Workspace, schema:SchemaRegistry) {
   server.registerTool("ui.create_frame", {
     description: "Create any schema-known SC2 frame type with generic properties and anchors.",
     inputSchema: z.object({
@@ -572,7 +596,9 @@ export function createUiServer(workspace: Workspace, schema: SchemaRegistry, cut
     });
     return textResult({ mutation, restrictionPlan: plan, construction: args.construction, created: { containerPath, runtimeTargetPath } });
   });
+}
 
+function registerFrameEditing(server:McpServer, workspace:Workspace, schema:SchemaRegistry) {
   server.registerTool("ui.create_clipped_image", {
     description: "Convenience operation for AI/GUI: create a sized viewport Frame and an oversized child Image clipped by the viewport (SC2 default).",
     inputSchema: z.object({
@@ -721,7 +747,9 @@ export function createUiServer(workspace: Workspace, schema: SchemaRegistry, cut
       replace: args.replace,
     });
   })));
+}
 
+function registerLayoutStateAndStyles(server:McpServer, workspace:Workspace, schema:SchemaRegistry, toolkitRuntime?:GalaxyToolkitRuntime) {
   server.registerTool("ui.get_anchor", {
     description: "Get all anchors, including the side-less All anchor form.",
     inputSchema: z.object({ file: z.string().min(1), framePath: z.string().min(1) }),
@@ -853,20 +881,4 @@ export function createUiServer(workspace: Workspace, schema: SchemaRegistry, cut
     expectedSha256: args.expectedSha256,
     summary: `Upsert style ${args.name}`,
   }, (doc) => doc.upsertStyle(args.name, args.attrs))));
-
-  }
-  if (cutscene) registerCutsceneTools(server, cutscene);
-  if (text) {
-    registerLocalizationTools(server, text.workspace.workspace);
-    registerTextTools(server, text);
-  }
-  if (data) {
-    registerOptimizerTools(server, data.workspace.workspace);
-    registerDataTools(server, data);
-  }
-  if (browse) registerBrowseTools(server, browse);
-  if (placement) registerPlacementTools(server, placement);
-  if (ai) registerAiTools(server, ai);
-  if (terrain) registerTerrainTools(server, terrain);
-  return server;
 }

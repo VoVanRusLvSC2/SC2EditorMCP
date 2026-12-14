@@ -1,14 +1,15 @@
 import {scanXml} from '../../core/xmlScanner.js';
 import {TerrainDescriptor,HeightMap,SyncHeightMap} from './document.js';
 import {parseTerrainXml} from './surface/format/terrain-params.js';
-import type {TerrainState} from './operations.js';
+import type {TerrainState} from './terrainState.js';
 import type {TerrainOperation} from './types.js';
 import {CARDINAL_RAMP_VERTICES,CARDINAL_RAMP_CELLS,RAMP_INSERTION_RADIUS,rampFrameOverlaps} from './rampProfile.js';
 import {MAX_NATIVE_CLIFF_LEVEL,nativeCliffSyncLevels,nativeCliffFineLevels,nativeCliffFineSyncLevels} from './cliffProfile.js';
 import {areaBounds, gridAreaRows} from '../../core/geometry.js';
 
 export interface NativeGeometryReport {walls:number;ramps:number;changedVertices:number;changedCells:number;profile:string;engineValidated:false}
-export interface NativeGeometryCoverage {vertices:ReadonlySet<number>;cells:ReadonlySet<number>}
+import type { NativeGeometryCoverage } from "./terrainState.js";
+export type { NativeGeometryCoverage } from "./terrainState.js";
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
 const offsetFor=(level:number)=>level===0?-8:(level-1)*2;
 const integer=(v:unknown,name:string,min:number,max:number)=>{if(typeof v!=='number'||!Number.isInteger(v)||v<min||v>max)throw new Error('NATIVE_GEOMETRY_PARAMETER: '+name);return v;};

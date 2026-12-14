@@ -2,7 +2,7 @@
 // and control identity before rows can be combined.
 
 import * as z from "zod/v4";
-import type { MemoryDesktop } from "./memoryDesktop.js";
+import type { MemoryCommand } from "./memoryCommand.js";
 import type { EditorWindow } from "./desktop.js";
 import { structuralTree, type TriggerTreeItem } from "./triggerPaths.js";
 
@@ -65,7 +65,7 @@ export function searchTriggerTree(items: readonly TriggerTreeItem[], query: stri
 }
 
 export async function readTriggerTreePage(
-  desktop: MemoryDesktop,
+  desktop: MemoryCommand,
   window: EditorWindow,
   id: number,
   offset: number,
@@ -95,7 +95,7 @@ export async function readTriggerTreePage(
 
 /** Reassemble a single guarded native GUI snapshot without accepting mixed revisions. */
 export async function readTriggerTreePages(
-  desktop: MemoryDesktop,
+  desktop: MemoryCommand,
   window: EditorWindow,
   id: number,
   initialHash = "",

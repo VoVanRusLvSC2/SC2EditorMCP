@@ -4,7 +4,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import * as z from "zod/v4";
-import type { ComponentTransfer } from "./componentTransfer.js";
+import type { response } from "./transferContracts.js";
 import type { EditorWindow } from "./desktop.js";
 import type { MemoryDesktop } from "./memoryDesktop.js";
 import {
@@ -13,12 +13,18 @@ import {
   dialogSchema,
   RegionSettingsMode,
 } from "./transferContracts.js";
-export type SettingsTransferContext = {
-  readonly command: ComponentTransfer["command"];
-  readonly desktop: ComponentTransfer["desktop"];
-  readonly location: ComponentTransfer["location"];
-  readonly pause: ComponentTransfer["pause"];
-};
+export interface TransferCommands {
+  command(
+    w: EditorWindow,
+    op: number,
+    args: Parameters<MemoryDesktop["command"]>[2],
+  ): Promise<z.infer<typeof response>>;
+  pause(ms: number): Promise<void>;
+}
+export interface SettingsTransferContext extends TransferCommands {
+  readonly desktop: MemoryDesktop;
+  location(w: EditorWindow, id: string, suffix?: string): Promise<string>;
+}
 
 export async function settingsDialog<T, S extends z.infer<typeof dialogSchema>>(
   ctx: SettingsTransferContext,

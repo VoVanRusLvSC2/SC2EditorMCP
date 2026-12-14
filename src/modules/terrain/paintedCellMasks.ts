@@ -1,27 +1,11 @@
 import {areaBounds, areaWeight} from "../../core/geometry.js";
-import type {TerrainState} from "./operations.js";
+import type {TerrainState} from "./terrainState.js";
 import {readCellAttribute, writeCellAttribute} from "./surface/format/formats/cell-attribute.js";
 import {readSyncCliffLevel} from "./surface/format/formats/sync-cliff-level.js";
 import type {Point2, TerrainArea, TerrainOperation, TerrainRegionTransfer} from "./types.js";
 
-export const visionFiles = {
-  blocked: "CellAttribute_Vbl",
-  shrub: "CellAttribute_Vsh",
-  unrevealable: "CellAttribute_Vur",
-} as const;
-export const creepFiles = {
-  placed: "CellAttribute_Cpl",
-  disallowed: "CellAttribute_Cda",
-} as const;
-export const pathingFiles = {
-  noPathing: "CellAttribute_Pnp",
-  ground: "CellAttribute_Pgr",
-  noBuilding: "CellAttribute_Pnb",
-  noBurrowing: "CellAttribute_Pde",
-  cliffBlocking: "CellAttribute_Pcl",
-  shallowWater: "CellAttribute_Pws",
-  deepWater: "CellAttribute_Pwd",
-} as const;
+import {visionFiles, creepFiles, pathingFiles} from "./maskChannels.js";
+export {visionFiles, creepFiles, pathingFiles} from "./maskChannels.js";
 const movementLayers: readonly string[] = [pathingFiles.noPathing, pathingFiles.ground, pathingFiles.cliffBlocking, pathingFiles.shallowWater, pathingFiles.deepWater];
 const boundaryFiles = {...visionFiles, ...creepFiles, ...pathingFiles};
 type MaskGroup = Readonly<Record<string, string>>;

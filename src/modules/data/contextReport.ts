@@ -111,6 +111,12 @@ export async function context(ctx: ContextReportContext, args: DataContextQuery 
       ).size,
       coverage: ctx.schema.coverage(),
     },
+    ...dataAuthoringGuide(),
+  };
+}
+
+function dataAuthoringGuide() {
+  return {
     operations: [
       "recipe.unitConfigure",
       "recipe.spellConfigure",

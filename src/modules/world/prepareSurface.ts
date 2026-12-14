@@ -2,7 +2,7 @@ import { bendVerge } from "./vergeFinish.js";
 import { plannedWorkYards, workYardClearance } from "./workYards.js";
 import { railDistance, railSegmentsNear } from "./railways.js";
 import { createFlatTerrain, type TerrainSet } from "../document/codecs/flatTerrainFactory.js";
-import { parseState } from "../terrain/operations.js";
+import { parseState } from "./terrainAccess.js";
 import { shorelineWeight, structureLayout } from "./structures.js";
 import { areaDistance, valueNoise } from "../../core/geometry.js";
 import type { CampaignLandscape } from "./missionLandscape.js";

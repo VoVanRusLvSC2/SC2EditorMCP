@@ -1,4 +1,4 @@
-import { parseState } from "../terrain/operations.js";
+import { parseState } from "./terrainAccess.js";
 import { compileWorldSurface } from "./surface.js";
 
 type State = Pick<ReturnType<typeof parseState>, "heights" | "visibility">;

@@ -1,6 +1,6 @@
 import {readFileSync,statSync} from 'node:fs';
 import {projectPath} from '../../app/paths.js';
-import type {FunctionDef} from './authoring.js';
+import type {FunctionDef} from './guiContracts.js';
 
 let cached:{revision:string;functions:Array<{name:string;returnType:string;parameters:string[];guiAction?:{library:string;functionDefId:string;paramDefIds:string[]}}> }|undefined;
 /** Event GUI signatures omit the compiler-supplied trigger. Only verified native

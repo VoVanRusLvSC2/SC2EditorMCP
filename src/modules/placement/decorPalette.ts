@@ -20,6 +20,9 @@ export interface DecorModel {actor:BrowseEntry;model:BrowseEntry;measured:Measur
 
 /** An image/measurement view of StyleCatalog, not a separate asset catalogue. */
 export class DecorPalette {
+ static forWorkspace(browse: BrowseWorkspace, ...sources: ConstructorParameters<typeof ModelMeasurements>) {
+  return new DecorPalette(browse, new ModelMeasurements(...sources));
+ }
  private readonly modelPathCache?: Map<string, Promise<string[]>>;
  constructor(
   readonly browse: BrowseWorkspace,

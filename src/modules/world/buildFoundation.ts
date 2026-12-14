@@ -9,7 +9,7 @@ import {
 } from "../data/catalogRegistration.js";
 import { prepareMissionCatalog } from "../mission/appearance.js";
 import { ModelMeasurements } from "../assets/measurement.js";
-import { parseState } from "../terrain/operations.js";
+import { parseState } from "./terrainAccess.js";
 import { compileWorldSurface } from "./surface.js";
 import { DecorPalette } from "../placement/decorPalette.js";
 import { regionalDepthFog, regionalLighting } from "./regionalLighting.js";

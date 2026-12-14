@@ -231,38 +231,9 @@ export async function sceneFrontage(args: Args, types: Set<string>, limit: numbe
   for (const [index, zone] of plan.zones.entries()) {
     const site = spec.architecture?.sites[zone.id];
     if (!site?.composition?.frontage) continue;
-    const role = site.composition.role;
-    const program = frontageProgram(role, zone.actors, zone.landmark?.actor);
-    const court = spec.architecture?.courts?.find((c) => c.site === zone.id);
-    const floor = structures.contours.find((c) => c.id === court?.footprint);
-    const approach = court?.approaches[0];
-    const from = approach?.points.at(-2);
-    const axes = from && frontageAxes(from, zone.center);
-    const id = "Frontage" + index;
-    if (!axes && floor && approach && Object.hasOwn(motifs, role)) {
-      program.forEach(({ purpose }, i) =>
-        decisions.push({
-          site: zone.id,
-          id: id + "Run" + i,
-          purpose,
-          status: "unresolved",
-          reason: "No stable entry axis",
-          attempts: 0,
-        }),
-      );
-      continue;
-    }
-    if (!axes || !floor || !approach || !Object.hasOwn(motifs, role)) {
-      decisions.push({
-        site: zone.id,
-        id,
-        purpose: role,
-        status: "unresolved",
-        reason: "No supported court and approach",
-        attempts: 0,
-      });
-      continue;
-    }
+    const entry = resolveFrontageEntry(args,index,zone,site.composition.role,decisions);
+    if (!entry) continue;
+    const {role,program,floor,approach,axes,id}=entry;
     // From the entry, keep the approach open and stage the largest group
     // across the aisle from the authored landmark. Subsequent runs alternate.
     const flank = flankPreference(
@@ -565,4 +536,43 @@ export function readFrontage(
   });
   if (expected.size) throw Error("WORLD_FRONTAGE_MISSING: " + [...expected.keys()].join(","));
   return results;
+}
+
+function resolveFrontageEntry(
+  [spec,,structures]: Args, index:number, zone:Args[1]["zones"][number],
+  role:Parameters<typeof frontageProgram>[0], decisions:Decision[],
+) {
+
+    const program = frontageProgram(role, zone.actors, zone.landmark?.actor);
+    const court = spec.architecture?.courts?.find((c) => c.site === zone.id);
+    const floor = structures.contours.find((c) => c.id === court?.footprint);
+    const approach = court?.approaches[0];
+    const from = approach?.points.at(-2);
+    const axes = from && frontageAxes(from, zone.center);
+    const id = "Frontage" + index;
+    if (!axes && floor && approach && Object.hasOwn(motifs, role)) {
+      program.forEach(({ purpose }, i) =>
+        decisions.push({
+          site: zone.id,
+          id: id + "Run" + i,
+          purpose,
+          status: "unresolved",
+          reason: "No stable entry axis",
+          attempts: 0,
+        }),
+      );
+      return;
+    }
+    if (!axes || !floor || !approach || !Object.hasOwn(motifs, role)) {
+      decisions.push({
+        site: zone.id,
+        id,
+        purpose: role,
+        status: "unresolved",
+        reason: "No supported court and approach",
+        attempts: 0,
+      });
+      return;
+    }
+  return {role,program,floor,approach,axes,id};
 }

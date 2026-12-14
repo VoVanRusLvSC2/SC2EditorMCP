@@ -198,6 +198,19 @@ export function applyDataRecipe(
       target = written.target;
       break;
     }
+    default:
+      return applyVisualAndWeaponRecipe(context, operation);
+  }
+  return { target };
+}
+
+function applyVisualAndWeaponRecipe(
+  context: RecipeContext,
+  operation: DataOperation,
+): { target?: string } | undefined {
+  const { document, actorRecipeObjects } = context;
+  let target: string | undefined;
+  switch (operation.op) {
     case "recipe.unitActor": {
       const available = [...actorRecipeObjects, ...document.objects()];
       for (const [domain, id] of [

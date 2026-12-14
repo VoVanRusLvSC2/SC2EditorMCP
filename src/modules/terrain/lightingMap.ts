@@ -7,7 +7,8 @@ const samplesPerCell = 4;
 const headerBytes = 18;
 const footer = Buffer.concat([Buffer.alloc(8), Buffer.from("TRUEVISION-XFILE.\0", "ascii")]);
 const channels = [2, 1, 0, 3] as const; // RGBA region weights in native BGRA storage.
-export type LightingRegionIndex = 0 | 1 | 2 | 3;
+import type { LightingRegionIndex } from "./lighting.js";
+export type { LightingRegionIndex } from "./lighting.js";
 
 function dimensions(terrain: TerrainDescriptor) {
   const width = (terrain.width - 1) * samplesPerCell;

@@ -3,7 +3,6 @@ import type { CascWorkspace } from "../casc/workspace.js";
 import type { DocumentWorkspace } from "../document/workspace.js";
 import { DataWorkspace } from "../data/workspace.js";
 import { BrowseWorkspace } from "../browse/workspace.js";
-import { ModelMeasurements } from "../assets/measurement.js";
 import { DecorPalette, type DecorModel } from "../placement/decorPalette.js";
 import { checkGroupClearance } from "../../core/groupClearance.js";
 import { measuredMemberGeometry } from "../../core/compositionGeometry.js";
@@ -56,7 +55,7 @@ export async function decorateMission(
   layout: MissionLayout,
   spec: MissionBuildSpec & { decor: Decor },
 ) {
-  const palette = new DecorPalette(browse, new ModelMeasurements(copy, casc));
+  const palette = DecorPalette.forWorkspace(browse, copy, casc);
   const surface = await terrain.surface();
   const style = spec.decor.style;
   const exclusions: ExclusionZone[] = [

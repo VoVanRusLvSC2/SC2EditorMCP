@@ -1,3 +1,4 @@
+import type { MemoryCommand } from "./memoryCommand.js";
 // Send one native request at a time over the Windows bridge. A lost or ambiguous response
 // makes the transport stop accepting new requests.
 
@@ -8,7 +9,7 @@ import { existsSync } from "node:fs";
 import type { DocumentIdentityReader } from "./documentIdentity.js";
 import { readTriggerTreePages } from "./triggerTreePages.js";
 
-export interface MemoryDesktop extends DocumentIdentityReader {
+export interface MemoryDesktop extends DocumentIdentityReader, MemoryCommand {
   close?(): Promise<void>;
   windows(): Promise<EditorWindow[]>;
   window?(windowId: string): Promise<EditorWindow | undefined>;
@@ -17,18 +18,6 @@ export interface MemoryDesktop extends DocumentIdentityReader {
   componentDirectory?(window: EditorWindow): Promise<string>;
   documentState?(window: EditorWindow): Promise<unknown>;
   refreshDocumentModule?(window: EditorWindow): Promise<boolean>;
-  command(
-    window: EditorWindow,
-    operation: number,
-    args?: {
-      unit?: string;
-      field?: string;
-      expected?: string;
-      value?: string;
-      token?: string;
-      payload?: string;
-    },
-  ): Promise<unknown>;
 }
 
 /** Carries the operation, field and last native state when a live Editor request times out. */

@@ -10,7 +10,7 @@ import { extractArchive } from "../../archive/archiveAdapter.js";
 import type { Workspace } from "../../core/workspace.js";
 import { surveyMapInfoBounds } from "../../core/mapInfo.js";
 import { PlacementDocument } from "../../core/formats/placementDocument.js";
-import { parseState } from "../terrain/operations.js";
+import { parseState } from "./terrainAccess.js";
 import { archiveArchitectureGeometry, sampleArchitectureSurface, sampleArchitectureWater } from "./architectureSurface.js";
 import { parseTacticalSurvey } from "./tacticalScheme.js";
 

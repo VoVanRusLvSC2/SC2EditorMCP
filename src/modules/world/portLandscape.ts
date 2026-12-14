@@ -2,7 +2,7 @@ import { industry, portFloor } from "./portLandscapeInputs.js";
 export { portLandscapeSchema } from "./portLandscapeInputs.js";
 import * as z from "zod/v4";
 import { areaDistance, cliffRowsFromCells, connectedCliffCells, gridAreaRows, valueNoise } from "../../core/geometry.js";
-import { editNativeGeometry } from "../terrain/nativeGeometry.js";
+import { editNativeGeometry } from "./terrainAccess.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";
 import { TERRAIN_CLIFF_HOLE_BIT, TERRAIN_HIDDEN_BIT } from "../../core/formats/terrainVisibility.js";

@@ -272,23 +272,7 @@ export async function compareWorldPlans(
     ["Вода",pose.masks.water],
     ["Суша",pose.masks.land],
   ] as const;
-  const nativeFrames = [];
-  if (input.nativeFrames) {
-    const originalRevision = left.survey.source.sha256;
-    const candidateRevision = right.survey.source.sha256;
-    if ("planId" in input.candidate || !originalRevision || !candidateRevision)
-      throw Error("WORLD_NATIVE_COMPARISON_REQUIRES_ARCHIVES");
-    for (const { id, title, purpose, reference: original, candidate: proposed } of input.nativeFrames) {
-      const [a, b] = await Promise.all([
-        inspectNativeFrame(workspace, original, originalRevision),
-        inspectNativeFrame(workspace, proposed, candidateRevision),
-      ]);
-      const metrics = nativeFramePair(a, b);
-      const file = "Native-" + id + ".png";
-      await pair(a.bytes, b.bytes, path.join(dir, file), title, purpose, sides.map(s => s.name));
-      nativeFrames.push({ id, title, purpose, file, ...metrics });
-    }
-  }
+  const nativeFrames=await compareNativeFrames(workspace,input,dir,left,right,sides);
   const encounters = encounterConcentrations(left.survey, right.survey);
   const baseTargets = encounters.flatMap(({ role, index, reference, candidate }) => {
     if (!reference.footprint || !reference.garrison || !candidate.owner || candidate.owner > 15) return [];
@@ -507,4 +491,26 @@ export async function compareWorldPlans(
     maps,
     sheets,
   };
+}
+
+async function compareNativeFrames(workspace:Workspace,input:z.output<typeof comparePlansInput>,dir:string,
+ left:Awaited<ReturnType<typeof loadSurvey>>,right:Awaited<ReturnType<typeof loadSurvey>>,sides:{name:string}[]){
+  const nativeFrames = [];
+  if (input.nativeFrames) {
+    const originalRevision = left.survey.source.sha256;
+    const candidateRevision = right.survey.source.sha256;
+    if ("planId" in input.candidate || !originalRevision || !candidateRevision)
+      throw Error("WORLD_NATIVE_COMPARISON_REQUIRES_ARCHIVES");
+    for (const { id, title, purpose, reference: original, candidate: proposed } of input.nativeFrames) {
+      const [a, b] = await Promise.all([
+        inspectNativeFrame(workspace, original, originalRevision),
+        inspectNativeFrame(workspace, proposed, candidateRevision),
+      ]);
+      const metrics = nativeFramePair(a, b);
+      const file = "Native-" + id + ".png";
+      await pair(a.bytes, b.bytes, path.join(dir, file), title, purpose, sides.map(s => s.name));
+      nativeFrames.push({ id, title, purpose, file, ...metrics });
+    }
+  }
+  return nativeFrames;
 }

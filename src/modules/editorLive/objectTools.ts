@@ -233,6 +233,10 @@ export function registerObjectTools(server: McpServer, live: EditorLiveWorkspace
     },
     async (a) => result(await live.document.addTypedData(a)),
   );
+  registerCameraJobsAndObjectEdits(server,live);
+}
+
+function registerCameraJobsAndObjectEdits(server: McpServer, live: EditorLiveWorkspace) {
   server.registerTool(
     "live.placement.cameras",
     {

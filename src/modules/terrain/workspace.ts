@@ -59,18 +59,8 @@ import {
   type LandscapeState,
 } from "./landscapeOwnership.js";
 import type * as z from "zod/v4";
-interface StoredPlan {
-  summary: TerrainPlanSummary;
-  before: Map<string, Buffer>;
-  next: Map<string, Buffer>;
-  dependencyHashes: Record<string, string>;
-  browseFingerprint?: string;
-  waterDependencySnapshot?: string;
-  routeSourceSnapshot?: { file: string; sha256: string };
-  padSourceSnapshot?: { file: string; sha256: string };
-  applied?: boolean;
-  transactionId?: string;
-}
+import type { StoredPlan } from "./planOwnedLandscape.js";
+import { terrainSurface } from "./terrainState.js";
 export class TerrainWorkspace {
   private readonly plans = new PlanStore<StoredPlan>(
     8,
@@ -191,69 +181,7 @@ export class TerrainWorkspace {
   async surface(directory = "", planId?: string) {
     const loaded = planId ? undefined : await this.load(directory);
     const s = loaded ? parseState(loaded.sources) : await this.state(directory, planId);
-    const textureIds = new Map(s.descriptor.textures.map((t) => [t.slot, t.id]));
-    const protection = new Uint8Array(s.heights.width * s.heights.height);
-    const sampleGround = (p: Point2) => {
-      const sample = s.heights.sample(p),
-        gx = (p.x - s.descriptor.offset[0]) / s.descriptor.scale[0],
-        gy = (p.y - s.descriptor.offset[1]) / s.descriptor.scale[1];
-      const x = Math.round(gx),
-        y = Math.round(gy),
-        i = y * s.heights.width + x;
-      if (!protection[i])
-        protection[i] =
-          s.heights.protected(x, y) || s.visibility?.touchesHiddenVertex(x, y) ? 2 : 1;
-      return {
-        ...p,
-        ...sample,
-        hidden: s.visibility?.atGrid(gx, gy) ?? false,
-        nativeMeshHole: !!(
-          (s.visibility?.raw(
-            Math.max(0, Math.min(s.heights.width - 2, Math.floor(gx))),
-            Math.max(0, Math.min(s.heights.height - 2, Math.floor(gy))),
-          ) ?? 0) & 1
-        ),
-        protected: protection[i] === 2,
-        textures: undefined as Array<{ id: string; weight: number }> | undefined,
-        water: s.water?.coverageKnown ? s.water.at(p) : undefined,
-        heightEvidence: "reference-supported dequantization; native geometry sampling unverified",
-        pathing: "unknown",
-      };
-    };
-    return {
-      sourceSha256: loaded?.sourceSha256,
-      diskSha256: loaded?.diskSha256,
-      bounds: {
-        minX: s.descriptor.offset[0],
-        minY: s.descriptor.offset[1],
-        maxX: s.descriptor.offset[0] + (s.heights.width - 1) * s.descriptor.scale[0],
-        maxY: s.descriptor.offset[1] + (s.heights.height - 1) * s.descriptor.scale[1],
-      },
-      waterCoverageKnown: s.water?.coverageKnown ?? false,
-      texturesKnown: !!s.masks,
-      sampleGround,
-      sample: (p: Point2) => {
-        const gx = (p.x - s.descriptor.offset[0]) / s.descriptor.scale[0],
-          gy = (p.y - s.descriptor.offset[1]) / s.descriptor.scale[1];
-        const point = sampleGround(p),
-          px = s.masks ? Math.min(s.masks.width - 1, Math.floor(gx * 8)) : 0,
-          py = s.masks ? Math.min(s.masks.height - 1, Math.floor(gy * 8)) : 0,
-          set = s.descriptor.blockSet(
-            Math.min(s.heights.width - 1 - 1e-9, gx),
-            Math.min(s.heights.height - 1 - 1e-9, gy),
-          );
-        return {
-          ...point,
-          textures: s.masks
-            ?.weights(px, py)
-            .map((weight, layer) => ({
-              id: textureIds.get(set * 8 + layer) ?? "",
-              weight,
-            }))
-            .filter((t) => t.weight > 0),
-        };
-      },
-    };
+    return terrainSurface(s,loaded);
   }
 
   async sample(points: Point2[], directory = "", planId?: string) {
@@ -462,37 +390,7 @@ export class TerrainWorkspace {
       [...(foundation ?? data.sources)].map(([n, b]) => [n, Buffer.from(b)]),
     );
     const initial = parseState(sources);
-    const integrity = inspectNativeIntegrity(
-      sources,
-      initial.descriptor.width - 1,
-      initial.descriptor.height - 1,
-    );
-    if (!integrity.valid)
-      throw new Error("INVALID_TERRAIN_NATIVE_COMPONENTS: " + JSON.stringify(integrity.issues));
-    const load = inspectTerrainLoadContract(sources);
-    if (
-      load.issues.some((i) => i.severity === "error") &&
-      !(
-        request.operations.length === 1 &&
-        ["load.repair", "stamp.apply"].includes(request.operations[0].op)
-      )
-    )
-      throw Error(
-        "INVALID_TERRAIN_LOAD_CONTRACT: " +
-          JSON.stringify(load.issues) +
-          "; inspect terrain.load.repair before ordinary terrain edits",
-      );
-    if (
-      !request.operations.every((op) => op.op === "stamp.apply") &&
-      initial.descriptor.scale.some((v) => v !== 1)
-    )
-      throw new Error("NONUNIT_TERRAIN_WRITE_TRANSFORM_UNVERIFIED");
-    const legacyTextureOnly =
-      initial.descriptor.version === 113 &&
-      supportsTerrainTextures(initial) &&
-      request.operations.every((op) => op.op.startsWith("texture.") || op.op === "palette.update");
-    if (![114, 115].includes(initial.descriptor.version) && !legacyTextureOnly)
-      throw new Error(`TERRAIN_XML_WRITER_VERSION_UNSUPPORTED: ${initial.descriptor.version}`);
+    checkTerrainInputs(sources,initial,request);
     const dependencyHashes: Record<string, string> = {};
     if (request.operations.some((op) => op.op === "cliff_doodad.place")) {
       const file = this.file(directory, "DocumentHeader");
@@ -1160,4 +1058,38 @@ export class TerrainWorkspace {
       args,
     );
   }
+}
+
+function checkTerrainInputs(sources:Map<string,Buffer>,initial:TerrainState,request:TerrainPlanRequest){
+    const integrity = inspectNativeIntegrity(
+      sources,
+      initial.descriptor.width - 1,
+      initial.descriptor.height - 1,
+    );
+    if (!integrity.valid)
+      throw new Error("INVALID_TERRAIN_NATIVE_COMPONENTS: " + JSON.stringify(integrity.issues));
+    const load = inspectTerrainLoadContract(sources);
+    if (
+      load.issues.some((i) => i.severity === "error") &&
+      !(
+        request.operations.length === 1 &&
+        ["load.repair", "stamp.apply"].includes(request.operations[0].op)
+      )
+    )
+      throw Error(
+        "INVALID_TERRAIN_LOAD_CONTRACT: " +
+          JSON.stringify(load.issues) +
+          "; inspect terrain.load.repair before ordinary terrain edits",
+      );
+    if (
+      !request.operations.every((op) => op.op === "stamp.apply") &&
+      initial.descriptor.scale.some((v) => v !== 1)
+    )
+      throw new Error("NONUNIT_TERRAIN_WRITE_TRANSFORM_UNVERIFIED");
+    const legacyTextureOnly =
+      initial.descriptor.version === 113 &&
+      supportsTerrainTextures(initial) &&
+      request.operations.every((op) => op.op.startsWith("texture.") || op.op === "palette.update");
+    if (![114, 115].includes(initial.descriptor.version) && !legacyTextureOnly)
+      throw new Error(`TERRAIN_XML_WRITER_VERSION_UNSUPPORTED: ${initial.descriptor.version}`);
 }

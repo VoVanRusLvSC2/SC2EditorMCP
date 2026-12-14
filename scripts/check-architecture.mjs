@@ -102,7 +102,7 @@ export async function checkArchitecture(root) {
     graph.set(file, emittedDependencies(file, await fs.readFile(path.join(root, file), "utf8")));
   const { edges, mutual } = moduleRelationships(graph);
   const violations = [...mutual];
-  if (edges > 200) violations.push({ moduleEdges: edges, limit: 200 });
+  if (edges > 175) violations.push({ moduleEdges: edges, limit: 175 });
   for (const [file, targets] of graph) {
     if (!file.startsWith("src/core/formats/")) continue;
     for (const target of targets)
@@ -118,6 +118,10 @@ export async function checkArchitecture(root) {
     "src/app/server.ts": 546,
   };
   const boundaries = {
+    "src/modules/world/terrainAccess.ts": [
+      "src/modules/terrain/operations.ts",
+      "src/modules/terrain/nativeGeometry.ts",
+    ],
     "src/core/mapInfo.ts": [],
     "src/core/geometry.ts": [],
     "src/core/landscapeSchemas.ts": ["src/core/cliffLimits.ts"],

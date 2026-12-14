@@ -1,7 +1,7 @@
 import { scanXml } from "../../core/xmlScanner.js";
 import type { XmlNode } from "../../core/types.js";
 import { guiTypeXml, resolveGuiType } from "./typeSystem.js";
-import type { GuiType, Registry } from "./authoring.js";
+import type { GuiType, Registry } from "./guiContracts.js";
 
 export const encode = (value: string) =>
   value

@@ -9,7 +9,7 @@ import type { Workspace } from "../../core/workspace.js";
 import { inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { PlacementDocument } from "../../core/formats/placementDocument.js";
 import { surveyMapInfoBounds } from "../../core/mapInfo.js";
-import { parseState } from "../terrain/operations.js";
+import { parseState } from "./terrainAccess.js";
 import { sampleArchitectureWater } from "./architectureSurface.js";
 import { parseTacticalSurvey } from "./tacticalScheme.js";
 import { fieldArchiveEvidence, renderMissionFieldSheet } from "./missionFieldSheet.js";

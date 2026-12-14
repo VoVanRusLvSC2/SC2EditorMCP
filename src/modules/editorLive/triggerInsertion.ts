@@ -202,39 +202,7 @@ export async function appendGuiItem(
     const args = input.args,
       archive = await ctx.archive(args.archive),
       isEvent = input.kind === "event";
-    const actionArgs = input.kind === "action" ? input.args : undefined;
-    const eventArgs = input.kind === "event" ? input.args : undefined;
-    const conditionArgs = input.kind === "condition" ? input.args : undefined;
-    const origin = conditionArgs?.origin ?? eventArgs?.origin ?? actionArgs?.origin;
-    const nesting = conditionArgs ?? actionArgs;
-    const periodic = eventArgs?.event === "periodic";
-    const nativeAction = conditionArgs
-      ? conditionArgs.conditionName
-      : eventArgs
-        ? periodic
-          ? "Periodic Event"
-          : eventArgs.eventName!
-        : actionArgs!.action === "wait"
-          ? "Wait"
-          : actionArgs!.action === "skip_remaining"
-            ? "Skip Remaining Actions"
-            : actionArgs!.actionName!;
-    const category = conditionArgs
-      ? (conditionArgs.category ?? "")
-      : eventArgs
-        ? periodic
-          ? "Timer"
-          : (eventArgs.category ?? "")
-        : actionArgs!.action === "builtin_default" || actionArgs!.action === "definition_default"
-          ? (actionArgs!.category ?? "")
-          : "General";
-    const kind = conditionArgs
-      ? origin
-        ? "definition_default"
-        : "builtin_default"
-      : eventArgs
-        ? eventArgs.event
-        : actionArgs!.action;
+    const {actionArgs, eventArgs, conditionArgs, origin, nesting, periodic, nativeAction, category, kind} = pickerSelection(input);
     const target = { archive: archive.archive, windowId: args.windowId },
       w = await ctx.window(target);
     return withEditorLease(w, async () => {
@@ -463,4 +431,41 @@ export async function appendGuiItem(
       }
     });
   });
+}
+
+function pickerSelection(input:Parameters<typeof appendGuiItem>[1]){
+    const actionArgs = input.kind === "action" ? input.args : undefined;
+    const eventArgs = input.kind === "event" ? input.args : undefined;
+    const conditionArgs = input.kind === "condition" ? input.args : undefined;
+    const origin = conditionArgs?.origin ?? eventArgs?.origin ?? actionArgs?.origin;
+    const nesting = conditionArgs ?? actionArgs;
+    const periodic = eventArgs?.event === "periodic";
+    const nativeAction = conditionArgs
+      ? conditionArgs.conditionName
+      : eventArgs
+        ? periodic
+          ? "Periodic Event"
+          : eventArgs.eventName!
+        : actionArgs!.action === "wait"
+          ? "Wait"
+          : actionArgs!.action === "skip_remaining"
+            ? "Skip Remaining Actions"
+            : actionArgs!.actionName!;
+    const category = conditionArgs
+      ? (conditionArgs.category ?? "")
+      : eventArgs
+        ? periodic
+          ? "Timer"
+          : (eventArgs.category ?? "")
+        : actionArgs!.action === "builtin_default" || actionArgs!.action === "definition_default"
+          ? (actionArgs!.category ?? "")
+          : "General";
+    const kind = conditionArgs
+      ? origin
+        ? "definition_default"
+        : "builtin_default"
+      : eventArgs
+        ? eventArgs.event
+        : actionArgs!.action;
+  return {actionArgs, eventArgs, conditionArgs, origin, nesting, periodic, nativeAction, category, kind};
 }

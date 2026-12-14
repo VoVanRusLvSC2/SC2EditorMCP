@@ -44,7 +44,7 @@ export interface TerrainVisibilityRequest {
 }
 export type PaintedVisionLayer = "blocked" | "shrub" | "unrevealable";
 export type PaintedCreepMode = "add" | "remove" | "allow" | "disallow";
-export type PaintedPathingLayer = keyof typeof import("./paintedCellMasks.js").pathingFiles;
+export type PaintedPathingLayer = keyof typeof import("./maskChannels.js").pathingFiles;
 export type PaintedFillBoundary = PaintedVisionLayer | PaintedPathingLayer | "placed" | "disallowed" | "cliff_level";
 export interface TerrainRegionTransfer {
   donorDirectory?: string;
@@ -65,7 +65,7 @@ export type TerrainOperation =
   | ({ op: "foliage.paint"; mode: "allow" | "disallow" } & Omit<TerrainVisibilityRequest, "directory">)
   | { op: "foliage.generate"; density: number; seed: number }
   | { op: "lighting.assign"; id: string }
-  | { op: "lighting.region_paint"; area: TerrainArea; region: import("./lightingMap.js").LightingRegionIndex; blend: number; strength: number }
+  | { op: "lighting.region_paint"; area: TerrainArea; region: import("./lighting.js").LightingRegionIndex; blend: number; strength: number }
   | ({ op: "lighting.preset" } & import("./lighting.js").LightingPatch)
   | ({
       op: "height.raise" | "height.lower";

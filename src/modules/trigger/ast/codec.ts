@@ -135,21 +135,7 @@ function commonElementLines(element:any, libraryId:string) {
       lines.push(...refTag('FunctionDef', element.functionDef, libraryId))
       break
     case 'FunctionDef': {
-      lines.push(...parameterTypeTag('ReturnType', element.returnType, libraryId))
-      for (const ref of element.parameters ?? []) {
-        lines.push(...refTag('Parameter', ref, libraryId))
-      }
-      for (const ref of element.subFunctionTypes ?? []) {
-        lines.push(...refTag('SubFunctionType', ref, libraryId))
-      }
-      for (const ref of element.localVariables ?? []) {
-        lines.push(...refTag('Variable', ref, libraryId))
-      }
-      // A function body is a list of <FunctionCall>; only a Trigger holds
-      // <Action>. The editor does not read <Action> here, so every call in the
-      // body reaches it unreferenced and is discarded as an orphan.
-      for (const ref of element.actions ?? []) lines.push(...refTag('FunctionCall', ref, libraryId))
-      lines.push(...scriptCodeTag(element.scriptCode))
+      appendFunctionDefLines(lines,element,libraryId)
       break
     }
     case 'FunctionCall': {
@@ -163,35 +149,7 @@ function commonElementLines(element:any, libraryId:string) {
       break
     }
     case 'Param': {
-      if (element.valueId !== undefined) lines.push(`      <ValueId Id="${attribute(element.valueId)}"/>`)
-      if (element.valueTypeInfo !== undefined) lines.push(`      <ValueTypeInfo Value="${attribute(element.valueTypeInfo)}"/>`)
-      if (element.customType !== undefined) lines.push(`      <CustomType Type="${attribute(element.customType)}"/>`)
-      lines.push(...scriptCodeTag(element.scriptCode))
-      lines.push(...refTag('ParameterDef', element.parameterDef, libraryId))
-      if (element.expressionType !== undefined) lines.push(`      <ExpressionType Type="${attribute(element.expressionType)}"/>`)
-      if (element.expressionText !== undefined) lines.push(`      <ExpressionText>${text(element.expressionText)}</ExpressionText>`)
-      for (const ref of element.expressionParams ?? []) lines.push(...refTag('ExpressionParam', ref, libraryId))
-      for (const ref of element.valueParams ?? []) lines.push(...refTag('ValueParam', ref, libraryId))
-      if (element.valueType?.type !== undefined) {
-        lines.push(`      <ValueType Type="${attribute(element.valueType.type)}"/>`)
-      }
-      if (element.valueType?.gameType !== undefined) {
-        lines.push(`      <ValueGameType Type="${attribute(element.valueType.gameType)}"/>`)
-      }
-      if (element.value !== undefined) lines.push(`      <Value>${text(element.value)}</Value>`)
-      lines.push(...refTag('FunctionCall', element.functionCall, libraryId))
-      lines.push(...refTag('Preset', element.preset, libraryId))
-      lines.push(...refTag('ValueElement', element.valueElement, libraryId))
-      for (const ref of element.valuePresets ?? []) lines.push(...refTag('ValuePreset', ref, libraryId))
-      lines.push(...refTag('StructMember', element.structMember, libraryId))
-      lines.push(...refTag('Variable', element.variable, libraryId))
-      if (Array.isArray(element.array)) {
-        for (const ref of element.array) lines.push(...refTag('Array', ref, libraryId))
-      } else {
-        lines.push(...refTag('Array', element.array, libraryId))
-      }
-      lines.push(...refTag('Parameter', element.paramRef, libraryId))
-      if (element.expressionCode !== undefined) lines.push(`      <ExpressionCode Value="${attribute(element.expressionCode)}"/>`)
+      appendParamLines(lines,element,libraryId)
       break
     }
     case 'ParamDef':
@@ -222,6 +180,73 @@ function commonElementLines(element:any, libraryId:string) {
       if (element.value !== undefined) lines.push(`      <Value>${text(element.value)}</Value>`)
       break
     case 'Variable': {
+      appendVariableLines(lines,element,libraryId)
+      break
+    }
+    case 'Trigger':
+      for (const ref of element.events ?? []) lines.push(...refTag('Event', ref, libraryId))
+      for (const ref of element.conditions ?? []) lines.push(...refTag('Condition', ref, libraryId))
+      for (const ref of element.actions ?? []) lines.push(...refTag('Action', ref, libraryId))
+      for (const ref of element.localVariables ?? []) {
+        lines.push(...refTag('Variable', ref, libraryId))
+      }
+      break
+    case 'Structure':
+      for (const ref of element.variables ?? []) lines.push(...refTag('Variable', ref, libraryId))
+      break
+    case 'Category':
+      for (const ref of element.items ?? []) lines.push(...refTag('Item', ref, libraryId))
+      break
+  }
+  for (const extra of element.unknownXml ?? []) {
+    if (extra === null || typeof extra !== 'object' || typeof extra.tag !== 'string' || extra.tag.length === 0) continue
+    const attrs = Object.entries(extra.attributes ?? {}).map(([name, value]) => `${name}="${attribute(value)}"`).join(' ')
+    const open = attrs.length === 0 ? `      <${extra.tag}` : `      <${extra.tag} ${attrs}`
+    if (extra.text === undefined) lines.push(`${open}/>`)
+    else lines.push(`${open}>${text(extra.text)}</${extra.tag}>`)
+  }
+  return lines
+}
+
+
+export function serializeAstElement(element:ElementJson,library=''){
+ implicitLibraryScope=library;
+ try{return `<Element Type="${attribute(element.type)}" Id="${attribute(element.id)}">\n`+commonElementLines(element,library).join('\n')+'\n</Element>';}finally{implicitLibraryScope=undefined;}
+}
+
+function appendParamLines(lines:string[], element:Parameters<typeof commonElementLines>[0], libraryId:string){
+      if (element.valueId !== undefined) lines.push(`      <ValueId Id="${attribute(element.valueId)}"/>`)
+      if (element.valueTypeInfo !== undefined) lines.push(`      <ValueTypeInfo Value="${attribute(element.valueTypeInfo)}"/>`)
+      if (element.customType !== undefined) lines.push(`      <CustomType Type="${attribute(element.customType)}"/>`)
+      lines.push(...scriptCodeTag(element.scriptCode))
+      lines.push(...refTag('ParameterDef', element.parameterDef, libraryId))
+      if (element.expressionType !== undefined) lines.push(`      <ExpressionType Type="${attribute(element.expressionType)}"/>`)
+      if (element.expressionText !== undefined) lines.push(`      <ExpressionText>${text(element.expressionText)}</ExpressionText>`)
+      for (const ref of element.expressionParams ?? []) lines.push(...refTag('ExpressionParam', ref, libraryId))
+      for (const ref of element.valueParams ?? []) lines.push(...refTag('ValueParam', ref, libraryId))
+      if (element.valueType?.type !== undefined) {
+        lines.push(`      <ValueType Type="${attribute(element.valueType.type)}"/>`)
+      }
+      if (element.valueType?.gameType !== undefined) {
+        lines.push(`      <ValueGameType Type="${attribute(element.valueType.gameType)}"/>`)
+      }
+      if (element.value !== undefined) lines.push(`      <Value>${text(element.value)}</Value>`)
+      lines.push(...refTag('FunctionCall', element.functionCall, libraryId))
+      lines.push(...refTag('Preset', element.preset, libraryId))
+      lines.push(...refTag('ValueElement', element.valueElement, libraryId))
+      for (const ref of element.valuePresets ?? []) lines.push(...refTag('ValuePreset', ref, libraryId))
+      lines.push(...refTag('StructMember', element.structMember, libraryId))
+      lines.push(...refTag('Variable', element.variable, libraryId))
+      if (Array.isArray(element.array)) {
+        for (const ref of element.array) lines.push(...refTag('Array', ref, libraryId))
+      } else {
+        lines.push(...refTag('Array', element.array, libraryId))
+      }
+      lines.push(...refTag('Parameter', element.paramRef, libraryId))
+      if (element.expressionCode !== undefined) lines.push(`      <ExpressionCode Value="${attribute(element.expressionCode)}"/>`)
+}
+
+function appendVariableLines(lines:string[], element:Parameters<typeof commonElementLines>[0], libraryId:string){
       const variableType = parameterTypeTag('VariableType', element.variableType, libraryId)
       if (variableType.length > 0 && ((element.arraySizes?.length ?? 0) > 0 || element.isConstant === true)) {
         const variableTypeChildren = [
@@ -254,35 +279,22 @@ function commonElementLines(element:any, libraryId:string) {
       if (element.isArray === true && (element.arraySizes?.length ?? 0) === 0) {
         lines.push('      <Array/>')
       }
-      break
-    }
-    case 'Trigger':
-      for (const ref of element.events ?? []) lines.push(...refTag('Event', ref, libraryId))
-      for (const ref of element.conditions ?? []) lines.push(...refTag('Condition', ref, libraryId))
-      for (const ref of element.actions ?? []) lines.push(...refTag('Action', ref, libraryId))
+}
+
+function appendFunctionDefLines(lines:string[], element:Parameters<typeof commonElementLines>[0], libraryId:string){
+      lines.push(...parameterTypeTag('ReturnType', element.returnType, libraryId))
+      for (const ref of element.parameters ?? []) {
+        lines.push(...refTag('Parameter', ref, libraryId))
+      }
+      for (const ref of element.subFunctionTypes ?? []) {
+        lines.push(...refTag('SubFunctionType', ref, libraryId))
+      }
       for (const ref of element.localVariables ?? []) {
         lines.push(...refTag('Variable', ref, libraryId))
       }
-      break
-    case 'Structure':
-      for (const ref of element.variables ?? []) lines.push(...refTag('Variable', ref, libraryId))
-      break
-    case 'Category':
-      for (const ref of element.items ?? []) lines.push(...refTag('Item', ref, libraryId))
-      break
-  }
-  for (const extra of element.unknownXml ?? []) {
-    if (extra === null || typeof extra !== 'object' || typeof extra.tag !== 'string' || extra.tag.length === 0) continue
-    const attrs = Object.entries(extra.attributes ?? {}).map(([name, value]) => `${name}="${attribute(value)}"`).join(' ')
-    const open = attrs.length === 0 ? `      <${extra.tag}` : `      <${extra.tag} ${attrs}`
-    if (extra.text === undefined) lines.push(`${open}/>`)
-    else lines.push(`${open}>${text(extra.text)}</${extra.tag}>`)
-  }
-  return lines
-}
-
-
-export function serializeAstElement(element:ElementJson,library=''){
- implicitLibraryScope=library;
- try{return `<Element Type="${attribute(element.type)}" Id="${attribute(element.id)}">\n`+commonElementLines(element,library).join('\n')+'\n</Element>';}finally{implicitLibraryScope=undefined;}
+      // A function body is a list of <FunctionCall>; only a Trigger holds
+      // <Action>. The editor does not read <Action> here, so every call in the
+      // body reaches it unreferenced and is discarded as an orphan.
+      for (const ref of element.actions ?? []) lines.push(...refTag('FunctionCall', ref, libraryId))
+      lines.push(...scriptCodeTag(element.scriptCode))
 }

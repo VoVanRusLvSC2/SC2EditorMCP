@@ -9,112 +9,10 @@ export function expandAuthoringCommand(
   base: string,
 ): BatchStep[] {
   const first: BatchStep = { id: base, tool: command.tool, args: command.args };
-  if (command.tool === "project.quality.plan") {
-    first.select = [
-      "integrity",
-      "roadmapReady",
-      "index",
-      "bindingsFile",
-      "pendingDrafts",
-      "coverage",
-      "bindingsTotal",
-      "offset",
-      "nextOffset",
-      "bindings",
-      "scope",
-    ];
-    return [first];
-  }
-  if (command.tool === "terrain.landscape.inspect") {
-    first.select = [
-      "version",
-      "totalZones",
-      "total",
-      "offset",
-      "returned",
-      "truncated",
-      "zones",
-      "routeSource",
-      "padSource",
-      "field",
-      "staged",
-    ];
-    return [first];
-  }
-  if (command.tool === "data.card.check") return [first];
-  if (["terrain.surface.sample", "text.inspect_styles", "text.context"].includes(command.tool))
-    return [first];
-  if (command.tool === "trigger.author") {
-    if (command.args.mode !== undefined && command.args.mode !== mode)
-      throw new Error("AUTHOR_TRIGGER_MODE_CONFLICT");
-    first.args = { ...first.args, mode };
-    return [first];
-  }
+  const direct = directCommandSteps(command, mode, first);
+  if (direct) return direct;
   if (mode === "plan") {
-    const inspectCurrentComponent =
-      [
-        "live.settings.options",
-        "live.settings.player",
-        "live.settings.variants",
-        "live.placement.region_rectangle",
-        "live.placement.region_circle",
-        "live.placement.region_diamond",
-        "live.placement.region_shapes",
-        "live.placement.regions",
-        "live.placement.cameras",
-        "live.placement.camera",
-        "live.lighting.ambient",
-        "live.lighting.presets",
-      ].includes(command.tool) && command.args.patch === undefined;
-    if (
-      command.tool.startsWith("live.") &&
-      !inspectCurrentComponent &&
-      ![
-        "live.windows",
-        "live.status",
-        "live.document.status",
-        "live.document.history_pending",
-        "live.history",
-        "live.refresh.pending",
-        "live.refresh.history",
-        "live.memory.capabilities",
-        "live.placement.inspect",
-        "live.placement.inspect_object",
-        "live.terrain.inspect",
-        "live.terrain.point",
-        "live.terrain.world_point",
-        "live.terrain.seed_plan",
-        "live.placement.job_status",
-        "live.trigger.inspect",
-        "live.trigger.tree",
-        "live.trigger.details",
-        "live.trigger.parameters",
-        "live.trigger.localized_text_key",
-        "live.ui.read",
-        "live.text.read",
-        "live.text.verify",
-        "live.import.verify",
-      ].includes(command.tool) &&
-      !(command.tool === "live.text.style" && command.args.change === undefined) &&
-      !(command.tool === "live.cutscene.preview" && command.args.action === "inspect") &&
-      !(command.tool === "live.cutscene.actor_flag" && command.args.value === undefined) &&
-      !(
-        (command.tool === "live.cutscene.node_rotate" ||
-          command.tool === "live.cutscene.node_height_offset") &&
-        command.args.direction === "inspect"
-      ) &&
-      !(command.tool === "live.text.locale" && command.args.select === undefined)
-    )
-      throw new Error(
-        "AUTHOR_LIVE_REQUIRES_STAGE: live session mutations require explicit stage/save mode",
-      );
-    if (command.tool === "project.test.run" || command.tool === "project.test.cancel")
-      throw new Error("AUTHOR_LIVE_REQUIRES_STAGE: test run/cancel is explicit; use stage mode");
-    if (command.tool === "project.undo" || command.tool === "project.redo")
-      throw new Error(
-        "AUTHOR_HISTORY_REQUIRES_STAGE: use stage or save mode for history mutations",
-      );
-    if (command.args.dryRun === false) throw new Error("AUTHOR_PLAN_REQUIRES_DRY_RUN");
+    checkPlanCommand(command);
     return [first];
   }
   if (command.tool.startsWith("live.")) return [first];
@@ -289,4 +187,117 @@ export function expandAuthoringCommand(
     first.args = { ...first.args, dryRun: false };
   } else throw new Error("AUTHOR_LIFECYCLE_UNSUPPORTED: " + command.tool);
   return [first, ...(apply ? [apply] : []), ...(save ? [save] : [])];
+}
+
+function checkPlanCommand(command: Parameters<typeof expandAuthoringCommand>[0]) {
+  const inspectCurrentComponent =
+    [
+      "live.settings.options",
+      "live.settings.player",
+      "live.settings.variants",
+      "live.placement.region_rectangle",
+      "live.placement.region_circle",
+      "live.placement.region_diamond",
+      "live.placement.region_shapes",
+      "live.placement.regions",
+      "live.placement.cameras",
+      "live.placement.camera",
+      "live.lighting.ambient",
+      "live.lighting.presets",
+    ].includes(command.tool) && command.args.patch === undefined;
+  if (
+    command.tool.startsWith("live.") &&
+    !inspectCurrentComponent &&
+    ![
+      "live.windows",
+      "live.status",
+      "live.document.status",
+      "live.document.history_pending",
+      "live.history",
+      "live.refresh.pending",
+      "live.refresh.history",
+      "live.memory.capabilities",
+      "live.placement.inspect",
+      "live.placement.inspect_object",
+      "live.terrain.inspect",
+      "live.terrain.point",
+      "live.terrain.world_point",
+      "live.terrain.seed_plan",
+      "live.placement.job_status",
+      "live.trigger.inspect",
+      "live.trigger.tree",
+      "live.trigger.details",
+      "live.trigger.parameters",
+      "live.trigger.localized_text_key",
+      "live.ui.read",
+      "live.text.read",
+      "live.text.verify",
+      "live.import.verify",
+    ].includes(command.tool) &&
+    !(command.tool === "live.text.style" && command.args.change === undefined) &&
+    !(command.tool === "live.cutscene.preview" && command.args.action === "inspect") &&
+    !(command.tool === "live.cutscene.actor_flag" && command.args.value === undefined) &&
+    !(
+      (command.tool === "live.cutscene.node_rotate" ||
+        command.tool === "live.cutscene.node_height_offset") &&
+      command.args.direction === "inspect"
+    ) &&
+    !(command.tool === "live.text.locale" && command.args.select === undefined)
+  )
+    throw new Error(
+      "AUTHOR_LIVE_REQUIRES_STAGE: live session mutations require explicit stage/save mode",
+    );
+  if (command.tool === "project.test.run" || command.tool === "project.test.cancel")
+    throw new Error("AUTHOR_LIVE_REQUIRES_STAGE: test run/cancel is explicit; use stage mode");
+  if (command.tool === "project.undo" || command.tool === "project.redo")
+    throw new Error("AUTHOR_HISTORY_REQUIRES_STAGE: use stage or save mode for history mutations");
+  if (command.args.dryRun === false) throw new Error("AUTHOR_PLAN_REQUIRES_DRY_RUN");
+}
+
+function directCommandSteps(
+  command: Parameters<typeof expandAuthoringCommand>[0],
+  mode: AuthorMode,
+  first: BatchStep,
+) {
+  if (command.tool === "project.quality.plan") {
+    first.select = [
+      "integrity",
+      "roadmapReady",
+      "index",
+      "bindingsFile",
+      "pendingDrafts",
+      "coverage",
+      "bindingsTotal",
+      "offset",
+      "nextOffset",
+      "bindings",
+      "scope",
+    ];
+    return [first];
+  }
+  if (command.tool === "terrain.landscape.inspect") {
+    first.select = [
+      "version",
+      "totalZones",
+      "total",
+      "offset",
+      "returned",
+      "truncated",
+      "zones",
+      "routeSource",
+      "padSource",
+      "field",
+      "staged",
+    ];
+    return [first];
+  }
+  if (command.tool === "data.card.check") return [first];
+  if (["terrain.surface.sample", "text.inspect_styles", "text.context"].includes(command.tool))
+    return [first];
+  if (command.tool === "trigger.author") {
+    if (command.args.mode !== undefined && command.args.mode !== mode)
+      throw new Error("AUTHOR_TRIGGER_MODE_CONFLICT");
+    first.args = { ...first.args, mode };
+    return [first];
+  }
 }

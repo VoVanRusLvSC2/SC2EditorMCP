@@ -1,5 +1,4 @@
 import type { Workspace } from "../../core/workspace.js";
-import { ModelMeasurements } from "../assets/measurement.js";
 import type { BrowseWorkspace } from "../browse/workspace.js";
 import type { CascWorkspace } from "../casc/workspace.js";
 import { measuredMemberGeometry } from "../../core/compositionGeometry.js";
@@ -66,7 +65,7 @@ export async function decorateCampaignRiver(
 ) {
   if (!layout.river) throw Error("CAMPAIGN_DECOR_REQUIRES_RIVER");
   const river = layout.river;
-  const palette = new DecorPalette(browse, new ModelMeasurements(copy, casc));
+  const palette = DecorPalette.forWorkspace(browse, copy, casc);
   const surface = await terrain.surface();
   const routes = layout.routes.map((r) => ({ ...r, width: r.width + 0.8 }));
   const terrainExclusions: ExclusionZone[] = (layout.landform?.ramps ?? []).map((r) => r.clearance);
@@ -98,38 +97,7 @@ export async function decorateCampaignRiver(
     return keys;
   }
 
-  function inlandPositions(role: "bank" | "canopy"): Point2[] {
-    const area = layout.playable;
-    const groups = Math.max(8, Math.ceil((area.maxY - area.minY) / 6));
-    const neighborhoods: { x: number; y: number; jitter: number }[] = [];
-    for (let group = 0; group < groups; group++) {
-      const y =
-        area.minY +
-        ((group + 0.5) * (area.maxY - area.minY)) / groups +
-        valueNoise(group * 1.9, 71, spec.seed) * 2.5;
-      const riverX = riverSection(river, y).x;
-      for (const [side, boundary] of [
-        [-1, area.minX],
-        [1, area.maxX],
-      ] as const) {
-        for (const fraction of [0.33, 0.58, 0.82]) {
-          const jitter = group * 83 + side * 13 + Math.round(fraction * 100);
-          const x =
-            riverX + (boundary - riverX) * fraction + valueNoise(jitter * 0.14, 21, spec.seed) * 4;
-          neighborhoods.push({ x, y, jitter });
-        }
-      }
-    }
-    const spread = role === "canopy" ? 6 : 4;
-    // Give each neighborhood a candidate before returning to fill a cluster.
-    return Array.from({ length: role === "canopy" ? 12 : 24 }, (_, i) =>
-      neighborhoods.map(({ x, y, jitter }) => ({
-        x: x + valueNoise(i * 1.7, jitter + 19, spec.seed) * spread,
-        y: y + valueNoise(i * 1.4, jitter + 41, spec.seed) * spread,
-      })),
-    ).flat();
-  }
-
+  const {inlandPositions,positions} = riverCandidates(spec,layout,river,base);
   async function models(role: Role) {
     const rule = preferences[role];
     const rows: CatalogRow[] =
@@ -176,59 +144,6 @@ export async function decorateCampaignRiver(
         "MISSION_CAMPAIGN_DECOR_NO_MEASURED_ASSET: " + role + " " + ids.slice(0, 8).join(","),
       );
     return selected;
-  }
-
-  function positions(role: Role): Point2[] {
-    const height = river.carrier.maxY;
-    if (role === "outpost" && base) {
-      const xs = [0.15, 0.86, 0.26, 0.7, 0.4],
-        ys = [0.18, 0.8, 0.5, 0.7, 0.3];
-      return ys.flatMap((v) =>
-        xs.map((u) => ({
-          x: base.minX + (base.maxX - base.minX) * u,
-          y: base.minY + (base.maxY - base.minY) * v,
-        })),
-      );
-    }
-    if (role === "talus" && layout.landform?.cliffs.length) {
-      return layout.landform.cliffs.flatMap(({ area, strokes }, j) =>
-        Array.from({ length: 44 }, (_, i) => {
-          const t = ((i % 22) + 0.5) / 22;
-          const along = area.minY + (area.maxY - area.minY) * t;
-          const distance = 1.9 + (i % 4) * 0.8 + valueNoise(i, j, spec.seed);
-          const edge = strokes.find((s) => s.minY <= along && s.maxY >= along) ?? area;
-          return { x: i < 22 ? edge.maxX + distance : edge.minX - distance, y: along };
-        }),
-      );
-    }
-    if (role === "canopy") {
-      const groves = [0.13, 0.39, 0.66, 0.86, 0.23, 0.52, 0.77, 0.91];
-      return groves.flatMap((fraction, group) => {
-        const side = group % 3 === 1 ? 1 : -1;
-        return Array.from({ length: 12 }, (_, i) => {
-          const y = height * fraction + valueNoise(i * 0.92, group * 11, spec.seed) * 9;
-          const center = riverSection(river, y);
-          const distance = 5.8 + (i % 4) * 2.25 + valueNoise(i, group + 2, spec.seed) * 3;
-          return { x: center.x + side * (center.halfWidth + distance), y };
-        });
-      });
-    }
-    const yPositions = Array.from(
-      { length: 24 },
-      (_, i) => 8 + ((height - 16) * ((i * 7) % 24)) / 23,
-    );
-    return yPositions.flatMap((y, i) =>
-      [-1, 1].flatMap((side) => {
-        const center = riverSection(river, y);
-        const distance = 0.3;
-        return [0, 1.45, 3.1].map((offset) => ({
-          x:
-            center.x +
-            side * (center.halfWidth + distance + offset + valueNoise(i, side, spec.seed)),
-          y: y + offset * 1.15 + side * valueNoise(i, offset, spec.seed) * 1.2,
-        }));
-      }),
-    );
   }
 
   for (const role of ["outpost", "talus", "canopy", "bank"] as const) {
@@ -361,4 +276,94 @@ export async function decorateCampaignRiver(
   if (!(await placement.apply(plan.id, { dryRun: false, stage: false, backup: false })).accepted)
     throw Error("MISSION_CAMPAIGN_DECOR_APPLY_REFUSED");
   return placed.map(({ role, id, position, bounds }) => ({ role, id, position, bounds }));
+}
+
+function riverCandidates(spec:MissionBuildSpec,layout:MissionLayout,river:NonNullable<MissionLayout["river"]>,
+ base:ReturnType<typeof pavedBaseGeometry>["inner"]|undefined){
+  function inlandPositions(role: "bank" | "canopy"): Point2[] {
+    const area = layout.playable;
+    const groups = Math.max(8, Math.ceil((area.maxY - area.minY) / 6));
+    const neighborhoods: { x: number; y: number; jitter: number }[] = [];
+    for (let group = 0; group < groups; group++) {
+      const y =
+        area.minY +
+        ((group + 0.5) * (area.maxY - area.minY)) / groups +
+        valueNoise(group * 1.9, 71, spec.seed) * 2.5;
+      const riverX = riverSection(river, y).x;
+      for (const [side, boundary] of [
+        [-1, area.minX],
+        [1, area.maxX],
+      ] as const) {
+        for (const fraction of [0.33, 0.58, 0.82]) {
+          const jitter = group * 83 + side * 13 + Math.round(fraction * 100);
+          const x =
+            riverX + (boundary - riverX) * fraction + valueNoise(jitter * 0.14, 21, spec.seed) * 4;
+          neighborhoods.push({ x, y, jitter });
+        }
+      }
+    }
+    const spread = role === "canopy" ? 6 : 4;
+    // Give each neighborhood a candidate before returning to fill a cluster.
+    return Array.from({ length: role === "canopy" ? 12 : 24 }, (_, i) =>
+      neighborhoods.map(({ x, y, jitter }) => ({
+        x: x + valueNoise(i * 1.7, jitter + 19, spec.seed) * spread,
+        y: y + valueNoise(i * 1.4, jitter + 41, spec.seed) * spread,
+      })),
+    ).flat();
+  }
+
+  function positions(role: Role): Point2[] {
+    const height = river.carrier.maxY;
+    if (role === "outpost" && base) {
+      const xs = [0.15, 0.86, 0.26, 0.7, 0.4],
+        ys = [0.18, 0.8, 0.5, 0.7, 0.3];
+      return ys.flatMap((v) =>
+        xs.map((u) => ({
+          x: base.minX + (base.maxX - base.minX) * u,
+          y: base.minY + (base.maxY - base.minY) * v,
+        })),
+      );
+    }
+    if (role === "talus" && layout.landform?.cliffs.length) {
+      return layout.landform.cliffs.flatMap(({ area, strokes }, j) =>
+        Array.from({ length: 44 }, (_, i) => {
+          const t = ((i % 22) + 0.5) / 22;
+          const along = area.minY + (area.maxY - area.minY) * t;
+          const distance = 1.9 + (i % 4) * 0.8 + valueNoise(i, j, spec.seed);
+          const edge = strokes.find((s) => s.minY <= along && s.maxY >= along) ?? area;
+          return { x: i < 22 ? edge.maxX + distance : edge.minX - distance, y: along };
+        }),
+      );
+    }
+    if (role === "canopy") {
+      const groves = [0.13, 0.39, 0.66, 0.86, 0.23, 0.52, 0.77, 0.91];
+      return groves.flatMap((fraction, group) => {
+        const side = group % 3 === 1 ? 1 : -1;
+        return Array.from({ length: 12 }, (_, i) => {
+          const y = height * fraction + valueNoise(i * 0.92, group * 11, spec.seed) * 9;
+          const center = riverSection(river, y);
+          const distance = 5.8 + (i % 4) * 2.25 + valueNoise(i, group + 2, spec.seed) * 3;
+          return { x: center.x + side * (center.halfWidth + distance), y };
+        });
+      });
+    }
+    const yPositions = Array.from(
+      { length: 24 },
+      (_, i) => 8 + ((height - 16) * ((i * 7) % 24)) / 23,
+    );
+    return yPositions.flatMap((y, i) =>
+      [-1, 1].flatMap((side) => {
+        const center = riverSection(river, y);
+        const distance = 0.3;
+        return [0, 1.45, 3.1].map((offset) => ({
+          x:
+            center.x +
+            side * (center.halfWidth + distance + offset + valueNoise(i, side, spec.seed)),
+          y: y + offset * 1.15 + side * valueNoise(i, offset, spec.seed) * 1.2,
+        }));
+      }),
+    );
+  }
+
+  return {inlandPositions,positions};
 }

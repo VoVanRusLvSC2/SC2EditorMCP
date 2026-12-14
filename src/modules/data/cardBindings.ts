@@ -1,4 +1,4 @@
-import type {DataField,DataObject} from './types.js';
+import type {DataField,DataObject} from './fieldContracts.js';
 export interface CardBinding {page:number;slot:number;attrs:Record<string,string>;declaredBy:string}
 export interface CardIssue {code:string;message:string;page?:number;slots?:number[]}
 export interface CardState {unit:string;lineage:string[];bindings:CardBinding[];issues:CardIssue[];layoutResolved:boolean;declaredSpeed?:{value:number;declaredBy:string}}

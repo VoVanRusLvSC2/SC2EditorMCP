@@ -2,9 +2,8 @@ import { registerComponent } from "../../core/registerComponent.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import { readVersion, versionMarker } from "../../core/documentMetadata.js";
 
-const runtimePath = "UI/FontStyles.SC2Style";
-export const fontStyleFile = "Base.SC2Data/" + runtimePath;
-export const fontVersionFile = "Base.SC2Data/UI/FontStyles.version";
+import { runtimePath, fontStyleFile, fontVersionFile } from "../../core/formats/fontStylePaths.js";
+export { fontStyleFile, fontVersionFile } from "../../core/formats/fontStylePaths.js";
 
 export function prepareFontStyleLoad(files: Map<string, Buffer>): string[] {
   const styles = files.get(fontStyleFile);

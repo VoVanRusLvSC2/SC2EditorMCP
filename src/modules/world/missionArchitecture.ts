@@ -211,59 +211,8 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
   const stations = courts.flatMap(court => court.stations.map(station => ({ ...station, site: court.site })));
   if (!unique(courts.map(court => court.id)) || !unique(stations.map(station => station.id)))
     throw Error("WORLD_ARCHITECTURE_DUPLICATE_COURT_OR_STATION");
-  for (const court of courts) {
-    known(court.site);
-    if (!spec.siteContours?.some(contour => contour.id === court.footprint && contour.zone === court.site))
-      throw Error("WORLD_ARCHITECTURE_UNKNOWN_COURT_FOOTPRINT: " + court.id + "/" + court.footprint);
-    if(court.workplaces){
-      if(!unique(court.workplaces.map(w=>w.id))||!unique(court.workplaces.map(w=>w.group)))throw Error("WORLD_COURT_DUPLICATE_WORKPLACE: "+court.id);
-      for(const work of court.workplaces){
-        const group=spec.zones.find(z=>z.id===court.site)?.decorGroups?.find(g=>g.id===work.group);
-        if(!group||group.members.length!==1||group.members[0].count!==1||!court.approaches.some(a=>a.id===work.approach))
-          throw Error("WORLD_COURT_WORKPLACE_REFERENCE: "+court.id+"/"+work.id);
-      }
-    }
-    if (!unique(court.approaches.map(approach => approach.id)))
-      throw Error("WORLD_ARCHITECTURE_DUPLICATE_COURT_APPROACH: " + court.id);
-    if (court.finishes && (!unique(court.finishes.map(finish => finish.material)) ||
-        court.finishes.reduce((sum, finish) => sum + finish.minimumShare, 0) > 1 + 1e-9))
-      throw Error("WORLD_ARCHITECTURE_INVALID_COURT_FINISHES: " + court.id);
-    for (const approach of court.approaches) {
-      approach.points.forEach(at => playable(at));
-      if (!unique(approach.profiles) || approach.points.slice(1).some((p, i) =>
-        p.x === approach.points[i].x && p.y === approach.points[i].y))
-        throw Error("WORLD_ARCHITECTURE_INVALID_COURT_APPROACH: " + court.id + "/" + approach.id);
-    }
-    for (const station of court.stations) {
-      playable(station.area);
-      if (!unique(station.catalogIds)) throw Error("WORLD_ARCHITECTURE_DUPLICATE_STATION_UNIT: " + station.id);
-    }
-  }
-  if (brief.forceGroups) {
-    if (!unique(brief.forceGroups.map(group => group.id)))
-      throw Error("WORLD_ARCHITECTURE_DUPLICATE_FORCE_GROUP");
-    const count = brief.forceGroups.reduce((total, group) =>
-      total + group.members.reduce((size, member) => size + member.count, 0), brief.forces?.length ?? 0);
-    if (count > 600) throw Error("WORLD_ARCHITECTURE_FORCE_LIMIT");
-    const spacesBySite = new Map(spec.zones.map(zone => [zone.id, zone.facility?.spaces]));
-    for (const group of brief.forceGroups) {
-      known(group.site);
-      playable(group.position);
-      if (group.space && !spacesBySite.get(group.site)?.some(space => space.id === group.space))
-        throw Error(`WORLD_ARCHITECTURE_UNKNOWN_FORCE_SPACE: ${group.site}/${group.space}`);
-      if (group.station) {
-        const station = stations.find(item => item.id === group.station);
-        if (!station || station.site !== group.site || station.owner !== group.owner ||
-            group.members.some(member => !station.catalogIds.includes(member.catalogId)))
-          throw Error("WORLD_ARCHITECTURE_INVALID_FORCE_STATION: " + group.id + "/" + group.station);
-      }
-      for (const { plots, radius } of group.members) for (const plot of plots ?? []) {
-        playable(plot, radius);
-        if (Math.hypot(plot.x - group.position.x, plot.y - group.position.y) > group.position.radius)
-          throw Error(`WORLD_ARCHITECTURE_PLOT_OUTSIDE_GROUP: ${group.id} at ${plot.x},${plot.y}`);
-      }
-    }
-  }
+  validateCourts(spec,brief,courts,known,playable);
+  validateForceGroups(spec, brief, stations, known, playable);
   if (brief.forces) {
     for (const force of brief.forces) {
       known(force.site);
@@ -375,3 +324,67 @@ export function resolveArchitecture(spec: WorldSpec, layout: {
 }
 
 export type ResolvedArchitecture = NonNullable<ReturnType<typeof resolveArchitecture>>;
+
+function validateCourts(spec:WorldSpec,brief:NonNullable<WorldSpec["architecture"]>,
+ courts:NonNullable<typeof brief.courts>, known:(site:string)=>void, playable:(point:Point2,radius?:number)=>void){
+  for (const court of courts) {
+    known(court.site);
+    if (!spec.siteContours?.some(contour => contour.id === court.footprint && contour.zone === court.site))
+      throw Error("WORLD_ARCHITECTURE_UNKNOWN_COURT_FOOTPRINT: " + court.id + "/" + court.footprint);
+    if(court.workplaces){
+      if(!unique(court.workplaces.map(w=>w.id))||!unique(court.workplaces.map(w=>w.group)))throw Error("WORLD_COURT_DUPLICATE_WORKPLACE: "+court.id);
+      for(const work of court.workplaces){
+        const group=spec.zones.find(z=>z.id===court.site)?.decorGroups?.find(g=>g.id===work.group);
+        if(!group||group.members.length!==1||group.members[0].count!==1||!court.approaches.some(a=>a.id===work.approach))
+          throw Error("WORLD_COURT_WORKPLACE_REFERENCE: "+court.id+"/"+work.id);
+      }
+    }
+    if (!unique(court.approaches.map(approach => approach.id)))
+      throw Error("WORLD_ARCHITECTURE_DUPLICATE_COURT_APPROACH: " + court.id);
+    if (court.finishes && (!unique(court.finishes.map(finish => finish.material)) ||
+        court.finishes.reduce((sum, finish) => sum + finish.minimumShare, 0) > 1 + 1e-9))
+      throw Error("WORLD_ARCHITECTURE_INVALID_COURT_FINISHES: " + court.id);
+    for (const approach of court.approaches) {
+      approach.points.forEach(at => playable(at));
+      if (!unique(approach.profiles) || approach.points.slice(1).some((p, i) =>
+        p.x === approach.points[i].x && p.y === approach.points[i].y))
+        throw Error("WORLD_ARCHITECTURE_INVALID_COURT_APPROACH: " + court.id + "/" + approach.id);
+    }
+    for (const station of court.stations) {
+      playable(station.area);
+      if (!unique(station.catalogIds)) throw Error("WORLD_ARCHITECTURE_DUPLICATE_STATION_UNIT: " + station.id);
+    }
+  }
+}
+
+function validateForceGroups(
+  spec: WorldSpec, brief: NonNullable<WorldSpec["architecture"]>,
+  stations: Array<NonNullable<typeof brief.courts>[number]["stations"][number] & {site:string}>,
+  known: (site:string)=>void, playable: (point:Point2,radius?:number)=>void,
+) {
+  if (brief.forceGroups) {
+    if (!unique(brief.forceGroups.map(group => group.id)))
+      throw Error("WORLD_ARCHITECTURE_DUPLICATE_FORCE_GROUP");
+    const count = brief.forceGroups.reduce((total, group) =>
+      total + group.members.reduce((size, member) => size + member.count, 0), brief.forces?.length ?? 0);
+    if (count > 600) throw Error("WORLD_ARCHITECTURE_FORCE_LIMIT");
+    const spacesBySite = new Map(spec.zones.map(zone => [zone.id, zone.facility?.spaces]));
+    for (const group of brief.forceGroups) {
+      known(group.site);
+      playable(group.position);
+      if (group.space && !spacesBySite.get(group.site)?.some(space => space.id === group.space))
+        throw Error(`WORLD_ARCHITECTURE_UNKNOWN_FORCE_SPACE: ${group.site}/${group.space}`);
+      if (group.station) {
+        const station = stations.find(item => item.id === group.station);
+        if (!station || station.site !== group.site || station.owner !== group.owner ||
+            group.members.some(member => !station.catalogIds.includes(member.catalogId)))
+          throw Error("WORLD_ARCHITECTURE_INVALID_FORCE_STATION: " + group.id + "/" + group.station);
+      }
+      for (const { plots, radius } of group.members) for (const plot of plots ?? []) {
+        playable(plot, radius);
+        if (Math.hypot(plot.x - group.position.x, plot.y - group.position.y) > group.position.radius)
+          throw Error(`WORLD_ARCHITECTURE_PLOT_OUTSIDE_GROUP: ${group.id} at ${plot.x},${plot.y}`);
+      }
+    }
+  }
+}

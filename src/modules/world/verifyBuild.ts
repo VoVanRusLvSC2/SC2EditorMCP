@@ -10,7 +10,7 @@ import { auditBaseScale } from "./baseScale.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { PlacementDocument } from "../../core/formats/placementDocument.js";
-import { parseState } from "../terrain/operations.js";
+import { parseState } from "./terrainAccess.js";
 import { verifyRailDistrict } from "./railDistrictVerification.js";
 import { verifyWorkYardArchive } from "./workYardVerification.js";
 import { tarsonisRailTerminals } from "./tarsonisDressing.js";

@@ -13,7 +13,7 @@ import { placePortGarrisons } from "./portGarrisons.js";
 import { workYardPaint } from "./workYards.js";
 import { holdPaint } from "./holdBoundary.js";
 import { redstoneCausewayPaint } from "./redstoneCauseway.js";
-import { applyOperations } from "../terrain/operations.js";
+import { applyOperations } from "./terrainAccess.js";
 import { poolMaterial, poolShorePaint } from "./campaignPools.js";
 import { redstoneWaysidePaint } from "./redstoneWaysides.js";
 import { redstoneTalusPaint } from "./redstoneDressing.js";

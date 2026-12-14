@@ -3,7 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
-import type { ComponentTransfer } from "./componentTransfer.js";
+import type { TransferCommands, settingsDialog } from "./settingsTransfer.js";
 import type { EditorWindow } from "./desktop.js";
 import {
   CircleGeometry,
@@ -22,17 +22,42 @@ import {
   regionShapeFromFields,
   RegionShapePatch,
 } from "./transferContracts.js";
-export type RegionTransferContext = {
-  readonly command: ComponentTransfer["command"];
-  readonly listRegions: ComponentTransfer["listRegions"];
-  readonly pause: ComponentTransfer["pause"];
-  readonly regionCircle: ComponentTransfer["regionCircle"];
-  readonly regionDiamond: ComponentTransfer["regionDiamond"];
-  readonly regionList: ComponentTransfer["regionList"];
-  readonly regionProperties: ComponentTransfer["regionProperties"];
-  readonly regionRectangle: ComponentTransfer["regionRectangle"];
-  readonly settingsDialog: ComponentTransfer["settingsDialog"];
+type BoundRegion<F> = F extends (ctx: RegionTransferContext, ...args: infer A) => infer R
+  ? (...args: A) => R
+  : never;
+type RegionPlan<T> = (before: T) => {
+  after: T;
+  configuration?: string;
+  matches?: (observed: T) => boolean;
 };
+export interface RegionTransferContext extends TransferCommands {
+  listRegions(w: EditorWindow): Promise<z.infer<typeof regionList>>;
+  regionList(w: EditorWindow): Promise<z.infer<typeof regionList>>;
+  readonly regionCircle: BoundRegion<typeof regionCircle>;
+  readonly regionDiamond: BoundRegion<typeof regionDiamond>;
+  readonly regionRectangle: BoundRegion<typeof regionRectangle>;
+  regionProperties<T>(
+    w: EditorWindow,
+    name: string,
+    guardArchive: () => Promise<void>,
+    patch: boolean,
+    snapshot: (state: RegionDialog) => T,
+    plan: RegionPlan<T>,
+    mode?: RegionSettingsMode,
+    dialogValue?: string,
+  ): ReturnType<typeof settingsDialog<T, RegionDialog>>;
+  settingsDialog<T>(
+    w: EditorWindow,
+    mode: RegionSettingsMode,
+    patch: boolean,
+    schema: typeof regionDialog,
+    snapshot: (state: RegionDialog) => T,
+    guardArchive: () => Promise<void>,
+    plan: RegionPlan<T>,
+    unit?: string,
+    value?: string,
+  ): ReturnType<typeof settingsDialog<T, RegionDialog>>;
+}
 
 export async function regionRectangle(
   ctx: RegionTransferContext,

@@ -179,6 +179,10 @@ export function registerTriggerAuthoringTools(server: McpServer, live: EditorLiv
     },
     async (a) => result(await live.triggers.customScriptSet(a)),
   );
+  registerTriggerAppendAndPatch(server,live);
+}
+
+function registerTriggerAppendAndPatch(server: McpServer, live: EditorLiveWorkspace) {
   server.registerTool(
     "live.trigger.append_action",
     {

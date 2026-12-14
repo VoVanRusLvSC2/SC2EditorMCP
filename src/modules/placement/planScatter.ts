@@ -4,14 +4,13 @@ import { planPositions, seededRandom, placementAreaBounds, scatterClusters } fro
 import { scatterDoodadsSchema, type ScatterDoodadsArgs } from "./decorationSchemas.js";
 import type { PlacementMutation } from "./types.js";
 import { textHash } from "./placementSupport.js";
-import type { PlacementWorkspace } from "./workspace.js";
+import type { PlacementPlanningServices } from "./planningContracts.js";
+import type { Workspace } from "../../core/workspace.js";
+import type { terrainSurface } from "../terrain/terrainState.js";
 
-interface PlanScatterServices {
-  terrain: PlacementWorkspace["terrain"];
-  resolvePlaceable: PlacementWorkspace["resolvePlaceable"];
-  browse: PlacementWorkspace["browse"];
-  workspace: PlacementWorkspace["workspace"];
-  remember: PlacementWorkspace["remember"];
+interface PlanScatterServices extends PlacementPlanningServices {
+  terrain?: { surface(directory?: string): Promise<ReturnType<typeof terrainSurface>> };
+  workspace: Workspace;
 }
 export async function planScatter(services: PlanScatterServices, input: ScatterDoodadsArgs) {
   const args = scatterDoodadsSchema.parse(input);
@@ -30,7 +29,7 @@ export async function planScatter(services: PlanScatterServices, input: ScatterD
   )
     throw new Error("DECORATION_AREA_OUT_OF_TERRAIN_BOUNDS");
   const choices: Array<{
-    resolved: Awaited<ReturnType<PlacementWorkspace["resolvePlaceable"]>>;
+    resolved: Awaited<ReturnType<PlacementPlanningServices["resolvePlaceable"]>>;
     weight: number;
   }> = [];
   const candidates: BrowseSearchResult[] = [];

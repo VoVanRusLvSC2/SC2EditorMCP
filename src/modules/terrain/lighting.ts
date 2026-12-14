@@ -1,6 +1,6 @@
 import { scanXml } from "../../core/xmlScanner.js";
 import type { XmlNode } from "../../core/types.js";
-import type { LightingRegionIndex } from "./lightingMap.js";
+export type LightingRegionIndex = 0 | 1 | 2 | 3;
 const esc = (s: string) => s.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll("'", "&apos;");
 type LightColor = [number, number, number];
 export interface TerrainDepthFog {

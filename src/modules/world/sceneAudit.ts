@@ -50,25 +50,7 @@ export function sceneAudit(
   const primary = new Uint8Array(w * h),
     depth = new Uint16Array(w * h);
   const owners: { role: string; id: string; cells: number }[] = [];
-  const roles = [
-    "unresolved",
-    "dressing",
-    "woodland",
-    "buffer",
-    "service",
-    "settlement",
-    "pasture",
-    "background",
-    "landform",
-    "water",
-    "cliff",
-    "approach",
-    "station",
-    "court",
-    "route",
-    "action",
-    "ramp",
-  ];
+  const roles=sceneRoles;
   // Every membership is a horizontal run. The primary byte remains useful
   // for quick previews but cannot represent coincident obligations.
   const runs: number[] = [];
@@ -247,18 +229,7 @@ export function sceneAudit(
       (x, y) => polylineDistance({ x, y }, points) <= 2,
     );
   }
-  const bytes = Buffer.alloc((runs.length / 3) * 8);
-  for (let i = 0, offset = 0; i < runs.length; i += 3, offset += 8) {
-    bytes.writeUInt32LE(runs[i], offset);
-    bytes.writeUInt16LE(runs[i + 1], offset + 4);
-    bytes.writeUInt16LE(runs[i + 2], offset + 6);
-  }
-  let overlaps = 0;
-  for (let i = 0; i < primary.length; i++) {
-    const role = roles[primary[i]];
-    counts[role] = (counts[role] ?? 0) + 1;
-    if (depth[i] > 1) overlaps++;
-  }
+  const {bytes,overlaps}=packOwnership(runs,primary,counts,depth);
   const scenes = plan.sites
     .filter((s) => s.composition)
     .map((s) => {
@@ -301,4 +272,39 @@ export function sceneAudit(
       mask: Buffer.from(primary).toString("base64"),
     },
   };
+}
+
+  const sceneRoles = [
+    "unresolved",
+    "dressing",
+    "woodland",
+    "buffer",
+    "service",
+    "settlement",
+    "pasture",
+    "background",
+    "landform",
+    "water",
+    "cliff",
+    "approach",
+    "station",
+    "court",
+    "route",
+    "action",
+    "ramp",
+  ];
+function packOwnership(runs:number[],primary:Uint8Array,counts:Record<string,number>,depth:Uint16Array){
+  const bytes = Buffer.alloc((runs.length / 3) * 8);
+  for (let i = 0, offset = 0; i < runs.length; i += 3, offset += 8) {
+    bytes.writeUInt32LE(runs[i], offset);
+    bytes.writeUInt16LE(runs[i + 1], offset + 4);
+    bytes.writeUInt16LE(runs[i + 2], offset + 6);
+  }
+  let overlaps = 0;
+  for (let i = 0; i < primary.length; i++) {
+    const role = sceneRoles[primary[i]];
+    counts[role] = (counts[role] ?? 0) + 1;
+    if (depth[i] > 1) overlaps++;
+  }
+  return {bytes,overlaps};
 }

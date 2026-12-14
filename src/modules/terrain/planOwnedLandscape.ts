@@ -3,7 +3,10 @@ import type { PlacementPlan, PlacementMutation, ExclusionZone } from "../placeme
 import { measuredObjects } from "../placement/measuredGroups.js";
 import { checkGroupClearance } from "../../core/groupClearance.js";
 import { verifyLandscapeUnit } from "./landscapeUnits.js";
-import { PlacementDocument, componentListWithObjects } from "../../core/formats/placementDocument.js";
+import {
+  PlacementDocument,
+  componentListWithObjects,
+} from "../../core/formats/placementDocument.js";
 import type { TerrainArea, TerrainIssue, TerrainPlanRequest } from "./types.js";
 import { parseState, TERRAIN_COMPONENTS } from "./operations.js";
 import { featureRecipe, TERRAIN_STYLES } from "./recipes.js";
@@ -36,19 +39,57 @@ import {
   addedPadReservations,
 } from "./landscapePadSource.js";
 import type * as z from "zod/v4";
-import type { TerrainWorkspace } from "./workspace.js";
+import type { PlanStore } from "../../core/planStore.js";
+import type { Workspace } from "../../core/workspace.js";
+import type { BrowseWorkspace } from "../browse/workspace.js";
+import type { LocationPlacementPort } from "./locationPlanner.js";
+import type { TerrainPlanSummary, HeightSetResult } from "./types.js";
+import type { terrainSurface, TerrainTouches } from "./terrainState.js";
 
+export interface StoredPlan {
+  summary: TerrainPlanSummary;
+  before: Map<string, Buffer>;
+  next: Map<string, Buffer>;
+  dependencyHashes: Record<string, string>;
+  browseFingerprint?: string;
+  waterDependencySnapshot?: string;
+  routeSourceSnapshot?: { file: string; sha256: string };
+  padSourceSnapshot?: { file: string; sha256: string };
+  applied?: boolean;
+  transactionId?: string;
+}
 interface PlanOwnedLandscapeServices {
-  placement: TerrainWorkspace["placement"];
-  browse: TerrainWorkspace["browse"];
-  workspace: TerrainWorkspace["workspace"];
-  load: TerrainWorkspace["load"];
+  placement?: LocationPlacementPort;
+  browse?: BrowseWorkspace;
+  workspace: Workspace;
+  load(): Promise<{
+    sources: Map<string, Buffer>;
+    sourceSha256: Record<string, string>;
+    diskSha256: Record<string, string>;
+  }>;
   generateOperations: typeof import("./recipes.js").generateOperations;
-  plan: TerrainWorkspace["plan"];
-  checked: TerrainWorkspace["checked"];
-  surface: TerrainWorkspace["surface"];
-  remember: TerrainWorkspace["remember"];
-  plans: TerrainWorkspace["plans"];
+  plan(
+    request: TerrainPlanRequest,
+    foundation?: Map<string, Buffer>,
+    touches?: TerrainTouches,
+  ): Promise<TerrainPlanSummary>;
+  checked(id: string): Promise<StoredPlan>;
+  surface(directory?: string, planId?: string): Promise<ReturnType<typeof terrainSurface>>;
+  remember(
+    directory: string,
+    operations: TerrainPlanSummary["operations"],
+    before: Map<string, Buffer>,
+    next: Map<string, Buffer>,
+    sourceSha256: Record<string, string>,
+    diskSha256: Record<string, string>,
+    dependencyHashes: Record<string, string>,
+    issues: TerrainIssue[],
+    changedVertices: number,
+    changedTexturePixels: number,
+    heightResults?: HeightSetResult[],
+    objectAnchors?: TerrainPlanSummary["objectAnchors"],
+  ): TerrainPlanSummary;
+  plans: Pick<PlanStore<StoredPlan>, "get">;
 }
 export async function planOwnedLandscape(
   services: PlanOwnedLandscapeServices,

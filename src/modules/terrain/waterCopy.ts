@@ -1,5 +1,5 @@
 import {WaterEntries, WATER_CELL_SIZE} from "./document.js";
-import type {TerrainState} from "./operations.js";
+import type {TerrainState} from "./terrainState.js";
 import type {Point2, TerrainArea, TerrainOperation} from "./types.js";
 
 type WaterRectangle = Extract<TerrainArea, {type: "rectangle"}>;

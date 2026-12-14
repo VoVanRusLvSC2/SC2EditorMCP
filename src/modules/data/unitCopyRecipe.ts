@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import { DataDocument } from "./document.js";
 import { unitActorRecipe } from "./actorRecipes.js";
-import type { DataField, DataObject } from "./types.js";
+import type { DataField, DataObject } from "./fieldContracts.js";
 import type { CatalogPreload } from "./projectileRecipe.js";
 
 const id = z

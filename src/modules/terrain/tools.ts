@@ -32,6 +32,7 @@ const textResult = (value: unknown) => ({
 export interface TerrainToolContext {
   workspace: TerrainWorkspace;
 }
+const directorySchema=()=>z.object({ directory: z.string().default("") }).strict();
 export function registerTerrainTools(
   server: McpServer,
   context: TerrainToolContext,
@@ -58,7 +59,7 @@ export function registerTerrainTools(
   server.registerTool(nativeTerrainTools.rampRemove,{description:'Plan removal of one supported native cardinal ramp, rebuilding its step and companion grids. Unknown hard-tile handles are rejected.',inputSchema:z.object({...nativeDirectory,index:z.number().int().min(0)}).strict()},async a=>textResult(await terrain.plan({directory:a.directory,operations:[{op:'ramp.remove',parameters:{index:a.index}}]})));
   server.registerTool('terrain.ramp.repair',{description:'Plan repair of the diagnosed legacy generator direction enum. Requires matching measured width-4 frames and all HMAP/CLIF/SMAP/LFCT channels. Changes only the ramp dir attribute; rejects other or edited profiles. Apply the returned guarded plan. Native render/navigation validation remains separate.',inputSchema:z.object({...nativeDirectory,index:z.number().int().min(0)}).strict()},async a=>textResult(await terrain.plan({directory:a.directory,operations:[{op:'ramp.repair',parameters:{index:a.index}}]})));
 
-  const directory = z.object({ directory: z.string().default("") }).strict();
+  const directory = directorySchema();
   for (const blend of [false, true]) server.registerTool(blend ? "terrain.blend" : "terrain.paint", {
     description: `Plan ${blend ? "mixing an active terrain texture into existing weights (default strength 0.5)" : "terrain texture painting (default strength 1)"} in a world-space brush area. Optional pattern adds a seeded coherent material mask with world-unit wavelength, signed threshold and soft transition; threshold is not an area quota. Returns planId; persist through terrain.apply/save.`,
     inputSchema: terrainTextureBrushSchema,
@@ -201,6 +202,10 @@ export function registerTerrainTools(
     description:"Plan flat v110 water create/update/remove and CWater material/state settings together. Create takes a grid-aligned rectangle or rasterizes a circle, polygon or corridor by four-cell tile centers. Update takes a grid-aligned rectangle. Use terrain.apply/save for committing.",
     inputSchema:z.object({directory:z.string().default(""),operations:z.array(terrainOperationSchema).min(1).max(100).refine(ops => ops.every(op => op.op.startsWith("water.")),"Water operations only")}).strict(),
   },async a => textResult(await terrain.plan(a as import("./types.js").TerrainPlanRequest)));
+  registerTerrainPlanning(server,terrain,directory);
+}
+
+function registerTerrainPlanning(server:McpServer, terrain:TerrainWorkspace, directory:ReturnType<typeof directorySchema>) {
   server.registerTool(
     "terrain.sample",
     {

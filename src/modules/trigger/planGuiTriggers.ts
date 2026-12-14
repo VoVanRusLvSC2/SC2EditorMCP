@@ -21,18 +21,37 @@ import { randomBytes } from "node:crypto";
 import type { XmlNode } from "../../core/types.js";
 import { key, graph, trigger } from "./guiGraph.js";
 export type { TriggerGraph } from "./guiGraph.js";
-import type { TriggerWorkspace } from "./workspace.js";
+import type { TriggerLibraries } from "./libraries.js";
+import type { GuiCatalogContext } from "./catalogContext.js";
+import type { Workspace } from "../../core/workspace.js";
+import type { PlanStore } from "../../core/planStore.js";
+import type { localizedNames } from "./labelTables.js";
+
+export interface GuiTriggerPlan {
+  before: string;
+  xml: string;
+  schema: string;
+  schemaFile: string;
+  root: string;
+  strings: Map<string, string>;
+  stringRevisions: Map<string, string>;
+  catalogRevision?: string;
+  objectsRevision?: string;
+  regionsRevision?: string;
+  libraryRevision?: string;
+  needsCatalogs?: boolean;
+}
 
 interface PlanGuiTriggersServices {
-  workspace: TriggerWorkspace["workspace"];
-  libraries: TriggerWorkspace["libraries"];
-  registryFile: TriggerWorkspace["registryFile"];
-  guiCatalogContext: TriggerWorkspace["guiCatalogContext"];
-  catalogRevision: TriggerWorkspace["catalogRevision"];
-  localizedNames: TriggerWorkspace["localizedNames"];
-  nameKey: TriggerWorkspace["nameKey"];
-  stringFiles: TriggerWorkspace["stringFiles"];
-  plans: TriggerWorkspace["plans"];
+  workspace: Workspace;
+  libraries: Pick<TriggerLibraries, "context">;
+  registryFile: string;
+  guiCatalogContext?: GuiCatalogContext;
+  catalogRevision(values?: Array<{ domain: string; id: string }>): Promise<string>;
+  localizedNames(): ReturnType<typeof localizedNames>;
+  nameKey(type: string, library: string, id: string): string;
+  stringFiles(): Promise<string[]>;
+  plans: Pick<PlanStore<GuiTriggerPlan>, "set">;
 }
 export async function planGuiTriggers(services: PlanGuiTriggersServices, request: GuiRequest) {
   validateGuiRequestSize(request);
@@ -48,6 +67,77 @@ export async function planGuiTriggers(services: PlanGuiTriggersServices, request
     schema = libraryContext.registry;
   const catalogRevision = gamelinks.length ? await services.catalogRevision(gamelinks) : undefined;
   const before = (await services.workspace.readRaw("Triggers")).text;
+  const { xml, target, names, texts, declared, headers, userTypes } = await composeTriggerXml(
+    services,
+    request,
+    before,
+    schema,
+  );
+  const result = graph(xml);
+  for (const e of result.elements)
+    for (const r of result.refs(e))
+      if (r.library === e.library && !result.byKey.has(r.key))
+        throw new Error("GUI_PLAN_DANGLING_REFERENCE: " + r.key);
+  const { strings, stringRevisions } = await planLocalizedText(
+    services.workspace,
+    request.stringFiles ?? (names.length ? await services.stringFiles() : []),
+    names,
+    texts,
+  );
+  const planId = randomBytes(16).toString("hex");
+  services.plans.set(planId, {
+    before: digest(before),
+    xml,
+    schema: registryDigest(registry(services.registryFile)),
+    schemaFile: registrySourceDigest(services.registryFile),
+    root: services.workspace.root,
+    strings,
+    stringRevisions,
+    catalogRevision,
+    objectsRevision,
+    regionsRevision,
+    libraryRevision: libraryContext.revision,
+    needsCatalogs: gamelinks.length > 0 && !services.guiCatalogContext,
+  });
+  return {
+    planId,
+    nativeProfile: nativeGuiProfile(xml, result.parsed),
+    revision: digest(before),
+    triggerId: target,
+    variables: declared.variables,
+    functions: headers.functions,
+    presets: userTypes.presets,
+    structures: userTypes.structures,
+    definitionEditorValidation: headers.functions.length ? "NOT_EXECUTED" : undefined,
+    customEventEditorValidation: headers.functions.some((f) => f.kind === "Event")
+      ? "NOT_EXECUTED"
+      : undefined,
+    calls: request.calls.length,
+    events: request.calls.filter((c) => c.kind === "Event").length,
+    conditions: request.calls.filter((c) => c.kind === "Condition").length,
+    actions: request.calls.filter((c) => c.kind === "Action" || c.kind === "Registration").length,
+    registrations: request.calls.filter((c) => c.kind === "Registration").length,
+    libraryContext: {
+      libraries: libraryContext.libraries,
+      cacheHit: libraryContext.cacheHit,
+      build: libraryContext.build,
+    },
+    customResourceLibraryCreated: false,
+    localizedTextValues: texts.length,
+    catalogValidation:
+      "Local/declared-dependency definition identities; engine activation is not certified",
+    sourceOfTruth: "Triggers",
+    regenerateGalaxyInEditor: true,
+    compiler: "NOT_EXECUTED",
+  };
+}
+
+async function composeTriggerXml(
+  services: PlanGuiTriggersServices,
+  request: GuiRequest,
+  before: string,
+  schema: ReturnType<typeof registry>,
+) {
   let xml = before;
   const g = graph(xml),
     used = new Set([
@@ -243,61 +333,5 @@ export async function planGuiTriggers(services: PlanGuiTriggersServices, request
     for (const f of organized.created)
       names.push({ key: services.nameKey("Category", scope, f.id), value: f.name });
   }
-  const result = graph(xml);
-  for (const e of result.elements)
-    for (const r of result.refs(e))
-      if (r.library === e.library && !result.byKey.has(r.key))
-        throw new Error("GUI_PLAN_DANGLING_REFERENCE: " + r.key);
-  const { strings, stringRevisions } = await planLocalizedText(
-    services.workspace,
-    request.stringFiles ?? (names.length ? await services.stringFiles() : []),
-    names,
-    texts,
-  );
-  const planId = randomBytes(16).toString("hex");
-  services.plans.set(planId, {
-    before: digest(before),
-    xml,
-    schema: registryDigest(registry(services.registryFile)),
-    schemaFile: registrySourceDigest(services.registryFile),
-    root: services.workspace.root,
-    strings,
-    stringRevisions,
-    catalogRevision,
-    objectsRevision,
-    regionsRevision,
-    libraryRevision: libraryContext.revision,
-    needsCatalogs: gamelinks.length > 0 && !services.guiCatalogContext,
-  });
-  return {
-    planId,
-    nativeProfile: nativeGuiProfile(xml, result.parsed),
-    revision: digest(before),
-    triggerId: target,
-    variables: declared.variables,
-    functions: headers.functions,
-    presets: userTypes.presets,
-    structures: userTypes.structures,
-    definitionEditorValidation: headers.functions.length ? "NOT_EXECUTED" : undefined,
-    customEventEditorValidation: headers.functions.some((f) => f.kind === "Event")
-      ? "NOT_EXECUTED"
-      : undefined,
-    calls: request.calls.length,
-    events: request.calls.filter((c) => c.kind === "Event").length,
-    conditions: request.calls.filter((c) => c.kind === "Condition").length,
-    actions: request.calls.filter((c) => c.kind === "Action" || c.kind === "Registration").length,
-    registrations: request.calls.filter((c) => c.kind === "Registration").length,
-    libraryContext: {
-      libraries: libraryContext.libraries,
-      cacheHit: libraryContext.cacheHit,
-      build: libraryContext.build,
-    },
-    customResourceLibraryCreated: false,
-    localizedTextValues: texts.length,
-    catalogValidation:
-      "Local/declared-dependency definition identities; engine activation is not certified",
-    sourceOfTruth: "Triggers",
-    regenerateGalaxyInEditor: true,
-    compiler: "NOT_EXECUTED",
-  };
+  return { xml, target, names, texts, declared, headers, userTypes };
 }

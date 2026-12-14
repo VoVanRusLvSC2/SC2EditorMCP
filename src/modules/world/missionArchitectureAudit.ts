@@ -111,75 +111,10 @@ export function auditMissionArchitecture(spec: WorldSpec, plan: ResolvedArchitec
         court: intent.id, gates: missing.map(a => a.id), matches: matches.length,
       }));
   }
-  const width = spec.width / spacing, height = spec.height / spacing;
-  const bounds = spec.playableBounds ?? { left: 0, bottom: 0, right: spec.width, top: spec.height };
-  const climb = new Uint8Array(width * height), walls = new Uint8Array(width * height);
-  const solid = new Uint8Array(width * height);
-  const coords = (i: number): Point2 => ({ x: (i % width + .5) * spacing, y: (Math.floor(i / width) + .5) * spacing });
-  const { waterCells } = sampleArchitectureWater(terrain);
-  const {cells:masks,sources:maskSources}=movementMasks(terrain,spec.width,spec.height);
-  for (const tile of sampleArchitectureCliffs(terrain).cliffTiles)
-    for (let dy = 0; dy < 2 / spacing; dy++) for (let dx = 0; dx < 2 / spacing; dx++)
-      (tile.flags & 2 ? climb : walls)[(tile.y / spacing + dy) * width + tile.x / spacing + dx] = 1;
-  for (let i = 0; i < solid.length; i++) {
-    const p = coords(i), x = Math.floor(p.x), y = Math.floor(p.y);
-    solid[i] = +Boolean(p.x < bounds.left || p.x >= bounds.right || p.y < bounds.bottom || p.y >= bounds.top ||
-      waterCells?.[y]?.[x] || (walls[i] && !climb[i]) || ((terrain.visibility?.raw(x, y) ?? 0) & (climb[i] ? 4 : 5)) ||
-      masks.some(mask => mask[y * spec.width + x] === 255));
-  }
-  const terrainSolid = plan.detours.length ? solid.slice() : undefined;
-  for (const f of footprints) {
-    for (let y = Math.max(0, Math.floor((f.y - f.radius) / spacing)); y < Math.min(height, Math.ceil((f.y + f.radius) / spacing)); y++)
-      for (let x = Math.max(0, Math.floor((f.x - f.radius) / spacing)); x < Math.min(width, Math.ceil((f.x + f.radius) / spacing)); x++)
-        {
-          const i = y * width + x, p = coords(i);
-          if (f.halfWidth === undefined ? distance(f, p) < f.radius :
-            Math.max(Math.abs(f.x - p.x), Math.abs(f.y - p.y)) < f.halfWidth) solid[i] = 1;
-        }
-  }
-  const clearance = measureMissionClearance(solid, width, height);
-  const terrainClearance = terrainSolid && measureMissionClearance(terrainSolid, width, height);
-  const heights = Float32Array.from(solid, (_, i) => terrain.heights.sample(coords(i)).height);
-
-  function candidates(at: Point2, radius: number, accept: (i: number) => boolean, near = 2.5, free = clearance) {
-    const indices = [];
-    for (let y = Math.max(0, Math.floor((at.y - near) / spacing)); y < Math.min(height, Math.ceil((at.y + near) / spacing)); y++)
-      for (let x = Math.max(0, Math.floor((at.x - near) / spacing)); x < Math.min(width, Math.ceil((at.x + near) / spacing)); x++) {
-        const i = y * width + x;
-        if (free[i] >= radius && distance(at, coords(i)) <= near && accept(i)) indices.push(i);
-      }
-    return indices.sort((a, b) => distance(at, coords(a)) - distance(at, coords(b)));
-  }
-
-  type Trace = { indices: number[]; minimumWidth: number; narrowest: Point2 };
-  function trace(starts: number[], goals: number[], radius: number, accept: (i: number) => boolean, free = clearance): Trace | null {
-    if (!starts.length || !goals.length) return null;
-    const goal = new Set(goals), parent = new Int32Array(solid.length).fill(-2), queue = [...starts];
-    for (const i of starts) parent[i] = -1;
-    for (let j = 0; j < queue.length; j++) {
-      const i = queue[j], x = i % width, y = Math.floor(i / width);
-      if (goal.has(i)) {
-        const indices = [i];
-        for (let p = parent[i]; p >= 0; p = parent[p]) indices.push(p);
-        indices.reverse();
-        const narrow = indices.reduce((a, b) => free[a] <= free[b] ? a : b);
-        return { indices, minimumWidth: round(2 * free[narrow]), narrowest: coords(narrow) };
-      }
-      for (const [dx, dy] of adjacent) {
-        const nx = x + dx, ny = y + dy, n = ny * width + nx;
-        if (nx < 0 || nx >= width || ny < 0 || ny >= height || parent[n] !== -2 ||
-            free[n] < radius || Math.abs(heights[n] - heights[i]) > (climb[n] || climb[i] ? .95 : .56) ||
-            !accept(n)) continue;
-        parent[n] = i;
-        queue.push(n);
-      }
-    }
-    return null;
-  }
-
-  function probe(from: Point2, to: Point2, radius: number, accept: (i: number) => boolean = () => true, fromNear = 2.5, toNear = 2.5) {
-    return trace(candidates(from, radius, accept, fromNear), candidates(to, radius, accept, toNear), radius, accept);
-  }
+  const {
+    width,height,coords,clearance,climb,heights,terrainClearance,maskSources,candidates,trace,probe,
+    solid,waterCells,bounds,
+  } = missionPathGrid(spec,plan,terrain,footprints);
   const inspectedTerraces = terraces.filter(terrace => terrace.accessProfiles?.length);
   // Check authored obligations before consulting the resolved list. Otherwise a lost
   // terrace or an empty stair list can silently turn into a successful every([]).
@@ -463,3 +398,80 @@ export function assertMissionCirculation(audit: MissionArchitectureAudit) {
   const failures = evaluateWorldPolicy(audit);
   if (failures.length) throw Error(failures.join("\n"));
 }
+
+function missionPathGrid(spec:WorldSpec,plan:ResolvedArchitecture,terrain:TerrainState,footprints:Circle[]) {
+  const width = spec.width / spacing, height = spec.height / spacing;
+  const bounds = spec.playableBounds ?? { left: 0, bottom: 0, right: spec.width, top: spec.height };
+  const climb = new Uint8Array(width * height), walls = new Uint8Array(width * height);
+  const solid = new Uint8Array(width * height);
+  const coords = (i: number): Point2 => ({ x: (i % width + .5) * spacing, y: (Math.floor(i / width) + .5) * spacing });
+  const { waterCells } = sampleArchitectureWater(terrain);
+  const {cells:masks,sources:maskSources}=movementMasks(terrain,spec.width,spec.height);
+  for (const tile of sampleArchitectureCliffs(terrain).cliffTiles)
+    for (let dy = 0; dy < 2 / spacing; dy++) for (let dx = 0; dx < 2 / spacing; dx++)
+      (tile.flags & 2 ? climb : walls)[(tile.y / spacing + dy) * width + tile.x / spacing + dx] = 1;
+  for (let i = 0; i < solid.length; i++) {
+    const p = coords(i), x = Math.floor(p.x), y = Math.floor(p.y);
+    solid[i] = +Boolean(p.x < bounds.left || p.x >= bounds.right || p.y < bounds.bottom || p.y >= bounds.top ||
+      waterCells?.[y]?.[x] || (walls[i] && !climb[i]) || ((terrain.visibility?.raw(x, y) ?? 0) & (climb[i] ? 4 : 5)) ||
+      masks.some(mask => mask[y * spec.width + x] === 255));
+  }
+  const terrainSolid = plan.detours.length ? solid.slice() : undefined;
+  for (const f of footprints) {
+    for (let y = Math.max(0, Math.floor((f.y - f.radius) / spacing)); y < Math.min(height, Math.ceil((f.y + f.radius) / spacing)); y++)
+      for (let x = Math.max(0, Math.floor((f.x - f.radius) / spacing)); x < Math.min(width, Math.ceil((f.x + f.radius) / spacing)); x++)
+        {
+          const i = y * width + x, p = coords(i);
+          if (f.halfWidth === undefined ? distance(f, p) < f.radius :
+            Math.max(Math.abs(f.x - p.x), Math.abs(f.y - p.y)) < f.halfWidth) solid[i] = 1;
+        }
+  }
+  const clearance = measureMissionClearance(solid, width, height);
+  const terrainClearance = terrainSolid && measureMissionClearance(terrainSolid, width, height);
+  const heights = Float32Array.from(solid, (_, i) => terrain.heights.sample(coords(i)).height);
+
+  function candidates(at: Point2, radius: number, accept: (i: number) => boolean, near = 2.5, free = clearance) {
+    const indices = [];
+    for (let y = Math.max(0, Math.floor((at.y - near) / spacing)); y < Math.min(height, Math.ceil((at.y + near) / spacing)); y++)
+      for (let x = Math.max(0, Math.floor((at.x - near) / spacing)); x < Math.min(width, Math.ceil((at.x + near) / spacing)); x++) {
+        const i = y * width + x;
+        if (free[i] >= radius && distance(at, coords(i)) <= near && accept(i)) indices.push(i);
+      }
+    return indices.sort((a, b) => distance(at, coords(a)) - distance(at, coords(b)));
+  }
+
+  function trace(starts: number[], goals: number[], radius: number, accept: (i: number) => boolean, free = clearance): Trace | null {
+    if (!starts.length || !goals.length) return null;
+    const goal = new Set(goals), parent = new Int32Array(solid.length).fill(-2), queue = [...starts];
+    for (const i of starts) parent[i] = -1;
+    for (let j = 0; j < queue.length; j++) {
+      const i = queue[j], x = i % width, y = Math.floor(i / width);
+      if (goal.has(i)) {
+        const indices = [i];
+        for (let p = parent[i]; p >= 0; p = parent[p]) indices.push(p);
+        indices.reverse();
+        const narrow = indices.reduce((a, b) => free[a] <= free[b] ? a : b);
+        return { indices, minimumWidth: round(2 * free[narrow]), narrowest: coords(narrow) };
+      }
+      for (const [dx, dy] of adjacent) {
+        const nx = x + dx, ny = y + dy, n = ny * width + nx;
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height || parent[n] !== -2 ||
+            free[n] < radius || Math.abs(heights[n] - heights[i]) > (climb[n] || climb[i] ? .95 : .56) ||
+            !accept(n)) continue;
+        parent[n] = i;
+        queue.push(n);
+      }
+    }
+    return null;
+  }
+
+  function probe(from: Point2, to: Point2, radius: number, accept: (i: number) => boolean = () => true, fromNear = 2.5, toNear = 2.5) {
+    return trace(candidates(from, radius, accept, fromNear), candidates(to, radius, accept, toNear), radius, accept);
+  }
+  return {
+    width,height,coords,clearance,climb,heights,terrainClearance,maskSources,candidates,trace,probe,
+    solid,waterCells,bounds,
+  };
+}
+
+type Trace = { indices: number[]; minimumWidth: number; narrowest: Point2 };

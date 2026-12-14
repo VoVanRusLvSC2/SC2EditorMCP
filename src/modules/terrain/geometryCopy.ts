@@ -1,6 +1,6 @@
 import {TerrainDescriptor, HeightMap} from "./document.js";
 import {attributesXml, patchGeometrySection, requireGeometryListContents} from "./nativeGeometry.js";
-import type {TerrainState} from "./operations.js";
+import type {TerrainState} from "./terrainState.js";
 import {parseTerrainXml, type TerrainRamp} from "./surface/format/terrain-params.js";
 import {readVertexColor, writeVertexColor, type VtclEntry} from "./surface/format/formats/vertex-color.js";
 import type {Point2, TerrainRegionTransfer} from "./types.js";

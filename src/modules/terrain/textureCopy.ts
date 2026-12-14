@@ -1,4 +1,4 @@
-import type {TerrainState, TerrainTouches} from "./operations.js";
+import type {TerrainState, TerrainTouches} from "./terrainState.js";
 import type {TerrainRegionTransfer} from "./types.js";
 
 export function supportsTerrainTextures(state: TerrainState): boolean {

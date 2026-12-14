@@ -59,58 +59,7 @@ export function planCampaignLandscape(
   zonePalettes?: TerrainSet[],
 ) {
   const cliffSets = [...new Set(terrainSets.flatMap((s) => s.cliffs))];
-  const zones = layout.zones.map((zone) => {
-    const base = catalog.tilesets[zone.tileSet];
-    const profile = zone.style ?? base?.profile;
-    if (!profile || !catalog.profiles[profile])
-      throw Error("WORLD_CAMPAIGN_STYLE_UNAVAILABLE: " + zone.tileSet);
-    const preset = catalog.profiles[profile];
-    const use =
-      profile === base?.profile
-        ? base
-        : Object.values(catalog.tilesets).find((x) => x.profile === profile);
-    const set = zonePalettes?.find((palette) => palette.id === zone.tileSet) ?? terrainSets[zone.bank];
-    const isHard =
-      preset.paint === "hard_zones" ||
-      (preset.paint === "by_intent" && zone.biome === "engineered");
-    const usable = (ids: string[] = []) => ids.filter((id) => set.textures.includes(id));
-    const materials = zone.materials;
-    const preferred = base?.materials;
-    const ground =
-      materials?.ground ??
-      usable(isHard ? preferred?.floor : preferred?.ground)[0] ??
-      set.textures[0];
-    const road = materials?.road ?? usable(preferred?.path)[0] ?? set.textures[1] ?? ground;
-    const accent = usable(preferred?.accent);
-    const knownScatter = usable(preferred?.scatter);
-    const scatter =
-      materials?.scatter ??
-      (knownScatter.length ? knownScatter : set.textures.filter((id) => !accent.includes(id)));
-    return {
-      id: zone.id,
-      profile,
-      style: preset.paint,
-      spatial: use?.spatial,
-      shape: preset.cliff,
-      tags: preset.tags,
-      roles: use?.roles ?? [],
-      actors: use?.actors ?? [],
-      preferredActors: use?.preferredActors ?? [],
-      candidatePrefixes: use?.candidatePrefixes ?? [],
-      materials: {
-        ground,
-        road,
-        trim: materials?.trim ?? accent[0] ?? set.textures.at(-1)!,
-        scatter: scatter.length ? scatter : [ground],
-        accent,
-      },
-      cliffSet: cliffSets.indexOf(
-        set.cliffs.find((id) => id === base?.cliffSet) ??
-          set.cliffs.find((id) => (isHard ? /manmade/i.test(id) : /organic/i.test(id))) ??
-          set.cliffs[0],
-      ),
-    };
-  });
+  const zones=planLandscapeZones(layout,catalog,terrainSets,cliffSets,zonePalettes);
   const features: {
     zone: string;
     x: number;
@@ -300,20 +249,7 @@ export function planCampaignLandscape(
     if (form && before === features.length)
       throw Error("WORLD_LANDFORM_CLEARANCE: " + zone.id + "/" + form);
   }
-  if (
-    !features.length &&
-    !layout.defense &&
-    !structures.embankments.length &&
-    !structures.facility.spaces.length &&
-    !structures.contours.some(contour => contour.cliffLevel !== undefined) &&
-    !structures.edges.some((edge) => edge.area) &&
-    zones.some((z, i) => z.cliffSet >= 0 && z.shape !== "none" && layout.zones[i].landform !== "plain") &&
-    !ruralWoodlandPalette(spec) &&
-    !layout.zones.every(zone => zone.tileSet === "MarSara")
-  )
-    throw Error(
-      "WORLD_CAMPAIGN_CLIFF_CLEARANCE: no landform fits outside the protected routes and sites",
-    );
+  checkLandscapeClearance(spec, layout, structures, features.length, zones);
   return { zones, cliffSets, features, decorBudget: spec.decorBudget ?? { min: 45, max: 65 } };
 }
 export type CampaignLandscape = ReturnType<typeof planCampaignLandscape>;
@@ -335,4 +271,80 @@ export async function loadCampaignLandscape(
 ) {
   if (!campaignLandscapeEnabled(spec)) return undefined;
   return planCampaignLandscape(spec, layout, sets, await readWorldStyles(), structures, zonePalettes);
+}
+
+function planLandscapeZones(layout:WorldLayout,catalog:StyleCatalog,terrainSets:TerrainSet[],cliffSets:string[],zonePalettes?:TerrainSet[]){
+  const zones = layout.zones.map((zone) => {
+    const base = catalog.tilesets[zone.tileSet];
+    const profile = zone.style ?? base?.profile;
+    if (!profile || !catalog.profiles[profile])
+      throw Error("WORLD_CAMPAIGN_STYLE_UNAVAILABLE: " + zone.tileSet);
+    const preset = catalog.profiles[profile];
+    const use =
+      profile === base?.profile
+        ? base
+        : Object.values(catalog.tilesets).find((x) => x.profile === profile);
+    const set = zonePalettes?.find((palette) => palette.id === zone.tileSet) ?? terrainSets[zone.bank];
+    const isHard =
+      preset.paint === "hard_zones" ||
+      (preset.paint === "by_intent" && zone.biome === "engineered");
+    const usable = (ids: string[] = []) => ids.filter((id) => set.textures.includes(id));
+    const materials = zone.materials;
+    const preferred = base?.materials;
+    const ground =
+      materials?.ground ??
+      usable(isHard ? preferred?.floor : preferred?.ground)[0] ??
+      set.textures[0];
+    const road = materials?.road ?? usable(preferred?.path)[0] ?? set.textures[1] ?? ground;
+    const accent = usable(preferred?.accent);
+    const knownScatter = usable(preferred?.scatter);
+    const scatter =
+      materials?.scatter ??
+      (knownScatter.length ? knownScatter : set.textures.filter((id) => !accent.includes(id)));
+    return {
+      id: zone.id,
+      profile,
+      style: preset.paint,
+      spatial: use?.spatial,
+      shape: preset.cliff,
+      tags: preset.tags,
+      roles: use?.roles ?? [],
+      actors: use?.actors ?? [],
+      preferredActors: use?.preferredActors ?? [],
+      candidatePrefixes: use?.candidatePrefixes ?? [],
+      materials: {
+        ground,
+        road,
+        trim: materials?.trim ?? accent[0] ?? set.textures.at(-1)!,
+        scatter: scatter.length ? scatter : [ground],
+        accent,
+      },
+      cliffSet: cliffSets.indexOf(
+        set.cliffs.find((id) => id === base?.cliffSet) ??
+          set.cliffs.find((id) => (isHard ? /manmade/i.test(id) : /organic/i.test(id))) ??
+          set.cliffs[0],
+      ),
+    };
+  });
+  return zones;
+}
+
+function checkLandscapeClearance(
+  spec:WorldSpec, layout:WorldLayout, structures:ReturnType<typeof structureLayout>,
+  featureCount:number, zones:ReturnType<typeof planLandscapeZones>,
+){
+  if (
+    !featureCount &&
+    !layout.defense &&
+    !structures.embankments.length &&
+    !structures.facility.spaces.length &&
+    !structures.contours.some(contour => contour.cliffLevel !== undefined) &&
+    !structures.edges.some((edge) => edge.area) &&
+    zones.some((z, i) => z.cliffSet >= 0 && z.shape !== "none" && layout.zones[i].landform !== "plain") &&
+    !ruralWoodlandPalette(spec) &&
+    !layout.zones.every(zone => zone.tileSet === "MarSara")
+  )
+    throw Error(
+      "WORLD_CAMPAIGN_CLIFF_CLEARANCE: no landform fits outside the protected routes and sites",
+    );
 }

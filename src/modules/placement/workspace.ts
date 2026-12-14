@@ -25,9 +25,7 @@ import {
   type SnapObjectsArgs,
 } from "./decorationSchemas.js";
 import type {
-  DoodadTint,
   PlacementBounds,
-  PlacementLayout,
   PlacementMutation,
   PlacementPlan,
   PlacementValidationIssue,
@@ -37,28 +35,7 @@ import type {
   TintAssignment,
 } from "./types.js";
 
-interface PlanObjectArgs {
-  outsidePlayableReason?: string;
-  objectFile?: string;
-  componentListFile?: string;
-  query?: string;
-  id?: string;
-  key?: string;
-  catalogType?: string;
-  position: Position3;
-  snapToTerrain?: boolean;
-  terrainDirectory?: string;
-  maxSlope?: number;
-  rotation?: number;
-  scale?: number | Scale3;
-  owner?: number;
-  variation?: number;
-  tint?: DoodadTint;
-  flags?: Record<string, string>;
-  count?: number;
-  layout?: PlacementLayout;
-  bounds?: PlacementBounds;
-}
+import type {PlanObjectArgs, BatchPlacementArgs} from "./planningContracts.js";
 
 function normalizedScale(scale?: number | Scale3): Scale3 | undefined {
   if (scale === undefined) return undefined;
@@ -344,17 +321,7 @@ export class PlacementWorkspace {
     return this.addKind("Doodad", args);
   }
 
-  async addBatch(args: {
-    outsidePlayableReason?: string;
-    objectFile?: string;
-    componentListFile?: string;
-    objects: Array<
-      Omit<PlanObjectArgs, "objectFile" | "componentListFile" | "count" | "layout"> & {
-        kind: "Unit" | "Doodad";
-      }
-    >;
-    bounds?: PlacementBounds;
-  }): Promise<PlacementPlan> {
+  async addBatch(args: BatchPlacementArgs): Promise<PlacementPlan> {
     return this.workspace.withReadSet(() =>
       this.browse.withSnapshot(() => this.addBatchTracked(args)),
     );

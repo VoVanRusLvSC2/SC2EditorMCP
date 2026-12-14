@@ -51,35 +51,7 @@ export async function runCounterattack(spec: Counterattack, h: Harness): Promise
   ) => {
     checks.push({ id: "counterattack:" + id, status, required: true, reason, evidence });
   };
-  let calls = 0;
-  async function call(method: string, args: Record<string, unknown> = {}) {
-    h.checkCancel();
-    const result = await h.call(method, args);
-    const file = await h.record(
-      String(++calls).padStart(3, "0") + "_" + method.replaceAll(".", "_"),
-      result,
-    );
-    const body = gameBody(result);
-    if (result.isError || body.status !== "ok")
-      throw Error(method + " did not return an accepted response. See " + file);
-    return body;
-  }
-  const titleText = (value: string) =>
-    value.replace(/<[^>]*>/g, "").trim().replace(/[!.]+$/, "").trim();
-  async function victoryFrame(title: string) {
-    h.checkCancel();
-    const result = await h.call("game.ui.inspect", {
-      scope: "native", text: title, visible_only: true, limit: 32,
-    });
-    const ui = gameBody(result);
-    const readable = !result.isError && ui.status === "ok" && ui.backend === "native" &&
-      ui.snapshotConsistent === true && ui.truncated === false && Array.isArray(ui.controls);
-    const file = await h.record(String(++calls).padStart(3, "0") + "_game_ui_inspect", ui);
-    const frame = readable ? ui.controls.find((frame: { text?: string; path?: string; visible?: boolean }) =>
-      frame.visible === true && typeof frame.path === "string" &&
-      typeof frame.text === "string" && titleText(frame.text) === titleText(title)) : undefined;
-    return { readable, file, frame };
-  }
+  const {call,victoryFrame}=recordedCalls(h);
   const waves = new Map<string, Event>();
   let guard: string | undefined;
   let destroyed: Event | undefined;
@@ -300,4 +272,37 @@ export async function runCounterattack(spec: Counterattack, h: Harness): Promise
     }
   }
   return checks;
+}
+
+function recordedCalls(h:Harness){
+  let calls = 0;
+  async function call(method: string, args: Record<string, unknown> = {}) {
+    h.checkCancel();
+    const result = await h.call(method, args);
+    const file = await h.record(
+      String(++calls).padStart(3, "0") + "_" + method.replaceAll(".", "_"),
+      result,
+    );
+    const body = gameBody(result);
+    if (result.isError || body.status !== "ok")
+      throw Error(method + " did not return an accepted response. See " + file);
+    return body;
+  }
+  const titleText = (value: string) =>
+    value.replace(/<[^>]*>/g, "").trim().replace(/[!.]+$/, "").trim();
+  async function victoryFrame(title: string) {
+    h.checkCancel();
+    const result = await h.call("game.ui.inspect", {
+      scope: "native", text: title, visible_only: true, limit: 32,
+    });
+    const ui = gameBody(result);
+    const readable = !result.isError && ui.status === "ok" && ui.backend === "native" &&
+      ui.snapshotConsistent === true && ui.truncated === false && Array.isArray(ui.controls);
+    const file = await h.record(String(++calls).padStart(3, "0") + "_game_ui_inspect", ui);
+    const frame = readable ? ui.controls.find((frame: { text?: string; path?: string; visible?: boolean }) =>
+      frame.visible === true && typeof frame.path === "string" &&
+      typeof frame.text === "string" && titleText(frame.text) === titleText(title)) : undefined;
+    return { readable, file, frame };
+  }
+  return {call,victoryFrame};
 }

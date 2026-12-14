@@ -135,103 +135,7 @@ export function railCampaignSpec(
 
   // Each line gets an actual interception site and its own edge portals.
   // Search lateral alternatives together, with separation, bend and grade clearance costs.
-  const railways: {
-    id: string;
-    points: Point2[];
-    interception: { zone: string; approach: string };
-  }[] = [];
-  const lines = [
-    { id: "HighCut", gate: cut, start: 0.89, end: 0.79, drift: 0.14 },
-    { id: "CustomsFreight", gate: halt, start: 0.39, end: 0.52, drift: 0.16 },
-    { id: "QuaysideSpur", gate: quay, start: 0.075, end: 0.26, drift: 0.11 },
-  ];
-  for (const line of [2, 0, 1]) {
-    const profile = lines[line];
-    const stations = 20,
-      prior = railways.map((rail) => rail.points);
-    type Option = { p: Point2; cost: number; prev?: Option; slope: number };
-    let frontier: Option[] = [];
-    for (let i = 0; i < stations; i++) {
-      const t = i / (stations - 1);
-      const x0 = line === 0 ? Math.round(width * 0.16) : 3;
-      const x = Math.round(x0 + t * (width - 3 - x0));
-      const target =
-        height *
-          (profile.start * (1 - t) +
-            profile.end * t +
-            profile.drift * Math.sin(t * Math.PI * 2 + line * 0.7) +
-            0.105 * Math.sin(t * Math.PI * 4 + noise(60, line))) +
-        noise(61, i + line) * 3;
-      const ys = range(Math.floor((height - 6) / 2)).map((k) => 3 + 2 * k);
-      const next: Option[] = [];
-      for (const y of line === 0 && !i ? [height - 3] : ys) {
-        const p = { x, y };
-        const safe = (q: Point2) =>
-          !(line === 2 && Math.abs(q.x - barracks.x) < 20 && q.y >= barracks.y - 16) &&
-          bases.every((s) => Math.abs(q.x - s.x) > 19 || Math.abs(q.y - s.y) > 17) &&
-          water.every((area) => areaDistance(area, q) < -4.5) &&
-          prior.every((path) => polylineDistance(q, path) > 10);
-        if (!safe(p)) continue;
-        const chase = Math.exp(-((x - profile.gate.x) ** 2) / 220);
-        const edgeCost =
-          !i || i === stations - 1
-            ? 0.65 * (y - height * (i ? profile.end : profile.start)) ** 2
-            : 0;
-        const switchback = height * (0.735 + 0.022 * noise(74, line));
-        const deflection =
-          line === 1 ? 2.4 * Math.exp(-((x - width * 0.49) ** 2) / 180) * (y - switchback) ** 2
-            + 1.65 * Math.exp(-((x - width * 0.69) ** 2) / 115) * (y - height * .38) ** 2 : 0;
-        const terrainCost = ridges.reduce(
-          (sum, ridge) => sum + Math.max(0, areaDistance(ridge, p) + 4) ** 2 * 0.7,
-          0,
-        );
-        const targetCost =
-          deflection +
-          terrainCost +
-          edgeCost +
-          0.18 * (y - target) ** 2 +
-          chase * 1.6 * (y - profile.gate.y) ** 2;
-        if (!i) {
-          next.push({ p, cost: targetCost, slope: 0 });
-          continue;
-        }
-        let best: Option | undefined;
-        for (const prev of frontier) {
-          const slope = (y - prev.p.y) / (x - prev.p.x);
-          if (Math.abs(slope) > 1.65) continue;
-          const cost = prev.cost + targetCost + 9 * slope * slope + 20 * (slope - prev.slope) ** 2;
-          if (
-            (!best || cost < best.cost) &&
-            [0.25, 0.5, 0.75].every((f) =>
-              safe({
-                x: prev.p.x + f * (x - prev.p.x),
-                y: prev.p.y + f * (y - prev.p.y),
-              }),
-            )
-          )
-            best = { p, prev, cost, slope };
-        }
-        if (best) next.push(best);
-      }
-      if (!next.length) throw Error("WORLD_DISTRICT_RAIL_UNREACHABLE: " + profile.id + "/" + i);
-      frontier = next;
-    }
-    const points: Point2[] = [];
-    for (
-      let option: Option | undefined = frontier.reduce((a, b) => (a.cost < b.cost ? a : b));
-      option;
-      option = option.prev
-    )
-      points.unshift(option.p);
-    railways.push({
-      id: profile.id,
-      points,
-      interception: { zone: profile.gate.id, approach: ["high-cut", "depot", "quayside"][line] },
-    });
-  }
-  railways.sort(
-    (a, b) => lines.findIndex((p) => p.id === a.id) - lines.findIndex((p) => p.id === b.id),
-  );
+  const railways = routeRailways(width, height, noise, bases, water, ridges, barracks, cut, halt, quay);
   const links = [
     [depot, halt],
     [depot, tower],
@@ -350,4 +254,109 @@ export function railCampaignSpec(
     objective: citadel.id,
     decorBudget: { min: 38, max: 65 },
   };
+}
+
+function routeRailways(
+  width: number, height: number, noise: (key:number,detail?:number)=>number,
+  bases: Site[], water: Polygon[], ridges: Polygon[],
+  barracks: Site, cut: Site, halt: Site, quay: Site,
+) {
+  const railways: {
+    id: string;
+    points: Point2[];
+    interception: { zone: string; approach: string };
+  }[] = [];
+  const lines = [
+    { id: "HighCut", gate: cut, start: 0.89, end: 0.79, drift: 0.14 },
+    { id: "CustomsFreight", gate: halt, start: 0.39, end: 0.52, drift: 0.16 },
+    { id: "QuaysideSpur", gate: quay, start: 0.075, end: 0.26, drift: 0.11 },
+  ];
+  for (const line of [2, 0, 1]) {
+    const profile = lines[line];
+    const stations = 20,
+      prior = railways.map((rail) => rail.points);
+    type Option = { p: Point2; cost: number; prev?: Option; slope: number };
+    let frontier: Option[] = [];
+    for (let i = 0; i < stations; i++) {
+      const t = i / (stations - 1);
+      const x0 = line === 0 ? Math.round(width * 0.16) : 3;
+      const x = Math.round(x0 + t * (width - 3 - x0));
+      const target =
+        height *
+          (profile.start * (1 - t) +
+            profile.end * t +
+            profile.drift * Math.sin(t * Math.PI * 2 + line * 0.7) +
+            0.105 * Math.sin(t * Math.PI * 4 + noise(60, line))) +
+        noise(61, i + line) * 3;
+      const ys = range(Math.floor((height - 6) / 2)).map((k) => 3 + 2 * k);
+      const next: Option[] = [];
+      for (const y of line === 0 && !i ? [height - 3] : ys) {
+        const p = { x, y };
+        const safe = (q: Point2) =>
+          !(line === 2 && Math.abs(q.x - barracks.x) < 20 && q.y >= barracks.y - 16) &&
+          bases.every((s) => Math.abs(q.x - s.x) > 19 || Math.abs(q.y - s.y) > 17) &&
+          water.every((area) => areaDistance(area, q) < -4.5) &&
+          prior.every((path) => polylineDistance(q, path) > 10);
+        if (!safe(p)) continue;
+        const chase = Math.exp(-((x - profile.gate.x) ** 2) / 220);
+        const edgeCost =
+          !i || i === stations - 1
+            ? 0.65 * (y - height * (i ? profile.end : profile.start)) ** 2
+            : 0;
+        const switchback = height * (0.735 + 0.022 * noise(74, line));
+        const deflection =
+          line === 1 ? 2.4 * Math.exp(-((x - width * 0.49) ** 2) / 180) * (y - switchback) ** 2
+            + 1.65 * Math.exp(-((x - width * 0.69) ** 2) / 115) * (y - height * .38) ** 2 : 0;
+        const terrainCost = ridges.reduce(
+          (sum, ridge) => sum + Math.max(0, areaDistance(ridge, p) + 4) ** 2 * 0.7,
+          0,
+        );
+        const targetCost =
+          deflection +
+          terrainCost +
+          edgeCost +
+          0.18 * (y - target) ** 2 +
+          chase * 1.6 * (y - profile.gate.y) ** 2;
+        if (!i) {
+          next.push({ p, cost: targetCost, slope: 0 });
+          continue;
+        }
+        let best: Option | undefined;
+        for (const prev of frontier) {
+          const slope = (y - prev.p.y) / (x - prev.p.x);
+          if (Math.abs(slope) > 1.65) continue;
+          const cost = prev.cost + targetCost + 9 * slope * slope + 20 * (slope - prev.slope) ** 2;
+          if (
+            (!best || cost < best.cost) &&
+            [0.25, 0.5, 0.75].every((f) =>
+              safe({
+                x: prev.p.x + f * (x - prev.p.x),
+                y: prev.p.y + f * (y - prev.p.y),
+              }),
+            )
+          )
+            best = { p, prev, cost, slope };
+        }
+        if (best) next.push(best);
+      }
+      if (!next.length) throw Error("WORLD_DISTRICT_RAIL_UNREACHABLE: " + profile.id + "/" + i);
+      frontier = next;
+    }
+    const points: Point2[] = [];
+    for (
+      let option: Option | undefined = frontier.reduce((a, b) => (a.cost < b.cost ? a : b));
+      option;
+      option = option.prev
+    )
+      points.unshift(option.p);
+    railways.push({
+      id: profile.id,
+      points,
+      interception: { zone: profile.gate.id, approach: ["high-cut", "depot", "quayside"][line] },
+    });
+  }
+  railways.sort(
+    (a, b) => lines.findIndex((p) => p.id === a.id) - lines.findIndex((p) => p.id === b.id),
+  );
+  return railways;
 }

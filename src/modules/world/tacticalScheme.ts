@@ -208,7 +208,7 @@ const roleColors = { entry: "#8df1c9", base: "#edbd80", checkpoint: "#9bc5ec", o
 
 function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverage?: CoverageLayer,
   atlas?: AtlasLayer, water = "", overview = false, overviewMaterials?: Buffer) {
-  const { width, height, cliffLevels, heightRows, cliffMeshCells, features, roads, placements, cropPlots } = survey;
+  const { width, height, cliffLevels, heightRows, cliffMeshCells, features, roads, cropPlots } = survey;
   const architecture = style === "architecture";
   const layout = atlas?.mode === "layout";
   const unit = frame.size / Math.max(width, height);
@@ -254,41 +254,7 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
   const pins = anchors.map(([x, y], i) => `<g transform="translate(${px(x)} ${py(y)})">
     <circle r="${architecture ? 13 : 17}" fill="#081611" fill-opacity=".93" stroke="${tint(i)}" stroke-width="${architecture ? 2 : 1.3}"/>
     <text y="4.5" fill="#d0f7de" font-size="13" font-weight="700" text-anchor="middle">${i + 1}</text></g>`);
-  const equipment: string[] = [], landscape: string[] = [];
-  const exteriorClusters = new Set<number>();
-  const bounds = survey.playable;
-  for (const row of layout ? [] : placements) {
-    const { id, kind, x, y } = row;
-    if (overview) {
-      if (!bounds || (x >= bounds.left && x < bounds.right && y >= bounds.bottom && y < bounds.top) ||
-          kind === "Unit") continue;
-      const cluster = Math.floor(y / 2) * Math.ceil(width / 2) + Math.floor(x / 2);
-      if (exteriorClusters.has(cluster)) continue;
-      exteriorClusters.add(cluster);
-      const industrial = kind === "TerrainObject" ||
-        /Crate|Barrels|Barrier|Garage|Factory|Tank|Pipes|Floodlight|Ruin|Building|Platform/i.test(id);
-      const size = industrial ? 4.5 : 2.8;
-      landscape.push(industrial
-        ? `<rect x="${px(x)-size}" y="${py(y)-size*.56}" width="${size*2}" height="${size*1.12}" rx="1"
-          fill="#a0aa98" stroke="#1a2a21" stroke-width=".7" opacity=".66"/>`
-        : `<circle cx="${px(x)}" cy="${py(y)}" r="${size}" fill="#93b395" opacity=".58"/>`);
-      continue;
-    }
-    if (kind === "Unit" && buildings.has(id)) {
-      const size = /CommandCenter|Hatchery|Lair/.test(id) ? 25 : 13;
-      const tint = zergBuildings.has(id) ? "#c69568" : "#83c3a3";
-      const rotation = -(row.rotation ?? 0) % (2 * Math.PI) * 180 / Math.PI;
-      equipment.push(`<rect x="${-size / 2}" y="${-size / 2}" width="${size}" height="${size}" rx="2" fill="${tint}" fill-opacity=".2" stroke="${tint}" stroke-width="1.3" transform="translate(${px(x)} ${py(y)}) rotate(${rotation})"/>`);
-    } else if (kind === "Unit" && zergDefenders.has(id)) {
-      equipment.push(`<circle cx="${px(x)}" cy="${py(y)}" r="3.5" fill="#c69568"/>`);
-    } else if (/MineralField|VespeneGeyser|CreepTumor/.test(id)) {
-      equipment.push(`<circle cx="${px(x)}" cy="${py(y)}" r="${id === "VespeneGeyser" ? 4 : 2.5}" fill="${id === "CreepTumor" ? "#bd8459" : "#9cc9b6"}" opacity=".72"/>`);
-    } else if (kind === "Doodad" && /Rock|Tree|Foliage|Cactus|Crate|Barrels|Barrier|Garage|Tank|Pipes|Floodlight/.test(id)) {
-      const built = /Crate|Barrels|Barrier|Garage|Tank|Pipes|Floodlight/.test(id);
-      const size = Math.max(1.4, Math.min(6, (row.scale ?? 1) * (/Large|Garage|Tank/.test(id) ? 4.3 : 2.4)));
-      landscape.push(`<path d="M${px(x) - size} ${py(y)}l${size} ${-size * .7} ${size} ${size * .7} ${-size} ${size * .7}Z" fill="${built ? "#8cc0a7" : "#629b7a"}" opacity="${built ? ".55" : ".35"}"/>`);
-    }
-  }
+  const {equipment,landscape} = tacticalPlacements(survey,layout,overview,px,py);
   const line = (d: string, color: string, lw: number, opacity = 1, dash = "none") =>
     `<path d="${d}" fill="none" stroke="${color}" stroke-width="${lw}" opacity="${opacity}" stroke-dasharray="${dash}"/>`;
   const sideX = 1082;
@@ -332,47 +298,9 @@ function tacticalSvg(survey: Survey, base: Buffer, style: TacticalStyle, coverag
     ...(survey.ramps ?? []).map(points => `<path d="${poly(points)}" fill="none" stroke="#b2e8ff" stroke-width="2.6" marker-end="url(#rise)"/>`),
   ].join("") : "";
   const projectLayer = (svg: string) => `<g transform="translate(${left} ${top}) scale(${unit})">${svg}</g>`;
-  const sectionName = layout ? "ПРИБЛИЖЕНИЕ 2 · ПЛАНИРОВКА ЗОН" : atlas?.mode === "relief" ? "РЕЛЬЕФ И ПРОЕЗДЫ" : "СЕКТОРЫ И РАССТАНОВКА";
-  const atlasLegend = layout ? [
-    ["#d4e5d7", "Сектор 25×25"], ["#75d2b2", "Проезд между зонами"],
-    ["#b2e8ff", "Стрелка вверх по рампе"], ["#a2c4a4", "Кромка уступа"],
-    ...(survey.walls?.length ? [["#dbc08d", "Стена"]] : []),
-    ...(survey.interiors?.length ? [["#efc783", "Золотые номера · части дворов"]] : []),
-    ...(survey.waterCells ? [["#7da741", "Вода"]] : []),
-    ...(atlas.data.unknownWaterCells ? [["#5b9c9b", "Водная маска с неизвестным уровнем"]] : []),
-    ...(survey.playable ? [["#94c9b0", "Граница игровой зоны"]] : []),
-  ] : atlas?.mode === "relief" ? [
-    ["#7da741", "Вода по уровню и маске t3Water"],
-    ...(atlas.data.unknownWaterCells ? [["#5b9c9b", "Маска воды без известного уровня"]] : []),
-    ["#80b3a5", "Склон 8–22°"], ["#f0ac5f", "Склон от 22°"], ["#e67361", "Кромка клифа"],
-    ["#ffdfbd", "У — отдельная площадка верхнего яруса"], ["#b2e8ff", "Стрелка — подъём по рампе"],
-    ["#ffe3a2", "R — ось. Пунктир — ширина неизвестна"],
-    ["#98e1e9", "Полоса — ширина по плану"],
-  ] : atlas ? [
-    ["#d4e5d7", "Сектор 25×25 · буква по X, число по Y"],
-    ["#bfbfbf", "Точка — юнит. Квадрат — здание"],
-    ...atlas.data.owners.map(o => [o.color, `Игрок ${o.owner ?? "?"} · ${o.count} отметок`]),
-  ] : undefined;
-  const textureTotals = new Map<string, number>();
-  if (coverage) for (const block of survey.textureBlocks ?? [])
-    for (const [id, weight] of Object.entries(block.weights)) textureTotals.set(id, (textureTotals.get(id) ?? 0) + weight);
-  const paintedWeight = [...textureTotals.values()].reduce((sum, weight) => sum + weight, 0);
-  const legendRows = atlasLegend ?? (coverage ? Object.entries(coverage.legend).slice(0, 12).map(([id, note]) => {
-    const share = paintedWeight ? " · " + ((textureTotals.get(id) ?? 0) / paintedWeight * 100).toFixed(1).replace(".", ",") + "%" : "";
-    return [note.color, note.code + " · " + note.name + share];
-  }) : legend);
-  const title = overview ? "ПРИБЛИЖЕНИЕ 1 · ЗАМЫСЕЛ МИССИИ" : atlas ? sectionName : coverage ? "КАРТА ПОКРЫТИЯ" : architecture ? "АРХИТЕКТУРА ОПЕРАЦИИ" : "ТАКТИЧЕСКАЯ КАРТА";
-  const atlasStats = atlas ? [
-    `Секторов ${atlas.data.sectors.length} · Проездов ${atlas.data.routes.length} · Рамп ${atlas.data.rampCount}`,
-    ...(layout ? [] : [`Верхних площадок ${atlas.data.sites.length} от 9 клеток · Базовый ярус ${atlas.data.baseLevel}`,
-      `Кромка клифа ${atlas.data.cliffCells} кл. · ${atlas.data.waterCells === undefined ?
-        "нет данных воды" : "Вода " + atlas.data.waterCells + " кл."}`]),
-  ].map((text, i) => `<text x="${sideX}" y="${1135 - (2 - i) * 19}" font-size="12" fill="#b9cec2">${text}</text>`).join("") : "";
-  const cliffLegend = atlas?.mode === "sectors" ? (atlas.data.cliffTypes ?? []).slice(0, 3).map((type, i) => {
-    const y = 969 + i * 18;
-    return `<rect x="${sideX}" y="${y - 11}" width="13" height="13" rx="2" fill="${type.color}" fill-opacity=".4" stroke="${type.color}"/>
-      <text x="${sideX + 25}" y="${y}" fill="#bdcfbf" font-size="13">${escape(type.set ?? "Неизвестный набор")} · ${type.walls} плиток обрыва</text>`;
-  }).join("") : "";
+  const {title,legendRows,atlasStats,cliffLegend} = tacticalLegend(
+    survey, atlas, coverage, architecture, legend, overview, sideX,
+  );
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${figureWidth}" height="${figureHeight}" viewBox="0 0 ${figureWidth} ${figureHeight}" font-family="Segoe UI, DejaVu Sans, sans-serif">
     <defs><clipPath id="map"><rect x="${left}" y="${top}" width="${w}" height="${h}"/></clipPath>
     ${overview && playableEdge ? `<clipPath id="exterior"><path d="${worldFrame + playableEdge}" clip-rule="evenodd"/></clipPath>` : ""}
@@ -549,4 +477,95 @@ export async function renderTacticalSurvey(workspace: Workspace, source: Buffer,
     ...(atlasImages ? { atlas: rel("Atlas.json"), sectorPreview: rel("Sectors-25x25.png"), reliefPreview: rel("Relief.png") } : {}),
     ...(survey.brief && grid ? { concept: rel("Concept.json") } : {}),
     ...(preserveSurvey ? { survey: rel("Survey.json") } : {}) };
+}
+
+function tacticalLegend(
+  survey:Survey,atlas:AtlasLayer|undefined,coverage:CoverageLayer|undefined,
+  architecture:boolean,legend:string[][],overview:boolean,sideX:number,
+){
+  const layout=atlas?.mode==="layout";
+  const sectionName = layout ? "ПРИБЛИЖЕНИЕ 2 · ПЛАНИРОВКА ЗОН" : atlas?.mode === "relief" ? "РЕЛЬЕФ И ПРОЕЗДЫ" : "СЕКТОРЫ И РАССТАНОВКА";
+  const atlasLegend = layout ? [
+    ["#d4e5d7", "Сектор 25×25"], ["#75d2b2", "Проезд между зонами"],
+    ["#b2e8ff", "Стрелка вверх по рампе"], ["#a2c4a4", "Кромка уступа"],
+    ...(survey.walls?.length ? [["#dbc08d", "Стена"]] : []),
+    ...(survey.interiors?.length ? [["#efc783", "Золотые номера · части дворов"]] : []),
+    ...(survey.waterCells ? [["#7da741", "Вода"]] : []),
+    ...(atlas.data.unknownWaterCells ? [["#5b9c9b", "Водная маска с неизвестным уровнем"]] : []),
+    ...(survey.playable ? [["#94c9b0", "Граница игровой зоны"]] : []),
+  ] : atlas?.mode === "relief" ? [
+    ["#7da741", "Вода по уровню и маске t3Water"],
+    ...(atlas.data.unknownWaterCells ? [["#5b9c9b", "Маска воды без известного уровня"]] : []),
+    ["#80b3a5", "Склон 8–22°"], ["#f0ac5f", "Склон от 22°"], ["#e67361", "Кромка клифа"],
+    ["#ffdfbd", "У — отдельная площадка верхнего яруса"], ["#b2e8ff", "Стрелка — подъём по рампе"],
+    ["#ffe3a2", "R — ось. Пунктир — ширина неизвестна"],
+    ["#98e1e9", "Полоса — ширина по плану"],
+  ] : atlas ? [
+    ["#d4e5d7", "Сектор 25×25 · буква по X, число по Y"],
+    ["#bfbfbf", "Точка — юнит. Квадрат — здание"],
+    ...atlas.data.owners.map(o => [o.color, `Игрок ${o.owner ?? "?"} · ${o.count} отметок`]),
+  ] : undefined;
+  const textureTotals = new Map<string, number>();
+  if (coverage) for (const block of survey.textureBlocks ?? [])
+    for (const [id, weight] of Object.entries(block.weights)) textureTotals.set(id, (textureTotals.get(id) ?? 0) + weight);
+  const paintedWeight = [...textureTotals.values()].reduce((sum, weight) => sum + weight, 0);
+  const legendRows = atlasLegend ?? (coverage ? Object.entries(coverage.legend).slice(0, 12).map(([id, note]) => {
+    const share = paintedWeight ? " · " + ((textureTotals.get(id) ?? 0) / paintedWeight * 100).toFixed(1).replace(".", ",") + "%" : "";
+    return [note.color, note.code + " · " + note.name + share];
+  }) : legend);
+  const title = overview ? "ПРИБЛИЖЕНИЕ 1 · ЗАМЫСЕЛ МИССИИ" : atlas ? sectionName : coverage ? "КАРТА ПОКРЫТИЯ" : architecture ? "АРХИТЕКТУРА ОПЕРАЦИИ" : "ТАКТИЧЕСКАЯ КАРТА";
+  const atlasStats = atlas ? [
+    `Секторов ${atlas.data.sectors.length} · Проездов ${atlas.data.routes.length} · Рамп ${atlas.data.rampCount}`,
+    ...(layout ? [] : [`Верхних площадок ${atlas.data.sites.length} от 9 клеток · Базовый ярус ${atlas.data.baseLevel}`,
+      `Кромка клифа ${atlas.data.cliffCells} кл. · ${atlas.data.waterCells === undefined ?
+        "нет данных воды" : "Вода " + atlas.data.waterCells + " кл."}`]),
+  ].map((text, i) => `<text x="${sideX}" y="${1135 - (2 - i) * 19}" font-size="12" fill="#b9cec2">${text}</text>`).join("") : "";
+  const cliffLegend = atlas?.mode === "sectors" ? (atlas.data.cliffTypes ?? []).slice(0, 3).map((type, i) => {
+    const y = 969 + i * 18;
+    return `<rect x="${sideX}" y="${y - 11}" width="13" height="13" rx="2" fill="${type.color}" fill-opacity=".4" stroke="${type.color}"/>
+      <text x="${sideX + 25}" y="${y}" fill="#bdcfbf" font-size="13">${escape(type.set ?? "Неизвестный набор")} · ${type.walls} плиток обрыва</text>`;
+  }).join("") : "";
+  return {title,legendRows,atlasStats,cliffLegend};
+}
+
+function tacticalPlacements(
+  survey:Survey,layout:boolean,overview:boolean,px:(x:number)=>number,py:(y:number)=>number,
+){
+  const {placements,width}=survey;
+  const equipment: string[] = [], landscape: string[] = [];
+  const exteriorClusters = new Set<number>();
+  const bounds = survey.playable;
+  for (const row of layout ? [] : placements) {
+    const { id, kind, x, y } = row;
+    if (overview) {
+      if (!bounds || (x >= bounds.left && x < bounds.right && y >= bounds.bottom && y < bounds.top) ||
+          kind === "Unit") continue;
+      const cluster = Math.floor(y / 2) * Math.ceil(width / 2) + Math.floor(x / 2);
+      if (exteriorClusters.has(cluster)) continue;
+      exteriorClusters.add(cluster);
+      const industrial = kind === "TerrainObject" ||
+        /Crate|Barrels|Barrier|Garage|Factory|Tank|Pipes|Floodlight|Ruin|Building|Platform/i.test(id);
+      const size = industrial ? 4.5 : 2.8;
+      landscape.push(industrial
+        ? `<rect x="${px(x)-size}" y="${py(y)-size*.56}" width="${size*2}" height="${size*1.12}" rx="1"
+          fill="#a0aa98" stroke="#1a2a21" stroke-width=".7" opacity=".66"/>`
+        : `<circle cx="${px(x)}" cy="${py(y)}" r="${size}" fill="#93b395" opacity=".58"/>`);
+      continue;
+    }
+    if (kind === "Unit" && buildings.has(id)) {
+      const size = /CommandCenter|Hatchery|Lair/.test(id) ? 25 : 13;
+      const tint = zergBuildings.has(id) ? "#c69568" : "#83c3a3";
+      const rotation = -(row.rotation ?? 0) % (2 * Math.PI) * 180 / Math.PI;
+      equipment.push(`<rect x="${-size / 2}" y="${-size / 2}" width="${size}" height="${size}" rx="2" fill="${tint}" fill-opacity=".2" stroke="${tint}" stroke-width="1.3" transform="translate(${px(x)} ${py(y)}) rotate(${rotation})"/>`);
+    } else if (kind === "Unit" && zergDefenders.has(id)) {
+      equipment.push(`<circle cx="${px(x)}" cy="${py(y)}" r="3.5" fill="#c69568"/>`);
+    } else if (/MineralField|VespeneGeyser|CreepTumor/.test(id)) {
+      equipment.push(`<circle cx="${px(x)}" cy="${py(y)}" r="${id === "VespeneGeyser" ? 4 : 2.5}" fill="${id === "CreepTumor" ? "#bd8459" : "#9cc9b6"}" opacity=".72"/>`);
+    } else if (kind === "Doodad" && /Rock|Tree|Foliage|Cactus|Crate|Barrels|Barrier|Garage|Tank|Pipes|Floodlight/.test(id)) {
+      const built = /Crate|Barrels|Barrier|Garage|Tank|Pipes|Floodlight/.test(id);
+      const size = Math.max(1.4, Math.min(6, (row.scale ?? 1) * (/Large|Garage|Tank/.test(id) ? 4.3 : 2.4)));
+      landscape.push(`<path d="M${px(x) - size} ${py(y)}l${size} ${-size * .7} ${size} ${size * .7} ${-size} ${size * .7}Z" fill="${built ? "#8cc0a7" : "#629b7a"}" opacity="${built ? ".55" : ".35"}"/>`);
+    }
+  }
+  return {equipment,landscape};
 }

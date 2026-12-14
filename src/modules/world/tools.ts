@@ -222,6 +222,10 @@ export function registerWorldTools(
     },
     (a) => withWorld(world => world.rebuild(a)),
   );
+  registerWorldVerification(server,loadWorld,tests);
+}
+
+function registerWorldVerification(server:McpServer,loadWorld:()=>Promise<WorldWorkspace>, tests:()=>ProjectTestWorkspace) {
   server.registerTool(
     "world.verify",
     {

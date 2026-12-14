@@ -645,6 +645,38 @@ export class TriggerPatchHistory {
     return true;
   }
 
+  private async inspectHistoryStep(binding: Binding, next: number, direction: "undo" | "redo") {
+    const { localizedText, hint, grammar, script, declaration, triggerState } =
+      binding.entries[Math.min(binding.cursor, next)];
+    const localizedTarget = localizedText && {
+      ...binding.target, path: localizedText.path, key: localizedText.key, locale: localizedText.locale,
+    };
+    const currentText = localizedTarget && await this.triggers.localizedTriggerText(localizedTarget);
+    if (localizedText && currentText?.text !== (direction === "undo" ? localizedText.after : localizedText.before))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_LOCALIZED_TEXT_CHANGED");
+    const hintTarget = hint && { ...binding.target, path: hint.path };
+    const currentHint = hintTarget && await this.triggers.hint(hintTarget);
+    if (hint && currentHint?.text !== (direction === "undo" ? hint.after : hint.before))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_HINT_CHANGED");
+    const grammarTarget = grammar && { ...binding.target, path: grammar.path };
+    const currentGrammar = grammarTarget && await this.triggers.grammar(grammarTarget);
+    if (grammar && (!currentGrammar || !sameGrammar(currentGrammar, direction === "undo" ? grammar.after : grammar.before)))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_CHANGED");
+    const scriptTarget = script && { ...binding.target, path: script.path };
+    if (script && scriptTarget &&
+        !sameScript(await this.triggers.customScript(scriptTarget), direction === "undo" ? script.after : script.before))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_CHANGED");
+    const declarationInput = declaration && { ...binding.target, ...declaration.scope };
+    if (declaration && declarationInput && (await this.triggers.declaration(declarationInput)).modelFingerprint !==
+        (direction === "undo" ? declaration.after : declaration.before))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_CHANGED");
+    const triggerInput = triggerState && { ...binding.target, path: triggerState.path };
+    if (triggerState && triggerInput && !sameTriggerFlags(await this.triggers.triggerState(triggerInput),
+        direction === "undo" ? triggerState.after : triggerState.before))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_TRIGGER_STATE_CHANGED");
+    return { localizedTarget, currentText, hintTarget, currentHint, grammarTarget, currentGrammar, scriptTarget, declarationInput, triggerInput };
+  }
+
   private async move(binding: Binding, direction: Direction) {
     let completed = 0;
     binding.status = "moving";
@@ -659,32 +691,7 @@ export class TriggerPatchHistory {
           const next = binding.cursor + (direction === "undo" ? -1 : 1);
           const { label, localizedText, hint, grammar, script, declaration, triggerState } =
             binding.entries[Math.min(binding.cursor, next)];
-          const localizedTarget = localizedText && {
-            ...binding.target, path: localizedText.path, key: localizedText.key, locale: localizedText.locale,
-          };
-          const currentText = localizedTarget && await this.triggers.localizedTriggerText(localizedTarget);
-          if (localizedText && currentText?.text !== (direction === "undo" ? localizedText.after : localizedText.before))
-            throw Error("LIVE_TRIGGER_PATCH_HISTORY_LOCALIZED_TEXT_CHANGED");
-          const hintTarget = hint && { ...binding.target, path: hint.path };
-          const currentHint = hintTarget && await this.triggers.hint(hintTarget);
-          if (hint && currentHint?.text !== (direction === "undo" ? hint.after : hint.before))
-            throw Error("LIVE_TRIGGER_PATCH_HISTORY_HINT_CHANGED");
-          const grammarTarget = grammar && { ...binding.target, path: grammar.path };
-          const currentGrammar = grammarTarget && await this.triggers.grammar(grammarTarget);
-          if (grammar && (!currentGrammar || !sameGrammar(currentGrammar, direction === "undo" ? grammar.after : grammar.before)))
-            throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_CHANGED");
-          const scriptTarget = script && { ...binding.target, path: script.path };
-          if (script && scriptTarget &&
-              !sameScript(await this.triggers.customScript(scriptTarget), direction === "undo" ? script.after : script.before))
-            throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_CHANGED");
-          const declarationInput = declaration && { ...binding.target, ...declaration.scope };
-          if (declaration && declarationInput && (await this.triggers.declaration(declarationInput)).modelFingerprint !==
-              (direction === "undo" ? declaration.after : declaration.before))
-            throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_CHANGED");
-          const triggerInput = triggerState && { ...binding.target, path: triggerState.path };
-          if (triggerState && triggerInput && !sameTriggerFlags(await this.triggers.triggerState(triggerInput),
-              direction === "undo" ? triggerState.after : triggerState.before))
-            throw Error("LIVE_TRIGGER_PATCH_HISTORY_TRIGGER_STATE_CHANGED");
+          const { localizedTarget, currentText, hintTarget, currentHint, grammarTarget, currentGrammar, scriptTarget, declarationInput, triggerInput } = await this.inspectHistoryStep(binding,next,direction);
           if (direction === "redo" && binding.restoreLibrary) {
             await binding.restoreLibrary(binding.id);
           } else if (!nativeLibraryUndo && (await this.command(binding, "step", direction, label)).status !== "submitted") {

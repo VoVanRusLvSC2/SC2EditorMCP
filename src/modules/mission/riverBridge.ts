@@ -1,5 +1,4 @@
 import type { Workspace } from "../../core/workspace.js";
-import { ModelMeasurements } from "../assets/measurement.js";
 import type { BrowseWorkspace } from "../browse/workspace.js";
 import type { CascWorkspace } from "../casc/workspace.js";
 import { DecorPalette } from "../placement/decorPalette.js";
@@ -53,7 +52,7 @@ export async function placeRiverBridge(
   campaign: MissionBuildSpec["terrain"]["styleCampaign"],
   waterLevel: number,
 ) {
-  const palette = new DecorPalette(browse, new ModelMeasurements(copy, casc));
+  const palette = DecorPalette.forWorkspace(browse, copy, casc);
   const names =
     campaign === "hots"
       ? ["ZerusLogBridge", "Aiur_Temple_Bridge_Destructible", "KorhalBridge"]

@@ -15,7 +15,7 @@ import { ModelMeasurements } from "../assets/measurement.js";
 import { prepareMissionCatalog } from "../mission/appearance.js";
 import { DecorPalette } from "../placement/decorPalette.js";
 import { PlacementDocument } from "../../core/formats/placementDocument.js";
-import { applyOperations, parseState } from "../terrain/operations.js";
+import { applyOperations, parseState } from "./terrainAccess.js";
 import { architecturePlacements } from "./architectureSurface.js";
 import { auditMissionArchitecture, assertMissionCirculation } from "./missionArchitectureAudit.js";
 import { readWorkplaces } from "./workplaceAccess.js";

@@ -1,15 +1,11 @@
 import { decodeXmlValue } from "../../core/xmlScanner.js";
 import { readTriggerXml as scanXml } from "./preparedXml.js";
 import type {XmlNode} from '../../core/types.js';
-import type {GuiType,Registry} from './authoring.js';
-import type {PresetJson,PresetValueJson,StructureJson,VariableJson,ElementRefJson} from './ast/types.js';
+import type {GuiType,Registry,GuiDefinitions} from './guiContracts.js';
+import type {ElementRefJson} from './ast/types.js';
 export const GUI_TYPE_CODES=["void", "abilcmd", "actor", "actorscope", "aifilter", "animlengthquery", "bank", "bitmask", "bool", "byte", "camerainfo", "cinematic", "color", "control", "conversation", "datatable", "dialog", "difficulty", "doodad", "effecthistory", "fixed", "generichandle", "int", "marker", "objective", "order", "path", "ping", "planet", "playercolor", "playergroup", "point", "portrait", "region", "reply", "revealer", "sound", "soundlink", "string", "targetfilter", "text", "timer", "transmission", "transmissionsource", "trigger", "unit", "unitfilter", "unitgroup", "wave", "waveinfo", "wavetarget", "anytype", "anycompare", "anynumber", "anygamelink", "anyvariable", "anypreset", "sameas", "sameasparent", "return", "preset", "struct", "gamelink", "filepath", "modelanim", "modelcamera", "timeofday", "datetime", "water", "convstateindex", "convcharacter", "convline", "actormsg", "attributegame", "attributeplayer", "attributevalue", "userfield", "userinstance", "fontstyle", "aidef", "aidefwave", "reference", "catalogscope", "catalogfieldname", "catalogfieldpath", "catalogentry", "layoutframe", "layoutframerel", "charge", "cooldown", "conversationtag", "gameoption", "gameoptionvalue"] as const;
-export const GUI_VARIABLE_TYPES=["abilcmd", "actor", "actorscope", "aifilter", "animlengthquery", "bank", "bitmask", "bool", "byte", "camerainfo", "cinematic", "color", "control", "conversation", "datatable", "dialog", "difficulty", "doodad", "effecthistory", "fixed", "generichandle", "int", "marker", "objective", "order", "path", "ping", "planet", "playercolor", "playergroup", "point", "portrait", "region", "reply", "revealer", "sound", "soundlink", "string", "targetfilter", "text", "timer", "transmission", "transmissionsource", "trigger", "unit", "unitfilter", "unitgroup", "wave", "waveinfo", "wavetarget", "preset", "struct", "gamelink", "filepath", "modelanim", "modelcamera", "timeofday", "datetime", "water", "convstateindex", "convcharacter", "convline", "actormsg", "attributegame", "attributeplayer", "attributevalue", "userfield", "userinstance", "fontstyle", "aidef", "aidefwave", "reference", "catalogscope", "catalogfieldname", "catalogfieldpath", "catalogentry", "layoutframe", "layoutframerel", "charge", "cooldown", "conversationtag", "gameoption", "gameoptionvalue"] as const;
-
-export type GuiTypeRef={library?:string;type?:'Preset'|'Structure';id?:string;name?:string};
-export type GuiArraySize=number|{variable:string;library?:string};
-export interface GuiMemberAccess {field:string;indices?:import('./authoring.js').GuiValue[]}
-export interface GuiDefinitions {presets:PresetJson[];presetValues:PresetValueJson[];structures:StructureJson[];variables:VariableJson[]}
+import { GUI_VARIABLE_TYPES } from "./guiContracts.js";
+export { GUI_VARIABLE_TYPES,type GuiTypeRef,type GuiDefinitions,type GuiArraySize,type GuiMemberAccess } from "./guiContracts.js";
 export const emptyDefinitions=():GuiDefinitions=>({presets:[],presetValues:[],structures:[],variables:[]});
 const xmlCache=new Map<string,GuiDefinitions>();
 export function parseGuiDefinitions(xml:string,library=''):GuiDefinitions{

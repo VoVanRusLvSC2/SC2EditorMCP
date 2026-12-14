@@ -10,7 +10,7 @@ import type {
   Position3,
 } from "./types.js";
 import { textHash, uniqueStrings, areaMeasure, LOCATION_TERMS } from "./placementSupport.js";
-import type { PlacementWorkspace } from "./workspace.js";
+import type { PlacementPlanningServices } from "./planningContracts.js";
 export type PlanPlacementLocationRequest = {
   locationType: LocationType;
   candidateIds?: string[];
@@ -38,13 +38,8 @@ export type PlanPlacementLocationRequest = {
   includeUnits?: boolean;
 };
 
-interface PlanPlacementLocationServices {
-  resolvePlaceable: PlacementWorkspace["resolvePlaceable"];
-  browse: PlacementWorkspace["browse"];
-  remember: PlacementWorkspace["remember"];
-}
 export async function planPlacementLocation(
-  services: PlanPlacementLocationServices,
+  services: PlacementPlanningServices,
   args: PlanPlacementLocationRequest,
   foundation?: PlacementDocument,
 ) {

@@ -45,6 +45,7 @@ export const testManifestSchema=z.object({
  if(m.editor&&m.editor.expected!=='passed'&&!m.editor.diagnosticIncludes)c.addIssue({code:'custom',message:'Negative Editor fixtures require diagnosticIncludes to distinguish their expected error from unrelated failures'});
  if(m.editor?.expected==='compile_failed'&&!m.editor.checks.includes('compile')||m.editor?.expected==='load_failed'&&!m.editor.checks.includes('load'))c.addIssue({code:'custom',message:'Expected failure requires the corresponding Editor check'});
  if(m.editor?.gameArtifact==='native_saved'&&(!m.game||m.editor.expected!=='passed'||!m.editor.checks.includes('save_reopen')))c.addIssue({code:'custom',message:'native_saved requires a game suite and a successful save_reopen check'});
+}).superRefine((m,c)=>{
  const ids=new Set<string>();
  for(const d of m.dependencies){if(ids.has(d.id))c.addIssue({code:'custom',message:'Duplicate dependency: '+d.id});ids.add(d.id);}
  ids.clear();

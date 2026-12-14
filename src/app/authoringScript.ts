@@ -2,7 +2,7 @@ import type { BatchStep, BatchTool } from "./mcpBatch.js";
 import { coalesceDataAuthoringSteps } from "./authoringDataGroups.js";
 import { coalesceAuthoringSteps } from "./authoringGroups.js";
 import { refreshAuthoringAllowed } from "../modules/editorLive/refreshPolicy.js";
-import { fontStyleFile } from "../modules/map/fontStyleLoad.js";
+import { fontStyleFile } from "../core/formats/fontStylePaths.js";
 
 import { expandAuthoringCommand, type AuthorMode } from "./authoringLifecycle.js";
 import { dataRecipeCommands } from "./dataRecipeCommands.js";
@@ -427,11 +427,12 @@ function area(args: Args) {
   if (at !== undefined || radius !== undefined) throw new Error("AUTHOR_AREA_INCOMPLETE");
   return undefined;
 }
-function shorthand(
+type ShorthandCommand = { tool: string; args: Args; saveFile?: string };
+function liveAndSceneShorthand(
   name: string,
   args: Args,
   block?: string,
-): { tool: string; args: Args; saveFile?: string } {
+): ShorthandCommand | undefined {
   if (name === "live.placement.group" || name === "live.placement.start") {
     const type = take(args, "type"),
       points = take(args, "points"),
@@ -542,6 +543,13 @@ function shorthand(
       saveFile: Object.values(stringFiles)[0],
     };
   }
+}
+
+function layoutAndScriptShorthand(
+  name: string,
+  args: Args,
+  block?: string,
+): ShorthandCommand | undefined {
   if (name === "ui.apply" || name === "data.apply")
     return { tool: name, args, saveFile: typeof args.file === "string" ? args.file : undefined };
   if (["ui.frame", "ui.property", "ui.anchor", "ui.remove", "ui.template"].includes(name)) {
@@ -622,6 +630,9 @@ function shorthand(
           : { op: "function.body", file, name: functionName, body: block };
     return { tool: "script.plan", args: { operations: [operation] }, saveFile: file };
   }
+}
+
+function terrainAndObjectShorthand(name: string, args: Args): ShorthandCommand | undefined {
   if (
     [
       "terrain.paint",
@@ -721,6 +732,9 @@ function shorthand(
       if (args.snapToTerrain === undefined) args.snapToTerrain = true;
     }
   }
+}
+
+function catalogShorthand(name: string, args: Args): ShorthandCommand | undefined {
   if (name === "data.set") {
     const object = take(args, "id"),
       path = take(args, "path"),
@@ -777,6 +791,9 @@ function shorthand(
             : "Base.SC2Data/GameData/UnitData.xml");
     return { tool: aliases[name] ?? name, args: { file, ...args }, saveFile: String(file) };
   }
+}
+
+function projectResourceShorthand(name: string, args: Args): ShorthandCommand | undefined {
   if (name === "assets.inspect_many") {
     const files = take(args, "files");
     args.files = typeof files === "string" ? files.split(",").map((file) => file.trim()) : files;
@@ -879,6 +896,9 @@ function shorthand(
   if (name === "data.find" && args.text === undefined && args.id !== undefined) {
     args.ids = [take(args, "id")];
   }
+}
+
+function triggerShorthand(name: string, args: Args, block?: string): ShorthandCommand | undefined {
   if (name === "gui.plan") return { tool: "trigger.plan_file", args };
   if (name === "gui.script") {
     const identifier = take(args, "identifier"),
@@ -909,6 +929,16 @@ function shorthand(
     return { tool: "trigger.organize", args: { ...args, assignments: [{ type, id, folder }] } };
   }
   if (name === "logic.gui") throw new Error("AUTHOR_GUI_EXPLICIT: use gui.plan file=...");
+}
+function shorthand(name: string, args: Args, block?: string): ShorthandCommand {
+  const expanded =
+    liveAndSceneShorthand(name, args, block) ??
+    layoutAndScriptShorthand(name, args, block) ??
+    terrainAndObjectShorthand(name, args) ??
+    catalogShorthand(name, args) ??
+    projectResourceShorthand(name, args) ??
+    triggerShorthand(name, args, block);
+  if (expanded) return expanded;
   const tool = aliases[name] ?? name;
   if (!directCommands.has(name) && !directCommands.has(tool))
     throw new Error("AUTHOR_COMMAND_UNSUPPORTED: " + name);

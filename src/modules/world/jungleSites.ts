@@ -1,4 +1,4 @@
-import { editNativeGeometry } from "../terrain/nativeGeometry.js";
+import { editNativeGeometry } from "./terrainAccess.js";
 import { areaDistance, segmentDistance } from "../../core/geometry.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2, TerrainArea, TerrainOperation } from "../terrain/types.js";

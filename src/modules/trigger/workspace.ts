@@ -1,3 +1,4 @@
+import type { GuiTriggerPlan } from "./planGuiTriggers.js";
 import { type Kind, list, libraryId, graft } from "./triggerTransfer.js";
 import { localizedNames, labelTables } from "./labelTables.js";
 import { key, graph, trigger } from "./guiGraph.js";
@@ -474,20 +475,7 @@ export class TriggerWorkspace {
     );
     return { ...transaction, copiedElements: result?.copied, eventOrActionId: result?.rootId };
   }
-  private readonly plans = new PlanStore<{
-    before: string;
-    xml: string;
-    schema: string;
-    schemaFile: string;
-    root: string;
-    strings: Map<string, string>;
-    stringRevisions: Map<string, string>;
-    catalogRevision?: string;
-    objectsRevision?: string;
-    regionsRevision?: string;
-    libraryRevision?: string;
-    needsCatalogs?: boolean;
-  }>(32, 32 * 1024 * 1024, "GUI_PLAN_BYTE_LIMIT");
+  private readonly plans = new PlanStore<GuiTriggerPlan>(32, 32 * 1024 * 1024, "GUI_PLAN_BYTE_LIMIT");
   searchFunctions(query = "", offset = 0, limit = 50) {
     const r = registry(this.registryFile),
       needle = query.toLowerCase(),

@@ -6,7 +6,7 @@ import { reviewSpill, type LooseLight } from "./sceneSpill.js";
 import { silhouetteReview, frontageReview } from "./gameSilhouette.js";
 import { inspectFrameBorder } from "./frameBorders.js";
 import { materialSeams } from "./materialSeams.js";
-import { parseState } from "../terrain/operations.js";
+import { parseState } from "./terrainAccess.js";
 import { inspectPlaythrough } from "./playthroughReview.js";
 import { assessRequiredViews, type ViewRequest } from "./sceneReview.js";
 import { createHash } from "node:crypto";
@@ -62,55 +62,8 @@ export function campaignCriticDecision(technicalFailures: string[], frames: Fram
 export async function reviewCampaignBuild(workspace: Workspace, input: CriticInput,
   build: CampaignCriticBuild, key: (file: string) => string,
   gameplay?:Awaited<ReturnType<typeof import("./gameComposition.js").inspectGameComposition>>) {
-  const archive = await readArchive(workspace, build.archive, input.revision);
-  const technicalFailures: string[] = [];
-  const audit: Audit | undefined = build.architecture && JSON.parse(await fs.readFile(
-    workspace.resolveUserPath(build.architecture.audit), "utf8"));
-  if (!audit || audit.archiveSha256 !== input.revision || !audit.archiveComponentsVerified || !build.archiveReopened)
-    technicalFailures.push("Packed campaign terrain, architecture or placements were not verified on this revision.");
-  else technicalFailures.push(...evaluateWorldPolicy(audit));
-  if (input.reference) {
-    if (input.reference.revision === input.revision) throw Error("WORLD_CRITIC_REFERENCE_EQUALS_CANDIDATE");
-    await readArchive(workspace, input.reference.archive, input.reference.revision);
-  }
-  const verifiedViews:{id:string;frame:Awaited<ReturnType<typeof inspectNativeFrame>>}[]=[];
-  const viewHashes=new Set<string>();
-  for(const view of input.views??[]){
-    if(!audit?.requiredViews?.some(v=>v.id===view.id)||verifiedViews.some(v=>v.id===view.id))
-      throw Error("WORLD_CRITIC_UNEXPECTED_VIEW: "+view.id);
-    const frame=await inspectNativeFrame(workspace,view,input.revision);
-    if(viewHashes.has(frame.sha256))throw Error("WORLD_CRITIC_DUPLICATE_VIEW: "+view.id);
-    viewHashes.add(frame.sha256);
-    verifiedViews.push({id:view.id,frame});
-  }
-  const frames = [];
-  const evidenceKeys = new Set<string>();
-  for (const pair of input.frames ?? []) {
-    const [reference, candidate] = await Promise.all([
-      inspectNativeFrame(workspace, pair.reference, input.reference!.revision),
-      inspectNativeFrame(workspace, pair.candidate, input.revision),
-    ]);
-    if (reference.overview && (!reference.objectFilters?.units || !reference.objectFilters.doodads))
-      throw Error("WORLD_CRITIC_FILTERED_OVERVIEW");
-    const evidence = `${reference.sha256}:${candidate.sha256}`;
-    if (evidenceKeys.has(evidence)) throw Error("WORLD_CRITIC_DUPLICATE_FRAME_PAIR");
-    evidenceKeys.add(evidence);
-    if(audit?.requiredViews?.some(view=>view.id===pair.id)){
-      if(verifiedViews.some(v=>v.id===pair.id)||viewHashes.has(candidate.sha256))throw Error("WORLD_CRITIC_DUPLICATE_VIEW: "+pair.id);
-      verifiedViews.push({id:pair.id,frame:candidate});
-      viewHashes.add(candidate.sha256);
-    }
-    const matched=nativeFramePair(reference,candidate);
-    const info={id:pair.id,title:pair.title,purpose:pair.purpose,...matched};
-    if(input.terrainOverviewId===pair.id){
-      if(audit?.requiredViews?.some(v=>v.id===pair.id))throw Error("WORLD_TERRAIN_OVERVIEW_RESERVED_VIEW");
-      const extent=await compareTerrainExtent(workspace.resolveUserPath(input.reference!.archive),
-        workspace.resolveUserPath(build.archive),reference,candidate);
-      await readArchive(workspace,input.reference!.archive,input.reference!.revision);
-      await readArchive(workspace,build.archive,input.revision);
-      frames.push({...info,kind:"terrain-overview" as const,extent});
-    }else frames.push(info);
-  }
+  const {archive,technicalFailures,audit,verifiedViews,viewHashes,frames} =
+    await inspectCampaignEvidence(workspace,input,build);
   const baseDecision = campaignCriticDecision(technicalFailures, frames.map(frame => ({
     id: frame.id, kind: frame.kind,
   })), input.observations);
@@ -123,50 +76,11 @@ export async function reviewCampaignBuild(workspace: Workspace, input: CriticInp
   const initialReview=assessRequiredViews(required.filter(v=>v.phase==="initial"||!phaseIds.has(v.id)),verifiedViews);
   const spill=await reviewSpill(audit?.compositionAudit?.spares??[],required,verifiedViews,
     new Set(initialReview.verified.map(v=>v.id)));
-  const borders=[];
-  for(const entry of initialReview.verified){
-    const original=verifiedViews.find(v=>v.id===entry.id)!.frame as Awaited<ReturnType<typeof inspectNativeFrame>>;
-    const view=required.find(v=>v.id===entry.id)!;
-    const edge=await inspectFrameBorder(original.bytes,view);
-    if(!edge)continue;
-    const correction=input.reframed?.find(v=>v.id===entry.id);
-    if(!correction){borders.push({...edge,status:"review"});continue;}
-    if(!edge.camera)throw Error("WORLD_VIEW_REFRAME_UNAVAILABLE");
-    const revised=await inspectNativeFrame(workspace,correction,input.revision);
-    const target={...view,camera:edge.camera};
-    const confirmation=assessRequiredViews([target],[{id:view.id,frame:revised}]);
-    if(viewHashes.has(revised.sha256)||confirmation.missing.length||original.width!==revised.width||
-       original.height!==revised.height||original.backend!==revised.backend)throw Error("WORLD_INVALID_REFRAME "+entry.id);
-    viewHashes.add(revised.sha256);
-    const remaining=await inspectFrameBorder(revised.bytes,target);
-    borders.push({...edge,sha256:revised.sha256,remaining,status:remaining||confirmation.repairs.length?"review":"reframed"});
-  }
-  if((input.reframed?.length??0)!==borders.filter(b=>"sha256" in b).length)throw Error("WORLD_UNEXPECTED_REFRAME");
+  const borders=await verifyReframedBorders(workspace,input,initialReview,verifiedViews,required,viewHashes);
   const viewReview={...initialReview,borders};
   const missingPhases=required.filter(v=>v.phase!=="initial"&&!phaseIds.has(v.id));
 
-  let seams=audit?.compositionAudit?.materialSeams;
-  // Early composition audits predate the seam scan. Replay only on retained
-  // component bytes with matching digests and the original playable rectangle.
-  const atlas=build.architecture?.atlas;
-  if(!seams&&audit?.compositionAudit&&audit.components&&atlas){
-    const files=new Map<string,Buffer>();
-    try{
-      const data=await fs.readFile(workspace.resolveUserPath(atlas.survey));
-      if(digest(data)!==atlas.surveySha256)throw Error("WORLD_CRITIC_SURVEY_CHANGED");
-      const survey=JSON.parse(data.toString("utf8"));
-      if(survey.source?.sha256!==input.revision||survey.source?.planId!==input.planId)throw Error("WORLD_CRITIC_SURVEY_REVISION");
-      for(const [name,sha] of Object.entries(audit.components)){
-        if(!/^t3[A-Za-z0-9.]+$/.test(name))continue;
-        const component=await fs.readFile(workspace.resolveUserPath(path.join(path.dirname(build.archive),"components",name)));
-        if(digest(component)!==sha)throw Error("WORLD_CRITIC_COMPONENT_CHANGED "+name);
-        files.set(name,component);
-      }
-      if(files.has("t3TextureMasks")&&survey.playable)seams=materialSeams(parseState(files),survey.playable);
-    }catch(error){
-      if((error as NodeJS.ErrnoException).code!=="ENOENT")throw error;
-    }
-  }
+  const seams = await inspectMaterialSeams(workspace,input,build,audit);
   const projections=sightlines?.gameFrames?.map(f=>({...f,review:silhouetteReview(f)}));
   const meshReview=sightlines?.checks.filter(v=>v.status!=="no_mesh_intersection")??[];
   const sceneChecks=audit?.compositionAudit?.scenes?.map(scene=>{
@@ -246,4 +160,112 @@ export function assertCampaignRefinement(original: WorldSpec, candidate: WorldSp
   });
   if (JSON.stringify(fixed(original)) !== JSON.stringify(fixed(candidate)))
     throw Error("WORLD_CRITIC_REFINEMENT_CHANGED_MISSION_CONTRACT");
+}
+
+async function inspectMaterialSeams(
+  workspace:Workspace,input:CriticInput,build:CampaignCriticBuild,audit:Audit|undefined,
+){
+  let seams=audit?.compositionAudit?.materialSeams;
+  // Early composition audits predate the seam scan. Replay only on retained
+  // component bytes with matching digests and the original playable rectangle.
+  const atlas=build.architecture?.atlas;
+  if(!seams&&audit?.compositionAudit&&audit.components&&atlas){
+    const files=new Map<string,Buffer>();
+    try{
+      const data=await fs.readFile(workspace.resolveUserPath(atlas.survey));
+      if(digest(data)!==atlas.surveySha256)throw Error("WORLD_CRITIC_SURVEY_CHANGED");
+      const survey=JSON.parse(data.toString("utf8"));
+      if(survey.source?.sha256!==input.revision||survey.source?.planId!==input.planId)throw Error("WORLD_CRITIC_SURVEY_REVISION");
+      for(const [name,sha] of Object.entries(audit.components)){
+        if(!/^t3[A-Za-z0-9.]+$/.test(name))continue;
+        const component=await fs.readFile(workspace.resolveUserPath(path.join(path.dirname(build.archive),"components",name)));
+        if(digest(component)!==sha)throw Error("WORLD_CRITIC_COMPONENT_CHANGED "+name);
+        files.set(name,component);
+      }
+      if(files.has("t3TextureMasks")&&survey.playable)seams=materialSeams(parseState(files),survey.playable);
+    }catch(error){
+      if((error as NodeJS.ErrnoException).code!=="ENOENT")throw error;
+    }
+  }
+  return seams;
+}
+
+async function verifyReframedBorders(
+  workspace:Workspace,input:CriticInput,initialReview:ReturnType<typeof assessRequiredViews>,
+  verifiedViews:Awaited<ReturnType<typeof inspectCampaignEvidence>>["verifiedViews"],
+  required:NonNullable<Audit["requiredViews"]>,viewHashes:Set<string>,
+){
+  const borders=[];
+  for(const entry of initialReview.verified){
+    const original=verifiedViews.find(v=>v.id===entry.id)!.frame as Awaited<ReturnType<typeof inspectNativeFrame>>;
+    const view=required.find(v=>v.id===entry.id)!;
+    const edge=await inspectFrameBorder(original.bytes,view);
+    if(!edge)continue;
+    const correction=input.reframed?.find(v=>v.id===entry.id);
+    if(!correction){borders.push({...edge,status:"review"});continue;}
+    if(!edge.camera)throw Error("WORLD_VIEW_REFRAME_UNAVAILABLE");
+    const revised=await inspectNativeFrame(workspace,correction,input.revision);
+    const target={...view,camera:edge.camera};
+    const confirmation=assessRequiredViews([target],[{id:view.id,frame:revised}]);
+    if(viewHashes.has(revised.sha256)||confirmation.missing.length||original.width!==revised.width||
+       original.height!==revised.height||original.backend!==revised.backend)throw Error("WORLD_INVALID_REFRAME "+entry.id);
+    viewHashes.add(revised.sha256);
+    const remaining=await inspectFrameBorder(revised.bytes,target);
+    borders.push({...edge,sha256:revised.sha256,remaining,status:remaining||confirmation.repairs.length?"review":"reframed"});
+  }
+  if((input.reframed?.length??0)!==borders.filter(b=>"sha256" in b).length)throw Error("WORLD_UNEXPECTED_REFRAME");
+  return borders;
+}
+
+async function inspectCampaignEvidence(workspace:Workspace,input:CriticInput,build:CampaignCriticBuild){
+  const archive = await readArchive(workspace, build.archive, input.revision);
+  const technicalFailures: string[] = [];
+  const audit: Audit | undefined = build.architecture && JSON.parse(await fs.readFile(
+    workspace.resolveUserPath(build.architecture.audit), "utf8"));
+  if (!audit || audit.archiveSha256 !== input.revision || !audit.archiveComponentsVerified || !build.archiveReopened)
+    technicalFailures.push("Packed campaign terrain, architecture or placements were not verified on this revision.");
+  else technicalFailures.push(...evaluateWorldPolicy(audit));
+  if (input.reference) {
+    if (input.reference.revision === input.revision) throw Error("WORLD_CRITIC_REFERENCE_EQUALS_CANDIDATE");
+    await readArchive(workspace, input.reference.archive, input.reference.revision);
+  }
+  const verifiedViews:{id:string;frame:Awaited<ReturnType<typeof inspectNativeFrame>>}[]=[];
+  const viewHashes=new Set<string>();
+  for(const view of input.views??[]){
+    if(!audit?.requiredViews?.some(v=>v.id===view.id)||verifiedViews.some(v=>v.id===view.id))
+      throw Error("WORLD_CRITIC_UNEXPECTED_VIEW: "+view.id);
+    const frame=await inspectNativeFrame(workspace,view,input.revision);
+    if(viewHashes.has(frame.sha256))throw Error("WORLD_CRITIC_DUPLICATE_VIEW: "+view.id);
+    viewHashes.add(frame.sha256);
+    verifiedViews.push({id:view.id,frame});
+  }
+  const frames = [];
+  const evidenceKeys = new Set<string>();
+  for (const pair of input.frames ?? []) {
+    const [reference, candidate] = await Promise.all([
+      inspectNativeFrame(workspace, pair.reference, input.reference!.revision),
+      inspectNativeFrame(workspace, pair.candidate, input.revision),
+    ]);
+    if (reference.overview && (!reference.objectFilters?.units || !reference.objectFilters.doodads))
+      throw Error("WORLD_CRITIC_FILTERED_OVERVIEW");
+    const evidence = `${reference.sha256}:${candidate.sha256}`;
+    if (evidenceKeys.has(evidence)) throw Error("WORLD_CRITIC_DUPLICATE_FRAME_PAIR");
+    evidenceKeys.add(evidence);
+    if(audit?.requiredViews?.some(view=>view.id===pair.id)){
+      if(verifiedViews.some(v=>v.id===pair.id)||viewHashes.has(candidate.sha256))throw Error("WORLD_CRITIC_DUPLICATE_VIEW: "+pair.id);
+      verifiedViews.push({id:pair.id,frame:candidate});
+      viewHashes.add(candidate.sha256);
+    }
+    const matched=nativeFramePair(reference,candidate);
+    const info={id:pair.id,title:pair.title,purpose:pair.purpose,...matched};
+    if(input.terrainOverviewId===pair.id){
+      if(audit?.requiredViews?.some(v=>v.id===pair.id))throw Error("WORLD_TERRAIN_OVERVIEW_RESERVED_VIEW");
+      const extent=await compareTerrainExtent(workspace.resolveUserPath(input.reference!.archive),
+        workspace.resolveUserPath(build.archive),reference,candidate);
+      await readArchive(workspace,input.reference!.archive,input.reference!.revision);
+      await readArchive(workspace,build.archive,input.revision);
+      frames.push({...info,kind:"terrain-overview" as const,extent});
+    }else frames.push(info);
+  }
+  return {archive,technicalFailures,audit,verifiedViews,viewHashes,frames};
 }

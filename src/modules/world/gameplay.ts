@@ -728,47 +728,10 @@ export function templeAssaultTriggers(mission: TempleAssaultBinding): GuiRequest
   const relayClock = (i: number) => "TempleRelayTime" + (i + 1);
   const outpostMarker = (i: number) => "TemplePostMarker" + (i + 1);
   const fortMarker = (i: number) => "TempleFortMarker" + (i + 1);
-  const unit = (objectId: number): GuiValue => ({ kind: "unit", objectId });
-  const point = ({ x, y }: Point2) => call("Point", { x: fixed(x), y: fixed(y) });
-  const label = (value: string, russian?: string): GuiValue =>
-    ({ kind: "text", value, ...(russian ? { translations: { ruRU: russian } } : {}) });
-  const assign = (v: GuiValue, val: GuiValue) => action("SetVariable", { var: v, val });
-  const increment = (v: GuiValue) => assign(v, call("ArithmeticInt", {
-    val1: v, op: preset("plus"), val2: int(1),
-  }));
-  const alive = (id: number, expected: boolean) =>
-    comparison(call("UnitIsAlive", { u: unit(id) }), "eq", bool(expected));
-  const periodic = (seconds: number) =>
-    event("TriggerAddEventTimePeriodic", { dur: fixed(seconds), timeType: preset("game") });
-  const step = (index: number) => comparison(phase, "eq", int(index));
-  const active = comparison(phase, "lt", int(2));
-  const players = call("PlayerGroupSingle", { p: int(1) });
-  const message = (s: string) => action("UIDisplayMessage", {
-    players, messageArea: preset("Warning"), message: label(s),
-  });
-  const mark = (p: Point2) => action("MinimapPing", {
-    players, pos: point(p), dur: fixed(10),
-    color: call("Color", { r: fixed(85), g: fixed(88), b: fixed(42) }),
-  });
-  const mapMarker = (p: Point2, name: GuiValue, v: GuiValue, red: number, green: number, blue: number) => [
-    action("PingCreate", {
-      players, model: { kind: "gamelink", domain: "Model", id: "PingObjective" }, position: point(p),
-      color: call("Color", { r: fixed(red), g: fixed(green), b: fixed(blue) }), duration: fixed(7200),
-    }),
-    assign(v, call("PingLastCreated", {})),
-    action("PingSetTooltip", { ping: v, tooltip: name }),
-    action("PingSetUsePlayerVision", { ping: v, usePlayerVision: bool(false) }),
-  ];
-  const clearMarker = (ping: GuiValue) => action("PingDestroy", { ping });
-  const objective = (name: GuiValue, description: GuiValue, priority: string, v: GuiValue) => [
-    action("ObjectiveCreate", {
-      name, description,
-      state: preset("Active"), primary: preset(priority),
-    }),
-    assign(v, call("ObjectiveLastCreated", {})),
-  ];
-  const complete = (objective: GuiValue) =>
-    action("ObjectiveSetState", { objective, state: preset("Completed") });
+  const {
+    unit, point, label, assign, increment, alive, periodic, step, active,
+    players, message, mark, mapMarker, clearMarker, objective, complete,
+  } = templeAssaultActions(phase);
   const condition = (when: GuiCall[], then: GuiCall[], otherwise: GuiCall[] = []): GuiCall => ({
     kind: "Action", function: "IfThenElse", args: {},
     children: [
@@ -1105,4 +1068,52 @@ export function worldTriggers(
       finish(index + 1, true),
     ],
   }));
+}
+
+function templeAssaultActions(phase: GuiValue) {
+  const unit = (objectId: number): GuiValue => ({ kind: "unit", objectId });
+  const point = ({ x, y }: Point2) => call("Point", { x: fixed(x), y: fixed(y) });
+  const label = (value: string, russian?: string): GuiValue =>
+    ({ kind: "text", value, ...(russian ? { translations: { ruRU: russian } } : {}) });
+  const assign = (v: GuiValue, val: GuiValue) => action("SetVariable", { var: v, val });
+  const increment = (v: GuiValue) => assign(v, call("ArithmeticInt", {
+    val1: v, op: preset("plus"), val2: int(1),
+  }));
+  const alive = (id: number, expected: boolean) =>
+    comparison(call("UnitIsAlive", { u: unit(id) }), "eq", bool(expected));
+  const periodic = (seconds: number) =>
+    event("TriggerAddEventTimePeriodic", { dur: fixed(seconds), timeType: preset("game") });
+  const step = (index: number) => comparison(phase, "eq", int(index));
+  const active = comparison(phase, "lt", int(2));
+  const players = call("PlayerGroupSingle", { p: int(1) });
+  const message = (s: string) => action("UIDisplayMessage", {
+    players, messageArea: preset("Warning"), message: label(s),
+  });
+  const mark = (p: Point2) => action("MinimapPing", {
+    players, pos: point(p), dur: fixed(10),
+    color: call("Color", { r: fixed(85), g: fixed(88), b: fixed(42) }),
+  });
+  const mapMarker = (p: Point2, name: GuiValue, v: GuiValue, red: number, green: number, blue: number) => [
+    action("PingCreate", {
+      players, model: { kind: "gamelink", domain: "Model", id: "PingObjective" }, position: point(p),
+      color: call("Color", { r: fixed(red), g: fixed(green), b: fixed(blue) }), duration: fixed(7200),
+    }),
+    assign(v, call("PingLastCreated", {})),
+    action("PingSetTooltip", { ping: v, tooltip: name }),
+    action("PingSetUsePlayerVision", { ping: v, usePlayerVision: bool(false) }),
+  ];
+  const clearMarker = (ping: GuiValue) => action("PingDestroy", { ping });
+  const objective = (name: GuiValue, description: GuiValue, priority: string, v: GuiValue) => [
+    action("ObjectiveCreate", {
+      name, description,
+      state: preset("Active"), primary: preset(priority),
+    }),
+    assign(v, call("ObjectiveLastCreated", {})),
+  ];
+  const complete = (objective: GuiValue) =>
+    action("ObjectiveSetState", { objective, state: preset("Completed") });
+  return {
+    unit, point, label, assign, increment, alive, periodic, step, active,
+    players, message, mark, mapMarker, clearMarker, objective, complete,
+  };
 }

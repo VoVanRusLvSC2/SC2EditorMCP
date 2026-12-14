@@ -5,7 +5,7 @@ import { scanXml } from "../../core/xmlScanner.js";
 import type { XmlNode } from "../../core/types.js";
 import { dataDomainFromType, isDataObjectType } from "../../core/formats/catalogDomains.js";
 import { formatDataFieldPath, parseDataFieldPath } from "./fieldPath.js";
-import type { DataField, DataFieldPathSegment, DataNativeFieldSpec, DataObject, DataObjectSelector, DataScalar } from "./types.js";
+import type { DataField, DataFieldPathSegment, DataNativeFieldSpec, DataObject, DataObjectSelector, DataScalar } from "./fieldContracts.js";
 
 function escapeXml(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("\"", "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("'", "&apos;");

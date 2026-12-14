@@ -12,18 +12,7 @@ import {readArchiveTerrainLoadContract} from '../../archive/terrainLoadContract.
 import {testManifestSchema,testVerdict,type TestManifest,type TestCheck,type CheckState} from './schemas.js';
 import {NativeWorkflowGate} from './gate.js';
 import {readArchiveMapInfo,routeBoundsCheck} from './playableBounds.js';
-import {observeStartupEvents} from './startupEvents.js';
-import {runActionCheck} from './actionChecks.js';
 import {testStorageChecks,type StorageProbe} from './storagePreflight.js';
-import {runFormationCheck} from './formationChecks.js';
-import {runCombatCheck} from './combatChecks.js';
-import {runPresentationCheck,readOwnedRecordingMedia} from './presentationChecks.js';
-import {runRouteCheck} from './routeChecks.js';
-import {runCounterattack} from './counterattack.js';
-import {inspectVictoryFrames} from './visualVictory.js';
-import {observeResultScreen,resultCapture} from './resultScreen.js';
-import {preparePadProbe} from './padPreparation.js';
-import {observePadQueries} from './padChecks.js';
 import {planQuality,qualityPlanSchema} from './qualityPlan.js';
 import {prepareVisualReview,recordVisualObservations,visualReviewSchema,visualObservationSchema,type VisualReviewContext} from './visualReview.js';
 import {compareVisualReviews,visualCompareSchema} from './visualReview.js';
@@ -253,16 +242,16 @@ export class ProjectTestWorkspace {
      j.checks.push({id:'game.ready',status:found?'passed':'failed',required:true,reason:found?undefined:'Named startup unit and any declared vitals were not observed before the deadline'});if(!found)return;
     }
     const before=await runtime.game.call('game.diagnostics',{limit:128});await this.record(j,'diagnostics_before',before);
-    const resultBaseline=m.game.resultScreen?await resultCapture(j.directory,'ResultBefore',(method,args)=>runtime!.game.call(method,args)).catch(()=>undefined):undefined;
+    const resultBaseline=m.game.resultScreen?await (await import('./resultScreen.js')).resultCapture(j.directory,'ResultBefore',(method,args)=>runtime!.game.call(method,args)).catch(()=>undefined):undefined;
     if(m.game.startupEvents.length){
      j.phase='startup_events';
-     j.checks.push(...await observeStartupEvents(m.game.startupEvents,{call:(method,args)=>runtime!.game.call(method,args),body:testBody,checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,record:async(page,result)=>{const id='startup_events_'+page;await this.record(j,id,result);return path.join(j.directory,id+'.json');}}));
+     j.checks.push(...await (await import("./startupEvents.js")).observeStartupEvents(m.game.startupEvents,{call:(method,args)=>runtime!.game.call(method,args),body:testBody,checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,record:async(page,result)=>{const id='startup_events_'+page;await this.record(j,id,result);return path.join(j.directory,id+'.json');}}));
     }
     for(const route of m.game.routes){for(const reverse of route.bidirectional?[false,true]:[false]){this.checkCancel(j);j.phase='route:'+route.id;if(!await this.route(j,runtime.game,route,reverse))return;}}
     for(const formation of m.game.formations)for(const reverse of formation.bidirectional?[false,true]:[false]){
      this.checkCancel(j);j.phase='formation:'+formation.id;const direction=reverse?'reverse':'forward',prefix='formation_'+formation.id+'_'+direction;
      const selected=formation.viewId?m.game.views.find(v=>v.id===formation.viewId):undefined;
-     const result=await runFormationCheck(formation,m.game.points[reverse?formation.to:formation.from],m.game.points[reverse?formation.from:formation.to],reverse,{
+     const result=await (await import("./formationChecks.js")).runFormationCheck(formation,m.game.points[reverse?formation.to:formation.from],m.game.points[reverse?formation.from:formation.to],reverse,{
       call:(method,args)=>runtime!.game.call(method,args),body:testBody,state:responseState,checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,
       record:async(name,value)=>{const stem=prefix+'_'+name;await this.record(j,stem,value);return path.join(j.directory,stem+'.json');},
       ...(selected?{captureRequired:formation.required&&selected.required,capture:()=>this.view(j,runtime!.game,{...selected,required:formation.required&&selected.required},{id:'formation:'+formation.id+':'+direction+':frame',file:'Formation_'+formation.id+'_'+direction+'.png'})}:{})
@@ -272,7 +261,7 @@ export class ProjectTestWorkspace {
     for(const combat of m.game.combats){
      this.checkCancel(j);j.phase='combat:'+combat.id;
      const selected=combat.viewId?m.game.views.find(v=>v.id===combat.viewId):undefined;
-     const result=await runCombatCheck(combat,m.game.points,{
+     const result=await (await import("./combatChecks.js")).runCombatCheck(combat,m.game.points,{
       call:(method,args)=>runtime!.game.call(method,args),body:testBody,state:responseState,checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,
       record:async(name,value)=>{const stem='combat_'+combat.id+'_'+name;await this.record(j,stem,value);return path.join(j.directory,stem+'.json');},
       ...(selected?{capture:()=>this.view(j,runtime!.game,selected,{id:'combat:'+combat.id+':frame',file:'Combat_'+combat.id+'.png'})}:{})
@@ -284,13 +273,14 @@ export class ProjectTestWorkspace {
     for(const action of m.game.actions){
      this.checkCancel(j);j.phase='action:'+action.id;
      if(actionBlocked){const skipped={status:'inconclusive' as const,reason:'A prior action check was not confirmed; this action was not submitted',actionSubmitted:false};await this.record(j,'action_'+action.id+'_result',skipped);j.checks.push({id:'action:'+action.id,...skipped,required:action.required});continue;}
-     const observed=await runActionCheck(action,{call:(method,args)=>runtime!.game.call(method,args),action:runtime.game.action?args=>runtime!.game.action!(args):undefined,checkCancel:()=>this.checkCancel(j),record:(name,value)=>this.record(j,'action_'+action.id+'_'+name,value)});
+     const observed=await (await import("./actionChecks.js")).runActionCheck(action,{call:(method,args)=>runtime!.game.call(method,args),action:runtime.game.action?args=>runtime!.game.action!(args):undefined,checkCancel:()=>this.checkCancel(j),record:(name,value)=>this.record(j,'action_'+action.id+'_'+name,value)});
      j.checks.push({id:'action:'+action.id,status:observed.status,required:action.required,reason:observed.reason,evidence:{report:path.join(j.directory,'action_'+action.id+'_result.json'),actionSubmitted:observed.actionSubmitted,matchedEvents:observed.observation?.events.filter(e=>e.matched).length??0,scope:observed.scope}});
      actionBlocked=observed.status!=='passed';
     }
     for(const presentation of m.game.presentations){
      this.checkCancel(j);j.phase='presentation:'+presentation.id;
      const selected=m.game.views.find(v=>v.id===presentation.viewId)!;
+     const {runPresentationCheck,readOwnedRecordingMedia}=await import("./presentationChecks.js");
      const result=await runPresentationCheck(presentation,{
       call:(method,args)=>runtime!.game.call(method,args),body:testBody,state:responseState,checkCancel:()=>this.checkCancel(j),
       camera:()=>this.view(j,runtime!.game,selected,{id:'presentation:'+presentation.id+':before',file:'Presentation_'+presentation.id+'_before.png'}),
@@ -306,7 +296,7 @@ export class ProjectTestWorkspace {
     if(m.game.capture){this.checkCancel(j);j.phase='capture';const r=await runtime.game.call('game.capture',{include_ui:true});const png=r.content.find(c=>c.type==='image');if(png?.type==='image'){const b=Buffer.from(png.data,'base64');await fs.writeFile(path.join(j.directory,'Game.png'),b);j.checks.push({id:'game.capture',status:responseState(r),required:false,evidence:{file:path.join(j.directory,'Game.png'),sha256:digest(b),visualReview:'not_checked'}});}else j.checks.push({id:'game.capture',status:'inconclusive',required:false,reason:'No native image returned'});}
     if(m.game.counterattack){
      j.phase='counterattack';
-     const counterattack=await runCounterattack(m.game.counterattack,{
+     const counterattack=await (await import("./counterattack.js")).runCounterattack(m.game.counterattack,{
       call:(method,args)=>runtime!.game.call(method,args),checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,
       record:async(name,result)=>{const stem='counterattack_'+name;await this.record(j,stem,result);return path.join(j.directory,stem+'.json');},
       capture:async()=>{
@@ -326,7 +316,7 @@ export class ProjectTestWorkspace {
       typeof before.file==='string'&&typeof before.sha256==='string'&&
       typeof after.file==='string'&&typeof after.sha256==='string'){
       try{
-       const visual=await inspectVictoryFrames(j.directory,m.game.counterattack.victoryText,
+       const visual=await (await import("./visualVictory.js")).inspectVictoryFrames(j.directory,m.game.counterattack.victoryText,
         {file:before.file,sha256:before.sha256},{file:after.file,sha256:after.sha256});
        if(visual){
         await this.record(j,'counterattack_victory_visual',visual);
@@ -341,7 +331,7 @@ export class ProjectTestWorkspace {
      j.phase='result_screen';
      if(m.game.scenarios.some(s=>s.required&&j.checks.find(c=>c.id==='scenario:'+s.id)?.status!=='passed'))
       j.checks.push({id:'game.result_screen',status:'not_checked',required:m.game.resultScreen.required,reason:'A required scenario did not pass'});
-     else j.checks.push(await observeResultScreen(j.directory,m.game.resultScreen,(method,args)=>runtime!.game.call(method,args),()=>this.checkCancel(j),resultBaseline));
+     else j.checks.push(await (await import('./resultScreen.js')).observeResultScreen(j.directory,m.game.resultScreen,(method,args)=>runtime!.game.call(method,args),()=>this.checkCancel(j),resultBaseline));
     }
    }
   }catch(e){const reason=e instanceof Error?e.message:String(e);if(reason!=='TEST_CANCEL_REQUESTED')j.checks.push({id:j.phase||'runner',status:'failed',required:true,reason});}
@@ -366,7 +356,7 @@ export class ProjectTestWorkspace {
  }
  private async pads(j:Job,runtime:Runtime):Promise<boolean>{
   const game=j.plan.manifest.game!,artifact=j.testedArtifact!,namespace=game.pathing.length?'game.native_query':'game.pad',phase=game.pathing.length?'native_query':'pad';this.checkCancel(j);j.phase=phase+'_preparation';
-  const prepared=await preparePadProbe({source:artifact.file,sourceSha256:artifact.sha256,directory:j.directory,pads:game.pads,pathing:game.pathing,points:game.points,probe:(game.nativeProbe??game.padProbe)!,storageProbe:this.options.storageProbe});
+  const prepared=await (await import("./padPreparation.js")).preparePadProbe({source:artifact.file,sourceSha256:artifact.sha256,directory:j.directory,pads:game.pads,pathing:game.pathing,points:game.points,probe:(game.nativeProbe??game.padProbe)!,storageProbe:this.options.storageProbe});
   j.checks.push({id:namespace+'_preparation',status:'passed',required:true,evidence:{archive:prepared.archive,sha256:prepared.sha256,sourceSha256:prepared.sourceSha256,channelVersion:prepared.channel.version,unitType:prepared.channel.unitType,queryScriptSha256:prepared.queryScriptSha256,preservedComponentCount:prepared.preservedComponentCount,changedFiles:prepared.changedFiles,report:path.join(j.directory,'PadProbe.json'),scope:prepared.scope}});
   let attempted=false;let proceed:boolean;
   try{
@@ -375,7 +365,7 @@ export class ProjectTestWorkspace {
    const launch=gameLaunchCheck(attached,game.required||game.pads.some(p=>p.required)||game.pathing.some(p=>p.required));j.checks.push({...launch,id:namespace+'_launch'});if(launch.status!=='passed')return false;
    const state=await runtime.game.call('game.status',{});await this.record(j,'pad_runtime',state);const body=testBody(state),build=String(body.versionSupport?.observedVersion??body.native?.game?.version??body.gameVersion??'unknown');
    j.checks.push({id:namespace+'_build',status:j.plan.manifest.expectedGameBuild?(build===j.plan.manifest.expectedGameBuild?'passed':'failed'):'not_checked',required:!!j.plan.manifest.expectedGameBuild,evidence:{observed:build}});if(j.plan.manifest.expectedGameBuild&&build!==j.plan.manifest.expectedGameBuild)return false;
-   j.phase=phase+'_queries';const observed=await observePadQueries(prepared.channel,{call:(method,args)=>runtime.game.call(method,args),body:testBody,state:responseState,checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,record:async(name,value)=>{const id='pad_'+name;await this.record(j,id,value);return path.join(j.directory,id+'.json');}});j.checks.push(...observed.checks);proceed=observed.complete;
+   j.phase=phase+'_queries';const observed=await (await import("./padChecks.js")).observePadQueries(prepared.channel,{call:(method,args)=>runtime.game.call(method,args),body:testBody,state:responseState,checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,record:async(name,value)=>{const id='pad_'+name;await this.record(j,id,value);return path.join(j.directory,id+'.json');}});j.checks.push(...observed.checks);proceed=observed.complete;
   }finally{
    if(attempted){j.phase=phase+'_cleanup';try{const closed=await runtime.game.detach();await this.record(j,'pad_detach',closed);const passed=closed.stopped&&closed.sourceUnchanged===true;j.checks.push({id:namespace+'_cleanup',status:passed?'passed':'failed',required:true,evidence:{stopped:closed.stopped,sourceUnchanged:closed.sourceUnchanged}});if(!passed)proceed=false;}catch(error){proceed=false;j.checks.push({id:namespace+'_cleanup',status:'failed',required:true,reason:String(error)});}}
    const unchanged=digest(await fs.readFile(prepared.archive))===prepared.sha256&&digest(await fs.readFile(artifact.file))===artifact.sha256;j.checks.push({id:namespace+'_artifact',status:unchanged?'passed':'failed',required:true,evidence:{sha256:prepared.sha256,sourceSha256:artifact.sha256}});if(!unchanged)proceed=false;
@@ -397,7 +387,7 @@ export class ProjectTestWorkspace {
  }
  private async route(j:Job,game:Game,r:NonNullable<TestManifest['game']>['routes'][number],reverse:boolean){
   const points=j.plan.manifest.game!.points,from=points[reverse?r.to:r.from],to=points[reverse?r.from:r.to],id='route:'+r.id+(reverse?':reverse':':forward');
-  const prefix=id.replaceAll(':','_'),result=await runRouteCheck(r,from,to,reverse,{
+  const prefix=id.replaceAll(':','_'),result=await (await import("./routeChecks.js")).runRouteCheck(r,from,to,reverse,{
    call:(method,args)=>game.call(method,args),body:testBody,state:responseState,checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,
    record:async(name,value)=>{const stem=prefix+'_'+name;await this.record(j,stem,value);return path.join(j.directory,stem+'.json');},
    ...(j.plan.manifest.game?.capture?{

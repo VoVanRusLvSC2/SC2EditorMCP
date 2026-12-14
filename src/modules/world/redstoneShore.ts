@@ -1,5 +1,5 @@
 import { cliffRowsFromCells, connectedCliffCells, valueNoise } from "../../core/geometry.js";
-import { editNativeGeometry } from "../terrain/nativeGeometry.js";
+import { editNativeGeometry } from "./terrainAccess.js";
 import type { TerrainState } from "../terrain/operations.js";
 import type { Point2 } from "../terrain/types.js";
 import { basinWaterHeight } from "./campaignPools.js";

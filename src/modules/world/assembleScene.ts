@@ -4,7 +4,7 @@ import { auditBaseScale } from "./baseScale.js";
 import { protectCourtFloors, type CourtFloor } from "./operationalCourts.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { parseState } from "../terrain/operations.js";
+import { parseState } from "./terrainAccess.js";
 import { pathingFiles } from "../terrain/paintedCellMasks.js";
 import { routeEdgeDistance } from "./plan.js";
 import { railClearWidth, railDistance } from "./railways.js";

@@ -1,5 +1,5 @@
 import {DataDocument} from './document.js';
-import type {DataField,DataNativeFieldSpec,DataObject} from './types.js';
+import type {DataField,DataNativeFieldSpec,DataObject} from './fieldContracts.js';
 import {scanXml} from '../../core/xmlScanner.js';
 
 /** Copy a concrete unit actor's authored presentation, not its executable identity.

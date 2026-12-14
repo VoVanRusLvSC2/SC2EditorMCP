@@ -1,7 +1,7 @@
 import * as z from "zod/v4";
 import { dependencySchema } from "../../core/formats/documentSchemas.js";
 import { projectIdSchema } from "./spec.js";
-import { gameplaySchema } from "./gameplay.js";
+import { gameplaySchema } from "./gameplaySchema.js";
 import { campaignStyleId } from "./campaignStyles.js";
 
 const size = z.number().int().min(64).max(256).multipleOf(8);

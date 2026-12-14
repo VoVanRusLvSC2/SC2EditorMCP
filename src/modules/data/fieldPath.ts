@@ -1,4 +1,4 @@
-import type { DataFieldPathSegment } from "./types.js";
+import type { DataFieldPathSegment } from "./fieldContracts.js";
 
 const SEGMENT = /^([A-Za-z_][A-Za-z0-9_:.-]*)(?:\[([^\]]+)\])?$/;
 

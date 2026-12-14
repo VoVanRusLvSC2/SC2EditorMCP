@@ -15,7 +15,6 @@ import { checkAndRepairMissionRoutes } from "./routeRepair.js";
 import { pavedBaseGeometry, pavedBaseSurface, sculptMissionSurface } from "./surface.js";
 import { landformOperations } from "./nativeLandforms.js";
 import { parseTerrainXml } from "../terrain/surface/format/terrain-params.js";
-import { ModelMeasurements } from "../assets/measurement.js";
 import { DecorPalette } from "../placement/decorPalette.js";
 import { fitMaterialBorder, measureBorderKit } from "../placement/materialBorder.js";
 import { PlacementWorkspace } from "../placement/workspace.js";
@@ -316,7 +315,7 @@ export async function buildMissionMap(
     let baseTrim;
     const trimStarted = performance.now();
     if (baseSurface?.trimBorder && browse) {
-      const models = new DecorPalette(browse, new ModelMeasurements(copy, providers.casc));
+      const models = DecorPalette.forWorkspace(browse, copy, providers.casc);
       const kit = await browse.withSnapshot(() => measureBorderKit(models));
       const surface = await terrain.surface();
       const { inner, outer } = pavedBaseGeometry(layout, baseSurface.zone);

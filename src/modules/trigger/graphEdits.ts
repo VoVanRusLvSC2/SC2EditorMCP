@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import * as z from "zod/v4";
 import type { XmlNode } from "../../core/types.js";
-import type { TriggerGraph } from "./workspace.js";
+import type { TriggerGraph } from "./guiGraph.js";
 
 const label = z
   .string()

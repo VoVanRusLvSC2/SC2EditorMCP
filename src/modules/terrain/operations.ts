@@ -1,4 +1,4 @@
-import {editNativeGeometry,type NativeGeometryCoverage} from './nativeGeometry.js';
+import {editNativeGeometry} from './nativeGeometry.js';
 import {MAX_NATIVE_CLIFF_LEVEL} from './cliffProfile.js';
 import { TERRAIN_CLIFF_HOLE_BIT, TerrainVisibility } from "./visibility.js";
 import {repairLegacyTerrainLoadContract} from './loadContract.js';
@@ -51,17 +51,8 @@ export const TERRAIN_COMPONENTS = [
   "t3SyncPathingInfo",
   "Terrain",
 ] as const;
-export interface TerrainState {
-  sources: Map<string, Buffer>;
-  descriptor: TerrainDescriptor;
-  heights: HeightMap;
-  masks?: TextureMasks;
-  sync?: SyncHeightMap;
-  syncTextures?: SyncTextureInfo;
-  water?: WaterEntries;
-  waterCatalog?: WaterCatalog;
-  visibility?: TerrainVisibility;
-}
+import type { TerrainState,TerrainTouches } from "./terrainState.js";
+export type { TerrainState,TerrainTouches } from "./terrainState.js";
 export function parseState(sources: Map<string, Buffer>): TerrainState {
   const xml = sources.get("t3Terrain.xml"),
     hmap = sources.get("t3HeightMap");
@@ -199,7 +190,6 @@ function median(values: number[]): number {
   values.sort((a, b) => a - b);
   return values[Math.floor(values.length / 2)];
 }
-export interface TerrainTouches {height(x:number,y:number):void;texture(x:number,y:number):void;nativeGeometry?(coverage:NativeGeometryCoverage):void}
 export function applyOperations(
   state: TerrainState,
   operations: TerrainOperation[],

@@ -4,7 +4,12 @@ import {
   PlacementDocument,
   componentListWithObjects,
 } from "../../core/formats/placementDocument.js";
-import type { PlacementWorkspace } from "../placement/workspace.js";
+import type {
+  PlanPlacementLocationRequest,
+  planPlacementLocation,
+} from "../placement/planPlacementLocation.js";
+import type { BatchPlacementArgs } from "../placement/planningContracts.js";
+import type { PlacementPlan, PlacementValidationReport } from "../placement/types.js";
 import type { BrowseWorkspace } from "../browse/workspace.js";
 import type { TerrainState } from "./operations.js";
 import type { TerrainArea, TerrainIssue, TerrainPlanSummary, TerrainPlanRequest } from "./types.js";
@@ -13,14 +18,22 @@ import type { LocationRoute } from "../placement/types.js";
 import { terrainLocationSchema } from "./schemas.js";
 import { corridorWithinArea } from "../../core/geometry.js";
 
-export type TerrainLocationRequest = Parameters<PlacementWorkspace["createLocation"]>[0] & {
+export type TerrainLocationRequest = PlanPlacementLocationRequest & {
   terrain: Omit<GenerateArgs, "area"> & { routes?: LocationRoute[] };
   maxSlope?: number;
 };
-export type LocationPlacementPort = Pick<
-  PlacementWorkspace,
-  "createLocation" | "preview" | "addBatch" | "validateDocument"
->;
+export interface LocationPlacementPort {
+  createLocation(
+    args: PlanPlacementLocationRequest,
+    foundation?: PlacementDocument,
+  ): ReturnType<typeof planPlacementLocation>;
+  preview(id: string): Promise<{ validation: PlacementValidationReport }>;
+  addBatch(args: BatchPlacementArgs): Promise<PlacementPlan>;
+  validateDocument(
+    document: PlacementDocument,
+    plan?: PlacementPlan,
+  ): Promise<PlacementValidationReport>;
+}
 interface LocationTerrainPort {
   workspace: Workspace;
   browse?: Pick<BrowseWorkspace, "index">;

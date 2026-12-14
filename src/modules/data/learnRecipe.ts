@@ -1,6 +1,6 @@
 import {DataDocument} from './document.js';
 import {reviewCardBinding,DataCardBindingError} from './cardBindings.js';
-import type {DataObject,DataNativeFieldSpec} from './types.js';
+import type {DataObject,DataNativeFieldSpec} from './fieldContracts.js';
 
 export interface LearnEntry {
   command: number;

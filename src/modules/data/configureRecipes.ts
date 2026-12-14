@@ -1,6 +1,6 @@
 import * as z from "zod/v4";
 import { DataDocument } from "./document.js";
-import type { DataObject } from "./types.js";
+import type { DataObject } from "./fieldContracts.js";
 
 const id = z
   .string()

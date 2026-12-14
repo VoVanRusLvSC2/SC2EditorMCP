@@ -1,6 +1,6 @@
 import { scanXml } from "../../core/xmlScanner.js";
 import {TerrainDescriptor,HeightMap,SyncHeightMap} from './document.js';
-import type {TerrainState} from './operations.js';
+import type {TerrainState} from './terrainState.js';
 import type {TerrainIssue} from './types.js';
 
 /** Checks editor-load prerequisites absent from the generic Terrain readers.

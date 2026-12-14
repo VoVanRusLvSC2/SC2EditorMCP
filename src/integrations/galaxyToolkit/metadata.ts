@@ -286,49 +286,7 @@ export async function auditToolkitMetadata(
       const value = locales.get(locale)?.text(key);
       return value === undefined ? [] : [{ locale, value: value.slice(0, 2048) }];
     });
-  const triggerEntries = [];
-  const triggerKinds: Record<string, number> = {};
-  let triggerMatches = 0;
-  for (const { file, store } of triggerStores) {
-    for (const container of [store, ...store.getLibraries().values()]) {
-      for (const element of container.getElements().values()) {
-        const kind = element.constructor.name;
-        triggerKinds[kind] = (triggerKinds[kind] ?? 0) + 1;
-        if (
-          !request.trigger ||
-          ![element.id, element.name, element.toString()].includes(request.trigger)
-        )
-          continue;
-        triggerMatches++;
-        if (triggerEntries.length >= request.limit) continue;
-        const key = element.textKey("Name");
-        triggerEntries.push({
-          file,
-          kind,
-          id: element.id,
-          library: element.libId,
-          name: element.name,
-          galaxy: element.toString(),
-          localizationKey: key,
-          localized: lookupText(key),
-          returnType: element.returnType?.galaxyType,
-          parameters: element
-            .getParameters?.()
-            .slice(0, 32)
-            .map((parameter) =>
-              parameter
-                ? {
-                    id: parameter.id,
-                    name: parameter.name,
-                    type: parameter.galaxyType,
-                    gameLinkDomain: parameter.type?.gameType,
-                  }
-                : { unresolved: true },
-            ),
-        });
-      }
-    }
-  }
+  const {triggerKinds,triggerMatches,triggerEntries}=matchTriggerDefinitions(triggerStores,request,lookupText);
   const references = scriptReferences.map((reference) => {
     const key = reference.key.replaceAll("\\", "/");
     const matches =
@@ -386,4 +344,52 @@ export async function auditToolkitMetadata(
     },
     references,
   };
+}
+
+function matchTriggerDefinitions(triggerStores:{file:string;store:TriggerStore}[], request:Request,
+ lookupText:(key:string)=>{locale:string;value:string}[]){
+  const triggerEntries = [];
+  const triggerKinds: Record<string, number> = {};
+  let triggerMatches = 0;
+  for (const { file, store } of triggerStores) {
+    for (const container of [store, ...store.getLibraries().values()]) {
+      for (const element of container.getElements().values()) {
+        const kind = element.constructor.name;
+        triggerKinds[kind] = (triggerKinds[kind] ?? 0) + 1;
+        if (
+          !request.trigger ||
+          ![element.id, element.name, element.toString()].includes(request.trigger)
+        )
+          continue;
+        triggerMatches++;
+        if (triggerEntries.length >= request.limit) continue;
+        const key = element.textKey("Name");
+        triggerEntries.push({
+          file,
+          kind,
+          id: element.id,
+          library: element.libId,
+          name: element.name,
+          galaxy: element.toString(),
+          localizationKey: key,
+          localized: lookupText(key),
+          returnType: element.returnType?.galaxyType,
+          parameters: element
+            .getParameters?.()
+            .slice(0, 32)
+            .map((parameter) =>
+              parameter
+                ? {
+                    id: parameter.id,
+                    name: parameter.name,
+                    type: parameter.galaxyType,
+                    gameLinkDomain: parameter.type?.gameType,
+                  }
+                : { unresolved: true },
+            ),
+        });
+      }
+    }
+  }
+  return {triggerKinds,triggerMatches,triggerEntries};
 }

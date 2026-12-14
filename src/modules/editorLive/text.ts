@@ -8,7 +8,7 @@ import * as z from "zod/v4";
 import type { Workspace } from "../../core/workspace.js";
 import { directoryManifest, inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { scanXml } from "../../core/xmlScanner.js";
-import { fontStyleFile } from "../map/fontStyleLoad.js";
+import { fontStyleFile } from "../../core/formats/fontStylePaths.js";
 import { ComponentTransfer, ComponentTransferError } from "./componentTransfer.js";
 import { currentArchive, currentModuleWindow, liveDigest } from "./identity.js";
 import { NativeMemoryTimeout, WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";

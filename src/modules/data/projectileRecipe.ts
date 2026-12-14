@@ -1,5 +1,5 @@
 import {DataDocument} from './document.js';
-import type {DataObject,DataField,DataNativeFieldSpec} from './types.js';
+import type {DataObject,DataField,DataNativeFieldSpec} from './fieldContracts.js';
 
 export interface ProjectileEffectRecipe {
   id: string;

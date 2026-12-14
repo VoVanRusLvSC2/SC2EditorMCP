@@ -279,6 +279,11 @@ export function registerPlacementTools(server: McpServer, context: PlacementTool
     async (args) =>
       textResult(await placement.addBatch(args as Parameters<PlacementWorkspace["addBatch"]>[0])),
   );
+  registerPlacementEdits(server,context);
+}
+
+function registerPlacementEdits(server:McpServer,context:PlacementToolContext) {
+  const placement = context.workspace;
   server.registerTool(
     "placement.move",
     {
