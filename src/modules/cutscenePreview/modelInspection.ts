@@ -163,7 +163,7 @@ export async function inspectSection(
   };
 }
 
-const sha = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+const sha = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 export async function modelInput(
   workspace: Workspace,
   casc: CascWorkspace,
@@ -238,5 +238,15 @@ export function modelScene(file: string, sequence?: string) {
     layer +
     "</CCutsceneNodeActor></CutsceneState>";
 
-  return { asset, text };
+  const virtual = "asset-" + sha(text).slice(0, 20) + ".SC2Cutscene";
+  const source = {
+    raw: { file: virtual, text, exists: false, staged: false },
+    text,
+    references: [],
+    issues: [],
+    expandedReferences: 0,
+    build: undefined,
+    verify: async () => {},
+  };
+  return { asset, virtual, source };
 }

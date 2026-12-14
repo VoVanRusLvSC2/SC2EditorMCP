@@ -1,4 +1,10 @@
-import {modelScene,modelInput,inspectSection,type ModelSection,type ModelOptions} from "./modelInspection.js";
+import {
+  modelScene,
+  modelInput,
+  inspectSection,
+  type ModelSection,
+  type ModelOptions,
+} from "./modelInspection.js";
 import { decodeAmbientCube } from "../lighting/cube.js";
 import { packPreviewTexture2D } from "../assets/texture2D.js";
 import { resolveGameMedia } from "./mediaSource.js";
@@ -34,7 +40,8 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import type { Workspace } from "../../core/workspace.js";
 import { scanXml } from "../../core/xmlScanner.js";
-import { safeCascPath } from "../../core/formats/cascPath.js";import { type CascWorkspace } from "../casc/workspace.js";
+import { safeCascPath } from "../../core/formats/cascPath.js";
+import { type CascWorkspace } from "../casc/workspace.js";
 import { parsePreviewScene } from "./scene.js";
 import { readM3Rig } from "./m3Rig.js";
 import { readM3Geometry } from "../assets/m3.js";
@@ -75,15 +82,42 @@ export class PreviewEngine {
     readonly workspace: Workspace,
     readonly casc: CascWorkspace,
   ) {}
-  async modelSection(kind:ModelSection,options:ModelOptions){
-    const {bytes,source,build,verify,packages}=await modelInput(this.workspace,this.casc,options.file,options.packages??sceneSourcePackages("casc:"+options.file));
-    const details=await inspectSection(this.workspace,this.casc,bytes,kind,options,packages,build);
+  async modelSection(kind: ModelSection, options: ModelOptions) {
+    const { bytes, source, build, verify, packages } = await modelInput(
+      this.workspace,
+      this.casc,
+      options.file,
+      options.packages ?? sceneSourcePackages("casc:" + options.file),
+    );
+    const details = await inspectSection(
+      this.workspace,
+      this.casc,
+      bytes,
+      kind,
+      options,
+      packages,
+      build,
+    );
     await verify();
-    return {file:options.file,source,build,sha256:sha(bytes),kind,engineValidated:false,...details};
+    return {
+      file: options.file,
+      source,
+      build,
+      sha256: sha(bytes),
+      kind,
+      engineValidated: false,
+      ...details,
+    };
   }
-  async rigInfo(asset:string,packages?:string[]){
-    const {bytes,source,build,verify}=await modelInput(this.workspace,this.casc,asset,packages);
-    const rig=await inspectNativeRig(bytes),boneNames=new Map(rig.bones.map(b=>[b.index,b.name]));
+  async rigInfo(asset: string, packages?: string[]) {
+    const { bytes, source, build, verify } = await modelInput(
+      this.workspace,
+      this.casc,
+      asset,
+      packages,
+    );
+    const rig = await inspectNativeRig(bytes),
+      boneNames = new Map(rig.bones.map((b) => [b.index, b.name]));
     await verify();
     return {
       asset,
@@ -155,36 +189,46 @@ export class PreviewEngine {
       unsupported: f.unsupported,
       total: f.clips.length,
       nextOffset: offset + limit < f.clips.length ? offset + limit : null,
-      clips: f.clips
-        .slice(offset, offset + limit)
-        .map((c) => ({
-          name: c.name,
-          group: c.group,
-          duration: Math.max(0, ...c.curves.flatMap((c) => c.keys.map((k) => k[0]))),
-          curves: c.curves.length,
-        })),
+      clips: f.clips.slice(offset, offset + limit).map((c) => ({
+        name: c.name,
+        group: c.group,
+        duration: Math.max(0, ...c.curves.flatMap((c) => c.keys.map((k) => k[0]))),
+        curves: c.curves.length,
+      })),
       engineValidated: false,
     };
   }
-  async previewModel(file:string,sequence?:string){
-    const {asset,text}=modelScene(file,sequence);
-    const virtual="asset-"+sha(text).slice(0,20)+".SC2Cutscene";
-    const packages=sceneSourcePackages("casc:"+asset);
-    return this.workspace.withReadSet(async()=>{
-      const result=await this.previewTracked({file:virtual,camera:"orbit",packages,width:512,height:512,times:[0]},{
-        raw:{file:virtual,text,exists:false,staged:false},text,references:[],issues:[],expandedReferences:0,build:undefined,verify:async()=>{}
-      });
-      if(!result.loadedModels)throw new Error("MODEL_PREVIEW_UNRESOLVED");
-      return {...result,file:asset,renderer:"cutscene",sequence};
+  async previewModel(file: string, sequence?: string) {
+    const { asset, virtual, source } = modelScene(file, sequence);
+    const packages = sceneSourcePackages("casc:" + asset);
+    return this.workspace.withReadSet(async () => {
+      const result = await this.previewTracked(
+        { file: virtual, camera: "orbit", packages, width: 512, height: 512, times: [0] },
+        source,
+      );
+      if (!result.loadedModels) throw new Error("MODEL_PREVIEW_UNRESOLVED");
+      return { ...result, file: asset, renderer: "cutscene", sequence };
     });
   }
   async preview(request: CutscenePreviewRequest) {
-    return this.workspace.withReadSet(async () => this.previewTracked(request,await loadPreviewSource(
-        request.file,this.workspace,this.casc,request.packages??sceneSourcePackages(request.file)
-    )));
+    return this.workspace.withReadSet(async () =>
+      this.previewTracked(
+        request,
+        await loadPreviewSource(
+          request.file,
+          this.workspace,
+          this.casc,
+          request.packages ?? sceneSourcePackages(request.file),
+        ),
+      ),
+    );
   }
-  private async previewTracked(request: CutscenePreviewRequest,source:Awaited<ReturnType<typeof loadPreviewSource>>) {
-    const start=performance.now(),raw=source.raw;
+  private async previewTracked(
+    request: CutscenePreviewRequest,
+    source: Awaited<ReturnType<typeof loadPreviewSource>>,
+  ) {
+    const start = performance.now(),
+      raw = source.raw;
     const scene = parsePreviewScene(source.text, raw.file, request),
       width = request.width ?? 960,
       height = request.height ?? 540,
