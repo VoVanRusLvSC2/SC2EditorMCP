@@ -1,0 +1,75 @@
+{
+  "pins": {
+    "blizzard": "78104889bed092d901516044bd90734df8d5caac",
+    "core": "7e3c856ba290b8abde55b1f7e4d93383179e8b9f"
+  },
+  "vendor": [
+    {
+      "file": "modkit-codec-kit-1.0.0.tgz",
+      "sha256": "87785256b433aba05d2ba5e17a1d2fe7ff4a5d003180e3d0e223f1594b9cacef"
+    },
+    {
+      "file": "modkit-core-0.1.0.tgz",
+      "sha256": "bd563b0ee8fe63fe39d0b09004099cdef04357b96996bb0c3ea4a3b42d8c4ecb"
+    },
+    {
+      "file": "modkit-extension-archives-1.0.0.tgz",
+      "sha256": "ef8d6929a231e5a270f8decd514e329bce8632635c5a43d97689bc3a6802bc7d"
+    },
+    {
+      "file": "modkit-host-0.1.0.tgz",
+      "sha256": "b7a949beeb6049845e31c97d3aee7cb92f031104fe0df19535e157de8be8244b"
+    },
+    {
+      "file": "modkit-scene-1.0.0.tgz",
+      "sha256": "d55d0d89e00ae5ba67a476b6d258736ada7707cf7f49af2a1c560ff93177a7a4"
+    },
+    {
+      "file": "modkit-sdk-0.1.0.tgz",
+      "sha256": "fc484b6b916b5e3a5ce9dc6a8e7ea113a967935050feecd13ddf63a7bf2673cb"
+    },
+    {
+      "file": "modkit-testkit-0.1.0.tgz",
+      "sha256": "8b6a57ed22c64f25c1b451d4c94c6b9093edb55451aea3d4937cb03f591a2fc1"
+    },
+    {
+      "file": "modkit-ui-0.1.0.tgz",
+      "sha256": "f325956a78cc2ced5aa9dedf26c14ceaa0af1e73cecaa26caf6ea3503d0d8fd4"
+    },
+    {
+      "file": "modkit-uv-1.0.0.tgz",
+      "sha256": "50cfb37803d5d50a943a83b3872d2f932c92953b2d485565f5e20be804804ad3"
+    },
+    {
+      "file": "modkit-vfs-0.1.0.tgz",
+      "sha256": "d64480687cbebdbccee56cc2c9e78ea59e1251376bf1f4a5de8213edbdddc9b7"
+    }
+  ],
+  "hostPatches": [
+    {
+      "file": "node_modules/@modkit/host/dist/node/index.js",
+      "sha256": "e7037828ec31c1630adbd805d0210005d00db6f727b2bfc7f72c9270a663ac80"
+    },
+    {
+      "file": "node_modules/@modkit/host/dist/maps/index.js",
+      "sha256": "f9886f0c5bb7d1c451a4041f5fa9ef66229674261bc2791542267085f26f1419"
+    }
+  ],
+  "nativeRampPatch": {
+    "source": "starcraft2/modules/map/shared/format/ramp-authoring.ts",
+    "sourceSha256": "7cc813277e0b777e2c207747edeb84ef841ef3436543d4b50ef6cc3100b5094a",
+    "output": "starcraft2/dist/modules/map/shared/format/ramp-authoring.js",
+    "sha256": "7ebcd5f455331393d131ef59ec7fabe297175080631d5c3e615d68ac331af31e",
+    "directionEnum": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ]
+  },
+  "compatibilityPatchSha256": "ae119f9edaeba9173804803315a613a6d1582838d8331d73160e43f868937a92"
+}

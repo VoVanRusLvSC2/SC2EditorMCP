@@ -11,12 +11,19 @@ import {patchHostArtifacts,patchRampDirectionEnum} from './modkit/platform-patch
 const project=fileURLToPath(new URL('../',import.meta.url));
 const home=path.join(project,'.modkit-runtime'),blizzard=path.join(home,'ModKit-Blizzard'),core=path.join(home,'ModKit');
 const terrainOnly=process.argv.includes('--terrain-only');
-const pins={blizzard:'78104889bed092d901516044bd90734df8d5caac',core:'7e3c856ba290b8abde55b1f7e4d93383179e8b9f'};
+import {registry,fullInventory,verifyComponents} from './modkit/verify-components.mjs';
+const pins=registry.pins;
+const local=process.env.SC2_MODKIT_SOURCE;
 if(Number(process.versions.node.split('.')[0])<22)throw Error('ModKit requires Node.js 22+');
 const run=(cmd,args,cwd)=>execFileSync(cmd,args,{cwd,stdio:'inherit',windowsHide:true});
 async function clone(name,rev,destination,sparse){
   if(!existsSync(path.join(destination,'.git'))){
-    const args=['clone','--filter=blob:none','--no-checkout','https://github.com/hometlt/'+name,destination];run('git',args,project);
+    const source=local&&path.resolve(local,name);
+    if(source){
+      const id=execFileSync('git',['rev-parse','HEAD'],{cwd:source,encoding:'utf8'}).trim();
+      if(id!==rev)throw Error('MODKIT_LOCAL_PIN_MISMATCH: '+name);
+    }
+    const args=source?['clone','--no-local','--no-checkout',source,destination]:['clone','--filter=blob:none','--no-checkout','https://github.com/hometlt/'+name,destination];run('git',args,project);
     if(sparse)run('git',['sparse-checkout','set','--no-cone',...sparse],destination);
     run('git',['checkout','--detach',rev],destination);
   }
@@ -77,5 +84,7 @@ for(const file of (await fs.readdir(path.join(blizzard,'vendor'))).filter(n=>n.e
 const receipt={schemaVersion:1,pins:terrainOnly?{blizzard:pins.blizzard}:pins,scope:terrainOnly?'terrain':'full',coreRevisionScope:terrainOnly?'Core image and model extensions not installed':'Images/models extension sources; Blizzard vendor Host/SDK packages retain their declared snapshot ABI',vendor,hostPatches,nativeRampPatch,terrainApiExports:['@modkit/blizzard-starcraft2/map/format','@modkit/blizzard-starcraft2/map/navigation','@modkit/blizzard-starcraft2/map/overview'],compatibilityPatchSha256:createHash('sha256').update(patchBytes).digest('hex'),
   limitations:['Optional semantic RLE lattice overview disabled: public Core lacks its API',
     'Older public VFS hidden-path API uses recursive listing'],editorUsed:false,gameWrites:false};
+if(!terrainOnly)receipt.extensions=await fullInventory(blizzard);
+await verifyComponents(blizzard,receipt,terrainOnly);
 await fs.writeFile(path.join(blizzard,terrainOnly?'sc2-mcp-terrain.json':'sc2-mcp-runtime.json'),JSON.stringify(receipt,null,2)+'\n');
 console.log(JSON.stringify({ready:true,runtimeRoot:blizzard,scope:receipt.scope,pins:receipt.pins}));

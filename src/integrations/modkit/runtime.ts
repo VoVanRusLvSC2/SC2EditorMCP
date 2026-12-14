@@ -77,20 +77,18 @@ export async function readModkitReceipt(root: string, loaded?: string, terrainOn
     if (!pin || typeof pin !== "object" || Array.isArray(pin))
       return { ...info, state: "invalid" as const };
     if (pin.schemaVersion !== 1) return { ...info, state: "unsupported_version" as const };
-    if (
-      terrainOnly
-        ? pin.scope !== "terrain" ||
-          pin.pins?.blizzard !== "78104889bed092d901516044bd90734df8d5caac" ||
-          pin.pins?.core !== undefined
-        : pin.scope === "terrain" ||
-          ![pin.pins?.blizzard, pin.pins?.core].every(
-            (id) => typeof id === "string" && /^[a-f0-9]{40}$/i.test(id),
-          )
-    )
-      return { ...info, state: "invalid" as const };
+    const verifier = await import(
+      new URL("../../../scripts/modkit/verify-components.mjs", import.meta.url).href
+    );
+    await verifier.verifyComponents(root, pin, terrainOnly);
     return { ...info, state: "ready" as const, pin };
-  } catch {
-    return { ...info, state: "invalid" as const };
+  } catch (error) {
+    return {
+      ...info,
+      state: "invalid" as const,
+      restartRequired: !!loaded,
+      reason: error instanceof Error ? error.message : "MODKIT_CHECK_FAILED",
+    };
   }
 }
 
@@ -124,11 +122,44 @@ export class ModkitIntegration {
     const status = this.status();
     const terrainOnly = !status.available && status.terrainAvailable;
     const receipt = await readModkitReceipt(status.runtimeRoot, this.runtimeDigest, terrainOnly);
+    const ready = receipt.state === "ready" && !receipt.restartRequired && status.nodeSupported;
+    const capability = (requiresCore: boolean) => {
+      const available = ready && (!requiresCore || !terrainOnly);
+      const reason = available
+        ? null
+        : receipt.restartRequired
+          ? "reconnect"
+          : !status.nodeSupported
+            ? "node_22_required"
+            : receipt.state !== "ready"
+              ? "reason" in receipt
+                ? receipt.reason
+                : receipt.state
+              : "pinned_core_required";
+      const action = available
+        ? null
+        : receipt.restartRequired
+          ? "Reconnect MCP"
+          : !status.nodeSupported
+            ? "Use Node.js 22+"
+            : requiresCore
+              ? "Install pinned Core and Blizzard"
+              : "Verify the pinned Blizzard installation";
+      return { available, reason, action, verified: "components" };
+    };
     return {
       ...status,
       ...receipt,
-      available: !terrainOnly && receipt.state === "ready",
-      terrainAvailable: receipt.state === "ready",
+      available: !terrainOnly && ready,
+      terrainAvailable: ready,
+      capabilities: {
+        terrain: capability(false),
+        navigation: capability(false),
+        catalog: capability(true),
+        models: capability(true),
+        images: capability(true),
+        worldRenderer: capability(true),
+      },
       ...(!terrainOnly && receipt.state === "ready" ? {} : { setup: "npm run modkit:setup" }),
     };
   }
@@ -138,12 +169,12 @@ export class ModkitIntegration {
     const terrainOnly = scope === "terrain" && !modkitAvailable() && modkitTerrainAvailable();
     const runtimeRoot = modkitHome();
     const receipt = await readModkitReceipt(runtimeRoot, this.runtimeDigest, terrainOnly);
-    if (receipt.state === "missing")
-      throw Error("MODKIT_RUNTIME_NOT_INSTALLED: run npm run modkit:setup");
     if (receipt.restartRequired)
       throw Error(
         "MODKIT_RUNTIME_CHANGED_RESTART_REQUIRED: reconnect MCP after changing the runtime",
       );
+    if (receipt.state === "missing")
+      throw Error("MODKIT_RUNTIME_NOT_INSTALLED: run npm run modkit:setup");
     if (receipt.state !== "ready") throw Error("MODKIT_RUNTIME_RECEIPT_INVALID: " + receipt.state);
     const runtimeDigest = receipt.receiptSha256;
     const build = await fs
