@@ -1,3 +1,4 @@
+import { isStep, validateStep } from "./nativeSteps.js";
 import { decimal, waveOwners } from "./waveFacts.js";
 import { AiDocument } from "./document.js";
 import { AiReferenceResolver, type AiTriggerBinding } from "./references.js";
@@ -49,7 +50,8 @@ export async function validateAiDocument(
       const child = document.nodes[id],
         name = child.tag,
         path = base + "/" + name;
-      if (name === "Wave") continue;
+      if (name === "Wave" || isStep(child)) continue;
+      if (name === "RepeatWaves" && /^\d+$/.test(document.value(child) ?? "")) continue;
       const property = schema.property(name);
       if (property && !property.owners.includes(parent.tag)) {
         diagnostics.push({
@@ -128,7 +130,8 @@ export async function validateAiDocument(
         file,
         path: base,
       });
-    await checkFields(document.nodes[wave.nodeId], base);
+    if (wave.step) await validateStep(wave, references, file, base, diagnostics);
+    else await checkFields(document.nodes[wave.nodeId], base);
     for (let index = 0; index < wave.composition.length; index++) {
       const unit = wave.composition[index];
       if (!unit.unit)
@@ -143,7 +146,7 @@ export async function validateAiDocument(
       else if (!(await references.resolve("unit", unit.unit)).length)
         diagnostics.push({
           level: "L3",
-          severity: "error",
+          severity: wave.step ? "warning" : "error",
           code: "AI_UNIT_MISSING",
           message: `Unit '${unit.unit}' was not found in the workspace/dependency catalogs`,
           file,

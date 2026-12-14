@@ -1,3 +1,4 @@
+import { stepLevels } from "./nativeSteps.js";
 import { createHash } from "node:crypto";
 import type { AiWorkspace } from "./workspace.js";
 import { army, waveTiming, waveOwners } from "./waveFacts.js";
@@ -68,7 +69,9 @@ export async function analyzeAi(
     sha256: opened.document.sha256,
     editorBuild: ai.schema.data.editorBuild,
     evidence: {
-      serialization: "UNKNOWN",
+      serialization: ir.waves.some((w) => w.step)
+        ? "OBSERVED_STEP_WITH_UNKNOWN_EXTENSIONS"
+        : "UNKNOWN",
       recoveredBuild: 97563,
       scope: "Parsed XML and known scalar fields only. Runtime behavior is untested.",
     },
@@ -82,9 +85,10 @@ export async function analyzeAi(
         ...window,
         items: window.items.map((w) => ({
           ...w,
-          army: army(w),
+          army: w.step ? undefined : army(w),
+          byDifficulty: stepLevels(w),
           owners: owners.get(w.id),
-          selector: { nodeId: w.nodeId, nativeType: "Wave" },
+          selector: { nodeId: w.nodeId, nativeType: w.step ? "Step" : "Wave" },
         })),
       },
       diagnostics: ir.diagnostics,
@@ -98,7 +102,8 @@ export async function analyzeAi(
         definition: w.personalityId,
         wave: w.id,
         ...waveTiming(w),
-        composition,
+        composition: w.step ? undefined : composition,
+        byDifficulty: stepLevels(w),
         repeatWaves:
           ir.definitions.find((d) => d.id === w.personalityId)?.properties.RepeatWaves ?? null,
         cost:
@@ -149,7 +154,7 @@ export async function analyzeAi(
         ? { definition: entry.personalityId, wave: entry.id }
         : { definition: entry.id };
     for (const [name, value] of Object.entries(entry.properties)) {
-      const ref = ai.schema.property(name)?.referenceKind;
+      const ref = name === "ConfigTrigger" ? "trigger" : ai.schema.property(name)?.referenceKind;
       if (!ref || !value) continue;
       const matches = await ai.references.resolve(ref, value);
       links.push({
@@ -161,6 +166,16 @@ export async function analyzeAi(
         files: matches.map((m) => m.file),
       });
     }
+    if ("step" in entry && entry.step)
+      for (const link of entry.step.references) {
+        const matches = await ai.references.resolve(link.kind, link.value);
+        links.push({
+          ...owner,
+          ...link,
+          status: matches.length ? "resolved" : "unresolved",
+          files: matches.map((m) => m.file),
+        });
+      }
     if ("composition" in entry)
       for (const unit of entry.composition) {
         const matches = await ai.references.resolve("unit", unit.unit);

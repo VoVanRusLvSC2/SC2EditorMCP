@@ -152,3 +152,86 @@ test("AI altered invalid scalar aborts the whole operation group", async (t) => 
   assert.equal((await ai.open()).document.source, before);
   assert.equal((await ai.open()).staged, false);
 });
+
+const step =
+  '<Step Type="Wave" Id="1" Text="Example"><Unit Type="Test"><Count DiffLevel="1" Value="2"/><Count DiffLevel="2" Value="3"/></Unit><Time Type="Arrival" Trigger="X"><Duration DiffLevel="2" Value="90"/></Time><Point Type="Waypoint" Id="12"/><Extra future="keep"/></Step>';
+const patch = {
+  op: "step.update",
+  definition: "B",
+  wave: "1",
+  type: "Test",
+  field: "Count",
+  diffLevel: 2,
+  value: 4,
+} as const;
+test("Nova steps separate difficulty levels, time types and references", async (t) => {
+  const ai = await setup(
+    t,
+    "",
+    '<Definition Id="B"><RepeatWaves Value="3"/>' + step + "</Definition>",
+  );
+  const r = await analyzeAi(ai, "schedule", { definition: "B", wave: "1" });
+  assert.ok("items" in r);
+  assert.deepEqual(
+    r.items[0].byDifficulty?.map((d) => d.army.knownTotal),
+    [2, 3],
+  );
+  assert.equal(r.items[0].byDifficulty?.[1].times[0].value, 90);
+  assert.equal(r.items[0].repeatWaves, "3");
+  assert.equal(r.items[0].cost, null);
+  const ref = await analyzeAi(ai, "references", { definition: "B" });
+  assert.deepEqual(
+    ref.links?.items.map((l) => l.kind),
+    ["trigger", "point", "unit"],
+  );
+  assert.ok((await ai.validate()).valid);
+});
+test("Nova clone and row patch keep other levels and anonymous extensions intact", async (t) => {
+  const ai = await setup(
+    t,
+    "",
+    '<Definition Id="B">' + step + '</Definition><Definition Id="C">' + step + "</Definition>",
+  );
+  const p = await planAi(ai, {
+    operations: [
+      { op: "step.clone", definition: "B", wave: "1", newId: "2" },
+      { ...patch, wave: "2" },
+    ],
+  });
+  await ai.apply(p.apply);
+  const doc = (await ai.open()).document;
+  assert.deepEqual(doc.toIR(ai.schema).definitions[1].waveIds, ["1", "2"]);
+  assert.ok(
+    doc.source.includes(step.replace('Id="1"', 'Id="2"').replace('Value="3"', 'Value="4"')),
+  );
+  assert.equal(doc.source.split(step).length, 3);
+});
+test("Nova timing patch targets an existing duration only", async (t) => {
+  const ai = await setup(t, "", '<Definition Id="B">' + step + "</Definition>");
+  await ai.apply({
+    operations: [{ ...patch, field: "Duration", type: "Arrival", value: 135 }],
+    dryRun: false,
+  });
+  assert.ok((await ai.open()).document.source.includes(step.replace('"90"', '"135"')));
+  await assert.rejects(ai.apply({ operations: [{ ...patch, diffLevel: 8 }] }), /AI_STEP_TARGET/);
+});
+test("Nova ambiguous rows cannot be overwritten by position", async (t) => {
+  const ai = await setup(
+    t,
+    "",
+    '<Definition Id="B">' + step.replace('DiffLevel="1"', 'DiffLevel="2"') + "</Definition>",
+  );
+  await assert.rejects(ai.apply({ operations: [patch] }), /AI_STEP_TARGET/);
+});
+test("Nova malformed duration produces a field diagnostic", async (t) => {
+  const ai = await setup(
+    t,
+    "",
+    '<Definition Id="B">' + step.replace('"90"', '""') + "</Definition>",
+  );
+  assert.ok(
+    (await ai.validate()).diagnostics.some(
+      (d) => d.code === "AI_NUMBER_INVALID" && d.path.includes("Arrival"),
+    ),
+  );
+});

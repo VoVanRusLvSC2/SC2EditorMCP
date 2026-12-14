@@ -1,3 +1,4 @@
+import { editStep, isWave } from "./nativeSteps.js";
 import { newErrors } from "../../core/newDiagnostics.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import { AiDocument } from "./document.js";
@@ -76,6 +77,10 @@ export async function applyAiChanges(
       applied = [];
       for (let index = 0; index < request.operations.length; index++) {
         const operation = request.operations[index];
+        if (operation.op === "step.clone" || operation.op === "step.update") {
+          applied.push({ index, op: operation.op, target: editStep(document, operation) });
+          continue;
+        }
         if ("definition" in operation) {
           const node = document.resolve(resolveAlias(operation.definition, aliasMap));
           if (node.tag !== "Definition")
@@ -366,8 +371,8 @@ export async function applyAiChanges(
             const selector = resolveAlias(operation.node, aliasMap);
             const node = document.resolve(selector);
             if (
-              [node, ...document.descendants(node)].some((entry) =>
-                ["Definition", "Wave"].includes(entry.tag),
+              [node, ...document.descendants(node)].some(
+                (entry) => entry.tag === "Definition" || isWave(entry),
               )
             )
               throw new Error(

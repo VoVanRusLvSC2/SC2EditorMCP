@@ -1,3 +1,4 @@
+import { stepLevels } from "./nativeSteps.js";
 import { army, waveTiming } from "./waveFacts.js";
 import { aiFilePath } from "./mutationChecks.js";
 import { applyAiChanges, type ApplyAiChangesRequest } from "./applyAiChanges.js";
@@ -82,7 +83,8 @@ export class AiWorkspace {
       waves: await Promise.all(
         waves.map(async (wave) => ({
           ...wave,
-          army: army(wave),
+          army: wave.step ? undefined : army(wave),
+          byDifficulty: stepLevels(wave),
           timing: waveTiming(wave),
           graph: await this.waveGraph(wave),
         })),
@@ -134,6 +136,12 @@ export class AiWorkspace {
   }
 
   async waveGraph(wave: ReturnType<AiDocument["toIR"]>["waves"][number]) {
+    if (wave.step)
+      return {
+        byDifficulty: stepLevels(wave),
+        complete: false,
+        policy: "Per-level counts. No implicit default quantity or cross-difficulty total.",
+      };
     let minerals = 0;
     let vespene = 0;
     let supply = 0;
@@ -219,7 +227,8 @@ export class AiWorkspace {
           : await Promise.all(
               waves.map(async (wave) => ({
                 ...wave,
-                army: army(wave),
+                army: wave.step ? undefined : army(wave),
+                byDifficulty: stepLevels(wave),
                 timing: waveTiming(wave),
                 graph: await this.waveGraph(wave),
               })),

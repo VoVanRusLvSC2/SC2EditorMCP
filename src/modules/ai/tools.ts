@@ -33,6 +33,21 @@ const nativeNode: z.ZodType<{
 const commonUnconfirmed = { allowUnconfirmedStructure: z.boolean().optional() };
 const operation = z.discriminatedUnion("op", [
   z.object({
+    op: z.literal("step.clone"),
+    definition: z.string().min(1),
+    wave: z.string().min(1),
+    newId: z.string().regex(/^[1-9]\d*$/),
+  }),
+  z.object({
+    op: z.literal("step.update"),
+    definition: z.string().min(1),
+    wave: z.string().min(1),
+    field: z.enum(["Count", "Duration"]),
+    type: z.string().min(1),
+    diffLevel: z.number().int().positive(),
+    value: z.number().int().positive(),
+  }),
+  z.object({
     op: z.literal("definition.create"),
     as: z.string().optional(),
     id: z.string().min(1),
