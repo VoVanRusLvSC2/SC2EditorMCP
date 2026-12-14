@@ -1,11 +1,10 @@
+import {timelineView} from "./timeline.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { CutsceneAssetIndex } from "./assets.js";
-import { cutsceneRuntimeCapabilities, generateCutsceneTrigger, runCutsceneRuntimeAdapter } from "./runtime.js";
 import { CutsceneSchemaRegistry } from "./schemaRegistry.js";
 import type { CutsceneComposeSpec, CutsceneOperation, NativeNodeSpec } from "./types.js";
 import { CutsceneWorkspace } from "./workspace.js";
-import { inspectCutscenePlayback } from "./playbackBindings.js";
 
 function textResult(value: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
@@ -133,11 +132,12 @@ const operationFamilies = {
 export function registerCutsceneTools(server: McpServer, context: CutsceneToolContext): void {
   const { workspace, schema, assets } = context;
 
+  registerTimelineTools(server,context);
   server.registerTool("cutscene.playback.inspect", {
     description:"Check one existing document scene's registration and literal CutsceneCreate calls in the saved or staged Galaxy. Reports autoplay flags and unresolved dynamic paths before native playback.",
     inputSchema:z.object({file:z.string().min(1).max(512),scriptFile:z.string().min(1).max(512).default("MapScript.galaxy")}).strict(),
     annotations:{readOnlyHint:true},
-  },async args=>textResult(await inspectCutscenePlayback(workspace.workspace,args.file,args.scriptFile)));
+  },async args=>textResult(await (await import("./playbackBindings.js")).inspectCutscenePlayback(workspace.workspace,args.file,args.scriptFile)));
 
   server.registerTool("cutscene.register_document", {
     description: "Register existing Base.SC2Data/Cutscenes scenes as the native cuts document component. Preserve all unrelated manifest bytes and existing Index.version; a missing version requires an exact Editor-produced versionTemplate within the workspace. Atomic dry-run/staging supported. Does not certify Editor opening or playback.",
@@ -264,7 +264,7 @@ export function registerCutsceneTools(server: McpServer, context: CutsceneToolCo
 
   server.registerTool("cutscene.apply", {
     description: "Atomically apply up to 250 native/semantic operations to one private Cutscene IR, validate, then commit or rollback as a unit. Returns semantic diff.",
-    inputSchema: z.object({ file: z.string().min(1), operations: z.array(operationSchema).min(1).max(250), dryRun: z.boolean().default(true), stage: z.boolean().default(true), expectedSha256: z.string().optional(), validate: z.boolean().default(true), allowInvalid: z.boolean().default(false) }),
+    inputSchema: z.object({ file: z.string().min(1), operations: z.array(operationSchema).min(1).max(250), dryRun: z.boolean().default(true), stage: z.boolean().default(true), expectedSha256: z.string().optional(), expectedSourceSha256:z.string().optional(), validate: z.boolean().default(true), allowInvalid: z.boolean().default(false) }),
   }, async (args) => textResult(await workspace.apply(args.file, args.operations as CutsceneOperation[], args)));
 
   server.registerTool("cutscene.validate", {
@@ -351,6 +351,7 @@ export function registerCutsceneTools(server: McpServer, context: CutsceneToolCo
     description: "Run the configured external Editor/SC2 adapter. Never reports runtime PASS when no adapter executed.",
     inputSchema: z.object({ file: z.string().min(1), timeoutMs: z.number().int().min(1000).max(3_600_000).default(900_000) }),
   }, async ({ file, timeoutMs }) => {
+    const {cutsceneRuntimeCapabilities,runCutsceneRuntimeAdapter}=await import("./runtime.js");
     const capabilities = await cutsceneRuntimeCapabilities(schema);
     if (capabilities.runtimeValidation !== "AVAILABLE") return textResult({ file, status: "UNAVAILABLE", capabilities });
     const report = await runCutsceneRuntimeAdapter(workspace.root, file, timeoutMs);
@@ -366,5 +367,24 @@ export function registerCutsceneTools(server: McpServer, context: CutsceneToolCo
       autoPlay: z.boolean().default(false),
       variable: z.string().regex(/^[A-Za-z_]\w*$/).default("gv_cutscene"),
     }),
-  }, async (args) => textResult(generateCutsceneTrigger(schema, args)));
+  }, async (args) => textResult((await import("./runtime.js")).generateCutsceneTrigger(schema, args)));
+}
+
+function registerTimelineTools(server:McpServer,{workspace,schema}:CutsceneToolContext){
+  const timelineFilter=z.object({file:z.string().min(1),track:z.string().optional(),offset:z.number().int().min(0).optional(),limit:z.number().int().min(1).max(500).optional()});
+  for(const [name,mode,description] of [
+    ["cutscene.timeline.inspect","inspect","Read events in track and native time order with resolved links and explicit uncertainty."],
+    ["cutscene.timeline.conflicts","conflicts","Find same-track overlaps, broken anchors, cycles and unobserved parents."],
+    ["cutscene.curves.inspect","curves","Inspect property channels, key times, values and original curve handles."]
+  ] as const){
+    server.registerTool(name,{description,inputSchema:timelineFilter},async args=>{
+      const opened=await workspace.open(args.file);
+      return textResult({file:opened.file,staged:opened.staged,...timelineView(opened.document,schema,mode,args)});
+    });
+  }
+  server.registerTool("cutscene.timeline.plan",{
+    description:"Dry-run a group shift or duration edit in native ticks. Pass the guarded apply object to cutscene.apply after review.",
+    inputSchema:z.object({file:z.string().min(1),guids:z.array(z.string().min(1)).min(1).max(250),shiftTicks:z.number().int().optional(),durationTicks:z.number().int().nonnegative().optional(),dryRun:z.literal(true).optional()})
+  },async args=>textResult(await (await import("./timelinePlan.js")).planTimeline(workspace,args)));
+
 }

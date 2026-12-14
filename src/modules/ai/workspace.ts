@@ -1,7 +1,7 @@
 import { stepLevels } from "./nativeSteps.js";
 import { army, waveTiming } from "./waveFacts.js";
 import { aiFilePath } from "./mutationChecks.js";
-import { applyAiChanges, type ApplyAiChangesRequest } from "./applyAiChanges.js";
+import type { ApplyAiChangesRequest } from "./applyAiChanges.js";
 import { Workspace } from "../../core/workspace.js";
 import { AiDocument } from "./document.js";
 import { AiReferenceResolver } from "./references.js";
@@ -253,7 +253,7 @@ export class AiWorkspace {
     );
   }
   private async applyTracked(request: ApplyAiChangesRequest) {
-    return applyAiChanges(
+    return (await import("./applyAiChanges.js")).applyAiChanges(
       {
         references: this.references,
         workspace: this.workspace,

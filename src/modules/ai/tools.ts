@@ -1,4 +1,3 @@
-import { analyzeAi, planAi } from "./analysis.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { AiOperation, AiSelector } from "./types.js";
@@ -200,7 +199,11 @@ export function registerAiTools(server: McpServer, context: AiToolContext): void
       }),
     },
     async (args) =>
-      textResult(await ai.workspace.withReadSet(() => analyzeAi(ai, "schedule", args))),
+      textResult(
+        await ai.workspace.withReadSet(async () =>
+          (await import("./analysis.js")).analyzeAi(ai, "schedule", args),
+        ),
+      ),
   );
   for (const [kind, description] of [
     ["inspect", "Read owner-qualified waves, army totals, stable source hash and selectors."],
@@ -210,7 +213,11 @@ export function registerAiTools(server: McpServer, context: AiToolContext): void
     ],
   ] as const) {
     server.registerTool("ai." + kind, { description, inputSchema: filter }, async (args) =>
-      textResult(await ai.workspace.withReadSet(() => analyzeAi(ai, kind, args))),
+      textResult(
+        await ai.workspace.withReadSet(async () =>
+          (await import("./analysis.js")).analyzeAi(ai, kind, args),
+        ),
+      ),
     );
   }
   server.registerTool(
@@ -223,7 +230,11 @@ export function registerAiTools(server: McpServer, context: AiToolContext): void
         .extend({ dryRun: z.literal(true).optional() }),
     },
     async (args) =>
-      textResult(await planAi(ai, { ...args, operations: args.operations as AiOperation[] })),
+      textResult(
+        await (
+          await import("./analysis.js")
+        ).planAi(ai, { ...args, operations: args.operations as AiOperation[] }),
+      ),
   );
   server.registerTool(
     "ai.context",

@@ -1,9 +1,10 @@
+import { newErrors } from "../../core/newDiagnostics.js";
 import { internalWorkspaceDirectory } from "../../core/discoveryPaths.js";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { CutsceneDocument } from "./document.js";
-import { semanticCutsceneDiff } from "./diff.js";
-import { applyCutsceneOperations } from "./operations.js";
+
+
 import { CutsceneSchemaRegistry } from "./schemaRegistry.js";
 import type { CutsceneComposeSpec, CutsceneOperation, NativeNodeSpec } from "./types.js";
 import { validateCutscene } from "./validator.js";
@@ -124,16 +125,23 @@ export class CutsceneWorkspace {
     return { ...result.files[0]!, source: document.source, validation };
   }
 
-  async apply(file: string, operations: CutsceneOperation[], options: { dryRun?: boolean; stage?: boolean; expectedSha256?: string; validate?: boolean; allowInvalid?: boolean } = {}) {
+  async apply(file: string, operations: CutsceneOperation[], options: { dryRun?: boolean; stage?: boolean; expectedSha256?: string; expectedSourceSha256?: string; validate?: boolean; allowInvalid?: boolean } = {}) {
     if (!operations.length || operations.length > 250) throw new Error("cutscene.apply requires 1..250 operations");
     const key = this.key(file);
+    const [{applyCutsceneOperations},{semanticCutsceneDiff}]=await Promise.all([import("./operations.js"),import("./diff.js")]);
     let before!: CutsceneDocument, candidate!: CutsceneDocument, execution!: ReturnType<typeof applyCutsceneOperations>;
     let report: ReturnType<typeof validateCutscene> | undefined, accepted = true;
     const result = await this.workspace.applyRawTransaction([key], sources => {
       before = new CutsceneDocument(sources.get(key)!, key); candidate = new CutsceneDocument(before.source, key);
+      if(options.expectedSourceSha256!==undefined&&sha256(before.source)!==options.expectedSourceSha256)throw new Error("CUTSCENE_STALE_SOURCE: file or draft changed after planning");
       execution = applyCutsceneOperations(candidate, this.schema, operations);
       report = options.validate === false ? undefined : validateCutscene(candidate, this.schema);
       accepted = !report || report.valid || Boolean(options.allowInvalid);
+      if(!accepted&&report){
+        const prior=validateCutscene(before,this.schema);
+        const added=newErrors(prior.diagnostics,report.diagnostics,d=>JSON.stringify([d.code,d.message,d.nodeId]));
+        accepted=!added.length&&report.levels.L1_XML==="PASS"&&report.levels.L2_SCHEMA==="PASS";
+      }
       return new Map([[key, candidate.source]]);
     }, { ...options, requireExisting: true, expectedSha256: options.expectedSha256 ? { [key]: options.expectedSha256 } : undefined, accept: () => accepted, backupSuffix: ".sc2editormcp.bak" });
     return { ...result.files[0]!, accepted, applied: execution.applied, aliases: execution.aliases, validation: report, diff: semanticCutsceneDiff(before, candidate), efficiency: { toolCalls: 1, operations: operations.length, includesValidation: options.validate !== false, includesDiff: true } };
@@ -174,7 +182,7 @@ export class CutsceneWorkspace {
       ...(spec.entries ?? []).map<CutsceneOperation>((entry) => ({ op: "object.add", as: entry.as, parent: entry.parent, object: entry.node })),
       ...(spec.operations ?? []),
     ];
-    applyCutsceneOperations(document, this.schema, operations);
+    (await import("./operations.js")).applyCutsceneOperations(document, this.schema, operations);
     const validation = validateCutscene(document, this.schema);
     const accepted = validation.valid || Boolean(options.allowInvalid);
     const dryRun = options.dryRun ?? true;
@@ -196,7 +204,7 @@ export class CutsceneWorkspace {
 
   async diff(file: string) {
     const key = this.key(file), disk = await this.workspace.readRaw(key, false), draft = await this.workspace.readRaw(key);
-    return { file: key, changed: disk.text !== draft.text, beforeSha256: sha256(disk.text), afterSha256: sha256(draft.text), ...semanticCutsceneDiff(new CutsceneDocument(disk.text, key), new CutsceneDocument(draft.text, key)) };
+    return { file: key, changed: disk.text !== draft.text, beforeSha256: sha256(disk.text), afterSha256: sha256(draft.text), ...(await import("./diff.js")).semanticCutsceneDiff(new CutsceneDocument(disk.text, key), new CutsceneDocument(draft.text, key)) };
   }
   async validate(file: string) { return validateCutscene((await this.open(file)).document, this.schema); }
   async save(file: string, options: { expectedSha256?: string; backup?: boolean } = {}) {
