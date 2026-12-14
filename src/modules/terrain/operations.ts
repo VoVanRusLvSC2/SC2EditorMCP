@@ -197,6 +197,137 @@ export function applyOperations(
   touches?:TerrainTouches,
   regionDonors?: ReadonlyMap<string, TerrainState>,
 ) {
+  const edit = terrainEditContext(state,operations,maxSlope,touches,regionDonors);
+  const { originalHeights, originalMasks, issues, changes, heightResults, isProtected, flushHeightSync }=edit;
+  for (const [operationIndex, op] of operations.entries()) {
+    if (editRegion(edit,op)) continue;
+    if (editEnvironment(edit,op)) continue;
+    if (op.op.startsWith("height.")) paintHeights(edit,op,operationIndex);
+    else paintTerrainTextures(edit,op);
+  }
+  flushHeightSync();
+  if (state.sources.get("PaintedCreepLayer")?.length && operations.some(op => op.op.startsWith("creep."))) {
+    issues.push({
+      severity: "warning",
+      code: "LEGACY_PAINTED_CREEP_PRESERVED",
+      message: "The archive also contains a legacy PaintedCreepLayer. This plan edits the two current CellAttribute masks. Check the combined result in the Editor.",
+    });
+  }
+  if (state.sources.get("PaintedPathingLayer")?.length && operations.some(op => op.op.startsWith("pathing."))) {
+    issues.push({
+      severity: "warning",
+      code: "LEGACY_PAINTED_PATHING_PRESERVED",
+      message: "The archive also contains a legacy PaintedPathingLayer. This plan edits the current CellAttribute masks. Check the combined result in the Editor.",
+    });
+  }
+  let changedVertices = 0,
+    changedTexturePixels = 0;
+  if (changes.heightTouched || changes.nativeGeometryTouched) {
+    const bounds = changes.nativeGeometryTouched
+      ? {minX:0,minY:0,maxX:state.heights.width-1,maxY:state.heights.height-1}
+      : changes.heightBounds!;
+    for (let y = bounds.minY; y <= bounds.maxY; y++)
+      for (let x = bounds.minX; x <= bounds.maxX; x++) {
+        const delta = state.heights.z(x, y) - originalHeights.z(x, y);
+        if (Math.abs(delta) > 1e-12) {
+          changedVertices++;
+          if (
+            maxSlope !== undefined &&
+            changes.heightBounds !== undefined &&
+            x >= changes.heightBounds.minX && x <= changes.heightBounds.maxX &&
+            y >= changes.heightBounds.minY && y <= changes.heightBounds.maxY &&
+            x < state.heights.width - 1 &&
+            y < state.heights.height - 1 &&
+            !isProtected(x, y) &&
+            state.heights.sample(state.heights.point(x, y)).slope > maxSlope
+          )
+            issues.push({
+              severity: "error",
+              code: "MAXIMUM_SLOPE",
+              message: `Slope exceeds ${maxSlope} at ${x},${y}`,
+            });
+        }
+      }
+  }
+  if (changes.textureTouched && state.masks && state.syncTextures) {
+    const masks = state.masks,
+      old = new TextureMasks(originalMasks!);
+    for (
+      let cy = Math.floor(changes.textureBounds!.minY / 8);
+      cy <= Math.floor(changes.textureBounds!.maxY / 8);
+      cy++
+    )
+      for (
+        let cx = Math.floor(changes.textureBounds!.minX / 8);
+        cx <= Math.floor(changes.textureBounds!.maxX / 8);
+        cx++
+      ) {
+        const totals = Array(8).fill(0) as number[];
+        let changed = false;
+        for (let dy = 0; dy < 8; dy++)
+          for (let dx = 0; dx < 8; dx++) {
+            const x = cx * 8 + dx,
+              y = cy * 8 + dy;
+            let pixelChanged = false;
+            for (let l = 0; l < 8; l++) {
+              const w = masks.get(x, y, l);
+              totals[l] += w;
+              if (w !== old.get(x, y, l)) pixelChanged = true;
+            }
+            if (pixelChanged) {
+              changedTexturePixels++;
+              changed = true;
+            }
+          }
+        if (changed) {
+          const layer = totals.indexOf(Math.max(...totals));
+          state.syncTextures.set(
+            cx,
+            cy,
+            state.descriptor.blockSet(cx + 0.5, cy + 0.5) * 8 + layer,
+          );
+        }
+      }
+  }
+  if (changes.protectedCount)
+    issues.push({
+      severity: "warning",
+      code: "PROTECTED_NATIVE_GEOMETRY",
+      message: `Skipped ${changes.protectedCount} brush visits near holes, cliff boundaries or ramps.`,
+    });
+  if (changes.absoluteAcrossGeometry)
+    issues.push({
+      severity: "warning",
+      code: "ABSOLUTE_HEIGHT_NATIVE_GEOMETRY",
+      message: `Wrote absolute heights at ${changes.absoluteAcrossGeometry} vertices near cliff boundaries, holes or ramps. Cliff levels, visibility and pathing were retained. Verify the resulting geometry in the Editor and route behavior in the game.`,
+    });
+  if (changes.heightTouched && operations.some((op) => op.op.startsWith("height.") &&
+    (!("heightMode" in op) || op.heightMode !== "absolute")))
+    issues.push({
+      severity: "warning",
+      code: "SYNC_DELTA_REFERENCE_SUPPORTED",
+      message:
+        "Sync heights retain native residuals and receive the quantized height delta. Editor save/reopen and runtime movement have not been executed.",
+    });
+  if (changes.textureTouched)
+    issues.push({
+      severity: "warning",
+      code: "SYNC_TEXTURE_DOMINANT_RULE",
+      message:
+        "Changed sync cells use the dominant layer averaged over 8x8 mask pixels; native Editor equivalence remains unverified.",
+    });
+  // The caller owns this isolated buffer map. Reparse all supported serialized output.
+  parseState(state.sources);
+  return { issues, changedVertices, changedTexturePixels, heightResults };
+}
+
+function terrainEditContext(
+  state: TerrainState,
+  operations: TerrainOperation[],
+  maxSlope?: number,
+  touches?:TerrainTouches,
+  regionDonors?: ReadonlyMap<string, TerrainState>,
+) {
   const initial = Buffer.from(state.heights.bytes);
   const originalHeights = new HeightMap(initial, state.descriptor);
   let requestedCliffLevel = 3;
@@ -210,14 +341,13 @@ export function applyOperations(
     ? Buffer.from(state.masks.bytes)
     : undefined;
   const issues: TerrainIssue[] = [];
-  let heightTouched = false,
-    textureTouched = false,
-    nativeGeometryTouched = false;
-  let protectedCount = 0;
-  let absoluteAcrossGeometry = 0;
+  const changes = {
+    heightTouched:false,textureTouched:false,nativeGeometryTouched:false,
+    protectedCount:0,absoluteAcrossGeometry:0,
+    heightBounds:undefined as GridBounds|undefined,textureBounds:undefined as GridBounds|undefined,
+    pendingHeightBaseline:undefined as HeightMap|undefined,pendingHeightBounds:undefined as GridBounds|undefined,
+  };
   const heightResults: HeightSetResult[] = [];
-  let heightBounds: GridBounds | undefined,
-    textureBounds: GridBounds | undefined;
   const protection = new Uint8Array(state.heights.width * state.heights.height);
   const isProtected = (x: number, y: number): boolean => {
     const i = y * state.heights.width + x;
@@ -228,19 +358,24 @@ export function applyOperations(
   // pending ordinary height deltas before it, then start a new baseline for
   // later brushes. A final delta from the original map would count the native
   // cliff/ramp displacement twice and overwrite the donor residual correction.
-  let pendingHeightBaseline: HeightMap | undefined;
-  let pendingHeightBounds: GridBounds | undefined;
   const flushHeightSync = () => {
-    if (!pendingHeightBaseline || !pendingHeightBounds) return;
-    for (let y = pendingHeightBounds.minY; y <= pendingHeightBounds.maxY; y++)
-      for (let x = pendingHeightBounds.minX; x <= pendingHeightBounds.maxX; x++) {
-        const delta = state.heights.z(x, y) - pendingHeightBaseline.z(x, y);
+    if (!changes.pendingHeightBaseline || !changes.pendingHeightBounds) return;
+    for (let y = changes.pendingHeightBounds.minY; y <= changes.pendingHeightBounds.maxY; y++)
+      for (let x = changes.pendingHeightBounds.minX; x <= changes.pendingHeightBounds.maxX; x++) {
+        const delta = state.heights.z(x, y) - changes.pendingHeightBaseline.z(x, y);
         if (Math.abs(delta) > 1e-12) state.sync!.delta(x, y, delta);
       }
-    pendingHeightBaseline = undefined;
-    pendingHeightBounds = undefined;
+    changes.pendingHeightBaseline = undefined;
+    changes.pendingHeightBounds = undefined;
   };
-  for (const [operationIndex, op] of operations.entries()) {
+  return {
+    state, operations, maxSlope, touches, regionDonors, initial, originalHeights, requestedCliffLevel,
+    originalMasks, issues, changes, heightResults, protection, isProtected, flushHeightSync
+  };
+}
+
+function editRegion(edit:ReturnType<typeof terrainEditContext>,op:TerrainOperation){
+  const { state, operations, touches, regionDonors, requestedCliffLevel, issues, changes, protection, flushHeightSync }=edit;
   if (op.op === "load.repair") {
     if (operations.length !== 1) throw Error("TERRAIN_LOAD_REPAIR_MUST_BE_STANDALONE");
     const repair = repairLegacyTerrainLoadContract(state);
@@ -251,28 +386,28 @@ export function applyOperations(
         message:
           "Diagnosed legacy load fields repaired; surface heights/textures/cliff levels preserved. Validate the exact archive in the native engine.",
       });
-    continue;
+    return true;
   }
   if ("area" in op && op.area) bounded(op.area, state);
   if (op.op === "vision.paint" || op.op === "vision.fill") {
     editPaintedVision(state, op);
-    continue;
+    return true;
   }
   if (op.op === "creep.paint" || op.op === "creep.fill") {
     editPaintedCreep(state, op);
-    continue;
+    return true;
   }
   if (op.op === "pathing.brush" || op.op === "pathing.fill_region") {
     editPaintedPathing(state, op);
-    continue;
+    return true;
   }
   if (op.op === "foliage.paint") {
     paintFoliage(state, op);
-    continue;
+    return true;
   }
   if (op.op === "foliage.generate") {
     generateFoliage(state, op);
-    continue;
+    return true;
   }
   if (op.op === "vision.copy_region" || op.op === "creep.copy_region" || op.op === "pathing.copy_region") {
     const donor = op.donorDirectory === undefined ? state : regionDonors?.get(op.donorDirectory);
@@ -283,7 +418,7 @@ export function applyOperations(
     } as const)[op.op];
     if (!donor) throw new Error(`${kind}_COPY_DONOR_REQUIRED`);
     copyCellMasks(state, donor, op, files, kind);
-    continue;
+    return true;
   }
   if (op.op === "surface.hide" || op.op === "surface.show") {
     const visibility = state.visibility;
@@ -309,7 +444,7 @@ export function applyOperations(
         }
     }
     protection.fill(0);
-    continue;
+    return true;
   }
   if (op.op === "stamp.apply") throw new Error("STAMP_REQUIRES_WORKSPACE_RESOLUTION");
   if (op.op === "cliff_doodad.place") {
@@ -317,7 +452,7 @@ export function applyOperations(
     if (placeDigSite(state, op.center))
       issues.push({severity: "warning", code: "NATIVE_NAVIGATION_NOT_REBUILT",
         message: "The shaft and cutout are saved together. Engine navigation requires separate verification."});
-    continue;
+    return true;
   }
   if (
     op.op === "geometry.copy_region" ||
@@ -331,9 +466,9 @@ export function applyOperations(
     if (op.op === "geometry.copy_region") {
       const donor = op.donorDirectory === undefined ? state : regionDonors?.get(op.donorDirectory);
       if (!donor) throw new Error("GEOMETRY_COPY_DONOR_REQUIRED");
-      if (!copyGeometryRegion(state, donor, op)) continue;
+      if (!copyGeometryRegion(state, donor, op)) return true;
     } else editNativeGeometry(state, op, touches?.nativeGeometry?.bind(touches), requestedCliffLevel);
-    nativeGeometryTouched = true;
+    changes.nativeGeometryTouched = true;
     if (!issues.some((i) => i.code === "NATIVE_NAVIGATION_NOT_REBUILT"))
       issues.push({
         severity: "warning",
@@ -342,7 +477,7 @@ export function applyOperations(
           "Native geometry components changed; engine navigation/collision caches were not rebuilt. CellAttribute paint alone does not prove valid placement or traversal. Run exact-archive ground tests before accepting this terrain.",
       });
     protection.fill(0);
-    continue;
+    return true;
   }
   if (op.op === "pathing.paint")
     throw new Error(
@@ -356,12 +491,17 @@ export function applyOperations(
     state.descriptor = new TerrainDescriptor(source);
     state.heights = new HeightMap(state.heights.bytes, state.descriptor);
     state.syncTextures = new SyncTextureInfo(state.sources.get("t3SyncTextureInfo")!);
-    continue;
+    return true;
   }
+  return false;
+}
+
+function editEnvironment(edit:ReturnType<typeof terrainEditContext>,op:TerrainOperation){
+  const { state, regionDonors, issues }=edit;
   if (op.op === "lighting.region_paint") {
     const next = paintLightingMap(state.descriptor, state.sources.get(lightingMapFile), op.area, op.region, op.blend, op.strength);
     if (next) state.sources.set(lightingMapFile, next);
-    continue;
+    return true;
   }
   if (op.op === "lighting.assign" || op.op === "lighting.preset") {
     const name = op.op === "lighting.assign" ? "TerrainData.xml" : "LightData.xml";
@@ -414,7 +554,7 @@ export function applyOperations(
       message:
         "Native catalog lighting binding edited; Editor/game visual acceptance has not been run. Preset edits affect every reference to that id.",
     });
-    continue;
+    return true;
   }
   if (op.op === "water.material") {
     const source =
@@ -428,14 +568,14 @@ export function applyOperations(
       code: "WATER_MATERIAL_SHARED",
       message: `CWater ${op.id} settings affect all rectangles using this template; use a new id with parent for isolated settings.`,
     });
-    continue;
+    return true;
   }
   if (op.op === "water.copy_region") {
     const donor = op.donorDirectory === undefined ? state : regionDonors?.get(op.donorDirectory);
     if (!donor) throw new Error("WATER_COPY_DONOR_REQUIRED");
     if (copyWaterRegion(state, donor, op) && op.donorDirectory !== undefined && state.waterCatalog)
       registerWaterCatalog(state.sources);
-    continue;
+    return true;
   }
   if (op.op === "water.create" || op.op === "water.update" || op.op === "water.remove") {
     if (!state.water) {
@@ -471,59 +611,14 @@ export function applyOperations(
       message:
         "Water inherits all settings and level from its existing template; custom liquid height is not decoded.",
     });
-    continue;
+    return true;
   }
-  if (op.op.startsWith("height.")) {
-    const operation = op as Extract<TerrainOperation, { op: `height.${string}` }>,
-      hm = state.heights;
-    if (!state.sync) throw new Error("SYNC_HEIGHT_COMPONENT_REQUIRED");
-    const set = operation.op === "height.set" || operation.op === "height.flatten" ? operation : undefined;
-    const absolute = set?.heightMode === "absolute";
-    if (absolute) {
-      if (typeof set.height !== "number" || (set.strength ?? 1) !== 1 || (set.edgeBlend ?? 0) !== 0)
-        throw Error("ABSOLUTE_HEIGHT_REQUIRES_NUMERIC_TARGET_AND_FULL_STRENGTH");
-      flushHeightSync();
-    } else {
-      pendingHeightBaseline ??= new HeightMap(Buffer.from(state.heights.bytes), state.descriptor);
-    }
-    heightTouched = true;
-    const bounds = brushBounds(operation.area, state);
-    heightBounds = unionBounds(heightBounds, bounds);
-    if (!absolute) pendingHeightBounds = unionBounds(pendingHeightBounds, bounds);
-    // Only the brush and its sampling halo are read. Smooth iterations change
-    // the brush itself; the surrounding halo stays fixed, so one radius is
-    // sufficient even for multiple iterations and protected cells.
-    const halo = operation.op === "height.smooth" ? (operation.radius ?? 2) : 0;
-    const readMinX = Math.max(0, bounds.minX - halo),
-      readMinY = Math.max(0, bounds.minY - halo);
-    const readWidth = Math.max(0, Math.min(hm.width - 1, bounds.maxX + halo) - readMinX + 1);
-    const readHeight = Math.max(0, Math.min(hm.height - 1, bounds.maxY + halo) - readMinY + 1);
-    const readOffset = readMinY * readWidth + readMinX;
-    const read = Float64Array.from({ length: readWidth * readHeight }, (_, i) =>
-      hm.z(readMinX + (i % readWidth), readMinY + Math.floor(i / readWidth)),
-    );
-    const values: number[] = [];
-    if (
-      (operation.op === "height.flatten" || operation.op === "height.set") &&
-      operation.height === "currentMedian"
-    )
-      for (let y = bounds.minY; y <= bounds.maxY; y++)
-        for (let x = bounds.minX; x <= bounds.maxX; x++)
-          if (operationWeight(operation, hm.point(x, y)) > 0 && !isProtected(x, y))
-            values.push(read[y * readWidth + x - readOffset]);
-    const target =
-      operation.op === "height.flatten" || operation.op === "height.set"
-        ? operation.height === "currentMedian"
-          ? median(values)
-          : operation.height
-        : undefined;
-    const report: HeightSetResult | undefined = set ? {
-      operation: operationIndex,
-      mode: set.heightMode ?? "preserveCliffs",
-      ...(Number.isFinite(target) ? { target } : {}),
-      requested: 0, changed: 0, reachedTarget: 0, skipped: 0, sampleSkipped: [],
-    } : undefined;
-    if (report) heightResults.push(report);
+  return false;
+}
+
+function paintHeights(edit:ReturnType<typeof terrainEditContext>,op:TerrainOperation,operationIndex:number){
+  const heightBrushStage = prepareHeightBrush(edit, op, operationIndex);
+  const { state, operation, read, bounds, hm, set, report, isProtected, readWidth, readOffset, absolute, changes, target, touches } = heightBrushStage;
     const tolerance = Math.abs(state.descriptor.quantizeScale * state.descriptor.scale[2]) / 2 + 1e-10;
     const iterations = operation.op === "height.smooth" ? (operation.iterations ?? 1) : 1;
     let input = read;
@@ -541,7 +636,7 @@ export function applyOperations(
           const i = y * readWidth + x - readOffset;
           const old = input[i];
           if (blockedByArea || (!absolute && nativeProtection)) {
-            if (nativeProtection && !blockedByArea) protectedCount++;
+            if (nativeProtection && !blockedByArea) changes.protectedCount++;
             if (report) {
               report.skipped++;
               if (report.sampleSkipped.length < 100)
@@ -552,8 +647,8 @@ export function applyOperations(
           }
           if (absolute) {
             const actual = hm.setZ(x, y, target!, true);
-            state.sync.setZ(x, y, actual);
-            if (nativeProtection) absoluteAcrossGeometry++;
+            heightBrushStage.sync.setZ(x, y, actual);
+            if (nativeProtection) changes.absoluteAcrossGeometry++;
             if (actual !== old) report!.changed++;
             if (Math.abs(actual - target!) <= tolerance) report!.reachedTarget++;
             touches?.height(x, y);
@@ -626,22 +721,24 @@ export function applyOperations(
           if (target !== undefined && Math.abs(actual - target) <= tolerance) report.reachedTarget++;
         }
       }
-    continue;
-  }
+}
+
+function paintTerrainTextures(edit:ReturnType<typeof terrainEditContext>,op:TerrainOperation){
+  const { state, touches, regionDonors, changes }=edit;
   if (op.op === "texture.copy_region") {
     const donor = op.donorDirectory === undefined ? state : regionDonors?.get(op.donorDirectory);
     if (!donor) throw new Error("TEXTURE_COPY_DONOR_REQUIRED");
-    textureBounds = unionBounds(textureBounds, copyTextureRegion(state, donor, op, touches));
-    textureTouched = true;
-    continue;
+    changes.textureBounds = unionBounds(changes.textureBounds, copyTextureRegion(state, donor, op, touches));
+    changes.textureTouched = true;
+    return;
   }
   if (op.op.startsWith("texture.")) {
     const operation = op as Extract<TerrainOperation, { op: `texture.${string}`; area: TerrainArea }>;
     const masks = state.masks;
     if (!masks || !state.syncTextures) throw new Error("TEXTURE_COMPONENTS_REQUIRED");
-    textureTouched = true;
+    changes.textureTouched = true;
     const bounds = brushBounds(operation.area, state, true);
-    textureBounds = unionBounds(textureBounds, bounds);
+    changes.textureBounds = unionBounds(changes.textureBounds, bounds);
     const slots = new Map(
       state.descriptor.textures
         .filter((t) => t.id)
@@ -743,118 +840,59 @@ export function applyOperations(
       }
   }
 }
-  flushHeightSync();
-  if (state.sources.get("PaintedCreepLayer")?.length && operations.some(op => op.op.startsWith("creep."))) {
-    issues.push({
-      severity: "warning",
-      code: "LEGACY_PAINTED_CREEP_PRESERVED",
-      message: "The archive also contains a legacy PaintedCreepLayer. This plan edits the two current CellAttribute masks. Check the combined result in the Editor.",
-    });
-  }
-  if (state.sources.get("PaintedPathingLayer")?.length && operations.some(op => op.op.startsWith("pathing."))) {
-    issues.push({
-      severity: "warning",
-      code: "LEGACY_PAINTED_PATHING_PRESERVED",
-      message: "The archive also contains a legacy PaintedPathingLayer. This plan edits the current CellAttribute masks. Check the combined result in the Editor.",
-    });
-  }
-  let changedVertices = 0,
-    changedTexturePixels = 0;
-  if (heightTouched || nativeGeometryTouched) {
-    const bounds = nativeGeometryTouched
-      ? {minX:0,minY:0,maxX:state.heights.width-1,maxY:state.heights.height-1}
-      : heightBounds!;
-    for (let y = bounds.minY; y <= bounds.maxY; y++)
-      for (let x = bounds.minX; x <= bounds.maxX; x++) {
-        const delta = state.heights.z(x, y) - originalHeights.z(x, y);
-        if (Math.abs(delta) > 1e-12) {
-          changedVertices++;
-          if (
-            maxSlope !== undefined &&
-            heightBounds !== undefined &&
-            x >= heightBounds.minX && x <= heightBounds.maxX &&
-            y >= heightBounds.minY && y <= heightBounds.maxY &&
-            x < state.heights.width - 1 &&
-            y < state.heights.height - 1 &&
-            !isProtected(x, y) &&
-            state.heights.sample(state.heights.point(x, y)).slope > maxSlope
-          )
-            issues.push({
-              severity: "error",
-              code: "MAXIMUM_SLOPE",
-              message: `Slope exceeds ${maxSlope} at ${x},${y}`,
-            });
-        }
-      }
-  }
-  if (textureTouched && state.masks && state.syncTextures) {
-    const masks = state.masks,
-      old = new TextureMasks(originalMasks!);
-    for (
-      let cy = Math.floor(textureBounds!.minY / 8);
-      cy <= Math.floor(textureBounds!.maxY / 8);
-      cy++
+
+
+function prepareHeightBrush(edit:ReturnType<typeof terrainEditContext>,op:TerrainOperation,operationIndex:number) {
+  const { state, touches, changes, heightResults, isProtected, flushHeightSync }=edit;
+    const operation = op as Extract<TerrainOperation, { op: `height.${string}` }>,
+      hm = state.heights;
+    if (!state.sync) throw new Error("SYNC_HEIGHT_COMPONENT_REQUIRED");
+    const set = operation.op === "height.set" || operation.op === "height.flatten" ? operation : undefined;
+    const absolute = set?.heightMode === "absolute";
+    if (absolute) {
+      if (typeof set.height !== "number" || (set.strength ?? 1) !== 1 || (set.edgeBlend ?? 0) !== 0)
+        throw Error("ABSOLUTE_HEIGHT_REQUIRES_NUMERIC_TARGET_AND_FULL_STRENGTH");
+      flushHeightSync();
+    } else {
+      changes.pendingHeightBaseline ??= new HeightMap(Buffer.from(state.heights.bytes), state.descriptor);
+    }
+    changes.heightTouched = true;
+    const bounds = brushBounds(operation.area, state);
+    changes.heightBounds = unionBounds(changes.heightBounds, bounds);
+    if (!absolute) changes.pendingHeightBounds = unionBounds(changes.pendingHeightBounds, bounds);
+    // Only the brush and its sampling halo are read. Smooth iterations change
+    // the brush itself; the surrounding halo stays fixed, so one radius is
+    // sufficient even for multiple iterations and protected cells.
+    const halo = operation.op === "height.smooth" ? (operation.radius ?? 2) : 0;
+    const readMinX = Math.max(0, bounds.minX - halo),
+      readMinY = Math.max(0, bounds.minY - halo);
+    const readWidth = Math.max(0, Math.min(hm.width - 1, bounds.maxX + halo) - readMinX + 1);
+    const readHeight = Math.max(0, Math.min(hm.height - 1, bounds.maxY + halo) - readMinY + 1);
+    const readOffset = readMinY * readWidth + readMinX;
+    const read = Float64Array.from({ length: readWidth * readHeight }, (_, i) =>
+      hm.z(readMinX + (i % readWidth), readMinY + Math.floor(i / readWidth)),
+    );
+    const values: number[] = [];
+    if (
+      (operation.op === "height.flatten" || operation.op === "height.set") &&
+      operation.height === "currentMedian"
     )
-      for (
-        let cx = Math.floor(textureBounds!.minX / 8);
-        cx <= Math.floor(textureBounds!.maxX / 8);
-        cx++
-      ) {
-        const totals = Array(8).fill(0) as number[];
-        let changed = false;
-        for (let dy = 0; dy < 8; dy++)
-          for (let dx = 0; dx < 8; dx++) {
-            const x = cx * 8 + dx,
-              y = cy * 8 + dy;
-            let pixelChanged = false;
-            for (let l = 0; l < 8; l++) {
-              const w = masks.get(x, y, l);
-              totals[l] += w;
-              if (w !== old.get(x, y, l)) pixelChanged = true;
-            }
-            if (pixelChanged) {
-              changedTexturePixels++;
-              changed = true;
-            }
-          }
-        if (changed) {
-          const layer = totals.indexOf(Math.max(...totals));
-          state.syncTextures.set(
-            cx,
-            cy,
-            state.descriptor.blockSet(cx + 0.5, cy + 0.5) * 8 + layer,
-          );
-        }
-      }
-  }
-  if (protectedCount)
-    issues.push({
-      severity: "warning",
-      code: "PROTECTED_NATIVE_GEOMETRY",
-      message: `Skipped ${protectedCount} brush visits near holes, cliff boundaries or ramps.`,
-    });
-  if (absoluteAcrossGeometry)
-    issues.push({
-      severity: "warning",
-      code: "ABSOLUTE_HEIGHT_NATIVE_GEOMETRY",
-      message: `Wrote absolute heights at ${absoluteAcrossGeometry} vertices near cliff boundaries, holes or ramps. Cliff levels, visibility and pathing were retained. Verify the resulting geometry in the Editor and route behavior in the game.`,
-    });
-  if (heightTouched && operations.some((op) => op.op.startsWith("height.") &&
-    (!("heightMode" in op) || op.heightMode !== "absolute")))
-    issues.push({
-      severity: "warning",
-      code: "SYNC_DELTA_REFERENCE_SUPPORTED",
-      message:
-        "Sync heights retain native residuals and receive the quantized height delta. Editor save/reopen and runtime movement have not been executed.",
-    });
-  if (textureTouched)
-    issues.push({
-      severity: "warning",
-      code: "SYNC_TEXTURE_DOMINANT_RULE",
-      message:
-        "Changed sync cells use the dominant layer averaged over 8x8 mask pixels; native Editor equivalence remains unverified.",
-    });
-  // The caller owns this isolated buffer map. Reparse all supported serialized output.
-  parseState(state.sources);
-  return { issues, changedVertices, changedTexturePixels, heightResults };
+      for (let y = bounds.minY; y <= bounds.maxY; y++)
+        for (let x = bounds.minX; x <= bounds.maxX; x++)
+          if (operationWeight(operation, hm.point(x, y)) > 0 && !isProtected(x, y))
+            values.push(read[y * readWidth + x - readOffset]);
+    const target =
+      operation.op === "height.flatten" || operation.op === "height.set"
+        ? operation.height === "currentMedian"
+          ? median(values)
+          : operation.height
+        : undefined;
+    const report: HeightSetResult | undefined = set ? {
+      operation: operationIndex,
+      mode: set.heightMode ?? "preserveCliffs",
+      ...(Number.isFinite(target) ? { target } : {}),
+      requested: 0, changed: 0, reachedTarget: 0, skipped: 0, sampleSkipped: [],
+    } : undefined;
+    if (report) heightResults.push(report);
+  return { sync:state.sync, state, operation, read, bounds, hm, set, report, isProtected, readWidth, readOffset, absolute, changes, target, touches };
 }

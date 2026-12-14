@@ -99,7 +99,180 @@ export async function planOwnedLandscape(
   const placement = services.placement,
     browse = services.browse;
   return services.workspace.withReadSet(() =>
-    browse.withSnapshot(async () => {
+    browse.withSnapshot(() => planLandscapeSnapshot(services,selectIntent,placement,browse)),
+  );
+}
+
+async function planLandscapeSnapshot(
+  services: PlanOwnedLandscapeServices,
+  selectIntent: (old: LandscapeState) => z.input<typeof landscapeIntentSchema>,
+  placement:NonNullable<PlanOwnedLandscapeServices["placement"]>,
+  browse: NonNullable<PlanOwnedLandscapeServices["browse"]>,
+){
+  const landscapeRevisionsStage = await resolveLandscapeRevisions(services, selectIntent, placement, browse);
+  const ownedRegionsStage = await restoreOwnedRegions(landscapeRevisionsStage);
+  const landscapeOperationsStage = await queueLandscapeOperations(ownedRegionsStage);
+  const landscapeObjectsStage = await fitLandscapeObjects(landscapeOperationsStage);
+  const ownedLandscapeStage = resnapOwnedLandscape(landscapeObjectsStage);
+  const {
+    data, sources, objectRaw, componentRaw, file, raw, routeBinding, padBinding, affectedObjects,
+    document, doc, outputContext, order, records, originalRecords, rebuild, resnapped,
+    routeBindingChanged, padBindingChanged, issues, operations, changedVertices, changedTexturePixels,
+    fingerprint, lightingDependencySnapshot, rebuilt, foundationPreparation, old, intent,
+    routeGeometryChanged, resolvedRouteSource, padGeometryChanged, resolvedPadSource
+  } = ownedLandscapeStage;
+      const before = new Map([...data.sources].map(([name, b]) => [name, Buffer.from(b)])),
+        next = new Map(sources),
+        sourceSha256 = { ...data.sourceSha256 },
+        diskSha256 = { ...data.diskSha256 };
+      for (const [name, text] of [
+        ["Objects", objectRaw.text],
+        ["ComponentList.SC2Components", componentRaw.text],
+        [file, raw.text],
+      ]) {
+        before.set(name, Buffer.from(text));
+        sourceSha256[name] = bytesHash(Buffer.from(text));
+        diskSha256[name] = bytesHash((await services.workspace.binary.read(name, false)).bytes);
+      }
+      if (routeBinding) {
+        sourceSha256[routeBinding.file] = routeBinding.sha256;
+        diskSha256[routeBinding.file] = bytesHash(
+          (await services.workspace.binary.read(routeBinding.file, false)).bytes,
+        );
+      }
+      if (padBinding) {
+        sourceSha256[padBinding.file] = padBinding.sha256;
+        diskSha256[padBinding.file] = bytesHash(
+          (await services.workspace.binary.read(padBinding.file, false)).bytes,
+        );
+      }
+      const registeredComponents =
+        sources.get("ComponentList.SC2Components")?.toString("utf8") ?? componentRaw.text;
+      const reconciled = affectedObjects.size ? document() : doc;
+      reconciled.reconcileOwnedObjects(doc, affectedObjects);
+      const objectText =
+        objectRaw.text || reconciled.list().length ? reconciled.source : objectRaw.text;
+      next.set("Objects", Buffer.from(objectText));
+      next.set(
+        "ComponentList.SC2Components",
+        Buffer.from(
+          objectText !== objectRaw.text
+            ? componentListWithObjects(registeredComponents)
+            : registeredComponents,
+        ),
+      );
+      const ledger = {
+        version: 1 as const,
+        context: outputContext,
+        ...(routeBinding ? { routeSource: routeBinding } : {}),
+        ...(padBinding ? { padSource: padBinding } : {}),
+        zones: order.map((id) => {
+          const record = records.get(id)!,
+            original = originalRecords.get(id);
+          return original && !rebuild.has(id)
+            ? resnapped.some((r) => r.id === id)
+              ? { ...original, objects: record.objects }
+              : original
+            : record;
+        }),
+      };
+      landscapeStateSchema.parse(ledger);
+      const text =
+        rebuild.size || routeBindingChanged || padBindingChanged
+          ? JSON.stringify(ledger) + "\n"
+          : raw.text;
+      if (Buffer.byteLength(text) > 64 * 1024 * 1024) throw Error("LANDSCAPE_STATE_TOO_LARGE");
+      next.set(file, Buffer.from(text));
+      issues.push({
+        severity: "warning",
+        code: "LANDSCAPE_NATIVE_REVIEW_REQUIRED",
+        message:
+          "Owned height/texture cells, supported native cliff/ramp rows and decoration are reconciled. Declared overlays are rebuilt; model footprints, engine navigation and unowned-object resnapping require separate review.",
+      });
+      const summary = services.remember(
+        "",
+        operations,
+        before,
+        next,
+        sourceSha256,
+        diskSha256,
+        {},
+        issues,
+        changedVertices,
+        changedTexturePixels,
+      );
+      services.plans.get(summary.id)!.browseFingerprint = fingerprint;
+      if (lightingDependencySnapshot)
+        services.plans.get(summary.id)!.waterDependencySnapshot = lightingDependencySnapshot;
+      if (routeBinding)
+        services.plans.get(summary.id)!.routeSourceSnapshot = {
+          file: routeBinding.file,
+          sha256: routeBinding.sha256,
+        };
+      if (padBinding)
+        services.plans.get(summary.id)!.padSourceSnapshot = {
+          file: padBinding.file,
+          sha256: padBinding.sha256,
+        };
+      return {
+        ...summary,
+        ownership: {
+          file,
+          rebuilt,
+          resnapped,
+          unchanged: order.filter((id) => !rebuild.has(id) && !resnapped.some((r) => r.id === id)),
+          totalZones: records.size,
+          topologyZones: [...records.values()].filter((r) => r.topology).map((r) => r.id),
+          foundationPreparation,
+          ...(routeBinding || old.routeSource || intent.routeSource === null
+            ? {
+                routeSource: {
+                  file: routeBinding?.file,
+                  sha256: routeBinding?.sha256,
+                  clearWidth: routeBinding?.clearWidth,
+                  corridors: routeBinding?.corridors.length ?? 0,
+                  blockedRouteIds: routeBinding?.blockedRouteIds ?? [],
+                  geometryChanged: routeGeometryChanged,
+                  metadataOnly: routeBindingChanged && !rebuild.size,
+                  disabled: !routeBinding,
+                  manifestMap: resolvedRouteSource?.manifestMap,
+                  mapIdentity: "not_verified",
+                  scope:
+                    "Positive route and per-member formation center corridors with explicit authored width. Owned measured rest bounds/scatter centers only; no native navigation, unowned-object or collision certification.",
+                },
+              }
+            : {}),
+          ...(padBinding || old.padSource || intent.padSource === null
+            ? {
+                padSource: {
+                  file: padBinding?.file,
+                  sha256: padBinding?.sha256,
+                  reservations: padBinding?.reservations ?? [],
+                  geometryChanged: padGeometryChanged,
+                  metadataOnly: padBindingChanged && !rebuild.size,
+                  disabled: !padBinding,
+                  manifestMap: resolvedPadSource?.manifestMap,
+                  mapIdentity: "not_verified",
+                  scope:
+                    "Explicit design rectangles from selected exact placement checks. Owned measured rest bounds/scatter centers only; native predicate execution, engine footprint, unowned objects and terrain flattening remain separate.",
+                },
+              }
+            : {}),
+          scope:
+            "Regional height/texture masks, supported native cliff/ramp rows, owned decoration and measured groups with explicit overlay dependencies",
+          preservationScope:
+            "Unselected zones are not rewritten. Changed route/pad-source geometry reviews their owned measured bounds or scatter centers and rejects conflicts; affected ancestor objects receive guarded height-only resnaps.",
+        },
+        atomicComponents: "terrain + Objects + ComponentList + location ownership",
+      };
+}
+
+
+async function resolveLandscapeRevisions(
+  services: PlanOwnedLandscapeServices,
+  selectIntent: (old: LandscapeState) => z.input<typeof landscapeIntentSchema>,
+  placement:NonNullable<PlanOwnedLandscapeServices["placement"]>,
+  browse: NonNullable<PlanOwnedLandscapeServices["browse"]>,) {
       if (services.workspace.draftFiles().length || services.workspace.binary.draftFiles().length)
         throw Error("LANDSCAPE_PENDING_DRAFTS: save or discard complete groups first");
       const file = ".sc2mcp/locations.json",
@@ -239,6 +412,22 @@ export async function planOwnedLandscape(
         size = rebuild.size;
         rebuild = landscapeClosure(zones, landscapeClosure(old.zones, rebuild));
       }
+  return {
+    services, data, newlyReserved, old, worldArea, rebuild, intent, changed, zones, newlyReservedPads,
+    oldOrder, byOld, context, order, definitions, allRoutes, fingerprint, initial, padAreas, placement,
+    routeGeometryChanged, file, raw, routeBinding, padBinding, originalRecords, routeBindingChanged,
+    padBindingChanged, resolvedRouteSource, padGeometryChanged, resolvedPadSource
+  };
+}
+
+async function restoreOwnedRegions(stageInput: Awaited<ReturnType<typeof resolveLandscapeRevisions>>) {
+  const {
+    services, data, newlyReserved, old, worldArea, intent, changed, zones, newlyReservedPads, oldOrder,
+    byOld, context, order, definitions, allRoutes, fingerprint, initial, padAreas, placement,
+    routeGeometryChanged, file, raw, routeBinding, padBinding, originalRecords, routeBindingChanged,
+    padBindingChanged, resolvedRouteSource, padGeometryChanged, resolvedPadSource
+  } = stageInput;
+  let { rebuild } = stageInput;
       const objectRaw = await services.workspace.readRaw("Objects"),
         componentRaw = await services.workspace.readRaw("ComponentList.SC2Components");
       const copy = () => new Map([...data.sources].map(([name, b]) => [name, Buffer.from(b)]));
@@ -380,6 +569,23 @@ export async function planOwnedLandscape(
         occupied.add(id);
         return id;
       };
+  return {
+    old, rebuild, order, definitions, sources, services, allRoutes, zones, fingerprint, intent, initial,
+    padAreas, placement, doc, byOld, occupied, allocate, affectedObjects, routeGeometryChanged, changed,
+    data, objectRaw, componentRaw, file, raw, routeBinding, padBinding, document, outputContext,
+    originalRecords, routeBindingChanged, padBindingChanged, foundationPreparation, resolvedRouteSource,
+    padGeometryChanged, resolvedPadSource
+  };
+}
+
+async function queueLandscapeOperations(stageInput: Awaited<ReturnType<typeof restoreOwnedRegions>>) {
+  const {
+    old, rebuild, order, definitions, sources, services, allRoutes, zones, fingerprint, intent, initial,
+    padAreas, placement, doc, byOld, occupied, allocate, affectedObjects, routeGeometryChanged, changed,
+    data, objectRaw, componentRaw, file, raw, routeBinding, padBinding, document, outputContext,
+    originalRecords, routeBindingChanged, padBindingChanged, foundationPreparation, resolvedRouteSource,
+    padGeometryChanged, resolvedPadSource
+  } = stageInput;
       const records = new Map(
         old.zones.filter((zone) => !rebuild.has(zone.id)).map((zone) => [zone.id, zone]),
       );
@@ -388,7 +594,7 @@ export async function planOwnedLandscape(
         rebuilt: Array<{ id: string; objects: number; reusedObjectIds: number }> = [];
       const queue: Array<{ id: string; area: TerrainArea }> = [];
       let lastTerrainPlanId: string | undefined;
-      let changedVertices = 0;
+      const changedVertices = 0;
       for (const id of order) {
         if (!rebuild.has(id)) continue;
         const zone = definitions.get(id)!,
@@ -547,6 +753,26 @@ export async function planOwnedLandscape(
         queue.push({ id, area });
         lastTerrainPlanId = terrainPlan.id;
       }
+  return {
+    intent, operations, services, sources, issues, lastTerrainPlanId, initial, changedVertices, queue,
+    definitions, allRoutes, padAreas, placement, doc, byOld, occupied, allocate, affectedObjects,
+    records, rebuilt, rebuild, zones, routeGeometryChanged, changed, data, objectRaw, componentRaw, file,
+    raw, routeBinding, padBinding, document, outputContext, order, originalRecords, routeBindingChanged,
+    padBindingChanged, fingerprint, foundationPreparation, old, resolvedRouteSource, padGeometryChanged,
+    resolvedPadSource
+  };
+}
+
+async function fitLandscapeObjects(stageInput: Awaited<ReturnType<typeof queueLandscapeOperations>>) {
+  const {
+    intent, operations, services, sources, issues, lastTerrainPlanId, initial, queue, definitions,
+    allRoutes, padAreas, placement, doc, byOld, occupied, allocate, affectedObjects, records, rebuilt,
+    rebuild, zones, routeGeometryChanged, changed, data, objectRaw, componentRaw, file, raw,
+    routeBinding, padBinding, document, outputContext, order, originalRecords, routeBindingChanged,
+    padBindingChanged, fingerprint, foundationPreparation, old, resolvedRouteSource, padGeometryChanged,
+    resolvedPadSource
+  } = stageInput;
+  let { changedVertices } = stageInput;
       // Optional global binding uses the existing dependency-checked lighting
       // writer; all catalog/registration bytes join this same transaction.
       let lightingDependencySnapshot: string | undefined;
@@ -756,6 +982,25 @@ export async function planOwnedLandscape(
         });
         rebuilt.push({ id, objects: added.length, reusedObjectIds });
       }
+  return {
+    rebuild, zones, routeGeometryChanged, changed, definitions, byOld, changedVertices, doc, records,
+    surface, allRoutes, padAreas, affectedObjects, data, sources, objectRaw, componentRaw, file, raw,
+    routeBinding, padBinding, document, outputContext, order, originalRecords, routeBindingChanged,
+    padBindingChanged, issues, operations, changedTexturePixels, fingerprint, lightingDependencySnapshot,
+    rebuilt, foundationPreparation, old, intent, resolvedRouteSource, padGeometryChanged,
+    resolvedPadSource
+  };
+}
+
+function resnapOwnedLandscape(stageInput: Awaited<ReturnType<typeof fitLandscapeObjects>>) {
+  const {
+    rebuild, zones, routeGeometryChanged, changed, definitions, byOld, changedVertices, doc, records,
+    surface, allRoutes, padAreas, affectedObjects, data, sources, objectRaw, componentRaw, file, raw,
+    routeBinding, padBinding, document, outputContext, order, originalRecords, routeBindingChanged,
+    padBindingChanged, issues, operations, changedTexturePixels, fingerprint, lightingDependencySnapshot,
+    rebuilt, foundationPreparation, old, intent, resolvedRouteSource, padGeometryChanged,
+    resolvedPadSource
+  } = stageInput;
       const resnapped: Array<{ id: string; objects: number }> = [],
         ancestorIds = new Set(
           [...rebuild]
@@ -872,150 +1117,11 @@ export async function planOwnedLandscape(
           resnapped.push({ id, objects: ids.size });
         }
       }
-      const before = new Map([...data.sources].map(([name, b]) => [name, Buffer.from(b)])),
-        next = new Map(sources),
-        sourceSha256 = { ...data.sourceSha256 },
-        diskSha256 = { ...data.diskSha256 };
-      for (const [name, text] of [
-        ["Objects", objectRaw.text],
-        ["ComponentList.SC2Components", componentRaw.text],
-        [file, raw.text],
-      ]) {
-        before.set(name, Buffer.from(text));
-        sourceSha256[name] = bytesHash(Buffer.from(text));
-        diskSha256[name] = bytesHash((await services.workspace.binary.read(name, false)).bytes);
-      }
-      if (routeBinding) {
-        sourceSha256[routeBinding.file] = routeBinding.sha256;
-        diskSha256[routeBinding.file] = bytesHash(
-          (await services.workspace.binary.read(routeBinding.file, false)).bytes,
-        );
-      }
-      if (padBinding) {
-        sourceSha256[padBinding.file] = padBinding.sha256;
-        diskSha256[padBinding.file] = bytesHash(
-          (await services.workspace.binary.read(padBinding.file, false)).bytes,
-        );
-      }
-      const registeredComponents =
-        sources.get("ComponentList.SC2Components")?.toString("utf8") ?? componentRaw.text;
-      const reconciled = affectedObjects.size ? document() : doc;
-      reconciled.reconcileOwnedObjects(doc, affectedObjects);
-      const objectText =
-        objectRaw.text || reconciled.list().length ? reconciled.source : objectRaw.text;
-      next.set("Objects", Buffer.from(objectText));
-      next.set(
-        "ComponentList.SC2Components",
-        Buffer.from(
-          objectText !== objectRaw.text
-            ? componentListWithObjects(registeredComponents)
-            : registeredComponents,
-        ),
-      );
-      const ledger = {
-        version: 1 as const,
-        context: outputContext,
-        ...(routeBinding ? { routeSource: routeBinding } : {}),
-        ...(padBinding ? { padSource: padBinding } : {}),
-        zones: order.map((id) => {
-          const record = records.get(id)!,
-            original = originalRecords.get(id);
-          return original && !rebuild.has(id)
-            ? resnapped.some((r) => r.id === id)
-              ? { ...original, objects: record.objects }
-              : original
-            : record;
-        }),
-      };
-      landscapeStateSchema.parse(ledger);
-      const text =
-        rebuild.size || routeBindingChanged || padBindingChanged
-          ? JSON.stringify(ledger) + "\n"
-          : raw.text;
-      if (Buffer.byteLength(text) > 64 * 1024 * 1024) throw Error("LANDSCAPE_STATE_TOO_LARGE");
-      next.set(file, Buffer.from(text));
-      issues.push({
-        severity: "warning",
-        code: "LANDSCAPE_NATIVE_REVIEW_REQUIRED",
-        message:
-          "Owned height/texture cells, supported native cliff/ramp rows and decoration are reconciled. Declared overlays are rebuilt; model footprints, engine navigation and unowned-object resnapping require separate review.",
-      });
-      const summary = services.remember(
-        "",
-        operations,
-        before,
-        next,
-        sourceSha256,
-        diskSha256,
-        {},
-        issues,
-        changedVertices,
-        changedTexturePixels,
-      );
-      services.plans.get(summary.id)!.browseFingerprint = fingerprint;
-      if (lightingDependencySnapshot)
-        services.plans.get(summary.id)!.waterDependencySnapshot = lightingDependencySnapshot;
-      if (routeBinding)
-        services.plans.get(summary.id)!.routeSourceSnapshot = {
-          file: routeBinding.file,
-          sha256: routeBinding.sha256,
-        };
-      if (padBinding)
-        services.plans.get(summary.id)!.padSourceSnapshot = {
-          file: padBinding.file,
-          sha256: padBinding.sha256,
-        };
-      return {
-        ...summary,
-        ownership: {
-          file,
-          rebuilt,
-          resnapped,
-          unchanged: order.filter((id) => !rebuild.has(id) && !resnapped.some((r) => r.id === id)),
-          totalZones: records.size,
-          topologyZones: [...records.values()].filter((r) => r.topology).map((r) => r.id),
-          foundationPreparation,
-          ...(routeBinding || old.routeSource || intent.routeSource === null
-            ? {
-                routeSource: {
-                  file: routeBinding?.file,
-                  sha256: routeBinding?.sha256,
-                  clearWidth: routeBinding?.clearWidth,
-                  corridors: routeBinding?.corridors.length ?? 0,
-                  blockedRouteIds: routeBinding?.blockedRouteIds ?? [],
-                  geometryChanged: routeGeometryChanged,
-                  metadataOnly: routeBindingChanged && !rebuild.size,
-                  disabled: !routeBinding,
-                  manifestMap: resolvedRouteSource?.manifestMap,
-                  mapIdentity: "not_verified",
-                  scope:
-                    "Positive route and per-member formation center corridors with explicit authored width. Owned measured rest bounds/scatter centers only; no native navigation, unowned-object or collision certification.",
-                },
-              }
-            : {}),
-          ...(padBinding || old.padSource || intent.padSource === null
-            ? {
-                padSource: {
-                  file: padBinding?.file,
-                  sha256: padBinding?.sha256,
-                  reservations: padBinding?.reservations ?? [],
-                  geometryChanged: padGeometryChanged,
-                  metadataOnly: padBindingChanged && !rebuild.size,
-                  disabled: !padBinding,
-                  manifestMap: resolvedPadSource?.manifestMap,
-                  mapIdentity: "not_verified",
-                  scope:
-                    "Explicit design rectangles from selected exact placement checks. Owned measured rest bounds/scatter centers only; native predicate execution, engine footprint, unowned objects and terrain flattening remain separate.",
-                },
-              }
-            : {}),
-          scope:
-            "Regional height/texture masks, supported native cliff/ramp rows, owned decoration and measured groups with explicit overlay dependencies",
-          preservationScope:
-            "Unselected zones are not rewritten. Changed route/pad-source geometry reviews their owned measured bounds or scatter centers and rejects conflicts; affected ancestor objects receive guarded height-only resnaps.",
-        },
-        atomicComponents: "terrain + Objects + ComponentList + location ownership",
-      };
-    }),
-  );
+  return {
+    data, sources, objectRaw, componentRaw, file, raw, routeBinding, padBinding, affectedObjects,
+    document, doc, outputContext, order, records, originalRecords, rebuild, resnapped,
+    routeBindingChanged, padBindingChanged, issues, operations, changedVertices, changedTexturePixels,
+    fingerprint, lightingDependencySnapshot, rebuilt, foundationPreparation, old, intent,
+    routeGeometryChanged, resolvedRouteSource, padGeometryChanged, resolvedPadSource
+  };
 }
