@@ -71,7 +71,8 @@ export function compareInventory(before: Inventory | undefined, after: Inventory
     changed: string[] = [];
   for (const [id, entry] of before) {
     const next = after.get(id);
-    if (!next) {
+    const emptied = id === "0:base.sc2data/gamedata.xml" && !entry.emptyIndex && next?.emptyIndex;
+    if (!next || emptied) {
       if (id === "0:base.sc2data/gamedata.xml" && entry.emptyIndex) normalized.push(id);
       else missing.push(id);
     } else if (entry.digest !== next.digest) changed.push(id);

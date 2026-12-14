@@ -80,6 +80,8 @@ test("save verification catches dropped locale files and reports unknown coverag
   assert.ok(localeRisk([entry, { ...entry, name: entry.name.replace("ruRU", "enUS") }]).multiple);
   const index = inventory([{ ...entry, name: "Base.SC2Data/GameData.xml" }]);
   assert.throws(() => compareInventory(index, new Map()), /MISSING/);
+  const emptied = new Map([["0:base.sc2data/gamedata.xml", { emptyIndex: true }]]);
+  assert.throws(() => compareInventory(index, emptied), /MISSING/);
   const row = index.values().next().value!;
   row.emptyIndex = emptyIncludes(
     Buffer.from('<?xml version="1.0" encoding="utf-8"?>\r\n<Includes/>'),

@@ -75,6 +75,10 @@ const fields: Record<string, string[]> = {
   "settings.validate": settingsFields,
   "settings.impact": settingsFields,
   "live.document.save": [
+    "reason",
+    "phase",
+    "safeToRetry",
+    "backupVerified",
     "componentInventory",
     "localeRisk",
     "recoverySteps",
@@ -193,6 +197,9 @@ const fields: Record<string, string[]> = {
     "compiler",
   ],
   "modkit.runtime": [
+    "reason",
+    "terrainAvailable",
+    "capabilities",
     "available",
     "state",
     "receiptSha256",
