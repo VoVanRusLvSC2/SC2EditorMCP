@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {Workspace} from '../core/workspace.js';
-import {ModkitIntegration,modkitAvailable,modkitHome} from '../integrations/modkit/runtime.js';
+import {ModkitIntegration,modkitTerrainAvailable,modkitHome} from '../integrations/modkit/runtime.js';
 import {ModkitTerrainWorkspace} from '../modules/terrain/modkitWorkspace.js';
 import {modkitRampPlaceSchema,modkitTerrainPlanSchema} from '../modules/terrain/modkitSchemas.js';
 import {parseState} from '../modules/terrain/operations.js';
@@ -17,7 +17,7 @@ import {compactResult} from '../app/mcpBatch.js';
 import {registerModkitTerrainTools} from '../modules/terrain/modkitTools.js';
 import type {McpServer} from '@modelcontextprotocol/server';
 
-const optional={skip:!modkitAvailable()};
+const optional={skip:!modkitTerrainAvailable()};
 const components=['t3Terrain.xml','t3HeightMap','t3SyncHeightMap','t3SyncCliffLevel','t3CellFlags'];
 const bounds={minX:96,minY:14,maxX:128,maxY:42};
 const op={op:'ramp.place',donorDirectory:'Donor',rampIndex:2,bounds,offsetX:-80,offsetY:0,levelOffset:0,cliffSetIndex:1,extraHalfWidth:0};

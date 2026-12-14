@@ -1,6 +1,6 @@
 import { type TerrainState } from "./operations.js";
 import { TERRAIN_STYLES } from "./recipes.js";
-import { modkitAvailable } from "../../integrations/modkit/runtime.js";
+import { modkitTerrainAvailable } from "../../integrations/modkit/runtime.js";
 import {
   supportsPaintedCreep,
   supportsPaintedPathing,
@@ -55,7 +55,7 @@ export function terrainSupport(state: TerrainState) {
     nativeSyncLevelLabels:
       "SMAP low-byte levels follow HMAP; saddle height correction is independent; upper SMAP bits are preserved",
     pathingPainting: supportsPaintedPathing(state),
-    modkitTerrainToolsAvailable: modkitAvailable(),
+    modkitTerrainToolsAvailable: modkitTerrainAvailable(),
     pathingPaintingTool:
       "terrain.pathing.brush/fill_region/copy_region; native CellAttribute masks. terrain.pathing.paint/fill remain raw ModKit tools.",
     nativeScalarColorEditingTool:

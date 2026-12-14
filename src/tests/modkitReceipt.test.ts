@@ -28,3 +28,20 @@ test("ModKit diagnostics distinguish missing, damaged, incompatible and replaced
   await install("c");
   assert.equal((await readModkitReceipt(root, loaded.receiptSha256)).restartRequired, true);
 });
+
+test("a terrain receipt never authorizes the full runtime", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "sc2-terrain-receipt-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "sc2-mcp-terrain.json");
+  const receipt = {
+    schemaVersion: 1,
+    scope: "terrain",
+    pins: { blizzard: "78104889bed092d901516044bd90734df8d5caac" },
+  };
+  await writeFile(file, JSON.stringify(receipt));
+  assert.equal((await readModkitReceipt(root, undefined, true)).state, "ready");
+  assert.equal((await readModkitReceipt(root)).state, "missing");
+  receipt.pins.blizzard = "a".repeat(40);
+  await writeFile(file, JSON.stringify(receipt));
+  assert.equal((await readModkitReceipt(root, undefined, true)).state, "invalid");
+});

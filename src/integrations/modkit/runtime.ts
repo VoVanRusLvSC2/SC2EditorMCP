@@ -11,6 +11,8 @@ export const modkitHome = () =>
       fileURLToPath(new URL("../../../.modkit-runtime/ModKit-Blizzard/", import.meta.url)),
   );
 export const modkitAvailable = () => existsSync(path.join(modkitHome(), "sc2-mcp-runtime.json"));
+export const modkitTerrainAvailable = () =>
+  modkitAvailable() || existsSync(path.join(modkitHome(), "sc2-mcp-terrain.json"));
 type JsonRecord = Record<string, any>;
 interface Reader {
   entryIndex: {
@@ -51,11 +53,13 @@ interface Backend {
 const sha = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
 
 // The receipt identifies the installed build. It does not certify game support.
-export async function readModkitReceipt(root: string, loaded?: string) {
+export async function readModkitReceipt(root: string, loaded?: string, terrainOnly = false) {
   const prior = { loadedReceiptSha256: loaded ?? null };
   let bytes: Buffer;
   try {
-    bytes = await fs.readFile(path.join(root, "sc2-mcp-runtime.json"));
+    bytes = await fs.readFile(
+      path.join(root, terrainOnly ? "sc2-mcp-terrain.json" : "sc2-mcp-runtime.json"),
+    );
   } catch (error) {
     return {
       ...prior,
@@ -74,9 +78,14 @@ export async function readModkitReceipt(root: string, loaded?: string) {
       return { ...info, state: "invalid" as const };
     if (pin.schemaVersion !== 1) return { ...info, state: "unsupported_version" as const };
     if (
-      ![pin.pins?.blizzard, pin.pins?.core].every(
-        (id) => typeof id === "string" && /^[a-f0-9]{40}$/i.test(id),
-      )
+      terrainOnly
+        ? pin.scope !== "terrain" ||
+          pin.pins?.blizzard !== "78104889bed092d901516044bd90734df8d5caac" ||
+          pin.pins?.core !== undefined
+        : pin.scope === "terrain" ||
+          ![pin.pins?.blizzard, pin.pins?.core].every(
+            (id) => typeof id === "string" && /^[a-f0-9]{40}$/i.test(id),
+          )
     )
       return { ...info, state: "invalid" as const };
     return { ...info, state: "ready" as const, pin };
@@ -100,6 +109,7 @@ export class ModkitIntegration {
   status() {
     return {
       available: modkitAvailable(),
+      terrainAvailable: modkitTerrainAvailable(),
       runtimeRoot: modkitHome(),
       nodeSupported: Number(process.versions.node.split(".")[0]) >= 22,
       data: "canonical ModKit ModContext",
@@ -112,17 +122,25 @@ export class ModkitIntegration {
   }
   async provenance() {
     const status = this.status();
-    const receipt = await readModkitReceipt(status.runtimeRoot, this.runtimeDigest);
+    const terrainOnly = !status.available && status.terrainAvailable;
+    const receipt = await readModkitReceipt(status.runtimeRoot, this.runtimeDigest, terrainOnly);
     return {
       ...status,
       ...receipt,
-      available: receipt.state === "ready",
-      ...(receipt.state === "ready" ? {} : { setup: "npm run modkit:setup" }),
+      available: !terrainOnly && receipt.state === "ready",
+      terrainAvailable: receipt.state === "ready",
+      ...(!terrainOnly && receipt.state === "ready" ? {} : { setup: "npm run modkit:setup" }),
     };
   }
+  async terrainPort(): Promise<Pick<Backend, "terrain">> {
+    return this.loadBackend(!modkitAvailable() && modkitTerrainAvailable());
+  }
   async port(): Promise<Backend> {
+    return this.loadBackend(false);
+  }
+  private async loadBackend(terrainOnly: boolean): Promise<Backend> {
     const runtimeRoot = modkitHome();
-    const receipt = await readModkitReceipt(runtimeRoot, this.runtimeDigest);
+    const receipt = await readModkitReceipt(runtimeRoot, this.runtimeDigest, terrainOnly);
     if (receipt.state === "missing")
       throw Error("MODKIT_RUNTIME_NOT_INSTALLED: run npm run modkit:setup");
     if (receipt.restartRequired)
@@ -144,7 +162,7 @@ export class ModkitIntegration {
         this.backendRoots = roots;
         this.runtimeDigest = runtimeDigest;
         await this.retiring;
-        if (!modkitAvailable())
+        if (!terrainOnly && !modkitAvailable())
           throw Error("MODKIT_RUNTIME_NOT_INSTALLED: run npm run modkit:setup");
         if (Number(process.versions.node.split(".")[0]) < 22)
           throw Error("MODKIT_REQUIRES_NODE_22");

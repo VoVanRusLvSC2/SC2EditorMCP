@@ -8,10 +8,10 @@ import path from 'node:path';
 import {gunzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {Workspace} from '../core/workspace.js';
-import {ModkitIntegration,modkitAvailable,modkitHome} from '../integrations/modkit/runtime.js';
+import {ModkitIntegration,modkitTerrainAvailable,modkitHome} from '../integrations/modkit/runtime.js';
 import {ModkitTerrainWorkspace} from '../modules/terrain/modkitWorkspace.js';
 import {modkitTerrainPlanSchema} from '../modules/terrain/modkitSchemas.js';
-const optional={skip:!modkitAvailable()};
+const optional={skip:!modkitTerrainAvailable()};
 let held:Promise<any>|undefined;
 async function nativeRampFixture(f:any,direction?:number){
  const donor=new Map<string,Uint8Array>();

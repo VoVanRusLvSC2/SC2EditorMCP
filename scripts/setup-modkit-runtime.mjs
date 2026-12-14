@@ -10,6 +10,7 @@ import console from 'node:console';
 import {patchHostArtifacts,patchRampDirectionEnum} from './modkit/platform-patches.mjs';
 const project=fileURLToPath(new URL('../',import.meta.url));
 const home=path.join(project,'.modkit-runtime'),blizzard=path.join(home,'ModKit-Blizzard'),core=path.join(home,'ModKit');
+const terrainOnly=process.argv.includes('--terrain-only');
 const pins={blizzard:'78104889bed092d901516044bd90734df8d5caac',core:'7e3c856ba290b8abde55b1f7e4d93383179e8b9f'};
 if(Number(process.versions.node.split('.')[0])<22)throw Error('ModKit requires Node.js 22+');
 const run=(cmd,args,cwd)=>execFileSync(cmd,args,{cwd,stdio:'inherit',windowsHide:true});
@@ -31,10 +32,12 @@ function pnpm(args,cwd){
 }
 await fs.mkdir(home,{recursive:true});
 await clone('ModKit-Blizzard',pins.blizzard,blizzard);
-await clone('ModKit',pins.core,core,['/extensions/images/','/extensions/models/','/LICENSE*','/licenses/']);
+if(!terrainOnly)await clone('ModKit',pins.core,core,['/extensions/images/','/extensions/models/','/LICENSE*','/licenses/']);
 const patch=path.join(project,'scripts','modkit','compatibility.patch');
-const applied=()=>{try{execFileSync('git',['apply','--reverse','--check',patch],{cwd:blizzard,stdio:'pipe'});return true;}catch{return false;}};
-if(!applied()){run('git',['apply','--check',patch],blizzard);run('git',['apply',patch],blizzard);}
+const patchBytes=(await fs.readFile(patch,'utf8')).replaceAll('\r\n','\n');
+const apply=(...args)=>execFileSync('git',['apply',...args,'-'],{cwd:blizzard,input:patchBytes,stdio:'pipe',windowsHide:true});
+const applied=()=>{try{apply('--reverse','--check');return true;}catch{return false;}};
+if(!applied()){apply('--check');apply();}
 if(!process.argv.includes('--finalize-only')){
   // Initial install uses the upstream lock; subsequent runs retain the already verified tree.
   if(!existsSync(path.join(blizzard,'node_modules','@modkit','sdk','package.json')))
@@ -46,7 +49,7 @@ if(!process.argv.includes('--finalize-only')){
     pnpm(['exec','tsc','-p','starcraft2/'+config],blizzard);
   pnpm(['--dir','starcraft2','exec','vite','build','--config','vite.sc2-map-portable.config.mjs'],blizzard);
 }
-for(const name of ['images','models'])await fs.cp(path.join(core,'extensions',name),path.join(blizzard,'.modkit-core-extensions',name),{
+if(!terrainOnly)for(const name of ['images','models'])await fs.cp(path.join(core,'extensions',name),path.join(blizzard,'.modkit-core-extensions',name),{
   recursive:true,filter:p=>!p.split(path.sep).some(s=>['node_modules','test','tests'].includes(s))});
 const hostPatches=await patchHostArtifacts(blizzard);
 const require=createRequire(path.join(blizzard,'package.json'));
@@ -61,9 +64,9 @@ const nativeRampPatch={source:rampRelative,sourceSha256:createHash('sha256').upd
 // New image encoders are source TypeScript with type-only Host/SDK references.
 // Emit their extension-owned JS while retaining Blizzard's declared vendor ABI.
 const imageRoot=path.join(blizzard,'.modkit-core-extensions','images');
-const imageEncoders=['gif/encode.ts','webp/encode.ts','jpeg/encode.ts','media-encoders.ts'].map(p=>path.join(imageRoot,'src',p)).filter(existsSync);
+const imageEncoders=terrainOnly?[]:['gif/encode.ts','webp/encode.ts','jpeg/encode.ts','media-encoders.ts'].map(p=>path.join(imageRoot,'src',p)).filter(existsSync);
 if(imageEncoders.length)await build({entryPoints:imageEncoders,outbase:path.join(imageRoot,'src'),outdir:path.join(imageRoot,'dist'),bundle:false,format:'esm',platform:'neutral',target:'es2022',tsconfigRaw:{}});
-await build({entryPoints:[path.join(project,'scripts/modkit/world-viewer.mjs')],outfile:path.join(blizzard,'sc2-mcp-world-viewer.js'),
+if(!terrainOnly)await build({entryPoints:[path.join(project,'scripts/modkit/world-viewer.mjs')],outfile:path.join(blizzard,'sc2-mcp-world-viewer.js'),
   bundle:true,format:'iife',globalName:'ModkitMapViewer',platform:'browser',target:'es2022',minify:true,
   banner:{js:'/*! ModKit world renderer, Copyright (c) 2026 Modkit contributors. MIT. '+(await fs.readFile(path.join(project,'vendor/modkit-scene/LICENSE-MIT.txt'),'utf8')).replaceAll('*/','* /')+' */'},
   nodePaths:[path.join(blizzard,'node_modules')],legalComments:'eof'});
@@ -71,8 +74,8 @@ const vendor=[];
 for(const file of (await fs.readdir(path.join(blizzard,'vendor'))).filter(n=>n.endsWith('.tgz')).sort()){
   vendor.push({file,sha256:createHash('sha256').update(await fs.readFile(path.join(blizzard,'vendor',file))).digest('hex')});
 }
-const receipt={schemaVersion:1,pins,coreRevisionScope:'Images/models extension sources; Blizzard vendor Host/SDK packages retain their declared snapshot ABI',vendor,hostPatches,nativeRampPatch,terrainApiExports:['@modkit/blizzard-starcraft2/map/format','@modkit/blizzard-starcraft2/map/navigation','@modkit/blizzard-starcraft2/map/overview'],compatibilityPatchSha256:createHash('sha256').update(await fs.readFile(patch)).digest('hex'),
+const receipt={schemaVersion:1,pins:terrainOnly?{blizzard:pins.blizzard}:pins,scope:terrainOnly?'terrain':'full',coreRevisionScope:terrainOnly?'Core image and model extensions not installed':'Images/models extension sources; Blizzard vendor Host/SDK packages retain their declared snapshot ABI',vendor,hostPatches,nativeRampPatch,terrainApiExports:['@modkit/blizzard-starcraft2/map/format','@modkit/blizzard-starcraft2/map/navigation','@modkit/blizzard-starcraft2/map/overview'],compatibilityPatchSha256:createHash('sha256').update(patchBytes).digest('hex'),
   limitations:['Optional semantic RLE lattice overview disabled: public Core lacks its API',
     'Older public VFS hidden-path API uses recursive listing'],editorUsed:false,gameWrites:false};
-await fs.writeFile(path.join(blizzard,'sc2-mcp-runtime.json'),JSON.stringify(receipt,null,2)+'\n');
-console.log(JSON.stringify({ready:true,runtimeRoot:blizzard,pins}));
+await fs.writeFile(path.join(blizzard,terrainOnly?'sc2-mcp-terrain.json':'sc2-mcp-runtime.json'),JSON.stringify(receipt,null,2)+'\n');
+console.log(JSON.stringify({ready:true,runtimeRoot:blizzard,scope:receipt.scope,pins:receipt.pins}));
