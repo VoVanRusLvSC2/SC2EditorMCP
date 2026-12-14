@@ -1,5 +1,5 @@
 import { stepLevels } from "./nativeSteps.js";
-import { army, waveTiming } from "./waveFacts.js";
+import { army, waveTiming, decimal } from "./waveFacts.js";
 import { aiFilePath } from "./mutationChecks.js";
 import type { ApplyAiChangesRequest } from "./applyAiChanges.js";
 import { Workspace } from "../../core/workspace.js";
@@ -112,6 +112,7 @@ export class AiWorkspace {
           "definition.delete",
           "definition.reorder",
         ],
+        observedStep: ["step.clone", "step.update"],
         wave: [
           "wave.create",
           "wave.update",
@@ -201,17 +202,26 @@ export class AiWorkspace {
       (entry) => !needle || entry.id.toLowerCase().includes(needle),
     );
     let waves = ir.waves.filter((entry) => {
-      const time = Number(
-        entry.properties.Time ?? entry.properties.Arrival ?? entry.properties.EditorDelay,
-      );
+      const times = entry.step
+        ? entry.step.entries
+            .filter((e) => e.kind === "Duration" && e.type === "Arrival")
+            .map((e) => e.value)
+        : [
+            decimal(
+              entry.properties.Time ?? entry.properties.Arrival ?? entry.properties.EditorDelay,
+            ),
+          ];
       return (
         (!needle ||
           entry.id.toLowerCase().includes(needle) ||
           entry.personalityId.toLowerCase().includes(needle)) &&
         (!args.unit ||
           entry.composition.some((unit) => unit.unit.toLowerCase() === args.unit!.toLowerCase())) &&
-        (args.minTime === undefined || (Number.isFinite(time) && time >= args.minTime)) &&
-        (args.maxTime === undefined || (Number.isFinite(time) && time <= args.maxTime))
+        ((args.minTime === undefined && args.maxTime === undefined) ||
+          times.some(
+            (time) =>
+              time !== null && time >= (args.minTime ?? 0) && time <= (args.maxTime ?? Infinity),
+          ))
       );
     });
     const validation =
@@ -264,7 +274,10 @@ export class AiWorkspace {
   }
 
   async validate(file = "CustomAI"): Promise<AiValidationReport> {
-    const opened = await this.open(file);
-    return validateAiDocument(file, opened.document, this.schema, this.references);
+    return this.workspace.withReadSet(async () => {
+      const opened = await this.open(file);
+      const run = () => validateAiDocument(file, opened.document, this.schema, this.references);
+      return this.browse ? this.browse.withSnapshot(run) : run();
+    });
   }
 }

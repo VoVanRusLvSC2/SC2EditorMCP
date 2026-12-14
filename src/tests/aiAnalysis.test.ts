@@ -252,3 +252,46 @@ test("A Nova point reference cannot resolve to itself", async (t) => {
   const ai = await setup(t, "", '<Definition Id="B">' + step + "</Definition>");
   assert.deepEqual(await ai.references.resolve("point", "12"), []);
 });
+
+test("Arrival filtering uses the same difficulty row for both bounds", async (t) => {
+  const ai = await setup(
+    t,
+    "",
+    '<Definition Id="B">' +
+      step.replace(
+        '<Duration DiffLevel="2"',
+        '<Duration DiffLevel="1" Value="10"/><Duration DiffLevel="2"',
+      ) +
+      "</Definition>",
+  );
+  assert.equal((await ai.query({ minTime: 20, maxTime: 80 })).waves?.length, 0);
+  assert.equal((await ai.query({ minTime: 90, maxTime: 90 })).waves?.[0].personalityId, "B");
+});
+test("Per-level wave costs use known quantities without mixing difficulties", async (t) => {
+  const ai = await setup(t, "", '<Definition Id="B">' + step + "</Definition>");
+  ai.references.resolve = async () => [
+    {
+      kind: "unit",
+      id: "Test",
+      file: "Units.xml",
+      source: "workspace",
+      provenance: [],
+      metrics: { minerals: 25, vespene: 0, supply: 1 },
+    },
+  ];
+  const r = await analyzeAi(ai, "schedule", { definition: "B" });
+  assert.ok("items" in r);
+  assert.deepEqual(
+    r.items[0].byDifficulty?.map((d) => d.cost?.minerals),
+    [50, 75],
+  );
+});
+test("A malformed point stays unresolved and does not crash reference search", async (t) => {
+  const ai = await setup(
+    t,
+    "",
+    '<Definition Id="B">' + step.replace('Id="12"', "") + "</Definition>",
+  );
+  const r = await analyzeAi(ai, "references", {});
+  assert.ok(r.links?.items.some((l) => l.kind === "point" && l.status === "unresolved"));
+});

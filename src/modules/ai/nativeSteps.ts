@@ -43,7 +43,7 @@ export function stepDetails(doc: AiDocument, node: XmlNode) {
       if (c.tag === "Time" && c.attrs.Trigger)
         return [{ kind: "trigger" as const, name: c.attrs.Type, value: c.attrs.Trigger }];
       if (c.tag === "Point")
-        return [{ kind: "point" as const, name: c.attrs.Type, value: c.attrs.Id }];
+        return [{ kind: "point" as const, name: c.attrs.Type, value: c.attrs.Id ?? "" }];
       return [];
     },
   );

@@ -51,7 +51,12 @@ export async function validateAiDocument(
         name = child.tag,
         path = base + "/" + name;
       if (name === "Wave" || isStep(child)) continue;
-      if (name === "RepeatWaves" && /^\d+$/.test(document.value(child) ?? "")) continue;
+      if (
+        parent.tag === "Definition" &&
+        name === "RepeatWaves" &&
+        /^\d+$/.test(document.value(child) ?? "")
+      )
+        continue;
       const property = schema.property(name);
       if (property && !property.owners.includes(parent.tag)) {
         diagnostics.push({
@@ -75,7 +80,21 @@ export async function validateAiDocument(
         });
       if (property) seen.add(property.nativeName);
       if (name === "Step") await checkFields(child, path);
-      const value = document.value(child);
+      const value =
+        document.value(child) ?? (name === "GatherDefault" ? child.attrs.Id : undefined);
+      if (name === "ConfigTrigger" && value) {
+        if (!(await references.resolve("trigger", value)).length)
+          diagnostics.push({
+            level: "L3",
+            severity: "warning",
+            code: "AI_TRIGGER_UNRESOLVED",
+            message: "Unresolved ConfigTrigger " + value,
+            file,
+            path,
+            reference: { kind: "trigger", value },
+          });
+        continue;
+      }
       if (value === undefined && child.childIds.length && property) continue;
       await validateProperty(file, path, name, value, schema, references, diagnostics);
     }
@@ -274,6 +293,20 @@ async function validateProperty(
       severity: "error",
       code: "AI_PLAYER_INVALID",
       message: `Player '${value}' is outside the Editor slot range 0..16`,
+      file,
+      path,
+      reference: { kind: "player", value },
+    });
+  if (
+    property.referenceKind === "player" &&
+    /^(?:[0-9]|1[0-6])$/.test(value) &&
+    !(await references.resolve("player", value)).length
+  )
+    diagnostics.push({
+      level: "L3",
+      severity: "warning",
+      code: "AI_PLAYER_UNRESOLVED",
+      message: "No confirmed slot for player " + value,
       file,
       path,
       reference: { kind: "player", value },

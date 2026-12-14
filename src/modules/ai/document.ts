@@ -394,7 +394,9 @@ export class AiDocument {
           const composition = this.descendants(wave)
             .filter(
               (child) =>
-                /unit/i.test(child.tag) &&
+                (isStep(wave)
+                  ? child.tag === "Unit" && child.parentId === wave.id
+                  : /unit/i.test(child.tag)) &&
                 undefined !==
                   (child.attrs.Type ??
                     child.attrs.type ??

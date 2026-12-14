@@ -91,7 +91,7 @@ test("Workflow discovers, preflights, batches and invokes all offline authoring 
       const steps = [{ id: "check", tool, args }];
       const preview = await call("modkit.batch", { steps, preflight: true });
       assert.equal(preview.steps[0].validation, "schema", JSON.stringify(preview).slice(0, 340));
-      const batch = await call("modkit.batch", { steps });
+      const batch = await call("modkit.batch", { steps }, fail);
       assert.equal(batch.ok, !fail, JSON.stringify(batch).slice(0, 400));
       await call("modkit.enable_tools", { names: [tool] });
       const direct = await call(tool, args, fail);

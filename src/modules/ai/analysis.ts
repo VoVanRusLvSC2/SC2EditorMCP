@@ -69,9 +69,7 @@ export async function analyzeAi(
     sha256: opened.document.sha256,
     editorBuild: ai.schema.data.editorBuild,
     evidence: {
-      serialization: ir.waves.some((w) => w.step)
-        ? "OBSERVED_STEP_WITH_UNKNOWN_EXTENSIONS"
-        : "UNKNOWN",
+      serialization: ir.waves.length && ir.waves.every((w) => w.step) ? "OBSERVED" : "UNKNOWN",
       recoveredBuild: 97563,
       scope: "Parsed XML and known scalar fields only. Runtime behavior is untested.",
     },
@@ -95,7 +93,33 @@ export async function analyzeAi(
     };
   if (kind === "schedule") {
     const rows = [];
+    const metrics = new Map<string, Awaited<ReturnType<AiWorkspace["waveGraph"]>>>();
     for (const w of window.items) {
+      const byDifficulty = [];
+      for (const row of stepLevels(w) ?? []) {
+        let complete = row.army.unknown === 0;
+        const cost = { minerals: 0, vespene: 0, supply: 0 };
+        for (const [unit, count] of Object.entries(row.army.counts)) {
+          let unitCost = metrics.get(unit);
+          if (!unitCost) {
+            const entry = w.composition.find((e) => e.unit === unit)!;
+            unitCost = await ai.waveGraph({
+              ...w,
+              step: undefined,
+              composition: [{ ...entry, quantity: 1 }],
+            });
+            metrics.set(unit, unitCost);
+          }
+          if (!unitCost.complete) {
+            complete = false;
+            continue;
+          }
+          cost.minerals += (unitCost.minerals ?? 0) * count;
+          cost.vespene += (unitCost.vespene ?? 0) * count;
+          cost.supply += (unitCost.supply ?? 0) * count;
+        }
+        byDifficulty.push({ ...row, cost: complete ? cost : null });
+      }
       const graph = await ai.waveGraph(w);
       const composition = army(w);
       rows.push({
@@ -103,7 +127,7 @@ export async function analyzeAi(
         wave: w.id,
         ...waveTiming(w),
         composition: w.step ? undefined : composition,
-        byDifficulty: stepLevels(w),
+        byDifficulty: w.step ? byDifficulty : undefined,
         repeatWaves:
           ir.definitions.find((d) => d.id === w.personalityId)?.properties.RepeatWaves ?? null,
         cost:
@@ -168,7 +192,7 @@ export async function analyzeAi(
     }
     if ("step" in entry && entry.step)
       for (const link of entry.step.references) {
-        const matches = await ai.references.resolve(link.kind, link.value);
+        const matches = link.value ? await ai.references.resolve(link.kind, link.value) : [];
         links.push({
           ...owner,
           ...link,
