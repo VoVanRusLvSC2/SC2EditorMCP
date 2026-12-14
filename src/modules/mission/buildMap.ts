@@ -46,6 +46,151 @@ export async function buildMissionMap(
   const directory = key(path.join(staging, "map"));
   const archive = key(path.join(attempt, "candidate.SC2Map"));
   try {
+    return await compileStagedMission(workspace,providers,spec,layout,attempt,output,staging,key,directory,archive);
+  } finally {
+    await fs.rm(staging, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+async function compileStagedMission(
+  workspace: Workspace,
+  providers: MissionBuildProviders,
+  spec: MissionBuildSpec,
+  layout: MissionLayout,
+  attempt: string,
+  output:string,staging:string,key:(file:string)=>string,directory:string,archive:string,
+){
+  const missionTerrainStage = await prepareMissionTerrain(workspace, providers, spec, layout, attempt, output, staging, key, directory);
+  const missionSceneryStage = await placeMissionScenery(missionTerrainStage);
+  const {
+    baseSurface, finish, applyTerrain, waterLevel, terrain, browse, copy, routeChecks, repairs,
+    baseHeight, decor, bridge, placementMs, baseTexture, trail, accent, detail, floorTexture, trimTexture
+  } = missionSceneryStage;
+    const finishStarted = performance.now();
+    if (baseSurface) finish.push(...pavedBaseSurface(layout, baseSurface));
+    // The candidate is private until export. Keep the terrain writer's
+    // transaction bound even when a dense scene has many contact brushes.
+    for (let start = 0; start < finish.length; start += 100)
+      await applyTerrain(finish.slice(start, start + 100));
+    const surfaceFinishMs = Math.round(performance.now() - finishStarted);
+    let river;
+    if (spec.terrain.water) {
+      if (!layout.waterArea) throw Error("MISSION_WATER_AREA_MISSING");
+      const id = "MissionBasinWater";
+      await applyTerrain([
+        { op: "water.material", id, parent: spec.terrain.water.parent, height: waterLevel },
+        { op: "water.create", template: id, area: layout.waterArea },
+      ]);
+      const { sample } = await terrain.surface();
+      for (const route of layout.routes)
+        if (routeSamples(route.points).some((point) => sample(point).water?.length))
+          throw Error("MISSION_LATE_WATER_OVERLAPS_ROUTE: " + route.id);
+      if (layout.river) river = reviewMissionRiver(layout.river, waterLevel, sample);
+    }
+    let baseTrim;
+    const trimStarted = performance.now();
+    if (baseSurface?.trimBorder && browse) {
+      const models = DecorPalette.forWorkspace(browse, copy, providers.casc);
+      const kit = await browse.withSnapshot(() => measureBorderKit(models));
+      const surface = await terrain.surface();
+      const { inner, outer } = pavedBaseGeometry(layout, baseSurface.zone);
+      const borders =
+        baseSurface.trimBorder === "both"
+          ? (["outer", "inner"] as const)
+          : [baseSurface.trimBorder];
+      const fitted = borders.map((side) =>
+        fitMaterialBorder(
+          surface,
+          side === "inner"
+            ? {
+                bounds: inner,
+                insideTexture: baseSurface.floorTexture,
+                outsideTexture: baseSurface.trimTexture,
+                widthScale: 0.66,
+              }
+            : { bounds: outer, insideTexture: baseSurface.trimTexture, widthScale: 1 },
+          kit,
+        ),
+      );
+      const placement = new PlacementWorkspace(copy, browse);
+      placement.terrain = terrain;
+      const plan = await placement.addBatch({
+        objects: fitted.flatMap((border) => border.objects),
+      });
+      const applied = await placement.apply(plan.id, {
+        dryRun: false,
+        stage: false,
+        backup: false,
+      });
+      if (!applied.accepted) throw Error("MISSION_BASE_TRIM_APPLY_REFUSED");
+      baseTrim = fitted.map(({ bounds, objects }, index) => ({
+        side: borders[index],
+        bounds,
+        sections: objects.length,
+      }));
+    }
+    const baseTrimMs = Math.round(performance.now() - trimStarted);
+    let landform;
+    if (layout.landform) {
+      const descriptor = parseTerrainXml((await terrain.state()).descriptor.source);
+      const cliffCells = descriptor.cliffCells?.length ?? 0;
+      const ramps = descriptor.ramps ?? [];
+      if (
+        !cliffCells ||
+        ramps.length !== layout.landform.ramps.length ||
+        layout.landform.ramps.some(
+          ({ center, lowerLevel }) =>
+            !ramps.some(
+              (ramp) =>
+                ramp.lo === lowerLevel &&
+                ramp.frames.mid?.center[0] === center.x &&
+                ramp.frames.mid.center[1] === center.y,
+            ),
+        )
+      )
+        throw Error("MISSION_LANDFORM_READBACK_MISMATCH");
+      landform = { style: layout.landform.style, cliffCells, ramps: layout.landform.ramps };
+    }
+    const gameplay =
+      spec.gameplay && browse
+        ? await authorMissionGameplay(copy, providers.casc, browse, terrain, layout, spec.gameplay)
+        : undefined;
+    const previews: Record<string, string> = {};
+    for (const mode of ["height", "texture"] as const) {
+      const image = await terrain.preview(undefined, "", mode, 256);
+      const file = path.join(attempt, mode + ".png");
+      await fs.writeFile(file, Buffer.from(image.imageBase64, "base64"), { flag: "wx" });
+      previews[mode] = key(file);
+    }
+    const result = await providers.map.export(directory, archive, false, false);
+    if (!("verification" in result) || !result.verification.reopened)
+      throw Error("MISSION_BUILD_ARCHIVE_VERIFICATION_REQUIRED");
+    return {
+      archive,
+      previews,
+      routeChecks,
+      repairs,
+      baseHeight,
+      decor,
+      ...(bridge ? { bridge } : {}),
+      ...(decor || baseTrim ? { decorTiming: { placementMs, surfaceFinishMs, baseTrimMs } } : {}),
+      ...(river ? { river } : {}),
+      ...(baseTrim ? { baseTrim } : {}),
+      gameplay,
+      landform,
+      entryCount: result.verification.entryCount,
+      material: { baseTexture, trail, accent, detail, floorTexture, trimTexture },
+    };
+}
+
+
+async function prepareMissionTerrain(
+  workspace: Workspace,
+  providers: MissionBuildProviders,
+  spec: MissionBuildSpec,
+  layout: MissionLayout,
+  attempt: string,
+  output:string,staging:string,key:(file:string)=>string,directory:string,) {
     const styleCatalog = new StyleCatalog();
     const style = spec.terrain.styleCampaign
       ? await missionStylePack(spec.terrain.styleCampaign, spec.terrain.tileSet, styleCatalog)
@@ -146,6 +291,17 @@ export async function buildMissionMap(
       if (texture && !palette.includes(texture))
         throw Error("MISSION_TEXTURE_OUTSIDE_TILESET: " + texture);
     if (!trail) throw Error("MISSION_ROUTE_TEXTURE_MISSING");
+  return {
+    layout, baseHeight, depth, spec, room, trail, accent, detail, relief, terrain, copy, browse,
+    providers, style, baseSurface, baseTexture, floorTexture, trimTexture
+  };
+}
+
+async function placeMissionScenery(stageInput: Awaited<ReturnType<typeof prepareMissionTerrain>>) {
+  const {
+    layout, baseHeight, depth, spec, room, trail, accent, detail, relief, terrain, copy, browse,
+    providers, style, baseSurface, baseTexture, floorTexture, trimTexture
+  } = stageInput;
 
     const { corridors, pads } = groundShapes(layout);
     const protectedAreas = [...corridors, ...pads];
@@ -291,122 +447,8 @@ export async function buildMissionMap(
         });
       }
     }
-    const finishStarted = performance.now();
-    if (baseSurface) finish.push(...pavedBaseSurface(layout, baseSurface));
-    // The candidate is private until export. Keep the terrain writer's
-    // transaction bound even when a dense scene has many contact brushes.
-    for (let start = 0; start < finish.length; start += 100)
-      await applyTerrain(finish.slice(start, start + 100));
-    const surfaceFinishMs = Math.round(performance.now() - finishStarted);
-    let river;
-    if (spec.terrain.water) {
-      if (!layout.waterArea) throw Error("MISSION_WATER_AREA_MISSING");
-      const id = "MissionBasinWater";
-      await applyTerrain([
-        { op: "water.material", id, parent: spec.terrain.water.parent, height: waterLevel },
-        { op: "water.create", template: id, area: layout.waterArea },
-      ]);
-      const { sample } = await terrain.surface();
-      for (const route of layout.routes)
-        if (routeSamples(route.points).some((point) => sample(point).water?.length))
-          throw Error("MISSION_LATE_WATER_OVERLAPS_ROUTE: " + route.id);
-      if (layout.river) river = reviewMissionRiver(layout.river, waterLevel, sample);
-    }
-    let baseTrim;
-    const trimStarted = performance.now();
-    if (baseSurface?.trimBorder && browse) {
-      const models = DecorPalette.forWorkspace(browse, copy, providers.casc);
-      const kit = await browse.withSnapshot(() => measureBorderKit(models));
-      const surface = await terrain.surface();
-      const { inner, outer } = pavedBaseGeometry(layout, baseSurface.zone);
-      const borders =
-        baseSurface.trimBorder === "both"
-          ? (["outer", "inner"] as const)
-          : [baseSurface.trimBorder];
-      const fitted = borders.map((side) =>
-        fitMaterialBorder(
-          surface,
-          side === "inner"
-            ? {
-                bounds: inner,
-                insideTexture: baseSurface.floorTexture,
-                outsideTexture: baseSurface.trimTexture,
-                widthScale: 0.66,
-              }
-            : { bounds: outer, insideTexture: baseSurface.trimTexture, widthScale: 1 },
-          kit,
-        ),
-      );
-      const placement = new PlacementWorkspace(copy, browse);
-      placement.terrain = terrain;
-      const plan = await placement.addBatch({
-        objects: fitted.flatMap((border) => border.objects),
-      });
-      const applied = await placement.apply(plan.id, {
-        dryRun: false,
-        stage: false,
-        backup: false,
-      });
-      if (!applied.accepted) throw Error("MISSION_BASE_TRIM_APPLY_REFUSED");
-      baseTrim = fitted.map(({ bounds, objects }, index) => ({
-        side: borders[index],
-        bounds,
-        sections: objects.length,
-      }));
-    }
-    const baseTrimMs = Math.round(performance.now() - trimStarted);
-    let landform;
-    if (layout.landform) {
-      const descriptor = parseTerrainXml((await terrain.state()).descriptor.source);
-      const cliffCells = descriptor.cliffCells?.length ?? 0;
-      const ramps = descriptor.ramps ?? [];
-      if (
-        !cliffCells ||
-        ramps.length !== layout.landform.ramps.length ||
-        layout.landform.ramps.some(
-          ({ center, lowerLevel }) =>
-            !ramps.some(
-              (ramp) =>
-                ramp.lo === lowerLevel &&
-                ramp.frames.mid?.center[0] === center.x &&
-                ramp.frames.mid.center[1] === center.y,
-            ),
-        )
-      )
-        throw Error("MISSION_LANDFORM_READBACK_MISMATCH");
-      landform = { style: layout.landform.style, cliffCells, ramps: layout.landform.ramps };
-    }
-    const gameplay =
-      spec.gameplay && browse
-        ? await authorMissionGameplay(copy, providers.casc, browse, terrain, layout, spec.gameplay)
-        : undefined;
-    const previews: Record<string, string> = {};
-    for (const mode of ["height", "texture"] as const) {
-      const image = await terrain.preview(undefined, "", mode, 256);
-      const file = path.join(attempt, mode + ".png");
-      await fs.writeFile(file, Buffer.from(image.imageBase64, "base64"), { flag: "wx" });
-      previews[mode] = key(file);
-    }
-    const result = await providers.map.export(directory, archive, false, false);
-    if (!("verification" in result) || !result.verification.reopened)
-      throw Error("MISSION_BUILD_ARCHIVE_VERIFICATION_REQUIRED");
-    return {
-      archive,
-      previews,
-      routeChecks,
-      repairs,
-      baseHeight,
-      decor,
-      ...(bridge ? { bridge } : {}),
-      ...(decor || baseTrim ? { decorTiming: { placementMs, surfaceFinishMs, baseTrimMs } } : {}),
-      ...(river ? { river } : {}),
-      ...(baseTrim ? { baseTrim } : {}),
-      gameplay,
-      landform,
-      entryCount: result.verification.entryCount,
-      material: { baseTexture, trail, accent, detail, floorTexture, trimTexture },
-    };
-  } finally {
-    await fs.rm(staging, { recursive: true, force: true }).catch(() => undefined);
-  }
+  return {
+    baseSurface, finish, applyTerrain, waterLevel, terrain, browse, copy, routeChecks, repairs,
+    baseHeight, decor, bridge, placementMs, baseTexture, trail, accent, detail, floorTexture, trimTexture
+  };
 }

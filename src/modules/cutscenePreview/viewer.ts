@@ -1,3 +1,4 @@
+import {skinVertexShader,lightFragmentShader} from "./gpuShaders.js";
 import {createCaptureController} from './captureController.js';
 import {createFrustumCulling} from './culling.js';
 import {createCameraNavigation} from './navigation.js';
@@ -81,6 +82,11 @@ export function previewPage(scene:PreviewScene,orbit:SceneCamera,camera:string,m
  const {models,...metadata}=packScene(scene);
  const json=(value:unknown)=>JSON.stringify(value).replaceAll('<','\\u003c').replaceAll('\u2028','\\u2028').replaceAll('\u2029','\\u2029');
  const data=`<script type="application/json" id="scene-data">${json(metadata)}</script>`+Object.entries(models).map(([key,value])=>`<script type="application/json" data-model="${esc(key)}">${json(value)}</script>`).join('');
- const code=`const kernel=(${createPreviewKernel.toString()})((${createFacialKernel.toString()})());(${bootstrapPlayer.toString()})((${unpackModelAnimation.toString()}),(scene,loading)=>(${player.toString()})(scene,${json(orbit)},${json(camera)},${json(mode)},kernel,(${createGpuRenderer.toString()}),${effectFactorySource}(),(${createEffectFrames.toString()}),${materialFactorySource}(),(${createLightingKernel.toString()}),(${mountTimeline.toString()}),(${createEnvironmentKernel.toString()}),(${createPlaybackKernel.toString()}),(${createAudioPlayer.toString()}),(gl)=>(${createPostprocess.toString()})(gl,(${createGlobalToneMath.toString()})(),(${createGlobalColorizationMath.toString()})()),(${createSubtitleRuntime.toString()}),(${createCameraNavigation.toString()}),(${createFrustumCulling.toString()}),(${createMaterialTextureAdapter.toString()}),(${createMaterialPreviewAdapter.toString()}),(${createFrameComposition.toString()}),(${createObjectInspector.toString()}),(${mountEditorUi.toString()}),(${createCaptureController.toString()}),loading),(${unpackScene.toString()}));`;
+ const code=`const kernel=(${createPreviewKernel.toString()})((${createFacialKernel.toString()})());(${bootstrapPlayer.toString()})((${unpackModelAnimation.toString()}),(scene,loading)=>(${player.toString()})(scene,${json(orbit)},${json(camera)},${json(mode)},kernel,(${gpuRendererSource()}),${effectFactorySource}(),(${createEffectFrames.toString()}),${materialFactorySource}(),(${createLightingKernel.toString()}),(${mountTimeline.toString()}),(${createEnvironmentKernel.toString()}),(${createPlaybackKernel.toString()}),(${createAudioPlayer.toString()}),(gl)=>(${createPostprocess.toString()})(gl,(${createGlobalToneMath.toString()})(),(${createGlobalColorizationMath.toString()})()),(${createSubtitleRuntime.toString()}),(${createCameraNavigation.toString()}),(${createFrustumCulling.toString()}),(${createMaterialTextureAdapter.toString()}),(${createMaterialPreviewAdapter.toString()}),(${createFrameComposition.toString()}),(${createObjectInspector.toString()}),(${mountEditorUi.toString()}),(${createCaptureController.toString()}),loading),(${unpackScene.toString()}));`;
  return playerMarkup(scene,data,code);
+}
+
+// The viewer embeds source rather than importing modules from disk.
+function gpuRendererSource(){
+ return "((skinVertexShader,lightFragmentShader)=>("+createGpuRenderer.toString()+"))("+skinVertexShader.toString()+","+lightFragmentShader.toString()+")";
 }
