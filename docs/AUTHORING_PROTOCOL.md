@@ -4,6 +4,14 @@ All maintained project documentation, agent instructions and tool descriptions
 use English. Preserve resource IDs, source observations and user-requested map
 localization. Historical evidence is retained under `work/`; it is not agent policy.
 
+## Offline campaign checks
+
+Use the [offline campaign guide](OFFLINE_CAMPAIGN_AUTHORING.md) for owner-scoped Nova
+waves, timeline and curve edits, model inspection, and player impact checks. Start
+with the paged readers. Review the effective-source guards before forwarding a
+plan to the matching apply tool. Distinguish an observed file format from native
+Editor acceptance and game behavior.
+
 ## Entry points and cost
 
 For landscape palette selection, use `terrain.visual_reference` to search the external SC2 Mapping Reference for pictured doodads, cliffs and tilesets when network access is available. Search names are visual leads, not verified catalog IDs: resolve candidates against the actual map and use local measurements, dependency and pathing checks before placement. The external catalogue may be unavailable or change format; retain the local palette workflow as the offline fallback. See [Decor visual workflow](DECOR_VISUAL_WORKFLOW.md).

@@ -312,6 +312,13 @@ workspaces on the configured volume. See [project tests](docs/PROJECT_TESTS.md).
   workflow lease. Private map copies remain enabled. User-confirmed movement on
   earlier maps is positive evidence, separate from exact-revision automated tests.
 
+## Offline campaign workflows
+
+Read [the offline campaign guide](docs/OFFLINE_CAMPAIGN_AUTHORING.md) when working
+with CustomAI wave steps, timeline groups, model resources or player references.
+Keep uncertain data intact. Run a dry plan and inspect indirect changes before
+applying it. Review inherited errors separately from new errors.
+
 ## Reusable workflows
 
 Project skills live in `.agents/skills/`: `sc2-mission-authoring`,

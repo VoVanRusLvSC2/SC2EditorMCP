@@ -2,7 +2,7 @@
 
 Status: discovery implementation for SC2Editor 5.0.16.97563. This report deliberately separates exact evidence from structural inference.
 
-Current alpha.7 migration: original research is retained, but Trigger writes are excluded. Only CustomAI and sibling ComponentList are writable. Current checks/source paths: [AI migration report](AI_MIGRATION_REPORT.md). Extracted empty/Definition CustomAI samples were byte-exact checked; populated waves remain unconfirmed. The earlier ComponentList source claim is inherited from the original audit, not a new Editor-output test.
+Current alpha.7 migration: original research is retained, but Trigger writes are excluded. Only CustomAI and sibling ComponentList are writable. Current checks/source paths: [AI migration report](AI_MIGRATION_REPORT.md). Extracted empty/Definition CustomAI samples were byte-exact checked; the historical inference for direct Wave children remains unconfirmed. For observed Nova Step waves and difficulty tables see the [current offline guide](OFFLINE_CAMPAIGN_AUTHORING.md). The earlier ComponentList source claim is inherited from the original audit, not a new Editor-output test.
 
 ## Sources and confidence
 
