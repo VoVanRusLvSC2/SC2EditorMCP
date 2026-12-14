@@ -144,21 +144,8 @@ export class ProjectTestWorkspace {
    await delay(this.options.pollMs??250);native=editor.job(id);
   }
  }
- private async execute(j:Job){
-  let runtime:Runtime|undefined,attemptedAttach=false,release:(()=>void)|undefined,outputPrepared=false;const m=j.plan.manifest;
-  j.state='running';
-  try{
-   this.checkCancel(j);j.phase='storage';const storage=await this.storageChecks(m,j.plan.source);j.checks.push(...storage);if(storage.some(c=>c.status!=='passed')){j.reportPersistence='memory_only';return;}
-   await fs.mkdir(j.directory,{recursive:true});outputPrepared=true;this.checkCancel(j);await this.unchanged(j.plan);j.phase='static';
-   await (this.options.inspect??inspectArchive)(j.plan.source.file);j.checks.push({id:'archive',status:'passed',required:true});
-   const copy=path.join(j.directory,'Input.SC2Map');await fs.copyFile(j.plan.source.file,copy);if(digest(await fs.readFile(copy))!==j.plan.source.sha256)throw Error('TEST_SNAPSHOT_CHANGED');
-   this.checkCancel(j);release=this.options.gate.acquire(j.id);
-   const shared=this.options.runtime;
-   const gameStatus=await shared.game.status();
-   const editorStatus=await shared.editor.status();
-   if(gameStatus.source||editorStatus.jobs.some(v=>v.state==='queued'||v.state==='running'))throw Error('TEST_NATIVE_SESSION_BUSY: finish the existing native operation first');
-   runtime=shared;let privateArchive=path.relative(this.workspace.root,copy).replaceAll('\\','/');
-   j.testedArtifact={file:copy,sha256:j.plan.source.sha256,origin:'source'};
+ private async editorChecks(j:Job,runtime:Runtime,privateArchive:string,editorStatus:Awaited<ReturnType<Runtime["editor"]["status"]>>){
+   const m=j.plan.manifest;
    if(m.editor){
     const context={...(m.editor.scope?{scope:m.editor.scope}:{}),...(m.editor.contextLabel?{contextLabel:m.editor.contextLabel}:{}),...(m.editor.locale?{locale:m.editor.locale}:{})};
     this.checkCancel(j);j.phase='editor';const started=await runtime.editor.check({archive:privateArchive,checks:m.editor.checks,...context,includeDiffs:false,renderBackend:m.editor.renderBackend,deadlineSeconds:1200});
@@ -194,59 +181,11 @@ export class ProjectTestWorkspace {
      if(!accepted)return;
     }
    }
-   if(j.testedArtifact){const load=await this.terrainLoadCheck(j.testedArtifact);if(load){j.checks.push(load);if(load.status==='failed')return;}}
-   if(m.game&&(m.game.routes.length||m.game.formations.length||m.game.combats.length||m.game.pads.length||m.game.pathing.length)){
-    this.checkCancel(j);j.phase='map.playable_bounds';const check=(await this.playableBoundsCheck(m,j.testedArtifact!))!;
-    j.checks.push(check);if(check.status!=='passed')return;
-   }
-   if(m.game&&(m.game.pads.length||m.game.pathing.length)&&!await this.pads(j,runtime))return;
-   const mainGame=m.game&&(!(m.game.pads.length||m.game.pathing.length)||m.game.ready||m.game.startupEvents.length||m.game.routes.length||m.game.formations.length||m.game.combats.length||m.game.scenarios.length||m.game.counterattack||m.game.actions.length||m.game.presentations.length||m.game.views.length||m.game.resultScreen||m.game.capture||m.game.diagnostics.required);
-   if(m.game&&mainGame){this.checkCancel(j);j.phase='launch';const config=runtime.game.configuration();if(!config.configured||!config.launchEnabled){j.checks.push({id:'game.launch',status:'unsupported',required:m.game.required,reason:'Game runtime or explicit launch configuration unavailable'});return;}attemptedAttach=true;const attached=await runtime.game.attach(privateArchive,m.game.timeout,m.game.renderBackend);j.gameRuntime=runtime.game.configuration().runtimeIdentity;await this.record(j,'launch',attached);
-    j.checks.push(gameLaunchCheck(attached,m.game.required));
-    if(j.checks.at(-1)!.status!=='passed'){
-     if(m.game.launchDiagnostics&&!j.cancelRequested){
-      j.phase='launch_diagnostics';
-      try{
-       const debug=await runtime.game.call('game.debug.inspect',{open:false,offset:0,limit:16,text_offset:0,text_limit:2048});
-       await this.record(j,'launch_debug',debug);
-       j.checks.push({id:'game.launch_diagnostics',status:responseState(debug)==='unsupported'?'unsupported':'inconclusive',required:false,reason:'Read-only owned debugger snapshot; map execution remains unconfirmed',evidence:{report:path.join(j.directory,'launch_debug.json'),nativeStatus:String(testBody(debug).status??'unknown').slice(0,32),runtimeError:debug.isError===true,openRequested:false}});
-      }catch(e){j.checks.push({id:'game.launch_diagnostics',status:'inconclusive',required:false,reason:('Owned debugger snapshot unavailable: '+String(e)).slice(0,640)});}
-      if(!j.cancelRequested)try{
-       const captured=await runtime.game.call('game.capture',{include_ui:true}),png=captured.content.find(c=>c.type==='image');
-       await this.record(j,'launch_capture',testBody(captured));
-       const bytes=png?.type==='image'?Buffer.from(png.data,'base64'):undefined;
-       if(responseState(captured)==='passed'&&bytes&&bytes.length<=6*1024*1024&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))){
-        const file=path.join(j.directory,'Launch.png');await fs.writeFile(file,bytes);
-        j.checks.push({id:'game.launch_capture',status:'passed',required:false,reason:'Valid owned-process diagnostic frame; map execution remains unconfirmed',evidence:{file,sha256:digest(bytes),includeUI:true,purpose:'launch_diagnostics',mapConfirmed:false,visualReview:'not_checked'}});
-       }else j.checks.push({id:'game.launch_capture',status:'inconclusive',required:false,reason:runtimeReason(testBody(captured),'No valid bounded owned-process diagnostic PNG returned'),evidence:{report:path.join(j.directory,'launch_capture.json'),nativeStatus:String(testBody(captured).status??'unknown').slice(0,32),runtimeError:captured.isError===true}});
-      }catch(e){j.checks.push({id:'game.launch_capture',status:'inconclusive',required:false,reason:('Owned-process diagnostic capture unavailable: '+String(e)).slice(0,640)});}
-     }
-     return;
-    }
-    const state=await runtime.game.call('game.status',{});await this.record(j,'runtime',state);const stateBody=testBody(state),build=String(stateBody.versionSupport?.observedVersion??stateBody.native?.game?.version??stateBody.gameVersion??'unknown');
-    j.checks.push({id:'game.build',status:m.expectedGameBuild?(build===m.expectedGameBuild?'passed':'failed'):'not_checked',required:!!m.expectedGameBuild,evidence:{observed:build}});if(m.expectedGameBuild&&build!==m.expectedGameBuild)return;
-    if(m.game.ready){
-     j.phase='ready';const ready=m.game.ready,end=Date.now()+ready.timeout*1000;let found=false;
-     do{
-      this.checkCancel(j);const r=await runtime.game.call('game.units.find',{type:ready.type,...(ready.owner===undefined?{}:{owner:ready.owner}),...(ready.area?{area:ready.area}:{}),limit:ready.state?16:1});await this.record(j,'readiness',r);if(responseState(r)!=='passed')break;
-      for(const u of (testBody(r).units??[]).slice(0,16)){
-       if(!u.valid||!u.alive)continue;
-       if(!ready.state){found=true;break;}
-       if(typeof u.id!=='string')continue;
-       this.checkCancel(j);const inspected=await runtime.game.call('game.units.inspect',{unit:u.id});await this.record(j,'readiness_state',inspected);const unit=testBody(inspected).unit;
-       const inArea=!ready.area||Number.isFinite(unit?.position?.x)&&Number.isFinite(unit?.position?.y)&&unit.position.x>=ready.area.xmin&&unit.position.x<=ready.area.xmax&&unit.position.y>=ready.area.ymin&&unit.position.y<=ready.area.ymax;
-       if(responseState(inspected)==='passed'&&unit?.valid===true&&unit.alive===true&&unit.type===ready.type&&(ready.owner===undefined||unit.owner===ready.owner)&&inArea&&Object.entries(ready.state).every(([key,value])=>unit[key]===value)){found=true;break;}
-      }
-      if(found)break;await delay(this.options.pollMs??250);
-     }while(Date.now()<end);
-     j.checks.push({id:'game.ready',status:found?'passed':'failed',required:true,reason:found?undefined:'Named startup unit and any declared vitals were not observed before the deadline'});if(!found)return;
-    }
-    const before=await runtime.game.call('game.diagnostics',{limit:128});await this.record(j,'diagnostics_before',before);
-    const resultBaseline=m.game.resultScreen?await (await import('./resultScreen.js')).resultCapture(j.directory,'ResultBefore',(method,args)=>runtime!.game.call(method,args)).catch(()=>undefined):undefined;
-    if(m.game.startupEvents.length){
-     j.phase='startup_events';
-     j.checks.push(...await (await import("./startupEvents.js")).observeStartupEvents(m.game.startupEvents,{call:(method,args)=>runtime!.game.call(method,args),body:testBody,checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,record:async(page,result)=>{const id='startup_events_'+page;await this.record(j,id,result);return path.join(j.directory,id+'.json');}}));
-    }
+   return privateArchive;
+ }
+ private async playScenarios(j:Job,runtime:Runtime){
+    const m=j.plan.manifest;
+    if(!m.game)return;
     for(const route of m.game.routes){for(const reverse of route.bidirectional?[false,true]:[false]){this.checkCancel(j);j.phase='route:'+route.id;if(!await this.route(j,runtime.game,route,reverse))return;}}
     for(const formation of m.game.formations)for(const reverse of formation.bidirectional?[false,true]:[false]){
      this.checkCancel(j);j.phase='formation:'+formation.id;const direction=reverse?'reverse':'forward',prefix='formation_'+formation.id+'_'+direction;
@@ -290,6 +229,21 @@ export class ProjectTestWorkspace {
      j.checks.push(...result.checks);if(!result.continueSuite)return;
     }
     for(const view of m.game.views){this.checkCancel(j);j.phase='view:'+view.id;j.checks.push(await this.view(j,runtime.game,view));}
+    return true;
+ }
+ private async checkGame(j:Job,runtime:Runtime){
+    const m=j.plan.manifest;
+    if(!m.game)return;
+    const state=await runtime.game.call('game.status',{});await this.record(j,'runtime',state);const stateBody=testBody(state),build=String(stateBody.versionSupport?.observedVersion??stateBody.native?.game?.version??stateBody.gameVersion??'unknown');
+    j.checks.push({id:'game.build',status:m.expectedGameBuild?(build===m.expectedGameBuild?'passed':'failed'):'not_checked',required:!!m.expectedGameBuild,evidence:{observed:build}});if(m.expectedGameBuild&&build!==m.expectedGameBuild)return;
+    if(!await this.checkReady(j,runtime))return;
+    const before=await runtime.game.call('game.diagnostics',{limit:128});await this.record(j,'diagnostics_before',before);
+    const resultBaseline=m.game.resultScreen?await (await import('./resultScreen.js')).resultCapture(j.directory,'ResultBefore',(method,args)=>runtime!.game.call(method,args)).catch(()=>undefined):undefined;
+    if(m.game.startupEvents.length){
+     j.phase='startup_events';
+     j.checks.push(...await (await import("./startupEvents.js")).observeStartupEvents(m.game.startupEvents,{call:(method,args)=>runtime!.game.call(method,args),body:testBody,checkCancel:()=>this.checkCancel(j),pollMs:this.options.pollMs,record:async(page,result)=>{const id='startup_events_'+page;await this.record(j,id,result);return path.join(j.directory,id+'.json');}}));
+    }
+    if(!await this.playScenarios(j,runtime))return;
     j.phase='diagnostics';const after=await runtime.game.call('game.diagnostics',{...(testBody(before).cursor?{cursor:testBody(before).cursor}:{}),limit:128});await this.record(j,'diagnostics_after',after);
     const diagnostics=[...testBody(before).messages??[],...testBody(after).messages??[]];const unexpected=diagnostics.filter((d:any)=>d.severity==='error'&&!m.game!.diagnostics.expected.some(e=>e.source===d.source&&e.text===(d.text??d.message)&&e.build===build));
     j.checks.push({id:'game.diagnostics',status:unexpected.length?'failed':'inconclusive',required:m.game.diagnostics.required,reason:unexpected.length?'Observed unexpected runtime errors':'No unexpected errors observed in available sources; diagnostic coverage is partial',evidence:{unexpected:unexpected.slice(0,16),sources:testBody(after).sources??null}});
@@ -333,6 +287,80 @@ export class ProjectTestWorkspace {
       j.checks.push({id:'game.result_screen',status:'not_checked',required:m.game.resultScreen.required,reason:'A required scenario did not pass'});
      else j.checks.push(await (await import('./resultScreen.js')).observeResultScreen(j.directory,m.game.resultScreen,(method,args)=>runtime!.game.call(method,args),()=>this.checkCancel(j),resultBaseline));
     }
+ }
+ private async checkReady(j:Job,runtime:Runtime){
+    const m=j.plan.manifest;
+    if(!m.game)return;
+    if(m.game.ready){
+     j.phase='ready';const ready=m.game.ready,end=Date.now()+ready.timeout*1000;let found=false;
+     do{
+      this.checkCancel(j);const r=await runtime.game.call('game.units.find',{type:ready.type,...(ready.owner===undefined?{}:{owner:ready.owner}),...(ready.area?{area:ready.area}:{}),limit:ready.state?16:1});await this.record(j,'readiness',r);if(responseState(r)!=='passed')break;
+      for(const u of (testBody(r).units??[]).slice(0,16)){
+       if(!u.valid||!u.alive)continue;
+       if(!ready.state){found=true;break;}
+       if(typeof u.id!=='string')continue;
+       this.checkCancel(j);const inspected=await runtime.game.call('game.units.inspect',{unit:u.id});await this.record(j,'readiness_state',inspected);const unit=testBody(inspected).unit;
+       const inArea=!ready.area||Number.isFinite(unit?.position?.x)&&Number.isFinite(unit?.position?.y)&&unit.position.x>=ready.area.xmin&&unit.position.x<=ready.area.xmax&&unit.position.y>=ready.area.ymin&&unit.position.y<=ready.area.ymax;
+       if(responseState(inspected)==='passed'&&unit?.valid===true&&unit.alive===true&&unit.type===ready.type&&(ready.owner===undefined||unit.owner===ready.owner)&&inArea&&Object.entries(ready.state).every(([key,value])=>unit[key]===value)){found=true;break;}
+      }
+      if(found)break;await delay(this.options.pollMs??250);
+     }while(Date.now()<end);
+     j.checks.push({id:'game.ready',status:found?'passed':'failed',required:true,reason:found?undefined:'Named startup unit and any declared vitals were not observed before the deadline'});if(!found)return;
+    }
+    return true;
+ }
+ private requiresMainGame(j:Job){
+   const m=j.plan.manifest;
+   return m.game&&(!(m.game.pads.length||m.game.pathing.length)||m.game.ready||m.game.startupEvents.length||m.game.routes.length||m.game.formations.length||m.game.combats.length||m.game.scenarios.length||m.game.counterattack||m.game.actions.length||m.game.presentations.length||m.game.views.length||m.game.resultScreen||m.game.capture||m.game.diagnostics.required);
+ }
+ private async execute(j:Job){
+  let runtime:Runtime|undefined,attemptedAttach=false,release:(()=>void)|undefined,outputPrepared=false;const m=j.plan.manifest;
+  j.state='running';
+  try{
+   this.checkCancel(j);j.phase='storage';const storage=await this.storageChecks(m,j.plan.source);j.checks.push(...storage);if(storage.some(c=>c.status!=='passed')){j.reportPersistence='memory_only';return;}
+   await fs.mkdir(j.directory,{recursive:true});outputPrepared=true;this.checkCancel(j);await this.unchanged(j.plan);j.phase='static';
+   await (this.options.inspect??inspectArchive)(j.plan.source.file);j.checks.push({id:'archive',status:'passed',required:true});
+   const copy=path.join(j.directory,'Input.SC2Map');await fs.copyFile(j.plan.source.file,copy);if(digest(await fs.readFile(copy))!==j.plan.source.sha256)throw Error('TEST_SNAPSHOT_CHANGED');
+   this.checkCancel(j);release=this.options.gate.acquire(j.id);
+   const shared=this.options.runtime;
+   const gameStatus=await shared.game.status();
+   const editorStatus=await shared.editor.status();
+   if(gameStatus.source||editorStatus.jobs.some(v=>v.state==='queued'||v.state==='running'))throw Error('TEST_NATIVE_SESSION_BUSY: finish the existing native operation first');
+   runtime=shared;let privateArchive=path.relative(this.workspace.root,copy).replaceAll('\\','/');
+   j.testedArtifact={file:copy,sha256:j.plan.source.sha256,origin:'source'};
+   const prepared=await this.editorChecks(j,runtime,privateArchive,editorStatus);
+   if(prepared===undefined)return;
+   privateArchive=prepared;
+   if(j.testedArtifact){const load=await this.terrainLoadCheck(j.testedArtifact);if(load){j.checks.push(load);if(load.status==='failed')return;}}
+   if(m.game&&(m.game.routes.length||m.game.formations.length||m.game.combats.length||m.game.pads.length||m.game.pathing.length)){
+    this.checkCancel(j);j.phase='map.playable_bounds';const check=(await this.playableBoundsCheck(m,j.testedArtifact!))!;
+    j.checks.push(check);if(check.status!=='passed')return;
+   }
+   if(m.game&&(m.game.pads.length||m.game.pathing.length)&&!await this.pads(j,runtime))return;
+   const mainGame=this.requiresMainGame(j);
+   if(m.game&&mainGame){this.checkCancel(j);j.phase='launch';const config=runtime.game.configuration();if(!config.configured||!config.launchEnabled){j.checks.push({id:'game.launch',status:'unsupported',required:m.game.required,reason:'Game runtime or explicit launch configuration unavailable'});return;}attemptedAttach=true;const attached=await runtime.game.attach(privateArchive,m.game.timeout,m.game.renderBackend);j.gameRuntime=runtime.game.configuration().runtimeIdentity;await this.record(j,'launch',attached);
+    j.checks.push(gameLaunchCheck(attached,m.game.required));
+    if(j.checks.at(-1)!.status!=='passed'){
+     if(m.game.launchDiagnostics&&!j.cancelRequested){
+      j.phase='launch_diagnostics';
+      try{
+       const debug=await runtime.game.call('game.debug.inspect',{open:false,offset:0,limit:16,text_offset:0,text_limit:2048});
+       await this.record(j,'launch_debug',debug);
+       j.checks.push({id:'game.launch_diagnostics',status:responseState(debug)==='unsupported'?'unsupported':'inconclusive',required:false,reason:'Read-only owned debugger snapshot; map execution remains unconfirmed',evidence:{report:path.join(j.directory,'launch_debug.json'),nativeStatus:String(testBody(debug).status??'unknown').slice(0,32),runtimeError:debug.isError===true,openRequested:false}});
+      }catch(e){j.checks.push({id:'game.launch_diagnostics',status:'inconclusive',required:false,reason:('Owned debugger snapshot unavailable: '+String(e)).slice(0,640)});}
+      if(!j.cancelRequested)try{
+       const captured=await runtime.game.call('game.capture',{include_ui:true}),png=captured.content.find(c=>c.type==='image');
+       await this.record(j,'launch_capture',testBody(captured));
+       const bytes=png?.type==='image'?Buffer.from(png.data,'base64'):undefined;
+       if(responseState(captured)==='passed'&&bytes&&bytes.length<=6*1024*1024&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))){
+        const file=path.join(j.directory,'Launch.png');await fs.writeFile(file,bytes);
+        j.checks.push({id:'game.launch_capture',status:'passed',required:false,reason:'Valid owned-process diagnostic frame; map execution remains unconfirmed',evidence:{file,sha256:digest(bytes),includeUI:true,purpose:'launch_diagnostics',mapConfirmed:false,visualReview:'not_checked'}});
+       }else j.checks.push({id:'game.launch_capture',status:'inconclusive',required:false,reason:runtimeReason(testBody(captured),'No valid bounded owned-process diagnostic PNG returned'),evidence:{report:path.join(j.directory,'launch_capture.json'),nativeStatus:String(testBody(captured).status??'unknown').slice(0,32),runtimeError:captured.isError===true}});
+      }catch(e){j.checks.push({id:'game.launch_capture',status:'inconclusive',required:false,reason:('Owned-process diagnostic capture unavailable: '+String(e)).slice(0,640)});}
+     }
+     return;
+    }
+    await this.checkGame(j,runtime);
    }
   }catch(e){const reason=e instanceof Error?e.message:String(e);if(reason!=='TEST_CANCEL_REQUESTED')j.checks.push({id:j.phase||'runner',status:'failed',required:true,reason});}
   finally{

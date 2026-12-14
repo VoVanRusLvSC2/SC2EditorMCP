@@ -13,39 +13,8 @@ import { inspectArchive } from "../../archive/archiveAdapter.js";
 import { ComponentTransfer } from "./componentTransfer.js";
 import { CutsceneDocument } from "../cutscene/document.js";
 
-const timeMs = z.number().int().min(0).max(86_400_000);
-const speedPresets = { slower: 60, slow: 80, normal: 100, fast: 120, faster: 140 } as const;
-const previewSpeed = z.number().min(0).max(100).multipleOf(0.01);
-const speedRead = z.object({
-  speedHundredths: z.number().int().min(0).max(10000),
-  speedPreset: z.enum(["slower", "slow", "normal", "fast", "faster"]),
-});
-export const cutscenePreviewSchema = z.union([
-  documentTargetSchema.extend({ action: z.enum(["inspect", "open"]) }),
-  documentTargetSchema.extend({ action: z.literal("activate"), scene: z.string().min(1).max(127) }),
-  documentTargetSchema.extend({
-    action: z.enum(["play", "pause"]),
-    expectedScene: z.string().min(1).max(127),
-  }),
-  documentTargetSchema.extend({
-    action: z.enum(["next_frame", "previous_frame", "restart"]),
-    expectedScene: z.string().min(1).max(127),
-    expectedTimeMs: timeMs,
-  }),
-  documentTargetSchema.extend({
-    action: z.literal("seek"),
-    expectedScene: z.string().min(1).max(127),
-    expectedTimeMs: timeMs,
-    targetTimeMs: timeMs,
-  }),
-  documentTargetSchema.extend({
-    action: z.literal("speed"),
-    expectedScene: z.string().min(1).max(127),
-    expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
-    expectedSpeed: previewSpeed,
-    speedCommand: z.enum(["increase", "decrease", "slower", "slow", "normal", "fast", "faster"]),
-  }),
-]);
+import {cutscenePreviewSchema,timeMs,speedRead,speedPresets} from "./cutscenePlayback.js";
+export {cutscenePreviewSchema} from "./cutscenePlayback.js";
 const timelineTargetSchema = documentTargetSchema.extend({
   expectedScene: z.string().min(1).max(127),
   expectedTimelineFingerprint: z.string().regex(/^\d+$/),
@@ -443,6 +412,12 @@ export class LiveCutscenes {
       if (!initial?.enabled) throw Error("LIVE_CUTSCENE_OPEN_OR_DIALOG_PENDING");
       const before = openingSnapshot ?? await snapshot(initial);
       const context = { ...receipt, windowId: initial.windowId };
+      return this.authorScene(args, { archive, sha256, owner, current, snapshot, initial, context, before });
+    });
+  }
+
+  private async authorScene(args: CutsceneRequest, session: SceneSession) {
+    const { archive, sha256, owner, current, snapshot, initial, context, before } = session;
       if ("exportScene" in args) {
         const timeline = before.timeline;
         if (!timeline || timeline.fingerprint !== args.expectedTimelineFingerprint || timeline.total !== timeline.items.length)
@@ -520,6 +495,11 @@ export class LiveCutscenes {
         } while (performance.now() < deadline);
         return { ...context, ...target, status: "unknown", mapMutation: null };
       }
+    return this.editSceneMetadata(args,session);
+  }
+
+  private async editSceneMetadata(args: MetadataRequest, session: SceneSession) {
+    const { archive, sha256, owner, current, snapshot, initial, context, before } = session;
       if ("name" in args) {
         if (before.sceneTree?.fingerprint !== args.expectedSceneTreeFingerprint)
           throw Error("LIVE_CUTSCENE_SCENE_LIST_CHANGED");
@@ -606,6 +586,11 @@ export class LiveCutscenes {
         } while (performance.now() < deadline);
         return { ...context, ...target, status: "unknown", mapMutation: null };
       }
+    return this.editSceneProperty(args,session);
+  }
+
+  private async editSceneProperty(args: PropertyRequest, session: SceneSession) {
+    const { archive, sha256, current, snapshot, initial, context, before } = session;
       if ("property" in args) {
         const timeline = before.timeline;
         if (before.scene !== args.expectedScene || !timeline || timeline.fingerprint !== args.expectedTimelineFingerprint ||
@@ -657,6 +642,11 @@ export class LiveCutscenes {
         } while (performance.now() < deadline);
         return { ...context, node: args.node, mapMutation: null, status: "unknown" };
       }
+    return this.editSceneNodes(args,session);
+  }
+
+  private async editSceneNodes(args: Exclude<PropertyRequest, {property: unknown}>, session: SceneSession) {
+    const { archive, sha256, current, snapshot, initial, context, before } = session;
       if ("from" in args || "kind" in args || "model" in args || "sound" in args || "node" in args) {
         const timeline = before.timeline;
         if (before.scene !== args.expectedScene || !timeline || timeline.fingerprint !== args.expectedTimelineFingerprint ||
@@ -741,6 +731,11 @@ export class LiveCutscenes {
         } while (performance.now() < deadline);
         return { ...context, mapMutation: null, status: "unknown" };
       }
+    return this.controlPlayback(args,session);
+  }
+
+  private async controlPlayback(args: CutscenePreview, session: SceneSession) {
+    const { archive, sha256, current, snapshot, initial, context, before } = session;
       if (args.action === "activate") {
         if (documentSceneActive(before, args.scene)) return { ...context, ...before, status: "already_active" };
         if (!before.sceneTree) throw Error("LIVE_CUTSCENE_SCENE_LIST_UNAVAILABLE");
@@ -810,6 +805,11 @@ export class LiveCutscenes {
         } while (performance.now() < deadline);
         return { ...context, previousPlaybackSpeed: args.expectedSpeed, status: "unknown" };
       }
+    return this.editPlayhead(args,session);
+  }
+
+  private async editPlayhead(args: Extract<CutscenePreview,{expectedScene:string}>, session: SceneSession) {
+    const { archive, sha256, current, snapshot, initial, context, before } = session;
       if (!("expectedTimeMs" in args)) {
         if (before.scene !== args.expectedScene) throw Error("LIVE_CUTSCENE_PREVIEW_CHANGED");
         const shouldPlay = args.action === "play";
@@ -875,6 +875,19 @@ export class LiveCutscenes {
         await this.pause(90);
       } while (performance.now() < deadline);
       return { ...context, status: "unknown", previousTimeMs: before.timeMs };
-    });
   }
+}
+
+type MetadataRequest = Exclude<CutsceneRequest,{exportScene:unknown}|{layer:unknown}|{actor:unknown}>;
+type PropertyRequest = Exclude<MetadataRequest,{name:unknown}|{flag:unknown}>;
+
+interface SceneSession {
+  archive: string;
+  sha256: string;
+  owner: EditorWindow;
+  current: () => Promise<EditorWindow | undefined>;
+  snapshot: (window: EditorWindow) => Promise<z.infer<typeof sceneView>>;
+  initial: EditorWindow;
+  context: { archive: string; sha256:string; mapMutation:boolean; saved:boolean; copiesCreated:number; reopensMap:boolean; retryMutation:boolean; renderedVerified:boolean; windowId:EditorWindow["windowId"] };
+  before: z.infer<typeof sceneView>;
 }

@@ -181,200 +181,13 @@ interface HistoryEntry {
 
 /** A named declaration has separate native create and name entries. */
 function historyTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<HistoryEntry & { graph: Graph }> {
-  if (step.command === "state_set" && receipt.status === "needs_validation" && receipt.nativeStateVerified === true &&
-      typeof step.args.path === "string" && receipt.path === step.args.path && receipt.field === step.args.field &&
-      typeof step.args.value === "boolean" && receipt.value === step.args.value) {
-    const previous = triggerFlags.parse(receipt.previousState), current = triggerFlags.parse(receipt);
-    const field = step.args.field === "enabled" ? "enabled" : "initiallyOn";
-    if (sameTriggerFlags(previous, current) || !sameTriggerFlags({ ...previous, [field]: step.args.value }, current))
-      throw Error("LIVE_TRIGGER_PATCH_HISTORY_TRIGGER_STATE_UNCONFIRMED");
-    return [{ label: "Modify Elements", graph: after, triggerState: { path: step.args.path, before: previous, after: current } }];
-  }
-  if (isGroupedDeclarationEdit(step) && ["applied", "needs_validation"].includes(String(receipt.status)) &&
-      receipt.nativeDeclarationVerified === true && typeof step.args.path === "string" && receipt.path === step.args.path &&
-      receipt.member === step.args.member && receipt.field === step.args.field && receipt.value === step.args.value) {
-    const previousModel = modelHash.parse(receipt.previousModelFingerprint);
-    const currentModel = modelHash.parse(receipt.modelFingerprint);
-    if (previousModel === currentModel) throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_UNCONFIRMED");
-    return [{ label: step.args.field === "initial" ? "Modify Parameters" : "Modify Elements", graph: after,
-      declaration: { scope: declarationTarget(step), before: previousModel, after: currentModel } }];
-  }
-  if (step.command === "localized_text_set" && receipt.status === "applied" &&
-      receipt.nativeLocalizedTextVerified === true && receipt.nativeHistoryUnchanged === true &&
-      typeof step.args.path === "string" && receipt.path === step.args.path &&
-      receipt.key === step.args.key && receipt.locale === step.args.locale && receipt.text === step.args.text) {
-    const { key, locale, text } = triggerLocalizedTextSetSchema.shape;
-    return [{ label: "Localized Text", graph: after, localizedText: {
-      path: step.args.path, key: key.parse(receipt.key), locale: locale.parse(receipt.locale),
-      before: text.parse(receipt.previousText), after: text.parse(receipt.text),
-    } }];
-  }
-  if (step.command === "hint_set" && receipt.status === "applied" &&
-      receipt.nativeHintVerified === true && receipt.nativeHistoryUnchanged === true &&
-      typeof step.args.path === "string" && receipt.path === step.args.path && receipt.text === step.args.text) {
-    const text = triggerHintSetSchema.shape.text;
-    return [{ label: "Hint Text", graph: after, hint: {
-      path: step.args.path, before: text.parse(receipt.previousText), after: text.parse(receipt.text),
-    } }];
-  }
-  if (step.command === "grammar_set" && receipt.status === "applied" && receipt.nativeGrammarVerified === true &&
-      typeof step.args.path === "string" && receipt.path === step.args.path && receipt.useDefault === step.args.useDefault &&
-      (receipt.useDefault || receipt.text === step.args.text)) {
-    const path = step.args.path;
-    const initial = grammarState.parse({ text: receipt.previousText, useDefault: receipt.previousUseDefault });
-    const final = grammarState.parse(receipt);
-    const { modeChanged, textChanged, modeState, modeGraph } = grammarHistory.parse(receipt.grammarHistory);
-    if (modeChanged !== (initial.useDefault !== final.useDefault) ||
-        (modeChanged && textChanged && (!modeState || !modeGraph)) ||
-        (textChanged && final.useDefault) || (!modeChanged && !textChanged))
-      throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNCONFIRMED");
-    const transitions: Array<HistoryEntry & { graph: Graph }> = [];
-    if (modeChanged) {
-      const mode = modeState ?? final;
-      if (mode.useDefault !== final.useDefault) throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNCONFIRMED");
-      transitions.push({ label: "Modify Elements", graph: modeGraph ?? after, grammar: { path, before: initial, after: mode } });
-    }
-    if (textChanged) {
-      const previous = modeState ?? initial;
-      if (previous.useDefault || previous.text === final.text)
-        throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNCONFIRMED");
-      transitions.push({ label: "Grammar Text", graph: after, grammar: { path, before: previous, after: final } });
-    }
-    return transitions;
-  }
-  if (step.command === "custom_script_set" && receipt.status === "needs_validation" && receipt.nativeScriptVerified === true &&
-      typeof step.args.path === "string" && receipt.path === step.args.path) {
-    const path = step.args.path;
-    const { previousCode, previousEnabled, codeGraph } = scriptHistory.parse(receipt.scriptHistory);
-    const initial = { code: previousCode, enabled: previousEnabled };
-    const final = scriptState.parse(receipt);
-    if (final.enabled !== (step.args.enabled ?? previousEnabled) || final.code !== (step.args.code ?? previousCode) ||
-        sameScript(initial, final))
-      throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_UNCONFIRMED");
-    const codeChanged = initial.code !== final.code;
-    const modeChanged = initial.enabled !== final.enabled;
-    if (codeChanged && modeChanged && !codeGraph) throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_UNCONFIRMED");
-    const entries: Array<HistoryEntry & { graph: Graph }> = [];
-    const append = (graph: Graph, previous: ScriptState, current: ScriptState) =>
-      entries.push({ label: "Modify Elements", graph, script: { path, before: previous, after: current } });
-    const withCode = { ...initial, code: final.code };
-    if (codeChanged) {
-      // The original editor records deleting old Scintilla text and inserting new text separately.
-      const empty = { ...initial, code: "" };
-      if (initial.code && final.code) {
-        append(codeGraph ?? after, initial, empty);
-        append(codeGraph ?? after, empty, withCode);
-      } else {
-        append(codeGraph ?? after, initial, withCode);
-      }
-    }
-    if (modeChanged) append(after, withCode, final);
-    return entries;
-  }
-  if (isTriggerDurationAppend(step) && receipt.status === "applied" && receipt.nativeTreeVerified === true &&
-      receipt.parameterVerified === true && receipt.seconds === step.args.seconds) {
-    const label = step.command === "append_event" ? "New Event" : "New Action";
-    const { initialLabel, finalLabel, detailIndex } = createdDetail.parse(receipt.nativeCreation);
-    const previous = before.bodies.find((body) => body.path === step.args.path);
-    const current = after.bodies.find((body) => body.path === step.args.path);
-    if (!previous || !current || current.items.length !== previous.items.length + 1 ||
-        current.items[detailIndex]?.text !== finalLabel ||
-        receipt.durationChanged !== (initialLabel !== finalLabel))
-      throw Error("LIVE_TRIGGER_PATCH_HISTORY_DURATION_CREATION_UNCONFIRMED");
-    if (initialLabel === finalLabel) return [{ label, graph: after }];
-    const items = current.items.map((row, index) => index === detailIndex ? { ...row, text: initialLabel } : row);
-    const bodies = after.bodies.map((body) => body === current ? { ...body, items } : body);
-    return [{ label, graph: { ...after, bodies } }, { label: "Modify Parameters", graph: after }];
-  }
-  if (step.command === "append_condition" && receipt.createdCondition === true && receipt.nativeTreeVerified === true)
-    return [{ label: "New Condition", graph: after }];
-  if (step.command === "append_event" && receipt.createdEvent === true && receipt.nativeTreeVerified === true)
-    return [{ label: "New Event", graph: after }];
-  if (step.command === "append_action" && receipt.nativeTreeVerified === true &&
-      (receipt.createdAction === true || (step.args.action === "skip_remaining" && receipt.status === "applied")))
-    return [{ label: "New Action", graph: after }];
-  if (step.command === "edit" && receipt.status === "applied" && receipt.nativeTreeVerified === true &&
-      receipt.operation === step.args.operation)
-    return [{ label: receipt.operation === "delete" ? "Remove Elements" :
-      receipt.operation === "enable" || receipt.operation === "disable" ? "Modify Elements" : "Move Elements", graph: after }];
-  if (step.command === "move" && receipt.status === "applied" && receipt.nativeTreeVerified === true &&
-      receipt.clipboardRestored === true && receipt.singlePaste === true)
-    return [{ label: "Paste Elements", graph: after }];
-  if (step.command === "bind" && receipt.source === step.args.source && receipt.nativeBindingVerified === true &&
-      receipt.parameterGraphVerified === true && typeof receipt.previousValue === "string" &&
-      (receipt.status === "applied" || receipt.status === "needs_parameters"))
-    return [{ label: receipt.previousValue.endsWith(": (No Value)") ? "New Parameter" : "Modify Parameters", graph: after }];
-  if (((step.command === "set_unit" && receipt.unitName === step.args.unitName) ||
-       (step.command === "set_placed_unit" && receipt.unitType === step.args.unitType &&
-         receipt.placedName === step.args.placedName && receipt.owner === step.args.owner &&
-         receipt.x === step.args.x && receipt.y === step.args.y) ||
-       (step.command === "set_point" && receipt.pointName === step.args.pointName) ||
-       (step.command === "set_region" && receipt.regionName === step.args.regionName) ||
-       (step.command === "set_trigger" && receipt.triggerName === step.args.triggerName) ||
-       (step.command === "set_camera" && receipt.cameraName === step.args.cameraName) ||
-       (step.command === "set_game_link" && receipt.domain === step.args.domain && receipt.gameLinkName === step.args.gameLinkName)) &&
-      receipt.status === "applied" && receipt.parameterVerified === true && typeof receipt.previousValue === "string")
-    return [{ label: receipt.previousValue === "(No Value)" ? "New Parameter" : "Modify Parameters", graph: after }];
-  if ((isTriggerDurationSet(step.command) ||
-       (["set_integer", "set_real"].includes(step.command) && receipt.value === step.args.value)) &&
-      receipt.status === "applied" && receipt.parameterVerified === true)
-    return [{ label: "Modify Parameters", graph: after }];
-  if (step.command === "declaration_delete" && receipt.status === "needs_validation" &&
-      receipt.nativeDeclarationVerified === true && receipt.nativeUseCount === 0 && receipt.path === step.args.path &&
-      before.root.length === after.root.length + 1)
-    return [{ label: "Remove Elements", graph: after }];
-  if (step.command === "member_delete" && receipt.status === "needs_validation" &&
-      receipt.nativeDeclarationVerified === true && receipt.nativeUseCount === 0 && receipt.path === step.args.path &&
-      receipt.kind === step.args.kind && receipt.name === step.args.name) {
-    const pane = triggerMemberPanes[step.args.kind as keyof typeof triggerMemberPanes];
-    const previous = before.bodies.find(body => body.path === step.args.path);
-    const current = after.bodies.find(body => body.path === step.args.path);
-    const matching = (body: typeof previous) => {
-      const group = body?.items.findIndex(row => row.depth === 1 && row.text === pane?.group) ?? -1;
-      return group >= 0 ? body!.items.filter(row => row.parent === group && row.text === receipt.nativeLabel).length : 0;
-    };
-    if (!previous || !current || current.items.length !== previous.items.length - 1 ||
-        matching(previous) !== 1 || matching(current) !== 0)
-      throw Error("LIVE_TRIGGER_PATCH_HISTORY_MEMBER_REMOVAL_UNCONFIRMED");
-    return [{ label: "Remove Elements", graph: after }];
-  }
-  if (step.command === "declaration_rename" && receipt.nativeRenameVerified === true && receipt.topologyPreserved === true)
-    return [{ label: "Modify Elements", graph: after }];
-  if (step.command === "new_declaration" && receipt.nativeTreeVerified === true) {
-    const label = declarationHistoryLabel[step.args.kind as keyof typeof declarationHistoryLabel];
-    const { initialLabel, finalLabel, rootIndex } = declarationCreation.parse(receipt.nativeCreation);
-    const row = after.root[rootIndex];
-    if (!label || receipt.name !== step.args.name || row?.text !== finalLabel ||
-        after.root.length !== before.root.length + 1)
-      throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_CREATION_UNCONFIRMED");
-    if (initialLabel === finalLabel) return [{ label, graph: after }];
-    const root = after.root.map((item, index) => index === rootIndex ? { ...item, text: initialLabel } : item);
-    return [{ label, graph: { ...before, root } }, { label: "Modify Elements", graph: after }];
-  }
-  if (step.command === "member_create" && receipt.nativeTreeVerified === true) {
-    const label = memberHistoryLabel[step.args.kind as keyof typeof memberHistoryLabel];
-    const { initialLabel, finalLabel, detailIndex, grammar } = memberCreation.parse(receipt.nativeCreation);
-    const previous = before.bodies.find((body) => body.path === step.args.path);
-    const current = after.bodies.find((body) => body.path === step.args.path);
-    if (!label || !previous || !current || receipt.member !== step.args.name || current.items[detailIndex]?.text !== finalLabel ||
-        current.items.length !== previous.items.length + 1)
-      throw Error("LIVE_TRIGGER_PATCH_HISTORY_MEMBER_CREATION_UNCONFIRMED");
-    if (step.args.kind === "parameter") {
-      const peerBodies = (graph: Graph) => graph.bodies.filter((body) => body.path !== step.args.path);
-      if (!grammar || grammar.detailIndex === detailIndex || current.items[grammar.detailIndex]?.text !== grammar.finalLabel ||
-          JSON.stringify(peerBodies(before)) !== JSON.stringify(peerBodies(after)))
-        throw Error("LIVE_TRIGGER_PATCH_HISTORY_PARAMETER_TRANSITION_UNCONFIRMED");
-    }
-    if (initialLabel === finalLabel && (!grammar || grammar.initialLabel === grammar.finalLabel)) return [{ label, graph: after }];
-    const initialText = new Map([[detailIndex, initialLabel]]);
-    if (grammar) initialText.set(grammar.detailIndex, grammar.initialLabel);
-    const items = current.items.map((row, index) => {
-      const text = initialText.get(index);
-      return text === undefined ? row : { ...row, text };
-    });
-    const bodies = after.bodies.map((body) => body === current ? { ...body, items } : body);
-    return [{ label, graph: { ...after, bodies } }, { label: "Modify Elements", graph: after }];
-  }
+  const entries =
+    stateTransitions(step,before,after,receipt) ??
+    scriptTransitions(step,before,after,receipt) ??
+    graphTransitions(step,before,after,receipt) ??
+    deletionTransitions(step,before,after,receipt) ??
+    declarationTransitions(step,before,after,receipt);
+  if (entries) return entries;
   throw Error("LIVE_TRIGGER_PATCH_HISTORY_EDIT_UNCONFIRMED");
 }
 
@@ -802,5 +615,215 @@ export class TriggerPatchHistory {
   async close() {
     await this.stop();
     await this.desktop.close();
+  }
+}
+
+
+function stateTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<HistoryEntry & { graph: Graph }> | undefined {
+  if (step.command === "state_set" && receipt.status === "needs_validation" && receipt.nativeStateVerified === true &&
+      typeof step.args.path === "string" && receipt.path === step.args.path && receipt.field === step.args.field &&
+      typeof step.args.value === "boolean" && receipt.value === step.args.value) {
+    const previous = triggerFlags.parse(receipt.previousState), current = triggerFlags.parse(receipt);
+    const field = step.args.field === "enabled" ? "enabled" : "initiallyOn";
+    if (sameTriggerFlags(previous, current) || !sameTriggerFlags({ ...previous, [field]: step.args.value }, current))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_TRIGGER_STATE_UNCONFIRMED");
+    return [{ label: "Modify Elements", graph: after, triggerState: { path: step.args.path, before: previous, after: current } }];
+  }
+  if (isGroupedDeclarationEdit(step) && ["applied", "needs_validation"].includes(String(receipt.status)) &&
+      receipt.nativeDeclarationVerified === true && typeof step.args.path === "string" && receipt.path === step.args.path &&
+      receipt.member === step.args.member && receipt.field === step.args.field && receipt.value === step.args.value) {
+    const previousModel = modelHash.parse(receipt.previousModelFingerprint);
+    const currentModel = modelHash.parse(receipt.modelFingerprint);
+    if (previousModel === currentModel) throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_UNCONFIRMED");
+    return [{ label: step.args.field === "initial" ? "Modify Parameters" : "Modify Elements", graph: after,
+      declaration: { scope: declarationTarget(step), before: previousModel, after: currentModel } }];
+  }
+  if (step.command === "localized_text_set" && receipt.status === "applied" &&
+      receipt.nativeLocalizedTextVerified === true && receipt.nativeHistoryUnchanged === true &&
+      typeof step.args.path === "string" && receipt.path === step.args.path &&
+      receipt.key === step.args.key && receipt.locale === step.args.locale && receipt.text === step.args.text) {
+    const { key, locale, text } = triggerLocalizedTextSetSchema.shape;
+    return [{ label: "Localized Text", graph: after, localizedText: {
+      path: step.args.path, key: key.parse(receipt.key), locale: locale.parse(receipt.locale),
+      before: text.parse(receipt.previousText), after: text.parse(receipt.text),
+    } }];
+  }
+  if (step.command === "hint_set" && receipt.status === "applied" &&
+      receipt.nativeHintVerified === true && receipt.nativeHistoryUnchanged === true &&
+      typeof step.args.path === "string" && receipt.path === step.args.path && receipt.text === step.args.text) {
+    const text = triggerHintSetSchema.shape.text;
+    return [{ label: "Hint Text", graph: after, hint: {
+      path: step.args.path, before: text.parse(receipt.previousText), after: text.parse(receipt.text),
+    } }];
+  }
+  if (step.command === "grammar_set" && receipt.status === "applied" && receipt.nativeGrammarVerified === true &&
+      typeof step.args.path === "string" && receipt.path === step.args.path && receipt.useDefault === step.args.useDefault &&
+      (receipt.useDefault || receipt.text === step.args.text)) {
+    const path = step.args.path;
+    const initial = grammarState.parse({ text: receipt.previousText, useDefault: receipt.previousUseDefault });
+    const final = grammarState.parse(receipt);
+    const { modeChanged, textChanged, modeState, modeGraph } = grammarHistory.parse(receipt.grammarHistory);
+    if (modeChanged !== (initial.useDefault !== final.useDefault) ||
+        (modeChanged && textChanged && (!modeState || !modeGraph)) ||
+        (textChanged && final.useDefault) || (!modeChanged && !textChanged))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNCONFIRMED");
+    const transitions: Array<HistoryEntry & { graph: Graph }> = [];
+    if (modeChanged) {
+      const mode = modeState ?? final;
+      if (mode.useDefault !== final.useDefault) throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNCONFIRMED");
+      transitions.push({ label: "Modify Elements", graph: modeGraph ?? after, grammar: { path, before: initial, after: mode } });
+    }
+    if (textChanged) {
+      const previous = modeState ?? initial;
+      if (previous.useDefault || previous.text === final.text)
+        throw Error("LIVE_TRIGGER_PATCH_HISTORY_GRAMMAR_UNCONFIRMED");
+      transitions.push({ label: "Grammar Text", graph: after, grammar: { path, before: previous, after: final } });
+    }
+    return transitions;
+  }
+}
+
+function scriptTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<HistoryEntry & { graph: Graph }> | undefined {
+  if (step.command === "custom_script_set" && receipt.status === "needs_validation" && receipt.nativeScriptVerified === true &&
+      typeof step.args.path === "string" && receipt.path === step.args.path) {
+    const path = step.args.path;
+    const { previousCode, previousEnabled, codeGraph } = scriptHistory.parse(receipt.scriptHistory);
+    const initial = { code: previousCode, enabled: previousEnabled };
+    const final = scriptState.parse(receipt);
+    if (final.enabled !== (step.args.enabled ?? previousEnabled) || final.code !== (step.args.code ?? previousCode) ||
+        sameScript(initial, final))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_UNCONFIRMED");
+    const codeChanged = initial.code !== final.code;
+    const modeChanged = initial.enabled !== final.enabled;
+    if (codeChanged && modeChanged && !codeGraph) throw Error("LIVE_TRIGGER_PATCH_HISTORY_SCRIPT_UNCONFIRMED");
+    const entries: Array<HistoryEntry & { graph: Graph }> = [];
+    const append = (graph: Graph, previous: ScriptState, current: ScriptState) =>
+      entries.push({ label: "Modify Elements", graph, script: { path, before: previous, after: current } });
+    const withCode = { ...initial, code: final.code };
+    if (codeChanged) {
+      // The original editor records deleting old Scintilla text and inserting new text separately.
+      const empty = { ...initial, code: "" };
+      if (initial.code && final.code) {
+        append(codeGraph ?? after, initial, empty);
+        append(codeGraph ?? after, empty, withCode);
+      } else {
+        append(codeGraph ?? after, initial, withCode);
+      }
+    }
+    if (modeChanged) append(after, withCode, final);
+    return entries;
+  }
+  if (isTriggerDurationAppend(step) && receipt.status === "applied" && receipt.nativeTreeVerified === true &&
+      receipt.parameterVerified === true && receipt.seconds === step.args.seconds) {
+    const label = step.command === "append_event" ? "New Event" : "New Action";
+    const { initialLabel, finalLabel, detailIndex } = createdDetail.parse(receipt.nativeCreation);
+    const previous = before.bodies.find((body) => body.path === step.args.path);
+    const current = after.bodies.find((body) => body.path === step.args.path);
+    if (!previous || !current || current.items.length !== previous.items.length + 1 ||
+        current.items[detailIndex]?.text !== finalLabel ||
+        receipt.durationChanged !== (initialLabel !== finalLabel))
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_DURATION_CREATION_UNCONFIRMED");
+    if (initialLabel === finalLabel) return [{ label, graph: after }];
+    const items = current.items.map((row, index) => index === detailIndex ? { ...row, text: initialLabel } : row);
+    const bodies = after.bodies.map((body) => body === current ? { ...body, items } : body);
+    return [{ label, graph: { ...after, bodies } }, { label: "Modify Parameters", graph: after }];
+  }
+}
+
+function graphTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<HistoryEntry & { graph: Graph }> | undefined {
+  if (step.command === "append_condition" && receipt.createdCondition === true && receipt.nativeTreeVerified === true)
+    return [{ label: "New Condition", graph: after }];
+  if (step.command === "append_event" && receipt.createdEvent === true && receipt.nativeTreeVerified === true)
+    return [{ label: "New Event", graph: after }];
+  if (step.command === "append_action" && receipt.nativeTreeVerified === true &&
+      (receipt.createdAction === true || (step.args.action === "skip_remaining" && receipt.status === "applied")))
+    return [{ label: "New Action", graph: after }];
+  if (step.command === "edit" && receipt.status === "applied" && receipt.nativeTreeVerified === true &&
+      receipt.operation === step.args.operation)
+    return [{ label: receipt.operation === "delete" ? "Remove Elements" :
+      receipt.operation === "enable" || receipt.operation === "disable" ? "Modify Elements" : "Move Elements", graph: after }];
+  if (step.command === "move" && receipt.status === "applied" && receipt.nativeTreeVerified === true &&
+      receipt.clipboardRestored === true && receipt.singlePaste === true)
+    return [{ label: "Paste Elements", graph: after }];
+  if (step.command === "bind" && receipt.source === step.args.source && receipt.nativeBindingVerified === true &&
+      receipt.parameterGraphVerified === true && typeof receipt.previousValue === "string" &&
+      (receipt.status === "applied" || receipt.status === "needs_parameters"))
+    return [{ label: receipt.previousValue.endsWith(": (No Value)") ? "New Parameter" : "Modify Parameters", graph: after }];
+  if (((step.command === "set_unit" && receipt.unitName === step.args.unitName) ||
+       (step.command === "set_placed_unit" && receipt.unitType === step.args.unitType &&
+         receipt.placedName === step.args.placedName && receipt.owner === step.args.owner &&
+         receipt.x === step.args.x && receipt.y === step.args.y) ||
+       (step.command === "set_point" && receipt.pointName === step.args.pointName) ||
+       (step.command === "set_region" && receipt.regionName === step.args.regionName) ||
+       (step.command === "set_trigger" && receipt.triggerName === step.args.triggerName) ||
+       (step.command === "set_camera" && receipt.cameraName === step.args.cameraName) ||
+       (step.command === "set_game_link" && receipt.domain === step.args.domain && receipt.gameLinkName === step.args.gameLinkName)) &&
+      receipt.status === "applied" && receipt.parameterVerified === true && typeof receipt.previousValue === "string")
+    return [{ label: receipt.previousValue === "(No Value)" ? "New Parameter" : "Modify Parameters", graph: after }];
+  if ((isTriggerDurationSet(step.command) ||
+       (["set_integer", "set_real"].includes(step.command) && receipt.value === step.args.value)) &&
+      receipt.status === "applied" && receipt.parameterVerified === true)
+    return [{ label: "Modify Parameters", graph: after }];
+}
+
+function deletionTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<HistoryEntry & { graph: Graph }> | undefined {
+  if (step.command === "declaration_delete" && receipt.status === "needs_validation" &&
+      receipt.nativeDeclarationVerified === true && receipt.nativeUseCount === 0 && receipt.path === step.args.path &&
+      before.root.length === after.root.length + 1)
+    return [{ label: "Remove Elements", graph: after }];
+  if (step.command === "member_delete" && receipt.status === "needs_validation" &&
+      receipt.nativeDeclarationVerified === true && receipt.nativeUseCount === 0 && receipt.path === step.args.path &&
+      receipt.kind === step.args.kind && receipt.name === step.args.name) {
+    const pane = triggerMemberPanes[step.args.kind as keyof typeof triggerMemberPanes];
+    const previous = before.bodies.find(body => body.path === step.args.path);
+    const current = after.bodies.find(body => body.path === step.args.path);
+    const matching = (body: typeof previous) => {
+      const group = body?.items.findIndex(row => row.depth === 1 && row.text === pane?.group) ?? -1;
+      return group >= 0 ? body!.items.filter(row => row.parent === group && row.text === receipt.nativeLabel).length : 0;
+    };
+    if (!previous || !current || current.items.length !== previous.items.length - 1 ||
+        matching(previous) !== 1 || matching(current) !== 0)
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_MEMBER_REMOVAL_UNCONFIRMED");
+    return [{ label: "Remove Elements", graph: after }];
+  }
+}
+
+function declarationTransitions(step: Step, before: Graph, after: Graph, receipt: Args): Array<HistoryEntry & { graph: Graph }> | undefined {
+  if (step.command === "declaration_rename" && receipt.nativeRenameVerified === true && receipt.topologyPreserved === true)
+    return [{ label: "Modify Elements", graph: after }];
+  if (step.command === "new_declaration" && receipt.nativeTreeVerified === true) {
+    const label = declarationHistoryLabel[step.args.kind as keyof typeof declarationHistoryLabel];
+    const { initialLabel, finalLabel, rootIndex } = declarationCreation.parse(receipt.nativeCreation);
+    const row = after.root[rootIndex];
+    if (!label || receipt.name !== step.args.name || row?.text !== finalLabel ||
+        after.root.length !== before.root.length + 1)
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_DECLARATION_CREATION_UNCONFIRMED");
+    if (initialLabel === finalLabel) return [{ label, graph: after }];
+    const root = after.root.map((item, index) => index === rootIndex ? { ...item, text: initialLabel } : item);
+    return [{ label, graph: { ...before, root } }, { label: "Modify Elements", graph: after }];
+  }
+  if (step.command === "member_create" && receipt.nativeTreeVerified === true) {
+    const label = memberHistoryLabel[step.args.kind as keyof typeof memberHistoryLabel];
+    const { initialLabel, finalLabel, detailIndex, grammar } = memberCreation.parse(receipt.nativeCreation);
+    const previous = before.bodies.find((body) => body.path === step.args.path);
+    const current = after.bodies.find((body) => body.path === step.args.path);
+    if (!label || !previous || !current || receipt.member !== step.args.name || current.items[detailIndex]?.text !== finalLabel ||
+        current.items.length !== previous.items.length + 1)
+      throw Error("LIVE_TRIGGER_PATCH_HISTORY_MEMBER_CREATION_UNCONFIRMED");
+    if (step.args.kind === "parameter") {
+      const peerBodies = (graph: Graph) => graph.bodies.filter((body) => body.path !== step.args.path);
+      if (!grammar || grammar.detailIndex === detailIndex || current.items[grammar.detailIndex]?.text !== grammar.finalLabel ||
+          JSON.stringify(peerBodies(before)) !== JSON.stringify(peerBodies(after)))
+        throw Error("LIVE_TRIGGER_PATCH_HISTORY_PARAMETER_TRANSITION_UNCONFIRMED");
+    }
+    if (initialLabel === finalLabel && (!grammar || grammar.initialLabel === grammar.finalLabel)) return [{ label, graph: after }];
+    const initialText = new Map([[detailIndex, initialLabel]]);
+    if (grammar) initialText.set(grammar.detailIndex, grammar.initialLabel);
+    const items = current.items.map((row, index) => {
+      const text = initialText.get(index);
+      return text === undefined ? row : { ...row, text };
+    });
+    const bodies = after.bodies.map((body) => body === current ? { ...body, items } : body);
+    return [{ label, graph: { ...after, bodies } }, { label: "Modify Elements", graph: after }];
   }
 }

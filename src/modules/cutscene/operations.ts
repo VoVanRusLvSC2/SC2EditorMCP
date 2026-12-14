@@ -101,6 +101,33 @@ export function applyCutsceneOperations(
   const aliases: Record<string, string> = {};
   const applied: Array<{ index: number; op: string; target?: string; alias?: string }> = [];
   operations.forEach((operation, index) => {
+    const edit = {doc, schema, operation, aliases};
+    const target = (
+      editTimeline(edit) ??
+      editObjectProperties(edit) ??
+      editActors(edit) ??
+      editAnimation(edit) ??
+      editLighting(edit) ??
+      editCamera(edit)
+    )?.target;
+    const alias = "as" in operation ? operation.as : undefined;
+    if (alias) {
+      if (!target) throw new Error(`Operation ${operation.op} cannot assign alias '${alias}' without creating a target`);
+      aliases[alias] = target;
+    }
+    applied.push({ index, op: operation.op, target, alias });
+  });
+  return { aliases, applied };
+}
+
+interface SceneEdit {
+  doc: CutsceneDocument;
+  schema: CutsceneSchemaRegistry;
+  operation: CutsceneOperation;
+  aliases: Record<string,string>;
+}
+
+function editTimeline({doc,operation,aliases}:SceneEdit) {
     let target: string | undefined;
     switch (operation.op) {
       case 'speech.add': {
@@ -138,6 +165,14 @@ export function applyCutsceneOperations(
         for(const n of object.childIds.map(id=>doc.nodes[id]).filter(n=>n.tag==='CCutsceneNodeActiveShot').sort((a,b)=>b.id-a.id))doc.removeNode({nodeId:n.id});
         for(const shot of operation.shots){const camera=doc.resolve(resolveAlias(shot.camera,aliases));if(!camera.attrs.guid)throw new Error("Shot camera requires native GUID");target=doc.addNode({guid:object.attrs.guid},stableSpec({nativeType:'CCutsceneNodeActiveShot',attrs:{cameraGUID:camera.attrs.guid,cameraIndex:shot.index??0}}));}break;
       }
+      default: return undefined;
+    }
+    return {target};
+}
+
+function editObjectProperties({doc,schema,operation,aliases}:SceneEdit) {
+    let target: string | undefined;
+    switch (operation.op) {
       case "object.add":
         target = doc.addNode(operation.parent ? resolveAlias(operation.parent, aliases) : undefined, stableSpec(operation.object));
         break;
@@ -182,6 +217,14 @@ export function applyCutsceneOperations(
       case "keyframe.remove":
         doc.removeNode(resolveAlias(operation.keyframe, aliases));
         break;
+      default: return undefined;
+    }
+    return {target};
+}
+
+function editActors({doc,schema,operation,aliases}:SceneEdit) {
+    let target: string | undefined;
+    switch (operation.op) {
       case "bookmark.add": {
         let track = doc.nodes.find(node => node.tag === "CCutsceneNodeBookmark");
         if (!track) {
@@ -271,6 +314,14 @@ export function applyCutsceneOperations(
         target = doc.addNode(operation.parent ? resolveAlias(operation.parent, aliases) : undefined, stableSpec({ nativeType, attrs, children }));
         break;
       }
+      default: return undefined;
+    }
+    return {target};
+}
+
+function editAnimation({doc,schema,operation,aliases}:SceneEdit) {
+    let target: string | undefined;
+    switch (operation.op) {
       case "text.animate": {
         const object = resolveAlias(operation.object, aliases);
         const node = doc.resolve(object);
@@ -372,6 +423,14 @@ export function applyCutsceneOperations(
         target = doc.addNode({ nodeId: parent.id }, stableSpec({ nativeType: "CCutsceneNodePropertyValue", attrs: trackAttrs, children }));
         break;
       }
+      default: return undefined;
+    }
+    return {target};
+}
+
+function editLighting({doc,schema,operation,aliases}:SceneEdit) {
+    let target: string | undefined;
+    switch (operation.op) {
       case "light.add": {
         const nativeType = operation.nativeType ?? "CCutsceneNodeLight";
         const attrs: Record<string, string | number | boolean> = { name: operation.name, ...(operation.properties ?? {}) };
@@ -456,6 +515,14 @@ export function applyCutsceneOperations(
         }
         break;
       }
+      default: return undefined;
+    }
+    return {target};
+}
+
+function editCamera({doc,schema,operation,aliases}:SceneEdit) {
+    let target: string | undefined;
+    switch (operation.op) {
       case "camera.create": {
         const discovered = operation.nativeType
           ? schema.getNode(operation.nativeType)
@@ -505,13 +572,7 @@ export function applyCutsceneOperations(
       case "raw.patch":
         doc.rawPatch(operation.start, operation.end, operation.text);
         break;
+      default: return undefined;
     }
-    const alias = "as" in operation ? operation.as : undefined;
-    if (alias) {
-      if (!target) throw new Error(`Operation ${operation.op} cannot assign alias '${alias}' without creating a target`);
-      aliases[alias] = target;
-    }
-    applied.push({ index, op: operation.op, target, alias });
-  });
-  return { aliases, applied };
+    return {target};
 }

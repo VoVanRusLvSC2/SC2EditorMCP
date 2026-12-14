@@ -40,7 +40,7 @@ export type ApplyChangesContext = {
 
 export async function applyTracked(
   ctx: ApplyChangesContext,
-  request: {
+  initialRequest: {
     file?: string;
     componentListFile?: string;
     gameDataIndexFile?: string;
@@ -55,6 +55,91 @@ export async function applyTracked(
     authoringPolicy?: "strict" | "compatibility";
   },
 ) {
+  const trackedChangesStage = await prepareTrackedChanges(ctx, initialRequest);
+  const {files, request, timing, authoredOperationCount} = trackedChangesStage;
+  const {transform, outcome} = trackedTransform(ctx, trackedChangesStage);
+  const transaction = await ctx.workspace.applyRawTransaction(
+    files,
+    transform,
+    {
+      dryRun: request.dryRun ?? true,
+      stage: request.stage ?? true,
+      backup: request.backup ?? true,
+      expectedSha256: request.expectedSha256,
+      summary: `Apply ${request.operations.length} Data operations atomically`,
+    },
+  );
+  const {validation, authoring, aliases, applied, cardReviews} = outcome();
+  const nativeMutations = request.operations.reduce(
+    (total, operation) =>
+      total +
+      (operation.op === "recipe.weaponBurn"
+        ? 6
+        : operation.op === "recipe.unitTextureByVital"
+          ? operation.textures.length * 2 + 2
+          : 1),
+    0,
+  );
+  return {
+    ...transaction,
+    applied,
+    aliases,
+    validation,
+    ...(cardReviews.length
+      ? { cardReviews: cardReviews.slice(0, 16), cardReviewCount: cardReviews.length }
+      : {}),
+    authoring: authoring
+      ? {
+          ...authoring,
+          executionPolicy: request.authoringPolicy === "compatibility" ? "COMPATIBILITY" : "STRICT",
+        }
+      : {
+          status: "INCOMPLETE",
+          accepted: false,
+          parse: "PASS",
+          completeness: "INCOMPLETE",
+          executionPolicy: "COMPATIBILITY",
+          staticValidation: "INCOMPLETE",
+          editor: "NOT_RUN",
+          runtime: "NOT_RUN",
+          diagnostics: [],
+          scope: "Authoring validation disabled",
+        },
+    authoringPolicy: request.authoringPolicy ?? "strict",
+    timing: timing.report(),
+    referenceCoverage: "PARTIAL",
+    referenceScope:
+      "Declared XSD XML carriers, supported actor selectors/messages, GUI gamelinks, Objects v27 and supported native Galaxy arguments within configured roots",
+    excludedScope: ["Unknown free-text/custom carriers", "Unconfigured external consumers"],
+    efficiency: {
+      toolCalls: 1,
+      authoredOperations: authoredOperationCount,
+      operations: request.operations.length,
+      nativeMutations,
+      files: transaction.files.length,
+      includesValidation: request.validate ?? true,
+      includesDiff: true,
+    },
+  };
+}
+
+
+async function prepareTrackedChanges(
+  ctx: ApplyChangesContext,
+  request: {
+    file?: string;
+    componentListFile?: string;
+    gameDataIndexFile?: string;
+    referenceFiles?: string[];
+    operations: DataOperation[];
+    dryRun?: boolean;
+    stage?: boolean;
+    backup?: boolean;
+    validate?: boolean;
+    allowInvalid?: boolean;
+    expectedSha256?: Record<string, string>;
+    authoringPolicy?: "strict" | "compatibility";
+  },) {
   const timing = new DataTiming();
   const authoredOperationCount = request.operations.length;
   const spells = request.operations.filter(
@@ -141,6 +226,25 @@ export async function applyTracked(
     throw new Error(
       `Atomic Data rename touches ${files.length} files; narrow referenceFiles to at most 61 catalog files`,
     );
+  return { ctx, files, bundlePreloads, targetFile, request, records, actorRecipeObjects, cross, referenceFiles, visualRecipes, preloadFile, componentFile, indexFile, timing, initialIndex, authoredOperationCount };
+}
+
+function verifyChangedXml(next: Map<string,string>, targetFile:string, componentFile?:string, indexFile?:string) {
+      for (const [file, text] of next)
+        if (
+          file === targetFile ||
+          file === componentFile ||
+          file === indexFile ||
+          /\.xml$/i.test(file) ||
+          file === "Triggers" ||
+          file === "Objects"
+        )
+          if (scanXml(text).diagnostics.some((d) => d.severity === "error"))
+            throw new Error("DATA_XML_INVALID: " + file);
+}
+
+function trackedTransform(ctx:ApplyChangesContext, trackedChangesStage:Awaited<ReturnType<typeof prepareTrackedChanges>>) {
+  const { bundlePreloads, targetFile, request, records, actorRecipeObjects, cross, referenceFiles, visualRecipes, preloadFile, componentFile, indexFile, timing, initialIndex } = trackedChangesStage;
   let validation: DataValidationReport | undefined;
   let authoring: DataAuthoringVerdict | undefined;
   let aliases: Record<string, string> = {};
@@ -152,9 +256,7 @@ export async function applyTracked(
   }> = [];
   const cardReviews: Array<{ operation: number; review: ReturnType<typeof cardReviewSummary> }> =
     [];
-  const transaction = await ctx.workspace.applyRawTransaction(
-    files,
-    async (sources) => {
+  async function transform(sources: ReadonlyMap<string,string>) {
       const next = new Map(sources);
       const projectilePreloads: CatalogPreload[] = [...bundlePreloads];
       const originalDocument = sources.get(targetFile)
@@ -372,28 +474,9 @@ export async function applyTracked(
         if (resolved !== external) checked = check(resolved);
         validation = checked.validation;
         authoring = checked.authoring;
-        if (request.authoringPolicy !== "compatibility" && !authoring.accepted)
-          throw new DataAuthoringError(authoring);
-        if (!validation.valid && !request.allowInvalid)
-          throw new Error(
-            `Data validation failed with ${validation.errors} error(s): ${validation.diagnostics
-              .filter((entry) => entry.severity === "error")
-              .slice(0, 5)
-              .map((entry) => `${entry.path}: ${entry.message}`)
-              .join("; ")}`,
-          );
+        enforceDataPolicy(request,authoring,validation);
       }
-      for (const [file, text] of next)
-        if (
-          file === targetFile ||
-          file === componentFile ||
-          file === indexFile ||
-          /\.xml$/i.test(file) ||
-          file === "Triggers" ||
-          file === "Objects"
-        )
-          if (scanXml(text).diagnostics.some((d) => d.severity === "error"))
-            throw new Error("DATA_XML_INVALID: " + file);
+      verifyChangedXml(next, targetFile, componentFile, indexFile);
       for (const schema of referenceSchema.sources()) {
         const source = await ctx.workspace.readDependency(schema.file);
         if (createHash("sha256").update(source).digest("hex") !== schema.sha256)
@@ -401,64 +484,22 @@ export async function applyTracked(
       }
       aliases = Object.fromEntries([...aliasMap].map(([name, value]) => [`@${name}`, value]));
       return next;
-    },
-    {
-      dryRun: request.dryRun ?? true,
-      stage: request.stage ?? true,
-      backup: request.backup ?? true,
-      expectedSha256: request.expectedSha256,
-      summary: `Apply ${request.operations.length} Data operations atomically`,
-    },
-  );
-  const nativeMutations = request.operations.reduce(
-    (total, operation) =>
-      total +
-      (operation.op === "recipe.weaponBurn"
-        ? 6
-        : operation.op === "recipe.unitTextureByVital"
-          ? operation.textures.length * 2 + 2
-          : 1),
-    0,
-  );
-  return {
-    ...transaction,
-    applied,
-    aliases,
-    validation,
-    ...(cardReviews.length
-      ? { cardReviews: cardReviews.slice(0, 16), cardReviewCount: cardReviews.length }
-      : {}),
-    authoring: authoring
-      ? {
-          ...authoring,
-          executionPolicy: request.authoringPolicy === "compatibility" ? "COMPATIBILITY" : "STRICT",
-        }
-      : {
-          status: "INCOMPLETE",
-          accepted: false,
-          parse: "PASS",
-          completeness: "INCOMPLETE",
-          executionPolicy: "COMPATIBILITY",
-          staticValidation: "INCOMPLETE",
-          editor: "NOT_RUN",
-          runtime: "NOT_RUN",
-          diagnostics: [],
-          scope: "Authoring validation disabled",
-        },
-    authoringPolicy: request.authoringPolicy ?? "strict",
-    timing: timing.report(),
-    referenceCoverage: "PARTIAL",
-    referenceScope:
-      "Declared XSD XML carriers, supported actor selectors/messages, GUI gamelinks, Objects v27 and supported native Galaxy arguments within configured roots",
-    excludedScope: ["Unknown free-text/custom carriers", "Unconfigured external consumers"],
-    efficiency: {
-      toolCalls: 1,
-      authoredOperations: authoredOperationCount,
-      operations: request.operations.length,
-      nativeMutations,
-      files: transaction.files.length,
-      includesValidation: request.validate ?? true,
-      includesDiff: true,
-    },
-  };
+  }
+  return {transform, outcome: () => ({validation, authoring, aliases, applied, cardReviews})};
+}
+
+function enforceDataPolicy(
+  request: Parameters<typeof prepareTrackedChanges>[1],
+  authoring: DataAuthoringVerdict, validation: DataValidationReport
+){
+  if (request.authoringPolicy !== "compatibility" && !authoring.accepted)
+    throw new DataAuthoringError(authoring);
+  if (!validation.valid && !request.allowInvalid)
+    throw new Error(
+      `Data validation failed with ${validation.errors} error(s): ${validation.diagnostics
+        .filter((entry) => entry.severity === "error")
+        .slice(0, 5)
+        .map((entry) => `${entry.path}: ${entry.message}`)
+        .join("; ")}`,
+    );
 }

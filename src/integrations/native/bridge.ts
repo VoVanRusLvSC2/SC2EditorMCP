@@ -1,3 +1,4 @@
+import {generationEvidence} from "./generationEvidence.js";
 import { nativeFlag, nativeHome, nativeOperations, dataInspectionMethods, dataInspectionKeys } from "./contract.js";
 export {nativeHome,nativeOperations} from "./contract.js";
 import {parseNativeArguments,nativeArgumentSchemas,terrainCameraSchema,type NativeTerrainCamera} from './contracts.js';
@@ -96,18 +97,9 @@ export class NativeEditorBridge {
     nativeJobs:[...this.background.values()].map(j=>({id:j.id,state:j.state,operation:j.operation,report:j.lastReport})),
     jobs:[...this.jobs.values()].map(j=>({id:j.id,state:j.state,operation:j.operation,phase:j.phase,report:j.report}))};}
   async tools(name?:string){if(this.closing)throw Error('NATIVE_BRIDGE_CLOSING');await this.connect();const tools=this.client?.describe?.();if(!tools)return {status:'unsupported',reason:'Native client does not publish schemas',frontend:this.client?.info()};if(name){const tool=tools.find(t=>t.name===name);if(!tool)throw Error('NATIVE_TOOL_UNAVAILABLE');return tool;}return tools.map(({name,description})=>({name,description,available:(nativeOperations as readonly string[]).includes(name)&&!!nativeArgumentSchemas[name],documentRequired:name==='sc2_submit_job'?null:!['sc2_modules','sc2_doctor','sc2_query_audit','sc2_find_object_uses','sc2_compare_audits',...nativeJobControls].includes(name),acceptance:'Operation support is separate from native validation'}));}
-  async call(method:typeof nativeOperations[number],args:Record<string,unknown>,deadlineSeconds=1200){
-    if(!(nativeOperations as readonly string[]).includes(method))throw Error('NATIVE_OPERATION_NOT_ALLOWED');
-    if('output' in args||'overwrite' in args)throw Error('NATIVE_OUTPUT_OWNED: artifacts are written inside this job');
-    if(Buffer.byteLength(JSON.stringify(args))>4*1024*1024)throw Error('NATIVE_ARGUMENT_SIZE_LIMIT');
-    if((nativeJobControls as readonly string[]).includes(method))return this.controlNative(method,args,deadlineSeconds);
-    args=parseNativeArguments(method,args);
-    if(method==='sc2_submit_job')return this.submitNative(args,deadlineSeconds);
-    const sources=await this.inputSources(args);
-    if(this.workspace.draftFiles().length||this.workspace.binary.draftFiles().length)throw Error('NATIVE_PENDING_DRAFTS');
-    return this.enqueue(method,deadlineSeconds,async job=>{
+  private async prepareDocument(method:typeof nativeOperations[number],args:Record<string,unknown>,sources:Map<string,Source>,report:string){
       const documentFree=nativeDocumentFree(nativeQueuedMethods[method]),rememberedDataDocument=this.loadedDataDocument;if(!documentFree)this.loadedDataDocument=undefined;
-      const directory=path.dirname(job.report),input={...args};
+      const directory=path.dirname(report),input={...args};
       for(const [key,source]of sources){if(!await this.unchanged(source))throw Error('NATIVE_SOURCE_CHANGED_WHILE_QUEUED');const copy=path.join(directory,key+path.extname(source.absolute));await fs.copyFile(source.absolute,copy);if(hash(await fs.readFile(copy))!==source.sha256)throw Error('NATIVE_SNAPSHOT_CHANGED');input[key]=copy;}
       const source=sources.get('map')??sources.get('template');
       const readOnly=documentFree||['sc2_modules','sc2_list_map_cameras','sc2_search_objects'].includes(method);
@@ -131,6 +123,19 @@ export class NativeEditorBridge {
         input.limit=Math.min(Number(input.limit??100),100);
       }
       if(outputs[method])input.output=path.join(directory,outputs[method]);
+      return { documentFree, directory, input, source, readOnly, currentDocument, documentSource, dataInspection, pendingNativeWork, reuseDataDocument, dataSnapshot, rememberedDataDocument };
+  }
+  async call(method:typeof nativeOperations[number],args:Record<string,unknown>,deadlineSeconds=1200){
+    if(!(nativeOperations as readonly string[]).includes(method))throw Error('NATIVE_OPERATION_NOT_ALLOWED');
+    if('output' in args||'overwrite' in args)throw Error('NATIVE_OUTPUT_OWNED: artifacts are written inside this job');
+    if(Buffer.byteLength(JSON.stringify(args))>4*1024*1024)throw Error('NATIVE_ARGUMENT_SIZE_LIMIT');
+    if((nativeJobControls as readonly string[]).includes(method))return this.controlNative(method,args,deadlineSeconds);
+    args=parseNativeArguments(method,args);
+    if(method==='sc2_submit_job')return this.submitNative(args,deadlineSeconds);
+    const sources=await this.inputSources(args);
+    if(this.workspace.draftFiles().length||this.workspace.binary.draftFiles().length)throw Error('NATIVE_PENDING_DRAFTS');
+    return this.enqueue(method,deadlineSeconds,async job=>{
+      const { documentFree, directory, input, source, readOnly, currentDocument, documentSource, dataInspection, pendingNativeWork, reuseDataDocument, dataSnapshot, rememberedDataDocument } = await this.prepareDocument(method,args,sources,job.report);
       job.phase=method;let value:Record<string,any>;const dataDocumentVersion=this.dataDocumentVersion+1;
       try{value=await this.invoke(method,input,directory);}catch(e){if(!readOnly)this.ownedDocument=undefined;throw e;}
       let sourceUnchanged=true;for(const source of sources.values())sourceUnchanged&&=await this.unchanged(source);
@@ -142,16 +147,11 @@ export class NativeEditorBridge {
       const failed=['failed','cancelled'].includes(nativeOutcome(value)??'')||value.isError||value.status==='FAILED'||value.status==='failed'||!sourceUnchanged||capture?.artifactOwnershipVerified===false||dataSnapshotUnchanged===false||reuseDataDocument&&!nativeDataSourceMatched;
       if(capture?.artifactOwnershipVerified===true)this.captureDirectories.set(job,directory);
       const reportedOutcome=nativeOutcome(value),incomplete=reportedOutcome==='incomplete'||reportedOutcome==='pending'||documentFree&&reportedOutcome===undefined;
-      if(method==='sc2_convert_xml'&&!failed&&!incomplete&&value.nativeGenerationVerified===true&&value.nativeCompilePassed===true&&value.originalGenerator===true&&value.replacementEmitterUsed===false&&(args.scope===undefined||args.scope==='mapRoot')&&!sources.has('trigger_strings')&&!sources.has('game_strings')){
-        try{
-        const template=sources.get('template'),xmlSha256=typeof args.triggers_xml==='string'?hash(Buffer.from(args.triggers_xml)):sources.get('triggers_file')?.sha256;
-        if(template&&xmlSha256&&typeof value.output==='string'){
-          const real=await fs.realpath(value.output),root=await fs.realpath(this.workerDirectory()),relative=path.relative(root,real);
-          if(path.isAbsolute(relative)||relative==='..'||relative.startsWith('..'+path.sep)||!/\.galaxy$/i.test(real))throw Error('NATIVE_GUI_OUTPUT_OUTSIDE_WORKER');
-          const bytes=await this.readWorkerArtifact(real,16*1024*1024);if(hash(bytes)!==value.sourceSha256||bytes.length!==value.sourceBytes)throw Error('NATIVE_GUI_OUTPUT_IDENTITY');
-          this.guiEvidence.set(job.id,{jobId:job.id,xmlSha256,template,output:{absolute:real,sha256:hash(bytes)}});
-        }
-        }catch(error){this.ownedDocument=undefined;this.guiEvidence.delete(job.id);throw error;}
+      if(method==='sc2_convert_xml'&&!failed&&!incomplete){
+        try {
+          const evidence=await generationEvidence(args,sources,value,()=>this.workerDirectory(),this.readWorkerArtifact.bind(this));
+          if(evidence)this.guiEvidence.set(job.id,{jobId:job.id,...evidence});
+        } catch(error){this.ownedDocument=undefined;this.guiEvidence.delete(job.id);throw error;}
       }
       const editsTerrain=['sc2_bake_static_shadows','sc2_modify_height_field','sc2_adjust_cliff_level'].includes(method);
       if((failed||incomplete||editsTerrain)&&!readOnly)this.ownedDocument=undefined;else if(source&&!readOnly)this.ownedDocument=source;
