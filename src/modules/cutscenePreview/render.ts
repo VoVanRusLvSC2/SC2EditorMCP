@@ -230,6 +230,51 @@ export async function renderCutscene(
         }
     }
   }
+  await compositeSceneText(scene, time, k, state, camera, width, height, rgba, depth);
+  const fade = k.fade(scene, time);
+  if (fade.alpha)
+    for (let i = 0; i < rgba.length; i += 4)
+      for (let c = 0; c < 3; c++)
+        rgba[i + c] = Math.round(rgba[i + c] * (1 - fade.alpha) + fade.color[c] * 255 * fade.alpha);
+  return {
+    png: await encodeFrame(rgba, width, height, time, mode, visibleActors, triangles),
+    visibleActors,
+    triangles,
+    camera: camera.id,
+    work,
+    constraintIssues: state.constraintIssues,
+  };
+}
+
+async function encodeFrame(
+  rgba: Buffer,
+  width: number,
+  height: number,
+  time: number,
+  mode: string,
+  visibleActors: number,
+  triangles: number,
+) {
+  const label = Buffer.from(
+    `<svg width="${width}" height="42"><rect width="100%" height="42" fill="#101923" fill-opacity=".9"/><text x="15" y="27" font-family="Arial" font-size="16" fill="#d9ecff">${Math.round(time)} native ticks · ${mode} · ${visibleActors} actors · ${triangles} triangles</text></svg>`,
+  );
+  return sharp(rgba, { raw: { width, height, channels: 4 } })
+    .composite([{ input: label, left: 0, top: 0 }])
+    .png()
+    .toBuffer();
+}
+
+async function compositeSceneText(
+  scene: PreviewScene,
+  time: number,
+  k: ReturnType<typeof createPreviewKernel>,
+  state: ReturnType<typeof k.sample>,
+  camera: SceneCamera,
+  width: number,
+  height: number,
+  rgba: Buffer,
+  depth: Float32Array,
+) {
   const escaped = (s: string) =>
     s
       .replaceAll("&", "&amp;")
@@ -267,35 +312,4 @@ export async function renderCutscene(
           rgba[at * 4 + c] = Math.round(pixels[from + c] * alpha + rgba[at * 4 + c] * (1 - alpha));
       }
   }
-  const fade = k.fade(scene, time);
-  if (fade.alpha)
-    for (let i = 0; i < rgba.length; i += 4)
-      for (let c = 0; c < 3; c++)
-        rgba[i + c] = Math.round(rgba[i + c] * (1 - fade.alpha) + fade.color[c] * 255 * fade.alpha);
-  return {
-    png: await encodeFrame(rgba, width, height, time, mode, visibleActors, triangles),
-    visibleActors,
-    triangles,
-    camera: camera.id,
-    work,
-    constraintIssues: state.constraintIssues,
-  };
-}
-
-async function encodeFrame(
-  rgba: Buffer,
-  width: number,
-  height: number,
-  time: number,
-  mode: string,
-  visibleActors: number,
-  triangles: number,
-) {
-  const label = Buffer.from(
-    `<svg width="${width}" height="42"><rect width="100%" height="42" fill="#101923" fill-opacity=".9"/><text x="15" y="27" font-family="Arial" font-size="16" fill="#d9ecff">${Math.round(time)} native ticks · ${mode} · ${visibleActors} actors · ${triangles} triangles</text></svg>`,
-  );
-  return sharp(rgba, { raw: { width, height, channels: 4 } })
-    .composite([{ input: label, left: 0, top: 0 }])
-    .png()
-    .toBuffer();
 }

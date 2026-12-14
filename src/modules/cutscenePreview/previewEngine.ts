@@ -1,3 +1,4 @@
+import { publishPreview } from "./publishPreview.js";
 import { readSc2Fxe } from "./fxe.js";
 import { readSc2Fxa } from "./fxa.js";
 import {
@@ -277,17 +278,13 @@ export class PreviewEngine {
 
     const textures = await preparePreviewTextures(resources, request, this.thumbnails);
     const identity = sha(
-        JSON.stringify({
-          request,
-          refs: scene.references,
-          renderer: "cutscene-preview-webgl2-v54-native-detail-normal-uv",
-        }),
-      ),
-      stem = ".sc2mcp-cutscene-preview/" + identity,
-      pngFile = this.workspace.resolveUserPath(stem + ".png"),
-      htmlFile = this.workspace.resolveUserPath(stem + ".html"),
-      reportFile = this.workspace.resolveUserPath(stem + ".json");
-    await fs.mkdir(path.dirname(pngFile), { recursive: true });
+      JSON.stringify({
+        request,
+        refs: scene.references,
+        renderer: "cutscene-preview-webgl2-v54-native-detail-normal-uv",
+      }),
+    );
+    let png: Buffer | undefined;
     const snapshots = [];
     for (const time of request.snapshots === false ? [] : times) {
       const rendered = await renderCutscene(scene, time, width, height, camera, mode);
@@ -299,7 +296,7 @@ export class PreviewEngine {
         cellWidth = Math.min(width, 640),
         cellHeight = Math.round((height * cellWidth) / width),
         rows = Math.ceil(times.length / columns);
-      await sharp({
+      png = await sharp({
         create: {
           width: columns * cellWidth,
           height: rows * cellHeight,
@@ -317,7 +314,7 @@ export class PreviewEngine {
           ),
         )
         .png()
-        .toFile(pngFile);
+        .toBuffer();
     }
 
     const report = previewReport(
@@ -333,24 +330,29 @@ export class PreviewEngine {
     const htmlBytes = Buffer.byteLength(html);
     if (htmlBytes > 384 * 1024 * 1024)
       throw new Error("CUTSCENE_PREVIEW_HTML_BUDGET: " + htmlBytes + " > 402653184");
-    await source.verify();
-    for (const ref of localizationRefs)
-      if (sha((await this.workspace.readRaw(ref.file)).text) !== ref.sha256)
-        throw new Error("CUTSCENE_PREVIEW_LOCALIZATION_CHANGED");
-    for (const ref of catalogRefs)
-      if (sha((await this.workspace.readRaw(ref.file)).text) !== ref.sha256)
-        throw new Error("CUTSCENE_PREVIEW_CATALOG_CHANGED");
-    for (const ref of localRefs)
-      if (sha(await fs.readFile(this.workspace.resolveUserPath(ref.file))) !== ref.sha256)
-        throw new Error("CUTSCENE_PREVIEW_LOCAL_ASSET_CHANGED");
-    if (build && (await this.casc.refreshBuild()).build.buildKey !== build)
-      throw new Error("CUTSCENE_PREVIEW_BUILD_CHANGED");
-    await fs.writeFile(htmlFile, html);
-    await fs.writeFile(reportFile, JSON.stringify(report, null, 2));
+    const artifacts = await publishPreview(
+      this.workspace.resolveUserPath(".sc2mcp-cutscene-preview"),
+      identity,
+      html,
+      JSON.stringify(report, null, 2),
+      png,
+      async () => {
+        await source.verify();
+        for (const ref of localizationRefs)
+          if (sha((await this.workspace.readRaw(ref.file)).text) !== ref.sha256)
+            throw new Error("CUTSCENE_PREVIEW_LOCALIZATION_CHANGED");
+        for (const ref of catalogRefs)
+          if (sha((await this.workspace.readRaw(ref.file)).text) !== ref.sha256)
+            throw new Error("CUTSCENE_PREVIEW_CATALOG_CHANGED");
+        for (const ref of localRefs)
+          if (sha(await fs.readFile(this.workspace.resolveUserPath(ref.file))) !== ref.sha256)
+            throw new Error("CUTSCENE_PREVIEW_LOCAL_ASSET_CHANGED");
+        if (build && (await this.casc.refreshBuild()).build.buildKey !== build)
+          throw new Error("CUTSCENE_PREVIEW_BUILD_CHANGED");
+      },
+    );
     return {
-      htmlFile,
-      pngFile: snapshots.length ? pngFile : undefined,
-      reportFile,
+      ...artifacts,
       actorCount: scene.actors.length,
       loadedModels: Object.keys(scene.models).length,
       cameraCount: scene.cameras.length,
