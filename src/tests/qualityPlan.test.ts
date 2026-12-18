@@ -68,7 +68,18 @@ test('quality discovery rejects record tampering, unknown references and escapin
 
 test('shared inventory reads each declared source once across byte and normalized historic records',async t=>{
  const f=await fixture(t),second={sourceFingerprints:[{file:'runtime/adapter.ts',sha256LfUtf8:sha('export const profile=1;\n')}]};await f.write('second.json',second);f.index.records.push({id:'normalized',role:'historical',file:'second.json',sha256:sha(await fs.readFile(path.join(f.root,'second.json')))});await f.write('index.json',f.index);
- let reads=0;const original=fs.readFile;t.mock.method(fs,'readFile',async(...args:any[])=>{if(String(args[0])===path.join(f.root,'runtime/adapter.ts'))reads++;return Reflect.apply(original,fs,args);});const result=await readEvidenceInventory(f.root,'index.json');assert.equal(reads,1);assert.equal(result.matchingSourceScopes,2);
+ // The inventory reads the canonical file. On Windows the runner's temp
+ // directory may use a short path, a junction or different letter casing.
+ const adapter=await fs.realpath(path.join(f.root,'runtime/adapter.ts'));
+ let reads=0;
+ const original=fs.readFile;
+ t.mock.method(fs,'readFile',async(...args:any[])=>{
+  if(String(args[0])===adapter)reads++;
+  return Reflect.apply(original,fs,args);
+ });
+ const result=await readEvidenceInventory(f.root,'index.json');
+ assert.equal(reads,1);
+ assert.equal(result.matchingSourceScopes,2);
 });
 
 test('quality discovery truncates missing-input findings and rejects oversized index identities',async t=>{

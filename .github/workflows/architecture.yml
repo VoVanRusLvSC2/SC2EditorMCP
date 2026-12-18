@@ -26,7 +26,8 @@ jobs:
         run: |
           node scripts/check-verification-evidence.mjs --integrity-only
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node --test dist/tests/releaseAcceptance.test.js dist/tests/qualityPlan.test.js dist/tests/previewCache.test.js dist/tests/workspaceLock.test.js dist/tests/aiAnalysis.test.js dist/tests/cutsceneTimelinePlan.test.js
+          # Avoid CPU contention during the Windows process-start probe in workspaceLock.
+          node --test --test-concurrency=1 dist/tests/releaseAcceptance.test.js dist/tests/qualityPlan.test.js dist/tests/previewCache.test.js dist/tests/workspaceLock.test.js dist/tests/aiAnalysis.test.js dist/tests/cutsceneTimelinePlan.test.js
       - name: Self-contained dispatch, lifecycle and batch contracts
         run: node --test dist/tests/refactoringBoundaries.test.js dist/tests/qualitySession.test.js scripts/manage-install.test.mjs dist/tests/mcpBatch.test.js dist/tests/planStore.test.js dist/tests/modkitReceipt.test.js scripts/architecture.test.mjs scripts/workflow-index.test.mjs
       - name: Campaign planning, coverage and review regressions
@@ -53,6 +54,28 @@ jobs:
       - run: npm run test:fixtures
       - run: npm run archive:build
       - run: npm run casc:build
+      # Only main pushes may use an optional repository-scoped read token.
+      # Never pass credentials to setup scripts or include the checkout in a package.
+      - name: Resolve the pinned terrain source
+        id: terrain
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          HAS_READER: ${{ secrets.MODKIT_BLIZZARD_READ_TOKEN != '' }}
+        run: |
+          if ($env:HAS_READER -eq 'true') {
+            $pin = (Get-Content -Raw scripts/modkit/pins.json | ConvertFrom-Json).pins.blizzard
+            if ($pin -notmatch '^[0-9a-f]{40}$') { throw 'Invalid ModKit-Blizzard pin' }
+            "revision=$pin" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
+      - name: Fetch the pinned terrain source without persisting credentials
+        if: steps.terrain.outputs.revision != ''
+        uses: actions/checkout@v4
+        with:
+          repository: hometlt/modkit-extensions-blizzard
+          ref: ${{ steps.terrain.outputs.revision }}
+          token: ${{ secrets.MODKIT_BLIZZARD_READ_TOKEN }}
+          path: .modkit-runtime/ModKit-Blizzard
+          persist-credentials: false
       - run: npm run modkit:setup -- --terrain-only
       - name: Run every offline suite and reject unexpected skips
         run: npm run test:offline
