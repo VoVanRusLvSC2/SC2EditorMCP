@@ -2,7 +2,7 @@
 // that the typed XML reached disk.
 
 import { randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { snapshotSource } from "./dataSnapshot.js";
 import path from "node:path";
 import * as z from "zod/v4";
 import { inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
@@ -39,36 +39,29 @@ export async function acknowledgeSavedDataBuffers(
     const token = randomUUID();
     const snapshot = z.object({
       snapshotExported: z.literal(true), fingerprint: z.string(), bytes: z.number().int().positive().max(1024 ** 2),
-    }).parse(await desktop.command(window, 40, {
-      unit, value: domain, token, ...(grouped ? { field: "persisted_export" } : {}),
+    }).passthrough().parse(await desktop.command(window, 40, {
+      unit, value: domain, token, expected:"inline-xml-v1", ...(grouped ? { field: "persisted_export" } : {}),
     }));
-    const file = path.join(await transferDirectory(desktop, window, "data"), token + ".xml");
-    try {
-      const stat = await fs.lstat(file);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.size !== snapshot.bytes)
-        throw Error("LIVE_DATA_SAVED_SNAPSHOT_INVALID");
-      const source = await fs.readFile(file, "utf8");
-      if ((await liveFileDigest(archive)) !== expectedSha256) throw Error("LIVE_DATA_SAVED_ARCHIVE_CHANGED");
-      const component = `Base.SC2Data/GameData/${domain}Data.xml`;
-      const absent = catalog && isEmptyDataCatalog(source) && !(await inspectArchive(archive)).entries.some(entry =>
-        !entry.internal && entry.locale === 0 && entry.name.replaceAll("\\", "/").toLowerCase() === component.toLowerCase());
-      const saved = absent ? "<Catalog/>" : (await readArchiveEntry(archive, component)).toString("utf8");
-      const options = { implicitCommandCardIndex: grouped && domain === "Unit" };
-      if (dataXmlSignature(source, options) !== dataXmlSignature(saved, options) &&
-          !(grouped && matchesSavedCatalogFieldRewrites(source, saved))) {
-        results.push({ unit, status: "preserved_unmatched_saved_catalog" });
-        continue;
-      }
-      if ((await liveFileDigest(archive)) !== expectedSha256 ||
-          !(await currentDocumentMatches(desktop, window, archive)))
-        throw Error("LIVE_DATA_SAVED_DOCUMENT_CHANGED");
-      z.object({ persistedBufferAcknowledged: z.literal(true) }).parse(await desktop.command(window, 40, {
-        field: "mark_persisted", unit, value: domain, expected: snapshot.fingerprint,
-      }));
-      results.push({ unit, status: "saved_buffer_acknowledged" });
-    } finally {
-      await fs.unlink(file).catch(() => undefined);
+    const source = await snapshotSource(snapshot, async () =>
+      path.join(await transferDirectory(desktop, window, "data"), token + ".xml"), "LIVE_DATA_SAVED_SNAPSHOT_INVALID");
+    if ((await liveFileDigest(archive)) !== expectedSha256) throw Error("LIVE_DATA_SAVED_ARCHIVE_CHANGED");
+    const component = `Base.SC2Data/GameData/${domain}Data.xml`;
+    const absent = catalog && isEmptyDataCatalog(source) && !(await inspectArchive(archive)).entries.some(entry =>
+      !entry.internal && entry.locale === 0 && entry.name.replaceAll("\\", "/").toLowerCase() === component.toLowerCase());
+    const saved = absent ? "<Catalog/>" : (await readArchiveEntry(archive, component)).toString("utf8");
+    const options = { implicitCommandCardIndex: grouped && domain === "Unit" };
+    if (dataXmlSignature(source, options) !== dataXmlSignature(saved, options) &&
+        !(grouped && matchesSavedCatalogFieldRewrites(source, saved))) {
+      results.push({ unit, status: "preserved_unmatched_saved_catalog" });
+      continue;
     }
+    if ((await liveFileDigest(archive)) !== expectedSha256 ||
+        !(await currentDocumentMatches(desktop, window, archive)))
+      throw Error("LIVE_DATA_SAVED_DOCUMENT_CHANGED");
+    z.object({ persistedBufferAcknowledged: z.literal(true) }).parse(await desktop.command(window, 40, {
+      field: "mark_persisted", unit, value: domain, expected: snapshot.fingerprint,
+    }));
+    results.push({ unit, status: "saved_buffer_acknowledged" });
   }
   return results;
 }

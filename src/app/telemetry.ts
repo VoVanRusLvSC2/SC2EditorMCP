@@ -52,6 +52,7 @@ function catalogTiming(tool: string, output: string) {
 }
 
 export interface ToolMetric {
+  live?: InvocationSpan["live"];
   processMemory?: { rssBytes: number; heapUsedBytes: number; externalBytes: number };
   catalogTiming?: Record<string, number | boolean>;
   at: string;

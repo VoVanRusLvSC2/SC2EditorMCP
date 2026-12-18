@@ -164,6 +164,41 @@ function strokeFits(point: { x: number; y: number }, editable: Bounds, protected
     protectedAreas.every((area) => left > area.maxX || right < area.minX || bottom > area.maxY || top < area.minY);
 }
 
+// Keep old adapters on single-point reads. Never replay a malformed batch.
+export async function sampleRelief(desktop:Pick<MemoryDesktop,"command">,window:EditorWindow,
+  centers:readonly {x:number;y:number}[]) {
+  const result:Array<z.infer<typeof worldPointSchema>>=[];
+  let grouped=false;
+  while(result.length<centers.length){
+    const first=result.length;
+    const {x,y}=centers[first];
+    if(!grouped){
+      const raw=await desktop.command(window,95,{unit:"@"+x,field:String(y)});
+      const point=pointReadback.parse(raw);
+      if(!point.hit)throw Error("LIVE_TERRAIN_SEED_OUTSIDE_NATIVE_MAP");
+      result.push(point.world);
+      grouped=first===0 && (raw as {sampleBatch?:unknown}).sampleBatch===true;
+      continue;
+    }
+    let count=0,field="";
+    for(const point of centers.slice(first,first+terrainBatchPointLimit)){
+      const next=field+(field?";":"")+point.x+","+point.y;
+      if(next.length>=128)break;
+      field=next;
+      count++;
+    }
+    if(!count)throw Error("LIVE_TERRAIN_BATCH_COORDINATE_PAYLOAD_TOO_LONG");
+    const {samples}=z.object({samples:z.array(worldPointSchema).length(count),mapMutation:z.literal(false)})
+      .parse(await desktop.command(window,95,{unit:"@samples",field}));
+    for(const point of samples){
+      const expected=centers[result.length];
+      if(point.x!==expected.x || point.y!==expected.y)throw Error("LIVE_TERRAIN_SAMPLE_ORDER_CHANGED");
+      result.push(point);
+    }
+  }
+  return result;
+}
+
 function reliefCenters(seed: number, area: Bounds, protectedAreas: Bounds[], sampleCount: number) {
   const halfWidth = (area.maxX - area.minX) / 2 - stockStrokeGuard;
   const halfHeight = (area.maxY - area.minY) / 2 - stockStrokeGuard;
@@ -339,13 +374,7 @@ export class LiveTerrain {
     const intentSha256 = liveDigest(Buffer.from(JSON.stringify(intent)));
     const { observation: points, ...source } = await this.inspectCurrent(
       { archive: args.archive, windowId: args.windowId }, async (window) => {
-        const samples: Array<z.infer<typeof worldPointSchema>> = [];
-        for (const { x, y } of centers) {
-          const sample = pointReadback.parse(await this.desktop.command(window, 95, { unit: `@${x}`, field: String(y) }));
-          if (!sample.hit) throw Error("LIVE_TERRAIN_SEED_OUTSIDE_NATIVE_MAP");
-          samples.push(sample.world);
-        }
-        return samples;
+        return sampleRelief(this.desktop,window,centers);
       },
     );
     if (generation) {

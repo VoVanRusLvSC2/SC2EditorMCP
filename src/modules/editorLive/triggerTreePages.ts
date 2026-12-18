@@ -1,6 +1,8 @@
 // Read or search a single native tree at a time. Every page must carry the same fingerprint
 // and control identity before rows can be combined.
 
+import { liveCounters } from "../../core/livePerformance.js";
+import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import type { MemoryCommand } from "./memoryCommand.js";
 import type { EditorWindow } from "./desktop.js";
@@ -70,6 +72,7 @@ export async function readTriggerTreePage(
   id: number,
   offset: number,
   expected = "",
+  token?: string,
 ) {
   const page = pageSchema.parse(
     await desktop.command(window, 50, {
@@ -77,6 +80,7 @@ export async function readTriggerTreePage(
       unit: String(id),
       value: String(offset),
       expected,
+      ...(token && { token }),
     }),
   ).tree;
   if (
@@ -90,6 +94,11 @@ export async function readTriggerTreePage(
     (offset < page.total && page.items.length === 0)
   )
     throw Error("LIVE_TRIGGER_TREE_PAGE_CHANGED");
+  const metrics = liveCounters();
+  if (metrics) {
+    metrics.treePages++;
+    metrics.treeItems += page.items.length;
+  }
   return page;
 }
 
@@ -100,6 +109,7 @@ export async function readTriggerTreePages(
   id: number,
   initialHash = "",
 ) {
+  const token = randomUUID();
   let fingerprint = initialHash,
     actualId = id,
     expectedTotal: number | undefined,
@@ -109,7 +119,7 @@ export async function readTriggerTreePages(
   // Every page must belong to one fingerprint. UI handles are snapshot-local;
   // duplicate handles or a changed count would mix incompatible tree revisions.
   for (;;) {
-    const page = await readTriggerTreePage(desktop, window, actualId, offset, fingerprint);
+    const page = await readTriggerTreePage(desktop, window, actualId, offset, fingerprint, token);
     if (offset && page.id !== actualId) throw Error("LIVE_TRIGGER_TREE_PAGE_CHANGED");
     actualId = page.id;
     if (expectedTotal !== undefined && page.total !== expectedTotal)

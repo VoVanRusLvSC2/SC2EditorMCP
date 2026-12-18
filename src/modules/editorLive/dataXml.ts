@@ -11,12 +11,12 @@ import {
   readArchiveEntry,
 } from "../../archive/archiveAdapter.js";
 import { Workspace } from "../../core/workspace.js";
-import { DataDocument } from "../data/document.js";
-import { dataDomainFromType, isDataObjectType } from "../../core/formats/catalogDomains.js";
+import { SavedCatalogOwners } from "./savedCatalogOwners.js";
+import { DeclarationCache, snapshotSource } from "./dataSnapshot.js";
+import { dataDomainFromType } from "../../core/formats/catalogDomains.js";
 import type { GuiCatalogIdentity, GuiCatalogReference } from "../trigger/catalogContext.js";
 import {
   appendDataXml,
-  catalogEntries,
   CatalogTarget,
   checkFogSpeedChanges,
   dataAppendXmlSchema,
@@ -38,7 +38,6 @@ import {
   includesAnchor,
   limit,
   nativeXmlTarget,
-  parseDataCatalog,
   requireCatalogRecord,
   resultSchema,
   retainedCatalogOwner,
@@ -46,7 +45,6 @@ import {
   Target,
 } from "./dataContracts.js";
 import {
-  liveDataAnchorId as anchorId,
   dataComponent,
   dataGroupJournal,
   liveDataAnchorDomain,
@@ -60,7 +58,7 @@ import {
 import { type EditorWindow } from "./desktop.js";
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { withEditorLease } from "./editorLease.js";
-import { liveFileDigest } from "./identity.js";
+import { currentArchive } from "./identity.js";
 import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import type { LiveRuntime, LiveRuntimeFactory } from "./runtime.js";
 import { transferDirectory } from "./transferDirectory.js";
@@ -108,7 +106,7 @@ export class LiveDataXml {
       prepareGroupCatalog: this.prepareGroupCatalog.bind(this),
       run: this.run.bind(this),
       savedCatalog: this.savedCatalog.bind(this),
-      savedDataspaceAnchor: this.savedDataspaceAnchor.bind(this),
+      savedDataspaceAnchor: this.owners.find.bind(this.owners),
       window: this.window.bind(this),
     };
   }
@@ -158,6 +156,8 @@ export class LiveDataXml {
   busy = false;
   private closed = false;
   private pending?: Promise<unknown>;
+  private readonly owners = new SavedCatalogOwners();
+  private readonly declarations = new DeclarationCache();
   private snapshots = new Map<string, Snapshot>();
   private groupTickets = new Map<string, { id: string; revision: string; sha256: string }>();
   constructor(
@@ -223,20 +223,8 @@ export class LiveDataXml {
       this.busy = false;
     }
   }
-  private async archive(input: string) {
-    const archive = path.resolve(this.workspace.root, input),
-      stat = await fs.lstat(archive);
-    const normalize = (s: string) => (process.platform === "win32" ? s.toLowerCase() : s);
-    if (
-      !/\.(SC2Map|SC2Mod)$/i.test(archive) ||
-      archive.startsWith("\\\\") ||
-      !stat.isFile() ||
-      stat.isSymbolicLink() ||
-      stat.size > 1024 ** 3 ||
-      normalize(await fs.realpath(archive)) !== normalize(archive)
-    )
-      throw Error("LIVE_DATA_LOCAL_ARCHIVE_REQUIRED");
-    return { archive, sha256: await liveFileDigest(archive) };
+  private archive(input: string) {
+    return currentArchive(this.workspace.root, input, "LIVE_DATA_LOCAL_ARCHIVE_REQUIRED");
   }
   private async window(
     target: Pick<Target, "archive" | "windowId">,
@@ -275,18 +263,11 @@ export class LiveDataXml {
   }
   private async capture(w: EditorWindow, target: Target | CatalogTarget) {
     const id = randomUUID();
-    const result = await this.command(w, 40, { ...nativeXmlTarget(target), token: id });
+    const result = await this.command(w, 40, { ...nativeXmlTarget(target), token: id, expected: "inline-xml-v1" });
     if (result.snapshotExported !== true || typeof result.fingerprint !== "string")
       throw Error("LIVE_DATA_SNAPSHOT_UNCONFIRMED");
-    const location = await this.transfer(w, id),
-      stat = await fs.lstat(location);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > limit || stat.size !== result.bytes)
-      throw Error("LIVE_DATA_SNAPSHOT_INVALID");
-    const source = await fs.readFile(location, "utf8").finally(() => fs.unlink(location));
-    const { parsed, root } = parseDataCatalog(source);
-    const declarations = root.childIds
-      .map((id) => parsed.nodes[id])
-      .filter((node) => isDataObjectType(node.tag));
+    const source = await snapshotSource(result, () => this.transfer(w, id));
+    const {declarations,fields} = this.declarations.view(source);
     if (
       !target.catalog &&
       !declarations.some(
@@ -297,6 +278,7 @@ export class LiveDataXml {
     return {
       source,
       declarations,
+      fields,
       fingerprint: result.fingerprint,
       bufferModified: result.bufferModified,
     };
@@ -463,31 +445,6 @@ export class LiveDataXml {
     dataXmlSignature(source);
     return source;
   }
-  private async savedDataspaceAnchor(
-    target: Target,
-    knownManifest?: Awaited<ReturnType<typeof inspectArchive>>,
-  ): Promise<Target | undefined> {
-    // The archive can guide selection after a Save. The original XML control
-    // still has to return the requested record and the selected local anchor.
-    const manifest = knownManifest ?? (await inspectArchive(target.archive).catch(() => undefined));
-    if (!manifest) return undefined;
-    const owners: Array<Target | undefined> = [];
-    for (const domain of liveDataAnchorDomain.options) {
-      if (domain === target.domain) continue;
-      const source = await this.savedCatalog(target.archive, domain, manifest);
-      if (!source) continue;
-      const entries = catalogEntries(source);
-      if (
-        !entries.some((entry) => entry.domain === target.domain && entry.object === target.object)
-      )
-        continue;
-      const anchor = entries.find(
-        (entry) => entry.domain === domain && anchorId.safeParse(entry.object).success,
-      );
-      owners.push(anchor?.object ? { ...target, domain, object: anchor.object } : undefined);
-    }
-    return owners.length === 1 ? owners[0] : undefined;
-  }
   private async captureCatalog(w: EditorWindow, target: CatalogTarget) {
     return this.capture(await this.window(target, w), target).catch(async (error: unknown) => {
       // The Windows bridge can wrap a native rejection in a JSON error envelope.
@@ -586,8 +543,8 @@ export class LiveDataXml {
     } catch (error) {
       if (!(error instanceof Error) || error.message !== "LIVE_DATA_LOCAL_ANCHOR_MISSING")
         throw error;
-      const owner = await this.savedDataspaceAnchor(requested);
-      if (!owner || (await this.archive(requested.archive)).sha256 !== sha256) throw error;
+      const owner = await this.owners.find(requested, sha256);
+      if (!owner) throw error;
       await this.selectAnchorWithRetry(fresh, owner, sha256, allowCommittedSwitch);
       const captured = await this.capture(await this.window(owner, w), owner);
       if (!includesAnchor(captured.source, requested)) throw error;
@@ -633,23 +590,8 @@ export class LiveDataXml {
         const fresh = await this.window(target, w);
         if ((await this.archive(target.archive)).sha256 !== archive.sha256)
           throw Error("LIVE_DATA_ARCHIVE_CHANGED");
-        let declaredFields: { path: string; xml: string | null }[] | undefined;
-        if (request.fields) {
-          const document = new DataDocument(captured.source);
-          const record = document.resolve({
-            domain: requestedAnchor.domain,
-            id: requestedAnchor.object,
-          });
-          let bytes = 0;
-          declaredFields = request.fields.map((path) => {
-            const field = document.fieldNode(record, path);
-            const xml = field ? captured.source.slice(field.start, field.end) : null;
-            bytes += Buffer.byteLength(xml ?? "");
-            if (bytes > 16384)
-              throw Error("LIVE_DATA_FIELD_OUTPUT_BOUND: request fewer or narrower field paths");
-            return { path, xml };
-          });
-        }
+        const declaredFields = request.fields &&
+          captured.fields(requestedAnchor.domain, requestedAnchor.object, request.fields);
         const id = randomUUID();
         this.snapshots.set(id, {
           target,
@@ -952,6 +894,8 @@ export class LiveDataXml {
   async close() {
     this.closed = true;
     await this.pending;
+    this.declarations.clear();
+    this.owners.clear();
     this.snapshots.clear();
     this.groupTickets.clear();
     await this.desktop.close?.();

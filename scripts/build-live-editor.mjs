@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { acquireLiveRuntimeBuild } from "./live-runtime-lease.mjs";
-import { cachedLiveBridge, liveDigest } from "./live-runtime-cache.mjs";
+import { cachedLiveBridge, liveDigest, liveBridgeSources } from "./live-runtime-cache.mjs";
 
 if (process.platform !== "win32") throw Error("LIVE_WINDOWS_REQUIRED");
 const release = acquireLiveRuntimeBuild();
@@ -16,7 +16,7 @@ try {
     "Microsoft.NET/Framework64/v4.0.30319/csc.exe",
   );
   const base = path.join(root, "native/bin/windows-x64"),
-    names = ["Program.cs", "MemoryData.cs", "ArchiveIdentity.cs", "DesktopContext.cs", "PortableDocumentRefresh.cs", "PortableTerrain.cs", "PortableHistory.cs"];
+    names = liveBridgeSources;
   const sources = new Map(
     names.map((name) => [name, readFileSync(path.join(root, "native/live-editor", name))]),
   );

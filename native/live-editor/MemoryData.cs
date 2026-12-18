@@ -11,6 +11,27 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 internal static class MemoryData {
+  static readonly int StateOffset = Marshal.OffsetOf(typeof(Request), "state").ToInt32();
+
+  // C++ publishes the completed reply with InterlockedExchange. Never decode
+  // the result while the window thread is still writing it. Keep the original
+  // 20 ms slow poll and pending thresholds for unfinished operations.
+  internal static int PollState(MemoryMappedViewAccessor view, bool first) {
+    if (first) {
+      var clock = Stopwatch.StartNew();
+      int delay = 1;
+      while (true) {
+        int state = view.ReadInt32(StateOffset);
+        if (state == 2 || clock.ElapsedMilliseconds >= 20) return state;
+        int remaining = 20 - (int)clock.ElapsedMilliseconds;
+        if (remaining > 0) Thread.Sleep(Math.Min(delay, remaining));
+        delay = Math.Min(8, delay * 2);
+      }
+    }
+    Thread.Sleep(20);
+    return view.ReadInt32(StateOffset);
+  }
+
   internal static bool TextEntryValueField(string field) {
     return field=="text_create"||field=="text_value_set";
   }
@@ -86,10 +107,14 @@ internal static class MemoryData {
     return window != IntPtr.Zero && window != root &&
         GetWindowThreadProcessId(window, out owner) == thread && owner == process ? window : IntPtr.Zero;
   }
-  static string Verify(string home, string file, string expected) {
-    using (var sha = SHA256.Create()) {
+  internal static string Verify(string home, string file, string expected) {
+    // Re-hash on every command. Stream through the Windows crypto provider without a full DLL
+    // allocation on the large object heap, even after a successful prior check.
+    using (var source = new FileStream(Path.Combine(home, file), FileMode.Open,
+        FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan))
+    using (var sha = new SHA256CryptoServiceProvider()) {
       string got =
-          BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(Path.Combine(home, file))))
+          BitConverter.ToString(sha.ComputeHash(source))
               .Replace("-", "")
               .ToLowerInvariant();
       if (got != expected)
@@ -212,9 +237,7 @@ internal static class MemoryData {
         int polls = operation == 1 || operation == 2 || operation == 42 || triggerKeyView ||
                     (operation >= 91 && operation <= 93) ? 1200 : 400;
         for (int i = 0; i < polls; i++) {
-          Thread.Sleep(20);
-          view.ReadArray(0, bytes, 0, bytes.Length);
-          request = Decode(bytes);
+          request.state = PollState(view, i == 0);
           if (ownedTriggerDialog && dialogEndpoint == IntPtr.Zero && request.state == 0) {
             dialogEndpoint = TriggerDialogEndpoint(hwnd, dialogProperty, thread, pid);
             if (dialogEndpoint != IntPtr.Zero) {
@@ -234,6 +257,10 @@ internal static class MemoryData {
             return new { status = "pending", token = request.token, nativeState = request.state,
                          commitRequested = false };
           if (request.state == 2) {
+            Thread.MemoryBarrier();
+            view.ReadArray(0, bytes, 0, bytes.Length);
+            request = Decode(bytes);
+            if (request.state != 2) throw new Exception("LIVE_MEMORY_RESPONSE_UNSTABLE");
             if (request.error != 0)
               throw new Exception(request.result.Length > 0
                                       ? request.result

@@ -1,3 +1,4 @@
+import { copyLiveRuntimes } from "./live-runtime-package.mjs";
 import { sealPackage } from "./manage-install.mjs";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -53,6 +54,14 @@ await fs.stat(path.join(nativeArchiveSource,"sc2-mcp-archive.exe"));
 await fs.stat(path.join(nativeArchiveSource,"sc2-mcp-casc.exe"));
 await fs.mkdir(path.join(app,"native","bin","windows-x64"),{recursive:true});
 for(const file of await fs.readdir(nativeArchiveSource))if(/\.(exe|dll)$/i.test(file))await fs.copyFile(path.join(nativeArchiveSource,file),path.join(app,"native","bin","windows-x64",file));
+const liveRoot = process.env.SC2_MCP_PORTABLE_LIVE_ROOT;
+if (liveRoot) {
+  await copyLiveRuntimes(
+    path.resolve(liveRoot),
+    path.join(app, "native/bin/windows-x64"),
+    path.join(projectRoot, "native/live-editor"),
+  );
+}
 await fs.mkdir(path.join(app,"native"),{ recursive:true });
 await fs.copyFile(path.join(projectRoot,"native","vendor","StormLib","LICENSE"),path.join(app,"native","StormLib-LICENSE.txt"));
 await fs.copyFile(path.join(projectRoot,"native","STORMLIB-REVISION.json"),path.join(app,"native","STORMLIB-REVISION.json"));
@@ -107,6 +116,7 @@ await fs.writeFile(path.join(output, "BUILD-INFO.json"), `${JSON.stringify({
   version,
   bundledArchiveBackend: true,
   bundledCascBackend: true,
+  bundledEditorLive: Boolean(liveRoot),
   publicModules: (await import("../dist-runtime/app/moduleSelection.js")).publicModules.length,
   aiButtonModule: aiButtonModule ?? null,
   privateGameToolkitBundled: false,

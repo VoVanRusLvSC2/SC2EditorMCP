@@ -82,6 +82,7 @@ export interface DataSession {
   ) => Promise<string | undefined>;
   readonly savedDataspaceAnchor: (
     target: Target,
+    sha256: string,
     knownManifest?: Awaited<ReturnType<typeof inspectArchive>>,
   ) => Promise<Target | undefined>;
   readonly prepareAuthor: (

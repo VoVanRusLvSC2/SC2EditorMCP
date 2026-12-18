@@ -51,6 +51,12 @@ test("large native trigger trees are assembled across guarded pages", async () =
   const { desktop, calls } = desktopFor("stable");
   const tree = await readTriggerTreePages(desktop, window, 28);
   assert.deepEqual(tree.items, rows);
+  const token = calls[0].token;
+  assert.match(token!, /^[0-9a-f-]{36}$/);
+  assert.ok(calls.every(call => call.token === token));
+  const other = desktopFor("stable");
+  await readTriggerTreePages(other.desktop, window, 28);
+  assert.notEqual(other.calls[0].token, token);
   assert.deepEqual(
     calls.map((c) => c.value),
     ["0", "128", "256"],

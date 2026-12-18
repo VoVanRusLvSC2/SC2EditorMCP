@@ -70,7 +70,7 @@ async function fixture(t: test.TestContext) {
   };
 }
 
-test("native Save acknowledges the owned Turret XML after its yaw rate is serialized", {
+for (const inline of [false,true]) test("native Save acknowledges the owned Turret XML after its yaw rate is serialized via " + (inline ? "inline" : "file"), {
   skip: !archiveBackendAvailable(),
 }, async (t) => {
   const f = await fixture(t);
@@ -105,6 +105,9 @@ test("native Save acknowledges the owned Turret XML after its yaw rate is serial
       assert.equal(window.windowId, data.windowId);
       if (args?.field === "persisted_status") return { unit: "Arc", domain: "Turret", grouped: true };
       if (args?.field === "persisted_export") {
+        assert.equal(args.expected,"inline-xml-v1");
+        if(inline) return { snapshotExported:true, fingerprint:"owned-xml",bytes:Buffer.byteLength(raw),
+          inlineXml:raw,mapMutation:false,bufferModified:true };
         await fs.writeFile(path.join(transferRoot, args.token + ".xml"), raw);
         return { snapshotExported: true, fingerprint: "owned-xml", bytes: Buffer.byteLength(raw) };
       }

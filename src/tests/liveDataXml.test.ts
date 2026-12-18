@@ -44,6 +44,8 @@ async function fixture(t: test.TestContext, catalogs?: Map<string, string>) {
   };
   const state = {
     source: catalogs?.get("Unit") ?? initial,
+    inline: false,
+    inlineReads: 0,
     domain: "Unit",
     window,
     modified: !catalogs,
@@ -230,6 +232,17 @@ async function fixture(t: test.TestContext, catalogs?: Map<string, string>) {
             const error = state.firstCommittedReadError;
             state.firstCommittedReadError = "";
             throw Error(error);
+          }
+          if (state.inline && args.expected === "inline-xml-v1") {
+            state.inlineReads++;
+            return {
+              snapshotExported: true,
+              inlineXml: state.source,
+              fingerprint: "native-id",
+              bytes: Buffer.byteLength(state.source),
+              bufferModified: state.modified,
+              mapMutation: false,
+            };
           }
           const file = location(args.token!);
           transfers.push(file);
@@ -1572,4 +1585,20 @@ test("local catalog discovery preserves pending input and binds continuation to 
   assert.equal(state.source, before);
   assert.equal(state.domain, "Unit");
   assert.equal(state.writes, 0);
+});
+
+test("inline catalog reads still observe manual edits, even if the native fingerprint repeats", async (t) => {
+  const {live, state, target} = await fixture(t);
+  state.inline = true;
+  const first = await live.read(target);
+  const same = await live.read(target);
+  assert.equal(first.fingerprint, same.fingerprint);
+  state.source = initial.replace('value="100"', 'value="107"');
+  const next = await live.read(target);
+  assert.notEqual(next.fingerprint, same.fingerprint);
+  assert.ok(state.inlineReads >= 3);
+  assert.equal(state.writes, 0);
+  assert.equal(next.bufferModified, true);
+  state.source = "<Catalog/>";
+  await assert.rejects(live.read(target), /LIVE_DATA_LOCAL_ANCHOR_MISSING/);
 });

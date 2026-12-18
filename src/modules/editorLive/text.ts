@@ -6,7 +6,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
 import type { Workspace } from "../../core/workspace.js";
-import { directoryManifest, inspectArchive, readArchiveEntry } from "../../archive/archiveAdapter.js";
+import { directoryManifest, inspectArchive, readArchiveGroup, readArchiveEntry } from "../../archive/archiveAdapter.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import { fontStyleFile } from "../../core/formats/fontStylePaths.js";
 import { ComponentTransfer, ComponentTransferError } from "./componentTransfer.js";
@@ -149,8 +149,9 @@ async function savedFontStyleIds(archive: string) {
 async function savedEntryLocales(archive: string, activeLocale: string) {
   const activePrefix = activeLocale.toLowerCase() + ".sc2data/",
     activeGameStrings = activePrefix + "localizeddata/gamestrings.txt";
-  const entries = (await inspectArchive(archive)).entries
-    .map(({ name }) => ({ name, path: name.replaceAll("\\", "/").toLowerCase() }))
+  const manifest = await inspectArchive(archive,{readCapabilities:true});
+  const entries = manifest.entries
+    .map(({ name, size }) => ({ name, size, path: name.replaceAll("\\", "/").toLowerCase() }))
     .filter(entry => entry.path === activeGameStrings ||
       (!entry.path.startsWith(activePrefix) && /^[a-z]{4}\.sc2data\/localizeddata\/[a-z][a-z0-9_]*\.txt$/.test(entry.path)))
     .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
@@ -158,8 +159,7 @@ async function savedEntryLocales(archive: string, activeLocale: string) {
     throw Error("LIVE_TEXT_REMOVE_ARCHIVE_LOCALE_BOUND");
   let gameStrings: NativeLocaleEntry[] = [];
   const otherLocaleFiles: TextEntryArchive["otherLocaleFiles"] = [];
-  for (const entry of entries) {
-    const bytes = await readArchiveEntry(archive, entry.name, { timeoutMs: 5000 });
+  for await (const {entry,bytes} of readArchiveGroup(archive,entries,manifest,{timeoutMs:5000})) {
     if (entry.path === activeGameStrings) gameStrings = parseArchivedGameStrings(bytes.toString("utf8"));
     else otherLocaleFiles.push({ file: entry.path, sha256: liveDigest(bytes) });
   }
@@ -317,12 +317,12 @@ export class LiveText {
           throw Error("LIVE_TEXT_CREATE_KEY_EXISTS");
         // A text ID is shared by the document even when a value exists only in
         // a different locale and is absent from the active locale's export.
-        const tables = (await inspectArchive(archive)).entries
-          .map(entry => entry.name.replaceAll("\\", "/"))
-          .filter(entry => /^[a-z]{2}[a-z]{2}\.sc2data\/localizeddata\/gamestrings\.txt$/i.test(entry));
+        const manifest = await inspectArchive(archive,{readCapabilities:true});
+        const tables = manifest.entries
+          .map(entry => ({size:entry.size,name:entry.name.replaceAll("\\", "/")}))
+          .filter(({name:entry}) => /^[a-z]{2}[a-z]{2}\.sc2data\/localizeddata\/gamestrings\.txt$/i.test(entry));
         if (tables.length > 32) throw Error("LIVE_TEXT_CREATE_LOCALE_BOUND");
-        for (const table of tables) {
-          const bytes = await readArchiveEntry(archive, table, { timeoutMs: 5000 });
+        for await (const {bytes} of readArchiveGroup(archive,tables,manifest,{timeoutMs:5000})) {
           if (bytes.toString("utf8").replace(/^\uFEFF/, "").split(/\r?\n/)
               .some(line => line.slice(0, line.indexOf("=")).toLowerCase() === normalized))
             throw Error("LIVE_TEXT_CREATE_KEY_EXISTS");

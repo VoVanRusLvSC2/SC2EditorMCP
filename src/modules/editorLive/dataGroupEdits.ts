@@ -133,7 +133,7 @@ export async function authorGroup(
       const changedIds = new Set<string>();
       let createsLinkedAbility = false;
       let manifest: Awaited<ReturnType<typeof inspectArchive>> | undefined;
-      const savedManifest = async () => (manifest ??= await inspectArchive(archive.archive));
+      const savedManifest = async () => (manifest ??= await inspectArchive(archive.archive,{readCapabilities:true}));
       for (const batch of editsByDataspace(args.edits)) {
         const edit = batch[0];
         const domain = edit.domain;
@@ -167,7 +167,7 @@ export async function authorGroup(
           target =
             saved && includesAnchor(saved, requested)
               ? requested
-              : await ctx.savedDataspaceAnchor(requested, await savedManifest());
+              : await ctx.savedDataspaceAnchor(requested, archive.sha256, await savedManifest());
         }
         if (!target) {
           unsavedType = await nativeDataAnchorType(

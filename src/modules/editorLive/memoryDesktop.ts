@@ -6,6 +6,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { WindowsLiveDesktop, editorWindowSchema, type EditorWindow } from "./desktop.js";
 import * as z from "zod/v4";
 import { existsSync } from "node:fs";
+import { liveCounters, timeBridge } from "../../core/livePerformance.js";
 import type { DocumentIdentityReader } from "./documentIdentity.js";
 import { readTriggerTreePages } from "./triggerTreePages.js";
 
@@ -109,6 +110,10 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
   }
 
   private request(args: string[]): Promise<unknown> {
+    return timeBridge(() => this.dispatchRequest(args),args[0]==="memory-command" ? args[5] : args[0]);
+  }
+
+  private dispatchRequest(args: string[]): Promise<unknown> {
     if (this.uncertain || this.pending)
       return Promise.reject(Error("LIVE_MEMORY_BRIDGE_UNCERTAIN_OR_BUSY"));
     this.start();
@@ -173,15 +178,29 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
       archive,
     ]);
   }
-  async temporaryDirectory(window: EditorWindow) {
-    return z
-      .object({ temporaryDirectory: z.string().min(1).max(259) })
-      .parse(await this.command(window, 64)).temporaryDirectory;
+  // Operation 64 returns two user-profile roots. Never cache document or window state.
+  private roots?: {pid:number; start:string; temporaryDirectory?:string; componentDirectory?:string};
+  private async transferRoot(window:EditorWindow, field:"temporaryDirectory"|"componentDirectory") {
+    if(this.uncertain || this.pending) throw Error("LIVE_MEMORY_BRIDGE_UNCERTAIN_OR_BUSY");
+    const previous=this.roots;
+    if(previous?.pid===window.processId && previous.start===window.processStart && previous[field]){
+      const metrics=liveCounters();
+      if(metrics)metrics.directoryHits++;
+      return previous[field]!;
+    }
+    this.roots=undefined;
+    const directory=z.string().min(1).max(259).optional();
+    const result=z.object({temporaryDirectory:directory,componentDirectory:directory}).parse(await this.command(window,64));
+    const value=result[field];
+    if(!value)throw Error("LIVE_TRANSFER_TEMP_ROOT_INVALID");
+    this.roots={pid:window.processId,start:window.processStart,...result};
+    return value;
   }
-  async componentDirectory(window: EditorWindow) {
-    return z
-      .object({ componentDirectory: z.string().min(1).max(259) })
-      .parse(await this.command(window, 64)).componentDirectory;
+  temporaryDirectory(window: EditorWindow) {
+    return this.transferRoot(window,"temporaryDirectory");
+  }
+  componentDirectory(window: EditorWindow) {
+    return this.transferRoot(window,"componentDirectory");
   }
   documentState(window: EditorWindow) {
     return this.command(window, 25);
@@ -190,6 +209,7 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
     return z.object({ activated: z.boolean() }).parse(await this.command(window, 109, { field: "state" })).activated;
   }
   async close() {
+    this.roots=undefined;
     this.child?.stdin.end();
     await this.exited;
   }

@@ -155,7 +155,22 @@ static std::wstring DataXmlTransfer(const wchar_t *token, bool candidate) {
 }
 
 static void ExportDataXmlSnapshot(LiveDataRequest *request, const std::string &bytes,
-                                  const std::wstring &fingerprint, bool modified) {
+                                  const std::wstring &text, const std::wstring &fingerprint, bool modified) {
+  // Opt-in only. Older hosts expect a file and older adapters ignore this
+  // read-only hint. Never drop control characters during JSON quoting.
+  if (std::wstring(request->expected) == L"inline-xml-v1" && bytes.size() <= 24000 &&
+      std::none_of(text.begin(), text.end(), [](wchar_t c) {
+        return c < 32 && c != L'\t' && c != L'\r' && c != L'\n';
+      })) {
+    auto json = L"{\"snapshotExported\":true,\"fingerprint\":" + Quote(fingerprint) +
+        L",\"bytes\":" + std::to_wstring(bytes.size()) + L",\"bufferModified\":" +
+        std::wstring(modified ? L"true" : L"false") + L",\"mapMutation\":false,\"inlineXml\":" +
+        Quote(text) + L"}";
+    if (json.size() < 30000) {
+      Result(request, json);
+      return;
+    }
+  }
   const auto file = DataXmlTransfer(request->token, false);
   if (file.empty()) {
     Fail(request, L"LIVE_DATA_XML_TRANSFER_PATH_INVALID"); return;
@@ -402,7 +417,7 @@ static void DataXmlExecute(LiveDataRequest *b, HWND root, bool currentEditor) {
       return;
     }
     if (action == L"persisted_export") {
-      ExportDataXmlSnapshot(b, bytes, fingerprint, true);
+      ExportDataXmlSnapshot(b, bytes, text, fingerprint, true);
       return;
     }
     if (fingerprint != b->expected) {
@@ -432,7 +447,8 @@ static void DataXmlExecute(LiveDataRequest *b, HWND root, bool currentEditor) {
   }
   const auto fingerprint = PlacementHash(text);
   if (b->operation == 40) {
-    ExportDataXmlSnapshot(b, bytes, fingerprint, SendMessageW(edit, 2159, 0, 0) != 0);
+    const bool modified = SendMessageW(edit, 2159, 0, 0) != 0;
+    ExportDataXmlSnapshot(b, bytes, text, fingerprint, modified);
     return;
   }
   if (b->operation != 41 || fingerprint != b->expected) {

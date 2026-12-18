@@ -2,6 +2,59 @@ import { readFileSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 
+export const liveBridgeSources = [
+  "Program.cs",
+  "MemoryData.cs",
+  "ArchiveIdentity.cs",
+  "DesktopContext.cs",
+  "PortableDocumentRefresh.cs",
+  "PortableTerrain.cs",
+  "PortableHistory.cs",
+];
+export const liveMemorySources = [
+  "memory.cpp",
+  "document.inc",
+  "placement.inc",
+  "placement_current.inc",
+  "palette.inc",
+  "terrain_brush.inc",
+  "terrain_samples.inc",
+  "terrain_region.inc",
+  "xml_buffer.inc",
+  "transfer_paths.inc",
+  "ui_xml.inc",
+  "ui_layout_remove.inc",
+  "file_dialog.inc",
+  "region_properties.inc",
+  "region_shapes.inc",
+  "region_create.inc",
+  "camera_properties.inc",
+  "lighting_current.inc",
+  "import_dialog.inc",
+  "tree_snapshot.inc",
+  "module_inspection.inc",
+  "font_style.inc",
+  "font_style_colors.inc",
+  "font_style_layout.inc",
+  "font_style_create.inc",
+  "text_create.inc",
+  "text_entry.inc",
+  "cutscene_preview.inc",
+  "cutscene_seek.inc",
+  "trigger_script.inc",
+  "trigger_localized_text.inc",
+  "trigger_graph.inc",
+  "trigger_declaration.inc",
+  "data_xml.inc",
+  "data_shortcuts.inc",
+  "trigger_patch_history.inc",
+  "catalog.inc",
+  "memory_protocol.h",
+  "memory_loader.cpp",
+  "desktop_context.h",
+  "CMakeLists.txt",
+];
+
 export const liveBinaryNames = ["sc2-mcp-live-data.dll", "sc2-mcp-live-loader.exe"];
 export const liveDigest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 

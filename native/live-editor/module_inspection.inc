@@ -1,86 +1,4 @@
-// Bounded original module views. Tree handles are UI snapshot identities only.
-struct ModuleTreeView {
-  std::wstring json, hash;
-};
-static ModuleTreeView ModuleTree(HWND tree, bool rootsOnly = false, int offset = 0,
-                                 bool paged = false, size_t pageCharacters = 24000) {
-  struct Node {
-    HTREEITEM item, parent;
-    int depth;
-  };
-  int count = int(SendMessageW(tree, TVM_GETCOUNT, 0, 0));
-  if (count < 0 || count > 100000)
-    return {};
-  std::vector<Node> pending;
-  std::unordered_set<HTREEITEM> seen;
-  auto first = reinterpret_cast<HTREEITEM>(SendMessageW(tree, TVM_GETNEXTITEM, TVGN_ROOT, 0));
-  if (first)
-    pending.push_back({first, nullptr, 0});
-  std::wstring items = L"[",
-               source = (rootsOnly ? L"roots:" : L"tree:") + std::to_wstring(GetDlgCtrlID(tree));
-  bool incomplete = false, pageFull = false;
-  int emitted = 0;
-  while (!pending.empty() && seen.size() < 8192) {
-    auto node = pending.back();
-    pending.pop_back();
-    if (!seen.insert(node.item).second)
-      return {};
-    wchar_t text[512]{};
-    TVITEMW item{};
-    item.mask = TVIF_TEXT | TVIF_STATE;
-    item.hItem = node.item;
-    item.pszText = text;
-    item.cchTextMax = 512;
-    item.stateMask = TVIS_SELECTED | TVIS_STATEIMAGEMASK;
-    if (!SendMessageW(tree, TVM_GETITEMW, 0, reinterpret_cast<LPARAM>(&item)))
-      return {};
-    if (wcslen(text) >= 511)
-      incomplete = true;
-    auto key = std::to_wstring(reinterpret_cast<uintptr_t>(node.item)),
-         parent = std::to_wstring(reinterpret_cast<uintptr_t>(node.parent));
-    auto check = (item.state & TVIS_STATEIMAGEMASK) >> 12;
-    auto row = L"{\"handle\":" + Quote(key) + L",\"parent\":" + Quote(parent) + L",\"depth\":" +
-               std::to_wstring(node.depth) + L",\"text\":" + Quote(text) + L",\"selected\":" +
-               std::wstring(item.state & TVIS_SELECTED ? L"true" : L"false") + L",\"stateImage\":" +
-               std::to_wstring(check) + L"}";
-    if (int(seen.size()) > offset && !pageFull) {
-      if (emitted >= 128 || (paged && items.size() + row.size() > pageCharacters))
-        pageFull = true;
-      else {
-        if (emitted)
-          items += L",";
-        items += row;
-        emitted++;
-      }
-    }
-    // Hash the whole traversal even for a page. Otherwise a change outside this
-    // page could go unnoticed when the client assembles the complete tree.
-    source += L"\x1e" + key + L":" + parent + L":" + text + L":" + std::to_wstring(check);
-    auto next = reinterpret_cast<HTREEITEM>(
-        SendMessageW(tree, TVM_GETNEXTITEM, TVGN_NEXT, reinterpret_cast<LPARAM>(node.item)));
-    auto child = reinterpret_cast<HTREEITEM>(
-        SendMessageW(tree, TVM_GETNEXTITEM, TVGN_CHILD, reinterpret_cast<LPARAM>(node.item)));
-    if (next)
-      pending.push_back({next, node.parent, node.depth});
-    if (child && !rootsOnly) {
-      if (node.depth < 16)
-        pending.push_back({child, node.item, node.depth + 1});
-      else
-        incomplete = true;
-    }
-  }
-  incomplete = incomplete || !pending.empty() || (!rootsOnly && int(seen.size()) != count);
-  if (incomplete)
-    return {};
-  auto hash = PlacementHash(source);
-  bool truncated = !paged && offset + emitted < int(seen.size());
-  return {L"{\"id\":" + std::to_wstring(GetDlgCtrlID(tree)) + L",\"count\":" +
-              std::to_wstring(count) + L",\"total\":" + std::to_wstring(seen.size()) +
-              L",\"offset\":" + std::to_wstring(offset) + L",\"fingerprint\":" + Quote(hash) +
-              L",\"truncated\":" + std::wstring(truncated ? L"true" : L"false") + L",\"items\":" +
-              items + L"]}",
-          hash};
-}
+#include "tree_snapshot.inc"
 // Triggers and custom definitions use distinct native detail/parameter trees.
 // Logical IDs retain the public API; never choose between two visible panes.
 static bool TriggerPendingUserInput(HWND root) {
@@ -977,7 +895,11 @@ static void ModuleInspectExecute(LiveDataRequest *b, HWND root) {
       return;
     }
     HWND tree = TriggerControlTree(root, int(id));
-    auto snapshot = tree ? ModuleTree(tree, false, int(offset), true) : ModuleTreeView{};
+    auto snapshot = tree ? ReadModuleTreePage(root, tree, int(offset), b->expected, b->token) : ModuleTreeView{};
+    if (snapshot.selectionChanged) {
+      Fail(b, L"LIVE_MODULE_TREE_CHANGED");
+      return;
+    }
     if (!tree || !IsWindowVisible(tree) || snapshot.hash.empty()) {
       Fail(b, L"LIVE_MODULE_TREE_UNREADABLE");
       return;

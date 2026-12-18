@@ -16,6 +16,7 @@ export interface ArchiveEntry {
   size: number; fileTime: string; internal: boolean;
 }
 export interface ArchiveManifest {
+  readMany?: boolean;
   protocol: "sc2-mcp-storm-v1"; stormRevision: string; headerOffset: number; entries: ArchiveEntry[];
 }
 export interface ArchiveOptions { adapter?: string; timeoutMs?: number; backup?: boolean; beforePublish?: () => Promise<void> }
@@ -98,22 +99,68 @@ function parseManifest(text: string): ArchiveManifest {
   }
   return m;
 }
-export async function inspectArchive(archive: string, options: ArchiveOptions = {}): Promise<ArchiveManifest> {
+export async function inspectArchive(archive: string, options: ArchiveOptions & {readCapabilities?:boolean} = {}): Promise<ArchiveManifest> {
   const source = path.resolve(archive); assertArchive(source);
   if(!(await fs.lstat(source)).isFile()) throw new Error("ARCHIVE_SOURCE_NOT_FILE");
   const adapter = resolveArchiveAdapter(options.adapter);
   if(!adapter.native) throw new Error("ARCHIVE_INSPECTION_REQUIRES_NATIVE_BACKEND");
-  return parseManifest(await runAdapter(adapter.path, ["inspect", source], options.timeoutMs));
+  return parseManifest(await runAdapter(adapter.path, ["inspect", source, ...(options.readCapabilities ? ["capabilities"] : [])], options.timeoutMs));
 }
-/** Read one neutral component up to 1 MiB without extracting an entire map. */
-export async function readArchiveEntry(archive:string,name:string,options:ArchiveOptions={}):Promise<Buffer>{
-  const source=path.resolve(archive);assertArchive(source);const normalized=safeArchivePath(name);
-  if(toolFile(normalized)||['(listfile)','(attributes)','(signature)'].includes(normalized.toLowerCase()))throw Error('ARCHIVE_COMPONENT_READ_FORBIDDEN');
-  if(!(await fs.lstat(source)).isFile())throw Error('ARCHIVE_SOURCE_NOT_FILE');
-  const adapter=resolveArchiveAdapter(options.adapter);if(!adapter.native)throw Error('ARCHIVE_ENTRY_READ_REQUIRES_NATIVE_BACKEND');
-  const value=JSON.parse(await runAdapter(adapter.path,['read',source,normalized],options.timeoutMs??60000));
+function componentName(name: string) {
+  const normalized = safeArchivePath(name);
+  if(toolFile(normalized)||['(listfile)','(attributes)','(signature)'].includes(normalized.toLowerCase()))
+    throw Error('ARCHIVE_COMPONENT_READ_FORBIDDEN');
+  return normalized;
+}
+
+function decodeComponent(line: string, normalized: string): Buffer {
+  const value = JSON.parse(line);
   if(value.protocol!=='sc2-mcp-entry-v1'||typeof value.name!=='string'||value.name.replaceAll('\\','/').toLowerCase()!==normalized.toLowerCase()||value.locale!==0||!Number.isInteger(value.size)||value.size<0||value.size>1024*1024||typeof value.hex!=='string'||value.hex.length!==value.size*2||!/^[a-f0-9]*$/.test(value.hex))throw Error('ARCHIVE_ENTRY_READ_INVALID');
   return Buffer.from(value.hex,'hex');
+}
+
+/** Read one neutral component up to 1 MiB without extracting an entire map. */
+export async function readArchiveEntry(archive:string,name:string,options:ArchiveOptions={}):Promise<Buffer>{
+  const source=path.resolve(archive);assertArchive(source);const normalized=componentName(name);
+  if(!(await fs.lstat(source)).isFile())throw Error('ARCHIVE_SOURCE_NOT_FILE');
+  const adapter=resolveArchiveAdapter(options.adapter);if(!adapter.native)throw Error('ARCHIVE_ENTRY_READ_REQUIRES_NATIVE_BACKEND');
+  return decodeComponent(await runAdapter(adapter.path,['read',source,normalized],options.timeoutMs??60000),normalized);
+}
+
+/** Keep native process and output budgets bounded even for many installed locales. */
+export async function* readArchiveGroup<T extends Pick<ArchiveEntry,"name"|"size">>(
+  archive: string, entries: readonly T[], manifest: Pick<ArchiveManifest,"readMany">, options: ArchiveOptions = {},
+) {
+  const source=path.resolve(archive);
+  assertArchive(source);
+  const adapter=resolveArchiveAdapter(options.adapter);
+  if(!adapter.native) throw Error("ARCHIVE_ENTRY_READ_REQUIRES_NATIVE_BACKEND");
+  let next=0;
+  while(next<entries.length){
+    const first=next;
+    let size=0, characters=source.length;
+    const names:string[]=[];
+    while(next<entries.length && names.length<32){
+      const entry=entries[next], name=componentName(entry.name);
+      if(!Number.isSafeInteger(entry.size)||entry.size<0||entry.size>1024*1024)
+        throw Error("ARCHIVE_ENTRY_READ_LIMIT");
+      if(names.length && (manifest.readMany!==true || size+entry.size>6*1024*1024 || characters+name.length>24000))break;
+      size+=entry.size;
+      characters+=name.length+3;
+      names.push(name);
+      next++;
+    }
+    if(!(await fs.lstat(source)).isFile())throw Error("ARCHIVE_SOURCE_NOT_FILE");
+    const op=names.length===1?"read":"read-many";
+    const output=await runAdapter(adapter.path,[op,source,...names],options.timeoutMs??60000);
+    const lines=output.trimEnd().split(/\r?\n/);
+    if(lines.length!==names.length)throw Error("ARCHIVE_GROUP_INCOMPLETE");
+    for(let i=0;i<names.length;i++){
+      const bytes=decodeComponent(lines[i],names[i]),entry=entries[first+i];
+      if(bytes.length!==entry.size)throw Error("ARCHIVE_ENTRY_SIZE_CHANGED");
+      yield {entry,bytes};
+    }
+  }
 }
 /** Read one neutral Assets resource within the native Import Files limit. */
 export async function readArchiveResource(archive: string, name: string): Promise<Buffer> {

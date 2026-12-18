@@ -5,6 +5,73 @@ SC2 Editor document. Select `SC2_MCP_PROFILE=editor-live`. It exposes the existi
 `live.*` current-document tool names without the saved-checkpoint tools. The
 legacy `live` profile retains explicitly requested checkpoint collaboration.
 
+## Editor-live startup
+
+The build captures this profile's exact SDK listing in `app/editor-live-index.json`.
+Live providers start with the shared workspace. The first UI, project, compiler
+or offline authoring request that needs the full project borrows the same
+document session and transaction queue. Missing indexes fall back to normal
+registration. Set `SC2_MCP_EAGER=1` for a baseline comparison.
+
+Run `node scripts/benchmark-profiles.mjs editor-live` with
+`SC2_BENCH_REPEATS=30` to measure startup, the first `live.capabilities`
+reply and subsequent replies without connecting to any window.
+
+## Offline performance checks
+
+A fresh MCP process loads server changes. Rebuild the desktop bridge and the
+native adapter together using `npm run live:build` and `npm run live:memory:build`
+when no editor session owns them. Rebuild the archive reader with
+`npm run archive:build`. Existing adapters retain the single-point, transfer-file
+and single-entry paths.
+
+For a portable build with both Live adapters, set SC2_MCP_PORTABLE_LIVE_ROOT
+to the directory containing both activation manifests (normally
+native/bin/windows-x64) before running npm run windows:portable. The packager
+requires both verified builds, compares their inputs with this checkout and
+copies only the active versions. Check bundledEditorLive in BUILD-INFO.json.
+Packaging never attaches to a running Editor.
+
+- One trigger-tree read uses a fresh identifier. The adapter retains at most
+  one forward-only continuation per UI thread, bounded by 8,192 rows and six
+  million UTF-16 code units (6 × 1,024 × 1,024). Reuse expires after ten
+  seconds. The final cached page verifies the whole graph and all selection
+  flags again. Selection-only changes invalidate this read while preserving
+  the public graph fingerprint for other operations.
+- Small XML snapshots can travel inline up to 24,000 UTF-8 bytes if the
+  quoted response fits. Larger documents use the guarded transfer file.
+  A four-entry cache with an estimated 4 MiB budget reuses one parse for
+  declaration and field lookups by exact source. Every read still observes
+  the native buffer. Saved cross-catalog discovery groups archive reads
+  and caches at most 8,192 foreign identities from one revision. Overflow
+  triggers fresh reads. Ambiguous owners remain unresolved and a candidate
+  must pass the live anchor checks. Saves verify the
+  archive digest, catalog contents and active document before acknowledgment.
+- Seeded relief reads negotiate grouped samples with the first point. Only
+  the remaining quarter-grid points are grouped. An incomplete or reordered
+  reply aborts planning. Terrain edits keep their prior history boundaries.
+- Text checks read up to 32 neutral archive entries or 6 MiB per group.
+  The per-entry cap stays at 1 MiB. Readback checks order, sizes and locale.
+- Per-call `live` counters in `.sc2mcp-telemetry/tools.jsonl` include bridge
+  durations by operation, errors, pages, bytes, cache hits, owner lookups,
+  files read during discovery and parse time.
+  The counters exclude arguments, XML bodies and window titles.
+
+Run `scripts/test-live-offline.ps1` in PowerShell with Visual Studio C++ tools.
+Optionally pass `-RecoveredRoot <directory>` containing `97563/Modules`. Only
+the reviewed test inputs listed in `scripts/live-offline/models.json` are
+compiled into standalone probes. They stay outside production artifacts.
+These results describe models of build 97563. Current Editor behavior and
+latency require a separate run in the target build.
+
+After the TypeScript and archive builds, run
+`node --import ./scripts/test-storage.mjs scripts/live-offline/benchmark.mjs`.
+The additional `scripts/live-offline/benchmark-data.mjs` benchmark runs
+registered Data read and release callbacks with a simulated window. It tests
+a large file-backed catalog and a record stored in a different dataspace.
+The first benchmark compares parsing with declaration reuse and single with grouped reads
+on a temporary synthetic map. It requires neither Editor nor game.
+
 The [direct mode table](#direct-mode-scope) lists supported operations and
 remaining boundaries. The [live generation acceptance report](LIVE_GENERATION_ACCEPTANCE.md)
 records the maps, editor builds and checks behind that coverage.

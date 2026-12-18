@@ -4,7 +4,7 @@ import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
-import {packArchive,extractArchive,readArchiveEntry,archiveBackendAvailable} from '../archive/archiveAdapter.js';
+import {packArchive,extractArchive,readArchiveEntry,readArchiveGroup,inspectArchive,archiveBackendAvailable} from '../archive/archiveAdapter.js';
 import {createMapInfo} from '../modules/document/codecs/mapInfoFactory.js';
 import {routeBoundsCheck} from '../modules/testing/playableBounds.js';
 import {testManifestSchema} from '../modules/testing/schemas.js';
@@ -46,4 +46,30 @@ test('native Windows extraction keeps sibling staging below the observed path bo
  assert.deepEqual(await fs.readFile(path.join(destination,entry)),bytes);assert.equal(result.verification.entryCount,1);
  assert.equal(createHash('sha256').update(await fs.readFile(archive)).digest('hex'),before);
  assert.deepEqual(await fs.readFile(path.join(components,entry)),bytes);assert.deepEqual(await fs.readdir(parent),[name]);
+});
+
+test('grouped neutral reads preserve order and bytes, with legacy and mixed-size guards',{skip:!archiveBackendAvailable()},async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-entry-group-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
+ const archive=path.join(root,'Group.SC2Map'),folder=path.join(root,'Components');
+ await fs.mkdir(folder);
+ const files=Array.from({length:35},(_,i)=>({name:'Text'+i+'.txt',data:Buffer.alloc(i===0?0:30+i,i)}));
+ for(const item of files)await fs.writeFile(path.join(folder,item.name),item.data);
+ await packArchive(folder,archive,{backup:false});
+ const manifest=await inspectArchive(archive,{readCapabilities:true});
+ const entries=files.map(f=>({name:f.name,size:f.data.length})).reverse();
+ async function read(items:typeof entries,legacy=false){
+   const buffers:Buffer[]=[];
+   for await (const {entry,bytes} of readArchiveGroup(archive,items,legacy?{...manifest,readMany:false}:manifest)){
+     assert.equal(entry.name,items[buffers.length].name);
+     buffers.push(bytes);
+   }
+   return buffers;
+ }
+ const expected=files.map(f=>f.data).reverse();
+ assert.deepEqual(await read(entries),expected);
+ assert.deepEqual(await read(entries.slice(0,3),true),expected.slice(0,3));
+ await assert.rejects(read([entries[0],{...entries[1],size:9}]),/ARCHIVE_ENTRY_SIZE_CHANGED/);
+ await assert.rejects(read([entries[0],{name:'../test',size:1}]),/UNSAFE_ARCHIVE_NAME/);
+ await assert.rejects(read([entries[0],{name:'(listfile)',size:1}]),/READ_FORBIDDEN/);
+ await assert.rejects(read([entries[0],{name:'missing',size:1}]),/NOT_FOUND/);
 });

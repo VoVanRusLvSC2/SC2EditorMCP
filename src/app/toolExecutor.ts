@@ -1,10 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { withLiveCounters, type LiveCounters } from "../core/livePerformance.js";
 import { performance } from "node:perf_hooks";
 
 export type ToolCallback = (args: unknown, context: unknown) => unknown | Promise<unknown>;
 export interface InvocationSpan {
   spanId: string;
   parentSpanId?: string;
+  live?: LiveCounters;
   origin: "direct" | "internal";
 }
 
@@ -47,7 +49,7 @@ export class ToolExecutor {
       origin,
       ...(parent ? { parentSpanId: parent.spanId } : {}),
     };
-    const task = this.spans.run(span, async () => {
+    const run = async () => {
       const start = performance.now();
       try {
         const result = await callback(args, context);
@@ -68,7 +70,10 @@ export class ToolExecutor {
         );
         throw error;
       }
-    });
+    };
+    const task = this.spans.run(span, () =>
+      name.startsWith("live.") ? withLiveCounters(span, run) : run(),
+    );
     this.running.add(task);
     try {
       return await task;

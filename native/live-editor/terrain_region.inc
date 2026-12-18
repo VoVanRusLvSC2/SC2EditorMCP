@@ -117,12 +117,7 @@ static bool TerrainSample(const TerrainRegionContext& context, const TerrainClie
 
 static bool TerrainSampleWorld(const TerrainRegionContext& context, TerrainWorldPoint& world);
 
-static bool TerrainWorldCoordinate(const wchar_t* text, float& value) {
-  wchar_t* end = nullptr;
-  errno = 0;
-  value = wcstof(text, &end);
-  return !errno && end != text && !*end && std::isfinite(value) && std::abs(value) <= 65536.0f;
-}
+#include "terrain_samples.inc"
 
 static bool TerrainSampleInput(const TerrainRegionContext& context, const LiveDataRequest& request,
                                TerrainClientPoint& pixel, TerrainWorldPoint& world, bool& hit) {
@@ -156,13 +151,33 @@ static void TerrainRegionPoint(LiveDataRequest* request, HWND root) {
     Fail(request, L"LIVE_TERRAIN_POINT_PROFILE_MISMATCH");
     return;
   }
+  if (!wcscmp(request->unit, L"@samples")) {
+    std::vector<TerrainWorldPoint> points;
+    if (!TerrainSampleCoordinates(request->field, points)) {
+      Fail(request, L"LIVE_TERRAIN_POINT_OUTSIDE_VIEWPORT");
+      return;
+    }
+    std::wstring result = L"{\"samples\":[";
+    bool first = true;
+    for (auto &point : points) {
+      if (!TerrainSampleWorld(context, point)) {
+        Fail(request, L"LIVE_TERRAIN_SEED_OUTSIDE_NATIVE_MAP");
+        return;
+      }
+      if (!first) result += L",";
+      first = false;
+      result += TerrainWorldJson(point);
+    }
+    Result(request, result + L"],\"mapMutation\":false}");
+    return;
+  }
   TerrainWorldPoint world{};
   bool hit = false;
   if (!TerrainSampleInput(context, *request, pixel, world, hit)) {
     Fail(request, L"LIVE_TERRAIN_POINT_OUTSIDE_VIEWPORT");
     return;
   }
-  Result(request, L"{\"hit\":" + std::wstring(hit ? L"true" : L"false") +
+  Result(request, L"{\"sampleBatch\":true,\"hit\":" + std::wstring(hit ? L"true" : L"false") +
                   L",\"world\":" + (hit ? TerrainWorldJson(world) : L"null") +
                   L",\"width\":" + std::to_wstring(context.area.right) +
                   L",\"height\":" + std::to_wstring(context.area.bottom) + L"}");

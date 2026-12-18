@@ -64,6 +64,7 @@ export class DataDocument {
   get sha256(): string { return createHash("sha256").update(this.source, "utf8").digest("hex"); }
   get diagnostics() { return this.parsed.diagnostics; }
   get nodes(): readonly XmlNode[] { return this.parsed.nodes; }
+  get rootCount(): number { return this.parsed.rootIds.length; }
 
   private reparse(): void { this.parsedCache=undefined; }
   private replace(start: number, end: number, text: string): void {

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Start the editor-live profile with its own SDK tool index and share the
+  same document session when loading the full project on demand.
+- Recheck paged trigger trees including selection changes, group terrain
+  samples and localization reads, and reuse bounded Data catalog indexes.
+- Add local dependency reporting through modkit.updates and refresh the
+  ModKit-Blizzard pin. Keep Game Toolkit source and executable pins separate.
+- Support verified portable builds with both current-document adapters.
+
 - Inspect and organize mission startup with one Map Initialization dispatcher,
   ordered Run Trigger calls and visibility into conditional branches.
 - Add the native worker gathering action by player and region. Repeatable setup

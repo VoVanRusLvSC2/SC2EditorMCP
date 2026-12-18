@@ -5,6 +5,7 @@
 #include <iostream>
 #include <algorithm>
 #include <set>
+#include <unordered_map>
 #include <sstream>
 #include <stdexcept>
 #include <vector>
@@ -148,11 +149,39 @@ void readEntry(Archive & archive, const Entry & e, bool binary) {
     }
     const char * hex = "0123456789abcdef";
     std::cout << "{\"protocol\":\"sc2-mcp-entry-v1\",\"name\":" << quote(e.name) << ",\"locale\":0,\"size\":" << e.size << ",\"hex\":\"";
-    for(unsigned char b : bytes) std::cout << hex[b >> 4] << hex[b & 15];
+    std::string encoded(bytes.size() * 2, '0');
+    size_t i = 0;
+    for(unsigned char b : bytes) {
+        encoded[i++] = hex[b >> 4];
+        encoded[i++] = hex[b & 15];
+    }
+    std::cout << encoded;
     std::cout << "\"}\n";
 }
-void printManifest(const std::vector<Entry> & entries, uint64_t offset) {
-    std::cout << "{\"protocol\":\"sc2-mcp-storm-v1\",\"stormRevision\":\"44ebfbfc109d76e2a85bbd5d8b0c949df7e65c6f\",\"headerOffset\":" << offset << ",\"entries\":[";
+// Grouped neutral reads share one StormLib enumeration. Reject the whole request
+// before emitting any component if the order, limits or locale cannot be met.
+void readMany(Archive & archive, const std::vector<Entry> & entries, const std::vector<std::string> & args) {
+    std::unordered_map<std::string, const Entry *> neutral;
+    for(const auto & e : entries)
+        if(!e.locale && !internal(e.name)) neutral.emplace(folded(portable(e.name)), &e);
+    std::vector<const Entry *> requested;
+    uint64_t total = 0;
+    for(size_t i = 3; i < args.size(); ++i) {
+        const auto key = folded(portable(args[i]));
+        auto entry = neutral.find(key);
+        if(entry == neutral.end()) throw std::runtime_error("NEUTRAL_ARCHIVE_ENTRY_NOT_FOUND");
+        total += entry->second->size;
+        if(entry->second->size > 1024 * 1024u || total > 6 * 1024 * 1024u)
+            throw std::runtime_error("ARCHIVE_ENTRY_READ_LIMIT");
+        requested.push_back(entry->second);
+        neutral.erase(entry);
+    }
+    for(const auto * e : requested) readEntry(archive, *e, false);
+}
+void printManifest(const std::vector<Entry> & entries, uint64_t offset, bool capabilities) {
+    std::cout << "{\"protocol\":\"sc2-mcp-storm-v1\",\"stormRevision\":\"44ebfbfc109d76e2a85bbd5d8b0c949df7e65c6f\",\"headerOffset\":" << offset;
+    if(capabilities) std::cout << ",\"readMany\":true";
+    std::cout << ",\"entries\":[";
     bool first = true;
     for(const auto & e : entries) {
         if(!first) std::cout << ','; first = false;
@@ -217,7 +246,9 @@ int run(const std::vector<std::string> & args) {
         const std::string & op = args[1]; const fs::path source = fs::u8path(args[2]);
         if(op == "pack" && args.size() == 5) { pack(source, fs::u8path(args[3]), fs::u8path(args[4])); return 0; }
         const bool reading = op == "read" || op == "read-binary";
-        if(op != "inspect" && op != "extract" && !reading) throw std::runtime_error("INVALID_OPERATION");
+        const bool group = op == "read-many";
+        if(group && (args.size() < 4 || args.size() > 35)) throw std::runtime_error("ARCHIVE_READ_GROUP_LIMIT");
+        if(op != "inspect" && op != "extract" && !reading && !group) throw std::runtime_error("INVALID_OPERATION");
         if(reading && args.size() != 4) throw std::runtime_error("READ_ENTRY_REQUIRED");
         if(op == "extract" && args.size() != 4) throw std::runtime_error("EXTRACT_DESTINATION_REQUIRED");
         Archive archive;
@@ -225,6 +256,7 @@ int run(const std::vector<std::string> & args) {
         ULONGLONG offset = 0;
         check(SFileGetFileInfo(archive.handle, SFileMpqHeaderOffset, &offset, sizeof(offset), nullptr), "header offset");
         auto entries = enumerate(archive);
+        if(group) { readMany(archive, entries, args); return 0; }
         if(reading) {
             const auto wanted = folded(portable(args[3]));
             auto entry = std::find_if(entries.begin(), entries.end(), [&](const Entry & e){ return e.locale == 0 && folded(portable(e.name)) == wanted; });
@@ -236,7 +268,7 @@ int run(const std::vector<std::string> & args) {
             const fs::path root = fs::u8path(args[3]); fs::create_directories(root);
             for(const auto & e : entries) if(!internal(e.name)) extractEntry(archive, e, root);
         }
-        printManifest(entries, offset); return 0;
+        printManifest(entries, offset, op == "inspect" && args.size() == 4 && args[3] == "capabilities"); return 0;
     } catch(const std::exception & e) { std::cerr << "{\"error\":" << quote(e.what()) << "}\n"; return 1; }
 }
 #ifdef _WIN32
