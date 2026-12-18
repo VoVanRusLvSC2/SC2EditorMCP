@@ -196,6 +196,16 @@ const fields: Record<string, string[]> = {
     "scope",
     "compiler",
   ],
+  "modkit.battlenet": [
+    "state",
+    "region",
+    "reason",
+    "next",
+    "accountPortal",
+    "authenticated",
+    "autoLogin",
+    "missing",
+  ],
   "modkit.updates": ["offline", "upstreamChecked", "components", "restartRequired"],
   "modkit.runtime": [
     "reason",

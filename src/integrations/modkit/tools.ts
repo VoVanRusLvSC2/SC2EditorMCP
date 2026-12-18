@@ -16,6 +16,20 @@ export function registerModkitIntegrationTools(server:McpServer,integration:Modk
     description:'Rebuild standard textured Minimap.tga using the original SC2 Editor by default. dryRun=false queues an owned full-map capture; poll editor.job, then repeat with jobId to stage its image. Source/dependency/archive revisions and native filters are guarded. Save with map.save. backend=overview explicitly selects a draft gray ModKit overview. Never changes vision/fog; in-game appearance requires observation.',
     inputSchema:z.object({directory:z.string().min(1).default('.'),backend:z.enum(['native','overview']).default('native'),jobId:z.string().uuid().optional(),size:z.union([z.literal(64),z.literal(128),z.literal(256),z.literal(512)]).default(256),dryRun:z.boolean().default(true),stage:z.boolean().default(true),backup:z.boolean().default(true)}).strict(),
   },args=>modkitToolResult(()=>preview().rebuildMinimap(args)));
+  if (process.env.SC2_MCP_EAGER !== "1" && !process.env.SC2_BENCH_REPEATS && !process.env.NODE_TEST_CONTEXT)
+    integration.resumeBattleNet?.();
+  server.registerTool('modkit.battlenet',{
+    description:'Inspect or start a private ModKit Battle.net login (EU, US, KR). For login, set autoLogin=true only when asked to remember this workspace and reconnect at startup. Logout clears it. The user enters credentials and MFA in the Blizzard window only. Never request credentials in chat. Poll status. Does not sign in the Editor. Batch supports status only.',
+    inputSchema:z.object({action:z.enum(['status','login','cancel','logout']).default('status'),region:z.enum(['eu','us','kr']).optional(),autoLogin:z.boolean().optional()}).strict(),
+    annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:true},
+  },async args=>{
+    try {
+      const result=await integration.battleNet(args);
+      return {...text(result),...(!result.ok?{isError:true}:{})};
+    } catch {
+      return {isError:true,...text({ok:false,reason:'BATTLE_NET_UNAVAILABLE'})};
+    }
+  });
   server.registerTool('modkit.updates',{
     description:'Compare local dependency receipts and source candidates with reviewed pins. Offline, read-only. Does not check upstream, install anything or start the Editor or game.',
     inputSchema:z.object({}).strict(),annotations,

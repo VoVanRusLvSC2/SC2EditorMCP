@@ -3,6 +3,41 @@
     "blizzard": "d4218ef890064108384e8b871081a02acaa86c87",
     "core": "7e3c856ba290b8abde55b1f7e4d93383179e8b9f"
   },
+  "battleNetDesktop": {
+    "supportFiles": [
+      "native_auth_policy.cjs",
+      "bgs_client.py",
+      "bgs_probe.py",
+      "bgs_schema.py",
+      "bsn_codec.py",
+      "chat_session.py",
+      "chat_wire.py",
+      "content_deletion.py",
+      "content_publisher.py",
+      "decoder_bridge.py",
+      "game_build.py",
+      "gateway_client.py",
+      "gateway_wire.py",
+      "listing_wire.py",
+      "lobby_wire.py",
+      "map_catalog.py",
+      "match_history.py",
+      "native_client.py",
+      "profile_wire.py",
+      "publishing_wire.py",
+      "queue_wire.py",
+      "startup_codec.py",
+      "versioned_data.py",
+      "versions_wire.py",
+      "native-public-parameters.json",
+      "descriptors/descriptor-set.pb",
+      "bsn/protocol-39ffc80.json",
+      "bsn/native-metadata.bin",
+      "native-decoder/target/debug/modkit-sc2-research-decoder.exe"
+    ],
+    "file": "starcraft2/dist/modules/game/battlenet/desktop/desktop-backend.js",
+    "sha256": "bc7098bcdfa3aeea990672987f3f2561a3114740a9baeab3992db08b4f23cf69"
+  },
   "vendor": [
     {
       "file": "modkit-codec-kit-1.0.0.tgz",

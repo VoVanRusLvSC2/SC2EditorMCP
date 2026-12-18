@@ -172,6 +172,8 @@ export async function runMcpBatch(
   for (const s of steps) {
     if (ids.has(s.id) || !tools.has(s.tool) || s.tool === "modkit.batch")
       throw new Error("MCP_BATCH_PREFLIGHT: " + s.id + " " + s.tool);
+    if (s.tool === "modkit.battlenet" && s.args.action !== undefined && s.args.action !== "status")
+      throw Error("BATTLE_NET_INTERACTIVE_ACTION_REQUIRES_DIRECT_CALL");
     if (preflight) checkReferences(s.args, ids);
     ids.add(s.id);
   }

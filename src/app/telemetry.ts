@@ -82,6 +82,15 @@ export class ToolTelemetry {
     await this.pending;
   }
   record(tool: string, args: unknown, result: unknown, durationMs: number, span?: InvocationSpan) {
+    // Never tokenize even rejected sign-in payloads or the containing batch.
+    const steps = (args as { steps?: unknown } | null)?.steps;
+    if (
+      tool === "modkit.battlenet" ||
+      (tool === "modkit.batch" &&
+        Array.isArray(steps) &&
+        steps.some((s) => s?.tool === "modkit.battlenet"))
+    )
+      return;
     const input = JSON.stringify(args) ?? "null",
       output =
         (result as { content?: Array<{ type: string; text?: string }> })?.content

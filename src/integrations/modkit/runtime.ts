@@ -94,6 +94,23 @@ export async function readModkitReceipt(root: string, loaded?: string, terrainOn
 
 /** One optional, retained ModKit host/content catalogue per MCP workspace. No game writes. */
 export class ModkitIntegration {
+  private account?: Promise<import("./battleNet.js").BattleNetLogin>;
+  private accountService() {
+    return (this.account ??= import("./battleNet.js").then(
+      ({ BattleNetLogin }) => new BattleNetLogin(() => this.provenance(), this.workspace.root),
+    ));
+  }
+  private restoring?: Promise<void>;
+  resumeBattleNet() {
+    this.restoring ??= this.accountService()
+      .then((account) => account.resume())
+      .catch(() => undefined);
+  }
+  async battleNet(request: import("./battleNet.js").BattleNetRequest) {
+    await this.restoring;
+    return (await this.accountService()).run(request);
+  }
+
   private backend?: Promise<Backend>;
   private backendRoots = "";
   private retiring: Promise<unknown> = Promise.resolve();
@@ -417,6 +434,7 @@ export class ModkitIntegration {
       this.retiring = this.retiring.then(() => old.then((b) => b.close())).catch(() => undefined);
   }
   async close() {
+    await (await this.account)?.close();
     await this.queue;
     this.reset();
     await this.retiring;

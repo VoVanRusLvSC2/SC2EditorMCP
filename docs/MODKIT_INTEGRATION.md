@@ -168,3 +168,102 @@ the binary release pin and requires both archive and manifest digests.
 ## Existing Blizzard runtime
 
 For a detached local installation at `78104889` with the reviewed `d4218ef8` commit already present, stop MCP clients and run `node scripts/modkit/upgrade-metadata.mjs`. The migration accepts only the reviewed documentation paths, rechecks patched components and preserves local changes. Restart MCP to load the updated receipt. A change to implementation files requires a rebuild.
+
+## Interactive Battle.net sign-in
+
+`modkit.battlenet` connects one existing SC2 profile per MCP workspace through
+ModKit-Blizzard's `starcraft2/modules/game/battlenet/desktop/desktop-backend.ts`.
+The corresponding account provider is in `battlenet/accounts/account-provider.ts`.
+For account creation and management, open [Battle.net](https://account.battle.net/)
+yourself. Website, SC2 Editor, game and MCP sessions are separate.
+
+Use the `all` or `focused-data` profile, or use `modkit.enable_tools` with
+`{"names":["modkit.battlenet"]}` in `workflow`. Only status is allowed inside a batch.
+
+1. Call `modkit.battlenet` with `{"action":"status"}`. An unavailable runtime returns a reason.
+2. On the user's explicit request call `{"action":"login","region":"eu"}` once.
+   Supported region codes are `eu`, `us` and `kr`. For automatic reconnection use
+   `{"action":"login","region":"eu","autoLogin":true}` on the first sign-in.
+   Omit the option for a one-time login on a fresh workspace.
+3. Let the user handle the entire Blizzard sign-in and MFA privately in ModKit's
+   separate window. Never request email, passwords, codes, screenshots, cookies,
+   tickets or browser interaction from an agent. Never paste secrets into MCP.
+4. Poll status until `authenticated`, `failed` or `expired`. A waiting state
+   means an attempt started. It does not confirm that a window opened or a login succeeded.
+5. Use `{"action":"cancel"}` while waiting or `{"action":"logout"}` to disconnect.
+   Shutdown closes the connection. Logout also clears this workspace's local
+   ModKit browser profile and disables automatic reconnection. It does not sign
+   out other applications. A second MCP using the same profile returns `profile_busy`.
+
+### Automatic reconnection
+
+Once the first login succeeds with explicit opt-in, ModKit can reuse its own
+isolated Electron browser profile. MCP keeps a two-letter region alongside it
+under the current user's local application data, scoped by workspace path.
+Never attach this folder to support requests or share it between users.
+An ordinary MCP startup with the ModKit integration checks for the saved region
+and makes one attempt. In eager index builds, benchmarks and tests this is disabled.
+If Blizzard needs fresh confirmation, the user completes it privately. Use
+`status` to distinguish `autoLogin` (preference) from `authenticated` (live session).
+After a failed attempt use an explicit login. There is no retry loop.
+
+The broker passes no saved ticket. It only sends
+the authentication signal to the MCP process. It does not expose account data,
+list or publish maps, or sign into the Editor. Account calls and batches containing
+them are excluded from usage telemetry.
+
+### Provisioning the optional desktop host
+
+The pinned Blizzard JS distribution provides the backend. The desktop helper and
+its Python worker are separate host components. Obtain the reviewed desktop runtime
+from its maintainer. A terrain receipt alone cannot establish readiness.
+Use a trusted local installation outside writable map folders. Protect the runtime
+and configuration against modification. The Windows manifest defaults to
+`%LOCALAPPDATA%/SC2EditorMCP/BattleNet/desktop.json`. To override it set
+`SC2_MODKIT_BATTLENET_CONFIG` to an absolute file path in the host environment.
+An empty value disables the helper. The manifest has the following structure.
+
+```json
+{
+  "researchDirectory": "C:/Trusted/ModKit/Desktop",
+  "electronExecutable": "C:/Trusted/Electron/electron.exe",
+  "pythonExecutable": "C:/Trusted/Python/python.exe",
+  "supportFiles": {
+    "native_auth_policy.cjs": "<approved lowercase SHA-256>",
+    "bgs_client.py": "<approved lowercase SHA-256>"
+  },
+  "sha256": {
+    "electron": "<approved lowercase SHA-256>",
+    "python": "<approved lowercase SHA-256>",
+    "content_login.cjs": "<approved lowercase SHA-256>",
+    "content_worker.py": "<approved lowercase SHA-256>"
+  }
+}
+```
+
+Replace the example paths and placeholders with independently verified values.
+The two scripts and their imported modules must be in `researchDirectory`.
+The example shortens the support file list. Add a digest for every entry
+in `battleNetDesktop.supportFiles` in `scripts/modkit/pins.json`. The status
+response lists missing files or missing checksums. The host must also provide
+all transitive dependencies. Never put account details in this file. Restart MCP.
+The check covers the ModKit receipt, pinned desktop entry, executables, both
+scripts, imported modules, descriptors, public parameters, BSN metadata and native
+decoder. It cannot certify every transitive dependency or online service.
+
+The Windows deployment uses the interactive helper in the operator-supplied
+`deploy/runtime` package. Retain the package's original notices. Keep the bot,
+its settings, other accounts, private runtime and game-derived files out of Git.
+The tested local setup uses Electron 45.8.2, a private Python 3.13 environment
+with protobuf 7.36.2 and pefile 2024.8.26, and the package's locked Rust decoder.
+The decoder depends on Nick Carrillo's MIT-licensed `superiority-core` at
+`d312643305790a4215171f6717741a8e26e9e8c9`. The package expects metadata
+from build 97563. A newer installed game build does not replace these files.
+Keep the decoder at the Windows path specified by the package and preserve
+the relative paths in the support file list. If the deployment changes, verify
+its origin, update the local manifest and restart MCP. A `signed_out` status
+confirms the local file checks only. Online access requires a successful login.
+
+After building, run `node --import ./scripts/test-storage.mjs --test dist/tests/battleNet.test.js`.
+With a verified Blizzard installation set `SC2_TEST_MODKIT_DESKTOP=1` to also test
+its actual desktop backend with a simulated offline helper. No Blizzard account is needed.
