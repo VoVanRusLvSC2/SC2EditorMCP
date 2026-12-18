@@ -63,6 +63,10 @@ try {
     join(dist, "app", "tool-index.json"),
     JSON.stringify(buildToolIndex(all, workflow)),
   );
+  // This profile excludes checkpoint operations and has its own capability descriptions.
+  // Never infer its public contracts from the superset returned by "all".
+  const live = await list("editor-live");
+  await writeFile(join(dist, "app", "editor-live-index.json"), JSON.stringify(live));
 } finally {
   await rm(root, { recursive: true, force: true });
 }

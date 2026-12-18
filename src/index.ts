@@ -12,6 +12,18 @@ async function startup() {
     return minimalSession(root, selection);
   }
   if (
+    selection.profile === "editor-live" &&
+    process.env.SC2_MCP_EAGER !== "1" &&
+    !selection.unknown.length
+  ) {
+    const { editorLiveSession } = await import("./app/editorLiveSession.js");
+    const session = await editorLiveSession(root, selection);
+    if (session) {
+      if (process.env.SC2_BENCH_REPEATS) performance.mark("sc2.editorLive");
+      return session;
+    }
+  }
+  if (
     (selection.profile === "workflow" || selection.profile === "all") &&
     process.env.SC2_MCP_EAGER !== "1" &&
     !selection.unknown.length

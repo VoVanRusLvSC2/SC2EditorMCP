@@ -49,8 +49,8 @@ try {
   for (const profile of profiles.length
     ? profiles
     : ["minimal", "focused-data", "workflow", "all"]) {
-    // Only the four comparable profiles have a defined first-call workload.
-    const repeats = ["minimal", "focused-data", "workflow", "all"].includes(profile)
+    // Live discovery is a read-only call and does not connect to a window.
+    const repeats = ["minimal", "focused-data", "workflow", "all", "editor-live"].includes(profile)
       ? requested
       : 0;
     const start = performance.now();
@@ -78,9 +78,11 @@ try {
     let tools, ms, firstMs, begin;
     const warmMs = [];
     const request =
-      profile === "minimal"
-        ? { name: "project.history", arguments: { mode: "draft" } }
-        : { name: "data.query", arguments: { ids: ["Example"], includeDependencies: false } };
+      profile === "editor-live"
+        ? { name: "live.capabilities", arguments: {} }
+        : profile === "minimal"
+          ? { name: "project.history", arguments: { mode: "draft" } }
+          : { name: "data.query", arguments: { ids: ["Example"], includeDependencies: false } };
     const invoke = () => {
       begin = performance.now();
       send(

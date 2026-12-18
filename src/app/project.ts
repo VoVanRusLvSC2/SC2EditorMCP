@@ -72,16 +72,20 @@ export async function createProject(
   options: {
     loadUiSchema?: boolean;
     workspace?: Workspace;
+    /** Borrowed from a current-document session. That session owns its lifetime. */
+    externalLive?: LiveWorkspace;
     catalog?: CatalogServices;
     selection?: ModuleSelection;
     cascCacheRoot?: string;
   } = {},
 ) {
+  if (options.externalLive && options.externalLive.workspace !== options.workspace)
+    throw Error("LIVE_PROJECT_WORKSPACE_MISMATCH");
   const selection = options.selection ?? resolveModuleSelection();
   const [schema, cutsceneSchema, textSchema, aiSchema] = await Promise.all([
     options.loadUiSchema === false
       ? Promise.resolve(new SchemaRegistry())
-      : SchemaRegistry.loadBundled(),
+      : (options.externalLive?.workspace.schema ?? SchemaRegistry.loadBundled()),
     CutsceneSchemaRegistry.load(),
     TextSchemaRegistry.load(),
     AiSchemaRegistry.load(),
@@ -90,7 +94,8 @@ export async function createProject(
     scope = new ResourceScope();
   if (!options.workspace) await workspace.recover();
   const container: ModuleContainer<ProjectServices> = new ModuleContainer<ProjectServices>({
-    live: () => scope.own("live collaboration", new LiveWorkspace(workspace)),
+    live: () =>
+      options.externalLive ?? scope.own("live collaboration", new LiveWorkspace(workspace)),
     nativeGate: () => new NativeWorkflowGate(),
     nativeEditor: () => scope.own("Editor bridge", new NativeEditorBridge(workspace)),
     nativeGame: () => scope.own("Game bridge", new NativeGameBridge(workspace)),
