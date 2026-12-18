@@ -364,6 +364,7 @@ test(
     const { invoke } = await stdioClient(t, root, "all");
     const calls: [string, Record<string, unknown>, string][] = [
       ["modkit.runtime", {}, "encounter"],
+      ["modkit.updates", {}, "components"],
       ["data.entity_card", { id: "Warden", domain: "Unit" }, "state"],
       ["ui.review_hookups", { type: "UnitButton" }, "rows"],
       ["data.explain_usage", { id: "Pulse", domain: "Abil", reviewIsolation: true }, "isolation"],

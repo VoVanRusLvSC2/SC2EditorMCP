@@ -11,7 +11,7 @@
     },
     {
       "name": "ModKit-Blizzard runtime",
-      "version": "78104889bed092d901516044bd90734df8d5caac",
+      "version": "d4218ef890064108384e8b871081a02acaa86c87",
       "origin": "hometlt/ModKit-Blizzard",
       "author": "ModKit contributors",
       "license": null
@@ -299,6 +299,7 @@
     "PERFORMANCE.md",
     "FIVE_POINT_QUALITY_SYSTEM.md",
     "FOCUSED_ACCEPTANCE.md",
+    "EDITOR_LIVE.md",
     "LIVE_EDITOR.md"
   ],
   "publicationHolds": [

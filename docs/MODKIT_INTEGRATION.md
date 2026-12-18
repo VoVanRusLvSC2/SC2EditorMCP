@@ -2,7 +2,7 @@
 
 Our MCP uses public Host/SDK and SC2 bootloader from [ModKit](https://github.com/hometlt/ModKit) and [ModKit-Blizzard](https://github.com/hometlt/ModKit-Blizzard). `map.preview` uses their world renderer, not the `terrain.preview` technical picture.
 
-Install the optional local runtime with `npm run modkit:setup`. Node.js 22+, Git and npm/GitHub access are needed during installation. Reviewed sources are Core `7e3c856ba290b8abde55b1f7e4d93383179e8b9f` (image/model extensions) and Blizzard `78104889bed092d901516044bd90734df8d5caac`. Host/SDK platform packages retain Blizzard's declared vendor snapshot ABI; this is not an upgrade of the entire Core platform. Their hashes, revisions and local compatibility patches are recorded in `.modkit-runtime/ModKit-Blizzard/sc2-mcp-runtime.json`.
+Install the optional local runtime with `npm run modkit:setup`. Node.js 22+, Git and npm/GitHub access are needed during installation. Reviewed sources are Core `7e3c856ba290b8abde55b1f7e4d93383179e8b9f` (image/model extensions) and Blizzard `d4218ef890064108384e8b871081a02acaa86c87`. Host/SDK platform packages retain Blizzard's declared vendor snapshot ABI; this is not an upgrade of the entire Core platform. Their hashes, revisions and local compatibility patches are recorded in `.modkit-runtime/ModKit-Blizzard/sc2-mcp-runtime.json`.
 
 Once installed, restart MCP. `modkit.runtime` shows the state. The other directory is `SC2_MODKIT_HOME`; the installed game is `SC2_CASC_ROOT`.
 
@@ -149,3 +149,22 @@ Tests check the original native round-trip, preservation of unknown bytes, rejec
 The result of the local extension check: 180 profile tests and 34 transaction tests passed, no errors; one previous archive/shell fixture was missed. All 11 new terrain tests were performed with ModKit, without gaps. Normal/release build and lint modified files pass. Logs: `work/modkit-integration/terrain-{build,release-build,lint,tests-all,transaction-tests}.log`. For the current desktop connection, you need to restart MCP: it was not interrupted, reception was carried out in a fresh separate stdio process of the same build.
 
 `engineValidated=false`: Editor and game did not run. PNG shows a static ModKit model, not the exact path of a particular live unit. Dynamic state, accurate movement radius, engine collision/pathing rebuild and all SC2 Editor brushes are not declared. Unsupported raw format remains available for diagnosis or receives an explicit recording failure.
+
+## Offline version inventory
+
+Call `modkit.updates` with `{}` directly or through `modkit.batch`. It reads local
+pins and receipts without contacting upstream, running setup or opening a map.
+A matching release receipt still requires the normal integrity checks at use.
+`reported_only` is the version recorded by the local channel. An external probe
+may override it. A missing receipt is local to the configured path. The result
+does not establish which version is newest online.
+
+To stage the reviewed Game Toolkit source for comparison, run
+`python scripts/check-game-source.py <source-zip>`. The script checks the exact
+archive digest and Git revision before caching the source ZIP privately.
+`verified_source_only` cannot authorize a runtime upgrade. The installer uses
+the binary release pin and requires both archive and manifest digests.
+
+## Existing Blizzard runtime
+
+For a detached local installation at `78104889` with the reviewed `d4218ef8` commit already present, stop MCP clients and run `node scripts/modkit/upgrade-metadata.mjs`. The migration accepts only the reviewed documentation paths, rechecks patched components and preserves local changes. Restart MCP to load the updated receipt. A change to implementation files requires a rebuild.

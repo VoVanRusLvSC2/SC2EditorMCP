@@ -196,6 +196,7 @@ const fields: Record<string, string[]> = {
     "scope",
     "compiler",
   ],
+  "modkit.updates": ["offline", "upstreamChecked", "components", "restartRequired"],
   "modkit.runtime": [
     "reason",
     "terrainAvailable",

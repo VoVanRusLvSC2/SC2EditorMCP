@@ -4,5 +4,11 @@
   "frontendVersion": "0.1.0-dev",
   "asset": "SC2GameToolkit-0.1.0-dev.zip",
   "archiveSha256": "618d9a2bab1126135e022dd5142dacc525c0f55eb800d02b1a4ed51d18d165ef",
-  "manifestSha256": "6f0f429578aaa9546c10c5adff4a5c81b1d208b222151a0e08e8172d4fcec183"
+  "manifestSha256": "6f0f429578aaa9546c10c5adff4a5c81b1d208b222151a0e08e8172d4fcec183",
+  "sourceCandidate": {
+    "version": "0.1.0-dev.13",
+    "revision": "83ef974164da6724aaae79e86bdb28a2af2b4a05",
+    "sha256": "2728456e2811f1811c4a97325f571527d32738978be45d64b654ea27b53ba602",
+    "bytes": 1219245
+  }
 }
