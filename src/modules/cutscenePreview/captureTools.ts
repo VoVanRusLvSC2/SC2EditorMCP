@@ -12,7 +12,7 @@ export const captureRequestSchema=z.object({
  width:z.number().int().min(160).max(1920).default(1280),height:z.number().int().min(120).max(1080).default(720),
  camera:z.string().min(1).max(128).default('director'),locale:z.enum(['enUS','ruRU']).default('enUS'),
  textureMaxSize:z.union([z.literal(512),z.literal(1024),z.literal(2048)]).default(1024),
- lightQuality:z.number().int().min(0).max(4).optional(),lightPreset:z.string().min(1).max(128).default('DefaultLight'),postprocess:z.boolean().default(true),
+ lightQuality:z.number().int().min(0).max(4).optional(),lightPreset:z.string().min(1).max(128).default('DefaultLight'),postprocess:z.boolean().default(true),displayGain:z.number().min(0.25).max(4).optional(),
  filters:z.array(z.string().min(1).max(128)).max(32).optional(),showGuides:z.boolean().default(true),
  ticksPerSecond:z.number().positive().max(1e9).optional(),includeImage:z.boolean().default(true),
  packages:z.array(z.string().regex(/^(mods|campaigns)\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.sc2(mod|campaign)$/)).min(1).max(12).optional()

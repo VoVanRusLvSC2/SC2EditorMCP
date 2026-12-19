@@ -453,3 +453,7 @@ Use `actor.add.localModel` inside `cutscene.compose` or `cutscene.apply` to bind
 For a direct M3 actor, the native editor adds 90° to Object Z facing, just as it does for a catalog model. A model built nose-forward along local +X therefore needs a facing of -90° to travel along world +X. Omit rotation for the native default or set `rotation` to `[0, 0, -90]`. An explicit zero Z points that nose toward +Y. Use the same convention for the scenery and effect anchors. Parent the roll to a bone when it must remain on a model-local axis. Local lights use world positions, so verify their distance to each emitter after turning the hull. The preview leaves direct models with `useSceneRotation` enabled on the previous path until that case is verified separately.
 
 The clip preflight checks sequence metadata. Verify the actual geometry, textures, rig, lighting and camera cuts through `cutscene.preview` and on the target Editor build.
+
+### WebGL display calibration
+
+Use the optional `displayGain` multiplier (0.25–4, default 1) with postprocessing enabled for a specific preview or capture. The graded WebGL pass multiplies RGB after the color map and before clamping. Ungraded views, CPU images, the underlying light preset and native XML retain their authored values. Keep a separate set of reference images to evaluate any adjustment. Beacon 07 uses 0.89 for its WebGL viewer only, fitted on 16 reference frames and tested on 15 other frames in the same scene.

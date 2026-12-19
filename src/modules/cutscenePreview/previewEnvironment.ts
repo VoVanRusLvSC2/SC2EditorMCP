@@ -66,6 +66,12 @@ export async function preparePreviewEnvironment(
         detail: r.object + ":" + r.cameraIndex,
       });
   scene.postprocess = request.postprocess ?? true;
+  if (request.displayGain !== undefined) {
+    const gain = request.displayGain;
+    if (!scene.postprocess || !Number.isFinite(gain) || gain < 0.25 || gain > 4)
+      throw new Error("displayGain requires postprocessing and a finite multiplier from 0.25 to 4");
+    scene.displayGain = gain;
+  } else delete scene.displayGain;
   scene.lookAtTypes = resolveLookAtStyles(gameUiTexts);
   const level=request.lightQuality;
   if(level!==undefined){

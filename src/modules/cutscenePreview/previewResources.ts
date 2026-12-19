@@ -4,6 +4,7 @@ import type { PreviewScene } from "./types.js";
 export interface CutscenePreviewRequest {
   file: string;
   postprocess?: boolean;
+  displayGain?: number;
   locale?: "enUS" | "ruRU";
   lightQuality?: number;
   lightPreset?: string;

@@ -148,6 +148,7 @@ export function previewReport(
       conversationSubtitles: true,
       masterAudioClock: true,
       postprocess: scene.postprocess ? "approximate-gpu" : false,
+      displayGain: scene.postprocess ? scene.displayGain ?? 1 : undefined,
       geometry: true,
       skeletalClips: true,
       directorCameras: true,
