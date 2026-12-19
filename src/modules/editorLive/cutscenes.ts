@@ -11,7 +11,7 @@ import type { EditorWindow } from "./desktop.js";
 import { readDocumentState } from "./documentState.js";
 import { inspectArchive } from "../../archive/archiveAdapter.js";
 import { ComponentTransfer } from "./componentTransfer.js";
-import { CutsceneDocument } from "../cutscene/document.js";
+import {inspectExport,exportInspection} from "./cutsceneInspection.js";
 
 import {cutscenePreviewSchema,timeMs,speedRead,speedPresets} from "./cutscenePlayback.js";
 export {cutscenePreviewSchema} from "./cutscenePlayback.js";
@@ -21,6 +21,7 @@ const timelineTargetSchema = documentTargetSchema.extend({
   expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
 });
 export const cutsceneExportSchema = timelineTargetSchema.extend({
+  inspect: exportInspection.optional(),
   expectedScene: timelineTargetSchema.shape.expectedScene.refine(name =>
     // eslint-disable-next-line no-control-regex -- reject invalid Windows file-name characters
     !/[<>:"/\\|?*\x00-\x1f]|[.\s]$/u.test(name) &&
@@ -433,10 +434,8 @@ export class LiveCutscenes {
         if (!documentSceneActive(after, args.expectedScene) || after.timeline?.fingerprint !== timeline.fingerprint ||
             after.playing !== false || after.timeMs !== before.timeMs)
           throw Error("LIVE_CUTSCENE_EXPORT_CONTEXT_CHANGED");
-        const document = new CutsceneDocument(exported.source);
-        if (document.root().tag !== "CutsceneState" || document.diagnostics.some(item => item.severity === "error"))
-          throw Error("LIVE_CUTSCENE_EXPORT_SOURCE_INVALID");
-        return { ...context, ...exported, scene: after.scene, status: "exported" as const };
+        const extra=await inspectExport(exported.source,after.timeMs,args.inspect);
+        return { ...context, ...exported, ...extra, scene: after.scene, status: "exported" as const };
       }
       if ("layer" in args) {
         const timeline = before.timeline;

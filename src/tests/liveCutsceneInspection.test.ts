@@ -1,0 +1,22 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { exportInspection, inspectExport } from "../modules/editorLive/cutsceneInspection.js";
+const source =
+  '<CutsceneState><CCutsceneNodeActor guid="10"><CCutsceneNodeModelMaterial guid="21" modelMaterialType="Glaze" modelMaterialModel="Pulse"><CCutsceneElementModelMaterial guid="22" start="500" duration="100" anim="Stand"/></CCutsceneNodeModelMaterial></CCutsceneNodeActor><CCutsceneNodeLight guid="24" type="1" minimumLightLevel="2" range="10"/></CutsceneState>';
+test("Live Cutscene export inspects a single validated snapshot without replaying the editor request", async () => {
+  assert.deepEqual(await inspectExport(source, undefined), {});
+  const at = await inspectExport(source, 550, { domain: "materials" });
+  assert.equal(at.inspection?.items[0].active, true);
+  assert.equal(at.inspection?.engineValidated, false);
+  const after = await inspectExport(source, 550, { domain: "materials", time: 600 });
+  assert.equal(after.inspection?.items[0].active, false);
+  assert.equal(after.inspection?.sourceSha256, at.inspection?.sourceSha256);
+  assert.equal(
+    (await inspectExport(source, 550, { domain: "lighting", quality: 1 })).inspection?.items[0]
+      .active,
+    false,
+  );
+  await assert.rejects(inspectExport("<Other/>", 550, { domain: "lighting" }), /SOURCE_INVALID/);
+  await assert.rejects(inspectExport(source, undefined, { domain: "lighting" }), /CLOCK_UNKNOWN/);
+  assert.throws(() => exportInspection.parse({ domain: "materials", limit: 999 }));
+});

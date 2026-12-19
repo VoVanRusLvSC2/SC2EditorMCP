@@ -86,7 +86,7 @@ export function registerComponentTools(server: McpServer, live: EditorLiveWorksp
     "live.cutscene.export",
     {
       description:
-        "Read the current native XML of an active paused document scene, including unsaved edits and property keys. Pass expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview. Uses the original Export Cutscene dialog and a private copy of the scene file with the same basename. The map is kept open without Save.",
+        "Read the current native XML of an active paused document scene, including unsaved edits and property keys. Pass expectedScene, expectedTimelineFingerprint and expectedSha256 from live.cutscene.preview. Uses the original Export Cutscene dialog and a private copy of the scene file with the same basename. Optionally inspect materials, lighting or effects from this same XML snapshot. The map is kept open without Save.",
       inputSchema: cutsceneExportSchema,
     },
     async (a) => result(await live.cutscenes.exportScene(a)),
