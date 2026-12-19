@@ -21,6 +21,10 @@ Use a full Git checkout and the supported Windows build environment with Node.js
 24.14.1. Run `npm ci`, `npm run test:fixtures`, `npm run archive:build` and
 `npm run casc:build` before running the public suite. Set `SC2_MCP_PUBLIC_OFFLINE=1`
 only for a clean public checkout. Hosted CI never requests private ModKit source or a token.
+When no SC2_CASC_ROOT is supplied, the two public document and mission creation tests
+load a synthetic CASC catalog in the SDK child process. They still exercise real planning,
+archive writes, reopening and mission resume. They do not prove native game data access.
+Strict mode always requires installed data. An explicitly configured game source must work.
 For full local testing follow [local setup](MODKIT_INTEGRATION.md) with the pinned sources. The terrain setup installs the terrain
 adapter from the pinned Blizzard extension. It does not certify Core,
 image codecs, or the full ModKit runtime.

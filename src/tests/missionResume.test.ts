@@ -1,3 +1,4 @@
+import { sdkGameSource } from "./support/gameSource.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -36,12 +37,13 @@ type MissionResult<K extends "plan" | "resume" | "apply"> = Awaited<
   ReturnType<MissionWorkspace[K]>
 >;
 
-async function openMcp(root: string, preload?: string) {
+async function openMcp(root: string, preload?: string, install = process.env.SC2_CASC_ROOT) {
   const client = new Client({ name: "mission-restart-acceptance", version: "1" });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [...(preload ? ["--import", pathToFileURL(preload).href] : []), "dist/index.js"],
-    env: { SC2_UI_ROOT: root, SC2_MCP_PROFILE: "workflow", SC2_MCP_MODULES: "" },
+    env: { SC2_UI_ROOT: root, SC2_MCP_PROFILE: "workflow", SC2_MCP_MODULES: "",
+      ...(install ? { SC2_CASC_ROOT: install } : {}), SC2_GAME_ALLOW_LAUNCH: "0" },
     stderr: "pipe",
   });
   await client.connect(transport);
@@ -389,15 +391,10 @@ test(
     skip: !archiveBackendAvailable(),
   },
   async (t) => {
-    const install = process.env.SC2_CASC_ROOT ?? "C:/Program Files (x86)/StarCraft II";
-    try {
-      await fs.access(path.join(install, ".build.info"));
-    } catch {
-      t.skip("SC2 install unavailable");
-      return;
-    }
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-mission-new-"));
     t.after(() => fs.rm(root, { recursive: true, force: true }));
+    const source = await sdkGameSource(t, root);
+    if (!source) return;
     const spec = {
       version: 2,
       mode: "create",
@@ -419,7 +416,7 @@ test(
     type LayoutResult = ReturnType<
       typeof import("../modules/mission/layout.js").planMissionLayouts
     >;
-    const author = await openMcp(root);
+    const author = await openMcp(root, source.preload, source.install);
     let created: Created;
     try {
       const layout = async () =>
@@ -480,7 +477,7 @@ test(
     } finally {
       await author.close();
     }
-    const followup = await openMcp(root);
+    const followup = await openMcp(root, source.preload, source.install);
     try {
       const resumed = await followup.call("resume");
       assert.deepEqual(resumed.current, created.current);

@@ -1,3 +1,5 @@
+import { pathToFileURL } from "node:url";
+import { sdkGameSource } from "./support/gameSource.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
@@ -67,10 +69,15 @@ test('strict foundation inspect detects an external file and altered version byt
 test('packed mod is actually reopened by native archive backend with the exact fresh entry manifest',async t=>{const f=await fixture(t),p=await f.document.plan({kind:'mod',modType:'extension',destination:'mod',dependencies:{mode:'custom',entries:[]}});const out=await f.document.create(p.id,false,'packed');assert.equal(out.created,true);const m=await inspectArchive(path.join(f.root,'mod.SC2Mod'));assert.equal(m.entries.filter(e=>!e.internal).length,p.foundation.files.length);await extractArchive(path.join(f.root,'mod.SC2Mod'),path.join(f.root,'reopened'));assert.deepEqual(await directoryManifest(path.join(f.root,'reopened')),p.foundation.files);});
 
 test('real SDK creates an empty document through the registered MCP tools with a supplied local game source', {timeout:30000}, async t=>{
- const f=await fixture(t),install=path.join(f.root,'game'),env=Object.fromEntries(Object.entries(process.env).filter((entry):entry is[string,string]=>entry[1]!==undefined));delete env.SC2_MCP_MODULES;env.SC2_UI_ROOT=f.root;env.SC2_MCP_PROFILE='document';env.SC2_CASC_ROOT=install;
- // This is a real native CASC-reader test when the installed game is available.
- const actual='C:/Program Files (x86)/StarCraft II';try{await fs.stat(path.join(actual,'.build.info'));}catch{t.skip('Installed SC2 is unavailable');return;}env.SC2_CASC_ROOT=actual;
- const client=new Client({name:'document-creation-test',version:'1'});try{await client.connect(new StdioClientTransport({command:process.execPath,args:['dist/index.js'],env,stderr:'pipe'}));
+ const f = await fixture(t);
+ const source = await sdkGameSource(t, f.root);
+ if (!source) return;
+ const env = {
+   SC2_UI_ROOT: f.root, SC2_MCP_PROFILE: "document", SC2_GAME_ALLOW_LAUNCH: "0",
+   SC2_CASC_ROOT: source.install,
+ };
+ const args = [...(source.preload ? ["--import", pathToFileURL(source.preload).href] : []), "dist/index.js"];
+ const client=new Client({name:'document-creation-test',version:'1'});try{await client.connect(new StdioClientTransport({command:process.execPath,args,env,stderr:'pipe'}));
  const call=async(name:string,args:Record<string,unknown>={})=>{const r=await client.callTool({name,arguments:args});assert.notEqual(r.isError,true,JSON.stringify(r));if(r.content[0].type!=='text')throw Error('Expected text');return JSON.parse(r.content[0].text);};
  const tools=await client.listTools(), names=new Set(tools.tools.map(t=>t.name));for(const name of ['document.plan','document.create','document.inspect','document.components.inspect','document.components.apply','document.metadata.inspect','document.metadata.apply'])assert.ok(names.has(name),name);
  const p=await call('document.plan',{kind:'mod',modType:'extension',destination:'sdk-extension',dependencies:{mode:'standard',expansion:'liberty',campaign:false}});assert.equal(p.valid,true);const created=await call('document.create',{planId:p.id,dryRun:false});assert.equal(created.created,true);assert.equal((await call('document.inspect',{directory:'sdk-extension'})).valid,true);
