@@ -463,3 +463,7 @@ Use the optional `displayGain` multiplier (0.25–4, default 1) with postprocess
 Pause playback and select a visible, unlocked actor in the inspector. Use **Сдвиг XYZ** and drag the X, Y or Z handle. Hold Shift to snap to 0.1 world units. The viewer projects world axes through the active camera. It hides axes parallel to the view and rejects constrained actors and conflicting or nonlinear channels. Moving an animated axis upserts a key at the nearest native tick. On a new track a single key affects the whole scene. Add a second key to interpolate.
 
 **Правки JSON** exports the arguments for `cutscene.apply` with `dryRun: true` and the original source SHA-256. Review the diff before staging. **Сброс** discards every movement in the preview. Reloading also discards these edits. This does not change the open Editor document.
+
+### Capture a new camera from the viewport
+
+Drag to orbit. Shift-drag or use the middle button to pan in the rolled view plane. Alt-drag rotates at a fixed eye position. Ctrl-drag changes roll. The wheel changes distance and Shift-wheel adjusts field of view. Press **D** to return to Director. **Камера JSON** exports the current eye, target, roll, FOV convention and clipping planes as a new static target camera from the current tick to the scene end. Review this independent `cutscene.apply` dry run before changing any Director cuts. Re-export other drafts after committing a change to the same source.

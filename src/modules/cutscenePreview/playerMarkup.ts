@@ -17,7 +17,7 @@ export function playerMarkup(scene: PreviewScene, dataScripts: string, bootstrap
         <details><summary>Animation</summary><div class="menu-popover"><button data-editor-action="play">Воспроизведение · Space</button><button data-editor-action="start">В начало · Home</button><button data-editor-action="end">В конец · End</button></div></details>
     </nav>
     <div class="editor-toolbar">
-        <button id="play">▶ Воспроизвести</button><select id="camera" aria-label="Камера"></select>
+        <button id="play">▶ Воспроизвести</button><select id="camera" aria-label="Камера"></select><button type="button" id="export-camera" title="Экспортировать текущий ракурс как новую камеру. Монтаж Director сохраняется.">Камера JSON</button>
         <select id="mode" aria-label="Режим рендера"><option value="solid">Материалы</option><option value="ungraded">Материалы · без LUT</option><option value="wireframe">Каркас</option><option value="skeleton">Скелет</option></select>
         <select id="speed" aria-label="Скорость"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select>
         <label><input id="sound" type="checkbox" checked>Звук</label><label><input id="subtitles" type="checkbox" checked>Субтитры</label><label><input id="effects" type="checkbox" checked>Эффекты</label><label><input id="scene-loop" type="checkbox">Повтор</label>
@@ -47,7 +47,7 @@ export function playerMarkup(scene: PreviewScene, dataScripts: string, bootstrap
         <details><summary>Исходные свойства</summary><pre id="object-info"></pre></details><output id="playback-event" aria-live="polite"></output><pre id="active"></pre><details><summary>Диагностика: ${scene.issues.length}</summary><pre>${esc(JSON.stringify(scene.issues, null, 2))}</pre></details>
     </aside>
 </main>
-<footer><input id="time" type="range" aria-label="Время сцены" min="0" step="1" value="0"><b id="stamp"></b><p>Мышь: вращение · колесо: отдаление от текущей камеры · D: Director</p><small class="note">WebGL2 · материалы из CASC · SC2 Key/Fill/Back · Fog/Light/RTT. HDR/Bloom/DOF/AO приблизительные; тени и совпадение с движком SC2 не подтверждены.</small></footer>
+<footer><input id="time" type="range" aria-label="Время сцены" min="0" step="1" value="0"><b id="stamp"></b><p>Мышь — орбита · Shift — сдвиг · Alt — осмотр · Ctrl — крен · колесо — наезд · Shift+колесо — FOV · D — Director</p><small class="note">WebGL2 · материалы из CASC · SC2 Key/Fill/Back · Fog/Light/RTT. HDR/Bloom/DOF/AO приблизительные; тени и совпадение с движком SC2 не подтверждены.</small></footer>
 ${timelineMarkup({...scene,duration:createPlaybackKernel().duration(scene)})}<output id="status" role="status">Подготовка WebGL2…</output>
 ${dataScripts}<script>${bootstrapScript}</script></body></html>`;
 }

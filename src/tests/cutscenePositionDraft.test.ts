@@ -106,3 +106,33 @@ test("perspective inverse tracks inclined axes in a rolled viewport", () => {
     }
   }
 });
+
+test("detached camera snapshot validates against the public native schema", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "cutscene-view-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const w = new CutsceneWorkspace(root, await CutsceneSchemaRegistry.load());
+  const nav = createCameraNavigation({
+    id: "nav",
+    name: "N",
+    eye: [-2, 4, 8],
+    target: [0, 0, 0],
+    roll: 25,
+    fov: 43,
+    near: 0.03,
+    far: 100,
+    vertical: true,
+    curves: [],
+  });
+  nav.pan(36, 15, 1920, 1080);
+  const draft = nav.snapshot(file, "test", 100, 500);
+  const scene = parsePreviewScene(
+    (await w.compose({ file, operations: draft.operations })).source,
+    file,
+  );
+  assert.equal(scene.shots.length, 0);
+  const view = scene.cameras[0];
+  assert.ok(view.vertical);
+  assert.equal(view.roll, 25);
+  view.eye.forEach((n, i) => assert.ok(Math.abs(n - nav.camera().eye[i]) < 1e-5));
+});
+import { createCameraNavigation } from "../modules/cutscenePreview/navigation.js";

@@ -52,7 +52,7 @@ export const manualCoverage={
       ],
       "title": "Все схемы управления камерой",
       "status": "partial",
-      "scope": "Orbit/zoom есть; truck, pan, mouse-look, roll, FOV и пользовательские профили горячих клавиш не совпадают с редактором.",
+      "scope": "Орбита, панорама, сдвиг, наезд, наклон горизонта, FOV и экспорт отдельной камеры. Профили клавиш и точное совпадение с Editor не проверены.",
       "proof": "src/modules/cutscenePreview/viewer.ts"
     },
     {
