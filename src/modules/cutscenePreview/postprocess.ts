@@ -12,7 +12,23 @@ precision highp float;in vec2 uv;out vec4 color;uniform sampler2D image,depthIma
  ${colorMath.shader()}
  void main(){vec3 c=texture(image,uv).rgb;if(stage==1){vec3 b=vec3(0.);float weight=0.;for(int i=-4;i<=4;i++){float w=exp(-float(i*i)/8.);vec3 t=texture(image,uv+axis*float(i)).rgb;t*=max(0.,max(max(t.r,t.g),t.b)-hdr.y)/max(.0001,max(max(t.r,t.g),t.b));b+=t*w;weight+=w;}color=vec4(b/weight,1.);return;}if(stage==2){vec3 b=vec3(0.);float weight=0.;for(int i=-4;i<=4;i++){float w=exp(-float(i*i)/8.);b+=texture(image,uv+axis*float(i)).rgb*w;weight+=w;}color=vec4(b/weight,1.);return;}
  float z=depthAt(uv);if(optics.w>0.){float radius=clamp(abs(z-optics.x)/max(z,.01)/max(optics.y,.1)*optics.z,0.,optics.z);vec3 sum=c;for(int i=0;i<8;i++){float a=float(i)*.785398;sum+=texture(image,uv+vec2(cos(a),sin(a))*pixel*radius).rgb;}c=sum/9.;}
- if(ao.w>0.&&z<clips.y*.99){float occ=0.;float radius=clamp(ao.x/max(z,.01)/pixel.y,1.,24.);for(int i=0;i<8;i++){float a=float(i)*.785398;float other=depthAt(uv+vec2(cos(a),sin(a))*pixel*radius);occ+=step(other+ao.y,z)*exp(-abs(z-other)/max(.001,ao.x));}c*=clamp(1.-occ/8.*ao.z,.1,1.);}
+ // Reduce distant subpixel self-occlusion on smoothly varying surfaces.
+ if(ao.w>0.&&z<clips.y*.99){
+  float projected=ao.x/max(z,.01)/pixel.y;
+  float radius=clamp(projected,1.,24.);
+  float occ=0.;
+  for(int i=0;i<4;i++){
+   float a=float(i)*.785398;
+   vec2 stepUV=vec2(cos(a),sin(a))*pixel*radius;
+   float left=z-depthAt(uv-stepUV),right=z-depthAt(uv+stepUV);
+   float slope=min(abs(left),abs(right));
+   vec2 delta=vec2(left,right);
+   vec2 weight=exp(-abs(delta)/max(.001,ao.x));
+   float bias=max(ao.y,slope+.001);
+   occ+=dot(smoothstep(vec2(bias),vec2(bias+.25*ao.x),delta),weight);
+  }
+  c*=clamp(1.-smoothstep(1.,3.,projected)*occ/8.*ao.z,.2,1.);
+ }
  c+=texture(bloomImage,uv).rgb*hdr.z;float luma=dot(c,vec3(.35,.5,.125));if(luma>0.){if(toneControls.y>0.&&toneOperator!=0)c=mix(c,vec3(luma),clamp((luma-1.5)/luma,0.,1.));c=globalTone(luma,toneOperator,hdr.x,toneControls.x,hdr.w)*c/luma;}else c=vec3(0.);
  c=previewColorMap(c);color=vec4(clamp(c,0.,1.),1.);}`;
  const compile=(type:number,text:string)=>{const s=gl.createShader(type)!;gl.shaderSource(s,text);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('POSTPROCESS_SHADER: '+gl.getShaderInfoLog(s));return s;},program=gl.createProgram()!;for(const [type,text]of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]as const){const s=compile(type,text);gl.attachShader(program,s);gl.deleteShader(s);}gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error('POSTPROCESS_LINK');const uniforms=new Map<string,WebGLUniformLocation|null>(),location=(name:string)=>{if(!uniforms.has(name))uniforms.set(name,gl.getUniformLocation(program,name));return uniforms.get(name)!;};

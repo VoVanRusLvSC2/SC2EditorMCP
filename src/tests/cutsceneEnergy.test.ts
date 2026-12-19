@@ -1,0 +1,313 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import sharp from "sharp";
+import { CutsceneWorkspace } from "../modules/cutscene/workspace.js";
+import { CutsceneSchemaRegistry } from "../modules/cutscene/schemaRegistry.js";
+import { parsePreviewScene } from "../modules/cutscenePreview/scene.js";
+import { createPreviewKernel } from "../modules/cutscenePreview/kernel.js";
+import { createEnvironmentKernel } from "../modules/cutscenePreview/environment.js";
+import { resolveGlobalLighting } from "../modules/lighting/catalog.js";
+import { cutsceneCoverage } from "../modules/cutscenePreview/manualCoverage.js";
+import { reduceCurve } from "../modules/cutscene/reduceCurve.js";
+import type { CutsceneOperation } from "../modules/cutscene/types.js";
+
+const file = "Base.SC2Data/Cutscenes/Luminous.SC2Cutscene";
+async function fixture(t: test.TestContext) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "cutscene-energy-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  return new CutsceneWorkspace(root, await CutsceneSchemaRegistry.load());
+}
+const effects: CutsceneOperation[] = [
+  {
+    op: "actor.add",
+    name: "Ship",
+    as: "ship",
+    modelLink: "Runner",
+    duration: 2000,
+    position: [1, 2, 3],
+    rotation: [0, 0, -90],
+  },
+  { op: "material.add", as: "wave", actor: "@ship", name: "Wave", mode: "Glaze", model: "Pulse" },
+  { op: "material.animate", track: "@wave", start: 400, duration: 600, anim: "Stand" },
+  { op: "material.update", track: "@wave", name: "Energy" },
+  {
+    op: "lighting.rig",
+    as: "rig",
+    name: "Orbital",
+    duration: 2000,
+    sources: [
+      { as: "engine", name: "Drive", point: { position: [0, 0, 0], range: 4, color: [0, 0.5, 1] } },
+      {
+        as: "rim",
+        name: "Rim",
+        spot: {
+          position: [0, 0, 0],
+          range: 10,
+          color: [1, 0.8, 0.5],
+          target: [0, 0, -1],
+          hotspot: 0.2,
+          falloff: 0.75,
+        },
+      },
+    ],
+  },
+  { op: "light.aim", light: "@rim", target: [1, 2, 3] },
+  { op: "light.pulse", light: "@engine", start: 100, rise: 200, hold: 200, fall: 100, peak: 3 },
+  { op: "light.attach", light: "@engine", actor: "@ship", offset: [-1, 0, 0], duration: 2000 },
+  {
+    op: "property.animate",
+    object: "@ship",
+    property: "positionY",
+    keyframes: [0, 500, 1000, 1500, 2000].map((time) => ({ time, value: 2 + time / 500 })),
+  },
+];
+test("quality variants, sorted time keys, inheritance and empty catalog records", () => {
+  const xml =
+    '<Catalog><CLight id="DefaultLight"><ToDInfoArray AmbientColor=".2,.3,.4"/></CLight><CLight id="Orb"><ToDInfoArray TimeOfDay="12"/><ToDInfoArray TimeOfDay="3"/></CLight><CLight id="Orb_Low" parent="Orb"/><CLight id="Empty"/></Catalog>';
+  const r = resolveGlobalLighting([xml], "Orb", 0, 1);
+  assert.equal(r.preset, "Orb_Low");
+  assert.deepEqual(
+    r.selection?.orderedKeys.map((k) => k.time),
+    [3, 12],
+  );
+  assert.equal(resolveGlobalLighting([xml], "Orb", 0, 2).preset, "Orb");
+  assert.equal(resolveGlobalLighting([xml], "Empty").selection?.empty, true);
+  assert.equal(resolveGlobalLighting([xml], "Empty").preset, "Empty");
+  assert.equal(resolveGlobalLighting([xml], "Absent", 9).selection?.variant, "default");
+  assert.deepEqual(resolveGlobalLighting([xml], "Absent", 9).ambient, [0.2, 0.3, 0.4]);
+  assert.equal(resolveGlobalLighting([], "Missing").selection?.variant, "synthetic");
+});
+test("Glaze and lighting survive native serialization, aiming and pulse windows", async (t) => {
+  const w = await fixture(t);
+  const result = await w.compose({ file, operations: effects });
+  assert.ok(result.accepted, JSON.stringify(result.validation.diagnostics).slice(0, 600));
+  const scene = parsePreviewScene(result.source, file);
+  const track = scene.actors[0].materialTracks![0];
+  assert.equal(track.mode, "Glaze");
+  assert.equal(track.model, "Pulse");
+  assert.deepEqual(
+    track.clips.map((c) => [c.start, c.end]),
+    [[400, 1000]],
+  );
+  const k = createPreviewKernel(),
+    env = createEnvironmentKernel(k);
+  const lamps = env.lights(scene, k.sample(scene, 350));
+  const spot = lamps.find((l) => l.type === 2)!;
+  assert.ok(
+    spot.direction.every((v, i) => Math.abs(v - (i + 1) / Math.sqrt(14)) < 1e-5),
+    String(spot.direction),
+  );
+  const point = lamps.find((l) => l.type === 1)!;
+  assert.deepEqual(point.color, [0, 1.5, 3]);
+  assert.equal(result.lightAttachment, "baked-world-curves");
+  assert.ok(!result.source.includes("minimumLightLevel"));
+});
+test("material conflicts, wrong hosts and invalid spot shapes are atomic", async (t) => {
+  const w = await fixture(t);
+  const initial = await w.compose({ file, operations: effects }, { stage: false, dryRun: false });
+  await assert.rejects(
+    w.apply(file, [
+      { op: "material.animate", track: "name:Energy", start: 999, duration: 4, anim: "Stand" },
+    ]),
+    /OVERLAP/,
+  );
+  await assert.rejects(w.apply(file, [{ op: "material.remove", track: "name:Ship" }]), /EXPECTED/);
+  await assert.rejects(
+    w.apply(file, [{ op: "light.aim", light: "name:Drive", target: [0, 0, 1] }]),
+    /AIM_REQUIRES/,
+  );
+  await assert.rejects(
+    w.apply(file, [
+      {
+        op: "light.update",
+        light: "name:Rim",
+        spot: {
+          position: [0, 0, 1],
+          color: [0, 1, 1],
+          range: 2,
+          hotspot: 1,
+          falloff: 0.9,
+          target: [0, 0, 0],
+        },
+      },
+    ]),
+    /CONE/,
+  );
+  assert.equal((await w.open(file)).source, initial.source);
+  const replacement = await w.apply(
+    file,
+    [{ op: "material.update", track: "name:Energy", mode: "Replacement" }],
+    { dryRun: false, stage: true },
+  );
+  assert.equal(replacement.accepted, true);
+  assert.match((await w.open(file)).source, /modelMaterialType="Replacement"/);
+  await w.apply(file, [{ op: "material.remove", track: "name:Energy" }], {
+    dryRun: false,
+    stage: true,
+  });
+  assert.doesNotMatch((await w.open(file)).source, /NodeModelMaterial/);
+});
+test("bounded reduction pins holds and extrema and rejects duplicate times", () => {
+  assert.deepEqual(
+    reduceCurve(
+      [
+        [0, 1],
+        [1, 1],
+        [2, 2],
+        [3, 3],
+        [4, 2],
+        [5, 2],
+      ],
+      1,
+    ),
+    [0, 1, 3, 4, 5],
+  );
+  assert.throws(
+    () =>
+      reduceCurve(
+        [
+          [1, 0],
+          [1, 1],
+        ],
+        0,
+      ),
+    /INVALID_CURVE/,
+  );
+  const report = cutsceneCoverage(undefined, undefined, "features");
+  assert.equal(report.matrix?.length, 56);
+  assert.ok(report.matrix?.every((item) => item.game === "not-run" && item.editor === "not-run"));
+});
+test("split preserves source time, numeric upsert avoids duplicates and splice refuses occupied edits", async (t) => {
+  const w = await fixture(t);
+  const result = await w.compose({
+    file,
+    operations: [
+      effects[0],
+      { op: "animation.layer.add", object: "@ship", as: "layer" },
+      {
+        op: "animation.add",
+        layer: "@layer",
+        anim: "Stand",
+        as: "clip",
+        start: 0,
+        duration: 1800,
+        startOffset: 25,
+        timeScale: 1.5,
+      },
+      { op: "timeline.split", block: "@clip", time: 600, as: "right" },
+      { op: "timeline.splice", elements: ["@right"], time: 600, delta: 100 },
+      {
+        op: "property.animate",
+        object: "@ship",
+        as: "x",
+        property: "positionX",
+        keyframes: [
+          { time: 0, value: 1 },
+          { time: 300, value: 3 },
+        ],
+      },
+      { op: "curve.autokey", track: "@x", time: 150, value: 2 },
+      { op: "curve.autokey", track: "@x", time: 150, value: 2.5 },
+    ],
+  });
+  const actor = parsePreviewScene(result.source, file).actors[0];
+  assert.deepEqual(
+    actor.clips.map((c) => [c.start, c.end, c.offset]),
+    [
+      [0, 600, 25],
+      [700, 1900, 925],
+    ],
+  );
+  assert.deepEqual(
+    actor.curves[0].keys.map((k) => k.value),
+    [1, 2.5, 3],
+  );
+});
+test(
+  "new tools work through both public transports and enforce revision guards",
+  { timeout: 120000 },
+  async (t) => {
+    const w = await fixture(t);
+    const client = new Client({ name: "fx-tools", version: "1" });
+    const image = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: "#04aabb" },
+    })
+      .png()
+      .toBuffer();
+    await fs.writeFile(path.join(w.root, "a.png"), image);
+    await fs.writeFile(path.join(w.root, "b.png"), image);
+    try {
+      await client.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: [path.resolve("dist/index.js")],
+          stderr: "pipe",
+          env: { SC2_UI_ROOT: w.root, SC2_MCP_PROFILE: "all", SC2_GAME_ALLOW_LAUNCH: "0" },
+        }),
+      );
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const result = await client.callTool({ name, arguments: args });
+        const raw = (result.content as Array<{ text: string }>)[0].text;
+        assert.ok(!result.isError, name + raw.slice(0, 360));
+        return JSON.parse(raw);
+      };
+      const direct = await call("cutscene.compose", {
+        file,
+        operations: effects,
+        dryRun: false,
+        stage: true,
+      });
+      assert.equal(direct.accepted, true, JSON.stringify(direct).slice(0, 430));
+      const steps = [
+        { id: "m", tool: "cutscene.materials.inspect", args: { file }, select: ["total"] },
+        { id: "l", tool: "cutscene.lighting.inspect", args: { file }, select: ["total"] },
+        { id: "e", tool: "cutscene.effects.inspect", args: { file }, select: ["total"] },
+        {
+          id: "f",
+          tool: "cutscene.compare_frames",
+          args: { first: "a.png", second: "b.png" },
+          select: ["changedPixels"],
+        },
+        { id: "o", tool: "cutscene.optimize", args: { file }, select: ["removed"] },
+      ];
+      const batch = await call("modkit.batch", { steps });
+      assert.ok(batch.ok, JSON.stringify(batch).slice(0, 680));
+      for (const [i, s] of steps.entries()) {
+        const direct = await call(s.tool, s.args);
+        assert.equal(direct[s.select[0]], batch.steps[i].result[s.select[0]]);
+        if (i === 3) assert.equal(direct.changedPixels, 0);
+        else assert.ok(direct[s.select[0]] > 0);
+      }
+      const plan = await call("cutscene.optimize", { file });
+      const staged = await call("cutscene.optimize", {
+        file,
+        dryRun: false,
+        expectedSourceSha256: plan.expectedSourceSha256,
+      });
+      assert.equal(staged.staged, true);
+      const stale = await client.callTool({
+        name: "cutscene.optimize",
+        arguments: { file, dryRun: false, expectedSourceSha256: plan.expectedSourceSha256 },
+      });
+      assert.equal(stale.isError, true);
+      const grouped = await call("modkit.batch", {
+        steps: [
+          {
+            id: "create",
+            tool: "cutscene.compose",
+            args: { file: file.replace("Luminous", "Two"), operations: effects, dryRun: true },
+            select: ["accepted"],
+          },
+        ],
+      });
+      assert.equal(grouped.ok, true, JSON.stringify(grouped).slice(0, 540));
+    } finally {
+      await client.close();
+    }
+  },
+);

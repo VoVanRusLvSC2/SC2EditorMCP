@@ -1,3 +1,4 @@
+import {deliveryMatrix} from "./deliveryMatrix.js";
 import {manualAppendix} from "./manualAppendix.js";
 import {scanXml} from '../../core/xmlScanner.js';
 export const manualCoverage={
@@ -93,9 +94,9 @@ export const manualCoverage={
         5
       ],
       "title": "Перемещение, resize и nudge элементов",
-      "status": "missing",
-      "scope": "MCP меняет атрибуты; HTML read-only. Arrow перемещает курсор, а не элемент.",
-      "proof": ""
+      "status": "partial",
+      "scope": "Guarded block shift, splice and animation split. Drag edits are unverified.",
+      "proof": "src/modules/cutscene/timeline.ts"
     },
     {
       "id": "timeline-conflicts",
@@ -103,9 +104,9 @@ export const manualCoverage={
         5
       ],
       "title": "Запрет overlap, event collapse и paste overwrite",
-      "status": "missing",
-      "scope": "Нативный алгоритм конфликтов блоков не реализован.",
-      "proof": ""
+      "status": "partial",
+      "scope": "Bounded conflicts for timeline plans and splices. Native conflict rules remain partial.",
+      "proof": "src/modules/cutscene/timeline.ts"
     },
     {
       "id": "ghost",
@@ -255,9 +256,9 @@ export const manualCoverage={
         32
       ],
       "title": "Depth of Field и shadow clip",
-      "status": "missing",
-      "scope": "Оптика DOF не рендерится, shadow clip не применяется.",
-      "proof": ""
+      "status": "partial",
+      "scope": "Optical depth-of-field sampling in WebGL2. Native selection and shadow clip remain unverified.",
+      "proof": "src/modules/cutscenePreview/postprocess.ts"
     },
     {
       "id": "aspect-guides",
@@ -353,9 +354,9 @@ export const manualCoverage={
         14
       ],
       "title": "Auto Key",
-      "status": "missing",
-      "scope": "Нет автоматического создания/слияния keys при viewport edit.",
-      "proof": ""
+      "status": "partial",
+      "scope": "Numeric key upsert on an explicit track. Viewport auto-key is unverified.",
+      "proof": "src/modules/cutscene/sequenceEdits.ts"
     },
     {
       "id": "curve-editor",
@@ -364,9 +365,9 @@ export const manualCoverage={
         15
       ],
       "title": "Curve Editor, duplicate, fitting, in/out tangents",
-      "status": "missing",
-      "scope": "Нет редактируемого curve viewport.",
-      "proof": ""
+      "status": "partial",
+      "scope": "Read, update, reduce and upsert numeric keys. Graphical tangent editing is unverified.",
+      "proof": "src/modules/cutscene/sequenceEdits.ts"
     },
     {
       "id": "curves",
@@ -391,8 +392,8 @@ export const manualCoverage={
       ],
       "title": "Omni/Spot: цвет, дальность, конус и specular",
       "status": "partial",
-      "scope": "До 8 local/model lights, animated scalar refs; target/eye convention, AO, shadow and quality gates не полностью реализованы.",
-      "proof": "src/tests/cutscenePreview.test.ts"
+      "scope": "Omni, spot, world-space baking and quality gates. Eye/target serialization is unverified.",
+      "proof": "src/modules/cutscene/bakeLight.ts"
     },
     {
       "id": "light-shadow",
@@ -402,9 +403,9 @@ export const manualCoverage={
         34
       ],
       "title": "AO и spot shadows",
-      "status": "missing",
-      "scope": "Нет SSAO/native shadow maps.",
-      "proof": ""
+      "status": "partial",
+      "scope": "Depth-aware screen-space occlusion. Native shadow mapping remains unverified.",
+      "proof": "src/modules/cutscenePreview/postprocess.ts"
     },
     {
       "id": "sound",
@@ -562,9 +563,9 @@ export const manualCoverage={
         26
       ],
       "title": "Split selected/all с сохранением offsets",
-      "status": "missing",
-      "scope": "Нативный split/NLE алгоритм отсутствует; lifetime split запрещён руководством.",
-      "proof": ""
+      "status": "partial",
+      "scope": "Animation split with exact source offset for unlinked, fixed duration clips.",
+      "proof": "src/modules/cutscene/sequenceEdits.ts"
     },
     {
       "id": "nle",
@@ -572,9 +573,9 @@ export const manualCoverage={
         26
       ],
       "title": "Insert/Remove Time",
-      "status": "missing",
-      "scope": "Нет splice/push/compress по selection.",
-      "proof": ""
+      "status": "partial",
+      "scope": "Bounded insertion or empty range removal on selected clips and plain keys.",
+      "proof": "src/modules/cutscene/sequenceEdits.ts"
     },
     {
       "id": "import-copy",
@@ -616,9 +617,9 @@ export const manualCoverage={
         30
       ],
       "title": "Alias, Finder Tag, physics, FXA, variation и walk",
-      "status": "missing",
-      "scope": "Нет actor messaging/game lookup/physics/facial/automatic walk.",
-      "proof": ""
+      "status": "partial",
+      "scope": "Facial clips and attachment transforms. Actor messaging and physics remain unverified.",
+      "proof": "src/modules/cutscenePreview/facialRuntime.ts"
     },
     {
       "id": "materials",
@@ -628,8 +629,8 @@ export const manualCoverage={
       ],
       "title": "Все M3 материалы, postprocess и effects",
       "status": "partial",
-      "scope": "WebGL2 материалы/particles/ribbons/кубы есть. HDR, depth blend, distortion, volume и точные material flags остаются неполными.",
-      "proof": "src/tests/cutscenePreview.test.ts"
+      "scope": "Timed single-material Glaze and Replacement in WebGL2. Native flags and layer ordering require Editor comparison.",
+      "proof": "src/modules/cutscenePreview/gpu.ts"
     }
   ],
   "allSupported": false,
@@ -637,4 +638,4 @@ export const manualCoverage={
   "proofPolicy": "supported означает реализованный ограниченный контракт preview/MCP, а не полное совпадение SC2. partial/missing не могут быть признаны полным покрытием.",
   "appendix": manualAppendix
 } as const;
-export function cutsceneCoverage(source?:string,file?:string,detail:'summary'|'features'='summary'){const counts={supported:0,partial:0,missing:0};for(const f of manualCoverage.features)counts[f.status]++;const appendixCounts={supported:0,partial:0,missing:0,'not-applicable':0};for(const p of manualCoverage.appendix)appendixCounts[p.preview]++;const scan=source===undefined?undefined:scanXml(source);return {manual:manualCoverage.manual,allSupported:false,engineValidated:false,scope:'preview contracts; not editor replacement or SC2 pixel parity',counts,appendixCounts,featureCount:manualCoverage.features.length,appendixPropertyCount:manualCoverage.appendix.length,missing:manualCoverage.features.filter(f=>f.status==='missing').map(f=>f.id),partial:manualCoverage.features.filter(f=>f.status==='partial').map(f=>f.id),scene:scan?{file,xmlValid:!scan.diagnostics.some(d=>d.severity==='error'),nativeTypes:[...new Set(scan.nodes.map(n=>n.tag))],linkedElements:scan.nodes.filter(n=>n.attrs.startLinkGuid||n.attrs.endLinkGuid).length,externalReferences:scan.nodes.filter(n=>n.attrs.referenceFile).length}:undefined,...detail==='features'?{features:manualCoverage.features,appendix:manualCoverage.appendix}: {}};}
+export function cutsceneCoverage(source?:string,file?:string,detail:'summary'|'features'='summary'){const counts={supported:0,partial:0,missing:0};for(const f of manualCoverage.features)counts[f.status]++;const appendixCounts={supported:0,partial:0,missing:0,'not-applicable':0};for(const p of manualCoverage.appendix)appendixCounts[p.preview]++;const scan=source===undefined?undefined:scanXml(source);return {manual:manualCoverage.manual,allSupported:false,engineValidated:false,scope:'preview contracts; not editor replacement or SC2 pixel parity',counts,appendixCounts,featureCount:manualCoverage.features.length,appendixPropertyCount:manualCoverage.appendix.length,missing:manualCoverage.features.filter(f=>f.status==='missing').map(f=>f.id),partial:manualCoverage.features.filter(f=>f.status==='partial').map(f=>f.id),scene:scan?{file,xmlValid:!scan.diagnostics.some(d=>d.severity==='error'),nativeTypes:[...new Set(scan.nodes.map(n=>n.tag))],linkedElements:scan.nodes.filter(n=>n.attrs.startLinkGuid||n.attrs.endLinkGuid).length,externalReferences:scan.nodes.filter(n=>n.attrs.referenceFile).length}:undefined,...detail==='features'?{matrix:deliveryMatrix(manualCoverage.features),features:manualCoverage.features,appendix:manualCoverage.appendix}: {}};}

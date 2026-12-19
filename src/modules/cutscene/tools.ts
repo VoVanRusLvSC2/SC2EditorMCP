@@ -1,4 +1,6 @@
-import { timelineView } from "./timeline.js";
+import { effectSchemas, pointSchema, spotSchema } from "./effectSpecs.js";
+import { registerEffects } from "./effectTools.js";
+
 import { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import { CutsceneAssetIndex } from "./assets.js";
@@ -38,6 +40,7 @@ const nativeNode: z.ZodType<NativeNodeSpec> = z.lazy(() =>
 );
 
 const operationSchema = z.discriminatedUnion("op", [
+  ...effectSchemas,
   z.object({
     op: z.literal("speech.add"),
     as: z.string().optional(),
@@ -300,14 +303,7 @@ const operationSchema = z.discriminatedUnion("op", [
   }),
   z.object({
     op: z.literal("light.add"),
-    point: z.strictObject({
-      position: z.tuple([z.number(), z.number(), z.number()]),
-      color: z.tuple([z.number(), z.number(), z.number()]),
-      range: z.number().positive(),
-      near: z.number().nonnegative().optional(),
-      intensity: z.number().nonnegative().optional(),
-      specular: z.number().nonnegative().optional(),
-    }).optional(),
+    point: pointSchema.optional(), spot: spotSchema.optional(),
     as: z.string().optional(),
     parent: selector.optional(),
     name: z.string().min(1),
@@ -318,8 +314,8 @@ const operationSchema = z.discriminatedUnion("op", [
   }),
   z.object({
     op: z.literal("light.update"),
-    light: selector,
-    properties: z.record(z.string(), scalar),
+    light: selector, point: pointSchema.optional(), spot: spotSchema.optional(),
+    properties: z.record(z.string(), scalar).optional(),
   }),
   z.object({ op: z.literal("light.remove"), light: selector }),
   z.object({
@@ -404,13 +400,16 @@ const operationFamilies = {
   filters: ["filter.add", "filter.remove"],
   animation: ["animation.layer.add", "animation.add", "animation.update", "animation.remove"],
   propertyAnimation: [
+    "curve.autokey","timeline.split","timeline.splice",
     "property.animate",
     "text.animate",
     "keyframe.add",
     "keyframe.update",
     "keyframe.remove",
   ],
+  materials: ["material.add","material.update","material.animate","material.remove"],
   lighting: [
+    "light.pulse","light.aim","light.attach","lighting.rig",
     "light.add",
     "light.update",
     "light.remove",
@@ -425,6 +424,7 @@ const operationFamilies = {
 };
 
 export function registerCutsceneTools(server: McpServer, context: CutsceneToolContext): void {
+  registerEffects(server,context.workspace);
   registerTimelineTools(server, context);
   registerSceneContext(server, context);
   registerSceneEditing(server, context);
@@ -1043,7 +1043,7 @@ function registerTimelineTools(server: McpServer, { workspace, schema }: Cutscen
       return textResult({
         file: opened.file,
         staged: opened.staged,
-        ...timelineView(opened.document, schema, mode, args),
+        ...(await import("./timeline.js")).timelineView(opened.document, schema, mode, args),
       });
     });
   }

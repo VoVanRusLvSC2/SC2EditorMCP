@@ -1,4 +1,4 @@
-import type {StandardMaterial, SurfaceMaterial} from './types.js';
+import type {SceneActor,PreviewScene,SceneGate,PreviewMesh,StandardMaterial, SurfaceMaterial} from './types.js';
 
 export interface PreviewMaterialSample {properties:Record<string,number|number[]>;alpha:number}
 
@@ -110,5 +110,27 @@ export function createMaterialPreviewAdapter(){
         }
         return result;
     }
-    return {material,plan,merge,shaderProperties};
+    // A donor supplies material passes only. The geometry and skin remain the host's.
+    function overlays(actor:SceneActor, scene:PreviewScene, at:number,
+        enabled:(gate:SceneGate)=>boolean, hasClip:(mesh:PreviewMesh,anim:string)=>boolean) {
+        const layers=[];
+        for (const track of actor.materialTracks??[]) {
+            if (!track.resolved||!enabled(track))continue;
+            const donor=scene.models[track.resolved];
+            if (!donor?.materials?.length)continue;
+            const block=track.clips.find(c=>c.start<=at&&at<c.end&&enabled(c));
+            if(!block||!hasClip(donor,block.anim))continue;
+            const clock={name:block.anim,time:(at-block.start)*1000/(scene.ticksPerSecond??1000),loop:false,
+                priority:0,weight:1,sourceBundleGuid:undefined,nativeAnimId:undefined};
+            layers.push({mode:track.mode,donor,clock});
+        }
+        return layers;
+    }
+    function createSampler(k:ReturnType<typeof import('./kernel.js').createPreviewKernel>){
+ const materialBindingIndices=new WeakMap<PreviewMesh,Map<number,NonNullable<PreviewMesh['materialBindings']>>>();
+ function materialBindings(mesh:PreviewMesh,material:number){let byMaterial=materialBindingIndices.get(mesh);if(!byMaterial){byMaterial=new Map();for(const binding of mesh.materialBindings??[]){const list=byMaterial.get(binding.material)??[];list.push(binding);byMaterial.set(binding.material,list);}materialBindingIndices.set(mesh,byMaterial);}return byMaterial.get(material)??[];}
+ function materialProperties(mesh:PreviewMesh,index:number,pass:number|undefined,layers:ReturnType<typeof k.sample>['actors'][number]['layers'],defaultAlpha=1){const properties:Record<string,number|number[]>={};let alpha=defaultAlpha;for(const binding of materialBindings(mesh,index)){if(binding.pass!==undefined&&binding.pass!==pass)continue;const value=k.sampleProperty(mesh,binding.ref,layers);if(binding.target==='passAlpha')alpha=value[0];else properties[binding.path.join('.')]=value.length===1?value[0]:value;}return {properties,alpha};}
+      return materialProperties;
+    }
+    return {material,plan,merge,shaderProperties,overlays,createSampler};
 }

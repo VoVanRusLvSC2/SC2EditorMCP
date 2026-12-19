@@ -16,7 +16,7 @@ import { safeCascPath } from "../../core/formats/cascPath.js";
 import { type CascWorkspace } from "../casc/workspace.js";
 import { parsePreviewScene } from "./scene.js";
 import { renderCutscene, orbitCamera } from "./render.js";
-import { previewPage } from "./viewer.js";
+
 
 import { inspectNativeRig } from "./nativeAdapter.js";
 import { PreviewActors } from "./previewActors.js";
@@ -326,6 +326,7 @@ export class PreviewEngine {
       snapshots,
       textures,
     );
+    const {previewPage}=await import("./viewer.js");
     const html = previewPage(scene, orbitCamera(scene), camera, mode);
     const htmlBytes = Buffer.byteLength(html);
     if (htmlBytes > 384 * 1024 * 1024)

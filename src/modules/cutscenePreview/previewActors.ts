@@ -84,6 +84,14 @@ export class PreviewActors {
         needed.set(a.model, n);
       }
 
+    const materialRequests=scene.actors.flatMap(owner=>(owner.materialTracks??[]).map(track=>({owner,track})));
+    if(materialRequests.length>128)throw Error('CUTSCENE_MATERIAL_TRACK_BUDGET');
+    for(const {track} of materialRequests){
+      if(!track.model||!["Replacement","Glaze"].includes(track.mode))continue;
+      const names=needed.get(track.model)??new Set<string>();
+      for(const c of track.clips) names.add(c.anim);
+      needed.set(track.model,names);
+    }
     const inputs = { resources, request, catalogs, needed };
     const session = animationSession();
     const kernel = createPreviewKernel(createFacialKernel());
@@ -152,6 +160,20 @@ export class PreviewActors {
             detail: clip.name + ": need originalDuration or ticksPerSecond.",
           });
       }
+    }
+    for(const {owner,track} of materialRequests){
+      if(!track.model||!["Replacement","Glaze"].includes(track.mode)||track.scopeEnabled===false)continue;
+      const donor:Actor={...owner,id:track.sourceObjectId??owner.id,model:track.model,rawModel:/\.m3$/i.test(track.model),clips:[],animationBundles:[],materialTracks:undefined};
+      const model=await this.resolveActor(inputs,donor);
+      if(!model)continue;
+      const mesh=scene.models[model.safe]??model.mesh;
+      if(mesh.materials?.length!==1){
+       scene.issues.push({code:"MODEL_MATERIAL_AMBIGUOUS",object:donor.id,detail:"Exactly one donor material required"});
+       continue;
+      }
+      for(const clip of track.clips)if(!kernel.findClip(mesh,clip.anim))scene.issues.push({code:"MODEL_MATERIAL_CLIP_MISSING",object:donor.id,detail:clip.anim});
+      scene.models[model.safe]=mesh;
+      track.resolved=model.safe;
     }
     if (
       Object.values(scene.models).reduce((n, m) => n + meshResidentBytes(m), 0) >

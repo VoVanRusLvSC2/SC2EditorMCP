@@ -13,6 +13,9 @@ export interface PointSource {
   near?: number;
   intensity?: number;
   specular?: number;
+  specularColor?: [number,number,number];
+  opaque?: boolean;
+  transparent?: boolean;
 }
 
 export type CutsceneValueKind =
@@ -165,6 +168,7 @@ export interface CutsceneComposeSpec {
 }
 
 export type CutsceneOperation =
+  | import("./effectSpecs.js").EffectOperation
   | { op: "path.add"; as?:string; parent?:CutsceneNodeSelector|string; name:string; points:Array<[number,number,number]> }
   | { op: "followPath.add"; as?:string; object:CutsceneNodeSelector|string; path:CutsceneNodeSelector|string; start?:string|number; duration?:string|number; alwaysPointUp?:boolean; rotation?:[number,number,number]; objectSpeed?:number; lockedToEnd?:boolean }
 
@@ -200,8 +204,8 @@ export type CutsceneOperation =
   | { op: "animation.update"; animation: CutsceneNodeSelector | string; values: Record<string, string | number | boolean> }
   | { op: "animation.remove"; animation: CutsceneNodeSelector | string }
   | { op: "property.animate"; as?: string; object: CutsceneNodeSelector | string; property: string; name?: string; enabled?: boolean; filter?: string; sortIndex?: number; allowUnknown?: boolean; keyframes: Array<{ as?: string; start?: string | number; value: string | number | boolean; time?: string | number; curveInValue?: string; curveOutValue?: string; curveInType?: number; curveOutType?: number }> }
-  | { op: "light.add"; point?: PointSource; as?: string; parent?: CutsceneNodeSelector | string; name: string; nativeType?: "CCutsceneNodeLight" | "CCutsceneNodeEnvironmentLight"; properties?: Record<string, string | number | boolean>; duration?: string | number; lockedToEnd?: boolean }
-  | { op: "light.update"; light: CutsceneNodeSelector | string; properties: Record<string, string | number | boolean> }
+  | { op: "light.add"; point?: PointSource; spot?: import("./effectSpecs.js").SpotSource; as?: string; parent?: CutsceneNodeSelector | string; name: string; nativeType?: "CCutsceneNodeLight" | "CCutsceneNodeEnvironmentLight"; properties?: Record<string, string | number | boolean>; duration?: string | number; lockedToEnd?: boolean }
+  | { op: "light.update"; light: CutsceneNodeSelector | string; point?: PointSource; spot?: import("./effectSpecs.js").SpotSource; properties?: Record<string, string | number | boolean> }
   | { op: "light.remove"; light: CutsceneNodeSelector | string }
   | { op: "light.activate"; as?: string; light?: CutsceneNodeSelector | string; lightID?: string; lightIndex?: number; blendTime?: string | number; start?: string | number }
   | { op: "fog.upsert"; as?: string; fog?: CutsceneNodeSelector | string; name?: string; color: CutsceneVectorInput; falloff?: number; density?: number; startHeight?: number; duration?: string | number; lockedToEnd?: boolean }

@@ -67,7 +67,17 @@ export async function preparePreviewEnvironment(
       });
   scene.postprocess = request.postprocess ?? true;
   scene.lookAtTypes = resolveLookAtStyles(gameUiTexts);
-  scene.lighting = resolvePreviewLighting(lightTexts, request.lightPreset ?? "DefaultLight");
+  const level=request.lightQuality;
+  if(level!==undefined){
+    const allowed=(item:{minimumLightLevel?:number;maximumLightLevel?:number})=>
+      level>=(item.minimumLightLevel??0)&&level<=(item.maximumLightLevel??4);
+    const previous=(scene.lights?.length??0)+(scene.activeLights?.length??0);
+    scene.lights=scene.lights?.filter(allowed);
+    scene.activeLights=scene.activeLights?.filter(allowed);
+    const skipped=previous-(scene.lights?.length??0)-(scene.activeLights?.length??0);
+    if(skipped)scene.issues.push({code:"LIGHT_QUALITY_FILTERED",detail:String(skipped)});
+  }
+  scene.lighting = resolvePreviewLighting(lightTexts, request.lightPreset ?? "DefaultLight",0,level);
   if (!scene.lighting.found)
     scene.issues.push({ code: "LIGHT_PRESET_FALLBACK", detail: scene.lighting.requested ?? "" });
   scene.lightPresets = {};
@@ -76,8 +86,12 @@ export async function preparePreviewEnvironment(
       scene.lightPresets[event.preset + "#" + event.index] = resolvePreviewLighting(
         lightTexts,
         event.preset,
-        event.index,
+        event.index,level,
       );
+  for(const light of [scene.lighting,...Object.values(scene.lightPresets)]){
+    if(light.selection?.empty)scene.issues.push({code:"LIGHT_PRESET_EMPTY",detail:light.preset});
+    else if(light!==scene.lighting&&!light.found)scene.issues.push({code:"LIGHT_PRESET_FALLBACK",detail:light.requested??""});
+  }
   const environments = new Map<string, number[][]>(),
     ambientCubes = new Map<
       string,

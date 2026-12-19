@@ -10,7 +10,7 @@ export interface ModelBinding {
 
 type ReadModel = (file: string) => Promise<{ bytes: Buffer; exists: boolean; staged: boolean }>;
 
-function modelPath(raw?: string): string {
+export function modelPath(raw?: string): string {
   const path = raw?.replaceAll("\\", "/");
   if (
     !path ||
@@ -109,6 +109,8 @@ export function pointProperties(p: PointSource) {
     throw new Error(
       "CUTSCENE_INVALID_POINT_LIGHT: use RGB 0..1, nonnegative energy and 0 <= near < range",
     );
+  const shine=p.specularColor??color;
+  if(shine.length!==3||shine.some(c=>!Number.isFinite(c)||c<0||c>1))throw Error("CUTSCENE_INVALID_SPECULAR_COLOR");
   return {
     type: 1,
     position: position.map((v) => v.toFixed(6)).join(","),
@@ -120,10 +122,10 @@ export function pointProperties(p: PointSource) {
     colorMultiplier: intensity,
     specular: specular > 0,
     specularColorMultiplier: specular,
-    specularColorR: color[0],
-    specularColorG: color[1],
-    specularColorB: color[2],
-    lightOpaque: true,
-    lightTransparent: true,
+    specularColorR: shine[0],
+    specularColorG: shine[1],
+    specularColorB: shine[2],
+    lightOpaque: p.opaque??true,
+    lightTransparent: p.transparent??true,
   };
 }

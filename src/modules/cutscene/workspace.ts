@@ -214,6 +214,8 @@ export class CutsceneWorkspace {
       import("./diff.js"),
     ]);
     const bindings = await this.bindLocalModels(operations);
+    const bake = operations.some(op=>op.op==="light.attach")
+      ? await (await import("./bakeLight.js")).prepareBaking(operations,file=>this.workspace.binary.read(file)) : undefined;
     let before!: CutsceneDocument,
       candidate!: CutsceneDocument,
       execution!: ReturnType<typeof applyCutsceneOperations>;
@@ -229,7 +231,7 @@ export class CutsceneWorkspace {
           sha256(before.source) !== options.expectedSourceSha256
         )
           throw new Error("CUTSCENE_STALE_SOURCE: file or draft changed after planning");
-        execution = applyCutsceneOperations(candidate, this.schema, operations, bindings);
+        execution = applyCutsceneOperations(candidate, this.schema, operations, bindings, bake);
         report = options.validate === false ? undefined : validateCutscene(candidate, this.schema);
         accepted = !report || report.valid || Boolean(options.allowInvalid);
         if (!accepted && report) {
@@ -253,6 +255,7 @@ export class CutsceneWorkspace {
     return {
       ...result.files[0]!,
       accepted,
+      ...(bake ? {lightAttachment:"baked-world-curves"} : {}),
       ...(bindings.size ? { localModels: [...bindings.values()] } : {}),
       applied: execution.applied,
       aliases: execution.aliases,
@@ -320,7 +323,9 @@ export class CutsceneWorkspace {
       ...(spec.operations ?? []),
     ];
     const bindings = await this.bindLocalModels(operations);
-    (await import("./operations.js")).applyCutsceneOperations(document, this.schema, operations, bindings);
+    const bake = operations.some(op=>op.op==="light.attach")
+      ? await (await import("./bakeLight.js")).prepareBaking(operations,file=>this.workspace.binary.read(file)) : undefined;
+    (await import("./operations.js")).applyCutsceneOperations(document, this.schema, operations, bindings, bake);
     const validation = validateCutscene(document, this.schema);
     const accepted = validation.valid || Boolean(options.allowInvalid);
     const dryRun = options.dryRun ?? true;
@@ -334,6 +339,7 @@ export class CutsceneWorkspace {
     return {
       file: key,
       accepted,
+      ...(bake ? {lightAttachment:"baked-world-curves"} : {}),
       ...(bindings.size ? { localModels: [...bindings.values()] } : {}),
       changed: true,
       dryRun,

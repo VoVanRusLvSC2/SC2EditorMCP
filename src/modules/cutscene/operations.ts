@@ -1,4 +1,7 @@
-import { clipLayer, pointProperties, type ModelBinding } from "./customModels.js";
+import {editSequence} from "./sequenceEdits.js";
+import type {Bake} from "./bakeLight.js";
+import {aimAngles,localProperties} from "./lightShapes.js";
+import { clipLayer, type ModelBinding } from "./customModels.js";
 import { randomBytes } from "node:crypto";
 import type { XmlNode } from "../../core/types.js";
 import { CutsceneDocument } from "./document.js";
@@ -99,12 +102,14 @@ export function applyCutsceneOperations(
   schema: CutsceneSchemaRegistry,
   operations: CutsceneOperation[],
   bindings?: ReadonlyMap<CutsceneOperation, ModelBinding>,
+  bake?:Bake,
 ): { aliases: Record<string, string>; applied: Array<{ index: number; op: string; target?: string; alias?: string }> } {
   const aliases: Record<string, string> = {};
   const applied: Array<{ index: number; op: string; target?: string; alias?: string }> = [];
   operations.forEach((operation, index) => {
     const edit = {doc, schema, operation, aliases, binding: bindings?.get(operation)};
     const target = (
+      editEffects(edit,bake) ??
       editTimeline(edit) ??
       editObjectProperties(edit) ??
       editActors(edit) ??
@@ -449,9 +454,7 @@ function editLighting({doc,schema,operation,aliases}:SceneEdit) {
     switch (operation.op) {
       case "light.add": {
         const nativeType = operation.nativeType ?? "CCutsceneNodeLight";
-        const point = operation.point && pointProperties(operation.point);
-        if (point && (nativeType !== "CCutsceneNodeLight" || Object.keys(point).some(k => Object.hasOwn(operation.properties ?? {}, k))))
-          throw new Error("CUTSCENE_POINT_LIGHT_PROPERTY_CONFLICT");
+        const point=localProperties(operation);
         const attrs: Record<string, string | number | boolean> = { name: operation.name, ...operation.properties, ...point };
         for (const name of Object.keys(attrs)) {
           if (!schema.getProperty(nativeType, name)) throw new Error(`Unknown ${nativeType} property '${name}'; inspect cutscene.schema.inspect first`);
@@ -471,7 +474,9 @@ function editLighting({doc,schema,operation,aliases}:SceneEdit) {
         const light = resolveAlias(operation.light, aliases);
         const node = doc.resolve(light);
         if (!/^(?:CCutsceneNodeLight|CCutsceneNodeEnvironmentLight)$/.test(node.tag)) throw new Error(`${node.tag} is not a discovered editable light type`);
-        setKnownProperties(doc, schema, light, operation.properties);
+        const point=localProperties({...operation,nativeType:node.tag});
+        if(!point&&!operation.properties)throw Error("CUTSCENE_LIGHT_UPDATE_EMPTY");
+        setKnownProperties(doc,schema,light,{...operation.properties,...point});
         break;
       }
       case "light.remove":
@@ -596,4 +601,82 @@ function editCamera({doc,schema,operation,aliases}:SceneEdit) {
       default: return undefined;
     }
     return {target};
+}
+
+function editEffects(edit:SceneEdit,bake?:Bake) {
+ const {operation:op,doc,aliases}=edit;
+ const requireNode=(ref:CutsceneNodeSelector|string,type:string)=>{
+   const n=doc.resolve(resolveAlias(ref,aliases));
+   if(n.tag!=='CCutsceneNode'+type||!n.attrs.guid)throw Error('CUTSCENE_EXPECTED_'+type.toUpperCase());
+   return n;
+ };
+ const children=(node:XmlNode)=>node.childIds.map(id=>doc.nodes[id]);
+ switch(op.op){
+  case 'curve.autokey': case 'timeline.split': case 'timeline.splice':return editSequence(doc,op,r=>resolveAlias(r,aliases),stableSpec);
+  case 'material.add':{
+   const actor=requireNode(op.actor,'Actor');
+   return {target:doc.addNode({guid:actor.attrs.guid},stableSpec({nativeType:'CCutsceneNodeModelMaterial',attrs:{name:op.name,modelMaterialType:op.mode,modelMaterialModel:op.model}}))};
+  }
+  case 'material.remove':
+  case 'material.update':
+  case 'material.animate':{
+   const track=requireNode(op.track,'ModelMaterial'),ref={guid:track.attrs.guid};
+   if(op.op==='material.remove'){doc.removeNode(ref);return {};}
+   if(op.op==='material.update'){
+    const values={name:op.name,modelMaterialModel:op.model,modelMaterialType:op.mode};
+    for(const [key,value] of Object.entries(values))if(value!==undefined)doc.setAttribute(ref,key,value);
+    return {};
+   }
+   const {start,duration,anim}=op;
+   if(!Number.isSafeInteger(start+duration)||start<0||duration<=0)throw Error('CUTSCENE_MATERIAL_TIME');
+   for(const c of children(track).filter(n=>n.tag==='CCutsceneElementModelMaterial')){
+     const t=Number(c.attrs.start??0),end=['1','true'].includes(c.attrs.lockedToEnd)?Infinity:t+Number(c.attrs.duration);
+     if(!Number.isFinite(t)||Number.isNaN(end)||start<end&&t<start+duration)throw Error('CUTSCENE_MATERIAL_OVERLAP');
+   }
+   return {target:doc.addNode(ref,stableSpec({nativeType:'CCutsceneElementModelMaterial',attrs:{start,duration,anim}}))};
+  }
+  case 'lighting.rig':{
+   const target=doc.addNode(undefined,stableSpec({nativeType:'CCutsceneNodeFolder',attrs:{name:op.name}}));
+   for(const source of op.sources){
+     if(!source.point&&!source.spot)throw Error('CUTSCENE_RIG_SOURCE_MISSING');
+     const node=editLighting({...edit,operation:{...source,op:'light.add',duration:op.duration,parent:target}})!.target!;
+     if(source.as){
+       if(aliases[source.as]||op.as===source.as)throw Error('CUTSCENE_DUPLICATE_ALIAS');
+       aliases[source.as]=node;
+     }
+   }
+   return {target};
+  }
+  case 'light.pulse':
+  case 'light.aim':
+  case 'light.attach':{
+   const light=requireNode(op.light,'Light');
+   const object={guid:light.attrs.guid};
+   const tracks=children(light).filter(n=>n.tag==='CCutsceneNodePropertyValue');
+   function unique(name:string){
+    if(tracks.some(n=>n.attrs.propertyName===name))throw Error('CUTSCENE_LIGHT_TRACK_CONFLICT: '+name);
+   }
+   function animate(property:string,keyframes:{time:number;value:number}[]){
+    unique(property);
+    editAnimation({...edit,operation:{op:'property.animate',object,property,keyframes}});
+   }
+   if(op.op==='light.aim'){
+    if(light.attrs.type!=='2')throw Error('CUTSCENE_AIM_REQUIRES_SPOT');
+    for(const key of ['rotation','position'])for(const axis of 'XYZ')unique(key+axis);
+    doc.setAttribute(object,'rotation',aimAngles((light.attrs.position??'0,0,0').split(',').map(Number),op.target));
+   }else if(op.op==='light.attach'){
+    const actor=requireNode(op.actor,'Actor');
+    if(!bake)throw Error('CUTSCENE_BAKE_REQUIRES_WORKSPACE');
+    for(const {axis,keys} of bake(doc,actor.attrs.guid,op))animate('position'+axis,keys);
+   }else{
+    const base=op.base??Number(light.attrs.colorMultiplier??1);
+    const top=op.start+op.rise, release=top+(op.hold??0);
+    const frames=[{time:op.start,value:base},{time:top,value:op.peak}];
+    if(release>top)frames.push({time:release,value:op.peak});
+    frames.push({time:release+op.fall,value:base});
+    animate('colorMultiplier',frames);
+   }
+   return {};
+  }
+ }
 }

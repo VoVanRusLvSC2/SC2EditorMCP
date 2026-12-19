@@ -5,6 +5,7 @@ export interface CutscenePreviewRequest {
   file: string;
   postprocess?: boolean;
   locale?: "enUS" | "ruRU";
+  lightQuality?: number;
   lightPreset?: string;
   snapshots?: boolean;
   times?: number[];
