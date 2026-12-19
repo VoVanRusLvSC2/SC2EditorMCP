@@ -25,14 +25,27 @@ export function modelPath(raw?: string): string {
 }
 
 /** Resolve clips once per file against the same binary workspace used for the scene, including drafts. */
-export async function prepareModels(operations: CutsceneOperation[], read: ReadModel) {
+export async function prepareModels(
+  operations: CutsceneOperation[],
+  read: ReadModel,
+  resolve?: (id: string) => Promise<string | undefined>,
+) {
   const cache = new Map<string, NativeModelSequence[]>();
   const bindings = new Map<CutsceneOperation, ModelBinding>();
   for (const op of operations) {
     if (op.op !== "actor.add" || !op.localModel) continue;
-    if (op.modelLink || op.asset?.id || op.properties?.modelLink !== undefined || op.lockedToEnd)
+    const link = op.modelLink ?? op.asset?.id;
+    const direct = op.modelPath ?? op.asset?.path;
+    if (
+      (link && direct) ||
+      op.properties?.modelPath !== undefined ||
+      op.properties?.modelLink !== undefined ||
+      op.lockedToEnd
+    )
       throw new Error("CUTSCENE_LOCAL_MODEL_REQUIRES_PATH_AND_FIXED_DURATION");
-    const path = modelPath(op.modelPath ?? op.asset?.path);
+    const local = link ? await resolve?.(link) : direct;
+    if (link && !local) throw new Error("CUTSCENE_LOCAL_CATALOG_UNRESOLVED: " + link);
+    const path = modelPath(local);
     let clips = cache.get(path);
     if (!clips) {
       const file = await read("Base.SC2Assets/" + path);
@@ -109,8 +122,9 @@ export function pointProperties(p: PointSource) {
     throw new Error(
       "CUTSCENE_INVALID_POINT_LIGHT: use RGB 0..1, nonnegative energy and 0 <= near < range",
     );
-  const shine=p.specularColor??color;
-  if(shine.length!==3||shine.some(c=>!Number.isFinite(c)||c<0||c>1))throw Error("CUTSCENE_INVALID_SPECULAR_COLOR");
+  const shine = p.specularColor ?? color;
+  if (shine.length !== 3 || shine.some((c) => !Number.isFinite(c) || c < 0 || c > 1))
+    throw Error("CUTSCENE_INVALID_SPECULAR_COLOR");
   return {
     type: 1,
     position: position.map((v) => v.toFixed(6)).join(","),
@@ -125,8 +139,8 @@ export function pointProperties(p: PointSource) {
     specularColorR: shine[0],
     specularColorG: shine[1],
     specularColorB: shine[2],
-    ...(p.shadow===undefined?{}:{shadowCasting:p.shadow}),
-    lightOpaque: p.opaque??true,
-    lightTransparent: p.transparent??true,
+    ...(p.shadow === undefined ? {} : { shadowCasting: p.shadow }),
+    lightOpaque: p.opaque ?? true,
+    lightTransparent: p.transparent ?? true,
   };
 }

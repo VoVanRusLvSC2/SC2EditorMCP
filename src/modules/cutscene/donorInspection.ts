@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CutsceneDocument } from "./document.js";
 import type { CutsceneWorkspace } from "./workspace.js";
+import { localModelLookup } from "./localModelLookup.js";
 import { modelPath } from "./customModels.js";
 
 interface Donor {
@@ -25,9 +26,19 @@ export async function inspectDonors(
   const tracks = new Map(
     doc.nodes.filter((n) => n.tag === "CCutsceneNodeModelMaterial").map((n) => [n.attrs.guid, n]),
   );
+  const resolve = localModelLookup((file) => workspace.workspace.readRaw(file));
   let bytes = 0;
   async function check(name: string): Promise<Donor> {
-    if (!/\.m3$/i.test(name)) return { status: "catalog" };
+    if (!/\.m3$/i.test(name)) {
+      let source;
+      try {
+        source = await resolve(name);
+      } catch {
+        return { status: "unreadable" };
+      }
+      if (!source) return { status: "catalog" };
+      name = source;
+    }
     let path: string;
     try {
       path = modelPath(name);

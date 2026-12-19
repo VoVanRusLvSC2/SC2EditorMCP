@@ -191,7 +191,8 @@ export class CutsceneWorkspace {
     if (!operations.some(op => op.op === "actor.add" && op.localModel))
       return new Map<CutsceneOperation, ModelBinding>();
     const { prepareModels } = await import("./customModels.js");
-    return prepareModels(operations, file => this.workspace.binary.read(file));
+    const { localModelLookup } = await import("./localModelLookup.js");
+    return prepareModels(operations, file => this.workspace.binary.read(file), localModelLookup(file => this.workspace.readRaw(file)));
   }
 
   async apply(

@@ -181,3 +181,25 @@ test(
     }
   },
 );
+
+test("catalog actors keep the link while Stand comes from the registered local file", async (t) => {
+  const { root, w } = await fixture(t);
+  const dir = path.join(root, "Base.SC2Data/GameData");
+  await fs.mkdir(dir, { recursive: true });
+  const catalog = path.join(dir, "ModelData.xml");
+  const row = '<CModel id="Ship"><Model value="Assets\\Rig.m3"/></CModel>';
+  const op = { ...actor, modelLink: "Ship", modelPath: undefined };
+  const compose = () => w.compose({ file, operations: [op] }, { dryRun: true });
+  await assert.rejects(compose, /CUTSCENE_LOCAL_CATALOG_UNRESOLVED/);
+  await fs.writeFile(catalog, "<Catalog>" + row + row + "</Catalog>");
+  await assert.rejects(compose, /CUTSCENE_LOCAL_CATALOG_AMBIGUOUS/);
+  await fs.writeFile(catalog, "<Catalog>" + row + "</Catalog>");
+  const result = await compose();
+  assert.match(result.source, /modelLink="Ship"/);
+  assert.doesNotMatch(result.source, /modelPath=/);
+  assert.match(result.source, /anim="Stand".*originalDuration="2000"/);
+  await assert.rejects(
+    w.compose({ file, operations: [{ ...op, modelPath: actor.modelPath }] }),
+    /CUTSCENE_LOCAL_MODEL_REQUIRES/,
+  );
+});

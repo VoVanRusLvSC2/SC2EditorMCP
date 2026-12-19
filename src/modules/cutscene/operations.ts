@@ -278,7 +278,7 @@ function editActors({doc,schema,operation,aliases,binding}:SceneEdit) {
       case "actor.add": {
         const modelLink = operation.modelLink ?? operation.asset?.id;
         if (operation.localModel && !binding) throw new Error("CUTSCENE_LOCAL_MODEL_REQUIRES_WORKSPACE");
-        const modelPath = binding?.path.replaceAll("/", "\\") ?? operation.modelPath ?? operation.asset?.path;
+        const modelPath = binding && modelLink ? undefined : binding?.path.replaceAll("/", "\\") ?? operation.modelPath ?? operation.asset?.path;
         if (!modelLink && !modelPath) throw new Error("actor.add requires modelLink, modelPath, or asset.id/path from cutscene.assets.search");
         if (modelLink && modelPath) throw new Error("actor.add received both a catalog modelLink and a raw modelPath; choose the cutsceneUse returned by the asset index");
         const attrs: Record<string, string | number | boolean> = {
