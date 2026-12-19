@@ -61,6 +61,14 @@ with a registered donor displayed the wave in this probe, with the underlying
 surface still visible. WebGL substitutes passes for Replacement. Confirm the
 desired blend in Editor. CPU delivery and game rendering remain unverified.
 
+An opaque Vault donor in the OpticsLab test replaced the hull and cabin at
+1.798 s in Editor 98745. The original materials and engine glow returned by
+3.102 s. After saving Afterglow, Editor omitted the explicit Glaze mode on
+all six catalog tracks, retaining eight clips. For animated 1.3 catalog links
+without an actor override, inspect reports the inferred mode under
+`material.mode` and `material.source` as `editor-98745-default`. Raw XML and
+`properties` retain the omission. Unknown values remain unresolved.
+
 Use `light.add` and `light.update` for individual sources. Specify full cone
 angles in radians and RGB components from 0 to 1. `light.aim` writes rotation.
 A native save of the 98745 test spot retained minimumLightLevel=1 and discarded
@@ -124,6 +132,9 @@ same actor with `REPLACEMENT_TRACK_CONFLICT`. These checks are advisory.
 in the Void campaign controller. The preview approximates the pulse shape.
 All actors with the halo flag share the controller. Check `HALO_NO_TARGET`
 if none responds and verify file-reference warnings in a separate test mod.
+The OpticsLab Halo test in Editor 98745 reported
+`Missing file reference: CutsceneNodeHaloController`. Only the WebGL preview
+showed the contour in this configuration.
 
 ### Verification and editing
 

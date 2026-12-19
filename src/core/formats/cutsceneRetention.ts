@@ -52,3 +52,25 @@ export function checkEffectRetention(nodes: readonly Entry[], expected: Expected
     },
   };
 }
+
+/** Editor 98745 omitted Glaze on save for animated 1.3 catalog tracks.
+ * Keep raw attributes untouched for round-trip comparisons. */
+export function resolveMaterialMode(
+  root: Pick<Entry, "tag" | "attrs">,
+  attrs: Entry["attrs"],
+  hasClips: boolean,
+) {
+  const mode = attrs.modelMaterialType;
+  if (mode === "Glaze" || mode === "Replacement") return { mode, source: "explicit" } as const;
+  if (
+    mode === undefined &&
+    root.tag === "CutsceneState" &&
+    Number(root.attrs.cutsceneVersion) === 1.3 &&
+    attrs.modelMaterialModel?.trim() &&
+    !/[/\\]|\.m3$/i.test(attrs.modelMaterialModel) &&
+    !attrs.modelMaterialActor &&
+    hasClips
+  )
+    return { mode: "Glaze", source: "editor-98745-default" } as const;
+  return { mode: undefined, source: "unresolved" } as const;
+}

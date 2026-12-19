@@ -1,5 +1,6 @@
 import {
   checkEffectRetention,
+  resolveMaterialMode,
   type ExpectedEffects,
 } from "../../core/formats/cutsceneRetention.js";
 import type { XmlNode } from "../../core/types.js";
@@ -175,10 +176,17 @@ export function inspectFx(
         issues.push("CHECK_ATTENUATION");
       if (["1", "true"].includes(a.shadowCasting)) issues.push("SHADOW_PREVIEW_APPROXIMATE");
     }
-    if (n.tag === "CCutsceneNodeModelMaterial") {
+    const material =
+      n.tag === "CCutsceneNodeModelMaterial"
+        ? resolveMaterialMode(
+            doc.nodes[0],
+            a,
+            children.some((c) => c.tag === "CCutsceneElementModelMaterial"),
+          )
+        : undefined;
+    if (material) {
       if (!a.modelMaterialModel && !a.modelMaterialActor) issues.push("MATERIAL_LINK_MISSING");
-      if (!["Glaze", "Replacement"].includes(a.modelMaterialType))
-        issues.push("MATERIAL_MODE_UNRESOLVED");
+      if (!material.mode) issues.push("MATERIAL_MODE_UNRESOLVED");
     }
     return {
       id: a.guid,
@@ -187,6 +195,7 @@ export function inspectFx(
       parent: n.parentId === null ? undefined : doc.nodes[n.parentId].attrs.guid,
       active,
       properties: a,
+      ...(material ? { material } : {}),
       ...(n.tag === "CCutsceneNodeLight" ? { authoredSpot: authoredSpot(a) } : {}),
       curves: childTracks.map((t) => ({ name: t.attrs.propertyName, count: t.childIds.length })),
       issues,

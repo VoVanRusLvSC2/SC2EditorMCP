@@ -1,3 +1,4 @@
+import {resolveMaterialMode} from '../../core/formats/cutsceneRetention.js';
 import {createPreviewKernel} from './kernel.js';
 import {resolveNativeTimeline} from './nativeTimeline.js';
 import {CutsceneDocument} from '../cutscene/document.js';import type {XmlNode} from '../../core/types.js';import type {ClipWindow,Curve,PreviewIssue,PreviewScene,SceneActor,SceneCamera,Window,SceneGate,SceneAttachment,SceneLookAt,SceneFollowPath} from './types.js';
@@ -22,15 +23,16 @@ export function parsePreviewScene(source:string,file:string,options:{ticksPerSec
   const tracks=node.childIds.map(id=>byId.get(id)!).filter(t=>t.tag==="CCutsceneNodeModelMaterial");
   if(!tracks.length)return;
   return tracks.map(t=>{
-   const mode=t.attrs.modelMaterialType, model=t.attrs.modelMaterialModel;
+   const model=t.attrs.modelMaterialModel;
    if(/\.m3$/i.test(model??''))issues.push({
     code:'MATERIAL_DIRECT_PATH_CHECK_CATALOG_98745',object:t.attrs.guid,
     detail:'Direct M3 paths rendered in WebGL but did not show the wave in a 98745 test. Register host and donor as Model/Actor and use catalog links.'
    });
    const clips=t.childIds.map(id=>byId.get(id)!).filter(c=>c.tag==="CCutsceneElementModelMaterial").map(c=>({...gate(c),...window(c),anim:c.attrs.anim??''}));
-   if(!model||!['Glaze','Replacement'].includes(mode))issues.push({code:'MODEL_MATERIAL_UNRESOLVED',object:t.attrs.guid,detail:'Explicit mode and model required. Unknown enum value or actor-only source preserved.'});
+   const {mode}=resolveMaterialMode(doc.nodes[0],t.attrs,clips.length>0);
+   if(!model||!mode)issues.push({code:'MODEL_MATERIAL_UNRESOLVED',object:t.attrs.guid,detail:'Unresolved material mode or model. Unknown enum value or actor-only source preserved.'});
    else issues.push({code:'MODEL_MATERIAL_APPROXIMATE',object:t.attrs.guid,detail:'WebGL2 maps a single donor material to host surfaces. Native layer limits and blending require Editor comparison.'});
-   return {...gate(t),mode,model,clips};
+   return {...gate(t),mode:mode??t.attrs.modelMaterialType??"",model,clips};
   });
  }
  const actors:SceneActor[]=nodes.filter(n=>n.tag==='CCutsceneNodeActor').map(n=>{const parent=n.parentId===null?undefined:byId.get(n.parentId);if(parent&&parent.tag!=='CutsceneState'&&parent.tag!=='CCutsceneNodeFolder')issues.push({code:'ACTOR_PARENT_TRANSFORM_UNSUPPORTED',object:n.attrs.guid,detail:parent.tag});const children=descendants(n),clips:ClipWindow[]=children.filter(c=>c.tag==='CCutsceneElementAnim').map(c=>({...window(c),...gate(c),name:c.attrs.anim??'',nativeAnimId:c.attrs.animId,sourceBundleGuid:c.attrs.sourceBundleGuid,moveSpeed:c.attrs.movespeed===undefined?undefined:number(c.attrs.movespeed,0),originalMoveSpeed:c.attrs.originalMoveSpeed===undefined?undefined:number(c.attrs.originalMoveSpeed,0),layer:byId.get(c.parentId!)?.attrs.name??'Animation',originalDuration:c.attrs.originalDuration?time(c.attrs.originalDuration):undefined,offset:time(c.attrs.startOffset),speed:number(c.attrs.timeScale,1),loop:['1','true'].includes(c.attrs.looping),priority:number(c.attrs.priority,0),weight:number(c.attrs.weight,1),blendIn:Math.max(0,time(c.attrs.blendTime)),blendOut:Math.max(0,time(c.attrs.blendOutTime)),filter:byId.get(c.parentId!)?.attrs.filter,enabled:enabled(c)}));if(clips.some((a,i)=>clips.some((b,j)=>j>i&&a.enabled&&b.enabled&&a.start<b.end&&b.start<a.end)))issues.push({code:'ANIMATION_LAYER_BLEND_APPROXIMATE',object:n.attrs.guid,detail:'Weighted local TRS layers, priority budget; native bone masks need engine validation.'});const scale=vector(n.attrs.scale,options.scaleMode==='percent'?[100,100,100]:[1,1,1]).map(v=>options.scaleMode==='percent'?v/100:v),rawModel=!!n.attrs.modelPath&&!n.attrs.modelLink,

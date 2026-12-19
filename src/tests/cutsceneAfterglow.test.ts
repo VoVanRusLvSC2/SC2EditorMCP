@@ -122,3 +122,42 @@ test("simultaneous replacement tracks are reported even across pages, windows ar
   assert.equal(conflict(200), true);
   assert.equal(conflict(300), false);
 });
+
+test("Editor 98745 omits Glaze on animated 1.3 catalog tracks without changing raw XML", () => {
+  function mode(attrs: string, version = "1.300000", animated = true) {
+    const xml =
+      '<CutsceneState cutsceneVersion="' +
+      version +
+      '"><CCutsceneNodeActor guid="1" modelLink="Hull">' +
+      '<CCutsceneNodeModelMaterial guid="2" ' +
+      attrs +
+      ">" +
+      (animated ? '<CCutsceneElementModelMaterial guid="3" start="100" duration="200"/>' : "") +
+      "</CCutsceneNodeModelMaterial></CCutsceneNodeActor></CutsceneState>";
+    const doc = new CutsceneDocument(xml);
+    const item = inspectFx(doc, "materials", 120).items[0];
+    const scene = parsePreviewScene(xml, "native");
+    assert.equal(doc.source, xml);
+    assert.deepEqual(item.properties, doc.nodes[2].attrs);
+    assert.equal(item.issues.includes("MATERIAL_MODE_UNRESOLVED"), !item.material?.mode);
+    assert.equal(
+      scene.actors[0].materialTracks?.[0].mode,
+      item.material?.mode ?? item.properties.modelMaterialType ?? "",
+    );
+    return item.material;
+  }
+  const link = 'modelMaterialModel="B07HullWave"';
+  assert.deepEqual(mode(link), { mode: "Glaze", source: "editor-98745-default" });
+  assert.equal(mode(link + ' modelMaterialType="Replacement"')?.mode, "Replacement");
+  assert.equal(mode(link + ' modelMaterialType="Glaze"')?.source, "explicit");
+  for (const attr of [
+    'modelMaterialActor="A"',
+    'modelMaterialModel="Raw.m3"',
+    link + ' modelMaterialType=""',
+    link + ' modelMaterialType="Future"',
+    link + ' modelMaterialActor="A"',
+  ])
+    assert.equal(mode(attr)?.source, "unresolved");
+  assert.equal(mode(link, "1.4")?.source, "unresolved");
+  assert.equal(mode(link, "1.3", false)?.source, "unresolved");
+});
