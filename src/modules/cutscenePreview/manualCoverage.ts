@@ -532,7 +532,7 @@ export const manualCoverage={
       ],
       "title": "7 RTT channels / M3 cameras / campaign mode",
       "status": "partial",
-      "scope": "Bounded 512px RGBA8 ping-pong, embedded CAM_, time windows; HDR/order/story-mode semantics не совпадают полностью.",
+      "scope": "Existing RTT blocks can be retargeted with original attribute casing. WebGL2 uses 512px RGBA8 ping-pong and embedded cameras. HDR and story mode remain approximate.",
       "proof": "src/tests/cutscenePreview.test.ts"
     },
     {
@@ -618,7 +618,7 @@ export const manualCoverage={
       ],
       "title": "Alias, Finder Tag, physics, FXA, variation и walk",
       "status": "partial",
-      "scope": "Facial clips and attachment transforms. Actor messaging and physics remain unverified.",
+      "scope": "Facial clips, attachment transforms and timed HaloController rim emission. Actor messaging and physics remain unverified.",
       "proof": "src/modules/cutscenePreview/facialRuntime.ts"
     },
     {

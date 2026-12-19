@@ -30,7 +30,7 @@ export function lightFragmentShader(fragment:string,worldLighting:boolean,lightL
  fragment=fragment.replace('u_sceneAmbientColor * ambientOcclusion + u_sceneLightColor * lambert',`(previewAmbient(normal) + u_previewFillColor0 * ${fillLambert(fill0)} + u_previewFillColor1 * ${fillLambert(fill1)}) * ambientOcclusion + u_sceneLightColor * lambert`).replace('spec * u_sceneLightColor','spec * u_previewSpecColor');
  fragment=fragment.replace('precision highp float;',`precision highp float;
  in vec3 v_previewWorldTangent,v_previewWorldBitangent,v_previewWorldNormal;
- uniform vec3 u_previewEnvironmentSH[9];uniform vec4 u_previewTintOpacity;uniform vec4 u_previewFog;uniform vec2 u_previewFogHeight;uniform vec3 u_previewFogEye;uniform float u_previewUnfogged,u_previewLocalCount,u_previewTransparent;
+ uniform vec3 u_previewEnvironmentSH[9];uniform vec4 u_previewTintOpacity,u_previewHalo;uniform vec4 u_previewFog;uniform vec2 u_previewFogHeight;uniform vec3 u_previewFogEye;uniform float u_previewUnfogged,u_previewLocalCount,u_previewTransparent;
  ${shadows?'uniform highp samplerCube u_localDepth;uniform int u_shadowIndex;':''}
  uniform vec4 u_previewLocalPosition[${lightLimit}],u_previewLocalDirection[${lightLimit}],u_previewLocalColor[${lightLimit}],u_previewLocalSpecular[${lightLimit}],u_previewLocalOptions[${lightLimit}];
 

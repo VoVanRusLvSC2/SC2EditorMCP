@@ -35,8 +35,35 @@ export const spotSchema = pointSchema.extend({
   shadow: z.boolean().optional(),
 });
 const material = z.strictObject({ name: id, model: id, mode: z.enum(["Glaze", "Replacement"]) });
+const multiplier = z.number().min(0).max(64);
+const halo = z.strictObject({
+  color: rgb,
+  peak: z.tuple([multiplier, multiplier, multiplier]),
+  cycle: tick.positive(),
+  width: z.number().positive().max(128),
+  emission: multiplier,
+});
 const as = id.optional();
 export const effectSchemas = [
+  halo.extend({
+    op: z.literal("halo.add"),
+    name: id,
+    actors: z.array(ref).min(1).max(256),
+    as,
+    parent: ref.optional(),
+    start: tick.optional(),
+    duration: tick.positive(),
+  }),
+  halo.partial().extend({ op: z.literal("halo.update"), controller: ref }),
+  z.strictObject({ op: z.literal("halo.target"), actor: ref, enabled: z.boolean() }),
+  z.strictObject({
+    op: z.literal("rtt.retarget"),
+    block: ref,
+    actor: ref,
+    cameraIndex: tick.max(1024).optional(),
+    aspectRatio: z.number().min(0.1).max(8).optional(),
+  }),
+
   z.strictObject({ op: z.literal("curve.autokey"), track: ref, time: tick, value: z.number() }),
   z.strictObject({ op: z.literal("timeline.split"), block: ref, time: tick, as }),
   z.strictObject({

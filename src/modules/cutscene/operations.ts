@@ -1,3 +1,4 @@
+import {editController} from "./controllerEdits.js";
 import {editSequence} from "./sequenceEdits.js";
 import type {Bake} from "./bakeLight.js";
 import {aimAngles,localProperties} from "./lightShapes.js";
@@ -612,6 +613,8 @@ function editEffects(edit:SceneEdit,bake?:Bake) {
  };
  const children=(node:XmlNode)=>node.childIds.map(id=>doc.nodes[id]);
  switch(op.op){
+  case 'halo.add':case 'halo.update':case 'halo.target':case 'rtt.retarget':
+    return editController(doc,op,r=>resolveAlias(r,aliases),stableSpec);
   case 'curve.autokey': case 'timeline.split': case 'timeline.splice':return editSequence(doc,op,r=>resolveAlias(r,aliases),stableSpec);
   case 'material.add':{
    const actor=requireNode(op.actor,'Actor');

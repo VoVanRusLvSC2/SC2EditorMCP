@@ -2,10 +2,10 @@
 // not proof that the original renderer and game have executed a given scene.
 const group = (ids: string) => new Set(ids.split(" "));
 const typed = group(
-  "workspace lifetime folders animation transform camera-pose director-cuts active-light bookmark curves local-light sound text conversation attachment look-at path active-shot filters fog materials split autokey nle timeline-edit",
+  "workspace lifetime folders animation transform camera-pose director-cuts active-light bookmark curves local-light sound text conversation attachment look-at path active-shot filters fog materials split autokey nle timeline-edit light-shadow actor-system",
 );
 const generic = group(
-  "links guide-lock fade end camera-dof light-shadow rtt property-sheet locked-end appearance actor-system master-sound references",
+  "links guide-lock fade end camera-dof rtt property-sheet locked-end appearance master-sound references",
 );
 const cpu = group(
   "transform lifetime animation m3a camera-pose director-cuts appearance fog attachment look-at text filters active-shot path curves links bone-blend",
@@ -23,7 +23,14 @@ export function deliveryMatrix(features: readonly { id: string; status: string; 
     proof: proof || undefined,
     xml: "preserve",
     create: typed.has(id) ? "typed-subset" : generic.has(id) ? "schema-only" : "unverified",
-    edit: typed.has(id) ? "bounded" : generic.has(id) ? "attributes" : "unverified",
+    edit:
+      id === "rtt"
+        ? "existing-block"
+        : typed.has(id)
+          ? "bounded"
+          : generic.has(id)
+            ? "attributes"
+            : "unverified",
     cpu: cpu.has(id) ? "partial" : "unverified",
     webgl: cpu.has(id) || webgl.has(id) ? "partial" : "unverified",
     editorLive: live.has(id) ? "bounded" : "unverified",

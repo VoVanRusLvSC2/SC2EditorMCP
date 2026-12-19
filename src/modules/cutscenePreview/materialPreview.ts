@@ -111,6 +111,25 @@ export function createMaterialPreviewAdapter(){
         return result;
     }
     // A donor supplies material passes only. The geometry and skin remain the host's.
+    function halo(scene:PreviewScene,k:ReturnType<typeof import('./kernel.js').createPreviewKernel>,state:ReturnType<typeof k.sample>){
+        const off=[0,0,0,0];
+        let value=off;
+        for(const c of scene.halos??[]){
+            if(!k.enabledAt(c,state.settings,state.activeShot))continue;
+            const window=c.windows.find(w=>w.start<=state.time&&state.time<w.end&&k.enabledAt(w,state.settings,state.activeShot));
+            if(c.windows.length&&!window)continue;
+            const p={...c.values};
+            for(const curve of c.curves){
+                const v=k.curve(curve,state.time,state.settings,state.activeShot);
+                if(v!==undefined&&Object.hasOwn(p,curve.property))p[curve.property]=v;
+            }
+            const phase=(state.time-(window?.start??0))/Math.max(1,p.cycleLength);
+            const weight=.5-.5*Math.cos(2*Math.PI*phase);
+            value=['R','G','B'].map(channel=>Math.max(0,p['highlightColor'+channel]*p.haloEmission*(1+weight*(p['peakMultiplierColor'+channel]-1))));
+            value.push(Math.max(0,p.haloWidth));
+        }
+        return (actor?:SceneActor)=>actor?.halo?value:off;
+    }
     function overlays(actor:SceneActor, scene:PreviewScene, at:number,
         enabled:(gate:SceneGate)=>boolean, hasClip:(mesh:PreviewMesh,anim:string)=>boolean) {
         const layers=[];
@@ -132,5 +151,5 @@ export function createMaterialPreviewAdapter(){
  function materialProperties(mesh:PreviewMesh,index:number,pass:number|undefined,layers:ReturnType<typeof k.sample>['actors'][number]['layers'],defaultAlpha=1){const properties:Record<string,number|number[]>={};let alpha=defaultAlpha;for(const binding of materialBindings(mesh,index)){if(binding.pass!==undefined&&binding.pass!==pass)continue;const value=k.sampleProperty(mesh,binding.ref,layers);if(binding.target==='passAlpha')alpha=value[0];else properties[binding.path.join('.')]=value.length===1?value[0]:value;}return {properties,alpha};}
       return materialProperties;
     }
-    return {material,plan,merge,shaderProperties,overlays,createSampler};
+    return {material,plan,merge,shaderProperties,overlays,halo,createSampler};
 }
