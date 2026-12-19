@@ -9,6 +9,10 @@ static void check(bool result) {
   if (!result) throw std::logic_error("model contract failed");
 }
 
+#ifdef EXTENDED_MODELS
+#include "extended_contracts.hpp"
+#endif
+
 struct Terrain {
   unsigned visits = 0;
   unsigned slot7(void *item) {
@@ -68,4 +72,12 @@ int main() {
   activation::activate(shown, tab);
   activation::activate(shown, tab);
   check(tab.enumerations == 1 && tab.focuses == 2);
+#ifdef EXTENDED_MODELS
+  activation::setModule(shown, false, tab);
+  activation::setModule(shown, false, tab);
+  check(!shown && tab.enumerations == 2);
+  activation::setModule(shown, true, tab);
+  check(shown && tab.enumerations == 3);
+  checks::extended();
+#endif
 }
