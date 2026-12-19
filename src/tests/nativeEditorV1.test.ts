@@ -15,9 +15,9 @@ const upstream=JSON.parse(readFileSync(path.resolve('src/tests/fixtures/native-e
 const id='a'.repeat(32);
 async function finished(bridge:NativeEditorBridge,id:string){for(let i=0;i<500;i++){const j=bridge.job(id);if(['completed','failed'].includes(j.state))return j;await new Promise(r=>setTimeout(r,5));}throw Error('Fixture timeout');}
 async function fixture(t:test.TestContext,call:NativeClient['call']){
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'editor-v1-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));const calls:Array<{name:string;args:Record<string,unknown>}>=[];
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'v1-'));const calls:Array<{name:string;args:Record<string,unknown>}>=[];
  const client:NativeClient={start:async()=>{},close:async()=>{},info:()=>({connected:true}),describe:()=>upstream.tools,call:async(name,args)=>{calls.push({name,args});return call(name,args);}};
- const bridge=new NativeEditorBridge(new Workspace(root),{client,env:{}});t.after(()=>bridge.close());return{root,bridge,calls};
+ const bridge=new NativeEditorBridge(new Workspace(root),{client,env:{}});t.after(async()=>{try{await bridge.close();}finally{await fs.rm(root,{recursive:true,force:true,maxRetries:3});}});return{root,bridge,calls};
 }
 test('release1.2 RC pin uses the exact published archive and actual BUILD metadata layout',async()=>{
  const pin=JSON.parse(readFileSync(path.resolve('native-toolkit-release.json'),'utf8'));

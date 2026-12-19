@@ -19,11 +19,16 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 const area = { type: "rectangle" as const, minX: 4, minY: 4, maxX: 6, maxY: 6 };
 async function fixture(t: test.TestContext) {
  const root = await fs.mkdtemp(path.join(os.tmpdir(), "terrain-visibility-"));
- t.after(() => fs.rm(root, { recursive: true, force: true }));
+ // Flush the stdio process before removing its telemetry directory, even on failure.
+ let client: Client | undefined;
+ t.after(async () => {
+   try { await client?.close(); }
+   finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 3 }); }
+ });
  const source = "src/tests/fixtures/terrain-visibility/p";
  for (const name of await fs.readdir(source)) await fs.writeFile(path.join(root, name.slice(0, -3)), gunzipSync(await fs.readFile(path.join(source, name))));
  const workspace = new Workspace(root), terrain = new TerrainWorkspace(workspace);
- return { root, workspace, terrain };
+ return { root, workspace, terrain, own: (value: Client) => (client = value) };
 }
 const flagBytes = (root: string) => fs.readFile(path.join(root, "t3CellFlags"));
 
@@ -121,9 +126,9 @@ test("default texture.blend retains both textures instead of repainting at full 
 });
 
 test("real MCP tools paint, blend, sculpt, hide, save and restore native p.SC2Map components", { timeout: 20000 }, async t => {
- const { root } = await fixture(t), env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
+ const { root, own } = await fixture(t), env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
  delete env.SC2_MCP_MODULES; env.SC2_UI_ROOT = root; env.SC2_MCP_PROFILE = "terrain";
- const client = new Client({ name: "terrain-authoring-test", version: "1" }); t.after(() => client.close());
+ const client = own(new Client({ name: "terrain-authoring-test", version: "1" }));
  await client.connect(new StdioClientTransport({ command: process.execPath, args: ["dist/index.js"], env, stderr: "pipe" }));
  const call = async (name: string, args: Record<string, unknown>) => { const result = await client.callTool({ name, arguments: args }); assert.notEqual(result.isError, true, JSON.stringify(result)); if (result.content[0].type !== "text") throw new Error("Expected text"); return JSON.parse(result.content[0].text); };
  const commit = async (plan: any) => { assert.equal(plan.valid, true); const result = await call("terrain.apply", { planId: plan.id, dryRun: false, stage: true }); await call("terrain.save", { transactionId: result.transaction.transactionId, dryRun: false }); };

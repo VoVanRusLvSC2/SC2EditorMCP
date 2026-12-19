@@ -4,7 +4,7 @@ import {registerNativeEditorTools} from '../integrations/native/tools.js';import
 
 const id='a'.repeat(32),otherId='b'.repeat(32);
 async function fixture(t:test.TestContext,custom?:(name:string,args:Record<string,unknown>,standard:()=>NativeResult)=>Promise<NativeResult>,env:NodeJS.ProcessEnv={}){
- const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-native-background-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));await fs.writeFile(path.join(root,'Test.SC2Map'),'saved source');
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'nb-'));await fs.writeFile(path.join(root,'Test.SC2Map'),'saved source');
  const calls:Array<{name:string;args:Record<string,any>}>=[];let state='QUEUED',closed=0,isClosed=false,active=0,maxActive=0;
  const result=()=>({jobId:id,operation:'search_objects',status:state,automaticRetry:false,...(state==='SUCCEEDED'?{result:{status:'MAP_OBJECTS_FOUND',nativeConfirmed:false,objects:[]}}:{})});
  const client:NativeClient={start:async()=>{isClosed=false;},describe:()=>nativeOperations.map(name=>({name,description:'fixture',inputSchema:{type:'object'}})),info:()=>({connected:!isClosed}),close:async()=>{if(!isClosed){closed++;isClosed=true;}},call:async(name,args)=>{
@@ -12,12 +12,38 @@ async function fixture(t:test.TestContext,custom?:(name:string,args:Record<strin
   const standard=():NativeResult=>({structuredContent:name==='sc2_submit_job'?{...result(),operation:args.operation}:name.startsWith('sc2_job_')?result():{status:'OK'}});
   try{return custom?await custom(name,args,standard):standard();}finally{active--;}
  }};
- const workspace=new Workspace(root),bridge=new NativeEditorBridge(workspace,{client,env});t.after(()=>bridge.close());
+ const workspace=new Workspace(root),bridge=new NativeEditorBridge(workspace,{client,env});t.after(async()=>{try{await bridge.close();}finally{await fs.rm(root,{recursive:true,force:true,maxRetries:3});}});
  return{root,workspace,bridge,calls,setState:(s:string)=>{state=s;},counts:()=>({closed,maxActive}),result};
 }
 async function finished(bridge:NativeEditorBridge,id:string){for(let n=0;n<500;n++){const j=bridge.job(id);if(j.state==='completed'||j.state==='failed')return j;await new Promise(r=>setTimeout(r,5));}throw Error('Fixture job did not finish');}
+// A refused admission completes the job without ever entering the fake SDK.
+async function waitForEntry(bridge: NativeEditorBridge, id: string, ready: Promise<void>, release: () => void) {
+  let entered = false;
+  void ready.then(() => { entered = true; });
+  try {
+    const deadline = Date.now() + 5000;
+    while (!entered) {
+      const job = bridge.job(id);
+      if (job.state === "failed" || job.state === "completed")
+        throw Error("Native fixture did not enter the SDK: " + (job.error ?? job.state));
+      if (Date.now() >= deadline) throw Error("Native fixture SDK entry timed out");
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
 async function submit(bridge:NativeEditorBridge,operation='search_objects',args:Record<string,unknown>={map:'Test.SC2Map'}){return finished(bridge,(await bridge.call('sc2_submit_job',{operation,arguments:args})).id);}
 function jobTool(bridge:NativeEditorBridge){const callbacks=new Map<string,any>();registerNativeEditorTools({registerTool:(name:string,_config:unknown,callback:unknown)=>callbacks.set(name,callback)} as unknown as McpServer,bridge);return callbacks.get('editor.job');}
+
+test("SDK admission wait reports a rejected job and releases the gate", async () => {
+  const bridge = { job: () => ({ state: "failed", error: "NATIVE_WORK_PATH_TOO_LONG" }) };
+  let released = false;
+  await assert.rejects(waitForEntry(bridge as unknown as NativeEditorBridge, "id",
+    new Promise<void>(() => {}), () => { released = true; }), /NATIVE_WORK_PATH_TOO_LONG/);
+  assert.equal(released, true);
+});
 
 test('native background paths, outputs, controls and operation envelopes reject before SDK admission',async t=>{
  const f=await fixture(t);
@@ -59,14 +85,14 @@ test('submission copies nested inputs, remains pending and does not promote a qu
 test('native observation runs while a legacy operation is waiting, without queue deadlock',async t=>{
  let release!:()=>void,started!:()=>void;const gate=new Promise<void>(r=>release=r),ready=new Promise<void>(r=>started=r);
  const f=await fixture(t,async(name,_args,standard)=>{if(name==='sc2_read_data'){started();await gate;return{structuredContent:{status:'DATA_READ',complete:true,fields:[]}};}return standard();});
- await submit(f.bridge);f.setState('RUNNING');const slow=await f.bridge.call('sc2_read_data',{map:'Test.SC2Map',catalog:'Unit',object_id:'Marine'});await ready;
+ await submit(f.bridge);f.setState('RUNNING');const slow=await f.bridge.call('sc2_read_data',{map:'Test.SC2Map',catalog:'Unit',object_id:'Marine'});await waitForEntry(f.bridge,slow.id,ready,release);
  try{const query=await f.bridge.call('sc2_job_status',{job_id:id});const observed=await Promise.race([finished(f.bridge,query.id),new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('Control blocked behind native operation')),2000))]);assert.equal(observed.result?.nativeJob.state,'RUNNING');assert.equal(f.bridge.job(slow.id).state,'running');assert.equal(f.counts().maxActive,2);}finally{release();f.setState('SUCCEEDED');await finished(f.bridge,slow.id);}
 });
 
 test('a saturated work queue still admits bounded independent status observations',async t=>{
  let release!:()=>void,started!:()=>void;const gate=new Promise<void>(r=>release=r),ready=new Promise<void>(r=>started=r);
  const f=await fixture(t,async(name,_args,standard)=>{if(name==='sc2_read_data'){started();await gate;}return standard();});await submit(f.bridge);f.setState('RUNNING');
- const queued=[];queued.push(await f.bridge.call('sc2_read_data',{map:'Test.SC2Map',catalog:'Unit',object_id:'Marine'}));await ready;
+ const queued=[];queued.push(await f.bridge.call('sc2_read_data',{map:'Test.SC2Map',catalog:'Unit',object_id:'Marine'}));await waitForEntry(f.bridge,queued[0].id,ready,release);
  try{for(let n=1;n<8;n++)queued.push(await f.bridge.call('sc2_read_data',{map:'Test.SC2Map',catalog:'Unit',object_id:'Marine'}));await assert.rejects(f.bridge.call('sc2_read_data',{map:'Test.SC2Map',catalog:'Unit',object_id:'Marine'}),/NATIVE_QUEUE_FULL/);
   const observation=await finished(f.bridge,(await f.bridge.call('sc2_job_status',{job_id:id})).id);assert.equal(observation.result?.nativeJob.state,'RUNNING');assert.equal(f.bridge.job(queued[0].id).state,'running');
  }finally{release();f.setState('SUCCEEDED');await Promise.all(queued.map(job=>finished(f.bridge,job.id)));}
@@ -86,7 +112,7 @@ test('changed source and changed private input snapshots invalidate otherwise su
 
 test('an older concurrent observation cannot regress a known terminal job or its terminal report',async t=>{
  let release!:()=>void,started!:()=>void,first=true;const gate=new Promise<void>(r=>release=r),ready=new Promise<void>(r=>started=r);
- const f=await fixture(t,async(name,_args,standard)=>{if(name==='sc2_job_status'&&first){first=false;started();await gate;return{structuredContent:{jobId:id,operation:'search_objects',status:'RUNNING'}};}return standard();});await submit(f.bridge);const old=await f.bridge.call('sc2_job_status',{job_id:id});await ready;
+ const f=await fixture(t,async(name,_args,standard)=>{if(name==='sc2_job_status'&&first){first=false;started();await gate;return{structuredContent:{jobId:id,operation:'search_objects',status:'RUNNING'}};}return standard();});await submit(f.bridge);const old=await f.bridge.call('sc2_job_status',{job_id:id});await waitForEntry(f.bridge,old.id,ready,release);
  try{f.setState('SUCCEEDED');const current=await finished(f.bridge,(await f.bridge.call('sc2_job_wait',{job_id:id,wait_ms:0})).id);release();const delayed=await finished(f.bridge,old.id);assert.equal(delayed.result?.nativeJob.observedState,'RUNNING');assert.equal(delayed.result?.nativeJob.state,'SUCCEEDED');assert.equal(delayed.result?.nativeJob.terminalReport,current.report);}finally{release();f.setState('SUCCEEDED');}
 });
 
@@ -123,7 +149,7 @@ test('an uncertain submission is not automatically retried, adopted or silently 
 test('a queued source revision change blocks background admission before the SDK call',async t=>{
  let release!:()=>void,started!:()=>void;const gate=new Promise<void>(r=>release=r),ready=new Promise<void>(r=>started=r);
  const f=await fixture(t,async(name,_args,standard)=>{if(name==='sc2_open_document'){started();await gate;}return standard();});
- const opening=await f.bridge.call('sc2_open_document',{map:'Test.SC2Map'});await ready;
+ const opening=await f.bridge.call('sc2_open_document',{map:'Test.SC2Map'});await waitForEntry(f.bridge,opening.id,ready,release);
  const queued=await f.bridge.call('sc2_submit_job',{operation:'search_objects',arguments:{map:'Test.SC2Map'}});
  await fs.writeFile(path.join(f.root,'Test.SC2Map'),'new manual revision');release();await finished(f.bridge,opening.id);
  const refused=await finished(f.bridge,queued.id);assert.equal(refused.state,'failed');assert.match(refused.error??'',/SOURCE_CHANGED_WHILE_QUEUED/);assert.equal(f.calls.filter(c=>c.name==='sc2_submit_job').length,0);assert.equal(await fs.readFile(path.join(f.root,'Test.SC2Map'),'utf8'),'new manual revision');

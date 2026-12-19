@@ -21,6 +21,11 @@ test('Windows path budget includes the save temp directory and localized tables'
  const worker='L:\\SC2EditorToolkit_PrivateEvidence\\Verification\\SyncMasks-314374b1-2645-4548-8ee4-518b67cb93ed\\.sc2mcp-output\\ne\\w\\4dbbeb3eeb314c87b34ff2b079bbc076';
  const long=nativePathBudget(worker,'win32');assert.equal(long.status,'failed');assert.equal(long.knownSavePathLength,280);assert.match(long.reason??'',/SC2_NATIVE_WORK_ROOT/);
  const short=nativePathBudget('L:\\NE\\w\\'+'a'.repeat(32),'win32');assert.equal(short.status,'passed');assert.ok(short.knownSavePathLength<200);
+ for (const length of [259,260]) {
+   const budget=nativePathBudget(worker.slice(0,worker.length+length-long.knownSavePathLength),'win32');
+   assert.equal(budget.knownSavePathLength,length);
+   assert.equal(budget.status,length===259?'passed':'failed');
+ }
  assert.equal(nativePathBudget('/tmp/native','linux').status,'not_applicable');
 });
 
