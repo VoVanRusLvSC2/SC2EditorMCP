@@ -1,6 +1,7 @@
 import type { CutsceneOperation } from "./types.js";
 import type { CutsceneDocument } from "./document.js";
 import { reduceCurve } from "./reduceCurve.js";
+import { localModelIndex } from "./localModelLookup.js";
 import { modelPath } from "./customModels.js";
 
 type Attach = Extract<CutsceneOperation, { op: "light.attach" }>;
@@ -13,6 +14,7 @@ export type Bake = (
 export async function prepareBaking(
   operations: CutsceneOperation[],
   read: (file: string) => Promise<{ bytes: Buffer }>,
+  catalog?: Parameters<typeof localModelIndex>[0],
 ) {
   const attachments = operations.filter((x): x is Attach => x.op === "light.attach");
   if (!attachments.length) return;
@@ -37,6 +39,8 @@ export async function prepareBaking(
       }
     }
   }
+  const linked =
+    catalog && rigs.size ? await localModelIndex(catalog).catch(() => undefined) : undefined;
   const bake: Bake = (doc, actor, op) => {
     const scene = parsePreviewScene(doc.source, "light-attachment", { scaleMode: "factor" });
     const selected = scene.actors.find((a) => a.id === actor);
@@ -46,15 +50,21 @@ export async function prepareBaking(
     if (op.bone) {
       const path = modelPath(op.modelPath),
         rig = rigs.get(path)!;
-      if (!selected.rawModel || modelPath(selected.model) !== path)
-        throw Error("CUTSCENE_BAKE_MODEL_MISMATCH");
+      const resolved = selected.rawModel ? selected.model : linked?.get(selected.model ?? "");
+      if (!resolved || modelPath(resolved) !== path) throw Error("CUTSCENE_BAKE_MODEL_MISMATCH");
       joint = rig.bones.findIndex((b) => b.name === op.bone);
       if (joint < 0 || rig.bones.filter((b) => b.name === op.bone).length !== 1)
         throw Error("CUTSCENE_BONE_UNRESOLVED");
-      scene.models[selected.model!] = { ...rig, source: path, sha256: "" };
+      selected.model = path;
+      scene.models[path] = { ...rig, source: path, sha256: "" };
     }
     const times = new Set([0, op.duration]);
     for (let t = 0; t < op.duration; t += op.interval ?? 40) times.add(t);
+    // Animation and actor windows are half-open. Sample the last live
+    // millisecond at a terminal edge, retaining the requested key time.
+    const terminal =
+      joint >= 0 && [...selected.windows, ...selected.clips].some((c) => c.end === op.duration);
+    if (terminal) times.add(op.duration - 1);
     for (const c of selected.curves)
       for (const key of c.keys) if (key.time > 0 && key.time < op.duration) times.add(key.time);
     if (times.size > 16000) throw Error("CUTSCENE_BAKE_BUDGET");
@@ -62,9 +72,16 @@ export async function prepareBaking(
       .sort((a, b) => a - b)
       .map((time) => {
         const frame = k
-          .sample(scene, time, "director", undefined, false)
+          .sample(
+            scene,
+            terminal && time === op.duration ? time - 1 : time,
+            "director",
+            undefined,
+            false,
+          )
           .actors.find((e) => e.actor.id === actor)!;
-        if (joint >= 0 && !frame.pose?.globals[joint]) throw Error("CUTSCENE_BONE_POSE_MISSING");
+        if (joint >= 0 && !frame.pose?.globals[joint])
+          throw Error("CUTSCENE_BONE_POSE_MISSING: " + time);
         const m = joint < 0 ? frame.matrix : k.multiply(frame.matrix, frame.pose!.globals[joint]);
         return { time, xyz: k.transform(m, op.offset) };
       });

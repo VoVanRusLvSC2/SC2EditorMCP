@@ -114,9 +114,9 @@ export const manualCoverage={
         5
       ],
       "title": "Ghost Mode, временный режим, snap",
-      "status": "missing",
-      "scope": "Нет cut/overwrite при ghost drag; Alt-snap курсора не заменяет snap элементов.",
-      "proof": ""
+      "status": "partial",
+      "scope": "timeline.place dry run, edge snapping and explicit overwrite for plain animation blocks. Interactive ghost dragging is pending.",
+      "proof": "src/tests/cutsceneEnergy.test.ts"
     },
     {
       "id": "locked-end",

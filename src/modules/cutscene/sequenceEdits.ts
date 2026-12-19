@@ -7,7 +7,7 @@ type Selection = CutsceneNodeSelector | string;
 type Maker = (spec: NativeNodeSpec) => NativeNodeSpec;
 type TimelineEdit = Extract<
   EffectOperation,
-  { op: "timeline.split" | "curve.autokey" | "timeline.splice" }
+  { op: "timeline.split" | "timeline.place" | "curve.autokey" | "timeline.splice" }
 >;
 
 function movable(n: XmlNode) {
@@ -45,6 +45,7 @@ export function editSequence(
   resolve: (ref: Selection) => Selection,
   make: Maker,
 ) {
+  if (op.op === "timeline.place") return placeAnimation(doc, op, doc.resolve(resolve(op.block)));
   if (op.op === "curve.autokey") {
     const track = doc.resolve(resolve(op.track));
     if (
@@ -134,4 +135,92 @@ export function editSequence(
   }
   for (const item of moves) doc.setAttribute({ guid: item.guid }, item.key, item.start + delta);
   return {};
+}
+
+// Move within one native animation layer. All collision checks run on the
+// immutable source snapshot, then writes use GUIDs because edits reparse XML.
+function placeAnimation(
+  doc: CutsceneDocument,
+  op: Extract<TimelineEdit, { op: "timeline.place" }>,
+  selected: XmlNode,
+) {
+  const layer = selected.parentId === null ? undefined : doc.nodes[selected.parentId];
+  if (!layer || layer.tag !== "CCutsceneNodeAnimLayer" || selected.tag !== "CCutsceneElementAnim")
+    throw Error("CUTSCENE_ANIMATION_LAYER_REQUIRED");
+  for (
+    let p: XmlNode | undefined = layer;
+    p;
+    p = p.parentId === null ? undefined : doc.nodes[p.parentId]
+  ) {
+    if (["1", "true"].includes(p.attrs.locked)) throw Error("CUTSCENE_LOCKED_ANIMATION_LAYER");
+  }
+  const { length, guid } = movable(selected);
+  const others = layer.childIds
+    .filter((id) => id !== selected.id)
+    .map((id) => doc.nodes[id])
+    .filter((n) => n.tag === selected.tag)
+    .map((n) => ({ ...movable(n), n }))
+    .sort((a, b) => a.start - b.start);
+  let at = op.start,
+    best = (op.snap ?? 0) + 1;
+  for (const other of others) {
+    for (const candidate of [other.start - length, other.start + other.length]) {
+      const distance = Math.abs(candidate - op.start);
+      if (candidate >= 0 && distance < best) {
+        at = candidate;
+        best = distance;
+      }
+    }
+  }
+  const end = at + length;
+  if (!Number.isSafeInteger(end)) throw Error("CUTSCENE_UNSUPPORTED_BLOCK_TIME");
+  const conflicts = others.filter((b) => at < b.start + b.length && b.start < end);
+  if (conflicts.length && op.mode !== "overwrite") throw Error("CUTSCENE_PLACE_OCCUPIED");
+  const refs = new Set<string>();
+  const counts = new Map<string, number>();
+  for (const n of doc.nodes) {
+    if (n.attrs.guid) counts.set(n.attrs.guid, (counts.get(n.attrs.guid) ?? 0) + 1);
+    for (const [k, v] of Object.entries(n.attrs)) if (k !== "guid") refs.add(v);
+  }
+  for (const id of [guid, ...conflicts.map((c) => c.guid)]) {
+    if (refs.has(id) || counts.get(id) !== 1) throw Error("CUTSCENE_PLACE_REFERENCED");
+  }
+  const allowed = new Set(
+    "guid anim start duration originalDuration timeScale startOffset looping weight blendTime blendOutTime enabled lockedToEnd".split(
+      " ",
+    ),
+  );
+  const cuts = conflicts.map(({ n, guid, start, length }) => {
+    const a = n.attrs;
+    if (
+      !n.selfClosing ||
+      Object.keys(a).some((k) => !allowed.has(k)) ||
+      Number(a.blendTime ?? 0) !== 0 ||
+      Number(a.blendOutTime ?? 0) !== 0
+    )
+      throw Error("CUTSCENE_PLACE_UNSAFE_OVERWRITE");
+    const left = Math.max(0, at - start),
+      right = Math.max(0, start + length - end);
+    const speed = Number(a.timeScale ?? 1);
+    const offset = Number(a.startOffset ?? 0) + (end - start) * speed;
+    if (right && (!(speed > 0) || offset < 0 || !Number.isSafeInteger(offset)))
+      throw Error("CUTSCENE_SPLIT_OFFSET");
+    return { guid, left, right, offset };
+  });
+  for (const c of cuts) {
+    const ref = { guid: c.guid };
+    if (!c.left && !c.right) {
+      doc.removeNode(ref);
+      continue;
+    }
+    if (c.right) {
+      const tail = c.left ? doc.cloneNode(ref) : ref;
+      doc.setAttribute(tail, "start", end);
+      doc.setAttribute(tail, "duration", c.right);
+      doc.setAttribute(tail, "startOffset", c.offset);
+    }
+    if (c.left) doc.setAttribute(ref, "duration", c.left);
+  }
+  doc.setAttribute({ guid }, "start", at);
+  return { target: "guid:" + guid };
 }

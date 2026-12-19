@@ -386,3 +386,52 @@ test("Editor 98745 spot endpoints are derived and minimumLightLevel survives ser
   assert(spot.target.every((v, i) => Math.abs(v - [2.041451, 2.041451, -2.041452][i]) < 0.000002));
   assert.equal(parsePreviewScene(result.source, file).lights![0].minimumLightLevel, 1);
 });
+
+test("timeline.place snaps, guards conflicts and retains both source tails in overwrite mode", async (t) => {
+  const w = await fixture(t);
+  const ops: CutsceneOperation[] = [
+    effects[0],
+    { op: "animation.layer.add", object: "@ship", name: "Body", as: "layer" },
+    {
+      op: "animation.add",
+      layer: "@layer",
+      anim: "Stand",
+      start: 0,
+      duration: 1500,
+      startOffset: 20,
+      timeScale: 1.5,
+    },
+    { op: "animation.add", layer: "@layer", anim: "Walk", start: 1600, duration: 200, as: "move" },
+  ];
+  await assert.rejects(
+    w.compose({ file, operations: [...ops, { op: "timeline.place", block: "@move", start: 500 }] }),
+    /PLACE_OCCUPIED/,
+  );
+  const snapped = await w.compose(
+    { file, operations: [...ops, { op: "timeline.place", block: "@move", start: 1490, snap: 10 }] },
+    { dryRun: true },
+  );
+  assert.equal(
+    parsePreviewScene(snapped.source, file).actors[0].clips.find((c) => c.name === "Walk")?.start,
+    1500,
+  );
+  const moved = await w.compose(
+    {
+      file,
+      operations: [...ops, { op: "timeline.place", block: "@move", start: 500, mode: "overwrite" }],
+    },
+    { dryRun: true },
+  );
+  assert(moved.accepted);
+  const clips = parsePreviewScene(moved.source, file)
+    .actors[0].clips.slice()
+    .sort((a, b) => a.start - b.start);
+  assert.deepEqual(
+    clips.map((c) => [c.name, c.start, c.end, c.offset ?? 0]),
+    [
+      ["Stand", 0, 500, 20],
+      ["Walk", 500, 700, 0],
+      ["Stand", 700, 1500, 1070],
+    ],
+  );
+});

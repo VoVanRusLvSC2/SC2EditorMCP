@@ -2,7 +2,7 @@
 // not proof that the original renderer and game have executed a given scene.
 const group = (ids: string) => new Set(ids.split(" "));
 const typed = group(
-  "workspace lifetime folders animation transform camera-pose director-cuts active-light bookmark curves local-light sound text conversation attachment look-at path active-shot filters fog materials split autokey nle timeline-edit light-shadow actor-system",
+  "workspace ghost lifetime folders animation transform camera-pose director-cuts active-light bookmark curves local-light sound text conversation attachment look-at path active-shot filters fog materials split autokey nle timeline-edit light-shadow actor-system",
 );
 const generic = group(
   "links guide-lock fade end camera-dof rtt property-sheet locked-end appearance master-sound references",

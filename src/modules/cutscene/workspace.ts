@@ -216,7 +216,7 @@ export class CutsceneWorkspace {
     ]);
     const bindings = await this.bindLocalModels(operations);
     const bake = operations.some(op=>op.op==="light.attach")
-      ? await (await import("./bakeLight.js")).prepareBaking(operations,file=>this.workspace.binary.read(file)) : undefined;
+      ? await (await import("./bakeLight.js")).prepareBaking(operations,file=>this.workspace.binary.read(file),file=>this.workspace.readRaw(file)) : undefined;
     let before!: CutsceneDocument,
       candidate!: CutsceneDocument,
       execution!: ReturnType<typeof applyCutsceneOperations>;
@@ -325,7 +325,7 @@ export class CutsceneWorkspace {
     ];
     const bindings = await this.bindLocalModels(operations);
     const bake = operations.some(op=>op.op==="light.attach")
-      ? await (await import("./bakeLight.js")).prepareBaking(operations,file=>this.workspace.binary.read(file)) : undefined;
+      ? await (await import("./bakeLight.js")).prepareBaking(operations,file=>this.workspace.binary.read(file),file=>this.workspace.readRaw(file)) : undefined;
     (await import("./operations.js")).applyCutsceneOperations(document, this.schema, operations, bindings, bake);
     const validation = validateCutscene(document, this.schema);
     const accepted = validation.valid || Boolean(options.allowInvalid);

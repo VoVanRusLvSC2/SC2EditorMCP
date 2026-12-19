@@ -615,7 +615,7 @@ function editEffects(edit:SceneEdit,bake?:Bake) {
  switch(op.op){
   case 'halo.add':case 'halo.update':case 'halo.target':case 'rtt.retarget':
     return editController(doc,op,r=>resolveAlias(r,aliases),stableSpec);
-  case 'curve.autokey': case 'timeline.split': case 'timeline.splice':return editSequence(doc,op,r=>resolveAlias(r,aliases),stableSpec);
+  case 'curve.autokey': case 'timeline.split': case 'timeline.place': case 'timeline.splice':return editSequence(doc,op,r=>resolveAlias(r,aliases),stableSpec);
   case 'material.add':{
    const actor=requireNode(op.actor,'Actor');
    return {target:doc.addNode({guid:actor.attrs.guid},stableSpec({nativeType:'CCutsceneNodeModelMaterial',attrs:{name:op.name,modelMaterialType:op.mode,modelMaterialModel:op.model}}))};

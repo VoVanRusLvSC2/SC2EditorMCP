@@ -66,6 +66,13 @@ export const effectSchemas = [
   }),
 
   z.strictObject({ op: z.literal("curve.autokey"), track: ref, time: tick, value: z.number() }),
+  z.strictObject({
+    op: z.literal("timeline.place"),
+    block: ref,
+    start: tick,
+    snap: tick.max(60000).optional(),
+    mode: z.enum(["reject", "overwrite"]).optional(),
+  }),
   z.strictObject({ op: z.literal("timeline.split"), block: ref, time: tick, as }),
   z.strictObject({
     op: z.literal("timeline.splice"),
