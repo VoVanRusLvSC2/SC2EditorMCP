@@ -255,6 +255,7 @@ export class EditSeries {
     let inflight = false;
     try {
       let sceneHash = plan.sceneHash;
+      const cursor = { remaining: steps.filter((step) => step.kind === "move").length };
       for (const op of steps) {
         r.phase = "guard";
         await this.read(target, state, !r.completed);
@@ -263,7 +264,7 @@ export class EditSeries {
         const start = performance.now();
         inflight = true;
         const result = await this.measure(op.kind, () =>
-          executeStep(this.p, target, op, sha256, sceneHash),
+          executeStep(this.p, target, op, sha256, sceneHash, cursor),
         );
         sceneHash = result.sceneHash;
         r.receipts.push({ ...result, kind: op.kind, ms: performance.now() - start });

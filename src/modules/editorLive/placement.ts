@@ -28,6 +28,14 @@ const propertiesSchema = z.object({
 });
 type Scene = z.infer<typeof sceneSchema>;
 type Item = z.infer<typeof objectSchema>;
+export function stablePlacementRows(before: Scene, after: Scene, moved: string) {
+  return before.layer === after.layer && before.count === after.count &&
+    before.objects.length === after.objects.length && before.objects.every((item, i) => {
+      const row = after.objects[i];
+      return row.key === item.key && row.row === item.row && row.type === item.type &&
+        (item.key === moved || row.name === item.name);
+    });
+}
 type Target = z.infer<typeof documentTargetSchema>;
 interface Snapshot {
   target: Target;
@@ -272,7 +280,7 @@ export class LivePlacement {
       this.current = undefined;
     }
   }
-  async inspect(input: z.input<typeof placementInspectSchema>, expectedSha256?: string) {
+  async inspect(input: z.input<typeof placementInspectSchema>, expectedSha256?: string, keys?: ReadonlySet<string>) {
     return this.run(async () => {
       const parsed = placementInspectSchema.parse(input),
         target = { archive: parsed.archive, windowId: parsed.windowId },
@@ -292,8 +300,9 @@ export class LivePlacement {
         s.scene = await this.scene(s);
         if (parsed.expectedSceneHash && parsed.expectedSceneHash !== s.scene.sceneHash)
           throw Error("LIVE_PLACEMENT_SCENE_CHANGED");
-        const filtered = parsed.type !== undefined || parsed.name !== undefined;
+        const filtered = keys !== undefined || parsed.type !== undefined || parsed.name !== undefined;
         const matches = filtered ? s.scene.objects.filter(item =>
+          (!keys || keys.has(item.key)) &&
           (parsed.type === undefined || item.type === parsed.type) &&
           (parsed.name === undefined || item.name === parsed.name)) : s.scene.objects;
         if (parsed.offset > matches.length) throw Error("LIVE_PLACEMENT_PAGE_INVALID");
@@ -426,7 +435,7 @@ export class LivePlacement {
     // guarded scene once before identifying or editing the new instance.
     return this.scene(s);
   }
-  private async position(s: Snapshot, object: Item, input: Pick<Write, "x" | "y" | "name">, preservePointName = false) {
+  private async position(s: Snapshot, object: Item, input: Pick<Write, "x" | "y" | "name">, preservePointName = false, observe?: (scene: Scene) => void) {
     const before = await this.properties(s, object);
     const unchanged = preservePointName && Number(before.x) === input.x && Number(before.y) === input.y;
     await this.command(
@@ -474,6 +483,7 @@ export class LivePlacement {
     if (!current || !after) throw Error("LIVE_PLACEMENT_COMMITTED_OBJECT_AMBIGUOUS");
     const verified =
       Number(after.x) === input.x && Number(after.y) === input.y && after.name === input.name;
+    if (verified) observe?.(scene);
     return {
       verified,
       ...(unchanged ? { unchanged: true as const } : {}),
@@ -493,8 +503,8 @@ export class LivePlacement {
       },
     };
   }
-  async move(input: Write) {
-    return this.write(placementWriteSchema.parse(input), false);
+  async move(input: Write, chain?: (snapshotId: string) => void) {
+    return this.write(placementWriteSchema.parse(input), false, chain);
   }
   async duplicate(input: Write) {
     return this.write(placementWriteSchema.parse(input), true);
@@ -860,7 +870,7 @@ export class LivePlacement {
       });
     });
   }
-  private async write(input: Write, duplicate: boolean) {
+  private async write(input: Write, duplicate: boolean, chain?: (snapshotId: string) => void) {
     return this.run(async () => {
       const { s, object } = this.consume(input);
       const point = s.scene.layer === "Points";
@@ -950,8 +960,17 @@ export class LivePlacement {
             createdKey = item.key;
           }
           changed = true;
-          const result = await this.position(s, item, input, point);
+          let observed: Scene | undefined;
+          const result = await this.position(s, item, input, point, (scene) => { observed = scene; });
           const final = await this.guard(s);
+          if (chain && observed) {
+            // Row keys are valid only while ordering and all unrelated names remain stable.
+            if (result.objectKey !== item.key || !stablePlacementRows(before, observed, item.key))
+              throw Error("LIVE_SEQUENCE_PLACEMENT_REORDERED");
+            const id = randomUUID();
+            this.snapshots.set(id, { ...s, scene: observed, expires: Date.now() + 90000 });
+            chain(id);
+          }
           return {
             status: !result.verified ? "verification_failed" : result.unchanged ? "unchanged" : "applied",
             ...result,

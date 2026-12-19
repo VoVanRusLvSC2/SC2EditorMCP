@@ -110,18 +110,9 @@ export async function prepare(p: Providers, state: State, operations: Step[]) {
   const target = { archive: state.archive, windowId: state.windowId };
   const keys = new Set(operations.flatMap((op) => (op.kind === "move" ? [op.objectKey] : [])));
   if (keys.size) {
-    let offset: number | null = 0;
-    while (offset !== null && keys.size) {
-      const page: Awaited<ReturnType<LivePlacement["inspect"]>> = await p.placement.inspect({
-        ...target,
-        offset,
-        limit: 256,
-        expectedSceneHash: sceneHash,
-      });
-      sceneHash = page.sceneHash;
-      for (const item of page.objects) keys.delete(item.key);
-      offset = page.nextOffset;
-    }
+    const page = await p.placement.inspect({ ...target, limit: 50 }, state.sha256, keys);
+    sceneHash = page.sceneHash;
+    for (const item of page.objects) keys.delete(item.key);
     if (keys.size) throw Error("LIVE_SEQUENCE_OBJECT_MISSING");
   }
   for (const op of operations) {
@@ -139,7 +130,8 @@ export async function executeStep(
   target: Target,
   op: Prepared,
   expectedSha256: string,
-  sceneHash?: string,
+  sceneHash: string | undefined,
+  cursor: { snapshotId?: string; remaining: number },
 ) {
   if (op.kind === "data") {
     const receipt = await p.data.authorGroup(
@@ -177,21 +169,33 @@ export async function executeStep(
     };
   }
   if (!sceneHash) throw Error("LIVE_SEQUENCE_SCENE_UNCONFIRMED");
-  const { snapshotId } = await p.placement.inspect(
+  const snapshotId =
+    cursor.snapshotId ??
+    (
+      await p.placement.inspect(
+        {
+          ...target,
+          expectedSceneHash: sceneHash,
+          limit: 1,
+        },
+        expectedSha256,
+      )
+    ).snapshotId;
+  cursor.snapshotId = undefined;
+  const receipt = await p.placement.move(
     {
-      ...target,
-      expectedSceneHash: sceneHash,
-      limit: 1,
+      snapshotId,
+      objectKey: op.objectKey,
+      x: op.x,
+      y: op.y,
+      name: op.name,
     },
-    expectedSha256,
+    --cursor.remaining > 0
+      ? (id) => {
+          cursor.snapshotId = id;
+        }
+      : undefined,
   );
-  const receipt = await p.placement.move({
-    snapshotId,
-    objectKey: op.objectKey,
-    x: op.x,
-    y: op.y,
-    name: op.name,
-  });
   if (!("scene" in receipt) || !receipt.scene || !receipt.verified)
     throw Error("LIVE_SEQUENCE_MOVE_UNCONFIRMED");
   return {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { stablePlacementRows } from "../modules/editorLive/placement.js";
 import { EditSeries } from "../modules/editorLive/sequence.js";
 import type { Providers, Series } from "../modules/editorLive/sequenceSteps.js";
 import {
@@ -22,7 +23,8 @@ function fixture() {
     dialogPresent: false,
   };
   const log: string[] = [];
-  let scene = 1;
+  let scene = 1,
+    inventories = 0;
   const providers = {
     document: {
       status: async () => ({ ...state }),
@@ -56,6 +58,7 @@ function fixture() {
     },
     placement: {
       inspect: async (a: { expectedSceneHash?: string }) => {
+        if (++inventories > 2) throw Error("repeat inventory");
         if (a.expectedSceneHash) assert.equal(a.expectedSceneHash, String(scene));
         return {
           snapshotId: "a",
@@ -64,9 +67,10 @@ function fixture() {
           sceneHash: String(scene),
         };
       },
-      move: async () =>
+      move: async (_: unknown, chain?: (id: string) => void) =>
         withEditorLease(state, async () => {
           log.push("move");
+          chain?.("chained");
           state.documentDirty = true;
           return {
             status: "applied",
@@ -161,4 +165,25 @@ test("A provider cannot borrow a different process or nest unbounded leases", as
       });
     });
   });
+});
+
+test("Only a stable row identity can feed the next move", () => {
+  const before = {
+    layer: "Units" as const,
+    count: 2,
+    preview: "",
+    sceneHash: "9",
+    selectedKey: "1",
+    objects: [
+      { key: "1", type: "A", row: 0, name: "lead" },
+      { key: "2", type: "B", row: 1, name: "scout" },
+    ],
+  };
+  const after = structuredClone(before);
+  after.objects[0].name = "changed";
+  after.sceneHash = "10";
+  assert.ok(stablePlacementRows(before, after, "1"));
+  assert.ok(!stablePlacementRows(before, after, "2"));
+  after.objects.reverse();
+  assert.ok(!stablePlacementRows(before, after, "1"));
 });
