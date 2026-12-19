@@ -495,3 +495,9 @@ The CPU and WebGL preview sample bilinear heights in map coordinates after a pat
 The viewer runs a seeded emitter clock at 60 steps per animation second. World-space particles and ribbon points sample the actor and bone at emission time. Model-space effects use their live anchor once at draw time. Tail quads follow velocity. Ribbons use simulated opacity and per-end age. A clip change or rewind resets the simulation. Long seeks can be approximate. Limits include 240 simulation steps per seek, 2048 historical actor samples per frame, 32 simultaneous simulations, 4096 particles and 512 ribbon links. Inspect `liveParticles`, `liveRibbons`, `effectClamped` and `droppedEffects` on WebGL captures. The drop count covers skipped draws and simulated particle and ribbon losses during the update. Exact engine forces, projector behavior and CPU effects parity remain open.
 
 Each tap of an Omni or Spot shadow reprojects the receiving triangle onto the selected shadow texel. The bounded slope correction reduces self-shadow striping on inclined surfaces.
+
+### Director window
+
+The preview opens in a blue desktop layout. At widths below 1180 CSS pixels the viewport uses the full width and the object and property panels open as overlays. At desktop widths they dock on the sides. Click a scene object or a timeline label to open its inspector. The Light menu selects a native scene light directly. Drag the divider over the tracks or focus it and use Up/Down. Double-click to restore automatic sizing. The View menu also resets the layout.
+
+Press F for the large frame, T for the timeline, L for lights and D for Director. Escape closes menus and exits the large-frame mode. Fullscreen is available when supported by the browser. The canvas retains the requested aspect ratio and fitting a larger display does not alter the cameras or scene source.
