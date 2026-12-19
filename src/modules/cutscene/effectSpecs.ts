@@ -46,6 +46,45 @@ const halo = z.strictObject({
 });
 const as = id.optional();
 export const effectSchemas = [
+  z.strictObject({
+    op: z.literal("speech.update"),
+    block: ref,
+    soundLink: id.optional(),
+    facialAnim: id.optional(),
+    facialGroup: id.optional(),
+    conversation: z.strictObject({ link: id, line: id }).optional(),
+    start: tick.optional(),
+    duration: tick.positive().optional(),
+  }),
+  z.strictObject({
+    op: z.literal("sound.update"),
+    sound: ref,
+    soundLink: id.optional(),
+    volume: z.number().nonnegative().optional(),
+    pitch: z.number().positive().optional(),
+    variation: tick.optional(),
+    position: vec.optional(),
+    offset: tick.optional(),
+  }),
+  z.strictObject({
+    op: z.literal("attachment.update"),
+    block: ref,
+    target: ref.optional(),
+    point: id.optional(),
+    offset: vec.optional(),
+    rotation: vec.optional(),
+    inheritScale: z.boolean().optional(),
+    inheritVisibility: z.boolean().optional(),
+  }),
+  z.strictObject({
+    op: z.literal("lookAt.update"),
+    block: ref,
+    target: ref.optional(),
+    point: id.optional(),
+    type: id.optional(),
+    ignoreEyes: z.boolean().optional(),
+  }),
+
   halo.extend({
     op: z.literal("halo.add"),
     name: id,

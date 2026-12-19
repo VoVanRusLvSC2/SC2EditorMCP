@@ -435,3 +435,68 @@ test("timeline.place snaps, guards conflicts and retains both source tails in ov
     ],
   );
 });
+
+test("update linked dialogue, positional sound and look target without recreating blocks", async (t) => {
+  const w = await fixture(t);
+  const setup: CutsceneOperation[] = [
+    effects[0],
+    { op: "actor.add", name: "B", modelLink: "Listener", as: "b", duration: 2000 },
+    { op: "actor.add", name: "C", modelLink: "Observer", as: "c", duration: 2000 },
+    { op: "speech.add", as: "line", object: "@ship", start: 0, duration: 450, soundLink: "Old" },
+    { op: "speech.add", object: "@ship", start: 900, duration: 800, soundLink: "After" },
+    { op: "sound.add", as: "amb", soundLink: "Space", name: "Space", duration: 2000 },
+    { op: "lookAt.add", as: "look", object: "@ship", target: "@b", duration: 1000 },
+    {
+      op: "attachment.add",
+      as: "bind",
+      object: "@b",
+      target: "@ship",
+      point: "Center",
+      duration: 1000,
+    },
+    { op: "attachment.add", as: "arm", object: "@c", target: "@b", point: "Head", duration: 1000 },
+  ];
+  const apply = (...changes: CutsceneOperation[]) =>
+    w.compose({ file, operations: [...setup, ...changes] }, { dryRun: true });
+  const ok = await apply(
+    {
+      op: "speech.update",
+      block: "@line",
+      soundLink: "Reply",
+      conversation: { link: "Brief", line: "A" },
+      facialAnim: "Smile",
+      facialGroup: "Set",
+      start: 180,
+      duration: 700,
+    },
+    {
+      op: "sound.update",
+      sound: "@amb",
+      volume: 0.45,
+      position: [1, 2, 3],
+      offset: 12,
+      pitch: 0.94,
+    },
+    { op: "lookAt.update", block: "@look", target: "@c", point: "Eyes", ignoreEyes: false },
+    { op: "attachment.update", block: "@arm", target: "@ship", point: "Left", offset: [1, 2, 3] },
+  );
+  assert(ok.accepted, JSON.stringify(ok.validation.diagnostics).slice(0, 480));
+  assert.match(ok.source, /facialAnim="Smile"/);
+  assert.match(ok.source, /conversationLine="A"/);
+  assert.match(ok.source, /lookAtAttachId="Eyes"/);
+  assert.match(ok.source, /attachName="Left"/);
+  assert.match(ok.source, /startOffset="12"/);
+  await assert.rejects(
+    apply({ op: "speech.update", block: "@line", duration: 901 }),
+    /SPEECH_OVERLAP/,
+  );
+  await assert.rejects(
+    apply({ op: "lookAt.update", block: "@look", target: "@ship" }),
+    /SELF_TARGET/,
+  );
+  await assert.rejects(
+    apply({ op: "attachment.update", block: "@bind", target: "@c" }),
+    /ATTACHMENT_CYCLE/,
+  );
+  await assert.rejects(apply({ op: "sound.update", sound: "@amb" }), /EMPTY_BINDING_UPDATE/);
+});

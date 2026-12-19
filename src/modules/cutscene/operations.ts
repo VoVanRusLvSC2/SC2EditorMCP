@@ -1,3 +1,4 @@
+import {editBinding} from "./bindingEdits.js";
 import {editController} from "./controllerEdits.js";
 import {editSequence} from "./sequenceEdits.js";
 import type {Bake} from "./bakeLight.js";
@@ -613,6 +614,8 @@ function editEffects(edit:SceneEdit,bake?:Bake) {
  };
  const children=(node:XmlNode)=>node.childIds.map(id=>doc.nodes[id]);
  switch(op.op){
+  case 'sound.update':case 'speech.update':case 'attachment.update':case 'lookAt.update':
+    return editBinding(doc,op,r=>resolveAlias(r,aliases));
   case 'halo.add':case 'halo.update':case 'halo.target':case 'rtt.retarget':
     return editController(doc,op,r=>resolveAlias(r,aliases),stableSpec);
   case 'curve.autokey': case 'timeline.split': case 'timeline.place': case 'timeline.splice':return editSequence(doc,op,r=>resolveAlias(r,aliases),stableSpec);
