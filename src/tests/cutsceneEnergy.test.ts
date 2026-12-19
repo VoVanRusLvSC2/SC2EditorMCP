@@ -346,3 +346,43 @@ test("material inspection handles absent, corrupt and untrusted local asset refe
   );
   assert(report.items[0].issues.includes("MATERIAL_MISSING_LOCAL"));
 });
+
+test("Editor 98745 spot endpoints are derived and minimumLightLevel survives serialization", async (t) => {
+  const w = await fixture(t);
+  const { inspectFx } = await import("../modules/cutscene/effectTools.js");
+  const result = await w.compose(
+    {
+      file,
+      operations: [
+        {
+          op: "light.add",
+          name: "Key",
+          duration: 4000,
+          spot: {
+            position: [-2, -2, 2],
+            target: [0, 0, 0],
+            hotspot: 0.55,
+            falloff: 0.9,
+            color: [0.19, 0.66, 1],
+            intensity: 3.6,
+            specular: 0.65,
+            range: 7,
+            minimumLightLevel: 1,
+          },
+        },
+      ],
+    },
+    { stage: false, dryRun: false },
+  );
+  assert.ok(result.saved);
+  assert.match(result.source, /minimumLightLevel="1"/);
+  assert.doesNotMatch(result.source, /(eye|target)Position[XYZ]=/);
+  const { document } = await w.open(file);
+  const inspect = (q: number) => inspectFx(document, "lighting", 0, 0, 5, q).items[0];
+  assert.equal(inspect(0).active, false);
+  assert.equal(inspect(1).active, true);
+  const spot = inspect(1).authoredSpot!;
+  assert.deepEqual(spot.eye, [-2, -2, 2]);
+  assert(spot.target.every((v, i) => Math.abs(v - [2.041451, 2.041451, -2.041452][i]) < 0.000002));
+  assert.equal(parsePreviewScene(result.source, file).lights![0].minimumLightLevel, 1);
+});

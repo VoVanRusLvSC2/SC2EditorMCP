@@ -1,4 +1,4 @@
-import { createFxInspection } from "./effectInspection.js";
+import { authoredSpot, createFxInspection } from "./effectInspection.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { CutsceneWorkspace } from "./workspace.js";
@@ -131,6 +131,7 @@ export function inspectFx(
       parent: n.parentId === null ? undefined : doc.nodes[n.parentId].attrs.guid,
       active,
       properties: a,
+      ...(n.tag === "CCutsceneNodeLight" ? { authoredSpot: authoredSpot(a) } : {}),
       curves: childTracks.map((t) => ({ name: t.attrs.propertyName, count: t.childIds.length })),
       issues,
     };
@@ -169,6 +170,8 @@ async function compareFrames(
     b = await read(second),
     { width, height } = a.info;
   if (width !== b.info.width || height !== b.info.height) throw Error("CUTSCENE_FRAME_DIMENSIONS");
+  let firstSum = 0,
+    secondSum = 0;
   let abs = 0,
     square = 0,
     changedPixels = 0,
@@ -177,6 +180,8 @@ async function compareFrames(
     let peak = 0;
     for (let c = 0; c < 3; c++) {
       const v = Math.abs(a.data[i + c] - b.data[i + c]);
+      firstSum += a.data[i + c];
+      secondSum += b.data[i + c];
       peak = Math.max(peak, v);
       abs += v;
       square += v * v;
@@ -194,6 +199,7 @@ async function compareFrames(
     changedFraction: changedPixels / (width * height),
     maximum,
     meanAbsoluteError: abs / a.data.length,
+    meanRgbDelta: (secondSum - firstSum) / a.data.length,
     rmse: Math.sqrt(square / a.data.length),
     engineValidated: false,
   };

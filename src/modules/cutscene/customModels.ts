@@ -122,11 +122,17 @@ export function pointProperties(p: PointSource) {
     throw new Error(
       "CUTSCENE_INVALID_POINT_LIGHT: use RGB 0..1, nonnegative energy and 0 <= near < range",
     );
+  if (
+    p.minimumLightLevel !== undefined &&
+    (!Number.isInteger(p.minimumLightLevel) || p.minimumLightLevel < 0 || p.minimumLightLevel > 4)
+  )
+    throw Error("CUTSCENE_LIGHT_QUALITY");
   const shine = p.specularColor ?? color;
   if (shine.length !== 3 || shine.some((c) => !Number.isFinite(c) || c < 0 || c > 1))
     throw Error("CUTSCENE_INVALID_SPECULAR_COLOR");
   return {
     type: 1,
+    ...(p.minimumLightLevel === undefined ? {} : { minimumLightLevel: p.minimumLightLevel }),
     position: position.map((v) => v.toFixed(6)).join(","),
     range,
     attenuationStart: near,

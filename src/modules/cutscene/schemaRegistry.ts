@@ -138,6 +138,13 @@ export class CutsceneSchemaRegistry {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
+    if (!data.properties.some(p => p.objectType === "CCutsceneNodeLight" && p.xmlName === "minimumLightLevel")) {
+      data.properties.push({
+        ...property("CCutsceneNodeLight", "minimumLightLevel", "Int", "Minimum quality level for this local light."),
+        observedInCorpus: 0,
+        discoveredFrom: ["SC2 Editor 5.0.17.98745 / LightLab / native save, disabled spot retained minimumLightLevel=1"],
+      });
+    }
     const cameraRuntimeProperties = data.runtime.constants
       .filter((entry) => /^c_cameraValue[A-Z]/.test(entry.name))
       .map<CutsceneSchemaProperty>((entry) => ({

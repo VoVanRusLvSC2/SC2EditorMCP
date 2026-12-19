@@ -23,6 +23,10 @@ export function parsePreviewScene(source:string,file:string,options:{ticksPerSec
   if(!tracks.length)return;
   return tracks.map(t=>{
    const mode=t.attrs.modelMaterialType, model=t.attrs.modelMaterialModel;
+   if(/\.m3$/i.test(model??''))issues.push({
+    code:'MATERIAL_DIRECT_PATH_CHECK_CATALOG_98745',object:t.attrs.guid,
+    detail:'Direct M3 paths rendered in WebGL but did not show the wave in a 98745 test. Register host and donor as Model/Actor and use catalog links.'
+   });
    const clips=t.childIds.map(id=>byId.get(id)!).filter(c=>c.tag==="CCutsceneElementModelMaterial").map(c=>({...gate(c),...window(c),anim:c.attrs.anim??''}));
    if(!model||!['Glaze','Replacement'].includes(mode))issues.push({code:'MODEL_MATERIAL_UNRESOLVED',object:t.attrs.guid,detail:'Explicit mode and model required. Unknown enum value or actor-only source preserved.'});
    else issues.push({code:'MODEL_MATERIAL_APPROXIMATE',object:t.attrs.guid,detail:'WebGL2 maps a single donor material to host surfaces. Native layer limits and blending require Editor comparison.'});
@@ -60,7 +64,7 @@ export function parsePreviewScene(source:string,file:string,options:{ticksPerSec
   return {...gate(n),values,windows,curves:curves(n)};
  });
  if(halos.length>256)throw Error('CUTSCENE_HALO_BUDGET');
- if(halos.length)issues.push({code:'HALO_RIM_APPROXIMATE',detail:'WebGL2 applies the last active controller to marked actors, using view-dependent rim emission.'});
+ if(halos.length)issues.push({code:'HALO_RIM_APPROXIMATE',detail:'WebGL2 uses rim emission. Editor 98745 reported a missing CutsceneNodeHaloController file reference in a local probe.'});
  const fog=nodes.filter(n=>n.tag==='CCutsceneNodeFog').map(n=>({...gate(n),id:n.attrs.guid??String(n.id),name:n.attrs.name??'Fog',enabled:enabled(n),windows:n.childIds.map(id=>byId.get(id)!).filter(c=>c.tag==='CCutsceneElementObject').map(window),color:vector(n.attrs.fogColor,[.5,.5,.5]),density:Math.max(0,number(n.attrs.fogDensity,0)),falloff:Math.max(0,number(n.attrs.fogFalloff,0)),startHeight:number(n.attrs.fogStartHeight,0),curves:curves(n)}));
  function level(raw?:string){
   if(raw===undefined)return undefined;

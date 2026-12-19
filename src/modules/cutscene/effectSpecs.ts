@@ -17,6 +17,7 @@ const tick = z.int().nonnegative();
 const unit = z.number().min(0).max(1);
 const rgb = z.tuple([unit, unit, unit]);
 export const pointSchema = z.strictObject({
+  minimumLightLevel: z.int().min(0).max(4).optional(),
   position: vec,
   color: rgb,
   range: z.number().positive(),

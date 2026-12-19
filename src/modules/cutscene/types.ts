@@ -7,6 +7,7 @@ export interface LocalModelOptions {
 }
 
 export interface PointSource {
+  minimumLightLevel?: number;
   position: [number, number, number];
   color: [number, number, number];
   range: number;

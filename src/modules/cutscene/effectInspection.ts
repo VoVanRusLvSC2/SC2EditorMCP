@@ -69,6 +69,7 @@ export function createFxInspection(doc: CutsceneDocument, time: number, quality?
       }
     }
     if (a.startLinkGuid || a.endLinkGuid) issues.push("CHECK_LINKED_TIME_IN_PREVIEW");
+    if (node.tag === "CCutsceneNodeHaloController") issues.push("HALO_CHECK_FILE_REFERENCE_98745");
     if (node.tag.endsWith("ActorMsg")) issues.push("ACTOR_MESSAGE_REQUIRES_ENGINE");
     if (node.tag === "CCutsceneElementConversation" && !a.soundLink && !a.conversationLink)
       issues.push("CONVERSATION_AUDIO_LINK_MISSING");
@@ -76,6 +77,8 @@ export function createFxInspection(doc: CutsceneDocument, time: number, quality?
       const blocks = node.childIds
         .map((id) => doc.nodes[id])
         .filter((c) => c.tag === "CCutsceneElementModelMaterial");
+      if (/\.m3$/i.test(a.modelMaterialModel ?? ""))
+        issues.push("MATERIAL_DIRECT_PATH_CHECK_CATALOG_98745");
       if (!blocks.length) issues.push("MATERIAL_NO_BLOCKS");
       if (blocks.filter(inWindow).length > 1) issues.push("MATERIAL_OVERLAP");
       if (a.modelMaterialActor && !a.modelMaterialModel)
@@ -84,4 +87,29 @@ export function createFxInspection(doc: CutsceneDocument, time: number, quality?
     return active;
   }
   return status;
+}
+
+// LightLab on Editor 98745 displayed the endpoint at the authored range.
+// Its XML keeps position and rotation, discarding the six eye/target attributes.
+// This is the base local transform, before curves, constraints and parent motion.
+export function authoredSpot(a: Record<string, string>) {
+  if (Number(a.type) !== 2) return;
+  const eye = (a.position ?? "0,0,0").split(",").map(Number);
+  const angles = (a.rotation ?? "0,0,-90").split(",").map(Number);
+  const range = Number(a.range);
+  if (
+    eye.length !== 3 ||
+    angles.length !== 3 ||
+    !(range > 0) ||
+    ![...eye, ...angles, range].every(Number.isFinite)
+  )
+    return;
+  const [x, y] = angles.map((v) => (v * Math.PI) / 180);
+  const direction = [-Math.sin(y), Math.sin(x) * Math.cos(y), -Math.cos(x) * Math.cos(y)];
+  return {
+    space: "local-base",
+    eye,
+    direction,
+    target: eye.map((v, i) => v + direction[i] * range),
+  };
 }
