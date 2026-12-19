@@ -40,12 +40,26 @@ const multiplier = z.number().min(0).max(64);
 const halo = z.strictObject({
   color: rgb,
   peak: z.tuple([multiplier, multiplier, multiplier]),
+  baseline: z.tuple([multiplier, multiplier, multiplier]).optional(),
+  strobeFalloff: z.number().positive().max(64).optional(),
+  strobeHalfHeight: z.number().positive().max(0.5).optional(),
   cycle: tick.positive(),
   width: z.number().positive().max(128),
   emission: multiplier,
 });
 const as = id.optional();
 export const effectSchemas = [
+  z.strictObject({
+    op: z.literal("camera.focus"),
+    camera: ref,
+    keys: z
+      .array(z.strictObject({ time: tick, distance: z.number().positive() }))
+      .min(1)
+      .max(256),
+    fstop: z.number().positive().max(128),
+    maxcoc: z.number().min(0).max(64),
+    strength: unit,
+  }),
   z.strictObject({
     op: z.literal("speech.update"),
     block: ref,

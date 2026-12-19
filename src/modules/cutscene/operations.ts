@@ -1,5 +1,5 @@
 import {editBinding} from "./bindingEdits.js";
-import {editController} from "./controllerEdits.js";
+import {editController,planFocus} from "./controllerEdits.js";
 import {editSequence} from "./sequenceEdits.js";
 import type {Bake} from "./bakeLight.js";
 import {aimAngles,localProperties} from "./lightShapes.js";
@@ -556,6 +556,17 @@ function editLighting({doc,schema,operation,aliases}:SceneEdit) {
 function editCamera({doc,schema,operation,aliases}:SceneEdit) {
     let target: string | undefined;
     switch (operation.op) {
+      case "camera.focus": {
+        const camera = resolveAlias(operation.camera, aliases);
+        const properties = planFocus(doc, camera, operation);
+        const context = {doc, schema, aliases};
+        editCamera({...context, operation: {op: "camera.pose", camera: operation.camera, properties}});
+        if (operation.keys.length > 1) {
+          const keyframes = operation.keys.map(({time, distance}) => ({time, value: distance}));
+          editAnimation({...context, operation: {op: "property.animate", object: operation.camera, property: "focalDepth", keyframes}});
+        }
+        break;
+      }
       case "camera.create": {
         const discovered = operation.nativeType
           ? schema.getNode(operation.nativeType)

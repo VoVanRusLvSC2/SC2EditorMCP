@@ -79,6 +79,52 @@ a shared depth array for up to eight active local shadow lights and opaque caste
 probe Editor warned about a missing CutsceneNodeHaloController file reference.
 `rtt.retarget` updates an existing block with an unambiguous binding.
 
+### Focus pulls and material checks
+
+Use `camera.focus` in `cutscene.compose` or `cutscene.apply` on a target camera.
+Measure distance along the camera's forward axis in scene units. Specify absolute
+scene ticks in ascending order. For example, the following shot follows a
+receiver before the light returns to the ship.
+
+```json
+{
+  "op": "camera.focus",
+  "camera": "@cam6",
+  "strength": 0.72,
+  "fstop": 2.1,
+  "maxcoc": 5.8,
+  "keys": [
+    { "time": 21500, "distance": 6.27 },
+    { "time": 23200, "distance": 6.52 },
+    { "time": 23500, "distance": 6.55 },
+    { "time": 24040, "distance": 4.14 },
+    { "time": 24360, "distance": 3.4 },
+    { "time": 26000, "distance": 3.31 }
+  ]
+}
+```
+
+The operation sets the lens fields including `doftype=2` and creates a single
+`focalDepth` curve for multiple samples. One sample sets a constant plane.
+It preserves the camera transform and rejects duplicate times, keys outside
+camera blocks, clipped planes, existing lens tracks and animated clip limits.
+Adjust an existing track with `curve.autokey`. The WebGL lens approximates
+depth blur. Its radius and exposure still need comparison at the Editor's
+graphics quality and output resolution.
+
+Check `cutscene.materials.inspect` at each effect boundary. `blendModes`
+reports local donor passes. A Replacement track with no opaque pass produces
+`REPLACEMENT_NO_OPAQUE_PASS`. To test full substitution, use a single opaque
+material with distinctive colors, then compare the frame before the block
+with the first frame after its end. Inspect overlapping replacements on the
+same actor with `REPLACEMENT_TRACK_CONFLICT`. These checks are advisory.
+
+`halo.add` and `halo.update` accept `baseline` (three starting multipliers),
+`strobeHalfHeight` and `strobeFalloff`. These map to the native fields used
+in the Void campaign controller. The preview approximates the pulse shape.
+All actors with the halo flag share the controller. Check `HALO_NO_TARGET`
+if none responds and verify file-reference warnings in a separate test mod.
+
 ### Verification and editing
 
 * `cutscene.materials.inspect`, `cutscene.lighting.inspect` and

@@ -57,8 +57,8 @@ export function parsePreviewScene(source:string,file:string,options:{ticksPerSec
  });const activeLights=nodes.filter(n=>n.tag==='CCutsceneElementActiveLight'&&enabled(n)).map(n=>({...gate(n),time:time(n.attrs.start),minimumLightLevel:level(byId.get(n.parentId!)?.attrs.minimumLightLevel),maximumLightLevel:level(byId.get(n.parentId!)?.attrs.maximumLightLevel),guid:n.attrs.lightGUID??n.attrs.lightGuid??'',preset:n.attrs.lightID??'',index:number(n.attrs.lightIndex,0),blendTime:Math.max(0,time(n.attrs.blendTime))})).sort((a,b)=>a.time-b.time);for(const e of environmentLights)for(const key of Object.keys(e.values))if(/ssao|coloriz|operatorHDR|hdrExposure|hdrBloom|hdrWhite/i.test(key))issues.push({code:'ENVIRONMENT_POSTPROCESS_UNVALIDATED',object:e.id,detail:key+' retained through ActiveLight parameter transitions; native shader permutation and engine comparison remain required.'});
  for(const e of environmentLights)if(e.windows.length||e.activeShots?.length)issues.push({code:'ENVIRONMENT_NODE_TIME_GATE_UNVALIDATED',object:e.id,detail:'Native EnvironmentLight Object/ActiveShot gates retained; director ActiveLight selection controls the current preview until native gating order is proven.'});
  const halos=nodes.filter(n=>n.tag==='CCutsceneNodeHaloController'&&shown(n)).map(n=>{
-  const values:Record<string,number>={cycleLength:1000,haloWidth:1,haloEmission:1};
-  for(const key of ['highlightColor','peakMultiplierColor'])for(const axis of 'RGB')values[key+axis]=1;
+  const values:Record<string,number>={cycleLength:1000,haloWidth:1,haloEmission:1,strobeHalfHeight:.25,strobeFalloff:1};
+  for(const key of ['highlightColor','peakMultiplierColor','startMultiplier'])for(const axis of 'RGB')values[key+axis]=1;
   for(const key of Object.keys(values))values[key]=number(n.attrs[key],values[key]);
   const windows=n.childIds.map(id=>byId.get(id)!).filter(c=>c.tag==='CCutsceneElementObject').map(c=>({...gate(c),...window(c)}));
   return {...gate(n),values,windows,curves:curves(n)};

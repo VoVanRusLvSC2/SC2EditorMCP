@@ -124,8 +124,18 @@ export function createMaterialPreviewAdapter(){
                 if(v!==undefined&&Object.hasOwn(p,curve.property))p[curve.property]=v;
             }
             const phase=(state.time-(window?.start??0))/Math.max(1,p.cycleLength);
-            const weight=.5-.5*Math.cos(2*Math.PI*phase);
-            value=['R','G','B'].map(channel=>Math.max(0,p['highlightColor'+channel]*p.haloEmission*(1+weight*(p['peakMultiplierColor'+channel]-1))));
+            // Approximate strobe with a cosine lobe. At halfHeight cycles
+            // from the peak the blend is exactly halfway to baseline.
+            const half=Math.min(.49999,Math.max(.00001,p.strobeHalfHeight??.25));
+            const delta=Math.abs(phase-Math.floor(phase)-.5);
+            const x=delta<=half ? .5*delta/half : .5+.5*(delta-half)/(.5-half);
+            const power=Math.max(.001,Math.min(64,p.strobeFalloff??1));
+            const lobe=.5+.5*Math.cos(Math.PI*x);
+            const weight=lobe**power/(lobe**power+(1-lobe)**power);
+            value=['R','G','B'].map(channel=>{
+                const from=p['startMultiplier'+channel]??1;
+                return Math.max(0,p['highlightColor'+channel]*p.haloEmission*(from+weight*(p['peakMultiplierColor'+channel]-from)));
+            });
             value.push(Math.max(0,p.haloWidth));
         }
         return (actor?:SceneActor)=>actor?.halo?value:off;

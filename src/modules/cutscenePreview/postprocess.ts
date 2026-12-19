@@ -64,7 +64,7 @@ precision highp float;in vec2 uv;out vec4 color;uniform sampler2D image,depthIma
      float farBlur=focusEdges.w>focusEdges.z ? smoothstep(focusEdges.z,focusEdges.w,z):0.;
      return max(nearBlur,farBlur)*optics.z;
    }
-   return clamp(abs(z-optics.x)/max(z,.01)/max(optics.y,.1)*optics.z,0.,optics.z);
+   return clamp(abs(z-optics.x)/max(z,.01)/max(optics.y,.1)*optics.z,0.,optics.z)*min(optics.w,1.);
  }
  vec3 focusColor(vec3 source,float z){
    if(optics.w<=0.||optics.z<=0.)return source;
@@ -185,7 +185,10 @@ precision highp float;in vec2 uv;out vec4 color;uniform sampler2D image,depthIma
  function finish(light:PreviewLighting,camera:SceneCamera,displayGain=1,view?:number[]):{passes:number;floatColor:boolean;colorization?:{enabled:boolean;diagnostic?:string}}{const p=light.parameters??{},controls=tone.controls(light),mapping=colorMath.prepare(light),o=camera.optics??{},uniform=(name:string,values:number[])=>{const l=location(name);if(values.length===2)gl.uniform2fv(l,new Float32Array(values));else gl.uniform4fv(l,new Float32Array(values));},bind=(unit:number,texture:WebGLTexture)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,texture);};gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.depthMask(false);gl.useProgram(program);gl.uniform1f(location('displayGain'),displayGain);uniform('hdr',[controls.exposure,p.HDRBloomThreshold??1.5,p.HDRBloomMultiplier??.15,controls.whitePoint]);uniform('clips',[camera.near,camera.far]);uniform('toneControls',[controls.contrast,controls.whiteShift?1:0]);gl.uniform1i(location('toneOperator'),controls.operator);const edges=(from?:number,to?:number)=>from!==undefined&&to!==undefined&&from>=0&&to>=0?[Math.min(from,to),Math.max(from,to)]:[0,0];
  const near=edges(o.falloffStartNear,o.falloffEndNear),far=edges(o.falloffStart,o.falloffEnd);
  const radius=o.maxcoc??((near[1]>near[0]||far[1]>far[0])&&(o.depthOfField??0)>0?8:0);
- uniform('focusEdges',[...near,...far]);
+ // A physical lens uses its animated focal plane even if legacy falloff
+ // distances are also present. Keep the bands for cameras without a lens.
+ const lens=o.doftype===2&&(o.focalDepth??0)>0;
+ uniform('focusEdges',lens?[0,0,0,0]:[...near,...far]);
  uniform('optics',[o.focalDepth??Math.hypot(...camera.eye.map((n,i)=>n-camera.target[i])),o.fstop??4,Math.max(0,Math.min(24,radius)),o.depthOfField??(radius>0?1:0)]);
  uniform('ao',[p.AOOcclusionRadius??0,p.AONoOcclusion??.02,p.AOOcclusionPower??1,(p.AOOcclusionRadius??0)>0?1:0]);
  gl.activeTexture(gl.TEXTURE0+3);gl.bindSampler(3,null);gl.bindTexture(gl.TEXTURE_3D,colorTexture);gl.uniform1i(location('colorMap'),3);gl.uniform1i(location('colorMapEnabled'),mapping.enabled?1:0);

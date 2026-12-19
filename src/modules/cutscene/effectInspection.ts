@@ -48,6 +48,21 @@ export function createFxInspection(doc: CutsceneDocument, time: number, quality?
     cache.set(node.id, active);
     return active;
   }
+  // Count across sibling tracks, including tracks beyond a paged result.
+  const replacements = new Map<number, number>();
+  for (const n of doc.nodes) {
+    if (
+      n.tag === "CCutsceneNodeModelMaterial" &&
+      n.attrs.modelMaterialType === "Replacement" &&
+      n.parentId !== null &&
+      visible(n)
+    ) {
+      replacements.set(n.parentId, (replacements.get(n.parentId) ?? 0) + 1);
+    }
+  }
+  const haloTargets = doc.nodes.filter(
+    (n) => n.tag === "CCutsceneNodeActor" && ["1", "true"].includes(n.attrs.halo),
+  );
   function status(node: XmlNode, issues: string[]) {
     const a = node.attrs;
     let active = true,
@@ -73,7 +88,10 @@ export function createFxInspection(doc: CutsceneDocument, time: number, quality?
       }
     }
     if (a.startLinkGuid || a.endLinkGuid) issues.push("CHECK_LINKED_TIME_IN_PREVIEW");
-    if (node.tag === "CCutsceneNodeHaloController") issues.push("HALO_CHECK_FILE_REFERENCE_98745");
+    if (node.tag === "CCutsceneNodeHaloController") {
+      issues.push("HALO_CHECK_FILE_REFERENCE_98745");
+      if (!haloTargets.length) issues.push("HALO_NO_TARGET");
+    }
     if (node.tag.endsWith("ActorMsg"))
       issues.push("ACTOR_MESSAGE_REQUIRES_ENGINE", "ACTOR_MESSAGE_SAVE_RISK_98745");
     if (node.tag === "CCutsceneElementConversation" && !a.soundLink && !a.conversationLink)
@@ -86,6 +104,13 @@ export function createFxInspection(doc: CutsceneDocument, time: number, quality?
         issues.push("MATERIAL_DIRECT_PATH_CHECK_CATALOG_98745");
       if (!blocks.length) issues.push("MATERIAL_NO_BLOCKS");
       if (blocks.filter(inWindow).length > 1) issues.push("MATERIAL_OVERLAP");
+      if (
+        active &&
+        a.modelMaterialType === "Replacement" &&
+        node.parentId !== null &&
+        (replacements.get(node.parentId) ?? 0) > 1
+      )
+        issues.push("REPLACEMENT_TRACK_CONFLICT");
       if (a.modelMaterialActor && !a.modelMaterialModel)
         issues.push("ACTOR_MATERIAL_REQUIRES_ENGINE");
     }

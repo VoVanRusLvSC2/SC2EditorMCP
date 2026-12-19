@@ -15,6 +15,7 @@ interface Donor {
     | "budget";
   clips?: string[];
   materials?: string[];
+  blendModes?: number[];
   staged?: boolean;
 }
 export async function inspectDonors(
@@ -68,6 +69,11 @@ export async function inspectDonors(
         status: "verified-local",
         clips: mesh.clips.map((c) => c.name),
         materials: (mesh.materials ?? []).map((m) => m.name),
+        blendModes: (mesh.materials ?? []).flatMap(
+          (m) =>
+            m.composite?.passes.map((pass) => pass.material.blendMode) ??
+            (m.standard ? [m.standard.blendMode] : []),
+        ),
         staged: file.staged,
       };
     } catch {
@@ -86,6 +92,11 @@ export async function inspectDonors(
       continue;
     }
     if (result.materials?.length !== 1) item.issues.push("MODEL_MATERIAL_AMBIGUOUS");
+    if (item.properties.modelMaterialType === "Replacement") {
+      if (!result.blendModes?.length) item.issues.push("REPLACEMENT_BLEND_UNKNOWN");
+      else if (result.blendModes.every((mode) => mode !== 0))
+        item.issues.push("REPLACEMENT_NO_OPAQUE_PASS");
+    }
     const track = tracks.get(item.id ?? "");
     if (
       track?.childIds.some((id) => {
