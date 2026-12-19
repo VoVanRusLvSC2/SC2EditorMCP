@@ -1,100 +1,246 @@
-import type {PreviewScene, SceneCamera, PreviewLighting} from './types.js';
-import type {createObjectInspector} from './objectInspector.js';
-import type {createPreviewKernel} from './kernel.js';
+import type { PreviewScene, SceneCamera, PreviewLighting } from "./types.js";
+import type { createObjectInspector } from "./objectInspector.js";
+import type { createPreviewKernel } from "./kernel.js";
 
 /** Serializable UI controller. Every asset entry comes from the loaded scene. */
-export function mountEditorUi(scene: PreviewScene, choose: (id: string) => void, action: (id: string) => void, inspector: ReturnType<typeof createObjectInspector>) {
-    const tree = document.getElementById('scene-tree')!, assets = document.getElementById('asset-list')!;
-    const search = document.getElementById('asset-search') as HTMLInputElement;
-    const properties = document.getElementById('property-rows')!;
-    let selected = 'director', tab = 'Models';
-    const groups = [
-        {name: 'Director', items: [{id: 'director', name: 'Director'}]},
-        {name: 'Actors', items: scene.actors},
-        {name: 'Cameras', items: scene.cameras},
-        {name: 'Lights', items: [...(scene.environmentLights ?? []), ...(scene.lights ?? [])]},
-        {name: 'Fog', items: scene.fog ?? []},
-        {name: 'RTT', items: [...new Set(scene.rtt?.map(r => r.channel) ?? [])].map(channel => ({id: 'rtt:' + channel, name: 'RTT ' + channel}))},
-    ];
-    const button = (name: string, click: () => void) => {
-        const b = document.createElement('button'); b.type = 'button'; b.textContent = name; b.onclick = click; return b;
+export function mountEditorUi(
+  scene: PreviewScene,
+  choose: (id: string) => void,
+  action: (id: string) => void,
+  inspector: ReturnType<typeof createObjectInspector>,
+) {
+  const tree = document.getElementById("scene-tree")!,
+    assets = document.getElementById("asset-list")!;
+  const search = document.getElementById("asset-search") as HTMLInputElement;
+  const properties = document.getElementById("property-rows")!;
+  let selected = "director",
+    tab = "Models";
+  const groups = [
+    { name: "Director", items: [{ id: "director", name: "Director" }] },
+    { name: "Actors", items: scene.actors },
+    { name: "Cameras", items: scene.cameras },
+    { name: "Lights", items: [...(scene.environmentLights ?? []), ...(scene.lights ?? [])] },
+    { name: "Fog", items: scene.fog ?? [] },
+    {
+      name: "RTT",
+      items: [...new Set(scene.rtt?.map((r) => r.channel) ?? [])].map((channel) => ({
+        id: "rtt:" + channel,
+        name: "RTT " + channel,
+      })),
+    },
+  ];
+  const button = (name: string, click: () => void) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = name;
+    b.onclick = click;
+    return b;
+  };
+  const sourceObjects = new Map((scene.sourceObjects ?? []).map((n) => [n.id, n]));
+  const represented = new Set(groups.flatMap((g) => g.items.map((n) => n.id)));
+  function sourceBranch(id: string, seen: Set<string>): Element | undefined {
+    const node = sourceObjects.get(id);
+    if (!node || seen.has(id) || !node.tag.startsWith("CCutsceneNode")) return undefined;
+    seen.add(id);
+    const selectedId =
+      node.tag === "CCutsceneNodeDirector"
+        ? "director"
+        : node.tag === "CCutsceneNodeRTTChannel"
+          ? "rtt:" + node.attrs.RTTChannel
+          : represented.has(node.id)
+            ? node.id
+            : "source:" + node.id;
+    const selectButton = button(node.name, () => choose(selectedId));
+    selectButton.dataset.treeObject = selectedId;
+    selectButton.title = node.tag;
+    const children = node.children.filter((child) =>
+      sourceObjects.get(child)?.tag.startsWith("CCutsceneNode"),
+    );
+    if (!children.length) return selectButton;
+    const details = document.createElement("details"),
+      summary = document.createElement("summary");
+    summary.append(selectButton);
+    details.append(summary);
+    details.open = node.tag === "CCutsceneNodeDirector";
+    for (const child of children) {
+      const branch = sourceBranch(child, seen);
+      if (branch) details.append(branch);
+    }
+    return details;
+  }
+  if (sourceObjects.size) {
+    const seen = new Set<string>();
+    for (const node of sourceObjects.values())
+      if (!node.parent || sourceObjects.get(node.parent)?.tag === "CutsceneState") {
+        const branch = sourceBranch(node.id, seen);
+        if (branch) tree.append(branch);
+      }
+  } else
+    for (const group of groups) {
+      if (!group.items.length) continue;
+      const details = document.createElement("details"),
+        summary = document.createElement("summary");
+      summary.textContent = group.name + " (" + group.items.length + ")";
+      details.open = group.name === "Director" || group.name === "Actors";
+      details.append(summary);
+      for (const item of group.items) {
+        const b = button(item.name, () => choose(item.id));
+        b.dataset.treeObject = item.id;
+        details.append(b);
+      }
+      tree.append(details);
+    }
+  if (sourceObjects.size) {
+    const embedded = scene.cameras.filter((c) => c.rigObject);
+    if (embedded.length) {
+      const details = document.createElement("details"),
+        summary = document.createElement("summary");
+      summary.textContent = "Встроенные камеры";
+      details.append(summary);
+      for (const camera of embedded) {
+        const b = button(camera.name, () => choose(camera.id));
+        b.dataset.treeObject = camera.id;
+        details.append(b);
+      }
+      tree.append(details);
+    }
+  }
+  const sceneButton = button(scene.file.split(/[\\/]/).at(-1) ?? scene.file, () => action("director"));
+  sceneButton.title = scene.file;
+  document.getElementById("scene-list")!.append(sceneButton);
+  function assetRows() {
+    const query = search.value.trim().toLowerCase();
+    assets.replaceChildren();
+    const rows: Array<{ label: string; title: string; id?: string; time?: number }> =
+      tab === "Models"
+        ? scene.actors.filter((a) => a.model).map((a) => ({ label: a.name, title: a.model!, id: a.id }))
+        : tab === "Sounds"
+          ? (scene.speech ?? []).map((s) => ({
+              label: s.speaker ? s.speaker + " · " + s.soundLink : s.soundLink,
+              title: s.soundLink,
+              time: s.start,
+            }))
+          : tab === "Conversations"
+            ? (scene.drivers ?? []).map((d) => ({
+                label: d.conversation + " · " + d.line,
+                title: d.conversation,
+                time: d.start,
+              }))
+            : scene.references.map((r) => ({ label: r.file.split(/[\\/]/).at(-1) ?? r.file, title: r.file }));
+    for (const row of rows.filter((r) => (r.label + " " + r.title).toLowerCase().includes(query))) {
+      const b = button(row.label, () => {
+        if (row.id !== undefined) choose(row.id);
+        else if (row.time !== undefined) action("seek:" + row.time);
+        else {
+          document.getElementById("asset-path")!.textContent = row.title;
+        }
+      });
+      b.title = row.title;
+      assets.append(b);
+    }
+    if (!assets.childNodes.length) {
+      const empty = document.createElement("p");
+      empty.textContent = "Нет записей";
+      assets.append(empty);
+    }
+  }
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-asset-tab]"))
+    b.onclick = () => {
+      tab = b.dataset.assetTab!;
+      for (const other of document.querySelectorAll("[data-asset-tab]"))
+        other.setAttribute("aria-selected", String(other === b));
+      assetRows();
     };
-    const sourceObjects=new Map((scene.sourceObjects??[]).map(n=>[n.id,n]));
-    const represented=new Set(groups.flatMap(g=>g.items.map(n=>n.id)));
-    function sourceBranch(id:string,seen:Set<string>):Element|undefined {
-        const node=sourceObjects.get(id);if(!node||seen.has(id)||!node.tag.startsWith('CCutsceneNode'))return undefined;seen.add(id);
-        const selectedId=node.tag==='CCutsceneNodeDirector'?'director':node.tag==='CCutsceneNodeRTTChannel'?'rtt:'+node.attrs.RTTChannel:represented.has(node.id)?node.id:'source:'+node.id;
-        const selectButton=button(node.name,()=>choose(selectedId));selectButton.dataset.treeObject=selectedId;selectButton.title=node.tag;
-        const children=node.children.filter(child=>sourceObjects.get(child)?.tag.startsWith('CCutsceneNode'));
-        if(!children.length)return selectButton;
-        const details=document.createElement('details'),summary=document.createElement('summary');summary.append(selectButton);details.append(summary);details.open=node.tag==='CCutsceneNodeDirector';
-        for(const child of children){const branch=sourceBranch(child,seen);if(branch)details.append(branch);}
-        return details;
-    }
-    if(sourceObjects.size){const seen=new Set<string>();for(const node of sourceObjects.values())if(!node.parent||sourceObjects.get(node.parent)?.tag==='CutsceneState'){const branch=sourceBranch(node.id,seen);if(branch)tree.append(branch);}}
-    else for (const group of groups) {
-        if (!group.items.length) continue;
-        const details = document.createElement('details'), summary = document.createElement('summary');
-        summary.textContent = group.name + ' (' + group.items.length + ')'; details.open = group.name === 'Director' || group.name === 'Actors';
-        details.append(summary);
-        for (const item of group.items) {
-            const b = button(item.name, () => choose(item.id)); b.dataset.treeObject = item.id; details.append(b);
-        }
-        tree.append(details);
-    }
-    if(sourceObjects.size){const embedded=scene.cameras.filter(c=>c.rigObject);if(embedded.length){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Встроенные камеры';details.append(summary);for(const camera of embedded){const b=button(camera.name,()=>choose(camera.id));b.dataset.treeObject=camera.id;details.append(b);}tree.append(details);}}
-    const sceneButton = button(scene.file.split(/[\\/]/).at(-1) ?? scene.file, () => action('director'));
-    sceneButton.title = scene.file; document.getElementById('scene-list')!.append(sceneButton);
-    function assetRows() {
-        const query = search.value.trim().toLowerCase(); assets.replaceChildren();
-        const rows: Array<{label: string; title: string; id?: string; time?: number}> = tab === 'Models' ? scene.actors.filter(a => a.model).map(a => ({label: a.name, title: a.model!, id: a.id}))
-            : tab === 'Sounds' ? (scene.speech ?? []).map(s => ({label: s.speaker ? s.speaker + ' · ' + s.soundLink : s.soundLink, title: s.soundLink, time: s.start}))
-            : tab === 'Conversations' ? (scene.drivers ?? []).map(d => ({label: d.conversation + ' · ' + d.line, title: d.conversation, time: d.start}))
-            : scene.references.map(r => ({label: r.file.split(/[\\/]/).at(-1) ?? r.file, title: r.file}));
-        for (const row of rows.filter(r => (r.label + ' ' + r.title).toLowerCase().includes(query))) {
-            const b = button(row.label, () => {
-                if (row.id !== undefined) choose(row.id);
-                else if (row.time !== undefined) action('seek:' + row.time);
-                else {document.getElementById('asset-path')!.textContent = row.title;}
-            });
-            b.title = row.title; assets.append(b);
-        }
-        if (!assets.childNodes.length) {const empty = document.createElement('p'); empty.textContent = 'Нет записей'; assets.append(empty);}
-    }
-    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-asset-tab]')) b.onclick = () => {
-        tab = b.dataset.assetTab!;
-        for (const other of document.querySelectorAll('[data-asset-tab]')) other.setAttribute('aria-selected', String(other === b));
-        assetRows();
+  search.oninput = assetRows;
+  assetRows();
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-editor-action]"))
+    b.onclick = () => {
+      b.closest("details")?.removeAttribute("open");
+      action(b.dataset.editorAction!);
     };
-    search.oninput = assetRows; assetRows();
-    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-editor-action]')) b.onclick = () => {
-        b.closest('details')?.removeAttribute('open'); action(b.dataset.editorAction!);
-    };
-    function select(id: string) {
-        selected = id;
-        for (const b of tree.querySelectorAll<HTMLButtonElement>('[data-tree-object]')) {
-            b.setAttribute('aria-pressed', String(b.dataset.treeObject === id));
-        }
+  function select(id: string) {
+    selected = id;
+    for (const b of tree.querySelectorAll<HTMLButtonElement>("[data-tree-object]")) {
+      b.setAttribute("aria-pressed", String(b.dataset.treeObject === id));
     }
-    const propertySearch=document.getElementById('property-search') as HTMLInputElement|null,authoredOnly=document.getElementById('property-authored-only') as HTMLInputElement|null;
-    let last:{state:ReturnType<ReturnType<typeof createPreviewKernel>['sample']>;camera:SceneCamera;light:PreviewLighting}|undefined,signature='';
-    let cells:Array<{row:HTMLTableRowElement;value:HTMLTableCellElement}>=[];
-    function update(state:ReturnType<ReturnType<typeof createPreviewKernel>['sample']>, camera:SceneCamera, light:PreviewLighting) {
-        last={state,camera,light};
-        const query=(propertySearch?.value??'').toLowerCase(),rows=inspector.rows(scene,state,selected,camera,light).filter(r=>(!authoredOnly?.checked||r.kind!=='runtime')&&(!query||(r.group+' '+r.name+' '+r.value).toLowerCase().includes(query)));
-        const key=JSON.stringify([selected,query,!!authoredOnly?.checked,rows.map(r=>[r.group,r.name])]);
-        if(signature!==key){signature=key;properties.replaceChildren();cells=[];let group='';
-            for(const entry of rows){if(entry.group!==group){group=entry.group;const tr=document.createElement('tr'),th=document.createElement('th');th.setAttribute('colspan','2');th.textContent=group;tr.className='property-group';tr.append(th);properties.append(tr);}
-                const tr=document.createElement('tr'),name=document.createElement('td'),value=document.createElement('td');name.textContent=entry.name;tr.append(name,value);properties.append(tr);cells.push({row:tr,value});
-            }
+  }
+  const propertySearch = document.getElementById("property-search") as HTMLInputElement | null,
+    authoredOnly = document.getElementById("property-authored-only") as HTMLInputElement | null;
+  let last:
+      | {
+          state: ReturnType<ReturnType<typeof createPreviewKernel>["sample"]>;
+          camera: SceneCamera;
+          light: PreviewLighting;
         }
-        rows.forEach((entry,i)=>{const cell=cells[i];if(cell.value.textContent!==entry.value)cell.value.textContent=entry.value;const state=entry.changed?'changed':entry.kind;if(cell.row.getAttribute('data-property-state')!==state)cell.row.setAttribute('data-property-state',state);const title=entry.authored!==undefined?'В катсцене: '+entry.authored:'';if(cell.value.title!==title)cell.value.title=title;});
-        const summary=document.getElementById('property-summary');if(summary)summary.textContent=String(rows.length);
-        document.getElementById('current-light')!.textContent=light.preset;
+      | undefined,
+    signature = "";
+  let cells: Array<{ row: HTMLTableRowElement; value: HTMLTableCellElement }> = [];
+  function update(
+    state: ReturnType<ReturnType<typeof createPreviewKernel>["sample"]>,
+    camera: SceneCamera,
+    light: PreviewLighting,
+  ) {
+    last = { state, camera, light };
+    const query = (propertySearch?.value ?? "").toLowerCase(),
+      rows = inspector
+        .rows(scene, state, selected, camera, light)
+        .filter(
+          (r) =>
+            (!authoredOnly?.checked || r.kind !== "runtime") &&
+            (!query || (r.group + " " + r.name + " " + r.value).toLowerCase().includes(query)),
+        );
+    const key = JSON.stringify([
+      selected,
+      query,
+      !!authoredOnly?.checked,
+      rows.map((r) => [r.group, r.name]),
+    ]);
+    if (signature !== key) {
+      signature = key;
+      properties.replaceChildren();
+      cells = [];
+      let group = "";
+      for (const entry of rows) {
+        if (entry.group !== group) {
+          group = entry.group;
+          const tr = document.createElement("tr"),
+            th = document.createElement("th");
+          th.setAttribute("colspan", "2");
+          th.textContent = group;
+          tr.className = "property-group";
+          tr.append(th);
+          properties.append(tr);
+        }
+        const tr = document.createElement("tr"),
+          name = document.createElement("td"),
+          value = document.createElement("td");
+        name.textContent = entry.name;
+        tr.append(name, value);
+        properties.append(tr);
+        cells.push({ row: tr, value });
+      }
     }
-    for(const input of [propertySearch,authoredOnly])if(input)input.oninput=()=>{signature='';if(last)update(last.state,last.camera,last.light);};
-    select('director');
-    return {select, update};
+    rows.forEach((entry, i) => {
+      const cell = cells[i];
+      if (cell.value.textContent !== entry.value) cell.value.textContent = entry.value;
+      const state = entry.changed ? "changed" : entry.kind;
+      if (cell.row.getAttribute("data-property-state") !== state)
+        cell.row.setAttribute("data-property-state", state);
+      const title = entry.authored !== undefined ? "В катсцене: " + entry.authored : "";
+      if (cell.value.title !== title) cell.value.title = title;
+    });
+    const summary = document.getElementById("property-summary");
+    if (summary) summary.textContent = String(rows.length);
+    document.getElementById("current-light")!.textContent = light.preset;
+  }
+  for (const input of [propertySearch, authoredOnly])
+    if (input)
+      input.oninput = () => {
+        signature = "";
+        if (last) update(last.state, last.camera, last.light);
+      };
+  select("director");
+  return { select, update };
 }
 
 export const editorUiCss = `

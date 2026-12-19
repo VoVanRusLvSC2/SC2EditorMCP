@@ -19,8 +19,8 @@ for (const name of native) {
 const lines = {};
 for (const [area, limit] of Object.entries({
   editorLive: 190,
-  cutscenePreview: 530,
-  cutscene: 67,
+  cutscenePreview: 371,
+  cutscene: 60,
 })) {
   const directory = "src/modules/" + area;
   lines[area] = readdirSync(directory, { recursive: true })
