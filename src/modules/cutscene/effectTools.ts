@@ -220,17 +220,13 @@ export function registerEffects(server: McpServer, workspace: CutsceneWorkspace)
           quality: z.int().min(0).max(4).optional(),
         }),
       },
-      async (a) =>
-        text(
-          inspectFx(
-            (await workspace.open(a.file)).document,
-            domain,
-            a.time,
-            a.offset,
-            a.limit,
-            a.quality,
-          ),
-        ),
+      async (a) => {
+        const { document } = await workspace.open(a.file);
+        const info = inspectFx(document, domain, a.time, a.offset, a.limit, a.quality);
+        if (domain !== "materials") return text(info);
+        const { inspectDonors } = await import("./donorInspection.js");
+        return text({ ...info, donors: await inspectDonors(workspace, document, info.items) });
+      },
     );
   }
   server.registerTool(

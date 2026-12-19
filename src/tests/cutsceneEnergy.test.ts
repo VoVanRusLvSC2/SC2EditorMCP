@@ -311,3 +311,38 @@ test(
     }
   },
 );
+
+test("material inspection handles absent, corrupt and untrusted local asset references without resolving catalog links as files", async (t) => {
+  const w = await fixture(t);
+  const { inspectDonors } = await import("../modules/cutscene/donorInspection.js");
+  const { inspectFx } = await import("../modules/cutscene/effectTools.js");
+  const dest = path.join(w.root, "Base.SC2Assets", "Assets");
+  await fs.mkdir(dest, { recursive: true });
+  await fs.writeFile(path.join(dest, "Bad.m3"), "broken");
+  await w.compose(
+    {
+      file,
+      operations: [
+        effects[0],
+        ...["Assets/Missing.m3", "Assets/Bad.m3", "Assets/../Bad.m3", "BeaconPulse"].map(
+          (model, index) => ({
+            op: "material.add" as const,
+            actor: "@ship",
+            name: "Track" + index,
+            model,
+            mode: "Glaze" as const,
+          }),
+        ),
+      ],
+    },
+    { dryRun: false, stage: true },
+  );
+  const { document } = await w.open(file);
+  const report = inspectFx(document, "materials", 0);
+  const donors = await inspectDonors(w, document, report.items);
+  assert.deepEqual(
+    donors.map((x) => x.status),
+    ["missing-local", "invalid-local", "invalid-path", "catalog"],
+  );
+  assert(report.items[0].issues.includes("MATERIAL_MISSING_LOCAL"));
+});
