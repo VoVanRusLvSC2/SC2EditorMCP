@@ -158,7 +158,8 @@ export type CutsceneOperation =
   | { op: "object.filter"; object: CutsceneNodeSelector|string; filter: string }
   | { op: "activeShot.set"; object: CutsceneNodeSelector|string; shots: Array<{camera:CutsceneNodeSelector|string;index?:number}> }
 
-  | { op:"speech.add";as?:string;object:CutsceneNodeSelector|string;soundLink?:string;facialAnim?:string;facialGroup?:string;start?:string|number;duration?:string|number;filter?:string }
+  | { op:"speech.add";as?:string;object:CutsceneNodeSelector|string;
+      conversationLink?:string;conversationLine?:string;soundLink?:string;facialAnim?:string;facialGroup?:string;start?:string|number;duration?:string|number;filter?:string }
   | { op:"sound.add";as?:string;parent?:CutsceneNodeSelector|string;name:string;soundLink:string;variation?:number;start?:string|number;duration?:string|number;offset?:string|number;volume?:number;pitch?:number;mode?:0|1|2;position?:[number,number,number] }
   | { op: "object.add"; as?: string; parent?: CutsceneNodeSelector | string; object: NativeNodeSpec }
   | { op: "object.remove"; object: CutsceneNodeSelector | string }

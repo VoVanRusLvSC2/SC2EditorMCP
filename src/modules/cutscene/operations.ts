@@ -131,7 +131,16 @@ function editTimeline({doc,operation,aliases}:SceneEdit) {
     let target: string | undefined;
     switch (operation.op) {
       case 'speech.add': {
-        const object=doc.resolve(resolveAlias(operation.object,aliases));if(object.tag!=='CCutsceneNodeActor'||!object.attrs.guid)throw new Error('Speech requires an Actor GUID');if(!operation.soundLink&&!operation.facialAnim)throw new Error('Speech requires a sound or facial animation');const existing=object.childIds.map(id=>doc.nodes[id]).find(n=>n.tag==='CCutsceneNodeConversation'),track=existing?.attrs.guid?'guid:'+existing.attrs.guid:doc.addNode({guid:object.attrs.guid},stableSpec({nativeType:'CCutsceneNodeConversation',attrs:{name:'Conversation'}}));const attrs:Record<string,string|number|boolean>={start:nativeTimeInput(operation.start??0),...(operation.duration===undefined?{lockedToEnd:true}:{duration:nativeTimeInput(operation.duration)})};if(operation.soundLink)attrs.soundLink=operation.soundLink;if(operation.facialAnim)attrs.facialAnim=operation.facialAnim;if(operation.facialGroup)attrs.facialGroup=operation.facialGroup;if(operation.filter)attrs.filter=operation.filter;target=doc.addNode(track,stableSpec({nativeType:'CCutsceneElementConversation',attrs}));break;
+        const object=doc.resolve(resolveAlias(operation.object,aliases));if(object.tag!=='CCutsceneNodeActor'||!object.attrs.guid)throw new Error('Speech requires an Actor GUID');if(!operation.soundLink&&!operation.facialAnim)throw new Error('Speech requires a sound or facial animation');const existing=object.childIds.map(id=>doc.nodes[id]).find(n=>n.tag==='CCutsceneNodeConversation'),track=existing?.attrs.guid?'guid:'+existing.attrs.guid:doc.addNode({guid:object.attrs.guid},stableSpec({nativeType:'CCutsceneNodeConversation',attrs:{name:'Conversation'}}));const attrs:Record<string,string|number|boolean>={start:nativeTimeInput(operation.start??0),...(operation.duration===undefined?{lockedToEnd:true}:{duration:nativeTimeInput(operation.duration)})};if(operation.soundLink)attrs.soundLink=operation.soundLink;
+        if (operation.conversationLink && operation.conversationLine) {
+          attrs.conversationLink = operation.conversationLink;
+          attrs.conversationLine = operation.conversationLine;
+        }
+        if (operation.facialAnim) attrs.facialAnim = operation.facialAnim;
+        if (operation.facialGroup) attrs.facialGroup = operation.facialGroup;
+        if (operation.filter) attrs.filter = operation.filter;
+        target = doc.addNode(track, stableSpec({ nativeType: "CCutsceneElementConversation", attrs }));
+        break;
       }
       case 'sound.add': {
         const attrs:Record<string,string|number|boolean>={name:operation.name,soundLink:operation.soundLink,soundIndex:String(operation.variation??0),startOffset:nativeTimeInput(operation.offset??0),volumeScale:(operation.volume??1).toFixed(6),pitch:(operation.pitch??1).toFixed(6),mode:operation.mode??0,position:nativeVector(operation.position??[0,0,0])};target=doc.addNode(operation.parent?resolveAlias(operation.parent,aliases):undefined,stableSpec({nativeType:'CCutsceneNodeSound',attrs,children:[{nativeType:'CCutsceneElementObject',attrs:{start:nativeTimeInput(operation.start??0),...(operation.duration===undefined?{lockedToEnd:true}:{duration:nativeTimeInput(operation.duration)})}}]}));break;

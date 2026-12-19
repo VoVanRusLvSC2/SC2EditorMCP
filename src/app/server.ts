@@ -8,6 +8,7 @@ import { registerProjectTestTools } from "../modules/testing/tools.js";
 import { registerLightingTools } from "../modules/lighting/tools.js";
 import { registerModkitIntegrationTools } from "../integrations/modkit/tools.js";
 import { registerModkitTerrainTools } from "../modules/terrain/modkitTools.js";
+import { registerDialogueTools } from "./dialogueTools.js";
 import { registerCutscenePreviewTools } from "../modules/cutscenePreview/tools.js";
 import { registerPreviewBatch } from "../modules/uiPreview/batchTools.js";
 import { registerDialogPreviewTools } from "../modules/uiPreview/dialogTools.js";
@@ -331,6 +332,7 @@ function registerOfflineFeatures(
       server,
       deferredReceiver(() => project.lighting),
     );
+  if (enabled("cutscene")) registerDialogueTools(server, project);
   if (enabled("cutscene") || enabled("cutscene-preview"))
     registerCutscenePreviewTools(
       server,
