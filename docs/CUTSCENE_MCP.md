@@ -1,5 +1,116 @@
 # Cutscene MCP guide
 
+## Local model effects and light rigs
+
+A scene lives in the document under `Base.SC2Data/Cutscenes`. Use a draft
+and the returned source SHA-256 when applying edits. Times below are integer
+milliseconds for the tested native format. Use `cutscene.compose` with these
+operations in a workspace containing the registered models and the local
+`Stand` sequence.
+
+```json
+{
+  "file": "Base.SC2Data/Cutscenes/Relay.SC2Cutscene",
+  "dryRun": true,
+  "operations": [
+    { "op": "actor.add", "as": "ship", "name": "Hull", "modelLink": "B07Kestrel",
+      "localModel": { "clip": "Stand" }, "duration": 34000, "rotation": [0,0,-90] },
+    { "op": "material.add", "as": "signal", "actor": "@ship", "mode": "Glaze",
+      "name": "Signal", "model": "B07HullWave" },
+    { "op": "material.animate", "track": "@signal", "anim": "Stand", "start": 11780, "duration": 720 },
+    { "op": "lighting.rig", "name": "Transmission", "duration": 34000,
+      "sources": [
+        { "as": "key", "name": "Key", "spot": {
+          "position": [-2,-2,2], "target": [0,0,0], "color": [0.19,0.66,1],
+          "hotspot": 0.55, "falloff": 0.9, "range": 7, "intensity": 3.6,
+          "specular": 0.65, "minimumLightLevel": 1 } },
+        { "as": "fill", "name": "Fill", "point": {
+          "position": [-1,0,1.2], "color": [0.1,0.6,1], "intensity": 0, "range": 5 } }
+      ] },
+    { "op": "light.pulse", "light": "@fill", "start": 11780, "rise": 260,
+      "hold": 90, "fall": 370, "base": 0, "peak": 2.4 }
+  ]
+}
+```
+
+`actor.add.localModel` accepts a single explicit CModel/Model value in
+`Base.SC2Data/GameData/ModelData.xml` with `modelLink`. It also accepts
+a direct `modelPath` for file-based actors. Use one form per actor. Keep
+one material on the donor and register both models in the local catalogs.
+For the tested hull, these are the two catalog fragments.
+
+```xml
+<Catalog>
+  <CModel id="B07Kestrel"><Model value="Assets\Beacon07\Runner.m3"/></CModel>
+  <CModel id="B07HullWave"><Model value="Assets\Beacon07\PulseHull.m3"/></CModel>
+</Catalog>
+```
+
+```xml
+<Catalog>
+  <CActorModel id="B07Kestrel"><Model value="B07Kestrel"/></CActorModel>
+  <CActorModel id="B07HullWave"><Model value="B07HullWave"/></CActorModel>
+</Catalog>
+```
+
+The Editor 98745 probe showed a Glaze wave on the linked hull at 1.362 s and
+plain metal again at 2.113 s. Direct paths produced a WebGL wave only.
+`material.update` accepts a track selector, name, model and mode.
+`material.remove` removes the addressed track and its blocks. Replacement
+with a registered donor displayed the wave in this probe, with the underlying
+surface still visible. WebGL substitutes passes for Replacement. Confirm the
+desired blend in Editor. CPU delivery and game rendering remain unverified.
+
+Use `light.add` and `light.update` for individual sources. Specify full cone
+angles in radians and RGB components from 0 to 1. `light.aim` writes rotation.
+A native save of the 98745 test spot retained minimumLightLevel=1 and discarded
+the six injected Eye/Target attributes. The property panel displayed the
+endpoint computed from position, rotation and range. The inspection returns
+this base transform before constraints, parenting or animation. An omitted
+quality preserves the previous preview policy. Explicit `lightQuality` uses
+0–4 in preview and considers the low preset for levels 0 and 1. The native
+graphics settings for each level need separate tests.
+
+`light.attach` bakes world position curves from the actor and optional local
+M3 bone. Supply the actor, light, offset, duration and, for a bone, modelPath
+and bone name. Re-bake after changing the parent animation. WebGL supports
+one shadow cube for the first eligible local light and opaque casters.
+`halo.add`, `halo.target` and `halo.update` preview a timed rim. In a 98745
+probe Editor warned about a missing CutsceneNodeHaloController file reference.
+`rtt.retarget` updates an existing block with an unambiguous binding.
+
+### Verification and editing
+
+* `cutscene.materials.inspect`, `cutscene.lighting.inspect` and
+  `cutscene.effects.inspect` take file, time, offset, limit and optional
+  quality. The materials report checks the local donor file and clip when
+  available. Live export can include an inline `inspect` with domain
+  `materials`, `lighting` or `effects` for one validated snapshot.
+* `cutscene.compare_frames` takes two equal-sized workspace PNG paths
+  (`first`, `second`) and a channel threshold. It compares sRGB bytes without
+  alpha. A positive `meanRgbDelta` means the second image has the higher mean.
+* `cutscene.optimize` produces a dry-run plan for linear numeric keys. Review
+  tolerance in native units and use a property allowlist for mixed tracks.
+  To stage, supply the returned `expectedSourceSha256` and `dryRun: false`.
+  Holds, extrema, shared event times and unsupported curves are protected.
+* `curve.autokey` edits or inserts one numeric key. `timeline.split` carries
+  the source offset into the right animation block. `timeline.splice` shifts
+  selected simple blocks or keys, rejecting unsupported links and collisions.
+  `timeline.place` moves an animation clip within its layer. Set a snap distance
+  in ticks to align edges. Overlaps fail unless `mode: "overwrite"` is explicit.
+  Overwrite may remove a fully covered simple clip. Use a dry run to inspect
+  changes. Linked, blended and unrecognized collision targets are protected.
+* `sound.update` edits a sound node. `speech.update` edits one conversation
+  block including a sound link, facial group, animation and a paired conversation
+  link and line. Explicit durations unlock locked-to-end speech. Linked timing
+  and overlapping speech edits are rejected. `lookAt.update` and
+  `attachment.update` retarget existing blocks. Attachment cycles are checked
+  over intersecting windows. These operations preserve existing GUIDs.
+* `cutscene.coverage` separates schema support, authoring, editing, CPU,
+  WebGL, live integration and target runs. Run
+  `node scripts/audit-cutscene-recovery.mjs <RecoveredCpp> <previous-tool-index.json> <report.json>` for a source
+  comparison. A static inventory never certifies playback of a particular scene.
+
 ## Campaign dialogue
 
 Use the `cutscene` or `all` profile. The workflow profile can find the commands
