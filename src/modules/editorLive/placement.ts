@@ -1,7 +1,6 @@
 // Operate on original Terrain placement controls. Row keys are valid only for the native scene
 // snapshot that produced them.
 
-import { guardPlacementDeletion } from "./placementDeleteGuard.js";
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
@@ -535,6 +534,7 @@ export class LivePlacement {
           throw Error("LIVE_PLACEMENT_SCENE_CHANGED");
         const target = originals.find((o) => o.object.key === object.key)!;
         const current = await this.guard(s);
+        const { guardPlacementDeletion } = await import("./placementDeleteGuard.js");
         const references = await guardPlacementDeletion(
           s.target.archive, { ...target, layer: s.scene.layer === "Units" ? "Units" : "Doodads", type: object.type },
           documentDirty(current), args.acknowledgeUncheckedReferences === true,

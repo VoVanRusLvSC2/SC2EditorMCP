@@ -21,7 +21,7 @@ import {siteZone} from '../modules/placement/sitePlanner.js';
 import {corridorWithinArea} from '../modules/terrain/geometry.js';
 import {checkGroupClearance} from '../modules/placement/groupClearance.js';
 
-function m3(){const b=Buffer.alloc(600),sections=[['MODL',24,1,23],['U8__',160,96,0],['DIV_',256,1,2],['U16_',308,3,0],['REGN',320,1,3]] as const;const tag=(s:string,at:number)=>b.write(s.split('').reverse().join(''),at);tag('MD34',0);b.writeUInt32LE(512,4);b.writeUInt32LE(sections.length,8);const ref=(at:number,n:number,index:number)=>{b.writeUInt32LE(n,at);b.writeUInt32LE(index,at+4);};ref(12,1,0);b.writeUInt32LE(0x182007d,120);ref(124,96,1);ref(136,1,2);ref(256,3,3);ref(268,1,4);b.writeFloatLE(1,192);b.writeFloatLE(1,228);b.writeUInt16LE(1,310);b.writeUInt16LE(2,312);b.writeUInt32LE(3,332);b.writeUInt32LE(3,340);sections.forEach(([s,off,n,v],i)=>{const at=512+i*16;tag(s,at);b.writeUInt32LE(off,at+4);b.writeUInt32LE(n,at+8);b.writeUInt32LE(v,at+12);});return b;}
+import { m3 } from "./support/triangleModel.js";
 function box(width:number,depth:number,height:number,offset=[0,0,0]):MeasuredModel{
  const positions=[];for(const x of [0,width])for(const y of [0,depth])for(const z of [0,height])positions.push(x+offset[0],y+offset[1],z+offset[2]);
  const indices=[0,2,6,0,6,4,1,5,7,1,7,3,0,1,3,0,3,2,4,6,7,4,7,5,0,4,5,0,5,1,2,3,7,2,7,6];

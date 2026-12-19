@@ -10,8 +10,7 @@ import { Workspace } from "../../core/workspace.js";
 import { assignmentSchema, resolveFolderAssignments } from "./folders.js";
 import { GalaxyDocument } from "../../core/formats/galaxyDocument.js";
 import { StringTableDocument } from "../../core/formats/stringTable.js";
-import { readTriggerXml } from "../trigger/preparedXml.js";
-import { TriggerWorkspace } from "../trigger/workspace.js";
+import { scanXml } from "../../core/xmlScanner.js";
 import { RecoveryRuntime } from "./runtime.js";
 
 const execute = promisify(execFile);
@@ -32,12 +31,15 @@ const result = (value: unknown) => ({
 });
 
 async function arrange(componentDir: string, folders: Build["folders"]) {
-  const workspace = new Workspace(componentDir), trigger = new TriggerWorkspace(workspace);
+  const workspace = new Workspace(componentDir);
   const xml = (await workspace.readRaw("Triggers")).text;
-  const parsed = readTriggerXml(xml);
+  const parsed = scanXml(xml);
   const labels = new StringTableDocument((await workspace.readRaw(
     "enUS.SC2Data/LocalizedData/TriggerStrings.txt")).text);
   const assignments = resolveFolderAssignments(xml, parsed, labels, folders);
+  if (!assignments.size) return { moved: 0, issues: [] };
+  const { TriggerWorkspace } = await import("../trigger/workspace.js");
+  const trigger = new TriggerWorkspace(workspace);
   const applied = [];
   for (const [library, members] of assignments) {
     applied.push(await trigger.organize({
@@ -52,7 +54,8 @@ async function arrange(componentDir: string, folders: Build["folders"]) {
 async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build) {
   const started = performance.now();
   const map = workspace.resolveUserPath(args.map);
-  const libraryArgs = args.libraries.flatMap(library => ["--library", workspace.resolveUserPath(library)]);
+  const libraries = args.libraries.map(library => workspace.resolveUserPath(library));
+  const libraryArgs = libraries.flatMap(library => ["--library", library]);
   if (!/\.sc2map$/i.test(map)) throw Error("RECOVERY_SAVED_SC2MAP_REQUIRED");
   const source = args.galaxy ? workspace.resolveUserPath(args.galaxy) : undefined;
   let galaxy: Buffer | undefined;
@@ -78,6 +81,7 @@ async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build
     const relative = (file: string) => path.relative(workspace.root, file).replaceAll("\\", "/");
     const sourceSha256 = digest(await fs.readFile(map));
     const galaxySha256 = galaxy && digest(galaxy);
+    const libraryHashes = await Promise.all(libraries.map(async file => digest(await fs.readFile(file))));
     let input = map;
     if (galaxy) {
       const prep = performance.now();
@@ -114,11 +118,18 @@ async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build
     elapsed.recoverMs = Math.round(performance.now() - launched);
     const receipt = { runtime: { version: revision.version, revision: revision.revision }, sourceSha256, galaxySha256, output: relative(output), timing: elapsed,
       nativeCompiler: "NOT_EXECUTED", gameLaunched: false };
-    const currentRuntime = await runtime.status();
-    if (!currentRuntime.available || currentRuntime.revision !== revision.revision ||
-        digest(await fs.readFile(map)) !== sourceSha256 ||
-        (source && digest(await fs.readFile(source)) !== galaxySha256))
-      return { ...receipt, status: "stale_input" };
+    async function unchanged() {
+      const current = await runtime.status();
+      if (!current.available || current.revision !== receipt.runtime.revision) return false;
+      const inputs = [map, ...libraries, ...(source ? [source] : [])];
+      const hashes = [sourceSha256, ...libraryHashes, ...(source ? [galaxySha256] : [])];
+      for (const [index, file] of inputs.entries()) {
+        const bytes = await fs.readFile(file).catch(() => undefined);
+        if (!bytes || digest(bytes) !== hashes[index]) return false;
+      }
+      return true;
+    }
+    if (!await unchanged()) return { ...receipt, status: "stale_input" };
     if (failure) {
       const report = await fs.readFile(detail, "utf8").then(text => JSON.parse(text), () => null);
       const variant = report?.variants?.find((row: { error?: unknown }) => typeof row.error === "string");
@@ -157,6 +168,7 @@ async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build
         throw Error("RECOVERY_ORGANIZATION_CHANGED_GALAXY");
       elapsed.organizeMs = Math.round(performance.now() - organize);
     }
+    if (folderReport && !await unchanged()) return { ...receipt, status: "stale_input" };
     return { ...receipt, status: candidate.staticEquivalent ? "static_match" : "review",
       recoveryStatus: candidate.status, offlineProgramMatch: candidate.comparison?.equivalent,
       recoveredCandidateSha256: candidate.candidateSha256, strictExact: candidate.comparison?.strictExact,
