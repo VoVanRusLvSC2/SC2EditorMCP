@@ -85,6 +85,7 @@ export function createLocalPass(
     };
   }
   const size = 512;
+  const maxShadows = 8;
   function createDepth() {
     const p = link(
       `#version 300 es
@@ -121,18 +122,12 @@ in vec3 delta;
 uniform float span;
 void main(){gl_FragDepth=length(delta)/span;}`,
     );
-    const tex = gl.createTexture()!,
-      fbo = gl.createFramebuffer()!;
     const loc = (name: string) => gl.getUniformLocation(p, name);
-    gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
-    gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 1, gl.DEPTH_COMPONENT24, size, size);
-    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     return {
       p,
-      tex,
-      fbo,
+      tex: null as WebGLTexture | null,
+      fbo: gl.createFramebuffer()!,
+      capacity: -1,
       world: loc("world"),
       face: loc("face"),
       origin: loc("origin"),
@@ -142,17 +137,40 @@ void main(){gl_FragDepth=length(delta)/span;}`,
   }
   let depth: ReturnType<typeof createDepth> | undefined;
   function render(lamps: ReturnType<typeof prepare>, actors: Actor[], solo?: string) {
-    const light = lamps.casters[0];
-    const result = { index: -1, draws: 0, bytes: 0, uploads: 0 };
+    const result = { index: -1, indices: [] as number[], draws: 0, bytes: 0, uploads: 0 };
     if (!enabled) return result;
-    const previous = gl.getParameter(gl.ACTIVE_TEXTURE);
+    const count = Math.min(maxShadows, lamps.casters.length);
     depth ??= createDepth();
     const d = depth;
+    const previous = gl.getParameter(gl.ACTIVE_TEXTURE);
     gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, d.tex);
-    gl.activeTexture(previous);
-    result.bytes = 6 * size * size * 4;
-    if (!light) return result;
+    try {
+      if (count > d.capacity) {
+        if (d.tex) gl.deleteTexture(d.tex);
+        d.tex = gl.createTexture();
+        d.capacity = count;
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, d.tex);
+        // Keep a complete sampler even before the first active shadow.
+        const side = count ? size : 1;
+        gl.texStorage3D(
+          gl.TEXTURE_2D_ARRAY,
+          1,
+          gl.DEPTH_COMPONENT24,
+          side,
+          side,
+          Math.max(1, count * 6),
+        );
+        for (const axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+          gl.texParameteri(gl.TEXTURE_2D_ARRAY, axis, gl.CLAMP_TO_EDGE);
+        for (const filter of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER])
+          gl.texParameteri(gl.TEXTURE_2D_ARRAY, filter, gl.NEAREST);
+      } else gl.bindTexture(gl.TEXTURE_2D_ARRAY, d.tex);
+    } finally {
+      gl.activeTexture(previous);
+    }
+    result.bytes = d.capacity ? d.capacity * 6 * size * size * 4 : 4;
+    for (let i = 3; i < lamps.localSpecular.length; i += 4) lamps.localSpecular[i] = 0;
+    if (!count) return result;
     const saved = gl.getParameter(gl.FRAMEBUFFER_BINDING),
       viewport = gl.getParameter(gl.VIEWPORT);
     const items = actors.flatMap((entry) => {
@@ -199,32 +217,33 @@ void main(){gl_FragDepth=length(delta)/span;}`,
       gl.readBuffer(gl.NONE);
       gl.viewport(0, 0, size, size);
       gl.useProgram(d.p);
-      gl.uniform3fv(d.origin, light.position);
-      gl.uniform1f(d.span, light.radial.range);
-      for (let f = 0; f < 6; f++) {
-        gl.framebufferTexture2D(
-          gl.FRAMEBUFFER,
-          gl.DEPTH_ATTACHMENT,
-          gl.TEXTURE_CUBE_MAP_POSITIVE_X + f,
-          d.tex,
-          0,
-        );
-        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return result;
-        gl.clear(gl.DEPTH_BUFFER_BIT);
-        gl.uniform1i(d.face, f);
-        for (const { entry, buffer, pal, batches } of items) {
-          gl.bindVertexArray(buffer.vao);
-          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer.index);
-          bindTexture(0, pal.palette);
-          gl.uniformMatrix4fv(d.world, false, entry.matrix);
-          gl.uniform1i(d.animated, entry.pose?.clip ? 1 : 0);
-          for (const b of batches) {
-            gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_INT, b.start * 4);
-            result.draws++;
+      for (let slot = 0; slot < count; slot++) {
+        const light = lamps.casters[slot];
+        gl.uniform3fv(d.origin, light.position);
+        gl.uniform1f(d.span, light.radial.range);
+        for (let f = 0; f < 6; f++) {
+          gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, d.tex, 0, slot * 6 + f);
+          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return result;
+          gl.clear(gl.DEPTH_BUFFER_BIT);
+          gl.uniform1i(d.face, f);
+          for (const { entry, buffer, pal, batches } of items) {
+            gl.bindVertexArray(buffer.vao);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer.index);
+            bindTexture(0, pal.palette);
+            gl.uniformMatrix4fv(d.world, false, entry.matrix);
+            gl.uniform1i(d.animated, entry.pose?.clip ? 1 : 0);
+            for (const b of batches) {
+              gl.drawElements(gl.TRIANGLES, b.count, gl.UNSIGNED_INT, b.start * 4);
+              result.draws++;
+            }
           }
         }
+        const index = lamps.localLights.indexOf(light);
+        if (slot === 0) result.index = index;
+        result.indices.push(index);
+        // The unused W of each incident specular vector stores a 1-based depth slot.
+        lamps.localSpecular[index * 4 + 3] = slot + 1;
       }
-      result.index = lamps.localLights.indexOf(light);
       return result;
     } finally {
       gl.bindVertexArray(null);

@@ -75,3 +75,94 @@ test("local depth cube only selects active shadow lamps within the light budget"
     true,
   );
 });
+
+// No browser dependencies in the unit suite. The companion ShadowRig run
+// exercises the real shaders, hardware filtering and per-frame differences.
+test("every shadow has independent faces, bounded memory and per-frame reassignment", () => {
+  const unexpected = (): never => {
+    throw Error("unexpected resource");
+  };
+  const faces: number[] = [],
+    deleted: unknown[] = [];
+  const gl = new Proxy(
+    {
+      FRAMEBUFFER_COMPLETE: 42,
+      FRAMEBUFFER_BINDING: 11,
+      VIEWPORT: 12,
+      getParameter(n: number) {
+        return n === 12 ? [1, 2, 520, 300] : null;
+      },
+      createTexture() {
+        return {};
+      },
+      createFramebuffer() {
+        return {};
+      },
+      framebufferTextureLayer(_t: number, _a: number, _b: unknown, _m: number, n: number) {
+        faces.push(n);
+      },
+      checkFramebufferStatus() {
+        return 42;
+      },
+      deleteTexture(tex: unknown) {
+        deleted.push(tex);
+      },
+    },
+    {
+      get(target, key) {
+        return Reflect.get(target, key) ?? (() => {});
+      },
+    },
+  ) as unknown as WebGL2RenderingContext;
+  const pass = createLocalPass(
+    gl,
+    createLightingKernel(),
+    16,
+    () => ({}) as WebGLProgram,
+    unexpected,
+    unexpected,
+    unexpected,
+    14,
+    true,
+  );
+  const lights = Array.from({ length: 10 }, (_, i) => ({
+    type: i % 2 ? 2 : 1,
+    position: [i, 0, 4],
+    direction: [0, 0, -1],
+    color: [1, 1, 1],
+    specular: [1, 1, 1],
+    hotspot: 0.2,
+    falloff: 0.9,
+    near: 0,
+    range: 5,
+    shadowCasting: i !== 1,
+    opaque: true,
+    transparent: false,
+  }));
+  const first = pass.prepare(lights.slice(0, 3)),
+    stats = pass.render(first, []);
+  assert.deepEqual(stats.indices, [0, 2]);
+  assert.equal(stats.bytes, 2 * 6 * 512 * 512 * 4);
+  assert.deepEqual(first.localSpecular.slice(0, 12), [1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 2]);
+  assert.deepEqual(
+    faces,
+    Array.from({ length: 12 }, (_, i) => i),
+  );
+  faces.length = 0;
+  const second = pass.prepare(lights),
+    grown = pass.render(second, []);
+  assert.equal(grown.indices.length, 8);
+  assert.equal(grown.bytes, 8 * 6 * 512 * 512 * 4);
+  assert.equal(second.localSpecular[39], 0);
+  assert.deepEqual(
+    faces,
+    Array.from({ length: 48 }, (_, i) => i),
+  );
+  const later = pass.prepare(lights.map((l, i) => ({ ...l, shadowCasting: i === 9 })));
+  assert.deepEqual(pass.render(later, []).indices, [9]);
+  assert.equal(later.localSpecular[39], 1);
+  assert.equal(deleted.length, 1);
+  gl.checkFramebufferStatus = () => gl.FRAMEBUFFER_INCOMPLETE_ATTACHMENT;
+  assert.deepEqual(pass.render(later, []).indices, []);
+  assert.equal(later.localSpecular[39], 0);
+});

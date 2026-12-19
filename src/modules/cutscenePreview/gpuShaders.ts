@@ -31,14 +31,31 @@ export function lightFragmentShader(fragment:string,worldLighting:boolean,lightL
  fragment=fragment.replace('precision highp float;',`precision highp float;
  in vec3 v_previewWorldTangent,v_previewWorldBitangent,v_previewWorldNormal;
  uniform vec3 u_previewEnvironmentSH[9];uniform vec4 u_previewTintOpacity,u_previewHalo;uniform vec4 u_previewFog;uniform vec2 u_previewFogHeight;uniform vec3 u_previewFogEye;uniform float u_previewUnfogged,u_previewLocalCount,u_previewTransparent;
- ${shadows?'uniform highp samplerCube u_localDepth;uniform int u_shadowIndex;':''}
+ ${shadows?'uniform highp sampler2DArray u_localDepth;':''}
  uniform vec4 u_previewLocalPosition[${lightLimit}],u_previewLocalDirection[${lightLimit}],u_previewLocalColor[${lightLimit}],u_previewLocalSpecular[${lightLimit}],u_previewLocalOptions[${lightLimit}];
 
  `);
  const globalFunction=lightingMath.shader(worldLighting);
  // Accumulate incident local lighting before the material/reflection layers.
  // Sample gloss and specular once per fragment instead of once per light.
- const localFunction=`void previewLocalLight(vec3 normalValue,float power,out vec3 diffuseLight,out vec3 specularLight){
+ const localFunction=`${shadows?`
+ // Project each PCF tap onto its own face so that taps cross cube seams.
+ float readDepth(vec3 ray,float slot) {
+   vec3 a=abs(ray);vec2 xy;float face;
+   if(a.x>=max(a.y,a.z)){
+     face=ray.x>0.?0.:1.;
+     xy=vec2(ray.x>0.?-ray.z:ray.z,-ray.y)/a.x;
+   }else if(a.y>=a.z){
+     face=ray.y>0.?2.:3.;
+     xy=vec2(ray.x,ray.y>0.?ray.z:-ray.z)/a.y;
+   }else{
+     face=ray.z>0.?4.:5.;
+     xy=vec2(ray.z>0.?ray.x:-ray.x,-ray.y)/a.z;
+   }
+   return textureLod(u_localDepth,vec3(xy*.5+.5,6.*(slot-1.)+face),0.).r;
+ }
+ `:''}
+ void previewLocalLight(vec3 normalValue,float power,out vec3 diffuseLight,out vec3 specularLight){
  vec3 n=${worldLighting?'normalize(normalValue)':'normalize(mat3(v_previewWorldTangent,v_previewWorldBitangent,v_previewWorldNormal)*normalValue)'},eye=normalize(u_previewFogEye-v_worldPosition);
  diffuseLight=vec3(0.);specularLight=vec3(0.);
  for(int i=0;i<${lightLimit};i++){
@@ -49,7 +66,7 @@ export function lightFragmentShader(fragment:string,worldLighting:boolean,lightL
   if(p.w>.5){float radial=clamp((1.-clamp(distance/c.w,0.,1.))*o.x,0.,1.);weight=radial*radial;}
   if(p.w>1.5){float angular=clamp(clamp((clamp(dot(normalize(d.xyz),-l),0.,1.)+o.y)*o.z,0.,1.)*d.w,0.,1.);weight*=angular*angular;}
   if(weight<=0.)continue;
-  ${shadows?`if(i==u_shadowIndex && distance>0.){
+  ${shadows?`float slot=u_previewLocalSpecular[i].w;if(slot>0. && distance>0.){
    vec3 tangent=normalize(cross(l,abs(l.z)>.9?vec3(0.,1.,0.):vec3(0.,0.,1.)));
    vec3 bitangent=cross(l,tangent);
    float bias=(.00008+(.001+.004*(1.-max(0.,dot(n,l))))*distance/c.w);
@@ -57,7 +74,7 @@ export function lightFragmentShader(fragment:string,worldLighting:boolean,lightL
    float coverage=0.;
    for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){
     vec3 ray=-l+(float(a)*tangent+float(b)*bitangent)*.003;
-    coverage+=step(reference,texture(u_localDepth,ray).r);
+    coverage+=step(reference,readDepth(ray,slot));
    }
    weight*=coverage/9.;
   }`:''}

@@ -404,7 +404,7 @@ export const manualCoverage={
       ],
       "title": "AO и spot shadows",
       "status": "partial",
-      "scope": "WebGL2 depth cube for the first active local omni or spot shadow source. Opaque meshes and one light only. SSAO is approximate.",
+      "scope": "WebGL2 depth array for eight active local omni or spot sources. Opaque animated casters, face-aware PCF. Cutout masks and native SSAO remain unverified.",
       "proof": "src/modules/cutscenePreview/localPass.ts"
     },
     {

@@ -74,7 +74,7 @@ graphics settings for each level need separate tests.
 `light.attach` bakes world position curves from the actor and optional local
 M3 bone. Supply the actor, light, offset, duration and, for a bone, modelPath
 and bone name. Re-bake after changing the parent animation. WebGL supports
-one shadow cube for the first eligible local light and opaque casters.
+a shared depth array for up to eight active local shadow lights and opaque casters. Each active source uses six 512 × 512 layers with 3 × 3 filtering. Capture reports the first light in `shadowIndex`, every rendered light in `shadowIndices`, and the number beyond the depth budget in `omittedShadows`.
 `halo.add`, `halo.target` and `halo.update` preview a timed rim. In a 98745
 probe Editor warned about a missing CutsceneNodeHaloController file reference.
 `rtt.retarget` updates an existing block with an unambiguous binding.
