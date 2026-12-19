@@ -153,7 +153,27 @@ function editTimeline({doc,operation,aliases}:SceneEdit) {
         break;
       }
       case 'sound.add': {
-        const attrs:Record<string,string|number|boolean>={name:operation.name,soundLink:operation.soundLink,soundIndex:String(operation.variation??0),startOffset:nativeTimeInput(operation.offset??0),volumeScale:(operation.volume??1).toFixed(6),pitch:(operation.pitch??1).toFixed(6),mode:operation.mode??0,position:nativeVector(operation.position??[0,0,0])};target=doc.addNode(operation.parent?resolveAlias(operation.parent,aliases):undefined,stableSpec({nativeType:'CCutsceneNodeSound',attrs,children:[{nativeType:'CCutsceneElementObject',attrs:{start:nativeTimeInput(operation.start??0),...(operation.duration===undefined?{lockedToEnd:true}:{duration:nativeTimeInput(operation.duration)})}}]}));break;
+        const attrs = {
+          name: operation.name,
+          soundLink: operation.soundLink,
+          soundIndex: String(operation.variation ?? 0),
+          ...(operation.assetDuration === undefined ? {} : { assetDuration: operation.assetDuration }),
+          startOffset: nativeTimeInput(operation.offset ?? 0),
+          volumeScale: (operation.volume ?? 1).toFixed(6),
+          pitch: (operation.pitch ?? 1).toFixed(6),
+          mode: operation.mode ?? 0,
+          position: nativeVector(operation.position ?? [0, 0, 0]),
+        };
+        const clip = {
+          start: nativeTimeInput(operation.start ?? 0),
+          ...(operation.duration === undefined ? { lockedToEnd: true } : { duration: nativeTimeInput(operation.duration) }),
+        };
+        const parent = operation.parent ? resolveAlias(operation.parent, aliases) : undefined;
+        target = doc.addNode(parent, stableSpec({
+          nativeType: "CCutsceneNodeSound", attrs,
+          children: [{ nativeType: "CCutsceneElementObject", attrs: clip }],
+        }));
+        break;
       }
       case "path.add": {
         const parent=operation.parent?resolveAlias(operation.parent,aliases):doc.addNode(undefined,stableSpec({nativeType:'CCutsceneNodeFolder',attrs:{name:'Movement Paths'}}));

@@ -187,6 +187,13 @@ export class CutsceneWorkspace {
     return { ...result.files[0]!, source: document.source, validation };
   }
 
+  private async bindSounds(operations: CutsceneOperation[]) {
+    if (!operations.some(op => op.op === "sound.add" || op.op === "sound.update"))
+      return { operations, soundDurations: [] };
+    const { prepareSoundDurations } = await import("./soundDurations.js");
+    return prepareSoundDurations(this.workspace, operations);
+  }
+
   private async bindLocalModels(operations: CutsceneOperation[]) {
     if (!operations.some(op => op.op === "actor.add" && op.localModel))
       return new Map<CutsceneOperation, ModelBinding>();
@@ -214,7 +221,8 @@ export class CutsceneWorkspace {
       import("./operations.js"),
       import("./diff.js"),
     ]);
-    const bindings = await this.bindLocalModels(operations);
+    const sound = await this.bindSounds(operations);
+    const bindings = await this.bindLocalModels(sound.operations);
     const bake = operations.some(op=>op.op==="light.attach")
       ? await (await import("./bakeLight.js")).prepareBaking(operations,file=>this.workspace.binary.read(file),file=>this.workspace.readRaw(file)) : undefined;
     let before!: CutsceneDocument,
@@ -232,7 +240,7 @@ export class CutsceneWorkspace {
           sha256(before.source) !== options.expectedSourceSha256
         )
           throw new Error("CUTSCENE_STALE_SOURCE: file or draft changed after planning");
-        execution = applyCutsceneOperations(candidate, this.schema, operations, bindings, bake);
+        execution = applyCutsceneOperations(candidate, this.schema, sound.operations, bindings, bake);
         report = options.validate === false ? undefined : validateCutscene(candidate, this.schema);
         accepted = !report || report.valid || Boolean(options.allowInvalid);
         if (!accepted && report) {
@@ -257,6 +265,7 @@ export class CutsceneWorkspace {
       ...result.files[0]!,
       accepted,
       ...(bake ? {lightAttachment:"baked-world-curves"} : {}),
+      ...(sound.soundDurations.length ? { soundDurations: sound.soundDurations } : {}),
       ...(bindings.size ? { localModels: [...bindings.values()] } : {}),
       applied: execution.applied,
       aliases: execution.aliases,
@@ -323,10 +332,11 @@ export class CutsceneWorkspace {
       })),
       ...(spec.operations ?? []),
     ];
-    const bindings = await this.bindLocalModels(operations);
+    const sound = await this.bindSounds(operations);
+    const bindings = await this.bindLocalModels(sound.operations);
     const bake = operations.some(op=>op.op==="light.attach")
       ? await (await import("./bakeLight.js")).prepareBaking(operations,file=>this.workspace.binary.read(file),file=>this.workspace.readRaw(file)) : undefined;
-    (await import("./operations.js")).applyCutsceneOperations(document, this.schema, operations, bindings, bake);
+    (await import("./operations.js")).applyCutsceneOperations(document, this.schema, sound.operations, bindings, bake);
     const validation = validateCutscene(document, this.schema);
     const accepted = validation.valid || Boolean(options.allowInvalid);
     const dryRun = options.dryRun ?? true;
@@ -341,6 +351,7 @@ export class CutsceneWorkspace {
       file: key,
       accepted,
       ...(bake ? {lightAttachment:"baked-world-curves"} : {}),
+      ...(sound.soundDurations.length ? { soundDurations: sound.soundDurations } : {}),
       ...(bindings.size ? { localModels: [...bindings.values()] } : {}),
       changed: true,
       dryRun,

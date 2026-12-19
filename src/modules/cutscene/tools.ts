@@ -58,6 +58,7 @@ const operationSchema = z.discriminatedUnion("op", [
     parent: selector.optional(),
     name: z.string().min(1).max(128),
     soundLink: z.string().min(1).max(1024),
+    assetDuration: z.int().positive().max(1_000_000_000).optional(),
     variation: z.number().int().min(0).max(1024).default(0),
     start: nativeTimeInput.optional(),
     duration: nativeTimeInput.optional(),

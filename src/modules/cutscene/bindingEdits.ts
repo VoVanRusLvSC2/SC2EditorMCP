@@ -123,6 +123,7 @@ export function editBinding(
   if (op.op === "sound.update") {
     values = {
       soundLink: op.soundLink,
+      assetDuration: op.assetDuration,
       volumeScale: op.volume,
       pitch: op.pitch,
       soundIndex: op.variation,

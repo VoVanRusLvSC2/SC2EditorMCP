@@ -74,6 +74,7 @@ export const effectSchemas = [
     op: z.literal("sound.update"),
     sound: ref,
     soundLink: id.optional(),
+    assetDuration: tick.positive().max(1_000_000_000).optional(),
     volume: z.number().nonnegative().optional(),
     pitch: z.number().positive().optional(),
     variation: tick.optional(),

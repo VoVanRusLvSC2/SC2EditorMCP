@@ -168,6 +168,22 @@ export function inspectFx(
     const children = n.childIds.map((id) => doc.nodes[id]);
     const active = status(n, issues);
     const childTracks = children.filter((x) => x.tag === "CCutsceneNodePropertyValue");
+    if (n.tag === "CCutsceneNodeSound") {
+      const length = Number(a.assetDuration);
+      if (!(length > 0) || !Number.isSafeInteger(length))
+        issues.push("SOUND_ASSET_DURATION_UNSET_98745");
+      else if (
+        Number(a.startOffset ?? 0) === 0 &&
+        Number(a.pitch ?? 1) === 1 &&
+        children.some(
+          (c) =>
+            c.tag === "CCutsceneElementObject" &&
+            !["true", "1"].includes(c.attrs.lockedToEnd) &&
+            Number(c.attrs.duration) === length * 2,
+        )
+      )
+        issues.push("SOUND_BLOCK_DOUBLE_ASSET_98745");
+    }
     if (n.tag === "CCutsceneNodeLight") {
       if (
         Number(a.type ?? 1) !== 0 &&

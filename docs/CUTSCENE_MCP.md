@@ -136,6 +136,31 @@ The OpticsLab Halo test in Editor 98745 reported
 `Missing file reference: CutsceneNodeHaloController`. Only the WebGL preview
 showed the contour in this configuration.
 
+### Sound duration in native documents
+
+`sound.add` takes the length of the full recording from a local SoundData
+entry when it resolves to a supported WAV or Ogg under Base.SC2Assets.
+`duration` still controls the child clip. To author a 730 ms excerpt
+starting 7 seconds into a verified 34 second recording, use
+
+```json
+{"op":"sound.add","name":"Excerpt","soundLink":"Score","offset":7000,"duration":730,"assetDuration":34000}
+```
+
+For external recordings supply `assetDuration` in milliseconds when known.
+The `soundDurations` result distinguishes measured, explicitly supplied and
+unresolved lengths. An unresolved link preserves the previous behavior.
+Inspect the source if changing a link or variation. `sound.update` accepts
+the measured length alone, or can resolve a new local recording when given
+both `soundLink` and `variation`. A volume edit leaves timing intact.
+
+In Editor 98745 a 34000 ms sound block without the source length became
+68000 ms on save. With the full length set, the same test retained 34000 ms
+after a separate object edit forced a scene rewrite. Check
+`cutscene.effects.inspect` for `SOUND_ASSET_DURATION_UNSET_98745` or
+`SOUND_BLOCK_DOUBLE_ASSET_98745`. These warnings never trim an existing
+block. A longer region may be intentional for a looping sound.
+
 ### Verification and editing
 
 * `cutscene.materials.inspect`, `cutscene.lighting.inspect` and
