@@ -32,18 +32,20 @@ internal static partial class LiveEditor {
   private static Window Read(IntPtr hwnd) {
     if (!IsWindowVisible(hwnd)) return null;
     uint pid; GetWindowThreadProcessId(hwnd, out pid);
+    StringBuilder title = new StringBuilder(8192); GetWindowText(hwnd, title, title.Capacity);
+    if (!title.ToString().Contains("StarCraft II Editor")) {
+      // Native parameter/function dialogs omit the product name. Include
+      // owned modal windows in read-only inventory instead of hiding the
+      // reason a document frame is disabled. Other process names still refuse.
+      StringBuilder kind = new StringBuilder(64); GetClassName(hwnd, kind, kind.Capacity);
+      if(kind.ToString()!="#32770" || GetWindow(hwnd,4)==IntPtr.Zero) return null;
+    }
     using (Process process = Process.GetProcessById((int)pid)) {
       string name = Path.GetFileName(process.MainModule.FileName);
       if (!String.Equals(name, "SC2Editor_x64.exe", StringComparison.OrdinalIgnoreCase) &&
           !String.Equals(name, "SC2Editor.exe", StringComparison.OrdinalIgnoreCase)) return null;
-      StringBuilder title = new StringBuilder(8192); GetWindowText(hwnd, title, title.Capacity);
-      if (!title.ToString().Contains("StarCraft II Editor")) {
-        // Native parameter/function dialogs omit the product name. Include
-        // owned modal windows in read-only inventory instead of hiding the
-        // reason a document frame is disabled. Other process names still refuse.
-        StringBuilder kind = new StringBuilder(64); GetClassName(hwnd, kind, kind.Capacity);
-        if(kind.ToString()!="#32770" || GetWindow(hwnd,4)==IntPtr.Zero) return null;
-      }
+      uint owner; GetWindowThreadProcessId(hwnd, out owner);
+      if (owner != pid) return null;
       return new Window { windowId=hwnd.ToInt64().ToString(), processId=(int)pid,
         processStart=process.StartTime.ToUniversalTime().Ticks.ToString(), title=title.ToString(),
         enabled=IsWindowEnabled(hwnd), acceptsFiles=(GetWindowLongPtr(hwnd,-20).ToInt64() & 16)!=0 };

@@ -13,6 +13,11 @@ export const liveBridgeSources = [
 ];
 export const liveMemorySources = [
   "memory.cpp",
+  "dialog_response.inc",
+  "dialog_begin.inc",
+  "dialog_controls.inc",
+  "cutscene_commands.inc",
+  "dialog_context.inc",
   "document.inc",
   "placement.inc",
   "placement_current.inc",

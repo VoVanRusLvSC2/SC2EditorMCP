@@ -100,7 +100,7 @@
     "game:setup": "node scripts/setup-game-toolkit.mjs",
     "evidence:check": "node scripts/check-verification-evidence.mjs",
     "evidence:status": "node scripts/evidence-status.mjs",
-    "architecture:check": "node scripts/check-architecture.mjs && node scripts/check-maintenance.mjs",
+    "architecture:check": "node scripts/check-architecture.mjs && node scripts/check-maintenance.mjs && node scripts/check-live-architecture.mjs",
     "format:refactor": "prettier --write src/app src/core/resourceScope.ts src/index.ts src/gui/server.ts src/integrations/jsonLineProcess.ts src/integrations/native/transport.ts src/integrations/game/transport.ts src/modules/data/{workspace,catalogTypes,catalogRepository,catalogSupport,catalogRegistration,effectiveData,referenceGraph,recipePlanner}.ts src/modules/terrain/{locationPlanner,capabilities}.ts src/modules/assets/transform.ts src/modules/trigger/{xmlFragments,authoring,declarations,variables}.ts src/tests/refactoringBoundaries.test.ts scripts/check-architecture.mjs",
     "format:check": "prettier --check src/app src/core/resourceScope.ts src/index.ts src/gui/server.ts src/integrations/jsonLineProcess.ts src/integrations/native/transport.ts src/integrations/game/transport.ts src/modules/data/{workspace,catalogTypes,catalogRepository,catalogSupport,catalogRegistration,effectiveData,referenceGraph,recipePlanner}.ts src/modules/terrain/{locationPlanner,capabilities}.ts src/modules/assets/transform.ts src/modules/trigger/{xmlFragments,authoring,declarations,variables}.ts src/tests/refactoringBoundaries.test.ts scripts/check-architecture.mjs",
     "live:memory:build": "node scripts/build-live-memory.mjs"
