@@ -186,6 +186,7 @@ const operationSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("filter.remove"), filter: selector }),
   z.object({
     op: z.literal("actor.add"),
+    blendToTerrain:z.number().min(0).max(1).optional(),
     localModel: z.strictObject({
       role: z.enum(["subject", "effect", "background"]).optional(),
       clip: z.string().min(1).max(256).nullable(),

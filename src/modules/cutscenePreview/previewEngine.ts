@@ -17,11 +17,10 @@ import { type CascWorkspace } from "../casc/workspace.js";
 import { parsePreviewScene } from "./scene.js";
 import { renderCutscene, orbitCamera } from "./render.js";
 
-
 import { inspectNativeRig } from "./nativeAdapter.js";
 import { PreviewActors } from "./previewActors.js";
 import { previewReport } from "./previewReport.js";
-import { sha, type CutscenePreviewRequest } from "./previewResources.js";
+import { followsMap, sha, type CutscenePreviewRequest } from "./previewResources.js";
 export type { CutscenePreviewRequest } from "./previewResources.js";
 import { collectPreviewCatalogs } from "./previewCatalogs.js";
 import { preparePreviewSpeech } from "./previewSpeech.js";
@@ -276,12 +275,17 @@ export class PreviewEngine {
     );
     await preparePreviewEnvironment(scene, request, gameUiTexts, lightTexts, readMedia);
 
+    const useTerrain = request.terrain !== undefined || followsMap(scene);
+    const verifyTerrain = useTerrain
+      ? await (await import("./terrain.js")).prepareTerrain(scene, this.workspace, request.terrain)
+      : undefined;
     const textures = await preparePreviewTextures(resources, request, this.thumbnails);
     const identity = sha(
       JSON.stringify({
         request,
         refs: scene.references,
-        renderer: "cutscene-preview-webgl2-v54-native-detail-normal-uv",
+        terrain: scene.terrain?.sha256,
+        renderer: "cutscene-preview-webgl2-v55-height-reference",
       }),
     );
     let png: Buffer | undefined;
@@ -326,7 +330,7 @@ export class PreviewEngine {
       snapshots,
       textures,
     );
-    const {previewPage}=await import("./viewer.js");
+    const { previewPage } = await import("./viewer.js");
     const html = previewPage(scene, orbitCamera(scene), camera, mode);
     const htmlBytes = Buffer.byteLength(html);
     if (htmlBytes > 384 * 1024 * 1024)
@@ -339,6 +343,7 @@ export class PreviewEngine {
       png,
       async () => {
         await source.verify();
+        await verifyTerrain?.();
         for (const ref of localizationRefs)
           if (sha((await this.workspace.readRaw(ref.file)).text) !== ref.sha256)
             throw new Error("CUTSCENE_PREVIEW_LOCALIZATION_CHANGED");

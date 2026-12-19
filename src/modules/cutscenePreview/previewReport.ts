@@ -138,6 +138,19 @@ export function previewReport(
     })),
     issues: scene.issues,
     references: scene.references,
+    terrain: scene.terrain
+      ? {
+          sha256: scene.terrain.sha256,
+          files: scene.terrain.files,
+          width: scene.terrain.width,
+          height: scene.terrain.height,
+          offset: scene.terrain.offset,
+          scale: scene.terrain.scale,
+          surface: scene.terrain.surface,
+          interpolation: "bilinear",
+          engineValidated: false,
+        }
+      : undefined,
     capabilities: {
       audio: true,
       facialFxa: true,
@@ -152,7 +165,7 @@ export function previewReport(
       reflections: scene.reflectionStrength ? "screen-space-specular" : undefined,
       cameraFocus: scene.postprocess ? "approximate-distance-bands-or-lens" : undefined,
       ambientOcclusion: scene.postprocess ? "view-space-depth" : undefined,
-      displayGain: scene.postprocess ? scene.displayGain ?? 1 : undefined,
+      displayGain: scene.postprocess ? (scene.displayGain ?? 1) : undefined,
       geometry: true,
       skeletalClips: true,
       directorCameras: true,

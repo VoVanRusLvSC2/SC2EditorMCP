@@ -2,13 +2,13 @@
 // not proof that the original renderer and game have executed a given scene.
 const group = (ids: string) => new Set(ids.split(" "));
 const typed = group(
-  "workspace ghost lifetime folders animation transform camera-pose director-cuts active-light bookmark curves local-light sound text conversation attachment look-at path active-shot filters fog materials split autokey nle timeline-edit light-shadow actor-system",
+  "terrain workspace ghost lifetime folders animation transform camera-pose director-cuts active-light bookmark curves local-light sound text conversation attachment look-at path active-shot filters fog materials split autokey nle timeline-edit light-shadow actor-system",
 );
 const generic = group(
   "links guide-lock fade end camera-dof rtt property-sheet locked-end appearance master-sound references",
 );
 const cpu = group(
-  "transform lifetime animation m3a camera-pose director-cuts appearance fog attachment look-at text filters active-shot path curves links bone-blend",
+  "terrain transform lifetime animation m3a camera-pose director-cuts appearance fog attachment look-at text filters active-shot path curves links bone-blend",
 );
 const webgl = group(
   "manipulators free-camera previewer selection panes timeline-view camera-ui camera-dof aspect-guides active-light fade end bookmark local-light light-shadow master-sound sound text conversation rtt materials appearance actor-system guide-lock references",

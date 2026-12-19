@@ -197,7 +197,7 @@ export type CutsceneOperation =
   | { op: "bookmark.remove"; bookmark: CutsceneNodeSelector | string }
   | { op: "filter.add"; as?: string; parent?: CutsceneNodeSelector | string; filter: NativeNodeSpec }
   | { op: "filter.remove"; filter: CutsceneNodeSelector | string }
-  | { op: "actor.add"; localModel?: LocalModelOptions; as?: string; parent?: CutsceneNodeSelector | string; name?: string; asset?: { catalog?: "Model"; id?: string; path?: string }; modelLink?: string; modelPath?: string; position?: CutsceneVectorInput; rotation?: CutsceneVectorInput; scale?: CutsceneVectorInput; properties?: Record<string, string | number | boolean>; duration?: string | number; lockedToEnd?: boolean }
+  | { op: "actor.add"; blendToTerrain?: number; localModel?: LocalModelOptions; as?: string; parent?: CutsceneNodeSelector | string; name?: string; asset?: { catalog?: "Model"; id?: string; path?: string }; modelLink?: string; modelPath?: string; position?: CutsceneVectorInput; rotation?: CutsceneVectorInput; scale?: CutsceneVectorInput; properties?: Record<string, string | number | boolean>; duration?: string | number; lockedToEnd?: boolean }
   | { op: "actor.face"; actors: Array<CutsceneNodeSelector | string>; target: [number, number, number]; axisOffsetDegrees?: number }
   | { op: "text.add"; as?: string; parent?: CutsceneNodeSelector | string; name: string; text: string; position?: CutsceneVectorInput; enabled?: boolean; sortIndex?: number; duration?: string | number; lockedToEnd?: boolean }
   | { op: "text.animate"; as?: string; object: CutsceneNodeSelector | string; keyframes: Array<{ start?: string | number; value: string }>; enabled?: boolean; sortIndex?: number }

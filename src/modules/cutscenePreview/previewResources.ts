@@ -5,6 +5,7 @@ export interface CutscenePreviewRequest {
   file: string;
   postprocess?: boolean;
   displayGain?: number;
+  terrain?: "auto" | "off" | "required" | "surface";
   reflectionStrength?: number;
   locale?: "enUS" | "ruRU";
   lightQuality?: number;
@@ -37,3 +38,10 @@ export type MediaReader = (
   logical: string,
 ) => Promise<{ bytes: Buffer; source: string } | undefined>;
 export const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
+
+export function followsMap(scene: PreviewScene) {
+  return scene.actors.some(
+    (actor) =>
+      (actor.blendToTerrain ?? 0) > 0 || actor.curves.some((c) => c.property === "blendToTerrain"),
+  );
+}

@@ -38,6 +38,11 @@ export function createPositionDraft(
     )
       return;
     if (actor.attachments?.length || actor.followPaths?.length || actor.lookAts?.length) return;
+    if (
+      index === 2 &&
+      ((actor.blendToTerrain ?? 0) > 0 || actor.curves.some((c) => c.property === "blendToTerrain"))
+    )
+      return;
     const owner = sources.get(actor.id);
     if (
       !owner?.attrs.guid ||

@@ -278,12 +278,19 @@ function editActors({doc,schema,operation,aliases,binding}:SceneEdit) {
         break;
       case "actor.add": {
         const modelLink = operation.modelLink ?? operation.asset?.id;
+        if(operation.blendToTerrain!==undefined){
+          if(!Number.isFinite(operation.blendToTerrain)||operation.blendToTerrain<0||operation.blendToTerrain>1)
+            throw new Error("CUTSCENE_TERRAIN_BLEND_RANGE");
+          if(operation.properties && Object.hasOwn(operation.properties,"blendToTerrain"))
+            throw new Error("CUTSCENE_TERRAIN_BLEND_CONFLICT");
+        }
         if (operation.localModel && !binding) throw new Error("CUTSCENE_LOCAL_MODEL_REQUIRES_WORKSPACE");
         const modelPath = binding && modelLink ? undefined : binding?.path.replaceAll("/", "\\") ?? operation.modelPath ?? operation.asset?.path;
         if (!modelLink && !modelPath) throw new Error("actor.add requires modelLink, modelPath, or asset.id/path from cutscene.assets.search");
         if (modelLink && modelPath) throw new Error("actor.add received both a catalog modelLink and a raw modelPath; choose the cutsceneUse returned by the asset index");
         const attrs: Record<string, string | number | boolean> = {
           ...(operation.properties ?? {}),
+          ...(operation.blendToTerrain===undefined?{}:{blendToTerrain:operation.blendToTerrain}),
           name: operation.name ?? modelLink ?? modelPath ?? "Actor",
           ...(modelLink ? { modelLink } : { modelPath: modelPath! }),
           ...(binding ? { hitTest: binding.role === "subject", locked: binding.role !== "subject" } : {}),

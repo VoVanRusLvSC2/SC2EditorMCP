@@ -488,9 +488,9 @@ export const manualCoverage={
         29
       ],
       "title": "Map import, terrain snapping и Fog of War",
-      "status": "missing",
-      "scope": "Terrain/placed map objects не импортируются; BlendToTerrain и FOW не исполняются.",
-      "proof": ""
+      "status": "partial",
+      "scope": "Actor follow-terrain Z uses the local height map and an optional neutral reference mesh. Editor 98745 serializes the toggle as blendToTerrain. Interpolation, placement import and Fog of War remain unverified.",
+      "proof": "src/tests/cutsceneTerrain.test.ts"
     },
     {
       "id": "active-shot",
@@ -638,4 +638,5 @@ export const manualCoverage={
   "proofPolicy": "supported означает реализованный ограниченный контракт preview/MCP, а не полное совпадение SC2. partial/missing не могут быть признаны полным покрытием.",
   "appendix": manualAppendix
 } as const;
-export function cutsceneCoverage(source?:string,file?:string,detail:'summary'|'features'='summary'){const counts={supported:0,partial:0,missing:0};for(const f of manualCoverage.features)counts[f.status]++;const appendixCounts={supported:0,partial:0,missing:0,'not-applicable':0};for(const p of manualCoverage.appendix)appendixCounts[p.preview]++;const scan=source===undefined?undefined:scanXml(source);return {manual:manualCoverage.manual,allSupported:false,engineValidated:false,scope:'preview contracts; not editor replacement or SC2 pixel parity',counts,appendixCounts,featureCount:manualCoverage.features.length,appendixPropertyCount:manualCoverage.appendix.length,missing:manualCoverage.features.filter(f=>f.status==='missing').map(f=>f.id),partial:manualCoverage.features.filter(f=>f.status==='partial').map(f=>f.id),scene:scan?{file,xmlValid:!scan.diagnostics.some(d=>d.severity==='error'),nativeTypes:[...new Set(scan.nodes.map(n=>n.tag))],linkedElements:scan.nodes.filter(n=>n.attrs.startLinkGuid||n.attrs.endLinkGuid).length,externalReferences:scan.nodes.filter(n=>n.attrs.referenceFile).length}:undefined,...detail==='features'?{matrix:deliveryMatrix(manualCoverage.features),features:manualCoverage.features,appendix:manualCoverage.appendix}: {}};}
+function featureIds(status:'supported'|'partial'|'missing'){return manualCoverage.features.filter(f=>f.status===status).map(f=>f.id);}
+export function cutsceneCoverage(source?:string,file?:string,detail:'summary'|'features'='summary'){const counts={supported:0,partial:0,missing:0};for(const f of manualCoverage.features)counts[f.status]++;const appendixCounts={supported:0,partial:0,missing:0,'not-applicable':0};for(const p of manualCoverage.appendix)appendixCounts[p.preview]++;const scan=source===undefined?undefined:scanXml(source);return {manual:manualCoverage.manual,allSupported:false,engineValidated:false,scope:'preview contracts; not editor replacement or SC2 pixel parity',counts,appendixCounts,featureCount:manualCoverage.features.length,appendixPropertyCount:manualCoverage.appendix.length,missing:featureIds('missing'),partial:featureIds('partial'),scene:scan?{file,xmlValid:!scan.diagnostics.some(d=>d.severity==='error'),nativeTypes:[...new Set(scan.nodes.map(n=>n.tag))],linkedElements:scan.nodes.filter(n=>n.attrs.startLinkGuid||n.attrs.endLinkGuid).length,externalReferences:scan.nodes.filter(n=>n.attrs.referenceFile).length}:undefined,...detail==='features'?{matrix:deliveryMatrix(manualCoverage.features),features:manualCoverage.features,appendix:manualCoverage.appendix}: {}};}
