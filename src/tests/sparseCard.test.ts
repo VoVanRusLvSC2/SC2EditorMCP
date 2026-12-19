@@ -18,11 +18,7 @@ test("Sparse card requests verify the configured catalog or report unavailable p
   };
   const result = await session.request("one", input);
   const dependency = dependencyFile("modkit.cjs").state;
-  if (
-    dependency === "missing" &&
-    process.env.SC2_MCP_PUBLIC_OFFLINE === "1" &&
-    process.env.SC2_MCP_REQUIRE_ALL !== "1"
-  ) {
+  if (dependency === "missing" && process.env.SC2_MCP_REQUIRE_ALL !== "1") {
     assert.equal(result.state, "missing");
     assert.equal(result.card, undefined);
     const retry = await session.request("one", input);

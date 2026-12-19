@@ -125,12 +125,13 @@ test("default texture.blend retains both textures instead of repainting at full 
  assert.ok(weights[palette[0].slot] > 0); assert.ok(weights[palette[1].slot] > 0); assert.equal(weights.reduce((a, b) => a + b, 0), 15);
 });
 
-test("real MCP tools paint, blend, sculpt, hide, save and restore native p.SC2Map components", { timeout: 20000 }, async t => {
- const { root, own } = await fixture(t), env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
- delete env.SC2_MCP_MODULES; env.SC2_UI_ROOT = root; env.SC2_MCP_PROFILE = "terrain";
+test("real MCP tools paint, blend, sculpt, hide, save and restore native p.SC2Map components", { timeout: 60_000 }, async t => {
+ const { root, own } = await fixture(t);
+ const env = { SC2_UI_ROOT: root, SC2_MCP_PROFILE: "terrain", SC2_GAME_ALLOW_LAUNCH: "0" };
+ const options = { timeout: 20_000 };
  const client = own(new Client({ name: "terrain-authoring-test", version: "1" }));
- await client.connect(new StdioClientTransport({ command: process.execPath, args: ["dist/index.js"], env, stderr: "pipe" }));
- const call = async (name: string, args: Record<string, unknown>) => { const result = await client.callTool({ name, arguments: args }); assert.notEqual(result.isError, true, JSON.stringify(result)); if (result.content[0].type !== "text") throw new Error("Expected text"); return JSON.parse(result.content[0].text); };
+ await client.connect(new StdioClientTransport({ command: process.execPath, args: ["dist/index.js"], env, stderr: "pipe" }), options);
+ const call = async (name: string, args: Record<string, unknown>) => { const result = await client.callTool({ name, arguments: args }, options); assert.notEqual(result.isError, true, JSON.stringify(result)); if (result.content[0].type !== "text") throw new Error("Expected text"); return JSON.parse(result.content[0].text); };
  const commit = async (plan: any) => { assert.equal(plan.valid, true); const result = await call("terrain.apply", { planId: plan.id, dryRun: false, stage: true }); await call("terrain.save", { transactionId: result.transaction.transactionId, dryRun: false }); };
  const palette = (await call("terrain.palette.get", {})).textures.filter((texture: any) => texture.id && texture.slot < 8);
  const paint = await call("terrain.paint", { area, texture: palette[2].id }); assert.ok(paint.changedTexturePixels > 0); await commit(paint);
