@@ -146,9 +146,9 @@ export const manualCoverage={
         7
       ],
       "title": "Gizmo, Q/W/E/R, grid, eye/target",
-      "status": "missing",
-      "scope": "Transform через MCP есть; редактируемые viewport-манипуляторы отсутствуют.",
-      "proof": ""
+      "status": "partial",
+      "scope": "Перемещение XYZ вдоль проекции мировых осей с Auto Key, шагом 0,1 и экспортом в dry-run. Доступно для свободных моделей и линейных дорожек. Вращение, масштаб и манипуляторы камер остаются открыты.",
+      "proof": "src/tests/cutscenePositionDraft.test.ts"
     },
     {
       "id": "transform",

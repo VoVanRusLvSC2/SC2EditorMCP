@@ -457,3 +457,9 @@ The clip preflight checks sequence metadata. Verify the actual geometry, texture
 ### WebGL display calibration
 
 Use the optional `displayGain` multiplier (0.25–4, default 1) with postprocessing enabled for a specific preview or capture. The graded WebGL pass multiplies RGB after the color map and before clamping. Ungraded views, CPU images, the underlying light preset and native XML retain their authored values. Keep a separate set of reference images to evaluate any adjustment. Beacon 07 uses 0.89 for its WebGL viewer only, fitted on 16 reference frames and tested on 15 other frames in the same scene.
+
+### Move actors in the WebGL preview
+
+Pause playback and select a visible, unlocked actor in the inspector. Use **Сдвиг XYZ** and drag the X, Y or Z handle. Hold Shift to snap to 0.1 world units. The viewer projects world axes through the active camera. It hides axes parallel to the view and rejects constrained actors and conflicting or nonlinear channels. Moving an animated axis upserts a key at the nearest native tick. On a new track a single key affects the whole scene. Add a second key to interpolate.
+
+**Правки JSON** exports the arguments for `cutscene.apply` with `dryRun: true` and the original source SHA-256. Review the diff before staging. **Сброс** discards every movement in the preview. Reloading also discards these edits. This does not change the open Editor document.
