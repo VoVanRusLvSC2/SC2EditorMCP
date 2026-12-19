@@ -12,14 +12,15 @@ const close=(actual:number[],expected:number[])=>{
 };
 const kernels=()=>[createPreviewKernel(),vm.runInNewContext('('+createPreviewKernel.toString()+')()') as ReturnType<typeof createPreviewKernel>];
 
-test('catalog Actor rotation distinguishes the native default from explicitly authored zero and preserves source presence',()=>{
+test('catalog and direct M3 actor rotation distinguish the native default from explicitly authored zero and preserves source presence',()=>{
  const scene=parsePreviewScene('<CutsceneState><CCutsceneNodeActor guid="missing" modelLink="Communicator"/><CCutsceneNodeActor guid="zero" modelLink="Portrait" rotation="0,0,0"/><CCutsceneNodeActor guid="raw" modelPath="raw.m3"/><CCutsceneNodeActor guid="unresolved"/><CCutsceneNodeActor guid="empty" modelLink=" "/></CutsceneState>','native-rotation-presence');
  assert.equal(scene.actors[0].rotationConvention,'native-actor');assert.deepEqual(scene.actors[0].rotation,[0,0,-90]);
  assert.equal(scene.actors[1].rotationConvention,'native-actor');assert.deepEqual(scene.actors[1].rotation,[0,0,0]);
- for(const actor of scene.actors.slice(2)){assert.equal(actor.rotationConvention,undefined);assert.deepEqual(actor.rotation,[0,0,0]);}
+ assert.equal(scene.actors[2].rotationConvention,'native-actor');assert.deepEqual(scene.actors[2].rotation,[0,0,-90]);
+ for(const actor of scene.actors.slice(3)){assert.equal(actor.rotationConvention,undefined);assert.deepEqual(actor.rotation,[0,0,0]);}
  assert.equal(Object.hasOwn(scene.sourceObjects!.find(o=>o.id==='missing')!.attrs,'rotation'),false);
  assert.equal(scene.sourceObjects!.find(o=>o.id==='zero')!.attrs.rotation,'0,0,0');
- assert.match(scene.issues.find(i=>i.code==='TRANSFORM_CONVENTION_APPROXIMATE')!.detail,/raw\/unresolved actor rotation.*unvalidated/);
+ assert.match(scene.issues.find(i=>i.code==='TRANSFORM_CONVENTION_APPROXIMATE')!.detail,/Unresolved actor rotation.*unvalidated/);
 });
 
 test('native default keeps model identity while explicit zero and Raynor 270 degrees receive the Actor bearing conversion once',()=>{
@@ -70,13 +71,14 @@ test('an embedded root camera keeps its source eye and heading when the catalog 
  }
 });
 
-test('unmarked synthetic and raw-file actors keep their existing model-space rotation convention',()=>{
+test('direct M3 actors use Object facing while synthetic and unresolved actors keep model-space rotation',()=>{
  const synthetic:SceneActor={id:'synthetic',name:'synthetic',position:[0,0,0],rotation:[90,90,0],scale:[1,1,1],color:[1,1,1,1],visible:true,windows:[],clips:[],curves:[]};
  const scene=parsePreviewScene('<CutsceneState><CCutsceneNodeActor guid="raw" modelPath="raw.m3" rotation="0,0,90"/><CCutsceneNodeActor guid="unresolved" rotation="0,0,90"/></CutsceneState>','raw-rotation-scope');
  for(const k of kernels()){
   close(k.actorAt({...synthetic,rotation:[0,0,0]},0).matrix,k.identity());
   close(k.transform(k.actorAt(synthetic,0).matrix,[1,0,0]),[0,0,-1]);
-  for(const actor of scene.actors)close(k.transform(k.actorAt(actor,0).matrix,[1,0,0]),[0,1,0]);
+  close(k.transform(k.actorAt(scene.actors[0],0).matrix,[1,0,0]),[-1,0,0]);
+  close(k.transform(k.actorAt(scene.actors[1],0).matrix,[1,0,0]),[0,1,0]);
  }
 });
 
@@ -117,5 +119,27 @@ test('FollowPath keeps its existing tangent/model-space override without a secon
  for(const k of kernels()){
   const actor=k.sample(scene,500).actors[0];close(actor.matrix.slice(12,15),[1,0,0]);
   close(k.transform(actor.matrix,[1,0,0]),[.5,Math.sqrt(3)/2,0]);
+ }
+});
+
+test('direct M3 nose, nozzles and ring share the native object bearing in Node and WebGL',()=>{
+ const scene=parsePreviewScene(
+  '<CutsceneState>'+
+  '<CCutsceneNodeActor guid="ship" modelPath="Assets/Ship.M3" position="-8,1,0" rotation="0,0,-90"/>'+
+  '<CCutsceneNodeActor guid="hub" modelPath="Assets/Hub.m3" position="1,1,0"/>'+
+  '<CCutsceneNodeActor guid="yaw" modelPath="ship.m3" rotation="0,0,0"/>'+
+  '<CCutsceneNodeActor guid="keys" modelPath="ship.m3"><CCutsceneNodePropertyValue propertyName="rotationZ">'+
+  '<CCutsceneElementPropertyCurve time="0" value="-90"/><CCutsceneElementPropertyCurve time="1000" value="0"/>'+
+  '</CCutsceneNodePropertyValue></CCutsceneNodeActor>'+
+  '<CCutsceneNodeActor guid="legacy" modelPath="ship.m3" useSceneRotation="1" rotation="0,0,0"/>'+
+  '</CutsceneState>','file-bearing');
+ const [ship,hub,yaw,keys,legacy]=scene.actors;
+ for(const k of kernels()){
+  close(k.transform(k.actorAt(ship,0).matrix,[1,0,0]),[-7,1,0]);
+  close(k.transform(k.actorAt(ship,0).matrix,[-1,.6,0]),[-9,1.6,0]);
+  close(k.transform(k.actorAt(hub,0).matrix,[0,2,0]),[1,3,0]);
+  close(k.transform(k.actorAt(yaw,0).matrix,[1,0,0]),[0,1,0]);
+  close(k.transform(k.actorAt(keys,500).matrix,[1,0,0]),[Math.SQRT1_2,Math.SQRT1_2,0]);
+  close(k.actorAt(legacy,0).matrix,k.identity());
  }
 });
