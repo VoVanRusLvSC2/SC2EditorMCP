@@ -47,7 +47,71 @@ const settingsFields = [
   "affected",
   "requiresReview",
 ];
+const seriesFields = [
+  "planId",
+  "status",
+  "total",
+  "completed",
+  "phase",
+  "saved",
+  "receipts",
+  "reason",
+  "recovery",
+  "retryMutation",
+  "archiveMatches",
+  "unifiedUndo",
+];
+const dialogueFields = [
+  "revision",
+  "passed",
+  "errors",
+  "duration",
+  "shots",
+  "missing",
+  "controlTarget",
+  "engineValidated",
+  "locale",
+];
+const catalogFields = [
+  "revision",
+  "total",
+  "items",
+  "nextOffset",
+  "cacheHit",
+  "missing",
+  "locale",
+  "build",
+];
 const fields: Record<string, string[]> = {
+  "live.session.status": ["busy", "memory", "bridge", "windows", "document", "available", "reason"],
+  "live.performance": ["scope", "phases"],
+  "live.sequence.plan": [
+    "planId",
+    "expires",
+    "save",
+    "sha256",
+    "operations",
+    "documentDirty",
+    "localeRisk",
+  ],
+  "live.sequence.apply": seriesFields,
+  "live.sequence.status": seriesFields,
+  "live.sequence.recover": [
+    ...seriesFields,
+    "documentDirty",
+    "pendingInput",
+    "dialogPresent",
+    "stateComplete",
+    "pendingXmlBuffers",
+  ],
+  "dialogue.catalog": catalogFields,
+  "dialogue.lines": catalogFields,
+  "dialogue.inspect": dialogueFields,
+  "dialogue.plan": dialogueFields,
+  "dialogue.validate": [...dialogueFields, "validation"],
+  "dialogue.compose": [...dialogueFields, "file", "accepted", "staged", "validation"],
+  "dialogue.preview": ["file", "issues", "html", "output", "speech", "audio"],
+  "dialogue.bind": ["file", "items", "staged", "accepted", "validation"],
   "ai.inspect": ["source", "waves", "definitions", "diagnostics"],
   "ai.references": ["source", "bindings", "links", "readOnly"],
   "ai.schedule": ["source", "items", "projection", "offset", "nextOffset", "total", "policy"],
@@ -247,6 +311,6 @@ export function validationFailed(tool: string, value: unknown) {
     result?.valid === false ||
     result?.ok === false ||
     result?.accepted === false ||
-    (tool === "data.pulse_check" && result?.passed === false)
+    ((tool === "data.pulse_check" || tool.startsWith("dialogue.")) && result?.passed === false)
   );
 }
