@@ -21,6 +21,9 @@ const isLocalDirectory = file => inDirectory(file, policy.localDirectories)
   || /(^|\/)(node_modules|__pycache__|\.git|build|CMakeFiles)(?:\/|$)/.test(file);
 
 function classify(file) {
+  if (/(?:^|\/)(?:\.modkit-runtime|\.modkit-core-extensions|modkit-private|modkit-blizzard|modkit-extensions-blizzard)(?:\/|$)/i.test(file)
+    || /(?:^|\/)(?:sc2-mcp-(?:terrain|runtime)\.json|modkit\.cjs|modkit[^/]*\.(?:zip|tgz|7z|bundle))$/i.test(file))
+    return entry("local", "Private ModKit build input or receipt");
   if (authoringExamples.has(file))
     return entry("candidate", "Runnable authoring example referenced by the module guide");
   if (isLocalDirectory(file))
@@ -91,10 +94,19 @@ for (const file of required) {
   try { await fs.access(path.join(root, file)); } catch { missingRequiredFiles.push(file); }
 }
 let trackedLocalFiles = [];
+const reviewBase = process.env.SC2_MCP_REVIEW_BASE;
+let changedLocalFiles = [];
 let gitInventoryError;
 try {
   trackedLocalFiles = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 })
     .split("\0").filter(Boolean).filter(file => classify(file).category === "local");
+  if (reviewBase) {
+    if (!/^[a-f0-9]{40}$/.test(reviewBase)) throw Error("INVALID_SOURCE_REVIEW_BASE");
+    const changed = execFileSync("git",
+      ["diff", "--name-only", "--no-renames", "--diff-filter=ACMT", "-z", reviewBase, "HEAD", "--"],
+      { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
+    changedLocalFiles = changed.split("\0").filter(file => file && classify(file).category === "local");
+  }
 } catch (error) { gitInventoryError = error.message; }
 const summary = Object.fromEntries(["candidate", "review", "local"].map(category => {
   const files = records.filter(record => record.category === category);
@@ -104,11 +116,11 @@ const report = {
   schemaVersion: 1, generatedAt: new Date().toISOString(), purpose: policy.purpose,
   readyForPublicPush: policy.publicationHolds.length === 0 && missingRequiredFiles.length === 0 && !gitInventoryError && trackedLocalFiles.length === 0,
   publicationHolds: policy.publicationHolds, missingRequiredFiles, summary,
-  skippedDirectories, trackedLocalFiles, ...(gitInventoryError ? { gitInventoryError } : {}),
+  skippedDirectories, trackedLocalFiles, reviewBase, changedLocalFiles, ...(gitInventoryError ? { gitInventoryError } : {}),
   limitations: ["Candidate is an inventory classification, not legal or secret clearance", "No past Git history audit", "Private fixtures excluded; full local test suite may need them", "No staging, source edits, deletion, copying or publishing performed"],
   files: records
 };
 await fs.mkdir(path.dirname(output), { recursive: true });
 await fs.writeFile(output, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-process.stdout.write(`${JSON.stringify({ output, readyForPublicPush: report.readyForPublicPush, summary, missingRequiredFiles, trackedLocalFiles: trackedLocalFiles.length, holds: policy.publicationHolds.map(hold => hold.id) }, null, 2)}\n`);
-if (missingRequiredFiles.length || gitInventoryError) process.exitCode = 1;
+process.stdout.write(`${JSON.stringify({ output, readyForPublicPush: report.readyForPublicPush, summary, missingRequiredFiles, trackedLocalFiles: trackedLocalFiles.length, changedLocalFiles, gitInventoryError, holds: policy.publicationHolds.map(hold => hold.id) }, null, 2)}\n`);
+if (missingRequiredFiles.length || gitInventoryError || changedLocalFiles.length) process.exitCode = 1;

@@ -52,6 +52,11 @@ jobs:
           node-version: 24.14.1
           cache: npm
       - run: npm ci
+      - name: Reject changes to private source inputs
+        if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && github.event.before != '0000000000000000000000000000000000000000')
+        env:
+          SC2_MCP_REVIEW_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: npm run publication:audit
       - run: npm run test:fixtures
       - run: npm run archive:build
       - run: npm run casc:build

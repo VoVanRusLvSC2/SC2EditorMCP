@@ -7,6 +7,14 @@ and observation scopes. Tool availability, static validity, original compilation
 rendering and gameplay are separate kinds of confirmation; this documentation
 review does not renew historical native runs on newer code or runtimes.
 
+## Source review before a push
+
+Set SC2_MCP_REVIEW_BASE to the full Git SHA of the target branch and run
+npm run publication:audit. Review changedLocalFiles before sending the
+commits. A changed private input fails this check. Existing inventory
+findings and rights holds still block the release independently. Run the
+distribution audit separately on the actual package and trusted digest.
+
 ## Full offline regression suite
 
 Use a full Git checkout and the supported Windows build environment with Node.js
