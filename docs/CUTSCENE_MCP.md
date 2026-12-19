@@ -471,3 +471,7 @@ Drag to orbit. Shift-drag or use the middle button to pan in the rolled view pla
 ### Screen-space reflections
 
 `cutscene.preview` and `cutscene.render` accept `reflectionStrength` from 0 to 1 with postprocessing. It defaults to zero. A nonzero value enables a WebGL2 material buffer for opaque standard M3 passes. It uses world-space normals, the specular texture and gloss response. Rays follow the active camera projection with bounded steps and depth refinement. Reflections fade near the viewport boundary and cannot resolve off-screen or hidden geometry. This optional simulation is separate from SC2 environment layers and is never written to native XML. At 1920 × 1080 it adds one 8,294,400-byte RGBA8 target.
+
+### Camera focus and depth occlusion
+
+The WebGL preview reads `falloffStartNear`, `falloffEndNear`, `falloffStart`, `falloffEnd`, and `doftype`. An explicit pair of distinct nonnegative distances gives a soft transition for that side. Without a pair the renderer uses `focalDepth` and `fstop` for lens blur. Setting `depthOfField` to 0 disables blur. `maxcoc` limits the preview radius to 24 pixels. The aperture samples foreground separately at depth discontinuities. The preset's `AOOcclusionRadius` controls view-space depth sampling with slope-aware occlusion. The precise SC2 mode mapping and pass order remain unverified. These effects affect the local preview only.

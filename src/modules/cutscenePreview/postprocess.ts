@@ -56,27 +56,91 @@ precision highp float;in vec2 uv;out vec4 color;uniform sampler2D image,depthIma
    }
    return source;
  }
+ uniform vec4 focusEdges;
+ float blurRadius(float z){
+   if(optics.w<=0.||optics.z<=0.)return 0.;
+   if(focusEdges.y>focusEdges.x||focusEdges.w>focusEdges.z){
+     float nearBlur=focusEdges.y>focusEdges.x ? 1.-smoothstep(focusEdges.x,focusEdges.y,z):0.;
+     float farBlur=focusEdges.w>focusEdges.z ? smoothstep(focusEdges.z,focusEdges.w,z):0.;
+     return max(nearBlur,farBlur)*optics.z;
+   }
+   return clamp(abs(z-optics.x)/max(z,.01)/max(optics.y,.1)*optics.z,0.,optics.z);
+ }
+ vec3 focusColor(vec3 source,float z){
+   if(optics.w<=0.||optics.z<=0.)return source;
+   float radius=blurRadius(z);
+   // Find overlapping, out-of-focus foreground at the silhouette. This is
+   // needed even on a sharp background, whose own blur radius can be zero.
+   float span=radius;
+   for(int i=0;i<12;i++){
+     float a=2.39996323*float(i),r=(.24+.064*float(i))*optics.z;
+     vec2 st=uv+vec2(cos(a),sin(a))*r*pixel;
+     float sampleZ=depthAt(st);
+     if(sampleZ<z*.997)span=max(span,blurRadius(sampleZ));
+   }
+   if(span<.35)return source;
+   vec3 foreground=vec3(0.),same=source,behind=vec3(0.);
+   float cover=0.,surface=1.,back=0.;
+   // The foreground covers a fraction of the aperture. Keep sharper objects
+   // out of the distant layer, including at the boundary of the focus band.
+   const int count=64;
+   for(int i=0;i<count;i++){
+     float a=2.39996323*float(i),r=sqrt((float(i)+.5)/float(count))*span;
+     vec2 st=uv+vec2(cos(a),sin(a))*r*pixel;
+     float sampleZ=depthAt(st);
+     vec3 tap=textureLod(image,st,0.).rgb;
+     float w=1.-smoothstep(max(0.,radius-.5),radius+.5,r);
+     float sampleRadius=blurRadius(sampleZ);
+     float difference=(sampleZ-z)/max(z,.01);
+     float closer=smoothstep(.003,.035,-difference);
+     float farther=smoothstep(.003,.035,difference);
+     float incoming=closer*(1.-smoothstep(max(0.,sampleRadius-.5),sampleRadius+.5,r));
+     float outgoing=farther*w;
+     float weight=(1.-closer-farther)*w;
+     same+=tap*weight;surface+=weight;
+     foreground+=tap*incoming;cover+=incoming;
+     behind+=tap*outgoing;back+=outgoing;
+   }
+   vec3 c=same/surface;
+   bool foregroundBlur=focusEdges.y>focusEdges.x?z<focusEdges.y:z<optics.x;
+   if(foregroundBlur && back>0.)c=mix(c,behind/back,clamp(back/float(count),0.,1.));
+   if(cover>0.)c=mix(c,foreground/cover,clamp(cover/float(count),0.,1.));
+   return c;
+ }
+ vec3 unprojectScene(vec2 st,float z){return vec3((st*2.-1.)*tangentHalfFov*z,z);}
+ vec3 deltaAt(vec2 offset,vec3 center){
+   vec3 a=unprojectScene(uv+offset,depthAt(uv+offset))-center;
+   vec3 b=center-unprojectScene(uv-offset,depthAt(uv-offset));
+   return abs(a.z)<abs(b.z)?a:b;
+ }
+ float visibility(float z){
+   if(ao.w<=0.||z>=clips.y*.995)return 1.;
+   vec3 center=unprojectScene(uv,z);
+   float projected=ao.x/max(z*2.*tangentHalfFov.y*pixel.y,1.e-6);
+   if(projected<=1.)return 1.;
+   vec3 n=cross(deltaAt(vec2(0.,pixel.y),center),deltaAt(vec2(pixel.x,0.),center));
+   if(dot(n,n)<1.e-22)return 1.;
+   n=normalize(n);
+   if(dot(center,n)>0.)n=-n;
+   float sum=0.,valid=0.;
+   for(int i=0;i<16;i++){
+     float a=float(i)*2.39996323;
+     float r=min(projected,48.)*(.09+.91*(float(i)+.5)/16.);
+     vec2 st=uv+vec2(cos(a),sin(a))*pixel*r;
+     if(any(lessThan(st,vec2(0.)))||any(greaterThan(st,vec2(1.))))continue;
+     vec3 toSample=unprojectScene(st,depthAt(st))-center;
+     float distance=length(toSample);
+     float horizon=max(0.,dot(n,toSample)/max(distance,.00001)-clamp(ao.y,0.,1.));
+     sum+=horizon*(1.-smoothstep(ao.x*.45,ao.x,distance));
+     valid+=1.;
+   }
+   return clamp(1.-smoothstep(1.,3.,projected)*sum/max(valid,1.)*max(0.,ao.z),.2,1.);
+ }
  ${tone.shader()}
  ${colorMath.shader()}
  void main(){vec3 c=texture(image,uv).rgb;if(stage==1){vec3 b=vec3(0.);float weight=0.;for(int i=-4;i<=4;i++){float w=exp(-float(i*i)/8.);vec3 t=texture(image,uv+axis*float(i)).rgb;t*=max(0.,max(max(t.r,t.g),t.b)-hdr.y)/max(.0001,max(max(t.r,t.g),t.b));b+=t*w;weight+=w;}color=vec4(b/weight,1.);return;}if(stage==2){vec3 b=vec3(0.);float weight=0.;for(int i=-4;i<=4;i++){float w=exp(-float(i*i)/8.);b+=texture(image,uv+axis*float(i)).rgb*w;weight+=w;}color=vec4(b/weight,1.);return;}
- float z=depthAt(uv);c=reflectVisible(c,z);if(optics.w>0.){float radius=clamp(abs(z-optics.x)/max(z,.01)/max(optics.y,.1)*optics.z,0.,optics.z);vec3 sum=c;for(int i=0;i<8;i++){float a=float(i)*.785398;sum+=texture(image,uv+vec2(cos(a),sin(a))*pixel*radius).rgb;}c=sum/9.;}
- // Reduce distant subpixel self-occlusion on smoothly varying surfaces.
- if(ao.w>0.&&z<clips.y*.99){
-  float projected=ao.x/max(z,.01)/pixel.y;
-  float radius=clamp(projected,1.,24.);
-  float occ=0.;
-  for(int i=0;i<4;i++){
-   float a=float(i)*.785398;
-   vec2 stepUV=vec2(cos(a),sin(a))*pixel*radius;
-   float left=z-depthAt(uv-stepUV),right=z-depthAt(uv+stepUV);
-   float slope=min(abs(left),abs(right));
-   vec2 delta=vec2(left,right);
-   vec2 weight=exp(-abs(delta)/max(.001,ao.x));
-   float bias=max(ao.y,slope+.001);
-   occ+=dot(smoothstep(vec2(bias),vec2(bias+.25*ao.x),delta),weight);
-  }
-  c*=clamp(1.-smoothstep(1.,3.,projected)*occ/8.*ao.z,.2,1.);
- }
+ float z=depthAt(uv);
+ c=focusColor(reflectVisible(c,z),z)*visibility(z);
  c+=texture(bloomImage,uv).rgb*hdr.z;float luma=dot(c,vec3(.35,.5,.125));if(luma>0.){if(toneControls.y>0.&&toneOperator!=0)c=mix(c,vec3(luma),clamp((luma-1.5)/luma,0.,1.));c=globalTone(luma,toneOperator,hdr.x,toneControls.x,hdr.w)*c/luma;}else c=vec3(0.);
  c=previewColorMap(c);color=vec4(clamp(c*displayGain,0.,1.),1.);}`;
  const compile=(type:number,text:string)=>{const s=gl.createShader(type)!;gl.shaderSource(s,text);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('POSTPROCESS_SHADER: '+gl.getShaderInfoLog(s));return s;},program=gl.createProgram()!;for(const [type,text]of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]as const){const s=compile(type,text);gl.attachShader(program,s);gl.deleteShader(s);}gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error('POSTPROCESS_LINK');const uniforms=new Map<string,WebGLUniformLocation|null>(),location=(name:string)=>{if(!uniforms.has(name))uniforms.set(name,gl.getUniformLocation(program,name));return uniforms.get(name)!;};
@@ -118,7 +182,12 @@ precision highp float;in vec2 uv;out vec4 color;uniform sampler2D image,depthIma
   gl.drawBuffers(draw?[gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]:[gl.COLOR_ATTACHMENT0]);
   active=draw;
  }
- function finish(light:PreviewLighting,camera:SceneCamera,displayGain=1,view?:number[]):{passes:number;floatColor:boolean;colorization?:{enabled:boolean;diagnostic?:string}}{const p=light.parameters??{},controls=tone.controls(light),mapping=colorMath.prepare(light),o=camera.optics??{},uniform=(name:string,values:number[])=>{const l=location(name);if(values.length===2)gl.uniform2fv(l,new Float32Array(values));else gl.uniform4fv(l,new Float32Array(values));},bind=(unit:number,texture:WebGLTexture)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,texture);};gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.depthMask(false);gl.useProgram(program);gl.uniform1f(location('displayGain'),displayGain);uniform('hdr',[controls.exposure,p.HDRBloomThreshold??1.5,p.HDRBloomMultiplier??.15,controls.whitePoint]);uniform('clips',[camera.near,camera.far]);uniform('toneControls',[controls.contrast,controls.whiteShift?1:0]);gl.uniform1i(location('toneOperator'),controls.operator);uniform('optics',[o.focalDepth??Math.hypot(...camera.eye.map((n,i)=>n-camera.target[i])),o.fstop??4,Math.min(24,o.maxcoc??0),o.depthOfField??((o.maxcoc??0)>0?1:0)]);uniform('ao',[p.AOOcclusionRadius??0,p.AONoOcclusion??.02,p.AOOcclusionPower??1,(p.AOOcclusionRadius??0)>0?1:0]);
+ function finish(light:PreviewLighting,camera:SceneCamera,displayGain=1,view?:number[]):{passes:number;floatColor:boolean;colorization?:{enabled:boolean;diagnostic?:string}}{const p=light.parameters??{},controls=tone.controls(light),mapping=colorMath.prepare(light),o=camera.optics??{},uniform=(name:string,values:number[])=>{const l=location(name);if(values.length===2)gl.uniform2fv(l,new Float32Array(values));else gl.uniform4fv(l,new Float32Array(values));},bind=(unit:number,texture:WebGLTexture)=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,texture);};gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.depthMask(false);gl.useProgram(program);gl.uniform1f(location('displayGain'),displayGain);uniform('hdr',[controls.exposure,p.HDRBloomThreshold??1.5,p.HDRBloomMultiplier??.15,controls.whitePoint]);uniform('clips',[camera.near,camera.far]);uniform('toneControls',[controls.contrast,controls.whiteShift?1:0]);gl.uniform1i(location('toneOperator'),controls.operator);const edges=(from?:number,to?:number)=>from!==undefined&&to!==undefined&&from>=0&&to>=0?[Math.min(from,to),Math.max(from,to)]:[0,0];
+ const near=edges(o.falloffStartNear,o.falloffEndNear),far=edges(o.falloffStart,o.falloffEnd);
+ const radius=o.maxcoc??((near[1]>near[0]||far[1]>far[0])&&(o.depthOfField??0)>0?8:0);
+ uniform('focusEdges',[...near,...far]);
+ uniform('optics',[o.focalDepth??Math.hypot(...camera.eye.map((n,i)=>n-camera.target[i])),o.fstop??4,Math.max(0,Math.min(24,radius)),o.depthOfField??(radius>0?1:0)]);
+ uniform('ao',[p.AOOcclusionRadius??0,p.AONoOcclusion??.02,p.AOOcclusionPower??1,(p.AOOcclusionRadius??0)>0?1:0]);
  gl.activeTexture(gl.TEXTURE0+3);gl.bindSampler(3,null);gl.bindTexture(gl.TEXTURE_3D,colorTexture);gl.uniform1i(location('colorMap'),3);gl.uniform1i(location('colorMapEnabled'),mapping.enabled?1:0);
  if(mapping.lut&&mapping.lut.key!==colorKey){gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA8,16,16,16,0,gl.RGBA,gl.UNSIGNED_BYTE,mapping.lut.data);colorKey=mapping.lut.key;}
  const f=Math.tan(camera.fov*Math.PI/360),aspect=width/height;

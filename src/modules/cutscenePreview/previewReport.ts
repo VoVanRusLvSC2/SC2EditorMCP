@@ -150,6 +150,8 @@ export function previewReport(
       postprocess: scene.postprocess ? "approximate-gpu" : false,
       reflectionStrength: scene.reflectionStrength,
       reflections: scene.reflectionStrength ? "screen-space-specular" : undefined,
+      cameraFocus: scene.postprocess ? "approximate-distance-bands-or-lens" : undefined,
+      ambientOcclusion: scene.postprocess ? "view-space-depth" : undefined,
       displayGain: scene.postprocess ? scene.displayGain ?? 1 : undefined,
       geometry: true,
       skeletalClips: true,

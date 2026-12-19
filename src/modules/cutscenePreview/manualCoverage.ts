@@ -257,7 +257,7 @@ export const manualCoverage={
       ],
       "title": "Depth of Field и shadow clip",
       "status": "partial",
-      "scope": "Optical depth-of-field sampling in WebGL2. Native selection and shadow clip remain unverified.",
+      "scope": "WebGL2 samples the focus disk with near and far depth rejection, distance falloffs or lens controls. Native doftype and shadow clip remain unverified.",
       "proof": "src/modules/cutscenePreview/postprocess.ts"
     },
     {
