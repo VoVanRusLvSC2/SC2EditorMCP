@@ -40,7 +40,7 @@ export function lightFragmentShader(fragment:string,worldLighting:boolean,lightL
  // Sample gloss and specular once per fragment instead of once per light.
  const localFunction=`${shadows?`
  // Project each PCF tap onto its own face so that taps cross cube seams.
- float readDepth(vec3 ray,float slot) {
+ float readDepth(vec3 ray,float slot,out vec3 center) {
    vec3 a=abs(ray);vec2 xy;float face;
    if(a.x>=max(a.y,a.z)){
      face=ray.x>0.?0.:1.;
@@ -52,12 +52,21 @@ export function lightFragmentShader(fragment:string,worldLighting:boolean,lightL
      face=ray.z>0.?4.:5.;
      xy=vec2(ray.z>0.?ray.x:-ray.x,-ray.y)/a.z;
    }
-   return textureLod(u_localDepth,vec3(xy*.5+.5,6.*(slot-1.)+face),0.).r;
+   // Recover the world ray through the exact stored texel. At sloped
+   // receivers a constant radial bias makes the filters shadow their own face.
+   int side=textureSize(u_localDepth,0).x;
+   ivec2 cell=clamp(ivec2((xy*.5+.5)*float(side)),ivec2(0),ivec2(side-1));
+   vec2 q=(vec2(cell)+.5)*(2./float(side))-1.;
+   center=normalize(face==0.?vec3(1.,-q.y,-q.x):face==1.?vec3(-1.,-q.y,q.x):
+     face==2.?vec3(q.x,1.,q.y):face==3.?vec3(q.x,-1.,-q.y):
+     face==4.?vec3(q.x,-q.y,1.):vec3(-q.x,-q.y,-1.));
+   return texelFetch(u_localDepth,ivec3(cell,int(6.*(slot-1.)+face)),0).r;
  }
  `:''}
  void previewLocalLight(vec3 normalValue,float power,out vec3 diffuseLight,out vec3 specularLight){
  vec3 n=${worldLighting?'normalize(normalValue)':'normalize(mat3(v_previewWorldTangent,v_previewWorldBitangent,v_previewWorldNormal)*normalValue)'},eye=normalize(u_previewFogEye-v_worldPosition);
  diffuseLight=vec3(0.);specularLight=vec3(0.);
+ ${shadows?'vec3 plane=cross(dFdx(v_worldPosition),dFdy(v_worldPosition));plane/=max(length(plane),1.e-16);':''}
  for(int i=0;i<${lightLimit};i++){
   if(float(i)>=u_previewLocalCount)break;
   vec4 p=u_previewLocalPosition[i],d=u_previewLocalDirection[i],c=u_previewLocalColor[i],o=u_previewLocalOptions[i];
@@ -69,12 +78,17 @@ export function lightFragmentShader(fragment:string,worldLighting:boolean,lightL
   ${shadows?`float slot=u_previewLocalSpecular[i].w;if(slot>0. && distance>0.){
    vec3 tangent=normalize(cross(l,abs(l.z)>.9?vec3(0.,1.,0.):vec3(0.,0.,1.)));
    vec3 bitangent=cross(l,tangent);
-   float bias=(.00008+(.001+.004*(1.-max(0.,dot(n,l))))*distance/c.w);
-   float reference=distance/c.w-bias;
+   float depth=distance/c.w;
+   float originDot=dot(plane,-l);
+   float bias=.00008+.00085*depth;
    float coverage=0.;
    for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){
     vec3 ray=-l+(float(a)*tangent+float(b)*bitangent)*.003;
-    coverage+=step(reference,readDepth(ray,slot));
+    vec3 center;
+    float stored=readDepth(ray,slot,center);
+    float hitDot=dot(plane,center);
+    float slope=hitDot*originDot>0.0001?clamp(originDot/hitDot,.95,1.05):.995;
+    coverage+=step(depth*slope-bias,stored);
    }
    weight*=coverage/9.;
   }`:''}
