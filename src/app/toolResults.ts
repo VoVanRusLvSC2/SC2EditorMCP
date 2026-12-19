@@ -108,6 +108,7 @@ const keys = [
   "seconds",
   "path",
   "referenceSafety",
+  "referenceReview",
   "saveAttempted",
   "prepared",
   "savedMap",

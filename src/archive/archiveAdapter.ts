@@ -167,6 +167,18 @@ export async function readArchiveResource(archive: string, name: string): Promis
   const source = path.resolve(archive), normalized = safeArchivePath(name);
   assertArchive(source);
   if (!normalized.startsWith("Assets/") || toolFile(normalized)) throw Error("ARCHIVE_RESOURCE_READ_FORBIDDEN");
+  return readNeutralBinary(source, normalized);
+}
+
+/** Large maps can exceed the 1 MiB JSON component limit. Restrict binary reads to the three review inputs. */
+export async function readPlacementComponent(archive: string, name: "Objects" | "MapScript.galaxy" | "Triggers") {
+  const source = path.resolve(archive);
+  assertArchive(source);
+  if (!["Objects", "MapScript.galaxy", "Triggers"].includes(name)) throw Error("ARCHIVE_COMPONENT_READ_FORBIDDEN");
+  return readNeutralBinary(source, name);
+}
+
+async function readNeutralBinary(source: string, normalized: string) {
   if (!(await fs.lstat(source)).isFile()) throw Error("ARCHIVE_SOURCE_NOT_FILE");
   const adapter = resolveArchiveAdapter();
   if (!adapter.native) throw Error("ARCHIVE_ENTRY_READ_REQUIRES_NATIVE_BACKEND");

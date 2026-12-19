@@ -1,6 +1,7 @@
 // Operate on original Terrain placement controls. Row keys are valid only for the native scene
 // snapshot that produced them.
 
+import { guardPlacementDeletion } from "./placementDeleteGuard.js";
 import { currentDocumentMatches } from "./documentIdentity.js";
 import { randomUUID } from "node:crypto";
 import * as z from "zod/v4";
@@ -70,9 +71,12 @@ export const placementInspectSchema = documentTargetSchema
     name: z.string().max(80).optional(),
   })
   .strict();
-export const placementDeleteSchema = placementWriteSchema
+export const placementObjectKeySchema = placementWriteSchema
   .pick({ snapshotId: true, objectKey: true })
   .strict();
+export const placementDeleteSchema = placementObjectKeySchema.extend({
+  acknowledgeUncheckedReferences: z.boolean().optional(),
+});
 export const placementPrepareSchema = documentTargetSchema
   .extend({ layer: sceneSchema.shape.layer })
   .strict();
@@ -183,7 +187,7 @@ export class LivePlacement {
       evidence:
         "Native instance/count/coordinate readback; rendered appearance and pathing need separate review",
       deletionReferenceSafety:
-        "not_checked: list-view keys are not persistent component IDs; unsaved GUI, Galaxy and other references are not examined",
+        "Saved GUI and Galaxy literals checked by matching position and type. Unresolved identity, dirty memory or dynamic references require manual review.",
       save: "live.document.status then live.document.save",
     };
   }
@@ -530,6 +534,11 @@ export class LivePlacement {
         if ((await this.scene(s)).sceneHash !== before.sceneHash)
           throw Error("LIVE_PLACEMENT_SCENE_CHANGED");
         const target = originals.find((o) => o.object.key === object.key)!;
+        const current = await this.guard(s);
+        const references = await guardPlacementDeletion(
+          s.target.archive, { ...target, layer: s.scene.layer === "Units" ? "Units" : "Doodads", type: object.type },
+          documentDirty(current), args.acknowledgeUncheckedReferences === true,
+        );
         let attempted = false;
         try {
           const selected = await this.readProperties(s, object),
@@ -540,6 +549,8 @@ export class LivePlacement {
             ready.selectedKey !== object.key
           )
             throw Error("LIVE_PLACEMENT_DELETE_SELECTION_CHANGED");
+          if (documentDirty(await this.guard(s)) !== documentDirty(current))
+            throw Error("LIVE_PLACEMENT_DOCUMENT_CHANGED");
           attempted = true;
           const native = await this.command(s, 39, {
             unit: object.key,
@@ -586,7 +597,7 @@ export class LivePlacement {
             layer: before.layer,
             remainingPropertiesPreserved: preserved,
             wholeDocumentPersistenceVerified: false,
-            referenceSafety: "not_checked",
+            ...references,
             documentDirty: documentDirty(fresh),
             copiesCreated: 0,
             reopensMap: false,
@@ -599,7 +610,7 @@ export class LivePlacement {
             status: attempted ? "unknown" : "failed",
             deleteAttempted: attempted,
             error: String(error),
-            referenceSafety: "not_checked",
+            ...references,
             copiesCreated: 0,
             reopensMap: false,
             saved: false,
@@ -634,9 +645,9 @@ export class LivePlacement {
       }
     }
   }
-  async inspectObject(input: z.input<typeof placementDeleteSchema>) {
+  async inspectObject(input: z.input<typeof placementObjectKeySchema>) {
     return this.run(async () => {
-      const args = placementDeleteSchema.parse(input),
+      const args = placementObjectKeySchema.parse(input),
         s = this.snapshot(args.snapshotId);
       return withEditorLease(await this.guard(s), async () => {
         const before = await this.scene(s);

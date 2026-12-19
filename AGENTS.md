@@ -41,7 +41,10 @@ workspaces on the configured volume. See [project tests](docs/PROJECT_TESTS.md).
   retain failed exact-coordinate verification and inspect the same instance;
   never repeat creation. Terrain and general trigger memory editing remain unfinished.
   Bounded removal uses `live.placement.delete` on one fresh snapshot key. Layers
-  over 32 objects refuse. It compares visible native properties of remaining
+  over 32 objects refuse. Saved GUI and Galaxy literal references block deletion.
+  Review unresolved identities, external includes, dynamic IDs and unsaved edits.
+  Never set acknowledgeUncheckedReferences automatically. If review is incomplete,
+  preserve the object. It compares visible native properties of remaining
   instances despite row reindexing; do not infer whole-document serialized-byte
   preservation from this in-memory check. Preserve native confirmation dialogs
   and unknown deletions. The retained deletion fixture found four other saved

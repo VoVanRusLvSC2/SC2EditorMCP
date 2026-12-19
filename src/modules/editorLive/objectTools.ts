@@ -30,6 +30,7 @@ import {
   placementCreateSchema,
   placementPointCreateSchema,
   placementDeleteSchema,
+  placementObjectKeySchema,
 } from "./placement.js";
 import {
   dataListSchema,
@@ -379,7 +380,7 @@ function registerCameraJobsAndObjectEdits(server: McpServer, live: EditorLiveWor
     {
       description:
         "Read the native properties of one Doodad or Unit selected by objectKey from a fresh live.placement.inspect snapshot. Guards the full current scene before and after opening the original properties dialog; changes selection only. Returns coordinates, name and Unit owner. Does not consume the snapshot, mutate, save or reopen the map.",
-      inputSchema: placementDeleteSchema,
+      inputSchema: placementObjectKeySchema,
       annotations: { readOnlyHint: true },
     },
     async (a) => result(await live.placement.inspectObject(a)),
@@ -388,7 +389,7 @@ function registerCameraJobsAndObjectEdits(server: McpServer, live: EditorLiveWor
     "live.placement.delete",
     {
       description:
-        "Delete exactly one current Doodad/Unit from a fresh scene snapshot through original Clear. This direct path does not inspect or guard GUI, Galaxy, Custom Script or other references, including unsaved triggers; list-view object keys are not persistent component IDs. At most 32 listed objects: visible native property fingerprints of every remaining instance must match despite row reindexing. Native selection, scene, archive and process guards apply. Unknown deletions consume the snapshot and never replay. No copy/reopen/save; confirmation dialogs stay untouched. Whole-document native Save can serialize other loaded object fields and needs separate comparison.",
+        "Delete exactly one current Doodad/Unit from a fresh scene snapshot through original Clear. Saved GUI and Galaxy literal references block deletion. Review unsaved edits, dynamic IDs and uncertain matches manually before setting acknowledgeUncheckedReferences=true. Row keys are not persistent IDs. At most 32 listed objects: visible native property fingerprints of every remaining instance must match despite row reindexing. Native selection, scene, archive and process guards apply. Unknown deletions consume the snapshot and never replay. No copy/reopen/save; confirmation dialogs stay untouched. Whole-document native Save can serialize other loaded object fields and needs separate comparison.",
       inputSchema: placementDeleteSchema,
     },
     async (a) => result(await live.placement.delete(a)),

@@ -1433,6 +1433,15 @@ visible native properties are compared as a multiset, because rows can reindex.
 Unknown results never replay, and native confirmation dialogs remain untouched.
 The operation does not save or reopen the map.
 
+Before Clear, MCP matches layer, catalog type, position and available owner to
+the saved Objects component. It checks matching IDs in MapScript.galaxy,
+typed GUI parameters and Custom Script. A known literal reference blocks
+deletion even with an acknowledgement. Dirty documents, ambiguous matches,
+dynamic references and unreadable components require manual review and a
+fresh snapshot with `acknowledgeUncheckedReferences=true` after review. The review
+does not inspect unsaved GUI memory or external includes. A row key never
+identifies a saved instance. See `referenceSafety` and `referenceReview` for scope.
+
 The owned fixture removed exactly its selected Zergling and Barrels, and native
 Save persisted those two removed IDs. All other active-layer property fingerprints
 matched; Triggers, UI and localized text stayed byte-equivalent. The saved Objects

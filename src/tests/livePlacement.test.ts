@@ -12,6 +12,8 @@ import {
 import type { EditorWindow } from "../modules/live/desktop.js";
 import { withEditorLease } from "../modules/live/editorLease.js";
 import { compileAuthorScript } from "../app/authoringScript.js";
+import { packArchive, archiveBackendAvailable } from "../archive/archiveAdapter.js";
+import { guardPlacementDeletion } from "../modules/editorLive/placementDeleteGuard.js";
 import { compactResult } from "../app/mcpBatch.js";
 
 let pid = 930000;
@@ -184,15 +186,34 @@ async function fixture(t: test.TestContext) {
 test("filtered native properties stay bounded in a large placement scene", async (t) => {
   const f = await fixture(t);
   for (let index = 1; index <= 40; ++index)
-    f.state.objects.push({ row: index, key: String(100 + index), name: `Rock ${index}`, type: "Rock", x: index, y: 1 });
-  await assert.rejects(f.placement.inspect({ ...f.target, details: true }), /LIVE_PLACEMENT_DETAILS_BOUND/);
-  const result = await f.placement.inspect({ ...f.target, type: "Rock", name: "Rock 35", details: true, limit: 1 });
+    f.state.objects.push({
+      row: index,
+      key: String(100 + index),
+      name: `Rock ${index}`,
+      type: "Rock",
+      x: index,
+      y: 1,
+    });
+  await assert.rejects(
+    f.placement.inspect({ ...f.target, details: true }),
+    /LIVE_PLACEMENT_DETAILS_BOUND/,
+  );
+  const result = await f.placement.inspect({
+    ...f.target,
+    type: "Rock",
+    name: "Rock 35",
+    details: true,
+    limit: 1,
+  });
   assert.equal(result.count, 41);
   assert.equal(result.matchingCount, 1);
-  assert.deepEqual(result.objects.map(row => row.key), ["135"]);
+  assert.deepEqual(
+    result.objects.map((row) => row.key),
+    ["135"],
+  );
   assert.deepEqual(Object.keys(result.details ?? {}), ["135"]);
   assert.equal(result.nextOffset, null);
-  assert.equal(f.state.calls.filter(operation => operation === 35).length, 1);
+  assert.equal(f.state.calls.filter((operation) => operation === 35).length, 1);
 });
 
 test("individual properties can be inspected without consuming the snapshot or mutating the scene", async (t) => {
@@ -215,11 +236,70 @@ test("individual properties can be inspected without consuming the snapshot or m
   assert.equal(moved.status, "applied");
 });
 
+test("unreadable saved references refuse native Clear by default", async (t) => {
+  const f = await fixture(t);
+  await assert.rejects(
+    f.placement.delete({ snapshotId: f.write.snapshotId, objectKey: "100" }),
+    /LIVE_PLACEMENT_REFERENCES_UNVERIFIED/,
+  );
+  assert.equal(f.state.calls.includes(39), false);
+});
+
+const candidate = { layer: "Doodads" as const, type: "Lamp", x: 2, y: 4 };
+const lamp = '<PlacedObjects><ObjectDoodad Id="73" Type="Lamp" Position="2,4,0"/></PlacedObjects>';
+
+test("saved custom script, Galaxy and GUI references block even acknowledged deletions", async () => {
+  for (const files of [
+    { Objects: lamp, "MapScript.galaxy": "DoodadFromId(73);" },
+    {
+      Objects: lamp,
+      Triggers: "<TriggerData><ScriptCode>DoodadFromId(73);</ScriptCode></TriggerData>",
+    },
+    {
+      Objects: lamp,
+      Triggers:
+        '<TriggerData><Element Type="Param"><ValueType Type="doodad"/><ValueId Id="73"/></Element></TriggerData>',
+    },
+  ])
+    await assert.rejects(
+      guardPlacementDeletion("map", candidate, true, true, async () => files),
+      /OBJECT_REFERENCED/,
+    );
+  const review = (dirty: boolean, type: string, script: string) =>
+    guardPlacementDeletion("map", { ...candidate, type }, dirty, false, async () => ({
+      Objects: lamp,
+      "MapScript.galaxy": script,
+    }));
+  await assert.rejects(review(true, "Lamp", ""), /unsaved_edits/);
+  await assert.rejects(review(false, "Rock", ""), /unresolved_identity/);
+  await assert.rejects(review(false, "Lamp", "DoodadFromId(variable);"), /dynamic_ids/);
+  assert.equal(
+    (await review(false, "Lamp", "DoodadFromId(100);")).referenceSafety,
+    "saved_literals_checked",
+  );
+});
+
+test("archive readback uses the saved object ID instead of the editor row key", async (t) => {
+  if (!archiveBackendAvailable()) return;
+  const f = await fixture(t);
+  const inputs = path.join(f.root, "inputs");
+  await fs.mkdir(inputs);
+  await fs.writeFile(path.join(inputs, "Objects"), lamp);
+  await fs.writeFile(path.join(inputs, "MapScript.galaxy"), "DoodadFromId(73);");
+  const file = path.join(f.root, "Referenced.SC2Map");
+  await packArchive(inputs, file, { backup: false });
+  await assert.rejects(guardPlacementDeletion(file, candidate, false, true), /OBJECT_REFERENCED/);
+});
+
 test("deletion verifies every surviving instance after row reindexing without saving the map", async (t) => {
   const f = await fixture(t);
   f.state.objects.push({ row: 1, key: "101", type: "Rock", name: "Other", x: 8, y: 7 });
   const snapshot = await f.placement.inspect(f.target),
-    result = await f.placement.delete({ snapshotId: snapshot.snapshotId, objectKey: "100" });
+    result = await f.placement.delete({
+      snapshotId: snapshot.snapshotId,
+      objectKey: "100",
+      acknowledgeUncheckedReferences: true,
+    });
   assert.equal(result.status, "applied");
   assert.equal(result.referenceSafety, "not_checked");
   assert.equal(
@@ -238,7 +318,11 @@ test("deletion verifies every surviving instance after row reindexing without sa
 test("a lost deletion reply cannot replay its consumed snapshot", async (t) => {
   const f = await fixture(t);
   f.state.lost = true;
-  const args = { snapshotId: f.write.snapshotId, objectKey: "100" },
+  const args = {
+      snapshotId: f.write.snapshotId,
+      objectKey: "100",
+      acknowledgeUncheckedReferences: true,
+    },
     result = await f.placement.delete(args);
   assert.equal(result.status, "unknown");
   assert.equal(result.referenceSafety, "not_checked");
@@ -251,7 +335,11 @@ test("collateral property changes fail deletion verification", async (t) => {
   f.state.objects.push({ row: 1, key: "101", type: "Rock", name: "Other", x: 8, y: 7 });
   const snapshot = await f.placement.inspect(f.target);
   f.state.collateralDelete = true;
-  const result = await f.placement.delete({ snapshotId: snapshot.snapshotId, objectKey: "100" });
+  const result = await f.placement.delete({
+    snapshotId: snapshot.snapshotId,
+    objectKey: "100",
+    acknowledgeUncheckedReferences: true,
+  });
   assert.equal(result.status, "verification_failed");
   assert.equal(f.state.calls.filter((c) => c === 39).length, 1);
 });
