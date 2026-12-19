@@ -9,13 +9,15 @@ import type { EditorWindow } from "./desktop.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { withWorkspaceLock } from "../../core/workspaceLock.js";
 
+type ProcessIdentity = Pick<EditorWindow, "processId" | "processStart">;
 interface SequenceLease {
+  coordinator: boolean;
   key: string;
   active: boolean;
   borrowed: boolean;
 }
 const sequences = new AsyncLocalStorage<SequenceLease>();
-const processKey = (window: EditorWindow) => `${window.processId}-${window.processStart}`;
+const processKey = (window: ProcessIdentity) => `${window.processId}-${window.processStart}`;
 
 async function reclaimEditorLease(file: string, gate: string) {
   return withWorkspaceLock(gate, async () => {
@@ -44,9 +46,10 @@ async function reclaimEditorLease(file: string, gate: string) {
 }
 
 /** All visible native authoring clients serialize by process creation identity. */
-export async function withEditorLease<T>(window: EditorWindow, work: () => Promise<T>) {
+export async function withEditorLease<T>(window: ProcessIdentity, work: () => Promise<T>) {
   const sequence = sequences.getStore();
-  if (sequence?.active && sequence.key === processKey(window)) {
+  if (sequence?.active) {
+    if (sequence.key !== processKey(window)) throw Error("LIVE_EDITOR_SEQUENCE_PROCESS_CHANGED");
     if (sequence.borrowed) throw Error("LIVE_EDITOR_SEQUENCE_OVERLAP");
     sequence.borrowed = true;
     try {
@@ -99,10 +102,20 @@ export async function withEditorLease<T>(window: EditorWindow, work: () => Promi
 }
 
 /** Explicitly lend one process lease to serial existing providers in a logical edit. */
-export async function withEditorSequenceLease<T>(window: EditorWindow, work: () => Promise<T>) {
-  if (sequences.getStore()?.active) throw Error("LIVE_EDITOR_SEQUENCE_NESTED");
+export async function withEditorSequenceLease<T>(window: ProcessIdentity, work: () => Promise<T>) {
+  return runSequence(window, work, false);
+}
+
+/** Only the coordinator may lend a process lease to one non-nesting provider at a time. */
+export function withEditorSeries<T>(window: ProcessIdentity, work: () => Promise<T>) {
+  return runSequence(window, work, true);
+}
+
+async function runSequence<T>(window: ProcessIdentity, work: () => Promise<T>, coordinator: boolean) {
+  const parent = sequences.getStore();
+  if (parent?.active && (!parent.coordinator || coordinator)) throw Error("LIVE_EDITOR_SEQUENCE_NESTED");
   return withEditorLease(window, async () => {
-    const sequence: SequenceLease = { key: processKey(window), active: true, borrowed: false };
+    const sequence: SequenceLease = { coordinator, key: processKey(window), active: true, borrowed: false };
     try {
       return await sequences.run(sequence, work);
     } finally {

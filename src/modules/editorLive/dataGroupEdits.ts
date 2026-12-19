@@ -112,10 +112,12 @@ export async function prepareGroupCatalog(
 export async function authorGroup(
   ctx: DataGroupEditsContext,
   input: z.input<typeof dataGroupSchema>,
+  expectedSha256?: string,
 ) {
   return ctx.run(async () => {
     const args = dataGroupSchema.parse(input);
     const archive = await ctx.archive(args.archive);
+    if (expectedSha256 && expectedSha256 !== archive.sha256) throw Error("LIVE_SEQUENCE_DOCUMENT_CHANGED");
     const w = await resolveEditorModuleContext(
       ctx.desktop,
       { windowId: args.windowId, archive: archive.archive },

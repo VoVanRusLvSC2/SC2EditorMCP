@@ -15,11 +15,13 @@ import { registerComponentTools } from "./componentTools.js";
 import { registerTextAndUiTools } from "./textAndUiTools.js";
 import { registerObjectTools } from "./objectTools.js";
 import { registerDocumentTools } from "./documentTools.js";
+import { registerSequenceTools } from "./sequenceTools.js";
 export function registerEditorLiveTools(
   server: McpServer,
   live: EditorLiveWorkspace,
   capabilities: () => unknown = () => live.capabilities(),
 ) {
+  registerSequenceTools(server, live);
   registerMemoryTools(server, live.memory);
   server.registerTool(
     "live.data.append_xml",

@@ -272,11 +272,12 @@ export class LivePlacement {
       this.current = undefined;
     }
   }
-  async inspect(input: z.input<typeof placementInspectSchema>) {
+  async inspect(input: z.input<typeof placementInspectSchema>, expectedSha256?: string) {
     return this.run(async () => {
       const parsed = placementInspectSchema.parse(input),
         target = { archive: parsed.archive, windowId: parsed.windowId },
         status = await this.document.status(target);
+      if (expectedSha256 && expectedSha256 !== status.sha256) throw Error("LIVE_SEQUENCE_DOCUMENT_CHANGED");
       target.archive = status.archive;
       const window = await this.window(target);
       if (!window.enabled) throw Error("LIVE_PLACEMENT_USER_DIALOG_PRESENT");

@@ -109,8 +109,16 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
     });
   }
 
+  private tail = Promise.resolve();
+  private closing = false;
   private request(args: string[]): Promise<unknown> {
-    return timeBridge(() => this.dispatchRequest(args),args[0]==="memory-command" ? args[5] : args[0]);
+    if (this.closing) return Promise.reject(Error("LIVE_MEMORY_BRIDGE_CLOSED"));
+    const next = this.tail.then(() =>
+      timeBridge(() => this.dispatchRequest(args), args[0] === "memory-command" ? args[5] : args[0]),
+    );
+    // A protocol failure poisons dispatchRequest. Queued work must never reconnect or replay.
+    this.tail = next.then(() => undefined, () => undefined);
+    return next;
   }
 
   private dispatchRequest(args: string[]): Promise<unknown> {
@@ -209,6 +217,8 @@ export class WindowsMemoryDesktop extends WindowsLiveDesktop implements MemoryDe
     return z.object({ activated: z.boolean() }).parse(await this.command(window, 109, { field: "state" })).activated;
   }
   async close() {
+    this.closing = true;
+    await this.tail;
     this.roots=undefined;
     this.child?.stdin.end();
     await this.exited;

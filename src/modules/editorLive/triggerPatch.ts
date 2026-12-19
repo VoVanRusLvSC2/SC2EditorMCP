@@ -2,7 +2,7 @@
 // submission before dispatch and reconcile it from readback.
 
 import * as z from "zod/v4";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import path from "node:path";
 import type { EditorWindow } from "./desktop.js";
 import {
@@ -153,9 +153,9 @@ export class LiveTriggerPatches {
     });
   }
 
-  async start(input: z.input<typeof triggerPatchSchema>) {
+  async start(input: z.input<typeof triggerPatchSchema>, expectedGraph?: string, expectedSha256?: string) {
     const a = triggerPatchSchema.parse(input);
-    return this.startPlan(a, compileTriggerPatch(a));
+    return this.startPlan(a, compileTriggerPatch(a), undefined, expectedGraph, expectedSha256);
   }
 
   gatherWorkers(input: z.input<typeof triggerGatherWorkersSchema>) {
@@ -166,7 +166,7 @@ export class LiveTriggerPatches {
   }
 
   private startPlan(a: Omit<z.output<typeof triggerPatchSchema>, "script">, plan: ReturnType<typeof compileTriggerPatch>,
-    worker?: Parameters<LiveTriggers["findWorkerOrder"]>[1]) {
+    worker?: Parameters<LiveTriggers["findWorkerOrder"]>[1], expectedGraph?: string, expectedSha256?: string) {
     return this.run(async () => {
       if (!worker) await this.patchHistory.stop();
       const target = this.target(a);
@@ -180,6 +180,9 @@ export class LiveTriggerPatches {
       }
       // When the order is absent, applyPlan checks again under the mutation lease.
       const before = await this.triggers.snapshot({ ...target, paths: plan.paths }, false, editedRowStatePaths(plan.steps));
+      if (expectedSha256 && expectedSha256 !== before.sha256) throw Error("LIVE_SEQUENCE_DOCUMENT_CHANGED");
+      if (expectedGraph && createHash("sha256").update(JSON.stringify(before.graph)).digest("hex") !== expectedGraph)
+        throw Error("LIVE_TRIGGER_PATCH_PREPARATION_CHANGED");
       return this.applyPlan(a, plan, before, { worker });
     });
   }

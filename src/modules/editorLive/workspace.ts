@@ -1,6 +1,8 @@
 // Wire Live providers to a shared availability check. The active patch or placement
 // job can use its own providers through its async context while competing calls stop.
 
+import { EditSeries } from "./sequence.js";
+import { WindowsMemoryDesktop } from "./memoryDesktop.js";
 import type { Workspace } from "../../core/workspace.js";
 import { LiveMemory } from "./memory.js";
 import { LiveDocument } from "./document.js";
@@ -22,8 +24,16 @@ import { LivePlacementJobs } from "./placementJobs.js";
 import { LiveTerrain } from "./terrain.js";
 import { LiveTriggerPatches } from "./triggerPatch.js";
 
+// Child providers borrow the session transport. Only the workspace can shut it down.
+class SessionDesktop extends WindowsMemoryDesktop {
+  override async close() {}
+  shutdown() { return super.close(); }
+}
+
 /** Current document providers plus explicitly selected same-file refresh; no new working map. */
 export class EditorLiveWorkspace {
+  private readonly transport = new SessionDesktop();
+  readonly sequences: EditSeries;
   readonly memory: LiveMemory;
   readonly document: LiveDocument;
   readonly placement: LivePlacement;
@@ -49,6 +59,8 @@ export class EditorLiveWorkspace {
     readonly desktop: LiveDesktop = new WindowsLiveDesktop(),
   ) {
     // Let an active job call its providers without opening access to unrelated MCP requests.
+    const seriesContext = new AsyncLocalStorage<boolean>();
+    const seriesBusy = () => this.sequences?.busy && !seriesContext.getStore();
     const jobContext = new AsyncLocalStorage<boolean>();
     const patchContext = new AsyncLocalStorage<boolean>();
     const providersBusy = () =>
@@ -58,22 +70,22 @@ export class EditorLiveWorkspace {
       );
     const unavailable = () =>
       this.closing ||
-      blocked() ||
+      blocked() || seriesBusy() ||
       providersBusy() ||
       (this.placementJobs?.busy && !jobContext.getStore());
-    this.memory = new LiveMemory(workspace.root, undefined, unavailable);
-    this.document = new LiveDocument(workspace.root, undefined, unavailable);
-    this.placement = new LivePlacement(workspace.root, undefined, unavailable);
+    this.memory = new LiveMemory(workspace.root, this.transport, unavailable);
+    this.document = new LiveDocument(workspace.root, this.transport, unavailable);
+    this.placement = new LivePlacement(workspace.root, this.transport, unavailable);
     this.placementJobs = new LivePlacementJobs(
       this.placement,
       this.document,
       (fn) => jobContext.run(true, fn),
-      () => this.closing || blocked() || providersBusy(),
+      () => this.closing || blocked() || seriesBusy() || providersBusy(),
     );
-    this.terrain = new LiveTerrain(workspace.root, undefined, unavailable);
-    this.data = new LiveDataXml(workspace, factory, undefined, unavailable);
-    this.dataShortcuts = new LiveDataShortcuts(workspace.root, this.data);
-    this.triggers = new LiveTriggers(workspace, factory, undefined, unavailable);
+    this.terrain = new LiveTerrain(workspace.root, this.transport, unavailable);
+    this.data = new LiveDataXml(workspace, factory, this.transport, unavailable);
+    this.dataShortcuts = new LiveDataShortcuts(workspace.root, this.data, this.transport);
+    this.triggers = new LiveTriggers(workspace, factory, this.transport, unavailable);
     this.triggerPatches = new LiveTriggerPatches(
       workspace.root,
       this.triggers,
@@ -81,11 +93,12 @@ export class EditorLiveWorkspace {
       (fn) => patchContext.run(true, fn),
       unavailable,
     );
-    this.ui = new LiveUi(workspace, factory, undefined, unavailable);
-    this.text = new LiveText(workspace, factory, undefined, unavailable);
-    this.cutscenes = new LiveCutscenes(workspace.root, undefined, unavailable);
-    this.imports = new LiveImports(workspace, undefined, unavailable);
-    this.refresh = new LiveRefresh(workspace, factory, undefined, unavailable);
+    this.ui = new LiveUi(workspace, factory, this.transport, unavailable);
+    this.text = new LiveText(workspace, factory, this.transport, unavailable);
+    this.cutscenes = new LiveCutscenes(workspace.root, this.transport, unavailable);
+    this.imports = new LiveImports(workspace, this.transport, unavailable);
+    this.refresh = new LiveRefresh(workspace, factory, this.transport, unavailable);
+    this.sequences = new EditSeries(this, unavailable, (fn) => seriesContext.run(true, fn));
     this.providers.push(
       this.memory,
       this.document,
@@ -103,11 +116,11 @@ export class EditorLiveWorkspace {
   }
 
   get busy() {
-    return this.placementJobs.busy || this.providers.some((provider) => provider.busy);
+    return this.sequences.busy || this.placementJobs.busy || this.providers.some((provider) => provider.busy);
   }
 
   windows() {
-    return this.desktop.windows();
+    return this.desktop.constructor === WindowsLiveDesktop ? this.transport.windows() : this.desktop.windows();
   }
 
   beginRefresh(input: z.infer<typeof refreshBeginSchema>) {
@@ -236,8 +249,10 @@ export class EditorLiveWorkspace {
   close() {
     this.closing = true;
     return (this.closeTask ??= (async () => {
+      await this.sequences.close();
       await this.placementJobs.close();
       const results = await Promise.allSettled([this.dataShortcuts.close(), ...this.providers.map((provider) => provider.close())]);
+      await this.transport.shutdown();
       if (results.some((r) => r.status === "rejected")) throw Error("EDITOR_LIVE_CLOSE_FAILED");
     })());
   }

@@ -800,8 +800,8 @@ export class LiveDataXml {
       initialCandidate,
     );
   }
-  async authorGroup(input: z.input<typeof dataGroupSchema>) {
-    return (await import("./dataGroupEdits.js")).authorGroup(this.dataGroupEditsContext(), input);
+  async authorGroup(input: z.input<typeof dataGroupSchema>, expectedSha256?: string) {
+    return (await import("./dataGroupEdits.js")).authorGroup(this.dataGroupEditsContext(), input, expectedSha256);
   }
   async groupHistory(input: z.infer<typeof dataTarget>) {
     return (await import("./dataGroupEdits.js")).groupHistory(this.dataGroupEditsContext(), input);
