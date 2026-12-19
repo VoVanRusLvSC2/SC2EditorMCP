@@ -116,9 +116,10 @@ const fields: Record<string, string[]> = {
   "ai.references": ["source", "bindings", "links", "readOnly"],
   "ai.schedule": ["source", "items", "projection", "offset", "nextOffset", "total", "policy"],
   "ai.plan": ["planId", "dryRun", "apply", "preview"],
-  "cutscene.materials.inspect": ["total","offset","time","items","sourceSha256"],
-  "cutscene.lighting.inspect": ["total","offset","time","items","sourceSha256"],
-  "cutscene.effects.inspect": ["total","offset","time","items","sourceSha256"],
+  "live.cutscene.export": ["passed", "inspection"],
+  "cutscene.materials.inspect": ["total","offset","time","items","sourceSha256","passed","retention"],
+  "cutscene.lighting.inspect": ["total","offset","time","items","sourceSha256","passed","retention"],
+  "cutscene.effects.inspect": ["total","offset","time","items","sourceSha256","passed","retention"],
   "cutscene.compare_frames": ["width","height","changedPixels","changedFraction","meanAbsoluteError","maximum","rmse"],
   "cutscene.optimize": ["dryRun","removed","original","skipped","staged","expectedSourceSha256","apply","validation"],
   "cutscene.timeline.inspect": timelineFields,
@@ -316,6 +317,12 @@ export function validationFailed(tool: string, value: unknown) {
     result?.valid === false ||
     result?.ok === false ||
     result?.accepted === false ||
-    ((tool === "data.pulse_check" || tool.startsWith("dialogue.")) && result?.passed === false)
+    (result?.passed === false &&
+      (tool === "data.pulse_check" ||
+        tool.startsWith("dialogue.") ||
+        tool === "live.cutscene.export" ||
+        tool === "cutscene.effects.inspect" ||
+        tool === "cutscene.lighting.inspect" ||
+        tool === "cutscene.materials.inspect"))
   );
 }

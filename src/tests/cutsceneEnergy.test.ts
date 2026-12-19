@@ -283,6 +283,29 @@ test(
         if (i === 3) assert.equal(direct.changedPixels, 0);
         else assert.ok(direct[s.select[0]] > 0);
       }
+      const tool = "cutscene.effects.inspect";
+      const { items } = await call(tool, { file });
+      const retained = await call(tool, { file, expected: items, offset: items.length });
+      assert.equal(retained.passed, true);
+      assert.equal(retained.retention.checked, items.length);
+      const failure = await client.callTool({
+        name: "modkit.batch",
+        arguments: {
+          steps: [
+            {
+              id: "verify",
+              tool,
+              args: { file, expected: [{ id: "gone", kind: "CCutsceneNodeActorMsg" }] },
+            },
+            { id: "later", tool, args: { file } },
+          ],
+        },
+      });
+      assert.ok(failure.isError);
+      const lost = JSON.parse((failure.content as Array<{ text: string }>)[0].text);
+      assert.equal(lost.ok, false);
+      assert.equal(lost.steps.length, 1);
+      assert.equal(lost.steps[0].result.retention.changes[0].reason, "missing");
       const plan = await call("cutscene.optimize", { file });
       const staged = await call("cutscene.optimize", {
         file,
@@ -315,7 +338,7 @@ test(
 test("material inspection handles absent, corrupt and untrusted local asset references without resolving catalog links as files", async (t) => {
   const w = await fixture(t);
   const { inspectDonors } = await import("../modules/cutscene/donorInspection.js");
-  const { inspectFx } = await import("../modules/cutscene/effectTools.js");
+  const { inspectFx } = await import("../modules/cutscene/effectInspection.js");
   const dest = path.join(w.root, "Base.SC2Assets", "Assets");
   await fs.mkdir(dest, { recursive: true });
   await fs.writeFile(path.join(dest, "Bad.m3"), "broken");
@@ -349,7 +372,7 @@ test("material inspection handles absent, corrupt and untrusted local asset refe
 
 test("Editor 98745 spot endpoints are derived and minimumLightLevel survives serialization", async (t) => {
   const w = await fixture(t);
-  const { inspectFx } = await import("../modules/cutscene/effectTools.js");
+  const { inspectFx } = await import("../modules/cutscene/effectInspection.js");
   const result = await w.compose(
     {
       file,
@@ -499,4 +522,35 @@ test("update linked dialogue, positional sound and look target without recreatin
     /ATTACHMENT_CYCLE/,
   );
   await assert.rejects(apply({ op: "sound.update", sound: "@amb" }), /EMPTY_BINDING_UPDATE/);
+});
+
+test("an opaque ActorMsg track is reported without altering or blocking unrelated scene edits", async (t) => {
+  const w = await fixture(t);
+  const source =
+    '<CutsceneState><CCutsceneNodeActor guid="101" modelLink="Test"><CCutsceneNodeActorMsg guid="102" custom="keep"><CCutsceneElementActorMsg start="1250" duration="250" guid="103"/></CCutsceneNodeActorMsg></CCutsceneNodeActor></CutsceneState>';
+  await fs.mkdir(path.dirname(path.join(w.workspace.root, file)), { recursive: true });
+  await fs.writeFile(path.join(w.workspace.root, file), source);
+  const { document } = await w.open(file);
+  const { validateCutscene } = await import("../modules/cutscene/validator.js");
+  const validation = validateCutscene(document, w.schema);
+  assert.ok(
+    validation.diagnostics.some(
+      (x) => x.code === "ACTOR_MESSAGE_SAVE_RISK_98745" && x.severity === "warning",
+    ),
+  );
+  assert.equal(document.source, source);
+  const applied = await w.apply(
+    file,
+    [{ op: "property.set", object: { guid: "101" }, path: "@name", value: "Driver" }],
+    { dryRun: false },
+  );
+  assert.equal(applied.accepted, true);
+  assert.ok(
+    (await w.open(file)).document.source.includes(
+      source.slice(
+        source.indexOf("<CCutsceneNodeActorMsg"),
+        source.indexOf("</CCutsceneNodeActor>"),
+      ),
+    ),
+  );
 });

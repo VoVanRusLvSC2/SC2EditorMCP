@@ -44,6 +44,19 @@ export function validateCutscene(
 
   const guidOwners = new Map<string, number>();
   for (const node of doc.nodes) {
+    if (
+      node.tag === "CCutsceneNodeActorMsg" ||
+      (node.tag === "CCutsceneElementActorMsg" &&
+        (node.parentId === null || doc.nodes[node.parentId].tag !== "CCutsceneNodeActorMsg"))
+    )
+      diagnostics.push({
+        level: "L5_EDITOR",
+        severity: "warning",
+        code: "ACTOR_MESSAGE_SAVE_RISK_98745",
+        message:
+          "Editor 98745 dropped an empty actor-message track and its timed block on save. Keep the original and compare exported GUIDs before replacing a scene. Payload support is unconfirmed.",
+        nodeId: node.id,
+      });
     if (!schema.getNode(node.tag))
       diagnostics.push({
         level: "L2_SCHEMA",

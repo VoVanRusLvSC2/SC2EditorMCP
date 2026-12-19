@@ -1,3 +1,7 @@
+import {
+  checkEffectRetention,
+  type ExpectedEffects,
+} from "../../core/formats/cutsceneRetention.js";
 import type { XmlNode } from "../../core/types.js";
 import type { CutsceneDocument } from "./document.js";
 
@@ -70,7 +74,8 @@ export function createFxInspection(doc: CutsceneDocument, time: number, quality?
     }
     if (a.startLinkGuid || a.endLinkGuid) issues.push("CHECK_LINKED_TIME_IN_PREVIEW");
     if (node.tag === "CCutsceneNodeHaloController") issues.push("HALO_CHECK_FILE_REFERENCE_98745");
-    if (node.tag.endsWith("ActorMsg")) issues.push("ACTOR_MESSAGE_REQUIRES_ENGINE");
+    if (node.tag.endsWith("ActorMsg"))
+      issues.push("ACTOR_MESSAGE_REQUIRES_ENGINE", "ACTOR_MESSAGE_SAVE_RISK_98745");
     if (node.tag === "CCutsceneElementConversation" && !a.soundLink && !a.conversationLink)
       issues.push("CONVERSATION_AUDIO_LINK_MISSING");
     if (node.tag === "CCutsceneNodeModelMaterial") {
@@ -111,5 +116,68 @@ export function authoredSpot(a: Record<string, string>) {
     eye,
     direction,
     target: eye.map((v, i) => v + direction[i] * range),
+  };
+}
+
+const tags = {
+  materials: /^CCutscene(?:Node|Element)ModelMaterial$/,
+  lighting: /^CCutscene(?:Node|Element)(?:ActiveLight|Light|EnvironmentLight)$/,
+  effects:
+    /^CCutscene(?:Node|Element)(?:HaloController|RTTChannel|ModelMaterial|ActorMsg|Fog|Fade|Light|Attachment|LookAt|Conversation|Sound|SoundGroup|MasterSound|ActiveLight|EnvironmentLight)$/,
+};
+export function inspectFx(
+  doc: CutsceneDocument,
+  domain: keyof typeof tags,
+  time: number,
+  offset = 0,
+  limit = 100,
+  quality?: number,
+  expected?: ExpectedEffects,
+) {
+  const selected = doc.nodes.filter((n) => tags[domain].test(n.tag));
+  const status = createFxInspection(doc, time, quality);
+  const items = selected.slice(offset, offset + limit).map((n) => {
+    const a = n.attrs,
+      issues: string[] = [];
+    const children = n.childIds.map((id) => doc.nodes[id]);
+    const active = status(n, issues);
+    const childTracks = children.filter((x) => x.tag === "CCutsceneNodePropertyValue");
+    if (n.tag === "CCutsceneNodeLight") {
+      if (
+        Number(a.type ?? 1) !== 0 &&
+        !(Number(a.range ?? a.attenuationFar) > Number(a.attenuationStart ?? 0))
+      )
+        issues.push("CHECK_ATTENUATION");
+      if (["1", "true"].includes(a.shadowCasting)) issues.push("SHADOW_PREVIEW_APPROXIMATE");
+    }
+    if (n.tag === "CCutsceneNodeModelMaterial") {
+      if (!a.modelMaterialModel && !a.modelMaterialActor) issues.push("MATERIAL_LINK_MISSING");
+      if (!["Glaze", "Replacement"].includes(a.modelMaterialType))
+        issues.push("MATERIAL_MODE_UNRESOLVED");
+    }
+    return {
+      id: a.guid,
+      name: a.name,
+      kind: n.tag,
+      parent: n.parentId === null ? undefined : doc.nodes[n.parentId].attrs.guid,
+      active,
+      properties: a,
+      ...(n.tag === "CCutsceneNodeLight" ? { authoredSpot: authoredSpot(a) } : {}),
+      curves: childTracks.map((t) => ({ name: t.attrs.propertyName, count: t.childIds.length })),
+      issues,
+    };
+  });
+  return {
+    domain,
+    time,
+    quality,
+    scope:
+      "Authored values and visibility windows. Evaluate filters, links and animation in preview.",
+    ...(expected ? checkEffectRetention(doc.nodes, expected) : {}),
+    sourceSha256: doc.sha256,
+    total: selected.length,
+    offset,
+    items,
+    engineValidated: false,
   };
 }

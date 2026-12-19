@@ -39,3 +39,28 @@ test("inspection observes actor lifetime and explains broken gaze and attachment
     )!.active,
   );
 });
+
+test("retention checks the full export across pages and rejects missing, moved or duplicate effects", async () => {
+  const expected = [{ id: "24", kind: "CCutsceneNodeLight", properties: { range: "10" } }];
+  const ok = await inspectExport(source, 0, { domain: "lighting", offset: 20, expected });
+  assert.equal(ok.passed, true);
+  assert.equal(ok.inspection?.items.length, 0);
+  for (const [xml, reason] of [
+    [source.replace('range="10"', 'range="12"'), "attributes"],
+    [source.replace('guid="24"', 'guid="25"'), "missing"],
+    [
+      source.replace("</CutsceneState>", '<CCutsceneNodeLight guid="24"/></CutsceneState>'),
+      "ambiguous",
+    ],
+    [source.replace("CCutsceneNodeLight", "CCutsceneNodeFog"), "kind"],
+  ]) {
+    const result = await inspectExport(xml, 0, { domain: "lighting", expected });
+    assert.equal(result.passed, false);
+    assert.equal(result.inspection?.retention?.changes[0].reason, reason);
+  }
+  const moved = await inspectExport(source, 0, {
+    domain: "lighting",
+    expected: [{ ...expected[0], parent: "other" }],
+  });
+  assert.equal(moved.inspection?.retention?.changes[0].reason, "parent");
+});

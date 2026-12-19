@@ -1,7 +1,10 @@
+import type { inspectFx as Inspect } from "../cutscene/effectInspection.js";
+import { expectedEffects } from "../../core/formats/cutsceneRetention.js";
 import * as z from "zod/v4";
 import { CutsceneDocument } from "../cutscene/document.js";
 
 export const exportInspection = z.strictObject({
+  expected: expectedEffects.optional(),
   domain: z.enum(["materials", "lighting", "effects"]),
   time: z.int().nonnegative().optional(),
   quality: z.int().min(0).max(4).optional(),
@@ -15,7 +18,7 @@ export async function inspectExport(
   source: string,
   clock: number | undefined,
   request?: z.infer<typeof exportInspection>,
-) {
+): Promise<{ inspection?: ReturnType<typeof Inspect>; passed?: boolean }> {
   const doc = new CutsceneDocument(source);
   if (
     doc.root().tag !== "CutsceneState" ||
@@ -23,18 +26,18 @@ export async function inspectExport(
   )
     throw Error("LIVE_CUTSCENE_EXPORT_SOURCE_INVALID");
   if (!request) return {};
-  const { inspectFx } = await import("../cutscene/effectTools.js");
+  const { inspectFx } = await import("../cutscene/effectInspection.js");
   const time = request.time ?? clock;
   if (time === undefined || !Number.isFinite(time) || time < 0)
     throw Error("LIVE_CUTSCENE_EXPORT_CLOCK_UNKNOWN");
-  return {
-    inspection: inspectFx(
-      doc,
-      request.domain,
-      time,
-      request.offset,
-      request.limit,
-      request.quality,
-    ),
-  };
+  const inspection = inspectFx(
+    doc,
+    request.domain,
+    time,
+    request.offset,
+    request.limit,
+    request.quality,
+    request.expected,
+  );
+  return { inspection, ...(inspection.passed === undefined ? {} : { passed: inspection.passed }) };
 }

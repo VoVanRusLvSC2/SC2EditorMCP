@@ -1,4 +1,4 @@
-import { authoredSpot, createFxInspection } from "./effectInspection.js";
+import { expectedEffects } from "../../core/formats/cutsceneRetention.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { CutsceneWorkspace } from "./workspace.js";
@@ -89,67 +89,6 @@ export function planReduction(doc: CutsceneDocument, tolerance: number, properti
   return { original, removed: ops.length, tracks, skipped, tolerance, operations: ops };
 }
 
-const tags = {
-  materials: /^CCutscene(?:Node|Element)ModelMaterial$/,
-  lighting: /^CCutscene(?:Node|Element)(?:ActiveLight|Light|EnvironmentLight)$/,
-  effects:
-    /^CCutscene(?:Node|Element)(?:HaloController|RTTChannel|ModelMaterial|ActorMsg|Fog|Fade|Light|Attachment|LookAt|Conversation|Sound|SoundGroup|MasterSound|ActiveLight|EnvironmentLight)$/,
-};
-export function inspectFx(
-  doc: CutsceneDocument,
-  domain: keyof typeof tags,
-  time: number,
-  offset = 0,
-  limit = 100,
-  quality?: number,
-) {
-  const selected = doc.nodes.filter((n) => tags[domain].test(n.tag));
-  const status = createFxInspection(doc, time, quality);
-  const items = selected.slice(offset, offset + limit).map((n) => {
-    const a = n.attrs,
-      issues: string[] = [];
-    const children = n.childIds.map((id) => doc.nodes[id]);
-    const active = status(n, issues);
-    const childTracks = children.filter((x) => x.tag === "CCutsceneNodePropertyValue");
-    if (n.tag === "CCutsceneNodeLight") {
-      if (
-        Number(a.type ?? 1) !== 0 &&
-        !(Number(a.range ?? a.attenuationFar) > Number(a.attenuationStart ?? 0))
-      )
-        issues.push("CHECK_ATTENUATION");
-      if (["1", "true"].includes(a.shadowCasting)) issues.push("SHADOW_PREVIEW_APPROXIMATE");
-    }
-    if (n.tag === "CCutsceneNodeModelMaterial") {
-      if (!a.modelMaterialModel && !a.modelMaterialActor) issues.push("MATERIAL_LINK_MISSING");
-      if (!["Glaze", "Replacement"].includes(a.modelMaterialType))
-        issues.push("MATERIAL_MODE_UNRESOLVED");
-    }
-    return {
-      id: a.guid,
-      name: a.name,
-      kind: n.tag,
-      parent: n.parentId === null ? undefined : doc.nodes[n.parentId].attrs.guid,
-      active,
-      properties: a,
-      ...(n.tag === "CCutsceneNodeLight" ? { authoredSpot: authoredSpot(a) } : {}),
-      curves: childTracks.map((t) => ({ name: t.attrs.propertyName, count: t.childIds.length })),
-      issues,
-    };
-  });
-  return {
-    domain,
-    time,
-    quality,
-    scope:
-      "Authored values and visibility windows. Evaluate filters, links and animation in preview.",
-    sourceSha256: doc.sha256,
-    total: selected.length,
-    offset,
-    items,
-    engineValidated: false,
-  };
-}
-
 async function compareFrames(
   workspace: CutsceneWorkspace,
   first: string,
@@ -216,7 +155,7 @@ export function registerEffects(server: McpServer, workspace: CutsceneWorkspace)
         description:
           "Inspect authored " +
           domain +
-          ", windows, tracks and issues in a local or staged cutscene. Time in native ticks.",
+          ", windows, tracks and issues in a local or staged cutscene. Time in native ticks. Pass expected from earlier items to check retained nodes across all pages.",
         annotations,
         inputSchema: z.object({
           file,
@@ -224,11 +163,13 @@ export function registerEffects(server: McpServer, workspace: CutsceneWorkspace)
           offset: z.int().nonnegative().default(0),
           limit: z.int().min(1).max(250).default(100),
           quality: z.int().min(0).max(4).optional(),
+          expected: expectedEffects.optional(),
         }),
       },
       async (a) => {
         const { document } = await workspace.open(a.file);
-        const info = inspectFx(document, domain, a.time, a.offset, a.limit, a.quality);
+        const { inspectFx } = await import("./effectInspection.js");
+        const info = inspectFx(document, domain, a.time, a.offset, a.limit, a.quality, a.expected);
         if (domain !== "materials") return text(info);
         const { inspectDonors } = await import("./donorInspection.js");
         return text({ ...info, donors: await inspectDonors(workspace, document, info.items) });
