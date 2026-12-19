@@ -1,7 +1,7 @@
 /** Serialized into the player. Uses its existing renderer, never the CPU rasterizer. */
 export function createCaptureController(host:{
  ready:Promise<void>;duration:number;prepare:(time:number,width:number,height:number)=>void;
- draw:()=>{camera:{id:string;name:string};triangles:number;calls:number;localLights:number;eligibleLights?:number;omittedLights?:number;lightLimit?:number;textureAnisotropy?:number;rttPasses:number;effectClamped:boolean};
+ draw:()=>{camera:{id:string;name:string};triangles:number;calls:number;localLights:number;eligibleLights?:number;omittedLights?:number;shadowPasses?:number;shadowBytes?:number;omittedShadows?:number;shadowIndex?:number;lightLimit?:number;textureAnisotropy?:number;rttPasses:number;effectClamped:boolean};
  media:()=>{failures:string[];items:Array<{ready:number;seeking:boolean;desired:number;frame:number}>};
  image:()=>string;error:()=>number;renderer:()=>string;release:()=>void;
 }){
@@ -23,7 +23,7 @@ export function createCaptureController(host:{
    }
    stats=host.draw();const error=host.error();if(error!==0)throw Error('CUTSCENE_CAPTURE_GL_ERROR: '+error);
    const png=host.image();if(!png.startsWith('data:image/png;base64,'))throw Error('CUTSCENE_CAPTURE_PNG_MISSING');
-   return {png,time,width,height,camera:{id:stats.camera.id,name:stats.camera.name},renderer:host.renderer(),triangles:stats.triangles,drawCalls:stats.calls,localLights:stats.localLights,eligibleLights:stats.eligibleLights,omittedLights:stats.omittedLights,lightLimit:stats.lightLimit,textureAnisotropy:stats.textureAnisotropy,rttPasses:stats.rttPasses,effectClamped:stats.effectClamped,engineValidated:false,allSupported:false};
+   return {png,time,width,height,camera:{id:stats.camera.id,name:stats.camera.name},renderer:host.renderer(),triangles:stats.triangles,drawCalls:stats.calls,localLights:stats.localLights,eligibleLights:stats.eligibleLights,omittedLights:stats.omittedLights,shadowPasses:stats.shadowPasses,shadowBytes:stats.shadowBytes,omittedShadows:stats.omittedShadows,shadowIndex:stats.shadowIndex,lightLimit:stats.lightLimit,textureAnisotropy:stats.textureAnisotropy,rttPasses:stats.rttPasses,effectClamped:stats.effectClamped,engineValidated:false,allSupported:false};
   }finally{busy=false;host.release();}
  };
 }

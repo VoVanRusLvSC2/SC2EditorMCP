@@ -23,7 +23,7 @@ export function skinVertexShader(vs:string,nativeEnvironment:boolean){
  return vs;
 }
 
-export function lightFragmentShader(fragment:string,worldLighting:boolean,lightLimit:number,lightingMath:{shader:(world:boolean)=>string}){
+export function lightFragmentShader(fragment:string,worldLighting:boolean,lightLimit:number,lightingMath:{shader:(world:boolean)=>string},shadows=false){
  fragment=fragment.replace('precision highp float;','precision highp float;\nin vec3 v_sceneFillDir0, v_sceneFillDir1;uniform vec3 u_previewFillColor0,u_previewFillColor1,u_previewSpecColor,u_previewFillWorld0,u_previewFillWorld1;');
  const fill0=worldLighting?'u_previewFillWorld0':'normalize(v_sceneFillDir0)',fill1=worldLighting?'u_previewFillWorld1':'normalize(v_sceneFillDir1)',doubleLambert=fragment.includes('float lambert = clamp(-1.0 + 2.0 * dot(');
  const fillLambert=(direction:string)=>doubleLambert?`clamp(-1.0 + 2.0 * dot(normal,${direction}),0.0,1.0)`:`clamp(dot(normal,${direction}),0.0,1.0)`;
@@ -31,6 +31,7 @@ export function lightFragmentShader(fragment:string,worldLighting:boolean,lightL
  fragment=fragment.replace('precision highp float;',`precision highp float;
  in vec3 v_previewWorldTangent,v_previewWorldBitangent,v_previewWorldNormal;
  uniform vec3 u_previewEnvironmentSH[9];uniform vec4 u_previewTintOpacity;uniform vec4 u_previewFog;uniform vec2 u_previewFogHeight;uniform vec3 u_previewFogEye;uniform float u_previewUnfogged,u_previewLocalCount,u_previewTransparent;
+ ${shadows?'uniform highp samplerCube u_localDepth;uniform int u_shadowIndex;':''}
  uniform vec4 u_previewLocalPosition[${lightLimit}],u_previewLocalDirection[${lightLimit}],u_previewLocalColor[${lightLimit}],u_previewLocalSpecular[${lightLimit}],u_previewLocalOptions[${lightLimit}];
 
  `);
@@ -48,6 +49,18 @@ export function lightFragmentShader(fragment:string,worldLighting:boolean,lightL
   if(p.w>.5){float radial=clamp((1.-clamp(distance/c.w,0.,1.))*o.x,0.,1.);weight=radial*radial;}
   if(p.w>1.5){float angular=clamp(clamp((clamp(dot(normalize(d.xyz),-l),0.,1.)+o.y)*o.z,0.,1.)*d.w,0.,1.);weight*=angular*angular;}
   if(weight<=0.)continue;
+  ${shadows?`if(i==u_shadowIndex && distance>0.){
+   vec3 tangent=normalize(cross(l,abs(l.z)>.9?vec3(0.,1.,0.):vec3(0.,0.,1.)));
+   vec3 bitangent=cross(l,tangent);
+   float bias=(.00008+(.001+.004*(1.-max(0.,dot(n,l))))*distance/c.w);
+   float reference=distance/c.w-bias;
+   float coverage=0.;
+   for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){
+    vec3 ray=-l+(float(a)*tangent+float(b)*bitangent)*.003;
+    coverage+=step(reference,texture(u_localDepth,ray).r);
+   }
+   weight*=coverage/9.;
+  }`:''}
   float lambert=clamp(${doubleLambert?'-1.+2.*dot(n,l)':'dot(n,l)'},0.,1.);
   float factor=lambert>0.?pow(max(clamp(dot(n,normalize(eye+l)),0.,1.),.0001),max(power,0.)):0.;
   diffuseLight+=c.rgb*lambert*weight;specularLight+=u_previewLocalSpecular[i].rgb*factor*weight;

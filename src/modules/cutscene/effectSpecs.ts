@@ -26,6 +26,7 @@ export const pointSchema = z.strictObject({
   specularColor: rgb.optional(),
   opaque: z.boolean().optional(),
   transparent: z.boolean().optional(),
+  shadow: z.boolean().optional(),
 });
 export const spotSchema = pointSchema.extend({
   target: vec,

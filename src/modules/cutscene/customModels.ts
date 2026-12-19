@@ -125,6 +125,7 @@ export function pointProperties(p: PointSource) {
     specularColorR: shine[0],
     specularColorG: shine[1],
     specularColorB: shine[2],
+    ...(p.shadow===undefined?{}:{shadowCasting:p.shadow}),
     lightOpaque: p.opaque??true,
     lightTransparent: p.transparent??true,
   };

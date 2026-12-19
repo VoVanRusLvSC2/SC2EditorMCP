@@ -404,8 +404,8 @@ export const manualCoverage={
       ],
       "title": "AO и spot shadows",
       "status": "partial",
-      "scope": "Depth-aware screen-space occlusion. Native shadow mapping remains unverified.",
-      "proof": "src/modules/cutscenePreview/postprocess.ts"
+      "scope": "WebGL2 depth cube for the first active local omni or spot shadow source. Opaque meshes and one light only. SSAO is approximate.",
+      "proof": "src/modules/cutscenePreview/localPass.ts"
     },
     {
       "id": "sound",

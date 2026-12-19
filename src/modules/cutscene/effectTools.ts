@@ -132,7 +132,7 @@ export function inspectFx(
         !(Number(a.range ?? a.attenuationFar) > Number(a.attenuationStart ?? 0))
       )
         issues.push("CHECK_ATTENUATION");
-      if (a.shadowCasting === "1") issues.push("SHADOW_PREVIEW_UNVERIFIED");
+      if (a.shadowCasting === "1") issues.push("SHADOW_PREVIEW_APPROXIMATE");
     }
     if (n.tag === "CCutsceneNodeModelMaterial") {
       if (!a.modelMaterialModel && !a.modelMaterialActor) issues.push("MATERIAL_LINK_MISSING");

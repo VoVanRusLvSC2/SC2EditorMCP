@@ -16,6 +16,7 @@ export interface PointSource {
   specularColor?: [number,number,number];
   opaque?: boolean;
   transparent?: boolean;
+  shadow?: boolean;
 }
 
 export type CutsceneValueKind =

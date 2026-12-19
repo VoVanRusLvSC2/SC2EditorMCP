@@ -21,6 +21,7 @@ import {mountTimeline} from './timeline.js';
 import {createLightingKernel} from './lighting.js';
 import {materialFactorySource} from './materialRuntime.js';import type {MaterialLibrary} from './materialRuntime.js';
 import {effectFactorySource} from './effectRuntime.js';import {createEffectFrames} from './effectFrames.js';import type {EffectLibrary} from './effectRuntime.js';
+import {createLocalPass} from "./localPass.js";
 import {createGpuRenderer} from './gpu.js';
 import {createPreviewKernel} from './kernel.js';import type {PreviewScene,SceneCamera} from './types.js';
 function player(scene:PreviewScene,initial:SceneCamera,startCamera:string,startMode:string,k:ReturnType<typeof createPreviewKernel>,gpu:typeof createGpuRenderer,lib:EffectLibrary,effects:typeof createEffectFrames,materials:MaterialLibrary,lightingFactory:typeof createLightingKernel,timelineFactory:typeof mountTimeline,environmentFactory:typeof createEnvironmentKernel,playbackFactory:typeof createPlaybackKernel,audioFactory:typeof createAudioPlayer,postFactory:typeof createPostprocess,subtitleFactory:typeof createSubtitleRuntime,navigationFactory:typeof createCameraNavigation,cullingFactory:typeof createFrustumCulling,textureAdapterFactory:typeof createMaterialTextureAdapter,materialPreviewFactory:typeof createMaterialPreviewAdapter,compositionFactory:typeof createFrameComposition,inspectorFactory:typeof createObjectInspector,editorFactory:typeof mountEditorUi,captureFactory:typeof createCaptureController,loading:(percent:number,stage:string)=>void){
@@ -88,5 +89,5 @@ export function previewPage(scene:PreviewScene,orbit:SceneCamera,camera:string,m
 
 // The viewer embeds source rather than importing modules from disk.
 function gpuRendererSource(){
- return "((skinVertexShader,lightFragmentShader)=>("+createGpuRenderer.toString()+"))("+skinVertexShader.toString()+","+lightFragmentShader.toString()+")";
+ return "((skinVertexShader,lightFragmentShader,createLocalPass)=>("+createGpuRenderer.toString()+"))("+skinVertexShader.toString()+","+lightFragmentShader.toString()+","+createLocalPass.toString()+")";
 }
