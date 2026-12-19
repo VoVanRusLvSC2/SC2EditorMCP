@@ -161,3 +161,30 @@ test("Editor 98745 omits Glaze on animated 1.3 catalog tracks without changing r
   assert.equal(mode(link, "1.4")?.source, "unresolved");
   assert.equal(mode(link, "1.3", false)?.source, "unresolved");
 });
+
+test("Halo inspection resolves shared targets and overlap across pages without assuming native rendering", () => {
+  const doc = new CutsceneDocument(`<CutsceneState>
+   <CCutsceneNodeFolder guid="11" visible="0">
+     <CCutsceneNodeActor guid="12" halo="1"/>
+     <CCutsceneNodeHaloController guid="13"/>
+   </CCutsceneNodeFolder>
+   <CCutsceneNodeActor guid="1" halo="1" name="Relay"><CCutsceneElementObject guid="2" start="20" duration="50"/></CCutsceneNodeActor>
+   <CCutsceneNodeActor guid="3" halo="0"/>
+   <CCutsceneNodeHaloController guid="4"><CCutsceneElementObject guid="5" duration="80"/></CCutsceneNodeHaloController>
+   <CCutsceneNodeHaloController guid="6"><CCutsceneElementObject guid="7" start="45" duration="25"/></CCutsceneNodeHaloController>
+ </CutsceneState>`);
+  const at = (t: number) => inspectFx(doc, "effects", t, 1, 1);
+  assert.equal(at(19).halo?.registeredActors, 2);
+  assert.ok(at(19).items[0].issues.includes("HALO_TARGETS_OUTSIDE_WINDOW"));
+  assert.equal(at(20).halo?.controllersInWindow, 1);
+  assert.deepEqual(at(20).halo?.actors, [{ guid: "1", name: "Relay" }]);
+  assert.equal(at(45).halo?.controllersInWindow, 2);
+  assert.equal(at(45).items.length, 1);
+  assert.ok(at(45).items[0].issues.includes("HALO_CONTROLLER_OVERLAP"));
+  assert.equal(at(45).halo?.editor.nativeContour, "unverified");
+  assert.equal(at(70).halo?.actorsInWindow, 0);
+  assert.equal(at(70).halo?.controllersInWindow, 1);
+  assert.ok(!at(70).items[0].issues.includes("HALO_CONTROLLER_OVERLAP"));
+  assert.equal(at(80).halo?.controllersInWindow, 0);
+  assert.equal(inspectFx(doc, "materials", 45).halo, undefined);
+});

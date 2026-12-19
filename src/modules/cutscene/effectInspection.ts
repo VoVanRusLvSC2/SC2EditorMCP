@@ -61,17 +61,23 @@ export function createFxInspection(doc: CutsceneDocument, time: number, quality?
       replacements.set(n.parentId, (replacements.get(n.parentId) ?? 0) + 1);
     }
   }
+  function inScope(node: XmlNode) {
+    let n: XmlNode | undefined = node;
+    while (n) {
+      if (!visible(n)) return false;
+      n = n.parentId === null ? undefined : doc.nodes[n.parentId];
+    }
+    return true;
+  }
+  const controllers = doc.nodes.filter((n) => n.tag === "CCutsceneNodeHaloController");
   const haloTargets = doc.nodes.filter(
     (n) => n.tag === "CCutsceneNodeActor" && ["1", "true"].includes(n.attrs.halo),
   );
+  const currentTargets = haloTargets.filter(inScope);
+  const currentControllers = controllers.filter(inScope);
   function status(node: XmlNode, issues: string[]) {
     const a = node.attrs;
-    let active = true,
-      n: XmlNode | undefined = node;
-    while (n) {
-      if (!visible(n)) active = false;
-      n = n.parentId === null ? undefined : doc.nodes[n.parentId];
-    }
+    const active = inScope(node);
     if ((counts.get(a.guid) ?? 0) > 1) issues.push("DUPLICATE_GUID");
     for (const [keys, issue] of [
       [["lightGUID", "lightGuid"], "LIGHT_GUID_UNRESOLVED"],
@@ -92,6 +98,8 @@ export function createFxInspection(doc: CutsceneDocument, time: number, quality?
     if (node.tag === "CCutsceneNodeHaloController") {
       issues.push("HALO_CHECK_FILE_REFERENCE_98745");
       if (!haloTargets.length) issues.push("HALO_NO_TARGET");
+      else if (active && !currentTargets.length) issues.push("HALO_TARGETS_OUTSIDE_WINDOW");
+      if (active && currentControllers.length > 1) issues.push("HALO_CONTROLLER_OVERLAP");
     }
     if (node.tag.endsWith("ActorMsg"))
       issues.push("ACTOR_MESSAGE_REQUIRES_ENGINE", "ACTOR_MESSAGE_SAVE_RISK_98745");
@@ -117,7 +125,28 @@ export function createFxInspection(doc: CutsceneDocument, time: number, quality?
     }
     return active;
   }
-  return status;
+  const refs = (nodes: XmlNode[]) =>
+    nodes.slice(0, 50).map((n) => ({ guid: n.attrs.guid, name: n.attrs.name }));
+  const halo =
+    controllers.length || haloTargets.length
+      ? {
+          targetScope: "scene",
+          registeredActors: haloTargets.length,
+          actorsInWindow: currentTargets.length,
+          controllersInWindow: currentControllers.length,
+          actors: refs(currentTargets),
+          controllers: refs(currentControllers),
+          truncated: currentTargets.length > 50 || currentControllers.length > 50,
+          editor: {
+            build: "5.0.17.98745",
+            missingIconLabel: "CutsceneNodeHaloController",
+            nativeContour: "unverified",
+          },
+          scope:
+            "Authored windows before filters, shot selection and time links. WebGL uses the last eligible controller.",
+        }
+      : undefined;
+  return Object.assign(status, { halo });
 }
 
 // LightLab on Editor 98745 displayed the endpoint at the authored range.
@@ -228,6 +257,7 @@ export function inspectFx(
     total: selected.length,
     offset,
     items,
+    ...(domain === "effects" && status.halo ? { halo: status.halo } : {}),
     engineValidated: false,
   };
 }

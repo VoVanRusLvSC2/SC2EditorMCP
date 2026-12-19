@@ -66,7 +66,7 @@ export function parsePreviewScene(source:string,file:string,options:{ticksPerSec
   return {...gate(n),values,windows,curves:curves(n)};
  });
  if(halos.length>256)throw Error('CUTSCENE_HALO_BUDGET');
- if(halos.length)issues.push({code:'HALO_RIM_APPROXIMATE',detail:'WebGL2 uses rim emission. Editor 98745 reported a missing CutsceneNodeHaloController file reference in a local probe.'});
+ if(halos.length)issues.push({code:'HALO_RIM_APPROXIMATE',detail:'WebGL2 approximates rim emission. Editor 98745 lacks the CutsceneNodeHaloController icon label. The native contour was not visible in the reference probe.'});
  const fog=nodes.filter(n=>n.tag==='CCutsceneNodeFog').map(n=>({...gate(n),id:n.attrs.guid??String(n.id),name:n.attrs.name??'Fog',enabled:enabled(n),windows:n.childIds.map(id=>byId.get(id)!).filter(c=>c.tag==='CCutsceneElementObject').map(window),color:vector(n.attrs.fogColor,[.5,.5,.5]),density:Math.max(0,number(n.attrs.fogDensity,0)),falloff:Math.max(0,number(n.attrs.fogFalloff,0)),startHeight:number(n.attrs.fogStartHeight,0),curves:curves(n)}));
  function level(raw?:string){
   if(raw===undefined)return undefined;

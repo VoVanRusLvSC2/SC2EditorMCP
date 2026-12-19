@@ -134,7 +134,16 @@ All actors with the halo flag share the controller. Check `HALO_NO_TARGET`
 if none responds and verify file-reference warnings in a separate test mod.
 The OpticsLab Halo test in Editor 98745 reported
 `Missing file reference: CutsceneNodeHaloController`. Only the WebGL preview
-showed the contour in this configuration.
+showed the contour in this configuration. The installed EditorFiles catalog
+has no icon label for this controller. That missing label does not explain
+whether a given model can render the contour.
+
+Check the scene-wide `halo` summary in `cutscene.effects.inspect` at each
+intended peak. All opted-in actors share the controller. Actor and controller
+windows respect hidden or disabled parents. The summary precedes filters,
+shot selection and linked times. Overlapping controllers raise
+`HALO_CONTROLLER_OVERLAP` because preview order can mask a pulse. A target
+outside its authored lifetime raises `HALO_TARGETS_OUTSIDE_WINDOW`.
 
 ### Sound duration in native documents
 

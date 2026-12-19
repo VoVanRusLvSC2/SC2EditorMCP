@@ -119,7 +119,7 @@ const fields: Record<string, string[]> = {
   "live.cutscene.export": ["passed", "inspection"],
   "cutscene.materials.inspect": ["total","offset","time","items","sourceSha256","passed","retention"],
   "cutscene.lighting.inspect": ["total","offset","time","items","sourceSha256","passed","retention"],
-  "cutscene.effects.inspect": ["total","offset","time","items","sourceSha256","passed","retention"],
+  "cutscene.effects.inspect": ["total","offset","time","items","halo","sourceSha256","passed","retention"],
   "cutscene.compare_frames": ["width","height","changedPixels","changedFraction","meanAbsoluteError","maximum","rmse","channelDelta","resampled","threshold","maxChangedFraction","passed"],
   "cutscene.optimize": ["dryRun","removed","original","skipped","staged","expectedSourceSha256","apply","validation"],
   "cutscene.timeline.inspect": timelineFields,
