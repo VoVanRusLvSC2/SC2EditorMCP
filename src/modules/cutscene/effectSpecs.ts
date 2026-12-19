@@ -48,7 +48,32 @@ const halo = z.strictObject({
   emission: multiplier,
 });
 const as = id.optional();
+const color = z.union([rgb, z.string().regex(/^#[0-9a-f]{6}$/i)]);
 export const effectSchemas = [
+  z.strictObject({
+    op: z.literal("director.fades"),
+    director: ref.optional(),
+    as,
+    duration: tick.positive(),
+    fadeIn: tick.positive(),
+    fadeOut: tick.positive(),
+    color: color.optional(),
+  }),
+  z
+    .strictObject({
+      op: z.literal("actor.tint"),
+      actor: ref,
+      color: color.optional(),
+      keys: z
+        .array(z.strictObject({ time: tick, color }))
+        .min(2)
+        .max(256)
+        .optional(),
+    })
+    .refine(
+      (op) => (op.color === undefined) !== (op.keys === undefined),
+      "Choose a color or timed keys",
+    ),
   z.strictObject({
     op: z.literal("camera.focus"),
     camera: ref,
@@ -104,6 +129,7 @@ export const effectSchemas = [
     op: z.literal("halo.add"),
     name: id,
     actors: z.array(ref).min(1).max(256),
+    lockedToEnd: z.boolean().optional(),
     as,
     parent: ref.optional(),
     start: tick.optional(),

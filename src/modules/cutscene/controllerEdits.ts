@@ -69,7 +69,16 @@ export function editController(
     make({
       nativeType: "CCutsceneNodeHaloController",
       attrs: { name: op.name, ...attrs },
-      children: [{ nativeType: "CCutsceneElementObject", attrs: { start, duration: op.duration } }],
+      children: [
+        {
+          nativeType: "CCutsceneElementObject",
+          attrs: {
+            start,
+            duration: op.duration,
+            ...(op.lockedToEnd === undefined ? {} : { lockedToEnd: op.lockedToEnd }),
+          },
+        },
+      ],
     }),
   );
   for (const actor of op.actors) {
@@ -138,4 +147,105 @@ export function planFocus(
     previous = time;
   }
   return properties;
+}
+
+type Tint = Extract<EffectOperation, { op: "actor.tint" }>;
+type Fade = Extract<EffectOperation, { op: "director.fades" }>;
+
+function normalizedColor(value: TintColor) {
+  if (typeof value === "string" && /^#[\da-f]{6}$/i.test(value)) {
+    return [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16) / 255);
+  }
+  if (
+    !Array.isArray(value) ||
+    value.length !== 3 ||
+    value.some((x) => !Number.isFinite(x) || x < 0 || x > 1)
+  )
+    throw Error("CUTSCENE_COLOR_RANGE");
+  return value;
+}
+type TintColor = NonNullable<Fade["color"]>;
+
+/** Only author a new pair. A timed fade already in the scene may use links,
+ * priorities or an intentional hold. Never replace or mask it implicitly. */
+export function addDirectorFades(
+  doc: CutsceneDocument,
+  op: Fade,
+  selector: (ref: Selection) => Selection,
+  make: (spec: NativeNodeSpec) => NativeNodeSpec,
+) {
+  const all = doc.nodes.filter((n) => n.tag === "CCutsceneNodeDirector");
+  const director =
+    op.director !== undefined
+      ? doc.resolve(selector(op.director))
+      : all.length === 1
+        ? all[0]
+        : undefined;
+  if (!director || director.tag !== "CCutsceneNodeDirector") throw Error("CUTSCENE_FADE_DIRECTOR");
+  const { duration, fadeIn, fadeOut } = op;
+  if (
+    ![duration, fadeIn, fadeOut].every((v) => Number.isSafeInteger(v) && v > 0) ||
+    fadeIn + fadeOut >= duration
+  )
+    throw Error("CUTSCENE_FADE_WINDOW");
+  for (const id of director.childIds) {
+    const node = doc.nodes[id];
+    if (node.tag === "CCutsceneNodeFade") throw Error("CUTSCENE_FADE_TRACK_EXISTS");
+    if (node.tag === "CCutsceneNodeEndScene") {
+      for (const child of node.childIds) {
+        const end = doc.nodes[child];
+        if (
+          end.tag === "CCutsceneElementEndScene" &&
+          (end.attrs.startLinkGuid || Number(end.attrs.start ?? 0) !== duration)
+        )
+          throw Error("CUTSCENE_FADE_END_MISMATCH");
+      }
+    }
+  }
+  const rgb = channels("color", normalizedColor(op.color ?? "#000000"));
+  const block = (start: number, length: number, enter: boolean) => ({
+    nativeType: "CCutsceneElementFade",
+    attrs: { start, duration: length, ...rgb, amount: 1, unfadedAmount: 0, fadeIn: enter },
+  });
+  return {
+    target: doc.addNode(
+      { nodeId: director.id },
+      make({
+        nativeType: "CCutsceneNodeFade",
+        attrs: { name: "Fade In / Fade Out", holdFade: true },
+        children: [block(0, fadeIn, true), block(duration - fadeOut, fadeOut, false)],
+      }),
+    ),
+  };
+}
+
+/** Actor attributes are fractions. SC2 PropertyCurve values use UI units (white = 255). */
+export function planActorTint(doc: CutsceneDocument, op: Tint, actor: Selection) {
+  const node = doc.resolve(actor);
+  if (node.tag !== "CCutsceneNodeActor" || !node.attrs.guid) throw Error("CUTSCENE_EXPECTED_ACTOR");
+  for (const id of node.childIds) {
+    const c = doc.nodes[id];
+    if (
+      c.tag === "CCutsceneNodePropertyValue" &&
+      /^tintColor(Red|Green|Blue|R|G|B)$/i.test(c.attrs.propertyName ?? "")
+    )
+      throw Error("CUTSCENE_TINT_TRACK_EXISTS");
+  }
+  if (
+    (op.color === undefined) === (op.keys === undefined) ||
+    (op.keys && (op.keys.length < 2 || op.keys.length > 256))
+  )
+    throw Error("CUTSCENE_TINT_INPUT");
+  const colors = op.keys ?? [{ time: 0, color: op.color! }];
+  let previous = -1;
+  const keys = colors.map(({ time, color }) => {
+    if (!Number.isSafeInteger(time) || time <= previous) throw Error("CUTSCENE_TINT_TIME_ORDER");
+    previous = time;
+    return { time, values: normalizedColor(color) };
+  });
+  return ["Red", "Green", "Blue"].map((suffix, i) => ({
+    property: "tintColor" + suffix,
+    base: keys[0].values[i],
+    keyframes: keys.map(({ time, values }) => ({ time, value: 255 * values[i] })),
+  }));
 }

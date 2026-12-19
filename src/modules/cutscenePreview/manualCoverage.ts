@@ -303,8 +303,8 @@ export const manualCoverage={
       ],
       "title": "Director Fade",
       "status": "supported",
-      "scope": "Amount/unfadedAmount, fadeIn/out, color, hold и priority; GPU и software имеют общий расчёт.",
-      "proof": "src/tests/cutsceneManual.test.ts"
+      "scope": "director.fades adds one editable pair. GPU and software share amount, direction, color, hold and priority.",
+      "proof": "src/tests/cutsceneColor.test.ts"
     },
     {
       "id": "end",
@@ -607,8 +607,8 @@ export const manualCoverage={
       ],
       "title": "Opacity/Tint/Height Offset и Team Color",
       "status": "partial",
-      "scope": "Geometry scalar opacity/tint/height offset + diffuse team color; effects inheritance/emissive team-color parity не завершены.",
-      "proof": "src/tests/cutsceneManual.test.ts"
+      "scope": "actor.tint sets a normalized static or keyed color. Opacity, height offset and diffuse team color have partial preview support. Effect inheritance remains unverified.",
+      "proof": "src/tests/cutsceneColor.test.ts"
     },
     {
       "id": "actor-system",

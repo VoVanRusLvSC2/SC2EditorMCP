@@ -1,5 +1,5 @@
 import {editBinding} from "./bindingEdits.js";
-import {editController,planFocus} from "./controllerEdits.js";
+import {addDirectorFades,editController,planActorTint,planFocus} from "./controllerEdits.js";
 import {editSequence} from "./sequenceEdits.js";
 import type {Bake} from "./bakeLight.js";
 import {aimAngles,localProperties} from "./lightShapes.js";
@@ -654,6 +654,17 @@ function editEffects(edit:SceneEdit,bake?:Bake) {
  switch(op.op){
   case 'sound.update':case 'speech.update':case 'attachment.update':case 'lookAt.update':
     return editBinding(doc,op,r=>resolveAlias(r,aliases));
+  case 'director.fades':
+    return addDirectorFades(doc,op,r=>resolveAlias(r,aliases),stableSpec);
+  case 'actor.tint':{
+    const actor=resolveAlias(op.actor,aliases);
+    const object={guid:doc.resolve(actor).attrs.guid};
+    for(const {property,base,keyframes} of planActorTint(doc,op,actor)){
+      doc.setAttribute(object,property,base);
+      if(keyframes.length>1)editAnimation({...edit,operation:{op:'property.animate',object,property,keyframes}});
+    }
+    return {};
+  }
   case 'halo.add':case 'halo.update':case 'halo.target':case 'rtt.retarget':
     return editController(doc,op,r=>resolveAlias(r,aliases),stableSpec);
   case 'curve.autokey': case 'timeline.split': case 'timeline.place': case 'timeline.splice':return editSequence(doc,op,r=>resolveAlias(r,aliases),stableSpec);

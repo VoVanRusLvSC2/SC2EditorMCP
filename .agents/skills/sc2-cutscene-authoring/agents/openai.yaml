@@ -1,0 +1,3 @@
+interface:
+  display_name: "SC2 Cutscene Authoring"
+  short_description: "Stage native SC2 scenes with fades and light cues"

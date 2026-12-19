@@ -1,5 +1,6 @@
 import { createFacialKernel } from "./facialRuntime.js";
 import { createEnvironmentKernel } from "./environment.js";
+import { createMaterialPreviewAdapter } from "./materialPreview.js";
 import { rasterMaterials } from "./materialRaster.js";
 import sharp from "sharp";
 import { createPreviewKernel } from "./kernel.js";
@@ -53,6 +54,9 @@ export async function renderCutscene(
         state.camera)
       : state.camera!;
   const fog = environment.fog(scene, time);
+  const halo = scene.halos?.length
+    ? createMaterialPreviewAdapter().halo(scene, k, state)
+    : undefined;
   if (width * height > 2073600) throw new Error("CUTSCENE_PREVIEW_PIXEL_BUDGET");
   const rgba = Buffer.alloc(width * height * 4),
     depth = new Float32Array(width * height).fill(Infinity);
@@ -82,6 +86,7 @@ export async function renderCutscene(
   for (const entry of state.actors) {
     if (!entry.visible || entry.opacity <= 0) continue;
     visibleActors++;
+    const rim = halo?.(entry.actor);
     const mesh = entry.mesh;
     if (!mesh || !entry.pose) {
       const center = k.project(entry.actor.position, camera, width, height);
@@ -200,6 +205,7 @@ export async function renderCutscene(
             at = y * width + x;
           if (z >= depth[at]) continue;
           let pixel = color.map((v) => v / 255).concat(1);
+          let surfacePosition: number[] | undefined;
           if (material) {
             const f = [(wa / a[2]) * z, (wb / b[2]) * z, (wc / c[2]) * z],
               uvSets = (mesh.uvSets ?? []).map((uv) =>
@@ -209,11 +215,24 @@ export async function renderCutscene(
               vc = [0, 1, 2, 3].map((c) =>
                 ids.reduce((n, id, j) => n + (mesh.colors?.[id * 4 + c] ?? 1) * f[j], 0),
               );
+            surfacePosition = p;
             pixel = material.shade(uvSets, normal, p, vc, camera.eye);
             if (pixel[3] <= 0.003) continue;
             if (!material.blend) pixel[3] = 1;
           }
           for (let j = 0; j < 3; j++) pixel[j] *= entry.tint[j];
+          if (rim && rim[3] > 0) {
+            const point =
+              surfacePosition ??
+              [0, 1, 2].map(
+                (axis) =>
+                  ((world[ids[0]][axis] * wa) / a[2] +
+                    (world[ids[1]][axis] * wb) / b[2] +
+                    (world[ids[2]][axis] * wc) / c[2]) *
+                  z,
+              );
+            applyPreviewRim(pixel, normal, point, camera.eye, rim);
+          }
           if (!mesh.materials?.[batch?.material ?? -1]?.standard?.unfogged && fog.density) {
             const point = [0, 1, 2].map((c) =>
                 ids.reduce((n, id, j) => n + world[id][c] * [wa, wb, wc][j], 0),
@@ -312,4 +331,23 @@ async function compositeSceneText(
           rgba[at * 4 + c] = Math.round(pixels[from + c] * alpha + rgba[at * 4 + c] * (1 - alpha));
       }
   }
+}
+
+/** Match the WebGL angular response using the software rasterizer's face normals. */
+export function applyPreviewRim(
+  pixel: number[],
+  normal: number[],
+  point: number[],
+  eye: number[],
+  rim: number[],
+) {
+  if (!(rim[3] > 0)) return;
+  const x = eye[0] - point[0],
+    y = eye[1] - point[1],
+    z = eye[2] - point[2];
+  const length = Math.hypot(x, y, z) * Math.hypot(...normal);
+  if (!(length > 0)) return;
+  const facing = Math.abs(normal[0] * x + normal[1] * y + normal[2] * z) / length;
+  const weight = Math.max(0, 1 - facing) ** Math.min(32, Math.max(0.25, 4 / rim[3]));
+  for (let i = 0; i < 3; i++) pixel[i] += rim[i] * weight;
 }

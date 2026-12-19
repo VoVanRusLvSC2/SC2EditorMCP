@@ -117,9 +117,12 @@ export function lightFragmentShader(fragment:string,worldLighting:boolean,lightL
   const rawKey=`(lambert>0.?pow(max(clamp(-dot(${halfVector},normal),0.,1.),.0001),${power}):0.)`;
   fragment=fragment.replace('(useLightmap ? vec3(0.0) : spec) * u_environmentMultipliers.z',`(useLightmap?vec3(0.):u_previewSpecColor*${rawKey}+previewLocalSpecular)*u_environmentMultipliers.z`);
  }
- const fogEnd=fragment.lastIndexOf('}');fragment=fragment.slice(0,fogEnd)+`if(u_previewHalo.w>0.){
+ const fogEnd=fragment.lastIndexOf('}');fragment=fragment.slice(0,fogEnd)+`materialColor.rgb*=u_previewTintOpacity.rgb;
+ // A black actor can still have an emissive silhouette. Opacity and fog apply to both.
+ if(u_previewHalo.w>0.){
  float edge=1.-clamp(abs(dot(normalize(v_previewWorldNormal),normalize(u_previewFogEye-v_worldPosition))),0.,1.);
  materialColor.rgb+=u_previewHalo.rgb*pow(edge,clamp(4./u_previewHalo.w,.25,32.));
-}materialColor.rgb*=u_previewTintOpacity.rgb;materialColor.a*=u_previewTintOpacity.a;if(materialColor.a<=0.)discard;if(u_previewFog.a>0.&&u_previewUnfogged<.5){vec3 fogVector=v_worldPosition-u_previewFogEye;float density=u_previewFog.a*length(fogVector)*exp(clamp((u_previewFogHeight.y-u_previewFogEye.z)*u_previewFogHeight.x,-88.,88.));if(abs(fogVector.z)>.01){float slope=u_previewFogHeight.x*fogVector.z;if(slope==0.)density=0.;else{float bounded=clamp(slope,-88.,88.);density*=(1.-exp(-bounded))/bounded;}}float f=clamp(density,0.,1.);materialColor.rgb=mix(materialColor.rgb,u_previewFog.rgb,f);}`+fragment.slice(fogEnd);
+}
+ materialColor.a*=u_previewTintOpacity.a;if(materialColor.a<=0.)discard;if(u_previewFog.a>0.&&u_previewUnfogged<.5){vec3 fogVector=v_worldPosition-u_previewFogEye;float density=u_previewFog.a*length(fogVector)*exp(clamp((u_previewFogHeight.y-u_previewFogEye.z)*u_previewFogHeight.x,-88.,88.));if(abs(fogVector.z)>.01){float slope=u_previewFogHeight.x*fogVector.z;if(slope==0.)density=0.;else{float bounded=clamp(slope,-88.,88.);density*=(1.-exp(-bounded))/bounded;}}float f=clamp(density,0.,1.);materialColor.rgb=mix(materialColor.rgb,u_previewFog.rgb,f);}`+fragment.slice(fogEnd);
  return fragment;
 }

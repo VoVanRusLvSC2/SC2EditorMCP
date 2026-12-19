@@ -1,5 +1,22 @@
 # Cutscene MCP guide
 
+## Color and Director transitions
+
+The default for standalone scenes is a native opening Fade In and closing Fade Out. See the [authoring skill](../.agents/skills/sc2-cutscene-authoring/SKILL.md). Add this pair once to a scene with one Director. Set `duration` to the scene length in milliseconds. An existing Fade layer, overlapping transitions or a conflicting End Scene marker stop the operation. Select a specific Director with `director` in a multi-Director file.
+
+```json
+[
+  { "op": "director.fades", "duration": 34000, "fadeIn": 800, "fadeOut": 1100 },
+  { "op": "actor.tint", "actor": "@ship", "keys": [
+    { "time": 0, "color": "#ffffff" },
+    { "time": 1400, "color": "#75dfff" },
+    { "time": 2900, "color": [1, 1, 1] }
+  ] }
+]
+```
+
+For a constant tint use `color` instead of `keys`. Each channel is normalized to 0–1. Hex input maps each byte to its fraction of 255. SC2 stores a neutral white actor attribute as 1, but a neutral white tint PropertyCurve key as 255. The operation converts key values automatically. Raw curves can also exceed 255. Animated tints create three editable native property tracks. To change existing keys use their selectors. Duplicate tint tracks are refused. For a full-scene native halo test set `lockedToEnd` on `halo.add`. A black model tint and a scene-length controller occur together in the SC2 UI corpus. The visible outline remains unverified for custom ships on 98745.
+
 ## Local model effects and light rigs
 
 A scene lives in the document under `Base.SC2Data/Cutscenes`. Use a draft
