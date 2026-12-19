@@ -168,9 +168,19 @@ block. A longer region may be intentional for a looping sound.
   quality. The materials report checks the local donor file and clip when
   available. Live export can include an inline `inspect` with domain
   `materials`, `lighting` or `effects` for one validated snapshot.
-* `cutscene.compare_frames` takes two equal-sized workspace PNG paths
-  (`first`, `second`) and a channel threshold. It compares sRGB bytes without
-  alpha. A positive `meanRgbDelta` means the second image has the higher mean.
+* `cutscene.compare_frames` reads PNG and JPEG from the workspace. Use
+  `firstRegion` and `secondRegion` with integer `left`, `top`, `width` and
+  `height` in the original image to exclude UI panels and timestamps.
+  Sizes must match unless `downsample: true` is requested for two regions
+  with the same aspect ratio. A pixel counts when any sRGB channel differs
+  by more than `threshold`. Alpha is ignored. `channelDelta` is the mean
+  signed RGB difference from the first view to the second. An optional
+  `maxChangedFraction` in [0,1] stops a failed batch. Allow for compression
+  noise in JPEG captures. Identical pixels alone cannot establish that the
+  correct camera or rendering engine ran.
+* `cutscene.coverage` with `detail: "features"` includes scoped
+  `referenceEditor` findings on tested features. The per-document
+  `editor` and `game` statuses remain independent of those observations.
 * `cutscene.optimize` produces a dry-run plan for linear numeric keys. Review
   tolerance in native units and use a property allowlist for mixed tracks.
   To stage, supply the returned `expectedSourceSha256` and `dryRun: false`.

@@ -180,6 +180,14 @@ test("bounded reduction pins holds and extrema and rejects duplicate times", () 
   );
   const report = cutsceneCoverage(undefined, undefined, "features");
   assert.equal(report.matrix?.length, 56);
+  const lens = report.matrix?.find((item) => item.id === "camera-dof");
+  assert.equal(lens?.create, "typed-subset");
+  assert.equal(lens?.referenceEditor?.build, "5.0.17.98745");
+  assert.equal(report.matrix?.find((item) => item.id === "terrain")?.referenceEditor, undefined);
+  assert.match(
+    report.matrix?.find((item) => item.id === "actor-system")?.referenceEditor?.limit ?? "",
+    /unresolved/,
+  );
   assert.ok(report.matrix?.every((item) => item.game === "not-run" && item.editor === "not-run"));
 });
 test("split preserves source time, numeric upsert avoids duplicates and splice refuses occupied edits", async (t) => {
@@ -283,6 +291,65 @@ test(
         if (i === 3) assert.equal(direct.changedPixels, 0);
         else assert.ok(direct[s.select[0]] > 0);
       }
+      const region = { left: 4, top: 2, width: 8, height: 8 };
+      const editorShot = await sharp({
+        create: { width: 16, height: 12, channels: 3, background: "#ff0000" },
+      })
+        .composite([{ input: image, left: region.left, top: region.top }])
+        .png()
+        .toBuffer();
+      await fs.writeFile(path.join(w.root, "editor.png"), editorShot);
+      await fs.writeFile(
+        path.join(w.root, "camera.jpg"),
+        await sharp(image).resize(16, 16).jpeg().toBuffer(),
+      );
+      const compare = "cutscene.compare_frames";
+      const framed = {
+        first: "editor.png",
+        firstRegion: region,
+        second: "a.png",
+        maxChangedFraction: 0,
+      };
+      const exact = await call(compare, framed);
+      assert.equal(exact.passed, true);
+      assert.equal(exact.changedPixels, 0);
+      assert.deepEqual(exact.channelDelta, [0, 0, 0]);
+      const jpeg = await call(compare, {
+        ...framed,
+        second: "camera.jpg",
+        downsample: true,
+        threshold: 8,
+      });
+      assert.equal(jpeg.passed, true);
+      assert.equal(jpeg.resampled, true);
+      assert.equal(jpeg.width, 8);
+      assert.deepEqual(jpeg.formats, ["png", "jpeg"]);
+      for (const [args, code] of [
+        [{ ...framed, firstRegion: { ...region, left: 10 } }, "CUTSCENE_FRAME_REGION"],
+        [{ ...framed, second: "camera.jpg" }, "CUTSCENE_FRAME_DIMENSIONS"],
+        [
+          { ...framed, firstRegion: { ...region, width: 7 }, downsample: true },
+          "CUTSCENE_FRAME_ASPECT",
+        ],
+      ] as const) {
+        const res = await client.callTool({ name: compare, arguments: args });
+        assert.equal(res.isError, true);
+        assert.match((res.content as Array<{ text: string }>)[0].text, new RegExp(code));
+      }
+      const gate = await client.callTool({
+        name: "modkit.batch",
+        arguments: {
+          steps: [
+            { id: "diff", tool: compare, args: { ...framed, firstRegion: { ...region, left: 0 } } },
+            { id: "later", tool: "cutscene.effects.inspect", args: { file } },
+          ],
+        },
+      });
+      const rejected = JSON.parse((gate.content as Array<{ text: string }>)[0].text);
+      assert.equal(rejected.ok, false);
+      assert.equal(rejected.steps.length, 1);
+      assert.equal(rejected.steps[0].result.changedFraction, 0.5);
+      assert.equal(rejected.steps[0].result.passed, false);
       const tool = "cutscene.effects.inspect";
       const { items } = await call(tool, { file });
       const retained = await call(tool, { file, expected: items, offset: items.length });

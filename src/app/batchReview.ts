@@ -120,7 +120,7 @@ const fields: Record<string, string[]> = {
   "cutscene.materials.inspect": ["total","offset","time","items","sourceSha256","passed","retention"],
   "cutscene.lighting.inspect": ["total","offset","time","items","sourceSha256","passed","retention"],
   "cutscene.effects.inspect": ["total","offset","time","items","sourceSha256","passed","retention"],
-  "cutscene.compare_frames": ["width","height","changedPixels","changedFraction","meanAbsoluteError","maximum","rmse"],
+  "cutscene.compare_frames": ["width","height","changedPixels","changedFraction","meanAbsoluteError","maximum","rmse","channelDelta","resampled","threshold","maxChangedFraction","passed"],
   "cutscene.optimize": ["dryRun","removed","original","skipped","staged","expectedSourceSha256","apply","validation"],
   "cutscene.timeline.inspect": timelineFields,
   "cutscene.timeline.conflicts": timelineFields,
@@ -321,6 +321,7 @@ export function validationFailed(tool: string, value: unknown) {
       (tool === "data.pulse_check" ||
         tool.startsWith("dialogue.") ||
         tool === "live.cutscene.export" ||
+        tool === "cutscene.compare_frames" ||
         tool === "cutscene.effects.inspect" ||
         tool === "cutscene.lighting.inspect" ||
         tool === "cutscene.materials.inspect"))

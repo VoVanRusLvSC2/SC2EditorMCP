@@ -257,7 +257,7 @@ export const manualCoverage={
       ],
       "title": "Depth of Field и shadow clip",
       "status": "partial",
-      "scope": "WebGL2 samples the focus disk with near and far depth rejection, distance falloffs or lens controls. Native doftype and shadow clip remain unverified.",
+      "scope": "camera.focus authors native type 2 lens tracks. WebGL2 approximates depth rejection and falloffs. Blur radius and shadow clipping remain unverified.",
       "proof": "src/modules/cutscenePreview/postprocess.ts"
     },
     {
@@ -416,7 +416,7 @@ export const manualCoverage={
       ],
       "title": "Звуки, вариации, pitch, volume, 3D",
       "status": "partial",
-      "scope": "Embedded CASC SoundData assets; deterministic variation, locale, pause/seek/speed, volume/pitch and WebAudio 2D/3D. IMA/DVI ADPCM WAVE preview transcodes to PCM16. Native mixer/envelopes/flags and MasterSound still incomplete.",
+      "scope": "Independent local recording and clip lengths. Embedded CASC SoundData, variation, locale, pause/seek/speed, volume/pitch and WebAudio 2D/3D. IMA/DVI ADPCM WAVE preview transcodes to PCM16. Native mixer/envelopes/flags and MasterSound still incomplete.",
       "proof": "src/modules/cutscenePreview/audioRuntime.ts"
     },
     {
@@ -618,7 +618,7 @@ export const manualCoverage={
       ],
       "title": "Alias, Finder Tag, physics, FXA, variation и walk",
       "status": "partial",
-      "scope": "Facial clips, attachment transforms and timed HaloController rim emission. Actor messaging and physics remain unverified.",
+      "scope": "Facial clips, attachment transforms and WebGL HaloController rim emission. Native Halo produced no visible contour in OpticsLab. Actor messaging and physics remain unverified.",
       "proof": "src/modules/cutscenePreview/facialRuntime.ts"
     },
     {

@@ -89,60 +89,12 @@ export function planReduction(doc: CutsceneDocument, tolerance: number, properti
   return { original, removed: ops.length, tracks, skipped, tolerance, operations: ops };
 }
 
-async function compareFrames(
-  workspace: CutsceneWorkspace,
-  first: string,
-  second: string,
-  threshold: number,
-) {
-  const { default: sharp } = await import("sharp");
-  const read = async (file: string) => {
-    const src = await workspace.workspace.binary.read(file);
-    if (!src.bytes.length || src.bytes.length > 32 * 1024 * 1024)
-      throw Error("CUTSCENE_FRAME_SIZE");
-    const buf = sharp(src.bytes, { limitInputPixels: 4096 * 2160 });
-    const meta = await buf.metadata();
-    if (meta.format !== "png" || (meta.pages ?? 1) !== 1) throw Error("CUTSCENE_FRAME_PNG");
-    return buf.toColourspace("srgb").removeAlpha().raw().toBuffer({ resolveWithObject: true });
-  };
-  const a = await read(first),
-    b = await read(second),
-    { width, height } = a.info;
-  if (width !== b.info.width || height !== b.info.height) throw Error("CUTSCENE_FRAME_DIMENSIONS");
-  let firstSum = 0,
-    secondSum = 0;
-  let abs = 0,
-    square = 0,
-    changedPixels = 0,
-    maximum = 0;
-  for (let i = 0; i < a.data.length; i += 3) {
-    let peak = 0;
-    for (let c = 0; c < 3; c++) {
-      const v = Math.abs(a.data[i + c] - b.data[i + c]);
-      firstSum += a.data[i + c];
-      secondSum += b.data[i + c];
-      peak = Math.max(peak, v);
-      abs += v;
-      square += v * v;
-    }
-    maximum = Math.max(maximum, peak);
-    if (peak > threshold) changedPixels++;
-  }
-  return {
-    first,
-    second,
-    width,
-    height,
-    threshold,
-    changedPixels,
-    changedFraction: changedPixels / (width * height),
-    maximum,
-    meanAbsoluteError: abs / a.data.length,
-    meanRgbDelta: (secondSum - firstSum) / a.data.length,
-    rmse: Math.sqrt(square / a.data.length),
-    engineValidated: false,
-  };
-}
+const frameRegion = z.strictObject({
+  left: z.int().nonnegative(),
+  top: z.int().nonnegative(),
+  width: z.int().positive(),
+  height: z.int().positive(),
+});
 
 export function registerEffects(server: McpServer, workspace: CutsceneWorkspace) {
   const file = z.string().min(1).max(1024);
@@ -180,15 +132,22 @@ export function registerEffects(server: McpServer, workspace: CutsceneWorkspace)
     "cutscene.compare_frames",
     {
       description:
-        "Compare two workspace PNG frames at equal resolution in sRGB. Threshold is maximum channel delta per pixel.",
+        "Compare PNG or JPEG frames in sRGB. Optional regions use top-left pixels. Downsampling requires matching aspect ratios. Threshold uses maximum channel difference per pixel. Set maxChangedFraction to stop a failed batch.",
       annotations,
       inputSchema: z.object({
         first: file,
         second: file,
+        firstRegion: frameRegion.optional(),
+        secondRegion: frameRegion.optional(),
+        downsample: z.boolean().optional(),
+        maxChangedFraction: z.number().min(0).max(1).optional(),
         threshold: z.int().min(0).max(255).default(8),
       }),
     },
-    async (a) => text(await compareFrames(workspace, a.first, a.second, a.threshold)),
+    async (a) => {
+      const { compareFrames } = await import("./compareFrames.js");
+      return text(await compareFrames(workspace, a));
+    },
   );
   server.registerTool(
     "cutscene.optimize",
