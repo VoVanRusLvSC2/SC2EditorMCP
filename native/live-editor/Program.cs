@@ -29,6 +29,17 @@ internal static partial class LiveEditor {
     public string title; public bool enabled; public bool acceptsFiles;
   }
   private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
+  // Window inventory needs only the image path and creation time, not the process module list.
+  // Read both through the same query-only handle so a reused PID cannot mix identities.
+  [DllImport("kernel32.dll", EntryPoint="OpenProcess")]
+  private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenIdentityHandle(
+      uint access, bool inherit, uint processId);
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode)]
+  private static extern bool QueryFullProcessImageName(
+      Microsoft.Win32.SafeHandles.SafeProcessHandle process, uint flags, StringBuilder image, ref uint capacity);
+  [DllImport("kernel32.dll")]
+  private static extern bool GetProcessTimes(Microsoft.Win32.SafeHandles.SafeProcessHandle process,
+      out long created, out long exited, out long kernel, out long user);
   private static Window Read(IntPtr hwnd) {
     if (!IsWindowVisible(hwnd)) return null;
     uint pid; GetWindowThreadProcessId(hwnd, out pid);
@@ -40,14 +51,22 @@ internal static partial class LiveEditor {
       StringBuilder kind = new StringBuilder(64); GetClassName(hwnd, kind, kind.Capacity);
       if(kind.ToString()!="#32770" || GetWindow(hwnd,4)==IntPtr.Zero) return null;
     }
-    using (Process process = Process.GetProcessById((int)pid)) {
-      string name = Path.GetFileName(process.MainModule.FileName);
+    const uint QueryLimitedInformation = 0x1000;
+    using (var process = OpenIdentityHandle(QueryLimitedInformation, false, pid)) {
+      if (process.IsInvalid) return null;
+      var image = new StringBuilder(32768);
+      uint capacity = (uint)image.Capacity;
+      long created, exited, kernel, user;
+      if (!QueryFullProcessImageName(process, 0, image, ref capacity) ||
+          !GetProcessTimes(process, out created, out exited, out kernel, out user))
+        return null;
+      string name = Path.GetFileName(image.ToString());
       if (!String.Equals(name, "SC2Editor_x64.exe", StringComparison.OrdinalIgnoreCase) &&
           !String.Equals(name, "SC2Editor.exe", StringComparison.OrdinalIgnoreCase)) return null;
       uint owner; GetWindowThreadProcessId(hwnd, out owner);
       if (owner != pid) return null;
       return new Window { windowId=hwnd.ToInt64().ToString(), processId=(int)pid,
-        processStart=process.StartTime.ToUniversalTime().Ticks.ToString(), title=title.ToString(),
+        processStart=DateTime.FromFileTimeUtc(created).Ticks.ToString(), title=title.ToString(),
         enabled=IsWindowEnabled(hwnd), acceptsFiles=(GetWindowLongPtr(hwnd,-20).ToInt64() & 16)!=0 };
     }
   }
