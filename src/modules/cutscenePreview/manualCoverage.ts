@@ -629,7 +629,7 @@ export const manualCoverage={
       ],
       "title": "Все M3 материалы, postprocess и effects",
       "status": "partial",
-      "scope": "Timed single-material Glaze and Replacement in WebGL2. Native flags and layer ordering require Editor comparison.",
+      "scope": "Timed single-material Glaze and Replacement, world and local M3 emission, tails and ribbons in WebGL2. Native flags, particle forces and layer ordering require Editor comparison.",
       "proof": "src/modules/cutscenePreview/gpu.ts"
     }
   ],

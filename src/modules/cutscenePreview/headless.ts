@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 import type {Readable,Writable} from 'node:stream';
 import {createCaptureProtocol} from './captureProtocol.js';
 
-export interface WebglCapture {png:Buffer;frame:{time:number;width:number;height:number;camera:{id:string;name:string};renderer:string;triangles:number;drawCalls:number;localLights:number;eligibleLights?:number;omittedLights?:number;shadowPasses?:number;shadowBytes?:number;omittedShadows?:number;shadowIndex?:number;shadowIndices?:number[];lightLimit?:number;textureAnisotropy?:number;rttPasses:number;effectClamped:boolean;engineValidated:false;allSupported:false}}
+export interface WebglCapture {png:Buffer;frame:{time:number;width:number;height:number;camera:{id:string;name:string};renderer:string;triangles:number;drawCalls:number;localLights:number;eligibleLights?:number;omittedLights?:number;shadowPasses?:number;shadowBytes?:number;omittedShadows?:number;shadowIndex?:number;shadowIndices?:number[];lightLimit?:number;textureAnisotropy?:number;rttPasses:number;liveParticles?:number;liveRibbons?:number;droppedEffects?:number;effectClamped:boolean;engineValidated:false;allSupported:false}}
 export const captureBrowserArgs=(profile:string)=>[`--user-data-dir=${profile}`,'--headless=new','--remote-debugging-pipe','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update','--disable-sync','--mute-audio','about:blank'];
 const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 async function browserPath(){
