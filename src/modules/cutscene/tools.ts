@@ -183,6 +183,11 @@ const operationSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("filter.remove"), filter: selector }),
   z.object({
     op: z.literal("actor.add"),
+    localModel: z.strictObject({
+      role: z.enum(["subject", "effect", "background"]).optional(),
+      clip: z.string().min(1).max(256).nullable(),
+      playback: z.enum(["once", "loop", "stretch"]).optional(),
+    }).optional(),
     as: z.string().optional(),
     parent: selector.optional(),
     name: z.string().optional(),
@@ -295,6 +300,14 @@ const operationSchema = z.discriminatedUnion("op", [
   }),
   z.object({
     op: z.literal("light.add"),
+    point: z.strictObject({
+      position: z.tuple([z.number(), z.number(), z.number()]),
+      color: z.tuple([z.number(), z.number(), z.number()]),
+      range: z.number().positive(),
+      near: z.number().nonnegative().optional(),
+      intensity: z.number().nonnegative().optional(),
+      specular: z.number().nonnegative().optional(),
+    }).optional(),
     as: z.string().optional(),
     parent: selector.optional(),
     name: z.string().min(1),
@@ -332,6 +345,7 @@ const operationSchema = z.discriminatedUnion("op", [
   }),
   z.object({
     op: z.literal("camera.create"),
+    start: nativeTimeInput.optional(),
     as: z.string().optional(),
     id: z.string().min(1),
     nativeType: z.string().optional(),
@@ -703,7 +717,7 @@ function registerSceneEditing(server: McpServer, { workspace, schema }: Cutscene
     "cutscene.compose",
     {
       description:
-        "Create a complete scene in one transaction from schema-confirmed native objects. Refuses to guess unobserved camera/time serialization.",
+        "Compose a native scene. Use actor.add with localModel for verified workspace M3 clips, light.add with point for local lights, and camera.create start + duration for bounded shots.",
       inputSchema: z.object({
         file: z.string().min(1),
         name: z.string().optional(),

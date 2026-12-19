@@ -450,7 +450,8 @@ function dependencyHints(file: string): string[] {
   return hints.filter(([needle]) => normalized.includes(needle)).map(([, value]) => value);
 }
 
-export function readM3Metadata(buffer: Buffer): { valid: boolean; animations: string[]; attachmentPoints: string[]; error?: string } {
+export interface NativeModelSequence { name: string; start: number; end: number }
+export function readM3Metadata(buffer: Buffer, sequences?: NativeModelSequence[]): { valid: boolean; animations: string[]; attachmentPoints: string[]; error?: string } {
   if (buffer.length < 24) return { valid: false, animations: [], attachmentPoints: [], error: "file is shorter than an M3 header" };
   const magic = decodeM3Tag(buffer, 0);
   if (magic !== "MD34" && magic !== "MD33") return { valid: false, animations: [], attachmentPoints: [], error: `unsupported magic '${magic}'` };
@@ -480,7 +481,11 @@ export function readM3Metadata(buffer: Buffer): { valid: boolean; animations: st
       if (!size || section.offset + size * section.repetitions > buffer.length) continue;
       for (let index = 0; index < section.repetitions; index++) {
         const name = readReferenceString(section.offset + index * size + 8);
-        if (name) animations.add(name);
+        if (name) {
+          animations.add(name);
+          const base = section.offset + index * size;
+          if (magic === "MD34") sequences?.push({ name, start: buffer.readUInt32LE(base + 20), end: buffer.readUInt32LE(base + 24) });
+        }
       }
     } else if (section.tag === "ATT_") {
       const size = magic === "MD33" ? 16 : 20;

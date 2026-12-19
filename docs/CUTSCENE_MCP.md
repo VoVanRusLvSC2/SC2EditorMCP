@@ -287,3 +287,56 @@ The workspace and every extracted dependency directory from `SC2_ASSET_ROOTS` ar
 `actor.add` accepts a catalog Model ID or a custom model path and native transform values. Many `actor.add`, light and animation operations still fit in one atomic `cutscene.apply` call.
 
 See [the Russian asset/location guide](CUTSCENE_ASSETS.md) for the token-efficient Zerus/Kaldir workflow and the exact meaning of complete versus partial animation results.
+
+### Local M3 animation and picking
+
+Use `actor.add.localModel` inside `cutscene.compose` or `cutscene.apply` to bind a local MD34 sequence. Put the model under `Base.SC2Assets/Assets/` and pass its engine path starting with `Assets/`. This opt-in path reads the binary workspace, including staged assets. It rejects missing files, unresolvable clip names, duplicates and empty time intervals before the scene is written. Each referenced model is read once per request. A successful response includes `localModels` with the selected sequence range.
+
+```json
+{
+  "file": "Base.SC2Data/Cutscenes/Orbit.SC2Cutscene",
+  "operations": [
+    {
+      "op": "actor.add",
+      "as": "ship",
+      "name": "Pilot",
+      "modelPath": "Assets/Beacon07/Runner.m3",
+      "position": [0, 0, 0],
+      "duration": 34000,
+      "localModel": { "role": "subject", "clip": "Stand", "playback": "once" }
+    },
+    {
+      "op": "light.add",
+      "as": "lamp",
+      "name": "Drive",
+      "duration": 34000,
+      "point": {
+        "position": [-1.25, 0.6, 0],
+        "color": [0.09, 0.64, 1],
+        "intensity": 1.8,
+        "near": 0.15,
+        "range": 1.8
+      }
+    },
+    {
+      "op": "property.animate",
+      "object": "@lamp",
+      "property": "colorMultiplier",
+      "keyframes": [
+        { "time": 0, "value": 1.8 },
+        { "time": 1800, "value": 0.3 }
+      ]
+    }
+  ],
+  "dryRun": true
+}
+```
+
+- `subject` enables hit testing. `background` and `effect` disable it and lock the node to keep scenery out of the way. Select a subject as the owner of all parts that should move together.
+- `clip` must match a sequence name exactly. Use `clip: null` for static geometry. For separate M3A sources, catalog IDs or unrestricted legacy authoring, keep using the existing explicit layer and animation operations.
+- `once` uses the shorter of the sequence and object durations. `loop` repeats at native speed. `stretch` sets playback speed to the sequence duration divided by the requested duration. Times are native ticks. An object without a duration uses the original clip length for its animation block. A moving property curve alone does not populate the Animation Layer.
+- `light.add.point` emits a type 1 local source. Use normalized RGB, nonnegative intensity and optional specular strength, and 0 ≤ near < range in scene units. Animate the position and multiplier on the light itself. Use a lit hull material to receive light and a separate emissive texture for luminous details.
+- Use `camera.create.start` together with `duration` for a bounded camera object. A Director shot still needs `shot.add` at its start time. The preview timeline intersects Director shots with camera visibility. Position keys use the common scene clock.
+- For a backdrop sphere, check the distance from each camera to its center plus the radius against the far plane throughout every shot. Keep the camera inside the sphere. Scale camera coordinates, model offsets and local light ranges together. For articulated objects with nontrivial local axes, export the articulation on M3 bones and keep the actor transform for world placement.
+
+The clip preflight checks sequence metadata. Verify the actual geometry, textures, rig, lighting and camera cuts through `cutscene.preview` and on the target Editor build.

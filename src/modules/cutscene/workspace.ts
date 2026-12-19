@@ -6,6 +6,7 @@ import { CutsceneDocument } from "./document.js";
 
 import { CutsceneSchemaRegistry } from "./schemaRegistry.js";
 import type { CutsceneComposeSpec, CutsceneOperation, NativeNodeSpec } from "./types.js";
+import type { ModelBinding } from "./customModels.js";
 import { validateCutscene } from "./validator.js";
 import { parseCutsceneTime } from "./time.js";
 import { Workspace } from "../../core/workspace.js";
@@ -186,6 +187,13 @@ export class CutsceneWorkspace {
     return { ...result.files[0]!, source: document.source, validation };
   }
 
+  private async bindLocalModels(operations: CutsceneOperation[]) {
+    if (!operations.some(op => op.op === "actor.add" && op.localModel))
+      return new Map<CutsceneOperation, ModelBinding>();
+    const { prepareModels } = await import("./customModels.js");
+    return prepareModels(operations, file => this.workspace.binary.read(file));
+  }
+
   async apply(
     file: string,
     operations: CutsceneOperation[],
@@ -205,6 +213,7 @@ export class CutsceneWorkspace {
       import("./operations.js"),
       import("./diff.js"),
     ]);
+    const bindings = await this.bindLocalModels(operations);
     let before!: CutsceneDocument,
       candidate!: CutsceneDocument,
       execution!: ReturnType<typeof applyCutsceneOperations>;
@@ -220,7 +229,7 @@ export class CutsceneWorkspace {
           sha256(before.source) !== options.expectedSourceSha256
         )
           throw new Error("CUTSCENE_STALE_SOURCE: file or draft changed after planning");
-        execution = applyCutsceneOperations(candidate, this.schema, operations);
+        execution = applyCutsceneOperations(candidate, this.schema, operations, bindings);
         report = options.validate === false ? undefined : validateCutscene(candidate, this.schema);
         accepted = !report || report.valid || Boolean(options.allowInvalid);
         if (!accepted && report) {
@@ -244,6 +253,7 @@ export class CutsceneWorkspace {
     return {
       ...result.files[0]!,
       accepted,
+      ...(bindings.size ? { localModels: [...bindings.values()] } : {}),
       applied: execution.applied,
       aliases: execution.aliases,
       validation: report,
@@ -309,7 +319,8 @@ export class CutsceneWorkspace {
       })),
       ...(spec.operations ?? []),
     ];
-    (await import("./operations.js")).applyCutsceneOperations(document, this.schema, operations);
+    const bindings = await this.bindLocalModels(operations);
+    (await import("./operations.js")).applyCutsceneOperations(document, this.schema, operations, bindings);
     const validation = validateCutscene(document, this.schema);
     const accepted = validation.valid || Boolean(options.allowInvalid);
     const dryRun = options.dryRun ?? true;
@@ -323,6 +334,7 @@ export class CutsceneWorkspace {
     return {
       file: key,
       accepted,
+      ...(bindings.size ? { localModels: [...bindings.values()] } : {}),
       changed: true,
       dryRun,
       staged: accepted && !dryRun && stage,

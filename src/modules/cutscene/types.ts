@@ -1,5 +1,20 @@
 import type { ParseDiagnostic, XmlAttrs } from "../../core/types.js";
 
+export interface LocalModelOptions {
+  role?: "subject" | "background" | "effect";
+  clip: string | null;
+  playback?: "once" | "loop" | "stretch";
+}
+
+export interface PointSource {
+  position: [number, number, number];
+  color: [number, number, number];
+  range: number;
+  near?: number;
+  intensity?: number;
+  specular?: number;
+}
+
 export type CutsceneValueKind =
   | "Bool" | "Int" | "Fixed" | "Decimal" | "String" | "Text" | "Enum" | "Flags"
   | "Color" | "Vec2" | "Vec3" | "Quaternion" | "Angle" | "Time" | "AssetRef"
@@ -176,7 +191,7 @@ export type CutsceneOperation =
   | { op: "bookmark.remove"; bookmark: CutsceneNodeSelector | string }
   | { op: "filter.add"; as?: string; parent?: CutsceneNodeSelector | string; filter: NativeNodeSpec }
   | { op: "filter.remove"; filter: CutsceneNodeSelector | string }
-  | { op: "actor.add"; as?: string; parent?: CutsceneNodeSelector | string; name?: string; asset?: { catalog?: "Model"; id?: string; path?: string }; modelLink?: string; modelPath?: string; position?: CutsceneVectorInput; rotation?: CutsceneVectorInput; scale?: CutsceneVectorInput; properties?: Record<string, string | number | boolean>; duration?: string | number; lockedToEnd?: boolean }
+  | { op: "actor.add"; localModel?: LocalModelOptions; as?: string; parent?: CutsceneNodeSelector | string; name?: string; asset?: { catalog?: "Model"; id?: string; path?: string }; modelLink?: string; modelPath?: string; position?: CutsceneVectorInput; rotation?: CutsceneVectorInput; scale?: CutsceneVectorInput; properties?: Record<string, string | number | boolean>; duration?: string | number; lockedToEnd?: boolean }
   | { op: "actor.face"; actors: Array<CutsceneNodeSelector | string>; target: [number, number, number]; axisOffsetDegrees?: number }
   | { op: "text.add"; as?: string; parent?: CutsceneNodeSelector | string; name: string; text: string; position?: CutsceneVectorInput; enabled?: boolean; sortIndex?: number; duration?: string | number; lockedToEnd?: boolean }
   | { op: "text.animate"; as?: string; object: CutsceneNodeSelector | string; keyframes: Array<{ start?: string | number; value: string }>; enabled?: boolean; sortIndex?: number }
@@ -185,12 +200,12 @@ export type CutsceneOperation =
   | { op: "animation.update"; animation: CutsceneNodeSelector | string; values: Record<string, string | number | boolean> }
   | { op: "animation.remove"; animation: CutsceneNodeSelector | string }
   | { op: "property.animate"; as?: string; object: CutsceneNodeSelector | string; property: string; name?: string; enabled?: boolean; filter?: string; sortIndex?: number; allowUnknown?: boolean; keyframes: Array<{ as?: string; start?: string | number; value: string | number | boolean; time?: string | number; curveInValue?: string; curveOutValue?: string; curveInType?: number; curveOutType?: number }> }
-  | { op: "light.add"; as?: string; parent?: CutsceneNodeSelector | string; name: string; nativeType?: "CCutsceneNodeLight" | "CCutsceneNodeEnvironmentLight"; properties?: Record<string, string | number | boolean>; duration?: string | number; lockedToEnd?: boolean }
+  | { op: "light.add"; point?: PointSource; as?: string; parent?: CutsceneNodeSelector | string; name: string; nativeType?: "CCutsceneNodeLight" | "CCutsceneNodeEnvironmentLight"; properties?: Record<string, string | number | boolean>; duration?: string | number; lockedToEnd?: boolean }
   | { op: "light.update"; light: CutsceneNodeSelector | string; properties: Record<string, string | number | boolean> }
   | { op: "light.remove"; light: CutsceneNodeSelector | string }
   | { op: "light.activate"; as?: string; light?: CutsceneNodeSelector | string; lightID?: string; lightIndex?: number; blendTime?: string | number; start?: string | number }
   | { op: "fog.upsert"; as?: string; fog?: CutsceneNodeSelector | string; name?: string; color: CutsceneVectorInput; falloff?: number; density?: number; startHeight?: number; duration?: string | number; lockedToEnd?: boolean }
-  | { op: "camera.create"; as?: string; id: string; nativeType?: string; duration?: string | number; lockedToEnd?: boolean; properties?: Record<string, string | number | boolean> }
+  | { op: "camera.create"; start?: string | number; as?: string; id: string; nativeType?: string; duration?: string | number; lockedToEnd?: boolean; properties?: Record<string, string | number | boolean> }
   | { op: "camera.pose"; camera: CutsceneNodeSelector | string; properties: Record<string, string | number | boolean> }
   | { op: "shot.add"; as?: string; camera: CutsceneNodeSelector | string; start: string; end?: string; transition?: NativeNodeSpec }
   | { op: "raw.patch"; start: number; end: number; text: string };

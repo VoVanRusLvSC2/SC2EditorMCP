@@ -1,3 +1,4 @@
+import { clipLayer, pointProperties, type ModelBinding } from "./customModels.js";
 import { randomBytes } from "node:crypto";
 import type { XmlNode } from "../../core/types.js";
 import { CutsceneDocument } from "./document.js";
@@ -97,11 +98,12 @@ export function applyCutsceneOperations(
   doc: CutsceneDocument,
   schema: CutsceneSchemaRegistry,
   operations: CutsceneOperation[],
+  bindings?: ReadonlyMap<CutsceneOperation, ModelBinding>,
 ): { aliases: Record<string, string>; applied: Array<{ index: number; op: string; target?: string; alias?: string }> } {
   const aliases: Record<string, string> = {};
   const applied: Array<{ index: number; op: string; target?: string; alias?: string }> = [];
   operations.forEach((operation, index) => {
-    const edit = {doc, schema, operation, aliases};
+    const edit = {doc, schema, operation, aliases, binding: bindings?.get(operation)};
     const target = (
       editTimeline(edit) ??
       editObjectProperties(edit) ??
@@ -121,6 +123,7 @@ export function applyCutsceneOperations(
 }
 
 interface SceneEdit {
+  binding?: ModelBinding;
   doc: CutsceneDocument;
   schema: CutsceneSchemaRegistry;
   operation: CutsceneOperation;
@@ -231,7 +234,7 @@ function editObjectProperties({doc,schema,operation,aliases}:SceneEdit) {
     return {target};
 }
 
-function editActors({doc,schema,operation,aliases}:SceneEdit) {
+function editActors({doc,schema,operation,aliases,binding}:SceneEdit) {
     let target: string | undefined;
     switch (operation.op) {
       case "bookmark.add": {
@@ -268,13 +271,15 @@ function editActors({doc,schema,operation,aliases}:SceneEdit) {
         break;
       case "actor.add": {
         const modelLink = operation.modelLink ?? operation.asset?.id;
-        const modelPath = operation.modelPath ?? operation.asset?.path;
+        if (operation.localModel && !binding) throw new Error("CUTSCENE_LOCAL_MODEL_REQUIRES_WORKSPACE");
+        const modelPath = binding?.path.replaceAll("/", "\\") ?? operation.modelPath ?? operation.asset?.path;
         if (!modelLink && !modelPath) throw new Error("actor.add requires modelLink, modelPath, or asset.id/path from cutscene.assets.search");
         if (modelLink && modelPath) throw new Error("actor.add received both a catalog modelLink and a raw modelPath; choose the cutsceneUse returned by the asset index");
         const attrs: Record<string, string | number | boolean> = {
           ...(operation.properties ?? {}),
           name: operation.name ?? modelLink ?? modelPath ?? "Actor",
           ...(modelLink ? { modelLink } : { modelPath: modelPath! }),
+          ...(binding ? { hitTest: binding.role === "subject", locked: binding.role !== "subject" } : {}),
           ...(operation.position === undefined ? {} : { position: nativeVector(operation.position) }),
           ...(operation.rotation === undefined ? {} : { rotation: nativeVector(operation.rotation) }),
           ...(operation.scale === undefined ? {} : { scale: nativeVector(operation.scale) }),
@@ -287,7 +292,9 @@ function editActors({doc,schema,operation,aliases}:SceneEdit) {
           nativeType: "CCutsceneElementObject",
           attrs: { duration: nativeTimeInput(operation.duration), ...(operation.lockedToEnd === undefined ? {} : { lockedToEnd: operation.lockedToEnd }) },
         }];
-        target = doc.addNode(operation.parent ? resolveAlias(operation.parent, aliases) : undefined, stableSpec({ nativeType: "CCutsceneNodeActor", attrs, children }));
+        const nodes: NativeNodeSpec[] = children ?? [];
+        if (binding?.sequence) nodes.push(clipLayer(binding, operation.duration === undefined ? undefined : nativeTimeInput(operation.duration)));
+        target = doc.addNode(operation.parent ? resolveAlias(operation.parent, aliases) : undefined, stableSpec({ nativeType: "CCutsceneNodeActor", attrs, children: nodes }));
         break;
       }
       case "actor.face": {
@@ -442,7 +449,10 @@ function editLighting({doc,schema,operation,aliases}:SceneEdit) {
     switch (operation.op) {
       case "light.add": {
         const nativeType = operation.nativeType ?? "CCutsceneNodeLight";
-        const attrs: Record<string, string | number | boolean> = { name: operation.name, ...(operation.properties ?? {}) };
+        const point = operation.point && pointProperties(operation.point);
+        if (point && (nativeType !== "CCutsceneNodeLight" || Object.keys(point).some(k => Object.hasOwn(operation.properties ?? {}, k))))
+          throw new Error("CUTSCENE_POINT_LIGHT_PROPERTY_CONFLICT");
+        const attrs: Record<string, string | number | boolean> = { name: operation.name, ...operation.properties, ...point };
         for (const name of Object.keys(attrs)) {
           if (!schema.getProperty(nativeType, name)) throw new Error(`Unknown ${nativeType} property '${name}'; inspect cutscene.schema.inspect first`);
           attrs[name] = nativeTypedScalar(schema, nativeType, name, attrs[name]);
@@ -547,6 +557,8 @@ function editCamera({doc,schema,operation,aliases}:SceneEdit) {
           nativeType: "CCutsceneElementObject",
           attrs: { duration: nativeTimeInput(operation.duration), ...(operation.lockedToEnd === undefined ? {} : { lockedToEnd: operation.lockedToEnd }) },
         }];
+        if (operation.start !== undefined && !children) throw new Error("CUTSCENE_CAMERA_START_REQUIRES_DURATION");
+        if (operation.start !== undefined && children) Object.assign(children[0].attrs, { start: nativeTimeInput(operation.start) });
         target = doc.addNode(undefined, stableSpec({ nativeType: discovered.nativeType, attrs: cameraAttrs, children }));
         break;
       }
