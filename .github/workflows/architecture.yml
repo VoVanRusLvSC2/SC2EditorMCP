@@ -59,6 +59,8 @@ jobs:
         env:
           SC2_MCP_PUBLIC_OFFLINE: "1"
         run: npm run test:offline
+      - name: Check public discovery and argument schemas in each profile
+        run: npm run test:profiles
       - name: Verify the portable tool contract and managed rollback
         run: |
           npm run build:release

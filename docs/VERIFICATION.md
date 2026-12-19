@@ -18,6 +18,8 @@ adapter from the pinned Blizzard extension. It does not certify Core,
 image codecs, or the full ModKit runtime.
 
 Run `npm run test:offline` to build and execute the same suites as `npm test`.
+Then run `npm run test:profiles` to compare the SDK command schemas in every
+profile with the generated index. Discovery does not exercise each handler.
 The runner disables game launch and reports skipped cases separately. Unexpected
 skips, TODOs and empty runs fail the job. The hosted runner permits only the
 following named optional cases when their corresponding inputs are absent.
