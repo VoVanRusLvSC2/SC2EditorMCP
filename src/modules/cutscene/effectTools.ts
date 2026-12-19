@@ -1,3 +1,4 @@
+import { createFxInspection } from "./effectInspection.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
 import type { CutsceneWorkspace } from "./workspace.js";
@@ -16,7 +17,11 @@ export function planReduction(doc: CutsceneDocument, tolerance: number, properti
   const protect = new Set(
     doc.nodes
       .filter((n) => !n.tag.endsWith("PropertyCurve"))
-      .flatMap((n) => ["start", "time"].filter((k) => k in n.attrs).map((k) => Number(n.attrs[k]))),
+      .flatMap(({ attrs: a }) => {
+        const times = ["start", "time"].filter((k) => k in a).map((k) => Number(a[k]));
+        if (a.duration !== undefined) times.push(Number(a.start ?? 0) + Number(a.duration));
+        return times;
+      }),
   );
   const refs = new Set(
     doc.nodes.flatMap((n) =>
@@ -88,7 +93,7 @@ const tags = {
   materials: /^CCutscene(?:Node|Element)ModelMaterial$/,
   lighting: /^CCutscene(?:Node|Element)(?:ActiveLight|Light|EnvironmentLight)$/,
   effects:
-    /^CCutscene(?:Node|Element)(?:HaloController|RTTChannel|ModelMaterial|ActorMsg|Fog|Fade|Light|Attachment|LookAt|Conversation|Sound|SoundGroup|MasterSound)$/,
+    /^CCutscene(?:Node|Element)(?:HaloController|RTTChannel|ModelMaterial|ActorMsg|Fog|Fade|Light|Attachment|LookAt|Conversation|Sound|SoundGroup|MasterSound|ActiveLight|EnvironmentLight)$/,
 };
 export function inspectFx(
   doc: CutsceneDocument,
@@ -99,51 +104,26 @@ export function inspectFx(
   quality?: number,
 ) {
   const selected = doc.nodes.filter((n) => tags[domain].test(n.tag));
-  const ids = new Set(doc.nodes.map((n) => n.attrs.guid));
+  const status = createFxInspection(doc, time, quality);
   const items = selected.slice(offset, offset + limit).map((n) => {
     const a = n.attrs,
       issues: string[] = [];
     const children = n.childIds.map((id) => doc.nodes[id]);
-    const windows = children.filter(
-      (x) => x.tag === "CCutsceneElementObject" || x.tag === "CCutsceneElementModelMaterial",
-    );
+    const active = status(n, issues);
     const childTracks = children.filter((x) => x.tag === "CCutsceneNodePropertyValue");
-    const enabled = (x: typeof n) =>
-      !["false", "0"].includes(x.attrs.enabled) && !["false", "0"].includes(x.attrs.visible);
-    let active = enabled(n),
-      anc = n;
-    while (anc.parentId !== null) {
-      anc = doc.nodes[anc.parentId];
-      active &&= enabled(anc);
-    }
-    function inTime(x: typeof n) {
-      const t = Number(x.attrs.start ?? 0);
-      return (
-        time >= t &&
-        (!x.attrs.duration || x.attrs.lockedToEnd === "1" || time < t + Number(x.attrs.duration))
-      );
-    }
-    active &&= inTime(n) && (!windows.length || windows.some((w) => enabled(w) && inTime(w)));
-    if (a.lightGUID && a.lightGUID !== "0" && !ids.has(a.lightGUID))
-      issues.push("LIGHT_GUID_UNRESOLVED");
     if (n.tag === "CCutsceneNodeLight") {
       if (
         Number(a.type ?? 1) !== 0 &&
         !(Number(a.range ?? a.attenuationFar) > Number(a.attenuationStart ?? 0))
       )
         issues.push("CHECK_ATTENUATION");
-      if (a.shadowCasting === "1") issues.push("SHADOW_PREVIEW_APPROXIMATE");
+      if (["1", "true"].includes(a.shadowCasting)) issues.push("SHADOW_PREVIEW_APPROXIMATE");
     }
     if (n.tag === "CCutsceneNodeModelMaterial") {
       if (!a.modelMaterialModel && !a.modelMaterialActor) issues.push("MATERIAL_LINK_MISSING");
       if (!["Glaze", "Replacement"].includes(a.modelMaterialType))
         issues.push("MATERIAL_MODE_UNRESOLVED");
     }
-    if (
-      quality !== undefined &&
-      (quality < Number(a.minimumLightLevel ?? 0) || quality > Number(a.maximumLightLevel ?? 4))
-    )
-      active = false;
     return {
       id: a.guid,
       name: a.name,

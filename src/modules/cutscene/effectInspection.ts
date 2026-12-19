@@ -1,0 +1,87 @@
+import type { XmlNode } from "../../core/types.js";
+import type { CutsceneDocument } from "./document.js";
+
+const on = (a: Record<string, string>) =>
+  !["0", "false"].includes(a.visible) && !["0", "false"].includes(a.enabled);
+export function createFxInspection(doc: CutsceneDocument, time: number, quality?: number) {
+  const counts = new Map<string, number>();
+  const ids = new Map<string, XmlNode>();
+  for (const node of doc.nodes) {
+    const id = node.attrs.guid;
+    if (!id) continue;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+    ids.set(id, node);
+  }
+  function inWindow(node: XmlNode) {
+    const a = node.attrs;
+    const start = Number(a.start ?? 0);
+    return (
+      on(a) &&
+      time >= start &&
+      (a.duration === undefined ||
+        ["1", "true"].includes(a.lockedToEnd) ||
+        time < start + Number(a.duration))
+    );
+  }
+  const cache = new Map<number, boolean>();
+  function visible(node: XmlNode) {
+    const seen = cache.get(node.id);
+    if (seen !== undefined) return seen;
+    const a = node.attrs;
+    let active = inWindow(node);
+    if (
+      quality !== undefined &&
+      (quality < Number(a.minimumLightLevel ?? 0) || quality > Number(a.maximumLightLevel ?? 4))
+    )
+      active = false;
+    const windows = node.childIds
+      .map((id) => doc.nodes[id])
+      .filter(
+        (x) => x.tag === "CCutsceneElementObject" || x.tag === "CCutsceneElementModelMaterial",
+      );
+    if (windows.length && !windows.some(inWindow)) active = false;
+    if (node.tag === "CCutsceneNodeModelMaterial" && !windows.length) active = false;
+    cache.set(node.id, active);
+    return active;
+  }
+  function status(node: XmlNode, issues: string[]) {
+    const a = node.attrs;
+    let active = true,
+      n: XmlNode | undefined = node;
+    while (n) {
+      if (!visible(n)) active = false;
+      n = n.parentId === null ? undefined : doc.nodes[n.parentId];
+    }
+    if ((counts.get(a.guid) ?? 0) > 1) issues.push("DUPLICATE_GUID");
+    for (const [keys, issue] of [
+      [["lightGUID", "lightGuid"], "LIGHT_GUID_UNRESOLVED"],
+      [["attachGuid", "attachGUID"], "ATTACHMENT_TARGET_UNRESOLVED"],
+      [["lookAtGUID", "lookAtGuid"], "LOOK_AT_TARGET_UNRESOLVED"],
+      [["objectGUID", "objectGuid"], "OBJECT_TARGET_UNRESOLVED"],
+      [["startLinkGuid", "endLinkGuid"], "TIME_LINK_UNRESOLVED"],
+    ] as const) {
+      for (const key of keys) {
+        const ref = a[key];
+        if (!ref || ref === "0") continue;
+        if (!ids.has(ref)) issues.push(issue);
+        else if ((counts.get(ref) ?? 0) > 1) issues.push("AMBIGUOUS_REFERENCE");
+        else if (ref === a.guid) issues.push("SELF_REFERENCE");
+      }
+    }
+    if (a.startLinkGuid || a.endLinkGuid) issues.push("CHECK_LINKED_TIME_IN_PREVIEW");
+    if (node.tag.endsWith("ActorMsg")) issues.push("ACTOR_MESSAGE_REQUIRES_ENGINE");
+    if (node.tag === "CCutsceneElementConversation" && !a.soundLink && !a.conversationLink)
+      issues.push("CONVERSATION_AUDIO_LINK_MISSING");
+    if (node.tag === "CCutsceneNodeModelMaterial") {
+      const blocks = node.childIds
+        .map((id) => doc.nodes[id])
+        .filter((c) => c.tag === "CCutsceneElementModelMaterial");
+      if (!blocks.length) issues.push("MATERIAL_NO_BLOCKS");
+      if (blocks.filter(inWindow).length > 1) issues.push("MATERIAL_OVERLAP");
+      if (a.modelMaterialActor && !a.modelMaterialModel)
+        issues.push("ACTOR_MATERIAL_REQUIRES_ENGINE");
+    }
+    return active;
+  }
+  return status;
+}

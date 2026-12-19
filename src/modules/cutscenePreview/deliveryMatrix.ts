@@ -11,7 +11,7 @@ const cpu = group(
   "transform lifetime animation m3a camera-pose director-cuts appearance fog attachment look-at text filters active-shot path curves links bone-blend",
 );
 const webgl = group(
-  "free-camera previewer selection panes timeline-view camera-ui camera-dof aspect-guides active-light fade end bookmark local-light light-shadow sound text conversation rtt materials appearance actor-system guide-lock references",
+  "free-camera previewer selection panes timeline-view camera-ui camera-dof aspect-guides active-light fade end bookmark local-light light-shadow master-sound sound text conversation rtt materials appearance actor-system guide-lock references",
 );
 const live = group(
   "workspace previewer timeline-view camera-ui animation local-light sound curve-editor transform guide-lock folders active-light text fog rtt property-sheet",
@@ -33,7 +33,7 @@ export function deliveryMatrix(features: readonly { id: string; status: string; 
             : "unverified",
     cpu: cpu.has(id) ? "partial" : "unverified",
     webgl: cpu.has(id) || webgl.has(id) ? "partial" : "unverified",
-    editorLive: live.has(id) ? "bounded" : "unverified",
+    editorLive: id === "materials" ? "export-inspection" : live.has(id) ? "bounded" : "unverified",
     editor: "not-run",
     game: "not-run",
   }));

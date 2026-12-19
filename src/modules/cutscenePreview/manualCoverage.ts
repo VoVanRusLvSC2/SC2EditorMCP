@@ -42,7 +42,7 @@ export const manualCoverage={
       "title": "Окна, выбор сцены и несколько viewport",
       "status": "partial",
       "scope": "Одна сцена/один viewport в HTML; несколько ракурсов доступны последовательно. Мультиокна отсутствуют.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/editorUi.ts"
     },
     {
       "id": "free-camera",
@@ -53,7 +53,7 @@ export const manualCoverage={
       "title": "Все схемы управления камерой",
       "status": "partial",
       "scope": "Orbit/zoom есть; truck, pan, mouse-look, roll, FOV и пользовательские профили горячих клавиш не совпадают с редактором.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/viewer.ts"
     },
     {
       "id": "previewer",
@@ -63,7 +63,7 @@ export const manualCoverage={
       "title": "Временная сцена Previewer",
       "status": "partial",
       "scope": "Отдельные HTML-артефакты; нет нативной несохраняемой сцены Previewer.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/viewer.ts"
     },
     {
       "id": "selection",
@@ -75,7 +75,7 @@ export const manualCoverage={
       "title": "Дерево, multi-select и совместимый copy/paste",
       "status": "partial",
       "scope": "В MCP есть clone и селекторы; в HTML один actor/solo. Проверка совместимых GUI-вставок и multi-select отсутствует.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/editorUi.ts"
     },
     {
       "id": "timeline-view",
@@ -181,7 +181,7 @@ export const manualCoverage={
       "title": "Папки, Disabled и Visible",
       "status": "partial",
       "scope": "Наследуются enabled/visible; скрытый actor отключает загрузку ассета, разные semantics не полностью разделены.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/scene.ts"
     },
     {
       "id": "guide-lock",
@@ -191,7 +191,7 @@ export const manualCoverage={
       "title": "Guide и Locked",
       "status": "partial",
       "scope": "XML сохраняется, Guide показывается и диагностируется; game-mode и редакторская блокировка команд отсутствуют.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/scene.ts"
     },
     {
       "id": "animation",
@@ -235,7 +235,7 @@ export const manualCoverage={
       "title": "Создание, live-edit и camera editor",
       "status": "partial",
       "scope": "MCP camera.create/pose/shot есть; V фокусирует список, D включает Director. Live-edit/Alt-V/DOF editor отсутствуют.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/viewer.ts"
     },
     {
       "id": "camera-pose",
@@ -269,7 +269,7 @@ export const manualCoverage={
       "title": "Director Window и aspect guides",
       "status": "partial",
       "scope": "Размер кадра в MCP; нет отдельного Director Window и наложения aspect guides.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/viewer.ts"
     },
     {
       "id": "director-cuts",
@@ -333,9 +333,9 @@ export const manualCoverage={
         13
       ],
       "title": "Синхронизация Master Sound",
-      "status": "missing",
-      "scope": "Нет звукового master-clock.",
-      "proof": ""
+      "status": "partial",
+      "scope": "MasterSound uses the WebAudio context clock with speed, pause, loops and seek invalidation. The native mixer is unverified.",
+      "proof": "src/tests/cutsceneNativeRuntime.test.ts"
     },
     {
       "id": "property-sheet",
@@ -346,7 +346,7 @@ export const manualCoverage={
       "title": "Все property sheets и анимация почти всех полей",
       "status": "partial",
       "scope": "MCP registry + property.animate. Preview поддерживает ограниченный список scalar properties; остальные диагностируются.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/objectInspector.ts"
     },
     {
       "id": "autokey",
@@ -417,7 +417,7 @@ export const manualCoverage={
       "title": "Звуки, вариации, pitch, volume, 3D",
       "status": "partial",
       "scope": "Embedded CASC SoundData assets; deterministic variation, locale, pause/seek/speed, volume/pitch and WebAudio 2D/3D. IMA/DVI ADPCM WAVE preview transcodes to PCM16. Native mixer/envelopes/flags and MasterSound still incomplete.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/audioRuntime.ts"
     },
     {
       "id": "text",
@@ -441,7 +441,7 @@ export const manualCoverage={
       "title": "Conversation, facial FXA, subtitles, driver/import",
       "status": "partial",
       "scope": "ConversationLink/Line catalogs resolve localized VO/FXE/subtitles and Character names. FACE1731/1740 multi-group compiled graphs and Hermite bone deltas; MasterSound clock and linked localized durations. Driver emits crossed line records including loops. Branch/import actions, M3 auxiliary bindings, full mixer semantics remain partial.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/soundCatalog.ts"
     },
     {
       "id": "attachment",
@@ -545,7 +545,7 @@ export const manualCoverage={
       "title": "Start/end links и локализованное retiming",
       "status": "partial",
       "scope": "Native start/end GUID graph and attach points 1/2 resolve before sampling; localized Ogg duration changes retime dependent nodes and Bezier handles. Cycles rejected; LockedToEnd and other point kinds require further validation.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/nativeTimeline.ts"
     },
     {
       "id": "in-out",
@@ -586,7 +586,7 @@ export const manualCoverage={
       "title": "Import/overwrite объектов из другой сцены",
       "status": "partial",
       "scope": "Можно clone в документе; импорт с provenance remap из другого документа не реализован полностью.",
-      "proof": ""
+      "proof": "src/modules/cutscene/operations.ts"
     },
     {
       "id": "references",
@@ -597,7 +597,7 @@ export const manualCoverage={
       "title": "Live references на внешнюю сцену",
       "status": "partial",
       "scope": "Readonly resolver expands local/package references, isolates imported GUIDs and preserves local overrides. Depth/cycle/build/source guards; cross-subtree native reference behavior remains partial.",
-      "proof": ""
+      "proof": "src/modules/cutscenePreview/scene.ts"
     },
     {
       "id": "appearance",

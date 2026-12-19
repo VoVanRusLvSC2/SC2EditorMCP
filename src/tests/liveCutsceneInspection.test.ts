@@ -20,3 +20,22 @@ test("Live Cutscene export inspects a single validated snapshot without replayin
   await assert.rejects(inspectExport(source, undefined, { domain: "lighting" }), /CLOCK_UNKNOWN/);
   assert.throws(() => exportInspection.parse({ domain: "materials", limit: 999 }));
 });
+
+test("inspection observes actor lifetime and explains broken gaze and attachment targets", async () => {
+  const xml =
+    '<CutsceneState><CCutsceneNodeActor guid="10"><CCutsceneElementObject guid="2" start="20" duration="100"/><CCutsceneNodeLookAt guid="3"><CCutsceneElementLookAt guid="4" lookAtGUID="41" duration="500"/></CCutsceneNodeLookAt><CCutsceneNodeAttachment guid="5"><CCutsceneElementAttachment guid="6" attachGuid="42" duration="500"/></CCutsceneNodeAttachment></CCutsceneNodeActor></CutsceneState>';
+  const result = await inspectExport(xml, 120, { domain: "effects" });
+  const gaze = result.inspection!.items.find((x) => x.id === "4")!;
+  assert.equal(gaze.active, false);
+  assert(gaze.issues.includes("LOOK_AT_TARGET_UNRESOLVED"));
+  assert(
+    result
+      .inspection!.items.find((x) => x.id === "6")!
+      .issues.includes("ATTACHMENT_TARGET_UNRESOLVED"),
+  );
+  assert(
+    (await inspectExport(xml, 119, { domain: "effects" })).inspection!.items.find(
+      (x) => x.id === "4",
+    )!.active,
+  );
+});
