@@ -1,5 +1,73 @@
 # Current-document editing module
 
+## Mixed sequences on an open document
+
+The `editor-live` profile serves its tool list and static capability description
+from the build. Run `npm run build` after changing the command contracts. The
+first operational request loads the providers. One workspace owns one serialized
+memory transport. Providers still guard the exact process, frame and document.
+Discovery does not establish that an editor is available.
+
+1. Run `live.session.status` with no arguments to check the bridge, the local
+   adapter hashes and visible windows. Run it with
+   `target: {archive, windowId}` to inspect a particular open document.
+   When the adapters are missing, build the local bridge with `npm run live:build`
+   and the matching memory adapter with `npm run live:memory:build`.
+2. Collect current frame IDs, the target path in the GUI tree and current
+   placement object keys. Use the main frame for the outer target. Data and
+   Trigger steps take their respective frame IDs. Keep all frames in one process.
+3. Call `live.sequence.plan` with the following shape. Replace every example
+   identity and the sample operations with current map values.
+
+```json
+{
+  "archive": "Example.SC2Map",
+  "windowId": "10",
+  "operations": [
+    {
+      "kind": "data",
+      "windowId": "11",
+      "edits": [
+        {"domain": "Unit", "object": "Hero", "script": "data set id=Hero path=LifeMax value=200"}
+      ]
+    },
+    {"kind": "trigger", "windowId": "12", "path": "MAIN/Start", "script": "gather_workers"},
+    {"kind": "move", "objectKey": "42", "x": 10, "y": 17.5}
+  ],
+  "save": false
+}
+```
+
+A plan lasts 90 seconds. Limits are 16 pending plans per session, 1 MiB per
+request and 50 ordered steps. Use one Data group and one multiline Trigger
+script per plan. Each can contain multiple edits. Placement uses existing
+objects on the active layer. All targets must already exist during planning.
+The planner does not resolve a new object created by an earlier step.
+
+4. Submit `{ "planId": "..." }` once to `live.sequence.apply`. The process
+   lease covers the series. A provider can borrow it serially. Data fingerprints,
+   the GUI owner graph and the scene identity guard writes. The next move can
+   reuse a verified snapshot only while row identity is stable. Existing provider
+   readbacks remain in place. A final document check precedes the optional
+   single native Save. Save also affects pre-existing unsaved changes.
+5. Inspect `live.sequence.status` with the same ID. Unknown, incomplete or
+   interrupted outcomes require manual inspection. Earlier confirmed steps may
+   remain in the document. No cross-module Undo is promised.
+   `live.sequence.recover` takes the ID, archive and main window ID. It compares
+   current document identity and archive state with the local receipt, without
+   replaying writes. Use the reported provider IDs to inspect provider history.
+   Submitted plans cannot be reused. Receipts under the OS temporary directory
+   in `SC2EditorToolkit-live-memory/series` can be removed by OS cleanup.
+6. `live.performance` summarizes the last 256 measured phases for this session.
+   It reports p50 and p95 in milliseconds, bridge calls, bridge time and errors.
+   Measure discovery separately from the first operation and repeated edits.
+
+For model tests run `scripts/test-live-offline.ps1 -RecoveredRoot <checkout>`.
+Add `-Extended` for the newer pinned model set. The suite copies only the
+allowlisted inputs into a fresh build directory. It distinguishes runnable tests
+from compile-only objects. Passing the 97563 model tests does not establish
+98745 UI behavior.
+
 `editorLive` is the separate module for applying MCP authoring to an already-open
 SC2 Editor document. Select `SC2_MCP_PROFILE=editor-live`. It exposes the existing
 `live.*` current-document tool names without the saved-checkpoint tools. The

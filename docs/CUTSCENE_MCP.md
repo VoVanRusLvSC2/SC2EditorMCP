@@ -1,5 +1,73 @@
 # Cutscene MCP guide
 
+## Campaign dialogue
+
+Use the `cutscene` or `all` profile. The workflow profile can find the commands
+through `modkit.tools` and call them through `modkit.batch`. Use a project with
+unpacked components. Existing drafts and the local installation supply the
+assets. No media is distributed by these tools.
+
+1. Search `dialogue.catalog` for characters and portrait models. Search
+   `dialogue.lines` for existing lines. Pass `search`, `offset` and `limit` to
+   page results. Both accept the following source options. The default package
+   list is empty, which selects workspace content only.
+
+```json
+{
+  "locale": "enUS",
+  "packages": ["mods/core.sc2mod", "mods/liberty.sc2mod", "campaigns/liberty.sc2campaign"]
+}
+```
+
+2. Use `dialogue.inspect` with the same options and an `entry` containing
+   `conversation` and `line` IDs. Supply `portrait` as a Model catalog ID when
+   the source character has no unambiguous portrait. A named `reaction` must
+   exist in the model. The default selects a known idle or stand clip when
+   available. An unresolved speaker, missing translation, looping sound,
+   missing audio, empty model or absent reaction cannot silently pass.
+3. Send the same source options and an ordered array of entries to
+   `dialogue.plan` and `dialogue.validate`. For example, replace these
+   illustrative references with IDs from the local index.
+
+```json
+{
+  "locale": "ruRU",
+  "gapMs": 350,
+  "allowSilentFace": false,
+  "lines": [
+    {"conversation": "Departure", "line": "Check", "portrait": "PilotPortrait"},
+    {"conversation": "Departure", "line": "Reply", "portrait": "EngineerPortrait"}
+  ]
+}
+```
+
+The planner accepts one or two speakers and up to twelve lines. It checks M3
+bones, FXA graph support, the localized FXE or embedded clip, sampled facial
+motion and audio timing. The duration tolerance is the larger of 500 ms and
+15 percent. This is a screening heuristic. The control target is two speakers,
+8–12 lines and 45–90 seconds with confirmed facial clips. A pass has no
+implication for artistic quality. `allowSilentFace: true` explicitly accepts
+an unconfirmed face with a warning. A catalog default can still drive playback.
+Run the checks separately for enUS and ruRU. The chosen locale determines
+the native shot times. Compare both sets of timings before sharing a scene.
+
+4. Call `dialogue.compose` with the same request, `expectedRevision` from the
+   plan and a new `file` such as `Base.SC2Data/Cutscenes/Departure.SC2Cutscene`.
+   Inspect the dry run before setting `dryRun: false`. Composition creates a
+   staged draft through the existing transaction. It refuses to overwrite a
+   scene. Check `dialogue.preview` with that file, locale and packages.
+   Review the target cameras, hard cuts, actor poses and audio in the preview.
+   The renderer cannot certify Editor or game behavior.
+5. Register the scene using `cutscene.register_document` as part of the map
+   workflow. `dialogue.bind` accepts `file`, a unique script `identifier`, an
+   existing GUI `triggerId`, and optional `skipTriggerId` and `finishTriggerId`.
+   Use distinct, dedicated triggers. Inspect the dry run before staging.
+   The operation writes visible Custom Script blocks through the GUI component
+   transaction. Reusing an identifier can update its declaration. Start stops a
+   previous instance, creates the scene and plays it. Skip and finish stop the
+   stored instance. The caller must supply the actual events, control restoration
+   and mission-transition logic. Saving the map is separate.
+
 In an open map, `live.cutscene.preview` reads the original scene and timeline.
 Use the scene name and timeline fingerprint from that read when editing nodes.
 Preview and timeline controls are documented with their native readback and
