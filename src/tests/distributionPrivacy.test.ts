@@ -18,6 +18,25 @@ test('portable privacy audit detects renamed private sources and private test/de
  await assert.rejects(checkDistributionPrivacy(corpus,{privateRoots:[corpus]}),/OUTPUT_INSIDE_PRIVATE/);
 });
 
+test("reject private ModKit checkouts, loose bundles and renamed sources but retain notices", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-kit-package-"));
+  t.after(() => fs.rm(root, {recursive:true,force:true}));
+  const output = path.join(root,"app"), source = path.join(root,"upstream");
+  await fs.mkdir(output);
+  await fs.mkdir(source);
+  await fs.mkdir(path.join(output,".modkit-runtime"));
+  await fs.writeFile(path.join(source,"original.ts"),"private implementation");
+  await fs.writeFile(path.join(output,"renamed.js"),"private implementation");
+  await fs.writeFile(path.join(output,"ModKit-source.zip"),"private source");
+  await fs.writeFile(path.join(output,"sc2-mcp-terrain.json"),"{}");
+  await fs.writeFile(path.join(output,"NOTICE.md"),"ModKit credits");
+  const {checkDistributionPrivacy} = await load();
+  const report = await checkDistributionPrivacy(output,{privateRoots:[source]});
+  assert.equal(report.passed,false);
+  assert.deepEqual(report.violations.map((v:{file:string})=>v.file).sort(),
+    [".modkit-runtime","ModKit-source.zip","renamed.js","sc2-mcp-terrain.json"]);
+});
+
 test('private versioned game installation and loose compiled runtime cannot enter a public package',async t=>{
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-game-package-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
  await fs.mkdir(path.join(root,'.game-toolkit-runtime'));await fs.writeFile(path.join(root,'SC2GameBridge.dll'),'private binary');

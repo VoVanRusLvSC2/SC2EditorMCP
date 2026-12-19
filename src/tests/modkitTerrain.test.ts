@@ -11,7 +11,7 @@ import {Workspace} from '../core/workspace.js';
 import {ModkitIntegration,modkitTerrainAvailable,modkitHome} from '../integrations/modkit/runtime.js';
 import {ModkitTerrainWorkspace} from '../modules/terrain/modkitWorkspace.js';
 import {modkitTerrainPlanSchema} from '../modules/terrain/modkitSchemas.js';
-const optional={skip:!modkitTerrainAvailable()};
+const optional = { skip: modkitTerrainAvailable() ? false : "requires local pinned ModKit terrain" };
 let held:Promise<any>|undefined;
 async function nativeRampFixture(f:any,direction?:number){
  const donor=new Map<string,Uint8Array>();

@@ -11,8 +11,9 @@ review does not renew historical native runs on newer code or runtimes.
 
 Use a full Git checkout and the supported Windows build environment with Node.js
 24.14.1. Run `npm ci`, `npm run test:fixtures`, `npm run archive:build` and
-`npm run casc:build` before `npm run modkit:setup -- --terrain-only`. Provisioning
-requires access to the pinned sources. The terrain setup installs the terrain
+`npm run casc:build` before running the public suite. Set `SC2_MCP_PUBLIC_OFFLINE=1`
+only for a clean public checkout. Hosted CI never requests private ModKit source or a token.
+For full local testing follow [local setup](MODKIT_INTEGRATION.md) with the pinned sources. The terrain setup installs the terrain
 adapter from the pinned Blizzard extension. It does not certify Core,
 image codecs, or the full ModKit runtime.
 
@@ -23,6 +24,7 @@ following named optional cases when their corresponding inputs are absent.
 
 | Input | Cases |
 | --- | --- |
+| `SC2_MODKIT_HOME` | Only annotated private terrain and joined ramp cases in public mode without a runtime |
 | `SC2_DATA_HELPER_PROBE` | Saved mixed catalogs and staged collection transactions |
 | `SC2_GALAXY_TOOLKIT_CONFIG` | Pinned Galaxy Toolkit entry points and resources |
 | `SC2_MISSION_ACCEPTANCE_SOURCE` | Restart on a private copy of Smash and Grab |

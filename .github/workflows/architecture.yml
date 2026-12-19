@@ -35,6 +35,7 @@ jobs:
       # Original Editor/game acceptance needs an authorized native host.
 
   full-offline:
+    name: Public offline, installer and archive parity
     runs-on: windows-2022
     timeout-minutes: 60
     env:
@@ -54,30 +55,9 @@ jobs:
       - run: npm run test:fixtures
       - run: npm run archive:build
       - run: npm run casc:build
-      # Only main pushes may use an optional repository-scoped read token.
-      # Never pass credentials to setup scripts or include the checkout in a package.
-      - name: Resolve the pinned terrain source
-        id: terrain
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Run public offline suites without private sources
         env:
-          HAS_READER: ${{ secrets.MODKIT_BLIZZARD_READ_TOKEN != '' }}
-        run: |
-          if ($env:HAS_READER -eq 'true') {
-            $pin = (Get-Content -Raw scripts/modkit/pins.json | ConvertFrom-Json).pins.blizzard
-            if ($pin -notmatch '^[0-9a-f]{40}$') { throw 'Invalid ModKit-Blizzard pin' }
-            "revision=$pin" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          }
-      - name: Fetch the pinned terrain source without persisting credentials
-        if: steps.terrain.outputs.revision != ''
-        uses: actions/checkout@v4
-        with:
-          repository: hometlt/modkit-extensions-blizzard
-          ref: ${{ steps.terrain.outputs.revision }}
-          token: ${{ secrets.MODKIT_BLIZZARD_READ_TOKEN }}
-          path: .modkit-runtime/ModKit-Blizzard
-          persist-credentials: false
-      - run: npm run modkit:setup -- --terrain-only
-      - name: Run every offline suite and reject unexpected skips
+          SC2_MCP_PUBLIC_OFFLINE: "1"
         run: npm run test:offline
       - name: Verify the portable tool contract and managed rollback
         run: |
@@ -89,6 +69,7 @@ jobs:
           node scripts/smoke-project-portable.mjs release/ci-local/app "$env:RUNNER_TEMP/portable.json"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/test-windows-install.ps1 -DeveloperHost -Package $package.output -ManifestSha256 $package.manifestSha256
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --test scripts/manage-install.test.mjs
       - name: Reopen and compare 15 seeded component archives
         run: |

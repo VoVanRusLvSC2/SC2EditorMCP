@@ -60,7 +60,7 @@ Russian equivalent:
 > MCP and WebGL2 preview modules from SC2Editor-MCP-Codex are used.
 > Author VoVanRusLvSC2: https://github.com/VoVanRusLvSC2/SC2Editor-MCP-Codex
 
-ModKit Data/CASC/map integration also uses the public Host, SDK, SC2 loader, CASC reader, Images/Models codecs and world renderer by [Modkit contributors](https://github.com/hometlt/ModKit), with Blizzard-format extensions from [ModKit-Blizzard](https://github.com/hometlt/ModKit-Blizzard). Pinned sources and license preservation are described in [the integration notes](docs/MODKIT_INTEGRATION.md). These are upstream components, not original SC2Editor-MCP-Codex implementations.
+The project owner credits **vise** and upstream contributors for ModKit and ModKit-Blizzard. Private runtime checkouts stay local. The Data/CASC/map integration uses the Host, SDK, SC2 loader, CASC reader, Images/Models codecs and world renderer by [Modkit contributors](https://github.com/hometlt/ModKit), with Blizzard-format extensions from [ModKit-Blizzard](https://github.com/hometlt/ModKit-Blizzard). Pinned sources and license preservation are described in [the integration notes](docs/MODKIT_INTEGRATION.md). These are upstream components, not original SC2Editor-MCP-Codex implementations.
 
 Uses **SC2 Native Toolkit by VoVanRusLvSC2**: https://github.com/VoVanRusLvSC2/SC2NativeToolkit.
 The optional native Editor adapter calls the separately installed, pinned Toolkit

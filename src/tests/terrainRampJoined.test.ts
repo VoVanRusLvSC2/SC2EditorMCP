@@ -17,7 +17,7 @@ import {compactResult} from '../app/mcpBatch.js';
 import {registerModkitTerrainTools} from '../modules/terrain/modkitTools.js';
 import type {McpServer} from '@modelcontextprotocol/server';
 
-const optional={skip:!modkitTerrainAvailable()};
+const optional = { skip: modkitTerrainAvailable() ? false : "requires local pinned ModKit terrain" };
 const components=['t3Terrain.xml','t3HeightMap','t3SyncHeightMap','t3SyncCliffLevel','t3CellFlags'];
 const bounds={minX:96,minY:14,maxX:128,maxY:42};
 const op={op:'ramp.place',donorDirectory:'Donor',rampIndex:2,bounds,offsetX:-80,offsetY:0,levelOffset:0,cliffSetIndex:1,extraHalfWidth:0};

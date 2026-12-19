@@ -15,6 +15,16 @@ const optional = new Map([
   ["MCP restart acceptance on a private copy of Smash and Grab", "SC2_MISSION_ACCEPTANCE_SOURCE"],
 ]);
 
+export function permittedSkip(data, env) {
+  if (data.todo || env.SC2_MCP_REQUIRE_ALL === "1") return;
+  const localTerrain =
+    env.SC2_MCP_PUBLIC_OFFLINE === "1" &&
+    data.skip === "requires local pinned ModKit terrain" &&
+    /(?:^|[\\/])(?:modkitTerrain|terrainRampJoined)\.test\.js$/.test(data.file ?? "");
+  const variable = localTerrain ? "SC2_MODKIT_HOME" : optional.get(data.name);
+  if (variable && !env[variable]) return variable;
+}
+
 export default async function* auditSkips(events) {
   const unexpected = [];
   let count = 0;
@@ -22,15 +32,8 @@ export default async function* auditSkips(events) {
     if (type !== "test:pass" && type !== "test:fail") continue;
     count++;
     if (!data.skip && !data.todo) continue;
-    const variable = optional.get(data.name);
-    if (
-      data.todo ||
-      !variable ||
-      process.env[variable] ||
-      process.env.SC2_MCP_REQUIRE_ALL === "1"
-    ) {
-      unexpected.push(data.name);
-    }
+    const variable = permittedSkip(data, process.env);
+    if (!variable) unexpected.push(data.name);
     yield JSON.stringify({
       test: data.name,
       skip: data.skip,

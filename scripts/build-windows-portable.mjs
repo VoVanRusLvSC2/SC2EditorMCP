@@ -53,7 +53,11 @@ const nativeArchiveSource = path.join(projectRoot,"native","bin","windows-x64");
 await fs.stat(path.join(nativeArchiveSource,"sc2-mcp-archive.exe"));
 await fs.stat(path.join(nativeArchiveSource,"sc2-mcp-casc.exe"));
 await fs.mkdir(path.join(app,"native","bin","windows-x64"),{recursive:true});
-for(const file of await fs.readdir(nativeArchiveSource))if(/\.(exe|dll)$/i.test(file))await fs.copyFile(path.join(nativeArchiveSource,file),path.join(app,"native","bin","windows-x64",file));
+for (const file of ["sc2-mcp-archive.exe", "sc2-mcp-casc.exe"]) {
+  const source = path.join(nativeArchiveSource, file);
+  if (!(await fs.lstat(source)).isFile()) throw Error("PORTABLE_NATIVE_INPUT_INVALID: " + file);
+  await fs.copyFile(source, path.join(app, "native", "bin", "windows-x64", file));
+}
 const liveRoot = process.env.SC2_MCP_PORTABLE_LIVE_ROOT;
 if (liveRoot) {
   await copyLiveRuntimes(
@@ -120,6 +124,7 @@ await fs.writeFile(path.join(output, "BUILD-INFO.json"), `${JSON.stringify({
   publicModules: (await import("../dist-runtime/app/moduleSelection.js")).publicModules.length,
   aiButtonModule: aiButtonModule ?? null,
   privateGameToolkitBundled: false,
+  privateModkitRuntimeBundled: false,
   mcpLauncher: "SC2-MCP.cmd",
   mcpDefaultProfile: "all",
   settingsEditorValidation: "NOT_EXECUTED",

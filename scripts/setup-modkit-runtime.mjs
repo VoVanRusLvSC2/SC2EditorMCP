@@ -14,16 +14,17 @@ const terrainOnly=process.argv.includes('--terrain-only');
 import {registry,fullInventory,verifyComponents} from './modkit/verify-components.mjs';
 const pins=registry.pins;
 const local=process.env.SC2_MODKIT_SOURCE;
+if(local && !path.isAbsolute(local))throw Error('MODKIT_SOURCE_MUST_BE_ABSOLUTE');
 if(Number(process.versions.node.split('.')[0])<22)throw Error('ModKit requires Node.js 22+');
 const run=(cmd,args,cwd)=>execFileSync(cmd,args,{cwd,stdio:'inherit',windowsHide:true});
 async function clone(name,rev,destination,sparse){
   if(!existsSync(path.join(destination,'.git'))){
-    const source=local&&path.resolve(local,name);
-    if(source){
-      const id=execFileSync('git',['rev-parse','HEAD'],{cwd:source,encoding:'utf8'}).trim();
-      if(id!==rev)throw Error('MODKIT_LOCAL_PIN_MISMATCH: '+name);
-    }
-    const args=source?['clone','--no-local','--no-checkout',source,destination]:['clone','--filter=blob:none','--no-checkout','https://github.com/hometlt/'+name,destination];run('git',args,project);
+    if(!local)throw Error('MODKIT_LOCAL_SOURCE_REQUIRED: set SC2_MODKIT_SOURCE to the private parent of '+name);
+    const source=path.join(local,name);
+    if(!existsSync(path.join(source,'.git')))throw Error('MODKIT_LOCAL_CHECKOUT_REQUIRED: '+name);
+    const id=execFileSync('git',['rev-parse','HEAD'],{cwd:source,encoding:'utf8'}).trim();
+    if(id!==rev)throw Error('MODKIT_LOCAL_PIN_MISMATCH: '+name);
+    run('git',['clone','--no-local','--no-checkout','--',source,destination],project);
     if(sparse)run('git',['sparse-checkout','set','--no-cone',...sparse],destination);
     run('git',['checkout','--detach',rev],destination);
   }

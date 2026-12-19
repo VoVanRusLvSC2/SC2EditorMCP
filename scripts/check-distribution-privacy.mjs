@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import process from 'node:process';
 
-const source=/\.(?:c|cc|cpp|cxx|h|hpp|py|pyi|galaxy)$/i;
+const source=/\.(?:c|cc|cpp|cxx|h|hpp|py|pyi|galaxy|[cm]?[jt]sx?)$/i;
 const digest=b=>createHash('sha256').update(b).digest('hex');
 /** Distribution gate, not an obfuscator. Never copies the external private corpus. */
 export async function checkDistributionPrivacy(root,{privateRoots=[]}={}){
@@ -33,14 +33,16 @@ export async function checkDistributionPrivacy(root,{privateRoots=[]}={}){
  await visit(root,async(file,name,kind)=>{
   if(++checkedFiles>150000)throw Error('DISTRIBUTION_AUDIT_LIMIT');
   if(kind==='symlink'){violations.push({file:name,reason:'Distribution symlink'});return;}
-  if(/(?:^|\/)(?:\.sc2mcp-[^/]*|\.(?:native|game)-toolkit-runtime|sc2[-_]game[-_]toolkit|SC2GameToolkit|local-tests|work)(?:\/|$)/i.test(name))violations.push({file:name,reason:'Private runtime, test or session directory'});
+  if(/(?:^|\/)(?:\.sc2mcp-[^/]*|\.(?:native|game)-toolkit-runtime|\.modkit-runtime|modkit-private|modkit-blizzard|modkit-extensions-blizzard|\.modkit-core-extensions|sc2[-_]game[-_]toolkit|SC2GameToolkit|local-tests|work)(?:\/|$)/i.test(name))violations.push({file:name,reason:'Private runtime, test or session directory'});
   if(kind!=='file')return;
+  if(/(?:^|\/)(?:sc2-mcp-(?:terrain|runtime)\.json|modkit\.cjs|modkit[^/]*\.(?:zip|tgz|7z|bundle))$/i.test(name))
+    violations.push({file:name,reason:'Local ModKit build or source archive'});
   if(/\.(?:pdb|dmp|pyc|sc2map|sc2mod)$/i.test(name))violations.push({file:name,reason:'Debug data, bytecode or private test map'});
   if(/(?:^|\/)SC2Game(?:Bridge|Bootstrap|Host|Inject|Toolkit)[^/]*\.(?:dll|exe|zip|galaxy)$/i.test(name))violations.push({file:name,reason:'Private GameToolkit implementation or binary'});
   if(privateHashes.size&&source.test(name)&&privateHashes.has(digest(await fs.readFile(file))))violations.push({file:name,reason:'Exact external private source match'});
  });
  return {passed:!violations.length,checkedFiles,privateSourceFiles,privateCorpusCompared:privateRoots.length>0,violations,
-  scope:'Explicit private paths/debug/test artifacts and exact external C++/Python/Galaxy source copies, including renamed files. Not proof against transformed snippets or binary reverse engineering.'};
+  scope:'Explicit private paths/debug/test artifacts and exact external C++/Python/Galaxy/JavaScript/TypeScript source copies, including renamed files. Not proof against transformed snippets or binary reverse engineering.'};
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
  if(!process.argv[2])throw Error('Usage: node scripts/check-distribution-privacy.mjs <package directory>');

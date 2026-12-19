@@ -84,7 +84,17 @@ __pycache__/
 !/generated/data-xsd-index/**
 
 # Optional pinned ModKit runtime and its local resources
-/.modkit-runtime/
+.modkit-runtime/
+.modkit-core-extensions/
+ModKit-Blizzard/
+modkit-extensions-blizzard/
+modkit-private/
+[Mm]od[Kk]it*.zip
+[Mm]od[Kk]it*.7z
+[Mm]od[Kk]it*.tgz
+[Mm]od[Kk]it*.bundle
+sc2-mcp-terrain.json
+sc2-mcp-runtime.json
 .sc2mcp-modkit-cache/
 /.native-toolkit-runtime/
 .sc2mcp-output/

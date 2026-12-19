@@ -132,6 +132,8 @@ export class ModkitIntegration {
       terrain: "native format editors and static navigation; engine validation separate",
       casc: "ModKit local installation reader",
       localOnly: true,
+      attribution: "ModKit / ModKit-Blizzard by vise and upstream contributors",
+      bundled: false,
       gameWrites: false,
     };
   }
