@@ -9,7 +9,7 @@ interface ToolConfiguration {
   description?: string;
   inputSchema?: unknown;
 }
-interface Original {
+export interface Original {
   schema: BatchTool["schema"];
   callback: ToolCallback;
 }

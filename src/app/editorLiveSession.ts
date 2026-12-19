@@ -1,11 +1,9 @@
 import { McpServer, type Tool } from "@modelcontextprotocol/server";
 import { readFile } from "node:fs/promises";
 import { Workspace } from "../core/workspace.js";
-import { registerLiveTools } from "../modules/live/tools.js";
-import { LiveWorkspace } from "../modules/live/workspace.js";
+import * as z from "zod/v4";
 import { SchemaRegistry } from "../schema/schemaRegistry.js";
 import type { ModuleSelection } from "./moduleSelection.js";
-import type { Project } from "./project.js";
 import { createToolServer, projectToolRegistry } from "./toolServer.js";
 import { APP_TITLE, APP_VERSION } from "./version.js";
 
@@ -23,33 +21,26 @@ export async function editorLiveSession(root: string, selection: ModuleSelection
   const listing: Tool[] = JSON.parse(raw);
   const workspace = new Workspace(root, await SchemaRegistry.loadBundled());
   await workspace.recover();
-  const live = new LiveWorkspace(workspace);
-  let project: Promise<Project> | undefined;
-  let full: Promise<McpServer> | undefined;
-  const load = () =>
-    (project ??= import("./project.js")
-      .then(({ createProject }) =>
-        createProject(root, { selection, workspace, externalLive: live }),
-      )
+  // The build captures the public, static capability response from the eager SDK server.
+  // Never cache windows, process state, paths to user documents or adapter availability.
+  const capabilities = await readFile(
+    new URL("./editor-live-capabilities.json", import.meta.url),
+    "utf8",
+  ).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  let providers:
+    Promise<ReturnType<typeof import("./editorLiveProviders.js").editorLiveProviders>> | undefined;
+  async function resolve(name: string) {
+    const session = await (providers ??= import("./editorLiveProviders.js")
+      .then((m) => m.editorLiveProviders(workspace, selection))
       .catch((error) => {
-        project = undefined;
+        providers = undefined;
         throw error;
       }));
-  const resolve = async (name: string) => {
-    const server = await (full ??= Promise.all([import("./server.js"), load()])
-      .then(([m, p]) => m.createProjectServer(p))
-      .catch((error) => {
-        full = undefined;
-        throw error;
-      }));
-    const handler = projectToolRegistry(server).originals.get(name);
-    if (!handler) throw Error("MCP_INDEX_MISMATCH: " + name);
-    return handler;
-  };
-  live.current.refresh.nativeCompiled = async (id) => {
-    const p = await load();
-    return p.nativeGate.protect(p.nativeEditor).compiledGalaxy(id);
-  };
+    return session.resolve(name);
+  }
   return {
     workspace,
     server() {
@@ -58,15 +49,10 @@ export async function editorLiveSession(root: string, selection: ModuleSelection
         root,
         selection,
       );
-      registerLiveTools(
-        server,
-        live,
-        async (directory, scope) => {
-          const [m, p] = await Promise.all([import("./server.js"), load()]);
-          return m.liveRuntimeFactory(p)(directory, scope);
-        },
-        false,
-      );
+      if (capabilities)
+        server.registerTool("live.capabilities", { inputSchema: z.strictObject({}) }, async () => ({
+          content: [{ type: "text" as const, text: capabilities }],
+        }));
       projectToolRegistry(server).installIndex(
         server,
         { all: listing, workflow: [], hidden: [] },
@@ -75,15 +61,7 @@ export async function editorLiveSession(root: string, selection: ModuleSelection
       return server;
     },
     async close() {
-      try {
-        await live.close();
-      } finally {
-        try {
-          await (await full)?.close();
-        } finally {
-          await (await project)?.close();
-        }
-      }
+      await (await providers)?.close();
     },
   };
 }

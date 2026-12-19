@@ -44,6 +44,14 @@ async function list(profile) {
       }
       if (msg.id === 2) {
         result = msg.result.tools;
+        if (profile !== "editor-live") break;
+        send("tools/call", 3, { name: "live.capabilities", arguments: {} });
+      }
+      if (msg.id === 3) {
+        const payload = msg.result.content[0]?.text;
+        if (msg.result.isError || JSON.parse(payload).module !== "editor-live")
+          throw Error("LIVE_CAPABILITIES_BUILD_FAILED");
+        await writeFile(join(dist, "app", "editor-live-capabilities.json"), payload);
         break;
       }
     }
