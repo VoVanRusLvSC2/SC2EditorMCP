@@ -11,9 +11,10 @@ const effects=await import(new URL('../../vendor/blizzard-models/browser/effects
 const layer=(slot:string):MaterialLayer=>({slot,texturePath:null,constantColor:{value:[.5,.4,.3,.7]},channels:1,op:2,teamColorMode:0,uvSource:0,invert:false,clampResult:false,wrapX:false,wrapY:false});
 const material=(specular:boolean,unshaded=false):StandardMaterial=>({layers:{diffuse:layer('diffuse'),envi:layer('envi'),gloss:layer('gloss'),...(specular?{specular:layer('specular')}:{})},doubleLambert:false,clampOutput:false,blendMode:0,priority:0,specularity:24,specMode:0,specMult:2,emisMult:0,alphaTestThreshold:0,twoSided:true,unshaded,usesVertexColor:false,usesVertexAlpha:false});
 
-async function fixture(standard:StandardMaterial,count=1,budget=16,inspect?:(stats:ReturnType<ReturnType<typeof createGpuRenderer>['draw']>)=>void){
+async function fixture(standard:StandardMaterial,count=1,budget=16,inspect?:(stats:ReturnType<ReturnType<typeof createGpuRenderer>['draw']>)=>void,reflectionStrength=0){
  const shaders:string[]=[],k=createPreviewKernel(),scene=parsePreviewScene('<CutsceneState><CCutsceneNodeActor guid="a" modelPath="a.m3"><CCutsceneElementObject duration="1000"/></CCutsceneNodeActor><CCutsceneNodeLight type="1" position="0,0,2" range="10"/></CutsceneState>','local');
  const mesh:PreviewMesh={positions:[0,0,0,1,0,0,0,0,1],indices:[0,1,2],weights:[],joints:[],bones:[],inverseBind:[],clips:[],bounds:{min:[0,0,0],max:[1,0,1]},issues:[],source:'fixture',sha256:'fixture',pose:'native-bind-geometry',materials:[{name:'native standard',standard}],batches:[{start:0,count:3,material:0}]};scene.models['a.m3']=mesh;
+ scene.reflectionStrength=reflectionStrength;
  scene.lights=Array.from({length:count},(_,i)=>({...scene.lights![0],id:'light-'+i}));
  const gl=new Proxy({VERTEX_SHADER:1,FRAGMENT_SHADER:2,MAX_TEXTURE_IMAGE_UNITS:16,MAX_FRAGMENT_UNIFORM_VECTORS:512,shaderSource:(_s:unknown,text:string)=>shaders.push(text)} as Record<string,unknown>,{get:(o,key:string)=>key in o?o[key]:(...args:unknown[])=>{if(key==='getShaderParameter'||key==='getProgramParameter')return true;if(key==='getParameter')return args[0]===512?budget:16;return {};}}) as unknown as WebGL2RenderingContext;
  const renderer=createGpuRenderer(gl,scene,k,effects,createEffectFrames,materials);await renderer.ready;
@@ -51,4 +52,15 @@ test('capable GPUs retain all sixty authored lights instead of silently stopping
 test('device and preview light limits remain bounded and report every omitted source',async()=>{
  await fixture(material(true),60,256,stats=>{assert.equal(stats.localLights,8);assert.equal(stats.omittedLights,52);assert.equal(stats.eligibleLights,60);});
  await fixture(material(true),140,1024,stats=>{assert.equal(stats.lightLimit,128);assert.equal(stats.localLights,128);assert.equal(stats.omittedLights,12);});
+});
+
+test("screen reflection buffers only carry native specular surfaces when requested",async()=>{
+ const off=await fixture(material(true));
+ assert.ok(!off.includes('previewSurface'));
+ const lit=await fixture(material(true),1,16,undefined,1);
+ assert.ok(lit.includes('layout(location=1) out vec4 previewSurface;'));
+ assert.ok(lit.includes('previewSurface=vec4(normalize('));
+ const matte=await fixture(material(false),1,16,undefined,1);
+ assert.ok(matte.includes('previewSurface=vec4(0.)'));
+ assert.ok(!matte.includes('previewSurface=vec4(normalize('));
 });

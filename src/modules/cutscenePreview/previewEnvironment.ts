@@ -72,6 +72,11 @@ export async function preparePreviewEnvironment(
       throw new Error("displayGain requires postprocessing and a finite multiplier from 0.25 to 4");
     scene.displayGain = gain;
   } else delete scene.displayGain;
+  const reflection = request.reflectionStrength ?? 0;
+  if (!Number.isFinite(reflection) || reflection < 0 || reflection > 1 || (reflection > 0 && !scene.postprocess))
+    throw new Error("reflectionStrength requires WebGL postprocessing and a finite multiplier from 0 to 1");
+  if (reflection) scene.reflectionStrength = reflection;
+  else delete scene.reflectionStrength;
   scene.lookAtTypes = resolveLookAtStyles(gameUiTexts);
   const level=request.lightQuality;
   if(level!==undefined){

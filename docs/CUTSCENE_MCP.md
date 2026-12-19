@@ -467,3 +467,7 @@ Pause playback and select a visible, unlocked actor in the inspector. Use **Сд
 ### Capture a new camera from the viewport
 
 Drag to orbit. Shift-drag or use the middle button to pan in the rolled view plane. Alt-drag rotates at a fixed eye position. Ctrl-drag changes roll. The wheel changes distance and Shift-wheel adjusts field of view. Press **D** to return to Director. **Камера JSON** exports the current eye, target, roll, FOV convention and clipping planes as a new static target camera from the current tick to the scene end. Review this independent `cutscene.apply` dry run before changing any Director cuts. Re-export other drafts after committing a change to the same source.
+
+### Screen-space reflections
+
+`cutscene.preview` and `cutscene.render` accept `reflectionStrength` from 0 to 1 with postprocessing. It defaults to zero. A nonzero value enables a WebGL2 material buffer for opaque standard M3 passes. It uses world-space normals, the specular texture and gloss response. Rays follow the active camera projection with bounded steps and depth refinement. Reflections fade near the viewport boundary and cannot resolve off-screen or hidden geometry. This optional simulation is separate from SC2 environment layers and is never written to native XML. At 1920 × 1080 it adds one 8,294,400-byte RGBA8 target.

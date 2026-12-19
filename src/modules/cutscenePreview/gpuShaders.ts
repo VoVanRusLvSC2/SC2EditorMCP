@@ -23,7 +23,7 @@ export function skinVertexShader(vs:string,nativeEnvironment:boolean){
  return vs;
 }
 
-export function lightFragmentShader(fragment:string,worldLighting:boolean,lightLimit:number,lightingMath:{shader:(world:boolean)=>string},shadows=false){
+export function lightFragmentShader(fragment:string,worldLighting:boolean,lightLimit:number,lightingMath:{shader:(world:boolean)=>string},shadows=false,reflections=false){
  fragment=fragment.replace('precision highp float;','precision highp float;\nin vec3 v_sceneFillDir0, v_sceneFillDir1;uniform vec3 u_previewFillColor0,u_previewFillColor1,u_previewSpecColor,u_previewFillWorld0,u_previewFillWorld1;');
  const fill0=worldLighting?'u_previewFillWorld0':'normalize(v_sceneFillDir0)',fill1=worldLighting?'u_previewFillWorld1':'normalize(v_sceneFillDir1)',doubleLambert=fragment.includes('float lambert = clamp(-1.0 + 2.0 * dot(');
  const fillLambert=(direction:string)=>doubleLambert?`clamp(-1.0 + 2.0 * dot(normal,${direction}),0.0,1.0)`:`clamp(dot(normal,${direction}),0.0,1.0)`;
@@ -84,5 +84,28 @@ export function lightFragmentShader(fragment:string,worldLighting:boolean,lightL
  }
 }`;
  fragment=fragment.replace(/void main\s*\(\)\s*\{/,globalFunction+'\n'+localFunction+'\nvoid main(){');
+ if(reflections){
+  fragment=fragment.replace('out vec4 materialColor;', 'layout(location=0) out vec4 materialColor;layout(location=1) out vec4 previewSurface;');
+  fragment=fragment.replace(/void main\s*\(\s*\)\s*\{/,'void main(){previewSurface=vec4(0.);');
+ }
+ if(fragment.includes('  vec3 lightSpecular = useLightmap ? vec3(0.0) : spec * u_previewSpecColor;')){
+  const hasSpec=fragment.includes('vec4 specColor = computeLayer_specular();'),hasGloss=fragment.includes('vec4 computeLayer_gloss(');
+  const glossAlpha=fragment.includes('float g_previewEnvironmentGloss=1.;')?'g_previewEnvironmentGloss':'computeLayer_gloss().a',power=hasSpec?'specPower':hasGloss?'u_specularity*pow('+glossAlpha+',2.)':'u_specularity';
+  const specTint=hasSpec?(fragment.includes('vec3 spec = vec3(specColor.a)')?'vec3(specColor.a)':'specColor.rgb')+'*u_specMult*specEnergy':'vec3(0.)';
+  const surfNormal=worldLighting?'normal':'mat3(v_previewWorldTangent,v_previewWorldBitangent,v_previewWorldNormal)*normal';
+  const surface=reflections&&hasSpec?
+   `if(!useLightmap){vec3 glossColor=clamp(${specTint},vec3(0.),vec3(1.));
+     previewSurface=vec4(normalize(${surfNormal})*.5+.5,max(glossColor.r,max(glossColor.g,glossColor.b))*clamp(sqrt(max(0.,${power})/32.),.1,1.));}`:'';
+  fragment=fragment.replace('  vec3 lightDiffuse =',`  vec3 previewLocalDiffuse,previewLocalSpecular;previewLocalLight(normal,${power},previewLocalDiffuse,previewLocalSpecular);${surface}\n  vec3 lightDiffuse =`);
+  fragment=fragment.replace('  vec3 shaded = color * lightDiffuse + lightSpecular;',`  if(!useLightmap){lightDiffuse+=previewLocalDiffuse;lightSpecular+=${specTint}*previewLocalSpecular;}\n  vec3 shaded = color * lightDiffuse + lightSpecular;`);
+  // psmaterial.fx: environment uses incident specular, independently of the material texture.
+  const halfVector=fragment.includes('vec3 sceneSignedHalfVector()')?'sceneSignedHalfVector()':fragment.includes('vec3 sceneObjectHalfVector()')?'sceneObjectHalfVector()':'v_halfVec';
+  const rawKey=`(lambert>0.?pow(max(clamp(-dot(${halfVector},normal),0.,1.),.0001),${power}):0.)`;
+  fragment=fragment.replace('(useLightmap ? vec3(0.0) : spec) * u_environmentMultipliers.z',`(useLightmap?vec3(0.):u_previewSpecColor*${rawKey}+previewLocalSpecular)*u_environmentMultipliers.z`);
+ }
+ const fogEnd=fragment.lastIndexOf('}');fragment=fragment.slice(0,fogEnd)+`if(u_previewHalo.w>0.){
+ float edge=1.-clamp(abs(dot(normalize(v_previewWorldNormal),normalize(u_previewFogEye-v_worldPosition))),0.,1.);
+ materialColor.rgb+=u_previewHalo.rgb*pow(edge,clamp(4./u_previewHalo.w,.25,32.));
+}materialColor.rgb*=u_previewTintOpacity.rgb;materialColor.a*=u_previewTintOpacity.a;if(materialColor.a<=0.)discard;if(u_previewFog.a>0.&&u_previewUnfogged<.5){vec3 fogVector=v_worldPosition-u_previewFogEye;float density=u_previewFog.a*length(fogVector)*exp(clamp((u_previewFogHeight.y-u_previewFogEye.z)*u_previewFogHeight.x,-88.,88.));if(abs(fogVector.z)>.01){float slope=u_previewFogHeight.x*fogVector.z;if(slope==0.)density=0.;else{float bounded=clamp(slope,-88.,88.);density*=(1.-exp(-bounded))/bounded;}}float f=clamp(density,0.,1.);materialColor.rgb=mix(materialColor.rgb,u_previewFog.rgb,f);}`+fragment.slice(fogEnd);
  return fragment;
 }

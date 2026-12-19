@@ -148,6 +148,8 @@ export function previewReport(
       conversationSubtitles: true,
       masterAudioClock: true,
       postprocess: scene.postprocess ? "approximate-gpu" : false,
+      reflectionStrength: scene.reflectionStrength,
+      reflections: scene.reflectionStrength ? "screen-space-specular" : undefined,
       displayGain: scene.postprocess ? scene.displayGain ?? 1 : undefined,
       geometry: true,
       skeletalClips: true,
