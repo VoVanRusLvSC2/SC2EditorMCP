@@ -319,6 +319,24 @@ Save boundaries. [Live Cutscenes](EDITOR_LIVE.md#preview-a-cutscene-in-the-open-
 
 ## Preview and frame capture
 
+### Integrated graphics and CPU fallback
+
+A discrete GPU is optional. The interactive player uses WebGL2 when the
+browser can provide it. If context creation returns null, the player
+automatically opens a Canvas 2D wireframe. Append `?cpu=1` to the local
+preview URL to force this mode. Regenerate older previews to include it.
+
+Use the CPU view to check framing, timing, poses and fades. It supports
+camera selection, scrubbing and playback at 960×540. Dense meshes use a
+subset of triangles. Materials, lights, sound and effects are omitted.
+Keep the shared resource directory next to the generated preview folders.
+
+The fallback applies to interactive playback. A WebGL2 capture through
+`cutscene.render` still requires a WebGL2 context. The player cannot supply
+a graphics device for the original Editor or StarCraft II.
+
+### Capture a frame
+
 `cutscene.preview` produces a local interactive WebGL2 player. `cutscene.render` builds the same player and returns a PNG frame plus renderer diagnostics through MCP:
 
 ```json
