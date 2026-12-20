@@ -3,6 +3,19 @@ import assert from "node:assert/strict";
 import { graphicsDefault, resolveRenderer } from "../integrations/renderBackend.js";
 import { editorRenderer } from "../integrations/native/renderer.js";
 
+test("queued audits use the same renderer policy without adding options to file-only jobs", async () => {
+  const renderer = editorRenderer(undefined, { SC2EDITOR_RENDER_BACKEND: "legacy" });
+  const input = { map: "owned.SC2Map" };
+  await renderer.configureJob("audit_data", input);
+  assert.deepEqual(input, { map: "owned.SC2Map", render_backend: "legacy" });
+  const explicit = { render_backend: "vulkan" };
+  await renderer.configureJob("audit_data", explicit);
+  assert.equal(explicit.render_backend, "vulkan");
+  const fileOnly = {};
+  await renderer.configureJob("list_map_cameras", fileOnly);
+  assert.deepEqual(fileOnly, {});
+});
+
 test("the Editor applies one policy to captures and supported native arguments", async () => {
   const renderer = editorRenderer(undefined, { SC2EDITOR_RENDER_BACKEND: "legacy" });
   const original = { renderBackend: "auto" as const };

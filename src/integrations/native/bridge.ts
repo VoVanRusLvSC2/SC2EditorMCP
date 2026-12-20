@@ -195,6 +195,7 @@ export class NativeEditorBridge {
         bound.push(this.ownedDocument);
       }
       const outputs:Record<string,string>={export_galaxy:'Native.galaxy',capture_frame:'Frame.png',capture_terrain:'Terrain.png',export_map_image:'Map.png',capture_map_region:'Region.png',export_video:'Cutscene.mp4',save_reopen_document:'NativeSaved.SC2Map',bake_static_shadows:'StaticShadows.SC2Map',modify_height_field:'HeightField.SC2Map',adjust_cliff_level:'CliffLevel.SC2Map'};
+      await editorRenderer(this.client,this.env).configureJob(request.operation,input);
       if(outputs[request.operation])input.output=path.join(directory,outputs[request.operation]);
       if(mutatesEditor){this.ownedDocument=undefined;this.loadedCaptureSource=undefined;}
       let value:Record<string,any>;
