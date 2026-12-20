@@ -16,6 +16,7 @@ import { packArchive, archiveBackendAvailable } from "../archive/archiveAdapter.
 import { guardPlacementDeletion } from "../modules/editorLive/placementDeleteGuard.js";
 import { compactResult } from "../app/mcpBatch.js";
 
+import { createPlacementGroup } from "../modules/editorLive/placementGroup.js";
 let pid = 930000;
 async function fixture(t: test.TestContext) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-live-placement-"));
@@ -94,7 +95,7 @@ async function fixture(t: test.TestContext) {
           if (a.field !== state.catalogHash) throw Error("LIVE_PALETTE_BRUSH_CHANGED");
           state.objects.unshift({ row: 0, key: "100", type: "Zergling", name: "", x: 8, y: 3 });
           reindex();
-          state.window.title = state.window.title.replace("]", "*]");
+          state.window.title = state.window.title.replace(/\*?\]/, "*]");
           if (state.lost) throw Error("Reply lost after native catalog placement");
           return { placementRequested: true };
         }
@@ -129,7 +130,7 @@ async function fixture(t: test.TestContext) {
           // and native paste clears the copied instance's display name.
           state.objects.unshift({ ...item(), name: "", row: 0, key: "100" });
           reindex();
-          state.window.title = state.window.title.replace("]", "*]");
+          state.window.title = state.window.title.replace(/\*?\]/, "*]");
           if (state.lost) throw Error("Reply lost after native placement");
           return { placementRequested: true };
         }
@@ -718,4 +719,29 @@ test("compact catalog creation preserves full 64-bit palette guards and numeric-
   const args = placementCreateSchema.parse(command.args);
   assert.equal(args.catalogHash, "7137699931910175889");
   assert.equal(args.expectedId, "1234");
+});
+
+test("two catalog placements retain one dirty marker through native row reordering", async (t) => {
+  const { placement, state, target } = await fixture(t);
+  const unit = { type: "Zergling", expectedId: "Zergling" };
+  const group = await createPlacementGroup(placement, {
+    ...target,
+    layer: "Units",
+    owner: 1,
+    objects: [
+      { ...unit, x: 6, y: 26, name: "Scout" },
+      { ...unit, x: 8, y: 27, name: "Guard" },
+    ],
+  });
+  assert.equal(group.status, "applied");
+  assert.equal(state.calls.filter((op) => op === 45).length, 2);
+  assert.deepEqual(
+    state.objects.map(({ name, x, y }) => [name, x, y]),
+    [
+      ["Guard", 8, 27],
+      ["Original", 2, 4],
+      ["Scout", 6, 26],
+    ],
+  );
+  assert.equal(await fs.readFile(target.archive, "utf8"), "unchanged saved map");
 });
