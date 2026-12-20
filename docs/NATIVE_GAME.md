@@ -164,6 +164,10 @@ and verify its gameplay effect separately from handler acceptance. The adapter
 forwards these upstream properties without maintaining a second UI schema.
 `renderBackend` also works in `project.test` game manifests; Editor and game
 renderer choices are independent.
+For game launches, explicit `legacy` or `vulkan` takes precedence over
+`SC2GAME_RENDER_BACKEND`. In automatic mode an Intel HD, UHD or Iris Xe only
+Windows host uses Direct3D 9. Mixed or unknown adapters retain the Toolkit
+default. See [Native Editor](NATIVE_EDITOR.md) for graphics diagnostics.
 
 Native `path` filtering includes descendant frames. Combine the currently
 observed button name and path, inspect the exact returned root, and require its

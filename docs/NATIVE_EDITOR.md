@@ -319,12 +319,22 @@ large values are explicitly truncated and can be expanded with a deeper path.
 This provides cutscene timing, video/diagnostic metadata and other native fields
 through MCP without shell reads or dumping the full report.
 
-`editor.check`, `editor.capture` and `project.test` Editor settings accept
+`editor.check`, `editor.capture`, `mission.views` and `project.test` Editor settings accept
 `renderBackend:"auto"|"legacy"|"vulkan"`. The generic call uses the upstream
 `render_backend` argument. Keep the selected backend in evidence; a pass under
 one backend does not establish the other. A fresh isolated Vulkan run passed
 load/Data diagnostics, native compilation/export and save/reopen on a small
 fixture; broader map/image acceptance remains separate from that result.
+
+On Windows, automatic selection checks the graphics adapters once per MCP process
+when a renderer is needed. Intel HD, UHD and Iris Xe only systems default to
+system Direct3D 9. Hybrid systems, other adapters and unavailable inventory
+retain Toolkit auto selection. Explicit per-command choices take precedence
+over `SC2EDITOR_RENDER_BACKEND` and hardware detection. No user graphics
+settings are changed. This still requires a working graphics driver.
+If another application holds the display exclusively, Direct3D may return
+`0x88760868`. Wait for display availability before starting a new capture.
+Check the original job first. Never automatically repeat an uncertain edit.
 
 ```json
 {"tool":"editor.check","args":{"archive":"MyMap.SC2Map","checks":["load","save_reopen","compile"],"contextLabel":"MAIN","includeDiffs":true}}

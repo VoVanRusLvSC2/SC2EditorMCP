@@ -326,6 +326,8 @@ and project.test.report. mission.resume recovers the persisted report reference
 and identifies a report for an older map revision as stale.
 
 mission.views queues native Editor captures for the start, junction and goal.
+Use `renderBackend: "legacy"` for system Direct3D 9, `"vulkan"` for DXVK, or
+`"auto"` for the shared hardware policy described in [Native Editor](NATIVE_EDITOR.md).
 Choose overview for the wide composition view. Sculpted terrain profiles
 include that view by default.
 Poll editor.job for the native camera readback and PNG. Consecutive confirmed

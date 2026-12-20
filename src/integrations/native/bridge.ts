@@ -1,4 +1,5 @@
 import {generationEvidence} from "./generationEvidence.js";
+import {editorRenderer} from "./renderer.js";
 import { nativeFlag, nativeHome, nativeOperations, dataInspectionMethods, dataInspectionKeys } from "./contract.js";
 export {nativeHome,nativeOperations} from "./contract.js";
 import {parseNativeArguments,nativeArgumentSchemas,terrainCameraSchema,type NativeTerrainCamera} from './contracts.js';
@@ -100,6 +101,7 @@ export class NativeEditorBridge {
   private async prepareDocument(method:typeof nativeOperations[number],args:Record<string,unknown>,sources:Map<string,Source>,report:string){
       const documentFree=nativeDocumentFree(nativeQueuedMethods[method]),rememberedDataDocument=this.loadedDataDocument;if(!documentFree)this.loadedDataDocument=undefined;
       const directory=path.dirname(report),input={...args};
+      await editorRenderer(this.client,this.env).configure(method,input);
       for(const [key,source]of sources){if(!await this.unchanged(source))throw Error('NATIVE_SOURCE_CHANGED_WHILE_QUEUED');const copy=path.join(directory,key+path.extname(source.absolute));await fs.copyFile(source.absolute,copy);if(hash(await fs.readFile(copy))!==source.sha256)throw Error('NATIVE_SNAPSHOT_CHANGED');input[key]=copy;}
       const source=sources.get('map')??sources.get('template');
       const readOnly=documentFree||['sc2_modules','sc2_list_map_cameras','sc2_search_objects'].includes(method);
@@ -349,6 +351,7 @@ export class NativeEditorBridge {
   }
   async check(args:{archive:string;checks:Check[];scope?:string;contextLabel?:string;locale?:string;renderBackend?:'auto'|'legacy'|'vulkan';includeDiffs:boolean;deadlineSeconds:number}){
     const source=await this.source(args.archive);
+    args=await editorRenderer(this.client,this.env).select(args);
     const checks=[...new Set(args.checks)];
     return this.enqueue('check',args.deadlineSeconds,async job=>{
       if(!await this.unchanged(source))throw Error('NATIVE_SOURCE_CHANGED_WHILE_QUEUED');
@@ -404,6 +407,7 @@ export class NativeEditorBridge {
   async capture(args:{archive:string;expectedSha256?:string;mode:'viewport'|'map'|'region';cameraId?:string;terrainCamera?:NativeTerrainCamera;bounds?:{left:number;bottom:number;right:number;top:number};includeUnits?:boolean;includeDoodads?:boolean;size:number;deadlineSeconds:number;renderBackend?:'auto'|'legacy'|'vulkan'}){
     const source=await this.source(args.archive);
     if(args.expectedSha256&&args.expectedSha256!==source.sha256)throw Error('NATIVE_CAPTURE_REVISION_CHANGED');
+    args=await editorRenderer(this.client,this.env).select(args);
     if(args.mode==='region'&&!args.bounds)throw Error('NATIVE_REGION_BOUNDS_REQUIRED');
     if((args.cameraId||args.terrainCamera)&&args.mode!=='viewport')throw Error('NATIVE_CAMERA_REQUIRES_VIEWPORT');
     if(args.cameraId&&args.terrainCamera)throw Error('NATIVE_CAMERA_SELECTOR_CONFLICT');

@@ -44,6 +44,7 @@ export const missionVerifyInput = z
 export const missionViewsInput = z
   .object({
     ...revision,
+    renderBackend: z.enum(["auto", "legacy", "vulkan"]).optional(),
     ids: z
       .array(z.enum(["start", "fork", "objective", "overview"]))
       .min(1)
@@ -190,6 +191,7 @@ export async function captureMissionViews(
       archive: state.current.archive,
       expectedSha256: args.sha256,
       mode: "viewport",
+      renderBackend: args.renderBackend,
       size: 1024,
       deadlineSeconds: 300,
       terrainCamera: {

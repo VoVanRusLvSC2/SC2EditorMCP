@@ -6,6 +6,7 @@ import {GameStdioClient,type GameClient,type GameResult} from './transport.js';
 import {verifyGameRuntime,type GameRuntimeIdentity} from './runtime.js';
 import {observeActionEvents,type ActionEventsRequest,type EventContinuation} from './actionEvents.js';
 import {gameMpqCompatibilityBootstrap} from './mpqCompatibility.js';
+import {resolveRenderer} from '../renderBackend.js';
 
 const operations=new Set(['game.status','game.debug.inspect','game.diagnostics','game.units.find','game.units.inspect','game.selection.set','game.camera.set','game.capture','game.order','game.wait','game.events','game.record','game.fixture','game.ui.inspect','game.ui.activate','game.test.run']);
 const sha=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
@@ -113,6 +114,8 @@ export class NativeGameBridge {
       if (!/\.exe$/i.test(executable) || !(await fs.stat(executable)).isFile())
         throw Error("GAME_EXE_INVALID: SC2_GAME_EXE must resolve to an executable file");
     }
+    if(!this.client || this.client instanceof GameStdioClient)
+      renderBackend=await resolveRenderer(renderBackend,this.env.SC2GAME_RENDER_BACKEND);
     const before=sha(await fs.readFile(real));await this.connect();
     this.source={file:real,sha256:before};
     this.eventContinuation=undefined;
