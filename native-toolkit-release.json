@@ -2,7 +2,7 @@
   "version": "1.2.0-rc.1",
   "nativeProtocol": 16,
   "sourceBuild": {
-    "commit": "7c35f248776e326ec9b7864ec320d66ce4395280",
+    "commit": "cbecd8593f388f0b7dfc2f12dbea9fd77d3853f3",
     "version": "1.2.0-rc.1+map-export-batch"
   },
   "archiveSha256": "cd1b1140cde2fc954a64e989cd16bdba628835201576665077a68dceb61077e5",
