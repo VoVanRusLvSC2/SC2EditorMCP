@@ -7,7 +7,7 @@ import { Workspace } from "../core/workspace.js";
 import { SchemaRegistry } from "../schema/schemaRegistry.js";
 import { AiSchemaRegistry } from "../modules/ai/schemaRegistry.js";
 import { AiWorkspace } from "../modules/ai/workspace.js";
-import { analyzeAi, planAi, accumulate } from "../modules/ai/analysis.js";
+import { analyzeAi, planAi, accumulate, planStrategy } from "../modules/ai/analysis.js";
 
 async function setup(t: TestContext, fields: string, extra = "") {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "ai-analysis-"));
@@ -205,6 +205,64 @@ test("Nova clone and row patch keep other levels and anonymous extensions intact
     doc.source.includes(step.replace('Id="1"', 'Id="2"').replace('Value="3"', 'Value="4"')),
   );
   assert.equal(doc.source.split(step).length, 3);
+});
+test("strategy redistributes native waves, preserves other levels and pins the draft", async (t) => {
+  const mixed = step.replace(
+    "<Time ",
+    '<Unit Type="Medic"><Count DiffLevel="2" Value="1"/></Unit><Time ',
+  );
+  const ai = await setup(
+    t,
+    "",
+    '<Definition Id="B">' + mixed + mixed.replace('Id="1"', 'Id="2"') + "</Definition>",
+  );
+  const args = {
+    file: "CustomAI",
+    definition: "B",
+    diffLevel: 2,
+    waves: [
+      { wave: "1", total: 10, weights: { Medic: 2 }, duration: { type: "Arrival", value: 135 } },
+      { wave: "2", total: 16 },
+    ],
+  };
+  const plan = await planStrategy(ai, args);
+  assert.deepEqual(
+    plan.changes.map((c) => c.units.map((u) => u.after)),
+    [
+      [6, 4],
+      [12, 4],
+    ],
+  );
+  assert.ok("apply" in plan);
+  assert.equal((await ai.open()).staged, false);
+  await ai.apply(plan.apply);
+  const xml = (await ai.open()).document.source;
+  assert.match(xml, /DiffLevel="1" Value="2"/);
+  assert.match(xml, /Value="135"/);
+  assert.match(xml, /future="keep"/);
+  await assert.rejects(ai.apply(plan.apply), /AI_STALE_SOURCE/);
+  await assert.rejects(
+    planStrategy(ai, { ...args, waves: [{ wave: "1", total: 1 }] }),
+    /STRATEGY_TOTAL/,
+  );
+});
+test("strategy checks planned costs, rejecting missing metrics and excess before apply", async (t) => {
+  const ai = await setup(t, "", '<Definition Id="B">' + step + "</Definition>");
+  const budget = { minerals: 300, vespene: 0, supply: 6 };
+  const args = {
+    file: "CustomAI",
+    definition: "B",
+    diffLevel: 2,
+    waves: [{ wave: "1", total: 6, budget }],
+  };
+  await assert.rejects(planStrategy(ai, args), /COST_UNKNOWN/);
+  const priced = new AiWorkspace(ai.workspace, ai.schema, {
+    unitMetrics: async () => ({ minerals: 50, vespene: 0, supply: 1, provenance: ["fixture"] }),
+  } as unknown as NonNullable<AiWorkspace["data"]>);
+  assert.equal((await planStrategy(priced, args)).budgets[0].minerals, 300);
+  budget.minerals = 299;
+  await assert.rejects(planStrategy(priced, args), /OVER_BUDGET/);
+  assert.equal((await ai.open()).staged, false);
 });
 test("Nova timing patch targets an existing duration only", async (t) => {
   const ai = await setup(t, "", '<Definition Id="B">' + step + "</Definition>");

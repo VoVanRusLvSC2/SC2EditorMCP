@@ -1,5 +1,32 @@
 # AI MCP workflow
 
+## Balancing an existing attack sequence
+
+Inspect the definition with `ai.schedule`. For native Wave steps, pass explicit
+row IDs and one difficulty level to `ai.strategy`. For example, with an existing
+Medic row and Arrival duration on wave 1, use
+
+```json
+{
+  "definition": "Raid",
+  "diffLevel": 2,
+  "waves": [
+    { "wave": "1", "total": 10, "weights": { "Medic": 2 }, "duration": { "type": "Arrival", "value": 90 } },
+    { "wave": "2", "total": 16 }
+  ]
+}
+```
+
+Weights multiply existing counts before normalization. Every selected positive
+unit row keeps at least one unit. Totals count bodies, independent of supply.
+Add an optional `budget` to a wave with numeric `minerals`, `vespene` and
+`supply` ceilings. The planner rejects incomplete costs or an excess.
+This is a planning check. Replan if the dependency catalog changes.
+Timing values retain the native row semantics. Inspect the dry run and pass
+`apply` unchanged to `ai.apply` only after review. An unchanged army may return
+`unchanged` without a write request. Recheck costs and other difficulties
+with `ai.schedule` on the draft. This does not simulate production or combat.
+
 Use one `ai.context` call to resolve the current component, definitions, units, players, points and Trigger bindings. Then send one batch to `ai.apply`; it already validates, returns minimal per-file diffs and uses one atomic transaction.
 
 Public tools:

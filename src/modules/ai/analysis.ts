@@ -3,6 +3,116 @@ import { createHash } from "node:crypto";
 import type { AiWorkspace } from "./workspace.js";
 import { army, waveTiming, waveOwners } from "./waveFacts.js";
 import type { ApplyAiChangesRequest } from "./applyAiChanges.js";
+import type { AiOperation } from "./types.js";
+
+interface Strategy {
+  file: string;
+  definition: string;
+  diffLevel: number;
+  waves: {
+    wave: string;
+    total: number;
+    weights?: Record<string, number>;
+    budget?: { minerals: number; vespene: number; supply: number };
+    duration?: { type: string; value: number };
+  }[];
+}
+
+// Keep every native row positive, then distribute residual seats by largest
+// remainder. Source order breaks ties so repeated plans are deterministic.
+function allocate(rows: { type: string; value: number }[], request: Strategy["waves"][number]) {
+  const weights = new Map(Object.entries(request.weights ?? {}));
+  if ([...weights.keys()].some((unit) => !rows.some((r) => r.type === unit)))
+    throw Error("AI_UNKNOWN_WEIGHT");
+  if (!rows.length || rows.length > request.total) throw Error("AI_STRATEGY_TOTAL");
+  const scores = rows.map((r) => r.value * (weights.get(r.type) ?? 1));
+  const sum = scores.reduce((a, b) => a + b, 0);
+  const quotas = scores.map((s) => (s * request.total) / sum);
+  const counts = quotas.map((n) => Math.max(1, Math.floor(n)));
+  let delta = request.total - counts.reduce((a, b) => a + b, 0);
+  while (delta) {
+    const sign = Math.sign(delta);
+    let best = -1;
+    for (let i = 0; i < rows.length; i++) {
+      if (sign < 0 && counts[i] === 1) continue;
+      if (best < 0 || sign * (quotas[i] - counts[i]) > sign * (quotas[best] - counts[best]))
+        best = i;
+    }
+    if (best < 0) throw Error("AI_STRATEGY_TOTAL");
+    counts[best] += sign;
+    delta -= sign;
+  }
+  return counts;
+}
+
+export async function planStrategy(ai: AiWorkspace, input: Strategy) {
+  const { definition, diffLevel, waves } = input;
+  const opened = await ai.open(input.file);
+  const ir = opened.document.toIR(ai.schema, false);
+  const operations: AiOperation[] = [];
+  if (new Set(waves.map((w) => w.wave)).size !== waves.length) throw Error("AI_DUPLICATE_WAVE");
+  const changes = waves.map((request) => {
+    const wave = request.wave;
+    const matches = ir.waves.filter((w) => w.personalityId === definition && w.id === wave);
+    if (matches.length !== 1 || !matches[0].step) throw Error("AI_STRATEGY_NATIVE_STEP " + wave);
+    const entries = matches[0].step.entries.filter((e) => e.level === String(diffLevel));
+    const rows = entries
+      .filter((e) => e.kind === "Count")
+      .map((e) => {
+        if (!e.type || !e.value || !Number.isSafeInteger(e.value) || e.value < 1)
+          throw Error("AI_INVALID_COUNT");
+        return { type: e.type, value: e.value };
+      });
+    if (rows.length > 250 || new Set(rows.map((r) => r.type)).size !== rows.length)
+      throw Error("AI_AMBIGUOUS_ARMY");
+    const counts = allocate(rows, request);
+    const base = { op: "step.update" as const, definition, diffLevel, wave };
+    const units = rows.map(({ type, value }, i) => {
+      if (counts[i] !== value) operations.push({ ...base, field: "Count", type, value: counts[i] });
+      return { type, before: value, after: counts[i] };
+    });
+    if (request.duration) operations.push({ ...base, field: "Duration", ...request.duration });
+    return { wave, units, total: request.total, duration: request.duration };
+  });
+  if (operations.length > 250) throw Error("AI_STRATEGY_OPERATION_LIMIT");
+  const budgets = [];
+  for (const [i, request] of waves.entries()) {
+    const { budget, wave } = request;
+    if (!budget) continue;
+    const source = ir.waves.find((w) => w.personalityId === definition && w.id === wave)!;
+    const composition = changes[i].units.map(({ type, after }) => {
+      const entry = source.composition.find((e) => e.unit === type);
+      if (!entry) throw Error("AI_STRATEGY_COST_UNKNOWN " + type);
+      return { ...entry, quantity: after };
+    });
+    const cost = await ai.waveGraph({ ...source, step: undefined, composition });
+    for (const key of ["minerals", "vespene", "supply"] as const) {
+      const value = cost[key];
+      if (!cost.complete || value === undefined || !Number.isFinite(value) || value < 0)
+        throw Error("AI_STRATEGY_COST_UNKNOWN " + wave);
+      if (value > budget[key])
+        throw Error(
+          "AI_STRATEGY_OVER_BUDGET " + wave + " " + key + " " + value + " > " + budget[key],
+        );
+    }
+    budgets.push({
+      wave,
+      budget,
+      minerals: cost.minerals,
+      vespene: cost.vespene,
+      supply: cost.supply,
+    });
+  }
+  const policy =
+    "Existing positive rows only. Weights multiply original counts. Timings are native values, not inferred spawn times.";
+  if (!operations.length) return { dryRun: true, changes, budgets, policy, unchanged: true };
+  const plan = await planAi(ai, {
+    file: opened.file,
+    operations,
+    expectedSourceSha256: { [opened.file]: opened.document.sha256 },
+  });
+  return { ...plan, changes, budgets, policy };
+}
 
 interface Projection {
   previous?: number[];

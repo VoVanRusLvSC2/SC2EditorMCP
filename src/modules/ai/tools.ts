@@ -172,6 +172,40 @@ export function registerAiTools(server: McpServer, context: AiToolContext): void
     limit: z.number().int().min(1).max(500).optional(),
   });
   server.registerTool(
+    "ai.strategy",
+    {
+      description:
+        "Rebalance existing native Step waves by difficulty. Allocate exact unit totals with optional unit weights and explicit timing edits. Dry run with guarded ai.apply arguments.",
+      annotations: { readOnlyHint: true },
+      inputSchema: z.strictObject({
+        file: z.string().default("CustomAI"),
+        definition: z.string().min(1),
+        diffLevel: z.number().int().positive(),
+        waves: z
+          .array(
+            z.strictObject({
+              wave: z.string().min(1),
+              total: z.number().int().min(1).max(10000),
+              weights: z.record(z.string(), z.number().min(0.01).max(100)).optional(),
+              budget: z
+                .strictObject({
+                  minerals: z.number().nonnegative(),
+                  vespene: z.number().nonnegative(),
+                  supply: z.number().nonnegative(),
+                })
+                .optional(),
+              duration: z
+                .strictObject({ type: z.string().min(1), value: z.number().int().positive() })
+                .optional(),
+            }),
+          )
+          .min(1)
+          .max(50),
+      }),
+    },
+    async (args) => textResult(await (await import("./analysis.js")).planStrategy(ai, args)),
+  );
+  server.registerTool(
     "ai.schedule",
     {
       description:
