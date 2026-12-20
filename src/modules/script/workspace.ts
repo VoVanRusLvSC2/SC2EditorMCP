@@ -1,3 +1,4 @@
+import {editorSyntax,talvHighlight} from "./editorSyntax.js";
 import { PlanStore } from "../../core/planStore.js";
 import {compareNativeCalls} from "./aiNatives.js";
 import * as z from 'zod/v4';
@@ -266,11 +267,22 @@ export class ScriptWorkspace {
         return { status: "unavailable", reason: error instanceof Error ? error.message : String(error) };
       }
     }
-    async validate(entryFile?: string) {
+    async validate(entryFile?: string, highlight?:{file:string;offset:number;limit:number}) {
       const snap = await this.snapshot();
       const baseline = await this.validation(snap);
       const toolkit = await this.compareToolkit(snap, entryFile);
-      return { ...baseline, ...(toolkit ? { toolkit } : {}) };
+      const xml = await this.workspace.readRaw("Triggers");
+      const editor = editorSyntax(snap.sources, xml.text);
+      let highlighting;
+      if(highlight) {
+        const file=this.key(highlight.file);
+        const source=snap.sources.get(file);
+        if(source===undefined) throw new Error("GALAXY_HIGHLIGHT_FILE_NOT_FOUND");
+        highlighting={file,...talvHighlight(source,highlight.offset,highlight.limit)};
+      }
+      const diagnostics = [...baseline.diagnostics,...editor.diagnostics];
+      return { ...baseline, valid: !diagnostics.some(d=>d.severity==="error"), diagnostics,
+        ...(highlighting?{highlighting}:{}), editorSyntax:{parser:editor.parser,blocks:editor.blocks,parsed:editor.parsed}, ...(toolkit ? { toolkit } : {}) };
     }
     async resourceReferences(limit: number) {
       const snapshot = await this.snapshot();

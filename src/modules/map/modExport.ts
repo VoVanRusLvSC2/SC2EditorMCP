@@ -51,8 +51,12 @@ export async function inspectModExport(root: string, files: DirectoryEntry[]) {
       if (componentRoot !== "DocumentInfo") throw new Error("MOD_EXPORT_INFO_ROOT_INVALID");
       infoRegistered = true;
     }
-    if (!["gada", "text"].includes(type) && !entries.has(componentRoot)) throw new Error("MOD_EXPORT_COMPONENT_MISSING: " + componentRoot);
-    const version = readVersion(await read(componentRoot + ".version"));
+    // SC2 registers layouts relative to Base.SC2Data. The version replaces the extension.
+    const layout = type === "uiui";
+    const file = layout ? "Base.SC2Data/" + componentRoot : componentRoot;
+    if (!["gada", "text"].includes(type) && !entries.has(file)) throw new Error("MOD_EXPORT_COMPONENT_MISSING: " + file);
+    const versionFile = (layout ? file.replace(/\.SC2Layout$/i, "") : file) + ".version";
+    const version = readVersion(await read(versionFile));
     if (version.tag !== type || version.build2 !== version.build || version.terminal !== 1 || [version.major, version.minor, version.patch].some(value => value > 255))
       throw new Error("DOCUMENT_VERSION_MISMATCH: " + componentRoot);
   }

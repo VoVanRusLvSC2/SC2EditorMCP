@@ -201,3 +201,22 @@ test("registered public map.export MCP tool exports an authored mod with exact r
     assert.deepEqual(result.verification.contentSha256,Object.fromEntries(before.map(file => [file.file,file.sha256])));
   } finally { await client.close(); }
 });
+test("UI layout components use Base.SC2Data and a sibling DescIndex.version", async t => {
+  const f = await fixture(t);
+  const { inspectModExport } = await import("../modules/map/modExport.js");
+  const layout = path.join(f.source, "Base.SC2Data/UI/Layout");
+  const list = path.join(f.source, "ComponentList.SC2Components");
+  await fs.mkdir(layout, { recursive: true });
+  const xml = await fs.readFile(list, "utf8");
+  await fs.writeFile(list, xml.replace("</Components>", '<DataComponent Type="uiui">UI/Layout/DescIndex.SC2Layout</DataComponent></Components>'));
+  const check = async () => inspectModExport(f.source, await directoryManifest(f.source));
+  await assert.rejects(check, /COMPONENT_MISSING: Base.SC2Data\/UI\/Layout\/DescIndex.SC2Layout/);
+  await fs.writeFile(path.join(layout, "DescIndex.SC2Layout"), "<Desc/>");
+  await assert.rejects(check, /COMPONENT_MISSING: Base.SC2Data\/UI\/Layout\/DescIndex.version/);
+  const marker = await fs.readFile(path.join(f.source, "Triggers.version"));
+  await fs.writeFile(path.join(layout, "DescIndex.version"), marker);
+  await assert.rejects(check, /VERSION_MISMATCH/);
+  marker.write("iuiu", 4, "ascii");
+  await fs.writeFile(path.join(layout, "DescIndex.version"), marker);
+  assert.equal((await check()).valid, true);
+});

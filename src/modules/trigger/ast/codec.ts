@@ -122,7 +122,7 @@ function commonElementLines(element:any, libraryId:string) {
 
   switch (element.type) {
     case 'Comment':
-      if (element.comment !== undefined) lines.push(`      <Comment>${text(element.comment)}</Comment>`)
+      if (element.comment !== undefined) lines.push('      <Comment>', ...String(element.comment).split(/\r?\n/u).map(line=>'          '+text(line)), '      </Comment>')
       lines.push(...refTag('SubFunctionType', element.subFunctionType, libraryId))
       break
     case 'CustomScript':

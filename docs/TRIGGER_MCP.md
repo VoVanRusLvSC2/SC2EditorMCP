@@ -366,3 +366,25 @@ request the prepared strict benchmark. It never updates the checkout or starts
 StarCraft II.
 
 Use up to 1,000 assignments for one mission. Identify each element by library, type and identifier, localized name or ID. Ambiguous names and repeat assignments reject the request. The receipt carries the selected variant's `strictExact`, `typedComplete` and `recoveredCandidateSha256` when supplied by Recovery. Use `candidateSha256` to identify the packed output after folder edits.
+
+## Editor XML and Talv syntax checks
+
+Run `script.validate` on the component root. It checks the physical indentation
+of multiline `ScriptCode` and `Comment` elements in `Triggers`, including staged
+edits. Code written inline or without the four extra spaces required by the
+Editor can lose its first characters even when a separate Galaxy file passes.
+Use native Compile All after packing. The syntax result is not a native compile.
+
+If the host has the Talv SC2 Galaxy 1.10.5 VS Code extension, validation also
+parses standalone Galaxy sources and top-level custom script blocks with its
+Plaxtony parser. Action snippets may be partial expressions and are checked
+for XML layout only. The response exposes availability under `editorSyntax`.
+Request token scopes for an editor client with the following arguments.
+
+```json
+{"entryFile":"MapScript.galaxy","highlight":{"file":"MapScript.galaxy","offset":0,"limit":100}}
+```
+
+The optional `highlighting` response uses UTF-16 offsets and exclusive ends.
+Pass its `nextOffset` for another page. The scanner supplies syntax classes,
+not semantic binding. The tool does not alter the native Editor's color theme.
