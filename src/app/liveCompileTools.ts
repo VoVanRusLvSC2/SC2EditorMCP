@@ -1,11 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { RefreshCompiler } from "../modules/editorLive/refreshCompile.js";
+import type { RefreshCompiler, RefreshCompilerPort } from "../modules/editorLive/refreshCompile.js";
 import type { Project } from "./project.js";
 
 /** Wire the existing live-session and optional native bridge without exposing either implementation to the other. */
 export function registerLiveCompileTools(server: McpServer, project: Project) {
-  const compiler = new RefreshCompiler({
+  const port: RefreshCompilerPort = {
     snapshot: (sessionId) => project.live.current.refresh.compileSnapshot({ sessionId }),
     submit: (archive) =>
       project.nativeGate.protect(project.nativeEditor).check({
@@ -18,7 +18,17 @@ export function registerLiveCompileTools(server: McpServer, project: Project) {
     adopt: (sessionId, jobId) => project.live.current.refresh.adoptCompiled({ sessionId, jobId }),
     current: (sessionId) => project.live.current.refresh.isCompiledCurrent(sessionId),
     active: (sessionId) => project.live.current.refresh.hasSession(sessionId),
-  });
+  };
+  // Only compile requests need the job coordinator. All three commands must
+  // share one instance, including concurrent requests during the first import.
+  let pending: Promise<RefreshCompiler> | undefined;
+  const compiler = () =>
+    (pending ??= import("../modules/editorLive/refreshCompile.js")
+      .then(({ RefreshCompiler }) => new RefreshCompiler(port))
+      .catch((error: unknown) => {
+        pending = undefined;
+        throw error;
+      }));
   const schema = z.object({ sessionId: z.string().uuid() }).strict();
   const result = (value: unknown) => ({
     content: [{ type: "text" as const, text: JSON.stringify(value) }],
@@ -30,7 +40,8 @@ export function registerLiveCompileTools(server: McpServer, project: Project) {
         "Create a guarded internal snapshot and submit one unscoped native Editor compilation in an owned hidden worker. An active job is never replayed. After a confirmed compile_failed, retryFailed=true explicitly submits a new job after corrections. After successful adoption, unchanged components return prepared; changed components start a new compilation. Observe with compile_finish; unknown submission or adoption is never automatically retried.",
       inputSchema: schema.extend({ retryFailed: z.boolean().default(false) }).strict(),
     },
-    async ({ sessionId, retryFailed }) => result(await compiler.begin(sessionId, retryFailed)),
+    async ({ sessionId, retryFailed }) =>
+      result(await (await compiler()).begin(sessionId, retryFailed)),
   );
   server.registerTool(
     "live.refresh.compile_finish",
@@ -41,7 +52,7 @@ export function registerLiveCompileTools(server: McpServer, project: Project) {
         .extend({ waitMs: z.number().int().min(0).max(30000).default(20000) })
         .strict(),
     },
-    async ({ sessionId, waitMs }) => result(await compiler.finish(sessionId, waitMs)),
+    async ({ sessionId, waitMs }) => result(await (await compiler()).finish(sessionId, waitMs)),
   );
   server.registerTool(
     "live.refresh.compile_apply",
@@ -53,7 +64,7 @@ export function registerLiveCompileTools(server: McpServer, project: Project) {
         .strict(),
     },
     async ({ sessionId, waitMs }) => {
-      const compilation = await compiler.finish(sessionId, waitMs);
+      const compilation = await (await compiler()).finish(sessionId, waitMs);
       if (compilation.status !== "prepared") return result(compilation);
       const applied = await project.live.current.refresh.apply({ sessionId });
       return result({ ...applied, nativeCompilePassed: true, gameplayVerified: false });
