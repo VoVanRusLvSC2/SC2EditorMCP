@@ -1,4 +1,3 @@
-import { decodeAmbientCube } from "../lighting/cube.js";
 import { environmentIrradiance } from "./environmentMap.js";
 import { resolveLookAtStyles } from "./lookAtStyles.js";
 import { resolvePreviewLighting } from "./lighting.js";
@@ -122,6 +121,7 @@ export async function preparePreviewEnvironment(
           try {
             sh = environmentIrradiance(data.bytes);
             environments.set(logical, sh);
+            const { decodeAmbientCube } = await import("../lighting/cube.js");
             ambientCubes.set(logical, decodeAmbientCube(data.bytes));
           } catch (e) {
             scene.issues.push({

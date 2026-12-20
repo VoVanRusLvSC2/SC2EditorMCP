@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import type {Workspace} from '../../core/workspace.js';
 import { safeCascPath } from "../../core/formats/cascPath.js";import { CascWorkspace } from "../casc/workspace.js";
 import {resolveGlobalLighting} from './catalog.js';
-import {decodeAmbientCube} from './cube.js';
+import type {decodeAmbientCube} from './cube.js';
 import { PreparedValueCache } from "../../core/preparedValues.js";
 export const lightingPackages=['mods/core.sc2mod','mods/liberty.sc2mod','mods/swarm.sc2mod','mods/void.sc2mod'];
 export interface LightingResolveOptions {preset?:string;stateIndex?:number;packages?:string[];directory?:string;localTexts?:string[]}
@@ -99,7 +99,7 @@ export class LightingWorkspace {
           const key = createHash("sha256").update(bytes).digest("hex");
           let cube = this.cubes.get(key);
           if (!cube) {
-            cube = decodeAmbientCube(bytes);
+            cube = (await import("./cube.js")).decodeAmbientCube(bytes);
             this.cubes.set(key, cube, Buffer.byteLength(JSON.stringify(cube)));
           }
           lighting.environmentCube = cube;

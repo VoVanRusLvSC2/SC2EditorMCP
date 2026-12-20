@@ -1,5 +1,35 @@
 # Terrain lighting and landscape
 
+## Designing a playable look
+
+Call `lighting.design` with a fresh project ID, an available parent and
+unused accent slots. Example for a cool night scene with a warm objective
+
+```json
+{
+  "id": "DepotNight",
+  "parent": "DefaultLight",
+  "look": "moonlight",
+  "azimuth": 135,
+  "elevation": 32,
+  "accents": [
+    { "region": 1, "tone": "warm", "area": { "type": "circle", "center": { "x": 32, "y": 32 }, "radius": 6 }, "blend": 3 }
+  ]
+}
+```
+
+Pass the returned `operations` to `terrain.plan`. Review the affected tileset,
+light ID and painted mask before staging with `terrain.apply`. Existing IDs
+and occupied regional slots may affect other areas. Preview before saving.
+Choose daylight, overcast, sunset or moonlight. Azimuth runs from +X toward
++Y in degrees. Increase `fillScale` to soften shadows. Accents use warm,
+cool or shadow in slots 1–3. The contrast diagnostic compares a flat neutral
+surface with and without key light. Check both player colors at gameplay zoom,
+especially in shadow. Inherited HDR, fog and cube maps can change the result.
+
+See the [SC2 Lighting Window](https://s2editor-guides.readthedocs.io/New_Tutorials/02_Terrain_Editor/028_Lighting_Window/)
+and [Level Design Book on lighting](https://book.leveldesignbook.com/process/lighting).
+
 - `terrain.lighting.inspect`: active tileset, local CTerrain/Lighting, CLight and its states. These dependencies are shown separately: localBinding is not the complete result of inheritance.
 - `terrain.lighting.plan`: preset assignment and lighting settings with one plan.
 - `terrain.landscape.plan`: Relief/texture generation and optional lighting in one plane on an existing map. Without area automatically selects the physical boundaries of the map; protected cliffs/ramps/holes remain protected.

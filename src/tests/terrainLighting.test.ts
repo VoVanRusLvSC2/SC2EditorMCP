@@ -7,6 +7,36 @@ import test from "node:test";
 import {Workspace} from "../core/workspace.js";
 import {TerrainWorkspace} from "../modules/terrain/workspace.js";
 import {LightingCatalog} from "../modules/terrain/lighting.js";
+import {designLight} from "../modules/lighting/tools.js";
+import {terrainPlanSchema} from "../modules/terrain/schemas.js";
+
+test("lighting designs have normalized incoming rays and stage a separate native preset", async t=>{
+  const f=await fixture();
+  t.after(f.cleanup);
+  for(const look of ["daylight","sunset","moonlight","overcast"] as const){
+    const {operations,diagnostics}=designLight({look,id:"NewLook",parent:"Base"});
+    const [light]=terrainPlanSchema.parse({operations}).operations;
+    assert.ok(light.op==="lighting.preset");
+    assert.equal(light.directional?.length,3);
+    for(const l of light.directional!){
+      assert.ok(l.direction![2]<0);
+      assert.ok(Math.abs(Math.hypot(...l.direction!)-1)<1e-8);
+    }
+    assert.ok(diagnostics.lit>diagnostics.shadow);
+  }
+  const accent={region:1 as const,tone:"warm" as const,area:{type:"circle" as const,center:{x:12,y:12},radius:3}};
+  const input={look:"moonlight" as const,id:"Moon",parent:"Base",accents:[accent]};
+  assert.throws(()=>designLight({...input,accents:[accent,accent]}),/DUPLICATE_REGION/);
+  const {operations}=designLight(input);
+  const plan=await f.terrain.plan(terrainPlanSchema.parse({operations}));
+  const {transaction}=await f.terrain.apply(plan.id,{dryRun:false,stage:true});
+  await f.terrain.save(transaction!.transactionId!,{dryRun:false,backup:false});
+  const xml=await fs.readFile(path.join(f.root,"Base.SC2Data/GameData/LightData.xml"),"utf8");
+  assert.match(xml,/Unknown value="keep"/);
+  assert.match(xml,/id="Moon" parent="Base"/);
+  assert.equal((await f.terrain.lighting()).localBinding?.lighting,"Moon");
+  assert.ok((await fs.stat(path.join(f.root,"LightingMap.tga"))).size>18);
+});
 
 test("freight lighting preserves native color grading and updates authored shader parameters in place", () => {
     const source = '<Catalog><CLight id="District"><ToDInfoArray Colorize="0">' +
