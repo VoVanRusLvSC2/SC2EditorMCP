@@ -2,10 +2,16 @@ import * as z from "zod/v4";
 import { missionBuildSpecSchema } from "./buildSpec.js";
 import { missionInspectInput } from "./inspect.js";
 import { missionModSpecSchema } from "./modBuilder.js";
-import { missionPlanInput } from "./spec.js";
+import { campaignInput, missionPlanInput } from "./spec.js";
 import { missionVerifyInput } from "./verification.js";
 
 const contracts = {
+  campaign: {
+    schema: campaignInput,
+    sequence: ["mission.campaign"],
+    modelInputs: ["start and ending missions", "choices and flag changes", "optional replay path"],
+    evidence: ["reachable progression states", "blocked routes", "shortest paths to endings"],
+  },
   terrain: {
     schema: missionBuildSpecSchema,
     sequence: [
@@ -84,7 +90,7 @@ const contracts = {
 export const missionContractInput = z
   .object({
     section: z
-      .enum(["terrain", "project", "context", "gameplay", "data", "verification"])
+      .enum(["terrain", "project", "context", "gameplay", "data", "verification", "campaign"])
       .optional(),
   })
   .strict();

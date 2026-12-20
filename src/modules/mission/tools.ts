@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod/v4";
-import { missionPlanInput, planIdSchema, projectIdSchema } from "./spec.js";
+import { campaignInput, missionPlanInput, planIdSchema, projectIdSchema } from "./spec.js";
 import { missionCheckpointInput, type MissionWorkspace } from "./workspace.js";
 import { missionBuildInput, missionBuildSpecSchema } from "./buildSpec.js";
 import { planMissionLayouts } from "./layout.js";
@@ -44,6 +44,16 @@ export function registerMissionTools(
   mission: MissionWorkspace,
   native: { tests: () => ProjectTestWorkspace; editor: () => NativeEditorBridge },
 ) {
+  server.registerTool(
+    "mission.campaign",
+    {
+      description:
+        "Check branching progression, replay a choice path, carry flags and find stranded states and shortest ending routes. Offline only.",
+      inputSchema: campaignInput,
+      annotations: { readOnlyHint: true },
+    },
+    (args) => result(async () => (await import("./progression.js")).campaignProgression(args)),
+  );
   server.registerTool(
     "mission.contract",
     {

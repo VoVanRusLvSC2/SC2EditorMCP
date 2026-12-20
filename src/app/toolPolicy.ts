@@ -12,6 +12,7 @@ const missionTools = [
   "world.rebuild",
   "world.verify",
   "mission.contract",
+  "mission.campaign",
   "mission.inspect",
   "mission.resume",
   "mission.plan",

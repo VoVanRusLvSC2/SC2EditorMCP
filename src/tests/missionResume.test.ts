@@ -109,6 +109,7 @@ async function exercise(root: string, sourceArchive: string) {
         "mission.apply",
         "mission.build",
         "mission.buildMod",
+        "mission.campaign",
         "mission.checkpoint",
         "mission.contract",
         "mission.decor_density",

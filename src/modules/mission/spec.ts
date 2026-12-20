@@ -1,5 +1,31 @@
 import * as z from "zod/v4";
 
+const symbol = z.string().trim().min(1).max(64);
+const flags = z.array(symbol).max(32).default([]);
+const exit = z.strictObject({
+  choice: symbol,
+  to: symbol,
+  requires: flags,
+  excludes: flags,
+  grant: flags,
+  clear: flags,
+});
+export const campaignInput = z.strictObject({
+  start: symbol,
+  flags,
+  path: z.array(symbol).max(2048).default([]),
+  missions: z
+    .array(
+      z.strictObject({
+        id: symbol,
+        ending: z.boolean().default(false),
+        exits: z.array(exit).max(16).default([]),
+      }),
+    )
+    .min(1)
+    .max(64),
+});
+
 export const sha256Schema = z.string().regex(/^[0-9a-f]{64}$/);
 export const projectIdSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/);
 export const archiveSchema = z

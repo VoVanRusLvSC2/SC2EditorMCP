@@ -116,6 +116,9 @@ const fields: Record<string, string[]> = {
   "ai.references": ["source", "bindings", "links", "readOnly"],
   "ai.schedule": ["source", "items", "projection", "offset", "nextOffset", "total", "policy"],
   "ai.plan": ["planId", "dryRun", "apply", "preview"],
+  "mission.campaign": ["missionProject"],
+  "ai.strategy": ["planId", "dryRun", "apply", "changes", "budgets", "policy", "unchanged"],
+  "lighting.design": ["operations", "diagnostics", "policy"],
   "live.cutscene.export": ["passed", "inspection"],
   "cutscene.materials.inspect": [
     "total",
@@ -362,6 +365,9 @@ export function validationFailed(tool: string, value: unknown) {
   } | null;
   return (
     result?.valid === false ||
+    (tool === "mission.campaign" &&
+      (value as { missionProject?: { valid?: boolean } } | null)?.missionProject?.valid ===
+        false) ||
     result?.ok === false ||
     result?.accepted === false ||
     (result?.passed === false &&

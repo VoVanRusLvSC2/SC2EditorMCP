@@ -1,5 +1,37 @@
 # Mission authoring
 
+## Branch and retry checks
+
+Use `mission.campaign` before wiring transition triggers. The example replays a
+failed attempt and returns to the gate with a pilot.
+
+```json
+{
+  "start": "base",
+  "path": ["skip", "retry", "rescue"],
+  "missions": [
+    { "id": "base", "exits": [
+      { "choice": "rescue", "to": "gate", "grant": ["pilot"] },
+      { "choice": "skip", "to": "gate" }
+    ] },
+    { "id": "gate", "exits": [
+      { "choice": "fly", "to": "end", "requires": ["pilot"], "clear": ["pilot"] },
+      { "choice": "retry", "to": "base", "excludes": ["pilot"] }
+    ] },
+    { "id": "end", "ending": true }
+  ]
+}
+```
+
+Flags start from the optional top-level `flags` list. All requirements must
+hold and all excluded flags must be absent. Replay uses choice names local
+to each mission. Inspect `missionProject.available` for the next steps and
+`endings` for shortest test paths. Unreachable missions, impossible choices
+and states with no path to any ending fail batch validation. Cycles with an
+escape are allowed. Exploration stops with an error above 2,048 states,
+16,384 transitions or 128 carried flags. This offline model never writes
+maps, banks or runtime triggers.
+
 ## Contract for the planner
 
 The LLM selects the scene's intent, terrain character, connections, focal
