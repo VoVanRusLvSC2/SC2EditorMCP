@@ -7,7 +7,7 @@ import { promisify } from "node:util";
 import * as z from "zod/v4";
 import { extractArchive, packArchive } from "../../archive/archiveAdapter.js";
 import { Workspace } from "../../core/workspace.js";
-import { assignmentSchema, resolveFolderAssignments } from "./folders.js";
+import { assignmentSchema, resolveFolderAssignments, roots } from "./folders.js";
 import { GalaxyDocument } from "../../core/formats/galaxyDocument.js";
 import { StringTableDocument } from "../../core/formats/stringTable.js";
 import { scanXml } from "../../core/xmlScanner.js";
@@ -43,7 +43,7 @@ async function arrange(componentDir: string, folders: Build["folders"]) {
   const applied = [];
   for (const [library, members] of assignments) {
     applied.push(await trigger.organize({
-      library, assignments: members,
+      library, folders: library ? [] : roots, rootOrder: roots, assignments: members,
       dryRun: false, stage: false,
     }));
   }

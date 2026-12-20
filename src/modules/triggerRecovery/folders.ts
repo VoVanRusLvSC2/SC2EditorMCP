@@ -4,7 +4,7 @@ import { decodeXmlValue } from "../../core/xmlScanner.js";
 import type { StringTableDocument } from "../../core/formats/stringTable.js";
 import { folderPath, type OrganizationArgs } from "../trigger/organization.js";
 
-const roots = ["FUNCTIONS", "MAIN", "GAMEPLAY", "OBJECTIVE", "CINEMATIC"];
+export const roots = ["FUNCTIONS", "MAIN", "GAMEPLAY", "OBJECTIVE", "CINEMATIC"];
 export const assignmentSchema = z
   .object({
     library: z.string().max(128).default(""),

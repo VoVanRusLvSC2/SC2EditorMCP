@@ -388,3 +388,7 @@ Request token scopes for an editor client with the following arguments.
 The optional `highlighting` response uses UTF-16 offsets and exclusive ends.
 Pass its `nextOffset` for another page. The scanner supplies syntax classes,
 not semantic binding. The tool does not alter the native Editor's color theme.
+
+### Root folder order
+
+Use the optional `rootOrder` list in `trigger.organize` to place named top-level folders first. Supply distinct uppercase names without slashes. Other root folders keep their relative order. Omit the list to use the genre defaults. Use `assignments` to move multiple items in one pass and `order` for items inside a folder. Repeated assignments use the last destination. Duplicate root names are rejected. Preview with `dryRun: true` before applying.
