@@ -8,6 +8,14 @@ provide original GUI-to-Galaxy compilation, operation-scoped Messages/Console
 diagnostics, native save/close/reopen comparison and selected original images.
 They do not author map content or validate gameplay.
 
+## Private source build
+
+Run `npm run native:source` on Windows with PowerShell 7, Git, Python 3.13, Visual Studio x64 C++ tools and the Windows SDK. The script fetches the exact commit in `native-toolkit-release.json`, creates a separate Python environment, builds both entry points and installs a local runtime under the ignored `.native-toolkit-runtime/source-<commit>` directory. It does not publish binaries or replace the release package. Build files remain under the adjacent build directory.
+
+Restart MCP, then check `editor.status(connect=true)` for the expected version and sourceCommit. Explicit runtime settings override automatic discovery. To return to the release, configure SC2_NATIVE_TOOLKIT_HOME with its absolute directory and restart. A corrupt source installation fails closed. The local receipt checks the commit and executable hash for consistency and is not a publisher signature.
+
+Commit 7c35f248 adds terrain operations. Editor 98745 still lacks the verified dataAudit capability. Check terminal confirmation and the saved archive before accepting any edit.
+
 ## Native save and locale preservation
 
 A successful native save/reopen confirms that the saved archive can be reopened;

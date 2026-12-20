@@ -92,6 +92,7 @@
     "encounter:setup": "python scripts/setup-encounter.py",
     "modkit:setup": "node scripts/setup-modkit-runtime.mjs",
     "galaxy-toolkit:setup": "node scripts/setup-galaxy-toolkit.mjs",
+    "native:source": "pwsh -NoProfile -File scripts/build-native-toolkit.ps1",
     "native:setup": "node scripts/setup-native-toolkit.mjs",
     "docs:check-language": "node scripts/check-documentation-language.mjs",
     "catalog:import": "python scripts/import-authoring-catalog.py",

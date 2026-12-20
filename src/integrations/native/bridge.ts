@@ -1,6 +1,6 @@
 import {generationEvidence} from "./generationEvidence.js";
 import {editorRenderer} from "./renderer.js";
-import { nativeFlag, nativeHome, nativeOperations, dataInspectionMethods, dataInspectionKeys } from "./contract.js";
+import { selectNativeRuntime, nativeFlag, nativeHome, nativeOperations, dataInspectionMethods, dataInspectionKeys } from "./contract.js";
 export {nativeHome,nativeOperations} from "./contract.js";
 import {parseNativeArguments,nativeArgumentSchemas,terrainCameraSchema,type NativeTerrainCamera} from './contracts.js';
 import {nativeOutcome} from './outcome.js';
@@ -9,7 +9,7 @@ import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import type {Workspace} from '../../core/workspace.js';
 import {NativeStdioClient,type NativeClient} from './transport.js';
-import {nativeRelease} from './release.js';
+import {nativeRelease,sourceBuild,verifyPackageIdentity} from './release.js';
 import {assessNativeFrame} from './frameAssessment.js';
 import {assessLandscapeComposition} from './landscapeAssessment.js';
 import {nativeReportPage} from './details.js';
@@ -31,6 +31,7 @@ export class NativeEditorBridge {
   private closing=false;
   private connecting?:Promise<void>;
   private home:string;
+  private readonly localBuild:boolean;
   private ownedDocument?:Source;
   private loadedCaptureSource?:Source & {renderBackend:string};
   private expectedVersion:string;
@@ -48,9 +49,10 @@ export class NativeEditorBridge {
   readonly work:string;
   constructor(readonly workspace:Workspace,options:Options={}){
     this.client=options.client;this.env={...(options.env??process.env)};this.home=options.home??nativeHome(this.env);
-    this.expectedVersion=this.env.SC2_NATIVE_TOOLKIT_VERSION??nativeRelease.version;
-    if(this.expectedVersion!==nativeRelease.version&&(!this.env.SC2_NATIVE_MCP_PATH||!['1.2.0-rc.1','1.2.0-rc.1+static-shadows','1.2.0-rc.1+terrain-tools','1.2.0-rc.1+terrain-cliffs','1.2.0-rc.1+map-export-filters','1.2.0-rc.1+map-export-batch'].includes(this.expectedVersion)))
-      throw Error('NATIVE_TOOLKIT_LOCAL_VERSION_NOT_SUPPORTED: use SC2_NATIVE_MCP_PATH with a supported local Toolkit build');
+    const runtime=selectNativeRuntime(this.home,this.env,!!options.client||!!options.home);
+    this.localBuild=runtime.localBuild;
+    this.home=runtime.home;
+    this.expectedVersion=runtime.expectedVersion;
     // The upstream Windows archive extractor still has MAX_PATH-bound operations.
     // Keep the owned prefix compact; preserve the full UUID entropy and guards.
     this.storage=new NativeStorage(workspace.root,this.env.SC2_NATIVE_MCP_PATH?path.dirname(path.resolve(this.env.SC2_NATIVE_MCP_PATH)):this.home,this.workerId,this.env.SC2_NATIVE_WORK_ROOT||undefined);
@@ -65,9 +67,9 @@ export class NativeEditorBridge {
     return this.storage.readCaptureArtifact(file,directory);
   }
   configuration(){return {available:!!this.client||existsSync(path.join(this.home,'sc2-mcp-runtime.json'))||!!this.env.SC2_NATIVE_MCP_PATH,
-    expectedVersion:this.expectedVersion,nativeProtocol:nativeRelease.nativeProtocol,runtimeHome:this.home,transport:'retained stdio MCP',launchPolicy:'Explicit editor.check/editor.capture may start an owned hidden Editor on private map copies',
-    stability:'Pinned release candidate with API contract 1; native startup, compilation and rendering require local evidence',updatePolicy:'Pinned complete release; setup does not auto-upgrade or start an Editor',workerDirectory:this.workerDirectory(),storageLayout:'compact-owned-v1',artifactStorage:this.storage.external?'configured_external':'workspace_default',pathBudget:nativePathBudget(this.workerDirectory()),
-    setup:'npm run native:setup',gameplayValidation:false,fastMapPreview:'map.preview (ModKit)',terrainCameraControl:'Saved cameras or explicit target XYZ/angles/distance/FOV; fresh native readback required'};}
+    expectedVersion:this.expectedVersion,sourceCommit:this.localBuild?sourceBuild.commit:undefined,nativeProtocol:nativeRelease.nativeProtocol,runtimeHome:this.home,transport:'retained stdio MCP',launchPolicy:'Explicit editor.check/editor.capture may start an owned hidden Editor on private map copies',
+    stability:this.localBuild?'Private build from pinned Toolkit source':'Pinned release candidate with API contract 1; native startup, compilation and rendering require local evidence',updatePolicy:'Pinned complete release; setup does not auto-upgrade or start an Editor',workerDirectory:this.workerDirectory(),storageLayout:'compact-owned-v1',artifactStorage:this.storage.external?'configured_external':'workspace_default',pathBudget:nativePathBudget(this.workerDirectory()),
+    setup:this.localBuild?'npm run native:source':'npm run native:setup',gameplayValidation:false,fastMapPreview:'map.preview (ModKit)',terrainCameraControl:'Saved cameras or explicit target XYZ/angles/distance/FOV; fresh native readback required'};}
   private async connect(){
     return this.connecting??=this.connectImpl().catch(error=>{this.connecting=undefined;throw error;});
   }
@@ -78,11 +80,10 @@ export class NativeEditorBridge {
       let executable:string;
       if(configured)executable=path.resolve(configured);
       else{
-        let receipt:{version:string;nativeProtocol:number;archiveSha256:string;executable:string;executableSha256:string};
+        let receipt:{sourceCommit?:string;version:string;nativeProtocol:number;archiveSha256:string;executable:string;executableSha256:string};
         try{receipt=JSON.parse(await fs.readFile(path.join(this.home,'sc2-mcp-runtime.json'),'utf8'));}
         catch{throw Error('NATIVE_TOOLKIT_NOT_INSTALLED: npm run native:setup');}
-        if(receipt.version!==nativeRelease.version||receipt.nativeProtocol!==nativeRelease.nativeProtocol)throw Error('NATIVE_RUNTIME_PROTOCOL_MISMATCH: install the complete pinned package');
-        if(receipt.archiveSha256!==nativeRelease.archiveSha256)throw Error('NATIVE_RUNTIME_PACKAGE_MISMATCH: install the complete pinned package');
+        verifyPackageIdentity(receipt,this.localBuild);
         executable=path.resolve(this.home,receipt.executable);
         const relative=path.relative(this.home,executable);
         if(path.isAbsolute(relative)||relative.startsWith('..'))throw Error('NATIVE_MANIFEST_PATH_INVALID');

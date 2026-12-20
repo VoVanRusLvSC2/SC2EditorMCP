@@ -10,7 +10,7 @@ import {NativeStdioClient,type NativeClient} from '../integrations/native/transp
 import {registerNativeEditorTools} from '../integrations/native/tools.js';
 import type {McpServer} from '@modelcontextprotocol/server';
 import {compactResult} from '../app/mcpBatch.js';
-import {nativeRelease} from '../integrations/native/release.js';
+import {nativeRelease,sourceBuild,verifyPackageIdentity} from '../integrations/native/release.js';
 
 async function fixture(t:test.TestContext,call?:NativeClient['call']){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-editor-bridge-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
@@ -390,4 +390,17 @@ test('native checkbox claims and mismatching model filters stay unconfirmed with
  native={terrainExport:{filtersConfirmed:'1',customOptions:1,actualUnits:'0',actualDoodads:'1'}};
  const invalid=await finished(f.bridge,(await f.bridge.capture(request)).id);
  assert.equal(invalid.result?.objectFilters.verified,false);assert.equal(invalid.result?.objectFilters.actual.units,null);
+});
+
+test("Toolkit development builds require the exact source pin and stay separate from release packages", () => {
+  const local = {
+    version: sourceBuild.version, sourceCommit: sourceBuild.commit,
+    nativeProtocol: nativeRelease.nativeProtocol, executable: "SC2NativeMCP.exe",
+  };
+  verifyPackageIdentity(local, true);
+  assert.throws(() => verifyPackageIdentity(local, false), /PROTOCOL_MISMATCH/);
+  assert.throws(() => verifyPackageIdentity({...local,sourceCommit:"0".repeat(40)}, true), /PACKAGE_MISMATCH/);
+  assert.throws(() => verifyPackageIdentity({...local,executable:"other.exe"}, true), /PACKAGE_MISMATCH/);
+  assert.throws(() => verifyPackageIdentity({...local,nativeProtocol:0}, true), /PROTOCOL_MISMATCH/);
+  assert.throws(() => verifyPackageIdentity({...local,version:nativeRelease.version}, false), /PACKAGE_MISMATCH/);
 });

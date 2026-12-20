@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { nativeRelease } from "./release.js";
+import { existsSync } from "node:fs";
+import { sourceBuild, nativeRelease } from "./release.js";
 // DLL JSON uses integer flags; accept only its exact 0/1 and boolean forms.
 export const nativeFlag = (value: unknown) =>
   value === true || value === 1 ? true : value === false || value === 0 ? false : null;
@@ -15,6 +16,34 @@ export const nativeHome = (env: NodeJS.ProcessEnv = process.env) => {
     new URL(`../../../.native-toolkit-runtime/${nativeRelease.version}/`, import.meta.url),
   );
 };
+export function selectNativeRuntime(home: string, env: NodeJS.ProcessEnv, explicit: boolean) {
+  const candidate = path.join(path.dirname(home), "source-" + sourceBuild.commit);
+  const localBuild =
+    !explicit &&
+    !env.SC2_NATIVE_MCP_PATH &&
+    !env.SC2_NATIVE_TOOLKIT_HOME &&
+    !env.SC2_NATIVE_TOOLKIT_VERSION &&
+    existsSync(candidate);
+  const expectedVersion =
+    env.SC2_NATIVE_TOOLKIT_VERSION ?? (localBuild ? sourceBuild.version : nativeRelease.version);
+  const supported = [
+    "1.2.0-rc.1",
+    "1.2.0-rc.1+static-shadows",
+    "1.2.0-rc.1+terrain-tools",
+    "1.2.0-rc.1+terrain-cliffs",
+    "1.2.0-rc.1+map-export-filters",
+    sourceBuild.version,
+  ];
+  if (
+    !localBuild &&
+    expectedVersion !== nativeRelease.version &&
+    (!env.SC2_NATIVE_MCP_PATH || !supported.includes(expectedVersion))
+  )
+    throw Error(
+      "NATIVE_TOOLKIT_LOCAL_VERSION_NOT_SUPPORTED: use SC2_NATIVE_MCP_PATH with a supported local Toolkit build",
+    );
+  return { home: localBuild ? candidate : home, expectedVersion, localBuild };
+}
 export const dataInspectionMethods = new Set([
   "sc2_read_data",
   "sc2_data_links",
