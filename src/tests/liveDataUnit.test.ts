@@ -67,11 +67,11 @@ test("native Unit removal requires a local row and submits at most one removal",
 });
 
 test("native Unit ability changes preserve duplicates, reject stale groups and submit once", async t => {
-  for (const outcome of ["existing ability", "stale group", "uncertain commit"] as const) {
+  for (const outcome of ["existing ability", "collateral edit", "stale group", "uncertain commit"] as const) {
     await t.test(outcome, async () => {
       const duplicate = outcome === "existing ability";
       const before = duplicate ? "(Move|Strike|Attack)" : "(Move|Attack)";
-      const requestedValue = duplicate ? before : "(Move|Attack|Strike)";
+      const requestedValue = duplicate ? before : outcome === "collateral edit" ? "(Move|Strike)" : "(Move|Attack|Strike)";
       const operations: number[] = [];
       const desktop: MemoryDesktop = {
         windows: async () => [window],
@@ -102,6 +102,12 @@ test("native Unit ability changes preserve duplicates, reject stale groups and s
         "LocalScout", "Strike", "attach", before);
       if (outcome === "stale group") {
         await assert.rejects(attach(["Move"]), /LIVE_DATA_UNIT_ABILITY_LIST_CHANGED/);
+        assert.ok(!operations.includes(5));
+        assert.equal(operations.filter(operation => operation === 6).length, 1);
+        return;
+      }
+      if (outcome === "collateral edit") {
+        await assert.rejects(attach(), /ABILITY_PLAN_MISMATCH/);
         assert.ok(!operations.includes(5));
         assert.equal(operations.filter(operation => operation === 6).length, 1);
         return;

@@ -1,3 +1,4 @@
+import { ComponentTransfer } from "../modules/editorLive/componentTransfer.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { captureTriggerCatalog, findLiveCatalogRow } from "../modules/editorLive/triggerCatalog.js";
@@ -136,3 +137,57 @@ test("catalog surveys continue past a missing ID and only bind verified referenc
   assert.throws(() => result.context.validate([missing]), /GAMELINK_UNRESOLVED/);
   assert.equal(result.context.validate([existing]), result.revision);
 });
+
+
+for (const mode of ["late", "incomplete", "unstable", "wrong-domain", "missing"] as const) {
+  test("Data creation requires a stable scan before opening Add: " + mode, async () => {
+    let reads = 0;
+    let adds = 0;
+    let restores = 0;
+    let elapsed = 0;
+    let token: string | undefined;
+    const desktop: MemoryDesktop = {
+      windows: async () => [data],
+      command: async (_window, op, args) => {
+        if (op === 91) {
+          token = args?.token;
+          return { prepared: true };
+        }
+        if (op === 51) {
+          adds++;
+          throw Error("TEST_ADD_BOUNDARY");
+        }
+        assert.equal(args?.token, token);
+        if (op === 93) {
+          restores++;
+          return { viewRestored: true };
+        }
+        assert.equal(op, 92);
+        reads++;
+        if (mode === "incomplete" || reads === 1) return { ready: false };
+        if (mode === "unstable" || mode === "missing")
+          return { ready: false, scannedRows: mode === "missing" ? 0 : reads };
+        return {
+          ready: true,
+          domain: mode === "wrong-domain" ? "Effect" : "Unit",
+          id: "Scout",
+          source: "Core",
+          label: "Scout",
+        };
+      },
+    };
+    const transfer = new ComponentTransfer(desktop, async ms => { elapsed += ms; });
+    const run = () => transfer.addDataUnit(data, "Unsaved.SC2Map", async () => {}, {
+      name: "Scout", id: "Scout", race: "Terran",
+    });
+    if (mode === "missing") {
+      await run().catch(error => assert.match(String(error), /TEST_ADD_BOUNDARY/));
+      assert.ok(elapsed >= 2000);
+    } else {
+      await assert.rejects(run, mode === "late" ? /ID_ALREADY_EXISTS/ :
+        mode === "wrong-domain" ? /IDENTITY_MISMATCH/ : /LOOKUP_UNCONFIRMED/);
+    }
+    assert.equal(adds, mode === "missing" ? 1 : 0);
+    assert.equal(restores, 1);
+  });
+}

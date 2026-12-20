@@ -50,6 +50,40 @@ export async function findLiveCatalogEntry(
   return found && { domain: found.domain, id: found.id, source: found.source };
 }
 
+/** Read the prepared view without releasing the caller’s filter or lease. */
+export async function readPreparedCatalogRow(
+  desktop: MemoryDesktop,
+  window: EditorWindow,
+  ref: GuiCatalogReference,
+  token: string,
+  pause: (ms: number) => Promise<void>,
+) {
+  // The original catalog finishes refreshing asynchronously after changing its filters.
+  let previousRows: number | undefined;
+  let stableMs = 0;
+  let delay = 100;
+  for (let attempt = 0; attempt < 20; ++attempt) {
+    const value = await desktop.command(window, 92, { token });
+    const parsed = row.safeParse(value);
+    if (parsed.success) {
+      const { domain, id } = parsed.data;
+      if (domain !== ref.domain || id !== ref.id) throw Error("LIVE_CATALOG_IDENTITY_MISMATCH");
+      return parsed.data;
+    }
+    const observed = waiting.safeParse(value);
+    if (!observed.success) throw Error("LIVE_CATALOG_LOOKUP_UNCONFIRMED");
+    const count = observed.data.scannedRows;
+    // Only a complete scan of the requested domain can establish absence.
+    // A stale header, partially built list or changed count restarts the interval.
+    stableMs = count !== undefined && count === previousRows ? stableMs + delay : 0;
+    if (stableMs >= 2000) return undefined;
+    delay = stableMs > 0 ? Math.min(delay * 2, 500) : 100;
+    previousRows = count;
+    if (attempt < 19) await pause(delay);
+  }
+  throw Error("LIVE_CATALOG_LOOKUP_UNCONFIRMED");
+}
+
 export async function findLiveCatalogRow(
   desktop: MemoryDesktop,
   window: EditorWindow,
@@ -65,30 +99,7 @@ export async function findLiveCatalogRow(
     const prepared = await desktop.command(window, 91, { token, unit: ref.id, value: ref.domain });
     restore = true;
     z.object({ prepared: z.literal(true) }).parse(prepared);
-    // The original catalog finishes refreshing asynchronously after changing its filters.
-    let previousRows: number | undefined;
-    let stableMs = 0;
-    let delay = 100;
-    for (let attempt = 0; attempt < 20; ++attempt) {
-      const value = await desktop.command(window, 92, { token });
-      const parsed = row.safeParse(value);
-      if (parsed.success) {
-        const { domain, id } = parsed.data;
-        if (domain !== ref.domain || id !== ref.id) throw Error("LIVE_CATALOG_IDENTITY_MISMATCH");
-        return parsed.data;
-      }
-      const observed = waiting.safeParse(value);
-      if (!observed.success) throw Error("LIVE_CATALOG_LOOKUP_UNCONFIRMED");
-      const count = observed.data.scannedRows;
-      // Only a complete scan of the requested domain can establish absence.
-      // A stale header, partially built list or changed count restarts the interval.
-      stableMs = count !== undefined && count === previousRows ? stableMs + delay : 0;
-      if (stableMs >= 2000) return undefined;
-      delay = stableMs > 0 ? Math.min(delay * 2, 500) : 100;
-      previousRows = count;
-      if (attempt < 19) await pause(delay);
-    }
-    throw Error("LIVE_CATALOG_LOOKUP_UNCONFIRMED");
+    return await readPreparedCatalogRow(desktop, window, ref, token, pause);
   } catch (error) {
     lookupFailed = true;
     if (error instanceof Error && error.message === "LIVE_MEMORY_NATIVE_TIMEOUT") restore = true;

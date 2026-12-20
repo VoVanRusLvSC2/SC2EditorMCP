@@ -51,7 +51,7 @@ import {
   variantsDialog,
 } from "./transferContracts.js";
 import { transferDirectory } from "./transferDirectory.js";
-import { findLiveCatalogEntry } from "./triggerCatalog.js";
+import { findLiveCatalogEntry, readPreparedCatalogRow } from "./triggerCatalog.js";
 import { libraryLimit, triggerLibrarySignature } from "./triggerLibrary.js";
 export {
   ComponentTransferError,
@@ -371,6 +371,16 @@ export class ComponentTransfer {
         throw Error("LIVE_DATA_UNIT_ABILITY_PLAN_UNCONFIRMED");
       const abilitiesBefore = unitAbilityIds(before);
       const expected = unitAbilityIds(requestedValue);
+      // The inline editor must only add or remove the requested link, in native order.
+      const retained = abilitiesBefore.filter(id => id !== ability);
+      const intended = action === "detach"
+        ? retained
+        : abilitiesBefore.includes(ability) ? abilitiesBefore : [...abilitiesBefore, ability];
+      if (
+        (action === "detach" && retained.length + 1 < abilitiesBefore.length) ||
+        expected.join("|") !== intended.join("|")
+      )
+        throw Error("LIVE_DATA_UNIT_ABILITY_PLAN_MISMATCH");
       if (expectedAbilities && abilitiesBefore.join("|") !== expectedAbilities.join("|"))
         throw Error("LIVE_DATA_UNIT_ABILITY_LIST_CHANGED");
       if (before === requestedValue) {
@@ -467,8 +477,7 @@ export class ComponentTransfer {
           restore = true;
         throw error;
       }
-      await this.pause(200);
-      if ((await this.command(w, 92, lookup)).ready === true)
+      if (await readPreparedCatalogRow(this.desktop, w, { domain, id }, lookup.token, this.pause))
         throw Error(`LIVE_DATA_${category}_ID_ALREADY_EXISTS`);
       await guardArchive();
       const receipt = await add();
@@ -476,7 +485,7 @@ export class ComponentTransfer {
       for (let attempt = 0; attempt < 30; ++attempt) {
         try {
           const current = await this.command(w, 92, lookup);
-          if (current.ready === true && current.id === id && current.source === archiveName)
+          if (current.ready === true && current.domain === domain && current.id === id && current.source === archiveName)
             return { ...receipt, id, source: archiveName };
         } catch {
           break;
