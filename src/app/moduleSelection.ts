@@ -46,7 +46,7 @@ const profiles: Record<string, PublicModule[]> = {
   landscape: ["ui", "terrain", "placement", "browse", "data", "map", "casc", "settings", "text"],
   casc: ["ui", "casc", "data", "browse"],
   terrain: ["ui", "terrain", "placement", "browse", "data", "map"],
-  script: ["ui", "script", "recovery"],
+  script: ["ui", "script"],
   recovery: ["recovery"],
   authoring: ["ui", "cutscene", "text", "data", "browse", "placement", "terrain", "map", "script"],
 };
