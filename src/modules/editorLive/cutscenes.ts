@@ -652,6 +652,7 @@ export class LiveCutscenes {
             timeline.total !== timeline.items.length) throw Error("LIVE_CUTSCENE_TIMELINE_CHANGED");
         const branchMove = "expectedNeighbor" in args ? args : undefined;
         let expectedRows: { depth: number; text: string }[] | undefined;
+        if (!documentSceneActive(before, args.expectedScene)) throw Error("LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED");
         if ("from" in args) {
           const count = (name: string) => timeline.items.filter(item => item.depth > 0 && item.text === name).length;
           if (count(args.from) !== 1) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
@@ -659,7 +660,6 @@ export class LiveCutscenes {
           if (count(args.to)) throw Error("LIVE_CUTSCENE_NODE_NAME_AMBIGUOUS_OR_MISSING");
           expectedRows = timeline.items.map(({ depth, text }) => ({ depth, text: depth > 0 && text === args.from ? args.to : text }));
         } else {
-          if (!documentSceneActive(before, args.expectedScene)) throw Error("LIVE_CUTSCENE_DOCUMENT_SCENE_REQUIRED");
           if (branchMove) expectedRows = moveTimelineBranch(timeline, branchMove);
           else if ("node" in args) expectedRows = removeTimelineBranch(timeline, args.node);
           else if (timeline.total >= 128) throw Error("LIVE_CUTSCENE_TIMELINE_AT_LIMIT");
@@ -704,17 +704,16 @@ export class LiveCutscenes {
             const active = await current();
             if (active?.enabled && active.windowId === initial.windowId) {
               const after = await snapshot(active);
-              if (after.scene !== before.scene) break;
+              if (!documentSceneActive(after, args.expectedScene)) break;
               const afterTimeline = after.timeline;
               if (afterTimeline && afterTimeline.total === afterTimeline.items.length) {
-                const activeScene = documentSceneActive(after, args.expectedScene);
-                const node = activeScene && "kind" in args ? addedTimelineNode(timeline, afterTimeline, args.kind) :
-                  activeScene && asset ? addedAssetNode(timeline, afterTimeline, asset.name) : undefined;
+                const node = "kind" in args ? addedTimelineNode(timeline, afterTimeline, args.kind) :
+                  asset ? addedAssetNode(timeline, afterTimeline, asset.name) : undefined;
                 const existingEditVerified = expectedRows && sameTimelineRows(afterTimeline.items, expectedRows);
                 const change = node && "kind" in args ? { kind: args.kind, node } :
                   node && asset && catalog ? { [asset.kind]: asset.name, catalogPath: catalog.path, node } :
                     existingEditVerified && "from" in args ? { from: args.from, to: args.to } :
-                      existingEditVerified && activeScene && "node" in args ?
+                      existingEditVerified && "node" in args ?
                         (branchMove ? { moved: args.node, direction: branchMove.direction, neighbor: branchMove.expectedNeighbor } :
                           { removed: args.node, removedRows: timeline.total - afterTimeline.total }) : undefined;
                 if (change && (await currentArchive(this.root, archive)).sha256 === sha256) {
