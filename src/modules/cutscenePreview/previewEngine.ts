@@ -331,15 +331,31 @@ export class PreviewEngine {
       textures,
     );
     const { previewPage } = await import("./viewer.js");
-    const html = previewPage(scene, orbitCamera(scene), camera, mode);
+    const resourceMode = request.resourceMode ?? (build ? "shared" : "embedded");
+    const sharedAssets = new Map<string, string>();
+    const html = previewPage(
+      scene,
+      orbitCamera(scene),
+      camera,
+      mode,
+      resourceMode === "shared" ? sharedAssets : undefined,
+    );
+    const sharedBytes = [...sharedAssets.values()].reduce(
+      (sum, body) => sum + Buffer.byteLength(body),
+      0,
+    );
     const htmlBytes = Buffer.byteLength(html);
-    if (htmlBytes > 384 * 1024 * 1024)
-      throw new Error("CUTSCENE_PREVIEW_HTML_BUDGET: " + htmlBytes + " > 402653184");
+    if (htmlBytes + sharedBytes > 384 * 1024 * 1024)
+      throw new Error("CUTSCENE_PREVIEW_HTML_BUDGET: " + (htmlBytes + sharedBytes) + " > 402653184");
     const artifacts = await publishPreview(
       this.workspace.resolveUserPath(".sc2mcp-cutscene-preview"),
       identity,
       html,
-      JSON.stringify(report, null, 2),
+      JSON.stringify(
+        { ...report, resourceMode, htmlBytes, sharedBytes, sharedFiles: [...sharedAssets.keys()] },
+        null,
+        2,
+      ),
       png,
       async () => {
         await source.verify();
@@ -356,9 +372,14 @@ export class PreviewEngine {
         if (build && (await this.casc.refreshBuild()).build.buildKey !== build)
           throw new Error("CUTSCENE_PREVIEW_BUILD_CHANGED");
       },
+      sharedAssets,
     );
     return {
       ...artifacts,
+      resourceMode,
+      htmlBytes,
+      sharedBytes,
+      sharedFiles: sharedAssets.size,
       actorCount: scene.actors.length,
       loadedModels: Object.keys(scene.models).length,
       cameraCount: scene.cameras.length,

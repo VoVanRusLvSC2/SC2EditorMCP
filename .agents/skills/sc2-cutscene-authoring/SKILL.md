@@ -15,7 +15,15 @@ Use `director.fades` with integer milliseconds. For a 34-second scene, a startin
 
 Verify black at the boundaries, partial opacity within each transition and clear action between them. Check the actual Director camera, including the first and last shot. Recheck the duration after a native save when permitted. A skip should restore control and avoid leaving an opaque overlay.
 
+## Required animation joins and shot lighting
+
+Always blend consecutive performances on the same actor. Keep a continuous base pose under weighted actions such as Talk, or crossfade compatible clips with aligned motion. Never fade two adjacent clips to zero weight at the same instant. Check the last, boundary and first frames of starts, stops and loops, including root motion, feet, face and hands. Preserve Conversation cues and lip sync. Check camera velocity and screen direction across cuts. Avoid interpolating across disconnected portrait sets.
+
+Light every shot deliberately. Set the environment, shape the subject with a key, fill and edge separation as needed, and motivate local lights with visible sources. Ease changes in intensity and check both sides of each cut for exposure jumps, clipped highlights and unreadable faces. Review moving footage at playback speed as well as stills. Record which checks used the MCP preview and which ran in Editor.
+
 ## Color and materials
+
+For city and landscape establishing shots, combine a distant panoramic backdrop with a few true 3D foreground or midground objects such as buildings. Stage them at distinct depths for camera parallax. Check the full camera path for exposed building bases, sky seams, repeated silhouettes and occlusion of the subject.
 
 Use `actor.tint` for model color and separate light tracks for illumination. Pass hex or normalized RGB to the operation. For raw SC2 XML, white is 1 on an actor attribute and 255 on a tint curve. Check the neutral state before and after each Glaze or Replacement clip. Use a catalog donor with a verified model sequence. A Fresnel Glaze can approximate a rim. Identify it separately from a native Halo Controller.
 

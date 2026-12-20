@@ -19,6 +19,7 @@ export async function publishPreview(
   report: string,
   png: Buffer | undefined,
   verify: () => Promise<void>,
+  resources: ReadonlyMap<string, string> = new Map(),
 ) {
   await fs.mkdir(root, { recursive: true });
   if ((await fs.lstat(root)).isSymbolicLink()) throw Error("INVALID_PREVIEW_DIRECTORY");
@@ -31,6 +32,31 @@ export async function publishPreview(
   const folder = path.join(root, sha(JSON.stringify([identity, hashes])));
   const staging = await fs.mkdtemp(path.join(root, ".building-"));
   try {
+    if (resources.size) {
+      const cache = path.join(root, "resources");
+      await fs.mkdir(cache, { recursive: true });
+      if ((await fs.lstat(cache)).isSymbolicLink()) throw Error("INVALID_PREVIEW_DIRECTORY");
+      for (const [digest, body] of resources) {
+        if (sha(body) !== digest) throw Error("INVALID_PREVIEW_RESOURCE");
+        const name = digest + ".js";
+        const file = path.join(cache, name);
+        const existing = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+          return undefined;
+        });
+        if (!existing) {
+          const temp = path.join(staging, name);
+          await fs.writeFile(temp, body, { flag: "wx" });
+          try {
+            await fs.link(temp, file);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+          }
+          await fs.unlink(temp);
+        }
+        if ((await fileDigest(file)) !== digest) throw Error("PREVIEW_RESOURCE_CONFLICT: " + name);
+      }
+    }
     for (const [name, bytes] of files)
       await fs.writeFile(path.join(staging, name), bytes, { flag: "wx" });
     await verify();

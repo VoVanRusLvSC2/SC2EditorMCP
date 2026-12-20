@@ -1,5 +1,11 @@
 # Cutscene MCP guide
 
+## WebGL resource storage
+
+By default, `cutscene.preview` and `cutscene.render` use `resourceMode: "shared"` when the preview reads installed CASC resources. MCP resolves the game files and prepares compressed browser data. The browser does not open the game archives. Identical models, audio and textures share files under `.sc2mcp-cutscene-preview/resources` across revisions in the same workspace. Local-only scenes retain their previous standalone default. An explicit `packages: []` still disables game package lookups where supported.
+
+Open the returned `htmlFile` in place. Keep its sibling resource directory available. Use `resourceMode: "embedded"` when a single local HTML is needed. The report lists the mode, HTML size and referenced cache bytes. Those bytes describe the whole set used by this preview, including reused resources. Rebuild to restore a missing resource. If MCP reports `PREVIEW_RESOURCE_CONFLICT`, move the named damaged cache file out of the directory and rebuild. The local cache contains game-derived data and should stay out of distributed mods.
+
 ## Color and Director transitions
 
 The default for standalone scenes is a native opening Fade In and closing Fade Out. See the [authoring skill](../.agents/skills/sc2-cutscene-authoring/SKILL.md). Add this pair once to a scene with one Director. Set `duration` to the scene length in milliseconds. An existing Fade layer, overlapping transitions or a conflicting End Scene marker stop the operation. Select a specific Director with `director` in a multi-Director file.
@@ -16,6 +22,15 @@ The default for standalone scenes is a native opening Fade In and closing Fade O
 ```
 
 For a constant tint use `color` instead of `keys`. Each channel is normalized to 0–1. Hex input maps each byte to its fraction of 255. SC2 stores a neutral white actor attribute as 1, but a neutral white tint PropertyCurve key as 255. The operation converts key values automatically. Raw curves can also exceed 255. Animated tints create three editable native property tracks. To change existing keys use their selectors. Duplicate tint tracks are refused. For a full-scene native halo test set `lockedToEnd` on `halo.add`. A black model tint and a scene-length controller occur together in the SC2 UI corpus. The visible outline remains unverified for custom ships on 98745.
+
+## Required continuity pass
+
+For an establishing shot, layer a distant panorama with a few three-dimensional landmarks. Use the camera motion to show parallax. Keep the bases of distant buildings grounded or concealed for the entire shot.
+
+1. Join animations on every visible actor. A clip fading out to zero immediately followed by a clip fading in from zero can expose the bind pose. Keep a continuous base layer such as `Stand` under a higher-priority performance layer or use a timed overlap on compatible tracks. Check the effective weights, masks and motion at each join. Keep dialogue sounds and facial events on their original cues.
+2. Scrub each clip start, end and loop one frame at a time in Director. Inspect body alignment, foot contact, facial motion and eye lines. Match motion across the edit. Ease camera acceleration at starts and stops. A cut between separate sets must never show the space between them.
+3. Give every shot a lighting pass. Establish the environment and key direction, separate silhouettes from the background, and shape fill and local highlights for each angle. Smooth light changes, check faces and highlights around cuts, and confirm the intended preset and active light budget in the preview report.
+4. Watch the complete sequence at normal speed with audio. Report any remaining approximation, including native layer blending or lighting that has only been checked in preview.
 
 ## Local model effects and light rigs
 

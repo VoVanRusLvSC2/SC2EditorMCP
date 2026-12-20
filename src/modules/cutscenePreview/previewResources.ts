@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Workspace } from "../../core/workspace.js";
 import type { PreviewScene } from "./types.js";
 export interface CutscenePreviewRequest {
+  resourceMode?: "shared" | "embedded";
   file: string;
   postprocess?: boolean;
   displayGain?: number;

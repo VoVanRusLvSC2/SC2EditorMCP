@@ -59,7 +59,7 @@ The test creates both heroes and two enemy targets, issues each ability and chec
 | Objects and regions | Placed objects in map components | `placement.scan` | [Object IDs and placement plans](BROWSE_PLACEMENT_MCP.md) | Run `placement.validate` and compare type, owner and ID to the plan. |
 | UI layouts | Layout files | `ui.list_files` | [Frames and registered assets](UI_APPLY_TRANSACTION.md) | Run `ui.validate` and inspect the frame at game resolution. |
 | Text and styles | Locale and style files | `text.context` | [Localized strings and font styles](TEXT_MCP.md) | Read the edited locale and inspect its rendered text. |
-| Cutscenes | Scene components | `cutscene.list_files` | [Timelines and actors](CUTSCENE_MCP.md) | Run `cutscene.validate`, then preview timing and camera cuts. |
+| Cutscenes | Scene components | `cutscene.list_files` | [Timelines and actors](CUTSCENE_MCP.md) | Blend animations, light every shot and run `cutscene.validate`. [Check joins, cuts and lighting](CUTSCENE_MCP.md#required-continuity-pass) in Director. |
 | AI and waves | Custom AI component | `ai.context` | [AI definitions and attack waves](AI_MCP.md) | Run `ai.validate` and observe the wave in game. |
 | Players and settings | Map settings components | `settings.inspect` | [Player slots and settings plans](SETTINGS.md) | Read back player IDs and check the active roster in SC2. |
 | Documents and dependencies | Map or mod components | `document.inspect` | [Components and dependencies](DOCUMENT_CREATION.md) | Run `document.validate_plan` before creating a document and inspect it after saving. |

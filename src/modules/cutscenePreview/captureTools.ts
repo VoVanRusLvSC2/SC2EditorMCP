@@ -8,6 +8,7 @@ import type {CutscenePreviewWorkspace} from './workspace.js';
 import type {captureWebglFrame} from './headless.js';
 
 export const captureRequestSchema=z.object({
+ resourceMode:z.enum(['shared','embedded']).optional(),
  file:z.string().min(1).max(1024),time:z.number().int().nonnegative().max(1e9).default(0),
  width:z.number().int().min(160).max(1920).default(1280),height:z.number().int().min(120).max(1080).default(720),
  camera:z.string().min(1).max(128).default('director'),locale:z.enum(['enUS','ruRU']).default('enUS'),
