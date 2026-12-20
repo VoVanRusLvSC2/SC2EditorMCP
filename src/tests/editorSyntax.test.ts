@@ -12,16 +12,16 @@ test("Editor block readback preserves Unicode comments and XML entities",()=>{
   const r=editorSyntax(new Map(),wrap("\r\n        // Мир\r\n        bool f(){ return 1 &lt; 2; }\r\n    "));
   assert.equal(r.blocks,1); assert.deepEqual(r.diagnostics,[]);
 });
-test("Talv detects a damaged declaration when installed",t=>{
+test("Talv detects a damaged declaration with the pinned compiler",()=>{
   const r=editorSyntax(new Map(),wrap("\n        t int n = 1;\n    "));
-  if(r.parser==="unavailable")return t.skip("No local VS Code extension");
+  assert.notEqual(r.parser,"unavailable");
   assert.ok(r.diagnostics.some(x=>x.code==="TALV_SYNTAX"));
 });
 import {talvHighlight} from "../modules/script/editorSyntax.js";
-test("Talv scopes page over a Russian comment and function without overlapping",t=>{
+test("Talv scopes page over a Russian comment and function without overlapping",()=>{
   const source="// Привет\nvoid UMS_OPEN() {}";
   const first=talvHighlight(source,0,2);
-  if(first.engine==="unavailable")return t.skip("No local VS Code extension");
+  assert.notEqual(first.engine,"unavailable");
   assert.match(first.tokens[0].scope,/comment/);
   const next=talvHighlight(source,first.nextOffset!,1);
   assert.match(next.tokens[0].scope,/function/);

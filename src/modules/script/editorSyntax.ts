@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { decodeXmlValue, scanXml } from "../../core/xmlScanner.js";
 import type { Diagnostic } from "./document.js";
@@ -9,8 +10,19 @@ type Talv = { Parser: new () => {parseFile(file:string, source:string): {
   parseDiagnostics: {start:number; line:number; col:number; messageText:string}[]
 }}};
 // Only load a known parser from the host installation, never a project path.
+function compilerDirectory() {
+  try {
+    const local=fileURLToPath(new URL("../../../node_modules/plaxtony/lib/src/compiler/",import.meta.url));
+    createRequire(import.meta.url).resolve(join(local,"parser.js"));
+    return local;
+  } catch {
+    // Older portable installs can still use the matching VS Code extension.
+    return join(homedir(),".vscode","extensions","talv.sc2galaxy-1.10.5","node_modules","plaxtony","lib","src","compiler");
+  }
+}
+
 function installedParser(): Talv | undefined {
-  const file=join(homedir(),".vscode","extensions","talv.sc2galaxy-1.10.5","node_modules","plaxtony","lib","src","compiler","parser.js");
+  const file=join(compilerDirectory(),"parser.js");
   try { return createRequire(import.meta.url)(file) as Talv; }
   catch { return undefined; }
 }
@@ -70,7 +82,7 @@ type Scanner = {setText(text:string):void; scan():number; getTokenPos():number; 
 // Token offsets are UTF-16 code units, the same coordinate system as VS Code.
 export function talvHighlight(source:string,offset:number,limit:number) {
   const tokens:{start:number;end:number;scope:string}[]=[];
-  const base=join(homedir(),".vscode","extensions","talv.sc2galaxy-1.10.5","node_modules","plaxtony","lib","src","compiler");
+  const base=compilerDirectory();
   const load=createRequire(import.meta.url);
   try {
     const scanner:Scanner=new (load(join(base,"scanner.js")).Scanner)();

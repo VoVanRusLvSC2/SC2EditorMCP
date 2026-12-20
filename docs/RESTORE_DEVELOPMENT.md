@@ -18,8 +18,8 @@ prebuilt release has different capabilities. Restart MCP and check
 `editor.status` with `connect: true` against the pinned source commit,
 then use `editor.tools` to enumerate the adapter methods. Recreate local
 adapter paths and the client configuration for the new checkout.
-The optional Galaxy parser and highlighting use the locally installed
-Talv SC2 Galaxy VS Code extension 1.10.5.
+The Galaxy parser and highlighting use Talv's pinned plaxtony 1.10.5.
+The matching VS Code extension remains a fallback for older installations.
 
 Before removing an old checkout, separately retain maps, mods, pending
 workspace edits, transaction backups, local configuration, approved private

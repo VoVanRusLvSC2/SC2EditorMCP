@@ -104,6 +104,9 @@ async function ownerGone(token: Owner, probes: Map<number, number | undefined>) 
   // Recheck existence on every poll. Cache only the observed start time for this acquisition.
   if (!probes.has(token.pid)) {
     const observed = await windowsProcessStart(token.pid);
+    // A cold PowerShell startup can time out on busy Windows runners.
+    // Retry an inconclusive observation within the existing acquisition budget.
+    if (observed === undefined) return false;
     probes.set(token.pid, observed);
   }
   const current = probes.get(token.pid);

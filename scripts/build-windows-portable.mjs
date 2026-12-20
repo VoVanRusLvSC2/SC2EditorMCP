@@ -73,6 +73,15 @@ await fs.copyFile(path.join(projectRoot,"native","README.md"),path.join(app,"nat
 await fs.copyFile(path.join(projectRoot,"native","casc","LICENSE-CascLib.txt"),path.join(app,"native","CascLib-LICENSE.txt"));
 await fs.copyFile(path.join(projectRoot,"native","casc","CASC-REVISION.json"),path.join(app,"native","CASC-REVISION.json"));
 
+// The parser and scanner only import types and utils. Ship their MIT notice too.
+const compiler = "lib/src/compiler";
+for (const file of ["LICENSE", "package.json", ...["parser", "scanner", "types", "utils"].map(name => compiler + "/" + name + ".js")]) {
+  const relative = path.join("node_modules", "plaxtony", file);
+  const target = path.join(app, relative);
+  await fs.mkdir(path.dirname(target), {recursive: true});
+  await fs.copyFile(path.join(projectRoot, relative), target);
+}
+
 for (const dependency of ["@opentelemetry/api", "@modelcontextprotocol/server", "@modelcontextprotocol/core", "zod", "@xmldom/xmldom", "sharp", "@img/colour", "@img/sharp-win32-x64", "detect-libc", "semver"]) {
   const source = path.join(projectRoot, "node_modules", ...dependency.split("/"));
   const destination = path.join(app, "node_modules", ...dependency.split("/"));
