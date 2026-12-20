@@ -70,6 +70,17 @@ export function validateTextSources(
   for (const [file, source] of stringSources) {
     const document = new StringTableDocument(source);
     for (const entry of document.list(undefined, Number.MAX_SAFE_INTEGER)) {
+      const first = document.get(entry.key);
+      if (first && first.line !== entry.line) {
+        diagnostics.push({
+          level: "L4",
+          severity: "warning",
+          code: "DUPLICATE_STRING_KEY",
+          message: `Duplicate key '${entry.key}' on line ${entry.line}. MCP reads the first entry on line ${first.line}.`,
+          file,
+          target: entry.key,
+        });
+      }
       const rich = parseRichText(entry.value);
       for (const item of rich.diagnostics) diagnostics.push({ level: "L1", severity: item.severity, code: "RICH_TEXT_SYNTAX", message: `${entry.key}: ${item.message}`, file, target: entry.key });
       for (const style of referencedStyles(rich.nodes)) if (!allStyleNames.has(style)) diagnostics.push({ level: "L3", severity: "warning", code: "MISSING_INLINE_STYLE", message: `${entry.key} references unknown style '${style}'`, file, target: entry.key });

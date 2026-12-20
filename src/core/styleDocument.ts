@@ -136,13 +136,7 @@ export class StyleDocument {
       this.patchAttributes(node, attrs);
       return;
     }
-    const root = this.root();
-    const nl = newlineOf(this.sourceText);
-    const unit = this.sourceText.includes("\t") ? "\t" : "    ";
-    const offset = lineStart(this.sourceText, root.endTagStart);
-    const indent = indentAt(this.sourceText, root.start) + unit;
-    const insertion = renderElement({ tag: "Style", attrs: { name, ...attrs } }, indent, unit, nl) + nl;
-    this.rebuild(this.sourceText.slice(0, offset) + insertion + this.sourceText.slice(offset));
+    this.insertRootChild({ tag: "Style", attrs: { name, ...attrs } });
   }
 
   cloneStyle(sourceName: string, name: string): void {
@@ -208,18 +202,27 @@ export class StyleDocument {
     const root = this.root();
     const nl = newlineOf(this.sourceText);
     const unit = this.sourceText.includes("\t") ? "\t" : "    ";
-    const offset = lineStart(this.sourceText, root.endTagStart);
-    const indent = indentAt(this.sourceText, root.start) + unit;
-    const insertion = renderElement(spec, indent, unit, nl) + nl;
+    const base = indentAt(this.sourceText, root.start);
+    const child = renderElement(spec, base + unit, unit, nl);
+    if (root.selfClosing) {
+      const open = this.sourceText.slice(root.start, root.startTagEnd).replace(/\/\s*>$/, ">");
+      this.rebuild(this.sourceText.slice(0, root.start) + open + nl + child + nl + base +
+        "</StyleFile>" + this.sourceText.slice(root.end));
+      return;
+    }
+    const start = lineStart(this.sourceText, root.endTagStart);
+    const inline = /\S/.test(this.sourceText.slice(start, root.endTagStart));
+    const offset = inline ? root.endTagStart : start;
+    const insertion = inline ? nl + child + nl + base : child + nl;
     this.rebuild(this.sourceText.slice(0, offset) + insertion + this.sourceText.slice(offset));
   }
 
   private deleteNode(node: XmlNode): void {
-    let start = lineStart(this.sourceText, node.start);
-    let end = node.end;
-    const nl = newlineOf(this.sourceText);
-    if (this.sourceText.startsWith(nl, end)) end += nl.length;
-    else if (this.sourceText.slice(start, node.start).trim()) start = node.start;
+    const line = lineStart(this.sourceText, node.start);
+    const trailing = this.sourceText.slice(node.end).match(/^[ \t]*(?:\r?\n|$)/);
+    const ownLine = trailing && /^[ \t]*$/.test(this.sourceText.slice(line, node.start));
+    const start = ownLine ? line : node.start;
+    const end = ownLine ? node.end + trailing[0].length : node.end;
     this.rebuild(this.sourceText.slice(0, start) + this.sourceText.slice(end));
   }
 
