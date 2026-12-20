@@ -18,7 +18,8 @@ test("Workflow discovers, preflights, batches and invokes all offline authoring 
   const scene =
     '<CutsceneState cutsceneVersion="1.3"><CCutsceneNodeActor guid="8"><CCutsceneElementObject guid="2" duration="15"/></CCutsceneNodeActor></CutsceneState>';
   const ai =
-    '<AIData><Definition Id="D"><Step Type="Wave" Id="1"><Time Type="Arrival"><Duration DiffLevel="1" Value="10"/></Time></Step></Definition></AIData>';
+    '<AIData><Definition Id="D"><Step Type="Wave" Id="1"><Unit Type="Test"><Count DiffLevel="1" Value="3"/></Unit>' +
+    '<Time Type="Arrival"><Duration DiffLevel="1" Value="10"/></Time></Step></Definition></AIData>';
   await fs.writeFile(
     path.join(root, "MapInfo"),
     gunzipSync(await fs.readFile("src/tests/fixtures/map-native/city/MapInfo.gz")),
@@ -55,6 +56,9 @@ test("Workflow discovers, preflights, batches and invokes all offline authoring 
     ["ai.inspect", {}, "waves"],
     ["ai.references", {}, "links"],
     ["ai.schedule", {}, "items"],
+    ["ai.strategy", { definition: "D", diffLevel: 1, waves: [{ wave: "1", total: 8 }] }, "apply"],
+    ["mission.campaign", { start: "A", missions: [{ id: "A", ending: true }] }, "missionProject"],
+    ["lighting.design", { id: "Outpost", look: "sunset" }, "operations"],
     [
       "ai.plan",
       {
