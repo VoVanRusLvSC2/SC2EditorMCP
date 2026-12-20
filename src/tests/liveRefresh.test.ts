@@ -1,3 +1,12 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { CallToolResultSchema } from "@modelcontextprotocol/core";
+import { createToolServer, projectToolRegistry } from "../app/toolServer.js";
+import { resolveModuleSelection } from "../app/moduleSelection.js";
+import type { Project } from "../app/project.js";
+import { registerLiveCompileTools } from "../app/liveCompileTools.js";
+import { registerRefreshTools } from "../modules/editorLive/refreshTools.js";
+import { LiveDocument } from "../modules/editorLive/document.js";
+import { EditorLiveWorkspace } from "../modules/editorLive/workspace.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
@@ -192,6 +201,7 @@ async function fixture(t: test.TestContext) {
   return {
     root,
     archive,
+    desktop,
     w,
     state,
     live,
@@ -818,4 +828,75 @@ test("cleanup failure cannot hide a completed publication or leave the prepared 
   });
   assert.equal(f.state.closes, 1);
   assert.equal(f.state.opens, 1);
+});
+
+test("Live MCP refresh compiles one snapshot and publishes only a confirmed current runtime", async (t) => {
+  const f = await fixture(t);
+  f.state.includeGui = true;
+  const document = new LiveDocument(f.root, f.desktop);
+  const current = Object.assign(Object.create(EditorLiveWorkspace.prototype) as EditorLiveWorkspace, {
+    document, refresh: f.live,
+  });
+  const server = createToolServer(
+    new McpServer({ name: "refresh-test", version: "1" }), f.root,
+    resolveModuleSelection({ SC2_MCP_PROFILE: "editor-live" }), false,
+  );
+  t.after(async () => { await server.close(); await document.close(); });
+  registerRefreshTools(server, current);
+  const jobId = "2e533021-67b5-42ee-a1a4-7b906e94dc37";
+  const bytes = Buffer.from("void InitMap () {}");
+  let submissions = 0, completed = false;
+  const adoption = t.mock.method(f.live, "adoptCompiled");
+  const nativeEditor = {
+    async check(request: { archive: string; checks: string[] }) {
+      assert.deepEqual(request.checks, ["compile"]);
+      assert.notEqual(request.archive, f.archive);
+      const sha256 = liveDigest(await fs.readFile(request.archive));
+      submissions++;
+      f.live.nativeCompiled = async (id) => {
+        assert.equal(id, jobId);
+        return { source: { absolute: request.archive, sha256 }, outputSha256: liveDigest(bytes), bytes };
+      };
+      return { id: jobId };
+    },
+    job(id: string) {
+      assert.equal(id, jobId);
+      return completed ? { state: "completed", result: { outcome: "passed" } } : { state: "running" };
+    },
+  };
+  registerLiveCompileTools(server, {
+    live: { current }, nativeEditor, nativeGate: { protect: () => nativeEditor },
+  } as unknown as Project);
+  async function invoke(name: string, input: Record<string, unknown>) {
+    const tool = projectToolRegistry(server).batchTools.get("live.refresh." + name)!;
+    const response = CallToolResultSchema.parse(
+      await tool.invoke(tool.schema.parse(input), { mcpReq: { signal: new AbortController().signal } }),
+    );
+    const first = response.content[0];
+    if (response.isError || first.type !== "text") throw Error(JSON.stringify(first));
+    return JSON.parse(first.text);
+  }
+  const { sessionId } = await invoke("begin", { ...f.target, mode: "same_file_refresh" });
+  assert.ok(sessionId);
+  await invoke("author", { sessionId, script: "edited payload", mode: "save" });
+  await fs.writeFile(path.join(f.state.componentDirectory, "Triggers"), "edited GUI graph");
+  const poll = { sessionId, waitMs: 0 };
+  assert.equal((await invoke("compile_begin", { sessionId })).jobId, jobId);
+  assert.equal((await invoke("compile_apply", poll)).status, "compile_pending");
+  assert.equal(f.state.closes, 0);
+  assert.equal(await fs.readFile(f.archive, "utf8"), "original archive");
+  completed = true;
+  assert.equal((await invoke("compile_finish", poll)).status, "prepared");
+  assert.deepEqual(await fs.readFile(path.join(f.state.componentDirectory, "MapScript.galaxy")), bytes);
+  const payload = path.join(f.state.componentDirectory, "Payload.txt");
+  await fs.writeFile(payload, "changed after compile");
+  assert.equal((await invoke("compile_apply", poll)).status, "compile_stale");
+  assert.equal(f.state.closes, 0);
+  await fs.writeFile(payload, "edited payload");
+  const result = await invoke("compile_apply", poll);
+  assert.equal(result.status, "refreshed");
+  assert.equal(result.nativeCompilePassed, true);
+  assert.equal(result.gameplayVerified, false);
+  assert.equal(await fs.readFile(f.archive, "utf8"), "verified package:edited payload");
+  assert.deepEqual([submissions, adoption.mock.callCount(), f.state.closes, f.state.opens], [1, 1, 1, 1]);
 });
