@@ -932,3 +932,35 @@ for (const swap of ["before", "after", "never"]) {
     if (swap === "never") assert.ok("terrainReadbackVerified" in result && !result.terrainReadbackVerified);
   });
 }
+
+test("lighting catalog only accepts contiguous pages after loading", async (t) => {
+  const f = await fixture(t);
+  const preset = { id: "Dawn", label: "Dawn", times: ["06:00"] };
+  const page = { status: "inspected", total: 3, nextOffset: 2 as number | null, presets: [preset] };
+  let reads = 0;
+  const document = new LiveDocument(f.root, {
+    ...f.desktop,
+    command: async (_w, operation, args) => {
+      assert.equal(operation, 110);
+      assert.equal(args?.field, "catalog");
+      assert.equal(args?.value, "1");
+      return ++reads === 1 ? { status: "loading" } : page;
+    },
+  }, undefined, async () => {});
+  t.after(() => document.close());
+  const read = () => document.lightingPresets({ ...f.target, offset: 1 });
+  const result = await read();
+  assert.equal(result.status, "inspected");
+  assert.ok("presets" in result);
+  assert.deepEqual(result.presets, [preset]);
+  assert.equal(reads, 2);
+  for (const nextOffset of [1, 3, null]) {
+    page.nextOffset = nextOffset;
+    assert.equal((await read()).status, "stopped");
+  }
+  page.total = 1;
+  assert.equal((await read()).status, "stopped");
+  page.presets = [];
+  assert.equal((await read()).status, "inspected");
+  assert.equal(await fs.readFile(f.target.archive, "utf8"), "original");
+});

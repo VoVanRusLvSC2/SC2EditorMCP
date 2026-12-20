@@ -943,8 +943,17 @@ export class ComponentTransfer {
     try {
       for (let attempt = 0; attempt < 30; ++attempt) {
         const reply = await this.command(w, 110, { field: "catalog", value: String(offset) });
-        if (reply.status !== "loading")
-          return { ...catalog.parse(reply), offset, mapMutation: false };
+        if (reply.status !== "loading") {
+          const page = catalog.parse(reply);
+          const end = offset + page.presets.length;
+          if (
+            end > page.total ||
+            (end < page.total && end === offset) ||
+            page.nextOffset !== (end < page.total ? end : null)
+          )
+            throw Error("LIVE_LIGHTING_CATALOG_PAGE_INVALID");
+          return { ...page, offset, mapMutation: false };
+        }
         await this.pause(125);
       }
       throw Error("LIVE_LIGHTING_SELECTION_UNCONFIRMED");
