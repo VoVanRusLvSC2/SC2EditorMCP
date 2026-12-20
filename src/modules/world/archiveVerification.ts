@@ -47,11 +47,11 @@ export async function replayArchive(
   for (const entry of plans) {
     if (!entry.isDirectory() || !/^[a-f0-9]{64}$/.test(entry.name)) continue;
     signal?.throwIfAborted();
-    const receipt = await ctx.verify(entry.name, sourceRevision).catch((error) => {
+    const receipt = await verify(ctx, entry.name, sourceRevision, undefined, false, "generator").catch((error) => {
       if (error.message === "WORLD_REVISION_NOT_FOUND") return undefined;
       throw error;
     });
-    if (!receipt || receipt.rebuild) continue;
+    if (!receipt) continue;
     planId = entry.name;
     if (receipt.scope === "landscape" || receipt.scope === "layout") scope = receipt.scope;
     break;
@@ -167,6 +167,7 @@ export async function verify(
   revision: string,
   area?: Parameters<typeof inspectArea>[0],
   sightlines = false,
+  origin: "any" | "generator" = "any",
 ) {
   if (![planId, revision].every((id) => /^[a-f0-9]{64}$/.test(id)))
     throw Error("WORLD_INVALID_REVISION");
@@ -181,6 +182,9 @@ export async function verify(
     if (!raw) continue;
     const receipt = JSON.parse(raw);
     if (receipt.revision !== revision) continue;
+    // A no-op merge can have the same archive digest as the original generation.
+    // Keep looking within this plan regardless of build directory order.
+    if (origin === "generator" && receipt.rebuild) continue;
     let inspection, visibility, textureProof;
     const verifiedWorkplaces: import("./workplaceAccess.js").WorkTarget[] = [];
     if (digest(await fs.readFile(path.join(dir, "world.SC2Map"))) !== revision)
