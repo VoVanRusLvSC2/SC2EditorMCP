@@ -40,7 +40,9 @@ export class ModkitTerrainWorkspace {
   }
   async capabilities(directory=''){
     const loaded=await this.load(directory);
-    return {authoring:terrainCapabilityManifest,backend:'ModKit',available:(await this.integration.provenance()).available,directory,
+    const runtime = await this.integration.provenance();
+    return {authoring:terrainCapabilityManifest,backend:'ModKit',available:runtime.terrainAvailable,directory,
+      fullRuntimeAvailable:runtime.available,terrain:runtime.capabilities.terrain,
       components:MODKIT_TERRAIN_COMPONENTS.map(name=>({name,exists:loaded.files.has(name),bytes:loaded.files.get(name)?.length??0})),
       added:['Raw CellAttribute no-path/no-building/cliff-blocking paint and flood fill','raw PaintedPathing/PaintedCreep channels','vertex-color stroke values','fluff doodad add/update/remove','native HRDT group replacement/duplicate-key repair','PATH hint values','static terrain navigation and route preview','native palette and block texture-set authoring','native ramp template transfer with SMAP100/102 and LFCT cutouts; qualified diagonal widening','joined ramp placement with measured closed-land preparation or adjoining-level verification'],
       retained:['terrain height/texture/water/cliff/ramp writers','placement.scatterDoodads/snapToTerrain','shared guarded transactions'],
