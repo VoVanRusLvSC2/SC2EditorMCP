@@ -267,14 +267,36 @@ async function metadata(root: string) {
   if(snapshot.exists && (await fs.lstat(path.join(root, archiveMetadataFile))).isSymbolicLink()) throw new Error("ARCHIVE_METADATA_SYMLINK");
   return { snapshot, manifest: snapshot.exists ? parseManifest(snapshot.bytes.toString("utf8")) : undefined };
 }
+// Windows retains the first spelling of a shared directory. Keep leaf names
+// exact and preserve the original MPQ name and locale in the packing plan.
+export function archiveStorageKey(file: string, windows = process.platform === "win32") {
+  const end = file.lastIndexOf("/") + 1;
+  return windows ? file.slice(0, end).replace(/[A-Z]/g, c => c.toLowerCase()) + file.slice(end) : file;
+}
+
+function assertReopenedFiles(files: DirectoryEntry[], reopened: DirectoryEntry[]) {
+  const remaining = new Map(files.map(f => [archiveStorageKey(f.file), f]));
+  if (remaining.size !== files.length) throw new Error("ARCHIVE_NAME_COLLISION");
+  for (const f of reopened) {
+    const key = archiveStorageKey(f.file);
+    const expected = remaining.get(key);
+    if (!expected || expected.size !== f.size || expected.sha256 !== f.sha256)
+      throw new Error("ARCHIVE_CONTENT_VERIFICATION_FAILED");
+    remaining.delete(key);
+  }
+  if (remaining.size) throw new Error("ARCHIVE_CONTENT_VERIFICATION_FAILED");
+}
+
 async function extractTo(adapter: { path: string; native: boolean }, source: string, destination: string, timeoutMs?: number) {
   const stdout = await runAdapter(adapter.path, ["extract", source, destination], timeoutMs);
   const manifest = adapter.native ? parseManifest(stdout) : undefined;
   const files = await directoryManifest(destination);
   if(manifest) {
     const records = manifest.entries.filter(e => !e.internal);
-    const indexed = new Map(files.map(f => [f.file,f]));
-    if(records.length !== files.length || records.some(e => indexed.get(e.localPath)?.size !== e.size)) throw new Error("ARCHIVE_EXTRACTION_INCOMPLETE");
+    const indexed = new Map(files.map(f => [archiveStorageKey(f.file), f]));
+    if (indexed.size !== files.length || records.length !== files.length ||
+        records.some(e => indexed.get(archiveStorageKey(e.localPath))?.size !== e.size))
+      throw new Error("ARCHIVE_EXTRACTION_INCOMPLETE");
     await fs.writeFile(path.join(destination, archiveMetadataFile), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
   }
   return { files, manifest };
@@ -341,10 +363,10 @@ export async function packArchive(
   if (!adapter.native && files.some((f) => f.file.startsWith(".sc2mcp-locales/")))
     throw new Error("LOCALE_PACK_REQUIRES_NATIVE_BACKEND");
   const metadataIndex = new Map(
-    meta.manifest?.entries.filter((e) => !e.internal).map((e) => [e.localPath, e]),
+    meta.manifest?.entries.filter((e) => !e.internal).map((e) => [archiveStorageKey(e.localPath), e]),
   );
   const records = files.map((f) => {
-    const known = metadataIndex.get(f.file);
+    const known = metadataIndex.get(archiveStorageKey(f.file));
     if (f.file.startsWith(".sc2mcp-locales/") && !known)
       throw new Error("UNTRACKED_ARCHIVE_LOCALE_ENTRY");
     return {
@@ -396,7 +418,7 @@ export async function packArchive(
     const verified = await phase("reopenVerification", () =>
       extractTo(adapter, packed, reopened, options.timeoutMs),
     );
-    assertManifestEqual(files, verified.files, "ARCHIVE_CONTENT_VERIFICATION_FAILED");
+    assertReopenedFiles(files, verified.files);
     if (verified.manifest) {
       const identities = new Set(
         verified.manifest.entries

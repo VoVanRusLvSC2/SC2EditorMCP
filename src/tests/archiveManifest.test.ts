@@ -4,7 +4,16 @@ import { promises as fs } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import os from "node:os";
-import { directoryManifest } from "../archive/archiveAdapter.js";
+import { archiveStorageKey, directoryManifest } from "../archive/archiveAdapter.js";
+
+test("mixed-case MPQ directories share Windows storage without folding file names", () => {
+  const name = "ruRU.SC2Data/LocalizedData/TriggerStrings.txt";
+  const actual = "ruru.sc2data/localizeddata/TriggerStrings.txt";
+  assert.equal(archiveStorageKey(name, true), actual);
+  assert.equal(archiveStorageKey(name, false), name);
+  assert.notEqual(archiveStorageKey(name, true), actual.toLowerCase());
+  assert.notEqual(archiveStorageKey(name, true), archiveStorageKey("enUS/" + name, true));
+});
 
 test("archive manifest preserves sorted complete hashes while bounding and draining reads", async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "archive-manifest-"));
