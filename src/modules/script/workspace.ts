@@ -1,4 +1,3 @@
-import {editorSyntax,talvHighlight} from "./editorSyntax.js";
 import { PlanStore } from "../../core/planStore.js";
 import {compareNativeCalls} from "./aiNatives.js";
 import * as z from 'zod/v4';
@@ -272,6 +271,7 @@ export class ScriptWorkspace {
       const baseline = await this.validation(snap);
       const toolkit = await this.compareToolkit(snap, entryFile);
       const xml = await this.workspace.readRaw("Triggers");
+      const {editorSyntax,talvHighlight} = await import("./editorSyntax.js");
       const editor = editorSyntax(snap.sources, xml.text);
       let highlighting;
       if(highlight) {
