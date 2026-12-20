@@ -27,6 +27,13 @@ const worldCoordinate = z.number().min(-65536).max(65536);
 export const liveTerrainWorldPointSchema = documentTargetSchema.extend({ x: worldCoordinate, y: worldCoordinate }).strict();
 export const liveTerrainLayerSchema = documentTargetSchema.extend({ layer: z.enum(["Terrain", "Pathing"]) }).strict();
 const worldPointSchema = z.object({ x: z.number(), y: z.number(), z: z.number() });
+type StrokePoint = z.infer<typeof worldPointSchema>;
+function matchesStrokePoint(actual: StrokePoint, expected: StrokePoint) {
+  // Same world-space tolerance as TerrainSampleInput in the native brush bridge.
+  return Math.abs(actual.x - expected.x) <= 0.00005 &&
+    Math.abs(actual.y - expected.y) <= 0.00005 &&
+    Math.abs(actual.z - expected.z) <= 0.00005;
+}
 const pointReadback = z.discriminatedUnion("hit", [
   z.object({ hit: z.literal(true), world: worldPointSchema }),
   z.object({ hit: z.literal(false), world: z.null() }),
@@ -508,7 +515,7 @@ export class LiveTerrain {
       107, visibilityBatchReadback, { token: action }, points);
     return { ...result, action };
   }
-  private async applyStroke<T extends { status: string }>(
+  private async applyStroke<T extends { status: string; before: StrokePoint }>(
     args: z.infer<typeof liveTerrainRaiseSchema>, operation: 96 | 100 | 101 | 102 | 104 | 106 | 107, readback: z.ZodType<T>,
     nativeBrush?: { value?: string; token: string },
     batch?: z.infer<typeof worldPointSchema>[],
@@ -558,14 +565,13 @@ export class LiveTerrain {
             ...(extended ? { payload: batchPacket } : { expected: batchPacket ?? [expectedWorld.x, expectedWorld.y, expectedWorld.z].join(",") }),
             ...nativeBrush,
           }));
+          if (!matchesStrokePoint(native.before, expectedWorld))
+            throw Error(prefix + "POINT_READBACK_UNCERTAIN");
           if (batch) {
             const pointReadback = operation === 107 ? visibilityBatchPointsReadback : batchPointsReadback;
             const samples = pointReadback.parse("points" in native ? native.points : undefined);
-            if (samples.length !== batch.length || samples.some(({ before }, index) => {
-              const expected = batch[index]!;
-              return Math.abs(before.x - expected.x) > 0.00005 || Math.abs(before.y - expected.y) > 0.00005 ||
-                Math.abs(before.z - expected.z) > 0.00005;
-            })) throw Error(prefix + "BATCH_READBACK_UNCERTAIN");
+            if (samples.length !== batch.length || samples.some(({ before }, i) => !matchesStrokePoint(before, batch[i]!)))
+              throw Error(prefix + "BATCH_READBACK_UNCERTAIN");
           }
           const changed = native.status !== "unchanged";
           for (let attempt = 0; attempt < 20; ++attempt) {
@@ -603,16 +609,19 @@ export class LiveTerrain {
     target.archive = before.archive;
     if (before.dialogPresent || before.pendingInput)
       throw Error("LIVE_TERRAIN_DIALOG_OR_INPUT_PRESENT");
-    const w = this.desktop.window
-      ? await this.desktop.window(target.windowId)
-      : (await this.desktop.windows()).find((window) => window.windowId === target.windowId);
-    if (
-      !w ||
-      !w.enabled ||
-      !w.title.startsWith("Terrain - [") ||
-      !(await currentDocumentMatches(this.desktop, w, target.archive))
-    )
-      throw Error("LIVE_TERRAIN_WINDOW_CHANGED");
+    const currentOwner = async () => {
+      const current = this.desktop.window
+        ? await this.desktop.window(target.windowId)
+        : (await this.desktop.windows()).find((window) => window.windowId === target.windowId);
+      if (!current || current.windowId !== target.windowId ||
+          current.processId !== before.processId || current.processStart !== before.processStart ||
+          !current.title.startsWith("Terrain - [") ||
+          !(await currentDocumentMatches(this.desktop, current, target.archive))) return undefined;
+      // The dialog disables its owner until submission or cancellation.
+      return current;
+    };
+    const w = await currentOwner();
+    if (!w?.enabled) throw Error("LIVE_TERRAIN_WINDOW_CHANGED");
     return withEditorLease(w, async () => {
       if ((await liveFileDigest(target.archive)) !== before.sha256)
         throw Error("LIVE_TERRAIN_ARCHIVE_CHANGED");
@@ -622,7 +631,10 @@ export class LiveTerrain {
         op: number,
         extra: { unit?: string; field?: string; value?: string; expected?: string } = {},
       ) => {
-        const value = await this.desktop.command(w, op, { ...extra, token });
+        const owner = await currentOwner();
+        if (!owner) throw Error("LIVE_TERRAIN_WINDOW_CHANGED");
+        if (op === 58) commitAttempted = true;
+        const value = await this.desktop.command(owner, op, { ...extra, token });
         if (value && typeof value === "object" && "error" in value)
           throw Error(String(value.error));
         return value;
@@ -659,20 +671,12 @@ export class LiveTerrain {
           throw Error("LIVE_HEIGHTFIELD_DIALOG_CHANGED");
         if ((await liveFileDigest(target.archive)) !== before.sha256)
           throw Error("LIVE_TERRAIN_ARCHIVE_CHANGED");
-        commitAttempted = true;
         z.object({ submitted: z.literal(true) }).parse(
           await command(58, { expected: dialog.fingerprint, value: "clearUndo" }),
         );
         for (let i = 0; i < 100; i++) {
-          const current = this.desktop.window
-            ? await this.desktop.window(w.windowId)
-            : (await this.desktop.windows()).find((window) => window.windowId === w.windowId);
-          if (
-            !current ||
-            current.processId !== w.processId ||
-            current.processStart !== w.processStart
-          )
-            throw Error("LIVE_HEIGHTFIELD_WINDOW_CHANGED_AFTER_SUBMIT");
+          const current = await currentOwner();
+          if (!current) throw Error("LIVE_HEIGHTFIELD_WINDOW_CHANGED_AFTER_SUBMIT");
           if (current.enabled)
             return {
               status: "submitted",

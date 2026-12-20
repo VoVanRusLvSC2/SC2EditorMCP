@@ -862,3 +862,73 @@ for(const reason of ["timeout","connection_or_submission_uncertain","incomplete_
     assert.equal(attempts,1);
   });
 }
+
+test("a terrain receipt for a different point is uncertain even if the Editor is dirty", async (t) => {
+  const f = await fixture(t);
+  f.state.window.title = f.state.window.title.replace("*]", "]");
+  let submissions = 0;
+  const terrain = new LiveTerrain(f.root, {
+    ...f.desktop,
+    async command(_window, op, args) {
+      assert.equal(op, 96);
+      assert.equal(args?.expected, "22,21,8");
+      submissions++;
+      f.state.window.title = f.state.window.title.replace(".SC2Map]", ".SC2Map*]");
+      return {
+        status: "raised",
+        before: { x: 23, y: 21, z: 8 },
+        after: { x: 23, y: 21, z: 8.2 },
+        undoAvailable: true,
+      };
+    },
+  });
+  t.after(() => terrain.close());
+  const receipt = await terrain.raiseAt({
+    ...f.input, x: 230, y: 215, expectedWorld: { x: 22, y: 21, z: 8 },
+    editableArea: { minX: 0, minY: 0, maxX: 64, maxY: 64 }, protectedAreas: [],
+  });
+  assert.equal(receipt.status, "unknown");
+  assert.ok("error" in receipt && receipt.error.includes("POINT_READBACK_UNCERTAIN"));
+  assert.equal(receipt.retryMutation, false);
+  assert.equal(submissions, 1);
+});
+
+for (const swap of ["before", "after", "never"]) {
+  test("heightfield dialog checks document ownership, replacement " + swap, async (t) => {
+    const f = await fixture(t);
+    f.state.window.title = f.state.window.title.replace("*]", "]");
+    let submissions = 0;
+    let token: string | undefined;
+    const changeDocument = () => { f.state.window.title = "Terrain - [Other.SC2Map] - StarCraft II Editor"; };
+    const terrain = new LiveTerrain(f.root, {
+      ...f.desktop,
+      async command(_window, op, args) {
+        if (op === 51) {
+          token = args?.token;
+          assert.equal(args?.field, "terrain.heightfield");
+          return { status: "pending" };
+        }
+        assert.ok(token && token === args?.token);
+        if (op === 52)
+          return { title: "Modify Height Field", manualInput: false, initial: "7", fingerprint: "7" };
+        if (op === 59) {
+          assert.equal(args?.value, "8");
+          if (swap === "before") changeDocument();
+          return { optionsSet: true };
+        }
+        assert.equal(op, 58);
+        assert.equal(args?.value, "clearUndo");
+        submissions++;
+        if (swap === "after") changeDocument();
+        return { submitted: true };
+      },
+    }, undefined, async () => {});
+    t.after(() => terrain.close());
+    const result = await terrain.flatten({ ...f.target, entireMap: true, clearUndo: true, height: 8 });
+    assert.equal(result.status, swap === "before" ? "stopped" : swap === "after" ? "unknown" : "submitted");
+    assert.equal(submissions, swap === "before" ? 0 : 1);
+    assert.equal(result.retryMutation, false);
+    assert.equal(result.saved, false);
+    if (swap === "never") assert.ok("terrainReadbackVerified" in result && !result.terrainReadbackVerified);
+  });
+}
