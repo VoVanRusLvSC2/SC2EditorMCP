@@ -1,3 +1,4 @@
+import {terrainCameraSchema} from '../../integrations/native/contracts.js';
 import * as z from 'zod/v4';
 import {actionCheckSchema} from './actionChecks.js';
 import {combatSchema} from './combatChecks.js';
@@ -20,7 +21,7 @@ export const testManifestSchema=z.object({
  version:z.literal(1),map:z.string().min(1),label:z.string().max(160).default('Map acceptance'),
  dependencies:z.array(z.object({id:z.string().min(1).max(256),file:z.string().min(1),sha256:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict()).max(32).default([]),
  expectedGameBuild:z.string().max(80).optional(),
- editor:z.object({checks:z.array(z.enum(['load','compile','save_reopen'])).min(1).max(3).default(['load','compile']),required:z.boolean().default(true),expected:z.enum(['passed','compile_failed','load_failed']).default('passed'),diagnosticIncludes:z.string().min(3).max(256).optional(),scope:z.string().min(1).max(256).optional(),contextLabel:z.string().min(1).max(256).optional(),locale:z.string().regex(/^[a-z]{2}[A-Z]{2}$/).optional(),gameArtifact:z.enum(['source','native_saved']).default('source'),renderBackend:z.enum(['auto','legacy','vulkan']).default('auto')}).strict().optional(),
+ editor:z.object({views:z.array(z.object({id:z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,47}$/),camera:terrainCameraSchema}).strict()).max(8).optional(),checks:z.array(z.enum(['load','compile','save_reopen'])).min(1).max(3).default(['load','compile']),required:z.boolean().default(true),expected:z.enum(['passed','compile_failed','load_failed']).default('passed'),diagnosticIncludes:z.string().min(3).max(256).optional(),scope:z.string().min(1).max(256).optional(),contextLabel:z.string().min(1).max(256).optional(),locale:z.string().regex(/^[a-z]{2}[A-Z]{2}$/).optional(),gameArtifact:z.enum(['source','native_saved']).default('source'),renderBackend:z.enum(['auto','legacy','vulkan']).default('auto')}).strict().optional(),
  game:z.object({required:z.boolean().default(true),timeout:z.number().int().min(10).max(300).default(180),renderBackend:z.enum(['auto','legacy','vulkan']).default('auto'),
   launchDiagnostics:z.boolean().default(true),
   ready:z.object({type:z.string().min(1),owner:z.number().int().min(0).max(15).optional(),area:area.optional(),state:z.object({life:z.number().finite().min(0).optional(),shields:z.number().finite().min(0).optional(),energy:z.number().finite().min(0).optional()}).strict().refine(s=>Object.keys(s).length>0,'Readiness state requires a vital').optional(),timeout:z.number().int().min(1).max(120).default(20)}).strict().optional(),
@@ -41,6 +42,12 @@ export const testManifestSchema=z.object({
   capture:z.boolean().default(true)
  }).strict().optional()
 }).strict().superRefine((m,c)=>{
+ if(m.editor?.views?.length){
+  if(m.editor.expected!=='passed')c.addIssue({code:'custom',message:'Editor views require a positive load expectation'});
+  const ids=m.editor.views.map(v=>v.id.toLowerCase());
+  if(m.game?.views.some(v=>ids.includes(v.id.toLowerCase())))c.addIssue({code:'custom',message:'Editor and game view IDs must be distinct'});
+  if(new Set(ids).size!==ids.length)c.addIssue({code:'custom',message:'Duplicate Editor view ID'});
+ }
  if(!m.editor&&!m.game)c.addIssue({code:'custom',message:'At least one Editor or game suite is required'});
  if(m.editor&&m.editor.expected!=='passed'&&!m.editor.diagnosticIncludes)c.addIssue({code:'custom',message:'Negative Editor fixtures require diagnosticIncludes to distinguish their expected error from unrelated failures'});
  if(m.editor?.expected==='compile_failed'&&!m.editor.checks.includes('compile')||m.editor?.expected==='load_failed'&&!m.editor.checks.includes('load'))c.addIssue({code:'custom',message:'Expected failure requires the corresponding Editor check'});

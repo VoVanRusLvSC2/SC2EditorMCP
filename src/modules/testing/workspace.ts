@@ -18,7 +18,7 @@ import {prepareVisualReview,recordVisualObservations,visualReviewSchema,visualOb
 import {compareVisualReviews,visualCompareSchema} from './visualReview.js';
 
 type Game=Pick<NativeGameBridge,'configuration'|'status'|'attach'|'call'|'detach'> & Partial<Pick<NativeGameBridge,'action'>>;
-type Editor=Pick<NativeEditorBridge,'status'|'check'|'job'|'readWorkerArtifact'>;
+type Editor=Pick<NativeEditorBridge,'status'|'check'|'job'|'readWorkerArtifact'> & Partial<Pick<NativeEditorBridge,'capture'>>;
 interface Runtime {game:Game;editor:Editor}
 interface Identity {file:string;sha256:string;id?:string}
 interface Plan {id:string;manifest:TestManifest;manifestSha256:string;manifestFile?:Identity;source:Identity;dependencies:Identity[];issues:TestCheck[];capabilities:Record<string,unknown>}
@@ -106,7 +106,7 @@ export class ProjectTestWorkspace {
   if(manifest.game?.routes.some(r=>r.expected==='blocked'))issues.push({id:'navigation.authoritative_query',status:'unsupported',required:false,reason:'Movement non-arrival cannot prove an obstruction. Explicit game.pathing checks report separate native point predicates; they do not certify this unit footprint or the later movement Game state'});
   const p:Plan={id:randomUUID(),manifest,manifestSha256:digest(JSON.stringify(manifest)),source,dependencies,issues,capabilities:{game,groundMobility:'Declared by the test author; runtime inspection does not expose the movement plane',dependencyScope:'Explicit file digests plus native load and observed runtime build; installed transitive dependencies are not fully pinned'}};
   if(this.plans.size>=32)this.plans.delete(this.plans.keys().next().value!);this.plans.set(p.id,p);
-  return {planId:p.id,map:manifest.map,sourceSha256:source.sha256,manifestSha256:p.manifestSha256,dependencies:dependencies.map(d=>({id:d.id,sha256:d.sha256})),issues,storage,capabilities:p.capabilities,suites:{editor:manifest.editor?.checks??[],routes:manifest.game?.routes.length??0,formations:manifest.game?.formations.length??0,combats:manifest.game?.combats.length??0,presentations:manifest.game?.presentations.length??0,...(manifest.game?.pads.length?{pads:manifest.game.pads.length}:{}),...(manifest.game?.pathing.length?{pathing:manifest.game.pathing.length}:{}),scenarios:manifest.game?.scenarios.length??0,actions:manifest.game?.actions.length??0,views:manifest.game?.views.length??0},ready:!issues.some(c=>c.required&&c.status!=='passed')};
+  return {planId:p.id,map:manifest.map,sourceSha256:source.sha256,manifestSha256:p.manifestSha256,dependencies:dependencies.map(d=>({id:d.id,sha256:d.sha256})),issues,storage,capabilities:p.capabilities,suites:{...(manifest.editor?.views?.length?{editorViews:manifest.editor.views.length}:{}),editor:manifest.editor?.checks??[],routes:manifest.game?.routes.length??0,formations:manifest.game?.formations.length??0,combats:manifest.game?.combats.length??0,presentations:manifest.game?.presentations.length??0,...(manifest.game?.pads.length?{pads:manifest.game.pads.length}:{}),...(manifest.game?.pathing.length?{pathing:manifest.game.pathing.length}:{}),scenarios:manifest.game?.scenarios.length??0,actions:manifest.game?.actions.length??0,views:manifest.game?.views.length??0},ready:!issues.some(c=>c.required&&c.status!=='passed')};
  }
  async planFile(file:string){const source=await this.identity(file),bytes=await fs.readFile(source.file);if(bytes.length>256*1024)throw Error('TEST_MANIFEST_SIZE_LIMIT');if(digest(bytes)!==source.sha256)throw Error('TEST_MANIFEST_STALE');const result=await this.plan(JSON.parse(bytes.toString('utf8')));this.plans.get(result.planId)!.manifestFile=source;return {...result,manifestFileSha256:source.sha256};}
  async run(planId:string){
@@ -124,14 +124,7 @@ export class ProjectTestWorkspace {
  cancel(id:string){const j=this.jobs.get(id);if(!j)throw Error('TEST_JOB_UNKNOWN');if(j.state==='queued'||j.state==='running')j.cancelRequested=true;return this.status(id);}
  async image(id:string,viewId?:string,formation?:{id:string;direction:'forward'|'reverse'}){
   const j=this.jobs.get(id);if(!j)throw Error('TEST_JOB_UNKNOWN');
-  if(viewId&&formation)throw Error('TEST_IMAGE_SELECTOR_CONFLICT');
-  if(viewId&&!j.plan.manifest.game?.views.some(v=>v.id===viewId))throw Error('TEST_VIEW_UNKNOWN');
-  if(formation){const spec=j.plan.manifest.game?.formations.find(v=>v.id===formation.id);if(!spec||!spec.viewId||formation.direction==='reverse'&&!spec.bidirectional)throw Error('TEST_FORMATION_IMAGE_UNKNOWN');}
-  const checkId=formation?'formation:'+formation.id+':'+formation.direction+':frame':viewId?'view:'+viewId:'game.capture';
-  const check=j.checks.find(c=>c.id===checkId);if(check?.status!=='passed'||typeof check.evidence?.sha256!=='string')throw Error('TEST_IMAGE_UNCONFIRMED');
-  const file=path.join(j.directory,formation?'Formation_'+formation.id+'_'+formation.direction+'.png':viewId?'View_'+viewId+'.png':'Game.png'),b=await fs.readFile(file);
-  if(b.length>6*1024*1024||!b.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))||digest(b)!==check.evidence.sha256)throw Error('TEST_IMAGE_INVALID');
-  return {type:'image' as const,mimeType:'image/png',data:b.toString('base64')};
+  return (await import('./testImages.js')).readTestImage(j,viewId,formation);
  }
  private checkCancel(j:Job){if(j.cancelRequested)throw Error('TEST_CANCEL_REQUESTED');}
  private async record(j:Job,id:string,value:unknown){await fs.writeFile(path.join(j.directory,id.replace(/[^a-z0-9_-]/gi,'_')+'.json'),JSON.stringify(value,null,2)+'\n');}
@@ -331,6 +324,9 @@ export class ProjectTestWorkspace {
    const prepared=await this.editorChecks(j,runtime,privateArchive,editorStatus);
    if(prepared===undefined)return;
    privateArchive=prepared;
+   if(m.editor?.views?.length&&j.checks.some(c=>c.id==='editor'&&c.status==='passed'))await (await import('./testImages.js')).captureEditorViews(j,shared.editor,privateArchive,{
+    checkCancel:()=>this.checkCancel(j),wait:id=>this.waitNative(j,shared.editor,id),record:(name,result)=>this.record(j,name,result)
+   });
    if(j.testedArtifact){const load=await this.terrainLoadCheck(j.testedArtifact);if(load){j.checks.push(load);if(load.status==='failed')return;}}
    if(m.game&&(m.game.routes.length||m.game.formations.length||m.game.combats.length||m.game.pads.length||m.game.pathing.length)){
     this.checkCancel(j);j.phase='map.playable_bounds';const check=(await this.playableBoundsCheck(m,j.testedArtifact!))!;

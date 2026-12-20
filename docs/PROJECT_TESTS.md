@@ -809,6 +809,31 @@ authored maps they tested. This is positive user-observed evidence; exact map
 revisions, tested routes and build identities were not supplied with that
 statement, so keep it separate from the automated fixture.
 
+## Capture terrain views in Editor without the game
+
+Use an Editor-only manifest for a camera or composition check.
+
+```json
+{
+  "version": 1,
+  "map": "QA.SC2Map",
+  "editor": {
+    "checks": ["load"],
+    "views": [
+      {"id":"Overview","camera":{"x":48,"y":48,"z":8,"pitch":68,"yaw":0,"roll":0,"distance":74,"fov":45}}
+    ]
+  }
+}
+```
+
+Choose up to eight named views. Keep names distinct across Editor and game views.
+Each camera uses the private tested archive. A confirmed image requires an
+unchanged source, native camera readback, verified artifact ownership and matching
+PNG size and SHA-256. Use `project.test.report` with `includeImage=true` and
+`viewId=Overview` for one image. Review uses the ID `editor.view:Overview`.
+For a comparison, reuse the same view ID across two jobs. These images only
+document the Editor viewport. Game behavior still requires a game suite.
+
 ## Review existing native frames
 
 After a completed job, `project.test.review` accepts `jobId`, optional `offset`

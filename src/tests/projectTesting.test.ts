@@ -540,3 +540,38 @@ for(const [name,options] of [['foreign output',{outside:true}],['another worker 
   assert.equal(r.outcome,'failed');assert.ok(!f.calls.some(c=>c.method==='attach'));assert.equal(f.gate.busy,null);
  });
 }
+
+test('native Editor views bind camera readback, PNG integrity and job ownership to a reviewable frame',async t=>{
+ const f=await fixture(t),editor=f.runtime.editor;
+ const camera={x:32,y:32,z:8,pitch:65,yaw:0,roll:0,distance:48,fov:45},view={id:'MapView',camera};
+ const suite={version:1,map:'Map.SC2Map',editor:{checks:['load'],views:[view]}};
+ for(const views of [[view,{...view,id:'mapview'}],[{...view,id:'../escape'}],[{...view,camera:{...camera,distance:0}}]]){
+  assert.equal(testManifestSchema.safeParse({...suite,editor:{...suite.editor,views}}).success,false);
+ }
+ const png=await sharp({create:{width:128,height:72,channels:3,background:'#345678'}}).png().toBuffer();
+ const sha256=createHash('sha256').update(png).digest('hex');
+ const plan=await f.tests.plan(suite);
+ assert.equal(plan.suites.editorViews,1);
+ let capturing=false,verified=true,owned=true,corrupt=false;
+ const original=editor.job;
+ Object.assign(editor,{
+  check:async()=>{capturing=false;return {id:'load'};},
+  capture:async(args:{expectedSha256:string;terrainCamera:unknown})=>{
+   assert.equal(args.expectedSha256,plan.sourceSha256);
+   assert.deepEqual(args.terrainCamera,camera);capturing=true;return {id:'camera'};
+  },
+  job:()=>!capturing?original():{state:'completed',result:{outcome:'completed',sourceUnchanged:true,sourceSha256:plan.sourceSha256,
+   capture:{artifactOwnershipVerified:owned,sourceUnchanged:true,requestedTerrainFrameVerified:verified,terrainCamera:{actual:camera},
+    artifact:{mime:'image/png',bytes:png.length,path:'private.png',sha256}}}},
+  readWorkerArtifact:async()=>corrupt?Buffer.from('bad'):png
+ });
+ const run=async()=>finished(f.tests,(await f.tests.run(plan.planId)).jobId);
+ const r=await run();assert.equal(r.outcome,'passed');
+ const review=await f.tests.review({jobId:r.jobId});
+ assert.equal(review.images[0].sha256,sha256);assert.deepEqual(review.images[0].camera,camera);
+ assert.equal((await f.tests.image(r.jobId,view.id)).data,png.toString('base64'));
+ assert.equal(f.calls.some(c=>c.method==='attach'),false);
+ owned=false;assert.equal((await run()).outcome,'inconclusive');
+ owned=true;verified=false;assert.equal((await run()).outcome,'inconclusive');
+ verified=true;corrupt=true;assert.equal((await run()).outcome,'failed');
+});
