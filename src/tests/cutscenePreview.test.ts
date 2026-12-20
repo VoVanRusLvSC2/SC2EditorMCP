@@ -88,3 +88,18 @@ test('camera-only MD34 retains a valid skeleton without accepting corrupt mesh r
 test('embedded M3 camera optics and lights sample native scalar tracks rather than static defaults',async()=>{
  const {createEnvironmentKernel}=await import('../modules/cutscenePreview/environment.js');const s=scene();s.ticksPerSecond=1000;const camera={index:0,name:'CAM',boneIndex:0,fieldOfView:.7,nearClip:.1,farClip:80,useVerticalFov:false,animated:{fieldOfView:{value:.7,sequenceTracks:[{sequenceIndex:0,track:{lineType:1,keys:[{frame:0,vector:[.7]},{frame:1,vector:[1.1]}]}}]}}};const light={index:0,name:'L',boneIndex:0,type:1,flags:8,color:[1,1,1],intensity:0,specularColor:[1,1,1],specularIntensity:0,attenuationNear:0,attenuationFar:9,hotspot:.5,falloff:1,animated:{intensity:{value:0,sequenceTracks:[{sequenceIndex:0,track:{lineType:1,keys:[{frame:0,vector:[0]},{frame:1,vector:[2]}]}}]}}};s.models['Assets/a.m3']={...mesh,modelCameras:[camera],modelLights:[light]};const env=createEnvironmentKernel(k),at0=k.sample(s,0,'director',orbitCamera(s),false),at500=k.sample(s,500,'director',orbitCamera(s),false);assert.equal(env.lights(s,at0).length,0);assert.equal(env.lights(s,at500)[0].color[0],1);const cam=env.camera(s,at500,s.actors[0].id,0)!;assert.ok(Math.abs(cam.fov-.9*180/Math.PI)<1e-6);assert.ok(cam.target[2]<cam.eye[2],'camera looks down local -Z');
 });
+
+test('standalone CPU preview draws animated meshes, scrubs and plays without WebGL',async()=>{
+ const {cpuViewer}=await import('../modules/cutscenePreview/cpuViewer.js');
+ const {createEnvironmentKernel}=await import('../modules/cutscenePreview/environment.js');
+ const s=scene(),orbit=orbitCamera(s),points:number[]=[];
+ const pen={beginPath(){},fillRect(){},stroke(){},closePath(){},lineTo(){},moveTo(x:number){points.push(x)}};
+ const nodes:Record<string,any>={time:{value:'0'},camera:{add(){}},play:{}};
+ let frame:(now:number)=>void=()=>{};
+ const run=vm.runInNewContext('('+cpuViewer.toString()+')',{document:{getElementById:(id:string)=>nodes[id]??={}},Option:class{},performance:{now:()=>0},cancelAnimationFrame(){},requestAnimationFrame(f:typeof frame){frame=f;return 1}});
+ run({style:{},getContext:(kind:string)=>kind==='2d'?pen:null},s,orbit,'orbit',k,createEnvironmentKernel(k),()=>{});
+ assert.ok(points.length);assert.equal(nodes['loading-overlay'].hidden,true);
+ nodes.time.value='500';nodes.time.oninput();assert.match(nodes.stamp.textContent,/0\.500/);
+ nodes.play.onclick();frame(100);assert.equal(nodes.time.value,'600');
+ assert.ok(previewPage(s,orbit,'director','solid').includes('Каркас CPU'));
+});
