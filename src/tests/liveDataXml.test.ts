@@ -377,6 +377,24 @@ test("a group that collides with an inherited ID preserves the previous Undo and
   }
 });
 
+test("a sequence cannot write through a changed physical component binding", {
+  skip: !archiveBackendAvailable(),
+}, async t => {
+  const { archive, live, state, target } = await fixture(t, new Map([["Unit", initial]]));
+  state.catalog.set("Unit:Hero", path.basename(archive));
+  const args = { archive, windowId: target.windowId, edits: [
+    { domain: "Unit" as const, object: "Hero", script: "data set id=Hero path=LifeMax value=124" },
+  ] };
+  const prepared = await live.authorGroup(args);
+  assert.ok("dataspaces" in prepared);
+  const before = state.source;
+  await assert.rejects(live.authorGroup({ ...args, apply: true }, undefined, ["Other.xml"]),
+    /LIVE_SEQUENCE_DATA_BINDING_CHANGED/);
+  assert.equal(state.source, before);
+  const receipt = await live.authorGroup({ ...args, apply: true }, undefined, prepared.components);
+  assert.equal(receipt.status, "applied");
+});
+
 test("overlapping groups retain Undo and Redo across a Save at the middle of history", {
   skip: !archiveBackendAvailable(),
 }, async (t) => {

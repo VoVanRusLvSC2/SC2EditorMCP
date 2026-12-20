@@ -22,7 +22,11 @@ export interface Providers {
 }
 const frame = documentTargetSchema.shape.windowId;
 const step = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("data"), windowId: frame, edits: dataGroupSchema.shape.edits }),
+  z.strictObject({
+    kind: z.literal("data"),
+    windowId: frame,
+    edits: dataGroupSchema.shape.edits,
+  }),
   z.strictObject({
     kind: z.literal("trigger"),
     windowId: frame,
@@ -39,7 +43,9 @@ export type Series = z.output<typeof seriesSchema>;
 type Target = z.output<typeof documentTargetSchema>;
 type Step = Series["operations"][number];
 export type Prepared =
-  Exclude<Step, { kind: "trigger" }> | (Extract<Step, { kind: "trigger" }> & { graphHash: string });
+  | Extract<Step, { kind: "move" }>
+  | (Extract<Step, { kind: "data" }> & { components: string[] })
+  | (Extract<Step, { kind: "trigger" }> & { graphHash: string });
 export type State = Awaited<ReturnType<Providers["document"]["status"]>>;
 export function checkState(current: State, previous?: State, checkDirty = false) {
   if (
@@ -61,13 +67,16 @@ export function checkState(current: State, previous?: State, checkDirty = false)
     throw Error("LIVE_SEQUENCE_DOCUMENT_CHANGED");
 }
 
-async function prepareData(p: Providers, archive: string, op: Extract<Step, { kind: "data" }>) {
-  const value = await p.data.authorGroup({
-    archive,
-    windowId: op.windowId,
-    edits: op.edits,
-    apply: false,
-  });
+async function prepareData(p: Providers, state: State, op: Extract<Step, { kind: "data" }>) {
+  const value = await p.data.authorGroup(
+    {
+      archive: state.archive,
+      windowId: op.windowId,
+      edits: op.edits,
+      apply: false,
+    },
+    state.sha256,
+  );
   if (value.status !== "prepared" || !("dataspaces" in value))
     throw Error("LIVE_SEQUENCE_DATA_NOT_PREPARED");
   const groups = editsByDataspace(op.edits);
@@ -79,6 +88,7 @@ async function prepareData(p: Providers, archive: string, op: Extract<Step, { ki
   );
   return {
     ...op,
+    components: value.dataspaces.map((row) => row.component),
     edits: op.edits.map((edit) => ({ ...edit, expectedFingerprint: pinned.get(edit)! })),
   };
 }
@@ -115,11 +125,22 @@ export async function prepare(p: Providers, state: State, operations: Step[]) {
     for (const item of page.objects) keys.delete(item.key);
     if (keys.size) throw Error("LIVE_SEQUENCE_OBJECT_MISSING");
   }
+  const files = new Set<string>();
+  let dataFrame: string | undefined;
   for (const op of operations) {
-    if (op.kind !== "move" && steps.some((s) => s.kind === op.kind))
-      throw Error("LIVE_SEQUENCE_USE_ONE_DATA_GROUP_AND_ONE_TRIGGER_SCRIPT");
-    if (op.kind === "data") steps.push(await prepareData(p, state.archive, op));
-    else if (op.kind === "trigger") steps.push(await prepareTrigger(p, state, op));
+    if (op.kind === "trigger" && steps.some((s) => s.kind === op.kind))
+      throw Error("LIVE_SEQUENCE_USE_ONE_TRIGGER_SCRIPT");
+    if (op.kind === "data") {
+      dataFrame ??= op.windowId;
+      if (dataFrame !== op.windowId) throw Error("LIVE_SEQUENCE_DATA_FRAME_CHANGED");
+      const prepared = await prepareData(p, state, op);
+      for (const file of prepared.components) {
+        const key = file.replaceAll("\\", "/").toLowerCase();
+        if (files.has(key)) throw Error("LIVE_SEQUENCE_MERGE_SAME_COMPONENT: " + file);
+        files.add(key);
+      }
+      steps.push(prepared);
+    } else if (op.kind === "trigger") steps.push(await prepareTrigger(p, state, op));
     else steps.push(op);
   }
   return { steps, sceneHash };
@@ -142,6 +163,7 @@ export async function executeStep(
         apply: true,
       },
       expectedSha256,
+      op.components,
     );
     return {
       status: receipt.status,

@@ -67,7 +67,7 @@ export function registerSequenceTools(server: McpServer, live: EditorLiveWorkspa
     "live.sequence.plan",
     {
       description:
-        "Preflight a guarded sequence on one open archive. Use the main frame plus one Data group and one GUI patch in their module frames, and moves on the active layer. Saving is opt-in.",
+        "Preflight one open archive. Use disjoint Data groups in one Data frame, one GUI patch and active-layer moves. Merge same-file edits. Saving is opt-in.",
       inputSchema: seriesSchema,
     },
     async (args) => result(await series.plan(args)),

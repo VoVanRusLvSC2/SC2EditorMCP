@@ -34,10 +34,17 @@ function fixture() {
       },
     },
     data: {
-      authorGroup: async (a: { apply: boolean; edits: { expectedFingerprint?: string }[] }) =>
+      authorGroup: async (
+        a: { apply: boolean; edits: { domain: string; expectedFingerprint?: string }[] },
+        sha: string,
+        files?: string[],
+      ) =>
         withEditorSequenceLease(state, async () => {
+          const component = a.edits[0].domain + "Data.xml";
+          assert.equal(sha, state.sha256);
           if (!a.apply)
-            return { status: "prepared", dataspaces: [{ fingerprint: "a".repeat(64) }] };
+            return { status: "prepared", dataspaces: [{ component, fingerprint: "a".repeat(64) }] };
+          assert.deepEqual(files, [component]);
           assert.equal(a.edits[0].expectedFingerprint, state.sha256);
           log.push("data");
           state.documentDirty = true;
@@ -89,6 +96,26 @@ function fixture() {
     );
   return { state, log, providers, series: create(), create };
 }
+test("disjoint Data groups keep order and save once, overlapping files stop before writes", async () => {
+  const { series, log } = fixture();
+  const data = (domain: "Unit" | "Effect") => ({
+    kind: "data" as const,
+    windowId: "2",
+    edits: [{ domain, object: "Boss", script: "set LifeMax 400" }],
+  });
+  await assert.rejects(
+    series.plan({ ...target, operations: [data("Unit"), data("Unit")] }),
+    /MERGE_SAME_COMPONENT/,
+  );
+  const plan = await series.plan({
+    ...target,
+    operations: [data("Unit"), move, data("Effect")],
+    save: true,
+  });
+  assert.deepEqual(log, []);
+  assert.equal((await series.apply(plan.planId)).status, "applied");
+  assert.deepEqual(log, ["data", "move", "data", "save"]);
+});
 for (const n of [1, 10, 50])
   test("One process lease for " + n + " edits", async () => {
     const { log, series, create } = fixture();

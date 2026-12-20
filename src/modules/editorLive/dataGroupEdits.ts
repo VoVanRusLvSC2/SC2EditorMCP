@@ -113,6 +113,7 @@ export async function authorGroup(
   ctx: DataGroupEditsContext,
   input: z.input<typeof dataGroupSchema>,
   expectedSha256?: string,
+  expectedComponents?: readonly string[],
 ) {
   return ctx.run(async () => {
     const args = dataGroupSchema.parse(input);
@@ -289,6 +290,9 @@ export async function authorGroup(
           unitAbility = { unit, ability, before };
         }
       }
+      if (expectedComponents && (expectedComponents.length !== entries.length ||
+          entries.some((entry, i) => entry.component !== expectedComponents[i])))
+        throw Error("LIVE_SEQUENCE_DATA_BINDING_CHANGED");
       const createdGroup = { id: randomUUID(), entries, unitAbility, createUnit: args.createUnit };
       const group = { ...history, ...createdGroup };
       const states = await ctx.groupStates(w, group, "after");

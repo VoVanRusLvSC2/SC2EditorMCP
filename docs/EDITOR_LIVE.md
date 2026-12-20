@@ -39,8 +39,11 @@ Discovery does not establish that an editor is available.
 ```
 
 A plan lasts 90 seconds. Limits are 16 pending plans per session, 1 MiB per
-request and 50 ordered steps. Use one Data group and one multiline Trigger
-script per plan. Each can contain multiple edits. Placement uses existing
+request and 50 ordered steps. Use one multiline Trigger script and one or more
+Data groups in the same Data frame. Group edits by physical XML component.
+Use live.data.author_group separately for native Unit ability attachments.
+Overlapping groups fail preflight. Each group has separate history and rechecks
+the component names and fingerprints before writing. Placement uses existing
 objects on the active layer. All targets must already exist during planning.
 The planner does not resolve a new object created by an earlier step.
 
