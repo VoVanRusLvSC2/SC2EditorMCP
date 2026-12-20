@@ -392,3 +392,25 @@ not semantic binding. The tool does not alter the native Editor's color theme.
 ### Root folder order
 
 Use the optional `rootOrder` list in `trigger.organize` to place named top-level folders first. Supply distinct uppercase names without slashes. Other root folders keep their relative order. Omit the list to use the genre defaults. Use `assignments` to move multiple items in one pass and `order` for items inside a folder. Repeated assignments use the last destination. Duplicate root names are rejected. Preview with `dryRun: true` before applying.
+
+## Graph-safe edits and recovery
+
+For a saved GUI document, inspect the exact library, trigger ID and revision first.
+Use `trigger.graph.edit` in dry-run mode to review a clone, deletion, rename or
+`set_literals` change. Keep shared definitions and regenerate runtime after
+executable changes. Literal edits require the previous value and exclusive ownership.
+
+For an open document, use `live.trigger.bind`, `live.trigger.edit` and
+`live.trigger.move` with fresh guards. Moves reject cyclic destinations before
+Cut. If the result is uncertain, use `live.trigger.move_recover` or
+`live.trigger.patch_recover` for the pending operation. Never repeat a write
+solely because its reply was lost.
+
+For Data, use `data.explain_usage` with `reviewIsolation: true` and inspect
+the incoming owner field. A partial graph cannot prove exclusive ownership.
+`data.unit.with_spells` creates an independent bundle for supported recipes.
+It does not recursively duplicate arbitrary native dependencies.
+
+Set `SC2_MCP_PROFILE=recovery` for just the recovery tools and shared MCP
+services. `recovery.status` checks the configured checkout. Keep its revision
+fixed during `recovery.build`. The script profile still exposes both tools.

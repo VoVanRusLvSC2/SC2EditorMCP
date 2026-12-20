@@ -154,7 +154,7 @@ export function registerProjectCore(
                 profiles: moduleProfiles(),
                 configure: {
                   profile:
-                    "Set SC2_MCP_PROFILE to workflow, map-builder, live, editor, game, minimal, focused-data, focused-script, focused-authoring, ui, cutscene, cutscene-preview, data, terrain, casc, assets, settings, landscape, document, script, authoring or all",
+                    "Set SC2_MCP_PROFILE to workflow, map-builder, live, editor, game, minimal, focused-data, focused-script, focused-authoring, ui, cutscene, cutscene-preview, data, terrain, casc, assets, settings, landscape, document, script, recovery, authoring or all",
                   custom:
                     "Set SC2_MCP_MODULES to a comma-separated module list; ui is always included",
                 },

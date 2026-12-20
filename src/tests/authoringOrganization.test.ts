@@ -140,3 +140,16 @@ test("repeated assignments use the last destination without duplicating a trigge
  assert.equal(organizeTriggerXml(result.xml,{assignments:assignments.slice(-1),rootOrder:['SECOND','FIRST']}).changed,false);
  assert.throws(()=>organizeTriggerXml(source,{rootOrder:['FIRST','FIRST']}),/Duplicate root folder/);
 });
+
+test("standard GUI definitions and nested libraries resolve their own graph references", async () => {
+  const { parseGuiDefinitions } = await import("../modules/trigger/typeSystem.js");
+  const preset = '<Element Type="Preset" Id="P"><Item Type="PresetValue" Id="V"/></Element>';
+  const xml = '<TriggerData><Standard Id="Ntve"/>' + preset +
+    '<Element Type="Trigger" Id="T"/><Library Id="User">' + preset + '</Library></TriggerData>';
+  for (const library of ["Ntve", "User"]) {
+    const defs = parseGuiDefinitions(xml, library);
+    assert.equal(defs.presets.length, 1);
+    assert.deepEqual(defs.presets[0].values, [{ type: "PresetValue", id: "V", library }]);
+  }
+  assert.equal(parseGuiDefinitions(xml).presets.length, 0);
+});

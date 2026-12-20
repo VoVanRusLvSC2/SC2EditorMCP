@@ -48,6 +48,22 @@ async function verify(profile) {
       if (extras.has(name)) continue;
       assert.deepEqual(inputSchema, canonical.get(name), profile + " / " + name);
     }
+    if (profile === "editor-live" || profile === "all") {
+      for (const action of ["bind", "edit", "move", "move_recover", "patch", "patch_recover"]) {
+        assert(names.has("live.trigger." + action), profile + " missing Live GUI " + action);
+      }
+    }
+    if (profile === "all") {
+      for (const command of ["trigger.graph.edit", "data.explain_usage", "data.unit.with_spells"]) {
+        assert(names.has(command), "Missing graph command " + command);
+      }
+    }
+    if (profile === "recovery" || profile === "script") {
+      assert(names.has("recovery.status") && names.has("recovery.build"));
+      const status = await client.callTool({ name: "recovery.status", arguments: {} });
+      assert(!status.isError, "Recovery status must report even an unavailable checkout");
+      if (profile === "recovery") assert(!names.has("script.references"));
+    }
     if (profile === "all") checkPortableTools(index, tools);
     if (profile === "workflow")
       assert.deepEqual(names, new Set(index.workflow.map((tool) => tool.name)));

@@ -358,7 +358,7 @@ function registerOfflineFeatures(
       server,
       deferredReceiver(() => project.map),
     );
-  if (enabled("script")) registerRecoveryTools(server, project.workspace);
+  if (enabled("script") || enabled("recovery")) registerRecoveryTools(server, project.workspace);
   if (enabled("mission")) {
     registerWorldTools(
       server,

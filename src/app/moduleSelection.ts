@@ -10,6 +10,7 @@ export const publicModules = [
   "terrain",
   "map",
   "script",
+  "recovery",
   "casc",
   "settings",
   "document",
@@ -45,7 +46,8 @@ const profiles: Record<string, PublicModule[]> = {
   landscape: ["ui", "terrain", "placement", "browse", "data", "map", "casc", "settings", "text"],
   casc: ["ui", "casc", "data", "browse"],
   terrain: ["ui", "terrain", "placement", "browse", "data", "map"],
-  script: ["ui", "script"],
+  script: ["ui", "script", "recovery"],
+  recovery: ["recovery"],
   authoring: ["ui", "cutscene", "text", "data", "browse", "placement", "terrain", "map", "script"],
 };
 
