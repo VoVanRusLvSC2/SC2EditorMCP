@@ -146,7 +146,7 @@ async function savedFontStyleIds(archive: string) {
   return root.childIds.map(index => nodes[index]).filter(node => node.tag === "Style").map(node => node.attrs.name);
 }
 
-async function savedEntryLocales(archive: string, activeLocale: string) {
+async function savedEntryLocales(archive: string, activeLocale: string, newKey?: string) {
   const activePrefix = activeLocale.toLowerCase() + ".sc2data/",
     activeGameStrings = activePrefix + "localizeddata/gamestrings.txt";
   const manifest = await inspectArchive(archive,{readCapabilities:true});
@@ -157,9 +157,16 @@ async function savedEntryLocales(archive: string, activeLocale: string) {
     .sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   if (entries.length > 97 || new Set(entries.map(entry => entry.path)).size !== entries.length)
     throw Error("LIVE_TEXT_REMOVE_ARCHIVE_LOCALE_BOUND");
+  if (newKey && entries.filter(entry => entry.path.endsWith("/gamestrings.txt")).length > 32)
+    throw Error("LIVE_TEXT_CREATE_LOCALE_BOUND");
   let gameStrings: NativeLocaleEntry[] = [];
   const otherLocaleFiles: TextEntryArchive["otherLocaleFiles"] = [];
   for await (const {entry,bytes} of readArchiveGroup(archive,entries,manifest,{timeoutMs:5000})) {
+    if (newKey && entry.path.endsWith("/gamestrings.txt")) {
+      const lines = bytes.toString("utf8").replace(/^\uFEFF/, "").split(/\r?\n/);
+      if (lines.some(line => line.includes("=") && line.slice(0, line.indexOf("=")).toLowerCase() === newKey))
+        throw Error("LIVE_TEXT_CREATE_KEY_EXISTS");
+    }
     if (entry.path === activeGameStrings) gameStrings = parseArchivedGameStrings(bytes.toString("utf8"));
     else otherLocaleFiles.push({ file: entry.path, sha256: liveDigest(bytes) });
   }
@@ -317,16 +324,13 @@ export class LiveText {
           throw Error("LIVE_TEXT_CREATE_KEY_EXISTS");
         // A text ID is shared by the document even when a value exists only in
         // a different locale and is absent from the active locale's export.
-        const manifest = await inspectArchive(archive,{readCapabilities:true});
-        const tables = manifest.entries
-          .map(entry => ({size:entry.size,name:entry.name.replaceAll("\\", "/")}))
-          .filter(({name:entry}) => /^[a-z]{2}[a-z]{2}\.sc2data\/localizeddata\/gamestrings\.txt$/i.test(entry));
-        if (tables.length > 32) throw Error("LIVE_TEXT_CREATE_LOCALE_BOUND");
-        for await (const {bytes} of readArchiveGroup(archive,tables,manifest,{timeoutMs:5000})) {
-          if (bytes.toString("utf8").replace(/^\uFEFF/, "").split(/\r?\n/)
-              .some(line => line.slice(0, line.indexOf("=")).toLowerCase() === normalized))
-            throw Error("LIVE_TEXT_CREATE_KEY_EXISTS");
-        }
+        const { gameStrings, otherLocaleFiles } = await savedEntryLocales(archive, locale, normalized);
+        const entryChange = {
+          activeGameStringsSignature: nativeLocaleEntriesSignature([
+            ...gameStrings, { file: "LocalizedData/GameStrings.txt", key, value },
+          ]),
+          otherLocaleFiles,
+        };
         const candidate = captured.source.replace(/[\r\n]*$/, "") + "\r\n[LocalizedData/GameStrings.txt]" +
           key + "=" + value + "\r\n";
         const signature = nativeLocaleSignature(candidate);
@@ -345,7 +349,7 @@ export class LiveText {
         const directory = path.join(this.workspace.root, ".sc2mcp-output/editor-live/text", pendingId);
         await fs.mkdir(directory, { recursive: true });
         await this.reserveTextChange(fresh, target, sha256, pendingId,
-          path.join(directory, "ExpectedLocale.txt"), candidate, signature);
+          path.join(directory, "ExpectedLocale.txt"), candidate, signature, entryChange);
         const receipt = { archive, windowId: target.windowId, locale, key, saved: false, copiesCreated: 0,
           reopensMap: false, retryMutation: false };
         try {

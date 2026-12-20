@@ -1,3 +1,5 @@
+import { archiveBackendAvailable, packArchive } from "../archive/archiveAdapter.js";
+import { liveDigest } from "../modules/editorLive/identity.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
@@ -171,6 +173,12 @@ async function fixture(t: test.TestContext) {
   const desktop: MemoryDesktop = {
     windows: async () => [w],
     command: async (_w, op, args = {}) => {
+      if (op === 50 && args.field === "text_create_prepare") return { status: "ready", guard: "1" };
+      if (op === 69 && args.field === "text_create") {
+        w.title = w.title.replace("]", "*]");
+        state.buffered = state.source + "[LocalizedData/GameStrings.txt]DOCSTR_" + args.unit + "=" + args.payload + "\r\n";
+        return { status: "created", id: "DOCSTR_" + args.unit };
+      }
       if (op === 50 && args.field === "trigger_locale_menu") {
         if (state.menuRebuilding) {
           state.menuRebuilding = false;
@@ -506,3 +514,42 @@ test("font style layout preserves native choices and requires boolean flags", ()
   assert.deepEqual(textStyleSchema.parse({ ...target, change: italic }).change, italic);
   assert.equal(textStyleSchema.safeParse({ ...target, change: { ...italic, value: "false" } }).success, false);
 });
+
+for (const loss of ["none", "active", "other"] as const) {
+  test("new text checks saved archive against fresh export, loss: " + loss, {
+    skip: !archiveBackendAvailable(),
+  }, async t => {
+    const f = await fixture(t);
+    const root = path.dirname(f.archive);
+    const pack = async (version: string, active: boolean, other: boolean) => {
+      const dir = path.join(root, version);
+      const packed = dir + ".SC2Map";
+      await fs.mkdir(dir);
+      await fs.writeFile(path.join(dir, "ComponentList.SC2Components"), "<Components/>");
+      for (const locale of other ? ["enUS", "ruRU"] : ["enUS"]) {
+        const folder = path.join(dir, locale + ".SC2Data", "LocalizedData");
+        await fs.mkdir(folder, { recursive: true });
+        const text = locale === "ruRU" ? "Other=Keep" :
+          "Mission/Name=Before\r\nManual=  keep spaces\r\n" + (active ? "DOCSTR_Alert=Ready" : "");
+        await fs.writeFile(path.join(folder, "GameStrings.txt"), text);
+      }
+      await fs.writeFile(path.join(dir, "Version.txt"), version);
+      await packArchive(dir, packed);
+      await fs.copyFile(packed, f.archive);
+    };
+    f.state.buffered = f.state.source;
+    await f.save();
+    await pack("before", false, true);
+    const { archive, windowId, locale } = f.target;
+    const created = await f.live.create({
+      archive, windowId, locale, expectedSha256: liveDigest(await fs.readFile(archive)), name: "Alert", value: "Ready",
+    });
+    assert.equal(created.status, "create_submitted");
+    assert.ok("pendingId" in created && created.pendingId);
+    await f.save();
+    await pack("after", loss !== "active", loss !== "other");
+    const result = await f.live.verify({ archive, windowId, locale, pendingId: created.pendingId });
+    assert.equal(result.nativeTextVerified, true);
+    assert.equal(result.status, loss === "none" ? "verified" : "verification_failed");
+  });
+}
