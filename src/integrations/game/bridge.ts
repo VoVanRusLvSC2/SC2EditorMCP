@@ -8,6 +8,21 @@ import {observeActionEvents,type ActionEventsRequest,type EventContinuation} fro
 import {gameMpqCompatibilityBootstrap} from './mpqCompatibility.js';
 import {resolveRenderer} from '../renderBackend.js';
 
+function confirmedLaunch(result: GameResult): boolean {
+  if (result.isError) return false;
+  const evidence: unknown[] = [];
+  if (result.structuredContent) evidence.push(result.structuredContent);
+  for (const item of result.content) {
+    if (item.type !== "text") continue;
+    try { evidence.push(JSON.parse(item.text)); } catch { return false; }
+  }
+  return evidence.length > 0 && evidence.every(value => {
+    if (!value || typeof value !== "object") return false;
+    const body = value as Record<string, unknown>;
+    return body.status === "ok" && body.hidden === true && body.mapConfirmed === true && body.attached !== false;
+  });
+}
+
 const operations=new Set(['game.status','game.debug.inspect','game.diagnostics','game.units.find','game.units.inspect','game.selection.set','game.camera.set','game.capture','game.order','game.wait','game.events','game.record','game.fixture','game.ui.inspect','game.ui.activate','game.test.run']);
 const sha=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
 const contains=(root:string,file:string)=>{const relative=path.relative(root,file);return !relative||!path.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+path.sep);};
@@ -40,7 +55,7 @@ export class NativeGameBridge {
   private tail:Promise<unknown>=Promise.resolve();
   private count=0;
   private closing=false;
-  private source?:{file:string;sha256:string};
+  private source?:{file:string;sha256:string;confirmed:boolean};
   private runtimeIdentity?:GameRuntimeIdentity;
   private eventContinuation?:EventContinuation;
   readonly work:string;
@@ -117,13 +132,15 @@ export class NativeGameBridge {
     if(!this.client || this.client instanceof GameStdioClient)
       renderBackend=await resolveRenderer(renderBackend,this.env.SC2GAME_RENDER_BACKEND);
     const before=sha(await fs.readFile(real));await this.connect();
-    this.source={file:real,sha256:before};
+    // Retain ownership for cleanup even when the launch response is lost.
+    this.source={file:real,sha256:before,confirmed:false};
     this.eventContinuation=undefined;
     const result=await this.invoke('game.attach',{
       map:real,timeout,render_backend:renderBackend,...(executable ? { exe: executable } : {}),
     });
     const unchanged=sha(await fs.readFile(real))===before;
-    return {...result,isError:result.isError||!unchanged,content:[...result.content,{type:'text' as const,text:JSON.stringify({sourceUnchanged:unchanged,sourceSha256:before})}]};
+    this.source.confirmed=unchanged&&confirmedLaunch(result);
+    return {...result,isError:!this.source.confirmed,content:[...result.content,{type:'text' as const,text:JSON.stringify({sourceUnchanged:unchanged,sourceSha256:before,sessionConfirmed:this.source.confirmed})}]};
   });}
   private validateNested(method:string,args:Record<string,unknown>,depth=0){
     if(depth>8||!operations.has(method))throw Error('GAME_OPERATION_NOT_ALLOWED: '+method);
@@ -133,13 +150,17 @@ export class NativeGameBridge {
       for(const step of args.steps)this.validateNested(step.method,step.arguments??{},depth+1);
     }
   }
+  private requireConfirmedSession(){
+    if(!this.source)throw Error('GAME_OWNED_SESSION_REQUIRED');
+    if(!this.source.confirmed)throw Error('GAME_SESSION_UNCONFIRMED: inspect game.status and use game.detach before a new launch');
+  }
   async call(method:string,args:Record<string,unknown>){return this.serial(async()=>{
     this.validateNested(method,args);
-    if(method!=='game.status'&&!this.source)throw Error('GAME_OWNED_SESSION_REQUIRED');
+    if(method!=='game.status')this.requireConfirmedSession();
     await this.connect();return this.invoke(method,args);
   });}
   async action(request:ActionEventsRequest){return this.serial(async()=>{
-    if(!this.source)throw Error('GAME_OWNED_SESSION_REQUIRED');
+    this.requireConfirmedSession();
     await this.connect();
     const directory=path.join(this.work,'action-'+randomUUID());await fs.mkdir(directory,{recursive:true});
     await fs.writeFile(path.join(directory,'request.json'),JSON.stringify(redactGameSecrets(request),null,2)+'\n');
@@ -151,6 +172,7 @@ export class NativeGameBridge {
   });}
   async detach(){return this.serial(async()=>{
     if(!this.client||!this.source)return {stopped:true,sourceUnchanged:null};
+    this.source.confirmed=false;
     const status=await this.invoke('game.status',{});
     let idle=false;
     for(const item of status.content)if(item.type==='text'){try{idle=JSON.parse(item.text).attached===false;}catch{/* Unknown state requires an actual detach. */}}

@@ -13,11 +13,12 @@ import {verifyGameRuntime} from '../integrations/game/runtime.js';
 import {actionEventsSchema} from '../integrations/game/actionEvents.js';
 import {NativeWorkflowGate} from '../modules/testing/gate.js';
 const ok=(data:unknown):GameResult=>({content:[{type:'text',text:JSON.stringify(data)}]});
+const launchOk=()=>ok({status:'ok',attached:true,hidden:true,mapConfirmed:true});
 async function fixture(t:test.TestContext,env:NodeJS.ProcessEnv={SC2_GAME_ALLOW_LAUNCH:'1'},handler?:GameClient['call']){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'sc2-game-'));t.after(()=>fs.rm(root,{recursive:true,force:true}));
   await fs.writeFile(path.join(root,'Map.SC2Map'),'saved source');
   const calls:Array<{name:string;args:Record<string,unknown>}>=[];let closed=0;
-  const client:GameClient={start:async()=>{},close:async()=>{closed++;},info:()=>({connected:true}),tools:()=>[{name:'game.attach',description:'launch',inputSchema:{type:'object'}}],call:async(name,args)=>{calls.push({name,args});return handler?handler(name,args):ok({status:'ok',attached:name==='game.attach'});}};
+  const client:GameClient={start:async()=>{},close:async()=>{closed++;},info:()=>({connected:true}),tools:()=>[{name:'game.attach',description:'launch',inputSchema:{type:'object'}}],call:async(name,args)=>{calls.push({name,args});return handler?handler(name,args):name==='game.attach'?launchOk():ok({status:'ok',attached:false});}};
   const bridge=new NativeGameBridge(new Workspace(root),{client,env});t.after(()=>bridge.close());return {bridge,root,calls,closed:()=>closed};
 }
 test('launch is explicit, map is workspace-contained and drafts block game launch',async t=>{
@@ -57,7 +58,7 @@ test('external artifact junctions and a replaced retained work directory are ref
  const g=await fixture(t,{SC2_GAME_WORK_ROOT:path.join(base,'valid')});await g.bridge.status(true);const calls=g.calls.length;await fs.rename(g.bridge.work,g.bridge.work+'.original');await fs.symlink(target,g.bridge.work,process.platform==='win32'?'junction':'dir');await assert.rejects(g.bridge.status(true),/REPARSE_REFUSED/);assert.equal(g.calls.length,calls);assert.equal(await fs.readFile(path.join(target,'sentinel'),'utf8'),'keep');
 });
 test('owned attachment checks source, redacts structured secrets and preserves PNG/uncertain results',async t=>{
-  const f=await fixture(t,undefined,async name=>name==='game.capture'?{isError:true,content:[{type:'text',text:JSON.stringify({status:'inconclusive',coverage:null,token:'private',nested:{nonce:'private'}})},{type:'image',data:'cG5n',mimeType:'image/png'}]}:ok({status:'ok'}));
+  const f=await fixture(t,undefined,async name=>name==='game.attach'?launchOk():name==='game.capture'?{isError:true,content:[{type:'text',text:JSON.stringify({status:'inconclusive',coverage:null,token:'private',nested:{nonce:'private'}})},{type:'image',data:'cG5n',mimeType:'image/png'}]}:ok({status:'ok'}));
   await assert.rejects(f.bridge.call('game.order',{}),/OWNED_SESSION_REQUIRED/);
   const attach=await f.bridge.attach('Map.SC2Map');assert.equal(JSON.parse((attach.content.at(-1) as any).text).sourceUnchanged,true);
   assert.equal(f.calls[0].args.map,path.join(f.root,'Map.SC2Map'));
@@ -118,7 +119,7 @@ test('shutdown drains accepted requests, closes only its client and refuses late
   assert.equal(f.closed(),1);await assert.rejects(f.bridge.status(),/CLOSING/);
 });
 test('idle detach is idempotent; failed detach stays an MCP error and can be retried',async t=>{
-  let fail=true;const f=await fixture(t,undefined,async name=>name==='game.detach'&&fail?{...ok({status:'failed',error:'still running'}),isError:true}:ok({status:'ok'}));
+  let fail=true;const f=await fixture(t,undefined,async name=>name==='game.attach'?launchOk():name==='game.detach'&&fail?{...ok({status:'failed',error:'still running'}),isError:true}:ok({status:'ok'}));
   await f.bridge.status(true);const count=f.calls.length;assert.equal((await f.bridge.detach()).stopped,true);assert.equal(f.calls.length,count);
   await f.bridge.attach('Map.SC2Map');
   const tools=new Map<string,any>();registerNativeGameTools({registerTool:(name:string,config:unknown,callback:unknown)=>tools.set(name,{config,callback})} as unknown as McpServer,f.bridge);
@@ -137,6 +138,7 @@ test('action observation owns the complete bridge queue, retains receipts and re
  let release!:()=>void,submitted!:()=>void,orderCount=0,pages=0;
  const held=new Promise<void>(r=>{release=r;}),started=new Promise<void>(r=>{submitted=r;});
  const f=await fixture(t,undefined,async(name)=>{
+  if(name==='game.attach')return launchOk();
   if(name==='game.order'){orderCount++;submitted();if(orderCount===1)await held;return ok({status:'ok',...identity,gameTime:7+orderCount*3,accepted:true});}
   // Keep each drained baseline, submitted action and returned events in time order.
   if(name==='game.events')return ok({status:'ok',...identity,gameTime:9+orderCount*3,events:++pages%2===0?[{kind:'damage',source:'galaxy',sourceUnit:'caster',unit:'victim',amount:40,gameTime:8+orderCount*3},{kind:'ability',source:'galaxy',unit:'caster',ability:'Pulse',stageName:'complete',gameTime:9+orderCount*3}]:[],cursor:'tail-'+pages,hasMore:false,dropped:false});
@@ -151,7 +153,7 @@ test('action observation owns the complete bridge queue, retains receipts and re
 });
 test('action tools expose explicit runtime refusal as an error and retain inconclusive observation as unknown',async t=>{
  const identity={session:'s',runtimeEpoch:'e',mapLoadSerial:1};
- const f=await fixture(t,undefined,async name=>name==='game.events'?ok({status:'ok',...identity,gameTime:10,events:[],cursor:'tail',hasMore:false,dropped:false}):ok({status:'ok',...identity,gameTime:10,accepted:false}));await f.bridge.attach('Map.SC2Map');
+ const f=await fixture(t,undefined,async name=>name==='game.attach'?launchOk():name==='game.events'?ok({status:'ok',...identity,gameTime:10,events:[],cursor:'tail',hasMore:false,dropped:false}):ok({status:'ok',...identity,gameTime:10,accepted:false}));await f.bridge.attach('Map.SC2Map');
  const tools=new Map<string,any>();registerNativeGameTools({registerTool:(name:string,config:unknown,callback:unknown)=>tools.set(name,{config,callback})} as unknown as McpServer,f.bridge);
  const request=tools.get('game.action').config.inputSchema.parse({action:{method:'game.order',arguments:{unit:'caster',action:'stop'}},events:[{id:'event',match:{kind:'unit_order',source:'galaxy'}}]});
  const result=await tools.get('game.action').callback(request);assert.equal(result.isError,true);const body=JSON.parse(result.content[0].text);assert.equal(body.status,'failed');assert.equal(body.actionSubmitted,true);
@@ -166,4 +168,43 @@ test('game stdio fragmented protocol, advertised version, errors and graceful EO
   assert.equal((await client.call('game.attach',{})).isError,true);await client.close();assert.equal((client.info() as any).connected,false);
   const bad=new GameStdioClient(process.execPath,['-e',script.replace("version:'0.1.0-dev'","version:'wrong'")],root);
   await assert.rejects(bad.start(),/VERSION_MISMATCH/);
+});
+
+test("failed, uncertain and incomplete launches retain cleanup ownership only", async t => {
+  for (const response of [
+    {...ok({status:"failed", error:"Game exited before map handshake"}), isError:true},
+    ok({status:"inconclusive", mapConfirmed:false}),
+    ok({status:"ok", hidden:true}),
+    ok({status:"ok", hidden:false, mapConfirmed:true}),
+    ok({status:"failed", hidden:true, mapConfirmed:true}),
+  ]) {
+    const f = await fixture(t, undefined, async name => name === "game.attach" ? response : ok({status:"ok", attached:false}));
+    const launch = f.bridge.attach("Map.SC2Map");
+    const queued = assert.rejects(f.bridge.call("game.order", {}), /GAME_SESSION_UNCONFIRMED/);
+    const result = await launch;
+    assert.equal(result.isError, true);
+    await queued;
+    await assert.rejects(f.bridge.action({} as Parameters<NativeGameBridge["action"]>[0]), /GAME_SESSION_UNCONFIRMED/);
+    assert.deepEqual(f.calls.map(c=>c.name), ["game.attach"]);
+    await assert.rejects(f.bridge.attach("Map.SC2Map"), /ALREADY_OWNED/);
+    await f.bridge.call("game.status", {});
+    assert.equal((await f.bridge.detach()).sourceUnchanged, true);
+  }
+});
+
+test("lost launch response or source edit blocks actions until explicit cleanup", async t => {
+  for (const lost of [true,false]) {
+    const f = await fixture(t, undefined, async name => {
+      if(name === "game.attach") {
+        if(lost) throw Error("transport lost");
+        await fs.writeFile(path.join(f.root,"Map.SC2Map"),"manual");
+        return ok({status:"ok", hidden:true, mapConfirmed:true});
+      }
+      return ok({status:"ok",attached:false});
+    });
+    if(lost) await assert.rejects(f.bridge.attach("Map.SC2Map"),/transport lost/);
+    else assert.equal((await f.bridge.attach("Map.SC2Map")).isError,true);
+    await assert.rejects(f.bridge.call("game.fixture",{}),/GAME_SESSION_UNCONFIRMED/);
+    assert.equal((await f.bridge.detach()).sourceUnchanged,lost);
+  }
 });
