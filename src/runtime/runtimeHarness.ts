@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { assessRuntime, snapshotCorpus } from "./runtimeEvidence.js";
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -20,7 +22,7 @@ export interface RuntimeProbeManifest {
   entries: RuntimeProbeEntry[];
 }
 
-export interface RuntimeAdapterReport {
+export type RuntimeAdapterReport = ReturnType<typeof assessRuntime> & {
   adapter: string;
   exitCode: number | null;
   timedOut: boolean;
@@ -79,9 +81,12 @@ export async function runRuntimeAdapter(
   const adapter = options.adapter ?? process.env.SC2_UI_RUNTIME_ADAPTER;
   if (!adapter) throw new Error("SC2_UI_RUNTIME_ADAPTER is not configured");
   const timeoutMs = options.timeoutMs ?? 15 * 60_000;
-  return new Promise((resolve, reject) => {
+  const before = await snapshotCorpus(workspace, manifest);
+  const runId = randomUUID();
+  const execution = await new Promise<Pick<RuntimeAdapterReport, "adapter" | "exitCode" | "stdout" | "stderr" | "timedOut">>((resolve, reject) => {
     const child = spawn(adapter, ["probe", "--workspace", path.resolve(workspace), "--manifest", path.resolve(manifest)], {
       windowsHide: true,
+      env: { ...process.env, SC2_UI_RUNTIME_RUN_ID: runId },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -99,4 +104,8 @@ export async function runRuntimeAdapter(
       resolve({ adapter, exitCode, timedOut, stdout, stderr });
     });
   });
+  const after = execution.exitCode === 0 && !execution.timedOut
+    ? await snapshotCorpus(workspace, manifest).catch(() => undefined)
+    : undefined;
+  return { ...execution, ...assessRuntime(execution, runId, before, after) };
 }

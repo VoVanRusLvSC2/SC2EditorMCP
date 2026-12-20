@@ -49,6 +49,34 @@ The adapter should:
 
 The bridge captures exit code, timeout, stdout and stderr. A nonzero exit is not converted into a structural validator result.
 
+### Evidence for a successful UI runtime check
+
+The adapter receives SC2_UI_RUNTIME_RUN_ID in its child environment. Return one JSON object or put it on the last line after logs. Use the actual build, the run ID and lowercase SHA-256 digests of the manifest and layouts as read by the adapter. Example for a one-entry corpus with shortened digests
+
+```json
+{
+  "protocol": "sc2-ui-runtime-evidence-v1",
+  "runId": "<SC2_UI_RUNTIME_RUN_ID>",
+  "manifestSha256": "<64 hex digits>",
+  "build": "5.0.17.98745",
+  "positiveLoaded": true,
+  "negativeLoaded": false,
+  "entries": [
+    {
+      "file": "UI/Layout/RuntimeCorpus/0001_Frame.SC2Layout",
+      "sha256": "<64 hex digits>",
+      "loaded": true,
+      "method": "property-readback",
+      "errors": []
+    }
+  ]
+}
+```
+
+Probe both a known template and a deliberately absent template with the same measurement. A dialog ID or parent ID can be returned for either. Require an engine log recording the specific layout load (layout-log), a distinctive template property (property-readback), or an identified rendered feature (render-capture). Preserve underlying observations in adapter logs. Include each manifest file once. Restricted or unobservable layouts remain unconfirmed. The adapter is responsible for making truthful measurements. MCP checks report consistency and compares the input files before and after the run.
+
+Raw exit code, stdout, stderr and timeout remain available for older adapters. Missing evidence, failed controls, incomplete coverage and changed files return ok=false and engineValidated=false. A failed runtime check stops modkit.batch and fails the runtime corpus CLI with --run. The report does not certify pixel fidelity or gameplay.
+
 Run generation plus adapter:
 
 ```bash

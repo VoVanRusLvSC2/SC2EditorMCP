@@ -10,5 +10,5 @@ console.log(JSON.stringify({ generated: output, frameTypes: manifest.frameTypes,
 if (shouldRun) {
   const report = await runRuntimeAdapter(output, path.join(output, "runtime-corpus.json"));
   console.log(JSON.stringify(report, null, 2));
-  if (report.timedOut || report.exitCode !== 0) process.exitCode = 1;
+  if (!report.ok) process.exitCode = 1;
 }

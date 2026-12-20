@@ -226,7 +226,7 @@ function registerLayoutInspection(server:McpServer, workspace:Workspace, schema:
   }, async () => textResult(bridgeCapabilities(workspace.root)));
 
   server.registerTool("ui.runtime_probe", {
-    description: "Run the configured external SC2 runtime adapter against a generated runtime-corpus manifest and return its captured engine report. Unavailable unless SC2_UI_RUNTIME_ADAPTER is configured.",
+    description: "Run the configured external SC2 runtime adapter against a generated runtime-corpus manifest and return its captured engine report. Requires per-layout runtime evidence and both controls for ok=true. Unavailable unless SC2_UI_RUNTIME_ADAPTER is configured.",
     inputSchema: z.object({
       manifest: z.string().min(1).describe("Workspace-relative runtime-corpus.json path."),
       timeoutMs: z.number().int().min(1000).max(3_600_000).default(900_000),

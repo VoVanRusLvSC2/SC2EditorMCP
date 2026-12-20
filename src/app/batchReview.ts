@@ -286,6 +286,16 @@ const fields: Record<string, string[]> = {
     "next",
     "issuePagination",
   ],
+  "ui.runtime_probe": [
+    "ok",
+    "engineValidated",
+    "reason",
+    "confirmed",
+    "total",
+    "build",
+    "timedOut",
+    "exitCode",
+  ],
   "ui.review_hookups": [
     "source",
     "reference",
