@@ -20,6 +20,7 @@ function fixture(
     duplicate?: boolean;
     insertionUnknown?: boolean;
     editUnknown?: boolean;
+    unchangedVerified?: boolean;
   } = {},
 ) {
   const calls: string[] = [];
@@ -51,6 +52,10 @@ function fixture(
     setReal: async (args: { expectedParameterHash: string; value: number }) => {
       calls.push("set");
       assert.equal(args.expectedParameterHash, "43");
+      if (options.unchangedVerified !== undefined) {
+        assert.equal(args.value, 1);
+        return { status: "unchanged", parameterVerified: options.unchangedVerified };
+      }
       assert.equal(args.value, 2.5);
       return options.editUnknown
         ? { status: "unknown", parameterVerified: false }
@@ -75,6 +80,14 @@ test("one numeric action is created and configured in one guarded operation", as
     "stage",
   );
   assert.equal(steps[0].args.value, 2.5);
+});
+test("numeric insertion accepts an existing default only with verified readback", async () => {
+  for (const unchangedVerified of [true, false]) {
+    const f = fixture({ unchangedVerified });
+    const result = await appendNumericTrigger(f.trigger, { ...input, value: 1 });
+    assert.equal(result.status, unchangedVerified ? "applied" : "partial");
+    assert.deepEqual(f.calls, ["append", "parameters", "set"]);
+  }
 });
 test("remaining parameters stop the workflow before Save", async () => {
   const f = fixture({ extra: true }),

@@ -137,7 +137,7 @@ export async function appendNumericTrigger(
       args.numberType === "real"
         ? await triggers.setReal(change)
         : await triggers.setInteger(change);
-    if (edited.status !== "applied" || !edited.parameterVerified)
+    if ((edited.status !== "applied" && edited.status !== "unchanged") || !edited.parameterVerified)
       return {
         ...receipt,
         status: edited.status === "unknown" ? "unknown" : "partial",

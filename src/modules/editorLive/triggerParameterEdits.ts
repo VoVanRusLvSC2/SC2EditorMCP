@@ -109,6 +109,12 @@ export async function setNumber(
             ...receipt,
             status: preserved ? "unchanged" : "verification_failed",
             parameterVerified: preserved,
+            ...(preserved
+              ? {
+                  detailFingerprint: afterDetail.fingerprint,
+                  parameterFingerprint: afterParams.fingerprint,
+                }
+              : {}),
           };
         }
         const preservedDetail = detailPreserved(selected.detail, afterDetail, selected.item.handle);

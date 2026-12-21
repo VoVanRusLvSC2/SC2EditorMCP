@@ -3332,3 +3332,21 @@ declaration. The resulting script still added 43 minerals every 8.5 game seconds
 The archived SHA-256 was
 `ae04fdfd39c2dd6a76061df7f69c7cd4fca3b57105dbd0cceeac9be965566ff9`.
 These checks cover the GUI and saved script. Gameplay remains unverified.
+
+### Verified defaults in native GUI batches
+
+An existing numeric literal that already matches the requested value still
+requires a type check and unchanged detail and parameter fingerprints after
+closing the dialog. Verified unchanged values now carry both fingerprints into
+the next assignment. An unverified value stops the batch.
+
+On the isolated 98745 fixture, the default Player 1 previously stopped a
+two-assignment insertion before changing the amount from 1000 to 5. The existing
+row was repaired via configure without repeating the insertion. A separate
+append_configured set Player 1 and Value 9, leaving two untouched defaults
+reported as needs_parameters. A two-edit patch and a native single-step Undo
+and Redo were checked through fresh detail reads. The saved Galaxy script
+contained five actions in the verified order, including both time-scale calls.
+Archive SHA-256 was
+`b417cc4f94456e6cb3be72ef87a5355ef89367b1da6c46aa5ee57df70354b815`.
+The two-edit patch took 14.49 seconds in this run. No gameplay claim follows.

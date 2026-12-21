@@ -380,6 +380,25 @@ test("a collateral parameter change is detected even if the requested literal ma
   assert.equal(result.parameterVerified, false);
 });
 
+test("a verified unchanged number keeps the guards for the next configured edit", async (t) => {
+  const f = await fixture(t);
+  const result = await configureTrigger(f.live, {
+    ...f.target,
+    section: "actions",
+    groupPath: "1/2",
+    itemIndex: 1,
+    expectedDetailHash: "40",
+    parameterPath: "1",
+    edits: "integer:Value 2=2;integer:Value 1=8",
+  });
+  assert.equal(result.status, "applied");
+  assert.deepEqual(result.completed, [
+    { parameter: "Value 2", kind: "integer" },
+    { parameter: "Value 1", kind: "integer" },
+  ]);
+  assert.deepEqual(f.calls(), { calls: 2, commits: 1 });
+});
+
 test("configured edits retain nested group and parameter selectors", async (t) => {
   const f = await fixture(t);
   const result = await configureTrigger(f.live, {
