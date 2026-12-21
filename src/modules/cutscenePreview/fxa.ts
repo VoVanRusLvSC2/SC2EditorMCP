@@ -1,5 +1,5 @@
 import type { FacialController } from "./types.js";
-/** Bounded, independently written reader for the SC2 FACE/1731 compiled archive.
+/** Bounded, independently written reader for the SC2 FACE/1730, 1731 and 1740 compiled archives.
  * Layout cross-checked with installed FirstOfficer and the published LegendaryExplorer
  * FaceFXAsset/FaceFXAnimSet field descriptions. No SDK or third-party code is embedded. */
 export function readSc2Fxa(bytes: Buffer): FacialController {
@@ -40,7 +40,7 @@ export function readSc2Fxa(bytes: Buffer): FacialController {
   };
   if (bytes.length > 16 * 1024 * 1024 || u() !== 0x45434146) throw new Error("FXA_VERSION_UNSUPPORTED");
   const version = u();
-  if (![1731, 1740].includes(version)) throw new Error("FXA_VERSION_UNSUPPORTED");
+  if (![1730, 1731, 1740].includes(version)) throw new Error("FXA_VERSION_UNSUPPORTED");
   u();
   let product = "";
   for (let i = 0; i < 32; i++) {
