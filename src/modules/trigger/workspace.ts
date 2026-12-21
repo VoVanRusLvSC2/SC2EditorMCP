@@ -1015,16 +1015,15 @@ export class TriggerWorkspace {
     const records = await this.data.catalog();
     if (records.issues.length) throw new Error("GUI_GAMELINK_COVERAGE_UNKNOWN");
     for (const value of values ?? []) {
-      const matches = records
-        .flatMap((r) =>
-          (r.engineActive === false && r.dependencyAvailability !== "DECLARED_AVAILABLE") ||
-          !r.document.source.includes(value.id)
-            ? []
-            : r.document.entries(),
-        )
-        .filter((o) => dataDomainFromType(o.tag) === value.domain && o.attrs.id === value.id);
-      if (!matches.length)
-        throw new Error("GUI_GAMELINK_UNRESOLVED: " + value.domain + ":" + value.id);
+      const found = records.some(
+        (record) =>
+          (record.engineActive !== false || record.dependencyAvailability === "DECLARED_AVAILABLE") &&
+          record.document.source.includes(value.id) &&
+          record.document.entries().some(
+            (entry) => entry.attrs.id === value.id && dataDomainFromType(entry.tag) === value.domain,
+          ),
+      );
+      if (!found) throw new Error("GUI_GAMELINK_UNRESOLVED: " + value.domain + ":" + value.id);
     }
     return digest(
       records
