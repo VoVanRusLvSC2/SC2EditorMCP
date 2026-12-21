@@ -24,7 +24,6 @@ export type ArchiveVerificationContext = {
   readonly providers: WorldGeneration["providers"];
   readonly resources: WorldGeneration["resources"];
   readonly root: WorldGeneration["root"];
-  readonly verify: (planId:string,revision:string,area?:Parameters<typeof verify>[3],sightlines?:boolean)=>ReturnType<typeof verify>;
   readonly workspace: WorldGeneration["workspace"];
 };
 
@@ -95,11 +94,12 @@ export async function rebuild(
     editedSha256: string;
   },
 ) {
-  const base = await ctx.verify(args.basePlanId, args.baseRevision);
-  const generated = await ctx.verify(args.planId, args.generatedRevision);
+  const base = await verify(ctx, args.basePlanId, args.baseRevision, undefined, false, "rebuild-baseline");
+  const generated = args.planId === args.basePlanId && args.generatedRevision === args.baseRevision
+    ? base
+    : await verify(ctx, args.planId, args.generatedRevision, undefined, false, "rebuild-baseline");
   if (base.mode !== "mission" || generated.mode !== "mission")
     throw Error("WORLD_REBUILD_REQUIRES_MISSION");
-  if (base.rebuild || generated.rebuild) throw Error("WORLD_REBUILD_REQUIRES_GENERATOR_BASELINES");
   const readSpec = async (id: string) =>
     resolveWorldSpec(
       JSON.parse(await fs.readFile(path.join(ctx.root(), id, "plan.json"), "utf8")).spec,
@@ -167,11 +167,12 @@ export async function verify(
   revision: string,
   area?: Parameters<typeof inspectArea>[0],
   sightlines = false,
-  origin: "any" | "generator" = "any",
+  origin: "any" | "generator" | "rebuild-baseline" = "any",
 ) {
   if (![planId, revision].every((id) => /^[a-f0-9]{64}$/.test(id)))
     throw Error("WORLD_INVALID_REVISION");
   const root = path.join(ctx.root(), planId);
+  let foundRebuild = false;
   for (const row of await fs.readdir(root, { withFileTypes: true })) {
     if (!row.isDirectory() || !row.name.startsWith("build-")) continue;
     const dir = path.join(root, row.name);
@@ -184,7 +185,10 @@ export async function verify(
     if (receipt.revision !== revision) continue;
     // A no-op merge can have the same archive digest as the original generation.
     // Keep looking within this plan regardless of build directory order.
-    if (origin === "generator" && receipt.rebuild) continue;
+    if (origin !== "any" && receipt.rebuild) {
+      foundRebuild = true;
+      continue;
+    }
     let inspection, visibility, textureProof;
     const verifiedWorkplaces: import("./workplaceAccess.js").WorkTarget[] = [];
     if (digest(await fs.readFile(path.join(dir, "world.SC2Map"))) !== revision)
@@ -359,5 +363,6 @@ export async function verify(
       verifiedArchiveHash: true,
     };
   }
+  if (origin === "rebuild-baseline" && foundRebuild) throw Error("WORLD_REBUILD_REQUIRES_GENERATOR_BASELINES");
   throw Error("WORLD_REVISION_NOT_FOUND");
 }

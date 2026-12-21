@@ -21,7 +21,6 @@ export class WorldReview extends WorldGeneration {
       providers: this.providers,
       resources: this.resources.bind(this),
       root: this.root.bind(this),
-      verify: this.verify.bind(this),
       workspace: this.workspace,
     };
   }

@@ -6,6 +6,7 @@ import os from "node:os";
 import { Workspace } from "../core/workspace.js";
 import { digest } from "../modules/world/buildSupport.js";
 import {
+  rebuild,
   replayArchive,
   type ArchiveVerificationContext,
 } from "../modules/world/archiveVerification.js";
@@ -40,9 +41,13 @@ test("replay finds the generator behind an equal-byte rebuild and still verifies
     },
   } as unknown as ArchiveVerificationContext;
   const replay = () => replayArchive(ctx, "copy.SC2Map");
+  const reconcile = () => rebuild(ctx, { basePlanId: planId, baseRevision: revision, planId,
+    generatedRevision: revision, editedArchive: "copy.SC2Map", editedSha256: revision });
   await add("build-a", true);
+  await assert.rejects(reconcile, /WORLD_REBUILD_REQUIRES_GENERATOR_BASELINES/);
   await assert.rejects(replay, /WORLD_REPLAY_GENERATOR_RECEIPT_NOT_FOUND/);
   await add("build-b", false);
+  await assert.rejects(reconcile, /WORLD_REBUILD_REQUIRES_MISSION/);
   await assert.rejects(replay, (error) => error === reached);
   await fs.writeFile(path.join(plan, "build-b", "world.SC2Map"), "changed");
   await assert.rejects(replay, /WORLD_REVISION_CHANGED/);
