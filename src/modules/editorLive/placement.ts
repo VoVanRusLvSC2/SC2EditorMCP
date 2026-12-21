@@ -252,11 +252,11 @@ export class LivePlacement {
   // Remember the successful transport format only. Never reuse live objects or hashes.
   private pagedTarget?: string;
 
-  private async scene(s: Snapshot) {
+  private async scene(s: Snapshot, previous?: Scene) {
     const key = JSON.stringify([s.window.processId, s.window.processStart, s.window.windowId,
       s.target.archive, s.sha256]);
     const pages = () => readPlacementScenePages((offset, expected) =>
-      this.command(s, 37, { field: "page", value: String(offset), expected }),
+      this.command(s, 37, { field: "page", value: String(offset), expected }), previous,
     );
     let scene: Scene;
     if (this.pagedTarget === key) {
@@ -466,7 +466,7 @@ export class LivePlacement {
       true,
     );
     await this.waitEnabled(s);
-    let scene = await this.scene(s),
+    let scene = await this.scene(s, s.scene),
       stable = "";
     for (let i = 0; i < 30; i++) {
       const named =
@@ -477,7 +477,7 @@ export class LivePlacement {
       if (named && cleared && stable === scene.sceneHash) break;
       stable = scene.sceneHash;
       await this.pause(50);
-      scene = await this.scene(s);
+      scene = await this.scene(s, scene);
     }
     const matches = scene.objects.filter((o) => o.name === input.name && o.type === object.type);
     let current: Item | undefined,
@@ -901,7 +901,7 @@ export class LivePlacement {
           (input.name !== undefined && input.name !== object.name)))
         throw Error("LIVE_POINT_MOVE_REQUIRES_EXISTING_NAMED_NORMAL_POINT");
       return withEditorLease(await this.guard(s), async () => {
-        const before = await this.scene(s);
+        const before = await this.scene(s, s.scene);
         if (before.sceneHash !== s.scene.sceneHash) throw Error("LIVE_PLACEMENT_SCENE_CHANGED");
         if (before.preview) throw Error("LIVE_PLACEMENT_EXISTING_PASTE_PREVIEW");
         if (point) {

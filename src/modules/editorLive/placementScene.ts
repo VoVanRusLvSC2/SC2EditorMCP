@@ -25,6 +25,7 @@ const pageSchema = placementSceneSchema.extend({
 /** Reassemble a complete inventory only when every native page describes the same scene. */
 export async function readPlacementScenePages(
   read: (offset: number, expected: string) => Promise<unknown>,
+  previous?: z.infer<typeof placementSceneSchema>,
 ) {
   let offset = 0,
     initial: z.infer<typeof pageSchema> | undefined;
@@ -52,6 +53,28 @@ export async function readPlacementScenePages(
       keys.add(object.key);
       objects.push(object);
     }
+    // The native hash covers every row, including rows outside this page.
+    // Reuse identities only inside the same guarded write. Unit coordinates
+    // are not in the hash and always require independent property readback.
+    if (
+      offset === 0 &&
+      previous &&
+      page.sceneHash &&
+      page.sceneHash === previous.sceneHash &&
+      page.layer === previous.layer &&
+      page.count === previous.count &&
+      previous.objects.length === page.count &&
+      page.objects.every((row, i) => {
+        const old = previous.objects[i];
+        return (
+          old.row === row.row &&
+          old.key === row.key &&
+          old.name === row.name &&
+          old.type === row.type
+        );
+      })
+    )
+      return placementSceneSchema.parse({ ...page, objects: previous.objects });
     offset = objects.length;
     if (offset === page.count) return placementSceneSchema.parse({ ...initial, objects });
   }

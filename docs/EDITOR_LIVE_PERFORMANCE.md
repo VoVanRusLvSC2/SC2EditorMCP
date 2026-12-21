@@ -60,6 +60,39 @@ All 685 descriptions and schemas compared equal to baseline. The SDK discovered 
 
 The scenarios overlap. The imported archives did not provide the strict foundation proof required by document.inspect. Strict foundation inspection and empty geometry checks require different fixtures. Both succeeded on appropriate inputs in the creation scenario. Legacy grid formats and MapInfo remain explicit limits. The historical matrix still has incomplete evidence for `editor.data.audit`, `ui.runtime_probe` and a failed `game.attach`. None is promoted to a new success here.
 
+## Follow-up against ffd498ac
+
+The unified batch router keeps the 685 names. Only modkit.batch gains an optional
+target per step. See [routing rules](EDITOR_LIVE.md#unified-routing-through-modkitbatch).
+Run `node --import ./scripts/test-storage.mjs scripts/check-execution-routes.mjs`
+to compare discovery and preflight all 684 other tools. This runs the actual batch
+preflight, including provider preparation and empty-input schema validation.
+165 accepted the empty object and 519 rejected it. This is a dispatch test only.
+
+In the same disposable Editor 98745 session, compare three consecutive guarded
+Y round trips before and after the placement change. The map contains 367 units.
+The first baseline move starts on a clean copy. Later edits have a dirty marker.
+The native hash covers every row identity, including those outside the first page.
+Within a guarded move, an unchanged hash, layer, count and first-page identities
+allow reuse of the remaining list rows. Selection and preview come from the new
+response. Unit coordinates remain independent native property reads.
+
+| Measurement | ffd498ac | With page reuse |
+| --- | ---: | ---: |
+| Apply pair 1 (ms) | 14351.84 | 11739.22 |
+| Apply pair 2 (ms) | 12741.22 | 10879.95 |
+| Apply pair 3 (ms) | 11844.08 | 10631.20 |
+| Total bridge calls for three applies | 258 | 221 |
+| Calls within move phases | 240 | 203 |
+
+Median latency decreased 14.6%. Three pairs are a small sample. Do not extrapolate
+this result to Data or Trigger writes. Property dialog readiness and readback
+remain expensive. A separate SDK batch verified automatic inspection, live plan,
+a dependent apply and independent readback after two moves. All 14 moves
+returned verified receipts, the object fingerprint returned to its original
+value and the file digest stayed unchanged. The test editor closed without saving.
+The game route checked adapter status only.
+
 ## Reproduction
 
 Build both revisions separately. Use the same licensed map copy, same editor session, active Units layer with at least ten rows and an idle document. Do not point the scripts at personal maps. The Live benchmark performs read and planning calls only. The offline check copies the input to a fresh temporary directory and runs the import there. The optional repeat argument selects archive benchmarking only.

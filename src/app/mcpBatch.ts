@@ -168,6 +168,10 @@ export async function runMcpBatch(
   preflight = false,
 ) {
   if (JSON.stringify(steps).length > 131072) throw new Error("MCP_BATCH_INPUT_BUDGET");
+  if (steps.some((step) => step.target)) {
+    const { routeStep } = await import("./executionRouter.js");
+    steps = steps.map((step) => routeStep(step, tools));
+  }
   const ids = new Set<string>();
   for (const s of steps) {
     if (ids.has(s.id) || !tools.has(s.tool) || s.tool === "modkit.batch")
@@ -324,7 +328,7 @@ export function registerMcpBatch(server: McpServer, tools: ReadonlyMap<string, B
     "modkit.batch",
     {
       description:
-        'Run 1–20 existing SC2 MCP tools sequentially in one request. Exact original schemas/defaults/stale guards apply. Args can use {"$from":"stepId.planId"} from earlier JSON results. Stops on first failure; earlier saves remain committed. Returns compact summaries, not full XML/schemas. Use for plan→apply→save→validate→preview→export. No shell execution.',
+        'Run 1–20 existing SC2 MCP tools sequentially in one request. Optional step target offline/live/game routes unprefixed operations using provider-specific arguments. Auto only supports window-bound placement/terrain/trigger.inspect. Exact original schemas/defaults/stale guards apply. Args can use {"$from":"stepId.planId"} from earlier JSON results. Stops on first failure; earlier saves remain committed. Returns compact summaries, not full XML/schemas. Use for plan→apply→save→validate→preview→export. No shell execution.',
       inputSchema: z
         .object({
           preflight: z.boolean().optional(),
@@ -337,6 +341,7 @@ export function registerMcpBatch(server: McpServer, tools: ReadonlyMap<string, B
                     .regex(/^[A-Za-z_]\w*$/)
                     .max(32),
                   tool: z.string().min(1).max(128),
+                  target: z.enum(["offline", "live", "game", "auto"]).optional(),
                   args: z.record(z.string(), z.unknown()).default({}),
                   select: z
                     .array(

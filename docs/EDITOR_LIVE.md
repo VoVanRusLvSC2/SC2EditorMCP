@@ -2,6 +2,41 @@
 
 [Performance evidence and reproduction for milestone 1.21](EDITOR_LIVE_PERFORMANCE.md)
 
+## Unified routing through modkit.batch
+
+Send one step or an ordered list. Omit target for the original exact command name.
+With a target, supply the unprefixed operation and the selected provider's arguments.
+This is one dispatch interface. A disk object ID, live snapshot key and runtime
+handle remain different types.
+
+| Target | Intent | Resolved command |
+| --- | --- | --- |
+| offline | placement.inspect | placement.scan |
+| live | placement.inspect | live.placement.inspect |
+| offline | placement.move | placement.move (plan) |
+| live | placement.move | live.placement.move (immediate guarded edit) |
+| game | status | game.status |
+| auto | terrain.inspect | live.terrain.inspect when windowId is present |
+
+Auto accepts only placement.inspect, terrain.inspect and trigger.inspect with an
+explicit window. All writes require explicit routing or the original exact tool
+name. A missing provider aborts preflight before dispatch. Runtime checks still
+apply at execution. No fallback on a failed or uncertain write.
+
+```json
+{
+  "preflight": true,
+  "steps": [
+    {"id":"inspect","target":"live","tool":"placement.inspect","args":{"archive":"Test.SC2Map","windowId":"123","limit":10}},
+    {"id":"move","target":"live","tool":"placement.move","args":{"snapshotId":{"$from":"inspect.snapshotId"},"objectKey":"4","x":20,"y":22}}
+  ]
+}
+```
+
+Replace the example identities only after checking the actual document and row.
+Preflight validates static schemas only. Prefer sequence.plan and sequence.apply
+for mixed edits. A batch does not imply atomic undo.
+
 ## Mixed sequences on an open document
 
 The `editor-live` profile serves its tool list and static capability description
