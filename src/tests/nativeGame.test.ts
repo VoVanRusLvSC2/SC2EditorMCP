@@ -1,3 +1,4 @@
+import { activeGameExecutable } from "../integrations/game/executable.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
@@ -207,4 +208,22 @@ test("lost launch response or source edit blocks actions until explicit cleanup"
     await assert.rejects(f.bridge.call("game.fixture",{}),/GAME_SESSION_UNCONFIRMED/);
     assert.equal((await f.bridge.detach()).sourceUnchanged,lost);
   }
+});
+
+test("game launch resolves only a unique active installed build", async (t) => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "active-sc2-")));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  assert.equal(await activeGameExecutable(root), undefined);
+  const info = path.join(root, ".build.info");
+  const rows = "Version!STRING:0|Active!DEC:1\r\n5.0.17.99999|0\r\n5.0.17.98745|1";
+  await fs.writeFile(info, rows);
+  await assert.rejects(activeGameExecutable(root), /ENOENT/);
+  const exe = path.join(root, "Versions", "Base98745", "SC2_x64.exe");
+  await fs.mkdir(path.dirname(exe), { recursive: true });
+  await fs.writeFile(exe, "");
+  assert.equal(await activeGameExecutable(root), exe);
+  await fs.writeFile(info, rows + "\n5.0.17.98310|1");
+  await assert.rejects(activeGameExecutable(root), /GAME_BUILD_AMBIGUOUS/);
+  await fs.writeFile(info, rows + "\n../escape|1");
+  await assert.rejects(activeGameExecutable(root), /GAME_BUILD_INVALID/);
 });

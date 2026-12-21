@@ -1,3 +1,4 @@
+import { activeGameExecutable } from "./executable.js";
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -129,6 +130,8 @@ export class NativeGameBridge {
       if (!/\.exe$/i.test(executable) || !(await fs.stat(executable)).isFile())
         throw Error("GAME_EXE_INVALID: SC2_GAME_EXE must resolve to an executable file");
     }
+    if (configuredExecutable === undefined && process.platform === "win32")
+      executable = await activeGameExecutable("C:/Program Files (x86)/StarCraft II");
     if(!this.client || this.client instanceof GameStdioClient)
       renderBackend=await resolveRenderer(renderBackend,this.env.SC2GAME_RENDER_BACKEND);
     const before=sha(await fs.readFile(real));await this.connect();
