@@ -154,6 +154,9 @@ test('ModKit CASC preserves folder boundaries, range identity, local-only reads 
   assert.equal((await backend.list('mods/a.sc2mod','',0,20)).total,1);
   assert.equal((await backend.inspect('mods/a.sc2mod/test')).path,'mods/a.sc2mod/test');
   assert.equal((await backend.read('mods/a.sc2mod/test',1,2)).base64,'AgM=');
+  reader.resolveFile = () => ({contentKey:'c'.repeat(32)});
+  reader.readPath = async () => new Uint8Array([5,6,7,8]);
+  assert.equal((await backend.read('mods/a.sc2mod/test',1,2)).base64,'Bgc=');
   await assert.rejects(backend.read('mods/ab.sc2mod/test',0,1),/NOT_LOCAL/);
   await assert.rejects(backend.read('mods/a.sc2mod/test',3,2),/RANGE_INVALID/);
   backend.close();await assert.rejects(backend.info(),/CLOSED/);

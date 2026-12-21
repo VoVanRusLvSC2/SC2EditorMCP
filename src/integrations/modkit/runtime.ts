@@ -446,7 +446,7 @@ export class ModkitIntegration {
 /** Preserve the existing MCP CASC contract while reading bytes with ModKit. Keys stay explicit. */
 export class ModkitCascBackend implements CascBackend {
   private closed = false;
-  private held?: { path: string; bytes: Uint8Array };
+  private held?: { reader: Reader; path: string; contentKey: string; bytes: Uint8Array };
   constructor(readonly integration: ModkitIntegration) {}
   private async reader() {
     if (this.closed) throw Error("CASC_BACKEND_CLOSED");
@@ -517,7 +517,9 @@ export class ModkitCascBackend implements CascBackend {
     return { ...this.entry(r, this.row(r, file)), path: file };
   }
   async read(file: string, offset: number, length: number) {
-    const entry = await this.inspect(file);
+    const reader = await this.reader();
+    const row = this.row(reader, file);
+    const entry = this.entry(reader, row);
     if (!entry.local) throw Error("CASC_FILE_NOT_LOCAL");
     if (entry.size > 64 * 1024 * 1024) throw Error("CASC_MODKIT_FULL_READ_LIMIT_64MIB");
     if (
@@ -528,9 +530,9 @@ export class ModkitCascBackend implements CascBackend {
       offset + length > entry.size
     )
       throw Error("CASC_READ_RANGE_INVALID");
-    if (this.held?.path !== file) {
-      const r = await this.reader();
-      this.held = { path: file, bytes: await r.readPath(r.entryIndex.keyAt(this.row(r, file))) };
+    if (this.held?.reader !== reader || this.held.path !== entry.path || this.held.contentKey !== entry.contentKey) {
+      const bytes = await reader.readPath(entry.path);
+      this.held = { reader, path: entry.path, contentKey: entry.contentKey, bytes };
     }
     if (this.held.bytes.length !== entry.size) throw Error("CASC_DECODED_SIZE_MISMATCH");
     return {
