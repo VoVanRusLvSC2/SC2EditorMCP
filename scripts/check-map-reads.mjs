@@ -17,6 +17,7 @@ const fixture = [
   "--create-casc",
   "--create-mission",
   "--create-text",
+  "--create-logic",
 ].includes(source);
 assert(fixture || (source && /\.SC2Map$/i.test(source)), "Pass an authorized disposable SC2Map");
 assert(Number.isSafeInteger(+repeat) && +repeat >= 0 && +repeat <= 100);
@@ -99,6 +100,12 @@ async function createFixture() {
     await call("document.create", { planId: plan.id, dryRun: false, output: "components" });
     assert.equal((await call("document.inspect", { directory })).valid, true);
   });
+  if (source === "--create-logic") {
+    const { verifyLogic } = await import("./verify-logic-fixture.mjs");
+    await verifyLogic(join(root, directory), session);
+    results.set("logicRoundTrip", "verified");
+    return;
+  }
   if (source === "--create-text") {
     const { verifyTextRoundTrip } = await import("./verify-text-fixture.mjs");
     await verifyTextRoundTrip(join(root, directory), session);
