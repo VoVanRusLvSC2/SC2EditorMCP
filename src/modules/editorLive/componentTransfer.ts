@@ -656,6 +656,7 @@ export class ComponentTransfer {
     guardArchive: () => Promise<void>,
     shape: RegionCreateShape,
     expectedFingerprint: string,
+    refreshAfterAdd: () => Promise<EditorWindow>,
   ) {
     return (await import("./regionTransfer.js")).createRegion(
       this.regionTransferContext(),
@@ -663,6 +664,7 @@ export class ComponentTransfer {
       guardArchive,
       shape,
       expectedFingerprint,
+      refreshAfterAdd,
     );
   }
   async regionShapes(

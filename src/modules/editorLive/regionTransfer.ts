@@ -133,6 +133,7 @@ export async function createRegion(
   guardArchive: () => Promise<void>,
   shape: RegionCreateShape,
   expectedFingerprint: string,
+  refreshAfterAdd: () => Promise<EditorWindow>,
 ) {
   const before = await ctx.listRegions(w);
   if (before.fingerprint !== expectedFingerprint) throw Error("LIVE_REGION_CREATE_STALE_LIST");
@@ -165,6 +166,11 @@ export async function createRegion(
       finished: z.literal(true),
       recorded: z.literal(true),
     }).parse(await ctx.command(w, 111, { ...controls, field: "place", value: position.join("|") }));
+    const refreshed = await refreshAfterAdd();
+    if (refreshed.windowId !== w.windowId || refreshed.processId !== w.processId ||
+        refreshed.processStart !== w.processStart || !refreshed.enabled)
+      throw Error("LIVE_DOCUMENT_COMPONENT_WINDOW_CHANGED");
+    w = refreshed;
     const prior = before.table.rows.map((row) => JSON.stringify(row)).sort();
     const names = new Set(before.table.rows.map((row) => row[0]));
     for (let attempt = 0; attempt < 20; ++attempt) {

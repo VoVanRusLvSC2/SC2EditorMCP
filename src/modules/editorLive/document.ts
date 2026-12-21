@@ -195,7 +195,7 @@ export class LiveDocument {
     const args = documentRegionCreateSchema.parse(input);
     return this.componentEdit({ ...args, patch: args.shape }, async (transfer, window, scope) => {
       await this.guardRegionShape(scope.archive, args.shape);
-      return transfer.createRegion(window, scope.guardArchive, args.shape, args.expectedFingerprint);
+      return transfer.createRegion(window, scope.guardArchive, args.shape, args.expectedFingerprint, scope.refreshAfterRegionAdd);
     }, true);
   }
   async regionShapes(input: z.infer<typeof documentRegionShapesSchema>) {
@@ -304,7 +304,7 @@ export class LiveDocument {
   private async componentEdit<R extends { status: "applied" | "unchanged" | "inspected" | "stopped" | "unknown"; mapMutation?: boolean }>(
     args: Target & { expectedSha256?: string; patch?: unknown },
     run: (transfer: ComponentTransfer, window: EditorWindow,
-          scope: { archive: string; documentDirty: boolean; guardArchive: () => Promise<void> }) => Promise<R>,
+          scope: { archive: string; documentDirty: boolean; guardArchive: () => Promise<void>; refreshAfterRegionAdd: () => Promise<EditorWindow> }) => Promise<R>,
     allowDirty = false,
     module?: "Data",
   ) {
@@ -329,7 +329,27 @@ export class LiveDocument {
         if (operationWindow.processId !== window.processId || operationWindow.processStart !== window.processStart ||
             (module && !(await currentDocumentMatches(this.desktop, operationWindow, target.archive))))
           throw Error("LIVE_DOCUMENT_COMPONENT_WINDOW_CHANGED");
-        const receipt = await run(new ComponentTransfer(this.desktop, this.pause), operationWindow, { ...latest, guardArchive });
+        // The native Add can publish the dirty caption on a later GUI turn.
+        // Reacquire the same document before reading the list or editing its geometry.
+        const refreshAfterRegionAdd = async () => {
+          for (let attempt = 0; attempt < 8; attempt++) {
+            const current = await this.window(target, window);
+            if (current.windowId !== window.windowId || !current.enabled)
+              throw Error("LIVE_DOCUMENT_COMPONENT_WINDOW_CHANGED");
+            const state = await readDocumentState(this.desktop, current, target.archive);
+            if (!state.complete || state.dialogPresent || state.pendingInput || state.pendingXmlBuffers)
+              throw Error("LIVE_DOCUMENT_COMPONENT_READBACK_UNCERTAIN");
+            if (state.needsSave && documentDirty(current)) {
+              await guardArchive();
+              return current;
+            }
+            await this.pause(125);
+          }
+          throw Error("LIVE_REGION_CREATE_READBACK_UNCONFIRMED");
+        };
+        const receipt = await run(new ComponentTransfer(this.desktop, this.pause), operationWindow, {
+          ...latest, guardArchive, refreshAfterRegionAdd,
+        });
         const result = { ...target, ...receipt, sourceSha256: before.sha256, saved: false, copiesCreated: 0, reopensMap: false };
         if (receipt.status === "stopped" || receipt.status === "unknown") return result;
         try {
