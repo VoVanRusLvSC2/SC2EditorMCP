@@ -14,6 +14,7 @@ import {
   verifyParameterRebind,
   expectedGraphTransfer,
   structuralTree,
+  sameDefinitionTree,
   triggerChildPath,
   type TriggerTreeItem,
 } from "../modules/editorLive/triggerPaths.js";
@@ -523,4 +524,14 @@ test("native displayed binding names reject embedded control characters before i
         .success,
       false,
     );
+});
+
+test("definition edits accept only the new dirty marker on their own library", () => {
+  const tree = (a: string, b: string) => [r(1, 0, 0, a), r(2, 1, 1, "Reward"), r(3, 0, 0, b)];
+  const same = (a: string, b: string) => sameDefinitionTree(tree("Relay", "Other"), tree(a, b), "Relay/Reward");
+  assert.ok(same("Relay*", "Other"));
+  assert.ok(!same("Relay", "Other*"));
+  assert.ok(!same("Relay*", "Other*"));
+  assert.ok(!same("Renamed", "Other"));
+  assert.ok(!sameDefinitionTree(tree("Relay*", "Other"), tree("Relay", "Other"), "Relay/Reward"));
 });

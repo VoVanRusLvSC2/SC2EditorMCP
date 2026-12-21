@@ -159,6 +159,14 @@ export function structuralTree(items: readonly TriggerTreeItem[]) {
 
 type StructuralRoot = ReturnType<typeof structuralTree>;
 
+export function sameDefinitionTree(before: readonly TriggerTreeItem[], after: readonly TriggerTreeItem[], path: string) {
+  const prior = structuralTree(before);
+  const current = structuralTree(after);
+  const owner = changedLibraryCaption(prior, current, path);
+  const normalized = owner ? projectLibraryCaptions(current, new Set([owner])) : current;
+  return JSON.stringify(prior) === JSON.stringify(normalized);
+}
+
 /** Match only the owning library's original dirty marker and preserve the row identity. */
 export function changedLibraryCaption(before: StructuralRoot, after: StructuralRoot, path: unknown) {
   if (typeof path !== "string") return;

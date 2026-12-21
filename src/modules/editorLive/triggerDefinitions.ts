@@ -55,7 +55,7 @@ import {
   verifyTriggerMember,
 } from "./triggerMembers.js";
 import type { Graph } from "./triggerPatchGraph.js";
-import { structuralTree, triggerAncestors, type RowFlagScope } from "./triggerPaths.js";
+import { sameDefinitionTree, structuralTree, triggerAncestors, type RowFlagScope } from "./triggerPaths.js";
 import type { TriggerSession } from "./triggerSession.js";
 import type { StartupTriggerFlags } from "./triggerStartup.js";
 import { startupBody, startupMapResolver } from "./triggerStartupInspection.js";
@@ -829,8 +829,7 @@ export function hintSet(
         after.hint.text === args.text &&
         after.hint.nativeLabel === `Hint Text: ${args.text || "(None)"}` &&
         JSON.stringify(withoutHint(before)) === JSON.stringify(withoutHint(after)) &&
-        JSON.stringify(structuralTree(before.selection.left.items)) ===
-          JSON.stringify(structuralTree(after.selection.left.items));
+        sameDefinitionTree(before.selection.left.items, after.selection.left.items, args.path);
       return {
         ...base,
         ...after.hint,
@@ -963,8 +962,7 @@ export function grammarSet(
         current.grammar.useDefault === args.useDefault &&
         (args.useDefault || current.grammar.text === args.text) &&
         JSON.stringify(withoutGrammar(before)) === JSON.stringify(withoutGrammar(current)) &&
-        JSON.stringify(structuralTree(before.selection.left.items)) ===
-          JSON.stringify(structuralTree(current.selection.left.items));
+        sameDefinitionTree(before.selection.left.items, current.selection.left.items, args.path);
       return {
         ...base,
         ...current.grammar,
@@ -1163,8 +1161,7 @@ export function customScriptSet(
         after.enabled === enabled &&
         after.script.code === code &&
         !after.script.modified &&
-        JSON.stringify(structuralTree(before.selection.left.items)) ===
-          JSON.stringify(structuralTree(after.selection.left.items)) &&
+        sameDefinitionTree(before.selection.left.items, after.selection.left.items, args.path) &&
         (modeChanged
           ? JSON.stringify(metadata(before)) === JSON.stringify(metadata(after))
           : JSON.stringify(structure(before)) === JSON.stringify(structure(after)));
