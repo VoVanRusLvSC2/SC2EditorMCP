@@ -387,7 +387,7 @@ export class LivePlacement {
   private async openedProperties(s: Snapshot, token: string) {
     for (let i = 0; i < 30; i++) {
       try {
-        const reply = (await this.command(s, 30, { token }, true)) as { properties?: unknown };
+        const reply = (await this.command(s, 30, { token, field: "properties" }, true)) as { properties?: unknown };
         const p = propertiesSchema.parse(reply.properties);
         if (p.manualInput || p.fingerprint !== p.initial)
           throw Error("LIVE_PLACEMENT_MANUAL_PROPERTIES_CHANGED");

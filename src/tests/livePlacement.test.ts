@@ -149,7 +149,8 @@ async function fixture(t: test.TestContext) {
           return { status: "pending" };
         }
         assert.equal(a.token, state.token);
-        if (op === 30)
+        if (op === 30) {
+          assert.equal(a.field, "properties");
           return {
             properties: {
               fingerprint: fingerprint(),
@@ -164,6 +165,7 @@ async function fixture(t: test.TestContext) {
                 : {}),
             },
           };
+        }
         if (op === 36) {
           const changed = item();
           changed.x = Number(a.unit) + (state.nativeSnap ? 0.5 : 0);

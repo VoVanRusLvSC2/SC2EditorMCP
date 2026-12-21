@@ -93,6 +93,33 @@ returned verified receipts, the object fingerprint returned to its original
 value and the file digest stayed unchanged. The test editor closed without saving.
 The game route checked adapter status only.
 
+## Owned placement property reads on Editor 98745
+
+Operation 30 can request only the owned properties dialog with the `properties` field.
+The default inspection still lists windows and controls. The compact path requires the
+existing owner token, a valid dialog and an initial fingerprint. It retains the manual
+input, coordinates, owner, name and match checks. It does not cache coordinates across
+writes. An older bridge may still return the full response.
+
+Each run used a disposable campaign map copy with 367 units and 12 locales.
+In the Units layer inspect the chosen Barracks, then prepare two moves in one
+`live.sequence.plan` with save disabled. Keep X fixed, increase Y by one and
+restore Y. Measure `live.sequence.apply` from the client. Check the completed count,
+unsaved outcome and archive hash after each pair. Read the object independently
+after three pairs and compare its fingerprint with the original.
+
+| Build and load | Apply times for each pair (ms) | Median move phase (ms) | Bridge calls across six move phases |
+| --- | --- | ---: | ---: |
+| 8a67198a | 11344, 12150, 11937 | 5469 | 204 |
+| Compact selector during offline tests | 12228, 11341, 13706 | 5722 | 204 |
+| Same selector after tests | 11281, 10124, 10176 | 4715 | 203 |
+
+The final quiet run used the same open test document after the loaded run.
+The sample is small and warm-up and background load can affect timing.
+The 2–3 second write target remains open. Profile dialog creation and readback
+separately before changing the transport. These measurements cover placement only.
+They exclude planning, disk saves, Data and GUI trigger writes.
+
 ## Reproduction
 
 Build both revisions separately. Use the same licensed map copy, same editor session, active Units layer with at least ten rows and an idle document. Do not point the scripts at personal maps. The Live benchmark performs read and planning calls only. The offline check copies the input to a fresh temporary directory and runs the import there. The optional repeat argument selects archive benchmarking only.

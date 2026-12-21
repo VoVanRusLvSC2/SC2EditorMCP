@@ -345,47 +345,58 @@ static void PlacementExecute(LiveDataRequest *b, HWND root, bool currentTerrain 
       Fail(b, L"LIVE_PLACEMENT_DOCUMENT_MENU_UNAVAILABLE");
       return;
     }
-    std::wstring out = L"{\"title\":" + Quote(Text(root)) + L",\"controls\":[";
-    bool comma = false;
-    for (HWND h : Children(root)) {
-      auto c = Class(h);
-      if (!IsWindowVisible(h) || (c != L"SysListView32" && c != L"Edit" && c != L"ComboBox"))
-        continue;
-      if (comma)
-        out += L",";
-      comma = true;
-      out += L"{\"id\":" + std::to_wstring(GetDlgCtrlID(h)) + L",\"type\":" + Quote(c) +
-             L",\"text\":" + Quote(Text(h)) + L",\"table\":" +
-             (c == L"SysListView32" ? Table(h, 8) : L"null") + L"}";
+    // Polling an owned dialog does not require enumerating the entire Terrain UI.
+    const bool compact = std::wstring(b->field) == L"properties";
+    if (compact && !ownModal) {
+      Fail(b, L"LIVE_PLACEMENT_PROPERTIES_NOT_READY");
+      return;
     }
-    out += L"],\"dialogs\":[";
-    HWND dialog = ownModal ? PlacementDialog(root) : nullptr;
-    if (dialog) {
-      out += L"{\"title\":" + Quote(Text(dialog)) + L",\"controls\":[";
-      bool first = true;
-      for (HWND h : Children(dialog)) {
-        if (!IsWindowVisible(h))
+    std::wstring out = L"{";
+    if (!compact) {
+      out += L"\"title\":" + Quote(Text(root)) + L",\"controls\":[";
+      bool comma = false;
+      for (HWND h : Children(root)) {
+        auto c = Class(h);
+        if (!IsWindowVisible(h) || (c != L"SysListView32" && c != L"Edit" && c != L"ComboBox"))
           continue;
-        if (!first)
+        if (comma)
           out += L",";
-        first = false;
-        RECT r{};
-        GetWindowRect(h, &r);
-        MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT *>(&r), 2);
-        out += L"{\"id\":" + std::to_wstring(GetDlgCtrlID(h)) + L",\"type\":" + Quote(Class(h)) +
-               L",\"text\":" + Quote(Text(h)) + L",\"left\":" + std::to_wstring(r.left) +
-               L",\"top\":" + std::to_wstring(r.top) + L"}";
+        comma = true;
+        out += L"{\"id\":" + std::to_wstring(GetDlgCtrlID(h)) + L",\"type\":" + Quote(c) +
+               L",\"text\":" + Quote(Text(h)) + L",\"table\":" +
+               (c == L"SysListView32" ? Table(h, 8) : L"null") + L"}";
       }
-      out += L"]}";
+      out += L"],\"dialogs\":[";
+      HWND dialog = ownModal ? PlacementDialog(root) : nullptr;
+      if (dialog) {
+        out += L"{\"title\":" + Quote(Text(dialog)) + L",\"controls\":[";
+        bool first = true;
+        for (HWND h : Children(dialog)) {
+          if (!IsWindowVisible(h))
+            continue;
+          if (!first)
+            out += L",";
+          first = false;
+          RECT r{};
+          GetWindowRect(h, &r);
+          MapWindowPoints(nullptr, dialog, reinterpret_cast<POINT *>(&r), 2);
+          out += L"{\"id\":" + std::to_wstring(GetDlgCtrlID(h)) + L",\"type\":" + Quote(Class(h)) +
+                 L",\"text\":" + Quote(Text(h)) + L",\"left\":" + std::to_wstring(r.left) +
+                 L",\"top\":" + std::to_wstring(r.top) + L"}";
+        }
+        out += L"]}";
+      }
+      out += L"]";
+      if (ownModal)
+        out += L",";
     }
-    out += L"]";
     if (ownModal) {
       HWND d = PlacementDialog(root);
       if (!PlacementPropertiesValid(d) || placementInitial.empty()) {
         Fail(b, L"LIVE_PLACEMENT_PROPERTIES_NOT_READY");
         return;
       }
-      out += L",\"properties\":{\"fingerprint\":" + Quote(PlacementPropertiesHash(d)) +
+      out += L"\"properties\":{\"fingerprint\":" + Quote(PlacementPropertiesHash(d)) +
              L",\"initial\":" + Quote(placementInitial) + L",\"matches\":" +
              std::wstring(PlacementPropertiesMatch(d) ? L"true" : L"false") + L",\"manualInput\":" +
              std::wstring(placementManual ? L"true" : L"false") + L",\"x\":" +
