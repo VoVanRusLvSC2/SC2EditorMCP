@@ -453,15 +453,22 @@ export class LiveText {
             return { ...receipt, status: result.status };
           }
           const observe = { ...selection, field: editing ? "text_value_observe" : "text_remove_observe" };
-          const readback = z.object({ status: z.enum([editing ? "edited" : "removed", "pending"]) });
+          const readback = z.object({
+            status: z.enum([editing ? "edited" : "removed", "pending"]),
+            waitingFor: z.enum(["document_dirty", "row_count", "selection", "row_id", "entry_value", "undo_action"]).optional(),
+          });
           const settleUntil = performance.now() + 4000;
           let current = readback.parse(await this.desktop.command(fresh, 50, observe));
           while (current.status === "pending" && performance.now() < settleUntil) {
             await this.pause(120);
             current = readback.parse(await this.desktop.command(fresh, 50, observe));
           }
-          if (current.status === "pending" || (await currentArchive(this.workspace.root, archive)).sha256 !== sha256)
-            throw Error(errorPrefix + "_READBACK_UNCONFIRMED");
+          const unchanged = (await currentArchive(this.workspace.root, archive)).sha256 === sha256;
+          if (current.status === "pending" || !unchanged)
+            return { ...receipt, status: "unknown", pendingId,
+              error: String(Error(errorPrefix + "_READBACK_UNCONFIRMED")),
+              waitingFor: unchanged ? current.waitingFor ?? "native_readback" : "archive_revision",
+              safeToRetry: false };
           return { ...receipt, pendingId, nativeSaveRequired: true, ...(editing
             ? { status: "set_submitted", nativeValueVerified: true, value, previousValue: matches[0].value }
             : { status: "remove_submitted", nativeRowRemoved: true }) };

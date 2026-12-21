@@ -152,6 +152,7 @@ async function fixture(t: test.TestContext) {
   const state = {
     source:
       "[LocalizedData/GameStrings.txt]Mission/Name=Before\r\n[LocalizedData/GameStrings.txt]Manual=  keep spaces\r\n[LocalizedData/TriggerStrings.txt]Trigger/Name/ID=Init\r\n",
+    entryWrites: 0,
     imports: 0,
     cancellations: 0,
     unavailableLocale: "",
@@ -173,6 +174,14 @@ async function fixture(t: test.TestContext) {
   const desktop: MemoryDesktop = {
     windows: async () => [w],
     command: async (_w, op, args = {}) => {
+      if (op === 50 && args.field === "text_remove_prepare")
+        return { status: "ready", guard: "1", value: "Before" };
+      if (op === 69 && args.field === "text_value_set") {
+        state.entryWrites++;
+        return { status: "submitted" };
+      }
+      if (op === 50 && args.field === "text_value_observe")
+        return { status: "pending", waitingFor: "undo_action" };
       if (op === 50 && args.field === "text_create_prepare") return { status: "ready", guard: "1" };
       if (op === 69 && args.field === "text_create") {
         w.title = w.title.replace("]", "*]");
@@ -553,3 +562,28 @@ for (const loss of ["none", "active", "other"] as const) {
     assert.equal(result.status, loss === "none" ? "verified" : "verification_failed");
   });
 }
+
+test("unconfirmed Text history preserves pending verification and blocks replay", {
+  skip: !archiveBackendAvailable(),
+}, async t => {
+  const f = await fixture(t);
+  const { archive, windowId, locale } = f.target;
+  const dir = path.join(path.dirname(f.archive), "before");
+  const folder = path.join(dir, "enUS.SC2Data", "LocalizedData");
+  await fs.mkdir(folder, { recursive: true });
+  await fs.writeFile(path.join(dir, "ComponentList.SC2Components"), "<Components/>");
+  await fs.writeFile(path.join(folder, "GameStrings.txt"), "DOCSTR_Alert=Before");
+  f.state.buffered = "[LocalizedData/GameStrings.txt]DOCSTR_Alert=Before\r\n";
+  await f.save();
+  await packArchive(dir, dir + ".SC2Map");
+  await fs.copyFile(dir + ".SC2Map", archive);
+  const args = { archive, windowId, locale, expectedSha256: liveDigest(await fs.readFile(archive)),
+    key: "DOCSTR_Alert", value: "After" };
+  const result = await f.live.set(args);
+  assert.ok("waitingFor" in result && result.waitingFor === "undo_action");
+  assert.equal(result.status, "unknown");
+  assert.equal(result.safeToRetry, false);
+  assert.ok(result.pendingId);
+  await assert.rejects(f.live.set(args), /LIVE_TEXT_PENDING_SAVE_OR_VERIFY/);
+  assert.equal(f.state.entryWrites, 1);
+});

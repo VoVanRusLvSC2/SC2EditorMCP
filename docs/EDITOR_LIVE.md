@@ -3265,3 +3265,23 @@ Both destructive changes returned verifiedLayoutChange with 33 components checke
 The read after rename returned 74 bytes with SHA-256
 `d7adc5335c2ee656df284db95040329837c0eab40b7f59dbeba5ea8c6e04f84e`.
 Timings cover the save call only. This run did not verify gameplay or a cold reopen.
+
+### Text Entry confirmation on Editor 98745
+
+A value change can expose enabled Text Entry Undo (83) instead of module Undo (80).
+Both require the exact Undo caption, a dirty document, the original selection and
+the requested replacement in the same row. Removal still requires module command
+80 with the specific removal caption. Rebuild the native adapter with
+`npm run live:memory:build` before using the updated check.
+
+If readback times out, inspect `waitingFor` and preserve `pendingId`. Do not repeat
+the mutation. Inspect the document and resolve the pending verification first.
+A submitted edit still requires explicit save and `live.text.verify`.
+
+On an isolated test map, the previously ambiguous edit reported `undo_action`.
+Native history showed enabled command 83. After rebuilding, changing the same
+entry from Relay confirmed to Relay linked returned `set_submitted` with
+`nativeValueVerified`. Explicit save, native text verification, GameStrings comparison
+and a fresh SDK read agreed. The saved SHA-256 was
+`9ef20ea000623698b3c2543021394e57edbb4d7607640119abb13e0ede81eeff`.
+A separate removal attempt returned `not_submitted` and remains unconfirmed.

@@ -44,10 +44,21 @@ static void TextEntryExecute(LiveDataRequest *request, HWND root) {
       Fail(request, L"LIVE_TEXT_REMOVE_READBACK_CONTEXT_CHANGED"); return;
     }
     const auto count = SendMessageW(view.list, LVM_GETITEMCOUNT, 0, 0);
-    const bool expectedView = edit ? count == 1 && TriggerTextSelected(view.list) == 0 &&
-        Cell(view.list, 0, 1) == selection.rowId && Text(view.entry) == selection.replacement : count == 0;
-    if (!state.dirty || !expectedView || !TextHistoryAction(root, 80, edit ? L"Undo" : L"Undo Remove Text Item")) {
-      pendingReply(); return;
+    // Do not return user text, IDs or arbitrary menu strings in diagnostics.
+    const wchar_t *waiting = nullptr;
+    if (!state.dirty) waiting = L"document_dirty";
+    else if (count != (edit ? 1 : 0)) waiting = L"row_count";
+    else if (edit && TriggerTextSelected(view.list) != 0) waiting = L"selection";
+    else if (edit && Cell(view.list, 0, 1) != selection.rowId) waiting = L"row_id";
+    else if (edit && Text(view.entry) != selection.replacement) waiting = L"entry_value";
+    // Editor 98745 can expose the Text Entry Undo (83) instead of module Undo (80).
+    // Only accept it after the submitted edit's exact row and replacement matched.
+    else if (edit ? !TextHistoryAction(root, 83, L"Undo") && !TextHistoryAction(root, 80, L"Undo")
+                  : !TextHistoryAction(root, 80, L"Undo Remove Text Item"))
+      waiting = L"undo_action";
+    if (waiting) {
+      Result(request, std::wstring(L"{\"status\":\"pending\",\"waitingFor\":\"") + waiting + L"\"}");
+      return;
     }
     selection = {};
     Result(request, edit ? L"{\"status\":\"edited\"}" : L"{\"status\":\"removed\"}");
