@@ -10,7 +10,13 @@ import assert from "node:assert/strict";
 import console from "node:console";
 
 const [source, entry = "dist/index.js", repeat = "0"] = process.argv.slice(2);
-const fixture = ["--create", "--create-ui", "--create-terrain", "--create-casc"].includes(source);
+const fixture = [
+  "--create",
+  "--create-ui",
+  "--create-terrain",
+  "--create-casc",
+  "--create-mission",
+].includes(source);
 assert(fixture || (source && /\.SC2Map$/i.test(source)), "Pass an authorized disposable SC2Map");
 assert(Number.isSafeInteger(+repeat) && +repeat >= 0 && +repeat <= 100);
 const root = await mkdtemp(join(tmpdir(), "sc2-command-check-"));
@@ -92,6 +98,12 @@ async function createFixture() {
     await call("document.create", { planId: plan.id, dryRun: false, output: "components" });
     assert.equal((await call("document.inspect", { directory })).valid, true);
   });
+  if (source === "--create-mission") {
+    const { verifyMissionRoundTrip } = await import("./verify-mission-fixture.mjs");
+    await verifyMissionRoundTrip(join(root, directory), session);
+    results.set("missionRoundTrip", "verified");
+    return;
+  }
   if (source === "--create-casc") {
     const { verifyInstalledAssets } = await import("./verify-installed-assets.mjs");
     await session(join(root, directory), verifyInstalledAssets);
