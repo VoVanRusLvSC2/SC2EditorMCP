@@ -17,7 +17,7 @@ import { acknowledgeSavedUiBuffers } from "./savedUiBuffer.js";
 import { acknowledgeSavedDataBuffers } from "./savedDataBuffer.js";
 import { dataGroupJournal, rememberNativeDataAnchor, transitionGroup } from "./dataGroupJournal.js";
 import { savedMidnightRgb } from "./savedLighting.js";
-import { savedInventory, compareInventory, inspectLocales } from "./savedInventory.js";
+import { savedInventory, compareInventory, LocaleRevision } from "./savedInventory.js";
 import { savedTriggerLibraryIds, verifySavedTriggerArtifacts } from "./savedTriggerArtifacts.js";
 import { readDocumentState } from "./documentState.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
@@ -49,6 +49,7 @@ export class LiveDocument {
   busy = false;
   private closed = false;
   private current?: Promise<unknown>;
+  private readonly localeRevision = new LocaleRevision();
   private readonly historyTickets = new Map<string, HistoryTicket>();
   constructor(
     private readonly root: string,
@@ -119,7 +120,7 @@ export class LiveDocument {
       windowId: w.windowId,
       processId: w.processId,
       processStart: w.processStart,
-      localeRisk: await inspectLocales(archive.archive),
+      localeRisk: await this.localeRevision.read(archive.archive, archive.sha256, liveFileDigest),
       documentDirty: state.needsSave,
       stateComplete: state.complete,
       pendingXmlBuffers: state.pendingXmlBuffers,

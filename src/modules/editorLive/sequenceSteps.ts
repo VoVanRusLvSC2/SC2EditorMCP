@@ -13,6 +13,14 @@ import type { LiveDataXml } from "./dataXml.js";
 import type { LiveTriggers } from "./triggers.js";
 import type { LiveTriggerPatches } from "./triggerPatch.js";
 
+export class UnconfirmedMove extends Error {
+  readonly providerReason?: string;
+  constructor(detail: unknown) {
+    super("LIVE_SEQUENCE_MOVE_UNCONFIRMED");
+    this.providerReason = String(detail).match(/\bLIVE_[A-Z0-9_]{1,96}\b/)?.[0];
+  }
+}
+
 export interface Providers {
   document: Pick<LiveDocument, "status" | "save">;
   data: Pick<LiveDataXml, "authorGroup">;
@@ -219,7 +227,7 @@ export async function executeStep(
       : undefined,
   );
   if (!("scene" in receipt) || !receipt.scene || !receipt.verified)
-    throw Error("LIVE_SEQUENCE_MOVE_UNCONFIRMED");
+    throw new UnconfirmedMove("error" in receipt ? receipt.error : "LIVE_PLACEMENT_VERIFICATION_FAILED");
   return {
     status: receipt.status,
     sceneHash: receipt.scene.sceneHash,

@@ -7,7 +7,15 @@ export function indexTriggerSources(sources:TriggerSource[],base?:Registry):Regi
  const nodes:Array<{node:XmlNode;xml:string;library:string;children:XmlNode[];source:TriggerSource}> = [],byKey=new Map<string,typeof nodes[number]>();
  const key=(library:string,type:string,id:string)=>library+':'+type+':'+id;
  for(const source of sources){const p=scanXml(source.xml);if(p.diagnostics.some(d=>d.severity==='error'))throw new Error('GUI_LIBRARY_XML_INVALID: '+source.file);
-  const lib=(node:XmlNode)=>{let n=node;while(n.parentId!==null){n=p.nodes[n.parentId];if(n.tag==='Library')return n.attrs.Id??'';}return p.nodes.find(n=>n.tag==='Standard')?.attrs.Id??'';};
+  const standard = p.nodes.find(n => n.tag === 'Standard')?.attrs.Id ?? '';
+  const lib = (node:XmlNode) => {
+    let n = node;
+    while (n.parentId !== null) {
+      n = p.nodes[n.parentId];
+      if (n.tag === 'Library') return n.attrs.Id ?? '';
+    }
+    return standard;
+  };
   for(const node of p.nodes.filter(n=>n.tag==='Element'&&n.attrs.Id&&n.attrs.Type)){const item={node,xml:source.xml,library:lib(node),children:node.childIds.map(i=>p.nodes[i]),source};const k=key(item.library,node.attrs.Type,node.attrs.Id),old=byKey.get(k);if(old&&old.xml.slice(old.node.start,old.node.end)!==source.xml.slice(node.start,node.end))throw new Error('GUI_LIBRARY_DEFINITION_CONFLICT: '+k);if(!old){nodes.push(item);byKey.set(k,item);}}
  }
  const rawType=(item:typeof nodes[number],tag:string):GuiType|undefined=>{const n=item.children.find(n=>n.tag===tag);if(!n)return undefined;const p=scanXml(item.xml.slice(n.start,n.end)),children=p.nodes.filter(c=>c.parentId===p.rootIds[0]),te=children.find(c=>c.tag==='TypeElement');return {type:children.find(c=>c.tag==='Type')?.attrs.Value??'',gameType:children.find(c=>c.tag==='GameType')?.attrs.Value,typeElement:te?{id:te.attrs.Id,library:te.attrs.Library??item.library,type:te.attrs.Type as 'Preset'|'Structure'}:undefined,typeLibrary:te?.attrs.Library??item.library,presetId:te?.attrs.Type==='Preset'?te.attrs.Id:undefined,structureId:te?.attrs.Type==='Structure'?te.attrs.Id:undefined};};

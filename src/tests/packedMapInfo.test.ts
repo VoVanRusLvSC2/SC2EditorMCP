@@ -64,4 +64,8 @@ test("packed inspection preserves enumeration and reports malformed metadata", {
   await fs.writeFile(path.join(components, "MapInfo"), original.subarray(0, 12));
   await packArchive(components, path.join(root, "Truncated.SC2Map"), { backup: false });
   assert.equal((await map.inspectPacked("Truncated.SC2Map")).mapInfo.status, "invalid");
+  inspect.entries.splice(0);
+  assert.ok((await map.inspectPacked("Good.SC2Map")).entries.length);
+  await fs.copyFile(path.join(root, "Truncated.SC2Map"), path.join(root, "Good.SC2Map"));
+  assert.equal((await map.inspectPacked("Good.SC2Map")).mapInfo.status, "invalid");
 });

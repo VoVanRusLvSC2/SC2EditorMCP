@@ -1,3 +1,5 @@
+import { PreparedValueCache } from "../../core/preparedValues.js";
+import { resolveArchiveAdapter } from "../../archive/archiveAdapter.js";
 import { PlanStore } from "../../core/planStore.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -284,18 +286,38 @@ export class MapWorkspace {
   }
   save(transactionId: string, options: Omit<ByteOptions,"stage"> = {}) { return this.workspace.binary.save(transactionId,options); }
   discard(transactionId: string, dryRun = true) { return this.workspace.binary.discard(transactionId,dryRun); }
+  private readonly packed = new PreparedValueCache<Awaited<ReturnType<MapWorkspace["readPacked"]>>>(4, 8 * 1024 * 1024);
+
   async inspectPacked(archive: string) {
     const source = this.root(archive);
     const before = await fs.lstat(source, { bigint: true });
+    const adapter = resolveArchiveAdapter();
+    // Only accelerate small, local read-only inspections. Never feed cached entries into writes.
+    const key = async () => {
+      if (!adapter.native || !before.isFile() || before.size > 16n * 1024n * 1024n) return;
+      const helper = await fs.stat(adapter.path, { bigint: true });
+      return JSON.stringify([source, bytesHash(await fs.readFile(source)), adapter.path,
+        String(helper.ino), String(helper.size), String(helper.mtimeNs), String(helper.ctimeNs)]);
+    };
+    const revision = await key();
+    const cached = revision ? this.packed.get(revision) : undefined;
+    const result = cached ?? await this.readPacked(source);
+    const after = await fs.lstat(source, { bigint: true });
+    if (before.ino !== after.ino || before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs)
+      throw new Error("PACKED_MAP_CHANGED_DURING_INSPECTION");
+    const reusable = result.mapInfo.status === "checked" || result.mapInfo.status === "partial";
+    if (!cached && revision && reusable && revision === await key())
+      this.packed.set(revision, result, Buffer.byteLength(JSON.stringify(result)));
+    return result;
+  }
+
+  private async readPacked(source: string) {
     const manifest = await inspectArchive(source);
     const entry = manifest.entries.find(row => row.locale === 0 && row.name.toLowerCase() === "mapinfo");
     const bytes = entry && await readArchiveEntry(source, entry.name).catch(() => undefined);
     const mapInfo = bytes ? inspectPackedMapInfo(bytes)
       : entry ? { status: "unavailable" as const, reason: "NEUTRAL_MAPINFO_READ_FAILED" }
       : { status: "absent" as const, reason: "NO_NEUTRAL_MAPINFO" };
-    const after = await fs.lstat(source, { bigint: true });
-    if (before.ino !== after.ino || before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs)
-      throw new Error("PACKED_MAP_CHANGED_DURING_INSPECTION");
     return { ...manifest, mapInfo };
   }
   async import(archive: string, directory: string, dryRun = true) {

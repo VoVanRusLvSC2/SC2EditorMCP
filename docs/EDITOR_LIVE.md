@@ -1,5 +1,7 @@
 # Current-document editing module
 
+[Performance evidence and reproduction for milestone 1.21](EDITOR_LIVE_PERFORMANCE.md)
+
 ## Mixed sequences on an open document
 
 The `editor-live` profile serves its tool list and static capability description

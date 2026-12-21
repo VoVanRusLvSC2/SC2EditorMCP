@@ -249,19 +249,31 @@ export class LivePlacement {
       throw Error(status.error ?? "LIVE_PLACEMENT_NATIVE_UNKNOWN");
     return result;
   }
+  // Remember the successful transport format only. Never reuse live objects or hashes.
+  private pagedTarget?: string;
+
   private async scene(s: Snapshot) {
+    const key = JSON.stringify([s.window.processId, s.window.processStart, s.window.windowId,
+      s.target.archive, s.sha256]);
+    const pages = () => readPlacementScenePages((offset, expected) =>
+      this.command(s, 37, { field: "page", value: String(offset), expected }),
+    );
     let scene: Scene;
-    try {
-      scene = sceneSchema.parse(await this.command(s, 37));
-    } catch (error) {
-      if (
-        !String(error).includes("LIVE_PLACEMENT_OBJECT_SCENE_BOUND") &&
-        !String(error).includes("LIVE_MEMORY_RESULT_BOUND")
-      )
-        throw error;
-      scene = await readPlacementScenePages((offset, expected) =>
-        this.command(s, 37, { field: "page", value: String(offset), expected }),
-      );
+    if (this.pagedTarget === key) {
+      scene = await pages();
+      if (scene.count <= 128) this.pagedTarget = undefined;
+    } else {
+      try {
+        scene = sceneSchema.parse(await this.command(s, 37));
+      } catch (error) {
+        if (
+          !String(error).includes("LIVE_PLACEMENT_OBJECT_SCENE_BOUND") &&
+          !String(error).includes("LIVE_MEMORY_RESULT_BOUND")
+        )
+          throw error;
+        scene = await pages();
+        this.pagedTarget = key;
+      }
     }
     if (s.scene && scene.layer !== s.scene.layer) throw Error("LIVE_PLACEMENT_LAYER_CHANGED");
     if (

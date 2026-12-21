@@ -158,6 +158,23 @@ for (const change of [
     assert.deepEqual(log, []);
   });
 }
+test("An uncertain move retains only the provider code and never continues", async () => {
+  const { series, providers, log, create } = fixture();
+  const { planId } = await series.plan({ ...target, operations: [move, move], save: true });
+  Object.assign(providers.placement, {
+    move: async () => {
+      log.push("move");
+      return { status: "unknown", error: "Error: LIVE_PLACEMENT_COMMITTED_OBJECT_AMBIGUOUS private detail" };
+    },
+  });
+  const result = await series.apply(planId);
+  assert.equal(result.status, "unknown");
+  assert.equal(result.reason, "LIVE_SEQUENCE_MOVE_UNCONFIRMED");
+  assert.equal(result.providerReason, "LIVE_PLACEMENT_COMMITTED_OBJECT_AMBIGUOUS");
+  assert.equal((await create().recover(planId, target)).providerReason, result.providerReason);
+  assert.deepEqual(log, ["move"]);
+});
+
 test("Lost acknowledgement cannot dispatch another operation or a save", async () => {
   const { series, create, providers, log } = fixture();
   const { planId } = await series.plan({ ...target, operations: [move, move], save: true });

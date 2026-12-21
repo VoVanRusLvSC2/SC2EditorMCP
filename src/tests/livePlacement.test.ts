@@ -33,6 +33,8 @@ async function fixture(t: test.TestContext) {
       acceptsFiles: true,
     } as EditorWindow,
     objects: [{ row: 0, key: "100", type: "Lamp", name: "Original", x: 2, y: 4 }],
+    oversized: false,
+    requests: [] as string[],
     selected: "100",
     preview: "",
     token: "",
@@ -71,6 +73,13 @@ async function fixture(t: test.TestContext) {
       command: async (_w, op, a = {}) => {
         state.calls.push(op);
         if (op === 37) {
+          if (state.oversized) {
+            state.requests.push(a.field ?? "full");
+            if (a.field !== "page") throw Error("LIVE_PLACEMENT_OBJECT_SCENE_BOUND");
+            const offset = Number(a.value);
+            const current = scene();
+            return { ...current, offset, objects: current.objects.slice(offset, offset + 128) };
+          }
           if (a.field === "count") state.countReads++;
           return scene();
         }
@@ -183,6 +192,23 @@ async function fixture(t: test.TestContext) {
   const write = { snapshotId: inspect.snapshotId, objectKey: "100", x: 12, y: 4, name: "Z lamp" };
   return { state, placement, target, write, root };
 }
+
+test("oversized placement reads reuse only the page protocol for this document revision", async t => {
+  const { placement, target, state } = await fixture(t);
+  state.oversized = true;
+  state.objects = Array.from({ length: 129 }, (_, row) => ({
+    ...state.objects[0], row, key: String(100 + row),
+  }));
+  const first = await placement.inspect(target);
+  state.objects[128].name = "Edited";
+  const second = await placement.inspect({ ...target, offset: 128 });
+  assert.equal(second.objects[0].name, "Edited");
+  assert.notEqual(first.sceneHash, second.sceneHash);
+  assert.deepEqual(state.requests, ["full", "page", "page", "page", "page"]);
+  await fs.writeFile(target.archive, "changed saved map");
+  await placement.inspect(target);
+  assert.deepEqual(state.requests.slice(-3), ["full", "page", "page"]);
+});
 
 test("filtered native properties stay bounded in a large placement scene", async (t) => {
   const f = await fixture(t);

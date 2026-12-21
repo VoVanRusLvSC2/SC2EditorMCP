@@ -6,46 +6,48 @@ export const triggerXmlCacheStats = () => cache.stats();
 
 export function inspectGuiVariables(xml: string, library = "") {
   const p = readTriggerXml(xml);
+  const standard = p.nodes.find((n) => n.tag === "Standard")?.attrs.Id ?? "";
   const libOf = (node: (typeof p.nodes)[number]) => {
     let current = node;
     while (current.parentId !== null) {
       current = p.nodes[current.parentId];
       if (current.tag === "Library") return current.attrs.Id ?? "";
     }
-    return p.nodes.find((n) => n.tag === "Standard")?.attrs.Id ?? "";
+    return standard;
   };
+  // Preserve first-match initializers and repeated owner references in XML order.
+  type Node = (typeof p.nodes)[number];
+  const ownersById = new Map<string, Node[]>();
+  const params = new Map<string, Map<string, Node>>();
+  for (const node of p.nodes) {
+    if (node.tag === "Element" && node.attrs.Type === "Param") {
+      const scope = libOf(node);
+      const entries = params.get(scope) ?? new Map<string, Node>();
+      if (!entries.has(node.attrs.Id)) entries.set(node.attrs.Id, node);
+      params.set(scope, entries);
+    }
+    if (node.tag !== "Variable" || node.attrs.Type !== "Variable" || node.parentId === null)
+      continue;
+    const owner = p.nodes[node.parentId];
+    if (owner.tag !== "Element" || !["Trigger", "FunctionDef", "Structure"].includes(owner.attrs.Type))
+      continue;
+    if ((node.attrs.Library ?? libOf(node)) !== library) continue;
+    const list = ownersById.get(node.attrs.Id) ?? [];
+    list.push(owner);
+    ownersById.set(node.attrs.Id, list);
+  }
   return p.nodes
     .filter((n) => n.tag === "Element" && n.attrs.Type === "Variable" && libOf(n) === library)
     .map((n) => {
       const variableType = n.childIds.map((i) => p.nodes[i]).find((c) => c.tag === "VariableType");
       const children = variableType?.childIds.map((i) => p.nodes[i]) ?? [];
       const identifier = n.childIds.map((i) => p.nodes[i]).find((c) => c.tag === "Identifier");
-      const owners = p.nodes
-        .filter(
-          (ref) =>
-            ref.tag === "Variable" &&
-            ref.attrs.Type === "Variable" &&
-            ref.attrs.Id === n.attrs.Id &&
-            (ref.attrs.Library ?? libOf(ref)) === library &&
-            ref.parentId !== null,
-        )
-        .map((ref) => p.nodes[ref.parentId!])
-        .filter(
-          (owner) =>
-            owner.tag === "Element" &&
-            ["Trigger", "FunctionDef", "Structure"].includes(owner.attrs.Type),
-        );
+      const owners = ownersById.get(n.attrs.Id) ?? [];
       const valueRef = n.childIds
           .map((i) => p.nodes[i])
           .find((c) => c.tag === "Value" && c.attrs.Type === "Param"),
         initializer = valueRef
-          ? p.nodes.find(
-              (e) =>
-                e.tag === "Element" &&
-                e.attrs.Type === "Param" &&
-                e.attrs.Id === valueRef.attrs.Id &&
-                libOf(e) === (valueRef.attrs.Library ?? library),
-            )
+          ? params.get(valueRef.attrs.Library ?? library)?.get(valueRef.attrs.Id)
           : undefined,
         value = initializer?.childIds.map((i) => p.nodes[i]).find((c) => c.tag === "Value");
       return {

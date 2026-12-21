@@ -38,6 +38,30 @@ export async function inspectLocales(archive: string) {
   const manifest = await inspectArchive(archive, { timeoutMs: 8000 }).catch(() => undefined);
   return manifest && localeRisk(manifest.entries);
 }
+/** Cache only derived locale names. A fresh archive digest is required for every lookup.
+ * Save always collects its own complete inventory, independently of this read-only hint. */
+export class LocaleRevision {
+  private entry?: { archive: string; sha256: string; locales: string[]; multiple: boolean };
+
+  async read(
+    archive: string,
+    sha256: string,
+    digest: (file: string) => Promise<string>,
+    inspect = inspectLocales,
+  ) {
+    const cached = this.entry;
+    if (cached?.archive === archive && cached.sha256 === sha256)
+      return { locales: cached.locales.slice(), multiple: cached.multiple };
+
+    const risk = await inspect(archive);
+    if (!risk) return;
+    if ((await digest(archive)) !== sha256) throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED");
+    if (risk.locales.length <= 256)
+      this.entry = { archive, sha256, locales: risk.locales.slice(), multiple: risk.multiple };
+    return risk;
+  }
+}
+
 export async function savedInventory(archive: string) {
   if (!archiveBackendAvailable()) return;
   const manifest = await inspectArchive(archive, { timeoutMs: 8000 }).catch(() => undefined);

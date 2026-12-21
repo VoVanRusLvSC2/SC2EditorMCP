@@ -6,6 +6,7 @@ import * as z from "zod/v4";
 import { liveCounters } from "../../core/livePerformance.js";
 import { withEditorSeries } from "./editorLease.js";
 import {
+  UnconfirmedMove,
   checkState,
   executeStep,
   prepare,
@@ -31,6 +32,7 @@ const recordSchema = z.object({
   saved: z.boolean(),
   phase: z.string(),
   reason: z.string().optional(),
+  providerReason: z.string().optional(),
   savedSha256: z.string().optional(),
   receipts: z
     .array(
@@ -291,6 +293,7 @@ export class EditSeries {
       r.status = "applied";
       r.phase = "complete";
     } catch (error) {
+      if (error instanceof UnconfirmedMove) r.providerReason = error.providerReason;
       r.status = inflight ? "unknown" : "stopped";
       r.reason = String(error).match(/LIVE_[A-Z0-9_]+/)?.[0] ?? "LIVE_SEQUENCE_INTERRUPTED";
     }
