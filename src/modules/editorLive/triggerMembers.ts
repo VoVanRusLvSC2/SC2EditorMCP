@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { PendingComponent } from "./pendingComponent.js";
 import { readTriggerTreePages } from "./triggerTreePages.js";
-import { structuralTree, verifyTriggerInsertion, type TriggerTreeItem } from "./triggerPaths.js";
+import { changedLibraryCaption, projectLibraryCaptions, structuralTree, verifyTriggerInsertion, type TriggerTreeItem } from "./triggerPaths.js";
 import { declarationPath, triggerDeclarationSchema, triggerMemberPanes as panes, type DeclarationContext } from "./triggerDeclaration.js";
 import { liveFileDigest } from "./identity.js";
 
@@ -166,9 +166,11 @@ async function finish(c: DeclarationContext, record: z.infer<typeof recordSchema
     owner = declarationPath(left.items, record.path);
   // Recovery reselects the recorded owner only after checking the complete root
   // graph. It does not repeat creation, edit a field or commit a dialog.
-  if (
-    JSON.stringify(structuralTree(left.items)) !== JSON.stringify(structuralTree(record.left.items))
-  )
+  const beforeRoot = structuralTree(record.left.items);
+  const currentRoot = structuralTree(left.items);
+  const dirtyOwner = changedLibraryCaption(beforeRoot, currentRoot, record.path);
+  const comparable = dirtyOwner ? projectLibraryCaptions(currentRoot, new Set([dirtyOwner])) : currentRoot;
+  if (JSON.stringify(comparable) !== JSON.stringify(beforeRoot))
     throw Error("LIVE_TRIGGER_MEMBER_ROOT_CHANGED");
   await c.desktop.command(c.window, 69, { field: "preflight" });
   await c.desktop.command(c.window, 55, {

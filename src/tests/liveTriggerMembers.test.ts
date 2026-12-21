@@ -33,6 +33,8 @@ let nextPid = 988100;
 async function fixture(
   t: test.TestContext,
   options: {
+    dirtyOwner?: boolean;
+    otherDirty?: boolean;
     lostAck?: boolean;
     lostObservation?: boolean;
     collateral?: boolean;
@@ -57,6 +59,7 @@ async function fixture(
     createdName = "",
     starts = 0,
     observations = 0;
+  if (options.otherDirty) left.push(row("3", "0", 0, "OTHER"));
   const calls: Array<{ op: number; args: any }> = [];
   const desktop = {
     windows: async () => [window],
@@ -84,6 +87,8 @@ async function fixture(
       if (op === 55) return { selectionRequested: true };
       if (op === 51) {
         starts++;
+        if (options.dirtyOwner) left[0] = { ...left[0], text: "MAIN*" };
+        if (options.otherDirty) left[2] = { ...left[2], text: "OTHER*" };
         token = args.token;
         createdName = args.value.split(":").slice(2).join(":");
         const parameter = args.field === "trigger.parameter",
@@ -168,6 +173,14 @@ test("a local variable follows the same guarded creation workflow", async (t) =>
     r = await createTriggerMember(f.c, { ...f.input, kind: "local", name: "Result" });
   assert.equal(r.status, "needs_parameters");
   assert.equal(f.calls.find((x) => x.op === 51)?.args.field, "trigger.local");
+});
+test("only the owning library may gain a dirty marker during member creation", async (t) => {
+  for (const otherDirty of [false, true]) {
+    const f = await fixture(t, { dirtyOwner: true, otherDirty });
+    const result = await createTriggerMember(f.c, { ...f.input, kind: "local", name: "Amount" });
+    assert.equal(result.status, otherDirty ? "unknown" : "needs_parameters");
+    assert.equal(f.counts().starts, 1);
+  }
 });
 test("stale detail state and duplicate local/parameter names refuse before New", async (t) => {
   const f = await fixture(t);

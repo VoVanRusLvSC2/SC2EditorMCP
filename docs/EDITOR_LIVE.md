@@ -3314,3 +3314,21 @@ On the same isolated copy, `live.text.author` previewed and imported a short
 description. Post-save verification and readback agreed. Creating RelayHeading
 and editing its end color persisted 3C91E5. The old style hash was rejected by
 `LIVE_FONT_STYLE_STALE_OR_READ_ONLY` with the document still clean.
+
+### Native member recovery on an initially clean library
+
+On Editor 98745, creating a trigger local can append a dirty marker to the owning
+library caption. Recovery accepts that one transition only for a unique owner.
+The complete root graph, other captions, ancestry, ordering and state images must
+still match. Reuse the pending ID with `live.trigger.member_verify` after a lost
+response. Do not send New again. A verified default integer still requires the
+author to review its initial value.
+
+In the isolated SDK run, a pending RelayAmount local was recovered without a
+second creation. The native chooser offered it as a local integer. Reading back
+the mineral action confirmed 43 → RelayAmount → 43. Deleting the unused variable
+and creating SignalCount on a clean library produced the expected saved Galaxy
+declaration. The resulting script still added 43 minerals every 8.5 game seconds.
+The archived SHA-256 was
+`ae04fdfd39c2dd6a76061df7f69c7cd4fca3b57105dbd0cceeac9be965566ff9`.
+These checks cover the GUI and saved script. Gameplay remains unverified.
