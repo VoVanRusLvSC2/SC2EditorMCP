@@ -296,7 +296,7 @@ export class LiveTriggerPatches {
       }
     });
   }
-  private async arguments(target: { archive: string; windowId: string }, r: PatchRecord, s: Step, groupHistory: boolean) {
+  private async arguments(target: { archive: string; windowId: string }, r: PatchRecord, s: Step, groupHistory: boolean, detailHash?: string) {
     const spec = commands[s.command],
       args: Args = { ...s.args, ...target };
     if (spec.tree) {
@@ -356,6 +356,9 @@ export class LiveTriggerPatches {
         ...target, path: String(args.path), kind: args.kind as Parameters<LiveTriggers["memberList"]>[0]["kind"],
       });
       args.expectedDetailHash = members.detailFingerprint;
+    } else if (spec.detail && spec.parameter && !s.indexRef && detailHash) {
+      // Parameters reselects the exact path and validates this step's snapshot before opening a dialog.
+      args.expectedDetailHash = detailHash;
     } else if (spec.detail || s.indexRef) {
       const body = await this.triggers.details({
         ...target,
@@ -430,11 +433,12 @@ export class LiveTriggerPatches {
   ) {
     try {
       for (; r.next < r.steps.length;) {
-        const current = await this.triggers.snapshot({ ...target, paths: r.paths }, false, r.rowStatePaths);
+        const hashes = new Map<string, string>();
+        const current = await this.triggers.snapshot({ ...target, paths: r.paths }, false, r.rowStatePaths, hashes);
         if (current.sha256 !== r.sha256 || !same(current.graph, r.graph))
           throw Error("LIVE_TRIGGER_PATCH_CURRENT_GRAPH_CHANGED");
         const step = r.steps[r.next],
-          args = await this.arguments(target, r, step, groupHistory);
+          args = await this.arguments(target, r, step, groupHistory, hashes.get(String(step.args.path)));
         r.status = "running";
         r.inflight = { index: r.next, args, kind: "mutation" };
         await this.checkpoint(r, w);

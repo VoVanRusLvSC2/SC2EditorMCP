@@ -552,6 +552,7 @@ async function fixture(
     lost?: boolean;
     manualAt?: number;
     failSecondRead?: boolean;
+    snapshotHashes?: boolean;
     validation?: boolean;
     unknownSave?: boolean;
     failSnapshotAt?: number;
@@ -593,7 +594,8 @@ async function fixture(
       status: "stopped", submitted: false, mapMutation: false, reason: "LIVE_TRIGGER_DECLARATION_PARENT_CONTAINER_REQUIRED",
     }),
     mapLocales: async () => ({ active: options.activeLocale ?? "enUS", registered: ["enUS", "ruRU"] }),
-    snapshot: async (a: any) => {
+    snapshot: async (a: any, _startup: boolean, _scope: unknown, hashes?: Map<string, string>) => {
+      if (options.snapshotHashes) for (const path of a.paths) hashes?.set(path, String(value + 10));
       snapshots++;
       if (options.failSnapshotAt === snapshots) throw Error("lost post-edit observation");
       if (options.manualAt === snapshots) external++;
@@ -773,6 +775,17 @@ test("reusing a verified worker order leaves the map and unrelated unsaved edits
   assert.equal(lookup?.args.path, f.input.path);
   assert.equal(lookup?.args.player, 1);
   assert.equal(lookup?.args.regionName, "Ore Field");
+});
+
+test("parameter patches reuse only the current snapshot and still inspect each parameter", async t => {
+  const f = await fixture(t, { snapshotHashes: true });
+  const result = await f.patch.start({
+    ...f.input,
+    script: "bind itemIndex=1 parameterIndex=1 source=value value=7\nbind itemIndex=1 parameterIndex=1 source=value value=8",
+  });
+  assert.equal(result.status, "applied");
+  assert.equal(f.calls.filter(c => c.name === "details").length, 0);
+  assert.equal(f.calls.filter(c => c.name === "parameters").length, 2);
 });
 
 test("a patch refreshes guards, skips unchanged values, uses inserted aliases and saves once", async (t) => {

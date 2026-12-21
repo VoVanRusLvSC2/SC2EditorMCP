@@ -112,6 +112,7 @@ export interface TriggerSession {
     paths: readonly string[],
     startupStates?: StartupTriggerFlags[],
     rowStatePaths?: readonly RowFlagScope[],
+    detailHashes?: Map<string, string>,
   ) => Promise<Graph>;
   readonly snapshot: (
     input: Target & { paths: string[] },

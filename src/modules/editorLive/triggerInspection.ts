@@ -160,6 +160,7 @@ export async function nativeGraph(
   paths: readonly string[],
   startupStates?: StartupTriggerFlags[],
   rowStatePaths: readonly RowFlagScope[] = [],
+  detailHashes?: Map<string, string>,
 ): Promise<Graph> {
   const root = await ctx.fullTree(window);
   const bodies: Graph["bodies"] = [],
@@ -182,6 +183,7 @@ export async function nativeGraph(
         ? await ctx.triggerRowsWithFlags(window, selected.detail, typeof scope !== "string")
         : structuralTree(selected.detail.items);
       bodies.push({ path, items });
+      if (selected.detail.id === 134) detailHashes?.set(path, selected.detail.fingerprint);
       if (startupStates) {
         const { enabled, initiallyOn } = await ctx.selectedTriggerState(window, selected);
         startupStates.push({ path, enabled, initiallyOn });
@@ -205,6 +207,7 @@ export function snapshot(
   input: Target & { paths: string[] },
   readStartupStates = false,
   rowStatePaths: readonly RowFlagScope[] = [],
+  detailHashes?: Map<string, string>,
 ) {
   const a = triggerTargetSchema
     .extend({ paths: z.array(z.string().min(1).max(1024)).max(16) })
@@ -224,6 +227,7 @@ export function snapshot(
         a.paths,
         readStartupStates ? startupStates : undefined,
         rowStatePaths,
+        detailHashes,
       );
       if ((await ctx.archive(target.archive)).sha256 !== archive.sha256)
         throw Error("LIVE_TRIGGER_SNAPSHOT_CHANGED");

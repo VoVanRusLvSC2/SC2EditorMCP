@@ -421,6 +421,7 @@ export class LiveTriggers {
     paths: readonly string[],
     startupStates?: StartupTriggerFlags[],
     rowStatePaths: readonly RowFlagScope[] = [],
+    detailHashes?: Map<string, string>,
   ): Promise<Graph> {
     return triggerInspection.nativeGraph(
       this.triggerInspectionContext(),
@@ -428,6 +429,7 @@ export class LiveTriggers {
       paths,
       startupStates,
       rowStatePaths,
+      detailHashes,
     );
   }
   /** Complete visible GUI graphs for a journalled current-document operation. */
@@ -435,12 +437,14 @@ export class LiveTriggers {
     input: Target & { paths: string[] },
     readStartupStates = false,
     rowStatePaths: readonly RowFlagScope[] = [],
+    detailHashes?: Map<string, string>,
   ) {
     return triggerInspection.snapshot(
       this.triggerInspectionContext(),
       input,
       readStartupStates,
       rowStatePaths,
+      detailHashes,
     );
   }
   private async selectTrigger(
