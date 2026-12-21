@@ -26,6 +26,7 @@ const layoutId = z
   .refine((name) => name.toLowerCase() !== "descindex");
 export const documentSaveSchema = revisionTarget
   .extend({
+    pendingImportRemovalId: z.uuid().optional(),
     expectedLayoutChange: z
       .discriminatedUnion("op", [
         z.object({ op: z.literal("rename"), layout: layoutId, name: layoutId }).strict(),

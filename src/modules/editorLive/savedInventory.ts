@@ -62,12 +62,25 @@ export class LocaleRevision {
   }
 }
 
-export async function savedInventory(archive: string) {
+export async function savedInventory(
+  archive: string,
+  removal?: { path: string; phase: "before" | "after" },
+) {
   if (!archiveBackendAvailable()) return;
   const manifest = await inspectArchive(archive, { timeoutMs: 8000 }).catch(() => undefined);
   if (!manifest) return;
   const risk = localeRisk(manifest.entries);
   const rows = inventory(manifest.entries);
+  if (removal) {
+    const target = removal.path.toLowerCase();
+    const matches = manifest.entries.filter(
+      (e) => e.name.replaceAll("\\", "/").toLowerCase() === target,
+    );
+    if (removal.phase === "before") {
+      if (matches.length !== 1 || matches[0].locale !== 0 || !rows.has("0:" + target))
+        throw Error("LIVE_IMPORT_REMOVAL_SOURCE_UNCONFIRMED");
+    } else if (matches.length) throw Error("LIVE_IMPORT_REMOVAL_RETAINED");
+  }
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-save-"));
   try {
     const dir = path.join(tmp, "files");
@@ -147,7 +160,17 @@ export function compareInventory(
   before: Inventory | undefined,
   after: Inventory | undefined,
   change?: LayoutChange,
+  removedAsset?: string,
 ) {
+  const removedKey = removedAsset && "0:" + removedAsset.toLowerCase();
+  if (
+    removedAsset !== undefined &&
+    (change ||
+      !removedKey?.startsWith("0:assets/") ||
+      !before?.get(removedKey)?.digest ||
+      after?.has(removedKey))
+  )
+    throw Error("LIVE_IMPORT_REMOVAL_UNCONFIRMED");
   if (change && !before) throw Error("LIVE_LAYOUT_CHANGE_SOURCE_UNCONFIRMED");
   if (!before) return { status: "unavailable" as const, normalized: undefined };
   if (!after) throw Error("LIVE_SAVED_INVENTORY_UNREADABLE");
@@ -156,7 +179,7 @@ export function compareInventory(
     normalized: string[] = [],
     changed: string[] = [];
   for (const [id, entry] of before) {
-    if (id === verifiedLayout) continue;
+    if (id === verifiedLayout || id === removedKey) continue;
     const next = after.get(id);
     const emptied = id === "0:base.sc2data/gamedata.xml" && !entry.emptyIndex && next?.emptyIndex;
     if (!next || emptied) {
@@ -169,6 +192,7 @@ export function compareInventory(
   return {
     status: "present" as const,
     checked: before.size,
+    ...(removedAsset ? { verifiedImportRemoval: removedAsset } : {}),
     ...(change ? { verifiedLayoutChange: change } : {}),
     normalized,
     changed: changed.slice(0, 20),

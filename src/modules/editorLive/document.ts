@@ -17,6 +17,7 @@ import { acknowledgeSavedUiBuffers } from "./savedUiBuffer.js";
 import { acknowledgeSavedDataBuffers } from "./savedDataBuffer.js";
 import { dataGroupJournal, rememberNativeDataAnchor, transitionGroup } from "./dataGroupJournal.js";
 import { savedMidnightRgb } from "./savedLighting.js";
+import { pendingRemovalPath } from "./resourcePolicy.js";
 import { savedInventory, compareInventory, LocaleRevision, checkLayoutSource } from "./savedInventory.js";
 import { savedTriggerLibraryIds, verifySavedTriggerArtifacts } from "./savedTriggerArtifacts.js";
 import { readDocumentState } from "./documentState.js";
@@ -575,7 +576,13 @@ export class LiveDocument {
       const priorTriggerIds = watchTriggerArtifacts
         ? await savedTriggerLibraryIds(target.archive).catch(() => undefined)
         : undefined;
-      const inventory = await savedInventory(target.archive);
+      if (input.pendingImportRemovalId && input.expectedLayoutChange)
+        throw Error("LIVE_DOCUMENT_MULTIPLE_REMOVALS");
+      const removedAsset = input.pendingImportRemovalId
+        ? await pendingRemovalPath(latest, target.archive, before.sha256, input.pendingImportRemovalId)
+        : undefined;
+      const inventory = await savedInventory(target.archive, removedAsset ? { path: removedAsset, phase: "before" } : undefined);
+      if (removedAsset && !inventory) throw Error("LIVE_IMPORT_REMOVAL_SOURCE_UNCONFIRMED");
       if (inventory?.risk.multiple) {
         return {...receipt, status:"stopped" as const, saved:false,
           localeRisk: inventory.risk, error:"LIVE_SAVE_MULTIPLE_LOCALES", reason:"multiple_locales", safeToRetry:false,
@@ -688,7 +695,9 @@ export class LiveDocument {
               const triggerArtifacts = priorTriggerIds
                 ? await verifySavedTriggerArtifacts(target.archive, priorTriggerIds).catch(() => unavailable)
                 : watchTriggerArtifacts ? unavailable : undefined;
-              const componentInventory = compareInventory(inventory?.rows, inventory ? (await savedInventory(target.archive))?.rows : undefined, input.expectedLayoutChange);
+              const saved = inventory ? await savedInventory(target.archive,
+                removedAsset ? { path: removedAsset, phase: "after" } : undefined) : undefined;
+              const componentInventory = compareInventory(inventory?.rows, saved?.rows, input.expectedLayoutChange, removedAsset);
               if ((inventory || watchTriggerArtifacts || bufferReceipt.refreshedModuleCaptions?.length) &&
                   (await this.archive(target.archive)).sha256 !== after.sha256)
                 throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED_AFTER_NATIVE_SAVE");

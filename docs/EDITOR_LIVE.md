@@ -2762,10 +2762,25 @@ four ten-minute snapshots. Destination prefixes stay under `Assets/<folder>/`.
 
 On 98745, `live.import.remove` uses Data > Remove Files in the original Import
 module. Pass the exact saved `Assets/…` file path and `expectedSha256` from
-`live.document.status`. Request Save and use the removal's `pendingId` with
-`live.import.verify` to verify absence from the saved archive. Use the saved
+`live.document.status`. After `remove_submitted`, pass the returned `pendingId`
+as `pendingImportRemovalId` to `live.document.save`. Save checks the pending record
+against the process, archive and revision. It requires the exact asset to disappear
+and still checks every other nonempty component. Save a layout change separately.
+Use the same `pendingId` with `live.import.verify` to confirm absence from the archive. Use the saved
 revision for archive history. Check references from layouts, Data and triggers
 before removing a resource they use.
+
+On Editor 98745, the alternate Data menu uses 191 for Remove Files and 188
+for Import Files. The adapter checks the surrounding menu, exact label, enabled
+state, tree revision and selection before dispatch. Rebuild the native bridge
+with `npm run live:memory:build` after updating.
+
+Two isolated SDK cycles added and removed the same 3244-byte WAV. Both
+verified the saved resource and its later absence. Supplying the first removal
+receipt on the second cycle failed before Save even with identical archive bytes.
+Both cycles restored the starting archive SHA-256
+`f0fa49f29edbab4b548099e4418e73443e0905ffcebf64cce2b3b2a99b00fb3b`.
+This covers resource persistence. Playback was not tested.
 
 Direct replacements, reserved components, larger files and linked UI/Data/Text
 application retain their existing boundaries. `live.import.release` can release

@@ -44,6 +44,7 @@ export const liveMemorySources = [
   "font_style_create.inc",
   "text_create.inc",
   "text_entry.inc",
+  "import_remove.inc",
   "cutscene_preview.inc",
   "cutscene_seek.inc",
   "trigger_script.inc",

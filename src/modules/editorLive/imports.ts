@@ -12,45 +12,11 @@ import { documentDirty, type EditorWindow } from "./desktop.js";
 import { WindowsMemoryDesktop, type MemoryDesktop } from "./memoryDesktop.js";
 import { withEditorLease } from "./editorLease.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
-import { PendingComponent } from "./pendingComponent.js";
 import { stageImport, ImportTransfer, type StagedImport } from "./importTransfer.js";
 import { ComponentTransferError } from "./componentTransfer.js";
 import { documentTargetSchema } from "./document.js";
-import { forbiddenResourceName } from "./resourcePolicy.js";
+import { assetName, removalPath, nativeImportFileBytes, pendingImports, forbiddenResourceName } from "./resourcePolicy.js";
 
-const assetName = z
-  .string()
-  .min(1)
-  .max(96)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/)
-  .refine((n) => !n.includes("..") && !forbiddenResourceName(n), "Resource files only");
-const removalPath = z.string().max(127).regex(/^Assets\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9][A-Za-z0-9_.-]*$/)
-  .refine((entry) => assetName.safeParse(entry.split("/").at(-1)).success, "Resource files only");
-const nativeImportFileBytes = 16 * 1024 * 1024;
-const nativeImportBatchBytes = 64 * 1024 * 1024;
-const fileSchema = z
-  .object({
-    name: assetName,
-    size: z
-      .number()
-      .int()
-      .positive()
-      .max(nativeImportFileBytes),
-    sha256: z.string().regex(/^[a-f0-9]{64}$/),
-  })
-  .strict();
-const pendingIdentity = documentTargetSchema
-  .omit({ windowId: true })
-  .extend({
-    id: z.string().uuid(),
-    processId: z.number().int().positive(),
-    processStart: z.string().regex(/^\d+$/),
-    archiveSha256: z.string().regex(/^[a-f0-9]{64}$/),
-  });
-const pendingSchema = z.union([
-  pendingIdentity.extend({ prefix: z.string().max(96), files: z.array(fileSchema).min(1).max(16) }).strict(),
-  pendingIdentity.extend({ removePath: removalPath }).strict(),
-]);
 export const importPrepareSchema = documentTargetSchema
   .extend({
     replaceExisting: z.boolean().default(false),
@@ -73,6 +39,7 @@ export const importRemoveSchema = documentTargetSchema.extend({
 export const importVerifySchema = documentTargetSchema
   .extend({ pendingId: z.string().uuid() })
   .strict();
+const nativeImportBatchBytes = 64 * 1024 * 1024;
 const treeSchema = z.object({
   trees: z.array(
     z.object({
@@ -110,11 +77,7 @@ export class LiveImports {
   private closed = false;
   private active?: Promise<unknown>;
   private readonly snapshots = new Map<string, Snapshot>();
-  private readonly pending = new PendingComponent(
-    "pending-imports",
-    pendingSchema,
-    "LIVE_IMPORT_PENDING",
-  );
+  private readonly pending = pendingImports;
   constructor(
     private readonly workspace: Workspace,
     private readonly desktop: MemoryDesktop = new WindowsMemoryDesktop(),

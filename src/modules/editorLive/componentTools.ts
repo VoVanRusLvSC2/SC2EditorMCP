@@ -50,7 +50,7 @@ export function registerComponentTools(server: McpServer, live: EditorLiveWorksp
     "live.import.remove",
     {
       description:
-        "Remove one exact saved Assets file with the original Import module. Pin the current archive SHA-256 and exact resource path. Request native Save, then verify the pending removal. Map references are left as authored.",
+        "Remove one exact saved Assets file with the original Import module. Pin the current archive SHA-256 and exact resource path. After remove_submitted, pass pendingId as pendingImportRemovalId to live.document.save, then use pendingId with live.import.verify. Map references are left as authored.",
       inputSchema: importRemoveSchema,
     },
     async (a) => result(await live.imports.remove(a)),
