@@ -253,6 +253,7 @@ export function helpFor(section?: (typeof helpSections)[number]) {
       };
     case "text":
       return {
+        set: 'text set key=Mission/Title value="Relay Signal"',
         command:
           "text style id=MissionTitle create=true template=StandardExtendedTemplate height=24",
         lookup: "text.context response=compact with the known styleFile",
