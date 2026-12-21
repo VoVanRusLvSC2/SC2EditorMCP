@@ -64,8 +64,14 @@ async function inspectLine(
   const { index, media } = resources;
   const line = index.line(input.conversation, input.line);
   const speaker = line.speaker;
-  if (!speaker || !line.soundLink || !line.asset || !line.subtitle?.trim())
-    throw Error("DIALOGUE_SPEAKER_AUDIO_OR_SUBTITLE_MISSING");
+  if (!speaker || !line.soundLink || !line.asset || !line.subtitle?.trim()) {
+    const missing: string[] = [];
+    if (!speaker) missing.push("speaker");
+    if (!line.soundLink) missing.push("soundLink");
+    if (!line.asset) missing.push("audio asset");
+    if (!line.subtitle?.trim()) missing.push("localized subtitle");
+    throw Error("DIALOGUE_SPEAKER_AUDIO_OR_SUBTITLE_MISSING: " + missing.join(", "));
+  }
   if (line.loop || !Number.isFinite(line.pitch) || line.pitch <= 0)
     throw Error("DIALOGUE_INVALID_PLAYBACK");
   const portrait = input.portrait ?? index.character(speaker).portrait;
