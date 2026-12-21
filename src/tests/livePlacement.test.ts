@@ -33,6 +33,9 @@ async function fixture(t: test.TestContext) {
       acceptsFiles: true,
     } as EditorWindow,
     objects: [{ row: 0, key: "100", type: "Lamp", name: "Original", x: 2, y: 4 }],
+    unstableAfterCommit: false,
+    synchronous: false,
+    waits: [] as number[],
     oversized: false,
     requests: [] as string[],
     selected: "100",
@@ -62,7 +65,9 @@ async function fixture(t: test.TestContext) {
     layer: state.layer,
     count: state.objects.length,
     selectedKey: state.selected,
-    sceneHash: JSON.stringify(state.objects),
+    sceneHash: state.unstableAfterCommit && state.calls.includes(36)
+      ? "changing-" + state.calls.length
+      : JSON.stringify(state.objects),
     preview: state.preview,
     objects: state.objects.map(({ row, key, type, name }) => ({ row, key, type, name })),
   });
@@ -110,6 +115,7 @@ async function fixture(t: test.TestContext) {
         }
         if (op === 32) {
           state.selected = a.field!;
+          if (state.synchronous) return { selectionConfirmed: true, selection: item().row, type: item().type };
           return { selectionRequested: true };
         }
         if (op === 39) {
@@ -186,7 +192,7 @@ async function fixture(t: test.TestContext) {
       },
     },
     () => state.blocked,
-    async () => {},
+    async ms => { state.waits.push(ms); },
   );
   t.after(() => placement.close());
   const target = { archive, windowId: "123" };
@@ -194,6 +200,32 @@ async function fixture(t: test.TestContext) {
   const write = { snapshotId: inspect.snapshotId, objectKey: "100", x: 12, y: 4, name: "Z lamp" };
   return { state, placement, target, write, root };
 }
+
+test("unsettled scene after a committed move stops the sequence without replay", async t => {
+  const { state, placement, write } = await fixture(t);
+  state.unstableAfterCommit = true;
+  let chained = false;
+  const result = await placement.move(write, () => { chained = true; });
+  assert.equal(result.status, "unknown");
+  assert.match(String(result.error), /LIVE_PLACEMENT_SCENE_NOT_SETTLED/);
+  assert.equal(result.retryMutation, false);
+  assert.equal(chained, false);
+  assert.equal(state.calls.filter(op => op === 36).length, 1);
+  assert.equal(state.objects[0].x, write.x);
+});
+
+test("only a synchronously confirmed placement skips the selection delay", async t => {
+  for (const synchronous of [false, true]) {
+    const { state, placement, write } = await fixture(t);
+    state.synchronous = synchronous;
+    state.waits.length = 0;
+    await placement.move(write);
+    assert.equal(state.waits.filter(ms => ms === 100).length, synchronous ? 0 : 2);
+    assert.equal(state.calls.filter(op => op === 36).length, 1);
+    assert.equal(state.calls.filter(op => op === 35).length, 2);
+    assert.equal(state.objects[0].x, write.x);
+  }
+});
 
 test("oversized placement reads reuse only the page protocol for this document revision", async t => {
   const { placement, target, state } = await fixture(t);

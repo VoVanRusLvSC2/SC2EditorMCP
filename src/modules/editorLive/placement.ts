@@ -367,13 +367,15 @@ export class LivePlacement {
   }
   private async select(s: Snapshot, item: Item) {
     const token = randomUUID();
-    await this.command(s, 32, {
+    const reply = await this.command(s, 32, {
       unit: String(item.row),
       field: item.key,
       expected: item.type,
       token,
-    });
-    await this.pause(100);
+    }) as { selectionConfirmed?: boolean; selection?: number; type?: string } | undefined;
+    // Older adapters post mouse messages. Only the synchronous list path verifies the selected row.
+    if (reply?.selectionConfirmed !== true || reply.selection !== item.row || reply.type !== item.type)
+      await this.pause(100);
     return (await this.window(s.target, s.window)).enabled ? undefined : token;
   }
   private async properties(s: Snapshot, item: Item) {
@@ -467,14 +469,15 @@ export class LivePlacement {
     );
     await this.waitEnabled(s);
     let scene = await this.scene(s, s.scene),
-      stable = "";
-    for (let i = 0; i < 30; i++) {
+      stable: string | undefined;
+    for (let i = 0; ; i++) {
       const named =
         !input.name ||
         scene.objects.filter((o) => o.name === input.name && o.type === object.type).length === 1;
       const cleared =
         input.name !== "" || !before.name || !scene.objects.some((o) => o.name === before.name);
       if (named && cleared && stable === scene.sceneHash) break;
+      if (i >= 30) throw Error("LIVE_PLACEMENT_SCENE_NOT_SETTLED");
       stable = scene.sceneHash;
       await this.pause(50);
       scene = await this.scene(s, scene);

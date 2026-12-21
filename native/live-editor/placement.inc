@@ -500,7 +500,7 @@ static void PlacementExecute(LiveDataRequest *b, HWND root, bool currentTerrain 
         Fail(b, L"LIVE_PLACEMENT_SELECTION_UNCONFIRMED");
         return;
       }
-      Result(b, L"{\"selectedRow\":" + std::to_wstring(row) + L",\"selection\":" +
+      Result(b, L"{\"selectedRow\":" + std::to_wstring(row) + L",\"selectionConfirmed\":true,\"selection\":" +
                     std::to_wstring(row) + L",\"type\":" + Quote(PlacementType(list, row)) +
                     L",\"mapMutation\":false}");
       return;
