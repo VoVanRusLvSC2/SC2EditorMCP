@@ -262,7 +262,8 @@ export class LiveUi {
             const archiveUnchanged = (await currentArchive(this.workspace.root, target.archive)).sha256 === expectedSha256;
             if (nativeRootVerified && archiveUnchanged) this.invalidateLayout(target);
             return { ...receipt, status: nativeRootVerified && archiveUnchanged ? "removed" : "verification_failed",
-              nativeRootVerified, archiveUnchanged };
+              nativeRootVerified, archiveUnchanged,
+              ...(nativeRootVerified && archiveUnchanged ? { expectedLayoutChange: { op: "remove", layout: target.layout } } : {}) };
           }
           throw Error("LIVE_UI_REMOVE_TIMEOUT");
         } catch (error) {
@@ -340,6 +341,8 @@ export class LiveUi {
             ...receipt,
             status: nativeRootVerified && nativeXmlVerified && archiveUnchanged ? "renamed" : "verification_failed",
             nativeRootVerified, nativeXmlVerified, archiveUnchanged,
+            ...(nativeRootVerified && nativeXmlVerified && archiveUnchanged
+              ? { expectedLayoutChange: { op: "rename", layout: target.layout, name } } : {}),
           };
         } catch (error) {
           return { ...receipt, status: "unknown", error: String(error),

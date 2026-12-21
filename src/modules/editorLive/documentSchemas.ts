@@ -15,17 +15,29 @@ import {
   liveRegionCreateShape,
   liveRegionShapePatch,
 } from "./componentTransfer.js";
-export const documentSaveSchema = documentTargetSchema
+const revisionTarget = documentTargetSchema
   .extend({
     expectedSha256: z.string().regex(/^[a-f0-9]{64}$/),
+  })
+  .strict();
+const layoutId = z
+  .string()
+  .regex(/^[A-Za-z_][A-Za-z0-9_]{0,79}$/)
+  .refine((name) => name.toLowerCase() !== "descindex");
+export const documentSaveSchema = revisionTarget
+  .extend({
+    expectedLayoutChange: z
+      .discriminatedUnion("op", [
+        z.object({ op: z.literal("rename"), layout: layoutId, name: layoutId }).strict(),
+        z.object({ op: z.literal("remove"), layout: layoutId }).strict(),
+      ])
+      .optional(),
   })
   .strict();
 export const documentHistoryActionSchema = documentTargetSchema
   .extend({ historyId: z.uuid() })
   .strict();
-export const documentSaveRecoverySchema = documentSaveSchema
-  .extend({ revisionId: z.uuid() })
-  .strict();
+export const documentSaveRecoverySchema = revisionTarget.extend({ revisionId: z.uuid() }).strict();
 export const documentMapOptionsSchema = documentTargetSchema
   .extend({
     expectedSha256: documentSaveSchema.shape.expectedSha256.optional(),

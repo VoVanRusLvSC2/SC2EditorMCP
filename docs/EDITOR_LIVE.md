@@ -3242,3 +3242,26 @@ Apply the prepared revision and open **Text → Font Styles** with the map selec
 the data source. Normal map export adds the native font component and its version
 marker when missing. Existing native version markers are preserved. The change
 can be reversed with the same-file refresh history.
+
+### Saving an intentional UI layout rename or removal
+
+After a verified `live.ui.rename` or `live.ui.remove`, pass the returned
+`expectedLayoutChange` unchanged to `live.document.save` with the original archive SHA-256.
+Save one layout change at a time. The saved index must reflect exactly that change.
+A rename must preserve the layout bytes. Unsupported indexes, conflicting names and
+missing source layouts block the operation before native Save. Without this option,
+a missing layout still counts as component loss. If verification fails after Save,
+keep the backup and inspect the saved archive and pending history before any retry.
+
+Local regression evidence (2026-12-21, isolated RelayProof02.SC2Map, SDK client)
+
+| Operation | Native result | Save ms | Archive SHA-256 |
+| --- | --- | ---: | --- |
+| Create RelaySignal | created | 2307 | ed86bdb0206bd25b10cb3a8469662544881d18cf1cbb1674bc82190d36dfe01e |
+| Rename to RelayMonitor | renamed | 2303 | b885262f2b1b3c984346d2686379306b030162b6e5f85bd2f539ec20ce76529b |
+| Read, release and remove RelayMonitor | removed | 2675 | d88df480a97172638bdfd7c8cc5001e7510439b50729a1fb133b41fa3fa62163 |
+
+Both destructive changes returned verifiedLayoutChange with 33 components checked.
+The read after rename returned 74 bytes with SHA-256
+`d7adc5335c2ee656df284db95040329837c0eab40b7f59dbeba5ea8c6e04f84e`.
+Timings cover the save call only. This run did not verify gameplay or a cold reopen.

@@ -8,7 +8,7 @@ import {
   type ArchiveEntry,
 } from "../../archive/archiveAdapter.js";
 
-type Component = { digest?: string; emptyIndex: boolean };
+type Component = { digest?: string; emptyIndex: boolean; layouts?: string[] };
 type Inventory = Map<string, Component>;
 const key = (entry: ArchiveEntry) =>
   entry.locale + ":" + entry.name.replaceAll("\\", "/").toLowerCase();
@@ -79,6 +79,8 @@ export async function savedInventory(archive: string) {
       const file = entry.localPath.replaceAll("\\", "/");
       row.digest = verification.contentSha256[file];
       if (!row.digest) throw Error("LIVE_SAVED_HASH_MISSING: " + file);
+      if (id === layoutIndex && entry.size <= 1024 * 1024)
+        row.layouts = layoutIncludes(await fs.readFile(path.join(dir, file), "utf8"));
       if (entry.locale === 0 && id === "0:base.sc2data/gamedata.xml" && entry.size <= 256)
         row.emptyIndex = emptyIncludes(await fs.readFile(path.join(dir, file)));
     }
@@ -87,13 +89,74 @@ export async function savedInventory(archive: string) {
     await fs.rm(tmp, { recursive: true, force: true, maxRetries: 4 });
   }
 }
-export function compareInventory(before: Inventory | undefined, after: Inventory | undefined) {
-  if (!before) return { status: "unavailable" as const };
+type LayoutChange =
+  { op: "rename"; layout: string; name: string } | { op: "remove"; layout: string };
+const layoutKey = (name: string) => "0:base.sc2data/ui/layout/" + name.toLowerCase() + ".sc2layout";
+const layoutIndex = layoutKey("DescIndex");
+
+// Recognize only the native flat index. Preserve unsupported XML without authorizing loss.
+export function layoutIncludes(source: string) {
+  const body = /^\uFEFF?\s*(?:<\?xml[^?]*\?>\s*)?<Desc>([\s\S]*)<\/Desc>\s*$/.exec(source)?.[1];
+  if (body === undefined) return;
+  const names: string[] = [];
+  const rest = body.replace(
+    /<Include\s+path="UI\/Layout\/([A-Za-z_][A-Za-z0-9_]{0,79})\.SC2Layout"\s*\/>/g,
+    (_, name: string) => {
+      names.push(name.toLowerCase());
+      return "";
+    },
+  );
+  if (!rest.trim() && new Set(names).size === names.length) return names.sort();
+}
+
+export function checkLayoutSource(before: Inventory | undefined, change: LayoutChange) {
+  const valid = (n: string) =>
+    /^[A-Za-z_][A-Za-z0-9_]{0,79}$/.test(n) && layoutKey(n) !== layoutIndex;
+  const layouts = before?.get(layoutIndex)?.layouts;
+  if (
+    (change.op !== "remove" && change.op !== "rename") ||
+    !valid(change.layout) ||
+    !before?.get(layoutKey(change.layout))?.digest ||
+    !layouts?.includes(change.layout.toLowerCase()) ||
+    (change.op === "rename" &&
+      (!valid(change.name) ||
+        before.has(layoutKey(change.name)) ||
+        layouts.includes(change.name.toLowerCase())))
+  )
+    throw Error("LIVE_LAYOUT_CHANGE_SOURCE_UNCONFIRMED");
+  return layouts;
+}
+
+function checkLayoutResult(before: Inventory, after: Inventory, change: LayoutChange) {
+  const old = layoutKey(change.layout);
+  const expected = checkLayoutSource(before, change).filter(
+    (name) => name !== change.layout.toLowerCase(),
+  );
+  if (after.has(old)) throw Error("LIVE_LAYOUT_CHANGE_SOURCE_RETAINED");
+  if (change.op === "rename") {
+    if (after.get(layoutKey(change.name))?.digest !== before.get(old)?.digest)
+      throw Error("LIVE_LAYOUT_CHANGE_CONTENT_MISMATCH");
+    expected.push(change.name.toLowerCase());
+  }
+  if (JSON.stringify(expected.sort()) !== JSON.stringify(after.get(layoutIndex)?.layouts))
+    throw Error("LIVE_LAYOUT_CHANGE_INDEX_MISMATCH");
+  return old;
+}
+
+export function compareInventory(
+  before: Inventory | undefined,
+  after: Inventory | undefined,
+  change?: LayoutChange,
+) {
+  if (change && !before) throw Error("LIVE_LAYOUT_CHANGE_SOURCE_UNCONFIRMED");
+  if (!before) return { status: "unavailable" as const, normalized: undefined };
   if (!after) throw Error("LIVE_SAVED_INVENTORY_UNREADABLE");
+  const verifiedLayout = change ? checkLayoutResult(before, after, change) : undefined;
   const missing: string[] = [],
     normalized: string[] = [],
     changed: string[] = [];
   for (const [id, entry] of before) {
+    if (id === verifiedLayout) continue;
     const next = after.get(id);
     const emptied = id === "0:base.sc2data/gamedata.xml" && !entry.emptyIndex && next?.emptyIndex;
     if (!next || emptied) {
@@ -106,6 +169,7 @@ export function compareInventory(before: Inventory | undefined, after: Inventory
   return {
     status: "present" as const,
     checked: before.size,
+    ...(change ? { verifiedLayoutChange: change } : {}),
     normalized,
     changed: changed.slice(0, 20),
     changedCount: changed.length,

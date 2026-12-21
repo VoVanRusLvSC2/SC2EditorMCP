@@ -17,7 +17,7 @@ import { acknowledgeSavedUiBuffers } from "./savedUiBuffer.js";
 import { acknowledgeSavedDataBuffers } from "./savedDataBuffer.js";
 import { dataGroupJournal, rememberNativeDataAnchor, transitionGroup } from "./dataGroupJournal.js";
 import { savedMidnightRgb } from "./savedLighting.js";
-import { savedInventory, compareInventory, LocaleRevision } from "./savedInventory.js";
+import { savedInventory, compareInventory, LocaleRevision, checkLayoutSource } from "./savedInventory.js";
 import { savedTriggerLibraryIds, verifySavedTriggerArtifacts } from "./savedTriggerArtifacts.js";
 import { readDocumentState } from "./documentState.js";
 import { resolveEditorModuleContext } from "./triggerContext.js";
@@ -581,6 +581,7 @@ export class LiveDocument {
           localeRisk: inventory.risk, error:"LIVE_SAVE_MULTIPLE_LOCALES", reason:"multiple_locales", safeToRetry:false,
           recovery:"Keep the document open. Review all affected locales before saving. Native Save can drop inactive translations."};
       }
+      if (input.expectedLayoutChange) checkLayoutSource(inventory?.rows, input.expectedLayoutChange);
       const revision = await beginSavedRevision(this.root, target.archive, before.sha256, latest);
       if ((await this.archive(target.archive)).sha256 !== before.sha256)
         throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED");
@@ -687,7 +688,7 @@ export class LiveDocument {
               const triggerArtifacts = priorTriggerIds
                 ? await verifySavedTriggerArtifacts(target.archive, priorTriggerIds).catch(() => unavailable)
                 : watchTriggerArtifacts ? unavailable : undefined;
-              const componentInventory = compareInventory(inventory?.rows, inventory ? (await savedInventory(target.archive))?.rows : undefined);
+              const componentInventory = compareInventory(inventory?.rows, inventory ? (await savedInventory(target.archive))?.rows : undefined, input.expectedLayoutChange);
               if ((inventory || watchTriggerArtifacts || bufferReceipt.refreshedModuleCaptions?.length) &&
                   (await this.archive(target.archive)).sha256 !== after.sha256)
                 throw Error("LIVE_DOCUMENT_ARCHIVE_CHANGED_AFTER_NATIVE_SAVE");
