@@ -2,7 +2,7 @@ import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
-import {ModkitIntegration} from '../../integrations/modkit/runtime.js';
+import {ModkitIntegration,modkitAvailable,modkitTerrainAvailable} from '../../integrations/modkit/runtime.js';
 import {minimapTga} from './minimap.js';
 import type {MinimapRequest,NativeMinimapWorkspace} from './nativeMinimap.js';
 import { VerifiedArtifactCache } from "../../core/verifiedArtifacts.js";
@@ -66,8 +66,14 @@ export class MapPreviewWorkspace {
   async preview(request: MapPreviewRequest) {
     return this.modkit.exclusive(async () => {
       const started = performance.now(),
-        snapshot = await this.modkit.snapshot(request.directory),
-        backend = await this.modkit.port();
+        snapshot = await this.modkit.snapshot(request.directory);
+      if (request.mode === "topdown" && !modkitAvailable() && modkitTerrainAvailable()) {
+        if (request.camera) throw Error("MODKIT_OVERVIEW_CAMERA_UNSUPPORTED");
+        if (!(await fs.stat(snapshot.target)).isDirectory()) throw Error("MODKIT_OVERVIEW_COMPONENT_DIRECTORY_REQUIRED");
+        const { terrainOverview } = await import("./terrainOverview.js");
+        return terrainOverview(this.modkit,snapshot,request,started);
+      }
+      const backend = await this.modkit.port();
       const key = JSON.stringify([
         snapshot.revision,
         request.maxModels,

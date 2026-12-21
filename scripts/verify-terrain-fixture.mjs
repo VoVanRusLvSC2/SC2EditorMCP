@@ -43,4 +43,47 @@ export async function verifyTerrain(root, session) {
       assert.deepEqual(v.items, Array.from(expected.subarray(4 + offset, 4 + offset + 10)));
     }
   });
+  const minimap = join(root, "Minimap.tga");
+  const original = await readFile(minimap);
+  let hash;
+  await session(root, async (call) => {
+    const preview = await call("map.preview", {
+      mode: "topdown",
+      output: "both",
+      width: 320,
+      height: 192,
+    });
+    const png = await readFile(preview.files.png);
+    assert.equal(png.readUInt32BE(16), 320);
+    assert.equal(png.readUInt32BE(20), 192);
+    if (preview.renderer === "mapOverviewToPng") {
+      assert.equal(preview.engineValidated, false);
+      assert.ok((await readFile(preview.files.html, "utf8")).includes(png.toString("base64")));
+    }
+    const plan = await call("map.minimap.rebuild", {
+      backend: "overview",
+      size: 128,
+      dryRun: false,
+      stage: true,
+    });
+    assert.ok(plan.staged && !plan.saved && plan.transactionId);
+    hash = plan.sha256;
+    assert.deepEqual(await readFile(minimap), original);
+    const saved = await call("map.save", { transactionId: plan.transactionId, dryRun: false });
+    assert.ok(saved.saved);
+  });
+  await session(root, async (call) => {
+    const bytes = await readFile(minimap);
+    assert.equal(digest(bytes), hash);
+    assert.equal(bytes.length, 18 + 128 * 128 * 3 + 26);
+    assert.equal(bytes.readUInt16LE(12), 128);
+    assert.equal(bytes.readUInt16LE(14), 128);
+    assert.equal(bytes[16], 24);
+    const again = await call("map.minimap.rebuild", {
+      backend: "overview",
+      size: 128,
+      dryRun: true,
+    });
+    assert.equal(again.sha256, hash);
+  });
 }

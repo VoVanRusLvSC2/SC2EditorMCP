@@ -138,5 +138,13 @@ export function createTerrainApi(f,n,overview){
       catalogFootprints:!!catalogSnapshot,catalog:catalogStatus,engineValidated:false,limitations:catalogSnapshot?['Static placed-object footprints; live unit state, exact movement radius and engine pathfinding are not simulated']:['Terrain and authored masks only; catalog=false omits effective footprints and live unit state']},png:n.navigationToPng(map,nav,{spatial,routes:found?[found]:[],overview:{catalog:catalogSnapshot,pixelsPerCell:Math.max(1,Math.min(32,Math.floor(maxSize/Math.max(spatial.width,spatial.height))))}})};
   }
   const fit=(files,request)=>{guardRampInputs(files);const template=nativeRampTemplate(f,files,request),all=f.rankDiagonalCliffRampPlacements([template],request.crossings.map(p=>[p.x,p.y]),[request.uphill.x,request.uphill.y]);return {total:all.length,candidates:all.slice(0,16).map(c=>({...c,offsetX:c.center[0]-template.ramp.frames.mid.center[0],offsetY:c.center[1]-template.ramp.frames.mid.center[1]})),engineValidated:false};};
-  return {inspect,plan,navigation,read,dimensions,fit,catalogQueries};
+  function renderOverview(files,{width,height}){
+    for(const [name,bytes] of files)guardTerrainBytes(name,bytes);
+    const dims=dimensions(files);
+    if(dims.width<1||dims.height<1||dims.width>256||dims.height>256)throw Error("MODKIT_OVERVIEW_DIMENSIONS");
+    const map=f.parseMapEntries(files,{onError:name=>{throw Error("MODKIT_OVERVIEW_COMPONENT_INVALID: "+name);}});
+    const pixelsPerCell=Math.max(1,Math.min(8,Math.ceil(Math.min(width/dims.width,height/dims.height))));
+    return overview.mapOverviewToPng(map,{pixelsPerCell});
+  }
+  return {inspect,plan,navigation,read,dimensions,fit,catalogQueries,overview:renderOverview};
 }

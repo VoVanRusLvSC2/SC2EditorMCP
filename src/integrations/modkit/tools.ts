@@ -51,7 +51,7 @@ export function registerModkitIntegrationTools(server:McpServer,integration:Modk
     return integration.dataQuery(args);
   }));
   if(enabled.map)server.registerTool('map.preview',{
-    description:'Preview a packed SC2Map or component directory using the actual ModKit world renderer: terrain, native cliffs, water, models and textures through its canonical mod/CASC loader. Self-contained interactive WebGL HTML; optional PNG and MCP image. CPU render has explicit visual limits. Reads committed bytes; does not use SC2 Editor.',
+    description:'Preview a packed SC2Map or component directory using the actual ModKit world renderer: terrain, native cliffs, water, models and textures through its canonical mod/CASC loader. Self-contained interactive WebGL HTML; optional PNG and MCP image. CPU render has explicit visual limits. With Terrain alone, mode=topdown on a component directory produces a static overview without camera controls. Reads committed bytes; does not use SC2 Editor.',
     inputSchema:z.object({directory:z.string().min(1).default('.'),output:z.enum(['html','png','both']).default('html'),
       mode:z.enum(['topdown','render']).default('render'),width:z.number().int().min(128).max(768).default(512),height:z.number().int().min(128).max(768).default(384),
       maxModels:z.number().int().min(1).max(512).default(128),maxModelMiB:z.number().int().min(16).max(128).default(64),locales,
