@@ -1,3 +1,4 @@
+import { nativeStartAttribute } from "../../core/nativeTimeline.js";
 import { createHash } from "node:crypto";
 import type { CutsceneOperation } from "./types.js";
 import type { CutsceneWorkspace } from "./workspace.js";
@@ -61,7 +62,7 @@ export async function planTimeline(workspace: CutsceneWorkspace, args: TimelineE
     if (delta) {
       if (t.start + delta < 0) throw new Error("TIMELINE_NEGATIVE_START: " + guid);
       const linked = a.startLinkGuid && a.startLinkGuid !== "0";
-      if (!linked) set("start", t.start + delta);
+      if (!linked) set(nativeStartAttribute(n), t.start + delta);
       else if (!selection.has(a.startLinkGuid))
         set("startLinkDistance", Number(a.startLinkDistance ?? 0) + delta);
     }
@@ -92,7 +93,8 @@ export async function planTimeline(workspace: CutsceneWorkspace, args: TimelineE
     if (next.start !== old.start) {
       const a = n.attrs,
         guid = a.guid;
-      const shift = next.start - Number(a.start ?? 0);
+      const startAttribute = nativeStartAttribute(n);
+      const shift = next.start - Number(a[startAttribute] ?? 0);
       if (!guid || !Number.isSafeInteger(next.start))
         throw new Error("TIMELINE_DEPENDENCY_UNSUPPORTED");
       const set = (name: string, value: string | number) =>
@@ -103,8 +105,8 @@ export async function planTimeline(workspace: CutsceneWorkspace, args: TimelineE
           value,
           allowUnknown: true,
         });
-      if (a.startLinkGuid && a.startLinkGuid !== "0") set("start", next.start);
-      if (a.time !== undefined) {
+      if (a.startLinkGuid && a.startLinkGuid !== "0" && startAttribute === "start") set("start", next.start);
+      if (a.time !== undefined && !(selected && startAttribute === "time" && (!a.startLinkGuid || a.startLinkGuid === "0"))) {
         if (!a.time.trim() || !Number.isFinite(Number(a.time)))
           throw new Error("TIMELINE_KEY_TIME");
         set("time", Number(a.time) + shift);

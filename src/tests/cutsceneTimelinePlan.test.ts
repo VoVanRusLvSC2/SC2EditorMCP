@@ -155,3 +155,12 @@ test("unknown anchors are reported on direct and indirect clips without losing a
   assert.equal(d.source, source);
   assert.equal(timeline(d, schema).times.get(d.resolve({ guid: "3" }).id)?.start, 55);
 });
+test("A native curve key serialized with only time moves once and retains its representation", async (t) => {
+  const keys = '<CCutsceneElementPropertyCurve guid="1" value="0" time="0"/>' +
+    '<CCutsceneElementPropertyCurve guid="2" value="3" time="500"/>';
+  assert.equal(timelineView(scene(keys), schema, "conflicts").total, 0);
+  const plan = await planTimeline(await setup(t, keys), { file, guids: ["2"], shiftTicks: 100 });
+  assert.equal(plan.affected[0].before.start, 500);
+  assert.equal(plan.affected[0].after.start, 600);
+  assert.deepEqual(plan.apply?.operations.map(op => op.op === "property.set" ? [op.path, op.value] : op.op), [["@time", 600]]);
+});

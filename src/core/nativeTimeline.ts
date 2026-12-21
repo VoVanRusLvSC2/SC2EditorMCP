@@ -4,6 +4,12 @@ interface PreviewIssue {
   object?: string;
   detail: string;
 }
+export function nativeStartAttribute(node: XmlNode): "start" | "time" {
+  return node.tag === "CCutsceneElementPropertyCurve" && node.attrs.start === undefined && node.attrs.time !== undefined
+    ? "time"
+    : "start";
+}
+
 /** Native 1=Start and 2=End, verified against installed Nova/Swarm serialized links.
  * Resolves a graph before sampling; does not edit the source document. */
 export function resolveNativeTimeline(
@@ -29,7 +35,7 @@ export function resolveNativeTimeline(
     if (visiting.has(node.id)) throw new Error("TIMELINE_LINK_CYCLE: " + node.attrs.guid);
     visiting.add(node.id);
     const a = node.attrs,
-      originalStart = numeric(a.start),
+      originalStart = numeric(a[nativeStartAttribute(node)]),
       duration = durationOverrides.get(a.guid) ?? numeric(a.duration),
       at = (prefix: "start" | "end") => {
         const guid = a[prefix + "LinkGuid"];
@@ -57,7 +63,7 @@ export function resolveNativeTimeline(
     if (end < start) throw new Error("TIMELINE_LINK_NEGATIVE_DURATION: " + a.guid);
     if (start !== originalStart || end - start !== numeric(a.duration)) {
       changed++;
-      a.start = String(Math.round(start));
+      if (nativeStartAttribute(node) === "start") a.start = String(Math.round(start));
       if (a.duration !== undefined || a.endLinkGuid || durationOverrides.has(a.guid))
         a.duration = String(Math.round(end - start));
       if (a.time !== undefined) a.time = String(numeric(a.time) + (start - originalStart));
