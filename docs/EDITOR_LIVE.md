@@ -3270,8 +3270,8 @@ Timings cover the save call only. This run did not verify gameplay or a cold reo
 
 A value change can expose enabled Text Entry Undo (83) instead of module Undo (80).
 Both require the exact Undo caption, a dirty document, the original selection and
-the requested replacement in the same row. Removal still requires module command
-80 with the specific removal caption. Rebuild the native adapter with
+the requested replacement in the same row. Removal requires enabled Undo (80 or 83)
+with the exact Undo Remove Text Item caption and an empty filtered list. Rebuild the native adapter with
 `npm run live:memory:build` before using the updated check.
 
 If readback times out, inspect `waitingFor` and preserve `pendingId`. Do not repeat
@@ -3284,4 +3284,18 @@ entry from Relay confirmed to Relay linked returned `set_submitted` with
 `nativeValueVerified`. Explicit save, native text verification, GameStrings comparison
 and a fresh SDK read agreed. The saved SHA-256 was
 `9ef20ea000623698b3c2543021394e57edbb4d7607640119abb13e0ede81eeff`.
-A separate removal attempt returned `not_submitted` and remains unconfirmed.
+The initial removal attempt returned `not_submitted`. The original Data menu
+used Remove Text ID 217 instead of 214. For 217, the adapter requires the same
+menu and ordered IDs 216–219 for Add Text, Remove Text, Duplicate Text and
+Change Text ID. The normal row identity, enabled state and focus checks still apply.
+
+After rebuilding, the SDK observed seven entries before removal and six after
+save. The removed key was absent on a fresh read. Native verification, active
+GameStrings and preservation of other locale files all passed. Archive SHA-256
+was `f468d3c83087de1948760f80ba4918dbff537e5ef973345025d9bf7614b44be6`.
+One removal took 3483 ms plus 2354 ms for explicit save.
+
+On the same isolated copy, `live.text.author` previewed and imported a short
+description. Post-save verification and readback agreed. Creating RelayHeading
+and editing its end color persisted 3C91E5. The old style hash was rejected by
+`LIVE_FONT_STYLE_STALE_OR_READ_ONLY` with the document still clean.

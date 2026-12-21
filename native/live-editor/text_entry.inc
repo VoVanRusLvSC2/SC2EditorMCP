@@ -19,6 +19,24 @@ static std::wstring TextEntryGuard(HWND root, const LocalizedTextView &view,
       L":" + selection.key + L":" + std::to_wstring(reinterpret_cast<uintptr_t>(view.list)) + L":" + selection.entry);
 }
 
+// Menu command numbers vary with the active editor modules on build 98745.
+// Recheck the Data submenu immediately before dispatching the alternate ID.
+static bool TextRemoveCommand(HWND root, const MenuCommand &command) {
+  if (!command.menu || command.position < 0 ||
+      GetMenuItemID(command.menu, command.position) != command.id) return false;
+  if (command.id == 214) return true;
+  if (command.id != 217 || command.position != 1 ||
+      ModuleNamedSubmenu(GetMenu(root), L"Data") != command.menu) return false;
+  const wchar_t *names[] = {L"Add Text", L"Remove Text", L"Duplicate Text", L"Change Text ID"};
+  for (int i = 0; i < 4; ++i) {
+    wchar_t caption[128]{};
+    if (GetMenuItemID(command.menu, i) != 216u + i ||
+        !GetMenuStringW(command.menu, i, caption, std::size(caption), MF_BYPOSITION) ||
+        Clean(caption) != names[i]) return false;
+  }
+  return true;
+}
+
 static void TextEntryExecute(LiveDataRequest *request, HWND root) {
   const bool write = request->operation == 69;
   const bool edit = !wcscmp(request->field, L"text_value_set") || !wcscmp(request->field, L"text_value_observe");
@@ -54,7 +72,8 @@ static void TextEntryExecute(LiveDataRequest *request, HWND root) {
     // Editor 98745 can expose the Text Entry Undo (83) instead of module Undo (80).
     // Only accept it after the submitted edit's exact row and replacement matched.
     else if (edit ? !TextHistoryAction(root, 83, L"Undo") && !TextHistoryAction(root, 80, L"Undo")
-                  : !TextHistoryAction(root, 80, L"Undo Remove Text Item"))
+                  : !TextHistoryAction(root, 80, L"Undo Remove Text Item") &&
+                    !TextHistoryAction(root, 83, L"Undo Remove Text Item"))
       waiting = L"undo_action";
     if (waiting) {
       Result(request, std::wstring(L"{\"status\":\"pending\",\"waitingFor\":\"") + waiting + L"\"}");
@@ -99,7 +118,7 @@ static void TextEntryExecute(LiveDataRequest *request, HWND root) {
     const auto menu = GetMenu(root);
     SendMessageW(root, WM_INITMENU, reinterpret_cast<WPARAM>(menu), 0);
     const auto command = Command(root, menu, L"Remove Text");
-    const auto flags = command.id == 214 ? GetMenuState(command.menu, command.position, MF_BYPOSITION) : UINT(-1);
+    const auto flags = TextRemoveCommand(root, command) ? GetMenuState(command.menu, command.position, MF_BYPOSITION) : UINT(-1);
     if (GetFocus() != view.list || flags == UINT(-1) || (flags & (MF_DISABLED | MF_GRAYED)) ||
         TextEntryGuard(root, view, selection) != selection.guard) {
       selection = {};
