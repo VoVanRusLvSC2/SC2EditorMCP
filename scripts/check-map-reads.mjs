@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import console from "node:console";
 
 const [source, entry = "dist/index.js", repeat = "0"] = process.argv.slice(2);
-const fixture = source === "--create" || source === "--create-ui";
+const fixture = ["--create", "--create-ui", "--create-terrain"].includes(source);
 assert(fixture || (source && /\.SC2Map$/i.test(source)), "Pass an authorized disposable SC2Map");
 assert(Number.isSafeInteger(+repeat) && +repeat >= 0 && +repeat <= 100);
 const root = await mkdtemp(join(tmpdir(), "sc2-command-check-"));
@@ -92,6 +92,12 @@ async function createFixture() {
     await call("document.create", { planId: plan.id, dryRun: false, output: "components" });
     assert.equal((await call("document.inspect", { directory })).valid, true);
   });
+  if (source === "--create-terrain") {
+    const { verifyTerrain } = await import("./verify-terrain-fixture.mjs");
+    await verifyTerrain(join(root, directory), session);
+    results.set("terrainRoundTrip", "verified");
+    return;
+  }
   if (source === "--create-ui") {
     const { verifyInterface } = await import("./verify-ui-fixture.mjs");
     await verifyInterface(join(root, directory), session);
