@@ -42,6 +42,13 @@ import {
 import { dataShortcutsSchema } from "./dataShortcuts.js";
 import { triggerTargetSchema, triggerPrepareSchema, triggerVerifySchema } from "./triggers.js";
 import { result } from "./toolResult.js";
+function placementWriteResult(receipt: { status: string }) {
+  const response = result(receipt);
+  return receipt.status === "applied" || receipt.status === "unchanged"
+    ? response
+    : { ...response, isError: true };
+}
+
 export function registerObjectTools(server: McpServer, live: EditorLiveWorkspace) {
   server.registerTool(
     "live.trigger.inspect",
@@ -105,7 +112,7 @@ export function registerObjectTools(server: McpServer, live: EditorLiveWorkspace
         "Create one new Doodad or Unit from the original palette in the current open document, without an existing instance of its type. Use a fresh inspect snapshot and exact catalog row/display type/hash. Optional expectedId checks the original brush's catalog ID before creation. Units require an explicit available owner. Native properties verify name/coordinates/owner; footprint/grid adjustments retain failed exact verification. Creation submits once; unknown/partial results never replay. No map copy/reopen/save. Current scene/group bounds apply.",
       inputSchema: placementCreateSchema,
     },
-    async (a) => result(await live.placement.create(a)),
+    async (a) => placementWriteResult(await live.placement.create(a)),
   );
   server.registerTool(
     "live.placement.create_point",
@@ -114,7 +121,7 @@ export function registerObjectTools(server: McpServer, live: EditorLiveWorkspace
         "Create one named Normal Point in the original current 98745 map at a half-unit position. Selects the Points layer, verifies native count, type, name and coordinates, and preserves an existing exact match. Use the current archive SHA-256. Save separately for a durable archive revision. An uncertain addition is never replayed.",
       inputSchema: placementPointCreateSchema,
     },
-    async (a) => result(await live.placement.createPoint(a)),
+    async (a) => placementWriteResult(await live.placement.createPoint(a)),
   );
   server.registerTool(
     "live.placement.region_rectangle",
@@ -392,7 +399,7 @@ function registerCameraJobsAndObjectEdits(server: McpServer, live: EditorLiveWor
         "Delete exactly one current Doodad/Unit from a fresh scene snapshot through original Clear. Saved GUI and Galaxy literal references block deletion. Review unsaved edits, dynamic IDs and uncertain matches manually before setting acknowledgeUncheckedReferences=true. Row keys are not persistent IDs. At most 32 listed objects: visible native property fingerprints of every remaining instance must match despite row reindexing. Native selection, scene, archive and process guards apply. Unknown deletions consume the snapshot and never replay. No copy/reopen/save; confirmation dialogs stay untouched. Whole-document native Save can serialize other loaded object fields and needs separate comparison.",
       inputSchema: placementDeleteSchema,
     },
-    async (a) => result(await live.placement.delete(a)),
+    async (a) => placementWriteResult(await live.placement.delete(a)),
   );
   server.registerTool(
     "live.placement.duplicate",
@@ -401,7 +408,7 @@ function registerCameraJobsAndObjectEdits(server: McpServer, live: EditorLiveWor
         "On Editor 98310, duplicate one Doodad or Unit from a fresh live.placement.inspect snapshot using the original clipboard, then set exact half-unit x/y and optional name. Native instance/count/coordinate readback is required. Save separately. Unknown or partial creation never replays.",
       inputSchema: placementWriteSchema,
     },
-    async (a) => result(await live.placement.duplicate(a)),
+    async (a) => placementWriteResult(await live.placement.duplicate(a)),
   );
   server.registerTool(
     "live.placement.move",
@@ -410,6 +417,6 @@ function registerCameraJobsAndObjectEdits(server: McpServer, live: EditorLiveWor
         "Move one existing Doodad, Unit or named Normal Point in the current open Terrain document using a fresh live.placement.inspect snapshot and instance key. A Point keeps its name; Doodads and Units accept an optional new name. Exact native half-unit coordinate readback. No archive write/reopen/copy. Manual dialog edits are preserved; unknown commits never replay.",
       inputSchema: placementWriteSchema,
     },
-    async (a) => result(await live.placement.move(a)),
+    async (a) => placementWriteResult(await live.placement.move(a)),
   );
 }

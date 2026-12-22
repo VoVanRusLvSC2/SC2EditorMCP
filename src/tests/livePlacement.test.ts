@@ -17,6 +17,9 @@ import { guardPlacementDeletion } from "../modules/editorLive/placementDeleteGua
 import { compactResult } from "../app/mcpBatch.js";
 
 import { createPlacementGroup } from "../modules/editorLive/placementGroup.js";
+import { registerObjectTools } from "../modules/editorLive/objectTools.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import type { EditorLiveWorkspace } from "../modules/editorLive/workspace.js";
 let pid = 930000;
 async function fixture(t: test.TestContext) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-live-placement-"));
@@ -467,7 +470,16 @@ test("duplicate creates exactly one native instance, verifies position and prese
 test("duplicate reports a partial write when moving the copy changes the original", async (t) => {
   const f = await fixture(t);
   f.state.collateralMove = true;
-  const result = await f.placement.duplicate(f.write);
+  type Reply = { content: { text: string }[]; isError?: boolean };
+  const handlers = new Map<string, (args: typeof f.write) => Promise<Reply>>();
+  registerObjectTools({
+    registerTool(name: string, _schema: unknown, handler: (args: typeof f.write) => Promise<Reply>) {
+      handlers.set(name, handler);
+    },
+  } as unknown as McpServer, { placement: f.placement } as EditorLiveWorkspace);
+  const response = await handlers.get("live.placement.duplicate")!(f.write);
+  assert.equal(response.isError, true);
+  const result = JSON.parse(response.content[0].text);
   assert.equal(result.status, "partial");
   assert.equal(result.retryMutation, false);
   assert.equal(f.state.objects.length, 2);
