@@ -47,6 +47,16 @@ export async function beginRefresh(
         recovery: "Inspect the same document and native dialogs; never repeat Save automatically",
       };
     }
+    if (saved.status === "stopped" && saved.reason === "multiple_locales")
+      return {
+        status: "attention_required" as const,
+        reason: saved.reason,
+        recovery: saved.recovery,
+        save: saved,
+        saveAttempted: false,
+        editorChanged: false,
+        retryMutation: false,
+      };
     if (!["saved", "already_clean"].includes(saved.status) || !("sha256" in saved))
       return {
         status: "save_unconfirmed" as const,
