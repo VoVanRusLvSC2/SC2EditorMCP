@@ -301,7 +301,7 @@
 "live.trigger.configure";"Подтверждён сценарий Editor";"3738b2ac28753d4b3b713daaf120d9607324d47aa1c98d9961b56fb39257778b"
 "live.trigger.create";"Частично · запись зависит от сценария";"2f2485ad1905fc2e8344447483ef8d4d6b35f7faf4ddedbb0844ad4fbe2c5f17"
 "live.trigger.custom_script";"Подтверждён сценарий Editor";"a7ef8156b9df3186a364e1ac4ca1be75ae5c427d5fd327e494d3872f87f68a75"
-"live.trigger.custom_script_set";"Частично · нет в Galaxy";"a7ef8156b9df3186a364e1ac4ca1be75ae5c427d5fd327e494d3872f87f68a75"
+"live.trigger.custom_script_set";"Подтверждён сценарий Editor";"a7ef8156b9df3186a364e1ac4ca1be75ae5c427d5fd327e494d3872f87f68a75"
 "live.trigger.declaration";"Отдельный вызов · см. детали";"5186d93a4cdd21541e6e7b4fb18ca33b78d3b0109ed613b413632e6b224dcebb"
 "live.trigger.declaration_delete";"Отдельный вызов · см. детали";"922c84d8bd0d04024d79cdf99050b8bff780a128e7debb157e270ab01e10d37d"
 "live.trigger.declaration_rename";"Отдельный вызов · см. детали";"5186d93a4cdd21541e6e7b4fb18ca33b78d3b0109ed613b413632e6b224dcebb"

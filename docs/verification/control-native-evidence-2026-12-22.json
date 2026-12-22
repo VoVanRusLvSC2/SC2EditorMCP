@@ -220,5 +220,13 @@
       "discard and compare exact original Triggers"
     ],
     "limitation": "Earlier cold runs exceeded 90 seconds; latency across loads remains unqualified. Gameplay not exercised."
+  },
+  "live.trigger.custom_script_set": {
+    "build": 98745,
+    "triggerCondition": "if (!(lib2_gf_RelayReward() >= 83)) {",
+    "sourceSha256": "83eae04d7f3b2466c001e664e1ee0d856ed769a60ed6ebe803e26df21b40624a",
+    "generatedSha256": "ea9f1fd572d5d5f45e4811d47298b18b588b3f6833954bb91833f06de8b8d1fa",
+    "fullMapCompilation": "passed",
+    "gameplayVerified": false
   }
 }
