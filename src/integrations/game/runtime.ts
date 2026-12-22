@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 const sha=(b:Buffer)=>createHash('sha256').update(b).digest('hex');
 export interface GameRuntimeIdentity {provenance:'pinned_release'|'external_unpinned'|'pinned_local_api';releaseTag?:string;archiveSha256?:string;verifiedFiles?:number;binaryOverride:boolean}
 /** Verify the full release manifest before starting Python. External development installs remain explicit. */
-export async function verifyGameRuntime(home:string,binaries?:string,options:{requiredRelease?:string;pin?:{version:string;archiveSha256:string;manifestSha256:string}}={}):Promise<GameRuntimeIdentity>{
+export async function verifyGameRuntime(home:string,binaries?:string,options:{requiredRelease?:string;exactInventory?:boolean;pin?:{version:string;archiveSha256:string;manifestSha256:string}}={}):Promise<GameRuntimeIdentity>{
  const receiptFile=path.join(home,'sc2-game-runtime.json');
  let receiptBytes:Buffer;
  try{receiptBytes=await fs.readFile(receiptFile);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT'){if(options.requiredRelease)throw Error('GAME_PINNED_RUNTIME_RECEIPT_REQUIRED',{cause:e});return {provenance:'external_unpinned',binaryOverride:!!binaries};}throw e;}
@@ -33,7 +33,7 @@ export async function verifyGameRuntime(home:string,binaries?:string,options:{re
    const name=relative+'/'+entry.name;
    if(entry.isSymbolicLink())throw Error('GAME_RUNTIME_SYMLINK: '+name);
    if(entry.isDirectory())await checkAdditions(path.join(directory,entry.name),name);
-   else if(/\.(?:py|pyi|galaxy|exe|dll)$/i.test(name)&&!names.has(name))throw Error('GAME_RUNTIME_UNLISTED_CODE: '+name);
+   else if((options.exactInventory||/\.(?:py|pyi|galaxy|exe|dll)$/i.test(name))&&!names.has(name))throw Error('GAME_RUNTIME_UNLISTED_CODE: '+name);
   }
  }
  for(const directory of ['app','bin','galaxy'])try{await checkAdditions(path.join(home,directory),directory);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
@@ -51,4 +51,18 @@ export async function standaloneGameAdapter(home:string):Promise<string|undefine
  if(!stat.isFile()||stat.size>32*1024*1024||sha(await fs.readFile(file))!=="cdf5d25db2f41beff99cf35928fc58d1fda3968f34dfd6a66fd081918d21a91b")
    throw Error("GAME_STANDALONE_ADAPTER_CHANGED");
  return file;
+}
+/** A source-free build of the pinned Game Toolkit may be supplied by the offline installer. */
+export async function packagedGameRuntime(home:string,binaries?:string,requiredRelease?:string) {
+  const file=path.join(home,"app","SC2GameToolkit.exe");
+  const present=await fs.lstat(file).catch((error:NodeJS.ErrnoException)=>{
+    if(error.code==="ENOENT")return undefined;
+    throw error;
+  });
+  if(!present)return undefined;
+  if(!present.isFile())throw Error("GAME_PACKAGED_EXECUTABLE_INVALID");
+  const {packagedFrontend:pin}=JSON.parse(await fs.readFile(new URL("../../../game-toolkit-release.json",import.meta.url),"utf8"));
+  if(!pin)throw Error("GAME_PACKAGED_RELEASE_NOT_PINNED");
+  const identity=await verifyGameRuntime(home,binaries,{requiredRelease,pin,exactInventory:true});
+  return {file,identity};
 }

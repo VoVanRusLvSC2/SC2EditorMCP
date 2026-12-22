@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
@@ -61,8 +62,7 @@ async function check() {
     await import("./mcp/app/dist/integrations/galaxyToolkit/runtime.js");
   const { dependencyFile } = await import("./mcp/app/dist/integrations/encounter.js");
   const app = await fs.realpath(path.join(root, "mcp", "app"));
-  for (const kind of ["native", "game"])
-    assert.equal((await inspectToolkit(app, kind)).state, "verified", kind);
+  assert.equal((await inspectToolkit(app, "native")).state, "verified", "Editor Toolkit");
   for (const name of ["reference.json", "modkit.cjs"])
     assert.equal(dependencyFile(name).state, "ready", name);
   assert.equal(
@@ -98,14 +98,25 @@ async function check() {
   });
   assert.equal(translation.rows[0].via, "glossary");
   assert.ok(translation.rows[0].value && translation.rows[0].value !== "Armor");
-  execFileSync(
-    process.env.SC2_GAME_PYTHON,
-    ["-B", "-c", "import engine; assert 'game.status' in engine.METHODS"],
-    {
-      cwd: path.join(process.env.SC2_GAME_TOOLKIT_HOME, "app"),
-      windowsHide: true,
-    },
-  );
+  const { standaloneGameAdapter, packagedGameRuntime } = await import("./mcp/app/dist/integrations/game/runtime.js");
+  const { GameStdioClient } = await import("./mcp/app/dist/integrations/game/transport.js");
+  const adapter = await standaloneGameAdapter(path.join(root, "extras"));
+  assert.ok(adapter, "Signed-off standalone game adapter");
+  const work = await fs.mkdtemp(path.join(os.tmpdir(), "sc2-install-probe-"));
+  const home = await fs.realpath(process.env.SC2_GAME_TOOLKIT_HOME);
+  const full = await packagedGameRuntime(home);
+  assert.ok(full, "Pinned full Game Toolkit executable");
+  const game = new GameStdioClient(full.file, ["--work", work, "--binaries", path.join(home, "bin")], home);
+  let gameToolkitCommands;
+  try {
+    await game.start();
+    gameToolkitCommands = game.tools().length;
+    for (const name of ["game.status", "game.ui.inspect", "game.test.run"])
+      assert.ok(game.tools().some((tool) => tool.name === name), name);
+  } finally {
+    await game.close();
+    await fs.rm(work, { recursive: true, force: true });
+  }
   const ai = JSON.parse(
     execFileSync(
       "powershell.exe",
@@ -127,6 +138,7 @@ async function check() {
       version: "1.22.0",
       editorToolkit: true,
       gameToolkit: true,
+      gameToolkitCommands,
       modkitFull: true,
       sc2Ida: true,
       galaxy: true,

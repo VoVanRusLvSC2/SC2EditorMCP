@@ -90,12 +90,15 @@ export class NativeGameBridge {
     if(!this.client){
       if(!this.env.SC2_GAME_TOOLKIT_HOME)throw Error('GAME_TOOLKIT_NOT_CONFIGURED: set SC2_GAME_TOOLKIT_HOME to the private external installation');
       const home=await fs.realpath(this.env.SC2_GAME_TOOLKIT_HOME);
-      const {standaloneGameAdapter,verifyGameRuntime}=await import('./runtime.js');
+      const {standaloneGameAdapter,packagedGameRuntime,verifyGameRuntime}=await import('./runtime.js');
       const adapter=await standaloneGameAdapter(home);
+      const packaged=adapter?undefined:await packagedGameRuntime(home,this.env.SC2_GAME_BINARIES,this.env.SC2_GAME_REQUIRED_RELEASE);
       if(adapter){
         if(this.env.SC2_GAME_REQUIRED_RELEASE||this.env.SC2_GAME_BINARIES)
           throw Error("GAME_STANDALONE_ADAPTER_CONFIG_CONFLICT");
         this.runtimeIdentity={provenance:"pinned_local_api",verifiedFiles:1,binaryOverride:false};
+      }else if(packaged){
+        this.runtimeIdentity=packaged.identity;
       }else{
         this.runtimeIdentity=await verifyGameRuntime(home,this.env.SC2_GAME_BINARIES,{requiredRelease:this.env.SC2_GAME_REQUIRED_RELEASE});
       }
@@ -104,6 +107,8 @@ export class NativeGameBridge {
       const {GameStdioClient}=await import('./transport.js');
       if(adapter){
         this.client=new GameStdioClient(adapter,["--work",this.work],home);
+      }else if(packaged){
+        this.client=new GameStdioClient(packaged.file,["--work",this.work,"--binaries",path.join(home,"bin")],home);
       }else{
         const script=path.join(home,'app','mcp_server.py');
         await fs.access(script);

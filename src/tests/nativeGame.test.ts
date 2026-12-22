@@ -10,7 +10,7 @@ import {GameStdioClient,type GameClient,type GameResult} from '../integrations/g
 import {registerNativeGameTools} from '../integrations/game/tools.js';
 import type {McpServer} from '@modelcontextprotocol/server';
 import {createHash} from 'node:crypto';
-import {standaloneGameAdapter,verifyGameRuntime} from '../integrations/game/runtime.js';
+import {packagedGameRuntime,standaloneGameAdapter,verifyGameRuntime} from '../integrations/game/runtime.js';
 import {actionEventsSchema} from '../integrations/game/actionEvents.js';
 
 test('a failed Toolkit subprocess never exposes its positional session credential',()=>{
@@ -116,6 +116,11 @@ test('pinned private runtime checks complete manifest, code additions and binary
  await fs.writeFile(path.join(root,'sc2-game-runtime.json'),JSON.stringify({releaseTag:'v'+pin.version,zipSha256:pin.archiveSha256}));
  await fs.writeFile(path.join(root,'SHA256SUMS.json'),manifest);await fs.writeFile(path.join(root,'app/mcp_server.py'),'private frontend');await fs.writeFile(path.join(root,'bin/SC2GameHost.exe'),'binary');
  assert.equal((await verifyGameRuntime(root,undefined,options)).verifiedFiles,2);
+ assert.equal(await packagedGameRuntime(root),undefined);
+ const extraModule=path.join(root,'bin','extra.pyd');
+ await fs.writeFile(extraModule,'unexpected module');
+ await assert.rejects(verifyGameRuntime(root,undefined,{...options,exactInventory:true}),/UNLISTED_CODE/);
+ await fs.unlink(extraModule);
  await fs.writeFile(path.join(root,'app/extra.py'),'unexpected');await assert.rejects(verifyGameRuntime(root,undefined,options),/UNLISTED_CODE/);await fs.unlink(path.join(root,'app/extra.py'));
  await assert.rejects(verifyGameRuntime(root,root,options),/BINARY_OVERRIDE/);
  await fs.writeFile(path.join(root,'app/mcp_server.py'),'changed');await assert.rejects(verifyGameRuntime(root,undefined,options),/FILE_CHANGED/);

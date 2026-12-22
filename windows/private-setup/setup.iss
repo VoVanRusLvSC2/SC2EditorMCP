@@ -11,6 +11,9 @@
 #ifndef EditorIcon
   #error Supply /DEditorIcon with the local badged Editor ICO
 #endif
+#ifndef GamePackage
+  #error Supply /DGamePackage with the pinned compiled Game Toolkit
+#endif
 [Setup]
 AppId={code:ProductId}
 AppName={#Product}
@@ -40,9 +43,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Files]
+Source: "{#GamePackage}\*"; DestDir: "{app}\extras\GameToolkit"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#EditorIcon}"; DestName: "editor-ai-mcp.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Payload}\*"; DestDir: "{app}\mcp"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#Extras}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Payload}\*"; DestDir: "{app}\mcp"; Excludes: "\app\.game-toolkit-runtime,\app\.game-toolkit-runtime\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Extras}\*"; DestDir: "{app}"; Excludes: "\extras\Python,\extras\Python\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "toolkit-config.mjs"; DestDir: "{app}"; Flags: ignoreversion
 Source: "SC2-MCP.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Check-Installation.cmd"; DestDir: "{app}"; Flags: ignoreversion

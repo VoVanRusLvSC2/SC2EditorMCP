@@ -8,7 +8,6 @@ import re
 import shutil
 import stat
 import subprocess
-import sys
 from pathlib import Path
 
 GALAXY_REVISION = "95d1ff82b8e89fb0078c4b8e5e6622271b927b94"
@@ -63,18 +62,6 @@ def stage_helper(root, destination):
     (destination / "release.json").write_text(json.dumps(receipt), encoding="utf8")
 
 
-def stage_python(destination):
-    root = Path(sys.base_prefix)
-    destination.mkdir()
-    for pattern in ("python.exe", "python*.dll", "vcruntime*.dll", "LICENSE*"):
-        for file in root.glob(pattern):
-            shutil.copyfile(file, destination / file.name)
-    shutil.copytree(root / "DLLs", destination / "DLLs")
-    shutil.copytree(root / "Lib", destination / "Lib", ignore=shutil.ignore_patterns(
-        "site-packages", "__pycache__", "test", "tests", "idlelib", "tkinter", "turtledemo", "ensurepip",
-    ))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("layout", "galaxy", "modkit", "data-helper", "game-adapter"):
@@ -94,7 +81,6 @@ def main():
     stage_galaxy(galaxy, extras / "Galaxy", layout, links)
     (layout / "toolkit-links.json").write_text(json.dumps(links), encoding="utf8")
     stage_helper(args.data_helper.resolve(strict=True), extras / "DataHelper")
-    stage_python(extras / "Python")
     shutil.copyfile(args.game_adapter, extras / "SC2GameAdapter.exe")
 
 

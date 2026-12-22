@@ -1,8 +1,7 @@
 @echo off
 setlocal
 if not defined SC2_NATIVE_TOOLKIT_HOME set "SC2_NATIVE_TOOLKIT_HOME=%~dp0mcp\app\.native-toolkit-runtime\1.2.0-rc.1"
-if not defined SC2_GAME_TOOLKIT_HOME set "SC2_GAME_TOOLKIT_HOME=%~dp0mcp\app\.game-toolkit-runtime\0.1.0-dev.12\SC2GameToolkit-0.1.0-dev"
-if not defined SC2_GAME_PYTHON set "SC2_GAME_PYTHON=%~dp0extras\Python\python.exe"
+if not defined SC2_GAME_TOOLKIT_HOME set "SC2_GAME_TOOLKIT_HOME=%~dp0extras\GameToolkit"
 if not defined SC2_MODKIT_HOME set "SC2_MODKIT_HOME=%~dp0extras\ModKit-Blizzard"
 if not defined SC2_GALAXY_TOOLKIT_CONFIG set "SC2_GALAXY_TOOLKIT_CONFIG=%~dp0galaxy-runtime.json"
 if not defined SC2_DATA_HELPER_HOME set "SC2_DATA_HELPER_HOME=%~dp0extras\DataHelper"
