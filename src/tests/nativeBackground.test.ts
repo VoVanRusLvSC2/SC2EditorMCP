@@ -167,6 +167,20 @@ test('effective Data, links, resources and native map reports retain bounded pag
  const tools=await f.bridge.tools();assert.ok(Array.isArray(tools));assert.equal(tools.length,nativeOperations.length);assert.ok(tools.every(t=>t.available));
 });
 
+test('Data audit allows the full native deadline by default and respects a shorter caller deadline', async t => {
+ const {bridge} = await fixture(t);
+ let observed = false;
+ registerNativeEditorTools({
+   registerTool(name: string, config: {inputSchema: {parse(input: unknown): {deadlineSeconds: number}}}) {
+     if (name !== 'editor.data.audit') return;
+     assert.equal(config.inputSchema.parse({archive: 'Test.SC2Map'}).deadlineSeconds, 14400);
+     assert.equal(config.inputSchema.parse({archive: 'Test.SC2Map', deadlineSeconds: 120}).deadlineSeconds, 120);
+     observed = true;
+   }
+ } as unknown as McpServer, bridge);
+ assert.ok(observed);
+});
+
 test('full Data audit snapshots the source, retains unknown coverage and bounds findings without truncating private evidence',async t=>{
  const audit={status:'DATA_AUDITED',unknownReferenceReasons:{templateToken:8,objectToken:4,emptyTarget:0,other:0},catalogTraversalComplete:true,referenceAndFileValidationComplete:false,allObservedTypedTargetsPresent:false,validationPassed:null,counts:{objects:50000,fields:7000000,coverageGaps:12},catalogs:Array.from({length:109},(_,i)=>({catalog:i})),findings:Array.from({length:500},(_,i)=>({kind:'unresolved',value:'detail'.repeat(700),i})),objectsArtifact:{id:'opaque-objects'},findingsArtifact:{id:'opaque-findings'},reportArtifact:{id:'opaque-report'}};
  const f=await fixture(t,async(name,_args,standard)=>name.startsWith('sc2_job_')?{structuredContent:{jobId:id,operation:'audit_data',status:'SUCCEEDED',result:audit}}:name==='sc2_audit_data'?{structuredContent:audit}:standard());

@@ -83,7 +83,8 @@ The visible Editor uses a separate [live adapter](EDITOR_LIVE.md).
 
 Version 0.14 introduced `sc2_audit_data` / queued `audit_data`. Version 1.0
 retains that operation and extends the guarded allowlist to 31 operations. `editor.data.audit` submits a full effective Data
-traversal on a private saved archive with an explicit native deadline. Poll its
+traversal on a private saved archive. The default native deadline is four hours
+(14,400 seconds). Supply `deadlineSeconds` for a shorter run. Poll its
 outer `editor.job`, then observe the returned native job through
 `editor.call(method="sc2_job_status", arguments={job_id: ...})` or wait/cancel.
 Queue admission is not audit completion. `limit` bounds finding samples only.
