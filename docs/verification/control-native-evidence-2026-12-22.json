@@ -240,5 +240,14 @@
     "generatedSha256": "ea9f1fd572d5d5f45e4811d47298b18b588b3f6833954bb91833f06de8b8d1fa",
     "fullMapCompilation": "passed",
     "gameplayVerified": false
+  },
+  "ui.runtime_probe": {
+    "scope": "Offline corpus identity check on a temporary copy; no engine adapter",
+    "layoutCount": 892,
+    "manifestSha256": "0950b1e985f83d461270db123bae5c9c94df04cc40302f49b2b7e3ec076ed660",
+    "originalIndexSha256": "df61d55af0c32262efd05e97bb9eb58ae81b0252d029762c6bb1905e2cd84e09",
+    "modifiedIndexSha256": "d992a77d30fae3027eb24ba26853dced576e6d039aa1ccd4314101cb7d132e38",
+    "changedInputResult": "UI_RUNTIME_INPUT_CHANGED",
+    "engineValidated": false
   }
 }

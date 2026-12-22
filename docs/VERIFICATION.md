@@ -1,5 +1,33 @@
 # SC2EditorMCP: verified scope
 
+The [22 December 2026 command ledger](verification/command-evidence-2026-12-22.csv)
+lists 685 command names. The [Editor 98745 measurements](verification/control-native-evidence-2026-12-22.json)
+include the surviving object records after deletion, the reopened archive digest
+and native compilation of a recovered full-map candidate.
+
+The recovered candidate used a generated map entry point. Recovery 3.2.6
+(`d01d9c48`) also has a reproducible failure for an authored entry point.
+On a disposable copy call `recovery.build` with a saved map template and a
+separate Galaxy file containing the following script.
+
+```galaxy
+int gv_proof = 3;
+void InitMap () {
+    gv_proof = 7;
+}
+```
+
+In this case the converter creates a GUI function named `InitMap` and its
+generated-entry ownership check rejects the candidate at `GENERATE_FRESH_TRIGGERS`.
+Qualification of a fix requires an editable candidate that compiles with one
+entry point and whose startup executes the assignment.
+
+For `game.action`, [two historical game sessions](verification/action-events-2026-10-22.json)
+record the map digest, casts and matching damage events on Toolkit dev.11.
+The December run reached `GAME_OWNED_SESSION_REQUIRED` before sending an
+action. The historical successes and the current launch limitation apply to
+different runs.
+
 For the current public feature inventory, commands and links to scoped evidence,
 start with [module index](AUTHORING_MODULES.md#module-index).
 The records below retain their original artifact, runtime

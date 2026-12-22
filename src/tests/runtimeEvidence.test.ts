@@ -8,6 +8,7 @@ import { compactToolResult, validationFailed } from "../app/batchReview.js";
 
 const before = {
   manifestSha256: "m",
+  indexSha256: "index",
   files: new Map([
     ["a", "1"],
     ["b", "2"],
@@ -98,6 +99,21 @@ test("snapshot binds the full corpus and rejects traversal and repeated filename
   await save([file]);
   const snap = await snapshotCorpus(root, manifest);
   assert.equal(snap.files.get(file)?.length, 64);
+  const index = path.join(root, "UI/Layout/RuntimeCorpusIndex.SC2Layout");
+  await writeFile(index, `<Desc><Include path="${file}"/></Desc>`);
+  const original = await snapshotCorpus(root, manifest);
+  await writeFile(index, "<Desc/>");
+  const modified = await snapshotCorpus(root, manifest);
+  const execution = { stdout: JSON.stringify(good), exitCode: 0, timedOut: false };
+  for (const [first, last] of [
+    [original, modified],
+    [original, snap],
+    [snap, original],
+  ] as const) {
+    const result = assessRuntime(execution, "current", first, last);
+    assert.ok("reason" in result);
+    assert.equal(result.reason, "UI_RUNTIME_INPUT_CHANGED");
+  }
   await save([file, file]);
   await assert.rejects(snapshotCorpus(root, manifest), /DUPLICATE/);
   await save(["../outside"]);

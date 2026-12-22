@@ -33,13 +33,23 @@ export async function snapshotCorpus(workspace: string, manifest: string) {
   if (names.size !== parsed.entries.length || parsed.frameTypes !== names.size)
     throw Error("UI_RUNTIME_CORPUS_COUNT_OR_DUPLICATE");
   const directory = path.dirname(target);
+  const index = path.join(directory, "UI", "Layout", "RuntimeCorpusIndex.SC2Layout");
+  const indexPath = await realpath(index).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  let indexSha256: string | undefined;
+  if (indexPath) {
+    inside(directory, indexPath);
+    indexSha256 = digest(await readFile(indexPath));
+  }
   const files = new Map<string, string>();
   for (const { file } of parsed.entries) {
     const source = await realpath(path.join(directory, file));
     inside(directory, source);
     files.set(file, digest(await readFile(source)));
   }
-  return { manifestSha256: digest(data), files };
+  return { manifestSha256: digest(data), indexSha256, files };
 }
 
 const receipt = z.object({
@@ -77,6 +87,7 @@ export function assessRuntime(run: Execution, runId: string, before: Snapshot, a
   if (
     !after ||
     after.manifestSha256 !== before.manifestSha256 ||
+    after.indexSha256 !== before.indexSha256 ||
     after.files.size !== total ||
     [...before.files].some(([file, sha]) => after.files.get(file) !== sha)
   )
