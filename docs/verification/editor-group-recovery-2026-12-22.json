@@ -1,0 +1,19 @@
+{
+  "command": "live.data.group_recover",
+  "build": 98745,
+  "archiveSha256": "9f488f921ef23ed3fe685aba782a08528b494992a14da5651f75eef7703ada47",
+  "fault": "QA failure finalizing history after a real native Data commit",
+  "writeStatus": "unknown",
+  "failurePhase": "history_registration",
+  "groupId": "e2de844f-cae5-4758-8e67-51a5e8ea6b40",
+  "restore": "before",
+  "recoveryStatus": "recovered",
+  "nativeXmlVerified": true,
+  "nativeModelVerified": true,
+  "sourceUnchanged": true,
+  "component": "Base.SC2Data/GameData/EffectData.xml",
+  "fingerprintBefore": "0d65757d10b03b92fd181ede3e31e6b043499120c1fa5f37ac806ed333d45b0f",
+  "independentReadbackAfter": "0d65757d10b03b92fd181ede3e31e6b043499120c1fa5f37ac806ed333d45b0f",
+  "callsSha256": "c9f9f2249f490814602c131e81eeb80bcc77002937f2134e7e65eb12a187c954",
+  "readbackSha256": "0bc2adad5ed63412a6eb6483c7b51f67dc57a16cd9ae58c4d76380327617ee53"
+}

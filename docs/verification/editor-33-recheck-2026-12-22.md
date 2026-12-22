@@ -6,7 +6,7 @@ The pending list recorded at 11:04:02 UTC on December 22 contained four Data com
 | --- | ---: | --- | --- |
 | `live.data.author` | 1 | applied | Returned a result |
 | `live.data.detach_unit_ability` | 1 | applied | Returned a result |
-| `live.data.group_recover` | 1 | MCP error | Only refusal |
+| `live.data.group_recover` | 2 | MCP error, recovered | [Restored and independently read back](editor-group-recovery-2026-12-22.json) |
 | `live.data.remove_unit` | 1 | applied | Returned a result |
 | `live.memory.set` | 1 | MCP error | Only refusal |
 | `live.placement.duplicate` | 1 | MCP error | Only refusal |
