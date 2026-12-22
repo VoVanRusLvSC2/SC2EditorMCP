@@ -181,5 +181,29 @@
     "galaxySha256": "4b2d849dc118f0f1eec9a039ad9d320a62f7445e16b3eba6e21b835e8bb7bd47",
     "objectsSha256": "aef7f57f170c1ca2c8c4b3bd6e627a93eabac88c0a6e9de31a97a90bf3480d7f",
     "trigger": "QAApplyDec22"
+  },
+  "live.data.list": {
+    "result": {
+      "mode": "local_data_catalog",
+      "windowId": "10029018",
+      "dataspace": "Effect",
+      "component": "Base.SC2Data/GameData/EffectData.xml",
+      "fingerprint": "0d65757d10b03b92fd181ede3e31e6b043499120c1fa5f37ac806ed333d45b0f",
+      "catalogRevision": "266df9624bf182439d477940e68ec2b36ad945b5049ad1c1ff97bbf630d9885d",
+      "total": 1,
+      "offset": 0,
+      "nextOffset": null,
+      "items": [
+        {
+          "id": "QAVerifyDamageDec22",
+          "type": "CEffectDamage",
+          "domain": "Effect"
+        }
+      ],
+      "mapMutation": false,
+      "saved": false
+    },
+    "archiveSha256": "cad0573dc562e1d0a31f0cc881494dab932c3912b7e585960e3947bab405cdb2",
+    "xmlSha256": "0d65757d10b03b92fd181ede3e31e6b043499120c1fa5f37ac806ed333d45b0f"
   }
 }
