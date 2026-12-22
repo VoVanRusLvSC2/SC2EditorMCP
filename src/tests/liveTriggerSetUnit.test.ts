@@ -83,6 +83,7 @@ async function fixture(t: test.TestContext, ambiguous = false, kind: "unit" | "p
         return { cancelRequested: true };
       }
       if (op === 58) {
+        if (kind === "unit") assert.equal(args?.field, "unit");
         if (kind === "Effect") assert.equal(args?.unit, "Effect");
         commits++;
         params[1].text = `${label}: ${value}`;
@@ -134,6 +135,14 @@ test("ambiguous display names cancel the owned dialog without committing", async
     result = await f.live.setUnit({ ...f.target, unitName: "Marine" });
   assert.equal(result.status, "stopped");
   assert.deepEqual(f.counts(), { commits: 0, cancellations: 1 });
+});
+
+test("the Unit Game Link domain uses the dedicated unit picker and verifies the new literal", async (t) => {
+  const f = await fixture(t);
+  const edit = await f.live.setGameLink({ ...f.target, domain: "Unit", gameLinkName: "Murloc Marine" });
+  assert.equal(edit.status, "applied");
+  assert.equal(edit.parameterVerified, true);
+  assert.deepEqual(f.counts(), { commits: 1, cancellations: 0 });
 });
 
 test("an existing named point is selected and its GUI parameter is verified", async (t) => {

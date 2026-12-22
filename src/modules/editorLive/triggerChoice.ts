@@ -41,10 +41,11 @@ export async function editLiteralChoice(c: ChoiceDialogRequest) {
   let committed = false,
     opened = false;
   const token = randomUUID();
-  const field = typeof c.kind === "string" ? c.kind : "game_link";
   const gameLinkDomain = typeof c.kind === "object" ? c.kind.domain : undefined;
+  // The Unit domain has its own native picker operation, shared with set_unit.
+  const field = typeof c.kind === "string" ? c.kind : gameLinkDomain === "Unit" ? "unit" : "game_link";
   const named = field !== "unit" && field !== "game_link";
-  const domain = gameLinkDomain ? { unit: gameLinkDomain } : {};
+  const domain = field === "game_link" && gameLinkDomain ? { unit: gameLinkDomain } : {};
   const source = c.placedUnit ? { unit: [
     c.activateLiteral ? "1" : "0", c.placedUnit.placedName, `(${c.placedUnit.owner})`, c.placedUnit.position,
   ].join("\t") } : named && c.activateLiteral ? { unit: "empty" } : domain;

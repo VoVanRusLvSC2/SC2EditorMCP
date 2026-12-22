@@ -1,0 +1,18 @@
+{
+  "command": "live.trigger.set_game_link",
+  "build": 98745,
+  "trigger": "Relay Income/ECONOMY/MineralIncomePlayer1",
+  "item": 7,
+  "parameter": 2,
+  "domain": "Unit",
+  "before": "Marine",
+  "after": "SCV",
+  "nativeParameterVerified": true,
+  "saveConfirmed": true,
+  "generatedGalaxy": "libNtve_gf_CreateUnitsWithDefaultFacing(1, \"SCV\", 0, 1, PointFromId(1));",
+  "sourceArchiveSha256": "24bb44d6cfb31d4564d2c65970f4f2621bcfa8f80b84de26e4847968430d1591",
+  "savedCopySha256": "00c7896282fbd0af27d19f52e742c4b4e54e563af7d94f7cdc55a4ec7caef7a0",
+  "scriptSha256": "f7f8e00e24498d7fcdfaef0c3cb6376651de68c2cac58c76d5149e0198d9b176",
+  "callsSha256": "dbdef58ea045ab59000d5e425a92069ed160458657d1683f0fa13a0dae02cb35",
+  "saveReceiptSha256": "e644dd986c8208e6bebc787987edb657c5e3952ea9bd4f96a60e5e4f0c11aae8"
+}
