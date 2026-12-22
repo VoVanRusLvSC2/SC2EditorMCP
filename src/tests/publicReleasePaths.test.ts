@@ -44,7 +44,7 @@ async function session(t: TestContext) {
     const text = reply.content[0]?.type === "text" ? reply.content[0].text : "";
     if (error) {
       assert.match(text, error);
-      return;
+      return text;
     }
     assert.ok(!reply.isError, name + " " + text.slice(0, 320));
     return JSON.parse(text);
@@ -120,6 +120,16 @@ test(
       (await call("recovery.build", { ...args, libraries: ["test.SC2Lib"] })).status,
       "stale_input",
     );
+    const failed = JSON.parse(await call("modkit.batch", {
+      steps: [
+        { id: "recover", tool: "recovery.build", args: { ...args, libraries: ["test.SC2Lib"] } },
+        { id: "after", tool: "recovery.status", args: {} },
+      ],
+    }, /stale_input/));
+    assert.equal(failed.ok, false);
+    assert.equal(failed.failed, "recover");
+    assert.equal(failed.completed, 0);
+    assert.equal(failed.steps.length, 1);
     await fs.appendFile(entry, "\n// change");
     assert.equal((await call("recovery.status")).available, false);
     assert.equal(await fs.readFile(path.join(root, args.map), "utf8"), "test input");

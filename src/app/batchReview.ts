@@ -83,6 +83,7 @@ const catalogFields = [
   "build",
 ];
 const fields: Record<string, string[]> = {
+  "recovery.build": ["status", "reason", "errors", "report", "recoveryStatus"],
   "live.session.status": ["busy", "memory", "bridge", "windows", "document", "available", "reason"],
   "live.performance": ["scope", "phases"],
   "live.sequence.plan": [
@@ -372,8 +373,11 @@ export function validationFailed(tool: string, value: unknown) {
     ok?: boolean;
     accepted?: boolean;
     passed?: boolean;
+    status?: string;
   } | null;
   return (
+    (tool === "recovery.build" &&
+      ["recovery_failed", "stale_input", "galaxy_syntax_errors"].includes(result?.status ?? "")) ||
     result?.valid === false ||
     (tool === "mission.campaign" &&
       (value as { missionProject?: { valid?: boolean } } | null)?.missionProject?.valid ===
