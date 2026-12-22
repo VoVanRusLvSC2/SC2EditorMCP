@@ -8,11 +8,16 @@
 #ifndef Output
   #error Supply /DOutput for the local installer
 #endif
+#ifndef EditorIcon
+  #error Supply /DEditorIcon with the local badged Editor ICO
+#endif
 [Setup]
 AppId={code:ProductId}
 AppName={#Product}
 AppPublisher=VoVanRusLvSC2
 AppVersion=1.22.0
+SetupIconFile={#EditorIcon}
+UninstallDisplayIcon={app}\editor-ai-mcp.ico
 DefaultDirName={localappdata}\Programs\SC2EditorMCP-1.22
 DefaultGroupName={#Product}
 UsePreviousLanguage=no
@@ -35,6 +40,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Files]
+Source: "{#EditorIcon}"; DestName: "editor-ai-mcp.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\*"; DestDir: "{app}\mcp"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Extras}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "toolkit-config.mjs"; DestDir: "{app}"; Flags: ignoreversion
@@ -42,8 +48,8 @@ Source: "SC2-MCP.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Check-Installation.cmd"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\SC2EditorMCP Workbench"; Filename: "{app}\SC2-MCP.cmd"; Parameters: "--workbench"; WorkingDir: "{userdocs}"
-Name: "{group}\Editor AI Button"; Filename: "{app}\SC2-MCP.cmd"; Parameters: "--ai-button"; WorkingDir: "{userdocs}"
+Name: "{group}\SC2EditorMCP Workbench"; Filename: "{app}\SC2-MCP.cmd"; Parameters: "--workbench"; WorkingDir: "{userdocs}"; IconFilename: "{app}\editor-ai-mcp.ico"
+Name: "{group}\Editor AI Button"; Filename: "{app}\SC2-MCP.cmd"; Parameters: "--ai-button"; WorkingDir: "{userdocs}"; IconFilename: "{app}\editor-ai-mcp.ico"
 Name: "{group}\Check installation"; Filename: "{app}\Check-Installation.cmd"; WorkingDir: "{app}"
 Name: "{group}\Uninstall"; Filename: "{uninstallexe}"
 

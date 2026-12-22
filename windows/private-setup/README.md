@@ -9,3 +9,5 @@ This Inno Setup 6 recipe packages an offline per-user installation. The compiler
 5. Compile setup.iss with ISCC /DPayload=<verified-slot> /DExtras=<layout> /DOutput=<output>. Test the resulting setup in a new directory, run SC2-MCP.cmd --check, launch a minimal MCP client, then run unins000.exe and check preservation of a foreign file in the install directory.
 
 SC2-MCP.cmd is the stdio entry point. Register it with the user's MCP client. The Start menu provides Workbench, Editor AI Button, installation checks and uninstall. The installer configures the bundled tools offline. StarCraft II, the Editor and AI provider sign-in are separate. No user map needs to be opened during installation.
+
+For a personal build, run "python editor_icon.py <installed-editor.exe> <output.ico>" with Pillow on Windows. Pass the resulting absolute ICO path to ISCC via /DEditorIcon. The script uses the local application's icon group and adds the AI/MCP badge. The generated icon stays outside the source repository.
