@@ -21,7 +21,7 @@ Factory Raid is a small playable mission. You protect a barracks and destroy two
 npm ci
 npm run build
 npm run archive:build
-git clone --branch v3.2.5 --depth 1 https://github.com/VoVanRusLvSC2/SC2-Galaxy-Trigger-Recovery.git work/trigger-recovery
+git clone --branch v3.2.6 --depth 1 https://github.com/VoVanRusLvSC2/SC2-Galaxy-Trigger-Recovery.git work/trigger-recovery
 npm --prefix work/trigger-recovery run setup:public
 ```
 

@@ -12,6 +12,7 @@ import { GalaxyDocument } from "../../core/formats/galaxyDocument.js";
 import { StringTableDocument } from "../../core/formats/stringTable.js";
 import { scanXml } from "../../core/xmlScanner.js";
 import { RecoveryRuntime } from "./runtime.js";
+import { bindAuthoredEntry, projectAuthoredEntry, startupCallback } from "./authoredEntry.js";
 
 const execute = promisify(execFile);
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -59,14 +60,18 @@ async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build
   if (!/\.sc2map$/i.test(map)) throw Error("RECOVERY_SAVED_SC2MAP_REQUIRED");
   const source = args.galaxy ? workspace.resolveUserPath(args.galaxy) : undefined;
   let galaxy: Buffer | undefined;
+  let projected: string | undefined;
   if (source) {
     if (!/\.galaxy$/i.test(source) || (await fs.stat(source)).size > 4 * 1024 * 1024)
       throw Error("RECOVERY_GALAXY_FILE_OR_SIZE_INVALID");
     galaxy = await fs.readFile(source);
     if (galaxy.length > 4 * 1024 * 1024) throw Error("RECOVERY_GALAXY_FILE_OR_SIZE_INVALID");
-    const errors = new GalaxyDocument(galaxy.toString("utf8")).diagnostics
+    const text = galaxy.toString("utf8");
+    const doc = new GalaxyDocument(text);
+    const errors = doc.diagnostics
       .filter(row => row.severity === "error").slice(0, 10);
     if (errors.length) return { status: "galaxy_syntax_errors", errors };
+    if (!args.benchmark && !libraries.length) projected = projectAuthoredEntry(doc, text);
   }
 
   const revision = await runtime.status();
@@ -89,7 +94,7 @@ async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build
       await extractArchive(map, components);
       // The supplied Galaxy supersedes the template's executable GUI graph.
       await fs.rm(path.join(components, "Triggers"), { force: true });
-      await fs.writeFile(path.join(components, "MapScript.galaxy"), galaxy);
+      await fs.writeFile(path.join(components, "MapScript.galaxy"), projected ?? galaxy);
       input = path.join(output, "Authored.SC2Map");
       await packArchive(components, input);
       elapsed.prepareMs = Math.round(performance.now() - prep);
@@ -162,18 +167,27 @@ async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build
       const components = path.join(output, "organized");
       const before = await extractArchive(candidateFile, components);
       folderReport = await arrange(components, args.folders);
+      if (projected && galaxy) {
+        const script = path.join(components, "MapScript.galaxy");
+        if (!(await fs.readFile(script)).equals(Buffer.from(projected)))
+          throw Error("RECOVERY_STARTUP_SOURCE_CHANGED");
+        const triggers = path.join(components, "Triggers");
+        await fs.writeFile(triggers, bindAuthoredEntry(await fs.readFile(triggers, "utf8")));
+        await fs.writeFile(script, galaxy);
+      }
       archive = path.join(output, "Organized.SC2Map");
       const after = await packArchive(components, archive);
       const { componentHashes } = await import("../../archive/componentHashes.js");
       const originalScript = componentHashes(before.verification.contentSha256).get("MapScript.galaxy");
-      if (!originalScript || originalScript !== componentHashes(after.verification.contentSha256).get("MapScript.galaxy"))
+      if (!originalScript || (projected ? galaxySha256 : originalScript) !== componentHashes(after.verification.contentSha256).get("MapScript.galaxy"))
         throw Error("RECOVERY_ORGANIZATION_CHANGED_GALAXY");
       elapsed.organizeMs = Math.round(performance.now() - organize);
     }
     if (folderReport && !await unchanged()) return { ...receipt, status: "stale_input" };
-    return { ...receipt, status: candidate.staticEquivalent ? "static_match" : "review",
-      recoveryStatus: candidate.status, offlineProgramMatch: candidate.comparison?.equivalent,
-      recoveredCandidateSha256: candidate.candidateSha256, strictExact: candidate.comparison?.strictExact,
+    return { ...receipt, status: !projected && candidate.staticEquivalent ? "static_match" : "review",
+      recoveryStatus: candidate.status, offlineProgramMatch: projected ? undefined : candidate.comparison?.equivalent,
+      ...(projected ? { startupCallback, entryPoint: "InitMap", nativeReadbackRequired: true } : {}),
+      recoveredCandidateSha256: candidate.candidateSha256, strictExact: projected ? false : candidate.comparison?.strictExact,
       typedComplete: candidate.typedComplete,
       needsCatalogApiQualification: candidate.needsCatalogApiQualification,
       strictBenchmarkRequested: cliArgs.includes("--benchmark"), candidate: relative(archive),
