@@ -163,8 +163,10 @@ async function build(workspace: Workspace, runtime: RecoveryRuntime, args: Build
       folderReport = await arrange(components, args.folders);
       archive = path.join(output, "Organized.SC2Map");
       const after = await packArchive(components, archive);
-      if (before.verification.contentSha256["MapScript.galaxy"] !==
-          after.verification.contentSha256["MapScript.galaxy"])
+      const scriptHash = (hashes: Record<string, string>) =>
+        Object.entries(hashes).find(([name]) => name.toLowerCase() === "mapscript.galaxy")?.[1];
+      const originalScript = scriptHash(before.verification.contentSha256);
+      if (!originalScript || originalScript !== scriptHash(after.verification.contentSha256))
         throw Error("RECOVERY_ORGANIZATION_CHANGED_GALAXY");
       elapsed.organizeMs = Math.round(performance.now() - organize);
     }
