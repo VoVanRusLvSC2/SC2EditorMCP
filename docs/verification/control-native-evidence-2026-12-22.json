@@ -44,5 +44,15 @@
     "nativeCompiler": "NOT_EXECUTED",
     "status": "recovery_failed",
     "failedStage": "GENERATE_FRESH_TRIGGERS"
+  },
+  "live.refresh.begin": {
+    "status": "prepared",
+    "sessionId": "437867d8-6e16-4578-9038-bbf6972e7f4c",
+    "editorChanged": false,
+    "saveAttempted": false,
+    "sourceSha256": "17f522f31a54f7bae4ef873ab5a21eecd1dd6ae5d02bdb7a065a90fc2c8f6fa9",
+    "afterSha256": "17f522f31a54f7bae4ef873ab5a21eecd1dd6ae5d02bdb7a065a90fc2c8f6fa9",
+    "changes": [],
+    "draftCount": 0
   }
 }
