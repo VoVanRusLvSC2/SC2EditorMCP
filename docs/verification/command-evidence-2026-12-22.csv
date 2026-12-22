@@ -238,7 +238,7 @@
 "live.refresh.begin";"Подтверждён сценарий Editor";"d8a0ce4dadd0e52e3a0c0b689889778f4825f79daf018b6a591cbefc6970ee2d"
 "live.refresh.call";"Подтверждён сценарий Editor";"0871c2df3575def94112d60938adb2c9c4693f0b205415a8d4fd5ae397f5343f"
 "live.refresh.changes";"Отдельный вызов · см. детали";"0871c2df3575def94112d60938adb2c9c4693f0b205415a8d4fd5ae397f5343f"
-"live.refresh.compile_apply";"Только тесты · возможна имитация";"d8a0ce4dadd0e52e3a0c0b689889778f4825f79daf018b6a591cbefc6970ee2d"
+"live.refresh.compile_apply";"Подтверждён сценарий Editor";"d8a0ce4dadd0e52e3a0c0b689889778f4825f79daf018b6a591cbefc6970ee2d"
 "live.refresh.compile_begin";"Подтверждён сценарий Editor";"4daa1adc6762133ca32e375ae851a2a1877c57bdb5d219e491a2c9a07b4d220f"
 "live.refresh.compile_finish";"Подтверждён сценарий Editor";"d8a0ce4dadd0e52e3a0c0b689889778f4825f79daf018b6a591cbefc6970ee2d"
 "live.refresh.compile_snapshot";"Отдельный вызов · см. детали";"0871c2df3575def94112d60938adb2c9c4693f0b205415a8d4fd5ae397f5343f"

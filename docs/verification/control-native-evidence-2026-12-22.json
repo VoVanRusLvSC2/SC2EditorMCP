@@ -174,5 +174,12 @@
       "editorChanged": false,
       "gameplayVerified": false
     }
+  },
+  "live.refresh.compile_apply": {
+    "jobId": "e5d35fe0-a5c6-4e06-a636-d9a708e18ed5",
+    "status": "refreshed",
+    "galaxySha256": "4b2d849dc118f0f1eec9a039ad9d320a62f7445e16b3eba6e21b835e8bb7bd47",
+    "objectsSha256": "aef7f57f170c1ca2c8c4b3bd6e627a93eabac88c0a6e9de31a97a90bf3480d7f",
+    "trigger": "QAApplyDec22"
   }
 }
