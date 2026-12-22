@@ -621,17 +621,22 @@ export class LivePlacement {
             native,
           };
         } catch (error) {
+          const observed = attempted ? await this.document.status(s.target).catch(() => undefined) : undefined;
+          const dialogPresent = observed?.processId === s.window.processId &&
+            observed.processStart === s.window.processStart && observed.dialogPresent;
           return {
             status: attempted ? "unknown" : "failed",
             deleteAttempted: attempted,
             error: String(error),
+            ...(dialogPresent ? { dialogPresent: true } : {}),
             ...references,
             copiesCreated: 0,
             reopensMap: false,
             saved: false,
             retryMutation: false,
-            recovery:
-              "Inspect the same current scene/dialog. Never repeat deletion or dismiss user/native confirmation dialogs automatically",
+            recovery: dialogPresent
+              ? "A dialog is open in this document. Review it in the Editor, then inspect the remaining objects before saving. Do not replay deletion."
+              : "Inspect the same current scene/dialog. Never repeat deletion or dismiss user/native confirmation dialogs automatically",
           };
         }
       });

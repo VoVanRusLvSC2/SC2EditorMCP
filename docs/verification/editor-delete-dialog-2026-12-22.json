@@ -1,0 +1,34 @@
+{
+  "command": "live.placement.delete",
+  "editorBuild": 98745,
+  "target": [
+    42,
+    40
+  ],
+  "before": [
+    [
+      39,
+      40,
+      1
+    ],
+    [
+      40,
+      40,
+      1
+    ],
+    [
+      42,
+      40,
+      1
+    ]
+  ],
+  "publicStatus": "unknown",
+  "deleteAttempted": true,
+  "retryMutation": false,
+  "dialogPresent": true,
+  "independentDocumentStatus": true,
+  "saved": false,
+  "archiveSha256": "977ebead137c0aaff8f26f3bf09ffc5f7f9be77c7a2e4cc6f99ca12121aef9fd",
+  "archiveUnchanged": true,
+  "recordsSha256": "04c657b6d701d006a96ff3e5701cd30a62a109ea57df5df1612e7a2360c651ae"
+}
