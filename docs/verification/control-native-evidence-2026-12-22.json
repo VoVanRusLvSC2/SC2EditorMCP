@@ -55,6 +55,24 @@
       "offlineProgramMatch": true,
       "strictExact": false,
       "gameplayVerified": false
+    },
+    "authoredEntry122": {
+      "mcpVersion": "1.22.0",
+      "sourceCommit": "bdee0879",
+      "sourceArchiveSha256": "a813ac5ecb278d9c0cc7f39ad4eaceab0afa9a6362a094ef5c23ddb91f316e5f",
+      "inputAndRetainedGalaxySha256": "dc9b4bbc23e18526af8b842cdb7f9244ab7fdf72f06576ba74bf09d4177ead3d",
+      "candidateArchiveSha256": "ebb60b8717304e3b4af87107105f0cdc0fd76b6e4e385869428418c4272bdccf",
+      "nativeExportSha256": "0458107371b25a6710c356f42a628d85a9a7be642f44c1d860ec829feef73688",
+      "nativeBuild": 98745,
+      "nativeFullMapCompilation": true,
+      "compiledFunctionBodies": {
+        "InitMap": "InitLibs(); InitGlobals(); InitCustomScript();",
+        "InitGlobals": "gv_proof = 3;",
+        "InitCustomScript": "SC2MCPStart();",
+        "SC2MCPStart": "gf_StartupBody();",
+        "gf_StartupBody": "gv_proof = 7;"
+      },
+      "gameplayVerified": false
     }
   },
   "live.refresh.begin": {

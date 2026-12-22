@@ -22,8 +22,8 @@ and HTTP health on disposable inputs. The local self-extracting beta package
 has SHA-256 `75f97e6384cf7e571d11983c0a1b7fc043350f474d00d4c1f9bd620fba3da62d`.
 Game Toolkit and private ModKit are separate installations.
 
-The recovered candidate used a generated map entry point. Recovery 3.2.6
-(`d01d9c48`) also has a reproducible failure for an authored entry point.
+The first recovered candidate used a generated map entry point. Before MCP
+1.22.0, Recovery 3.2.6 (`d01d9c48`) also had a reproducible failure for an authored entry point.
 On a disposable copy call `recovery.build` with a saved map template and a
 separate Galaxy file containing the following script.
 
@@ -34,10 +34,31 @@ void InitMap () {
 }
 ```
 
-In this case the converter creates a GUI function named `InitMap` and its
-generated-entry ownership check rejects the candidate at `GENERATE_FRESH_TRIGGERS`.
-Qualification of a fix requires an editable candidate that compiles with one
-entry point and whose startup executes the assignment.
+The original conversion created a second GUI-owned `InitMap` and failed at
+`GENERATE_FRESH_TRIGGERS`. MCP 1.22.0 retains the original Galaxy bytes in the
+candidate archive and recovers the standalone entry body as a GUI action.
+Its custom-script initializer calls that action. The build returns `review`
+so callers can check the generated script with the target Editor. Explicit
+benchmark requests still use the original input directly.
+
+On the reported input, the public 1.22.0 command produced a candidate that
+Editor 98745 compiled and exported. The native output has one `InitMap`. It
+calls `InitGlobals` (sets `gv_proof` to 3), then `InitCustomScript`, which
+calls `SC2MCPStart` and the editable `gf_StartupBody` (sets it to 7).
+The original Galaxy bytes round-tripped unchanged. Both the exported script
+and candidate archive have recorded hashes in the [native evidence](verification/control-native-evidence-2026-12-22.json).
+This check covers GUI recovery and native compilation. Gameplay was not observed.
+
+The Windows 1.22.0 self-extracting package was tested on the development
+machine in a new directory. Its SHA-256 is
+`f2b09ae1e1f82c2f9b04f3315a8c50d5e3fd384fd673839909d20f50598d2cb8`.
+The EXE extracted successfully. `SC2MCP.ps1 install` and `doctor` both
+verified manifest `9da6243a260d3af9d93490a0e53c7c491840f608fb2aeeeb1c5a11c5b40fe0ca`.
+The installed server reported version 1.22.0, listed all 685 command names
+and answered `project.status` in a disposable workspace. Doctor reported the
+optional toolkits absent in the base install. The portable smoke suite passed
+11 checks. The independent GitHub checkout at `bdee0879` passed `npm ci`,
+`npm run build:release` and both authored-entry regression tests.
 
 For `game.action`, [two historical game sessions](verification/action-events-2026-10-22.json)
 record the map digest, casts and matching damage events on Toolkit dev.11.

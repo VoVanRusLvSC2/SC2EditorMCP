@@ -444,7 +444,7 @@
 "project.test.status";"Подтверждён сценарий Editor";"f279e66e2ab68a8eb3de786de093e915c29f2e07e26a9eca721c98955a0ce056";"Editor или игра";"Проверены изменения этапов задания до completed.";"engine/project.test.status.json"
 "project.toolkit.audit";"Отдельный вызов · см. детали";"768d0857a54b7a31529aa1e84dcf4116eb37c2ec747436e6d9ea80f3e6f6c04b";"Офлайн-сценарий";"Локальное сравнение метаданных без компилятора";"engine/bossqa.json"
 "project.undo";"Отдельный вызов · см. детали";"768d0857a54b7a31529aa1e84dcf4116eb37c2ec747436e6d9ea80f3e6f6c04b";"Офлайн-сценарий";"Ревизия стиля, undone";"engine/bossqa.json"
-"recovery.build";"Проблема";"d585226d45f235efa612972519df9fce918721f811680d6e475800b73f9855e4";"Офлайн-сценарий";"Galaxy идентичен. Статус review, нужна проверка Editor.";"followup/recovery.build.json"
+"recovery.build";"Editor 98745 · восстановление InitMap и полная компиляция";"d585226d45f235efa612972519df9fce918721f811680d6e475800b73f9855e4";"Офлайн-сценарий";"Galaxy идентичен. Статус review, нужна проверка Editor.";"followup/recovery.build.json"
 "recovery.status";"Отдельный вызов · см. детали";"172f58893c6c3016a85477ae8916abec9a82180274801f6f6ad60c7119994d6a";"Офлайн-сценарий";"qa.mjs";"followup/recovery.status.json"
 "script.ai_natives";"Отдельный вызов · см. детали";"f6649a32cd7aad9cd64163d92c7575d0f9f93937532eb49d3c440be4d1cfec9d";"Офлайн-сценарий";"439 сигнатур";"engine/extraqa.json"
 "script.apply";"Отдельный вызов · см. детали";"f6649a32cd7aad9cd64163d92c7575d0f9f93937532eb49d3c440be4d1cfec9d";"Офлайн-сценарий";"Добавлена функция в черновик";"engine/extraqa.json"

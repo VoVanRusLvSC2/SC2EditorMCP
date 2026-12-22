@@ -7,6 +7,13 @@
 
 Build and edit StarCraft II maps and mods through an MCP client. You can turn a Galaxy mission into editable trigger folders, create heroes with native abilities, or edit a map already open in the Galaxy Editor. The server runs locally.
 
+**Using the Windows 1.22 portable build.** Open the self-extracting EXE and choose
+a destination folder. Inside the extracted folder, launch `SC2-UI-Workbench.exe`
+for the browser interface or configure your MCP client to run `SC2-MCP.cmd` with
+your map workspace as its argument. Both launchers use the included Node.js.
+For managed installation and diagnostics, the same folder includes
+`SC2MCP.ps1`. Game Toolkit and private ModKit are installed separately.
+
 **[SC2 Data Helper optimizer](docs/DATA_FAMILY_LAYOUT.md)** updates automatically on Windows. Use `data.optimizer_status` to check the installed version, then preview family export, collection edits, unused records, duplicate consolidation or GameData imports from another project.
 
 **[Localization Editor SC2 KSP](docs/LOCALIZATION.md)** automatically tracks the latest stable release. Use `text.localization_inspect` and `text.translate_map` for component folders and packed SC2Map or SC2Mod files. `text.localizer_status` checks the engine and available providers.
