@@ -1,0 +1,42 @@
+{
+  "command": "ui.runtime_probe",
+  "gameBuild": 98745,
+  "interface": "Local SC2 API",
+  "fixture": "Separate test archive, dialog hidden initially, then shown, then hidden",
+  "script": "include \"TriggerLibs/NativeLib\"\nvoid mark(int x){UnitCreate(1,\"Marine\",c_unitCreateIgnorePlacement,1,Point(IntToFixed(x),40.0),0);}\nbool run(bool check,bool act){\n int d=DialogCreate(800,600,c_anchorCenter,0,0,false);\n DialogSetVisible(d,PlayerGroupAll(),false);\n Wait(1.0,c_timeGame);\n DialogSetVisible(d,PlayerGroupAll(),true);\n mark(40);\n Wait(2.0,c_timeGame);\n DialogSetVisible(d,PlayerGroupAll(),false);\n mark(42);\n return true;\n}\nvoid InitMap(){trigger t;libNtve_InitLib();t=TriggerCreate(\"run\");TriggerAddEventTimeElapsed(t,0.5,c_timeGame);}\r\n",
+  "mapSha256": "7D98F7FB74E57DD38C85C74A04279F39E1506FBA187FA039DA45612E8750F8E3",
+  "apiFrameSize": [
+    640,
+    360
+  ],
+  "ownedWindowSize": [
+    768,
+    360
+  ],
+  "ownedWindowRgbRange": [
+    0,
+    0
+  ],
+  "frames": [
+    {
+      "loop": 16,
+      "markers": 0,
+      "apiRgbSha256": "441DECFA396EE9848008E324CB364A0FE0722D43300AF99E51F51EB4B591F230",
+      "ownedWindowPngSha256": "5D273BD2662ADCA066F88053EF030A156D0ECADF1E432F650F7DA551FF7AF731"
+    },
+    {
+      "loop": 48,
+      "markers": 1,
+      "apiRgbSha256": "441DECFA396EE9848008E324CB364A0FE0722D43300AF99E51F51EB4B591F230",
+      "ownedWindowPngSha256": "5D273BD2662ADCA066F88053EF030A156D0ECADF1E432F650F7DA551FF7AF731"
+    },
+    {
+      "loop": 80,
+      "markers": 2,
+      "apiRgbSha256": "441DECFA396EE9848008E324CB364A0FE0722D43300AF99E51F51EB4B591F230",
+      "ownedWindowPngSha256": "5D273BD2662ADCA066F88053EF030A156D0ECADF1E432F650F7DA551FF7AF731"
+    }
+  ],
+  "engineValidated": false,
+  "result": "Markers confirm that the visibility calls executed. Captures did not distinguish the states. These capture paths on this configuration cannot establish template loading."
+}
